@@ -474,7 +474,7 @@ func bytesSortInPlace(_ VM, v Value, id member.ID, args []Value) (Value, error) 
 	return v, nil
 }
 
-// Collapse each run of equal neighbours to one element.
+// Collapse each run of equal neighbors to one element.
 //
 // ```go
 // bytes("aabbaa").dedup()         // => bytes([97, 98, 97])

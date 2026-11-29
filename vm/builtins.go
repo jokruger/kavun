@@ -615,17 +615,19 @@ func builtinRecover(vm core.VM, args []core.Value) (core.Value, error) {
 	return vm.Recover(), nil
 }
 
-// Build a `range`: empty with no argument, from a components record, or from `start`, `stop` and an optional `step`.
+// Build a `range`: empty with no argument, from a range or a components record, or from `start`, `stop` and an
+// optional `step`.
 //
 // ```go
 // range({start: 1, stop: 4})  // => range(1, 4) — rebuilds from a components record
+// range(1..4)                 // => range(1, 4) — a range answers itself: it is immutable, so it is its own copy
 // ```
 //
 // ```go
 // range(0, 10)                                 // range(start, stop[, step]) — sugar: 0..10, 0..10:step
 // ```
 //
-//kavun:builtin range slot=30 pure () | (components) | (start, stop[, step]) -> range
+//kavun:builtin range slot=30 pure () | (x) | (start, stop[, step]) -> range
 func builtinRange(vm core.VM, args []core.Value) (core.Value, error) {
 	numArgs := len(args)
 	switch numArgs {
@@ -634,15 +636,18 @@ func builtinRange(vm core.VM, args []core.Value) (core.Value, error) {
 		// spell "the zero value of range" the way it can for every other type
 		return core.NewIntRangeValue(0, 0, 1), nil
 	case 1:
-		// a components MAP rebuilds the range: {start, stop[, step]}, strict keys
+		// a range answers itself (a constructor on its own type copies, and an immutable
+		// value is its own copy); a components MAP rebuilds the range: {start, stop[, step]}, strict keys
 		var m map[string]core.Value
 		switch args[0].Type {
+		case value.IntRange:
+			return args[0], nil
 		case value.Dict:
 			m = (*core.Dict)(args[0].Ptr).Elements
 		case value.Record:
 			m = (*core.Record)(args[0].Ptr).Elements
 		default:
-			return core.Undefined, errs.NewInvalidArgumentTypeError("range", "components", "dict or record", args[0].TypeName())
+			return core.Undefined, errs.NewInvalidArgumentTypeError("range", "x", "range, dict or record", args[0].TypeName())
 		}
 		return core.RangeFromComponents(m)
 	case 2, 3:

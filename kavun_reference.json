@@ -574,7 +574,7 @@
             ]
           },
           "result": "array",
-          "summary": "Collapse each run of equal neighbours to one element; see [`sort`](kavun:type/array/sort).",
+          "summary": "Collapse each run of equal neighbors to one element; see [`sort`](kavun:type/array/sort).",
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
@@ -3794,7 +3794,7 @@
             ]
           },
           "result": "bytes",
-          "summary": "Collapse each run of equal neighbours to one element.",
+          "summary": "Collapse each run of equal neighbors to one element.",
           "doc": [
             {
               "kind": "example",
@@ -16005,12 +16005,12 @@
         },
         {
           "kind": "text",
-          "markdown": "\n- There is **no one-argument count form**: one argument is the components record, so `range(5)` raises\n`invalid_argument_type` (`argument components expects type dict or record, got int`). Write `range(0, 5)`.\n- `step` must be greater than zero; `range(1, 10, 0)` and `range(1, 10, -2)` raise `invalid_value`\n(`range step must be greater than 0`). Descending sequences come from `start > stop`, never from a\nnegative step.\n- The element count must fit an `int`: a range is an int sequence, so its `len()` is an int.\n`range(-9223372036854775807, 9223372036854775807)` holds 2⁶⁴−2 elements and raises `invalid_value`\n(`… holds more elements than an int can count`) — in every spelling (`a..b`, `range(rec)` too). With a step of\n2 or more the same bounds are fine: `range(-9223372036854775807, 9223372036854775807, 2).len()` is\n`9223372036854775807`. Every closed form on a range that constructed is exact up to the int64 edges.\n\n### Materializing members and the sequence limit\n\nA range is lazy, but some members need its elements one by one: `array()`, `join()`, `string()`/`runes()`/\n`bytes()`, `for_each`, `reduce`, `index`/`index_last`, and the set/predicate/blank readings of\n`contains`/`count`/`any`/`all`, as well as `chunk(n)`'s array of ranges. These hold to the same ceiling as\n`repeat` (`4294967296` elements, see [vm.md](kavun:doc/vm)) and raise `invalid_value` past it instead of\nallocating — `range(0, 1 << 62).array()` raises `(array) result would be 4611686018427387904 elements, past\nthe 4294967296 limit`. The free constructors `array(r)`/`string(r)`/`runes(r)` decline such a range as a\n`conversion` error. `len()`, indexing, `in`, `contains(x)`, `first`/`last`/`min`/`max`/`sum`/`avg` and the\ntransforms never materialize and have no such limit.\n\n### The `..` literal\n\n`a..b` is the literal form of `range(a, b)` (step 1, either direction), and `a..b:s` of `range(a, b, s)`:\n"
+          "markdown": "\n- There is **no one-argument count form**: one argument is a range or a components record, so `range(5)`\nraises `invalid_argument_type` (`argument x expects type range, dict or record, got int`). Write `range(0, 5)`.\n- `range(r)` on a range answers `r`: a constructor on its own type answers a copy, and a range is immutable,\nso it is its own copy (`range(1..4)` is `range(1, 4)`).\n- `step` must be greater than zero; `range(1, 10, 0)` and `range(1, 10, -2)` raise `invalid_value`\n(`range step must be greater than 0`). Descending sequences come from `start > stop`, never from a\nnegative step.\n- The element count must fit an `int`: a range is an int sequence, so its `len()` is an int.\n`range(-9223372036854775807, 9223372036854775807)` holds 2⁶⁴−2 elements and raises `invalid_value`\n(`… holds more elements than an int can count`) — in every spelling (`a..b`, `range(rec)` too). With a step of\n2 or more the same bounds are fine: `range(-9223372036854775807, 9223372036854775807, 2).len()` is\n`9223372036854775807`. Every closed form on a range that constructed is exact up to the int64 edges.\n\n### Materializing members and the sequence limit\n\nA range is lazy, but some members need its elements one by one: `array()`, `join()`, `string()`/`runes()`/\n`bytes()`, `for_each`, `reduce`, `index`/`index_last`, and the set/predicate/blank readings of\n`contains`/`count`/`any`/`all`, as well as `chunk(n)`'s array of ranges. These hold to the same ceiling as\n`repeat` (`4294967296` elements, see [vm.md](kavun:doc/vm)) and raise `invalid_value` past it instead of\nallocating — `range(0, 1 << 62).array()` raises `(array) result would be 4611686018427387904 elements, past\nthe 4294967296 limit`. The free constructors `array(r)`/`string(r)`/`runes(r)` decline such a range as a\n`conversion` error. `len()`, indexing, `in`, `contains(x)`, `first`/`last`/`min`/`max`/`sum`/`avg` and the\ntransforms never materialize and have no such limit.\n\n### The `..` literal\n\n`a..b` is the literal form of `range(a, b)` (step 1, either direction), and `a..b:s` of `range(a, b, s)`:\n"
         },
         {
           "kind": "example",
           "code": "1..4                 // => range(1, 4) — 1, 2, 3\n5..1                 // => range(5, 1) — 5, 4, 3, 2\n1..10:3              // => range(1, 10, 3) — 1, 4, 7\n(1..4).array()       // => [1, 2, 3] — parenthesize before calling a member",
-          "line": 179
+          "line": 181
         },
         {
           "kind": "text",
@@ -16019,7 +16019,7 @@
         {
           "kind": "example",
           "code": "range({start: 1, stop: 10, step: 2})        // => range(1, 10, 2)\nrange({start: 1, stop: 5})                  // => range(1, 5) — step defaults to 1\nrange({start: 1, stop: 5, bogus: 1})        // Error: invalid_value: unknown component \"bogus\"\n\nr := range(1, 10, 2)\nformat(r.components())                      // => \"{\\\"start\\\": 1, \\\"step\\\": 2, \\\"stop\\\": 10}\"\nrange(r.components()) == r                  // => true — the round trip",
-          "line": 195
+          "line": 197
         },
         {
           "kind": "text",
@@ -16028,7 +16028,7 @@
         {
           "kind": "example",
           "code": "acc := []\nfor x in range(10, 0, 3) {\n    acc = acc + x\n}\n// acc == [10, 7, 4, 1]",
-          "line": 213
+          "line": 215
         },
         {
           "kind": "text",
@@ -16037,7 +16037,7 @@
         {
           "kind": "example",
           "code": "r := range(1, 10)\nr[2]                 // => 3\nr[-1]                // => 9\nr[99]                // Error: index_out_of_bounds",
-          "line": 224
+          "line": 226
         },
         {
           "kind": "text",
@@ -16046,7 +16046,7 @@
         {
           "kind": "example",
           "code": "range(1, 4) == range(1, 4)          // => true\nrange(1, 4) == range(1, 4, 1)       // => true — step 1 is the default, same definition\nrange(1, 4) != range(1, 5)          // => true\nrange(1, 11, 3) == range(1, 12, 3)  // => false — both generate 1, 4, 7, 10, but the definitions differ\nrange(1, 4) == [1, 2, 3]            // => false — never equal to another type",
-          "line": 241
+          "line": 243
         },
         {
           "kind": "text",
@@ -16055,16 +16055,16 @@
         {
           "kind": "example",
           "code": "3 in range(1, 10, 2)     // => true\n4 in range(1, 10, 2)     // => false",
-          "line": 263
+          "line": 265
         },
         {
           "kind": "text",
-          "markdown": "\nA sequence operand (`array` or `range`) asks for the *run* reading, which is deferred on `range` and raises\nsaying so (`the run reading on a range is deferred until the vectorised integer sequence type exists; write\n.array() explicitly`). A callable operand raises too — an operator operand is always a value; the predicate\nreading is spelled `r.contains(f)` / `r.any(f)`:\n"
+          "markdown": "\nA sequence operand (`array` or `range`) asks for the *run* reading, which is deferred on `range` and raises\nsaying so (`the run reading on a range is deferred until the vectorized integer sequence type exists; write\n.array() explicitly`). A callable operand raises too — an operator operand is always a value; the predicate\nreading is spelled `r.contains(f)` / `r.any(f)`:\n"
         },
         {
           "kind": "example",
           "code": "[2, 3] in range(1, 10)                    // Error: not_implemented — deferred (not_implemented)\n(2..4) in range(1, 10)                    // Error: not_implemented — deferred\nfunc(x) { return x > 2 } in range(1, 10)  // Error: invalid_value — write r.any(fn)",
-          "line": 273
+          "line": 275
         },
         {
           "kind": "text",
@@ -16073,7 +16073,7 @@
         {
           "kind": "example",
           "code": "[9] + range(1, 4)                  // => [9, range(1, 4)] — one element\n[9] + range(1, 4).array()          // => [9, 1, 2, 3] — spelled\n[1, 2, 3] - range(2, 4)            // => [1, 2, 3] — no element equals the range\n[1, 2, 3] - range(2, 4).array()    // => [1] — removes the run 2, 3",
-          "line": 284
+          "line": 286
         },
         {
           "kind": "text",
@@ -16082,7 +16082,7 @@
         {
           "kind": "example",
           "code": "range(1, 4) + 5             // Error: invalid_binary_operator: range + int\nrange(1, 4) + range(4, 7)   // Error: invalid_binary_operator: range + range",
-          "line": 297
+          "line": 299
         },
         {
           "kind": "text",
@@ -16091,7 +16091,7 @@
         {
           "kind": "example",
           "code": "range(1, 4) + [1]           // => [range(1, 4), 1]",
-          "line": 305
+          "line": 307
         },
         {
           "kind": "text",
@@ -16100,12 +16100,12 @@
         {
           "kind": "example",
           "code": "range(0, 6).count(func(i, x) { return i % 2 == 0 })     // => 3 — accepts two, not one\nrange(0, 10).index(func(x, ...rest) { return x > 6 })   // => 7 — accepts one: the element\nrange(1, 5).reduce(0, max)                              // => 4",
-          "line": 337
+          "line": 339
         }
       ],
       "pos": {
         "file": "core/int_range.go",
-        "line": 342
+        "line": 344
       },
       "members": [
         {
@@ -18658,7 +18658,7 @@
             ]
           },
           "result": "runes",
-          "summary": "Collapse each run of equal neighbours to one element.",
+          "summary": "Collapse each run of equal neighbors to one element.",
           "doc": [
             {
               "kind": "example",
@@ -21444,7 +21444,7 @@
             ]
           },
           "result": "string",
-          "summary": "Collapse each run of equal neighbours to one element.",
+          "summary": "Collapse each run of equal neighbors to one element.",
           "doc": [
             {
               "kind": "example",
@@ -25004,12 +25004,12 @@
           {
             "kind": "example",
             "code": "array([1, 2])         // => [1, 2] — a NEW array: writing into it never touches the argument",
-            "line": 967
+            "line": 972
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 970
+          "line": 975
         }
       },
       {
@@ -25036,12 +25036,12 @@
           {
             "kind": "example",
             "code": "bool(0.0)             // => false — bool(x) is a numeric zero test / text parse\nbool(\"false\")         // => false — parses; distinct from is_true(\"false\"), which is true (non-empty)",
-            "line": 1241
+            "line": 1246
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1245
+          "line": 1250
         }
       },
       {
@@ -25068,12 +25068,12 @@
           {
             "kind": "example",
             "code": "byte(999)             // Error: conversion — out of the octet range",
-            "line": 1258
+            "line": 1263
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1261
+          "line": 1266
         }
       },
       {
@@ -25104,12 +25104,12 @@
           {
             "kind": "example",
             "code": "bytes(b\"ab\")          // => bytes([97, 98]) — mutable; the literal itself stays an immutable constant",
-            "line": 941
+            "line": 946
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 944
+          "line": 949
         }
       },
       {
@@ -25135,7 +25135,7 @@
           {
             "kind": "example",
             "code": "copy(x)                                      // deep mutable copy",
-            "line": 816,
+            "line": 821,
             "norun": true,
             "reason": "a signature summary"
           },
@@ -25146,7 +25146,7 @@
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 821
+          "line": 826
         }
       },
       {
@@ -25172,14 +25172,14 @@
           {
             "kind": "example",
             "code": "copy_shallow(x)                              // shallow mutable copy (array/dict/record only — elsewhere unobservable)",
-            "line": 833,
+            "line": 838,
             "norun": true,
             "reason": "a signature summary"
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 836
+          "line": 841
         }
       },
       {
@@ -25215,7 +25215,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1071
+          "line": 1076
         }
       },
       {
@@ -25242,12 +25242,12 @@
           {
             "kind": "example",
             "code": "decimal(\"bad\")        // Error: conversion — parse always raises on invalid input",
-            "line": 1223
+            "line": 1228
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1226
+          "line": 1231
         }
       },
       {
@@ -25273,7 +25273,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1004
+          "line": 1009
         }
       },
       {
@@ -25299,7 +25299,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1293
+          "line": 1298
         }
       },
       {
@@ -25365,12 +25365,12 @@
           {
             "kind": "example",
             "code": "float(\"3.14\")         // => 3.14",
-            "line": 1209
+            "line": 1214
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1212
+          "line": 1217
         }
       },
       {
@@ -25406,7 +25406,7 @@
           {
             "kind": "example",
             "code": "format(x); format(template, args)            // render one value / runtime template formatting (see below)",
-            "line": 677,
+            "line": 682,
             "norun": true,
             "reason": "a signature summary"
           },
@@ -25417,7 +25417,7 @@
           {
             "kind": "example",
             "code": "format(\"hello {x} from {y}!\", {x: \"Kavun\", y: \"Kherson\"})  // => \"hello Kavun from Kherson!\"\nformat(\"hello {0} from {1}!\", [\"Kavun\", \"Kherson\"])        // => \"hello Kavun from Kherson!\"\nformat(\"pi = {x:.3f}\", {x: 3.14159})                       // => \"pi = 3.142\"\nformat(\"n = {x:{fmt}}\", {x: 42, fmt: \"05d\"})               // => \"n = 00042\"",
-            "line": 681
+            "line": 686
           },
           {
             "kind": "text",
@@ -25426,7 +25426,7 @@
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 693
+          "line": 698
         }
       },
       {
@@ -25452,7 +25452,7 @@
           {
             "kind": "example",
             "code": "freeze(x)                                    // deep copy, then deep-immutable; source untouched",
-            "line": 853,
+            "line": 858,
             "norun": true,
             "reason": "a signature summary"
           },
@@ -25463,7 +25463,7 @@
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 861
+          "line": 866
         }
       },
       {
@@ -25489,14 +25489,14 @@
           {
             "kind": "example",
             "code": "freeze_shallow(x)                            // x, header marked immutable; needs `x = freeze_shallow(x)` to stick",
-            "line": 873,
+            "line": 878,
             "norun": true,
             "reason": "a signature summary"
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 876
+          "line": 881
         }
       },
       {
@@ -25523,12 +25523,12 @@
           {
             "kind": "example",
             "code": "int(\"42\")             // => 42\nint(\"bad\")            // Error: conversion: cannot convert string to int\n\"bad\".int(0)          // => 0 — explicit fallback: the member form's trailing default",
-            "line": 1193
+            "line": 1198
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1198
+          "line": 1203
         }
       },
       {
@@ -26295,7 +26295,7 @@
         "name": "range",
         "pure": true,
         "signature": {
-          "template": "() | (components) | (start, stop[, step])",
+          "template": "() | (x) | (start, stop[, step])",
           "arity": 0,
           "variadic": true,
           "readings": [
@@ -26305,7 +26305,7 @@
             {
               "params": [
                 {
-                  "name": "components"
+                  "name": "x"
                 }
               ]
             },
@@ -26326,12 +26326,12 @@
           ]
         },
         "result": "range",
-        "summary": "Build a `range`: empty with no argument, from a components record, or from `start`, `stop` and an optional `step`.",
+        "summary": "Build a `range`: empty with no argument, from a range or a components record, or from `start`, `stop` and an optional `step`.",
         "doc": [
           {
             "kind": "example",
-            "code": "range({start: 1, stop: 4})  // => range(1, 4) — rebuilds from a components record",
-            "line": 621
+            "code": "range({start: 1, stop: 4})  // => range(1, 4) — rebuilds from a components record\nrange(1..4)                 // => range(1, 4) — a range answers itself: it is immutable, so it is its own copy",
+            "line": 622
           },
           {
             "kind": "text",
@@ -26340,12 +26340,12 @@
           {
             "kind": "example",
             "code": "range(0, 10)                                 // range(start, stop[, step]) — sugar: 0..10, 0..10:step",
-            "line": 625
+            "line": 627
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 628
+          "line": 630
         }
       },
       {
@@ -26371,7 +26371,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1016
+          "line": 1021
         }
       },
       {
@@ -26397,7 +26397,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1317
+          "line": 1322
         }
       },
       {
@@ -26457,14 +26457,14 @@
           {
             "kind": "example",
             "code": "remove(obj, \"key\")                           // returns obj without \"key\"; does not mutate obj",
-            "line": 1342,
+            "line": 1347,
             "norun": true,
             "reason": "a signature summary"
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1345
+          "line": 1350
         }
       },
       {
@@ -26493,14 +26493,14 @@
           {
             "kind": "example",
             "code": "remove_in_place(obj, \"key\")                  // mutates a record/dict in place",
-            "line": 1353,
+            "line": 1358,
             "norun": true,
             "reason": "a signature summary"
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1356
+          "line": 1361
         }
       },
       {
@@ -26567,12 +26567,12 @@
           {
             "kind": "example",
             "code": "rune(65)             // => 'A'\nrune(b'A')           // => 'A'\nrune(b'\\xe9')        // => '\\udce9' — the octet's escape, never U+00E9\nrune(b'\\xe9').byte() // => byte(233)\nrune(55296)          // Error: conversion",
-            "line": 1276
+            "line": 1281
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1283
+          "line": 1288
         }
       },
       {
@@ -26603,12 +26603,12 @@
           {
             "kind": "example",
             "code": "runes(\"abc\")          // => u\"abc\"",
-            "line": 917
+            "line": 922
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 920
+          "line": 925
         }
       },
       {
@@ -26639,12 +26639,12 @@
           {
             "kind": "example",
             "code": "string(99)            // => \"99\"\nstring(bytes([0x61, 0x80])) // => \"a\\x80\" — total: the octets as they are, exactly .string()\nstring(undefined)     // Error: conversion — absence has no textual form",
-            "line": 891
+            "line": 896
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 896
+          "line": 901
         }
       },
       {
@@ -26681,12 +26681,12 @@
           {
             "kind": "example",
             "code": "time(\"2024-01-01\")    // time value (the canonical grammar; anything else names its layout)\ntime(\"01/02/2024\", \"%d/%m/%Y\")  // time value -- the second argument is the layout",
-            "line": 1029
+            "line": 1034
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1033
+          "line": 1038
         }
       },
       {

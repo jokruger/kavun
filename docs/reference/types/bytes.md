@@ -482,7 +482,7 @@ bytes("banana").count(b'a')         // => 3
 <a id="dedup"></a>
 ### `dedup() -> bytes`
 
-Collapse each run of equal neighbours to one element.
+Collapse each run of equal neighbors to one element.
 
 ```go
 bytes("aabbaa").dedup()         // => bytes([97, 98, 97])

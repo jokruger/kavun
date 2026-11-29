@@ -7,10 +7,6 @@
     `repeat`) is pinned by `value_binaryop_matrix_test.go` but not reflected on the page by construction. Direction: an
     `op=` key on the member directive, carried by `kavun_reference.json` (so an LSP sees it too), from which
     `kavun-docs` renders the row.
-17. **`range(range(0, 3))` is refused.** Found 2026-10-15. Every other constructor on a value of its own type
-    answers a copy (`array(a)`, `bytes(b)`), but `range` with one argument reads the components record, so a range
-    argument raises `invalid_argument_type`. Decide: accept a range (a copy — the value is immutable, so itself)
-    or state the exception on the `range` page.
 18. **Silent answers in `os` and `exec`.** Found 2026-10-26 (declaration sweep). `os.lookup_env` answers a silent
     `false` on a miss and `os.get_env` a silent `""` — against the one-failure-mode rule (raise; a member-style
     trailing default is the opt-out). `exec.find_process(-1)` never fails on Unix (Go's `os.FindProcess` always
@@ -615,7 +611,7 @@ It should be possible to avoid temp copying to stack !
 
 - **One declaration per arity form for natives (codegen)** — an internal improvement, not a language feature;
   noted 2026-11-26 (was potential problem 12). A member, builtin or module function with several forms
-  (`range` `() | (components) | (start, stop[, step])`, `fin.tiered_charges` 0/1/3, `date`, `time`, `format`,
+  (`range` `() | (x) | (start, stop[, step])`, `fin.tiered_charges` 0/1/3, `date`, `time`, `format`,
   `splice`, `irr`, … — 22 declarations, 16 names today) is one body that switches on `len(args)`; the dispatcher
   checks only the floor, so the upper bound and the gaps are refused by the body's own `ErrArgCount`, and a
   forgotten one is caught by `TestMemberArity`, not by construction. Direction: each form gets its own Go

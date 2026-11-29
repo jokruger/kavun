@@ -326,7 +326,7 @@ func stringTrimmed(name string, v Value, args []Value, start, end bool) (Value, 
 // the receiver — its width in octets and in symbols — or octets -1 when none is. The empty run is anchored
 // everywhere. The set is read as stringReadRunSet reads it (a function raises with onFunction; mixing elements
 // and runs raises after every argument was read), but argument by argument, matching as it goes: nothing is
-// materialised and a miss costs the argument's length, not the receiver's. The name is the member called, for
+// materialized and a miss costs the argument's length, not the receiver's. The name is the member called, for
 // the errors.
 // PURE by contract.
 func stringAnchored(name string, v Value, args []Value, suffix bool) (octets, symbols int, err error) {
@@ -390,7 +390,7 @@ func stringWithoutAnchored(name string, v Value, args []Value, suffix bool) (Val
 // leftmost and non-overlapping; each argument is read on its own, an element being a run of one; an empty old
 // matches nothing. A valid-UTF-8 old is strings.ReplaceAll (a valid run's octet matches are its symbol matches);
 // one holding octet escapes is rebuilt symbol by symbol. The replacement needs no validity: its text is appended
-// as is — building joins octets, so it may complete a sequence with its neighbours, as any string building does —
+// as is — building joins octets, so it may complete a sequence with its neighbors, as any string building does —
 // and the result is recounted. The name is the member called, for the errors.
 // PURE by contract.
 func stringReplaced(name string, v Value, args []Value) (Value, error) {
@@ -433,7 +433,7 @@ func stringReplaced(name string, v Value, args []Value) (Value, error) {
 // stringPadded answers the receiver filled at the front (start) or the end up to n symbols; a width at or below the
 // length answers the receiver unchanged. The width is in symbols and the receiver's count is cached, so nothing is
 // decoded: the result is built in one allocation, the fill (one symbol — an escape is one octet) repeated
-// width-count times around the receiver's text. A valid fill symbol is complete and cannot join its neighbours, so
+// width-count times around the receiver's text. A valid fill symbol is complete and cannot join its neighbors, so
 // the result has exactly width symbols; an escape fill can complete a sequence with the receiver's edge octets
 // (a string is its octets), so that result is recounted. The name is the member called, for the errors.
 // PURE by contract.

@@ -278,10 +278,10 @@ func Test_builtinRange(t *testing.T) {
 			wantedErr: "invalid_value: (range) component start is required"},
 
 		{name: "single int arg", args: []core.Value{core.IntValue(1)},
-			wantedErr: "invalid_argument_type: (range) argument components expects type dict or record, got int"},
+			wantedErr: "invalid_argument_type: (range) argument x expects type range, dict or record, got int"},
 
 		{name: "4 args", args: []core.Value{core.IntValue(0), core.IntValue(1), core.IntValue(1), core.IntValue(1)},
-			wantedErr: "wrong_num_arguments: (range) expected () | (components) | (start, stop[, step]), got 4 arguments"},
+			wantedErr: "wrong_num_arguments: (range) expected () | (x) | (start, stop[, step]), got 4 arguments"},
 
 		{name: "invalid start", args: []core.Value{core.NewStringValue(""), core.NewStringValue("")},
 			wantedErr: "invalid_argument_type: (range) argument start expects type int, got string"},

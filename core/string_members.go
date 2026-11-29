@@ -850,7 +850,7 @@ func stringSort(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return NewStringValue(text.EncodeText(rs)), nil
 }
 
-// Collapse each run of equal neighbours to one element.
+// Collapse each run of equal neighbors to one element.
 //
 // ```go
 // "aabbaa".dedup()             // => "aba"

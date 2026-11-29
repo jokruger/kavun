@@ -43,8 +43,10 @@ range(2, 8)          // start, stop; step defaults to 1
 range(1, 10, 2)      // start, stop, step
 ```
 
-- There is **no one-argument count form**: one argument is the components record, so `range(5)` raises
-`invalid_argument_type` (`argument components expects type dict or record, got int`). Write `range(0, 5)`.
+- There is **no one-argument count form**: one argument is a range or a components record, so `range(5)`
+raises `invalid_argument_type` (`argument x expects type range, dict or record, got int`). Write `range(0, 5)`.
+- `range(r)` on a range answers `r`: a constructor on its own type answers a copy, and a range is immutable,
+so it is its own copy (`range(1..4)` is `range(1, 4)`).
 - `step` must be greater than zero; `range(1, 10, 0)` and `range(1, 10, -2)` raise `invalid_value`
 (`range step must be greater than 0`). Descending sequences come from `start > stop`, never from a
 negative step.
@@ -157,7 +159,7 @@ An `int` operand is a closed-form membership test — arithmetic on the componen
 ```
 
 A sequence operand (`array` or `range`) asks for the *run* reading, which is deferred on `range` and raises
-saying so (`the run reading on a range is deferred until the vectorised integer sequence type exists; write
+saying so (`the run reading on a range is deferred until the vectorized integer sequence type exists; write
 .array() explicitly`). A callable operand raises too — an operator operand is always a value; the predicate
 reading is spelled `r.contains(f)` / `r.any(f)`:
 

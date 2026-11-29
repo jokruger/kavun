@@ -553,7 +553,7 @@ u"1.5".decimal()        // => 1.5d
 <a id="dedup"></a>
 ### `dedup() -> runes`
 
-Collapse each run of equal neighbours to one element.
+Collapse each run of equal neighbors to one element.
 
 ```go
 u"aabbaa".dedup()               // => u"aba"

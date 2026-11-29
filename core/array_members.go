@@ -665,7 +665,7 @@ func arrayReverse(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return NewArrayValue(t, false), nil
 }
 
-// Collapse each run of equal neighbours to one element; see [`sort`](#sort).
+// Collapse each run of equal neighbors to one element; see [`sort`](#sort).
 //
 //kavun:member dedup pure () -> array
 func arrayDedup(_ VM, v Value, _ member.ID, args []Value) (Value, error) {

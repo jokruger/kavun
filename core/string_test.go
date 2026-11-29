@@ -18,12 +18,12 @@ import (
 )
 
 // TestStringMembersAgreeWithRunes: the members that read a string in place (never decoding the whole receiver)
-// must answer exactly what the same member answers on the materialised form of the same text — value, cached
+// must answer exactly what the same member answers on the materialized form of the same text — value, cached
 // symbol count, and error kind — on receivers that exercise every decode boundary (valid text, Unicode blanks,
 // NUL, stray and truncated octets, encoded surrogates, a literal U+FFFD) and on arguments of every accepted
 // class, valid and invalid, plus the refused classes. The runes type is written out independently and is the
 // reference implementation here. Text results compare as OCTETS: a string is its octets, so a built string may fuse
-// an inserted escape with its neighbours into one symbol ("\xe2\x82" + "\xa9" reads "₩") where runes keeps the
+// an inserted escape with its neighbors into one symbol ("\xe2\x82" + "\xa9" reads "₩") where runes keeps the
 // escapes apart — the same text, read by each type's own rule.
 func TestStringMembersAgreeWithRunes(t *testing.T) {
 	atoms := []string{"a", "b", "c", " ", "\t", "\x00", " ", " ", "é", "€", "😀", "�",

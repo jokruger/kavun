@@ -261,8 +261,8 @@ var multiForm = map[string][]signature.Reading{
 		rd(opt("start", 1), opt("delete_count", 2)),
 		rdRest("items", req("start"), req("delete_count")),
 	},
-	"() | (components) | (start, stop[, step])": {
-		rd(), rd(req("components")), rd(req("start"), req("stop"), opt("step", 1)),
+	"() | (x) | (start, stop[, step])": {
+		rd(), rd(req("x")), rd(req("start"), req("stop"), opt("step", 1)),
 	},
 	"(x) | (template, args)": {
 		rd(req("x")), rd(req("template"), req("args")),

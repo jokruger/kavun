@@ -541,7 +541,7 @@ Parse the text as a `decimal`; bad text raises unless a default is given.
 <a id="dedup"></a>
 ### `dedup() -> string`
 
-Collapse each run of equal neighbours to one element.
+Collapse each run of equal neighbors to one element.
 
 ```go
 "aabbaa".dedup()             // => "aba"

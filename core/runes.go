@@ -1261,7 +1261,7 @@ func runesPushItems(name string, args []Value) ([]rune, error) {
 	return runesReadElementSet(name, args, "one element (a sequence argument never reads as an element here; append/prepend take runs)")
 }
 
-// runesDeduped answers the elements with each run of equal neighbours collapsed to one.
+// runesDeduped answers the elements with each run of equal neighbors collapsed to one.
 func runesDeduped(elems []rune) []rune {
 	out := make([]rune, 0, len(elems))
 	for i, e := range elems {

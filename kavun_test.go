@@ -1334,7 +1334,7 @@ func TestString(t *testing.T) {
 	expectRun(t, `s := "aé" + bytes([0xff]) + "é"; out = [s.index(bytes([0xff])), s.index(b"\xff".string() + "é"), s.index(97), s.index(b'a'), s.index_last('é')]`, nil, ARR{2, 2, 0, 0, 3})
 	expectRun(t, `r := runes([b"\xe2"[0], b"\x82"[0], b"\xa9"[0]].map(o => o.int() + 0xDC00)); out = ["₩₩".index(r, -1), "₩₩".index_last(r, -1)]`, nil, ARR{-1, -1})
 	// replace matches whole symbols — an escape old matches only itself, never octets inside a symbol — and builds
-	// text, so the replacement joins octets with its neighbours (a string is its octets)
+	// text, so the replacement joins octets with its neighbors (a string is its octets)
 	expectRun(t, `s := "a" + bytes([0xff]) + "b" + bytes([0xff]); out = [s.replace(s[1], "-"), s.replace(b"\xffb".string(), "-")]`, nil, ARR{"a-b-", "a-\xff"})
 	expectRun(t, `out = ["x€x".replace(b"\xe2\x82".string(), "-"), "é".replace(bytes([0xa9]), "x"), "ééé".replace("éé", "x"), "abc".replace("", "x")]`, nil, ARR{"x€x", "é", "xé", "abc"})
 	expectRun(t, `r := runes([b"\xe2"[0], b"\x82"[0], b"\xa9"[0]].map(o => o.int() + 0xDC00)); out = "₩x₩".replace(r, "-")`, nil, "₩x₩")
@@ -1569,7 +1569,7 @@ func TestRunes(t *testing.T) {
 	expectRun(t, `out = u"Hello World!"`, nil, []rune("Hello World!"))
 
 	// u"…": every escape but \udcNN writes octets, and each run of octets decodes as one text; \udcNN inserts
-	// that escape rune between the runs, never fused with its neighbours
+	// that escape rune between the runs, never fused with its neighbors
 	expectRun(t, `out = u"\xc3\xa9".len()`, nil, int64(1))
 	expectRun(t, `out = u"\udcc3\udca9".len()`, nil, int64(2))
 	expectRun(t, `out = u"\xc3\udca9".len()`, nil, int64(2))
@@ -3694,7 +3694,7 @@ ignored := range(10, 13, 1).for_each(func(i, v) {
 	expectRun(t, `out = range(0, 5, 1).index()`, nil, 1)  // no-arg = first non-zero element (0 is int's blank)
 	expectRun(t, `out = range(0, 5, 1).index(3)`, nil, 3) // element reading
 	expectRun(t, `out = range(0, 5, 1).index_last(3)`, nil, 3)
-	// the RUN reading is deferred until the vectorised int sequence type exists — never approximated by array
+	// the RUN reading is deferred until the vectorized int sequence type exists — never approximated by array
 	expectError(t, `range(0, 5, 1).index([1, 2])`, nil, "not_implemented")
 	expectError(t, `out = range(0, 5, 1).index(func() { return true })`, nil, "invalid_argument_type: (index) argument first expects type f/1 or f/2")
 
@@ -6084,7 +6084,7 @@ func TestKeepReplacesFilter(t *testing.T) {
 
 // TestMemberFunctionRosterCompletions checks the per-type roster completions: string's gains (its roster is
 // runes' minus the twins, the views, sum/avg, the _shallow pair and the byte/rune conversions), range's
-// closed-form roster (computed on start/stop/step, nothing materialised), dict's transform block, and the
+// closed-form roster (computed on start/stop/step, nothing materialized), dict's transform block, and the
 // remaining derived _in_place twins (keep/dedup/unique).
 func TestMemberFunctionRosterCompletions(t *testing.T) {
 	// string's gains — unsuffixed only
@@ -10917,8 +10917,13 @@ func TestRange_NegativeStep_Recoverable(t *testing.T) {
 func TestRange_WrongArity(t *testing.T) {
 	// range() is valid — the type's zero form (the empty range)
 	expectRun(t, `out = range() == range(0, 0)`, nil, true)
-	expectError(t, `range(1)`, nil, "invalid_argument_type: (range) argument components expects type dict or record, got int")
-	expectError(t, `range(1,2,3,4)`, nil, "wrong_num_arguments: (range) expected () | (components) | (start, stop[, step]), got 4 arguments")
+	expectError(t, `range(1)`, nil, "invalid_argument_type: (range) argument x expects type range, dict or record, got int")
+	// a range answers itself: a constructor on its own type copies, and an immutable range is its own copy
+	expectRun(t, `r := range(1, 10, 3); out = [range(r) == r, range(r).components() == r.components(), range(5..1)]`, nil,
+		ARR{true, true, core.NewIntRangeValue(5, 1, 1)})
+	expectRun(t, `out = range(range()) == range()`, nil, true)
+	expectError(t, `range([1, 2])`, nil, "invalid_argument_type: (range) argument x expects type range, dict or record, got array")
+	expectError(t, `range(1,2,3,4)`, nil, "wrong_num_arguments: (range) expected () | (x) | (start, stop[, step]), got 4 arguments")
 }
 
 func TestRange_NonIntArgs(t *testing.T) {
@@ -11990,7 +11995,7 @@ func TestInOperatorReadings(t *testing.T) {
 	expectRun(t, `out = b'a' in "abc"`, nil, true)     // an ASCII octet is a symbol
 	expectRun(t, `out = 98 in bytes("ab")`, nil, true) // an in-range int is one octet
 	expectRun(t, `out = u"bc" in bytes("abc")`, nil, true)
-	expectRun(t, `out = 2 in range(1, 4)`, nil, true) // closed form, nothing materialised
+	expectRun(t, `out = 2 in range(1, 4)`, nil, true) // closed form, nothing materialized
 	expectRun(t, `out = "a" in dict({a: 1})`, nil, true)
 	expectRun(t, `out = "a" in {a: 1}`, nil, true)
 
@@ -13296,7 +13301,7 @@ func TestMemberArity(t *testing.T) {
 // arguments the other form cannot answer the same way (a solver bracket past the default one, a narrow draw range),
 // so the row proves the count reached its own branch.
 var multiFormRows = []struct{ key, src, want string }{
-	// builtins: range() | (components) | (start, stop[, step])
+	// builtins: range() | (x) | (start, stop[, step])
 	{"builtin.range/0", `out = range()`, `range(0, 0)`},
 	{"builtin.range/1", `out = range({start: 1, stop: 4})`, `range(1, 4)`},
 	{"builtin.range/2", `out = range(1, 4)`, `range(1, 4)`},

@@ -542,7 +542,7 @@ A function argument gets the element, or `(index, element)` when it does not acc
 <a id="dedup"></a>
 ### `dedup() -> array`
 
-Collapse each run of equal neighbours to one element; see [`sort`](#sort).
+Collapse each run of equal neighbors to one element; see [`sort`](#sort).
 
 <a id="dedup_in_place"></a>
 ### `dedup_in_place() -> array`

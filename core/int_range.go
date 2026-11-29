@@ -149,8 +149,10 @@ func NewStaticIntRangeValue(o *IntRange) Value {
 // range(1, 10, 2)      // start, stop, step
 // ```
 //
-// - There is **no one-argument count form**: one argument is the components record, so `range(5)` raises
-// `invalid_argument_type` (`argument components expects type dict or record, got int`). Write `range(0, 5)`.
+// - There is **no one-argument count form**: one argument is a range or a components record, so `range(5)`
+// raises `invalid_argument_type` (`argument x expects type range, dict or record, got int`). Write `range(0, 5)`.
+// - `range(r)` on a range answers `r`: a constructor on its own type answers a copy, and a range is immutable,
+// so it is its own copy (`range(1..4)` is `range(1, 4)`).
 // - `step` must be greater than zero; `range(1, 10, 0)` and `range(1, 10, -2)` raise `invalid_value`
 // (`range step must be greater than 0`). Descending sequences come from `start > stop`, never from a
 // negative step.
@@ -265,7 +267,7 @@ func NewStaticIntRangeValue(o *IntRange) Value {
 // ```
 //
 // A sequence operand (`array` or `range`) asks for the *run* reading, which is deferred on `range` and raises
-// saying so (`the run reading on a range is deferred until the vectorised integer sequence type exists; write
+// saying so (`the run reading on a range is deferred until the vectorized integer sequence type exists; write
 // .array() explicitly`). A callable operand raises too — an operator operand is always a value; the predicate
 // reading is spelled `r.contains(f)` / `r.any(f)`:
 //
@@ -446,11 +448,11 @@ func intRangeTypeEqual(v Value, other Value, final bool) bool {
 
 // ---------------------------------------------------------------------------
 // The match members: contains / count / any / all. A range has no keep/remove (a lazy sequence never answers a
-// materialised sequence of its own elements). The readings:
+// materialized sequence of its own elements). The readings:
 //   - no argument      the significant elements (not 0)
 //   - a function       a predicate, f/1(element) or f/2(index, element)
 //   - an int           one element; several form a set
-//   - array or range   a run: deferred until the vectorised integer sequence type exists, so it raises
+//   - array or range   a run: deferred until the vectorized integer sequence type exists, so it raises
 // ---------------------------------------------------------------------------
 
 // intRangeMatch is a match member's argument list after reading; exactly one reading is set.
@@ -501,7 +503,7 @@ func intRangeReadMatchArgs(vm VM, name string, args []Value, allowRuns bool) (in
 		if !allowRuns {
 			return intRangeMatch{}, errs.NewInvalidArgumentTypeError(name, "argument", "an element or a predicate (this member declares no run reading)", args[firstRun].TypeName())
 		}
-		return intRangeMatch{}, errs.NewNotImplementedError("(" + name + ") the run reading on a range is deferred until the vectorised integer sequence type exists; write .array() explicitly")
+		return intRangeMatch{}, errs.NewNotImplementedError("(" + name + ") the run reading on a range is deferred until the vectorized integer sequence type exists; write .array() explicitly")
 	}
 	return m, nil
 }
@@ -526,7 +528,7 @@ func (m *intRangeMatch) matches(i int, e int64) (bool, error) {
 //   - no argument      the first / last significant element (not 0)
 //   - a function       a predicate, f/1(element) or f/2(index, element)
 //   - an int           one element, compared with ==
-//   - array or range   a run: deferred until the vectorised integer sequence type exists, so it raises (never
+//   - array or range   a run: deferred until the vectorized integer sequence type exists, so it raises (never
 //                      approximated by an array)
 // A miss answers undefined, or the trailing default.
 // ---------------------------------------------------------------------------
@@ -582,7 +584,7 @@ func intRangeLocate(vm VM, name string, v Value, args []Value, last bool) (Value
 	}
 
 	if needle.Type == value.Array || needle.Type == value.IntRange {
-		return Undefined, errs.NewNotImplementedError("(" + name + ") the run reading on a range is deferred until the vectorised integer sequence type exists; write .array() explicitly")
+		return Undefined, errs.NewNotImplementedError("(" + name + ") the run reading on a range is deferred until the vectorized integer sequence type exists; write .array() explicitly")
 	}
 
 	if needle.Type != value.Int {
@@ -602,7 +604,7 @@ func intRangeLocate(vm VM, name string, v Value, args []Value, last bool) (Value
 
 // ---------------------------------------------------------------------------
 // The element answers and aggregates (first, last, min, max, sum, avg) and the reorderings (reverse, sort) — all
-// closed forms on Start/Stop/Step: the elements are an arithmetic progression, so nothing is materialised, and a
+// closed forms on Start/Stop/Step: the elements are an arithmetic progression, so nothing is materialized, and a
 // reordering answers a RANGE again. An empty range answers the trailing default or raises (emptySeqResult).
 // ---------------------------------------------------------------------------
 
@@ -839,7 +841,7 @@ func intRangeTypeContains(v Value, e Value) (bool, error) {
 	case value.Int:
 		return (*IntRange)(v.Ptr).Contains(int64(e.Data)), nil
 	case value.Array, value.IntRange:
-		return false, errs.NewNotImplementedError("(in) the run reading on a range is deferred until the vectorised integer sequence type exists; write .array() explicitly")
+		return false, errs.NewNotImplementedError("(in) the run reading on a range is deferred until the vectorized integer sequence type exists; write .array() explicitly")
 	}
 	return false, errs.NewInvalidArgumentTypeError("in", "operand", "int (the element type)", e.TypeName())
 }

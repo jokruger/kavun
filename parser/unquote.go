@@ -57,7 +57,7 @@ func unquoteRuneLit(body string) (rune, error) {
 // unquoteRunesLit unquotes a runes literal `"…"` (the leading u already stripped). Every escape except the
 // escape-rune spelling produces octets, exactly as in a string literal, and each maximal run of octets is decoded
 // with text.DecodeText (so `\xc3\xa9` reads as one symbol and a lone `\xff` as its escape). An escape-rune
-// spelling is appended as that rune between the runs — never fused with its neighbours.
+// spelling is appended as that rune between the runs — never fused with its neighbors.
 func unquoteRunesLit(lit string) ([]rune, error) {
 	if len(lit) < 2 || lit[0] != '"' || lit[len(lit)-1] != '"' {
 		return nil, strconv.ErrSyntax

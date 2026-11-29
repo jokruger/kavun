@@ -167,7 +167,7 @@ runtime type — no coercion, and no "is-a" relationship between related types (
 - [`max(first, ...rest) -> value`](#max)
 - [`min(first, ...rest) -> value`](#min)
 - [`raise(err[, fatal]) -> undefined`](#raise)
-- [`range() -> range` / `range(components) -> range` / `range(start, stop[, step]) -> range`](#range)
+- [`range() -> range` / `range(x) -> range` / `range(start, stop[, step]) -> range`](#range)
 - [`record([x]) -> record`](#record)
 - [`record_view([x]) -> record`](#record_view)
 - [`recover() -> value`](#recover)
@@ -532,12 +532,13 @@ raise(err)                                   // raise an error so a deferred rec
 ```
 
 <a id="range"></a>
-### `range() -> range` / `range(components) -> range` / `range(start, stop[, step]) -> range`
+### `range() -> range` / `range(x) -> range` / `range(start, stop[, step]) -> range`
 
-Build a `range`: empty with no argument, from a components record, or from `start`, `stop` and an optional `step`.
+Build a `range`: empty with no argument, from a range or a components record, or from `start`, `stop` and an optional `step`.
 
 ```go
 range({start: 1, stop: 4})  // => range(1, 4) — rebuilds from a components record
+range(1..4)                 // => range(1, 4) — a range answers itself: it is immutable, so it is its own copy
 ```
 
 ```go

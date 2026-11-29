@@ -1267,7 +1267,7 @@ func bytesPushItems(name string, args []Value) ([]byte, error) {
 	return bytesReadElementSet(name, args, "one element (a sequence argument never reads as an element here; append/prepend take runs)")
 }
 
-// bytesDeduped answers the elements with each run of equal neighbours collapsed to one.
+// bytesDeduped answers the elements with each run of equal neighbors collapsed to one.
 func bytesDeduped(elems []byte) []byte {
 	out := make([]byte, 0, len(elems))
 	for i, e := range elems {

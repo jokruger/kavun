@@ -620,7 +620,7 @@ func runesSortInPlace(_ VM, v Value, id member.ID, args []Value) (Value, error) 
 	return v, nil
 }
 
-// Collapse each run of equal neighbours to one element.
+// Collapse each run of equal neighbors to one element.
 //
 // ```go
 // u"aabbaa".dedup()               // => u"aba"

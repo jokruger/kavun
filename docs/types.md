@@ -259,7 +259,7 @@ bytes("ab").push(98)     // bytes([97, 98, 98]) — int reads as the element typ
 ```
 
 On `range`, the run reading is **deferred, not approximated**: `(0..10).contains(2..4)` raises saying the
-vectorised integer sequence type does not exist yet — it never silently materializes an `array`.
+vectorized integer sequence type does not exist yet — it never silently materializes an `array`.
 
 ## The blank set
 

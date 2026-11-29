@@ -1151,7 +1151,7 @@ frame is shown, at the call that entered the next one — a deferred call's at i
   message for a direct, deferred or callback call
 - `wrong_num_arguments: (join) expected ([sep]), got 2 arguments` - a builtin, module function or member called
   with a count its signature template does not accept; the template is quoted verbatim, several readings joined
-  with ` | ` (`(range) expected () | (components) | (start, stop[, step]), got 4 arguments`)
+  with ` | ` (`(range) expected () | (x) | (start, stop[, step]), got 4 arguments`)
 - `not_callable: type T is not callable` - tried to call a non-function value
 - `unresolved reference 'x'` - variable not declared
 - `redeclared: 'x'` - `:=` used on an already-declared variable in the same scope

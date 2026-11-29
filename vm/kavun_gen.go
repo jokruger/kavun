@@ -37,7 +37,7 @@ func init() {
 		27: core.NewBuiltinFunction("is_callable", "(x)", builtinIsCallable, true),
 		28: core.NewBuiltinFunction("type_name", "(x)", builtinTypeName, true),
 		29: core.NewBuiltinFunction("format", "(x) | (template, args)", builtinFormat, true),
-		30: core.NewBuiltinFunction("range", "() | (components) | (start, stop[, step])", builtinRange, true),
+		30: core.NewBuiltinFunction("range", "() | (x) | (start, stop[, step])", builtinRange, true),
 		31: core.NewBuiltinFunction("is_dict", "(x)", builtinIsDict, true),
 		32: core.NewBuiltinFunction("is_range", "(x)", builtinIsRange, true),
 		33: core.NewBuiltinFunction("error", "(payload[, fatal])", builtinError, true),

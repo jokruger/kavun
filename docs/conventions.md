@@ -528,7 +528,7 @@ share a count but differ by role belong in prose.
 The dispatcher checks the floor from the template before the body runs (see [Implementing
 members](#implementing-members-methods-tables)); a body keeps only a bound or a gap on its rest and refuses with
 `core.ErrArgCount`. A wrong count raises `wrong_num_arguments` in one shape: a native callable quotes its
-template — `(join) expected ([sep]), got 2 arguments`, `(range) expected () | (components) | (start, stop[,
+template — `(join) expected ([sep]), got 2 arguments`, `(range) expected () | (x) | (start, stop[,
 step]), got 4 arguments`; a script function quotes the template the compiler spells from its parameter list,
 under its name — `(f) expected (a, b), got 1 argument`, `(anonymous@q.kvn:3:9) expected (a, ...rest), got 0
 arguments`; a callable without a template (a closure built with `core.SignatureOf`) states its pair — `(f)

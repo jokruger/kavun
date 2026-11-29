@@ -33,7 +33,7 @@ func QuoteRune(r rune) string {
 }
 
 // QuoteRunes renders rs as a runes literal (`u"…"`) that reads back to rs, rune for rune: an escape as
-// `\udcNN`, which the literal inserts as that rune and never fuses with its neighbours; every other run as
+// `\udcNN`, which the literal inserts as that rune and never fuses with its neighbors; every other run as
 // strconv.Quote renders it. rs must hold only runes in the domain (RuneInDomain), as every runes value does.
 // PURE by contract.
 func QuoteRunes(rs []rune) string {
