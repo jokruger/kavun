@@ -35,7 +35,7 @@ func RuneValue(c rune) Value {
 // Its **domain** is exactly what can be encoded back to octets: a Unicode scalar value, **or** one of the 128
 // [octet escapes](kavun:type/string#undecodable-octets) (`U+DC80`–`U+DCFF`) standing for an octet that is not a symbol.
 // Everything else — a high surrogate, a negative, anything past `U+10FFFF` — raises where it is written, so no
-// conversion *out* of a `rune` can fail. `is_valid()` distinguishes the two: a real symbol, or an escape.
+// conversion *out* of a `rune` can fail. `is_utf8()` distinguishes the two: a real symbol, or an escape.
 //
 // `rune` is ordinal, not numeric: it is comparable and supports offset arithmetic, but has no `*`/`/`, no
 // `sum`/`avg` participation, and **its overflow policy is raise** — an arithmetic result that leaves the
@@ -210,7 +210,13 @@ func runeTypeDecodeBinary(v *Value, data []byte) error {
 	if len(data) < 4 {
 		return fmt.Errorf("rune: expected 4 bytes, got %d", len(data))
 	}
-	v.Data = uint64(binary.LittleEndian.Uint32(data))
+	// the data may come from anywhere: a value outside the domain (a valid rune or an escape) is refused, read as
+	// an int32 so that FF FF FF FF is -1, not 0xFFFFFFFF
+	r := rune(int32(binary.LittleEndian.Uint32(data)))
+	if !text.RuneInDomain(r) {
+		return fmt.Errorf("rune: %#x is not a rune", r)
+	}
+	v.Data = uint64(uint32(r))
 	return nil
 }
 

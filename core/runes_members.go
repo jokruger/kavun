@@ -234,10 +234,16 @@ func runesParseDate(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return textParseDateMember(id.String(), runesTypeName, text.EncodeText((*Runes)(v.Ptr).Elements), args)
 }
 
-// Report whether every element is a real symbol, with no [octet escapes](kavun:type/string#undecodable-octets).
+// Report whether the runes encode as well-formed UTF-8: every element a real symbol, with no [octet
+// escapes](kavun:type/string#undecodable-octets) — so every conversion of them is valid text too.
 //
-//kavun:member is_valid pure () -> bool
-func runesIsValid(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+// ```go
+// u"abc".is_utf8()                     // => true
+// bytes([97, 255]).runes().is_utf8()   // => false
+// ```
+//
+//kavun:member is_utf8 pure () -> bool
+func runesIsUTF8(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*Runes)(v.Ptr)
 	// no escapes anywhere: every element is a real symbol
 	return BoolValue(text.RunesAreValid(o.Elements)), nil

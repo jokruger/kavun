@@ -95,9 +95,9 @@ const (
 	FlatMap      = 235
 	// 236…248 reserved
 
-	// text (string, runes; is_ascii/is_valid also byte, rune, bytes)
-	IsASCII    = 249
-	IsValid    = 250
+	// text (string, runes; is_ascii also byte, rune, bytes; is_utf8 also rune, bytes)
+	IsASCII = 249
+	// IsValid = 250 — retired
 	SplitLines = 251
 	Partition  = 252
 	Lower      = 253
@@ -109,7 +109,8 @@ const (
 	SnakeCase  = 259
 	KebabCase  = 260
 	Truncate   = 261
-	// 262…304 reserved
+	IsUTF8     = 262
+	// 263…304 reserved
 
 	// containers — array, dict, range extras
 	CopyShallow   = 305

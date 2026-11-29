@@ -272,12 +272,12 @@ func stringASCIIFastPath(_ Value, s string) bool {
 //
 // ```go
 // s := bytes([0x61, 0xFF, 0x62]).string()
-// s.is_valid()                    // => false — some symbol is an escape
-// "abc".is_valid()                // => true
-// s[1].is_valid()                 // => false — this one
+// s.is_utf8()                     // => false — some symbol is an escape
+// "abc".is_utf8()                 // => true
+// s[1].is_utf8()                  // => false — this one
 // s[1].byte()                     // => byte(255) — the escape converts back to its octet
 // s.replace(s[1], '?')            // => "a?b"
-// s.keep(c => c.is_valid())     // => "ab"
+// s.keep(c => c.is_utf8())       // => "ab"
 // ```
 //
 // **Spelling one in source.** A `string` literal holds octets, so it writes the octet: `"\xff"`. A rune literal
@@ -400,9 +400,9 @@ func stringTypeEncodeJSON(v Value) ([]byte, error) {
 	// JSON text is UTF-8 by definition, so an octet that is not a symbol has nowhere to go here. It
 	// raises rather than emitting a byte no parser can read back or silently becoming U+FFFD: the
 	// conversions inside the language are total, the boundary OUT of the language is not, and a script
-	// asks with is_valid() before it encodes. bytes.json() carries arbitrary octets, as base64
+	// asks with is_utf8() before it encodes. bytes.json() carries arbitrary octets, as base64
 	if !text.TextIsValid(*o) {
-		return nil, errs.NewConversionError(v.TypeName(), "json", "the text holds octets that are not symbols — encode it as bytes, or repair it (is_valid() finds them)")
+		return nil, errs.NewConversionError(v.TypeName(), "json", "the text holds octets that are not symbols — encode it as bytes, or repair it (is_utf8() finds them)")
 	}
 	var b []byte
 	b = text.AppendJSONString(b, *o)

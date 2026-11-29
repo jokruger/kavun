@@ -22,13 +22,6 @@
     a `string` is parsed — a duration passed by mistake (`clock.since(elapsed)`) is silently a time near 1970.
     Decide: accept `time` only (the caller converts explicitly with `x.time()`), or keep "time-compatible" and
     say so on the `clock` page; whichever wins should hold for every other `time`-taking module function.
-21. **The `runes` value codec joins adjacent escapes.** Found 2026-11-18 (escape-rune review). `runesTypeEncodeBinary`
-    / `runesTypeDecodeBinary` (`core/runes.go`) store the text's octets (`text.EncodeText`) and decode them again
-    (`text.DecodeText`), so escapes whose octets spell a symbol come back as that symbol: the runes
-    `u"\udcc3\udca9"` (two escapes, U+DCC3 U+DCA9) round-trips through `EncodeBinary`/`DecodeBinary` as `u"é"` (one
-    rune). Every other runes value round-trips. A fix (store the runes, or mark the escapes) changes the value
-    encoding, so it needs a ruling and probably a core version bump. Bytecode literals are unaffected: the static
-    pool stores a `u"…"` literal's runes as they are.
 23. **The universal members of `function` and `module` are not in the reference.** Found 2026-11-26 (reference-as-data
     design). The callable kinds (`core/builtin_function.go`, `builtin_closure.go`, `compiled_function.go`,
     `bound_member.go`) and `module` keep hand tables of `is_true`, `format`, `copy`, `freeze`, `array`, with no

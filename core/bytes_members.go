@@ -137,10 +137,27 @@ func bytesRunes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return ConvMember(id.String(), bytesTypeName, args, true, NewRunesValue(text.DecodeOctets(o.Elements), false))
 }
 
-// Report whether every octet is below `0x80`.
+// Report whether the octets are well-formed UTF-8, so `string(b)` and `runes(b)` hold no [octet
+// escapes](kavun:type/string#undecodable-octets).
 //
-// There is deliberately **no `is_valid()`**: every octet is a valid octet. The decode question is
-// `b.string().is_valid()`, asked of the type that can answer it.
+// Every octet is a valid octet, so the question is never about the bytes themselves: it is whether decoding them
+// gives real symbols. It answers what `b.string().is_utf8()` would, without building the string.
+// `string(b)` and `runes(b)` decode the octets as UTF-8 (`bytes([0x41, 0, 0, 0]).runes()` is four runes, not
+// one) — there is no reading of `bytes` as 4-octet code points — so this is the one validity question for both.
+//
+// ```go
+// bytes([0xC3, 0xA9]).is_utf8()   // => true — "é"
+// bytes([97, 255]).is_utf8()      // => false — 0xFF is never part of UTF-8
+// bytes([0xC3]).is_utf8()         // => false — a truncated sequence
+// ```
+//
+//kavun:member is_utf8 pure () -> bool
+func bytesIsUTF8(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	o := (*Bytes)(v.Ptr)
+	return BoolValue(text.OctetsAreValid(o.Elements)), nil
+}
+
+// Report whether every octet is below `0x80`.
 //
 //kavun:member is_ascii pure () -> bool
 func bytesIsASCII(_ VM, v Value, id member.ID, args []Value) (Value, error) {

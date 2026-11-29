@@ -189,15 +189,17 @@ Symbols are code points, **not** grapheme clusters — a decomposed character is
 
 **Text that is not valid UTF-8 is data too**, so every conversion among `byte`/`bytes`/`string`/`runes` is
 total and lossless: an octet no decoder can read as a symbol becomes its own reserved rune (`U+DC80`–`U+DCFF`)
-and encodes straight back to that octet. Nothing raises, nothing becomes `U+FFFD`, and `is_valid()` is how a
-script asks. In source, a `string` literal writes the octet (`"\xff"`) and a rune or runes literal writes the
-escape rune (`'\udcff'`, `u"\udcff"`) — the spelling the `v` render uses too, so a render reads back as its value.
+and encodes straight back to that octet. Nothing raises, nothing becomes `U+FFFD`, and `is_utf8()` is how a
+script asks — on `bytes`, `string`, `runes` and `rune` alike, with the same answer for a value and for every
+conversion of it, since the conversions are lossless. In source, a `string` literal writes the octet
+(`"\xff"`) and a rune or runes literal writes the escape rune (`'\udcff'`, `u"\udcff"`) — the spelling the `v`
+render uses too, so a render reads back as its value.
 See [string: Undecodable octets](reference/types/string.md#undecodable-octets).
 
 ```go
 b = bytes([0x61, 0xFF, 0x62])
 b.string().bytes() == b     // true — read it, hold it as text, write it back unchanged
-b.string().is_valid()       // false
+b.is_utf8()           // false — asked of the bytes, or of the string or runes they decode to
 b.string()[1].byte()        // byte(255) — and now it can be repaired
 ```
 

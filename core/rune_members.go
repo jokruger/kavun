@@ -150,10 +150,15 @@ func runeBytes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return ConvMember(id.String(), runeTypeName, args, true, NewBytesValue([]byte(text.EncodeRuneText(rune(v.Data))), false))
 }
 
-// Report whether this is a real symbol rather than an octet escape.
+// Report whether the rune encodes as well-formed UTF-8: a real symbol rather than an [octet escape](kavun:type/string#undecodable-octets).
 //
-//kavun:member is_valid pure () -> bool
-func runeIsValid(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+// ```go
+// 'é'.is_utf8()       // => true
+// '\udce9'.is_utf8()  // => false — the escape of the octet 0xE9
+// ```
+//
+//kavun:member is_utf8 pure () -> bool
+func runeIsUTF8(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return BoolValue(text.RuneIsValid(rune(v.Data))), nil
 }
 

@@ -12,7 +12,7 @@ whatever its UTF-8 length — `'A'` and `'є'` are both one rune.
 Its **domain** is exactly what can be encoded back to octets: a Unicode scalar value, **or** one of the 128
 [octet escapes](string.md#undecodable-octets) (`U+DC80`–`U+DCFF`) standing for an octet that is not a symbol.
 Everything else — a high surrogate, a negative, anything past `U+10FFFF` — raises where it is written, so no
-conversion *out* of a `rune` can fail. `is_valid()` distinguishes the two: a real symbol, or an escape.
+conversion *out* of a `rune` can fail. `is_utf8()` distinguishes the two: a real symbol, or an escape.
 
 `rune` is ordinal, not numeric: it is comparable and supports offset arithmetic, but has no `*`/`/`, no
 `sum`/`avg` participation, and **its overflow policy is raise** — an arithmetic result that leaves the
@@ -159,7 +159,7 @@ Text never parses into `rune` — `"65".rune()` raises; write
 - [`int([default]) -> int`](#int)
 - [`is_ascii() -> bool`](#is_ascii)
 - [`is_true() -> bool`](#is_true)
-- [`is_valid() -> bool`](#is_valid)
+- [`is_utf8() -> bool`](#is_utf8)
 - [`rune([default]) -> rune`](#rune)
 - [`runes([default]) -> runes`](#runes)
 - [`string([default]) -> string`](#string)
@@ -257,10 +257,15 @@ Report truthiness: NUL is falsy (`!!x` ⟺ `x != rune()`).
 'a'.is_true()      // => true
 ```
 
-<a id="is_valid"></a>
-### `is_valid() -> bool`
+<a id="is_utf8"></a>
+### `is_utf8() -> bool`
 
-Report whether this is a real symbol rather than an octet escape.
+Report whether the rune encodes as well-formed UTF-8: a real symbol rather than an [octet escape](string.md#undecodable-octets).
+
+```go
+'é'.is_utf8()       // => true
+'\udce9'.is_utf8()  // => false — the escape of the octet 0xE9
+```
 
 <a id="rune"></a>
 ### `rune([default]) -> rune`

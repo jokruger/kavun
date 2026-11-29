@@ -257,14 +257,14 @@ func NewRunesValue(r []rune, immutable bool) Value {
 // ## Undecodable octets
 //
 // `runes` holds the same text `string` does, so it holds undecodable octets the same way: each becomes its
-// reserved escape rune (U+DC80–U+DCFF), `is_valid()` finds them, and `.bytes()` returns the original octets.
+// reserved escape rune (U+DC80–U+DCFF), `is_utf8()` finds them, and `.bytes()` returns the original octets.
 // See [string: Undecodable octets](kavun:type/string#undecodable-octets) for the full model.
 //
 // ```go
 // u = bytes([0x61, 0xFF, 0x62]).runes()
 // u.len()                         // => 3
 // u[1].int()                      // => 56575 — the escape for 0xFF
-// u.is_valid()                    // => false
+// u.is_utf8()                     // => false
 // u[1].byte()                     // => byte(255)
 // u.bytes() == bytes([0x61, 0xFF, 0x62])   // => true
 // ```
@@ -414,34 +414,40 @@ func runesTypeEncodeJSON(v Value) ([]byte, error) {
 	o := (*Runes)(v.Ptr)
 	// same boundary as string's: JSON text is UTF-8, so an escape has no representation here
 	if !text.RunesAreValid(o.Elements) {
-		return nil, errs.NewConversionError(v.TypeName(), "json", "the text holds octets that are not symbols — encode it as bytes, or repair it (is_valid() finds them)")
+		return nil, errs.NewConversionError(v.TypeName(), "json", "the text holds octets that are not symbols — encode it as bytes, or repair it (is_utf8() finds them)")
 	}
 	var b []byte
 	b = text.AppendJSONString(b, text.EncodeText(o.Elements))
 	return b, nil
 }
 
-// PURE by contract
+// PURE by contract. The codec stores the runes themselves, not their text: as text, adjacent escapes whose octets
+// spell a symbol would come back as that symbol (U+DCC3 U+DCA9 → é), and a runes value keeps them apart.
 func runesTypeEncodeBinary(v Value) ([]byte, error) {
 	o := (*Runes)(v.Ptr)
-	s := text.EncodeText(o.Elements)
 	var buf bytes.Buffer
 	enc := gob.NewEncoder(&buf)
-	if err := enc.Encode(s); err != nil {
+	if err := enc.Encode(o.Elements); err != nil {
 		return nil, fmt.Errorf("runes: %w", err)
 	}
 	return buf.Bytes(), nil
 }
 
-// IMPURE by contract (mutates target)
+// IMPURE by contract (mutates target). A rune outside the domain (a valid rune or an escape) is refused: the data
+// may come from anywhere, and no runes value can hold one.
 func runesTypeDecodeBinary(v *Value, data []byte) error {
 	buf := bytes.NewBuffer(data)
 	dec := gob.NewDecoder(buf)
-	var s string
-	if err := dec.Decode(&s); err != nil {
+	var rs []rune
+	if err := dec.Decode(&rs); err != nil {
 		return fmt.Errorf("runes: %w", err)
 	}
-	*v = NewRunesValue(text.DecodeText(s), v.Immutable)
+	for i, r := range rs {
+		if !text.RuneInDomain(r) {
+			return fmt.Errorf("runes: element %d is %#x, not a rune", i, r)
+		}
+	}
+	*v = NewRunesValue(rs, v.Immutable)
 	return nil
 }
 

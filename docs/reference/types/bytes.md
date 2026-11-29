@@ -184,16 +184,17 @@ Run matching is leftmost and non-overlapping; in a variadic run set, the longest
 
 ## Decoding is total
 
-`bytes` is the type with nothing to validate — every octet is a valid octet, which is why it carries
-`is_ascii()` but no `is_valid()`. Decoding *out* of it never fails either: an octet that is not a symbol
-becomes its reserved escape in the text, and converting back returns the same octet.
+`bytes` has nothing to validate as bytes — every octet is a valid octet; [`is_utf8()`](#is_utf8) asks
+whether they are well-formed UTF-8, that is, whether decoding them gives real symbols only. Decoding *out* of
+it never fails either: an octet that is not a symbol becomes its reserved escape in the text, and converting
+back returns the same octet.
 
 ```go
 b = bytes([0x61, 0xFF, 0x62])
 b.string().bytes() == b         // => true
 b.runes().bytes() == b          // => true
 b.is_ascii()                    // => false
-b.string().is_valid()           // => false — ask the type that can answer it
+b.is_utf8()                     // => false — 0xFF decodes to an escape, not a symbol
 ```
 
 See [string: Undecodable octets](string.md#undecodable-octets) for the model, and note the one boundary that
@@ -312,6 +313,7 @@ bytes("abcd").keep("bd".contains)                         // => bytes([98, 100])
 - [`is_ascii() -> bool`](#is_ascii)
 - [`is_empty() -> bool`](#is_empty)
 - [`is_true() -> bool`](#is_true)
+- [`is_utf8() -> bool`](#is_utf8)
 - [`keep(...x) -> bytes`](#keep)
 - [`keep_in_place(...x) -> bytes`](#keep_in_place)
 - [`last([default]) -> byte`](#last)
@@ -597,9 +599,6 @@ In-place twin of `insert`.
 
 Report whether every octet is below `0x80`.
 
-There is deliberately **no `is_valid()`**: every octet is a valid octet. The decode question is
-`b.string().is_valid()`, asked of the type that can answer it.
-
 <a id="is_empty"></a>
 ### `is_empty() -> bool`
 
@@ -609,6 +608,22 @@ Report whether the `bytes` value has no elements.
 ### `is_true() -> bool`
 
 Report truthiness, which is non-emptiness: `!!x` ⟺ `x != bytes()`.
+
+<a id="is_utf8"></a>
+### `is_utf8() -> bool`
+
+Report whether the octets are well-formed UTF-8, so `string(b)` and `runes(b)` hold no [octet escapes](string.md#undecodable-octets).
+
+Every octet is a valid octet, so the question is never about the bytes themselves: it is whether decoding them
+gives real symbols. It answers what `b.string().is_utf8()` would, without building the string.
+`string(b)` and `runes(b)` decode the octets as UTF-8 (`bytes([0x41, 0, 0, 0]).runes()` is four runes, not
+one) — there is no reading of `bytes` as 4-octet code points — so this is the one validity question for both.
+
+```go
+bytes([0xC3, 0xA9]).is_utf8()   // => true — "é"
+bytes([97, 255]).is_utf8()      // => false — 0xFF is never part of UTF-8
+bytes([0xC3]).is_utf8()         // => false — a truncated sequence
+```
 
 <a id="keep"></a>
 ### `keep(...x) -> bytes`

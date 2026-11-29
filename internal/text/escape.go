@@ -180,6 +180,10 @@ func TextRuneCount(s string) int { return utf8.RuneCountInString(s) }
 // PURE by contract.
 func TextIsValid(s string) bool { return utf8.ValidString(s) }
 
+// OctetsAreValid is TextIsValid over a byte slice.
+// PURE by contract.
+func OctetsAreValid(b []byte) bool { return utf8.Valid(b) }
+
 // RunesAreValid reports whether every element is a real symbol (no escapes).
 // PURE by contract.
 func RunesAreValid(rs []rune) bool {

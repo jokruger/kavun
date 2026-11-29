@@ -245,17 +245,18 @@ func stringParseDate(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return textParseDateMember(id.String(), stringTypeName, *(*string)(v.Ptr), args)
 }
 
-// Report whether every symbol is a real symbol, with no [octet escapes](#undecodable-octets).
+// Report whether the string is well-formed UTF-8: every symbol a real symbol, with no [octet
+// escapes](#undecodable-octets) — so every conversion of it is valid text too.
 //
 // The text is well-formed UTF-8 exactly when this holds.
 //
 // ```go
-// "abc".is_valid()                      // => true
-// bytes([97, 255]).string().is_valid()  // => false
+// "abc".is_utf8()                      // => true
+// bytes([97, 255]).string().is_utf8()  // => false
 // ```
 //
-//kavun:member is_valid pure () -> bool
-func stringIsValid(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+//kavun:member is_utf8 pure () -> bool
+func stringIsUTF8(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*string)(v.Ptr)
 	// no escapes anywhere: the text is well-formed UTF-8 end to end
 	return BoolValue(text.TextIsValid(*o)), nil

@@ -741,7 +741,7 @@ func TestByte(t *testing.T) {
 	// TOTAL above 0x7F too: the text holds the octet itself, which reads back as its escape and
 	// converts back to this byte — the octet is never lost and never silently becomes U+00FF
 	expectRun(t, `out = byte(200).string().bytes()`, nil, []byte{200})
-	expectRun(t, `out = byte(200).string().is_valid()`, nil, false)
+	expectRun(t, `out = byte(200).string().is_utf8()`, nil, false)
 	expectRun(t, `out = byte(200).string()[0].byte()`, nil, core.ByteValue(200))
 	expectRun(t, `out = byte(200).is_ascii()`, nil, false)
 	expectRun(t, `out = byte(65).is_ascii()`, nil, true)
@@ -1179,7 +1179,7 @@ func TestRune(t *testing.T) {
 	expectRun(t, `out = '\U0000DC80'`, nil, rune(0xDC80))
 	expectRun(t, `out = '\udcff' == "\xff"[0]`, nil, true) // the escape a string reads for the octet
 	expectRun(t, `out = '\udcff'.byte()`, nil, byte(0xFF))
-	expectRun(t, `out = '\udcff'.is_valid()`, nil, false)
+	expectRun(t, `out = '\udcff'.is_utf8()`, nil, false)
 	expectRun(t, `out = '\udcab'.format("v")`, nil, `'\udcab'`)
 	expectRun(t, `out = '\udcab'.format("q")`, nil, `'\udcab'`)
 	expectRun(t, `out = ['\udc80'].format("v")`, nil, `['\udc80']`)
@@ -1578,6 +1578,11 @@ func TestRunes(t *testing.T) {
 	expectRun(t, `out = u"\udcc3\udca9".format("v")`, nil, `u"\udcc3\udca9"`)
 	expectRun(t, `out = u"\xc3\xa9".format("v")`, nil, `u"é"`)
 	expectRun(t, `out = bytes([0xE2, 0x82]).runes().format("v")`, nil, `u"\udce2\udc82"`)
+	// the static pool keeps distinct literals distinct: escapes are not U+FFFD, and adjacent escapes are not the
+	// symbol their octets spell
+	expectRun(t, `a := u"\udcc3"; b := u"\udcff"; c := u"�"; out = [a == b, a == c, int(b[0]), int(c[0])]`,
+		nil, ARR{false, false, int64(0xDCFF), int64(0xFFFD)})
+	expectRun(t, `a := u"\udcc3\udca9"; b := u"é"; out = [a == b, a.len(), b.len()]`, nil, ARR{false, int64(2), int64(1)})
 	expectRun(t, `out = u"é\n\udcff".format("q")`, nil, `"é\n\xff"`) // q is the string-literal render of the text
 	// a value holding adjacent escapes whose octets would spell a symbol re-reads, from its render, as itself
 	expectRun(t, `out = u"\udcc3\udca9" == bytes([0xC3]).runes() + bytes([0xA9]).runes()`, nil, true)
@@ -8479,7 +8484,7 @@ func TestRepeat(t *testing.T) {
 // TestUndecodableText pins the octet-escape model: text that is not valid UTF-8 is data too, so every
 // conversion among byte/bytes/string/runes is TOTAL and LOSSLESS — an octet no decoder can read as a symbol
 // becomes its own reserved rune (U+DC80–U+DCFF, one per octet 0x80–0xFF) and encodes back to exactly that
-// octet. Nothing raises on the way, is_valid() is how a script asks, and the octet can be repaired in place.
+// octet. Nothing raises on the way, is_utf8() is how a script asks, and the octet can be repaired in place.
 func TestUndecodableText(t *testing.T) {
 	// the round trip, which is the whole point: read octets, hold them as text, write them back
 	expectRun(t, `out = bytes([97, 255, 98]).string().bytes()`, nil, []byte{97, 255, 98})
@@ -8498,25 +8503,37 @@ func TestUndecodableText(t *testing.T) {
 	expectRun(t, `s := bytes([97, 255, 98]).string(); r := []; for c in s { r = r.push(c.int()) }; out = r`, nil, ARR{97, 0xDCFF, 98})
 	expectRun(t, `out = bytes([97, 255, 98]).runes()[1].int()`, nil, 0xDCFF)
 
-	// asking: is_valid on the sequence and on the symbol, is_ascii everywhere
-	expectRun(t, `out = "abc".is_valid()`, nil, true)
-	expectRun(t, `out = bytes([97, 255, 98]).string().is_valid()`, nil, false)
-	expectRun(t, `out = bytes([97, 255, 98]).runes().is_valid()`, nil, false)
-	expectRun(t, `out = 'a'.is_valid()`, nil, true)
-	expectRun(t, `out = rune(0xDCFF).is_valid()`, nil, false)
+	// asking: is_utf8 on the sequence and on the symbol, is_ascii everywhere
+	expectRun(t, `out = "abc".is_utf8()`, nil, true)
+	expectRun(t, `out = bytes([97, 255, 98]).string().is_utf8()`, nil, false)
+	expectRun(t, `out = bytes([97, 255, 98]).runes().is_utf8()`, nil, false)
+	expectRun(t, `out = 'a'.is_utf8()`, nil, true)
+	expectRun(t, `out = rune(0xDCFF).is_utf8()`, nil, false)
 	expectRun(t, `out = "abc".is_ascii()`, nil, true)
 	expectRun(t, `out = "abé".is_ascii()`, nil, false)
 	expectRun(t, `out = bytes([97, 255]).is_ascii()`, nil, false)
 	expectRun(t, `out = u"ab".is_ascii()`, nil, true)
 	expectRun(t, `out = b'A'.is_ascii()`, nil, true)
 	expectRun(t, `out = b'\xFF'.is_ascii()`, nil, false)
-	expectError(t, `out = bytes([1]).is_valid()`, nil, "type bytes has no method is_valid") // every octet IS valid
+	// bytes → runes decodes UTF-8, never 4-octet code points: is_utf8 is the validity question for both targets
+	expectRun(t, `out = bytes([0x41, 0, 0, 0]).runes().len()`, nil, 4)
+	expectRun(t, `out = [u"A", u"é", u"😀"].map(r => r.bytes().len())`, nil, ARR{1, 2, 4})
+	// bytes: every octet is a valid octet, so the question is whether they are well-formed UTF-8 — and the answer is
+	// the one the string and the runes they decode to give
+	expectRun(t, `out = bytes([0xC3, 0xA9]).is_utf8()`, nil, true)
+	expectRun(t, `out = bytes().is_utf8()`, nil, true)
+	expectRun(t, `out = bytes([97, 255, 98]).is_utf8()`, nil, false)
+	expectRun(t, `out = bytes([0xC3]).is_utf8()`, nil, false)              // truncated
+	expectRun(t, `out = bytes([0xED, 0xA0, 0x80]).is_utf8()`, nil, false) // an encoded surrogate
+	expectRun(t, `out = [bytes([0xC3, 0xA9]), bytes([97, 255]), bytes([0xF0, 0x9F, 0x98])].map(b => [b.is_utf8(), b.string().is_utf8(), b.runes().is_utf8()])`,
+		nil, ARR{ARR{true, true, true}, ARR{false, false, false}, ARR{false, false, false}})
+	expectError(t, `out = "abc".is_valid()`, nil, "type string has no method is_valid")
 
 	// repairing: an escape converts back to its octet, and can be replaced like any symbol
 	expectRun(t, `out = rune(0xDCFF).byte()`, nil, core.ByteValue(255))
 	expectRun(t, `s := bytes([97, 255, 98]).string(); out = s.replace(s[1], '?')`, nil, "a?b")
 	expectRun(t, `s := bytes([97, 255, 98]).string(); out = s.remove(s[1])`, nil, "ab")
-	expectRun(t, `s := bytes([97, 255, 98]).string(); out = s.keep(c => c.is_valid())`, nil, "ab")
+	expectRun(t, `s := bytes([97, 255, 98]).string(); out = s.keep(c => c.is_utf8())`, nil, "ab")
 
 	// the rune DOMAIN is exactly what can be encoded: scalar values plus the 128 escapes
 	expectRun(t, `out = rune(0xDCFF).int()`, nil, 0xDCFF)
@@ -8532,9 +8549,9 @@ func TestUndecodableText(t *testing.T) {
 	expectRun(t, `out = u"\xff".bytes()`, nil, []byte{255})
 	expectRun(t, `out = "\xff" == u"\xff"`, nil, true)
 	expectRun(t, `out = "a\xffb"[1].int()`, nil, 0xDCFF)
-	expectRun(t, `out = "\xff".is_valid()`, nil, false)
+	expectRun(t, `out = "\xff".is_utf8()`, nil, false)
 	expectRun(t, `out = '\xff'.int()`, nil, 0xFF) // a RUNE literal escape is a code point, not an octet
-	expectRun(t, `out = '\xff'.is_valid()`, nil, true)
+	expectRun(t, `out = '\xff'.is_utf8()`, nil, true)
 
 	// a byte's text is total, and it is the octet — never the U+00FF symbol
 	expectRun(t, `out = b'\xFF'.string().bytes()`, nil, []byte{255})

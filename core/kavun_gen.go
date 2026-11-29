@@ -186,6 +186,7 @@ var bytesMethods = []Method{
 	members.IsASCII:          NewPureMethod("()", bytesIsASCII),
 	members.SplitLines:       NewPureMethod("()", bytesSplitLines),
 	members.Partition:        NewPureMethod("(...seps)", bytesPartition),
+	members.IsUTF8:           NewPureMethod("()", bytesIsUTF8),
 	members.KeepInPlace:      NewMethod("(...x)", bytesKeepInPlace),
 	members.RemoveInPlace:    NewMethod("(...x)", bytesRemoveInPlace),
 	members.AppendInPlace:    NewMethod("(...xs)", bytesAppendInPlace),
@@ -523,7 +524,7 @@ var runeMethods = []Method{
 	members.Byte:    NewPureMethod("([default])", runeByte),
 	members.Rune:    NewPureMethod("([default])", runeRune),
 	members.IsASCII: NewPureMethod("()", runeIsASCII),
-	members.IsValid: NewPureMethod("()", runeIsValid),
+	members.IsUTF8:  NewPureMethod("()", runeIsUTF8),
 }
 
 // runesMethods is the runes type's member table,
@@ -591,7 +592,6 @@ var runesMethods = []Method{
 	members.Split:            NewPureMethod("(...seps)", runesSplit),
 	members.FlatMap:          NewPureMethod("(fn)", runesFlatMap),
 	members.IsASCII:          NewPureMethod("()", runesIsASCII),
-	members.IsValid:          NewPureMethod("()", runesIsValid),
 	members.SplitLines:       NewPureMethod("()", runesSplitLines),
 	members.Partition:        NewPureMethod("(...seps)", runesPartition),
 	members.Lower:            NewPureMethod("()", runesLower),
@@ -602,6 +602,7 @@ var runesMethods = []Method{
 	members.PascalCase:       NewPureMethod("()", runesPascalCase),
 	members.SnakeCase:        NewPureMethod("()", runesSnakeCase),
 	members.KebabCase:        NewPureMethod("()", runesKebabCase),
+	members.IsUTF8:           NewPureMethod("()", runesIsUTF8),
 	members.KeepInPlace:      NewMethod("(...x)", runesKeepInPlace),
 	members.RemoveInPlace:    NewMethod("(...x)", runesRemoveInPlace),
 	members.AppendInPlace:    NewMethod("(...xs)", runesAppendInPlace),
@@ -694,7 +695,6 @@ var stringMethods = []Method{
 	members.Split:        NewPureMethod("(...seps)", stringSplit),
 	members.FlatMap:      NewPureMethod("(fn)", stringFlatMap),
 	members.IsASCII:      NewPureMethod("()", stringIsASCII),
-	members.IsValid:      NewPureMethod("()", stringIsValid),
 	members.SplitLines:   NewPureMethod("()", stringSplitLines),
 	members.Partition:    NewPureMethod("(...seps)", stringPartition),
 	members.Lower:        NewPureMethod("()", stringLower),
@@ -705,6 +705,7 @@ var stringMethods = []Method{
 	members.PascalCase:   NewPureMethod("()", stringPascalCase),
 	members.SnakeCase:    NewPureMethod("()", stringSnakeCase),
 	members.KebabCase:    NewPureMethod("()", stringKebabCase),
+	members.IsUTF8:       NewPureMethod("()", stringIsUTF8),
 	members.Nanoseconds:  NewPureMethod("([default])", stringNanoseconds),
 }
 

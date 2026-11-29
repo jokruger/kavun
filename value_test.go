@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -102,6 +103,30 @@ func TestObject_Value(t *testing.T) {
 	require.True(t, x.Type == value.Rune)
 	require.Equal(t, 'A', rune(x.Data))
 	require.Equal(t, true, v.Equal(x))
+
+	// the edges of the domain round-trip: the escape range and U+10FFFF
+	for _, r := range []rune{0xDC80, 0xDCFF, 0x10FFFF, 0} {
+		bs, err = core.RuneValue(r).EncodeBinary()
+		require.NoError(t, err)
+		err = x.DecodeBinary(bs)
+		require.NoError(t, err)
+		require.True(t, x.Type == value.Rune && rune(x.Data) == r, "%#x", r)
+	}
+
+	// four octets outside the domain are refused, read as an int32 (FF FF FF FF is -1), the target untouched
+	enc, err := core.RuneValue('A').EncodeBinary()
+	require.NoError(t, err)
+	for _, body := range [][]byte{{0x00, 0xD8, 0x00, 0x00}, {0x7F, 0xDC, 0x00, 0x00}, {0x00, 0xDD, 0x00, 0x00},
+		{0x00, 0x00, 0x11, 0x00}, {0xFF, 0xFF, 0xFF, 0xFF}} {
+		forged := append(slices.Clone(enc[:len(enc)-4]), body...)
+		x = core.IntValue(7)
+		err = x.DecodeBinary(forged)
+		e, ok := err.(*errs.Error)
+		require.True(t, ok, "% x: %v", body, err)
+		require.Equal(t, errs.KindBinaryEncoding, e.Kind)
+		require.True(t, strings.Contains(e.Message, "is not a rune"), "%q", e.Message)
+		require.Equal(t, core.IntValue(7), x)
+	}
 
 	v = core.RuneValue('₴')
 	require.True(t, v.Type == value.Rune)
@@ -242,6 +267,30 @@ func TestObject_Value(t *testing.T) {
 	s, _ = x.AsString()
 	require.Equal(t, "путін хуйло", s)
 	require.Equal(t, true, v.Equal(x))
+
+	// escapes round-trip as escapes: adjacent ones whose octets spell a symbol (é, 😀) stay apart
+	for _, rs := range [][]rune{{0xDCC3, 0xDCA9}, {0xDCF0, 0xDC9F, 0xDC98, 0xDC80}, {0xDCC3, 'a', 0xDCFF}, {'é', 0xFFFD}} {
+		v = core.NewRunesValue(rs, false)
+		bs, err = v.EncodeBinary()
+		require.NoError(t, err)
+		err = x.DecodeBinary(bs)
+		require.NoError(t, err)
+		require.True(t, x.Type == value.Runes)
+		require.True(t, slices.Equal(rs, (*core.Runes)(x.Ptr).Elements), "%U → %U", rs, (*core.Runes)(x.Ptr).Elements)
+	}
+
+	// a rune outside the domain (no runes value can hold one) is refused, not decoded
+	for _, r := range []rune{0xD800, 0xDFFF, -1, 0x110000} {
+		bs, err = core.NewRunesValue([]rune{'a', r}, false).EncodeBinary()
+		require.NoError(t, err)
+		x = core.IntValue(7)
+		err = x.DecodeBinary(bs)
+		e, ok := err.(*errs.Error)
+		require.True(t, ok, "%#x: %v", r, err)
+		require.Equal(t, errs.KindBinaryEncoding, e.Kind)
+		require.True(t, strings.Contains(e.Message, "element 1"), "%q", e.Message)
+		require.Equal(t, core.IntValue(7), x)
+	}
 
 	// Bytes
 	v = core.NewBytesValue([]byte{}, false)

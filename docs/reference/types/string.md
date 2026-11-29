@@ -223,12 +223,12 @@ Asking, and repairing:
 
 ```go
 s := bytes([0x61, 0xFF, 0x62]).string()
-s.is_valid()                    // => false — some symbol is an escape
-"abc".is_valid()                // => true
-s[1].is_valid()                 // => false — this one
+s.is_utf8()                     // => false — some symbol is an escape
+"abc".is_utf8()                 // => true
+s[1].is_utf8()                  // => false — this one
 s[1].byte()                     // => byte(255) — the escape converts back to its octet
 s.replace(s[1], '?')            // => "a?b"
-s.keep(c => c.is_valid())     // => "ab"
+s.keep(c => c.is_utf8())       // => "ab"
 ```
 
 **Spelling one in source.** A `string` literal holds octets, so it writes the octet: `"\xff"`. A rune literal
@@ -341,7 +341,7 @@ choose the form, reorder, fix or drop arguments:
 - [`is_ascii() -> bool`](#is_ascii)
 - [`is_empty() -> bool`](#is_empty)
 - [`is_true() -> bool`](#is_true)
-- [`is_valid() -> bool`](#is_valid)
+- [`is_utf8() -> bool`](#is_utf8)
 - [`kebab_case() -> string`](#kebab_case)
 - [`keep(...x) -> string`](#keep)
 - [`last([default]) -> rune`](#last)
@@ -694,16 +694,16 @@ Report whether the string has no elements.
 
 Report truthiness, which is non-emptiness: `!!x` ⟺ `x != string()`.
 
-<a id="is_valid"></a>
-### `is_valid() -> bool`
+<a id="is_utf8"></a>
+### `is_utf8() -> bool`
 
-Report whether every symbol is a real symbol, with no [octet escapes](#undecodable-octets).
+Report whether the string is well-formed UTF-8: every symbol a real symbol, with no [octet escapes](#undecodable-octets) — so every conversion of it is valid text too.
 
 The text is well-formed UTF-8 exactly when this holds.
 
 ```go
-"abc".is_valid()                      // => true
-bytes([97, 255]).string().is_valid()  // => false
+"abc".is_utf8()                      // => true
+bytes([97, 255]).string().is_utf8()  // => false
 ```
 
 <a id="kebab_case"></a>

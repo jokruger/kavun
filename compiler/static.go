@@ -1,6 +1,7 @@
 package compiler
 
 import (
+	"encoding/binary"
 	"fmt"
 	"slices"
 	"strings"
@@ -108,8 +109,11 @@ func (b *StaticBuilder) AddString(v string) int {
 	return i
 }
 
+// AddRunes keys a literal by its runes, four octets each: string(runes) would turn every escape rune (a surrogate)
+// into U+FFFD, and text.EncodeText would join escapes that spell a symbol, so either would hand one literal
+// another's constant.
 func (b *StaticBuilder) AddRunes(v core.Runes) int {
-	s := string(v.Elements)
+	s := runesKey(v.Elements)
 	if i, ok := b.runes[s]; ok {
 		return i
 	}
@@ -117,6 +121,15 @@ func (b *StaticBuilder) AddRunes(v core.Runes) int {
 	b.runes[s] = i
 	b.static.Runes = append(b.static.Runes, v)
 	return i
+}
+
+// runesKey spells rs losslessly as a map key: each rune as its four little-endian octets.
+func runesKey(rs []rune) string {
+	key := make([]byte, 0, 4*len(rs))
+	for _, r := range rs {
+		key = binary.LittleEndian.AppendUint32(key, uint32(r))
+	}
+	return string(key)
 }
 
 func (b *StaticBuilder) AddBytes(v core.Bytes) int {

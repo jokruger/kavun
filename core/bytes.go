@@ -231,16 +231,17 @@ func NewBytesValue(b []byte, immutable bool) Value {
 //
 // ## Decoding is total
 //
-// `bytes` is the type with nothing to validate — every octet is a valid octet, which is why it carries
-// `is_ascii()` but no `is_valid()`. Decoding *out* of it never fails either: an octet that is not a symbol
-// becomes its reserved escape in the text, and converting back returns the same octet.
+// `bytes` has nothing to validate as bytes — every octet is a valid octet; [`is_utf8()`](#is_utf8) asks
+// whether they are well-formed UTF-8, that is, whether decoding them gives real symbols only. Decoding *out* of
+// it never fails either: an octet that is not a symbol becomes its reserved escape in the text, and converting
+// back returns the same octet.
 //
 // ```go
 // b = bytes([0x61, 0xFF, 0x62])
 // b.string().bytes() == b         // => true
 // b.runes().bytes() == b          // => true
 // b.is_ascii()                    // => false
-// b.string().is_valid()           // => false — ask the type that can answer it
+// b.is_utf8()                     // => false — 0xFF decodes to an escape, not a symbol
 // ```
 //
 // See [string: Undecodable octets](kavun:type/string#undecodable-octets) for the model, and note the one boundary that

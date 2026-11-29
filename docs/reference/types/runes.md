@@ -208,14 +208,14 @@ u"abc".contains('x', "bc")      // Error: invalid_argument_type — mixed elemen
 ## Undecodable octets
 
 `runes` holds the same text `string` does, so it holds undecodable octets the same way: each becomes its
-reserved escape rune (U+DC80–U+DCFF), `is_valid()` finds them, and `.bytes()` returns the original octets.
+reserved escape rune (U+DC80–U+DCFF), `is_utf8()` finds them, and `.bytes()` returns the original octets.
 See [string: Undecodable octets](string.md#undecodable-octets) for the full model.
 
 ```go
 u = bytes([0x61, 0xFF, 0x62]).runes()
 u.len()                         // => 3
 u[1].int()                      // => 56575 — the escape for 0xFF
-u.is_valid()                    // => false
+u.is_utf8()                     // => false
 u[1].byte()                     // => byte(255)
 u.bytes() == bytes([0x61, 0xFF, 0x62])   // => true
 ```
@@ -325,7 +325,7 @@ u"abcd".keep("bd".contains)                           // => u"bd"
 - [`is_ascii() -> bool`](#is_ascii)
 - [`is_empty() -> bool`](#is_empty)
 - [`is_true() -> bool`](#is_true)
-- [`is_valid() -> bool`](#is_valid)
+- [`is_utf8() -> bool`](#is_utf8)
 - [`kebab_case() -> runes`](#kebab_case)
 - [`keep(...x) -> runes`](#keep)
 - [`keep_in_place(...x) -> runes`](#keep_in_place)
@@ -708,10 +708,15 @@ u"".is_empty()      // => true
 
 Report truthiness, which is non-emptiness: `!!x` ⟺ `x != runes()`.
 
-<a id="is_valid"></a>
-### `is_valid() -> bool`
+<a id="is_utf8"></a>
+### `is_utf8() -> bool`
 
-Report whether every element is a real symbol, with no [octet escapes](string.md#undecodable-octets).
+Report whether the runes encode as well-formed UTF-8: every element a real symbol, with no [octet escapes](string.md#undecodable-octets) — so every conversion of them is valid text too.
+
+```go
+u"abc".is_utf8()                     // => true
+bytes([97, 255]).runes().is_utf8()   // => false
+```
 
 <a id="kebab_case"></a>
 ### `kebab_case() -> runes`
