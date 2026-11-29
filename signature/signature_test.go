@@ -10,8 +10,13 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
+	"github.com/jokruger/kavun/ast"
+	"github.com/jokruger/kavun/core/token"
+	"github.com/jokruger/kavun/core/token/tokens"
 	"github.com/jokruger/kavun/internal/require"
+	"github.com/jokruger/kavun/parser"
 	"github.com/jokruger/kavun/signature"
 )
 
@@ -47,6 +52,17 @@ func TestParseReadings(t *testing.T) {
 		{"([a, b[, c[, d]]])", []signature.Reading{rd(opt("a", 1), opt("b", 1), opt("c", 2), opt("d", 3))}},
 		{"() | (start, stop[, step])", []signature.Reading{rd(), rd(req("start"), req("stop"), opt("step", 1))}},
 		{"(a) | (a, b, c, ...rest)", []signature.Reading{rd(req("a")), rdRest("rest", req("a"), req("b"), req("c"))}},
+		// a name is a script identifier: upper case, Unicode letters, digits after the first symbol
+		{"(A)", []signature.Reading{rd(req("A"))}},
+		{"(aB, Width[, fillChar])", []signature.Reading{rd(req("aB"), req("Width"), opt("fillChar", 1))}},
+		{"(ширина, β, 名前)", []signature.Reading{rd(req("ширина"), req("β"), req("名前"))}},
+		{"(x1, a2b3, _9, x٣)", []signature.Reading{rd(req("x1"), req("a2b3"), req("_9"), req("x٣"))}},
+		{"(First, ...Rest)", []signature.Reading{rdRest("Rest", req("First"))}},
+		{"(...ціна)", []signature.Reading{rdRest("ціна")}},
+		// the blank repeats
+		{"(_, _)", []signature.Reading{rd(req("_"), req("_"))}},
+		{"(a, _[, _])", []signature.Reading{rd(req("a"), req("_"), opt("_", 1))}},
+		{"(_, ..._)", []signature.Reading{rdRest("_", req("_"))}},
 	}
 	for _, tc := range cases {
 		s, err := signature.Parse(tc.template)
@@ -177,9 +193,11 @@ func TestParseErrors(t *testing.T) {
 		{"pipe without space before", "(a)| (b)", "` | `"},
 		{"pipe without spaces", "(a)|(b)", "` | `"},
 		{"trailing pipe", "(a) | ", "parenthesised"},
-		{"upper-case name", "(A)", "parameter name"},
-		{"upper-case in name", "(aB)", "invalid parameter name"},
 		{"name starts with a digit", "(1a)", "parameter name"},
+		{"name starts with a Unicode digit", "(٣a)", `expected a parameter name (a letter or ` + "`_`" + `, then letters, digits, ` + "`_`" + `), found "٣"`},
+		{"name starts with a symbol", "(€)", `found "€"`},
+		{"name holds a symbol", "(a€)", "expected `)`"},
+		{"rest name starts with a digit", "(a, ...1r)", "parameter name"},
 		{"hyphen in name", "(a-b)", "invalid parameter name"},
 		{"trailing comma", "(a, )", "parameter name"},
 		{"trailing comma, no space", "(a,)", "separated by `, `"},
@@ -200,6 +218,9 @@ func TestParseErrors(t *testing.T) {
 		{"duplicate name", "(a, a)", "duplicate parameter name"},
 		{"duplicate name in group", "(a[, a])", "duplicate parameter name"},
 		{"duplicate rest name", "(a, ...a)", "duplicate parameter name"},
+		{"duplicate upper-case name", "(Rest, ...Rest)", `duplicate parameter name "Rest"`},
+		{"duplicate Unicode name", "(β[, β])", `duplicate parameter name "β"`},
+		{"duplicate name beside blanks", "(_a, _, _, _a)", `duplicate parameter name "_a"`},
 		{"duplicate reading", "(a) | (a)", "redundant reading (a): every count it accepts is accepted by another reading at offset 0"},
 		{"duplicate reading, not adjacent", "(a) | () | (a)", "redundant reading (a): every count it accepts is accepted by another reading at offset 0"},
 		{"same count, other names", "(a) | (b)", "redundant reading (a)"},
@@ -226,6 +247,10 @@ func TestParseErrors(t *testing.T) {
 		require.True(t, strings.Contains(msg, tc.problem), tc.name+": "+msg)
 		require.True(t, strings.Contains(msg, `"`+tc.template+`"`), tc.name+": the error names the template: "+msg)
 	}
+	// a byte that is not UTF-8 ends a name like any other symbol a name cannot hold
+	_, err := signature.Parse("(a\xffb)")
+	require.Error(t, err)
+	require.True(t, strings.Contains(err.Error(), `expected `+"`)`"+`, found "\xff" at offset 2`), err.Error())
 }
 
 // multiForm holds every distinct multi-form template ("... ) | ( ...") declared in the repository's sources, with
@@ -333,5 +358,38 @@ func TestMultiFormTemplates(t *testing.T) {
 			}
 			require.Equal(t, union, s.Accepts(k), "%s: count %d", tmpl, k)
 		}
+	}
+}
+
+// TestNameRuleMatchesScanner pins the grammar's name rule to the scanner's identifier rule (parser/scanner.go
+// isLetter/isDigit, the source of truth, which the signature package duplicates rather than import the parser):
+// for every rune below U+3000 and a sample above it, r starts a template name exactly when the scanner reads r+"x"
+// as one identifier, and continues one exactly when it reads "x"+r+"x" as one.
+func TestNameRuleMatchesScanner(t *testing.T) {
+	scansAsIdent := func(src string) bool {
+		fset := ast.NewFileSet()
+		file := fset.AddFile("probe", -1, len(src))
+		s := parser.NewScanner(file, []byte(src), func(ast.SourceFilePos, string) {}, 0)
+		tok, lit, _ := s.Scan()
+		return tok == token.Token(tokens.Ident) && lit == src
+	}
+	parses := func(template string) bool {
+		_, err := signature.Parse(template)
+		return err == nil
+	}
+
+	var runes []rune
+	for r := rune(1); r < 0x3000; r++ {
+		runes = append(runes, r)
+	}
+	runes = append(runes, '名', 'ㄱ', '가', '０', '１', 'Ａ', '𝟘', '𝐀', '😀', 0x200D, 0x10FFFF)
+
+	for _, r := range runes {
+		if !utf8.ValidRune(r) {
+			continue
+		}
+		c := string(r)
+		require.Equal(t, scansAsIdent(c+"x"), parses("("+c+"x)"), "%U starts a name", r)
+		require.Equal(t, scansAsIdent("x"+c+"x"), parses("(x"+c+"x)"), "%U continues a name", r)
 	}
 }

@@ -487,6 +487,14 @@ func TestStrictness(t *testing.T) {
 			"fx/b.go:7: signature \"(a) | (b)\": redundant reading"},
 		{"missing template", fixture("p.go", moduleHead+"// J.\n//\n//kavun:fn join slot=0 pure\nfunc pathJoin"+nativeFunc),
 			"fx/p.go:9: malformed directive: want `//kavun:fn"},
+		{"member parameter not snake_case", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n//kavun:member len pure (n[, fillChar]) -> int\nfunc wLen"+memberFunc),
+			"fx/widget_members.go:7: malformed directive: //kavun:member len \"(n[, fillChar])\": parameter name \"fillChar\" is not lowercase ASCII snake_case ([a-z_][a-z0-9_]*)"},
+		{"builtin parameter not ASCII", fixture("b.go", builtinsHead+"// S.\n//\n//kavun:builtin len slot=0 pure (β) -> int\nfunc bLen"+nativeFunc),
+			"fx/b.go:7: malformed directive: //kavun:builtin len \"(β)\": parameter name \"β\" is not lowercase ASCII snake_case"},
+		{"fn rest not snake_case", fixture("p.go", moduleHead+"// J.\n//\n//kavun:fn join slot=0 pure (...Parts) -> string\nfunc pathJoin"+nativeFunc),
+			"fx/p.go:9: malformed directive: //kavun:fn join \"(...Parts)\": parameter name \"Parts\" is not lowercase ASCII snake_case"},
+		{"native blank repeated", fixture("b.go", builtinsHead+"// S.\n//\n//kavun:builtin len slot=0 pure (_, _) -> int\nfunc bLen"+nativeFunc),
+			"fx/b.go:7: malformed directive: //kavun:builtin len \"(_, _)\": parameter name \"_\" repeats"},
 
 		// placement
 		{"member outside a type's files", fixture("widget.go", widgetRoot, "other.go", "package core\n\n"+lenMember),

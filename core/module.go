@@ -169,7 +169,7 @@ func (b *ModuleBuilder) fn(id member.ID, slot uint64, fn NativeFunc, sig Signatu
 		return b.fail(fmt.Errorf("function %q: slot %d already filled", name, slot))
 	}
 	b.slots[slot] = true
-	BuiltinFunctions[abs] = &BuiltinFunction{Func: fn, Module: b.def.Name, Name: name, Sig: sig, Pure: pure}
+	BuiltinFunctions[abs] = &BuiltinFunction{FuncInfo: FuncInfo{Name: name, Sig: sig}, Func: fn, Module: b.def.Name, Pure: pure}
 	fnValue := BuiltinFunctionValue(abs)
 	call := func(vm VM, _ Value, _ member.ID, args []Value) (Value, error) { return fn(vm, args) }
 	b.method(id, Method{Fn: call, Pure: pure, Sig: sig, name: b.def.Name + "." + name})

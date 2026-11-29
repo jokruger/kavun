@@ -101,19 +101,24 @@ the operator surface.
 
 Functions, closures, builtins and bound members carry exactly the universal set: `copy`, `freeze`, `format`,
 `is_true`, `array` — nothing else. `copy`/`freeze` are provable no-ops kept so generic code never type-errors; `format()`
-renders the detail form, which states the callable's **arity** — the count of its fixed parameters — and a `+`
-when it is **variadic** (accepts more: "N or more"). A script function's rest parameter `...r` is not counted:
+renders the detail form, which states the callable's name, its **arity** — the count of its fixed parameters — and
+a `+` when it is **variadic** (accepts more: "N or more"). A script function's rest parameter `...r` is not
+counted; its name is its static path, or `anonymous@file:line:col` ([language.md § Functions and
+lambdas](language.md#functions-and-lambdas)):
 
 ```go
-format(func(a, b) { return a })          // "<compiled-function/2>"
-format(func(a, ...rest) { return a })    // "<compiled-function/1+>" — one fixed parameter, then any number
+f := func(a, b) { return a }
+format(f)                                // "<compiled-function:f/2>"
+g := func(a, ...rest) { return a }
+format(g)                                // "<compiled-function:g/1+>" — one fixed parameter, then any number
+format(func() {})                        // "<compiled-function:anonymous@q.kvn:5:8/0>"
 format(min)                              // "<builtin-function:min/1+>"
 type_name(func() { return 1 })           // "function" — uniformly for all four kinds
 ```
 
 A call with a count the callable does not accept raises `wrong_num_arguments`: a builtin or member quotes its
-parameter list (`(join) expected ([sep]), got 2 arguments`), a script function states its counts (`(call) expected
-2 arguments, got 1 argument`, `(call) expected 1 or more arguments, got 0 arguments`).
+parameter list (`(join) expected ([sep]), got 2 arguments`), and so does a script function, by its name
+(`(f) expected (a, b), got 1 argument`, `(g) expected (a, ...rest), got 0 arguments`).
 
 ### Member functions are values
 
@@ -417,7 +422,7 @@ equals the arity, or the callable is variadic and `k` is larger:
 | `reduce` | `(acc, element)` (`dict`: `(acc, key)`) | two arguments |
 | | `(acc, index, element)` (`dict`: `(acc, key, value)`) | three arguments, not two |
 
-Anything else raises (`expects type f/1 or f/2, got <compiled-function/0>`). The kind of callable never
+Anything else raises (`expects type f/1 or f/2, got <compiled-function:anonymous@q.kvn:3:12/0>`). The kind of callable never
 matters — only its pair:
 
 | callable | arity, variadic | element callback gets |

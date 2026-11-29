@@ -23,7 +23,7 @@ import (
 // (`1e999`); it never wraps or clamps. A host passing JSON it decoded itself (`json.Number` through `kavun.ValueOf`)
 // gets the same rule — [embedding.md § Converting Go values](kavun:doc/embedding#converting-go-values). `encode` raises
 // kind `json_encoding` on a value with no JSON representation, naming the path to it once — `.items[0].price: value
-// type <compiled-function/0> does not support JSON encoding` — and on text holding octets that are not symbols (JSON is
+// type <compiled-function:price/0> does not support JSON encoding` — and on text holding octets that are not symbols (JSON is
 // UTF-8 by definition; encode such text as `bytes`, which goes as base64).
 //
 //kavun:module json id=value.ModuleJson pure

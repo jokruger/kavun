@@ -296,9 +296,9 @@ func TestJSONFailuresRaise(t *testing.T) {
 	cases := []struct{ name, src, kind, msg string }{
 		{"decode/truncated", `j := import("json"); j.decode("{")`, "json_decoding", "(json.decode) unexpected end of JSON input"},
 		{"indent/truncated", `j := import("json"); j.indent("{", "", "  ")`, "json_decoding", "(json.indent) unexpected end of JSON input"},
-		{"encode/unsupported", `j := import("json"); j.encode(func(){})`, "json_encoding", "value type <compiled-function/0> does not support JSON encoding"},
-		{"encode/nested-path", `j := import("json"); j.encode({items: [{price: func(){}}]})`, "json_encoding", ".items[0].price: value type <compiled-function/0> does not support JSON encoding"},
-		{"encode/array-path", `j := import("json"); j.encode([1, [2, func(){}]])`, "json_encoding", "[1][1]: value type <compiled-function/0> does not support JSON encoding"},
+		{"encode/unsupported", `j := import("json"); j.encode(func(){})`, "json_encoding", "value type <compiled-function:anonymous@(main):1:31/0> does not support JSON encoding"},
+		{"encode/nested-path", `j := import("json"); j.encode({items: [{price: func(){}}]})`, "json_encoding", ".items[0].price: value type <compiled-function:price/0> does not support JSON encoding"},
+		{"encode/array-path", `j := import("json"); j.encode([1, [2, func(){}]])`, "json_encoding", "[1][1]: value type <compiled-function:anonymous@(main):1:39/0> does not support JSON encoding"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

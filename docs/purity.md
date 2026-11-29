@@ -50,6 +50,7 @@ breaks the contract is a bug.
 | `Equal` | Value equality. |
 | `IsTrue` | Truthiness test. |
 | `IsIterable`, `IsCallable`, `IsVariadic`, `Arity` | Value-shape predicates. |
+| `FuncInfo` | A callable's descriptor (name, definition location, signature, result); `false` for a non-callable. |
 | `Name`, `String`, `Format`, `Interface` | Textual / host projections. |
 | `EncodeJSON`, `EncodeBinary` | Serialization. |
 | `Copy` | Copy hook backing `copy()`/`copy_shallow()`. `deep=true` recursively copies nested `Value`s (`copy()`); `deep=false` only clones the top-level container/wrapper, leaving nested structure shared with the source (`copy_shallow()`). Sharing on the `deep=false` path doesn't make this impure — nothing is mutated or read from external state either way; returning a value that aliases the receiver's nested storage is not itself a write. |

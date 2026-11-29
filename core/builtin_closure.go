@@ -11,10 +11,11 @@ import (
 
 // BuiltinClosure is a native function built at run time (a Go closure handed to a script). Build its value with
 // NewBuiltinClosureValue.
+//
+// Its FuncInfo stores the Name it was given and Sig, what Func accepts; Loc and Result stay empty.
 type BuiltinClosure struct {
+	FuncInfo
 	Func NativeFunc
-	Name string
-	Sig  Signature // what Func accepts
 }
 
 // Set fills the closure in place.
@@ -41,6 +42,7 @@ var TypeBuiltinClosure = ValueTypeDescr{
 	IsVariadic: builtinClosureTypeIsVariadic,                              // PURE by contract
 	Arity:      builtinClosureTypeArity,                                   // PURE by contract
 	Call:       builtinClosureTypeCall,                                    // CALLABLE-DEPENDENT by contract
+	FuncInfo:   builtinClosureTypeFuncInfo,                                // PURE by contract
 
 	Methods: []Method{
 		members.IsTrue: NewPureMethod("()", builtinClosureIsTrue),
@@ -103,6 +105,11 @@ func builtinClosureTypeIsVariadic(v Value) bool {
 
 func builtinClosureTypeArity(v Value) int {
 	return (*BuiltinClosure)(v.Ptr).Sig.Arity()
+}
+
+// builtinClosureTypeFuncInfo answers the closure's descriptor.
+func builtinClosureTypeFuncInfo(v Value) (FuncInfo, bool) {
+	return (*BuiltinClosure)(v.Ptr).FuncInfo, true
 }
 
 // CALLABLE-DEPENDENT: purity depends on the underlying builtin and the captured environment. Not folded by the

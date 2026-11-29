@@ -377,6 +377,48 @@ func TestCompiledEncode(t *testing.T) {
 	require.NoError(t, d.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
 }
 
+// The bytecode carries each function's descriptor: after an Encode/DecodeCompiled round trip, the script and
+// closure values the decoded copy builds answer the FuncInfo the original's did — template, location, name, result.
+func TestCompiledEncodeFuncInfo(t *testing.T) {
+	src := `
+mk := func(k) { return func(a, ...rest) { return a * k + len(rest) } }
+f = mk(3)
+h = func(_, b) { return b }
+g = x => x + 1
+out = f(2, 0, 0) + h(0, 1) + g(1)
+`
+	names := []string{"f", "h", "g"}
+	c, err := kavun.NewScript([]byte(src), "f", "h", "g", "out").Compile()
+	require.NoError(t, err)
+	require.NoError(t, c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+
+	var buf bytes.Buffer
+	require.NoError(t, c.Encode(&buf, nil))
+	d, err := kavun.DecodeCompiled(&buf, nil)
+	require.NoError(t, err)
+	require.NoError(t, d.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+	require.Equal(t, c.MustGet("out"), d.MustGet("out"))
+	require.Equal(t, core.IntValue(11), d.MustGet("out"))
+
+	for _, name := range names {
+		want, ok := c.MustGet(name).FuncInfo()
+		require.True(t, ok, name)
+		got, ok := d.MustGet(name).FuncInfo()
+		require.True(t, ok, name)
+		require.True(t, want == got, "%s: %+v, decoded %+v", name, want, got)
+		require.True(t, got.Loc.IsValid(), name)
+	}
+	info, _ := d.MustGet("f").FuncInfo()
+	require.Equal(t, "(a, ...rest)", info.Sig.Template())
+	require.Equal(t, "", info.Name) // the returned literal is anonymous
+	require.True(t, info.Loc == core.Loc{File: "(main)", Line: 2, Column: 24}, "%+v", info.Loc)
+	require.Equal(t, "<compiled-function:anonymous@(main):2:24/1+>", d.MustGet("f").TypeName())
+	info, _ = d.MustGet("h").FuncInfo()
+	require.Equal(t, "(_, b)", info.Sig.Template())
+	require.Equal(t, "h", info.Name)
+	require.Equal(t, "<compiled-function:h/2>", d.MustGet("h").TypeName())
+}
+
 func TestCompiled_Get(t *testing.T) {
 	c := compile(t, `a = 5`, MAP{"a": core.Undefined})
 	compiledRun(t, c)

@@ -213,6 +213,8 @@ f = func(a, b, ...rest) { return rest }     // variadic -> immutable array
 f(1, 2, 3, 4)                                // rest == [3, 4]
 args = [3, 4]
 f(1, 2, args...)                             // spread into a call
+func(_, _) { }                               // '_' may repeat; any other repeated parameter
+                                             // (or for-in name) is a compile error
 
 counter = func() n {           // named result: local var, implicit `return` yields it
     n = 0
@@ -221,7 +223,10 @@ counter = func() n {           // named result: local var, implicit `return` yie
 counter()   // 1
 ```
 
-A function with no `return` returns `undefined`.
+A function with no `return` returns `undefined`. A function is named by its static path — `f := func…` is `f`,
+`x = {a: {h: func…}}` is `x.a.h`, `obj.h = func…` is `obj.h`; an index, array element, call argument or `?:` ends
+the path, none is `anonymous@q.kvn:3:9` — and shown by it: `format(f)` is `"<compiled-function:f/2>"`, a wrong
+count raises `(f) expected (x, y), got 1 argument`.
 
 ## Placeholder syntax (`_`)
 

@@ -706,6 +706,9 @@ for _, v in {a: 1, b: 2} { }   // the values spelling
 for c in "hello" { }           // c = rune (a symbol, not a byte)
 ```
 
+The two names are distinct unless both are `_`: `for k, k in m { }` is a compile error
+(`'k' used more than once in for-in`), `for _, _ in m { }` just counts.
+
 `break` and `continue` work at the innermost loop. `return` exits the current function.
 
 ## Functions and lambdas
@@ -736,13 +739,40 @@ immutable array, `[]` when there are none:
 f = func(a, b, ...rest) { return rest }
 f(1, 2, 3, 4)   // [3, 4]
 f(1, 2)         // []
-format(f)       // "<compiled-function/2+>"
+format(f)       // "<compiled-function:f/2+>"
+```
+
+A name appears once per parameter list, the variadic rest included, and only `_` may repeat; any other repeated
+name is a compile error:
+
+```go
+f = func(_, _) { return 1 }        // two ignored parameters
+g = func(a, a) { return a }        // compile error: 'a' used more than once in parameters
+h = (a, ...a) => a                 // compile error: 'a' used more than once in parameters
 ```
 
 A function's **arity** is the count of its fixed parameters, and a variadic one accepts that many **or more**:
 `func(a, b, ...rest)` has arity 2 and renders `/2+`. Every callable — builtins and bound members included —
 answers the same pair, and a member that takes a callback calls it in the fewest form it accepts
 ([types.md § Lambda callbacks](types.md#lambda-callbacks)).
+
+A function value's **name** — shown in its render and in its wrong-count errors — is the **static path** it is
+defined at: walking outward from the literal, each step that is a static name adds a segment (the variable it is
+assigned to, a `.field` or `["field"]` target, a key of an enclosing record literal), and the first other step (an
+integer or computed index, an array element, a call argument, `return`, a `?:` branch) ends the walk. A function
+with no segment is anonymous, shown as `anonymous@file:line:col` — where its literal starts. A function exported
+by a source module is rooted at the module's name (the file's stem, or the key the embedder gave its source), and
+the name is the definition's: assigning the function elsewhere keeps it.
+
+```go
+f := func(a, b) { return a }       // f
+x := {a: {b: func() {}}}           // x.a.b
+obj.h = func() {}                  // obj.h
+xs := [{h: func() {}}]             // h — the array element ends the walk
+k(func(a) { return a })            // anonymous@q.kvn:5:3
+g := f                             // still f
+export {square: x => x * x}        // math_utils.square, in math_utils.kvn
+```
 
 To spread an array into a call, use `...` after the last argument:
 
@@ -830,6 +860,18 @@ f := func() {
 ```
 
 The deferred expression must be a function or method call.
+
+An error a deferred call raises — of any callable, a builtin's wrong argument count included — names the `defer`
+statement in its stack trace, marked `(deferred)`, below the frames of the deferred call itself
+([embedding § Handling errors](embedding.md#handling-errors)):
+
+```text
+Runtime Error: division_by_zero: division by zero
+	at q.kvn:2:11 in inner
+	at q.kvn:5:22 in anonymous@q.kvn:5:8
+	at q.kvn:5:2 in h (deferred)
+	at q.kvn:7:2 in q
+```
 
 ### `defer` at the top level of a script
 
@@ -1089,21 +1131,24 @@ contract. The complete list, with each function's signature, contract and exampl
 
 ## Errors and diagnostics
 
-Error messages include a source position:
+Error messages include a source position and, for a runtime error, the function that holds it (the script's own
+body is named by its file stem):
 
 ```sh
 Runtime Error: invalid_binary_operator: int + string
-    at myfile.kvn:12:5
+    at myfile.kvn:12:5 in myfile
 ```
 
 A runtime error points at the step that failed: the operator of a unary or binary expression (`+`, `-`, `in`, …,
 and the `+=` or `++` of an assignment), the `[` of an index or slice, the `(` of a call, and the name of a property
 or member (`a.b.c` reports `c` when `.c` fails). For runtime errors that bubble through multiple call frames, each
-frame is shown, at the call that entered the next one. Common runtime errors:
+frame is shown, at the call that entered the next one — a deferred call's at its `defer` statement, marked
+`(deferred)` ([Deferred calls](#deferred-calls)). Common runtime errors:
 
 - `invalid_binary_operator: T op T` - operator not supported for the given types
-- `wrong_num_arguments: (call) expected 2 arguments, got 1 argument` - a script function called with the wrong
-  count (`expected 2 or more arguments` for a variadic one; `(defer)` for a deferred call)
+- `wrong_num_arguments: (f) expected (a, b), got 1 argument` - a script function called with the wrong count,
+  named by its name (`(anonymous@q.kvn:3:9)` for an anonymous one) and quoting its parameter list, the same
+  message for a direct, deferred or callback call
 - `wrong_num_arguments: (join) expected ([sep]), got 2 arguments` - a builtin, module function or member called
   with a count its signature template does not accept; the template is quoted verbatim, several readings joined
   with ` | ` (`(range) expected () | (components) | (start, stop[, step]), got 4 arguments`)

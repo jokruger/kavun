@@ -7,6 +7,7 @@ import (
 	"reflect"
 
 	"github.com/jokruger/kavun/ast"
+	"github.com/jokruger/kavun/ast/expression"
 	"github.com/jokruger/kavun/core"
 	"github.com/jokruger/kavun/parser"
 	"github.com/jokruger/kavun/vm"
@@ -60,6 +61,10 @@ type Compiler struct {
 	loopIndex       int
 	assignmentMode  AssignmentMode
 	compilingInit   bool
+	pendingName     string                          // the static name path the next compiled node is bound to (see CompileNode); "" = none
+	moduleName      string                          // the name a source module's compiler roots its export at and names its body by
+	funcNames       map[*expression.Function]string // the names the pre-optimization compile gave the literals (see compileFunctionExpr)
+	recordNames     bool                            // this compiler is that compile: it records into funcNames
 	trace           io.Writer
 	indent          int
 	imports         [256]bool // the builtin modules (type ids) the unit imports; kept by the root compiler only
@@ -156,7 +161,7 @@ func (c *Compiler) Compile(file *ast.SourceFile, src []byte, trace io.Writer) er
 	}
 	f, _ = desugarPlaceholders(f).(*ast.File)
 
-	if err := c.validatePreOptimization(file, c.modulePath, f, snapshotGlobals(c.symbolTable), false); err != nil {
+	if err := c.validatePreOptimization(file, c.modulePath, c.moduleName, f, snapshotGlobals(c.symbolTable), false); err != nil {
 		return err
 	}
 
@@ -178,6 +183,12 @@ func (c *Compiler) CompileNode(node ast.Node) (err error) {
 		}
 	}
 
+	// The static name path a parent bound this node to is taken here and cleared, so it reaches only the node it was
+	// set for: a function literal takes it as its name, a record literal extends it by each key, a parenthesis passes
+	// it through; every other node drops it — a call argument, an array element, a nested function's body never see it.
+	name := c.pendingName
+	c.pendingName = ""
+
 	switch node := node.(type) {
 	case *ast.File:
 		for _, stmt := range node.Stmts {
@@ -187,7 +198,7 @@ func (c *Compiler) CompileNode(node ast.Node) (err error) {
 		}
 
 	case ast.Expression:
-		if err = c.compileExpression(node); err != nil {
+		if err = c.compileExpression(node, name); err != nil {
 			return err
 		}
 
@@ -205,11 +216,12 @@ func (c *Compiler) Bytecode() *vm.Bytecode {
 	mainInsts := append(c.currentInstructions(), NewSuspend())
 	return &vm.Bytecode{
 		FileSet: c.file.Set(),
-		MainFunction: &core.CompiledFunction{
+		MainFunction: &core.CompiledFunction{FunctionProto: &core.FunctionProto{
 			Instructions: mainInsts,
 			MaxStack:     ComputeMaxStack(mainInsts),
 			SourceMap:    c.currentSourceMap(),
-		},
+			Info:         core.FuncInfo{Name: c.bodyName(), Loc: c.loc(core.Pos(c.file.Base)), Sig: bodySignature},
+		}},
 		Static:     c.sb.Build(),
 		Imports:    c.importList(),
 		NumGlobals: c.symbolTable.MaxSymbols() + 1,

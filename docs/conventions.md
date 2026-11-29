@@ -145,6 +145,11 @@ The directive kinds:
 | `//kavun:const <name> -> <type>` | on the package-level `var` holding the value, in the module package | one module constant |
 | `//kavun:names` | on a package-level `var` holding a `map[member.ID]string{Key: "name", …}` literal | an embedder's member names |
 
+`<template>` is a signature template (package `signature`, grammar in its package doc — see [Arity and
+templates](#arity-and-templates)). The grammar takes any script identifier as a parameter name and lets the blank
+`_` repeat; `kavun-gen` holds native declarations to the convention: every parameter name lowercase ASCII
+snake_case (`[a-z_][a-z0-9_]*`), each one once per reading, the blank included.
+
 `pure`/`impure` is the purity claim (the optimizer may fold a `pure` entry — [purity.md](purity.md)); `->
 <result>` is free text for the page only. `go generate ./...` runs two tools in turn (`gen.go`):
 
@@ -503,7 +508,7 @@ Every callable — script function, builtin, module function, bound member, host
 | **arity** `N` | the count of fixed parameters |
 | **variadic** | the callable also accepts more; the tail is its **rest** |
 | accepts `k` | `k == N`, or variadic and `k > N` |
-| render | `/N` fixed, `/N+` variadic ("N or more"): `<compiled-function/2+>`, `<builtin-function:min/1+>` |
+| render | the name, then `/N` fixed, `/N+` variadic ("N or more"): `<compiled-function:f/2+>`, `<builtin-function:min/1+>` |
 
 A script function's rest is its last parameter, an immutable array (`[]` when nothing follows):
 `func(a, b, ...c)` has arity 2 and is variadic. A native function declares its parameters with a **signature
@@ -524,9 +529,10 @@ The dispatcher checks the floor from the template before the body runs (see [Imp
 members](#implementing-members-methods-tables)); a body keeps only a bound or a gap on its rest and refuses with
 `core.ErrArgCount`. A wrong count raises `wrong_num_arguments` in one shape: a native callable quotes its
 template — `(join) expected ([sep]), got 2 arguments`, `(range) expected () | (components) | (start, stop[,
-step]), got 4 arguments` — and a callable without one (a script function, a closure built with
-`core.SignatureOf`) states its pair — `(call) expected 2 arguments, got 1 argument`, `(call) expected 2 or more
-arguments, got 0 arguments`.
+step]), got 4 arguments`; a script function quotes the template the compiler spells from its parameter list,
+under its name — `(f) expected (a, b), got 1 argument`, `(anonymous@q.kvn:3:9) expected (a, ...rest), got 0
+arguments`; a callable without a template (a closure built with `core.SignatureOf`) states its pair — `(f)
+expected 2 arguments, got 1 argument`, `(f) expected 2 or more arguments, got 0 arguments`.
 
 ### Callbacks
 
@@ -539,7 +545,7 @@ kind of callable it is (`core.CallbackForm`):
 - a `reduce` callback gets `(acc, element)` when it accepts two, else `(acc, index, element)`;
 - a `fin.root` / `fin.brackets` callback gets `x`, and must accept one argument.
 
-Anything else raises `invalid_argument_type` (`expects type f/1 or f/2, got <compiled-function/0>`). So
+Anything else raises `invalid_argument_type` (`expects type f/1 or f/2, got <compiled-function:anonymous@q.kvn:3:12/0>`). So
 `func(x, ...rest)` and `func(...args)` get the element, and `min`, `int`, `"abc".contains`, `"abc".has_prefix` are
 element callbacks like any lambda. **A lambda is the one way to call a callable in another form** — to choose the
 form, reorder, fix or drop arguments: `xs.map((i, x) => f(x, i))`, `[2, 3].map(n => "7".pad_start(n, '0'))`. There is

@@ -29,7 +29,7 @@ var errAborted = errors.New("aborted")
 
 var (
 	callbackTrampolineInstructions = bc.Instructions{bc.Instruction{Op: opcodes.Suspend}}
-	callbackTrampolineFn           = &core.CompiledFunction{Instructions: callbackTrampolineInstructions[:]}
+	callbackTrampolineFn           = &core.CompiledFunction{FunctionProto: &core.FunctionProto{Instructions: callbackTrampolineInstructions[:]}}
 )
 
 // deferred is a queued deferred call captured by Defer/DeferMember. Arguments are evaluated at defer time and
@@ -41,6 +41,16 @@ type deferred struct {
 	args []core.Value
 	id   member.ID
 	name string
+	ip   int // the Defer/DeferMember instruction in the owner's code: the defer statement's trace line
+}
+
+// activeDefer is a deferred call being run: the frame that owns it, the ip of its defer statement in the owner's code,
+// and the frame slot of the trampoline its frames start at (the deferred call's own trampoline, or a native deferred
+// call's VM.Call trampoline). Read only when a trace is taken.
+type activeDefer struct {
+	owner      int
+	ip         int
+	trampoline int
 }
 
 // frame represents a function call frame.
@@ -85,8 +95,9 @@ type VM struct {
 	framesIndex int          // number of active frames; updated on calls, returns, and synthetic callback frames
 
 	// Cold diagnostic state: only used when execution aborts or a stack trace is formatted.
-	fileSet *ast.SourceFileSet // source positions for runtime stack traces
-	err     error              // last runtime error captured by run()
+	fileSet      *ast.SourceFileSet // source positions for runtime stack traces
+	err          error              // last runtime error captured by run()
+	activeDefers []activeDefer      // the deferred calls being run, innermost last (invokeDeferred)
 
 	// Host configuration, kept across Reset (vm/host.go)
 	grant     [4]uint64 // granted module type ids, when grantMode is grantNamed
@@ -268,7 +279,7 @@ func (v *VM) Call(cfv core.Value, args []core.Value) (core.Value, error) {
 	numArgs := len(args)
 	if fn.VarArgs {
 		if numArgs < int(fn.NumParameters)-1 {
-			return core.Undefined, fn.ArgCountError("call", numArgs)
+			return core.Undefined, fn.ArgCountError(numArgs)
 		}
 		realArgs := int(fn.NumParameters) - 1
 		varArgs := numArgs - realArgs
@@ -282,7 +293,7 @@ func (v *VM) Call(cfv core.Value, args []core.Value) (core.Value, error) {
 			numArgs = realArgs + 1
 		}
 	} else if numArgs != int(fn.NumParameters) {
-		return core.Undefined, fn.ArgCountError("call", numArgs)
+		return core.Undefined, fn.ArgCountError(numArgs)
 	}
 
 	// Save current VM state
@@ -308,6 +319,10 @@ func (v *VM) Call(cfv core.Value, args []core.Value) (core.Value, error) {
 	if v.sp+1+fn.NumLocals+fn.MaxStack > len(v.stack) {
 		v.err = errs.NewStackOverflowError("native callback operand stack")
 		return core.Undefined, v.err
+	}
+
+	if v.curFrame != nil { // nil only for a host call before any Reset
+		v.curFrame.ip = v.ip // a trace taken inside the callee reads the caller's line from its frame
 	}
 
 	// Create a synthetic trampoline frame that returns into Suspend.
@@ -368,8 +383,8 @@ func (v *VM) Call(cfv core.Value, args []core.Value) (core.Value, error) {
 		// The return value is at savedSp (the callee slot position)
 		result = v.stack[savedSp]
 	} else if !errors.Is(v.err, errAborted) {
-		// the callee's frames are still above the trampoline: record their positions before the restore drops them
-		v.err = v.withCalleeTrace(v.err, trampolineIdx+1)
+		// the callee's frames are still above the trampoline: take the trace before the restore drops them
+		v.err = v.withCalleeTrace(v.err)
 	}
 
 	// Restore VM state
@@ -415,6 +430,7 @@ func (v *VM) Run() (err error) {
 	v.frames[0].defers = nil
 	v.frames[0].inFlightErr = core.Undefined
 	v.frames[0].deferredFor = nil
+	v.activeDefers = v.activeDefers[:0]
 	atomic.StoreInt64(&v.abort, 0)
 
 	// The grant was checked against the bytecode's imports at Reset: a refusal stops the run before any instruction.
@@ -451,7 +467,8 @@ func (v *VM) Run() (err error) {
 		return v.runError()
 	}
 
-	var rootErr core.Value // the error that escaped the body, while root defers run, and its callee trace
+	// the error in flight while root defers run (the body's, or one a defer raised in its place), and its callee trace
+	var rootErr core.Value
 	var rootCallee *calleeTraceError
 	if len(v.frames[0].defers) > 0 {
 		if v.err != nil {
@@ -460,7 +477,7 @@ func (v *VM) Run() (err error) {
 			rootErr, rootCallee = v.frames[0].inFlightErr, calleeTraceOf(v.err)
 			v.err = nil
 		}
-		v.runRootDefers()
+		v.runRootDefers(&rootErr, &rootCallee)
 	}
 
 	if v.err != nil {
@@ -479,14 +496,14 @@ func (v *VM) Run() (err error) {
 }
 
 // runRootDefers drains the main frame's deferred calls in LIFO order, carrying frames[0].inFlightErr through them so a
-// deferred recover() clears it. A defer that raises replaces the in-flight error; a critical error stops the drain and
-// is left in v.err.
-func (v *VM) runRootDefers() {
+// deferred recover() clears it. A defer that raises replaces the in-flight error, and *from / *ct with it and its
+// callee trace; a critical error stops the drain and is left in v.err.
+func (v *VM) runRootDefers(from *core.Value, ct **calleeTraceError) {
 	f := &v.frames[0]
 	for len(f.defers) > 0 {
 		d := f.defers[len(f.defers)-1]
 		f.defers = f.defers[:len(f.defers)-1]
-		v.invokeDeferred(f, d)
+		v.invokeDeferred(0, d)
 		if v.err == nil {
 			continue
 		}
@@ -495,6 +512,7 @@ func (v *VM) runRootDefers() {
 			return
 		}
 		f.inFlightErr = v.makeVMErrorValue(v.err)
+		*from, *ct = f.inFlightErr, calleeTraceOf(v.err)
 		v.err = nil
 	}
 }
@@ -544,7 +562,7 @@ func (v *VM) run() {
 			}
 			// Run any deferred calls before popping the frame.
 			if len(v.curFrame.defers) > 0 {
-				v.runFrameDefers(v.curFrame)
+				from, ct := v.runFrameDefers(v.framesIndex - 1)
 				if v.err != nil {
 					// A critical error escaped the deferred subtree.
 					return
@@ -554,7 +572,7 @@ func (v *VM) run() {
 					// state since we're about to escape this frame.
 					errVal := v.curFrame.inFlightErr
 					v.curFrame.inFlightErr = core.Undefined
-					v.err = unwrapKavunError(errVal)
+					v.err = keepCalleeTrace(unwrapKavunError(errVal), errVal, from, ct)
 					return
 				}
 				// Defers may have updated the named-result slot; re-read it (covers both bare return and `return EXPR`
@@ -1049,7 +1067,7 @@ func (v *VM) run() {
 					v.sp += copy(v.stack[v.sp:], spread)
 					numArgs = total
 				} else {
-					v.err = callee.ArgCountError("call", total)
+					v.err = callee.ArgCountError(total)
 					return
 				}
 
@@ -1169,7 +1187,7 @@ func (v *VM) run() {
 				capturedArgs = make([]core.Value, numArgs)
 				copy(capturedArgs, v.stack[argsStart:v.sp])
 			}
-			v.curFrame.defers = append(v.curFrame.defers, deferred{fn: callee, args: capturedArgs})
+			v.curFrame.defers = append(v.curFrame.defers, deferred{fn: callee, args: capturedArgs, ip: v.ip})
 			v.sp = calleeIdx
 
 		case opcodes.DeferMember:
@@ -1183,7 +1201,7 @@ func (v *VM) run() {
 				capturedArgs = make([]core.Value, numArgs)
 				copy(capturedArgs, v.stack[argsStart:v.sp])
 			}
-			v.curFrame.defers = append(v.curFrame.defers, deferred{fn: recv, args: capturedArgs, id: member.ID(ci.Op2), name: v.static.Strings[ci.Op3]})
+			v.curFrame.defers = append(v.curFrame.defers, deferred{fn: recv, args: capturedArgs, id: member.ID(ci.Op2), name: v.static.Strings[ci.Op3], ip: v.ip})
 			v.sp = recvIdx
 
 		case opcodes.FormatRuntimeSpec:
@@ -1259,8 +1277,8 @@ func (v *VM) run() {
 				free[i] = (*core.Value)(ptr.Ptr)
 			}
 			v.sp -= numFree
-			fn := v.static.CompiledFunctions[v.curInsts[v.ip].Op3]
-			v.stack[v.sp] = core.NewCompiledFunctionValue(fn.Instructions, free, fn.SourceMap, fn.NumLocals, fn.MaxStack, fn.NumParameters, fn.NamedResult, fn.VarArgs)
+			// the closure shares its literal's proto: nothing static is copied
+			v.stack[v.sp] = core.NewCompiledFunctionValue(v.static.CompiledFunctions[v.curInsts[v.ip].Op3].FunctionProto, free)
 			v.sp++
 
 		case opcodes.MakeArray:

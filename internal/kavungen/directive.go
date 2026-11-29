@@ -246,7 +246,36 @@ func (d *Directive) setCommon(name, purity, spec string) error {
 	if err != nil {
 		return err
 	}
+	if err := d.checkNativeParams(tmpl, sig); err != nil {
+		return err
+	}
 	d.Template, d.Sig = tmpl, sig
+	return nil
+}
+
+// checkNativeParams holds a native template to the convention the grammar no longer enforces: the grammar takes any
+// script identifier and lets the blank "_" repeat, a native declaration names every parameter in lowercase ASCII
+// snake_case ([a-z_][a-z0-9_]*) and each one once per reading.
+func (d *Directive) checkNativeParams(tmpl string, sig signature.Shape) error {
+	for _, r := range sig.Readings {
+		names := make([]string, 0, len(r.Params)+1)
+		for _, prm := range r.Params {
+			names = append(names, prm.Name)
+		}
+		if r.Rest != "" {
+			names = append(names, r.Rest)
+		}
+		seen := make(map[string]bool, len(names))
+		for _, n := range names {
+			if !namePattern.MatchString(n) {
+				return fmt.Errorf("malformed directive: //kavun:%s %s %q: parameter name %q is not lowercase ASCII snake_case ([a-z_][a-z0-9_]*), which every native parameter name is", d.Kind, d.Name, tmpl, n)
+			}
+			if seen[n] {
+				return fmt.Errorf("malformed directive: //kavun:%s %s %q: parameter name %q repeats, and a native declaration names each parameter once", d.Kind, d.Name, tmpl, n)
+			}
+			seen[n] = true
+		}
+	}
 	return nil
 }
 

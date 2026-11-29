@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"github.com/jokruger/kavun/core/member"
 	"github.com/jokruger/kavun/core/member/members"
+	"math"
 	"unsafe"
 
 	bc "github.com/jokruger/kavun/core/bytecode"
@@ -12,72 +13,67 @@ import (
 	"github.com/jokruger/kavun/internal/binary"
 )
 
-type CompiledFunction struct {
+// FunctionProto is what every closure of one function literal shares: the code, its layout and its descriptor.
+// The compiler builds one per literal (the static pool holds it); a closure only adds its captured variables
+// (CompiledFunction.Free), so creating one copies nothing.
+type FunctionProto struct {
 	Instructions  bc.Instructions
-	Free          []*Value
 	SourceMap     map[int]Pos
 	NumLocals     int // number of local variables (including function parameters)
 	MaxStack      int // estimated maximum operand-stack depth which can be reached during execution
 	NumParameters int
 	NamedResult   int // local-slot index of function's named result: 0 = no named result, N > 0 means slot N-1
 	VarArgs       bool
+	Info          FuncInfo // name, definition location, signature (template from the parameter list), result
 }
 
+// CompiledFunction is a script function value: its literal's shared FunctionProto (fields promoted, so fn.NumLocals
+// reads through it) and the variables this closure captured. A static pool entry has a nil Free.
+type CompiledFunction struct {
+	*FunctionProto
+	Free []*Value
+}
+
+// NewStaticCompiledFunctionValue boxes cf — a static pool entry — as a value, without allocating.
 func NewStaticCompiledFunctionValue(cf *CompiledFunction) Value {
 	return Value{Type: value.CompiledFunction, Immutable: true, Ptr: unsafe.Pointer(cf)}
 }
 
-func NewCompiledFunctionValue(
-	instructions bc.Instructions,
-	free []*Value,
-	sourceMap map[int]Pos,
-	numLocals int,
-	maxStack int,
-	numParameters int,
-	namedResult int,
-	varArgs bool,
-) Value {
-	o := &CompiledFunction{}
-	o.Set(instructions, free, sourceMap, numLocals, maxStack, numParameters, namedResult, varArgs)
+// NewCompiledFunctionValue boxes a closure of proto capturing free: one allocation, the proto shared.
+func NewCompiledFunctionValue(proto *FunctionProto, free []*Value) Value {
+	o := &CompiledFunction{FunctionProto: proto, Free: free}
 	return Value{Type: value.CompiledFunction, Immutable: true, Ptr: unsafe.Pointer(o)}
-}
-
-func (o *CompiledFunction) Set(instructions bc.Instructions, free []*Value, sourceMap map[int]Pos, numLocals, maxStack int, numParameters int, namedResult int, varArgs bool) {
-	o.Instructions = instructions
-	o.Free = free
-	o.SourceMap = sourceMap
-	o.NumLocals = numLocals
-	o.MaxStack = maxStack
-	o.NumParameters = numParameters
-	o.NamedResult = namedResult
-	o.VarArgs = varArgs
 }
 
 // Arity answers the count of FIXED parameters: NumParameters is the slot count, which includes the rest slot of a
 // variadic function, so `func(a, b, ...c)` has NumParameters 3 and arity 2 (variadic: accepts 2 or more).
 // A VarArgs function with NumParameters 0 cannot be compiled; a forged one is out of contract (bytecode is trusted
 // or refused, never partially checked).
-func (o *CompiledFunction) Arity() int {
+func (o *FunctionProto) Arity() int {
 	if o.VarArgs {
 		return o.NumParameters - 1
 	}
 	return o.NumParameters
 }
 
-// ArgCountError is the wrong_num_arguments error of a call (context "call" or "defer") that passed n arguments to
-// this function. It states the model's pair in the native spelling — "(call) expected 2 arguments, got 1 argument",
-// "(call) expected 2 or more arguments, got 0 arguments" — never counting the rest slot: parameter names are not in the
-// bytecode, so a script function has no template to quote.
-func (o *CompiledFunction) ArgCountError(context string, n int) error {
-	return ArgCountError(SignatureOf(o.Arity(), o.VarArgs), context, n)
+// ArgCountError is the wrong_num_arguments error of a call that passed n arguments to this function — direct,
+// deferred or as a callback alike: the function by its display name and its template, as a native's —
+// "(f) expected (a, b), got 1 argument", "(anonymous@q.kvn:3:6) expected (a, ...rest), got 0 arguments".
+// A proto with no template (one built by hand) states its pair instead, never counting the rest slot.
+func (o *FunctionProto) ArgCountError(n int) error {
+	sig := o.Info.Sig
+	if sig.Template() == "" {
+		sig = SignatureOf(o.Arity(), o.VarArgs)
+	}
+	return ArgCountError(sig, o.Info.DisplayName(), n)
 }
 
-func (o *CompiledFunction) HasNamedResult() bool {
+func (o *FunctionProto) HasNamedResult() bool {
 	return o.NamedResult != 0
 }
 
 // NamedResultSlot returns the local-slot index of the named result. Caller should check HasNamedResult first.
-func (o *CompiledFunction) NamedResultSlot() int {
+func (o *FunctionProto) NamedResultSlot() int {
 	return int(o.NamedResult) - 1
 }
 
@@ -98,7 +94,12 @@ func (o *CompiledFunction) GobDecode(data []byte) error {
 	return o.DecodeBinary(data)
 }
 
+// EncodeBinary writes the function for the bytecode's static pool: the proto (code, layout, descriptor) and the
+// captured variables. The value codec never reaches it — Value.EncodeBinary refuses code.
 func (o *CompiledFunction) EncodeBinary() ([]byte, error) {
+	if o.FunctionProto == nil {
+		return nil, fmt.Errorf("compiled function: no proto")
+	}
 	var b []byte
 
 	t, err := o.Instructions.EncodeBinary()
@@ -138,32 +139,49 @@ func (o *CompiledFunction) EncodeBinary() ([]byte, error) {
 		b = append(b, 0)
 	}
 
+	// the descriptor: name, location (file, line, column), signature template (empty: the pair alone, rebuilt from
+	// the layout), result
+	b = binary.AppendBytes(b, []byte(o.Info.Name))
+	b = binary.AppendBytes(b, []byte(o.Info.Loc.File))
+	b = binary.AppendUint64(b, uint64(o.Info.Loc.Line))
+	b = binary.AppendUint64(b, uint64(o.Info.Loc.Column))
+	b = binary.AppendBytes(b, []byte(o.Info.Sig.Template()))
+	b = binary.AppendBytes(b, []byte(o.Info.Result))
+
 	return b, nil
 }
 
+// DecodeBinary reads what EncodeBinary wrote into a new proto. Malformed input is an error, never a panic: a
+// truncated field, an instruction block longer than the data, a signature template that does not parse.
 func (o *CompiledFunction) DecodeBinary(data []byte) error {
+	p := &FunctionProto{}
 	offset := 0
 
 	isWidth, err := binary.ReadUint64(data, &offset, "compiled function instructions")
 	if err != nil {
 		return err
 	}
+	if isWidth > uint64(len(data)-offset) {
+		return fmt.Errorf("compiled function instructions: declared length %d exceeds remaining data %d", isWidth, len(data)-offset)
+	}
 	var instructions bc.Instructions
 	if err := instructions.DecodeBinary(data[offset : offset+int(isWidth)]); err != nil {
 		return fmt.Errorf("compiled function instructions: %w", err)
 	}
-	o.Instructions = instructions
+	p.Instructions = instructions
 	offset += int(isWidth)
 
 	freeCount, err := binary.ReadUint64(data, &offset, "compiled function free values count")
 	if err != nil {
 		return err
 	}
-	if freeCount == 0 {
-		o.Free = nil
-	} else {
-		o.Free = make([]*Value, int(freeCount))
-		for i := range o.Free {
+	var free []*Value
+	if freeCount > uint64(len(data)-offset)/8 { // every free value is at least its 8-byte length
+		return fmt.Errorf("compiled function free values count: %d exceeds remaining data %d", freeCount, len(data)-offset)
+	}
+	if freeCount > 0 {
+		free = make([]*Value, int(freeCount))
+		for i := range free {
 			eb, err := binary.ReadBytes(data, &offset, fmt.Sprintf("compiled function free value at index %d", i))
 			if err != nil {
 				return err
@@ -172,7 +190,7 @@ func (o *CompiledFunction) DecodeBinary(data []byte) error {
 			if err := fv.DecodeBinary(eb); err != nil {
 				return fmt.Errorf("compiled function free value at index %d: %w", i, err)
 			}
-			o.Free[i] = &fv
+			free[i] = &fv
 		}
 	}
 
@@ -180,10 +198,11 @@ func (o *CompiledFunction) DecodeBinary(data []byte) error {
 	if err != nil {
 		return err
 	}
-	if sourceMapCount == 0 {
-		o.SourceMap = nil
-	} else {
-		o.SourceMap = make(map[int]Pos, int(sourceMapCount))
+	if sourceMapCount > uint64(len(data)-offset)/16 { // every entry is two 8-byte fields
+		return fmt.Errorf("compiled function source map count: %d exceeds remaining data %d", sourceMapCount, len(data)-offset)
+	}
+	if sourceMapCount > 0 {
+		p.SourceMap = make(map[int]Pos, int(sourceMapCount))
 		for i := 0; i < int(sourceMapCount); i++ {
 			ip, err := binary.ReadUint64(data, &offset, fmt.Sprintf("compiled function source map entry %d ip", i))
 			if err != nil {
@@ -193,7 +212,10 @@ func (o *CompiledFunction) DecodeBinary(data []byte) error {
 			if err != nil {
 				return err
 			}
-			o.SourceMap[int(ip)] = Pos(pos)
+			if ip > math.MaxInt32 || pos > math.MaxInt32 {
+				return fmt.Errorf("compiled function source map entry %d: ip %d, pos %d out of range", i, ip, pos)
+			}
+			p.SourceMap[int(ip)] = Pos(pos)
 		}
 	}
 
@@ -213,22 +235,79 @@ func (o *CompiledFunction) DecodeBinary(data []byte) error {
 	if err != nil {
 		return err
 	}
-	varArgs := false
-	if offset < len(data) {
-		varArgs = data[offset] != 0
-		offset++
+	if offset >= len(data) {
+		return fmt.Errorf("compiled function var args: expected 1 byte, got 0")
+	}
+	p.VarArgs = data[offset] != 0
+	offset++
+	if numLocals > math.MaxInt32 || maxStack > math.MaxInt32 || numParameters > math.MaxInt32 || namedResult > math.MaxInt32 {
+		return fmt.Errorf("compiled function layout: num locals %d, max stack %d, num parameters %d, named result %d out of range",
+			numLocals, maxStack, numParameters, namedResult)
+	}
+	if p.VarArgs && numParameters == 0 {
+		return fmt.Errorf("compiled function: variadic with no parameter slot")
+	}
+	p.NumLocals = int(numLocals)
+	p.MaxStack = int(maxStack)
+	p.NumParameters = int(numParameters)
+	p.NamedResult = int(namedResult)
+
+	if err := p.decodeInfo(data, &offset); err != nil {
+		return err
+	}
+	if offset != len(data) {
+		return fmt.Errorf("compiled function: %d trailing bytes", len(data)-offset)
 	}
 
-	o.NumLocals = int(numLocals)
-	o.MaxStack = int(maxStack)
-	o.NumParameters = int(numParameters)
-	o.NamedResult = int(namedResult)
-	o.VarArgs = varArgs
-
+	o.FunctionProto = p
+	o.Free = free
 	return nil
 }
 
-func (o *CompiledFunction) SourcePos(ip int) Pos {
+// decodeInfo reads the descriptor EncodeBinary wrote after the layout. An empty template is the bare pair, rebuilt
+// from the layout; a template that does not parse refuses the decode.
+func (p *FunctionProto) decodeInfo(data []byte, offset *int) error {
+	name, err := binary.ReadBytes(data, offset, "compiled function name")
+	if err != nil {
+		return err
+	}
+	file, err := binary.ReadBytes(data, offset, "compiled function location file")
+	if err != nil {
+		return err
+	}
+	line, err := binary.ReadUint64(data, offset, "compiled function location line")
+	if err != nil {
+		return err
+	}
+	column, err := binary.ReadUint64(data, offset, "compiled function location column")
+	if err != nil {
+		return err
+	}
+	if line > math.MaxInt32 || column > math.MaxInt32 {
+		return fmt.Errorf("compiled function location: line %d, column %d out of range", line, column)
+	}
+	template, err := binary.ReadBytes(data, offset, "compiled function signature")
+	if err != nil {
+		return err
+	}
+	result, err := binary.ReadBytes(data, offset, "compiled function result")
+	if err != nil {
+		return err
+	}
+
+	var sig Signature
+	if len(template) == 0 {
+		sig = SignatureOf(p.Arity(), p.VarArgs)
+	} else if sig, err = ParseSignature(string(template)); err != nil {
+		return fmt.Errorf("compiled function signature: %w", err)
+	}
+	loc := Loc{File: string(file), Line: int(line), Column: int(column)}
+	p.Info = FuncInfo{Name: string(name), Loc: loc, Sig: sig, Result: string(result)}
+	return nil
+}
+
+// SourcePos answers the source position of the instruction at ip (the nearest mapped one at or before it).
+func (o *FunctionProto) SourcePos(ip int) Pos {
 	for ip >= 0 {
 		if p, ok := o.SourceMap[ip]; ok {
 			return p
@@ -249,6 +328,7 @@ var TypeCompiledFunction = ValueTypeDescr{
 	IsVariadic:   compiledFunctionTypeIsVariadic,                              // PURE by contract
 	Arity:        compiledFunctionTypeArity,                                   // PURE by contract
 	Call:         compiledFunctionTypeCall,                                    // CALLABLE-DEPENDENT by contract
+	FuncInfo:     compiledFunctionTypeFuncInfo,                                // PURE by contract
 
 	Methods: []Method{
 		members.IsTrue: NewPureMethod("()", compiledFunctionIsTrue),
@@ -303,9 +383,9 @@ func compiledFunctionTypeName(v Value) string {
 		return "<compiled-function>"
 	}
 	if o.VarArgs {
-		return fmt.Sprintf("<compiled-function/%d+>", o.Arity())
+		return fmt.Sprintf("<compiled-function:%s/%d+>", o.Info.DisplayName(), o.Arity())
 	}
-	return fmt.Sprintf("<compiled-function/%d>", o.Arity())
+	return fmt.Sprintf("<compiled-function:%s/%d>", o.Info.DisplayName(), o.Arity())
 }
 
 // CALLABLE-DEPENDENT: purity is a property of the specific user-defined function. The optimizer folds Call only
@@ -314,7 +394,7 @@ func compiledFunctionTypeCall(vm VM, v Value, args []Value) (Value, error) {
 	return vm.Call(v, args)
 }
 
-// callableFormat renders the DETAIL form (kind and arity, e.g. <compiled-function/2>).
+// callableFormat renders the DETAIL form (kind, name and arity, e.g. <compiled-function:f/2>).
 // Render is the display/debug surface, so per-value detail belongs here, while the
 // script-facing type_name answers "function" uniformly: classification names types,
 // render shows values. Total by design — the universal render may never fail.
@@ -327,6 +407,11 @@ func callableFormat(v Value, sp fspec.FormatSpec) (string, error) {
 
 func compiledFunctionTypeIsVariadic(v Value) bool {
 	return (*CompiledFunction)(v.Ptr).VarArgs
+}
+
+// compiledFunctionTypeFuncInfo answers the literal's descriptor, shared by all its closures.
+func compiledFunctionTypeFuncInfo(v Value) (FuncInfo, bool) {
+	return (*CompiledFunction)(v.Ptr).Info, true
 }
 
 // compiledFunctionTypeArity answers the fixed-parameter count, never the rest slot (see CompiledFunction.Arity).

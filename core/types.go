@@ -115,6 +115,7 @@ type ValueTypeDescr struct {
 	IsVariadic func(v Value) bool                                // PURE by contract
 	Arity      func(v Value) int                                 // PURE by contract
 	Call       func(vm VM, v Value, args []Value) (Value, error) // CALLABLE-DEPENDENT by contract
+	FuncInfo   func(v Value) (FuncInfo, bool)                    // PURE by contract — a callable's descriptor (name, location, signature, result); false for a non-callable
 
 	AccessIndex         func(v Value, k Value) (Value, error)            // PURE by contract — x[k]
 	AccessNamedProperty func(vm VM, v Value, name string) (Value, error) // PURE by contract — x.name
@@ -272,8 +273,9 @@ var DefaultValueType = ValueTypeDescr{
 	IsCallable: ConstHook(false), // PURE by contract
 	IsVariadic: ConstHook(false), // PURE by contract
 
-	Arity: ConstHook(0), // PURE by contract
-	Call:  defaultCall,  // CALLABLE-DEPENDENT by contract
+	Arity:    ConstHook(0),    // PURE by contract
+	Call:     defaultCall,     // CALLABLE-DEPENDENT by contract
+	FuncInfo: defaultFuncInfo, // PURE by contract: false, or the pair of a callable that declares no hook
 
 	AccessIndex:         defaultAccessIndex,         // PURE by contract
 	AccessNamedProperty: defaultAccessNamedProperty, // PURE by contract

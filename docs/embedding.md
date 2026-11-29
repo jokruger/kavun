@@ -447,7 +447,13 @@ type RuntimeError struct {
     Message  string              // human-readable detail, without the kind prefix
     Payload  core.Value          // the error value's payload — a string for runtime errors,
                                  // whatever the script passed for raise(x)
-    Trace    []ast.SourceFilePos // frames the error passed through (callbacks included), innermost first
+    Trace    []TraceFrame        // frames the error passed through (callbacks, deferred calls included), innermost first
+}
+
+type TraceFrame struct {
+    Pos      ast.SourceFilePos // where in the frame's function: the raise, the outgoing call, or the defer statement
+    Function string            // that function's display name; the main body is named by its file stem
+    Deferred bool              // Pos is a defer statement whose deferred call is the frame above
 }
 ```
 
@@ -459,7 +465,7 @@ if err := compiled.Run(machine); err != nil {
     switch {
     case errors.As(err, &re):
         if re.Fatal {
-            log.Printf("script stopped: %s: %s at %s", re.Kind, re.Message, re.Trace[0])
+            log.Printf("script stopped: %s: %s at %s", re.Kind, re.Message, re.Trace[0].Pos)
             break
         }
         // A recoverable error simply means the script did not handle it.
@@ -471,10 +477,28 @@ if err := compiled.Run(machine); err != nil {
 }
 ```
 
-`Error()` renders `Runtime Error: <kind>: <message>` plus one `\n\tat file:line:col` line per frame — for a script
-function called with too few arguments, `Runtime Error: wrong_num_arguments: (call) expected 2 arguments, got 1
-argument` (`Kind` `wrong_num_arguments`, `Message` the part after it). The sentinel
-comparisons keep working through `Unwrap`:
+`Error()` renders `Runtime Error: <kind>: <message>` plus one `\n\tat file:line:col in <function>` line per frame,
+innermost first — for a script function called with too few arguments, `Runtime Error: wrong_num_arguments: (f)
+expected (a, b), got 1 argument` (`Kind` `wrong_num_arguments`, `Message` the part after it). A script function is
+named by its static path (`f`, `rules.check`, `math_utils.square` for a module's export), an anonymous one by where it
+is defined (`anonymous@q.kvn:3:9`) — [language.md § Functions and lambdas](language.md#functions-and-lambdas); the
+script's main body by its file stem (`q` for `q.kvn`, `(main)` for a `Script` or `Eval` source). The `at
+file:line:col` prefix of each line is stable; a parser that reads only the position stops at the space after it.
+
+A callback's frames (a member such as `map` calling a script function) and a deferred call's frames are listed
+even though they are gone by the time the error leaves the script. The line of a deferred call is its `defer`
+statement in the owning function, marked ` (deferred)` — for every error and every kind of callable, a wrong
+count raised before the deferred call starts included (`defer len()`). For `h := func() { defer f(1) }` on line 2,
+with `f := func(a, b) { … }`:
+
+```text
+Runtime Error: wrong_num_arguments: (f) expected (a, b), got 1 argument
+	at q.kvn:2:15 in h (deferred)
+	at q.kvn:3:2 in q
+```
+
+An error a deferred call raises in place of the one in flight carries its own trace: the frames the earlier error
+was unwinding are not part of it. The sentinel comparisons keep working through `Unwrap`:
 
 ```go
 errors.Is(err, errs.ErrStackOverflow)   // true for a stack overflow

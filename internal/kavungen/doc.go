@@ -24,7 +24,9 @@
 // allowed only in a package that declares a //kavun:module); its table is named after the root file's stem, as every
 // table is.
 //
-// A template is a signature template (signature.Parse). The result after ` -> ` is free text to the end of the line
+// A template is a signature template (signature.Parse), held to the native convention the grammar does not
+// enforce: every parameter name lowercase ASCII snake_case ([a-z_][a-z0-9_]*), each once per reading (the blank "_"
+// included; checkNativeParams). The result after ` -> ` is free text to the end of the line
 // — `-> array`, `-> [dir, file]`, `-> undefined`, `-> value` where the type depends on the input — and is documentation
 // only: it reaches the reference, never the table. Source order carries no meaning: entries may sit anywhere in their
 // files, and the reference lists them alphabetically. The generated kavun_gen.go holds, per package: `var <stem>Methods =

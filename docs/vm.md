@@ -50,7 +50,7 @@ little-endian:
 - **core version** — `vm.CoreVersion()`, the engine's. A *minor* bump is an addition to a frozen, append-only table
   (an opcode, a member id, a builtin-function slot, a type id, a static pool kind); a *major* bump is a change of
   meaning (an operand layout, a moved or reused id or slot, a `Bytecode`/`core.Static`/`core.CompiledFunction`
-  field, the envelope or gob format). A behaviour fix bumps nothing.
+  field — its `core.FunctionProto` and `core.FuncInfo` included — the envelope or gob format). A behaviour fix bumps nothing.
 - **host version** — `core.SetHostVersion`, the embedder's, by the same two rules for its own types, modules and
   grant policy. `0.0` means unset, which is legal only while no embedder type or module is registered.
 
@@ -102,6 +102,16 @@ list of LHS names for one destructuring-assignment statement (see `docs/language
 position. It backs the `Unpack` opcode (`Op1` = number of positions, `Op3` = `NameLists` index), which pops the
 right-hand side value and pushes that many results — by position for an array, by name (via the same `AccessIndex` hook
 ordinary indexing uses) for a dict/record, filling `undefined` for a name with no matching key.
+
+`CompiledFunctions` holds one entry per function literal (and per imported source module's body): a
+`core.CompiledFunction` whose `*core.FunctionProto` carries everything static — instructions, source map, local
+and stack sizes, parameter count, named-result slot, the variadic flag and the `core.FuncInfo` descriptor (name,
+definition location, the signature template spelled from the parameter list, result type) — with a nil `Free`.
+`LoadStaticCompiledFunction` pushes a value pointing at the entry itself, allocating nothing; `MakeClosure` builds
+a new `CompiledFunction` sharing the entry's proto and holding only the captured variables. In the encoded pool
+each entry is the proto's fields followed by its descriptor: the name, the location (file as trace lines spell it, line, column), the template (empty: the bare
+pair, rebuilt from the parameter count and the variadic flag) and the result; a template that does not parse
+refuses the decode (`vm.ErrNotBytecode`).
 
 ## Type ids
 

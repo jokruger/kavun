@@ -1,7 +1,8 @@
 package compiler
 
 import (
-	"fmt"
+	"strconv"
+	"strings"
 
 	"github.com/jokruger/kavun/ast"
 	"github.com/jokruger/kavun/ast/expression"
@@ -50,7 +51,7 @@ func desugarPlaceholders(node ast.Node) ast.Node {
 			}
 			next++
 			pos := (*slot).Pos()
-			name := fmt.Sprintf("_ph%d", next)
+			name := placeholderParamPrefix + strconv.Itoa(next)
 			params = append(params, &expression.Identifier{Name: name, NamePos: pos})
 			*slot = &expression.Identifier{Name: name, NamePos: pos}
 		}
@@ -63,6 +64,25 @@ func desugarPlaceholders(node ast.Node) ast.Node {
 
 	n, _ := walkFile(node, nil, rewriteExpr)
 	return n
+}
+
+// placeholderParamPrefix starts the name of each parameter desugarPlaceholders generates: the prefix and a counter.
+const placeholderParamPrefix = "_ph"
+
+// isPlaceholderParam reports whether name has the form desugarPlaceholders generates (placeholderParamPrefix and
+// digits), so a function's template spells that parameter as the '_' the author wrote. A parameter a script names
+// the same way by hand is spelled '_' too: the template's arity and readings are unchanged, only the name shown.
+func isPlaceholderParam(name string) bool {
+	digits, ok := strings.CutPrefix(name, placeholderParamPrefix)
+	if !ok || digits == "" {
+		return false
+	}
+	for _, c := range digits {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // placeholderOperandSlots returns pointers to the direct operand fields of e that are eligible to hold a bare '_'

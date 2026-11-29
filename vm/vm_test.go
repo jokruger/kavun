@@ -44,7 +44,7 @@ type srcfile struct {
 func bytecode(instructions bc.Instructions, static core.Static) *vm.Bytecode {
 	return &vm.Bytecode{
 		FileSet:      ast.NewFileSet(),
-		MainFunction: &core.CompiledFunction{Instructions: instructions},
+		MainFunction: &core.CompiledFunction{FunctionProto: &core.FunctionProto{Instructions: instructions}},
 		Static:       static,
 	}
 }

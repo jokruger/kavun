@@ -70,9 +70,11 @@ func static(vs ...any) core.Static {
 }
 
 func compiledFunction(numLocals int, numParams int, insts ...bc.Instruction) core.CompiledFunction {
-	f := &core.CompiledFunction{}
-	f.Set(concatInsts(insts...), nil, nil, numLocals, 0, numParams, 0, false)
-	return *f
+	return core.CompiledFunction{FunctionProto: &core.FunctionProto{
+		Instructions:  concatInsts(insts...),
+		NumLocals:     numLocals,
+		NumParameters: numParams,
+	}}
 }
 
 func concatInsts(instructions ...bc.Instruction) bc.Instructions {
@@ -86,10 +88,10 @@ func concatInsts(instructions ...bc.Instruction) bc.Instructions {
 func bytecode(instructions bc.Instructions, static core.Static) *vm.Bytecode {
 	return &vm.Bytecode{
 		FileSet: ast.NewFileSet(),
-		MainFunction: &core.CompiledFunction{
+		MainFunction: &core.CompiledFunction{FunctionProto: &core.FunctionProto{
 			Instructions: instructions,
 			MaxStack:     compiler.ComputeMaxStack(instructions),
-		},
+		}},
 		Static: static,
 	}
 }
@@ -1996,5 +1998,137 @@ func TestCompilerSetImportExt_extension_name_validation(t *testing.T) {
 		expect := test.expect
 		actual := c.GetImportFileExt()
 		require.Equal(t, expect, actual, test.msgFail)
+	}
+}
+
+// TestFunctionInfo pins the descriptor the compiler gives each function literal: the template spelled from the
+// parameter list as written, a pair that agrees with the layout dispatch reads (Arity, VarArgs), the literal's
+// resolved location, its name (TestFunctionNames has the rule) and no result. The main body is "()" at its file's
+// start, named by the file's stem.
+func TestFunctionInfo(t *testing.T) {
+	for _, c := range []struct {
+		src      string
+		template string
+		at       int // the literal's offset in src
+	}{
+		{`f := func() {}`, "()", 5},
+		{`f := func(a) { return a }`, "(a)", 5},
+		{`f := func(a, b) { return a + b }`, "(a, b)", 5},
+		{`f := func(...rest) { return rest }`, "(...rest)", 5},
+		{`f := func(a, ...rest) { return rest }`, "(a, ...rest)", 5},
+		{`f := func(_, _) { return 1 }`, "(_, _)", 5},
+		{`f := func(_, b, ...c) { return b }`, "(_, b, ...c)", 5},
+		{`f := func(ключ, x2) { return x2 }`, "(ключ, x2)", 5},
+		{`f := func(a) r { r = a }`, "(a)", 5},
+		{`f := x => x`, "(x)", 5},
+		{`f := (a, b) => a`, "(a, b)", 5},
+		{`f := () => 1`, "()", 5},
+		{`f := _ + 1`, "(_)", 5},
+		{`f := _ + _`, "(_, _)", 5},
+	} {
+		b := compileSrc(t, c.src)
+		require.Equal(t, 1, len(b.Static.CompiledFunctions), c.src)
+		fn := b.Static.CompiledFunctions[0]
+		info := fn.Info
+		require.Equal(t, c.template, info.Sig.Template(), c.src)
+		require.Equal(t, fn.Arity(), info.Sig.Arity(), c.src)
+		require.Equal(t, fn.VarArgs, info.Sig.IsVariadic(), c.src)
+		require.Equal(t, "f", info.Name, c.src)
+		require.Equal(t, "", info.Result, c.src)
+		require.True(t, info.Loc == core.Loc{File: "test", Line: 1, Column: c.at + 1}, "%s: %+v", c.src, info.Loc)
+
+		main := b.MainFunction.Info
+		require.Equal(t, "()", main.Sig.Template(), c.src)
+		require.Equal(t, "test", main.Name, c.src)
+		require.True(t, main.Loc == core.Loc{File: "test", Line: 1, Column: 1}, "%s: %+v", c.src, main.Loc)
+	}
+}
+
+// TestFunctionNames pins the static-path rule a function literal is named by: walking outward from the literal, each
+// static step — the variable bound, a `.field` or constant string index target, a literal record key — adds a
+// segment; the first other step (an integer or computed index, an array element, a call argument, a `?:` branch)
+// ends the walk, and no segment at all is an anonymous function (""). A nested literal's body starts afresh. The
+// names are the same at every optimization level. Names are compared as a sorted list over the static pool.
+func TestFunctionNames(t *testing.T) {
+	for _, c := range []struct {
+		src   string
+		names []string
+	}{
+		{`f := func() {}`, []string{"f"}},
+		{`var f = func() {}`, []string{"f"}},
+		{`f := 0; f = func() {}`, []string{"f"}},
+		{`f := (func() {})`, []string{"f"}},
+		{`g := x => x`, []string{"g"}},
+		{`g := (a, b) => a + b`, []string{"g"}},
+		{`foo := func(a, b) { return a + b }; f := foo(_, 1)`, []string{"f", "foo"}},
+		{`a, b := func() {}, func(x) { return x }`, []string{"a", "b"}},
+		{`_, b := func() {}, func(x) { return x }`, []string{"", "b"}},
+		{`_ = func() {}`, []string{""}},
+		{`x := {}; x = {a: {b: func() {}}}`, []string{"x.a.b"}},
+		{`x := {"my key": func() {}}`, []string{"x.my key"}},
+		{`obj := {}; obj.h = func() {}`, []string{"obj.h"}},
+		{`obj := {}; obj["h"] = func() {}`, []string{"obj.h"}},
+		{`obj := {}; obj.a = {b: func() {}}`, []string{"obj.a.b"}},
+		{`a := {b: {}}; a.b.c = func() {}`, []string{"a.b.c"}},
+		{`arr := [0]; arr[0] = func() {}`, []string{""}},
+		{`arr := [{}]; arr[0].h = func() {}`, []string{"h"}},
+		{`fs := [func() {}]`, []string{""}},
+		{`obj := {}; k := "h"; obj[k] = func() {}`, []string{""}},
+		{`x := [{h: func() {}}]`, []string{"h"}},
+		{`g := func() { return {h: func() {}} }`, []string{"g", "h"}},
+		{`k := func(a) { return a }; k({h: func() {}})`, []string{"h", "k"}},
+		{`k := func(a) { return a }; k(func() {})`, []string{"", "k"}},
+		{`h := func(c) { return c ? func() {} : func(a) { return a } }`, []string{"", "", "h"}},
+		{`f := func() { g := func() {}; return func(a) { return a } }`, []string{"", "f", "g"}},
+		{`x := {}; x.a = func() { return func(a) { return a } }`, []string{"", "x.a"}},
+		{`func() {}()`, []string{""}},
+	} {
+		for _, level := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O1(), compiler.O2(), compiler.O3()} {
+			fileSet := ast.NewFileSet()
+			srcFile := fileSet.AddFile("test", -1, len(c.src))
+			comp := compiler.NewCompiler(level, nil, srcFile, nil, nil, nil, nil)
+			require.NoError(t, comp.Compile(srcFile, []byte(c.src), nil), c.src)
+			b := comp.Bytecode()
+			var names []string
+			for _, fn := range b.Static.CompiledFunctions {
+				names = append(names, fn.Info.Name)
+			}
+			slices.Sort(names)
+			require.True(t, slices.Equal(c.names, names), "%s (passes %d): %q", c.src, level.MaxPasses, names)
+			require.Equal(t, "test", b.MainFunction.Info.Name, c.src)
+		}
+	}
+}
+
+// TestModuleFunctionNames pins the module root of the static path: `export` roots the path at the module's name —
+// the embedder's key of a custom source module, the file stem of a file import — and the module body is named by
+// it; a module's other bindings are named as anywhere else. Same at every optimization level.
+func TestModuleFunctionNames(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "lib"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "lib", "math_utils.kvn"),
+		[]byte(`helper := func(x) { return x }; export {square: func(x) { return helper(x) * x }, cube: x => x * x * x}`), 0o644))
+
+	for _, level := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O1(), compiler.O2(), compiler.O3()} {
+		src := `a := import("double"); b := import("./lib/math_utils"); c := import("rules.v2")`
+		fileSet := ast.NewFileSet()
+		srcFile := fileSet.AddFile("q.kvn", -1, len(src))
+		modules := map[string][]byte{
+			"double":   []byte(`export func(x) { return x * 2 }`),
+			"rules.v2": []byte(`export {check: {amount: func(a) { return a > 0 }}}`),
+		}
+		comp := compiler.NewCompiler(level, nil, srcFile, nil, nil, modules, nil)
+		comp.EnableFileImport(true)
+		comp.SetImportDir(dir)
+		require.NoError(t, comp.Compile(srcFile, []byte(src), nil))
+		b := comp.Bytecode()
+		var names []string
+		for _, fn := range b.Static.CompiledFunctions {
+			names = append(names, fn.Info.Name)
+		}
+		slices.Sort(names)
+		want := []string{"double", "double", "helper", "math_utils", "math_utils.cube", "math_utils.square", "rules.v2", "rules.v2.check.amount"}
+		require.True(t, slices.Equal(want, names), "passes %d: %q", level.MaxPasses, names)
+		require.Equal(t, "q", b.MainFunction.Info.Name)
 	}
 }

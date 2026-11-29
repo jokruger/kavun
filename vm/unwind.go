@@ -59,12 +59,14 @@ func (v *VM) tryRecover(stopAt int) bool {
 		for len(f.defers) > 0 {
 			d := f.defers[len(f.defers)-1]
 			f.defers = f.defers[:len(f.defers)-1]
-			v.invokeDeferred(f, d)
+			v.invokeDeferred(idx, d)
 			if v.err != nil {
 				if errs.IsCritical(v.err) {
 					return false
 				}
+				// the defer's error replaces the in-flight one, and its trace with it
 				f.inFlightErr = v.makeVMErrorValue(v.err)
+				from, callee = f.inFlightErr, calleeTraceOf(v.err)
 				v.err = nil
 			}
 		}
@@ -104,11 +106,26 @@ func (v *VM) unwindToFrameAndReturn(frameIdx int, res core.Value) {
 	v.stack[v.sp-1] = res
 }
 
-// invokeDeferred runs a single deferred call belonging to owner.
+// invokeDeferred runs a single deferred call belonging to frames[ownerIdx]. While it runs, the call is recorded in
+// v.activeDefers, so a trace taken inside it reads the owner's line as the defer statement; an error that escapes it
+// leaves carrying its trace (calleeTraceError), taken before the call's frames are dropped.
+func (v *VM) invokeDeferred(ownerIdx int, d deferred) {
+	v.activeDefers = append(v.activeDefers, activeDefer{owner: ownerIdx, ip: d.ip, trampoline: v.framesIndex})
+	v.runDeferred(ownerIdx, d)
+	v.activeDefers = v.activeDefers[:len(v.activeDefers)-1]
+	if v.err != nil && !errors.Is(v.err, errAborted) && calleeTraceOf(v.err) == nil {
+		// raised before the call had frames (a native, a wrong count) or by a native: the defer statement is its line
+		v.err = &calleeTraceError{err: v.err, trace: v.deferredCallTrace(ownerIdx, d.ip)}
+	}
+}
+
+// runDeferred runs the deferred call d of frames[ownerIdx].
 // It pushes a synthetic trampoline frame (so the deferred's Return suspends back into Go) plus the deferred call's
 // frame, then runs the VM with cooperative unwinding bounded by the trampoline. On exit, the trampoline + any remaining
 // sub-frames are unwound and v.err reflects any error that escaped the deferred subtree.
-func (v *VM) invokeDeferred(owner *frame, d deferred) {
+func (v *VM) runDeferred(ownerIdx int, d deferred) {
+	owner := &v.frames[ownerIdx]
+
 	// Method-call form: dispatch directly. The receiver's type method table is not required to produce a Kavun-level
 	// frame, so any recover() inside is meaningless; this matches Go's "recover only in a deferred function" rule
 	// (here: only in deferred function values, not deferred method calls).
@@ -213,7 +230,7 @@ func (v *VM) invokeDeferred(owner *frame, d deferred) {
 		}
 	}
 	if numArgs != int(cfn.NumParameters) {
-		v.err = cfn.ArgCountError("defer", len(args))
+		v.err = cfn.ArgCountError(len(args))
 		v.framesIndex = savedFramesIndex
 		v.sp = savedSp
 		v.ip = savedIp
@@ -248,6 +265,10 @@ func (v *VM) invokeDeferred(owner *frame, d deferred) {
 	if v.err == nil && v.framesIndex > trampolineIdx+1 {
 		v.err = errAborted
 	}
+	if v.err != nil && !errors.Is(v.err, errAborted) {
+		// the deferred call's frames are still above the trampoline: take the trace before the restore drops them
+		v.err = v.withCalleeTrace(v.err)
+	}
 
 	// Restore the outer dispatch state regardless of how the inner run exited.
 	// Trampoline + any remaining frames above are dropped.
@@ -265,22 +286,26 @@ func (v *VM) invokeDeferred(owner *frame, d deferred) {
 	tf.deferredFor = nil
 }
 
-// runFrameDefers executes f's defers in LIFO order at normal return time. Mirrors the unwind path but starts with
-// f.inFlightErr cleared. If a deferred raises an error (and isn't recovered by a later defer), the new error is
-// returned via v.err so the Return handler can route the frame into the unwind path instead of normal return.
-func (v *VM) runFrameDefers(f *frame) {
+// runFrameDefers executes the defers of frames[idx] in LIFO order at normal return time. Mirrors the unwind path but
+// starts with f.inFlightErr cleared. If a deferred raises an error (and isn't recovered by a later defer), it is left
+// in f.inFlightErr so the Return handler can route the frame into the unwind path instead of normal return; from and
+// ct answer the newest such error and its callee trace. A critical error is left in v.err.
+func (v *VM) runFrameDefers(idx int) (from core.Value, ct *calleeTraceError) {
+	f := &v.frames[idx]
 	for len(f.defers) > 0 {
 		d := f.defers[len(f.defers)-1]
 		f.defers = f.defers[:len(f.defers)-1]
-		v.invokeDeferred(f, d)
+		v.invokeDeferred(idx, d)
 		if v.err != nil {
 			if errs.IsCritical(v.err) {
 				return
 			}
 			f.inFlightErr = v.makeVMErrorValue(v.err)
+			from, ct = f.inFlightErr, calleeTraceOf(v.err)
 			v.err = nil
 		}
 	}
+	return
 }
 
 // readNamedResult returns the named-result value of frame f, dereferencing the value-pointer indirection that

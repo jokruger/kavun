@@ -30,10 +30,11 @@ const MaxTagLen = 1024
 // MEANS. Minor: an addition to a frozen, append-only table — an opcode (core/bytecode/opcodes), a member id
 // (core/member/members), a builtin-function slot, a type id (core/value), a static pool kind (core.Static). Major:
 // a change of meaning — an opcode's operand layout or semantics, a moved or reused id or slot, a field of
-// Bytecode/core.Static/core.CompiledFunction, the gob or envelope format. A behavior fix bumps nothing.
+// Bytecode/core.Static/core.CompiledFunction (its FunctionProto and FuncInfo included), the gob or envelope
+// format. A behavior fix bumps nothing.
 const (
-	coreVersionMajor = 1
-	coreVersionMinor = 2
+	coreVersionMajor = 2
+	coreVersionMinor = 0
 )
 
 // CoreVersion answers the engine's bytecode version: Decode runs bytecode whose core version it Reads.

@@ -14,9 +14,10 @@ import (
 // RuntimeError is what Run, RunContext and Eval answer when a script fails at run time. It carries the classification
 // the host needs — kind, severity, payload, stack trace — so a caller never has to parse the message.
 //
-// Error() renders the stable text "Runtime Error: <kind>: <message>" followed by one "\n\tat file:line:col" line per
-// frame, innermost first. Unwrap() exposes the underlying cause, so errors.Is(err, errs.ErrStackOverflow),
-// errs.AsError(err) and errs.IsCritical(err) all keep working on the returned error.
+// Error() renders the stable text "Runtime Error: <kind>: <message>" followed by one trace line per frame, innermost
+// first: "\n\tat file:line:col in <function>", with " (deferred)" appended on the line of a deferred call. Unwrap()
+// exposes the underlying cause, so errors.Is(err, errs.ErrStackOverflow), errs.AsError(err) and errs.IsCritical(err)
+// all keep working on the returned error.
 //
 // Compile errors are NOT RuntimeErrors — they come from Script.Compile and have their own type.
 type RuntimeError struct {
@@ -39,9 +40,9 @@ type RuntimeError struct {
 	// passed for raise(x) / require(cond, x) — a dict, a record, any value.
 	Payload core.Value
 
-	// Trace lists the source positions of the frames the error passed through, innermost first — a callback's own
-	// frames included, ahead of the call that ran it.
-	Trace []ast.SourceFilePos
+	// Trace lists the frames the error passed through, innermost first — the frames of a callback or of a deferred
+	// call included, ahead of the call (or the defer statement) that ran them.
+	Trace []TraceFrame
 
 	// cause is the error as the VM produced it, kept so the Unwrap chain reaches the *errs.Error underneath.
 	cause error
@@ -51,11 +52,35 @@ func (e *RuntimeError) Error() string {
 	var b strings.Builder
 	b.WriteString("Runtime Error: ")
 	b.WriteString(e.cause.Error())
-	for _, p := range e.Trace {
-		b.WriteString("\n\tat ")
-		b.WriteString(p.String())
+	for _, f := range e.Trace {
+		b.WriteString("\n\t")
+		b.WriteString(f.String())
 	}
 	return b.String()
+}
+
+// TraceFrame is one line of a RuntimeError's trace: a source position and the function whose code holds it.
+type TraceFrame struct {
+	// Pos is the position in the frame's function: where the error was raised (the innermost frame), the call that
+	// left the frame (the others), or the defer statement of a deferred call.
+	Pos ast.SourceFilePos
+
+	// Function is the display name of the function whose code holds Pos: its name, "anonymous@file:line:col" for an
+	// anonymous function, or the file stem for a script's main body ("(main)" for Script and Eval).
+	Function string
+
+	// Deferred reports that the frame above this one was a deferred call, run by the defer statement at Pos.
+	Deferred bool
+}
+
+// String renders the trace line without its leading tab: "at file:line:col in name", plus " (deferred)" when the
+// line is a defer statement.
+func (f TraceFrame) String() string {
+	s := "at " + f.Pos.String() + " in " + f.Function
+	if f.Deferred {
+		s += " (deferred)"
+	}
+	return s
 }
 
 // Unwrap answers the cause as the VM produced it. Its own chain ends in an *errs.Error, which is what makes
@@ -64,9 +89,9 @@ func (e *RuntimeError) Unwrap() error {
 	return e.cause
 }
 
-// newRuntimeError classifies err and collects the stack trace: the frames of the callbacks it was raised in, then the
-// current frame chain. It consumes the chain (framesIndex is wound back to the main frame) — Run resets it before
-// the next run.
+// newRuntimeError classifies err and collects the stack trace: the one err carries when it was raised in frames that
+// are gone (a callback's, a deferred call's), else the current frame chain. It consumes the chain (framesIndex is
+// wound back to the main frame) — Run resets it before the next run.
 func (v *VM) newRuntimeError(err error) *RuntimeError {
 	e := &RuntimeError{cause: err}
 
@@ -89,49 +114,87 @@ func (v *VM) newRuntimeError(err error) *RuntimeError {
 		e.Message = err.Error()
 	}
 
-	// frames a callback had when the error left VM.Call come first: they were innermost, and are gone from the chain
+	// an error raised in frames that are gone from the chain carries its whole trace, taken before they were dropped
 	if ct := calleeTraceOf(err); ct != nil {
-		e.Trace = append(e.Trace, ct.trace...)
+		e.Trace = slices.Clone(ct.trace)
+	} else {
+		e.Trace = v.appendFrameTrace(nil)
 	}
-	e.Trace = v.appendFrameTrace(e.Trace, 0)
 	v.framesIndex = 1
 	v.curFrame = &v.frames[0]
+	v.activeDefers = v.activeDefers[:0] // a contained panic can leave a deferred call recorded
 	return e
 }
 
-// appendFrameTrace appends the source positions of the frames from the current one down to frames[bottom], innermost
-// first, skipping the synthetic trampoline frames. It leaves the frame chain as it is.
-func (v *VM) appendFrameTrace(trace []ast.SourceFilePos, bottom int) []ast.SourceFilePos {
-	trace = append(trace, v.fileSet.Position(v.curFrame.fn.SourcePos(v.ip)))
-	for i := v.framesIndex - 2; i >= bottom; i-- {
-		if f := &v.frames[i]; f.fn != callbackTrampolineFn {
-			trace = append(trace, v.fileSet.Position(f.fn.SourcePos(f.ip)))
+// appendFrameTrace appends the trace lines of the frame chain, from the current frame down to the main one, innermost
+// first. It leaves the frame chain as it is.
+func (v *VM) appendFrameTrace(trace []TraceFrame) []TraceFrame {
+	trace = append(trace, traceFrame(v.fileSet, v.curFrame.fn, v.ip, false))
+	return v.appendTraceFrom(trace, v.framesIndex-2)
+}
+
+// appendTraceFrom appends the trace lines of frames[top] and the frames below it, innermost first, each at its
+// saved ip. A synthetic trampoline frame is no line: a callback's is skipped, and a deferred call's is replaced by
+// its owner's defer statement, marked deferred — the walk then continues below the owner, since the frames between
+// the owner and the trampoline (those an error was unwinding when the defer ran) are not the deferred call's callers.
+func (v *VM) appendTraceFrom(trace []TraceFrame, top int) []TraceFrame {
+	ad := len(v.activeDefers) - 1
+	for i := top; i >= 0; i-- {
+		f := &v.frames[i]
+		if f.fn != callbackTrampolineFn {
+			trace = append(trace, traceFrame(v.fileSet, f.fn, f.ip, false))
+			continue
+		}
+		for ad >= 0 && v.activeDefers[ad].trampoline > i {
+			ad--
+		}
+		if ad >= 0 && v.activeDefers[ad].trampoline == i {
+			d := v.activeDefers[ad]
+			trace = append(trace, traceFrame(v.fileSet, v.frames[d.owner].fn, d.ip, true))
+			i = d.owner // the loop's i-- continues with the owner's caller
 		}
 	}
 	return trace
 }
 
-// calleeTraceError is an error that left VM.Call, carrying the source positions of the callee's frames, innermost
-// first: VM.Call restores the caller's frame chain before it returns, so the frames the error was raised in are gone
-// by the time it escapes the script. A nested callback's frames accumulate (the outermost wrapper holds them all).
-// It renders and unwraps as the error itself, so classification and errors.Is/As see through it.
+// deferredCallTrace answers the trace of an error raised by a deferred call of frames[owner], which the defer
+// statement at ip queued, once the call's own frames are gone (or before they existed): the owner's defer statement,
+// marked deferred, then the owner's callers.
+func (v *VM) deferredCallTrace(owner, ip int) []TraceFrame {
+	trace := []TraceFrame{traceFrame(v.fileSet, v.frames[owner].fn, ip, true)}
+	return v.appendTraceFrom(trace, owner-1)
+}
+
+// traceFrame is the trace line of fn at ip. With no file set (a host call before any Reset) the position is unknown.
+func traceFrame(fs *ast.SourceFileSet, fn *core.CompiledFunction, ip int, deferred bool) TraceFrame {
+	f := TraceFrame{Function: fn.Info.DisplayName(), Deferred: deferred}
+	if fs != nil {
+		f.Pos = fs.Position(fn.SourcePos(ip))
+	}
+	return f
+}
+
+// calleeTraceError is an error raised in frames that are gone by the time it escapes the script, carrying the whole
+// trace taken while they still existed, innermost first: VM.Call restores the caller's frame chain before it returns,
+// and so does a deferred call's invocation. The trace runs down to the main frame, so an error that already carries
+// one keeps it as it leaves further callbacks or deferred calls. It renders and unwraps as the error itself, so
+// classification and errors.Is/As see through it.
 type calleeTraceError struct {
 	err   error
-	trace []ast.SourceFilePos
+	trace []TraceFrame
 }
 
 func (e *calleeTraceError) Error() string { return e.err.Error() }
 
 func (e *calleeTraceError) Unwrap() error { return e.err }
 
-// withCalleeTrace wraps err, which is leaving VM.Call, with the positions of the frames above frames[bottom] (the
-// callee's), after those of any callback deeper down that err already carries.
-func (v *VM) withCalleeTrace(err error, bottom int) error {
-	var trace []ast.SourceFilePos
-	if ct := calleeTraceOf(err); ct != nil {
-		trace = slices.Clone(ct.trace)
+// withCalleeTrace wraps err, which is leaving the frames it was raised in (a callback's in VM.Call, a deferred call's
+// in invokeDeferred), with the trace of the current frame chain — unless err already carries one, taken deeper down.
+func (v *VM) withCalleeTrace(err error) error {
+	if calleeTraceOf(err) != nil {
+		return err
 	}
-	return &calleeTraceError{err: err, trace: v.appendFrameTrace(trace, bottom)}
+	return &calleeTraceError{err: err, trace: v.appendFrameTrace(nil)}
 }
 
 // calleeTraceOf answers the callee trace err carries, or nil.
@@ -142,7 +205,7 @@ func calleeTraceOf(err error) *calleeTraceError {
 
 // keepCalleeTrace answers err — a Kavun error value turned back into a Go error by the unwinder — with the callee
 // trace of the error it was made from, as long as it is still that error (from is the in-flight value it started
-// as, ct the trace it carried); an error a defer raised in its place starts without one.
+// as, or the one a defer raised in its place, ct the trace that one carried).
 func keepCalleeTrace(err error, errVal, from core.Value, ct *calleeTraceError) error {
 	if ct == nil || errVal.Ptr != from.Ptr {
 		return err

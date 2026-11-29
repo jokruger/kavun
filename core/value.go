@@ -185,6 +185,13 @@ func (v Value) Arity() int {
 	return ValueTypes[v.Type].Arity(v)
 }
 
+// FuncInfo answers a callable's descriptor — name, definition location, signature, result (see FuncInfo) — and
+// false for a value that is not callable.
+// PURE by contract
+func (v Value) FuncInfo() (FuncInfo, bool) {
+	return ValueTypes[v.Type].FuncInfo(v)
+}
+
 // PURE by contract
 // IsExtensionType reports whether type t is one the language core does not know by id — a module-owned type
 // (144–191) or an embedder type (192+). The free builtins len, copy_shallow and freeze_shallow answer such a value

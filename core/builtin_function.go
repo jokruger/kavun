@@ -12,19 +12,22 @@ import (
 
 // BuiltinFunction is a native function a script calls by name: a free builtin (vm.BuiltinFunctions) or a module
 // function. Build it with NewBuiltinFunction.
+//
+// Its FuncInfo stores the bare Name ("abs", even for math.abs) and Sig, what Func accepts; Loc and Result stay
+// empty (a native has no position; results live in the reference). The FuncInfo hook answers the name a script
+// calls it by instead (QualifiedName: "math.abs").
 type BuiltinFunction struct {
+	FuncInfo
 	Func   NativeFunc
-	Module string    // the owning module's name; "" for a free builtin
-	Name   string    // the name a script calls it by
-	Sig    Signature // what Func accepts
-	Pure   bool      // the optimizer may fold a call (docs/purity.md)
+	Module string // the owning module's name; "" for a free builtin
+	Pure   bool   // the optimizer may fold a call (docs/purity.md)
 }
 
 // NewBuiltinFunction creates a builtin function named name. template is its signature template ("(x[, default])");
 // a malformed one panics, like regexp.MustCompile — it is a programming error caught at init. pure is true when
 // the function has no side effects, reads no external state, and always answers the same output for the same input.
 func NewBuiltinFunction(name string, template string, fn NativeFunc, pure bool) *BuiltinFunction {
-	return &BuiltinFunction{Func: fn, Name: name, Sig: MustSignature(template), Pure: pure}
+	return &BuiltinFunction{FuncInfo: FuncInfo{Name: name, Sig: MustSignature(template)}, Func: fn, Pure: pure}
 }
 
 // BuiltinFunctionValue creates new boxed builtin function value.
@@ -47,6 +50,7 @@ var TypeBuiltinFunction = ValueTypeDescr{
 	IsVariadic:   builtinFunctionTypeIsVariadic,                              // PURE by contract
 	Arity:        builtinFunctionTypeArity,                                   // PURE by contract
 	Call:         builtinFunctionTypeCall,                                    // CALLABLE-DEPENDENT by contract
+	FuncInfo:     builtinFunctionTypeFuncInfo,                                // PURE by contract
 
 	Methods: []Method{
 		members.IsTrue: NewPureMethod("()", builtinFunctionIsTrue),
@@ -128,6 +132,17 @@ func builtinFunctionTypeIsVariadic(v Value) bool {
 func builtinFunctionTypeArity(v Value) int {
 	// the slot holds a function: every value is built from a registered slot, and decode refuses any other
 	return BuiltinFunctions[v.Data].Sig.Arity()
+}
+
+// builtinFunctionTypeFuncInfo answers the function's descriptor, named as a script calls it ("math.abs").
+func builtinFunctionTypeFuncInfo(v Value) (FuncInfo, bool) {
+	o := builtinFunctionAt(v.Data)
+	if o == nil {
+		return FuncInfo{}, true // only a refused decode holds no function; it is still a builtin-function value
+	}
+	info := o.FuncInfo
+	info.Name = o.QualifiedName()
+	return info, true
 }
 
 // CALLABLE-DEPENDENT: purity is a property of the specific BuiltinFunction being called (see the Pure field). The

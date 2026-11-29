@@ -369,14 +369,15 @@ func expectError(t *testing.T, input string, opts *testOpts, expected string) {
 	_, trace, err := traceCompileRun(program, opts.symbols, opts.customModules, opts.customBuiltinModules, opts.optimization)
 	require.Error(t, err, "\n"+strings.Join(trace, "\n"))
 	require.True(t, strings.Contains(err.Error(), expected), "expected error string: %s, got: %s\n%s", expected, err.Error(), strings.Join(trace, "\n"))
-	// a pin ending in a position must match the whole trace line: "at test:1:1" is a substring of "at test:1:11"
+	// a pin ending in a trace line must match the whole line: "at test:1:1 in f" is a substring of "at test:1:11 in f",
+	// and of "at test:1:1 in f2"
 	if trailingPos.MatchString(expected) {
 		s := err.Error()
 		require.True(t, strings.HasSuffix(s, expected) || strings.Contains(s, expected+"\n"), "expected error string: %s, got: %s\n%s", expected, s, strings.Join(trace, "\n"))
 	}
 }
 
-var trailingPos = regexp.MustCompile(`:\d+:\d+$`)
+var trailingPos = regexp.MustCompile(`:\d+:\d+( in \S+( \(deferred\))?)?$`)
 
 func expectRun(t *testing.T, input string, opts *testOpts, expected any) {
 	if opts == nil {
@@ -2041,7 +2042,7 @@ func TestArray(t *testing.T) {
 	}, false)
 	expectRun(t, fmt.Sprintf(`out = [1, undefined, "3"] == %s`, v.String()), nil, true)
 
-	expectError(t, `[1, 2, 3].q`, nil, "Runtime Error: invalid_selector: type array has no property \"q\"\n\tat test:1:11")
+	expectError(t, `[1, 2, 3].q`, nil, "Runtime Error: invalid_selector: type array has no property \"q\"\n\tat test:1:11 in test")
 
 	expectRun(t, `out = []`, nil, ARR{})
 	expectRun(t, `out = array()`, nil, ARR{})
@@ -2347,7 +2348,7 @@ func TestDict(t *testing.T) {
 	expectRun(t, `out = "q" in dict({a: 1, b: 2})`, nil, false)
 	expectRun(t, `out = "q" not in dict({a: 1, b: 2})`, nil, true)
 	expectRun(t, `t := dict({a: 1, b: 2}); t["a"] = 3; out = t["a"]`, nil, 3)
-	expectError(t, `dict({a: 1, b: 2}).q`, nil, "Runtime Error: invalid_selector: type dict has no property q\n\tat test:1:20")
+	expectError(t, `dict({a: 1, b: 2}).q`, nil, "Runtime Error: invalid_selector: type dict has no property q\n\tat test:1:20 in test")
 
 	expectRun(t, `t := dict({a: 1, b: 2}); out = t.is_empty()`, nil, false)
 	expectRun(t, `t := dict(); out = t.is_empty()`, nil, true)
@@ -5164,7 +5165,8 @@ func TestBuiltinFunctionTypeName(t *testing.T) {
 	expectRun(t, `out = type_name(func() {})`, nil, "function")
 	expectRun(t, `a := func(x) { return func() { return x } }; out = type_name(a(5))`, nil, "function") // closure
 	expectRun(t, `out = type_name(len)`, nil, "function")                                               // builtin
-	expectRun(t, `out = format(func() {})`, nil, "<compiled-function/0>")
+	// an anonymous function is shown by its location, which the 2nd pass (the script as a module) moves
+	expectRun(t, `out = format(func() {})`, Opts().Skip2ndPass(), "<compiled-function:anonymous@test:1:14/0>")
 	expectRun(t, `out = format(len)`, nil, "<builtin-function:len/1>")
 	// the declared arity is the fewest arguments the body accepts: min/max select among one or more, range has an
 	// empty form and a components form, error needs a payload
@@ -5176,12 +5178,12 @@ func TestBuiltinFunctionTypeName(t *testing.T) {
 	expectError(t, `out = max()`, nil, "(max) expected (first, ...rest), got 0 arguments")
 	expectRun(t, `out = format(range())`, nil, "range(0, 0)")
 	expectError(t, `out = error()`, nil, "(error) expected (payload[, fatal]), got 0 arguments")
-	expectRun(t, `g := func(a, b) { return a }; out = f"{g}"`, nil, "<compiled-function/2>")
-	expectRun(t, `g := func(a, b) { return a }; out = g.format()`, nil, "<compiled-function/2>")
+	expectRun(t, `g := func(a, b) { return a }; out = f"{g}"`, nil, "<compiled-function:g/2>")
+	expectRun(t, `g := func(a, b) { return a }; out = g.format()`, nil, "<compiled-function:g/2>")
 	// a variadic script function renders its fixed parameters and "+" ("N or more"): the rest slot is not counted
-	expectRun(t, `g := func(a, ...b) { return a }; out = format(g)`, nil, "<compiled-function/1+>")
-	expectRun(t, `g := func(...a) { return a }; out = format(g)`, nil, "<compiled-function/0+>")
-	expectRun(t, `g := func(a, b, ...c) { return a }; out = f"{g}"`, nil, "<compiled-function/2+>")
+	expectRun(t, `g := func(a, ...b) { return a }; out = format(g)`, nil, "<compiled-function:g/1+>")
+	expectRun(t, `g := func(...a) { return a }; out = format(g)`, nil, "<compiled-function:g/0+>")
+	expectRun(t, `g := func(a, b, ...c) { return a }; out = f"{g}"`, nil, "<compiled-function:g/2+>")
 }
 
 // TestScriptFunctionArity pins the Go API's view of a script function: Arity() is the count of fixed parameters
@@ -6300,7 +6302,7 @@ c := func(a) {
    a()
 }
 b(a, c)
-`, nil, "Runtime Error: not_callable: type int is not callable\n\tat test:7:5\n\tat test:3:5\n\tat test:9:2")
+`, nil, "Runtime Error: not_callable: type int is not callable\n\tat test:7:5 in c\n\tat test:3:5 in b\n\tat test:9:2 in test")
 }
 
 func TestCondExpr(t *testing.T) {
@@ -6471,6 +6473,11 @@ func TestForIn(t *testing.T) {
 	// string
 	expectRun(t, `out = ""; for c in "abcde" { out += c }`, nil, "abcde")
 	expectRun(t, `out = ""; for i, c in "abcde" { if i == 2 { continue }; out += c }`, nil, "abde")
+
+	// a name appears once per binding list; '_' may repeat
+	expectError(t, `for k, k in [5] {}`, nil, "Compile Error: 'k' used more than once in for-in\n\tat test:1:8")
+	expectError(t, `func() { for k, k in [5] {} }()`, nil, "'k' used more than once in for-in")
+	expectRun(t, `out = 0; for _, _ in [5, 6] { out += 1 }`, nil, 2)
 }
 
 func TestFor(t *testing.T) {
@@ -6719,13 +6726,20 @@ func TestFunction(t *testing.T) {
 	expectRun(t, `f := func(a, b, ...x) { return [a, b, x]; }; out = f(8, 9);`, nil, ARR{8, 9, ARR{}})
 	expectRun(t, `f := func(v) { x := 2; return func(a, ...b){ return [a, b, v+x]}; }; out = f(5)("a");`, nil, ARR{"a", ARR{}, 7})
 
-	expectError(t, `f := func(a, b, ...x) { return [a, b, x]; }; f();`, nil, "Runtime Error: wrong_num_arguments: (call) expected 2 or more arguments, got 0 arguments\n\tat test:1:47")
-	expectError(t, `f := func(a, b, ...x) { return [a, b, x]; }; f(1);`, nil, "Runtime Error: wrong_num_arguments: (call) expected 2 or more arguments, got 1 argument\n\tat test:1:47")
-	expectError(t, `f := func(a) { return a }; f()`, nil, "wrong_num_arguments: (call) expected 1 argument, got 0 arguments")
-	expectError(t, `f := func(a, b) { return a }; f(1)`, nil, "wrong_num_arguments: (call) expected 2 arguments, got 1 argument")
+	// a name appears once per parameter list (a variadic rest counts); '_' may repeat
+	expectError(t, `f := func(a, a) { return a }`, nil, "Compile Error: 'a' used more than once in parameters\n\tat test:1:14")
+	expectError(t, `f := func(a, b, ...a) { return a }`, nil, "Compile Error: 'a' used more than once in parameters\n\tat test:1:20")
+	expectError(t, `f := func() { return func(x, y, x) { return x } }`, nil, "'x' used more than once in parameters")
+	expectRun(t, `f := func(_, _) { return 1 }; out = f(8, 9)`, nil, 1)
+	expectRun(t, `f := func(a, _, _, ...x) { return [a, x] }; out = f(1, 2, 3, 4)`, nil, ARR{1, ARR{4}})
+
+	expectError(t, `f := func(a, b, ...x) { return [a, b, x]; }; f();`, nil, "Runtime Error: wrong_num_arguments: (f) expected (a, b, ...x), got 0 arguments\n\tat test:1:47 in test")
+	expectError(t, `f := func(a, b, ...x) { return [a, b, x]; }; f(1);`, nil, "Runtime Error: wrong_num_arguments: (f) expected (a, b, ...x), got 1 argument\n\tat test:1:47 in test")
+	expectError(t, `f := func(a) { return a }; f()`, nil, "wrong_num_arguments: (f) expected (a), got 0 arguments")
+	expectError(t, `f := func(a, b) { return a }; f(1)`, nil, "wrong_num_arguments: (f) expected (a, b), got 1 argument")
 	// a deferred script function reports the same pair: its floor never counts the rest slot
-	expectError(t, `f := func() { defer func(a, b, ...c) {}(1) }; f()`, nil, "wrong_num_arguments: (defer) expected 2 or more arguments, got 1 argument")
-	expectError(t, `f := func() { defer func(a) {}() }; f()`, nil, "wrong_num_arguments: (defer) expected 1 argument, got 0 arguments")
+	expectError(t, `f := func() { defer func(a, b, ...c) {}(1) }; f()`, nil, "wrong_num_arguments: (anonymous@test:1:21) expected (a, b, ...c), got 1 argument")
+	expectError(t, `f := func() { defer func(a) {}() }; f()`, nil, "wrong_num_arguments: (anonymous@test:1:21) expected (a), got 0 arguments")
 
 	expectRun(t, `f := func(x) { return x; }; out = f(5);`, nil, 5)
 	expectRun(t, `f := func(x) { return x * 2; }; out = f(5);`, nil, 10)
@@ -7745,9 +7759,9 @@ func TestSpread(t *testing.T) {
 	out = f(1, freeze_shallow([2, 3])...)
 	`, nil, ARR{1, 2, 3, 2, 3, 4})
 
-	expectError(t, `func(a) {}([1, 2]...)`, nil, "Runtime Error: wrong_num_arguments: (call) expected 1 argument, got 2 arguments")
-	expectError(t, `func(a, b, c) {}([1, 2]...)`, nil, "Runtime Error: wrong_num_arguments: (call) expected 3 arguments, got 2 arguments")
-	expectError(t, `func(a, b, ...c) {}(1, []...)`, nil, "Runtime Error: wrong_num_arguments: (call) expected 2 or more arguments, got 1 argument")
+	expectError(t, `func(a) {}([1, 2]...)`, nil, "Runtime Error: wrong_num_arguments: (anonymous@test:1:1) expected (a), got 2 arguments")
+	expectError(t, `func(a, b, c) {}([1, 2]...)`, nil, "Runtime Error: wrong_num_arguments: (anonymous@test:1:1) expected (a, b, c), got 2 arguments")
+	expectError(t, `func(a, b, ...c) {}(1, []...)`, nil, "Runtime Error: wrong_num_arguments: (anonymous@test:1:1) expected (a, b, ...c), got 1 argument")
 
 	// the spread elements fill the fixed parameters left over by the literal arguments, the rest is the variadic tail
 	expectRun(t, `out = func(a, b, ...c) { return [a, b, c] }([1, 2, 3, 4]...)`, nil, ARR{1, 2, ARR{3, 4}})
@@ -7772,7 +7786,7 @@ func TestSpread(t *testing.T) {
 	expectRun(t, big+`d := func(n) { if n == 0 { return [].append(xs...).len() }; return d(n-1) }; out = d(200)`, nil, 5000)
 
 	// a spread that does not match the callee is the callee's recoverable argument error, never a stack overflow
-	expectError(t, big+`func(a) {}(xs...)`, nil, "Runtime Error: wrong_num_arguments: (call) expected 1 argument, got 5000 arguments")
+	expectError(t, big+`func(a) {}(xs...)`, nil, "Runtime Error: wrong_num_arguments: (anonymous@test:2:1) expected (a), got 5000 arguments")
 	expectError(t, big+`format(xs...)`, nil, "Runtime Error: wrong_num_arguments: (format) expected (x) | (template, args), got 5000 arguments")
 	expectRun(t, big+`out = func() r { defer func() { r = recover().kind() }(); func(a) {}(xs...) }()`, nil, "wrong_num_arguments")
 	expectRun(t, big+`defer func() { out = recover().kind() }(); func(a) {}(xs...)`, Opts().Skip2ndPass(), "wrong_num_arguments")
@@ -7790,6 +7804,11 @@ func TestSliceIndex(t *testing.T) {
 }
 
 func TestLambdas(t *testing.T) {
+	// a name appears once per parameter list; '_' may repeat
+	expectError(t, `x := (a, a) => a`, nil, "Compile Error: 'a' used more than once in parameters\n\tat test:1:10")
+	expectError(t, `x := (a, b, a) => { return a }`, nil, "'a' used more than once in parameters")
+	expectRun(t, `x := (_, _) => 1; out = x(8, 9)`, nil, 1)
+
 	expectRun(t, `
 	foo := (a, b) => { return a + b }
 	out = foo(1, 2)`, nil, 3)
@@ -8781,16 +8800,16 @@ func TestFlatten(t *testing.T) {
 func TestVMErrorInfo(t *testing.T) {
 	expectError(t, `a := 5
 a + "boo"`,
-		nil, "Runtime Error: invalid_binary_operator: int + string\n\tat test:2:3")
+		nil, "Runtime Error: invalid_binary_operator: int + string\n\tat test:2:3 in test")
 
 	expectError(t, `a := 5
 b := a(5)`,
-		nil, "Runtime Error: not_callable: type int is not callable\n\tat test:2:7")
+		nil, "Runtime Error: not_callable: type int is not callable\n\tat test:2:7 in test")
 
 	expectError(t, `a := 5
 b := {}
 b.x.y = 10`,
-		nil, "Runtime Error: not_assignable: type undefined does not support assignment via indexing or field access\n\tat test:3:5")
+		nil, "Runtime Error: not_assignable: type undefined does not support assignment via indexing or field access\n\tat test:3:5 in test")
 
 	expectError(t, `
 a := func() {
@@ -8798,12 +8817,12 @@ a := func() {
 	b += "foo"
 }
 a()`,
-		nil, "Runtime Error: invalid_binary_operator: int + string\n\tat test:4:4\n\tat test:6:2")
+		nil, "Runtime Error: invalid_binary_operator: int + string\n\tat test:4:4 in a\n\tat test:6:2 in test")
 
 	expectError(t, `a := 5
 a + import("mod1")`, Opts().Module(
 		"mod1", `export "foo"`,
-	), ": invalid_binary_operator: int + string\n\tat test:2:3")
+	), ": invalid_binary_operator: int + string\n\tat test:2:3 in test")
 
 	expectError(t, `a := import("mod1")()`,
 		Opts().Module(
@@ -8811,7 +8830,7 @@ a + import("mod1")`, Opts().Module(
 export func() {
 	b := 5
 	return b + "foo"
-}`), "Runtime Error: invalid_binary_operator: int + string\n\tat mod1:4:11\n\tat test:1:20")
+}`), "Runtime Error: invalid_binary_operator: int + string\n\tat mod1:4:11 in mod1\n\tat test:1:20 in test")
 
 	expectError(t, `a := import("mod1")()`,
 		Opts().Module(
@@ -8821,7 +8840,7 @@ export func() {
 export func() {
 	b := 5
 	return b + "foo"
-}`), "Runtime Error: invalid_binary_operator: int + string\n\tat mod2:4:11\n\tat mod1:1:22\n\tat test:1:6")
+}`), "Runtime Error: invalid_binary_operator: int + string\n\tat mod2:4:11 in mod2\n\tat mod1:1:22 in mod1\n\tat test:1:6 in test")
 
 	expectError(t, `a := [1, 2, 3]; b := a[:"invalid"];`, nil, "Runtime Error: invalid_index_type: (slice) expected int, got string")
 
@@ -9063,7 +9082,7 @@ b(a)`,
 export func(a) {
    a()
 }
-`), "Runtime Error: not_callable: type int is not callable\n\tat mod1:3:5\n\tat test:4:2")
+`), "Runtime Error: not_callable: type int is not callable\n\tat mod1:3:5 in mod1\n\tat test:4:2 in test")
 
 	// module skipping export
 	expectRun(t, `out = import("mod0")`,
@@ -9657,7 +9676,9 @@ func TestRuntimeError_TypedForHost(t *testing.T) {
 		require.Equal(t, "division by zero", re.Message)
 		require.Equal(t, core.NewStringValue("division by zero"), re.Payload)
 		require.Equal(t, 1, len(re.Trace))
-		require.Equal(t, 1, re.Trace[0].Line)
+		require.Equal(t, 1, re.Trace[0].Pos.Line)
+		require.Equal(t, "(main)", re.Trace[0].Function)
+		require.False(t, re.Trace[0].Deferred)
 	})
 
 	t.Run("StructuredPayloadSurvives", func(t *testing.T) {
@@ -9676,8 +9697,10 @@ func TestRuntimeError_TypedForHost(t *testing.T) {
 	t.Run("TraceIsInnermostFirst", func(t *testing.T) {
 		re := run(t, "f := func() { return 1 / 0 }\nf()\n")
 		require.Equal(t, 2, len(re.Trace))
-		require.Equal(t, 1, re.Trace[0].Line)
-		require.Equal(t, 2, re.Trace[1].Line)
+		require.Equal(t, 1, re.Trace[0].Pos.Line)
+		require.Equal(t, "f", re.Trace[0].Function)
+		require.Equal(t, 2, re.Trace[1].Pos.Line)
+		require.Equal(t, "(main)", re.Trace[1].Function)
 	})
 
 	t.Run("UnwrapChainStillWorks", func(t *testing.T) {
@@ -9697,30 +9720,95 @@ func TestRuntimeError_TraceThroughCallbacks(t *testing.T) {
 
 	// direct call, for reference, then the same raise two levels deep inside a callback
 	expectError(t, defs+"f(1)", nil,
-		"Runtime Error: division_by_zero: division by zero\n\tat test:2:11\n\tat test:5:14\n\tat test:7:2")
+		"Runtime Error: division_by_zero: division by zero\n\tat test:2:11 in inner\n\tat test:5:14 in f\n\tat test:7:2 in test")
 	expectError(t, defs+"[1].map(f)", nil,
-		"Runtime Error: division_by_zero: division by zero\n\tat test:2:11\n\tat test:5:14\n\tat test:7:5")
+		"Runtime Error: division_by_zero: division by zero\n\tat test:2:11 in inner\n\tat test:5:14 in f\n\tat test:7:5 in test")
 
 	// nested callbacks: every level keeps its frames
 	expectError(t, defs+"g := func(x) {\n\treturn [x].map(f)\n}\n[1].map(g)", nil,
-		"Runtime Error: division_by_zero: division by zero\n\tat test:2:11\n\tat test:5:14\n\tat test:8:13\n\tat test:10:5")
+		"Runtime Error: division_by_zero: division by zero\n\tat test:2:11 in inner\n\tat test:5:14 in f\n\tat test:8:13 in g\n\tat test:10:5 in test")
 
 	// defers on the way out that do not recover keep it the same error, and so keep its callback frames
 	expectError(t, defs+"g := func(x) {\n\tdefer func() { y := 1 }()\n\treturn [x].map(f)\n}\n[1].map(g)", nil,
-		"Runtime Error: division_by_zero: division by zero\n\tat test:2:11\n\tat test:5:14\n\tat test:9:13\n\tat test:11:5")
+		"Runtime Error: division_by_zero: division by zero\n\tat test:2:11 in inner\n\tat test:5:14 in f\n\tat test:9:13 in g\n\tat test:11:5 in test")
 	expectError(t, "defer func() { y := 1 }()\n"+defs+"[1].map(f)", nil,
-		"Runtime Error: division_by_zero: division by zero\n\tat test:3:11\n\tat test:6:14\n\tat test:8:5")
+		"Runtime Error: division_by_zero: division by zero\n\tat test:3:11 in inner\n\tat test:6:14 in f\n\tat test:8:5 in test")
 
 	// a fatal error bypasses the unwinder and keeps them too
 	expectError(t, "f := func(x) {\n\traise(\"boom\", true)\n}\n[1].map(f)", nil,
-		"Runtime Error: boom\n\tat test:2:7\n\tat test:4:5")
+		"Runtime Error: boom\n\tat test:2:7 in f\n\tat test:4:5 in test")
 
 	// a recovered error is a value: raised again, it starts where it is raised
 	expectError(t, defs+"e := func() r {\n\tdefer func() { r = recover() }()\n\t[1].map(f)\n}()\nraise(e)", nil,
-		"Runtime Error: division_by_zero: division by zero\n\tat test:11:6")
-	// an error a defer raises in place of the callback's starts without the callback's frames
+		"Runtime Error: division_by_zero: division by zero\n\tat test:11:6 in test")
+	// an error a defer raises in place of the callback's has the deferred call's trace, not the callback's frames
 	expectError(t, defs+"h := func() {\n\tdefer func() { recover(); raise(\"other\") }()\n\t[1].map(f)\n}\nh()", nil,
-		"Runtime Error: other\n\tat test:9:6\n\tat test:11:2")
+		"Runtime Error: other\n\tat test:8:33 in anonymous@test:8:8\n\tat test:8:2 in h (deferred)\n\tat test:11:2 in test")
+}
+
+// A deferred call runs in frames dropped before the error reaches the host; the trace still lists them, and the
+// owner's line is the defer statement, marked (deferred) — for every error and every callable kind.
+func TestRuntimeError_TraceThroughDefers(t *testing.T) {
+	const inner = "inner := func() {\n\treturn 1 / 0\n}\n"
+
+	// frames two calls deep inside a deferred closure
+	expectError(t, inner+"h := func() {\n\tdefer func() { inner() }()\n}\nh()", nil,
+		"Runtime Error: division_by_zero: division by zero\n\tat test:2:11 in inner\n\tat test:5:22 in anonymous@test:5:8\n\tat test:5:2 in h (deferred)\n\tat test:7:2 in test")
+
+	// raised before the deferred call has a frame: a script function's wrong count, a native's, a member's
+	expectError(t, "f := func(a, b) { return a }\nh := func() { defer f(1) }\nh()", nil,
+		"Runtime Error: wrong_num_arguments: (f) expected (a, b), got 1 argument\n\tat test:2:15 in h (deferred)\n\tat test:3:2 in test")
+	expectError(t, "defer len()\nx := 1", nil,
+		"Runtime Error: wrong_num_arguments: (len) expected (x), got 0 arguments\n\tat test:1:1 in test (deferred)")
+	expectError(t, "h := func() {\n\tdefer \"a\".pad_start()\n}\nh()", nil,
+		"Runtime Error: wrong_num_arguments: (pad_start) expected (n[, fill]), got 0 arguments\n\tat test:2:2 in h (deferred)\n\tat test:4:2 in test")
+
+	// a callback raised inside a deferred closure, and inside a deferred member call
+	expectError(t, inner+"cb := func(x) { return inner() }\nh := func() {\n\tdefer func() { [1].map(cb) }()\n}\nh()", nil,
+		"Runtime Error: division_by_zero: division by zero\n\tat test:2:11 in inner\n\tat test:4:29 in cb\n\tat test:6:21 in anonymous@test:6:8\n\tat test:6:2 in h (deferred)\n\tat test:8:2 in test")
+	expectError(t, inner+"cb := func(x) { return inner() }\nh := func() {\n\tdefer [1].map(cb)\n}\nh()", nil,
+		"Runtime Error: division_by_zero: division by zero\n\tat test:2:11 in inner\n\tat test:4:29 in cb\n\tat test:6:2 in h (deferred)\n\tat test:8:2 in test")
+
+	// nested defers: every deferred level is its owner's defer statement
+	expectError(t, "f := func() {\n\tdefer func() {\n\t\tdefer func() { x := 1 / 0 }()\n\t}()\n}\nf()", nil,
+		"Runtime Error: division_by_zero: division by zero\n\tat test:3:25 in anonymous@test:3:9\n\tat test:3:3 in anonymous@test:2:8 (deferred)\n\tat test:2:2 in f (deferred)\n\tat test:6:2 in test")
+
+	// a defer at the script's top level, on a normal exit and in place of the body's error
+	expectError(t, inner+"defer func() { inner() }()\nx := 1", nil,
+		"Runtime Error: division_by_zero: division by zero\n\tat test:2:11 in inner\n\tat test:4:21 in anonymous@test:4:7\n\tat test:4:1 in test (deferred)")
+	expectError(t, inner+"defer func() { raise(\"newer\") }()\ninner()", nil,
+		"Runtime Error: newer\n\tat test:4:21 in anonymous@test:4:7\n\tat test:4:1 in test (deferred)")
+
+	// a deferred closure raising after the function's own error, two calls deep: the newest error's trace, without
+	// the frames the first one was unwinding
+	expectError(t, inner+"g := func() { return inner() }\nf := func() {\n\tdefer func() { raise(\"newer\") }()\n\tg()\n}\nf()", nil,
+		"Runtime Error: newer\n\tat test:6:22 in anonymous@test:6:8\n\tat test:6:2 in f (deferred)\n\tat test:9:2 in test")
+
+	// a defer that does not raise leaves the function's own error and its trace alone
+	expectError(t, inner+"f := func() {\n\tdefer func() { x := 1 }()\n\tinner()\n}\nf()", nil,
+		"Runtime Error: division_by_zero: division by zero\n\tat test:2:11 in inner\n\tat test:6:7 in f\n\tat test:8:2 in test")
+
+	// an error inside a deferred call, recovered by an outer recover(): a value; nothing of it stays behind
+	expectError(t, inner+"f := func() r {\n\tdefer func() { r = recover() }()\n\tdefer func() { inner() }()\n}\ne := f()\nfail := func() { return 1 / 0 }\nfail()", nil,
+		"Runtime Error: division_by_zero: division by zero\n\tat test:9:27 in fail\n\tat test:10:5 in test")
+	expectRun(t, inner+"f := func() r {\n\tdefer func() { r = recover() }()\n\tdefer func() { inner() }()\n}\nout = f().kind()", nil, "division_by_zero")
+}
+
+// RuntimeError.Trace carries the function and the deferred mark beside each position.
+func TestRuntimeError_TraceFrames(t *testing.T) {
+	c := compile(t, "f := func(a, b) { return a }\nh := func() {\n\tdefer f(1)\n}\nh()\n", nil)
+	err := c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize))
+	var re *kavun.RuntimeError
+	require.True(t, errors.As(err, &re), "expected a *kavun.RuntimeError, got %T: %v", err, err)
+	require.Equal(t, 2, len(re.Trace))
+	require.Equal(t, 3, re.Trace[0].Pos.Line)
+	require.Equal(t, 2, re.Trace[0].Pos.Column)
+	require.Equal(t, "h", re.Trace[0].Function)
+	require.True(t, re.Trace[0].Deferred)
+	require.Equal(t, 5, re.Trace[1].Pos.Line)
+	require.Equal(t, "(main)", re.Trace[1].Function)
+	require.False(t, re.Trace[1].Deferred)
+	require.Equal(t, "at (main):3:2 in h (deferred)", re.Trace[0].String())
 }
 
 // Every hook family has exactly one translation point, so a raw Go error can never reach the unwinder (where a
@@ -11338,7 +11426,7 @@ func TestHostCallback_VarargsAndArity(t *testing.T) {
 			return v.Call(fnVal, nil)
 		})
 
-	expectError(t, `f := func(a) { return a }; invoke(f)`, Opts().Symbol("invoke", wrong).Skip2ndPass(), "wrong_num_arguments: (call) expected 1 argument, got 0 arguments")
+	expectError(t, `f := func(a) { return a }; invoke(f)`, Opts().Symbol("invoke", wrong).Skip2ndPass(), "wrong_num_arguments: (f) expected (a), got 0 arguments")
 }
 
 // TestCallbackMember_Boundaries pins how errors, defer and recover() cross the boundary between a callback member
@@ -12572,8 +12660,8 @@ func TestCallbackForm(t *testing.T) {
 	expectRun(t, `out = [5, 6].map(func(x, ...a) { return [x, a] })`, nil, ARR{ARR{5, ARR{}}, ARR{6, ARR{}}})             // (1, yes): f/1
 	expectRun(t, `out = [5, 6].map(func(...a) { return a })`, nil, ARR{ARR{5}, ARR{6}})                                   // (0, yes): f/1
 	expectRun(t, `out = [5, 6].map(func(i, x, ...a) { return [i, x, a] })`, nil, ARR{ARR{0, 5, ARR{}}, ARR{1, 6, ARR{}}}) // (2, yes): f/2
-	expectError(t, `out = [5].map(func() { return 0 })`, nil, "invalid_argument_type: (map) argument first expects type f/1 or f/2, got <compiled-function/0>")
-	expectError(t, `out = [5].map(func(a, b, c) { return 0 })`, nil, "invalid_argument_type: (map) argument first expects type f/1 or f/2, got <compiled-function/3>")
+	expectError(t, `out = [5].map(func() { return 0 })`, nil, "invalid_argument_type: (map) argument first expects type f/1 or f/2, got <compiled-function:anonymous@test:1:15/0>")
+	expectError(t, `out = [5].map(func(a, b, c) { return 0 })`, nil, "invalid_argument_type: (map) argument first expects type f/1 or f/2, got <compiled-function:anonymous@test:1:15/3>")
 	// natives are read by the same rule: min (1, yes), int (0, yes), contains (0, yes), has_prefix (1, yes), append (0, yes)
 	expectRun(t, `out = [3, 1].map(min)`, nil, ARR{3, 1})
 	expectRun(t, `out = ["1", "2"].map(int)`, nil, ARR{1, 2})
@@ -12597,7 +12685,7 @@ func TestCallbackForm(t *testing.T) {
 	expectRun(t, `out = [5, 6].reduce(0, func(acc, x, ...r) { return acc + x })`, nil, 11)   // (2, yes): f/2
 	expectRun(t, `out = [5, 6].reduce(0, func(acc, i, x, ...r) { return acc + i })`, nil, 1) // (3, yes): f/3
 	expectRun(t, `out = [1, 5, 2].reduce(0, max)`, nil, 5)                                   // (1, yes): f/2
-	expectError(t, `out = [1].reduce(0, func(acc) { return acc })`, nil, "invalid_argument_type: (reduce) argument second expects type f/2 or f/3, got <compiled-function/1>")
+	expectError(t, `out = [1].reduce(0, func(acc) { return acc })`, nil, "invalid_argument_type: (reduce) argument second expects type f/2 or f/3, got <compiled-function:anonymous@test:1:21/1>")
 	expectError(t, `out = [1].reduce(0, "ab".upper)`, nil, "invalid_argument_type: (reduce) argument second expects type f/2 or f/3, got <bound-member:string.upper/0>")
 }
 
@@ -13819,8 +13907,8 @@ func runDocExample(ex docExample) (int, []string) {
 		var re *vm.RuntimeError
 		if errors.As(runErr, &re) {
 			for _, fr := range re.Trace { // innermost first: the outermost frame of the script is the statement
-				if fr.Filename == "(main)" {
-					at = where(fr.Line)
+				if fr.Pos.Filename == "(main)" {
+					at = where(fr.Pos.Line)
 				}
 			}
 			problems = append(problems, fmt.Sprintf("%s: raises %s: %s", at, re.Kind, re.Message))
@@ -13921,4 +14009,98 @@ var mainPos = regexp.MustCompile(`\(main\):(\d+)`)
 // docWhere renders an example line's position as file:line.
 func docWhere(pos gotoken.Position) string {
 	return fmt.Sprintf("%s:%d", pos.Filename, pos.Line)
+}
+
+// TestFuncInfo pins the descriptor every callable kind answers through Value.FuncInfo: a builtin and a module
+// function (named as a script calls them), a builtin closure, a bound member (named as its count errors are), a
+// script function (its static-path name, its template from the parameter list, its literal's resolved location,
+// shared by every closure of the literal), an embedder callable with no hook of its own (its pair, no name) — and
+// false for a non-callable. A native callable has the zero location.
+func TestFuncInfo(t *testing.T) {
+	s := kavun.NewScript([]byte(`
+math := import("math")
+mk := func(k) { return func(a, ...rest) { return a * k } }
+plain = func(_, b) { return b }
+c1 = mk(1)
+c2 = mk(2)
+ilogb = math.ilogb
+pad = "x".pad_start
+find = import("re").pattern("a").find
+`), "plain", "c1", "c2", "ilogb", "pad", "find")
+	c, err := s.Compile()
+	require.NoError(t, err)
+	require.NoError(t, c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+
+	closure := core.NewBuiltinClosureValue("host_fn", core.MustSignature("(x[, y])"), func(core.VM, []core.Value) (core.Value, error) {
+		return core.Undefined, nil
+	})
+	for _, k := range []struct {
+		what     string
+		v        core.Value
+		name     string
+		template string
+		arity    int
+		variadic bool
+		loc      core.Loc
+	}{
+		{"builtin", vm.BuiltinFunctions["len"], "len", "(x)", 1, false, core.Loc{}},
+		{"module function", c.MustGet("ilogb"), "math.ilogb", "(x)", 1, false, core.Loc{}},
+		{"builtin closure", closure, "host_fn", "(x[, y])", 1, true, core.Loc{}},
+		{"bound member", c.MustGet("pad"), "pad_start", "(n[, fill])", 1, true, core.Loc{}},
+		{"module-owned type's bound member", c.MustGet("find"), "re.pattern.find", "(s[, count])", 1, true, core.Loc{}},
+		{"script function", c.MustGet("plain"), "plain", "(_, b)", 2, false, core.Loc{File: "(main)", Line: 4, Column: 9}},
+		{"closure", c.MustGet("c1"), "", "(a, ...rest)", 1, true, core.Loc{File: "(main)", Line: 3, Column: 24}},
+		{"embedder callable", NewCounterValue(3), "", "", 0, false, core.Loc{}},
+	} {
+		info, ok := k.v.FuncInfo()
+		require.True(t, ok, k.what)
+		require.Equal(t, k.name, info.Name, k.what)
+		require.Equal(t, k.template, info.Sig.Template(), k.what)
+		require.Equal(t, k.arity, info.Sig.Arity(), k.what)
+		require.Equal(t, k.variadic, info.Sig.IsVariadic(), k.what)
+		require.Equal(t, k.arity, k.v.Arity(), k.what) // the descriptor's pair is the one dispatch reads
+		require.Equal(t, k.variadic, k.v.IsVariadic(), k.what)
+		require.True(t, k.loc == info.Loc, "%s: %+v", k.what, info.Loc)
+		require.Equal(t, "", info.Result, k.what)
+	}
+
+	// every closure of one literal shares its descriptor
+	i1, _ := c.MustGet("c1").FuncInfo()
+	i2, _ := c.MustGet("c2").FuncInfo()
+	require.True(t, i1 == i2, "closures of one literal: %v vs %v", i1, i2)
+
+	for _, v := range []core.Value{core.Undefined, core.IntValue(1), core.NewStringValue("f"), core.NewArrayValue(nil, false)} {
+		_, ok := v.FuncInfo()
+		require.False(t, ok, v.TypeName())
+	}
+}
+
+// TestFunctionDisplayName pins how a script function is shown: by its static-path name, or anonymous@file:line:col
+// for an anonymous one, in its render (format, f-strings, the type in a callback error) and in its wrong-count error
+// — the same message for a direct, a deferred and a callback call, quoting the parameter list. The name is the
+// definition's: a function assigned elsewhere keeps it. A source module's export is rooted at the module's name.
+func TestFunctionDisplayName(t *testing.T) {
+	expectRun(t, `f := func(a, b) { return a }; out = format(f)`, nil, "<compiled-function:f/2>")
+	expectRun(t, `x := {a: {b: func(...r) {}}}; out = f"{x.a.b}"`, nil, "<compiled-function:x.a.b/0+>")
+	expectRun(t, `obj := {}; obj["h"] = func(a) {}; out = format(obj.h)`, nil, "<compiled-function:obj.h/1>")
+	expectRun(t, `f := func(a) {}; g := f; out = format(g)`, nil, "<compiled-function:f/1>")
+	expectRun(t, `mk := func() { return {h: func(a) {}} }; out = format(mk().h)`, nil, "<compiled-function:h/1>")
+	expectRun(t, `out = format([func(a) {}][0])`, Opts().Skip2ndPass(), "<compiled-function:anonymous@test:1:15/1>")
+	expectRun(t, `out = format(x => x)`, Opts().Skip2ndPass(), "<compiled-function:anonymous@test:1:14/1>")
+
+	expectError(t, `f := func(a, b) { return a }; f(1)`, nil, "Runtime Error: wrong_num_arguments: (f) expected (a, b), got 1 argument")
+	expectError(t, `f := func(a, b) { return a }; g := f; g(1)`, nil, "wrong_num_arguments: (f) expected (a, b), got 1 argument")
+	expectError(t, `x := {}; x.h = func(a, ...rest) {}; x.h()`, nil, "wrong_num_arguments: (x.h) expected (a, ...rest), got 0 arguments")
+	expectError(t, `func(a) {}()`, nil, "wrong_num_arguments: (anonymous@test:1:1) expected (a), got 0 arguments")
+	expectError(t, `f := func(a) {}; h := func() { defer f() }; h()`, nil, "wrong_num_arguments: (f) expected (a), got 0 arguments")
+	expectError(t, `f := _ + 1; f(1, 2)`, nil, "wrong_num_arguments: (f) expected (_), got 2 arguments")
+	expectError(t, `out = [1].map(func(a, b, c) {})`, nil, "invalid_argument_type: (map) argument first expects type f/1 or f/2, got <compiled-function:anonymous@test:1:15/3>")
+
+	mods := Opts().
+		Module("mu", `helper := func(x) { return x }; export {square: func(x) { return helper(x) * x }}`).
+		Module("double", `export func(x) { return x * 2 }`)
+	expectRun(t, `out = format(import("mu").square)`, mods, "<compiled-function:mu.square/1>")
+	expectRun(t, `out = format(import("double"))`, mods, "<compiled-function:double/1>")
+	expectError(t, `import("mu").square()`, mods, "wrong_num_arguments: (mu.square) expected (x), got 0 arguments")
+	expectError(t, `import("double")(1, 2)`, mods, "wrong_num_arguments: (double) expected (x), got 2 arguments")
 }

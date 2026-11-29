@@ -2,10 +2,6 @@
 
 ## potential problems
 
-13. **Script-function count errors cannot name their parameters.** Found 2026-10-15. A native callable reports
-    `(join) expected ([sep]), got 2 arguments`; a script function only `(call) expected 2 arguments, got 1
-    argument`, because parameter names are not in the bytecode. Direction: a `CompiledFunction` field for the
-    names (a codec change → core version bump), then the template text for script functions too.
 15. **Operator rows of the type pages are hand-written.** Found 2026-10-25. Each type's Operators table lives in its
     `//kavun:type` block, so the member ↔ operator parity (`+` ≡ `append`, `-` ≡ `remove`, `in` ≡ `contains`, `*` ≡
     `repeat`) is pinned by `value_binaryop_matrix_test.go` but not reflected on the page by construction. Direction: an
@@ -37,12 +33,6 @@
     rune). Every other runes value round-trips. A fix (store the runes, or mark the escapes) changes the value
     encoding, so it needs a ruling and probably a core version bump. Bytecode literals are unaffected: the static
     pool stores a `u"…"` literal's runes as they are.
-22. **A runtime error's trace omits the frames of the deferred function it was raised in.** Found 2026-11-22 (the
-    callback-trace fix). `invokeDeferred` restores the frame chain before the error reaches the reporter, exactly as
-    `VM.Call` did for callbacks: a `1 / 0` two calls deep inside `defer func() { inner() }()` reports only the owner's
-    frame and its caller. Same fix as `VM.Call`'s (`withCalleeTrace` before the restore, `keepCalleeTrace` where
-    `runFrameDefers`/`runRootDefers`/the `Return` handler turn the error into a value and back), plus a ruling on
-    where the owner's own line goes — at the `defer` statement or where the function returned.
 23. **The universal members of `function` and `module` are not in the reference.** Found 2026-11-26 (reference-as-data
     design). The callable kinds (`core/builtin_function.go`, `builtin_closure.go`, `compiled_function.go`,
     `bound_member.go`) and `module` keep hand tables of `is_true`, `format`, `copy`, `freeze`, `array`, with no
@@ -327,7 +317,7 @@
 - Function introspection: `arity()`, `is_variadic()`, `name()`, `is_pure()` (the last with a real feasibility
   question: can proven-purity be exposed soundly at runtime?). Recorded cost that raises this item's priority:
   the redesign removed today's only way to read arity — `type_name(f)` answers plain `"function"` and the
-  `<compiled-function/2>` detail form moved to `format()` — so arity is currently reachable only by parsing a
+  `<compiled-function:f/2>` detail form moved to `format()` — so arity is currently reachable only by parsing a
   render string. Tolerable because callback-taking members dispatch on callback arity themselves, but real.
 
 - Builtin memoization for pure functions. Already in `TODO.md` — pairs naturally with the purity contract
@@ -657,3 +647,12 @@ It should be possible to avoid temp copying to stack !
   set (`/N`, `/N+` today); bound members and `ArgCountError` naming the forms. Do it as a pair with the codegen
   entry, as a separate task. A form's readings are `signature.Reading` values (parameter names, optional depth),
   the same model the natives' templates parse into.
+
+- **Formalize the result-type language** — not designed, not started; noted 2026-11-28 (callable-descriptor
+  design). The declared native results (the `-> T` of a `//kavun:` directive) already form an informal type
+  language: a type name (`int`, `string`), a module type (`fin.year_fraction`), `value`, `undefined`, `[T]`, the
+  union `A | B`, the named positions `[a, b]`. Formalize it once — grammar, parser, the meaning of each form —
+  together with optional type hints for script parameters and results, then fill `FuncInfo.Result` (`""` =
+  unknown, every callable today) for natives and scripts alike. Notes: the hints are documentation and tooling
+  data first (render, reference, a future LSP); whether a hint is ever checked at run time is a separate ruling;
+  a script function's `Result` travels in the bytecode descriptor, which already has the slot.

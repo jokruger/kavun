@@ -17,6 +17,10 @@ const (
 // See vm.RuntimeError for the fields and the errors.Is / errors.As contract.
 type RuntimeError = vm.RuntimeError
 
+// TraceFrame is one line of a RuntimeError's trace: the position, the function holding it, and whether it is the
+// defer statement of a deferred call. See vm.TraceFrame.
+type TraceFrame = vm.TraceFrame
+
 var (
 	NewBuiltinFunction = core.NewBuiltinFunction
 	ModuleNames        = core.ModuleNames

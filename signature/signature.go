@@ -10,11 +10,17 @@
 //	list     := group | rest | name { ", " name } [ ", " rest | group ]
 //	rest     := "..." name
 //	group    := "[" ( ", " if a name precedes it ) name { ", " name } [ group ] "]"
-//	name     := [a-z_][a-z0-9_]*
+//	name     := letter { letter | digit }
+//
+// A name is a Kavun script identifier: letter is an ASCII letter, "_" or a Unicode letter, digit an ASCII or
+// Unicode decimal digit — the scanner's rule (parser/scanner.go isLetter/isDigit), so the grammar accepts every
+// parameter list a script can write. Native declarations are stricter: cmd/kavun-gen refuses a native parameter
+// name that is not lowercase ASCII snake_case ([a-z_][a-z0-9_]*), and a repeated one, the blank included.
 //
 // An optional group continues the list it closes, so it opens with ", " inside the bracket ("(width[, fill])"),
 // except at the start of an empty list ("([sep])"). A group is the last thing in its list; a rest
-// ("...name") is the last item of a reading and never sits inside a group. A name appears once per reading.
+// ("...name") is the last item of a reading and never sits inside a group. A name appears once per reading
+// (its rest included), except the blank "_", which may repeat: "(_, _)".
 // Every reading must accept at least one argument count that no other reading of the template accepts: a
 // reading whose counts the others already cover (an identical reading included) is refused as redundant.
 //
@@ -28,6 +34,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Shape is what a template names: its readings and the argument-count set their union accepts.
@@ -347,29 +355,48 @@ func (p *signatureParser) groupIsLast() error {
 	return nil
 }
 
-// name parses one parameter name, [a-z_][a-z0-9_]*, unique within the reading (its rest included), and answers it.
+// name parses one parameter name — a script identifier (see the package doc) — unique within the reading (its
+// rest included) unless it is the blank "_", and answers it.
 func (p *signatureParser) name() (string, error) {
 	start := p.pos
 	for p.pos < len(p.src) {
-		c := p.src[p.pos]
-		if c == '_' || (c >= 'a' && c <= 'z') || (p.pos > start && c >= '0' && c <= '9') {
-			p.pos++
+		r, size := utf8.DecodeRuneInString(p.src[p.pos:])
+		if r == utf8.RuneError && size <= 1 {
+			break // not UTF-8: no name holds it
+		}
+		if isIdentLetter(r) || (p.pos > start && isIdentDigit(r)) {
+			p.pos += size
 			continue
 		}
 		break
 	}
 	if p.pos == start {
-		return "", p.unexpected("a parameter name ([a-z_][a-z0-9_]*)")
+		return "", p.unexpected("a parameter name (a letter or `_`, then letters, digits, `_`)")
 	}
-	if c := p.peek(); (c >= 'A' && c <= 'Z') || c == '-' {
+	if p.peek() == '-' {
 		// A name runs into a character it may not hold: report the name, not the separator after it.
 		return "", p.fail(start, "invalid parameter name")
 	}
 	n := p.src[start:p.pos]
-	if slices.ContainsFunc(p.params, func(prm Param) bool { return prm.Name == n }) {
+	if n != "_" && slices.ContainsFunc(p.params, func(prm Param) bool { return prm.Name == n }) {
 		return "", p.fail(start, "duplicate parameter name %q", n)
 	}
 	return n, nil
+}
+
+// isIdentLetter reports whether r may start a script identifier (and continue one): an ASCII letter, "_" or a
+// Unicode letter. It duplicates parser/scanner.go isLetter, the source of truth, so this package stays free of the
+// parser; TestNameRuleMatchesScanner pins the two against each other.
+func isIdentLetter(r rune) bool {
+	return 'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || r == '_' ||
+		r >= utf8.RuneSelf && unicode.IsLetter(r)
+}
+
+// isIdentDigit reports whether r may continue a script identifier as a digit: an ASCII or Unicode decimal digit.
+// It duplicates parser/scanner.go isDigit, the source of truth (see isIdentLetter).
+func isIdentDigit(r rune) bool {
+	return '0' <= r && r <= '9' ||
+		r >= utf8.RuneSelf && unicode.IsDigit(r)
 }
 
 // unexpected reports what was expected at the current offset and what was found there.
@@ -377,5 +404,6 @@ func (p *signatureParser) unexpected(want string) error {
 	if p.pos == len(p.src) {
 		return p.fail(p.pos, "expected %s, found end of template", want)
 	}
-	return p.fail(p.pos, "expected %s, found %q", want, p.src[p.pos:p.pos+1])
+	_, size := utf8.DecodeRuneInString(p.src[p.pos:])
+	return p.fail(p.pos, "expected %s, found %q", want, p.src[p.pos:p.pos+size])
 }

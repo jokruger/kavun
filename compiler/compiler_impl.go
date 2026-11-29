@@ -40,7 +40,8 @@ type loop struct {
 	Breaks    []int
 }
 
-func (c *Compiler) compileExpression(node ast.Expression) (err error) {
+// compileExpression compiles node; name is the static name path node is bound to ("" = none, see CompileNode).
+func (c *Compiler) compileExpression(node ast.Expression, name string) (err error) {
 	switch node := node.(type) {
 	case *scalar.Undefined:
 		_, err = c.emit(node, NewPushUndefined())
@@ -157,7 +158,8 @@ func (c *Compiler) compileExpression(node ast.Expression) (err error) {
 			if err != nil {
 				return err
 			}
-			// value
+			// value: a literal key extends the name path the record is bound to
+			c.pendingName = joinNamePath(name, e.Key)
 			if err = c.CompileNode(e.Value); err != nil {
 				return err
 			}
@@ -169,6 +171,7 @@ func (c *Compiler) compileExpression(node ast.Expression) (err error) {
 		}
 
 	case *expression.Parenthesis:
+		c.pendingName = name // parentheses group, they are not a step of the path
 		if err = c.CompileNode(node.Expr); err != nil {
 			return err
 		}
@@ -207,7 +210,7 @@ func (c *Compiler) compileExpression(node ast.Expression) (err error) {
 		return c.compileRangeExpr(node)
 
 	case *expression.Function:
-		return c.compileFunctionExpr(node)
+		return c.compileFunctionExpr(node, name)
 
 	case *expression.Import:
 		return c.compileImportExpr(node)
@@ -568,7 +571,14 @@ func (c *Compiler) compileSliceExpr(node *expression.Slice) (err error) {
 	return nil
 }
 
-func (c *Compiler) compileFunctionExpr(node *expression.Function) (err error) {
+// compileFunctionExpr compiles a function literal named name — its static path, "" for an anonymous one.
+func (c *Compiler) compileFunctionExpr(node *expression.Function, name string) (err error) {
+	if c.recordNames {
+		c.funcNames[node] = name
+	} else if n, ok := c.funcNames[node]; ok {
+		name = n // the name the AST as written gives it (see validatePreOptimization)
+	}
+
 	c.enterScope()
 
 	// A function literal may itself appear inside an if/for-init expression, e.g.:
@@ -580,6 +590,18 @@ func (c *Compiler) compileFunctionExpr(node *expression.Function) (err error) {
 	defer func() {
 		c.compilingInit = savedCompilingInit
 	}()
+
+	// A name appears once per parameter list ('_' may repeat); a variadic rest counts as a parameter.
+	seen := make(map[string]bool, len(node.Type.Params.List))
+	for _, p := range node.Type.Params.List {
+		if p.Name == "_" {
+			continue
+		}
+		if seen[p.Name] {
+			return c.errorf(p, "'%s' used more than once in parameters", p.Name)
+		}
+		seen[p.Name] = true
+	}
 
 	for _, p := range node.Type.Params.List {
 		s := c.symbolTable.Define(p.Name)
@@ -689,8 +711,20 @@ func (c *Compiler) compileFunctionExpr(node *expression.Function) (err error) {
 	if l > maxParams {
 		return c.errorf(node, "too many function parameters: %d (max: %d)", l, maxParams)
 	}
-	var cf core.CompiledFunction
-	cf.Set(instructions, nil, sourceMap, numLocals, ComputeMaxStack(instructions), l, namedResult, node.Type.Params.VarArgs)
+	sig, err := parameterSignature(node.Type.Params)
+	if err != nil {
+		return c.errorf(node, "internal error: parameter list %s: %v", node.Type.Params.String(), err)
+	}
+	cf := core.CompiledFunction{FunctionProto: &core.FunctionProto{
+		Instructions:  instructions,
+		SourceMap:     sourceMap,
+		NumLocals:     numLocals,
+		MaxStack:      ComputeMaxStack(instructions),
+		NumParameters: l,
+		NamedResult:   namedResult,
+		VarArgs:       node.Type.Params.VarArgs,
+		Info:          core.FuncInfo{Name: name, Loc: c.loc(node.Pos()), Sig: sig},
+	}}
 	if len(freeSymbols) > maxFreeVars {
 		return c.errorf(node, "too many captured variables: %d (max: %d)", len(freeSymbols), maxFreeVars)
 	}
@@ -709,6 +743,33 @@ func (c *Compiler) compileFunctionExpr(node *expression.Function) (err error) {
 	}
 
 	return nil
+}
+
+// bodySignature is the signature of a body the VM calls with no arguments: the main script and a module's body.
+var bodySignature = core.MustSignature("()")
+
+// parameterSignature builds a function literal's signature from its parameter list, spelled as the script author
+// wrote it: "()", "(a, b)", "(a, ...rest)", "(_, _)". A bare-placeholder lambda (`_ + 1`) is spelled with the
+// blanks the author wrote, not the parameter names the desugaring generated. The template goes through
+// core.ParseSignature, so a parameter list it refuses is a compiler defect, answered as an error.
+func parameterSignature(params *expression.Identifiers) (core.Signature, error) {
+	var b strings.Builder
+	b.WriteByte('(')
+	for i, p := range params.List {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		if params.VarArgs && i == len(params.List)-1 {
+			b.WriteString("...")
+		}
+		if isPlaceholderParam(p.Name) {
+			b.WriteByte('_')
+		} else {
+			b.WriteString(p.Name)
+		}
+	}
+	b.WriteByte(')')
+	return core.ParseSignature(b.String())
 }
 
 // moduleAllowed is the compile-time grant: every module after AllowAllModules, the named ones when a set was
@@ -740,7 +801,7 @@ func (c *Compiler) compileImportExpr(node *expression.Import) (err error) {
 		}
 		c.addImport(def.Type)
 	} else if src, ok := c.customModules[node.ModuleName]; ok { // user module from custom source
-		compiled, err := c.compileModule(node, node.ModuleName, src, true)
+		compiled, err := c.compileModule(node, node.ModuleName, node.ModuleName, src, true) // named by the embedder's key
 		if err != nil {
 			return err
 		}
@@ -763,7 +824,7 @@ func (c *Compiler) compileImportExpr(node *expression.Import) (err error) {
 		if err != nil {
 			return c.errorf(node, "module file read error: %s", err.Error())
 		}
-		compiled, err := c.compileModule(node, modulePath, moduleSrc, true)
+		compiled, err := c.compileModule(node, modulePath, fileStem(modulePath), moduleSrc, true)
 		if err != nil {
 			return err
 		}
@@ -868,6 +929,11 @@ func (c *Compiler) compileForStmt(stmt *statement.For) (err error) {
 }
 
 func (c *Compiler) compileForInStmt(stmt *statement.ForIn) error {
+	// A name appears once per binding list ('_' may repeat); the single-variable form pads the other with '_'.
+	if k := stmt.Key.String(); k != "_" && k == stmt.Value.String() {
+		return c.errorf(stmt.Value, "'%s' used more than once in for-in", k)
+	}
+
 	c.symbolTable = c.symbolTable.Fork(true)
 	defer func() {
 		c.symbolTable = c.symbolTable.Parent(false)
@@ -1191,7 +1257,8 @@ func (c *Compiler) compileDeferStmt(node *statement.Defer) (err error) {
 		if len(call.Args) > maxCallArgs {
 			return c.errorf(node, "too many arguments in function call: %d (max: %d)", len(call.Args), maxCallArgs)
 		}
-		_, err = c.emitAt(node, call.LParen, NewDefer(len(call.Args)))
+		// the defer statement is the deferred call's trace line
+		_, err = c.emitAt(node, node.Pos(), NewDefer(len(call.Args)))
 		if err != nil {
 			return err
 		}
@@ -1211,7 +1278,7 @@ func (c *Compiler) compileDeferStmt(node *statement.Defer) (err error) {
 			return c.errorf(node, "too many arguments in member call: %d (max: %d)", len(call.Args), maxMemberArgs)
 		}
 		i := c.addStaticString(call.MethodName)
-		_, err = c.emitAt(node, call.MethodPos, NewDeferMember(len(call.Args), member.Lookup(call.MethodName), i))
+		_, err = c.emitAt(node, node.Pos(), NewDeferMember(len(call.Args), member.Lookup(call.MethodName), i))
 		if err != nil {
 			return err
 		}
@@ -1267,8 +1334,11 @@ func (c *Compiler) compileAssignStmt(node ast.Node, opPos core.Pos, lhs, rhs []a
 		}
 	}
 
-	// compile RHSs
+	// compile RHSs; a plain assignment binds the value to the target's static name path
 	for _, expr := range rhs {
+		if op == tokens.Assign || op == tokens.Define {
+			c.pendingName = targetNamePath(lhs[0])
+		}
 		if err := c.CompileNode(expr); err != nil {
 			return err
 		}
@@ -1529,7 +1599,8 @@ func (c *Compiler) compileParallelAssignStmt(node ast.Node, lhs, rhs []ast.Expre
 		}
 	}
 
-	for _, expr := range rhs {
+	for i, expr := range rhs {
+		c.pendingName = names[i] // positional: each value is bound to its own name ("" for '_')
 		if err := c.CompileNode(expr); err != nil {
 			return err
 		}
@@ -1563,10 +1634,12 @@ func (c *Compiler) compileExportStmt(node *statement.Export) (err error) {
 		return c.errorf(node, "export not allowed inside function")
 	}
 
-	// export statement is simply ignore when compiling non-module code
-	if c.parent == nil {
+	// export statement is simply ignore when compiling non-module code (a module's compiler has a parent, or — the
+	// pre-optimization compile of a module — the module's name)
+	if c.parent == nil && c.moduleName == "" {
 		return nil
 	}
+	c.pendingName = c.moduleName // export is a root: the module's name heads the path of what it exports
 	if err = c.CompileNode(node.Result); err != nil {
 		return err
 	}
@@ -1592,7 +1665,8 @@ func (c *Compiler) checkCyclicImports(node ast.Node, modulePath string) error {
 }
 
 // compileModule compiles a module from source code and returns the compiled function of the module.
-func (c *Compiler) compileModule(node ast.Node, modulePath string, src []byte, isFile bool) (core.CompiledFunction, error) {
+// moduleName is the module's name: the root of its exports' names and its body's name (see moduleFileName).
+func (c *Compiler) compileModule(node ast.Node, modulePath, moduleName string, src []byte, isFile bool) (core.CompiledFunction, error) {
 	var cf core.CompiledFunction
 
 	if err := c.checkCyclicImports(node, modulePath); err != nil {
@@ -1613,7 +1687,7 @@ func (c *Compiler) compileModule(node ast.Node, modulePath string, src []byte, i
 	}
 	f, _ = desugarPlaceholders(f).(*ast.File)
 
-	if err := c.validatePreOptimization(modFile, modulePath, f, c.moduleSymbolTable(), isFile); err != nil {
+	if err := c.validatePreOptimization(modFile, modulePath, moduleName, f, c.moduleSymbolTable(), isFile); err != nil {
 		return cf, err
 	}
 
@@ -1625,6 +1699,7 @@ func (c *Compiler) compileModule(node ast.Node, modulePath string, src []byte, i
 	// compile module
 	symbolTable := c.moduleSymbolTable()
 	moduleCompiler := c.fork(modFile, modulePath, symbolTable, isFile)
+	moduleCompiler.moduleName = moduleName
 	if err := moduleCompiler.CompileNode(file); err != nil {
 		return cf, err
 	}
@@ -1634,9 +1709,9 @@ func (c *Compiler) compileModule(node ast.Node, modulePath string, src []byte, i
 		return cf, err
 	}
 
-	t := moduleCompiler.Bytecode().MainFunction
+	t := moduleCompiler.Bytecode().MainFunction // a fresh proto, owned here: its Info is the module body's
 	t.NumLocals = symbolTable.MaxSymbols()
-	cf.Set(t.Instructions, t.Free, t.SourceMap, t.NumLocals, t.MaxStack, t.NumParameters, t.NamedResult, t.VarArgs)
+	cf = *t
 	c.storeCompiledModule(modulePath, cf)
 	return cf, nil
 }
@@ -1720,6 +1795,8 @@ func (c *Compiler) fork(file *ast.SourceFile, modulePath string, symbolTable *Sy
 	child.modulePath = modulePath           // module file path
 	child.parent = c                        // parent to set to current compiler
 	child.assignmentMode = c.assignmentMode
+	child.funcNames = c.funcNames
+	child.recordNames = c.recordNames
 	child.allowAll = c.allowAll
 	child.allowFileImport = c.allowFileImport
 	child.importDir = c.importDir
@@ -1761,11 +1838,22 @@ func (c *Compiler) newShadowCompiler(file *ast.SourceFile, modulePath string, sy
 // name-resolution and other compile-time errors that optimization passes could otherwise discard along with
 // eliminated dead/unreachable/short-circuited subtrees. The shadow compiler's output is discarded; only the error,
 // if any, is used. A no-op when c has no optimization passes enabled, since then there's nothing for a pass to discard.
-func (c *Compiler) validatePreOptimization(file *ast.SourceFile, modulePath string, node ast.Node, symbolTable *SymbolTable, isFile bool) error {
+//
+// The same compile names the function literals: each literal's static name path is read from the AST as written and
+// recorded in funcNames, where the compile of the optimized AST finds it — the optimizer rewrites around a literal
+// but keeps the node itself, so a function is named the same at every optimization level (an optimized-away index
+// variable does not turn `obj[k] = func…` into `obj.h`).
+func (c *Compiler) validatePreOptimization(file *ast.SourceFile, modulePath, moduleName string, node ast.Node, symbolTable *SymbolTable, isFile bool) error {
 	if c.oc == nil || c.oc.MaxPasses <= 0 {
 		return nil
 	}
+	if c.funcNames == nil {
+		c.funcNames = make(map[*expression.Function]string)
+	}
 	shadow := c.newShadowCompiler(file, modulePath, symbolTable, isFile)
+	shadow.moduleName = moduleName
+	shadow.funcNames = c.funcNames
+	shadow.recordNames = true
 	return shadow.CompileNode(node)
 }
 
@@ -1880,13 +1968,7 @@ func (c *Compiler) addStaticCompiledFunction(v core.CompiledFunction) int {
 	}
 	n := c.sb.AddCompiledFunction(v)
 	if c.trace != nil {
-		var s string
-		if v.VarArgs {
-			s = fmt.Sprintf("<compiled-function/%d+>", v.Arity())
-		} else {
-			s = fmt.Sprintf("<compiled-function/%d>", v.Arity())
-		}
-		c.printTrace(fmt.Sprintf("CONST %04d %s", n, s))
+		c.printTrace(fmt.Sprintf("CONST %04d %s", n, core.NewStaticCompiledFunctionValue(&v).TypeName()))
 	}
 	return n
 }
@@ -1963,6 +2045,83 @@ func (c *Compiler) getPathModule(moduleName string) (pathFile string, err error)
 	}
 
 	return "", fmt.Errorf("module '%s' not found at: %s", moduleName, pathFile)
+}
+
+// joinNamePath extends the static name path prefix by segment: "x" and "a" make "x.a"; an empty prefix (no path
+// so far) answers segment alone.
+func joinNamePath(prefix, segment string) string {
+	if prefix == "" {
+		return segment
+	}
+	return prefix + "." + segment
+}
+
+// targetNamePath answers the static name path of an assignment target — the name a function literal assigned to it
+// takes: walking from the target's outermost step inward, each static step adds a segment — `.field`, a constant
+// string index `["h"]` (the same as `.h`), the variable at the root — and the first other step (an integer or
+// computed index, a call) ends the walk with the segments collected so far: `a.b.c` → "a.b.c", `obj["h"]` → "obj.h",
+// `arr[i].h` → "h", `arr[0]` → "". The blank `_` names nothing.
+func targetNamePath(expr ast.Expression) string {
+	path := ""
+	for {
+		switch t := expr.(type) {
+		case *expression.Identifier:
+			if t.Name == "_" {
+				return path
+			}
+			return joinSegment(t.Name, path)
+		case *expression.Selector:
+			sel, ok := t.Sel.(*scalar.String)
+			if !ok {
+				return path
+			}
+			path = joinSegment(sel.Value, path)
+			expr = t.Expr
+		case *expression.Index:
+			key, ok := t.Index.(*scalar.String)
+			if !ok {
+				return path
+			}
+			path = joinSegment(key.Value, path)
+			expr = t.Expr
+		default:
+			return path
+		}
+	}
+}
+
+// joinSegment prepends segment to the path collected so far (walking inward, toward the root).
+func joinSegment(segment, path string) string {
+	if path == "" {
+		return segment
+	}
+	return segment + "." + path
+}
+
+// fileStem answers a file's name without its directory and extension — what a file names: the main script body
+// ("q.kvn" → "q") and a module imported from a file ("./lib/math_utils.kvn" → "math_utils").
+func fileStem(name string) string {
+	base := filepath.Base(name)
+	if stem := strings.TrimSuffix(base, filepath.Ext(base)); stem != "" {
+		return stem
+	}
+	return base
+}
+
+// bodyName answers the name of the body this compiler builds: a source module's name, else the main script's file
+// stem ("q.kvn" → "q"; a script the embedder compiles has the file name Script gives it, "(main)").
+func (c *Compiler) bodyName() string {
+	if c.moduleName != "" {
+		return c.moduleName
+	}
+	return fileStem(c.file.Name)
+}
+
+// loc resolves a file-set position into the location a function carries (core.Loc), the file spelled as trace
+// lines spell it.
+func (c *Compiler) loc(p core.Pos) core.Loc {
+	fp := c.file.Set().Position(p)
+	return core.Loc{File: fp.Filename, Line: fp.Line, Column: fp.Column}
 }
 
 // assignTargetRoot answers the name an assignment target is rooted at and whether the target is a selector/index
