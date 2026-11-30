@@ -16,4 +16,11 @@ Notes:
   Each module page's **Failures** line names the kind it raises; catch one with `defer`/`recover()` (see
   [language.md § Errors and recovery](language.md#errors-and-recovery)) or let it reach the host. Every kind is
   listed in [reference/types/error.md § Every error kind](reference/types/error.md#every-error-kind).
+- **The parameter decides the role.** A `time` or `date` parameter reads its argument through the conversion of
+  its declared type when that conversion keeps everything the argument says: a `time` parameter takes an `int`,
+  `float` or `decimal` (unix seconds, to the nanosecond), a `date` or time text, as `x.time()` reads them; a `date`
+  parameter takes date text or an `int` of epoch days, as `x.date()` reads them. A lossy one is not implicit — a
+  `time` passed for a `date` raises,
+  and the caller writes `t.date()` or `t.date_in(zone)`. Operators are not parameters: next to a `time` an `int`
+  operand is a duration, not a timestamp (see [reference/types/time.md § Overview](reference/types/time.md#overview)).
 - Some modules also export constants (for example `math`, `fs`, `os`).

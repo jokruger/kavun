@@ -10875,12 +10875,12 @@
       "doc": [
         {
           "kind": "text",
-          "markdown": "## Overview\n\n`fin.dated_charges` is owned by the [`fin`](kavun:module/fin) module (see [Rate and charge\ntables](kavun:module/fin#rate-and-charge-tables) for what the four tables share). It is built from a one-line text\nform or from band records:\n\n| text form | band record |\n| --- | --- |\n| `\"2024-01-01:25.00, 2025-01-01:30.00\"` | `{from: date, amount}` |\n\nA dated charge has no `apply` member (`dc.apply(…)` is `invalid_method`)."
+          "markdown": "## Overview\n\n`fin.dated_charges` is owned by the [`fin`](kavun:module/fin) module (see [Rate and charge\ntables](kavun:module/fin#rate-and-charge-tables) for what the four tables share). It is built from a one-line text\nform or from band records:\n\n| text form | band record |\n| --- | --- |\n| `\"2024-01-01:25.00, 2025-01-01:30.00\"` | `{from: date, amount}` |\n\nA band's `from` and every date argument of a member are date parameters: a `date`, date text or epoch days; a `time` raises\n(see [the argument contract](kavun:module/fin)).\n\nA dated charge has no `apply` member (`dc.apply(…)` is `invalid_method`)."
         }
       ],
       "pos": {
         "file": "stdlib/fin/dated_charges.go",
-        "line": 101
+        "line": 104
       },
       "members": [
         {
@@ -11131,12 +11131,12 @@
       "doc": [
         {
           "kind": "text",
-          "markdown": "## Overview\n\n`fin.dated_rates` is owned by the [`fin`](kavun:module/fin) module (see [Rate and charge\ntables](kavun:module/fin#rate-and-charge-tables) for what the four tables share). It is built from a one-line text\nform or from band records:\n\n| text form | band record |\n| --- | --- |\n| `\"2026-01-01:0.04, 2026-07-01:0.02\"` — each band from a date to the next | `{from: date, rate}` |"
+          "markdown": "## Overview\n\n`fin.dated_rates` is owned by the [`fin`](kavun:module/fin) module (see [Rate and charge\ntables](kavun:module/fin#rate-and-charge-tables) for what the four tables share). It is built from a one-line text\nform or from band records:\n\n| text form | band record |\n| --- | --- |\n| `\"2026-01-01:0.04, 2026-07-01:0.02\"` — each band from a date to the next | `{from: date, rate}` |\n\nA band's `from` and every date argument of a member are date parameters: a `date`, date text or epoch days; a `time` raises\n(see [the argument contract](kavun:module/fin))."
         }
       ],
       "pos": {
         "file": "stdlib/fin/dated_rates.go",
-        "line": 100
+        "line": 103
       },
       "members": [
         {
@@ -11177,12 +11177,12 @@
             {
               "kind": "example",
               "code": "fin := import(\"fin\")\ndr := fin.dated_rates(\"2026-01-01:0.04, 2026-07-01:0.02\")\ndr.accrue_between(10000, d\"2026-01-01\", d\"2027-01-01\", \"ACT/365F\", 2, \"half_even\")   // => 299.18d — 198.36 + 100.82",
-              "line": 161
+              "line": 162
             }
           ],
           "pos": {
             "file": "stdlib/fin/dated_rates_members.go",
-            "line": 166
+            "line": 167
           }
         },
         {
@@ -11222,7 +11222,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/dated_rates_members.go",
-            "line": 180
+            "line": 181
           }
         },
         {
@@ -11275,7 +11275,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/dated_rates_members.go",
-            "line": 126
+            "line": 127
           }
         },
         {
@@ -11340,13 +11340,13 @@
           "doc": [
             {
               "kind": "example",
-              "code": "fin := import(\"fin\")\ndr := fin.dated_rates(\"2026-01-01:0.04, 2026-07-01:0.02\")\ndr.at(d\"2025-12-31\")                            // Error: invalid_value: (at) no band covers the argument\ndr.at(d\"2025-12-31\", 0.05d)                     // => 0.05d — the fallback, before the first band only",
+              "code": "fin := import(\"fin\")\ndr := fin.dated_rates(\"2026-01-01:0.04, 2026-07-01:0.02\")\ndr.at(d\"2025-12-31\")                            // Error: invalid_value: (at) no band covers the argument\ndr.at(d\"2025-12-31\", 0.05d)                     // => 0.05d — the fallback, before the first band only\ndr.at(\"2026-08-01\")                             // => 0.02d — date text reads as the date",
               "line": 94
             }
           ],
           "pos": {
             "file": "stdlib/fin/dated_rates_members.go",
-            "line": 100
+            "line": 101
           }
         },
         {
@@ -27048,12 +27048,12 @@
         },
         {
           "kind": "text",
-          "markdown": "\nDurations are **int members**, not module functions: `30.seconds()`, `1.5.hours()`, `d.in_minutes()`,\n`d.duration_string()`, `\"1h30m\".nanoseconds()` (see [reference/types/int.md § Durations](kavun:type/int#durations)).\nConstruction, parsing, zones, calendar arithmetic and calendar facts are on the `time` and `date` types —\n`time(…)`, `t.in_zone(z)`, `t.add_months(n, rule)`, `t.is_leap_year()`.\n\n**Failures.** An argument that does not convert to `time` (`since`, `until`) or to an `int` duration (`sleep`)\nraises kind `invalid_argument_type`; a wrong count, `wrong_num_arguments`."
+          "markdown": "\nDurations are **int members**, not module functions: `30.seconds()`, `1.5.hours()`, `d.in_minutes()`,\n`d.duration_string()`, `\"1h30m\".nanoseconds()` (see [reference/types/int.md § Durations](kavun:type/int#durations)).\nConstruction, parsing, zones, calendar arithmetic and calendar facts are on the `time` and `date` types —\n`time(…)`, `t.in_zone(z)`, `t.add_months(n, rule)`, `t.is_leap_year()`.\n\n**Arguments.** `since` and `until` take anything that converts to a `time`, read as `x.time()` reads it: a\n`time` as-is, a `date` at midnight UTC, an `int`, `float` or `decimal` as unix seconds, time text (`string` or\n`runes`). `sleep` takes an `int` duration in nanoseconds, read as `x.int()` reads it (a `float` truncates).\n\n**Failures.** An argument that does not convert to `time` (`since`, `until`) — text that does not parse\nincluded — or to an `int` duration (`sleep`) raises kind `invalid_argument_type`; a wrong count,\n`wrong_num_arguments`."
         }
       ],
       "pos": {
         "file": "stdlib/clock/clock.go",
-        "line": 30
+        "line": 35
       },
       "functions": [
         {
@@ -27074,7 +27074,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/clock/clock.go",
-            "line": 34
+            "line": 39
           }
         },
         {
@@ -27095,11 +27095,17 @@
             ]
           },
           "result": "int",
-          "summary": "Answer the duration from `t` to now, in nanoseconds.",
-          "doc": [],
+          "summary": "Answer the duration from `t` to now, in nanoseconds; `t` is anything that converts to a `time`, read as `x.time()` reads it.",
+          "doc": [
+            {
+              "kind": "example",
+              "code": "clock := import(\"clock\")\nclock.since(0) > 0                              // => true — an int is unix seconds\nclock.since(\"2000-01-01T00:00:00Z\") > 0         // => true\nclock.since(d\"2000-01-01\") > 0                  // => true\nclock.since(b\"2000\")                            // Error: invalid_argument_type",
+              "line": 48
+            }
+          ],
           "pos": {
             "file": "stdlib/clock/clock.go",
-            "line": 41
+            "line": 55
           }
         },
         {
@@ -27120,11 +27126,17 @@
             ]
           },
           "result": "undefined",
-          "summary": "Wait `d` nanoseconds (`clock.sleep(2.seconds())`).",
-          "doc": [],
+          "summary": "Wait `d` nanoseconds, an `int` duration (`clock.sleep(2.seconds())`) read as `x.int()` reads it (a `float` truncates); zero or a negative duration returns at once.",
+          "doc": [
+            {
+              "kind": "example",
+              "code": "clock := import(\"clock\")\nclock.sleep(0)                                  // => undefined\nclock.sleep(-1.seconds())                       // => undefined",
+              "line": 86
+            }
+          ],
           "pos": {
             "file": "stdlib/clock/clock.go",
-            "line": 63
+            "line": 91
           }
         },
         {
@@ -27145,11 +27157,17 @@
             ]
           },
           "result": "int",
-          "summary": "Answer the duration from now to `t`, in nanoseconds.",
-          "doc": [],
+          "summary": "Answer the duration from now to `t`, in nanoseconds; `t` is anything that converts to a `time`, read as `x.time()` reads it.",
+          "doc": [
+            {
+              "kind": "example",
+              "code": "clock := import(\"clock\")\nclock.until(0) < 0                              // => true — the epoch is in the past\nclock.until(\"2000-01-01T00:00:00Z\".time()) < 0  // => true",
+              "line": 68
+            }
+          ],
           "pos": {
             "file": "stdlib/clock/clock.go",
-            "line": 52
+            "line": 73
           }
         }
       ],
@@ -27333,30 +27351,39 @@
         },
         {
           "kind": "text",
-          "markdown": "\n**The argument contract**, shared by every function:\n\n- Money, rates and factors are `decimal` or `int`. A `float` **raises** (`argument rate expects type decimal or\nint, got float`) — binary floating point cannot spell most decimal rates, and an approximate rate is a wrong\nposting. Counts (`n`, `period`, `life`, `m`, `num`, `den`) are `int`.\n- Every quantizing function **ends with `(scale, mode)`**, read exactly as `decimal`'s `*_round` members read\nthem: scale 0…19, mode one of `ceiling`, `floor`, `down`, `up`, `half_down`, `half_up`, `half_even`. There is no\ndefault scale or mode.\n- Enum arguments are **exact canonical names** (case-sensitive): `timing` is `\"arrears\"` (payments at period end)\nor `\"advance\"` (at period start); `frequency` is `\"annual\"`, `\"semiannual\"`, `\"quarterly\"`, `\"monthly\"`,\n`\"weekly\"` or `\"daily\"`. An unknown name raises and lists the accepted ones.\n- Sign convention: money flowing **in** is positive, **out** negative — a positive `pv` (the amount borrowed)\ngives a negative `payment` (the amount paid back).\n- The solver-driven functions (`rate`, `irr`) take an optional **solver spec** just before `(scale, mode)`: a\nrecord or dict with any of `lo`, `hi` (the search bracket), `tolerance` (in ulps at the output scale) and\n`max_iter`, laid over the frozen defaults `fin.default_solver()` answers (`{lo: -0.9999d, hi: 9, tolerance: 1,\nmax_iter: 100}`). An unknown key raises. The solver is bisection, so its answer depends only on the bracket and\nthe tolerance.\n\n**Failures.** Data the formula cannot use raises `invalid_value` with fin128's reason —\n`(fin.payment) the number of periods must be positive`, `(fin.irr) the bracket does not contain a root`,\n`(fin.straight_line) the salvage value is above the cost`. A wrong argument type raises `invalid_argument_type`,\na wrong count `wrong_num_arguments`, a division by zero `division_by_zero`.\n\n## Function groups\n\nEach group's functions, linked to their entries:\n\n| group | functions |\n| --- | --- |\n| time value of money | [`payment`](kavun:module/fin/payment), [`present_value`](kavun:module/fin/present_value), [`future_value`](kavun:module/fin/future_value), [`periods`](kavun:module/fin/periods) → `[whole, remainder]`, [`rate`](kavun:module/fin/rate), [`annuity_factor_pv`](kavun:module/fin/annuity_factor_pv), [`annuity_factor_fv`](kavun:module/fin/annuity_factor_fv) |\n| schedule (period `1…n`) | [`balance`](kavun:module/fin/balance) — the balance after the period; [`charge_part`](kavun:module/fin/charge_part) / [`principal_part`](kavun:module/fin/principal_part) — the period payment's interest and principal parts |\n| cashflows | [`npv`](kavun:module/fin/npv), [`irr`](kavun:module/fin/irr), [`mirr`](kavun:module/fin/mirr) — `cf` is an array of `decimal\\|int`, one per period |\n| depreciation | [`straight_line`](kavun:module/fin/straight_line), [`sum_of_digits`](kavun:module/fin/sum_of_digits), [`declining_balance`](kavun:module/fin/declining_balance), [`declining_rate_from_factor`](kavun:module/fin/declining_rate_from_factor), [`declining_rate_from_salvage`](kavun:module/fin/declining_rate_from_salvage) |\n| rates and factors | [`nominal_to_effective`](kavun:module/fin/nominal_to_effective), [`effective_to_nominal`](kavun:module/fin/effective_to_nominal) (`m` compounding periods a year), [`compound_factor`](kavun:module/fin/compound_factor), [`discount_factor`](kavun:module/fin/discount_factor), [`per_year`](kavun:module/fin/per_year) → `int` |\n| day count | [`year_fraction`](kavun:module/fin/year_fraction) (the constructor), [`year_fraction_between`](kavun:module/fin/year_fraction_between), [`year_fraction_between_final`](kavun:module/fin/year_fraction_between_final), [`days_between`](kavun:module/fin/days_between), [`days_between_final`](kavun:module/fin/days_between_final), [`days_in_year`](kavun:module/fin/days_in_year), [`conventions`](kavun:module/fin/conventions), [`is_year_fraction`](kavun:module/fin/is_year_fraction) — see [fin.year_fraction](kavun:type/fin.year_fraction) |\n| interest over a fraction | [`accrue_simple`](kavun:module/fin/accrue_simple), [`accrue_compound`](kavun:module/fin/accrue_compound), [`compound_factor_for`](kavun:module/fin/compound_factor_for), [`discount_factor_for`](kavun:module/fin/discount_factor_for) |\n| discount instruments | [`discount_price`](kavun:module/fin/discount_price), [`discount_rate`](kavun:module/fin/discount_rate), [`discount_yield`](kavun:module/fin/discount_yield) |\n| dated cashflows | [`xnpv`](kavun:module/fin/xnpv), [`xirr`](kavun:module/fin/xirr) — `flows` is an array of `{date, amount}`, ascending by date |\n| rate and charge tables | [`tiered_rates`](kavun:module/fin/tiered_rates), [`tiered_charges`](kavun:module/fin/tiered_charges), [`dated_rates`](kavun:module/fin/dated_rates), [`dated_charges`](kavun:module/fin/dated_charges), and [`is_tiered_rates`](kavun:module/fin/is_tiered_rates) … — see [Rate and charge tables](kavun:module/fin#rate-and-charge-tables) |\n| exact helpers | [`apply_rate`](kavun:module/fin/apply_rate) (amount × rate, rounded once), [`exact_product`](kavun:module/fin/exact_product) (exact, or raises), [`mul_div_round`](kavun:module/fin/mul_div_round) (a × b × num / den, rounded once) |\n| units (exact) | [`to_percent`](kavun:module/fin/to_percent), [`from_percent`](kavun:module/fin/from_percent), [`to_basis_points`](kavun:module/fin/to_basis_points), [`from_basis_points`](kavun:module/fin/from_basis_points) |\n| solver | [`root`](kavun:module/fin/root) — x where `f(x) = 0`; [`brackets`](kavun:module/fin/brackets) → `bool`; [`default_solver`](kavun:module/fin/default_solver) → record |\n\nSpreadsheet equivalents, for migrations: `payment` ≈ `PMT`, `present_value` ≈ `PV`, `future_value` ≈ `FV`,\n`periods` ≈ `NPER` (split into whole periods and a remainder), `rate` ≈ `RATE`, `charge_part` ≈ `IPMT`,\n`principal_part` ≈ `PPMT`, `straight_line` ≈ `SLN`, `sum_of_digits` ≈ `SYD`. **`npv` is not the spreadsheet's\n`NPV`**: here `cf[0]` sits at t = 0 and is not discounted (the definition, as numpy-financial has it); a\nspreadsheet discounts its first value by one period. Pass the initial outlay as `cf[0]`, or shift the array.\n\nQuantize then recompute: a function's result is already rounded to the scale you asked for, and each function\nrounds its own result once. So two results rounded independently — `balance` and `principal_part` of the same\nperiod — can disagree by a cent with their difference. Build a schedule from **one** rounded series and derive the\nrest from it (see [the loan example](kavun:doc/examples#a-loan-schedule-with-fin)).\n\n## Day count\n\n**Conventions** are named by their market spelling and read through fin128's alias table, so `\"ACT/365F\"`,\n`\"30/360 US\"` or `\"Actual/360\"` work as products store them; `fin.conventions()` lists the canonical names\n(`30B/360`, `30E-ISDA/360`, `30E/360`, `30E3/360`, `30U/360`, `ACT/360`, `ACT/365`, `ACT/366`, `ACT/ACT`,\n`NL/365`). An unknown name raises and lists them. The `_final` variants take `end` as the contract's termination\ndate — only `30E-ISDA/360` distinguishes it, when the termination falls at the end of February.\n\n`days_between` and `days_in_year` answer the **convention's** count, not the calendar's:\n`fin.days_between(d\"2026-02-01\", d\"2026-03-01\", \"30E/360\")` is `30` (the calendar's `d2 - d1` is `28`), and\n`fin.days_in_year(d\"2028-03-01\", \"ACT/360\")` is `360` (the calendar's `d\"2028-03-01\".days_in_year()` is `366`).\n\n**Dated cashflows** discount each flow by the year fraction from the **first** flow's date, so the flows must be in\nascending date order — an unsorted array raises rather than being sorted for you:\n"
+          "markdown": "\n**The argument contract**, shared by every function:\n\n- Money, rates and factors are `decimal` or `int`. A `float` **raises** (`argument rate expects type decimal or\nint, got float`) — binary floating point cannot spell most decimal rates, and an approximate rate is a wrong\nposting. Counts (`n`, `period`, `life`, `m`, `num`, `den`) are `int`.\n- Dates (`start`, `end`, `on`, a flow's `date`, a band's `from`) are a `date`, date text (`string` or `runes`,\n`YYYY-MM-DD`) or an `int` of epoch days — each read as `x.date()` reads it. A `time` **raises**: its date drops\nthe time of day and depends on the zone, so write `t.date()` or `t.date_in(zone)`.\n"
+        },
+        {
+          "kind": "example",
+          "code": "fin := import(\"fin\")\nfin.days_between(\"2026-01-01\", d\"2026-03-01\", \"ACT/360\")         // => 59\nfin.days_between(d\"2026-01-01\".int(), d\"2026-03-01\", \"ACT/360\")  // => 59\nfin.days_between(time(\"2026-01-01T00:00:00Z\"), d\"2026-03-01\", \"ACT/360\")  // Error: invalid_argument_type",
+          "line": 53
+        },
+        {
+          "kind": "text",
+          "markdown": "\n- Every quantizing function **ends with `(scale, mode)`**, read exactly as `decimal`'s `*_round` members read\nthem: scale 0…19, mode one of `ceiling`, `floor`, `down`, `up`, `half_down`, `half_up`, `half_even`. There is no\ndefault scale or mode.\n- Enum arguments are **exact canonical names** (case-sensitive): `timing` is `\"arrears\"` (payments at period end)\nor `\"advance\"` (at period start); `frequency` is `\"annual\"`, `\"semiannual\"`, `\"quarterly\"`, `\"monthly\"`,\n`\"weekly\"` or `\"daily\"`. An unknown name raises and lists the accepted ones.\n- Sign convention: money flowing **in** is positive, **out** negative — a positive `pv` (the amount borrowed)\ngives a negative `payment` (the amount paid back).\n- The solver-driven functions (`rate`, `irr`) take an optional **solver spec** just before `(scale, mode)`: a\nrecord or dict with any of `lo`, `hi` (the search bracket), `tolerance` (in ulps at the output scale) and\n`max_iter`, laid over the frozen defaults `fin.default_solver()` answers (`{lo: -0.9999d, hi: 9, tolerance: 1,\nmax_iter: 100}`). An unknown key raises. The solver is bisection, so its answer depends only on the bracket and\nthe tolerance.\n\n**Failures.** Data the formula cannot use raises `invalid_value` with fin128's reason —\n`(fin.payment) the number of periods must be positive`, `(fin.irr) the bracket does not contain a root`,\n`(fin.straight_line) the salvage value is above the cost`. A wrong argument type raises `invalid_argument_type`,\na wrong count `wrong_num_arguments`, a division by zero `division_by_zero`.\n\n## Function groups\n\nEach group's functions, linked to their entries:\n\n| group | functions |\n| --- | --- |\n| time value of money | [`payment`](kavun:module/fin/payment), [`present_value`](kavun:module/fin/present_value), [`future_value`](kavun:module/fin/future_value), [`periods`](kavun:module/fin/periods) → `[whole, remainder]`, [`rate`](kavun:module/fin/rate), [`annuity_factor_pv`](kavun:module/fin/annuity_factor_pv), [`annuity_factor_fv`](kavun:module/fin/annuity_factor_fv) |\n| schedule (period `1…n`) | [`balance`](kavun:module/fin/balance) — the balance after the period; [`charge_part`](kavun:module/fin/charge_part) / [`principal_part`](kavun:module/fin/principal_part) — the period payment's interest and principal parts |\n| cashflows | [`npv`](kavun:module/fin/npv), [`irr`](kavun:module/fin/irr), [`mirr`](kavun:module/fin/mirr) — `cf` is an array of `decimal\\|int`, one per period |\n| depreciation | [`straight_line`](kavun:module/fin/straight_line), [`sum_of_digits`](kavun:module/fin/sum_of_digits), [`declining_balance`](kavun:module/fin/declining_balance), [`declining_rate_from_factor`](kavun:module/fin/declining_rate_from_factor), [`declining_rate_from_salvage`](kavun:module/fin/declining_rate_from_salvage) |\n| rates and factors | [`nominal_to_effective`](kavun:module/fin/nominal_to_effective), [`effective_to_nominal`](kavun:module/fin/effective_to_nominal) (`m` compounding periods a year), [`compound_factor`](kavun:module/fin/compound_factor), [`discount_factor`](kavun:module/fin/discount_factor), [`per_year`](kavun:module/fin/per_year) → `int` |\n| day count | [`year_fraction`](kavun:module/fin/year_fraction) (the constructor), [`year_fraction_between`](kavun:module/fin/year_fraction_between), [`year_fraction_between_final`](kavun:module/fin/year_fraction_between_final), [`days_between`](kavun:module/fin/days_between), [`days_between_final`](kavun:module/fin/days_between_final), [`days_in_year`](kavun:module/fin/days_in_year), [`conventions`](kavun:module/fin/conventions), [`is_year_fraction`](kavun:module/fin/is_year_fraction) — see [fin.year_fraction](kavun:type/fin.year_fraction) |\n| interest over a fraction | [`accrue_simple`](kavun:module/fin/accrue_simple), [`accrue_compound`](kavun:module/fin/accrue_compound), [`compound_factor_for`](kavun:module/fin/compound_factor_for), [`discount_factor_for`](kavun:module/fin/discount_factor_for) |\n| discount instruments | [`discount_price`](kavun:module/fin/discount_price), [`discount_rate`](kavun:module/fin/discount_rate), [`discount_yield`](kavun:module/fin/discount_yield) |\n| dated cashflows | [`xnpv`](kavun:module/fin/xnpv), [`xirr`](kavun:module/fin/xirr) — `flows` is an array of `{date, amount}`, ascending by date |\n| rate and charge tables | [`tiered_rates`](kavun:module/fin/tiered_rates), [`tiered_charges`](kavun:module/fin/tiered_charges), [`dated_rates`](kavun:module/fin/dated_rates), [`dated_charges`](kavun:module/fin/dated_charges), and [`is_tiered_rates`](kavun:module/fin/is_tiered_rates) … — see [Rate and charge tables](kavun:module/fin#rate-and-charge-tables) |\n| exact helpers | [`apply_rate`](kavun:module/fin/apply_rate) (amount × rate, rounded once), [`exact_product`](kavun:module/fin/exact_product) (exact, or raises), [`mul_div_round`](kavun:module/fin/mul_div_round) (a × b × num / den, rounded once) |\n| units (exact) | [`to_percent`](kavun:module/fin/to_percent), [`from_percent`](kavun:module/fin/from_percent), [`to_basis_points`](kavun:module/fin/to_basis_points), [`from_basis_points`](kavun:module/fin/from_basis_points) |\n| solver | [`root`](kavun:module/fin/root) — x where `f(x) = 0`; [`brackets`](kavun:module/fin/brackets) → `bool`; [`default_solver`](kavun:module/fin/default_solver) → record |\n\nSpreadsheet equivalents, for migrations: `payment` ≈ `PMT`, `present_value` ≈ `PV`, `future_value` ≈ `FV`,\n`periods` ≈ `NPER` (split into whole periods and a remainder), `rate` ≈ `RATE`, `charge_part` ≈ `IPMT`,\n`principal_part` ≈ `PPMT`, `straight_line` ≈ `SLN`, `sum_of_digits` ≈ `SYD`. **`npv` is not the spreadsheet's\n`NPV`**: here `cf[0]` sits at t = 0 and is not discounted (the definition, as numpy-financial has it); a\nspreadsheet discounts its first value by one period. Pass the initial outlay as `cf[0]`, or shift the array.\n\nQuantize then recompute: a function's result is already rounded to the scale you asked for, and each function\nrounds its own result once. So two results rounded independently — `balance` and `principal_part` of the same\nperiod — can disagree by a cent with their difference. Build a schedule from **one** rounded series and derive the\nrest from it (see [the loan example](kavun:doc/examples#a-loan-schedule-with-fin)).\n\n## Day count\n\n**Conventions** are named by their market spelling and read through fin128's alias table, so `\"ACT/365F\"`,\n`\"30/360 US\"` or `\"Actual/360\"` work as products store them; `fin.conventions()` lists the canonical names\n(`30B/360`, `30E-ISDA/360`, `30E/360`, `30E3/360`, `30U/360`, `ACT/360`, `ACT/365`, `ACT/366`, `ACT/ACT`,\n`NL/365`). An unknown name raises and lists them. The `_final` variants take `end` as the contract's termination\ndate — only `30E-ISDA/360` distinguishes it, when the termination falls at the end of February.\n\n`days_between` and `days_in_year` answer the **convention's** count, not the calendar's:\n`fin.days_between(d\"2026-02-01\", d\"2026-03-01\", \"30E/360\")` is `30` (the calendar's `d2 - d1` is `28`), and\n`fin.days_in_year(d\"2028-03-01\", \"ACT/360\")` is `360` (the calendar's `d\"2028-03-01\".days_in_year()` is `366`).\n\n**Dated cashflows** discount each flow by the year fraction from the **first** flow's date, so the flows must be in\nascending date order — an unsorted array raises rather than being sorted for you:\n"
         },
         {
           "kind": "example",
           "code": "fin := import(\"fin\")\nflows := [{date: d\"2026-01-01\", amount: -10000}, {date: d\"2026-06-30\", amount: 2750},\n          {date: d\"2027-01-01\", amount: 4250}, {date: d\"2027-06-30\", amount: 3250},\n          {date: d\"2028-01-01\", amount: 2750}]\nfin.xnpv(0.09d, flows, \"ACT/365F\", 2, \"half_even\")   // => 1706.87d\nfin.xirr(flows, \"ACT/365F\", 10, \"half_even\")         // => 0.2449124168d",
-          "line": 115
+          "line": 126
         },
         {
           "kind": "text",
-          "markdown": "\nEach flow is a record or dict with exactly `date` (a `date`) and `amount` (`decimal|int`).\n\nNot yet available: conventions outside the named set (a custom year length, a host-defined name table, a\nscript-defined convention) — a stated fraction, `fin.year_fraction(n, d)`, covers the functions that take `f`.\n\n## The solver: `root` and `brackets`\n\n`fin.root(f, [solver,] scale, mode)` finds the `x` where a function crosses zero, by bisection over the\nsolver bracket — the same solver `rate`, `irr` and `xirr` use, so its answer depends only on the bracket and the\ntolerance. `fin.brackets(f[, solver])` answers whether `f` changes sign across the bracket at all: it tells a\nbracket that merely missed (widen `hi`) from a function with no root.\n"
+          "markdown": "\nEach flow is a record or dict with exactly `date` (a date parameter: `date`, date text or epoch days) and\n`amount` (`decimal|int`).\n\nNot yet available: conventions outside the named set (a custom year length, a host-defined name table, a\nscript-defined convention) — a stated fraction, `fin.year_fraction(n, d)`, covers the functions that take `f`.\n\n## The solver: `root` and `brackets`\n\n`fin.root(f, [solver,] scale, mode)` finds the `x` where a function crosses zero, by bisection over the\nsolver bracket — the same solver `rate`, `irr` and `xirr` use, so its answer depends only on the bracket and the\ntolerance. `fin.brackets(f[, solver])` answers whether `f` changes sign across the bracket at all: it tells a\nbracket that merely missed (widen `hi`) from a function with no root.\n"
         },
         {
           "kind": "example",
           "code": "fin := import(\"fin\")\nflows := [{date: d\"2026-01-01\", amount: -10000}, {date: d\"2026-06-30\", amount: 2750},\n          {date: d\"2027-01-01\", amount: 4250}, {date: d\"2027-06-30\", amount: 3250},\n          {date: d\"2028-01-01\", amount: 2750}]\nfin.root(x => x * x - 2, 10, \"half_even\")                     // => 1.4142135624d\nfin.root(r => fin.xnpv(r, flows, \"ACT/365F\", 12, \"half_even\"), 10, \"half_even\")   // xirr, spelled out\nfin.brackets(x => x - 20)                                     // => false — the default bracket stops at 9\nfin.root(x => x - 20, {hi: 50}, 10, \"half_even\")              // => 20.0000000000d",
-          "line": 137
+          "line": 149
         },
         {
           "kind": "text",
-          "markdown": "\nThe callback contract:\n\n- `f` is any callable that **accepts one argument** — `func(x)`, `func(x, ...rest)`, `func(...args)`, a builtin or\na bound member that does (`decimal`, `1d.copy_sign`); one that does not raises `invalid_argument_type`, and a\nlambda adapts it (`x => g(x, 2)`). It is called with a `decimal` and returns a `decimal` or `int` — anything else\nraises `invalid_argument_type`.\n- A raise inside `f` stops the search and surfaces **as itself** — the script sees its own error, never \"the bracket\ndoes not contain a root\". After the first raise `f` is not called again. A fatal error (`stack_overflow`) stays\nfatal.\n- `f` is called at most `max_iter + 2` times (102 with the defaults).\n- `f` may itself call `fin.root`. The result is deterministic only if `f` is: a callback that reads the clock or\nother host state makes the answer depend on it. Calls that run a callback are never folded at compile time.\n\n## Rate and charge tables\n\nFour immutable, validated table types for product parameters — a savings ladder, a fee schedule, a teaser rate\nthat reverts, a standing charge that changes on a date. Each is built once, from a one-line **text form** (what a\nproduct configuration stores) or from **band records** (when a script computes the table), and then asked\nquestions. Like `fin.year_fraction`, each type is named after its constructor.\n\n| type | text form | band record |\n| --- | --- | --- |\n| `fin.tiered_rates` | `\"0:0.005, 1000:0.007, 10000:0.009\"` — from 0, open at the top | `{from, rate}` |\n| `fin.tiered_charges` | `\"0:0.015+2.00, 1000:0.01; min=25, max=500\"` — a rate plus a fixed amount per band, the charge clamped | `{from, rate, fixed}`, with `(bands, min, max)`; `max` 0 = no cap |\n| `fin.dated_rates` | `\"2026-01-01:0.04, 2026-07-01:0.02\"` — each band from a date to the next | `{from: date, rate}` |\n| `fin.dated_charges` | `\"2024-01-01:25.00, 2025-01-01:30.00\"` | `{from: date, amount}` |\n\nA rate is written as a rate, never a percent (`0.007` is 0.7%), and the digits are kept as written (`\"0:0.50\"`\nstays `\"0:0.50\"`). Values are `decimal|int` — a `float` raises. Every ordering and anchoring rule (ascending\nbands, the first tiered band at 0, `max` not below `min`) is fin128's, and raises the same way from text or\nrecords. The empty text raises: a table always has a band.\n\n`rule` is `\"whole\"` (the band the amount lands in applies to all of it) or `\"marginal\"` (each slice at its own\nband's rate). A member a table does not have does not exist: `tc.rate(…)` is `invalid_method` (a fixed charge is\nmoney, not a rate), as is `dc.apply(…)`.\n\n**Values, not containers.** A table has no `len()`, iteration, indexing or `in`; `for b in t.bands()` reads it.\n`bands()` answers the records in constructor shape, so `fin.tiered_rates(t.bands()) == t`. Two tables are equal\nwhen they have the same bands, compared numerically (`\"0:0.50\"` equals `\"0:0.5\"`; for `tiered_charges` the bounds\ntoo) — but `\"0:0, 1000:0\"` is **not** `\"0:0\"`: under `\"marginal\"` an extra band changes the parts. There is no\nordering. Each type's default (`fin.tiered_rates()` …) is the zero-rate table (`\"0:0\"`, or `\"0001-01-01:0\"` for the\ndated ones), the one falsy table.\n\n**In configuration**, store the text form: `json.encode` writes a table as its text, and `json.decode` gives the\nstring back for `fin.tiered_rates(cfg.rates)`. (JSON numbers decode as `float`, which the record form refuses.)"
+          "markdown": "\nThe callback contract:\n\n- `f` is any callable that **accepts one argument** — `func(x)`, `func(x, ...rest)`, `func(...args)`, a builtin or\na bound member that does (`decimal`, `1d.copy_sign`); one that does not raises `invalid_argument_type`, and a\nlambda adapts it (`x => g(x, 2)`). It is called with a `decimal` and returns a `decimal` or `int` — anything else\nraises `invalid_argument_type`.\n- A raise inside `f` stops the search and surfaces **as itself** — the script sees its own error, never \"the bracket\ndoes not contain a root\". After the first raise `f` is not called again. A fatal error (`stack_overflow`) stays\nfatal.\n- `f` is called at most `max_iter + 2` times (102 with the defaults).\n- `f` may itself call `fin.root`. The result is deterministic only if `f` is: a callback that reads the clock or\nother host state makes the answer depend on it. Calls that run a callback are never folded at compile time.\n\n## Rate and charge tables\n\nFour immutable, validated table types for product parameters — a savings ladder, a fee schedule, a teaser rate\nthat reverts, a standing charge that changes on a date. Each is built once, from a one-line **text form** (what a\nproduct configuration stores) or from **band records** (when a script computes the table), and then asked\nquestions. Like `fin.year_fraction`, each type is named after its constructor.\n\n| type | text form | band record |\n| --- | --- | --- |\n| `fin.tiered_rates` | `\"0:0.005, 1000:0.007, 10000:0.009\"` — from 0, open at the top | `{from, rate}` |\n| `fin.tiered_charges` | `\"0:0.015+2.00, 1000:0.01; min=25, max=500\"` — a rate plus a fixed amount per band, the charge clamped | `{from, rate, fixed}`, with `(bands, min, max)`; `max` 0 = no cap |\n| `fin.dated_rates` | `\"2026-01-01:0.04, 2026-07-01:0.02\"` — each band from a date to the next | `{from: date, rate}` — `from` read as a date parameter |\n| `fin.dated_charges` | `\"2024-01-01:25.00, 2025-01-01:30.00\"` | `{from: date, amount}` — `from` read as a date parameter |\n\nA rate is written as a rate, never a percent (`0.007` is 0.7%), and the digits are kept as written (`\"0:0.50\"`\nstays `\"0:0.50\"`). Values are `decimal|int` — a `float` raises. Every ordering and anchoring rule (ascending\nbands, the first tiered band at 0, `max` not below `min`) is fin128's, and raises the same way from text or\nrecords. The empty text raises: a table always has a band.\n\n`rule` is `\"whole\"` (the band the amount lands in applies to all of it) or `\"marginal\"` (each slice at its own\nband's rate). A member a table does not have does not exist: `tc.rate(…)` is `invalid_method` (a fixed charge is\nmoney, not a rate), as is `dc.apply(…)`.\n\n**Values, not containers.** A table has no `len()`, iteration, indexing or `in`; `for b in t.bands()` reads it.\n`bands()` answers the records in constructor shape, so `fin.tiered_rates(t.bands()) == t`. Two tables are equal\nwhen they have the same bands, compared numerically (`\"0:0.50\"` equals `\"0:0.5\"`; for `tiered_charges` the bounds\ntoo) — but `\"0:0, 1000:0\"` is **not** `\"0:0\"`: under `\"marginal\"` an extra band changes the parts. There is no\nordering. Each type's default (`fin.tiered_rates()` …) is the zero-rate table (`\"0:0\"`, or `\"0001-01-01:0\"` for the\ndated ones), the one falsy table.\n\n**In configuration**, store the text form: `json.encode` writes a table as its text, and `json.decode` gives the\nstring back for `fin.tiered_rates(cfg.rates)`. (JSON numbers decode as `float`, which the record form refuses.)"
         }
       ],
       "pos": {
         "file": "stdlib/fin/fin.go",
-        "line": 193
+        "line": 205
       },
       "functions": [
         {
@@ -27396,7 +27423,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1050
+            "line": 1058
           }
         },
         {
@@ -27433,7 +27460,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1037
+            "line": 1045
           }
         },
         {
@@ -27470,7 +27497,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 595
+            "line": 603
           }
         },
         {
@@ -27507,7 +27534,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 608
+            "line": 616
           }
         },
         {
@@ -27541,7 +27568,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 478
+            "line": 486
           }
         },
         {
@@ -27588,12 +27615,12 @@
             {
               "kind": "example",
               "code": "fin := import(\"fin\")\nfin.balance(0.005d, 12, 60, 25000, 0, \"arrears\", 2, \"half_even\")         // => 20579.92d — owed after a year",
-              "line": 726
+              "line": 734
             }
           ],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 730
+            "line": 738
           }
         },
         {
@@ -27627,7 +27654,7 @@
           ],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1360
+            "line": 1368
           }
         },
         {
@@ -27673,7 +27700,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 737
+            "line": 745
           }
         },
         {
@@ -27707,7 +27734,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 566
+            "line": 574
           }
         },
         {
@@ -27741,7 +27768,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1023
+            "line": 1031
           }
         },
         {
@@ -27762,7 +27789,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 998
+            "line": 1006
           }
         },
         {
@@ -27788,7 +27815,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1225
+            "line": 1233
           }
         },
         {
@@ -27814,7 +27841,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1211
+            "line": 1219
           }
         },
         {
@@ -27845,7 +27872,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 972
+            "line": 980
           }
         },
         {
@@ -27876,7 +27903,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 979
+            "line": 987
           }
         },
         {
@@ -27904,7 +27931,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 986
+            "line": 994
           }
         },
         {
@@ -27941,7 +27968,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 841
+            "line": 849
           }
         },
         {
@@ -27975,7 +28002,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 854
+            "line": 862
           }
         },
         {
@@ -28012,7 +28039,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 867
+            "line": 875
           }
         },
         {
@@ -28033,7 +28060,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 883
+            "line": 891
           }
         },
         {
@@ -28067,7 +28094,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 579
+            "line": 587
           }
         },
         {
@@ -28101,7 +28128,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1030
+            "line": 1038
           }
         },
         {
@@ -28138,7 +28165,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1073
+            "line": 1081
           }
         },
         {
@@ -28175,7 +28202,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1080
+            "line": 1088
           }
         },
         {
@@ -28212,7 +28239,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1087
+            "line": 1095
           }
         },
         {
@@ -28246,7 +28273,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 538
+            "line": 546
           }
         },
         {
@@ -28274,7 +28301,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 491
+            "line": 499
           }
         },
         {
@@ -28299,7 +28326,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 468
+            "line": 476
           }
         },
         {
@@ -28324,7 +28351,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 454
+            "line": 462
           }
         },
         {
@@ -28367,7 +28394,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 652
+            "line": 660
           }
         },
         {
@@ -28415,12 +28442,12 @@
             {
               "kind": "example",
               "code": "fin := import(\"fin\")\nfin.irr([-1000, 300, 400, 500], 10, \"half_even\")                         // => 0.0889633947d",
-              "line": 775
+              "line": 783
             }
           ],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 779
+            "line": 787
           }
         },
         {
@@ -28445,7 +28472,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1272
+            "line": 1280
           }
         },
         {
@@ -28470,7 +28497,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1263
+            "line": 1271
           }
         },
         {
@@ -28495,7 +28522,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1254
+            "line": 1262
           }
         },
         {
@@ -28520,7 +28547,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1245
+            "line": 1253
           }
         },
         {
@@ -28545,7 +28572,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 928
+            "line": 936
           }
         },
         {
@@ -28582,7 +28609,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 794
+            "line": 802
           }
         },
         {
@@ -28622,7 +28649,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 504
+            "line": 512
           }
         },
         {
@@ -28657,12 +28684,12 @@
             {
               "kind": "example",
               "code": "fin := import(\"fin\")\nfin.nominal_to_effective(0.12d, 12, 10, \"half_even\")                     // => 0.1268250301d",
-              "line": 521
+              "line": 529
             }
           ],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 525
+            "line": 533
           }
         },
         {
@@ -28701,12 +28728,12 @@
             {
               "kind": "example",
               "code": "fin := import(\"fin\")\nfin.npv(0.1d, [-1000, 300, 400, 500], 8, \"half_even\")                    // => -21.03681443d",
-              "line": 757
+              "line": 765
             }
           ],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 761
+            "line": 769
           }
         },
         {
@@ -28749,7 +28776,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 621
+            "line": 629
           }
         },
         {
@@ -28774,7 +28801,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 551
+            "line": 559
           }
         },
         {
@@ -28818,12 +28845,12 @@
             {
               "kind": "example",
               "code": "fin := import(\"fin\")\nn, rest := fin.periods(0.005d, -500, 25000, 0, \"arrears\", 6, \"half_even\")   // => [57, 0.679593d]",
-              "line": 666
+              "line": 674
             }
           ],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 670
+            "line": 678
           }
         },
         {
@@ -28867,12 +28894,12 @@
             {
               "kind": "example",
               "code": "fin := import(\"fin\")\nfin.present_value(0.005d, 60, -483.32d, 0, \"arrears\", 2, \"half_even\")   // => 25000.00d",
-              "line": 635
+              "line": 643
             }
           ],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 639
+            "line": 647
           }
         },
         {
@@ -28918,7 +28945,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 744
+            "line": 752
           }
         },
         {
@@ -28990,12 +29017,12 @@
             {
               "kind": "example",
               "code": "fin := import(\"fin\")\nfin.rate(60, -483.32d, 25000, 0, \"arrears\", 10, \"half_even\")             // => 0.0049999973d\nfin.rate(60, -483.32d, 25000, 0, \"arrears\", {hi: 1}, 10, \"half_even\")    // a narrower bracket, same answer",
-              "line": 691
+              "line": 699
             }
           ],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 696
+            "line": 704
           }
         },
         {
@@ -29047,7 +29074,7 @@
           ],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1334
+            "line": 1342
           }
         },
         {
@@ -29085,12 +29112,12 @@
             {
               "kind": "example",
               "code": "fin := import(\"fin\")\nfin.straight_line(10000, 1000, 9, 2, \"half_even\")                        // => 1000.00d — a year",
-              "line": 811
+              "line": 819
             }
           ],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 815
+            "line": 823
           }
         },
         {
@@ -29130,7 +29157,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 828
+            "line": 836
           }
         },
         {
@@ -29171,7 +29198,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1200
+            "line": 1208
           }
         },
         {
@@ -29197,7 +29224,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1186
+            "line": 1194
           }
         },
         {
@@ -29222,7 +29249,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 461
+            "line": 469
           }
         },
         {
@@ -29247,7 +29274,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 447
+            "line": 455
           }
         },
         {
@@ -29300,7 +29327,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1164
+            "line": 1172
           }
         },
         {
@@ -29337,7 +29364,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1151
+            "line": 1159
           }
         },
         {
@@ -29376,7 +29403,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 899
+            "line": 907
           }
         },
         {
@@ -29407,7 +29434,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 948
+            "line": 956
           }
         },
         {
@@ -29438,7 +29465,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 956
+            "line": 964
           }
         }
       ],

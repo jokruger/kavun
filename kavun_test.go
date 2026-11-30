@@ -2919,7 +2919,21 @@ func TestFinDayCount(t *testing.T) {
 		run(`out = [fin.days_in_year(d"2028-03-01", "ACT/360"), fin.days_in_year(d"2028-03-01", "ACT/ACT")]`, ARR{360, 366})
 		run(`out = fin.conventions()`, ARR{"30B/360", "30E-ISDA/360", "30E/360", "30E3/360", "30U/360", "ACT/360", "ACT/365", "ACT/366", "ACT/ACT", "NL/365"})
 		fails(`fin.year_fraction_between(d"2026-01-01", d"2026-02-01", "ACT/999")`, `unknown day-count convention "ACT/999"`)
-		fails(`fin.year_fraction_between(t"2026-01-01T00:00:00Z", d"2026-02-01", "ACT/360")`, "argument start expects type date, got time")
+		fails(`fin.year_fraction_between(t"2026-01-01T00:00:00Z", d"2026-02-01", "ACT/360")`, "invalid_argument_type: (fin.year_fraction_between) argument start expects type date (or date text, or epoch days), got time; convert a time with t.date() or t.date_in(zone)")
+		// a date parameter reads its argument through the lossless date conversion: date text (string or runes) and
+		// epoch days read as the date; a time is lossy (time of day, zone), so the caller converts it
+		run(`out = [fin.days_between(d"2026-01-01", d"2026-03-01", "ACT/360"), fin.days_between("2026-01-01", d"2026-03-01", "ACT/360"), fin.days_between(u"2026-01-01", d"2026-03-01", "ACT/360"), fin.days_between(20454, d"2026-03-01", "ACT/360"), fin.days_between(d"2026-01-01", "2026-03-01", "ACT/360")]`, ARR{59, 59, 59, 59, 59})
+		run(`out = fin.days_in_year("2028-03-01", "ACT/ACT")`, 366)
+		run(`out = fin.days_between(t"2026-01-01T23:00:00Z".date(), d"2026-03-01", "ACT/360")`, 59)
+		fails(`fin.days_between(t"2026-01-01T00:00:00Z", d"2026-03-01", "ACT/360")`, "convert a time with t.date() or t.date_in(zone)")
+		fails(`fin.days_between("2026-13-01", d"2026-03-01", "ACT/360")`, "invalid_argument_type: (fin.days_between) argument start expects type date (or date text, or epoch days), got string: ")
+		fails(`fin.days_between("2026-1-1", d"2026-03-01", "ACT/360")`, "got string: ")
+		fails(`fin.days_between(u"Jan 1", d"2026-03-01", "ACT/360")`, "got immutable-runes: ")
+		fails(`fin.days_between(3000000, d"2026-03-01", "ACT/360")`, "got int: 3000000 epoch days is outside 0001-01-01…9999-12-31")
+		fails(`fin.days_between(1 << 40, d"2026-03-01", "ACT/360")`, "epoch days is outside")
+		fails(`fin.days_between(b"2026-01-01", d"2026-03-01", "ACT/360")`, "invalid_argument_type: (fin.days_between) argument start expects type date (or date text, or epoch days), got immutable-bytes")
+		fails(`fin.days_between(20454.0, d"2026-03-01", "ACT/360")`, "got float")
+		fails(`fin.days_between(20454d, d"2026-03-01", "ACT/360")`, "got decimal")
 	})
 
 	t.Run("functions of a fraction", func(t *testing.T) {
@@ -2942,7 +2956,14 @@ func TestFinDayCount(t *testing.T) {
 		fails(`fin.xnpv(0.09d, [], "ACT/365F", 2, h)`, "the cashflow stream is empty")
 		fails(`fin.xnpv(0.09d, [{date: d"2026-01-01"}], "ACT/365F", 2, h)`, "a cashflow needs both date and amount")
 		fails(`fin.xnpv(0.09d, [{date: d"2026-01-01", amount: 1, memo: "x"}], "ACT/365F", 2, h)`, `unknown key "memo"`)
-		fails(`fin.xnpv(0.09d, [{date: t"2026-01-01T00:00:00Z", amount: 1}], "ACT/365F", 2, h)`, "argument flows[0].date expects type date, got time")
+		fails(`fin.xnpv(0.09d, [{date: t"2026-01-01T00:00:00Z", amount: 1}], "ACT/365F", 2, h)`, "invalid_argument_type: (fin.xnpv) argument flows[0].date expects type date (or date text, or epoch days), got time; convert a time with t.date() or t.date_in(zone)")
+		// a flow's date is a date parameter: text, runes and epoch days read as the date
+		run(cf+`out = fin.xnpv(0.09d, cf.map(func(c) { return {date: c.date.string(), amount: c.amount} }), "ACT/365F", 2, h).string()`, "1706.87")
+		run(cf+`out = fin.xnpv(0.09d, cf.map(func(c) { return {date: c.date.runes(), amount: c.amount} }), "ACT/365F", 2, h).string()`, "1706.87")
+		run(cf+`out = fin.xnpv(0.09d, cf.map(func(c) { return {date: c.date.int(), amount: c.amount} }), "ACT/365F", 2, h).string()`, "1706.87")
+		fails(`fin.xnpv(0.09d, [{date: "2026-02-30", amount: 1}], "ACT/365F", 2, h)`, "argument flows[0].date expects type date (or date text, or epoch days), got string: ")
+		fails(`fin.xnpv(0.09d, [{date: -1000000, amount: 1}], "ACT/365F", 2, h)`, "argument flows[0].date expects type date (or date text, or epoch days), got int: -1000000 epoch days is outside")
+		fails(`fin.xnpv(0.09d, [{date: b"2026-01-01", amount: 1}], "ACT/365F", 2, h)`, "argument flows[0].date expects type date (or date text, or epoch days), got immutable-bytes")
 		fails(`fin.xnpv(0.09d, [{date: d"2026-01-01", amount: 1.5}], "ACT/365F", 2, h)`, "argument flows[0].amount expects type decimal or int, got float")
 		fails(`fin.xirr([{date: d"2026-01-01", amount: -1}, {date: d"2027-01-01", amount: -1}], "ACT/365F", 10, h)`, "the bracket does not contain a root")
 	})
@@ -3002,8 +3023,20 @@ func TestFinTables(t *testing.T) {
 		fails(`dr.at(d"2025-12-31", "x")`, "invalid_argument_type: (at) argument fallback expects type decimal or int, got string")
 		fails(`dr.accrue(10000, d"2026-01-01", d"2027-01-01", "ACT/365F", 2, h)`, "invalid_method") // the period as dates: accrue_between
 		fails(`dr.accrue_parts(10000, d"2026-01-01", d"2027-01-01", "ACT/365F", 2, h)`, "invalid_method")
-		fails(`dr.at(t"2026-08-01T00:00:00Z")`, "argument on expects type date, got time")
-		fails(`fin.dated_rates([{from: "2026-01-01", rate: 1}])`, "argument bands[0].from expects type date, got string")
+		fails(`dr.at(t"2026-08-01T00:00:00Z")`, "invalid_argument_type: (at) argument on expects type date (or date text, or epoch days), got time; convert a time with t.date() or t.date_in(zone)")
+		// on and a band's from are date parameters: text, runes and epoch days read as the date
+		run(`out = [dr.at(d"2026-08-01"), dr.at("2026-08-01"), dr.at(u"2026-08-01"), dr.at(d"2026-08-01".int())].map(x => x.string())`, ARR{"0.02", "0.02", "0.02", "0.02"})
+		run(`out = dr.apply(1000, "2026-02-01", 2, h).string()`, "40.00")
+		run(`out = dr.accrue_between(10000, "2026-01-01", d"2027-01-01".int(), "ACT/365F", 2, h).string()`, "299.18")
+		run(`out = fin.dated_rates([{from: "2026-01-01", rate: 0.04d}, {from: u"2026-07-01", rate: 0.02d}]) == dr`, true)
+		run(`out = fin.dated_rates([{from: d"2026-01-01".int(), rate: 0.04d}, {from: d"2026-07-01", rate: 0.02d}]) == dr`, true)
+		fails(`dr.at("2026-08-32")`, "invalid_argument_type: (at) argument on expects type date (or date text, or epoch days), got string: ")
+		fails(`dr.at(3000000)`, "got int: 3000000 epoch days is outside")
+		fails(`dr.at(b"2026-08-01")`, "invalid_argument_type: (at) argument on expects type date (or date text, or epoch days), got immutable-bytes")
+		fails(`fin.dated_rates([{from: t"2026-01-01T00:00:00Z", rate: 1}])`, "argument bands[0].from expects type date (or date text, or epoch days), got time; convert a time with t.date() or t.date_in(zone)")
+		fails(`fin.dated_rates([{from: "2026", rate: 1}])`, "argument bands[0].from expects type date (or date text, or epoch days), got string: ")
+		fails(`dc.at(t"2025-06-01T00:00:00Z")`, "convert a time with t.date() or t.date_in(zone)")
+		run(`out = dc.at("2025-06-01").string()`, "30.00")
 	})
 
 	t.Run("dated_charges", func(t *testing.T) {

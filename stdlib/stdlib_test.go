@@ -776,6 +776,12 @@ func TestClock(t *testing.T) {
 
 	module(t, "clock").call("since", "not a time").expectError()
 	module(t, "clock").call("sleep").expectError()
+	// since/until read t through the lossless time conversion: int/float/decimal unix seconds, date, time text
+	expect(t, `c := import("clock"); out = [c.until(0) < 0, c.until(0.5) < 0, c.until(1d) < 0, c.since(d"2000-01-01") > 0]`, ARR{true, true, true, true})
+	expect(t, `c := import("clock"); out = [c.since("2000-01-01T00:00:00Z".time()) > 0, c.since("2000-01-01T00:00:00Z") > 0, c.since(u"2000-01-01T00:00:00Z") > 0]`, ARR{true, true, true})
+	expect(t, `c := import("clock"); out = c.until("2999-01-01T00:00:00Z") > 0`, true)
+	expect(t, `c := import("clock"); out = [c.sleep(0), c.sleep(-1)]`, ARR{core.Undefined, core.Undefined})
+	module(t, "clock").call("since", []byte("2000-01-01T00:00:00Z")).expectError()
 	expect(t, `c := import("clock"); s := c.now(); c.sleep(2.milliseconds()); out = c.since(s) >= 2.milliseconds()`, true)
 }
 

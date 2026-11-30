@@ -13,6 +13,9 @@ form or from band records:
 | --- | --- |
 | `"2026-01-01:0.04, 2026-07-01:0.02"` — each band from a date to the next | `{from: date, rate}` |
 
+A band's `from` and every date argument of a member are date parameters: a `date`, date text or epoch days; a `time` raises
+(see [the argument contract](../modules/fin.md)).
+
 ## Members
 
 - [`accrue_between(principal, start, end, convention, scale, mode) -> decimal`](#accrue_between)
@@ -70,6 +73,7 @@ fin := import("fin")
 dr := fin.dated_rates("2026-01-01:0.04, 2026-07-01:0.02")
 dr.at(d"2025-12-31")                            // Error: invalid_value: (at) no band covers the argument
 dr.at(d"2025-12-31", 0.05d)                     // => 0.05d — the fallback, before the first band only
+dr.at("2026-08-01")                             // => 0.02d — date text reads as the date
 ```
 
 <a id="bands"></a>

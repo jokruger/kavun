@@ -24,8 +24,13 @@ import (
 // Construction, parsing, zones, calendar arithmetic and calendar facts are on the `time` and `date` types —
 // `time(…)`, `t.in_zone(z)`, `t.add_months(n, rule)`, `t.is_leap_year()`.
 //
-// **Failures.** An argument that does not convert to `time` (`since`, `until`) or to an `int` duration (`sleep`)
-// raises kind `invalid_argument_type`; a wrong count, `wrong_num_arguments`.
+// **Arguments.** `since` and `until` take anything that converts to a `time`, read as `x.time()` reads it: a
+// `time` as-is, a `date` at midnight UTC, an `int`, `float` or `decimal` as unix seconds, time text (`string` or
+// `runes`). `sleep` takes an `int` duration in nanoseconds, read as `x.int()` reads it (a `float` truncates).
+//
+// **Failures.** An argument that does not convert to `time` (`since`, `until`) — text that does not parse
+// included — or to an `int` duration (`sleep`) raises kind `invalid_argument_type`; a wrong count,
+// `wrong_num_arguments`.
 //
 //kavun:module clock id=value.ModuleClock impure
 
@@ -36,7 +41,16 @@ func clockNow(_ core.VM, args []core.Value) (core.Value, error) {
 	return core.NewTimeValue(time.Now().UTC()), nil
 }
 
-// Answer the duration from `t` to now, in nanoseconds.
+// Answer the duration from `t` to now, in nanoseconds; `t` is anything that converts to a `time`, read
+// as `x.time()` reads it.
+//
+// ```go
+// clock := import("clock")
+// clock.since(0) > 0                              // => true — an int is unix seconds
+// clock.since("2000-01-01T00:00:00Z") > 0         // => true
+// clock.since(d"2000-01-01") > 0                  // => true
+// clock.since(b"2000")                            // Error: invalid_argument_type
+// ```
 //
 //kavun:fn since slot=1 impure (t) -> int
 func clockSince(_ core.VM, args []core.Value) (core.Value, error) {
@@ -47,7 +61,14 @@ func clockSince(_ core.VM, args []core.Value) (core.Value, error) {
 	return core.IntValue(int64(time.Since(t))), nil
 }
 
-// Answer the duration from now to `t`, in nanoseconds.
+// Answer the duration from now to `t`, in nanoseconds; `t` is anything that converts to a `time`, read
+// as `x.time()` reads it.
+//
+// ```go
+// clock := import("clock")
+// clock.until(0) < 0                              // => true — the epoch is in the past
+// clock.until("2000-01-01T00:00:00Z".time()) < 0  // => true
+// ```
 //
 //kavun:fn until slot=2 impure (t) -> int
 func clockUntil(_ core.VM, args []core.Value) (core.Value, error) {
@@ -58,7 +79,14 @@ func clockUntil(_ core.VM, args []core.Value) (core.Value, error) {
 	return core.IntValue(int64(time.Until(t))), nil
 }
 
-// Wait `d` nanoseconds (`clock.sleep(2.seconds())`).
+// Wait `d` nanoseconds, an `int` duration (`clock.sleep(2.seconds())`) read as `x.int()` reads it (a `float`
+// truncates); zero or a negative duration returns at once.
+//
+// ```go
+// clock := import("clock")
+// clock.sleep(0)                                  // => undefined
+// clock.sleep(-1.seconds())                       // => undefined
+// ```
 //
 //kavun:fn sleep slot=3 impure (d) -> undefined
 func clockSleep(_ core.VM, args []core.Value) (core.Value, error) {

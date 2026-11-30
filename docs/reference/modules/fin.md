@@ -18,6 +18,17 @@ fin.payment(0.005d, 60, 25000, 0, "arrears", 2, "half_even")   // => -483.32d �
 - Money, rates and factors are `decimal` or `int`. A `float` **raises** (`argument rate expects type decimal or
 int, got float`) — binary floating point cannot spell most decimal rates, and an approximate rate is a wrong
 posting. Counts (`n`, `period`, `life`, `m`, `num`, `den`) are `int`.
+- Dates (`start`, `end`, `on`, a flow's `date`, a band's `from`) are a `date`, date text (`string` or `runes`,
+`YYYY-MM-DD`) or an `int` of epoch days — each read as `x.date()` reads it. A `time` **raises**: its date drops
+the time of day and depends on the zone, so write `t.date()` or `t.date_in(zone)`.
+
+```go
+fin := import("fin")
+fin.days_between("2026-01-01", d"2026-03-01", "ACT/360")         // => 59
+fin.days_between(d"2026-01-01".int(), d"2026-03-01", "ACT/360")  // => 59
+fin.days_between(time("2026-01-01T00:00:00Z"), d"2026-03-01", "ACT/360")  // Error: invalid_argument_type
+```
+
 - Every quantizing function **ends with `(scale, mode)`**, read exactly as `decimal`'s `*_round` members read
 them: scale 0…19, mode one of `ceiling`, `floor`, `down`, `up`, `half_down`, `half_up`, `half_even`. There is no
 default scale or mode.
@@ -92,7 +103,8 @@ fin.xnpv(0.09d, flows, "ACT/365F", 2, "half_even")   // => 1706.87d
 fin.xirr(flows, "ACT/365F", 10, "half_even")         // => 0.2449124168d
 ```
 
-Each flow is a record or dict with exactly `date` (a `date`) and `amount` (`decimal|int`).
+Each flow is a record or dict with exactly `date` (a date parameter: `date`, date text or epoch days) and
+`amount` (`decimal|int`).
 
 Not yet available: conventions outside the named set (a custom year length, a host-defined name table, a
 script-defined convention) — a stated fraction, `fin.year_fraction(n, d)`, covers the functions that take `f`.
@@ -139,8 +151,8 @@ questions. Like `fin.year_fraction`, each type is named after its constructor.
 | --- | --- | --- |
 | `fin.tiered_rates` | `"0:0.005, 1000:0.007, 10000:0.009"` — from 0, open at the top | `{from, rate}` |
 | `fin.tiered_charges` | `"0:0.015+2.00, 1000:0.01; min=25, max=500"` — a rate plus a fixed amount per band, the charge clamped | `{from, rate, fixed}`, with `(bands, min, max)`; `max` 0 = no cap |
-| `fin.dated_rates` | `"2026-01-01:0.04, 2026-07-01:0.02"` — each band from a date to the next | `{from: date, rate}` |
-| `fin.dated_charges` | `"2024-01-01:25.00, 2025-01-01:30.00"` | `{from: date, amount}` |
+| `fin.dated_rates` | `"2026-01-01:0.04, 2026-07-01:0.02"` — each band from a date to the next | `{from: date, rate}` — `from` read as a date parameter |
+| `fin.dated_charges` | `"2024-01-01:25.00, 2025-01-01:30.00"` | `{from: date, amount}` — `from` read as a date parameter |
 
 A rate is written as a rate, never a percent (`0.007` is 0.7%), and the digits are kept as written (`"0:0.50"`
 stays `"0:0.50"`). Values are `decimal|int` — a `float` raises. Every ordering and anchoring rule (ascending

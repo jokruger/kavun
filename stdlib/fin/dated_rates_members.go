@@ -95,6 +95,7 @@ func datedRatesBands(_ core.VM, v core.Value, id member.ID, args []core.Value) (
 // dr := fin.dated_rates("2026-01-01:0.04, 2026-07-01:0.02")
 // dr.at(d"2025-12-31")                            // Error: invalid_value: (at) no band covers the argument
 // dr.at(d"2025-12-31", 0.05d)                     // => 0.05d — the fallback, before the first band only
+// dr.at("2026-08-01")                             // => 0.02d — date text reads as the date
 // ```
 //
 //kavun:member at pure (on[, fallback]) -> decimal
