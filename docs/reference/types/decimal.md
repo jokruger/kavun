@@ -52,7 +52,7 @@ decimal("2.5E2").scale()        // => 0 — 250d; the exponent absorbed the frac
 decimal("1e-25")                // Error: conversion: cannot convert string to decimal — past the scale-19 ceiling
 ```
 
-## Arithmetic and operators
+## Operators
 
 | operator | meaning | notes |
 | --- | --- | --- |

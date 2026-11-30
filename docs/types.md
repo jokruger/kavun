@@ -378,11 +378,12 @@ Members and operators accept and read alike — same readings, same acceptance:
 | `x.remove(y)` | `x - y` |
 | `x.contains(y)` | `y in x` |
 | `x.repeat(n)` | `x * n` — `array`/`string`/`runes`/`bytes` only; the operand is a count read exactly as `repeat` reads it (`"ab" * "2"` is `"abab"`), and there is no reflected `n * x` |
+| `x.merge(y)` | `x + y` — `dict` only: its add side is a **merge** (last one wins), so it has `merge` where a sequence has `append` |
 
-Two cells where an operator exists **without** the member, both deliberate and both stated on the type's own
-page: `dict + dict` / `record + record` is a **merge** (last one wins), not `append` — neither type has an
-`append` member — and `k in r` works on a `record`, which has no `contains` member of its own (it borrows
-`dict`'s key rules). Everywhere else the pair either both exist and agree, or both are absent: `range` has
+Two cells where an operator exists **without** the member, both on `record` and both deliberate: a record can
+have no members at all (`r.name` is always the field `"name"`), so `record + record` is a merge with no `merge`
+member, and `k in r` works with no `contains` (it borrows `dict`'s key rules). Everywhere else the pair either
+both exist and agree, or both are absent: `range` has
 `contains` and `in` and no `+`/`-`/`*`; `record` has neither `-` nor `remove` (field removal is the free
 `remove(r, k)`).
 

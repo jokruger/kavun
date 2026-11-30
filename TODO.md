@@ -2,12 +2,6 @@
 
 ## potential problems
 
-15. **Operator rows of the type pages are hand-written.** Found 2026-10-25. Each type's Operators table lives in its
-    `//kavun:type` block, so the member ↔ operator parity (`+` ≡ `append`, `-` ≡ `remove`, `in` ≡ `contains`, `*` ≡
-    `repeat`) is pinned by `value_binaryop_matrix_test.go` but not reflected on the page by construction. Direction: an
-    `op=` key on the member directive, carried by `kavun_reference.json` (so an LSP sees it too), from which
-    `kavun-docs` renders the row.
-
 ## AI-friendliness / authoring feedback
 
   - **TO DISCUSS: strict assignment by default.** Today `=` to an unresolved name silently declares it

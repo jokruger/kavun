@@ -86,7 +86,7 @@ func FloatValue(f float64) Value {
 // The **conversion** stays bare on purpose: `3 == 3.0` is `true`, so the two must produce the same key text and
 // the same `join` output. `(3.0).string()` is `"3"`, `f"{3.0}"` is `"3"`, and `json.encode` is unchanged.
 //
-// ## Arithmetic and operators
+// ## Operators
 //
 // | operator | meaning | notes |
 // | --- | --- | --- |

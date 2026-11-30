@@ -63,7 +63,7 @@ func IntValue(i int64) Value {
 // [`decimal`](kavun:type/decimal). A `.` followed by a letter is NOT a decimal point but a member call on the int —
 // `30.seconds()`, `7.string()` need no parentheses (so `1.e5` is not a float: write `1e5` or `1.0e5`).
 //
-// ## Arithmetic and operators
+// ## Operators
 //
 // | operator | meaning | notes |
 // | --- | --- | --- |

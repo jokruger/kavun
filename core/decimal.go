@@ -79,7 +79,7 @@ func NewDecimalValue(d dec128.Dec128) Value {
 // decimal("1e-25")                // Error: conversion: cannot convert string to decimal — past the scale-19 ceiling
 // ```
 //
-// ## Arithmetic and operators
+// ## Operators
 //
 // | operator | meaning | notes |
 // | --- | --- | --- |
