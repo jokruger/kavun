@@ -14561,7 +14561,7 @@
         {
           "kind": "example",
           "code": "f := func(a, b) { return a + b }\ng := func(x, ...rest) { return x }\ntype_name(f)          // => \"function\"\nf(1, 2)               // => 3\nf                     // => <compiled-function:f/2>\ng                     // => <compiled-function:g/1+>\nlen                   // => <builtin-function:len/1>\nimport(\"math\").cbrt   // => <builtin-function:math.cbrt/1>\n\"ab\".upper            // => <bound-member:string.upper/0>\nf\"{f:T}\"              // => \"function\"",
-          "line": 22
+          "line": 24
         },
         {
           "kind": "text",
@@ -14570,7 +14570,7 @@
         {
           "kind": "example",
           "code": "f := func(a, b) { return a + b }\nf(1)                  // Error: wrong_num_arguments: (f) expected (a, b), got 1 argument",
-          "line": 41
+          "line": 43
         },
         {
           "kind": "text",
@@ -14579,12 +14579,12 @@
         {
           "kind": "example",
           "code": "f := func(a, b) { return a + b }\nf == f                // => true\n!f                    // => false\nf + 1                 // Error: invalid_binary_operator\nf[0]                  // Error: not_accessible\nstring(f)             // Error: conversion",
-          "line": 60
+          "line": 62
         }
       ],
       "pos": {
         "file": "core/function.go",
-        "line": 68
+        "line": 70
       },
       "members": [
         {
@@ -25407,12 +25407,12 @@
           {
             "kind": "example",
             "code": "array([1, 2])         // => [1, 2] — a NEW array: writing into it never touches the argument",
-            "line": 983
+            "line": 976
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 986
+          "line": 979
         }
       },
       {
@@ -25439,12 +25439,12 @@
           {
             "kind": "example",
             "code": "bool(0.0)             // => false — bool(x) is a numeric zero test / text parse\nbool(\"false\")         // => false — parses; distinct from is_true(\"false\"), which is true (non-empty)",
-            "line": 1257
+            "line": 1250
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1261
+          "line": 1254
         }
       },
       {
@@ -25471,12 +25471,12 @@
           {
             "kind": "example",
             "code": "byte(999)             // Error: conversion — out of the octet range",
-            "line": 1274
+            "line": 1267
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1277
+          "line": 1270
         }
       },
       {
@@ -25507,12 +25507,12 @@
           {
             "kind": "example",
             "code": "bytes(b\"ab\")          // => bytes([97, 98]) — mutable; the literal itself stays an immutable constant",
-            "line": 957
+            "line": 950
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 960
+          "line": 953
         }
       },
       {
@@ -25538,7 +25538,7 @@
           {
             "kind": "example",
             "code": "copy(x)                                      // deep mutable copy",
-            "line": 832,
+            "line": 825,
             "norun": true,
             "reason": "a signature summary"
           },
@@ -25549,7 +25549,7 @@
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 837
+          "line": 830
         }
       },
       {
@@ -25575,14 +25575,14 @@
           {
             "kind": "example",
             "code": "copy_shallow(x)                              // shallow mutable copy (array/dict/record only — elsewhere unobservable)",
-            "line": 849,
+            "line": 842,
             "norun": true,
             "reason": "a signature summary"
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 852
+          "line": 845
         }
       },
       {
@@ -25618,7 +25618,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1087
+          "line": 1080
         }
       },
       {
@@ -25645,12 +25645,12 @@
           {
             "kind": "example",
             "code": "decimal(\"bad\")        // Error: conversion — parse always raises on invalid input",
-            "line": 1239
+            "line": 1232
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1242
+          "line": 1235
         }
       },
       {
@@ -25676,7 +25676,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1020
+          "line": 1013
         }
       },
       {
@@ -25702,7 +25702,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1309
+          "line": 1302
         }
       },
       {
@@ -25732,7 +25732,7 @@
           {
             "kind": "example",
             "code": "error(\"msg\")                                 // error value with a string payload\nerror({code: 42})                            // error value with a structured payload",
-            "line": 517
+            "line": 510
           },
           {
             "kind": "text",
@@ -25741,7 +25741,7 @@
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 524
+          "line": 517
         }
       },
       {
@@ -25768,12 +25768,12 @@
           {
             "kind": "example",
             "code": "float(\"3.14\")         // => 3.14",
-            "line": 1225
+            "line": 1218
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1228
+          "line": 1221
         }
       },
       {
@@ -25809,7 +25809,7 @@
           {
             "kind": "example",
             "code": "format(x); format(template, args)            // render one value / runtime template formatting (see below)",
-            "line": 693,
+            "line": 686,
             "norun": true,
             "reason": "a signature summary"
           },
@@ -25820,7 +25820,7 @@
           {
             "kind": "example",
             "code": "format(\"hello {x} from {y}!\", {x: \"Kavun\", y: \"Kherson\"})  // => \"hello Kavun from Kherson!\"\nformat(\"hello {0} from {1}!\", [\"Kavun\", \"Kherson\"])        // => \"hello Kavun from Kherson!\"\nformat(\"pi = {x:.3f}\", {x: 3.14159})                       // => \"pi = 3.142\"\nformat(\"n = {x:{fmt}}\", {x: 42, fmt: \"05d\"})               // => \"n = 00042\"",
-            "line": 697
+            "line": 690
           },
           {
             "kind": "text",
@@ -25829,7 +25829,7 @@
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 709
+          "line": 702
         }
       },
       {
@@ -25855,7 +25855,7 @@
           {
             "kind": "example",
             "code": "freeze(x)                                    // deep copy, then deep-immutable; source untouched",
-            "line": 869,
+            "line": 862,
             "norun": true,
             "reason": "a signature summary"
           },
@@ -25866,7 +25866,7 @@
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 877
+          "line": 870
         }
       },
       {
@@ -25892,14 +25892,14 @@
           {
             "kind": "example",
             "code": "freeze_shallow(x)                            // x, header marked immutable; needs `x = freeze_shallow(x)` to stick",
-            "line": 889,
+            "line": 882,
             "norun": true,
             "reason": "a signature summary"
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 892
+          "line": 885
         }
       },
       {
@@ -25926,12 +25926,12 @@
           {
             "kind": "example",
             "code": "int(\"42\")             // => 42\nint(\"bad\")            // Error: conversion: cannot convert string to int\n\"bad\".int(0)          // => 0 — explicit fallback: the member form's trailing default",
-            "line": 1209
+            "line": 1202
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1214
+          "line": 1207
         }
       },
       {
@@ -25957,12 +25957,12 @@
           {
             "kind": "example",
             "code": "is_array([1, 2])   // => true",
-            "line": 259
+            "line": 258
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 262
+          "line": 261
         }
       },
       {
@@ -25987,7 +25987,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 218
+          "line": 217
         }
       },
       {
@@ -26012,7 +26012,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 228
+          "line": 227
         }
       },
       {
@@ -26037,7 +26037,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 248
+          "line": 247
         }
       },
       {
@@ -26063,12 +26063,12 @@
           {
             "kind": "example",
             "code": "is_callable(len)   // => true",
-            "line": 372
+            "line": 365
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 375
+          "line": 368
         }
       },
       {
@@ -26093,7 +26093,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 317
+          "line": 316
         }
       },
       {
@@ -26118,7 +26118,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 208
+          "line": 207
         }
       },
       {
@@ -26143,7 +26143,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 282
+          "line": 281
         }
       },
       {
@@ -26168,7 +26168,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 334
+          "line": 333
         }
       },
       {
@@ -26193,7 +26193,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 198
+          "line": 197
         }
       },
       {
@@ -26223,7 +26223,7 @@
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 358
+          "line": 357
         }
       },
       {
@@ -26253,7 +26253,7 @@
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 308
+          "line": 307
         }
       },
       {
@@ -26278,7 +26278,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 188
+          "line": 187
         }
       },
       {
@@ -26303,7 +26303,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 382
+          "line": 375
         }
       },
       {
@@ -26328,7 +26328,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 292
+          "line": 291
         }
       },
       {
@@ -26353,7 +26353,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 272
+          "line": 271
         }
       },
       {
@@ -26378,7 +26378,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 238
+          "line": 237
         }
       },
       {
@@ -26403,7 +26403,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 178
+          "line": 177
         }
       },
       {
@@ -26428,7 +26428,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 168
+          "line": 167
         }
       },
       {
@@ -26453,7 +26453,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 324
+          "line": 323
         }
       },
       {
@@ -26479,14 +26479,14 @@
           {
             "kind": "example",
             "code": "is_true(x)                                   // truthiness (the free spelling of x.is_true())",
-            "line": 423,
+            "line": 416,
             "norun": true,
             "reason": "a signature summary"
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 426
+          "line": 419
         }
       },
       {
@@ -26511,7 +26511,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 344
+          "line": 343
         }
       },
       {
@@ -26537,7 +26537,7 @@
           {
             "kind": "example",
             "code": "is_view(x)                                   // is x a borrowing header — a `_view` result?",
-            "line": 390,
+            "line": 383,
             "norun": true,
             "reason": "a signature summary"
           },
@@ -26548,7 +26548,7 @@
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 400
+          "line": 393
         }
       },
       {
@@ -26574,7 +26574,7 @@
           {
             "kind": "example",
             "code": "len(x)                                       // length of a collection/text/range; raises on types with no length",
-            "line": 440,
+            "line": 433,
             "norun": true,
             "reason": "a signature summary"
           },
@@ -26585,7 +26585,7 @@
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 445
+          "line": 438
         }
       },
       {
@@ -26611,7 +26611,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 486
+          "line": 479
         }
       },
       {
@@ -26638,7 +26638,7 @@
           {
             "kind": "example",
             "code": "min(a, b, ...); max(a, b, ...)               // smallest/largest ARGUMENT (see below)",
-            "line": 463,
+            "line": 456,
             "norun": true,
             "reason": "a signature summary"
           },
@@ -26649,12 +26649,12 @@
           {
             "kind": "example",
             "code": "min(3, 1, 2)           // => 1\nmin(\"banana\", \"apple\") // => \"apple\"\nmin([3, 1, 2])         // => [3, 1, 2] — ONE argument, returned unchanged; not a lookup inside it\nmin([3, 1, 2]...)      // => 1 — spread it, which always agrees with [3, 1, 2].min()\nmin()                  // Error: wrong_num_arguments — there is nothing to select",
-            "line": 469
+            "line": 462
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 476
+          "line": 469
         }
       },
       {
@@ -26684,14 +26684,14 @@
           {
             "kind": "example",
             "code": "raise(err)                                   // raise an error so a deferred recover() can catch it",
-            "line": 553,
+            "line": 546,
             "norun": true,
             "reason": "a signature summary"
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 556
+          "line": 549
         }
       },
       {
@@ -26734,7 +26734,7 @@
           {
             "kind": "example",
             "code": "range({start: 1, stop: 4})  // => range(1, 4) — rebuilds from a components record\nrange(1..4)                 // => range(1, 4) — a range answers itself: it is immutable, so it is its own copy",
-            "line": 622
+            "line": 615
           },
           {
             "kind": "text",
@@ -26743,7 +26743,7 @@
           {
             "kind": "example",
             "code": "range(0, 10)                                 // range(start, stop[, step]) — sugar: 0..10, 0..10:step",
-            "line": 627
+            "line": 620
           },
           {
             "kind": "text",
@@ -26752,12 +26752,12 @@
           {
             "kind": "example",
             "code": "range(1.0, 3)                // => range(1, 3)\nrange(\"1\", 3)                // => range(1, 3)\nrange(1.5, 3)                // Error: invalid_value\nrange({start: 1.5, stop: 4}) // Error: invalid_value\nrange(0, true)               // Error: invalid_argument_type",
-            "line": 634
+            "line": 627
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 641
+          "line": 634
         }
       },
       {
@@ -26783,7 +26783,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1032
+          "line": 1025
         }
       },
       {
@@ -26809,7 +26809,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1333
+          "line": 1326
         }
       },
       {
@@ -26831,7 +26831,7 @@
           {
             "kind": "example",
             "code": "recover()                                    // inside a deferred function, return & clear the in-flight error",
-            "line": 608
+            "line": 601
           },
           {
             "kind": "text",
@@ -26840,7 +26840,7 @@
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 613
+          "line": 606
         }
       },
       {
@@ -26869,14 +26869,14 @@
           {
             "kind": "example",
             "code": "remove(obj, \"key\")                           // returns obj without \"key\"; does not mutate obj",
-            "line": 1358,
+            "line": 1351,
             "norun": true,
             "reason": "a signature summary"
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1361
+          "line": 1354
         }
       },
       {
@@ -26905,14 +26905,14 @@
           {
             "kind": "example",
             "code": "remove_in_place(obj, \"key\")                  // mutates a record/dict in place",
-            "line": 1369,
+            "line": 1362,
             "norun": true,
             "reason": "a signature summary"
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1372
+          "line": 1365
         }
       },
       {
@@ -26941,14 +26941,14 @@
           {
             "kind": "example",
             "code": "require(cond, payload)                       // input check: undefined if cond is true, else raise kind \"requirement\"",
-            "line": 588,
+            "line": 581,
             "norun": true,
             "reason": "a signature summary"
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 591
+          "line": 584
         }
       },
       {
@@ -26979,12 +26979,12 @@
           {
             "kind": "example",
             "code": "rune(65)             // => 'A'\nrune(b'A')           // => 'A'\nrune(b'\\xe9')        // => '\\udce9' — the octet's escape, never U+00E9\nrune(b'\\xe9').byte() // => byte(233)\nrune(55296)          // Error: conversion",
-            "line": 1292
+            "line": 1285
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1299
+          "line": 1292
         }
       },
       {
@@ -27015,12 +27015,12 @@
           {
             "kind": "example",
             "code": "runes(\"abc\")          // => u\"abc\"",
-            "line": 933
+            "line": 926
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 936
+          "line": 929
         }
       },
       {
@@ -27051,12 +27051,12 @@
           {
             "kind": "example",
             "code": "string(99)            // => \"99\"\nstring(bytes([0x61, 0x80])) // => \"a\\x80\" — total: the octets as they are, exactly .string()\nstring(undefined)     // Error: conversion — absence has no textual form",
-            "line": 907
+            "line": 900
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 912
+          "line": 905
         }
       },
       {
@@ -27093,12 +27093,12 @@
           {
             "kind": "example",
             "code": "time(\"2024-01-01\")    // time value (the canonical grammar; anything else names its layout)\ntime(\"01/02/2024\", \"%d/%m/%Y\")  // time value -- the second argument is the layout",
-            "line": 1045
+            "line": 1038
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1049
+          "line": 1042
         }
       },
       {

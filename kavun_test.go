@@ -5340,6 +5340,12 @@ func TestBuiltinFunctionIs(t *testing.T) {
 	expectRun(t, `out = is_function(len)`, nil, true)                                               // builtin function
 	expectRun(t, `a := func(x) { return func() { return x } }; out = is_function(a)`, nil, true)    // function
 	expectRun(t, `a := func(x) { return func() { return x } }; out = is_function(a(5))`, nil, true) // closure
+	expectRun(t, `out = is_function("ab".upper)`, nil, true)                                        // bound member
+	expectRun(t, `out = is_function(import("math").cbrt)`, nil, true)                               // module function
+	expectRun(t, `out = is_function(f)`,
+		Opts().Symbol("f", core.NewBuiltinClosureValue("f", core.SignatureOf(0, false),
+			func(core.VM, []core.Value) (core.Value, error) { return core.Undefined, nil })).Skip2ndPass(),
+		true) // builtin closure
 
 	expectRun(t, `out = is_function(x)`,
 		Opts().Symbol("x", kavun.MustValueOf([]string{"foo", "bar"})).Skip2ndPass(),

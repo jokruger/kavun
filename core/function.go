@@ -1,5 +1,7 @@
 package core
 
+import "github.com/jokruger/kavun/core/value"
+
 // The `function` type has four kinds, each its own Go type and descriptor: builtin_function.go, builtin_closure.go,
 // compiled_function.go and bound_member.go. They share one member table, functionMethods (function_members.go).
 
@@ -66,3 +68,14 @@ package core
 // ```
 //
 //kavun:type function
+
+// IsFunctionKind reports whether t is one of the four kinds of the Kavun type `function` — the one list that
+// type_name ("function") and is_function read. A host-defined callable type is not one: it keeps its own type name,
+// and is_callable is its unifier.
+func IsFunctionKind(t uint8) bool {
+	switch t {
+	case value.CompiledFunction, value.BuiltinFunction, value.BuiltinClosure, value.BoundMember:
+		return true
+	}
+	return false
+}
