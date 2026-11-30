@@ -191,13 +191,13 @@ func fsOpenFile(vm core.VM, args []core.Value) (core.Value, error) {
 	if !ok {
 		return core.Undefined, errs.NewInvalidArgumentTypeError("fs.open_file", "first", "string(compatible)", args[0].TypeName())
 	}
-	i2, ok := args[1].AsInt()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("fs.open_file", "second", "int(compatible)", args[1].TypeName())
+	i2, err := core.IntArg("fs.open_file", "second", args[1])
+	if err != nil {
+		return core.Undefined, err
 	}
-	i3, ok := args[2].AsInt()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("fs.open_file", "third", "int(compatible)", args[2].TypeName())
+	i3, err := core.IntArg("fs.open_file", "third", args[2])
+	if err != nil {
+		return core.Undefined, err
 	}
 	res, err := os.OpenFile(s1, int(i2), os.FileMode(i3))
 	if err != nil {
@@ -270,9 +270,9 @@ func fsMkdir(vm core.VM, args []core.Value) (core.Value, error) {
 	if !ok {
 		return core.Undefined, errs.NewInvalidArgumentTypeError("fs.mkdir", "first", "string(compatible)", args[0].TypeName())
 	}
-	i2, ok := args[1].AsInt()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("fs.mkdir", "second", "int(compatible)", args[1].TypeName())
+	i2, err := core.IntArg("fs.mkdir", "second", args[1])
+	if err != nil {
+		return core.Undefined, err
 	}
 	return modkit.Done("fs.mkdir", os.Mkdir(s1, os.FileMode(i2)))
 }
@@ -287,9 +287,9 @@ func fsMkdirAll(vm core.VM, args []core.Value) (core.Value, error) {
 	if !ok {
 		return core.Undefined, errs.NewInvalidArgumentTypeError("fs.mkdir_all", "first", "string(compatible)", args[0].TypeName())
 	}
-	i2, ok := args[1].AsInt()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("fs.mkdir_all", "second", "int(compatible)", args[1].TypeName())
+	i2, err := core.IntArg("fs.mkdir_all", "second", args[1])
+	if err != nil {
+		return core.Undefined, err
 	}
 	return modkit.Done("fs.mkdir_all", os.MkdirAll(s1, os.FileMode(i2)))
 }
@@ -347,9 +347,9 @@ func fsTruncate(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	if !ok {
 		return core.Undefined, errs.NewInvalidArgumentTypeError("fs.truncate", "first", "string(compatible)", args[0].TypeName())
 	}
-	i2, ok := args[1].AsInt()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("fs.truncate", "second", "int(compatible)", args[1].TypeName())
+	i2, err := core.IntArg("fs.truncate", "second", args[1])
+	if err != nil {
+		return core.Undefined, err
 	}
 	return modkit.Done("fs.truncate", os.Truncate(s1, i2))
 }
@@ -364,9 +364,9 @@ func fsChmod(vm core.VM, args []core.Value) (core.Value, error) {
 	if !ok {
 		return core.Undefined, errs.NewInvalidArgumentTypeError("fs.chmod", "first", "string(compatible)", args[0].TypeName())
 	}
-	i2, ok := args[1].AsInt()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("fs.chmod", "second", "int(compatible)", args[1].TypeName())
+	i2, err := core.IntArg("fs.chmod", "second", args[1])
+	if err != nil {
+		return core.Undefined, err
 	}
 	return modkit.Done("fs.chmod", os.Chmod(s1, os.FileMode(i2)))
 }
@@ -381,13 +381,13 @@ func fsChown(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	if !ok {
 		return core.Undefined, errs.NewInvalidArgumentTypeError("fs.chown", "first", "string(compatible)", args[0].TypeName())
 	}
-	i2, ok := args[1].AsInt()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("fs.chown", "second", "int(compatible)", args[1].TypeName())
+	i2, err := core.IntArg("fs.chown", "second", args[1])
+	if err != nil {
+		return core.Undefined, err
 	}
-	i3, ok := args[2].AsInt()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("fs.chown", "third", "int(compatible)", args[2].TypeName())
+	i3, err := core.IntArg("fs.chown", "third", args[2])
+	if err != nil {
+		return core.Undefined, err
 	}
 	return modkit.Done("fs.chown", os.Chown(s1, int(i2), int(i3)))
 }
@@ -402,13 +402,13 @@ func fsLchown(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	if !ok {
 		return core.Undefined, errs.NewInvalidArgumentTypeError("fs.lchown", "first", "string(compatible)", args[0].TypeName())
 	}
-	i2, ok := args[1].AsInt()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("fs.lchown", "second", "int(compatible)", args[1].TypeName())
+	i2, err := core.IntArg("fs.lchown", "second", args[1])
+	if err != nil {
+		return core.Undefined, err
 	}
-	i3, ok := args[2].AsInt()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("fs.lchown", "third", "int(compatible)", args[2].TypeName())
+	i3, err := core.IntArg("fs.lchown", "third", args[2])
+	if err != nil {
+		return core.Undefined, err
 	}
 	return modkit.Done("fs.lchown", os.Lchown(s1, int(i2), int(i3)))
 }

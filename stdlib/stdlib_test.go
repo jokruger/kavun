@@ -779,10 +779,42 @@ func TestClock(t *testing.T) {
 	// since/until read t through the lossless time conversion: int/float/decimal unix seconds, date, time text
 	expect(t, `c := import("clock"); out = [c.until(0) < 0, c.until(0.5) < 0, c.until(1d) < 0, c.since(d"2000-01-01") > 0]`, ARR{true, true, true, true})
 	expect(t, `c := import("clock"); out = [c.since("2000-01-01T00:00:00Z".time()) > 0, c.since("2000-01-01T00:00:00Z") > 0, c.since(u"2000-01-01T00:00:00Z") > 0]`, ARR{true, true, true})
-	expect(t, `c := import("clock"); out = c.until("2999-01-01T00:00:00Z") > 0`, true)
+	expect(t, `c := import("clock"); out = c.until("2200-01-01T00:00:00Z") > 0`, true)
 	expect(t, `c := import("clock"); out = [c.sleep(0), c.sleep(-1)]`, ARR{core.Undefined, core.Undefined})
 	module(t, "clock").call("since", []byte("2000-01-01T00:00:00Z")).expectError()
 	expect(t, `c := import("clock"); s := c.now(); c.sleep(2.milliseconds()); out = c.since(s) >= 2.milliseconds()`, true)
+
+	// sleep's d is an int parameter (a whole float/decimal or int text reads, a fractional one raises); a distance
+	// past an int duration raises at both extremes instead of wrapping or saturating
+	expect(t, `c := import("clock"); out = [c.sleep(0.0), c.sleep(0d), c.sleep("0")]`, ARR{core.Undefined, core.Undefined, core.Undefined})
+	for _, tc := range []struct{ src, kind, msg string }{
+		{`c.sleep(1.5)`, "invalid_value", "(clock.sleep) argument first must be a whole number, got 1.5"},
+		{`c.sleep(true)`, "invalid_argument_type", "(clock.sleep) argument first expects type int, got bool"},
+		{`c.sleep(b"1")`, "invalid_argument_type", "got immutable-bytes"},
+		{`c.until(m.max_int64)`, "invalid_value", "(clock.until) the duration does not fit an int"},
+		{`c.until(m.min_int64)`, "invalid_value", "(clock.until) the duration does not fit an int"},
+		{`c.until("9999-12-31T00:00:00Z")`, "invalid_value", "(clock.until) the duration does not fit an int"},
+		{`c.since(d"0001-01-01")`, "invalid_value", "(clock.since) the duration does not fit an int"},
+		{`c.since("9999-12-31")`, "invalid_value", "(clock.since) the duration does not fit an int"},
+		{`c.since(true)`, "invalid_argument_type", "expects type time (or time text, unix seconds, or a date), got bool"},
+		{`c.since("noon")`, "invalid_argument_type", "got string: "},
+		{`c.since(float("nan"))`, "invalid_value", "(clock.since) argument first is outside the time range"},
+	} {
+		requireRaise(t, `c := import("clock"); m := import("math"); out = `+tc.src, tc.kind, tc.msg)
+	}
+	expect(t, `c := import("clock"); out = [c.until("2200-01-01") > 0, c.since("1800-01-01") > 0]`, ARR{true, true}) // inside ±292 years
+}
+
+// requireRaise runs src with every module granted and requires a RuntimeError of the kind whose message holds msg.
+func requireRaise(t *testing.T, src, kind, msg string) {
+	t.Helper()
+	c, err := compileGranted(src)
+	require.NoError(t, err, src)
+	err = c.Run(newGrantedVM())
+	var re *kavun.RuntimeError
+	require.True(t, errors.As(err, &re), "%s: expected a RuntimeError, got %T: %v", src, err, err)
+	require.Equal(t, kind, re.Kind, src)
+	require.True(t, strings.Contains(re.Message, msg), "%s: %q lacks %q", src, re.Message, msg)
 }
 
 // TestRetiredModuleFunctions pins the module-surface deletions: the text module is gone entirely —
@@ -924,6 +956,26 @@ out = [is_error(e), e.kind()]`, ARR{true, "invalid_value"})
 	expect(t, `m := import("math"); out = [m.nan().is_nan(), m.inf(1).is_inf(), m.inf(1) > 0, m.inf(-1).is_inf(), m.inf(-1) < 0]`,
 		ARR{true, true, true, true, true})
 
+	// the arguments are parameters (docs/stdlib.md § The parameter decides the role): a float parameter takes a
+	// float, an exact int, a byte or float text, never a decimal; an int parameter a whole number or int text
+	expect(t, `m := import("math"); out = [m.hypot("3", u"4"), m.hypot(b'\x03', 4), m.cbrt(1 << 53) > 0, m.ldexp(1.0, 2.0), m.ldexp("1", "3"), m.pow10(2d), m.jn(0.0, 0)]`,
+		ARR{5.0, 5.0, true, 4.0, 8.0, 100.0, 1.0})
+	for _, tc := range []struct{ src, kind, msg string }{
+		{`m.sin(1.5d)`, "invalid_argument_type", "(math.sin) argument first expects type float or int, got decimal"},
+		{`m.sin((1 << 53) + 1)`, "invalid_value", "(math.sin) argument first is not exactly representable as a float, got 9007199254740993"},
+		{`m.sin("inf")`, "invalid_value", `(math.sin) argument first must be a finite number, got "inf"`},
+		{`m.sin("x")`, "invalid_argument_type", "the text does not read as a float"},
+		{`m.sin(true)`, "invalid_argument_type", "got bool"},
+		{`m.sin(time(0))`, "invalid_argument_type", "got time"},
+		{`m.ldexp(1.0, 2.9)`, "invalid_value", "(math.ldexp) argument second must be a whole number, got 2.9"},
+		{`m.pow10(true)`, "invalid_argument_type", "(math.pow10) argument first expects type int, got bool"},
+		{`m.inf(0.5)`, "invalid_value", "must be a whole number"},
+		{`m.jn(1.5, 1.0)`, "invalid_value", "must be a whole number"},
+		{`m.atan2(1.0, 1d)`, "invalid_argument_type", "argument second expects type float or int, got decimal"},
+	} {
+		requireRaise(t, `m := import("math"); out = `+tc.src, tc.kind, tc.msg)
+	}
+
 	// jn/yn bound their order (the cost grows with |n|): the ceiling itself works, past it raises, min_int64 included
 	expect(t, `m := import("math"); out = [m.jn(65536, 1.0), m.jn(-65536, 1.0), m.yn(65536, 1e300) > -1, m.jn(0, 0.0)]`,
 		ARR{0.0, 0.0, true, 1.0})
@@ -982,8 +1034,11 @@ func TestIO(t *testing.T) {
 	_, c, err = run(`io := import("io"); out = [io.read_line(), io.read(2), io.read(0), io.read(), io.read(), io.read(3)]`, "head\nżółw\nmore")
 	require.NoError(t, err)
 	require.Equal(t, `["head", "żó", "", "łw\nmore", "", ""]`, get(c))
-	_, _, err = run(`import("io").read(2.0)`, "ab") // a count is an int
-	requireKind(err, "invalid_argument_type")
+	_, _, err = run(`import("io").read(2.5)`, "ab") // a count is an int parameter: a fractional one raises
+	requireKind(err, "invalid_value")
+	_, c, err = run(`io := import("io"); out = io.read(2.0)`, "ab") // … and a whole one reads
+	require.NoError(t, err)
+	require.Equal(t, `"ab"`, get(c))
 	_, c, err = run(`io := import("io"); out = [io.read(2).bytes(), io.read(1).bytes(), io.read(1000000000000)]`, "a\xffb")
 	require.NoError(t, err) // an undecodable octet is one symbol and comes through as itself; a huge n is only a bound
 	require.Equal(t, `[bytes([97, 255]), bytes([98]), ""]`, get(c))
@@ -1171,7 +1226,8 @@ out = [b, a == b, a.sort() == [1, 2, 3, 4, 5]]`, []any{[]any{3, 5, 4, 1, 2}, tru
 
 	for _, c := range []struct{ src, msg string }{
 		{`import("rand").generator()`, "wrong_num_arguments"},
-		{`import("rand").generator(1.5)`, "argument first expects type int, got float"},
+		{`import("rand").generator(1.5)`, "argument first must be a whole number, got 1.5"},
+		{`import("rand").generator(true)`, "argument first expects type int, got bool"},
 		{`import("rand").generator(1).draw_int(5, 5)`, "(rand.generator.draw_int) the range [5, 5) is empty"},
 		{`import("rand").generator(1).draw_int(0)`, "(rand.generator.draw_int) the range [0, 0) is empty"},
 		{`import("rand").generator(1).draw_float(1, 1)`, "(rand.generator.draw_float) the range"},

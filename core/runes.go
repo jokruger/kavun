@@ -162,11 +162,14 @@ func NewRunesValue(r []rune, immutable bool) Value {
 //
 // ## Indexing and slicing
 //
-// All positions are symbol positions. Negative indices count from the end; slices clamp; three-part slices
-// take a step:
+// All positions are symbol positions, each an int position read as an int parameter reads it (`int`, `byte`, whole
+// `float`/`decimal`, int text; a fractional number raises `invalid_value`, another type `invalid_index_type`).
+// Negative indices count from the end; slices clamp; three-part slices take a step:
 //
 // ```go
 // u"abc"[-1]          // => 'c'
+// u"abc"["1"]         // => 'b'
+// u"abc"[1.5]         // Error: invalid_value
 // u"abcdef"[1:5:2]    // => u"bd"
 // u"abc"[::-1]        // => u"cba"
 // ```
@@ -180,7 +183,7 @@ func NewRunesValue(r []rune, immutable bool) Value {
 // | --- | --- |
 // | `+` | concatenation; the **receiver** (left operand) decides the result type; the operand's symbols stay apart from the receiver's, escapes included |
 // | `-` | removes **every** occurrence of the right operand (leftmost, non-overlapping), symbol by symbol as `remove` does; acceptance equals `+`'s |
-// | `*` | exactly `repeat(n)`: the right operand is a **count**, not content. No reflected direction — `n * u` raises |
+// | `*` | `repeat(n)`: the right operand is a **count**, not content — the count is read exactly as `repeat` reads it (an `int`, a `byte`, a whole `float`/`decimal`, int text; a fractional or negative count raises `invalid_value`), any other operand type, or text that does not read as an int, raises `invalid_binary_operator`. No reflected direction — `n * u` raises |
 // | `==` `!=` `<` `<=` `>` `>=` | content-based, symbol by symbol — compares across `string`/`runes`/`bytes` by text content |
 // | `in` | membership: `x in r` uses `contains`' value readings (element or run); raises on an unacceptable operand — never a silent `false` |
 //
@@ -194,7 +197,7 @@ func NewRunesValue(r []rune, immutable bool) Value {
 // | `byte` | one symbol: ASCII as itself, a higher octet as its [escape](kavun:type/string#undecodable-octets) — as `bytes([b])` decodes |
 // | `int` | **raises** — arithmetic keeps the numeric reading of `+`/`-`; the member forms (`push`, `append`) take an int |
 // | `bool` / `float` / `decimal` | raises — ambiguous as text |
-// | `int` (`*` only) | a repeat **count** — `u * n` is exactly `u.repeat(n)`; there is no reflected `n * u` |
+// | `int` / `byte` / whole `float` or `decimal` / int text (`*` only) | a repeat **count**, read as `u.repeat(n)` reads it, with its results and its `invalid_value` for a bad count (text that does not read as an int raises `invalid_binary_operator`); there is no reflected `n * u` |
 // | `array` / `range` / `dict` / callables | raises — the text types accept only text content. `u"ab" + [1, 2]` → `[u"ab", 1, 2]` is not an exception to that: `runes` declines and the array answers `+` by prepending it (see [array](kavun:type/array)) |
 //
 // ```go
@@ -618,7 +621,7 @@ func runesTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Va
 	// number is that sequence n times over. There is no reflected direction: `seq * n` reads as "apply n to
 	// the sequence", `n * seq` has no such reading
 	if op == tokens.Mul {
-		n, isCount, err := SeqRepeatOperand(other)
+		n, isCount, err := SeqRepeatOperand(v, other)
 		if err != nil {
 			return Undefined, err
 		}
@@ -1198,7 +1201,7 @@ func runesPadded(name string, v Value, args []Value, start bool) ([]rune, error)
 	if len(args) > 2 {
 		return nil, ErrArgCount
 	}
-	n, err := parseIntArg(name, "first", args[0])
+	n, err := IntArg(name, "first", args[0])
 	if err != nil {
 		return nil, err
 	}

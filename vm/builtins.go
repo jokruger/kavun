@@ -627,6 +627,17 @@ func builtinRecover(vm core.VM, args []core.Value) (core.Value, error) {
 // range(0, 10)                                 // range(start, stop[, step]) — sugar: 0..10, 0..10:step
 // ```
 //
+// `start`, `stop` and `step`, and the fields of a components record, are int parameters: an `int`, a `byte`, a
+// whole `float` or `decimal`, int text.
+//
+// ```go
+// range(1.0, 3)                // => range(1, 3)
+// range("1", 3)                // => range(1, 3)
+// range(1.5, 3)                // Error: invalid_value
+// range({start: 1.5, stop: 4}) // Error: invalid_value
+// range(0, true)               // Error: invalid_argument_type
+// ```
+//
 //kavun:builtin range slot=30 pure () | (x) | (start, stop[, step]) -> range
 func builtinRange(vm core.VM, args []core.Value) (core.Value, error) {
 	numArgs := len(args)
@@ -655,21 +666,21 @@ func builtinRange(vm core.VM, args []core.Value) (core.Value, error) {
 		return core.Undefined, core.ErrArgCount
 	}
 
-	start, ok := args[0].AsInt()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("range", "start", "int", args[0].TypeName())
+	start, err := core.IntArg("range", "start", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 
-	stop, ok := args[1].AsInt()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("range", "stop", "int", args[1].TypeName())
+	stop, err := core.IntArg("range", "stop", args[1])
+	if err != nil {
+		return core.Undefined, err
 	}
 
 	step := int64(1)
 	if numArgs == 3 {
-		step, ok = args[2].AsInt()
-		if !ok {
-			return core.Undefined, errs.NewInvalidArgumentTypeError("range", "step", "int", args[2].TypeName())
+		step, err = core.IntArg("range", "step", args[2])
+		if err != nil {
+			return core.Undefined, err
 		}
 	}
 

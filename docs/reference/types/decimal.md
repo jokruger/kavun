@@ -508,9 +508,15 @@ Answer the minimal equal representation, trailing zeros dropped.
 
 Clamp the value into `[lo, hi]`.
 
+`lo` and `hi` are decimal parameters: a `decimal`, an `int`, a `byte` or decimal text; a `float` raises (write
+`x.decimal()`).
+
 ```go
 (3d).clamp(0, 2.00d)             // => 2.00d — numeric comparison; the answer keeps its own scale
 (1.5d).clamp(0, 2.00d)           // => 1.5d
+(10d).clamp(1, "5")              // => 5d — decimal text reads as "5".decimal() reads it
+(0d).clamp(b'\x01', 5)           // => 1d
+(1d).clamp(0, 5.0)               // Error: invalid_argument_type
 (1d).clamp(2, 0)                 // Error: invalid_value: (clamp) lower bound 2 is above upper bound 0
 ```
 

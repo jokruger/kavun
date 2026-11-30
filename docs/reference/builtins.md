@@ -545,6 +545,17 @@ range(1..4)                 // => range(1, 4) — a range answers itself: it is 
 range(0, 10)                                 // range(start, stop[, step]) — sugar: 0..10, 0..10:step
 ```
 
+`start`, `stop` and `step`, and the fields of a components record, are int parameters: an `int`, a `byte`, a
+whole `float` or `decimal`, int text.
+
+```go
+range(1.0, 3)                // => range(1, 3)
+range("1", 3)                // => range(1, 3)
+range(1.5, 3)                // Error: invalid_value
+range({start: 1.5, stop: 4}) // Error: invalid_value
+range(0, true)               // Error: invalid_argument_type
+```
+
 <a id="record"></a>
 ### `record([x]) -> record`
 

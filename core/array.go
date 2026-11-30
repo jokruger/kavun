@@ -122,10 +122,18 @@ func NewArrayValue(arr []Value, immutable bool) Value {
 // a[1:3]           // => [20, 30]
 // a[::-1]          // => [50, 40, 30, 20, 10] — three-part slice with negative step
 // a[7]             // Error: index_out_of_bounds: (index access) 7 out of range [0, 5]
+// a[1.0]           // => 20 — a whole number is a position
+// a["1":3]         // => [20, 30] — so is int text
+// a[1.5]           // Error: invalid_value — never truncated
+// a[true]          // Error: invalid_index_type
+// a[undefined:2]   // => [10, 20] — an undefined bound is an omitted one
 // ```
 //
-// Slice bounds clamp; single-element access raises out of range. Index assignment (`a[0] = 99`) mutates in place
-// and raises on an immutable array.
+// An index, a slice bound and a step are int positions, read as an int parameter reads its argument — an `int`, a
+// `byte`, a whole `float` or `decimal`, int text — so `a[i:j]` reads its bounds exactly as `a.slice(i, j)` does; a
+// fractional number raises `invalid_value`, and a type an int parameter refuses raises `invalid_index_type`. Slice
+// bounds clamp; single-element access raises out of range. Index assignment (`a[0] = 99`) reads its index the same
+// way, mutates in place and raises on an immutable array.
 //
 // ## Operators
 //
@@ -133,7 +141,7 @@ func NewArrayValue(arr []Value, immutable bool) Value {
 // | --- | --- |
 // | `a + x` | exactly `append(x)`: an `array` operand spreads its elements in as a run; **every other value** is appended as one element; `undefined` propagates (`a + undefined` → `undefined`); an `error` operand raises |
 // | `x + a` | exactly `prepend(x)` — the mirror, for a left operand that has no reading of its own for an array |
-// | `a * n` | exactly `repeat(n)`: the right operand is a **count**, not an element. No reflected direction — `n * a` raises |
+// | `a * n` | `repeat(n)`: the right operand is a **count**, not an element — the count is read exactly as `repeat` reads it (an `int`, a `byte`, a whole `float`/`decimal`, int text; a fractional or negative count raises `invalid_value`), any other operand type, or text that does not read as an int, raises `invalid_binary_operator`. No reflected direction — `n * a` raises |
 // | `a - x` | exactly `remove(x)`: an `array` operand removes every occurrence of that contiguous run — never set difference; every other value removes every equal element; `undefined` propagates |
 // | `x in a` | the value readings of `contains`: element or run; a callable operand raises — an operator operand is always a value |
 // | `==` / `!=` | deep equality, element by element, through any nesting |
@@ -181,9 +189,11 @@ func NewArrayValue(arr []Value, immutable bool) Value {
 // [1, 2] * 3               // => [1, 2, 1, 2, 1, 2]
 // [1, 2] * 0               // => []
 // [1, 2] * 2.0             // => [1, 2, 1, 2] — a lossless numeric is a count
-// [1, 2] * 2.5             // Error: invalid_value: (*) argument right operand must be a whole number
+// [1, 2] * "2"             // => [1, 2, 1, 2] — int text too, as repeat("2") reads it
+// [1, 2] * 2.5             // Error: invalid_value: (*) the count must be a whole number
 // [1, 2] * -1              // Error: invalid_value: (*) repeat count must be non-negative
-// [1, 2] * [3]             // Error: invalid_binary_operator: array * array — only a number is a count
+// [1, 2] * [3]             // Error: invalid_binary_operator: array * array — not a count
+// [1, 2] * "x"             // Error: invalid_binary_operator: array * string: the text does not read as an int
 // 3 * [1, 2]               // Error: invalid_binary_operator: int * array
 // ```
 //
@@ -562,7 +572,7 @@ func arrayTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Va
 		// exactly repeat's reading: the right operand is a COUNT, not an element — a sequence
 		// times a number is that sequence n times over. There is no reflected direction:
 		// `seq * n` reads as "apply n to the sequence", `n * seq` has no such reading
-		if n, isCount, err := SeqRepeatOperand(other); isCount {
+		if n, isCount, err := SeqRepeatOperand(v, other); isCount {
 			if err != nil {
 				return Undefined, err
 			}
@@ -1120,7 +1130,7 @@ func arrayPadded(name string, v Value, args []Value, start bool) ([]Value, error
 	if len(args) > 2 {
 		return nil, ErrArgCount
 	}
-	n, err := parseIntArg(name, "first", args[0])
+	n, err := IntArg(name, "first", args[0])
 	if err != nil {
 		return nil, err
 	}

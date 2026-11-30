@@ -106,7 +106,7 @@ func datedRatesAt(_ core.VM, v core.Value, id member.ID, args []core.Value) (cor
 	if len(args) > 2 {
 		return core.Undefined, core.ErrArgCount
 	}
-	on, err := dateArg(name, "on", args[0])
+	on, err := core.DateArg(name, "on", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -114,7 +114,7 @@ func datedRatesAt(_ core.VM, v core.Value, id member.ID, args []core.Value) (cor
 		d, err := t.At(on)
 		return decimal(name, d, err)
 	}
-	fallback, err := core.DecimalOperandArg(name, "fallback", args[1])
+	fallback, err := core.DecimalArg(name, "fallback", args[1])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -132,11 +132,11 @@ func datedRatesApply(_ core.VM, v core.Value, id member.ID, args []core.Value) (
 	if len(args) > 5 {
 		return core.Undefined, core.ErrArgCount
 	}
-	amount, err := core.DecimalOperandArg(name, "amount", args[0])
+	amount, err := core.DecimalArg(name, "amount", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
-	on, err := dateArg(name, "on", args[1])
+	on, err := core.DateArg(name, "on", args[1])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -148,7 +148,7 @@ func datedRatesApply(_ core.VM, v core.Value, id member.ID, args []core.Value) (
 		d, err := t.Apply(amount, on, out)
 		return decimal(name, d, err)
 	}
-	fallback, err := core.DecimalOperandArg(name, "fallback", args[2])
+	fallback, err := core.DecimalArg(name, "fallback", args[2])
 	if err != nil {
 		return core.Undefined, err
 	}

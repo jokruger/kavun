@@ -441,7 +441,7 @@ func stringPadded(name string, v Value, args []Value, start bool) (Value, error)
 	if len(args) > 2 {
 		return Undefined, ErrArgCount
 	}
-	n, err := parseIntArg(name, "first", args[0])
+	n, err := IntArg(name, "first", args[0])
 	if err != nil {
 		return Undefined, err
 	}

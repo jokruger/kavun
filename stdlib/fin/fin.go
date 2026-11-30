@@ -20,8 +20,9 @@ import (
 // The fin module binds github.com/jokruger/fin128: deterministic financial arithmetic over dec128, with every
 // rounding stated. The argument rules are the module's contract, shared by every function:
 //
-//   - money, rates and factors are decimal or int — a float raises (determinism is the product);
-//   - counts (n, period, life, m) are int;
+//   - money, rates and factors are decimal parameters (core.DecimalArg: decimal, int or decimal text) — a float
+//     raises (determinism is the product);
+//   - counts (n, period, life, m) are int parameters (core.IntArg: an int, a whole float/decimal, or int text);
 //   - enum arguments are exact canonical names: timing "arrears" | "advance", frequency "annual" … "daily";
 //   - every quantizing function ENDS with (scale, mode), read by decimal's own parser;
 //   - an optional solver spec — a record/dict over {lo, hi, tolerance, max_iter}, laid over the frozen
@@ -42,9 +43,12 @@ import (
 //
 // **The argument contract**, shared by every function:
 //
-// - Money, rates and factors are `decimal` or `int`. A `float` **raises** (`argument rate expects type decimal or
-// int, got float`) — binary floating point cannot spell most decimal rates, and an approximate rate is a wrong
-// posting. Counts (`n`, `period`, `life`, `m`, `num`, `den`) are `int`.
+// - Money, rates and factors are `decimal` parameters: a `decimal`, an `int` or decimal text (`"0.005"`, read as
+// `x.decimal()` reads it, scale kept). A `float` **raises** (`argument rate expects type decimal or int, got
+// float`) — binary floating point cannot spell most decimal rates, and an approximate rate is a wrong posting.
+// Counts (`n`, `period`, `life`, `m`, `num`, `den`) are `int` parameters: an `int`, a whole `float` or `decimal`
+// (`12.0`), or int text; a fractional count raises `invalid_value`. See [the parameter decides the
+// role](kavun:doc/stdlib#the-parameter-decides-the-role).
 // - Dates (`start`, `end`, `on`, a flow's `date`, a band's `from`) are a `date`, date text (`string` or `runes`,
 // `YYYY-MM-DD`) or an `int` of epoch days — each read as `x.date()` reads it. A `time` **raises**: its date drops
 // the time of day and depends on the zone, so write `t.date()` or `t.date_in(zone)`.
@@ -54,6 +58,10 @@ import (
 // fin.days_between("2026-01-01", d"2026-03-01", "ACT/360")         // => 59
 // fin.days_between(d"2026-01-01".int(), d"2026-03-01", "ACT/360")  // => 59
 // fin.days_between(time("2026-01-01T00:00:00Z"), d"2026-03-01", "ACT/360")  // Error: invalid_argument_type
+// fin.payment("0.005", "60", "25000", 0, "arrears", 2, "half_even") // => -483.32d — decimal and int text
+// fin.payment(0.005d, 60.0, 25000, 0, "arrears", 2, "half_even")    // => -483.32d — a whole count
+// fin.payment(0.005d, 60.5, 25000, 0, "arrears", 2, "half_even")    // Error: invalid_value
+// fin.payment(0.005, 60, 25000, 0, "arrears", 2, "half_even")       // Error: invalid_argument_type
 // ```
 //
 // - Every quantizing function **ends with `(scale, mode)`**, read exactly as `decimal`'s `*_round` members read
@@ -133,7 +141,7 @@ import (
 // ```
 //
 // Each flow is a record or dict with exactly `date` (a date parameter: `date`, date text or epoch days) and
-// `amount` (`decimal|int`).
+// `amount` (`decimal`, `int` or decimal text).
 //
 // Not yet available: conventions outside the named set (a custom year length, a host-defined name table, a
 // script-defined convention) — a stated fraction, `fin.year_fraction(n, d)`, covers the functions that take `f`.
@@ -184,7 +192,7 @@ import (
 // | `fin.dated_charges` | `"2024-01-01:25.00, 2025-01-01:30.00"` | `{from: date, amount}` — `from` read as a date parameter |
 //
 // A rate is written as a rate, never a percent (`0.007` is 0.7%), and the digits are kept as written (`"0:0.50"`
-// stays `"0:0.50"`). Values are `decimal|int` — a `float` raises. Every ordering and anchoring rule (ascending
+// stays `"0:0.50"`). Values are `decimal`, `int` or decimal text — a `float` raises. Every ordering and anchoring rule (ascending
 // bands, the first tiered band at 0, `max` not below `min`) is fin128's, and raises the same way from text or
 // records. The empty text raises: a table always has a band.
 //
@@ -250,7 +258,7 @@ func (a *finArgs) dec(i int, pos string) dec128.Dec128 {
 	if a.err != nil {
 		return dec128.Dec128{}
 	}
-	d, err := core.DecimalOperandArg("fin."+a.name, pos, a.args[i])
+	d, err := core.DecimalArg("fin."+a.name, pos, a.args[i])
 	a.err = err
 	return d
 }
@@ -259,12 +267,9 @@ func (a *finArgs) int(i int, pos string) int64 {
 	if a.err != nil {
 		return 0
 	}
-	v := a.args[i]
-	if v.Type != value.Int {
-		a.err = errs.NewInvalidArgumentTypeError("fin."+a.name, pos, "int", v.TypeName())
-		return 0
-	}
-	return int64(v.Data)
+	n, err := core.IntArg("fin."+a.name, pos, a.args[i])
+	a.err = err
+	return n
 }
 
 func (a *finArgs) int32(i int, pos string) int32 {
@@ -322,12 +327,12 @@ func (a *finArgs) fraction(i int, pos string) daycount.Fraction {
 	return YearFractionOf(v)
 }
 
-// date reads a date argument (dateArg: a date, date text or epoch days).
+// date reads a date argument (core.DateArg: a date, date text or epoch days).
 func (a *finArgs) date(i int, pos string) civil.Date {
 	if a.err != nil {
 		return civil.Date{}
 	}
-	d, err := dateArg("fin."+a.name, pos, a.args[i])
+	d, err := core.DateArg("fin."+a.name, pos, a.args[i])
 	a.err = err
 	return d
 }
@@ -355,7 +360,7 @@ func (a *finArgs) rounding(i int) fin128.Rounding {
 	return fin128.NewRounding(scale, mode)
 }
 
-// flows reads an array of decimal|int cashflows.
+// flows reads an array of cashflows, each read by core.DecimalArg.
 func (a *finArgs) flows(i int, pos string) []dec128.Dec128 {
 	if a.err != nil {
 		return nil
@@ -368,7 +373,7 @@ func (a *finArgs) flows(i int, pos string) []dec128.Dec128 {
 	elems := (*core.Array)(v.Ptr).Elements
 	out := make([]dec128.Dec128, len(elems))
 	for k, e := range elems {
-		d, err := core.DecimalOperandArg("fin."+a.name, fmt.Sprintf("%s[%d]", pos, k), e)
+		d, err := core.DecimalArg("fin."+a.name, fmt.Sprintf("%s[%d]", pos, k), e)
 		if err != nil {
 			a.err = err
 			return nil
@@ -402,7 +407,7 @@ func (a *finArgs) solver(i int, hasSpec bool) fin128.SolverSpec {
 		e := m[k]
 		switch k {
 		case "lo", "hi":
-			d, err := core.DecimalOperandArg(ctx, "solver."+k, e)
+			d, err := core.DecimalArg(ctx, "solver."+k, e)
 			if err != nil {
 				a.err = err
 				return s
@@ -413,14 +418,15 @@ func (a *finArgs) solver(i int, hasSpec bool) fin128.SolverSpec {
 				s.Hi = d
 			}
 		case "tolerance", "max_iter":
-			if e.Type != value.Int {
-				a.err = errs.NewInvalidArgumentTypeError(ctx, "solver."+k, "int", e.TypeName())
+			n, err := core.IntArg(ctx, "solver."+k, e)
+			if err != nil {
+				a.err = err
 				return s
 			}
 			if k == "tolerance" {
-				s.Tolerance = int64(e.Data)
+				s.Tolerance = n
 			} else {
-				s.MaxIter = int(int64(e.Data))
+				s.MaxIter = int(n)
 			}
 		default:
 			a.err = errs.NewInvalidValueError(fmt.Sprintf("(%s) unknown solver key %q, expected: lo, hi, tolerance, max_iter", ctx, k))
@@ -759,7 +765,7 @@ func finPrincipalPart(_ core.VM, args []core.Value) (core.Value, error) {
 
 // Answer the net present value of the cashflows `cf`, `cf[0]` at t = 0 and not discounted.
 //
-// `cf` is an array of `decimal|int`, one per period.
+// `cf` is an array of `decimal`, `int` or decimal text, one per period.
 //
 // ```go
 // fin := import("fin")
@@ -1139,12 +1145,12 @@ func (a *finArgs) cashflows(i int, pos string) []fin128.Cashflow {
 			a.err = errs.NewInvalidValueError(fmt.Sprintf("(%s) %s: a cashflow needs both date and amount", ctx, at))
 			return nil
 		}
-		d, err := dateArg(ctx, at+".date", dv)
+		d, err := core.DateArg(ctx, at+".date", dv)
 		if err != nil {
 			a.err = err
 			return nil
 		}
-		amount, err := core.DecimalOperandArg(ctx, at+".amount", av)
+		amount, err := core.DecimalArg(ctx, at+".amount", av)
 		if err != nil {
 			a.err = err
 			return nil
@@ -1327,7 +1333,11 @@ func (c *finCallback) eval(x dec128.Dec128) dec128.Dec128 {
 		c.err = err
 		return c.nan
 	}
-	d, err := core.DecimalOperandArg(c.ctx, "f's result", r)
+	if r.Type != value.Decimal && r.Type != value.Int { // a result is a value, not a parameter: no text reading
+		c.err = errs.NewInvalidArgumentTypeError(c.ctx, "f's result", "decimal or int", r.TypeName())
+		return c.nan
+	}
+	d, err := core.DecimalArg(c.ctx, "f's result", r)
 	if err != nil {
 		c.err = err
 		return c.nan

@@ -698,9 +698,9 @@ func arrayFlatten(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	}
 	depth := 1
 	if len(args) == 1 {
-		d, ok := args[0].AsInt()
-		if !ok {
-			return Undefined, errs.NewInvalidArgumentTypeError(name, "first", "int", args[0].TypeName())
+		d, err := IntArg(name, "first", args[0])
+		if err != nil {
+			return Undefined, err
 		}
 		if d < 0 {
 			depth = -1

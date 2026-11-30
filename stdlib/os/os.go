@@ -71,9 +71,9 @@ func osArgs(vm core.VM, args []core.Value) (core.Value, error) {
 //
 //kavun:fn exit slot=1 impure (code) -> undefined
 func osExit(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	i1, ok := args[0].AsInt()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("os.exit", "first", "int(compatible)", args[0].TypeName())
+	i1, err := core.IntArg("os.exit", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	os.Exit(int(i1))
 	return core.Undefined, nil

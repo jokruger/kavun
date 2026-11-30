@@ -314,11 +314,7 @@ func TimeFromComponents(m map[string]Value) (time.Time, error) {
 		if !ok {
 			return dflt, nil
 		}
-		i, ok := v.AsInt()
-		if !ok || v.Type == value.Float || v.Type == value.Decimal {
-			return 0, errs.NewInvalidArgumentTypeError("time", key, "int", v.TypeName())
-		}
-		return i, nil
+		return IntArg("time", key, v)
 	}
 	// sorted so that a components map with SEVERAL unknown keys always names the same one: the error text
 	// is part of the observable behaviour, and map order must not leak into it

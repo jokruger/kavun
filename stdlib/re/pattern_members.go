@@ -123,9 +123,9 @@ func patternFind(_ core.VM, v core.Value, id member.ID, args []core.Value) (core
 	}
 	count := 1
 	if len(args) == 2 {
-		n, ok := args[1].AsInt()
-		if !ok {
-			return core.Undefined, errs.NewInvalidArgumentTypeError(patternContext(id), "second", "int(compatible)", args[1].TypeName())
+		n, err := core.IntArg(patternContext(id), "second", args[1])
+		if err != nil {
+			return core.Undefined, err
 		}
 		count = int(max(min(n, 1<<31), -1))
 	}
@@ -186,9 +186,9 @@ func patternSplit(_ core.VM, v core.Value, id member.ID, args []core.Value) (cor
 	}
 	count := -1
 	if len(args) == 2 {
-		n, ok := args[1].AsInt()
-		if !ok {
-			return core.Undefined, errs.NewInvalidArgumentTypeError(patternContext(id), "second", "int(compatible)", args[1].TypeName())
+		n, err := core.IntArg(patternContext(id), "second", args[1])
+		if err != nil {
+			return core.Undefined, err
 		}
 		count = int(max(min(n, 1<<31), -1))
 	}

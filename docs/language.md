@@ -512,8 +512,9 @@ included, is one element), `-` takes remove's. An `array` on the **right** of `+
 operand with no reading of its own hands the operation over, so `3 + [1, 2]` is `[3, 1, 2]`. Only `+` has
 that mirror, because only the add side has a front member. `*` is `repeat`'s operator form on the four
 buildable sequences (`array`/`string`/`runes`/`bytes`) — `x * n` is `x.repeat(n)`, the right operand being a
-**count**, not an element; there is no reflected `n * x`, and element-wise arithmetic is reserved for a
-future dotted family (`.+ .- .* ./`).
+**count**, not an element, read exactly as `repeat` reads it (`"ab" * "2"` is `"abab"`, `"ab" * 2.5` raises
+`invalid_value`; a type that is no count, or text that does not read as an int, raises `invalid_binary_operator`); there is no reflected `n * x`, and element-wise arithmetic is reserved for a future dotted family
+(`.+ .- .* ./`).
 `undefined` propagates through every operator; an `error` operand raises. Use `.string()`, an f-string
 (`f"value: {42}"`), or `print()`/`format()` to convert explicitly. See
 [Type Reference](types.md) for the full cross-type operator map and
@@ -521,15 +522,26 @@ future dotted family (`.+ .- .* ./`).
 
 Indexing works on strings, runes, arrays, bytes, and ranges. Slicing works on strings, runes, arrays, and bytes.
 Single-element indexing supports negative indices: `[-1]` is the last element, `[-2]` the second from the end, and
-so on. Out-of-bounds index access raises `index out of bounds`. Two-part slices follow the same rules: negative bounds
+so on. Out-of-bounds index access raises `index_out_of_bounds`, naming the index as written (`[1, 2][-5]` reports
+`-5`, not the counted-from-the-end position). Two-part slices follow the same rules: negative bounds
 count from the end, omitted bounds default to the natural edge, oversized bounds clamp silently, and an inverted slice
 returns an empty result. Arrays, strings, runes, and bytes also support three-part slices `start:end:step`: `step` is
-optional, can be negative, and cannot be zero.
+optional, can be negative, and cannot be zero; an explicit `undefined` step is an omitted one (`a[::undefined]` is
+`a[:]`).
+
+An index, a slice bound and a step are int positions, read the way an int parameter reads its argument (see
+[stdlib.md § The parameter decides the role](stdlib.md#the-parameter-decides-the-role)): an `int`, a `byte`, a whole
+`float` or `decimal`, int text. A fractional number raises `invalid_value` — never a truncation — and any other type
+(`bool`, `rune`, `time`, text that is not an int, …) raises `invalid_index_type` — an operator never raises
+`invalid_argument_type`, and its messages name the position (`(index access) index must be a whole number, got
+1.5`), never an argument. An omitted bound, or an explicit
+`undefined` one, is the natural edge. Assignment `a[i] = x` reads `i` the same way.
 
 ```go
 a = [1, 2, 3, 4, 5]
 a[-1]      // 5
-a[10]      // runtime error: index out of bounds
+a[10]      // runtime error: index_out_of_bounds: (index access) 10 out of range [0, 5]
+a[-7]      // runtime error: index_out_of_bounds: (index access) -7 out of range [0, 5]
 a[-1:]     // [5]
 a[:100]    // [1,2,3,4,5]
 a[:-1]     // [1,2,3,4]
@@ -537,6 +549,11 @@ a[-3:-1]   // [3,4]
 a[3:1]     // []
 a[1:5:2]   // [2,4]
 a[::-1]    // [5,4,3,2,1]
+a[::undefined] // [1,2,3,4,5] — an undefined step is omitted
+a[1.0]     // 2 — a whole number is a position
+a["1"]     // 2 — so is int text
+a[1.5]     // runtime error: invalid_value (never truncated)
+a[true]    // runtime error: invalid_index_type
 ```
 
 ### Range literals

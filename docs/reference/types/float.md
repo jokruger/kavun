@@ -541,6 +541,10 @@ Raise the value to `exponent`.
 ```go
 2.0.pow(10)               // => 1024.0 — the exponent may be an int or a float
 2.0.pow(0.5)              // => 1.4142135623730951
+2.0.pow("3")              // => 8.0 — float text reads as "3".float() reads it
+2.0.pow(1d)               // Error: invalid_argument_type — a decimal is not exactly a float: write x.float()
+2.0.pow(1 << 60)          // Error: invalid_value — an int past 2^53 is not exactly a float
+2.0.pow("inf")            // Error: invalid_value
 0.0.pow(-1)               // Error: division_by_zero: division by zero
 ```
 

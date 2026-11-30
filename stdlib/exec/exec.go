@@ -138,9 +138,9 @@ func execGetProcess(vm core.VM, args []core.Value) (core.Value, error) {
 	if len(args) > 2 {
 		return core.Undefined, core.ErrArgCount
 	}
-	i1, ok := args[0].AsInt()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("exec.get_process", "first", "int(compatible)", args[0].TypeName())
+	i1, err := core.IntArg("exec.get_process", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	if i1 <= 0 || i1 > math.MaxInt32 {
 		return core.Undefined, errs.NewInvalidValueError(fmt.Sprintf("(exec.get_process) pid must be between 1 and %d, got %d", math.MaxInt32, i1))

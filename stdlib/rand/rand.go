@@ -3,7 +3,6 @@ package rand
 import (
 	"github.com/jokruger/kavun/core"
 	"github.com/jokruger/kavun/core/value"
-	"github.com/jokruger/kavun/errs"
 )
 
 // Pseudo-random numbers as a value.
@@ -48,8 +47,9 @@ func moduleExtras(m *core.ModuleBuilder) {
 //
 //kavun:fn generator slot=0 pure (seed) -> rand.generator
 func randGenerator(_ core.VM, args []core.Value) (core.Value, error) {
-	if args[0].Type != value.Int {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("rand.generator", "first", "int", args[0].TypeName())
+	seed, err := core.IntArg("rand.generator", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
-	return NewSeededValue(int64(args[0].Data)), nil
+	return NewSeededValue(seed), nil
 }

@@ -88,43 +88,6 @@ func roundingArgs(ctx string, args []core.Value, i int) (fin128.Rounding, error)
 	return fin128.NewRounding(scale, mode), nil
 }
 
-// dateArgExpected names what a date parameter accepts, in every refusal dateArg raises.
-const dateArgExpected = "date (or date text, or epoch days)"
-
-// dateArg is the one reader of the fin module's date parameters (function arguments, table members, the date of a
-// flow record or a band): the argument read through the date conversion where that conversion is lossless — a
-// date as-is, date text (string or runes, the strict YYYY-MM-DD form x.date() reads), an int as epoch days. A time
-// is refused: its date drops the time of day and depends on the zone, so the caller writes t.date() or
-// t.date_in(zone). Every refusal is invalid_argument_type.
-func dateArg(ctx, pos string, v core.Value) (civil.Date, error) {
-	switch v.Type {
-	case value.Date:
-		return core.DateOf(v), nil
-	case value.String, value.Runes:
-		s, _ := v.AsString()
-		d, err := core.ParseDateText(s)
-		if err != nil {
-			e := errs.NewInvalidArgumentTypeError(ctx, pos, dateArgExpected, v.TypeName())
-			e.Message += ": " + err.Error()
-			return civil.Date{}, e
-		}
-		return d, nil
-	case value.Int:
-		d, ok := v.AsDate()
-		if !ok {
-			e := errs.NewInvalidArgumentTypeError(ctx, pos, dateArgExpected, v.TypeName())
-			e.Message += fmt.Sprintf(": %d epoch days is outside 0001-01-01…9999-12-31", int64(v.Data))
-			return civil.Date{}, e
-		}
-		return d, nil
-	case value.Time:
-		e := errs.NewInvalidArgumentTypeError(ctx, pos, dateArgExpected, v.TypeName())
-		e.Message += "; convert a time with t.date() or t.date_in(zone)"
-		return civil.Date{}, e
-	}
-	return civil.Date{}, errs.NewInvalidArgumentTypeError(ctx, pos, dateArgExpected, v.TypeName())
-}
-
 // recordFields reads a band record (or dict) with EXACTLY the given keys: a missing or unknown key raises.
 func recordFields(ctx, at string, v core.Value, keys ...string) (map[string]core.Value, error) {
 	var m map[string]core.Value
@@ -220,7 +183,7 @@ func tableRunes(v core.Value, s string, args []core.Value) (core.Value, error) {
 
 // chargeArgs reads the amount-banded tables' (amount, rule, scale, mode): charge, rate, charge_parts.
 func chargeArgs(name string, args []core.Value) (dec128.Dec128, fin128.Rule, fin128.Rounding, error) {
-	amount, err := core.DecimalOperandArg(name, "amount", args[0])
+	amount, err := core.DecimalArg(name, "amount", args[0])
 	if err != nil {
 		return dec128.Dec128{}, 0, fin128.Rounding{}, err
 	}
@@ -249,13 +212,13 @@ type accrual struct {
 func accrualArgs(name string, args []core.Value) (accrual, error) {
 	var a accrual
 	var err error
-	if a.principal, err = core.DecimalOperandArg(name, "principal", args[0]); err != nil {
+	if a.principal, err = core.DecimalArg(name, "principal", args[0]); err != nil {
 		return a, err
 	}
-	if a.start, err = dateArg(name, "start", args[1]); err != nil {
+	if a.start, err = core.DateArg(name, "start", args[1]); err != nil {
 		return a, err
 	}
-	if a.end, err = dateArg(name, "end", args[2]); err != nil {
+	if a.end, err = core.DateArg(name, "end", args[2]); err != nil {
 		return a, err
 	}
 	if a.conv, err = ConventionArg(name, "convention", args[3]); err != nil {

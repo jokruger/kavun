@@ -2791,6 +2791,9 @@ func TestFin(t *testing.T) {
 		// annuity / TVM: a payment is negative when pv is positive (money leaves to repay it)
 		{`fin.payment(0.0041666666666667d, 300, 200000, 0, "arrears", 2, h)`, "-1169.18"},
 		{`fin.payment(0.005d, 60, 25000, 0, "arrears", 2, h)`, "-483.32"},
+		{`fin.payment("0.005", "60", "25000", 0, "arrears", 2, h)`, "-483.32"}, // money as decimal text, a count as int text
+		{`fin.payment(u"0.005", 60.0, 25000d, 0, "arrears", 2, h)`, "-483.32"}, // a whole float count
+		{`fin.payment(0.005d, 12.0, 1000, 0, "arrears", 2, h)`, "-86.07"},
 		{`fin.payment(0.004d, 36, 18000, 0, "advance", 2, h)`, "-535.72"},
 		{`fin.payment(0.006d, 60, 30000, -10000, "arrears", 2, h)`, "-457.91"},
 		{`fin.payment(0, 24, 12000, 0, "arrears", 2, h)`, "-500.00"},
@@ -2844,7 +2847,11 @@ func TestFin(t *testing.T) {
 		{`fin.irr([-100, -50, -25], 10, h)`, "invalid_value: (fin.irr) the bracket does not contain a root"},
 		// the module's argument contract
 		{`fin.payment(0.05, 12, 1000, 0, "arrears", 2, h)`, "invalid_argument_type: (fin.payment) argument rate expects type decimal or int, got float"},
-		{`fin.payment(0.05d, 12.0, 1000, 0, "arrears", 2, h)`, "argument n expects type int, got float"},
+		{`fin.payment(0.05d, 12.5, 1000, 0, "arrears", 2, h)`, "invalid_value: (fin.payment) argument n must be a whole number, got 12.5"},
+		{`fin.payment("0.05x", 12, 1000, 0, "arrears", 2, h)`, "(fin.payment) argument rate expects type decimal or int, got string: the text does not read as a decimal"},
+		{`fin.payment(0.05d, "12.0", 1000, 0, "arrears", 2, h)`, "(fin.payment) argument n expects type int, got string: the text does not read as an int"},
+		{`fin.rate(60, -483.32d, 25000, 0, "arrears", {max_iter: 10.5}, 10, h)`, "argument solver.max_iter must be a whole number, got 10.5"},
+		{`fin.payment(0.05d, true, 1000, 0, "arrears", 2, h)`, "argument n expects type int, got bool"},
 		{`fin.npv(0.1d, [1, 2.5], 2, h)`, "argument cf[1] expects type decimal or int, got float"},
 		{`fin.payment(0.05d, 12, 1000, 0, "end", 2, h)`, `unknown timing "end", expected one of: arrears, advance`},
 		{`fin.payment(0.05d, 12, 1000, 0, "Arrears", 2, h)`, `unknown timing "Arrears"`},
@@ -2860,6 +2867,168 @@ func TestFin(t *testing.T) {
 	} {
 		expectError(t, `fin := import("fin"); h := "half_even"; `+c.src, nil, c.want)
 	}
+}
+
+// TestParameterRoles pins the parameter readers (core.IntArg, FloatArg, DecimalArg, DateArg, TimeArg) through
+// representative members and module functions: a parameter reads its argument through its type's exact conversion
+// only (docs/stdlib.md § The parameter decides the role). The reader-level table is core/arg_readers_test.go.
+func TestParameterRoles(t *testing.T) {
+	// int: a count, a width, a position, an exponent
+	expectRun(t, `out = ["ab".repeat("2"), "ab".repeat(2.0), "ab".repeat(2d), "ab".repeat(b'\x02'), [1].repeat(u"2")]`, nil, ARR{"abab", "abab", "abab", "abab", ARR{1, 1}})
+	expectRun(t, `out = ["ab".pad_start(4.0), "ab".pad_start("4", '*'), bytes("ab").pad_end(3d).string(), [1].pad_start(2.0, 0)]`, nil, ARR{"  ab", "**ab", "ab ", ARR{0, 1}})
+	expectRun(t, `out = [d"2026-01-01".add_days("1").string(), d"2026-01-01".add_days(1.0).string(), time("2026-01-01T00:00:00Z").add_days(1d).day()]`, nil, ARR{"2026-01-02", "2026-01-02", 2})
+	expectRun(t, `out = [(2d).pow("2").string(), (2d).pow(2.0).string(), (1.25d).round("1", "half_even").string()]`, nil, ARR{"4", "4", "1.2"})
+	expectRun(t, `out = [[1, 2, 3].slice("1"), [1, 2, 3].slice(0.0, 2d), [1, 2, 3].splice(1.0, "1"), [[1, [2]]].flatten(2.0), range(0, 4).chunk(2.0)]`, nil,
+		ARR{ARR{2, 3}, ARR{1, 2}, ARR{1, 3}, ARR{1, 2}, ARR{core.NewIntRangeValue(0, 2, 1), core.NewIntRangeValue(2, 4, 1)}})
+	expectRun(t, `out = ["abc".insert("1", 'x'), "abc".slice(u"1")]`, nil, ARR{"axbc", "bc"})
+	for _, c := range []struct{ src, want string }{
+		{`"ab".repeat(true)`, "invalid_argument_type: (repeat) argument first expects type int, got bool"},
+		{`"ab".repeat('2')`, "(repeat) argument first expects type int, got rune"},
+		{`"ab".repeat("2.0")`, "invalid_argument_type: (repeat) argument first expects type int, got string: the text does not read as an int"},
+		{`"ab".repeat(b"2")`, "expects type int, got immutable-bytes"},
+		{`"ab".repeat(2.5)`, "invalid_value: (repeat) argument first must be a whole number, got 2.5"},
+		{`"ab".repeat(1e19)`, "invalid_value: (repeat) argument first does not fit an int"},
+		{`"ab".pad_start(4.5)`, "invalid_value: (pad_start) argument first must be a whole number"},
+		{`d"2026-01-01".add_days(true)`, "invalid_argument_type: (add_days) argument first expects type int, got bool"},
+		{`d"2026-01-01".add_days(d"2026-01-01")`, "(add_days) argument first expects type int, got date"},
+		{`(2d).pow(time(0))`, "(pow) argument exponent expects type int, got time"},
+		{`[1, 2, 3].slice(1.5)`, "invalid_value: (slice) argument first must be a whole number, got 1.5"},
+		{`[1, 2, 3].slice(true)`, "invalid_argument_type: (slice) argument first expects type int, got bool"},
+		{`[1, 2, 3].slice(0, "x")`, "(slice) argument second expects type int, got string"},
+		{`[1, 2, 3].splice(true)`, "(splice) argument first expects type int, got bool"},
+		{`[[1]].flatten(true)`, "(flatten) argument first expects type int, got bool"},
+		{`range(0, 4).chunk(true)`, "(chunk) argument first expects type int, got bool"},
+	} {
+		expectError(t, c.src, nil, c.want)
+	}
+
+	// float: a float member's operand
+	expectRun(t, `out = [(2.0).pow("3"), (2.0).pow(b'\x02'), (5.0).clamp("0", 2), (2.0).copy_sign("-1"), (1.0).pow(1 << 53) == 1.0]`, nil, ARR{8.0, 4.0, 2.0, -2.0, true})
+	for _, c := range []struct{ src, want string }{
+		{`(2.0).pow(1d)`, "invalid_argument_type: (pow) argument exponent expects type float or int, got decimal"},
+		{`(2.0).pow((1 << 53) + 1)`, "invalid_value: (pow) argument exponent is not exactly representable as a float"},
+		{`(2.0).clamp(0, "inf")`, `invalid_value: (clamp) argument second must be a finite number, got "inf"`},
+		{`(2.0).clamp(0, "nan")`, `(clamp) argument second must be a finite number, got "nan"`},
+		{`(2.0).quo_rem(true)`, "(quo_rem) argument first expects type float or int, got bool"},
+	} {
+		expectError(t, c.src, nil, c.want)
+	}
+
+	// decimal: an operand, money, a rate — text keeps its scale
+	expectRun(t, `out = [(10d).clamp(1, "5").string(), (0d).clamp(b'\x01', 5).string(), (1d).mul_round("2.50", 2, "half_even").string(), (1d).copy_sign(u"-0.5").string()]`, nil, ARR{"5", "1", "2.50", "-1"})
+	for _, c := range []struct{ src, want string }{
+		{`(10d).clamp(1, 5.0)`, "invalid_argument_type: (clamp) argument second expects type decimal or int, got float"},
+		{`(10d).clamp(1, "5x")`, "(clamp) argument second expects type decimal or int, got string: the text does not read as a decimal"},
+		{`(10d).clamp(true, 5)`, "(clamp) argument first expects type decimal or int, got bool"},
+		{`(10d).div_round(b"2", 2, "up")`, "(div_round) argument first expects type decimal or int, got immutable-bytes"},
+	} {
+		expectError(t, c.src, nil, c.want)
+	}
+
+	// date: months_since reads its other date as a date parameter
+	expectRun(t, `out = [d"2026-05-31".months_since("2026-01-31", "clamp"), d"2026-05-31".months_since(u"2026-01-31", "clamp"), d"2026-05-31".months_since(d"2026-01-31".int(), "clamp")]`, nil,
+		ARR{ARR{4, 0}, ARR{4, 0}, ARR{4, 0}})
+	for _, c := range []struct{ src, want string }{
+		{`d"2026-05-31".months_since(time("2026-01-31T00:00:00Z"), "clamp")`, "invalid_argument_type: (months_since) argument first expects type date (or date text, or epoch days), got time; convert a time with t.date() or t.date_in(zone)"},
+		{`d"2026-05-31".months_since("2026-1-31", "clamp")`, "(months_since) argument first expects type date (or date text, or epoch days), got string: "},
+		{`d"2026-05-31".months_since(1e9.int() * 1000, "clamp")`, "invalid_value: (months_since) argument first: 1000000000000 epoch days is outside 0001-01-01…9999-12-31"},
+		{`d"2026-05-31".months_since(1.0, "clamp")`, "(months_since) argument first expects type date (or date text, or epoch days), got float"},
+	} {
+		expectError(t, c.src, nil, c.want)
+	}
+
+	// positions: an index, a slice bound and a step read an int position with the int parameter's acceptance; a
+	// refused type raises the operators' invalid_index_type, a fractional number invalid_value — never a truncation
+	t.Run("positions", func(t *testing.T) {
+		for _, recv := range []string{`[10, 20, 30, 40]`, `"abcd"`, `u"abcd"`, `bytes("abcd")`, `range(10, 50, 10)`} {
+			for _, i := range []string{`"1"`, `u"1"`, `1.0`, `1d`, `b'\x01'`} {
+				expectRun(t, `x := `+recv+`; out = x[`+i+`] == x[1]`, nil, true)
+				// slice(start, end) is a[start:end], bound for bound
+				expectRun(t, `x := `+recv+`; out = x.slice(`+i+`) == x.slice(1) && x.slice(0, `+i+`) == x.slice(0, 1)`, nil, true)
+				if recv != `range(10, 50, 10)` { // range has no slice syntax
+					expectRun(t, `x := `+recv+`; out = x[`+i+`:] == x.slice(`+i+`) && x[:`+i+`] == x.slice(undefined, `+i+`) && x[::`+i+`] == x[::1]`, nil, true)
+				}
+			}
+			for _, c := range []struct{ i, kind string }{
+				{`1.5`, "invalid_value: (index access) index must be a whole number, got 1.5"},
+				{`1.5d`, "invalid_value: (index access) index must be a whole number"},
+				{`1e19`, "invalid_value: (index access) index does not fit an int"},
+				{`true`, "invalid_index_type: (index access) expected int, got bool"},
+				{`'\x01'`, "invalid_index_type: (index access) expected int, got rune"},
+				{`"1.0"`, "invalid_index_type: (index access) expected int, got string: the text does not read as an int"},
+				{`b"1"`, "invalid_index_type: (index access) expected int, got immutable-bytes"},
+				{`d"2026-01-01"`, "invalid_index_type: (index access) expected int, got date"},
+				{`"x"`, "invalid_index_type: (index access) expected int, got string: the text does not read as an int"},
+			} {
+				expectError(t, `x := `+recv+`; x[`+c.i+`]`, nil, c.kind)
+			}
+			// an index out of range is reported as written, never as the counted-from-the-end position; a negative
+			// index in range still counts from the end
+			expectError(t, `x := `+recv+`; x[-5]`, nil, "index_out_of_bounds: (index access) -5 out of range [0, 4]")
+			expectError(t, `x := `+recv+`; x[4]`, nil, "index_out_of_bounds: (index access) 4 out of range [0, 4]")
+			expectRun(t, `x := `+recv+`; out = x[-1] == x[3] && x[-4] == x[0]`, nil, true)
+			expectError(t, `x := `+recv+`; x.slice(1.5)`, nil, "invalid_value: (slice) argument first must be a whole number, got 1.5")
+			if recv != `range(10, 50, 10)` {
+				expectError(t, `x := `+recv+`; x[1.5:]`, nil, "invalid_value: (slice) start must be a whole number, got 1.5")
+				expectError(t, `x := `+recv+`; x[:2.5]`, nil, "invalid_value: (slice) end must be a whole number, got 2.5")
+				expectError(t, `x := `+recv+`; x[true:]`, nil, "invalid_index_type: (slice) expected int, got bool")
+				expectError(t, `x := `+recv+`; x[::1.5]`, nil, "invalid_value: (slice step) step must be a whole number, got 1.5")
+				expectError(t, `x := `+recv+`; x[::true]`, nil, "invalid_index_type: (slice step) expected int, got bool")
+				expectError(t, `x := `+recv+`; x[1.5::1]`, nil, "invalid_value: (slice) start must be a whole number, got 1.5")
+				// an explicit undefined bound is an omitted one, and so is an explicit undefined step
+				expectRun(t, `x := `+recv+`; out = x[undefined:2] == x[:2] && x[1:undefined] == x[1:] && x[undefined:undefined:-1] == x[::-1]`, nil, true)
+				expectRun(t, `x := `+recv+`; out = x[::undefined] == x[:] && x[1:3:undefined] == x[1:3] && x[1:3:] == x[1:3] && x[undefined:undefined:undefined] == x`, nil, true)
+				expectRun(t, `x := `+recv+`; s := undefined; out = x[-3::s] == x[-3:]`, nil, true)
+			}
+		}
+		// the views: slice_view(start, end) reads its bounds as the slice does
+		for _, recv := range []string{`[10, 20, 30, 40]`, `bytes("abcd")`, `runes("abcd")`} {
+			expectRun(t, `x := `+recv+`; out = x.slice_view("1", 3.0) == x[1:3]`, nil, true)
+			expectError(t, `x := `+recv+`; x.slice_view(1.5)`, nil, "invalid_value: (slice_view) argument first must be a whole number, got 1.5")
+		}
+		// assignment reads its index the same way
+		for _, recv := range []string{`[1, 2, 3]`, `bytes("abc")`, `runes("abc")`} {
+			expectRun(t, `x := `+recv+`; y := `+recv+`; x["1"] = x[0]; y[1] = y[0]; out = x == y`, nil, true)
+			expectRun(t, `x := `+recv+`; y := `+recv+`; x[1.0] = x[0]; y[1] = y[0]; out = x == y`, nil, true)
+			expectError(t, `x := `+recv+`; x[1.5] = x[0]`, nil, "invalid_value: (index assign) index must be a whole number, got 1.5")
+			expectError(t, `x := `+recv+`; x[true] = x[0]`, nil, "invalid_index_type: (index assign) expected int, got bool")
+			expectError(t, `x := `+recv+`; x[-5] = x[0]`, nil, "index_out_of_bounds: (index assign) -5 out of range [0, 3]")
+			expectRun(t, `x := `+recv+`; y := `+recv+`; x[-1] = x[0]; y[2] = y[0]; out = x == y`, nil, true)
+		}
+		// dict and record keys are keys, not positions: untouched
+		expectRun(t, `d := dict({"1": "a"}); out = d["1"]`, nil, "a")
+	})
+
+	// the arithmetic operators keep their numeric typing: the parameter readers do not reach them
+	t.Run("arithmetic stays numeric", func(t *testing.T) {
+		expectError(t, `d"2026-01-01" + 1.0`, nil, "invalid_binary_operator: date + float")
+		expectError(t, `d"2026-01-01" + "1"`, nil, "invalid_binary_operator: date + string")
+		expectError(t, `1d / "2"`, nil, "invalid_binary_operator: decimal / string")
+		expectRun(t, `out = d"2026-01-01".add_days(1.0) == d"2026-01-01" + 1`, nil, true)
+	})
+
+	// the int fields of a components map and the range builtin's arguments are int parameters
+	t.Run("components and range", func(t *testing.T) {
+		expectRun(t, `out = [time({year: 2026, month: 2.0}).month(), time({year: "2026", month: b'\x03'}).month(), date({year: 2026, month: "2", day: 3d}).day()]`, nil, ARR{2, 3, 3})
+		expectError(t, `time({year: 2026, month: true})`, nil, "invalid_argument_type: (time) argument month expects type int, got bool")
+		expectError(t, `time({year: 2026, month: 1.5})`, nil, "invalid_value: (time) argument month must be a whole number, got 1.5")
+		expectError(t, `time({year: 2026, zone_offset: 3600.5})`, nil, "invalid_value: (time) argument zone_offset must be a whole number")
+		expectError(t, `date({year: 2026, month: true})`, nil, "invalid_argument_type: (date) argument month expects type int, got bool")
+		expectError(t, `date({year: 2026, day: 1.5})`, nil, "invalid_value: (date) argument day must be a whole number, got 1.5")
+		expectError(t, `date({year: 1e19})`, nil, "invalid_value: (date) argument year does not fit an int")
+		expectError(t, `date({year: 1 << 40})`, nil, "invalid_value: (date) year 1099511627776 out of range")
+		expectRun(t, `out = [range({start: 1.0, stop: "4"}), range({start: 1, stop: 9, step: 2d})]`, nil,
+			ARR{core.NewIntRangeValue(1, 4, 1), core.NewIntRangeValue(1, 9, 2)})
+		expectError(t, `range({start: 1.5, stop: 4})`, nil, "invalid_value: (range) argument start must be a whole number, got 1.5")
+		expectError(t, `range({start: true, stop: 4})`, nil, "invalid_argument_type: (range) argument start expects type int, got bool")
+		expectRun(t, `out = [range(1.0, 3), range("1", 3), range(b'\x01', 3d), range(0, 6, "2")]`, nil,
+			ARR{core.NewIntRangeValue(1, 3, 1), core.NewIntRangeValue(1, 3, 1), core.NewIntRangeValue(1, 3, 1), core.NewIntRangeValue(0, 6, 2)})
+		expectError(t, `range(1.5, 3)`, nil, "invalid_value: (range) argument start must be a whole number, got 1.5")
+		expectError(t, `range(0, 3.5)`, nil, "invalid_value: (range) argument stop must be a whole number, got 3.5")
+		expectError(t, `range(0, 3, 0.5)`, nil, "invalid_value: (range) argument step must be a whole number, got 0.5")
+		expectError(t, `range(0, true)`, nil, "invalid_argument_type: (range) argument stop expects type int, got bool")
+		expectError(t, `range(0, 3, 0.0)`, nil, "invalid_value: range step must be greater than 0, got 0") // the range's own check, after the read
+	})
 }
 
 // TestFinDayCount pins fin.year_fraction (the exact day-count ratio), the conventions, the functions that take a
@@ -2887,8 +3056,9 @@ func TestFinDayCount(t *testing.T) {
 		fails(`fin.year_fraction(1, 365, 0, 0)`, "denominator must be between 1 and 65535")
 		fails(`fin.year_fraction(1, 365, 2)`, "wrong_num_arguments")
 		fails(`fin.year_fraction(1)`, "wrong_num_arguments")
-		fails(`fin.year_fraction(1.5, 365)`, "argument n1 expects type int, got float")
-		fails(`fin.year_fraction(1, 365d)`, "argument d1 expects type int, got decimal")
+		fails(`fin.year_fraction(1.5, 365)`, "invalid_value: (fin.year_fraction) argument n1 must be a whole number, got 1.5")
+		fails(`fin.year_fraction(1, true)`, "argument d1 expects type int, got bool")
+		run(`out = fin.year_fraction(31.0, 365d).string()`, "31/365") // a count is an int parameter: a whole float/decimal reads
 		fails(`fin.year_fraction(3000000000, 365)`, "out of range")
 		fails(`aa.rational()`, "invalid_method")
 	})
@@ -2929,7 +3099,7 @@ func TestFinDayCount(t *testing.T) {
 		fails(`fin.days_between("2026-13-01", d"2026-03-01", "ACT/360")`, "invalid_argument_type: (fin.days_between) argument start expects type date (or date text, or epoch days), got string: ")
 		fails(`fin.days_between("2026-1-1", d"2026-03-01", "ACT/360")`, "got string: ")
 		fails(`fin.days_between(u"Jan 1", d"2026-03-01", "ACT/360")`, "got immutable-runes: ")
-		fails(`fin.days_between(3000000, d"2026-03-01", "ACT/360")`, "got int: 3000000 epoch days is outside 0001-01-01…9999-12-31")
+		fails(`fin.days_between(3000000, d"2026-03-01", "ACT/360")`, "invalid_value: (fin.days_between) argument start: 3000000 epoch days is outside 0001-01-01…9999-12-31")
 		fails(`fin.days_between(1 << 40, d"2026-03-01", "ACT/360")`, "epoch days is outside")
 		fails(`fin.days_between(b"2026-01-01", d"2026-03-01", "ACT/360")`, "invalid_argument_type: (fin.days_between) argument start expects type date (or date text, or epoch days), got immutable-bytes")
 		fails(`fin.days_between(20454.0, d"2026-03-01", "ACT/360")`, "got float")
@@ -2962,7 +3132,7 @@ func TestFinDayCount(t *testing.T) {
 		run(cf+`out = fin.xnpv(0.09d, cf.map(func(c) { return {date: c.date.runes(), amount: c.amount} }), "ACT/365F", 2, h).string()`, "1706.87")
 		run(cf+`out = fin.xnpv(0.09d, cf.map(func(c) { return {date: c.date.int(), amount: c.amount} }), "ACT/365F", 2, h).string()`, "1706.87")
 		fails(`fin.xnpv(0.09d, [{date: "2026-02-30", amount: 1}], "ACT/365F", 2, h)`, "argument flows[0].date expects type date (or date text, or epoch days), got string: ")
-		fails(`fin.xnpv(0.09d, [{date: -1000000, amount: 1}], "ACT/365F", 2, h)`, "argument flows[0].date expects type date (or date text, or epoch days), got int: -1000000 epoch days is outside")
+		fails(`fin.xnpv(0.09d, [{date: -1000000, amount: 1}], "ACT/365F", 2, h)`, "invalid_value: (fin.xnpv) argument flows[0].date: -1000000 epoch days is outside")
 		fails(`fin.xnpv(0.09d, [{date: b"2026-01-01", amount: 1}], "ACT/365F", 2, h)`, "argument flows[0].date expects type date (or date text, or epoch days), got immutable-bytes")
 		fails(`fin.xnpv(0.09d, [{date: d"2026-01-01", amount: 1.5}], "ACT/365F", 2, h)`, "argument flows[0].amount expects type decimal or int, got float")
 		fails(`fin.xirr([{date: d"2026-01-01", amount: -1}, {date: d"2027-01-01", amount: -1}], "ACT/365F", 10, h)`, "the bracket does not contain a root")
@@ -3031,7 +3201,7 @@ func TestFinTables(t *testing.T) {
 		run(`out = fin.dated_rates([{from: "2026-01-01", rate: 0.04d}, {from: u"2026-07-01", rate: 0.02d}]) == dr`, true)
 		run(`out = fin.dated_rates([{from: d"2026-01-01".int(), rate: 0.04d}, {from: d"2026-07-01", rate: 0.02d}]) == dr`, true)
 		fails(`dr.at("2026-08-32")`, "invalid_argument_type: (at) argument on expects type date (or date text, or epoch days), got string: ")
-		fails(`dr.at(3000000)`, "got int: 3000000 epoch days is outside")
+		fails(`dr.at(3000000)`, "invalid_value: (at) argument on: 3000000 epoch days is outside")
 		fails(`dr.at(b"2026-08-01")`, "invalid_argument_type: (at) argument on expects type date (or date text, or epoch days), got immutable-bytes")
 		fails(`fin.dated_rates([{from: t"2026-01-01T00:00:00Z", rate: 1}])`, "argument bands[0].from expects type date (or date text, or epoch days), got time; convert a time with t.date() or t.date_in(zone)")
 		fails(`fin.dated_rates([{from: "2026", rate: 1}])`, "argument bands[0].from expects type date (or date text, or epoch days), got string: ")
@@ -3113,6 +3283,7 @@ func TestFinRoot(t *testing.T) {
 		`g := func(x) { return 1 + g(x) }; try(func() { return fin.root(g, 10, h) })`, "stack_overflow") // recover() cannot catch it
 	// the callback's contract
 	fails(`fin.root(x => 0.5, 10, h)`, "argument f's result expects type decimal or int, got float")
+	fails(`fin.root(x => (x - 2).string(), 10, h)`, "argument f's result expects type decimal or int, got string") // a result, not a parameter
 	fails(`fin.root(x => "a", 10, h)`, "argument f's result expects type decimal or int, got string")
 	fails(`fin.root((x, y) => x, 10, h)`, "expects type function of one argument, got function of 2 arguments")
 	fails(`fin.root(() => 0, 10, h)`, "expects type function of one argument, got function of 0 arguments")
@@ -4743,7 +4914,7 @@ func TestMemberFunctionSliceViewChunkView(t *testing.T) {
 	expectRun(t, `b := bytes("hello"); s := b.slice_view(1, 3); s[0] = 'X'; out = b`, nil, []byte("hXllo"))
 	expectRun(t, `r := runes("hello"); s := r.slice_view(1, 3); s[0] = 'X'; out = r`, nil, []rune("hXllo"))
 	expectError(t, `[1, 2, 3].slice_view(0, 1, 2)`, nil, "wrong_num_arguments")
-	expectError(t, `[1, 2, 3].slice_view("x")`, nil, "invalid_index_type")
+	expectError(t, `[1, 2, 3].slice_view("x")`, nil, "invalid_argument_type")
 
 	// is_view is a FREE builtin with universal domain: storage-state predicates
 	// read the header and must answer on every value (record views included,
@@ -4948,7 +5119,7 @@ func TestSliceCopyByDefault(t *testing.T) {
 	expectRun(t, `out = bytes("hello").slice(1, 3)`, nil, []byte("el"))
 	expectRun(t, `out = runes("hello").slice(1, 3)`, nil, []rune("el"))
 	expectError(t, `[1, 2, 3].slice(0, 1, 2)`, nil, "wrong_num_arguments")
-	expectError(t, `[1, 2, 3].slice("x")`, nil, "invalid_index_type")
+	expectError(t, `[1, 2, 3].slice("x")`, nil, "invalid_argument_type")
 
 	// result is always mutable, regardless of source mutability — same convention as copy()
 	expectRun(t, `out = type_name(freeze_shallow([1, 2, 3])[1:3])`, nil, "array")
@@ -8556,7 +8727,7 @@ func TestUndecodableText(t *testing.T) {
 	expectRun(t, `out = bytes([0xC3, 0xA9]).is_utf8()`, nil, true)
 	expectRun(t, `out = bytes().is_utf8()`, nil, true)
 	expectRun(t, `out = bytes([97, 255, 98]).is_utf8()`, nil, false)
-	expectRun(t, `out = bytes([0xC3]).is_utf8()`, nil, false)              // truncated
+	expectRun(t, `out = bytes([0xC3]).is_utf8()`, nil, false)             // truncated
 	expectRun(t, `out = bytes([0xED, 0xA0, 0x80]).is_utf8()`, nil, false) // an encoded surrogate
 	expectRun(t, `out = [bytes([0xC3, 0xA9]), bytes([97, 255]), bytes([0xF0, 0x9F, 0x98])].map(b => [b.is_utf8(), b.string().is_utf8(), b.runes().is_utf8()])`,
 		nil, ARR{ARR{true, true, true}, ARR{false, false, false}, ARR{false, false, false}})
@@ -8655,12 +8826,44 @@ func TestRepeatOperator(t *testing.T) {
 	expectError(t, `out = 3 * u"ab"`, nil, "invalid_binary_operator: int * immutable-runes")
 	expectError(t, `out = 3 * bytes("ab")`, nil, "invalid_binary_operator: int * bytes")
 
-	// only a number is a count; anything else is not a `*` at all
-	expectError(t, `out = [1, 2] * "ab"`, nil, "invalid_binary_operator: array * string")
+	// the count is read exactly as repeat reads it (core.IntArg): a byte and int text are counts, with repeat's
+	// results; a bad value of an accepted type raises repeat's invalid_value, and text that does not read as an int
+	// the operator's own invalid_binary_operator (repeat, a parameter, raises invalid_argument_type)
+	for _, recv := range []string{`[1, 2]`, `"ab"`, `u"ab"`, `bytes("ab")`} {
+		for _, n := range []string{`2`, `b'\x02'`, `"2"`, `u"2"`, `2.0`, `2d`} {
+			expectRun(t, `out = (`+recv+` * `+n+`) == `+recv+`.repeat(`+n+`)`, nil, true)
+		}
+		expectRun(t, `x := `+recv+`; x *= "2"; out = x == `+recv+`.repeat(2)`, nil, true)
+		for _, n := range []string{`"cd"`, `"2.0"`, `2.5`, `2.5d`, `"-1"`} {
+			for _, form := range []string{recv + ` * ` + n, recv + `.repeat(` + n + `)`} {
+				kind := "invalid_value"
+				if n == `"cd"` || n == `"2.0"` {
+					kind = "invalid_argument_type"
+					if form == recv+` * `+n {
+						kind = "invalid_binary_operator"
+					}
+				}
+				expectError(t, `out = `+form, nil, kind)
+			}
+		}
+	}
+	expectRun(t, `out = "ab" * "2"`, nil, "abab")
+	expectRun(t, `out = bytes("ab") * b'c'`, nil, []byte(strings.Repeat("ab", 99))) // a byte is its value as a count
+	expectError(t, `out = [1, 2] * "ab"`, nil, "invalid_binary_operator: array * string: the text does not read as an int")
+	expectError(t, `out = "ab" * "cd"`, nil, "invalid_binary_operator: string * string: the text does not read as an int")
+	expectError(t, `out = "ab".repeat("cd")`, nil, "invalid_argument_type: (repeat) argument first expects type int, got string: the text does not read as an int")
+	// an operator's message names the count, never an "argument"; the member's names its parameter
+	expectError(t, `out = "ab" * 2.5`, nil, "invalid_value: (*) the count must be a whole number, got 2.5")
+	expectError(t, `out = [1] * 1e19`, nil, "invalid_value: (*) the count does not fit an int")
+	expectError(t, `out = "ab".repeat(2.5)`, nil, "invalid_value: (repeat) argument first must be a whole number, got 2.5")
+
+	// a type the count does not accept is not a `*` of the sequence at all: the operator declines (an embedder
+	// type may answer it reflected) and raises invalid_binary_operator — where repeat raises invalid_argument_type
 	expectError(t, `out = [1, 2] * [3]`, nil, "invalid_binary_operator: array * array")
-	expectError(t, `out = "ab" * "cd"`, nil, "invalid_binary_operator: string * string")
 	expectError(t, `out = "ab" * 'c'`, nil, "invalid_binary_operator: string * rune")
-	expectError(t, `out = bytes("ab") * b'c'`, nil, "invalid_binary_operator: bytes * byte")
+	expectError(t, `out = "ab" * true`, nil, "invalid_binary_operator: string * bool")
+	expectError(t, `out = "ab".repeat(true)`, nil, "invalid_argument_type")
+	expectError(t, `out = u"ab" * bytes("2")`, nil, "invalid_binary_operator: immutable-runes * bytes")
 
 	// the types without repeat have no `*` either
 	expectError(t, `out = range(1, 3) * 3`, nil, "invalid_binary_operator: range * int")
@@ -8894,14 +9097,12 @@ export func() {
 
 	expectError(t, `a := [1, 2, 3]; b := a[:"invalid"];`, nil, "Runtime Error: invalid_index_type: (slice) expected int, got string")
 
-	//expectError(t, `a := freeze_shallow([4, 5, 6]); b := a[:false];`, nil, "Runtime Error: invalid slice index type: bool")
-	expectRun(t, `a := freeze_shallow([4, 5, 6]); out = string(a[:false]);`, nil, "")
-
-	//expectError(t, `a := "hello"; b := a[:1.23];`, nil, "Runtime Error: invalid slice index type: float")
-	expectRun(t, `a := "hello"; out = a[:1.23];`, nil, "h")
-
-	//expectError(t, `a := bytes("world"); b := a[:time(1)];`, nil, "Runtime Error: invalid slice index type: time")
-	expectRun(t, `a := bytes("world"); out = string(a[:time(1)]);`, nil, "w")
+	// a slice bound is an int position read as an int parameter is (core.IntArg's acceptance): a refused type
+	// raises the operator's invalid_index_type, a fractional number invalid_value — never a truncation
+	expectError(t, `a := freeze_shallow([4, 5, 6]); b := a[:false];`, nil, "Runtime Error: invalid_index_type: (slice) expected int, got bool")
+	expectError(t, `a := "hello"; b := a[:1.23];`, nil, "Runtime Error: invalid_value: (slice) end must be a whole number, got 1.23")
+	expectError(t, `a := bytes("world"); b := a[:time(1)];`, nil, "Runtime Error: invalid_index_type: (slice) expected int, got time")
+	expectRun(t, `a := bytes("world"); out = string(a[:"1"]);`, nil, "w")
 }
 
 func TestVMErrorUnwrap(t *testing.T) {

@@ -161,15 +161,25 @@ reads it back with `date(cfg.due)`. The binary codec is 4 bytes and re-validates
 <a id="add_days"></a>
 ### `add_days(n) -> date`
 
-Move by `n` days, exactly `d + n`; see [`add_months`](#add_months).
+Move by `n` days; for an int `n` the result is the same as `d + n`.
+
+`n` is an int parameter, so it also takes what an int parameter reads (`2.0`, `"2"`); the operator `d + n` stays
+numeric and takes an `int` only. See [`add_months`](#add_months) for month and year steps.
+
+```go
+d"2026-01-30".add_days(3)     // => date("2026-02-02")
+d"2026-01-30".add_days("3")   // => date("2026-02-02")
+d"2026-01-30" + 3            // => date("2026-02-02")
+d"2026-01-30" + "3"          // Error: invalid_binary_operator
+```
 
 <a id="add_months"></a>
 ### `add_months(n, rule) -> date`
 
 Move by `n` calendar months with the end-of-month `rule`.
 
-`add_days(n)` is `d + n`. Month and year steps take a **required** end-of-month rule, which only matters when
-the start is a month end:
+`add_days(n)` gives the result of `d + n`. Month and year steps take a **required** end-of-month rule, which
+only matters when the start is a month end:
 
 | rule | meaning |
 | --- | --- |
@@ -362,6 +372,15 @@ d"2026-05-31".months_since(d"2026-01-31", "clamp")     // => [4, 0]
 d"2026-05-30".months_since(d"2026-04-30", "last_day")  // => [0, 30] — the month step would land on 31 May
 d"2026-01-01".months_since(d"2026-03-15", "clamp")     // => [-2, -14]
 m, days := d"2026-07-20".months_since(d"2026-01-31", "clamp")   // destructures positionally
+```
+
+`other` is a date parameter: a `date`, date text (`YYYY-MM-DD`) or an `int` of epoch days. A `time` raises — its
+date depends on the zone, so write `t.date()` or `t.date_in(zone)`:
+
+```go
+d"2026-05-31".months_since("2026-01-31", "clamp")                  // => [4, 0]
+d"2026-05-31".months_since(d"2026-01-31".int(), "clamp")           // => [4, 0] — epoch days
+d"2026-05-31".months_since(time("2026-01-31T00:00:00Z"), "clamp")  // Error: invalid_argument_type
 ```
 
 <a id="runes"></a>

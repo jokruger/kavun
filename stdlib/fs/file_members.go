@@ -141,13 +141,13 @@ func fileSync(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Va
 //
 //kavun:member seek impure (offset, whence) -> int
 func fileSeek(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
-	off, ok := args[0].AsInt()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError(fileContext(id), "first", "int(compatible)", args[0].TypeName())
+	off, err := core.IntArg(fileContext(id), "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
-	whence, ok := args[1].AsInt()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError(fileContext(id), "second", "int(compatible)", args[1].TypeName())
+	whence, err := core.IntArg(fileContext(id), "second", args[1])
+	if err != nil {
+		return core.Undefined, err
 	}
 	pos, err := FileOf(v).Seek(off, int(whence))
 	if err != nil {
@@ -171,9 +171,9 @@ func fileStat(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Va
 //
 //kavun:member chmod impure (mode) -> undefined
 func fileChmod(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
-	mode, ok := args[0].AsInt()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError(fileContext(id), "first", "int(compatible)", args[0].TypeName())
+	mode, err := core.IntArg(fileContext(id), "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	return fileDone(id, FileOf(v).Chmod(os.FileMode(mode)))
 }
@@ -182,13 +182,13 @@ func fileChmod(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.V
 //
 //kavun:member chown impure (uid, gid) -> undefined
 func fileChown(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
-	uid, ok := args[0].AsInt()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError(fileContext(id), "first", "int(compatible)", args[0].TypeName())
+	uid, err := core.IntArg(fileContext(id), "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
-	gid, ok := args[1].AsInt()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError(fileContext(id), "second", "int(compatible)", args[1].TypeName())
+	gid, err := core.IntArg(fileContext(id), "second", args[1])
+	if err != nil {
+		return core.Undefined, err
 	}
 	return fileDone(id, FileOf(v).Chown(int(uid), int(gid)))
 }
@@ -204,9 +204,9 @@ func fileChdir(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.V
 //
 //kavun:member read_dir_names impure (n) -> [string]
 func fileReadDirNames(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
-	n, ok := args[0].AsInt()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError(fileContext(id), "first", "int(compatible)", args[0].TypeName())
+	n, err := core.IntArg(fileContext(id), "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	names, err := FileOf(v).Readdirnames(int(n))
 	if err != nil {

@@ -258,7 +258,11 @@ bytes("ab").push(98)     // bytes([97, 98, 98]) — int reads as the element typ
 "abc" + b'\xff'          // "abc\xff" — above it the octet itself, exactly as + bytes([255])
 "ab".repeat(2.0)         // "abab" — lossless numeric accepted
 "ab".repeat(1.5)         // raises: must be a whole number — never silent truncation
+"ab".repeat(true)        // raises: a bool is not a count
 ```
+
+A numeric, `date` or `time` parameter reads its argument through its type's exact conversion only — the table is in
+[stdlib.md § The parameter decides the role](stdlib.md#the-parameter-decides-the-role).
 
 On `range`, the run reading is **deferred, not approximated**: `(0..10).contains(2..4)` raises saying the
 vectorized integer sequence type does not exist yet — it never silently materializes an `array`.
@@ -369,7 +373,7 @@ Members and operators accept and read alike — same readings, same acceptance:
 | `x.append(y)` | `x + y` |
 | `x.remove(y)` | `x - y` |
 | `x.contains(y)` | `y in x` |
-| `x.repeat(n)` | `x * n` — `array`/`string`/`runes`/`bytes` only; the operand is a count, and there is no reflected `n * x` |
+| `x.repeat(n)` | `x * n` — `array`/`string`/`runes`/`bytes` only; the operand is a count read exactly as `repeat` reads it (`"ab" * "2"` is `"abab"`), and there is no reflected `n * x` |
 
 Two cells where an operator exists **without** the member, both deliberate and both stated on the type's own
 page: `dict + dict` / `record + record` is a **merge** (last one wins), not `append` — neither type has an
@@ -377,6 +381,16 @@ page: `dict + dict` / `record + record` is a **merge** (last one wins), not `app
 `dict`'s key rules). Everywhere else the pair either both exist and agree, or both are absent: `range` has
 `contains` and `in` and no `+`/`-`/`*`; `record` has neither `-` nor `remove` (field removal is the free
 `remove(r, k)`).
+
+Acceptance agrees for every operand the member accepts, and a bad value of an accepted type raises the same
+`invalid_value` from both (`"ab" * 2.5`, `"ab".repeat(2.5)`). An operand the member refuses is refused by both,
+with the operator's kind — **an operator never raises `invalid_argument_type`**: `"ab" * true` raises
+`invalid_binary_operator` where `"ab".repeat(true)` raises `invalid_argument_type` (the operator declines a type
+that is no count at all, so an embedder type on the right can still answer it), and so does text that does not
+read as an int (`"ab" * "cd"`). In the same way `a[i:j]` reads its bounds as `a.slice(i, j)` does, with
+`invalid_index_type` for a refused type or unreadable text. An operator's message names the operand's role, never
+an argument: `(*) the count must be a whole number, got 2.5` against the member's `(repeat) argument first must be
+a whole number, got 2.5`.
 
 ```go
 [9] + [1, 2, 3]          // [9, 1, 2, 3] — own kind: run

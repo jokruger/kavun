@@ -49,11 +49,11 @@ func NewTieredRatesFrom(ctx string, src core.Value) (core.Value, error) {
 		if err != nil {
 			return err
 		}
-		from, err := core.DecimalOperandArg(ctx, at+".from", m["from"])
+		from, err := core.DecimalArg(ctx, at+".from", m["from"])
 		if err != nil {
 			return err
 		}
-		rate, err := core.DecimalOperandArg(ctx, at+".rate", m["rate"])
+		rate, err := core.DecimalArg(ctx, at+".rate", m["rate"])
 		if err != nil {
 			return err
 		}

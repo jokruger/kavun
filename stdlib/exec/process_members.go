@@ -85,9 +85,9 @@ func processKill(_ core.VM, v core.Value, id member.ID, args []core.Value) (core
 //
 //kavun:member signal impure (sig) -> undefined
 func processSignal(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
-	sig, ok := args[0].AsInt()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError(processContext(id), "first", "int(compatible)", args[0].TypeName())
+	sig, err := core.IntArg(processContext(id), "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	if err := ProcessOf(v).Signal(syscall.Signal(sig)); err != nil {
 		return core.Undefined, errs.NewIOError(processContext(id), err)

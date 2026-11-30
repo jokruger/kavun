@@ -1225,9 +1225,10 @@ func stringIndexLast(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 
 // Concatenate the string with itself `n` times; `s * n` is the operator form.
 //
-// `n` must be a non-negative whole number (`2.0` converts, `1.5` raises). `s * n` is the operator form — same
-// count slot, same errors. There is no reflected `n * s`, and a result past `4294967296` symbols raises rather
-// than exhausting the host.
+// `n` must be a non-negative whole number (`2.0` converts, `1.5` raises). `s * n` is the operator form — the same
+// count reading, with the same results and errors for every count it accepts (a type that is no count at all, such
+// as `true`, raises `invalid_binary_operator` there). There is no reflected `n * s`, and a result past `4294967296`
+// symbols raises rather than exhausting the host.
 //
 // ```go
 // "ab".repeat(3)               // => "ababab"
@@ -1235,6 +1236,9 @@ func stringIndexLast(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 // "-" * 40                     // => "----------------------------------------"
 // 3 * "ab"                     // Error: invalid_binary_operator: int * string — no reflected direction
 // "ab".repeat(1.5)             // Error: invalid_value: whole number required — never silent truncation
+// "ab".repeat("2")             // => "abab" — int text reads as "2".int() reads it
+// "ab" * "2"                   // => "abab" — and so does the operator
+// "ab".repeat(true)            // Error: invalid_argument_type
 // ```
 //
 //kavun:member repeat pure (n) -> string

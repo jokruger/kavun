@@ -718,4 +718,52 @@ func TestMatrix_MemberOperatorParity(t *testing.T) {
 	parity("array * 0 ≡ repeat(0)", arr(1, 2), "repeat", tokens.Mul, core.IntValue(0))
 	parity("array * negative ≡ repeat (both raise)", arr(1, 2), "repeat", tokens.Mul, core.IntValue(-1))
 	parity("string * lossy float ≡ repeat (both raise)", str("ab"), "repeat", tokens.Mul, core.FloatValue(2.5))
+
+	// `*` reads its count exactly as repeat reads it (core.IntArg), on every sequence type: the same results, and the
+	// same invalid_value for a bad value of a type the count accepts. A type the count refuses is no count at all: the
+	// operator declines (invalid_binary_operator) where the member raises invalid_argument_type — both raise; text
+	// that does not read as an int is the same split, since an operator never raises invalid_argument_type.
+	kindOf := func(err error) string {
+		if e, ok := err.(*errs.Error); ok {
+			return e.Kind
+		}
+		return ""
+	}
+	for _, recv := range []core.Value{arr(1, 2), str("ab"), run("ab"), byt("ab")} {
+		for _, c := range []struct {
+			name            string
+			operand         core.Value
+			opKind, memKind string // "" = both answer, and equal
+		}{
+			{"byte", core.ByteValue(2), "", ""},
+			{"int text", str("2"), "", ""},
+			{"int runes", run("2"), "", ""},
+			{"whole float", core.FloatValue(2), "", ""},
+			{"whole decimal", core.NewDecimalValue(dec128.FromInt64(2)), "", ""},
+			{"lossy float", core.FloatValue(2.5), errs.KindInvalidValue, errs.KindInvalidValue},
+			{"lossy decimal", core.NewDecimalValue(dec128.FromString("2.5")), errs.KindInvalidValue, errs.KindInvalidValue},
+			{"negative int text", str("-1"), errs.KindInvalidValue, errs.KindInvalidValue},
+			{"non-int text", str("2.0"), errs.KindInvalidBinaryOperator, errs.KindInvalidArgumentType},
+			{"non-int runes", run("cd"), errs.KindInvalidBinaryOperator, errs.KindInvalidArgumentType},
+			{"bool", core.True, errs.KindInvalidBinaryOperator, errs.KindInvalidArgumentType},
+			{"rune", core.RuneValue('2'), errs.KindInvalidBinaryOperator, errs.KindInvalidArgumentType},
+			{"bytes", byt("2"), errs.KindInvalidBinaryOperator, errs.KindInvalidArgumentType},
+			{"array", arr(2), errs.KindInvalidBinaryOperator, errs.KindInvalidArgumentType},
+		} {
+			name := recv.TypeName() + " * " + c.name + " ≡ repeat"
+			parity(name, recv, "repeat", tokens.Mul, c.operand)
+			t.Run(name+" (kinds)", func(t *testing.T) {
+				viaOp, opErr := recv.BinaryOp(tokens.Mul, c.operand)
+				viaMember, memberErr := core.ValueTypes[recv.Type].CallNamedMethod(nil, recv, "repeat", []core.Value{c.operand})
+				if c.opKind == "" {
+					require.NoError(t, opErr)
+					require.NoError(t, memberErr)
+					require.True(t, viaOp.Equal(viaMember), "%s: %s vs %s", name, viaOp.String(), viaMember.String())
+					return
+				}
+				require.Equal(t, c.opKind, kindOf(opErr))
+				require.Equal(t, c.memKind, kindOf(memberErr))
+			})
+		}
+	}
 }

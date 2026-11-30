@@ -32,7 +32,7 @@ func MutabilityNameHook(name, immutableName string) func(Value) string {
 // readChunkSize reads chunk's / chunk_view's single argument (the dispatcher guarantees it): an int-valued size of
 // at least 1.
 func readChunkSize(name string, args []Value) (int64, error) {
-	size, err := parseIntArg(name, "first", args[0])
+	size, err := IntArg(name, "first", args[0])
 	if err != nil {
 		return 0, err
 	}
@@ -43,74 +43,99 @@ func readChunkSize(name string, args []Value) (int64, error) {
 }
 
 // readSliceArgs reads the member form's optional (start[, end]) as the two bounds the Slice hook takes — undefined
-// standing for an omitted bound, exactly like the operator's a[i:] / a[:j] / a[:].
+// standing for an omitted bound, exactly like the operator's a[i:] / a[:j] / a[:]. A given bound is an int
+// parameter (IntArg), answered as an int.
 func readSliceArgs(name string, args []Value) (Value, Value, error) {
 	if len(args) > 2 {
 		return Undefined, Undefined, ErrArgCount
 	}
 	s, e := Undefined, Undefined
-	if len(args) > 0 {
-		s = args[0]
+	if len(args) > 0 && args[0].Type != value.Undefined {
+		i, err := IntArg(name, "first", args[0])
+		if err != nil {
+			return Undefined, Undefined, err
+		}
+		s = IntValue(i)
 	}
-	if len(args) > 1 {
-		e = args[1]
+	if len(args) > 1 && args[1].Type != value.Undefined {
+		i, err := IntArg(name, "second", args[1])
+		if err != nil {
+			return Undefined, Undefined, err
+		}
+		e = IntValue(i)
 	}
 	return s, e, nil
 }
 
-// resolveSliceBounds parses a (start, end) bound pair — undefined meaning omitted — and normalises it against the
-// length: negative bounds count from the end, and both are clamped into [0, length] with start <= end.
+// resolveSliceBounds parses a (start, end) bound pair — undefined meaning omitted, a given bound an int position
+// (indexArg) — and normalises it against the length: negative bounds count from the end, and both are clamped into
+// [0, length] with start <= end.
 func resolveSliceBounds(name string, s, e Value, length int) (int, int, error) {
-	var si, ei int64
-	var ok bool
-	if s.Type != value.Undefined {
-		if si, ok = s.AsInt(); !ok {
-			return 0, 0, errs.NewInvalidIndexTypeError(name, "int", s.TypeName())
-		}
-	}
-	if e.Type != value.Undefined {
-		if ei, ok = e.AsInt(); !ok {
-			return 0, 0, errs.NewInvalidIndexTypeError(name, "int", e.TypeName())
-		}
+	si, ei, err := readSliceBounds(name, s, e)
+	if err != nil {
+		return 0, 0, err
 	}
 	si, ei = seq.NormalizeSliceBounds(si, s.Type != value.Undefined, ei, e.Type != value.Undefined, int64(length))
 	return int(si), int(ei), nil
 }
 
-// resolveSliceStep parses a stepped slice a[s:e:step] and normalises it against the length; the step must be a
-// non-zero int. The answer is the first position, the exclusive stop, and the step.
-func resolveSliceStep(s, e, stepVal Value, length int) (int, int, int, error) {
-	step, ok := stepVal.AsInt()
-	if !ok {
-		return 0, 0, 0, errs.NewInvalidIndexTypeError("slice step", "int", stepVal.TypeName())
-	}
-	if step == 0 {
-		return 0, 0, 0, errs.NewSliceStepZeroError()
-	}
+// readSliceBounds reads a (start, end) bound pair as int positions (indexArg); an undefined bound is omitted and
+// reads as 0 (the caller passes the omission on to the normaliser).
+func readSliceBounds(name string, s, e Value) (int64, int64, error) {
 	var si, ei int64
+	var err error
 	if s.Type != value.Undefined {
-		if si, ok = s.AsInt(); !ok {
-			return 0, 0, 0, errs.NewInvalidIndexTypeError("slice", "int", s.TypeName())
+		if si, err = indexArg(name, "start", s); err != nil {
+			return 0, 0, err
 		}
 	}
 	if e.Type != value.Undefined {
-		if ei, ok = e.AsInt(); !ok {
-			return 0, 0, 0, errs.NewInvalidIndexTypeError("slice", "int", e.TypeName())
+		if ei, err = indexArg(name, "end", e); err != nil {
+			return 0, 0, err
 		}
+	}
+	return si, ei, nil
+}
+
+// readSliceStep reads the step of a stepped slice a[s:e:step]: an int position (indexArg), never zero.
+func readSliceStep(stepVal Value) (int64, error) {
+	step, err := indexArg("slice step", "step", stepVal)
+	if err != nil {
+		return 0, err
+	}
+	if step == 0 {
+		return 0, errs.NewSliceStepZeroError()
+	}
+	return step, nil
+}
+
+// resolveSliceStep parses a stepped slice a[s:e:step] and normalises it against the length; the bounds and the
+// step are int positions (indexArg), the step non-zero. The answer is the first position, the exclusive stop, and
+// the step.
+func resolveSliceStep(s, e, stepVal Value, length int) (int, int, int, error) {
+	step, err := readSliceStep(stepVal)
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	si, ei, err := readSliceBounds("slice", s, e)
+	if err != nil {
+		return 0, 0, 0, err
 	}
 	si, ei = seq.NormalizeSliceBoundsStep(si, s.Type != value.Undefined, ei, e.Type != value.Undefined, step, int64(length))
 	return int(si), int(ei), int(step), nil
 }
 
-// resolveIndex parses an element index — an int, negative counting from the end — and checks it against the
-// length. name is the operation, for the errors ("index access", "index assign").
+// resolveIndex parses an element index — an int position (indexArg), negative counting from the end — and checks it
+// against the length. name is the operation, for the errors ("index access", "index assign"); an index out of range
+// is reported as written, never normalised.
 func resolveIndex(name string, index Value, length int) (int, error) {
-	i, ok := index.AsInt()
-	if !ok {
-		return 0, errs.NewInvalidIndexTypeError(name, "int", index.TypeName())
+	written, err := indexArg(name, "index", index)
+	if err != nil {
+		return 0, err
 	}
-	if i, ok = seq.NormalizeIndex(i, int64(length)); !ok {
-		return 0, errs.NewIndexOutOfBoundsError(name, int(i), length)
+	i, ok := seq.NormalizeIndex(written, int64(length))
+	if !ok {
+		return 0, errs.NewIndexOutOfBoundsError(name, int(written), length)
 	}
 	return int(i), nil
 }
@@ -119,7 +144,7 @@ func resolveIndex(name string, index Value, length int) (int, error) {
 // the end, and — editing past the end is not harmless, unlike reading — out of [0, length] raises. The dispatcher
 // guarantees the slot (the template's first parameter).
 func readEditPos(name string, args []Value, length int) (int, error) {
-	i, err := parseIntArg(name, "first", args[0])
+	i, err := IntArg(name, "first", args[0])
 	if err != nil {
 		return 0, err
 	}
@@ -139,9 +164,9 @@ func readEditPos(name string, args []Value, length int) (int, error) {
 func readSpliceRange(name string, args []Value, length int) (int, int, error) {
 	start := 0
 	if len(args) > 0 {
-		arg, ok := args[0].AsInt()
-		if !ok {
-			return 0, 0, errs.NewInvalidArgumentTypeError(name, "first", "int", args[0].TypeName())
+		arg, err := IntArg(name, "first", args[0])
+		if err != nil {
+			return 0, 0, err
 		}
 		start = int(arg)
 		if start < 0 {
@@ -153,9 +178,9 @@ func readSpliceRange(name string, args []Value, length int) (int, int, error) {
 	}
 	count := length - start
 	if len(args) > 1 {
-		arg, ok := args[1].AsInt()
-		if !ok {
-			return 0, 0, errs.NewInvalidArgumentTypeError(name, "second", "int", args[1].TypeName())
+		arg, err := IntArg(name, "second", args[1])
+		if err != nil {
+			return 0, 0, err
 		}
 		if arg < 0 {
 			return 0, 0, errs.NewInvalidValueError("(" + name + ") delete count must be non-negative")
@@ -257,23 +282,6 @@ func mergeMaps(a, b map[string]Value) map[string]Value {
 	return result
 }
 
-// parseIntArg reads an int-valued slot (a count, a width, an edit position): any numeric is accepted iff the
-// conversion is LOSSLESS — repeat(2.0) is repeat(2), repeat(1.5) raises rather than silently truncating —
-// and everything non-convertible is a type error.
-func parseIntArg(name, pos string, a Value) (int64, error) {
-	i, ok := a.AsInt()
-	if !ok {
-		return 0, errs.NewInvalidArgumentTypeError(name, pos, "int", a.TypeName())
-	}
-	switch a.Type {
-	case value.Float, value.Decimal:
-		if !a.Equal(IntValue(i)) {
-			return 0, errs.NewInvalidValueError(fmt.Sprintf("(%s) argument %s must be a whole number, got %s", name, pos, a.String()))
-		}
-	}
-	return i, nil
-}
-
 // CallbackForm picks the argument count a callback fn is called with: the FEWEST k in fewest..most that fn
 // accepts by its pair (arity N, variadic), where accepts(k) is k == N, or variadic and k > N. ok is false when it
 // accepts none of them. The pair alone decides — never the body, never the callable's kind — so a script function,
@@ -357,24 +365,37 @@ func emptySeqResult(name string, args []Value) (Value, error) {
 	return Undefined, errs.NewInvalidValueError(fmt.Sprintf("(%s) empty sequence", name))
 }
 
-// SeqRepeatOperand reads the right operand of a sequence's `*` as a repeat count, so `x * n` is exactly
-// `x.repeat(n)`. Only a numeric operand is a count: anything else is not a `*` at all and the caller must fall
-// through to its ordinary invalid-operator path (a `false` second result), so `[1] * "ab"` reads as
-// `invalid_binary_operator` rather than a count that failed to parse. A numeric one is held to the member's
-// contract — whole-valued and non-negative — and its failures are catchable, named for the operator.
+// SeqRepeatOperand reads the right operand of a sequence v's `*` as a repeat count, so `x * n` is `x.repeat(n)`:
+// every type the count parameter accepts (IntArg: int, byte, float, decimal, int text) is a count, read and held to
+// the member's contract exactly as repeat reads it — whole-valued, non-negative — with the same results; a bad
+// value of an accepted type raises invalid_value, its message naming "the count". Any other operand type is not a
+// count, so the operator is not a `*` of this receiver at all: the caller declines (a `false` second result) into
+// its ordinary invalid-operator path, which delegates to the operand's reflected hook (an embedder type may answer
+// it) and otherwise raises invalid_binary_operator. Text that does not read as an int raises invalid_binary_operator
+// too: an operator never raises invalid_argument_type — repeat, a parameter, does.
 // PURE by contract.
-func SeqRepeatOperand(other Value) (int, bool, error) {
+func SeqRepeatOperand(v, other Value) (int, bool, error) {
+	var n int64
 	switch other.Type {
-	case value.Int, value.Float, value.Decimal:
+	case value.Int, value.Byte:
+		n = int64(other.Data)
+	case value.Float, value.Decimal:
+		var err error
+		if n, err = wholeInt("*", "the count", true, other); err != nil {
+			return 0, true, err
+		}
+	case value.String, value.Runes:
+		var ok bool
+		if n, ok = ValueTypes[other.Type].AsInt(other); !ok {
+			e := errs.NewInvalidBinaryOperatorError("*", v.TypeName(), other.TypeName())
+			e.Message += ": the text does not read as an int"
+			return 0, true, e
+		}
 	default:
 		return 0, false, nil
 	}
-	n, err := parseIntArg("*", "right operand", other)
-	if err != nil {
-		return 0, true, err
-	}
 	if n < 0 {
-		// argument validation must be catchable by recover()
+		// operand validation must be catchable by recover()
 		return 0, true, errs.NewInvalidValueError(fmt.Sprintf("(*) repeat count must be non-negative, got %d", n))
 	}
 	return int(n), true, nil
@@ -383,7 +404,7 @@ func SeqRepeatOperand(other Value) (int, bool, error) {
 // parseRepeatCount validates and extracts the count argument for a `repeat` method.
 // Its one int argument is guaranteed by the dispatcher; a negative count raises.
 func parseRepeatCount(name string, args []Value) (int, error) {
-	n, err := parseIntArg(name, "first", args[0])
+	n, err := IntArg(name, "first", args[0])
 	if err != nil {
 		return 0, err
 	}

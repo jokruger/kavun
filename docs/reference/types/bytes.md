@@ -91,11 +91,15 @@ Non-text scalars have no direct octet reading: `(3).bytes()` does not exist — 
 
 ## Indexing and slicing
 
-All positions are octet positions. Negative indices count from the end; slices clamp. Slicing can split a
-multi-octet symbol — `bytes` does not know or care:
+All positions are octet positions, each an int position read as an int parameter reads it (`int`, `byte`, whole
+`float`/`decimal`, int text; a fractional number raises `invalid_value`, another type `invalid_index_type`).
+Negative indices count from the end; slices clamp. Slicing can split a multi-octet symbol — `bytes` does not know
+or care:
 
 ```go
 bytes("héllo")[1]           // => byte(195) — the first octet of é
+bytes("abc")[1.0:]          // => bytes([98, 99])
+bytes("abc")[true]          // Error: invalid_index_type
 bytes("abc")[-1]            // => byte(99)
 bytes("héllo").slice(0, 3)  // => bytes([104, 195, 169])
 ```
@@ -109,7 +113,7 @@ literal value they raise.
 | --- | --- |
 | `+` | concatenation; the **receiver** (left operand) decides the result type |
 | `-` | removes **every** occurrence of the right operand (leftmost, non-overlapping); acceptance equals `+`'s |
-| `*` | exactly `repeat(n)`: the right operand is a **count**, not content. No reflected direction — `n * b` raises |
+| `*` | `repeat(n)`: the right operand is a **count**, not content — the count is read exactly as `repeat` reads it (an `int`, a `byte`, a whole `float`/`decimal`, int text; a fractional or negative count raises `invalid_value`), any other operand type, or text that does not read as an int, raises `invalid_binary_operator`. No reflected direction — `n * b` raises |
 | `==` `!=` `<` `<=` `>` `>=` | content-based, octet by octet — compares across `string`/`runes`/`bytes` by text content |
 | `in` | membership: `x in b` uses `contains`' value readings (element or run); raises on an unacceptable operand — never a silent `false` |
 
@@ -124,7 +128,7 @@ Operand acceptance — every accepted operand is text content, encoded into octe
 | `byte` | that octet |
 | `int` | **raises** — arithmetic keeps the numeric reading of `+`/`-`; the member forms (`push`, `append`) take an in-range int |
 | `bool` / `float` / `decimal` | raises — ambiguous as text |
-| `int` (`*` only) | a repeat **count** — `b * n` is exactly `b.repeat(n)`; there is no reflected `n * b` |
+| `int` / `byte` / whole `float` or `decimal` / int text (`*` only) | a repeat **count**, read as `b.repeat(n)` reads it, with its results and its `invalid_value` for a bad count (text that does not read as an int raises `invalid_binary_operator`); there is no reflected `n * b` |
 | `array` / `range` / `dict` / callables | raises — the text types accept only text content. `bytes("ab") + [1, 2]` → `[bytes([97, 98]), 1, 2]` is not an exception to that: `bytes` declines and the array answers `+` by prepending it (see [array](array.md)) |
 
 ```go
@@ -147,7 +151,9 @@ bytes("abc") - 98           // Error: invalid_binary_operator: bytes - int
 bytes("ab") * 3             // => bytes([97, 98, 97, 98, 97, 98]) — the count form of repeat
 b"ab" * 2                   // => bytes([97, 98, 97, 98]) — a literal answers a new, mutable value
 3 * bytes("ab")             // Error: invalid_binary_operator: int * bytes   (no reflected direction)
-bytes("ab") * b'\x03'       // Error: invalid_binary_operator: bytes * byte   (the operand is a count, not content)
+bytes("ab") * b'\x02'       // => bytes([97, 98, 97, 98]) — the operand is a count, read as repeat reads it
+bytes("ab") * "2"           // => bytes([97, 98, 97, 98])
+bytes("ab") * 'c'           // Error: invalid_binary_operator: bytes * rune   (the operand is a count, not content)
 
 bytes("ab") == "ab"         // => true
 bytes("ab") == u"ab"        // => true

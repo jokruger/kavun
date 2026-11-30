@@ -109,7 +109,7 @@ type ValueTypeDescr struct {
 	Append     func(v Value, args []Value, mutate bool) (Value, error)    // MUTATE-DEPENDENT by contract: mutate=true mutates the receiver in place (append_in_place()); mutate=false returns an independent value with the items appended (append())
 	Delete     func(v Value, key Value, mutate bool) (Value, error)       // MUTATE-DEPENDENT by contract: mutate=true mutates the receiver in place (delete_in_place()); mutate=false returns an independent container without the key (delete())
 	Slice      func(v Value, s Value, e Value) (Value, error)             // PURE by contract
-	SliceStep  func(v Value, s Value, e Value, step Value) (Value, error) // PURE by contract
+	SliceStep  func(v Value, s Value, e Value, step Value) (Value, error) // PURE by contract — step is never undefined: Value.SliceStep answers an undefined (omitted) step through Slice
 
 	IsCallable func(v Value) bool                                // PURE by contract
 	IsVariadic func(v Value) bool                                // PURE by contract

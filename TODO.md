@@ -12,14 +12,6 @@
     host cannot stop `clock.sleep(1 << 62)` — `RunContext` waits for the run after `Abort`, so it blocks as long as
     the sleep. `core.VM` exposes no way for a native function to observe cancellation. Direction: a
     `Done() <-chan struct{}` (or a context) on `core.VM`, closed by `Abort`, that `sleep` selects on beside its timer.
-21. **Parameter readers outside the role rule.** Found 2026-11-30 (survey after the `fin` date change).
-    `docs/stdlib.md` § "The parameter decides the role" holds for `time`/`date` parameters; other readers still
-    convert lossily or change role unasked: `parseIntArg` (`core/tools.go`, via `AsInt`: bool, date, time, rune and
-    int text pass — `repeat`, `pad_*`, `add_days`, `decimal.pow`); `clock.sleep` (`AsInt`: `sleep(1.5)` truncates,
-    `sleep(true)` is 1 ns); `math`'s `float(compatible)`/`int(compatible)` readers (`ldexp(1.0, 2.9)` is 4);
-    `core.DecimalOperandArg` refuses decimal text; `d.months_since` takes a `date` only; `fin` counts refuse a whole
-    `12.0`. Also `clock.until(max_int64)` wraps to a negative duration (Go's `time.Until` overflows). Direction: one
-    reader per role (count/int, duration, decimal, date) in `core`, refusing lossy and role-changing readings.
 23. **The universal members of `function` and `module` are not in the reference.** Found 2026-11-26 (reference-as-data
     design). The callable kinds (`core/builtin_function.go`, `builtin_closure.go`, `compiled_function.go`,
     `bound_member.go`) and `module` keep hand tables of `is_true`, `format`, `copy`, `freeze`, `array`, with no

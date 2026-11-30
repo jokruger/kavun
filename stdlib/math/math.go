@@ -30,7 +30,25 @@ import (
 // [`max_float64`](#max_float64), [`smallest_nonzero_float64`](#smallest_nonzero_float64) and their 32-bit pair; and
 // the integer bounds, [`max_int64`](#max_int64) / [`min_int64`](#min_int64) down to the 8-bit pair.
 //
-// **Failures.** A non-numeric argument raises kind `invalid_argument_type`; a wrong count, `wrong_num_arguments`. A
+// **Arguments.** A `float` parameter (`x`, `frac`) takes a `float`, an `int` exactly representable as a float
+// (|n| ≤ 2^53), a `byte` or float text (`"1.5"`); a `decimal` raises — write `x.float()`, the conversion is lossy.
+// An `int` parameter (`n`, `exp`, `sign`) takes an `int`, a whole `float` or `decimal`, or int text. See [the
+// parameter decides the role](kavun:doc/stdlib#the-parameter-decides-the-role).
+//
+// ```go
+// math := import("math")
+// math.sin(0)            // => 0.0
+// math.sqrt2 == math.hypot("1", 1)   // => true — float text reads
+// math.sin(1.5d)         // Error: invalid_argument_type
+// math.sin(1.5d.float()) // => 0.9974949866040544
+// math.sin(1 << 60)      // Error: invalid_value
+// math.pow10(2.0)        // => 100.0
+// math.pow10(2.5)        // Error: invalid_value
+// ```
+//
+// **Failures.** An argument the parameter does not read raises kind `invalid_argument_type`; an inexact one
+// (`math.pow10(2.5)`, an `int` past 2^53 for a `float`, text that reads as NaN or ±Inf) raises `invalid_value`; a
+// wrong count, `wrong_num_arguments`. A
 // result that would be NaN or ±Inf raises `invalid_value` naming the function — whatever the cause, an argument
 // outside the domain, an overflow or a NaN/±Inf argument — exactly as the [`float`](kavun:type/float) members and
 // operators do; there is no trailing default. An underflow to zero is a valid result, and so is a finite result from
@@ -180,13 +198,13 @@ var constSmallestNonzeroFloat64 = core.FloatValue(math.SmallestNonzeroFloat64)
 //
 //kavun:fn ldexp slot=11 pure (frac, exp) -> float
 func mathLdexp(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, ok := args[0].AsFloat()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("math.ldexp", "first", "float(compatible)", args[0].TypeName())
+	f1, err := core.FloatArg("math.ldexp", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
-	i2, ok := args[1].AsInt()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("math.ldexp", "second", "int(compatible)", args[1].TypeName())
+	i2, err := core.IntArg("math.ldexp", "second", args[1])
+	if err != nil {
+		return core.Undefined, err
 	}
 	return core.FloatResult("math.ldexp", math.Ldexp(f1, int(i2)))
 }
@@ -196,9 +214,9 @@ const maxBesselOrder = 1 << 16
 
 // besselOrder reads jn/yn's order, refusing |n| above maxBesselOrder.
 func besselOrder(name string, a core.Value) (int, error) {
-	n, ok := a.AsInt()
-	if !ok {
-		return 0, errs.NewInvalidArgumentTypeError(name, "first", "int(compatible)", a.TypeName())
+	n, err := core.IntArg(name, "first", a)
+	if err != nil {
+		return 0, err
 	}
 	if n < -maxBesselOrder || n > maxBesselOrder {
 		return 0, errs.NewInvalidValueError(fmt.Sprintf("(%s) order n must be between %d and %d, got %d", name, -maxBesselOrder, maxBesselOrder, n))
@@ -221,9 +239,9 @@ func mathYn(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	if err != nil {
 		return core.Undefined, err
 	}
-	f2, ok := args[1].AsFloat()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("math.yn", "second", "float(compatible)", args[1].TypeName())
+	f2, err := core.FloatArg("math.yn", "second", args[1])
+	if err != nil {
+		return core.Undefined, err
 	}
 	return core.FloatResult("math.yn", math.Yn(n, f2))
 }
@@ -244,9 +262,9 @@ func mathJn(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	if err != nil {
 		return core.Undefined, err
 	}
-	f2, ok := args[1].AsFloat()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("math.jn", "second", "float(compatible)", args[1].TypeName())
+	f2, err := core.FloatArg("math.jn", "second", args[1])
+	if err != nil {
+		return core.Undefined, err
 	}
 	return core.FloatResult("math.jn", math.Jn(n, f2))
 }
@@ -263,9 +281,9 @@ func mathJn(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 //kavun:fn ilogb slot=13 pure (x) -> int
 func mathIlogb(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, ok := args[0].AsFloat()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("math.ilogb", "first", "float(compatible)", args[0].TypeName())
+	f1, err := core.FloatArg("math.ilogb", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	// math.Ilogb answers sentinel ints for 0, ±Inf and NaN; the float exponent carries the same cases as -Inf, +Inf
 	// and NaN, so the shared result check refuses them before the int is answered.
@@ -281,9 +299,9 @@ func mathIlogb(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 //kavun:fn pow10 slot=6 pure (n) -> float
 func mathPow10(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	i1, ok := args[0].AsInt()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("math.pow10", "first", "int(compatible)", args[0].TypeName())
+	i1, err := core.IntArg("math.pow10", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	return core.FloatResult("math.pow10", math.Pow10(int(i1)))
 }
@@ -295,9 +313,9 @@ func mathPow10(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 //kavun:fn inf slot=0 pure (sign) -> float
 func mathInf(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	i1, ok := args[0].AsInt()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("math.inf", "first", "int(compatible)", args[0].TypeName())
+	i1, err := core.IntArg("math.inf", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	return core.FloatValue(math.Inf(int(i1))), nil
 }
@@ -314,9 +332,9 @@ func mathInf(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 //kavun:fn acos slot=18 pure (x) -> float
 func mathAcos(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, ok := args[0].AsFloat()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("math.acos", "first", "float(compatible)", args[0].TypeName())
+	f1, err := core.FloatArg("math.acos", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	return core.FloatResult("math.acos", math.Acos(f1))
 }
@@ -327,9 +345,9 @@ func mathAcos(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 //kavun:fn acosh slot=25 pure (x) -> float
 func mathAcosh(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, ok := args[0].AsFloat()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("math.acosh", "first", "float(compatible)", args[0].TypeName())
+	f1, err := core.FloatArg("math.acosh", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	return core.FloatResult("math.acosh", math.Acosh(f1))
 }
@@ -340,9 +358,9 @@ func mathAcosh(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 //kavun:fn asin slot=17 pure (x) -> float
 func mathAsin(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, ok := args[0].AsFloat()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("math.asin", "first", "float(compatible)", args[0].TypeName())
+	f1, err := core.FloatArg("math.asin", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	return core.FloatResult("math.asin", math.Asin(f1))
 }
@@ -353,9 +371,9 @@ func mathAsin(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 //kavun:fn asinh slot=24 pure (x) -> float
 func mathAsinh(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, ok := args[0].AsFloat()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("math.asinh", "first", "float(compatible)", args[0].TypeName())
+	f1, err := core.FloatArg("math.asinh", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	return core.FloatResult("math.asinh", math.Asinh(f1))
 }
@@ -366,9 +384,9 @@ func mathAsinh(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 //kavun:fn atan slot=19 pure (x) -> float
 func mathAtan(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, ok := args[0].AsFloat()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("math.atan", "first", "float(compatible)", args[0].TypeName())
+	f1, err := core.FloatArg("math.atan", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	return core.FloatResult("math.atan", math.Atan(f1))
 }
@@ -379,9 +397,9 @@ func mathAtan(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 //kavun:fn atanh slot=26 pure (x) -> float
 func mathAtanh(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, ok := args[0].AsFloat()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("math.atanh", "first", "float(compatible)", args[0].TypeName())
+	f1, err := core.FloatArg("math.atanh", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	return core.FloatResult("math.atanh", math.Atanh(f1))
 }
@@ -392,9 +410,9 @@ func mathAtanh(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 //kavun:fn cbrt slot=2 pure (x) -> float
 func mathCbrt(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, ok := args[0].AsFloat()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("math.cbrt", "first", "float(compatible)", args[0].TypeName())
+	f1, err := core.FloatArg("math.cbrt", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	return core.FloatResult("math.cbrt", math.Cbrt(f1))
 }
@@ -405,9 +423,9 @@ func mathCbrt(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 //kavun:fn cos slot=15 pure (x) -> float
 func mathCos(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, ok := args[0].AsFloat()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("math.cos", "first", "float(compatible)", args[0].TypeName())
+	f1, err := core.FloatArg("math.cos", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	return core.FloatResult("math.cos", math.Cos(f1))
 }
@@ -418,9 +436,9 @@ func mathCos(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 //kavun:fn cosh slot=22 pure (x) -> float
 func mathCosh(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, ok := args[0].AsFloat()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("math.cosh", "first", "float(compatible)", args[0].TypeName())
+	f1, err := core.FloatArg("math.cosh", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	return core.FloatResult("math.cosh", math.Cosh(f1))
 }
@@ -431,9 +449,9 @@ func mathCosh(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 //kavun:fn erf slot=27 pure (x) -> float
 func mathErf(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, ok := args[0].AsFloat()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("math.erf", "first", "float(compatible)", args[0].TypeName())
+	f1, err := core.FloatArg("math.erf", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	return core.FloatResult("math.erf", math.Erf(f1))
 }
@@ -444,9 +462,9 @@ func mathErf(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 //kavun:fn erfc slot=28 pure (x) -> float
 func mathErfc(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, ok := args[0].AsFloat()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("math.erfc", "first", "float(compatible)", args[0].TypeName())
+	f1, err := core.FloatArg("math.erfc", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	return core.FloatResult("math.erfc", math.Erfc(f1))
 }
@@ -457,9 +475,9 @@ func mathErfc(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 //kavun:fn exp2 slot=3 pure (x) -> float
 func mathExp2(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, ok := args[0].AsFloat()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("math.exp2", "first", "float(compatible)", args[0].TypeName())
+	f1, err := core.FloatArg("math.exp2", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	return core.FloatResult("math.exp2", math.Exp2(f1))
 }
@@ -470,9 +488,9 @@ func mathExp2(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 //kavun:fn expm1 slot=4 pure (x) -> float
 func mathExpm1(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, ok := args[0].AsFloat()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("math.expm1", "first", "float(compatible)", args[0].TypeName())
+	f1, err := core.FloatArg("math.expm1", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	return core.FloatResult("math.expm1", math.Expm1(f1))
 }
@@ -483,9 +501,9 @@ func mathExpm1(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 //kavun:fn gamma slot=29 pure (x) -> float
 func mathGamma(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, ok := args[0].AsFloat()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("math.gamma", "first", "float(compatible)", args[0].TypeName())
+	f1, err := core.FloatArg("math.gamma", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	return core.FloatResult("math.gamma", math.Gamma(f1))
 }
@@ -496,9 +514,9 @@ func mathGamma(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 //kavun:fn j0 slot=30 pure (x) -> float
 func mathJ0(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, ok := args[0].AsFloat()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("math.j0", "first", "float(compatible)", args[0].TypeName())
+	f1, err := core.FloatArg("math.j0", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	return core.FloatResult("math.j0", math.J0(f1))
 }
@@ -509,9 +527,9 @@ func mathJ0(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 //kavun:fn j1 slot=31 pure (x) -> float
 func mathJ1(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, ok := args[0].AsFloat()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("math.j1", "first", "float(compatible)", args[0].TypeName())
+	f1, err := core.FloatArg("math.j1", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	return core.FloatResult("math.j1", math.J1(f1))
 }
@@ -522,9 +540,9 @@ func mathJ1(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 //kavun:fn log1p slot=5 pure (x) -> float
 func mathLog1p(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, ok := args[0].AsFloat()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("math.log1p", "first", "float(compatible)", args[0].TypeName())
+	f1, err := core.FloatArg("math.log1p", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	return core.FloatResult("math.log1p", math.Log1p(f1))
 }
@@ -535,9 +553,9 @@ func mathLog1p(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 //kavun:fn logb slot=12 pure (x) -> float
 func mathLogb(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, ok := args[0].AsFloat()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("math.logb", "first", "float(compatible)", args[0].TypeName())
+	f1, err := core.FloatArg("math.logb", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	return core.FloatResult("math.logb", math.Logb(f1))
 }
@@ -548,9 +566,9 @@ func mathLogb(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 //kavun:fn sin slot=14 pure (x) -> float
 func mathSin(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, ok := args[0].AsFloat()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("math.sin", "first", "float(compatible)", args[0].TypeName())
+	f1, err := core.FloatArg("math.sin", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	return core.FloatResult("math.sin", math.Sin(f1))
 }
@@ -561,9 +579,9 @@ func mathSin(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 //kavun:fn sinh slot=21 pure (x) -> float
 func mathSinh(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, ok := args[0].AsFloat()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("math.sinh", "first", "float(compatible)", args[0].TypeName())
+	f1, err := core.FloatArg("math.sinh", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	return core.FloatResult("math.sinh", math.Sinh(f1))
 }
@@ -574,9 +592,9 @@ func mathSinh(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 //kavun:fn tan slot=16 pure (x) -> float
 func mathTan(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, ok := args[0].AsFloat()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("math.tan", "first", "float(compatible)", args[0].TypeName())
+	f1, err := core.FloatArg("math.tan", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	return core.FloatResult("math.tan", math.Tan(f1))
 }
@@ -587,9 +605,9 @@ func mathTan(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 //kavun:fn tanh slot=23 pure (x) -> float
 func mathTanh(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, ok := args[0].AsFloat()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("math.tanh", "first", "float(compatible)", args[0].TypeName())
+	f1, err := core.FloatArg("math.tanh", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	return core.FloatResult("math.tanh", math.Tanh(f1))
 }
@@ -600,9 +618,9 @@ func mathTanh(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 //kavun:fn y0 slot=33 pure (x) -> float
 func mathY0(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, ok := args[0].AsFloat()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("math.y0", "first", "float(compatible)", args[0].TypeName())
+	f1, err := core.FloatArg("math.y0", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	return core.FloatResult("math.y0", math.Y0(f1))
 }
@@ -613,9 +631,9 @@ func mathY0(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 //kavun:fn y1 slot=34 pure (x) -> float
 func mathY1(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, ok := args[0].AsFloat()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("math.y1", "first", "float(compatible)", args[0].TypeName())
+	f1, err := core.FloatArg("math.y1", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	return core.FloatResult("math.y1", math.Y1(f1))
 }
@@ -626,13 +644,13 @@ func mathY1(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 //kavun:fn atan2 slot=20 pure (y, x) -> float
 func mathAtan2(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, ok := args[0].AsFloat()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("math.atan2", "first", "float(compatible)", args[0].TypeName())
+	f1, err := core.FloatArg("math.atan2", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
-	f2, ok := args[1].AsFloat()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("math.atan2", "second", "float(compatible)", args[1].TypeName())
+	f2, err := core.FloatArg("math.atan2", "second", args[1])
+	if err != nil {
+		return core.Undefined, err
 	}
 	return core.FloatResult("math.atan2", math.Atan2(f1, f2))
 }
@@ -643,13 +661,13 @@ func mathAtan2(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 //kavun:fn dim slot=8 pure (x, y) -> float
 func mathDim(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, ok := args[0].AsFloat()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("math.dim", "first", "float(compatible)", args[0].TypeName())
+	f1, err := core.FloatArg("math.dim", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
-	f2, ok := args[1].AsFloat()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("math.dim", "second", "float(compatible)", args[1].TypeName())
+	f2, err := core.FloatArg("math.dim", "second", args[1])
+	if err != nil {
+		return core.Undefined, err
 	}
 	return core.FloatResult("math.dim", math.Dim(f1, f2))
 }
@@ -660,13 +678,13 @@ func mathDim(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 //kavun:fn hypot slot=7 pure (p, q) -> float
 func mathHypot(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, ok := args[0].AsFloat()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("math.hypot", "first", "float(compatible)", args[0].TypeName())
+	f1, err := core.FloatArg("math.hypot", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
-	f2, ok := args[1].AsFloat()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("math.hypot", "second", "float(compatible)", args[1].TypeName())
+	f2, err := core.FloatArg("math.hypot", "second", args[1])
+	if err != nil {
+		return core.Undefined, err
 	}
 	return core.FloatResult("math.hypot", math.Hypot(f1, f2))
 }
@@ -677,13 +695,13 @@ func mathHypot(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 //kavun:fn next_after slot=10 pure (x, y) -> float
 func mathNextafter(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, ok := args[0].AsFloat()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("math.next_after", "first", "float(compatible)", args[0].TypeName())
+	f1, err := core.FloatArg("math.next_after", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
-	f2, ok := args[1].AsFloat()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("math.next_after", "second", "float(compatible)", args[1].TypeName())
+	f2, err := core.FloatArg("math.next_after", "second", args[1])
+	if err != nil {
+		return core.Undefined, err
 	}
 	return core.FloatResult("math.next_after", math.Nextafter(f1, f2))
 }
@@ -694,13 +712,13 @@ func mathNextafter(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 //kavun:fn remainder slot=9 pure (x, y) -> float
 func mathRemainder(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, ok := args[0].AsFloat()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("math.remainder", "first", "float(compatible)", args[0].TypeName())
+	f1, err := core.FloatArg("math.remainder", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
-	f2, ok := args[1].AsFloat()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("math.remainder", "second", "float(compatible)", args[1].TypeName())
+	f2, err := core.FloatArg("math.remainder", "second", args[1])
+	if err != nil {
+		return core.Undefined, err
 	}
 	return core.FloatResult("math.remainder", math.Remainder(f1, f2))
 }

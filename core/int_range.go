@@ -227,6 +227,8 @@ func NewStaticIntRangeValue(o *IntRange) Value {
 // r[2]                 // => 3
 // r[-1]                // => 9
 // r[99]                // Error: index_out_of_bounds
+// r["2"]               // => 3 — an index is an int position, read as an int parameter reads it
+// r[1.5]               // Error: invalid_value — never truncated
 // ```
 //
 // Slice *syntax* is not supported — `r[1:3]` raises `not_sliceable`. The member `slice(i, j)` is the spelling,
@@ -699,17 +701,17 @@ func intRangeCodePoints(name string, v Value) ([]rune, bool, error) {
 // PURE by contract
 func intRangeTypeAccessIndex(v Value, index Value) (Value, error) {
 	o := (*IntRange)(v.Ptr)
-	i, ok := index.AsInt()
-	if !ok {
-		return Undefined, errs.NewInvalidIndexTypeError("index access", "int", index.TypeName())
+	written, err := indexArg("index access", "index", index)
+	if err != nil {
+		return Undefined, err
 	}
-	i, ok = seq.NormalizeIndex(i, o.Len())
+	i, ok := seq.NormalizeIndex(written, o.Len())
 	if !ok {
-		return Undefined, errs.NewIndexOutOfBoundsError("index access", int(i), int(o.Len()))
+		return Undefined, errs.NewIndexOutOfBoundsError("index access", int(written), int(o.Len()))
 	}
 	t, ok := o.Get(i)
 	if !ok {
-		return Undefined, errs.NewIndexOutOfBoundsError("index access", int(i), int(o.Len()))
+		return Undefined, errs.NewIndexOutOfBoundsError("index access", int(written), int(o.Len()))
 	}
 	return IntValue(t), nil
 }
@@ -736,9 +738,9 @@ func RangeFromComponents(m map[string]Value) (Value, error) {
 		if !ok {
 			return 0, false, nil
 		}
-		i, ok := v.AsInt()
-		if !ok {
-			return 0, false, errs.NewInvalidArgumentTypeError("range", key, "int", v.TypeName())
+		i, err := IntArg("range", key, v)
+		if err != nil {
+			return 0, false, err
 		}
 		return i, true, nil
 	}

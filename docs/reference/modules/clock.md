@@ -20,12 +20,15 @@ Durations are **int members**, not module functions: `30.seconds()`, `1.5.hours(
 Construction, parsing, zones, calendar arithmetic and calendar facts are on the `time` and `date` types —
 `time(…)`, `t.in_zone(z)`, `t.add_months(n, rule)`, `t.is_leap_year()`.
 
-**Arguments.** `since` and `until` take anything that converts to a `time`, read as `x.time()` reads it: a
-`time` as-is, a `date` at midnight UTC, an `int`, `float` or `decimal` as unix seconds, time text (`string` or
-`runes`). `sleep` takes an `int` duration in nanoseconds, read as `x.int()` reads it (a `float` truncates).
+**Arguments.** `since` and `until` take a `time` parameter: a `time` as-is, a `date` at midnight UTC, an `int`,
+`float` or `decimal` as unix seconds, time text (`string` or `runes`) as `x.time()` reads it. `sleep` takes an
+`int` parameter, the duration in nanoseconds: an `int`, a whole `float` or `decimal` (`2.0`), or int text; a
+fractional one (`1.5`) raises rather than truncating. See [the parameter decides the
+role](../../stdlib.md#the-parameter-decides-the-role).
 
-**Failures.** An argument that does not convert to `time` (`since`, `until`) — text that does not parse
-included — or to an `int` duration (`sleep`) raises kind `invalid_argument_type`; a wrong count,
+**Failures.** An argument the parameter does not read (`since`, `until`: text that does not parse included;
+`sleep`: a `bool`, a `time`, …) raises kind `invalid_argument_type`; a fractional `sleep` duration, or a distance
+from `since`/`until` that does not fit an `int` duration (about ±292 years), raises `invalid_value`; a wrong count,
 `wrong_num_arguments`.
 
 ## Functions
@@ -43,7 +46,9 @@ Answer the current instant, in UTC.
 <a id="since"></a>
 ### `since(t) -> int`
 
-Answer the duration from `t` to now, in nanoseconds; `t` is anything that converts to a `time`, read as `x.time()` reads it.
+Answer the duration from `t` to now, in nanoseconds; `t` is a `time` parameter (a `time`, a `date`, unix seconds or time text).
+
+A distance that does not fit an `int` duration (about ±292 years) raises `invalid_value`.
 
 ```go
 clock := import("clock")
@@ -51,26 +56,36 @@ clock.since(0) > 0                              // => true — an int is unix se
 clock.since("2000-01-01T00:00:00Z") > 0         // => true
 clock.since(d"2000-01-01") > 0                  // => true
 clock.since(b"2000")                            // Error: invalid_argument_type
+clock.since(d"0001-01-01")                      // Error: invalid_value
 ```
 
 <a id="sleep"></a>
 ### `sleep(d) -> undefined`
 
-Wait `d` nanoseconds, an `int` duration (`clock.sleep(2.seconds())`) read as `x.int()` reads it (a `float` truncates); zero or a negative duration returns at once.
+Wait `d` nanoseconds, an `int` duration (`clock.sleep(2.seconds())`); zero or a negative duration returns at once.
+
+`d` is an `int` parameter: a whole `float` or `decimal` is accepted, a fractional one raises `invalid_value`
+rather than truncating, and anything that is not a number or int text raises `invalid_argument_type`.
 
 ```go
 clock := import("clock")
 clock.sleep(0)                                  // => undefined
 clock.sleep(-1.seconds())                       // => undefined
+clock.sleep(0.0)                                // => undefined
+clock.sleep(1.5)                                // Error: invalid_value
+clock.sleep(true)                               // Error: invalid_argument_type
 ```
 
 <a id="until"></a>
 ### `until(t) -> int`
 
-Answer the duration from now to `t`, in nanoseconds; `t` is anything that converts to a `time`, read as `x.time()` reads it.
+Answer the duration from now to `t`, in nanoseconds; `t` is a `time` parameter (a `time`, a `date`, unix seconds or time text).
+
+A distance that does not fit an `int` duration (about ±292 years) raises `invalid_value`.
 
 ```go
 clock := import("clock")
 clock.until(0) < 0                              // => true — the epoch is in the past
 clock.until("2000-01-01T00:00:00Z".time()) < 0  // => true
+clock.until(9223372036854775807)                // Error: invalid_value
 ```

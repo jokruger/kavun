@@ -503,7 +503,7 @@ func timeInZone(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 func timeAddDays(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*time.Time)(v.Ptr)
-	n, err := parseIntArg(name, "first", args[0])
+	n, err := IntArg(name, "first", args[0])
 	if err != nil {
 		return Undefined, err
 	}
@@ -543,7 +543,7 @@ func timeAddDays(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 func timeAddMonths(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*time.Time)(v.Ptr)
-	n, err := parseIntArg(name, "first", args[0])
+	n, err := IntArg(name, "first", args[0])
 	if err != nil {
 		return Undefined, err
 	}
@@ -566,7 +566,7 @@ func timeAddYears(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*time.Time)(v.Ptr)
 	// n years is 12n months — checked first, so the multiplication cannot overflow
-	n, err := parseIntArg(name, "first", args[0])
+	n, err := IntArg(name, "first", args[0])
 	if err != nil {
 		return Undefined, err
 	}

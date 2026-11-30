@@ -284,13 +284,20 @@ func Test_builtinRange(t *testing.T) {
 			wantedErr: "wrong_num_arguments: (range) expected () | (x) | (start, stop[, step]), got 4 arguments"},
 
 		{name: "invalid start", args: []core.Value{core.NewStringValue(""), core.NewStringValue("")},
-			wantedErr: "invalid_argument_type: (range) argument start expects type int, got string"},
+			wantedErr: "invalid_argument_type: (range) argument start expects type int, got string: the text does not read as an int"},
+
+		// start, stop and step are int parameters (core.IntArg): a whole float is its int, a fractional one raises
+		{name: "fractional start", args: []core.Value{core.FloatValue(1.5), core.IntValue(3)},
+			wantedErr: "invalid_value: (range) argument start must be a whole number, got 1.5"},
+
+		{name: "bool stop", args: []core.Value{core.IntValue(0), core.BoolValue(true)},
+			wantedErr: "invalid_argument_type: (range) argument stop expects type int, got bool"},
 
 		{name: "invalid stop", args: []core.Value{core.IntValue(0), core.NewStringValue("")},
-			wantedErr: "invalid_argument_type: (range) argument stop expects type int, got string"},
+			wantedErr: "invalid_argument_type: (range) argument stop expects type int, got string: the text does not read as an int"},
 
 		{name: "invalid step", args: []core.Value{core.IntValue(0), core.IntValue(0), core.NewStringValue("")},
-			wantedErr: "invalid_argument_type: (range) argument step expects type int, got string"},
+			wantedErr: "invalid_argument_type: (range) argument step expects type int, got string: the text does not read as an int"},
 
 		{name: "zero step", args: []core.Value{core.IntValue(0), core.IntValue(0), core.IntValue(0)},
 			wantedErr: "invalid_value: range step must be greater than 0, got 0"},

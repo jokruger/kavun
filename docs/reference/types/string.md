@@ -105,12 +105,12 @@ F-strings interpolate expressions and format specs into a `string`: `f"n={n:5d}"
 | --- | --- |
 | `+` | concatenation of text content |
 | `-` | remove every occurrence of the run (leftmost, non-overlapping), read as symbols as `remove` reads it — the octets of an escape never match inside a symbol; acceptance equals `+`'s |
-| `*` | exactly `repeat(n)`: the right operand is a **count**, not text. No reflected direction — `n * s` raises |
+| `*` | `repeat(n)`: the right operand is a **count**, not text — the count is read exactly as `repeat` reads it (an `int`, a `byte`, a whole `float`/`decimal`, int text; a fractional or negative count raises `invalid_value`), any other operand type, or text that does not read as an int, raises `invalid_binary_operator`. No reflected direction — `n * s` raises |
 | `==` `!=` | content equality; `string` and `runes` with the same text are equal |
 | `<` `<=` `>` `>=` | lexicographic by symbol |
 | `x in s` | membership — runs `contains`' value readings |
-| `s[i]` | the symbol at `i`, as a `rune` |
-| `s[i:j]` | symbol-boundary slice, a `string` |
+| `s[i]` | the symbol at `i`, as a `rune`; `i` is an int position, read as an int parameter reads it (`int`, `byte`, whole `float`/`decimal`, int text; a fractional number raises `invalid_value`, another type `invalid_index_type`) |
+| `s[i:j]` | symbol-boundary slice, a `string`; each bound (and a step) is an int position like `i`, so `s[i:j]` reads them as `s.slice(i, j)` does |
 
 Both operands must carry **text content**. The **receiver (left operand) decides the result type**; a scalar
 on the left takes the sequence's type:
@@ -139,6 +139,8 @@ b'a' + "bc"          // => "abc" — scalar left takes the sequence's type
 
 "-" * 20             // => "--------------------" — the count form of repeat
 "ab" * 2.0           // => "abab" — a whole-valued count converts; 1.5 raises
+"ab" * "2"           // => "abab" — int text is a count, as "ab".repeat("2") reads it
+"ab" * 2.5           // Error: invalid_value
 2 * "ab"             // Error: invalid_binary_operator: int * string   (no reflected direction)
 ```
 
@@ -173,7 +175,7 @@ Every member and operator on `string` reads its arguments the same way. An argum
 | `byte` | its octet, as `bytes([b])` — one symbol in ASCII, its [escape](#undecodable-octets) above |
 | `int` (members only) | one symbol iff a valid code point; **operators never take `int`** |
 | `bool` / `float` / `decimal` | raise — a number as text is ambiguous (`65` could be `"65"` or `'A'`) |
-| `int` (`*` only) | a repeat **count** — `s * n` is exactly `s.repeat(n)`; there is no reflected `n * s` |
+| `int` / `byte` / whole `float` or `decimal` / int text (`*` only) | a repeat **count**, read as `s.repeat(n)` reads it, with its results and its `invalid_value` for a bad count (text that does not read as an int raises `invalid_binary_operator`); there is no reflected `n * s` |
 | `array` / `range` / `dict` / callables / `undefined` | raise — the text family is closed. One exception is not `string`'s doing: `"ab" + [1, 2]` → `["ab", 1, 2]`, because a left operand that declines hands `+` to the array, which prepends it as one element (see [array](array.md)) |
 
 The match members (`contains`, `count`, `index`, `index_last`, `keep`, `remove`, `any`, `all`, `split`, …)
@@ -919,9 +921,10 @@ Remove the element or run — or the longest of a set of them — once, anchored
 
 Concatenate the string with itself `n` times; `s * n` is the operator form.
 
-`n` must be a non-negative whole number (`2.0` converts, `1.5` raises). `s * n` is the operator form — same
-count slot, same errors. There is no reflected `n * s`, and a result past `4294967296` symbols raises rather
-than exhausting the host.
+`n` must be a non-negative whole number (`2.0` converts, `1.5` raises). `s * n` is the operator form — the same
+count reading, with the same results and errors for every count it accepts (a type that is no count at all, such
+as `true`, raises `invalid_binary_operator` there). There is no reflected `n * s`, and a result past `4294967296`
+symbols raises rather than exhausting the host.
 
 ```go
 "ab".repeat(3)               // => "ababab"
@@ -929,6 +932,9 @@ than exhausting the host.
 "-" * 40                     // => "----------------------------------------"
 3 * "ab"                     // Error: invalid_binary_operator: int * string — no reflected direction
 "ab".repeat(1.5)             // Error: invalid_value: whole number required — never silent truncation
+"ab".repeat("2")             // => "abab" — int text reads as "2".int() reads it
+"ab" * "2"                   // => "abab" — and so does the operator
+"ab".repeat(true)            // Error: invalid_argument_type
 ```
 
 <a id="replace"></a>

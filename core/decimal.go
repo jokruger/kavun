@@ -919,12 +919,12 @@ func decimalTypeUnaryOp(v Value, op token.Token) (Value, error) {
 }
 
 // decimalScaleArg reads a target-scale argument: a whole number in 0..dec128.MaxScale. It goes through
-// parseIntArg, so a lossless float or decimal spelling is accepted (rescale(2.0)) and a fractional one raises
+// IntArg, so a lossless float or decimal spelling is accepted (rescale(2.0)) and a fractional one raises
 // rather than silently truncating (rescale(2.5)), exactly as every other count-shaped argument behaves.
 //
 // PURE by contract.
 func decimalScaleArg(name, pos string, a Value) (uint8, error) {
-	scale, err := parseIntArg(name, pos, a)
+	scale, err := IntArg(name, pos, a)
 	if err != nil {
 		return 0, err
 	}
@@ -932,22 +932,6 @@ func decimalScaleArg(name, pos string, a Value) (uint8, error) {
 		return 0, errs.NewInvalidValueError(fmt.Sprintf("(%s) scale must be between 0 and %d", name, dec128.MaxScale))
 	}
 	return uint8(scale), nil
-}
-
-// decimalOperandArg reads the other operand of a two-operand member. It accepts exactly what the arithmetic
-// OPERATORS accept — decimal and int — so div_round(y, n, mode) and `/` agree on their domain. float is refused
-// here for the same reason `decimal / float` is refused: there is no automatic winner between the two
-// representations.
-//
-// PURE by contract.
-func decimalOperandArg(name, pos string, a Value) (dec128.Dec128, error) {
-	switch a.Type {
-	case value.Decimal:
-		return *(*dec128.Dec128)(a.Ptr), nil
-	case value.Int:
-		return dec128.FromInt64(int64(a.Data)), nil
-	}
-	return dec128.Dec128{}, errs.NewInvalidArgumentTypeError(name, pos, "decimal or int", a.TypeName())
 }
 
 // decimalModeArg reads a rounding-mode argument (roundingModeArg) as the dec128 mode with the same reading.
@@ -966,7 +950,7 @@ func decimalModeArg(name, pos string, a Value) (dec128.RoundingMode, error) {
 //
 // PURE by contract.
 func decimalPlacesArg(name, pos string, a Value) (int, error) {
-	n, err := parseIntArg(name, pos, a)
+	n, err := IntArg(name, pos, a)
 	if err != nil {
 		return 0, err
 	}
@@ -991,7 +975,7 @@ func decimalRoundTo(d dec128.Dec128, places int, mode dec128.RoundingMode) dec12
 //
 // PURE by contract.
 func decimalCountArg(name, pos string, a Value) (int64, error) {
-	n, err := parseIntArg(name, pos, a)
+	n, err := IntArg(name, pos, a)
 	if err != nil {
 		return 0, err
 	}
@@ -1039,7 +1023,7 @@ func decimalRatiosArg(name string, a Value) ([]dec128.Dec128, error) {
 	ratios := make([]dec128.Dec128, len(elems))
 	allZero := true
 	for i, e := range elems {
-		r, err := decimalOperandArg(name, "ratios", e)
+		r, err := DecimalArg(name, "ratios", e)
 		if err != nil {
 			return nil, err
 		}
@@ -1077,7 +1061,7 @@ func decimalSharesCountArg(name string, a Value) (int, error) {
 //
 // PURE by contract.
 func decimalResidualIndexArg(name string, a Value, count int) (int, error) {
-	idx, err := parseIntArg(name, "index", a)
+	idx, err := IntArg(name, "index", a)
 	if err != nil {
 		return 0, err
 	}
@@ -1112,14 +1096,8 @@ func decimalShares(name string, d dec128.Dec128, scale uint8, shares []dec128.De
 }
 
 // The decimal argument rules, exported for the modules that compute in decimal (fin): one vocabulary, one set of
-// messages. decimalOperandArg accepts decimal or int (float raises); ScaleModeArgs reads the trailing
-// (scale, mode) pair at args[i]; decimalResult turns a NaN result into its raise (division_by_zero or
-// invalid_value).
-
-// PURE by contract.
-func DecimalOperandArg(name, pos string, a Value) (dec128.Dec128, error) {
-	return decimalOperandArg(name, pos, a)
-}
+// messages. DecimalArg (arg_readers.go) reads a decimal parameter; ScaleModeArgs reads the trailing (scale, mode)
+// pair at args[i]; decimalResult turns a NaN result into its raise (division_by_zero or invalid_value).
 
 // PURE by contract.
 func ScaleModeArgs(name string, args []Value, i int) (uint8, dec128.RoundingMode, error) {

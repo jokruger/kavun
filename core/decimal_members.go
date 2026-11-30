@@ -444,7 +444,7 @@ func decimalPow(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*dec128.Dec128)(v.Ptr)
 	// Integer exponent only. A negative one is the reciprocal (2d.pow(-1) is 0.5d), so a zero base with a
 	// negative exponent is a division by zero and is reported as one rather than as a bad value.
-	exp, err := parseIntArg(name, "exponent", args[0])
+	exp, err := IntArg(name, "exponent", args[0])
 	if err != nil {
 		return Undefined, err
 	}
@@ -571,7 +571,7 @@ func decimalRoundFixed(v Value, id member.ID, args []Value, mode string) (Value,
 func decimalRoundToMultiple(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
-	m, err := decimalOperandArg(name, "first", args[0])
+	m, err := DecimalArg(name, "first", args[0])
 	if err != nil {
 		return Undefined, err
 	}
@@ -614,7 +614,7 @@ func decimalRoundSignificant(_ VM, v Value, id member.ID, args []Value) (Value, 
 func decimalDivRound(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
-	other, err := decimalOperandArg(name, "first", args[0])
+	other, err := DecimalArg(name, "first", args[0])
 	if err != nil {
 		return Undefined, err
 	}
@@ -632,7 +632,7 @@ func decimalDivRound(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 func decimalMulRound(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
-	other, err := decimalOperandArg(name, "first", args[0])
+	other, err := DecimalArg(name, "first", args[0])
 	if err != nil {
 		return Undefined, err
 	}
@@ -650,7 +650,7 @@ func decimalMulRound(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 func decimalMulPercentRound(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
-	other, err := decimalOperandArg(name, "first", args[0])
+	other, err := DecimalArg(name, "first", args[0])
 	if err != nil {
 		return Undefined, err
 	}
@@ -668,11 +668,11 @@ func decimalMulPercentRound(_ VM, v Value, id member.ID, args []Value) (Value, e
 func decimalMulAddRound(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
-	b, err := decimalOperandArg(name, "first", args[0])
+	b, err := DecimalArg(name, "first", args[0])
 	if err != nil {
 		return Undefined, err
 	}
-	c, err := decimalOperandArg(name, "second", args[1])
+	c, err := DecimalArg(name, "second", args[1])
 	if err != nil {
 		return Undefined, err
 	}
@@ -690,11 +690,11 @@ func decimalMulAddRound(_ VM, v Value, id member.ID, args []Value) (Value, error
 func decimalMulDivRound(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
-	b, err := decimalOperandArg(name, "first", args[0])
+	b, err := DecimalArg(name, "first", args[0])
 	if err != nil {
 		return Undefined, err
 	}
-	c, err := decimalOperandArg(name, "second", args[1])
+	c, err := DecimalArg(name, "second", args[1])
 	if err != nil {
 		return Undefined, err
 	}
@@ -785,7 +785,7 @@ func decimalLog2Round(_ VM, v Value, id member.ID, args []Value) (Value, error) 
 func decimalPowRound(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
-	exp, err := parseIntArg(name, "exponent", args[0])
+	exp, err := IntArg(name, "exponent", args[0])
 	if err != nil {
 		return Undefined, err
 	}
@@ -824,7 +824,7 @@ func decimalNthRootRound(_ VM, v Value, id member.ID, args []Value) (Value, erro
 func decimalPowRationalRound(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
-	p, err := parseIntArg(name, "numerator", args[0])
+	p, err := IntArg(name, "numerator", args[0])
 	if err != nil {
 		return Undefined, err
 	}
@@ -851,7 +851,7 @@ func decimalPowRationalRound(_ VM, v Value, id member.ID, args []Value) (Value, 
 func decimalQuoRem(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
-	other, err := decimalOperandArg(name, "first", args[0])
+	other, err := DecimalArg(name, "first", args[0])
 	if err != nil {
 		return Undefined, err
 	}
@@ -879,7 +879,7 @@ func decimalQuoRem(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 func decimalScaleByPow10(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
-	k, err := parseIntArg(name, "exponent", args[0])
+	k, err := IntArg(name, "exponent", args[0])
 	if err != nil {
 		return Undefined, err
 	}
@@ -896,7 +896,7 @@ func decimalScaleByPow10(_ VM, v Value, id member.ID, args []Value) (Value, erro
 func decimalCopySign(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
-	other, err := decimalOperandArg(name, "first", args[0])
+	other, err := DecimalArg(name, "first", args[0])
 	if err != nil {
 		return Undefined, err
 	}
@@ -905,9 +905,15 @@ func decimalCopySign(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Clamp the value into `[lo, hi]`.
 //
+// `lo` and `hi` are decimal parameters: a `decimal`, an `int`, a `byte` or decimal text; a `float` raises (write
+// `x.decimal()`).
+//
 // ```go
 // (3d).clamp(0, 2.00d)             // => 2.00d — numeric comparison; the answer keeps its own scale
 // (1.5d).clamp(0, 2.00d)           // => 1.5d
+// (10d).clamp(1, "5")              // => 5d — decimal text reads as "5".decimal() reads it
+// (0d).clamp(b'\x01', 5)           // => 1d
+// (1d).clamp(0, 5.0)               // Error: invalid_argument_type
 // (1d).clamp(2, 0)                 // Error: invalid_value: (clamp) lower bound 2 is above upper bound 0
 // ```
 //
@@ -915,11 +921,11 @@ func decimalCopySign(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 func decimalClamp(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
-	lo, err := decimalOperandArg(name, "first", args[0])
+	lo, err := DecimalArg(name, "first", args[0])
 	if err != nil {
 		return Undefined, err
 	}
-	hi, err := decimalOperandArg(name, "second", args[1])
+	hi, err := DecimalArg(name, "second", args[1])
 	if err != nil {
 		return Undefined, err
 	}
@@ -981,11 +987,11 @@ func decimalIntegerDigits(_ VM, v Value, id member.ID, args []Value) (Value, err
 func decimalCanFit(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
-	precision, err := parseIntArg(name, "precision", args[0])
+	precision, err := IntArg(name, "precision", args[0])
 	if err != nil {
 		return Undefined, err
 	}
-	scale, err := parseIntArg(name, "scale", args[1])
+	scale, err := IntArg(name, "scale", args[1])
 	if err != nil {
 		return Undefined, err
 	}

@@ -438,8 +438,12 @@ func (v Value) Slice(s Value, e Value) (Value, error) {
 	return ValueTypes[v.Type].Slice(v, s, e)
 }
 
-// PURE by contract
+// PURE by contract. An undefined step is an omitted one, exactly like an undefined bound: a[s:e:undefined] is
+// a[s:e], answered by the Slice hook, so a SliceStep hook only ever sees a given step.
 func (v Value) SliceStep(s Value, e Value, step Value) (Value, error) {
+	if step.Type == value.Undefined {
+		return ValueTypes[v.Type].Slice(v, s, e)
+	}
 	return ValueTypes[v.Type].SliceStep(v, s, e, step)
 }
 

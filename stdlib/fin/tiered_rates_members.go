@@ -98,7 +98,7 @@ func tieredRatesBand(_ core.VM, v core.Value, id member.ID, args []core.Value) (
 	name := id.String()
 	t := TieredRatesOf(v)
 	// band(amount) -> {from, rate}: the band the amount falls in, no arithmetic
-	amount, err := core.DecimalOperandArg(name, "amount", args[0])
+	amount, err := core.DecimalArg(name, "amount", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -168,7 +168,7 @@ func tieredRatesAccrue(_ core.VM, v core.Value, id member.ID, args []core.Value)
 	name := id.String()
 	t := TieredRatesOf(v)
 	// accrue(principal, f, rule, scale, mode): interest on principal at the table's rates over year fraction f
-	principal, err := core.DecimalOperandArg(name, "principal", args[0])
+	principal, err := core.DecimalArg(name, "principal", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}

@@ -119,6 +119,8 @@ r := range(1, 10)
 r[2]                 // => 3
 r[-1]                // => 9
 r[99]                // Error: index_out_of_bounds
+r["2"]               // => 3 — an index is an int position, read as an int parameter reads it
+r[1.5]               // Error: invalid_value — never truncated
 ```
 
 Slice *syntax* is not supported — `r[1:3]` raises `not_sliceable`. The member `slice(i, j)` is the spelling,

@@ -10,7 +10,6 @@ import (
 
 	"github.com/jokruger/dec128"
 	"github.com/jokruger/kavun/core/member"
-	"github.com/jokruger/kavun/core/value"
 	"github.com/jokruger/kavun/errs"
 	"github.com/jokruger/kavun/internal/text"
 )
@@ -292,11 +291,11 @@ func floatSign(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 //kavun:member clamp pure (lo, hi) -> float
 func floatClamp(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
-	lo, err := floatOperandArg(name, "first", args[0])
+	lo, err := FloatArg(name, "first", args[0])
 	if err != nil {
 		return Undefined, err
 	}
-	hi, err := floatOperandArg(name, "second", args[1])
+	hi, err := FloatArg(name, "second", args[1])
 	if err != nil {
 		return Undefined, err
 	}
@@ -324,6 +323,10 @@ func floatSqrt(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```go
 // 2.0.pow(10)               // => 1024.0 — the exponent may be an int or a float
 // 2.0.pow(0.5)              // => 1.4142135623730951
+// 2.0.pow("3")              // => 8.0 — float text reads as "3".float() reads it
+// 2.0.pow(1d)               // Error: invalid_argument_type — a decimal is not exactly a float: write x.float()
+// 2.0.pow(1 << 60)          // Error: invalid_value — an int past 2^53 is not exactly a float
+// 2.0.pow("inf")            // Error: invalid_value
 // 0.0.pow(-1)               // Error: division_by_zero: division by zero
 // ```
 //
@@ -331,7 +334,7 @@ func floatSqrt(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 func floatPow(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	x := math.Float64frombits(v.Data)
-	y, err := floatOperandArg(name, "exponent", args[0])
+	y, err := FloatArg(name, "exponent", args[0])
 	if err != nil {
 		return Undefined, err
 	}
@@ -350,7 +353,7 @@ func floatPow(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 //kavun:member copy_sign pure (y) -> float
 func floatCopySign(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
-	sign, err := floatOperandArg(name, "first", args[0])
+	sign, err := FloatArg(name, "first", args[0])
 	if err != nil {
 		return Undefined, err
 	}
@@ -494,7 +497,7 @@ func floatRoundToMultiple(_ VM, v Value, id member.ID, args []Value) (Value, err
 	if err != nil {
 		return Undefined, err
 	}
-	m, err := floatOperandArg(name, "first", args[0])
+	m, err := FloatArg(name, "first", args[0])
 	if err != nil {
 		return Undefined, err
 	}
@@ -568,7 +571,7 @@ func floatQuoRem(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	// [quotient, remainder]: the quotient truncated toward zero, the remainder with the receiver's sign — decimal's
 	// reading; q*y + r == x up to float rounding of the quotient
 	x := math.Float64frombits(v.Data)
-	y, err := floatOperandArg(name, "first", args[0])
+	y, err := FloatArg(name, "first", args[0])
 	if err != nil {
 		return Undefined, err
 	}
@@ -715,17 +718,6 @@ func FloatResult(name string, f float64) (Value, error) {
 	return FloatValue(f), nil
 }
 
-// floatOperandArg reads a float member's numeric operand: a float, or an int read as a float.
-func floatOperandArg(name, pos string, a Value) (float64, error) {
-	switch a.Type {
-	case value.Float:
-		return math.Float64frombits(a.Data), nil
-	case value.Int:
-		return float64(int64(a.Data)), nil
-	}
-	return 0, errs.NewInvalidArgumentTypeError(name, pos, "float or int", a.TypeName())
-}
-
 // floatRoundable reads a rounding receiver: NaN and ±Inf have no digits to round.
 func floatRoundable(name string, v Value) (float64, error) {
 	f := math.Float64frombits(v.Data)
@@ -738,7 +730,7 @@ func floatRoundable(name string, v Value) (float64, error) {
 // floatPlacesArg reads a float rounding place count: any int — negative rounds to tens, hundreds, … A count past
 // float's range keeps every digit (or none), so it is clamped rather than refused.
 func floatPlacesArg(name, pos string, a Value) (int64, error) {
-	n, err := parseIntArg(name, pos, a)
+	n, err := IntArg(name, pos, a)
 	if err != nil {
 		return 0, err
 	}

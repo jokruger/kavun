@@ -132,17 +132,23 @@ var clampSig = core.MustSignature("(x, lo, hi)") // parsed once; a malformed tem
 clamp := core.NewBuiltinClosureValue("clamp", clampSig, func(_ core.VM, args []core.Value) (core.Value, error) {
     var n [3]int64 // x, lo, hi: three arguments are guaranteed, their types are not
     for i, pos := range []string{"first", "second", "third"} {
-        v, ok := args[i].AsInt()
-        if !ok { // answer an error, never a silent zero
-            return core.Undefined, errs.NewInvalidArgumentTypeError("clamp", pos, "int(compatible)", args[i].TypeName())
+        v, err := core.IntArg("clamp", pos, args[i]) // the int parameter reader: answers an error, never a silent zero
+        if err != nil {
+            return core.Undefined, err
         }
         n[i] = v
     }
     return core.IntValue(min(max(n[0], n[1]), n[2])), nil
 })
 // clamp(1) in a script raises: wrong_num_arguments: (clamp) expected (x, lo, hi), got 1 argument
-// clamp("a", 0, 9) raises: invalid_argument_type: (clamp) argument first expects type int(compatible), got string
+// clamp(true, 0, 9) raises: invalid_argument_type: (clamp) argument first expects type int, got bool
+// clamp(2.5, 0, 9) raises: invalid_value: (clamp) argument first must be a whole number, got 2.5
 ```
+
+`core.IntArg`, `core.FloatArg`, `core.DecimalArg`, `core.DateArg` and `core.TimeArg` read a parameter of that role
+exactly as Kavun's own members and modules do — the argument's exact conversion, never a lossy one (see
+[stdlib.md § The parameter decides the role](stdlib.md#the-parameter-decides-the-role)); a host function that uses
+them accepts and refuses what the builtin ones do.
 
 A template is the parameter list a script author would write: names, an optional group `[, x]`, a rest `...xs`, and
 readings joined by ` | ` (see [conventions.md § Arity and templates](conventions.md#arity-and-templates)).
@@ -245,10 +251,9 @@ func init() {
     member.Define(memberLabel, "label")
     err := core.NewModule(myModule, "mymod", true). // true: pure — granted by default
         PureFn(memberDouble, 0, "(n)", func(_ core.VM, args []core.Value) (core.Value, error) {
-            n, ok := args[0].AsInt()
-            if !ok { // answer an error, never a silent zero
-                return core.Undefined, errs.NewInvalidArgumentTypeError("mymod.double", "first",
-                    "int(compatible)", args[0].TypeName())
+            n, err := core.IntArg("mymod.double", "first", args[0]) // an int parameter, as Kavun's own read it
+            if err != nil {
+                return core.Undefined, err
             }
             return core.IntValue(2 * n), nil
         }).

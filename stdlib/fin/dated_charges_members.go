@@ -113,7 +113,7 @@ func datedChargesAt(_ core.VM, v core.Value, id member.ID, args []core.Value) (c
 	if len(args) > 2 {
 		return core.Undefined, core.ErrArgCount
 	}
-	on, err := dateArg(name, "on", args[0])
+	on, err := core.DateArg(name, "on", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -121,7 +121,7 @@ func datedChargesAt(_ core.VM, v core.Value, id member.ID, args []core.Value) (c
 		d, err := t.At(on)
 		return decimal(name, d, err)
 	}
-	fallback, err := core.DecimalOperandArg(name, "fallback", args[1])
+	fallback, err := core.DecimalArg(name, "fallback", args[1])
 	if err != nil {
 		return core.Undefined, err
 	}

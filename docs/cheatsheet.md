@@ -152,6 +152,7 @@ Precedence (low -> high): `||`  →  `&&`  →  `== != < <= > >= in not in`  →
 [1, 2, 1] - 1           // [2]           -- array - takes remove's (every equal element / every run)
 [1, 2] * 3              // [1, 2, 1, 2, 1, 2] -- * is repeat's operator form (count, not element)
 "-" * 40                // "----..."     -- same on string/runes/bytes; 3 * "ab" raises (no reflected form)
+"ab" * "x"; "ab" * true // raise invalid_binary_operator -- an operator never raises invalid_argument_type
 "ab" + u"cd"             // "abcd"        -- the LEFT operand decides the result type
 9223372036854775807 + 1 // Runtime Error -- int overflow raises (int never wraps; byte is the one modular type)
 ```
@@ -161,12 +162,15 @@ Precedence (low -> high): `||`  →  `&&`  →  `== != < <= > >= in not in`  →
 ```go
 a = [1, 2, 3, 4, 5]
 a[-1]        // 5      -- negative index counts from the end
-a[10]        // runtime error: index out of bounds
+a[10]        // runtime error: index_out_of_bounds -- reports the index as written (a[-7]: -7)
 a[1:3]       // [2, 3] -- half-open: start inclusive, stop exclusive
 a[1..3]      // [2, 3] -- '..' is an alternate spelling of ':' inside brackets
 a[:-1]       // [1,2,3,4]
 a[1:5:2]     // [2, 4] -- start:stop:step, step may be negative
 a[::-1]      // [5,4,3,2,1] -- reverse
+a[::undefined] // [1,2,3,4,5] -- an undefined step (or bound) is omitted
+a["1"]       // 2      -- an index/bound reads like an int parameter: int, byte, whole float/decimal, int text
+a[1.5]       // runtime error: invalid_value -- never truncated; a[true], a["x"] raise invalid_index_type
 ```
 
 Works on `string`, `runes`, `array`, `bytes` (slicing); `range` supports single-element indexing only.
@@ -339,7 +343,7 @@ path = import("path");   path.join("a", "b.txt")
 fin = import("fin");     fin.payment(0.005d, 60, 25000, 0, "arrears", 2, "half_even")   // -483.32
 ```
 
-`fin` money/rates are `decimal|int` (a float raises), every rounding is the trailing `(scale, mode)`, enum names
+`fin` money/rates are `decimal|int` or decimal text (a float raises), counts an `int` (or `12.0`, `"12"`), every rounding is the trailing `(scale, mode)`, enum names
 are exact (`"arrears"`/`"advance"`), and `npv`'s first flow is at t = 0 (undiscounted, unlike a spreadsheet).
 Interest over a period takes an exact year fraction: `fin.accrue_simple(p, rate,
 fin.year_fraction_between(start, end, "ACT/365F"), 2, "half_even")`. Product tables are built once from their text form:
@@ -542,6 +546,8 @@ bytes([97,255]).string().bytes() // bytes([97,255]) -- byte<->text conversion is
 '\udcff'; u"\udcff"             // the escape for 0xFF, spelled in a rune/runes literal; a string writes "\xff"
 undefined.a.b.c                 // undefined -- chained access never panics, only the FIRST missing step matters
 (-2.5d).round_down(0)           // -2d -- "down" is toward ZERO (Python's ROUND_DOWN); toward -inf is round_floor
+"ab".repeat("2"); "ab".repeat(2.0)  // "abab" -- a parameter reads its type's EXACT conversion only (stdlib.md):
+"ab".repeat(true); math.sin(1.5d)   // raise -- bool is no count, decimal is not exactly a float (write x.float())
 ```
 
 ## Quick syntax index

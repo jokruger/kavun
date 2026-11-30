@@ -110,10 +110,10 @@ func ioRead(vm core.VM, args []core.Value) (core.Value, error) {
 		}
 		return core.NewStringValue(string(b)), nil
 	case 1:
-		if args[0].Type != value.Int {
-			return core.Undefined, errs.NewInvalidArgumentTypeError("io.read", "first", "int", args[0].TypeName())
+		n, err := core.IntArg("io.read", "first", args[0])
+		if err != nil {
+			return core.Undefined, err
 		}
-		n := int64(args[0].Data)
 		if n < 0 {
 			return core.Undefined, errs.NewInvalidValueError(fmt.Sprintf("(io.read) count must not be negative, got %d", n))
 		}

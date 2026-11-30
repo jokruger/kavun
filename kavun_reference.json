@@ -41,17 +41,17 @@
         },
         {
           "kind": "example",
-          "code": "a = [10, 20, 30, 40, 50]\na[0]             // => 10\na[-1]            // => 50 — negative indices count from the end\na[1:3]           // => [20, 30]\na[::-1]          // => [50, 40, 30, 20, 10] — three-part slice with negative step\na[7]             // Error: index_out_of_bounds: (index access) 7 out of range [0, 5]",
+          "code": "a = [10, 20, 30, 40, 50]\na[0]             // => 10\na[-1]            // => 50 — negative indices count from the end\na[1:3]           // => [20, 30]\na[::-1]          // => [50, 40, 30, 20, 10] — three-part slice with negative step\na[7]             // Error: index_out_of_bounds: (index access) 7 out of range [0, 5]\na[1.0]           // => 20 — a whole number is a position\na[\"1\":3]         // => [20, 30] — so is int text\na[1.5]           // Error: invalid_value — never truncated\na[true]          // Error: invalid_index_type\na[undefined:2]   // => [10, 20] — an undefined bound is an omitted one",
           "line": 119
         },
         {
           "kind": "text",
-          "markdown": "\nSlice bounds clamp; single-element access raises out of range. Index assignment (`a[0] = 99`) mutates in place\nand raises on an immutable array.\n\n## Operators\n\n| operator | reading |\n| --- | --- |\n| `a + x` | exactly `append(x)`: an `array` operand spreads its elements in as a run; **every other value** is appended as one element; `undefined` propagates (`a + undefined` → `undefined`); an `error` operand raises |\n| `x + a` | exactly `prepend(x)` — the mirror, for a left operand that has no reading of its own for an array |\n| `a * n` | exactly `repeat(n)`: the right operand is a **count**, not an element. No reflected direction — `n * a` raises |\n| `a - x` | exactly `remove(x)`: an `array` operand removes every occurrence of that contiguous run — never set difference; every other value removes every equal element; `undefined` propagates |\n| `x in a` | the value readings of `contains`: element or run; a callable operand raises — an operator operand is always a value |\n| `==` / `!=` | deep equality, element by element, through any nesting |\n| `<` `>` `<=` `>=` | **not defined** — raises; an array has no total order. `sort()` orders the *elements*, which must be mutually comparable |\n"
+          "markdown": "\nAn index, a slice bound and a step are int positions, read as an int parameter reads its argument — an `int`, a\n`byte`, a whole `float` or `decimal`, int text — so `a[i:j]` reads its bounds exactly as `a.slice(i, j)` does; a\nfractional number raises `invalid_value`, and a type an int parameter refuses raises `invalid_index_type`. Slice\nbounds clamp; single-element access raises out of range. Index assignment (`a[0] = 99`) reads its index the same\nway, mutates in place and raises on an immutable array.\n\n## Operators\n\n| operator | reading |\n| --- | --- |\n| `a + x` | exactly `append(x)`: an `array` operand spreads its elements in as a run; **every other value** is appended as one element; `undefined` propagates (`a + undefined` → `undefined`); an `error` operand raises |\n| `x + a` | exactly `prepend(x)` — the mirror, for a left operand that has no reading of its own for an array |\n| `a * n` | `repeat(n)`: the right operand is a **count**, not an element — the count is read exactly as `repeat` reads it (an `int`, a `byte`, a whole `float`/`decimal`, int text; a fractional or negative count raises `invalid_value`), any other operand type, or text that does not read as an int, raises `invalid_binary_operator`. No reflected direction — `n * a` raises |\n| `a - x` | exactly `remove(x)`: an `array` operand removes every occurrence of that contiguous run — never set difference; every other value removes every equal element; `undefined` propagates |\n| `x in a` | the value readings of `contains`: element or run; a callable operand raises — an operator operand is always a value |\n| `==` / `!=` | deep equality, element by element, through any nesting |\n| `<` `>` `<=` `>=` | **not defined** — raises; an array has no total order. `sort()` orders the *elements*, which must be mutually comparable |\n"
         },
         {
           "kind": "example",
           "code": "[1, 2] + [3, 4]          // => [1, 2, 3, 4]\n[1, 2] + 3               // => [1, 2, 3] — one element\n[1, 2] + \"ab\"            // => [1, 2, \"ab\"] — not an array: one element\n[9] + (1..4)             // => [9, range(1, 4)] — a range is one element too; see below\n[1, 2] + undefined       // => undefined\n[1, 2] + error(\"x\")      // Error: invalid_binary_operator: array + error",
-          "line": 143
+          "line": 151
         },
         {
           "kind": "text",
@@ -60,7 +60,7 @@
         {
           "kind": "example",
           "code": "3 + [1, 2]               // => [3, 1, 2] — the mirror of [1, 2] + 3\n\"ab\" + [1, 2]            // => [\"ab\", 1, 2]\n(1..3) + [1]             // => [range(1, 3), 1]\nundefined + [1]          // => undefined — the universal contracts still come first\nerror(\"x\") + [1]         // Error: invalid_binary_operator: error + array",
-          "line": 155
+          "line": 163
         },
         {
           "kind": "text",
@@ -69,7 +69,7 @@
         {
           "kind": "example",
           "code": "3 - [1, 2]               // Error: invalid_binary_operator: int - array\n3 * [1, 2]               // Error: invalid_binary_operator: int * array",
-          "line": 166
+          "line": 174
         },
         {
           "kind": "text",
@@ -78,7 +78,7 @@
         {
           "kind": "example",
           "code": "[1].prepend(2, 3)        // => [2, 3, 1]\n2 + 3 + [1]              // => [5, 1] — the ints add first",
-          "line": 174
+          "line": 182
         },
         {
           "kind": "text",
@@ -86,8 +86,8 @@
         },
         {
           "kind": "example",
-          "code": "[1, 2] * 3               // => [1, 2, 1, 2, 1, 2]\n[1, 2] * 0               // => []\n[1, 2] * 2.0             // => [1, 2, 1, 2] — a lossless numeric is a count\n[1, 2] * 2.5             // Error: invalid_value: (*) argument right operand must be a whole number\n[1, 2] * -1              // Error: invalid_value: (*) repeat count must be non-negative\n[1, 2] * [3]             // Error: invalid_binary_operator: array * array — only a number is a count\n3 * [1, 2]               // Error: invalid_binary_operator: int * array",
-          "line": 181
+          "code": "[1, 2] * 3               // => [1, 2, 1, 2, 1, 2]\n[1, 2] * 0               // => []\n[1, 2] * 2.0             // => [1, 2, 1, 2] — a lossless numeric is a count\n[1, 2] * \"2\"             // => [1, 2, 1, 2] — int text too, as repeat(\"2\") reads it\n[1, 2] * 2.5             // Error: invalid_value: (*) the count must be a whole number\n[1, 2] * -1              // Error: invalid_value: (*) repeat count must be non-negative\n[1, 2] * [3]             // Error: invalid_binary_operator: array * array — not a count\n[1, 2] * \"x\"             // Error: invalid_binary_operator: array * string: the text does not read as an int\n3 * [1, 2]               // Error: invalid_binary_operator: int * array",
+          "line": 189
         },
         {
           "kind": "text",
@@ -96,7 +96,7 @@
         {
           "kind": "example",
           "code": "[1, 2, 1, 2, 3] - 1      // => [2, 2, 3] — every equal element\n[1, 2, 3, 1, 2] - [1, 2] // => [3] — every occurrence of the contiguous run\n[1, 2, 3] - (1..3)       // => [1, 2, 3] — a range is one element, and no element equals it\n[1, [2], 1] - [2]        // => [1, [2], 1] — [2] means the element 2, which does not occur",
-          "line": 197
+          "line": 207
         },
         {
           "kind": "text",
@@ -105,7 +105,7 @@
         {
           "kind": "example",
           "code": "2 in [1, 2, 3]                     // => true\n[2, 3] in [1, 2, 3]                // => true — a run\nundefined in [undefined, 1]        // => true\n[{a: [1]}] == [{a: [1]}]           // => true — deep equality, through any nesting\nf = func(x) { return true }\nf in [1, 2]    // Error: invalid_value — in) an operator operand is always a value — the predicate reading is contains(f)/any(f",
-          "line": 206
+          "line": 216
         },
         {
           "kind": "text",
@@ -114,7 +114,7 @@
         {
           "kind": "example",
           "code": "[9] + (1..4)                  // => [9, range(1, 4)]\n[9] + (1..4).array()          // => [9, 1, 2, 3]\n[1] + \"ab\"                    // => [1, \"ab\"]\n[1] + \"ab\".array()            // => [1, 'a', 'b']",
-          "line": 234
+          "line": 244
         },
         {
           "kind": "text",
@@ -123,7 +123,7 @@
         {
           "kind": "example",
           "code": "[1, 2, 3].contains(2)              // => true — element\n[1, 2, 3].contains([2, 3])         // => true — run\n[1, [2, 3], 4].contains([[2, 3]])  // => true — the wrap: the element [2, 3]\n[1, 2, 3].contains(func(x) { return x > 2 })   // => true — predicate",
-          "line": 249
+          "line": 259
         },
         {
           "kind": "text",
@@ -132,7 +132,7 @@
         {
           "kind": "example",
           "code": "[1, 2, 3].contains(4, 2)           // => true — any of the set\n[1, 2, 1, 3].count(1, 3)           // => 3\n[1, 2, 3].contains(9, [2, 3])      // Error: invalid_argument_type: a HOMOGENEOUS set — one reading per call",
-          "line": 260
+          "line": 270
         },
         {
           "kind": "text",
@@ -141,7 +141,7 @@
         {
           "kind": "example",
           "code": "[1, 1, 1, 1].count([1, 1])                       // => 2 — non-overlapping\n[\"a\", \"b\", \"c\", \"d\"].remove([\"a\", \"b\"], [\"a\", \"b\", \"c\"])  // => [\"d\"] — longest wins at a tie",
-          "line": 271
+          "line": 281
         },
         {
           "kind": "text",
@@ -150,7 +150,7 @@
         {
           "kind": "example",
           "code": "[1, 2].contains([])      // => true\n[1, 2].count([])         // => 0\n[1, 2].remove([])        // => [1, 2]",
-          "line": 278
+          "line": 288
         },
         {
           "kind": "text",
@@ -159,7 +159,7 @@
         {
           "kind": "example",
           "code": "[1, 0, undefined, \"\", 0.0, [], 2].remove()   // => [1, 2]\n[undefined, 0, 5, 0, undefined].trim(undefined)   // => [0, 5, 0] — zeros are data here",
-          "line": 291
+          "line": 301
         },
         {
           "kind": "text",
@@ -168,7 +168,7 @@
         {
           "kind": "example",
           "code": "a = [[1]]\nb = a.copy()\nb[0][0] = 9            // a is still [[1]]\nc = a.copy_shallow()\nc[0][0] = 7            // a is now [[7]] — nested values shared\n\nd = [1]\nf = d.freeze()\nd[0] = 9               // d is [9]; f stays [1]\nis_immutable(f)        // => true\n\n[0].is_true()          // => true — non-empty, even if every element is blank",
-          "line": 300
+          "line": 310
         },
         {
           "kind": "text",
@@ -177,7 +177,7 @@
         {
           "kind": "example",
           "code": "a = [1]\nb = a                        // b shares a's body\na.append_in_place(2, 3)\nb                            // => [1, 2, 3] — no reassignment needed\n\n[1].freeze().append_in_place(2)   // Error: not_mutable: (append_in_place) type immutable-array is immutable",
-          "line": 326
+          "line": 336
         },
         {
           "kind": "text",
@@ -186,12 +186,12 @@
         {
           "kind": "example",
           "code": "[5, 6].map(func(i, x) { return i })             // => [0, 1] — accepts two, not one\n[5, 6].map(func(x, ...rest) { return x * 2 })   // => [10, 12] — accepts one: the element\n[3, 1].map(min)                                 // => [3, 1]\n[\"a\", \"z\"].keep(\"abc\".contains)                 // => [\"a\"]\n[5, 6].map((i, x) => [x, i])                    // => [[5, 0], [6, 1]] — a lambda picks the form and the order\n[1, 2].reduce(0, max)                           // => 2",
-          "line": 350
+          "line": 360
         }
       ],
       "pos": {
         "file": "core/array.go",
-        "line": 358
+        "line": 368
       },
       "members": [
         {
@@ -3388,21 +3388,21 @@
         },
         {
           "kind": "text",
-          "markdown": "\nEncoding is total — every text-ish value has UTF-8 octets — so `string`/`runes` → `bytes` never fails.\nNon-text scalars have no direct octet reading: `(3).bytes()` does not exist — go through the text,\n`(3).string().bytes()`.\n\n## Indexing and slicing\n\nAll positions are octet positions. Negative indices count from the end; slices clamp. Slicing can split a\nmulti-octet symbol — `bytes` does not know or care:\n"
+          "markdown": "\nEncoding is total — every text-ish value has UTF-8 octets — so `string`/`runes` → `bytes` never fails.\nNon-text scalars have no direct octet reading: `(3).bytes()` does not exist — go through the text,\n`(3).string().bytes()`.\n\n## Indexing and slicing\n\nAll positions are octet positions, each an int position read as an int parameter reads it (`int`, `byte`, whole\n`float`/`decimal`, int text; a fractional number raises `invalid_value`, another type `invalid_index_type`).\nNegative indices count from the end; slices clamp. Slicing can split a multi-octet symbol — `bytes` does not know\nor care:\n"
         },
         {
           "kind": "example",
-          "code": "bytes(\"héllo\")[1]           // => byte(195) — the first octet of é\nbytes(\"abc\")[-1]            // => byte(99)\nbytes(\"héllo\").slice(0, 3)  // => bytes([104, 195, 169])",
-          "line": 145
+          "code": "bytes(\"héllo\")[1]           // => byte(195) — the first octet of é\nbytes(\"abc\")[1.0:]          // => bytes([98, 99])\nbytes(\"abc\")[true]          // Error: invalid_index_type\nbytes(\"abc\")[-1]            // => byte(99)\nbytes(\"héllo\").slice(0, 3)  // => bytes([104, 195, 169])",
+          "line": 147
         },
         {
           "kind": "text",
-          "markdown": "\nElement writes (`m[i] = b'x'`) mutate the shared body and are visible through every alias; on a frozen or\nliteral value they raise.\n\n## Operators\n\n| operator | meaning |\n| --- | --- |\n| `+` | concatenation; the **receiver** (left operand) decides the result type |\n| `-` | removes **every** occurrence of the right operand (leftmost, non-overlapping); acceptance equals `+`'s |\n| `*` | exactly `repeat(n)`: the right operand is a **count**, not content. No reflected direction — `n * b` raises |\n| `==` `!=` `<` `<=` `>` `>=` | content-based, octet by octet — compares across `string`/`runes`/`bytes` by text content |\n| `in` | membership: `x in b` uses `contains`' value readings (element or run); raises on an unacceptable operand — never a silent `false` |\n\nOperand acceptance — every accepted operand is text content, encoded into octets. Encoding is total, so\n`bytes` accepts every text-ish operand unconditionally:\n\n| right operand | reading |\n| --- | --- |\n| `bytes` | its octets, verbatim |\n| `string` / `runes` | its UTF-8 octets |\n| `rune` | its 1–4 UTF-8 octets |\n| `byte` | that octet |\n| `int` | **raises** — arithmetic keeps the numeric reading of `+`/`-`; the member forms (`push`, `append`) take an in-range int |\n| `bool` / `float` / `decimal` | raises — ambiguous as text |\n| `int` (`*` only) | a repeat **count** — `b * n` is exactly `b.repeat(n)`; there is no reflected `n * b` |\n| `array` / `range` / `dict` / callables | raises — the text types accept only text content. `bytes(\"ab\") + [1, 2]` → `[bytes([97, 98]), 1, 2]` is not an exception to that: `bytes` declines and the array answers `+` by prepending it (see [array](kavun:type/array)) |\n"
+          "markdown": "\nElement writes (`m[i] = b'x'`) mutate the shared body and are visible through every alias; on a frozen or\nliteral value they raise.\n\n## Operators\n\n| operator | meaning |\n| --- | --- |\n| `+` | concatenation; the **receiver** (left operand) decides the result type |\n| `-` | removes **every** occurrence of the right operand (leftmost, non-overlapping); acceptance equals `+`'s |\n| `*` | `repeat(n)`: the right operand is a **count**, not content — the count is read exactly as `repeat` reads it (an `int`, a `byte`, a whole `float`/`decimal`, int text; a fractional or negative count raises `invalid_value`), any other operand type, or text that does not read as an int, raises `invalid_binary_operator`. No reflected direction — `n * b` raises |\n| `==` `!=` `<` `<=` `>` `>=` | content-based, octet by octet — compares across `string`/`runes`/`bytes` by text content |\n| `in` | membership: `x in b` uses `contains`' value readings (element or run); raises on an unacceptable operand — never a silent `false` |\n\nOperand acceptance — every accepted operand is text content, encoded into octets. Encoding is total, so\n`bytes` accepts every text-ish operand unconditionally:\n\n| right operand | reading |\n| --- | --- |\n| `bytes` | its octets, verbatim |\n| `string` / `runes` | its UTF-8 octets |\n| `rune` | its 1–4 UTF-8 octets |\n| `byte` | that octet |\n| `int` | **raises** — arithmetic keeps the numeric reading of `+`/`-`; the member forms (`push`, `append`) take an in-range int |\n| `bool` / `float` / `decimal` | raises — ambiguous as text |\n| `int` / `byte` / whole `float` or `decimal` / int text (`*` only) | a repeat **count**, read as `b.repeat(n)` reads it, with its results and its `invalid_value` for a bad count (text that does not read as an int raises `invalid_binary_operator`); there is no reflected `n * b` |\n| `array` / `range` / `dict` / callables | raises — the text types accept only text content. `bytes(\"ab\") + [1, 2]` → `[bytes([97, 98]), 1, 2]` is not an exception to that: `bytes` declines and the array answers `+` by prepending it (see [array](kavun:type/array)) |\n"
         },
         {
           "kind": "example",
-          "code": "bytes(\"ab\") + \"cd\"          // => bytes([97, 98, 99, 100]) — bytes receiver → bytes\nbytes(\"ab\") + u\"cd\"         // => bytes([97, 98, 99, 100])\nbytes(\"ab\") + 'é'           // => bytes([97, 98, 195, 169]) — a rune contributes its UTF-8 octets\nbytes(\"ab\") + b'\\xff'       // => bytes([97, 98, 255]) — any octet — no ASCII limit on this side\nbytes(\"ab\") + 98            // Error: invalid_binary_operator: bytes + int\nbytes(\"ab\") + [1]           // => [bytes([97, 98]), 1] — bytes declines; the array prepends it\nbytes(\"ab\") - [1]           // Error: invalid_binary_operator: bytes - array\n\"ab\" + bytes(\"cd\")          // => \"abcd\" — string receiver → decodes the bytes\n\"ab\" + bytes([255])         // => \"ab\\xff\" — the octet is carried through as its escape\nb'a' + bytes(\"bc\")          // => bytes([97, 98, 99]) — a scalar on the left takes the sequence's type\n\nbytes(\"abcabc\") - \"bc\"      // => bytes([97, 97]) — every occurrence\nbytes(\"banana\") - b'a'      // => bytes([98, 110, 110])\nbytes(\"héllo\") - 'é'        // => bytes([104, 108, 108, 111]) — removes the 2-octet run\nbytes(\"abc\") - 98           // Error: invalid_binary_operator: bytes - int\n\nbytes(\"ab\") * 3             // => bytes([97, 98, 97, 98, 97, 98]) — the count form of repeat\nb\"ab\" * 2                   // => bytes([97, 98, 97, 98]) — a literal answers a new, mutable value\n3 * bytes(\"ab\")             // Error: invalid_binary_operator: int * bytes   (no reflected direction)\nbytes(\"ab\") * b'\\x03'       // Error: invalid_binary_operator: bytes * byte   (the operand is a count, not content)\n\nbytes(\"ab\") == \"ab\"         // => true\nbytes(\"ab\") == u\"ab\"        // => true\nbytes(\"ab\") < bytes(\"b\")    // => true\n\nb'a' in bytes(\"ab\")         // => true — element\n\"bc\" in bytes(\"abc\")        // => true — run of octets\n'é' in bytes(\"héllo\")       // => true — the rune's 2-octet run\n97 in bytes(\"abc\")          // => true — an in-range int reads as one octet\n300 in bytes(\"abc\")         // Error: invalid_value — not an octet — never a silent false",
-          "line": 178
+          "code": "bytes(\"ab\") + \"cd\"          // => bytes([97, 98, 99, 100]) — bytes receiver → bytes\nbytes(\"ab\") + u\"cd\"         // => bytes([97, 98, 99, 100])\nbytes(\"ab\") + 'é'           // => bytes([97, 98, 195, 169]) — a rune contributes its UTF-8 octets\nbytes(\"ab\") + b'\\xff'       // => bytes([97, 98, 255]) — any octet — no ASCII limit on this side\nbytes(\"ab\") + 98            // Error: invalid_binary_operator: bytes + int\nbytes(\"ab\") + [1]           // => [bytes([97, 98]), 1] — bytes declines; the array prepends it\nbytes(\"ab\") - [1]           // Error: invalid_binary_operator: bytes - array\n\"ab\" + bytes(\"cd\")          // => \"abcd\" — string receiver → decodes the bytes\n\"ab\" + bytes([255])         // => \"ab\\xff\" — the octet is carried through as its escape\nb'a' + bytes(\"bc\")          // => bytes([97, 98, 99]) — a scalar on the left takes the sequence's type\n\nbytes(\"abcabc\") - \"bc\"      // => bytes([97, 97]) — every occurrence\nbytes(\"banana\") - b'a'      // => bytes([98, 110, 110])\nbytes(\"héllo\") - 'é'        // => bytes([104, 108, 108, 111]) — removes the 2-octet run\nbytes(\"abc\") - 98           // Error: invalid_binary_operator: bytes - int\n\nbytes(\"ab\") * 3             // => bytes([97, 98, 97, 98, 97, 98]) — the count form of repeat\nb\"ab\" * 2                   // => bytes([97, 98, 97, 98]) — a literal answers a new, mutable value\n3 * bytes(\"ab\")             // Error: invalid_binary_operator: int * bytes   (no reflected direction)\nbytes(\"ab\") * b'\\x02'       // => bytes([97, 98, 97, 98]) — the operand is a count, read as repeat reads it\nbytes(\"ab\") * \"2\"           // => bytes([97, 98, 97, 98])\nbytes(\"ab\") * 'c'           // Error: invalid_binary_operator: bytes * rune   (the operand is a count, not content)\n\nbytes(\"ab\") == \"ab\"         // => true\nbytes(\"ab\") == u\"ab\"        // => true\nbytes(\"ab\") < bytes(\"b\")    // => true\n\nb'a' in bytes(\"ab\")         // => true — element\n\"bc\" in bytes(\"abc\")        // => true — run of octets\n'é' in bytes(\"héllo\")       // => true — the rune's 2-octet run\n97 in bytes(\"abc\")          // => true — an in-range int reads as one octet\n300 in bytes(\"abc\")         // Error: invalid_value — not an octet — never a silent false",
+          "line": 182
         },
         {
           "kind": "text",
@@ -3411,7 +3411,7 @@
         {
           "kind": "example",
           "code": "b = bytes([0x61, 0xFF, 0x62])\nb.string().bytes() == b         // => true\nb.runes().bytes() == b          // => true\nb.is_ascii()                    // => false\nb.is_utf8()                     // => false — 0xFF decodes to an escape, not a symbol",
-          "line": 240
+          "line": 246
         },
         {
           "kind": "text",
@@ -3420,7 +3420,7 @@
         {
           "kind": "example",
           "code": "bytes(\"  hi \\t \").trim()            // => bytes([104, 105])\nbytes([0, 104, 0]).trim()           // => bytes([104]) — NUL is blank\nbytes(\"\\u00a0x\\u00a0\").trim()       // => bytes([194, 160, 120, 194, 160]) — NBSP octets are content\nbytes(\"  a b \\t c \").split()        // => [bytes([97]), bytes([98]), bytes([99])]\nbytes(\"  \").contains()              // => false — no significant octet\nbytes(\" a b \").count()              // => 2\nbytes(\"  ab\").index()               // => 2 — first significant octet\nbytes(\" a b \").remove()             // => bytes([97, 98])\nbytes(\"42\").pad_start(5)            // => bytes([32, 32, 32, 52, 50]) — default fill = the space octet",
-          "line": 267
+          "line": 273
         },
         {
           "kind": "text",
@@ -3429,7 +3429,7 @@
         {
           "kind": "example",
           "code": "t := bytes(\"  hi  \")\nalias := t\nt.trim_in_place()               // => bytes([104, 105]) — returns the receiver\n// alias is now bytes([104, 105]) too\n\nfz := bytes(\"abc\").freeze()\nfz.push_in_place(b'x')          // Error: not_mutable: (push_in_place) type immutable-bytes is immutable\nfz.append(b'd')                 // => bytes([97, 98, 99, 100]) — the copying form works on a frozen receiver",
-          "line": 285
+          "line": 291
         },
         {
           "kind": "text",
@@ -3438,12 +3438,12 @@
         {
           "kind": "example",
           "code": "bytes(\"abc\").count(func(i, c) { return i > 0 })            // => 2 — accepts two, not one\nbytes(\"abc\").index(func(c, ...rest) { return c == 'b' })  // => 1 — accepts one: the element\nbytes(\"abcd\").keep(\"bd\".contains)                         // => bytes([98, 100])",
-          "line": 329
+          "line": 335
         }
       ],
       "pos": {
         "file": "core/bytes.go",
-        "line": 334
+        "line": 340
       },
       "members": [
         {
@@ -5732,11 +5732,21 @@
             ]
           },
           "result": "date",
-          "summary": "Move by `n` days, exactly `d + n`; see [`add_months`](kavun:type/date/add_months).",
-          "doc": [],
+          "summary": "Move by `n` days; for an int `n` the result is the same as `d + n`.",
+          "doc": [
+            {
+              "kind": "text",
+              "markdown": "`n` is an int parameter, so it also takes what an int parameter reads (`2.0`, `\"2\"`); the operator `d + n` stays\nnumeric and takes an `int` only. See [`add_months`](kavun:type/date/add_months) for month and year steps.\n"
+            },
+            {
+              "kind": "example",
+              "code": "d\"2026-01-30\".add_days(3)     // => date(\"2026-02-02\")\nd\"2026-01-30\".add_days(\"3\")   // => date(\"2026-02-02\")\nd\"2026-01-30\" + 3            // => date(\"2026-02-02\")\nd\"2026-01-30\" + \"3\"          // Error: invalid_binary_operator",
+              "line": 343
+            }
+          ],
           "pos": {
             "file": "core/date_members.go",
-            "line": 340
+            "line": 349
           }
         },
         {
@@ -5764,17 +5774,17 @@
           "doc": [
             {
               "kind": "text",
-              "markdown": "`add_days(n)` is `d + n`. Month and year steps take a **required** end-of-month rule, which only matters when\nthe start is a month end:\n\n| rule | meaning |\n| --- | --- |\n| `\"clamp\"` | keep the day of the month, clamped to the target month's length |\n| `\"last_day\"` | a month-end start stays a month end |\n"
+              "markdown": "`add_days(n)` gives the result of `d + n`. Month and year steps take a **required** end-of-month rule, which\nonly matters when the start is a month end:\n\n| rule | meaning |\n| --- | --- |\n| `\"clamp\"` | keep the day of the month, clamped to the target month's length |\n| `\"last_day\"` | a month-end start stays a month end |\n"
             },
             {
               "kind": "example",
               "code": "d\"2026-01-31\".add_months(1, \"clamp\")      // => date(\"2026-02-28\")\nd\"2026-04-30\".add_months(1, \"clamp\")      // => date(\"2026-05-30\")\nd\"2026-04-30\".add_months(1, \"last_day\")   // => date(\"2026-05-31\")\nd\"2024-02-29\".add_years(1, \"clamp\")       // => date(\"2025-02-28\")\nd\"2023-02-28\".add_years(1, \"last_day\")    // => date(\"2024-02-29\")\nd\"2026-01-31\".add_months(1)               // Error: wrong_num_arguments — state the rule",
-              "line": 362
+              "line": 371
             }
           ],
           "pos": {
             "file": "core/date_members.go",
-            "line": 370
+            "line": 379
           }
         },
         {
@@ -5802,7 +5812,7 @@
           "doc": [],
           "pos": {
             "file": "core/date_members.go",
-            "line": 394
+            "line": 403
           }
         },
         {
@@ -5833,12 +5843,12 @@
             {
               "kind": "example",
               "code": "d\"2024-01-02\".array()   // => [date(\"2024-01-02\")]",
-              "line": 73
+              "line": 72
             }
           ],
           "pos": {
             "file": "core/date_members.go",
-            "line": 76
+            "line": 75
           }
         },
         {
@@ -5860,12 +5870,12 @@
             {
               "kind": "example",
               "code": "d := d\"2026-01-31\"\nd.components()              // => {\"day\": 31, \"month\": 1, \"year\": 2026}\ndate(d.components()) == d   // => true",
-              "line": 147
+              "line": 146
             }
           ],
           "pos": {
             "file": "core/date_members.go",
-            "line": 152
+            "line": 151
           }
         },
         {
@@ -5891,7 +5901,7 @@
           ],
           "pos": {
             "file": "core/date_members.go",
-            "line": 56
+            "line": 55
           }
         },
         {
@@ -5917,7 +5927,7 @@
           "doc": [],
           "pos": {
             "file": "core/date_members.go",
-            "line": 83
+            "line": 82
           }
         },
         {
@@ -5939,12 +5949,12 @@
             {
               "kind": "example",
               "code": "d := d\"2026-01-31\"\nd.day()              // => 31",
-              "line": 192
+              "line": 191
             }
           ],
           "pos": {
             "file": "core/date_members.go",
-            "line": 196
+            "line": 195
           }
         },
         {
@@ -5966,7 +5976,7 @@
             {
               "kind": "example",
               "code": "f := d\"2028-02-10\"\nf.days_in_month()    // => 29",
-              "line": 324
+              "line": 323
             },
             {
               "kind": "text",
@@ -5975,7 +5985,7 @@
           ],
           "pos": {
             "file": "core/date_members.go",
-            "line": 330
+            "line": 329
           }
         },
         {
@@ -5997,12 +6007,12 @@
             {
               "kind": "example",
               "code": "f := d\"2028-02-10\"\nf.days_in_year()     // => 366",
-              "line": 311
+              "line": 310
             }
           ],
           "pos": {
             "file": "core/date_members.go",
-            "line": 315
+            "line": 314
           }
         },
         {
@@ -6024,12 +6034,12 @@
             {
               "kind": "example",
               "code": "f := d\"2028-02-10\"\nf.end_of_month()     // => date(\"2028-02-29\")",
-              "line": 272
+              "line": 271
             }
           ],
           "pos": {
             "file": "core/date_members.go",
-            "line": 276
+            "line": 275
           }
         },
         {
@@ -6060,12 +6070,12 @@
             {
               "kind": "example",
               "code": "d := d\"2026-01-31\"\nf\"{d}\"                      // => \"2026-01-31\"\nf\"{d:#%d/%m/%Y}\"            // => \"31/01/2026\"\nf\"{d:#%A %e %B %Y}\"         // => \"Saturday 31 January 2026\"\nf\"{d:v}\"                    // `date(\"2026-01-31\")` — the source form\nd.format(\"#%H\")             // Error: formatting: directive %H is not available on a date",
-              "line": 24
+              "line": 23
             }
           ],
           "pos": {
             "file": "core/date_members.go",
-            "line": 32
+            "line": 31
           }
         },
         {
@@ -6086,7 +6096,7 @@
           "doc": [],
           "pos": {
             "file": "core/date_members.go",
-            "line": 63
+            "line": 62
           }
         },
         {
@@ -6113,12 +6123,12 @@
             {
               "kind": "example",
               "code": "d := d\"2026-01-31\"\nd.int()                     // => 20484 — epoch days; (20484).date() is the way back",
-              "line": 91
+              "line": 90
             }
           ],
           "pos": {
             "file": "core/date_members.go",
-            "line": 95
+            "line": 94
           }
         },
         {
@@ -6140,12 +6150,12 @@
             {
               "kind": "example",
               "code": "f := d\"2028-02-10\"\nf.is_end_of_month()  // => false",
-              "line": 285
+              "line": 284
             }
           ],
           "pos": {
             "file": "core/date_members.go",
-            "line": 289
+            "line": 288
           }
         },
         {
@@ -6167,12 +6177,12 @@
             {
               "kind": "example",
               "code": "f := d\"2028-02-10\"\nf.is_leap_year()     // => true",
-              "line": 298
+              "line": 297
             }
           ],
           "pos": {
             "file": "core/date_members.go",
-            "line": 302
+            "line": 301
           }
         },
         {
@@ -6198,7 +6208,7 @@
           ],
           "pos": {
             "file": "core/date_members.go",
-            "line": 43
+            "line": 42
           }
         },
         {
@@ -6220,12 +6230,12 @@
             {
               "kind": "example",
               "code": "d := d\"2026-01-31\"\nd.month()            // => 1 — January is 1",
-              "line": 179
+              "line": 178
             }
           ],
           "pos": {
             "file": "core/date_members.go",
-            "line": 183
+            "line": 182
           }
         },
         {
@@ -6247,12 +6257,12 @@
             {
               "kind": "example",
               "code": "d := d\"2026-01-31\"\nd.month_name()       // => \"January\"",
-              "line": 231
+              "line": 230
             }
           ],
           "pos": {
             "file": "core/date_members.go",
-            "line": 235
+            "line": 234
           }
         },
         {
@@ -6285,12 +6295,21 @@
             {
               "kind": "example",
               "code": "d\"2026-05-31\".months_since(d\"2026-01-31\", \"clamp\")     // => [4, 0]\nd\"2026-05-30\".months_since(d\"2026-04-30\", \"last_day\")  // => [0, 30] — the month step would land on 31 May\nd\"2026-01-01\".months_since(d\"2026-03-15\", \"clamp\")     // => [-2, -14]\nm, days := d\"2026-07-20\".months_since(d\"2026-01-31\", \"clamp\")   // destructures positionally",
-              "line": 423
+              "line": 432
+            },
+            {
+              "kind": "text",
+              "markdown": "\n`other` is a date parameter: a `date`, date text (`YYYY-MM-DD`) or an `int` of epoch days. A `time` raises — its\ndate depends on the zone, so write `t.date()` or `t.date_in(zone)`:\n"
+            },
+            {
+              "kind": "example",
+              "code": "d\"2026-05-31\".months_since(\"2026-01-31\", \"clamp\")                  // => [4, 0]\nd\"2026-05-31\".months_since(d\"2026-01-31\".int(), \"clamp\")           // => [4, 0] — epoch days\nd\"2026-05-31\".months_since(time(\"2026-01-31T00:00:00Z\"), \"clamp\")  // Error: invalid_argument_type",
+              "line": 442
             }
           ],
           "pos": {
             "file": "core/date_members.go",
-            "line": 429
+            "line": 447
           }
         },
         {
@@ -6317,12 +6336,12 @@
             {
               "kind": "example",
               "code": "d := d\"2026-01-31\"\nd.runes()                   // => u\"2026-01-31\"",
-              "line": 117
+              "line": 116
             }
           ],
           "pos": {
             "file": "core/date_members.go",
-            "line": 121
+            "line": 120
           }
         },
         {
@@ -6344,12 +6363,12 @@
             {
               "kind": "example",
               "code": "f := d\"2028-02-10\"\nf.start_of_month()   // => date(\"2028-02-01\")",
-              "line": 259
+              "line": 258
             }
           ],
           "pos": {
             "file": "core/date_members.go",
-            "line": 263
+            "line": 262
           }
         },
         {
@@ -6376,12 +6395,12 @@
             {
               "kind": "example",
               "code": "d := d\"2026-01-31\"\nd.string()                  // => \"2026-01-31\"",
-              "line": 104
+              "line": 103
             }
           ],
           "pos": {
             "file": "core/date_members.go",
-            "line": 108
+            "line": 107
           }
         },
         {
@@ -6408,7 +6427,7 @@
             {
               "kind": "example",
               "code": "d := d\"2026-01-31\"\nd.time()                    // midnight UTC",
-              "line": 130
+              "line": 129
             },
             {
               "kind": "text",
@@ -6417,7 +6436,7 @@
           ],
           "pos": {
             "file": "core/date_members.go",
-            "line": 137
+            "line": 136
           }
         },
         {
@@ -6442,7 +6461,7 @@
           "doc": [],
           "pos": {
             "file": "core/date_members.go",
-            "line": 453
+            "line": 472
           }
         },
         {
@@ -6464,12 +6483,12 @@
             {
               "kind": "example",
               "code": "d := d\"2026-01-31\"\nd.week_day()         // => 6 — Sunday is 0 … Saturday is 6 (as time)",
-              "line": 205
+              "line": 204
             }
           ],
           "pos": {
             "file": "core/date_members.go",
-            "line": 209
+            "line": 208
           }
         },
         {
@@ -6491,12 +6510,12 @@
             {
               "kind": "example",
               "code": "d := d\"2026-01-31\"\nd.week_day_name()    // => \"Saturday\"",
-              "line": 244
+              "line": 243
             }
           ],
           "pos": {
             "file": "core/date_members.go",
-            "line": 248
+            "line": 247
           }
         },
         {
@@ -6518,12 +6537,12 @@
             {
               "kind": "example",
               "code": "d := d\"2026-01-31\"\nd.year()             // => 2026",
-              "line": 166
+              "line": 165
             }
           ],
           "pos": {
             "file": "core/date_members.go",
-            "line": 170
+            "line": 169
           }
         },
         {
@@ -6545,12 +6564,12 @@
             {
               "kind": "example",
               "code": "d := d\"2026-01-31\"\nd.year_day()         // => 31 — 1-based day of the year",
-              "line": 218
+              "line": 217
             }
           ],
           "pos": {
             "file": "core/date_members.go",
-            "line": 222
+            "line": 221
           }
         }
       ]
@@ -6803,7 +6822,7 @@
           "doc": [],
           "pos": {
             "file": "core/decimal_members.go",
-            "line": 1050
+            "line": 1056
           }
         },
         {
@@ -6831,7 +6850,7 @@
           "doc": [],
           "pos": {
             "file": "core/decimal_members.go",
-            "line": 1004
+            "line": 1010
           }
         },
         {
@@ -6865,7 +6884,7 @@
           "doc": [],
           "pos": {
             "file": "core/decimal_members.go",
-            "line": 1023
+            "line": 1029
           }
         },
         {
@@ -6899,7 +6918,7 @@
           "doc": [],
           "pos": {
             "file": "core/decimal_members.go",
-            "line": 1069
+            "line": 1075
           }
         },
         {
@@ -7000,12 +7019,12 @@
             {
               "kind": "example",
               "code": "(1.50d).can_fit(3, 1)             // => true — would NUMERIC(3, 1) hold it exactly? trailing zeros need no place\n(123.456d).can_fit(5, 2)          // => false\n(1d).can_fit(2, 3)                // Error: invalid_value: (can_fit) scale must be between 0 and the precision 2",
-              "line": 975
+              "line": 981
             }
           ],
           "pos": {
             "file": "core/decimal_members.go",
-            "line": 980
+            "line": 986
           }
         },
         {
@@ -7059,14 +7078,18 @@
           "summary": "Clamp the value into `[lo, hi]`.",
           "doc": [
             {
+              "kind": "text",
+              "markdown": "`lo` and `hi` are decimal parameters: a `decimal`, an `int`, a `byte` or decimal text; a `float` raises (write\n`x.decimal()`).\n"
+            },
+            {
               "kind": "example",
-              "code": "(3d).clamp(0, 2.00d)             // => 2.00d — numeric comparison; the answer keeps its own scale\n(1.5d).clamp(0, 2.00d)           // => 1.5d\n(1d).clamp(2, 0)                 // Error: invalid_value: (clamp) lower bound 2 is above upper bound 0",
-              "line": 909
+              "code": "(3d).clamp(0, 2.00d)             // => 2.00d — numeric comparison; the answer keeps its own scale\n(1.5d).clamp(0, 2.00d)           // => 1.5d\n(10d).clamp(1, \"5\")              // => 5d — decimal text reads as \"5\".decimal() reads it\n(0d).clamp(b'\\x01', 5)           // => 1d\n(1d).clamp(0, 5.0)               // Error: invalid_argument_type\n(1d).clamp(2, 0)                 // Error: invalid_value: (clamp) lower bound 2 is above upper bound 0",
+              "line": 912
             }
           ],
           "pos": {
             "file": "core/decimal_members.go",
-            "line": 914
+            "line": 920
           }
         },
         {
@@ -7394,12 +7417,12 @@
             {
               "kind": "example",
               "code": "(-123.45d).integer_digits()       // => 3\n(0.99d).integer_digits()          // => 0",
-              "line": 960
+              "line": 966
             }
           ],
           "pos": {
             "file": "core/decimal_members.go",
-            "line": 964
+            "line": 970
           }
         },
         {
@@ -7452,12 +7475,12 @@
             {
               "kind": "example",
               "code": "(1.000d).is_integer()             // => true — nothing after the point but zeros\n(1.5d).is_integer()               // => false",
-              "line": 935
+              "line": 941
             }
           ],
           "pos": {
             "file": "core/decimal_members.go",
-            "line": 939
+            "line": 945
           }
         },
         {
@@ -8526,12 +8549,12 @@
             {
               "kind": "example",
               "code": "(1.50d).significant_digits()      // => 3 — trailing zeros are digits of the representation",
-              "line": 948
+              "line": 954
             }
           ],
           "pos": {
             "file": "core/decimal_members.go",
-            "line": 951
+            "line": 957
           }
         },
         {
@@ -12745,12 +12768,12 @@
             {
               "kind": "example",
               "code": "(-2.5).abs()            // => 2.5\nfloat(\"-inf\").abs()     // Error: invalid_value",
-              "line": 249
+              "line": 248
             }
           ],
           "pos": {
             "file": "core/float_members.go",
-            "line": 253
+            "line": 252
           }
         },
         {
@@ -12781,12 +12804,12 @@
             {
               "kind": "example",
               "code": "1.5.array()         // => [1.5]",
-              "line": 74
+              "line": 73
             }
           ],
           "pos": {
             "file": "core/float_members.go",
-            "line": 77
+            "line": 76
           }
         },
         {
@@ -12813,12 +12836,12 @@
             {
               "kind": "example",
               "code": "(0.5).bool()              // => true",
-              "line": 131
+              "line": 130
             }
           ],
           "pos": {
             "file": "core/float_members.go",
-            "line": 134
+            "line": 133
           }
         },
         {
@@ -12847,12 +12870,12 @@
             {
               "kind": "example",
               "code": "5.0.clamp(0, 2)           // => 2.0 — clamp(lo, hi) needs lo <= hi",
-              "line": 289
+              "line": 288
             }
           ],
           "pos": {
             "file": "core/float_members.go",
-            "line": 292
+            "line": 291
           }
         },
         {
@@ -12878,7 +12901,7 @@
           ],
           "pos": {
             "file": "core/float_members.go",
-            "line": 57
+            "line": 56
           }
         },
         {
@@ -12904,12 +12927,12 @@
             {
               "kind": "example",
               "code": "1.5.copy_sign(-2)         // => -1.5",
-              "line": 347
+              "line": 350
             }
           ],
           "pos": {
             "file": "core/float_members.go",
-            "line": 350
+            "line": 353
           }
         },
         {
@@ -12930,7 +12953,7 @@
           "doc": [],
           "pos": {
             "file": "core/float_members.go",
-            "line": 690
+            "line": 693
           }
         },
         {
@@ -12957,12 +12980,12 @@
             {
               "kind": "example",
               "code": "(1.5).decimal()           // => 1.5d\nfloat(\"inf\").decimal()    // Error: conversion: cannot convert float to decimal",
-              "line": 92
+              "line": 91
             }
           ],
           "pos": {
             "file": "core/float_members.go",
-            "line": 96
+            "line": 95
           }
         },
         {
@@ -12988,12 +13011,12 @@
             {
               "kind": "example",
               "code": "1.0.exp()                 // => 2.718281828459045\n1.0.ln()                  // => 0.0\n8.0.log2()                // => 3.0\n1000.0.log10()            // => 3.0\n0.0.ln()                  // Error: invalid_value: (ln) the result is infinite",
-              "line": 596
+              "line": 599
             }
           ],
           "pos": {
             "file": "core/float_members.go",
-            "line": 603
+            "line": 606
           }
         },
         {
@@ -13019,7 +13042,7 @@
           "doc": [],
           "pos": {
             "file": "core/float_members.go",
-            "line": 84
+            "line": 83
           }
         },
         {
@@ -13050,12 +13073,12 @@
             {
               "kind": "example",
               "code": "(1234.5678).format(\".2f\")     // => \"1234.57\"\n(1234.5678).format(\",.2f\")    // => \"1,234.57\"\n(0.1234).format(\".1%\")        // => \"12.3%\"\n(12345.678).format(\"e\")       // => \"1.234568e+04\"\n(1.5).format(\"+.1f\")          // => \"+1.5\"\nfloat(\"nan\").format(\"f\")      // => \"NaN\"\nfloat(\"inf\").format(\"f\")      // => \"Inf\"",
-              "line": 39
+              "line": 38
             }
           ],
           "pos": {
             "file": "core/float_members.go",
-            "line": 48
+            "line": 47
           }
         },
         {
@@ -13076,7 +13099,7 @@
           "doc": [],
           "pos": {
             "file": "core/float_members.go",
-            "line": 64
+            "line": 63
           }
         },
         {
@@ -13097,7 +13120,7 @@
           "doc": [],
           "pos": {
             "file": "core/float_members.go",
-            "line": 682
+            "line": 685
           }
         },
         {
@@ -13124,12 +13147,12 @@
             {
               "kind": "example",
               "code": "(1.9).int()               // => 1 — truncation toward zero\n(-1.9).int()              // => -1\nfloat(\"nan\").int()        // Error: conversion: cannot convert float to int\nfloat(\"nan\").int(0)       // => 0\n(1e300).int()             // Error: conversion: cannot convert float to int — out of range",
-              "line": 115
+              "line": 114
             }
           ],
           "pos": {
             "file": "core/float_members.go",
-            "line": 122
+            "line": 121
           }
         },
         {
@@ -13150,7 +13173,7 @@
           "doc": [],
           "pos": {
             "file": "core/float_members.go",
-            "line": 197
+            "line": 196
           }
         },
         {
@@ -13172,12 +13195,12 @@
             {
               "kind": "example",
               "code": "2.0.is_integer()          // => true — NaN and ±Inf are not integers",
-              "line": 517
+              "line": 520
             }
           ],
           "pos": {
             "file": "core/float_members.go",
-            "line": 520
+            "line": 523
           }
         },
         {
@@ -13203,7 +13226,7 @@
           ],
           "pos": {
             "file": "core/float_members.go",
-            "line": 190
+            "line": 189
           }
         },
         {
@@ -13225,12 +13248,12 @@
             {
               "kind": "example",
               "code": "(-2.5).is_negative()    // => true",
-              "line": 225
+              "line": 224
             }
           ],
           "pos": {
             "file": "core/float_members.go",
-            "line": 228
+            "line": 227
           }
         },
         {
@@ -13252,12 +13275,12 @@
             {
               "kind": "example",
               "code": "(2.5).is_positive()     // => true",
-              "line": 236
+              "line": 235
             }
           ],
           "pos": {
             "file": "core/float_members.go",
-            "line": 239
+            "line": 238
           }
         },
         {
@@ -13278,7 +13301,7 @@
           "doc": [],
           "pos": {
             "file": "core/float_members.go",
-            "line": 24
+            "line": 23
           }
         },
         {
@@ -13300,7 +13323,7 @@
             {
               "kind": "example",
               "code": "(0.0).is_zero()         // => true",
-              "line": 206
+              "line": 205
             },
             {
               "kind": "text",
@@ -13309,12 +13332,12 @@
             {
               "kind": "example",
               "code": "(-0.0).is_zero()        // => true\n(-0.0).is_negative()    // => false\n(-0.0).sign()           // => 0",
-              "line": 212
+              "line": 211
             }
           ],
           "pos": {
             "file": "core/float_members.go",
-            "line": 217
+            "line": 216
           }
         },
         {
@@ -13335,7 +13358,7 @@
           "doc": [],
           "pos": {
             "file": "core/float_members.go",
-            "line": 401
+            "line": 404
           }
         },
         {
@@ -13356,7 +13379,7 @@
           "doc": [],
           "pos": {
             "file": "core/float_members.go",
-            "line": 610
+            "line": 613
           }
         },
         {
@@ -13377,7 +13400,7 @@
           "doc": [],
           "pos": {
             "file": "core/float_members.go",
-            "line": 617
+            "line": 620
           }
         },
         {
@@ -13398,7 +13421,7 @@
           "doc": [],
           "pos": {
             "file": "core/float_members.go",
-            "line": 650
+            "line": 653
           }
         },
         {
@@ -13419,7 +13442,7 @@
           "doc": [],
           "pos": {
             "file": "core/float_members.go",
-            "line": 658
+            "line": 661
           }
         },
         {
@@ -13440,7 +13463,7 @@
           "doc": [],
           "pos": {
             "file": "core/float_members.go",
-            "line": 674
+            "line": 677
           }
         },
         {
@@ -13471,7 +13494,7 @@
           ],
           "pos": {
             "file": "core/float_members.go",
-            "line": 635
+            "line": 638
           }
         },
         {
@@ -13493,12 +13516,12 @@
             {
               "kind": "example",
               "code": "2.5.negate()              // => -2.5",
-              "line": 529
+              "line": 532
             }
           ],
           "pos": {
             "file": "core/float_members.go",
-            "line": 532
+            "line": 535
           }
         },
         {
@@ -13519,7 +13542,7 @@
           "doc": [],
           "pos": {
             "file": "core/float_members.go",
-            "line": 552
+            "line": 555
           }
         },
         {
@@ -13541,12 +13564,12 @@
             {
               "kind": "example",
               "code": "1.0.next_up() > 1.0       // => true — the next representable float",
-              "line": 541
+              "line": 544
             }
           ],
           "pos": {
             "file": "core/float_members.go",
-            "line": 544
+            "line": 547
           }
         },
         {
@@ -13571,13 +13594,13 @@
           "doc": [
             {
               "kind": "example",
-              "code": "2.0.pow(10)               // => 1024.0 — the exponent may be an int or a float\n2.0.pow(0.5)              // => 1.4142135623730951\n0.0.pow(-1)               // Error: division_by_zero: division by zero",
-              "line": 325
+              "code": "2.0.pow(10)               // => 1024.0 — the exponent may be an int or a float\n2.0.pow(0.5)              // => 1.4142135623730951\n2.0.pow(\"3\")              // => 8.0 — float text reads as \"3\".float() reads it\n2.0.pow(1d)               // Error: invalid_argument_type — a decimal is not exactly a float: write x.float()\n2.0.pow(1 << 60)          // Error: invalid_value — an int past 2^53 is not exactly a float\n2.0.pow(\"inf\")            // Error: invalid_value\n0.0.pow(-1)               // Error: division_by_zero: division by zero",
+              "line": 324
             }
           ],
           "pos": {
             "file": "core/float_members.go",
-            "line": 330
+            "line": 333
           }
         },
         {
@@ -13603,12 +13626,12 @@
             {
               "kind": "example",
               "code": "5.5.quo_rem(2)            // => [2.0, 1.5] — quotient toward zero, remainder with the receiver's sign\n1.0.quo_rem(0)            // Error: division_by_zero: division by zero",
-              "line": 561
+              "line": 564
             }
           ],
           "pos": {
             "file": "core/float_members.go",
-            "line": 565
+            "line": 568
           }
         },
         {
@@ -13641,7 +13664,7 @@
             {
               "kind": "example",
               "code": "2.675.round(2, \"half_up\")          // => 2.68 — 2.675 is stored as 2.67499999…; it prints, and rounds, as 2.675\n(0.1 + 0.2).round(1, \"half_even\")  // => 0.3\n1234.5.round(-2, \"half_up\")        // => 1200.0\n3.7.round_floor(0)                 // => 3.0 — floor / ceil / trunc are round_floor / round_ceiling / round_down at 0\n1.234.round_to_multiple(0.05, \"half_up\")    // => 1.25\n123456.0.round_significant(2, \"half_even\")  // => 120000.0\n1.5.round(2, \"bankers\")            // Error: invalid_value: unknown rounding mode \"bankers\", expected one of: ceiling, …",
-              "line": 371
+              "line": 374
             },
             {
               "kind": "text",
@@ -13650,7 +13673,7 @@
           ],
           "pos": {
             "file": "core/float_members.go",
-            "line": 385
+            "line": 388
           }
         },
         {
@@ -13675,7 +13698,7 @@
           "doc": [],
           "pos": {
             "file": "core/float_members.go",
-            "line": 443
+            "line": 446
           }
         },
         {
@@ -13700,7 +13723,7 @@
           "doc": [],
           "pos": {
             "file": "core/float_members.go",
-            "line": 436
+            "line": 439
           }
         },
         {
@@ -13725,7 +13748,7 @@
           "doc": [],
           "pos": {
             "file": "core/float_members.go",
-            "line": 450
+            "line": 453
           }
         },
         {
@@ -13750,7 +13773,7 @@
           "doc": [],
           "pos": {
             "file": "core/float_members.go",
-            "line": 422
+            "line": 425
           }
         },
         {
@@ -13775,7 +13798,7 @@
           "doc": [],
           "pos": {
             "file": "core/float_members.go",
-            "line": 408
+            "line": 411
           }
         },
         {
@@ -13800,7 +13823,7 @@
           "doc": [],
           "pos": {
             "file": "core/float_members.go",
-            "line": 415
+            "line": 418
           }
         },
         {
@@ -13828,7 +13851,7 @@
           "doc": [],
           "pos": {
             "file": "core/float_members.go",
-            "line": 467
+            "line": 470
           }
         },
         {
@@ -13856,7 +13879,7 @@
           "doc": [],
           "pos": {
             "file": "core/float_members.go",
-            "line": 488
+            "line": 491
           }
         },
         {
@@ -13881,7 +13904,7 @@
           "doc": [],
           "pos": {
             "file": "core/float_members.go",
-            "line": 429
+            "line": 432
           }
         },
         {
@@ -13908,12 +13931,12 @@
             {
               "kind": "example",
               "code": "(1.5).runes()             // => u\"1.5\"",
-              "line": 176
+              "line": 175
             }
           ],
           "pos": {
             "file": "core/float_members.go",
-            "line": 179
+            "line": 178
           }
         },
         {
@@ -13934,7 +13957,7 @@
           "doc": [],
           "pos": {
             "file": "core/float_members.go",
-            "line": 666
+            "line": 669
           }
         },
         {
@@ -13956,12 +13979,12 @@
             {
               "kind": "example",
               "code": "(-2.5).sign()           // => -1\n(0.0).sign()            // => 0\nfloat(\"nan\").sign()     // => 0",
-              "line": 261
+              "line": 260
             }
           ],
           "pos": {
             "file": "core/float_members.go",
-            "line": 266
+            "line": 265
           }
         },
         {
@@ -13983,12 +14006,12 @@
             {
               "kind": "example",
               "code": "16.0.sqrt()               // => 4.0\n(-1.0).sqrt()             // Error: invalid_value: (sqrt) the result is not a number",
-              "line": 312
+              "line": 311
             }
           ],
           "pos": {
             "file": "core/float_members.go",
-            "line": 316
+            "line": 315
           }
         },
         {
@@ -14015,7 +14038,7 @@
             {
               "kind": "example",
               "code": "(1.5).string()            // => \"1.5\"",
-              "line": 161
+              "line": 160
             },
             {
               "kind": "text",
@@ -14024,7 +14047,7 @@
           ],
           "pos": {
             "file": "core/float_members.go",
-            "line": 167
+            "line": 166
           }
         },
         {
@@ -14055,7 +14078,7 @@
             {
               "kind": "example",
               "code": "(0.5).time()             // => time(\"1970-01-01T00:00:00.5Z\")\n(1704067200.123).time()  // => time(\"2024-01-01T00:00:00.122999907Z\") — float rounding, not a bug",
-              "line": 146
+              "line": 145
             },
             {
               "kind": "text",
@@ -14064,7 +14087,7 @@
           ],
           "pos": {
             "file": "core/float_members.go",
-            "line": 152
+            "line": 151
           }
         },
         {
@@ -14085,7 +14108,7 @@
           "doc": [],
           "pos": {
             "file": "core/float_members.go",
-            "line": 698
+            "line": 701
           }
         }
       ]
@@ -15739,12 +15762,12 @@
             {
               "kind": "example",
               "code": "import(\"rand\").generator(1).array().len()   // => 1",
-              "line": 51
+              "line": 50
             }
           ],
           "pos": {
             "file": "stdlib/rand/generator_members.go",
-            "line": 54
+            "line": 53
           }
         },
         {
@@ -15770,7 +15793,7 @@
           ],
           "pos": {
             "file": "stdlib/rand/generator_members.go",
-            "line": 67
+            "line": 66
           }
         },
         {
@@ -15795,7 +15818,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/rand/generator_members.go",
-            "line": 163
+            "line": 154
           }
         },
         {
@@ -15816,7 +15839,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/rand/generator_members.go",
-            "line": 184
+            "line": 175
           }
         },
         {
@@ -15854,7 +15877,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/rand/generator_members.go",
-            "line": 136
+            "line": 127
           }
         },
         {
@@ -15892,7 +15915,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/rand/generator_members.go",
-            "line": 91
+            "line": 87
           }
         },
         {
@@ -15913,7 +15936,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/rand/generator_members.go",
-            "line": 191
+            "line": 182
           }
         },
         {
@@ -15938,7 +15961,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/rand/generator_members.go",
-            "line": 198
+            "line": 189
           }
         },
         {
@@ -15964,7 +15987,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/rand/generator_members.go",
-            "line": 34
+            "line": 33
           }
         },
         {
@@ -15985,7 +16008,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/rand/generator_members.go",
-            "line": 41
+            "line": 40
           }
         },
         {
@@ -16006,7 +16029,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/rand/generator_members.go",
-            "line": 23
+            "line": 22
           }
         }
       ]
@@ -16066,7 +16089,7 @@
         },
         {
           "kind": "example",
-          "code": "r := range(1, 10)\nr[2]                 // => 3\nr[-1]                // => 9\nr[99]                // Error: index_out_of_bounds",
+          "code": "r := range(1, 10)\nr[2]                 // => 3\nr[-1]                // => 9\nr[99]                // Error: index_out_of_bounds\nr[\"2\"]               // => 3 — an index is an int position, read as an int parameter reads it\nr[1.5]               // Error: invalid_value — never truncated",
           "line": 226
         },
         {
@@ -16076,7 +16099,7 @@
         {
           "kind": "example",
           "code": "range(1, 4) == range(1, 4)          // => true\nrange(1, 4) == range(1, 4, 1)       // => true — step 1 is the default, same definition\nrange(1, 4) != range(1, 5)          // => true\nrange(1, 11, 3) == range(1, 12, 3)  // => false — both generate 1, 4, 7, 10, but the definitions differ\nrange(1, 4) == [1, 2, 3]            // => false — never equal to another type",
-          "line": 243
+          "line": 245
         },
         {
           "kind": "text",
@@ -16085,7 +16108,7 @@
         {
           "kind": "example",
           "code": "3 in range(1, 10, 2)     // => true\n4 in range(1, 10, 2)     // => false",
-          "line": 265
+          "line": 267
         },
         {
           "kind": "text",
@@ -16094,7 +16117,7 @@
         {
           "kind": "example",
           "code": "[2, 3] in range(1, 10)                    // Error: not_implemented — deferred (not_implemented)\n(2..4) in range(1, 10)                    // Error: not_implemented — deferred\nfunc(x) { return x > 2 } in range(1, 10)  // Error: invalid_value — write r.any(fn)",
-          "line": 275
+          "line": 277
         },
         {
           "kind": "text",
@@ -16103,7 +16126,7 @@
         {
           "kind": "example",
           "code": "[9] + range(1, 4)                  // => [9, range(1, 4)] — one element\n[9] + range(1, 4).array()          // => [9, 1, 2, 3] — spelled\n[1, 2, 3] - range(2, 4)            // => [1, 2, 3] — no element equals the range\n[1, 2, 3] - range(2, 4).array()    // => [1] — removes the run 2, 3",
-          "line": 286
+          "line": 288
         },
         {
           "kind": "text",
@@ -16112,7 +16135,7 @@
         {
           "kind": "example",
           "code": "range(1, 4) + 5             // Error: invalid_binary_operator: range + int\nrange(1, 4) + range(4, 7)   // Error: invalid_binary_operator: range + range",
-          "line": 299
+          "line": 301
         },
         {
           "kind": "text",
@@ -16121,7 +16144,7 @@
         {
           "kind": "example",
           "code": "range(1, 4) + [1]           // => [range(1, 4), 1]",
-          "line": 307
+          "line": 309
         },
         {
           "kind": "text",
@@ -16130,12 +16153,12 @@
         {
           "kind": "example",
           "code": "range(0, 6).count(func(i, x) { return i % 2 == 0 })     // => 3 — accepts two, not one\nrange(0, 10).index(func(x, ...rest) { return x > 6 })   // => 7 — accepts one: the element\nrange(1, 5).reduce(0, max)                              // => 4",
-          "line": 339
+          "line": 341
         }
       ],
       "pos": {
         "file": "core/int_range.go",
-        "line": 344
+        "line": 346
       },
       "members": [
         {
@@ -16162,7 +16185,7 @@
           ],
           "pos": {
             "file": "core/int_range_members.go",
-            "line": 335
+            "line": 334
           }
         },
         {
@@ -16189,12 +16212,12 @@
             {
               "kind": "example",
               "code": "range(1, 10).any(func(x) { return x > 8 })   // => true\nrange(1, 10).all(func(x) { return x > 0 })   // => true\nrange(1, 4).all()                            // => true — every element non-zero\nrange(0, 3).all()                            // => false — contains 0\nrange(1, 10).all(2..4)                       // Error: invalid_argument_type — no run reading on all/any",
-              "line": 300
+              "line": 299
             }
           ],
           "pos": {
             "file": "core/int_range_members.go",
-            "line": 307
+            "line": 306
           }
         },
         {
@@ -16225,7 +16248,7 @@
             {
               "kind": "example",
               "code": "range(1, 5).array()      // => [1, 2, 3, 4]\nrange(10, 0, 3).array()  // => [10, 7, 4, 1]\nrange(1, 4).array().map(func(x) { return x * x })   // => [1, 4, 9]",
-              "line": 78
+              "line": 77
             },
             {
               "kind": "text",
@@ -16234,7 +16257,7 @@
           ],
           "pos": {
             "file": "core/int_range_members.go",
-            "line": 85
+            "line": 84
           }
         },
         {
@@ -16260,7 +16283,7 @@
           "doc": [],
           "pos": {
             "file": "core/int_range_members.go",
-            "line": 565
+            "line": 564
           }
         },
         {
@@ -16286,7 +16309,7 @@
           "doc": [],
           "pos": {
             "file": "core/int_range_members.go",
-            "line": 102
+            "line": 101
           }
         },
         {
@@ -16316,12 +16339,12 @@
             {
               "kind": "example",
               "code": "range(1, 10).chunk(4)            // => [range(1, 5), range(5, 9), range(9, 10)]\nrange(1, 10).chunk(4)[0].array() // => [1, 2, 3, 4]\nrange(1, 10).chunk(0)            // Error: invalid_value: chunk size must be positive",
-              "line": 712
+              "line": 703
             }
           ],
           "pos": {
             "file": "core/int_range_members.go",
-            "line": 717
+            "line": 708
           }
         },
         {
@@ -16343,12 +16366,12 @@
             {
               "kind": "example",
               "code": "format(range(1, 10, 2).components())   // => \"{\\\"start\\\": 1, \\\"step\\\": 2, \\\"stop\\\": 10}\" — a map renders key-sorted",
-              "line": 135
+              "line": 134
             }
           ],
           "pos": {
             "file": "core/int_range_members.go",
-            "line": 138
+            "line": 137
           }
         },
         {
@@ -16375,7 +16398,7 @@
             {
               "kind": "example",
               "code": "range(1, 10, 2).contains(5)      // => true\nrange(1, 10, 2).contains(4)      // => false — not on the progression\nrange(1, 10, 2).contains(4, 5)   // => true — set reading: any of them\nrange(1, 10, 2).contains(func(x) { return x % 2 == 0 })   // => false — no even element\nrange(0, 3).contains()           // => true — blank reading: some element is non-zero\nrange(1, 10).contains([2, 3])    // Error: not_implemented — run reading deferred; write .array()",
-              "line": 216
+              "line": 215
             },
             {
               "kind": "text",
@@ -16384,7 +16407,7 @@
           ],
           "pos": {
             "file": "core/int_range_members.go",
-            "line": 226
+            "line": 225
           }
         },
         {
@@ -16410,12 +16433,12 @@
             {
               "kind": "example",
               "code": "r := range(1, 4)\nr.copy() == r        // => true\nr.freeze() == r      // => true\nis_immutable(r)      // => true",
-              "line": 32
+              "line": 31
             }
           ],
           "pos": {
             "file": "core/int_range_members.go",
-            "line": 38
+            "line": 37
           }
         },
         {
@@ -16442,12 +16465,12 @@
             {
               "kind": "example",
               "code": "range(1, 10).count(3)                            // => 1\nrange(1, 10).count(1, 3)                         // => 2 — the set reading\nrange(1, 10).count(func(x) { return x > 6 })     // => 3\nrange(0, 5).count()                              // => 4 — non-zero elements (1, 2, 3, 4)",
-              "line": 261
+              "line": 260
             }
           ],
           "pos": {
             "file": "core/int_range_members.go",
-            "line": 267
+            "line": 266
           }
         },
         {
@@ -16473,12 +16496,12 @@
             {
               "kind": "example",
               "code": "range(1, 4).dedup()    // => range(1, 4)\nrange(1, 4).unique()   // => range(1, 4)",
-              "line": 661
+              "line": 660
             }
           ],
           "pos": {
             "file": "core/int_range_members.go",
-            "line": 665
+            "line": 664
           }
         },
         {
@@ -16505,12 +16528,12 @@
             {
               "kind": "example",
               "code": "range(2, 8).first()      // => 2\nrange(2, 8).last()       // => 7 — stop is exclusive\nrange(10, 0, 3).min()    // => 1\nrange(10, 0, 3).max()    // => 10\nrange().first()          // Error: invalid_value: (first) empty sequence\nrange().first(99)        // => 99",
-              "line": 455
+              "line": 454
             }
           ],
           "pos": {
             "file": "core/int_range_members.go",
-            "line": 463
+            "line": 462
           }
         },
         {
@@ -16540,12 +16563,12 @@
             {
               "kind": "example",
               "code": "acc := []\nrange(5, 8).for_each(func(i, x) { acc = acc + [[i, x]] })\n// acc == [[0, 5], [1, 6], [2, 7]]",
-              "line": 367
+              "line": 366
             }
           ],
           "pos": {
             "file": "core/int_range_members.go",
-            "line": 372
+            "line": 371
           }
         },
         {
@@ -16572,12 +16595,12 @@
             {
               "kind": "example",
               "code": "range(1, 10, 2).format(\"v\")   // => \"range(1, 10, 2)\"",
-              "line": 19
+              "line": 18
             }
           ],
           "pos": {
             "file": "core/int_range_members.go",
-            "line": 22
+            "line": 21
           }
         },
         {
@@ -16598,7 +16621,7 @@
           "doc": [],
           "pos": {
             "file": "core/int_range_members.go",
-            "line": 45
+            "line": 44
           }
         },
         {
@@ -16633,12 +16656,12 @@
             {
               "kind": "example",
               "code": "range(1, 4).index(2)                             // => 1\nrange(1, 4).index(9)                             // => undefined\nrange(1, 4).index(9, -1)                         // => -1 — only because you asked for it\nrange(1, 4).index(func(x) { return x > 1 })      // => 1\nrange(1, 4).index_last(func(x) { return x > 1 }) // => 2\nrange(0, 3).index()                              // => 1 — first non-zero element",
-              "line": 401
+              "line": 400
             }
           ],
           "pos": {
             "file": "core/int_range_members.go",
-            "line": 409
+            "line": 408
           }
         },
         {
@@ -16668,7 +16691,7 @@
           "doc": [],
           "pos": {
             "file": "core/int_range_members.go",
-            "line": 416
+            "line": 415
           }
         },
         {
@@ -16689,7 +16712,7 @@
           "doc": [],
           "pos": {
             "file": "core/int_range_members.go",
-            "line": 187
+            "line": 186
           }
         },
         {
@@ -16711,12 +16734,12 @@
             {
               "kind": "example",
               "code": "range(1, 4).is_true()   // => true\nrange().is_true()       // => false",
-              "line": 53
+              "line": 52
             }
           ],
           "pos": {
             "file": "core/int_range_members.go",
-            "line": 57
+            "line": 56
           }
         },
         {
@@ -16747,12 +16770,12 @@
             {
               "kind": "example",
               "code": "range(1, 4).join(\",\")    // => \"1,2,3\"\nrange(1, 4).join()       // => \"123\"\nrange(1, 4).join('-')    // => u\"1-2-3\" — a rune separator answers runes",
-              "line": 427
+              "line": 426
             }
           ],
           "pos": {
             "file": "core/int_range_members.go",
-            "line": 432
+            "line": 431
           }
         },
         {
@@ -16778,7 +16801,7 @@
           "doc": [],
           "pos": {
             "file": "core/int_range_members.go",
-            "line": 480
+            "line": 479
           }
         },
         {
@@ -16804,12 +16827,12 @@
             {
               "kind": "example",
               "code": "range(2, 8).len()       // => 6\nrange(10, 0, 3).len()   // => 4\nrange().is_empty()      // => true",
-              "line": 198
+              "line": 197
             }
           ],
           "pos": {
             "file": "core/int_range_members.go",
-            "line": 203
+            "line": 202
           }
         },
         {
@@ -16835,7 +16858,7 @@
           "doc": [],
           "pos": {
             "file": "core/int_range_members.go",
-            "line": 514
+            "line": 513
           }
         },
         {
@@ -16861,7 +16884,7 @@
           "doc": [],
           "pos": {
             "file": "core/int_range_members.go",
-            "line": 497
+            "line": 496
           }
         },
         {
@@ -16888,12 +16911,12 @@
             {
               "kind": "example",
               "code": "r := range(1, 4)\nr.range() == r    // => true",
-              "line": 123
+              "line": 122
             }
           ],
           "pos": {
             "file": "core/int_range_members.go",
-            "line": 127
+            "line": 126
           }
         },
         {
@@ -16926,12 +16949,12 @@
             {
               "kind": "example",
               "code": "range(1, 5).reduce(0, func(acc, x) { return acc + x })   // => 10",
-              "line": 590
+              "line": 589
             }
           ],
           "pos": {
             "file": "core/int_range_members.go",
-            "line": 593
+            "line": 592
           }
         },
         {
@@ -16953,7 +16976,7 @@
             {
               "kind": "example",
               "code": "range(1, 4).reverse()           // => range(3, 0) — 3, 2, 1\nrange(10, 0, 3).reverse()       // => range(1, 11, 3) — 1, 4, 7, 10",
-              "line": 615
+              "line": 614
             },
             {
               "kind": "text",
@@ -16962,7 +16985,7 @@
           ],
           "pos": {
             "file": "core/int_range_members.go",
-            "line": 623
+            "line": 622
           }
         },
         {
@@ -16988,7 +17011,7 @@
           "doc": [],
           "pos": {
             "file": "core/int_range_members.go",
-            "line": 175
+            "line": 174
           }
         },
         {
@@ -17023,12 +17046,12 @@
             {
               "kind": "example",
               "code": "range(1, 10).slice(2, 5)              // => range(3, 6) — elements 3, 4, 5\nrange(1, 10).slice(2, 100)            // => range(3, 10) — clamps\nrange(10, 0, 3).slice(1, 3).array()   // => [7, 4] — direction kept",
-              "line": 677
+              "line": 676
             }
           ],
           "pos": {
             "file": "core/int_range_members.go",
-            "line": 682
+            "line": 681
           }
         },
         {
@@ -17054,12 +17077,12 @@
             {
               "kind": "example",
               "code": "range(1, 4).sort()               // => range(1, 4)\nrange(10, 0, 3).sort().array()   // => [1, 4, 7, 10]",
-              "line": 639
+              "line": 638
             }
           ],
           "pos": {
             "file": "core/int_range_members.go",
-            "line": 643
+            "line": 642
           }
         },
         {
@@ -17090,12 +17113,12 @@
             {
               "kind": "example",
               "code": "range(65, 68).string()                   // => \"ABC\"\nrange(65, 68).runes()                    // => u\"ABC\"\nrange(65, 68).bytes()                    // => bytes([65, 66, 67])\nrange(0xDCFE, 0xDD00).string().bytes()   // => bytes([254, 255]) — escapes are their octets\nrange(0xD800, 0xD802).string()           // Error: conversion — a surrogate outside the escape range is not a rune",
-              "line": 156
+              "line": 155
             }
           ],
           "pos": {
             "file": "core/int_range_members.go",
-            "line": 163
+            "line": 162
           }
         },
         {
@@ -17126,12 +17149,12 @@
             {
               "kind": "example",
               "code": "range(1, 4).sum()                       // => 6\nrange(1, 4).avg()                       // => 2\nrange(1, 3).avg()                       // => 1 — (1 + 2) / 2, integer division, same as [1, 2].avg()\nrange(0, 9223372036854775807).sum()     // Error: invalid_value: int overflow\nrange().sum()                           // Error: invalid_value: (sum) empty sequence\nrange().sum(0)                          // => 0",
-              "line": 536
+              "line": 535
             }
           ],
           "pos": {
             "file": "core/int_range_members.go",
-            "line": 544
+            "line": 543
           }
         },
         {
@@ -17152,7 +17175,7 @@
           "doc": [],
           "pos": {
             "file": "core/int_range_members.go",
-            "line": 68
+            "line": 67
           }
         }
       ]
@@ -18136,21 +18159,21 @@
         },
         {
           "kind": "text",
-          "markdown": "\nDecoding is total: `bytes` → `runes` never raises — an octet that is not part of valid UTF-8 rides through as its\nescape rune (U+DC80–U+DCFF). Encoding is total: anything text-ish becomes `runes` unconditionally.\n\n## Indexing and slicing\n\nAll positions are symbol positions. Negative indices count from the end; slices clamp; three-part slices\ntake a step:\n"
+          "markdown": "\nDecoding is total: `bytes` → `runes` never raises — an octet that is not part of valid UTF-8 rides through as its\nescape rune (U+DC80–U+DCFF). Encoding is total: anything text-ish becomes `runes` unconditionally.\n\n## Indexing and slicing\n\nAll positions are symbol positions, each an int position read as an int parameter reads it (`int`, `byte`, whole\n`float`/`decimal`, int text; a fractional number raises `invalid_value`, another type `invalid_index_type`).\nNegative indices count from the end; slices clamp; three-part slices take a step:\n"
         },
         {
           "kind": "example",
-          "code": "u\"abc\"[-1]          // => 'c'\nu\"abcdef\"[1:5:2]    // => u\"bd\"\nu\"abc\"[::-1]        // => u\"cba\"",
-          "line": 169
+          "code": "u\"abc\"[-1]          // => 'c'\nu\"abc\"[\"1\"]         // => 'b'\nu\"abc\"[1.5]         // Error: invalid_value\nu\"abcdef\"[1:5:2]    // => u\"bd\"\nu\"abc\"[::-1]        // => u\"cba\"",
+          "line": 170
         },
         {
           "kind": "text",
-          "markdown": "\nElement writes (`s[i] = 'x'`) mutate the shared body and are visible through every alias; on a frozen or\nliteral value they raise.\n\n## Operators\n\n| operator | meaning |\n| --- | --- |\n| `+` | concatenation; the **receiver** (left operand) decides the result type; the operand's symbols stay apart from the receiver's, escapes included |\n| `-` | removes **every** occurrence of the right operand (leftmost, non-overlapping), symbol by symbol as `remove` does; acceptance equals `+`'s |\n| `*` | exactly `repeat(n)`: the right operand is a **count**, not content. No reflected direction — `n * u` raises |\n| `==` `!=` `<` `<=` `>` `>=` | content-based, symbol by symbol — compares across `string`/`runes`/`bytes` by text content |\n| `in` | membership: `x in r` uses `contains`' value readings (element or run); raises on an unacceptable operand — never a silent `false` |\n\nOperand acceptance — every accepted operand is text content, decoded into symbols:\n\n| right operand | reading |\n| --- | --- |\n| `runes` / `string` | its text, verbatim |\n| `bytes` | UTF-8 decode; **total** — an octet that is not a symbol becomes its [escape](kavun:type/string#undecodable-octets) |\n| `rune` | one symbol |\n| `byte` | one symbol: ASCII as itself, a higher octet as its [escape](kavun:type/string#undecodable-octets) — as `bytes([b])` decodes |\n| `int` | **raises** — arithmetic keeps the numeric reading of `+`/`-`; the member forms (`push`, `append`) take an int |\n| `bool` / `float` / `decimal` | raises — ambiguous as text |\n| `int` (`*` only) | a repeat **count** — `u * n` is exactly `u.repeat(n)`; there is no reflected `n * u` |\n| `array` / `range` / `dict` / callables | raises — the text types accept only text content. `u\"ab\" + [1, 2]` → `[u\"ab\", 1, 2]` is not an exception to that: `runes` declines and the array answers `+` by prepending it (see [array](kavun:type/array)) |\n"
+          "markdown": "\nElement writes (`s[i] = 'x'`) mutate the shared body and are visible through every alias; on a frozen or\nliteral value they raise.\n\n## Operators\n\n| operator | meaning |\n| --- | --- |\n| `+` | concatenation; the **receiver** (left operand) decides the result type; the operand's symbols stay apart from the receiver's, escapes included |\n| `-` | removes **every** occurrence of the right operand (leftmost, non-overlapping), symbol by symbol as `remove` does; acceptance equals `+`'s |\n| `*` | `repeat(n)`: the right operand is a **count**, not content — the count is read exactly as `repeat` reads it (an `int`, a `byte`, a whole `float`/`decimal`, int text; a fractional or negative count raises `invalid_value`), any other operand type, or text that does not read as an int, raises `invalid_binary_operator`. No reflected direction — `n * u` raises |\n| `==` `!=` `<` `<=` `>` `>=` | content-based, symbol by symbol — compares across `string`/`runes`/`bytes` by text content |\n| `in` | membership: `x in r` uses `contains`' value readings (element or run); raises on an unacceptable operand — never a silent `false` |\n\nOperand acceptance — every accepted operand is text content, decoded into symbols:\n\n| right operand | reading |\n| --- | --- |\n| `runes` / `string` | its text, verbatim |\n| `bytes` | UTF-8 decode; **total** — an octet that is not a symbol becomes its [escape](kavun:type/string#undecodable-octets) |\n| `rune` | one symbol |\n| `byte` | one symbol: ASCII as itself, a higher octet as its [escape](kavun:type/string#undecodable-octets) — as `bytes([b])` decodes |\n| `int` | **raises** — arithmetic keeps the numeric reading of `+`/`-`; the member forms (`push`, `append`) take an int |\n| `bool` / `float` / `decimal` | raises — ambiguous as text |\n| `int` / `byte` / whole `float` or `decimal` / int text (`*` only) | a repeat **count**, read as `u.repeat(n)` reads it, with its results and its `invalid_value` for a bad count (text that does not read as an int raises `invalid_binary_operator`); there is no reflected `n * u` |\n| `array` / `range` / `dict` / callables | raises — the text types accept only text content. `u\"ab\" + [1, 2]` → `[u\"ab\", 1, 2]` is not an exception to that: `runes` declines and the array answers `+` by prepending it (see [array](kavun:type/array)) |\n"
         },
         {
           "kind": "example",
           "code": "u\"ab\" + \"cd\"            // => u\"abcd\" — runes receiver → runes\nu\"ab\" + bytes(\"cd\")     // => u\"abcd\" — decodes\nu\"ab\" + bytes([255])    // => u\"ab\\udcff\" — the octet is carried through as its escape\n\"ab\" + u\"cd\"            // => \"abcd\" — string receiver → string\n'a' + u\"bc\"             // => u\"abc\" — a scalar on the left takes the sequence's type\nu\"ab\" + 'é'             // => u\"abé\"\nu\"ab\" + b'A'            // => u\"abA\" — ASCII byte\nu\"ab\" + b'\\xff'         // => u\"ab\\udcff\" — a high octet: its escape, as + bytes([255]) adds it\nu\"ab\" + 99              // Error: invalid_binary_operator: immutable-runes + int\nu\"ab\" + [1, 2]          // => [u\"ab\", 1, 2] — runes declines; the array prepends it as one element\nu\"ab\" - [1, 2]          // Error: invalid_binary_operator: immutable-runes - array\n\nu\"abcabc\" - \"bc\"        // => u\"aa\" — every occurrence\nu\"banana\" - 'a'         // => u\"bnn\"\nu\"aaa\" - \"aa\"           // => u\"a\" — leftmost, non-overlapping\nu\"abc\" - \"zz\"           // => u\"abc\" — a miss is a no-op\nu\"abcb\" - bytes(\"b\")    // => u\"ac\"\n\nu\"ab\" * 3               // => u\"ababab\" — the count form of repeat\n3 * u\"ab\"               // Error: invalid_binary_operator: int * immutable-runes   (no reflected direction)\n\nu\"ab\" == \"ab\"           // => true\nu\"ab\" == bytes(\"ab\")    // => true\nu\"ab\" < \"b\"             // => true\n\n'b' in u\"abc\"           // => true — element\n\"bc\" in u\"abc\"          // => true — run\n98 in u\"abc\"            // => true — 98 is 'b'; a valid code point reads as one symbol\n999999999 in u\"abc\"     // Error: invalid_value — not a code point — never a silent false\ntrue in u\"abc\"          // Error: invalid_argument_type — not text content",
-          "line": 201
+          "line": 204
         },
         {
           "kind": "text",
@@ -18159,7 +18182,7 @@
         {
           "kind": "example",
           "code": "u\"abcd\".remove(\"ab\", \"abc\")     // => u\"d\" — the longer \"abc\" wins at the tie\nu\"abc\".contains('x', \"bc\")      // Error: invalid_argument_type — mixed element + run set",
-          "line": 253
+          "line": 256
         },
         {
           "kind": "text",
@@ -18168,7 +18191,7 @@
         {
           "kind": "example",
           "code": "u = bytes([0x61, 0xFF, 0x62]).runes()\nu.len()                         // => 3\nu[1].int()                      // => 56575 — the escape for 0xFF\nu.is_utf8()                     // => false\nu[1].byte()                     // => byte(255)\nu.bytes() == bytes([0x61, 0xFF, 0x62])   // => true",
-          "line": 264
+          "line": 267
         },
         {
           "kind": "text",
@@ -18177,7 +18200,7 @@
         {
           "kind": "example",
           "code": "u\"   hi \\t \".trim()         // => u\"hi\"\nu\"\\u00a0x\\u00a0\".trim()     // => u\"x\" — NBSP is Unicode whitespace — blank here, content on bytes\nu\"  a b \\t c \".split()      // => [u\"a\", u\"b\", u\"c\"]\nu\"a b\".contains()           // => true — has a significant symbol\nu\"  \".contains()            // => false\nu\" a b \".count()            // => 2 — significant symbols\nu\"a b\".all()                // => false — the space is blank\nu\"  ab\".index()             // => 2 — first significant symbol\nu\" a b \".remove()           // => u\"ab\"\nu\"42\".pad_start(5)          // => u\"   42\" — default fill = the space",
-          "line": 286
+          "line": 289
         },
         {
           "kind": "text",
@@ -18186,7 +18209,7 @@
         {
           "kind": "example",
           "code": "t := u\"  hi  \".copy()\nalias := t\nt.trim_in_place()               // => u\"hi\" — returns the receiver\n// alias is now u\"hi\" too\n\nfz := u\"abc\".freeze()\nfz.push_in_place('x')           // Error: not_mutable: (push_in_place) type immutable-runes is immutable\nfz.append(\"d\")                  // => u\"abcd\" — the copying form works on a frozen receiver",
-          "line": 306
+          "line": 309
         },
         {
           "kind": "text",
@@ -18195,12 +18218,12 @@
         {
           "kind": "example",
           "code": "u\"abc\".count(func(i, c) { return i > 0 })              // => 2 — accepts two, not one\nu\"abc\".index(func(c, ...rest) { return c == 'b' })    // => 1 — accepts one: the element\nu\"abcd\".keep(\"bd\".contains)                           // => u\"bd\"",
-          "line": 336
+          "line": 339
         }
       ],
       "pos": {
         "file": "core/runes.go",
-        "line": 341
+        "line": 344
       },
       "members": [
         {
@@ -20939,7 +20962,7 @@
         },
         {
           "kind": "text",
-          "markdown": "\nF-strings interpolate expressions and format specs into a `string`: `f\"n={n:5d}\"`. See\n[f-strings](kavun:doc/f_strings) and the [format mini-language](kavun:doc/format_mini_language).\n\n## Operators\n\n| operator | meaning |\n| --- | --- |\n| `+` | concatenation of text content |\n| `-` | remove every occurrence of the run (leftmost, non-overlapping), read as symbols as `remove` reads it — the octets of an escape never match inside a symbol; acceptance equals `+`'s |\n| `*` | exactly `repeat(n)`: the right operand is a **count**, not text. No reflected direction — `n * s` raises |\n| `==` `!=` | content equality; `string` and `runes` with the same text are equal |\n| `<` `<=` `>` `>=` | lexicographic by symbol |\n| `x in s` | membership — runs `contains`' value readings |\n| `s[i]` | the symbol at `i`, as a `rune` |\n| `s[i:j]` | symbol-boundary slice, a `string` |\n\nBoth operands must carry **text content**. The **receiver (left operand) decides the result type**; a scalar\non the left takes the sequence's type:\n"
+          "markdown": "\nF-strings interpolate expressions and format specs into a `string`: `f\"n={n:5d}\"`. See\n[f-strings](kavun:doc/f_strings) and the [format mini-language](kavun:doc/format_mini_language).\n\n## Operators\n\n| operator | meaning |\n| --- | --- |\n| `+` | concatenation of text content |\n| `-` | remove every occurrence of the run (leftmost, non-overlapping), read as symbols as `remove` reads it — the octets of an escape never match inside a symbol; acceptance equals `+`'s |\n| `*` | `repeat(n)`: the right operand is a **count**, not text — the count is read exactly as `repeat` reads it (an `int`, a `byte`, a whole `float`/`decimal`, int text; a fractional or negative count raises `invalid_value`), any other operand type, or text that does not read as an int, raises `invalid_binary_operator`. No reflected direction — `n * s` raises |\n| `==` `!=` | content equality; `string` and `runes` with the same text are equal |\n| `<` `<=` `>` `>=` | lexicographic by symbol |\n| `x in s` | membership — runs `contains`' value readings |\n| `s[i]` | the symbol at `i`, as a `rune`; `i` is an int position, read as an int parameter reads it (`int`, `byte`, whole `float`/`decimal`, int text; a fractional number raises `invalid_value`, another type `invalid_index_type`) |\n| `s[i:j]` | symbol-boundary slice, a `string`; each bound (and a step) is an int position like `i`, so `s[i:j]` reads them as `s.slice(i, j)` does |\n\nBoth operands must carry **text content**. The **receiver (left operand) decides the result type**; a scalar\non the left takes the sequence's type:\n"
         },
         {
           "kind": "example",
@@ -20952,7 +20975,7 @@
         },
         {
           "kind": "example",
-          "code": "\"banana\" - \"na\"      // => \"ba\" — every occurrence, leftmost non-overlapping\n\"banana\" - 'a'       // => \"bnn\"\n\"banana\" - 97        // Error: invalid_binary_operator: operators never take int\n\n\"-\" * 20             // => \"--------------------\" — the count form of repeat\n\"ab\" * 2.0           // => \"abab\" — a whole-valued count converts; 1.5 raises\n2 * \"ab\"             // Error: invalid_binary_operator: int * string   (no reflected direction)",
+          "code": "\"banana\" - \"na\"      // => \"ba\" — every occurrence, leftmost non-overlapping\n\"banana\" - 'a'       // => \"bnn\"\n\"banana\" - 97        // Error: invalid_binary_operator: operators never take int\n\n\"-\" * 20             // => \"--------------------\" — the count form of repeat\n\"ab\" * 2.0           // => \"abab\" — a whole-valued count converts; 1.5 raises\n\"ab\" * \"2\"           // => \"abab\" — int text is a count, as \"ab\".repeat(\"2\") reads it\n\"ab\" * 2.5           // Error: invalid_value\n2 * \"ab\"             // Error: invalid_binary_operator: int * string   (no reflected direction)",
           "line": 185
         },
         {
@@ -20962,7 +20985,7 @@
         {
           "kind": "example",
           "code": "'a' in \"abc\"                       // => true\n\"bc\" in \"abc\"                      // => true\n97 in \"abc\"                        // => true — 'a' — members read a valid int as the symbol\n1.5 in \"abc\"                       // Error: invalid_argument_type\n(func(c) { return true }) in \"abc\" // Error: invalid_value — the predicate spelling is contains(f)",
-          "line": 198
+          "line": 200
         },
         {
           "kind": "text",
@@ -20971,16 +20994,16 @@
         {
           "kind": "example",
           "code": "\"abc\" < \"abd\"        // => true\n\"b\" > \"aaaa\"         // => true",
-          "line": 208
+          "line": 210
         },
         {
           "kind": "text",
-          "markdown": "\n## Argument dispatch\n\nEvery member and operator on `string` reads its arguments the same way. An argument is accepted iff it is\n**text content encoded into the receiver's representation**:\n\n| argument | reading |\n| --- | --- |\n| `string` / `runes` | text, verbatim — a contiguous **run** |\n| `bytes` | decoded as UTF-8; **total** — an octet that is not a symbol becomes its [escape](kavun:type/string#undecodable-octets) |\n| `rune` | itself — one symbol |\n| `byte` | its octet, as `bytes([b])` — one symbol in ASCII, its [escape](kavun:type/string#undecodable-octets) above |\n| `int` (members only) | one symbol iff a valid code point; **operators never take `int`** |\n| `bool` / `float` / `decimal` | raise — a number as text is ambiguous (`65` could be `\"65\"` or `'A'`) |\n| `int` (`*` only) | a repeat **count** — `s * n` is exactly `s.repeat(n)`; there is no reflected `n * s` |\n| `array` / `range` / `dict` / callables / `undefined` | raise — the text family is closed. One exception is not `string`'s doing: `\"ab\" + [1, 2]` → `[\"ab\", 1, 2]`, because a left operand that declines hands `+` to the array, which prepends it as one element (see [array](kavun:type/array)) |\n\nThe match members (`contains`, `count`, `index`, `index_last`, `keep`, `remove`, `any`, `all`, `split`, …)\nshare one argument menu:\n\n- **no argument** — the [blank set](kavun:type/string#the-blank-set);\n- **a function** — a predicate: it gets the element, or `(index, element)` when it does not accept one argument\n([callbacks](kavun:type/string#callbacks));\n- **`string`/`runes`/`bytes`** — a contiguous run;\n- **`rune`/`byte`/valid `int`** — one element (a byte is its octet: ASCII as its symbol, above it its\n[escape](kavun:type/string#undecodable-octets));\n- **variadic** — a homogeneous set: all elements or all runs. Mixing the two classes raises, and a function\namong several arguments raises.\n"
+          "markdown": "\n## Argument dispatch\n\nEvery member and operator on `string` reads its arguments the same way. An argument is accepted iff it is\n**text content encoded into the receiver's representation**:\n\n| argument | reading |\n| --- | --- |\n| `string` / `runes` | text, verbatim — a contiguous **run** |\n| `bytes` | decoded as UTF-8; **total** — an octet that is not a symbol becomes its [escape](kavun:type/string#undecodable-octets) |\n| `rune` | itself — one symbol |\n| `byte` | its octet, as `bytes([b])` — one symbol in ASCII, its [escape](kavun:type/string#undecodable-octets) above |\n| `int` (members only) | one symbol iff a valid code point; **operators never take `int`** |\n| `bool` / `float` / `decimal` | raise — a number as text is ambiguous (`65` could be `\"65\"` or `'A'`) |\n| `int` / `byte` / whole `float` or `decimal` / int text (`*` only) | a repeat **count**, read as `s.repeat(n)` reads it, with its results and its `invalid_value` for a bad count (text that does not read as an int raises `invalid_binary_operator`); there is no reflected `n * s` |\n| `array` / `range` / `dict` / callables / `undefined` | raise — the text family is closed. One exception is not `string`'s doing: `\"ab\" + [1, 2]` → `[\"ab\", 1, 2]`, because a left operand that declines hands `+` to the array, which prepends it as one element (see [array](kavun:type/array)) |\n\nThe match members (`contains`, `count`, `index`, `index_last`, `keep`, `remove`, `any`, `all`, `split`, …)\nshare one argument menu:\n\n- **no argument** — the [blank set](kavun:type/string#the-blank-set);\n- **a function** — a predicate: it gets the element, or `(index, element)` when it does not accept one argument\n([callbacks](kavun:type/string#callbacks));\n- **`string`/`runes`/`bytes`** — a contiguous run;\n- **`rune`/`byte`/valid `int`** — one element (a byte is its octet: ASCII as its symbol, above it its\n[escape](kavun:type/string#undecodable-octets));\n- **variadic** — a homogeneous set: all elements or all runs. Mixing the two classes raises, and a function\namong several arguments raises.\n"
         },
         {
           "kind": "example",
           "code": "\"abc\".contains('x', 'b')                       // => true — element set\n\"abc\".count(func(i, c) { return i > 0 })       // => 2 — accepts two, not one: gets (index, element)\n\"abcd\".remove(\"ab\", \"abc\")                     // => \"d\" — run set; at a tie the longest run wins\n\"banana\".remove(\"na\", 'b')                     // Error: invalid_argument_type: mixed element and run classes\n\"abc\".remove(\"a\", func(c) { return true })     // Error: invalid_argument_type: a function among several arguments",
-          "line": 241
+          "line": 243
         },
         {
           "kind": "text",
@@ -20989,7 +21012,7 @@
         {
           "kind": "example",
           "code": "b = bytes([0x61, 0xFF, 0x62])   // 'a', a stray octet, 'b'\ns = b.string()                  // no raise\ns.len()                         // => 3 — the octet is one symbol\ns[1].int()                      // => 56575 — U+DCFF, the escape for 0xFF\ns.bytes() == b                  // => true\ns.runes().bytes() == b          // => true — through runes and back, unchanged",
-          "line": 263
+          "line": 265
         },
         {
           "kind": "text",
@@ -20998,7 +21021,7 @@
         {
           "kind": "example",
           "code": "s := bytes([0x61, 0xFF, 0x62]).string()\ns.is_utf8()                     // => false — some symbol is an escape\n\"abc\".is_utf8()                 // => true\ns[1].is_utf8()                  // => false — this one\ns[1].byte()                     // => byte(255) — the escape converts back to its octet\ns.replace(s[1], '?')            // => \"a?b\"\ns.keep(c => c.is_utf8())       // => \"ab\"",
-          "line": 274
+          "line": 276
         },
         {
           "kind": "text",
@@ -21007,7 +21030,7 @@
         {
           "kind": "example",
           "code": "\"\\xff\"[0] == '\\udcff'          // => true\n\"\\xff\".runes() == u\"\\udcff\"     // => true\n\"\\xff\".runes().format(\"v\")      // => \"u\\\"\\\\udcff\\\"\"",
-          "line": 290
+          "line": 292
         },
         {
           "kind": "text",
@@ -21016,7 +21039,7 @@
         {
           "kind": "example",
           "code": "a = bytes([0xE2, 0x82]).string()  // two escapes: the first two octets of \"₩\"\nb = bytes([0xA9]).string()        // one escape: its last octet\n(a + b).len()                     // => 1 — the octets meet and read \"₩\"\na + b == \"₩\"                      // => true\na.runes().append(b).len()         // => 3 — runes keeps the three escapes",
-          "line": 308
+          "line": 310
         },
         {
           "kind": "text",
@@ -21025,7 +21048,7 @@
         {
           "kind": "example",
           "code": "\"\\u00a0x\".trim()     // => \"x\" — the NBSP is blank\n\"\\x00x\\x00\".trim()   // => \"x\" — NUL is blank",
-          "line": 332
+          "line": 334
         },
         {
           "kind": "text",
@@ -21034,12 +21057,12 @@
         {
           "kind": "example",
           "code": "\"abc\".count(func(i, c) { return i > 0 })               // => 2 — accepts two, not one\n\"abc\".index(func(c, ...rest) { return c == 'b' })     // => 1 — accepts one: the element\n\"abcd\".keep(\"bd\".contains)                            // => \"bd\"\n\"abc\".reduce(\"\", (s, c) => c + s)                      // => \"cba\"",
-          "line": 355
+          "line": 357
         }
       ],
       "pos": {
         "file": "core/string.go",
-        "line": 361
+        "line": 363
       },
       "members": [
         {
@@ -22219,12 +22242,12 @@
             {
               "kind": "example",
               "code": "\"1h30m\".nanoseconds()    // => 5400000000000 — a duration, in Go's duration grammar (\"300ms\", \"-1.5h\")\n\"later\".nanoseconds(0)   // => 0",
-              "line": 1440
+              "line": 1444
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1444
+            "line": 1448
           }
         },
         {
@@ -22397,12 +22420,12 @@
             {
               "kind": "example",
               "code": "\"key=value=x\".partition('=')     // => [\"key\", \"=\", \"value=x\"]\n\"abc\".partition('=')             // => [\"abc\", \"\", \"\"]\n\"key  value rest\".partition()    // => [\"key\", \"  \", \"value rest\"]",
-              "line": 1353
+              "line": 1357
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1358
+            "line": 1362
           }
         },
         {
@@ -22656,17 +22679,17 @@
           "doc": [
             {
               "kind": "text",
-              "markdown": "`n` must be a non-negative whole number (`2.0` converts, `1.5` raises). `s * n` is the operator form — same\ncount slot, same errors. There is no reflected `n * s`, and a result past `4294967296` symbols raises rather\nthan exhausting the host.\n"
+              "markdown": "`n` must be a non-negative whole number (`2.0` converts, `1.5` raises). `s * n` is the operator form — the same\ncount reading, with the same results and errors for every count it accepts (a type that is no count at all, such\nas `true`, raises `invalid_binary_operator` there). There is no reflected `n * s`, and a result past `4294967296`\nsymbols raises rather than exhausting the host.\n"
             },
             {
               "kind": "example",
-              "code": "\"ab\".repeat(3)               // => \"ababab\"\n\"ab\" * 3                     // => \"ababab\" — the operator form\n\"-\" * 40                     // => \"----------------------------------------\"\n3 * \"ab\"                     // Error: invalid_binary_operator: int * string — no reflected direction\n\"ab\".repeat(1.5)             // Error: invalid_value: whole number required — never silent truncation",
-              "line": 1233
+              "code": "\"ab\".repeat(3)               // => \"ababab\"\n\"ab\" * 3                     // => \"ababab\" — the operator form\n\"-\" * 40                     // => \"----------------------------------------\"\n3 * \"ab\"                     // Error: invalid_binary_operator: int * string — no reflected direction\n\"ab\".repeat(1.5)             // Error: invalid_value: whole number required — never silent truncation\n\"ab\".repeat(\"2\")             // => \"abab\" — int text reads as \"2\".int() reads it\n\"ab\" * \"2\"                   // => \"abab\" — and so does the operator\n\"ab\".repeat(true)            // Error: invalid_argument_type",
+              "line": 1234
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1240
+            "line": 1244
           }
         },
         {
@@ -22943,12 +22966,12 @@
             {
               "kind": "example",
               "code": "\"a,b,,c\".split(',')          // => [\"a\", \"b\", \"\", \"c\"] — empties kept\n\"a::b::c\".split(\"::\")        // => [\"a\", \"b\", \"c\"]\n\"a,b;c\".split(',', ';')      // => [\"a\", \"b\", \"c\"] — separator set\n\"a1b2c\".split(func(c) { return c >= '0' && c <= '9' })  // => [\"a\", \"b\", \"c\"]\n\"  a  b\\tc \".split()         // => [\"a\", \"b\", \"c\"] — blank set, maximal runs\n\"   \".split()                // => []\n\"\".split(\",\")                // => [\"\"]",
-              "line": 1267
+              "line": 1271
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1276
+            "line": 1280
           }
         },
         {
@@ -22970,12 +22993,12 @@
             {
               "kind": "example",
               "code": "\"a\\nb\\r\\nc\\n\".split_lines()  // => [\"a\", \"b\", \"c\"]",
-              "line": 1422
+              "line": 1426
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1425
+            "line": 1429
           }
         },
         {
@@ -25046,12 +25069,12 @@
           {
             "kind": "example",
             "code": "array([1, 2])         // => [1, 2] — a NEW array: writing into it never touches the argument",
-            "line": 972
+            "line": 983
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 975
+          "line": 986
         }
       },
       {
@@ -25078,12 +25101,12 @@
           {
             "kind": "example",
             "code": "bool(0.0)             // => false — bool(x) is a numeric zero test / text parse\nbool(\"false\")         // => false — parses; distinct from is_true(\"false\"), which is true (non-empty)",
-            "line": 1246
+            "line": 1257
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1250
+          "line": 1261
         }
       },
       {
@@ -25110,12 +25133,12 @@
           {
             "kind": "example",
             "code": "byte(999)             // Error: conversion — out of the octet range",
-            "line": 1263
+            "line": 1274
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1266
+          "line": 1277
         }
       },
       {
@@ -25146,12 +25169,12 @@
           {
             "kind": "example",
             "code": "bytes(b\"ab\")          // => bytes([97, 98]) — mutable; the literal itself stays an immutable constant",
-            "line": 946
+            "line": 957
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 949
+          "line": 960
         }
       },
       {
@@ -25177,7 +25200,7 @@
           {
             "kind": "example",
             "code": "copy(x)                                      // deep mutable copy",
-            "line": 821,
+            "line": 832,
             "norun": true,
             "reason": "a signature summary"
           },
@@ -25188,7 +25211,7 @@
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 826
+          "line": 837
         }
       },
       {
@@ -25214,14 +25237,14 @@
           {
             "kind": "example",
             "code": "copy_shallow(x)                              // shallow mutable copy (array/dict/record only — elsewhere unobservable)",
-            "line": 838,
+            "line": 849,
             "norun": true,
             "reason": "a signature summary"
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 841
+          "line": 852
         }
       },
       {
@@ -25257,7 +25280,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1076
+          "line": 1087
         }
       },
       {
@@ -25284,12 +25307,12 @@
           {
             "kind": "example",
             "code": "decimal(\"bad\")        // Error: conversion — parse always raises on invalid input",
-            "line": 1228
+            "line": 1239
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1231
+          "line": 1242
         }
       },
       {
@@ -25315,7 +25338,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1009
+          "line": 1020
         }
       },
       {
@@ -25341,7 +25364,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1298
+          "line": 1309
         }
       },
       {
@@ -25407,12 +25430,12 @@
           {
             "kind": "example",
             "code": "float(\"3.14\")         // => 3.14",
-            "line": 1214
+            "line": 1225
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1217
+          "line": 1228
         }
       },
       {
@@ -25448,7 +25471,7 @@
           {
             "kind": "example",
             "code": "format(x); format(template, args)            // render one value / runtime template formatting (see below)",
-            "line": 682,
+            "line": 693,
             "norun": true,
             "reason": "a signature summary"
           },
@@ -25459,7 +25482,7 @@
           {
             "kind": "example",
             "code": "format(\"hello {x} from {y}!\", {x: \"Kavun\", y: \"Kherson\"})  // => \"hello Kavun from Kherson!\"\nformat(\"hello {0} from {1}!\", [\"Kavun\", \"Kherson\"])        // => \"hello Kavun from Kherson!\"\nformat(\"pi = {x:.3f}\", {x: 3.14159})                       // => \"pi = 3.142\"\nformat(\"n = {x:{fmt}}\", {x: 42, fmt: \"05d\"})               // => \"n = 00042\"",
-            "line": 686
+            "line": 697
           },
           {
             "kind": "text",
@@ -25468,7 +25491,7 @@
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 698
+          "line": 709
         }
       },
       {
@@ -25494,7 +25517,7 @@
           {
             "kind": "example",
             "code": "freeze(x)                                    // deep copy, then deep-immutable; source untouched",
-            "line": 858,
+            "line": 869,
             "norun": true,
             "reason": "a signature summary"
           },
@@ -25505,7 +25528,7 @@
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 866
+          "line": 877
         }
       },
       {
@@ -25531,14 +25554,14 @@
           {
             "kind": "example",
             "code": "freeze_shallow(x)                            // x, header marked immutable; needs `x = freeze_shallow(x)` to stick",
-            "line": 878,
+            "line": 889,
             "norun": true,
             "reason": "a signature summary"
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 881
+          "line": 892
         }
       },
       {
@@ -25565,12 +25588,12 @@
           {
             "kind": "example",
             "code": "int(\"42\")             // => 42\nint(\"bad\")            // Error: conversion: cannot convert string to int\n\"bad\".int(0)          // => 0 — explicit fallback: the member form's trailing default",
-            "line": 1198
+            "line": 1209
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1203
+          "line": 1214
         }
       },
       {
@@ -26383,11 +26406,20 @@
             "kind": "example",
             "code": "range(0, 10)                                 // range(start, stop[, step]) — sugar: 0..10, 0..10:step",
             "line": 627
+          },
+          {
+            "kind": "text",
+            "markdown": "\n`start`, `stop` and `step`, and the fields of a components record, are int parameters: an `int`, a `byte`, a\nwhole `float` or `decimal`, int text.\n"
+          },
+          {
+            "kind": "example",
+            "code": "range(1.0, 3)                // => range(1, 3)\nrange(\"1\", 3)                // => range(1, 3)\nrange(1.5, 3)                // Error: invalid_value\nrange({start: 1.5, stop: 4}) // Error: invalid_value\nrange(0, true)               // Error: invalid_argument_type",
+            "line": 634
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 630
+          "line": 641
         }
       },
       {
@@ -26413,7 +26445,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1021
+          "line": 1032
         }
       },
       {
@@ -26439,7 +26471,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1322
+          "line": 1333
         }
       },
       {
@@ -26499,14 +26531,14 @@
           {
             "kind": "example",
             "code": "remove(obj, \"key\")                           // returns obj without \"key\"; does not mutate obj",
-            "line": 1347,
+            "line": 1358,
             "norun": true,
             "reason": "a signature summary"
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1350
+          "line": 1361
         }
       },
       {
@@ -26535,14 +26567,14 @@
           {
             "kind": "example",
             "code": "remove_in_place(obj, \"key\")                  // mutates a record/dict in place",
-            "line": 1358,
+            "line": 1369,
             "norun": true,
             "reason": "a signature summary"
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1361
+          "line": 1372
         }
       },
       {
@@ -26609,12 +26641,12 @@
           {
             "kind": "example",
             "code": "rune(65)             // => 'A'\nrune(b'A')           // => 'A'\nrune(b'\\xe9')        // => '\\udce9' — the octet's escape, never U+00E9\nrune(b'\\xe9').byte() // => byte(233)\nrune(55296)          // Error: conversion",
-            "line": 1281
+            "line": 1292
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1288
+          "line": 1299
         }
       },
       {
@@ -26645,12 +26677,12 @@
           {
             "kind": "example",
             "code": "runes(\"abc\")          // => u\"abc\"",
-            "line": 922
+            "line": 933
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 925
+          "line": 936
         }
       },
       {
@@ -26681,12 +26713,12 @@
           {
             "kind": "example",
             "code": "string(99)            // => \"99\"\nstring(bytes([0x61, 0x80])) // => \"a\\x80\" — total: the octets as they are, exactly .string()\nstring(undefined)     // Error: conversion — absence has no textual form",
-            "line": 896
+            "line": 907
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 901
+          "line": 912
         }
       },
       {
@@ -26723,12 +26755,12 @@
           {
             "kind": "example",
             "code": "time(\"2024-01-01\")    // time value (the canonical grammar; anything else names its layout)\ntime(\"01/02/2024\", \"%d/%m/%Y\")  // time value -- the second argument is the layout",
-            "line": 1034
+            "line": 1045
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1038
+          "line": 1049
         }
       },
       {
@@ -27044,16 +27076,16 @@
         {
           "kind": "example",
           "code": "clock := import(\"clock\")\nclock.now().in_zone(\"Europe/Kyiv\").format(\"#datetime\")\nstart := clock.now()\nclock.sleep(10.milliseconds())\nclock.since(start).in_seconds()     // ≈ 0.01",
-          "line": 15
+          "line": 16
         },
         {
           "kind": "text",
-          "markdown": "\nDurations are **int members**, not module functions: `30.seconds()`, `1.5.hours()`, `d.in_minutes()`,\n`d.duration_string()`, `\"1h30m\".nanoseconds()` (see [reference/types/int.md § Durations](kavun:type/int#durations)).\nConstruction, parsing, zones, calendar arithmetic and calendar facts are on the `time` and `date` types —\n`time(…)`, `t.in_zone(z)`, `t.add_months(n, rule)`, `t.is_leap_year()`.\n\n**Arguments.** `since` and `until` take anything that converts to a `time`, read as `x.time()` reads it: a\n`time` as-is, a `date` at midnight UTC, an `int`, `float` or `decimal` as unix seconds, time text (`string` or\n`runes`). `sleep` takes an `int` duration in nanoseconds, read as `x.int()` reads it (a `float` truncates).\n\n**Failures.** An argument that does not convert to `time` (`since`, `until`) — text that does not parse\nincluded — or to an `int` duration (`sleep`) raises kind `invalid_argument_type`; a wrong count,\n`wrong_num_arguments`."
+          "markdown": "\nDurations are **int members**, not module functions: `30.seconds()`, `1.5.hours()`, `d.in_minutes()`,\n`d.duration_string()`, `\"1h30m\".nanoseconds()` (see [reference/types/int.md § Durations](kavun:type/int#durations)).\nConstruction, parsing, zones, calendar arithmetic and calendar facts are on the `time` and `date` types —\n`time(…)`, `t.in_zone(z)`, `t.add_months(n, rule)`, `t.is_leap_year()`.\n\n**Arguments.** `since` and `until` take a `time` parameter: a `time` as-is, a `date` at midnight UTC, an `int`,\n`float` or `decimal` as unix seconds, time text (`string` or `runes`) as `x.time()` reads it. `sleep` takes an\n`int` parameter, the duration in nanoseconds: an `int`, a whole `float` or `decimal` (`2.0`), or int text; a\nfractional one (`1.5`) raises rather than truncating. See [the parameter decides the\nrole](kavun:doc/stdlib#the-parameter-decides-the-role).\n\n**Failures.** An argument the parameter does not read (`since`, `until`: text that does not parse included;\n`sleep`: a `bool`, a `time`, …) raises kind `invalid_argument_type`; a fractional `sleep` duration, or a distance\nfrom `since`/`until` that does not fit an `int` duration (about ±292 years), raises `invalid_value`; a wrong count,\n`wrong_num_arguments`."
         }
       ],
       "pos": {
         "file": "stdlib/clock/clock.go",
-        "line": 35
+        "line": 39
       },
       "functions": [
         {
@@ -27074,7 +27106,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/clock/clock.go",
-            "line": 39
+            "line": 43
           }
         },
         {
@@ -27095,17 +27127,21 @@
             ]
           },
           "result": "int",
-          "summary": "Answer the duration from `t` to now, in nanoseconds; `t` is anything that converts to a `time`, read as `x.time()` reads it.",
+          "summary": "Answer the duration from `t` to now, in nanoseconds; `t` is a `time` parameter (a `time`, a `date`, unix seconds or time text).",
           "doc": [
             {
+              "kind": "text",
+              "markdown": "A distance that does not fit an `int` duration (about ±292 years) raises `invalid_value`.\n"
+            },
+            {
               "kind": "example",
-              "code": "clock := import(\"clock\")\nclock.since(0) > 0                              // => true — an int is unix seconds\nclock.since(\"2000-01-01T00:00:00Z\") > 0         // => true\nclock.since(d\"2000-01-01\") > 0                  // => true\nclock.since(b\"2000\")                            // Error: invalid_argument_type",
-              "line": 48
+              "code": "clock := import(\"clock\")\nclock.since(0) > 0                              // => true — an int is unix seconds\nclock.since(\"2000-01-01T00:00:00Z\") > 0         // => true\nclock.since(d\"2000-01-01\") > 0                  // => true\nclock.since(b\"2000\")                            // Error: invalid_argument_type\nclock.since(d\"0001-01-01\")                      // Error: invalid_value",
+              "line": 54
             }
           ],
           "pos": {
             "file": "stdlib/clock/clock.go",
-            "line": 55
+            "line": 62
           }
         },
         {
@@ -27126,17 +27162,21 @@
             ]
           },
           "result": "undefined",
-          "summary": "Wait `d` nanoseconds, an `int` duration (`clock.sleep(2.seconds())`) read as `x.int()` reads it (a `float` truncates); zero or a negative duration returns at once.",
+          "summary": "Wait `d` nanoseconds, an `int` duration (`clock.sleep(2.seconds())`); zero or a negative duration returns at once.",
           "doc": [
             {
+              "kind": "text",
+              "markdown": "`d` is an `int` parameter: a whole `float` or `decimal` is accepted, a fractional one raises `invalid_value`\nrather than truncating, and anything that is not a number or int text raises `invalid_argument_type`.\n"
+            },
+            {
               "kind": "example",
-              "code": "clock := import(\"clock\")\nclock.sleep(0)                                  // => undefined\nclock.sleep(-1.seconds())                       // => undefined",
-              "line": 86
+              "code": "clock := import(\"clock\")\nclock.sleep(0)                                  // => undefined\nclock.sleep(-1.seconds())                       // => undefined\nclock.sleep(0.0)                                // => undefined\nclock.sleep(1.5)                                // Error: invalid_value\nclock.sleep(true)                               // Error: invalid_argument_type",
+              "line": 110
             }
           ],
           "pos": {
             "file": "stdlib/clock/clock.go",
-            "line": 91
+            "line": 118
           }
         },
         {
@@ -27157,17 +27197,21 @@
             ]
           },
           "result": "int",
-          "summary": "Answer the duration from now to `t`, in nanoseconds; `t` is anything that converts to a `time`, read as `x.time()` reads it.",
+          "summary": "Answer the duration from now to `t`, in nanoseconds; `t` is a `time` parameter (a `time`, a `date`, unix seconds or time text).",
           "doc": [
             {
+              "kind": "text",
+              "markdown": "A distance that does not fit an `int` duration (about ±292 years) raises `invalid_value`.\n"
+            },
+            {
               "kind": "example",
-              "code": "clock := import(\"clock\")\nclock.until(0) < 0                              // => true — the epoch is in the past\nclock.until(\"2000-01-01T00:00:00Z\".time()) < 0  // => true",
-              "line": 68
+              "code": "clock := import(\"clock\")\nclock.until(0) < 0                              // => true — the epoch is in the past\nclock.until(\"2000-01-01T00:00:00Z\".time()) < 0  // => true\nclock.until(9223372036854775807)                // Error: invalid_value",
+              "line": 77
             }
           ],
           "pos": {
             "file": "stdlib/clock/clock.go",
-            "line": 73
+            "line": 83
           }
         }
       ],
@@ -27347,16 +27391,16 @@
         {
           "kind": "example",
           "code": "fin := import(\"fin\")\nfin.payment(0.005d, 60, 25000, 0, \"arrears\", 2, \"half_even\")   // => -483.32d — a 60-month loan at 0.5% a month",
-          "line": 39
+          "line": 40
         },
         {
           "kind": "text",
-          "markdown": "\n**The argument contract**, shared by every function:\n\n- Money, rates and factors are `decimal` or `int`. A `float` **raises** (`argument rate expects type decimal or\nint, got float`) — binary floating point cannot spell most decimal rates, and an approximate rate is a wrong\nposting. Counts (`n`, `period`, `life`, `m`, `num`, `den`) are `int`.\n- Dates (`start`, `end`, `on`, a flow's `date`, a band's `from`) are a `date`, date text (`string` or `runes`,\n`YYYY-MM-DD`) or an `int` of epoch days — each read as `x.date()` reads it. A `time` **raises**: its date drops\nthe time of day and depends on the zone, so write `t.date()` or `t.date_in(zone)`.\n"
+          "markdown": "\n**The argument contract**, shared by every function:\n\n- Money, rates and factors are `decimal` parameters: a `decimal`, an `int` or decimal text (`\"0.005\"`, read as\n`x.decimal()` reads it, scale kept). A `float` **raises** (`argument rate expects type decimal or int, got\nfloat`) — binary floating point cannot spell most decimal rates, and an approximate rate is a wrong posting.\nCounts (`n`, `period`, `life`, `m`, `num`, `den`) are `int` parameters: an `int`, a whole `float` or `decimal`\n(`12.0`), or int text; a fractional count raises `invalid_value`. See [the parameter decides the\nrole](kavun:doc/stdlib#the-parameter-decides-the-role).\n- Dates (`start`, `end`, `on`, a flow's `date`, a band's `from`) are a `date`, date text (`string` or `runes`,\n`YYYY-MM-DD`) or an `int` of epoch days — each read as `x.date()` reads it. A `time` **raises**: its date drops\nthe time of day and depends on the zone, so write `t.date()` or `t.date_in(zone)`.\n"
         },
         {
           "kind": "example",
-          "code": "fin := import(\"fin\")\nfin.days_between(\"2026-01-01\", d\"2026-03-01\", \"ACT/360\")         // => 59\nfin.days_between(d\"2026-01-01\".int(), d\"2026-03-01\", \"ACT/360\")  // => 59\nfin.days_between(time(\"2026-01-01T00:00:00Z\"), d\"2026-03-01\", \"ACT/360\")  // Error: invalid_argument_type",
-          "line": 53
+          "code": "fin := import(\"fin\")\nfin.days_between(\"2026-01-01\", d\"2026-03-01\", \"ACT/360\")         // => 59\nfin.days_between(d\"2026-01-01\".int(), d\"2026-03-01\", \"ACT/360\")  // => 59\nfin.days_between(time(\"2026-01-01T00:00:00Z\"), d\"2026-03-01\", \"ACT/360\")  // Error: invalid_argument_type\nfin.payment(\"0.005\", \"60\", \"25000\", 0, \"arrears\", 2, \"half_even\") // => -483.32d — decimal and int text\nfin.payment(0.005d, 60.0, 25000, 0, \"arrears\", 2, \"half_even\")    // => -483.32d — a whole count\nfin.payment(0.005d, 60.5, 25000, 0, \"arrears\", 2, \"half_even\")    // Error: invalid_value\nfin.payment(0.005, 60, 25000, 0, \"arrears\", 2, \"half_even\")       // Error: invalid_argument_type",
+          "line": 57
         },
         {
           "kind": "text",
@@ -27365,25 +27409,25 @@
         {
           "kind": "example",
           "code": "fin := import(\"fin\")\nflows := [{date: d\"2026-01-01\", amount: -10000}, {date: d\"2026-06-30\", amount: 2750},\n          {date: d\"2027-01-01\", amount: 4250}, {date: d\"2027-06-30\", amount: 3250},\n          {date: d\"2028-01-01\", amount: 2750}]\nfin.xnpv(0.09d, flows, \"ACT/365F\", 2, \"half_even\")   // => 1706.87d\nfin.xirr(flows, \"ACT/365F\", 10, \"half_even\")         // => 0.2449124168d",
-          "line": 126
+          "line": 134
         },
         {
           "kind": "text",
-          "markdown": "\nEach flow is a record or dict with exactly `date` (a date parameter: `date`, date text or epoch days) and\n`amount` (`decimal|int`).\n\nNot yet available: conventions outside the named set (a custom year length, a host-defined name table, a\nscript-defined convention) — a stated fraction, `fin.year_fraction(n, d)`, covers the functions that take `f`.\n\n## The solver: `root` and `brackets`\n\n`fin.root(f, [solver,] scale, mode)` finds the `x` where a function crosses zero, by bisection over the\nsolver bracket — the same solver `rate`, `irr` and `xirr` use, so its answer depends only on the bracket and the\ntolerance. `fin.brackets(f[, solver])` answers whether `f` changes sign across the bracket at all: it tells a\nbracket that merely missed (widen `hi`) from a function with no root.\n"
+          "markdown": "\nEach flow is a record or dict with exactly `date` (a date parameter: `date`, date text or epoch days) and\n`amount` (`decimal`, `int` or decimal text).\n\nNot yet available: conventions outside the named set (a custom year length, a host-defined name table, a\nscript-defined convention) — a stated fraction, `fin.year_fraction(n, d)`, covers the functions that take `f`.\n\n## The solver: `root` and `brackets`\n\n`fin.root(f, [solver,] scale, mode)` finds the `x` where a function crosses zero, by bisection over the\nsolver bracket — the same solver `rate`, `irr` and `xirr` use, so its answer depends only on the bracket and the\ntolerance. `fin.brackets(f[, solver])` answers whether `f` changes sign across the bracket at all: it tells a\nbracket that merely missed (widen `hi`) from a function with no root.\n"
         },
         {
           "kind": "example",
           "code": "fin := import(\"fin\")\nflows := [{date: d\"2026-01-01\", amount: -10000}, {date: d\"2026-06-30\", amount: 2750},\n          {date: d\"2027-01-01\", amount: 4250}, {date: d\"2027-06-30\", amount: 3250},\n          {date: d\"2028-01-01\", amount: 2750}]\nfin.root(x => x * x - 2, 10, \"half_even\")                     // => 1.4142135624d\nfin.root(r => fin.xnpv(r, flows, \"ACT/365F\", 12, \"half_even\"), 10, \"half_even\")   // xirr, spelled out\nfin.brackets(x => x - 20)                                     // => false — the default bracket stops at 9\nfin.root(x => x - 20, {hi: 50}, 10, \"half_even\")              // => 20.0000000000d",
-          "line": 149
+          "line": 157
         },
         {
           "kind": "text",
-          "markdown": "\nThe callback contract:\n\n- `f` is any callable that **accepts one argument** — `func(x)`, `func(x, ...rest)`, `func(...args)`, a builtin or\na bound member that does (`decimal`, `1d.copy_sign`); one that does not raises `invalid_argument_type`, and a\nlambda adapts it (`x => g(x, 2)`). It is called with a `decimal` and returns a `decimal` or `int` — anything else\nraises `invalid_argument_type`.\n- A raise inside `f` stops the search and surfaces **as itself** — the script sees its own error, never \"the bracket\ndoes not contain a root\". After the first raise `f` is not called again. A fatal error (`stack_overflow`) stays\nfatal.\n- `f` is called at most `max_iter + 2` times (102 with the defaults).\n- `f` may itself call `fin.root`. The result is deterministic only if `f` is: a callback that reads the clock or\nother host state makes the answer depend on it. Calls that run a callback are never folded at compile time.\n\n## Rate and charge tables\n\nFour immutable, validated table types for product parameters — a savings ladder, a fee schedule, a teaser rate\nthat reverts, a standing charge that changes on a date. Each is built once, from a one-line **text form** (what a\nproduct configuration stores) or from **band records** (when a script computes the table), and then asked\nquestions. Like `fin.year_fraction`, each type is named after its constructor.\n\n| type | text form | band record |\n| --- | --- | --- |\n| `fin.tiered_rates` | `\"0:0.005, 1000:0.007, 10000:0.009\"` — from 0, open at the top | `{from, rate}` |\n| `fin.tiered_charges` | `\"0:0.015+2.00, 1000:0.01; min=25, max=500\"` — a rate plus a fixed amount per band, the charge clamped | `{from, rate, fixed}`, with `(bands, min, max)`; `max` 0 = no cap |\n| `fin.dated_rates` | `\"2026-01-01:0.04, 2026-07-01:0.02\"` — each band from a date to the next | `{from: date, rate}` — `from` read as a date parameter |\n| `fin.dated_charges` | `\"2024-01-01:25.00, 2025-01-01:30.00\"` | `{from: date, amount}` — `from` read as a date parameter |\n\nA rate is written as a rate, never a percent (`0.007` is 0.7%), and the digits are kept as written (`\"0:0.50\"`\nstays `\"0:0.50\"`). Values are `decimal|int` — a `float` raises. Every ordering and anchoring rule (ascending\nbands, the first tiered band at 0, `max` not below `min`) is fin128's, and raises the same way from text or\nrecords. The empty text raises: a table always has a band.\n\n`rule` is `\"whole\"` (the band the amount lands in applies to all of it) or `\"marginal\"` (each slice at its own\nband's rate). A member a table does not have does not exist: `tc.rate(…)` is `invalid_method` (a fixed charge is\nmoney, not a rate), as is `dc.apply(…)`.\n\n**Values, not containers.** A table has no `len()`, iteration, indexing or `in`; `for b in t.bands()` reads it.\n`bands()` answers the records in constructor shape, so `fin.tiered_rates(t.bands()) == t`. Two tables are equal\nwhen they have the same bands, compared numerically (`\"0:0.50\"` equals `\"0:0.5\"`; for `tiered_charges` the bounds\ntoo) — but `\"0:0, 1000:0\"` is **not** `\"0:0\"`: under `\"marginal\"` an extra band changes the parts. There is no\nordering. Each type's default (`fin.tiered_rates()` …) is the zero-rate table (`\"0:0\"`, or `\"0001-01-01:0\"` for the\ndated ones), the one falsy table.\n\n**In configuration**, store the text form: `json.encode` writes a table as its text, and `json.decode` gives the\nstring back for `fin.tiered_rates(cfg.rates)`. (JSON numbers decode as `float`, which the record form refuses.)"
+          "markdown": "\nThe callback contract:\n\n- `f` is any callable that **accepts one argument** — `func(x)`, `func(x, ...rest)`, `func(...args)`, a builtin or\na bound member that does (`decimal`, `1d.copy_sign`); one that does not raises `invalid_argument_type`, and a\nlambda adapts it (`x => g(x, 2)`). It is called with a `decimal` and returns a `decimal` or `int` — anything else\nraises `invalid_argument_type`.\n- A raise inside `f` stops the search and surfaces **as itself** — the script sees its own error, never \"the bracket\ndoes not contain a root\". After the first raise `f` is not called again. A fatal error (`stack_overflow`) stays\nfatal.\n- `f` is called at most `max_iter + 2` times (102 with the defaults).\n- `f` may itself call `fin.root`. The result is deterministic only if `f` is: a callback that reads the clock or\nother host state makes the answer depend on it. Calls that run a callback are never folded at compile time.\n\n## Rate and charge tables\n\nFour immutable, validated table types for product parameters — a savings ladder, a fee schedule, a teaser rate\nthat reverts, a standing charge that changes on a date. Each is built once, from a one-line **text form** (what a\nproduct configuration stores) or from **band records** (when a script computes the table), and then asked\nquestions. Like `fin.year_fraction`, each type is named after its constructor.\n\n| type | text form | band record |\n| --- | --- | --- |\n| `fin.tiered_rates` | `\"0:0.005, 1000:0.007, 10000:0.009\"` — from 0, open at the top | `{from, rate}` |\n| `fin.tiered_charges` | `\"0:0.015+2.00, 1000:0.01; min=25, max=500\"` — a rate plus a fixed amount per band, the charge clamped | `{from, rate, fixed}`, with `(bands, min, max)`; `max` 0 = no cap |\n| `fin.dated_rates` | `\"2026-01-01:0.04, 2026-07-01:0.02\"` — each band from a date to the next | `{from: date, rate}` — `from` read as a date parameter |\n| `fin.dated_charges` | `\"2024-01-01:25.00, 2025-01-01:30.00\"` | `{from: date, amount}` — `from` read as a date parameter |\n\nA rate is written as a rate, never a percent (`0.007` is 0.7%), and the digits are kept as written (`\"0:0.50\"`\nstays `\"0:0.50\"`). Values are `decimal`, `int` or decimal text — a `float` raises. Every ordering and anchoring rule (ascending\nbands, the first tiered band at 0, `max` not below `min`) is fin128's, and raises the same way from text or\nrecords. The empty text raises: a table always has a band.\n\n`rule` is `\"whole\"` (the band the amount lands in applies to all of it) or `\"marginal\"` (each slice at its own\nband's rate). A member a table does not have does not exist: `tc.rate(…)` is `invalid_method` (a fixed charge is\nmoney, not a rate), as is `dc.apply(…)`.\n\n**Values, not containers.** A table has no `len()`, iteration, indexing or `in`; `for b in t.bands()` reads it.\n`bands()` answers the records in constructor shape, so `fin.tiered_rates(t.bands()) == t`. Two tables are equal\nwhen they have the same bands, compared numerically (`\"0:0.50\"` equals `\"0:0.5\"`; for `tiered_charges` the bounds\ntoo) — but `\"0:0, 1000:0\"` is **not** `\"0:0\"`: under `\"marginal\"` an extra band changes the parts. There is no\nordering. Each type's default (`fin.tiered_rates()` …) is the zero-rate table (`\"0:0\"`, or `\"0001-01-01:0\"` for the\ndated ones), the one falsy table.\n\n**In configuration**, store the text form: `json.encode` writes a table as its text, and `json.decode` gives the\nstring back for `fin.tiered_rates(cfg.rates)`. (JSON numbers decode as `float`, which the record form refuses.)"
         }
       ],
       "pos": {
         "file": "stdlib/fin/fin.go",
-        "line": 205
+        "line": 213
       },
       "functions": [
         {
@@ -27423,7 +27467,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1058
+            "line": 1064
           }
         },
         {
@@ -27460,7 +27504,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1045
+            "line": 1051
           }
         },
         {
@@ -27497,7 +27541,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 603
+            "line": 609
           }
         },
         {
@@ -27534,7 +27578,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 616
+            "line": 622
           }
         },
         {
@@ -27568,7 +27612,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 486
+            "line": 492
           }
         },
         {
@@ -27615,12 +27659,12 @@
             {
               "kind": "example",
               "code": "fin := import(\"fin\")\nfin.balance(0.005d, 12, 60, 25000, 0, \"arrears\", 2, \"half_even\")         // => 20579.92d — owed after a year",
-              "line": 734
+              "line": 740
             }
           ],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 738
+            "line": 744
           }
         },
         {
@@ -27654,7 +27698,7 @@
           ],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1368
+            "line": 1378
           }
         },
         {
@@ -27700,7 +27744,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 745
+            "line": 751
           }
         },
         {
@@ -27734,7 +27778,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 574
+            "line": 580
           }
         },
         {
@@ -27768,7 +27812,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1031
+            "line": 1037
           }
         },
         {
@@ -27789,7 +27833,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1006
+            "line": 1012
           }
         },
         {
@@ -27815,7 +27859,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1233
+            "line": 1239
           }
         },
         {
@@ -27841,7 +27885,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1219
+            "line": 1225
           }
         },
         {
@@ -27872,7 +27916,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 980
+            "line": 986
           }
         },
         {
@@ -27903,7 +27947,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 987
+            "line": 993
           }
         },
         {
@@ -27931,7 +27975,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 994
+            "line": 1000
           }
         },
         {
@@ -27968,7 +28012,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 849
+            "line": 855
           }
         },
         {
@@ -28002,7 +28046,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 862
+            "line": 868
           }
         },
         {
@@ -28039,7 +28083,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 875
+            "line": 881
           }
         },
         {
@@ -28060,7 +28104,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 891
+            "line": 897
           }
         },
         {
@@ -28094,7 +28138,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 587
+            "line": 593
           }
         },
         {
@@ -28128,7 +28172,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1038
+            "line": 1044
           }
         },
         {
@@ -28165,7 +28209,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1081
+            "line": 1087
           }
         },
         {
@@ -28202,7 +28246,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1088
+            "line": 1094
           }
         },
         {
@@ -28239,7 +28283,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1095
+            "line": 1101
           }
         },
         {
@@ -28273,7 +28317,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 546
+            "line": 552
           }
         },
         {
@@ -28301,7 +28345,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 499
+            "line": 505
           }
         },
         {
@@ -28326,7 +28370,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 476
+            "line": 482
           }
         },
         {
@@ -28351,7 +28395,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 462
+            "line": 468
           }
         },
         {
@@ -28394,7 +28438,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 660
+            "line": 666
           }
         },
         {
@@ -28442,12 +28486,12 @@
             {
               "kind": "example",
               "code": "fin := import(\"fin\")\nfin.irr([-1000, 300, 400, 500], 10, \"half_even\")                         // => 0.0889633947d",
-              "line": 783
+              "line": 789
             }
           ],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 787
+            "line": 793
           }
         },
         {
@@ -28472,7 +28516,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1280
+            "line": 1286
           }
         },
         {
@@ -28497,7 +28541,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1271
+            "line": 1277
           }
         },
         {
@@ -28522,7 +28566,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1262
+            "line": 1268
           }
         },
         {
@@ -28547,7 +28591,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1253
+            "line": 1259
           }
         },
         {
@@ -28572,7 +28616,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 936
+            "line": 942
           }
         },
         {
@@ -28609,7 +28653,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 802
+            "line": 808
           }
         },
         {
@@ -28649,7 +28693,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 512
+            "line": 518
           }
         },
         {
@@ -28684,12 +28728,12 @@
             {
               "kind": "example",
               "code": "fin := import(\"fin\")\nfin.nominal_to_effective(0.12d, 12, 10, \"half_even\")                     // => 0.1268250301d",
-              "line": 529
+              "line": 535
             }
           ],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 533
+            "line": 539
           }
         },
         {
@@ -28723,17 +28767,17 @@
           "doc": [
             {
               "kind": "text",
-              "markdown": "`cf` is an array of `decimal|int`, one per period.\n"
+              "markdown": "`cf` is an array of `decimal`, `int` or decimal text, one per period.\n"
             },
             {
               "kind": "example",
               "code": "fin := import(\"fin\")\nfin.npv(0.1d, [-1000, 300, 400, 500], 8, \"half_even\")                    // => -21.03681443d",
-              "line": 765
+              "line": 771
             }
           ],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 769
+            "line": 775
           }
         },
         {
@@ -28776,7 +28820,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 629
+            "line": 635
           }
         },
         {
@@ -28801,7 +28845,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 559
+            "line": 565
           }
         },
         {
@@ -28845,12 +28889,12 @@
             {
               "kind": "example",
               "code": "fin := import(\"fin\")\nn, rest := fin.periods(0.005d, -500, 25000, 0, \"arrears\", 6, \"half_even\")   // => [57, 0.679593d]",
-              "line": 674
+              "line": 680
             }
           ],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 678
+            "line": 684
           }
         },
         {
@@ -28894,12 +28938,12 @@
             {
               "kind": "example",
               "code": "fin := import(\"fin\")\nfin.present_value(0.005d, 60, -483.32d, 0, \"arrears\", 2, \"half_even\")   // => 25000.00d",
-              "line": 643
+              "line": 649
             }
           ],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 647
+            "line": 653
           }
         },
         {
@@ -28945,7 +28989,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 752
+            "line": 758
           }
         },
         {
@@ -29017,12 +29061,12 @@
             {
               "kind": "example",
               "code": "fin := import(\"fin\")\nfin.rate(60, -483.32d, 25000, 0, \"arrears\", 10, \"half_even\")             // => 0.0049999973d\nfin.rate(60, -483.32d, 25000, 0, \"arrears\", {hi: 1}, 10, \"half_even\")    // a narrower bracket, same answer",
-              "line": 699
+              "line": 705
             }
           ],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 704
+            "line": 710
           }
         },
         {
@@ -29074,7 +29118,7 @@
           ],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1342
+            "line": 1352
           }
         },
         {
@@ -29112,12 +29156,12 @@
             {
               "kind": "example",
               "code": "fin := import(\"fin\")\nfin.straight_line(10000, 1000, 9, 2, \"half_even\")                        // => 1000.00d — a year",
-              "line": 819
+              "line": 825
             }
           ],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 823
+            "line": 829
           }
         },
         {
@@ -29157,7 +29201,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 836
+            "line": 842
           }
         },
         {
@@ -29198,7 +29242,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1208
+            "line": 1214
           }
         },
         {
@@ -29224,7 +29268,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1194
+            "line": 1200
           }
         },
         {
@@ -29249,7 +29293,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 469
+            "line": 475
           }
         },
         {
@@ -29274,7 +29318,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 455
+            "line": 461
           }
         },
         {
@@ -29327,7 +29371,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1172
+            "line": 1178
           }
         },
         {
@@ -29364,7 +29408,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1159
+            "line": 1165
           }
         },
         {
@@ -29403,7 +29447,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 907
+            "line": 913
           }
         },
         {
@@ -29434,7 +29478,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 956
+            "line": 962
           }
         },
         {
@@ -29465,7 +29509,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 964
+            "line": 970
           }
         }
       ],
@@ -30709,17 +30753,26 @@
         },
         {
           "kind": "text",
-          "markdown": "\nThe constants are the numeric constants [`pi`](kavun:module/math/pi), [`e`](kavun:module/math/e), [`phi`](kavun:module/math/phi), their square roots and the\nlogarithms [`ln2`](kavun:module/math/ln2), [`log2e`](kavun:module/math/log2e), [`ln10`](kavun:module/math/ln10), [`log10e`](kavun:module/math/log10e); the float bounds\n[`max_float64`](kavun:module/math/max_float64), [`smallest_nonzero_float64`](kavun:module/math/smallest_nonzero_float64) and their 32-bit pair; and\nthe integer bounds, [`max_int64`](kavun:module/math/max_int64) / [`min_int64`](kavun:module/math/min_int64) down to the 8-bit pair.\n\n**Failures.** A non-numeric argument raises kind `invalid_argument_type`; a wrong count, `wrong_num_arguments`. A\nresult that would be NaN or ±Inf raises `invalid_value` naming the function — whatever the cause, an argument\noutside the domain, an overflow or a NaN/±Inf argument — exactly as the [`float`](kavun:type/float) members and\noperators do; there is no trailing default. An underflow to zero is a valid result, and so is a finite result from\na ±Inf argument (`math.atan(math.inf(1))` is π/2). [`nan()`](kavun:module/math/nan) and\n[`inf(sign)`](kavun:module/math/inf) construct the sentinels on purpose and answer them.\n"
+          "markdown": "\nThe constants are the numeric constants [`pi`](kavun:module/math/pi), [`e`](kavun:module/math/e), [`phi`](kavun:module/math/phi), their square roots and the\nlogarithms [`ln2`](kavun:module/math/ln2), [`log2e`](kavun:module/math/log2e), [`ln10`](kavun:module/math/ln10), [`log10e`](kavun:module/math/log10e); the float bounds\n[`max_float64`](kavun:module/math/max_float64), [`smallest_nonzero_float64`](kavun:module/math/smallest_nonzero_float64) and their 32-bit pair; and\nthe integer bounds, [`max_int64`](kavun:module/math/max_int64) / [`min_int64`](kavun:module/math/min_int64) down to the 8-bit pair.\n\n**Arguments.** A `float` parameter (`x`, `frac`) takes a `float`, an `int` exactly representable as a float\n(|n| ≤ 2^53), a `byte` or float text (`\"1.5\"`); a `decimal` raises — write `x.float()`, the conversion is lossy.\nAn `int` parameter (`n`, `exp`, `sign`) takes an `int`, a whole `float` or `decimal`, or int text. See [the\nparameter decides the role](kavun:doc/stdlib#the-parameter-decides-the-role).\n"
+        },
+        {
+          "kind": "example",
+          "code": "math := import(\"math\")\nmath.sin(0)            // => 0.0\nmath.sqrt2 == math.hypot(\"1\", 1)   // => true — float text reads\nmath.sin(1.5d)         // Error: invalid_argument_type\nmath.sin(1.5d.float()) // => 0.9974949866040544\nmath.sin(1 << 60)      // Error: invalid_value\nmath.pow10(2.0)        // => 100.0\nmath.pow10(2.5)        // Error: invalid_value",
+          "line": 39
+        },
+        {
+          "kind": "text",
+          "markdown": "\n**Failures.** An argument the parameter does not read raises kind `invalid_argument_type`; an inexact one\n(`math.pow10(2.5)`, an `int` past 2^53 for a `float`, text that reads as NaN or ±Inf) raises `invalid_value`; a\nwrong count, `wrong_num_arguments`. A\nresult that would be NaN or ±Inf raises `invalid_value` naming the function — whatever the cause, an argument\noutside the domain, an overflow or a NaN/±Inf argument — exactly as the [`float`](kavun:type/float) members and\noperators do; there is no trailing default. An underflow to zero is a valid result, and so is a finite result from\na ±Inf argument (`math.atan(math.inf(1))` is π/2). [`nan()`](kavun:module/math/nan) and\n[`inf(sign)`](kavun:module/math/inf) construct the sentinels on purpose and answer them.\n"
         },
         {
           "kind": "example",
           "code": "math := import(\"math\")\nmath.acos(2.0)        // Error: invalid_value\nmath.atanh(1.0)       // Error: invalid_value\nmath.exp2(2000.0)     // Error: invalid_value\nmath.sin(math.inf(1)) // Error: invalid_value\nmath.exp2(-2000.0)    // => 0.0\nmath.inf(1).is_inf()  // => true",
-          "line": 41
+          "line": 59
         }
       ],
       "pos": {
         "file": "stdlib/math/math.go",
-        "line": 50
+        "line": 68
       },
       "functions": [
         {
@@ -30749,12 +30802,12 @@
             {
               "kind": "example",
               "code": "math := import(\"math\")\nmath.acos(1.0)    // => 0.0\nmath.acos(2.0)    // Error: invalid_value",
-              "line": 310
+              "line": 328
             }
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 315
+            "line": 333
           }
         },
         {
@@ -30784,7 +30837,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 328
+            "line": 346
           }
         },
         {
@@ -30814,7 +30867,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 341
+            "line": 359
           }
         },
         {
@@ -30844,7 +30897,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 354
+            "line": 372
           }
         },
         {
@@ -30874,7 +30927,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 367
+            "line": 385
           }
         },
         {
@@ -30907,7 +30960,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 627
+            "line": 645
           }
         },
         {
@@ -30937,7 +30990,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 380
+            "line": 398
           }
         },
         {
@@ -30967,7 +31020,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 393
+            "line": 411
           }
         },
         {
@@ -30997,7 +31050,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 406
+            "line": 424
           }
         },
         {
@@ -31027,7 +31080,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 419
+            "line": 437
           }
         },
         {
@@ -31060,7 +31113,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 644
+            "line": 662
           }
         },
         {
@@ -31090,7 +31143,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 432
+            "line": 450
           }
         },
         {
@@ -31120,7 +31173,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 445
+            "line": 463
           }
         },
         {
@@ -31150,7 +31203,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 458
+            "line": 476
           }
         },
         {
@@ -31180,7 +31233,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 471
+            "line": 489
           }
         },
         {
@@ -31210,7 +31263,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 484
+            "line": 502
           }
         },
         {
@@ -31243,7 +31296,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 661
+            "line": 679
           }
         },
         {
@@ -31273,12 +31326,12 @@
             {
               "kind": "example",
               "code": "math := import(\"math\")\nmath.ilogb(8.0)    // => 3\nmath.ilogb(0.0)    // Error: invalid_value",
-              "line": 259
+              "line": 277
             }
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 264
+            "line": 282
           }
         },
         {
@@ -31308,7 +31361,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 296
+            "line": 314
           }
         },
         {
@@ -31338,7 +31391,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 497
+            "line": 515
           }
         },
         {
@@ -31368,7 +31421,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 510
+            "line": 528
           }
         },
         {
@@ -31401,12 +31454,12 @@
             {
               "kind": "example",
               "code": "math := import(\"math\")\nmath.jn(0, 0.0)         // => 1.0\nmath.jn(-(1 << 17), 1.0) // Error: invalid_value",
-              "line": 236
+              "line": 254
             }
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 241
+            "line": 259
           }
         },
         {
@@ -31439,7 +31492,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 181
+            "line": 199
           }
         },
         {
@@ -31469,7 +31522,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 523
+            "line": 541
           }
         },
         {
@@ -31499,7 +31552,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 536
+            "line": 554
           }
         },
         {
@@ -31525,7 +31578,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 713
+            "line": 731
           }
         },
         {
@@ -31558,7 +31611,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 678
+            "line": 696
           }
         },
         {
@@ -31588,7 +31641,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 282
+            "line": 300
           }
         },
         {
@@ -31621,7 +31674,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 695
+            "line": 713
           }
         },
         {
@@ -31651,7 +31704,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 549
+            "line": 567
           }
         },
         {
@@ -31681,7 +31734,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 562
+            "line": 580
           }
         },
         {
@@ -31711,7 +31764,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 575
+            "line": 593
           }
         },
         {
@@ -31741,7 +31794,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 588
+            "line": 606
           }
         },
         {
@@ -31771,7 +31824,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 601
+            "line": 619
           }
         },
         {
@@ -31801,7 +31854,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 614
+            "line": 632
           }
         },
         {
@@ -31834,12 +31887,12 @@
             {
               "kind": "example",
               "code": "math := import(\"math\")\nmath.yn(1 << 17, 1.0)   // Error: invalid_value",
-              "line": 214
+              "line": 232
             }
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 218
+            "line": 236
           }
         }
       ],
@@ -31851,7 +31904,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 59
+            "line": 77
           }
         },
         {
@@ -31861,7 +31914,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 99
+            "line": 117
           }
         },
         {
@@ -31871,7 +31924,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 89
+            "line": 107
           }
         },
         {
@@ -31881,7 +31934,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 104
+            "line": 122
           }
         },
         {
@@ -31891,7 +31944,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 94
+            "line": 112
           }
         },
         {
@@ -31901,7 +31954,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 159
+            "line": 177
           }
         },
         {
@@ -31911,7 +31964,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 169
+            "line": 187
           }
         },
         {
@@ -31921,7 +31974,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 109
+            "line": 127
           }
         },
         {
@@ -31931,7 +31984,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 129
+            "line": 147
           }
         },
         {
@@ -31941,7 +31994,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 139
+            "line": 157
           }
         },
         {
@@ -31951,7 +32004,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 149
+            "line": 167
           }
         },
         {
@@ -31961,7 +32014,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 119
+            "line": 137
           }
         },
         {
@@ -31971,7 +32024,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 114
+            "line": 132
           }
         },
         {
@@ -31981,7 +32034,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 134
+            "line": 152
           }
         },
         {
@@ -31991,7 +32044,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 144
+            "line": 162
           }
         },
         {
@@ -32001,7 +32054,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 154
+            "line": 172
           }
         },
         {
@@ -32011,7 +32064,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 124
+            "line": 142
           }
         },
         {
@@ -32021,7 +32074,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 64
+            "line": 82
           }
         },
         {
@@ -32031,7 +32084,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 54
+            "line": 72
           }
         },
         {
@@ -32041,7 +32094,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 164
+            "line": 182
           }
         },
         {
@@ -32051,7 +32104,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 174
+            "line": 192
           }
         },
         {
@@ -32061,7 +32114,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 69
+            "line": 87
           }
         },
         {
@@ -32071,7 +32124,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 74
+            "line": 92
           }
         },
         {
@@ -32081,7 +32134,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 84
+            "line": 102
           }
         },
         {
@@ -32091,7 +32144,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 79
+            "line": 97
           }
         }
       ]
@@ -32987,7 +33040,7 @@
         {
           "kind": "example",
           "code": "rand := import(\"rand\")\ng := rand.generator(1)\ng.draw_int(1, 7)            // a die roll, [1, 7) — the same on every run with seed 1\ng.draw_float()              // [0, 1)\n[1, 2, 3, 4, 5].shuffle(g)  // a new array, shuffled with g's draws\nos := import(\"os\")          // os needs a grant\nd := os.rand_generator()    // the same type, unpredictable",
-          "line": 17
+          "line": 16
         },
         {
           "kind": "text",
@@ -32996,7 +33049,7 @@
       ],
       "pos": {
         "file": "stdlib/rand/rand.go",
-        "line": 32
+        "line": 31
       },
       "functions": [
         {
@@ -33026,7 +33079,7 @@
           ],
           "pos": {
             "file": "stdlib/rand/rand.go",
-            "line": 49
+            "line": 48
           }
         }
       ],

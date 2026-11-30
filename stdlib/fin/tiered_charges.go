@@ -78,7 +78,7 @@ func tieredChargesFrom(ctx string, args []core.Value) (core.Value, error) {
 		}
 		var f [3]dec128.Dec128
 		for i, k := range []string{"from", "rate", "fixed"} {
-			if f[i], err = core.DecimalOperandArg(ctx, at+"."+k, m[k]); err != nil {
+			if f[i], err = core.DecimalArg(ctx, at+"."+k, m[k]); err != nil {
 				return err
 			}
 		}
@@ -88,11 +88,11 @@ func tieredChargesFrom(ctx string, args []core.Value) (core.Value, error) {
 	if err != nil {
 		return core.Undefined, err
 	}
-	minimum, err := core.DecimalOperandArg(ctx, "min", args[1])
+	minimum, err := core.DecimalArg(ctx, "min", args[1])
 	if err != nil {
 		return core.Undefined, err
 	}
-	maximum, err := core.DecimalOperandArg(ctx, "max", args[2])
+	maximum, err := core.DecimalArg(ctx, "max", args[2])
 	if err != nil {
 		return core.Undefined, err
 	}

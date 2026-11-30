@@ -8,7 +8,6 @@ import (
 
 	"github.com/jokruger/kavun/core"
 	"github.com/jokruger/kavun/core/member"
-	"github.com/jokruger/kavun/core/value"
 	"github.com/jokruger/kavun/errs"
 	"github.com/jokruger/kavun/internal/seq"
 )
@@ -78,12 +77,9 @@ func generatorCopy(_ core.VM, v core.Value, id member.ID, args []core.Value) (co
 	return newValue(&Generator{src: pcg, pcg: pcg}), nil
 }
 
-// intArg reads an int bound of a draw.
+// intArg reads an int bound of a draw: an int parameter (core.IntArg).
 func intArg(id member.ID, pos string, a core.Value) (int64, error) {
-	if a.Type != value.Int {
-		return 0, errs.NewInvalidArgumentTypeError(generatorContext(id), pos, "int", a.TypeName())
-	}
-	return int64(a.Data), nil
+	return core.IntArg(generatorContext(id), pos, a)
 }
 
 // Draw an int in [0, 2^63), [0, hi) or [lo, hi); an empty range raises `invalid_value`.
@@ -114,16 +110,11 @@ func generatorDrawInt(_ core.VM, v core.Value, id member.ID, args []core.Value) 
 	}
 }
 
-// floatArg reads a finite float (or int) bound of a draw.
+// floatArg reads a finite bound of a draw: a float parameter (core.FloatArg) that is not NaN or ±Inf.
 func floatArg(id member.ID, pos string, a core.Value) (float64, error) {
-	var f float64
-	switch a.Type {
-	case value.Float:
-		f = math.Float64frombits(a.Data)
-	case value.Int:
-		f = float64(int64(a.Data))
-	default:
-		return 0, errs.NewInvalidArgumentTypeError(generatorContext(id), pos, "float or int", a.TypeName())
+	f, err := core.FloatArg(generatorContext(id), pos, a)
+	if err != nil {
+		return 0, err
 	}
 	if math.IsNaN(f) || math.IsInf(f, 0) {
 		return 0, errs.NewInvalidValueError(fmt.Sprintf("(%s) bound %v is not finite", generatorContext(id), f))

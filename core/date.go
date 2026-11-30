@@ -495,10 +495,10 @@ func DateFromComponents(m map[string]Value) (civil.Date, error) {
 		if !ok {
 			return int(dflt), nil
 		}
-		if v.Type != value.Int {
-			return 0, errs.NewInvalidArgumentTypeError("date", key, "int", v.TypeName())
+		n, err := IntArg("date", key, v)
+		if err != nil {
+			return 0, err
 		}
-		n := int64(v.Data)
 		if n < -1<<31 || n > 1<<31-1 {
 			return 0, errs.NewInvalidValueError(fmt.Sprintf("(date) %s %d out of range", key, n))
 		}

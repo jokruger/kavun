@@ -106,7 +106,7 @@ func tieredChargesBounds(_ core.VM, v core.Value, id member.ID, args []core.Valu
 func tieredChargesBand(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	name := id.String()
 	t := TieredChargesOf(v)
-	amount, err := core.DecimalOperandArg(name, "amount", args[0])
+	amount, err := core.DecimalArg(name, "amount", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}

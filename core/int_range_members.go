@@ -4,7 +4,6 @@ import (
 	"github.com/jokruger/kavun/core/member"
 	"github.com/jokruger/kavun/core/token/tokens"
 	"github.com/jokruger/kavun/core/value"
-	"github.com/jokruger/kavun/errs"
 	"github.com/jokruger/kavun/internal/seq"
 	"github.com/jokruger/kavun/internal/text"
 )
@@ -687,17 +686,9 @@ func intRangeSlice(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 		return Undefined, err
 	}
 	o := (*IntRange)(v.Ptr)
-	si, ok := int64(0), true
-	if s.Type != value.Undefined {
-		if si, ok = s.AsInt(); !ok {
-			return Undefined, errs.NewInvalidIndexTypeError(name, "int", s.TypeName())
-		}
-	}
-	ei := int64(0)
-	if e.Type != value.Undefined {
-		if ei, ok = e.AsInt(); !ok {
-			return Undefined, errs.NewInvalidIndexTypeError(name, "int", e.TypeName())
-		}
+	si, ei, err := readSliceBounds(name, s, e)
+	if err != nil {
+		return Undefined, err
 	}
 	si, ei = seq.NormalizeSliceBounds(si, s.Type != value.Undefined, ei, e.Type != value.Undefined, o.Len())
 	return intRangeSub(o, si, ei-si), nil
@@ -718,12 +709,9 @@ func intRangeSlice(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 func intRangeChunk(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	// array of ranges: the outer array holds no int elements, so nothing materialises
-	size, ok := args[0].AsInt()
-	if !ok {
-		return Undefined, errs.NewInvalidArgumentTypeError(name, "first", "int", args[0].TypeName())
-	}
-	if size < 1 {
-		return Undefined, errs.NewInvalidValueError("chunk size must be positive")
+	size, err := readChunkSize(name, args)
+	if err != nil {
+		return Undefined, err
 	}
 	o := (*IntRange)(v.Ptr)
 	n := o.Len()

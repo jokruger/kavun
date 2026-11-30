@@ -154,12 +154,12 @@ func stringASCIIFastPath(_ Value, s string) bool {
 // | --- | --- |
 // | `+` | concatenation of text content |
 // | `-` | remove every occurrence of the run (leftmost, non-overlapping), read as symbols as `remove` reads it — the octets of an escape never match inside a symbol; acceptance equals `+`'s |
-// | `*` | exactly `repeat(n)`: the right operand is a **count**, not text. No reflected direction — `n * s` raises |
+// | `*` | `repeat(n)`: the right operand is a **count**, not text — the count is read exactly as `repeat` reads it (an `int`, a `byte`, a whole `float`/`decimal`, int text; a fractional or negative count raises `invalid_value`), any other operand type, or text that does not read as an int, raises `invalid_binary_operator`. No reflected direction — `n * s` raises |
 // | `==` `!=` | content equality; `string` and `runes` with the same text are equal |
 // | `<` `<=` `>` `>=` | lexicographic by symbol |
 // | `x in s` | membership — runs `contains`' value readings |
-// | `s[i]` | the symbol at `i`, as a `rune` |
-// | `s[i:j]` | symbol-boundary slice, a `string` |
+// | `s[i]` | the symbol at `i`, as a `rune`; `i` is an int position, read as an int parameter reads it (`int`, `byte`, whole `float`/`decimal`, int text; a fractional number raises `invalid_value`, another type `invalid_index_type`) |
+// | `s[i:j]` | symbol-boundary slice, a `string`; each bound (and a step) is an int position like `i`, so `s[i:j]` reads them as `s.slice(i, j)` does |
 //
 // Both operands must carry **text content**. The **receiver (left operand) decides the result type**; a scalar
 // on the left takes the sequence's type:
@@ -188,6 +188,8 @@ func stringASCIIFastPath(_ Value, s string) bool {
 //
 // "-" * 20             // => "--------------------" — the count form of repeat
 // "ab" * 2.0           // => "abab" — a whole-valued count converts; 1.5 raises
+// "ab" * "2"           // => "abab" — int text is a count, as "ab".repeat("2") reads it
+// "ab" * 2.5           // Error: invalid_value
 // 2 * "ab"             // Error: invalid_binary_operator: int * string   (no reflected direction)
 // ```
 //
@@ -222,7 +224,7 @@ func stringASCIIFastPath(_ Value, s string) bool {
 // | `byte` | its octet, as `bytes([b])` — one symbol in ASCII, its [escape](#undecodable-octets) above |
 // | `int` (members only) | one symbol iff a valid code point; **operators never take `int`** |
 // | `bool` / `float` / `decimal` | raise — a number as text is ambiguous (`65` could be `"65"` or `'A'`) |
-// | `int` (`*` only) | a repeat **count** — `s * n` is exactly `s.repeat(n)`; there is no reflected `n * s` |
+// | `int` / `byte` / whole `float` or `decimal` / int text (`*` only) | a repeat **count**, read as `s.repeat(n)` reads it, with its results and its `invalid_value` for a bad count (text that does not read as an int raises `invalid_binary_operator`); there is no reflected `n * s` |
 // | `array` / `range` / `dict` / callables / `undefined` | raise — the text family is closed. One exception is not `string`'s doing: `"ab" + [1, 2]` → `["ab", 1, 2]`, because a left operand that declines hands `+` to the array, which prepends it as one element (see [array](kavun:type/array)) |
 //
 // The match members (`contains`, `count`, `index`, `index_last`, `keep`, `remove`, `any`, `all`, `split`, …)
@@ -501,7 +503,7 @@ func stringTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (V
 	// number is that sequence n times over. There is no reflected direction: `seq * n` reads as "apply n to
 	// the sequence", `n * seq` has no such reading
 	if op == tokens.Mul {
-		n, isCount, err := SeqRepeatOperand(other)
+		n, isCount, err := SeqRepeatOperand(v, other)
 		if err != nil {
 			return Undefined, err
 		}
@@ -551,15 +553,15 @@ func stringTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (V
 
 // PURE by contract
 func stringTypeAccessIndex(v Value, index Value) (Value, error) {
-	i, ok := index.AsInt()
-	if !ok {
-		return Undefined, errs.NewInvalidIndexTypeError("index access", "int", index.TypeName())
+	written, err := indexArg("index access", "index", index)
+	if err != nil {
+		return Undefined, err
 	}
 	s := *(*string)(v.Ptr)
 	rl := int64(v.Data)
-	i, ok = seq.NormalizeIndex(i, rl)
+	i, ok := seq.NormalizeIndex(written, rl)
 	if !ok {
-		return Undefined, errs.NewIndexOutOfBoundsError("index access", int(i), int(rl))
+		return Undefined, errs.NewIndexOutOfBoundsError("index access", int(written), int(rl))
 	}
 	// s[i] is the i-th SYMBOL and yields a rune — never a byte. An undecodable octet is one
 	// symbol, its escape, exactly as iteration and .array() answer it
@@ -575,7 +577,7 @@ func stringTypeAccessIndex(v Value, index Value) (Value, error) {
 		j++
 		k += w
 	}
-	return Undefined, errs.NewIndexOutOfBoundsError("index access", int(i), int(rl))
+	return Undefined, errs.NewIndexOutOfBoundsError("index access", int(written), int(rl))
 }
 
 // PURE: constructs a fresh iterator. Iterator advancement is a separate hook. See docs/purity.md.
@@ -650,25 +652,12 @@ func stringTypeContains(v Value, e Value) (bool, error) {
 
 // PURE by contract
 func stringTypeSlice(v Value, s Value, e Value) (Value, error) {
-	var si int64
-	var ei int64
-	var ok bool
-
 	str := *(*string)(v.Ptr)
 	l := int64(v.Data) // symbol count, not byte count
 
-	if s.Type != value.Undefined {
-		si, ok = s.AsInt()
-		if !ok {
-			return Undefined, errs.NewInvalidIndexTypeError("slice", "int", s.TypeName())
-		}
-	}
-
-	if e.Type != value.Undefined {
-		ei, ok = e.AsInt()
-		if !ok {
-			return Undefined, errs.NewInvalidIndexTypeError("slice", "int", e.TypeName())
-		}
+	si, ei, err := readSliceBounds("slice", s, e)
+	if err != nil {
+		return Undefined, err
 	}
 
 	si, ei = seq.NormalizeSliceBounds(si, s.Type != value.Undefined, ei, e.Type != value.Undefined, l)
@@ -680,31 +669,16 @@ func stringTypeSlice(v Value, s Value, e Value) (Value, error) {
 
 // PURE by contract
 func stringTypeSliceStep(v Value, s Value, e Value, stepVal Value) (Value, error) {
-	var si, ei int64
-	var ok bool
-
 	str := *(*string)(v.Ptr)
 	l := int64(v.Data) // symbol count, not byte count
 
-	step, ok := stepVal.AsInt()
-	if !ok {
-		return Undefined, errs.NewInvalidIndexTypeError("slice step", "int", stepVal.TypeName())
+	step, err := readSliceStep(stepVal)
+	if err != nil {
+		return Undefined, err
 	}
-	if step == 0 {
-		return Undefined, errs.NewSliceStepZeroError()
-	}
-
-	if s.Type != value.Undefined {
-		si, ok = s.AsInt()
-		if !ok {
-			return Undefined, errs.NewInvalidIndexTypeError("slice", "int", s.TypeName())
-		}
-	}
-	if e.Type != value.Undefined {
-		ei, ok = e.AsInt()
-		if !ok {
-			return Undefined, errs.NewInvalidIndexTypeError("slice", "int", e.TypeName())
-		}
+	si, ei, err := readSliceBounds("slice", s, e)
+	if err != nil {
+		return Undefined, err
 	}
 
 	start, end := seq.NormalizeSliceBoundsStep(si, s.Type != value.Undefined, ei, e.Type != value.Undefined, step, l)

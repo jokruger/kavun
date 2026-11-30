@@ -5,7 +5,6 @@ import (
 
 	"github.com/jokruger/fin128/civil"
 	"github.com/jokruger/kavun/core/member"
-	"github.com/jokruger/kavun/core/value"
 	"github.com/jokruger/kavun/errs"
 	"github.com/jokruger/kavun/internal/text"
 )
@@ -335,13 +334,23 @@ func dateDaysInMonth(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	// arithmetic
 }
 
-// Move by `n` days, exactly `d + n`; see [`add_months`](#add_months).
+// Move by `n` days; for an int `n` the result is the same as `d + n`.
+//
+// `n` is an int parameter, so it also takes what an int parameter reads (`2.0`, `"2"`); the operator `d + n` stays
+// numeric and takes an `int` only. See [`add_months`](#add_months) for month and year steps.
+//
+// ```go
+// d"2026-01-30".add_days(3)     // => date("2026-02-02")
+// d"2026-01-30".add_days("3")   // => date("2026-02-02")
+// d"2026-01-30" + 3            // => date("2026-02-02")
+// d"2026-01-30" + "3"          // Error: invalid_binary_operator
+// ```
 //
 //kavun:member add_days pure (n) -> date
 func dateAddDays(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	d := DateOf(v)
-	n, err := parseIntArg(name, "first", args[0])
+	n, err := IntArg(name, "first", args[0])
 	if err != nil {
 		return Undefined, err
 	}
@@ -350,8 +359,8 @@ func dateAddDays(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Move by `n` calendar months with the end-of-month `rule`.
 //
-// `add_days(n)` is `d + n`. Month and year steps take a **required** end-of-month rule, which only matters when
-// the start is a month end:
+// `add_days(n)` gives the result of `d + n`. Month and year steps take a **required** end-of-month rule, which
+// only matters when the start is a month end:
 //
 // | rule | meaning |
 // | --- | --- |
@@ -371,7 +380,7 @@ func dateAddDays(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 func dateAddMonths(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	d := DateOf(v)
-	n, err := parseIntArg(name, "first", args[0])
+	n, err := IntArg(name, "first", args[0])
 	if err != nil {
 		return Undefined, err
 	}
@@ -395,7 +404,7 @@ func dateAddMonths(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 func dateAddYears(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	d := DateOf(v)
-	n, err := parseIntArg(name, "first", args[0])
+	n, err := IntArg(name, "first", args[0])
 	if err != nil {
 		return Undefined, err
 	}
@@ -426,20 +435,30 @@ func dateAddYears(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // m, days := d"2026-07-20".months_since(d"2026-01-31", "clamp")   // destructures positionally
 // ```
 //
+// `other` is a date parameter: a `date`, date text (`YYYY-MM-DD`) or an `int` of epoch days. A `time` raises — its
+// date depends on the zone, so write `t.date()` or `t.date_in(zone)`:
+//
+// ```go
+// d"2026-05-31".months_since("2026-01-31", "clamp")                  // => [4, 0]
+// d"2026-05-31".months_since(d"2026-01-31".int(), "clamp")           // => [4, 0] — epoch days
+// d"2026-05-31".months_since(time("2026-01-31T00:00:00Z"), "clamp")  // Error: invalid_argument_type
+// ```
+//
 //kavun:member months_since pure (other, rule) -> [months, days]
 func dateMonthsSince(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	d := DateOf(v)
 	// [months, days]: whole months from other to d, and the days left over, so that
 	// other.add_months(months, rule) + days == d
-	if args[0].Type != value.Date {
-		return Undefined, errs.NewInvalidArgumentTypeError(name, "first", "date", args[0].TypeName())
+	other, err := DateArg(name, "first", args[0])
+	if err != nil {
+		return Undefined, err
 	}
 	rule, err := EOMRuleArg(name, "second", args[1])
 	if err != nil {
 		return Undefined, err
 	}
-	months, days, ok := d.MonthsSince(DateOf(args[0]), rule)
+	months, days, ok := d.MonthsSince(other, rule)
 	if !ok {
 		return Undefined, errs.NewInvalidValueError(fmt.Sprintf("(%s) result out of range", name))
 	}

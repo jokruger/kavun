@@ -104,9 +104,15 @@ question — "what exactly does `bytes.keep("ab")` do?" — should be answerable
   `format([spec])` is `return FormatWithSpec(v, id, args)` on every type (`core.FormatWithSpec` — exported, since
   module-owned types call it too), and `undefined`'s conversions each `return undefinedConvert(id.String(), args)`.
   A helper keeps a helper's shape (only what it needs, no `VM` it does not use), not a member's.
-- **Share leaves, not flows.** Shared helpers are small, non-generic leaves: argument parsing (`parseIntArg`,
+- **Share leaves, not flows.** Shared helpers are small, non-generic leaves: argument parsing (the parameter readers
+  `IntArg`/`FloatArg`/`DecimalArg`/`DateArg`/`TimeArg` in `core/arg_readers.go`,
   `readElemCallback`), bounds and allocation guards (`core/tools.go` for the core-bound ones, `internal/seq` for the generic ones), and error builders, so duplicated code still raises
   byte-identical messages.
+- **A parameter of a numeric, `date` or `time` role is read by its reader**, never by a raw `AsInt`/`AsFloat`/
+  `AsDecimal`/`AsDate`/`AsTime` (those are the conversions, lossy by design): `core.IntArg`, `FloatArg`,
+  `DecimalArg`, `DateArg`, `TimeArg` accept exactly the table in [stdlib.md § The parameter decides the
+  role](stdlib.md#the-parameter-decides-the-role), for members, builtins and module functions alike. Operators and
+  indexing are not parameters and keep their own readings.
 
 ### Declaring native functions: directives and `kavun-gen`
 
