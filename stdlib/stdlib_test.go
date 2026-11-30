@@ -839,6 +839,100 @@ func TestModuleConstants(t *testing.T) {
 		ARR{"rune", "rune", int64(os.PathSeparator), int64(os.PathListSeparator)})
 }
 
+// No math function answers NaN or ±Inf: such a result raises invalid_value naming the function, whatever the cause
+// (an argument outside the domain, an overflow, a NaN/±Inf argument), through core.FloatResult — the float members'
+// check. ilogb refuses the inputs math.Ilogb answers sentinel ints for. nan()/inf() construct the sentinels on
+// purpose, an underflow to zero is a valid result, and the raise is recoverable.
+func TestMathResultCheck(t *testing.T) {
+	const notANumber, infinite = "the result is not a number", "the result is infinite"
+	cases := []struct{ name, call, msg string }{
+		{"acos", `acos(2.0)`, notANumber},
+		{"acosh", `acosh(0.5)`, notANumber},
+		{"asin", `asin(2.0)`, notANumber},
+		{"asinh", `asinh(float("inf"))`, infinite},
+		{"atan", `atan(float("nan"))`, notANumber},
+		{"atanh", `atanh(1.0)`, infinite},
+		{"atanh", `atanh(2.0)`, notANumber},
+		{"atan2", `atan2(float("nan"), 1.0)`, notANumber},
+		{"cbrt", `cbrt(float("-inf"))`, infinite},
+		{"cos", `cos(float("inf"))`, notANumber},
+		{"cosh", `cosh(1000.0)`, infinite},
+		{"sin", `sin(float("inf"))`, notANumber},
+		{"sinh", `sinh(-1000.0)`, infinite},
+		{"tan", `tan(float("inf"))`, notANumber},
+		{"tanh", `tanh(float("nan"))`, notANumber},
+		{"erf", `erf(float("nan"))`, notANumber},
+		{"erfc", `erfc(float("nan"))`, notANumber},
+		{"exp2", `exp2(2000.0)`, infinite},
+		{"expm1", `expm1(1000.0)`, infinite},
+		{"gamma", `gamma(-1.0)`, notANumber},
+		{"gamma", `gamma(0.0)`, infinite},
+		{"gamma", `gamma(200.0)`, infinite},
+		{"log1p", `log1p(-2.0)`, notANumber},
+		{"log1p", `log1p(-1.0)`, infinite},
+		{"logb", `logb(0.0)`, infinite},
+		{"logb", `logb(float("nan"))`, notANumber},
+		{"j0", `j0(float("nan"))`, notANumber},
+		{"j1", `j1(float("nan"))`, notANumber},
+		{"jn", `jn(2, float("nan"))`, notANumber},
+		{"y0", `y0(0.0)`, infinite},
+		{"y0", `y0(-1.0)`, notANumber},
+		{"y1", `y1(0.0)`, infinite},
+		{"yn", `yn(2, 0.0)`, infinite},
+		{"ldexp", `ldexp(1.0, 2000)`, infinite},
+		{"pow10", `pow10(400)`, infinite},
+		{"dim", `dim(float("inf"), 1.0)`, infinite},
+		{"hypot", `hypot(1.5e308, 1.5e308)`, infinite},
+		{"next_after", `next_after(m.max_float64, float("inf"))`, infinite},
+		{"remainder", `remainder(1.0, 0.0)`, notANumber},
+		{"ilogb", `ilogb(0.0)`, infinite},
+		{"ilogb", `ilogb(float("inf"))`, infinite},
+		{"ilogb", `ilogb(float("-inf"))`, infinite},
+		{"ilogb", `ilogb(float("nan"))`, notANumber},
+	}
+	for _, tc := range cases {
+		t.Run(tc.call, func(t *testing.T) {
+			c, err := compileGranted(`m := import("math"); out = m.` + tc.call)
+			require.NoError(t, err)
+			err = c.Run(newGrantedVM())
+			require.Error(t, err)
+			var re *kavun.RuntimeError
+			require.True(t, errors.As(err, &re), "expected a RuntimeError, got %T: %v", err, err)
+			require.Equal(t, "invalid_value", re.Kind)
+			require.False(t, re.Fatal)
+			require.Equal(t, fmt.Sprintf("(math.%s) %s", tc.name, tc.msg), re.Message)
+		})
+	}
+
+	// the raise is recoverable from the script
+	expect(t, `m := import("math")
+try := func(f) result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }
+e := try(func() { return m.acos(2.0) })
+out = [is_error(e), e.kind()]`, ARR{true, "invalid_value"})
+
+	// normal results, an underflow to zero, the explicit sentinel constructors
+	expect(t, `m := import("math"); out = [m.acos(1.0), m.hypot(3, 4), m.cbrt(27), m.gamma(5.0), m.ilogb(8.0), m.ilogb(0.5), m.logb(8.0)]`,
+		ARR{0.0, 5.0, 3.0, 24.0, int64(3), int64(-1), 3.0})
+	expect(t, `m := import("math"); out = [m.exp2(-2000.0), m.ldexp(1.0, -2000), m.pow10(-400), m.atan(float("inf")) == m.pi / 2]`,
+		ARR{0.0, 0.0, 0.0, true})
+	expect(t, `m := import("math"); out = [m.nan().is_nan(), m.inf(1).is_inf(), m.inf(1) > 0, m.inf(-1).is_inf(), m.inf(-1) < 0]`,
+		ARR{true, true, true, true, true})
+
+	// jn/yn bound their order (the cost grows with |n|): the ceiling itself works, past it raises, min_int64 included
+	expect(t, `m := import("math"); out = [m.jn(65536, 1.0), m.jn(-65536, 1.0), m.yn(65536, 1e300) > -1, m.jn(0, 0.0)]`,
+		ARR{0.0, 0.0, true, 1.0})
+	for _, call := range []string{`jn(65537, 1.0)`, `jn(-65537, 1.0)`, `jn(m.min_int64, 1.0)`, `jn(m.max_int64, 1.0)`,
+		`yn(65537, 1.0)`, `yn(m.min_int64, 1.0)`, `yn(m.max_int64, 1.0)`} {
+		c, err := compileGranted(`m := import("math"); out = m.` + call)
+		require.NoError(t, err)
+		err = c.Run(newGrantedVM())
+		var re *kavun.RuntimeError
+		require.True(t, errors.As(err, &re), "%s: expected a RuntimeError, got %T: %v", call, err, err)
+		require.Equal(t, "invalid_value", re.Kind)
+		require.True(t, strings.Contains(re.Message, "order n must be between -65536 and 65536"), re.Message)
+	}
+}
+
 // io prints to the VM's stdout and reads from its stdin, never the process streams.
 func TestIO(t *testing.T) {
 	run := func(src string, stdin string) (string, *kavun.Compiled, error) {

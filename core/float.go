@@ -50,7 +50,7 @@ func FloatValue(f float64) Value {
 //
 // The rest of float math — trigonometry, `cbrt`, `hypot`, the special functions — is in the
 // [`math`](kavun:module/math)
-// module.
+// module, under the same rule: a function whose result would be NaN or ±Inf raises `invalid_value` naming it.
 //
 // ## Literals
 //
@@ -131,7 +131,8 @@ func FloatValue(f float64) Value {
 //
 // ## NaN and Inf values
 //
-// The sentinels arrive from parses and hosts, never from Kavun arithmetic:
+// The sentinels arrive from parses, from hosts and from the explicit constructors `math.nan()` / `math.inf(sign)`,
+// never from Kavun arithmetic, a float member or a `math` computation:
 //
 // ```go
 // inf = float("inf")       // +Inf ("Infinity" and case variants parse too)

@@ -21,7 +21,7 @@ A numeric operation is a `float` member exactly when [`decimal`](decimal.md) has
 
 The rest of float math — trigonometry, `cbrt`, `hypot`, the special functions — is in the
 [`math`](../modules/math.md)
-module.
+module, under the same rule: a function whose result would be NaN or ±Inf raises `invalid_value` naming it.
 
 ## Literals
 
@@ -102,7 +102,8 @@ nan + 1.0       // Error: invalid_value: invalid float arithmetic (NaN result)
 
 ## NaN and Inf values
 
-The sentinels arrive from parses and hosts, never from Kavun arithmetic:
+The sentinels arrive from parses, from hosts and from the explicit constructors `math.nan()` / `math.inf(sign)`,
+never from Kavun arithmetic, a float member or a `math` computation:
 
 ```go
 inf = float("inf")       // +Inf ("Infinity" and case variants parse too)
@@ -280,8 +281,11 @@ the ordinal scalars (`x.int().byte()`).
 
 Answer the absolute value.
 
+A NaN or ±Inf receiver raises `invalid_value`, like every computing member.
+
 ```go
 (-2.5).abs()            // => 2.5
+float("-inf").abs()     // Error: invalid_value
 ```
 
 <a id="array"></a>

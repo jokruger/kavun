@@ -26,8 +26,21 @@ logarithms [`ln2`](#ln2), [`log2e`](#log2e), [`ln10`](#ln10), [`log10e`](#log10e
 the integer bounds, [`max_int64`](#max_int64) / [`min_int64`](#min_int64) down to the 8-bit pair.
 
 **Failures.** A non-numeric argument raises kind `invalid_argument_type`; a wrong count, `wrong_num_arguments`. A
-result outside the reals is the float's own error state, answered rather than raised (`math.acos(2)` → `NaN`,
-`math.inf(1)` → `+Inf`): arithmetic on it raises, and `x.is_nan()` / `x.is_inf()` ask about it.
+result that would be NaN or ±Inf raises `invalid_value` naming the function — whatever the cause, an argument
+outside the domain, an overflow or a NaN/±Inf argument — exactly as the [`float`](../types/float.md) members and
+operators do; there is no trailing default. An underflow to zero is a valid result, and so is a finite result from
+a ±Inf argument (`math.atan(math.inf(1))` is π/2). [`nan()`](#nan) and
+[`inf(sign)`](#inf) construct the sentinels on purpose and answer them.
+
+```go
+math := import("math")
+math.acos(2.0)        // Error: invalid_value
+math.atanh(1.0)       // Error: invalid_value
+math.exp2(2000.0)     // Error: invalid_value
+math.sin(math.inf(1)) // Error: invalid_value
+math.exp2(-2000.0)    // => 0.0
+math.inf(1).is_inf()  // => true
+```
 
 ## Functions
 
@@ -73,7 +86,13 @@ result outside the reals is the float's own error state, answered rather than ra
 
 Answer the arc cosine of `x`.
 
-`x` is a `float`.
+`x` is a `float`, in `[-1, 1]`; outside it the result is not a number and raises `invalid_value`.
+
+```go
+math := import("math")
+math.acos(1.0)    // => 0.0
+math.acos(2.0)    // Error: invalid_value
+```
 
 <a id="acosh"></a>
 ### `acosh(x) -> float`
@@ -192,14 +211,21 @@ Answer `sqrt(p*p + q*q)`.
 
 Answer the binary exponent of `x`, as an `int`.
 
-`x` is a `float`.
+`x` is a `float`. Zero and ±Inf have an infinite exponent and NaN none, so each raises `invalid_value`.
+
+```go
+math := import("math")
+math.ilogb(8.0)    // => 3
+math.ilogb(0.0)    // Error: invalid_value
+```
 
 <a id="inf"></a>
 ### `inf(sign) -> float`
 
 Answer positive infinity for `sign >= 0`, negative infinity otherwise.
 
-`sign` is an `int`.
+`sign` is an `int`. It constructs the sentinel on purpose, like `float("inf")` — it is not a computation, so the
+NaN/±Inf result check does not apply.
 
 <a id="j0"></a>
 ### `j0(x) -> float`
@@ -220,7 +246,13 @@ Answer the Bessel function J1 of `x`.
 
 Answer the Bessel function Jn of `x`.
 
-`n` is an `int` and `x` is a `float`.
+`n` is an `int` in `-65536 … 65536`, outside it raises `invalid_value`; `x` is a `float`.
+
+```go
+math := import("math")
+math.jn(0, 0.0)         // => 1.0
+math.jn(-(1 << 17), 1.0) // Error: invalid_value
+```
 
 <a id="ldexp"></a>
 ### `ldexp(frac, exp) -> float`
@@ -247,6 +279,9 @@ Answer the binary exponent of `x`, as a `float`.
 ### `nan() -> float`
 
 Answer a NaN value.
+
+It constructs the sentinel on purpose, like `float("nan")` — it is not a computation, so the NaN/±Inf result check
+does not apply.
 
 <a id="next_after"></a>
 ### `next_after(x, y) -> float`
@@ -316,7 +351,12 @@ Answer the Bessel function Y1 of `x`.
 
 Answer the Bessel function Yn of `x`.
 
-`n` is an `int` and `x` is a `float`.
+`n` is an `int` in `-65536 … 65536`, outside it raises `invalid_value`; `x` is a `float`.
+
+```go
+math := import("math")
+math.yn(1 << 17, 1.0)   // Error: invalid_value
+```
 
 ## Constants
 

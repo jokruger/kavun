@@ -1,6 +1,7 @@
 package math
 
 import (
+	"fmt"
 	"math"
 
 	"github.com/jokruger/kavun/core"
@@ -30,8 +31,21 @@ import (
 // the integer bounds, [`max_int64`](#max_int64) / [`min_int64`](#min_int64) down to the 8-bit pair.
 //
 // **Failures.** A non-numeric argument raises kind `invalid_argument_type`; a wrong count, `wrong_num_arguments`. A
-// result outside the reals is the float's own error state, answered rather than raised (`math.acos(2)` → `NaN`,
-// `math.inf(1)` → `+Inf`): arithmetic on it raises, and `x.is_nan()` / `x.is_inf()` ask about it.
+// result that would be NaN or ±Inf raises `invalid_value` naming the function — whatever the cause, an argument
+// outside the domain, an overflow or a NaN/±Inf argument — exactly as the [`float`](kavun:type/float) members and
+// operators do; there is no trailing default. An underflow to zero is a valid result, and so is a finite result from
+// a ±Inf argument (`math.atan(math.inf(1))` is π/2). [`nan()`](#nan) and
+// [`inf(sign)`](#inf) construct the sentinels on purpose and answer them.
+//
+// ```go
+// math := import("math")
+// math.acos(2.0)        // Error: invalid_value
+// math.atanh(1.0)       // Error: invalid_value
+// math.exp2(2000.0)     // Error: invalid_value
+// math.sin(math.inf(1)) // Error: invalid_value
+// math.exp2(-2000.0)    // => 0.0
+// math.inf(1).is_inf()  // => true
+// ```
 //
 //kavun:module math id=value.ModuleMath pure
 
@@ -174,52 +188,89 @@ func mathLdexp(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	if !ok {
 		return core.Undefined, errs.NewInvalidArgumentTypeError("math.ldexp", "second", "int(compatible)", args[1].TypeName())
 	}
-	return core.FloatValue(math.Ldexp(f1, int(i2))), nil
+	return core.FloatResult("math.ldexp", math.Ldexp(f1, int(i2)))
+}
+
+// maxBesselOrder bounds the order n of jn/yn: their cost grows with |n|, and no call inside the VM can be interrupted.
+const maxBesselOrder = 1 << 16
+
+// besselOrder reads jn/yn's order, refusing |n| above maxBesselOrder.
+func besselOrder(name string, a core.Value) (int, error) {
+	n, ok := a.AsInt()
+	if !ok {
+		return 0, errs.NewInvalidArgumentTypeError(name, "first", "int(compatible)", a.TypeName())
+	}
+	if n < -maxBesselOrder || n > maxBesselOrder {
+		return 0, errs.NewInvalidValueError(fmt.Sprintf("(%s) order n must be between %d and %d, got %d", name, -maxBesselOrder, maxBesselOrder, n))
+	}
+	return int(n), nil
 }
 
 // Answer the Bessel function Yn of `x`.
 //
-// `n` is an `int` and `x` is a `float`.
+// `n` is an `int` in `-65536 … 65536`, outside it raises `invalid_value`; `x` is a `float`.
+//
+// ```go
+// math := import("math")
+// math.yn(1 << 17, 1.0)   // Error: invalid_value
+// ```
 //
 //kavun:fn yn slot=35 pure (n, x) -> float
 func mathYn(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	i1, ok := args[0].AsInt()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("math.yn", "first", "int(compatible)", args[0].TypeName())
+	n, err := besselOrder("math.yn", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	f2, ok := args[1].AsFloat()
 	if !ok {
 		return core.Undefined, errs.NewInvalidArgumentTypeError("math.yn", "second", "float(compatible)", args[1].TypeName())
 	}
-	return core.FloatValue(math.Yn(int(i1), f2)), nil
+	return core.FloatResult("math.yn", math.Yn(n, f2))
 }
 
 // Answer the Bessel function Jn of `x`.
 //
-// `n` is an `int` and `x` is a `float`.
+// `n` is an `int` in `-65536 … 65536`, outside it raises `invalid_value`; `x` is a `float`.
+//
+// ```go
+// math := import("math")
+// math.jn(0, 0.0)         // => 1.0
+// math.jn(-(1 << 17), 1.0) // Error: invalid_value
+// ```
 //
 //kavun:fn jn slot=32 pure (n, x) -> float
 func mathJn(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	i1, ok := args[0].AsInt()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("math.jn", "first", "int(compatible)", args[0].TypeName())
+	n, err := besselOrder("math.jn", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	f2, ok := args[1].AsFloat()
 	if !ok {
 		return core.Undefined, errs.NewInvalidArgumentTypeError("math.jn", "second", "float(compatible)", args[1].TypeName())
 	}
-	return core.FloatValue(math.Jn(int(i1), f2)), nil
+	return core.FloatResult("math.jn", math.Jn(n, f2))
 }
 
 // Answer the binary exponent of `x`, as an `int`.
 //
-// `x` is a `float`.
+// `x` is a `float`. Zero and ±Inf have an infinite exponent and NaN none, so each raises `invalid_value`.
+//
+// ```go
+// math := import("math")
+// math.ilogb(8.0)    // => 3
+// math.ilogb(0.0)    // Error: invalid_value
+// ```
 //
 //kavun:fn ilogb slot=13 pure (x) -> int
 func mathIlogb(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	f1, ok := args[0].AsFloat()
 	if !ok {
 		return core.Undefined, errs.NewInvalidArgumentTypeError("math.ilogb", "first", "float(compatible)", args[0].TypeName())
+	}
+	// math.Ilogb answers sentinel ints for 0, ±Inf and NaN; the float exponent carries the same cases as -Inf, +Inf
+	// and NaN, so the shared result check refuses them before the int is answered.
+	if _, err := core.FloatResult("math.ilogb", math.Logb(f1)); err != nil {
+		return core.Undefined, err
 	}
 	return core.IntValue(int64(math.Ilogb(f1))), nil
 }
@@ -234,12 +285,13 @@ func mathPow10(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	if !ok {
 		return core.Undefined, errs.NewInvalidArgumentTypeError("math.pow10", "first", "int(compatible)", args[0].TypeName())
 	}
-	return core.FloatValue(math.Pow10(int(i1))), nil
+	return core.FloatResult("math.pow10", math.Pow10(int(i1)))
 }
 
 // Answer positive infinity for `sign >= 0`, negative infinity otherwise.
 //
-// `sign` is an `int`.
+// `sign` is an `int`. It constructs the sentinel on purpose, like `float("inf")` — it is not a computation, so the
+// NaN/±Inf result check does not apply.
 //
 //kavun:fn inf slot=0 pure (sign) -> float
 func mathInf(vm core.VM, args []core.Value) (ret core.Value, err error) {
@@ -252,7 +304,13 @@ func mathInf(vm core.VM, args []core.Value) (ret core.Value, err error) {
 
 // Answer the arc cosine of `x`.
 //
-// `x` is a `float`.
+// `x` is a `float`, in `[-1, 1]`; outside it the result is not a number and raises `invalid_value`.
+//
+// ```go
+// math := import("math")
+// math.acos(1.0)    // => 0.0
+// math.acos(2.0)    // Error: invalid_value
+// ```
 //
 //kavun:fn acos slot=18 pure (x) -> float
 func mathAcos(vm core.VM, args []core.Value) (ret core.Value, err error) {
@@ -260,7 +318,7 @@ func mathAcos(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	if !ok {
 		return core.Undefined, errs.NewInvalidArgumentTypeError("math.acos", "first", "float(compatible)", args[0].TypeName())
 	}
-	return core.FloatValue(math.Acos(f1)), nil
+	return core.FloatResult("math.acos", math.Acos(f1))
 }
 
 // Answer the inverse hyperbolic cosine of `x`.
@@ -273,7 +331,7 @@ func mathAcosh(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	if !ok {
 		return core.Undefined, errs.NewInvalidArgumentTypeError("math.acosh", "first", "float(compatible)", args[0].TypeName())
 	}
-	return core.FloatValue(math.Acosh(f1)), nil
+	return core.FloatResult("math.acosh", math.Acosh(f1))
 }
 
 // Answer the arc sine of `x`.
@@ -286,7 +344,7 @@ func mathAsin(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	if !ok {
 		return core.Undefined, errs.NewInvalidArgumentTypeError("math.asin", "first", "float(compatible)", args[0].TypeName())
 	}
-	return core.FloatValue(math.Asin(f1)), nil
+	return core.FloatResult("math.asin", math.Asin(f1))
 }
 
 // Answer the inverse hyperbolic sine of `x`.
@@ -299,7 +357,7 @@ func mathAsinh(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	if !ok {
 		return core.Undefined, errs.NewInvalidArgumentTypeError("math.asinh", "first", "float(compatible)", args[0].TypeName())
 	}
-	return core.FloatValue(math.Asinh(f1)), nil
+	return core.FloatResult("math.asinh", math.Asinh(f1))
 }
 
 // Answer the arc tangent of `x`.
@@ -312,7 +370,7 @@ func mathAtan(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	if !ok {
 		return core.Undefined, errs.NewInvalidArgumentTypeError("math.atan", "first", "float(compatible)", args[0].TypeName())
 	}
-	return core.FloatValue(math.Atan(f1)), nil
+	return core.FloatResult("math.atan", math.Atan(f1))
 }
 
 // Answer the inverse hyperbolic tangent of `x`.
@@ -325,7 +383,7 @@ func mathAtanh(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	if !ok {
 		return core.Undefined, errs.NewInvalidArgumentTypeError("math.atanh", "first", "float(compatible)", args[0].TypeName())
 	}
-	return core.FloatValue(math.Atanh(f1)), nil
+	return core.FloatResult("math.atanh", math.Atanh(f1))
 }
 
 // Answer the cube root of `x`.
@@ -338,7 +396,7 @@ func mathCbrt(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	if !ok {
 		return core.Undefined, errs.NewInvalidArgumentTypeError("math.cbrt", "first", "float(compatible)", args[0].TypeName())
 	}
-	return core.FloatValue(math.Cbrt(f1)), nil
+	return core.FloatResult("math.cbrt", math.Cbrt(f1))
 }
 
 // Answer the cosine of `x`.
@@ -351,7 +409,7 @@ func mathCos(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	if !ok {
 		return core.Undefined, errs.NewInvalidArgumentTypeError("math.cos", "first", "float(compatible)", args[0].TypeName())
 	}
-	return core.FloatValue(math.Cos(f1)), nil
+	return core.FloatResult("math.cos", math.Cos(f1))
 }
 
 // Answer the hyperbolic cosine of `x`.
@@ -364,7 +422,7 @@ func mathCosh(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	if !ok {
 		return core.Undefined, errs.NewInvalidArgumentTypeError("math.cosh", "first", "float(compatible)", args[0].TypeName())
 	}
-	return core.FloatValue(math.Cosh(f1)), nil
+	return core.FloatResult("math.cosh", math.Cosh(f1))
 }
 
 // Answer the error function of `x`.
@@ -377,7 +435,7 @@ func mathErf(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	if !ok {
 		return core.Undefined, errs.NewInvalidArgumentTypeError("math.erf", "first", "float(compatible)", args[0].TypeName())
 	}
-	return core.FloatValue(math.Erf(f1)), nil
+	return core.FloatResult("math.erf", math.Erf(f1))
 }
 
 // Answer the complementary error function of `x`.
@@ -390,7 +448,7 @@ func mathErfc(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	if !ok {
 		return core.Undefined, errs.NewInvalidArgumentTypeError("math.erfc", "first", "float(compatible)", args[0].TypeName())
 	}
-	return core.FloatValue(math.Erfc(f1)), nil
+	return core.FloatResult("math.erfc", math.Erfc(f1))
 }
 
 // Answer 2 to the power `x`.
@@ -403,7 +461,7 @@ func mathExp2(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	if !ok {
 		return core.Undefined, errs.NewInvalidArgumentTypeError("math.exp2", "first", "float(compatible)", args[0].TypeName())
 	}
-	return core.FloatValue(math.Exp2(f1)), nil
+	return core.FloatResult("math.exp2", math.Exp2(f1))
 }
 
 // Answer `e**x - 1`, precise for small `x`.
@@ -416,7 +474,7 @@ func mathExpm1(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	if !ok {
 		return core.Undefined, errs.NewInvalidArgumentTypeError("math.expm1", "first", "float(compatible)", args[0].TypeName())
 	}
-	return core.FloatValue(math.Expm1(f1)), nil
+	return core.FloatResult("math.expm1", math.Expm1(f1))
 }
 
 // Answer the gamma function of `x`.
@@ -429,7 +487,7 @@ func mathGamma(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	if !ok {
 		return core.Undefined, errs.NewInvalidArgumentTypeError("math.gamma", "first", "float(compatible)", args[0].TypeName())
 	}
-	return core.FloatValue(math.Gamma(f1)), nil
+	return core.FloatResult("math.gamma", math.Gamma(f1))
 }
 
 // Answer the Bessel function J0 of `x`.
@@ -442,7 +500,7 @@ func mathJ0(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	if !ok {
 		return core.Undefined, errs.NewInvalidArgumentTypeError("math.j0", "first", "float(compatible)", args[0].TypeName())
 	}
-	return core.FloatValue(math.J0(f1)), nil
+	return core.FloatResult("math.j0", math.J0(f1))
 }
 
 // Answer the Bessel function J1 of `x`.
@@ -455,7 +513,7 @@ func mathJ1(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	if !ok {
 		return core.Undefined, errs.NewInvalidArgumentTypeError("math.j1", "first", "float(compatible)", args[0].TypeName())
 	}
-	return core.FloatValue(math.J1(f1)), nil
+	return core.FloatResult("math.j1", math.J1(f1))
 }
 
 // Answer `ln(1 + x)`, precise for small `x`.
@@ -468,7 +526,7 @@ func mathLog1p(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	if !ok {
 		return core.Undefined, errs.NewInvalidArgumentTypeError("math.log1p", "first", "float(compatible)", args[0].TypeName())
 	}
-	return core.FloatValue(math.Log1p(f1)), nil
+	return core.FloatResult("math.log1p", math.Log1p(f1))
 }
 
 // Answer the binary exponent of `x`, as a `float`.
@@ -481,7 +539,7 @@ func mathLogb(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	if !ok {
 		return core.Undefined, errs.NewInvalidArgumentTypeError("math.logb", "first", "float(compatible)", args[0].TypeName())
 	}
-	return core.FloatValue(math.Logb(f1)), nil
+	return core.FloatResult("math.logb", math.Logb(f1))
 }
 
 // Answer the sine of `x`.
@@ -494,7 +552,7 @@ func mathSin(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	if !ok {
 		return core.Undefined, errs.NewInvalidArgumentTypeError("math.sin", "first", "float(compatible)", args[0].TypeName())
 	}
-	return core.FloatValue(math.Sin(f1)), nil
+	return core.FloatResult("math.sin", math.Sin(f1))
 }
 
 // Answer the hyperbolic sine of `x`.
@@ -507,7 +565,7 @@ func mathSinh(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	if !ok {
 		return core.Undefined, errs.NewInvalidArgumentTypeError("math.sinh", "first", "float(compatible)", args[0].TypeName())
 	}
-	return core.FloatValue(math.Sinh(f1)), nil
+	return core.FloatResult("math.sinh", math.Sinh(f1))
 }
 
 // Answer the tangent of `x`.
@@ -520,7 +578,7 @@ func mathTan(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	if !ok {
 		return core.Undefined, errs.NewInvalidArgumentTypeError("math.tan", "first", "float(compatible)", args[0].TypeName())
 	}
-	return core.FloatValue(math.Tan(f1)), nil
+	return core.FloatResult("math.tan", math.Tan(f1))
 }
 
 // Answer the hyperbolic tangent of `x`.
@@ -533,7 +591,7 @@ func mathTanh(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	if !ok {
 		return core.Undefined, errs.NewInvalidArgumentTypeError("math.tanh", "first", "float(compatible)", args[0].TypeName())
 	}
-	return core.FloatValue(math.Tanh(f1)), nil
+	return core.FloatResult("math.tanh", math.Tanh(f1))
 }
 
 // Answer the Bessel function Y0 of `x`.
@@ -546,7 +604,7 @@ func mathY0(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	if !ok {
 		return core.Undefined, errs.NewInvalidArgumentTypeError("math.y0", "first", "float(compatible)", args[0].TypeName())
 	}
-	return core.FloatValue(math.Y0(f1)), nil
+	return core.FloatResult("math.y0", math.Y0(f1))
 }
 
 // Answer the Bessel function Y1 of `x`.
@@ -559,7 +617,7 @@ func mathY1(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	if !ok {
 		return core.Undefined, errs.NewInvalidArgumentTypeError("math.y1", "first", "float(compatible)", args[0].TypeName())
 	}
-	return core.FloatValue(math.Y1(f1)), nil
+	return core.FloatResult("math.y1", math.Y1(f1))
 }
 
 // Answer the arc tangent of `y/x`, with the quadrant from the signs of both.
@@ -576,7 +634,7 @@ func mathAtan2(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	if !ok {
 		return core.Undefined, errs.NewInvalidArgumentTypeError("math.atan2", "second", "float(compatible)", args[1].TypeName())
 	}
-	return core.FloatValue(math.Atan2(f1, f2)), nil
+	return core.FloatResult("math.atan2", math.Atan2(f1, f2))
 }
 
 // Answer the positive difference `max(x - y, 0)`.
@@ -593,7 +651,7 @@ func mathDim(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	if !ok {
 		return core.Undefined, errs.NewInvalidArgumentTypeError("math.dim", "second", "float(compatible)", args[1].TypeName())
 	}
-	return core.FloatValue(math.Dim(f1, f2)), nil
+	return core.FloatResult("math.dim", math.Dim(f1, f2))
 }
 
 // Answer `sqrt(p*p + q*q)`.
@@ -610,7 +668,7 @@ func mathHypot(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	if !ok {
 		return core.Undefined, errs.NewInvalidArgumentTypeError("math.hypot", "second", "float(compatible)", args[1].TypeName())
 	}
-	return core.FloatValue(math.Hypot(f1, f2)), nil
+	return core.FloatResult("math.hypot", math.Hypot(f1, f2))
 }
 
 // Answer the next representable float after `x` toward `y`.
@@ -627,7 +685,7 @@ func mathNextafter(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	if !ok {
 		return core.Undefined, errs.NewInvalidArgumentTypeError("math.next_after", "second", "float(compatible)", args[1].TypeName())
 	}
-	return core.FloatValue(math.Nextafter(f1, f2)), nil
+	return core.FloatResult("math.next_after", math.Nextafter(f1, f2))
 }
 
 // Answer the IEEE 754 remainder of `x / y`.
@@ -644,10 +702,13 @@ func mathRemainder(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	if !ok {
 		return core.Undefined, errs.NewInvalidArgumentTypeError("math.remainder", "second", "float(compatible)", args[1].TypeName())
 	}
-	return core.FloatValue(math.Remainder(f1, f2)), nil
+	return core.FloatResult("math.remainder", math.Remainder(f1, f2))
 }
 
 // Answer a NaN value.
+//
+// It constructs the sentinel on purpose, like `float("nan")` — it is not a computation, so the NaN/±Inf result check
+// does not apply.
 //
 //kavun:fn nan slot=1 pure () -> float
 func mathNaN(vm core.VM, args []core.Value) (ret core.Value, err error) {

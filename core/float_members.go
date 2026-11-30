@@ -243,13 +243,16 @@ func floatIsPositive(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Answer the absolute value.
 //
+// A NaN or ±Inf receiver raises `invalid_value`, like every computing member.
+//
 // ```go
 // (-2.5).abs()            // => 2.5
+// float("-inf").abs()     // Error: invalid_value
 // ```
 //
 //kavun:member abs pure () -> float
 func floatAbs(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	return FloatValue(math.Abs(math.Float64frombits(v.Data))), nil
+	return FloatResult(id.String(), math.Abs(math.Float64frombits(v.Data)))
 }
 
 // Answer the sign as an `int`: `-1`, `0` or `1`.
@@ -276,7 +279,7 @@ func floatSign(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 }
 
 // --- numeric members: the readings decimal has, on a float, in table order. No member may produce NaN or ±Inf
-// (floatResult), exactly as no float operator may. The rounding members apply decimal's contract — its seven modes,
+// (FloatResult), exactly as no float operator may. The rounding members apply decimal's contract — its seven modes,
 // through the shared roundingMode — to the float's shortest decimal text, the digits string() prints, so
 // 2.675.round(2, "half_up") is 2.68. They round the text itself (floatRoundKeep), so no magnitude is out of range.
 
@@ -300,7 +303,7 @@ func floatClamp(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	if lo > hi {
 		return Undefined, errs.NewInvalidValueError(fmt.Sprintf("(%s) lower bound %s is above upper bound %s", name, FloatValue(lo).String(), FloatValue(hi).String()))
 	}
-	return floatResult(name, math.Min(math.Max(math.Float64frombits(v.Data), lo), hi))
+	return FloatResult(name, math.Min(math.Max(math.Float64frombits(v.Data), lo), hi))
 }
 
 // Answer the square root.
@@ -313,7 +316,7 @@ func floatClamp(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 //kavun:member sqrt pure () -> float
 func floatSqrt(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
-	return floatResult(name, math.Sqrt(math.Float64frombits(v.Data)))
+	return FloatResult(name, math.Sqrt(math.Float64frombits(v.Data)))
 }
 
 // Raise the value to `exponent`.
@@ -335,7 +338,7 @@ func floatPow(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	if x == 0 && y < 0 { // the reciprocal of zero, reported as decimal reports it
 		return Undefined, errs.NewDivisionByZeroError()
 	}
-	return floatResult(name, math.Pow(x, y))
+	return FloatResult(name, math.Pow(x, y))
 }
 
 // Answer the magnitude of the receiver with the sign of `y`.
@@ -351,7 +354,7 @@ func floatCopySign(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	if err != nil {
 		return Undefined, err
 	}
-	return floatResult(name, math.Copysign(math.Float64frombits(v.Data), sign))
+	return FloatResult(name, math.Copysign(math.Float64frombits(v.Data), sign))
 }
 
 // Round to `n` fractional places with the rounding `mode`.
@@ -477,7 +480,7 @@ func floatRoundSignificant(_ VM, v Value, id member.ID, args []Value) (Value, er
 	if err != nil {
 		return Undefined, err
 	}
-	return floatResult(name, floatRoundKeep(f, mode, func(int) int64 { return digits }))
+	return FloatResult(name, floatRoundKeep(f, mode, func(int) int64 { return digits }))
 }
 
 // Round to a multiple of `m` with the rounding `mode`; see [`round`](#round).
@@ -505,7 +508,7 @@ func floatRoundToMultiple(_ VM, v Value, id member.ID, args []Value) (Value, err
 	x, mr := floatShortestRat(f), floatShortestRat(m)
 	q := ratRoundToInt(new(big.Rat).Quo(x, mr), mode)
 	r, _ := new(big.Rat).Mul(new(big.Rat).SetInt(q), mr).Float64()
-	return floatResult(name, r)
+	return FloatResult(name, r)
 }
 
 // Report whether the value has no fractional part.
@@ -529,7 +532,7 @@ func floatIsInteger(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 //kavun:member negate pure () -> float
 func floatNegate(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
-	return floatResult(name, -math.Float64frombits(v.Data))
+	return FloatResult(name, -math.Float64frombits(v.Data))
 }
 
 // Answer the next representable float above the value.
@@ -541,7 +544,7 @@ func floatNegate(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 //kavun:member next_up pure () -> float
 func floatNextUp(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
-	return floatResult(name, math.Nextafter(math.Float64frombits(v.Data), math.Inf(1)))
+	return FloatResult(name, math.Nextafter(math.Float64frombits(v.Data), math.Inf(1)))
 }
 
 // Answer the next representable float below the value; see [`next_up`](#next_up).
@@ -549,7 +552,7 @@ func floatNextUp(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 //kavun:member next_down pure () -> float
 func floatNextDown(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
-	return floatResult(name, math.Nextafter(math.Float64frombits(v.Data), math.Inf(-1)))
+	return FloatResult(name, math.Nextafter(math.Float64frombits(v.Data), math.Inf(-1)))
 }
 
 // Answer `[quotient, remainder]` of division by `y`, the quotient truncated toward zero.
@@ -573,11 +576,11 @@ func floatQuoRem(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 		return Undefined, errs.NewDivisionByZeroError()
 	}
 	r := math.Mod(x, y)
-	q, err := floatResult(name, math.Trunc((x-r)/y))
+	q, err := FloatResult(name, math.Trunc((x-r)/y))
 	if err != nil {
 		return Undefined, err
 	}
-	rv, err := floatResult(name, r)
+	rv, err := FloatResult(name, r)
 	if err != nil {
 		return Undefined, err
 	}
@@ -618,7 +621,7 @@ func floatLog2(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 func floatUnaryMath(v Value, id member.ID, args []Value, f func(float64) float64) (Value, error) {
 	name := id.String()
-	return floatResult(name, f(math.Float64frombits(v.Data)))
+	return FloatResult(name, f(math.Float64frombits(v.Data)))
 }
 
 // --- durations (helpers in tools.go): build in a unit, rounded to the nearest nanosecond
@@ -699,9 +702,10 @@ func floatWeeks(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // --- shared leaves
 
-// floatResult is every float member's result: like the operators (floatArithResult), no member may produce NaN or
-// ±Inf. The message names the member.
-func floatResult(name string, f float64) (Value, error) {
+// FloatResult is the NaN/±Inf result check shared by the computing float members and the math module (the
+// operators have floatArithResult): no computation may produce NaN or ±Inf — such a result raises invalid_value, "(name) the result is not a number" or "(name) the result is infinite". name is the member's name,
+// or the module-qualified function name ("math.acos").
+func FloatResult(name string, f float64) (Value, error) {
 	if math.IsNaN(f) {
 		return Undefined, errs.NewInvalidValueError(fmt.Sprintf("(%s) the result is not a number", name))
 	}
@@ -748,7 +752,7 @@ func floatRoundPlaces(name string, v Value, places int64, mode roundingMode) (Va
 		return Undefined, err
 	}
 	// the digit at index i of the shortest text has place value 10^(exp-i); keep those at 10^-places and above
-	return floatResult(name, floatRoundKeep(f, mode, func(exp int) int64 { return int64(exp) + places + 1 }))
+	return FloatResult(name, floatRoundKeep(f, mode, func(exp int) int64 { return int64(exp) + places + 1 }))
 }
 
 // floatRoundKeep rounds f's shortest decimal text — the digits string() prints — keeping its first keep(exp) digits,
@@ -787,7 +791,7 @@ func floatRoundKeep(f float64, mode roundingMode, keep func(exp int) int64) floa
 	if kept == "" {
 		return 0
 	}
-	r, _ := strconv.ParseFloat(kept+"e"+strconv.FormatInt(int64(exp)-k+1, 10), 64) // ±Inf on overflow: floatResult raises
+	r, _ := strconv.ParseFloat(kept+"e"+strconv.FormatInt(int64(exp)-k+1, 10), 64) // ±Inf on overflow: FloatResult raises
 	if negative {
 		r = -r
 	}

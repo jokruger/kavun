@@ -12588,7 +12588,7 @@
       "doc": [
         {
           "kind": "text",
-          "markdown": "## Overview\n\n`float` is a 64-bit IEEE 754 binary float. Kavun quarantines its error states: an arithmetic operation whose\nresult would be NaN or ±Inf **raises a catchable error** instead of letting the sentinel flow through a\ncalculation silently. The sentinel *values* themselves remain first-class: they can arrive from parses\n(`float(\"inf\")`), from the host, or from JSON, and they can be stored, compared, and sorted — only arithmetic\nrefuses them. `is_nan()` / `is_inf()` interrogate them without triggering the raise being avoided.\n\n`float` belongs to the numeric family alongside [`int`](kavun:type/int) and [`decimal`](kavun:type/decimal). Use `float` for\nmeasurements and physics-style computation where binary rounding is acceptable; use `decimal` for money and any\nresult that must be exact in base 10 (`0.1 + 0.2 == 0.3` is `false` on floats and `true` on decimals).\n\nA numeric operation is a `float` member exactly when [`decimal`](kavun:type/decimal) has it — same name, same reading\n(pinned by a parity test). Like the operators, no member produces NaN or ±Inf: such a result **raises**\n`invalid_value` naming the member.\n\nThe rest of float math — trigonometry, `cbrt`, `hypot`, the special functions — is in the\n[`math`](kavun:module/math)\nmodule.\n\n## Literals\n"
+          "markdown": "## Overview\n\n`float` is a 64-bit IEEE 754 binary float. Kavun quarantines its error states: an arithmetic operation whose\nresult would be NaN or ±Inf **raises a catchable error** instead of letting the sentinel flow through a\ncalculation silently. The sentinel *values* themselves remain first-class: they can arrive from parses\n(`float(\"inf\")`), from the host, or from JSON, and they can be stored, compared, and sorted — only arithmetic\nrefuses them. `is_nan()` / `is_inf()` interrogate them without triggering the raise being avoided.\n\n`float` belongs to the numeric family alongside [`int`](kavun:type/int) and [`decimal`](kavun:type/decimal). Use `float` for\nmeasurements and physics-style computation where binary rounding is acceptable; use `decimal` for money and any\nresult that must be exact in base 10 (`0.1 + 0.2 == 0.3` is `false` on floats and `true` on decimals).\n\nA numeric operation is a `float` member exactly when [`decimal`](kavun:type/decimal) has it — same name, same reading\n(pinned by a parity test). Like the operators, no member produces NaN or ±Inf: such a result **raises**\n`invalid_value` naming the member.\n\nThe rest of float math — trigonometry, `cbrt`, `hypot`, the special functions — is in the\n[`math`](kavun:module/math)\nmodule, under the same rule: a function whose result would be NaN or ±Inf raises `invalid_value` naming it.\n\n## Literals\n"
         },
         {
           "kind": "example",
@@ -12642,12 +12642,12 @@
         },
         {
           "kind": "text",
-          "markdown": "\n## NaN and Inf values\n\nThe sentinels arrive from parses and hosts, never from Kavun arithmetic:\n"
+          "markdown": "\n## NaN and Inf values\n\nThe sentinels arrive from parses, from hosts and from the explicit constructors `math.nan()` / `math.inf(sign)`,\nnever from Kavun arithmetic, a float member or a `math` computation:\n"
         },
         {
           "kind": "example",
           "code": "inf = float(\"inf\")       // +Inf (\"Infinity\" and case variants parse too)\nninf = float(\"-inf\")     // => -Inf\nnan = float(\"nan\")       // => NaN\n\ninf.is_inf()    // => true\nnan.is_nan()    // => true\n(1.5).is_nan()  // => false",
-          "line": 137
+          "line": 138
         },
         {
           "kind": "text",
@@ -12656,7 +12656,7 @@
         {
           "kind": "example",
           "code": "ninf := float(\"-inf\")\nninf.is_inf() && ninf.sign() < 0    // => true — \"is it -Inf\"",
-          "line": 149
+          "line": 150
         },
         {
           "kind": "text",
@@ -12665,7 +12665,7 @@
         {
           "kind": "example",
           "code": "inf := float(\"inf\")\nnan := float(\"nan\")\nnan == nan                     // => true — reflexive, unlike raw IEEE\nnan < float(\"-inf\")            // => true — NaN is the unique minimum\ninf > 1e308                    // => true\n[2.0, nan, 1.0, inf].sort()    // => [NaN, 1.0, 2.0, +Inf]\nnan == 1.0                     // => false\nnan < 1                        // => false — NaN orders below numbers, not against them piecewise",
-          "line": 159
+          "line": 160
         },
         {
           "kind": "text",
@@ -12674,7 +12674,7 @@
         {
           "kind": "example",
           "code": "(0.0).is_true()     // => false\n(-0.0).is_true()    // => false\n(0.5).is_true()     // => true\n!!0.0               // => false\nis_true(float(\"nan\"))          // Error: invalid_value: float NaN is neither true nor false in a boolean context\nfloat(\"nan\").is_true()         // Error: invalid_value — the same raise: member and free spelling agree\nif float(\"nan\") {}             // Error: invalid_value — and the same raise in a condition",
-          "line": 175
+          "line": 176
         },
         {
           "kind": "text",
@@ -12683,7 +12683,7 @@
         {
           "kind": "example",
           "code": "1 == 1.0                              // => true\n0.1d == 0.1                           // => false — float 0.1 is really 0.1000000000000000055511…\n0.1d < 0.1                            // => true — the decimal is below the float's true value\n9007199254740993 == 9007199254740993.0   // => false — that float literal rounds to …992",
-          "line": 192
+          "line": 193
         },
         {
           "kind": "text",
@@ -12692,7 +12692,7 @@
         {
           "kind": "example",
           "code": "(1.5).repeat(2)    // Error: invalid_method: type float has no method repeat",
-          "line": 206
+          "line": 207
         },
         {
           "kind": "text",
@@ -12701,7 +12701,7 @@
         {
           "kind": "example",
           "code": "\"ab\".repeat(2.0)    // => \"abab\" — 2.0 converts losslessly\n\"ab\".repeat(1.5)    // Error: invalid_value: (repeat) argument first must be a whole number, got 1.5",
-          "line": 228
+          "line": 229
         },
         {
           "kind": "text",
@@ -12710,7 +12710,7 @@
         {
           "kind": "example",
           "code": "float(\"1.5\")           // => 1.5\nfloat(\"inf\")           // => +Inf — a parse is not arithmetic; the value is legal\nfloat(\"nan\")           // => NaN\nfloat(\"abc\")           // Error: conversion: cannot convert string to float\nfloat(\"1e309\")         // Error: conversion: cannot convert string to float — not representable\n\"abc\".float(0.0)       // => 0.0 — the member's default rescues bad data\nundefined.float(1.0)   // => 1.0 — the maybe-missing form\nfloat(3)               // => 3.0",
-          "line": 241
+          "line": 242
         },
         {
           "kind": "text",
@@ -12719,7 +12719,7 @@
       ],
       "pos": {
         "file": "core/float.go",
-        "line": 254
+        "line": 255
       },
       "members": [
         {
@@ -12739,14 +12739,18 @@
           "summary": "Answer the absolute value.",
           "doc": [
             {
+              "kind": "text",
+              "markdown": "A NaN or ±Inf receiver raises `invalid_value`, like every computing member.\n"
+            },
+            {
               "kind": "example",
-              "code": "(-2.5).abs()            // => 2.5",
-              "line": 247
+              "code": "(-2.5).abs()            // => 2.5\nfloat(\"-inf\").abs()     // Error: invalid_value",
+              "line": 249
             }
           ],
           "pos": {
             "file": "core/float_members.go",
-            "line": 250
+            "line": 253
           }
         },
         {
@@ -12843,12 +12847,12 @@
             {
               "kind": "example",
               "code": "5.0.clamp(0, 2)           // => 2.0 — clamp(lo, hi) needs lo <= hi",
-              "line": 286
+              "line": 289
             }
           ],
           "pos": {
             "file": "core/float_members.go",
-            "line": 289
+            "line": 292
           }
         },
         {
@@ -12900,12 +12904,12 @@
             {
               "kind": "example",
               "code": "1.5.copy_sign(-2)         // => -1.5",
-              "line": 344
+              "line": 347
             }
           ],
           "pos": {
             "file": "core/float_members.go",
-            "line": 347
+            "line": 350
           }
         },
         {
@@ -12926,7 +12930,7 @@
           "doc": [],
           "pos": {
             "file": "core/float_members.go",
-            "line": 687
+            "line": 690
           }
         },
         {
@@ -12984,12 +12988,12 @@
             {
               "kind": "example",
               "code": "1.0.exp()                 // => 2.718281828459045\n1.0.ln()                  // => 0.0\n8.0.log2()                // => 3.0\n1000.0.log10()            // => 3.0\n0.0.ln()                  // Error: invalid_value: (ln) the result is infinite",
-              "line": 593
+              "line": 596
             }
           ],
           "pos": {
             "file": "core/float_members.go",
-            "line": 600
+            "line": 603
           }
         },
         {
@@ -13093,7 +13097,7 @@
           "doc": [],
           "pos": {
             "file": "core/float_members.go",
-            "line": 679
+            "line": 682
           }
         },
         {
@@ -13168,12 +13172,12 @@
             {
               "kind": "example",
               "code": "2.0.is_integer()          // => true — NaN and ±Inf are not integers",
-              "line": 514
+              "line": 517
             }
           ],
           "pos": {
             "file": "core/float_members.go",
-            "line": 517
+            "line": 520
           }
         },
         {
@@ -13331,7 +13335,7 @@
           "doc": [],
           "pos": {
             "file": "core/float_members.go",
-            "line": 398
+            "line": 401
           }
         },
         {
@@ -13352,7 +13356,7 @@
           "doc": [],
           "pos": {
             "file": "core/float_members.go",
-            "line": 607
+            "line": 610
           }
         },
         {
@@ -13373,7 +13377,7 @@
           "doc": [],
           "pos": {
             "file": "core/float_members.go",
-            "line": 614
+            "line": 617
           }
         },
         {
@@ -13394,7 +13398,7 @@
           "doc": [],
           "pos": {
             "file": "core/float_members.go",
-            "line": 647
+            "line": 650
           }
         },
         {
@@ -13415,7 +13419,7 @@
           "doc": [],
           "pos": {
             "file": "core/float_members.go",
-            "line": 655
+            "line": 658
           }
         },
         {
@@ -13436,7 +13440,7 @@
           "doc": [],
           "pos": {
             "file": "core/float_members.go",
-            "line": 671
+            "line": 674
           }
         },
         {
@@ -13467,7 +13471,7 @@
           ],
           "pos": {
             "file": "core/float_members.go",
-            "line": 632
+            "line": 635
           }
         },
         {
@@ -13489,12 +13493,12 @@
             {
               "kind": "example",
               "code": "2.5.negate()              // => -2.5",
-              "line": 526
+              "line": 529
             }
           ],
           "pos": {
             "file": "core/float_members.go",
-            "line": 529
+            "line": 532
           }
         },
         {
@@ -13515,7 +13519,7 @@
           "doc": [],
           "pos": {
             "file": "core/float_members.go",
-            "line": 549
+            "line": 552
           }
         },
         {
@@ -13537,12 +13541,12 @@
             {
               "kind": "example",
               "code": "1.0.next_up() > 1.0       // => true — the next representable float",
-              "line": 538
+              "line": 541
             }
           ],
           "pos": {
             "file": "core/float_members.go",
-            "line": 541
+            "line": 544
           }
         },
         {
@@ -13568,12 +13572,12 @@
             {
               "kind": "example",
               "code": "2.0.pow(10)               // => 1024.0 — the exponent may be an int or a float\n2.0.pow(0.5)              // => 1.4142135623730951\n0.0.pow(-1)               // Error: division_by_zero: division by zero",
-              "line": 322
+              "line": 325
             }
           ],
           "pos": {
             "file": "core/float_members.go",
-            "line": 327
+            "line": 330
           }
         },
         {
@@ -13599,12 +13603,12 @@
             {
               "kind": "example",
               "code": "5.5.quo_rem(2)            // => [2.0, 1.5] — quotient toward zero, remainder with the receiver's sign\n1.0.quo_rem(0)            // Error: division_by_zero: division by zero",
-              "line": 558
+              "line": 561
             }
           ],
           "pos": {
             "file": "core/float_members.go",
-            "line": 562
+            "line": 565
           }
         },
         {
@@ -13637,7 +13641,7 @@
             {
               "kind": "example",
               "code": "2.675.round(2, \"half_up\")          // => 2.68 — 2.675 is stored as 2.67499999…; it prints, and rounds, as 2.675\n(0.1 + 0.2).round(1, \"half_even\")  // => 0.3\n1234.5.round(-2, \"half_up\")        // => 1200.0\n3.7.round_floor(0)                 // => 3.0 — floor / ceil / trunc are round_floor / round_ceiling / round_down at 0\n1.234.round_to_multiple(0.05, \"half_up\")    // => 1.25\n123456.0.round_significant(2, \"half_even\")  // => 120000.0\n1.5.round(2, \"bankers\")            // Error: invalid_value: unknown rounding mode \"bankers\", expected one of: ceiling, …",
-              "line": 368
+              "line": 371
             },
             {
               "kind": "text",
@@ -13646,7 +13650,7 @@
           ],
           "pos": {
             "file": "core/float_members.go",
-            "line": 382
+            "line": 385
           }
         },
         {
@@ -13671,7 +13675,7 @@
           "doc": [],
           "pos": {
             "file": "core/float_members.go",
-            "line": 440
+            "line": 443
           }
         },
         {
@@ -13696,7 +13700,7 @@
           "doc": [],
           "pos": {
             "file": "core/float_members.go",
-            "line": 433
+            "line": 436
           }
         },
         {
@@ -13721,7 +13725,7 @@
           "doc": [],
           "pos": {
             "file": "core/float_members.go",
-            "line": 447
+            "line": 450
           }
         },
         {
@@ -13746,7 +13750,7 @@
           "doc": [],
           "pos": {
             "file": "core/float_members.go",
-            "line": 419
+            "line": 422
           }
         },
         {
@@ -13771,7 +13775,7 @@
           "doc": [],
           "pos": {
             "file": "core/float_members.go",
-            "line": 405
+            "line": 408
           }
         },
         {
@@ -13796,7 +13800,7 @@
           "doc": [],
           "pos": {
             "file": "core/float_members.go",
-            "line": 412
+            "line": 415
           }
         },
         {
@@ -13824,7 +13828,7 @@
           "doc": [],
           "pos": {
             "file": "core/float_members.go",
-            "line": 464
+            "line": 467
           }
         },
         {
@@ -13852,7 +13856,7 @@
           "doc": [],
           "pos": {
             "file": "core/float_members.go",
-            "line": 485
+            "line": 488
           }
         },
         {
@@ -13877,7 +13881,7 @@
           "doc": [],
           "pos": {
             "file": "core/float_members.go",
-            "line": 426
+            "line": 429
           }
         },
         {
@@ -13930,7 +13934,7 @@
           "doc": [],
           "pos": {
             "file": "core/float_members.go",
-            "line": 663
+            "line": 666
           }
         },
         {
@@ -13952,12 +13956,12 @@
             {
               "kind": "example",
               "code": "(-2.5).sign()           // => -1\n(0.0).sign()            // => 0\nfloat(\"nan\").sign()     // => 0",
-              "line": 258
+              "line": 261
             }
           ],
           "pos": {
             "file": "core/float_members.go",
-            "line": 263
+            "line": 266
           }
         },
         {
@@ -13979,12 +13983,12 @@
             {
               "kind": "example",
               "code": "16.0.sqrt()               // => 4.0\n(-1.0).sqrt()             // Error: invalid_value: (sqrt) the result is not a number",
-              "line": 309
+              "line": 312
             }
           ],
           "pos": {
             "file": "core/float_members.go",
-            "line": 313
+            "line": 316
           }
         },
         {
@@ -14081,7 +14085,7 @@
           "doc": [],
           "pos": {
             "file": "core/float_members.go",
-            "line": 695
+            "line": 698
           }
         }
       ]
@@ -30674,16 +30678,21 @@
         {
           "kind": "example",
           "code": "math = import(\"math\")\nmath.hypot(3, 4)       // => 5.0\nmath.cbrt(27)          // => 3.0\nmath.pi                // => 3.141592653589793",
-          "line": 21
+          "line": 22
         },
         {
           "kind": "text",
-          "markdown": "\nThe constants are the numeric constants [`pi`](kavun:module/math/pi), [`e`](kavun:module/math/e), [`phi`](kavun:module/math/phi), their square roots and the\nlogarithms [`ln2`](kavun:module/math/ln2), [`log2e`](kavun:module/math/log2e), [`ln10`](kavun:module/math/ln10), [`log10e`](kavun:module/math/log10e); the float bounds\n[`max_float64`](kavun:module/math/max_float64), [`smallest_nonzero_float64`](kavun:module/math/smallest_nonzero_float64) and their 32-bit pair; and\nthe integer bounds, [`max_int64`](kavun:module/math/max_int64) / [`min_int64`](kavun:module/math/min_int64) down to the 8-bit pair.\n\n**Failures.** A non-numeric argument raises kind `invalid_argument_type`; a wrong count, `wrong_num_arguments`. A\nresult outside the reals is the float's own error state, answered rather than raised (`math.acos(2)` → `NaN`,\n`math.inf(1)` → `+Inf`): arithmetic on it raises, and `x.is_nan()` / `x.is_inf()` ask about it."
+          "markdown": "\nThe constants are the numeric constants [`pi`](kavun:module/math/pi), [`e`](kavun:module/math/e), [`phi`](kavun:module/math/phi), their square roots and the\nlogarithms [`ln2`](kavun:module/math/ln2), [`log2e`](kavun:module/math/log2e), [`ln10`](kavun:module/math/ln10), [`log10e`](kavun:module/math/log10e); the float bounds\n[`max_float64`](kavun:module/math/max_float64), [`smallest_nonzero_float64`](kavun:module/math/smallest_nonzero_float64) and their 32-bit pair; and\nthe integer bounds, [`max_int64`](kavun:module/math/max_int64) / [`min_int64`](kavun:module/math/min_int64) down to the 8-bit pair.\n\n**Failures.** A non-numeric argument raises kind `invalid_argument_type`; a wrong count, `wrong_num_arguments`. A\nresult that would be NaN or ±Inf raises `invalid_value` naming the function — whatever the cause, an argument\noutside the domain, an overflow or a NaN/±Inf argument — exactly as the [`float`](kavun:type/float) members and\noperators do; there is no trailing default. An underflow to zero is a valid result, and so is a finite result from\na ±Inf argument (`math.atan(math.inf(1))` is π/2). [`nan()`](kavun:module/math/nan) and\n[`inf(sign)`](kavun:module/math/inf) construct the sentinels on purpose and answer them.\n"
+        },
+        {
+          "kind": "example",
+          "code": "math := import(\"math\")\nmath.acos(2.0)        // Error: invalid_value\nmath.atanh(1.0)       // Error: invalid_value\nmath.exp2(2000.0)     // Error: invalid_value\nmath.sin(math.inf(1)) // Error: invalid_value\nmath.exp2(-2000.0)    // => 0.0\nmath.inf(1).is_inf()  // => true",
+          "line": 41
         }
       ],
       "pos": {
         "file": "stdlib/math/math.go",
-        "line": 36
+        "line": 50
       },
       "functions": [
         {
@@ -30708,12 +30717,17 @@
           "doc": [
             {
               "kind": "text",
-              "markdown": "`x` is a `float`."
+              "markdown": "`x` is a `float`, in `[-1, 1]`; outside it the result is not a number and raises `invalid_value`.\n"
+            },
+            {
+              "kind": "example",
+              "code": "math := import(\"math\")\nmath.acos(1.0)    // => 0.0\nmath.acos(2.0)    // Error: invalid_value",
+              "line": 310
             }
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 257
+            "line": 315
           }
         },
         {
@@ -30743,7 +30757,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 270
+            "line": 328
           }
         },
         {
@@ -30773,7 +30787,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 283
+            "line": 341
           }
         },
         {
@@ -30803,7 +30817,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 296
+            "line": 354
           }
         },
         {
@@ -30833,7 +30847,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 309
+            "line": 367
           }
         },
         {
@@ -30866,7 +30880,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 569
+            "line": 627
           }
         },
         {
@@ -30896,7 +30910,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 322
+            "line": 380
           }
         },
         {
@@ -30926,7 +30940,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 335
+            "line": 393
           }
         },
         {
@@ -30956,7 +30970,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 348
+            "line": 406
           }
         },
         {
@@ -30986,7 +31000,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 361
+            "line": 419
           }
         },
         {
@@ -31019,7 +31033,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 586
+            "line": 644
           }
         },
         {
@@ -31049,7 +31063,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 374
+            "line": 432
           }
         },
         {
@@ -31079,7 +31093,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 387
+            "line": 445
           }
         },
         {
@@ -31109,7 +31123,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 400
+            "line": 458
           }
         },
         {
@@ -31139,7 +31153,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 413
+            "line": 471
           }
         },
         {
@@ -31169,7 +31183,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 426
+            "line": 484
           }
         },
         {
@@ -31202,7 +31216,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 603
+            "line": 661
           }
         },
         {
@@ -31227,12 +31241,17 @@
           "doc": [
             {
               "kind": "text",
-              "markdown": "`x` is a `float`."
+              "markdown": "`x` is a `float`. Zero and ±Inf have an infinite exponent and NaN none, so each raises `invalid_value`.\n"
+            },
+            {
+              "kind": "example",
+              "code": "math := import(\"math\")\nmath.ilogb(8.0)    // => 3\nmath.ilogb(0.0)    // Error: invalid_value",
+              "line": 259
             }
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 218
+            "line": 264
           }
         },
         {
@@ -31257,12 +31276,12 @@
           "doc": [
             {
               "kind": "text",
-              "markdown": "`sign` is an `int`."
+              "markdown": "`sign` is an `int`. It constructs the sentinel on purpose, like `float(\"inf\")` — it is not a computation, so the\nNaN/±Inf result check does not apply."
             }
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 244
+            "line": 296
           }
         },
         {
@@ -31292,7 +31311,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 439
+            "line": 497
           }
         },
         {
@@ -31322,7 +31341,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 452
+            "line": 510
           }
         },
         {
@@ -31350,12 +31369,17 @@
           "doc": [
             {
               "kind": "text",
-              "markdown": "`n` is an `int` and `x` is a `float`."
+              "markdown": "`n` is an `int` in `-65536 … 65536`, outside it raises `invalid_value`; `x` is a `float`.\n"
+            },
+            {
+              "kind": "example",
+              "code": "math := import(\"math\")\nmath.jn(0, 0.0)         // => 1.0\nmath.jn(-(1 << 17), 1.0) // Error: invalid_value",
+              "line": 236
             }
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 201
+            "line": 241
           }
         },
         {
@@ -31388,7 +31412,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 167
+            "line": 181
           }
         },
         {
@@ -31418,7 +31442,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 465
+            "line": 523
           }
         },
         {
@@ -31448,7 +31472,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 478
+            "line": 536
           }
         },
         {
@@ -31466,10 +31490,15 @@
           },
           "result": "float",
           "summary": "Answer a NaN value.",
-          "doc": [],
+          "doc": [
+            {
+              "kind": "text",
+              "markdown": "It constructs the sentinel on purpose, like `float(\"nan\")` — it is not a computation, so the NaN/±Inf result check\ndoes not apply."
+            }
+          ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 652
+            "line": 713
           }
         },
         {
@@ -31502,7 +31531,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 620
+            "line": 678
           }
         },
         {
@@ -31532,7 +31561,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 231
+            "line": 282
           }
         },
         {
@@ -31565,7 +31594,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 637
+            "line": 695
           }
         },
         {
@@ -31595,7 +31624,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 491
+            "line": 549
           }
         },
         {
@@ -31625,7 +31654,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 504
+            "line": 562
           }
         },
         {
@@ -31655,7 +31684,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 517
+            "line": 575
           }
         },
         {
@@ -31685,7 +31714,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 530
+            "line": 588
           }
         },
         {
@@ -31715,7 +31744,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 543
+            "line": 601
           }
         },
         {
@@ -31745,7 +31774,7 @@
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 556
+            "line": 614
           }
         },
         {
@@ -31773,12 +31802,17 @@
           "doc": [
             {
               "kind": "text",
-              "markdown": "`n` is an `int` and `x` is a `float`."
+              "markdown": "`n` is an `int` in `-65536 … 65536`, outside it raises `invalid_value`; `x` is a `float`.\n"
+            },
+            {
+              "kind": "example",
+              "code": "math := import(\"math\")\nmath.yn(1 << 17, 1.0)   // Error: invalid_value",
+              "line": 214
             }
           ],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 184
+            "line": 218
           }
         }
       ],
@@ -31790,7 +31824,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 45
+            "line": 59
           }
         },
         {
@@ -31800,7 +31834,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 85
+            "line": 99
           }
         },
         {
@@ -31810,7 +31844,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 75
+            "line": 89
           }
         },
         {
@@ -31820,7 +31854,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 90
+            "line": 104
           }
         },
         {
@@ -31830,7 +31864,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 80
+            "line": 94
           }
         },
         {
@@ -31840,7 +31874,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 145
+            "line": 159
           }
         },
         {
@@ -31850,7 +31884,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 155
+            "line": 169
           }
         },
         {
@@ -31860,7 +31894,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 95
+            "line": 109
           }
         },
         {
@@ -31870,7 +31904,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 115
+            "line": 129
           }
         },
         {
@@ -31880,7 +31914,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 125
+            "line": 139
           }
         },
         {
@@ -31890,7 +31924,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 135
+            "line": 149
           }
         },
         {
@@ -31900,7 +31934,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 105
+            "line": 119
           }
         },
         {
@@ -31910,7 +31944,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 100
+            "line": 114
           }
         },
         {
@@ -31920,7 +31954,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 120
+            "line": 134
           }
         },
         {
@@ -31930,7 +31964,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 130
+            "line": 144
           }
         },
         {
@@ -31940,7 +31974,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 140
+            "line": 154
           }
         },
         {
@@ -31950,7 +31984,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 110
+            "line": 124
           }
         },
         {
@@ -31960,7 +31994,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 50
+            "line": 64
           }
         },
         {
@@ -31970,7 +32004,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 40
+            "line": 54
           }
         },
         {
@@ -31980,7 +32014,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 150
+            "line": 164
           }
         },
         {
@@ -31990,7 +32024,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 160
+            "line": 174
           }
         },
         {
@@ -32000,7 +32034,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 55
+            "line": 69
           }
         },
         {
@@ -32010,7 +32044,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 60
+            "line": 74
           }
         },
         {
@@ -32020,7 +32054,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 70
+            "line": 84
           }
         },
         {
@@ -32030,7 +32064,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/math/math.go",
-            "line": 65
+            "line": 79
           }
         }
       ]

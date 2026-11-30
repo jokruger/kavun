@@ -12218,6 +12218,8 @@ func TestNumericMemberParity(t *testing.T) {
 	expectError(t, `out = 1.7976931348623157e308.round(-308, "up")`, nil, "invalid_value: (round) the result is infinite")
 	expectError(t, `out = float("nan").round(2, "half_up")`, nil, "invalid_value: (round) cannot round NaN")
 	expectError(t, `out = (-1.0).sqrt()`, nil, "invalid_value: (sqrt) the result is not a number")
+	expectError(t, `out = float("-inf").abs()`, nil, "invalid_value: (abs) the result is infinite")
+	expectError(t, `out = float("nan").abs()`, nil, "invalid_value: (abs) the result is not a number")
 	expectError(t, `out = 0.0.ln()`, nil, "invalid_value: (ln) the result is infinite")
 	expectError(t, `out = 0.0.pow(-1)`, nil, "division_by_zero")
 	expectRun(t, `out = [16.0.sqrt(), 2.0.pow(0.5) > 1.41, 1.0.exp() > 2.71, 8.0.log2(), 1000.0.log10(), 5.5.quo_rem(2), (-5.5).quo_rem(2)]`, nil,
@@ -12725,6 +12727,14 @@ func TestModuleValue(t *testing.T) {
 	expectRun(t, `math := import("math"); out = [math.cbrt(27), math.pi > 3, math.cbrt == math.cbrt, format(math.cbrt)]`, nil,
 		ARR{3.0, true, true, "<builtin-function:math.cbrt/1>"})
 	expectRun(t, `math := import("math"); out = [8, 27].map(math.cbrt)`, nil, ARR{2.0, 3.0})
+
+	// a pure function with constant arguments whose result would be NaN/±Inf raises at run time at every level: the
+	// optimizer's speculative fold neither folds it into a value nor fails the compile
+	for _, o := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O1(), compiler.O2(), compiler.O3()} {
+		expectError(t, `math := import("math"); out = math.acos(2.0)`, Opts().Optimize(o), "invalid_value: (math.acos) the result is not a number")
+		expectError(t, `out = import("math").exp2(2000.0) + 1`, Opts().Optimize(o), "invalid_value: (math.exp2) the result is infinite")
+		expectRun(t, `math := import("math"); out = math.acos(1.0) + math.hypot(3, 4)`, Opts().Optimize(o), 5.0)
+	}
 
 	// a miss raises, as a selector and as a call; nothing is assignable; members are dot access only
 	expectError(t, `math := import("math"); out = math.pii`, nil, "invalid_selector: module 'math' has no member 'pii'")

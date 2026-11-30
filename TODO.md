@@ -7,12 +7,6 @@
     `repeat`) is pinned by `value_binaryop_matrix_test.go` but not reflected on the page by construction. Direction: an
     `op=` key on the member directive, carried by `kavun_reference.json` (so an LSP sees it too), from which
     `kavun-docs` renders the row.
-19. **`math` answers `NaN`/`±Inf` where the operators raise.** Found 2026-10-26 (doc-example sweep). The `float`
-    quarantine raises `invalid_value` on any NaN or ±Inf result (`1.0 / 0.0`, `0.0 / 0.0`), but the `math` module
-    documents the opposite for its functions: `math.acos(2)` answers `NaN`, `math.inf(1)` answers `+Inf`, and the
-    sentinel only raises at the next arithmetic step. Two rules for one value kind; the module page states its
-    rule, so it is deliberate today, not an accident. Decide: raise in `math` too (one failure mode; `math.nan()`
-    / `math.inf()` stay as explicit constructors), or state on the `float` page why the module is the exception.
 20. **`clock.since(5)` accepts an int as a time.** Found 2026-10-26 (doc-example sweep). `since`/`until` read the
     argument with the type's time conversion (`AsTime`), so an `int`, `float` or `decimal` is a unix timestamp and
     a `string` is parsed — a duration passed by mistake (`clock.since(elapsed)`) is silently a time near 1970.
