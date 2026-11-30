@@ -1100,33 +1100,6 @@ func TestPageOnlyStaleGenerated(t *testing.T) {
 	}
 }
 
-// TestClassifyLine: the example convention — `// =>` is a result check, `// Error:` a raise check, any other comment
-// prose — with the comment found outside string, character and raw-string literals.
-func TestClassifyLine(t *testing.T) {
-	cases := []struct {
-		line string
-		want LineCheck
-	}{
-		{`x := 1`, LineCheck{Kind: LineCode, Code: "x := 1"}},
-		{`[1].len()   // => 1`, LineCheck{Kind: LineResult, Code: "[1].len()", Comment: "=> 1", Render: "1"}},
-		{`[1].push([2])   // => [1, [2]] — the pair stays a pair`, LineCheck{Kind: LineResult, Code: "[1].push([2])", Comment: "=> [1, [2]] — the pair stays a pair", Render: "[1, [2]]"}},
-		{`"a // b" + "c"   // => "a // bc"`, LineCheck{Kind: LineResult, Code: `"a // b" + "c"`, Comment: `=> "a // bc"`, Render: `"a // bc"`}},
-		{"`//` + '/'   // => \"///\"", LineCheck{Kind: LineResult, Code: "`//` + '/'", Comment: `=> "///"`, Render: `"///"`}},
-		{`f"{d["k"]}//"   // => "v//"`, LineCheck{Kind: LineResult, Code: `f"{d["k"]}//"`, Comment: `=> "v//"`, Render: `"v//"`}},
-		{`1 / 0   // Error: division_by_zero`, LineCheck{Kind: LineError, Code: "1 / 0", Comment: "Error: division_by_zero", ErrKind: "division_by_zero"}},
-		{`[].first()   // Error: invalid_value: (first) empty sequence`, LineCheck{Kind: LineError, Code: "[].first()", Comment: "Error: invalid_value: (first) empty sequence", ErrKind: "invalid_value"}},
-		{`"x".int()   // Error: conversion — the parse`, LineCheck{Kind: LineError, Code: `"x".int()`, Comment: "Error: conversion — the parse", ErrKind: "conversion"}},
-		{`f(x)   // the callback runs once`, LineCheck{Kind: LineCode, Code: "f(x)", Comment: "the callback runs once"}},
-		{`// a whole-line comment`, LineCheck{Kind: LineCode, Code: "", Comment: "a whole-line comment"}},
-		{`x   // raises — prose, not the convention`, LineCheck{Kind: LineCode, Code: "x", Comment: "raises — prose, not the convention"}},
-	}
-	for _, c := range cases {
-		if got := ClassifyLine(c.line); got != c.want {
-			t.Errorf("ClassifyLine(%q)\n got  %+v\n want %+v", c.line, got, c.want)
-		}
-	}
-}
-
 // TestFenceInfo: the `norun` marker and its reason; a plain fence and another language.
 func TestFenceInfo(t *testing.T) {
 	cases := []struct {

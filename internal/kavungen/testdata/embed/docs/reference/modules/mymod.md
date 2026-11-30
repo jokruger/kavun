@@ -8,11 +8,27 @@ The embedder's own module, beside Kavun's: a [gadget](../types/gadget.md)'s comp
 ## Functions
 
 - [`double(n) -> int`](#double)
+- [`gadget(n) -> gadget`](#gadget)
 
 <a id="double"></a>
 ### `double(n) -> int`
 
 Answer twice n.
+
+```go
+m := import("mymod")
+m.double(4)   // => 8
+m.double("x")   // Error: invalid_argument_type
+```
+
+<a id="gadget"></a>
+### `gadget(n) -> gadget`
+
+Answer a [gadget](../types/gadget.md) holding n.
+
+```go
+import("mymod").gadget(3)   // => gadget(3)
+```
 
 ## Constants
 
@@ -22,3 +38,7 @@ Answer twice n.
 ### `label -> string`
 
 The module's label, a [`string`](https://github.com/jokruger/kavun/blob/main/docs/reference/types/string.md).
+
+```go
+import("mymod").label   // => "embedded"
+```

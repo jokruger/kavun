@@ -16,10 +16,15 @@ Its members are the embedder's own names beside the builtin ones: see [`double`]
 Answer twice the gadget's number.
 
 ```go
-g.double()
+g := import("mymod").gadget(21)
+g.double()   // => 42
 ```
 
 <a id="len"></a>
 ### `len() -> int`
 
 Answer the gadget's number.
+
+```go
+g.len()
+```

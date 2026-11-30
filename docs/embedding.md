@@ -287,6 +287,60 @@ type's hooks before `Register`. `core.UnregisterModule(typeID)` removes an embed
 (teardown, tests); `kavun.ModuleNames()` lists every registered module. The standard modules are built the same
 way, one package each under `stdlib/` — `stdlib/fs` is a compact example of a module with an owned type.
 
+### Checking your doc examples
+
+The fenced ```` ```go ```` examples of your `//kavun:` doc comments are tests, as Kavun's own are
+([conventions.md § Examples are tests](conventions.md#examples-are-tests)): `expr // => <render>` claims the
+value's `format()` spelling, `stmt // Error: <kind>` claims a raise of that kind, and a block fenced
+```` ```go norun ```` is not run. Package `github.com/jokruger/kavun/reference/examples` runs them from the
+`kavun_reference.json` that `kavun-gen` writes. `examples.All(ref)` lists every example block of a reference (with
+its owner and source file, `norun` blocks included); `examples.Runner{}.Run(ex)` runs one as a standalone script
+and answers a `Result`: one `Check` per `// =>` / `// Error:` line evaluated (`OK`, `Want`, `Got`) and every
+`Problem` that is not a check's verdict (a compile error, an unexpected raise, a misplaced check comment), each at
+the example's file:line. `Run` answers an empty `Result` for a `norun` block.
+
+A `Runner`'s zero value runs each example as the `kavun` CLI would: every module granted, an empty standard input,
+the output discarded, a 10-second timeout. Its hooks run the examples the way your program runs scripts:
+`Script func(*kavun.Script)` configures the script (a grant, an optimization level; it replaces the default
+`AllowAllModules()`; the runner owns the source and the bindings, so the hook must not call `SetSource`,
+`SetBindings` or `AddBindings`, and host values cannot be bound), `VM func() *vm.VM` answers a fresh VM per example (its grant and streams are then yours to
+set), `Timeout` bounds one run. `Run` never changes the working directory: an example of a world module (`fs`,
+`exec`) works in the caller's, so set a scratch one first. Run the examples from a test of a package that imports
+the packages registering your types and modules (blank imports are enough):
+
+```go
+import (
+    "testing"
+
+    "github.com/jokruger/kavun/reference"
+    "github.com/jokruger/kavun/reference/examples"
+
+    _ "example.com/myapp/mymod" // registers the module whose examples run
+)
+
+func TestDocExamples(t *testing.T) {
+    ref, err := reference.ReadFile(reference.FileName) // the kavun_reference.json beside this test
+    if err != nil {
+        t.Fatal(err)
+    }
+    t.Chdir(t.TempDir()) // a world-module example touches only a scratch directory
+    for _, ex := range examples.All(ref) {
+        if ex.Block.NoRun {
+            continue
+        }
+        res := examples.Runner{}.Run(ex)
+        for _, p := range res.Problems {
+            t.Error(p) // file:line: message
+        }
+        for _, c := range res.Checks {
+            if !c.OK {
+                t.Error(c) // file:line: `code`, expected and actual
+            }
+        }
+    }
+}
+```
+
 ### Imports from source
 
 ```go

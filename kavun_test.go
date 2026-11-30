@@ -27,21 +27,19 @@ import (
 	"github.com/jokruger/dec128"
 	"github.com/jokruger/kavun"
 	"github.com/jokruger/kavun/ast"
-	"github.com/jokruger/kavun/ast/statement"
 	"github.com/jokruger/kavun/compiler"
 	"github.com/jokruger/kavun/core"
 	bc "github.com/jokruger/kavun/core/bytecode"
 	"github.com/jokruger/kavun/core/bytecode/opcodes"
 	"github.com/jokruger/kavun/core/member"
 	"github.com/jokruger/kavun/core/member/members"
-	"github.com/jokruger/kavun/core/token/tokens"
 	"github.com/jokruger/kavun/core/value"
 	"github.com/jokruger/kavun/errs"
 	"github.com/jokruger/kavun/fspec"
-	"github.com/jokruger/kavun/internal/kavungen"
 	"github.com/jokruger/kavun/internal/require"
 	"github.com/jokruger/kavun/parser"
 	"github.com/jokruger/kavun/reference"
+	"github.com/jokruger/kavun/reference/examples"
 	"github.com/jokruger/kavun/signature"
 	"github.com/jokruger/kavun/stdlib/exec"
 	"github.com/jokruger/kavun/stdlib/fs"
@@ -13969,19 +13967,10 @@ const refMatchModuleType = "module"
 const refMatchFunctionType = "function"
 
 // TestDocExamples runs every example block of kavun_reference.json — the fenced ```go examples of the //kavun: doc
-// blocks, read through package reference — as a
-// standalone script, every module granted (as the CLI does), and checks what its comments claim
-// (docs/conventions.md § "Declaring native functions"):
-//
-//	expr   // => <render>        the expression's value renders as <render> (Value.String: format()'s spelling)
-//	stmt   // Error: <kind>…     the statement raises an error of that kind; the script goes on with the next line
-//	stmt                         runs without raising
-//
-// A block fenced ```go norun is skipped. Standard input is empty and output is discarded; the working directory is
-// a temporary one, so the fs and exec examples touch nothing else. The block keeps the semantics of one script: its statements are compiled and
-// run together, in order, so variables, functions and `defer` behave as written; a multi-line statement is the run
-// of lines up to the one that balances its brackets, and its check comment goes on that last line. Every problem
-// names the example's file:line.
+// blocks, read through package reference — with package reference/examples: each block is a standalone script,
+// every module granted (as the CLI does), checked through its `// =>` and `// Error:` comments
+// (docs/conventions.md § "Examples are tests"). A block fenced ```go norun is skipped. The working directory is a
+// temporary one, so the fs and exec examples touch nothing else. Every problem names the example's file:line.
 func TestDocExamples(t *testing.T) {
 	_, self, _, ok := runtime.Caller(0)
 	require.True(t, ok, "locating kavun_test.go")
@@ -13991,341 +13980,27 @@ func TestDocExamples(t *testing.T) {
 	t.Chdir(t.TempDir()) // a world-module example touches only a scratch directory
 
 	var blocks, skipped, checks int
-	for _, ex := range docExamples(ref) {
-		if ex.block.NoRun {
+	for _, ex := range examples.All(ref) {
+		if ex.Block.NoRun {
 			skipped++
 			continue
 		}
 		blocks++
-		n, problems := runDocExample(ex)
-		checks += n
-		for _, p := range problems {
+		res := examples.Runner{}.Run(ex)
+		checks += len(res.Checks)
+		for _, p := range res.Problems {
 			t.Error(p)
+		}
+		for _, c := range res.Checks {
+			if !c.OK {
+				t.Error(c)
+			}
 		}
 	}
 	t.Logf("doc examples: %d blocks run, %d checks, %d norun", blocks, checks, skipped)
 	// a guard against the reference silently carrying nothing
 	require.True(t, blocks >= 500, "only %d doc example blocks ran", blocks)
 	require.True(t, checks >= 500, "only %d doc example checks ran", checks)
-}
-
-// docExample is one example block of the reference with the declaration it belongs to: owner names it for
-// messages ("member array.pad_start", "fn fin.irr"), file is its source file relative to the module root.
-type docExample struct {
-	owner string
-	file  string
-	block reference.Block
-}
-
-// lines answers the example's code lines with their source positions: the block's first code line is at
-// block.Line, the following ones map one to one.
-func (e docExample) lines() []docLine {
-	if e.block.Code == "" {
-		return nil
-	}
-	var out []docLine
-	for i, text := range strings.Split(e.block.Code, "\n") {
-		out = append(out, docLine{text: text, pos: gotoken.Position{Filename: e.file, Line: e.block.Line + i}})
-	}
-	return out
-}
-
-// String renders an example's place for messages: file:line (owner), the line its code starts on.
-func (e docExample) String() string {
-	return fmt.Sprintf("%s:%d (%s)", e.file, e.block.Line, e.owner)
-}
-
-// docLine is one line of an example with its source position.
-type docLine struct {
-	text string
-	pos  gotoken.Position
-}
-
-// docExamples answers every example block of the reference: each type's root block and members, the builtins block
-// and functions, each module's root block, functions and constants.
-func docExamples(ref *reference.Reference) []docExample {
-	var out []docExample
-	add := func(owner string, pos reference.Pos, doc reference.Doc) {
-		for _, b := range doc.Examples() {
-			out = append(out, docExample{owner: owner, file: pos.File, block: b})
-		}
-	}
-	for _, typ := range ref.Types {
-		add("type "+typ.Name, typ.Pos, typ.Doc)
-		for _, m := range typ.Members {
-			add("member "+typ.Name+"."+m.Name, m.Pos, m.Doc)
-		}
-	}
-	if b := ref.Builtins; b != nil {
-		add("builtins", b.Pos, b.Doc)
-		for _, f := range b.Functions {
-			add("builtin "+f.Name, f.Pos, f.Doc)
-		}
-	}
-	for _, mod := range ref.Modules {
-		add("module "+mod.Name, mod.Pos, mod.Doc)
-		for _, f := range mod.Functions {
-			add("fn "+mod.Name+"."+f.Name, f.Pos, f.Doc)
-		}
-		for _, c := range mod.Constants {
-			add("const "+mod.Name+"."+c.Name, c.Pos, c.Doc)
-		}
-	}
-	return out
-}
-
-// docStmt is one statement of an example: its lines (brackets balanced), their code parts, and its check — the
-// reading of its last line's comment, or of a comment-only check line right after it — with that comment's position.
-type docStmt struct {
-	lines    []docLine
-	codes    []string
-	check    kavungen.LineCheck
-	checkPos gotoken.Position
-}
-
-// splitDocStmts groups an example's lines into statements: a line opening more brackets than it closes continues
-// on the next lines until they balance. A check comment goes on the line that ends its statement, or alone on the
-// line right after it (for a statement too long to share its line); one anywhere else is a problem.
-func splitDocStmts(ex docExample) ([]docStmt, []string) {
-	var out []docStmt
-	var problems []string
-	var cur docStmt
-	depth := 0
-	for _, l := range ex.lines() {
-		c := kavungen.ClassifyLine(l.text)
-		cur.lines = append(cur.lines, l)
-		cur.codes = append(cur.codes, c.Code)
-		depth += bracketDepth(c.Code)
-		if depth > 0 {
-			if c.Kind != kavungen.LineCode {
-				problems = append(problems, fmt.Sprintf("%s: a check comment inside a multi-line statement: put it on the line that ends the statement", docWhere(l.pos)))
-			}
-			continue
-		}
-		cur.check, cur.checkPos = c, l.pos
-		if c.Kind != kavungen.LineCode && strings.TrimSpace(c.Code) == "" && len(cur.lines) == 1 {
-			// a comment-only check line: it checks the statement above it, which must have none of its own
-			if n := len(out); n > 0 && out[n-1].check.Kind == kavungen.LineCode && strings.TrimSpace(strings.Join(out[n-1].codes, "")) != "" {
-				prev := &out[n-1]
-				prev.check, prev.checkPos = c, l.pos
-				prev.check.Code = strings.TrimSpace(prev.codes[len(prev.codes)-1])
-			} else {
-				problems = append(problems, fmt.Sprintf("%s: a check comment with no statement to check: put it on the statement's last line, or alone right after it", docWhere(l.pos)))
-			}
-			cur.check.Kind = kavungen.LineCode
-		}
-		out = append(out, cur)
-		cur, depth = docStmt{}, 0
-	}
-	if len(cur.lines) > 0 {
-		problems = append(problems, fmt.Sprintf("%s: the example ends inside a statement (unbalanced brackets)", docWhere(cur.lines[0].pos)))
-	}
-	return out, problems
-}
-
-// bracketDepth answers how many more brackets a line of code opens than it closes, read with Kavun's own scanner (so
-// brackets inside string literals do not count).
-func bracketDepth(code string) int {
-	fset := ast.NewFileSet()
-	file := fset.AddFile("(line)", -1, len(code))
-	sc := parser.NewScanner(file, []byte(code), nil, 0)
-	depth := 0
-	for {
-		tok, _, _ := sc.Scan()
-		switch tok {
-		case tokens.EOF:
-			return depth
-		case tokens.LParen, tokens.LBrack, tokens.LBrace:
-			depth++
-		case tokens.RParen, tokens.RBrack, tokens.RBrace:
-			depth--
-		}
-	}
-}
-
-// The names the instrumented script uses: the renders of the `// =>` statements and the results of the `// Error:`
-// statements, keyed by statement index, and the harness that catches an expected raise (answering the error
-// wrapped in a one-element array, undefined when nothing raised). A render is taken when its line runs, as
-// format([x]) — the spelling of x as an element, which is Value.String — so a later mutation cannot change it.
-const (
-	docGot = "__doc_got"
-	docErr = "__doc_err"
-	docTry = "__doc_try := func(f) r { defer func() { e := recover(); if e != undefined { r = [e] } }(); f() }"
-)
-
-// runDocExample runs one example as one instrumented script and answers the number of checks it performed and every
-// problem found. The script is the example with each `// =>` statement's value recorded into __doc_got and each
-// `// Error:` statement run under __doc_try into __doc_err — one script line per example line (plus the harness
-// line on top), so a compile or run error maps back to the example's file:line.
-func runDocExample(ex docExample) (int, []string) {
-	stmts, problems := splitDocStmts(ex)
-	if len(problems) > 0 {
-		return 0, problems
-	}
-
-	src := []string{docTry}
-	srcPos := []gotoken.Position{{Filename: ex.file, Line: ex.block.Line}}
-	for k, s := range stmts {
-		codes := slices.Clone(s.codes)
-		last := len(codes) - 1
-		key := strconv.Quote(strconv.Itoa(k))
-		switch s.check.Kind {
-		case kavungen.LineResult:
-			lhs, isExpr, err := docResultTarget(strings.Join(codes, "\n"))
-			if err != nil {
-				problems = append(problems, fmt.Sprintf("%s: `%s // => …`: %v", docWhere(s.lines[last].pos), s.check.Code, err))
-				continue
-			}
-			if isExpr {
-				codes[0] = docGot + "[" + key + "] = format([(" + codes[0]
-				codes[last] += ")])"
-			} else {
-				codes[last] += "; " + docGot + "[" + key + "] = format([" + lhs + "])"
-			}
-		case kavungen.LineError:
-			codes[0] = docErr + "[" + key + "] = __doc_try(func() { " + codes[0]
-			codes[last] += " })"
-		}
-		src = append(src, codes...)
-		for _, l := range s.lines {
-			srcPos = append(srcPos, l.pos)
-		}
-	}
-	if len(problems) > 0 {
-		return 0, problems
-	}
-
-	// where maps a position of the instrumented script back to the example line
-	where := func(line int) string {
-		if line >= 1 && line <= len(srcPos) {
-			return docWhere(srcPos[line-1])
-		}
-		return ex.String()
-	}
-
-	script := kavun.NewScript([]byte(strings.Join(src, "\n")), docGot, docErr)
-	script.AllowAllModules()
-	compiled, err := script.Compile()
-	if err != nil {
-		return 0, []string{fmt.Sprintf("%s: does not compile: %v", where(mainLine(err.Error())), err)}
-	}
-	got, errsGot := core.NewDictValue(map[string]core.Value{}, false), core.NewDictValue(map[string]core.Value{}, false)
-	compiled.MustSet(docGot, got)
-	compiled.MustSet(docErr, errsGot)
-	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
-	machine.AllowAllModules()
-	machine.SetStdin(strings.NewReader("")) // an io example reads an empty input, never the terminal
-	machine.SetStdout(&bytes.Buffer{})      // and prints nowhere
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	runErr := compiled.RunContext(ctx, machine)
-	if runErr != nil {
-		at := ex.String()
-		var re *vm.RuntimeError
-		if errors.As(runErr, &re) {
-			for _, fr := range re.Trace { // innermost first: the outermost frame of the script is the statement
-				if fr.Pos.Filename == "(main)" {
-					at = where(fr.Pos.Line)
-				}
-			}
-			problems = append(problems, fmt.Sprintf("%s: raises %s: %s", at, re.Kind, re.Message))
-		} else {
-			problems = append(problems, fmt.Sprintf("%s: %v", at, runErr))
-		}
-	}
-
-	gotMap := (*core.Dict)(got.Ptr).Elements
-	errMap := (*core.Dict)(errsGot.Ptr).Elements
-	checks := 0
-	for k, s := range stmts {
-		key := strconv.Itoa(k)
-		at := docWhere(s.checkPos)
-		switch s.check.Kind {
-		case kavungen.LineResult:
-			r, ok := gotMap[key]
-			if !ok {
-				if runErr == nil {
-					problems = append(problems, fmt.Sprintf("%s: `%s` was never evaluated", at, s.check.Code))
-				}
-				continue
-			}
-			checks++
-			render, _ := r.AsString()
-			render = strings.TrimSuffix(strings.TrimPrefix(render, "["), "]")
-			if render != s.check.Render {
-				problems = append(problems, fmt.Sprintf("%s: `%s`\n\texpected: %s\n\tactual:   %s", at, s.check.Code, s.check.Render, render))
-			}
-		case kavungen.LineError:
-			r, ok := errMap[key]
-			if !ok {
-				if runErr == nil {
-					problems = append(problems, fmt.Sprintf("%s: `%s` was never run", at, s.check.Code))
-				}
-				continue
-			}
-			checks++
-			if r.Type == value.Undefined {
-				problems = append(problems, fmt.Sprintf("%s: `%s`\n\texpected: raises %s\n\tactual:   does not raise", at, s.check.Code, s.check.ErrKind))
-				continue
-			}
-			e := (*core.Array)(r.Ptr).Elements[0]
-			kind := "(a raise of a non-error value)"
-			if e.Type == value.Error {
-				kind = (*core.Error)(e.Ptr).Kind
-			}
-			if kind != s.check.ErrKind {
-				problems = append(problems, fmt.Sprintf("%s: `%s`\n\texpected: raises %s\n\tactual:   raises %s: %s", at, s.check.Code, s.check.ErrKind, kind, e.String()))
-			}
-		}
-	}
-	return checks, problems
-}
-
-// docResultTarget reads the statement of a `// =>` line: an expression (isExpr, its value is checked), or an
-// assignment or increment, whose target is checked after it runs (lhs, the target's source; several targets are
-// checked as an array).
-func docResultTarget(code string) (lhs string, isExpr bool, err error) {
-	fset := ast.NewFileSet()
-	p := parser.NewParser(fset.AddFile("(stmt)", -1, len(code)), []byte(code), nil)
-	file, err := p.ParseFile()
-	if err != nil {
-		return "", false, err
-	}
-	if len(file.Stmts) != 1 {
-		return "", false, fmt.Errorf("one statement expected, found %d", len(file.Stmts))
-	}
-	switch s := file.Stmts[0].(type) {
-	case *statement.Expression:
-		return "", true, nil
-	case *statement.IncDec:
-		return s.Expr.String(), false, nil
-	case *statement.Assign:
-		var targets []string
-		for _, e := range s.LHS {
-			targets = append(targets, e.String())
-		}
-		if len(targets) == 1 {
-			return targets[0], false, nil
-		}
-		return "[" + strings.Join(targets, ", ") + "]", false, nil
-	}
-	return "", false, fmt.Errorf("an expression or an assignment expected")
-}
-
-// mainLine answers the line of the first "(main):L" position in an error message, or 0.
-func mainLine(msg string) int {
-	if m := mainPos.FindStringSubmatch(msg); m != nil {
-		n, _ := strconv.Atoi(m[1])
-		return n
-	}
-	return 0
-}
-
-var mainPos = regexp.MustCompile(`\(main\):(\d+)`)
-
-// docWhere renders an example line's position as file:line.
-func docWhere(pos gotoken.Position) string {
-	return fmt.Sprintf("%s:%d", pos.Filename, pos.Line)
 }
 
 // TestFuncInfo pins the descriptor every callable kind answers through Value.FuncInfo: a builtin and a module

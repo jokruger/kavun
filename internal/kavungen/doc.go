@@ -90,9 +90,10 @@
 // accepted, at the entry's level). A list must be followed by a blank line: an unindented line right after a list
 // item continues that item (CommonMark lazy continuation).
 //
-// A fenced ```go block of a doc block is an example: a standalone Kavun script that TestDocExamples (kavun_test.go)
-// runs and checks through its `// =>` and `// Error:` comments (examples.go, ClassifyLine). A block that is not a runnable
-// script is fenced ```go norun [reason]; the reference marks it norun, and a page shows it as a plain ```go fence.
+// A fenced ```go block of a doc block is an example: a standalone Kavun script that package reference/examples
+// runs and checks through its `// =>` and `// Error:` comments (TestDocExamples runs Kavun's own). A block that is
+// not a runnable script is fenced ```go norun [reason]; the reference marks it norun, and a page shows it as a plain
+// ```go fence.
 //
 // The reference file (package reference) is the same declarations as data, one per module at its root: every type
 // (with its owning module when module-owned), member, builtin function and module, each with its purity, signature

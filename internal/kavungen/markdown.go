@@ -164,7 +164,7 @@ func renderBody(body []string) []string {
 }
 
 // pageFence answers a fence line as the page shows it: a ```go norun [reason] fence, an example that is not run,
-// is shown as a plain ```go fence — the marker is for TestDocExamples, not for the reader.
+// is shown as a plain ```go fence — the marker is for the example runner (reference/examples), not for the reader.
 func pageFence(line string) string {
 	if lang, noRun, _ := fenceInfo(line); lang == "go" && noRun {
 		return line[:backtickRun(line)] + "go"

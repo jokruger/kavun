@@ -13,6 +13,7 @@ import (
 // finds them bound.
 var _ = func() bool {
 	member.Define(MemberDouble, "double")
+	member.Define(MemberGadget, "gadget")
 	member.Define(MemberLabel, "label")
 	return true
 }()

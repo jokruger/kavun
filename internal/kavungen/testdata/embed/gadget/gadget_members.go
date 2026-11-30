@@ -7,8 +7,9 @@ import (
 
 // Answer twice the gadget's number.
 //
-// ```go norun the fixture's examples are not run
-// g.double()
+// ```go
+// g := import("mymod").gadget(21)
+// g.double()   // => 42
 // ```
 //
 //kavun:member double pure () -> int
@@ -17,6 +18,10 @@ func gadgetDouble(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (core.Va
 }
 
 // Answer the gadget's number.
+//
+// ```go norun a fragment: g is a gadget
+// g.len()
+// ```
 //
 //kavun:member len pure () -> int
 func gadgetLen(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (core.Value, error) {

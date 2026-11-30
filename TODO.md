@@ -12,12 +12,6 @@
     host cannot stop `clock.sleep(1 << 62)` — `RunContext` waits for the run after `Abort`, so it blocks as long as
     the sleep. `core.VM` exposes no way for a native function to observe cancellation. Direction: a
     `Done() <-chan struct{}` (or a context) on `core.VM`, closed by `Abort`, that `sleep` selects on beside its timer.
-24. **Embedders cannot run their doc examples.** Found 2026-11-26 (reference-as-data design). `TestDocExamples`
-    checks Kavun's own examples from `kavun_reference.json`, but the line reader (`ClassifyLine`, the `// =>` /
-    `// Error:` checks) lives in `internal/kavungen` and the runner in `kavun_test.go`, so an embedder's examples —
-    in its own `kavun_reference.json`, run against its own types and modules — have no checker. Direction: a public
-    runner (beside package `reference`: an example block in, a per-line verdict out, the host supplying the
-    configured `Script`).
 
 ## AI-friendliness / authoring feedback
 

@@ -11,6 +11,7 @@ import (
 func init() {
 	m := core.NewModule(ModuleID, "mymod", true)
 	m.PureFn(gadget.MemberDouble, 0, "(n)", modDouble)
+	m.PureFn(gadget.MemberGadget, 1, "(n)", modGadget)
 	m.Const(gadget.MemberLabel, constLabel)
 	if err := m.Register(); err != nil {
 		panic(err)

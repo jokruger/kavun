@@ -35,15 +35,13 @@
           "doc": [
             {
               "kind": "example",
-              "code": "g.double()",
-              "line": 11,
-              "norun": true,
-              "reason": "the fixture's examples are not run"
+              "code": "g := import(\"mymod\").gadget(21)\ng.double()   // => 42",
+              "line": 11
             }
           ],
           "pos": {
             "file": "gadget/gadget_members.go",
-            "line": 14
+            "line": 15
           }
         },
         {
@@ -61,10 +59,18 @@
           },
           "result": "int",
           "summary": "Answer the gadget's number.",
-          "doc": [],
+          "doc": [
+            {
+              "kind": "example",
+              "code": "g.len()",
+              "line": 23,
+              "norun": true,
+              "reason": "a fragment: g is a gadget"
+            }
+          ],
           "pos": {
             "file": "gadget/gadget_members.go",
-            "line": 21
+            "line": 26
           }
         }
       ]
@@ -100,10 +106,47 @@
           },
           "result": "int",
           "summary": "Answer twice n.",
-          "doc": [],
+          "doc": [
+            {
+              "kind": "example",
+              "code": "m := import(\"mymod\")\nm.double(4)   // => 8\nm.double(\"x\")   // Error: invalid_argument_type",
+              "line": 20
+            }
+          ],
           "pos": {
             "file": "mymod/mymod.go",
-            "line": 19
+            "line": 25
+          }
+        },
+        {
+          "name": "gadget",
+          "pure": true,
+          "signature": {
+            "template": "(n)",
+            "arity": 1,
+            "variadic": false,
+            "readings": [
+              {
+                "params": [
+                  {
+                    "name": "n"
+                  }
+                ]
+              }
+            ]
+          },
+          "result": "gadget",
+          "summary": "Answer a [gadget](kavun:type/gadget) holding n.",
+          "doc": [
+            {
+              "kind": "example",
+              "code": "import(\"mymod\").gadget(3)   // => gadget(3)",
+              "line": 37
+            }
+          ],
+          "pos": {
+            "file": "mymod/mymod.go",
+            "line": 40
           }
         }
       ],
@@ -112,10 +155,16 @@
           "name": "label",
           "type": "string",
           "summary": "The module's label, a [`string`](kavun:type/string).",
-          "doc": [],
+          "doc": [
+            {
+              "kind": "example",
+              "code": "import(\"mymod\").label   // => \"embedded\"",
+              "line": 52
+            }
+          ],
           "pos": {
             "file": "mymod/mymod.go",
-            "line": 30
+            "line": 55
           }
         }
       ]

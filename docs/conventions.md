@@ -274,9 +274,13 @@ The harness has three edges. A `// Error:` statement runs inside a closure, so a
 reach the lines after it: bind first, then check the raising use (`x := …` on one line, `x.m() // Error: …` on the
 next). A `// =>` checks an expression or an assignment only: a `defer`, `for` or `if` line cannot carry one (check a
 value the block leaves behind instead), and a `defer` on an `// Error:` line would run when its closure returns.
-After an unexpected raise the rest of the block is not checked: the first failure is the one reported.
+An unexpected raise stops the block: the checks evaluated before it are reported with the raise, and the lines
+after it are not checked.
 
-`TestDocExamples` (`kavun_test.go`) enforces all of it: it reads every example block of `kavun_reference.json`
+The runner is package `reference/examples` (`examples.All` lists a reference's example blocks, `examples.Runner`
+runs one and answers its checks and problems), so an embedder checks its own examples the same way
+([embedding.md § Checking your doc examples](embedding.md#checking-your-doc-examples)).
+`TestDocExamples` (`kavun_test.go`) enforces all of it for Kavun: it reads every example block of `kavun_reference.json`
 through package `reference` (a block carries the line of its first code line, its declaration's `pos` the file; an
 edited example is checked once `go generate ./...` has regenerated the reference, and `TestGeneratedInSync` fails
 until then), runs each block that is not `norun` as one script — every module granted, an empty standard
