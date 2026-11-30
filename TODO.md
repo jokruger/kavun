@@ -28,10 +28,6 @@
     constant holds `os.ModeSetgid` and its summary says set-group-ID, beside `mode_set_uid`; `gui` reads as a typo of
     `gid`. Renaming changes a frozen member-table name (`members.ModeSetGui`, `core/member/builtin.go`) — a core
     version bump — and is a breaking change for scripts.
-- **Constant-fold `re.pattern("literal")`.** The optimizer cannot fold it today (a non-scalar result has no static
-  pool slot), so a pattern built inside a loop is recompiled on every pass; scripts must hoist it by hand. A static
-  pool kind for compiled patterns (encoded as their source, recompiled on decode) would let the compiler fold a
-  literal pattern once. Same shape would serve other pure, immutable owned values.
 
 ## AI-friendliness / authoring feedback
 
@@ -243,7 +239,11 @@
 - `dict`/`record` submap readings — `d.contains(sub)` / `d.remove(sub)` / subset-superset predicates
   (`is_subset_of`) currently raise as deferred; one design pass should decide them together.
 
-- Builtin `regex` type.
+- Builtin `regex` type (replacing the module-owned `re.pattern`): a literal form, a static pool slot (stored as
+  its source, compiled again on decode), so a literal pattern is compiled once per program load like any other
+  constant. Today `re.pattern("literal")` cannot fold (the optimizer turns only scalars back into literals, and
+  the pool has no kind for it), so a pattern built inside a loop is compiled again on every pass and scripts
+  hoist it by hand.
 
 - `??` nullish-coalescing operator — `x ?? default`, substitutes only when `x` is `undefined` (unlike a
       truthy-based fallback, which would wrongly override an explicit `0`/`""`/`false`). New; no existing
