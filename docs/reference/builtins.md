@@ -406,6 +406,10 @@ Report whether `x` is a function: `type_name(x) == "function"`.
 functions alike); `is_callable(x)` is the capability predicate — it additionally covers host-defined callable
 types, which keep their own `type_name`.
 
+The equivalence holds for Kavun's own types; a host-defined type is never a function, whatever name it registers,
+so one that names itself `"function"` breaks it — see [types.md § Member functions are
+values](../types.md#member-functions-are-values).
+
 <a id="is_immutable"></a>
 ### `is_immutable(x) -> bool`
 

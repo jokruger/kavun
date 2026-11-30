@@ -153,6 +153,10 @@ Two predicates, two questions: `is_function(x)` is the **type** predicate (`"fun
 every type name has its `is_T`); `is_callable(x)` is the **capability** predicate — the unifier that also
 answers `true` for host-defined callable types that keep their own type name.
 
+These equivalences, like every contract in this document, are stated for Kavun's own types. A host-defined type
+holds them only as far as its implementation does — one whose registered name is `"function"` answers that from
+`type_name` while `is_function` stays `false` — and Kavun does not restrict what an embedder registers.
+
 ## string, runes, bytes — the text role model
 
 | type | role | mutability | indexing |

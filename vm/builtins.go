@@ -354,6 +354,10 @@ func builtinIsUndefined(vm core.VM, args []core.Value) (core.Value, error) {
 // functions alike); `is_callable(x)` is the capability predicate — it additionally covers host-defined callable
 // types, which keep their own `type_name`.
 //
+// The equivalence holds for Kavun's own types; a host-defined type is never a function, whatever name it registers,
+// so one that names itself `"function"` breaks it — see [types.md § Member functions are
+// values](kavun:doc/types#member-functions-are-values).
+//
 //kavun:builtin is_function slot=26 pure (x) -> bool
 func builtinIsFunction(vm core.VM, args []core.Value) (core.Value, error) {
 	return core.BoolValue(core.IsFunctionKind(args[0].Type)), nil
