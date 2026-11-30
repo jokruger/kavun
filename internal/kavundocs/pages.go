@@ -361,9 +361,9 @@ const (
 		"directives the types' `Methods` tables are generated from, so it cannot disagree with them.\n" +
 		"It answers existence only — each type's page carries the contracts.\n\n" +
 		"`✓` = the type answers the member; `—` = no member-call form on that type (a free builtin or an operator of\n" +
-		"the same meaning may still exist). `record` has no member surface by design (free builtins only), the callable\n" +
-		"kinds have only the universal members, and a `module`'s members are built per module at run time, so none of\n" +
-		"them is a column.\n\n" +
+		"the same meaning may still exist). `record` has no member surface by design (free builtins only), so it is not\n" +
+		"a column; the `module` column holds the members every module answers, its functions being on the module's own\n" +
+		"page.\n\n" +
 		"Every `✓` member is also readable as a value: `x.name` without a call answers a bound member of `x`\n" +
 		"([member functions are values](kavun:doc/types#member-functions-are-values))."
 )

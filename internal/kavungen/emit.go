@@ -77,7 +77,7 @@ func emitGo(ctx *Context, m *packageModel, importPaths map[string]string) ([]byt
 
 	for _, t := range m.types {
 		if !t.hasMembers {
-			continue // a members-less type (record, module): its page only, no table
+			continue // a members-less type (record): its page only, no table
 		}
 		if q != "" {
 			imports[importCore] = true

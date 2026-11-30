@@ -14551,6 +14551,196 @@
       ]
     },
     {
+      "name": "function",
+      "summary": "A callable value: a script function, a builtin, a Go closure or a bound member.",
+      "doc": [
+        {
+          "kind": "text",
+          "markdown": "## Overview\n\nA function is a value like any other: it is stored, passed, returned and called with `f(args)`. Four kinds of\ncallable share the one type name `function` — `type_name(f)` answers `\"function\"` and `{:T}` renders `function`\nfor each — and differ only in where the code lives, which the render shows:\n\n| kind | what it is | renders as |\n| --- | --- | --- |\n| compiled function | a function a script defines (`func(a, b) { … }`, `x => …`) | `<compiled-function:f/2>` |\n| builtin function | a free builtin (`len`) or a module function (`math.cbrt`) | `<builtin-function:len/1>`, `<builtin-function:math.cbrt/1>` |\n| builtin closure | a Go function the host passes in ([embedding.md § Converting Go values](kavun:doc/embedding#converting-go-values)) | `<builtin-closure:clamp/3>` |\n| bound member | a member function read without a call (`\"ab\".upper`) | `<bound-member:string.upper/0>` |\n"
+        },
+        {
+          "kind": "example",
+          "code": "f := func(a, b) { return a + b }\ng := func(x, ...rest) { return x }\ntype_name(f)          // => \"function\"\nf(1, 2)               // => 3\nf                     // => <compiled-function:f/2>\ng                     // => <compiled-function:g/1+>\nlen                   // => <builtin-function:len/1>\nimport(\"math\").cbrt   // => <builtin-function:math.cbrt/1>\n\"ab\".upper            // => <bound-member:string.upper/0>\nf\"{f:T}\"              // => \"function\"",
+          "line": 22
+        },
+        {
+          "kind": "text",
+          "markdown": "\nThe render names the function and its **pair**: the arity — the count of its fixed parameters — and a `+` when\nit is variadic (accepts more). A script function's rest parameter `...rest` is not counted, and its name is its\nstatic path, or `anonymous@file:line:col` (see [language.md § Functions and\nlambdas](kavun:doc/language#functions-and-lambdas)). A call with a count the function does not accept raises\n`wrong_num_arguments`, quoting its parameter list:\n"
+        },
+        {
+          "kind": "example",
+          "code": "f := func(a, b) { return a + b }\nf(1)                  // Error: wrong_num_arguments: (f) expected (a, b), got 1 argument",
+          "line": 41
+        },
+        {
+          "kind": "text",
+          "markdown": "\nA function is immutable and has no content: it is not indexable, not sliceable, not iterable and has no\nlength, and there is no conversion to text (`string(f)` raises `conversion`; `format(f)` renders). A member\nread as a value is described in [types.md § Member functions are\nvalues](kavun:doc/types#member-functions-are-values); how a member calls a callback, in [types.md § Lambda\ncallbacks](kavun:doc/types#lambda-callbacks).\n\n## Operators\n\n| operator | reading | example |\n| --- | --- | --- |\n| `==` / `!=` | the same function; a bound member: the same member bound to equal receivers | `f == f` → `true`; `\"ab\".upper == \"ab\".upper` → `true` |\n| `!` | truthiness — a function is always truthy | `!f` → `false` |\n| everything else | raises `invalid_binary_operator` / `invalid_unary_operator` | `f + 1`, `f < f`, `-f` |\n"
+        },
+        {
+          "kind": "example",
+          "code": "f := func(a, b) { return a + b }\nf == f                // => true\n!f                    // => false\nf + 1                 // Error: invalid_binary_operator\nf[0]                  // Error: not_accessible\nstring(f)             // Error: conversion",
+          "line": 60
+        }
+      ],
+      "pos": {
+        "file": "core/function.go",
+        "line": 68
+      },
+      "members": [
+        {
+          "name": "array",
+          "pure": true,
+          "signature": {
+            "template": "([default])",
+            "arity": 0,
+            "variadic": true,
+            "readings": [
+              {
+                "params": [
+                  {
+                    "name": "default",
+                    "optional": 1
+                  }
+                ]
+              }
+            ]
+          },
+          "result": "array",
+          "summary": "Answer a new one-element `array` holding the receiver.",
+          "doc": [
+            {
+              "kind": "text",
+              "markdown": "Total, so the default is never used.\n"
+            },
+            {
+              "kind": "example",
+              "code": "len.array()           // => [<builtin-function:len/1>]",
+              "line": 70
+            }
+          ],
+          "pos": {
+            "file": "core/function_members.go",
+            "line": 73
+          }
+        },
+        {
+          "name": "copy",
+          "pure": true,
+          "signature": {
+            "template": "()",
+            "arity": 0,
+            "variadic": false,
+            "readings": [
+              {
+                "params": []
+              }
+            ]
+          },
+          "result": "function",
+          "summary": "Answer the receiver — a function is always immutable, so a copy of any depth is the function itself.",
+          "doc": [
+            {
+              "kind": "text",
+              "markdown": "Identity no-ops, kept so generic code never type-errors:\n"
+            },
+            {
+              "kind": "example",
+              "code": "f := func(a, b) { return a + b }\nf.copy() == f         // => true\nf.freeze() == f       // => true",
+              "line": 48
+            }
+          ],
+          "pos": {
+            "file": "core/function_members.go",
+            "line": 53
+          }
+        },
+        {
+          "name": "format",
+          "pure": true,
+          "signature": {
+            "template": "([spec])",
+            "arity": 0,
+            "variadic": true,
+            "readings": [
+              {
+                "params": [
+                  {
+                    "name": "spec",
+                    "optional": 1
+                  }
+                ]
+              }
+            ]
+          },
+          "result": "string",
+          "summary": "Render the function per the [format mini-language](kavun:doc/format_mini_language).",
+          "doc": [
+            {
+              "kind": "text",
+              "markdown": "The render is the detail form — kind, name and pair; `T` renders the type name.\n"
+            },
+            {
+              "kind": "example",
+              "code": "f := func(a, b) { return a + b }\nf.format()            // => \"<compiled-function:f/2>\"\nf.format(\"T\")         // => \"function\"",
+              "line": 33
+            }
+          ],
+          "pos": {
+            "file": "core/function_members.go",
+            "line": 38
+          }
+        },
+        {
+          "name": "freeze",
+          "pure": true,
+          "signature": {
+            "template": "()",
+            "arity": 0,
+            "variadic": false,
+            "readings": [
+              {
+                "params": []
+              }
+            ]
+          },
+          "result": "function",
+          "summary": "Answer the receiver — a function is always immutable; see [`copy`](kavun:type/function/copy).",
+          "doc": [],
+          "pos": {
+            "file": "core/function_members.go",
+            "line": 60
+          }
+        },
+        {
+          "name": "is_true",
+          "pure": true,
+          "signature": {
+            "template": "()",
+            "arity": 0,
+            "variadic": false,
+            "readings": [
+              {
+                "params": []
+              }
+            ]
+          },
+          "result": "bool",
+          "summary": "Report truthiness: a function is always truthy.",
+          "doc": [
+            {
+              "kind": "example",
+              "code": "len.is_true()         // => true",
+              "line": 16
+            }
+          ],
+          "pos": {
+            "file": "core/function_members.go",
+            "line": 19
+          }
+        }
+      ]
+    },
+    {
       "name": "int",
       "summary": "Checked 64-bit signed integers: arithmetic that overflows raises, it never wraps.",
       "doc": [
@@ -15683,32 +15873,180 @@
         {
           "kind": "example",
           "code": "math := import(\"math\")\ntype_name(math)        // => \"module\"\nmath.cbrt(27)          // => 3.0 — a member call\nmath.pi                // => 3.141592653589793 — a constant member\n[8, 27].map(math.cbrt) // => [2.0, 3.0] — a function member read as a value\nformat(math)           // `import(\"math\")` — it renders as the expression that answers it",
-          "line": 20
+          "line": 21
         },
         {
           "kind": "text",
-          "markdown": "\nA source module (`import(\"./helpers\")`, or one added with `Script.AddCustomModule`) is not a `module` value: it\nanswers whatever it `export`s, frozen — a record keeps record rules. See\n[language.md § Modules](kavun:doc/language#modules).\n\nWhich builtin modules a script may import is the host's decision. By default only the **pure** ones (they only\ncompute) are importable; a world-touching module (`clock`, `exec`, `fs`, `io`, `os`) needs a grant, checked at\ncompile time and again by the VM before the bytecode runs (`module_not_allowed`). See [embedding.md § The module\ngrant](kavun:doc/embedding#the-module-grant).\n\n## Operators\n\n| operator | reading | example |\n| --- | --- | --- |\n| `==` / `!=` | the same module (for a builtin module: the same import) | `import(\"math\") == import(\"math\")` → `true` |\n| `in` | a member name | `\"pi\" in math` → `true`; `1 in math` → `false` |\n| `!` | truthiness — a module is always truthy | `!math` → `false` |\n| everything else | raises `invalid_binary_operator` / `invalid_unary_operator` | `math + 1`, `math < math`, `-math` |\n\nA module is not indexable (`math[\"pi\"]` raises `not_accessible` — members are dot access only), not sliceable and\nnot callable.\n\n## Members\n\nA module answers its own functions and constants, plus the five universal members. It has **no** `string()`:\na module has no text content, so `string(math)` raises `conversion` and `math.string()` raises like any missing\nmember.\n\n| member | answers |\n| --- | --- |\n| its functions | `m.f(args)` calls; `m.f` is the `builtin_function` value — the same value every time (`math.cbrt == math.cbrt`) |\n| its constants | the constant's value |\n| `is_true()` | `true` |\n| `format([spec])` | the render, `import(\"math\")`, with the generic spec (`math.format(\">20\")`); `{:T}` → `module` |\n| `copy()` / `freeze()` | the module itself |\n| `array([default])` | `[m]`, a new one-element array holding the module |\n\nA name the module does not have raises, naming the module — as a read and as a call:\n"
+          "markdown": "\nA source module (`import(\"./helpers\")`, or one added with `Script.AddCustomModule`) is not a `module` value: it\nanswers whatever it `export`s, frozen — a record keeps record rules. See\n[language.md § Modules](kavun:doc/language#modules).\n\nWhich builtin modules a script may import is the host's decision. By default only the **pure** ones (they only\ncompute) are importable; a world-touching module (`clock`, `exec`, `fs`, `io`, `os`) needs a grant, checked at\ncompile time and again by the VM before the bytecode runs (`module_not_allowed`). See [embedding.md § The module\ngrant](kavun:doc/embedding#the-module-grant).\n\n## Operators\n\n| operator | reading | example |\n| --- | --- | --- |\n| `==` / `!=` | the same module (for a builtin module: the same import) | `import(\"math\") == import(\"math\")` → `true` |\n| `in` | a member name | `\"pi\" in math` → `true`; `1 in math` → `false` |\n| `!` | truthiness — a module is always truthy | `!math` → `false` |\n| everything else | raises `invalid_binary_operator` / `invalid_unary_operator` | `math + 1`, `math < math`, `-math` |\n\nA module is not indexable (`math[\"pi\"]` raises `not_accessible` — members are dot access only), not sliceable and\nnot callable.\n\n## Functions and constants\n\nA module answers its own functions and constants (listed on its module page), plus the universal members every\nmodule answers, listed below. It has **no** `string()`: a module has no text content, so `string(math)` raises\n`conversion` and `math.string()` raises like any missing member.\n\n| member | answers |\n| --- | --- |\n| its functions | `m.f(args)` calls; `m.f` is the [function](kavun:type/function) value — the same value every time (`math.cbrt == math.cbrt`) |\n| its constants | the constant's value |\n\nA name the module does not have raises, naming the module — as a read and as a call:\n"
         },
         {
           "kind": "example",
           "code": "math := import(\"math\")\nmath.pii       // Error: invalid_selector: module 'math' has no member 'pii'\nmath.pii()     // Error: invalid_method: module 'math' has no member 'pii'\nmath.pi = 1    // Error: not_assignable: module 'math' is read-only: cannot assign member 'pi'",
-          "line": 67
+          "line": 64
         },
         {
           "kind": "text",
-          "markdown": "\n## Size and iteration\n\n`len(m)` counts its functions and constants; `for k, v in m` visits them sorted by name, with functions as\n`builtin_function` values:\n"
+          "markdown": "\n## Size and iteration\n\n`len(m)` counts its functions and constants; `for k, v in m` visits them sorted by name, with functions as\n[function](kavun:type/function) values:\n"
         },
         {
           "kind": "example",
           "code": "h := import(\"hex\")\nlen(h)                                  // => 2\nnames := []\nfor k, _ in h { names.push_in_place(k) }\nnames                                   // => [\"decode\", \"encode\"]",
-          "line": 79
+          "line": 76
         }
       ],
       "pos": {
         "file": "core/module_type.go",
-        "line": 86
+        "line": 83
       },
-      "members": []
+      "members": [
+        {
+          "name": "array",
+          "pure": true,
+          "signature": {
+            "template": "([default])",
+            "arity": 0,
+            "variadic": true,
+            "readings": [
+              {
+                "params": [
+                  {
+                    "name": "default",
+                    "optional": 1
+                  }
+                ]
+              }
+            ]
+          },
+          "result": "array",
+          "summary": "Answer a new one-element `array` holding the receiver.",
+          "doc": [
+            {
+              "kind": "text",
+              "markdown": "Total, so the default is never used.\n"
+            },
+            {
+              "kind": "example",
+              "code": "import(\"math\").array()     // => [import(\"math\")]",
+              "line": 69
+            }
+          ],
+          "pos": {
+            "file": "core/module_type_members.go",
+            "line": 72
+          }
+        },
+        {
+          "name": "copy",
+          "pure": true,
+          "signature": {
+            "template": "()",
+            "arity": 0,
+            "variadic": false,
+            "readings": [
+              {
+                "params": []
+              }
+            ]
+          },
+          "result": "module",
+          "summary": "Answer the receiver — a module is immutable, so a copy of any depth is the module itself.",
+          "doc": [
+            {
+              "kind": "example",
+              "code": "math := import(\"math\")\nmath.copy() == math        // => true\nmath.freeze() == math      // => true",
+              "line": 47
+            }
+          ],
+          "pos": {
+            "file": "core/module_type_members.go",
+            "line": 52
+          }
+        },
+        {
+          "name": "format",
+          "pure": true,
+          "signature": {
+            "template": "([spec])",
+            "arity": 0,
+            "variadic": true,
+            "readings": [
+              {
+                "params": [
+                  {
+                    "name": "spec",
+                    "optional": 1
+                  }
+                ]
+              }
+            ]
+          },
+          "result": "string",
+          "summary": "Render the module per the [format mini-language](kavun:doc/format_mini_language).",
+          "doc": [
+            {
+              "kind": "text",
+              "markdown": "The render is the expression that answers the module; `T` renders the type name.\n"
+            },
+            {
+              "kind": "example",
+              "code": "math := import(\"math\")\nmath.format()              // => \"import(\\\"math\\\")\"\nmath.format(\"T\")           // => \"module\"\nmath.format(\">20\")         // => \"      import(\\\"math\\\")\"",
+              "line": 33
+            }
+          ],
+          "pos": {
+            "file": "core/module_type_members.go",
+            "line": 39
+          }
+        },
+        {
+          "name": "freeze",
+          "pure": true,
+          "signature": {
+            "template": "()",
+            "arity": 0,
+            "variadic": false,
+            "readings": [
+              {
+                "params": []
+              }
+            ]
+          },
+          "result": "module",
+          "summary": "Answer the receiver — a module is immutable already; see [`copy`](kavun:type/module/copy).",
+          "doc": [],
+          "pos": {
+            "file": "core/module_type_members.go",
+            "line": 59
+          }
+        },
+        {
+          "name": "is_true",
+          "pure": true,
+          "signature": {
+            "template": "()",
+            "arity": 0,
+            "variadic": false,
+            "readings": [
+              {
+                "params": []
+              }
+            ]
+          },
+          "result": "bool",
+          "summary": "Report truthiness: a module is always truthy.",
+          "doc": [
+            {
+              "kind": "example",
+              "code": "import(\"math\").is_true()   // => true",
+              "line": 16
+            }
+          ],
+          "pos": {
+            "file": "core/module_type_members.go",
+            "line": 19
+          }
+        }
+      ]
     },
     {
       "name": "rand.generator",

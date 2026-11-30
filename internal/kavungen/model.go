@@ -17,7 +17,7 @@ type typeModel struct {
 	// membersFile reports that <stem>_members.go exists; it must then declare at least one member.
 	membersFile bool
 	// hasMembers reports that the type has a table: a members file, or member directives in the root file itself
-	// (a module-owned type keeps descriptor and bodies in one file). A type without either (record, module) has a
+	// (a module-owned type keeps descriptor and bodies in one file). A type without either (record) has a
 	// page made of its type block alone and no table.
 	hasMembers bool
 }

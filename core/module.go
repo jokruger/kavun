@@ -6,7 +6,6 @@ import (
 	"unsafe"
 
 	"github.com/jokruger/kavun/core/member"
-	"github.com/jokruger/kavun/core/member/members"
 	"github.com/jokruger/kavun/core/value"
 	"github.com/jokruger/kavun/errs"
 )
@@ -85,50 +84,7 @@ type ModuleBuilder struct {
 func NewModule(typeID uint8, name string, pure bool) *ModuleBuilder {
 	def := &ModuleDef{Name: name, Type: typeID, Pure: pure}
 	def.New = func() Value { return Value{Type: typeID, Immutable: true, Ptr: unsafe.Pointer(def)} }
-	b := &ModuleBuilder{def: def, descr: moduleDescr(), roster: map[string]Value{}, slots: map[uint64]bool{}, types: map[uint8]ValueTypeDescr{}}
-	b.method(members.IsTrue, NewPureMethod("()", moduleIsTrue))
-	b.method(members.Format, NewPureMethod("([spec])", moduleFormat))
-	b.method(members.Copy, NewPureMethod("()", moduleCopy))
-	b.method(members.Freeze, NewPureMethod("()", moduleFreeze))
-	b.method(members.Array, NewPureMethod("([default])", moduleArray))
-	return b
-}
-
-// moduleIsTrue is a module's is_true(): the type's IsTrue hook, as a bool.
-// PURE by contract
-func moduleIsTrue(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
-	t, err := ValueTypes[v.Type].IsTrue(v)
-	if err != nil {
-		return Undefined, err
-	}
-	return BoolValue(t), nil
-}
-
-// moduleFormat is a module's format([spec]).
-// PURE by contract
-func moduleFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	return FormatWithSpec(v, id, args)
-}
-
-// moduleCopy is a module's copy(): the receiver — a module is immutable, so a copy of any depth is the value itself.
-// PURE by contract
-func moduleCopy(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
-	return v, nil
-}
-
-// moduleFreeze is a module's freeze(): the receiver — a module is immutable already.
-// PURE by contract
-func moduleFreeze(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
-	return v, nil
-}
-
-// moduleArray is a module's array([default]): a new one-element array holding the receiver.
-// PURE by contract
-func moduleArray(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	if len(args) > 1 {
-		return Undefined, ErrArgCount
-	}
-	return NewArrayValue([]Value{v}, false), nil
+	return &ModuleBuilder{def: def, descr: moduleDescr(), roster: map[string]Value{}, slots: map[uint64]bool{}, types: map[uint8]ValueTypeDescr{}}
 }
 
 // Fn declares a module function the optimizer never folds, at slot (0–127) of the module's builtin-function slots.
@@ -292,7 +248,7 @@ func UnregisterModule(typeID uint8) error {
 }
 
 // name answers id's member name, recording the builder's first refusal: an unbound id, a name this module already
-// declares, or one of the five universal members every module answers itself.
+// declares, or one of the universal members every module answers itself (moduleTypeMethods).
 func (b *ModuleBuilder) name(id member.ID) (string, bool) {
 	if b.err != nil {
 		return "", false
@@ -301,7 +257,7 @@ func (b *ModuleBuilder) name(id member.ID) (string, bool) {
 	switch {
 	case id == member.Unknown || name == "":
 		b.fail(fmt.Errorf("member id %d is not bound", id))
-	case id == members.IsTrue || id == members.Format || id == members.Copy || id == members.Freeze || id == members.Array:
+	case int(id) < len(moduleTypeMethods) && moduleTypeMethods[id].Fn != nil:
 		b.fail(fmt.Errorf("%q is a universal member and cannot be declared", name))
 	case b.has(name):
 		b.fail(fmt.Errorf("%q is declared twice", name))

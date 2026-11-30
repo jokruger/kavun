@@ -28,7 +28,7 @@ carry the full contracts; [reference/function_matrix.md](reference/function_matr
 | [range](reference/types/range.md) | lazy integer sequence `start..stop` (stop excluded); immutable, computed, never materialized |
 | [dict](reference/types/dict.md) | mutable set of keys with attached values; the key is the element |
 | [record](reference/types/record.md) | field bag with `r.field` access; **no member surface by design** — free builtins only |
-| function / closure / builtin / bound member | callables; `type_name()` answers `"function"` for all four |
+| [function](reference/types/function.md) | callables — script functions, builtins, host closures, bound members; `type_name()` answers `"function"` for all four |
 | [module](reference/types/module.md) | a builtin module as `import` answers it: read-only members, dot access only |
 | [fs.file](reference/types/fs_file.md), [exec.command](reference/types/exec_command.md), [exec.process](reference/types/exec_process.md) | handles on the world owned by the `fs` and `exec` modules: identity equality, every member impure |
 | [re.pattern](reference/types/re_pattern.md) | a compiled regular expression owned by the `re` module: immutable, pure members, equal by source |

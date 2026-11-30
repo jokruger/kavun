@@ -13734,9 +13734,10 @@ func TestMultiFormCoverage(t *testing.T) {
 // entry without a directive) and a reference that is stale against the binary. The owners are checked both ways
 // too: the types (by name, with the module that owns a module-owned type) and the modules.
 //
-// The exceptions are the hand tables no directive declares (docs/conventions.md; the reference has no `function`
-// type): every member of the callable kinds (refMatchCallableKinds) and the universal members every module answers
-// (refMatchUniversal).
+// Two reference types are several runtime tables: `function` is the four callable kinds (refMatchFunctionKinds),
+// each kind's table checked against it, and `module` is the universal members every module answers beside its
+// functions, checked for every module. Both ways: each kind and each module answers every member of its reference
+// type.
 func TestReferenceMatchesRuntime(t *testing.T) {
 	_, self, _, ok := runtime.Caller(0)
 	require.True(t, ok, "locating kavun_test.go")
@@ -13760,25 +13761,42 @@ func TestReferenceMatchesRuntime(t *testing.T) {
 		return ok && def.Type < value.FirstUserDefinedType // an embedder module a test registered is not Kavun's
 	}
 
+	// a module's function, as opposed to a universal member: it answers a Properties entry (its function value)
+	moduleFunction := func(module, name string) bool {
+		def, _ := core.LookupModule(module)
+		props, id := core.ValueTypes[def.Type].Properties, member.Lookup(name)
+		return int(id) < len(props) && props[id].Get != nil
+	}
+
 	// runtime → reference: the callables
-	seen := map[string]bool{} // kind:owner.name of every runtime callable checked
+	walked := map[string]bool{}             // kind:key of every runtime callable checked
+	seen := map[string]bool{}               // kind:owner.name of every reference entry a runtime callable matched
+	answers := map[string]map[string]bool{} // a function kind or a module → the members of its reference type it answers
 	checked := 0
 	for _, c := range walkCallables(t) {
 		name := strings.TrimPrefix(c.key, c.owner+".")
+		kind, owner, table := c.kind, c.owner, ""
 		switch {
-		case c.kind == reference.OwnerType && refMatchCallableKinds[c.typ]:
-			continue
-		case c.kind == reference.OwnerModule && refMatchUniversal[name]:
-			continue
+		case c.kind == reference.OwnerType && refMatchFunctionKinds[c.typ]:
+			owner, table = refMatchFunctionType, fmt.Sprintf("function kind %d", c.typ)
 		case c.kind == reference.OwnerModule && !kavunModule(c.owner):
 			continue
+		case c.kind == reference.OwnerModule && !moduleFunction(c.owner, name):
+			kind, owner, table = reference.OwnerType, refMatchModuleType, "module "+c.owner
 		}
-		if seen[string(c.kind)+":"+c.key] {
+		if walked[string(c.kind)+":"+c.key] {
 			continue // a module function: its Methods entry and its builtin-function slot, checked once
 		}
-		seen[string(c.kind)+":"+c.key] = true
+		walked[string(c.kind)+":"+c.key] = true
+		seen[string(kind)+":"+owner+"."+name] = true
+		if table != "" {
+			if answers[table] == nil {
+				answers[table] = map[string]bool{}
+			}
+			answers[table][name] = true
+		}
 		checked++
-		r, ok := lookup(c.kind, c.owner, name)
+		r, ok := lookup(kind, owner, name)
 		switch {
 		case !ok:
 			t.Errorf("%s %s: registered at runtime, not in the reference (no //kavun: directive?)", c.kind, c.label)
@@ -13818,6 +13836,29 @@ func TestReferenceMatchesRuntime(t *testing.T) {
 	}
 
 	// reference → runtime
+	for table, names := range answers {
+		typ := refMatchModuleType
+		if strings.HasPrefix(table, "function ") {
+			typ = refMatchFunctionType
+		}
+		ref, ok := set.Type(typ)
+		require.True(t, ok, "reference type %s", typ)
+		for _, m := range ref.Members {
+			if !names[m.Name] {
+				t.Errorf("type %s.%s: in the reference, not answered by %s", typ, m.Name, table)
+			}
+		}
+	}
+	for tid := range refMatchFunctionKinds {
+		if answers[fmt.Sprintf("function kind %d", tid)] == nil {
+			t.Errorf("function kind %d: no sample walked", tid)
+		}
+	}
+	for _, name := range core.ModuleNames() {
+		if kavunModule(name) && answers["module "+name] == nil {
+			t.Errorf("module %s: no universal member walked", name)
+		}
+	}
 	refEntries := 0
 	for e := range set.Callables() {
 		refEntries++
@@ -13852,10 +13893,13 @@ func TestReferenceMatchesRuntime(t *testing.T) {
 	runtimeTypes := map[string]uint8{}
 	for id := range int(value.FirstUserDefinedType) {
 		tid := uint8(id)
-		if refMatchCallableKinds[tid] || refMatchNoPage[tid] || core.ModuleByType(tid) != nil {
-			continue // no page (TODO.md potential problem 23, or by design); a module is the reference type `module`
+		if refMatchNoPage[tid] || core.ModuleByType(tid) != nil {
+			continue // no page by design; a module is the reference type `module`
 		}
-		name := core.ValueTypes[tid].Name(core.Value{Type: tid})
+		name := refMatchFunctionType // a function kind's Name renders a value; its type name is `function`
+		if !refMatchFunctionKinds[tid] {
+			name = core.ValueTypes[tid].Name(core.Value{Type: tid})
+		}
 		if name == fmt.Sprintf("<unknown:%d>", tid) {
 			continue // not registered
 		}
@@ -13901,13 +13945,11 @@ func TestReferenceMatchesRuntime(t *testing.T) {
 	require.True(t, refEntries >= 1000, "only %d reference entries", refEntries)
 }
 
-// The exceptions of TestReferenceMatchesRuntime: the hand tables no //kavun: directive declares.
+// The runtime types TestReferenceMatchesRuntime reads differently from one table per reference type.
 var (
-	// refMatchCallableKinds are the callable kinds — builtin functions, builtin closures, compiled functions, bound
-	// members —, whose small hand tables hold the universal members only.
-	refMatchCallableKinds = map[uint8]bool{value.BuiltinFunction: true, value.BuiltinClosure: true, value.CompiledFunction: true, value.BoundMember: true}
-	// refMatchUniversal are the members every module answers itself (core.NewModule), beside its functions.
-	refMatchUniversal = map[string]bool{"is_true": true, "format": true, "copy": true, "freeze": true, "array": true}
+	// refMatchFunctionKinds are the kinds of the reference type `function` — builtin functions, builtin closures,
+	// compiled functions, bound members —, each its own runtime type sharing the one member table.
+	refMatchFunctionKinds = map[uint8]bool{value.BuiltinFunction: true, value.BuiltinClosure: true, value.CompiledFunction: true, value.BoundMember: true}
 	// refMatchNoPage are the runtime types with no page by design: the iterators, the parsed format spec and the
 	// value pointer are internal values a script never names.
 	refMatchNoPage = map[uint8]bool{value.ArrayIterator: true, value.BytesIterator: true, value.DictIterator: true,
@@ -13916,6 +13958,9 @@ var (
 
 // refMatchModuleType is the reference type of every module value: the runtime registers one type per module.
 const refMatchModuleType = "module"
+
+// refMatchFunctionType is the reference type of every callable kind (refMatchFunctionKinds).
+const refMatchFunctionType = "function"
 
 // TestDocExamples runs every example block of kavun_reference.json — the fenced ```go examples of the //kavun: doc
 // blocks, read through package reference — as a

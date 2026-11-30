@@ -2,8 +2,6 @@ package core
 
 import (
 	"fmt"
-	"github.com/jokruger/kavun/core/member"
-	"github.com/jokruger/kavun/core/member/members"
 	"unsafe"
 
 	"github.com/jokruger/kavun/core/value"
@@ -44,51 +42,7 @@ var TypeBuiltinClosure = ValueTypeDescr{
 	Call:       builtinClosureTypeCall,                                    // CALLABLE-DEPENDENT by contract
 	FuncInfo:   builtinClosureTypeFuncInfo,                                // PURE by contract
 
-	Methods: []Method{
-		members.IsTrue: NewPureMethod("()", builtinClosureIsTrue),
-		members.Format: NewPureMethod("([spec])", builtinClosureFormat),
-		members.Copy:   NewPureMethod("()", builtinClosureCopy),
-		members.Freeze: NewPureMethod("()", builtinClosureFreeze),
-		members.Array:  NewPureMethod("([default])", builtinClosureArray),
-	},
-}
-
-// builtinClosureIsTrue is a builtin closure's is_true(): the type's IsTrue hook, as a bool.
-// PURE by contract
-func builtinClosureIsTrue(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
-	t, err := ValueTypes[v.Type].IsTrue(v)
-	if err != nil {
-		return Undefined, err
-	}
-	return BoolValue(t), nil
-}
-
-// builtinClosureFormat is a builtin closure's format([spec]).
-// PURE by contract
-func builtinClosureFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	return FormatWithSpec(v, id, args)
-}
-
-// builtinClosureCopy is a builtin closure's copy(): the receiver — a builtin closure is immutable, so a copy of any depth is the
-// value itself.
-// PURE by contract
-func builtinClosureCopy(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
-	return v, nil
-}
-
-// builtinClosureFreeze is a builtin closure's freeze(): the receiver — a builtin closure is immutable already.
-// PURE by contract
-func builtinClosureFreeze(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
-	return v, nil
-}
-
-// builtinClosureArray is a builtin closure's array([default]): a new one-element array holding the receiver.
-// PURE by contract
-func builtinClosureArray(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	if len(args) > 1 {
-		return Undefined, ErrArgCount
-	}
-	return NewArrayValue([]Value{v}, false), nil
+	Methods: functionMethods,
 }
 
 func builtinClosureTypeName(v Value) string {

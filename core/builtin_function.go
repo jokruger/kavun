@@ -2,8 +2,6 @@ package core
 
 import (
 	"fmt"
-	"github.com/jokruger/kavun/core/member"
-	"github.com/jokruger/kavun/core/member/members"
 
 	"github.com/jokruger/kavun/core/value"
 )
@@ -52,51 +50,7 @@ var TypeBuiltinFunction = ValueTypeDescr{
 	Call:         builtinFunctionTypeCall,                                    // CALLABLE-DEPENDENT by contract
 	FuncInfo:     builtinFunctionTypeFuncInfo,                                // PURE by contract
 
-	Methods: []Method{
-		members.IsTrue: NewPureMethod("()", builtinFunctionIsTrue),
-		members.Format: NewPureMethod("([spec])", builtinFunctionFormat),
-		members.Copy:   NewPureMethod("()", builtinFunctionCopy),
-		members.Freeze: NewPureMethod("()", builtinFunctionFreeze),
-		members.Array:  NewPureMethod("([default])", builtinFunctionArray),
-	},
-}
-
-// builtinFunctionIsTrue is a builtin function's is_true(): the type's IsTrue hook, as a bool.
-// PURE by contract
-func builtinFunctionIsTrue(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
-	t, err := ValueTypes[v.Type].IsTrue(v)
-	if err != nil {
-		return Undefined, err
-	}
-	return BoolValue(t), nil
-}
-
-// builtinFunctionFormat is a builtin function's format([spec]).
-// PURE by contract
-func builtinFunctionFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	return FormatWithSpec(v, id, args)
-}
-
-// builtinFunctionCopy is a builtin function's copy(): the receiver — a builtin function is immutable, so a copy of any depth is the
-// value itself.
-// PURE by contract
-func builtinFunctionCopy(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
-	return v, nil
-}
-
-// builtinFunctionFreeze is a builtin function's freeze(): the receiver — a builtin function is immutable already.
-// PURE by contract
-func builtinFunctionFreeze(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
-	return v, nil
-}
-
-// builtinFunctionArray is a builtin function's array([default]): a new one-element array holding the receiver.
-// PURE by contract
-func builtinFunctionArray(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	if len(args) > 1 {
-		return Undefined, ErrArgCount
-	}
-	return NewArrayValue([]Value{v}, false), nil
+	Methods: functionMethods,
 }
 
 // builtinFunctionAt answers the function registered at slot, or nil for a slot out of range or empty.

@@ -2,8 +2,6 @@ package core
 
 import (
 	"fmt"
-	"github.com/jokruger/kavun/core/member"
-	"github.com/jokruger/kavun/core/member/members"
 	"math"
 	"unsafe"
 
@@ -330,51 +328,7 @@ var TypeCompiledFunction = ValueTypeDescr{
 	Call:         compiledFunctionTypeCall,                                    // CALLABLE-DEPENDENT by contract
 	FuncInfo:     compiledFunctionTypeFuncInfo,                                // PURE by contract
 
-	Methods: []Method{
-		members.IsTrue: NewPureMethod("()", compiledFunctionIsTrue),
-		members.Format: NewPureMethod("([spec])", compiledFunctionFormat),
-		members.Copy:   NewPureMethod("()", compiledFunctionCopy),
-		members.Freeze: NewPureMethod("()", compiledFunctionFreeze),
-		members.Array:  NewPureMethod("([default])", compiledFunctionArray),
-	},
-}
-
-// compiledFunctionIsTrue is a compiled function's is_true(): the type's IsTrue hook, as a bool.
-// PURE by contract
-func compiledFunctionIsTrue(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
-	t, err := ValueTypes[v.Type].IsTrue(v)
-	if err != nil {
-		return Undefined, err
-	}
-	return BoolValue(t), nil
-}
-
-// compiledFunctionFormat is a compiled function's format([spec]).
-// PURE by contract
-func compiledFunctionFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	return FormatWithSpec(v, id, args)
-}
-
-// compiledFunctionCopy is a compiled function's copy(): the receiver — a compiled function is immutable, so a copy of any depth is the
-// value itself.
-// PURE by contract
-func compiledFunctionCopy(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
-	return v, nil
-}
-
-// compiledFunctionFreeze is a compiled function's freeze(): the receiver — a compiled function is immutable already.
-// PURE by contract
-func compiledFunctionFreeze(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
-	return v, nil
-}
-
-// compiledFunctionArray is a compiled function's array([default]): a new one-element array holding the receiver.
-// PURE by contract
-func compiledFunctionArray(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	if len(args) > 1 {
-		return Undefined, ErrArgCount
-	}
-	return NewArrayValue([]Value{v}, false), nil
+	Methods: functionMethods,
 }
 
 func compiledFunctionTypeName(v Value) string {

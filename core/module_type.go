@@ -2,6 +2,7 @@ package core
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/jokruger/kavun/core/member"
 	"github.com/jokruger/kavun/errs"
@@ -46,20 +47,16 @@ import (
 // A module is not indexable (`math["pi"]` raises `not_accessible` — members are dot access only), not sliceable and
 // not callable.
 //
-// ## Members
+// ## Functions and constants
 //
-// A module answers its own functions and constants, plus the five universal members. It has **no** `string()`:
-// a module has no text content, so `string(math)` raises `conversion` and `math.string()` raises like any missing
-// member.
+// A module answers its own functions and constants (listed on its module page), plus the universal members every
+// module answers, listed below. It has **no** `string()`: a module has no text content, so `string(math)` raises
+// `conversion` and `math.string()` raises like any missing member.
 //
 // | member | answers |
 // | --- | --- |
-// | its functions | `m.f(args)` calls; `m.f` is the `builtin_function` value — the same value every time (`math.cbrt == math.cbrt`) |
+// | its functions | `m.f(args)` calls; `m.f` is the [function](kavun:type/function) value — the same value every time (`math.cbrt == math.cbrt`) |
 // | its constants | the constant's value |
-// | `is_true()` | `true` |
-// | `format([spec])` | the render, `import("math")`, with the generic spec (`math.format(">20")`); `{:T}` → `module` |
-// | `copy()` / `freeze()` | the module itself |
-// | `array([default])` | `[m]`, a new one-element array holding the module |
 //
 // A name the module does not have raises, naming the module — as a read and as a call:
 //
@@ -73,7 +70,7 @@ import (
 // ## Size and iteration
 //
 // `len(m)` counts its functions and constants; `for k, v in m` visits them sorted by name, with functions as
-// `builtin_function` values:
+// [function](kavun:type/function) values:
 //
 // ```go
 // h := import("hex")
@@ -85,7 +82,8 @@ import (
 //
 //kavun:type module
 
-// moduleDescr is the descriptor every module type starts from; ModuleBuilder adds its Methods and Properties. The
+// moduleDescr is the descriptor every module type starts from — its Methods a copy of the universal members, never
+// the generated table itself; ModuleBuilder adds the module's functions and its Properties. The
 // hooks reach the module through moduleDefs[v.Type], never through Ptr, so an embedder factory may use Ptr.
 func moduleDescr() ValueTypeDescr {
 	d := DefaultValueType
@@ -106,6 +104,8 @@ func moduleDescr() ValueTypeDescr {
 	d.AssignIndex = moduleTypeAssignIndex                           // IMPURE by contract (refuses: a module is read-only)
 	d.CallNamedMethod = moduleTypeCallNamedMethod                   // METHOD-DEPENDENT by contract
 	d.IsNamedMethodPure = func(string) bool { return false }        // every member is in the table
+
+	d.Methods = slices.Clone(moduleTypeMethods) // the universal members; ModuleBuilder adds the module's functions
 	return d
 }
 

@@ -31,7 +31,7 @@
 // only: it reaches the reference, never the table. Source order carries no meaning: entries may sit anywhere in their
 // files, and the reference lists them alphabetically. The generated kavun_gen.go holds, per package: `var <stem>Methods =
 // []Method{…}` for each type with a members file (its descriptor says `Methods: <stem>Methods,`; a type whose
-// <stem>_members.go does not exist — record, module — gets no table, and its descriptor is untouched; a members file
+// <stem>_members.go does not exist — record — gets no table, and its descriptor is untouched; a members file
 // that exists must declare at least one member), an init that fills the builtin function table, and an init that
 // declares and registers the module.
 //

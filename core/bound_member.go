@@ -5,7 +5,6 @@ import (
 	"unsafe"
 
 	"github.com/jokruger/kavun/core/member"
-	"github.com/jokruger/kavun/core/member/members"
 	"github.com/jokruger/kavun/core/value"
 )
 
@@ -37,51 +36,7 @@ var TypeBoundMember = ValueTypeDescr{
 	Call:         boundMemberTypeCall,                                    // CALLABLE-DEPENDENT by contract
 	FuncInfo:     boundMemberTypeFuncInfo,                                // PURE by contract
 
-	Methods: []Method{
-		members.IsTrue: NewPureMethod("()", boundMemberIsTrue),
-		members.Format: NewPureMethod("([spec])", boundMemberFormat),
-		members.Copy:   NewPureMethod("()", boundMemberCopy),
-		members.Freeze: NewPureMethod("()", boundMemberFreeze),
-		members.Array:  NewPureMethod("([default])", boundMemberArray),
-	},
-}
-
-// boundMemberIsTrue is a bound member's is_true(): the type's IsTrue hook, as a bool.
-// PURE by contract
-func boundMemberIsTrue(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
-	t, err := ValueTypes[v.Type].IsTrue(v)
-	if err != nil {
-		return Undefined, err
-	}
-	return BoolValue(t), nil
-}
-
-// boundMemberFormat is a bound member's format([spec]).
-// PURE by contract
-func boundMemberFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	return FormatWithSpec(v, id, args)
-}
-
-// boundMemberCopy is a bound member's copy(): the receiver — a bound member is immutable, so a copy of any depth is the
-// value itself.
-// PURE by contract
-func boundMemberCopy(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
-	return v, nil
-}
-
-// boundMemberFreeze is a bound member's freeze(): the receiver — a bound member is immutable already.
-// PURE by contract
-func boundMemberFreeze(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
-	return v, nil
-}
-
-// boundMemberArray is a bound member's array([default]): a new one-element array holding the receiver.
-// PURE by contract
-func boundMemberArray(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	if len(args) > 1 {
-		return Undefined, ErrArgCount
-	}
-	return NewArrayValue([]Value{v}, false), nil
+	Methods: functionMethods,
 }
 
 // entry is the receiver type's table entry for the bound member, or a zero entry for a name-path member.

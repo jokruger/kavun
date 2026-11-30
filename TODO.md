@@ -12,12 +12,6 @@
     host cannot stop `clock.sleep(1 << 62)` — `RunContext` waits for the run after `Abort`, so it blocks as long as
     the sleep. `core.VM` exposes no way for a native function to observe cancellation. Direction: a
     `Done() <-chan struct{}` (or a context) on `core.VM`, closed by `Abort`, that `sleep` selects on beside its timer.
-23. **The universal members of `function` and `module` are not in the reference.** Found 2026-11-26 (reference-as-data
-    design). The callable kinds (`core/builtin_function.go`, `builtin_closure.go`, `compiled_function.go`,
-    `bound_member.go`) and `module` keep hand tables of `is_true`, `format`, `copy`, `freeze`, `array`, with no
-    `//kavun:` directive, and `function` has no reference page at all — so `kavun_reference.json` cannot answer an
-    LSP's completion of `f.` or `m.`, and `TestReferenceMatchesRuntime` lists them as exceptions. Direction:
-    directives for those hand tables (bodies stay per kind) and a `function` type page.
 24. **Embedders cannot run their doc examples.** Found 2026-11-26 (reference-as-data design). `TestDocExamples`
     checks Kavun's own examples from `kavun_reference.json`, but the line reader (`ClassifyLine`, the `// =>` /
     `// Error:` checks) lives in `internal/kavungen` and the runner in `kavun_test.go`, so an embedder's examples —

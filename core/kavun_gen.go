@@ -428,6 +428,16 @@ var floatMethods = []Method{
 	members.Log2:             NewPureMethod("()", floatLog2),
 }
 
+// functionMethods is the function type's member table,
+// generated from the directives in function_members.go.
+var functionMethods = []Method{
+	members.IsTrue: NewPureMethod("()", functionIsTrue),
+	members.Format: NewPureMethod("([spec])", functionFormat),
+	members.Copy:   NewPureMethod("()", functionCopy),
+	members.Freeze: NewPureMethod("()", functionFreeze),
+	members.Array:  NewPureMethod("([default])", functionArray),
+}
+
 // intMethods is the int type's member table,
 // generated from the directives in int_members.go.
 var intMethods = []Method{
@@ -469,6 +479,16 @@ var intMethods = []Method{
 	members.InDays:         NewPureMethod("()", intInDays),
 	members.InWeeks:        NewPureMethod("()", intInWeeks),
 	members.DurationString: NewPureMethod("()", intDurationString),
+}
+
+// moduleTypeMethods is the module type's member table,
+// generated from the directives in module_type_members.go.
+var moduleTypeMethods = []Method{
+	members.IsTrue: NewPureMethod("()", moduleIsTrue),
+	members.Format: NewPureMethod("([spec])", moduleFormat),
+	members.Copy:   NewPureMethod("()", moduleCopy),
+	members.Freeze: NewPureMethod("()", moduleFreeze),
+	members.Array:  NewPureMethod("([default])", moduleArray),
 }
 
 // intRangeMethods is the range type's member table,

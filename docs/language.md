@@ -730,7 +730,8 @@ The two names are distinct unless both are `_`: `for k, k in m { }` is a compile
 
 ## Functions and lambdas
 
-Functions are first-class values. The short arrow syntax is idiomatic for callbacks:
+Functions are first-class values, of type [`function`](reference/types/function.md). The short arrow syntax is
+idiomatic for callbacks:
 
 ```go
 double = x => x * 2

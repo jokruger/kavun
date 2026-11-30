@@ -230,7 +230,7 @@ counter()   // 1
 A function with no `return` returns `undefined`. A function is named by its static path — `f := func…` is `f`,
 `x = {a: {h: func…}}` is `x.a.h`, `obj.h = func…` is `obj.h`; an index, array element, call argument or `?:` ends
 the path, none is `anonymous@q.kvn:3:9` — and shown by it: `format(f)` is `"<compiled-function:f/2>"`, a wrong
-count raises `(f) expected (x, y), got 1 argument`.
+count raises `(f) expected (x, y), got 1 argument`. Every callable is of type [`function`](reference/types/function.md).
 
 ## Placeholder syntax (`_`)
 
