@@ -177,7 +177,7 @@ Truncate a file to `size` bytes.
 - [`mode_exclusive -> int`](#mode_exclusive)
 - [`mode_named_pipe -> int`](#mode_named_pipe)
 - [`mode_perm -> int`](#mode_perm)
-- [`mode_set_gui -> int`](#mode_set_gui)
+- [`mode_set_gid -> int`](#mode_set_gid)
 - [`mode_set_uid -> int`](#mode_set_uid)
 - [`mode_socket -> int`](#mode_socket)
 - [`mode_sticky -> int`](#mode_sticky)
@@ -231,8 +231,8 @@ The file mode bit of a named pipe (FIFO).
 
 The mask of a file mode's Unix permission bits, octal 777.
 
-<a id="mode_set_gui"></a>
-### `mode_set_gui -> int`
+<a id="mode_set_gid"></a>
+### `mode_set_gid -> int`
 
 The set-group-ID file mode bit.
 

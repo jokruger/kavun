@@ -24,10 +24,6 @@
     in its own `kavun_reference.json`, run against its own types and modules — have no checker. Direction: a public
     runner (beside package `reference`: an example block in, a per-line verdict out, the host supplying the
     configured `Script`).
-25. **`fs.mode_set_gui` looks like a misspelling of set-gid.** Found 2026-11-26 (the `//kavun:const` sweep). The
-    constant holds `os.ModeSetgid` and its summary says set-group-ID, beside `mode_set_uid`; `gui` reads as a typo of
-    `gid`. Renaming changes a frozen member-table name (`members.ModeSetGui`, `core/member/builtin.go`) — a core
-    version bump — and is a breaking change for scripts.
 
 ## AI-friendliness / authoring feedback
 

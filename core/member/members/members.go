@@ -552,7 +552,7 @@ const (
 	ModeNamedPipe     = 927
 	ModeSocket        = 928
 	ModeSetUID        = 929
-	ModeSetGui        = 930
+	ModeSetGID        = 930
 	ModeCharDevice    = 931
 	ModeSticky        = 932
 	ModeType          = 933

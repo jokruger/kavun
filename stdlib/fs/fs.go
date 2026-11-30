@@ -141,8 +141,8 @@ var constModeSetUID = core.IntValue(int64(os.ModeSetuid))
 
 // The set-group-ID file mode bit.
 //
-//kavun:const mode_set_gui -> int
-var constModeSetGui = core.IntValue(int64(os.ModeSetgid))
+//kavun:const mode_set_gid -> int
+var constModeSetGID = core.IntValue(int64(os.ModeSetgid))
 
 // The file mode bit of a Unix character device, set together with [`mode_device`](#mode_device).
 //

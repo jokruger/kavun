@@ -455,7 +455,7 @@ var builtinNames = [...]string{
 	members.ModeNamedPipe:            "mode_named_pipe",
 	members.ModeSocket:               "mode_socket",
 	members.ModeSetUID:               "mode_set_uid",
-	members.ModeSetGui:               "mode_set_gui",
+	members.ModeSetGID:               "mode_set_gid",
 	members.ModeCharDevice:           "mode_char_device",
 	members.ModeSticky:               "mode_sticky",
 	members.ModeType:                 "mode_type",

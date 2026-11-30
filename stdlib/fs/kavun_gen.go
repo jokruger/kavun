@@ -58,7 +58,7 @@ func init() {
 	m.Const(members.ModeExclusive, constModeExclusive)
 	m.Const(members.ModeNamedPipe, constModeNamedPipe)
 	m.Const(members.ModePerm, constModePerm)
-	m.Const(members.ModeSetGui, constModeSetGui)
+	m.Const(members.ModeSetGID, constModeSetGID)
 	m.Const(members.ModeSetUID, constModeSetUID)
 	m.Const(members.ModeSocket, constModeSocket)
 	m.Const(members.ModeSticky, constModeSticky)

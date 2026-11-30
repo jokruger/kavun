@@ -30178,7 +30178,7 @@
           }
         },
         {
-          "name": "mode_set_gui",
+          "name": "mode_set_gid",
           "type": "int",
           "summary": "The set-group-ID file mode bit.",
           "doc": [],
