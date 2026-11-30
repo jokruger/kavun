@@ -48,7 +48,7 @@ func init() {
 	m.Fn(members.Exec, 0, "(name, ...args)", execExec)
 	m.Fn(members.ExecLookPath, 1, "(file)", execLookPath)
 	m.Fn(members.StartProcess, 2, "(name, argv, dir, env)", execStartProcess)
-	m.Fn(members.FindProcess, 3, "(pid)", execFindProcess)
+	m.Fn(members.GetProcess, 4, "(pid[, default])", execGetProcess)
 	moduleExtras(m)
 	if err := m.Register(); err != nil {
 		panic(err)

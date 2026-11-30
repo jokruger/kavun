@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "origin": "github.com/jokruger/kavun",
-  "core_version": "2.1",
+  "core_version": "2.2",
   "docs": "https://github.com/jokruger/kavun/blob/main/docs",
   "types": [
     {
@@ -10606,7 +10606,7 @@
     {
       "name": "exec.process",
       "module": "exec",
-      "summary": "A process, as `exec.start_process`, `exec.find_process` and `command.process()` answer it.",
+      "summary": "A process, as `exec.start_process`, `exec.get_process` and `command.process()` answer it.",
       "doc": [
         {
           "kind": "text",
@@ -27159,7 +27159,7 @@
         {
           "kind": "example",
           "code": "exec := import(\"exec\")\nstring(exec.exec(\"echo\", \"hi\").output())   // => \"hi\\n\" — output() answers bytes\np := exec.start_process(\"/bin/sleep\", [\"sleep\", \"0\"], \"\", [])\np.wait().success                        // => true",
-          "line": 20
+          "line": 21
         },
         {
           "kind": "text",
@@ -27168,7 +27168,7 @@
       ],
       "pos": {
         "file": "stdlib/exec/exec.go",
-        "line": 34
+        "line": 35
       },
       "functions": [
         {
@@ -27199,7 +27199,7 @@
           ],
           "pos": {
             "file": "stdlib/exec/exec.go",
-            "line": 46
+            "line": 47
           }
         },
         {
@@ -27229,37 +27229,46 @@
           ],
           "pos": {
             "file": "stdlib/exec/exec.go",
-            "line": 67
+            "line": 68
           }
         },
         {
-          "name": "find_process",
+          "name": "get_process",
           "pure": false,
           "signature": {
-            "template": "(pid)",
+            "template": "(pid[, default])",
             "arity": 1,
-            "variadic": false,
+            "variadic": true,
             "readings": [
               {
                 "params": [
                   {
                     "name": "pid"
+                  },
+                  {
+                    "name": "default",
+                    "optional": 1
                   }
                 ]
               }
             ]
           },
           "result": "exec.process",
-          "summary": "Answer the process with that pid.",
+          "summary": "Answer the running process with that pid.",
           "doc": [
             {
               "kind": "text",
-              "markdown": "`pid` is an `int`."
+              "markdown": "`pid` is an `int`; a `pid` outside `1 … 2147483647` raises `invalid_value`, with or without a default. A pid that names no\nprocess raises `io` (`(exec.get_process) no process with pid 12345`), unless a default is given — then the default\nis answered as-is. On Unix a process that exists but belongs to another user is found; what it lets you do with\nit (`signal`, `kill`) is the operating system's decision. On Windows finding a process opens it, so one you may not\nopen raises `io` even with a default; so does every call on a platform that cannot tell a running process from a\nmissing one (`js`, `wasip1`, `plan9`).\n\nThe answer is a fact about one moment: a found process can exit right after, and its pid can later be reused by an\nunrelated process. That is why there is no `has_process` — its answer would be stale before it could be used; the\ndefault form is the race-free probe.\n"
+            },
+            {
+              "kind": "example",
+              "code": "exec := import(\"exec\")\nexec.get_process(1 << 30, undefined)   // => undefined\nexec.get_process(1 << 30)              // Error: io\nexec.get_process(0, undefined)         // Error: invalid_value",
+              "line": 130
             }
           ],
           "pos": {
             "file": "stdlib/exec/exec.go",
-            "line": 119
+            "line": 136
           }
         },
         {
@@ -27298,7 +27307,7 @@
           ],
           "pos": {
             "file": "stdlib/exec/exec.go",
-            "line": 84
+            "line": 85
           }
         }
       ],
@@ -32037,8 +32046,8 @@
         },
         {
           "kind": "example",
-          "code": "os := import(\"os\")\nos.get_env(\"HOME\")\nos.platform              // \"linux\", \"darwin\", …",
-          "line": 21
+          "code": "os := import(\"os\")\nos.get_env(\"HOME\", \"\")   // \"\" when HOME is not set\nos.platform              // \"linux\", \"darwin\", …",
+          "line": 22
         },
         {
           "kind": "text",
@@ -32047,7 +32056,7 @@
       ],
       "pos": {
         "file": "stdlib/os/os.go",
-        "line": 29
+        "line": 30
       },
       "functions": [
         {
@@ -32068,7 +32077,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 58
+            "line": 59
           }
         },
         {
@@ -32098,7 +32107,7 @@
           ],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 204
+            "line": 226
           }
         },
         {
@@ -32119,7 +32128,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 172
+            "line": 194
           }
         },
         {
@@ -32140,7 +32149,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 83
+            "line": 84
           }
         },
         {
@@ -32170,7 +32179,7 @@
           ],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 71
+            "line": 72
           }
         },
         {
@@ -32200,7 +32209,7 @@
           ],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 158
+            "line": 180
           }
         },
         {
@@ -32221,37 +32230,46 @@
           "doc": [],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 250
+            "line": 272
           }
         },
         {
           "name": "get_env",
           "pure": false,
           "signature": {
-            "template": "(key)",
+            "template": "(key[, default])",
             "arity": 1,
-            "variadic": false,
+            "variadic": true,
             "readings": [
               {
                 "params": [
                   {
                     "name": "key"
+                  },
+                  {
+                    "name": "default",
+                    "optional": 1
                   }
                 ]
               }
             ]
           },
           "result": "string",
-          "summary": "Answer an environment variable's value, `\"\"` when it is missing.",
+          "summary": "Answer an environment variable's value.",
           "doc": [
             {
               "kind": "text",
-              "markdown": "`key` is a `string`."
+              "markdown": "`key` is a `string`. A variable set to the empty string answers `\"\"`. A missing variable raises `io`\n(`(os.get_env) environment variable \"KEY\" is not set`), unless a default is given — then the default is answered\nas-is. To ask only whether a variable is set, use [`has_env`](kavun:module/os/has_env).\n"
+            },
+            {
+              "kind": "example",
+              "code": "os := import(\"os\")\nos.get_env(\"KAVUN_SURELY_UNSET_VARIABLE\", \"fallback\")   // => \"fallback\"\nos.get_env(\"KAVUN_SURELY_UNSET_VARIABLE\", undefined)    // => undefined\nos.get_env(\"KAVUN_SURELY_UNSET_VARIABLE\")               // Error: io",
+              "line": 101
             }
           ],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 97
+            "line": 107
           }
         },
         {
@@ -32272,7 +32290,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 236
+            "line": 258
           }
         },
         {
@@ -32293,7 +32311,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 243
+            "line": 265
           }
         },
         {
@@ -32314,7 +32332,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 257
+            "line": 279
           }
         },
         {
@@ -32335,7 +32353,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 272
+            "line": 294
           }
         },
         {
@@ -32356,7 +32374,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 215
+            "line": 237
           }
         },
         {
@@ -32377,7 +32395,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 222
+            "line": 244
           }
         },
         {
@@ -32398,7 +32416,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 229
+            "line": 251
           }
         },
         {
@@ -32419,7 +32437,42 @@
           "doc": [],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 191
+            "line": 213
+          }
+        },
+        {
+          "name": "has_env",
+          "pure": false,
+          "signature": {
+            "template": "(key)",
+            "arity": 1,
+            "variadic": false,
+            "readings": [
+              {
+                "params": [
+                  {
+                    "name": "key"
+                  }
+                ]
+              }
+            ]
+          },
+          "result": "bool",
+          "summary": "Answer whether an environment variable is set.",
+          "doc": [
+            {
+              "kind": "text",
+              "markdown": "`key` is a `string`. A variable set to the empty string is set. To read the value with a fallback, use\n[`get_env`](kavun:module/os/get_env) with a default.\n"
+            },
+            {
+              "kind": "example",
+              "code": "os := import(\"os\")\nos.has_env(\"KAVUN_SURELY_UNSET_VARIABLE\")   // => false",
+              "line": 162
+            }
+          ],
+          "pos": {
+            "file": "stdlib/os/os.go",
+            "line": 166
           }
         },
         {
@@ -32440,37 +32493,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 180
-          }
-        },
-        {
-          "name": "lookup_env",
-          "pure": false,
-          "signature": {
-            "template": "(key)",
-            "arity": 1,
-            "variadic": false,
-            "readings": [
-              {
-                "params": [
-                  {
-                    "name": "key"
-                  }
-                ]
-              }
-            ]
-          },
-          "result": "string | false",
-          "summary": "Answer an environment variable's value, or `false` when it is missing.",
-          "doc": [
-            {
-              "kind": "text",
-              "markdown": "`key` is a `string`."
-            }
-          ],
-          "pos": {
-            "file": "stdlib/os/os.go",
-            "line": 141
+            "line": 202
           }
         },
         {
@@ -32496,7 +32519,7 @@
           ],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 284
+            "line": 306
           }
         },
         {
@@ -32529,7 +32552,7 @@
           ],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 111
+            "line": 130
           }
         },
         {
@@ -32559,7 +32582,7 @@
           ],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 128
+            "line": 147
           }
         }
       ],
@@ -32571,7 +32594,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 38
+            "line": 39
           }
         },
         {
@@ -32581,7 +32604,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 53
+            "line": 54
           }
         },
         {
@@ -32591,7 +32614,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 48
+            "line": 49
           }
         },
         {
@@ -32601,7 +32624,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 43
+            "line": 44
           }
         },
         {
@@ -32611,7 +32634,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 33
+            "line": 34
           }
         }
       ]

@@ -24,7 +24,7 @@ frozen record of facts: `{pid, exited, success, status}`.
 
 - [`exec(name, ...args) -> exec.command`](#exec)
 - [`exec_look_path(file) -> string`](#exec_look_path)
-- [`find_process(pid) -> exec.process`](#find_process)
+- [`get_process(pid[, default]) -> exec.process`](#get_process)
 - [`start_process(name, argv, dir, env) -> exec.process`](#start_process)
 
 <a id="exec"></a>
@@ -41,12 +41,28 @@ Search `PATH` for an executable named `file`.
 
 `file` is a `string`.
 
-<a id="find_process"></a>
-### `find_process(pid) -> exec.process`
+<a id="get_process"></a>
+### `get_process(pid[, default]) -> exec.process`
 
-Answer the process with that pid.
+Answer the running process with that pid.
 
-`pid` is an `int`.
+`pid` is an `int`; a `pid` outside `1 … 2147483647` raises `invalid_value`, with or without a default. A pid that names no
+process raises `io` (`(exec.get_process) no process with pid 12345`), unless a default is given — then the default
+is answered as-is. On Unix a process that exists but belongs to another user is found; what it lets you do with
+it (`signal`, `kill`) is the operating system's decision. On Windows finding a process opens it, so one you may not
+open raises `io` even with a default; so does every call on a platform that cannot tell a running process from a
+missing one (`js`, `wasip1`, `plan9`).
+
+The answer is a fact about one moment: a found process can exit right after, and its pid can later be reused by an
+unrelated process. That is why there is no `has_process` — its answer would be stale before it could be used; the
+default form is the race-free probe.
+
+```go
+exec := import("exec")
+exec.get_process(1 << 30, undefined)   // => undefined
+exec.get_process(1 << 30)              // Error: io
+exec.get_process(0, undefined)         // Error: invalid_value
+```
 
 <a id="start_process"></a>
 ### `start_process(name, argv, dir, env) -> exec.process`

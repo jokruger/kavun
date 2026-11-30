@@ -473,13 +473,13 @@ const (
 	// 831…848 reserved
 
 	// module os — functions
-	Args         = 849
-	Exit         = 850
-	Environ      = 851
-	GetEnv       = 852
-	SetEnv       = 853
-	UnsetEnv     = 854
-	LookupEnv    = 855
+	Args     = 849
+	Exit     = 850
+	Environ  = 851
+	GetEnv   = 852
+	SetEnv   = 853
+	UnsetEnv = 854
+	// LookupEnv = 855 — retired
 	ExpandEnv    = 856
 	ClearEnv     = 857
 	Hostname     = 858
@@ -504,15 +504,15 @@ const (
 	Exec         = 877
 	ExecLookPath = 878
 	StartProcess = 879
-	FindProcess  = 880
-	GetPID       = 881
-	GetPpid      = 882
-	GetUID       = 883
-	GetEuid      = 884
-	GetGid       = 885
-	GetEgid      = 886
-	GetGroups    = 887
-	GetPageSize  = 888
+	// FindProcess = 880 — retired
+	GetPID      = 881
+	GetPpid     = 882
+	GetUID      = 883
+	GetEuid     = 884
+	GetGid      = 885
+	GetEgid     = 886
+	GetGroups   = 887
+	GetPageSize = 888
 
 	// module path (os block reserve)
 	Base          = 889
@@ -522,7 +522,9 @@ const (
 	Rel           = 893
 	IsAbs         = 894
 	RandGenerator = 895 // os.rand_generator(): a rand.generator over crypto/rand
-	// 896…904 reserved
+	HasEnv        = 896 // os.has_env
+	GetProcess    = 897 // exec.get_process
+	// 898…904 reserved
 
 	// module os — constants
 	Platform          = 905

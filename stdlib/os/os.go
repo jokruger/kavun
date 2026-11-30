@@ -1,6 +1,7 @@
 package os
 
 import (
+	"fmt"
 	"os"
 	"runtime"
 
@@ -19,7 +20,7 @@ import (
 //
 // ```go
 // os := import("os")
-// os.get_env("HOME")
+// os.get_env("HOME", "")   // "" when HOME is not set
 // os.platform              // "linux", "darwin", …
 // ```
 //
@@ -90,17 +91,35 @@ func osEnviron(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	return core.NewArrayValue(arr, false), nil
 }
 
-// Answer an environment variable's value, `""` when it is missing.
+// Answer an environment variable's value.
 //
-// `key` is a `string`.
+// `key` is a `string`. A variable set to the empty string answers `""`. A missing variable raises `io`
+// (`(os.get_env) environment variable "KEY" is not set`), unless a default is given — then the default is answered
+// as-is. To ask only whether a variable is set, use [`has_env`](#has_env).
 //
-//kavun:fn get_env slot=3 impure (key) -> string
+// ```go
+// os := import("os")
+// os.get_env("KAVUN_SURELY_UNSET_VARIABLE", "fallback")   // => "fallback"
+// os.get_env("KAVUN_SURELY_UNSET_VARIABLE", undefined)    // => undefined
+// os.get_env("KAVUN_SURELY_UNSET_VARIABLE")               // Error: io
+// ```
+//
+//kavun:fn get_env slot=3 impure (key[, default]) -> string
 func osGetenv(vm core.VM, args []core.Value) (core.Value, error) {
+	if len(args) > 2 {
+		return core.Undefined, core.ErrArgCount
+	}
 	s1, ok := args[0].AsString()
 	if !ok {
 		return core.Undefined, errs.NewInvalidArgumentTypeError("os.get_env", "first", "string(compatible)", args[0].TypeName())
 	}
-	s := os.Getenv(s1)
+	s, ok := os.LookupEnv(s1)
+	if !ok {
+		if len(args) == 2 {
+			return args[1], nil
+		}
+		return modkit.RaiseIO("os.get_env", fmt.Errorf("environment variable %q is not set", s1))
+	}
 	return core.NewStringValue(s), nil
 }
 
@@ -134,21 +153,24 @@ func osUnsetenv(vm core.VM, args []core.Value) (core.Value, error) {
 	return modkit.Done("os.unset_env", os.Unsetenv(s1))
 }
 
-// Answer an environment variable's value, or `false` when it is missing.
+// Answer whether an environment variable is set.
 //
-// `key` is a `string`.
+// `key` is a `string`. A variable set to the empty string is set. To read the value with a fallback, use
+// [`get_env`](#get_env) with a default.
 //
-//kavun:fn lookup_env slot=6 impure (key) -> string | false
-func osLookupEnv(vm core.VM, args []core.Value) (core.Value, error) {
+// ```go
+// os := import("os")
+// os.has_env("KAVUN_SURELY_UNSET_VARIABLE")   // => false
+// ```
+//
+//kavun:fn has_env slot=21 impure (key) -> bool
+func osHasEnv(vm core.VM, args []core.Value) (core.Value, error) {
 	s1, ok := args[0].AsString()
 	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("os.lookup_env", "first", "string(compatible)", args[0].TypeName())
+		return core.Undefined, errs.NewInvalidArgumentTypeError("os.has_env", "first", "string(compatible)", args[0].TypeName())
 	}
-	res, ok := os.LookupEnv(s1)
-	if !ok {
-		return core.False, nil
-	}
-	return core.NewStringValue(res), nil
+	_, ok = os.LookupEnv(s1)
+	return core.BoolValue(ok), nil
 }
 
 // Expand the `$VAR` references in `s`.

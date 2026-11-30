@@ -10,7 +10,7 @@ import (
 )
 
 // exec.process is a running (or finished) process. It is owned by the exec module — answered by
-// exec.start_process, exec.find_process and command.process() — and registered by it (core.ModuleBuilder.Type). Two values are equal when they name the same process (pid).
+// exec.start_process, exec.get_process and command.process() — and registered by it (core.ModuleBuilder.Type). Two values are equal when they name the same process (pid).
 
 const processTypeName = "exec.process"
 
@@ -24,7 +24,7 @@ func ProcessOf(v core.Value) *os.Process {
 	return (*os.Process)(v.Ptr)
 }
 
-// A process, as `exec.start_process`, `exec.find_process` and `command.process()` answer it.
+// A process, as `exec.start_process`, `exec.get_process` and `command.process()` answer it.
 //
 // ## Overview
 //

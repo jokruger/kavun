@@ -9,7 +9,7 @@ Files are [`fs`](fs.md)'s, other processes [`exec`](exec.md)'s, path text [`path
 
 ```go
 os := import("os")
-os.get_env("HOME")
+os.get_env("HOME", "")   // "" when HOME is not set
 os.platform              // "linux", "darwin", …
 ```
 
@@ -25,7 +25,7 @@ os.platform              // "linux", "darwin", …
 - [`exit(code) -> undefined`](#exit)
 - [`expand_env(s) -> string`](#expand_env)
 - [`get_egid() -> int`](#get_egid)
-- [`get_env(key) -> string`](#get_env)
+- [`get_env(key[, default]) -> string`](#get_env)
 - [`get_euid() -> int`](#get_euid)
 - [`get_gid() -> int`](#get_gid)
 - [`get_groups() -> [int]`](#get_groups)
@@ -34,8 +34,8 @@ os.platform              // "linux", "darwin", …
 - [`get_ppid() -> int`](#get_ppid)
 - [`get_uid() -> int`](#get_uid)
 - [`get_wd() -> string`](#get_wd)
+- [`has_env(key) -> bool`](#has_env)
 - [`hostname() -> string`](#hostname)
-- [`lookup_env(key) -> string | false`](#lookup_env)
 - [`rand_generator() -> rand.generator`](#rand_generator)
 - [`set_env(key, value) -> undefined`](#set_env)
 - [`unset_env(key) -> undefined`](#unset_env)
@@ -82,11 +82,20 @@ Expand the `$VAR` references in `s`.
 Answer the effective group id; see [`get_uid`](#get_uid).
 
 <a id="get_env"></a>
-### `get_env(key) -> string`
+### `get_env(key[, default]) -> string`
 
-Answer an environment variable's value, `""` when it is missing.
+Answer an environment variable's value.
 
-`key` is a `string`.
+`key` is a `string`. A variable set to the empty string answers `""`. A missing variable raises `io`
+(`(os.get_env) environment variable "KEY" is not set`), unless a default is given — then the default is answered
+as-is. To ask only whether a variable is set, use [`has_env`](#has_env).
+
+```go
+os := import("os")
+os.get_env("KAVUN_SURELY_UNSET_VARIABLE", "fallback")   // => "fallback"
+os.get_env("KAVUN_SURELY_UNSET_VARIABLE", undefined)    // => undefined
+os.get_env("KAVUN_SURELY_UNSET_VARIABLE")               // Error: io
+```
 
 <a id="get_euid"></a>
 ### `get_euid() -> int`
@@ -128,17 +137,23 @@ Answer the real user id.
 
 Answer the current working directory.
 
+<a id="has_env"></a>
+### `has_env(key) -> bool`
+
+Answer whether an environment variable is set.
+
+`key` is a `string`. A variable set to the empty string is set. To read the value with a fallback, use
+[`get_env`](#get_env) with a default.
+
+```go
+os := import("os")
+os.has_env("KAVUN_SURELY_UNSET_VARIABLE")   // => false
+```
+
 <a id="hostname"></a>
 ### `hostname() -> string`
 
 Answer the host name.
-
-<a id="lookup_env"></a>
-### `lookup_env(key) -> string | false`
-
-Answer an environment variable's value, or `false` when it is missing.
-
-`key` is a `string`.
 
 <a id="rand_generator"></a>
 ### `rand_generator() -> rand.generator`

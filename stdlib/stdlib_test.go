@@ -489,6 +489,58 @@ func TestOSExpandEnv(t *testing.T) {
 	module(t, "os").call("expand_env", "${KAVUN}${KAVUN}").expect("123456123456")
 }
 
+// get_env reads a variable: a miss raises io unless a default is given, which is answered as-is; a variable set to
+// "" is set. has_env is the plain predicate.
+func TestOSEnv(t *testing.T) {
+	run := func(src string) (string, error) { // the render of out: internal/require compares no []any
+		c, err := compileGranted(src, "out")
+		require.NoError(t, err)
+		if err = c.Run(newGrantedVM()); err != nil {
+			return "", err
+		}
+		v, err := c.Get("out")
+		require.NoError(t, err)
+		return v.String(), nil
+	}
+	requireKind := func(err error, kind string) {
+		var re *kavun.RuntimeError
+		require.True(t, errors.As(err, &re), "got %T: %v", err, err)
+		require.Equal(t, kind, re.Kind)
+		require.False(t, re.Fatal)
+	}
+	t.Setenv("KAVUN_ENV_SET", "value")
+	t.Setenv("KAVUN_ENV_EMPTY", "")
+	t.Setenv("KAVUN_ENV_UNSET", "")
+	require.NoError(t, os.Unsetenv("KAVUN_ENV_UNSET")) // t.Setenv restores it after the test
+
+	out, err := run(`os := import("os"); out = [os.get_env("KAVUN_ENV_SET"), os.get_env("KAVUN_ENV_SET", "d"),
+		os.get_env("KAVUN_ENV_EMPTY"), os.get_env("KAVUN_ENV_EMPTY", "d"),
+		os.get_env("KAVUN_ENV_UNSET", "d"), os.get_env("KAVUN_ENV_UNSET", undefined), os.get_env("KAVUN_ENV_UNSET", 7)]`)
+	require.NoError(t, err)
+	require.Equal(t, `["value", "value", "", "", "d", undefined, 7]`, out)
+	out, err = run(`os := import("os"); d := [1]; out = os.get_env("KAVUN_ENV_UNSET", d) == d`) // as-is
+	require.NoError(t, err)
+	require.Equal(t, "true", out)
+
+	_, err = run(`import("os").get_env("KAVUN_ENV_UNSET")`)
+	requireKind(err, "io")
+	require.True(t, strings.Contains(err.Error(), `(os.get_env) environment variable "KAVUN_ENV_UNSET" is not set`), err.Error())
+
+	out, err = run(`os := import("os"); out = [os.has_env("KAVUN_ENV_SET"), os.has_env("KAVUN_ENV_EMPTY"), os.has_env("KAVUN_ENV_UNSET")]`)
+	require.NoError(t, err)
+	require.Equal(t, `[true, true, false]`, out)
+
+	for _, src := range []string{`import("os").get_env([1])`, `import("os").get_env([1], "d")`, `import("os").has_env([1])`} {
+		_, err = run(src)
+		requireKind(err, "invalid_argument_type")
+	}
+	for _, src := range []string{`import("os").get_env()`, `import("os").get_env("A", "b", "c")`,
+		`import("os").has_env()`, `import("os").has_env("A", "b")`} {
+		_, err = run(src)
+		requireKind(err, "wrong_num_arguments")
+	}
+}
+
 func TestRegexpREAlternation(t *testing.T) {
 	module(t, "re").call("pattern", "([a-zA-Z])|([0-9])").call("find", "a").expect(ARR{
 		ARR{
@@ -748,10 +800,13 @@ func TestRetiredModuleFunctions(t *testing.T) {
 		// (sqrt, pow, exp, log → ln, log2, log10, floor/ceil/trunc → the round_* twins, copy_sign, mod → quo_rem) or
 		// were second spellings of one (abs, is_nan, is_inf, signbit)
 		// os kept the process and its environment; files moved to fs, processes to exec (each function and constant
-		// under its own name)
+		// under its own name); lookup_env became has_env (a bool) beside get_env's trailing default
 		"os": {"open", "open_file", "create", "read_file", "stat", "mkdir", "mkdir_all", "remove", "remove_all",
 			"rename", "truncate", "chmod", "chown", "lchown", "link", "symlink", "read_link", "temp_dir", "exec",
-			"exec_look_path", "start_process", "find_process", "o_rd", "o_create", "seek_set", "mode_dir", "mode_perm"},
+			"exec_look_path", "start_process", "find_process", "o_rd", "o_create", "seek_set", "mode_dir", "mode_perm",
+			"lookup_env"},
+		// find_process became get_process: it checks that the process exists
+		"exec": {"find_process"},
 		// regexp became re: one constructor, the rest are re.pattern members
 		"re": {"re_match", "re_find", "re_replace", "re_split", "re_compile", "compile"},
 		// rand is a pure constructor: draws are a generator's members, entropy is os.rand_generator()
@@ -910,6 +965,63 @@ out = [before, type_name(p), p == c.process(), st.exited, st.success, st.status,
 	err = c.Run(newGrantedVM())
 	require.Error(t, err)
 	require.True(t, strings.Contains(err.Error(), "(exec.command.process) the command has not been started"), err.Error())
+}
+
+// get_process answers a running process: a pid that names none raises io unless a default is given; a pid out of
+// range raises invalid_value even with a default (the default covers "not found" only).
+func TestExecGetProcess(t *testing.T) {
+	run := func(src string) (string, error) { // the render of out: internal/require compares no []any
+		c, err := compileGranted(src, "out")
+		require.NoError(t, err)
+		if err = c.Run(newGrantedVM()); err != nil {
+			return "", err
+		}
+		v, err := c.Get("out")
+		require.NoError(t, err)
+		return v.String(), nil
+	}
+	requireKind := func(err error, kind string) {
+		var re *kavun.RuntimeError
+		require.True(t, errors.As(err, &re), "got %T: %v", err, err)
+		require.Equal(t, kind, re.Kind)
+		require.False(t, re.Fatal)
+	}
+	pid := os.Getpid()
+	out, err := run(fmt.Sprintf(`exec := import("exec"); os := import("os"); p := exec.get_process(%d)
+		out = [type_name(p), p.pid() == os.get_pid(), exec.get_process(%d, undefined).pid() == os.get_pid()]`, pid, pid))
+	require.NoError(t, err)
+	require.Equal(t, `["exec.process", true, true]`, out)
+	if runtime.GOOS != "windows" && runtime.GOOS != "js" && runtime.GOOS != "wasip1" && runtime.GOOS != "plan9" {
+		// pid 1 always exists and is found whoever we are: signal 0 succeeds for root and answers EPERM otherwise
+		out, err = run(`exec := import("exec"); out = exec.get_process(1).pid()`)
+		require.NoError(t, err)
+		require.Equal(t, `1`, out)
+	}
+
+	const missing = 1 << 30 // above every platform's pid ceiling, yet a valid pid value
+	out, err = run(fmt.Sprintf(`exec := import("exec"); d := [1]; out = [exec.get_process(%d, undefined), exec.get_process(%d, d) == d]`, missing, missing))
+	if runtime.GOOS == "js" || runtime.GOOS == "wasip1" {
+		requireKind(err, "io") // the platform cannot tell a running process from a missing one
+		return
+	}
+	require.NoError(t, err)
+	require.Equal(t, `[undefined, true]`, out)
+	_, err = run(fmt.Sprintf(`import("exec").get_process(%d)`, missing))
+	requireKind(err, "io")
+	require.True(t, strings.Contains(err.Error(), fmt.Sprintf("(exec.get_process) no process with pid %d", missing)), err.Error())
+
+	for _, src := range []string{`import("exec").get_process(0)`, `import("exec").get_process(-1)`,
+		`import("exec").get_process(0, undefined)`, `import("exec").get_process(-1, undefined)`,
+		`import("exec").get_process(1 << 31, undefined)`} {
+		_, err = run(src)
+		requireKind(err, "invalid_value")
+	}
+	_, err = run(`import("exec").get_process([1], undefined)`)
+	requireKind(err, "invalid_argument_type")
+	for _, src := range []string{`import("exec").get_process()`, `import("exec").get_process(1, 2, 3)`} {
+		_, err = run(src)
+		requireKind(err, "wrong_num_arguments")
+	}
 }
 
 // re.pattern is the compiled expression: its own type name, a render that rebuilds it, string() as its source,

@@ -7,10 +7,6 @@
     `repeat`) is pinned by `value_binaryop_matrix_test.go` but not reflected on the page by construction. Direction: an
     `op=` key on the member directive, carried by `kavun_reference.json` (so an LSP sees it too), from which
     `kavun-docs` renders the row.
-18. **Silent answers in `os` and `exec`.** Found 2026-10-26 (declaration sweep). `os.lookup_env` answers a silent
-    `false` on a miss and `os.get_env` a silent `""` — against the one-failure-mode rule (raise; a member-style
-    trailing default is the opt-out). `exec.find_process(-1)` never fails on Unix (Go's `os.FindProcess` always
-    succeeds there), so a bad pid surfaces only at the first signal or wait.
 19. **`math` answers `NaN`/`±Inf` where the operators raise.** Found 2026-10-26 (doc-example sweep). The `float`
     quarantine raises `invalid_value` on any NaN or ±Inf result (`1.0 / 0.0`, `0.0 / 0.0`), but the `math` module
     documents the opposite for its functions: `math.acos(2)` answers `NaN`, `math.inf(1)` answers `+Inf`, and the

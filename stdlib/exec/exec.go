@@ -2,6 +2,7 @@ package exec
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 
@@ -112,19 +113,47 @@ func execStartProcess(vm core.VM, args []core.Value) (core.Value, error) {
 	return NewProcessValue(proc), nil
 }
 
-// Answer the process with that pid.
+// Answer the running process with that pid.
 //
-// `pid` is an `int`.
+// `pid` is an `int`; a `pid` outside `1 … 2147483647` raises `invalid_value`, with or without a default. A pid that names no
+// process raises `io` (`(exec.get_process) no process with pid 12345`), unless a default is given — then the default
+// is answered as-is. On Unix a process that exists but belongs to another user is found; what it lets you do with
+// it (`signal`, `kill`) is the operating system's decision. On Windows finding a process opens it, so one you may not
+// open raises `io` even with a default; so does every call on a platform that cannot tell a running process from a
+// missing one (`js`, `wasip1`, `plan9`).
 //
-//kavun:fn find_process slot=3 impure (pid) -> exec.process
-func execFindProcess(vm core.VM, args []core.Value) (core.Value, error) {
+// The answer is a fact about one moment: a found process can exit right after, and its pid can later be reused by an
+// unrelated process. That is why there is no `has_process` — its answer would be stale before it could be used; the
+// default form is the race-free probe.
+//
+// ```go
+// exec := import("exec")
+// exec.get_process(1 << 30, undefined)   // => undefined
+// exec.get_process(1 << 30)              // Error: io
+// exec.get_process(0, undefined)         // Error: invalid_value
+// ```
+//
+//kavun:fn get_process slot=4 impure (pid[, default]) -> exec.process
+func execGetProcess(vm core.VM, args []core.Value) (core.Value, error) {
+	if len(args) > 2 {
+		return core.Undefined, core.ErrArgCount
+	}
 	i1, ok := args[0].AsInt()
 	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("exec.find_process", "first", "int(compatible)", args[0].TypeName())
+		return core.Undefined, errs.NewInvalidArgumentTypeError("exec.get_process", "first", "int(compatible)", args[0].TypeName())
 	}
-	proc, err := os.FindProcess(int(i1))
+	if i1 <= 0 || i1 > math.MaxInt32 {
+		return core.Undefined, errs.NewInvalidValueError(fmt.Sprintf("(exec.get_process) pid must be between 1 and %d, got %d", math.MaxInt32, i1))
+	}
+	proc, err := lookupProcess(int(i1))
 	if err != nil {
-		return modkit.RaiseIO("exec.find_process", err)
+		return modkit.RaiseIO("exec.get_process", err)
+	}
+	if proc == nil {
+		if len(args) == 2 {
+			return args[1], nil
+		}
+		return modkit.RaiseIO("exec.get_process", fmt.Errorf("no process with pid %d", i1))
 	}
 	return NewProcessValue(proc), nil
 }
