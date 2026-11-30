@@ -113,6 +113,15 @@ question — "what exactly does `bytes.keep("ab")` do?" — should be answerable
   `DecimalArg`, `DateArg`, `TimeArg` accept exactly the table in [stdlib.md § The parameter decides the
   role](stdlib.md#the-parameter-decides-the-role), for members, builtins and module functions alike. Operators and
   indexing are not parameters and keep their own readings.
+- **A native that blocks is cancellable.** A member, builtin or module function that waits on the world (a timer,
+  a child process, a network or file read it controls) selects on `vm.Context().Done()` — the run's context,
+  cancelled by `VM.Abort` and a `RunContext` deadline — releases what it waits on (stops the timer, kills the
+  child), and answers `core.Undefined, core.ErrAborted` (`clock.sleep`, the `exec` package's `waitOrKill`). A Go
+  library error becomes an `errs.Error` exactly once, at the module boundary (`stdlib/internal/modkit`); `ErrAborted`
+  is the one sentinel that boundary passes through **untranslated**: it is not an `*errs.Error`, so it is fatal —
+  no `recover()` or `defer` sees it — and `Run` answers it as the abort it is, no error (answered while the run is
+  not aborted, it is a fatal `internal` error). A blocking body that
+  cannot watch the context (a read inside a host-supplied `io.Reader`) is cancelled only as far as that reader is.
 
 ### Declaring native functions: directives and `kavun-gen`
 

@@ -2,12 +2,14 @@ package vm
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"math"
 	"os"
 	"slices"
+	"sync"
 	"sync/atomic"
 
 	"github.com/jokruger/kavun/ast"
@@ -23,9 +25,10 @@ import (
 )
 
 // errAborted is what a callback answers when the VM is aborted (Abort, a RunContext deadline) before or while it
-// runs. It is not an *errs.Error, so errs.IsCritical reads it as fatal: it bypasses every recover(), every member
-// propagates it unchanged, and Run answers it as the abort it is — no error.
-var errAborted = errors.New("aborted")
+// runs — core.ErrAborted, the same sentinel a blocking native answers. It is not an *errs.Error, so errs.IsCritical
+// reads it as fatal: it bypasses every recover(), every member propagates it unchanged, and Run answers it as the
+// abort it is — no error.
+var errAborted = core.ErrAborted
 
 var (
 	callbackTrampolineInstructions = bc.Instructions{bc.Instruction{Op: opcodes.Suspend}}
@@ -108,7 +111,10 @@ type VM struct {
 	stdout    io.Writer
 
 	// concurrent state
-	abort int64 // flag for aborting execution
+	abort  int64      // flag for aborting execution
+	runMu  sync.Mutex // guards runCtx/cancel: Abort may come from another goroutine
+	runCtx context.Context
+	cancel context.CancelFunc
 }
 
 // NewVM creates a VM.
@@ -121,12 +127,14 @@ func NewVM(maxFrames int, maxStack int) *VM {
 		maxStack = DefaultStackSize
 	}
 
-	return &VM{
+	v := &VM{
 		frames: make([]frame, maxFrames),
 		stack:  make([]core.Value, maxStack),
 		stdin:  defaultStdin,
 		stdout: os.Stdout,
 	}
+	v.runCtx, v.cancel = context.WithCancel(context.Background())
+	return v
 }
 
 // Reset resets the VM state to run new main function.
@@ -137,7 +145,7 @@ func (v *VM) Reset(bytecode *Bytecode, globals []core.Value) {
 
 	v.ip = -1
 	v.sp = 0
-	atomic.StoreInt64(&v.abort, 0)
+	v.newRun()
 	v.static = &bytecode.Static
 	// hand-built bytecode may lack the derived rune counts LoadStaticString relies on;
 	// a compiled or decoded bytecode already has them, making this a length check only
@@ -184,9 +192,42 @@ func (v *VM) Clear() {
 	}
 }
 
-// Abort aborts the execution.
+// newRun starts a run's abort state: the flag cleared and a fresh context (the previous one cancelled, releasing
+// it), so a VM reused after an abort runs normally. Reset is the one place a run starts: an Abort that lands between
+// Reset and Run (a RunContext deadline already past) is kept — the run stops at its first abort poll, and a blocking
+// native called before that returns at once.
+func (v *VM) newRun() {
+	ctx, cancel := context.WithCancel(context.Background())
+	v.runMu.Lock()
+	atomic.StoreInt64(&v.abort, 0)
+	old := v.cancel
+	v.runCtx, v.cancel = ctx, cancel
+	v.runMu.Unlock()
+	if old != nil {
+		old()
+	}
+}
+
+// Abort aborts the execution: the flag the VM polls — at loop back-edges, compiled-function calls and callback
+// elements — is set, then the run's context is cancelled, waking a native function that blocks on Context().Done() —
+// in that order, so a native woken by Done finds the VM aborted. Safe to call from another goroutine.
 func (v *VM) Abort() {
+	v.runMu.Lock()
 	atomic.StoreInt64(&v.abort, 1)
+	cancel := v.cancel
+	v.runMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}
+
+// Context answers the current run's context, cancelled when the run is aborted (Abort, a RunContext deadline or
+// cancel). A native function that blocks selects on its Done channel and answers core.ErrAborted. Never nil; nested
+// Calls within a run share it, and Reset starts a fresh one.
+func (v *VM) Context() context.Context {
+	v.runMu.Lock()
+	defer v.runMu.Unlock()
+	return v.runCtx
 }
 
 // IsStackEmpty tests if the stack is empty or not.
@@ -431,7 +472,6 @@ func (v *VM) Run() (err error) {
 	v.frames[0].inFlightErr = core.Undefined
 	v.frames[0].deferredFor = nil
 	v.activeDefers = v.activeDefers[:0]
-	atomic.StoreInt64(&v.abort, 0)
 
 	// The grant was checked against the bytecode's imports at Reset: a refusal stops the run before any instruction.
 	if v.loadErr != nil {
@@ -518,9 +558,14 @@ func (v *VM) runRootDefers(from *core.Value, ct **calleeTraceError) {
 }
 
 // runError answers what Run reports for v.err: nothing for an abort, which stops a script without failing it,
-// and the annotated runtime error otherwise.
+// and the annotated runtime error otherwise. core.ErrAborted from a run that was not aborted is a native function
+// misusing the sentinel: it is reported as the fatal internal error it is, never as a silent stop.
 func (v *VM) runError() error {
 	if errors.Is(v.err, errAborted) {
+		if atomic.LoadInt64(&v.abort) == 0 {
+			v.err = errs.NewInternalError("a native function answered core.ErrAborted, but the run was not aborted (answer it only when vm.Context() is done)")
+			return v.formatRuntimeError(v.err)
+		}
 		v.err = nil
 		return nil
 	}

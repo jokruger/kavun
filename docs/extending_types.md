@@ -137,6 +137,29 @@ The same containment applies to a slice index, a nil dereference or a type asser
 on it: validate arguments and answer an error, so the failure reads as a script-level diagnosis instead of
 `internal: panic: runtime error: index out of range`.
 
+### A native that blocks must be cancellable
+
+`VM.Abort` (and a `RunContext` deadline) is polled only at loop back-edges, script-function calls and callback
+elements, so a member, builtin or hook that blocks in Go would hold the host past its deadline. Such a function selects on `vm.Context().Done()` — the run's context,
+cancelled by the abort, never nil — releases what it waits on, and answers `core.ErrAborted`:
+
+```go
+func waitFor(vm core.VM, args []core.Value) (core.Value, error) {
+    select {
+    case r := <-work:              // whatever the native waits on
+        return core.IntValue(r), nil
+    case <-vm.Context().Done():
+        stopWork()                 // release it: stop the timer, kill the child, close the connection
+        return core.Undefined, core.ErrAborted
+    }
+}
+```
+
+Return `core.ErrAborted` as-is: never wrap it into an `errs.Error` (it is the one error deliberately left
+untranslated). Not being an `*errs.Error` makes it fatal, so no `recover()` or `defer` in the script sees it, and
+`Run` answers it as the abort it is — no error (`RunContext` answers `ctx.Err()`). Answer it only when
+`vm.Context()` is done: from a run that was not aborted, `Run` reports it as a fatal `internal` error.
+
 ## Declining vs. delegating
 
 There is no shared "decline" sentinel error, and nothing inspects a hook's return value to

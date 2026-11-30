@@ -20,6 +20,14 @@ frozen record of facts: `{pid, exited, success, status}`.
 **Failures.** A program that cannot be found or run, or ends badly for `run`/`output`, raises `io` naming the call
 (`(exec.command.run) exit status 1`).
 
+**Cancellation.** A call that blocks waiting for a child — `command.run`, `command.wait`, `command.output`,
+`command.combined_output`, `process.wait` — kills that child when the run is aborted (the host's `VM.Abort`, a
+`RunContext` deadline or cancel), and the run ends; nothing in the script observes it. Once the run is aborted,
+`run`, `output` and `combined_output` start nothing. Only that child is killed: a child started with `start` or
+`start_process` that the script is not waiting on when the abort lands is left running, and so is a grandchild the
+child started — `output` and `combined_output` stop reading the pipe it may still hold, and return. See
+[cancellation](../../embedding.md#cancelling-a-run).
+
 ## Functions
 
 - [`exec(name, ...args) -> exec.command`](#exec)

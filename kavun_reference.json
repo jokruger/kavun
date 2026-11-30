@@ -10281,12 +10281,12 @@
       "doc": [
         {
           "kind": "text",
-          "markdown": "## Overview\n\n`exec.command` is owned by the [`exec`](kavun:module/exec) module. Configure it (`set_dir`, `set_env`, `set_path`),\nthen run it once — `run()`, `output()`, `combined_output()`, or `start()` followed by `wait()`. A refusal or a failed\nrun raises `io` naming the member. It renders as `<exec.command:NAME>`; no `string()`.\n"
+          "markdown": "## Overview\n\n`exec.command` is owned by the [`exec`](kavun:module/exec) module. Configure it (`set_dir`, `set_env`, `set_path`),\nthen run it once — `run()`, `output()`, `combined_output()`, or `start()` followed by `wait()`. A refusal or a failed\nrun raises `io` naming the member. It renders as `<exec.command:NAME>`; no `string()`.\n\nAn abort of the run while `run`, `wait`, `output` or `combined_output` waits kills the child and ends the run.\nOnly that child: a grandchild it started is left running (`output`/`combined_output` stop reading the pipe it may\nhold), and so is a command started with `start()` and not being waited on (see the module's\n[cancellation](kavun:module/exec) note).\n"
         },
         {
           "kind": "example",
           "code": "exec := import(\"exec\")\nstring(exec.exec(\"echo\", \"hi\").output())   // => \"hi\\n\" — output() answers bytes\nc := exec.exec(\"sh\", \"-c\", \"exit 3\")\nc.start()\nc.process().wait().success            // => false",
-          "line": 37
+          "line": 42
         },
         {
           "kind": "text",
@@ -10295,7 +10295,7 @@
       ],
       "pos": {
         "file": "stdlib/exec/command.go",
-        "line": 52
+        "line": 57
       },
       "members": [
         {
@@ -10326,12 +10326,12 @@
             {
               "kind": "example",
               "code": "import(\"exec\").exec(\"echo\").array().len()   // => 1 — building a command runs nothing",
-              "line": 53
+              "line": 54
             }
           ],
           "pos": {
             "file": "stdlib/exec/command_members.go",
-            "line": 56
+            "line": 57
           }
         },
         {
@@ -10349,10 +10349,15 @@
           },
           "result": "bytes",
           "summary": "Run the command and answer its stdout and stderr together, as `bytes`; see [`output`](kavun:type/exec.command/output).",
-          "doc": [],
+          "doc": [
+            {
+              "kind": "text",
+              "markdown": "An abort of the run while it waits kills the child, stops reading its output (a grandchild still holding the pipe\nis left running) and ends the run; an abort before it starts runs nothing."
+            }
+          ],
           "pos": {
             "file": "stdlib/exec/command_members.go",
-            "line": 107
+            "line": 129
           }
         },
         {
@@ -10373,7 +10378,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/exec/command_members.go",
-            "line": 36
+            "line": 37
           }
         },
         {
@@ -10399,7 +10404,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/exec/command_members.go",
-            "line": 29
+            "line": 30
           }
         },
         {
@@ -10420,7 +10425,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/exec/command_members.go",
-            "line": 43
+            "line": 44
           }
         },
         {
@@ -10441,7 +10446,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/exec/command_members.go",
-            "line": 18
+            "line": 19
           }
         },
         {
@@ -10459,10 +10464,15 @@
           },
           "result": "bytes",
           "summary": "Run the command and answer its stdout, as `bytes`.",
-          "doc": [],
+          "doc": [
+            {
+              "kind": "text",
+              "markdown": "An abort of the run while it waits kills the child, stops reading its output (a grandchild still holding the pipe\nis left running) and ends the run; an abort before it starts runs nothing."
+            }
+          ],
           "pos": {
             "file": "stdlib/exec/command_members.go",
-            "line": 96
+            "line": 115
           }
         },
         {
@@ -10483,7 +10493,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/exec/command_members.go",
-            "line": 154
+            "line": 176
           }
         },
         {
@@ -10501,10 +10511,15 @@
           },
           "result": "undefined",
           "summary": "Run the command and wait for it; raises `io` if it cannot start or ends with a failure status.",
-          "doc": [],
+          "doc": [
+            {
+              "kind": "text",
+              "markdown": "An abort of the run while it waits kills the child and ends the run; an abort before it starts runs nothing."
+            }
+          ],
           "pos": {
             "file": "stdlib/exec/command_members.go",
-            "line": 75
+            "line": 88
           }
         },
         {
@@ -10529,7 +10544,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/exec/command_members.go",
-            "line": 130
+            "line": 152
           }
         },
         {
@@ -10554,7 +10569,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/exec/command_members.go",
-            "line": 142
+            "line": 164
           }
         },
         {
@@ -10579,7 +10594,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/exec/command_members.go",
-            "line": 118
+            "line": 140
           }
         },
         {
@@ -10600,7 +10615,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/exec/command_members.go",
-            "line": 82
+            "line": 95
           }
         },
         {
@@ -10618,10 +10633,15 @@
           },
           "result": "undefined",
           "summary": "Wait for a started command to end; see [`start`](kavun:type/exec.command/start).",
-          "doc": [],
+          "doc": [
+            {
+              "kind": "text",
+              "markdown": "An abort of the run while it waits kills the child and ends the run."
+            }
+          ],
           "pos": {
             "file": "stdlib/exec/command_members.go",
-            "line": 89
+            "line": 104
           }
         }
       ]
@@ -10633,12 +10653,12 @@
       "doc": [
         {
           "kind": "text",
-          "markdown": "## Overview\n\n`exec.process` is owned by the [`exec`](kavun:module/exec) module. Every member reaches the operating system; a\nrefusal raises `io` naming the member. It renders as `<exec.process:PID>`; no `string()`.\n"
+          "markdown": "## Overview\n\n`exec.process` is owned by the [`exec`](kavun:module/exec) module. Every member reaches the operating system; a\nrefusal raises `io` naming the member. It renders as `<exec.process:PID>`; no `string()`.\n\nAn abort of the run while `wait()` blocks kills the process and ends the run; a process nothing waits on is left\nrunning (see the module's [cancellation](kavun:module/exec) note).\n"
         },
         {
           "kind": "example",
           "code": "exec := import(\"exec\")\np := exec.start_process(\"/bin/sleep\", [\"sleep\", \"0\"], \"\", [])\np.pid() > 0                // => true\nst := p.wait()             // {pid: …, exited: true, success: true, status: \"exit status 0\"}\nst.success                 // => true",
-          "line": 35
+          "line": 38
         },
         {
           "kind": "text",
@@ -10647,7 +10667,7 @@
       ],
       "pos": {
         "file": "stdlib/exec/process.go",
-        "line": 50
+        "line": 53
       },
       "members": [
         {
@@ -10678,12 +10698,12 @@
             {
               "kind": "example",
               "code": "c := import(\"exec\").exec(\"echo\")\nc.start()\nc.process().array().len()   // => 1\nc.wait()",
-              "line": 52
+              "line": 54
             }
           ],
           "pos": {
             "file": "stdlib/exec/process_members.go",
-            "line": 58
+            "line": 60
           }
         },
         {
@@ -10704,7 +10724,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/exec/process_members.go",
-            "line": 35
+            "line": 37
           }
         },
         {
@@ -10730,7 +10750,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/exec/process_members.go",
-            "line": 28
+            "line": 30
           }
         },
         {
@@ -10751,7 +10771,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/exec/process_members.go",
-            "line": 42
+            "line": 44
           }
         },
         {
@@ -10772,7 +10792,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/exec/process_members.go",
-            "line": 17
+            "line": 19
           }
         },
         {
@@ -10793,7 +10813,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/exec/process_members.go",
-            "line": 76
+            "line": 78
           }
         },
         {
@@ -10814,7 +10834,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/exec/process_members.go",
-            "line": 69
+            "line": 71
           }
         },
         {
@@ -10835,7 +10855,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/exec/process_members.go",
-            "line": 113
+            "line": 125
           }
         },
         {
@@ -10860,7 +10880,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/exec/process_members.go",
-            "line": 86
+            "line": 88
           }
         },
         {
@@ -10881,12 +10901,12 @@
           "doc": [
             {
               "kind": "text",
-              "markdown": "The record holds facts, not behaviour (`status` is the system's text: `\"exit status 3\"`, `\"signal: killed\"`)."
+              "markdown": "The record holds facts, not behaviour (`status` is the system's text: `\"exit status 3\"`, `\"signal: killed\"`).\n\nAn abort of the run while it waits kills the process and ends the run."
             }
           ],
           "pos": {
             "file": "stdlib/exec/process_members.go",
-            "line": 102
+            "line": 106
           }
         }
       ]
@@ -27409,12 +27429,12 @@
       "doc": [
         {
           "kind": "text",
-          "markdown": "It is the only place a script reads the wall clock, so it needs a grant.\n"
+          "markdown": "It is the only place a script reads the wall clock, so it needs a grant. `sleep` is cancellable: an abort of the\nrun ends the wait at once, and the run with it.\n"
         },
         {
           "kind": "example",
           "code": "clock := import(\"clock\")\nclock.now().in_zone(\"Europe/Kyiv\").format(\"#datetime\")\nstart := clock.now()\nclock.sleep(10.milliseconds())\nclock.since(start).in_seconds()     // ≈ 0.01",
-          "line": 16
+          "line": 17
         },
         {
           "kind": "text",
@@ -27423,7 +27443,7 @@
       ],
       "pos": {
         "file": "stdlib/clock/clock.go",
-        "line": 39
+        "line": 40
       },
       "functions": [
         {
@@ -27444,7 +27464,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/clock/clock.go",
-            "line": 43
+            "line": 44
           }
         },
         {
@@ -27474,12 +27494,12 @@
             {
               "kind": "example",
               "code": "clock := import(\"clock\")\nclock.since(0) > 0                              // => true — an int is unix seconds\nclock.since(\"2000-01-01T00:00:00Z\") > 0         // => true\nclock.since(d\"2000-01-01\") > 0                  // => true\nclock.since(b\"2000\")                            // Error: invalid_argument_type\nclock.since(d\"0001-01-01\")                      // Error: invalid_value",
-              "line": 54
+              "line": 55
             }
           ],
           "pos": {
             "file": "stdlib/clock/clock.go",
-            "line": 62
+            "line": 63
           }
         },
         {
@@ -27504,17 +27524,17 @@
           "doc": [
             {
               "kind": "text",
-              "markdown": "`d` is an `int` parameter: a whole `float` or `decimal` is accepted, a fractional one raises `invalid_value`\nrather than truncating, and anything that is not a number or int text raises `invalid_argument_type`.\n"
+              "markdown": "An abort of the run (the host's `VM.Abort`, a `RunContext` deadline or cancel) ends the wait at once and ends the\nrun with it: nothing in the script observes it — no `recover()` or `defer` runs, nor any statement after the\ncall. See [cancellation](kavun:doc/embedding#cancelling-a-run).\n\n`d` is an `int` parameter: a whole `float` or `decimal` is accepted, a fractional one raises `invalid_value`\nrather than truncating, and anything that is not a number or int text raises `invalid_argument_type`.\n"
             },
             {
               "kind": "example",
               "code": "clock := import(\"clock\")\nclock.sleep(0)                                  // => undefined\nclock.sleep(-1.seconds())                       // => undefined\nclock.sleep(0.0)                                // => undefined\nclock.sleep(1.5)                                // Error: invalid_value\nclock.sleep(true)                               // Error: invalid_argument_type",
-              "line": 110
+              "line": 115
             }
           ],
           "pos": {
             "file": "stdlib/clock/clock.go",
-            "line": 118
+            "line": 123
           }
         },
         {
@@ -27544,12 +27564,12 @@
             {
               "kind": "example",
               "code": "clock := import(\"clock\")\nclock.until(0) < 0                              // => true — the epoch is in the past\nclock.until(\"2000-01-01T00:00:00Z\".time()) < 0  // => true\nclock.until(9223372036854775807)                // Error: invalid_value",
-              "line": 77
+              "line": 78
             }
           ],
           "pos": {
             "file": "stdlib/clock/clock.go",
-            "line": 83
+            "line": 84
           }
         }
       ],
@@ -27563,16 +27583,16 @@
         {
           "kind": "example",
           "code": "exec := import(\"exec\")\nstring(exec.exec(\"echo\", \"hi\").output())   // => \"hi\\n\" — output() answers bytes\np := exec.start_process(\"/bin/sleep\", [\"sleep\", \"0\"], \"\", [])\np.wait().success                        // => true",
-          "line": 21
+          "line": 25
         },
         {
           "kind": "text",
-          "markdown": "\nThe two types are documented on their own pages: [`exec.command`](kavun:type/exec.command) (`run`, `start`, `wait`,\n`output`, `combined_output`, `set_path`, `set_dir`, `set_env`, `process`) and\n[`exec.process`](kavun:type/exec.process) (`pid`, `kill`, `signal`, `wait`, `release`). `process.wait()` answers a\nfrozen record of facts: `{pid, exited, success, status}`.\n\n**Failures.** A program that cannot be found or run, or ends badly for `run`/`output`, raises `io` naming the call\n(`(exec.command.run) exit status 1`)."
+          "markdown": "\nThe two types are documented on their own pages: [`exec.command`](kavun:type/exec.command) (`run`, `start`, `wait`,\n`output`, `combined_output`, `set_path`, `set_dir`, `set_env`, `process`) and\n[`exec.process`](kavun:type/exec.process) (`pid`, `kill`, `signal`, `wait`, `release`). `process.wait()` answers a\nfrozen record of facts: `{pid, exited, success, status}`.\n\n**Failures.** A program that cannot be found or run, or ends badly for `run`/`output`, raises `io` naming the call\n(`(exec.command.run) exit status 1`).\n\n**Cancellation.** A call that blocks waiting for a child — `command.run`, `command.wait`, `command.output`,\n`command.combined_output`, `process.wait` — kills that child when the run is aborted (the host's `VM.Abort`, a\n`RunContext` deadline or cancel), and the run ends; nothing in the script observes it. Once the run is aborted,\n`run`, `output` and `combined_output` start nothing. Only that child is killed: a child started with `start` or\n`start_process` that the script is not waiting on when the abort lands is left running, and so is a grandchild the\nchild started — `output` and `combined_output` stop reading the pipe it may still hold, and return. See\n[cancellation](kavun:doc/embedding#cancelling-a-run)."
         }
       ],
       "pos": {
         "file": "stdlib/exec/exec.go",
-        "line": 35
+        "line": 47
       },
       "functions": [
         {
@@ -27603,7 +27623,7 @@
           ],
           "pos": {
             "file": "stdlib/exec/exec.go",
-            "line": 47
+            "line": 59
           }
         },
         {
@@ -27633,7 +27653,7 @@
           ],
           "pos": {
             "file": "stdlib/exec/exec.go",
-            "line": 68
+            "line": 80
           }
         },
         {
@@ -27667,12 +27687,12 @@
             {
               "kind": "example",
               "code": "exec := import(\"exec\")\nexec.get_process(1 << 30, undefined)   // => undefined\nexec.get_process(1 << 30)              // Error: io\nexec.get_process(0, undefined)         // Error: invalid_value",
-              "line": 130
+              "line": 142
             }
           ],
           "pos": {
             "file": "stdlib/exec/exec.go",
-            "line": 136
+            "line": 148
           }
         },
         {
@@ -27711,7 +27731,7 @@
           ],
           "pos": {
             "file": "stdlib/exec/exec.go",
-            "line": 85
+            "line": 97
           }
         }
       ],

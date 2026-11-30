@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -18,8 +19,17 @@ import (
 	"github.com/jokruger/kavun/fspec"
 )
 
+// ErrAborted is what a native function answers when the run is aborted (VM.Abort, a RunContext deadline or
+// cancel) while it blocks: it selects on VM.Context().Done() and returns core.Undefined, ErrAborted. It is
+// deliberately not an *errs.Error, so errs.IsCritical reads it as fatal: it bypasses every recover() and defer, every
+// member propagates it unchanged, and Run answers it as the abort it is — no error (RunContext answers ctx.Err()).
+// Never translate it into an errs.Error at a module boundary. Answer it only when vm.Context() is done: from a run
+// that was not aborted, Run reports it as a fatal internal error.
+var ErrAborted = errors.New("aborted")
+
 type VM interface {
 	Abort()                             // aborts execution of the current script
+	Context() context.Context           // cancelled when the run is aborted (Abort, a RunContext deadline); never nil
 	IsStackEmpty() bool                 // returns true if there are no frames on the call stack
 	Call(Value, []Value) (Value, error) // calls a compiled function
 	Run() error                         // runs the VM until completion

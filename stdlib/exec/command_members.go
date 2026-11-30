@@ -1,6 +1,7 @@
 package exec
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/jokruger/kavun/core"
@@ -62,19 +63,31 @@ func commandContext(id member.ID) string {
 	return "exec.command." + id.String()
 }
 
-// commandDone answers undefined for a statement-like member, or the io error.
+// commandDone answers undefined for a statement-like member, or the io error; an abort of the run passes through
+// as core.ErrAborted, never translated.
 func commandDone(id member.ID, err error) (core.Value, error) {
 	if err != nil {
-		return core.Undefined, errs.NewIOError(commandContext(id), err)
+		return core.Undefined, commandError(id, err)
 	}
 	return core.Undefined, nil
 }
 
+// commandError translates a command's Go error into the io error naming the member, except core.ErrAborted, which
+// ends the run as the abort it is.
+func commandError(id member.ID, err error) error {
+	if errors.Is(err, core.ErrAborted) {
+		return core.ErrAborted
+	}
+	return errs.NewIOError(commandContext(id), err)
+}
+
 // Run the command and wait for it; raises `io` if it cannot start or ends with a failure status.
 //
+// An abort of the run while it waits kills the child and ends the run; an abort before it starts runs nothing.
+//
 //kavun:member run impure () -> undefined
-func commandRun(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
-	return commandDone(id, CommandOf(v).Run())
+func commandRun(vm core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+	return commandDone(id, runCommand(vm, CommandOf(v)))
 }
 
 // Start the command without waiting for it.
@@ -86,29 +99,38 @@ func commandStart(_ core.VM, v core.Value, id member.ID, args []core.Value) (cor
 
 // Wait for a started command to end; see [`start`](#start).
 //
+// An abort of the run while it waits kills the child and ends the run.
+//
 //kavun:member wait impure () -> undefined
-func commandWait(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
-	return commandDone(id, CommandOf(v).Wait())
+func commandWait(vm core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+	c := CommandOf(v)
+	return commandDone(id, waitOrKill(vm, c.Process, c.Wait))
 }
 
 // Run the command and answer its stdout, as `bytes`.
 //
+// An abort of the run while it waits kills the child, stops reading its output (a grandchild still holding the pipe
+// is left running) and ends the run; an abort before it starts runs nothing.
+//
 //kavun:member output impure () -> bytes
-func commandOutput(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
-	out, err := CommandOf(v).Output()
+func commandOutput(vm core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+	out, err := commandOutputOf(vm, CommandOf(v))
 	if err != nil {
-		return core.Undefined, errs.NewIOError(commandContext(id), err)
+		return core.Undefined, commandError(id, err)
 	}
 	return core.NewBytesValue(out, false), nil
 }
 
 // Run the command and answer its stdout and stderr together, as `bytes`; see [`output`](#output).
 //
+// An abort of the run while it waits kills the child, stops reading its output (a grandchild still holding the pipe
+// is left running) and ends the run; an abort before it starts runs nothing.
+//
 //kavun:member combined_output impure () -> bytes
-func commandCombinedOutput(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
-	out, err := CommandOf(v).CombinedOutput()
+func commandCombinedOutput(vm core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+	out, err := commandCombinedOutputOf(vm, CommandOf(v))
 	if err != nil {
-		return core.Undefined, errs.NewIOError(commandContext(id), err)
+		return core.Undefined, commandError(id, err)
 	}
 	return core.NewBytesValue(out, false), nil
 }

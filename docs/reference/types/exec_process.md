@@ -8,6 +8,9 @@ A process, as `exec.start_process`, `exec.get_process` and `command.process()` a
 `exec.process` is owned by the [`exec`](../modules/exec.md) module. Every member reaches the operating system; a
 refusal raises `io` naming the member. It renders as `<exec.process:PID>`; no `string()`.
 
+An abort of the run while `wait()` blocks kills the process and ends the run; a process nothing waits on is left
+running (see the module's [cancellation](../modules/exec.md) note).
+
 ```go
 exec := import("exec")
 p := exec.start_process("/bin/sleep", ["sleep", "0"], "", [])
@@ -97,3 +100,5 @@ Send the signal `sig` to the process.
 Block until the process ends and answer the frozen record `{pid, exited, success, status}`.
 
 The record holds facts, not behaviour (`status` is the system's text: `"exit status 3"`, `"signal: killed"`).
+
+An abort of the run while it waits kills the process and ends the run.

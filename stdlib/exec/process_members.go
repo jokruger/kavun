@@ -1,6 +1,8 @@
 package exec
 
 import (
+	"errors"
+	"os"
 	"syscall"
 
 	"github.com/jokruger/kavun/core"
@@ -99,9 +101,19 @@ func processSignal(_ core.VM, v core.Value, id member.ID, args []core.Value) (co
 //
 // The record holds facts, not behaviour (`status` is the system's text: `"exit status 3"`, `"signal: killed"`).
 //
+// An abort of the run while it waits kills the process and ends the run.
+//
 //kavun:member wait impure () -> record
-func processWait(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
-	state, err := ProcessOf(v).Wait()
+func processWait(vm core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+	p := ProcessOf(v)
+	var state *os.ProcessState
+	err := waitOrKill(vm, p, func() (err error) {
+		state, err = p.Wait()
+		return err
+	})
+	if errors.Is(err, core.ErrAborted) {
+		return core.Undefined, core.ErrAborted
+	}
 	if err != nil {
 		return core.Undefined, errs.NewIOError(processContext(id), err)
 	}

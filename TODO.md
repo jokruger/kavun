@@ -7,11 +7,6 @@
     `repeat`) is pinned by `value_binaryop_matrix_test.go` but not reflected on the page by construction. Direction: an
     `op=` key on the member directive, carried by `kavun_reference.json` (so an LSP sees it too), from which
     `kavun-docs` renders the row.
-20. **`clock.sleep` cannot be cancelled.** Found 2026-11-30. It calls Go's `time.Sleep`, which nothing interrupts:
-    `RunContext` cancellation sets the VM's abort flag (`VM.Abort`), which is read only between instructions, so a
-    host cannot stop `clock.sleep(1 << 62)` — `RunContext` waits for the run after `Abort`, so it blocks as long as
-    the sleep. `core.VM` exposes no way for a native function to observe cancellation. Direction: a
-    `Done() <-chan struct{}` (or a context) on `core.VM`, closed by `Abort`, that `sleep` selects on beside its timer.
 
 ## AI-friendliness / authoring feedback
 

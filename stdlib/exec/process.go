@@ -31,6 +31,9 @@ func ProcessOf(v core.Value) *os.Process {
 // `exec.process` is owned by the [`exec`](kavun:module/exec) module. Every member reaches the operating system; a
 // refusal raises `io` naming the member. It renders as `<exec.process:PID>`; no `string()`.
 //
+// An abort of the run while `wait()` blocks kills the process and ends the run; a process nothing waits on is left
+// running (see the module's [cancellation](kavun:module/exec) note).
+//
 // ```go
 // exec := import("exec")
 // p := exec.start_process("/bin/sleep", ["sleep", "0"], "", [])

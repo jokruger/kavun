@@ -2,13 +2,16 @@ package vm_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"math"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/jokruger/fin128/civil"
 
@@ -891,4 +894,58 @@ func TestBytecode_FormatStaticsQuotesText(t *testing.T) {
 	out := b.MustFormatStatics()
 	require.True(t, slices.Contains(out, `[  0] "a\xffb" (string)`), "%q", out)
 	require.True(t, slices.Contains(out, `[  0] u"a\udcc3\udca9" (runes)`), "%q", out)
+}
+
+// The run's context: never nil (a fresh VM has one before any Reset), cancelled by Abort, replaced by a fresh one at
+// Reset, and safe to read while Abort comes from another goroutine.
+func TestVM_Context(t *testing.T) {
+	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	ctx := machine.Context()
+	require.True(t, ctx != nil, "Context() is nil on a fresh VM")
+	require.NoError(t, ctx.Err())
+
+	machine.Abort()
+	require.True(t, errors.Is(ctx.Err(), context.Canceled), "Abort did not cancel the context: %v", ctx.Err())
+	require.True(t, machine.Context() == ctx, "Abort replaced the context")
+
+	machine.Reset(bytecode(concatInsts(compiler.NewSuspend()), core.Static{}), nil)
+	fresh := machine.Context()
+	require.True(t, fresh != ctx, "Reset kept the aborted context")
+	require.NoError(t, fresh.Err())
+	require.NoError(t, machine.Run())
+	require.NoError(t, machine.Context().Err())
+
+	// Abort from another goroutine while the context is read and replaced (-race)
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for range 100 {
+			machine.Abort()
+		}
+	}()
+	for range 100 {
+		_ = machine.Context().Err()
+		machine.Reset(bytecode(concatInsts(compiler.NewSuspend()), core.Static{}), nil)
+	}
+	wg.Wait()
+}
+
+// An Abort that lands between Reset and Run (a RunContext deadline already past) is kept: Run stops at once,
+// answering no error, instead of clearing it and looping forever.
+func TestVM_AbortBetweenResetAndRunIsKept(t *testing.T) {
+	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine.Reset(bytecode(concatInsts(compiler.NewAbortCheck(), compiler.NewJump(0), compiler.NewSuspend()), core.Static{}), nil)
+	machine.Abort()
+
+	done := make(chan error, 1)
+	go func() { done <- machine.Run() }()
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		machine.Abort()
+		<-done
+		t.Fatal("Run cleared an abort made after Reset")
+	}
 }

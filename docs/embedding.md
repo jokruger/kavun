@@ -638,15 +638,38 @@ context. No `Clear()` is needed for correctness — see [Memory Management](#mem
 
 One run at a time, though: a `VM` must never be shared between goroutines (see [Concurrency](#concurrency)).
 
-Cancellation is the one outcome that is not an error the script could have seen: `RunContext` answers `ctx.Err()`,
-and the script's deferred calls — top-level ones included — do **not** run.
+### Cancelling a run
 
-`VM.Abort` (which `RunContext` calls when the context ends) takes effect at the script's next loop iteration or
-function call, and between the callbacks of a callback member (`map`, `for_each`, `reduce`, …) — a member over a
-million elements stops within one element. Nothing after that point runs: no callback answers a result, no
-statement after the member executes. A host builtin that calls a script function through `VM.Call` gets an error
-back when the VM is aborted; it must return that error unchanged, like any other, so the run can stop. The abort
-stays in force until the next `Reset`: a `VM.Call` made in between answers the same error.
+`VM.Abort` stops a run from another goroutine; `RunContext` calls it when its context ends. Cancellation is the
+one outcome that is not an error the script could have seen: `Run` answers `nil` after an `Abort`, `RunContext`
+answers `ctx.Err()`, and the script's deferred calls — top-level ones included — do **not** run, nor does any
+`recover()`.
+
+The VM polls the abort at three points: a loop's back-edge, a call to a script function (deferred ones included),
+and each element of a callback member (`map`, `for_each`, `reduce`, …) — a member over a million elements stops
+within one element. Straight-line code between two polls runs on until the next one. Nothing after the poll runs:
+no callback answers a result, no statement after the member executes. A host builtin that calls a script function
+through `VM.Call` gets an error back when the VM is aborted; it must return that error unchanged, like any other,
+so the run can stop. The abort stays in force until the next `Reset`: a `VM.Call` made in between answers the same
+error. An abort that lands between `Reset` and `Run` (a deadline already past when `RunContext` starts) is kept:
+the script's straight-line code up to its first poll still runs, and the run stops there.
+
+A native function that **blocks** is cancelled at once. The abort also cancels the run's context, `VM.Context()`
+(also on the `core.VM` interface; a fresh one per `Reset`, never nil):
+
+- `clock.sleep` returns.
+- The blocking `exec` calls — `command.run`, `wait`, `output`, `combined_output` and `process.wait` — kill the
+  child they wait on. Once the run is aborted, `run`, `output` and `combined_output` start nothing. A child started
+  with `start`/`start_process` that the script is not waiting on when the abort lands is left running, and so is
+  a grandchild the child started: `output`/`combined_output` stop reading the pipe it may still hold and return.
+
+Each answers `core.ErrAborted`, which ends the run as the abort it is. A host builtin that blocks follows the same
+rule: select on `vm.Context().Done()` and answer `core.Undefined, core.ErrAborted` (see
+`docs/extending_types.md`) — only then: `core.ErrAborted` from a run that was not aborted is reported as a fatal
+`internal` error. The limit is the standard input: an `io` read blocks inside the reader set with `VM.SetStdin`,
+so cancellation reaches it only if that reader honours it — returns when the host cancels (a pipe the host closes
+on `ctx.Done()`, say). `os.Stdin` on a terminal does not, and a `RunContext` waiting on such a read returns only
+when the read does.
 
 ## Concurrency
 

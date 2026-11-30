@@ -5,7 +5,8 @@ The world's time: the current instant, the distance to one, and waiting.
 
 **World access** — needs a grant (see [embedding.md § The module grant](../../embedding.md#the-module-grant)).
 
-It is the only place a script reads the wall clock, so it needs a grant.
+It is the only place a script reads the wall clock, so it needs a grant. `sleep` is cancellable: an abort of the
+run ends the wait at once, and the run with it.
 
 ```go
 clock := import("clock")
@@ -63,6 +64,10 @@ clock.since(d"0001-01-01")                      // Error: invalid_value
 ### `sleep(d) -> undefined`
 
 Wait `d` nanoseconds, an `int` duration (`clock.sleep(2.seconds())`); zero or a negative duration returns at once.
+
+An abort of the run (the host's `VM.Abort`, a `RunContext` deadline or cancel) ends the wait at once and ends the
+run with it: nothing in the script observes it — no `recover()` or `defer` runs, nor any statement after the
+call. See [cancellation](../../embedding.md#cancelling-a-run).
 
 `d` is an `int` parameter: a whole `float` or `decimal` is accepted, a fractional one raises `invalid_value`
 rather than truncating, and anything that is not a number or int text raises `invalid_argument_type`.

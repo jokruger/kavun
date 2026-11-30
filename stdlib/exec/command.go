@@ -33,6 +33,11 @@ func CommandOf(v core.Value) *exec.Cmd {
 // then run it once — `run()`, `output()`, `combined_output()`, or `start()` followed by `wait()`. A refusal or a failed
 // run raises `io` naming the member. It renders as `<exec.command:NAME>`; no `string()`.
 //
+// An abort of the run while `run`, `wait`, `output` or `combined_output` waits kills the child and ends the run.
+// Only that child: a grandchild it started is left running (`output`/`combined_output` stop reading the pipe it may
+// hold), and so is a command started with `start()` and not being waited on (see the module's
+// [cancellation](kavun:module/exec) note).
+//
 // ```go
 // exec := import("exec")
 // string(exec.exec("echo", "hi").output())   // => "hi\n" — output() answers bytes

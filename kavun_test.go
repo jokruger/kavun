@@ -20,7 +20,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -12032,18 +12032,8 @@ func TestVM_Abort_StopsExecution(t *testing.T) {
 	require.NoError(t, err)
 
 	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
-	var wg sync.WaitGroup
-	wg.Add(1)
-	var runErr error
-	go func() {
-		defer wg.Done()
-		runErr = c.Run(machine)
-	}()
-	time.Sleep(20 * time.Millisecond)
-	machine.Abort()
-	wg.Wait()
 	// VM stopped cleanly via Abort: no error propagated.
-	require.NoError(t, runErr)
+	require.NoError(t, runAborted(t, c, machine, 20*time.Millisecond))
 }
 
 // An abort stops the script wherever it lands — before a callback, inside a callback's or a deferred body's loop,
@@ -12111,15 +12101,7 @@ func TestVM_ReuseAfterAbort(t *testing.T) {
 	s1 := kavun.NewScript([]byte(`for true { _ = 1 }`))
 	c1, err := s1.Compile()
 	require.NoError(t, err)
-	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		_ = c1.Run(machine)
-	}()
-	time.Sleep(10 * time.Millisecond)
-	machine.Abort()
-	wg.Wait()
+	require.NoError(t, runAborted(t, c1, machine, 10*time.Millisecond))
 
 	// 2: reuse same VM for a fresh program — must not be poisoned.
 	s2 := kavun.NewScript([]byte(`out = 7`), "out")
@@ -12143,6 +12125,221 @@ func TestRunContext_CancelMidExecution(t *testing.T) {
 	}()
 	err = c.RunContext(ctx, machine)
 	require.Equal(t, context.Canceled, err)
+}
+
+// worldScript compiles src with every module granted and names declared, for the cancellation tests below.
+func worldScript(t *testing.T, src string, names ...string) *kavun.Compiled {
+	t.Helper()
+	s := kavun.NewScript([]byte(src), names...)
+	s.AllowAllModules()
+	c, err := s.Compile()
+	require.NoError(t, err)
+	return c
+}
+
+// worldVM is a fresh VM with every module granted.
+func worldVM() *vm.VM {
+	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine.AllowAllModules()
+	return machine
+}
+
+// runAborted runs c on machine and aborts it from another goroutine after delay — and again every 10ms until Run
+// returns, so an Abort that lands before Run's own Reset (which clears it) cannot leave the test hanging. It fails
+// unless Run returns within 2s of the first Abort, and answers what Run answered.
+func runAborted(t *testing.T, c *kavun.Compiled, machine *vm.VM, delay time.Duration) error {
+	t.Helper()
+	done := make(chan error, 1)
+	go func() { done <- c.Run(machine) }()
+	time.Sleep(delay)
+	limit := time.After(2 * time.Second)
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		machine.Abort()
+		select {
+		case err := <-done:
+			return err
+		case <-tick.C:
+		case <-limit:
+			t.Fatal("Run did not return after Abort")
+		}
+	}
+}
+
+// runContextWithin runs c under a context ending after d and fails unless RunContext returns within limit.
+func runContextWithin(t *testing.T, c *kavun.Compiled, machine *vm.VM, d, limit time.Duration) error {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), d)
+	defer cancel()
+	start := time.Now()
+	err := c.RunContext(ctx, machine)
+	require.True(t, time.Since(start) < limit, "RunContext took %v, past its %v deadline", time.Since(start), d)
+	return err
+}
+
+// A blocking native is cancelled: a RunContext deadline ends clock.sleep at once, the run with it.
+func TestRunContext_CancelsSleep(t *testing.T) {
+	c := worldScript(t, `import("clock").sleep(1 << 62); after = true`, "after")
+	err := runContextWithin(t, c, worldVM(), 50*time.Millisecond, 2*time.Second)
+	require.True(t, errors.Is(err, context.DeadlineExceeded), "got %v", err)
+	require.Equal(t, core.Undefined, c.MustGet("after"))
+}
+
+// Abort from another goroutine during a sleep: Run returns promptly and answers no error; the script observes
+// nothing — its deferred recover() does not run, nor does any statement after the sleep. The VM then runs a normal
+// script (sleep included) with a live context.
+func TestVM_Abort_CancelsSleep(t *testing.T) {
+	c := worldScript(t, `
+defer func() { deferred = true; if recover() != undefined { caught = true } }()
+import("clock").sleep(1 << 62)
+after = true`, "deferred", "caught", "after")
+	machine := worldVM()
+	require.NoError(t, runAborted(t, c, machine, 20*time.Millisecond))
+	require.Equal(t, core.Undefined, c.MustGet("deferred"))
+	require.Equal(t, core.Undefined, c.MustGet("caught"))
+	require.Equal(t, core.Undefined, c.MustGet("after"))
+	require.True(t, machine.Context().Err() != nil, "the aborted run's context is not done")
+
+	// reuse: the next run is not poisoned
+	c2 := worldScript(t, `c := import("clock"); c.sleep(1); out = 7`, "out")
+	require.NoError(t, c2.Run(machine))
+	require.Equal(t, core.IntValue(7), c2.MustGet("out"))
+	require.NoError(t, machine.Context().Err())
+}
+
+// requireExecSleep skips where the exec cancellation tests cannot run: they start /bin/sleep and probe its pid.
+func requireExecSleep(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("no /bin/sleep on windows")
+	}
+	if _, err := os.Stat("/bin/sleep"); err != nil {
+		t.Skip("no /bin/sleep")
+	}
+}
+
+// requireProcessGone asserts that the process with that pid no longer exists (it was killed and reaped).
+func requireProcessGone(t *testing.T, pidValue core.Value) {
+	t.Helper()
+	pid, ok := pidValue.AsInt()
+	require.True(t, ok && pid > 0, "pid binding not set: %v", pidValue)
+	p, err := os.FindProcess(int(pid))
+	if err != nil {
+		return
+	}
+	require.True(t, p.Signal(syscall.Signal(0)) != nil, "process %d is still running", pid)
+}
+
+// The blocking exec calls kill their child when the run is aborted, and answer the abort (RunContext:
+// ctx.Err()), never the "signal: killed" io error.
+func TestRunContext_CancelsExec(t *testing.T) {
+	requireExecSleep(t)
+
+	for _, call := range []string{"run()", "output()", "combined_output()"} {
+		t.Run(call, func(t *testing.T) {
+			c := worldScript(t, `import("exec").exec("/bin/sleep", "100").`+call+`; after = true`, "after")
+			err := runContextWithin(t, c, worldVM(), 100*time.Millisecond, 2*time.Second)
+			require.True(t, errors.Is(err, context.DeadlineExceeded), "got %v", err)
+			require.Equal(t, core.Undefined, c.MustGet("after"))
+		})
+	}
+
+	t.Run("command.wait kills the child", func(t *testing.T) {
+		c := worldScript(t, `c := import("exec").exec("/bin/sleep", "100"); c.start(); pid = c.process().pid(); c.wait(); after = true`, "pid", "after")
+		err := runContextWithin(t, c, worldVM(), 200*time.Millisecond, 2*time.Second)
+		require.True(t, errors.Is(err, context.DeadlineExceeded), "got %v", err)
+		require.Equal(t, core.Undefined, c.MustGet("after"))
+		requireProcessGone(t, c.MustGet("pid"))
+	})
+
+	t.Run("process.wait kills the process", func(t *testing.T) {
+		c := worldScript(t, `p := import("exec").start_process("/bin/sleep", ["sleep", "100"], "", []); pid = p.pid(); p.wait(); after = true`, "pid", "after")
+		err := runContextWithin(t, c, worldVM(), 200*time.Millisecond, 2*time.Second)
+		require.True(t, errors.Is(err, context.DeadlineExceeded), "got %v", err)
+		require.Equal(t, core.Undefined, c.MustGet("after"))
+		requireProcessGone(t, c.MustGet("pid"))
+	})
+}
+
+// Abort (not RunContext, which answers ctx.Err() whatever Run answered) while a blocking exec call waits: Run
+// answers no error — the call answered core.ErrAborted, not the "signal: killed" io error, which would surface as a
+// RuntimeError — and nothing after the call runs.
+func TestVM_Abort_ExecAnswersAbort(t *testing.T) {
+	requireExecSleep(t)
+	for name, src := range map[string]string{
+		"run":             `import("exec").exec("/bin/sleep", "100").run()`,
+		"output":          `import("exec").exec("/bin/sleep", "100").output()`,
+		"combined_output": `import("exec").exec("/bin/sleep", "100").combined_output()`,
+		"command.wait":    `c := import("exec").exec("/bin/sleep", "100"); c.start(); c.wait()`,
+		"process.wait":    `import("exec").start_process("/bin/sleep", ["sleep", "100"], "", []).wait()`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := worldScript(t, src+`; after = true`, "after")
+			require.NoError(t, runAborted(t, c, worldVM(), 100*time.Millisecond))
+			require.Equal(t, core.Undefined, c.MustGet("after"))
+		})
+	}
+}
+
+// output/combined_output read their own pipe, so a grandchild holding it does not hold the call: an abort returns at
+// once whether the child is still running (it waits for the grandchild) or has exited (the grandchild runs on in the
+// background).
+func TestRunContext_ExecGrandchildHoldsPipe(t *testing.T) {
+	requireExecSleep(t)
+	if _, err := os.Stat("/bin/sh"); err != nil {
+		t.Skip("no /bin/sh")
+	}
+	for _, sh := range []string{"sleep 3; true", "sleep 3 & echo started"} {
+		for _, call := range []string{"output()", "combined_output()"} {
+			t.Run(sh+" "+call, func(t *testing.T) {
+				c := worldScript(t, `import("exec").exec("/bin/sh", "-c", "`+sh+`").`+call+`; after = true`, "after")
+				err := runContextWithin(t, c, worldVM(), 200*time.Millisecond, time.Second)
+				require.True(t, errors.Is(err, context.DeadlineExceeded), "got %v", err)
+				require.Equal(t, core.Undefined, c.MustGet("after"))
+			})
+		}
+	}
+}
+
+// core.ErrAborted answered while the run is NOT aborted is a host defect, never a silent stop: Run reports a fatal
+// internal error, which no recover() catches.
+func TestVM_StrayErrAbortedIsInternal(t *testing.T) {
+	stray := core.NewBuiltinClosureValue("stray", core.SignatureOf(0, false), func(core.VM, []core.Value) (core.Value, error) {
+		return core.Undefined, core.ErrAborted
+	})
+	c := worldScript(t, `defer func() { if recover() != undefined { caught = true } }(); stray(); after = true`, "stray", "caught", "after")
+	require.NoError(t, c.Set("stray", stray))
+	err := c.Run(worldVM())
+	var re *kavun.RuntimeError
+	require.True(t, errors.As(err, &re), "expected a *kavun.RuntimeError, got %T: %v", err, err)
+	require.Equal(t, errs.KindInternal, re.Kind)
+	require.True(t, re.Fatal)
+	require.True(t, strings.Contains(re.Message, "core.ErrAborted"), "got %q", re.Message)
+	require.Equal(t, core.Undefined, c.MustGet("caught"))
+	require.Equal(t, core.Undefined, c.MustGet("after"))
+}
+
+// Once the run is aborted, run/output/combined_output start nothing: stop() aborts the VM it runs on, and the next
+// exec call — no loop or function call in between to notice the flag — finds the context done. The command is left
+// unstarted (no process), and nothing after the call runs.
+func TestVM_Abort_ExecStartsNothing(t *testing.T) {
+	requireExecSleep(t)
+	stop := core.NewBuiltinClosureValue("stop", core.SignatureOf(0, false), func(v core.VM, _ []core.Value) (core.Value, error) {
+		v.Abort()
+		return core.Undefined, nil
+	})
+	for _, call := range []string{"run()", "output()", "combined_output()"} {
+		t.Run(call, func(t *testing.T) {
+			c := worldScript(t, `cmd = import("exec").exec("/bin/sleep", "100"); stop(); cmd.`+call+`; after = true`, "stop", "cmd", "after")
+			require.NoError(t, c.Set("stop", stop))
+			require.NoError(t, c.Run(worldVM()))
+			require.Equal(t, core.Undefined, c.MustGet("after"))
+			cmd := c.MustGet("cmd")
+			require.Equal(t, value.ExecCommand, cmd.Type)
+			require.True(t, exec.CommandOf(cmd).Process == nil, "the child was started")
+		})
+	}
 }
 
 // TestArith_RuneOverflowRaises pins rune's overflow policy on the operator side: arithmetic whose

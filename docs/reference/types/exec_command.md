@@ -9,6 +9,11 @@ A prepared external command, as `exec.exec(name, args...)` answers it.
 then run it once — `run()`, `output()`, `combined_output()`, or `start()` followed by `wait()`. A refusal or a failed
 run raises `io` naming the member. It renders as `<exec.command:NAME>`; no `string()`.
 
+An abort of the run while `run`, `wait`, `output` or `combined_output` waits kills the child and ends the run.
+Only that child: a grandchild it started is left running (`output`/`combined_output` stop reading the pipe it may
+hold), and so is a command started with `start()` and not being waited on (see the module's
+[cancellation](../modules/exec.md) note).
+
 ```go
 exec := import("exec")
 string(exec.exec("echo", "hi").output())   // => "hi\n" — output() answers bytes
@@ -58,6 +63,9 @@ import("exec").exec("echo").array().len()   // => 1 — building a command runs 
 
 Run the command and answer its stdout and stderr together, as `bytes`; see [`output`](#output).
 
+An abort of the run while it waits kills the child, stops reading its output (a grandchild still holding the pipe
+is left running) and ends the run; an abort before it starts runs nothing.
+
 <a id="copy"></a>
 ### `copy() -> exec.command`
 
@@ -83,6 +91,9 @@ Report truthiness: a command is always truthy.
 
 Run the command and answer its stdout, as `bytes`.
 
+An abort of the run while it waits kills the child, stops reading its output (a grandchild still holding the pipe
+is left running) and ends the run; an abort before it starts runs nothing.
+
 <a id="process"></a>
 ### `process() -> exec.process`
 
@@ -92,6 +103,8 @@ Answer the started command's [`exec.process`](exec_process.md); before `start()`
 ### `run() -> undefined`
 
 Run the command and wait for it; raises `io` if it cannot start or ends with a failure status.
+
+An abort of the run while it waits kills the child and ends the run; an abort before it starts runs nothing.
 
 <a id="set_dir"></a>
 ### `set_dir(d) -> undefined`
@@ -117,3 +130,5 @@ Start the command without waiting for it.
 ### `wait() -> undefined`
 
 Wait for a started command to end; see [`start`](#start).
+
+An abort of the run while it waits kills the child and ends the run.

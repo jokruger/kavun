@@ -10,7 +10,8 @@ import (
 
 // The world's time: the current instant, the distance to one, and waiting.
 //
-// It is the only place a script reads the wall clock, so it needs a grant.
+// It is the only place a script reads the wall clock, so it needs a grant. `sleep` is cancellable: an abort of the
+// run ends the wait at once, and the run with it.
 //
 // ```go
 // clock := import("clock")
@@ -103,6 +104,10 @@ func distance(name string, from, to time.Time) (core.Value, error) {
 // Wait `d` nanoseconds, an `int` duration (`clock.sleep(2.seconds())`); zero or a negative duration returns at
 // once.
 //
+// An abort of the run (the host's `VM.Abort`, a `RunContext` deadline or cancel) ends the wait at once and ends the
+// run with it: nothing in the script observes it — no `recover()` or `defer` runs, nor any statement after the
+// call. See [cancellation](kavun:doc/embedding#cancelling-a-run).
+//
 // `d` is an `int` parameter: a whole `float` or `decimal` is accepted, a fractional one raises `invalid_value`
 // rather than truncating, and anything that is not a number or int text raises `invalid_argument_type`.
 //
@@ -116,11 +121,20 @@ func distance(name string, from, to time.Time) (core.Value, error) {
 // ```
 //
 //kavun:fn sleep slot=3 impure (d) -> undefined
-func clockSleep(_ core.VM, args []core.Value) (core.Value, error) {
+func clockSleep(vm core.VM, args []core.Value) (core.Value, error) {
 	d, err := core.IntArg("clock.sleep", "first", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
-	time.Sleep(time.Duration(d))
-	return core.Undefined, nil
+	if d <= 0 {
+		return core.Undefined, nil
+	}
+	timer := time.NewTimer(time.Duration(d))
+	select {
+	case <-timer.C:
+		return core.Undefined, nil
+	case <-vm.Context().Done():
+		timer.Stop()
+		return core.Undefined, core.ErrAborted
+	}
 }

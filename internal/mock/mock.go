@@ -1,6 +1,7 @@
 package mock
 
 import (
+	"context"
 	"io"
 
 	"github.com/jokruger/kavun/core"
@@ -10,8 +11,9 @@ var Vm = &VM{}
 
 type VM struct{}
 
-func (v *VM) Abort()             {}
-func (v *VM) IsStackEmpty() bool { return false }
+func (v *VM) Abort()                   {}
+func (v *VM) Context() context.Context { return context.Background() }
+func (v *VM) IsStackEmpty() bool       { return false }
 func (v *VM) Call(core.Value, []core.Value) (core.Value, error) {
 	return core.Undefined, nil
 }

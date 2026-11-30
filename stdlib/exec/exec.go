@@ -1,7 +1,11 @@
 package exec
 
 import (
+	"bytes"
+	"context"
+	"errors"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"os/exec"
@@ -31,6 +35,14 @@ import (
 //
 // **Failures.** A program that cannot be found or run, or ends badly for `run`/`output`, raises `io` naming the call
 // (`(exec.command.run) exit status 1`).
+//
+// **Cancellation.** A call that blocks waiting for a child — `command.run`, `command.wait`, `command.output`,
+// `command.combined_output`, `process.wait` — kills that child when the run is aborted (the host's `VM.Abort`, a
+// `RunContext` deadline or cancel), and the run ends; nothing in the script observes it. Once the run is aborted,
+// `run`, `output` and `combined_output` start nothing. Only that child is killed: a child started with `start` or
+// `start_process` that the script is not waiting on when the abort lands is left running, and so is a grandchild the
+// child started — `output` and `combined_output` stop reading the pipe it may still hold, and return. See
+// [cancellation](kavun:doc/embedding#cancelling-a-run).
 //
 //kavun:module exec id=value.ModuleExec impure
 
@@ -156,4 +168,103 @@ func execGetProcess(vm core.VM, args []core.Value) (core.Value, error) {
 		return modkit.RaiseIO("exec.get_process", fmt.Errorf("no process with pid %d", i1))
 	}
 	return NewProcessValue(proc), nil
+}
+
+// Cancellation. Only the call the script is blocked in is cancellable: an abort of the run (VM.Abort, a RunContext
+// deadline or cancel) cancels vm.Context(), and the waiting call kills its child and answers core.ErrAborted. A child
+// started by start/start_process that nothing waits on when the run is aborted is left running, and so is a
+// grandchild: output/combined_output stop reading the pipe it may still hold and return.
+
+// waitOrKill runs wait for the started process p, killing p if the run is aborted meanwhile; it answers
+// core.ErrAborted when the run was aborted, wait's own error otherwise. The kill is registered only here, after the
+// start, so p is set and nothing races on it. A nil p (never started) leaves wait to report it.
+func waitOrKill(vm core.VM, p *os.Process, wait func() error) error {
+	if p == nil {
+		return wait()
+	}
+	ctx := vm.Context()
+	stop := context.AfterFunc(ctx, func() { _ = p.Kill() })
+	err := wait()
+	if !stop() && ctx.Err() != nil {
+		return core.ErrAborted
+	}
+	return err
+}
+
+// runCommand is exec.Cmd.Run made cancellable: nothing starts once the run is aborted, and an abort while the child
+// runs kills it.
+func runCommand(vm core.VM, c *exec.Cmd) error {
+	if vm.Context().Err() != nil {
+		return core.ErrAborted
+	}
+	if err := c.Start(); err != nil {
+		return err
+	}
+	return waitOrKill(vm, c.Process, c.Wait)
+}
+
+// commandOutputOf is exec.Cmd.Output made cancellable: stdout captured, "Stdout already set" refused. Stderr the
+// script left unset goes to the null device (Output's capture of it into ExitError.Stderr is not observable: the
+// io error keeps only the error's text).
+func commandOutputOf(vm core.VM, c *exec.Cmd) ([]byte, error) {
+	return captureOutput(vm, c, false)
+}
+
+// commandCombinedOutputOf is exec.Cmd.CombinedOutput made cancellable: stdout and stderr into one buffer, "Stdout
+// already set" / "Stderr already set" refused.
+func commandCombinedOutputOf(vm core.VM, c *exec.Cmd) ([]byte, error) {
+	return captureOutput(vm, c, true)
+}
+
+// captureOutput runs c with its stdout (and, when combined, its stderr) writing into a pipe of our own, read by our
+// own goroutine: the write end is an *os.File, so os/exec starts no copy goroutine of its own, and Wait does not
+// wait for one. That matters when the child leaves a grandchild holding the pipe — an abort kills the child and stops
+// reading; the grandchild is not ours to kill. Nothing is touched once the run is aborted.
+func captureOutput(vm core.VM, c *exec.Cmd, combined bool) ([]byte, error) {
+	ctx := vm.Context()
+	if ctx.Err() != nil {
+		return nil, core.ErrAborted
+	}
+	if c.Stdout != nil {
+		return nil, errors.New("exec: Stdout already set")
+	}
+	if combined && c.Stderr != nil {
+		return nil, errors.New("exec: Stderr already set")
+	}
+	r, w, err := os.Pipe()
+	if err != nil {
+		return nil, err
+	}
+	c.Stdout = w
+	if combined {
+		c.Stderr = w
+	}
+	err = c.Start()
+	_ = w.Close() // the child holds its own copy; ours would keep the reader from ever seeing end of file
+	if err != nil {
+		_ = r.Close()
+		return nil, err
+	}
+
+	// the reader owns buf until it closes read; an abandoned read leaves buf to it
+	var buf bytes.Buffer
+	read := make(chan struct{})
+	go func() {
+		_, _ = io.Copy(&buf, r)
+		close(read)
+	}()
+
+	err = waitOrKill(vm, c.Process, c.Wait)
+	if errors.Is(err, core.ErrAborted) {
+		_ = r.Close()
+		return nil, core.ErrAborted
+	}
+	select {
+	case <-read:
+	case <-ctx.Done():
+		_ = r.Close()
+		return nil, core.ErrAborted
+	}
+	_ = r.Close()
+	return buf.Bytes(), err
 }
