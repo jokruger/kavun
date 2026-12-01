@@ -1,7 +1,5 @@
 # TODO list for Kavun - these are just notes, not necessarily a roadmap or priority list
 
-## potential problems
-
 ## AI-friendliness / authoring feedback
 
   - **TO DISCUSS: strict assignment by default.** Today `=` to an unresolved name silently declares it
@@ -29,16 +27,6 @@
     - **C. Optional type annotations** — the only route to completeness; see "optional static types" below.
     Build A+B once inside `compiler` as a reusable analysis: it is exactly what an LSP needs (completion,
     hover, go-to-definition, diagnostics), so the checker, the hints and the LSP share one engine.
-  - **A `module` type** instead of `immutable-record` for imported modules. — **DONE 2026-10-12**
-    (`docs/reference/types/module.md`: a miss raises `module 'math' has no member 'pii'`; script modules export any value.) Motivation beyond nicer messages:
-    a record answers `undefined` for a missing field, and `undefined` propagates through arithmetic by design
-    (`docs/reference/types/undefined.md`), so `math.pii * 2` answers `undefined` and the script exits 0 — a misspelled
-    module member is a program error, not absent data. A `module` value would raise on a missing member
-    (`module 'math' has no member 'pii'` + hint), carry its name and export roster at runtime (hints,
-    `format()`, LSP, per-member docs), and give tier A a type to anchor on. Open: user modules (`export` may
-    be any value, e.g. a function — wrap only record exports, or always?); relation to "control allowed
-    modules on VM level" below; usual cost (type ID, vtable, the doc comments its generated reference page
-    comes from, CHANGELOG).
   - **`kavun check` + machine-readable diagnostics** — parse, resolve, compile and run the static checks
     WITHOUT executing; non-zero exit on any problem; `--json` emits one record per diagnostic, e.g.
     `{"severity","kind","message","file","line","col","end_col","hint"}`. Go-side twin `Script.Check()`
@@ -280,16 +268,6 @@
   ("match trade to most recent quote"). Needs its own design pass (storage model, join semantics, interaction with
   existing `record`/`dict`) before scoping
 
-- Enforce allowed-module list at the VM level (host can permit bytecode execution but deny specific
-      modules) — directly serves the sandboxing goal. — **DONE 2026-10-12** (`VM.SetAllowedModules`; pure-only by
-      default at both gates; `docs/embedding.md` § The module grant).
-
-- **DONE 2026-10-12** (`rand.generator(seed)` / `os.rand_generator()`, one type): Split `rand` into two explicit modes: a seeded, deterministic PRNG (for reproducible simulation/decisioning
-      — same seed, same script, same output, replayable for audit) vs. an unpredictable source (for anything
-      needing real entropy, e.g. token generation). New nuance: `TODO.md`'s "migrate to crypto/rand" is solving
-      the *opposite* problem (unpredictability) from what a reproducible finance/decisioning script usually
-      wants (a fixed seed) — these are two different needs likely served by two different APIs, not one module.
-
 - Allow the host to inject a deterministic clock for `clock.now()` (now the only non-injectable world read — the
       `clock` module's `now`/`since`/`until`) during replay/testing, so a script that
       reads wall-clock time can still be re-run byte-for-byte identically in an audit/test context. New.
@@ -328,8 +306,6 @@
 
 - now primitives are easy to distinguish, so we can have fast path in equal for instance (no call to hook, just compare data)
 
-- control allowed modules on VM level!!! required for security, so we can allow bytecode execution but disallow some modules! — **DONE 2026-10-12** (see above).
-
 - type as data + extension methods:
   - array.foo => call array static method
   - array.sum = foo => override array type method (globally)
@@ -359,7 +335,9 @@
 - string - make it unicode indexed (slice, index and member function work with unicode by iterating! - note on performance in docs)
 - runes.trim - custom implementation that uses runes slice from allocator
 
-- migrate to crypto/rand
+- migrate to crypto/rand — note: this solves unpredictability (e.g. token generation), the *opposite* of what
+      a reproducible finance/decisioning script usually wants (a fixed seed, `rand.generator(seed)`) — two
+      different needs, served by two different APIs.
 - optimization for "modify and assign" pattern (reuse variable, pass argument to inform type logic)
 - array.sort(lambda(a, b) => bool)
 - Arrays: `sort_by`
