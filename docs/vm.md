@@ -103,6 +103,10 @@ position. It backs the `Unpack` opcode (`Op1` = number of positions, `Op3` = `Na
 right-hand side value and pushes that many results — by position for an array, by name (via the same `AccessIndex` hook
 ordinary indexing uses) for a dict/record, filling `undefined` for a name with no matching key.
 
+`UUIDs` holds the 16 octets of each distinct uuid constant — a `uuid"…"` literal, or a `uuid(…)` the optimizer
+folded — once each, whatever spelling the source used. `LoadStaticUUID` pushes an immutable value pointing at the
+entry itself, allocating nothing; `Times` and `LoadStaticTime` work the same way for `t"…"`.
+
 `CompiledFunctions` holds one entry per function literal (and per imported source module's body): a
 `core.CompiledFunction` whose `*core.FunctionProto` carries everything static — instructions, source map, local
 and stack sizes, parameter count, named-result slot, the variadic flag and the `core.FuncInfo` descriptor (name,
@@ -122,7 +126,7 @@ records type ids (in the static pool's primitives) and builtin-function slots, s
 | --- | --- |
 | 0–15 | data-only primitives: `undefined` 0 (must be zero), `bool`, `byte`, `rune`, `int`, `float`, `date`; the rest reserved. Contiguous from 0: only these go into the static pool as primitives |
 | 16–31 | internal values and callables: value pointer, builtin function, builtin closure, compiled function, bound member, format spec |
-| 32–47 | heap scalars: `string`, `decimal`, `time`, `error` |
+| 32–47 | heap scalars: `string`, `decimal`, `time`, `error`, `uuid` |
 | 48–79 | containers: `array`, `dict`, `record`, `range`, `bytes`, `runes`; the rest reserved for planned containers and vectors |
 | 80–111 | iterators, each at its container's id + 32 |
 | 112–143 | builtin module types |

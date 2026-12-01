@@ -20,6 +20,7 @@ carry the full contracts; [reference/function_matrix.md](reference/function_matr
 | [rune](reference/types/rune.md) | one Unicode code point; ordinal, not numeric |
 | [time](reference/types/time.md) | one instant, nanosecond precision, zone-aware |
 | [date](reference/types/date.md) | one civil calendar day, `0001-01-01`…`9999-12-31`; no clock, no zone |
+| [uuid](reference/types/uuid.md) | a 128-bit identifier (RFC 9562): 16 octets, one canonical rendering, ordered by its octets |
 | [error](reference/types/error.md) | a wrapped payload plus classification (`kind`, and the category predicates `is_runtime`/`is_user`/`is_requirement`); always truthy |
 | [string](reference/types/string.md) | immutable Unicode text in compact UTF-8; element = the symbol (rune) |
 | [runes](reference/types/runes.md) | mutable Unicode text as a materialized symbol array; element = the rune |
@@ -43,12 +44,12 @@ Every type belongs to exactly one family; the family decides which member blocks
 
 ### Scalars
 
-`bool`, `int`, `float`, `decimal`, `byte`, `rune`, `time`, `date`, `error`, `undefined` — values with no elements: no
+`bool`, `int`, `float`, `decimal`, `byte`, `rune`, `time`, `date`, `uuid`, `error`, `undefined` — values with no elements: no
 `len()`, no iteration, no indexing (`undefined` is the one exception in form only — indexing and slicing it
 propagate `undefined` rather than raising, so a lookup chain can miss at any level; see its page). Their surface is conversions plus domain members (numeric predicates and
 `abs`/`sign` on `int`/`float`/`decimal`; on `decimal` also the money surface — `round(n, mode)` with a
 string rounding mode, the `*_round(…, scale, mode)` arithmetic, and `allocate`/`allocate_equal` shares that sum
-exactly; calendar accessors on `time`; `kind`/`value`/`is_runtime`/`is_user`/`is_requirement`
+exactly; calendar accessors on `time`; `version` on `uuid`; `kind`/`value`/`is_runtime`/`is_user`/`is_requirement`
 on `error`). `byte` and `rune` are *ordinal* — comparable and orderable but not arithmetic — and they are the
 two scalars with text content: they promote into `bytes`/`runes` and carry `.string()`/`.runes()` as content
 conversions (`byte(65).string()` is `"A"`, not `"65"`; the render `byte(65).format()` is `"65"`).
@@ -343,7 +344,7 @@ error("boom").int(0)  // raises — ...but never a program error, default or not
 ```
 
 `T()` with no argument is the zero value: `int()` is `0`, `range()` the empty range, `time()` the zero
-instant (the unix epoch, `1970-01-01T00:00:00Z`). **A conversion to your own type still constructs**, in either spelling: `array`, `dict`, `record`,
+instant (the unix epoch, `1970-01-01T00:00:00Z`), `uuid()` the Nil uuid (all zero octets). **A conversion to your own type still constructs**, in either spelling: `array`, `dict`, `record`,
 `bytes` and `runes` answer a new, independent, **mutable** value — a shallow copy, exactly `x.copy_shallow()`
 — so neither `array(a)` nor `a.array()` ever writes through to `a`, and `bytes(b"ab")` turns a constant
 literal into a writable buffer. Elements are the values handed in (a frozen element stays frozen); `x.copy()`
@@ -509,6 +510,7 @@ spelled `is_true` in member and free form (the free `bool(x)` is the *conversion
 | `""`, `u""`, empty `bytes`, `[]`, empty `dict`/`record`, `range()` | `false` |
 | `time()` (the zero instant: the unix epoch, in any zone) | `false` |
 | `date()` (`1970-01-01`) | `false` |
+| `uuid()` (the Nil uuid, `00000000-0000-0000-0000-000000000000`) | `false` |
 | `false`, `undefined` | `false` |
 | every `error` — payload truthy or not | `true` (an error without a payload is not an error) |
 | `float("nan")` | **raises** — NaN is neither true nor false in a boolean context |

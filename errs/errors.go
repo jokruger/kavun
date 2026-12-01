@@ -233,7 +233,7 @@ func NewInvalidUnpackTypeError(gotType string) *Error {
 	return &Error{
 		Kind:        KindInvalidUnpackType,
 		Recoverable: true,
-		Message:     fmt.Sprintf("cannot destructure value of type %s, expected array, dict, or record", gotType),
+		Message:     fmt.Sprintf("cannot destructure value of type %s, expected array, dict, record, or module", gotType),
 	}
 }
 

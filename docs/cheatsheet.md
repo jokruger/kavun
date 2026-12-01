@@ -58,6 +58,7 @@ a, b = b, a       // swap — RHS fully evaluated before any LHS is stored
 
 a, b, c = [10, 20, 30]      // destructuring: array -> positional
 a, b = {a: 1, b: 2, c: 3}   // destructuring: dict/record -> keyed by name, missing key = undefined
+cbrt, pi = import("math")   // destructuring: module -> keyed by name, missing name raises (compile error here)
 a, _, c = [1, 2, 3]         // '_' discards a position (never readable, may repeat)
 ```
 
@@ -89,6 +90,7 @@ per-script only.
 | `bytes`   | `b"hi"`                 | reference    | binary data                        |
 | `time`    | `t"2024-01-01"`         | value        | instant in time                    |
 | `date`    | `d"2024-01-01"`         | value        | civil day, no clock or zone        |
+| `uuid`    | `uuid"f81d4fae-7dec-11d0-a765-00a0c91e6bf6"` | value | RFC 9562 identifier, 16 octets |
 | `array`   | `[1, 2, 3]`             | reference    | heterogeneous, ordered             |
 | `record`  | `{a: 1, b: 2}`          | reference    | dot + index access, fields only    |
 | `dict`    | `dict({a: 1})`          | reference    | index access only (`.` = methods)  |
@@ -112,13 +114,15 @@ freeze_shallow(x) // x's header marked immutable (array/dict/record); shares the
 ## Truthiness & equality
 
 ```go
-// falsy: undefined, false, 0, 0.0, decimal(0), "", [], {}, dict(), range(), time() (the unix epoch), date() (1970-01-01)
+// falsy: undefined, false, 0, 0.0, decimal(0), "", [], {}, dict(), range(), time() (the unix epoch), date() (1970-01-01),
+//        uuid() (the Nil uuid)
 // every error value is TRUTHY; asking NaN for its truth RAISES (an error state has no truth value)
 // two spellings: x.is_true() member, is_true(x) free
 
 1 == "1"      // true  -- '==' coerces to a common type
 true == 1     // true
 [1] == ["1"]  // true
+uuid"f81d4fae-7dec-11d0-a765-00a0c91e6bf6" == "f81d4fae-7dec-11d0-a765-00a0c91e6bf6"   // false -- a uuid equals only a uuid
 
 // bool/byte/rune/int/decimal/float all order against each other now (true < 2, byte(1) < 2.5, etc.)
 // -- exact, via math/big.Rat where needed, never a lossy float64 round-trip:
@@ -328,7 +332,7 @@ m = import("math_utils")
 m.square(4)   // 16
 ```
 
-Builtin modules: `io`, `math`, `os`, `fs`, `exec`, `path`, `re`, `clock`, `json`, `base64`, `hex`, `rand`, `fin`.
+Builtin modules: `io`, `math`, `os`, `fs`, `exec`, `path`, `re`, `clock`, `json`, `base64`, `hex`, `rand`, `fin`, `uuid`.
 
 ```go
 io = import("io");       io.print("sum:", 20 + 22); io.write("no newline"); line := io.read_line("")
@@ -341,6 +345,7 @@ fs = import("fs");       fs.read_file("./data.txt")   // fs.open/create answer a
 exec = import("exec");   exec.exec("echo", "hi").output()
 path = import("path");   path.join("a", "b.txt")
 fin = import("fin");     fin.payment(0.005d, 60, 25000, 0, "arrears", 2, "half_even")   // -483.32
+v7, v8 = import("uuid"); v7(rand.generator(1), clock.now())   // v1/v4/v6/v7 take a generator; os.uuid_v4()/os.uuid_v7(): CSPRNG
 ```
 
 `fin` money/rates are `decimal|int` or decimal text (a float raises), counts an `int` (or `12.0`, `"12"`), every rounding is the trailing `(scale, mode)`, enum names
@@ -448,7 +453,7 @@ shared immutable value (`type_name(b"ab")` is `"immutable-bytes"`); `[...]` and 
 they are **built at run time** — a fresh, mutable body per evaluation. `bytes`/`runes` are mutable *types*:
 only their literal form is constant.
 
-`bool`, `byte`, `rune`, `int`, `float`, `decimal`, `time`, `date`, `string`, `runes`, `bytes`, `array`, `dict` are all
+`bool`, `byte`, `rune`, `int`, `float`, `decimal`, `time`, `date`, `uuid`, `string`, `runes`, `bytes`, `array`, `dict` are all
 callable as top-level conversion functions: `T(x)` calls `x.T([default])`, so the two spellings agree wherever that
 member exists (a type without it raises; `record` has no members and converts through the free forms only); see
 [the builtins](reference/builtins.md) for the full 0-arg/1-arg/count rules and per-type outliers.
@@ -498,6 +503,22 @@ date("31/01/2026", "%d/%m/%Y")               // layouts as for time, date direct
 t"2026-03-31T23:30:00Z".date_in("Europe/Kyiv")   // d"2026-04-01" -- which day depends on the zone
 d"2026-01-31".time()  d"2026-01-31".time_in("Europe/Kyiv")   // midnight UTC / start of day in a zone
 (20484).date()  d"2026-01-31".int()          // epoch days, both ways
+```
+
+A `uuid` (RFC 9562) is 16 octets: text parses, `bytes` are the raw octets, it equals and orders only against a
+uuid (octet order: creation order for v6/v7). New ones come from the `uuid` module (pure: a `rand.generator` and a
+`time` are arguments) or from `os.uuid_v4()` / `os.uuid_v7()` (CSPRNG, the current time; needs the `os` grant).
+
+```go
+u := uuid"f81d4fae-7dec-11d0-a765-00a0c91e6bf6"   // literal: bad text is a compile error
+uuid("{F81D4FAE-7DEC-11D0-A765-00A0C91E6BF6}")    // also urn:uuid:… and 32 bare hex digits; "x".uuid(undefined)
+uuid(u.bytes()) == u                              // true -- bytes are the 16 octets, never text
+u.string()  u.version()  u.time()                 // canonical lowercase / 1 / 1997-02-03T17:43:12.216875Z (v1, v6, v7)
+f"{u:X#hex}"                                      // "F81D4FAE7DEC11D0A76500A0C91E6BF6" -- also #urn, #braces
+v7, v8, namespace_dns := import("uuid")
+v7(import("rand").generator(1), t"2026-01-02T03:04:05Z")   // seeded: reproducible, so predictable
+v8(namespace_dns, "www.example.com")              // uuid("5c146b14-3c52-8afd-938a-375d0df1fbf6") -- name-based, SHA-256
+import("os").uuid_v7()                            // carries its creation time: use uuid_v4() where that is sensitive
 ```
 
 ## Decimal money math
@@ -558,6 +579,7 @@ undefined.a.b.c                 // undefined -- chained access never panics, onl
 | Force a new local (shadow) | `if x := ...; ... { }` |
 | Swap two variables         | `a, b = b, a` |
 | Unpack an array            | `a, b = [1, 2]` |
+| Unpack module members      | `cbrt, pi = import("math")` / one: `cbrt = import("math").cbrt` |
 | Loop N times                | `for i = 0; i < n; i++ { }` or `for v in 0..n { }` |
 | Loop over a collection      | `for v in c { }` / `for k, v in c { }` |
 | Ternary                     | `cond ? a : b` |

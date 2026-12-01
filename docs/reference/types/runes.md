@@ -386,6 +386,7 @@ u"abcd".keep("bd".contains)                           // => u"bd"
 - [`unique() -> runes`](#unique)
 - [`unique_in_place() -> runes`](#unique_in_place)
 - [`upper() -> runes`](#upper)
+- [`uuid([default]) -> uuid`](#uuid)
 
 <a id="all"></a>
 ### `all(...x) -> bool`
@@ -1234,3 +1235,13 @@ In-place twin of `unique`.
 ### `upper() -> runes`
 
 Map every symbol to uppercase; see [`lower`](#lower).
+
+<a id="uuid"></a>
+### `uuid([default]) -> uuid`
+
+Parse the text as a `uuid`, as `uuid(text)` reads it; bad text raises `conversion` unless a default is given.
+
+```go
+u"urn:uuid:f81d4fae-7dec-11d0-a765-00a0c91e6bf6".uuid()   // => uuid("f81d4fae-7dec-11d0-a765-00a0c91e6bf6")
+u"nope".uuid(undefined)                                   // => undefined
+```

@@ -28,6 +28,7 @@ var builtinNames = [...]string{
 	members.Range:                    "range",
 	members.ParseTime:                "parse_time",
 	members.ParseDate:                "parse_date",
+	members.Uuid:                     "uuid",
 	members.Len:                      "len",
 	members.IsEmpty:                  "is_empty",
 	members.Contains:                 "contains",
@@ -478,6 +479,19 @@ var builtinNames = [...]string{
 	members.Process:                  "process",
 	members.SetDir:                   "set_dir",
 	members.SetPath:                  "set_path",
+	members.Version:                  "version",
+	members.V1:                       "v1",
+	members.V4:                       "v4",
+	members.V6:                       "v6",
+	members.V7:                       "v7",
+	members.V8:                       "v8",
+	members.NamespaceDns:             "namespace_dns",
+	members.NamespaceUrl:             "namespace_url",
+	members.NamespaceOid:             "namespace_oid",
+	members.NamespaceX500:            "namespace_x500",
+	members.MaxUuid:                  "max_uuid",
+	members.UuidV4:                   "uuid_v4",
+	members.UuidV7:                   "uuid_v7",
 }
 
 // IsConversion reports whether id names a conversion: a member the free conversion `T(x)` of the same name calls
@@ -486,7 +500,8 @@ var builtinNames = [...]string{
 func IsConversion(id ID) bool {
 	switch id {
 	case members.Array, members.Bool, members.Byte, members.Bytes, members.Date, members.Decimal, members.Dict,
-		members.Float, members.Int, members.Record, members.Rune, members.Runes, members.String, members.Time:
+		members.Float, members.Int, members.Record, members.Rune, members.Runes, members.String, members.Time,
+		members.Uuid:
 		return true
 	}
 	return false

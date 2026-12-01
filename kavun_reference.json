@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "origin": "github.com/jokruger/kavun",
-  "core_version": "2.2",
+  "core_version": "2.3",
   "docs": "https://github.com/jokruger/kavun/blob/main/docs",
   "types": [
     {
@@ -3470,7 +3470,7 @@
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 447
+            "line": 477
           }
         },
         {
@@ -3497,12 +3497,12 @@
             {
               "kind": "example",
               "code": "bytes(\"abc\").any(func(x) { return x == b'c' })       // => true\nbytes(\"abc\").all(func(x) { return x >= b'a' })       // => true",
-              "line": 419
+              "line": 449
             }
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 423
+            "line": 453
           }
         },
         {
@@ -3529,12 +3529,12 @@
             {
               "kind": "example",
               "code": "bytes(\"ab\").append(\"cd\", 'é', b'\\xff', u\"z\")  // => bytes([97, 98, 99, 100, 195, 169, 255, 122])\nbytes(\"cd\").prepend(\"ab\", b'x')     // => bytes([97, 98, 120, 99, 100])",
-              "line": 697
+              "line": 727
             }
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 701
+            "line": 731
           }
         },
         {
@@ -3556,7 +3556,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 708
+            "line": 738
           }
         },
         {
@@ -3587,7 +3587,7 @@
             {
               "kind": "example",
               "code": "bytes(\"hi\").array()         // => [byte(104), byte(105)]",
-              "line": 97
+              "line": 127
             },
             {
               "kind": "text",
@@ -3596,7 +3596,7 @@
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 103
+            "line": 133
           }
         },
         {
@@ -3623,7 +3623,7 @@
             {
               "kind": "example",
               "code": "bytes(\"ab\").bytes()         // a NEW, independent, mutable copy — same as bytes(b), not the receiver\nb\"ab\".bytes()               // the writable-buffer idiom: a literal's constant body, copied",
-              "line": 76
+              "line": 78
             },
             {
               "kind": "text",
@@ -3632,7 +3632,7 @@
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 83
+            "line": 85
           }
         },
         {
@@ -3662,12 +3662,12 @@
             {
               "kind": "example",
               "code": "bytes(\"abcde\").chunk(2)         // => [bytes([97, 98]), bytes([99, 100]), bytes([101])]",
-              "line": 620
+              "line": 650
             }
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 623
+            "line": 653
           }
         },
         {
@@ -3692,7 +3692,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 644
+            "line": 674
           }
         },
         {
@@ -3719,12 +3719,12 @@
             {
               "kind": "example",
               "code": "bytes(\"héllo\").contains(\"éll\")      // => true — its UTF-8 octet run\nbytes(\"abc\").contains(b'x', b'b')   // => true — set\nbytes(\"abc\").contains(func(x) { return x > b'b' })   // => true",
-              "line": 258
+              "line": 288
             }
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 263
+            "line": 293
           }
         },
         {
@@ -3745,7 +3745,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 59
+            "line": 61
           }
         },
         {
@@ -3772,12 +3772,12 @@
             {
               "kind": "example",
               "code": "bytes(\"banana\").count(b'a')         // => 3",
-              "line": 305
+              "line": 335
             }
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 308
+            "line": 338
           }
         },
         {
@@ -3799,12 +3799,12 @@
             {
               "kind": "example",
               "code": "bytes(\"aabbaa\").dedup()         // => bytes([97, 98, 97])",
-              "line": 497
+              "line": 527
             }
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 500
+            "line": 530
           }
         },
         {
@@ -3825,7 +3825,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 507
+            "line": 537
           }
         },
         {
@@ -3851,7 +3851,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 190
+            "line": 220
           }
         },
         {
@@ -3881,12 +3881,12 @@
             {
               "kind": "example",
               "code": "bytes(\"ab\").flat_map(func(x) { return x == b'a' ? \"aa\" : undefined })   // => bytes([97, 97])",
-              "line": 974
+              "line": 1004
             }
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 977
+            "line": 1007
           }
         },
         {
@@ -3916,7 +3916,7 @@
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 572
+            "line": 602
           }
         },
         {
@@ -3943,12 +3943,12 @@
             {
               "kind": "example",
               "code": "bytes(\"hi\").format(\"v\")     // => \"bytes([104, 105])\"",
-              "line": 31
+              "line": 33
             }
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 34
+            "line": 36
           }
         },
         {
@@ -3974,7 +3974,7 @@
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 68
+            "line": 70
           }
         },
         {
@@ -4005,12 +4005,12 @@
             {
               "kind": "example",
               "code": "bytes(\"foobar\").has_prefix(\"foo\")           // => true\nbytes(\"foobar\").has_prefix(b'f')            // => true\nbytes(\"foobar\").has_suffix(\"foo\", \"bar\")    // => true — set",
-              "line": 1332
+              "line": 1362
             }
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 1337
+            "line": 1367
           }
         },
         {
@@ -4036,7 +4036,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 1349
+            "line": 1379
           }
         },
         {
@@ -4071,12 +4071,12 @@
             {
               "kind": "example",
               "code": "bytes(\"héllo\").index(b'l')          // => 3 — h=0, é=1..2, l=3\nbytes(\"héllo\").index(\"llo\")         // => 3\nbytes(\"héllo\").index_last(b'l')     // => 4\nbytes(\"abc\").index(b'z')            // => undefined\nbytes(\"abc\").index(b'z', -1)        // => -1 — only if you ask for it",
-              "line": 596
+              "line": 626
             }
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 603
+            "line": 633
           }
         },
         {
@@ -4106,7 +4106,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 610
+            "line": 640
           }
         },
         {
@@ -4137,12 +4137,12 @@
             {
               "kind": "example",
               "code": "bytes(\"ad\").insert(1, b'b', b'c')   // => bytes([97, 98, 99, 100])\nbytes(\"ab\").insert(3, b'x')         // Error: index_out_of_bounds: (insert) 3 out of range [0, 2]",
-              "line": 828
+              "line": 858
             }
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 832
+            "line": 862
           }
         },
         {
@@ -4168,7 +4168,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 850
+            "line": 880
           }
         },
         {
@@ -4189,7 +4189,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 162
+            "line": 192
           }
         },
         {
@@ -4210,7 +4210,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 170
+            "line": 200
           }
         },
         {
@@ -4231,7 +4231,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 19
+            "line": 21
           }
         },
         {
@@ -4257,12 +4257,12 @@
             {
               "kind": "example",
               "code": "bytes([0xC3, 0xA9]).is_utf8()   // => true — \"é\"\nbytes([97, 255]).is_utf8()      // => false — 0xFF is never part of UTF-8\nbytes([0xC3]).is_utf8()         // => false — a truncated sequence",
-              "line": 149
+              "line": 179
             }
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 154
+            "line": 184
           }
         },
         {
@@ -4289,7 +4289,7 @@
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 347
+            "line": 377
           }
         },
         {
@@ -4311,7 +4311,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 358
+            "line": 388
           }
         },
         {
@@ -4337,7 +4337,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 205
+            "line": 235
           }
         },
         {
@@ -4359,12 +4359,12 @@
             {
               "kind": "example",
               "code": "bytes(\"héllo\").len()        // => 6 — octets",
-              "line": 179
+              "line": 209
             }
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 182
+            "line": 212
           }
         },
         {
@@ -4394,12 +4394,12 @@
             {
               "kind": "example",
               "code": "bytes([1, 2, 3]).map(func(x) { return x.int() * 2 })    // => bytes([2, 4, 6])\nbytes([200, 100]).map(func(x) { return x.int() * 2 })   // Error: invalid_value: an int ... must be in [0, 255], got 400\nbytes(\"ab\").map(func(x) { return 'é' })                 // Error: invalid_value — 2 octets do not fit one element\nbytes(\"ab\").map(func(x) { return \"xy\" })                // Error: invalid_value — map is 1:1; use flat_map",
-              "line": 931
+              "line": 961
             }
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 937
+            "line": 967
           }
         },
         {
@@ -4425,7 +4425,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 235
+            "line": 265
           }
         },
         {
@@ -4451,7 +4451,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 220
+            "line": 250
           }
         },
         {
@@ -4480,7 +4480,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 1495
+            "line": 1525
           }
         },
         {
@@ -4509,7 +4509,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 1506
+            "line": 1536
           }
         },
         {
@@ -4543,12 +4543,12 @@
             {
               "kind": "example",
               "code": "bytes(\"42\").pad_start(4, b'0')      // => bytes([48, 48, 52, 50])\nbytes(\"é\").pad_end(4, b'.')         // => bytes([195, 169, 46, 46]) — é already counts as 2\nbytes(\"x\").pad_start(3, 'é')        // Error: invalid_value — the fill does not fit a single element\nbytes(\"x\").pad_start(3, \"ab\")       // Error: invalid_argument_type — fill is one element",
-              "line": 1462
+              "line": 1492
             }
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 1468
+            "line": 1498
           }
         },
         {
@@ -4577,7 +4577,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 1479
+            "line": 1509
           }
         },
         {
@@ -4604,12 +4604,12 @@
             {
               "kind": "example",
               "code": "bytes(\"k=v=w\").partition(\"=\")       // => [bytes([107]), bytes([61]), bytes([118, 61, 119])]",
-              "line": 1174
+              "line": 1204
             }
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 1177
+            "line": 1207
           }
         },
         {
@@ -4631,7 +4631,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 715
+            "line": 745
           }
         },
         {
@@ -4653,7 +4653,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 730
+            "line": 760
           }
         },
         {
@@ -4680,12 +4680,12 @@
             {
               "kind": "example",
               "code": "bytes(\"ab\").push(98)                // => bytes([97, 98, 98]) — an in-range int is one octet\nbytes(\"ab\").push(b'\\xff')           // => bytes([97, 98, 255])\nbytes(\"ab\").push('c')               // => bytes([97, 98, 99]) — ASCII rune = one octet\nbytes(\"ab\").push(256)               // Error: invalid_value: (push) an int reads as one octet and must be in [0, 255]\nbytes(\"ab\").push('é')               // Error: invalid_value: the value does not fit a single element (2 octets — use append)\nbytes(\"ab\").push(\"c\")               // Error: invalid_argument_type — a sequence never reads as one element here",
-              "line": 752
+              "line": 782
             }
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 760
+            "line": 790
           }
         },
         {
@@ -4707,7 +4707,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 792
+            "line": 822
           }
         },
         {
@@ -4729,7 +4729,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 807
+            "line": 837
           }
         },
         {
@@ -4751,7 +4751,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 775
+            "line": 805
           }
         },
         {
@@ -4784,12 +4784,12 @@
             {
               "kind": "example",
               "code": "bytes(\"abc\").reduce(0, func(acc, x) { return acc + x.int() })           // => 294 — the checksum spelling",
-              "line": 1010
+              "line": 1040
             }
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 1013
+            "line": 1043
           }
         },
         {
@@ -4816,12 +4816,12 @@
             {
               "kind": "example",
               "code": "bytes(\"banana\").keep(b'a')        // => bytes([97, 97, 97])\nbytes(\"banana\").remove(\"an\")        // => bytes([98, 97])",
-              "line": 381
+              "line": 411
             }
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 385
+            "line": 415
           }
         },
         {
@@ -4843,7 +4843,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 396
+            "line": 426
           }
         },
         {
@@ -4874,12 +4874,12 @@
             {
               "kind": "example",
               "code": "bytes(\"foobar\").remove_prefix(\"foo\")        // => bytes([98, 97, 114])",
-              "line": 1364
+              "line": 1394
             }
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 1367
+            "line": 1397
           }
         },
         {
@@ -4905,7 +4905,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 1379
+            "line": 1409
           }
         },
         {
@@ -4931,7 +4931,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 1396
+            "line": 1426
           }
         },
         {
@@ -4957,7 +4957,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 1408
+            "line": 1438
           }
         },
         {
@@ -4987,12 +4987,12 @@
             {
               "kind": "example",
               "code": "bytes(\"ab\").repeat(2)           // => bytes([97, 98, 97, 98])\nbytes(\"ab\").repeat(1.5)         // Error: invalid_value — never silent truncation",
-              "line": 1033
+              "line": 1063
             }
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 1037
+            "line": 1067
           }
         },
         {
@@ -5025,12 +5025,12 @@
             {
               "kind": "example",
               "code": "bytes(\"a-b-c\").replace(b'-', \" / \")     // => bytes([97, 32, 47, 32, 98, 32, 47, 32, 99])",
-              "line": 1427
+              "line": 1457
             }
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 1430
+            "line": 1460
           }
         },
         {
@@ -5058,7 +5058,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 1441
+            "line": 1471
           }
         },
         {
@@ -5079,7 +5079,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 544
+            "line": 574
           }
         },
         {
@@ -5100,7 +5100,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 557
+            "line": 587
           }
         },
         {
@@ -5127,7 +5127,7 @@
             {
               "kind": "example",
               "code": "bytes(\"hé\").runes()         // => u\"hé\"",
-              "line": 128
+              "line": 158
             },
             {
               "kind": "text",
@@ -5136,7 +5136,7 @@
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 134
+            "line": 164
           }
         },
         {
@@ -5171,12 +5171,12 @@
             {
               "kind": "example",
               "code": "bytes(\"abc\").slice(1, 99)       // => bytes([98, 99]) — clamps",
-              "line": 45
+              "line": 47
             }
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 48
+            "line": 50
           }
         },
         {
@@ -5211,12 +5211,12 @@
             {
               "kind": "example",
               "code": "sv := bytes(\"abcdef\")\nv := sv.slice_view(1, 3)        // shares storage\nv[0] = b'X'                     // sv is now bytes([97, 88, 99, 100, 101, 102])",
-              "line": 669
+              "line": 699
             }
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 674
+            "line": 704
           }
         },
         {
@@ -5238,12 +5238,12 @@
             {
               "kind": "example",
               "code": "bytes(\"cba\").sort()             // => bytes([97, 98, 99])",
-              "line": 469
+              "line": 499
             }
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 472
+            "line": 502
           }
         },
         {
@@ -5264,7 +5264,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 483
+            "line": 513
           }
         },
         {
@@ -5310,12 +5310,12 @@
             {
               "kind": "example",
               "code": "bytes(\"abcd\").splice(1, 2, \"XY\")    // => bytes([97, 88, 89, 100])\nbytes(\"ab\").splice(3, 0)        // Error: index_out_of_bounds: (splice, start index) 3 out of range [0, 2]",
-              "line": 875
+              "line": 905
             }
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 879
+            "line": 909
           }
         },
         {
@@ -5356,7 +5356,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 901
+            "line": 931
           }
         },
         {
@@ -5383,12 +5383,12 @@
             {
               "kind": "example",
               "code": "bytes(\"a,,b\").split(b',')           // => [bytes([97]), bytes([]), bytes([98])] — empties kept\nbytes(\"a::b\").split(\"::\")           // => [bytes([97]), bytes([98])]\nbytes(\"a,b;c\").split(b',', b';')    // => [bytes([97]), bytes([98]), bytes([99])]\nbytes(\"a,b\").split(b',', \"::\")      // Error: invalid_argument_type — mixed element + run set\nbytes(\"a1b2c\").split(func(x) { return x >= b'0' && x <= b'9' })\n                                    // => [bytes([97]), bytes([98]), bytes([99])]\nbytes(\"ab\").split(\"\")               // => [bytes([97, 98])] — an empty run matches nothing",
-              "line": 1068
+              "line": 1098
             }
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 1078
+            "line": 1108
           }
         },
         {
@@ -5410,12 +5410,12 @@
             {
               "kind": "example",
               "code": "bytes(\"a\\nb\\r\\nc\").split_lines()    // => [bytes([97]), bytes([98]), bytes([99])]",
-              "line": 1151
+              "line": 1181
             }
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 1154
+            "line": 1184
           }
         },
         {
@@ -5442,7 +5442,7 @@
             {
               "kind": "example",
               "code": "bytes(\"héllo\").string()     // => \"héllo\"\nbytes([255]).string()       // => \"\\xff\" — the octet's escape — never raises, never loses it",
-              "line": 112
+              "line": 142
             },
             {
               "kind": "text",
@@ -5451,7 +5451,7 @@
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 119
+            "line": 149
           }
         },
         {
@@ -5478,12 +5478,12 @@
             {
               "kind": "example",
               "code": "bytes(\"xxhixx\").trim(b'x')          // => bytes([104, 105])\nbytes(\"xyhi\").trim(\"xy\")            // Error: invalid_argument_type: trim takes a set of elements, not a run",
-              "line": 1244
+              "line": 1274
             }
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 1248
+            "line": 1278
           }
         },
         {
@@ -5505,7 +5505,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 1302
+            "line": 1332
           }
         },
         {
@@ -5527,7 +5527,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 1313
+            "line": 1343
           }
         },
         {
@@ -5549,7 +5549,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 1259
+            "line": 1289
           }
         },
         {
@@ -5571,7 +5571,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 1275
+            "line": 1305
           }
         },
         {
@@ -5593,7 +5593,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 1286
+            "line": 1316
           }
         },
         {
@@ -5615,12 +5615,12 @@
             {
               "kind": "example",
               "code": "bytes(\"aabbaa\").unique()        // => bytes([97, 98])",
-              "line": 521
+              "line": 551
             }
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 524
+            "line": 554
           }
         },
         {
@@ -5641,7 +5641,43 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 531
+            "line": 561
+          }
+        },
+        {
+          "name": "uuid",
+          "pure": true,
+          "signature": {
+            "template": "([default])",
+            "arity": 0,
+            "variadic": true,
+            "readings": [
+              {
+                "params": [
+                  {
+                    "name": "default",
+                    "optional": 1
+                  }
+                ]
+              }
+            ]
+          },
+          "result": "uuid",
+          "summary": "Read exactly 16 octets as a `uuid`, in network order; any other length raises `conversion` unless a default is given.",
+          "doc": [
+            {
+              "kind": "text",
+              "markdown": "The octets are the uuid itself, never its text — text held in bytes converts through `string` first:\n"
+            },
+            {
+              "kind": "example",
+              "code": "(b\"\\x00\" * 16).uuid()                               // => uuid(\"00000000-0000-0000-0000-000000000000\")\n(b\"\\x00\" * 15).uuid()                               // Error: conversion\nbytes(\"f81d4fae7dec11d0a76500a0c91e6bf6\").uuid()     // Error: conversion — 32 octets of text\nbytes(\"f81d4fae7dec11d0a76500a0c91e6bf6\").string().uuid()   // => uuid(\"f81d4fae-7dec-11d0-a765-00a0c91e6bf6\")\n(b\"\\x00\" * 15).uuid(undefined)                      // => undefined",
+              "line": 100
+            }
+          ],
+          "pos": {
+            "file": "core/bytes_members.go",
+            "line": 107
           }
         }
       ]
@@ -16080,7 +16116,7 @@
         {
           "kind": "example",
           "code": "g := import(\"rand\").generator(1)\ng.draw_int(100)             // => 59 — then 8, then 71: seed 1 always starts this way\ng.draw_int(1, 7)            // a die roll in [1, 7)\ng.draw_float()              // [0, 1)\ng.draw_perm(4)              // a permutation of 0…3\nd := import(\"os\").rand_generator()\nd.draw_int(1, 7)            // unpredictable",
-          "line": 81
+          "line": 105
         },
         {
           "kind": "text",
@@ -16089,7 +16125,7 @@
       ],
       "pos": {
         "file": "stdlib/rand/generator.go",
-        "line": 107
+        "line": 131
       },
       "members": [
         {
@@ -16146,12 +16182,12 @@
           "doc": [
             {
               "kind": "text",
-              "markdown": "The seeded clone and the original then draw the same sequence."
+              "markdown": "The seeded clone and the original then draw the same sequence, and generate the same [`uuid`](kavun:module/uuid)\nidentifiers: the module's ordering state is copied with the source."
             }
           ],
           "pos": {
             "file": "stdlib/rand/generator_members.go",
-            "line": 66
+            "line": 67
           }
         },
         {
@@ -16176,7 +16212,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/rand/generator_members.go",
-            "line": 154
+            "line": 155
           }
         },
         {
@@ -16197,7 +16233,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/rand/generator_members.go",
-            "line": 175
+            "line": 176
           }
         },
         {
@@ -16235,7 +16271,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/rand/generator_members.go",
-            "line": 127
+            "line": 128
           }
         },
         {
@@ -16273,7 +16309,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/rand/generator_members.go",
-            "line": 87
+            "line": 88
           }
         },
         {
@@ -16294,7 +16330,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/rand/generator_members.go",
-            "line": 182
+            "line": 183
           }
         },
         {
@@ -16319,7 +16355,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/rand/generator_members.go",
-            "line": 189
+            "line": 190
           }
         },
         {
@@ -18608,7 +18644,7 @@
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 582
+            "line": 594
           }
         },
         {
@@ -18635,12 +18671,12 @@
             {
               "kind": "example",
               "code": "u\"abc\".any(func(r) { return r == 'c' })         // => true\nu\"abc\".all(func(r) { return r >= 'a' })         // => true\nu\"abc\".any(\"bc\")                                // Error: invalid_argument_type — run: that query is contains's",
-              "line": 553
+              "line": 565
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 558
+            "line": 570
           }
         },
         {
@@ -18667,12 +18703,12 @@
             {
               "kind": "example",
               "code": "u\"ab\".append(\"cd\", 'x', bytes(\"yz\"))    // => u\"abcdxyz\"\nu\"cd\".prepend(\"ab\", 'x')                // => u\"abxcd\" — argument order kept at the front",
-              "line": 840
+              "line": 852
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 844
+            "line": 856
           }
         },
         {
@@ -18694,7 +18730,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 851
+            "line": 863
           }
         },
         {
@@ -18819,7 +18855,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1225
+            "line": 1237
           }
         },
         {
@@ -18845,12 +18881,12 @@
             {
               "kind": "example",
               "code": "u\"Hello\".case_fold()            // => u\"hello\"\nu\"ſtraße\".case_fold()           // => u\"straße\" — long s folds to s\nu\"ſtraße\".case_fold() == u\"Straße\".case_fold()    // => true\nu\"ΣΊΣΥΦΟΣ\".case_fold()          // => u\"ςίςυφος\" — ς is the orbit's smallest lowercase member",
-              "line": 1156
+              "line": 1168
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1162
+            "line": 1174
           }
         },
         {
@@ -18880,12 +18916,12 @@
             {
               "kind": "example",
               "code": "u\"abcde\".chunk(2)               // => [u\"ab\", u\"cd\", u\"e\"]",
-              "line": 763
+              "line": 775
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 766
+            "line": 778
           }
         },
         {
@@ -18910,7 +18946,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 787
+            "line": 799
           }
         },
         {
@@ -18937,12 +18973,12 @@
             {
               "kind": "example",
               "code": "u\"héllo\".contains(\"éll\")                        // => true\nu\"abc\".contains('x', 'b')                       // => true — set: ∈ {'x','b'}\nu\"abcd\".contains(\"xy\", \"cd\")                    // => true — run set\nu\"abc\".contains(func(r) { return r > 'b' })     // => true",
-              "line": 383
+              "line": 395
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 389
+            "line": 401
           }
         },
         {
@@ -18990,12 +19026,12 @@
             {
               "kind": "example",
               "code": "u\"banana\".count('a')                            // => 3\nu\"banana\".count(\"an\")                           // => 2 — non-overlapping\nu\"banana\".count('a', 'b')                       // => 4 — set",
-              "line": 431
+              "line": 443
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 436
+            "line": 448
           }
         },
         {
@@ -19080,12 +19116,12 @@
             {
               "kind": "example",
               "code": "u\"aabbaa\".dedup()               // => u\"aba\"",
-              "line": 632
+              "line": 644
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 635
+            "line": 647
           }
         },
         {
@@ -19106,7 +19142,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 642
+            "line": 654
           }
         },
         {
@@ -19132,7 +19168,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 286
+            "line": 298
           }
         },
         {
@@ -19162,12 +19198,12 @@
             {
               "kind": "example",
               "code": "u\"ab\".flat_map(func(r) { return u\"\" + r + r })           // => u\"aabb\"\nu\"a-b\".flat_map(func(r) { return r == '-' ? undefined : r })  // => u\"ab\"",
-              "line": 1118
+              "line": 1130
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1122
+            "line": 1134
           }
         },
         {
@@ -19229,7 +19265,7 @@
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 713
+            "line": 725
           }
         },
         {
@@ -19318,12 +19354,12 @@
             {
               "kind": "example",
               "code": "u\"foobar\".has_prefix(\"foo\")             // => true\nu\"foobar\".has_prefix('f')               // => true\nu\"foobar\".has_prefix(\"bar\", \"foo\")      // => true — set",
-              "line": 1572
+              "line": 1584
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1577
+            "line": 1589
           }
         },
         {
@@ -19349,7 +19385,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1589
+            "line": 1601
           }
         },
         {
@@ -19384,12 +19420,12 @@
             {
               "kind": "example",
               "code": "u\"héllo\".index('l')             // => 2 — symbol position\nu\"héllo\".index(\"llo\")           // => 2\nu\"abc\".index(func(r) { return r > 'a' })    // => 1\nu\"abc\".index('z')               // => undefined\nu\"abc\".index('z', -1)           // => -1 — only if you ask for it\nu\"héllo\".index_last('l')        // => 3",
-              "line": 738
+              "line": 750
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 746
+            "line": 758
           }
         },
         {
@@ -19419,7 +19455,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 753
+            "line": 765
           }
         },
         {
@@ -19450,12 +19486,12 @@
             {
               "kind": "example",
               "code": "u\"ab\".insert(1, 'x')                    // => u\"axb\"\nu\"ab\".insert(3, 'x')                    // Error: index_out_of_bounds: (insert) 3 out of range [0, 2]",
-              "line": 969
+              "line": 981
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 973
+            "line": 985
           }
         },
         {
@@ -19481,7 +19517,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 991
+            "line": 1003
           }
         },
         {
@@ -19534,7 +19570,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 254
+            "line": 266
           }
         },
         {
@@ -19556,12 +19592,12 @@
             {
               "kind": "example",
               "code": "u\"\".is_empty()      // => true",
-              "line": 263
+              "line": 275
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 266
+            "line": 278
           }
         },
         {
@@ -19604,12 +19640,12 @@
             {
               "kind": "example",
               "code": "u\"abc\".is_utf8()                     // => true\nbytes([97, 255]).runes().is_utf8()   // => false",
-              "line": 241
+              "line": 253
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 245
+            "line": 257
           }
         },
         {
@@ -19630,7 +19666,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1217
+            "line": 1229
           }
         },
         {
@@ -19657,7 +19693,7 @@
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 475
+            "line": 487
           }
         },
         {
@@ -19679,7 +19715,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 486
+            "line": 498
           }
         },
         {
@@ -19705,7 +19741,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 301
+            "line": 313
           }
         },
         {
@@ -19727,12 +19763,12 @@
             {
               "kind": "example",
               "code": "u\"abc\".len()        // => 3",
-              "line": 275
+              "line": 287
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 278
+            "line": 290
           }
         },
         {
@@ -19754,12 +19790,12 @@
             {
               "kind": "example",
               "code": "u\"héllo\".upper()                // => u\"HÉLLO\"\nu\"HÉLLO\".lower()                // => u\"héllo\"",
-              "line": 347
+              "line": 359
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 351
+            "line": 363
           }
         },
         {
@@ -19789,12 +19825,12 @@
             {
               "kind": "example",
               "code": "u\"abc\".map(func(r) { return r + 1 })                     // => u\"bcd\"\nu\"abc\".map(func(i, r) { return i == 0 ? r : r + 1 })     // => u\"acd\"\nu\"abc\".map(func(r) { return \"xy\" })                      // Error: invalid_value — map is 1:1; use flat_map\nu\"abc\".map(func(r) { return undefined })                 // Error: invalid_value — the dropping form is flat_map",
-              "line": 1075
+              "line": 1087
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1081
+            "line": 1093
           }
         },
         {
@@ -19820,7 +19856,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 331
+            "line": 343
           }
         },
         {
@@ -19846,7 +19882,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 316
+            "line": 328
           }
         },
         {
@@ -19875,7 +19911,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1741
+            "line": 1753
           }
         },
         {
@@ -19904,7 +19940,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1752
+            "line": 1764
           }
         },
         {
@@ -19938,12 +19974,12 @@
             {
               "kind": "example",
               "code": "u\"42\".pad_start(5)              // => u\"   42\"\nu\"42\".pad_start(5, '0')         // => u\"00042\"\nu\"ab\".pad_end(4, '.')           // => u\"ab..\"\nu\"abcdef\".pad_start(3)          // => u\"abcdef\" — no-op\nu\"ab\".pad_start(5, \"ab\")        // Error: invalid_argument_type — fill is one element",
-              "line": 1707
+              "line": 1719
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1714
+            "line": 1726
           }
         },
         {
@@ -19972,7 +20008,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1725
+            "line": 1737
           }
         },
         {
@@ -20006,7 +20042,7 @@
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 232
+            "line": 244
           }
         },
         {
@@ -20040,12 +20076,12 @@
             {
               "kind": "example",
               "code": "u\"2024-01-02T03:04:05Z\".parse_time(\"iso\")   // => time(\"2024-01-02T03:04:05Z\") — the canonical grammar",
-              "line": 219
+              "line": 231
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 222
+            "line": 234
           }
         },
         {
@@ -20072,12 +20108,12 @@
             {
               "kind": "example",
               "code": "u\"key=value=x\".partition(\"=\")   // => [u\"key\", u\"=\", u\"value=x\"]",
-              "line": 1410
+              "line": 1422
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1413
+            "line": 1425
           }
         },
         {
@@ -20098,7 +20134,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1233
+            "line": 1245
           }
         },
         {
@@ -20120,7 +20156,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 858
+            "line": 870
           }
         },
         {
@@ -20142,7 +20178,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 873
+            "line": 885
           }
         },
         {
@@ -20169,12 +20205,12 @@
             {
               "kind": "example",
               "code": "u\"ab\".push('c')                         // => u\"abc\"\nu\"ab\".push(\"c\")                         // Error: invalid_argument_type — a sequence never reads as one element here\nu\"ab\".push(98)                          // => u\"abb\" — an int is a code point on the member side\nu\"ab\".push(55296)                       // Error: invalid_value — a surrogate is not a valid code point\nu\"ab\".push(b'\\xff')                     // => u\"ab\\udcff\" — a high octet is its escape",
-              "line": 894
+              "line": 906
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 901
+            "line": 913
           }
         },
         {
@@ -20196,7 +20232,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 933
+            "line": 945
           }
         },
         {
@@ -20218,7 +20254,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 948
+            "line": 960
           }
         },
         {
@@ -20240,7 +20276,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 916
+            "line": 928
           }
         },
         {
@@ -20273,12 +20309,12 @@
             {
               "kind": "example",
               "code": "u\"abc\".reduce(0, func(acc, r) { return acc + r.int() })  // => 294\nu\"ab\".reduce(u\"\".copy(), func(acc, r) { return acc.append(r, r) })  // => u\"aabb\"",
-              "line": 1245
+              "line": 1257
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1249
+            "line": 1261
           }
         },
         {
@@ -20305,12 +20341,12 @@
             {
               "kind": "example",
               "code": "u\"banana\".keep('a')                           // => u\"aaa\"\nu\"banana\".remove(\"an\")                          // => u\"ba\"\nu\"banana\".remove('a', 'b')                      // => u\"nn\"\nu\"abcdef\".keep(func(i, r) { return i % 2 == 0 })   // => u\"ace\" — two-parameter form: (index, element)",
-              "line": 512
+              "line": 524
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 518
+            "line": 530
           }
         },
         {
@@ -20332,7 +20368,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 529
+            "line": 541
           }
         },
         {
@@ -20363,12 +20399,12 @@
             {
               "kind": "example",
               "code": "u\"foobar\".remove_prefix(\"foo\")          // => u\"bar\"\nu\"foobar\".remove_prefix(\"bar\")          // => u\"foobar\" — miss → unchanged\nu\"foobar\".remove_suffix(\"bar\")          // => u\"foo\"\nu\"abcd\".remove_prefix(\"ab\", \"abc\")      // => u\"d\" — longest run wins the tie",
-              "line": 1604
+              "line": 1616
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1610
+            "line": 1622
           }
         },
         {
@@ -20394,7 +20430,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1622
+            "line": 1634
           }
         },
         {
@@ -20420,7 +20456,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1639
+            "line": 1651
           }
         },
         {
@@ -20446,7 +20482,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1651
+            "line": 1663
           }
         },
         {
@@ -20476,12 +20512,12 @@
             {
               "kind": "example",
               "code": "u\"ab\".repeat(2)                 // => u\"abab\"\nu\"ab\".repeat(1.5)               // Error: invalid_value — never silent truncation",
-              "line": 1270
+              "line": 1282
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1274
+            "line": 1286
           }
         },
         {
@@ -20514,12 +20550,12 @@
             {
               "kind": "example",
               "code": "u\"a-b-c\".replace(\"-\", \" / \")    // => u\"a / b / c\"\nu\"a-b-c\".replace('-', '+')      // => u\"a+b+c\"",
-              "line": 1671
+              "line": 1683
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1675
+            "line": 1687
           }
         },
         {
@@ -20547,7 +20583,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1686
+            "line": 1698
           }
         },
         {
@@ -20569,12 +20605,12 @@
             {
               "kind": "example",
               "code": "u\"abc\".reverse()                // => u\"cba\"",
-              "line": 680
+              "line": 692
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 683
+            "line": 695
           }
         },
         {
@@ -20595,7 +20631,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 696
+            "line": 708
           }
         },
         {
@@ -20706,12 +20742,12 @@
             {
               "kind": "example",
               "code": "sv := u\"abcdef\".copy()\nv := sv.slice_view(1, 3)        // shares storage\nv[0] = 'X'                      // sv is now u\"aXcdef\"",
-              "line": 812
+              "line": 824
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 817
+            "line": 829
           }
         },
         {
@@ -20737,12 +20773,12 @@
             {
               "kind": "example",
               "code": "u\"parseXMLFile\".snake_case()        // => u\"parse_xml_file\"\nu\"parseXMLFile\".kebab_case()        // => u\"parse-xml-file\"\nu\"parse XML file\".camel_case()      // => u\"parseXmlFile\"\nu\"parse XML file\".pascal_case()     // => u\"ParseXmlFile\"\nu\"Hello  World-Wide\".snake_case()   // => u\"hello_world_wide\"\nu\"utf8 codec v2\".snake_case()       // => u\"utf8_codec_v2\" — digits stay inside",
-              "line": 1201
+              "line": 1213
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1209
+            "line": 1221
           }
         },
         {
@@ -20764,12 +20800,12 @@
             {
               "kind": "example",
               "code": "u\"cba\".sort()                   // => u\"abc\"",
-              "line": 604
+              "line": 616
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 607
+            "line": 619
           }
         },
         {
@@ -20790,7 +20826,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 618
+            "line": 630
           }
         },
         {
@@ -20836,12 +20872,12 @@
             {
               "kind": "example",
               "code": "u\"abcd\".splice(1, 2, \"XY\")      // => u\"aXYd\"\nu\"ad\".splice(1, 0, \"bc\", 'x')   // => u\"abcxd\" — runs spread, elements insert\nu\"ab\".splice(3, 0)              // Error: index_out_of_bounds: (splice, start index) 3 out of range [0, 2]\nu\"abcd\".splice(1)               // => u\"a\" — no count: delete to the end",
-              "line": 1017
+              "line": 1029
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1023
+            "line": 1035
           }
         },
         {
@@ -20882,7 +20918,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1045
+            "line": 1057
           }
         },
         {
@@ -20909,12 +20945,12 @@
             {
               "kind": "example",
               "code": "u\"a,,b\".split(',')              // => [u\"a\", u\"\", u\"b\"] — empties kept\nu\"a::b::c\".split(\"::\")          // => [u\"a\", u\"b\", u\"c\"]\nu\"a,b;c\".split(',', ';')        // => [u\"a\", u\"b\", u\"c\"] — element set\nu\"a,b;c\".split(',', \"::\")       // Error: invalid_argument_type — mixed element + run set\nu\"a1b2c\".split(func(r) { return r >= '0' && r <= '9' })  // => [u\"a\", u\"b\", u\"c\"]\nu\"  a b \\t c \".split()          // => [u\"a\", u\"b\", u\"c\"] — blank separators, empties dropped\nu\"ab\".split(\"\")                 // => [u\"ab\"] — an empty run matches nothing",
-              "line": 1305
+              "line": 1317
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1314
+            "line": 1326
           }
         },
         {
@@ -20936,12 +20972,12 @@
             {
               "kind": "example",
               "code": "u\"a\\nb\\r\\nc\".split_lines()      // => [u\"a\", u\"b\", u\"c\"]\nu\"a\\n\\nb\".split_lines()         // => [u\"a\", u\"\", u\"b\"] — interior empty lines kept",
-              "line": 1387
+              "line": 1399
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1391
+            "line": 1403
           }
         },
         {
@@ -21039,12 +21075,12 @@
             {
               "kind": "example",
               "code": "u\"ATM fee\".title_case()         // => u\"ATM Fee\"\nu\"iPhone\".title_case()          // => u\"IPhone\"\nu\"hELLO world\".title_case()     // => u\"HELLO World\"\nu\"per_diem rate\".title_case()   // => u\"Per Diem Rate\"",
-              "line": 1179
+              "line": 1191
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1185
+            "line": 1197
           }
         },
         {
@@ -21071,12 +21107,12 @@
             {
               "kind": "example",
               "code": "u\"xxhixx\".trim('x')             // => u\"hi\"\nu\"xyhixy\".trim('x', 'y')        // => u\"hi\"\nu\"xyhixy\".trim(\"xy\")            // Error: invalid_argument_type: trim takes a set of elements, not a run\nu\"  hi  \".trim_start()          // => u\"hi  \"\nu\"  hi  \".trim_end()            // => u\"  hi\"",
-              "line": 1480
+              "line": 1492
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1487
+            "line": 1499
           }
         },
         {
@@ -21098,7 +21134,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1541
+            "line": 1553
           }
         },
         {
@@ -21120,7 +21156,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1552
+            "line": 1564
           }
         },
         {
@@ -21142,7 +21178,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1498
+            "line": 1510
           }
         },
         {
@@ -21164,7 +21200,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1514
+            "line": 1526
           }
         },
         {
@@ -21186,7 +21222,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1525
+            "line": 1537
           }
         },
         {
@@ -21208,12 +21244,12 @@
             {
               "kind": "example",
               "code": "u\"aabbaa\".unique()              // => u\"ab\"",
-              "line": 656
+              "line": 668
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 659
+            "line": 671
           }
         },
         {
@@ -21234,7 +21270,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 666
+            "line": 678
           }
         },
         {
@@ -21255,7 +21291,39 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 363
+            "line": 375
+          }
+        },
+        {
+          "name": "uuid",
+          "pure": true,
+          "signature": {
+            "template": "([default])",
+            "arity": 0,
+            "variadic": true,
+            "readings": [
+              {
+                "params": [
+                  {
+                    "name": "default",
+                    "optional": 1
+                  }
+                ]
+              }
+            ]
+          },
+          "result": "uuid",
+          "summary": "Parse the text as a `uuid`, as `uuid(text)` reads it; bad text raises `conversion` unless a default is given.",
+          "doc": [
+            {
+              "kind": "example",
+              "code": "u\"urn:uuid:f81d4fae-7dec-11d0-a765-00a0c91e6bf6\".uuid()   // => uuid(\"f81d4fae-7dec-11d0-a765-00a0c91e6bf6\")\nu\"nope\".uuid(undefined)                                   // => undefined",
+              "line": 216
+            }
+          ],
+          "pos": {
+            "file": "core/runes_members.go",
+            "line": 220
           }
         }
       ]
@@ -21447,7 +21515,7 @@
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 559
+            "line": 575
           }
         },
         {
@@ -21474,12 +21542,12 @@
             {
               "kind": "example",
               "code": "\"abc\".all(func(c) { return c >= 'a' })    // => true\n\"abc\".any(\"ab\")              // Error: invalid_argument_type: \"all/any of a run\" has no reading — use contains",
-              "line": 531
+              "line": 547
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 535
+            "line": 551
           }
         },
         {
@@ -21506,12 +21574,12 @@
             {
               "kind": "example",
               "code": "\"x\".append(\"ab\", 'c', 98)    // => \"xabcb\" — 98 is 'b'\n\"ab\".append(bytes(\"cd\"))     // => \"abcd\"\n\"c\".prepend(\"a\", 'b')        // => \"abc\" — arguments in order, at the front",
-              "line": 585
+              "line": 601
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 590
+            "line": 606
           }
         },
         {
@@ -21636,7 +21704,7 @@
           "doc": [],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1154
+            "line": 1170
           }
         },
         {
@@ -21662,12 +21730,12 @@
             {
               "kind": "example",
               "code": "\"Hello\".case_fold()                                   // => \"hello\"\n\"ſtraße\".case_fold() == \"Straße\".case_fold()          // => true — long s ſ and S both fold to s\n\"İstanbul\".case_fold() == \"istanbul\".case_fold()      // => false — İ keeps its own identity, distinct from i",
-              "line": 1088
+              "line": 1104
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1093
+            "line": 1109
           }
         },
         {
@@ -21693,12 +21761,12 @@
             {
               "kind": "example",
               "code": "\"abcde\".chunk(2)             // => [\"ab\", \"cd\", \"e\"]",
-              "line": 897
+              "line": 913
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 900
+            "line": 916
           }
         },
         {
@@ -21725,12 +21793,12 @@
             {
               "kind": "example",
               "code": "\"banana\".contains(\"nan\")     // => true",
-              "line": 327
+              "line": 343
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 330
+            "line": 346
           }
         },
         {
@@ -21783,12 +21851,12 @@
             {
               "kind": "example",
               "code": "\"banana\".count(\"na\")         // => 2",
-              "line": 379
+              "line": 395
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 382
+            "line": 398
           }
         },
         {
@@ -21872,12 +21940,12 @@
             {
               "kind": "example",
               "code": "\"aabbaa\".dedup()             // => \"aba\"",
-              "line": 857
+              "line": 873
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 860
+            "line": 876
           }
         },
         {
@@ -21903,7 +21971,7 @@
           "doc": [],
           "pos": {
             "file": "core/string_members.go",
-            "line": 778
+            "line": 794
           }
         },
         {
@@ -21933,12 +22001,12 @@
             {
               "kind": "example",
               "code": "\"a-b\".flat_map(func(c) { return c == '-' ? \" / \" : c })  // => \"a / b\"\n\"a-b\".flat_map(func(c) { return c == '-' ? undefined : c })  // => \"ab\" — undefined dropped",
-              "line": 1025
+              "line": 1041
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1029
+            "line": 1045
           }
         },
         {
@@ -22000,12 +22068,12 @@
             {
               "kind": "example",
               "code": "io := import(\"io\")\n\"abc\".for_each(func(c) { io.print(c) })               // prints each symbol, returns \"abc\"",
-              "line": 1175
+              "line": 1191
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1179
+            "line": 1195
           }
         },
         {
@@ -22095,12 +22163,12 @@
             {
               "kind": "example",
               "code": "\"foobar\".has_prefix('f')            // => true\n\"foobar\".has_prefix(\"x\", \"fo\")      // => true — run set",
-              "line": 674
+              "line": 690
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 678
+            "line": 694
           }
         },
         {
@@ -22126,7 +22194,7 @@
           "doc": [],
           "pos": {
             "file": "core/string_members.go",
-            "line": 690
+            "line": 706
           }
         },
         {
@@ -22161,12 +22229,12 @@
             {
               "kind": "example",
               "code": "\"banana\".index(\"na\")         // => 2\n\"banana\".index_last(\"na\")    // => 4\n\"banana\".index(\"xy\")         // => undefined — miss — never -1\n\"banana\".index(\"xy\", -1)     // => -1 — explicit default\n\"héllo\".index('l')           // => 2 — symbol offset, usable with s[i]\n\"abc\".index(func(c) { return c == 'b' })  // => 1\n\"  ab\".index()               // => 2 — no argument: first significant symbol",
-              "line": 1205
+              "line": 1221
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1214
+            "line": 1230
           }
         },
         {
@@ -22196,7 +22264,7 @@
           "doc": [],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1221
+            "line": 1237
           }
         },
         {
@@ -22227,12 +22295,12 @@
             {
               "kind": "example",
               "code": "\"ad\".insert(1, 'b', 'c')     // => \"abcd\"\n\"ab\".insert(2, 'c')          // => \"abc\" — position len is valid\n\"ab\".insert(3, 'c')          // Error: index_out_of_bounds: 3 out of range [0, 2]",
-              "line": 924
+              "line": 940
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 929
+            "line": 945
           }
         },
         {
@@ -22286,12 +22354,12 @@
             {
               "kind": "example",
               "code": "\"abc\".is_ascii()                      // => true\n\"abé\".is_ascii()                      // => false",
-              "line": 268
+              "line": 284
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 272
+            "line": 288
           }
         },
         {
@@ -22312,7 +22380,7 @@
           "doc": [],
           "pos": {
             "file": "core/string_members.go",
-            "line": 280
+            "line": 296
           }
         },
         {
@@ -22359,12 +22427,12 @@
             {
               "kind": "example",
               "code": "\"abc\".is_utf8()                      // => true\nbytes([97, 255]).string().is_utf8()  // => false",
-              "line": 254
+              "line": 270
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 258
+            "line": 274
           }
         },
         {
@@ -22385,7 +22453,7 @@
           "doc": [],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1146
+            "line": 1162
           }
         },
         {
@@ -22412,7 +22480,7 @@
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 427
+            "line": 443
           }
         },
         {
@@ -22438,7 +22506,7 @@
           "doc": [],
           "pos": {
             "file": "core/string_members.go",
-            "line": 794
+            "line": 810
           }
         },
         {
@@ -22459,7 +22527,7 @@
           "doc": [],
           "pos": {
             "file": "core/string_members.go",
-            "line": 288
+            "line": 304
           }
         },
         {
@@ -22481,12 +22549,12 @@
             {
               "kind": "example",
               "code": "\"héllo\".upper()      // => \"HÉLLO\"\n\"HÉLLO\".lower()      // => \"héllo\"",
-              "line": 296
+              "line": 312
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 300
+            "line": 316
           }
         },
         {
@@ -22516,12 +22584,12 @@
             {
               "kind": "example",
               "code": "\"abc\".map(func(c) { return (c.int() + 1).rune() })       // => \"bcd\"\n\"abc\".map(func(c) { return \"xx\" })   // Error: invalid_value: map is 1:1 — the concatenating form is flat_map",
-              "line": 983
+              "line": 999
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 987
+            "line": 1003
           }
         },
         {
@@ -22547,7 +22615,7 @@
           "doc": [],
           "pos": {
             "file": "core/string_members.go",
-            "line": 826
+            "line": 842
           }
         },
         {
@@ -22573,7 +22641,7 @@
           "doc": [],
           "pos": {
             "file": "core/string_members.go",
-            "line": 810
+            "line": 826
           }
         },
         {
@@ -22600,12 +22668,12 @@
             {
               "kind": "example",
               "code": "\"1h30m\".nanoseconds()    // => 5400000000000 — a duration, in Go's duration grammar (\"300ms\", \"-1.5h\")\n\"later\".nanoseconds(0)   // => 0",
-              "line": 1444
+              "line": 1460
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1448
+            "line": 1464
           }
         },
         {
@@ -22634,7 +22702,7 @@
           "doc": [],
           "pos": {
             "file": "core/string_members.go",
-            "line": 757
+            "line": 773
           }
         },
         {
@@ -22668,12 +22736,12 @@
             {
               "kind": "example",
               "code": "\"7\".pad_start(3)                    // => \"  7\"\n\"7\".pad_start(3, '0')               // => \"007\"\n\"7\".pad_start(3, \"ab\")              // Error: invalid_argument_type: one fill element, not a run",
-              "line": 745
+              "line": 761
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 750
+            "line": 766
           }
         },
         {
@@ -22707,12 +22775,12 @@
             {
               "kind": "example",
               "code": "\"29/08/2026\".parse_date(\"%d/%m/%Y\").month()   // => 8",
-              "line": 240
+              "line": 256
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 243
+            "line": 259
           }
         },
         {
@@ -22746,12 +22814,12 @@
             {
               "kind": "example",
               "code": "\"2026-08-29T00:00:00Z\".parse_time(\"iso\").year()   // => 2026 — the canonical grammar\n\"29/08/2026\".parse_time(\"%d/%m/%Y\").day()          // => 29\n\"nope\".parse_time(\"iso\", time())                   // => time(\"1970-01-01T00:00:00Z\") — the default, after the layout",
-              "line": 224
+              "line": 240
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 229
+            "line": 245
           }
         },
         {
@@ -22778,12 +22846,12 @@
             {
               "kind": "example",
               "code": "\"key=value=x\".partition('=')     // => [\"key\", \"=\", \"value=x\"]\n\"abc\".partition('=')             // => [\"abc\", \"\", \"\"]\n\"key  value rest\".partition()    // => [\"key\", \"  \", \"value rest\"]",
-              "line": 1357
+              "line": 1373
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1362
+            "line": 1378
           }
         },
         {
@@ -22804,7 +22872,7 @@
           "doc": [],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1162
+            "line": 1178
           }
         },
         {
@@ -22826,7 +22894,7 @@
           "doc": [],
           "pos": {
             "file": "core/string_members.go",
-            "line": 601
+            "line": 617
           }
         },
         {
@@ -22853,12 +22921,12 @@
             {
               "kind": "example",
               "code": "\"ab\".push('c')               // => \"abc\"\n\"ab\".push(\"c\")               // Error: invalid_argument_type: push takes one element, never a sequence",
-              "line": 615
+              "line": 631
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 619
+            "line": 635
           }
         },
         {
@@ -22880,7 +22948,7 @@
           "doc": [],
           "pos": {
             "file": "core/string_members.go",
-            "line": 630
+            "line": 646
           }
         },
         {
@@ -22913,12 +22981,12 @@
             {
               "kind": "example",
               "code": "\"abc\".reduce(0, func(acc, c) { return acc + c.int() })   // => 294",
-              "line": 1062
+              "line": 1078
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1065
+            "line": 1081
           }
         },
         {
@@ -22945,12 +23013,12 @@
             {
               "kind": "example",
               "code": "\"a1b2\".keep(func(c) { return c >= '0' && c <= '9' })   // => \"12\"\n\"banana\".remove(\"na\")        // => \"ba\"\n\" a b \".keep()             // => \"ab\"\n\" a b \".remove()             // => \"ab\" — removes the blanks — same answer, the other action",
-              "line": 474
+              "line": 490
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 480
+            "line": 496
           }
         },
         {
@@ -22981,12 +23049,12 @@
             {
               "kind": "example",
               "code": "\"foobar\".remove_prefix(\"foo\")       // => \"bar\"\n\"foobar\".remove_prefix(\"bar\")       // => \"foobar\" — miss: unchanged\n\"file.txt\".remove_suffix(\".txt\", \".md\")  // => \"file\"",
-              "line": 704
+              "line": 720
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 709
+            "line": 725
           }
         },
         {
@@ -23012,7 +23080,7 @@
           "doc": [],
           "pos": {
             "file": "core/string_members.go",
-            "line": 718
+            "line": 734
           }
         },
         {
@@ -23042,12 +23110,12 @@
             {
               "kind": "example",
               "code": "\"ab\".repeat(3)               // => \"ababab\"\n\"ab\" * 3                     // => \"ababab\" — the operator form\n\"-\" * 40                     // => \"----------------------------------------\"\n3 * \"ab\"                     // Error: invalid_binary_operator: int * string — no reflected direction\n\"ab\".repeat(1.5)             // Error: invalid_value: whole number required — never silent truncation\n\"ab\".repeat(\"2\")             // => \"abab\" — int text reads as \"2\".int() reads it\n\"ab\" * \"2\"                   // => \"abab\" — and so does the operator\n\"ab\".repeat(true)            // Error: invalid_argument_type",
-              "line": 1234
+              "line": 1250
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1244
+            "line": 1260
           }
         },
         {
@@ -23080,12 +23148,12 @@
             {
               "kind": "example",
               "code": "\"banana\".replace(\"na\", \"NO\")        // => \"baNONO\"\n\"banana\".replace('a', \"oo\")         // => \"boonoonoo\" — element out, run in",
-              "line": 729
+              "line": 745
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 733
+            "line": 749
           }
         },
         {
@@ -23107,12 +23175,12 @@
             {
               "kind": "example",
               "code": "\"abc\".reverse()              // => \"cba\"",
-              "line": 765
+              "line": 781
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 768
+            "line": 784
           }
         },
         {
@@ -23214,12 +23282,12 @@
             {
               "kind": "example",
               "code": "\"parseXMLFile\".snake_case()      // => \"parse_xml_file\"\n\"Parse XML file\".kebab_case()    // => \"parse-xml-file\"\n\"parse_xml_file\".camel_case()    // => \"parseXmlFile\" — interior normalised\n\"parse xml file\".pascal_case()   // => \"ParseXmlFile\"\n\"don't stop\".snake_case()        // => \"don't_stop\" — the apostrophe is not a boundary",
-              "line": 1131
+              "line": 1147
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1138
+            "line": 1154
           }
         },
         {
@@ -23241,12 +23309,12 @@
             {
               "kind": "example",
               "code": "\"banana\".sort()              // => \"aaabnn\"",
-              "line": 843
+              "line": 859
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 846
+            "line": 862
           }
         },
         {
@@ -23292,12 +23360,12 @@
             {
               "kind": "example",
               "code": "\"abcd\".splice(1, 2, \"XY\", 'z')  // => \"aXYzd\"\n\"ad\".splice(1, 0, 'b')       // => \"abd\"\n\"ab\".splice(5, 1)            // Error: index_out_of_bounds: 5 out of range [0, 2]",
-              "line": 950
+              "line": 966
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 955
+            "line": 971
           }
         },
         {
@@ -23324,12 +23392,12 @@
             {
               "kind": "example",
               "code": "\"a,b,,c\".split(',')          // => [\"a\", \"b\", \"\", \"c\"] — empties kept\n\"a::b::c\".split(\"::\")        // => [\"a\", \"b\", \"c\"]\n\"a,b;c\".split(',', ';')      // => [\"a\", \"b\", \"c\"] — separator set\n\"a1b2c\".split(func(c) { return c >= '0' && c <= '9' })  // => [\"a\", \"b\", \"c\"]\n\"  a  b\\tc \".split()         // => [\"a\", \"b\", \"c\"] — blank set, maximal runs\n\"   \".split()                // => []\n\"\".split(\",\")                // => [\"\"]",
-              "line": 1271
+              "line": 1287
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1280
+            "line": 1296
           }
         },
         {
@@ -23351,12 +23419,12 @@
             {
               "kind": "example",
               "code": "\"a\\nb\\r\\nc\\n\".split_lines()  // => [\"a\", \"b\", \"c\"]",
-              "line": 1426
+              "line": 1442
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1429
+            "line": 1445
           }
         },
         {
@@ -23449,12 +23517,12 @@
             {
               "kind": "example",
               "code": "\"ATM fee\".title_case()           // => \"ATM Fee\"\n\"iPhone\".title_case()            // => \"IPhone\"\n\"hELLO world\".title_case()       // => \"HELLO World\"\n\"atm_fee-total\".title_case()     // => \"Atm Fee Total\"",
-              "line": 1109
+              "line": 1125
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1115
+            "line": 1131
           }
         },
         {
@@ -23481,12 +23549,12 @@
             {
               "kind": "example",
               "code": "\"  hi  \".trim()                     // => \"hi\"\n\"xxhixy\".trim('x', 'y')             // => \"hi\"\n\"abhiab\".trim(\"ab\")                 // Error: invalid_argument_type: trim takes elements — spell trim('a', 'b')",
-              "line": 645
+              "line": 661
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 650
+            "line": 666
           }
         },
         {
@@ -23508,7 +23576,7 @@
           "doc": [],
           "pos": {
             "file": "core/string_members.go",
-            "line": 664
+            "line": 680
           }
         },
         {
@@ -23530,7 +23598,7 @@
           "doc": [],
           "pos": {
             "file": "core/string_members.go",
-            "line": 657
+            "line": 673
           }
         },
         {
@@ -23552,12 +23620,12 @@
             {
               "kind": "example",
               "code": "\"aabbaa\".unique()            // => \"ab\"",
-              "line": 876
+              "line": 892
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 879
+            "line": 895
           }
         },
         {
@@ -23578,7 +23646,43 @@
           "doc": [],
           "pos": {
             "file": "core/string_members.go",
-            "line": 308
+            "line": 324
+          }
+        },
+        {
+          "name": "uuid",
+          "pure": true,
+          "signature": {
+            "template": "([default])",
+            "arity": 0,
+            "variadic": true,
+            "readings": [
+              {
+                "params": [
+                  {
+                    "name": "default",
+                    "optional": 1
+                  }
+                ]
+              }
+            ]
+          },
+          "result": "uuid",
+          "summary": "Parse the text as a `uuid`, as `uuid(text)` reads it; bad text raises `conversion` unless a default is given.",
+          "doc": [
+            {
+              "kind": "text",
+              "markdown": "Four spellings are read — canonical `8-4-4-4-12`, braces `{…}`, `urn:uuid:…`, 32 bare hex digits — with hex\ndigits in any case and nothing around them; see [uuid](kavun:type/uuid#construction).\n"
+            },
+            {
+              "kind": "example",
+              "code": "\"F81D4FAE-7DEC-11D0-A765-00A0C91E6BF6\".uuid()   // => uuid(\"f81d4fae-7dec-11d0-a765-00a0c91e6bf6\")\n\" f81d4fae-7dec-11d0-a765-00a0c91e6bf6\".uuid()  // Error: conversion — no whitespace\n\"nope\".uuid(uuid())                             // => uuid(\"00000000-0000-0000-0000-000000000000\") — the default",
+              "line": 223
+            }
+          ],
+          "pos": {
+            "file": "core/string_members.go",
+            "line": 228
           }
         }
       ]
@@ -24948,7 +25052,7 @@
           "doc": [],
           "pos": {
             "file": "core/undefined_members.go",
-            "line": 133
+            "line": 140
           }
         },
         {
@@ -25026,7 +25130,7 @@
           "doc": [],
           "pos": {
             "file": "core/undefined_members.go",
-            "line": 126
+            "line": 133
           }
         },
         {
@@ -25104,7 +25208,7 @@
           "doc": [],
           "pos": {
             "file": "core/undefined_members.go",
-            "line": 140
+            "line": 147
           }
         },
         {
@@ -25192,7 +25296,7 @@
           "doc": [
             {
               "kind": "text",
-              "markdown": "Every conversion member exists on `undefined`, each demanding a default — the full set is `bool` `byte`\n`rune` `int` `float` `decimal` `time` `date` `string` `runes` `bytes` `array` `dict` `record`. See\n[Absence and defaults](kavun:type/undefined#absence-and-defaults) above.\n"
+              "markdown": "Every conversion member exists on `undefined`, each demanding a default — the full set is `bool` `byte`\n`rune` `int` `float` `decimal` `time` `date` `uuid` `string` `runes` `bytes` `array` `dict` `record`. See\n[Absence and defaults](kavun:type/undefined#absence-and-defaults) above.\n"
             },
             {
               "kind": "example",
@@ -25259,7 +25363,7 @@
           "doc": [],
           "pos": {
             "file": "core/undefined_members.go",
-            "line": 147
+            "line": 154
           }
         },
         {
@@ -25311,7 +25415,7 @@
           "doc": [],
           "pos": {
             "file": "core/undefined_members.go",
-            "line": 119
+            "line": 126
           }
         },
         {
@@ -25337,7 +25441,7 @@
           "doc": [],
           "pos": {
             "file": "core/undefined_members.go",
-            "line": 112
+            "line": 119
           }
         },
         {
@@ -25365,6 +25469,432 @@
             "file": "core/undefined_members.go",
             "line": 98
           }
+        },
+        {
+          "name": "uuid",
+          "pure": true,
+          "signature": {
+            "template": "([default])",
+            "arity": 0,
+            "variadic": true,
+            "readings": [
+              {
+                "params": [
+                  {
+                    "name": "default",
+                    "optional": 1
+                  }
+                ]
+              }
+            ]
+          },
+          "result": "value",
+          "summary": "Answer the default — `undefined` has nothing to convert, so without one it raises; see [`int`](kavun:type/undefined/int).",
+          "doc": [],
+          "pos": {
+            "file": "core/undefined_members.go",
+            "line": 112
+          }
+        }
+      ]
+    },
+    {
+      "name": "uuid",
+      "summary": "A 128-bit universally unique identifier, [RFC 9562](https://www.rfc-editor.org/rfc/rfc9562).",
+      "doc": [
+        {
+          "kind": "text",
+          "markdown": "## Overview\n\n`uuid` is a domain scalar for identifiers: a record key, a correlation id, a reference another system issued.\nIt is 16 octets and nothing else — it reads text in the spellings identifiers arrive in, always renders one\ncanonical spelling, compares by its octets and orders by them.\n\nKey rules, each expanded below:\n\n- One rendering, canonical lowercase `8-4-4-4-12` hex, for `.string()`, f-strings and JSON; the other spellings\nare [render specs](kavun:type/uuid/format).\n- Text and octets are different conversions: `uuid(text)` parses, `uuid(bytes)` takes exactly 16 raw octets, so\n`u.bytes() != u.string().bytes()`.\n- A uuid equals only a uuid: `==` against its own string is `false`.\n- `uuid()` is the Nil uuid (all zero octets), the type's zero value and its only falsy value.\n\n`uuid` values are immutable.\n\n## Construction\n\nA uuid written in the source is a literal, `uuid\"…\"`: its text is read at compile time in the spellings\n`uuid(text)` reads (below), so bad text is a compile error, and the value is a constant. The `uuid` prefix is part\nof the literal, not a call: it works where the name `uuid` is bound to something else.\n"
+        },
+        {
+          "kind": "example",
+          "code": "uuid\"f81d4fae-7dec-11d0-a765-00a0c91e6bf6\"              // a literal\nuuid\"{F81D4FAE-7DEC-11D0-A765-00A0C91E6BF6}\"            // => uuid(\"f81d4fae-7dec-11d0-a765-00a0c91e6bf6\")\nuuid\"urn:uuid:f81d4fae-7dec-11d0-a765-00a0c91e6bf6\" == uuid\"f81d4fae7dec11d0a76500a0c91e6bf6\"   // => true",
+          "line": 66
+        },
+        {
+          "kind": "text",
+          "markdown": "\nText that arrives at run time converts with `uuid(text)` or the member form:\n"
+        },
+        {
+          "kind": "example",
+          "code": "uuid(\"f81d4fae-7dec-11d0-a765-00a0c91e6bf6\")            // the canonical text\nuuid(\"{F81D4FAE-7DEC-11D0-A765-00A0C91E6BF6}\")          // => uuid(\"f81d4fae-7dec-11d0-a765-00a0c91e6bf6\")\nuuid(\"urn:uuid:f81d4fae-7dec-11d0-a765-00a0c91e6bf6\")   // => uuid(\"f81d4fae-7dec-11d0-a765-00a0c91e6bf6\")\nuuid(\"f81d4fae7dec11d0a76500a0c91e6bf6\")                // => uuid(\"f81d4fae-7dec-11d0-a765-00a0c91e6bf6\")\n\"f81d4fae-7dec-11d0-a765-00a0c91e6bf6\".uuid()           // member form on text\n\"not a uuid\".uuid(undefined)                            // => undefined — the default\nuuid()                                                  // => uuid(\"00000000-0000-0000-0000-000000000000\") — Nil\nundefined.uuid(uuid())                                  // => uuid(\"00000000-0000-0000-0000-000000000000\") — the maybe-missing form",
+          "line": 74
+        },
+        {
+          "kind": "text",
+          "markdown": "\nText is read in exactly four spellings: canonical `8-4-4-4-12`, the same in braces `{…}`, the URN\n`urn:uuid:…`, and 32 bare hex digits; the hex digits in any case. Nothing else is read — no surrounding\nwhitespace, no other dash positions — and bad text raises `conversion`:\n"
+        },
+        {
+          "kind": "example",
+          "code": "uuid(\" f81d4fae-7dec-11d0-a765-00a0c91e6bf6\")    // Error: conversion\nuuid(\"f81d4fae7-dec-11d0-a765-00a0c91e6bf6\")     // Error: conversion\nuuid(\"f81d4fae7dec11d0a76500a0c91e6bf\")          // Error: conversion — 31 hex digits",
+          "line": 89
+        },
+        {
+          "kind": "text",
+          "markdown": "\n`bytes` are the 16 raw octets in network order, never text: anything but exactly 16 raises `conversion`.\nText held in bytes converts through `string` first:\n"
+        },
+        {
+          "kind": "example",
+          "code": "u := uuid\"f81d4fae-7dec-11d0-a765-00a0c91e6bf6\"\nuuid(u.bytes()) == u            // => true\nuuid(bytes(\"f81d4fae7dec11d0a76500a0c91e6bf6\"))   // Error: conversion — 32 octets, not 16\nuuid(string(bytes(\"f81d4fae7dec11d0a76500a0c91e6bf6\"))) == u   // => true",
+          "line": 98
+        },
+        {
+          "kind": "text",
+          "markdown": "\nNew identifiers come from the [`uuid`](kavun:module/uuid) module (versions 1, 4, 6, 7 and 8, over a\n[`rand.generator`](kavun:type/rand.generator) and a time the script passes) or from the defaults\n[`os.uuid_v4()`](kavun:module/os/uuid_v4) and [`os.uuid_v7()`](kavun:module/os/uuid_v7). A v7 UUID carries its\ncreation time to the millisecond, readable by anyone with `time(u)`. Where an identifier leaves the system and its\ncreation time is sensitive, use v4.\n\n## Operators\n\n| expression | result | meaning |\n| --- | --- | --- |\n| `u1 == u2` / `u1 != u2` | `bool` | the same 16 octets |\n| `u == x` / `u != x` | `bool` | `false`/`true` against any non-uuid, its own string included |\n| `u1 < u2` (`<=` `>` `>=`) | `bool` | octet order (RFC 9562 §6.11): for versions 6 and 7, creation order |\n| `u < x`, `x < u` (`x` not a uuid) | raises | no common order |\n| `u + x`, `u - x`, `u * x`, `u / x`, `u % x` (and the reverse) | raises | no meaning for an identifier |\n| `x in u` | raises | a uuid is no container (`u in a` is the array's `in`) |\n| `-u`, `^u` | raises | no meaning for an identifier |\n| `!u` | `bool` | truthiness — `true` only for `uuid()`, the Nil uuid |\n"
+        },
+        {
+          "kind": "example",
+          "code": "a := uuid\"017f22e2-79b0-7cc3-98c4-dc0c0c07398f\"\nb := uuid\"017f22e2-79b1-7cc3-98c4-dc0c0c07398f\"\na < b                                           // => true\na == \"017f22e2-79b0-7cc3-98c4-dc0c0c07398f\"     // => false — compare a.string(), or parse the text\n[b, a].sort() == [a, b]                         // => true\na < 1                                           // Error: invalid_binary_operator\na + 1                                           // Error: invalid_binary_operator\n1 in a                                          // Error: invalid_binary_operator\na in [b, a]                                     // => true\n-a                                              // Error: invalid_unary_operator\n!a                                              // => false\n!uuid()                                         // => true",
+          "line": 124
+        },
+        {
+          "kind": "text",
+          "markdown": "\n## Conversions out\n\nEvery conversion is `x.T([default])`; each has its own entry. `string` and `runes` are the canonical text,\n`bytes` the 16 octets, `time` the timestamp a version 1, 6 or 7 uuid carries.\n\n`json.encode(u)` is the canonical text as a JSON string; `json.decode` never produces a uuid (JSON has no uuid\ntype), so a config reads it back with `uuid(cfg.id)`. The binary codec is the 16 octets.\n\n## For hosts\n\n`kavun.ValueOf` accepts the standard library's `uuid.UUID` directly, and a uuid's `Interface()` is a\n`uuid.UUID`."
+        }
+      ],
+      "pos": {
+        "file": "core/uuid.go",
+        "line": 151
+      },
+      "members": [
+        {
+          "name": "array",
+          "pure": true,
+          "signature": {
+            "template": "([default])",
+            "arity": 0,
+            "variadic": true,
+            "readings": [
+              {
+                "params": [
+                  {
+                    "name": "default",
+                    "optional": 1
+                  }
+                ]
+              }
+            ]
+          },
+          "result": "array",
+          "summary": "Answer a new one-element `array` holding the receiver.",
+          "doc": [
+            {
+              "kind": "text",
+              "markdown": "Total, so the default is never used.\n"
+            },
+            {
+              "kind": "example",
+              "code": "uuid().array()   // => [uuid(\"00000000-0000-0000-0000-000000000000\")]",
+              "line": 82
+            }
+          ],
+          "pos": {
+            "file": "core/uuid_members.go",
+            "line": 85
+          }
+        },
+        {
+          "name": "bytes",
+          "pure": true,
+          "signature": {
+            "template": "([default])",
+            "arity": 0,
+            "variadic": true,
+            "readings": [
+              {
+                "params": [
+                  {
+                    "name": "default",
+                    "optional": 1
+                  }
+                ]
+              }
+            ]
+          },
+          "result": "bytes",
+          "summary": "Answer the 16 raw octets, in network order — not the text.",
+          "doc": [
+            {
+              "kind": "text",
+              "markdown": "`uuid(b)` reads them back. The text's octets are `u.string().bytes()`, a different value:\n"
+            },
+            {
+              "kind": "example",
+              "code": "u := uuid\"f81d4fae-7dec-11d0-a765-00a0c91e6bf6\"\nu.bytes().len()                       // => 16\nu.bytes()[0]                          // => byte(248)\nuuid(u.bytes()) == u                  // => true\nu.bytes() != u.string().bytes()       // => true",
+              "line": 124
+            }
+          ],
+          "pos": {
+            "file": "core/uuid_members.go",
+            "line": 131
+          }
+        },
+        {
+          "name": "copy",
+          "pure": true,
+          "signature": {
+            "template": "()",
+            "arity": 0,
+            "variadic": false,
+            "readings": [
+              {
+                "params": []
+              }
+            ]
+          },
+          "result": "uuid",
+          "summary": "Answer the receiver — a `uuid` is always immutable.",
+          "doc": [
+            {
+              "kind": "text",
+              "markdown": "Identity no-ops on an immutable scalar, kept so generic code never type-errors."
+            }
+          ],
+          "pos": {
+            "file": "core/uuid_members.go",
+            "line": 65
+          }
+        },
+        {
+          "name": "format",
+          "pure": true,
+          "signature": {
+            "template": "([spec])",
+            "arity": 0,
+            "variadic": true,
+            "readings": [
+              {
+                "params": [
+                  {
+                    "name": "spec",
+                    "optional": 1
+                  }
+                ]
+              }
+            ]
+          },
+          "result": "string",
+          "summary": "Render the value per the [format mini-language](kavun:doc/format_mini_language).",
+          "doc": [
+            {
+              "kind": "text",
+              "markdown": "The default render is the canonical lowercase `8-4-4-4-12`; width, fill and alignment apply to it. `X` renders\nthe hex digits in upper case, and three tails render the other spellings `uuid(text)` reads — each combinable\nwith `X`:\n\n| spec | render |\n| --- | --- |\n| (empty) | `f81d4fae-7dec-11d0-a765-00a0c91e6bf6` |\n| `X` | `F81D4FAE-7DEC-11D0-A765-00A0C91E6BF6` |\n| `#urn` | `urn:uuid:f81d4fae-7dec-11d0-a765-00a0c91e6bf6` (`X#urn` keeps the prefix in lower case) |\n| `#braces` | `{f81d4fae-7dec-11d0-a765-00a0c91e6bf6}` |\n| `#hex` | `f81d4fae7dec11d0a76500a0c91e6bf6` |\n| `v` / `T` | `uuid(\"f81d4fae-7dec-11d0-a765-00a0c91e6bf6\")` / `uuid` |\n"
+            },
+            {
+              "kind": "example",
+              "code": "u := uuid\"f81d4fae-7dec-11d0-a765-00a0c91e6bf6\"\nf\"{u}\"                  // => \"f81d4fae-7dec-11d0-a765-00a0c91e6bf6\"\nf\"{u:X}\"                // => \"F81D4FAE-7DEC-11D0-A765-00A0C91E6BF6\"\nf\"{u:#urn}\"             // => \"urn:uuid:f81d4fae-7dec-11d0-a765-00a0c91e6bf6\"\nf\"{u:X#braces}\"         // => \"{F81D4FAE-7DEC-11D0-A765-00A0C91E6BF6}\"\nu.format(\"X#hex\")       // => \"F81D4FAE7DEC11D0A76500A0C91E6BF6\"\nf\"{u:v}\"                // => \"uuid(\\\"f81d4fae-7dec-11d0-a765-00a0c91e6bf6\\\")\"\nu.format(\"#base64\")     // Error: formatting\nu.format(\"x\")           // Error: unsupported_format_spec",
+              "line": 29
+            }
+          ],
+          "pos": {
+            "file": "core/uuid_members.go",
+            "line": 40
+          }
+        },
+        {
+          "name": "freeze",
+          "pure": true,
+          "signature": {
+            "template": "()",
+            "arity": 0,
+            "variadic": false,
+            "readings": [
+              {
+                "params": []
+              }
+            ]
+          },
+          "result": "uuid",
+          "summary": "Answer the receiver — a `uuid` is always immutable; see [`copy`](kavun:type/uuid/copy).",
+          "doc": [],
+          "pos": {
+            "file": "core/uuid_members.go",
+            "line": 72
+          }
+        },
+        {
+          "name": "is_true",
+          "pure": true,
+          "signature": {
+            "template": "()",
+            "arity": 0,
+            "variadic": false,
+            "readings": [
+              {
+                "params": []
+              }
+            ]
+          },
+          "result": "bool",
+          "summary": "Report truthiness: `uuid()`, the Nil uuid, is falsy (`!!x` ⟺ `x != uuid()`).",
+          "doc": [
+            {
+              "kind": "example",
+              "code": "uuid().is_true()                                         // => false\nuuid\"00000000-0000-0000-0000-000000000001\".is_true()   // => true",
+              "line": 48
+            }
+          ],
+          "pos": {
+            "file": "core/uuid_members.go",
+            "line": 52
+          }
+        },
+        {
+          "name": "runes",
+          "pure": true,
+          "signature": {
+            "template": "([default])",
+            "arity": 0,
+            "variadic": true,
+            "readings": [
+              {
+                "params": [
+                  {
+                    "name": "default",
+                    "optional": 1
+                  }
+                ]
+              }
+            ]
+          },
+          "result": "runes",
+          "summary": "Answer the canonical text as `runes`; see [`string`](kavun:type/uuid/string).",
+          "doc": [
+            {
+              "kind": "example",
+              "code": "uuid().runes()   // => u\"00000000-0000-0000-0000-000000000000\"",
+              "line": 111
+            }
+          ],
+          "pos": {
+            "file": "core/uuid_members.go",
+            "line": 114
+          }
+        },
+        {
+          "name": "string",
+          "pure": true,
+          "signature": {
+            "template": "([default])",
+            "arity": 0,
+            "variadic": true,
+            "readings": [
+              {
+                "params": [
+                  {
+                    "name": "default",
+                    "optional": 1
+                  }
+                ]
+              }
+            ]
+          },
+          "result": "string",
+          "summary": "Answer the canonical text, lowercase `8-4-4-4-12`.",
+          "doc": [
+            {
+              "kind": "example",
+              "code": "uuid\"{F81D4FAE-7DEC-11D0-A765-00A0C91E6BF6}\".string()   // => \"f81d4fae-7dec-11d0-a765-00a0c91e6bf6\"",
+              "line": 100
+            }
+          ],
+          "pos": {
+            "file": "core/uuid_members.go",
+            "line": 103
+          }
+        },
+        {
+          "name": "time",
+          "pure": true,
+          "signature": {
+            "template": "([default])",
+            "arity": 0,
+            "variadic": true,
+            "readings": [
+              {
+                "params": [
+                  {
+                    "name": "default",
+                    "optional": 1
+                  }
+                ]
+              }
+            ]
+          },
+          "result": "time",
+          "summary": "Answer the timestamp a version 1, 6 or 7 uuid carries, as a UTC `time`; any other raises `conversion` unless a default is given.",
+          "doc": [
+            {
+              "kind": "text",
+              "markdown": "The timestamp is defined only for the RFC 9562 variant (octet 8 is `10xxxxxx`): versions 1 and 6 hold a count\nof 100 ns intervals since `1582-10-15T00:00:00Z`, version 7 the unix milliseconds (the sub-millisecond bits a\ngenerator may keep beside them are not read). Every other version, and every other variant whatever its\nversion digit, has no timestamp.\n"
+            },
+            {
+              "kind": "example",
+              "code": "uuid\"c232ab00-9414-11ec-b3c8-9f6bdeced846\".time()   // => time(\"2022-02-22T19:22:22Z\") — version 1\nuuid\"1ec9414c-232a-6b00-b3c8-9f6bdeced846\".time()   // => time(\"2022-02-22T19:22:22Z\") — version 6\nuuid\"017f22e2-79b0-7cc3-98c4-dc0c0c07398f\".time()   // => time(\"2022-02-22T19:22:22Z\") — version 7\nuuid\"919108f7-52d1-4320-9bac-f847db4148a8\".time()   // Error: conversion — version 4 is random\nuuid\"919108f7-52d1-4320-9bac-f847db4148a8\".time(undefined)   // => undefined",
+              "line": 146
+            }
+          ],
+          "pos": {
+            "file": "core/uuid_members.go",
+            "line": 153
+          }
+        },
+        {
+          "name": "uuid",
+          "pure": true,
+          "signature": {
+            "template": "([default])",
+            "arity": 0,
+            "variadic": true,
+            "readings": [
+              {
+                "params": [
+                  {
+                    "name": "default",
+                    "optional": 1
+                  }
+                ]
+              }
+            ]
+          },
+          "result": "uuid",
+          "summary": "Answer the receiver, the identity conversion.",
+          "doc": [],
+          "pos": {
+            "file": "core/uuid_members.go",
+            "line": 92
+          }
+        },
+        {
+          "name": "version",
+          "pure": true,
+          "signature": {
+            "template": "()",
+            "arity": 0,
+            "variadic": false,
+            "readings": [
+              {
+                "params": []
+              }
+            ]
+          },
+          "result": "int",
+          "summary": "Answer the version digit, `0`–`15`: the top four bits of octet 6.",
+          "doc": [
+            {
+              "kind": "text",
+              "markdown": "The raw digit, whatever the variant — it means a version only for an RFC 9562 uuid (octet 8 is `10xxxxxx`,\n`u.bytes()[8] >> 6 == 2`).\n"
+            },
+            {
+              "kind": "example",
+              "code": "uuid\"f81d4fae-7dec-11d0-a765-00a0c91e6bf6\".version()   // => 1\nuuid\"017f22e2-79b0-7cc3-98c4-dc0c0c07398f\".version()   // => 7\nuuid().version()                                         // => 0 — Nil\nuuid\"ffffffff-ffff-ffff-ffff-ffffffffffff\".version()   // => 15 — Max",
+              "line": 174
+            }
+          ],
+          "pos": {
+            "file": "core/uuid_members.go",
+            "line": 180
+          }
         }
       ]
     }
@@ -25378,7 +25908,7 @@
       {
         "kind": "example",
         "code": "array(undefined, 3)    // => [undefined, undefined, undefined] — preallocation, fill explicit\narray(0, 3)            // => [0, 0, 0]\narray([1, 2], 2)       // => [[1, 2], [1, 2]] — x stays whole, never spreads\nbytes(b'A', 3)         // => bytes([65, 65, 65])\nstring(\"ab\", 2)        // => \"abab\"\nrunes(\"ab\", 2)         // => u\"abab\"\narray(3)               // => [3] — arity 1 is the conversion, never a size\nrunes(10)              // => u\"10\"\narray([1, 2])          // => [1, 2] — passthrough\narray(range(1, 4))     // => [1, 2, 3] — conversion",
-        "line": 77
+        "line": 78
       },
       {
         "kind": "text",
@@ -25387,7 +25917,7 @@
       {
         "kind": "example",
         "code": "dict()                 // => dict({})\ndict({a: 1})            // => dict({\"a\": 1}) — from record, independent shallow copy\nrecord(dict({a: 1}))    // => {\"a\": 1} — from dict, independent shallow copy\ndict_view({a: 1})       // => dict({\"a\": 1}) — shares storage with the record literal\ndict(42)                // Error: conversion: cannot convert int to dict",
-        "line": 125
+        "line": 126
       },
       {
         "kind": "text",
@@ -25396,7 +25926,7 @@
     ],
     "pos": {
       "file": "vm/builtins.go",
-      "line": 145
+      "line": 146
     },
     "functions": [
       {
@@ -25427,12 +25957,12 @@
           {
             "kind": "example",
             "code": "array([1, 2])         // => [1, 2] — a NEW array: writing into it never touches the argument",
-            "line": 980
+            "line": 988
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 983
+          "line": 991
         }
       },
       {
@@ -25459,12 +25989,12 @@
           {
             "kind": "example",
             "code": "bool(0.0)             // => false — bool(x) is a numeric zero test / text parse\nbool(\"false\")         // => false — parses; distinct from is_true(\"false\"), which is true (non-empty)",
-            "line": 1254
+            "line": 1282
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1258
+          "line": 1286
         }
       },
       {
@@ -25491,12 +26021,12 @@
           {
             "kind": "example",
             "code": "byte(999)             // Error: conversion — out of the octet range",
-            "line": 1271
+            "line": 1299
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1274
+          "line": 1302
         }
       },
       {
@@ -25527,12 +26057,12 @@
           {
             "kind": "example",
             "code": "bytes(b\"ab\")          // => bytes([97, 98]) — mutable; the literal itself stays an immutable constant",
-            "line": 954
+            "line": 962
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 957
+          "line": 965
         }
       },
       {
@@ -25558,7 +26088,7 @@
           {
             "kind": "example",
             "code": "copy(x)                                      // deep mutable copy",
-            "line": 829,
+            "line": 837,
             "norun": true,
             "reason": "a signature summary"
           },
@@ -25569,7 +26099,7 @@
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 834
+          "line": 842
         }
       },
       {
@@ -25595,14 +26125,14 @@
           {
             "kind": "example",
             "code": "copy_shallow(x)                              // shallow mutable copy (array/dict/record only — elsewhere unobservable)",
-            "line": 846,
+            "line": 854,
             "norun": true,
             "reason": "a signature summary"
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 849
+          "line": 857
         }
       },
       {
@@ -25638,7 +26168,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1084
+          "line": 1092
         }
       },
       {
@@ -25665,12 +26195,12 @@
           {
             "kind": "example",
             "code": "decimal(\"bad\")        // Error: conversion — parse always raises on invalid input",
-            "line": 1236
+            "line": 1264
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1239
+          "line": 1267
         }
       },
       {
@@ -25696,7 +26226,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1017
+          "line": 1025
         }
       },
       {
@@ -25722,7 +26252,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1306
+          "line": 1334
         }
       },
       {
@@ -25752,7 +26282,7 @@
           {
             "kind": "example",
             "code": "error(\"msg\")                                 // error value with a string payload\nerror({code: 42})                            // error value with a structured payload",
-            "line": 514
+            "line": 522
           },
           {
             "kind": "text",
@@ -25761,7 +26291,7 @@
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 521
+          "line": 529
         }
       },
       {
@@ -25788,12 +26318,12 @@
           {
             "kind": "example",
             "code": "float(\"3.14\")         // => 3.14",
-            "line": 1222
+            "line": 1250
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1225
+          "line": 1253
         }
       },
       {
@@ -25829,7 +26359,7 @@
           {
             "kind": "example",
             "code": "format(x); format(template, args)            // render one value / runtime template formatting (see below)",
-            "line": 690,
+            "line": 698,
             "norun": true,
             "reason": "a signature summary"
           },
@@ -25840,7 +26370,7 @@
           {
             "kind": "example",
             "code": "format(\"hello {x} from {y}!\", {x: \"Kavun\", y: \"Kherson\"})  // => \"hello Kavun from Kherson!\"\nformat(\"hello {0} from {1}!\", [\"Kavun\", \"Kherson\"])        // => \"hello Kavun from Kherson!\"\nformat(\"pi = {x:.3f}\", {x: 3.14159})                       // => \"pi = 3.142\"\nformat(\"n = {x:{fmt}}\", {x: 42, fmt: \"05d\"})               // => \"n = 00042\"",
-            "line": 694
+            "line": 702
           },
           {
             "kind": "text",
@@ -25849,7 +26379,7 @@
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 706
+          "line": 714
         }
       },
       {
@@ -25875,7 +26405,7 @@
           {
             "kind": "example",
             "code": "freeze(x)                                    // deep copy, then deep-immutable; source untouched",
-            "line": 866,
+            "line": 874,
             "norun": true,
             "reason": "a signature summary"
           },
@@ -25886,7 +26416,7 @@
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 874
+          "line": 882
         }
       },
       {
@@ -25912,14 +26442,14 @@
           {
             "kind": "example",
             "code": "freeze_shallow(x)                            // x, header marked immutable; needs `x = freeze_shallow(x)` to stick",
-            "line": 886,
+            "line": 894,
             "norun": true,
             "reason": "a signature summary"
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 889
+          "line": 897
         }
       },
       {
@@ -25946,12 +26476,12 @@
           {
             "kind": "example",
             "code": "int(\"42\")             // => 42\nint(\"bad\")            // Error: conversion: cannot convert string to int\n\"bad\".int(0)          // => 0 — explicit fallback: the member form's trailing default",
-            "line": 1206
+            "line": 1234
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1211
+          "line": 1239
         }
       },
       {
@@ -25977,12 +26507,12 @@
           {
             "kind": "example",
             "code": "is_array([1, 2])   // => true",
-            "line": 258
+            "line": 259
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 261
+          "line": 262
         }
       },
       {
@@ -26007,7 +26537,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 217
+          "line": 218
         }
       },
       {
@@ -26032,7 +26562,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 227
+          "line": 228
         }
       },
       {
@@ -26057,7 +26587,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 247
+          "line": 248
         }
       },
       {
@@ -26083,12 +26613,12 @@
           {
             "kind": "example",
             "code": "is_callable(len)   // => true",
-            "line": 369
+            "line": 377
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 372
+          "line": 380
         }
       },
       {
@@ -26113,7 +26643,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 316
+          "line": 317
         }
       },
       {
@@ -26138,7 +26668,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 207
+          "line": 208
         }
       },
       {
@@ -26163,7 +26693,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 281
+          "line": 282
         }
       },
       {
@@ -26188,7 +26718,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 333
+          "line": 341
         }
       },
       {
@@ -26213,7 +26743,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 197
+          "line": 198
         }
       },
       {
@@ -26243,7 +26773,7 @@
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 361
+          "line": 369
         }
       },
       {
@@ -26273,7 +26803,7 @@
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 307
+          "line": 308
         }
       },
       {
@@ -26298,7 +26828,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 187
+          "line": 188
         }
       },
       {
@@ -26323,7 +26853,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 379
+          "line": 387
         }
       },
       {
@@ -26348,7 +26878,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 291
+          "line": 292
         }
       },
       {
@@ -26373,7 +26903,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 271
+          "line": 272
         }
       },
       {
@@ -26398,7 +26928,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 237
+          "line": 238
         }
       },
       {
@@ -26423,7 +26953,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 177
+          "line": 178
         }
       },
       {
@@ -26448,7 +26978,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 167
+          "line": 168
         }
       },
       {
@@ -26473,7 +27003,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 323
+          "line": 331
         }
       },
       {
@@ -26499,14 +27029,14 @@
           {
             "kind": "example",
             "code": "is_true(x)                                   // truthiness (the free spelling of x.is_true())",
-            "line": 420,
+            "line": 428,
             "norun": true,
             "reason": "a signature summary"
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 423
+          "line": 431
         }
       },
       {
@@ -26531,7 +27061,32 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 343
+          "line": 351
+        }
+      },
+      {
+        "name": "is_uuid",
+        "pure": true,
+        "signature": {
+          "template": "(x)",
+          "arity": 1,
+          "variadic": false,
+          "readings": [
+            {
+              "params": [
+                {
+                  "name": "x"
+                }
+              ]
+            }
+          ]
+        },
+        "result": "bool",
+        "summary": "Report whether `x` is exactly a `uuid`, with no coercion.",
+        "doc": [],
+        "pos": {
+          "file": "vm/builtins.go",
+          "line": 324
         }
       },
       {
@@ -26557,7 +27112,7 @@
           {
             "kind": "example",
             "code": "is_view(x)                                   // is x a borrowing header — a `_view` result?",
-            "line": 387,
+            "line": 395,
             "norun": true,
             "reason": "a signature summary"
           },
@@ -26568,7 +27123,7 @@
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 397
+          "line": 405
         }
       },
       {
@@ -26594,7 +27149,7 @@
           {
             "kind": "example",
             "code": "len(x)                                       // length of a collection/text/range; raises on types with no length",
-            "line": 437,
+            "line": 445,
             "norun": true,
             "reason": "a signature summary"
           },
@@ -26605,7 +27160,7 @@
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 442
+          "line": 450
         }
       },
       {
@@ -26631,7 +27186,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 483
+          "line": 491
         }
       },
       {
@@ -26658,7 +27213,7 @@
           {
             "kind": "example",
             "code": "min(a, b, ...); max(a, b, ...)               // smallest/largest ARGUMENT (see below)",
-            "line": 460,
+            "line": 468,
             "norun": true,
             "reason": "a signature summary"
           },
@@ -26669,12 +27224,12 @@
           {
             "kind": "example",
             "code": "min(3, 1, 2)           // => 1\nmin(\"banana\", \"apple\") // => \"apple\"\nmin([3, 1, 2])         // => [3, 1, 2] — ONE argument, returned unchanged; not a lookup inside it\nmin([3, 1, 2]...)      // => 1 — spread it, which always agrees with [3, 1, 2].min()\nmin()                  // Error: wrong_num_arguments — there is nothing to select",
-            "line": 466
+            "line": 474
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 473
+          "line": 481
         }
       },
       {
@@ -26704,14 +27259,14 @@
           {
             "kind": "example",
             "code": "raise(err)                                   // raise an error so a deferred recover() can catch it",
-            "line": 550,
+            "line": 558,
             "norun": true,
             "reason": "a signature summary"
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 553
+          "line": 561
         }
       },
       {
@@ -26754,7 +27309,7 @@
           {
             "kind": "example",
             "code": "range({start: 1, stop: 4})  // => range(1, 4) — rebuilds from a components record\nrange(1..4)                 // => range(1, 4) — a range answers itself: it is immutable, so it is its own copy",
-            "line": 619
+            "line": 627
           },
           {
             "kind": "text",
@@ -26763,7 +27318,7 @@
           {
             "kind": "example",
             "code": "range(0, 10)                                 // range(start, stop[, step]) — sugar: 0..10, 0..10:step",
-            "line": 624
+            "line": 632
           },
           {
             "kind": "text",
@@ -26772,12 +27327,12 @@
           {
             "kind": "example",
             "code": "range(1.0, 3)                // => range(1, 3)\nrange(\"1\", 3)                // => range(1, 3)\nrange(1.5, 3)                // Error: invalid_value\nrange({start: 1.5, stop: 4}) // Error: invalid_value\nrange(0, true)               // Error: invalid_argument_type",
-            "line": 631
+            "line": 639
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 638
+          "line": 646
         }
       },
       {
@@ -26803,7 +27358,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1029
+          "line": 1037
         }
       },
       {
@@ -26829,7 +27384,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1330
+          "line": 1358
         }
       },
       {
@@ -26851,7 +27406,7 @@
           {
             "kind": "example",
             "code": "recover()                                    // inside a deferred function, return & clear the in-flight error",
-            "line": 605
+            "line": 613
           },
           {
             "kind": "text",
@@ -26860,7 +27415,7 @@
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 610
+          "line": 618
         }
       },
       {
@@ -26889,14 +27444,14 @@
           {
             "kind": "example",
             "code": "remove(obj, \"key\")                           // returns obj without \"key\"; does not mutate obj",
-            "line": 1355,
+            "line": 1383,
             "norun": true,
             "reason": "a signature summary"
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1358
+          "line": 1386
         }
       },
       {
@@ -26925,14 +27480,14 @@
           {
             "kind": "example",
             "code": "remove_in_place(obj, \"key\")                  // mutates a record/dict in place",
-            "line": 1366,
+            "line": 1394,
             "norun": true,
             "reason": "a signature summary"
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1369
+          "line": 1397
         }
       },
       {
@@ -26961,14 +27516,14 @@
           {
             "kind": "example",
             "code": "require(cond, payload)                       // input check: undefined if cond is true, else raise kind \"requirement\"",
-            "line": 585,
+            "line": 593,
             "norun": true,
             "reason": "a signature summary"
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 588
+          "line": 596
         }
       },
       {
@@ -26999,12 +27554,12 @@
           {
             "kind": "example",
             "code": "rune(65)             // => 'A'\nrune(b'A')           // => 'A'\nrune(b'\\xe9')        // => '\\udce9' — the octet's escape, never U+00E9\nrune(b'\\xe9').byte() // => byte(233)\nrune(55296)          // Error: conversion",
-            "line": 1289
+            "line": 1317
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1296
+          "line": 1324
         }
       },
       {
@@ -27035,12 +27590,12 @@
           {
             "kind": "example",
             "code": "runes(\"abc\")          // => u\"abc\"",
-            "line": 930
+            "line": 938
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 933
+          "line": 941
         }
       },
       {
@@ -27071,12 +27626,12 @@
           {
             "kind": "example",
             "code": "string(99)            // => \"99\"\nstring(bytes([0x61, 0x80])) // => \"a\\x80\" — total: the octets as they are, exactly .string()\nstring(undefined)     // Error: conversion — absence has no textual form",
-            "line": 904
+            "line": 912
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 909
+          "line": 917
         }
       },
       {
@@ -27113,12 +27668,12 @@
           {
             "kind": "example",
             "code": "time(\"2024-01-01\")    // time value (the canonical grammar; anything else names its layout)\ntime(\"01/02/2024\", \"%d/%m/%Y\")  // time value -- the second argument is the layout",
-            "line": 1042
+            "line": 1050
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1046
+          "line": 1054
         }
       },
       {
@@ -27144,12 +27699,48 @@
           {
             "kind": "example",
             "code": "type_name({})      // => \"record\"",
-            "line": 150
+            "line": 151
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 153
+          "line": 154
+        }
+      },
+      {
+        "name": "uuid",
+        "pure": true,
+        "signature": {
+          "template": "([x])",
+          "arity": 0,
+          "variadic": true,
+          "readings": [
+            {
+              "params": [
+                {
+                  "name": "x",
+                  "optional": 1
+                }
+              ]
+            }
+          ]
+        },
+        "result": "uuid",
+        "summary": "Convert `x` to a `uuid`; with no argument, the Nil uuid.",
+        "doc": [
+          {
+            "kind": "text",
+            "markdown": "Text (`string`, `runes`) is parsed in the four spellings of [uuid](kavun:type/uuid#construction); `bytes` must be\nexactly the 16 raw octets. Anything else raises.\n"
+          },
+          {
+            "kind": "example",
+            "code": "uuid(\"F81D4FAE-7DEC-11D0-A765-00A0C91E6BF6\")   // => uuid(\"f81d4fae-7dec-11d0-a765-00a0c91e6bf6\")\nuuid()                                         // => uuid(\"00000000-0000-0000-0000-000000000000\")\nuuid(\"bad\")                                    // Error: conversion\nuuid(1)                                        // Error: conversion",
+            "line": 1133
+          }
+        ],
+        "pos": {
+          "file": "vm/builtins.go",
+          "line": 1139
         }
       }
     ]
@@ -32519,7 +33110,7 @@
         {
           "kind": "example",
           "code": "os := import(\"os\")\nos.get_env(\"HOME\", \"\")   // \"\" when HOME is not set\nos.platform              // \"linux\", \"darwin\", …",
-          "line": 22
+          "line": 23
         },
         {
           "kind": "text",
@@ -32528,7 +33119,7 @@
       ],
       "pos": {
         "file": "stdlib/os/os.go",
-        "line": 30
+        "line": 31
       },
       "functions": [
         {
@@ -32549,7 +33140,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 59
+            "line": 60
           }
         },
         {
@@ -32579,7 +33170,7 @@
           ],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 226
+            "line": 227
           }
         },
         {
@@ -32600,7 +33191,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 194
+            "line": 195
           }
         },
         {
@@ -32621,7 +33212,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 84
+            "line": 85
           }
         },
         {
@@ -32651,7 +33242,7 @@
           ],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 72
+            "line": 73
           }
         },
         {
@@ -32681,7 +33272,7 @@
           ],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 180
+            "line": 181
           }
         },
         {
@@ -32702,7 +33293,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 272
+            "line": 273
           }
         },
         {
@@ -32736,12 +33327,12 @@
             {
               "kind": "example",
               "code": "os := import(\"os\")\nos.get_env(\"KAVUN_SURELY_UNSET_VARIABLE\", \"fallback\")   // => \"fallback\"\nos.get_env(\"KAVUN_SURELY_UNSET_VARIABLE\", undefined)    // => undefined\nos.get_env(\"KAVUN_SURELY_UNSET_VARIABLE\")               // Error: io",
-              "line": 101
+              "line": 102
             }
           ],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 107
+            "line": 108
           }
         },
         {
@@ -32762,7 +33353,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 258
+            "line": 259
           }
         },
         {
@@ -32783,7 +33374,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 265
+            "line": 266
           }
         },
         {
@@ -32804,7 +33395,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 279
+            "line": 280
           }
         },
         {
@@ -32825,7 +33416,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 294
+            "line": 295
           }
         },
         {
@@ -32846,7 +33437,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 237
+            "line": 238
           }
         },
         {
@@ -32867,7 +33458,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 244
+            "line": 245
           }
         },
         {
@@ -32888,7 +33479,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 251
+            "line": 252
           }
         },
         {
@@ -32909,7 +33500,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 213
+            "line": 214
           }
         },
         {
@@ -32939,12 +33530,12 @@
             {
               "kind": "example",
               "code": "os := import(\"os\")\nos.has_env(\"KAVUN_SURELY_UNSET_VARIABLE\")   // => false",
-              "line": 162
+              "line": 163
             }
           ],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 166
+            "line": 167
           }
         },
         {
@@ -32965,7 +33556,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 202
+            "line": 203
           }
         },
         {
@@ -32991,7 +33582,7 @@
           ],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 306
+            "line": 307
           }
         },
         {
@@ -33024,7 +33615,7 @@
           ],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 130
+            "line": 131
           }
         },
         {
@@ -33054,7 +33645,69 @@
           ],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 147
+            "line": 148
+          }
+        },
+        {
+          "name": "uuid_v4",
+          "pure": false,
+          "signature": {
+            "template": "()",
+            "arity": 0,
+            "variadic": false,
+            "readings": [
+              {
+                "params": []
+              }
+            ]
+          },
+          "result": "uuid",
+          "summary": "Answer a version 4 [`uuid`](kavun:type/uuid): 122 random bits from `crypto/rand` (RFC 9562 §5.4).",
+          "doc": [
+            {
+              "kind": "text",
+              "markdown": "This is the RFC 9562-compliant default for a random identifier: the bits come from a cryptographically secure\nsource, as §6.9 asks. For reproducible UUIDs (tests, simulations) use [`uuid.v4`](kavun:module/uuid/v4) with a\nseeded [`rand.generator`](kavun:type/rand.generator).\n"
+            },
+            {
+              "kind": "example",
+              "code": "os := import(\"os\")\nu := os.uuid_v4()\nu.version()             // => 4\nu == os.uuid_v4()       // => false",
+              "line": 319
+            }
+          ],
+          "pos": {
+            "file": "stdlib/os/os.go",
+            "line": 325
+          }
+        },
+        {
+          "name": "uuid_v7",
+          "pure": false,
+          "signature": {
+            "template": "()",
+            "arity": 0,
+            "variadic": false,
+            "readings": [
+              {
+                "params": []
+              }
+            ]
+          },
+          "result": "uuid",
+          "summary": "Answer a version 7 [`uuid`](kavun:type/uuid) for the current time: unix milliseconds, a sub-millisecond fraction, then random bits from `crypto/rand` (RFC 9562 §5.7).",
+          "doc": [
+            {
+              "kind": "text",
+              "markdown": "This is the RFC 9562-compliant default for a time-ordered identifier: the random bits come from a cryptographically\nsecure source, as §6.9 asks, and the UUIDs are strictly increasing across the whole process (unless the system\nclock moves backwards), so they sort in creation order. For reproducible UUIDs, or a chosen time, use\n[`uuid.v7`](kavun:module/uuid/v7) with a [`rand.generator`](kavun:type/rand.generator).\n\nA v7 UUID carries its creation time to the millisecond, readable by anyone with `time(u)`. Where an identifier\nleaves the system and its creation time is sensitive, use v4 ([`os.uuid_v4()`](kavun:module/os/uuid_v4)).\n"
+            },
+            {
+              "kind": "example",
+              "code": "os := import(\"os\")\na := os.uuid_v7()\nb := os.uuid_v7()\na.version()             // => 7\na < b                   // => true",
+              "line": 342
+            }
+          ],
+          "pos": {
+            "file": "stdlib/os/os.go",
+            "line": 349
           }
         }
       ],
@@ -33066,7 +33719,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 39
+            "line": 40
           }
         },
         {
@@ -33076,7 +33729,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 54
+            "line": 55
           }
         },
         {
@@ -33086,7 +33739,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 49
+            "line": 50
           }
         },
         {
@@ -33096,7 +33749,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 44
+            "line": 45
           }
         },
         {
@@ -33106,7 +33759,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 34
+            "line": 35
           }
         }
       ]
@@ -33499,6 +34152,271 @@
         }
       ],
       "constants": []
+    },
+    {
+      "name": "uuid",
+      "pure": true,
+      "summary": "Generating [`uuid`](kavun:type/uuid) identifiers, [RFC 9562](https://www.rfc-editor.org/rfc/rfc9562).",
+      "doc": [
+        {
+          "kind": "text",
+          "markdown": "Every random part comes from a [`rand.generator`](kavun:type/rand.generator) passed as the first argument, and every\ntime from a `time` argument: the module reads nothing from the world, so it is pure and importable by default.\nWith `os.rand_generator()` (needs the `os` grant) the random parts come from `crypto/rand`, as RFC 9562 §6.9 asks.\n\n| function | version | layout |\n| --- | --- | --- |\n| [`v1(g, t)`](kavun:module/uuid/v1) | 1 (§5.1) | Gregorian time in 100 ns, clock sequence and node kept per generator |\n| [`v4(g)`](kavun:module/uuid/v4) | 4 (§5.4) | 122 random bits |\n| [`v6(g, t)`](kavun:module/uuid/v6) | 6 (§5.6) | v1's fields reordered to sort by time; clock sequence and node random per call |\n| [`v7(g, t)`](kavun:module/uuid/v7) | 7 (§5.7) | unix milliseconds + 12 bits of sub-millisecond time, then 62 random bits |\n| [`v8(ns, name)`](kavun:module/uuid/v8) | 8 (§5.8, Appendix B.2) | name-based over SHA-256, no generator |\n\nA module is destructured by name, which is the way to take the functions you use:\n"
+        },
+        {
+          "kind": "example",
+          "code": "v7, v8, namespace_dns := import(\"uuid\")\ng := import(\"rand\").generator(1)\nv7(g, t\"2026-01-02T03:04:05Z\")               // => uuid(\"019b7ca9-8c88-7000-8329-edab29a12799\")\nv8(namespace_dns, \"www.example.com\")         // => uuid(\"5c146b14-3c52-8afd-938a-375d0df1fbf6\")",
+          "line": 34
+        },
+        {
+          "kind": "text",
+          "markdown": "\nA v7 UUID carries its creation time to the millisecond, readable by anyone with `time(u)`. Where an identifier\nleaves the system and its creation time is sensitive, use v4 ([`os.uuid_v4()`](kavun:module/os/uuid_v4)).\n\nWith a seeded `rand.generator(seed)` the UUIDs are reproducible, and so predictable: for tests and simulations.\nIdentifiers that leave the script come from [`os.rand_generator()`](kavun:module/os/rand_generator) or the defaults\n[`os.uuid_v4()`](kavun:module/os/uuid_v4) and [`os.uuid_v7()`](kavun:module/os/uuid_v7) (RFC 9562 §6.9).\n\n**Failures.** An argument of the wrong type (a `g` that is not a `rand.generator`, say) raises\n`invalid_argument_type`; a `t` before the version's epoch (1970-01-01 for v7, 1582-10-15 for v1 and v6) or past its\ntimestamp field raises `invalid_value`."
+        }
+      ],
+      "pos": {
+        "file": "stdlib/uuid/uuid.go",
+        "line": 51
+      },
+      "functions": [
+        {
+          "name": "v1",
+          "pure": false,
+          "signature": {
+            "template": "(g, t)",
+            "arity": 2,
+            "variadic": false,
+            "readings": [
+              {
+                "params": [
+                  {
+                    "name": "g"
+                  },
+                  {
+                    "name": "t"
+                  }
+                ]
+              }
+            ]
+          },
+          "result": "uuid",
+          "summary": "Answer a version 1 UUID: the Gregorian time of `t` in 100 ns intervals, a clock sequence and a node (RFC 9562 §5.1).",
+          "doc": [
+            {
+              "kind": "text",
+              "markdown": "`g` is a [`rand.generator`](kavun:type/rand.generator), `t` a `time` (read as a time parameter, from\n1582-10-15T00:00:00Z on). The node is not a hardware address: on the generator's first `v1` call it draws a random\n48-bit node, with the multicast bit set (§6.10), and a random 14-bit clock sequence, and keeps both for its later\ncalls. `time(u)` answers `t` truncated to 100 ns.\n\n**Ordering.** Per generator, a `t` that does not move the timestamp past the last one emitted takes the last one\nplus one 100 ns tick, so two calls never answer the same UUID. A `t` earlier than the previous call's starts fresh\nat `t` and increments the clock sequence (§5.1). `g.copy()` carries this state.\n\nWith a seeded `rand.generator(seed)` the UUIDs are reproducible, and so predictable: for tests and simulations.\nIdentifiers that leave the script come from [`os.rand_generator()`](kavun:module/os/rand_generator) or the defaults\n[`os.uuid_v4()`](kavun:module/os/uuid_v4) and [`os.uuid_v7()`](kavun:module/os/uuid_v7) (RFC 9562 §6.9).\n"
+            },
+            {
+              "kind": "example",
+              "code": "v1 := import(\"uuid\").v1\ng := import(\"rand\").generator(1)\na := v1(g, t\"2026-01-02T03:04:05Z\")\na                     // => uuid(\"b282c080-e787-11f0-9356-0329edab29a1\")\na.version()           // => 1\ntime(a)               // => time(\"2026-01-02T03:04:05Z\")",
+              "line": 288
+            }
+          ],
+          "pos": {
+            "file": "stdlib/uuid/uuid.go",
+            "line": 296
+          }
+        },
+        {
+          "name": "v4",
+          "pure": false,
+          "signature": {
+            "template": "(g)",
+            "arity": 1,
+            "variadic": false,
+            "readings": [
+              {
+                "params": [
+                  {
+                    "name": "g"
+                  }
+                ]
+              }
+            ]
+          },
+          "result": "uuid",
+          "summary": "Answer a version 4 UUID: 122 random bits (RFC 9562 §5.4).",
+          "doc": [
+            {
+              "kind": "text",
+              "markdown": "`g` is a [`rand.generator`](kavun:type/rand.generator). The octets are exactly those of `g.draw_bytes(16)`, with\nthe version (`4`) and the variant (`10`) set over them; the call advances `g` as that draw does.\n\nWith a seeded `rand.generator(seed)` the UUIDs are reproducible, and so predictable: for tests and simulations.\nIdentifiers that leave the script come from [`os.rand_generator()`](kavun:module/os/rand_generator) or the defaults\n[`os.uuid_v4()`](kavun:module/os/uuid_v4) and [`os.uuid_v7()`](kavun:module/os/uuid_v7) (RFC 9562 §6.9).\n"
+            },
+            {
+              "kind": "example",
+              "code": "v4 := import(\"uuid\").v4\ng := import(\"rand\").generator(1)\nu := v4(g)\nu                     // => uuid(\"0329edab-29a1-4799-9653-604a8c07d016\")\nu.version()           // => 4",
+              "line": 107
+            }
+          ],
+          "pos": {
+            "file": "stdlib/uuid/uuid.go",
+            "line": 114
+          }
+        },
+        {
+          "name": "v6",
+          "pure": false,
+          "signature": {
+            "template": "(g, t)",
+            "arity": 2,
+            "variadic": false,
+            "readings": [
+              {
+                "params": [
+                  {
+                    "name": "g"
+                  },
+                  {
+                    "name": "t"
+                  }
+                ]
+              }
+            ]
+          },
+          "result": "uuid",
+          "summary": "Answer a version 6 UUID: version 1's fields reordered so that the UUIDs sort by time (RFC 9562 §5.6).",
+          "doc": [
+            {
+              "kind": "text",
+              "markdown": "`g` is a [`rand.generator`](kavun:type/rand.generator), `t` a `time` (read as a time parameter, from\n1582-10-15T00:00:00Z on). The timestamp is v1's — 100 ns intervals since 1582-10-15 — most significant bits first.\nThe node (48 bits, multicast bit set, §6.10) and the clock sequence (14 bits) are drawn from `g` on every call, as\n§5.6 recommends; there is no per-generator ordering state, so two calls with the same `t` differ in those fields.\n`time(u)` answers `t` truncated to 100 ns.\n\nWith a seeded `rand.generator(seed)` the UUIDs are reproducible, and so predictable: for tests and simulations.\nIdentifiers that leave the script come from [`os.rand_generator()`](kavun:module/os/rand_generator) or the defaults\n[`os.uuid_v4()`](kavun:module/os/uuid_v4) and [`os.uuid_v7()`](kavun:module/os/uuid_v7) (RFC 9562 §6.9).\n"
+            },
+            {
+              "kind": "example",
+              "code": "v6 := import(\"uuid\").v6\ng := import(\"rand\").generator(1)\na := v6(g, t\"2026-01-02T03:04:05Z\")\na                     // => uuid(\"1f0e787b-282c-6080-9356-0329edab29a1\")\na < v6(g, t\"2026-01-02T03:04:06Z\")   // => true\ntime(a)               // => time(\"2026-01-02T03:04:05Z\")",
+              "line": 345
+            }
+          ],
+          "pos": {
+            "file": "stdlib/uuid/uuid.go",
+            "line": 353
+          }
+        },
+        {
+          "name": "v7",
+          "pure": false,
+          "signature": {
+            "template": "(g, t)",
+            "arity": 2,
+            "variadic": false,
+            "readings": [
+              {
+                "params": [
+                  {
+                    "name": "g"
+                  },
+                  {
+                    "name": "t"
+                  }
+                ]
+              }
+            ]
+          },
+          "result": "uuid",
+          "summary": "Answer a version 7 UUID: the time `t` to the millisecond, then random bits (RFC 9562 §5.7).",
+          "doc": [
+            {
+              "kind": "text",
+              "markdown": "`g` is a [`rand.generator`](kavun:type/rand.generator), `t` a `time` (read as a time parameter). The first 48 bits\nare `t`'s unix milliseconds, the next 12 (`rand_a`) its sub-millisecond fraction in 1/4096 ms (§6.2 method 3), and\n`rand_b` is one 64-bit draw of `g` under the variant bits. `time(u)` answers `t` truncated to the millisecond.\n\n**Ordering.** Per generator, the UUIDs are strictly increasing for non-decreasing `t`: a `t` that does not move the\n60-bit timestamp past the last one emitted takes the last one plus one (§6.2). A `t` earlier than the previous call's\nstarts fresh at `t`. `g.copy()` carries this state, so a copy continues the same sequence.\n\nA v7 UUID carries its creation time to the millisecond, readable by anyone with `time(u)`. Where an identifier\nleaves the system and its creation time is sensitive, use v4 ([`os.uuid_v4()`](kavun:module/os/uuid_v4)).\n\nWith a seeded `rand.generator(seed)` the UUIDs are reproducible, and so predictable: for tests and simulations.\nIdentifiers that leave the script come from [`os.rand_generator()`](kavun:module/os/rand_generator) or the defaults\n[`os.uuid_v4()`](kavun:module/os/uuid_v4) and [`os.uuid_v7()`](kavun:module/os/uuid_v7) (RFC 9562 §6.9).\n"
+            },
+            {
+              "kind": "example",
+              "code": "v7 := import(\"uuid\").v7\ng := import(\"rand\").generator(1)\na := v7(g, t\"2026-01-02T03:04:05.678Z\")\nb := v7(g, t\"2026-01-02T03:04:05.678Z\")\na                     // => uuid(\"019b7ca9-8f2e-7000-8329-edab29a12799\")\na < b                 // => true\ntime(a)               // => time(\"2026-01-02T03:04:05.678Z\")\nv7(g, t\"1969-12-31T23:59:59Z\")   // Error: invalid_value",
+              "line": 208
+            }
+          ],
+          "pos": {
+            "file": "stdlib/uuid/uuid.go",
+            "line": 218
+          }
+        },
+        {
+          "name": "v8",
+          "pure": true,
+          "signature": {
+            "template": "(ns, name)",
+            "arity": 2,
+            "variadic": false,
+            "readings": [
+              {
+                "params": [
+                  {
+                    "name": "ns"
+                  },
+                  {
+                    "name": "name"
+                  }
+                ]
+              }
+            ]
+          },
+          "result": "uuid",
+          "summary": "Answer a version 8 name-based UUID over SHA-256 (RFC 9562 §5.8, Appendix B.2).",
+          "doc": [
+            {
+              "kind": "text",
+              "markdown": "`ns` is a `uuid` — a name space such as [`namespace_dns`](kavun:module/uuid/namespace_dns) — and `name` a `string`, `runes` or\n`bytes`. The UUID is the first 16 octets of SHA-256(the 16 octets of `ns` ‖ the octets of `name`), with the version\n(`8`) and the variant (`10`) set over them. A `runes` name is hashed as its text's octets, so `\"x\"` and `u\"x\"` name\nthe same UUID. Deterministic: the same `ns` and `name` answer the same UUID everywhere.\n"
+            },
+            {
+              "kind": "example",
+              "code": "v8, namespace_dns := import(\"uuid\")\nv8(namespace_dns, \"www.example.com\")    // => uuid(\"5c146b14-3c52-8afd-938a-375d0df1fbf6\")\nv8(namespace_dns, u\"www.example.com\")   // => uuid(\"5c146b14-3c52-8afd-938a-375d0df1fbf6\")",
+              "line": 386
+            }
+          ],
+          "pos": {
+            "file": "stdlib/uuid/uuid.go",
+            "line": 391
+          }
+        }
+      ],
+      "constants": [
+        {
+          "name": "max_uuid",
+          "type": "uuid",
+          "summary": "The Max UUID, `ffffffff-ffff-ffff-ffff-ffffffffffff` (RFC 9562 §5.10); the Nil UUID is `uuid()`.",
+          "doc": [],
+          "pos": {
+            "file": "stdlib/uuid/uuid.go",
+            "line": 75
+          }
+        },
+        {
+          "name": "namespace_dns",
+          "type": "uuid",
+          "summary": "The name space for fully-qualified domain names, `6ba7b810-9dad-11d1-80b4-00c04fd430c8` (RFC 9562 §6.6).",
+          "doc": [],
+          "pos": {
+            "file": "stdlib/uuid/uuid.go",
+            "line": 55
+          }
+        },
+        {
+          "name": "namespace_oid",
+          "type": "uuid",
+          "summary": "The name space for ISO OIDs, `6ba7b812-9dad-11d1-80b4-00c04fd430c8` (RFC 9562 §6.6).",
+          "doc": [],
+          "pos": {
+            "file": "stdlib/uuid/uuid.go",
+            "line": 65
+          }
+        },
+        {
+          "name": "namespace_url",
+          "type": "uuid",
+          "summary": "The name space for URLs, `6ba7b811-9dad-11d1-80b4-00c04fd430c8` (RFC 9562 §6.6).",
+          "doc": [],
+          "pos": {
+            "file": "stdlib/uuid/uuid.go",
+            "line": 60
+          }
+        },
+        {
+          "name": "namespace_x500",
+          "type": "uuid",
+          "summary": "The name space for X.500 distinguished names, `6ba7b814-9dad-11d1-80b4-00c04fd430c8` (RFC 9562 §6.6).",
+          "doc": [],
+          "pos": {
+            "file": "stdlib/uuid/uuid.go",
+            "line": 70
+          }
+        }
+      ]
     }
   ]
 }

@@ -17,4 +17,5 @@ import (
 	_ "github.com/jokruger/kavun/stdlib/path"
 	_ "github.com/jokruger/kavun/stdlib/rand"
 	_ "github.com/jokruger/kavun/stdlib/re"
+	_ "github.com/jokruger/kavun/stdlib/uuid"
 )

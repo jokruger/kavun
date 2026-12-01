@@ -135,6 +135,7 @@ There is no free spelling of the rescue — constructors take one value, so `int
 - [`runes([default]) -> value`](#runes)
 - [`string([default]) -> value`](#string)
 - [`time([default]) -> value`](#time)
+- [`uuid([default]) -> value`](#uuid)
 
 <a id="array"></a>
 ### `array([default]) -> value`
@@ -194,7 +195,7 @@ undefined.format("v")   // => "undefined"
 Answer the default — `undefined` has nothing to convert, so without one it raises.
 
 Every conversion member exists on `undefined`, each demanding a default — the full set is `bool` `byte`
-`rune` `int` `float` `decimal` `time` `date` `string` `runes` `bytes` `array` `dict` `record`. See
+`rune` `int` `float` `decimal` `time` `date` `uuid` `string` `runes` `bytes` `array` `dict` `record`. See
 [Absence and defaults](#absence-and-defaults) above.
 
 ```go
@@ -237,5 +238,10 @@ Answer the default — `undefined` has nothing to convert, so without one it rai
 
 <a id="time"></a>
 ### `time([default]) -> value`
+
+Answer the default — `undefined` has nothing to convert, so without one it raises; see [`int`](#int).
+
+<a id="uuid"></a>
+### `uuid([default]) -> value`
 
 Answer the default — `undefined` has nothing to convert, so without one it raises; see [`int`](#int).

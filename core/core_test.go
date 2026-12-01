@@ -283,7 +283,7 @@ func TestTypeIDLayout(t *testing.T) {
 	for _, id := range []uint8{
 		value.ModuleBase64, value.ModuleClock, value.ModuleExec, value.ModuleFin, value.ModuleFs, value.ModuleHex,
 		value.ModuleIo, value.ModuleJson, value.ModuleMath, value.ModuleOs, value.ModulePath, value.ModuleRand,
-		value.ModuleRe,
+		value.ModuleRe, value.ModuleUuid,
 	} {
 		require.True(t, id >= 112 && id <= 143, "module type %d", id)
 	}

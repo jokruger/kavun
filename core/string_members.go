@@ -214,6 +214,22 @@ func stringDate(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return textDateMember(id.String(), stringTypeName, *(*string)(v.Ptr), args)
 }
 
+// Parse the text as a `uuid`, as `uuid(text)` reads it; bad text raises `conversion` unless a default is given.
+//
+// Four spellings are read — canonical `8-4-4-4-12`, braces `{…}`, `urn:uuid:…`, 32 bare hex digits — with hex
+// digits in any case and nothing around them; see [uuid](kavun:type/uuid#construction).
+//
+// ```go
+// "F81D4FAE-7DEC-11D0-A765-00A0C91E6BF6".uuid()   // => uuid("f81d4fae-7dec-11d0-a765-00a0c91e6bf6")
+// " f81d4fae-7dec-11d0-a765-00a0c91e6bf6".uuid()  // Error: conversion — no whitespace
+// "nope".uuid(uuid())                             // => uuid("00000000-0000-0000-0000-000000000000") — the default
+// ```
+//
+//kavun:member uuid pure ([default]) -> uuid
+func stringUUID(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	return textUUIDMember(id.String(), stringTypeName, *(*string)(v.Ptr), args)
+}
+
 // Parse the text as a `time` under a [layout](kavun:type/time#text-layouts); text the layout does not read raises unless a
 // default is given.
 //

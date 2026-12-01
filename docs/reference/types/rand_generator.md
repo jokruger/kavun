@@ -75,7 +75,8 @@ import("rand").generator(1).array().len()   // => 1
 
 Answer an independent clone at the same state for a seeded generator; an entropy generator answers itself.
 
-The seeded clone and the original then draw the same sequence.
+The seeded clone and the original then draw the same sequence, and generate the same [`uuid`](../modules/uuid.md)
+identifiers: the module's ordering state is copied with the source.
 
 <a id="draw_bytes"></a>
 ### `draw_bytes(n) -> bytes`

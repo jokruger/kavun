@@ -69,5 +69,6 @@ const (
 	LoadStaticRange            = 60 // Push a static int range; Op3 = static range index
 	LoadStaticCompiledFunction = 61 // Push a static compiled function; Op3 = static compiled function index
 	LoadStaticPrimitive        = 62 // Push a static primitive; Op3 = static primitive index
-	// 63...255 are reserved for future use; adding one bumps the core bytecode version (minor), renumbering it (major)
+	LoadStaticUUID             = 63 // Push a static uuid; Op3 = static uuid index
+	// 64...255 are reserved for future use; adding one bumps the core bytecode version (minor), renumbering it (major)
 )

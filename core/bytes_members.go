@@ -1,7 +1,9 @@
 package core
 
 import (
+	"fmt"
 	"slices"
+	"uuid"
 
 	"github.com/jokruger/kavun/core/member"
 	"github.com/jokruger/kavun/core/value"
@@ -87,6 +89,34 @@ func bytesBytes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 		return Undefined, err
 	}
 	return ConvMember(id.String(), bytesTypeName, args, true, c)
+}
+
+// Read exactly 16 octets as a `uuid`, in network order; any other length raises `conversion` unless a default is
+// given.
+//
+// The octets are the uuid itself, never its text — text held in bytes converts through `string` first:
+//
+// ```go
+// (b"\x00" * 16).uuid()                               // => uuid("00000000-0000-0000-0000-000000000000")
+// (b"\x00" * 15).uuid()                               // Error: conversion
+// bytes("f81d4fae7dec11d0a76500a0c91e6bf6").uuid()     // Error: conversion — 32 octets of text
+// bytes("f81d4fae7dec11d0a76500a0c91e6bf6").string().uuid()   // => uuid("f81d4fae-7dec-11d0-a765-00a0c91e6bf6")
+// (b"\x00" * 15).uuid(undefined)                      // => undefined
+// ```
+//
+//kavun:member uuid pure ([default]) -> uuid
+func bytesUUID(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	if len(args) > 1 {
+		return Undefined, ErrArgCount
+	}
+	b := (*Bytes)(v.Ptr).Elements
+	if len(b) == 16 {
+		return UUIDValue(uuid.UUID(b)), nil
+	}
+	if len(args) == 1 {
+		return args[0], nil
+	}
+	return Undefined, errs.NewConversionError(bytesTypeName, id.String(), fmt.Sprintf("expected 16 octets, got %d", len(b)))
 }
 
 // Answer the octets as an array of `byte` elements, without decoding.

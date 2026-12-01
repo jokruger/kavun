@@ -34,7 +34,7 @@ const MaxTagLen = 1024
 // format. A behavior fix bumps nothing.
 const (
 	coreVersionMajor = 2
-	coreVersionMinor = 2
+	coreVersionMinor = 3
 )
 
 // CoreVersion answers the engine's bytecode version: Decode runs bytecode whose core version it Reads.
@@ -300,6 +300,10 @@ func (b *Bytecode) FormatStatics() (output []string, err error) {
 
 	for i, v := range b.Static.Ranges {
 		output = append(output, fmt.Sprintf("[% 3d] range(%d, %d, %d) (range)", i, v.Start, v.Stop, v.Step))
+	}
+
+	for i, v := range b.Static.UUIDs {
+		output = append(output, fmt.Sprintf("[% 3d] %s (uuid)", i, v.String()))
 	}
 
 	return

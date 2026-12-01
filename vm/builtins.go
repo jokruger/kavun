@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"uuid"
 
 	"github.com/jokruger/dec128"
 
@@ -316,6 +317,13 @@ func builtinIsImmutable(vm core.VM, args []core.Value) (core.Value, error) {
 //kavun:builtin is_date slot=54 pure (x) -> bool
 func builtinIsDate(vm core.VM, args []core.Value) (core.Value, error) {
 	return core.BoolValue(args[0].Type == value.Date), nil
+}
+
+// Report whether `x` is exactly a `uuid`, with no coercion.
+//
+//kavun:builtin is_uuid slot=56 pure (x) -> bool
+func builtinIsUUID(vm core.VM, args []core.Value) (core.Value, error) {
+	return core.BoolValue(args[0].Type == value.UUID), nil
 }
 
 // Report whether `x` is exactly a `time`, with no coercion.
@@ -1113,6 +1121,26 @@ func builtinDate(vm core.VM, args []core.Value) (core.Value, error) {
 	return convertBuiltin(vm, members.Date, args, core.DateValue(core.ZeroDate), nil, func(src core.Value) (core.Value, bool) {
 		d, ok := src.AsDate()
 		return core.DateValue(d), ok
+	})
+}
+
+// Convert `x` to a `uuid`; with no argument, the Nil uuid.
+//
+// Text (`string`, `runes`) is parsed in the four spellings of [uuid](kavun:type/uuid#construction); `bytes` must be
+// exactly the 16 raw octets. Anything else raises.
+//
+// ```go
+// uuid("F81D4FAE-7DEC-11D0-A765-00A0C91E6BF6")   // => uuid("f81d4fae-7dec-11d0-a765-00a0c91e6bf6")
+// uuid()                                         // => uuid("00000000-0000-0000-0000-000000000000")
+// uuid("bad")                                    // Error: conversion
+// uuid(1)                                        // Error: conversion
+// ```
+//
+//kavun:builtin uuid slot=55 pure ([x]) -> uuid
+func builtinUUID(vm core.VM, args []core.Value) (core.Value, error) {
+	// no host-type fallback: no As* hook reads a uuid, so a type without the member has no conversion
+	return convertBuiltin(vm, members.Uuid, args, core.UUIDValue(uuid.Nil()), nil, func(core.Value) (core.Value, bool) {
+		return core.Undefined, false
 	})
 }
 

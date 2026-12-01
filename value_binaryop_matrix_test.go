@@ -15,6 +15,7 @@ package kavun_test
 import (
 	"testing"
 	"time"
+	"uuid"
 
 	"github.com/jokruger/dec128"
 	"github.com/jokruger/fin128/civil"
@@ -500,6 +501,59 @@ func TestMatrix_Date(t *testing.T) {
 	matrixBothErr(t, "date", jan31, tokens.Add, "string", core.NewStringValue("x"))
 	matrixErr(t, "date / int -> vm error", jan31, tokens.Quo, core.IntValue(2))
 	matrixErr(t, "date % int -> vm error", jan31, tokens.Rem, core.IntValue(2))
+}
+
+// ## Domain-specific — uuid
+//
+// An identifier: == compares the 16 octets (false against any non-uuid, its own text included), ordering is the
+// octet order between two uuids only, and no arithmetic, bitwise or unary operator has a meaning.
+func TestMatrix_UUID(t *testing.T) {
+	u := func(s string) core.Value { return core.UUIDValue(uuid.MustParse(s)) }
+	octets := uuid.MustParse("017f22e2-79b0-7cc3-98c4-dc0c0c07398f")
+	lo, hi := u("017f22e2-79b0-7cc3-98c4-dc0c0c07398f"), u("017f22e2-79b1-7cc3-98c4-dc0c0c07398f")
+	text := core.NewStringValue("017f22e2-79b0-7cc3-98c4-dc0c0c07398f")
+
+	matrixOrder(t, "uuid", lo, "uuid", hi)
+	matrixOrder(t, "uuid Nil", core.UUIDValue(uuid.Nil()), "uuid Max", core.UUIDValue(uuid.Max()))
+	// octet order, not the order of the version-1 timestamp fields: time_low comes first
+	matrixOrder(t, "uuid", u("00000000-ffff-1fff-8000-000000000000"), "uuid", u("00000001-0000-1000-8000-000000000000"))
+	matrixOK(t, "uuid <= uuid (equal) -> true", lo, tokens.LessEq, u("017F22E2-79B0-7CC3-98C4-DC0C0C07398F"), core.True)
+	matrixOK(t, "uuid < uuid (equal) -> false", lo, tokens.Less, u("017F22E2-79B0-7CC3-98C4-DC0C0C07398F"), core.False)
+
+	t.Run("== / != compare the octets, never the text", func(t *testing.T) {
+		require.True(t, lo.Equal(u("{017F22E2-79B0-7CC3-98C4-DC0C0C07398F}")))
+		require.False(t, lo.Equal(hi))
+		for _, other := range []core.Value{text, core.NewRunesValue([]rune("017f22e2-79b0-7cc3-98c4-dc0c0c07398f"), false), core.NewBytesValue(octets[:], false),
+			core.IntValue(0), core.True, core.Undefined} {
+			require.False(t, lo.Equal(other), other.TypeName())
+			require.False(t, other.Equal(lo), other.TypeName())
+		}
+		require.False(t, core.UUIDValue(uuid.Nil()).Equal(core.IntValue(0)))
+	})
+
+	// the cells that must raise
+	matrixErr(t, "uuid + uuid -> vm error", lo, tokens.Add, hi)
+	matrixErr(t, "uuid - uuid -> vm error", hi, tokens.Sub, lo)
+	for _, op := range []token.Token{tokens.Mul, tokens.Quo, tokens.Rem, tokens.And, tokens.Or, tokens.Xor, tokens.Shl, tokens.Shr, tokens.AndNot} {
+		matrixErr(t, "uuid "+op.String()+" uuid -> vm error", lo, op, hi)
+	}
+	matrixBothErr(t, "uuid", lo, tokens.Less, "string", text)
+	matrixBothErr(t, "uuid", lo, tokens.GreaterEq, "string", text)
+	matrixBothErr(t, "uuid", lo, tokens.Less, "int", core.IntValue(1))
+	matrixBothErr(t, "uuid", lo, tokens.Less, "time", core.NewTimeValue(time.Date(2022, 2, 22, 19, 22, 22, 0, time.UTC)))
+	matrixBothErr(t, "uuid", lo, tokens.Add, "int", core.IntValue(1))
+	matrixBothErr(t, "uuid", lo, tokens.Add, "string", core.NewStringValue("x"))
+	matrixBothErr(t, "uuid", lo, tokens.Add, "bytes", core.NewBytesValue([]byte{1}, false))
+	matrixBothErr(t, "uuid", lo, tokens.Sub, "int", core.IntValue(1))
+	matrixUnaryErr(t, "-uuid -> vm error", tokens.Sub, lo)
+	matrixUnaryErr(t, "^uuid -> vm error", tokens.Xor, lo)
+	// the universal rule: undefined propagates through ordering, either side
+	matrixOK(t, "uuid < undefined -> undefined", lo, tokens.Less, core.Undefined, core.Undefined)
+	matrixOK(t, "undefined < uuid -> undefined", core.Undefined, tokens.Less, lo, core.Undefined)
+	t.Run("x in uuid -> vm error", func(t *testing.T) {
+		_, err := lo.Contains(core.IntValue(1))
+		require.Error(t, err)
+	})
 }
 
 // ## Domain-specific — fin.year_fraction

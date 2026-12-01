@@ -210,6 +210,18 @@ func runesDate(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return textDateMember(id.String(), runesTypeName, text.EncodeText((*Runes)(v.Ptr).Elements), args)
 }
 
+// Parse the text as a `uuid`, as `uuid(text)` reads it; bad text raises `conversion` unless a default is given.
+//
+// ```go
+// u"urn:uuid:f81d4fae-7dec-11d0-a765-00a0c91e6bf6".uuid()   // => uuid("f81d4fae-7dec-11d0-a765-00a0c91e6bf6")
+// u"nope".uuid(undefined)                                   // => undefined
+// ```
+//
+//kavun:member uuid pure ([default]) -> uuid
+func runesUUID(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	return textUUIDMember(id.String(), runesTypeName, text.EncodeText((*Runes)(v.Ptr).Elements), args)
+}
+
 // Parse the text as a `time` under a [layout](kavun:type/time#text-layouts); text the layout does not read raises unless a
 // default is given.
 //

@@ -2779,6 +2779,449 @@ func TestDate(t *testing.T) {
 	})
 }
 
+func TestUUID(t *testing.T) {
+	const canon = "f81d4fae-7dec-11d0-a765-00a0c91e6bf6"
+	t.Run("construction and text", func(t *testing.T) {
+		expectRun(t, `out = type_name(uuid())`, nil, "uuid")
+		expectRun(t, `out = [is_uuid(uuid()), is_uuid("`+canon+`"), is_uuid(b"\x00" * 16)]`, nil, ARR{true, false, false})
+		expectRun(t, `out = uuid().string()`, nil, "00000000-0000-0000-0000-000000000000")
+		// the four spellings, in any case, read the same value; rendering is always canonical lowercase
+		for _, s := range []string{canon, "F81D4FAE-7DEC-11D0-A765-00A0C91E6BF6", "{f81d4fae-7dec-11d0-a765-00a0c91e6bf6}",
+			"{F81D4FAE-7DEC-11D0-A765-00A0C91E6BF6}", "urn:uuid:f81d4fae-7dec-11d0-a765-00a0c91e6bf6",
+			"urn:uuid:F81D4FAE-7DEC-11D0-A765-00A0C91E6BF6", "f81d4fae7dec11d0a76500a0c91e6bf6", "F81D4FAE7DEC11D0A76500A0C91E6BF6"} {
+			expectRun(t, fmt.Sprintf(`out = uuid("%s").string()`, s), nil, canon)
+			expectRun(t, fmt.Sprintf(`out = "%s".uuid().string()`, s), nil, canon)
+			expectRun(t, fmt.Sprintf(`out = u"%s".uuid().string()`, s), nil, canon)
+			expectRun(t, fmt.Sprintf(`out = uuid(u"%s").string()`, s), nil, canon)
+		}
+		// refused text: whitespace, a misplaced dash, 31 / 33 hex digits, a non-hex digit, empty
+		for _, bad := range []string{" " + canon, canon + " ", canon + "\\n", "f81d4fae7-dec-11d0-a765-00a0c91e6bf6",
+			"f81d4fae-7dec11d0-a765-00a0c91e6bf6", "f81d4fae7dec11d0a76500a0c91e6bf", "f81d4fae7dec11d0a76500a0c91e6bf6a",
+			"g81d4fae-7dec-11d0-a765-00a0c91e6bf6", "{" + canon, "urn:" + canon, "URN:UUID:" + canon, ""} {
+			expectError(t, fmt.Sprintf(`uuid("%s")`, bad), nil, "conversion: cannot convert string to uuid: expected 8-4-4-4-12 hex digits")
+			expectError(t, fmt.Sprintf(`"%s".uuid()`, bad), nil, "conversion: cannot convert string to uuid: expected 8-4-4-4-12 hex digits")
+			expectError(t, fmt.Sprintf(`u"%s".uuid()`, bad), nil, "conversion: cannot convert runes to uuid: expected 8-4-4-4-12 hex digits")
+			expectError(t, fmt.Sprintf(`uuid(u"%s")`, bad), nil, "conversion: cannot convert runes to uuid")
+			expectRun(t, fmt.Sprintf(`out = "%s".uuid(undefined)`, bad), nil, core.Undefined)
+			expectRun(t, fmt.Sprintf(`out = u"%s".uuid(7)`, bad), nil, 7)
+		}
+		// an octet escape in runes is text no uuid spells
+		expectError(t, `(u"\udcf8" + u"81d4fae-7dec-11d0-a765-00a0c91e6bf6").uuid()`, nil, "conversion: cannot convert runes to uuid")
+		// the trailing default is the member's alone
+		expectError(t, `uuid("bad", undefined)`, nil, "wrong_num_arguments: (uuid) expected ([x]), got 2 arguments")
+		expectError(t, `"x".uuid(1, 2)`, nil, "wrong_num_arguments: (uuid) expected ([default]), got 2 arguments")
+		// no conversion from anything else
+		for _, src := range []string{`1`, `1.5`, `true`, `1d`, `d"2026-01-31"`, `time()`, `[1]`, `{}`, `byte(1)`, `'a'`, `error("x")`} {
+			expectError(t, `uuid(`+src+`)`, nil, "conversion")
+		}
+		expectError(t, `uuid(undefined)`, nil, "conversion: cannot convert undefined to uuid: value is missing")
+		expectError(t, `undefined.uuid()`, nil, "value is missing")
+		expectRun(t, `out = undefined.uuid(uuid()) == uuid()`, nil, true)
+		// a uuid converts to itself
+		expectRun(t, `u := uuid("`+canon+`"); out = uuid(u) == u && u.uuid() == u && u.uuid(1) == u`, nil, true)
+	})
+
+	t.Run("bytes", func(t *testing.T) {
+		expectRun(t, `out = (b"\x00" * 16).uuid() == uuid()`, nil, true)
+		expectRun(t, `out = uuid(b"\xff" * 16).string()`, nil, "ffffffff-ffff-ffff-ffff-ffffffffffff")
+		expectRun(t, `out = uuid(b"\xf8\x1d\x4f\xae\x7d\xec\x11\xd0\xa7\x65\x00\xa0\xc9\x1e\x6b\xf6").string()`, nil, canon)
+		for _, n := range []int{0, 15, 17, 32, 36} {
+			expectError(t, fmt.Sprintf(`uuid(b"\x00" * %d)`, n), nil, fmt.Sprintf("conversion: cannot convert bytes to uuid: expected 16 octets, got %d", n))
+			expectError(t, fmt.Sprintf(`(b"\x00" * %d).uuid()`, n), nil, "conversion: cannot convert bytes to uuid")
+			expectRun(t, fmt.Sprintf(`out = (b"\x00" * %d).uuid(undefined)`, n), nil, core.Undefined)
+		}
+		// bytes are never text
+		expectError(t, `uuid(bytes("`+canon+`"))`, nil, "conversion: cannot convert bytes to uuid: expected 16 octets, got 36")
+		expectRun(t, `out = uuid(string(bytes("`+canon+`"))).string()`, nil, canon)
+		// the octets out, and back
+		expectRun(t, `u := uuid("`+canon+`"); out = u.bytes()`, nil, []byte{0xf8, 0x1d, 0x4f, 0xae, 0x7d, 0xec, 0x11, 0xd0, 0xa7, 0x65, 0x00, 0xa0, 0xc9, 0x1e, 0x6b, 0xf6})
+		expectRun(t, `u := uuid("`+canon+`"); out = [u.bytes() != u.string().bytes(), uuid(u.bytes()) == u, uuid(u.string()) == u, uuid(u.runes()) == u]`, nil, ARR{true, true, true, true})
+		expectRun(t, `u := uuid("`+canon+`"); b := u.bytes(); b[0] = b'\x00'; out = u.string()`, nil, canon) // a new, mutable body
+		expectRun(t, `out = is_immutable(uuid().bytes())`, nil, false)
+	})
+
+	t.Run("conversions out", func(t *testing.T) {
+		expectRun(t, `out = uuid("`+canon+`").string()`, nil, canon)
+		expectRun(t, `out = uuid("`+canon+`").runes()`, nil, []rune(canon))
+		expectRun(t, `out = string(uuid("`+canon+`"))`, nil, canon)
+		expectRun(t, `out = uuid("`+canon+`").array() == [uuid("`+canon+`")]`, nil, true)
+		expectRun(t, `out = uuid().string(1)`, nil, "00000000-0000-0000-0000-000000000000") // total: the default is never used
+		for _, conv := range []string{"int", "float", "decimal", "bool", "date", "byte", "rune", "dict", "record"} {
+			expectError(t, conv+`(uuid())`, nil, "conversion: cannot convert uuid to "+conv+": no conversion exists")
+		}
+		expectError(t, `uuid().int()`, nil, "invalid_method")
+	})
+
+	t.Run("time", func(t *testing.T) {
+		// RFC 9562 Appendix A: the same instant as v1, v6 and v7
+		for _, s := range []string{"C232AB00-9414-11EC-B3C8-9F6BDECED846", "1EC9414C-232A-6B00-B3C8-9F6BDECED846", "017F22E2-79B0-7CC3-98C4-DC0C0C07398F"} {
+			expectRun(t, `out = uuid("`+s+`").time().string()`, nil, "2022-02-22T19:22:22Z")
+			expectRun(t, `out = time(uuid("`+s+`")).string()`, nil, "2022-02-22T19:22:22Z")
+		}
+		// sub-second precision: v1/v6 count 100 ns, v7 milliseconds (rand_a is not read)
+		expectRun(t, `out = uuid("c232ab01-9414-11ec-b3c8-9f6bdeced846").time().string()`, nil, "2022-02-22T19:22:22.0000001Z")
+		expectRun(t, `out = uuid("017f22e2-79b1-7fff-98c4-dc0c0c07398f").time().string()`, nil, "2022-02-22T19:22:22.001Z")
+		// the v1/v6 epoch, 1582-10-15, and the v7 epoch, 1970-01-01
+		expectRun(t, `out = uuid("00000000-0000-1000-8000-000000000000").time().string()`, nil, "1582-10-15T00:00:00Z")
+		expectRun(t, `out = uuid("00000000-0000-6000-8000-000000000000").time().string()`, nil, "1582-10-15T00:00:00Z")
+		expectRun(t, `out = uuid("00000000-0000-7000-8000-000000000000").time().string()`, nil, "1970-01-01T00:00:00Z")
+		// no timestamp: another version, or another variant whatever its version digit
+		for _, s := range []string{"919108f7-52d1-4320-9bac-f847db4148a8", "00000000-0000-0000-0000-000000000000", "ffffffff-ffff-ffff-ffff-ffffffffffff",
+			"5c146b14-3c52-8afd-938a-375d0df1fbf6", "a6c4c1f4-6b9f-3d8e-8c0f-111111111111", "886313e1-3b8a-5372-9b90-0c9aee199e5d", "017f22e2-79b0-2cc3-98c4-dc0c0c07398f"} {
+			expectError(t, `uuid("`+s+`").time()`, nil, "conversion: cannot convert uuid to time: ")
+			expectRun(t, `out = uuid("`+s+`").time(undefined)`, nil, core.Undefined)
+		}
+		expectError(t, `time(uuid("919108f7-52d1-4320-9bac-f847db4148a8"))`, nil, "conversion: cannot convert uuid to time: version 4 has no timestamp")
+		// a Microsoft (110x), NCS (0xxx) or reserved (111x) variant with version digit 7, 1 or 6
+		for _, s := range []string{"017f22e2-79b0-7cc3-c8c4-dc0c0c07398f", "017f22e2-79b0-7cc3-18c4-dc0c0c07398f",
+			"c232ab00-9414-11ec-e3c8-9f6bdeced846", "1ec9414c-232a-6b00-03c8-9f6bdeced846"} {
+			expectError(t, `uuid("`+s+`").time()`, nil, "conversion: cannot convert uuid to time: not an RFC 9562 uuid")
+			expectError(t, `time(uuid("`+s+`"))`, nil, "conversion: cannot convert uuid to time: not an RFC 9562 uuid")
+			expectRun(t, `out = uuid("`+s+`").time(0)`, nil, 0)
+		}
+		expectError(t, `uuid().time(1, 2)`, nil, "wrong_num_arguments")
+	})
+
+	t.Run("version", func(t *testing.T) {
+		for s, v := range map[string]int{"00000000-0000-0000-0000-000000000000": 0, "ffffffff-ffff-ffff-ffff-ffffffffffff": 15,
+			canon: 1, "919108f7-52d1-4320-9bac-f847db4148a8": 4, "1ec9414c-232a-6b00-b3c8-9f6bdeced846": 6,
+			"017f22e2-79b0-7cc3-98c4-dc0c0c07398f": 7, "5c146b14-3c52-8afd-938a-375d0df1fbf6": 8,
+			"017f22e2-79b0-7cc3-c8c4-dc0c0c07398f": 7} { // the raw digit, whatever the variant
+			expectRun(t, `out = uuid("`+s+`").version()`, nil, v)
+		}
+		expectError(t, `uuid().version(1)`, nil, "wrong_num_arguments: (version) expected (), got 1 argument")
+	})
+
+	t.Run("format", func(t *testing.T) {
+		u := `u := uuid("` + canon + `"); `
+		for spec, want := range map[string]string{
+			"":         canon,
+			"X":        "F81D4FAE-7DEC-11D0-A765-00A0C91E6BF6",
+			"#urn":     "urn:uuid:" + canon,
+			"X#urn":    "urn:uuid:F81D4FAE-7DEC-11D0-A765-00A0C91E6BF6",
+			"#braces":  "{" + canon + "}",
+			"X#braces": "{F81D4FAE-7DEC-11D0-A765-00A0C91E6BF6}",
+			"#hex":     "f81d4fae7dec11d0a76500a0c91e6bf6",
+			"X#hex":    "F81D4FAE7DEC11D0A76500A0C91E6BF6",
+			"v":        `uuid("` + canon + `")`,
+			"T":        "uuid",
+			">40":      "    " + canon,
+			"*^40X":    "**F81D4FAE-7DEC-11D0-A765-00A0C91E6BF6**",
+			"<38#hex":  "f81d4fae7dec11d0a76500a0c91e6bf6      ",
+		} {
+			expectRun(t, u+`out = u.format("`+spec+`")`, nil, want)
+			expectRun(t, u+`out = f"{u:`+spec+`}"`, nil, want)
+		}
+		expectRun(t, u+`out = format(u)`, nil, canon)
+		expectRun(t, u+`out = f"{u}"`, nil, canon)
+		for _, spec := range []string{"#base64", "#", "#HEX", "#urn#hex"} {
+			expectError(t, u+`u.format("`+spec+`")`, nil, "formatting: uuid: unknown render")
+		}
+		expectError(t, u+`u.format(1)`, nil, "invalid_argument_type")
+		expectError(t, u+`u.format("#base64")`, nil, `formatting: uuid: unknown render "#base64"`)
+		for _, spec := range []string{"x", "s", "d", "x#hex", "+", ",", ".3", "08", "~", "!X"} {
+			expectError(t, u+`u.format("`+spec+`")`, nil, "unsupported_format_spec")
+		}
+	})
+
+	t.Run("operators", func(t *testing.T) {
+		a, b := `uuid("017f22e2-79b0-7cc3-98c4-dc0c0c07398f")`, `uuid("017f22e2-79b1-7cc3-98c4-dc0c0c07398f")`
+		expectRun(t, `out = [`+a+` == `+a+`, `+a+` != `+b+`, `+a+` == "017f22e2-79b0-7cc3-98c4-dc0c0c07398f", "017f22e2-79b0-7cc3-98c4-dc0c0c07398f" == `+a+`, uuid() == 0, uuid() == undefined]`,
+			nil, ARR{true, true, false, false, false, false})
+		expectRun(t, `out = [`+a+` < `+b+`, `+a+` <= `+b+`, `+a+` > `+b+`, `+a+` >= `+b+`, `+a+` >= `+a+`]`, nil, ARR{true, true, false, false, true})
+		expectRun(t, `out = [uuid() < uuid("ffffffff-ffff-ffff-ffff-ffffffffffff")]`, nil, ARR{true})
+		// sort / min / max / unique work through the operators
+		expectRun(t, `x := [`+b+`, uuid("ffffffff-ffff-ffff-ffff-ffffffffffff"), `+a+`, uuid(), `+b+`]; out = x.sort().map(func(u) { return u.string()[:8] })`,
+			nil, ARR{"00000000", "017f22e2", "017f22e2", "017f22e2", "ffffffff"})
+		expectRun(t, `out = [`+b+`, `+a+`].sort() == [`+a+`, `+b+`]`, nil, true)
+		expectRun(t, `out = min(`+b+`, `+a+`) == `+a+` && max(`+b+`, `+a+`) == `+b, nil, true)
+		expectRun(t, `out = [`+a+`, `+b+`, `+a+`].unique().len()`, nil, 2)
+		expectRun(t, `out = [`+a+`, `+b+`].contains(`+a+`)`, nil, true)
+		// a dict keyed by the canonical text
+		expectRun(t, `out = {}; out[string(`+a+`)] = 1`, nil, MAP{"017f22e2-79b0-7cc3-98c4-dc0c0c07398f": 1})
+		for _, expr := range []string{a + ` + ` + b, a + ` - ` + b, a + ` * 2`, a + ` / 2`, a + ` % 2`, a + ` + 1`, `1 + ` + a, a + ` + "x"`, `"x" + ` + a,
+			a + ` < 1`, `1 < ` + a, a + ` < "x"`, `"x" < ` + a, a + ` < time()`, a + ` & ` + b, a + ` | ` + b, a + ` ^ ` + b, a + ` << 1`} {
+			expectError(t, `out = `+expr, nil, "invalid_binary_operator")
+		}
+		expectError(t, `out = -`+a, nil, "invalid_unary_operator")
+		expectError(t, `out = ^`+a, nil, "invalid_unary_operator")
+		expectError(t, `out = 1 in `+a, nil, "invalid_binary_operator")
+		expectError(t, `out = "0" in `+a, nil, "invalid_binary_operator")
+		expectRun(t, `out = `+a+` in [`+b+`, `+a+`]`, nil, true) // the container's in, by ==
+	})
+
+	t.Run("truthiness and universal members", func(t *testing.T) {
+		expectRun(t, `out = [!!uuid(), !!uuid("00000000-0000-0000-0000-000000000001"), uuid().is_true(), is_true(uuid("`+canon+`"))]`, nil, ARR{false, true, false, true})
+		expectRun(t, `out = uuid() ? "set" : "nil"`, nil, "nil")
+		expectRun(t, `u := uuid("`+canon+`"); out = [u.copy() == u, u.freeze() == u, copy(u) == u, is_immutable(u)]`, nil, ARR{true, true, true, true})
+		expectError(t, `len(uuid())`, nil, "invalid_argument_type")
+		expectError(t, `uuid().len()`, nil, "invalid_method")
+		// the canonical text where text is joined
+		expectRun(t, `out = ["id", uuid("`+canon+`")].join("=")`, nil, "id="+canon)
+	})
+
+	t.Run("codecs", func(t *testing.T) {
+		expectRun(t, `json := import("json"); out = json.encode(uuid("`+canon+`")).string()`, nil, `"`+canon+`"`)
+		expectRun(t, `json := import("json"); out = json.encode({id: uuid("`+canon+`")}).string()`, nil, `{"id":"`+canon+`"}`)
+		expectRun(t, `json := import("json"); out = type_name(json.decode(json.encode(uuid("`+canon+`"))))`, nil, "string")
+		expectRun(t, `json := import("json"); out = uuid(json.decode(json.encode(uuid("`+canon+`")))) == uuid("`+canon+`")`, nil, true)
+	})
+
+	t.Run("literal", func(t *testing.T) {
+		o3 := Opts().Optimize(compiler.O3())
+		// the four spellings, in any case, are one constant, rendered canonically
+		for _, s := range []string{canon, "F81D4FAE-7DEC-11D0-A765-00A0C91E6BF6", "{f81d4fae-7dec-11d0-a765-00a0c91e6bf6}",
+			"{F81D4FAE-7DEC-11D0-A765-00A0C91E6BF6}", "urn:uuid:f81d4fae-7dec-11d0-a765-00a0c91e6bf6",
+			"urn:uuid:F81D4FAE-7DEC-11D0-A765-00A0C91E6BF6", "f81d4fae7dec11d0a76500a0c91e6bf6", "F81D4FAE7DEC11D0A76500A0C91E6BF6"} {
+			for _, opts := range []*testOpts{nil, o3} {
+				expectRun(t, fmt.Sprintf(`out = uuid"%s".string()`, s), opts, canon)
+				expectRun(t, fmt.Sprintf(`out = uuid"%s" == uuid("%s")`, s, canon), opts, true)
+			}
+		}
+		for _, opts := range []*testOpts{nil, o3} {
+			expectRun(t, `out = type_name(uuid"`+canon+`")`, opts, "uuid")
+			expectRun(t, `u := uuid"`+canon+`"; out = f"{u:v}"`, opts, `uuid("`+canon+`")`)
+			expectRun(t, `out = [is_immutable(uuid"`+canon+`"), uuid"00000000-0000-0000-0000-000000000000".is_true()]`, opts, ARR{true, false})
+			expectRun(t, `out = uuid"`+canon+`" < uuid"ffffffff-ffff-ffff-ffff-ffffffffffff"`, opts, true)
+			// the prefix is read by the scanner: the literal works where the name uuid is shadowed
+			expectRun(t, `uuid := 5; out = [uuid, uuid"`+canon+`".string()]`, opts, ARR{5, canon})
+			expectRun(t, `f := func(uuid) { return uuid"`+canon+`".version() + uuid }; out = f(1)`, opts, 2)
+			// a constant in a loop: every evaluation answers the same value
+			expectRun(t, `a := []; for i := 0; i < 3; i++ { a.push_in_place(uuid"`+canon+`") }; out = a[0] == a[2]`, opts, true)
+		}
+		// a bare uuid is still the name
+		expectRun(t, `out = uuid().string()`, nil, "00000000-0000-0000-0000-000000000000")
+		// bad text is a compile error at the literal
+		for _, bad := range []string{" " + canon, canon + " ", "f81d4fae7-dec-11d0-a765-00a0c91e6bf6",
+			"f81d4fae7dec11d0a76500a0c91e6bf", "g81d4fae-7dec-11d0-a765-00a0c91e6bf6", "urn:" + canon, ""} {
+			_, err := kavun.NewScript([]byte("x := 1\ny := uuid\"" + bad + "\"")).Compile()
+			require.Error(t, err, bad)
+			require.True(t, strings.Contains(err.Error(), "Parse Error: illegal uuid literal\n\tat (main):2:6"), "%q: %s", bad, err.Error())
+		}
+	})
+}
+
+// TestUUIDModule pins the uuid module: the RFC 9562 layouts of v1/v4/v6/v7/v8, the per-generator ordering state, and
+// that every random part comes from the generator argument (so a seed reproduces the sequence).
+func TestUUIDModule(t *testing.T) {
+	const pre = `v1, v4, v6, v7, v8, namespace_dns := import("uuid"); rand := import("rand"); `
+	// bits reads the version digit, the variant bits, and the multicast bit of the node (octet 10).
+	const bits = `bits := func(u) { b := u.bytes(); return [int(b[6]) >> 4, int(b[8]) >> 6, int(b[10]) & 1] }; `
+
+	t.Run("module", func(t *testing.T) {
+		expectRun(t, `out = type_name(import("uuid"))`, nil, "module")
+		expectRun(t, `u := import("uuid"); out = [u.namespace_dns.string(), u.namespace_url.string(), u.namespace_oid.string(), u.namespace_x500.string(), u.max_uuid.string()]`, nil,
+			ARR{"6ba7b810-9dad-11d1-80b4-00c04fd430c8", "6ba7b811-9dad-11d1-80b4-00c04fd430c8", "6ba7b812-9dad-11d1-80b4-00c04fd430c8",
+				"6ba7b814-9dad-11d1-80b4-00c04fd430c8", "ffffffff-ffff-ffff-ffff-ffffffffffff"})
+		expectRun(t, `namespace_url, max_uuid := import("uuid"); out = [type_name(namespace_url), max_uuid == uuid(b"\xff" * 16)]`, nil, ARR{"uuid", true})
+		expectError(t, `v7, v9 := import("uuid")`, nil, "module 'uuid' has no member 'v9'")
+		// pure: importable without a grant, at both gates
+		require.True(t, slices.Contains(core.PureModuleNames(), "uuid"))
+		c, err := kavun.NewScript([]byte(`v8, namespace_dns := import("uuid"); out = v8(namespace_dns, "x").version()`), "out").Compile()
+		require.NoError(t, err)
+		require.NoError(t, c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+		v, err := c.Get("out")
+		require.NoError(t, err)
+		require.Equal(t, int64(8), v.Interface())
+	})
+
+	t.Run("v8", func(t *testing.T) {
+		// RFC 9562 Appendix B.2
+		expectRun(t, pre+`out = v8(namespace_dns, "www.example.com").string()`, nil, "5c146b14-3c52-8afd-938a-375d0df1fbf6")
+		expectRun(t, pre+`u := v8(namespace_dns, "www.example.com"); out = [u == v8(namespace_dns, u"www.example.com"), u == v8(namespace_dns, b"www.example.com"), u.version()]`, nil, ARR{true, true, 8})
+		// a runes name hashes as its text's octets, octet escapes included
+		expectRun(t, pre+`out = v8(namespace_dns, u"caf\xe9") == v8(namespace_dns, "caf\xe9") && v8(namespace_dns, "caf\xe9") == v8(namespace_dns, b"caf\xe9")`, nil, true)
+		expectRun(t, pre+`out = [v8(namespace_dns, "a") != v8(namespace_dns, "b"), v8(namespace_dns, "a") != v8(import("uuid").namespace_url, "a"), v8(uuid(), "").version()]`, nil, ARR{true, true, 8})
+		expectRun(t, pre+bits+`out = bits(v8(namespace_dns, "x")).slice(0, 2)`, nil, ARR{8, 2})
+		expectError(t, pre+`v8("x", "y")`, nil, "invalid_argument_type: (uuid.v8) argument first expects type uuid, got string")
+		expectError(t, pre+`v8(namespace_dns, 1)`, nil, "invalid_argument_type: (uuid.v8) argument second expects type string, runes or bytes, got int")
+		expectError(t, pre+`v8(namespace_dns)`, nil, "wrong_num_arguments: (uuid.v8) expected (ns, name), got 1 argument")
+	})
+
+	t.Run("v4", func(t *testing.T) {
+		// the octets of draw_bytes(16), version and variant set over them; the generator advances the same way
+		expectRun(t, pre+`g1 := rand.generator(5); g2 := rand.generator(5)
+u := v4(g1); b := g2.draw_bytes(16)
+b[6] = byte((int(b[6]) & 0x0f) | 0x40); b[8] = byte((int(b[8]) & 0x3f) | 0x80)
+out = [u == uuid(b), u.version(), g1.draw_int() == g2.draw_int()]`, nil, ARR{true, 4, true})
+		expectRun(t, pre+bits+`g := rand.generator(1); out = [bits(v4(g)).slice(0, 2), v4(g) != v4(g)]`, nil, ARR{ARR{4, 2}, true})
+		expectError(t, pre+`v4(1)`, nil, "invalid_argument_type: (uuid.v4) argument first expects type rand.generator, got int")
+		expectError(t, pre+`v4()`, nil, "wrong_num_arguments: (uuid.v4) expected (g), got 0 arguments")
+	})
+
+	t.Run("seeded determinism", func(t *testing.T) {
+		expectRun(t, pre+`seq := func(g) {
+	ts := [t"2026-01-02T03:04:05Z", t"2026-01-02T03:04:05Z", t"2026-01-02T03:04:04.5Z", t"2026-06-01T00:00:00.123456789Z"]
+	out := []
+	for x in ts { out = out + [v1(g, x), v4(g), v6(g, x), v7(g, x)] }
+	return out
+}
+a := seq(rand.generator(7)); b := seq(rand.generator(7)); c := seq(rand.generator(8))
+out = [a == b, a != c, a.len()]`, nil, ARR{true, true, 16})
+	})
+
+	t.Run("v7", func(t *testing.T) {
+		expectRun(t, pre+bits+`g := rand.generator(1); out = bits(v7(g, t"2026-01-02T03:04:05Z")).slice(0, 2)`, nil, ARR{7, 2})
+		// time(u) is t truncated to the millisecond
+		expectRun(t, pre+`out = time(v7(rand.generator(1), t"2026-01-02T03:04:05.678912345Z")) == t"2026-01-02T03:04:05.678Z"`, nil, true)
+		// three calls at one t: strictly increasing, same millisecond
+		expectRun(t, pre+`g := rand.generator(1); x := t"2026-01-02T03:04:05Z"
+a := v7(g, x); b := v7(g, x); c := v7(g, x)
+out = [a < b, b < c, time(c) == x, a.bytes().slice(6, 8) == b"\x70\x00", b.bytes().slice(6, 8) == b"\x70\x01", c.bytes().slice(6, 8) == b"\x70\x02"]`, nil, ARR{true, true, true, true, true, true})
+		// an earlier t after a later one starts fresh at the earlier time
+		expectRun(t, pre+`g := rand.generator(1)
+a := v7(g, t"2026-01-02T03:04:05Z"); b := v7(g, t"2026-01-02T03:04:04Z")
+out = [time(b) == t"2026-01-02T03:04:04Z", b < a, b.bytes().slice(6, 8) == b"\x70\x00"]`, nil, ARR{true, true, true})
+		// a rewind of less than one millisecond starts fresh too: the id sorts below the previous one
+		expectRun(t, pre+`g := rand.generator(1); x := t"2026-01-02T03:04:05Z"
+a := v7(g, x + 500000); b := v7(g, x)
+out = [b < a, time(a) == time(b), a.bytes().slice(6, 8) == b"\x78\x00", b.bytes().slice(6, 8) == b"\x70\x00"]`, nil, ARR{true, true, true, true})
+		// rand_a is the sub-millisecond fraction in 1/4096 ms (§6.2 method 3): 0.5 ms → 2048
+		expectRun(t, pre+`out = v7(rand.generator(1), t"2026-01-02T03:04:05.0005Z").bytes().slice(6, 8) == b"\x78\x00"`, nil, true)
+		expectRun(t, pre+`out = v7(rand.generator(1), t"2026-01-02T03:04:05.0001Z") < v7(rand.generator(2), t"2026-01-02T03:04:05.0009Z")`, nil, true)
+		// a later t within the last emitted tick still moves past it; a later millisecond takes its own time
+		expectRun(t, pre+`g := rand.generator(1); x := t"2026-01-02T03:04:05Z"
+a := v7(g, x); b := v7(g, x); c := v7(g, x + 1000000)
+out = [b < c, time(c) == x + 1000000, c.bytes().slice(6, 8) == b"\x70\x00"]`, nil, ARR{true, true, true})
+		// rand_b is one raw draw: the 8 octets of the next draw_bytes(8), variant set
+		expectRun(t, pre+`g1 := rand.generator(3); g2 := rand.generator(3)
+b := g2.draw_bytes(8); b[0] = byte((int(b[0]) & 0x3f) | 0x80)
+out = v7(g1, t"2026-01-02T03:04:05Z").bytes().slice(8, 16) == b`, nil, true)
+		expectRun(t, pre+`out = time(v7(rand.generator(1), t"1970-01-01T00:00:00.001Z")) == t"1970-01-01T00:00:00.001Z"`, nil, true)
+		// the first call emits ts(t) exactly, even at the epoch; a second call at the same t is still bumped
+		expectRun(t, pre+`g := rand.generator(1); x := t"1970-01-01T00:00:00Z"; a := v7(g, x); b := v7(g, x)
+out = [a.string().slice(0, 18), time(a) == x, b.string().slice(0, 18)]`, nil, ARR{"00000000-0000-7000", true, "00000000-0000-7001"})
+		expectError(t, pre+`v7(rand.generator(1), t"1969-12-31T23:59:59.999Z")`, nil, "invalid_value: (uuid.v7) time 1969-12-31T23:59:59.999Z is before 1970-01-01T00:00:00Z")
+		expectError(t, pre+`v7(rand.generator(1), 300000000000)`, nil, "invalid_value: (uuid.v7) time 11476-08-15T05:20:00Z is past the 48-bit millisecond field")
+		expectError(t, pre+`v7(1, t"2026-01-02T03:04:05Z")`, nil, "invalid_argument_type: (uuid.v7) argument first expects type rand.generator, got int")
+		expectError(t, pre+`v7(rand.generator(1), "bad")`, nil, "invalid_argument_type: (uuid.v7) argument second expects type time")
+		expectError(t, pre+`v7(rand.generator(1))`, nil, "wrong_num_arguments: (uuid.v7) expected (g, t), got 1 argument")
+	})
+
+	t.Run("v1", func(t *testing.T) {
+		expectRun(t, pre+bits+`out = bits(v1(rand.generator(1), t"2026-01-02T03:04:05Z"))`, nil, ARR{1, 2, 1})
+		// time(u) is t truncated to 100 ns
+		expectRun(t, pre+`out = time(v1(rand.generator(1), t"2026-01-02T03:04:05.123456789Z")) == t"2026-01-02T03:04:05.1234567Z"`, nil, true)
+		// node and clock sequence are drawn once per generator and kept
+		expectRun(t, pre+`g := rand.generator(1)
+a := v1(g, t"2026-01-02T03:04:05Z"); b := v1(g, t"2026-03-01T00:00:00Z"); c := v1(g, t"2027-01-01T00:00:00Z")
+out = [a.bytes().slice(8, 16) == b.bytes().slice(8, 16), b.bytes().slice(8, 16) == c.bytes().slice(8, 16), time(b) == t"2026-03-01T00:00:00Z"]`, nil, ARR{true, true, true})
+		// the same t twice: two ids, the second one tick later
+		expectRun(t, pre+`g := rand.generator(1); x := t"2026-01-02T03:04:05Z"
+a := v1(g, x); b := v1(g, x)
+out = [a != b, time(a) == x, time(b) == x + 100, a.bytes().slice(8, 16) == b.bytes().slice(8, 16)]`, nil, ARR{true, true, true, true})
+		// a rewind starts fresh at t and increments the clock sequence; the node stays
+		expectRun(t, pre+`g := rand.generator(1)
+a := v1(g, t"2026-01-02T03:04:05Z"); b := v1(g, t"2026-01-02T03:04:04Z")
+seq := func(u) { o := u.bytes(); return ((int(o[8]) & 0x3f) << 8) | int(o[9]) }
+out = [time(b) == t"2026-01-02T03:04:04Z", seq(b) == (seq(a) + 1) & 0x3fff, a.bytes().slice(10, 16) == b.bytes().slice(10, 16)]`, nil, ARR{true, true, true})
+		// the clock sequence is 14 bits: rewinds walk it to 0x3fff, the next one wraps to 0
+		expectRun(t, pre+`g := rand.generator(1); x := t"2026-01-02T03:04:05Z"
+seq := func(u) { o := u.bytes(); return ((int(o[8]) & 0x3f) << 8) | int(o[9]) }
+u := v1(g, x); n := 0x3fff - seq(u)
+for i := 1; i <= n; i++ { u = v1(g, x - i * 1000) }
+top := seq(u); u = v1(g, x - (n + 1) * 1000)
+out = [n > 0, top, seq(u)]`, nil, ARR{true, 0x3fff, 0})
+		// the epoch and the end of the 60-bit field
+		// the first call emits ts(t) exactly; a second call at the same t is still bumped
+		expectRun(t, pre+`g := rand.generator(1); x := t"1582-10-15T00:00:00Z"; a := v1(g, x); b := v1(g, x)
+out = [a.string().slice(0, 18), time(a) == x, b.string().slice(0, 18), time(b) == x + 100]`, nil, ARR{"00000000-0000-1000", true, "00000001-0000-1000", true})
+		expectRun(t, pre+`out = v1(rand.generator(1), time(103072857660) + 684697500).string().slice(0, 18)`, nil, "ffffffff-ffff-1fff")
+		expectError(t, pre+`g := rand.generator(1); x := time(103072857660) + 684697500; v1(g, x); v1(g, x)`, nil,
+			"invalid_value: (uuid.v1) time 5236-03-31T21:21:00.6846975Z leaves no later timestamp in the 60-bit field")
+		expectError(t, pre+`v1(rand.generator(1), time(103072857660) + 684697600)`, nil, "invalid_value: (uuid.v1) time 5236-03-31T21:21:00.6846976Z is past the 60-bit timestamp field")
+		expectError(t, pre+`v1(rand.generator(1), t"1582-10-14T23:59:59Z")`, nil, "invalid_value: (uuid.v1) time 1582-10-14T23:59:59Z is before 1582-10-15T00:00:00Z")
+		expectError(t, pre+`v1("g", t"2026-01-02T03:04:05Z")`, nil, "invalid_argument_type: (uuid.v1) argument first expects type rand.generator, got string")
+		expectError(t, pre+`v1(rand.generator(1), [])`, nil, "invalid_argument_type: (uuid.v1) argument second expects type time")
+	})
+
+	t.Run("v6", func(t *testing.T) {
+		expectRun(t, pre+bits+`out = bits(v6(rand.generator(1), t"2026-01-02T03:04:05Z"))`, nil, ARR{6, 2, 1})
+		expectRun(t, pre+`out = time(v6(rand.generator(1), t"2026-01-02T03:04:05.123456789Z")) == t"2026-01-02T03:04:05.1234567Z"`, nil, true)
+		// v1's timestamp, most significant bits first: the ids sort by time across calls
+		expectRun(t, pre+`g := rand.generator(1)
+a := v6(g, t"2026-01-02T03:04:05Z"); b := v6(g, t"2026-01-02T03:04:05.0000001Z"); c := v6(g, t"2030-01-01T00:00:00Z")
+out = [a < b, b < c, [c, a, b].sort() == [a, b, c]]`, nil, ARR{true, true, true})
+		// node and clock sequence are drawn on every call
+		expectRun(t, pre+`g := rand.generator(1); x := t"2026-01-02T03:04:05Z"
+a := v6(g, x); b := v6(g, x)
+out = [a != b, a.bytes().slice(0, 8) == b.bytes().slice(0, 8), a.bytes().slice(8, 10) != b.bytes().slice(8, 10), a.bytes().slice(10, 16) != b.bytes().slice(10, 16), int(b.bytes()[10]) & 1]`, nil, ARR{true, true, true, true, 1})
+		// v6 and v1 of one t carry the same timestamp
+		expectRun(t, pre+`x := t"2026-01-02T03:04:05.1234567Z"; out = time(v6(rand.generator(1), x)) == time(v1(rand.generator(1), x))`, nil, true)
+		expectError(t, pre+`v6(rand.generator(1), t"1582-10-14T23:59:59Z")`, nil, "invalid_value: (uuid.v6) time 1582-10-14T23:59:59Z is before 1582-10-15T00:00:00Z")
+		expectError(t, pre+`v6(rand.generator(1), 110000000000)`, nil, "invalid_value: (uuid.v6) time 5455-10-06T03:33:20Z is past the 60-bit timestamp field")
+		expectError(t, pre+`v6(undefined, t"2026-01-02T03:04:05Z")`, nil, "invalid_argument_type: (uuid.v6) argument first expects type rand.generator, got undefined")
+	})
+
+	t.Run("t is a time parameter", func(t *testing.T) {
+		// every form core.TimeArg reads answers the uuid of the equivalent time, on an identically seeded generator
+		expectRun(t, pre+`x := t"2026-01-02T03:04:05Z"
+same := func(f, a, b) { return f(rand.generator(9), a) == f(rand.generator(9), b) }
+out = []
+for f in [v1, v6, v7] {
+	out = out + [[same(f, x.int(), x), same(f, 1767323045.5, x + 500000000), same(f, decimal("1767323045.123456789"), x + 123456789),
+		same(f, d"2026-01-02", t"2026-01-02T00:00:00Z"), same(f, "2026-01-02T03:04:05.25Z", x + 250000000),
+		same(f, u"2026-01-02T03:04:05Z", x), same(f, x.int(), x + 1000000000)]]
+}`, nil, ARR{ARR{true, true, true, true, true, true, false}, ARR{true, true, true, true, true, true, false}, ARR{true, true, true, true, true, true, false}})
+		for _, f := range []string{"v1", "v6", "v7"} {
+			expectError(t, pre+f+`(rand.generator(1), true)`, nil, "invalid_argument_type: (uuid."+f+") argument second expects type time")
+			expectError(t, pre+f+`(rand.generator(1), b"2026-01-02T03:04:05Z")`, nil, "invalid_argument_type: (uuid."+f+") argument second expects type time")
+		}
+	})
+
+	t.Run("copy continues the sequence", func(t *testing.T) {
+		expectRun(t, pre+`g := rand.generator(3); x := t"2026-01-02T03:04:05Z"
+v7(g, x); v1(g, x); v1(g, x - 1000)
+c := g.copy()
+out = [v7(g, x) == v7(c, x), v1(g, x) == v1(c, x), v4(g) == v4(c), v6(g, x) == v6(c, x), v7(g, x) == v7(c, x)]`, nil, ARR{true, true, true, true, true})
+		// the copy's state is its own afterwards
+		expectRun(t, pre+`g := rand.generator(3); x := t"2026-01-02T03:04:05Z"
+v7(g, x); c := g.copy(); v7(g, x); v7(g, x)
+out = c.draw_int() != g.draw_int() && v7(c, x).bytes().slice(6, 8) == b"\x70\x01"`, nil, true)
+	})
+}
+
+// TestUUIDOsDefaults pins os.uuid_v4 and os.uuid_v7: the CSPRNG defaults, impure, behind the os grant.
+func TestUUIDOsDefaults(t *testing.T) {
+	// bits reads the version digit and the variant bits.
+	const pre = `uuid_v4, uuid_v7 := import("os"); bits := func(u) { b := u.bytes(); return [int(b[6]) >> 4, int(b[8]) >> 6] }; `
+
+	t.Run("v4", func(t *testing.T) {
+		expectRun(t, pre+`out = [type_name(uuid_v4()), uuid_v4().version(), bits(uuid_v4())]`, nil, ARR{"uuid", 4, ARR{4, 2}})
+		expectRun(t, pre+`seen := dict(); for i := 0; i < 1000; i++ { seen[uuid_v4().string()] = true }; out = seen.len()`, nil, 1000)
+		expectError(t, pre+`uuid_v4(1)`, nil, "wrong_num_arguments: (os.uuid_v4) expected (), got 1 argument")
+	})
+
+	t.Run("v7", func(t *testing.T) {
+		expectRun(t, pre+`out = [type_name(uuid_v7()), uuid_v7().version(), bits(uuid_v7())]`, nil, ARR{"uuid", 7, ARR{7, 2}})
+		// strictly increasing across a burst, process-wide
+		expectRun(t, pre+`prev := uuid_v7(); ok := true
+for i := 0; i < 1000; i++ { u := uuid_v7(); if !(prev < u) { ok = false }; prev = u }
+out = ok`, nil, true)
+		// the timestamp is now, to the millisecond
+		expectRun(t, pre+`now := import("clock").now(); d := time(uuid_v7()) - now; out = d > -1000000000 && d < 1000000000`, nil, true)
+		expectError(t, pre+`uuid_v7(1)`, nil, "wrong_num_arguments: (os.uuid_v7) expected (), got 1 argument")
+	})
+
+	t.Run("impure", func(t *testing.T) {
+		require.False(t, slices.Contains(core.PureModuleNames(), "os"))
+		// a world module: refused without the grant, at the compiler and at the VM
+		_, err := kavun.NewScript([]byte(`uuid_v4 := import("os").uuid_v4; out = uuid_v4()`), "out").Compile()
+		require.Error(t, err)
+		require.True(t, strings.Contains(err.Error(), "module 'os' is not allowed to import"), err.Error())
+		s := kavun.NewScript([]byte(`uuid_v7 := import("os").uuid_v7; out = uuid_v7()`), "out")
+		s.SetAllowedModules("os")
+		c, err := s.Compile()
+		require.NoError(t, err)
+		err = c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize))
+		var re *kavun.RuntimeError
+		require.True(t, errors.As(err, &re), "got %T: %v", err, err)
+		require.Equal(t, "module_not_allowed", re.Kind)
+		// never folded: two evaluations of the same call differ at every optimization level
+		expectRun(t, `out = import("os").uuid_v4() != import("os").uuid_v4()`, Opts().Optimize(compiler.O3()), true)
+	})
+}
+
 // TestFin pins the fin module (the fin128 binding). The expected values are fin128's own answers for the same
 // calls (fin128 checks them against exact rational oracles); the binding must reproduce them digit for digit.
 func TestFin(t *testing.T) {
@@ -4414,8 +4857,29 @@ func TestUnpack(t *testing.T) {
 	expectError(t, `a, b = 1, 2, 3`, nil, "assignment mismatch: 2 name(s) on the left, 3 value(s) on the right")
 	expectError(t, `a = 1, 2`, nil, "assignment mismatch: 1 name(s) on the left, 2 value(s) on the right")
 
+	// module unpack: keyed by name, each read as m.name - functions and constants; '_' performs no lookup
+	expectRun(t, `cbrt, pi, e := import("math"); out = [cbrt(8.0), pi, e]`, nil, ARR{2.0, math.Pi, math.E})
+	expectRun(t, `m := import("math"); hypot, _, pi := m; out = [hypot(3, 4), pi]`, nil, ARR{5.0, math.Pi})
+	expectRun(t, `_, pi := import("math"); out = pi`, nil, math.Pi)
+	expectRun(t, `pi := 0; cbrt := 0; cbrt, pi = import("math"); out = [cbrt(27.0), pi]`, nil, ARR{3.0, math.Pi})
+	expectRun(t, `out = func() { cbrt, pi := import("math"); return [cbrt(8.0), pi] }()`, nil, ARR{2.0, math.Pi})
+	expectRun(t, `format, pi := import("math"); out = [format(), pi]`, nil, ARR{`import("math")`, math.Pi}) // a universal member, as m.format
+	expectRun(t, `f := import("math").cbrt; out = f(8.0)`, nil, 2.0)                                        // the one-name form
+	expectRun(t, `cbrt, pi := import("math"); out = [cbrt(8.0), pi]`, Opts().Optimize(compiler.O3()), ARR{2.0, math.Pi})
+	expectError(t, `cbrt, nope := import("math")`, Opts().Optimize(compiler.O3()), "module 'math' has no member 'nope'")
+	// a miss raises - on import("<builtin module>") a compile error, the names being known then
+	expectError(t, `cbrt, nope := import("math")`, nil, "Compile Error: module 'math' has no member 'nope'\n\tat test:1:7")
+	expectError(t, `_, len := import("math")`, nil, "Compile Error: module 'math' has no member 'len'")
+	// ... on any other module value a raise of m.name's kind, catchable
+	expectError(t, `m := import("math"); cbrt, nope := m`, nil, "invalid_selector: module 'math' has no member 'nope'")
+	expectRun(t, `m := import("math"); out = func() r { defer func() { r = recover().kind() }(); a, nope := m }()`, nil, "invalid_selector")
+	expectRun(t, `m := import("math"); out = func() r { defer func() { r = recover().kind() }(); r = m.nope }()`, nil, "invalid_selector")
+	// a script module answers what it exports - a dict unpacks as a dict (a missing key is undefined)
+	expectRun(t, `a, b := import("mod"); out = [a, b]`, Opts().Module("mod", `export {a: 1}`), ARR{1, core.Undefined})
+	expectError(t, `a, b := import("mod")`, Opts().Module("mod", `export 5`), "cannot destructure value of type int")
+
 	// non-collection RHS is a runtime error
-	expectError(t, `a, b := 5`, nil, "cannot destructure value of type int")
+	expectError(t, `a, b := 5`, nil, "invalid_unpack_type: cannot destructure value of type int, expected array, dict, record, or module")
 	expectError(t, `a, b := "hi"`, nil, "cannot destructure value of type string")
 
 	// works for locals/closures too, not just globals
@@ -13419,6 +13883,8 @@ rand := import("rand")
 out = [undefined, true, false, byte(0), b'A', b'\xff', '\x00', '8', 'є', '\udce9', 0, 5, -1, 300, 1.5, 0.0,
 	float("nan"), float("inf"), 0d, 1.5d, t"2024-01-02T03:04:05Z", time(), d"2024-01-02", date(), error(1), error("x"),
 	"", "12", "abc", "true", "1.5", "2024-01-02", "2024-01-02T03:04:05Z", u"", u"12", u"2024-01-02",
+	"f81d4fae-7dec-11d0-a765-00a0c91e6bf6", u"{F81D4FAE-7DEC-11D0-A765-00A0C91E6BF6}", uuid(), uuid("c232ab00-9414-11ec-b3c8-9f6bdeced846"),
+	uuid("919108f7-52d1-4320-9bac-f847db4148a8"), b"0123456789abcdef",
 	bytes(), bytes("ab"), b"\xff", [], [1, 2], [["a", 1]], [b'A'], freeze([1, [2]]), dict(), dict({a: 1}),
 	dict({year: 2024, month: 1, day: 2}), {}, {a: 1}, {year: 2024, month: 1, day: 2}, range(0, 3), range(0, 0),
 	range(0, 300), len, func(x) { return x }, "a".upper,
@@ -13456,7 +13922,7 @@ out = [undefined, true, false, byte(0), b'A', b'\xff', '\x00', '8', 'є', '\udce
 	exceptCells := map[cell]string{}
 
 	conversions := []string{"bool", "int", "float", "decimal", "byte", "rune", "string", "runes", "bytes", "array",
-		"dict", "record", "time", "date"}
+		"dict", "record", "time", "date", "uuid"}
 	free := map[string]*core.BuiltinFunction{}
 	for _, f := range core.BuiltinFunctions {
 		if f != nil && f.Module == "" && slices.Contains(conversions, f.Name) {
@@ -13624,7 +14090,7 @@ func walkCallables(t *testing.T) []callableEntry {
 	src := `
 fin := import("fin")
 out = [undefined, true, byte(1), 'a', 1, 1.5, decimal("1.5"), time("2026-01-02T03:04:05Z"), d"2026-01-02", error("x"),
-	"ab", runes("ab"), bytes("ab"), [1, 2], range(0, 3), dict({a: 1}),
+	"ab", runes("ab"), bytes("ab"), [1, 2], range(0, 3), dict({a: 1}), uuid("c232ab00-9414-11ec-b3c8-9f6bdeced846"),
 	fin.year_fraction(31, 365), fin.tiered_rates("0:0.005, 1000:0.007"),
 	fin.tiered_charges([{from: 0, rate: 0.01d, fixed: 2}], 0, 0), fin.dated_rates("2026-01-01:0.04, 2026-07-01:0.02"),
 	fin.dated_charges("2024-01-01:25.00, 2025-01-01:30.00"), len, func(x) { return x }, "a".upper,

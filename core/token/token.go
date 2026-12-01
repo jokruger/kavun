@@ -90,6 +90,7 @@ var spellings = [...]string{
 	tokens.RawString:   "RAWSTRING",
 	tokens.FString:     "FSTRING",
 	tokens.DateString:  "DATESTRING",
+	tokens.UUIDString:  "UUIDSTRING",
 	literalEnd:         "",
 
 	keywordBeg:       "",

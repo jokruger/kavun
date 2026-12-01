@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"uuid"
 
 	"github.com/jokruger/dec128"
 	"github.com/jokruger/fin128/civil"
@@ -453,6 +454,33 @@ func TestObject_Value(t *testing.T) {
 	dv, err := kavun.ValueOf(jan31) // a host hands fin128's civil.Date straight in
 	require.NoError(t, err)
 	require.Equal(t, true, dv.Equal(v))
+
+	// uuid: a heap scalar over the standard library's uuid.UUID; the binary form is the 16 octets
+	gu := uuid.MustParse("f81d4fae-7dec-11d0-a765-00a0c91e6bf6")
+	v = core.UUIDValue(gu)
+	require.True(t, v.Type == value.UUID)
+	require.True(t, v.Immutable)
+	require.False(t, v.IsPrimitive())
+	require.Equal(t, "f81d4fae-7dec-11d0-a765-00a0c91e6bf6", v.Interface().(uuid.UUID).String())
+	bs, err = v.EncodeBinary()
+	require.NoError(t, err)
+	require.Equal(t, 2+16, len(bs))
+	require.True(t, slices.Equal(gu[:], bs[2:]))
+	err = x.DecodeBinary(bs)
+	require.NoError(t, err)
+	require.True(t, x.Type == value.UUID)
+	require.Equal(t, true, v.Equal(x))
+	require.Error(t, x.DecodeBinary(append(append([]byte{}, bs...), 0))) // 17 octets
+	require.Error(t, x.DecodeBinary(bs[:len(bs)-1]))                     // 15 octets
+	js, err := v.EncodeJSON()
+	require.NoError(t, err)
+	require.Equal(t, `"f81d4fae-7dec-11d0-a765-00a0c91e6bf6"`, string(js))
+	uv, err := kavun.ValueOf(gu) // a host hands the standard library's uuid.UUID straight in
+	require.NoError(t, err)
+	require.True(t, uv.Type == value.UUID)
+	require.Equal(t, true, uv.Equal(v))
+	gu[0] = 0 // the value holds its own copy
+	require.Equal(t, true, uv.Equal(v))
 
 	// fin.year_fraction: 4 × int32, and decoding re-checks the invariant
 	v = fin.NewYearFractionValue(daycount.Fraction{N1: 184, D1: 365, N2: 182, D2: 366})

@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"uuid"
 
 	"github.com/jokruger/dec128"
 	"github.com/jokruger/kavun/ast"
@@ -600,6 +601,9 @@ func (p *Parser) parseOperand() ast.Expression {
 	case tokens.DateString:
 		return p.parseDateLit()
 
+	case tokens.UUIDString:
+		return p.parseUUIDLit()
+
 	case tokens.RawString:
 		// Strip surrounding quotes and only unescape \"
 		raw := p.tokenLit[1 : len(p.tokenLit)-1]
@@ -801,6 +805,28 @@ func (p *Parser) parseDateLit() ast.Expression {
 	return &expression.Invalid{From: pos, To: p.pos}
 }
 
+// parseUUIDLit reads uuid"…" in the spellings uuid(string) reads: canonical, {…}, urn:uuid:…, 32 hex digits.
+func (p *Parser) parseUUIDLit() ast.Expression {
+	v, err := strconv.Unquote(p.tokenLit)
+	if err == nil {
+		parsed, perr := uuid.Parse(v)
+		if perr == nil {
+			x := &scalar.UUID{
+				Value:    parsed,
+				ValuePos: p.pos,
+				Literal:  p.tokenLit,
+			}
+			p.next()
+			return x
+		}
+	}
+
+	pos := p.pos
+	p.error(pos, "illegal uuid literal")
+	p.next()
+	return &expression.Invalid{From: pos, To: p.pos}
+}
+
 func (p *Parser) parseFuncLit() ast.Expression {
 	if p.trace {
 		defer untracep(tracep(p, "expression.Function"))
@@ -956,7 +982,7 @@ func (p *Parser) parseStmt() (stmt ast.Statement) {
 	case // simple statements
 		tokens.Func, tokens.Ident, tokens.Int,
 		tokens.Float, tokens.Decimal, tokens.Char, tokens.ByteChar, tokens.String, tokens.RunesString, tokens.BytesString,
-		tokens.TimeString, tokens.DateString, tokens.RawString, tokens.FString, tokens.True, tokens.False,
+		tokens.TimeString, tokens.DateString, tokens.UUIDString, tokens.RawString, tokens.FString, tokens.True, tokens.False,
 		tokens.Undefined, tokens.Import, tokens.Var, tokens.LParen, tokens.LBrace,
 		tokens.LBrack, tokens.Add, tokens.Sub, tokens.Mul, tokens.And, tokens.Xor,
 		tokens.Not:

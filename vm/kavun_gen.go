@@ -62,6 +62,8 @@ func init() {
 		52: core.NewBuiltinFunction("require", "(cond, payload)", builtinRequire, false),
 		53: core.NewBuiltinFunction("date", "([x]) | (text, layout)", builtinDate, true),
 		54: core.NewBuiltinFunction("is_date", "(x)", builtinIsDate, true),
+		55: core.NewBuiltinFunction("uuid", "([x])", builtinUUID, true),
+		56: core.NewBuiltinFunction("is_uuid", "(x)", builtinIsUUID, true),
 	}
 
 	for i, fn := range fns {

@@ -368,6 +368,7 @@ bytes("abcd").keep("bd".contains)                         // => bytes([98, 100])
 - [`trim_start_in_place(...set) -> bytes`](#trim_start_in_place)
 - [`unique() -> bytes`](#unique)
 - [`unique_in_place() -> bytes`](#unique_in_place)
+- [`uuid([default]) -> uuid`](#uuid)
 
 <a id="all"></a>
 ### `all(...x) -> bool`
@@ -1028,3 +1029,18 @@ bytes("aabbaa").unique()        // => bytes([97, 98])
 ### `unique_in_place() -> bytes`
 
 In-place twin of `unique`.
+
+<a id="uuid"></a>
+### `uuid([default]) -> uuid`
+
+Read exactly 16 octets as a `uuid`, in network order; any other length raises `conversion` unless a default is given.
+
+The octets are the uuid itself, never its text — text held in bytes converts through `string` first:
+
+```go
+(b"\x00" * 16).uuid()                               // => uuid("00000000-0000-0000-0000-000000000000")
+(b"\x00" * 15).uuid()                               // Error: conversion
+bytes("f81d4fae7dec11d0a76500a0c91e6bf6").uuid()     // Error: conversion — 32 octets of text
+bytes("f81d4fae7dec11d0a76500a0c91e6bf6").string().uuid()   // => uuid("f81d4fae-7dec-11d0-a765-00a0c91e6bf6")
+(b"\x00" * 15).uuid(undefined)                      // => undefined
+```

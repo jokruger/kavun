@@ -51,11 +51,8 @@
   instance-relative, values would carry or imply their instance, bytecode would bind to one); the benefits are
   isolation per configuration and testability of registrations without global reset.
 
-- refactor NewBuiltinFunction similar to NewMember/NewPureMember with Fixed/Variadic argument
-
 - enums, need a way to define enums - builtin, as well as in script, ctors from string and from identifier (compiler level), rounding strategies became enums, etc
 
-- uuid type
 - use json/v2
 - try use new simd package
 
@@ -279,8 +276,6 @@
   - `url` (pure): parse, escape/unescape, query encode/decode; Go `net/url`. Likely owns a `url.url` type.
   - `hash` (pure): sha256/sha512/hmac/crc32 over `bytes`; no MD5/SHA-1 ever. The first module whose point is a
     security guarantee — review which algorithms are exposed before shipping.
-  - `uuid`: TODO's "uuid type" above needs a constructor home; v4 needs entropy (world) — either a world module
-    or a pure constructor seeded from `os.urandom(16)`; decide with the type.
   - `http` / `log`: world-access and host-shaped (an embedder usually wants to supply the client/logger), so more
     likely host-registered modules than builtin ones; defer until an embedder asks.
 

@@ -270,6 +270,15 @@ func TestModuleGrant(t *testing.T) {
 	_, err = compileWith(`out = import("os")`, nil)
 	require.Error(t, err)
 	require.True(t, strings.Contains(err.Error(), "module 'os' is not allowed to import"), err.Error())
+	// destructuring imports: the import is what is granted, refused before any name is checked
+	for _, src := range []string{`args, exit := import("os")`, `args, nope := import("os")`} {
+		_, err = compileWith(src, nil)
+		require.Error(t, err)
+		require.True(t, strings.Contains(err.Error(), "module 'os' is not allowed to import"), err.Error())
+	}
+	c, err = compileWith(`args, exit := import("os")`, func(s *kavun.Script) { s.SetAllowedModules("os") })
+	require.NoError(t, err)
+	requireKind(runIn(c, newVM()), "module_not_allowed")
 
 	// a compile-time grant alone is not enough: the VM refuses the bytecode before running any of it
 	c, err = compileWith(`out = import("os")`, func(s *kavun.Script) { s.SetAllowedModules("os") })
@@ -375,6 +384,29 @@ func TestCompiledEncode(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 0, len(d.GetAll()))
 	require.NoError(t, d.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+}
+
+// The uuid static pool survives an Encode/DecodeCompiled round trip, the folded constant as the literal.
+func TestCompiledEncodeUUID(t *testing.T) {
+	const canon = "f81d4fae-7dec-11d0-a765-00a0c91e6bf6"
+	src := `a := uuid"` + canon + `"; b := uuid("FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF"); out = [a.string(), b.string(), a < b]`
+	for _, level := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O3()} {
+		s := kavun.NewScript([]byte(src), "out")
+		s.SetOptimizationConfig(level)
+		c, err := s.Compile()
+		require.NoError(t, err)
+		var buf bytes.Buffer
+		require.NoError(t, c.Encode(&buf, nil))
+		d, err := kavun.DecodeCompiled(&buf, nil)
+		require.NoError(t, err)
+		require.NoError(t, d.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+		got, ok := d.MustGet("out").AsArray()
+		require.True(t, ok)
+		require.Equal(t, 3, len(got))
+		require.Equal(t, core.NewStringValue(canon), got[0])
+		require.Equal(t, core.NewStringValue("ffffffff-ffff-ffff-ffff-ffffffffffff"), got[1])
+		require.Equal(t, core.True, got[2])
+	}
 }
 
 // The bytecode carries each function's descriptor: after an Encode/DecodeCompiled round trip, the script and

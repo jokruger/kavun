@@ -32,6 +32,8 @@ func init() {
 	m.Fn(members.GetPageSize, 19, "()", osGetpagesize)
 	m.Fn(members.RandGenerator, 20, "()", osRandGenerator)
 	m.Fn(members.HasEnv, 21, "(key)", osHasEnv)
+	m.Fn(members.UuidV4, 22, "()", osUUIDV4)
+	m.Fn(members.UuidV7, 23, "()", osUUIDV7)
 	m.Const(members.Arch, constArch)
 	m.Const(members.DevNull, constDevNull)
 	m.Const(members.PathListSeparator, constPathListSeparator)

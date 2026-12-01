@@ -162,6 +162,7 @@ runtime type — no coercion, and no "is-a" relationship between related types (
 - [`is_time(x) -> bool`](#is_time)
 - [`is_true(x) -> bool`](#is_true)
 - [`is_undefined(x) -> bool`](#is_undefined)
+- [`is_uuid(x) -> bool`](#is_uuid)
 - [`is_view(x) -> bool`](#is_view)
 - [`len(x) -> int`](#len)
 - [`max(first, ...rest) -> value`](#max)
@@ -179,6 +180,7 @@ runtime type — no coercion, and no "is-a" relationship between related types (
 - [`string([x[, count]]) -> string`](#string)
 - [`time([x]) -> time` / `time(text, layout) -> time`](#time)
 - [`type_name(x) -> string`](#type_name)
+- [`uuid([x]) -> uuid`](#uuid)
 
 <a id="array"></a>
 ### `array([x[, count]]) -> array`
@@ -475,6 +477,11 @@ is_true(x)                                   // truthiness (the free spelling of
 
 Report whether `x` is `undefined`.
 
+<a id="is_uuid"></a>
+### `is_uuid(x) -> bool`
+
+Report whether `x` is exactly a `uuid`, with no coercion.
+
 <a id="is_view"></a>
 ### `is_view(x) -> bool`
 
@@ -661,4 +668,19 @@ Answer the runtime type name of `x` (`"function"` for every callable).
 
 ```go
 type_name({})      // => "record"
+```
+
+<a id="uuid"></a>
+### `uuid([x]) -> uuid`
+
+Convert `x` to a `uuid`; with no argument, the Nil uuid.
+
+Text (`string`, `runes`) is parsed in the four spellings of [uuid](types/uuid.md#construction); `bytes` must be
+exactly the 16 raw octets. Anything else raises.
+
+```go
+uuid("F81D4FAE-7DEC-11D0-A765-00A0C91E6BF6")   // => uuid("f81d4fae-7dec-11d0-a765-00a0c91e6bf6")
+uuid()                                         // => uuid("00000000-0000-0000-0000-000000000000")
+uuid("bad")                                    // Error: conversion
+uuid(1)                                        // Error: conversion
 ```

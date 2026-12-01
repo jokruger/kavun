@@ -98,7 +98,7 @@ func analyzeOp(ci bc.Instruction) stackEffect {
 		e.net = 1
 
 	// 0 input, 1 output
-	case opcodes.LoadStaticDecimal, opcodes.LoadStaticString, opcodes.LoadStaticRunes, opcodes.LoadStaticBytes, opcodes.LoadStaticTime, opcodes.LoadStaticFormatSpec, opcodes.LoadStaticCompiledFunction, opcodes.LoadStaticPrimitive, opcodes.LoadStaticRange:
+	case opcodes.LoadStaticDecimal, opcodes.LoadStaticString, opcodes.LoadStaticRunes, opcodes.LoadStaticBytes, opcodes.LoadStaticTime, opcodes.LoadStaticFormatSpec, opcodes.LoadStaticCompiledFunction, opcodes.LoadStaticPrimitive, opcodes.LoadStaticRange, opcodes.LoadStaticUUID:
 		e.net = 1
 
 	// 0 input, 1 output

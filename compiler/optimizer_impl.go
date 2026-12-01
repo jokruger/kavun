@@ -389,6 +389,10 @@ func safeValueToLiteral(v core.Value, pos core.Pos) (ast.Expression, bool) {
 			return &scalar.Date{Value: d, ValuePos: pos, Literal: `"` + d.String() + `"`}, true
 		}
 
+	case value.UUID:
+		u := core.UUIDOf(v)
+		return &scalar.UUID{Value: u, ValuePos: pos, Literal: strconv.Quote(u.String())}, true
+
 	case value.IntRange:
 		if r, ok := v.AsIntRange(); ok {
 			return &scalar.Range{Value: r, ValuePos: pos}, true

@@ -39,6 +39,19 @@ func ModuleByType(t uint8) *ModuleDef {
 	return moduleDefs[t]
 }
 
+// HasMember reports whether m.name answers a value on the module — one of its functions or constants, or a
+// universal member read as a bound member — exactly the hits of the module's property access. The compiler uses it
+// to check the names a destructuring of import("<module>") reads.
+func (d *ModuleDef) HasMember(name string) bool {
+	id := member.Lookup(name)
+	if id == member.Unknown {
+		return false
+	}
+	t := &ValueTypes[d.Type]
+	return (int(id) < len(t.Properties) && t.Properties[id].Get != nil) ||
+		(int(id) < len(t.Methods) && t.Methods[id].Fn != nil)
+}
+
 // ModuleNames answers every registered module name, sorted.
 func ModuleNames() []string {
 	names := make([]string, 0, len(moduleByName))

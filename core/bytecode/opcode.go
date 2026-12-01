@@ -102,4 +102,5 @@ var opInfo = [...]OpDescr{
 	opcodes.LoadStaticRange:            {"LOAD_STATIC_RANGE", OpFallThrough},
 	opcodes.LoadStaticCompiledFunction: {"LOAD_STATIC_COMPILED_FUNCTION", OpFallThrough},
 	opcodes.LoadStaticPrimitive:        {"LOAD_STATIC_PRIMITIVE", OpFallThrough},
+	opcodes.LoadStaticUUID:             {"LOAD_STATIC_UUID", OpFallThrough},
 }

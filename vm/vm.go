@@ -741,8 +741,25 @@ func (v *VM) run() {
 				}
 
 			default:
-				v.err = errs.NewInvalidUnpackTypeError(rhs.TypeName())
-				return
+				if core.ModuleByType(rhs.Type) == nil {
+					v.err = errs.NewInvalidUnpackTypeError(rhs.TypeName())
+					return
+				}
+				// a module: keyed by name, each read exactly as m.name (a miss raises, as m.name does)
+				for i := n - 1; i >= 0; i-- {
+					if names[i] == "" {
+						v.stack[v.sp] = core.Undefined
+						v.sp++
+						continue
+					}
+					r, err := rhs.AccessNamedProperty(v, names[i])
+					if err != nil {
+						v.err = err
+						return
+					}
+					v.stack[v.sp] = r
+					v.sp++
+				}
 			}
 
 		case opcodes.Immutable:
@@ -1449,6 +1466,10 @@ func (v *VM) run() {
 
 		case opcodes.LoadStaticPrimitive:
 			v.stack[v.sp] = v.static.Primitives[v.curInsts[v.ip].Op3].Value()
+			v.sp++
+
+		case opcodes.LoadStaticUUID:
+			v.stack[v.sp] = core.NewStaticUUIDValue(&v.static.UUIDs[v.curInsts[v.ip].Op3])
 			v.sp++
 
 		default:

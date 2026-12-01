@@ -384,6 +384,7 @@ choose the form, reorder, fix or drop arguments:
 - [`trim_start(...set) -> string`](#trim_start)
 - [`unique() -> string`](#unique)
 - [`upper() -> string`](#upper)
+- [`uuid([default]) -> uuid`](#uuid)
 
 <a id="all"></a>
 ### `all(...x) -> bool`
@@ -1130,3 +1131,17 @@ Drop repeats, keeping each element at its first occurrence.
 ### `upper() -> string`
 
 Map every symbol to uppercase; see [`lower`](#lower).
+
+<a id="uuid"></a>
+### `uuid([default]) -> uuid`
+
+Parse the text as a `uuid`, as `uuid(text)` reads it; bad text raises `conversion` unless a default is given.
+
+Four spellings are read — canonical `8-4-4-4-12`, braces `{…}`, `urn:uuid:…`, 32 bare hex digits — with hex
+digits in any case and nothing around them; see [uuid](uuid.md#construction).
+
+```go
+"F81D4FAE-7DEC-11D0-A765-00A0C91E6BF6".uuid()   // => uuid("f81d4fae-7dec-11d0-a765-00a0c91e6bf6")
+" f81d4fae-7dec-11d0-a765-00a0c91e6bf6".uuid()  // Error: conversion — no whitespace
+"nope".uuid(uuid())                             // => uuid("00000000-0000-0000-0000-000000000000") — the default
+```

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+	"uuid"
 
 	"github.com/jokruger/dec128"
 	"github.com/jokruger/fin128/civil"
@@ -80,6 +81,7 @@ type Static struct {
 	CompiledFunctions []CompiledFunction
 	NameLists         [][]string
 	Ranges            []IntRange
+	UUIDs             []uuid.UUID
 }
 
 // BuildStringLens populates StringLens with the rune count of each static string. It must run at every point a

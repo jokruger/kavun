@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"time"
+	"uuid"
 
 	"github.com/jokruger/dec128"
 	"github.com/jokruger/fin128/civil"
@@ -69,6 +70,9 @@ func ValueOf(v any) (core.Value, error) {
 
 	case civil.Date:
 		return core.DateValue(v), nil
+
+	case uuid.UUID:
+		return core.UUIDValue(v), nil
 
 	case error:
 		return core.NewErrorValue(core.NewStringValue(v.Error()), core.KindUser, errs.CategoryUser, false), nil

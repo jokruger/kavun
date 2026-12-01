@@ -40,7 +40,8 @@ const (
 	Range     = 118
 	ParseTime = 119
 	ParseDate = 120
-	// 121…144 reserved
+	Uuid      = 121
+	// 122…144 reserved
 
 	// collections — size, search, callbacks (array, bytes, runes, string, range, dict)
 	Len      = 145
@@ -580,6 +581,19 @@ const (
 	SetPath        = 962
 	// 963…976 reserved
 
-	// free
-	// 977…1000 reserved
+	// uuid
+	Version       = 977
+	V1            = 978
+	V4            = 979
+	V6            = 980
+	V7            = 981
+	V8            = 982
+	NamespaceDns  = 983
+	NamespaceUrl  = 984
+	NamespaceOid  = 985
+	NamespaceX500 = 986
+	MaxUuid       = 987
+	UuidV4        = 988
+	UuidV7        = 989
+	// 990…1000 reserved
 )

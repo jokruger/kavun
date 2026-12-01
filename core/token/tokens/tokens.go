@@ -74,7 +74,8 @@ const (
 	RawString   = 143 // r"..."
 	FString     = 144 // f"..."
 	DateString  = 145 // d"..."
-	// 146..152 are reserved for future literal types
+	UUIDString  = 146 // uuid"..."
+	// 147..152 are reserved for future literal types
 	// 153: Literals block end
 
 	// 154: Keywords block start

@@ -39,6 +39,8 @@ os.platform              // "linux", "darwin", …
 - [`rand_generator() -> rand.generator`](#rand_generator)
 - [`set_env(key, value) -> undefined`](#set_env)
 - [`unset_env(key) -> undefined`](#unset_env)
+- [`uuid_v4() -> uuid`](#uuid_v4)
+- [`uuid_v7() -> uuid`](#uuid_v7)
 
 <a id="args"></a>
 ### `args() -> [string]`
@@ -178,6 +180,43 @@ Set an environment variable.
 Unset an environment variable.
 
 `key` is a `string`.
+
+<a id="uuid_v4"></a>
+### `uuid_v4() -> uuid`
+
+Answer a version 4 [`uuid`](../types/uuid.md): 122 random bits from `crypto/rand` (RFC 9562 §5.4).
+
+This is the RFC 9562-compliant default for a random identifier: the bits come from a cryptographically secure
+source, as §6.9 asks. For reproducible UUIDs (tests, simulations) use [`uuid.v4`](uuid.md#v4) with a
+seeded [`rand.generator`](../types/rand_generator.md).
+
+```go
+os := import("os")
+u := os.uuid_v4()
+u.version()             // => 4
+u == os.uuid_v4()       // => false
+```
+
+<a id="uuid_v7"></a>
+### `uuid_v7() -> uuid`
+
+Answer a version 7 [`uuid`](../types/uuid.md) for the current time: unix milliseconds, a sub-millisecond fraction, then random bits from `crypto/rand` (RFC 9562 §5.7).
+
+This is the RFC 9562-compliant default for a time-ordered identifier: the random bits come from a cryptographically
+secure source, as §6.9 asks, and the UUIDs are strictly increasing across the whole process (unless the system
+clock moves backwards), so they sort in creation order. For reproducible UUIDs, or a chosen time, use
+[`uuid.v7`](uuid.md#v7) with a [`rand.generator`](../types/rand_generator.md).
+
+A v7 UUID carries its creation time to the millisecond, readable by anyone with `time(u)`. Where an identifier
+leaves the system and its creation time is sensitive, use v4 ([`os.uuid_v4()`](#uuid_v4)).
+
+```go
+os := import("os")
+a := os.uuid_v7()
+b := os.uuid_v7()
+a.version()             // => 7
+a < b                   // => true
+```
 
 ## Constants
 

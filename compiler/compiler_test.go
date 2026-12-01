@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"uuid"
 
 	"github.com/jokruger/dec128"
 	"github.com/jokruger/kavun/ast"
@@ -56,6 +57,8 @@ func static(vs ...any) core.Static {
 			static.Bytes = append(static.Bytes, v)
 		case time.Time:
 			static.Times = append(static.Times, v)
+		case uuid.UUID:
+			static.UUIDs = append(static.UUIDs, v)
 		case core.FormatSpec:
 			static.FormatSpecs = append(static.FormatSpecs, v)
 		case core.CompiledFunction:
@@ -242,6 +245,11 @@ func equalStatic(t *testing.T, expected, actual core.Static) bool {
 		}
 	}
 
+	if !slices.Equal(s.UUIDs, other.UUIDs) {
+		t.Logf("UUIDs mismatch: exp=%v, act=%v", s.UUIDs, other.UUIDs)
+		return false
+	}
+
 	if len(s.FormatSpecs) != len(other.FormatSpecs) {
 		t.Logf("FormatSpecs length mismatch: exp=%d, act=%d", len(s.FormatSpecs), len(other.FormatSpecs))
 		return false
@@ -363,6 +371,46 @@ func TestCompiler_CompileTimeLiteral(t *testing.T) {
 			static(v),
 		),
 	)
+}
+
+// Every spelling of one uuid literal shares one pool entry.
+func TestCompiler_CompileUUIDLiteral(t *testing.T) {
+	v := uuid.MustParse("f81d4fae-7dec-11d0-a765-00a0c91e6bf6")
+	expectCompile(t, `uuid"f81d4fae-7dec-11d0-a765-00a0c91e6bf6"; uuid"{F81D4FAE-7DEC-11D0-A765-00A0C91E6BF6}"; uuid"urn:uuid:f81d4fae-7dec-11d0-a765-00a0c91e6bf6"; uuid"f81d4fae7dec11d0a76500a0c91e6bf6"`,
+		bytecode(
+			bc.Instructions{
+				compiler.NewLoadStaticUUID(0),
+				compiler.NewPop(),
+				compiler.NewLoadStaticUUID(0),
+				compiler.NewPop(),
+				compiler.NewLoadStaticUUID(0),
+				compiler.NewPop(),
+				compiler.NewLoadStaticUUID(0),
+				compiler.NewPop(),
+				compiler.NewSuspend(),
+			},
+			static(v),
+		),
+	)
+
+	expectCompileError(t, `uuid"f81d4fae-7dec-11d0-a765-00a0c91e6bf"`, "illegal uuid literal")
+}
+
+// A uuid folded by the optimizer lands in the uuid pool, as the literal does.
+func TestCompiler_FoldedUUIDIsStatic(t *testing.T) {
+	src := `a := uuid("F81D4FAE-7DEC-11D0-A765-00A0C91E6BF6"); b := uuid"f81d4fae-7dec-11d0-a765-00a0c91e6bf6"; x := [a, b]`
+	fileSet := ast.NewFileSet()
+	file := fileSet.AddFile("test", -1, len(src))
+	symbols := compiler.NewSymbolTable()
+	for idx, name := range vm.BuiltinFunctionNames {
+		symbols.DefineBuiltin(idx, name)
+	}
+	c := compiler.NewCompiler(compiler.O3(), nil, file, symbols, nil, nil, nil)
+	require.NoError(t, c.Compile(file, []byte(src), nil))
+	b := c.Bytecode()
+	require.True(t, slices.Equal([]uuid.UUID{uuid.MustParse("f81d4fae-7dec-11d0-a765-00a0c91e6bf6")}, b.Static.UUIDs), "pool: %v", b.Static.UUIDs)
+	require.Equal(t, 2, countOpcode(b.MainFunction.Instructions, opcodes.LoadStaticUUID))
+	require.Equal(t, 0, countOpcode(b.MainFunction.Instructions, opcodes.CallFunction))
 }
 
 // The static primitive pool holds only data-only primitives, as the constructors make them: decoded bytecode is

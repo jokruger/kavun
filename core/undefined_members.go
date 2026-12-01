@@ -43,7 +43,7 @@ func undefinedIsTrue(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 // Answer the default — `undefined` has nothing to convert, so without one it raises.
 //
 // Every conversion member exists on `undefined`, each demanding a default — the full set is `bool` `byte`
-// `rune` `int` `float` `decimal` `time` `date` `string` `runes` `bytes` `array` `dict` `record`. See
+// `rune` `int` `float` `decimal` `time` `date` `uuid` `string` `runes` `bytes` `array` `dict` `record`. See
 // [Absence and defaults](#absence-and-defaults) above.
 //
 // ```go
@@ -104,6 +104,13 @@ func undefinedTime(_ VM, _ Value, id member.ID, args []Value) (Value, error) {
 //
 //kavun:member date pure ([default]) -> value
 func undefinedDate(_ VM, _ Value, id member.ID, args []Value) (Value, error) {
+	return undefinedConvert(id.String(), args)
+}
+
+// Answer the default — `undefined` has nothing to convert, so without one it raises; see [`int`](#int).
+//
+//kavun:member uuid pure ([default]) -> value
+func undefinedUUID(_ VM, _ Value, id member.ID, args []Value) (Value, error) {
 	return undefinedConvert(id.String(), args)
 }
 

@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"uuid"
 
 	"github.com/jokruger/dec128"
 	"github.com/jokruger/kavun/ast"
@@ -103,6 +104,13 @@ func (c *Compiler) compileExpression(node ast.Expression, name string) (err erro
 	case *scalar.Time:
 		i := c.addStaticTime(node.Value)
 		_, err = c.emit(node, NewLoadStaticTime(i))
+		if err != nil {
+			return err
+		}
+
+	case *scalar.UUID:
+		i := c.addStaticUUID(node.Value)
+		_, err = c.emit(node, NewLoadStaticUUID(i))
 		if err != nil {
 			return err
 		}
@@ -1484,8 +1492,10 @@ func (c *Compiler) emitStoreForSymbol(node ast.Node, symbol *Symbol, op token.To
 // compileUnpackStmt compiles a destructuring assignment: 2+ plain identifiers (or '_') on the LHS and exactly one
 // right-hand side expression. See docs/language.md for the full semantics - in short: array unpack is positional
 // and errors if the RHS is shorter than the LHS (mirroring arr[i] out-of-bounds); dict/record unpack is keyed by
-// name and fills a missing key with undefined (mirroring record.missing_key); '_' is never a real variable - it
-// discards a position for array unpack, or is inert filler for dict/record unpack - and may repeat freely.
+// name and fills a missing key with undefined (mirroring record.missing_key); module unpack is keyed by name and
+// reads each one as m.name does, so a miss raises - a compile error when the RHS is import("<builtin module>");
+// '_' is never a real variable - it discards a position for array unpack, or is inert filler for dict/record/module
+// unpack - and may repeat freely.
 func (c *Compiler) compileUnpackStmt(node ast.Node, lhs, rhs []ast.Expression, op token.Token) error {
 	if len(rhs) != 1 {
 		return c.errorf(node, "destructuring assignment requires a single right-hand side expression")
@@ -1529,6 +1539,18 @@ func (c *Compiler) compileUnpackStmt(node ast.Node, lhs, rhs []ast.Expression, o
 
 	if err := c.CompileNode(rhs[0]); err != nil {
 		return err
+	}
+
+	// import("<builtin module>") on the right (compiling it checked the grant): its names are known now, so a miss
+	// is a compile error; the VM keeps the same check, as a raise, for every other module value
+	if imp, ok := rhs[0].(*expression.Import); ok {
+		if def, ok := core.LookupModule(imp.ModuleName); ok {
+			for i, name := range names {
+				if name != "" && !def.HasMember(name) {
+					return c.errorf(lhs[i], "module '%s' has no member '%s'", def.Name, name)
+				}
+			}
+		}
 	}
 
 	for i, name := range names {
@@ -1936,6 +1958,17 @@ func (c *Compiler) addStaticTime(v time.Time) int {
 	n := c.sb.AddTime(v)
 	if c.trace != nil {
 		c.printTrace(fmt.Sprintf("CONST %04d time(%q)", n, v.Format(time.RFC3339Nano)))
+	}
+	return n
+}
+
+func (c *Compiler) addStaticUUID(v uuid.UUID) int {
+	if c.parent != nil {
+		return c.parent.addStaticUUID(v)
+	}
+	n := c.sb.AddUUID(v)
+	if c.trace != nil {
+		c.printTrace(fmt.Sprintf("CONST %04d uuid(%q)", n, v.String()))
 	}
 	return n
 }

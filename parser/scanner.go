@@ -122,7 +122,7 @@ func (s *Scanner) Scan() (tok token.Token, literal string, pos core.Pos) {
 			literal = s.scanRune(escapeStrict)
 			break
 		}
-		if s.ch == '"' && (literal == "u" || literal == "b" || literal == "t" || literal == "d" || literal == "r" || literal == "f") {
+		if s.ch == '"' && (literal == "u" || literal == "b" || literal == "t" || literal == "d" || literal == "r" || literal == "f" || literal == "uuid") {
 			s.next() // consume '"'
 			insertSemi = true
 			switch literal {
@@ -137,6 +137,9 @@ func (s *Scanner) Scan() (tok token.Token, literal string, pos core.Pos) {
 				literal = s.scanString(escapeStrict)
 			case "d":
 				tok = tokens.DateString
+				literal = s.scanString(escapeStrict)
+			case "uuid":
+				tok = tokens.UUIDString
 				literal = s.scanString(escapeStrict)
 			case "r":
 				tok = tokens.RawString

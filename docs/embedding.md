@@ -113,6 +113,7 @@ returns an error for any other:
 | `json.Number` | `int` or `float`, by `json.decode`'s rule (below) |
 | `dec128.Dec128` | `decimal` |
 | `time.Time` / `civil.Date` | `time` / `date` |
+| `uuid.UUID` (standard library `uuid`) | `uuid` |
 | `error` | `error` (kind `user`, message = `Error()`) |
 | `[]string`, `[]any`, `[]core.Value` | `array` |
 | `map[string]any`, `map[string]core.Value` | `record` |

@@ -138,6 +138,7 @@ var bytesMethods = []Method{
 	members.Runes:     NewPureMethod("([default])", bytesRunes),
 	members.Array:     NewPureMethod("([default])", bytesArray),
 	members.Bytes:     NewPureMethod("([default])", bytesBytes),
+	members.Uuid:      NewPureMethod("([default])", bytesUUID),
 	members.Len:       NewPureMethod("()", bytesLen),
 	members.IsEmpty:   NewPureMethod("()", bytesIsEmpty),
 	members.Contains:  NewPureMethod("(...x)", bytesContains),
@@ -566,6 +567,7 @@ var runesMethods = []Method{
 	members.Bytes:     NewPureMethod("([default])", runesBytes),
 	members.ParseTime: NewPureMethod("(layout[, default])", runesParseTime),
 	members.ParseDate: NewPureMethod("(layout[, default])", runesParseDate),
+	members.Uuid:      NewPureMethod("([default])", runesUUID),
 	members.Len:       NewPureMethod("()", runesLen),
 	members.IsEmpty:   NewPureMethod("()", runesIsEmpty),
 	members.Contains:  NewPureMethod("(...x)", runesContains),
@@ -669,6 +671,7 @@ var stringMethods = []Method{
 	members.Bytes:     NewPureMethod("([default])", stringBytes),
 	members.ParseTime: NewPureMethod("(layout[, default])", stringParseTime),
 	members.ParseDate: NewPureMethod("(layout[, default])", stringParseDate),
+	members.Uuid:      NewPureMethod("([default])", stringUUID),
 	members.Len:       NewPureMethod("()", stringLen),
 	members.IsEmpty:   NewPureMethod("()", stringIsEmpty),
 	members.Contains:  NewPureMethod("(...x)", stringContains),
@@ -792,4 +795,21 @@ var undefinedMethods = []Method{
 	members.Rune:    NewPureMethod("([default])", undefinedRune),
 	members.Dict:    NewPureMethod("([default])", undefinedDict),
 	members.Record:  NewPureMethod("([default])", undefinedRecord),
+	members.Uuid:    NewPureMethod("([default])", undefinedUUID),
+}
+
+// uuidMethods is the uuid type's member table,
+// generated from the directives in uuid_members.go.
+var uuidMethods = []Method{
+	members.IsTrue:  NewPureMethod("()", uuidIsTrue),
+	members.String:  NewPureMethod("([default])", uuidString),
+	members.Format:  NewPureMethod("([spec])", uuidFormat),
+	members.Copy:    NewPureMethod("()", uuidCopy),
+	members.Freeze:  NewPureMethod("()", uuidFreeze),
+	members.Runes:   NewPureMethod("([default])", uuidRunes),
+	members.Time:    NewPureMethod("([default])", uuidTime),
+	members.Array:   NewPureMethod("([default])", uuidArray),
+	members.Bytes:   NewPureMethod("([default])", uuidBytes),
+	members.Uuid:    NewPureMethod("([default])", uuidUUID),
+	members.Version: NewPureMethod("()", uuidVersion),
 }

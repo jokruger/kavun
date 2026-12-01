@@ -25,6 +25,30 @@ const generatorTypeName = "rand.generator"
 type Generator struct {
 	src source
 	pcg *mrand.PCG // the seeded source, for copy(); nil for entropy
+
+	// UUID is the uuid module's state on this generator (its v1 and v7 ordering); copy() carries it.
+	UUID UUIDState
+}
+
+// UUIDState is the uuid module's per-generator state, owned and written only by stdlib/uuid: rand keeps it beside
+// the source so that a generator's identifiers are ordered per generator and copy() continues the same sequence.
+type UUIDState struct {
+	// V7Init reports whether v7 has emitted on this generator; V7In and V7Out are its last input and last emitted
+	// 60-bit timestamps (unix ms << 12 | sub-ms fraction).
+	V7Init      bool
+	V7In, V7Out uint64
+	// V1Init reports whether V1Node and V1ClockSeq have been drawn (on the generator's first v1 call).
+	V1Init bool
+	// V1Node is v1's 48-bit node (multicast bit set); V1ClockSeq its 14-bit clock sequence.
+	V1Node     [6]byte
+	V1ClockSeq uint16
+	// V1In and V1Out are v1's last input and last emitted 60-bit timestamps (100 ns since 1582-10-15).
+	V1In, V1Out uint64
+}
+
+// Uint64 is one raw draw of the generator's source: the stream every draw derives from.
+func (g *Generator) Uint64() uint64 {
+	return g.src.Uint64()
 }
 
 // source is the raw uint64 stream: PCG-DXSM, or crypto/rand.

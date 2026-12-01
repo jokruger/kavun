@@ -22,6 +22,7 @@ Scalar types:
 - [`bytes`](reference/types/bytes.md)
 - [`time`](reference/types/time.md)
 - [`date`](reference/types/date.md)
+- [`uuid`](reference/types/uuid.md)
 - [`error`](reference/types/error.md)
 
 Container types:
@@ -52,6 +53,7 @@ rs = u"привіт"       // runes (unicode string), u"..." syntax
 bs = b"hello"        // bytes, b"..." syntax
 ts = t"2024-01-01"   // time, t"..." syntax — the strict grammar of docs/reference/types/time.md; a bad literal is a compile error
 ds = d"2024-01-01"   // date, d"YYYY-MM-DD" syntax — a civil day, no clock or zone (docs/reference/types/date.md)
+id = uuid"f81d4fae-7dec-11d0-a765-00a0c91e6bf6"   // uuid, uuid"..." syntax — the text uuid(s) reads (docs/reference/types/uuid.md); a bad literal is a compile error
 r = `raw string`     // raw string, backtick-quoted
 raw_re = r"\d+\w*"   // raw string (no escape processing), r"..." syntax
 fs = f"x={i:5d}"     // f-string (interpolated), f"..." syntax
@@ -89,6 +91,7 @@ Truthiness:
 | `range()`              | no — the empty range                               |
 | the zero time          | no — `time()`, the unix epoch                      |
 | the zero date          | no — `date()`, `1970-01-01`                        |
+| the Nil uuid           | no — `uuid()`, all zero octets                     |
 | any `error` value      | **yes** — an error without a payload is still an error |
 | everything else        | yes                                                |
 
@@ -105,6 +108,10 @@ true == 2     // false (bool converts to 0/1)
 [1] == ["1"]  // true
 array() == 5  // false, not an error -- unrelated types simply aren't equal
 ```
+
+`uuid` takes no part in the coercion: a uuid equals only a uuid, so `uuid"f81d4fae-7dec-11d0-a765-00a0c91e6bf6" ==
+"f81d4fae-7dec-11d0-a765-00a0c91e6bf6"` is `false` (compare `u.string()`, or parse the text), and it orders only
+against another uuid.
 
 Ordering (`< > <= >=`) crosses the same numeric boundaries — `bool`/`byte`/`rune`/`int`/`decimal`/`float`
 all order against each other — but stops there: it doesn't cross into text the way equality does
@@ -182,7 +189,7 @@ can be written into.
 
 | literal | kind | value you get |
 | --- | --- | --- |
-| `1`, `1.5`, `b'A'`, `'x'`, `"text"`, `u"text"`, `b"text"` | **constant** | shared, **immutable** |
+| `1`, `1.5`, `b'A'`, `'x'`, `"text"`, `u"text"`, `b"text"`, `t"…"`, `d"…"`, `uuid"…"` | **constant** | shared, **immutable** |
 | `[1, 2]`, `{a: 1}` | **constructed** | fresh, **mutable** |
 
 **A constant literal is fixed at compile time.** Its content is written out in full in the source, so the
@@ -282,6 +289,7 @@ on the left and how many expressions are on the right.
 ```go
 a, b, c := [10, 20, 30]     // array unpack: positional - a=10, b=20, c=30
 a, b := {a: 1, b: 2, c: 3}  // dict/record unpack: keyed by name - a=1, b=2 ("c" ignored)
+cbrt, pi := import("math")  // module unpack: keyed by name - cbrt=math.cbrt, pi=math.pi
 ```
 
 Destructuring targets must be plain identifiers (or `_`, see below) — selectors and indexed targets
@@ -304,10 +312,26 @@ with a missing key (`d["missing"]`). Keys present in the value but not named on 
 a, b := {a: 1, c: 2}   // a=1, b=undefined - "b" is not a key of the right-hand side
 ```
 
+**Module unpack** is keyed by name too: each target reads the module member of that name exactly as `m.name` does
+(its functions and constants). A name the module does not have **raises**, as `m.name` does (`invalid_selector`).
+When the right-hand side is written `import("<name>")` of a builtin module, the names are known when the script is
+compiled, so a missing one is a compile error; for any other module value (one held in a variable, say) it is the
+runtime raise. The module grant is unchanged — the `import` is what is granted. A source module's import answers
+whatever it exports, so a module exporting a dict unpacks as a dict. To take a single member, select it:
+`f := import("m").f`.
+
+```go
+hypot, pi := import("math")       // hypot=math.hypot, pi=math.pi
+cbrt, nope := import("math")      // compile error: module 'math' has no member 'nope'
+m := import("math")
+cbrt, nope := m                   // runtime error: invalid_selector - module 'math' has no member 'nope'
+cbrt := import("math").cbrt       // one name: a plain selector
+```
+
 **`_` discards a target.** It is never a real variable — it cannot be read back, and it may appear more than once
 in the same statement. Any other repeated name on the left is a compile error. For array unpack, `_` still consumes
-a position (and is still subject to the out-of-range check); for dict/record unpack, `_` performs no lookup at all
-and never requires a corresponding key to exist:
+a position (and is still subject to the out-of-range check); for dict/record and module unpack, `_` performs no
+lookup at all and never requires a corresponding key or member to exist:
 
 ```go
 a, _, c := [1, 2, 3]     // a=1, c=3 - position 1 is still bounds-checked
@@ -1101,7 +1125,9 @@ module or a Kavun source file.
 A **builtin module** answers a value of type [`module`](reference/types/module.md) whose functions and constants
 are its members (`math.hypot(3, 4)`, `math.pi`, `arr.map(math.cbrt)`), each listed on the module's page under
 [reference/modules/](reference/modules.md); it is read-only, and a name it does not have raises
-(`math.pii` → `module 'math' has no member 'pii'`). `len`, `in` and `for k, v in m` see its members, sorted by
+(`math.pii` → `module 'math' has no member 'pii'`). Its members can be unpacked by name, `hypot, pi :=
+import("math")`, or taken one at a time, `hypot := import("math").hypot` (see
+[Destructuring assignment](#destructuring-assignment)). `len`, `in` and `for k, v in m` see its members, sorted by
 name. Which builtin modules a script may import is the host's decision: by default only the pure ones (no world
 access); `clock`, `exec`, `fs`, `io` and `os` need a grant (`docs/embedding.md` § The module grant). The `kavun` CLI
 grants everything.

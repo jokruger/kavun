@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"uuid"
 
 	"github.com/jokruger/fin128/civil"
 	"github.com/jokruger/kavun/ast"
@@ -296,6 +297,10 @@ func timeLit(value time.Time, pos core.Pos, literal string) *scalar.Time {
 	return &scalar.Time{Value: value, ValuePos: pos, Literal: literal}
 }
 
+func uuidLit(value uuid.UUID, pos core.Pos, literal string) *scalar.UUID {
+	return &scalar.UUID{Value: value, ValuePos: pos, Literal: literal}
+}
+
 func dateLit(value civil.Date, pos core.Pos, literal string) *scalar.Date {
 	return &scalar.Date{Value: value, ValuePos: pos, Literal: literal}
 }
@@ -449,6 +454,10 @@ func equalExpr(t *testing.T, expected, actual ast.Expression) {
 	case *scalar.Time:
 		require.True(t, expected.Value.Equal(actual.(*scalar.Time).Value))
 		require.Equal(t, int(expected.ValuePos), int(actual.(*scalar.Time).ValuePos))
+	case *scalar.UUID:
+		require.True(t, expected.Value == actual.(*scalar.UUID).Value)
+		require.Equal(t, int(expected.ValuePos), int(actual.(*scalar.UUID).ValuePos))
+		require.Equal(t, expected.Literal, actual.(*scalar.UUID).Literal)
 	case *scalar.Date:
 		require.Equal(t, expected.Value.String(), actual.(*scalar.Date).Value.String())
 		require.Equal(t, int(expected.ValuePos), int(actual.(*scalar.Date).ValuePos))
@@ -617,6 +626,7 @@ func TestScanner_Scan(t *testing.T) {
 		{tokens.BytesString, `b"foobar"`},
 		{tokens.TimeString, `t"2024-01-01T00:00:00Z"`},
 		{tokens.DateString, `d"2024-01-01"`},
+		{tokens.UUIDString, `uuid"f81d4fae-7dec-11d0-a765-00a0c91e6bf6"`},
 		{tokens.String, "`" + `foo
 	                        bar` +
 			"`",
@@ -727,6 +737,8 @@ func TestScanner_Scan(t *testing.T) {
 			expectedLiteral = tc.literal[1:]
 		case tokens.RunesString, tokens.BytesString, tokens.TimeString, tokens.DateString, tokens.RawString, tokens.FString:
 			expectedLiteral = tc.literal[1:]
+		case tokens.UUIDString:
+			expectedLiteral = tc.literal[len("uuid"):]
 		case tokens.Semicolon:
 			expectedLiteral = ";"
 		default:
@@ -855,6 +867,25 @@ func TestParseDateLiteral(t *testing.T) {
 	// a bare d is still an identifier
 	expectParse(t, `d`, func(p pfn) []ast.Statement {
 		return stmts(exprStmt(ident("d", p(1, 1))))
+	})
+}
+
+func TestParseUUIDLiteral(t *testing.T) {
+	v := uuid.MustParse("f81d4fae-7dec-11d0-a765-00a0c91e6bf6")
+	for _, s := range []string{`"f81d4fae-7dec-11d0-a765-00a0c91e6bf6"`, `"{F81D4FAE-7DEC-11D0-A765-00A0C91E6BF6}"`,
+		`"urn:uuid:f81d4fae-7dec-11d0-a765-00a0c91e6bf6"`, `"F81D4FAE7DEC11D0A76500A0C91E6BF6"`} {
+		expectParse(t, `uuid`+s, func(p pfn) []ast.Statement {
+			return stmts(exprStmt(uuidLit(v, p(1, 1), s)))
+		})
+	}
+
+	expectParseError(t, `uuid""`)
+	expectParseError(t, `uuid" f81d4fae-7dec-11d0-a765-00a0c91e6bf6"`)
+	expectParseError(t, `uuid"f81d4fae-7dec-11d0-a765-00a0c91e6bf"`)
+	expectParseError(t, `uuid"URN:UUID:f81d4fae-7dec-11d0-a765-00a0c91e6bf6"`)
+	// a bare uuid, or one followed by a space, is the identifier
+	expectParse(t, `uuid`, func(p pfn) []ast.Statement {
+		return stmts(exprStmt(ident("uuid", p(1, 1))))
 	})
 }
 

@@ -61,7 +61,8 @@ func generatorContext(id member.ID) string {
 
 // Answer an independent clone at the same state for a seeded generator; an entropy generator answers itself.
 //
-// The seeded clone and the original then draw the same sequence.
+// The seeded clone and the original then draw the same sequence, and generate the same [`uuid`](kavun:module/uuid)
+// identifiers: the module's ordering state is copied with the source.
 //
 //kavun:member copy pure () -> rand.generator
 func generatorCopy(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
@@ -74,7 +75,7 @@ func generatorCopy(_ core.VM, v core.Value, id member.ID, args []core.Value) (co
 	if err := pcg.UnmarshalBinary(state); err != nil {
 		return core.Undefined, errs.NewInternalError(fmt.Sprintf("(%s) %v", generatorContext(id), err))
 	}
-	return newValue(&Generator{src: pcg, pcg: pcg}), nil
+	return newValue(&Generator{src: pcg, pcg: pcg, UUID: g.UUID}), nil
 }
 
 // intArg reads an int bound of a draw: an int parameter (core.IntArg).

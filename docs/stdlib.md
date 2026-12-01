@@ -6,8 +6,9 @@ has its own generated page under `reference/modules/`.
 Notes:
 
 - Each module is a value of type [`module`](reference/types/module.md): `import("math")` answers it, its functions and
-  constants are read-only members, and a missing name raises.
-- **Grant.** `base64`, `fin`, `hex`, `json`, `math`, `path`, `rand` and `re` are *pure* (they only compute) and
+  constants are read-only members, and a missing name raises. Take several by name with `hypot, pi :=
+  import("math")` (a name the module lacks is a compile error there), one with `hypot := import("math").hypot`.
+- **Grant.** `base64`, `fin`, `hex`, `json`, `math`, `path`, `rand`, `re` and `uuid` are *pure* (they only compute) and
   importable by default. `clock`, `exec`, `fs`, `io` and `os` touch the world and must be granted by the
   host (`docs/embedding.md` § The module grant); the `kavun` CLI grants every module.
 - Signatures on the module pages use Kavun-facing names and argument order.
@@ -17,7 +18,12 @@ Notes:
   [language.md § Errors and recovery](language.md#errors-and-recovery)) or let it reach the host. Every kind is
   listed in [reference/types/error.md § Every error kind](reference/types/error.md#every-error-kind).
 - **The parameter decides the role** — see [below](#the-parameter-decides-the-role).
-- Some modules also export constants (for example `math`, `fs`, `os`).
+- Some modules also export constants (for example `math`, `fs`, `os`, `uuid`).
+- A pure module takes randomness as an argument: `uuid`'s generating functions (like `array.shuffle`) take a
+  [`rand.generator`](reference/types/rand_generator.md) — `rand.generator(seed)` for reproducible runs,
+  `os.rand_generator()` (granted) for `crypto/rand`. The ready-made RFC 9562 defaults are in `os` (granted):
+  [`os.uuid_v4()`](reference/modules/os.md#uuid_v4) and [`os.uuid_v7()`](reference/modules/os.md#uuid_v7) take no
+  arguments: their random bits come from `crypto/rand`, and v7's time is the current time.
 
 ## The parameter decides the role
 

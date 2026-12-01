@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"uuid"
 
 	"github.com/jokruger/kavun/core"
 	"github.com/jokruger/kavun/errs"
@@ -306,4 +307,46 @@ func osGetpagesize(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //kavun:fn rand_generator slot=20 impure () -> rand.generator
 func osRandGenerator(_ core.VM, args []core.Value) (core.Value, error) {
 	return rand.NewEntropyValue(), nil
+}
+
+// Answer a version 4 [`uuid`](kavun:type/uuid): 122 random bits from `crypto/rand` (RFC 9562 §5.4).
+//
+// This is the RFC 9562-compliant default for a random identifier: the bits come from a cryptographically secure
+// source, as §6.9 asks. For reproducible UUIDs (tests, simulations) use [`uuid.v4`](kavun:module/uuid/v4) with a
+// seeded [`rand.generator`](kavun:type/rand.generator).
+//
+// ```go
+// os := import("os")
+// u := os.uuid_v4()
+// u.version()             // => 4
+// u == os.uuid_v4()       // => false
+// ```
+//
+//kavun:fn uuid_v4 slot=22 impure () -> uuid
+func osUUIDV4(_ core.VM, args []core.Value) (core.Value, error) {
+	return core.UUIDValue(uuid.NewV4()), nil
+}
+
+// Answer a version 7 [`uuid`](kavun:type/uuid) for the current time: unix milliseconds, a sub-millisecond
+// fraction, then random bits from `crypto/rand` (RFC 9562 §5.7).
+//
+// This is the RFC 9562-compliant default for a time-ordered identifier: the random bits come from a cryptographically
+// secure source, as §6.9 asks, and the UUIDs are strictly increasing across the whole process (unless the system
+// clock moves backwards), so they sort in creation order. For reproducible UUIDs, or a chosen time, use
+// [`uuid.v7`](kavun:module/uuid/v7) with a [`rand.generator`](kavun:type/rand.generator).
+//
+// A v7 UUID carries its creation time to the millisecond, readable by anyone with `time(u)`. Where an identifier
+// leaves the system and its creation time is sensitive, use v4 ([`os.uuid_v4()`](#uuid_v4)).
+//
+// ```go
+// os := import("os")
+// a := os.uuid_v7()
+// b := os.uuid_v7()
+// a.version()             // => 7
+// a < b                   // => true
+// ```
+//
+//kavun:fn uuid_v7 slot=23 impure () -> uuid
+func osUUIDV7(_ core.VM, args []core.Value) (core.Value, error) {
+	return core.UUIDValue(uuid.NewV7()), nil
 }

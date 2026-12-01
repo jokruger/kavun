@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"uuid"
 
 	"github.com/jokruger/dec128"
 	"github.com/jokruger/kavun/core"
@@ -24,6 +25,7 @@ type StaticBuilder struct {
 	compiledFunctions map[string]int
 	nameLists         map[string]int
 	ranges            map[core.IntRange]int
+	uuids             map[uuid.UUID]int
 }
 
 func NewStaticBuilder() *StaticBuilder {
@@ -38,6 +40,7 @@ func NewStaticBuilder() *StaticBuilder {
 		CompiledFunctions: make([]core.CompiledFunction, 0),
 		NameLists:         make([][]string, 0),
 		Ranges:            make([]core.IntRange, 0),
+		UUIDs:             make([]uuid.UUID, 0),
 	}
 
 	return &StaticBuilder{
@@ -52,6 +55,7 @@ func NewStaticBuilder() *StaticBuilder {
 		compiledFunctions: make(map[string]int),
 		nameLists:         make(map[string]int),
 		ranges:            make(map[core.IntRange]int),
+		uuids:             make(map[uuid.UUID]int),
 	}
 }
 
@@ -67,6 +71,7 @@ func (b *StaticBuilder) Build() core.Static {
 		CompiledFunctions: slices.Clip(b.static.CompiledFunctions),
 		NameLists:         slices.Clip(b.static.NameLists),
 		Ranges:            slices.Clip(b.static.Ranges),
+		UUIDs:             slices.Clip(b.static.UUIDs),
 	}
 	s.BuildStringLens()
 	return s
@@ -187,6 +192,16 @@ func (b *StaticBuilder) AddRange(v core.IntRange) int {
 	i := len(b.static.Ranges)
 	b.ranges[v] = i
 	b.static.Ranges = append(b.static.Ranges, v)
+	return i
+}
+
+func (b *StaticBuilder) AddUUID(v uuid.UUID) int {
+	if i, ok := b.uuids[v]; ok {
+		return i
+	}
+	i := len(b.static.UUIDs)
+	b.uuids[v] = i
+	b.static.UUIDs = append(b.static.UUIDs, v)
 	return i
 }
 

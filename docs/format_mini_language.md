@@ -350,6 +350,20 @@ except `%y`, `%Z` and the week-based `%G %V %u %w %C`, which are ambiguous on in
 Width / fill / alignment apply to the rendered string; sign, grouping, precision, zero-pad and the `~` / `!` flags are
 parse errors for `time`.
 
+### `uuid`
+
+| Form       | Meaning                                                   |
+| ---------- | --------------------------------------------------------- |
+| (empty)    | Canonical lowercase `8-4-4-4-12` (default).               |
+| `X`        | The same with upper-case hex digits.                      |
+| `#urn`     | `urn:uuid:…` (with `X`, the prefix stays lower case).     |
+| `#braces`  | `{…}`.                                                    |
+| `#hex`     | 32 hex digits, no dashes.                                 |
+| `v`        | Source form: `uuid("…")`.                                 |
+
+Each tail combines with `X` (`X#hex`). Width / fill / alignment apply to the rendered string; sign, grouping,
+precision, zero-pad and the `~` / `!` flags, any other verb, and any other tail raise.
+
 ### `error`
 
 Default = message text. `v` = `error("…")` source form. No other verbs.
