@@ -2,6 +2,7 @@ package core
 
 import (
 	"github.com/jokruger/kavun/core/token"
+	"github.com/jokruger/kavun/core/value"
 	"github.com/jokruger/kavun/errs"
 	"github.com/jokruger/kavun/fspec"
 )
@@ -12,8 +13,8 @@ const undefinedTypeName = "undefined"
 //
 // ## Overview
 //
-// `undefined` is what the language answers where there is nothing to answer: a missing dict key, a locator miss,
-// a function that returns nothing. (An **aggregation** on an empty sequence is not in that list — `[].first()`
+// `undefined` is what the language answers where there is nothing to answer: a locator miss, a function that
+// returns nothing. (An **aggregation** on an empty sequence is not in that list — `[].first()`
 // raises, because an element can itself be `undefined` and the two cases must stay distinguishable. See
 // [array § Overview](kavun:type/array#overview).) It is not an error and not a zero — it is *absence*, and it
 // has the thinnest member surface in the language: **`format()`, `is_true()`, and the conversion members with a
@@ -32,8 +33,6 @@ const undefinedTypeName = "undefined"
 // ## Where it appears
 //
 // ```go
-// d := dict({a: 1})
-// d["missing"]         // => undefined — a missed key
 // [1, 2].index(9)      // => undefined — a locator miss (never -1)
 //
 // f := func() { }      // no return value
@@ -45,15 +44,16 @@ const undefinedTypeName = "undefined"
 //
 // A locator miss also takes an optional trailing default that replaces the `undefined` answer:
 // `[1, 2].index(9, -1)` → `-1`. An aggregation on an empty sequence is not absence: it raises unless a trailing
-// default is given, which it then answers — `[].first(0)` → `0`.
+// default is given, which it then answers — `[].first(0)` → `0`. A read of a missing part is not absence either:
+// `d["missing"]` and `r.missing` raise (see [dict](kavun:type/dict) and [record](kavun:type/record)).
 //
 // ## Operators
 //
-// One rule governs everything here: `undefined` **propagates on the data plane and raises on the action plane**.
-// Chaining-shaped *reads* — selectors, indexing, slicing, arithmetic, concatenation, ordering — flow through and
-// answer `undefined`, so a chain like `a.b.c` can miss at any level and still answer one `undefined` at the end,
-// with no null-check flood. *Actions* — calling, membership, iteration, member calls — raise: absence performs
-// nothing.
+// One rule governs everything here: `undefined` **propagates through operators and raises on the action plane**.
+// Arithmetic, concatenation, ordering and slicing flow through and answer `undefined`. *Actions* — calling,
+// membership, iteration, member calls — raise: absence performs nothing (`undefined.zz()` raises `invalid_method`;
+// only its own members below answer). And `undefined` **has no parts**: an index or a selector on it reads a part
+// that is not there, so it raises like any other missing part — and a soft read answers `undefined`.
 //
 // On the data plane, arithmetic, concatenation, and ordering answer `undefined` rather than raising — with
 // equality as the one exception that answers a real `bool`:
@@ -83,23 +83,36 @@ const undefinedTypeName = "undefined"
 //
 // ```
 //
-// Indexing and slicing both propagate (`undefined[0]` → `undefined`, `undefined[0:1]` → `undefined`) — they are
-// chaining-shaped reads, so a chain of lookups can miss at any level and still answer one `undefined` at the
-// end. And since nothing is there to mutate, `is_immutable(undefined)` answers `true`.
+// Indexing and selectors raise — there is no part to read, whatever the key or the name; only the members answer
+// (`undefined.int` is a bound member). A slice is a read too: a strict one raises, and a soft bound answers
+// `undefined`:
+//
+// ```go
+// undefined[0]               // Error: key_not_found
+// undefined["a"]             // Error: key_not_found
+// undefined.a                // Error: invalid_selector
+// undefined[?0]              // => undefined — a soft read answers the miss
+// undefined.?a               // => undefined
+// undefined[0:1]             // Error: key_not_found
+// undefined[0:?1]            // => undefined
+// undefined@(0)              // Error: key_not_found — the subset access reads its keys the same way
+// undefined@(?0, ?1)         // => undefined — every key soft: nothing to narrow
+// ```
+//
+// And since nothing is there to mutate, `is_immutable(undefined)` answers `true`.
 //
 // ## Absence and defaults
 //
 // `undefined` converts to nothing on its own: `int(undefined)` raises (`cannot convert undefined to int: value
 // is missing`). But `undefined` carries **every conversion member** — `bool`, `byte`, `rune`, `int`, `float`,
 // `decimal`, `time`, `date`, `string`, `runes`, `bytes`, `array`, `dict`, `record` — with a **mandatory default**, and
-// the member answers the default. This is the terminal step of a propagated chain — materialize the miss with a
-// fallback — and it replaces the test-for-undefined dance:
+// the member answers the default. This is the terminal step of a propagated chain — materialize the absence with
+// a fallback — and it replaces the test-for-undefined dance:
 //
 // ```go
-// d := dict({a: 1})
-// d["missing"].int(0)         // => 0 — instead of: v := d["missing"]; if v == undefined { ... }
-// d["missing"].string("-")    // => "-"
-// d["a"].int(0)               // => 1 — on a present value the member is the ordinary conversion
+// [1, 2].index(9).int(-1)     // => -1 — instead of: i := [1, 2].index(9); if i == undefined { ... }
+// (undefined + 1).string("-") // => "-"
+// [1, 2].index(2).int(-1)     // => 1 — on a present value the member is the ordinary conversion
 // ```
 //
 // The default is answered **as-is** — an explicit opt-out, not a type-checked replacement value
@@ -123,7 +136,7 @@ const undefinedTypeName = "undefined"
 // undefined.int()             // Error: conversion: cannot convert undefined to int: value is missing
 // ```
 //
-// There is no free spelling of the rescue — constructors take one value, so `int(d["missing"], 0)` raises
+// There is no free spelling of the rescue — constructors take one value, so `int(undefined, 0)` raises
 // `wrong_num_arguments`; the default belongs to the conversion *member*.
 //
 //kavun:type undefined
@@ -138,19 +151,21 @@ var TypeUndefined = ValueTypeDescr{
 	Interface:    func(Value) any { return nil },                                // PURE by contract
 	IsTrue:       Const2Hook[bool, error](false, nil),                           // PURE by contract
 
-	// Undefined propagates on the DATA plane (selectors, indexing, slicing, operators — a chain like a.b.c
-	// misses at any level and answers one undefined) and raises on the ACTION plane (call, iteration,
-	// membership, members). Getting an iterator is an action, so IsIterable answers false and for-in raises.
+	// Undefined has no parts: an index or a selector on it is a miss (a strict read raises), whatever the key or
+	// the name — only its members answer; a slice of it is a read like an index (soft bound: undefined). It
+	// propagates through operators and raises on the ACTION plane (call, iteration, membership, member calls).
+	// Getting an iterator is an action, so IsIterable answers false and for-in raises.
 	IsIterable: ConstHook(false), // PURE by contract
 
-	Equal:               undefinedTypeEqual,                                                        // PURE by contract
-	UnaryOp:             undefinedTypeUnaryOp,                                                      // PURE by contract
-	BinaryOp:            undefinedTypeBinaryOp,                                                     // PURE by contract
-	AccessIndex:         func(Value, Value) (Value, error) { return Undefined, nil },               // PURE by contract
-	AccessNamedProperty: func(VM, Value, string) (Value, error) { return Undefined, nil },          // PURE by contract
-	Slice:               func(Value, Value, Value) (Value, error) { return Undefined, nil },        // PURE by contract
-	SliceStep:           func(Value, Value, Value, Value) (Value, error) { return Undefined, nil }, // PURE by contract
-	AsBool:              func(Value) (bool, bool) { return false, true },                           // PURE by contract
+	Equal:               undefinedTypeEqual,                                                             // PURE by contract
+	UnaryOp:             undefinedTypeUnaryOp,                                                           // PURE by contract
+	BinaryOp:            undefinedTypeBinaryOp,                                                          // PURE by contract
+	AccessIndex:         func(Value, Value) (Value, bool, error) { return Undefined, false, nil },       // PURE by contract — a miss, whatever the key
+	Gather:              func(Value, []Value, []Value, []bool) (Value, error) { return Undefined, nil }, // PURE by contract — every key missed softly (a strict one raised): nothing to rebuild
+	AccessNamedProperty: PropertyByLookup,                                                               // PURE by contract — its members, else a miss
+	Slice:               undefinedTypeSlice,                                                             // PURE by contract
+	SliceStep:           undefinedTypeSliceStep,                                                         // PURE by contract
+	AsBool:              func(Value) (bool, bool) { return false, true },                                // PURE by contract
 
 	Methods: undefinedMethods,
 }
@@ -167,6 +182,39 @@ func undefinedTypeFormat(v Value, sp fspec.FormatSpec) (string, error) {
 		return "", errs.NewUnsupportedFormatSpec(v.TypeName(), sp)
 	}
 	return fspec.ApplyGenerics(undefinedTypeName, sp, fspec.AlignLeft), nil
+}
+
+// PURE by contract. undefined has no parts: a strict slice of it raises, as a strict index does; with a soft bound
+// (x[?lo:hi], x[lo:?hi]) it answers undefined.
+func undefinedTypeSlice(v Value, s Value, e Value, soft SliceSoft) (Value, error) {
+	if soft != 0 {
+		return Undefined, nil
+	}
+	return Undefined, undefinedSliceError(s, e, Undefined)
+}
+
+// PURE by contract
+func undefinedTypeSliceStep(v Value, s Value, e Value, step Value, soft SliceSoft) (Value, error) {
+	if soft != 0 {
+		return Undefined, nil
+	}
+	return Undefined, undefinedSliceError(s, e, step)
+}
+
+// undefinedSliceError is the error of a strict slice of undefined: key_not_found, the kind of a strict index of it,
+// naming the slice as written.
+func undefinedSliceError(s, e, step Value) error {
+	bound := func(b Value) string {
+		if b.Type == value.Undefined {
+			return ""
+		}
+		return b.String()
+	}
+	slice := "[" + bound(s) + ":" + bound(e)
+	if step.Type != value.Undefined {
+		slice += ":" + step.String()
+	}
+	return errs.NewKeyNotFoundError("slice", slice+"]", undefinedTypeName)
 }
 
 func undefinedTypeEqual(v Value, other Value, _ bool) bool {

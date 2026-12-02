@@ -176,9 +176,9 @@ func (p *Parser) parseExpr() ast.Expression {
 
 	// range literal: "low..high" or "low..high:step", sugar for range(low, high[, step]). Kept out of the
 	// binary-operator precedence table (see token.Precedence) so plain parseBinaryExpr/parseExprNoRange never
-	// consume it — that's what lets parseIndexOrSlice tell "arr[low..high]" (a slice) apart from "arr[<range
-	// value>]" (an index). Building the range here rather than in parseBinaryExpr's own loop, then feeding the
-	// result back into continueBinaryExpr, lets looser operators that follow attach normally, e.g.
+	// consume it — that's what lets parseIndexOrSlice take "x[low..high]" as a key list without a step, and refuse
+	// '..' where a slice bound is expected. Building the range here rather than in parseBinaryExpr's own loop, then
+	// feeding the result back into continueBinaryExpr, lets looser operators that follow attach normally, e.g.
 	// "1..5 == range(1,5)" parses as "(1..5) == range(1,5)", not a dangling '==' after the range.
 	if p.token == tokens.DotDot {
 		expr = p.parseRangeExpr(expr)
@@ -194,7 +194,7 @@ func (p *Parser) parseExpr() ast.Expression {
 
 // parseExprNoRange parses a full expression except for the trailing "..high[:step]" range suffix. It is used by
 // parseExpr (which adds the range suffix back on) and by parseIndexOrSlice, which must see an unconsumed DotDot
-// token itself in order to treat it as an alternate low/high separator (see parseIndexOrSlice).
+// token itself: a key's range takes no step there, and a slice bound takes no range (see parseKeyItem).
 func (p *Parser) parseExprNoRange() ast.Expression {
 	return p.parseBinaryExpr(token.LowestPrec + 1)
 }
@@ -208,8 +208,8 @@ const rangeHighPrec = 4
 // parseRangeExpr parses the "..high[:step]" suffix of a bare range literal, given the already-parsed low operand,
 // producing an *expression.Range — a distinct node type from *expression.Slice, since a bare range is a
 // value-producing expression (sugar for range(low, high[, step])), not an operation on a receiver. Only used outside
-// of index/slice brackets (see parseExpr); arr[low..high] is handled entirely within parseIndexOrSlice instead,
-// producing an *expression.Slice as always.
+// of index/slice brackets (see parseExpr); inside them parseKeyItem builds the range of x[low..high], a list of
+// keys, without a step.
 func (p *Parser) parseRangeExpr(low ast.Expression) ast.Expression {
 	if p.trace {
 		defer untracep(tracep(p, "RangeExpression"))
@@ -338,9 +338,27 @@ L:
 		case tokens.Period:
 			p.next()
 
-			switch p.token {
-			case tokens.Ident:
-				x = p.parseSelector(x)
+			// x.?name: the selector's soft slot. '.' precedes the '?', so it never reads as a ternary.
+			soft := false
+			if p.token == tokens.Question {
+				soft = true
+				p.next()
+			}
+			switch {
+			case p.token == tokens.Ident:
+				x = p.parseSelector(x, soft)
+			case p.token == tokens.LParen && !soft:
+				x = p.parseNameList(x) // x.(a, ?b): the selector, pointwise
+			case p.token == tokens.LParen:
+				pos := p.pos
+				p.error(pos, softNameListMsg) // x.?(a)
+				p.advance(stmtStart)
+				return &expression.Invalid{From: pos, To: p.pos}
+			case p.token == tokens.LBrack && !soft:
+				pos := p.pos
+				p.error(pos, dotBrackMsg) // x.[a]
+				p.advance(stmtStart)
+				return &expression.Invalid{From: pos, To: p.pos}
 			default:
 				pos := p.pos
 				p.errorExpected(pos, "selector")
@@ -349,6 +367,8 @@ L:
 			}
 		case tokens.LBrack:
 			x = p.parseIndexOrSlice(x)
+		case tokens.At:
+			x = p.parseSubset(x)
 		case tokens.LParen:
 			x = p.parseCall(x)
 		default:
@@ -394,6 +414,7 @@ func (p *Parser) parseCall(x ast.Expression) ast.Expression {
 				RParen:     rparen,
 				Ellipsis:   ellipsis,
 				Args:       list,
+				Soft:       sel.Soft,
 			}
 		}
 		// Defensive fallback: if selector is ever not identifier-based.
@@ -434,46 +455,86 @@ func (p *Parser) parseIndexOrSlice(x ast.Expression) ast.Expression {
 	lbrack := p.expect(tokens.LBrack)
 	p.exprLevel++
 
-	// "arr[low:high:step]" and "arr[low..high:step]" are equivalent spellings of the same slice: the low/high
-	// separator may be ':' or '..', but the step separator (if present) is always ':'. Operands are parsed with
-	// parseExprNoRange rather than parseExpr so a bare DotDot is left unconsumed for the checks below instead of
-	// being swallowed into a range value by parseExpr's own range handling.
-	var index [3]ast.Expression
-	if p.token != tokens.Colon && p.token != tokens.DotDot {
-		index[0] = p.parseExprNoRange()
+	// A '?' before the first slot marks it soft: the key x[?k], or the low bound x[?lo:hi] — which of the two is
+	// known once a ':' is seen. A '?' before the high bound marks it soft (x[lo:?hi]); the step takes none.
+	//
+	// Inside the brackets "lo..hi" is the range expression — a list of keys (x[0..2] is x[0, 1]); the slice is
+	// spelled with ':' only. A bare ternary is not a key (x[(c ? 1 : 2)]).
+	softLow := p.parseSoftMark()
+	var first ast.Expression
+	firstRange := false
+	switch {
+	case p.token == tokens.DotDot:
+		p.error(p.pos, rangeSliceMsg) // x[..hi]
+		p.token = tokens.Colon        // recover as the slice it was meant to be
+	case p.token == tokens.Colon, softLow && p.token == tokens.RBrack:
+	default:
+		first, firstRange = p.parseKeyItem()
 	}
+
+	if p.token == tokens.Comma {
+		return p.parseKeyList(x, lbrack, expression.KeyItem{Key: first, Soft: softLow})
+	}
+
+	var index [3]ast.Expression
+	index[0] = first
 	numSeps := 0
-	if p.token == tokens.Colon || p.token == tokens.DotDot {
+	softHigh := false
+	if p.token == tokens.Colon {
+		if firstRange {
+			p.error(p.pos, rangeSliceMsg) // x[lo..hi:step]
+		}
 		numSeps++
 		p.next()
 
 		if p.token != tokens.RBrack && p.token != tokens.EOF {
-			if p.token != tokens.Colon {
+			softHigh = p.parseSoftMark()
+			if p.token != tokens.Colon && !(softHigh && p.token == tokens.RBrack) {
 				index[1] = p.parseExprNoRange()
 			}
 		}
 	}
-	if p.token == tokens.Colon {
+	if numSeps > 0 && p.token == tokens.Colon {
 		numSeps++
 		p.next()
 
 		if p.token != tokens.RBrack && p.token != tokens.EOF {
+			if p.token == tokens.Question {
+				p.error(p.pos, softStepMsg)
+				p.next()
+			}
 			index[2] = p.parseExprNoRange()
 		}
 	}
+	if numSeps > 0 && p.token == tokens.DotDot {
+		p.error(p.pos, rangeSliceMsg) // x[lo:hi..]
+		p.next()
+		if p.token != tokens.RBrack && p.token != tokens.EOF {
+			p.parseExprNoRange()
+		}
+	}
+	if numSeps > 0 && p.token == tokens.Comma {
+		p.error(p.pos, keyListSliceMsg) // x[0:2, 4], x[0:2,]
+		p.parseKeyItems(nil, tokens.RBrack)
+	}
 
+	if p.token == tokens.Semicolon && p.tokenLit == "\n" {
+		p.next() // a newline before ']'
+	}
 	p.exprLevel--
 	rbrack := p.expect(tokens.RBrack)
 
 	if numSeps > 0 {
 		// slice expression
 		return &expression.Slice{
-			Expr:   x,
-			LBrack: lbrack,
-			RBrack: rbrack,
-			Low:    index[0],
-			High:   index[1],
-			Step:   index[2],
+			Expr:     x,
+			LBrack:   lbrack,
+			RBrack:   rbrack,
+			Low:      index[0],
+			High:     index[1],
+			Step:     index[2],
+			SoftLow:  softLow,
+			SoftHigh: softHigh,
 		}
 	}
 	return &expression.Index{
@@ -481,16 +542,261 @@ func (p *Parser) parseIndexOrSlice(x ast.Expression) ast.Expression {
 		LBrack: lbrack,
 		RBrack: rbrack,
 		Index:  index[0],
+		Soft:   softLow,
 	}
 }
 
-func (p *Parser) parseSelector(x ast.Expression) ast.Expression {
+// parseKeyItem parses one key of an index slot or a key list: an expression without a ternary, where "lo..hi" is
+// the range expression (a list of keys). It answers whether the item is a bare range, whose ':' is refused — the
+// slice is spelled x[lo:hi], never x[lo..hi:step].
+func (p *Parser) parseKeyItem() (ast.Expression, bool) {
+	x := p.parseExprNoRange()
+	if p.token != tokens.DotDot {
+		return x, false
+	}
+	pos := p.pos
+	p.next()
+	switch p.token {
+	case tokens.RBrack, tokens.RParen, tokens.Comma, tokens.Colon, tokens.EOF:
+		p.error(pos, rangeSliceMsg) // x[lo..], x[lo..:step], x@(lo..)
+		return x, false
+	case tokens.Question:
+		p.error(p.pos, rangeSliceMsg) // x[?lo..?hi]
+		p.next()
+	}
+	high := p.parseBinaryExpr(rangeHighPrec)
+	r := p.continueBinaryExpr(&expression.Range{Low: x, High: high}, token.LowestPrec+1)
+	_, bare := r.(*expression.Range)
+	return r, bare
+}
+
+// parseKeyList parses the rest of a key list x[k1, ?k2, …] after its first item: each item a key or a list of keys,
+// optionally marked '?'. A trailing comma and a newline before ']' are accepted, as in an array literal; after one
+// key the comma makes it a key list of one (x[k,] answers an array of one, x[k] the bare part).
+func (p *Parser) parseKeyList(x ast.Expression, lbrack core.Pos, first expression.KeyItem) ast.Expression {
+	if first.Key == nil {
+		p.errorExpected(p.pos, "key") // x[, k], x[,]
+	}
+	items := p.parseKeyItems([]expression.KeyItem{first}, tokens.RBrack)
+	if p.token == tokens.Semicolon && p.tokenLit == "\n" {
+		p.next() // a newline before ']'
+	}
+	p.exprLevel--
+	rbrack := p.expect(tokens.RBrack)
+	return &expression.IndexList{Expr: x, LBrack: lbrack, Items: items, RBrack: rbrack}
+}
+
+// parseKeyItems parses the items of a key list that follow a comma — ", ?k", ", list" — appending them to items,
+// up to the closing token (']', or the ')' of a subset access; not consumed). A trailing comma, and a newline before
+// the closing token, end the list. A slice among the items, or a range without its low bound, is refused.
+func (p *Parser) parseKeyItems(items []expression.KeyItem, closing token.Token) []expression.KeyItem {
+	for p.token == tokens.Comma {
+		p.next()
+		if p.token == closing {
+			break
+		}
+		if p.token == tokens.Semicolon && p.tokenLit == "\n" && p.peekToken() == closing {
+			p.next()
+			break
+		}
+		soft := p.parseSoftMark()
+		if p.token == tokens.Comma || p.token == closing {
+			if !soft {
+				p.errorExpected(p.pos, "key")
+			}
+			continue
+		}
+		if p.token == tokens.DotDot {
+			p.error(p.pos, rangeSliceMsg) // x[0, ..2]
+			p.next()
+			if p.token == tokens.Comma || p.token == closing || p.token == tokens.EOF {
+				continue
+			}
+		}
+		key, _ := p.parseKeyItem()
+		items = append(items, expression.KeyItem{Key: key, Soft: soft})
+		p.refuseSliceItem()
+	}
+	return items
+}
+
+// refuseSliceItem reports the ':' of a slice written as an item of a key list (x[0, 2:4], x[0, 1:2:3]) and skips
+// its bounds.
+func (p *Parser) refuseSliceItem() {
+	for p.token == tokens.Colon {
+		p.error(p.pos, keyListSliceMsg)
+		p.next()
+		switch p.token {
+		case tokens.RBrack, tokens.RParen, tokens.Comma, tokens.Colon, tokens.EOF:
+		default:
+			p.parseExprNoRange()
+		}
+	}
+}
+
+// parseSubset parses the subset access after its receiver: x@(k1, ?k2, list) — '@' and a parenthesised list of
+// exactly the items of the key list of x[…], one item or more, never a slice. Nothing else follows '@': no bare
+// operand (x@l is x@(l)), no name form.
+func (p *Parser) parseSubset(x ast.Expression) ast.Expression {
+	if p.trace {
+		defer untracep(tracep(p, "Subset"))
+	}
+
+	at := p.expect(tokens.At)
+	if p.token != tokens.LParen {
+		p.error(at, subsetParenMsg) // x@l, x@10, x@[1, 2], x@.(a, b)
+		p.advance(stmtStart)
+		return &expression.Invalid{From: at, To: p.pos}
+	}
+
+	lparen := p.expect(tokens.LParen)
+	p.exprLevel++
+	var items []expression.KeyItem
+	if p.token == tokens.RParen {
+		p.error(lparen, emptySubsetMsg) // x@()
+	} else {
+		soft := p.parseSoftMark()
+		switch {
+		case p.token == tokens.DotDot:
+			p.error(p.pos, rangeSliceMsg) // x@(..2)
+			p.next()
+		case p.token == tokens.Colon:
+			p.error(p.pos, subsetSliceMsg) // x@(:2)
+		case p.token == tokens.Comma:
+			p.errorExpected(p.pos, "key") // x@(, k), x@(,)
+		}
+		if p.token != tokens.Comma && p.token != tokens.RParen && p.token != tokens.Colon && p.token != tokens.EOF {
+			key, _ := p.parseKeyItem()
+			items = append(items, expression.KeyItem{Key: key, Soft: soft})
+		}
+		if p.token == tokens.Colon {
+			p.error(p.pos, subsetSliceMsg) // x@(0:2)
+			p.refuseSliceItem()
+		}
+		items = p.parseKeyItems(items, tokens.RParen)
+	}
+	if p.token == tokens.Semicolon && p.tokenLit == "\n" {
+		p.next() // a newline before ')'
+	}
+	p.exprLevel--
+	rparen := p.expect(tokens.RParen)
+	return &expression.IndexList{Expr: x, At: at, Subset: true, LBrack: lparen, Items: items, RBrack: rparen}
+}
+
+// parseNameList parses the name form x.(a, ?b, …) after its '.': one selector name or more, each optionally marked
+// '?' — names only, as a parameter list holds them. A trailing comma and a newline before ')' are accepted, as in
+// an array literal.
+func (p *Parser) parseNameList(x ast.Expression) ast.Expression {
+	if p.trace {
+		defer untracep(tracep(p, "NameList"))
+	}
+
+	lparen := p.expect(tokens.LParen)
+	p.exprLevel++
+
+	var names []expression.NameItem
+	for p.token != tokens.RParen && p.token != tokens.EOF {
+		soft := false
+		if p.token == tokens.Question {
+			soft = true
+			p.next()
+		}
+		if p.token != tokens.Ident {
+			p.error(p.pos, nameItemMsg) // x.(1), x.("a"), x.(a + b)
+			p.advance(stmtStart)
+			p.exprLevel--
+			return &expression.Invalid{From: lparen, To: p.pos}
+		}
+		id := p.parseIdent()
+		names = append(names, expression.NameItem{Name: id.Name, NamePos: id.NamePos, Soft: soft})
+
+		if p.token == tokens.Comma {
+			p.next()
+			if p.token == tokens.Semicolon && p.tokenLit == "\n" && p.peekToken() == tokens.RParen {
+				p.next() // a trailing comma, then a newline before ')'
+			}
+			continue
+		}
+		if p.token == tokens.Semicolon && p.tokenLit == "\n" {
+			p.next() // a newline before ')'
+			if p.token != tokens.RParen && p.token != tokens.EOF {
+				p.errorExpected(p.pos, "')'") // x.(a⏎, b): a newline ends the list, as in an array literal
+				p.advance(stmtStart)
+				p.exprLevel--
+				return &expression.Invalid{From: lparen, To: p.pos}
+			}
+		}
+		if p.token != tokens.RParen && p.token != tokens.EOF {
+			p.error(p.pos, nameItemMsg) // x.(a.b), x.(a[0]), x.(a b)
+			p.advance(stmtStart)
+			p.exprLevel--
+			return &expression.Invalid{From: lparen, To: p.pos}
+		}
+		break
+	}
+
+	p.exprLevel--
+	rparen := p.expect(tokens.RParen)
+	if len(names) == 0 {
+		p.error(lparen, emptyNameListMsg) // x.()
+	}
+	return &expression.NameList{Expr: x, LParen: lparen, Names: names, RParen: rparen}
+}
+
+// The refusals of a '?' outside the slots that take it: a soft slot is a single index x[?k], a selector x.?name or
+// a slice bound x[?lo:?hi].
+const (
+	softEmptyMsg = "'?' marks the key or slice bound that follows it (x[?k], x[?lo:?hi]); none follows"
+	// rangeSliceMsg refuses '..' as a slice separator: inside brackets lo..hi is a range, a list of keys
+	rangeSliceMsg = "inside brackets 'lo..hi' is a range — a list of keys (x[0..2] is x[0, 1]); a slice is spelled with ':' (x[lo:hi], x[lo:hi:step], x[?lo:?hi])"
+	// keyListSliceMsg refuses a slice as an item of a key list
+	keyListSliceMsg = "a key list takes keys and lists of keys, not a slice: write the range (x[0, 2..4])"
+	// emptyNameListMsg refuses x.()
+	emptyNameListMsg = "the name form x.(a, b) names one name or more"
+	// nameItemMsg refuses an item of the name form that is not a name
+	nameItemMsg = "the name form x.(a, ?b) takes selector names only, as a parameter list does; to read keys, write the key list x[k1, k2]"
+	// dotBrackMsg refuses '[' after '.': the name form takes parentheses, a key list takes no '.'
+	dotBrackMsg = "'.' takes a selector name or the name form in parentheses x.(a, b); a key list is written without '.': x[k1, k2]"
+	// softNameListMsg refuses a '?' before the parentheses of the name form
+	softNameListMsg = "'?' marks one name of the name form: write x.(?a), not x.?(a)"
+	// emptySubsetMsg refuses x@()
+	emptySubsetMsg = "the subset access x@(k1, k2) takes one key or more"
+	// subsetSliceMsg refuses a slice in a subset access
+	subsetSliceMsg = "a subset access takes keys and lists of keys, not a slice: write the range (x@(lo..hi)) or the slice (x[lo:hi])"
+	// subsetParenMsg refuses an '@' that no parenthesised key list follows
+	subsetParenMsg = "the subset access takes its keys in parentheses: write x@(k), x@(k1, ?k2) or x@(list) — a record's fields by name are x@(\"a\", \"b\")"
+	// atMsg refuses an '@' that no subset access follows
+	atMsg        = "'@' is the subset access, written after a value: x@(k1, k2)"
+	softStepMsg  = "'?' marks a slice bound (x[?lo:?hi]); a slice step takes no '?'"
+	softValueMsg = "'?' marks a soft index, selector or slice bound slot (x[?k], x.?name, x[?lo:?hi]) or a soft destructuring target (a, ?b := v), never a value"
+	// unpackFormMsg refuses a rest target outside the target list of an assignment
+	unpackFormMsg = "'...' marks a rest destructuring target (...rest) before '=' or ':=', never a value"
+	// targetFormMsg refuses a '...' after an expression in a target list (4...y)
+	targetFormMsg = "a destructuring target is name, _, ?name or ...name ('...' comes before the rest target's name); an expression takes no '...' here"
+)
+
+// parseSoftMark reads the '?' of a soft index or slice-bound slot: it answers whether one is there (and skips it),
+// reporting a '?' that no index or bound follows (x[?], x[?:], x[:?]).
+func (p *Parser) parseSoftMark() bool {
+	if p.token != tokens.Question {
+		return false
+	}
+	pos := p.pos
+	p.next()
+	switch p.token {
+	case tokens.RBrack, tokens.RParen, tokens.Colon, tokens.DotDot, tokens.Comma, tokens.EOF:
+		p.error(pos, softEmptyMsg)
+	}
+	return true
+}
+
+func (p *Parser) parseSelector(x ast.Expression, soft bool) ast.Expression {
 	if p.trace {
 		defer untracep(tracep(p, "Selector"))
 	}
 
 	sel := p.parseIdent()
-	return &expression.Selector{Expr: x, Sel: &scalar.String{
+	return &expression.Selector{Expr: x, Soft: soft, Sel: &scalar.String{
 		Value:    sel.Name,
 		ValuePos: sel.NamePos,
 		Literal:  sel.Name,
@@ -680,6 +986,12 @@ func (p *Parser) parseOperand() ast.Expression {
 
 	case tokens.Func: // function literal
 		return p.parseFuncLit()
+
+	case tokens.Question: // a '?' where an operand starts: `?1`, `f(?x)`, `[?1]`
+		p.error(p.pos, softValueMsg)
+
+	case tokens.At: // an '@' where an operand starts: `@(0)`, a line that starts with `@(`
+		p.error(p.pos, atMsg)
 
 	default:
 		p.errorExpected(p.pos, "operand")
@@ -985,7 +1297,7 @@ func (p *Parser) parseStmt() (stmt ast.Statement) {
 		tokens.TimeString, tokens.DateString, tokens.UUIDString, tokens.RawString, tokens.FString, tokens.True, tokens.False,
 		tokens.Undefined, tokens.Import, tokens.Var, tokens.LParen, tokens.LBrace,
 		tokens.LBrack, tokens.Add, tokens.Sub, tokens.Mul, tokens.And, tokens.Xor,
-		tokens.Not:
+		tokens.Not, tokens.Question, tokens.Ellipsis: // '?' and '...' start a destructuring target
 		s := p.parseSimpleStmt(false)
 		p.expectSemi()
 		return s
@@ -1008,6 +1320,12 @@ func (p *Parser) parseStmt() (stmt ast.Statement) {
 	case tokens.RBrace:
 		// semicolon may be omitted before a closing "}"
 		return &statement.Empty{Semicolon: p.pos, Implicit: true}
+	case tokens.At:
+		// a line that starts with '@(': the subset access never continues the line before it
+		pos := p.pos
+		p.error(pos, atMsg)
+		p.advance(stmtStart)
+		return &statement.Invalid{From: pos, To: p.pos}
 	default:
 		pos := p.pos
 		p.errorExpected(pos, "statement")
@@ -1294,10 +1612,13 @@ func (p *Parser) parseSimpleStmt(forIn bool) ast.Statement {
 		p.forInLHS = true
 		p.forInNest = 0
 	}
-	x := p.parseExprList()
+	x := p.parseTargetList()
 	p.forInLHS = prevForInLHS
 	if !p.forInLHS {
 		p.forInNest = 0
+	}
+	if p.token != tokens.Assign && p.token != tokens.Define {
+		p.refuseUnpackTargets(x)
 	}
 
 	switch p.token {
@@ -1359,7 +1680,7 @@ func (p *Parser) parseSimpleStmt(forIn bool) ast.Statement {
 	case tokens.Define,
 		tokens.AddAssign, tokens.SubAssign, tokens.MulAssign, tokens.QuoAssign,
 		tokens.RemAssign, tokens.AndAssign, tokens.OrAssign, tokens.XorAssign,
-		tokens.ShlAssign, tokens.ShrAssign, tokens.AndNotAssign:
+		tokens.ShlAssign, tokens.ShrAssign, tokens.AndNotAssign, tokens.QuestionAssign:
 		pos, tok := p.pos, p.token
 		p.next()
 		y := p.parseExpr()
@@ -1376,6 +1697,77 @@ func (p *Parser) parseSimpleStmt(forIn bool) ast.Statement {
 		return s
 	}
 	return &statement.Expression{Expr: x[0]}
+}
+
+// parseTargetList reads the left side of a simple statement: a list of expressions, where each item may also be a
+// destructuring target form — `?name`, `...name`. An item that starts with '?' or '...' is a target (no expression
+// starts with either); any other item is an expression, and a '...' after it is refused. Whether the list is a
+// target list is known only at the token after it: the caller refuses the target forms unless that is '=' or ':='
+// (refuseUnpackTargets).
+func (p *Parser) parseTargetList() (list []ast.Expression) {
+	if p.trace {
+		defer untracep(tracep(p, "TargetList"))
+	}
+
+	list = append(list, p.parseTargetItem())
+	for p.token == tokens.Comma {
+		p.next()
+		list = append(list, p.parseTargetItem())
+	}
+	return
+}
+
+// parseTargetItem reads one item of parseTargetList.
+func (p *Parser) parseTargetItem() ast.Expression {
+	switch p.token {
+	case tokens.Question:
+		pos := p.pos
+		p.next()
+		if p.token != tokens.Ident {
+			p.error(pos, softValueMsg) // `?1`, `?(x)`: a '?' where a value starts
+			p.advance(stmtStart)
+			return &expression.Invalid{From: pos, To: p.pos}
+		}
+		return &expression.UnpackTarget{From: pos, Soft: true, Name: p.parseIdent()}
+	case tokens.Ellipsis:
+		pos := p.pos
+		p.next()
+		soft := p.parseTargetSoftMark()
+		return &expression.UnpackTarget{From: pos, Ellipsis: pos, Soft: soft, Name: p.parseIdent()}
+	}
+	x := p.parseExpr()
+	if p.token != tokens.Ellipsis {
+		return x
+	}
+	p.error(p.pos, targetFormMsg) // 4...y, a...b
+	p.advance(stmtStart)
+	return &expression.Invalid{From: x.Pos(), To: p.pos}
+}
+
+// parseTargetSoftMark reads a '?' after the '...' of a rest target (...?name, refused by the compiler), answering
+// whether one is there.
+func (p *Parser) parseTargetSoftMark() bool {
+	if p.token != tokens.Question {
+		return false
+	}
+	p.next()
+	return true
+}
+
+// refuseUnpackTargets reports every destructuring target form in a list that turned out not to be the target list
+// of an assignment ('=' or ':=' does not follow it).
+func (p *Parser) refuseUnpackTargets(list []ast.Expression) {
+	for _, x := range list {
+		t, ok := x.(*expression.UnpackTarget)
+		if !ok {
+			continue
+		}
+		if t.Ellipsis.IsValid() {
+			p.error(t.Ellipsis, unpackFormMsg)
+		} else {
+			p.error(t.From, softValueMsg)
+		}
+	}
 }
 
 func (p *Parser) parseExprList() (list []ast.Expression) {

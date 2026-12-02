@@ -666,16 +666,17 @@ func intRangeDedup(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return v, nil
 }
 
-// Answer the elements from `start` to `end` as a range, keeping the receiver's direction; bounds **clamp**, negative
-// indices count from the end.
+// Answer the elements from `start` to `end` as a range, keeping the receiver's direction; negative indices count
+// from the end, and a bound out of range raises.
 //
-// Elements at positions `[i, j)`, keeping the receiver's direction. Positions clamp to the valid interval
-// (reading past the end is harmless); negative positions count from the end.
+// Elements at positions `[i, j)`, keeping the receiver's direction. The bounds follow the slice rule of the
+// sequences: a bound outside `-len … len`, or a `start` after `end`, raises `index_out_of_bounds`.
 //
 // ```go
 // range(1, 10).slice(2, 5)              // => range(3, 6) — elements 3, 4, 5
-// range(1, 10).slice(2, 100)            // => range(3, 10) — clamps
+// range(1, 10).slice(-2)                // => range(8, 10)
 // range(10, 0, 3).slice(1, 3).array()   // => [7, 4] — direction kept
+// range(1, 10).slice(2, 100)            // Error: index_out_of_bounds
 // ```
 //
 //kavun:member slice pure ([start[, end]]) -> range
@@ -686,12 +687,11 @@ func intRangeSlice(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 		return Undefined, err
 	}
 	o := (*IntRange)(v.Ptr)
-	si, ei, err := readSliceBounds(name, s, e)
+	si, ei, err := ResolveSliceBounds(name, s, e, 0, int(o.Len()))
 	if err != nil {
 		return Undefined, err
 	}
-	si, ei = seq.NormalizeSliceBounds(si, s.Type != value.Undefined, ei, e.Type != value.Undefined, o.Len())
-	return intRangeSub(o, si, ei-si), nil
+	return intRangeSub(o, int64(si), int64(ei-si)), nil
 }
 
 // Split into consecutive ranges of up to `n` elements, answered as an array.
@@ -728,4 +728,48 @@ func intRangeChunk(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 		chunks = append(chunks, intRangeSub(o, at, min(size, n-at)))
 	}
 	return NewArrayValue(chunks, false), nil
+}
+
+// Read one int, or several, as the index reads them — with a default at a miss instead of raising.
+//
+// `x.get(k)` is `x[k]`, and `x.get(ks)` with a list of indexes (an `array` or a `range`) is the key list `x[ks]`, an
+// array of the ints. Without a default a miss raises exactly what the index raises; with one, a miss answers the
+// default as-is — at each miss of a list. An index of the wrong type is no miss and raises either way. The member twin
+// of the index, see [Key lists](kavun:doc/language#key-lists-xk1-k2).
+//
+// ```go
+// r := 10..20
+// r.get(1)               // => 11
+// r.get(-1)              // => 19
+// r.get(99, 0)           // => 0
+// r.get([0, 99], 0)      // => [10, 0]
+// r.get(99)              // Error: index_out_of_bounds
+// ```
+//
+//kavun:member get pure (key[, default]) -> value
+func intRangeGet(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+	return memberGet(v, args)
+}
+
+// Narrow the range to the ints at the keys — a new `array` of the ints (a range holds no subset of its own) — with a
+// default filling each miss instead of raising.
+//
+// `x.pick(ks)` is the subset access `x@(ks)`: `ks` an index, or a list of indexes (an `array` or a `range`), each read
+// as the index reads it, and the ints come in key order, a repeated index repeated. Without a default a miss raises
+// exactly what the index raises; with one, the default — any value — fills each miss, where the syntax form's soft key
+// `x@(?k)` leaves the miss out. The result is new and mutable, its parts shared as `x[k]` answers them. See
+// [Subset access](kavun:doc/language#subset-access-xk1-k2).
+//
+// ```go
+// r := 10..20
+// r.pick([2, 0])         // => [12, 10] — an array: a range holds no subset of its own
+// r.pick(0..3)           // => [10, 11, 12]
+// r.pick([0, 99], 0)     // => [10, 0]
+// r@(0, ?99)             // => [10] — the syntax form drops a soft miss
+// r.pick([0, 99])        // Error: index_out_of_bounds
+// ```
+//
+//kavun:member pick pure (keys[, default]) -> array
+func intRangePick(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+	return memberPick("pick", v, args, pickValueFill(args))
 }

@@ -79,6 +79,22 @@ func walkExprWithStmt(e ast.Expression, stmtFn stmtRewriteFn, fn exprRewriteFn) 
 		changed = changed || c
 		// Sel is an Ident/expression selector; we do not fold it.
 
+	case *expression.IndexList:
+		n.Expr, c = walkExprWithStmt(n.Expr, stmtFn, fn)
+		changed = changed || c
+		for i := range n.Items {
+			n.Items[i].Key, c = walkExprWithStmt(n.Items[i].Key, stmtFn, fn)
+			changed = changed || c
+		}
+
+	case *expression.NameList:
+		n.Expr, c = walkExprWithStmt(n.Expr, stmtFn, fn)
+		changed = changed || c
+		// the names are selectors, never folded
+
+	case *expression.UnpackTarget:
+		// a destructuring target: its name is a definition, never rewritten
+
 	case *expression.Slice:
 		n.Expr, c = walkExprWithStmt(n.Expr, stmtFn, fn)
 		changed = changed || c
@@ -480,6 +496,19 @@ func isFoldableExpr(e ast.Expression, shadowed map[string]bool) bool {
 	case *expression.Index:
 		return isFoldableExpr(n.Expr, shadowed) && isFoldableExpr(n.Index, shadowed)
 
+	case *expression.IndexList:
+		// the multi-read is pure (each key the single read's); its array result is not a literal, so it folds only
+		// inside an enclosing foldable expression (len("hello"[0, 4]))
+		if !isFoldableExpr(n.Expr, shadowed) {
+			return false
+		}
+		for _, it := range n.Items {
+			if !isFoldableExpr(it.Key, shadowed) {
+				return false
+			}
+		}
+		return true
+
 	case *expression.Slice:
 		if !isFoldableExpr(n.Expr, shadowed) {
 			return false
@@ -742,6 +771,10 @@ func markLHSAddressed(e ast.Expression, get func(string) *nameUsage) {
 		markLHSAddressed(n.Expr, get)
 	case *expression.Index:
 		markLHSAddressed(n.Expr, get)
+	case *expression.IndexList:
+		markLHSAddressed(n.Expr, get)
+	case *expression.NameList:
+		markLHSAddressed(n.Expr, get)
 	case *expression.Slice:
 		markLHSAddressed(n.Expr, get)
 	case *expression.Parenthesis:
@@ -824,7 +857,16 @@ func collectNameUsage(root ast.Node) map[string]*nameUsage {
 			walkE(n.Expr, true)
 			walkE(n.Index, true)
 
+		case *expression.IndexList:
+			walkE(n.Expr, true)
+			for _, it := range n.Items {
+				walkE(it.Key, true)
+			}
+
 		case *expression.Selector:
+			walkE(n.Expr, true)
+
+		case *expression.NameList:
 			walkE(n.Expr, true)
 
 		case *expression.Slice:
@@ -900,6 +942,9 @@ func collectNameUsage(root ast.Node) map[string]*nameUsage {
 				switch t := lh.(type) {
 				case *expression.Identifier:
 					walkE(t, false)
+				case *expression.UnpackTarget:
+					// ?name, ...name: the name is a definition
+					walkE(t.Name, false)
 				default:
 					walkE(t, true)
 					markLHSAddressed(t, get)

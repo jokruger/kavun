@@ -57,7 +57,9 @@ const (
 	Keep     = 155
 	Map      = 156
 	Remove   = 157
-	// 158…176 reserved
+	Get      = 158
+	Pick     = 159
+	// 160…176 reserved
 
 	// sequences — order, ends, slices (array, bytes, runes, string, range)
 	First     = 177
@@ -94,7 +96,9 @@ const (
 	Replace      = 233
 	Split        = 234
 	FlatMap      = 235
-	// 236…248 reserved
+	Cut          = 236
+	CutExact     = 237
+	// 238…248 reserved
 
 	// text (string, runes; is_ascii also byte, rune, bytes; is_utf8 also rune, bytes)
 	IsASCII = 249

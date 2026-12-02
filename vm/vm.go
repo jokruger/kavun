@@ -97,6 +97,9 @@ type VM struct {
 	stack       []core.Value // operand stack
 	framesIndex int          // number of active frames; updated on calls, returns, and synthetic callback frames
 
+	// Working storage of the multi-reads (core.ReadMany, ReadSubset), reused across them: off the hot path.
+	readScratch core.ReadScratch
+
 	// Cold diagnostic state: only used when execution aborts or a stack trace is formatted.
 	fileSet      *ast.SourceFileSet // source positions for runtime stack traces
 	err          error              // last runtime error captured by run()
@@ -572,6 +575,146 @@ func (v *VM) runError() error {
 	return v.formatRuntimeError(v.err)
 }
 
+// readError answers a single read that did not produce a part: the hook's error when it raised one, else the miss
+// of a strict read (core.MissError) — a soft read answers its miss with undefined and never comes here. Out of line:
+// the hit path never reaches it.
+//
+//go:noinline
+func readError(err error, recv core.Value, key core.Value, selector bool) error {
+	if err != nil {
+		return err
+	}
+	return core.MissError(recv, key, selector)
+}
+
+// readKeyList answers x[ks] for a list ks in a single index slot: the multi-read of its keys, every key soft when
+// the slot is (x[?ks]). The list is the top of the stack, read in place; the result replaces the receiver and the
+// list. Out of line: the single read's hit path never comes here.
+//
+//go:noinline
+func (v *VM) readKeyList(recv core.Value, soft bool) error {
+	var mask core.KeyMask
+	if soft {
+		mask.Bits = 1
+	}
+	res, err := core.ReadMany(recv, v.stack[v.sp-1:v.sp], mask, &v.readScratch)
+	if err != nil {
+		return err
+	}
+	v.sp--
+	v.stack[v.sp-1] = res
+	return nil
+}
+
+// writeKeyList makes x[ks] = v for a list ks in the slot of a plain single write: the multi-write of its keys. The
+// list is the top of the stack (value, receiver, list), read in place; the three slots are popped. Out of line: the
+// single write's hit path never comes here.
+//
+//go:noinline
+func (v *VM) writeKeyList(recv, val core.Value) error {
+	err := core.WriteMany(recv, v.stack[v.sp-1:v.sp], val)
+	v.sp -= 3
+	return err
+}
+
+// accessIndexN answers the multi-read x[k1, ?k2, …] (or the subset x@(…), bc.KeyGather). Stack: recv, item1 …
+// itemN (N = Op1), replaced by the result; the soft mask is in Op3, or in the static pool (bc.KeyMaskStatic).
+//
+//go:noinline
+func (v *VM) accessIndexN(ci bc.Instruction) error {
+	base := v.sp - 1 - int(ci.Op1)
+	mask := core.KeyMask{Bits: ci.Op3}
+	if ci.Op2&bc.KeyMaskStatic != 0 {
+		mask = core.KeyMask{Ext: v.static.Bytes[ci.Op3].Elements}
+	}
+	var res core.Value
+	var err error
+	if ci.Op2&bc.KeyGather != 0 {
+		res, err = core.ReadSubset(v.stack[base], v.stack[base+1:v.sp], mask, &v.readScratch)
+	} else {
+		res, err = core.ReadMany(v.stack[base], v.stack[base+1:v.sp], mask, &v.readScratch)
+	}
+	if err != nil {
+		return err
+	}
+	v.stack[base] = res
+	v.sp = base + 1
+	return nil
+}
+
+// accessPropertyN answers the name form x.(a, ?b) — the selector of each name, into an array. The receiver on top is
+// replaced by the result; the names are in the static pool.
+//
+//go:noinline
+func (v *VM) accessPropertyN(ci bc.Instruction) error {
+	res, err := v.readNames(v.stack[v.sp-1], v.static.Unpacks[ci.Op3])
+	if err != nil {
+		return err
+	}
+	v.stack[v.sp-1] = res
+	return nil
+}
+
+// assignIndexN makes the multi-write x[k1, …, kN] = v. Stack: value, recv, item1 … itemN (N = Op1), all popped.
+//
+//go:noinline
+func (v *VM) assignIndexN(ci bc.Instruction) error {
+	base := v.sp - 2 - int(ci.Op1)
+	err := core.WriteMany(v.stack[base+1], v.stack[base+2:v.sp], v.stack[base])
+	v.sp = base
+	return err
+}
+
+// assignPropertyN makes the multi-write by name x.(a, b) = v. Stack: value, recv, both popped; the names are in the
+// static pool.
+//
+//go:noinline
+func (v *VM) assignPropertyN(ci bc.Instruction) error {
+	err := core.WriteNames(v, v.stack[v.sp-1], v.static.Unpacks[ci.Op3], v.stack[v.sp-2])
+	v.sp -= 2
+	return err
+}
+
+// unpack makes a destructuring. Stack: the value, replaced by one part per named target (N = Op1), the first on top;
+// the targets are in the static pool.
+//
+//go:noinline
+func (v *VM) unpack(in bc.Instruction) error {
+	n := int(in.Op1)
+	base := v.sp - 1
+	var buf [16]core.Value
+	parts := buf[:0]
+	if n > len(buf) {
+		parts = make([]core.Value, 0, n)
+	}
+	parts = parts[:n]
+	if err := core.Unpack(v, v.stack[base], v.static.Unpacks[in.Op3], parts); err != nil {
+		return err
+	}
+	for i, p := range parts {
+		v.stack[base+n-1-i] = p
+	}
+	v.sp = base + n
+	return nil
+}
+
+// readNames answers the name form x.(a, ?b): an array of the selector reads x.a, x.?b — each exactly the single
+// selector (a member read as a bound member, a field as its value), a strict miss raising as x.a does.
+func (v *VM) readNames(recv core.Value, names []core.UnpackTarget) (core.Value, error) {
+	vals := make([]core.Value, len(names))
+	for i, t := range names {
+		r, found, err := recv.AccessProperty(v, member.Lookup(t.Name), t.Name)
+		if !found || err != nil {
+			if err != nil || !t.Soft {
+				return core.Undefined, readError(err, recv, core.NewStringValue(t.Name), true)
+			}
+			r = core.Undefined
+		}
+		vals[i] = r
+	}
+	return core.NewArrayValue(vals, false), nil
+}
+
 // formatRuntimeError classifies a runtime error and annotates it with a stack trace built from the current frame
 // chain. Used when an error escapes all defers. See RuntimeError for what the host gets.
 func (v *VM) formatRuntimeError(err error) error {
@@ -640,6 +783,14 @@ func (v *VM) run() {
 		case opcodes.Jump:
 			v.ip = int(v.curInsts[v.ip].Op3) - 1
 
+		case opcodes.JumpDefined:
+			v.sp--
+			if v.stack[v.sp].Type != value.Undefined {
+				ci := v.curInsts[v.ip]
+				v.sp -= int(ci.Op1)
+				v.ip = int(ci.Op3) - 1
+			}
+
 		case opcodes.JumpFalsy:
 			v.sp--
 			l := v.stack[v.sp]
@@ -707,59 +858,9 @@ func (v *VM) run() {
 			v.sp--
 
 		case opcodes.Unpack:
-			n := int(v.curInsts[v.ip].Op1)
-			names := v.static.NameLists[v.curInsts[v.ip].Op3]
-			rhs := v.stack[v.sp-1]
-			v.sp--
-			switch rhs.Type {
-			case value.Array:
-				for i := n - 1; i >= 0; i-- {
-					idx := core.Value{Type: value.Int, Immutable: true, Data: uint64(int64(i))}
-					r, err := rhs.AccessIndex(idx)
-					if err != nil {
-						v.err = err
-						return
-					}
-					v.stack[v.sp] = r
-					v.sp++
-				}
-
-			case value.Dict, value.Record:
-				for i := n - 1; i >= 0; i-- {
-					if names[i] == "" {
-						v.stack[v.sp] = core.Undefined
-						v.sp++
-						continue
-					}
-					r, err := rhs.AccessIndex(core.NewStringValue(names[i]))
-					if err != nil {
-						v.err = err
-						return
-					}
-					v.stack[v.sp] = r
-					v.sp++
-				}
-
-			default:
-				if core.ModuleByType(rhs.Type) == nil {
-					v.err = errs.NewInvalidUnpackTypeError(rhs.TypeName())
-					return
-				}
-				// a module: keyed by name, each read exactly as m.name (a miss raises, as m.name does)
-				for i := n - 1; i >= 0; i-- {
-					if names[i] == "" {
-						v.stack[v.sp] = core.Undefined
-						v.sp++
-						continue
-					}
-					r, err := rhs.AccessNamedProperty(v, names[i])
-					if err != nil {
-						v.err = err
-						return
-					}
-					v.stack[v.sp] = r
-					v.sp++
-				}
+			if err := v.unpack(v.curInsts[v.ip]); err != nil {
+				v.err = err
+				return
 			}
 
 		case opcodes.Immutable:
@@ -883,7 +984,7 @@ func (v *VM) run() {
 			low := v.stack[v.sp-2]
 			l := v.stack[v.sp-3]
 			v.sp -= 3
-			res, err := l.Slice(low, high)
+			res, err := l.Slice(low, high, core.SliceSoft(v.curInsts[v.ip].Op1))
 			if err != nil {
 				v.err = err
 				return
@@ -897,7 +998,7 @@ func (v *VM) run() {
 			low := v.stack[v.sp-3]
 			l := v.stack[v.sp-4]
 			v.sp -= 4
-			res, err := l.SliceStep(low, high, step)
+			res, err := l.SliceStep(low, high, step, core.SliceSoft(v.curInsts[v.ip].Op1))
 			if err != nil {
 				v.err = err
 				return
@@ -961,32 +1062,101 @@ func (v *VM) run() {
 			v.sp++
 
 		case opcodes.AccessIndex:
+			flags := v.curInsts[v.ip].Op1
 			n := v.stack[v.sp-1]
 			l := v.stack[v.sp-2]
-			v.sp -= 2
-			res, err := l.AccessIndex(n)
-			if err != nil {
-				v.err = err
-				return
+			if n.Type >= value.Array && core.IsKeyList(n) {
+				// a list in the slot (x[[i, j]], x[lo..hi], x[?ks]): the multi-read of its keys. The one type test
+				// above is all the hit path pays: an int or a string key is below value.Array.
+				if flags&bc.ReadKeep != 0 {
+					// the read of x[ks] ?= y: the conditional write takes one key, never a list, so the list reads
+					// as absent and the write (bc.WriteValueOnTop) raises the receiver's own error for a key of the
+					// wrong type
+					v.stack[v.sp] = core.Undefined
+					v.sp++
+					continue
+				}
+				if err := v.readKeyList(l, flags&bc.ReadSoft != 0); err != nil {
+					v.err = err
+					return
+				}
+				continue
+			}
+			if flags&bc.ReadKeep == 0 {
+				v.sp -= 2
+			}
+			res, found, err := l.AccessIndex(n)
+			if !found || err != nil {
+				if err != nil || flags&bc.ReadSoft == 0 {
+					v.err = readError(err, l, n, false)
+					return
+				}
+				res = core.Undefined // the soft slot: a miss answers undefined
 			}
 			v.stack[v.sp] = res
 			v.sp++
 
 		case opcodes.AccessProperty:
 			ci := v.curInsts[v.ip]
-			res, err := v.stack[v.sp-1].AccessProperty(v, member.ID(ci.Op2), v.static.Strings[ci.Op3])
-			if err != nil {
+			recv := v.stack[v.sp-1]
+			res, found, err := recv.AccessProperty(v, member.ID(ci.Op2), v.static.Strings[ci.Op3])
+			if !found || err != nil {
+				if err != nil || ci.Op1&bc.ReadSoft == 0 {
+					v.err = readError(err, recv, core.NewStringValue(v.static.Strings[ci.Op3]), true)
+					return
+				}
+				res = core.Undefined // the soft slot: a miss answers undefined
+			}
+			if ci.Op1&bc.ReadKeep != 0 {
+				v.stack[v.sp] = res
+				v.sp++
+			} else {
+				v.stack[v.sp-1] = res
+			}
+
+		case opcodes.AccessIndexN:
+			if err := v.accessIndexN(v.curInsts[v.ip]); err != nil {
 				v.err = err
 				return
 			}
-			v.stack[v.sp-1] = res
+
+		case opcodes.AccessPropertyN:
+			if err := v.accessPropertyN(v.curInsts[v.ip]); err != nil {
+				v.err = err
+				return
+			}
 
 		case opcodes.AssignIndex:
+			flags := v.curInsts[v.ip].Op1
 			key := v.stack[v.sp-1]
 			recv := v.stack[v.sp-2]
 			val := v.stack[v.sp-3]
+			if key.Type >= value.Array && flags == 0 && core.IsKeyList(key) {
+				// a list in the slot of a plain write (x[[i, j]] = v, x[lo..hi] = v): the multi-write of its keys.
+				// The one type test above is all the hit path pays: an int or a string key is below value.Array.
+				if err := v.writeKeyList(recv, val); err != nil {
+					v.err = err
+					return
+				}
+				continue
+			}
+			if flags&bc.WriteValueOnTop != 0 {
+				recv, key, val = val, recv, key
+			}
 			v.sp -= 3
 			if err := recv.AssignIndex(key, val); err != nil {
+				v.err = err
+				return
+			}
+
+		case opcodes.AssignIndexN:
+			if err := v.assignIndexN(v.curInsts[v.ip]); err != nil {
+				v.err = err
+				return
+			}
+
+		case opcodes.AssignPropertyN:
+			if err := v.assignPropertyN(v.curInsts[v.ip]); err != nil {
 				v.err = err
 				return
 			}
@@ -995,6 +1165,9 @@ func (v *VM) run() {
 			ci := v.curInsts[v.ip]
 			recv := v.stack[v.sp-1]
 			val := v.stack[v.sp-2]
+			if ci.Op1&bc.WriteValueOnTop != 0 {
+				recv, val = val, recv
+			}
 			v.sp -= 2
 			if err := recv.AssignProperty(v, member.ID(ci.Op2), v.static.Strings[ci.Op3], val); err != nil {
 				v.err = err

@@ -104,8 +104,7 @@ func arrayInsert(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // Removes `delete_count` elements at `start`, then inserts the items there.
 //
 // The inserts take the add-side reading: an `array` argument **spreads** — the wrap (or `insert`) spells the
-// element. `start` outside `[0, len]` raises: reading past the end is harmless (`slice` clamps), editing past it is
-// not.
+// element. `start` outside `[0, len]` raises.
 //
 // ```go
 // [1, 2, 3, 4].splice(1, 2)          // => [1, 4]
@@ -903,16 +902,20 @@ func arrayIsEmpty(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return BoolValue(len(o.Elements) == 0), nil
 }
 
-// Answer a copy of the elements from `start` to `end`; bounds **clamp** (contrast `splice`, which raises), negative
-// indices count from the end.
+// Answer a copy of the elements from `start` to `end`; negative indices count from the end, and a bound out of
+// range raises.
 //
-// Equivalent to `a[start:end]` with a name usable in a chain.
+// Equivalent to `a[start:end]` with a name usable in a chain, and as strict: a bound outside `-len … len`, or a
+// `start` after `end`, raises `index_out_of_bounds`. The soft bounds of the slice syntax clamp instead
+// (`a[1:?99]`); see [Slices](kavun:doc/language#slices).
 //
 // ```go
 // a = [1, 2, 3]
-// a.slice(1, 99)     // => [2, 3] — clamps
+// a.slice(1, 3)      // => [2, 3]
 // a.slice(-2)        // => [2, 3]
 // a.slice()          // => [1, 2, 3] — full copy
+// a.slice(1, 99)     // Error: index_out_of_bounds
+// a[1:?99]           // => [2, 3] — a soft bound clamps
 // ```
 //
 //kavun:member slice pure ([start[, end]]) -> array
@@ -921,7 +924,7 @@ func arraySlice(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	if err != nil {
 		return Undefined, err
 	}
-	return v.Slice(s, e)
+	return v.Slice(s, e, 0)
 }
 
 // Answer the elements from `start` to `end` as a view sharing the receiver's storage, so mutation flows both ways.
@@ -946,13 +949,74 @@ func arraySliceView(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 		return Undefined, err
 	}
 	elems := (*Array)(v.Ptr).Elements
-	si, ei, err := resolveSliceBounds(name, s, e, len(elems))
+	si, ei, err := ResolveSliceBounds(name, s, e, 0, len(elems))
 	if err != nil {
 		return Undefined, err
 	}
 	res := NewArrayValue(elems[si:ei], v.Immutable)
 	(*Array)(res.Ptr).IsView = true
 	return res, nil
+}
+
+// Cut into pieces of the given widths, then what remains: `k` widths answer `k + 1` arrays.
+//
+// Each width is a count of elements, an int; an array or a range argument is a list of widths and contributes its
+// elements (`a.cut([2, 1])`, `a.cut(2, layout)`; a list inside a list raises `invalid_argument_type`). The pieces
+// are taken in order, and the last one holds what remains after the last width — possibly empty — so the result
+// always has one piece more than there are widths and nothing is dropped; `a.cut()` answers `[a.slice()]`. A width
+// of `0` is an empty piece. A negative width raises `invalid_value`, and a width past what remains raises
+// `index_out_of_bounds`, as a strict [`slice`](#slice) bound does: nothing is clamped. Each piece is what the
+// strict slice of its span answers — a new, mutable array holding the receiver's elements shallowly.
+//
+// `cut` keeps what remains as the last piece; [`cut_exact`](#cut_exact) answers only the sized pieces and requires
+// the widths to cover the array exactly. Both pair with an ordinary
+// [destructuring](kavun:doc/language#destructuring-assignment) of the result.
+//
+// ```go
+// [1, 2, 3, 4, 5].cut(2, 1)        // => [[1, 2], [3], [4, 5]]
+// [1, 2, 3].cut(3)                 // => [[1, 2, 3], []]
+// [1, 2, 3].cut(0, [1, 1])         // => [[], [1], [2], [3]]
+// [1, 2].cut()                     // => [[1, 2]]
+// head, rest := [1, 2, 3].cut(1)
+// rest                             // => [2, 3]
+// [1, 2].cut(3)                    // Error: index_out_of_bounds
+// [1, 2].cut(-1)                   // Error: invalid_value
+// ```
+//
+//kavun:member cut pure (...widths) -> array
+func arrayCut(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	elems := (*Array)(v.Ptr).Elements
+	ends, err := readCutWidths(id.String(), args, len(elems), false)
+	if err != nil {
+		return Undefined, err
+	}
+	return arrayPieces(elems, ends), nil
+}
+
+// Cut into exactly the pieces of the given widths, which must cover the array: `k` widths answer `k` arrays.
+//
+// The widths are read as [`cut`](#cut) reads them, and each piece is the same new, mutable array. Nothing may be
+// left over: when the widths cover fewer elements than the array holds, `cut_exact` raises `invalid_value` (naming
+// the covered and the actual length), and a width past the end raises `index_out_of_bounds`. `a.cut_exact()`
+// answers `[]` for an empty array and raises for any other.
+//
+// ```go
+// [1, 2, 3, 4].cut_exact(1, 3)     // => [[1], [2, 3, 4]]
+// key, value := ["k", "v"].cut_exact(1, 1)
+// value                            // => ["v"]
+// [].cut_exact()                   // => []
+// [1, 2, 3].cut_exact(1, 1)        // Error: invalid_value
+// [1, 2, 3].cut_exact(2, 2)        // Error: index_out_of_bounds
+// ```
+//
+//kavun:member cut_exact pure (...widths) -> array
+func arrayCutExact(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	elems := (*Array)(v.Ptr).Elements
+	ends, err := readCutWidths(id.String(), args, len(elems), true)
+	if err != nil {
+		return Undefined, err
+	}
+	return arrayPieces(elems, ends), nil
 }
 
 // Split into arrays of up to `n` elements, each a copy.
@@ -1525,4 +1589,50 @@ func shuffleWith(vm VM, id member.ID, g Value, elems []Value) error {
 		elems[i], elems[j] = elems[j], elems[i]
 	}
 	return nil
+}
+
+// Read one element, or several, as the index reads them — with a default at a miss instead of raising.
+//
+// `x.get(k)` is `x[k]`, and `x.get(ks)` with a list of indexes (an `array` or a `range`) is the key list `x[ks]`, an
+// array of the elements. Without a default a miss raises exactly what the index raises; with one, a miss answers the
+// default as-is — at each miss of a list. An index of the wrong type is no miss and raises either way. The member twin
+// of the index, see [Key lists](kavun:doc/language#key-lists-xk1-k2).
+//
+// ```go
+// a := [10, 20, 30]
+// a.get(1)               // => 20
+// a.get(-1)              // => 30
+// a.get(9, 0)            // => 0
+// a.get([0, 9], 0)       // => [10, 0]
+// a.get(0..2)            // => [10, 20]
+// a.get(9)               // Error: index_out_of_bounds
+// a.get("x", 0)          // Error: invalid_index_type — a key of the wrong type is no miss
+// ```
+//
+//kavun:member get pure (key[, default]) -> value
+func arrayGet(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+	return memberGet(v, args)
+}
+
+// Narrow the array to the elements at the keys — a new array — with a default filling each miss instead of raising.
+//
+// `x.pick(ks)` is the subset access `x@(ks)`: `ks` an index, or a list of indexes (an `array` or a `range`), each read
+// as the index reads it, and the elements come in key order, a repeated index repeated. Without a default a miss raises
+// exactly what the index raises; with one, the default — any value — fills each miss, where the syntax form's soft key
+// `x@(?k)` leaves the miss out. The result is new and mutable, its parts shared as `x[k]` answers them. See
+// [Subset access](kavun:doc/language#subset-access-xk1-k2).
+//
+// ```go
+// a := [10, 20, 30]
+// a.pick([2, 0, 0])      // => [30, 10, 10]
+// a.pick(1)              // => [20]
+// a.pick(0..2)           // => [10, 20]
+// a.pick([0, 9], 0)      // => [10, 0]
+// a@(0, ?9)              // => [10] — the syntax form drops a soft miss
+// a.pick([0, 9])         // Error: index_out_of_bounds
+// ```
+//
+//kavun:member pick pure (keys[, default]) -> array
+func arrayPick(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+	return memberPick("pick", v, args, pickValueFill(args))
 }

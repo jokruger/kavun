@@ -552,6 +552,263 @@ two exceptions where a builtin rejects without delegating are `byte`/`int` bitwi
 `float`/`decimal` arithmetic; both name specific builtin types, so neither can affect an embedder
 type.
 
+## Parts: the hooks behind reading and writing
+
+A type's parts are read and written through a few hooks and one fact; each section below describes one. What a
+type gets with and without each:
+
+| hook / fact | gives | without it |
+| --- | --- | --- |
+| `AccessIndex`, `AccessNamedProperty` | `x[k]`, `x.name`, their soft slots, and every form built on them: key lists, name forms, destructuring | `x[k]` raises `not_accessible`; `x.name` answers the type's members only |
+| `Positional` (a fact) | `x[k]` reads by position: a miss is `index_out_of_bounds`, and the value destructures and is unpacked by a multi-write by position | a miss is `key_not_found`; the value has no positions |
+| `Len` | the count a positional destructuring and a multi-write check | a type cannot be `Positional` (refused at registration, below) |
+| `Slice`, `SliceStep` | `x[lo:hi]`, `x[lo:hi:step]` with soft bounds; the rest destructuring target | those raise `not_sliceable` |
+| `AccessIndexMany` | a key list read in runs, one call per run | `AccessIndex` per key — the same results |
+| `Gather` | the subset access `x@(…)` in the type's own type | `x@(…)` raises `not_accessible` once its keys are read |
+| `AssignIndex`, `AssignNamedProperty` | `x[k] = v`, `x.name = v`, `x[k] ?= v` | the writes raise `not_assignable` (`x.name = v`: as the type's members answer it) |
+| `AssignIndexMany` | the multi-write `x[k1, k2] = v`, `x[k,] = v`, `x[ks] = v`, all or nothing | every multi-write is refused with `not_assignable` before anything is written — never written part by part |
+
+Some of these build on others, and the type must declare the one beneath itself (a default answers for no type in
+particular). `core.SetValueType` checks the descriptor as given and refuses an incoherent one with a `host` error
+naming the missing hook — the same check runs for a type a module registers (`ModuleBuilder.Type`) and for the
+module's own descriptor amended through `ModuleBuilder.Descr()`, both at `Register`, whose error names the module:
+
+| declared | requires | refused as |
+| --- | --- | --- |
+| `Positional: true` | `Len` and `AccessIndex` | `Positional requires Len`, `Positional requires AccessIndex` |
+| `AccessIndexMany` | `AccessIndex` | `AccessIndexMany requires AccessIndex` |
+| `Gather` | `AccessIndex` | `Gather requires AccessIndex` |
+| `AssignIndexMany` | `AssignIndex` | `AssignIndexMany requires AssignIndex` |
+
+## Single reads: a miss is an outcome
+
+`AccessIndex` (`x[k]`) and `AccessNamedProperty` (`x.name`) answer three outcomes, `(core.Value, bool, error)`:
+
+- **the part** — `(v, true, nil)`;
+- **a miss** — `(core.Undefined, false, nil)`: a position outside the sequence (negative positions count from the end;
+  only a position outside it misses), a key or field the value does not hold, a name the type does not answer;
+- **an error** — anything that is not a miss: a key of the wrong type (`invalid_index_type`), a receiver with no
+  parts (`not_accessible`), a value the read cannot produce.
+
+A hook never decides what a miss does and never builds a miss error: the VM does, in one place. A strict read
+(`x[k]`, `x.name`) raises the error `core.MissError(v, key, selector)` builds; a soft read (`x[?k]`, `x.?name`)
+answers `undefined` instead. Go code that reads a part calls `Value.AccessIndex` / `Value.AccessProperty`, gets the
+same three outcomes, and answers a miss itself — with `core.MissError` when it wants the script's error.
+
+Which error a strict miss raises follows the descriptor's **`Positional`** field — a fact about the type, not a
+hook: `true` when `x[k]` reads the parts **by position**, as a sequence does (array, string, bytes, runes, range);
+`false` (the default) when it reads them **by key** (dict, record). A positional type's miss on an int key is
+`index_out_of_bounds` (with the type's `Len` in the message); a keyed type's miss is `key_not_found`; a selector
+miss is `invalid_selector`. `Value.IsPositional()` answers the field.
+
+```go
+core.SetValueType(MyList, core.ValueTypeDescr{
+	// ...
+	Len:        func(v core.Value) int64 { return int64(len(toMyList(v).Items)) }, // PURE by contract
+	Positional: true,                                                             // x[k] reads by position
+	AccessIndex: myListAccessIndex,                                                 // PURE by contract
+})
+```
+
+```go
+AccessIndex: func(v core.Value, k core.Value) (core.Value, bool, error) { // PURE by contract
+	i, ok := k.AsInt()
+	if !ok {
+		return core.Undefined, false, errs.NewInvalidIndexTypeError("index access", "int", k.TypeName())
+	}
+	o := toMyList(v)
+	if i < 0 || i >= int64(len(o.Items)) {
+		return core.Undefined, false, nil // a miss: the caller decides
+	}
+	return o.Items[i], true, nil
+},
+```
+
+## Multi-reads: the optional `AccessIndexMany`
+
+A type with a single read takes the key list `x[k1, k2, …]` and the list forms `x[ks]`, `x[lo..hi]` with no further
+work: the VM splices the lists and reads every key through `AccessIndex`, one call per key. A type whose keys are
+cheaper to read together — one decode of the receiver, one lock, one lookup structure — can add the optional hook:
+
+```go
+AccessIndexMany func(v Value, keys []Value, vals []Value, found []bool) (missed int, err error) // PURE by contract
+```
+
+It reads one run of plain keys (the caller has already spliced the lists, and never passes one): for every `keys[i]`
+it writes `vals[i]` (the part, `core.Undefined` on a miss) and `found[i]`, and answers how many keys missed. It must
+answer, key by key, exactly what `AccessIndex` answers — a miss is a miss there too, never an error, and strictness
+is the caller's: the hook never raises a miss. `err` is for anything that is not a miss; the caller then reads the
+run key by key to raise the first failure in key order, so a strict miss before the failing key raises first.
+`keys` may be the VM's own operand stack or the storage of a script's list: the hook must never change it or keep it.
+`vals` and `found` have `len(keys)` elements. Runs hold at most 1024 keys, so a hook is called several times for a
+long list.
+
+```go
+AccessIndexMany: func(v core.Value, keys, vals []core.Value, found []bool) (int, error) { // PURE by contract
+	o := toMyList(v)
+	missed := 0
+	for i, k := range keys {
+		j, ok := k.AsInt()
+		if !ok {
+			return missed, errs.NewInvalidIndexTypeError("index access", "int", k.TypeName())
+		}
+		if j < 0 || j >= int64(len(o.Items)) {
+			vals[i], found[i] = core.Undefined, false
+			missed++
+			continue
+		}
+		vals[i], found[i] = o.Items[j], true
+	}
+	return missed, nil
+},
+```
+
+Go code reads several parts with `core.ReadMany(v, items, mask, nil)` — the same splicing, the same softness (one
+`core.KeyMask` bit per item) and the same errors as the script's key list.
+
+## Subset access: the optional `Gather`
+
+The subset access `x@(k1, k2, …)` answers the receiver narrowed to those parts, in its own type. The keys are read
+exactly as the key list reads them (through `AccessIndex` / `AccessIndexMany`, with the same splicing, raises and
+guards); rebuilding the parts into a value of the type is the type's own optional hook:
+
+```go
+Gather func(v Value, keys []Value, vals []Value, kept []bool) (Value, error) // PURE by contract
+```
+
+It receives the flattened keys (never a list among them), what `AccessIndex` answered for each in `vals`, and
+`kept[i]` — false for a soft miss (`x@(?k)`), which the result leaves out; every strict miss has already raised.
+It answers a **new, independent** value — mutable also from an immutable receiver, unless the type is immutable by
+construction (as `string` is) — holding the kept parts: in key order, a repeated key repeated, for a positional type;
+ordered as the type orders its keys, a repeated key held once, for a keyed one (as `dict` and `record` are); each
+part shared as `x[k]` answers it. The three
+slices are the caller's scratch: never change or keep them. A type without the hook raises `not_accessible` for
+`x@(…)` once its keys are read. The builtin types rebuild themselves (a `range` answers an `array`, a module a
+`record`).
+
+```go
+Gather: func(v core.Value, _ []core.Value, vals []core.Value, kept []bool) (core.Value, error) { // PURE by contract
+	items := make([]core.Value, 0, len(vals))
+	for i, e := range vals {
+		if kept[i] {
+			items = append(items, e)
+		}
+	}
+	return newMyList(items), nil
+},
+```
+
+Go code takes a subset with `core.ReadSubset(v, items, mask, nil)`.
+
+## Slices: strict bounds, soft bounds
+
+`Slice` (`x[lo:hi]`) and `SliceStep` (`x[lo:hi:step]`) take the bounds as values — `core.Undefined` for an omitted
+one — and a `core.SliceSoft` that marks the bounds the script wrote soft (`x[?lo:?hi]`: `core.SliceSoftLow`,
+`core.SliceSoftHigh`). A strict bound outside `-len … len`, or strict bounds against the step's direction, raise
+`index_out_of_bounds`; a soft bound clamps, and bounds against the direction answer the empty slice when either is
+soft. The hook does not implement that rule: it resolves its bounds with `core.ResolveSliceBounds` /
+`core.ResolveSliceStep`, which read the bounds as positions, apply the rule and build its errors, so every type
+slices alike. The step `ResolveSliceStep` answers is capped to the length (a larger one selects the start alone
+all the same), so a hook's `i += step` loop never overflows.
+
+```go
+Slice: func(v core.Value, s, e core.Value, soft core.SliceSoft) (core.Value, error) { // PURE by contract
+	o := toMyList(v)
+	i, j, err := core.ResolveSliceBounds("slice", s, e, soft, len(o.Items))
+	if err != nil {
+		return core.Undefined, err
+	}
+	return newMyList(slices.Clone(o.Items[i:j])), nil
+},
+SliceStep: func(v core.Value, s, e, step core.Value, soft core.SliceSoft) (core.Value, error) { // PURE by contract
+	o := toMyList(v)
+	start, stop, st, err := core.ResolveSliceStep(s, e, step, soft, len(o.Items))
+	if err != nil {
+		return core.Undefined, err
+	}
+	var out []core.Value
+	for i := start; (st > 0 && i < stop) || (st < 0 && i > stop); i += st {
+		out = append(out, o.Items[i])
+	}
+	return newMyList(out), nil
+},
+```
+
+Go code that slices a value calls `Value.Slice(s, e, soft)` / `Value.SliceStep(s, e, step, soft)`; `0` is the
+strict slice.
+
+## Writes: `AssignIndex` and the optional `AssignIndexMany`
+
+`AssignIndex` (`x[k] = v`) and `AssignNamedProperty` (`x.name = v`) write one part; they answer an error for a key
+of the wrong type, a position outside the sequence, a value the type cannot hold, a receiver that cannot be
+written (`not_assignable`). The conditional write `x[k] ?= v` reads the part softly through `AccessIndex` and, when it
+answers `undefined`, writes through `AssignIndex`.
+
+The multi-write `x[k1, k2, …] = v` (see [language.md § Multi-write](language.md#multi-write-xk1-k2--v)) unpacks a
+positional `v` into the parts. `core.WriteMany` checks the value (it must be `Positional`) and the count against
+its `Len`, splices the lists among the keys, reads the value's positions (through `AccessIndex` / `AccessIndexMany`
+for an embedder sequence, so an embedder sequence works as a right-hand side too), and then hands the keys and the
+values to the receiver's optional hook:
+
+```go
+AssignIndexMany func(v Value, keys []Value, vals []Value) error // IMPURE by contract
+```
+
+It writes `vals[i]` at `keys[i]` exactly as `AssignIndex` would, but only once the receiver, every key and every
+value passed the checks the single write makes — in key order, a key before its value — so a call that answers an
+error leaves the receiver as it was. A repeated key is written in order (the last value wins). `keys` never holds a
+list, `len(vals) == len(keys)`, and both slices are the caller's: never change or keep them. The hook is called with
+no keys too (`x[[]] = []`): it writes nothing and checks only the receiver, answering what `AssignIndex` answers for
+a receiver that cannot be written (`not_assignable` for a frozen one).
+
+**Without the hook the multi-write is refused, never partial.** A type that declares `AssignIndex` but not
+`AssignIndexMany` takes single writes only: every multi-write on it — `x[k1, k2] = v`, one key `x[k,] = v`, a list in
+the slot `x[ks] = v`, an empty key list `x[[]] = []` — raises `not_assignable` ("type T does not support the
+multi-write x[k1, k2] = v") before anything is written. A type that declares neither refuses every write with the
+single write's `not_assignable`, an empty key list too. So a multi-write is all-or-nothing on every type; the builtin
+containers provide the hook (`array`, `bytes`, `runes`, `dict`, `record`).
+
+```go
+AssignIndexMany: func(v core.Value, keys, vals []core.Value) error { // IMPURE by contract
+	o := toMyList(v)
+	at := make([]int, len(keys))
+	for i, k := range keys { // every check first
+		j, ok := k.AsInt()
+		if !ok {
+			return errs.NewInvalidIndexTypeError("index assign", "int", k.TypeName())
+		}
+		if j < 0 || j >= int64(len(o.Items)) {
+			return errs.NewIndexOutOfBoundsError("index assign", int(j), len(o.Items))
+		}
+		at[i] = int(j)
+	}
+	for i, j := range at { // then every write
+		o.Items[j] = vals[i]
+	}
+	return nil
+},
+```
+
+The name form `x.(a, b) = v` is taken by a `record` only — its fields are its keys, so it is written all-or-nothing
+through its `AssignIndexMany`. Any other receiver raises before anything is written: a builtin type the error its
+single write `x.a = v` raises, an embedder type `not_assignable` ("type T does not support the multi-write x.(a, b)
+= v") whatever selector writes it takes — a `Properties` setter or `AssignNamedProperty` writes one name, and names
+written one by one are not all-or-nothing (`ValueTypeDescr.TakesSelectorWrite()` answers whether a type takes a
+selector write at all). Go code makes a multi-write with `core.WriteMany(recv, items, v)` /
+`core.WriteNames(vm, recv, names, v)`.
+
+## Destructuring
+
+A destructuring (`a, ?b, ...rest := v`, see [language.md § Destructuring
+assignment](language.md#destructuring-assignment)) needs nothing of its own from a type. An embedder type with
+`Positional: true` destructures **by position** through the hooks above: `Len` for the exact count, `AccessIndex`
+for each single position (`a`, `?b`), and `Slice` for the rest part (`...rest`), which therefore comes back in the
+type's own type. Without a `Slice` hook a rest target raises `not_sliceable`, as `x[i:j]` does; single positions
+still work. By name only `dict`, `record` and modules destructure (an embedder
+module through its member table, as `m.name` reads it); an embedder type that is not `Positional` raises
+`invalid_unpack_type`. Go code destructures a value with `core.Unpack(vm, v, targets, dst)`, the function
+the `Unpack` instruction calls.
+
 ## Members as values
 
 `x.name` without a call answers a **bound member** when `name` is a member function of `x`'s type and not a
@@ -586,11 +843,11 @@ A member answered by name (`CallNamedMethod`) has no table entry, so the type bi
 callback-taking member refuses it, and a script wraps it in a lambda (`xs.map(e => x.raw(e))`):
 
 ```go
-AccessNamedProperty: func(_ core.VM, v core.Value, name string) (core.Value, error) {
+AccessNamedProperty: func(_ core.VM, v core.Value, name string) (core.Value, bool, error) {
 	if name == "raw" {
-		return core.NewBoundMemberValue(v, member.Unknown, name), nil
+		return core.NewBoundMemberValue(v, member.Unknown, name), true, nil
 	}
-	return core.Undefined, errs.NewNotAccessibleError("mytype")
+	return core.Undefined, false, nil // a miss: x.missing raises invalid_selector
 },
 ```
 
@@ -641,5 +898,6 @@ module may declare a function `int(lo, hi)` or even `int([default])`; `int(m)` s
 
 An `AccessNamedProperty`/`AssignNamedProperty` that wants the table behaviour for a name the access site carried no
 member id for ends in `core.PropertyByLookup(vm, v, name)` / `core.AssignPropertyByLookup(vm, v, name, r)`, which
-answer `ok == false` on a miss so the hook keeps its own error.
+answer `ok == false` on a miss. `PropertyByLookup` is the default `AccessNamedProperty`, and its miss is the read's
+miss; an assignment hook keeps its own error.
 

@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/jokruger/kavun/core/member"
+	"github.com/jokruger/kavun/core/value"
 	"github.com/jokruger/kavun/errs"
 	"github.com/jokruger/kavun/fspec"
 )
@@ -42,10 +43,14 @@ import (
 // | `==` / `!=` | the same module (for a builtin module: the same import) | `import("math") == import("math")` → `true` |
 // | `in` | a member name | `"pi" in math` → `true`; `1 in math` → `false` |
 // | `!` | truthiness — a module is always truthy | `!math` → `false` |
+// | `m[k]` | the member named `k`, as `m.k` reads it; `k` a string | `math["pi"]` → `3.141592653589793` |
+// | `m[?k]` | the soft read: a name the module lacks answers `undefined` | `math[?"zz"]` → `undefined` |
+// | `m[k1, k2]`, `m[k,]`, `m.(a, b)` | an array of the members (a key list, the name form — also for one key or name) | `math["cbrt", "pi"]` → `[math.cbrt, math.pi]` |
+// | `m@(k1, k2)` | a new **record** of the named members (the subset access; a module holds no subset of its own) | `math@("cbrt", "pi")` → `{cbrt: math.cbrt, pi: math.pi}` |
+// | `m[k] = v`, `m[k1, k2] = v`, `m.k = v` | **not defined** — a module is read-only: each raises `not_assignable` | `math["pi"] = 1` |
 // | everything else | raises `invalid_binary_operator` / `invalid_unary_operator` | `math + 1`, `math < math`, `-math` |
 //
-// A module is not indexable (`math["pi"]` raises `not_accessible` — members are dot access only), not sliceable and
-// not callable.
+// A module is not sliceable and not callable. Its index takes a member name: `math["pi"]` is `math.pi` (below).
 //
 // ## Functions and constants
 //
@@ -67,6 +72,33 @@ import (
 // math.pi = 1    // Error: not_assignable: module 'math' is read-only: cannot assign member 'pi'
 // ```
 //
+// The soft selector `m.?name` reads a member that may be absent: a missing name answers `undefined` instead of
+// raising, so a script can probe for an optional member:
+//
+// ```go
+// math := import("math")
+// math.?pi          // => 3.141592653589793
+// math.?pii         // => undefined
+// math.?pii()       // Error: not_callable
+// ```
+//
+// The index reads a member by a name computed at run time: `m["name"]` is `m.name`, with the same miss
+// (`invalid_selector`, or `undefined` for `m[?"name"]`); a key that is not a string raises `invalid_index_type`. A key
+// list `m["a", "b"]` and the name form `m.(a, b)` read several members into an array, which unpacks — the way to
+// import names under names of one's own ([language § Key lists](kavun:doc/language#key-lists-xk1-k2)):
+//
+// ```go
+// math := import("math")
+// math["pi"] == math.pi       // => true
+// math[?"pii"]                // => undefined
+// math["pii"]                 // Error: invalid_selector: module 'math' has no member 'pii'
+// math[1]                     // Error: invalid_index_type
+// root, tau := math["cbrt", "pi"]
+// root(27)                    // => 3.0
+// root2, ?nope := import("math").(cbrt, ?nope)
+// nope                        // => undefined
+// ```
+//
 // ## Size and iteration
 //
 // `len(m)` counts its functions and constants; `for k, v in m` visits them sorted by name, with functions as
@@ -78,6 +110,20 @@ import (
 // names := []
 // for k, _ in h { names.push_in_place(k) }
 // names                                   // => ["decode", "encode"]
+// ```
+//
+// ## Destructuring
+//
+// A module destructures by name: each target reads the member named like it, as `m.name` does, and `?name` binds
+// `undefined` for a member the module lacks. A module cannot be narrowed, so a named `...rest` raises. When the
+// value is written `import("<builtin module>")`, the compiler checks the names (see [language.md § Destructuring assignment](kavun:doc/language#destructuring-assignment)):
+//
+// ```go
+// cbrt, pi, ?nope := import("math")
+// cbrt(27)                        // => 3.0
+// nope                            // => undefined
+// m := import("math")
+// pi2, ...rest := m               // Error: invalid_unpack_type
 // ```
 //
 //kavun:type module
@@ -99,9 +145,13 @@ func moduleDescr() ValueTypeDescr {
 	d.Iterator = moduleTypeIterator                                 // PURE by contract (constructs fresh iterator)
 	d.Len = moduleTypeLen                                           // PURE by contract
 	d.Contains = moduleTypeContains                                 // PURE by contract
-	d.AccessNamedProperty = moduleTypeAccessNamedProperty           // PURE by contract
+	d.AccessNamedProperty = PropertyByLookup                        // PURE by contract
+	d.AccessIndex = moduleTypeAccessIndex                           // PURE by contract (m["name"] is m.name)
+	d.Gather = moduleTypeGather                                     // PURE by contract (m@("a", "b"): a record)
+	d.Positional = false                                            // a keyed read: m["name"]
 	d.AssignNamedProperty = moduleTypeAssignNamedProperty           // IMPURE by contract (refuses: a module is read-only)
 	d.AssignIndex = moduleTypeAssignIndex                           // IMPURE by contract (refuses: a module is read-only)
+	d.AssignIndexMany = moduleTypeAssignIndexMany                   // IMPURE by contract (refuses: a module is read-only)
 	d.CallNamedMethod = moduleTypeCallNamedMethod                   // METHOD-DEPENDENT by contract
 	d.IsNamedMethodPure = func(string) bool { return false }        // every member is in the table
 
@@ -156,19 +206,27 @@ func moduleTypeContains(v Value, e Value) (bool, error) {
 	return recordTypeContains(moduleRoster(v), e)
 }
 
-func moduleTypeAccessNamedProperty(vm VM, v Value, name string) (Value, error) {
-	if r, ok, err := PropertyByLookup(vm, v, name); ok {
-		return r, err
-	}
-	return Undefined, newModuleNoMemberError(errs.KindInvalidSelector, moduleName(v), name)
-}
-
 func moduleTypeCallNamedMethod(vm VM, v Value, name string, args []Value) (Value, error) {
 	d := &ValueTypes[v.Type]
 	if id := member.Lookup(name); id != member.Unknown && int(id) < len(d.Methods) && d.Methods[id].Fn != nil {
 		return d.Methods[id].Call(vm, v, id, args)
 	}
 	return Undefined, newModuleNoMemberError(errs.KindInvalidMethod, moduleName(v), name)
+}
+
+// m["name"] reads the member name, as m.name does; a name the module does not have is the miss. Only a string is
+// a member name.
+func moduleTypeAccessIndex(v Value, k Value) (Value, bool, error) {
+	if k.Type != value.String {
+		return Undefined, false, errs.NewInvalidIndexTypeError("key access", "string", k.TypeName())
+	}
+	name := *(*string)(k.Ptr)
+	return v.AccessProperty(nil, member.Lookup(name), name)
+}
+
+// m@("a", "b"): a module holds no subset of its own, so the named members come back as a new record.
+func moduleTypeGather(_ Value, keys []Value, vals []Value, kept []bool) (Value, error) {
+	return NewRecordValue(keptMap(keys, vals, kept), false), nil
 }
 
 func moduleTypeAssignNamedProperty(_ VM, v Value, name string, _ Value) error {
@@ -181,6 +239,14 @@ func moduleTypeAssignIndex(v Value, k Value, _ Value) error {
 		name = k.String()
 	}
 	return newModuleReadOnlyError(moduleName(v), name)
+}
+
+// m[k1, …, kn] = v refuses as m[k1] = v does; with no keys, it names no member.
+func moduleTypeAssignIndexMany(v Value, keys []Value, vals []Value) error {
+	if len(keys) > 0 {
+		return moduleTypeAssignIndex(v, keys[0], vals[0])
+	}
+	return errs.NewRecoverableError(errs.KindNotAssignable, fmt.Sprintf("module '%s' is read-only", moduleName(v)))
 }
 
 // newModuleNoMemberError is a module's miss, as a selector (kind invalid_selector) or a call (invalid_method).

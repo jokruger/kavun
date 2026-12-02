@@ -19,7 +19,8 @@ const (
 	maxParams      = maxCount       // CompiledFunction.NumParameters
 	maxMemberArgs  = maxCount       // CallMember, CallMemberSpread, DeferMember: Op1
 	maxCallArgs    = maxCount       // CallFunction, Defer: Op2
-	maxUnpackNames = maxCount       // Unpack: Op1
+	maxUnpackNames = maxCount       // Unpack: Op1 (and the target list)
+	maxKeyItems    = maxCount       // AccessIndexN, AssignIndexN: Op1; and the names of the name form x.(a, b)
 	maxFreeVars    = math.MaxUint16 // MakeClosure: Op2 — an operand width, not a language count
 )
 
@@ -77,12 +78,49 @@ func NewAccessIndex() bc.Instruction {
 	return bc.Instruction{Op: opcodes.AccessIndex}
 }
 
+// NewAccessIndexFlags is x[k] with read flags (bc.ReadSoft, bc.ReadKeep).
+func NewAccessIndexFlags(flags uint8) bc.Instruction {
+	return bc.Instruction{Op: opcodes.AccessIndex, Op1: flags}
+}
+
+// NewAccessIndexN is the multi-read x[k1, …, kN] of n written items: mask is the soft mask (bit i: item i); with
+// static set, it is instead the static Bytes index of the mask (bc.KeyMaskStatic).
+func NewAccessIndexN(n int, mask uint32, static bool) bc.Instruction {
+	var flags uint16
+	if static {
+		flags = bc.KeyMaskStatic
+	}
+	return bc.Instruction{Op: opcodes.AccessIndexN, Op1: uint8(n), Op2: flags, Op3: mask}
+}
+
+// NewAccessPropertyN is the name form x.(a, ?b), its names (Name, Soft) the static Unpacks list at namesIndex.
+func NewAccessPropertyN(namesIndex int) bc.Instruction {
+	return bc.Instruction{Op: opcodes.AccessPropertyN, Op3: uint32(namesIndex)}
+}
+
+// NewAccessSubsetN is the subset access x@(k1, …, kN): NewAccessIndexN with bc.KeyGather.
+func NewAccessSubsetN(n int, mask uint32, static bool) bc.Instruction {
+	in := NewAccessIndexN(n, mask, static)
+	in.Op2 |= bc.KeyGather
+	return in
+}
+
 func NewSlice() bc.Instruction {
 	return bc.Instruction{Op: opcodes.Slice}
 }
 
 func NewSliceStep() bc.Instruction {
 	return bc.Instruction{Op: opcodes.SliceStep}
+}
+
+// NewSliceFlags is x[lo:hi] with soft-bound flags (bc.SliceSoftLow, bc.SliceSoftHigh).
+func NewSliceFlags(flags uint8) bc.Instruction {
+	return bc.Instruction{Op: opcodes.Slice, Op1: flags}
+}
+
+// NewSliceStepFlags is x[lo:hi:step] with soft-bound flags (bc.SliceSoftLow, bc.SliceSoftHigh).
+func NewSliceStepFlags(flags uint8) bc.Instruction {
+	return bc.Instruction{Op: opcodes.SliceStep, Op1: flags}
 }
 
 func NewIterInit() bc.Instruction {
@@ -198,12 +236,38 @@ func NewAccessProperty(id member.ID, nameIndex int) bc.Instruction {
 	return bc.Instruction{Op: opcodes.AccessProperty, Op2: uint16(id), Op3: uint32(nameIndex)}
 }
 
+// NewAccessPropertyFlags is x.name with read flags (bc.ReadSoft, bc.ReadKeep).
+func NewAccessPropertyFlags(id member.ID, nameIndex int, flags uint8) bc.Instruction {
+	return bc.Instruction{Op: opcodes.AccessProperty, Op1: flags, Op2: uint16(id), Op3: uint32(nameIndex)}
+}
+
 func NewAssignProperty(id member.ID, nameIndex int) bc.Instruction {
 	return bc.Instruction{Op: opcodes.AssignProperty, Op2: uint16(id), Op3: uint32(nameIndex)}
 }
 
+// NewAssignPropertyFlags is x.name = value with write flags (bc.WriteValueOnTop).
+func NewAssignPropertyFlags(id member.ID, nameIndex int, flags uint8) bc.Instruction {
+	return bc.Instruction{Op: opcodes.AssignProperty, Op1: flags, Op2: uint16(id), Op3: uint32(nameIndex)}
+}
+
 func NewAssignIndex() bc.Instruction {
 	return bc.Instruction{Op: opcodes.AssignIndex}
+}
+
+// NewAssignIndexN is the multi-write x[k1, …, kN] = value of n written items (stack: value, recv, item1 … itemN).
+func NewAssignIndexN(n int) bc.Instruction {
+	return bc.Instruction{Op: opcodes.AssignIndexN, Op1: uint8(n)}
+}
+
+// NewAssignPropertyN is the multi-write by name x.(a, b) = value, its names the static Unpacks list at namesIndex
+// (stack: value, recv).
+func NewAssignPropertyN(namesIndex int) bc.Instruction {
+	return bc.Instruction{Op: opcodes.AssignPropertyN, Op3: uint32(namesIndex)}
+}
+
+// NewAssignIndexFlags is x[k] = value with write flags (bc.WriteValueOnTop, bc.WriteOneKey).
+func NewAssignIndexFlags(flags uint8) bc.Instruction {
+	return bc.Instruction{Op: opcodes.AssignIndex, Op1: flags}
 }
 
 func NewDefer(numArgs int) bc.Instruction {
@@ -224,6 +288,11 @@ func NewAndJump(target int) bc.Instruction {
 
 func NewOrJump(target int) bc.Instruction {
 	return bc.Instruction{Op: opcodes.OrJump, Op3: uint32(int32(target))}
+}
+
+// NewJumpDefined pops the top and, when it is not undefined, pops drop more and jumps to target.
+func NewJumpDefined(drop int, target int) bc.Instruction {
+	return bc.Instruction{Op: opcodes.JumpDefined, Op1: uint8(drop), Op3: uint32(int32(target))}
 }
 
 func NewPushUndefined() bc.Instruction {
@@ -289,6 +358,8 @@ func NewLoadStaticUUID(i int) bc.Instruction {
 	return bc.Instruction{Op: opcodes.LoadStaticUUID, Op3: uint32(i)}
 }
 
-func NewUnpack(count int, nameListIndex int) bc.Instruction {
-	return bc.Instruction{Op: opcodes.Unpack, Op1: uint8(count), Op3: uint32(nameListIndex)}
+// NewUnpack destructures the value on top of the stack into numNamed parts, by the target list at static Unpacks
+// index targetsIndex.
+func NewUnpack(numNamed int, targetsIndex int) bc.Instruction {
+	return bc.Instruction{Op: opcodes.Unpack, Op1: uint8(numNamed), Op3: uint32(targetsIndex)}
 }

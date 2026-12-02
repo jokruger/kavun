@@ -21,6 +21,7 @@ const (
 	KindDivisionByZero        = "division_by_zero"
 	KindInvalidArgumentType   = "invalid_argument_type"
 	KindIndexOutOfBounds      = "index_out_of_bounds"
+	KindKeyNotFound           = "key_not_found"
 	KindWrongNumArguments     = "wrong_num_arguments"
 	KindNotAccessible         = "not_accessible"
 	KindNotAssignable         = "not_assignable"
@@ -47,6 +48,7 @@ const (
 	KindBinaryEncoding        = "binary_encoding"
 	KindFormatting            = "formatting"
 	KindInvalidUnpackType     = "invalid_unpack_type"
+	KindUnpackCount           = "unpack_count"
 	KindRequirement           = "requirement"
 	KindIO                    = "io"
 
@@ -229,11 +231,77 @@ func NewIndexOutOfBoundsError(context string, idx int, size int) *Error {
 	}
 }
 
+// NewKeyNotFoundError is the key_not_found error "(context) <key> not found in <type>": a strict read of a key or
+// a field the receiver does not hold. key is spelled by the caller (core.MissError, the one builder of a miss).
+func NewKeyNotFoundError(context string, key string, valType string) *Error {
+	return &Error{
+		Kind:        KindKeyNotFound,
+		Recoverable: true,
+		Message:     fmt.Sprintf("(%s) %s not found in %s", context, key, valType),
+	}
+}
+
+// NewInvalidUnpackTypeError is the invalid_unpack_type error of a destructuring whose value has neither positions
+// nor names.
 func NewInvalidUnpackTypeError(gotType string) *Error {
 	return &Error{
 		Kind:        KindInvalidUnpackType,
 		Recoverable: true,
-		Message:     fmt.Sprintf("cannot destructure value of type %s, expected array, dict, record, or module", gotType),
+		Message: fmt.Sprintf("cannot destructure value of type %s, expected a value with positions "+
+			"(array, string, bytes, runes, range) or names (dict, record, module)", gotType),
+	}
+}
+
+// NewInvalidUnpackTargetError is the invalid_unpack_type error of a target form the value cannot answer: a named
+// rest target on a module. detail is spelled by the caller.
+func NewInvalidUnpackTargetError(detail string) *Error {
+	return &Error{
+		Kind:        KindInvalidUnpackType,
+		Recoverable: true,
+		Message:     detail,
+	}
+}
+
+// NewUnpackCountError is the unpack_count error "(unpack) expected <expected>, got <got>": a destructuring by
+// position whose value holds more or fewer positions than the target list takes. Both halves are spelled by the
+// caller (core.Unpack).
+func NewUnpackCountError(expected string, got string) *Error {
+	return &Error{
+		Kind:        KindUnpackCount,
+		Recoverable: true,
+		Message:     fmt.Sprintf("(unpack) expected %s, got %s", expected, got),
+	}
+}
+
+// NewMultiWriteCountError is the unpack_count error "(multi-write) expected <keys>, got <got>" of a multi-write
+// x[k1, …, kn] = v whose value holds more or fewer positions than the key list names parts: the count of a
+// multi-write is exact, as a destructuring's is. got is spelled by the caller ("array of length 3").
+func NewMultiWriteCountError(keys int64, got string) *Error {
+	what := "values"
+	if keys == 1 {
+		what = "value"
+	}
+	return &Error{
+		Kind:        KindUnpackCount,
+		Recoverable: true,
+		Message:     fmt.Sprintf("(multi-write) expected %d %s, got %s", keys, what, got),
+	}
+}
+
+// NewMultiWriteValueError is the invalid_unpack_type error of a multi-write x[k1, …, kn] = v whose value has no
+// positions: the value is unpacked by position, never broadcast to every part (keyed false), and a keyed value (a
+// dict, a record, a module) is not copied by name (keyed true).
+func NewMultiWriteValueError(gotType string, keyed bool) *Error {
+	msg := fmt.Sprintf("(multi-write) cannot unpack %s into the parts: the value must have positions "+
+		"(array, string, bytes, runes, range), one per key; one value is never written to every part", gotType)
+	if keyed {
+		msg = fmt.Sprintf("(multi-write) cannot unpack %s into the parts: the value is unpacked by position "+
+			"(array, string, bytes, runes, range), one per key; a keyed value is not copied by name", gotType)
+	}
+	return &Error{
+		Kind:        KindInvalidUnpackType,
+		Recoverable: true,
+		Message:     msg,
 	}
 }
 
@@ -250,11 +318,32 @@ func NewWrongNumArgumentsError(context string, expected string, got string) *Err
 	}
 }
 
+// NewNotAccessibleError is the not_accessible error of x[k] on a value that has no parts to index.
 func NewNotAccessibleError(valType string) *Error {
 	return &Error{
 		Kind:        KindNotAccessible,
 		Recoverable: true,
-		Message:     fmt.Sprintf("type %s does not support indexing or field access", valType),
+		Message:     fmt.Sprintf("type %s does not support indexing", valType),
+	}
+}
+
+// NewNoSubsetError is the not_accessible error of the subset access x@(k1, k2) on a value that cannot be rebuilt
+// from its parts.
+func NewNoSubsetError(valType string) *Error {
+	return &Error{
+		Kind:        KindNotAccessible,
+		Recoverable: true,
+		Message:     fmt.Sprintf("type %s does not support the subset access x@(k1, k2)", valType),
+	}
+}
+
+// NewNoMultiWriteError is the not_assignable error of a multi-write on a value whose type takes single writes but
+// no all-or-nothing multi-write: form is the spelling refused ("x[k1, k2] = v", "x.(a, b) = v").
+func NewNoMultiWriteError(valType string, form string) *Error {
+	return &Error{
+		Kind:        KindNotAssignable,
+		Recoverable: true,
+		Message:     fmt.Sprintf("type %s does not support the multi-write %s", valType, form),
 	}
 }
 
@@ -315,6 +404,17 @@ func NewNotSliceableError(valType string) *Error {
 		Kind:        KindNotSliceable,
 		Recoverable: true,
 		Message:     fmt.Sprintf("type %s does not support slicing", valType),
+	}
+}
+
+// NewSliceBoundError is the index_out_of_bounds error of a strict slice "(context) detail": a bound outside the
+// positions the sequence has, or two bounds against the step's direction. detail is spelled by seq.ResolveSlice,
+// the one resolver of slice bounds.
+func NewSliceBoundError(context string, detail string) *Error {
+	return &Error{
+		Kind:        KindIndexOutOfBounds,
+		Recoverable: true,
+		Message:     fmt.Sprintf("(%s) %s", context, detail),
 	}
 }
 

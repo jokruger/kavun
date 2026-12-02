@@ -79,7 +79,7 @@ type Static struct {
 	Times             []time.Time
 	FormatSpecs       []FormatSpec
 	CompiledFunctions []CompiledFunction
-	NameLists         [][]string
+	Unpacks           [][]UnpackTarget // one target list per destructuring assignment (the Unpack instruction's Op3), or the names of a name form x.(a, ?b) (AccessPropertyN's Op3)
 	Ranges            []IntRange
 	UUIDs             []uuid.UUID
 }
@@ -114,14 +114,14 @@ type ValueTypeDescr struct {
 	UnaryOp      func(v Value, op token.Token) (Value, error)                              // PURE by contract
 	BinaryOp     func(v Value, other Value, op token.Token, reflected bool) (Value, error) // PURE by contract
 
-	IsIterable func(v Value) bool                                         // PURE by contract
-	Iterator   func(v Value) (Value, error)                               // PURE by contract (constructs fresh iterator)
-	Len        func(v Value) int64                                        // PURE by contract
-	Contains   func(v Value, e Value) (bool, error)                       // PURE by contract — the `in` operator: contains' VALUE readings (element | run | family), raising on an unacceptable operand; a callable raises, an operator operand is always a value
-	Append     func(v Value, args []Value, mutate bool) (Value, error)    // MUTATE-DEPENDENT by contract: mutate=true mutates the receiver in place (append_in_place()); mutate=false returns an independent value with the items appended (append())
-	Delete     func(v Value, key Value, mutate bool) (Value, error)       // MUTATE-DEPENDENT by contract: mutate=true mutates the receiver in place (delete_in_place()); mutate=false returns an independent container without the key (delete())
-	Slice      func(v Value, s Value, e Value) (Value, error)             // PURE by contract
-	SliceStep  func(v Value, s Value, e Value, step Value) (Value, error) // PURE by contract — step is never undefined: Value.SliceStep answers an undefined (omitted) step through Slice
+	IsIterable func(v Value) bool                                                         // PURE by contract
+	Iterator   func(v Value) (Value, error)                                               // PURE by contract (constructs fresh iterator)
+	Len        func(v Value) int64                                                        // PURE by contract
+	Contains   func(v Value, e Value) (bool, error)                                       // PURE by contract — the `in` operator: contains' VALUE readings (element | run | family), raising on an unacceptable operand; a callable raises, an operator operand is always a value
+	Append     func(v Value, args []Value, mutate bool) (Value, error)                    // MUTATE-DEPENDENT by contract: mutate=true mutates the receiver in place (append_in_place()); mutate=false returns an independent value with the items appended (append())
+	Delete     func(v Value, key Value, mutate bool) (Value, error)                       // MUTATE-DEPENDENT by contract: mutate=true mutates the receiver in place (delete_in_place()); mutate=false returns an independent container without the key (delete())
+	Slice      func(v Value, s Value, e Value, soft SliceSoft) (Value, error)             // PURE by contract — an undefined bound is omitted; soft marks the bounds written x[?lo:?hi] (see SliceSoft)
+	SliceStep  func(v Value, s Value, e Value, step Value, soft SliceSoft) (Value, error) // PURE by contract — step is never undefined: Value.SliceStep answers an undefined (omitted) step through Slice
 
 	IsCallable func(v Value) bool                                // PURE by contract
 	IsVariadic func(v Value) bool                                // PURE by contract
@@ -129,11 +129,51 @@ type ValueTypeDescr struct {
 	Call       func(vm VM, v Value, args []Value) (Value, error) // CALLABLE-DEPENDENT by contract
 	FuncInfo   func(v Value) (FuncInfo, bool)                    // PURE by contract — a callable's descriptor (name, location, signature, result); false for a non-callable
 
-	AccessIndex         func(v Value, k Value) (Value, error)            // PURE by contract — x[k]
-	AccessNamedProperty func(vm VM, v Value, name string) (Value, error) // PURE by contract — x.name
+	// The single reads answer three outcomes: the part (found), a miss (found == false, nil error: an index outside
+	// the sequence, a key or field not held, a name the type does not answer), or an error for anything that is not
+	// a miss (a key of the wrong type, a receiver with no parts). A hook never decides what a miss does: the caller
+	// does (the VM raises it through MissError on a strict read, and answers undefined on a soft one, x[?k]).
+	AccessIndex         func(v Value, k Value) (Value, bool, error)            // PURE by contract — x[k]
+	AccessNamedProperty func(vm VM, v Value, name string) (Value, bool, error) // PURE by contract — x.name
+
+	// AccessIndexMany is the multi-read x[k1, …, kn] over one run of plain keys (never a list among them; the caller
+	// splices lists): for every keys[i] it writes vals[i] and found[i] — the part and whether AccessIndex would have
+	// found it, vals[i] undefined on a miss — and answers the count of misses. err is for anything that is not a
+	// miss, as AccessIndex's (the caller then finds the failing key itself, in key order). Strictness is the
+	// caller's: the hook never raises a miss. keys may be the VM's stack or a list's storage: never mutated, never
+	// retained; vals and found have len(keys). Optional — nil reads each key with AccessIndex — and an
+	// implementation must answer exactly what AccessIndex answers key by key.
+	AccessIndexMany func(v Value, keys []Value, vals []Value, found []bool) (int, error) // PURE by contract — x[k1, …, kn]
+
+	// Gather rebuilds the subset access x@(k1, …, kn) in the type that answers it, from the reads of its keys
+	// (ReadSubset has read them, flattened — never a list among keys — and raised every strict miss): keys[i] the
+	// key, vals[i] what AccessIndex answered for it and kept[i] false for a soft miss, which the result leaves out.
+	// A positional result holds the parts in key order, a repeated key repeated; a keyed one is ordered as the type
+	// orders its keys, a repeated key held once. It answers a NEW, independent value — mutable also from an immutable
+	// receiver, unless the type is immutable by construction (a string) — its parts shared shallowly as x[k] answers
+	// them; keys, vals and kept are the caller's: never mutated, never retained. Optional — without it x@(…) raises
+	// not_accessible.
+	Gather func(v Value, keys []Value, vals []Value, kept []bool) (Value, error) // PURE by contract — x@(k1, …, kn)
+
+	// Positional says how x[k] reads the type's parts: true — by position, as a sequence does (an int index,
+	// negative counting from the end; a miss is a position outside it and raises index_out_of_bounds); false — by
+	// key (a key or field not held raises key_not_found). A fact, not a hook: Value.IsPositional answers it.
+	Positional bool
 
 	AssignIndex         func(v Value, k Value, r Value) error            // IMPURE by contract (mutates target) — x[k] = r
 	AssignNamedProperty func(vm VM, v Value, name string, r Value) error // IMPURE by contract (mutates target) — x.name = r
+
+	// AssignIndexMany is the multi-write x[k1, …, kn] = v, all-or-nothing: vals[i] is written at keys[i] exactly as
+	// AssignIndex writes one part, but only once the receiver, EVERY key and EVERY value passed the checks the single
+	// write makes (in key order, a key before its value), so a failing call leaves the receiver as it was. A repeated
+	// key is written in order: the last value wins. The caller (WriteMany) has spliced the lists (never a list among
+	// keys), unpacked v (len(vals) == len(keys)) and checked the count. With no keys the hook writes nothing and checks
+	// only the receiver: a receiver that takes no write raises as AssignIndex would. keys and vals are the caller's:
+	// never mutated, never retained. Optional, and the only way a type takes a multi-write: without it every
+	// multi-write is refused before anything is written — not_assignable, "type T does not support the multi-write"
+	// on a type that declares AssignIndex, the single write's not_assignable on one that declares neither. A
+	// descriptor that declares it must declare AssignIndex (SetValueType refuses it otherwise).
+	AssignIndexMany func(v Value, keys []Value, vals []Value) error // IMPURE by contract (mutates target) — x[k1, …, kn] = v
 
 	CallNamedMethod   func(vm VM, v Value, name string, args []Value) (Value, error) // METHOD-DEPENDENT by contract: purity varies per member name, reported by IsNamedMethodPure (see docs/purity.md)
 	IsNamedMethodPure func(name string) bool                                         // optimizer information only: true only for a name the type answers on the name path and whose call is pure
@@ -289,11 +329,15 @@ var DefaultValueType = ValueTypeDescr{
 	Call:     defaultCall,     // CALLABLE-DEPENDENT by contract
 	FuncInfo: defaultFuncInfo, // PURE by contract: false, or the pair of a callable that declares no hook
 
-	AccessIndex:         defaultAccessIndex,         // PURE by contract
-	AccessNamedProperty: defaultAccessNamedProperty, // PURE by contract
+	AccessIndex:         defaultAccessIndex, // PURE by contract
+	AccessNamedProperty: PropertyByLookup,   // PURE by contract
 
 	AssignIndex:         func(v Value, _, _ Value) error { return errs.NewNotAssignableError(v.TypeName()) }, // IMPURE by contract
 	AssignNamedProperty: defaultAssignNamedProperty,                                                          // IMPURE by contract
+
+	// a type that declares no AssignIndex takes no write, also with no keys; one that declares AssignIndex alone takes
+	// no multi-write (installValueType installs refuseMultiWrite)
+	AssignIndexMany: func(v Value, _, _ []Value) error { return errs.NewNotAssignableError(v.TypeName()) }, // IMPURE by contract
 
 	CallNamedMethod:   CallMemberByLookup,                 // METHOD-DEPENDENT by contract: purity varies per member name, reported by IsNamedMethodPure (see docs/purity.md)
 	IsNamedMethodPure: func(string) bool { return false }, // conservative: a type opts in per name before the optimizer will fold a call to it
@@ -327,42 +371,88 @@ var ValueTypes [256]ValueTypeDescr
 
 // SetValueType registers a user-defined value type descriptor for the given type ID.
 func SetValueType(t uint8, f ValueTypeDescr) error {
-	return setUserValueType(t, f, false)
+	return setUserValueType(t, f, false, "SetValueType")
 }
 
 // setUserValueType registers an embedder type id: a value type (module false) or an embedder module's own type
-// (module true, whose function members are never conversions — validateTables).
-func setUserValueType(t uint8, f ValueTypeDescr, module bool) error {
+// (module true, whose function members are never conversions — validateTables). origin opens the errors: the
+// caller, "SetValueType" or "module <name>".
+func setUserValueType(t uint8, f ValueTypeDescr, module bool, origin string) error {
 	if t < value.FirstUserDefinedType {
 		// A host setup mistake, not a script fault: fatal, kind "host".
-		return errs.NewHostError(fmt.Sprintf("(SetValueType) cannot set value type for built-in type %d", t))
+		return errs.NewHostError(fmt.Sprintf("(%s) cannot set value type for built-in type %d", origin, t))
 	}
-	if err := validateTables(&f, module); err != nil {
-		return errs.NewHostError(fmt.Sprintf("(SetValueType) type %d: %v", t, err))
+	if err := validateDescr(&f, module); err != nil {
+		return errs.NewHostError(fmt.Sprintf("(%s) type %d: %v", origin, t, err))
 	}
 	installValueType(t, f)
 	embedderTypes[t] = true
 	return nil
 }
 
-// setValueType registers a builtin type: a table violation is a defect in core, found at init.
+// setValueType registers a builtin type: a descriptor violation is a defect in core, found at init.
 func setValueType(t uint8, f ValueTypeDescr) {
-	if err := validateTables(&f, false); err != nil {
+	if err := validateDescr(&f, false); err != nil {
 		panic(fmt.Sprintf("(setValueType) type %d: %v", t, err))
 	}
 	installValueType(t, f)
 }
 
-// installValueType fills a validated descriptor's nil hooks from DefaultValueType and stores it at t.
+// validateDescr checks a descriptor as given, before installValueType fills its defaults: its tables
+// (validateTables), then its hooks (validateHooks).
+func validateDescr(f *ValueTypeDescr, module bool) error {
+	if err := validateTables(f, module); err != nil {
+		return err
+	}
+	return validateHooks(f)
+}
+
+// validateHooks checks that the hooks a descriptor declares are coherent — each feature is built on the one beneath
+// it, which the type must declare itself (a default would answer for a different type): reading by position
+// (Positional) needs Len and AccessIndex; the multi-read (AccessIndexMany) and the subset access (Gather) answer what
+// AccessIndex answers key by key, so they need it; the multi-write (AssignIndexMany) writes what AssignIndex writes
+// one key at a time, so it needs AssignIndex. One error per rule, naming the missing hook.
+func validateHooks(f *ValueTypeDescr) error {
+	switch {
+	case f.Positional && f.Len == nil:
+		return fmt.Errorf("Positional requires Len")
+	case f.Positional && f.AccessIndex == nil:
+		return fmt.Errorf("Positional requires AccessIndex")
+	case f.AccessIndexMany != nil && f.AccessIndex == nil:
+		return fmt.Errorf("AccessIndexMany requires AccessIndex")
+	case f.Gather != nil && f.AccessIndex == nil:
+		return fmt.Errorf("Gather requires AccessIndex")
+	case f.AssignIndexMany != nil && f.AssignIndex == nil:
+		return fmt.Errorf("AssignIndexMany requires AssignIndex")
+	}
+	return nil
+}
+
+// refuseMultiWrite is the AssignIndexMany installValueType gives a type that declares AssignIndex but no
+// AssignIndexMany: a multi-write is all-or-nothing or refused, never written key by key.
+// IMPURE by contract (refuses: writes nothing)
+func refuseMultiWrite(v Value, _, _ []Value) error {
+	return errs.NewNoMultiWriteError(v.TypeName(), "x[k1, k2] = v")
+}
+
+// installValueType fills a validated descriptor's nil hooks from DefaultValueType and stores it at t. A type that
+// declares AssignIndex but no AssignIndexMany refuses every multi-write (refuseMultiWrite).
 func installValueType(t uint8, f ValueTypeDescr) {
+	noMultiWrite := f.AssignIndex != nil && f.AssignIndexMany == nil // a single write without the all-or-nothing hook
 	fv := reflect.ValueOf(&f).Elem()
 	dv := reflect.ValueOf(DefaultValueType)
 
 	for i := 0; i < fv.NumField(); i++ {
 		field := fv.Field(i)
+		if k := field.Kind(); k != reflect.Func && k != reflect.Slice {
+			continue // a fact (Positional), not a hook: the descriptor's own value stands
+		}
 		if field.IsNil() {
 			field.Set(dv.Field(i))
 		}
+	}
+	if noMultiWrite {
+		f.AssignIndexMany = refuseMultiWrite
 	}
 
 	ValueTypes[t] = f

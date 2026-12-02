@@ -63,7 +63,12 @@ func stringASCIIFastPath(_ Value, s string) bool {
 // "héllo"[1]           // => 'é' — a rune
 // "héllo"[1:3]         // => "él"
 // "abc"[-1]            // => 'c' — negative indices count from the end
+// "abc"[?5]            // => undefined — the soft read answers a miss with undefined
 // "кавун".len()        // => 5
+// "héllo"[0, 1, 4]     // => ['h', 'é', 'o'] — a key list answers an array of runes
+// "héllo"[0..2]        // => ['h', 'é'] — so does a range of keys; the slice is "héllo"[0:2]
+// "abc"[?[0, 5]]       // => ['a', undefined]
+// "abc"[0, 5]          // Error: index_out_of_bounds
 // ```
 //
 // Symbols are code points, **not** grapheme clusters. A flag emoji is two regional-indicator symbols; a
@@ -91,6 +96,7 @@ func stringASCIIFastPath(_ Value, s string) bool {
 // ```go
 // s := "abc"
 // s[0] = 'x'           // Error: not_assignable: type string does not support assignment
+// s[0, 1] = "xy"       // Error: not_assignable — the multi-write writes nothing either
 // ```
 //
 // A `string` literal is a compile-time constant as well: its content is fixed in the source, so the compiler
@@ -158,8 +164,13 @@ func stringASCIIFastPath(_ Value, s string) bool {
 // | `==` `!=` | content equality; `string` and `runes` with the same text are equal |
 // | `<` `<=` `>` `>=` | lexicographic by symbol |
 // | `x in s` | membership — runs `contains`' value readings |
-// | `s[i]` | the symbol at `i`, as a `rune`; `i` is an int position, read as an int parameter reads it (`int`, `byte`, whole `float`/`decimal`, int text; a fractional number raises `invalid_value`, another type `invalid_index_type`) |
-// | `s[i:j]` | symbol-boundary slice, a `string`; each bound (and a step) is an int position like `i`, so `s[i:j]` reads them as `s.slice(i, j)` does |
+// | `s[i]` | the symbol at `i`, as a `rune`; `i` is an int position, read as an int parameter reads it (`int`, `byte`, whole `float`/`decimal`, int text; a fractional number raises `invalid_value`, another type `invalid_index_type`); [`get`](#get) is its member twin |
+// | `s[?i]` | the soft read: a position outside the string answers `undefined`. See [language § Soft reads](kavun:doc/language#soft-reads-xk-and-xname) |
+// | `s[i:j]` | symbol-boundary slice, a `string`; each bound (and a step) is an int position like `i`, so `s[i:j]` reads them as `s.slice(i, j)` does. Strict: a bound outside `-len … len`, or bounds against the step's direction, raise `index_out_of_bounds` |
+// | `s[?i:?j]` | the slice with soft bounds: a `?` bound out of range is clamped, and reversed bounds answer `""` |
+// | `s@(i, j, …)` | the subset access: a new **string** of the symbols at the keys, in key order (`"hello"@(4, 0)` is `"oh"`, `s@(0..2)` is `s[0:2]`) — the key list of `s[…]`, a soft miss left out, the symbols joined as octets as `+` joins them; [`pick`](#pick) is its member twin. See [language § Subset access](kavun:doc/language#subset-access-xk1-k2) |
+// | `s[i, j, …]`, `s[i,]` | an **array** of the runes at the keys (one key and a comma: an array of one), each read as `s[i]`; an `array` or a `range` key is a list of positions (`s[0..2]` is `s[0, 1]`); `?` marks a key soft, or every key of a list; `s.get([i, j])` is its member twin. See [language § Key lists](kavun:doc/language#key-lists-xk1-k2) |
+// | `s[i] = v`, `s[i, j, …] = v` | **not defined** — a string has no assignable parts: both raise `not_assignable` (the multi-write with an empty key list too); build a new string instead |
 //
 // Both operands must carry **text content**. The **receiver (left operand) decides the result type**; a scalar
 // on the left takes the sequence's type:
@@ -360,25 +371,42 @@ func stringASCIIFastPath(_ Value, s string) bool {
 // "abc".reduce("", (s, c) => c + s)                      // => "cba"
 // ```
 //
+// ## Destructuring
+//
+// A string destructures by position, one symbol per position: a plain target binds a `rune`, a rest target a string
+// (see [language.md § Destructuring assignment](kavun:doc/language#destructuring-assignment)). Fixed-width fields
+// are cut first ([`cut`](kavun:type/string/cut), [`cut_exact`](kavun:type/string/cut_exact)), then unpacked:
+//
+// ```go
+// first, ...rest := "hello"
+// first                           // => 'h'
+// rest                            // => "ello"
+// y, m, d := "20261201".cut_exact(4, 2, 2)
+// [y, m, d]                       // => ["2026", "12", "01"]
+// ```
+//
 //kavun:type string
 
 // TypeString is a string type descriptor.
 var TypeString = ValueTypeDescr{
-	Name:                ConstHook(stringTypeName),                                                                             // PURE by contract
-	String:              func(v Value) string { return strconv.Quote(*(*string)(v.Ptr)) },                                      // PURE by contract
-	Format:              stringTypeFormat,                                                                                      // PURE by contract
-	Interface:           func(v Value) any { return *(*string)(v.Ptr) },                                                        // PURE by contract
-	EncodeJSON:          stringTypeEncodeJSON,                                                                                  // PURE by contract
-	EncodeBinary:        stringTypeEncodeBinary,                                                                                // PURE by contract
-	DecodeBinary:        stringTypeDecodeBinary,                                                                                // IMPURE by contract (mutates target)
-	IsTrue:              func(v Value) (bool, error) { return len(*(*string)(v.Ptr)) > 0, nil },                                // PURE by contract
-	IsIterable:          ConstHook(true),                                                                                       // PURE by contract
-	Iterator:            stringTypeIterator,                                                                                    // PURE by contract (constructs fresh iterator)
-	Len:                 func(v Value) int64 { return int64(v.Data) },                                                          // PURE by contract — symbols, not bytes; the count is cached at construction
-	Equal:               stringTypeEqual,                                                                                       // PURE by contract
-	BinaryOp:            stringTypeBinaryOp,                                                                                    // PURE by contract
-	AccessIndex:         stringTypeAccessIndex,                                                                                 // PURE by contract
-	AccessNamedProperty: noNamedProperty,                                                                                       // PURE by contract
+	Name:                ConstHook(stringTypeName),                                              // PURE by contract
+	String:              func(v Value) string { return strconv.Quote(*(*string)(v.Ptr)) },       // PURE by contract
+	Format:              stringTypeFormat,                                                       // PURE by contract
+	Interface:           func(v Value) any { return *(*string)(v.Ptr) },                         // PURE by contract
+	EncodeJSON:          stringTypeEncodeJSON,                                                   // PURE by contract
+	EncodeBinary:        stringTypeEncodeBinary,                                                 // PURE by contract
+	DecodeBinary:        stringTypeDecodeBinary,                                                 // IMPURE by contract (mutates target)
+	IsTrue:              func(v Value) (bool, error) { return len(*(*string)(v.Ptr)) > 0, nil }, // PURE by contract
+	IsIterable:          ConstHook(true),                                                        // PURE by contract
+	Iterator:            stringTypeIterator,                                                     // PURE by contract (constructs fresh iterator)
+	Len:                 func(v Value) int64 { return int64(v.Data) },                           // PURE by contract — symbols, not bytes; the count is cached at construction
+	Equal:               stringTypeEqual,                                                        // PURE by contract
+	BinaryOp:            stringTypeBinaryOp,                                                     // PURE by contract
+	AccessIndex:         stringTypeAccessIndex,                                                  // PURE by contract
+	AccessIndexMany:     stringTypeAccessIndexMany,                                              // PURE by contract
+	Gather:              stringTypeGather,                                                       // PURE by contract
+	Positional:          true,
+	AccessNamedProperty: PropertyByLookup,                                                                                      // PURE by contract
 	Contains:            stringTypeContains,                                                                                    // PURE by contract
 	Slice:               stringTypeSlice,                                                                                       // PURE by contract
 	SliceStep:           stringTypeSliceStep,                                                                                   // PURE by contract
@@ -551,33 +579,64 @@ func stringTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (V
 	return ValueTypes[other.Type].BinaryOp(other, v, op, true)
 }
 
+// PURE by contract — x@(k1, …, kn): the kept symbols joined into a new string, in key order. A string is its
+// octets: escapes of undecodable octets join as octets, as "+" joins them.
+func stringTypeGather(_ Value, _ []Value, vals []Value, kept []bool) (Value, error) {
+	return NewStringValue(text.EncodeText(keptRunes(vals, kept))), nil
+}
+
 // PURE by contract
-func stringTypeAccessIndex(v Value, index Value) (Value, error) {
-	written, err := indexArg("index access", "index", index)
-	if err != nil {
-		return Undefined, err
-	}
+func stringTypeAccessIndex(v Value, index Value) (Value, bool, error) {
 	s := *(*string)(v.Ptr)
-	rl := int64(v.Data)
-	i, ok := seq.NormalizeIndex(written, rl)
+	i, ok, err := readIndex(index, int64(v.Data))
 	if !ok {
-		return Undefined, errs.NewIndexOutOfBoundsError("index access", int(written), int(rl))
+		return Undefined, false, err
 	}
 	// s[i] is the i-th SYMBOL and yields a rune — never a byte. An undecodable octet is one
 	// symbol, its escape, exactly as iteration and .array() answer it
 	if stringASCIIFastPath(v, s) {
-		return RuneValue(rune(s[i])), nil
+		return RuneValue(rune(s[i])), true, nil
 	}
 	j := int64(0)
 	for k := 0; k < len(s); {
 		r, w := text.TextFirst(s[k:])
 		if j == i {
-			return RuneValue(r), nil
+			return RuneValue(r), true, nil
 		}
 		j++
 		k += w
 	}
-	return Undefined, errs.NewIndexOutOfBoundsError("index access", int(written), int(rl))
+	return Undefined, false, nil
+}
+
+// PURE by contract — x[k1, …, kn]: the symbols at the keys, as runes, read as stringTypeAccessIndex reads one. The
+// text is decoded once for all the keys, not walked per key.
+func stringTypeAccessIndexMany(v Value, keys []Value, vals []Value, found []bool) (int, error) {
+	s := *(*string)(v.Ptr)
+	n := int64(v.Data)
+	var symbols []rune
+	if !stringASCIIFastPath(v, s) {
+		symbols = text.DecodeText(s)
+	}
+	missed := 0
+	for i, k := range keys {
+		j, ok, err := readIndex(k, n)
+		if err != nil {
+			return missed, err
+		}
+		switch {
+		case !ok:
+			vals[i], found[i] = Undefined, false
+			missed++
+			continue
+		case symbols != nil:
+			vals[i] = RuneValue(symbols[j])
+		default:
+			vals[i] = RuneValue(rune(s[j]))
+		}
+		found[i] = true
+	}
+	return missed, nil
 }
 
 // PURE: constructs a fresh iterator. Iterator advancement is a separate hook. See docs/purity.md.
@@ -651,16 +710,15 @@ func stringTypeContains(v Value, e Value) (bool, error) {
 }
 
 // PURE by contract
-func stringTypeSlice(v Value, s Value, e Value) (Value, error) {
+func stringTypeSlice(v Value, s Value, e Value, soft SliceSoft) (Value, error) {
 	str := *(*string)(v.Ptr)
-	l := int64(v.Data) // symbol count, not byte count
+	l := int(v.Data) // symbol count, not byte count
 
-	si, ei, err := readSliceBounds("slice", s, e)
+	i, j, err := ResolveSliceBounds("slice", s, e, soft, l)
 	if err != nil {
 		return Undefined, err
 	}
-
-	si, ei = seq.NormalizeSliceBounds(si, s.Type != value.Undefined, ei, e.Type != value.Undefined, l)
+	si, ei := int64(i), int64(j)
 	// bounds are SYMBOL offsets: translate to byte offsets before slicing, so the result can never split a
 	// multi-byte rune / be invalid UTF-8
 	bs, be := runeSpanToByteSpan(v, str, si, ei)
@@ -668,20 +726,14 @@ func stringTypeSlice(v Value, s Value, e Value) (Value, error) {
 }
 
 // PURE by contract
-func stringTypeSliceStep(v Value, s Value, e Value, stepVal Value) (Value, error) {
+func stringTypeSliceStep(v Value, s Value, e Value, stepVal Value, soft SliceSoft) (Value, error) {
 	str := *(*string)(v.Ptr)
-	l := int64(v.Data) // symbol count, not byte count
+	l := int(v.Data) // symbol count, not byte count
 
-	step, err := readSliceStep(stepVal)
+	start, end, step, err := ResolveSliceStep(s, e, stepVal, soft, l)
 	if err != nil {
 		return Undefined, err
 	}
-	si, ei, err := readSliceBounds("slice", s, e)
-	if err != nil {
-		return Undefined, err
-	}
-
-	start, end := seq.NormalizeSliceBoundsStep(si, s.Type != value.Undefined, ei, e.Type != value.Undefined, step, l)
 	// stepping selects SYMBOLS — a byte-wise loop could slice a multi-byte rune apart and emit invalid UTF-8
 	if stringASCIIFastPath(v, str) {
 		bs := []byte(str)

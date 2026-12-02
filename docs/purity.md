@@ -41,7 +41,9 @@ breaks the contract is a bug.
 | --- | --- |
 | `UnaryOp` | All unary operators. |
 | `BinaryOp` | All binary operators except `==`/`!=` — `+ - * / % & | ^ &^ << >>`, `< <= > >=`, `in`, `not in`. |
-| `AccessIndex`, `AccessNamedProperty` | Read-only index or property access (`a[i]`, `r.k`); a `Properties` table entry's `Get` likewise. |
+| `AccessIndex`, `AccessNamedProperty` | Read-only index or property access (`a[i]`, `r.k`), answering the part, a miss or an error; a `Properties` table entry's `Get` likewise. |
+| `AccessIndexMany` | The optional multi-read over a run of keys (`a[i, j]`): `AccessIndex` key by key, writing only the caller's `vals`/`found` and never the keys. |
+| `Gather` | The optional rebuild of the subset access (`a@(i, j)`): a new value of the receiver's type from the parts already read, never changing the receiver or the caller's slices. |
 | `Slice` | Two-part slice (`a[i:j]`). |
 | `SliceStep` | Three-part slice (`a[i:j:k]`). |
 | `Contains` | the `in` operator — contains' value readings; returns `(bool, error)`, raising on an unacceptable operand rather than answering a silent false. |
@@ -65,17 +67,30 @@ Member calls (`Methods` table entries and the `CallNamedMethod` hook) are delibe
 every hook above, they are not pure for every registered type by contract — purity varies per member name within a
 type. See the "Method-dependent" category below.
 
-The VM's `Unpack` opcode (destructuring assignment, `a, b := ...`) is not a `ValueTypeDescr` hook, but is pure by
-composition: it only ever calls the already-pure `AccessIndex` hook (once per target, by position for an array or by
-name for a dict/record) and never mutates the value it destructures. The optimizer currently skips multi-LHS
-assignments entirely regardless (see the `len(as.LHS) != 1` guards in `compiler/optimizer.go`), so this is
-documented for future reference rather than acted on today.
+The VM's `Unpack` opcode (destructuring assignment, `a, b := ...`; `core.Unpack`) is not a `ValueTypeDescr` hook,
+but is pure by composition for every value except a module: it only ever calls the already-pure `Len`,
+`AccessIndex` and `Slice` hooks (by position) or `AccessIndex` (by name, for a dict/record), builds a new value for
+the rest part, and never mutates the value it destructures; a module's members are read through
+`AccessNamedProperty`, which takes the VM. The optimizer does not fold a destructuring as a whole: its constant and
+copy propagation and dead-assignment elimination act on single-target assignments only (see the
+`len(as.LHS) != 1` guards in `compiler/optimizer.go`), and treat every target of a list — plain, soft or rest — as
+a definition of its name, so a name bound by one is never replaced by an earlier value.
+
+The multi-reads are pure by composition too: `core.ReadMany` (the key list `x[k1, k2]`, `AccessIndexN`, and a list
+in a single index slot) only calls `AccessIndex` / `AccessIndexMany` and builds a new array; the name form
+`x.(a, b)` (`AccessPropertyN`) calls what the selector calls. A key list of foldable operands is foldable
+(`len("hello"[0, 4])` folds to `2`); its array result is never a literal, so it folds only inside an enclosing
+foldable expression. The name form, like the selector, is never folded. The subset access `x@(k1, k2)`
+(`core.ReadSubset`) reads its keys as `ReadMany` does and calls `Gather`, so it is foldable on the same terms; a
+text result is a literal (`"hello"@(4, 0)` folds to `"oh"`), a container one folds only inside an enclosing
+foldable expression, and a read that raises is left to raise at run time.
 
 ### 2. Always impure (never folded)
 
 | Hook | Reason |
 | --- | --- |
 | `AssignIndex`, `AssignNamedProperty` | Write into the receiver (`a[i] = v`, `r.k = v`); a `Properties` table entry's `Set` likewise. |
+| `AssignIndexMany` | The multi-write (`a[i, j] = v`, `core.WriteMany`; a type without it refuses every multi-write): writes into the receiver, all or nothing, never the caller's `keys`/`vals`. A multi-write is a statement; the optimizer treats its receiver as written and its keys and value as read, as for `a[i] = v`. |
 | `DecodeBinary` | Writes into a `*Value` target. |
 
 ### 3. Localized state (documented exception)

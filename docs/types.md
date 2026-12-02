@@ -45,8 +45,8 @@ Every type belongs to exactly one family; the family decides which member blocks
 ### Scalars
 
 `bool`, `int`, `float`, `decimal`, `byte`, `rune`, `time`, `date`, `uuid`, `error`, `undefined` — values with no elements: no
-`len()`, no iteration, no indexing (`undefined` is the one exception in form only — indexing and slicing it
-propagate `undefined` rather than raising, so a lookup chain can miss at any level; see its page). Their surface is conversions plus domain members (numeric predicates and
+`len()`, no iteration, no indexing (an index or a field of `undefined` is a missing part and raises, as on any
+value, and so does a strict slice of it; a soft read or a soft slice bound answers `undefined` — see its page). Their surface is conversions plus domain members (numeric predicates and
 `abs`/`sign` on `int`/`float`/`decimal`; on `decimal` also the money surface — `round(n, mode)` with a
 string rounding mode, the `*_round(…, scale, mode)` arithmetic, and `allocate`/`allocate_equal` shares that sum
 exactly; calendar accessors on `time`; `version` on `uuid`; `kind`/`value`/`is_runtime`/`is_user`/`is_requirement`
@@ -62,14 +62,14 @@ conversions (`byte(65).string()` is `"A"`, not `"65"`; the render `byte(65).form
 - the match members: `contains` `count` `index` `index_last` `any` `all`
 - add / search / remove: `append` `prepend` `push` `push_first` `insert` `remove` `keep` `splice`,
   the trim/pad/replace/prefix/suffix verbs
-- slicing and order: `slice` `chunk` `reverse` `sort` `dedup` `unique`
+- slicing and order: `slice` `chunk` `cut` `cut_exact` `reverse` `sort` `dedup` `unique`
 - iteration / aggregation: `for_each` `reduce` `map` `flat_map` `min` `max` (`sum`/`avg` where the elements
   are numeric)
 
 Each type takes the subset its traits allow — `string` drops the mutating twins (it has none), `range` drops
 every member that would answer a new materialized sequence (`(1..3).map(f)` raises; write
-`(1..3).array().map(f)`), the text triple owns `split`/`partition`/`split_lines`, `array` and `range` own
-`join`.
+`(1..3).array().map(f)`; it has no `cut`/`cut_exact` either), the text triple owns
+`split`/`partition`/`split_lines`, `array` and `range` own `join`.
 
 Within the family, two **sub-families** decide what a run argument is (see the dispatch section below):
 
@@ -97,6 +97,43 @@ record needs is a free builtin with universal domain: `len(r)`, `copy(r)`/`freez
 pair), `format(r)`, `is_true(r)`, `remove(r, key)`, and the free conversions `array(r)`, `dict(r)`, `record(r)`,
 `time(r)`/`date(r)` (components). Field access and assignment (`r.name`, `r.name = v`) are
 the operator surface.
+
+A read of a key a map does not hold raises `key_not_found` — `d["zz"]`, `r["zz"]`, `r.zz` — as a read past the end
+of a sequence raises `index_out_of_bounds`; `"zz" in d` tests presence, and an assignment creates the key. The soft
+slot `d[?"zz"]` / `r.?zz` (`a[?9]` on a sequence) answers `undefined` on a miss, and `d["zz"] ?= v` creates the key
+only when it is missing (see [language.md § Soft reads](language.md#soft-reads-xk-and-xname)).
+
+### Reading many parts
+
+Every value with a single read `x[k]` also takes a **key list** `x[k1, k2, …]`, which answers an `array` of the
+single reads, one per key, in key order — whatever the receiver's type: an array's elements, the runes of a string or
+`runes`, the bytes of `bytes`, the ints of a range, a dict's or a record's values, a module's members (a module's
+index takes a member name: `m["pi"]` is `m.pi`). One key and a trailing comma is a key list of one: `x[k,]` is
+`[x[k]]`, while `x[k]` is the bare part. The name form `x.(a, b)` is the selector read the same way, an array also
+for one name. Every per-key rule — the key's conversion, the bounds, the miss — is the single read's; a `?` marks
+one key soft, or every key of a list.
+
+An `array` or a `range` in the index slot is a **list of keys**: it contributes its elements to the key list
+(`a[[0, 2]]` is `a[0, 2]`, `a[1..3]` is `a[1, 2]`), so it is never a key itself — a dict cannot hold an array or a
+range as a key, and writing through one writes the keys it lists. Text in the slot is always one key. The
+same-type part of a sequence is a slice, `x[lo:hi]`. See [language.md § Key lists](language.md#key-lists-xk1-k2).
+
+The same key list is written by the **multi-write** `x[k1, k2, …] = v` (and `x.(a, b) = v`): `v` must have
+positions, exactly one per key, and the i-th key receives `v[i]`, each written as `x[k] = v` writes one part (a
+dict key or a record field created when missing). Every key and value is checked before the first write, so a
+failing multi-write leaves the receiver as it was; one value is never written to every part, and a keyed value is
+not copied by name. See [language.md § Multi-write](language.md#multi-write-xk1-k2--v).
+
+The **subset access** `x@(k1, k2, …)` takes the same key list and answers the receiver **narrowed** to those parts,
+in its own type — `"hello"@(4, 0)` is `"oh"`, `d@("a", "b")` a dict, `r@("a")` a record — a soft miss left out. A
+positional result holds its parts in key order, a repeated key repeated; a dict or a record result is ordered by key,
+a repeated key held once. A type that holds no subset of its own answers the nearest one: a `range` an `array` of its
+ints, a module a `record` of the named members; a record's fields and a module's members are named by string keys
+(`r@("a", "b")`). `x@(…)` is the one spelling: `@` takes nothing but its parenthesised list. The result is always new — mutable, except a `string`, which is
+immutable like every string. The member twins are
+`get` (`x[k]`, with a default at a miss) and `pick` (`x@(ks)`, with a default filling a miss), on every type with
+positions or keys except `record` and `module`. See
+[language.md § Subset access](language.md#subset-access-xk1-k2).
 
 ### Callables
 
@@ -146,7 +183,7 @@ format("ab".split)                    // "<bound-member:string.split/0+>" — re
   `["07", "007"]`.
 - **Only dot access binds.** `x["len"]` is an index, `x.len = 1` raises (`not_assignable`; a dict keeps its own
   `has no property` text), and a record field is a field — `r.f` reads the field, a record has no members to bind.
-  An unknown name still raises `has no property`.
+  An unknown name still raises `has no property` (`invalid_selector`).
 - Two bound members are equal when they bind the same member to equal receivers (`a.len == a.len`).
   `string(f)` raises like every callable; `format(f)` renders.
 
@@ -380,10 +417,17 @@ Members and operators accept and read alike — same readings, same acceptance:
 | `x.contains(y)` | `y in x` |
 | `x.repeat(n)` | `x * n` — `array`/`string`/`runes`/`bytes` only; the operand is a count read exactly as `repeat` reads it (`"ab" * "2"` is `"abab"`), and there is no reflected `n * x` |
 | `x.merge(y)` | `x + y` — `dict` only: its add side is a **merge** (last one wins), so it has `merge` where a sequence has `append` |
+| `x.slice(i, j)` | `x[i:j]` — the strict slice: a bound out of range, or bounds against the direction, raise `index_out_of_bounds` in both; the soft bounds `x[?i:?j]` (clamped) have no member spelling |
+| `x.get(k)`, `x.get(ks)` | `x[k]`, `x[ks]` — the read, one part or an array of the parts of a list of keys; a miss raises the same error in both, and only the member takes a default (answered at a miss). The soft key `x[?k]` has no member spelling (the default is its spelling) |
+| `x.pick(ks)` | `x@(ks)` — the subset access, the receiver's type (a `range`: an `array`); a miss raises the same error in both; the member's default fills a miss where the soft key `x@(?k)` leaves it out |
 
-Two cells where an operator exists **without** the member, both on `record` and both deliberate: a record can
-have no members at all (`r.name` is always the field `"name"`), so `record + record` is a merge with no `merge`
-member, and `k in r` works with no `contains` (it borrows `dict`'s key rules). Everywhere else the pair either
+The writes — `x[k] = v`, `x[k] ?= v`, and the multi-write `x[ks] = v` / `x.(a, b) = v` — are statements, with no
+member spelling.
+
+The cells where an operator exists **without** the member are on `record` and `module`, all deliberate: a record
+can have no members at all (`r.name` is always the field `"name"`), so `record + record` is a merge with no `merge`
+member, `k in r` works with no `contains` (it borrows `dict`'s key rules), and `r[k]` / `r@(ks)` have no
+`get` / `pick`; a module's names are its functions and constants, so `m[k]` / `m@(ks)` have none either. Everywhere else the pair either
 both exist and agree, or both are absent: `range` has
 `contains` and `in` and no `+`/`-`/`*`; `record` has neither `-` nor `remove` (field removal is the free
 `remove(r, k)`).

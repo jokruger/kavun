@@ -119,14 +119,49 @@ r := range(1, 10)
 r[2]                 // => 3
 r[-1]                // => 9
 r[99]                // Error: index_out_of_bounds
+r[?99]               // => undefined — the soft read answers a miss with undefined
 r["2"]               // => 3 — an index is an int position, read as an int parameter reads it
 r[1.5]               // Error: invalid_value — never truncated
 ```
 
-Slice *syntax* is not supported — `r[1:3]` raises `not_sliceable`. The member `slice(i, j)` is the spelling,
-and unlike the syntax form it clamps instead of raising.
+Slice *syntax* is not supported — `r[1:3]` raises `not_sliceable`. The member `slice(i, j)` is the spelling; its
+bounds follow the slice rule of the sequences (strict: a bound out of range raises `index_out_of_bounds`).
+
+A key list `r[i, j, …]` answers an **array** of the ints at the keys, each read as `r[i]`; an `array` or a `range`
+key is a list of positions, and `?` marks a key soft, or every key of a list (see
+[language § Key lists](../../language.md#key-lists-xk1-k2)). Only the keys are read: the elements are computed,
+never materialized:
+
+```go
+r := range(1, 10)
+r[0, -1]             // => [1, 9]
+r[2..4]              // => [3, 4]
+r[?[0, 99]]          // => [1, undefined]
+r[0, 99]             // Error: index_out_of_bounds
+```
+
+The subset access `r@(i, j, …)` reads the same key list and answers a new **array** of the ints — a range holds no
+subset of its own; a soft miss is left out (see [language § Subset access](../../language.md#subset-access-xk1-k2)):
+
+```go
+r := range(1, 10)
+r@(0, -1)            // => [1, 9]
+r@(?[0, 99])         // => [1]
+r.pick([0, 99], 0)   // => [1, 0] — the member twin, with a default
+```
 
 ## Operators
+
+### Reading and writing parts
+
+| operator | meaning |
+| --- | --- |
+| `r[i]` | the `int` at position `i` (negative counting from the end); a position outside raises `index_out_of_bounds`; [`get`](#get) is its member twin |
+| `r[?i]` | the soft read: a position outside answers `undefined`. See [language § Soft reads](../../language.md#soft-reads-xk-and-xname) |
+| `r[i, j, …]`, `r[i,]` | the key list (one key and a comma: a key list of one): an **array** of the ints, each read as `r[i]`; an `array` or a `range` key is a list of positions; `r.get([i, j])` is its member twin. See [language § Key lists](../../language.md#key-lists-xk1-k2) |
+| `r@(i, j, …)` | the subset access: an **array** of the ints at the keys, in key order (a range holds no subset of its own), a soft miss left out; [`pick`](#pick) is its member twin. See [language § Subset access](../../language.md#subset-access-xk1-k2) |
+| `r[i:j]` | **not defined** — raises `not_sliceable`; the sub-range is the member [`slice`](#slice) |
+| `r[i] = v`, `r[i, j, …] = v` | **not defined** — a range is read-only: both raise `not_assignable` (the multi-write with an empty key list too) |
 
 ### Equality
 
@@ -235,6 +270,18 @@ range(0, 10).index(func(x, ...rest) { return x > 6 })   // => 7 — accepts one:
 range(1, 5).reduce(0, max)                              // => 4
 ```
 
+## Destructuring
+
+A range destructures by position: a plain target binds an `int`; a range has no slice, so a rest target binds an
+array (see [language.md § Destructuring assignment](../../language.md#destructuring-assignment)):
+
+```go
+lo, hi := 0..2
+hi                              // => 1
+first, ...rest := 0..4
+rest                            // => [1, 2, 3]
+```
+
 ## Members
 
 - [`all(...x) -> bool`](#all)
@@ -252,6 +299,7 @@ range(1, 5).reduce(0, max)                              // => 4
 - [`for_each(fn) -> range`](#for_each)
 - [`format([spec]) -> string`](#format)
 - [`freeze() -> range`](#freeze)
+- [`get(key[, default]) -> value`](#get)
 - [`index([x[, default]]) -> int`](#index)
 - [`index_last([x[, default]]) -> int`](#index_last)
 - [`is_empty() -> bool`](#is_empty)
@@ -261,6 +309,7 @@ range(1, 5).reduce(0, max)                              // => 4
 - [`len() -> int`](#len)
 - [`max([default]) -> int`](#max)
 - [`min([default]) -> int`](#min)
+- [`pick(keys[, default]) -> array`](#pick)
 - [`range([default]) -> range`](#range)
 - [`reduce(init, fn) -> value`](#reduce)
 - [`reverse() -> range`](#reverse)
@@ -454,6 +503,25 @@ range(1, 10, 2).format("v")   // => "range(1, 10, 2)"
 
 Answer the receiver — a range is always immutable; see [`copy`](#copy).
 
+<a id="get"></a>
+### `get(key[, default]) -> value`
+
+Read one int, or several, as the index reads them — with a default at a miss instead of raising.
+
+`x.get(k)` is `x[k]`, and `x.get(ks)` with a list of indexes (an `array` or a `range`) is the key list `x[ks]`, an
+array of the ints. Without a default a miss raises exactly what the index raises; with one, a miss answers the
+default as-is — at each miss of a list. An index of the wrong type is no miss and raises either way. The member twin
+of the index, see [Key lists](../../language.md#key-lists-xk1-k2).
+
+```go
+r := 10..20
+r.get(1)               // => 11
+r.get(-1)              // => 19
+r.get(99, 0)           // => 0
+r.get([0, 99], 0)      // => [10, 0]
+r.get(99)              // Error: index_out_of_bounds
+```
+
 <a id="index"></a>
 ### `index([x[, default]]) -> int`
 
@@ -537,6 +605,26 @@ Answer the largest element; an empty range raises unless a default is given; see
 
 Answer the smallest element; an empty range raises unless a default is given; see [`first`](#first).
 
+<a id="pick"></a>
+### `pick(keys[, default]) -> array`
+
+Narrow the range to the ints at the keys — a new `array` of the ints (a range holds no subset of its own) — with a default filling each miss instead of raising.
+
+`x.pick(ks)` is the subset access `x@(ks)`: `ks` an index, or a list of indexes (an `array` or a `range`), each read
+as the index reads it, and the ints come in key order, a repeated index repeated. Without a default a miss raises
+exactly what the index raises; with one, the default — any value — fills each miss, where the syntax form's soft key
+`x@(?k)` leaves the miss out. The result is new and mutable, its parts shared as `x[k]` answers them. See
+[Subset access](../../language.md#subset-access-xk1-k2).
+
+```go
+r := 10..20
+r.pick([2, 0])         // => [12, 10] — an array: a range holds no subset of its own
+r.pick(0..3)           // => [10, 11, 12]
+r.pick([0, 99], 0)     // => [10, 0]
+r@(0, ?99)             // => [10] — the syntax form drops a soft miss
+r.pick([0, 99])        // Error: index_out_of_bounds
+```
+
 <a id="range"></a>
 ### `range([default]) -> range`
 
@@ -581,15 +669,16 @@ Read each element as a `rune` and answer `runes`; see [`string`](#string).
 <a id="slice"></a>
 ### `slice([start[, end]]) -> range`
 
-Answer the elements from `start` to `end` as a range, keeping the receiver's direction; bounds **clamp**, negative indices count from the end.
+Answer the elements from `start` to `end` as a range, keeping the receiver's direction; negative indices count from the end, and a bound out of range raises.
 
-Elements at positions `[i, j)`, keeping the receiver's direction. Positions clamp to the valid interval
-(reading past the end is harmless); negative positions count from the end.
+Elements at positions `[i, j)`, keeping the receiver's direction. The bounds follow the slice rule of the
+sequences: a bound outside `-len … len`, or a `start` after `end`, raises `index_out_of_bounds`.
 
 ```go
 range(1, 10).slice(2, 5)              // => range(3, 6) — elements 3, 4, 5
-range(1, 10).slice(2, 100)            // => range(3, 10) — clamps
+range(1, 10).slice(-2)                // => range(8, 10)
 range(10, 0, 3).slice(1, 3).array()   // => [7, 4] — direction kept
+range(1, 10).slice(2, 100)            // Error: index_out_of_bounds
 ```
 
 <a id="sort"></a>

@@ -577,8 +577,9 @@ raise({reason: "limit_exceeded", field: "amount", max: 10000})
 
 ```go
 if errors.As(err, &re) && re.Kind == "user" {
-    reason, _ := re.Payload.AccessIndex(core.NewStringValue("reason"))
-    // …
+    if reason, found, _ := re.Payload.AccessIndex(core.NewStringValue("reason")); found {
+        log.Println("rejected:", reason) // found is false when the payload has no "reason"
+    }
 }
 ```
 

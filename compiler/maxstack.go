@@ -59,7 +59,17 @@ func ComputeMaxStack(instructions bc.Instructions) int {
 		case bc.OpFallThrough:
 			push(next, after)
 		case bc.OpConditional:
-			push(e.target, after)
+			if e.branchNet {
+				taken := cur + e.takenNet
+				if taken < 0 {
+					// The taken branch pops what the compiler left below the tested value: a negative height is a
+					// compiler defect, never a program's — fail loudly, as for an unknown opcode.
+					panic(fmt.Sprintf("compiler.ComputeMaxStack: stack underflow on the taken branch of %s at %d (height %d)", ci.String(), ip, cur))
+				}
+				push(e.target, taken)
+			} else {
+				push(e.target, after)
+			}
 			push(next, after)
 		case bc.OpUnconditional:
 			push(e.target, after)
@@ -72,8 +82,10 @@ func ComputeMaxStack(instructions bc.Instructions) int {
 }
 
 type stackEffect struct {
-	net    int // signed stack height delta
-	target int // branch target offset (only when cf is conditional / unconditional jump)
+	net       int  // signed stack height delta
+	target    int  // branch target offset (only when cf is conditional / unconditional jump)
+	branchNet bool // the taken branch of a conditional jump has its own delta, takenNet (net is the fall-through's)
+	takenNet  int
 }
 
 // analyzeOp returns the stack/control-flow effect of the instruction.
@@ -114,8 +126,24 @@ func analyzeOp(ci bc.Instruction) stackEffect {
 		e.net = -1
 
 	// 2 inputs, 1 output
-	case opcodes.BinaryOp, opcodes.Equal, opcodes.NotEqual, opcodes.Contains, opcodes.AccessIndex, opcodes.FormatRuntimeSpec:
+	case opcodes.BinaryOp, opcodes.Equal, opcodes.NotEqual, opcodes.Contains, opcodes.FormatRuntimeSpec:
 		e.net = -1
+
+	// 2 inputs, 1 output; with ReadKeep the inputs stay: 3 on the stack
+	case opcodes.AccessIndex:
+		if ci.Op1&bc.ReadKeep != 0 {
+			e.net = 1
+		} else {
+			e.net = -1
+		}
+
+	// 1 + N inputs (the receiver, N items in Op1), 1 output
+	case opcodes.AccessIndexN:
+		e.net = -int(ci.Op1)
+
+	// 1 input, 1 output
+	case opcodes.AccessPropertyN:
+		e.net = 0
 
 	// 3 inputs, 1 output
 	case opcodes.Slice:
@@ -135,6 +163,13 @@ func analyzeOp(ci bc.Instruction) stackEffect {
 		e.net = -1
 		e.target = int(ci.Op3)
 
+	// Pops the tested value; the taken branch pops Op1 more
+	case opcodes.JumpDefined:
+		e.net = -1
+		e.target = int(ci.Op3)
+		e.branchNet = true
+		e.takenNet = -1 - int(ci.Op1)
+
 	// Return, no or 1 output depending on 8-bit operand
 	case opcodes.Return:
 		if ci.Op1 != 0 {
@@ -147,7 +182,7 @@ func analyzeOp(ci bc.Instruction) stackEffect {
 	case opcodes.MakeArray, opcodes.MakeRecord:
 		e.net = 1 - int(ci.Op3)
 
-	// 1 input, N outputs; count in Op1, name-list index in Op3
+	// 1 input (the value), N outputs (Op1); target-list index in Op3
 	case opcodes.Unpack:
 		e.net = int(ci.Op1) - 1
 
@@ -160,9 +195,13 @@ func analyzeOp(ci bc.Instruction) stackEffect {
 	case opcodes.CallMember, opcodes.CallMemberSpread:
 		e.net = -int(ci.Op1)
 
-	// 1 input, 1 output
+	// 1 input, 1 output; with ReadKeep the input stays: 2 on the stack
 	case opcodes.AccessProperty:
-		e.net = 0
+		if ci.Op1&bc.ReadKeep != 0 {
+			e.net = 1
+		} else {
+			e.net = 0
+		}
 
 	// 2 inputs (value, receiver), 0 outputs
 	case opcodes.AssignProperty:
@@ -171,6 +210,14 @@ func analyzeOp(ci bc.Instruction) stackEffect {
 	// 3 inputs (value, receiver, key), 0 outputs
 	case opcodes.AssignIndex:
 		e.net = -3
+
+	// 2 + N inputs (value, receiver, N items in Op1), 0 outputs
+	case opcodes.AssignIndexN:
+		e.net = -2 - int(ci.Op1)
+
+	// 2 inputs (value, receiver), 0 outputs
+	case opcodes.AssignPropertyN:
+		e.net = -2
 
 	// Make closure: N inputs, 1 output; static function index in Op3, free-count in Op2
 	case opcodes.MakeClosure:

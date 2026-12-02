@@ -164,18 +164,45 @@ func NewRunesValue(r []rune, immutable bool) Value {
 //
 // All positions are symbol positions, each an int position read as an int parameter reads it (`int`, `byte`, whole
 // `float`/`decimal`, int text; a fractional number raises `invalid_value`, another type `invalid_index_type`).
-// Negative indices count from the end; slices clamp; three-part slices take a step:
+// Negative indices count from the end; three-part slices take a step. A slice is strict: a bound outside
+// `-len … len`, or bounds against the step's direction, raise `index_out_of_bounds`; a `?` on a bound makes it soft
+// — clamped, and reversed bounds answer the empty slice:
 //
 // ```go
 // u"abc"[-1]          // => 'c'
+// u"abc"[?3]          // => undefined — the soft read answers a miss with undefined
 // u"abc"["1"]         // => 'b'
 // u"abc"[1.5]         // Error: invalid_value
 // u"abcdef"[1:5:2]    // => u"bd"
 // u"abc"[::-1]        // => u"cba"
+// u"abc"[1:9]         // Error: index_out_of_bounds
+// u"abc"[1:?9]        // => u"bc"
+// u"abc"[2:?1]        // => u""
+// ```
+//
+// A key list `s[i, j, …]` answers an **array** of the runes at the keys, each read as `s[i]`; an `array` or a
+// `range` key is a list of positions (`s[0..2]` is `s[0, 1]`, the slice is `s[0:2]`), and `?` marks a key soft, or
+// every key of a list. See [language § Key lists](kavun:doc/language#key-lists-xk1-k2):
+//
+// ```go
+// u"abc"[2, 0]        // => ['c', 'a']
+// u"abc"[0..2]        // => ['a', 'b']
+// u"abc"[?[1, 9]]     // => ['b', undefined]
+// u"abc"[0, 9]        // Error: index_out_of_bounds
 // ```
 //
 // Element writes (`s[i] = 'x'`) mutate the shared body and are visible through every alias; on a frozen or
-// literal value they raise.
+// literal value they raise. A multi-write `s[i, j] = v` writes the positions of `v` (exactly one per key), each a
+// rune, every key and value checked before the first write
+// ([language § Multi-write](kavun:doc/language#multi-write-xk1-k2--v)):
+//
+// ```go
+// s = runes("abc")
+// s[2, 0] = "xz"
+// s                       // => u"zbx"
+// s[0..2] = u"é!"
+// s                       // => u"é!x"
+// ```
 //
 // ## Operators
 //
@@ -186,6 +213,14 @@ func NewRunesValue(r []rune, immutable bool) Value {
 // | `*` | `repeat(n)`: the right operand is a **count**, not content — the count is read exactly as `repeat` reads it (an `int`, a `byte`, a whole `float`/`decimal`, int text; a fractional or negative count raises `invalid_value`), any other operand type, or text that does not read as an int, raises `invalid_binary_operator`. No reflected direction — `n * u` raises |
 // | `==` `!=` `<` `<=` `>` `>=` | content-based, symbol by symbol — compares across `string`/`runes`/`bytes` by text content |
 // | `in` | membership: `x in r` uses `contains`' value readings (element or run); raises on an unacceptable operand — never a silent `false` |
+// | `r[i]` | the symbol at position `i`, as a `rune` (an int position, negative counting from the end); a position outside raises `index_out_of_bounds`; [`get`](#get) is its member twin |
+// | `r[?i]` | the soft read: a position outside answers `undefined`. See [language § Soft reads](kavun:doc/language#soft-reads-xk-and-xname) |
+// | `r[i, j, …]`, `r[i,]` | the key list (one key and a comma: a key list of one): an **array** of the symbols, each read as `r[i]`; an `array` or a `range` key is a list of positions; `r.get([i, j])` is its member twin. See [language § Key lists](kavun:doc/language#key-lists-xk1-k2) |
+// | `r@(i, j, …)` | the subset access: new **runes** of the symbols at the keys, in key order — the key list of `r[…]`, a soft miss left out; [`pick`](#pick) is its member twin. See [language § Subset access](kavun:doc/language#subset-access-xk1-k2) |
+// | `r[i:j]` | new **runes** from `i` up to `j`, as [`slice`](#slice) reads them; a bound outside `-len … len` raises `index_out_of_bounds`. See [language § Slices](kavun:doc/language#slices) |
+// | `r[?i:?j]` | the slice with soft bounds: a `?` bound out of range is clamped, and reversed bounds answer an empty value |
+// | `r[i] = x` | replaces the symbol at `i`, a position that must exist (`index_out_of_bounds`); `x` must read as one symbol (`invalid_index_type`); a frozen value raises `not_assignable` |
+// | `r[i, j, …] = x` | the multi-write: `x` must have positions, one per key, each written as `r[i] = x` writes it, all or nothing. See [language § Multi-write](kavun:doc/language#multi-write-xk1-k2--v) |
 //
 // Operand acceptance — every accepted operand is text content, decoded into symbols:
 //
@@ -341,6 +376,16 @@ func NewRunesValue(r []rune, immutable bool) Value {
 // u"abcd".keep("bd".contains)                           // => u"bd"
 // ```
 //
+// ## Destructuring
+//
+// Runes destructure by position: a plain target binds a `rune`, a rest target runes (see [language.md § Destructuring assignment](kavun:doc/language#destructuring-assignment)):
+//
+// ```go
+// a, ...rest := u"abc"
+// a                               // => 'a'
+// rest                            // => u"bc"
+// ```
+//
 //kavun:type runes
 
 var TypeRunes = ValueTypeDescr{
@@ -359,17 +404,20 @@ var TypeRunes = ValueTypeDescr{
 	Equal:               runesTypeEqual,                                                                // PURE by contract
 	BinaryOp:            runesTypeBinaryOp,                                                             // PURE by contract
 	AccessIndex:         runesTypeAccessIndex,                                                          // PURE by contract
-	AccessNamedProperty: noNamedProperty,                                                               // PURE by contract
-	AssignIndex:         runesTypeAssignIndex,                                                          // IMPURE by contract
-	Append:              runesTypeAppend,                                                               // MUTATE-DEPENDENT by contract (see ValueTypeDescr.Append)
-	Contains:            runesTypeContains,                                                             // PURE by contract
-	Slice:               runesTypeSlice,                                                                // PURE by contract
-	SliceStep:           runesTypeSliceStep,                                                            // PURE by contract
-	AsBool:              runesTypeAsBool,                                                               // PURE by contract
-	AsInt:               runesTypeAsInt,                                                                // PURE by contract
-	AsFloat:             runesTypeAsFloat,                                                              // PURE by contract
-	AsDecimal:           runesTypeAsDecimal,                                                            // PURE by contract
-	AsTime:              runesTypeAsTime,                                                               // PURE by contract
+	Gather:              runesTypeGather,                                                               // PURE by contract
+	Positional:          true,
+	AccessNamedProperty: PropertyByLookup,         // PURE by contract
+	AssignIndex:         runesTypeAssignIndex,     // IMPURE by contract
+	AssignIndexMany:     runesTypeAssignIndexMany, // IMPURE by contract
+	Append:              runesTypeAppend,          // MUTATE-DEPENDENT by contract (see ValueTypeDescr.Append)
+	Contains:            runesTypeContains,        // PURE by contract
+	Slice:               runesTypeSlice,           // PURE by contract
+	SliceStep:           runesTypeSliceStep,       // PURE by contract
+	AsBool:              runesTypeAsBool,          // PURE by contract
+	AsInt:               runesTypeAsInt,           // PURE by contract
+	AsFloat:             runesTypeAsFloat,         // PURE by contract
+	AsDecimal:           runesTypeAsDecimal,       // PURE by contract
+	AsTime:              runesTypeAsTime,          // PURE by contract
 	AsDate: func(v Value) (civil.Date, bool) {
 		d, err := ParseDateText(text.EncodeText((*Runes)(v.Ptr).Elements))
 		return d, err == nil
@@ -662,14 +710,19 @@ func runesTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Va
 	return ValueTypes[other.Type].BinaryOp(other, v, op, true)
 }
 
+// PURE by contract — x@(k1, …, kn): new runes of the kept symbols, in key order
+func runesTypeGather(_ Value, _ []Value, vals []Value, kept []bool) (Value, error) {
+	return NewRunesValue(keptRunes(vals, kept), false), nil
+}
+
 // PURE by contract
-func runesTypeAccessIndex(v Value, index Value) (Value, error) {
+func runesTypeAccessIndex(v Value, index Value) (Value, bool, error) {
 	elems := (*Runes)(v.Ptr).Elements
-	i, err := resolveIndex("index access", index, len(elems))
-	if err != nil {
-		return Undefined, err
+	i, ok, err := readIndex(index, int64(len(elems)))
+	if !ok {
+		return Undefined, false, err
 	}
-	return RuneValue(elems[i]), nil
+	return RuneValue(elems[i]), true, nil
 }
 
 // IMPURE by contract: writes into the receiver. Not folded by the optimizer. See docs/purity.md.
@@ -690,10 +743,37 @@ func runesTypeAssignIndex(v Value, index Value, r Value) error {
 	return nil
 }
 
-// PURE by contract. a[i:j] always answers an independently-owned copy; sharing is slice_view's job.
-func runesTypeSlice(v Value, s Value, e Value) (Value, error) {
+// IMPURE by contract — x[k1, …, kn] = v: every index and every value (a rune, as the single write reads it) checked
+// before the first write, so a failing multi-write leaves the runes as they were; a repeated index is written in
+// order.
+func runesTypeAssignIndexMany(v Value, keys []Value, vals []Value) error {
+	if v.Immutable {
+		return errs.NewNotAssignableError(v.TypeName())
+	}
 	elems := (*Runes)(v.Ptr).Elements
-	si, ei, err := resolveSliceBounds("slice", s, e, len(elems))
+	at := make([]int, len(keys))
+	symbols := make([]rune, len(keys))
+	for i, k := range keys {
+		j, err := resolveIndex("index assign", k, len(elems))
+		if err != nil {
+			return err
+		}
+		c, ok := vals[i].AsRune()
+		if !ok {
+			return errs.NewInvalidIndexTypeError("index assign value", runeTypeName, vals[i].TypeName())
+		}
+		at[i], symbols[i] = j, c
+	}
+	for i, j := range at {
+		elems[j] = symbols[i]
+	}
+	return nil
+}
+
+// PURE by contract. a[i:j] always answers an independently-owned copy; sharing is slice_view's job.
+func runesTypeSlice(v Value, s Value, e Value, soft SliceSoft) (Value, error) {
+	elems := (*Runes)(v.Ptr).Elements
+	si, ei, err := ResolveSliceBounds("slice", s, e, soft, len(elems))
 	if err != nil {
 		return Undefined, err
 	}
@@ -702,10 +782,24 @@ func runesTypeSlice(v Value, s Value, e Value) (Value, error) {
 	return NewRunesValue(out, false), nil
 }
 
+// runesPieces answers the pieces cut / cut_exact name by their ends (readCutWidths), in an array: each a new,
+// mutable copy of its span of elems, as the strict slice of that span answers it.
+func runesPieces(elems []rune, ends []int) Value {
+	pieces := make([]Value, len(ends))
+	at := 0
+	for i, e := range ends {
+		out := make([]rune, e-at)
+		copy(out, elems[at:e])
+		pieces[i] = NewRunesValue(out, false)
+		at = e
+	}
+	return NewArrayValue(pieces, false)
+}
+
 // PURE by contract
-func runesTypeSliceStep(v Value, s Value, e Value, step Value) (Value, error) {
+func runesTypeSliceStep(v Value, s Value, e Value, step Value, soft SliceSoft) (Value, error) {
 	elems := (*Runes)(v.Ptr).Elements
-	start, end, st, err := resolveSliceStep(s, e, step, len(elems))
+	start, end, st, err := ResolveSliceStep(s, e, step, soft, len(elems))
 	if err != nil {
 		return Undefined, err
 	}

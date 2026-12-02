@@ -33,8 +33,8 @@ const MaxTagLen = 1024
 // Bytecode/core.Static/core.CompiledFunction (its FunctionProto and FuncInfo included), the gob or envelope
 // format. A behavior fix bumps nothing.
 const (
-	coreVersionMajor = 2
-	coreVersionMinor = 3
+	coreVersionMajor = 3
+	coreVersionMinor = 0
 )
 
 // CoreVersion answers the engine's bytecode version: Decode runs bytecode whose core version it Reads.
@@ -294,8 +294,8 @@ func (b *Bytecode) FormatStatics() (output []string, err error) {
 		continue
 	}
 
-	for i, v := range b.Static.NameLists {
-		output = append(output, fmt.Sprintf("[% 3d] %v (name list)", i, v))
+	for i, v := range b.Static.Unpacks {
+		output = append(output, fmt.Sprintf("[% 3d] %s (unpack targets)", i, core.FormatUnpackTargets(v)))
 	}
 
 	for i, v := range b.Static.Ranges {

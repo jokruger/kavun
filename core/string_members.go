@@ -60,16 +60,17 @@ func stringFreeze(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 	return v, nil
 }
 
-// Answer the symbols from `start` to `end`; bounds **clamp** (contrast `splice`, which raises), negative indices count
-// from the end.
+// Answer the symbols from `start` to `end`; negative indices count from the end, and a bound out of range raises.
 //
-// `slice` **clamps** out-of-range bounds (reading past the end is harmless); negative indices count from the
-// end. Equivalent to `s[start:end]` with a name usable in a chain; offsets are symbols.
+// Equivalent to `s[start:end]` with a name usable in a chain, and as strict: a bound outside `-len … len`, or a
+// `start` after `end`, raises `index_out_of_bounds`; offsets are symbols. The soft bounds of the slice syntax clamp
+// instead (`s[3:?99]`).
 //
 // ```go
 // "hello".slice(1, 3)          // => "el"
-// "hello".slice(3, 99)         // => "lo" — clamps
 // "hello".slice(-3, -1)        // => "ll"
+// "hello".slice(3, 99)         // Error: index_out_of_bounds
+// "hello"[3:?99]               // => "lo" — a soft bound clamps
 // ```
 //
 //kavun:member slice pure ([start[, end]]) -> string
@@ -78,7 +79,7 @@ func stringSlice(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	if err != nil {
 		return Undefined, err
 	}
-	return v.Slice(s, e)
+	return v.Slice(s, e, 0)
 }
 
 // Answer the receiver: a string is immutable and identity-less, so there is nothing to construct.
@@ -907,6 +908,67 @@ func stringUnique(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return NewStringValue(text.EncodeText(out)), nil
 }
 
+// Cut into pieces of the given widths, then what remains: `k` widths answer `k + 1` strings.
+//
+// Each width is a count of symbols, an int; an array or a range argument is a list of widths and contributes its
+// elements (`s.cut([4, 2])`, `s.cut(layout)`, `s.cut(4, [2, 2])`; a list inside a list raises
+// `invalid_argument_type`). The pieces are taken in order, and the last one holds what remains after the last width
+// — possibly empty — so the result always has one piece more than there are widths and nothing is dropped;
+// `s.cut()` answers `[s]`. A width of `0` is an empty piece, a width of `1` a one-symbol string. A negative width
+// raises `invalid_value`, and a width past what remains raises `index_out_of_bounds`, as a strict
+// [`slice`](#slice) bound does: nothing is clamped. Each piece is what the strict slice of its span answers, offsets
+// counted in symbols as `slice` counts them (an undecodable octet is one symbol).
+//
+// `cut` keeps what remains as the last piece; [`cut_exact`](#cut_exact) answers only the sized pieces and requires
+// the widths to cover the string exactly. Both pair with an ordinary
+// [destructuring](kavun:doc/language#destructuring-assignment) of the result.
+//
+// ```go
+// "20261201".cut(4, 2)             // => ["2026", "12", "01"]
+// y, m, d := "20261201".cut(4, 2)
+// m                                // => "12"
+// layout := [4, 2]
+// "20261201T10".cut(layout)        // => ["2026", "12", "01T10"]
+// "2026".cut(4)                    // => ["2026", ""]
+// "héllo".cut(2)                   // => ["hé", "llo"]
+// "abc".cut(2, 2)                  // Error: index_out_of_bounds
+// "abc".cut(-1)                    // Error: invalid_value
+// ```
+//
+//kavun:member cut pure (...widths) -> array
+func stringCut(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	ends, err := readCutWidths(id.String(), args, int(v.Data), false)
+	if err != nil {
+		return Undefined, err
+	}
+	return stringPieces(v, ends), nil
+}
+
+// Cut into exactly the pieces of the given widths, which must cover the string: `k` widths answer `k` strings.
+//
+// The widths are read as [`cut`](#cut) reads them, and each piece is the same strict slice. Nothing may be left
+// over: when the widths cover fewer symbols than the string holds, `cut_exact` raises `invalid_value` (naming the
+// covered and the actual length), and a width past the end raises `index_out_of_bounds` — the checked fixed-width
+// record. `s.cut_exact()` answers `[]` for `""` and raises for any other string.
+//
+// ```go
+// "20261201".cut_exact(4, 2, 2)    // => ["2026", "12", "01"]
+// y, m, d := "20261201".cut_exact(4, [2, 2])
+// d                                // => "01"
+// "".cut_exact()                   // => []
+// "20261201".cut_exact(4, 2)       // Error: invalid_value
+// "2026120".cut_exact(4, 2, 2)     // Error: index_out_of_bounds
+// ```
+//
+//kavun:member cut_exact pure (...widths) -> array
+func stringCutExact(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	ends, err := readCutWidths(id.String(), args, int(v.Data), true)
+	if err != nil {
+		return Undefined, err
+	}
+	return stringPieces(v, ends), nil
+}
+
 // Split into strings of up to `n` symbols, answered as an array.
 //
 // ```go
@@ -959,7 +1021,7 @@ func stringInsert(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 
 // Removes `delete_count` elements at `start`, then inserts the items there.
 //
-// `splice` **raises** out of range (editing past the end is not harmless). Its inserts take the add-side
+// `splice` **raises** out of range. Its inserts take the add-side
 // reading: runs spread, scalars are one element, anything else raises.
 //
 // ```go
@@ -1465,4 +1527,57 @@ func stringSplitLines(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 func stringNanoseconds(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	d, err := time.ParseDuration(*(*string)(v.Ptr))
 	return ConvMember(id.String(), stringTypeName, args, err == nil, IntValue(int64(d)))
+}
+
+// Read one symbol, or several, as the index reads them — with a default at a miss instead of raising.
+//
+// `x.get(k)` is `x[k]`, and `x.get(ks)` with a list of indexes (an `array` or a `range`) is the key list `x[ks]`, an
+// array of the symbols. Without a default a miss raises exactly what the index raises; with one, a miss answers the
+// default as-is — at each miss of a list. An index of the wrong type is no miss and raises either way. The member twin
+// of the index, see [Key lists](kavun:doc/language#key-lists-xk1-k2).
+//
+// ```go
+// s := "hello"
+// s.get(1)               // => 'e'
+// s.get(9, '?')          // => '?'
+// s.get([0, 9], '?')     // => ['h', '?']
+// s.get(0..2)            // => ['h', 'e']
+// s.get(9)               // Error: index_out_of_bounds
+// ```
+//
+//kavun:member get pure (key[, default]) -> value
+func stringGet(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+	return memberGet(v, args)
+}
+
+// Narrow the string to the symbols at the keys — a new string — with a default filling each miss instead of raising.
+//
+// `x.pick(ks)` is the subset access `x@(ks)`: `ks` an index, or a list of indexes (an `array` or a `range`), each read
+// as the index reads it, and the symbols come in key order, a repeated index repeated. Without a default a miss raises
+// exactly what the index raises; with one, the default fills each miss — it must be exactly one symbol, a rune or text
+// of one symbol (another type raises `invalid_argument_type`, an empty or a longer text `invalid_value`), where the
+// syntax form's soft key `x@(?k)` leaves the miss out. The result is a new string, immutable like every string. See
+// [Subset access](kavun:doc/language#subset-access-xk1-k2).
+//
+// ```go
+// s := "hello"
+// s.pick([4, 0, 0])      // => "ohh"
+// s.pick(1)              // => "e"
+// s.pick(0..2)           // => "he"
+// s.pick([0, 9], '?')    // => "h?"
+// s.pick([0, 9], ".")    // => "h."
+// s@(0, ?9)              // => "h" — the syntax form drops a soft miss
+// s.pick([0, 9])         // Error: index_out_of_bounds
+// s.pick([0, 9], 1.5)    // Error: invalid_argument_type
+// s.pick([0, 9], "..")   // Error: invalid_value
+// s.pick([0, 9], "")     // Error: invalid_value
+// ```
+//
+//kavun:member pick pure (keys[, default]) -> string
+func stringPick(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+	fill, err := pickTextFill("pick", args)
+	if err != nil {
+		return Undefined, err
+	}
+	return memberPick("pick", v, args, fill)
 }

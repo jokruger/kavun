@@ -227,14 +227,49 @@ func NewStaticIntRangeValue(o *IntRange) Value {
 // r[2]                 // => 3
 // r[-1]                // => 9
 // r[99]                // Error: index_out_of_bounds
+// r[?99]               // => undefined — the soft read answers a miss with undefined
 // r["2"]               // => 3 — an index is an int position, read as an int parameter reads it
 // r[1.5]               // Error: invalid_value — never truncated
 // ```
 //
-// Slice *syntax* is not supported — `r[1:3]` raises `not_sliceable`. The member `slice(i, j)` is the spelling,
-// and unlike the syntax form it clamps instead of raising.
+// Slice *syntax* is not supported — `r[1:3]` raises `not_sliceable`. The member `slice(i, j)` is the spelling; its
+// bounds follow the slice rule of the sequences (strict: a bound out of range raises `index_out_of_bounds`).
+//
+// A key list `r[i, j, …]` answers an **array** of the ints at the keys, each read as `r[i]`; an `array` or a `range`
+// key is a list of positions, and `?` marks a key soft, or every key of a list (see
+// [language § Key lists](kavun:doc/language#key-lists-xk1-k2)). Only the keys are read: the elements are computed,
+// never materialized:
+//
+// ```go
+// r := range(1, 10)
+// r[0, -1]             // => [1, 9]
+// r[2..4]              // => [3, 4]
+// r[?[0, 99]]          // => [1, undefined]
+// r[0, 99]             // Error: index_out_of_bounds
+// ```
+//
+// The subset access `r@(i, j, …)` reads the same key list and answers a new **array** of the ints — a range holds no
+// subset of its own; a soft miss is left out (see [language § Subset access](kavun:doc/language#subset-access-xk1-k2)):
+//
+// ```go
+// r := range(1, 10)
+// r@(0, -1)            // => [1, 9]
+// r@(?[0, 99])         // => [1]
+// r.pick([0, 99], 0)   // => [1, 0] — the member twin, with a default
+// ```
 //
 // ## Operators
+//
+// ### Reading and writing parts
+//
+// | operator | meaning |
+// | --- | --- |
+// | `r[i]` | the `int` at position `i` (negative counting from the end); a position outside raises `index_out_of_bounds`; [`get`](#get) is its member twin |
+// | `r[?i]` | the soft read: a position outside answers `undefined`. See [language § Soft reads](kavun:doc/language#soft-reads-xk-and-xname) |
+// | `r[i, j, …]`, `r[i,]` | the key list (one key and a comma: a key list of one): an **array** of the ints, each read as `r[i]`; an `array` or a `range` key is a list of positions; `r.get([i, j])` is its member twin. See [language § Key lists](kavun:doc/language#key-lists-xk1-k2) |
+// | `r@(i, j, …)` | the subset access: an **array** of the ints at the keys, in key order (a range holds no subset of its own), a soft miss left out; [`pick`](#pick) is its member twin. See [language § Subset access](kavun:doc/language#subset-access-xk1-k2) |
+// | `r[i:j]` | **not defined** — raises `not_sliceable`; the sub-range is the member [`slice`](#slice) |
+// | `r[i] = v`, `r[i, j, …] = v` | **not defined** — a range is read-only: both raise `not_assignable` (the multi-write with an empty key list too) |
 //
 // ### Equality
 //
@@ -343,6 +378,18 @@ func NewStaticIntRangeValue(o *IntRange) Value {
 // range(1, 5).reduce(0, max)                              // => 4
 // ```
 //
+// ## Destructuring
+//
+// A range destructures by position: a plain target binds an `int`; a range has no slice, so a rest target binds an
+// array (see [language.md § Destructuring assignment](kavun:doc/language#destructuring-assignment)):
+//
+// ```go
+// lo, hi := 0..2
+// hi                              // => 1
+// first, ...rest := 0..4
+// rest                            // => [1, 2, 3]
+// ```
+//
 //kavun:type range
 
 var TypeIntRange = ValueTypeDescr{
@@ -357,11 +404,13 @@ var TypeIntRange = ValueTypeDescr{
 	Equal:               intRangeTypeEqual,           // PURE by contract
 	Len:                 intRangeTypeLen,             // PURE by contract
 	AccessIndex:         intRangeTypeAccessIndex,     // PURE by contract
-	AccessNamedProperty: noNamedProperty,             // PURE by contract
-	Contains:            intRangeTypeContains,        // PURE by contract
-	AsBool:              intRangeTypeAsBool,          // PURE by contract
-	AsArray:             intRangeTypeAsArray,         // PURE by contract
-	AsIntRange:          intRangeTypeAsIntRange,      // PURE by contract
+	Gather:              intRangeTypeGather,          // PURE by contract
+	Positional:          true,
+	AccessNamedProperty: PropertyByLookup,       // PURE by contract
+	Contains:            intRangeTypeContains,   // PURE by contract
+	AsBool:              intRangeTypeAsBool,     // PURE by contract
+	AsArray:             intRangeTypeAsArray,    // PURE by contract
+	AsIntRange:          intRangeTypeAsIntRange, // PURE by contract
 
 	Methods: intRangeMethods,
 }
@@ -698,22 +747,24 @@ func intRangeCodePoints(name string, v Value) ([]rune, bool, error) {
 	return rs, true, nil
 }
 
+// PURE by contract — x@(k1, …, kn): a range holds no subset of its own, so its parts come back as a new array of
+// the kept ints, in key order
+func intRangeTypeGather(_ Value, _ []Value, vals []Value, kept []bool) (Value, error) {
+	return NewArrayValue(keptValues(vals, kept), false), nil
+}
+
 // PURE by contract
-func intRangeTypeAccessIndex(v Value, index Value) (Value, error) {
+func intRangeTypeAccessIndex(v Value, index Value) (Value, bool, error) {
 	o := (*IntRange)(v.Ptr)
-	written, err := indexArg("index access", "index", index)
-	if err != nil {
-		return Undefined, err
-	}
-	i, ok := seq.NormalizeIndex(written, o.Len())
+	i, ok, err := readIndex(index, o.Len())
 	if !ok {
-		return Undefined, errs.NewIndexOutOfBoundsError("index access", int(written), int(o.Len()))
+		return Undefined, false, err
 	}
 	t, ok := o.Get(i)
 	if !ok {
-		return Undefined, errs.NewIndexOutOfBoundsError("index access", int(written), int(o.Len()))
+		return Undefined, false, nil
 	}
-	return IntValue(t), nil
+	return IntValue(t), true, nil
 }
 
 // PURE: constructs a fresh iterator. Iterator advancement is a separate hook. See docs/purity.md.

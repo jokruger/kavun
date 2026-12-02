@@ -56,7 +56,8 @@
 - use json/v2
 - try use new simd package
 
-- multi-index select/remove/etc
+- editing members taking a list of positions (remove / insert / replace at several positions) — the list is
+  an array or a range, as an index list is
 
 - range of runes, range of decimals, range of times, etc + array of decimals, array of times, array of ints, etc => range_T is lazy version of vec_T / array_T / Ts
 
@@ -146,8 +147,9 @@
 - `.or(fallback)` member (identity on a present value, the fallback on `undefined`) and/or a STRICT
   coalescing operator (`??`, or an `||` variant that tests only for absence, not falsiness). Both liked,
   neither required today: `undefined` carries every conversion member with a mandatory default
-  (`d["missing"].int(0)` → `0`), which is the typed terminal for a propagated chain. `.or()` would add the
-  untyped terminal; the operator half belongs to the operator layer if taken.
+  (`d[?"missing"].int(0)` → `0`), which is the typed terminal for a soft read or a propagated chain, and
+  `get(k, default)` covers a read with a fallback. `.or()` would add the untyped terminal; the operator half belongs
+  to the operator layer if taken.
 
 - `parse_array` — parse text as an array LITERAL (`"[1,2]".parse_array()` -> `[1,2]`). Deliberately deferred:
   useful but not critical. The plain conversions are construction (`"ab".array()` yields the symbols, `"123".int()`
@@ -190,10 +192,6 @@
 
 - Week-based directives in time/date parse layouts (`%G %V %u %w %C`): refused on input today; add when asked.
 
-- Dict/record destructuring with a missing key fills the target with `undefined` (`m, d := {months: 3, days: 4}`
-  silently gives `undefined, undefined`). That is a silent fallback the one-failure-mode contract otherwise rules out.
-  Review whether a missing key should raise, as the array unpack already does for a short array.
-
 - `dict`/`record` submap readings — `d.contains(sub)` / `d.remove(sub)` / subset-superset predicates
   (`is_subset_of`) currently raise as deferred; one design pass should decide them together.
 
@@ -207,18 +205,23 @@
       truthy-based fallback, which would wrongly override an explicit `0`/`""`/`false`). New; no existing
       operator covers this today.
 
+- `?op` — a soft-operator family. `?` reads as "absent is acceptable": a soft read slot (`x[?k]`, `x.?name`,
+      `a, ?b := v`) and the conditional assignment `x ?= y`. Idea: other operators could take the prefix too.
+      Needs one reading that holds for all of them before any is added — e.g. what `a ?+ b` would mean, given
+      that plain operators already propagate `undefined` (`undefined + 1` is `undefined`).
+
+- More `?` slots, same reading ("absent is acceptable here"): an optional parameter `func(a, ?b)`, an optional
+      field in a match pattern (`[a, ?b]`), `?int` in a type hint. Keep the prefix `?` free for them.
+
 - go style switch with multi-value cases, default, etc
 - Pattern-matching `switch`/`match` with destructuring — extends the `TODO.md` "go style switch with
       multi-value cases, default" item to also match on shape: `[a, b]` vs `[a, ...rest]`, or a record by
       field presence. Builds directly on the destructuring-assignment syntax that already exists.
 
-- array, string, bytes - multi-index get: array[1, 3, 5], or array[x] where x is array of ints
-- ... and multi-index set: array[1, 3, 5] = [10, 30, 50]
-- Multi-index get/set — `a[1, 3, 5]` / `a[1, 3, 5] = [10, 30, 50]`.
-  - Binding context from the dict-key decision: `array`/`range` in dict-key position RAISE by design —
-    a sequence's `.string()` is a transcoding constructor and collides distinct keys, so it fails the
-    key slot's unambiguity bar. That ruling was made explicitly "for now" because THIS feature may claim
-    container-in-bracket spellings; revisit the sequence-as-key question when multi-index lands.
+- Left out of the key-list forms on purpose, each needing its own design: a keyed right-hand side for the
+  multi-write (`d["a", "b"] = other` copying by name, where `v` is unpacked by position today and a keyed value
+  raises); the conditional multi-write `x[i, j] ?= v` (which parts it writes when some are present); a slice as an
+  item of a key list (`a[0, 2:4]` — written `a[0, 2..4]` today).
 
 - **Grapheme clusters** — `len()`/indexing/slicing are code-point based, which is the right default but not
   what a user sees: a flag emoji is two symbols, a combining sequence several. Now that undecodable octets

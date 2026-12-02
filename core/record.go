@@ -102,20 +102,57 @@ func NewRecordValue(m map[string]Value, immutable bool) Value {
 //
 // ## Field access
 //
-// `r.k` and `r["k"]` are the same access. A missing field answers `undefined`. Assignment adds or overwrites a
-// field; on a frozen record it raises `not_assignable`:
+// `r.k` and `r["k"]` are the same access. Reading a missing field raises `key_not_found`; where a missing field is
+// an acceptable answer, the soft read `r.?k` / `r[?"k"]` answers `undefined`, and `r.k ?= v` adds the field only
+// when it is missing or holds `undefined` ([language § Soft reads](kavun:doc/language#soft-reads-xk-and-xname)).
+// Assignment adds or overwrites a field; on a frozen record it raises `not_assignable`:
 //
 // ```go
 // r = {a: 1}
 // r.a               // => 1
 // r["a"]            // => 1
-// r.missing         // => undefined
+// r.missing         // Error: key_not_found
+// r["missing"]      // Error: key_not_found
+// "missing" in r    // => false
+// r.?missing        // => undefined — the soft read answers a miss with undefined
+// r[?"missing"]     // => undefined
 //
 // r.c = 3           // adds a field: {"a": 1, "c": 3}
 // r["d"] = 4        // same operation, index spelling
+// r.e ?= 5          // adds e: it was missing
+// r.a ?= 9          // a is there: untouched
+// r                 // => {"a": 1, "c": 3, "d": 4, "e": 5}
 //
 // f = freeze({a: 1})
 // f.a = 2           // Error: not_assignable
+// ```
+//
+// Several fields read at once answer an **array** of their values, in the order asked: the key list
+// `r["a", "b"]` (an `array` or a `range` among the keys is a list of keys) and the name form `r.(a, b)`, the
+// selector read pointwise. `?` marks one field soft — or every key of a list. The array unpacks, which renames what
+// was read ([language § Key lists](kavun:doc/language#key-lists-xk1-k2)):
+//
+// ```go
+// p = {x: 1, y: 2}
+// p["y", "x"]       // => [2, 1]
+// p.(x, ?z)         // => [1, undefined]
+// p[["x", "y"]]     // => [1, 2]
+// p.(x, z)          // Error: key_not_found
+// px, py := p.(x, y)
+// py                // => 2
+// ```
+//
+// The same forms write several fields at once — `r.(a, b) = v`, `r["a", "b"] = v`: `v` is unpacked by position
+// (exactly one value per name), each field written as `r.a = x` writes it, a missing one created, and nothing is
+// written unless every name and value passed ([language § Multi-write](kavun:doc/language#multi-write-xk1-k2--v)):
+//
+// ```go
+// p = {x: 1, y: 2}
+// p.(x, z) = [10, 30]
+// p                 // => {"x": 10, "y": 2, "z": 30}
+// one := [1]
+// p.(x, y) = one    // Error: unpack_count
+// p.(x, y) = {x: 1, y: 2}  // Error: invalid_unpack_type — a keyed value is not copied by name
 // ```
 //
 // A field holding a function is called through the same access — `r.f()` is "read field `f`, call it", which is
@@ -178,6 +215,12 @@ func NewRecordValue(m map[string]Value, immutable bool) Value {
 // | `r1 + r2` | merge, last (right) wins | `record` |
 // | `record + dict`, `dict + record` | merge — either operand being a `dict` makes the result a `dict` | `dict` |
 // | `k in r` | key membership, same rules as on `dict` | `bool` |
+// | `r[k]`, `r.k` | the field named `k`; a missing field raises `key_not_found` | value |
+// | `r[?k]`, `r.?k` | the soft read: a missing field answers `undefined`. See [language § Soft reads](kavun:doc/language#soft-reads-xk-and-xname) | value |
+// | `r[k1, k2, …]`, `r[k,]`, `r.(a, b)` | the key list (one key and a comma: a key list of one) and the name form (also for one name): an **array** of the fields, each read as `r[k]`; an `array` key is a list of names. See [language § Key lists](kavun:doc/language#key-lists-xk1-k2) | `array` |
+// | `r@(k1, k2, …)` | the subset access: a new record of the fields read (a repeated name held once, a soft miss `?` left out) — the key list of `r[…]`, the fields named by string keys (`r@("a", "b")`). See [language § Subset access](kavun:doc/language#subset-access-xk1-k2) | `record` |
+// | `r[k] = v`, `r.k = v` | sets the field: a missing one is created, a present one overwritten; a frozen record raises `not_assignable` | — |
+// | `r[k1, k2, …] = v`, `r.(a, b) = v` | the multi-write: `v` must have positions, one per name, written in order, all or nothing. See [language § Multi-write](kavun:doc/language#multi-write-xk1-k2--v) | — |
 // | `==` / `!=` | deep structural equality; crosses `record`/`dict` freely | `bool` |
 // | `r - "key"` | **not defined** — raises; field removal is the free `remove(r, k)` | raises |
 // | `< > <= >=` | **not defined** — a map has no total order | raises |
@@ -228,6 +271,19 @@ func NewRecordValue(m map[string]Value, immutable bool) Value {
 // The entries boundary works in both directions and round-trips up to ordering: `array(r)` answers the key-sorted
 // `[[k, v], ...]` entries, `record([[k, v], ...])` builds from them.
 //
+// ## Destructuring
+//
+// A record destructures by name: each target reads the field named like it, so a missing field raises; `?name`
+// binds `undefined` instead, and `...name` binds a new record without the named fields (see [language.md § Destructuring assignment](kavun:doc/language#destructuring-assignment)):
+//
+// ```go
+// user := {name: "Ann", age: 30}
+// name, ?email, ...others := user
+// email                           // => undefined
+// others                          // => {"age": 30}
+// name, email := user             // Error: key_not_found
+// ```
+//
 //kavun:type record
 
 var TypeRecord = ValueTypeDescr{
@@ -248,8 +304,10 @@ var TypeRecord = ValueTypeDescr{
 	CallNamedMethod:     recordTypeCallNamedMethod,                                   // METHOD-DEPENDENT by contract: purity varies per method name, reported by IsNamedMethodPure (see docs/purity.md)
 	AccessNamedProperty: recordTypeAccessNamedProperty,                               // PURE by contract
 	AccessIndex:         recordTypeAccessIndex,                                       // PURE by contract
+	Gather:              recordTypeGather,                                            // PURE by contract
 	AssignNamedProperty: recordTypeAssignNamedProperty,                               // IMPURE by contract
 	AssignIndex:         recordTypeAssignIndex,                                       // IMPURE by contract
+	AssignIndexMany:     recordTypeAssignIndexMany,                                   // IMPURE by contract
 	Contains:            recordTypeContains,                                          // PURE by contract
 	Delete:              recordTypeDelete,                                            // MUTATE-DEPENDENT by contract
 	AsBool:              recordTypeAsBool,                                            // PURE by contract
@@ -462,20 +520,25 @@ func recordSetField(v Value, name string, r Value) error {
 	return nil
 }
 
-// PURE by contract — a missing field answers undefined
-func recordTypeAccessNamedProperty(_ VM, v Value, name string) (Value, error) {
-	e, _ := recordField(v, name)
-	return e, nil
+// PURE by contract — a missing field is a miss
+func recordTypeAccessNamedProperty(_ VM, v Value, name string) (Value, bool, error) {
+	e, ok := recordField(v, name)
+	return e, ok, nil
+}
+
+// PURE by contract — x@(k1, …, kn): a new record of the kept fields (a repeated name is held once)
+func recordTypeGather(_ Value, keys []Value, vals []Value, kept []bool) (Value, error) {
+	return NewRecordValue(keptMap(keys, vals, kept), false), nil
 }
 
 // PURE by contract — r[k] is r.k for a string k
-func recordTypeAccessIndex(v Value, index Value) (Value, error) {
+func recordTypeAccessIndex(v Value, index Value) (Value, bool, error) {
 	k, ok := index.AsString()
 	if !ok {
-		return Undefined, errs.NewInvalidIndexTypeError("key access", "string", index.TypeName())
+		return Undefined, false, errs.NewInvalidIndexTypeError("key access", "string", index.TypeName())
 	}
-	e, _ := recordField(v, k)
-	return e, nil
+	e, ok := recordField(v, k)
+	return e, ok, nil
 }
 
 // PURE: constructs a fresh iterator. Iterator advancement is a separate hook. See docs/purity.md.
@@ -507,6 +570,23 @@ func recordTypeAssignIndex(v Value, index Value, r Value) error {
 		return errs.NewInvalidIndexTypeError("key assign", "string", index.TypeName())
 	}
 	return recordSetField(v, k, r)
+}
+
+// IMPURE: x[k1, …, kn] = v and r.(a, b) = v — every field name read before the first write, so a failing multi-write
+// leaves the record as it was; a missing field is created, a repeated one written in order. See docs/purity.md.
+func recordTypeAssignIndexMany(v Value, keys []Value, vals []Value) error {
+	if v.Immutable {
+		return errs.NewNotAssignableError(v.TypeName())
+	}
+	names, err := multiWriteNames(keys)
+	if err != nil {
+		return err
+	}
+	elems := (*Record)(v.Ptr).Elements
+	for i, k := range names {
+		elems[k] = vals[i]
+	}
+	return nil
 }
 
 // recordTypeContains is the `in` operator on the KEY axis, exactly dict's rule.

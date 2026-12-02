@@ -37,15 +37,17 @@ func runesFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return FormatWithSpec(v, id, args)
 }
 
-// Answer a copy of the elements from `start` to `end`; bounds **clamp** (contrast `splice`, which raises), negative
-// indices count from the end.
+// Answer a copy of the elements from `start` to `end`; negative indices count from the end, and a bound out of
+// range raises.
 //
-// `slice(i, j)` **clamps** — reading past the end is harmless.
+// Equivalent to `r[start:end]`, and as strict: a bound outside `-len … len`, or a `start` after `end`, raises
+// `index_out_of_bounds`. The soft bounds of the slice syntax clamp instead (`r[1:?99]`).
 //
 // ```go
 // u"abcdef".slice(1, 3)           // => u"bc"
-// u"abc".slice(1, 99)             // => u"bc" — clamps
 // u"abcdef".slice(-3, -1)         // => u"de"
+// u"abc".slice(1, 99)             // Error: index_out_of_bounds
+// u"abc"[1:?99]                   // => u"bc" — a soft bound clamps
 // ```
 //
 //kavun:member slice pure ([start[, end]]) -> runes
@@ -54,7 +56,7 @@ func runesSlice(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	if err != nil {
 		return Undefined, err
 	}
-	return v.Slice(s, e)
+	return v.Slice(s, e, 0)
 }
 
 // Answer an independent, mutable copy.
@@ -767,6 +769,57 @@ func runesIndexLast(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	return runesLocate(vm, "index_last", v, args, true)
 }
 
+// Cut into pieces of the given widths, then what remains: `k` widths answer `k + 1` `runes`.
+//
+// Each width is a count of symbols, an int; an array or a range argument is a list of widths and contributes its
+// elements (a list inside a list raises `invalid_argument_type`). The pieces are taken in order, and the last one
+// holds what remains after the last width — possibly empty — so the result always has one piece more than there are
+// widths and nothing is dropped; `r.cut()` answers `[r.slice()]`. A width of `0` is an empty piece, a width of `1` a
+// one-symbol `runes`. A negative width raises `invalid_value`, and a width past what remains raises
+// `index_out_of_bounds`, as a strict [`slice`](#slice) bound does: nothing is clamped. Each piece is what the strict
+// slice of its span answers — a new, mutable copy of its symbols.
+//
+// `cut` keeps what remains as the last piece; [`cut_exact`](#cut_exact) answers only the sized pieces and requires
+// the widths to cover the value exactly. Both pair with an ordinary
+// [destructuring](kavun:doc/language#destructuring-assignment) of the result.
+//
+// ```go
+// u"2026-12".cut(4, 1)             // => [u"2026", u"-", u"12"]
+// u"héllo".cut(2)                  // => [u"hé", u"llo"]
+// u"ab".cut(3)                     // Error: index_out_of_bounds
+// ```
+//
+//kavun:member cut pure (...widths) -> array
+func runesCut(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	elems := (*Runes)(v.Ptr).Elements
+	ends, err := readCutWidths(id.String(), args, len(elems), false)
+	if err != nil {
+		return Undefined, err
+	}
+	return runesPieces(elems, ends), nil
+}
+
+// Cut into exactly the pieces of the given widths, which must cover the value: `k` widths answer `k` `runes`.
+//
+// The widths are read as [`cut`](#cut) reads them, and each piece is the same new, mutable copy. Nothing may be left
+// over: when the widths cover fewer symbols than the value holds, `cut_exact` raises `invalid_value` (naming the
+// covered and the actual length), and a width past the end raises `index_out_of_bounds`.
+//
+// ```go
+// u"20261201".cut_exact(4, 2, 2)   // => [u"2026", u"12", u"01"]
+// u"abc".cut_exact(1, 1)           // Error: invalid_value
+// ```
+//
+//kavun:member cut_exact pure (...widths) -> array
+func runesCutExact(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	elems := (*Runes)(v.Ptr).Elements
+	ends, err := readCutWidths(id.String(), args, len(elems), true)
+	if err != nil {
+		return Undefined, err
+	}
+	return runesPieces(elems, ends), nil
+}
+
 // Split into `runes` of up to `n` symbols, each a copy.
 //
 // `chunk` copies, [`chunk_view`](#chunk_view) shares.
@@ -834,7 +887,7 @@ func runesSliceView(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 		return Undefined, err
 	}
 	elems := (*Runes)(v.Ptr).Elements
-	si, ei, err := resolveSliceBounds(name, s, e, len(elems))
+	si, ei, err := ResolveSliceBounds(name, s, e, 0, len(elems))
 	if err != nil {
 		return Undefined, err
 	}
@@ -1773,4 +1826,54 @@ func runesPadEndInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 	}
 	(*Runes)(v.Ptr).Set(out)
 	return v, nil
+}
+
+// Read one symbol, or several, as the index reads them — with a default at a miss instead of raising.
+//
+// `x.get(k)` is `x[k]`, and `x.get(ks)` with a list of indexes (an `array` or a `range`) is the key list `x[ks]`, an
+// array of the symbols. Without a default a miss raises exactly what the index raises; with one, a miss answers the
+// default as-is — at each miss of a list. An index of the wrong type is no miss and raises either way. The member twin
+// of the index, see [Key lists](kavun:doc/language#key-lists-xk1-k2).
+//
+// ```go
+// r := u"hello"
+// r.get(1)               // => 'e'
+// r.get(9, '?')          // => '?'
+// r.get([0, 9], '?')     // => ['h', '?']
+// r.get(9)               // Error: index_out_of_bounds
+// ```
+//
+//kavun:member get pure (key[, default]) -> value
+func runesGet(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+	return memberGet(v, args)
+}
+
+// Narrow the runes to the symbols at the keys — a new runes — with a default filling each miss instead of raising.
+//
+// `x.pick(ks)` is the subset access `x@(ks)`: `ks` an index, or a list of indexes (an `array` or a `range`), each read
+// as the index reads it, and the symbols come in key order, a repeated index repeated. Without a default a miss raises
+// exactly what the index raises; with one, the default fills each miss — it must be exactly one symbol, a rune or text
+// of one symbol (another type raises `invalid_argument_type`, an empty or a longer text `invalid_value`), where the
+// syntax form's soft key `x@(?k)` leaves the miss out. The result is new and mutable. See
+// [Subset access](kavun:doc/language#subset-access-xk1-k2).
+//
+// ```go
+// r := u"hello"
+// r.pick([4, 0])         // => u"oh"
+// r.pick(1)              // => u"e"
+// r.pick([0, 9], '?')    // => u"h?"
+// r@(0, ?9)              // => u"h" — the syntax form drops a soft miss
+// r.pick([0, 9])         // Error: index_out_of_bounds
+// r.pick([0, 9], "?")    // => u"h?"
+// r.pick([0, 9], 1)      // Error: invalid_argument_type
+// r.pick([0, 9], "ab")   // Error: invalid_value
+// ```
+//
+//kavun:member pick pure (keys[, default]) -> runes
+func runesPick(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+	fill, err := pickTextFill("pick", args)
+	if err != nil {
+		return Undefined, err
+	}
+	return memberPick("pick", v, args, fill)
 }

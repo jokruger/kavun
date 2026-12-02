@@ -382,8 +382,9 @@ func TestGlobalsReadableAfterError(t *testing.T) {
 
 	outcome, err := c.Get("outcome")
 	require.NoError(t, err)
-	kind, err := outcome.AccessIndex(core.NewStringValue("kind"))
+	kind, found, err := outcome.AccessIndex(core.NewStringValue("kind"))
 	require.NoError(t, err)
+	require.True(t, found)
 	require.Equal(t, core.NewStringValue("division_by_zero"), kind)
 }
 

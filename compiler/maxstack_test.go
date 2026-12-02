@@ -222,6 +222,28 @@ func TestComputeMaxStack_UnknownOpcodePanics(t *testing.T) {
 	_ = compiler.ComputeMaxStack(ins)
 }
 
+// A conditional jump whose taken branch pops more than the stack holds is a compiler defect: the analyzer panics
+// instead of clamping the height to zero.
+func TestComputeMaxStack_TakenBranchUnderflowPanics(t *testing.T) {
+	ins := bc.Instructions{
+		compiler.NewPushUndefined(),   // height 1
+		compiler.NewJumpDefined(2, 3), // pops the tested value; taken pops 2 more: -2
+		compiler.NewPushUndefined(),
+		compiler.NewSuspend(),
+	}
+	defer func() {
+		r := recover()
+		if r == nil {
+			t.Fatalf("expected panic on a negative taken-branch height, got nil")
+		}
+		msg, ok := r.(string)
+		if !ok || !strings.Contains(msg, "stack underflow on the taken branch") {
+			t.Fatalf("unexpected panic: %v", r)
+		}
+	}()
+	_ = compiler.ComputeMaxStack(ins)
+}
+
 // Asserts exact MaxStack values for hand-traced sources. The expected `main` is MaxStack of the top-level function
 // (which always ends with Suspend). The `inner` slice lists expected MaxStack values for nested compiled functions in the
 // order they appear in the constants table.
@@ -248,6 +270,56 @@ func TestComputeMaxStack_Compile_Exact(t *testing.T) {
 		{
 			"simple add",
 			`a := 1 + 2`,
+			2,
+			nil,
+		},
+
+		// --- Soft reads and the conditional assignment ---
+		{
+			"soft index",
+			`a := [1]; a[?0]`,
+			2,
+			nil,
+		},
+		{
+			"key list: the receiver and every item",
+			`a := [1]; a[0, ?1, 2]`,
+			4,
+			nil,
+		},
+		{
+			"name form: the receiver alone",
+			`a := [1]; a.(len, ?first)`,
+			1,
+			nil,
+		},
+		{
+			"multi-write: the value, the receiver and every item",
+			`a := [1, 2]; a[0, 1, 0..1] = "abc"`,
+			7, // the range literal is a call: the builtin and its two bounds above the value, receiver, 0 and 1
+			nil,
+		},
+		{
+			"multi-write by name: the value and the receiver",
+			`r := {}; r.(x, y) = "ab"`,
+			2,
+			nil,
+		},
+		{
+			"conditional assignment to a name",
+			`x := 1; x ?= 2`,
+			1,
+			nil,
+		},
+		{
+			"conditional assignment to an index: recv, key, read, then the value",
+			`d := dict(); d["k"] ?= 0`,
+			3,
+			nil,
+		},
+		{
+			"conditional assignment to a selector: recv, read, then the value",
+			`r := {}; r.k ?= 0`,
 			2,
 			nil,
 		},
@@ -501,6 +573,21 @@ func TestComputeMaxStack_Compile_Exact(t *testing.T) {
 // return an error.
 func TestComputeMaxStack_Compile_RunOK(t *testing.T) {
 	scripts := []string{
+		// Key lists and name forms in a loop: AccessIndexN leaves one value for 1 + N
+		`a := [1, 2, 3]; r := {x: 1}; s := 0
+		for i in range(0, 5) { s += a[0, ?i, 0..2].len() + a[[i % 3]][0] + r.(x, ?y).len() }
+		if s != 39 { raise("fail") }`,
+
+		// Multi-writes in a loop: AssignIndexN and AssignPropertyN leave nothing for 2 + N and 2
+		`a := [0, 0, 0]; r := {}; s := 0
+		for i in range(0, 5) { a[0, i % 3, [1]] = [i, i, i]; a[0..2] = [i, i]; r.(x, y) = [i, i + 1]; s += a[0] + r.y }
+		if s != 25 { raise("fail") }`,
+
+		// The conditional assignment in a loop: both branches of JumpDefined leave the stack balanced
+		`d := dict(); r := {}; a := [undefined]; x := undefined
+		for i in range(0, 5) { d["k"] ?= i; r.k ?= i; a[0] ?= i; x ?= i }
+		if d["k"] != 0 || r.k != 0 || a[0] != 0 || x != 0 { raise("fail") }`,
+
 		// Closures: capture, mutate, return through a free var
 		`make := func() {
 			x := 0

@@ -251,6 +251,61 @@ func TestOptimizer_FoldConstantSubexpressions(t *testing.T) {
 			wantUnchanged: []string{"foldConstantSubexpressions"},
 			oc:            only,
 		},
+		{
+			// a key list of constants is a pure read: its array is no literal, but an enclosing read folds
+			name:        "key list inside a foldable call",
+			src:         `out = len("hello"[0, ?9, 1..3])`,
+			wantAST:     `out = 4`,
+			wantChanged: []string{"foldConstantSubexpressions"},
+			wantOut:     4,
+			oc:          only,
+		},
+		{
+			name:        "single read of a key list inside a foldable call",
+			src:         `out = len("hello"[?0..9])`,
+			wantAST:     `out = 9`,
+			wantChanged: []string{"foldConstantSubexpressions"},
+			wantOut:     9,
+			oc:          only,
+		},
+		{
+			name:          "raising key list not folded",
+			src:           `out = len("hello"[0, 9])`,
+			wantAST:       `out = len("hello"[0, 9])`,
+			wantUnchanged: []string{"foldConstantSubexpressions"},
+			oc:            only,
+		},
+		{
+			// a subset access of constants is a pure read: a text result is a literal and folds
+			name:        "subset access of a string folds",
+			src:         `out = "hello"@(4, 0, ?9) + "!"`,
+			wantAST:     `out = "oh!"`,
+			wantChanged: []string{"foldConstantSubexpressions"},
+			wantOut:     "oh!",
+			oc:          only,
+		},
+		{
+			name:        "subset access inside a foldable call",
+			src:         `out = len(b"hello"@(0, ?9, 1..3))`,
+			wantAST:     `out = 3`,
+			wantChanged: []string{"foldConstantSubexpressions"},
+			wantOut:     3,
+			oc:          only,
+		},
+		{
+			name:          "raising subset access not folded",
+			src:           `out = "hello"@(0, 9)`,
+			wantAST:       `out = "hello"@(0, 9)`,
+			wantUnchanged: []string{"foldConstantSubexpressions"},
+			oc:            only,
+		},
+		{
+			name:          "name form not folded",
+			src:           `out = len("hello".(len, upper))`,
+			wantAST:       `out = len("hello".(len, upper))`,
+			wantUnchanged: []string{"foldConstantSubexpressions"},
+			oc:            only,
+		},
 	}
 	runOptCases(t, cases)
 }
@@ -762,6 +817,22 @@ func TestOptimizer_PropagateConstants(t *testing.T) {
 			oc:            only,
 		},
 		{
+			// a multi-write writes into its receiver: the receiver is never replaced, its keys and value are reads
+			name:        "multi-write: the keys propagate, the receiver does not",
+			src:         `k := 1; v := 7; a := [0, 0]; a[0, k] = [v, v]; out = format(a)`,
+			wantAST:     `k := 1; v := 7; a := [0, 0]; a[0, 1] = [7, 7]; out = format(a)`,
+			wantChanged: []string{"propagateConstants"},
+			wantOut:     "[7, 7]",
+			oc:          only,
+		},
+		{
+			name:          "multi-write by name: the receiver is not propagated",
+			src:           `r := 5; r.(x, y) = [1, 2]; out = r`,
+			wantAST:       `r := 5; r.(x, y) = [1, 2]; out = r`,
+			wantUnchanged: []string{"propagateConstants"},
+			oc:            only,
+		},
+		{
 			name:          "builtin name not propagated",
 			src:           `len = 99; out = len`,
 			wantAST:       `len = 99; out = len`,
@@ -797,6 +868,16 @@ func TestOptimizer_CopyPropagation(t *testing.T) {
 			src:           `x := 5; y := x; x = 6; out = y`,
 			wantAST:       `x := 5; y := x; x = 6; out = y`,
 			wantUnchanged: []string{"copyPropagation"},
+			oc:            only,
+		},
+		{
+			// the multi-write writes into y — the value x holds as well: y is never replaced by x there, and a read of
+			// y after it reads the written value
+			name:          "multi-write through a copy: the receiver is not propagated",
+			src:           `x := [0, 0]; y := x; y[0, 1] = [1, 2]; out = format(y)`,
+			wantAST:       `x := [0, 0]; y := x; y[0, 1] = [1, 2]; out = format(y)`,
+			wantUnchanged: []string{"copyPropagation"},
+			wantOut:       "[1, 2]",
 			oc:            only,
 		},
 		{
@@ -849,6 +930,15 @@ func TestOptimizer_EliminateDeadAssignments(t *testing.T) {
 			src:           `x := 5; f := func() { return x }; out = f()`,
 			wantAST:       `x := 5; f := func() {return x}; out = f()`,
 			wantUnchanged: []string{"eliminateDeadAssignments"},
+			oc:            only,
+		},
+		{
+			// a multi-write reads its value: the binding it reads is live
+			name:          "value of a multi-write retained",
+			src:           `v := [1, 2]; a := [0, 0]; a[0, 1] = v; out = format(a)`,
+			wantAST:       `v := [1, 2]; a := [0, 0]; a[0, 1] = v; out = format(a)`,
+			wantUnchanged: []string{"eliminateDeadAssignments"},
+			wantOut:       "[1, 2]",
 			oc:            only,
 		},
 		{
@@ -1058,7 +1148,8 @@ func compileAndRunOut(t *testing.T, src string, oc *compiler.OptimizationConfig)
 // TestRangeSliceAndArrayInteractions pins down five shapes where a range value and array/slice syntax meet, each
 // checked at both O0 (no folding at all) and O3 (full speculative folding) to confirm the optimizer never changes
 // what these mean, only how they're compiled:
-//   - arr[1:5] and arr[1..5] are both slicing — same bytecode, same result, regardless of separator spelling.
+//   - arr[1:5] slices (the receiver's type); arr[1..5] reads the list of keys 1..5 (an array) — equal on an array,
+//     different on a string.
 //   - "1..5" alone is a range value, not an array.
 //   - "[1..5]" is an array holding ONE element, and that element is itself a range (not a 4-element int array).
 //   - "(1..5).array()" is the range converted to an array.
@@ -1073,7 +1164,7 @@ func TestRangeSliceAndArrayInteractions(t *testing.T) {
 	}
 	for _, oc := range ocs {
 		t.Run(oc.name, func(t *testing.T) {
-			t.Run("arr[1:5] and arr[1..5] both slice", func(t *testing.T) {
+			t.Run("arr[1:5] slices, arr[1..5] reads a list of keys", func(t *testing.T) {
 				colon := compileAndRunOut(t, `arr := [10, 20, 30, 40, 50]; out = arr[1:5]`, oc.fn())
 				dots := compileAndRunOut(t, `arr := [10, 20, 30, 40, 50]; out = arr[1..5]`, oc.fn())
 				require.Equal(t, "array", colon.TypeName())
@@ -1081,6 +1172,10 @@ func TestRangeSliceAndArrayInteractions(t *testing.T) {
 				elems, ok := colon.AsArray()
 				require.True(t, ok)
 				require.Equal(t, 4, len(elems))
+				text := compileAndRunOut(t, `out = "hello"[1:3]`, oc.fn())
+				require.Equal(t, "string", text.TypeName())
+				parts := compileAndRunOut(t, `out = "hello"[1..3]`, oc.fn())
+				require.Equal(t, `['e', 'l']`, parts.String())
 			})
 
 			t.Run("bare range is a range value, not an array", func(t *testing.T) {

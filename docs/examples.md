@@ -104,8 +104,8 @@ events = [
 ]
 
 by_user = events.reduce({}, (acc, e) => {
-  prev = acc[e.user]
-  acc[e.user] = is_undefined(prev) ? e.weight : prev + e.weight
+  acc[e.user] ?= 0                 // a user seen for the first time starts at 0
+  acc[e.user] += e.weight
   return acc
 })
 
@@ -123,15 +123,17 @@ sorted = ranked
   .reverse()
 
 for rank, row in sorted {
-  parts = row.split("|")
-  io.print(f"{rank + 1}. {parts[1]:<8} {int(parts[0]):>3d}")
+  score, user = row.split("|")      // exactly two parts: a row with more or fewer raises
+  io.print(f"{rank + 1}. {user:<8} {int(score):>3d}")
 }
 ```
 
-## Safe access through `undefined`
+## Safe access to partial data
 
-Field, index, and call chains short-circuit through `undefined` instead of raising. Combined with the ternary operator
-and `is_undefined`, defensive code against partial data stays compact.
+A read of a missing field raises (`key_not_found`). Against partial data, mark each read that may miss with `?` —
+`r.?name`, `d[?key]` and a destructuring target `?name` answer `undefined` on a miss — and fill in a default with
+the conditional assignment `?=`. The name form `r.(a, ?b)` reads several fields into an array, each with its own
+mark; the subset access `r@("a", ?"b")` answers them as a record instead, without the missing ones.
 
 ```go
 io = import("io")
@@ -146,13 +148,31 @@ response = {
 // Direct chain — every step is defined.
 io.print(response.user.address.city)        // Kherson
 
-// Missing intermediate — chain returns `undefined`, no error.
-io.print(response.account.billing.zip)      // undefined
+// A missing field raises; a soft read `.?` marks each step that may be absent and answers undefined there.
+zip = response.?account.?billing.?zip
+io.print(zip)                               // undefined
 
-// Pick a default with a ternary.
-zip = response.account.billing.zip
-zip = is_undefined(zip) ? "00000" : zip
-io.print(f"zip: {zip}")
+// `?=` fills in a value only where there is none.
+zip ?= "00000"
+io.print(f"zip: {zip}")                     // zip: 00000
+
+// Destructuring takes the parts by name; `?name` binds undefined where the field is absent.
+name, ?email = response.user
+io.print(f"{name} {email}")                 // Grace undefined
+
+// Several fields at once, under names of our own: the name form reads them into an array, which unpacks.
+who, phone = response.user.(name, ?phone)
+io.print(f"{who} {phone}")                  // Grace undefined
+
+// The subset access keeps the record shape: only the fields that are there, a soft miss left out.
+contact = response.user@("name", ?"phone")
+io.print(contact)                           // {"name": "Grace"}
+
+// Defaults for a record of options: each field is set only when missing.
+opts = {port: 9090}
+opts.port ?= 8080
+opts.host ?= "localhost"
+io.print(f"{opts.host}:{opts.port}")        // localhost:9090
 ```
 
 ## Closures and first-class functions

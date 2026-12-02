@@ -82,8 +82,8 @@ borrow — `d` already owns its map — so `dict_view(d)` answers `d` itself and
 Keys are strings. A non-string key stores under (and looks up by) its **canonical text** — the same reading
 `.string()` answers: `d[65]` keys `"65"`, `d[b'A']` keys `"A"`, `d[true]` keys `"true"`, and a high octet like
 `b'\xFF'` keys its escape text `"\xff"`. A value with no canonical text — a `dict`, a `record`, a callable,
-`undefined` — raises `invalid_index_type`, never silently keys by its rendering. A sequence-typed key (`array`,
-`range`) raises too: a transcode is not a key.
+`undefined` — raises `invalid_index_type`, never silently keys by its rendering. An `array` or a `range` is
+never a key: in the index slot it is a **list of keys** (see below), read and written as the keys it lists.
 
 ```go
 d = dict({a: 1})
@@ -99,17 +99,69 @@ d[dict()]             // Error: invalid_index_type
 d[func() { return 1 }]  // Error: invalid_index_type
 d[undefined]          // Error: invalid_index_type
 d[b'\xFF']            // => "v" — the same entry d[b'\xFF'] wrote, under "\xff"
-d[[1, 2]]             // Error: invalid_index_type — a sequence is not a key
-d[range(1, 3)]        // Error: invalid_index_type
+d[[1, "1.5"]]         // => ["x", "y"] — a list of keys
+d[[1, 2]] = [0, 0]    // a list of keys: the multi-write of both
+d[[1, 2]] = 0         // Error: invalid_unpack_type — the value is unpacked, one per key
 ```
 
-Reading a missing key answers `undefined` — presence and "attached `undefined`" are told apart with
-`contains`:
+Reading a missing key raises `key_not_found`; presence is tested with `in` (or `contains`), and a key that holds
+`undefined` is present:
+
+```go
+d = dict({a: 1, u: undefined})
+d["nope"]             // Error: key_not_found
+"nope" in d           // => false
+d.contains("nope")    // => false
+d["u"]                // => undefined — the key is there
+"u" in d              // => true
+```
+
+The soft read `d[?k]` answers `undefined` for a missing key (and `d[k]` for a present one); it excuses a miss
+only. `d[k] ?= v` writes `v` only when the key is missing or holds `undefined`, and evaluates `v` only then
+([language § Soft reads](../../language.md#soft-reads-xk-and-xname)):
 
 ```go
 d = dict({a: 1})
-d["nope"]             // => undefined
-d.contains("nope")    // => false
+d[?"nope"]            // => undefined
+d[?"a"]               // => 1
+d[?{k: 1}]            // Error: invalid_index_type — a key of the wrong type is no miss
+d["n"] ?= 0           // creates "n"
+d["a"] ?= 0           // "a" is there: untouched
+d                     // => dict({"a": 1, "n": 0})
+```
+
+### Reading many keys
+
+`d[k1, k2, …]` answers an **array** of the values, one per key, in key order — each read exactly as `d[k]`
+reads it. An `array` or a `range` among the keys is a list of keys and contributes its elements (`d[ks]`,
+`d["a", ks]`); a list cannot hold a list. A `?` marks a key soft — or every key of a list (`d[?ks]`): a soft miss
+answers `undefined` at its position, a strict one raises `key_not_found`. The array unpacks like any other, which
+is how a script renames what it reads ([language § Key lists](../../language.md#key-lists-xk1-k2)):
+
+```go
+d = dict({a: 1, b: 2})
+d["b", "a"]           // => [2, 1]
+d["a", ?"zz"]         // => [1, undefined]
+d[["a", "b"]]         // => [1, 2]
+d[?["zz", "b"]]       // => [undefined, 2]
+d["a", "zz"]          // Error: key_not_found
+x, ?y := d["a", ?"zz"]
+y                     // => undefined
+```
+
+`d[k1, k2, …] = v` writes several keys at once: `v` is unpacked by position (it must have positions — an `array`,
+text, a `range` — exactly one per key), each key written as `d[k] = x` writes it, a missing one created, and every
+key is checked before the first write ([language § Multi-write](../../language.md#multi-write-xk1-k2--v)). A
+keyed value is not copied by name:
+
+```go
+d = dict({a: 1})
+d["a", "b"] = [5, 6]
+d                     // => dict({"a": 5, "b": 6})
+d[["c"]] = "z"
+d["c"]                // => 'z'
+d["x", {}] = [1, 2]   // Error: invalid_index_type
+d["x", "y"] = dict({x: 1, y: 2})  // Error: invalid_unpack_type
 ```
 
 `d[k] = v` is a statement, not an expression. On a frozen dict it raises `not_assignable`:
@@ -133,6 +185,12 @@ feature.
 | `dict + record`, `record + dict` | merge — either operand being a `dict` makes the result a `dict` | `dict` |
 | `d - "key"` | new dict without that entry; missing key is a no-op; non-mutating | `dict` |
 | `k in d` | key membership, with `contains`' rules (below) | `bool` |
+| `d[k]` | the value at key `k` (a string, or an int read as its text); a missing key raises `key_not_found`; [`get`](#get) is its member twin | value |
+| `d[?k]` | the soft read: a missing key answers `undefined`. See [language § Soft reads](../../language.md#soft-reads-xk-and-xname) | value |
+| `d[k1, k2, …]`, `d[k,]` | the key list (one key and a comma: a key list of one): an **array** of the values, each read as `d[k]`; an `array` key is a list of keys; `d.get([k1, k2])` is its member twin. See [language § Key lists](../../language.md#key-lists-xk1-k2) | `array` |
+| `d@(k1, k2, …)` | the subset access: a new dict of the keys read (a repeated key held once, a soft miss `?` left out) — the key list of `d[…]`; [`pick`](#pick) is its member twin. See [language § Subset access](../../language.md#subset-access-xk1-k2) | `dict` |
+| `d[k] = v` | sets the key: a missing key is created, a present one overwritten; a frozen dict raises `not_assignable` | — |
+| `d[k1, k2, …] = v` | the multi-write: `v` must have positions, one per key, written in key order, all or nothing. See [language § Multi-write](../../language.md#multi-write-xk1-k2--v) | — |
 | `==` / `!=` | deep structural equality; crosses `dict`/`record` freely | `bool` |
 | `< > <= >=` | **not defined** — a map has no total order | raises |
 
@@ -220,6 +278,20 @@ d.keep(["b", "c"].contains)                           // => dict({"b": 2})
 d.reduce(0, func(acc, k, v) { return acc + v })       // => 3
 ```
 
+## Destructuring
+
+A dict destructures by name: each target reads the key named like it, as `d["name"]` does, so a missing key
+raises; `?name` binds `undefined` instead, and `...name` binds a new dict without the named keys (see
+[language.md § Destructuring assignment](../../language.md#destructuring-assignment)):
+
+```go
+d := dict({host: "h", port: 80, tls: true})
+host, ?user, ...others := d
+user                            // => undefined
+others                          // => dict({"port": 80, "tls": true})
+host, user := d                 // Error: key_not_found
+```
+
 ## Members
 
 - [`all(x, ...more) -> bool`](#all)
@@ -235,6 +307,7 @@ d.reduce(0, func(acc, k, v) { return acc + v })       // => 3
 - [`format([spec]) -> string`](#format)
 - [`freeze() -> dict`](#freeze)
 - [`freeze_shallow() -> dict`](#freeze_shallow)
+- [`get(key[, default]) -> value`](#get)
 - [`index(x[, default]) -> string`](#index)
 - [`is_empty() -> bool`](#is_empty)
 - [`is_true() -> bool`](#is_true)
@@ -245,6 +318,7 @@ d.reduce(0, func(acc, k, v) { return acc + v })       // => 3
 - [`map(fn) -> dict`](#map)
 - [`merge(...maps) -> dict`](#merge)
 - [`merge_in_place(...maps) -> dict`](#merge_in_place)
+- [`pick(keys[, default]) -> dict`](#pick)
 - [`range([default]) -> range`](#range)
 - [`record([default]) -> record`](#record)
 - [`record_view() -> record`](#record_view)
@@ -414,6 +488,24 @@ g["b"] = 2                     // Error: not_assignable — the map itself is fr
 g["a"].push_in_place(2)        // fine — one level only, the inner array stayed mutable
 ```
 
+<a id="get"></a>
+### `get(key[, default]) -> value`
+
+Read one value, or several, as the index reads them — with a default at a miss instead of raising.
+
+`x.get(k)` is `x[k]`, and `x.get(ks)` with a list of keys (an `array` or a `range`) is the key list `x[ks]`, an
+array of the values. Without a default a miss raises exactly what the index raises; with one, a miss answers the
+default as-is — at each miss of a list. A key of the wrong type is no miss and raises either way. The member twin of the index, see
+[Key lists](../../language.md#key-lists-xk1-k2).
+
+```go
+d := dict({host: "x", port: 80})
+d.get("port")                 // => 80
+d.get("tls", false)           // => false
+d.get(["host", "tls"], false) // => ["x", false]
+d.get("tls")                  // Error: key_not_found
+```
+
 <a id="index"></a>
 ### `index(x[, default]) -> string`
 
@@ -545,6 +637,26 @@ d.merge(dict([[k, v]]))      // non-mutating, via the entries constructor
 ### `merge_in_place(...maps) -> dict`
 
 In-place twin of `merge`.
+
+<a id="pick"></a>
+### `pick(keys[, default]) -> dict`
+
+Narrow the dict to the values at the keys — a new dict (a repeated key is held once) — with a default filling each miss instead of raising.
+
+`x.pick(ks)` is the subset access `x@(ks)`: `ks` a key, or a list of keys (an `array` or a `range`), each read as
+the index reads it; the result is ordered by key, like every dict, and a repeated key is held once. Without a
+default a miss raises exactly what the index raises; with one, the default — any value — fills each miss, where the
+syntax form's soft key `x@(?k)` leaves the miss out. The result is new and mutable, its values shared as `x[k]`
+answers them. See [Subset access](../../language.md#subset-access-xk1-k2).
+
+```go
+d := dict({host: "x", port: 80, tls: true})
+d.pick(["host", "port"])          // => dict({"host": "x", "port": 80})
+d.pick("tls")                     // => dict({"tls": true})
+d.pick(["host", "user"], "root")  // => dict({"host": "x", "user": "root"})
+d@("host", ?"user")               // => dict({"host": "x"}) — the syntax form drops a soft miss
+d.pick(["host", "user"])          // Error: key_not_found
+```
 
 <a id="range"></a>
 ### `range([default]) -> range`

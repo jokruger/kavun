@@ -356,15 +356,17 @@ func (v Value) CallMember(vm VM, id member.ID, name string, args []Value) (Value
 }
 
 // AccessProperty answers x.name: the type's Properties[id].Get when that slot has one, else a bound member when
-// Methods[id] has one (a member function read as a value), else AccessNamedProperty.
+// Methods[id] has one (a member function read as a value), else AccessNamedProperty. false is the miss, for the
+// caller to answer (MissError is the strict read's error).
 // PURE by contract
-func (v Value) AccessProperty(vm VM, id member.ID, name string) (Value, error) {
+func (v Value) AccessProperty(vm VM, id member.ID, name string) (Value, bool, error) {
 	d := &ValueTypes[v.Type]
 	if id != member.Unknown && int(id) < len(d.Properties) && d.Properties[id].Get != nil {
-		return d.Properties[id].Get(vm, v, id)
+		r, err := d.Properties[id].Get(vm, v, id)
+		return r, true, err
 	}
 	if id != member.Unknown && int(id) < len(d.Methods) && d.Methods[id].Fn != nil {
-		return NewBoundMemberValue(v, id, name), nil
+		return NewBoundMemberValue(v, id, name), true, nil
 	}
 	return d.AccessNamedProperty(vm, v, name)
 }
@@ -386,8 +388,8 @@ func (v Value) CallNamedMethod(vm VM, name string, args []Value) (Value, error) 
 	return ValueTypes[v.Type].CallNamedMethod(vm, v, name, args)
 }
 
-// PURE by contract
-func (v Value) AccessNamedProperty(vm VM, name string) (Value, error) {
+// PURE by contract — false is the miss (see AccessProperty)
+func (v Value) AccessNamedProperty(vm VM, name string) (Value, bool, error) {
 	return ValueTypes[v.Type].AccessNamedProperty(vm, v, name)
 }
 
@@ -396,9 +398,15 @@ func (v Value) AssignNamedProperty(vm VM, name string, r Value) error {
 	return ValueTypes[v.Type].AssignNamedProperty(vm, v, name, r)
 }
 
-// PURE by contract — x[k]
-func (v Value) AccessIndex(k Value) (Value, error) {
+// PURE by contract — x[k]; false is the miss, for the caller to answer (MissError is the strict read's error)
+func (v Value) AccessIndex(k Value) (Value, bool, error) {
 	return ValueTypes[v.Type].AccessIndex(v, k)
+}
+
+// IsPositional reports whether x[k] reads v's parts by position (a sequence) rather than by key — the type's
+// ValueTypeDescr.Positional.
+func (v Value) IsPositional() bool {
+	return ValueTypes[v.Type].Positional
 }
 
 // IMPURE by contract (mutates target) — x[k] = r
@@ -433,18 +441,19 @@ func (v Value) Delete(key Value, mutate bool) (Value, error) {
 	return ValueTypes[v.Type].Delete(v, key, mutate)
 }
 
-// PURE by contract
-func (v Value) Slice(s Value, e Value) (Value, error) {
-	return ValueTypes[v.Type].Slice(v, s, e)
+// PURE by contract. The slice v[s:e]: an undefined bound is omitted; soft marks the soft bounds (x[?lo:?hi]) — a
+// strict bound out of range raises, a soft one clamps.
+func (v Value) Slice(s Value, e Value, soft SliceSoft) (Value, error) {
+	return ValueTypes[v.Type].Slice(v, s, e, soft)
 }
 
 // PURE by contract. An undefined step is an omitted one, exactly like an undefined bound: a[s:e:undefined] is
 // a[s:e], answered by the Slice hook, so a SliceStep hook only ever sees a given step.
-func (v Value) SliceStep(s Value, e Value, step Value) (Value, error) {
+func (v Value) SliceStep(s Value, e Value, step Value, soft SliceSoft) (Value, error) {
 	if step.Type == value.Undefined {
-		return ValueTypes[v.Type].Slice(v, s, e)
+		return ValueTypes[v.Type].Slice(v, s, e, soft)
 	}
-	return ValueTypes[v.Type].SliceStep(v, s, e, step)
+	return ValueTypes[v.Type].SliceStep(v, s, e, step, soft)
 }
 
 // PURE by contract: exposed to scripts as freeze_shallow() (member call and free builtin). Despite the naming

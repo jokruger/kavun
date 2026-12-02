@@ -5,12 +5,13 @@ import (
 	"github.com/jokruger/kavun/core"
 )
 
-// Index represents an index expression.
+// Index represents an index expression x[k]; Soft marks the slot x[?k] — a miss answers undefined.
 type Index struct {
 	Expr   ast.Expression
 	LBrack core.Pos
 	Index  ast.Expression
 	RBrack core.Pos
+	Soft   bool
 }
 
 func (e *Index) Pos() core.Pos {
@@ -25,6 +26,9 @@ func (e *Index) String() string {
 	var index string
 	if e.Index != nil {
 		index = e.Index.String()
+	}
+	if e.Soft {
+		index = "?" + index
 	}
 	return e.Expr.String() + "[" + index + "]"
 }

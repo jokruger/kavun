@@ -424,10 +424,15 @@ func expectRun(t *testing.T, input string, opts *testOpts, expected any) {
 
 func TestUndefined(t *testing.T) {
 	expectRun(t, `out = undefined`, nil, core.Undefined)
-	expectRun(t, `out = undefined.a`, nil, core.Undefined)
-	expectRun(t, `out = undefined[1]`, nil, core.Undefined)
-	expectRun(t, `out = undefined.a.b`, nil, core.Undefined)
-	expectRun(t, `out = undefined[1][2]`, nil, core.Undefined)
+	// undefined has no parts: every index and every selector on it is a miss, and a read raises
+	expectError(t, `undefined.a`, nil, `invalid_selector: type undefined has no property "a"`)
+	expectError(t, `undefined[1]`, nil, `key_not_found: (index access) 1 not found in undefined`)
+	expectError(t, `undefined["a"]`, nil, `key_not_found: (index access) "a" not found in undefined`)
+	expectError(t, `undefined.a.b`, nil, `invalid_selector: type undefined has no property "a"`)
+	expectError(t, `undefined[1][2]`, nil, `key_not_found: (index access) 1 not found in undefined`)
+	expectError(t, `x := undefined; x.a`, nil, `invalid_selector: type undefined has no property "a"`)
+	expectError(t, `r := {a: undefined}; r.a.b`, nil, `invalid_selector: type undefined has no property "b"`)
+	expectRun(t, `out = format(undefined.int)`, nil, "<bound-member:undefined.int/0+>") // its members still answer
 	expectRun(t, `out = undefined ? 1 : 2`, nil, 2)
 	expectRun(t, `out = undefined == undefined`, nil, true)
 	expectRun(t, `out = undefined == 1`, nil, false)
@@ -467,6 +472,972 @@ func TestUndefined(t *testing.T) {
 	require.Equal(t, "undefined", u.String())
 
 	expectRun(t, fmt.Sprintf(`out = undefined == %s`, u.String()), nil, true)
+}
+
+// A single read x[k] / x.name answers the part, or misses: a position outside a sequence, a key or field not held,
+// a name the receiver does not answer, any part of undefined. A miss raises — the kind follows the receiver — and
+// is told apart from a read that is not a miss at all (a key of the wrong type, a receiver with no parts).
+func TestSingleReadMiss(t *testing.T) {
+	probe := `
+try := func(f) result { defer func(){ e := recover(); if e != undefined { result = e.kind() } }(); result = f() }
+`
+	cases := []struct {
+		src  string
+		want any // the part, or the kind of the raise
+	}{
+		// sequences: a position outside [-len, len) is a miss; a negative position counts from the end
+		{`[1, 2][1]`, 2}, {`[1, 2][-2]`, 1}, {`[1, 2][2]`, "index_out_of_bounds"}, {`[1, 2][-3]`, "index_out_of_bounds"},
+		{`[][0]`, "index_out_of_bounds"}, {`[1, 2]["x"]`, "invalid_index_type"}, {`[1, 2][1.5]`, "invalid_value"},
+		{`"ab"[-1]`, 'b'}, {`"ab"[2]`, "index_out_of_bounds"}, {`"ab"[-3]`, "index_out_of_bounds"},
+		{`b"ab"[0]`, byte('a')}, {`b"ab"[2]`, "index_out_of_bounds"},
+		{`u"ab"[1]`, 'b'}, {`u"ab"[-3]`, "index_out_of_bounds"},
+		{`range(0, 4, 2)[1]`, 2}, {`range(0, 4, 2)[2]`, "index_out_of_bounds"}, {`range(0, 0)[0]`, "index_out_of_bounds"},
+		// dict: a missing key is a miss, a present key holding undefined is not
+		{`dict({a: 1})["a"]`, 1}, {`dict({a: 1})["zz"]`, "key_not_found"}, {`dict({u: undefined})["u"]`, core.Undefined},
+		{`dict({a: 1})[[1]]`, "key_not_found"}, {`dict({a: 1})[[[1]]]`, "invalid_index_type"},
+		// dict selector: members only — a key is never read by name
+		{`dict({a: 1}).zz`, "invalid_selector"}, {`dict({a: 1}).a`, "invalid_selector"},
+		{`format(dict({a: 1}).keys)`, "<bound-member:dict.keys/0>"},
+		// record: index and selector read the same fields
+		{`{a: 1}["a"]`, 1}, {`{a: 1}.a`, 1}, {`{a: 1}["zz"]`, "key_not_found"}, {`{a: 1}.zz`, "key_not_found"},
+		{`{u: undefined}.u`, core.Undefined}, {`{a: {b: 1}}.a.zz`, "key_not_found"}, {`{a: 1}.zz.b.c`, "key_not_found"},
+		{`{a: 1}.zz[0]`, "key_not_found"},
+		// a member-reading selector: a name the type does not answer is a miss
+		{`[1].zz`, "invalid_selector"}, {`"a".zz`, "invalid_selector"}, {`(5).zz`, "invalid_selector"},
+		{`format([1].len)`, "<bound-member:array.len/0>"},
+		{`import("math").zz`, "invalid_selector"}, {`import("math").pi > 3`, true},
+		// undefined has no parts
+		{`undefined[0]`, "key_not_found"}, {`undefined["a"]`, "key_not_found"}, {`undefined.a`, "invalid_selector"},
+		{`func(x) { return x[0] }(undefined)`, "key_not_found"},
+		// not a miss: a receiver with no parts
+		{`(5)[0]`, "not_accessible"}, {`error("e")[0]`, "not_accessible"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.src, func(t *testing.T) {
+			expectRun(t, probe+`out = try(func(){ return `+tc.src+` })`, Opts().Skip2ndPass(), tc.want)
+		})
+	}
+
+	// a compound assignment reads first, strictly: a missing key or position raises; a plain write creates it
+	expectError(t, `d := dict({a: 1}); d["zz"] += 1`, nil, "key_not_found")
+	expectError(t, `r := {a: 1}; r.zz += 1`, nil, "key_not_found")
+	expectError(t, `r := {a: 1}; r["zz"] += 1`, nil, "key_not_found")
+	expectError(t, `a := [1]; a[1] += 1`, nil, "index_out_of_bounds")
+	expectRun(t, `d := dict({a: 1}); d["a"] += 1; d["zz"] = 5; out = [d["a"], d["zz"]]`, nil, ARR{2, 5})
+	expectRun(t, `r := {a: 1}; r.a += 1; r.zz = 5; out = r`, nil, MAP{"a": 2, "zz": 5})
+
+	// the message of each family
+	expectError(t, `[1, 2][9]`, nil, "index_out_of_bounds: (index access) 9 out of range [0, 2]")
+	expectError(t, `[1, 2][-9]`, nil, "index_out_of_bounds: (index access) -9 out of range [0, 2]")
+	expectError(t, `"héllo"[5]`, nil, "index_out_of_bounds: (index access) 5 out of range [0, 5]")
+	expectError(t, `[1, 2]["9"]`, nil, "index_out_of_bounds: (index access) 9 out of range [0, 2]")
+	expectError(t, `dict({a: 1})["zz"]`, nil, `key_not_found: (key access) "zz" not found in dict`)
+	expectError(t, `{a: 1}.zz`, nil, `key_not_found: (field access) "zz" not found in record`)
+	expectError(t, `import("math").zz`, nil, "invalid_selector: module 'math' has no member 'zz'")
+	expectError(t, `(5).zz`, nil, `invalid_selector: type int has no property "zz"`)
+
+	// the strict read holds at every optimization level
+	expectError(t, `out = dict({a: 1})["zz"]`, Opts().Optimize(compiler.O3()), "key_not_found")
+	expectError(t, `out = {a: 1}.zz`, Opts().Optimize(compiler.O3()), "key_not_found")
+	expectError(t, `out = undefined.a`, Opts().Optimize(compiler.O3()), "invalid_selector")
+	expectError(t, `out = [1, 2][5]`, Opts().Optimize(compiler.O3()), "index_out_of_bounds")
+}
+
+// The soft slot x[?k] / x.?name answers undefined on a miss — and only on a miss: an error that is not a miss still
+// raises. Each step of a chain is soft only where it is marked; a call on a soft result is an ordinary call.
+func TestSoftRead(t *testing.T) {
+	probe := `
+try := func(f) result { defer func(){ e := recover(); if e != undefined { result = e.kind() } }(); result = f() }
+`
+	cases := []struct {
+		src  string
+		want any // the part, undefined, or the kind of the raise
+	}{
+		// a miss answers undefined; a hit answers the part
+		{`[1, 2][?1]`, 2}, {`[1, 2][?-1]`, 2}, {`[1, 2][?2]`, core.Undefined}, {`[1, 2][?-3]`, core.Undefined},
+		{`[][?0]`, core.Undefined}, {`"ab"[?5]`, core.Undefined}, {`"ab"[?0]`, 'a'}, {`b"ab"[?2]`, core.Undefined},
+		{`u"ab"[?9]`, core.Undefined}, {`range(0, 4, 2)[?2]`, core.Undefined}, {`range(0, 4, 2)[?1]`, 2},
+		{`dict({a: 1})[?"a"]`, 1}, {`dict({a: 1})[?"zz"]`, core.Undefined}, {`dict({a: 1})[?1]`, core.Undefined},
+		{`dict({u: undefined})[?"u"]`, core.Undefined},
+		{`{a: 1}[?"zz"]`, core.Undefined}, {`{a: 1}.?zz`, core.Undefined}, {`{a: 1}.?a`, 1},
+		// a member-reading selector is soft too
+		{`dict({a: 1}).?zz`, core.Undefined}, {`dict({a: 1}).?a`, core.Undefined},
+		{`format(dict({a: 1}).?keys)`, "<bound-member:dict.keys/0>"},
+		{`[1].?zz`, core.Undefined}, {`format([1].?len)`, "<bound-member:array.len/0>"}, {`(5).?zz`, core.Undefined},
+		{`import("math").?zz`, core.Undefined}, {`import("math").?pi > 3`, true},
+		// undefined has no parts: a soft read of any of them is undefined
+		{`undefined[?0]`, core.Undefined}, {`undefined[?"a"]`, core.Undefined}, {`undefined.?a`, core.Undefined},
+		// soft excuses a miss only
+		{`[1, 2][?"x"]`, "invalid_index_type"}, {`[1, 2][?1.5]`, "invalid_value"}, {`(5)[?0]`, "not_accessible"},
+		{`error("e")[?0]`, "not_accessible"}, {`dict({a: 1})[?[[1]]]`, "invalid_index_type"},
+		// chains: each step is soft only where marked
+		{`{a: {b: 1}}.?a.b`, 1}, {`{a: 1}.?zz.b`, "invalid_selector"}, {`{a: 1}.?zz.?b.?c`, core.Undefined},
+		{`{a: 1}.?zz[?0]`, core.Undefined}, {`{a: 1}.?zz[0]`, "key_not_found"}, {`{a: {}}.a.?b`, core.Undefined},
+		{`{a: 1}.zz.?b`, "key_not_found"}, {`[[1]][?0][?5]`, core.Undefined}, {`[[1]][?5][0]`, "key_not_found"},
+		// a call on the soft result calls what was read: a member, a field's function, a module's function
+		{`[1, 2].?len()`, 2}, {`{f: func(x) { return x + 1 }}.?f(1)`, 2}, {`import("math").?cbrt(8)`, 2.0},
+		{`[1, 2].?map(func(x) { return x * 2 })`, ARR{2, 4}},
+		// ... and a miss calls undefined, which raises as calling undefined raises
+		{`{a: 1}.?zz()`, "not_callable"}, {`[1].?zz()`, "not_callable"}, {`(5).?zz()`, "not_callable"},
+		{`import("math").?zz(1)`, "not_callable"}, {`{a: 1}.?a()`, "not_callable"},
+		{`[1].zz()`, "invalid_method"}, // the unmarked member call keeps its own error
+		// placeholders keep the slot soft
+		{`[[1], []].map(_[?0])`, ARR{1, core.Undefined}}, {`[{a: 1}, {}].map(_.?a)`, ARR{1, core.Undefined}},
+		{`func() { f := _[?_]; return f([1], 3) }()`, core.Undefined}, {`[[1, 2], []].map(_.?len())`, ARR{2, 0}},
+		// inside other forms
+		{`true ? [1][?5] : 0`, core.Undefined}, {`[1][?5] == undefined`, true}, {`f"{dict({a: 1})[?` + "`zz`" + `]}"`, "undefined"},
+		{`[dict({a: 1})[?"a"], dict({a: 1})[?"b"]]`, ARR{1, core.Undefined}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.src, func(t *testing.T) {
+			expectRun(t, probe+`out = try(func(){ return `+tc.src+` })`, Opts().Skip2ndPass(), tc.want)
+		})
+	}
+
+	// defer of a soft member call: the read happens at the defer statement, the call at exit
+	expectRun(t, `r := {f: func() { out = 7 }}; func() { defer r.?f() }()`, nil, 7)
+	expectError(t, `r := {}; func() { defer r.?zz() }()`, nil, "not_callable")
+
+	// '?' marks a read only, and is never a value
+	expectError(t, `d := dict(); d[?"k"] = 1`, nil, "cannot assign to the soft slot")
+	expectError(t, `r := {}; r.?k = 1`, nil, "cannot assign to the soft slot")
+	expectError(t, `a := [1]; a[?0] += 1`, nil, "cannot assign to the soft slot")
+	expectError(t, `a := [1]; a[?0]++`, nil, "cannot assign to the soft slot")
+	expectRun(t, `x := {a: {}}; x.?a.b = 1; out = x.a.b`, nil, 1) // only the written slot is refused
+	expectError(t, `x := {}; x.?a.b = 1`, nil, "not_assignable")
+
+	// the soft read holds at every optimization level, folded or not
+	expectRun(t, `out = [1, 2][?5]`, Opts().Optimize(compiler.O3()), core.Undefined)
+	expectRun(t, `out = dict({a: 1})[?"zz"]`, Opts().Optimize(compiler.O3()), core.Undefined)
+	expectRun(t, `out = {a: 1}.?zz`, Opts().Optimize(compiler.O3()), core.Undefined)
+	expectRun(t, `r := {a: 1}; out = r.?a`, Opts().Optimize(compiler.O3()), 1)
+	expectError(t, `out = {a: 1}.?zz.b`, Opts().Optimize(compiler.O3()), "invalid_selector")
+}
+
+// A key list x[k1, ?k2, …] answers an array of the single reads, one per key (a list among the items contributes
+// its keys); a trailing comma makes one key a key list (x[k,] is an array of one, x[k] the bare part); the name form
+// x.(a, ?b) the selector reads, an array also for one name. Each row is run at O0 and at O3 (the optimizer must not
+// change a result), rendered with format(), or "!kind" for a raise.
+func TestKeyList(t *testing.T) {
+	probe := `
+try := func(f) result { defer func(){ e := recover(); if e != undefined { result = "!" + e.kind() } }(); result = format(f()) }
+a := [10, 20, 30, 40]
+s := "héllo"
+b := b"abc"
+u := u"abc"
+g := 10..20
+d := dict({x: 1, y: 2, "1": 7})
+r := {x: 1, y: 2}
+m := import("math")
+`
+	cases := []struct {
+		src  string
+		want string // the format() of the result, or "!kind" of the raise
+	}{
+		// array: key lists, a single list item (array, range, empty, one element), mixed keys and lists
+		{`a[0, 2]`, `[10, 30]`}, {`a[-1, 0, -1]`, `[40, 10, 40]`}, {`a[[1, 3]]`, `[20, 40]`}, {`a[1..3]`, `[20, 30]`},
+		{`a[3..1]`, `[40, 30]`}, {`a[[]]`, `[]`}, {`a[[2]]`, `[30]`}, {`a[0..0]`, `[]`}, {`a[0, 1..3, [3], []]`, `[10, 20, 30, 40]`},
+		{`a[(0..4:2)]`, `[10, 30]`}, {`a[1.0, "2"]`, `[20, 30]`}, {`a[0, 0]`, `[10, 10]`}, {`a[[0, 0], 0..1]`, `[10, 10, 10]`},
+		// softness: per key, per list
+		{`a[0, ?9]`, `[10, undefined]`}, {`a[?9, ?-9]`, `[undefined, undefined]`}, {`a[?[0, 9]]`, `[10, undefined]`},
+		{`a[?2..6]`, `[30, 40, undefined, undefined]`}, {`a[[0, 9], ?9]`, `!index_out_of_bounds`}, {`a[?[0], 9]`, `!index_out_of_bounds`},
+		// strict misses and errors raise; non-miss errors raise whatever the marks say; in key order
+		{`a[0, 9]`, `!index_out_of_bounds`}, {`a[9, "x"]`, `!index_out_of_bounds`}, {`a["x", 9]`, `!invalid_index_type`},
+		{`a[?9, "x"]`, `!invalid_index_type`}, {`a[?"x", 0]`, `!invalid_index_type`}, {`a[0, 1.5]`, `!invalid_value`},
+		{`a[0..9]`, `!index_out_of_bounds`}, {`a[[0, [1]]]`, `!invalid_index_type`}, {`a[?[[1]]]`, `!invalid_index_type`},
+		{`a[[9, [1]]]`, `!index_out_of_bounds`}, {`a[?[9, [1]]]`, `!invalid_index_type`}, {`a[[true]]`, `!invalid_index_type`},
+		// string, runes, bytes, range: runes, runes, bytes, ints
+		{`s[0, 1, 4]`, `['h', 'é', 'o']`}, {`s[1..3]`, `['é', 'l']`}, {`s[?9, -1]`, `[undefined, 'o']`}, {`s[[]]`, `[]`},
+		{`s[0, 9]`, `!index_out_of_bounds`}, {`"\xffa"[0, 1]`, `['\udcff', 'a']`}, {`s["ab"]`, `!invalid_index_type`},
+		{`u[0, 2]`, `['a', 'c']`}, {`u[?[5, 1]]`, `[undefined, 'b']`}, {`u[0, 5]`, `!index_out_of_bounds`},
+		{`b[0, 2]`, `[byte(97), byte(99)]`}, {`b[1..3]`, `[byte(98), byte(99)]`}, {`b[?3, 0]`, `[undefined, byte(97)]`}, {`b[3, 0]`, `!index_out_of_bounds`},
+		{`g[0, -1]`, `[10, 19]`}, {`g[2..4]`, `[12, 13]`}, {`g[?[0, 10]]`, `[10, undefined]`}, {`g[0, 10]`, `!index_out_of_bounds`},
+		// a list's elements are keys like written ones: text in the slot is one key
+		{`a[["1", 2.0]]`, `[20, 30]`}, {`s[[0]]`, `['h']`}, {`s["0"]`, `h`},
+		// dict, record: values; an int key reads as its text
+		{`d["y", "x"]`, `[2, 1]`}, {`d[["x", "y"]]`, `[1, 2]`}, {`d[1, "x"]`, `[7, 1]`}, {`d["x", ?"zz"]`, `[1, undefined]`},
+		{`d[?["zz", "y"]]`, `[undefined, 2]`}, {`d["x", "zz"]`, `!key_not_found`}, {`d[0..2]`, `!key_not_found`},
+		{`d[?0..2]`, `[undefined, 7]`}, {`d["x", {}]`, `!invalid_index_type`}, {`d[[["x"]]]`, `!invalid_index_type`},
+		{`r["y", "x"]`, `[2, 1]`}, {`r[["x"]]`, `[1]`}, {`r["x", ?"zz"]`, `[1, undefined]`}, {`r["zz", "x"]`, `!key_not_found`},
+		// module: a string key reads the member, as the selector does
+		{`m["pi"] == m.pi`, `true`}, {`m["cbrt", "pi"][0](27)`, `3`}, {`m[?"zz"]`, `undefined`}, {`m["zz"]`, `!invalid_selector`},
+		{`m[1]`, `!invalid_index_type`}, {`m["pi", ?"zz"][1]`, `undefined`}, {`m[["pi"]].len()`, `1`}, {`m[?1]`, `!invalid_index_type`},
+		// undefined: every key is a miss
+		{`undefined[1, 2]`, `!key_not_found`}, {`undefined[?1, ?2]`, `[undefined, undefined]`}, {`undefined[?[1, 2]]`, `[undefined, undefined]`},
+		{`undefined[[]]`, `[]`}, {`undefined[?0..3]`, `[undefined, undefined, undefined]`},
+		// no parts: not a miss
+		{`(5)[0, 1]`, `!not_accessible`}, {`(5)[?0, ?1]`, `!not_accessible`}, {`(5)[[0]]`, `!not_accessible`},
+		// a trailing comma after one key: a key list of one, an array of one on every receiver; a list item still
+		// splices (x[l,] is x[l]); x[k] stays the bare part
+		{`a[0]`, `10`}, {`a[0,]`, `[10]`}, {`a[-1,]`, `[40]`}, {`a[?9,]`, `[undefined]`}, {`a[9,]`, `!index_out_of_bounds`},
+		{`a[[1, 2],]`, `[20, 30]`}, {`a[1..3,]`, `[20, 30]`}, {`a[?[0, 9],]`, `[10, undefined]`}, {`a[0, 1,]`, `[10, 20]`},
+		{`a[1,][0]`, `20`}, {`a[1,].len()`, `1`}, {`a[[0],]`, `[10]`}, {`a[[[0]],]`, `!invalid_index_type`},
+		{`s[1,]`, `['é']`}, {`s[?9,]`, `[undefined]`}, {`u[0,]`, `['a']`}, {`b[0,]`, `[byte(97)]`}, {`g[0,]`, `[10]`},
+		{`d["x",]`, `[1]`}, {`d[1,]`, `[7]`}, {`d[?"zz",]`, `[undefined]`}, {`d["zz",]`, `!key_not_found`},
+		{`r["x",]`, `[1]`}, {`r[?"zz",]`, `[undefined]`}, {`r["zz",]`, `!key_not_found`},
+		{`m["pi",][0] == m.pi`, `true`}, {`m[?"zz",]`, `[undefined]`}, {`m["zz",]`, `!invalid_selector`},
+		{`undefined[?0,]`, `[undefined]`}, {`undefined[0,]`, `!key_not_found`}, {`(5)[0,]`, `!not_accessible`},
+		{`func() { f := _[_,]; return f(a, 1) }()`, `[20]`}, {`[0, 3].map(a[_,])`, `[[10], [40]]`}, {`f"{a[1,]}"`, `[20]`},
+		// the name form: the selector, pointwise
+		{`r.(y, x)`, `[2, 1]`}, {`r.(x, ?zz)`, `[1, undefined]`}, {`r.(x)`, `[1]`}, {`r.(x,)`, `[1]`}, {`r.(x, zz)`, `!key_not_found`},
+		{`r.(x, y,)`, `[1, 2]`}, {`m.(cbrt, pi)[0](8)`, `2`}, {`m.(?zz)`, `[undefined]`}, {`m.(zz)`, `!invalid_selector`},
+		{`a.(len, first)`, `[<bound-member:array.len/0>, <bound-member:array.first/0+>]`}, {`a.(len, ?zz)[0]()`, `4`},
+		{`d.(keys)`, `[<bound-member:dict.keys/0>]`}, {`d.(x)`, `!invalid_selector`}, {`s.(upper)[0]()`, `HÉLLO`},
+		{`undefined.(?x, ?y)`, `[undefined, undefined]`}, {`undefined.(x)`, `!invalid_selector`},
+		{`r.(x)[0]`, `1`}, {`m.(cbrt)[0](8)`, `2`}, {`a.(len)[0]()`, `4`}, {`r.(x).(len)[0]()`, `1`},
+		// chains continue after either form
+		{`a[0, 1].len()`, `2`}, {`a[0, 1][1]`, `20`}, {`r.(x, y).len()`, `2`}, {`r.(x, y)[1]`, `2`}, {`a[[0, 1]][?5]`, `undefined`},
+		// placeholders: each '_' of a key list is a parameter, in slot order
+		{`func() { f := _[_, _]; return f(a, 0, 3) }()`, `[10, 40]`}, {`[0, 3].map(a[_, 0])`, `[[10, 10], [40, 10]]`},
+		{`[r, {x: 5, y: 6}].map(_.(y, x))`, `[[2, 1], [6, 5]]`}, {`func() { f := _[?_]; return f(a, [0, 9]) }()`, `[10, undefined]`},
+		{`func() { f := _[0, ?_]; return f(a, 9) }()`, `[10, undefined]`},
+		// f-strings, the ternary inside an item
+		{`f"{a[1, 2]}"`, `[20, 30]`}, {`f"{d[` + "`x`" + `, ?` + "`q`" + `]:>16}"`, `  [1, undefined]`},
+		{`f"{r.(x, ?b)}"`, `[1, undefined]`}, {`a[(true ? 1 : 2), 3]`, `[20, 40]`}, {`(true ? a : b)[0, 1]`, `[10, 20]`},
+		// the result length is guarded before anything is allocated
+		{`a[?0..1000000000000]`, `!invalid_value`}, {`a[0..1000000000000]`, `!invalid_value`},
+		{`a[0..1000000000]`, `!index_out_of_bounds`}, {`undefined[(0..1 << 62), (0..1 << 62)]`, `!invalid_value`},
+	}
+	for _, level := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O3()} {
+		for _, tc := range cases {
+			t.Run(tc.src, func(t *testing.T) {
+				expectRun(t, probe+`out = try(func(){ return `+tc.src+` })`, Opts().Skip2ndPass().Optimize(level), tc.want)
+			})
+		}
+	}
+
+	// the sequence types agree: the same keys read the same symbols (each in its own element type)
+	for _, x := range []string{`"abc"`, `u"abc"`, `b"abc"`, `['a', 'b', 'c']`, `(97..100)`} {
+		expectRun(t, `n := func(v) { return v.map(func(e) { return e == undefined ? -1 : int(e) }) }; x := `+x+
+			`; out = [n(x[0, 2]), n(x[?[1, 9]]), n(x[2..0]), n(x[[]]), n(x[-1, [0]])]`, nil,
+			ARR{ARR{97, 99}, ARR{98, -1}, ARR{99, 98}, ARR{}, ARR{99, 97}})
+		expectError(t, `x := `+x+`; x[0, 3]`, nil, "index_out_of_bounds: (index access) 3 out of range [0, 3]")
+		expectError(t, `x := `+x+`; x[0, [[1]]]`, nil, "invalid_index_type")
+	}
+
+	// read and rename: a key list unpacks like any array
+	expectRun(t, `c, p := import("math")["cbrt", "pi"]; out = [c(27), p > 3]`, nil, ARR{3.0, true})
+	expectRun(t, `c, p := import("math").(cbrt, pi); out = [c(27), p > 3]`, nil, ARR{3.0, true})
+	expectRun(t, `d := dict({x: 1}); a, ?b := d["x", ?"y"]; out = [a, b]`, nil, ARR{1, core.Undefined})
+	expectRun(t, `a, ...rest := [1, 2, 3][2, 1, 0]; out = [a, rest]`, nil, ARR{3, ARR{2, 1}})
+	expectError(t, `k := 2; a, b := [1, 2, 3][0, 1, k]`, nil, "unpack_count")
+
+	// the result is a new, mutable array; the receiver is untouched
+	expectRun(t, `a := freeze([1, 2]); x := a[0, 1]; x[0] = 9; out = [x, a, is_immutable(x)]`, nil, ARR{ARR{9, 2}, ARR{1, 2}, false})
+	// a list read in place is never changed: the same list again reads the same keys
+	expectRun(t, `a := [10, 20]; k := [1, 0]; x := a[k]; y := a[k, k]; out = [x, y, k]`, nil, ARR{ARR{20, 10}, ARR{20, 10, 20, 10}, ARR{1, 0}})
+
+	// mixed softness beyond 32 items: the mask lives in the static pool
+	var keys40 []string
+	for i := range 40 {
+		if i == 33 || i == 39 {
+			keys40 = append(keys40, "?9")
+		} else {
+			keys40 = append(keys40, "0")
+		}
+	}
+	expectRun(t, `a := [1]; x := a[`+strings.Join(keys40, ", ")+`]; out = [x.len(), x[32], x[33], x[39]]`, nil, ARR{40, 1, core.Undefined, core.Undefined})
+	keys40[34] = "9"
+	expectError(t, `a := [1]; x := a[`+strings.Join(keys40, ", ")+`]`, nil, "index_out_of_bounds: (index access) 9 out of range [0, 1]")
+	// more than one hook run: lists longer than one run of keys, a strict miss deep in a long list
+	expectRun(t, `a := (0..5000).array(); x := a[0..5000]; out = [x.len(), x[4999], a[?4990..5010].count(undefined)]`, nil, ARR{5000, 4999, 10})
+	expectError(t, `a := (0..5000).array(); a[0..5001]`, nil, "index_out_of_bounds: (index access) 5000 out of range [0, 5000]")
+	expectError(t, `a := (0..3000).array(); k := a.copy(); k[2500] = [1]; a[k]`, nil, "invalid_index_type: (index access) expected int, got array: a list of keys cannot hold a list")
+
+	// a key list and a name form are also write targets (the multi-write, TestMultiWrite); a list key in a plain
+	// write is the multi-write of its keys, while a conditional or a compound write takes one key and raises the
+	// write's own key error — after the value is evaluated, as the write does
+	expectRun(t, `a := [1, 2]; a[0, 1] = [3, 4]; out = a`, nil, ARR{3, 4})
+	expectRun(t, `r := {}; r.(x, y) = [1, 2]; out = r`, nil, MAP{"x": 1, "y": 2})
+	expectError(t, `a := [1, 2]; a[[0]] = 3`, nil, "invalid_unpack_type: (multi-write) cannot unpack int")
+	expectError(t, `d := dict(); d[[1]] ?= 3`, nil, "invalid_index_type: (key assign) expected string, got array")
+	expectError(t, `a := [1]; a[[0]] ?= 3`, nil, "invalid_index_type: (index assign) expected int, got array")
+	expectError(t, `a := [1]; a[0..1] ?= 3`, nil, "invalid_index_type: (index assign) expected int, got range")
+	expectError(t, `a := [1]; a[[0]] += [3]`, nil, "invalid_index_type: (index assign) expected int, got array")
+	expectError(t, `a := [1]; a[0..1]++`, nil, "invalid_index_type: (index assign) expected int, got range")
+	expectRun(t, `n := 0; f := func() { n += 1; return 5 }; a := [1]; try := func(g) { defer func() { recover() }(); g() }; try(func() { a[[0]] ?= f() }); out = n`, nil, 1)
+	expectError(t, `m := import("math"); m["pi"] = 3`, nil, "not_assignable")
+
+	// a statement starting with '...' is its own, never the tail of the line before
+	expectRun(t, "v := [1, 2, 3]\n...rest := v\nout = rest", nil, ARR{1, 2, 3})
+	expectRun(t, "x := 1\nv := [1, 2]\n...r := v\nout = [x, r]", nil, ARR{1, ARR{1, 2}})
+	expectRun(t, "f := func() { return 2 }\nf()\n...r := [1, 2, 3]\nout = r", nil, ARR{1, 2, 3})
+	expectRun(t, "r := {x: 1, y: 2}\nout = r\n  .(y, x)\n  .len()", nil, 2)
+	expectRun(t, "r := {x: 1, y: 2}\nout = r\n  .(y)", nil, ARR{2})
+
+	// the name form takes names only; the bracket spelling is no syntax
+	for src, msg := range map[string]string{
+		`r := {}; r.()`:       "the name form x.(a, b) names one name or more",
+		`r := {}; r.(1)`:      "the name form x.(a, ?b) takes selector names only",
+		`r := {}; r.("x")`:    "the name form x.(a, ?b) takes selector names only",
+		`r := {}; r.?(x)`:     "'?' marks one name of the name form: write x.(?a), not x.?(a)",
+		`r := {}; r.[x]`:      "'.' takes a selector name or the name form in parentheses x.(a, b); a key list is written without '.': x[k1, k2]",
+		`r := {}; r.[x, y]`:   "'.' takes a selector name or the name form in parentheses x.(a, b)",
+		"r := {}; r.(x\n, y)": "expected ')', found ','",
+	} {
+		_, err := kavun.NewScript([]byte(src)).Compile()
+		require.Error(t, err, src)
+		require.True(t, strings.Contains(err.Error(), "Parse Error: "+msg), "%q: %s", src, err.Error())
+	}
+}
+
+// x@(k1, ?k2, list) answers the receiver narrowed to those parts, in its own type (a range: an array; a module: a
+// record): the items of the key list of x[…], parts in key order, duplicates kept, a soft miss left out — also for
+// one key. A record's fields and a module's members are named by string keys, r@("a", ?"b").
+func TestSubsetAccess(t *testing.T) {
+	probe := `
+try := func(f) result { defer func(){ e := recover(); if e != undefined { result = "!" + e.kind() } }(); r := f(); result = type_name(r) + " " + format(r) }
+a := [10, 20, 30, 40]
+s := "héllo"
+b := b"abc"
+u := u"abc"
+g := 10..20
+d := dict({x: 1, y: 2, "1": 7})
+r := {x: 1, y: 2}
+m := import("math")
+`
+	cases := []struct {
+		src  string
+		want string // type_name and format() of the result, or "!kind" of the raise
+	}{
+		// array: one key is a container of one; order, duplicates, lists (array, range, empty, single), mixed
+		{`a@(0, 2)`, `array [10, 30]`}, {`a@(2)`, `array [30]`}, {`a@(-1, 0, -1)`, `array [40, 10, 40]`},
+		{`a@([1, 3])`, `array [20, 40]`}, {`a@(1..3)`, `array [20, 30]`}, {`a@(3..1)`, `array [40, 30]`}, {`a@([])`, `array []`},
+		{`a@([2])`, `array [30]`}, {`a@(0, 1..3, [3], [])`, `array [10, 20, 30, 40]`}, {`a@(1.0, "2")`, `array [20, 30]`},
+		{`a@(0,)`, `array [10]`}, {`a@(0, 1,)`, `array [10, 20]`}, {`a@((1), (2))`, `array [20, 30]`}, {`a @ (1)`, `array [20]`},
+		// softness: a soft miss is absent; a strict miss raises the single read's miss, the first in key order
+		{`a@(0, ?9)`, `array [10]`}, {`a@(?9, ?-9)`, `array []`}, {`a@(?[0, 9])`, `array [10]`}, {`a@(?2..6)`, `array [30, 40]`},
+		{`a@(0, 9)`, `!index_out_of_bounds`}, {`a@(9, "x")`, `!index_out_of_bounds`}, {`a@("x", 9)`, `!invalid_index_type`},
+		{`a@(?"x")`, `!invalid_index_type`}, {`a@(0, 1.5)`, `!invalid_value`}, {`a@([0, [1]])`, `!invalid_index_type`},
+		{`a@(?[[1]])`, `!invalid_index_type`}, {`a@(0..9)`, `!index_out_of_bounds`}, {`a@([true])`, `!invalid_index_type`},
+		// string, runes, bytes: the same type; range: an array of its ints
+		{`s@(0, 4)`, `string ho`}, {`s@(4, 0, 0)`, `string ohh`}, {`s@(1)`, `string é`}, {`s@(1..3)`, `string él`},
+		{`s@(0..2) == s[0:2]`, `bool true`}, {`s@([])`, `string `}, {`s@(?9, 0)`, `string h`}, {`s@(0, 9)`, `!index_out_of_bounds`},
+		{`s@("0")`, `string h`}, {`s@("ab")`, `!invalid_index_type`}, {`"a\xffb"@(1, 0).bytes().array()`, `array [byte(255), byte(97)]`},
+		{`"\xe2\x82"@(0) == "\xe2"`, `bool true`}, {`("\xe2\x82"@(0, 1) + "\xa9").len()`, `int 1`},
+		{`u@(2, 0)`, `runes ca`}, {`u@(?5, 1)`, `runes b`}, {`u@(0, 5)`, `!index_out_of_bounds`}, {`u@([])`, `runes `},
+		{`b@(2, 0)`, `bytes ca`}, {`b@(1..3)`, `bytes bc`}, {`b@(?3).len()`, `int 0`},
+		{`b@(3, 0)`, `!index_out_of_bounds`}, {`s@(1,)`, `string é`},
+		{`g@(0, -1)`, `array [10, 19]`}, {`g@(2..4)`, `array [12, 13]`}, {`g@(?[0, 10])`, `array [10]`}, {`g@(0, 10)`, `!index_out_of_bounds`},
+		// dict, record: the same type, a repeated key held once; an int key reads as its text
+		{`d@("y", "x")`, `dict dict({"x": 1, "y": 2})`}, {`d@("x")`, `dict dict({"x": 1})`}, {`d@("x", "x")`, `dict dict({"x": 1})`},
+		{`d@(1, "x")`, `dict dict({"1": 7, "x": 1})`}, {`d@(["x", "y"])`, `dict dict({"x": 1, "y": 2})`}, {`d@([])`, `dict dict({})`},
+		{`d@(?"zz", "y")`, `dict dict({"y": 2})`}, {`d@(?["zz"])`, `dict dict({})`}, {`d@("x", "zz")`, `!key_not_found`},
+		{`d@("x", {})`, `!invalid_index_type`}, {`d@(?0..2)`, `dict dict({"1": 7})`}, {`d@("x",)`, `dict dict({"x": 1})`},
+		{`r@("y", "x")`, `record {"x": 1, "y": 2}`}, {`r@("x")`, `record {"x": 1}`}, {`r@("x", ?"zz")`, `record {"x": 1}`},
+		{`r@("zz")`, `!key_not_found`}, {`r@(1)`, `!key_not_found`}, {`r@({})`, `!invalid_index_type`},
+		// module: a record of the named members
+		{`m@("pi").pi == m.pi`, `bool true`}, {`m@("cbrt", "pi").cbrt(27)`, `float 3`}, {`m@(?"zz")`, `record {}`},
+		{`m@("zz")`, `!invalid_selector`}, {`m@(1)`, `!invalid_index_type`},
+		// undefined: a strict key raises; every key soft answers undefined
+		{`undefined@(0)`, `!key_not_found`}, {`undefined@(?0, 1)`, `!key_not_found`}, {`undefined@(?0, ?1)`, `undefined undefined`},
+		{`undefined@(?[1, 2])`, `undefined undefined`}, {`undefined@([])`, `undefined undefined`},
+		// no parts: raises as x[k] does; with no key to read, the subset itself is refused
+		{`(5)@(0)`, `!not_accessible`}, {`(5)@(?0)`, `!not_accessible`}, {`(5)@([])`, `!not_accessible`}, {`true@(0)`, `!not_accessible`},
+		// names are string keys: a record's fields, a module's members; a member name is no part of any other value
+		{`r@("x", "y",)`, `record {"x": 1, "y": 2}`}, {`m@("cbrt", "pi").cbrt(8)`, `float 2`}, {`m@(?"zz", "pi").pi == m.pi`, `bool true`},
+		{`undefined@(?"x")`, `undefined undefined`}, {`undefined@("x")`, `!key_not_found`},
+		{`a@("len")`, `!invalid_index_type`}, {`d@("keys")`, `!key_not_found`}, {`s@("upper")`, `!invalid_index_type`},
+		{`g@("len")`, `!invalid_index_type`}, {`b@("len")`, `!invalid_index_type`}, {`(5)@("x")`, `!not_accessible`},
+		// chains continue after either form; the receiver may be any expression
+		{`s@(0, 4).len()`, `int 2`}, {`a@(0, 1)[1]`, `int 20`}, {`r@("x", "y").y`, `int 2`}, {`[1, 2, 3]@(2)`, `array [3]`},
+		{`[a@(1)].len()`, `int 1`}, {`[m@("cbrt")][0].cbrt(8)`, `float 2`}, {`a.(len)@(0)[0]()`, `int 4`},
+		{`func() { return a }()@(0)`, `array [10]`}, {`r.x@(?0)`, `!not_accessible`}, {`{p: a}.p@(0, 1)`, `array [10, 20]`},
+		{`a@(0, 1)@(1)`, `array [20]`}, {`a[1, 2]@(0)`, `array [20]`},
+		// placeholders: each '_' of the key list is a parameter, in slot order
+		{`func() { f := _@(_); return f(a, 2) }()`, `array [30]`}, {`[0, 3].map(a@(_, 0))`, `array [[10, 10], [40, 10]]`},
+		{`func() { f := _@(_, 0); return f(s, 4) }()`, `string oh`}, {`[r].map(_@("y"))`, `array [{"y": 2}]`},
+		{`func() { f := _@(?_); return f(a, [0, 9]) }()`, `array [10]`},
+		// f-strings, with and without a format spec
+		{`f"{s@(0, 1)}"`, `string hé`}, {`f"{a@(1, 2):>10}|"`, `string   [20, 30]|`},
+		{`f"{d@(` + "`x`" + `, ?` + "`q`" + `)}"`, `string dict({"x": 1})`}, {`f"{r@(` + "`x`" + `, ?` + "`b`" + `)}"`, `string {"x": 1}`},
+		{`f"{s@(0, 4):>5}|"`, `string    ho|`}, {`f"{a@(1,)}"`, `string [20]`},
+		// constants fold like any pure read; a raising fold still raises at run time
+		{`"hello"@(4, 0) + "!"`, `string oh!`}, {`len("hello"@(0, 1, 2))`, `int 3`}, {`"hello"@(9)`, `!index_out_of_bounds`},
+		// the result length is guarded before anything is allocated
+		{`a@(?0..1000000000000)`, `!invalid_value`}, {`s@(0..1000000000000)`, `!invalid_value`},
+		{`undefined@((0..1 << 62), (0..1 << 62))`, `!invalid_value`},
+	}
+	for _, level := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O3()} {
+		for _, tc := range cases {
+			t.Run(tc.src, func(t *testing.T) {
+				expectRun(t, probe+`out = try(func(){ return `+tc.src+` })`, Opts().Skip2ndPass().Optimize(level), tc.want)
+			})
+		}
+	}
+
+	// the result is new, independent and mutable — also from a frozen receiver; its parts are shared shallowly
+	expectRun(t, `a := [1, 2]; x := a@(0, 1); x[0] = 9; out = [x, a]`, nil, ARR{ARR{9, 2}, ARR{1, 2}})
+	expectRun(t, `a := freeze([1, 2]); x := a@(1); x[0] = 9; out = [x, a, is_immutable(x)]`, nil, ARR{ARR{9}, ARR{1, 2}, false})
+	expectRun(t, `b := freeze(bytes("ab")); x := b@(0); x[0] = 'z'; out = [x.string(), b.string(), is_immutable(x)]`, nil, ARR{"z", "ab", false})
+	expectRun(t, `b := b"ab"@(1, 0); b[0] = 'z'; out = b.string()`, Opts().Optimize(compiler.O3()), "za")
+	expectRun(t, `u := u"ab"@(1, 0); u[0] = 'z'; out = u.string()`, Opts().Optimize(compiler.O3()), "za")
+	expectRun(t, `d := freeze(dict({k: 1})); x := d@("k"); x["n"] = 2; out = [x.len(), d.len(), is_immutable(x)]`, nil, ARR{2, 1, false})
+	expectRun(t, `r := freeze({k: 1}); x := r@("k"); x.n = 2; out = [x.n, is_immutable(x)]`, nil, ARR{2, false})
+	expectRun(t, `inner := [1]; a := [inner]; x := a@(0); x[0][0] = 9; out = inner`, nil, ARR{9})
+	expectRun(t, `r := {a: 1}; x := r@("a"); x.a = 2; out = r.a`, nil, 1)
+	// keys are all evaluated, left to right, before any read
+	expectRun(t, `n := 0; f := func() { n += 1; return 0 }; a := [1]; try := func(g) { defer func() { recover() }(); g() }; try(func() { a@(9, f()) }); out = n`, nil, 1)
+
+	// mixed softness beyond 32 items: the mask lives in the static pool
+	var keys40 []string
+	for i := range 40 {
+		if i == 33 || i == 39 {
+			keys40 = append(keys40, "?9")
+		} else {
+			keys40 = append(keys40, "0")
+		}
+	}
+	expectRun(t, `a := [1]; x := a@(`+strings.Join(keys40, ", ")+`); out = x.len()`, nil, 38)
+	keys40[34] = "9"
+	expectError(t, `a := [1]; a@(`+strings.Join(keys40, ", ")+`)`, nil, "index_out_of_bounds: (index access) 9 out of range [0, 1]")
+	var names40 []string
+	for i := range 40 {
+		if i == 35 {
+			names40 = append(names40, `?"zz"`)
+		} else {
+			names40 = append(names40, `"x"`)
+		}
+	}
+	expectRun(t, `r := {x: 1}; out = r@(`+strings.Join(names40, ", ")+`)`, nil, MAP{"x": 1})
+
+	// a subset is read, never written: every assignment form is a compile error
+	for _, src := range []string{`a@(0) = 1`, `a@(0, 1) += 1`, `a@(0) ?= 1`, `a@(0)++`, `a@(0)--`, `r@("x") = 1`, `r@("x") ?= 1`, `a@(0,) = [1]`} {
+		expectError(t, `a := [1, 2]; r := {x: 1}; `+src, nil, "Compile Error: cannot assign to the subset access")
+	}
+	expectError(t, `a := [1, 2]; a@(0), b := [1, 2]`, nil, "Compile Error")
+	// '@' is only the postfix subset access, and its keys are always in parentheses: no bare operand, no brackets,
+	// no name form
+	for src, msg := range map[string]string{
+		`a := [1]; a@()`:          "the subset access x@(k1, k2) takes one key or more",
+		`a := [1]; a@(0:1)`:       "a subset access takes keys and lists of keys, not a slice",
+		`a := [1]; a@(1:2)`:       "a subset access takes keys and lists of keys, not a slice",
+		`a := [1]; a@x`:           "the subset access takes its keys in parentheses: write x@(k), x@(k1, ?k2) or x@(list)",
+		`a := [1]; l := [0]; a@l`: "the subset access takes its keys in parentheses",
+		`a := [1]; a@10`:          "the subset access takes its keys in parentheses",
+		`a := [1]; a@[1, 2]`:      "the subset access takes its keys in parentheses",
+		`a := [1]; a@[0]`:         "the subset access takes its keys in parentheses",
+		`r := {}; r@.(x, y)`:      "the subset access takes its keys in parentheses",
+		`r := {}; r@.[x]`:         "the subset access takes its keys in parentheses",
+		`r := {}; r@.[]`:          "the subset access takes its keys in parentheses",
+		`a := [1]; @(0)`:          "'@' is the subset access, written after a value",
+		"a := [1]\nb := a\n@(0)":  "'@' is the subset access, written after a value", // a line never continues with '@('
+		`x := @a`:                 "'@' is the subset access, written after a value",
+	} {
+		_, err := kavun.NewScript([]byte(src)).Compile()
+		require.Error(t, err, src)
+		require.True(t, strings.Contains(err.Error(), "Parse Error: "+msg), "%q: %s", src, err.Error())
+	}
+	// the receiver needs the Gather hook: x[k] reads the parts, x@(k) rebuilds them
+	expectError(t, `x := 1.5; x@([])`, nil, "not_accessible: type float does not support the subset access x@(k1, k2)")
+	expectError(t, `x := 1.5; x@(0)`, nil, "not_accessible: type float does not support indexing")
+	// the length guard names the form: the syntax, or the member
+	expectError(t, `x := "s"; x[0..1000000000000]`, nil, "invalid_value: (key list) result would be 1000000000000 elements")
+	expectError(t, `x := "s"; x.get(0..1000000000000)`, nil, "invalid_value: (get) result would be 1000000000000 elements")
+	expectError(t, `x := "s"; x.pick(0..1000000000000, 'x')`, nil, "invalid_value: (pick) result would be 1000000000000 elements")
+	expectError(t, `x := "s"; x.pick(0..1000000000000)`, nil, "invalid_value: (pick) result would be 1000000000000 elements")
+	// a default the receiver cannot hold names the parameter, on every text receiver
+	expectError(t, `x := "s"; x.pick([0, 9], 1)`, nil, "invalid_argument_type: (pick) argument default expects type one symbol")
+	expectError(t, `x := u"s"; x.pick([0, 9], 1.5)`, nil, "invalid_argument_type: (pick) argument default expects type one symbol")
+	expectError(t, `x := b"s"; x.pick([0, 9], "?")`, nil, "invalid_argument_type: (pick) argument default expects type one element (a byte, an int in [0, 255], or a rune of one octet), got string")
+	// a subset of soft keys keeps only what it found (a long all-soft list over a short receiver)
+	expectRun(t, `out = [1, 2]@(?0..10000000)`, nil, ARR{1, 2})
+	expectRun(t, `out = "ab"@(?-1000000..1000000, 0)`, nil, "ababa")
+	expectRun(t, `out = dict({a: 1})@(?["zz", "a", "zz"])`, nil, MAP{"a": 1})
+}
+
+// The members get and pick are the twins of x[…] and x@(…): the same results and raises wherever both accept, plus a
+// default (get answers it at a miss, pick fills a miss with it).
+func TestGetPick(t *testing.T) {
+	probe := `
+try := func(f) result { defer func(){ e := recover(); if e != undefined { result = "!" + e.kind() } }(); r := f(); result = type_name(r) + " " + format(r) }
+a := [10, 20, 30]
+s := "héllo"
+b := bytes("abc")
+u := u"abc"
+g := 10..20
+d := dict({x: 1, y: 2})
+`
+	cases := []struct{ src, want string }{
+		// get: one key, a list of keys; with and without a default; hit and miss
+		{`a.get(1)`, `int 20`}, {`a.get(-1)`, `int 30`}, {`a.get(9)`, `!index_out_of_bounds`}, {`a.get(9, 0)`, `int 0`},
+		{`a.get(9, [])`, `array []`}, {`a.get([0, 2])`, `array [10, 30]`}, {`a.get([0, 9])`, `!index_out_of_bounds`},
+		{`a.get([0, 9], -1)`, `array [10, -1]`}, {`a.get(0..2)`, `array [10, 20]`}, {`a.get([])`, `array []`},
+		{`a.get("x")`, `!invalid_index_type`}, {`a.get("x", 0)`, `!invalid_index_type`}, {`a.get([[0]], 0)`, `!invalid_index_type`},
+		{`a.get(1.5, 0)`, `!invalid_value`}, {`a.get(undefined, 0)`, `!invalid_index_type`},
+		{`s.get(1)`, `rune é`}, {`s.get(9, '?')`, `rune ?`}, {`s.get([0, 9], '?')`, `array ['h', '?']`}, {`s.get(9)`, `!index_out_of_bounds`},
+		{`u.get(2)`, `rune c`}, {`u.get(3, 0)`, `int 0`}, {`u.get(3)`, `!index_out_of_bounds`},
+		{`b.get(0)`, `byte 97`}, {`b.get([0, 5], 0)`, `array [byte(97), 0]`}, {`b.get(5)`, `!index_out_of_bounds`},
+		{`g.get(1)`, `int 11`}, {`g.get(99, -1)`, `int -1`}, {`g.get(1..3)`, `array [11, 12]`}, {`g.get(99)`, `!index_out_of_bounds`},
+		{`d.get("x")`, `int 1`}, {`d.get("zz", 0)`, `int 0`}, {`d.get(["y", "zz"], 0)`, `array [2, 0]`}, {`d.get("zz")`, `!key_not_found`},
+		{`d.get({})`, `!invalid_index_type`}, {`d.get("zz", undefined)`, `undefined undefined`},
+		// pick: the receiver's type (a range: an array); a non-list key is one key; the default fills a miss
+		{`a.pick([2, 0, 0])`, `array [30, 10, 10]`}, {`a.pick(1)`, `array [20]`}, {`a.pick(0..2)`, `array [10, 20]`}, {`a.pick([])`, `array []`},
+		{`a.pick([0, 9])`, `!index_out_of_bounds`}, {`a.pick([0, 9], 0)`, `array [10, 0]`}, {`a.pick(9, "x")`, `array ["x"]`},
+		{`a.pick([[0]])`, `!invalid_index_type`}, {`a.pick("x", 0)`, `!invalid_index_type`},
+		{`s.pick([4, 0])`, `string oh`}, {`s.pick(1)`, `string é`}, {`s.pick([0, 9], '?')`, `string h?`},
+		{`s.pick([9, 0, 9], ".")`, `string .h.`}, {`s.pick([0, 9], u"!")`, `string h!`}, {`s.pick([0, 9])`, `!index_out_of_bounds`},
+		{`s.pick([0, 9], "..")`, `!invalid_value`}, {`s.pick([0, 9], "")`, `!invalid_value`}, {`s.pick([0, 9], u"ab")`, `!invalid_value`},
+		{`s.pick([0], "..")`, `!invalid_value`}, {`s.pick([0, 9], "é")`, `string hé`}, {`u.pick([0, 9], "é")`, `runes aé`},
+		{`u.pick([0, 9], "ab")`, `!invalid_value`}, {`u.pick([0, 9], u"")`, `!invalid_value`},
+		{`s.pick([0, 9], 1)`, `!invalid_argument_type`}, {`s.pick([0, 9], b'a')`, `!invalid_argument_type`}, {`s.pick([0], 1)`, `!invalid_argument_type`},
+		{`u.pick([2, 0])`, `runes ca`}, {`u.pick([0, 9], '?')`, `runes a?`}, {`u.pick([0, 9], 1.5)`, `!invalid_argument_type`},
+		{`b.pick([2, 0])`, `bytes ca`}, {`b.pick([0, 9], 0).array()`, `array [byte(97), byte(0)]`}, {`b.pick([0, 9], b'z')`, `bytes az`},
+		{`b.pick([0, 9], 'z')`, `bytes az`}, {`b.pick([0, 9], 256)`, `!invalid_value`}, {`b.pick([0, 9], -1)`, `!invalid_value`},
+		{`b.pick([0, 9], 'é')`, `!invalid_value`}, {`b.pick([0, 9], "z")`, `!invalid_argument_type`}, {`b.pick([0, 9])`, `!index_out_of_bounds`},
+		{`b.pick([0, 9], 1.5)`, `!invalid_argument_type`},
+		{`g.pick([2, 0])`, `array [12, 10]`}, {`g.pick([0, 99], 0)`, `array [10, 0]`}, {`g.pick(99)`, `!index_out_of_bounds`},
+		{`d.pick(["y", "x"])`, `dict dict({"x": 1, "y": 2})`}, {`d.pick("x")`, `dict dict({"x": 1})`},
+		{`d.pick(["x", "zz"], 0)`, `dict dict({"x": 1, "zz": 0})`}, {`d.pick(["x", "zz"])`, `!key_not_found`},
+		// the result is new and mutable
+		{`func() { x := freeze(a).pick([0]); x[0] = 5; return [x, a] }()`, `array [[5], [10, 20, 30]]`},
+		// the counts
+		{`a.get()`, `!wrong_num_arguments`}, {`a.get(0, 1, 2)`, `!wrong_num_arguments`}, {`s.pick([0], '?', 1)`, `!wrong_num_arguments`},
+		{`b.pick()`, `!wrong_num_arguments`},
+		// not on record, module or undefined
+		{`{x: 1}.get("x")`, `!invalid_method`}, {`import("math").pick(["pi"])`, `!invalid_method`}, {`undefined.get(0)`, `!invalid_method`},
+		// huge defaults are guarded before the allocation
+		{`"a".pick(0..1000000000000, 'x')`, `!invalid_value`}, {`"a".pick(0..100000, "x" * 100000)`, `!invalid_value`},
+	}
+	for _, level := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O3()} {
+		for _, tc := range cases {
+			t.Run(tc.src, func(t *testing.T) {
+				expectRun(t, probe+`out = try(func(){ return `+tc.src+` })`, Opts().Skip2ndPass().Optimize(level), tc.want)
+			})
+		}
+	}
+}
+
+// The member twins agree with the syntax they mirror, message for message: x[k] ≡ x.get(k), x[ks] ≡ x.get(ks),
+// x@(ks) ≡ x.pick(ks) on every receiver that has the members.
+func TestIndexMemberParity(t *testing.T) {
+	probe := `
+try := func(f) result { defer func(){ e := recover(); if e != undefined { result = "!" + e.kind() + ": " + string(e.value()) } }(); r := f(); result = type_name(r) + " " + format(r) }
+`
+	receivers := []string{`[10, 20, 30]`, `"héllo"`, `u"abc"`, `bytes("abc")`, `(10..20)`, `dict({x: 1, y: 2, "1": 3})`}
+	keys := []string{`0`, `-1`, `9`, `-9`, `"x"`, `"zz"`, `1.0`, `1.5`, `"1"`, `true`, `undefined`, `{}`,
+		`[0, 2]`, `[2, 0, 0]`, `[0, 9]`, `["x", "y"]`, `["x", "zz"]`, `[]`, `[[0]]`, `0..2`, `(2..0)`, `0..99`}
+	for _, x := range receivers {
+		for _, k := range keys {
+			pairs := [][2]string{{`v[k]`, `v.get(k)`}, {`v@(k)`, `v.pick(k)`}}
+			for _, p := range pairs {
+				var outs [2]core.Value
+				for i, form := range p {
+					src := probe + `v := ` + x + `; k := ` + k + `; out = try(func() { return ` + form + ` })`
+					res, trace, err := traceCompileRun(parse(t, src), map[string]core.Value{testOut: core.Undefined}, nil, nil, nil)
+					require.NoError(t, err, "\n"+strings.Join(trace, "\n"))
+					outs[i] = res[testOut]
+				}
+				a, _ := outs[0].AsString()
+				b, _ := outs[1].AsString()
+				require.True(t, a == b, "%s with k := %s: %s ≠ %s\n\t%s\n\t%s", x, k, p[0], p[1], a, b)
+			}
+		}
+	}
+}
+
+// x[k1, …, kn] = v and x.(a, b) = v unpack a positional v into the parts: the key list of the read (lists spliced),
+// an exact count, every check before the first write, no broadcast. The oracle: the same writes made one by one,
+// x[k] = v[i] — the multi-write answers what they answer, and when one of them raises, the multi-write raises its
+// kind and leaves the receiver as it was.
+// cut answers k+1 pieces (what remains last), cut_exact k pieces covering the receiver; widths are int parameters or
+// lists of them, a negative width or one past what remains raises, nothing is clamped.
+func TestCut(t *testing.T) {
+	expectRun(t, `out = "20261201".cut(4, 2)`, nil, ARR{"2026", "12", "01"})
+	expectRun(t, `y, m, d := "20261201".cut_exact(4, 2, 2); out = [y, m, d]`, nil, ARR{"2026", "12", "01"})
+	expectRun(t, `layout := [4, 2]; out = "20261201".cut(layout)`, nil, ARR{"2026", "12", "01"})
+	expectRun(t, `out = "20261201".cut(4, [2, 2])`, nil, ARR{"2026", "12", "01", ""})
+	expectRun(t, `out = "20261201".cut_exact(4, 1..3, 1)`, nil, ARR{"2026", "1", "20", "1"})
+	expectRun(t, `out = "abc".cut()`, nil, ARR{"abc"})
+	expectRun(t, `out = "".cut_exact()`, nil, ARR{})
+	expectRun(t, `out = "héllo".cut(2, 0)`, nil, ARR{"hé", "", "llo"})
+	expectRun(t, `out = b"aÿbc".string().cut(1, 1).map(func(p) { return p.len() })`, nil, ARR{1, 1, 2})
+	expectRun(t, `magic, ver, flags, payload := b"KVNdata".cut(3, 1, 1); out = [type_name(ver), ver.len(), ver[0].int(), payload.string()]`,
+		nil, ARR{"bytes", 1, 2, "data"})
+	expectRun(t, `out = u"abc".cut(1).map(type_name)`, nil, ARR{"runes", "runes"})
+	expectRun(t, `out = [1, 2, 3].cut(1, 0)`, nil, ARR{ARR{1}, ARR{}, ARR{2, 3}})
+	expectRun(t, `out = [1, 2].cut_exact(1, 1)`, nil, ARR{ARR{1}, ARR{2}})
+	expectRun(t, `out = [1, 2].cut(1.0, "1")`, nil, ARR{ARR{1}, ARR{2}, ARR{}}) // int parameters
+	// each piece is the strict slice: a new, mutable value, its elements shared shallowly
+	expectRun(t, `a := freeze([[1], 2]); c := a.cut(1); c[0].push_in_place(3); out = [is_immutable(c[0]), a.len(), c[0].len()]`, nil, ARR{false, 2, 2})
+	expectRun(t, `a := [[1], 2]; c := a.cut(1); c[0][0][0] = 9; out = a[0]`, nil, ARR{9})
+	expectRun(t, `b := bytes("ab"); c := b.cut(1); c[0][0] = 'z'; out = b.string()`, nil, "ab")
+
+	expectError(t, `"abc".cut(2, 2)`, nil, "index_out_of_bounds: (cut) width 2 at position 2 out of range: 1 remain of length 3")
+	expectError(t, `"2026120".cut_exact(4, 2, 2)`, nil, "index_out_of_bounds: (cut_exact) width 2 at position 6 out of range: 1 remain of length 7")
+	expectError(t, `"20261201".cut_exact(4, 2)`, nil, "invalid_value: (cut_exact) the widths cover 6 of 8 positions: 2 left over")
+	expectError(t, `"ab".cut_exact()`, nil, "invalid_value: (cut_exact) the widths cover 0 of 2 positions: 2 left over")
+	expectError(t, `[1].cut(-1)`, nil, "invalid_value: (cut) width -1 at position 0 is negative")
+	expectError(t, `[1].cut([0, [1]])`, nil, "invalid_argument_type: (cut) argument first[1] expects type int, got array: a list of widths cannot hold a list")
+	expectError(t, `[1].cut(0, 1.5)`, nil, "invalid_value: (cut) argument second must be a whole number, got 1.5")
+	expectError(t, `bytes("ab").cut("x")`, nil, "invalid_argument_type")
+	// a huge range of widths runs past the end long before anything proportional to it is read
+	expectError(t, `"abc".cut(0..1000000000000)`, nil, "index_out_of_bounds: (cut) width 3 at position 3 out of range: 0 remain of length 3")
+	expectError(t, `u"abc".cut_exact(1..1000000000000)`, nil, "index_out_of_bounds: (cut_exact) width 3 at position 3 out of range: 0 remain of length 3")
+}
+
+func TestMultiWrite(t *testing.T) {
+	receivers := []string{`[1, 2, 3]`, `bytes("abc")`, `runes("abc")`, `dict({a: 1, b: 2})`, `{a: 1, b: 2}`, `"abc"`,
+		`0..3`, `freeze([1, 2, 3])`, `freeze(dict({a: 1}))`, `freeze({a: 1})`, `freeze(bytes("abc"))`}
+	// the items as written, and as the oracle's flat key list
+	keys := [][2]string{
+		{`0, 1`, `[0, 1]`}, {`k0, k1`, `[0, 1]`}, {`[0, 1]`, `[0, 1]`}, {`0..2`, `[0, 1]`}, {`(2..0)`, `[2, 1]`},
+		{`0, [2]`, `[0, 2]`}, {`1, 1`, `[1, 1]`}, {`-1, 0`, `[-1, 0]`}, {`[]`, `[]`}, {`[0]`, `[0]`},
+		{`9, 0`, `[9, 0]`}, {`0, 9, 1`, `[0, 9, 1]`}, {`0, 1, 9`, `[0, 1, 9]`}, {`0, "x"`, `[0, "x"]`}, {`1.5, 0`, `[1.5, 0]`},
+		{`"a", "b"`, `["a", "b"]`}, {`"a", "zz"`, `["a", "zz"]`}, {`["zz", "a"]`, `["zz", "a"]`}, {`"a", 1`, `["a", 1]`},
+		{`"a", "a"`, `["a", "a"]`}, {`"a", [1, 2]`, `["a", 1, 2]`}, {`"a", {}`, `["a", {}]`},
+		// a trailing comma: one key is a key list of one; a list item still splices
+		{`0,`, `[0]`}, {`k1,`, `[1]`}, {`9,`, `[9]`}, {`"a",`, `["a"]`}, {`[0, 1],`, `[0, 1]`}, {`0, 1,`, `[0, 1]`},
+	}
+	values := []string{`[9, 8]`, `[9, 8, 7]`, `[9]`, `[]`, `"xy"`, `"é!"`, `bytes("xy")`, `runes("xy")`, `7..9`,
+		`[256, 1]`, `[1.5, 2]`, `5`, `undefined`, `{a: 7, b: 8}`, `dict({a: 7})`, `import("math")`}
+
+	var sb strings.Builder
+	sb.WriteString(`
+try := func(f) result { defer func(){ e := recover(); if e != undefined { result = "!" + e.kind() } }(); f(); result = "ok" }
+seq := func(mk, ks, v) {
+	x := mk()
+	before := format(x)
+	if !(type_name(v) in ["array", "string", "bytes", "runes", "range"]) { return "!invalid_unpack_type " + before }
+	if v.len() != ks.len() { return "!unpack_count " + before }
+	if ks.len() == 0 && is_immutable(x) { return "!not_assignable " + before } // no write, but the receiver is checked
+	for i, k in ks {
+		e := try(func() { x[k] = v[i] })
+		if e != "ok" { return e + " " + before }
+	}
+	return "ok " + format(x)
+}
+k0 := 0; k1 := 1
+bad := []
+cells := 0
+`)
+	// the receivers and the values are data; each key list is written out as the literal items it is
+	sb.WriteString("receivers := [")
+	for _, x := range receivers {
+		fmt.Fprintf(&sb, "func() { return %s }, ", x)
+	}
+	sb.WriteString("]\nvalues := [")
+	for _, v := range values {
+		fmt.Fprintf(&sb, "func() { return %s }, ", v)
+	}
+	sb.WriteString("]\n")
+	for _, k := range keys {
+		fmt.Fprintf(&sb, "for mk in receivers { for mv in values { x := mk(); v := mv(); r := try(func() { x[%s] = v }); want := seq(mk, %s, v); got := r + \" \" + format(x); cells += 1; if got != want { bad.push_in_place(format(mk()) + %q + format(v) + \": \" + got + \" ≠ \" + want) } } }\n",
+			k[0], k[1], " ["+k[0]+"] = ")
+	}
+	sb.WriteString("out = [cells, bad]\n")
+	want := ARR{int64(len(receivers) * len(keys) * len(values)), ARR{}}
+	for _, level := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O3()} {
+		expectRun(t, sb.String(), Opts().Skip2ndPass().Optimize(level), want)
+	}
+
+	// the cells pinned by kind
+	probe := `
+try := func(f) result { defer func(){ e := recover(); if e != undefined { result = "!" + e.kind() } }(); f(); result = "ok" }
+`
+	cases := []struct{ setup, stmt, want string }{
+		// positions, by every positional value; a list in the slot; duplicates in order, the last value wins
+		{`x := [1, 2, 3]`, `x[0, 2] = [10, 30]`, `ok [10, 2, 30]`},
+		{`x := [1, 2, 3]`, `x[[2, 0]] = "ab"`, `ok ['b', 2, 'a']`},
+		{`x := [1, 2, 3]`, `x[0..2] = 7..9`, `ok [7, 8, 3]`},
+		{`x := [1, 2, 3]`, `x[0, 0] = [1, 2]`, `ok [2, 2, 3]`},
+		{`x := [1, 2, 3]`, `x[1, 0] = x[0, 1]`, `ok [2, 1, 3]`},
+		{`x := [1, 2]`, `x[1, 0] = x`, `ok [2, 1]`}, // the value is read before anything is written
+		{`x := bytes("abc")`, `x[0, 1] = "zy"`, `ok zyc`},
+		{`x := runes("abc")`, `x[2, 0] = bytes("xy")`, `ok ybx`},
+		{`x := dict({a: 1})`, `x["a", "b"] = [5, 6]`, `ok dict({"a": 5, "b": 6})`},
+		{`x := {a: 1}`, `x["b", "a"] = "xy"`, `ok {"a": 'y', "b": 'x'}`},
+		{`x := {a: 1}`, `x.(b, a) = [2, 3]`, `ok {"a": 3, "b": 2}`},
+		{`x := {}`, `x.(a, a) = [2, 3]`, `ok {"a": 3}`},
+		// a trailing comma after one key: the multi-write with one key, on every receiver kind
+		{`x := [1, 2]`, `x[0,] = [5]`, `ok [5, 2]`},
+		{`x := [1, 2]`, `x[[1, 0],] = [7, 8]`, `ok [8, 7]`},
+		{`x := bytes("ab")`, `x[1,] = "z"`, `ok az`},
+		{`x := dict({})`, `x["a",] = [5]`, `ok dict({"a": 5})`},
+		{`x := {}`, `x["a",] = "z"`, `ok {"a": 'z'}`},
+		{`x := {}`, `x.(a,) = [1]`, `ok {"a": 1}`},
+		{`x := [1, 2]`, `x[0,] = 5`, `!invalid_unpack_type [1, 2]`},
+		{`x := [1, 2]`, `v := [5, 6]; x[0,] = v`, `!unpack_count [1, 2]`},
+		{`x := [1, 2]`, `x[9,] = [5]`, `!index_out_of_bounds [1, 2]`},
+		{`x := "abc"`, `x[0,] = "z"`, `!not_assignable abc`},
+		{`x := import("math")`, `x["pi",] = [1]`, `!not_assignable import("math")`},
+		{`x := undefined`, `x[0,] = [1]`, `!not_assignable undefined`},
+		{`x := [1]`, `x[[]] = []`, `ok [1]`},
+		// an empty key list writes nothing; a receiver that takes no write raises as a single write does
+		{`x := "abc"`, `x[[]] = ""`, `!not_assignable abc`},
+		{`x := dict({a: 1})`, `x[[]] = []`, `ok dict({"a": 1})`},
+		{`x := {a: 1}`, `x[[]] = ""`, `ok {"a": 1}`},
+		{`x := bytes("ab")`, `x[[]] = []`, `ok ab`},
+		{`x := runes("ab")`, `k := []; x[k] = ""`, `ok ab`},
+		{`x := freeze([1])`, `x[[]] = []`, `!not_assignable [1]`},
+		{`x := freeze(bytes("ab"))`, `x[[]] = []`, `!not_assignable ab`},
+		{`x := freeze(runes("ab"))`, `x[[]] = []`, `!not_assignable ab`},
+		{`x := freeze(dict({a: 1}))`, `x[[]] = []`, `!not_assignable dict({"a": 1})`},
+		{`x := freeze({a: 1})`, `x[[]] = []`, `!not_assignable {"a": 1}`},
+		{`x := 0..3`, `x[[]] = []`, `!not_assignable range(0, 3)`},
+		{`x := 0..3`, `k := 0..0; x[k] = []`, `!not_assignable range(0, 3)`},
+		{`x := import("math")`, `x[[]] = []`, `!not_assignable import("math")`},
+		{`x := undefined`, `x[[]] = []`, `!not_assignable undefined`},
+		{`x := 5`, `x[[]] = []`, `!not_assignable 5`},
+		{`x := [1]`, `x[[]] = [1]`, `!unpack_count [1]`}, // the count is checked before the receiver
+		{`x := "abc"`, `x[[]] = 5`, `!invalid_unpack_type abc`},
+		// the count is exact; no broadcast; a keyed value is not copied by name
+		{`x := [1, 2, 3]`, `v := [1]; x[0, 1] = v`, `!unpack_count [1, 2, 3]`},
+		{`x := [1, 2, 3]`, `v := [1, 2, 3]; x[0, 1] = v`, `!unpack_count [1, 2, 3]`},
+		{`x := [1, 2, 3]`, `x[0, 1] = 5`, `!invalid_unpack_type [1, 2, 3]`},
+		{`x := [1, 2, 3]`, `x[[0]] = 5`, `!invalid_unpack_type [1, 2, 3]`},
+		{`x := dict({})`, `x["a", "b"] = {a: 1, b: 2}`, `!invalid_unpack_type dict({})`},
+		{`x := dict({})`, `x["a", "b"] = dict({a: 1, b: 2})`, `!invalid_unpack_type dict({})`},
+		{`x := {}`, `x.(a, b) = undefined`, `!invalid_unpack_type {}`},
+		// all-or-nothing: a failing key or value first, in the middle or last leaves the receiver untouched
+		{`x := [1, 2, 3]`, `x[9, 0, 1] = [7, 8, 9]`, `!index_out_of_bounds [1, 2, 3]`},
+		{`x := [1, 2, 3]`, `x[0, 9, 1] = [7, 8, 9]`, `!index_out_of_bounds [1, 2, 3]`},
+		{`x := [1, 2, 3]`, `x[0, 1, 9] = [7, 8, 9]`, `!index_out_of_bounds [1, 2, 3]`},
+		{`x := [1, 2, 3]`, `x[0, "a", 1] = [7, 8, 9]`, `!invalid_index_type [1, 2, 3]`},
+		{`x := [1, 2, 3]`, `x[0, 1.5] = [7, 8]`, `!invalid_value [1, 2, 3]`},
+		{`x := [1, 2, 3]`, `x[0, [1, [2]]] = [7, 8, 9]`, `!invalid_index_type [1, 2, 3]`},
+		{`x := bytes("abc")`, `x[0, 1] = [1, 256]`, `!invalid_index_type abc`},
+		{`x := bytes("abc")`, `x[0, 1] = "aé"`, `!invalid_index_type abc`},
+		{`x := runes("abc")`, `x[0, 1] = ['z', 1.5]`, `!invalid_index_type abc`},
+		{`x := dict({a: 1})`, `x["b", 2, {}] = [7, 8, 9]`, `!invalid_index_type dict({"a": 1})`},
+		{`x := {a: 1}`, `x["b", {}] = [7, 8]`, `!invalid_index_type {"a": 1}`},
+		// the receiver: a frozen value, a string, a range, a module raise before anything is written
+		{`x := freeze([1, 2])`, `x[0, 1] = [7, 8]`, `!not_assignable [1, 2]`},
+		{`x := freeze(dict({a: 1}))`, `x["a", "b"] = [7, 8]`, `!not_assignable dict({"a": 1})`},
+		{`x := freeze({a: 1})`, `x.(a, b) = [7, 8]`, `!not_assignable {"a": 1}`},
+		{`x := "abc"`, `x[0, 1] = "xy"`, `!not_assignable abc`},
+		{`x := 0..3`, `x[0, 1] = [7, 8]`, `!not_assignable range(0, 3)`},
+		{`x := import("math")`, `x["pi", "e"] = [1, 2]`, `!not_assignable import("math")`},
+		{`x := undefined`, `x[0, 1] = [7, 8]`, `!not_assignable undefined`},
+		// the name form writes each name as x.a = v does: only a record takes it
+		{`x := dict({})`, `x.(a, b) = [7, 8]`, `!invalid_selector dict({})`},
+		{`x := [1, 2]`, `x.(a, b) = [7, 8]`, `!not_assignable [1, 2]`},
+		{`x := import("math")`, `x.(pi, e) = [1, 2]`, `!not_assignable import("math")`},
+		{`x := undefined`, `x.(a, b) = [7, 8]`, `!not_assignable undefined`},
+		// a single slot whose key is a list at run time is a multi-write; a compound or conditional write takes one key
+		{`x := [1, 2]`, `k := [1, 0]; x[k] = [7, 8]`, `ok [8, 7]`},
+		{`x := [1, 2]`, `k := 0..2; x[k] = "ab"`, `ok ['a', 'b']`},
+		{`x := [1, 2]`, `k := [1, 0]; x[k] += [7, 8]`, `!invalid_index_type [1, 2]`},
+		{`x := [1, 2]`, `k := [1, 0]; x[k] ?= [7, 8]`, `!invalid_index_type [1, 2]`},
+		{`x := dict({})`, `k := ["a"]; x[k] ?= [7]`, `!invalid_index_type dict({})`},
+		// a huge range is refused by the count, before anything proportional to it is allocated
+		{`x := [1]`, `x[0..1000000000000] = [1]`, `!unpack_count [1]`},
+		{`x := [1]`, `x[0..1000000000000, 0..1000000000000] = "a"`, `!unpack_count [1]`},
+		{`x := [1]`, `x[0..(1 << 62)] = 0..(1 << 62)`, `!invalid_value [1]`},
+	}
+	for _, level := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O3()} {
+		for _, tc := range cases {
+			t.Run(tc.stmt, func(t *testing.T) {
+				expectRun(t, probe+tc.setup+"; r := try(func() { "+tc.stmt+" }); out = r + \" \" + format(x)", Opts().Skip2ndPass().Optimize(level), tc.want)
+			})
+		}
+	}
+	expectError(t, `x := [1]; v := [1, 2, 3]; x[0, 1] = v`, nil, "unpack_count: (multi-write) expected 2 values, got array of length 3")
+	expectError(t, `x := [1]; v := [1, 2]; x[0] = v; x[[0]] = v`, nil, "unpack_count: (multi-write) expected 1 value, got array of length 2")
+	expectError(t, `x := [1]; x[0, 1] = 5`, nil, "invalid_unpack_type: (multi-write) cannot unpack int into the parts: the value must have positions")
+	expectError(t, `x := {}; x.(a, b) = {a: 1}`, nil, "invalid_unpack_type: (multi-write) cannot unpack record into the parts: the value is unpacked by position")
+	expectError(t, `x := [1]; x[0, [[0]]] = [1, 2]`, nil, "invalid_index_type: (multi-write) expected a key, got array: a list of keys cannot hold a list")
+	expectError(t, `x := [1]; x[0..(1 << 62)] = 0..(1 << 62)`, nil, "invalid_value: (multi-write) result would be 4611686018427387904 elements")
+	expectError(t, `x := [1]; x[0,] = 5`, nil, "invalid_unpack_type: (multi-write) cannot unpack int into the parts: the value must have positions")
+	expectRun(t, `x := [1]; x[0] = [5]; out = x`, nil, ARR{ARR{5}}) // without the comma: the single write
+	// a one-key key list takes '=' only, as every key list
+	for src, msg := range map[string]string{
+		`x := [1]; x[0,] += [1]`: "cannot use '+=' with the key list x[0,]: a multi-write takes '=' only",
+		`x := [1]; x[0,] ?= [1]`: "cannot use '?=' with the key list x[0,]",
+		`x := [1]; x[0,]++`:      "cannot use '++' with the key list x[0,]",
+		`x := [1]; x[?0,] = [1]`: "cannot assign to the soft slot x[?0,]",
+	} {
+		expectError(t, src, nil, "Compile Error: "+msg)
+	}
+
+	// evaluation order: as the single write x[k] = v — the value, then the receiver (once), then each item left to
+	// right; then every check, then the writes
+	order := `log := []; n := func(tag, x) { log.push_in_place(tag); return x }; h := {a: [0, 0], b: {}}; `
+	expectRun(t, order+`h[n("r", "a")][n("k", 0)] = n("v", 1); out = log`, nil, ARR{"v", "r", "k"})
+	expectRun(t, order+`h[n("r", "a")][n("k1", 0), n("k2", 1)] = n("v", [1, 2]); out = [log, h.a]`, nil, ARR{ARR{"v", "r", "k1", "k2"}, ARR{1, 2}})
+	expectRun(t, order+`h[n("r", "b")].(x, y) = n("v", [1, 2]); out = [log, h.b]`, nil, ARR{ARR{"v", "r"}, MAP{"x": 1, "y": 2}})
+	expectRun(t, probe+order+`e := try(func() { h[n("r", "a")][n("k1", 9), n("k2", 1)] = n("v", [1, 2]) }); out = [log, e, h.a]`, nil, ARR{ARR{"v", "r", "k1", "k2"}, "!index_out_of_bounds", ARR{0, 0}})
+	// every level of the optimizer gives the same result
+	for _, level := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O1(), compiler.O2(), compiler.O3()} {
+		opts := Opts().Optimize(level)
+		expectRun(t, `k := 1; a := [0, 0]; b := a; b[0, k] = [1, 2]; out = a`, opts, ARR{1, 2})
+		expectRun(t, `v := [1, 2]; a := [0, 0]; a[0, 1] = v; out = a`, opts, ARR{1, 2})
+		expectRun(t, `r := {}; n := 2; r.(x, y) = [1, n]; out = r.y`, opts, 2)
+		expectRun(t, `f := func() { a := [0, 0]; a[[1, 0]] = "xy"; return a }; out = f()`, opts, ARR{'y', 'x'})
+		expectError(t, `x := [1]; k := 9; x[0, k] = [1, 2]`, opts, "index_out_of_bounds")
+	}
+}
+
+// The compiler reports what literals prove — a count mismatch between literal shapes, an unknown name of a builtin
+// module — in the wording of the run-time error it anticipates; everything else is a run-time raise. A program that
+// would run is never refused, and every optimization level answers the same (the check reads the source as written).
+func TestLiteralChecks(t *testing.T) {
+	// the public compile path: an optimizing compile checks the source as written before it optimizes
+	run := func(src string, oc *compiler.OptimizationConfig) (string, error) {
+		s := kavun.NewScript([]byte(src))
+		s.SetOptimizationConfig(oc)
+		s.SetBindings("out")
+		s.AddCustomModule("script_mod", []byte(`export {a: 1}`)) // a module that is not builtin
+		c, err := s.Compile()
+		if err != nil {
+			return "", err
+		}
+		if err := c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)); err != nil {
+			return "", err
+		}
+		out, _ := c.MustGet("out").AsString()
+		return out, nil
+	}
+	for _, level := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O1(), compiler.O3()} {
+		for src, msg := range map[string]string{
+			// a destructuring against an array literal
+			`a, b := [1, 2, 3]`:                "(unpack) expected 2 positions, got array of length 3",
+			`a, b, c := [1, 2]`:                "(unpack) expected 3 positions, got array of length 2",
+			`a, b := []`:                       "(unpack) expected 2 positions, got array of length 0",
+			`a, ?b := [1, 2, 3]`:               "(unpack) expected 1 to 2 positions, got array of length 3",
+			`a, ?b, c := [1]`:                  "(unpack) expected 3 positions, got array of length 1",
+			`a, b, ...r := [1]`:                "(unpack) expected at least 2 positions, got array of length 1",
+			`a, ?b, ?c := [1, 2, 3, 4]`:        "(unpack) expected 1 to 3 positions, got array of length 4",
+			`a := 0; b := 0; a, b = [1, 2, 3]`: "(unpack) expected 2 positions, got array of length 3",
+			`f := func() { a, b := [1] }`:      "(unpack) expected 2 positions, got array of length 1",
+			`if false { a, b := [1] }`:         "(unpack) expected 2 positions, got array of length 1", // dead code too
+			// against a key list or a name form whose keys literals prove (each answers an array, one per key)
+			`d := {}; a, b := d["x", "y", "z"]`:   "(unpack) expected 2 positions, got array of length 3",
+			`d := {}; a, b := d["x", ?"y", "z"]`:  "(unpack) expected 2 positions, got array of length 3",
+			`d := {}; a, b, c := d.(x, y)`:        "(unpack) expected 3 positions, got array of length 2",
+			`d := {}; a, b := d["x",]`:            "(unpack) expected 2 positions, got array of length 1",
+			`d := {}; a, b := d.(x)`:              "(unpack) expected 2 positions, got array of length 1",
+			`a, b := import("math").(pi, e, phi)`: "(unpack) expected 2 positions, got array of length 3",
+			// a multi-write against an array literal
+			`x := [1]; x[0, 1] = [1]`:               "(multi-write) expected 2 values, got array of length 1",
+			`x := [1]; x[0, 1] = []`:                "(multi-write) expected 2 values, got array of length 0",
+			`x := {}; x.(a) = [1, 2]`:               "(multi-write) expected 1 value, got array of length 2",
+			`x := [1]; x[0,] = [1, 2]`:              "(multi-write) expected 1 value, got array of length 2",
+			`x := dict({}); x["a", "b", "c"] = [1]`: "(multi-write) expected 3 values, got array of length 1",
+			// a name a builtin module does not have
+			`import("math")["pi", "zz"]`:           "module 'math' has no member 'zz'",
+			`import("math")["zz"]`:                 "module 'math' has no member 'zz'",
+			`x := import("math")["zz"](1)`:         "module 'math' has no member 'zz'",
+			`if false { import("math")["zz"] }`:    "module 'math' has no member 'zz'", // dead code too
+			`import("math").(pi, zz)`:              "module 'math' has no member 'zz'",
+			`import("math")@("zz")`:                "module 'math' has no member 'zz'",
+			`import("math")@(?"cbrt", "zz", "pi")`: "module 'math' has no member 'zz'",
+			`import("math")["zz",]`:                "module 'math' has no member 'zz'",
+			`c, p := import("math")["cbrt", "zz"]`: "module 'math' has no member 'zz'",
+		} {
+			_, err := run(src, level)
+			require.Error(t, err, src)
+			require.True(t, strings.Contains(err.Error(), "Compile Error: "+msg), "%s: %s", src, err.Error())
+		}
+		// nothing literals do not prove: a non-literal key or size, a key that may be a list, a soft name, a value that
+		// is not an array literal, a subset (its count is the run time's), a module that is not builtin — all run, or
+		// raise at run time
+		for src, want := range map[string]string{
+			`v := [1, 2, 3]; a, b := v; out = 1`:                             "!unpack_count",
+			`a, b := array([1, 2, 3]); out = 1`:                              "!unpack_count",
+			`a, b := [1, 2, 3] + []; out = 1`:                                "!unpack_count",
+			`k := [0, 1]; a, b, c := [1, 2, 3][0, k]; out = [a, b, c]`:       "[1, 1, 2]",
+			`k := [0, 1]; a, b := [1, 2, 3][k,]; out = [a, b]`:               "[1, 2]",
+			`k := [0, 1]; x := [0, 0]; x[k,] = [1, 2]; out = x`:              "[1, 2]",
+			`a, ...b := [1, 2, 3]; out = b`:                                  "[2, 3]",
+			`a, ?b := [1]; out = b`:                                          "undefined",
+			`d := dict({x: 1, y: 2}); a := d@("x", "y", "x"); out = a.len()`: "2",
+			`x := [0, 0]; k := [0, 1]; x[k] = [1, 2]; out = x`:               "[1, 2]",
+			`x := [0, 0, 0]; k := [0, 1]; x[k, 2] = [1, 2, 3]; out = x`:      "[1, 2, 3]",
+			`x := [0, 0]; x[0..2] = [1, 2]; out = x`:                         "[1, 2]",
+			`x := [0, 0]; x[0, 1] = "ab"; out = x`:                           "['a', 'b']",
+			`x := [0, 0]; x[0, 1] = [1, 2] + [3]; out = x`:                   "!unpack_count",
+			`out = import("math")[?"zz", "pi"][0]`:                           "undefined",
+			`out = import("math").(?zz)[0]`:                                  "undefined",
+			`n := "zz"; out = import("math")[?n, "pi"].len()`:                "2",
+			`out = import("math")@(?"zz")`:                                   "{}",
+			`m := import("math"); out = m["pi", "zz"]`:                       "!invalid_selector",
+			`out = import("math")[?"zz"]`:                                    "undefined",
+			`n := "zz"; out = import("math")[n]`:                             "!invalid_selector",
+			`m := import("math"); out = m["zz"]`:                             "!invalid_selector",
+			`out = import("math").zz`:                                        "!invalid_selector",
+			`out = import("script_mod")["zz"]`:                               "!key_not_found",
+			`out = import("script_mod")["a", "zz"]`:                          "!key_not_found",
+			`out = format(import("math")["pi"] > 3)`:                         "true",
+		} {
+			full := "try := func(f) result { defer func(){ e := recover(); if e != undefined { result = \"!\" + e.kind() } }(); result = f() }\n" +
+				"out = format(try(func() { " + src + "; return out }))"
+			got, err := run(full, level)
+			require.NoError(t, err, src)
+			require.Equal(t, want, got, src)
+		}
+	}
+}
+
+// x ?= y assigns y when a soft read of x answers undefined (or x is a name not declared yet), evaluating y only then;
+// the target's receiver and key are evaluated once.
+func TestCondAssign(t *testing.T) {
+	for _, level := range []*compiler.OptimizationConfig{nil, compiler.O3()} {
+		opts := func() *testOpts {
+			if level == nil {
+				return Opts()
+			}
+			return Opts().Optimize(level)
+		}
+		// names: declared undefined, not declared, defined (falsy values are values)
+		expectRun(t, `x := undefined; x ?= 5; out = x`, opts(), 5)
+		expectRun(t, `x ?= 5; out = x`, opts(), 5)
+		expectRun(t, `x ?= 5; x ?= 6; out = x`, opts(), 5)
+		expectRun(t, `x := 0; x ?= 5; out = x`, opts(), 0)
+		expectRun(t, `x := ""; x ?= "a"; out = x`, opts(), "")
+		expectRun(t, `x := false; x ?= true; out = x`, opts(), false)
+		expectRun(t, `x := []; x ?= [1]; out = x`, opts(), ARR{})
+		// in a function: a new local; a captured (free) variable; a local declared undefined
+		expectRun(t, `f := func() { y ?= 3; return y }; out = f()`, opts(), 3)
+		expectRun(t, `x := undefined; f := func() { x ?= 4 }; f(); out = x`, opts(), 4)
+		expectRun(t, `x := 1; f := func() { x ?= 4 }; f(); out = x`, opts(), 1)
+		expectRun(t, `f := func() { y := undefined; y ?= 3; y ?= 9; return y }; out = f()`, opts(), 3)
+		expectRun(t, `f := func() { return func() { z ?= 2; return z }() }; out = f()`, opts(), 2)
+		// laziness: the right side runs only when the assignment happens
+		expectRun(t, `x := 1; x ?= raise("boom"); out = x`, opts(), 1)
+		expectRun(t, `x := 1; x ?= 1 / 0; out = x`, opts(), 1)
+		expectRun(t, `n := 0; g := func() { n += 1; return 9 }; x := 1; x ?= g(); out = [x, n]`, opts(), ARR{1, 0})
+		expectRun(t, `n := 0; g := func() { n += 1; return 9 }; x := undefined; x ?= g(); x ?= g(); out = [x, n]`, opts(), ARR{9, 1})
+		expectRun(t, `d := dict({k: 1}); d["k"] ?= raise("boom"); out = d["k"]`, opts(), 1)
+		// dict keys: present, absent (created), present holding undefined
+		expectRun(t, `d := dict({k: 1}); d["k"] ?= 2; out = d["k"]`, opts(), 1)
+		expectRun(t, `d := dict(); d["k"] ?= 2; out = d["k"]`, opts(), 2)
+		expectRun(t, `d := dict({k: undefined}); d["k"] ?= 2; out = d["k"]`, opts(), 2)
+		// record fields, by selector and by index
+		expectRun(t, `r := {a: 1}; r.a ?= 2; r.b ?= 3; r["c"] ?= 4; out = r`, opts(), MAP{"a": 1, "b": 3, "c": 4})
+		expectRun(t, `r := {a: {}}; r.a.b ?= 1; out = r.a.b`, opts(), 1)
+		// array elements: in range holding undefined, in range holding a value, out of range (the write raises)
+		expectRun(t, `a := [undefined, 1]; a[0] ?= 5; a[1] ?= 6; a[-1] ?= 7; out = a`, opts(), ARR{5, 1})
+		expectError(t, `a := [1, 2]; a[9] ?= 0`, opts(), "index_out_of_bounds: (index assign) 9 out of range [0, 2]")
+		expectError(t, `a := [1, 2]; a["x"] ?= 0`, opts(), "invalid_index_type")
+		// an immutable receiver raises as `=` does — when the write happens
+		expectError(t, `d := freeze(dict()); d["k"] ?= 1`, opts(), "not_assignable")
+		expectError(t, `r := freeze({}); r.k ?= 1`, opts(), "not_assignable")
+		expectRun(t, `d := freeze(dict({k: 1})); d["k"] ?= 2; out = d["k"]`, opts(), 1)
+		expectError(t, `d := dict(); d.k ?= 1`, opts(), `invalid_selector: type dict has no property k`) // as d.k = 1
+		// the receiver and the key are evaluated once
+		expectRun(t, `n := 0; ds := [dict()]; i := func() { n += 1; return 0 }; ds[i()]["k"] ?= 1; ds[i()]["k"] ?= 2; out = [n, ds[0]["k"]]`, opts(), ARR{2, 1})
+		expectRun(t, `n := 0; key := func() { n += 1; return "k" }; d := dict(); d[key()] ?= 1; d[key()] ?= 2; out = [n, d["k"]]`, opts(), ARR{2, 1})
+		expectRun(t, `n := 0; rs := [{}]; i := func() { n += 1; return 0 }; rs[i()].k ?= 1; rs[i()].k ?= 2; out = [n, rs[0].k]`, opts(), ARR{2, 1})
+		// in a loop: the first round assigns
+		expectRun(t, `d := dict(); for i in range(0, 3) { d["k"] ?= i }; out = d["k"]`, opts(), 0)
+	}
+
+	// one target, no slot mark in the target (the unpack form and the expression position are parse errors —
+	// parser tests)
+	expectError(t, `d := dict(); d[?"k"] ?= 1`, nil, "cannot assign to the soft slot")
+	expectError(t, `r := {}; r.?k ?= 1`, nil, "cannot assign to the soft slot")
+	expectError(t, `_ ?= 1`, nil, "cannot use '_' as the target of '?='")
+	expectRun(t, `len ?= 5; out = len([1, 2])`, nil, 2) // a builtin is never undefined: nothing is assigned
+	// ... whatever the right side: a function literal does not shadow the builtin either, at top level or inside a
+	// function, and the right side is never evaluated
+	expectRun(t, `format ?= func(x) { return "s" }; out = format(1)`, nil, "1")
+	expectRun(t, `f := func() { format ?= func(x) { return "s" }; return format(1) }; out = f()`, nil, "1")
+	expectRun(t, `n := 0; g := func() { n += 1; return 5 }; len ?= g(); out = n`, nil, 0)
+	expectRun(t, `f := func() { len ?= x => 0; return len([1, 2]) }; out = f()`, nil, 2)
+	// the soft-slot refusal points at the marked slot
+	expectError(t, "d := dict()\nd[ ?\"k\"] = 1", nil, "at test:2:5")
+	expectError(t, "r := {}\nr. ?k = 1", nil, "at test:2:5")
 }
 
 func TestBoolean(t *testing.T) {
@@ -1389,17 +2360,22 @@ func TestString(t *testing.T) {
 	expectRun(t, fmt.Sprintf("out = %s[:]", strStr), nil, str[:])
 	expectRun(t, fmt.Sprintf("out = %s[:]", strStr), nil, str)
 	expectRun(t, fmt.Sprintf("out = %s[%d:]", strStr, -1), nil, str[strLen-1:])
-	expectRun(t, fmt.Sprintf("out = %s[:%d]", strStr, strLen+1), nil, str)
+	expectError(t, fmt.Sprintf("out = %s[:%d]", strStr, strLen+1), nil, "index_out_of_bounds: (slice) end 7 out of range [-6, 6] for length 6")
+	expectRun(t, fmt.Sprintf("out = %s[:?%d]", strStr, strLen+1), nil, str)
 	expectRun(t, fmt.Sprintf("out = %s[%d:%d]", strStr, 2, 2), nil, "")
 	expectRun(t, fmt.Sprintf("out = %s[:%d]", strStr, -1), nil, str[:strLen-1])
 	expectRun(t, fmt.Sprintf("out = %s[%d:%d]", strStr, 0, -1), nil, str[:strLen-1])
 	expectRun(t, fmt.Sprintf("out = %s[%d:%d]", strStr, -3, -1), nil, str[strLen-3:strLen-1])
 	expectRun(t, fmt.Sprintf("out = %s[%d:%d]", strStr, 1, -1), nil, str[1:strLen-1])
-	expectRun(t, fmt.Sprintf("out = %s[%d:%d]", strStr, 2, 1), nil, "")
-	expectRun(t, fmt.Sprintf("out = %s[%d:%d]", strStr, 10, 20), nil, "")
-	expectRun(t, fmt.Sprintf("out = %s[%d:%d]", strStr, -100, 100), nil, str)
+	expectError(t, fmt.Sprintf("out = %s[%d:%d]", strStr, 2, 1), nil, "index_out_of_bounds: (slice) start 2 is after end 1")
+	expectRun(t, fmt.Sprintf("out = %s[%d:?%d]", strStr, 2, 1), nil, "")
+	expectError(t, fmt.Sprintf("out = %s[%d:%d]", strStr, 10, 20), nil, "index_out_of_bounds: (slice) start 10 out of range")
+	expectRun(t, fmt.Sprintf("out = %s[?%d:?%d]", strStr, 10, 20), nil, "")
+	expectError(t, fmt.Sprintf("out = %s[%d:%d]", strStr, -100, 100), nil, "index_out_of_bounds: (slice) start -100 out of range")
+	expectRun(t, fmt.Sprintf("out = %s[?%d:?%d]", strStr, -100, 100), nil, str)
 	expectRun(t, fmt.Sprintf("out = %s[1:5:2]", strStr), nil, "bd")
-	expectRun(t, fmt.Sprintf("out = %s[1:5:-1]", strStr), nil, "")
+	expectError(t, fmt.Sprintf("out = %s[1:5:-1]", strStr), nil, "index_out_of_bounds: (slice) start 1 is before end 5 for step -1")
+	expectRun(t, fmt.Sprintf("out = %s[1:?5:-1]", strStr), nil, "")
 	expectRun(t, fmt.Sprintf("out = %s[5:1:-1]", strStr), nil, "fedc")
 	expectRun(t, fmt.Sprintf("out = %s[0:%d:2]", strStr, strLen), nil, "ace")
 	expectRun(t, fmt.Sprintf("out = %s[::-1]", strStr), nil, "fedcba")
@@ -1712,9 +2688,11 @@ func TestRunes(t *testing.T) {
 	expectRun(t, `out = u"їЇґҐ"[:-1]`, nil, []rune("їЇґ"))
 	expectRun(t, `out = u"їЇґҐ"[1:-1]`, nil, []rune("Їґ"))
 	expectRun(t, `out = u"їЇґҐ"[-3:-1]`, nil, []rune("Їґ"))
-	expectRun(t, `out = u"їЇґҐ"[10:20]`, nil, []rune(""))
+	expectError(t, `out = u"їЇґҐ"[10:20]`, nil, "index_out_of_bounds: (slice) start 10 out of range [-4, 4] for length 4")
+	expectRun(t, `out = u"їЇґҐ"[?10:?20]`, nil, []rune(""))
 	expectRun(t, `out = u"їЇґҐ"[1:4:2]`, nil, []rune("ЇҐ"))
-	expectRun(t, `out = u"їЇґҐ"[1:4:-1]`, nil, []rune(""))
+	expectError(t, `out = u"їЇґҐ"[1:4:-1]`, nil, "index_out_of_bounds: (slice) start 1 is before end 4 for step -1")
+	expectRun(t, `out = u"їЇґҐ"[?1:4:-1]`, nil, []rune(""))
 	expectRun(t, `out = u"їЇґҐ"[3:0:-1]`, nil, []rune("ҐґЇ"))
 	expectRun(t, `out = u"їЇґҐ"[0:4:2]`, nil, []rune("їґ"))
 	expectRun(t, `out = u"їЇґҐ"[::-1]`, nil, []rune("ҐґЇї"))
@@ -1913,9 +2891,9 @@ out = [error(c).kind(), error(c).is_runtime(), error(c, true).kind(), error(c, t
 	expectError(t, `out = -error(1)`, nil, "invalid_unary_operator: - error")
 	expectError(t, `out = ^error(1)`, nil, "invalid_unary_operator: ^ error")
 
-	expectError(t, `error("error").err`, nil, "not_accessible: type error does not support indexing or field access")
-	expectError(t, `error("error").value_`, nil, "not_accessible: type error does not support indexing or field access")
-	expectError(t, `error([1,2,3])[1]`, nil, "not_accessible: type error does not support indexing or field access")
+	expectError(t, `error("error").err`, nil, `invalid_selector: type error has no property "err"`)
+	expectError(t, `error("error").value_`, nil, `invalid_selector: type error has no property "value_"`)
+	expectError(t, `error([1,2,3])[1]`, nil, "not_accessible: type error does not support indexing")
 
 	s, _ := core.NewErrorValue(core.NewStringValue("abc"), core.KindUser, errs.CategoryUser, false).AsString()
 	require.Equal(t, "abc", s)
@@ -2017,17 +2995,22 @@ func TestArray(t *testing.T) {
 
 	expectRun(t, fmt.Sprintf("out = %s[:]", arrStr), nil, arr)
 	expectRun(t, fmt.Sprintf("out = %s[%d:]", arrStr, -1), nil, ARR{6})
-	expectRun(t, fmt.Sprintf("out = %s[:%d]", arrStr, arrLen+1), nil, arr)
+	expectError(t, fmt.Sprintf("out = %s[:%d]", arrStr, arrLen+1), nil, "index_out_of_bounds: (slice) end 7 out of range [-6, 6] for length 6")
+	expectRun(t, fmt.Sprintf("out = %s[:?%d]", arrStr, arrLen+1), nil, arr)
 	expectRun(t, fmt.Sprintf("out = %s[%d:%d]", arrStr, 2, 2), nil, ARR{})
 	expectRun(t, fmt.Sprintf("out = %s[:%d]", arrStr, -1), nil, ARR{1, 2, 3, 4, 5})
 	expectRun(t, fmt.Sprintf("out = %s[%d:%d]", arrStr, 0, -1), nil, ARR{1, 2, 3, 4, 5})
 	expectRun(t, fmt.Sprintf("out = %s[%d:%d]", arrStr, 1, -1), nil, ARR{2, 3, 4, 5})
 	expectRun(t, fmt.Sprintf("out = %s[%d:%d]", arrStr, -3, -1), nil, ARR{4, 5})
-	expectRun(t, fmt.Sprintf("out = %s[%d:%d]", arrStr, 2, 1), nil, ARR{})
-	expectRun(t, fmt.Sprintf("out = %s[%d:%d]", arrStr, 10, 20), nil, ARR{})
-	expectRun(t, fmt.Sprintf("out = %s[%d:%d]", arrStr, -100, 100), nil, arr)
+	expectError(t, fmt.Sprintf("out = %s[%d:%d]", arrStr, 2, 1), nil, "index_out_of_bounds: (slice) start 2 is after end 1")
+	expectRun(t, fmt.Sprintf("out = %s[?%d:%d]", arrStr, 2, 1), nil, ARR{})
+	expectError(t, fmt.Sprintf("out = %s[%d:%d]", arrStr, 10, 20), nil, "index_out_of_bounds: (slice) start 10 out of range")
+	expectRun(t, fmt.Sprintf("out = %s[?%d:?%d]", arrStr, 10, 20), nil, ARR{})
+	expectError(t, fmt.Sprintf("out = %s[%d:%d]", arrStr, -100, 100), nil, "index_out_of_bounds: (slice) start -100 out of range")
+	expectRun(t, fmt.Sprintf("out = %s[?%d:?%d]", arrStr, -100, 100), nil, arr)
 	expectRun(t, fmt.Sprintf("out = %s[1:5:2]", arrStr), nil, ARR{2, 4})
-	expectRun(t, fmt.Sprintf("out = %s[1:5:-1]", arrStr), nil, ARR{})
+	expectError(t, fmt.Sprintf("out = %s[1:5:-1]", arrStr), nil, "index_out_of_bounds: (slice) start 1 is before end 5 for step -1")
+	expectRun(t, fmt.Sprintf("out = %s[1:?5:-1]", arrStr), nil, ARR{})
 	expectRun(t, fmt.Sprintf("out = %s[5:1:-1]", arrStr), nil, ARR{6, 5, 4, 3})
 	expectRun(t, fmt.Sprintf("out = %s[%d:%d:%d]", arrStr, 0, arrLen, 2), nil, ARR{1, 3, 5})
 	expectRun(t, fmt.Sprintf("out = %s[::-1]", arrStr), nil, ARR{6, 5, 4, 3, 2, 1})
@@ -2272,9 +3255,17 @@ out = {
 }`, nil, MAP{"one": 1, "two": 2, "three": 3})
 
 	expectRun(t, `out = {foo: 5}["foo"]`, nil, 5)
-	expectRun(t, `out = {foo: 5}["bar"]`, nil, core.Undefined)
+	expectError(t, `{foo: 5}["bar"]`, nil, `key_not_found: (key access) "bar" not found in record`)
 	expectRun(t, `key := "foo"; out = {foo: 5}[key]`, nil, 5)
-	expectRun(t, `out = {}["foo"]`, nil, core.Undefined)
+	expectError(t, `{}["foo"]`, nil, `key_not_found: (key access) "foo" not found in record`)
+	expectError(t, `{foo: 5}.bar`, nil, `key_not_found: (field access) "bar" not found in record`)
+	expectError(t, `{foo: 5}.bar.baz`, nil, `key_not_found: (field access) "bar" not found in record`)
+	expectError(t, `{foo: 5}.len`, nil, `key_not_found: (field access) "len" not found in record`) // a record has no members
+	expectError(t, `{foo: 5}[[1]]`, nil, `key_not_found: (key access) "1" not found in record`)    // a list of keys: the key 1, read as its text
+	expectError(t, `{foo: 5}[[[1]]]`, nil, "invalid_index_type")                                   // not a miss: a list cannot hold a list
+	expectError(t, `r := {foo: 5}; r["bar"] += 1`, nil, `key_not_found: (key access) "bar" not found in record`)
+	expectError(t, `r := {foo: 5}; r.bar += 1`, nil, `key_not_found: (field access) "bar" not found in record`)
+	expectRun(t, `r := {foo: 5}; r["bar"] = 1; r.baz = 2; out = r`, nil, MAP{"foo": 5, "bar": 1, "baz": 2}) // a write creates the field
 
 	expectRun(t, `
 m := {
@@ -2303,9 +3294,9 @@ out = m["foo"](2) + m["foo"](3)
 	expectRun(t, fmt.Sprintf(`out = {a: 1, b: undefined, c: "3"} == %s`, v.String()), nil, true)
 
 	expectRun(t, `out = {a: 1, b: 2}["b"]`, nil, 2)
-	expectRun(t, `out = {a: 1, b: 2}["q"]`, nil, core.Undefined)
+	expectError(t, `{a: 1, b: 2}["q"]`, nil, `key_not_found: (key access) "q" not found in record`)
 	expectRun(t, `out = {a: 1, b: 2}.b`, nil, 2)
-	expectRun(t, `out = {a: 1, b: 2}.q`, nil, core.Undefined)
+	expectError(t, `{a: 1, b: 2}.q`, nil, `key_not_found: (field access) "q" not found in record`)
 	expectRun(t, `out = "a" in {a: 1, b: 2}`, nil, true)
 	expectRun(t, `out = "q" in {a: 1, b: 2}`, nil, false)
 	expectRun(t, `out = "q" not in {a: 1, b: 2}`, nil, true)
@@ -2330,9 +3321,12 @@ func TestDict(t *testing.T) {
 	expectRun(t, `d := dict(); d[b'\xFF'] = 1; out = d.keys()[0].bytes()`, nil, []byte{0xFF})
 	expectRun(t, `d := dict(); d[b'\xFF'] = 1; out = d["\xFF"]`, nil, 1)
 
-	// a sequence-typed key raises — a transcode is not a key
-	expectError(t, `d := dict(); d[[1, 2]] = 1`, nil, "expected string, got array")
-	expectError(t, `d := dict(); d[range(1, 3)] = 1`, nil, "expected string, got range")
+	// an array or a range is never a key: a write through one is the multi-write of its keys, a read takes it as a
+	// list of keys; a compound write takes one key and raises
+	expectError(t, `d := dict(); d[[1, 2]] = 1`, nil, "invalid_unpack_type: (multi-write) cannot unpack int into the parts")
+	expectRun(t, `d := dict(); d[[1, 2]] = [5, 6]; d[range(3, 5)] = "ab"; out = d`, nil, MAP{"1": 5, "2": 6, "3": 'a', "4": 'b'})
+	expectError(t, `d := dict({"1": 1}); d[[1]] += [1]`, nil, "invalid_index_type: (key assign) expected string, got array")
+	expectRun(t, `d := dict({"1": "a", "2": "b"}); out = [d[[1, 2]], d[range(1, 3)]]`, nil, ARR{ARR{"a", "b"}, ARR{"a", "b"}})
 	expectError(t, `d := dict({a: 1}); out = [1, 2] in d`, nil, "in")
 
 	expectRun(t, fmt.Sprintf(`out = dict() == %s`, core.NewDictValue(nil, false).String()), nil, true)
@@ -2346,7 +3340,14 @@ func TestDict(t *testing.T) {
 
 	expectRun(t, `out = dict({a: 1, b: 2})["b"]`, nil, 2)
 	expectRun(t, `out = dict({a: 1, b: 2}).record().b`, nil, 2)
-	expectRun(t, `out = dict({a: 1, b: 2})["q"]`, nil, core.Undefined)
+	expectError(t, `dict({a: 1, b: 2})["q"]`, nil, "Runtime Error: key_not_found: (key access) \"q\" not found in dict\n\tat test:1:19 in test")
+	expectError(t, `dict()[1]`, nil, `key_not_found: (key access) "1" not found in dict`)         // an int key reads as its text
+	expectError(t, `dict({a: 1})[[1]]`, nil, `key_not_found: (key access) "1" not found in dict`) // a list of keys
+	expectError(t, `dict({a: 1})[[[1]]]`, nil, "invalid_index_type")                              // not a miss: a list cannot hold a list
+	expectError(t, `d := dict({a: 1}); d["b"] += 1`, nil, `key_not_found: (key access) "b" not found in dict`)
+	expectRun(t, `d := dict({a: 1}); d["a"] += 1; d["b"] = 7; out = [d["a"], d["b"]]`, nil, ARR{2, 7}) // a write creates the key
+	expectError(t, `dict({a: 1}).zz`, nil, "invalid_selector: type dict has no property zz")
+	expectError(t, `d := dict({a: 1}); d.zz.b`, nil, "invalid_selector: type dict has no property zz")
 	expectRun(t, `out = "a" in dict({a: 1, b: 2})`, nil, true)
 	expectRun(t, `out = "q" in dict({a: 1, b: 2})`, nil, false)
 	expectRun(t, `out = "q" not in dict({a: 1, b: 2})`, nil, true)
@@ -2614,7 +3615,8 @@ func TestTime(t *testing.T) {
 	t.Run("components and zones", func(t *testing.T) {
 		expectRun(t, `out = time({year: 2026, month: 3, day: 29, hour: 15, zone: "Europe/Kyiv"}).string()`, nil, "2026-03-29T15:00:00+03:00")
 		expectRun(t, `k := time({year: 2026, month: 3, day: 29, hour: 15, zone: "Europe/Kyiv"}); out = time(k.components()) == k && k.components().zone == "Europe/Kyiv"`, nil, true)
-		expectRun(t, `out = t"2026-03-29T15:00:00+03:00".components().zone`, nil, core.Undefined) // a fixed offset has no zone name
+		expectRun(t, `out = "zone" in t"2026-03-29T15:00:00+03:00".components()`, nil, false) // a fixed offset has no zone name
+		expectError(t, `t"2026-03-29T15:00:00+03:00".components().zone`, nil, `key_not_found: (field access) "zone" not found in record`)
 		expectRun(t, `out = time({year: 2026, month: 10, day: 25, hour: 3, minute: 30, zone: "Europe/Kyiv", zone_offset: 7200}).string()`, nil, "2026-10-25T03:30:00+02:00")
 		expectRun(t, `out = time({year: 2026, month: 10, day: 25, hour: 3, minute: 30, zone: "Europe/Kyiv", zone_offset: 10800}).string()`, nil, "2026-10-25T03:30:00+03:00")
 		expectRun(t, `out = time({year: 2026, hour: 1, zone_offset: 3600}).string()`, nil, "2026-01-01T01:00:00+01:00")
@@ -3854,10 +4856,13 @@ func TestBytes(t *testing.T) {
 	expectRun(t, `out = bytes("abcde")[1:-1]`, nil, []byte("bcd"))
 	expectRun(t, `out = bytes("abcde")[-2:]`, nil, []byte("de"))
 	expectRun(t, `out = bytes("abcde")[-3:-1]`, nil, []byte("cd"))
-	expectRun(t, `out = bytes("abcde")[3:1]`, nil, []byte{})
-	expectRun(t, `out = bytes("abcde")[10:20]`, nil, []byte{})
+	expectError(t, `out = bytes("abcde")[3:1]`, nil, "index_out_of_bounds: (slice) start 3 is after end 1")
+	expectRun(t, `out = bytes("abcde")[3:?1]`, nil, []byte{})
+	expectError(t, `out = bytes("abcde")[10:20]`, nil, "index_out_of_bounds: (slice) start 10 out of range [-5, 5] for length 5")
+	expectRun(t, `out = bytes("abcde")[?10:?20]`, nil, []byte{})
 	expectRun(t, `out = bytes("abcde")[1:5:2]`, nil, []byte("bd"))
-	expectRun(t, `out = bytes("abcde")[1:5:-1]`, nil, []byte(""))
+	expectError(t, `out = bytes("abcde")[1:5:-1]`, nil, "index_out_of_bounds: (slice) start 1 is before end 5 for step -1")
+	expectRun(t, `out = bytes("abcde")[1:?5:-1]`, nil, []byte(""))
 	expectRun(t, `out = bytes("abcde")[4:0:-1]`, nil, []byte("edcb"))
 	expectRun(t, `out = bytes("abcde")[0:5:2]`, nil, []byte("ace"))
 	expectRun(t, `out = bytes("abcde")[::-1]`, nil, []byte("edcba"))
@@ -4536,17 +5541,21 @@ for x in 1..5:2 { out += x }
 	expectRun(t, `range := func(a, b) { return a + b }; out = range(1, 5)`, nil, 6)
 	expectRun(t, `range := func(a, b) { return a + b }; out = (1..5) != range(1, 5)`, nil, true)
 
-	// arr[low..high] and arr[low..high:step] must behave exactly like the existing arr[low:high]/arr[low:high:step]
-	// slice syntax — same underlying *expression.Slice, only the low/high separator spelling differs.
+	// inside brackets lo..hi is the range — a list of keys, answering an array of the elements; the slice is
+	// spelled with ':' only
 	arr := `arr := [10, 20, 30, 40, 50]; `
 	expectRun(t, arr+`out = arr[1..3]`, nil, ARR{20, 30})
 	expectRun(t, arr+`out = arr[1:3]`, nil, ARR{20, 30})
-	expectRun(t, arr+`out = arr[1..4:2]`, nil, ARR{20, 40})
+	expectRun(t, arr+`out = arr[3..1]`, nil, ARR{40, 30})
 	expectRun(t, arr+`out = arr[1:4:2]`, nil, ARR{20, 40})
-
-	// omitted bounds work inside brackets exactly like the existing ':' spelling (arr[:3], arr[1:])
-	expectRun(t, arr+`out = arr[..3]`, nil, ARR{10, 20, 30})
-	expectRun(t, arr+`out = arr[1..]`, nil, ARR{20, 30, 40, 50})
+	expectRun(t, arr+`out = arr[(1..4:2)]`, nil, ARR{20, 40})
+	expectRun(t, `out = "hello"[0..2]`, nil, ARR{'h', 'e'})
+	expectRun(t, `out = "hello"[0:2]`, nil, "he")
+	for _, src := range []string{`arr[1..4:2]`, `arr[..3]`, `arr[1..]`, `arr[?1..?3]`} {
+		_, err := kavun.NewScript([]byte(arr + src)).Compile()
+		require.Error(t, err, src)
+		require.True(t, strings.Contains(err.Error(), "Parse Error: inside brackets 'lo..hi' is a range — a list of keys (x[0..2] is x[0, 1]); a slice is spelled with ':'"), "%s: %s", src, err.Error())
+	}
 
 	// a bare range literal has no receiver to default a missing bound against, unlike a bracketed slice — this is a
 	// parse error, covered in parser.TestParseRange.
@@ -4815,49 +5824,95 @@ a := {
 		f: [9, 8]
 	}
 }
-a.x.e = "bar"`, nil, "not_assignable: type undefined does not support assignment via indexing or field access")
+a.x.e = "bar"`, nil, `key_not_found: (field access) "x" not found in record`) // the walk reads a.x, strictly
 }
 
 func TestUnpack(t *testing.T) {
-	// array unpack: positional, exact-or-more length; := and =
+	// by position: the count is exact; := and =
 	expectRun(t, `a, b, c := [10, 20, 30]; out = [a, b, c]`, nil, ARR{10, 20, 30})
 	expectRun(t, `a := 0; b := 0; c := 0; a, b, c = [10, 20, 30]; out = [a, b, c]`, nil, ARR{10, 20, 30})
-	expectRun(t, `a, b := [1, 2, 3]; out = [a, b]`, nil, ARR{1, 2}) // extra elements ignored
+	expectError(t, `a, b := array([1, 2, 3])`, nil, "Runtime Error: unpack_count: (unpack) expected 2 positions, got array of length 3")
+	expectError(t, `a, b, c := array([1, 2])`, nil, "unpack_count: (unpack) expected 3 positions, got array of length 2")
+	expectError(t, `a, b := array([])`, nil, "unpack_count: (unpack) expected 2 positions, got array of length 0")
+	expectRun(t, `out = func() r { defer func() { r = recover().kind() }(); a, b := array([1, 2, 3]) }()`, nil, "unpack_count")
 
-	// array unpack: too few elements is an out-of-bounds error, same as arr[i]
-	expectError(t, `a, b, c := [1, 2]`, nil, "index_out_of_bounds")
-
-	// array unpack: '_' discards a value but still consumes/bounds-checks a position
+	// '_' is exactly one position: taken and checked, never bound
 	expectRun(t, `a, _, c := [1, 2, 3]; out = [a, c]`, nil, ARR{1, 3})
 	expectRun(t, `a, _, _, c := [1, 2, 3, 4]; out = [a, c]`, nil, ARR{1, 4})
-	expectError(t, `a, _, c := [1, 2]`, nil, "index_out_of_bounds") // '_' at position 1 is still out of range
+	expectError(t, `a, _, c := array([1, 2])`, nil, "unpack_count: (unpack) expected 3 positions, got array of length 2")
+	expectError(t, `a, _ := array([1, 2, 3])`, nil, "unpack_count") // a trailing '_' takes one position, not the rest
 
-	// dict/record unpack: keyed by LHS name, missing keys fill undefined, extra keys ignored
+	// ?name: a soft position, undefined when the value ends before it; it never excuses extra elements, and a
+	// strict target after a missing position still raises
+	expectRun(t, `a, ?b := [1]; out = [a, b]`, nil, ARR{1, core.Undefined})
+	expectRun(t, `a, ?b := [1, 2]; out = [a, b]`, nil, ARR{1, 2})
+	expectRun(t, `?a, ?b := []; out = [a, b]`, nil, ARR{core.Undefined, core.Undefined})
+	expectRun(t, `a, ?b, ?c := [1, 2]; out = [a, b, c]`, nil, ARR{1, 2, core.Undefined})
+	expectRun(t, `a, ?_, ?c := [1]; out = [a, c]`, nil, ARR{1, core.Undefined})
+	expectError(t, `a, ?b := array([1, 2, 3])`, nil, "unpack_count: (unpack) expected 1 to 2 positions, got array of length 3")
+	expectError(t, `a, ?b, c := array([1])`, nil, "unpack_count: (unpack) expected 3 positions, got array of length 1")
+	expectError(t, `a, ?b, c := array([1, 2])`, nil, "unpack_count")
+	expectRun(t, `a, ?b, c := [1, 2, 3]; out = [a, b, c]`, nil, ARR{1, 2, 3})
+
+	// ...name: all that is left, possibly empty, in the value's type; ..._ discards it
+	expectRun(t, `a, ...rest := [1, 2, 3]; out = [a, rest]`, nil, ARR{1, ARR{2, 3}})
+	expectRun(t, `a, ...rest := [1]; out = [a, rest]`, nil, ARR{1, ARR{}})
+	expectRun(t, `...rest := [1, 2]; out = rest`, nil, ARR{1, 2}) // a list of one rest target
+	expectRun(t, `a, ..._ := [1, 2, 3]; out = a`, nil, 1)
+	expectRun(t, `a, ..._ := [1]; out = a`, nil, 1)
+	expectError(t, `a, b, ...rest := array([1])`, nil, "unpack_count: (unpack) expected at least 2 positions, got array of length 1")
+	expectError(t, `a, ..._ := array([])`, nil, "unpack_count: (unpack) expected at least 1 position, got array of length 0")
+	expectRun(t, `a, ?b, ...rest := [1]; out = [a, b, rest]`, nil, ARR{1, core.Undefined, ARR{}})
+	expectRun(t, `x := [1, 2, 3]; a, ...rest := x; rest.push_in_place(9); out = [x, rest]`, nil, ARR{ARR{1, 2, 3}, ARR{2, 3, 9}}) // a new array
+
+	// a target takes no size: an expression followed by '...' is no target form, wherever the list stands; a
+	// fixed-width part is a slice
+	for _, src := range []string{`2...a, b := [1, 2, 3]`, `a, 2..._, b := [1, 2, 3, 4]`, `3...a := [1, 2, 3]`,
+		`n := 2; n...a, ...b := [1, 2, 3]`, `a, 5...?b := [1]`, `2...a, b := dict({a: 1})`, `2...a, pi := import("math")`,
+		`a := 0; b := 0; 1...a, b = [1, 2]`} {
+		_, err := kavun.NewScript([]byte(src)).Compile()
+		require.Error(t, err, src)
+		require.True(t, strings.Contains(err.Error(), "Parse Error: a destructuring target is name, _, ?name or ...name ('...' comes before the rest target's name)"), "%q: %s", src, err.Error())
+	}
+	expectRun(t, `s := "20261201"; y, m, d := s[0:4], s[4:6], s[6:8]; out = [y, m, d]`, nil, ARR{"2026", "12", "01"})
+
+	// every type with positions: a single read is v[i], a rest part v[i:] in the value's type
+	expectRun(t, `a, b := "hi"; out = [type_name(a), string(a), string(b)]`, nil, ARR{"rune", "h", "i"})
+	expectRun(t, `f, ...r := "hello"; out = [string(f), r]`, nil, ARR{"h", "ello"})
+	expectRun(t, `a, ?b, ...r := "é"; out = [string(a), b, r]`, nil, ARR{"é", core.Undefined, ""}) // symbols, not octets
+	expectError(t, `a, b := "abc"`, nil, "unpack_count: (unpack) expected 2 positions, got string of length 3")
+	expectRun(t, `a, ...r := bytes("abc"); out = [type_name(a), a, r]`, nil, ARR{"byte", byte('a'), []byte("bc")})
+	expectRun(t, `data := b"KVNx\x02..data"; magic, ver, payload := data[0:4], data[4], data[7:]; out = [magic, ver, payload]`, nil, ARR{[]byte("KVNx"), byte(2), []byte("data")})
+	expectRun(t, `a, ...r := runes("abc"); out = [type_name(a), type_name(r), string(r)]`, nil, ARR{"rune", "runes", "bc"})
+	expectRun(t, `a, ?b, ?c, ?d := u"abc"; out = [type_name(a), string(c), d]`, nil, ARR{"rune", "c", core.Undefined})
+	// a range's parts are ints, and a rest part is an array (a range has no slice)
+	expectRun(t, `lo, hi := 0..2; out = [lo, hi]`, nil, ARR{0, 1})
+	expectRun(t, `a, ...r := 0..5; out = [a, r]`, nil, ARR{0, ARR{1, 2, 3, 4}})
+	expectRun(t, `p, ...q := range(0, 10, 3); out = [p, q]`, nil, ARR{0, ARR{3, 6, 9}})
+	expectRun(t, `a, ?b, ...p := 5..1; out = [a, b, p]`, nil, ARR{5, 4, ARR{3, 2}})
+	expectError(t, `a, b := 0..3`, nil, "unpack_count: (unpack) expected 2 positions, got range of length 3")
+	expectError(t, `a, ...r := 0..10000000000000`, nil, "invalid_value: (unpack) result would be 9999999999999 elements, past the")
+
+	// by name (dict, record): each target reads the key named like it; a miss raises as the single read does,
+	// ?name answers undefined, '_' reads nothing
 	expectRun(t, `a, b := {a: 1, b: 2, c: 3}; out = [a, b]`, nil, ARR{1, 2})
-	expectRun(t, `a, b := {a: 1, c: 2}; out = [a, b]`, nil, ARR{1, core.Undefined})
+	expectError(t, `a, b := {a: 1, c: 2}`, nil, `key_not_found: (key access) "b" not found in record`)
 	expectRun(t, `a, b := dict({a: 1, b: 2, c: 3}); out = [a, b]`, nil, ARR{1, 2})
-	expectRun(t, `a, b := dict({a: 1}); out = [a, b]`, nil, ARR{1, core.Undefined})
-
-	// dict/record unpack: '_' is inert filler, no key lookup, no requirement it exists
+	expectError(t, `a, b := dict({a: 1})`, nil, `key_not_found: (key access) "b" not found in dict`)
+	expectRun(t, `name, ?email := {name: "n"}; out = [name, email]`, nil, ARR{"n", core.Undefined})
+	expectRun(t, `name, ?email := dict({name: "n", email: "e"}); out = [name, email]`, nil, ARR{"n", "e"})
 	expectRun(t, `a, _ := {a: 1}; out = a`, nil, 1)
 	expectRun(t, `a, _ := {a: 1, z: 99}; out = a`, nil, 1)
+	expectRun(t, `a, ?_ := {a: 1}; out = a`, nil, 1)
+	// ...name: the value without the named keys, same type (soft names included); ..._ does nothing
+	expectRun(t, `name, ...others := {name: 1, x: 2, y: 3}; out = [name, format(others)]`, nil, ARR{1, `{"x": 2, "y": 3}`})
+	expectRun(t, `a, ?zz, ?b, ...r := dict({a: 1, b: 2, c: 3}); out = [a, zz, b, format(r)]`, nil, ARR{1, core.Undefined, 2, `dict({"c": 3})`})
+	expectRun(t, `_, ...r := {a: 1}; out = format(r)`, nil, `{"a": 1}`)
+	expectRun(t, `a, ...r := {a: 1}; out = [a, format(r)]`, nil, ARR{1, `{}`})
+	expectRun(t, `x := freeze({a: 1, b: 2}); a, ...r := x; r.c = 3; out = [is_immutable(r), format(r)]`, nil, ARR{false, `{"b": 2, "c": 3}`})
+	expectRun(t, `a, ..._ := dict({a: 1, b: 2}); out = a`, nil, 1)
 
-	// '_' is never a real variable: repeats freely, never readable, and a plain '_ = x' is a no-op
-	expectRun(t, `_ = 1; _ := 2; out = 3`, nil, 3)
-	expectError(t, `_ = 1; out = _`, nil, "unresolved reference '_'")
-
-	// duplicate real names in one destructuring statement are a compile error
-	expectError(t, `a, c, c, b := [1, 2, 3, 4]`, nil, "'c' used more than once in destructuring assignment")
-
-	// LHS must be plain identifiers - no selectors/nested targets
-	expectError(t, `x := {a: 1}; a, x.a := [1, 2]`, nil, "destructuring target must be a plain identifier")
-
-	// arity mismatch between LHS and RHS (neither destructuring - RHS isn't a single expression - nor a valid
-	// parallel assignment, since the counts differ) is a compile error
-	expectError(t, `a, b = 1, 2, 3`, nil, "assignment mismatch: 2 name(s) on the left, 3 value(s) on the right")
-	expectError(t, `a = 1, 2`, nil, "assignment mismatch: 1 name(s) on the left, 2 value(s) on the right")
-
-	// module unpack: keyed by name, each read as m.name - functions and constants; '_' performs no lookup
+	// module: keyed by name, each read as m.name - functions and constants; '_' performs no lookup
 	expectRun(t, `cbrt, pi, e := import("math"); out = [cbrt(8.0), pi, e]`, nil, ARR{2.0, math.Pi, math.E})
 	expectRun(t, `m := import("math"); hypot, _, pi := m; out = [hypot(3, 4), pi]`, nil, ARR{5.0, math.Pi})
 	expectRun(t, `_, pi := import("math"); out = pi`, nil, math.Pi)
@@ -4867,24 +5922,96 @@ func TestUnpack(t *testing.T) {
 	expectRun(t, `f := import("math").cbrt; out = f(8.0)`, nil, 2.0)                                        // the one-name form
 	expectRun(t, `cbrt, pi := import("math"); out = [cbrt(8.0), pi]`, Opts().Optimize(compiler.O3()), ARR{2.0, math.Pi})
 	expectError(t, `cbrt, nope := import("math")`, Opts().Optimize(compiler.O3()), "module 'math' has no member 'nope'")
+	expectRun(t, `cbrt, ?nope := import("math"); out = [cbrt(8.0), nope]`, nil, ARR{2.0, core.Undefined}) // a soft name may be missing
+	expectRun(t, `m := import("math"); cbrt, ?nope := m; out = nope`, nil, core.Undefined)
+	expectRun(t, `pi, ..._ := import("math"); out = pi`, nil, math.Pi)
 	// a miss raises - on import("<builtin module>") a compile error, the names being known then
 	expectError(t, `cbrt, nope := import("math")`, nil, "Compile Error: module 'math' has no member 'nope'\n\tat test:1:7")
 	expectError(t, `_, len := import("math")`, nil, "Compile Error: module 'math' has no member 'len'")
+	expectError(t, `pi, ...r := import("math")`, nil, "Compile Error: cannot destructure module 'math' with a rest target: a module cannot be narrowed\n\tat test:1:5")
 	// ... on any other module value a raise of m.name's kind, catchable
 	expectError(t, `m := import("math"); cbrt, nope := m`, nil, "invalid_selector: module 'math' has no member 'nope'")
+	expectError(t, `m := import("math"); pi, ...r := m`, nil, "invalid_unpack_type: cannot destructure module 'math' with a rest target: a module cannot be narrowed")
 	expectRun(t, `m := import("math"); out = func() r { defer func() { r = recover().kind() }(); a, nope := m }()`, nil, "invalid_selector")
 	expectRun(t, `m := import("math"); out = func() r { defer func() { r = recover().kind() }(); r = m.nope }()`, nil, "invalid_selector")
-	// a script module answers what it exports - a dict unpacks as a dict (a missing key is undefined)
-	expectRun(t, `a, b := import("mod"); out = [a, b]`, Opts().Module("mod", `export {a: 1}`), ARR{1, core.Undefined})
+	// a script module answers what it exports - a record unpacks as a record (a missing key raises)
+	expectRun(t, `a, b := import("mod"); out = [a, b]`, Opts().Module("mod", `export {a: 1, b: 2}`), ARR{1, 2})
+	expectError(t, `a, b := import("mod")`, Opts().Module("mod", `export {a: 1}`), `key_not_found: (key access) "b" not found in immutable-record`)
+	expectRun(t, `a, ...r := import("mod"); out = [a, format(r)]`, Opts().Module("mod", `export {a: 1, b: 2}`), ARR{1, `{"b": 2}`})
+	expectRun(t, `a, ...r := import("mod"); out = r`, Opts().Module("mod", `export [1, 2]`), ARR{2})
 	expectError(t, `a, b := import("mod")`, Opts().Module("mod", `export 5`), "cannot destructure value of type int")
 
-	// non-collection RHS is a runtime error
-	expectError(t, `a, b := 5`, nil, "invalid_unpack_type: cannot destructure value of type int, expected array, dict, record, or module")
-	expectError(t, `a, b := "hi"`, nil, "cannot destructure value of type string")
+	// a value with neither positions nor names raises
+	expectError(t, `a, b := 5`, nil, "invalid_unpack_type: cannot destructure value of type int, expected a value with positions (array, string, bytes, runes, range) or names (dict, record, module)")
+	expectError(t, `a, b := undefined`, nil, "invalid_unpack_type: cannot destructure value of type undefined")
+	expectError(t, `?a, ?b := undefined`, nil, "invalid_unpack_type") // a soft target is a soft part, not a soft value
+	expectError(t, `a, b := func() {}`, nil, "invalid_unpack_type: cannot destructure value of type <compiled-function:")
+	expectError(t, `a, b := error("e")`, nil, "cannot destructure value of type error")
+
+	// all-or-nothing: every check runs before any part is read, and nothing is bound unless every part is
+	try := "try := func(f) result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }\n"
+	expectRun(t, try+`a := 1; b := 2; e := try(func() { a, b = array([9, 8, 7]) }); out = [a, b, e.kind()]`, nil, ARR{1, 2, "unpack_count"})
+	expectRun(t, try+`a := 1; b := 2; e := try(func() { a, b = {a: 9} }); out = [a, b, e.kind()]`, nil, ARR{1, 2, "key_not_found"})
+	expectRun(t, try+`a := 1; b := 2; e := try(func() { a, ?b, c = array([9]) }); out = [a, b, e.kind()]`, nil, ARR{1, 2, "unpack_count"})
+	expectRun(t, try+`pi := 1; r := 2; m := import("math"); e := try(func() { pi, ...r = m }); out = [pi, r, e.kind()]`, nil, ARR{1, 2, "invalid_unpack_type"})
+
+	// evaluation order: the value, then the checks, then the bindings
+	order := `log := []; v := func() { log.push_in_place("v"); return [1, 2, 3] }`
+	expectRun(t, order+`; a, b, c := v(); out = [log, a, b, c]`, nil, ARR{ARR{"v"}, 1, 2, 3})
+	expectRun(t, try+order+`; e := try(func() { a, b := v() }); out = [log, e.kind()]`, nil, ARR{ARR{"v"}, "unpack_count"})
+	expectRun(t, try+order+`; e := try(func() { a, b := undefined.x }); out = [log, e.kind()]`, nil, ARR{ARR{}, "invalid_selector"})
+	// the value sees the names as they were before the statement: a target of := is declared after it
+	expectRun(t, `n := [1, 2, 3]; out = func() { n, ...r := n; return [n, r] }()`, nil, ARR{1, ARR{2, 3}})
+	expectRun(t, `a := [1, 2]; b := 0; a, ...b = a; out = [a, b]`, nil, ARR{1, ARR{2}}) // the value is read before any store
+
+	// '_' is never a real variable: repeats freely, never readable, and a plain '_ = x' is a no-op
+	expectRun(t, `_ = 1; _ := 2; out = 3`, nil, 3)
+	expectError(t, `_ = 1; out = _`, nil, "unresolved reference '_'")
+	expectRun(t, `_, _, ..._ := [1, 2, 3]; out = 1`, nil, 1)
+	expectError(t, `_, ...?_ := [1]; out = _`, nil, "a rest target is never soft")
+
+	// the target list is checked by the compiler
+	expectError(t, `a, c, c, b := [1, 2, 3, 4]`, nil, "'c' used more than once in destructuring assignment")
+	expectError(t, `a, _, a := [1, 2, 3]`, nil, "'a' used more than once in destructuring assignment")
+	expectError(t, `a, ...a := [1, 2, 3]`, nil, "'a' used more than once in destructuring assignment")
+	expectError(t, `a, ?a := [1]`, nil, "'a' used more than once in destructuring assignment")
+	expectError(t, `...r, a := [1, 2]`, nil, "Compile Error: '...r' must be the last target: a rest takes all that is left")
+	expectError(t, `a, ...r, ..._ := [1, 2]`, nil, "'...r' must be the last target")
+	expectError(t, `a, ...?r := [1, 2]`, nil, "Compile Error: a rest target is never soft: '...r' binds what is left, possibly nothing; drop the '?'")
+	expectError(t, `?a := [1]`, nil, "Compile Error: cannot assign to ?a: '?' marks a soft target of a destructuring list (a, ?b := v); a single target is never soft")
+	expectError(t, `a := 1; ?a = 2`, nil, "a single target is never soft")
+	expectError(t, `x := {a: 1}; a, x.a := [1, 2]`, nil, "destructuring target must be a plain identifier")
+	expectError(t, `x := [1]; x[0], ...b := [1, 2]`, nil, "destructuring target must be a plain identifier")
+	expectError(t, `a, ?b := 1, 2`, nil, "assignment target must be a plain identifier")
+	expectError(t, `...r := 1, 2`, nil, "assignment mismatch: 1 name(s) on the left, 2 value(s) on the right")
+	expectError(t, `func(x) { ...x := [1] }`, nil, "'x' redeclared in this block")
+
+	// arity mismatch between LHS and RHS (neither destructuring - RHS isn't a single expression - nor a valid
+	// parallel assignment, since the counts differ) is a compile error
+	expectError(t, `a, b = 1, 2, 3`, nil, "assignment mismatch: 2 name(s) on the left, 3 value(s) on the right")
+	expectError(t, `a = 1, 2`, nil, "assignment mismatch: 1 name(s) on the left, 2 value(s) on the right")
 
 	// works for locals/closures too, not just globals
 	expectRun(t, `out = func() { a, b := [1, 2]; return a + b }()`, nil, 3)
 	expectRun(t, `f1 := func() { a, b := [10, 20]; return func() { return a + b } }; out = f1()()`, nil, 30)
+	expectRun(t, `out = func() { a, ?b, c, ...d := [1, 2, 3, 4, 5]; return [a, b, c, d] }()`, nil, ARR{1, 2, 3, ARR{4, 5}})
+	expectRun(t, `r := []; f := func() { x, ...r = "abc" }; f(); out = r`, nil, "bc") // a free variable
+	expectRun(t, `out = func(s) { a, ?b, ?c := s; return func() { return [a, b, c] } }([1, 2])()`, nil, ARR{1, 2, core.Undefined})
+
+	// every level of the optimizer gives the same result: a binding made by a soft or rest target is a definition
+	for _, level := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O1(), compiler.O2(), compiler.O3()} {
+		opts := func() *testOpts { return Opts().Optimize(level) }
+		expectRun(t, `n := [1, 2, 3]; a, ...b := n; out = [a, b]`, opts(), ARR{1, ARR{2, 3}})
+		expectRun(t, `n := "x" + "y"; m := n; a, ?b, ?c := m; out = [a, b, c]`, opts(), ARR{'x', 'y', core.Undefined})
+		expectRun(t, `x := 5; a, ?x = [1]; out = x`, opts(), core.Undefined)
+		expectRun(t, `x := 5; ...x = [1]; out = x`, opts(), ARR{1})
+		expectRun(t, `x := 5; ...x = "a"; out = x`, opts(), "a")
+		expectRun(t, `r := 7; a, ...r = [1]; out = r`, opts(), ARR{})
+		expectRun(t, `a, ...b := [1, 2]; c := b; out = c`, opts(), ARR{2})
+		expectRun(t, `a, ?unused := [1]; out = a`, opts(), 1)
+		expectError(t, `a, b := array([1, 2, 3])`, opts(), "unpack_count")
+		expectError(t, `n := [1]; a, b := n`, opts(), "unpack_count")
+	}
 
 	// regression: the pre-existing "_ = expr()" discard idiom must keep evaluating its RHS for side effects
 	expectRun(t, `out = 0; f := func() { out = 1; return 2 }; _ = f(); `, nil, 1)
@@ -5099,6 +6226,22 @@ func TestFormatting(t *testing.T) {
 	expectRun(t, `a = true; b = false; out = f"{a ? (b ? 1 : 2) : 3}"`, nil, "2")
 	expectRun(t, `a = true; b = false; out = f"{a ? (b ? 1 : 2) : 3:>5d}"`, nil, "    2")
 	expectRun(t, `a = false; b = true; out = f"{a ? 1 : b ? 2 : 3 :>5d}"`, nil, "    2")
+
+	// a soft selector's '?' is not a ternary: the spec after it still splits off; soft slice bounds likewise
+	expectRun(t, `r := {a: 7}; out = f"{r.?a:>4}"`, nil, "   7")
+	expectRun(t, `r := {a: 7}; out = f"{r.?zz:>10}"`, nil, " undefined")
+	expectRun(t, `r := {a: 7}; out = f"{r . ? a:>4}"`, nil, "   7")
+	expectRun(t, `r1 := {a: 7}; out = f"{r1.?a:>4}"`, nil, "   7")
+	expectRun(t, `r := {a: {b: 2}}; out = f"{r.?a.?b:>3}"`, nil, "  2")
+	expectRun(t, `r := {a: 7}; c := true; out = f"{c ? r.?a : 0:>4}"`, nil, "   7")
+	expectRun(t, `r := {a: 7}; out = f"{r.?a > 1. ? 1 : 2}"`, nil, "1")
+	expectRun(t, `a := [7]; out = f"{a[?0]:>4}"`, nil, "   7")
+	expectRun(t, `r := {a: 7}; out = f"{(r.?a):>4}"`, nil, "   7")
+	expectRun(t, `c := true; out = f"{c ? 1 : 2}"`, nil, "1")
+	expectRun(t, `c := false; out = f"{c ? 1 : 2:>4}"`, nil, "   2")
+	expectRun(t, `x := 5; out = f"{x:?=4}"`, nil, "???5")
+	expectRun(t, `a := [1, 2, 3]; out = f"{a[?1:?9]}"`, nil, "[2, 3]")
+	expectRun(t, `a := [1, 2, 3]; out = f"{a[1:?9]:>8}"`, nil, "  [2, 3]")
 
 	// Strings inside expressions containing `{`, `}`, `:`
 	expectRun(t, `s = "{not}"; out = f"prefix {s} suffix"`, nil, "prefix {not} suffix")
@@ -6774,7 +7917,7 @@ func TestMemberFunctionRosterCompletions(t *testing.T) {
 	expectRun(t, `out = "bca".min()`, nil, 'a')
 	expectRun(t, `out = "bca".max()`, nil, 'c')
 	expectRun(t, `out = "abcd".slice(1, 3)`, nil, "bc")
-	expectRun(t, `out = "abcd".slice(1, 99)`, nil, "bcd") // slice clamps
+	expectError(t, `out = "abcd".slice(1, 99)`, nil, "index_out_of_bounds: (slice) end 99 out of range") // slice is strict, as "abcd"[1:99] is
 	expectRun(t, `out = "abcde".chunk(2)`, nil, ARR{"ab", "cd", "e"})
 	expectRun(t, `out = "abcd".splice(1, 2, "xy")`, nil, "axyd")
 	expectRun(t, `out = "abc".reduce("", func(acc, c) { return c.string() + acc })`, nil, "cba")
@@ -6790,7 +7933,9 @@ func TestMemberFunctionRosterCompletions(t *testing.T) {
 	expectRun(t, `out = range(0, 5).unique() == range(0, 5)`, nil, true)
 	expectRun(t, `out = range(0, 10).slice(2, 5) == range(2, 5)`, nil, true)
 	expectRun(t, `out = range(0, 10, 3).slice(1, 3) == range(3, 9, 3)`, nil, true)
-	expectRun(t, `out = range(0, 10).slice(8, 99) == range(8, 10)`, nil, true)     // clamps
+	expectError(t, `range(0, 10).slice(8, 99)`, nil, "index_out_of_bounds: (slice) end 99 out of range [-10, 10] for length 10") // strict, as every slice
+	expectError(t, `range(0, 10).slice(5, 2)`, nil, "index_out_of_bounds: (slice) start 5 is after end 2")
+	expectRun(t, `out = range(0, 10).slice(-2) == range(8, 10)`, nil, true)
 	expectRun(t, `out = range(10, 0, 3).slice(1, 3) == range(7, 1, 3)`, nil, true) // direction kept
 	expectRun(t, `c := range(0, 5).chunk(2); out = [c.len(), c[0] == range(0, 2), c[2] == range(4, 5)]`, nil,
 		ARR{3, true, true})
@@ -6941,7 +8086,7 @@ func TestImmutable(t *testing.T) {
 	expectRun(t, `out = freeze_shallow({a:1,b:2}).b`, nil, 2)
 	expectRun(t, `out = freeze_shallow({a:1,b:2})["b"]`, nil, 2)
 	expectRun(t, `a := freeze_shallow({a:1,b:2}); a = 5; out = 5`, nil, 5)
-	expectRun(t, `a := freeze_shallow({a:1,b:2}); out = a.c`, nil, core.Undefined)
+	expectError(t, `a := freeze_shallow({a:1,b:2}); out = a.c`, nil, `key_not_found: (field access) "c" not found in immutable-record`)
 
 	expectRun(t, `a := freeze_shallow({b: 5, c: "foo"}); out = a.b`, nil, 5)
 	expectError(t, `a := freeze_shallow({b: 5, c: "foo"}); a.b = 10`, nil, "not_assignable: type immutable-record does not support assignment via indexing or field access")
@@ -7902,7 +9047,7 @@ func TestIncDec(t *testing.T) {
 
 	expectError(t, `a++`, nil, "unresolved reference") // not declared
 	expectError(t, `a--`, nil, "unresolved reference") // not declared
-	expectError(t, `4++`, nil, "unresolved reference")
+	expectError(t, `4++`, nil, "cannot assign to 4: the target must be a variable, or an index or a selector rooted at one")
 }
 
 func TestLogical(t *testing.T) {
@@ -8185,7 +9330,7 @@ out = x
 func TestSelector(t *testing.T) {
 	expectRun(t, `a := {k1: 5, k2: "foo"}; out = a.k1`, nil, 5)
 	expectRun(t, `a := {k1: 5, k2: "foo"}; out = a.k2`, nil, "foo")
-	expectRun(t, `a := {k1: 5, k2: "foo"}; out = a.k3`, nil, core.Undefined)
+	expectError(t, `a := {k1: 5, k2: "foo"}; out = a.k3`, nil, `key_not_found: (field access) "k3" not found in record`)
 
 	expectRun(t, `
 a := {
@@ -8197,7 +9342,7 @@ a := {
 }
 out = a.b.c`, nil, 4)
 
-	expectRun(t, `
+	expectError(t, `
 a := {
 	b: {
 		c: 4,
@@ -8205,9 +9350,9 @@ a := {
 	},
 	c: "foo bar"
 }
-b := a.x.c`, nil, core.Undefined)
+b := a.x.c`, nil, `key_not_found: (field access) "x" not found in record`)
 
-	expectRun(t, `
+	expectError(t, `
 a := {
 	b: {
 		c: 4,
@@ -8215,7 +9360,7 @@ a := {
 	},
 	c: "foo bar"
 }
-b := a.x.y`, nil, core.Undefined)
+b := a.b.y`, nil, `key_not_found: (field access) "y" not found in record`)
 
 	expectRun(t, `a := {b: 1, c: "foo"}; a.b = 2; out = a.b`, nil, 2)
 	expectRun(t, `a := {b: 1, c: "foo"}; a.c = 2; out = a.c`, nil, 2) // type not checked on sub-field
@@ -8257,10 +9402,10 @@ func() {
 }()
 `, nil, 9)
 
-	expectError(t, `a := {b: {c: 1}}; a.d.c = 2`, nil, "not_assignable: type undefined does not support assignment via indexing or field access")
+	expectError(t, `a := {b: {c: 1}}; a.d.c = 2`, nil, `key_not_found: (field access) "d" not found in record`)
 	expectError(t, `a := [1, 2, 3]; a.b = 2`, nil, "not_assignable: type array does not support assignment via indexing or field access")
 	expectError(t, `a := "foo"; a.b = 2`, nil, "not_assignable: type string does not support assignment via indexing or field access")
-	expectError(t, `func() { a := {b: {c: 1}}; a.d.c = 2 }()`, nil, "not_assignable: type undefined does not support assignment via indexing or field access")
+	expectError(t, `func() { a := {b: {c: 1}}; a.d.c = 2 }()`, nil, `key_not_found: (field access) "d" not found in record`)
 	expectError(t, `func() { a := [1, 2, 3]; a.b = 2 }()`, nil, "not_assignable: type array does not support assignment via indexing or field access")
 	expectError(t, `func() { a := "foo"; a.b = 2 }()`, nil, "not_assignable: type string does not support assignment via indexing or field access")
 }
@@ -8471,10 +9616,139 @@ func TestSpread(t *testing.T) {
 	expectError(t, `[].append(1...)`, nil, "Runtime Error: invalid_argument_type: (...) argument spread expects type array, got int")
 }
 
+// A slice is strict on every slicing type: a bound out of range, or bounds against the step's direction, raise
+// index_out_of_bounds; a '?' on a bound makes it soft (clamped, and reversed bounds answer the empty slice); equal
+// bounds are the empty slice; the step takes no '?' and zero raises; the slice member is the strict slice.
+func TestSliceBounds(t *testing.T) {
+	for _, x := range []string{`"abcd"`, `u"abcd"`, `bytes("abcd")`, `['a', 'b', 'c', 'd']`, `runes("abcd")`, `b"abcd"`} {
+		ok := func(slice, want string) {
+			t.Helper()
+			expectRun(t, `x := `+x+`; out = string(x`+slice+`)`, nil, want)
+		}
+		raises := func(slice, msg string) {
+			t.Helper()
+			expectError(t, `x := `+x+`; out = x`+slice, nil, msg)
+		}
+		// strict, in range: today's meaning of every in-range slice
+		ok(`[1:3]`, "bc")
+		ok(`[:]`, "abcd")
+		ok(`[0:4]`, "abcd")
+		ok(`[4:]`, "")
+		ok(`[-4:]`, "abcd")
+		ok(`[-1:]`, "d")
+		ok(`[:-1]`, "abc")
+		ok(`[-3:-1]`, "bc")
+		ok(`[1..3]`, "bc")
+		ok(`[1:1]`, "")
+		ok(`[4:4]`, "")
+		ok(`[3:-1]`, "") // equal after counting from the end
+		ok(`[::2]`, "ac")
+		ok(`[::-1]`, "dcba")
+		ok(`[2:0:-1]`, "cb")
+		ok(`[2::-1]`, "cba")
+		ok(`[:1:-1]`, "dc")
+		ok(`[4::-1]`, "dcba") // 4 is a position; a negative step starts at the last element
+		ok(`[-4:4:2]`, "ac")
+		ok(`[1:3:undefined]`, "bc")
+		// strict, out of range: raises, naming the bound and the length
+		raises(`[1:5]`, "Runtime Error: index_out_of_bounds: (slice) end 5 out of range [-4, 4] for length 4")
+		raises(`[5:]`, "index_out_of_bounds: (slice) start 5 out of range [-4, 4] for length 4")
+		raises(`[-5:2]`, "index_out_of_bounds: (slice) start -5 out of range")
+		raises(`[:-5]`, "index_out_of_bounds: (slice) end -5 out of range")
+		raises(`[0:9:2]`, "index_out_of_bounds: (slice) end 9 out of range")
+		raises(`[9::-1]`, "index_out_of_bounds: (slice) start 9 out of range")
+		// strict, against the direction: raises
+		raises(`[3:1]`, "index_out_of_bounds: (slice) start 3 is after end 1\n") // no step written: no step named
+		raises(`[-1:1]`, "index_out_of_bounds: (slice) start -1 is after end 1\n")
+		raises(`[3:1:2]`, "index_out_of_bounds: (slice) start 3 is after end 1 for step 2")
+		raises(`[3:1:1]`, "index_out_of_bounds: (slice) start 3 is after end 1 for step 1")
+		raises(`[0:2:-1]`, "index_out_of_bounds: (slice) start 0 is before end 2 for step -1")
+		// the direction compares the two written positions before any clamping: end == len is past the last
+		// element, which a negative step starting inside never reaches
+		raises(`[2:4:-1]`, "index_out_of_bounds: (slice) start 2 is before end 4 for step -1")
+		raises(`[-1:4:-1]`, "index_out_of_bounds: (slice) start -1 is before end 4 for step -1")
+		raises(`[3:4:-1]`, "index_out_of_bounds: (slice) start 3 is before end 4 for step -1")
+		ok(`[2:?4:-1]`, "")
+		// an omitted bound never conflicts with the written one
+		ok(`[:4:-1]`, "")
+		ok(`[:0:-1]`, "dcb")
+		ok(`[4:]`, "")
+		ok(`[:0]`, "")
+		ok(`[0::-1]`, "a")
+		// a step of any size: past the length it selects the start alone
+		ok(`[2::9223372036854775807]`, "c")
+		ok(`[::9223372036854775807]`, "a")
+		ok(`[1:3:9223372036854775807]`, "b")
+		ok(`[2::-9223372036854775807]`, "c")
+		ok(`[::-9223372036854775807]`, "d")
+		ok(`[3:0:-9223372036854775807]`, "d")
+		ok(`[?-9:?99:9223372036854775807]`, "a")
+		ok(`[4::9223372036854775807]`, "")
+		ok(`[::-9223372036854775807-1]`, "d")
+		ok(`[-1:?-9223372036854775807-1:-9223372036854775807-1]`, "d")
+		// soft: clamps at both ends, per bound
+		ok(`[1:?99]`, "bcd")
+		ok(`[:?2]`, "ab")
+		ok(`[:?9]`, "abcd")
+		ok(`[?-9:2]`, "ab")
+		ok(`[?-9:?9]`, "abcd")
+		ok(`[?9:]`, "")
+		ok(`[?1:3]`, "bc") // a soft bound in range is the strict one
+		raises(`[?-9:9]`, "index_out_of_bounds: (slice) end 9 out of range")
+		ok(`[?9::-1]`, "dcba")
+		ok(`[2:?-9:-1]`, "cba") // clamped past position 0: reaches it
+		ok(`[?0:?99:2]`, "ac")
+		// soft, against the direction: the empty slice
+		ok(`[3:?1]`, "")
+		ok(`[?3:1]`, "")
+		ok(`[?9:?-9]`, "")
+		ok(`[0:?2:-1]`, "")
+		ok(`[?3:1:2]`, "")
+		// step
+		raises(`[::0]`, "not_sliceable: step cannot be zero")
+		raises(`[?0:?1:0]`, "step cannot be zero")
+		// the member is the strict slice
+		ok(`.slice(1, 3)`, "bc")
+		ok(`.slice(-2)`, "cd")
+		raises(`.slice(1, 5)`, "index_out_of_bounds: (slice) end 5 out of range [-4, 4] for length 4")
+		raises(`.slice(3, 1)`, "index_out_of_bounds: (slice) start 3 is after end 1\n")
+		raises(`.slice(-5)`, "index_out_of_bounds: (slice) start -5 out of range")
+		// computed bounds
+		expectRun(t, `x := `+x+`; i := 2; n := 9; out = string(x[i:?i + n])`, nil, "cd")
+		expectRun(t, `x := `+x+`; f := func(i, j) { return x[i + 1:?j] }; out = [string(f(0, 3)), string(f(3, 1))]`, nil, ARR{"bc", ""})
+		// placeholders keep the soft bounds
+		expectRun(t, `x := `+x+`; f := _[?_:_]; out = string(f(x, -9, 2))`, nil, "ab")
+		expectRun(t, `x := `+x+`; f := x[1:?_]; out = string(f(99))`, nil, "bcd")
+		expectError(t, `x := `+x+`; f := x[1:_]; f(99)`, nil, "index_out_of_bounds")
+	}
+	// the optimizer folds a constant slice only when it succeeds: a strict slice that raises still raises at run
+	// time, at every level
+	for _, level := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O1(), compiler.O3()} {
+		expectError(t, `out = [1, 2, 3][1:9]`, Opts().Optimize(level), "Runtime Error: index_out_of_bounds: (slice) end 9 out of range")
+		expectError(t, `out = "abc"[2:1]`, Opts().Optimize(level), "Runtime Error: index_out_of_bounds: (slice) start 2 is after end 1")
+		expectRun(t, `out = [1, 2, 3][1:?9]`, Opts().Optimize(level), ARR{2, 3})
+		expectRun(t, `out = "abc"[2:?1]`, Opts().Optimize(level), "")
+		expectRun(t, `out = undefined[?0:9]`, Opts().Optimize(level), core.Undefined)
+	}
+	// a slice is a read only: there is no slice write, with or without '?'
+	expectError(t, `a := [1, 2, 3]; a[0:1] = [9]`, nil, "Compile Error: cannot assign to a[0:1]: the target must be a variable, or an index or a selector rooted at one")
+	expectError(t, `a := [1, 2, 3]; a[?0:1] = [9]`, nil, "cannot assign to a[?0:1]")
+	expectError(t, `a := [1, 2, 3]; a[0:1] += [9]`, nil, "cannot assign to a[0:1]")
+	expectError(t, `a := [1, 2, 3]; a[0:?1] ?= [9]`, nil, "cannot assign to a[0:?1]: the target must be a variable")
+	expectError(t, `a := [[1]]; a[0:1][0] = 2`, nil, "cannot assign to a[0:1][0]")
+}
+
 func TestSliceIndex(t *testing.T) {
-	// slicing is chaining-shaped, so it propagates like undefined[0]
-	expectRun(t, `out = undefined[:1]`, nil, core.Undefined)
-	expectRun(t, `out = undefined[1:2]`, nil, core.Undefined)
+	// undefined has no parts: a strict slice of it raises, as undefined[0] does; a soft bound answers undefined
+	expectError(t, `out = undefined[:1]`, nil, "Runtime Error: key_not_found: (slice) [:1] not found in undefined")
+	expectError(t, `out = undefined[1:2]`, nil, "key_not_found: (slice) [1:2] not found in undefined")
+	expectError(t, `out = undefined[:]`, nil, "key_not_found: (slice) [:] not found in undefined")
+	expectError(t, `out = undefined[::2]`, nil, "key_not_found: (slice) [::2] not found in undefined")
+	expectRun(t, `out = undefined[?1:2]`, nil, core.Undefined)
+	expectRun(t, `out = undefined[:?1]`, nil, core.Undefined)
+	expectRun(t, `out = undefined[?0:?9:2]`, nil, core.Undefined)
+	expectRun(t, `r := {}; out = r.?a[?1:]`, nil, core.Undefined)
+	expectError(t, `r := {}; out = r.?a[1:]`, nil, "key_not_found: (slice) [1:] not found in undefined")
 	expectError(t, `123[-1:2]`, nil, "Runtime Error: not_sliceable: type int does not support slicing")
 	expectError(t, `{}[:]`, nil, "Runtime Error: not_sliceable: type record does not support slicing")
 	expectError(t, `a := 123[-1:2] ; a += 1`, nil, "Runtime Error: not_sliceable: type int does not support slicing")
@@ -9530,7 +10804,7 @@ b := a(5)`,
 	expectError(t, `a := 5
 b := {}
 b.x.y = 10`,
-		nil, "Runtime Error: not_assignable: type undefined does not support assignment via indexing or field access\n\tat test:3:5 in test")
+		nil, "Runtime Error: key_not_found: (field access) \"x\" not found in record\n\tat test:3:3 in test")
 
 	expectError(t, `
 a := func() {
@@ -10404,8 +11678,9 @@ func TestRuntimeError_TypedForHost(t *testing.T) {
 		re := run(t, `raise({code: 42})`)
 		require.Equal(t, core.KindUser, re.Kind)
 		require.False(t, re.Fatal)
-		v, err := re.Payload.AccessIndex(core.NewStringValue("code"))
+		v, found, err := re.Payload.AccessIndex(core.NewStringValue("code"))
 		require.NoError(t, err)
+		require.True(t, found)
 		require.Equal(t, core.IntValue(42), v)
 	})
 
@@ -10597,7 +11872,10 @@ func TestErrorKindSeverityAndCategory(t *testing.T) {
 		errs.NewDivisionByZeroError(),
 		errs.NewInvalidArgumentTypeError("f", "first", "int", "string"),
 		errs.NewIndexOutOfBoundsError("f", 5, 2),
+		errs.NewKeyNotFoundError("key access", `"k"`, "dict"),
 		errs.NewInvalidUnpackTypeError("int"),
+		errs.NewInvalidUnpackTargetError("detail"),
+		errs.NewUnpackCountError("2 positions", "array of length 3"),
 		errs.NewWrongNumArgumentsError("f", "1 argument", "2 arguments"),
 		errs.NewNotAccessibleError("int"),
 		errs.NewNotAssignableError("int"),
@@ -10742,8 +12020,9 @@ func TestRequire_PayloadReachesHostTyped(t *testing.T) {
 	require.Equal(t, errs.CategoryRequirement.String(), re.Category.String())
 	require.False(t, re.Fatal)
 
-	field, err := re.Payload.AccessIndex(core.NewStringValue("field"))
+	field, found, err := re.Payload.AccessIndex(core.NewStringValue("field"))
 	require.NoError(t, err)
+	require.True(t, found)
 	require.Equal(t, core.NewStringValue("amount"), field)
 }
 
@@ -13248,10 +14527,19 @@ norm = func(v) {
 		`X.dedup()`, `X.unique()`, `X.reverse()`, `X.sort()`,
 		`X.first()`, `X.last()`, `X.min()`, `X.max()`, `X.len()`, `X.is_empty()`,
 		`X.chunk(4)`, `X.chunk(0)`, `X.slice(1, 3)`, `X.slice(-2)`, `X[1:4]`, `X[::2]`, `X[1]`, `X[9]`,
+		`X.slice(1, 99)`, `X.slice(4, 2)`, `X.slice(-9)`, `X[1:99]`, `X[1:?99]`, `X[?-99:2]`, `X[4:2]`, `X[4:?2]`,
+		`X[::-1]`, `X[4:1:-1]`, `X[1:4:-1]`, `X[1:?4:-1]`, `X[?99::-2]`, `X[:?-99:-1]`, `X[3:3]`,
 		`X.splice(1, 2, 'q')`, `X.splice(1, 2)`, `X.splice(9)`,
 		`X.insert(1, 'q')`, `X.insert(9, 'q')`, `X.push('q')`, `X.push_first('q', 'r')`, `X.prepend('q')`, `X.append('q')`,
 		`X.repeat(2)`, `X.map(func(e) { return e })`, `X.reduce(0, func(acc, e) { return acc + 1 })`,
 		`X.for_each(func(e) { return e }) == X`,
+		`X.get(1)`, `X.get(9)`, `X.get(9, 'q')`, `X.get([0, 9], 0)`, `X.get(0..2).map(int)`, `X.get("x")`,
+		`X.pick([4, 0])`, `X.pick(1)`, `X.pick([0, 9], 'q')`, `X.pick([0, 9])`, `X.pick(0..3)`,
+		`X@(4, 0, 0)`, `X@(0, ?9)`, `X@(1..3)`, `X@(0, 9)`,
+		`X.cut(2, 1)`, `X.cut()`, `X.cut(6)`, `X.cut(0, [1, 1], 0..2)`, `X.cut(1.0, "2")`, `X.cut([])`,
+		`X.cut(7)`, `X.cut(4, 3)`, `X.cut(-1)`, `X.cut([1, [1]])`, `X.cut(1.5)`, `X.cut(0..1000000000000)`,
+		`X.cut_exact(2, 4)`, `X.cut_exact([2, 2], 2)`, `X.cut_exact(2, 2)`, `X.cut_exact(2, 5)`, `X.cut_exact()`,
+		`X.cut_exact(-1)`, `X.cut_exact(0..1000000000000)`,
 	}
 	for _, c := range calls {
 		check(all, `out = norm(try(func() { return `+c+` }))`)
@@ -13269,6 +14557,8 @@ norm = func(v) {
 		`X.index(func(e) { return e.int() == 0xDCFF })`,
 		`X.any(func(e) { return e.int() == 0xFFFD })`,
 		`X.count(func(e) { return e.int() == 0xDCFF })`,
+		`X.cut(1, 1).map(func(p) { return p.reduce([], func(acc, e) { return acc + [e.int()] }) })`,
+		`X.cut_exact(2, 1).map(func(p) { return p.len() })`,
 	}
 	for _, c := range escapedCalls {
 		check(escaped, `out = norm(try(func() { return `+c+` }))`)
@@ -13635,12 +14925,18 @@ func TestModuleValue(t *testing.T) {
 		expectRun(t, `math := import("math"); out = math.acos(1.0) + math.hypot(3, 4)`, Opts().Optimize(o), 5.0)
 	}
 
-	// a miss raises, as a selector and as a call; nothing is assignable; members are dot access only
+	// a miss raises, as a selector and as a call; nothing is assignable
 	expectError(t, `math := import("math"); out = math.pii`, nil, "invalid_selector: module 'math' has no member 'pii'")
 	expectError(t, `math := import("math"); out = math.pii()`, nil, "invalid_method: module 'math' has no member 'pii'")
 	expectError(t, `math := import("math"); math.pi = 1`, nil, "not_assignable: module 'math' is read-only: cannot assign member 'pi'")
 	expectError(t, `math := import("math"); math["pi"] = 1`, nil, "not_assignable: module 'math' is read-only: cannot assign member 'pi'")
-	expectError(t, `math := import("math"); out = math["pi"]`, nil, "not_accessible")
+	// a string index reads the member, as the selector does
+	expectRun(t, `math := import("math"); out = math["pi"] == math.pi`, nil, true)
+	expectRun(t, `math := import("math"); out = math["cbrt"](8)`, nil, 2.0)
+	expectRun(t, `math := import("math"); out = math[?"pii"]`, nil, core.Undefined)
+	expectError(t, `math := import("math"); out = math["pii"]`, nil, "invalid_selector: module 'math' has no member 'pii'")
+	expectError(t, `math := import("math"); out = math[1]`, nil, "invalid_index_type: (key access) expected string, got int")
+	expectError(t, `math := import("math"); out = math[?1]`, nil, "invalid_index_type")
 
 	// len, in and for-in see the members, sorted by name
 	expectRun(t, `math := import("math"); out = [len(math), "pi" in math, "nope" in math]`, nil, ARR{61, true, false})

@@ -34,10 +34,14 @@ grant](../../embedding.md#the-module-grant).
 | `==` / `!=` | the same module (for a builtin module: the same import) | `import("math") == import("math")` → `true` |
 | `in` | a member name | `"pi" in math` → `true`; `1 in math` → `false` |
 | `!` | truthiness — a module is always truthy | `!math` → `false` |
+| `m[k]` | the member named `k`, as `m.k` reads it; `k` a string | `math["pi"]` → `3.141592653589793` |
+| `m[?k]` | the soft read: a name the module lacks answers `undefined` | `math[?"zz"]` → `undefined` |
+| `m[k1, k2]`, `m[k,]`, `m.(a, b)` | an array of the members (a key list, the name form — also for one key or name) | `math["cbrt", "pi"]` → `[math.cbrt, math.pi]` |
+| `m@(k1, k2)` | a new **record** of the named members (the subset access; a module holds no subset of its own) | `math@("cbrt", "pi")` → `{cbrt: math.cbrt, pi: math.pi}` |
+| `m[k] = v`, `m[k1, k2] = v`, `m.k = v` | **not defined** — a module is read-only: each raises `not_assignable` | `math["pi"] = 1` |
 | everything else | raises `invalid_binary_operator` / `invalid_unary_operator` | `math + 1`, `math < math`, `-math` |
 
-A module is not indexable (`math["pi"]` raises `not_accessible` — members are dot access only), not sliceable and
-not callable.
+A module is not sliceable and not callable. Its index takes a member name: `math["pi"]` is `math.pi` (below).
 
 ## Functions and constants
 
@@ -59,6 +63,33 @@ math.pii()     // Error: invalid_method: module 'math' has no member 'pii'
 math.pi = 1    // Error: not_assignable: module 'math' is read-only: cannot assign member 'pi'
 ```
 
+The soft selector `m.?name` reads a member that may be absent: a missing name answers `undefined` instead of
+raising, so a script can probe for an optional member:
+
+```go
+math := import("math")
+math.?pi          // => 3.141592653589793
+math.?pii         // => undefined
+math.?pii()       // Error: not_callable
+```
+
+The index reads a member by a name computed at run time: `m["name"]` is `m.name`, with the same miss
+(`invalid_selector`, or `undefined` for `m[?"name"]`); a key that is not a string raises `invalid_index_type`. A key
+list `m["a", "b"]` and the name form `m.(a, b)` read several members into an array, which unpacks — the way to
+import names under names of one's own ([language § Key lists](../../language.md#key-lists-xk1-k2)):
+
+```go
+math := import("math")
+math["pi"] == math.pi       // => true
+math[?"pii"]                // => undefined
+math["pii"]                 // Error: invalid_selector: module 'math' has no member 'pii'
+math[1]                     // Error: invalid_index_type
+root, tau := math["cbrt", "pi"]
+root(27)                    // => 3.0
+root2, ?nope := import("math").(cbrt, ?nope)
+nope                        // => undefined
+```
+
 ## Size and iteration
 
 `len(m)` counts its functions and constants; `for k, v in m` visits them sorted by name, with functions as
@@ -70,6 +101,20 @@ len(h)                                  // => 2
 names := []
 for k, _ in h { names.push_in_place(k) }
 names                                   // => ["decode", "encode"]
+```
+
+## Destructuring
+
+A module destructures by name: each target reads the member named like it, as `m.name` does, and `?name` binds
+`undefined` for a member the module lacks. A module cannot be narrowed, so a named `...rest` raises. When the
+value is written `import("<builtin module>")`, the compiler checks the names (see [language.md § Destructuring assignment](../../language.md#destructuring-assignment)):
+
+```go
+cbrt, pi, ?nope := import("math")
+cbrt(27)                        // => 3.0
+nope                            // => undefined
+m := import("math")
+pi2, ...rest := m               // Error: invalid_unpack_type
 ```
 
 ## Members

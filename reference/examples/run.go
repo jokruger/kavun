@@ -14,6 +14,7 @@ import (
 
 	"github.com/jokruger/kavun"
 	"github.com/jokruger/kavun/ast"
+	"github.com/jokruger/kavun/ast/expression"
 	"github.com/jokruger/kavun/ast/statement"
 	"github.com/jokruger/kavun/core"
 	"github.com/jokruger/kavun/core/token/tokens"
@@ -392,6 +393,9 @@ func resultTarget(code string) (lhs string, isExpr bool, err error) {
 	case *statement.Assign:
 		var targets []string
 		for _, e := range s.LHS {
+			if t, ok := e.(*expression.UnpackTarget); ok {
+				e = t.Name // ?b, ...b: the bound name is checked
+			}
 			targets = append(targets, e.String())
 		}
 		if len(targets) == 1 {

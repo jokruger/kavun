@@ -14,7 +14,7 @@ const (
 	AndJump                    = 5  // Logical AND: if the top is falsy keep it and jump, else pop it; Op3 = target ip
 	OrJump                     = 6  // Logical OR: if the top is truthy keep it and jump, else pop it; Op3 = target ip
 	Pop                        = 7  // Pop and discard the top of the stack; no operands
-	Unpack                     = 8  // Destructure RHS into N values; Op1 = N (count of LHS positions), Op3 = static name-list index
+	Unpack                     = 8  // Destructure a value (stack: value) into one part per named target, the first on top; Op1 = named targets, Op3 = static Unpacks index
 	Immutable                  = 9  // Make the top of the stack immutable; Op1 = 1 deep (export), 0 shallow
 	UnaryNeg                   = 10 // Unary negation (-x); no operands
 	UnaryNot                   = 11 // Logical not (!x); no operands
@@ -22,17 +22,17 @@ const (
 	Equal                      = 13 // Equality (x == y); no operands
 	NotEqual                   = 14 // Inequality (x != y); no operands
 	Contains                   = 15 // Membership (x in y); no operands
-	Slice                      = 16 // Slice read x[lo:hi]; no operands
-	SliceStep                  = 17 // Slice read with step x[lo:hi:step]; no operands
+	Slice                      = 16 // Slice read x[lo:hi] (stack: recv, lo, hi); Op1 = soft bounds (bytecode.SliceSoftLow, SliceSoftHigh)
+	SliceStep                  = 17 // Slice read with step x[lo:hi:step] (stack: recv, lo, hi, step); Op1 = soft bounds (bytecode.SliceSoftLow, SliceSoftHigh)
 	IterInit                   = 18 // Replace the top of the stack with an iterator over it; no operands
 	IterNext                   = 19 // Advance the iterator on top, replace it with whether there is an element; no operands
 	IterKey                    = 20 // Replace the iterator on top with its current key; no operands
 	IterValue                  = 21 // Replace the iterator on top with its current value; no operands
 	IterElem                   = 22 // Replace the iterator on top with its current element — the single-variable for-in binding; no operands
-	AccessIndex                = 23 // Index read x[k] (stack: recv, key); no operands
-	AccessProperty             = 24 // Property read x.name; Op2 = member ID, Op3 = static name index
-	AssignIndex                = 25 // Index write x[k] = value (stack: value, recv, key); no operands
-	AssignProperty             = 26 // Property write x.name = value (stack: value, recv); Op2 = member ID, Op3 = static name index
+	AccessIndex                = 23 // Index read x[k] (stack: recv, key); Op1 = read flags (bytecode.ReadSoft, ReadKeep)
+	AccessProperty             = 24 // Property read x.name; Op1 = read flags (bytecode.ReadSoft, ReadKeep), Op2 = member ID, Op3 = static name index
+	AssignIndex                = 25 // Index write x[k] = value (stack: value, recv, key; recv, key, value with Op1 = bytecode.WriteValueOnTop); a list key is the multi-write x[ks] = value unless Op1 has bytecode.WriteValueOnTop or WriteOneKey
+	AssignProperty             = 26 // Property write x.name = value (stack: value, recv; recv, value with Op1 = bytecode.WriteValueOnTop); Op2 = member ID, Op3 = static name index
 	BinaryOp                   = 27 // Binary operator; Op1 = token
 	CallFunction               = 28 // Call a function f(args); Op2 = num args, Op1 = is spread (0 or 1)
 	CallMember                 = 29 // Call member function x.name(args); Op1 = num args (≤ 255), Op2 = member ID, Op3 = static name index
@@ -70,5 +70,10 @@ const (
 	LoadStaticCompiledFunction = 61 // Push a static compiled function; Op3 = static compiled function index
 	LoadStaticPrimitive        = 62 // Push a static primitive; Op3 = static primitive index
 	LoadStaticUUID             = 63 // Push a static uuid; Op3 = static uuid index
-	// 64...255 are reserved for future use; adding one bumps the core bytecode version (minor), renumbering it (major)
+	JumpDefined                = 64 // Pop the top; if it is not undefined, pop Op1 more and jump; Op3 = target ip
+	AccessIndexN               = 65 // Multi-read x[k1, …, kN] into an array (stack: recv, item1 … itemN); Op1 = N, Op3 = soft mask (bit i: item i), or with Op2 = bytecode.KeyMaskStatic the static Bytes index of the mask; Op2 = bytecode.KeyGather: the subset access x@(k1, …, kN) in the receiver's type
+	AccessPropertyN            = 66 // Name form x.(a, ?b) into an array (stack: recv); Op3 = static Unpacks index of the names (Name, Soft)
+	AssignIndexN               = 67 // Multi-write x[k1, …, kN] = value (stack: value, recv, item1 … itemN); Op1 = N
+	AssignPropertyN            = 68 // Multi-write by name x.(a, b) = value (stack: value, recv); Op3 = static Unpacks index of the names
+	// 69...255 are reserved for future use; adding one bumps the core bytecode version (minor), renumbering it (major)
 )

@@ -115,18 +115,45 @@ escape rune (U+DC80–U+DCFF). Encoding is total: anything text-ish becomes `run
 
 All positions are symbol positions, each an int position read as an int parameter reads it (`int`, `byte`, whole
 `float`/`decimal`, int text; a fractional number raises `invalid_value`, another type `invalid_index_type`).
-Negative indices count from the end; slices clamp; three-part slices take a step:
+Negative indices count from the end; three-part slices take a step. A slice is strict: a bound outside
+`-len … len`, or bounds against the step's direction, raise `index_out_of_bounds`; a `?` on a bound makes it soft
+— clamped, and reversed bounds answer the empty slice:
 
 ```go
 u"abc"[-1]          // => 'c'
+u"abc"[?3]          // => undefined — the soft read answers a miss with undefined
 u"abc"["1"]         // => 'b'
 u"abc"[1.5]         // Error: invalid_value
 u"abcdef"[1:5:2]    // => u"bd"
 u"abc"[::-1]        // => u"cba"
+u"abc"[1:9]         // Error: index_out_of_bounds
+u"abc"[1:?9]        // => u"bc"
+u"abc"[2:?1]        // => u""
+```
+
+A key list `s[i, j, …]` answers an **array** of the runes at the keys, each read as `s[i]`; an `array` or a
+`range` key is a list of positions (`s[0..2]` is `s[0, 1]`, the slice is `s[0:2]`), and `?` marks a key soft, or
+every key of a list. See [language § Key lists](../../language.md#key-lists-xk1-k2):
+
+```go
+u"abc"[2, 0]        // => ['c', 'a']
+u"abc"[0..2]        // => ['a', 'b']
+u"abc"[?[1, 9]]     // => ['b', undefined]
+u"abc"[0, 9]        // Error: index_out_of_bounds
 ```
 
 Element writes (`s[i] = 'x'`) mutate the shared body and are visible through every alias; on a frozen or
-literal value they raise.
+literal value they raise. A multi-write `s[i, j] = v` writes the positions of `v` (exactly one per key), each a
+rune, every key and value checked before the first write
+([language § Multi-write](../../language.md#multi-write-xk1-k2--v)):
+
+```go
+s = runes("abc")
+s[2, 0] = "xz"
+s                       // => u"zbx"
+s[0..2] = u"é!"
+s                       // => u"é!x"
+```
 
 ## Operators
 
@@ -137,6 +164,14 @@ literal value they raise.
 | `*` | `repeat(n)`: the right operand is a **count**, not content — the count is read exactly as `repeat` reads it (an `int`, a `byte`, a whole `float`/`decimal`, int text; a fractional or negative count raises `invalid_value`), any other operand type, or text that does not read as an int, raises `invalid_binary_operator`. No reflected direction — `n * u` raises |
 | `==` `!=` `<` `<=` `>` `>=` | content-based, symbol by symbol — compares across `string`/`runes`/`bytes` by text content |
 | `in` | membership: `x in r` uses `contains`' value readings (element or run); raises on an unacceptable operand — never a silent `false` |
+| `r[i]` | the symbol at position `i`, as a `rune` (an int position, negative counting from the end); a position outside raises `index_out_of_bounds`; [`get`](#get) is its member twin |
+| `r[?i]` | the soft read: a position outside answers `undefined`. See [language § Soft reads](../../language.md#soft-reads-xk-and-xname) |
+| `r[i, j, …]`, `r[i,]` | the key list (one key and a comma: a key list of one): an **array** of the symbols, each read as `r[i]`; an `array` or a `range` key is a list of positions; `r.get([i, j])` is its member twin. See [language § Key lists](../../language.md#key-lists-xk1-k2) |
+| `r@(i, j, …)` | the subset access: new **runes** of the symbols at the keys, in key order — the key list of `r[…]`, a soft miss left out; [`pick`](#pick) is its member twin. See [language § Subset access](../../language.md#subset-access-xk1-k2) |
+| `r[i:j]` | new **runes** from `i` up to `j`, as [`slice`](#slice) reads them; a bound outside `-len … len` raises `index_out_of_bounds`. See [language § Slices](../../language.md#slices) |
+| `r[?i:?j]` | the slice with soft bounds: a `?` bound out of range is clamped, and reversed bounds answer an empty value |
+| `r[i] = x` | replaces the symbol at `i`, a position that must exist (`index_out_of_bounds`); `x` must read as one symbol (`invalid_index_type`); a frozen value raises `not_assignable` |
+| `r[i, j, …] = x` | the multi-write: `x` must have positions, one per key, each written as `r[i] = x` writes it, all or nothing. See [language § Multi-write](../../language.md#multi-write-xk1-k2--v) |
 
 Operand acceptance — every accepted operand is text content, decoded into symbols:
 
@@ -292,6 +327,16 @@ u"abc".index(func(c, ...rest) { return c == 'b' })    // => 1 — accepts one: t
 u"abcd".keep("bd".contains)                           // => u"bd"
 ```
 
+## Destructuring
+
+Runes destructure by position: a plain target binds a `rune`, a rest target runes (see [language.md § Destructuring assignment](../../language.md#destructuring-assignment)):
+
+```go
+a, ...rest := u"abc"
+a                               // => 'a'
+rest                            // => u"bc"
+```
+
 ## Members
 
 - [`all(...x) -> bool`](#all)
@@ -308,6 +353,8 @@ u"abcd".keep("bd".contains)                           // => u"bd"
 - [`contains(...x) -> bool`](#contains)
 - [`copy() -> runes`](#copy)
 - [`count(...x) -> int`](#count)
+- [`cut(...widths) -> array`](#cut)
+- [`cut_exact(...widths) -> array`](#cut_exact)
 - [`date([default]) -> date`](#date)
 - [`decimal([default]) -> decimal`](#decimal)
 - [`dedup() -> runes`](#dedup)
@@ -318,6 +365,7 @@ u"abcd".keep("bd".contains)                           // => u"bd"
 - [`for_each(fn) -> runes`](#for_each)
 - [`format([spec]) -> string`](#format)
 - [`freeze() -> runes`](#freeze)
+- [`get(key[, default]) -> value`](#get)
 - [`has_prefix(x, ...more) -> bool`](#has_prefix)
 - [`has_suffix(x, ...more) -> bool`](#has_suffix)
 - [`index([x[, default]]) -> int`](#index)
@@ -346,6 +394,7 @@ u"abcd".keep("bd".contains)                           // => u"bd"
 - [`parse_time(layout[, default]) -> time`](#parse_time)
 - [`partition(...seps) -> array`](#partition)
 - [`pascal_case() -> runes`](#pascal_case)
+- [`pick(keys[, default]) -> runes`](#pick)
 - [`prepend(...xs) -> runes`](#prepend)
 - [`prepend_in_place(...xs) -> runes`](#prepend_in_place)
 - [`push(...items) -> runes`](#push)
@@ -538,6 +587,43 @@ u"banana".count("an")                           // => 2 — non-overlapping
 u"banana".count('a', 'b')                       // => 4 — set
 ```
 
+<a id="cut"></a>
+### `cut(...widths) -> array`
+
+Cut into pieces of the given widths, then what remains: `k` widths answer `k + 1` `runes`.
+
+Each width is a count of symbols, an int; an array or a range argument is a list of widths and contributes its
+elements (a list inside a list raises `invalid_argument_type`). The pieces are taken in order, and the last one
+holds what remains after the last width — possibly empty — so the result always has one piece more than there are
+widths and nothing is dropped; `r.cut()` answers `[r.slice()]`. A width of `0` is an empty piece, a width of `1` a
+one-symbol `runes`. A negative width raises `invalid_value`, and a width past what remains raises
+`index_out_of_bounds`, as a strict [`slice`](#slice) bound does: nothing is clamped. Each piece is what the strict
+slice of its span answers — a new, mutable copy of its symbols.
+
+`cut` keeps what remains as the last piece; [`cut_exact`](#cut_exact) answers only the sized pieces and requires
+the widths to cover the value exactly. Both pair with an ordinary
+[destructuring](../../language.md#destructuring-assignment) of the result.
+
+```go
+u"2026-12".cut(4, 1)             // => [u"2026", u"-", u"12"]
+u"héllo".cut(2)                  // => [u"hé", u"llo"]
+u"ab".cut(3)                     // Error: index_out_of_bounds
+```
+
+<a id="cut_exact"></a>
+### `cut_exact(...widths) -> array`
+
+Cut into exactly the pieces of the given widths, which must cover the value: `k` widths answer `k` `runes`.
+
+The widths are read as [`cut`](#cut) reads them, and each piece is the same new, mutable copy. Nothing may be left
+over: when the widths cover fewer symbols than the value holds, `cut_exact` raises `invalid_value` (naming the
+covered and the actual length), and a width past the end raises `index_out_of_bounds`.
+
+```go
+u"20261201".cut_exact(4, 2, 2)   // => [u"2026", u"12", u"01"]
+u"abc".cut_exact(1, 1)           // Error: invalid_value
+```
+
 <a id="date"></a>
 ### `date([default]) -> date`
 
@@ -618,6 +704,24 @@ u"hi".format("v")   // => "u\"hi\""
 Answer a deep-immutable *copy*; the source and its aliases are untouched.
 
 The copy's type name is `immutable-runes`.
+
+<a id="get"></a>
+### `get(key[, default]) -> value`
+
+Read one symbol, or several, as the index reads them — with a default at a miss instead of raising.
+
+`x.get(k)` is `x[k]`, and `x.get(ks)` with a list of indexes (an `array` or a `range`) is the key list `x[ks]`, an
+array of the symbols. Without a default a miss raises exactly what the index raises; with one, a miss answers the
+default as-is — at each miss of a list. An index of the wrong type is no miss and raises either way. The member twin
+of the index, see [Key lists](../../language.md#key-lists-xk1-k2).
+
+```go
+r := u"hello"
+r.get(1)               // => 'e'
+r.get(9, '?')          // => '?'
+r.get([0, 9], '?')     // => ['h', '?']
+r.get(9)               // Error: index_out_of_bounds
+```
 
 <a id="has_prefix"></a>
 ### `has_prefix(x, ...more) -> bool`
@@ -861,6 +965,30 @@ u"key=value=x".partition("=")   // => [u"key", u"=", u"value=x"]
 
 Render the text as a `PascalCase` identifier; see [`snake_case`](#snake_case).
 
+<a id="pick"></a>
+### `pick(keys[, default]) -> runes`
+
+Narrow the runes to the symbols at the keys — a new runes — with a default filling each miss instead of raising.
+
+`x.pick(ks)` is the subset access `x@(ks)`: `ks` an index, or a list of indexes (an `array` or a `range`), each read
+as the index reads it, and the symbols come in key order, a repeated index repeated. Without a default a miss raises
+exactly what the index raises; with one, the default fills each miss — it must be exactly one symbol, a rune or text
+of one symbol (another type raises `invalid_argument_type`, an empty or a longer text `invalid_value`), where the
+syntax form's soft key `x@(?k)` leaves the miss out. The result is new and mutable. See
+[Subset access](../../language.md#subset-access-xk1-k2).
+
+```go
+r := u"hello"
+r.pick([4, 0])         // => u"oh"
+r.pick(1)              // => u"e"
+r.pick([0, 9], '?')    // => u"h?"
+r@(0, ?9)              // => u"h" — the syntax form drops a soft miss
+r.pick([0, 9])         // Error: index_out_of_bounds
+r.pick([0, 9], "?")    // => u"h?"
+r.pick([0, 9], 1)      // Error: invalid_argument_type
+r.pick([0, 9], "ab")   // Error: invalid_value
+```
+
 <a id="prepend"></a>
 ### `prepend(...xs) -> runes`
 
@@ -1030,14 +1158,16 @@ conversion is total.
 <a id="slice"></a>
 ### `slice([start[, end]]) -> runes`
 
-Answer a copy of the elements from `start` to `end`; bounds **clamp** (contrast `splice`, which raises), negative indices count from the end.
+Answer a copy of the elements from `start` to `end`; negative indices count from the end, and a bound out of range raises.
 
-`slice(i, j)` **clamps** — reading past the end is harmless.
+Equivalent to `r[start:end]`, and as strict: a bound outside `-len … len`, or a `start` after `end`, raises
+`index_out_of_bounds`. The soft bounds of the slice syntax clamp instead (`r[1:?99]`).
 
 ```go
 u"abcdef".slice(1, 3)           // => u"bc"
-u"abc".slice(1, 99)             // => u"bc" — clamps
 u"abcdef".slice(-3, -1)         // => u"de"
+u"abc".slice(1, 99)             // Error: index_out_of_bounds
+u"abc"[1:?99]                   // => u"bc" — a soft bound clamps
 ```
 
 <a id="slice_view"></a>

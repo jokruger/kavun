@@ -18,103 +18,93 @@ func NormalizeIndex(index int64, length int64) (int64, bool) {
 	return index, true
 }
 
-// NormalizeSliceBounds normalizes slice bounds (negative values count from the end, missing start defaults to 0,
-// missing end defaults to length) and clamps them to [0, length]. If start > end after normalization, start is set to
-// end.
-func NormalizeSliceBounds(start int64, hasStart bool, end int64, hasEnd bool, length int64) (int64, int64) {
-	if !hasStart {
-		start = 0
-	} else if start < 0 {
-		start += length
+// ResolveSlice resolves the bounds of a slice x[start:end:step] against the length: the one place the slice rule
+// lives. step 0 stands for x[start:end], no step written (read as step 1). It answers the first position and the
+// exclusive stop — for a negative step the stop may be -1, past position 0. name is the operation, for the error.
+//
+// A given bound counts from the end when negative. A STRICT bound must be a position of the sequence, -length …
+// length; outside that it raises. A SOFT bound (x[?lo:?hi]) is clamped to the nearest valid position instead. An
+// omitted bound is the natural edge for the step's direction and never conflicts with the other one. Two written
+// bounds against the step's direction (start after end for a positive step, before it for a negative one, compared
+// as written positions before any clamping) raise when both are strict; when either is soft the slice is empty.
+// Equal bounds are the empty slice. Every error is built by NewSliceBoundError.
+func ResolveSlice(name string, start int64, hasStart, softStart bool, end int64, hasEnd, softEnd bool, step, length int64) (int64, int64, error) {
+	if hasStart && !softStart && !isSlicePosition(start, length) {
+		return 0, 0, errs.NewSliceBoundError(name, fmt.Sprintf("start %d out of range [%d, %d] for length %d", start, -length, length, length))
 	}
-
-	if !hasEnd {
-		end = length
-	} else if end < 0 {
-		end += length
+	if hasEnd && !softEnd && !isSlicePosition(end, length) {
+		return 0, 0, errs.NewSliceBoundError(name, fmt.Sprintf("end %d out of range [%d, %d] for length %d", end, -length, length, length))
 	}
-
-	if start < 0 {
-		start = 0
-	} else if start > length {
-		start = length
+	stepWritten := step != 0
+	if !stepWritten {
+		step = 1
 	}
-
-	if end < 0 {
-		end = 0
-	} else if end > length {
-		end = length
+	if hasStart && hasEnd {
+		ns, ne := writtenPosition(start, length), writtenPosition(end, length)
+		if (step > 0 && ns > ne) || (step < 0 && ns < ne) {
+			if softStart || softEnd {
+				lo, _ := normalizeSliceBounds(start, true, end, true, step, length)
+				return lo, lo, nil
+			}
+			order := "after"
+			if step < 0 {
+				order = "before"
+			}
+			detail := fmt.Sprintf("start %d is %s end %d", start, order, end)
+			if stepWritten {
+				detail += fmt.Sprintf(" for step %d", step)
+			}
+			return 0, 0, errs.NewSliceBoundError(name, detail)
+		}
 	}
-
-	if start > end {
-		start = end
+	lo, hi := normalizeSliceBounds(start, hasStart, end, hasEnd, step, length)
+	if (step > 0 && lo > hi) || (step < 0 && lo < hi) {
+		return hi, hi, nil // clamping is monotone, so this never happens; kept so a stop never passes the start
 	}
+	return lo, hi, nil
+}
 
+// writtenPosition answers a written slice bound as a position: a negative bound counts from the end. It does not
+// clamp, so bounds keep their written order (the direction check compares them before any clamping).
+func writtenPosition(b, length int64) int64 {
+	if b < 0 {
+		return b + length
+	}
+	return b
+}
+
+// isSlicePosition reports whether a written slice bound is a position of a sequence of the given length: 0 … length,
+// or -length … -1 counting from the end.
+func isSlicePosition(bound, length int64) bool {
+	return bound >= -length && bound <= length
+}
+
+// normalizeSliceBounds answers the effective start and exclusive stop of a slice, every bound clamped. Negative
+// bounds count from the end. For step > 0 a missing start is 0 and a missing end the length, both clamped into
+// [0, length]; for step < 0 a missing start is the last position and a missing end -1 (past position 0), both
+// clamped into [-1, length-1].
+func normalizeSliceBounds(si int64, hasStart bool, ei int64, hasEnd bool, step int64, length int64) (int64, int64) {
+	lowest, highest := int64(0), length
+	start, end := int64(0), length
+	if step < 0 {
+		lowest, highest = -1, length-1
+		start, end = length-1, -1
+	}
+	if hasStart {
+		start = clampSliceBound(si, length, lowest, highest)
+	}
+	if hasEnd {
+		end = clampSliceBound(ei, length, lowest, highest)
+	}
 	return start, end
 }
 
-// NormalizeSliceBoundsStep returns the effective start and end for a step-based slice.
-// Caller must ensure step != 0. For step > 0 the iteration is start..end (exclusive).
-// For step < 0 the iteration is start..end (exclusive, with end possibly -1 to include index 0).
-func NormalizeSliceBoundsStep(si int64, hasStart bool, ei int64, hasEnd bool, step int64, length int64) (int64, int64) {
-	var start, end int64
-	if step > 0 {
-		if !hasStart {
-			start = 0
-		} else {
-			start = si
-			if start < 0 {
-				start += length
-			}
-			if start < 0 {
-				start = 0
-			} else if start > length {
-				start = length
-			}
-		}
-		if !hasEnd {
-			end = length
-		} else {
-			end = ei
-			if end < 0 {
-				end += length
-			}
-			if end < 0 {
-				end = 0
-			} else if end > length {
-				end = length
-			}
-		}
-	} else {
-		// step < 0: lower bound is -1, upper bound is length-1
-		if !hasStart {
-			start = length - 1
-		} else {
-			start = si
-			if start < 0 {
-				start += length
-			}
-			if start < -1 {
-				start = -1
-			} else if start >= length {
-				start = length - 1
-			}
-		}
-		if !hasEnd {
-			end = -1
-		} else {
-			end = ei
-			if end < 0 {
-				end += length
-			}
-			if end < -1 {
-				end = -1
-			} else if end >= length {
-				end = length - 1
-			}
-		}
+// clampSliceBound counts a negative bound from the end and clamps it into [lowest, highest].
+func clampSliceBound(b, length, lowest, highest int64) int64 {
+	if b < 0 {
+		b += length
 	}
-	return start, end
+	return min(max(b, lowest), highest)
 }
 
 // ArgOrdinal names the argument at zero-based position i the way every argument error does ("first",

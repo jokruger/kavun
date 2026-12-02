@@ -29,6 +29,75 @@ func MutabilityNameHook(name, immutableName string) func(Value) string {
 	}
 }
 
+// readCutWidths reads the widths of cut / cut_exact against a receiver of length positions and answers where each
+// piece ends: one end per width, in order, then — for cut (exact false) — length itself, the piece that holds what
+// remains. Each argument is a width, an int parameter (IntArg), or an array or range of widths contributing its
+// elements (a list inside a list raises invalid_argument_type). A negative width raises invalid_value; a width past
+// what remains raises index_out_of_bounds, as a strict slice bound does; for cut_exact, positions left over after
+// the last width raise invalid_value. The widths are read one at a time and every width but 0 advances the position,
+// so nothing proportional to a huge range is read or allocated before a width runs past the end.
+func readCutWidths(name string, args []Value, length int, exact bool) ([]int, error) {
+	ends := make([]int, 0, len(args)+1)
+	at := 0
+	width := func(w int64) error {
+		switch {
+		case w < 0:
+			return errs.NewInvalidValueError(fmt.Sprintf("(%s) width %d at position %d is negative", name, w, at))
+		case w > int64(length-at):
+			return errs.NewSliceBoundError(name, fmt.Sprintf("width %d at position %d out of range: %d remain of length %d", w, at, length-at, length))
+		}
+		if _, err := seq.AllocLen(name, int64(len(ends))+2); err != nil {
+			return err
+		}
+		at += int(w)
+		ends = append(ends, at)
+		return nil
+	}
+	for i, a := range args {
+		pos := seq.ArgOrdinal(i)
+		switch a.Type {
+		case value.Array:
+			for j, e := range (*Array)(a.Ptr).Elements {
+				if IsKeyList(e) {
+					err := errs.NewInvalidArgumentTypeError(name, fmt.Sprintf("%s[%d]", pos, j), "int", e.TypeName())
+					err.Message += ": a list of widths cannot hold a list"
+					return nil, err
+				}
+				w, err := IntArg(name, fmt.Sprintf("%s[%d]", pos, j), e)
+				if err != nil {
+					return nil, err
+				}
+				if err := width(w); err != nil {
+					return nil, err
+				}
+			}
+		case value.IntRange:
+			r := (*IntRange)(a.Ptr)
+			for j := range r.Len() {
+				w, _ := r.Get(j)
+				if err := width(w); err != nil {
+					return nil, err
+				}
+			}
+		default:
+			w, err := IntArg(name, pos, a)
+			if err != nil {
+				return nil, err
+			}
+			if err := width(w); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if !exact {
+		return append(ends, length), nil
+	}
+	if at != length {
+		return nil, errs.NewInvalidValueError(fmt.Sprintf("(%s) the widths cover %d of %d positions: %d left over", name, at, length, length-at))
+	}
+	return ends, nil
+}
+
 // readChunkSize reads chunk's / chunk_view's single argument (the dispatcher guarantees it): an int-valued size of
 // at least 1.
 func readChunkSize(name string, args []Value) (int64, error) {
@@ -67,20 +136,36 @@ func readSliceArgs(name string, args []Value) (Value, Value, error) {
 	return s, e, nil
 }
 
-// resolveSliceBounds parses a (start, end) bound pair — undefined meaning omitted, a given bound an int position
-// (indexArg) — and normalises it against the length: negative bounds count from the end, and both are clamped into
-// [0, length] with start <= end.
-func resolveSliceBounds(name string, s, e Value, length int) (int, int, error) {
+// SliceSoft marks the soft bounds of a slice, x[?lo:?hi]: a soft bound out of range is clamped instead of raising,
+// and bounds against the step's direction answer the empty slice when either is soft (seq.ResolveSlice). Its bits
+// are the Op1 bits of the Slice and SliceStep instructions (bytecode.SliceSoftLow, bytecode.SliceSoftHigh).
+type SliceSoft uint8
+
+const (
+	SliceSoftLow  SliceSoft = 1 << iota // the start bound is soft, x[?lo:hi]
+	SliceSoftHigh                       // the end bound is soft, x[lo:?hi]
+)
+
+// ResolveSliceBounds parses a (start, end) bound pair — undefined meaning omitted, a given bound an int position
+// (indexArg) — and resolves it against the length by the slice rule (seq.ResolveSlice): negative bounds count from
+// the end, a strict bound out of range or strict bounds against the direction raise index_out_of_bounds, a soft
+// bound clamps. The answer is the first position and the exclusive stop, start <= end. name is the operation, for
+// the errors ("slice" for the Slice hook). Every Slice hook — an embedder's too — resolves its bounds through it, so
+// the rule and its errors are the same on every type.
+func ResolveSliceBounds(name string, s, e Value, soft SliceSoft, length int) (int, int, error) {
 	si, ei, err := readSliceBounds(name, s, e)
 	if err != nil {
 		return 0, 0, err
 	}
-	si, ei = seq.NormalizeSliceBounds(si, s.Type != value.Undefined, ei, e.Type != value.Undefined, int64(length))
+	si, ei, err = seq.ResolveSlice(name, si, s.Type != value.Undefined, soft&SliceSoftLow != 0, ei, e.Type != value.Undefined, soft&SliceSoftHigh != 0, 0, int64(length))
+	if err != nil {
+		return 0, 0, err
+	}
 	return int(si), int(ei), nil
 }
 
 // readSliceBounds reads a (start, end) bound pair as int positions (indexArg); an undefined bound is omitted and
-// reads as 0 (the caller passes the omission on to the normaliser).
+// reads as 0 (the caller passes the omission on to the resolver).
 func readSliceBounds(name string, s, e Value) (int64, int64, error) {
 	var si, ei int64
 	var err error
@@ -109,10 +194,13 @@ func readSliceStep(stepVal Value) (int64, error) {
 	return step, nil
 }
 
-// resolveSliceStep parses a stepped slice a[s:e:step] and normalises it against the length; the bounds and the
-// step are int positions (indexArg), the step non-zero. The answer is the first position, the exclusive stop, and
-// the step.
-func resolveSliceStep(s, e, stepVal Value, length int) (int, int, int, error) {
+// ResolveSliceStep parses a stepped slice a[s:e:step] and resolves it against the length by the slice rule
+// (seq.ResolveSlice); the bounds and the step are int positions (indexArg), the step non-zero. The answer is the
+// first position, the exclusive stop (-1 past position 0 for a negative step), and the step: the positions are
+// start, start+step, … while before the stop. Every SliceStep hook resolves its bounds through it. The answered step
+// is capped to ±max(length, 1): a larger one selects at most the first position all the same, and the cap keeps a
+// hook's `i += step` loop from overflowing.
+func ResolveSliceStep(s, e, stepVal Value, soft SliceSoft, length int) (int, int, int, error) {
 	step, err := readSliceStep(stepVal)
 	if err != nil {
 		return 0, 0, 0, err
@@ -121,7 +209,12 @@ func resolveSliceStep(s, e, stepVal Value, length int) (int, int, int, error) {
 	if err != nil {
 		return 0, 0, 0, err
 	}
-	si, ei = seq.NormalizeSliceBoundsStep(si, s.Type != value.Undefined, ei, e.Type != value.Undefined, step, int64(length))
+	si, ei, err = seq.ResolveSlice("slice", si, s.Type != value.Undefined, soft&SliceSoftLow != 0, ei, e.Type != value.Undefined, soft&SliceSoftHigh != 0, step, int64(length))
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	limit := max(int64(length), 1)
+	step = min(max(step, -limit), limit)
 	return int(si), int(ei), int(step), nil
 }
 
@@ -141,7 +234,7 @@ func resolveIndex(name string, index Value, length int) (int, error) {
 }
 
 // readEditPos reads a positional edit's slot (insert's position): int-valued and lossless, negative counting from
-// the end, and — editing past the end is not harmless, unlike reading — out of [0, length] raises. The dispatcher
+// the end, and out of [0, length] raises. The dispatcher
 // guarantees the slot (the template's first parameter).
 func readEditPos(name string, args []Value, length int) (int, error) {
 	i, err := IntArg(name, "first", args[0])
@@ -691,7 +784,9 @@ func FormatWithSpec(v Value, id member.ID, args []Value) (Value, error) {
 
 // PropertyByLookup is the last step of every name path for x.name — the mirror of Value.AccessProperty for a
 // name the access site carried no id for: the type's Properties[id].Get, else a bound member for Methods[id].
-// false is the miss; each type keeps its own miss error.
+// false is the miss (MissError spells it). It is the default AccessNamedProperty: a type whose selector reads only
+// its members needs no hook of its own.
+// PURE by contract
 func PropertyByLookup(vm VM, v Value, name string) (Value, bool, error) {
 	d := &ValueTypes[v.Type]
 	id := member.Lookup(name)
@@ -723,14 +818,6 @@ func defaultDelete(v Value, _ Value, _ bool) (Value, error) {
 	return Undefined, errs.NewNotDeletableError(v.TypeName())
 }
 
-// PURE by contract
-func defaultAccessNamedProperty(vm VM, v Value, name string) (Value, error) {
-	if r, ok, err := PropertyByLookup(vm, v, name); ok {
-		return r, err
-	}
-	return Undefined, errs.NewNotAccessibleError(v.TypeName())
-}
-
 // IMPURE by contract (mutates target)
 func defaultAssignNamedProperty(vm VM, v Value, name string, r Value) error {
 	if ok, err := AssignPropertyByLookup(vm, v, name, r); ok {
@@ -739,17 +826,58 @@ func defaultAssignNamedProperty(vm VM, v Value, name string, r Value) error {
 	return errs.NewNotAssignableError(v.TypeName())
 }
 
-// PURE by contract — x.name on a type whose only access is by index: names the property, quoted
-func noNamedProperty(vm VM, v Value, name string) (Value, error) {
-	if r, ok, err := PropertyByLookup(vm, v, name); ok {
-		return r, err
-	}
-	return Undefined, errs.NewInvalidSelectorError(v.TypeName(), NewStringValue(name).String())
+// PURE by contract — a type with no parts: x[k] is an error, not a miss
+func defaultAccessIndex(v Value, _ Value) (Value, bool, error) {
+	return Undefined, false, errs.NewNotAccessibleError(v.TypeName())
 }
 
-// PURE by contract
-func defaultAccessIndex(v Value, _ Value) (Value, error) {
-	return Undefined, errs.NewNotAccessibleError(v.TypeName())
+// readIndex reads the position of a sequence's single read x[k]: int-valued and lossless, negative counting from
+// the end. false is the miss — a position outside the sequence; the error is a key that is no position.
+func readIndex(index Value, length int64) (int64, bool, error) {
+	written, err := indexArg("index access", "index", index)
+	if err != nil {
+		return 0, false, err
+	}
+	i, ok := seq.NormalizeIndex(written, length)
+	return i, ok, nil
+}
+
+// MissError is the error of a strict single read that found nothing: x[k] (selector false) or x.name (selector
+// true, k the name as a string) answered by its hook as a miss. It is the one builder of a miss error — a hook
+// answers the miss as an outcome and never builds it; the VM, the unpack and every Go caller that wants the strict
+// read call it. The error follows the receiver: a position outside a positional type (ValueTypeDescr.Positional)
+// is index_out_of_bounds, a key or field not held is key_not_found, a name a module does not export or a type does
+// not answer is invalid_selector. A dict or record key is spelled as the lookup read it — its text.
+func MissError(v Value, k Value, selector bool) error {
+	if selector {
+		name, _ := k.AsString()
+		switch {
+		case v.Type == value.Record:
+			return errs.NewKeyNotFoundError("field access", k.String(), v.TypeName())
+		case moduleDefs[v.Type] != nil:
+			return newModuleNoMemberError(errs.KindInvalidSelector, moduleName(v), name)
+		case v.Type == value.Dict:
+			return errs.NewInvalidSelectorError(v.TypeName(), name) // a dict's selector reads members, never keys
+		}
+		return errs.NewInvalidSelectorError(v.TypeName(), k.String())
+	}
+	if v.IsPositional() {
+		if written, err := indexArg("index access", "index", k); err == nil {
+			return errs.NewIndexOutOfBoundsError("index access", int(written), int(v.Len()))
+		}
+		// a key that is no position (an embedder's sequence may take other keys too): a key not held
+	}
+	switch {
+	case v.Type == value.Dict, v.Type == value.Record:
+		if text, ok := k.AsString(); ok {
+			k = NewStringValue(text)
+		}
+		return errs.NewKeyNotFoundError("key access", k.String(), v.TypeName())
+	case moduleDefs[v.Type] != nil:
+		name, _ := k.AsString()
+		return newModuleNoMemberError(errs.KindInvalidSelector, moduleName(v), name) // m["name"] misses as m.name
+	}
+	return errs.NewKeyNotFoundError("index access", k.String(), v.TypeName())
 }
 
 // MUTATE-DEPENDENT by contract (see ValueTypeDescr.Append) — this type supports neither form.
@@ -758,12 +886,12 @@ func defaultAppend(v Value, _ []Value, _ bool) (Value, error) {
 }
 
 // PURE by contract
-func defaultSlice(v Value, _, _ Value) (Value, error) {
+func defaultSlice(v Value, _, _ Value, _ SliceSoft) (Value, error) {
 	return Undefined, errs.NewNotSliceableError(v.TypeName())
 }
 
 // PURE by contract
-func defaultSliceStep(v Value, _, _, _ Value) (Value, error) {
+func defaultSliceStep(v Value, _, _, _ Value, _ SliceSoft) (Value, error) {
 	return Undefined, errs.NewNotSliceableError(v.TypeName())
 }
 

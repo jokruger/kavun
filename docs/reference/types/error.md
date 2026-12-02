@@ -173,10 +173,12 @@ Each kind has one severity and one [category](#categories), always. **Recoverabl
 | `invalid_argument_type` | an argument outside a member's accepted readings | `[1, 2].join(1.5)` |
 | `invalid_value` | a value of the right type outside the valid domain — overflow, a declared limit, an empty sequence | `range(1, 4, 0)`; `"ab".repeat(1e12)`; `[].first()` |
 | `wrong_num_arguments` | wrong argument count | `"a".upper(1)`, `[1, 2].chunk()` |
-| `index_out_of_bounds` | index outside the sequence | `[1, 2][5]` |
+| `index_out_of_bounds` | a read of, or an assignment to, a position outside the sequence | `[1, 2][5]` |
+| `key_not_found` | a read of a key or field the value does not hold, or any index of `undefined` | `dict({a: 1})["b"]`, `{a: 1}.b` |
 | `invalid_index_type` | index of the wrong type | `[1, 2]["a"]` |
-| `invalid_selector` | a selector a type does not answer | `{a: 1}.b.c` |
-| `invalid_unpack_type` | destructuring a value that cannot be unpacked | `a, b := 5` |
+| `invalid_selector` | a selector a type does not answer | `[1, 2].b`, `import("math").b` |
+| `invalid_unpack_type` | destructuring a value that cannot be unpacked, or with a target form it cannot answer | `a, b := 5`; `pi, ...r := m` on a module `m` |
+| `unpack_count` | destructuring by position a value with more or fewer positions than the targets take | `a, b := [1, 2, 3]` |
 | `not_mutable` | any mutating member on a frozen receiver | `freeze([1, 2]).push_in_place(3)` |
 | `not_assignable` | an assignment statement into a frozen container | `a := freeze([1, 2]); a[0] = 9` |
 | `not_accessible` / `not_appendable` / `not_deletable` / `not_iterable` / `not_sliceable` | an operation the type does not support | `range(1, 10)[1:3]` |

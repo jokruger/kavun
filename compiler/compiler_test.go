@@ -16,6 +16,7 @@ import (
 	"github.com/jokruger/kavun/core"
 	bc "github.com/jokruger/kavun/core/bytecode"
 	"github.com/jokruger/kavun/core/bytecode/opcodes"
+	"github.com/jokruger/kavun/core/member"
 	"github.com/jokruger/kavun/core/value"
 	"github.com/jokruger/kavun/internal/require"
 	_ "github.com/jokruger/kavun/stdlib" // registers the builtin modules the test script imports
@@ -63,6 +64,8 @@ func static(vs ...any) core.Static {
 			static.FormatSpecs = append(static.FormatSpecs, v)
 		case core.CompiledFunction:
 			static.CompiledFunctions = append(static.CompiledFunctions, v)
+		case []core.UnpackTarget:
+			static.Unpacks = append(static.Unpacks, v)
 		case core.Value:
 			static.Primitives = append(static.Primitives, primitive(v))
 		default:
@@ -259,6 +262,11 @@ func equalStatic(t *testing.T, expected, actual core.Static) bool {
 			t.Logf("FormatSpec mismatch at index %d: exp=%v, act=%v", i, s.FormatSpecs[i], other.FormatSpecs[i])
 			return false
 		}
+	}
+
+	if !slices.EqualFunc(s.Unpacks, other.Unpacks, slices.Equal) {
+		t.Logf("Unpacks mismatch: exp=%v, act=%v", s.Unpacks, other.Unpacks)
+		return false
 	}
 
 	if len(s.CompiledFunctions) != len(other.CompiledFunctions) {
@@ -1605,19 +1613,19 @@ func() {
 	// too many errors
 	expectCompileError(t, `
 r["x"] = {
-    @a:1,
-    @b:1,
-    @c:1,
-    @d:1,
-    @e:1,
-    @f:1,
-    @g:1,
-    @h:1,
-    @i:1,
-    @j:1,
-    @k:1
+    $a:1,
+    $b:1,
+    $c:1,
+    $d:1,
+    $e:1,
+    $f:1,
+    $g:1,
+    $h:1,
+    $i:1,
+    $j:1,
+    $k:1
 }
-`, "Parse Error: illegal character U+0040 '@'\n\tat test:3:5 (and 10 more errors)")
+`, "Parse Error: illegal character U+0024 '$'\n\tat test:3:5 (and 10 more errors)")
 
 	expectCompileError(t, `import("")`, "empty module name")
 
@@ -1695,6 +1703,413 @@ func TestCompilerErrorReport(t *testing.T) {
 	expectCompileError(t, `func() { break }`, "Compile Error: break not allowed outside loop\n\tat test:1:10")
 	expectCompileError(t, `func() { continue }`, "Compile Error: continue not allowed outside loop\n\tat test:1:10")
 	expectCompileError(t, `func() { export 5 }`, "Compile Error: export not allowed inside function\n\tat test:1:10")
+}
+
+// A slice's soft bounds are two bits in Op1 of Slice / SliceStep; a strict slice carries none.
+func TestCompiler_SliceSoftBounds(t *testing.T) {
+	for src, op := range map[string]bc.Instruction{
+		`a := [1]; a[0:1]`:     compiler.NewSlice(),
+		`a := [1]; a[?0:1]`:    compiler.NewSliceFlags(bc.SliceSoftLow),
+		`a := [1]; a[0:?1]`:    compiler.NewSliceFlags(bc.SliceSoftHigh),
+		`a := [1]; a[?0:?1]`:   compiler.NewSliceFlags(bc.SliceSoftLow | bc.SliceSoftHigh),
+		`a := [1]; a[?0:1:1]`:  compiler.NewSliceStepFlags(bc.SliceSoftLow),
+		`a := [1]; a[0:?1:1]`:  compiler.NewSliceStepFlags(bc.SliceSoftHigh),
+		`a := [1]; a[0:1:1]`:   compiler.NewSliceStep(),
+		`a := [1]; a[?0:?1:1]`: compiler.NewSliceStepFlags(bc.SliceSoftLow | bc.SliceSoftHigh),
+	} {
+		ins := bc.Instructions{
+			compiler.NewPushInt(1),
+			compiler.NewMakeArray(1),
+			compiler.NewStoreGlobal(0),
+			compiler.NewLoadGlobal(0),
+			compiler.NewPushInt(0),
+			compiler.NewPushInt(1),
+		}
+		if op.Op == opcodes.SliceStep {
+			ins = append(ins, compiler.NewPushInt(1))
+		}
+		ins = append(ins, op, compiler.NewPop(), compiler.NewSuspend())
+		expectCompile(t, src, bytecode(ins, static()))
+	}
+}
+
+// The soft slot is one bit in Op1 of the read; x.?name(args) is the soft read and an ordinary call; `x ?= y` is a
+// soft read of the target that keeps its operands, a JumpDefined over the write, and a write with the value on top.
+func TestCompiler_SoftSlotAndCondAssign(t *testing.T) {
+	b := member.Lookup("b")
+	k := member.Lookup("k")
+	expectCompile(t, `a := [1]; a[?0]`,
+		bytecode(
+			bc.Instructions{
+				compiler.NewPushInt(1),
+				compiler.NewMakeArray(1),
+				compiler.NewStoreGlobal(0),
+				compiler.NewLoadGlobal(0),
+				compiler.NewPushInt(0),
+				compiler.NewAccessIndexFlags(bc.ReadSoft),
+				compiler.NewPop(),
+				compiler.NewSuspend(),
+			},
+			static()))
+	expectCompile(t, `a := {}; a.?b`,
+		bytecode(
+			bc.Instructions{
+				compiler.NewMakeRecord(0),
+				compiler.NewStoreGlobal(0),
+				compiler.NewLoadGlobal(0),
+				compiler.NewAccessPropertyFlags(b, 0, bc.ReadSoft),
+				compiler.NewPop(),
+				compiler.NewSuspend(),
+			},
+			static("b")))
+	expectCompile(t, `a := {}; a.?b(1)`,
+		bytecode(
+			bc.Instructions{
+				compiler.NewMakeRecord(0),
+				compiler.NewStoreGlobal(0),
+				compiler.NewLoadGlobal(0),
+				compiler.NewAccessPropertyFlags(b, 0, bc.ReadSoft),
+				compiler.NewPushInt(1),
+				compiler.NewCallFunction(1, false),
+				compiler.NewPop(),
+				compiler.NewSuspend(),
+			},
+			static("b")))
+	expectCompile(t, `x ?= 1`, // a new name: declared and assigned, as `=` does
+		bytecode(
+			bc.Instructions{
+				compiler.NewPushInt(1),
+				compiler.NewStoreGlobal(0),
+				compiler.NewSuspend(),
+			},
+			static()))
+	expectCompile(t, `x := 1; x ?= 2`,
+		bytecode(
+			bc.Instructions{
+				compiler.NewPushInt(1),
+				compiler.NewStoreGlobal(0),
+				compiler.NewLoadGlobal(0),
+				compiler.NewJumpDefined(0, 6),
+				compiler.NewPushInt(2),
+				compiler.NewStoreGlobal(0),
+				compiler.NewSuspend(),
+			},
+			static()))
+	expectCompile(t, `d := {}; d["k"] ?= 0`,
+		bytecode(
+			bc.Instructions{
+				compiler.NewMakeRecord(0),
+				compiler.NewStoreGlobal(0),
+				compiler.NewLoadGlobal(0),
+				compiler.NewLoadStaticString(0),
+				compiler.NewAccessIndexFlags(bc.ReadSoft | bc.ReadKeep),
+				compiler.NewJumpDefined(2, 8),
+				compiler.NewPushInt(0),
+				compiler.NewAssignIndexFlags(bc.WriteValueOnTop),
+				compiler.NewSuspend(),
+			},
+			static("k")))
+	expectCompile(t, `r := {}; r.k ?= 0`,
+		bytecode(
+			bc.Instructions{
+				compiler.NewMakeRecord(0),
+				compiler.NewStoreGlobal(0),
+				compiler.NewLoadGlobal(0),
+				compiler.NewAccessPropertyFlags(k, 0, bc.ReadSoft|bc.ReadKeep),
+				compiler.NewJumpDefined(1, 7),
+				compiler.NewPushInt(0),
+				compiler.NewAssignPropertyFlags(k, 0, bc.WriteValueOnTop),
+				compiler.NewSuspend(),
+			},
+			static("k")))
+
+	// '?' marks a read: the written slot of a target never carries it
+	for _, src := range []string{
+		`d := {}; d[?"k"] = 1`, `r := {}; r.?k = 1`, `a := [1]; a[?0] += 1`, `a := [1]; a[?0]++`, `a := [1]; a[?0]--`,
+		`r := {}; r.?k ?= 1`, `d := {}; d[?"k"] ?= 1`, `r := {}; r.a.?k = 1`,
+	} {
+		expectCompileError(t, src, "'?' marks a read only")
+	}
+	_, _, err := traceCompile(`x := {a: {}}; x.?a.b = 1`, nil) // only the written slot is refused
+	require.NoError(t, err)
+	expectCompileError(t, `_ ?= 1`, "cannot use '_' as the target of '?='")
+	expectCompileError(t, `a.b ?= 1`, "unresolved reference 'a'")
+	// a target no write can reach: not a variable, nor an index or a selector rooted at one
+	for _, src := range []string{`f := func() { return {} }; f().x = 1`, `[1, 2][0] = 5`, `f := func() { return {} }; f().x ?= 1`, `[1, 2][0] ?= 5`, `4 ?= 1`} {
+		expectCompileError(t, src, "the target must be a variable, or an index or a selector rooted at one")
+	}
+	expectCompileError(t, `f := func() { return {} }; f().x ?= 1`, "cannot assign to f().x: the target must be a variable")
+	expectCompileError(t, `a := [1]; (a)[0] = 9`, "the target must be a variable, or an index or a selector rooted at one")
+	_, _, err = traceCompileWithMode(`x ?= 1`, nil, compiler.AssignmentModeStrict)
+	require.Error(t, err)
+	require.True(t, strings.Contains(err.Error(), "unresolved reference 'x'"), err.Error())
+}
+
+// A destructuring compiles to the value, the sizes left to right, one Unpack — Op1 the named targets, Op2 the sizes,
+// Op3 the target list in the static pool — and a store per named target, the first target's part on top.
+// A key list is one AccessIndexN: Op1 the item count, Op3 the soft mask — inline up to 32 items or when no item is
+// soft, else a static bytes value. The name form is one AccessPropertyN over a static name list. A single key stays
+// AccessIndex; a key list is never an assignment target.
+func TestCompilerKeyList(t *testing.T) {
+	expectCompile(t, `a := [1]; k := 2; a[0, ?1, k]`, bytecode(
+		concatInsts(
+			compiler.NewPushInt(1),
+			compiler.NewMakeArray(1),
+			compiler.NewStoreGlobal(0),
+			compiler.NewPushInt(2),
+			compiler.NewStoreGlobal(1),
+			compiler.NewLoadGlobal(0),
+			compiler.NewPushInt(0),
+			compiler.NewPushInt(1),
+			compiler.NewLoadGlobal(1),
+			compiler.NewAccessIndexN(3, 0b010, false),
+			compiler.NewPop(),
+			compiler.NewSuspend(),
+		),
+		static()))
+	expectCompile(t, `a := {}; a.(x, ?y)`, bytecode(
+		concatInsts(
+			compiler.NewMakeRecord(0),
+			compiler.NewStoreGlobal(0),
+			compiler.NewLoadGlobal(0),
+			compiler.NewAccessPropertyN(0),
+			compiler.NewPop(),
+			compiler.NewSuspend(),
+		),
+		static([]core.UnpackTarget{{Name: "x"}, {Name: "y", Soft: true}})))
+
+	// the mask beyond 32 items: inline when no item is soft, else a static bytes value of one bit per item
+	keys := func(n int, soft func(i int) bool) string {
+		var sb strings.Builder
+		sb.WriteString("a := [1]; a[")
+		for i := range n {
+			if i > 0 {
+				sb.WriteString(", ")
+			}
+			if soft(i) {
+				sb.WriteString("?")
+			}
+			sb.WriteString("0")
+		}
+		sb.WriteString("]")
+		return sb.String()
+	}
+	lastRead := func(src string) (bc.Instruction, core.Static) {
+		t.Helper()
+		b, _, err := traceCompile(src, nil)
+		require.NoError(t, err)
+		ins := b.MainFunction.Instructions
+		return ins[len(ins)-3], b.Static
+	}
+	in, _ := lastRead(keys(32, func(i int) bool { return i == 31 }))
+	require.True(t, in == compiler.NewAccessIndexN(32, 1<<31, false), in.String())
+	in, _ = lastRead(keys(40, func(int) bool { return false }))
+	require.True(t, in == compiler.NewAccessIndexN(40, 0, false), in.String())
+	in, st := lastRead(keys(40, func(i int) bool { return i == 0 || i == 39 }))
+	require.True(t, in == compiler.NewAccessIndexN(40, 0, true), in.String())
+	require.True(t, slices.Equal(st.Bytes[0].Elements, []byte{1, 0, 0, 0, 0x80}), "%v", st.Bytes[0].Elements)
+	in, st = lastRead(keys(255, func(int) bool { return true }))
+	require.True(t, in == compiler.NewAccessIndexN(255, 0, true), in.String())
+	require.Equal(t, 32, len(st.Bytes[0].Elements))
+	expectCompileError(t, keys(256, func(int) bool { return false }), "too many items in a key list: 256 (max: 255)")
+
+	for src, msg := range map[string]string{
+		`a := [1]; a[0, 1] += 5`:      "cannot use '+=' with the key list a[0, 1]: a multi-write takes '=' only",
+		`a := [1]; a[0, 1] -= 5`:      "cannot use '-=' with the key list a[0, 1]: a multi-write takes '=' only",
+		`a := [1]; a[0, 1]++`:         "cannot use '++' with the key list a[0, 1]: a multi-write takes '=' only",
+		`a := {}; a.(x, y)--`:         "cannot use '--' with the key list a.(x, y): a multi-write takes '=' only",
+		`a := [1]; a[0, 1] ?= 5`:      "cannot use '?=' with the key list a[0, 1]: a conditional assignment writes one part",
+		`a := {}; a.(x, y) ?= [1]`:    "cannot use '?=' with the key list a.(x, y)",
+		`a := [1]; a[0, 1] := [1]`:    "cannot use ':=' with the key list a[0, 1]",
+		`a := [1]; a[?0, 1] = [1]`:    "cannot assign to the soft slot a[?0, 1]: '?' marks a read only",
+		`a := [1]; a[0, ?k] = [1]`:    "cannot assign to the soft slot a[0, ?k]: '?' marks a read only",
+		`a := {}; a.(x, ?y) = [1]`:    "cannot assign to the soft slot a.(x, ?y): '?' marks a read only",
+		`a := [1]; a[0, 1], b = [1]`:  "destructuring target must be a plain identifier: the key list a[0, 1] is a target only on its own",
+		`a := {}; b, a.(x) = [1]`:     "destructuring target must be a plain identifier: the key list a.(x) is a target only on its own",
+		`a := [1]; a[0, 1], b = 1, 2`: "assignment target must be a plain identifier",
+		`f := 1; f()[0, 1] = [1, 2]`:  "cannot assign to f()[0, 1]: the target must be a variable, or an index or a selector rooted at one",
+		`[1, 2][0, 1] = [1, 2]`:       "cannot assign to [1, 2][0, 1]: the target must be a variable",
+		`zz[0, 1] = [1, 2]`:           "unresolved reference 'zz'",
+		`zz.(a, b) = [1, 2]`:          "unresolved reference 'zz'",
+		`a := [1]; a@(0) = 5`:         "cannot assign to the subset access a@(0)",
+		`a := [1]; a@(0) += 5`:        "cannot assign to the subset access a@(0)",
+		`a := [1]; a@(0)--`:           "cannot assign to the subset access a@(0)",
+		`a := [1]; a@(0) ?= 5`:        "cannot assign to the subset access a@(0)",
+		`a := {}; a@("x") = 1`:        "cannot assign to the subset access a@(\"x\")",
+		`a := {}; a@("x") ?= 1`:       "cannot assign to the subset access a@(\"x\")",
+		`a := [1]; a@(0,) = 5`:        "cannot assign to the subset access a@(0)",
+		// a trailing comma makes one key a key list: the multi-write's rules, with one key
+		`a := [1]; a[0,] += 5`:   "cannot use '+=' with the key list a[0,]: a multi-write takes '=' only",
+		`a := [1]; a[0,]++`:      "cannot use '++' with the key list a[0,]: a multi-write takes '=' only",
+		`a := [1]; a[0,] ?= 5`:   "cannot use '?=' with the key list a[0,]: a conditional assignment writes one part",
+		`a := [1]; a[0,] := 5`:   "cannot use ':=' with the key list a[0,]",
+		`a := [1]; a[?0,] = 5`:   "cannot assign to the soft slot a[?0,]: '?' marks a read only",
+		`a := [1]; a[0,], b = 5`: "destructuring target must be a plain identifier: the key list a[0,] is a target only on its own",
+	} {
+		expectCompileError(t, src, msg)
+	}
+
+	// the subset access x@(…): the same instruction as the key list, with bc.KeyGather; one key is still a subset
+	expectCompile(t, `a := [1]; a@(0, ?1)`, bytecode(
+		concatInsts(
+			compiler.NewPushInt(1),
+			compiler.NewMakeArray(1),
+			compiler.NewStoreGlobal(0),
+			compiler.NewLoadGlobal(0),
+			compiler.NewPushInt(0),
+			compiler.NewPushInt(1),
+			compiler.NewAccessSubsetN(2, 0b10, false),
+			compiler.NewPop(),
+			compiler.NewSuspend(),
+		),
+		static()))
+	expectCompile(t, `a := [1]; a@(0)`, bytecode(
+		concatInsts(
+			compiler.NewPushInt(1),
+			compiler.NewMakeArray(1),
+			compiler.NewStoreGlobal(0),
+			compiler.NewLoadGlobal(0),
+			compiler.NewPushInt(0),
+			compiler.NewAccessSubsetN(1, 0, false),
+			compiler.NewPop(),
+			compiler.NewSuspend(),
+		),
+		static()))
+	// a trailing comma after one key: a key list of one, the multi-read and the multi-write with one item
+	expectCompile(t, `a := [1]; a[?0,]`, bytecode(
+		concatInsts(
+			compiler.NewPushInt(1),
+			compiler.NewMakeArray(1),
+			compiler.NewStoreGlobal(0),
+			compiler.NewLoadGlobal(0),
+			compiler.NewPushInt(0),
+			compiler.NewAccessIndexN(1, 0b1, false),
+			compiler.NewPop(),
+			compiler.NewSuspend(),
+		),
+		static()))
+	expectCompile(t, `a := [1]; a[0,] = [5]`, bytecode(
+		concatInsts(
+			compiler.NewPushInt(1),
+			compiler.NewMakeArray(1),
+			compiler.NewStoreGlobal(0),
+			compiler.NewPushInt(5),
+			compiler.NewMakeArray(1),
+			compiler.NewLoadGlobal(0),
+			compiler.NewPushInt(0),
+			compiler.NewAssignIndexN(1),
+			compiler.NewSuspend(),
+		),
+		static()))
+	in = compiler.NewAccessSubsetN(40, 3, true)
+	require.True(t, in.Op2 == bc.KeyMaskStatic|bc.KeyGather, in.String())
+
+	// the multi-write: the value, the receiver (once), each item left to right, then one AssignIndexN; the name form
+	// one AssignPropertyN over its names
+	expectCompile(t, `a := [1]; k := 0; a[k, 1] = [2, 3]`, bytecode(
+		concatInsts(
+			compiler.NewPushInt(1),
+			compiler.NewMakeArray(1),
+			compiler.NewStoreGlobal(0),
+			compiler.NewPushInt(0),
+			compiler.NewStoreGlobal(1),
+			compiler.NewPushInt(2),
+			compiler.NewPushInt(3),
+			compiler.NewMakeArray(2),
+			compiler.NewLoadGlobal(0),
+			compiler.NewLoadGlobal(1),
+			compiler.NewPushInt(1),
+			compiler.NewAssignIndexN(2),
+			compiler.NewSuspend(),
+		),
+		static()))
+	expectCompile(t, `a := {}; v := 0; a.(x, y) = v`, bytecode(
+		concatInsts(
+			compiler.NewMakeRecord(0),
+			compiler.NewStoreGlobal(0),
+			compiler.NewPushInt(0),
+			compiler.NewStoreGlobal(1),
+			compiler.NewLoadGlobal(1),
+			compiler.NewLoadGlobal(0),
+			compiler.NewAssignPropertyN(0),
+			compiler.NewSuspend(),
+		),
+		static([]core.UnpackTarget{{Name: "x"}, {Name: "y"}})))
+	// a single slot: a plain write may take a list key at run time (the multi-write); a compound one takes one key
+	expectCompile(t, `a := [1]; a[0] += 1`, bytecode(
+		concatInsts(
+			compiler.NewPushInt(1),
+			compiler.NewMakeArray(1),
+			compiler.NewStoreGlobal(0),
+			compiler.NewLoadGlobal(0),
+			compiler.NewPushInt(0),
+			compiler.NewAccessIndexFlags(0),
+			compiler.NewPushInt(1),
+			compiler.NewBinaryOp(11), // +
+			compiler.NewLoadGlobal(0),
+			compiler.NewPushInt(0),
+			compiler.NewAssignIndexFlags(bc.WriteOneKey),
+			compiler.NewSuspend(),
+		),
+		static()))
+
+	// a placeholder cannot stand inside a range
+	expectCompileError(t, `a := [1]; a[_..3]`, "a placeholder cannot stand inside a range")
+	expectCompileError(t, `f := 1.._`, "a placeholder cannot stand inside a range")
+	// the message names no particular bound: the low, the high or the step
+	for _, src := range []string{`a := [1]; a[_..3]`, `a := [1]; a[0.._]`, `f := 0..9:_`} {
+		expectCompileError(t, src, "a placeholder cannot stand inside a range (lo..hi, lo..hi:step); write a lambda, or a slice x[lo:hi]")
+	}
+}
+
+func TestCompilerUnpack(t *testing.T) {
+	expectCompile(t, `x := 0; a, _, ?b, ...d := x`, bytecode(
+		concatInsts(
+			compiler.NewPushInt(0),
+			compiler.NewStoreGlobal(0),
+			compiler.NewLoadGlobal(0),
+			compiler.NewUnpack(3, 0),
+			compiler.NewStoreGlobal(1),
+			compiler.NewStoreGlobal(2),
+			compiler.NewStoreGlobal(3),
+			compiler.NewSuspend(),
+		),
+		static([]core.UnpackTarget{
+			{Name: "a"},
+			{},
+			{Name: "b", Soft: true},
+			{Name: "d", Kind: core.UnpackRest},
+		})))
+	// equal target lists share one pool entry
+	bc, _, err := traceCompile(`a, b := [1, 2]; a, b = [3, 4]; c, ?d := [5]`, nil)
+	require.NoError(t, err)
+	require.Equal(t, 2, len(bc.Static.Unpacks))
+	require.Equal(t, "a, b", core.FormatUnpackTargets(bc.Static.Unpacks[0]))
+	require.Equal(t, "c, ?d", core.FormatUnpackTargets(bc.Static.Unpacks[1]))
+	require.Equal(t, "a, _, ?b, ..._", core.FormatUnpackTargets([]core.UnpackTarget{
+		{Name: "a"}, {}, {Name: "b", Soft: true}, {Kind: core.UnpackRest},
+	}))
+
+	// the stack depth: the value in, one part per named target out
+	insts := concatInsts(compiler.NewPushInt(1), compiler.NewUnpack(5, 0))
+	require.Equal(t, 5, compiler.ComputeMaxStack(insts))
+
+	for src, msg := range map[string]string{
+		`...r, a := x`:               "'...r' must be the last target: a rest takes all that is left",
+		`a, ...?r := x`:              "a rest target is never soft",
+		`?a := x`:                    "a single target is never soft",
+		`a, ?a := x`:                 "'a' used more than once in destructuring assignment",
+		`pi, ...r := import("math")`: "cannot destructure module 'math' with a rest target",
+		`2...a, pi := x`:             "a destructuring target is name, _, ?name or ...name",
+		`a, n..._ := x`:              "a destructuring target is name, _, ?name or ...name",
+		`a, b += x`:                  "expected 1 expression",
+	} {
+		_, _, err := traceCompile(src, map[string]core.Value{"x": core.Undefined})
+		require.Error(t, err, src)
+		require.True(t, strings.Contains(err.Error(), msg), "%s: %s", src, err.Error())
+	}
+	_, _, err = traceCompile(`cbrt, ?nope, ..._ := import("math")`, nil) // a soft name a module lacks is fine
+	require.NoError(t, err)
 }
 
 func TestCompilerAssignmentMode(t *testing.T) {

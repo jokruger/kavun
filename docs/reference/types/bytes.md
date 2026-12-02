@@ -93,19 +93,44 @@ Non-text scalars have no direct octet reading: `(3).bytes()` does not exist — 
 
 All positions are octet positions, each an int position read as an int parameter reads it (`int`, `byte`, whole
 `float`/`decimal`, int text; a fractional number raises `invalid_value`, another type `invalid_index_type`).
-Negative indices count from the end; slices clamp. Slicing can split a multi-octet symbol — `bytes` does not know
-or care:
+Negative indices count from the end. A slice is strict: a bound outside `-len … len`, or bounds against the step's
+direction, raise `index_out_of_bounds`; a `?` on a bound makes it soft — clamped, and reversed bounds answer the
+empty slice. Slicing can split a multi-octet symbol — `bytes` does not know or care:
 
 ```go
 bytes("héllo")[1]           // => byte(195) — the first octet of é
 bytes("abc")[1.0:]          // => bytes([98, 99])
+bytes("abc")[1:9]           // Error: index_out_of_bounds
+bytes("abc")[:?9]           // => bytes([97, 98, 99])
 bytes("abc")[true]          // Error: invalid_index_type
 bytes("abc")[-1]            // => byte(99)
+bytes("abc")[?3]            // => undefined — the soft read answers a miss with undefined
 bytes("héllo").slice(0, 3)  // => bytes([104, 195, 169])
 ```
 
+A key list `m[i, j, …]` answers an **array** of the bytes at the keys, each read as `m[i]`; an `array` or a
+`range` key is a list of positions (`m[0..2]` is `m[0, 1]`, the slice is `m[0:2]`), and `?` marks a key soft, or
+every key of a list. See [language § Key lists](../../language.md#key-lists-xk1-k2):
+
+```go
+bytes("abc")[0, 2]          // => [byte(97), byte(99)]
+bytes("abc")[1..3]          // => [byte(98), byte(99)]
+bytes("abc")[?[0, 9]]       // => [byte(97), undefined]
+bytes("abc")[0, 9]          // Error: index_out_of_bounds
+```
+
 Element writes (`m[i] = b'x'`) mutate the shared body and are visible through every alias; on a frozen or
-literal value they raise.
+literal value they raise. A multi-write `m[i, j] = v` writes the positions of `v` (exactly one per key), each read as
+`m[i] = x` reads a byte, every key and value checked before the first write
+([language § Multi-write](../../language.md#multi-write-xk1-k2--v)):
+
+```go
+m = bytes("abc")
+m[0, 2] = "zx"
+m                       // => bytes([122, 98, 120])
+m[0, 1] = [65, 256]     // Error: invalid_index_type
+m                       // => bytes([122, 98, 120]) — untouched
+```
 
 ## Operators
 
@@ -116,6 +141,14 @@ literal value they raise.
 | `*` | `repeat(n)`: the right operand is a **count**, not content — the count is read exactly as `repeat` reads it (an `int`, a `byte`, a whole `float`/`decimal`, int text; a fractional or negative count raises `invalid_value`), any other operand type, or text that does not read as an int, raises `invalid_binary_operator`. No reflected direction — `n * b` raises |
 | `==` `!=` `<` `<=` `>` `>=` | content-based, octet by octet — compares across `string`/`runes`/`bytes` by text content |
 | `in` | membership: `x in b` uses `contains`' value readings (element or run); raises on an unacceptable operand — never a silent `false` |
+| `b[i]` | the octet at position `i`, as a `byte` (an int position, negative counting from the end); a position outside raises `index_out_of_bounds`; [`get`](#get) is its member twin |
+| `b[?i]` | the soft read: a position outside answers `undefined`. See [language § Soft reads](../../language.md#soft-reads-xk-and-xname) |
+| `b[i, j, …]`, `b[i,]` | the key list (one key and a comma: a key list of one): an **array** of the octets, each read as `b[i]`; an `array` or a `range` key is a list of positions; `b.get([i, j])` is its member twin. See [language § Key lists](../../language.md#key-lists-xk1-k2) |
+| `b@(i, j, …)` | the subset access: new **bytes** of the octets at the keys, in key order — the key list of `b[…]`, a soft miss left out; [`pick`](#pick) is its member twin. See [language § Subset access](../../language.md#subset-access-xk1-k2) |
+| `b[i:j]` | new **bytes** from `i` up to `j`, as [`slice`](#slice) reads them; a bound outside `-len … len` raises `index_out_of_bounds`. See [language § Slices](../../language.md#slices) |
+| `b[?i:?j]` | the slice with soft bounds: a `?` bound out of range is clamped, and reversed bounds answer an empty value |
+| `b[i] = x` | replaces the octet at `i`, a position that must exist (`index_out_of_bounds`); `x` must read as one octet (`invalid_index_type`); a frozen value raises `not_assignable` |
+| `b[i, j, …] = x` | the multi-write: `x` must have positions, one per key, each written as `b[i] = x` writes it, all or nothing. See [language § Multi-write](../../language.md#multi-write-xk1-k2--v) |
 
 Operand acceptance — every accepted operand is text content, encoded into octets. Encoding is total, so
 `bytes` accepts every text-ish operand unconditionally:
@@ -290,6 +323,23 @@ bytes("abc").index(func(c, ...rest) { return c == 'b' })  // => 1 — accepts on
 bytes("abcd").keep("bd".contains)                         // => bytes([98, 100])
 ```
 
+## Destructuring
+
+Bytes destructure by position: a plain target binds a `byte`, a rest target bytes (see [language.md §
+Destructuring assignment](../../language.md#destructuring-assignment)). A fixed binary layout is cut into its
+fields first — [`cut`](#cut) keeps the payload as the last piece:
+
+```go
+k, v, ...payload := b"KV\x02data"
+k                               // => byte(75)
+payload                         // => bytes([2, 100, 97, 116, 97])
+data := b"KV\x02data"
+magic, ver, body := data.cut(2, 1)
+magic                           // => bytes([75, 86])
+ver                             // => bytes([2])
+body                            // => bytes([100, 97, 116, 97])
+```
+
 ## Members
 
 - [`all(...x) -> bool`](#all)
@@ -303,6 +353,8 @@ bytes("abcd").keep("bd".contains)                         // => bytes([98, 100])
 - [`contains(...x) -> bool`](#contains)
 - [`copy() -> bytes`](#copy)
 - [`count(...x) -> int`](#count)
+- [`cut(...widths) -> array`](#cut)
+- [`cut_exact(...widths) -> array`](#cut_exact)
 - [`dedup() -> bytes`](#dedup)
 - [`dedup_in_place() -> bytes`](#dedup_in_place)
 - [`first([default]) -> byte`](#first)
@@ -310,6 +362,7 @@ bytes("abcd").keep("bd".contains)                         // => bytes([98, 100])
 - [`for_each(fn) -> bytes`](#for_each)
 - [`format([spec]) -> string`](#format)
 - [`freeze() -> bytes`](#freeze)
+- [`get(key[, default]) -> value`](#get)
 - [`has_prefix(x, ...more) -> bool`](#has_prefix)
 - [`has_suffix(x, ...more) -> bool`](#has_suffix)
 - [`index([x[, default]]) -> int`](#index)
@@ -332,6 +385,7 @@ bytes("abcd").keep("bd".contains)                         // => bytes([98, 100])
 - [`pad_start(n[, fill]) -> bytes`](#pad_start)
 - [`pad_start_in_place(n[, fill]) -> bytes`](#pad_start_in_place)
 - [`partition(...seps) -> array`](#partition)
+- [`pick(keys[, default]) -> bytes`](#pick)
 - [`prepend(...xs) -> bytes`](#prepend)
 - [`prepend_in_place(...xs) -> bytes`](#prepend_in_place)
 - [`push(...items) -> bytes`](#push)
@@ -488,6 +542,49 @@ A function argument gets the element, or `(index, element)` when it does not acc
 bytes("banana").count(b'a')         // => 3
 ```
 
+<a id="cut"></a>
+### `cut(...widths) -> array`
+
+Cut into pieces of the given widths, then what remains: `k` widths answer `k + 1` `bytes`.
+
+Each width is a count of octets, an int; an array or a range argument is a list of widths and contributes its
+elements (a list inside a list raises `invalid_argument_type`). The pieces are taken in order, and the last one
+holds what remains after the last width — possibly empty — so the result always has one piece more than there are
+widths and nothing is dropped; `b.cut()` answers `[b.slice()]`. A width of `0` is an empty piece, a width of `1` a
+one-octet `bytes`. A negative width raises `invalid_value`, and a width past what remains raises
+`index_out_of_bounds`, as a strict [`slice`](#slice) bound does: nothing is clamped. Each piece is what the strict
+slice of its span answers — a new, mutable copy of its octets.
+
+`cut` keeps what remains as the last piece — the payload after a fixed-width header; [`cut_exact`](#cut_exact)
+answers only the sized pieces and requires the widths to cover the value exactly. Both pair with an ordinary
+[destructuring](../../language.md#destructuring-assignment) of the result.
+
+```go
+data := b"KVN\x02\x01payload"
+magic, ver, flags, payload := data.cut(3, 1, 1)
+magic                            // => bytes([75, 86, 78])
+ver                              // => bytes([2])
+payload.string()                 // => "payload"
+b"ab".cut(3)                     // Error: index_out_of_bounds
+```
+
+<a id="cut_exact"></a>
+### `cut_exact(...widths) -> array`
+
+Cut into exactly the pieces of the given widths, which must cover the value: `k` widths answer `k` `bytes`.
+
+The widths are read as [`cut`](#cut) reads them, and each piece is the same new, mutable copy. Nothing may be left
+over: when the widths cover fewer octets than the value holds, `cut_exact` raises `invalid_value` (naming the
+covered and the actual length), and a width past the end raises `index_out_of_bounds` — the checked fixed-width
+record.
+
+```go
+tag, len16 := b"\x07\x00\x10".cut_exact(1, 2)
+tag                              // => bytes([7])
+len16                            // => bytes([0, 16])
+b"abc".cut_exact(1)              // Error: invalid_value
+```
+
 <a id="dedup"></a>
 ### `dedup() -> bytes`
 
@@ -540,6 +637,24 @@ bytes("hi").format("v")     // => "bytes([104, 105])"
 Answer a deep-immutable *copy*; the source and its aliases are untouched.
 
 The copy's type name is `immutable-bytes`.
+
+<a id="get"></a>
+### `get(key[, default]) -> value`
+
+Read one byte, or several, as the index reads them — with a default at a miss instead of raising.
+
+`x.get(k)` is `x[k]`, and `x.get(ks)` with a list of indexes (an `array` or a `range`) is the key list `x[ks]`, an
+array of the bytes. Without a default a miss raises exactly what the index raises; with one, a miss answers the
+default as-is — at each miss of a list. An index of the wrong type is no miss and raises either way. The member twin
+of the index, see [Key lists](../../language.md#key-lists-xk1-k2).
+
+```go
+b := bytes("abc")
+b.get(1)               // => byte(98)
+b.get(9, b'?')         // => byte(63)
+b.get([0, 9], 0)       // => [byte(97), 0]
+b.get(9)               // Error: index_out_of_bounds
+```
 
 <a id="has_prefix"></a>
 ### `has_prefix(x, ...more) -> bool`
@@ -730,6 +845,31 @@ octets. Separators take the same menu as [`split`](#split); the pieces are `byte
 bytes("k=v=w").partition("=")       // => [bytes([107]), bytes([61]), bytes([118, 61, 119])]
 ```
 
+<a id="pick"></a>
+### `pick(keys[, default]) -> bytes`
+
+Narrow the bytes to the bytes at the keys — a new bytes — with a default filling each miss instead of raising.
+
+`x.pick(ks)` is the subset access `x@(ks)`: `ks` an index, or a list of indexes (an `array` or a `range`), each read
+as the index reads it, and the bytes come in key order, a repeated index repeated. Without a default a miss raises
+exactly what the index raises; with one, the default fills each miss — it must be one element, read exactly as
+[`push`](#push) reads one (a byte, an int in [0, 255], a rune of one octet) and raising what `push` raises, where
+the syntax form's soft key `x@(?k)` leaves the miss out. The result is new and mutable. See
+[Subset access](../../language.md#subset-access-xk1-k2).
+
+```go
+b := bytes("abc")
+b.pick([2, 0])         // => bytes([99, 97])
+b.pick(1)              // => bytes([98])
+b.pick([0, 9], 0)      // => bytes([97, 0])
+b@(0, ?9)              // => bytes([97]) — the syntax form drops a soft miss
+b.pick([0, 9])         // Error: index_out_of_bounds
+b.pick([0, 9], 'z')    // => bytes([97, 122])
+b.pick([0, 9], 256)    // Error: invalid_value
+b.pick([0, 9], 'é')    // Error: invalid_value
+b.pick([0, 9], "z")    // Error: invalid_argument_type
+```
+
 <a id="prepend"></a>
 ### `prepend(...xs) -> bytes`
 
@@ -884,12 +1024,15 @@ conversion is total.
 <a id="slice"></a>
 ### `slice([start[, end]]) -> bytes`
 
-Answer a copy of the elements from `start` to `end`; bounds **clamp** (contrast `splice`, which raises), negative indices count from the end.
+Answer a copy of the elements from `start` to `end`; negative indices count from the end, and a bound out of range raises.
 
-`slice(i, j)` **clamps**.
+Equivalent to `b[start:end]`, and as strict: a bound outside `-len … len`, or a `start` after `end`, raises
+`index_out_of_bounds`. The soft bounds of the slice syntax clamp instead (`b[1:?99]`).
 
 ```go
-bytes("abc").slice(1, 99)       // => bytes([98, 99]) — clamps
+bytes("abc").slice(1, 3)        // => bytes([98, 99])
+bytes("abc").slice(1, 99)       // Error: index_out_of_bounds
+bytes("abc")[1:?99]             // => bytes([98, 99]) — a soft bound clamps
 ```
 
 <a id="slice_view"></a>

@@ -22,8 +22,10 @@ io.print("hello, world")
   auditable for finance/decisioning use cases.
 - **`decimal` is a first-class type**, not a float workaround — exact arithmetic for money.
 - **`defer`/`recover`** give Go-style cleanup and error handling without Go panics on the hot path.
-- **Chained field/index access on `undefined` short-circuits to `undefined`** (`a.b.c` never panics on a
-  missing `a`) — no `?.` operator needed, unlike most C-family languages.
+- **A read of a missing part raises** — `d["zz"]`, `r.zz`, `a[9]`, `m.zz` and any index or field of `undefined`
+  are catchable errors, never a silent `undefined`; where absence is acceptable, the read says so: `d[?"zz"]`,
+  `r.?zz` answer `undefined`, and `x ?= v` fills in what is missing. Counts are exact too: a destructuring or a
+  multi-write (`a[0, 1] = v`) takes exactly as many values as it names.
 - **Non-mutating by default** — collection methods return new values; an explicit mutating variant, if one is ever
   added, would be named `..._in_place`.
 
@@ -52,14 +54,25 @@ var x = 1         // declares + assigns
 x = 1             // smart '=': declares x (first use) or assigns it (if it already exists)
 x += 1            // compound ops (+= -= *= /= %= &= |= ^= <<= >>= &^=) require an existing var
 x++; x--          // increment / decrement
+x ?= 10           // conditional: assigns when x is undefined or not declared yet; 10 is evaluated only then
+d["k"] ?= 0       // ... creates a missing key (or replaces one holding undefined); r.port ?= 8080 likewise
 
 a, b = 1, 2       // parallel assignment (both sides same count, LHS = plain names)
 a, b = b, a       // swap — RHS fully evaluated before any LHS is stored
 
-a, b, c = [10, 20, 30]      // destructuring: array -> positional
-a, b = {a: 1, b: 2, c: 3}   // destructuring: dict/record -> keyed by name, missing key = undefined
-cbrt, pi = import("math")   // destructuring: module -> keyed by name, missing name raises (compile error here)
-a, _, c = [1, 2, 3]         // '_' discards a position (never readable, may repeat)
+a, b, c = [10, 20, 30]      // destructuring by position (array, string, bytes, runes, range): count is exact
+a, b = v                    // runtime error: unpack_count when v has 3 elements -- write a, b, ..._ = v
+a, b = [1, 2, 3]            // compile error: (unpack) expected 2 positions -- a literal count is checked early
+a, _, c = [1, 2, 3]         // '_' takes one position (never readable, may repeat)
+a, ?b = [1]                 // soft target: b is undefined when the value is shorter
+a, ...rest = [1, 2, 3]      // rest = [2, 3]: all that is left, in the value's type ("hello" -> "ello")
+y, m, d = "20261201".cut_exact(4, 2, 2)   // fixed-width fields: cut them, then unpack (a target takes no size)
+magic, ver, flags, payload = data.cut(4, 1, 2)   // cut keeps what remains as the last piece
+f, ...r = "hello"           // 'h', "ello" -- a rune, then a string
+a, b = {a: 1, b: 2, c: 3}   // destructuring by name (dict, record, module): a missing key raises
+name, ?email = user         // ... ?name binds undefined when absent
+name, ...others = user      // ... others is user without name (a module cannot be narrowed)
+cbrt, pi = import("math")   // a module, by name (a missing name is a compile error here)
 ```
 
 Forcing shadowing with `:=` — the one case `:=` is for:
@@ -168,17 +181,78 @@ a = [1, 2, 3, 4, 5]
 a[-1]        // 5      -- negative index counts from the end
 a[10]        // runtime error: index_out_of_bounds -- reports the index as written (a[-7]: -7)
 a[1:3]       // [2, 3] -- half-open: start inclusive, stop exclusive
-a[1..3]      // [2, 3] -- '..' is an alternate spelling of ':' inside brackets
 a[:-1]       // [1,2,3,4]
 a[1:5:2]     // [2, 4] -- start:stop:step, step may be negative
 a[::-1]      // [5,4,3,2,1] -- reverse
 a[::undefined] // [1,2,3,4,5] -- an undefined step (or bound) is omitted
+a[1:99]      // runtime error: index_out_of_bounds -- a slice is strict: bounds within -len..len
+a[1:?99]     // [2,3,4,5] -- '?' on a bound makes it soft: clamped (a[:?n] = the first n or fewer)
+a[3:1]       // runtime error: index_out_of_bounds -- bounds against the step's direction; a[3:?1] is []
+a[2:2]       // []     -- equal bounds: the empty slice
+undefined[0:1] // runtime error: key_not_found; undefined[?0:1] is undefined
 a["1"]       // 2      -- an index/bound reads like an int parameter: int, byte, whole float/decimal, int text
 a[1.5]       // runtime error: invalid_value -- never truncated; a[true], a["x"] raise invalid_index_type
 ```
 
-Works on `string`, `runes`, `array`, `bytes` (slicing); `range` supports single-element indexing only.
-Accessing a field/index on `undefined` returns `undefined` (`undefined.a.b.c // undefined`).
+Works on `string`, `runes`, `array`, `bytes` (slicing); `range` supports indexing only; `dict`, `record` and
+`module` take keys.
+A missing part raises: an index outside the sequence (`index_out_of_bounds`), a dict key or record field not held
+(`key_not_found`), any index or field of `undefined`. A `?` on the slot makes that one read soft:
+
+```go
+a[?10]       // undefined -- a miss answers undefined (a[?"x"] still raises: a wrong key is no miss)
+d[?"zz"]     // undefined; d[?"a"] is d["a"]
+r.?zz        // undefined -- on every receiver: m.?zz, d.?zz, undefined.?a, undefined[?0]
+r.?a.?b.?c   // undefined at the first missing step -- each step is soft only where marked (r.?a.b raises)
+r.?f(1)      // calls what the soft read answered: a member, a field's function; a miss calls undefined (raises)
+d[?"k"] = 1  // compile error -- '?' marks a read; a write target takes none
+a[?1:?9]     // a slice bound is a slot too: soft bounds clamp (see above); a step takes no '?'
+```
+
+A **key list** reads several parts into an array, one per key, each read as `x[k]`; an array or a range among the
+keys is a list of keys (so `..` inside brackets is never a slice):
+
+```go
+a[0, 2]                   // [1, 3]
+a[[0, 2]]; a[0..2]        // [1, 3]; [1, 2] -- a list of keys; the slice is a[0:2]
+"hello"[0, 4]             // ['h', 'o'] -- runes; "hello"[0..2] is ['h', 'e'], "hello"[0:2] is "he"
+a[0, ?9]; a[?[0, 9]]      // [1, undefined] -- '?' per key, or for every key of a list
+a[0,]; a[0]               // [1]; 1 -- a trailing comma makes one key a key list of one
+d["a", "b"]; r.(x, ?y)    // [d["a"], d["b"]]; [r.x, r.?y] -- the name form reads selectors
+r.(x)                     // [r.x] -- the name form is an array also for one name; names only
+c, p := import("math")["cbrt", "pi"]   // m["name"] is m.name; read + rename by unpacking the array
+a[0, 9]                   // runtime error: index_out_of_bounds -- a strict miss raises
+import("math")["pi", "zz"] // compile error: module 'math' has no member 'zz' -- a literal name is checked early
+```
+
+A **multi-write** writes the same key list: the value is unpacked by position into the parts, all or nothing:
+
+```go
+a[0, 2] = [10, 30]        // a[0] = 10, a[2] = 30 -- exactly one value per key (unpack_count otherwise)
+a[[1, 3]] = "xy"; a[0..2] = 7..9   // a list of keys; a string gives runes, a range ints
+d["a", "b"] = [1, 2]      // a missing dict key / record field is created; r.(x, y) = [1, 2] likewise
+a[0, 9] = [1, 2]          // runtime error: index_out_of_bounds -- every key is checked first: a[0] is untouched
+a[0, 1] = 5               // runtime error: invalid_unpack_type -- no broadcast; a keyed value is not copied by name
+a[0,] = [5]               // a[0] = 5 -- one key with a comma is a key list: v is unpacked (a[0,] = 5 raises)
+a[?0, 1] = v; a[0, 1] += v; a[0, 1] ?= v   // compile errors -- only '=' writes a key list
+```
+
+The **subset access** `x@(…)` takes the same key list and answers `x` narrowed to those parts, in its own type (a
+range: an array; a module: a record) -- a new value, mutable unless it is a string; a soft miss is left out; a
+positional result keeps key order and repeats, a dict or record result is ordered by key. The members `get` / `pick`
+are the twins of `x[…]` / `x@(…)` with a default (not on record or module):
+
+```go
+"hello"@(4, 0, 0)         // "ohh"; "hello"@(1) is "e" -- one key is still a container
+"hello"@(0..2)            // "he" -- the slice "hello"[0:2]
+a@(2, 0); a@(0, ?9)       // [3, 1]; [1] -- a soft miss is absent
+d@("a", ?"zz")            // dict({"a": 1}) -- a dict stays a dict
+r@("x", ?"y"); m@("pi")   // a record of the named fields / members -- names are string keys
+a@l; a@[0]; r@.(x)        // parse errors -- '@' takes only its parenthesised list: a@(l), a@(0), r@("x")
+a.get(9, 0); a.get([0, 9], 0)    // 0; [1, 0] -- x[k] / x[ks], the default at a miss
+"hello".pick([0, 9], '?')        // "h?" -- x@(ks), the default fills a miss
+a@(0) = v                 // compile error -- a subset access is a read
+```
 
 ## Range literals
 
@@ -245,6 +319,9 @@ _(2, 5)                // same as: f => f(2, 5) -- '_' can be the callee too
 _.name                 // same as: x => x.name
 _ + _                  // same as: (x, y) => x + y
 arr[_]                 // same as: x => arr[x]
+_[?0]; _.?name         // same as: x => x[?0]; x => x.?name -- a soft slot stays soft
+_[_, _]; _.(a, b)      // same as: (x, i, j) => x[i, j]; x => x.(a, b)
+_@(_); _[_,]           // same as: (x, i) => x@(i); (x, i) => x[i,]
 _ ? "yes" : "no"       // same as: x => x ? "yes" : "no"
 
 foo(1, bar(_, 2))      // '_' binds to the CLOSEST qualifying node -- here bar(_,2), not foo
@@ -315,8 +392,8 @@ Common runtime error kinds (from `e.kind()` / error messages, full list in [lang
 | `not_callable` | tried to call a non-function value |
 | `unresolved reference` | variable not declared |
 | `redeclared` | `:=` used on an already-declared name in the same scope |
-| `index_out_of_bounds` | out-of-range array/string/bytes index |
-| `not_sliceable` | invalid slice target or bounds |
+| `index_out_of_bounds` | out-of-range array/string/bytes index; a strict slice bound out of range or against the step |
+| `not_sliceable` | a slice of a value without positions, or a zero step |
 | `not_assignable` | type doesn't support assignment via indexing/field access |
 | `requirement` | a `require(cond, payload)` whose condition was falsy |
 | `division_by_zero` | `/` or `%` with a zero divisor |
@@ -405,7 +482,9 @@ a.prepend(0); a.push_first(0)      // front forms; arguments stay in order
 a.insert(1, 9)              // element insert at a position (raises out of range); a.splice(i, del, ...) edits
 a.trim(); a.trim(0)         // drop leading/trailing blanks (undefined + zeros) / your own element set
 a.has_prefix([3, 1]); a.remove_prefix([3, 1]); a.replace(1, 9); a.pad_end(5)
-a.slice(1, 3)               // clamps; a.slice_view(1, 3)/a.chunk_view(2) share storage (is_view(x) tells)
+a.slice(1, 3)               // strict, as a[1:3]; a.slice_view(1, 3)/a.chunk_view(2) share storage (is_view(x) tells)
+a.cut(1, 1)                 // [[3], [1], [2]] -- k widths, k+1 pieces (what remains last); a width past the end raises
+a.cut_exact(2, 1)           // [[3, 1], [2]] -- exactly k pieces; raises unless the widths cover a (string/bytes/runes too)
 a.copy_shallow(); a.freeze(); a.freeze_shallow()
 // every mutating member has the _in_place suffix and raises kind "not_mutable" on a frozen receiver
 
@@ -565,7 +644,8 @@ for k in dict({a: 1}) { }      // k is the KEY -- a map's element is its key; us
 bytes([97,255]).string().bytes() // bytes([97,255]) -- byte<->text conversion is TOTAL and lossless: an octet
                                 //   that is not a symbol becomes its escape (U+DC80..DCFF); is_utf8() finds it
 '\udcff'; u"\udcff"             // the escape for 0xFF, spelled in a rune/runes literal; a string writes "\xff"
-undefined.a.b.c                 // undefined -- chained access never panics, only the FIRST missing step matters
+r.zz.b.c                        // Runtime Error -- key_not_found at r.zz: a missing part raises; r.?zz.?b.?c is undefined
+x := 0; x ?= 5                  // x stays 0 -- ?= tests for undefined, not falsiness (0, "", false are values)
 (-2.5d).round_down(0)           // -2d -- "down" is toward ZERO (Python's ROUND_DOWN); toward -inf is round_floor
 "ab".repeat("2"); "ab".repeat(2.0)  // "abab" -- a parameter reads its type's EXACT conversion only (stdlib.md):
 "ab".repeat(true); math.sin(1.5d)   // raise -- bool is no count, decimal is not exactly a float (write x.float())
@@ -578,11 +658,14 @@ undefined.a.b.c                 // undefined -- chained access never panics, onl
 | Declare a variable         | `x = 1` (declares if new) / `var x = 1` |
 | Force a new local (shadow) | `if x := ...; ... { }` |
 | Swap two variables         | `a, b = b, a` |
-| Unpack an array            | `a, b = [1, 2]` |
+| Unpack an array            | `a, b = [1, 2]` / `a, ...rest = xs` / `a, ?b = xs` |
+| Split a fixed-width text   | `y, m, d = s.cut_exact(4, 2, 2)` / with a tail: `head, rest = s.cut(4)` |
 | Unpack module members      | `cbrt, pi = import("math")` / one: `cbrt = import("math").cbrt` |
 | Loop N times                | `for i = 0; i < n; i++ { }` or `for v in 0..n { }` |
 | Loop over a collection      | `for v in c { }` / `for k, v in c { }` |
 | Ternary                     | `cond ? a : b` |
+| Read a part that may be missing | `d[?"k"]` / `r.?name` (`undefined` on a miss) |
+| Default a missing value     | `x ?= v` / `d["k"] ?= v` / `r.k ?= v` |
 | Anonymous function          | `x => x * 2` / `func(x) { return x * 2 }` |
 | Partial application (simple)| `foo(1, _, 2)` (same as `x => foo(1, x, 2)`) |
 | Ensure cleanup runs          | `defer f.close()` |

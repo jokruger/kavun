@@ -7,7 +7,8 @@ import (
 	"github.com/jokruger/kavun/core"
 )
 
-// MethodCall represents a method call expression.
+// MethodCall represents a method call expression x.name(args). Soft marks x.?name(args): a soft read of x.?name
+// (a miss answers undefined), then an ordinary call of whatever was read.
 type MethodCall struct {
 	Object     ast.Expression
 	MethodName string
@@ -16,6 +17,7 @@ type MethodCall struct {
 	Args       []ast.Expression
 	Ellipsis   core.Pos
 	RParen     core.Pos
+	Soft       bool
 }
 
 func (e *MethodCall) Pos() core.Pos {
@@ -34,7 +36,11 @@ func (e *MethodCall) String() string {
 	if len(args) > 0 && e.Ellipsis.IsValid() {
 		args[len(args)-1] = args[len(args)-1] + "..."
 	}
-	return e.Object.String() + "." + e.MethodName + "(" + strings.Join(args, ", ") + ")"
+	sel := "."
+	if e.Soft {
+		sel = ".?"
+	}
+	return e.Object.String() + sel + e.MethodName + "(" + strings.Join(args, ", ") + ")"
 }
 
 func (e *MethodCall) IsUndefinedLiteral() bool {

@@ -812,6 +812,224 @@ func TestVM_JumpUsesInstructionIndex(t *testing.T) {
 	require.Equal(t, core.IntValue(3), globals[0])
 }
 
+// JumpDefined pops the tested value; on a value that is not undefined it pops Op1 more and jumps, on undefined it
+// falls through. The read flags: ReadSoft answers a miss with undefined, ReadKeep leaves the operands below.
+func TestVM_JumpDefinedAndReadFlags(t *testing.T) {
+	globals := runVM(t, concatInsts(
+		compiler.NewPushInt(7),                                // 0: left below by the taken branch's drop
+		compiler.NewPushInt(8),                                // 1
+		compiler.NewPushInt(9),                                // 2: tested, defined
+		compiler.NewJumpDefined(1, 6),                         // 3: pops 9 and 8, jumps
+		compiler.NewPushInt(-1),                               // 4
+		compiler.NewStoreGlobal(0),                            // 5
+		compiler.NewStoreGlobal(1),                            // 6: 7
+		compiler.NewPushUndefined(),                           // 7
+		compiler.NewJumpDefined(0, 11),                        // 8: pops undefined, falls through
+		compiler.NewPushInt(5),                                // 9
+		compiler.NewStoreGlobal(2),                            // 10
+		compiler.NewPushInt(1),                                // 11
+		compiler.NewMakeArray(1),                              // 12: [1]
+		compiler.NewPushInt(4),                                // 13
+		compiler.NewAccessIndexFlags(bc.ReadSoft|bc.ReadKeep), // 14: [1], 4, undefined
+		compiler.NewStoreGlobal(3),                            // 15: undefined
+		compiler.NewStoreGlobal(4),                            // 16: 4
+		compiler.NewStoreGlobal(5),                            // 17: [1]
+		compiler.NewSuspend(),
+	), core.Static{})
+
+	require.True(t, globals[0].Type == value.Undefined, "the taken branch skipped the store")
+	require.Equal(t, core.IntValue(7), globals[1])
+	require.Equal(t, core.IntValue(5), globals[2])
+	require.True(t, globals[3].Type == value.Undefined, "a soft miss answers undefined")
+	require.Equal(t, core.IntValue(4), globals[4])
+	require.Equal(t, value.Array, globals[5].Type)
+}
+
+// AccessIndexN pops the receiver and its N items and pushes one array: Op3 the inline soft mask, or with
+// KeyMaskStatic the static bytes index of it. AccessPropertyN replaces the receiver with the array of its names'
+// selector reads. A single AccessIndex whose key is a list reads the list's keys, ReadSoft making them all soft.
+func TestVM_MultiReads(t *testing.T) {
+	// arr prefixes a read with the array [10, 20]
+	arr := func(ins ...bc.Instruction) bc.Instructions {
+		return append(concatInsts(compiler.NewPushInt(10), compiler.NewPushInt(20), compiler.NewMakeArray(2)), ins...)
+	}
+	var ins bc.Instructions
+	for _, part := range []bc.Instructions{
+		arr(compiler.NewPushInt(1), compiler.NewPushInt(5), compiler.NewPushInt(0),
+			compiler.NewAccessIndexN(3, 0b010, false), compiler.NewStoreGlobal(0)), // [20, undefined, 10]
+		arr(compiler.NewPushInt(5), compiler.NewPushInt(1),
+			compiler.NewAccessIndexN(2, 0, true), compiler.NewStoreGlobal(1)), // the mask 0b01 from the static pool
+		arr(compiler.NewPushInt(1), compiler.NewPushInt(0), compiler.NewMakeArray(2),
+			compiler.NewAccessIndex(), compiler.NewStoreGlobal(2)), // a list in the single slot: [20, 10]
+		arr(compiler.NewPushInt(7), compiler.NewMakeArray(1),
+			compiler.NewAccessIndexFlags(bc.ReadSoft), compiler.NewStoreGlobal(3)), // soft list: [undefined]
+		arr(compiler.NewAccessPropertyN(0), compiler.NewStoreGlobal(4)), // [<len>, undefined]
+		{compiler.NewSuspend()},
+	} {
+		ins = append(ins, part...)
+	}
+	globals := runVM(t, ins, core.Static{
+		Bytes:   []core.Bytes{{Elements: []byte{0b01}}},
+		Unpacks: [][]core.UnpackTarget{{{Name: "len"}, {Name: "zz", Soft: true}}},
+	})
+	require.Equal(t, "[20, undefined, 10]", globals[0].String())
+	require.Equal(t, "[undefined, 20]", globals[1].String())
+	require.Equal(t, "[20, 10]", globals[2].String())
+	require.Equal(t, "[undefined]", globals[3].String())
+	require.Equal(t, "[<bound-member:array.len/0>, undefined]", globals[4].String())
+
+	// a strict miss raises the single read's error
+	m := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	m.Reset(bytecode(arr(compiler.NewPushInt(0), compiler.NewPushInt(5),
+		compiler.NewAccessIndexN(2, 0b01, false), compiler.NewPop(), compiler.NewSuspend()), core.Static{}), make([]core.Value, vm.GlobalsSize))
+	err := m.Run()
+	require.Error(t, err)
+	require.True(t, strings.Contains(err.Error(), "index_out_of_bounds: (index access) 5 out of range [0, 2]"), err.Error())
+}
+
+// With KeyGather, AccessIndexN is the subset access: the parts rebuilt in the receiver's type, a soft miss left out;
+// a receiver without a subset raises not_accessible. Under ReadKeep (the read of x[k] ?= y) a list key reads as
+// absent, so the conditional write (one key) raises its key error.
+func TestVM_SubsetReads(t *testing.T) {
+	arr := func(ins ...bc.Instruction) bc.Instructions {
+		return append(concatInsts(compiler.NewPushInt(10), compiler.NewPushInt(20), compiler.NewMakeArray(2)), ins...)
+	}
+	var ins bc.Instructions
+	for _, part := range []bc.Instructions{
+		arr(compiler.NewPushInt(1), compiler.NewPushInt(5), compiler.NewPushInt(0),
+			compiler.NewAccessSubsetN(3, 0b010, false), compiler.NewStoreGlobal(0)), // [20, 10]
+		arr(compiler.NewPushInt(5), compiler.NewPushInt(1),
+			compiler.NewAccessSubsetN(2, 0, true), compiler.NewStoreGlobal(1)), // the mask 0b01 from the static pool: [20]
+		{compiler.NewPushUndefined(), compiler.NewLoadStaticString(0), compiler.NewAccessSubsetN(1, 0b1, false),
+			compiler.NewStoreGlobal(2)}, // undefined
+		arr(compiler.NewPushInt(0), compiler.NewMakeArray(1), compiler.NewAccessIndexFlags(bc.ReadSoft|bc.ReadKeep),
+			compiler.NewStoreGlobal(3), compiler.NewPop(), compiler.NewPop()), // a list under ReadKeep: absent
+		{compiler.NewSuspend()},
+	} {
+		ins = append(ins, part...)
+	}
+	globals := runVM(t, ins, core.Static{
+		Bytes:   []core.Bytes{{Elements: []byte{0b01}}},
+		Strings: []string{"x"},
+	})
+	require.Equal(t, "[20, 10]", globals[0].String())
+	require.Equal(t, "[20]", globals[1].String())
+	require.True(t, globals[2].Type == value.Undefined, "every key soft on undefined: undefined")
+	require.True(t, globals[3].Type == value.Undefined, "a list under ReadKeep reads as absent")
+
+	// a receiver without parts raises as its single read does
+	m := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	m.Reset(bytecode(concatInsts(compiler.NewPushInt(5), compiler.NewPushInt(0),
+		compiler.NewAccessSubsetN(1, 0, false), compiler.NewPop(), compiler.NewSuspend()),
+		core.Static{}), make([]core.Value, vm.GlobalsSize))
+	err := m.Run()
+	require.Error(t, err)
+	require.True(t, strings.Contains(err.Error(), "not_accessible: type int does not support indexing"), err.Error())
+}
+
+// AssignIndexN pops the value, the receiver and its N items and writes the value's positions into the parts;
+// AssignPropertyN pops the value and the receiver and writes by name. A plain AssignIndex whose key is a list is the
+// multi-write of its keys; with WriteOneKey (a compound write) or WriteValueOnTop (a conditional one) the list is one
+// key and raises. A failing multi-write writes nothing and leaves the stack below it as it was.
+func TestVM_MultiWrites(t *testing.T) {
+	// arr pushes the array [10, 20] and stores it in global 0, then loads it again
+	arr := concatInsts(compiler.NewPushInt(10), compiler.NewPushInt(20), compiler.NewMakeArray(2), compiler.NewStoreGlobal(0))
+	pair := func(x, y int32) bc.Instructions {
+		return concatInsts(compiler.NewPushInt(x), compiler.NewPushInt(y), compiler.NewMakeArray(2))
+	}
+	var ins bc.Instructions
+	for _, part := range []bc.Instructions{
+		arr,
+		{compiler.NewPushInt(7)}, // below the writes: untouched
+		pair(1, 2), {compiler.NewLoadGlobal(0), compiler.NewPushInt(1), compiler.NewPushInt(0), compiler.NewAssignIndexN(2)},
+		pair(5, 6), {compiler.NewLoadGlobal(0)}, pair(0, 1), {compiler.NewAssignIndex()}, // a list key: [5, 6]
+		{compiler.NewMakeRecord(0), compiler.NewStoreGlobal(1)},
+		pair(3, 4), {compiler.NewLoadGlobal(1), compiler.NewAssignPropertyN(0)},
+		{compiler.NewStoreGlobal(2), compiler.NewSuspend()},
+	} {
+		ins = append(ins, part...)
+	}
+	globals := runVM(t, ins, core.Static{Unpacks: [][]core.UnpackTarget{{{Name: "x"}, {Name: "y"}}}})
+	require.Equal(t, "[5, 6]", globals[0].String())
+	require.Equal(t, `{"x": 3, "y": 4}`, globals[1].String())
+	require.Equal(t, core.IntValue(7), globals[2])
+
+	// a failing multi-write raises and writes nothing; a compound or conditional write takes one key
+	for _, tc := range []struct {
+		ins  bc.Instructions
+		want string
+	}{
+		{slices.Concat(pair(1, 2), concatInsts(compiler.NewLoadGlobal(0), compiler.NewPushInt(0), compiler.NewPushInt(5), compiler.NewAssignIndexN(2))),
+			"index_out_of_bounds: (index assign) 5 out of range [0, 2]"},
+		{slices.Concat(pair(1, 2), concatInsts(compiler.NewLoadGlobal(0), compiler.NewPushInt(0), compiler.NewAssignIndexN(1))),
+			"unpack_count: (multi-write) expected 1 value, got array of length 2"},
+		{slices.Concat(concatInsts(compiler.NewPushInt(1), compiler.NewLoadGlobal(0)), pair(0, 1), concatInsts(compiler.NewAssignIndexFlags(bc.WriteOneKey))),
+			"invalid_index_type: (index assign) expected int, got array"},
+		{slices.Concat(concatInsts(compiler.NewLoadGlobal(0)), pair(0, 1), concatInsts(compiler.NewPushInt(1), compiler.NewAssignIndexFlags(bc.WriteValueOnTop))),
+			"invalid_index_type: (index assign) expected int, got array"},
+	} {
+		globals := make([]core.Value, vm.GlobalsSize)
+		m := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+		m.Reset(bytecode(slices.Concat(arr, tc.ins, concatInsts(compiler.NewSuspend())), core.Static{}), globals)
+		err := m.Run()
+		require.Error(t, err)
+		require.True(t, strings.Contains(err.Error(), tc.want), err.Error())
+		require.Equal(t, "[10, 20]", globals[0].String(), tc.want)
+	}
+}
+
+// The Unpack static pool kind round-trips through the bytecode codec.
+func TestBytecodeUnpackTargets(t *testing.T) {
+	testBytecodeSerialization(t, bytecode(concatInsts(), core.Static{
+		Unpacks: [][]core.UnpackTarget{
+			{{Name: "a"}, {}, {Name: "b", Soft: true}},
+			{{Name: "c", Soft: true}, {Kind: core.UnpackRest}},
+		},
+	}))
+}
+
+// Unpack pops the value and pushes one part per named target, the first target's part on top; a list of more
+// targets than the VM's inline buffer holds takes the same path.
+func TestVM_Unpack(t *testing.T) {
+	targets := []core.UnpackTarget{{Name: "a"}, {}, {Name: "b"}, {Name: "c", Kind: core.UnpackRest}}
+	globals := runVM(t, concatInsts(
+		compiler.NewPushInt(7), // below the unpack: untouched
+		compiler.NewPushInt(1),
+		compiler.NewPushInt(2),
+		compiler.NewPushInt(3),
+		compiler.NewPushInt(4),
+		compiler.NewPushInt(5),
+		compiler.NewMakeArray(5), // [1, 2, 3, 4, 5]
+		compiler.NewUnpack(3, 0),
+		compiler.NewStoreGlobal(0), // a
+		compiler.NewStoreGlobal(1), // b
+		compiler.NewStoreGlobal(2), // c
+		compiler.NewStoreGlobal(3), // 7
+		compiler.NewSuspend(),
+	), core.Static{Unpacks: [][]core.UnpackTarget{targets}})
+	require.Equal(t, core.IntValue(1), globals[0])
+	require.Equal(t, core.IntValue(3), globals[1])
+	require.Equal(t, "[4, 5]", globals[2].String())
+	require.Equal(t, core.IntValue(7), globals[3])
+
+	const n = 40
+	var many []core.UnpackTarget
+	insts := concatInsts()
+	for i := range n {
+		many = append(many, core.UnpackTarget{Name: fmt.Sprintf("v%d", i)})
+		insts = append(insts, compiler.NewPushInt(int32(i)))
+	}
+	insts = append(insts, compiler.NewMakeArray(n), compiler.NewUnpack(n, 0))
+	for i := range n {
+		insts = append(insts, compiler.NewStoreGlobal(i))
+	}
+	insts = append(insts, compiler.NewSuspend())
+	globals = runVM(t, insts, core.Static{Unpacks: [][]core.UnpackTarget{many}})
+	for i := range n {
+		require.Equal(t, core.IntValue(int64(i)), globals[i])
+	}
+}
+
 // scriptValues compiles src with names declared, runs it on a fresh VM and answers that VM with the named globals, so a test can call
 // the script's functions from the host the way a callback member does.
 func scriptValues(t *testing.T, src string, names ...string) (*vm.VM, map[string]core.Value) {

@@ -526,6 +526,36 @@ func stringPushItems(name string, args []Value) ([]rune, error) {
 
 // runeSpanToByteSpan translates the rune-offset span [si, ei) into the byte-offset span of str that contains
 // exactly those symbols. Offsets must already be normalized. O(1) on ASCII, one scan otherwise.
+// stringPieces answers the pieces cut / cut_exact name by their ends (readCutWidths, in symbols), in an array: each
+// the strict slice of its span, the symbol offsets translated to octet offsets as runeSpanToByteSpan translates them
+// — in one walk over the text for all the ends.
+func stringPieces(v Value, ends []int) Value {
+	str := *(*string)(v.Ptr)
+	offs := make([]int, len(ends)) // the octet offset of each end
+	if stringASCIIFastPath(v, str) {
+		copy(offs, ends)
+	} else {
+		j, k := 0, 0 // the symbol at octet bi, the next end to place
+		for bi := range str {
+			for k < len(ends) && ends[k] == j {
+				offs[k] = bi
+				k++
+			}
+			j++
+		}
+		for ; k < len(ends); k++ {
+			offs[k] = len(str)
+		}
+	}
+	pieces := make([]Value, len(ends))
+	at, atb := 0, 0
+	for i, e := range ends {
+		pieces[i] = newStringValueCounted(str[atb:offs[i]], int64(e-at))
+		at, atb = e, offs[i]
+	}
+	return NewArrayValue(pieces, false)
+}
+
 func runeSpanToByteSpan(v Value, str string, si, ei int64) (int64, int64) {
 	if stringASCIIFastPath(v, str) {
 		return si, ei

@@ -1551,8 +1551,9 @@ func TestRecord_Index(t *testing.T) {
 
 	require.NoError(t, err)
 
-	res, err := m.AccessIndex(k)
+	res, found, err := m.AccessIndex(k)
 	require.NoError(t, err)
+	require.True(t, found)
 	require.Equal(t, v, res)
 }
 

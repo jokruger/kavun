@@ -23,6 +23,7 @@ import (
 	"github.com/jokruger/kavun/core/member"
 	"github.com/jokruger/kavun/core/token"
 	"github.com/jokruger/kavun/core/token/tokens"
+	"github.com/jokruger/kavun/errs"
 	"github.com/jokruger/kavun/internal/text"
 	"github.com/jokruger/kavun/parser"
 	"github.com/jokruger/kavun/vm"
@@ -194,22 +195,33 @@ func (c *Compiler) compileExpression(node ast.Expression, name string) (err erro
 			return err
 		}
 		name := node.Sel.(*scalar.String).Value
-		_, err = c.emitAt(node, node.Sel.Pos(), NewAccessProperty(member.Lookup(name), c.addStaticString(name)))
+		_, err = c.emitAt(node, node.Sel.Pos(), NewAccessPropertyFlags(member.Lookup(name), c.addStaticString(name), softFlag(node.Soft)))
 		if err != nil {
 			return err
 		}
 
 	case *expression.Index:
+		if s, ok := node.Index.(*scalar.String); ok {
+			if err = c.checkModuleKeys(node.Expr, []ast.Node{node.Index}, []string{s.Value}, []bool{node.Soft}); err != nil {
+				return err
+			}
+		}
 		if err = c.CompileNode(node.Expr); err != nil {
 			return err
 		}
 		if err = c.CompileNode(node.Index); err != nil {
 			return err
 		}
-		_, err = c.emitAt(node, node.LBrack, NewAccessIndex())
+		_, err = c.emitAt(node, node.LBrack, NewAccessIndexFlags(softFlag(node.Soft)))
 		if err != nil {
 			return err
 		}
+
+	case *expression.IndexList:
+		return c.compileIndexList(node)
+
+	case *expression.NameList:
+		return c.compileNameList(node)
 
 	case *expression.Slice:
 		return c.compileSliceExpr(node)
@@ -241,6 +253,9 @@ func (c *Compiler) compileExpression(node ast.Expression, name string) (err erro
 		}
 
 	case *expression.MethodCall:
+		if node.Soft {
+			return c.compileSoftMethodCall(node)
+		}
 		if err = c.CompileNode(node.Object); err != nil {
 			return err
 		}
@@ -513,6 +528,11 @@ func (c *Compiler) compileIdentifier(node *expression.Identifier) (err error) {
 // bindings), so any future extension of range() — e.g. non-int argument types — applies to both forms automatically;
 // there is exactly one implementation of range construction, just two ways to reach it.
 func (c *Compiler) compileRangeExpr(node *expression.Range) (err error) {
+	for _, e := range []ast.Expression{node.Low, node.High, node.Step} {
+		if e != nil && isBarePlaceholder(e) {
+			return c.errorf(e, "a placeholder cannot stand inside a range (lo..hi, lo..hi:step); write a lambda, or a slice x[lo:hi] with the placeholder as its bound")
+		}
+	}
 	sym, ok := c.symbolTable.ResolveBuiltin("range")
 	if !ok {
 		return c.errorf(node, "unresolved reference 'range'")
@@ -565,18 +585,30 @@ func (c *Compiler) compileSliceExpr(node *expression.Slice) (err error) {
 		if err = c.CompileNode(node.Step); err != nil {
 			return err
 		}
-		_, err = c.emitAt(node, node.LBrack, NewSliceStep())
+		_, err = c.emitAt(node, node.LBrack, NewSliceStepFlags(sliceSoftFlags(node)))
 		if err != nil {
 			return err
 		}
 	} else {
-		_, err = c.emitAt(node, node.LBrack, NewSlice())
+		_, err = c.emitAt(node, node.LBrack, NewSliceFlags(sliceSoftFlags(node)))
 		if err != nil {
 			return err
 		}
 	}
 
 	return nil
+}
+
+// sliceSoftFlags answers the Op1 flags of a slice's soft bounds, x[?lo:?hi].
+func sliceSoftFlags(node *expression.Slice) uint8 {
+	var flags uint8
+	if node.SoftLow {
+		flags |= bc.SliceSoftLow
+	}
+	if node.SoftHigh {
+		flags |= bc.SliceSoftHigh
+	}
+	return flags
 }
 
 // compileFunctionExpr compiles a function literal named name — its static path, "" for an anonymous one.
@@ -1271,6 +1303,25 @@ func (c *Compiler) compileDeferStmt(node *statement.Defer) (err error) {
 			return err
 		}
 	case *expression.MethodCall:
+		if call.Soft {
+			// x.?name(args): the soft read now, then an ordinary deferred call of whatever it read
+			if err = c.compileSoftMemberRead(call); err != nil {
+				return err
+			}
+			for _, arg := range call.Args {
+				if err = c.CompileNode(arg); err != nil {
+					return err
+				}
+			}
+			if call.Ellipsis.IsValid() {
+				return c.errorf(node, "defer with spread argument is not supported")
+			}
+			if len(call.Args) > maxCallArgs {
+				return c.errorf(node, "too many arguments in function call: %d (max: %d)", len(call.Args), maxCallArgs)
+			}
+			_, err = c.emitAt(node, node.Pos(), NewDefer(len(call.Args)))
+			return err
+		}
 		if err = c.CompileNode(call.Object); err != nil {
 			return err
 		}
@@ -1298,7 +1349,20 @@ func (c *Compiler) compileDeferStmt(node *statement.Defer) (err error) {
 }
 
 func (c *Compiler) compileAssignStmt(node ast.Node, opPos core.Pos, lhs, rhs []ast.Expression, op token.Token) error {
+	for _, l := range lhs {
+		if slot := softTarget(l); slot != nil {
+			return c.errorf(slot, "cannot assign to the soft slot %s: '?' marks a read only", l.String())
+		}
+	}
 	numLHS, numRHS := len(lhs), len(rhs)
+	if t, ok := lhs[0].(*expression.UnpackTarget); ok && numLHS == 1 {
+		if !t.IsRest() {
+			return c.errorf(t, "cannot assign to %s: '?' marks a soft target of a destructuring list (a, ?b := v); a single target is never soft", t.String())
+		}
+		if numRHS == 1 {
+			return c.compileUnpackStmt(node, lhs, rhs, op) // `...rest := v`: a list of one target
+		}
+	}
 	switch {
 	case numLHS > 1 && numRHS > 1:
 		if numLHS != numRHS {
@@ -1311,8 +1375,20 @@ func (c *Compiler) compileAssignStmt(node ast.Node, opPos core.Pos, lhs, rhs []a
 		return c.errorf(node, "assignment mismatch: %d name(s) on the left, %d value(s) on the right", numLHS, numRHS)
 	}
 
+	if isMultiWriteTarget(lhs[0]) {
+		return c.compileMultiWriteStmt(node, lhs[0], rhs[0], op)
+	}
+
+	if op == tokens.QuestionAssign {
+		return c.compileCondAssignStmt(node, opPos, lhs[0], rhs[0])
+	}
+
 	// resolve left-hand side: a plain name, or a selector/index chain rooted at one
 	ident, hasSelector := assignTargetRoot(lhs[0])
+	if ident == "" {
+		// a slice, a call, a literal: nothing a write can reach (a slice is a read only — there is no slice write)
+		return c.errorf(lhs[0], "%s", unrootedTargetMessage(lhs[0]))
+	}
 
 	if ident == "_" && !hasSelector && (op == tokens.Assign || op == tokens.Define) {
 		// '_' is never a real variable - it discards a value. The right-hand side is still compiled/evaluated for
@@ -1399,10 +1475,406 @@ func (c *Compiler) compileAssignStmt(node ast.Node, opPos core.Pos, lhs, rhs []a
 		if err := c.CompileNode(t.Index); err != nil {
 			return err
 		}
-		_, err = c.emitAt(node, t.LBrack, NewAssignIndex())
+		in := NewAssignIndex() // a plain write: a list key at run time is the multi-write x[ks] = v
+		if op != tokens.Assign {
+			in = NewAssignIndexFlags(bc.WriteOneKey) // a compound write takes one key: a list raises as the write's key
+		}
+		_, err = c.emitAt(node, t.LBrack, in)
 		return err
 	}
 	return c.emitStoreForSymbol(node, symbol, op)
+}
+
+// compileIndexList compiles the multi-read x[k1, ?k2, …]: the receiver, each item left to right, then one
+// AccessIndexN carrying the soft mask — inline for up to 32 items, or for any count when no item is soft; otherwise
+// a static bytes value holding one bit per item. The subset access x@(k1, ?k2, …) is the same instruction with
+// bc.KeyGather. A one-item key list x[k,] is the same instruction, answering an array of one.
+func (c *Compiler) compileIndexList(node *expression.IndexList) error {
+	n := len(node.Items)
+	if n > maxKeyItems {
+		return c.errorf(node, "too many items in a key list: %d (max: %d)", n, maxKeyItems)
+	}
+	keys, names, soft := make([]ast.Node, n), make([]string, n), make([]bool, n)
+	for i, it := range node.Items {
+		keys[i], soft[i] = it.Key, it.Soft
+		if s, ok := it.Key.(*scalar.String); ok {
+			names[i] = s.Value
+		}
+	}
+	if err := c.checkModuleKeys(node.Expr, keys, names, soft); err != nil {
+		return err
+	}
+	if err := c.CompileNode(node.Expr); err != nil {
+		return err
+	}
+	var mask uint32
+	anySoft := false
+	for i, it := range node.Items {
+		if err := c.CompileNode(it.Key); err != nil {
+			return err
+		}
+		if it.Soft {
+			anySoft = true
+			if i < 32 {
+				mask |= 1 << i
+			}
+		}
+	}
+	static := false
+	if anySoft && n > 32 {
+		bits := make([]byte, (n+7)/8)
+		for i, it := range node.Items {
+			if it.Soft {
+				bits[i>>3] |= 1 << (i & 7)
+			}
+		}
+		mask, static = uint32(c.addStaticBytes(core.Bytes{Elements: bits})), true
+	}
+	in := NewAccessIndexN(n, mask, static)
+	if node.Subset {
+		in = NewAccessSubsetN(n, mask, static)
+	}
+	_, err := c.emitAt(node, node.LBrack, in)
+	return err
+}
+
+// compileNameList compiles the name form x.(a, ?b): the receiver, then one AccessPropertyN over the names — each
+// read as the selector x.a / x.?b reads it.
+func (c *Compiler) compileNameList(node *expression.NameList) error {
+	if len(node.Names) > maxKeyItems {
+		return c.errorf(node, "too many names in a name form: %d (max: %d)", len(node.Names), maxKeyItems)
+	}
+	keys, spelled, soft := make([]ast.Node, len(node.Names)), make([]string, len(node.Names)), make([]bool, len(node.Names))
+	for i, n := range node.Names {
+		keys[i], spelled[i], soft[i] = &expression.Identifier{Name: n.Name, NamePos: n.NamePos}, n.Name, n.Soft
+	}
+	if err := c.checkModuleKeys(node.Expr, keys, spelled, soft); err != nil {
+		return err
+	}
+	if err := c.CompileNode(node.Expr); err != nil {
+		return err
+	}
+	names := make([]core.UnpackTarget, len(node.Names))
+	for i, n := range node.Names {
+		names[i] = core.UnpackTarget{Name: n.Name, Kind: core.UnpackOne, Soft: n.Soft}
+	}
+	_, err := c.emitAt(node, node.LParen, NewAccessPropertyN(c.sb.AddUnpack(names)))
+	return err
+}
+
+// isMultiWriteTarget reports whether an assignment target is a key list x[k1, k2] / x[k,] or a name form x.(a, b) —
+// the multi-write's targets; a subset access x@(…) is no target at all.
+func isMultiWriteTarget(e ast.Expression) bool {
+	switch t := e.(type) {
+	case *expression.IndexList:
+		return !t.Subset
+	case *expression.NameList:
+		return true
+	}
+	return false
+}
+
+// compileMultiWriteStmt compiles the multi-write x[k1, …, kN] = v / x[k,] = v / x.(a, b) = v: a positional unpack of v into the
+// parts (core.WriteMany, core.WriteNames — exact count, all-or-nothing). Only '=' takes it: a compound operator,
+// '++'/'--', '?=' and ':=' are compile errors, and so is a '?' on an item (refused before, by softTarget).
+//
+// Evaluation order, as the single write x[k] = v: the right-hand side, then the receiver (once), then each item
+// left to right; then one instruction checks everything and writes.
+func (c *Compiler) compileMultiWriteStmt(node ast.Node, target, rhs ast.Expression, op token.Token) error {
+	switch {
+	case op == tokens.Define:
+		return c.errorf(node, "cannot use ':=' with the key list %s: a multi-write writes the parts of an existing value; write '='", target.String())
+	case op == tokens.QuestionAssign:
+		return c.errorf(node, "cannot use '?=' with the key list %s: a conditional assignment writes one part (x[k] ?= v)", target.String())
+	case op != tokens.Assign:
+		spelled := op.String()
+		if inc, ok := node.(*statement.IncDec); ok {
+			spelled = inc.Token.String()
+		}
+		return c.errorf(node, "cannot use '%s' with the key list %s: a multi-write takes '=' only", spelled, target.String())
+	}
+
+	var recv ast.Expression
+	switch t := target.(type) {
+	case *expression.IndexList:
+		recv = t.Expr
+		if len(t.Items) > maxKeyItems {
+			return c.errorf(target, "too many items in a key list: %d (max: %d)", len(t.Items), maxKeyItems)
+		}
+	case *expression.NameList:
+		recv = t.Expr
+		if len(t.Names) > maxKeyItems {
+			return c.errorf(target, "too many names in a name form: %d (max: %d)", len(t.Names), maxKeyItems)
+		}
+	}
+	ident, _ := assignTargetRoot(recv)
+	if ident == "" {
+		return c.errorf(target, "cannot assign to %s: the target must be a variable, or an index or a selector rooted at one", target.String())
+	}
+	if _, _, err := c.resolveAssignSymbol(node, ident, op, true, false); err != nil {
+		return err
+	}
+
+	// what literals prove: a key list of plain keys (no list can hide in a literal key) against an array literal
+	if keys, ok := literalKeyCount(target); ok && c.checksLiterals() {
+		if arr, ok := rhs.(*composite.Array); ok && int64(len(arr.Elements)) != keys {
+			return c.errorf(rhs, "%s", errs.NewMultiWriteCountError(keys, fmt.Sprintf("array of length %d", len(arr.Elements))).Message)
+		}
+	}
+
+	if err := c.CompileNode(rhs); err != nil {
+		return err
+	}
+	if err := c.CompileNode(recv); err != nil {
+		return err
+	}
+	switch t := target.(type) {
+	case *expression.IndexList:
+		for _, it := range t.Items {
+			if err := c.CompileNode(it.Key); err != nil {
+				return err
+			}
+		}
+		_, err := c.emitAt(node, t.LBrack, NewAssignIndexN(len(t.Items)))
+		return err
+	case *expression.NameList:
+		names := make([]core.UnpackTarget, len(t.Names))
+		for i, n := range t.Names {
+			names[i] = core.UnpackTarget{Name: n.Name, Kind: core.UnpackOne}
+		}
+		_, err := c.emitAt(node, t.LParen, NewAssignPropertyN(c.sb.AddUnpack(names)))
+		return err
+	}
+	return nil
+}
+
+// checksLiterals reports whether this compile reports what literals prove (a count mismatch between literal shapes,
+// an unknown name on a builtin module): only a compile of the AST as written — O0, or the pre-optimization
+// validation that every optimizing compile runs first (validatePreOptimization). The compile of the optimized AST
+// skips them, so a rewrite that produces a literal (a folded expression) never turns a run-time raise into a
+// compile error at one level and not at another.
+func (c *Compiler) checksLiterals() bool {
+	return c.oc == nil || c.oc.MaxPasses <= 0
+}
+
+// isPlainKeyLiteral reports whether a key-list item is a literal that can never be a list of keys: a scalar literal
+// other than a range.
+func isPlainKeyLiteral(e ast.Expression) bool {
+	if _, ok := e.(*scalar.Range); ok {
+		return false
+	}
+	return e.IsScalarLiteral()
+}
+
+// literalKeyCount answers the count of keys a key list or a name form names, when literals prove it: every item of a
+// key list a plain key literal (an identifier or a call may be a list at run time), every name of a name form. The
+// subset access never answers one (a soft miss drops a part, a repeated dict key collapses).
+func literalKeyCount(e ast.Expression) (int64, bool) {
+	switch t := e.(type) {
+	case *expression.IndexList:
+		if t.Subset {
+			return 0, false
+		}
+		for _, it := range t.Items {
+			if !isPlainKeyLiteral(it.Key) {
+				return 0, false
+			}
+		}
+		return int64(len(t.Items)), true
+	case *expression.NameList:
+		return int64(len(t.Names)), true
+	}
+	return 0, false
+}
+
+// literalPositions answers the count of positions a destructuring's right-hand side holds, when literals prove it:
+// an array literal, or a key list / name form whose key count they prove (literalKeyCount) — each answers an array.
+func literalPositions(e ast.Expression) (int64, bool) {
+	if arr, ok := e.(*composite.Array); ok {
+		return int64(len(arr.Elements)), true
+	}
+	return literalKeyCount(e)
+}
+
+// checkModuleKeys reports a name a builtin module does not have, read by an index, a key list, a name form or a
+// subset access on import("<builtin>") with a literal name and no '?' on it — as the destructuring of a module checks
+// its targets. The selector import("<builtin>").name is not checked.
+func (c *Compiler) checkModuleKeys(recv ast.Expression, keys []ast.Node, names []string, soft []bool) error {
+	imp, ok := recv.(*expression.Import)
+	if !ok || !c.checksLiterals() {
+		return nil
+	}
+	def, ok := core.LookupModule(imp.ModuleName)
+	if !ok {
+		return nil
+	}
+	for i, name := range names {
+		if !soft[i] && name != "" && !def.HasMember(name) {
+			return c.errorf(keys[i], "module '%s' has no member '%s'", def.Name, name)
+		}
+	}
+	return nil
+}
+
+// softFlag answers the read flag of a soft slot (x[?k], x.?name): bc.ReadSoft when soft.
+func softFlag(soft bool) uint8 {
+	if soft {
+		return bc.ReadSoft
+	}
+	return 0
+}
+
+// softTarget answers the marked slot (the key or the name, for the error's position) when an assignment target's
+// written slot — the last step, the one the assignment writes — carries '?', and nil otherwise. Only that step is
+// refused: `x.?a.b = 1` reads x.?a softly and writes .b.
+func softTarget(e ast.Expression) ast.Node {
+	switch t := e.(type) {
+	case *expression.Selector:
+		if t.Soft {
+			return t.Sel
+		}
+	case *expression.Index:
+		if t.Soft {
+			return t.Index
+		}
+	case *expression.IndexList:
+		if !t.Subset {
+			for _, it := range t.Items {
+				if it.Soft {
+					return it.Key
+				}
+			}
+		}
+	case *expression.NameList:
+		for _, n := range t.Names {
+			if n.Soft {
+				return &expression.Identifier{Name: n.Name, NamePos: n.NamePos}
+			}
+		}
+	}
+	return nil
+}
+
+// compileSoftMemberRead compiles the read half of x.?name(args): the receiver, then the soft read of x.?name — a
+// member read as a bound member, a field as its value, a miss as undefined.
+func (c *Compiler) compileSoftMemberRead(node *expression.MethodCall) error {
+	if err := c.CompileNode(node.Object); err != nil {
+		return err
+	}
+	_, err := c.emitAt(node, node.MethodPos, NewAccessPropertyFlags(member.Lookup(node.MethodName), c.addStaticString(node.MethodName), bc.ReadSoft))
+	return err
+}
+
+// compileSoftMethodCall compiles x.?name(args): the soft read x.?name, then an ordinary call of whatever it read —
+// a bound member or a field's function is called, a miss calls undefined and raises as that call does. It never
+// takes the member-call path (CallMember), whose miss would raise invalid_method.
+func (c *Compiler) compileSoftMethodCall(node *expression.MethodCall) error {
+	if err := c.compileSoftMemberRead(node); err != nil {
+		return err
+	}
+	for _, arg := range node.Args {
+		if err := c.CompileNode(arg); err != nil {
+			return err
+		}
+	}
+	if len(node.Args) > maxCallArgs {
+		return c.errorf(node, "too many arguments in function call: %d (max: %d)", len(node.Args), maxCallArgs)
+	}
+	_, err := c.emitAt(node, node.LParen, NewCallFunction(len(node.Args), node.Ellipsis.IsValid()))
+	return err
+}
+
+// compileCondAssignStmt compiles the conditional assignment `x ?= y`: a soft read of the target, and only when it
+// answers undefined, y is evaluated and written as `x = y` writes it. The target's receiver and key are evaluated
+// once (the read keeps them on the stack for the write); a name not declared yet is declared and assigned, exactly
+// as `=` declares one.
+func (c *Compiler) compileCondAssignStmt(node ast.Node, opPos core.Pos, target, rhs ast.Expression) error {
+	ident, hasSelector := assignTargetRoot(target)
+	if ident == "" {
+		return c.errorf(target, "%s", unrootedTargetMessage(target))
+	}
+	if ident == "_" && !hasSelector {
+		return c.errorf(node, "cannot use '_' as the target of '?=': '_' is never a value")
+	}
+	if _, ok := target.(*expression.Identifier); ok {
+		if s, _, ok := c.symbolTable.Resolve(ident, false); ok && s.Scope == ScopeBuiltin {
+			return nil // a builtin is never undefined: nothing to assign, and y is not evaluated
+		}
+	}
+	_, isFunc := rhs.(*expression.Function)
+	symbol, exists, err := c.resolveAssignSymbol(node, ident, tokens.Assign, hasSelector, isFunc)
+	if err != nil {
+		return err
+	}
+
+	var jump int
+	switch t := target.(type) {
+	case *expression.Identifier:
+		if !exists {
+			// a new name: a soft read of it answers undefined, so it is declared and assigned as `=` does
+			c.pendingName = targetNamePath(target)
+			if err := c.CompileNode(rhs); err != nil {
+				return err
+			}
+			symbol = c.defineAssignSymbolIfNeeded(ident, tokens.Assign, false, isFunc, exists, symbol)
+			return c.emitStoreForSymbol(node, symbol, tokens.Assign)
+		}
+		if err := c.CompileNode(t); err != nil {
+			return err
+		}
+		if jump, err = c.emitAt(node, opPos, NewJumpDefined(0, 0)); err != nil {
+			return err
+		}
+		c.pendingName = targetNamePath(target)
+		if err := c.CompileNode(rhs); err != nil {
+			return err
+		}
+		if err := c.emitStoreForSymbol(node, symbol, tokens.Assign); err != nil {
+			return err
+		}
+	case *expression.Selector:
+		if err := c.CompileNode(t.Expr); err != nil {
+			return err
+		}
+		name := t.Sel.(*scalar.String).Value
+		id, nameIndex := member.Lookup(name), c.addStaticString(name)
+		if _, err := c.emitAt(node, t.Sel.Pos(), NewAccessPropertyFlags(id, nameIndex, bc.ReadSoft|bc.ReadKeep)); err != nil {
+			return err
+		}
+		if jump, err = c.emitAt(node, opPos, NewJumpDefined(1, 0)); err != nil {
+			return err
+		}
+		c.pendingName = targetNamePath(target)
+		if err := c.CompileNode(rhs); err != nil {
+			return err
+		}
+		if _, err := c.emitAt(node, t.Sel.Pos(), NewAssignPropertyFlags(id, nameIndex, bc.WriteValueOnTop)); err != nil {
+			return err
+		}
+	case *expression.Index:
+		if err := c.CompileNode(t.Expr); err != nil {
+			return err
+		}
+		if err := c.CompileNode(t.Index); err != nil {
+			return err
+		}
+		if _, err := c.emitAt(node, t.LBrack, NewAccessIndexFlags(bc.ReadSoft|bc.ReadKeep)); err != nil {
+			return err
+		}
+		if jump, err = c.emitAt(node, opPos, NewJumpDefined(2, 0)); err != nil {
+			return err
+		}
+		c.pendingName = targetNamePath(target)
+		if err := c.CompileNode(rhs); err != nil {
+			return err
+		}
+		if _, err := c.emitAt(node, t.LBrack, NewAssignIndexFlags(bc.WriteValueOnTop)); err != nil {
+			return err
+		}
+	default:
+		return c.errorf(node, "invalid target of '?=': %s", target.String())
+	}
+	return c.changeJumpAddr(jump, len(c.currentInstructions()))
 }
 
 // resolveAssignSymbol resolves the symbol targeted by an assignment to ident, applying the same rules a
@@ -1489,13 +1961,15 @@ func (c *Compiler) emitStoreForSymbol(node ast.Node, symbol *Symbol, op token.To
 	return err
 }
 
-// compileUnpackStmt compiles a destructuring assignment: 2+ plain identifiers (or '_') on the LHS and exactly one
-// right-hand side expression. See docs/language.md for the full semantics - in short: array unpack is positional
-// and errors if the RHS is shorter than the LHS (mirroring arr[i] out-of-bounds); dict/record unpack is keyed by
-// name and fills a missing key with undefined (mirroring record.missing_key); module unpack is keyed by name and
-// reads each one as m.name does, so a miss raises - a compile error when the RHS is import("<builtin module>");
-// '_' is never a real variable - it discards a position for array unpack, or is inert filler for dict/record/module
-// unpack - and may repeat freely.
+// compileUnpackStmt compiles a destructuring assignment: a target list — two or more targets, or one rest target —
+// and exactly one right-hand side value. See docs/language.md § Destructuring for the rule; core.Unpack is its
+// run-time half. A target is a plain name, `_`, `?name`, `...name` or `..._`; a rest target is last and single, and
+// never soft. `_` is never a real variable: it takes its part (a position, the rest) and binds nothing, and it may
+// repeat freely.
+//
+// Evaluation order: the right-hand side, then the Unpack instruction —
+// which checks the count (by position) or the names (by name) before it reads any part, and answers every part or
+// raises — then the stores. A raise therefore leaves every target as it was.
 func (c *Compiler) compileUnpackStmt(node ast.Node, lhs, rhs []ast.Expression, op token.Token) error {
 	if len(rhs) != 1 {
 		return c.errorf(node, "destructuring assignment requires a single right-hand side expression")
@@ -1507,33 +1981,63 @@ func (c *Compiler) compileUnpackStmt(node ast.Node, lhs, rhs []ast.Expression, o
 		return c.errorf(node, "too many names in destructuring assignment: %d (max: %d)", len(lhs), maxUnpackNames)
 	}
 
-	names := make([]string, len(lhs))
+	targets := make([]core.UnpackTarget, len(lhs))
 	seen := make(map[string]bool, len(lhs))
 	for i, l := range lhs {
-		id, ok := l.(*expression.Identifier)
-		if !ok {
+		var name string
+		switch t := l.(type) {
+		case *expression.Identifier:
+			name = t.Name
+		case *expression.UnpackTarget:
+			name = t.Name.Name
+			targets[i].Soft = t.Soft
+			if t.IsRest() {
+				if t.Soft {
+					return c.errorf(l, "a rest target is never soft: '...%s' binds what is left, possibly nothing; drop the '?'", name)
+				}
+				if i != len(lhs)-1 {
+					return c.errorf(l, "'%s' must be the last target: a rest takes all that is left", t.String())
+				}
+				targets[i].Kind = core.UnpackRest
+			}
+		default:
+			if isMultiWriteTarget(l) {
+				return c.errorf(l, "destructuring target must be a plain identifier: the key list %s is a target only on its own (x[k1, k2] = v)", l.String())
+			}
 			return c.errorf(l, "destructuring target must be a plain identifier")
 		}
-		if id.Name == "_" {
+		if name == "_" {
 			continue
 		}
-		if seen[id.Name] {
-			return c.errorf(l, "'%s' used more than once in destructuring assignment", id.Name)
+		if seen[name] {
+			return c.errorf(l, "'%s' used more than once in destructuring assignment", name)
 		}
-		seen[id.Name] = true
-		names[i] = id.Name
+		seen[name] = true
+		targets[i].Name = name
 	}
 
-	symbols := make([]*Symbol, len(names))
-	exists := make([]bool, len(names))
-	for i, name := range names {
-		if name == "" {
-			continue
+	var named []int // the targets that bind, in target order
+	for i, t := range targets {
+		if t.Name != "" {
+			named = append(named, i)
 		}
+	}
+	symbols := make([]*Symbol, len(targets))
+	exists := make([]bool, len(targets))
+	for _, i := range named {
 		var err error
-		symbols[i], exists[i], err = c.resolveAssignSymbol(lhs[i], name, op, false, false)
+		symbols[i], exists[i], err = c.resolveAssignSymbol(lhs[i], targets[i].Name, op, false, false)
 		if err != nil {
 			return err
+		}
+	}
+
+	// what literals prove: the count of positions of an array literal, or of a key list whose key count they prove,
+	// against the positions the list takes
+	if got, ok := literalPositions(rhs[0]); ok && c.checksLiterals() {
+		least, most, hasRest := core.UnpackBounds(targets)
+		if got < least || (!hasRest && got > most) {
+			return c.errorf(rhs[0], "%s", errs.NewUnpackCountError(core.UnpackExpected(least, most, hasRest), fmt.Sprintf("array of length %d", got)).Message)
 		}
 	}
 
@@ -1542,36 +2046,32 @@ func (c *Compiler) compileUnpackStmt(node ast.Node, lhs, rhs []ast.Expression, o
 	}
 
 	// import("<builtin module>") on the right (compiling it checked the grant): its names are known now, so a miss
-	// is a compile error; the VM keeps the same check, as a raise, for every other module value
+	// of a strict name or a named rest is a compile error; the VM keeps the same checks, as raises, for every other
+	// module value
 	if imp, ok := rhs[0].(*expression.Import); ok {
 		if def, ok := core.LookupModule(imp.ModuleName); ok {
-			for i, name := range names {
-				if name != "" && !def.HasMember(name) {
-					return c.errorf(lhs[i], "module '%s' has no member '%s'", def.Name, name)
+			for i, t := range targets {
+				switch {
+				case t.Kind == core.UnpackRest && t.Name != "":
+					return c.errorf(lhs[i], "cannot destructure module '%s' with a rest target: a module cannot be narrowed", def.Name)
+				case t.Kind == core.UnpackOne && t.Name != "" && !t.Soft && !def.HasMember(t.Name):
+					return c.errorf(lhs[i], "module '%s' has no member '%s'", def.Name, t.Name)
 				}
 			}
 		}
 	}
 
-	for i, name := range names {
-		if name != "" {
-			symbols[i] = c.defineAssignSymbolIfNeeded(name, op, false, false, exists[i], symbols[i])
-		}
+	for _, i := range named {
+		symbols[i] = c.defineAssignSymbolIfNeeded(targets[i].Name, op, false, false, exists[i], symbols[i])
 	}
 
-	poolIdx := c.sb.AddNameList(names)
-	if _, err := c.emit(node, NewUnpack(len(names), poolIdx)); err != nil {
+	poolIdx := c.sb.AddUnpack(targets)
+	if _, err := c.emit(node, NewUnpack(len(named), poolIdx)); err != nil {
 		return err
 	}
 
-	// Store/discard in the same order the VM pushes results (position 0 ends up on top of the stack).
-	for i, name := range names {
-		if name == "" {
-			if _, err := c.emit(node, NewPop()); err != nil {
-				return err
-			}
-			continue
-		}
+	// the parts come in target order, the first on top of the stack
+	for _, i := range named {
 		if err := c.emitStoreForSymbol(node, symbols[i], op); err != nil {
 			return err
 		}
@@ -2160,6 +2660,18 @@ func (c *Compiler) loc(p core.Pos) core.Loc {
 // assignTargetRoot answers the name an assignment target is rooted at and whether the target is a selector/index
 // chain on it (`a`, `a.b`, `a[k].c`). A chain rooted at anything but a name answers "" — refused by
 // resolveAssignSymbol as an unresolved reference.
+// unrootedTargetMessage is the compile error of an assignment target that no write can reach: one that is not a
+// variable, or an index or a selector chain rooted at one (`f().x = 1`, `[1, 2][0] = 5`, `a[0:1] = v`).
+func unrootedTargetMessage(target ast.Expression) string {
+	switch t := target.(type) {
+	case *expression.IndexList:
+		if t.Subset {
+			return fmt.Sprintf("cannot assign to the subset access %s: a subset is read, never assigned", target.String())
+		}
+	}
+	return fmt.Sprintf("cannot assign to %s: the target must be a variable, or an index or a selector rooted at one", target.String())
+}
+
 func assignTargetRoot(expr ast.Expression) (name string, hasSelector bool) {
 	for {
 		switch term := expr.(type) {
@@ -2211,7 +2723,7 @@ func (c *Compiler) optimizeFunc(node ast.Node) (err error) {
 		newInsts = append(newInsts, ci)
 
 		switch ci.Op {
-		case opcodes.Jump, opcodes.JumpFalsy, opcodes.AndJump, opcodes.OrJump:
+		case opcodes.Jump, opcodes.JumpFalsy, opcodes.AndJump, opcodes.OrJump, opcodes.JumpDefined:
 			reachableDsts[int(ci.Op3)] = true
 		case opcodes.Return:
 			deadCode = true
@@ -2231,7 +2743,7 @@ func (c *Compiler) optimizeFunc(node ast.Node) (err error) {
 
 	err = iterateInstructions(newInsts, func(pos int, ci bc.Instruction) (bool, error) {
 		switch ci.Op {
-		case opcodes.Jump, opcodes.JumpFalsy, opcodes.AndJump, opcodes.OrJump:
+		case opcodes.Jump, opcodes.JumpFalsy, opcodes.AndJump, opcodes.OrJump, opcodes.JumpDefined:
 			newDst, ok := posMap[int(ci.Op3)]
 			if ok {
 				t := ci

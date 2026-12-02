@@ -82,7 +82,13 @@ a[0]             // => 10
 a[-1]            // => 50 — negative indices count from the end
 a[1:3]           // => [20, 30]
 a[::-1]          // => [50, 40, 30, 20, 10] — three-part slice with negative step
+a[1:9]           // Error: index_out_of_bounds: (slice) end 9 out of range [-5, 5] for length 5
+a[1:?9]          // => [20, 30, 40, 50] — a soft bound clamps
+a[3:1]           // Error: index_out_of_bounds — bounds against the step's direction
+a[3:?1]          // => [] — the empty slice when a bound is soft
 a[7]             // Error: index_out_of_bounds: (index access) 7 out of range [0, 5]
+a[?7]            // => undefined — the soft read answers a miss with undefined
+a[?-1]           // => 50
 a[1.0]           // => 20 — a whole number is a position
 a["1":3]         // => [20, 30] — so is int text
 a[1.5]           // Error: invalid_value — never truncated
@@ -92,9 +98,53 @@ a[undefined:2]   // => [10, 20] — an undefined bound is an omitted one
 
 An index, a slice bound and a step are int positions, read as an int parameter reads its argument — an `int`, a
 `byte`, a whole `float` or `decimal`, int text — so `a[i:j]` reads its bounds exactly as `a.slice(i, j)` does; a
-fractional number raises `invalid_value`, and a type an int parameter refuses raises `invalid_index_type`. Slice
-bounds clamp; single-element access raises out of range. Index assignment (`a[0] = 99`) reads its index the same
-way, mutates in place and raises on an immutable array.
+fractional number raises `invalid_value`, and a type an int parameter refuses raises `invalid_index_type`. A slice
+is strict, as single-element access is: a bound outside `-len … len`, or bounds against the step's direction,
+raise `index_out_of_bounds`; a `?` on a bound makes it soft — clamped, and reversed bounds answer `[]` (see
+[Slices](../../language.md#slices)). Index assignment (`a[0] = 99`) reads its index the same way, mutates in place
+and raises on an immutable array; a slice is a read only.
+
+### Reading many elements
+
+`a[i, j, …]` answers a new array of the elements at the keys, in key order, each read as `a[i]` reads it. An
+`array` or a `range` among the keys is a list of positions: it contributes its elements, so `a[[i, j]]` is
+`a[i, j]` and `a[1..3]` is `a[1, 2]` — a slice is spelled `a[1:3]`. A `?` makes a key soft, or every key of a
+list (`a[?ks]`): a soft miss answers `undefined` at its position, a strict one raises. See
+[language § Key lists](../../language.md#key-lists-xk1-k2):
+
+```go
+a = [10, 20, 30, 40, 50]
+a[0, -1]         // => [10, 50]
+a[[4, 0, 4]]     // => [50, 10, 50] — duplicates are read twice
+a[1..3]          // => [20, 30]
+a[0, 3..5]       // => [10, 40, 50]
+a[0, ?9]         // => [10, undefined]
+a[?3..7]         // => [40, 50, undefined, undefined]
+a[0, 9]          // Error: index_out_of_bounds
+a[[0, [1]]]      // Error: invalid_index_type — a list cannot hold a list
+a.(len, first)   // => [<bound-member:array.len/0>, <bound-member:array.first/0+>] — the name form reads members
+```
+
+### Writing many elements
+
+`a[i, j, …] = v` writes the positions of `v` into the elements at the keys — the same key list, a list among the
+keys contributing its positions, so `a[ks] = v` and `a[0..2] = v` write too. `v` must have positions (`array`,
+`string`, `bytes`, `runes`, `range`), exactly one per key (else `unpack_count`); each element is written as
+`a[i] = x` writes one, and every position is checked before the first write, so a failing multi-write leaves the
+array as it was. See [language § Multi-write](../../language.md#multi-write-xk1-k2--v):
+
+```go
+a = [1, 2, 3]
+a[0, 2] = [10, 30]
+a                // => [10, 2, 30]
+a[0..2] = "xy"
+a                // => ['x', 'y', 30]
+a[2, 0] = a[0, 2]
+a                // => [30, 'y', 'x']
+a[0, 9] = [0, 0]  // Error: index_out_of_bounds
+a                // => [30, 'y', 'x'] — untouched
+a[0, 1] = 5      // Error: invalid_unpack_type — one value is never written to every element
+```
 
 ## Operators
 
@@ -105,6 +155,14 @@ way, mutates in place and raises on an immutable array.
 | `a * n` | `repeat(n)`: the right operand is a **count**, not an element — the count is read exactly as `repeat` reads it (an `int`, a `byte`, a whole `float`/`decimal`, int text; a fractional or negative count raises `invalid_value`), any other operand type, or text that does not read as an int, raises `invalid_binary_operator`. No reflected direction — `n * a` raises |
 | `a - x` | exactly `remove(x)`: an `array` operand removes every occurrence of that contiguous run — never set difference; every other value removes every equal element; `undefined` propagates |
 | `x in a` | the value readings of `contains`: element or run; a callable operand raises — an operator operand is always a value |
+| `a[i]` | the element at position `i` (an int position, negative counting from the end); a position outside the array raises `index_out_of_bounds`; [`get`](#get) is its member twin |
+| `a[?i]` | the soft read: a position outside the array answers `undefined` (a key that is no position still raises). See [language § Soft reads](../../language.md#soft-reads-xk-and-xname) |
+| `a[i, j, …]`, `a[i,]` | the key list (one key and a comma: a key list of one): an **array** of the elements, each read as `a[i]`; an `array` or a `range` key is a list of positions; `a.get([i, j])` is its member twin. See [language § Key lists](../../language.md#key-lists-xk1-k2) |
+| `a@(i, j, …)` | the subset access: a new **array** of the elements at the keys, in key order — the key list of `a[…]`, a repeated key repeated, a soft miss (`?`) left out; [`pick`](#pick) is its member twin. See [language § Subset access](../../language.md#subset-access-xk1-k2) |
+| `a[i:j]` | a new **array** of the elements from `i` up to `j`, as [`slice`](#slice) reads them; a bound outside `-len … len` raises `index_out_of_bounds`. See [language § Slices](../../language.md#slices) |
+| `a[?i:?j]` | the slice with soft bounds: a `?` bound out of range is clamped, and reversed bounds answer `[]` |
+| `a[i] = v` | replaces the element at `i`, a position that must exist (`index_out_of_bounds`); a frozen array raises `not_assignable` |
+| `a[i, j, …] = v` | the multi-write: `v` must have positions, one per key, written in key order, all or nothing. See [language § Multi-write](../../language.md#multi-write-xk1-k2--v) |
 | `==` / `!=` | deep equality, element by element, through any nesting |
 | `<` `>` `<=` `>=` | **not defined** — raises; an array has no total order. `sort()` orders the *elements*, which must be mutually comparable |
 
@@ -326,6 +384,23 @@ choose the form, reorder, fix or drop arguments:
 [1, 2].reduce(0, max)                           // => 2
 ```
 
+## Destructuring
+
+An array destructures by position: the target count is exact, `?name` is a soft position and `...name` binds the
+rest (see [language.md § Destructuring assignment](../../language.md#destructuring-assignment)):
+
+```go
+a, b := [1, 2]
+a                               // => 1
+first, ?second := [1]
+second                          // => undefined
+head, _, ...tail := [1, 2, 3, 4, 5]
+head                            // => 1
+tail                            // => [3, 4, 5]
+v := [1, 2, 3]
+x, y := v                       // Error: unpack_count
+```
+
 ## Members
 
 - [`all(...x) -> bool`](#all)
@@ -341,6 +416,8 @@ choose the form, reorder, fix or drop arguments:
 - [`copy() -> array`](#copy)
 - [`copy_shallow() -> array`](#copy_shallow)
 - [`count(...x) -> int`](#count)
+- [`cut(...widths) -> array`](#cut)
+- [`cut_exact(...widths) -> array`](#cut_exact)
 - [`dedup() -> array`](#dedup)
 - [`dedup_in_place() -> array`](#dedup_in_place)
 - [`dict([default]) -> dict`](#dict)
@@ -351,6 +428,7 @@ choose the form, reorder, fix or drop arguments:
 - [`format([spec]) -> string`](#format)
 - [`freeze() -> array`](#freeze)
 - [`freeze_shallow() -> array`](#freeze_shallow)
+- [`get(key[, default]) -> value`](#get)
 - [`has_prefix(x, ...more) -> bool`](#has_prefix)
 - [`has_suffix(x, ...more) -> bool`](#has_suffix)
 - [`index([x[, default]]) -> int`](#index)
@@ -371,6 +449,7 @@ choose the form, reorder, fix or drop arguments:
 - [`pad_end_in_place(n[, fill]) -> array`](#pad_end_in_place)
 - [`pad_start(n[, fill]) -> array`](#pad_start)
 - [`pad_start_in_place(n[, fill]) -> array`](#pad_start_in_place)
+- [`pick(keys[, default]) -> array`](#pick)
 - [`prepend(...xs) -> array`](#prepend)
 - [`prepend_in_place(...xs) -> array`](#prepend_in_place)
 - [`push(...items) -> array`](#push)
@@ -549,6 +628,53 @@ A function argument gets the element, or `(index, element)` when it does not acc
 [1, 0, undefined, "", 2].count()   // => 2 — significant elements
 ```
 
+<a id="cut"></a>
+### `cut(...widths) -> array`
+
+Cut into pieces of the given widths, then what remains: `k` widths answer `k + 1` arrays.
+
+Each width is a count of elements, an int; an array or a range argument is a list of widths and contributes its
+elements (`a.cut([2, 1])`, `a.cut(2, layout)`; a list inside a list raises `invalid_argument_type`). The pieces
+are taken in order, and the last one holds what remains after the last width — possibly empty — so the result
+always has one piece more than there are widths and nothing is dropped; `a.cut()` answers `[a.slice()]`. A width
+of `0` is an empty piece. A negative width raises `invalid_value`, and a width past what remains raises
+`index_out_of_bounds`, as a strict [`slice`](#slice) bound does: nothing is clamped. Each piece is what the
+strict slice of its span answers — a new, mutable array holding the receiver's elements shallowly.
+
+`cut` keeps what remains as the last piece; [`cut_exact`](#cut_exact) answers only the sized pieces and requires
+the widths to cover the array exactly. Both pair with an ordinary
+[destructuring](../../language.md#destructuring-assignment) of the result.
+
+```go
+[1, 2, 3, 4, 5].cut(2, 1)        // => [[1, 2], [3], [4, 5]]
+[1, 2, 3].cut(3)                 // => [[1, 2, 3], []]
+[1, 2, 3].cut(0, [1, 1])         // => [[], [1], [2], [3]]
+[1, 2].cut()                     // => [[1, 2]]
+head, rest := [1, 2, 3].cut(1)
+rest                             // => [2, 3]
+[1, 2].cut(3)                    // Error: index_out_of_bounds
+[1, 2].cut(-1)                   // Error: invalid_value
+```
+
+<a id="cut_exact"></a>
+### `cut_exact(...widths) -> array`
+
+Cut into exactly the pieces of the given widths, which must cover the array: `k` widths answer `k` arrays.
+
+The widths are read as [`cut`](#cut) reads them, and each piece is the same new, mutable array. Nothing may be
+left over: when the widths cover fewer elements than the array holds, `cut_exact` raises `invalid_value` (naming
+the covered and the actual length), and a width past the end raises `index_out_of_bounds`. `a.cut_exact()`
+answers `[]` for an empty array and raises for any other.
+
+```go
+[1, 2, 3, 4].cut_exact(1, 3)     // => [[1], [2, 3, 4]]
+key, value := ["k", "v"].cut_exact(1, 1)
+value                            // => ["v"]
+[].cut_exact()                   // => []
+[1, 2, 3].cut_exact(1, 1)        // Error: invalid_value
+[1, 2, 3].cut_exact(2, 2)        // Error: index_out_of_bounds
+```
+
 <a id="dedup"></a>
 ### `dedup() -> array`
 
@@ -635,6 +761,27 @@ Answer a deep-immutable *copy*; the source and its aliases are untouched.
 ### `freeze_shallow() -> array`
 
 Mark the header you hold immutable without detaching; reassign to see it (`a = a.freeze_shallow()`).
+
+<a id="get"></a>
+### `get(key[, default]) -> value`
+
+Read one element, or several, as the index reads them — with a default at a miss instead of raising.
+
+`x.get(k)` is `x[k]`, and `x.get(ks)` with a list of indexes (an `array` or a `range`) is the key list `x[ks]`, an
+array of the elements. Without a default a miss raises exactly what the index raises; with one, a miss answers the
+default as-is — at each miss of a list. An index of the wrong type is no miss and raises either way. The member twin
+of the index, see [Key lists](../../language.md#key-lists-xk1-k2).
+
+```go
+a := [10, 20, 30]
+a.get(1)               // => 20
+a.get(-1)              // => 30
+a.get(9, 0)            // => 0
+a.get([0, 9], 0)       // => [10, 0]
+a.get(0..2)            // => [10, 20]
+a.get(9)               // Error: index_out_of_bounds
+a.get("x", 0)          // Error: invalid_index_type — a key of the wrong type is no miss
+```
 
 <a id="has_prefix"></a>
 ### `has_prefix(x, ...more) -> bool`
@@ -808,6 +955,27 @@ elements raises rather than exhausting the host.
 ### `pad_start_in_place(n[, fill]) -> array`
 
 In-place twin of `pad_start`.
+
+<a id="pick"></a>
+### `pick(keys[, default]) -> array`
+
+Narrow the array to the elements at the keys — a new array — with a default filling each miss instead of raising.
+
+`x.pick(ks)` is the subset access `x@(ks)`: `ks` an index, or a list of indexes (an `array` or a `range`), each read
+as the index reads it, and the elements come in key order, a repeated index repeated. Without a default a miss raises
+exactly what the index raises; with one, the default — any value — fills each miss, where the syntax form's soft key
+`x@(?k)` leaves the miss out. The result is new and mutable, its parts shared as `x[k]` answers them. See
+[Subset access](../../language.md#subset-access-xk1-k2).
+
+```go
+a := [10, 20, 30]
+a.pick([2, 0, 0])      // => [30, 10, 10]
+a.pick(1)              // => [20]
+a.pick(0..2)           // => [10, 20]
+a.pick([0, 9], 0)      // => [10, 0]
+a@(0, ?9)              // => [10] — the syntax form drops a soft miss
+a.pick([0, 9])         // Error: index_out_of_bounds
+```
 
 <a id="prepend"></a>
 ### `prepend(...xs) -> array`
@@ -992,15 +1160,19 @@ In-place twin of `shuffle`.
 <a id="slice"></a>
 ### `slice([start[, end]]) -> array`
 
-Answer a copy of the elements from `start` to `end`; bounds **clamp** (contrast `splice`, which raises), negative indices count from the end.
+Answer a copy of the elements from `start` to `end`; negative indices count from the end, and a bound out of range raises.
 
-Equivalent to `a[start:end]` with a name usable in a chain.
+Equivalent to `a[start:end]` with a name usable in a chain, and as strict: a bound outside `-len … len`, or a
+`start` after `end`, raises `index_out_of_bounds`. The soft bounds of the slice syntax clamp instead
+(`a[1:?99]`); see [Slices](../../language.md#slices).
 
 ```go
 a = [1, 2, 3]
-a.slice(1, 99)     // => [2, 3] — clamps
+a.slice(1, 3)      // => [2, 3]
 a.slice(-2)        // => [2, 3]
 a.slice()          // => [1, 2, 3] — full copy
+a.slice(1, 99)     // Error: index_out_of_bounds
+a[1:?99]           // => [2, 3] — a soft bound clamps
 ```
 
 <a id="slice_view"></a>
@@ -1043,8 +1215,7 @@ In-place twin of `sort`.
 Removes `delete_count` elements at `start`, then inserts the items there.
 
 The inserts take the add-side reading: an `array` argument **spreads** — the wrap (or `insert`) spells the
-element. `start` outside `[0, len]` raises: reading past the end is harmless (`slice` clamps), editing past it is
-not.
+element. `start` outside `[0, len]` raises.
 
 ```go
 [1, 2, 3, 4].splice(1, 2)          // => [1, 4]

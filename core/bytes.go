@@ -140,19 +140,44 @@ func NewBytesValue(b []byte, immutable bool) Value {
 //
 // All positions are octet positions, each an int position read as an int parameter reads it (`int`, `byte`, whole
 // `float`/`decimal`, int text; a fractional number raises `invalid_value`, another type `invalid_index_type`).
-// Negative indices count from the end; slices clamp. Slicing can split a multi-octet symbol — `bytes` does not know
-// or care:
+// Negative indices count from the end. A slice is strict: a bound outside `-len … len`, or bounds against the step's
+// direction, raise `index_out_of_bounds`; a `?` on a bound makes it soft — clamped, and reversed bounds answer the
+// empty slice. Slicing can split a multi-octet symbol — `bytes` does not know or care:
 //
 // ```go
 // bytes("héllo")[1]           // => byte(195) — the first octet of é
 // bytes("abc")[1.0:]          // => bytes([98, 99])
+// bytes("abc")[1:9]           // Error: index_out_of_bounds
+// bytes("abc")[:?9]           // => bytes([97, 98, 99])
 // bytes("abc")[true]          // Error: invalid_index_type
 // bytes("abc")[-1]            // => byte(99)
+// bytes("abc")[?3]            // => undefined — the soft read answers a miss with undefined
 // bytes("héllo").slice(0, 3)  // => bytes([104, 195, 169])
 // ```
 //
+// A key list `m[i, j, …]` answers an **array** of the bytes at the keys, each read as `m[i]`; an `array` or a
+// `range` key is a list of positions (`m[0..2]` is `m[0, 1]`, the slice is `m[0:2]`), and `?` marks a key soft, or
+// every key of a list. See [language § Key lists](kavun:doc/language#key-lists-xk1-k2):
+//
+// ```go
+// bytes("abc")[0, 2]          // => [byte(97), byte(99)]
+// bytes("abc")[1..3]          // => [byte(98), byte(99)]
+// bytes("abc")[?[0, 9]]       // => [byte(97), undefined]
+// bytes("abc")[0, 9]          // Error: index_out_of_bounds
+// ```
+//
 // Element writes (`m[i] = b'x'`) mutate the shared body and are visible through every alias; on a frozen or
-// literal value they raise.
+// literal value they raise. A multi-write `m[i, j] = v` writes the positions of `v` (exactly one per key), each read as
+// `m[i] = x` reads a byte, every key and value checked before the first write
+// ([language § Multi-write](kavun:doc/language#multi-write-xk1-k2--v)):
+//
+// ```go
+// m = bytes("abc")
+// m[0, 2] = "zx"
+// m                       // => bytes([122, 98, 120])
+// m[0, 1] = [65, 256]     // Error: invalid_index_type
+// m                       // => bytes([122, 98, 120]) — untouched
+// ```
 //
 // ## Operators
 //
@@ -163,6 +188,14 @@ func NewBytesValue(b []byte, immutable bool) Value {
 // | `*` | `repeat(n)`: the right operand is a **count**, not content — the count is read exactly as `repeat` reads it (an `int`, a `byte`, a whole `float`/`decimal`, int text; a fractional or negative count raises `invalid_value`), any other operand type, or text that does not read as an int, raises `invalid_binary_operator`. No reflected direction — `n * b` raises |
 // | `==` `!=` `<` `<=` `>` `>=` | content-based, octet by octet — compares across `string`/`runes`/`bytes` by text content |
 // | `in` | membership: `x in b` uses `contains`' value readings (element or run); raises on an unacceptable operand — never a silent `false` |
+// | `b[i]` | the octet at position `i`, as a `byte` (an int position, negative counting from the end); a position outside raises `index_out_of_bounds`; [`get`](#get) is its member twin |
+// | `b[?i]` | the soft read: a position outside answers `undefined`. See [language § Soft reads](kavun:doc/language#soft-reads-xk-and-xname) |
+// | `b[i, j, …]`, `b[i,]` | the key list (one key and a comma: a key list of one): an **array** of the octets, each read as `b[i]`; an `array` or a `range` key is a list of positions; `b.get([i, j])` is its member twin. See [language § Key lists](kavun:doc/language#key-lists-xk1-k2) |
+// | `b@(i, j, …)` | the subset access: new **bytes** of the octets at the keys, in key order — the key list of `b[…]`, a soft miss left out; [`pick`](#pick) is its member twin. See [language § Subset access](kavun:doc/language#subset-access-xk1-k2) |
+// | `b[i:j]` | new **bytes** from `i` up to `j`, as [`slice`](#slice) reads them; a bound outside `-len … len` raises `index_out_of_bounds`. See [language § Slices](kavun:doc/language#slices) |
+// | `b[?i:?j]` | the slice with soft bounds: a `?` bound out of range is clamped, and reversed bounds answer an empty value |
+// | `b[i] = x` | replaces the octet at `i`, a position that must exist (`index_out_of_bounds`); `x` must read as one octet (`invalid_index_type`); a frozen value raises `not_assignable` |
+// | `b[i, j, …] = x` | the multi-write: `x` must have positions, one per key, each written as `b[i] = x` writes it, all or nothing. See [language § Multi-write](kavun:doc/language#multi-write-xk1-k2--v) |
 //
 // Operand acceptance — every accepted operand is text content, encoded into octets. Encoding is total, so
 // `bytes` accepts every text-ish operand unconditionally:
@@ -337,26 +370,46 @@ func NewBytesValue(b []byte, immutable bool) Value {
 // bytes("abcd").keep("bd".contains)                         // => bytes([98, 100])
 // ```
 //
+// ## Destructuring
+//
+// Bytes destructure by position: a plain target binds a `byte`, a rest target bytes (see [language.md §
+// Destructuring assignment](kavun:doc/language#destructuring-assignment)). A fixed binary layout is cut into its
+// fields first — [`cut`](kavun:type/bytes/cut) keeps the payload as the last piece:
+//
+// ```go
+// k, v, ...payload := b"KV\x02data"
+// k                               // => byte(75)
+// payload                         // => bytes([2, 100, 97, 116, 97])
+// data := b"KV\x02data"
+// magic, ver, body := data.cut(2, 1)
+// magic                           // => bytes([75, 86])
+// ver                             // => bytes([2])
+// body                            // => bytes([100, 97, 116, 97])
+// ```
+//
 //kavun:type bytes
 
 var TypeBytes = ValueTypeDescr{
-	Name:                MutabilityNameHook(bytesTypeName, immutableBytesTypeName),                              // PURE by contract
-	String:              bytesTypeString,                                                                        // PURE by contract
-	Format:              bytesTypeFormat,                                                                        // PURE by contract
-	Interface:           func(v Value) any { return (*Bytes)(v.Ptr).Elements },                                  // PURE by contract
-	EncodeJSON:          bytesTypeEncodeJSON,                                                                    // PURE by contract
-	EncodeBinary:        bytesTypeEncodeBinary,                                                                  // PURE by contract
-	DecodeBinary:        bytesTypeDecodeBinary,                                                                  // IMPURE by contract (mutates target)
-	IsTrue:              func(v Value) (bool, error) { return len((*Bytes)(v.Ptr).Elements) > 0, nil },          // PURE by contract
-	IsIterable:          ConstHook(true),                                                                        // PURE by contract
-	Iterator:            bytesTypeIterator,                                                                      // PURE by contract (constructs fresh iterator)
-	Equal:               bytesTypeEqual,                                                                         // PURE by contract
-	BinaryOp:            bytesTypeBinaryOp,                                                                      // PURE by contract
-	Copy:                bytesTypeCopy,                                                                          // PURE by contract
-	Len:                 func(v Value) int64 { return int64(len((*Bytes)(v.Ptr).Elements)) },                    // PURE by contract
-	AccessIndex:         bytesTypeAccessIndex,                                                                   // PURE by contract
-	AccessNamedProperty: noNamedProperty,                                                                        // PURE by contract
+	Name:                MutabilityNameHook(bytesTypeName, immutableBytesTypeName),                     // PURE by contract
+	String:              bytesTypeString,                                                               // PURE by contract
+	Format:              bytesTypeFormat,                                                               // PURE by contract
+	Interface:           func(v Value) any { return (*Bytes)(v.Ptr).Elements },                         // PURE by contract
+	EncodeJSON:          bytesTypeEncodeJSON,                                                           // PURE by contract
+	EncodeBinary:        bytesTypeEncodeBinary,                                                         // PURE by contract
+	DecodeBinary:        bytesTypeDecodeBinary,                                                         // IMPURE by contract (mutates target)
+	IsTrue:              func(v Value) (bool, error) { return len((*Bytes)(v.Ptr).Elements) > 0, nil }, // PURE by contract
+	IsIterable:          ConstHook(true),                                                               // PURE by contract
+	Iterator:            bytesTypeIterator,                                                             // PURE by contract (constructs fresh iterator)
+	Equal:               bytesTypeEqual,                                                                // PURE by contract
+	BinaryOp:            bytesTypeBinaryOp,                                                             // PURE by contract
+	Copy:                bytesTypeCopy,                                                                 // PURE by contract
+	Len:                 func(v Value) int64 { return int64(len((*Bytes)(v.Ptr).Elements)) },           // PURE by contract
+	AccessIndex:         bytesTypeAccessIndex,                                                          // PURE by contract
+	Gather:              bytesTypeGather,                                                               // PURE by contract
+	Positional:          true,
+	AccessNamedProperty: PropertyByLookup,                                                                       // PURE by contract
 	AssignIndex:         bytesTypeAssignIndex,                                                                   // IMPURE by contract
+	AssignIndexMany:     bytesTypeAssignIndexMany,                                                               // IMPURE by contract
 	Append:              bytesTypeAppend,                                                                        // MUTATE-DEPENDENT by contract (see ValueTypeDescr.Append)
 	Contains:            bytesTypeContains,                                                                      // PURE by contract
 	Slice:               bytesTypeSlice,                                                                         // PURE by contract
@@ -674,14 +727,25 @@ func bytesTypeCopy(v Value, _ bool) (Value, error) {
 	return NewBytesValue(t, false), nil
 }
 
-// PURE by contract
-func bytesTypeAccessIndex(v Value, index Value) (Value, error) {
-	elems := (*Bytes)(v.Ptr).Elements
-	i, err := resolveIndex("index access", index, len(elems))
-	if err != nil {
-		return Undefined, err
+// PURE by contract — x@(k1, …, kn): new bytes of the kept octets, in key order
+func bytesTypeGather(_ Value, _ []Value, vals []Value, kept []bool) (Value, error) {
+	out := make([]byte, 0, keptCount(kept))
+	for i, e := range vals {
+		if kept[i] {
+			out = append(out, byte(e.Data))
+		}
 	}
-	return ByteValue(elems[i]), nil
+	return NewBytesValue(out, false), nil
+}
+
+// PURE by contract
+func bytesTypeAccessIndex(v Value, index Value) (Value, bool, error) {
+	elems := (*Bytes)(v.Ptr).Elements
+	i, ok, err := readIndex(index, int64(len(elems)))
+	if !ok {
+		return Undefined, false, err
+	}
+	return ByteValue(elems[i]), true, nil
 }
 
 // IMPURE by contract: writes into the receiver. Not folded by the optimizer. See docs/purity.md.
@@ -702,10 +766,37 @@ func bytesTypeAssignIndex(v Value, index Value, r Value) error {
 	return nil
 }
 
-// PURE by contract. a[i:j] always answers an independently-owned copy; sharing is slice_view's job.
-func bytesTypeSlice(v Value, s Value, e Value) (Value, error) {
+// IMPURE by contract — x[k1, …, kn] = v: every index and every value (an octet, as the single write reads it)
+// checked before the first write, so a failing multi-write leaves the bytes as they were; a repeated index is
+// written in order.
+func bytesTypeAssignIndexMany(v Value, keys []Value, vals []Value) error {
+	if v.Immutable {
+		return errs.NewNotAssignableError(v.TypeName())
+	}
 	elems := (*Bytes)(v.Ptr).Elements
-	si, ei, err := resolveSliceBounds("slice", s, e, len(elems))
+	at := make([]int, len(keys))
+	octets := make([]byte, len(keys))
+	for i, k := range keys {
+		j, err := resolveIndex("index assign", k, len(elems))
+		if err != nil {
+			return err
+		}
+		c, ok := vals[i].AsByte()
+		if !ok {
+			return errs.NewInvalidIndexTypeError("index assign value", byteTypeName, vals[i].TypeName())
+		}
+		at[i], octets[i] = j, c
+	}
+	for i, j := range at {
+		elems[j] = octets[i]
+	}
+	return nil
+}
+
+// PURE by contract. a[i:j] always answers an independently-owned copy; sharing is slice_view's job.
+func bytesTypeSlice(v Value, s Value, e Value, soft SliceSoft) (Value, error) {
+	elems := (*Bytes)(v.Ptr).Elements
+	si, ei, err := ResolveSliceBounds("slice", s, e, soft, len(elems))
 	if err != nil {
 		return Undefined, err
 	}
@@ -714,10 +805,24 @@ func bytesTypeSlice(v Value, s Value, e Value) (Value, error) {
 	return NewBytesValue(out, false), nil
 }
 
+// bytesPieces answers the pieces cut / cut_exact name by their ends (readCutWidths), in an array: each a new,
+// mutable copy of its span of elems, as the strict slice of that span answers it.
+func bytesPieces(elems []byte, ends []int) Value {
+	pieces := make([]Value, len(ends))
+	at := 0
+	for i, e := range ends {
+		out := make([]byte, e-at)
+		copy(out, elems[at:e])
+		pieces[i] = NewBytesValue(out, false)
+		at = e
+	}
+	return NewArrayValue(pieces, false)
+}
+
 // PURE by contract
-func bytesTypeSliceStep(v Value, s Value, e Value, step Value) (Value, error) {
+func bytesTypeSliceStep(v Value, s Value, e Value, step Value, soft SliceSoft) (Value, error) {
 	elems := (*Bytes)(v.Ptr).Elements
-	start, end, st, err := resolveSliceStep(s, e, step, len(elems))
+	start, end, st, err := ResolveSliceStep(s, e, step, soft, len(elems))
 	if err != nil {
 		return Undefined, err
 	}
@@ -1272,6 +1377,24 @@ func bytesAddItems(name string, args []Value) ([]byte, error) {
 // argument raises even at length 1, which is the member's purpose (append/prepend take runs).
 func bytesPushItems(name string, args []Value) ([]byte, error) {
 	return bytesReadElementSet(name, args, "one element (a sequence argument never reads as an element here; append/prepend take runs)")
+}
+
+// bytesPickFill reads the default of bytes' pick: exactly one element, read by push's element reader
+// (bytesPushItems), so the default takes what push takes and raises the kind push raises; a value that is no
+// element is refused naming the default.
+func bytesPickFill(name string, args []Value) ([]Value, error) {
+	if len(args) != 2 {
+		return nil, nil // no default; a count above it is the caller's to refuse
+	}
+	switch args[1].Type {
+	case value.Byte, value.Int, value.Rune:
+		set, err := bytesPushItems(name, args[1:2])
+		if err != nil {
+			return nil, err
+		}
+		return []Value{ByteValue(set[0])}, nil
+	}
+	return nil, errs.NewInvalidArgumentTypeError(name, "default", "one element (a byte, an int in [0, 255], or a rune of one octet)", args[1].TypeName())
 }
 
 // bytesDeduped answers the elements with each run of equal neighbors collapsed to one.

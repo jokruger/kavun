@@ -38,13 +38,16 @@ func bytesFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return FormatWithSpec(v, id, args)
 }
 
-// Answer a copy of the elements from `start` to `end`; bounds **clamp** (contrast `splice`, which raises), negative
-// indices count from the end.
+// Answer a copy of the elements from `start` to `end`; negative indices count from the end, and a bound out of
+// range raises.
 //
-// `slice(i, j)` **clamps**.
+// Equivalent to `b[start:end]`, and as strict: a bound outside `-len … len`, or a `start` after `end`, raises
+// `index_out_of_bounds`. The soft bounds of the slice syntax clamp instead (`b[1:?99]`).
 //
 // ```go
-// bytes("abc").slice(1, 99)       // => bytes([98, 99]) — clamps
+// bytes("abc").slice(1, 3)        // => bytes([98, 99])
+// bytes("abc").slice(1, 99)       // Error: index_out_of_bounds
+// bytes("abc")[1:?99]             // => bytes([98, 99]) — a soft bound clamps
 // ```
 //
 //kavun:member slice pure ([start[, end]]) -> bytes
@@ -53,7 +56,7 @@ func bytesSlice(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	if err != nil {
 		return Undefined, err
 	}
-	return v.Slice(s, e)
+	return v.Slice(s, e, 0)
 }
 
 // Answer an independent, mutable copy.
@@ -642,6 +645,63 @@ func bytesIndexLast(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	return bytesLocate(vm, "index_last", v, args, true)
 }
 
+// Cut into pieces of the given widths, then what remains: `k` widths answer `k + 1` `bytes`.
+//
+// Each width is a count of octets, an int; an array or a range argument is a list of widths and contributes its
+// elements (a list inside a list raises `invalid_argument_type`). The pieces are taken in order, and the last one
+// holds what remains after the last width — possibly empty — so the result always has one piece more than there are
+// widths and nothing is dropped; `b.cut()` answers `[b.slice()]`. A width of `0` is an empty piece, a width of `1` a
+// one-octet `bytes`. A negative width raises `invalid_value`, and a width past what remains raises
+// `index_out_of_bounds`, as a strict [`slice`](#slice) bound does: nothing is clamped. Each piece is what the strict
+// slice of its span answers — a new, mutable copy of its octets.
+//
+// `cut` keeps what remains as the last piece — the payload after a fixed-width header; [`cut_exact`](#cut_exact)
+// answers only the sized pieces and requires the widths to cover the value exactly. Both pair with an ordinary
+// [destructuring](kavun:doc/language#destructuring-assignment) of the result.
+//
+// ```go
+// data := b"KVN\x02\x01payload"
+// magic, ver, flags, payload := data.cut(3, 1, 1)
+// magic                            // => bytes([75, 86, 78])
+// ver                              // => bytes([2])
+// payload.string()                 // => "payload"
+// b"ab".cut(3)                     // Error: index_out_of_bounds
+// ```
+//
+//kavun:member cut pure (...widths) -> array
+func bytesCut(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	elems := (*Bytes)(v.Ptr).Elements
+	ends, err := readCutWidths(id.String(), args, len(elems), false)
+	if err != nil {
+		return Undefined, err
+	}
+	return bytesPieces(elems, ends), nil
+}
+
+// Cut into exactly the pieces of the given widths, which must cover the value: `k` widths answer `k` `bytes`.
+//
+// The widths are read as [`cut`](#cut) reads them, and each piece is the same new, mutable copy. Nothing may be left
+// over: when the widths cover fewer octets than the value holds, `cut_exact` raises `invalid_value` (naming the
+// covered and the actual length), and a width past the end raises `index_out_of_bounds` — the checked fixed-width
+// record.
+//
+// ```go
+// tag, len16 := b"\x07\x00\x10".cut_exact(1, 2)
+// tag                              // => bytes([7])
+// len16                            // => bytes([0, 16])
+// b"abc".cut_exact(1)              // Error: invalid_value
+// ```
+//
+//kavun:member cut_exact pure (...widths) -> array
+func bytesCutExact(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	elems := (*Bytes)(v.Ptr).Elements
+	ends, err := readCutWidths(id.String(), args, len(elems), true)
+	if err != nil {
+		return Undefined, err
+	}
+	return bytesPieces(elems, ends), nil
+}
+
 // Split into `bytes` of up to `n` octets, each a copy.
 //
 // `chunk` copies, [`chunk_view`](#chunk_view) shares.
@@ -709,7 +769,7 @@ func bytesSliceView(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 		return Undefined, err
 	}
 	elems := (*Bytes)(v.Ptr).Elements
-	si, ei, err := resolveSliceBounds(name, s, e, len(elems))
+	si, ei, err := ResolveSliceBounds(name, s, e, 0, len(elems))
 	if err != nil {
 		return Undefined, err
 	}
@@ -1545,4 +1605,55 @@ func bytesPadEndInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 	}
 	(*Bytes)(v.Ptr).Set(out)
 	return v, nil
+}
+
+// Read one byte, or several, as the index reads them — with a default at a miss instead of raising.
+//
+// `x.get(k)` is `x[k]`, and `x.get(ks)` with a list of indexes (an `array` or a `range`) is the key list `x[ks]`, an
+// array of the bytes. Without a default a miss raises exactly what the index raises; with one, a miss answers the
+// default as-is — at each miss of a list. An index of the wrong type is no miss and raises either way. The member twin
+// of the index, see [Key lists](kavun:doc/language#key-lists-xk1-k2).
+//
+// ```go
+// b := bytes("abc")
+// b.get(1)               // => byte(98)
+// b.get(9, b'?')         // => byte(63)
+// b.get([0, 9], 0)       // => [byte(97), 0]
+// b.get(9)               // Error: index_out_of_bounds
+// ```
+//
+//kavun:member get pure (key[, default]) -> value
+func bytesGet(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+	return memberGet(v, args)
+}
+
+// Narrow the bytes to the bytes at the keys — a new bytes — with a default filling each miss instead of raising.
+//
+// `x.pick(ks)` is the subset access `x@(ks)`: `ks` an index, or a list of indexes (an `array` or a `range`), each read
+// as the index reads it, and the bytes come in key order, a repeated index repeated. Without a default a miss raises
+// exactly what the index raises; with one, the default fills each miss — it must be one element, read exactly as
+// [`push`](#push) reads one (a byte, an int in [0, 255], a rune of one octet) and raising what `push` raises, where
+// the syntax form's soft key `x@(?k)` leaves the miss out. The result is new and mutable. See
+// [Subset access](kavun:doc/language#subset-access-xk1-k2).
+//
+// ```go
+// b := bytes("abc")
+// b.pick([2, 0])         // => bytes([99, 97])
+// b.pick(1)              // => bytes([98])
+// b.pick([0, 9], 0)      // => bytes([97, 0])
+// b@(0, ?9)              // => bytes([97]) — the syntax form drops a soft miss
+// b.pick([0, 9])         // Error: index_out_of_bounds
+// b.pick([0, 9], 'z')    // => bytes([97, 122])
+// b.pick([0, 9], 256)    // Error: invalid_value
+// b.pick([0, 9], 'é')    // Error: invalid_value
+// b.pick([0, 9], "z")    // Error: invalid_argument_type
+// ```
+//
+//kavun:member pick pure (keys[, default]) -> bytes
+func bytesPick(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+	fill, err := bytesPickFill("pick", args)
+	if err != nil {
+		return Undefined, err
+	}
+	return memberPick("pick", v, args, fill)
 }

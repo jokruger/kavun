@@ -265,6 +265,37 @@ inc() // 1
 inc() // 2
 ```
 
+### Conditional assignment (`?=`)
+
+`x ?= y` assigns `y` to `x` only when a soft read of `x` (see [Soft reads](#soft-reads-xk-and-xname)) answers
+`undefined`: `x` holds `undefined`, `x` is a name not declared yet (it is declared and assigned, exactly as `x = y`
+declares it), or the target `d[k]`, `r.k`, `a[i]` is a missing part or a part holding `undefined`. Otherwise `x` is
+untouched. `y` is evaluated **only** when the assignment happens, and the target's receiver and key are evaluated
+once:
+
+```go
+x ?= 10            // x was not declared: x = 10
+x ?= 20            // x is 10: nothing happens
+n := 0
+n ?= 5             // 0 is a value: n stays 0 (as "", false and [] do)
+port := undefined
+port ?= 8080       // 8080
+opts ?= f()        // f() is called only when opts is undefined or new
+
+d := dict({a: 1})
+d["a"] ?= 0        // present: untouched
+d["k"] ?= 0        // missing: created
+r := {}
+r.port ?= 8080     // a record field, by selector
+a := [undefined, 1]
+a[0] ?= 5          // a holding undefined: [5, 1]
+a[9] ?= 0          // runtime error: index_out_of_bounds — the write raises, as a[9] = 0 does
+```
+
+The write is the one `=` performs, with its errors (`not_assignable` on a frozen receiver, `index_out_of_bounds`
+past the end of an array). `?=` is a statement with one target: there is no unpack form (`a, b ?= v` is an error,
+as `a, b += v` is), and the target's slot takes no `?` mark — it is a write.
+
 ### Parallel assignment
 
 When both sides name the same number (2 or more) of items, `=`/`:=` assigns them positionally — the left-hand side
@@ -281,60 +312,112 @@ below) is a compile-time error, since both counts are known statically.
 
 ### Destructuring assignment
 
-When the left-hand side names 2 or more targets and the right-hand side is a single expression, `=`/`:=`
-de-structures that value instead of performing an ordinary assignment. A single name (`a = expr`) is always an
-ordinary assignment — destructuring syntax adds no new punctuation, it is purely a function of how many names are
-on the left and how many expressions are on the right.
+When the left-hand side is a target list — two or more targets, or a single rest target — and the
+right-hand side is a single expression, `=`/`:=` destructures that value instead of performing an ordinary
+assignment. A single plain name (`a = expr`) is always an ordinary assignment.
+
+A target list reads like a parameter list. Each target is one of:
+
+| target | by position | by name |
+| --- | --- | --- |
+| `name` | the next position, `v[i]` | the key (field, member) `name` |
+| `_` | the next position, taken and discarded | nothing |
+| `?name` | the next position, `undefined` when the value ends before it | the key `name`, `undefined` when absent |
+| `...name` | all that is left, `v[i:]` in the value's type, possibly empty | the value without the named keys |
+| `..._` | all that is left, discarded | nothing |
 
 ```go
-a, b, c := [10, 20, 30]     // array unpack: positional - a=10, b=20, c=30
-a, b := {a: 1, b: 2, c: 3}  // dict/record unpack: keyed by name - a=1, b=2 ("c" ignored)
-cbrt, pi := import("math")  // module unpack: keyed by name - cbrt=math.cbrt, pi=math.pi
+a, b := [1, 2]                         // exact: a=1, b=2
+a, _, c := [1, 2, 3]                   // '_' is exactly one position
+a, ?b := [1]                           // b is undefined
+a, ...rest := [1, 2, 3]                // rest is [2, 3]
+a, ..._ := [1, 2, 3]                   // the tail discarded
+first, ...rest := "hello"              // 'h', "ello" — the rest keeps the value's type
+name, ?email := user                   // by name; email is undefined when user has none
+name, ...others := user                // others is user without name
+cbrt, pi := import("math")             // a module, by name
 ```
 
-Destructuring targets must be plain identifiers (or `_`, see below) — selectors and indexed targets
-(`a.b, c = ...`) are not supported.
-
-**Array unpack** is positional: the right-hand side must be at least as long as the number of targets, or the
-statement fails the same way `arr[i]` fails on an out-of-range index. Extra elements beyond the number of targets
-are ignored:
+Targets are plain identifiers (or `_`) behind their marks — selectors and indexed targets (`a.b, c = ...`) are not
+supported. A rest target is last and single, and never soft (`...?name` is a compile error: a rest is never
+absent, only empty). `?` marks a target only in a target list: a lone `?x = v` is a compile error, and `?` on a
+value is the soft-slot error. A target takes no size: an expression before `...` (`4...y`) is a parse error.
+Fixed-width fields are cut by the sequence members `cut` and `cut_exact` (on `string`, `bytes`, `runes`, `array`)
+and then unpacked: `cut(w1, …, wk)` answers the k pieces of those widths and what remains, `cut_exact` exactly the k
+pieces and raises unless they cover the value:
 
 ```go
-a, b := [1, 2, 3]       // a=1, b=2 - the 3rd element is never accessed
-a, b, c := [1, 2]       // runtime error: index_out_of_bounds - there is no element for c
+y, m, d := "20261201".cut_exact(4, 2, 2)        // "2026", "12", "01"
+magic, ver, flags, payload := data.cut(4, 1, 2)  // three header fields, then the rest of the bytes
 ```
 
-**Dict/record unpack** is keyed by name: each target's identifier is looked up as a key in the right-hand side. A
-missing key fills the target with `undefined` rather than erroring — the same behavior as indexing a dict/record
-with a missing key (`d["missing"]`). Keys present in the value but not named on the left are ignored:
+**Which reading.** The value decides, when the statement runs: a value whose type has positions (`array`,
+`string`, `bytes`, `runes`, `range`, an embedder sequence) is destructured by position; a `dict`, a `record` or a
+module by name. Anything else raises `invalid_unpack_type`.
+
+**By position, the count is exact.** Without a rest target the value must hold exactly the positions the list
+takes; with one, at least that many. Too many or too few raises `unpack_count`, naming both counts. A soft
+target's position may be past the end of the value — but a soft target never excuses extra elements, and a strict
+target after a missing position still raises:
 
 ```go
-a, b := {a: 1, c: 2}   // a=1, b=undefined - "b" is not a key of the right-hand side
+v := [1, 2, 3]
+a, b := v                   // runtime error: unpack_count: (unpack) expected 2 positions, got array of length 3
+a, b, c, d := v             // runtime error: unpack_count
+a, b, ..._ := v             // the explicit spelling of "the first two"
+a, ?b := v                  // runtime error: unpack_count — expected 1 to 2 positions
+a, ?b, c := [1]             // compile error: (unpack) expected 3 positions, got array of length 1 — c is strict
+a, ?b, ?c, ?d := v          // d is undefined
 ```
 
-**Module unpack** is keyed by name too: each target reads the module member of that name exactly as `m.name` does
-(its functions and constants). A name the module does not have **raises**, as `m.name` does (`invalid_selector`).
-When the right-hand side is written `import("<name>")` of a builtin module, the names are known when the script is
-compiled, so a missing one is a compile error; for any other module value (one held in a variable, say) it is the
-runtime raise. The module grant is unchanged — the `import` is what is granted. A source module's import answers
-whatever it exports, so a module exporting a dict unpacks as a dict. To take a single member, select it:
-`f := import("m").f`.
+When the count of positions is written out — an array literal, or a key list whose keys are all plain literals
+(`d["x", "y", "z"]`, `d["x",]`, `r.(a, b)`, each answering one element per key), a mismatch is a compile error with
+the same message; anything computed (a variable, a call, a key that may be a list) is checked when the statement
+runs.
+
+These compile-time checks — the counts that literals prove here and in a multi-write, the names of a builtin module
+written `import("<name>")` — read the source as written: a statement inside a branch or a function that never runs is
+checked too (`if false { a, b := [1] }` does not compile). Such an error stops the compile, so it is never something
+`recover()` can catch.
+
+One position reads as `v[i]` does: an array's element, a `rune` of a string or of runes, a `byte` of bytes, an
+`int` of a range. A rest target binds a part in the value's own type — `string`, `bytes`, `runes`, `array` — a new
+value; a range has no slice, so its rest is an array (`a, ...r := 0..4` → `r` is `[1, 2, 3]`).
+
+**By name**, each plain target reads the key named like it, exactly as `v["name"]` does (a module's member as
+`m.name` does), so a missing one **raises** — `key_not_found` for a dict or a record, `invalid_selector` for a
+module; `?name` binds `undefined` instead. Keys not named are ignored. `...name` binds a new `dict` (or `record`)
+without the keys the list names, soft names included; a module cannot be narrowed, so a named rest on a module
+raises `invalid_unpack_type`. `_` and `..._` read nothing.
 
 ```go
+a, b := {a: 1, b: 2, c: 3}        // a=1, b=2 - "c" is never read
+a, b := {a: 1, c: 2}              // runtime error: key_not_found - "b" is not a key of the right-hand side
+a, ...r := dict({a: 1, b: 2})     // r is dict({b: 2})
 hypot, pi := import("math")       // hypot=math.hypot, pi=math.pi
+cbrt, ?nope := import("math")     // nope is undefined
 cbrt, nope := import("math")      // compile error: module 'math' has no member 'nope'
 m := import("math")
 cbrt, nope := m                   // runtime error: invalid_selector - module 'math' has no member 'nope'
 cbrt := import("math").cbrt       // one name: a plain selector
 ```
 
+When the right-hand side is written `import("<name>")` of a builtin module, the names are known when the script is
+compiled, so a missing strict name or a named rest is a compile error; for any other module value
+(one held in a variable, say) it is the runtime raise. The module grant is unchanged — the `import` is what is
+granted. A source module's import answers whatever it exports, so a module exporting a record unpacks as a record.
+
+**Evaluation order, all or nothing.** The right-hand side is evaluated first; then the count (by position) or the
+target forms (by name) are checked, then the parts are read, and only when every part has been read are the
+targets assigned. A raise at any point leaves every target as it was. The right-hand side sees the names as they
+were before the statement: a target of `:=` is declared after it.
+
 **`_` discards a target.** It is never a real variable — it cannot be read back, and it may appear more than once
-in the same statement. Any other repeated name on the left is a compile error. For array unpack, `_` still consumes
-a position (and is still subject to the out-of-range check); for dict/record and module unpack, `_` performs no
-lookup at all and never requires a corresponding key or member to exist:
+in the same statement. Any other repeated name on the left is a compile error. By position `_` still takes its
+position (and counts toward the exact count); by name it performs no lookup at all:
 
 ```go
-a, _, c := [1, 2, 3]     // a=1, c=3 - position 1 is still bounds-checked
+a, _, c := [1, 2, 3]     // a=1, c=3 - position 1 is still counted
 a, _ := {a: 1}           // a=1 - no key lookup happens for the "_" position
 a, c, c := [1, 2, 3]     // compile error: 'c' used more than once in destructuring assignment
 ```
@@ -512,6 +595,7 @@ or similar first if you need that).
 | Membership and conditional | `in` `not in` `?:`                                         |
 | Range literal               | `..` `..:`                                                 |
 | Assignment and declaration | `=` `:=`                                                   |
+| Conditional assignment     | `?=`                                                       |
 | Compound assignment        | `+=` `-=` `*=` `/=` `%=` `&=` `\|=` `^=` `<<=` `>>=` `&^=` |
 | Increment and decrement    | `++` `--`                                                  |
 | Variadic spread in calls   | `...`                                                      |
@@ -544,14 +628,309 @@ buildable sequences (`array`/`string`/`runes`/`bytes`) — `x * n` is `x.repeat(
 [Type Reference](types.md) for the full cross-type operator map and
 [Extending types: operators](extending_types.md) for the dispatch mechanism behind it.
 
-Indexing works on strings, runes, arrays, bytes, and ranges. Slicing works on strings, runes, arrays, and bytes.
-Single-element indexing supports negative indices: `[-1]` is the last element, `[-2]` the second from the end, and
-so on. Out-of-bounds index access raises `index_out_of_bounds`, naming the index as written (`[1, 2][-5]` reports
-`-5`, not the counted-from-the-end position). Two-part slices follow the same rules: negative bounds
-count from the end, omitted bounds default to the natural edge, oversized bounds clamp silently, and an inverted slice
-returns an empty result. Arrays, strings, runes, and bytes also support three-part slices `start:end:step`: `step` is
-optional, can be negative, and cannot be zero; an explicit `undefined` step is an omitted one (`a[::undefined]` is
-`a[:]`).
+A container's parts are read and written through a small family of forms, each described below:
+
+| form | reads or writes |
+| --- | --- |
+| `x[k]`, `x.name` | one part; a miss raises |
+| `x[?k]`, `x.?name` | one part, `undefined` on a miss ([Soft reads](#soft-reads-xk-and-xname)) |
+| `x[k1, ?k2, ks]`, `x[k,]`, `x.(a, ?b)` | an `array` of the parts, one per key — also for one key with a comma, or one name; a list of keys spliced in ([Key lists](#key-lists-xk1-k2)) |
+| `x@(k1, ?k2, ks)` | `x` narrowed to the parts, in its own type — also for one key; a soft miss left out ([Subset access](#subset-access-xk1-k2)) |
+| `x[lo:hi]`, `x[?lo:?hi]` | a slice; strict bounds, a `?` bound clamps ([Slices](#slices)) |
+| `x.get(k \| ks[, default])`, `x.pick(ks[, default])` | the member twins of `x[…]` and `x@(…)`, with a default at a miss |
+| `x[k] = v`, `x.name = v` | writes one part |
+| `x[k] ?= v`, `x.name ?= v` | writes one part when a soft read of it answers `undefined` ([Conditional assignment](#conditional-assignment-)) |
+| `x[k1, k2, ks] = v`, `x[k,] = v`, `x.(a, b) = v` | writes the positions of `v` into the parts, all or nothing ([Multi-write](#multi-write-xk1-k2--v)) |
+| `a, _, ?b, ...rest := v` | binds the parts of `v` to names ([Destructuring assignment](#destructuring-assignment)) |
+
+A read of a missing part raises, for every receiver: an index outside a sequence (`index_out_of_bounds`), a key a
+dict does not hold or a field a record does not hold, by index or by selector (`key_not_found`), a name a type or
+a module does not answer (`invalid_selector`), any index or field of `undefined`. Where a missing part is an
+acceptable answer, mark the read soft (below), or test for a key first with `in` (`"k" in d`). A compound
+assignment reads before it writes, so `d["k"] += 1` raises on a missing `k`; a plain assignment `d["k"] = v`
+creates it, and `d["k"] ?= v` creates it only when it is missing.
+
+#### Soft reads (`x[?k]` and `x.?name`)
+
+A `?` in front of the key of an index, or in front of the name of a selector, marks that one slot **soft**: a miss
+answers `undefined` instead of raising. The `?` belongs to the slot — it is not an operator and never a value
+(`i := ?1`, `f(?x)`, `[?1]` are errors). In a key list each key is a slot of its own (`d["a", ?"b"]`, see
+[Key lists](#key-lists-xk1-k2)). The one other slot it marks is a target of a destructuring list, `a, ?b := v`
+(see [Destructuring assignment](#destructuring-assignment)).
+
+```go
+d := dict({a: 1})
+d[?"zz"]           // undefined
+d[?"a"]            // 1
+a := [10, 20]
+a[?9]              // undefined — a position outside the sequence
+a[?-1]             // 20
+r := {a: 1}
+r.?zz              // undefined
+undefined[?0]      // undefined — undefined has no parts
+import("math").?zz // undefined — on every receiver, member-reading ones included
+[1].?len           // the bound member, as [1].len
+```
+
+A soft slot covers a **miss** only — a position outside the sequence, a key or field not held, a name the value does
+not answer, any part of `undefined`. Anything else still raises:
+
+```go
+a[?"x"]            // runtime error: invalid_index_type — a key of the wrong type is no miss
+(5)[?0]            // runtime error: not_accessible — a value with no parts
+```
+
+Each step of a chain is soft only where it is marked:
+
+```go
+r.?zz.b            // runtime error: invalid_selector — r.?zz is undefined, and .b reads it strictly
+r.?zz.?b.?c        // undefined
+```
+
+A call on a soft selector is an ordinary call of whatever the soft read answered: `[1, 2].?len()` calls the member
+(`2`), `{f: g}.?f(x)` calls the field's function, and `r.?zz()` with no `zz` calls `undefined`, which raises
+`not_callable`.
+
+`?` marks a read only: in an assignment target the written slot takes no `?` — `d[?"k"] = v`, `r.?k = v`,
+`a[?0] += 1`, `a[?0]++` are compile errors. A soft read inside the target is a read like any other: `x.?a.b = 1`
+writes `.b` on whatever `x.?a` answers. A slice is a read only — there is no slice assignment (`a[0:2] = v` is a
+compile error).
+
+#### Key lists (`x[k1, k2]`)
+
+`x[k1, k2, …]` reads several parts at once and answers an **array** of them, one element per key, in key order —
+each exactly what the single read `x[k]` answers, with its key conversion, its bounds and its miss. Every value that
+has a single read takes it: an array answers its elements, a string or runes its runes, bytes its bytes, a range its
+ints, a dict or a record its values, a module its members.
+
+```go
+a := [10, 20, 30, 40]
+a[0, 2]                       // [10, 30]
+"hello"[0, 4]                 // ['h', 'o'] — runes; the same-type part of a string is a slice, "hello"[0:2]
+dict({x: 1, y: 2})["y", "x"]  // [2, 1]
+c, p := import("math")["cbrt", "pi"]   // read and rename in one step: the array unpacks
+```
+
+An `array` or a `range` among the keys is a **list of keys**: it contributes its elements (the key list is flat).
+So `x[[i, j]]` is `x[i, j]`, `x[0, 5..8]` reads four parts, and inside the brackets `lo..hi` is the range — a list
+of keys, never a slice (a slice is spelled with `:`, see [Slices](#slices)). One list makes the result an array even
+for one key or none: `x[[i]]` is `[x[i]]`, `x[[]]` is `[]`. Lists are spliced at the comma level only: a list held
+by a list raises `invalid_index_type`. Text in the slot — a string, bytes or runes — is always one key. Duplicate
+keys are read twice. An empty list reads no key at all, so `x[[]]` answers `[]` on any receiver — one with no parts
+too (`(5)[[]]`, `undefined[[]]`).
+
+A **trailing comma** after one key makes it a key list of one: `x[k]` is the single read and answers the part
+itself, `x[k,]` answers an array holding it — `x[[k]]` spelled without the inner brackets. The comma changes the
+shape only after one key: `x[k1, k2,]` is `x[k1, k2]`. A list item still splices, so `x[ks,]` is `x[ks]`. `x[,]`,
+`x[,k]` and `x[k,,]` are parse errors, and a slice takes no comma (`x[lo:hi,]` is refused as a slice among keys).
+
+```go
+a[1]               // 20
+a[1,]              // [20]
+a[?9,]             // [undefined]
+d := dict({x: 1})
+d["x",]            // [1]
+```
+
+Every key is evaluated first, left to right, before any part is read: `a[9, f()]` calls `f`, then raises
+`index_out_of_bounds` for `9`.
+
+```go
+a[[0, 2]]          // [10, 30]
+a[1..3]            // [20, 30]
+a[0, 2..4]         // [10, 30, 40]
+a[[]]              // []
+a[[0, [1]]]        // runtime error: invalid_index_type — a list cannot hold a list
+"hello"[0..2]      // ['h', 'e']
+```
+
+A `?` before a key makes that key soft, a `?` before a list makes every key of it soft: a soft miss answers
+`undefined` at its position — the result always holds one element per key. A strict miss raises the single read's
+error for the first missing key, in key order; an error that is not a miss (a key of the wrong type, a value with no
+parts, for any key it reads) raises whatever the marks say. On `undefined` every key is a miss.
+
+```go
+a[0, ?9]           // [10, undefined]
+a[?[0, 9]]         // [10, undefined]
+a[?2..6]           // [30, 40, undefined, undefined]
+a[0, 9]            // runtime error: index_out_of_bounds
+x, ?y := dict({x: 1})["x", ?"y"]   // y is undefined
+undefined[?0, ?1]  // [undefined, undefined]
+```
+
+The result's length is known only at run time: a key list whose lists hold more keys than the sequence limit (see
+[vm.md § Limits](vm.md#limits)) raises `invalid_value` before anything is allocated.
+
+A module takes a string key as its selector does: `m["name"]` is `m.name`, a name it lacks raises `invalid_selector`
+(`m[?"name"]` answers `undefined`), and a key that is not a string raises `invalid_index_type`. When the receiver is
+written `import("<name>")` of a builtin module, its names are known when the script is compiled: a literal name it
+lacks, not marked `?`, in an index, a key list, a name form or a subset access is a compile error
+(`import("math")["zz"]`, `import("math")["pi", "zz"]`: `module 'math' has no member 'zz'`), as in a destructuring;
+the selector `import("math").zz` raises `invalid_selector` when it runs.
+
+The **name form** `x.(a, ?b, …)` is the selector read pointwise: `[x.a, x.?b, …]` — always an array, also for one
+name (`r.(x)` is `[r.x]`). What follows the `.` is a list of names, as a parameter list is: each item is a selector
+name, optionally marked `?` — no expressions, no literals, no lists (`x.(1)`, `x.("a")` are parse errors; the key
+list `x[k1, k2]` reads keys). A trailing comma is accepted and changes nothing; `x.()` is a parse error, and so is
+`x.?(a)` — the `?` goes on a name, `x.(?a)`. Whatever the selector reads, the name form reads: a record's fields, a
+module's members, a bound member where the selector answers one:
+
+```go
+r := {x: 1, y: 2}
+r.(y, x)                      // [2, 1]
+r.(x, ?zz)                    // [1, undefined]
+r.(x)                         // [1]
+c, p := import("math").(cbrt, pi)
+[1, 2].(len, first)           // two bound members
+```
+
+The name form binds as tightly as a selector and chains like one (`r.(x, y).len()`, `r.(x, y)[0]`, a next line
+starting with `.(`); a call after it calls what it answers — `x.(a)(1)` calls the array `[x.a]` and raises, while
+`x.f(a, b)` stays the member call.
+
+#### Subset access (`x@(k1, k2)`)
+
+`x@(k1, k2, …)` answers `x` **narrowed** to those parts, in the receiver's own type: what follows `@` is a
+parenthesised list of exactly the items of the key list of `x[…]` — the same keys and lists of keys, the same
+per-key `?`, the same reads and raises — and the parts are rebuilt into a value of `x`'s type instead of an
+array. A positional result (array, string, bytes, runes, and the array of a range) holds its parts in key order, a
+repeated key repeated; a dict or a record result is ordered by key, like every dict and record, and a repeated key
+is held once. Even one key gives a container (`"hello"@(1)` is `"e"`), and an empty list the empty one.
+
+```go
+"hello"@(4, 0, 0)          // "ohh"
+"hello"@(0..2)             // "he" — the slice "hello"[0:2]
+[10, 20, 30]@(2, 0)        // [30, 10]
+d := dict({a: 1, b: 2, c: 3})
+d@("a", "c")               // dict({a: 1, c: 3})
+{a: 1, b: 2}@("b")         // {b: 2} — a record
+```
+
+| receiver | result |
+| --- | --- |
+| array, string, bytes, runes | the same type, parts in key order |
+| dict, record | the same type, ordered by key; a repeated key is held once |
+| range | an `array` of its ints — a range holds no subset of its own |
+| module | a `record` of the named members |
+| `undefined` | a strict key raises; when every key is soft, `undefined` |
+| a value with no parts (`int`, …) | raises as `x[k]` does (`not_accessible`) |
+
+A **soft** miss (`x@(?k)`, `x@(?ks)`) is simply absent from the result — there is no `undefined` in it; a strict
+miss raises the single read's error, the first in key order, as in a key list:
+
+```go
+"hello"@(0, ?9)            // "h"
+dict({a: 1})@(?"a", ?"zz") // dict({a: 1})
+[1, 2]@(0, 9)              // runtime error: index_out_of_bounds
+```
+
+The result is a new, independent value — also from a frozen receiver — whose parts are shared as `x[k]` answers them
+(see [container semantics](container_semantics.md)); it is mutable, except a `string`, which is immutable like every
+string. Its member twin is
+[`pick`](reference/types/array.md#pick), which can fill a miss with a default instead.
+
+A record's fields and a module's members are named by string keys, as their index reads them:
+
+```go
+r := {name: "Ann", email: "a@x", age: 30}
+r@("name", ?"phone")           // {name: "Ann"}
+import("math")@("cbrt", "pi")  // {cbrt: <builtin-function:math.cbrt/1>, pi: 3.141592653589793}
+```
+
+`x@(…)` is the one spelling: `@` is followed by its parenthesised list and nothing else — `x@l`, `x@10`,
+`x@[1, 2]` are parse errors (write `x@(l)`, `x@(10)`, `x@(1, 2)`), and there is no name form after `@`. A trailing
+comma is accepted and changes nothing; `x@()` is a parse error. `@` binds as tightly as an index
+(`s@(0, 4).len()`, `x.y@(0)`, `f()@(0)`, a call after it calls the result: `x@(a)(b)`); a line that starts with `@(`
+does not continue the line before it.
+
+A subset access is a read only: assigning to one (`a@(0) = v`, `r@("x") = v`, or a compound, `++` or `?=` form) is
+a compile error. A key list and a name form are also written, by the multi-write below.
+
+#### Multi-write (`x[k1, k2] = v`)
+
+`x[k1, k2, …] = v` writes several parts at once: `v` is **unpacked by position** into the parts the key list names
+— the i-th key receives `v[i]`. The key list is the one a key list reads: plain keys and lists of keys, an `array`
+or a `range` contributing its elements (a list held by a list raises `invalid_index_type`). One key with a trailing
+comma is a key list of one: `x[k,] = [v]` writes `x[k]`, and `x[k,] = v` with a `v` that has no positions raises.
+The name form `x.(a, b) = v` writes `x.a` and `x.b`. A single index whose key is a list when the statement runs is
+a multi-write too: `a[ks] = v`, `a[0..3] = v`.
+
+```go
+a := [1, 2, 3, 4]
+a[0, 2] = [10, 30]         // [10, 2, 30, 4]
+a[1..3] = "xy"             // [10, 'x', 'y', 4] — a string gives its runes
+d := dict({a: 1})
+d["a", "b"] = [5, 6]       // dict({a: 5, b: 6}) — a missing key is created
+r := {}
+r.(x, y) = [1, 2]          // {x: 1, y: 2}
+a[0, 0] = [7, 8]           // a repeated key is written in order: a[0] is 8
+```
+
+- **`v` must have positions** — an `array`, a `string` (its runes), `bytes` (its bytes), `runes`, a `range` (its
+  ints), an embedder sequence — and exactly one per key: a different length raises `unpack_count`, as a
+  destructuring does. A value without positions raises `invalid_unpack_type`: one value is never written to every
+  part (`a[0, 1] = 5` raises), and a keyed value (`dict`, `record`, module) is not copied by name.
+- **Each part is written as the single write `x[k] = v` writes it**: a sequence position must exist
+  (`index_out_of_bounds`), a dict key or a record field is created when missing, a `bytes` or `runes` element must
+  be a byte or a rune, a frozen receiver raises `not_assignable`, and so does a value with no assignable parts (a
+  `string`, a `range`, a module). A type that takes single writes but no multi-write (an embedder type without the
+  hook, [extending_types.md](extending_types.md)) raises `not_assignable` for every multi-write. The name form
+  writes a record's fields; on a dict, an array or a module it raises what `x.a = v` raises, and on an embedder
+  type `not_assignable`.
+- **All or nothing.** The count, the receiver, every key and every value are checked before the first part is
+  written: a multi-write that raises leaves the receiver exactly as it was. An empty list of keys writes nothing,
+  but the receiver is still checked: on a frozen container, a `string`, a `range`, a module or a value with no
+  parts it raises what a single write raises (`s := "abc"; s[[]] = ""` raises `not_assignable`).
+- **Evaluation order** is the single write's, extended over the keys: the right-hand side first, then the receiver
+  (once), then each key from left to right; then the checks, then the writes. A value that is the receiver itself
+  is read before anything is written (`a[1, 0] = a` swaps two elements).
+
+```go
+a := [1, 2, 3]
+a[0, 9] = [7, 8]           // runtime error: index_out_of_bounds — and a[0] is still 1
+v := [7, 8, 9]
+a[0, 1] = v                // runtime error: unpack_count: (multi-write) expected 2 values, got array of length 3
+a[0, 1] = 5                // runtime error: invalid_unpack_type — no broadcast
+a[0, 1] = [7]              // compile error: (multi-write) expected 2 values, got array of length 1
+```
+
+Only `=` writes a key list: a `?` on a key (`a[?0, 1] = v`, `r.(?x) = v`), a compound operator or `++`/`--`
+(`a[0, 1] += v`, `a[0,] += v`), `?=` and `:=` with a key list are compile errors, and so is a key list among the
+targets of a destructuring (`a[0, 1], b = v` — targets there are names). A single index keeps its compound and
+conditional forms, which take one key: `a[ks] += v` and `a[ks] ?= v` with a list `ks` raise the write's
+`invalid_index_type`.
+
+Indexing works on strings, runes, arrays, bytes, ranges, dicts, records, and modules. Slicing works on strings,
+runes, arrays, and bytes. Single-element indexing supports negative indices: `[-1]` is the last element, `[-2]` the
+second from the end, and so on. Out-of-bounds index access raises `index_out_of_bounds`, naming the index as written (`[1, 2][-5]` reports
+`-5`, not the counted-from-the-end position).
+
+#### Slices
+
+`x[lo:hi]` answers the part from `lo` up to (not including) `hi`, in the receiver's type. Arrays, strings, runes, and
+bytes also take three-part slices `x[lo:hi:step]`: `step` is optional, can be negative, and cannot be zero
+(`not_sliceable`); an explicit `undefined` step is an omitted one (`a[::undefined]` is `a[:]`).
+
+A slice is **strict**, like an index:
+
+- A bound is a position of the sequence: `0 … len`, or `-len … -1` counting from the end. A bound outside that
+  raises `index_out_of_bounds`, naming the bound and the length.
+- An omitted bound is the natural edge for the step's direction: `0` and `len` for a positive step, the last
+  element and "past the first" for a negative one (`a[::-1]` is the whole sequence reversed, `a[2::-1]` reaches
+  `a[0]`).
+- Bounds against the step's direction — `lo` after `hi` with a positive (or no) step, `lo` before `hi` with a
+  negative one — raise `index_out_of_bounds`. Equal bounds are the empty slice (`a[1:1]`, `a[3:3]` on length 3).
+
+A `?` in front of a bound makes **that bound soft**: out of range, it is clamped to the nearest valid position
+instead of raising; and when either bound is soft, bounds against the direction answer the empty slice. That is the
+spelling of "up to n" (`s[:?10]`, the first ten or fewer) and of computed bounds that may cross (`s[i+1:?j]`). The
+step takes no `?`.
+
+A slice of `undefined` is a read of something that has no parts: a strict slice raises `key_not_found`, as
+`undefined[0]` does, and with a soft bound it answers `undefined` (`r.?items[?0:?3]`).
+
+The `slice(start, end)` member of each sequence is the strict slice with a name usable in a chain:
+`a.slice(1, 99)` raises as `a[1:99]` does.
 
 An index, a slice bound and a step are int positions, read the way an int parameter reads its argument (see
 [stdlib.md § The parameter decides the role](stdlib.md#the-parameter-decides-the-role)): an `int`, a `byte`, a whole
@@ -567,12 +946,17 @@ a[-1]      // 5
 a[10]      // runtime error: index_out_of_bounds: (index access) 10 out of range [0, 5]
 a[-7]      // runtime error: index_out_of_bounds: (index access) -7 out of range [0, 5]
 a[-1:]     // [5]
-a[:100]    // [1,2,3,4,5]
+a[:100]    // runtime error: index_out_of_bounds: (slice) end 100 out of range [-5, 5] for length 5
+a[:?100]   // [1,2,3,4,5] — a soft bound clamps
+a[?-9:2]   // [1,2]
 a[:-1]     // [1,2,3,4]
 a[-3:-1]   // [3,4]
-a[3:1]     // []
+a[3:1]     // runtime error: index_out_of_bounds: (slice) start 3 is after end 1
+a[3:?1]    // [] — against the direction, with a soft bound
 a[1:5:2]   // [2,4]
 a[::-1]    // [5,4,3,2,1]
+a[3:0:-1]  // [4,3,2]
+a[0:3:-1]  // runtime error: index_out_of_bounds — against the direction of the step
 a[::undefined] // [1,2,3,4,5] — an undefined step is omitted
 a[1.0]     // 2 — a whole number is a position
 a["1"]     // 2 — so is int text
@@ -597,15 +981,17 @@ n := 3
 1..n+2         // range(1, 5)      -> '..' binds looser than '+', so this is 1..(n+2), not (1..n)+2
 ```
 
-Inside index brackets, `..` is an alternate spelling of the `:` low/high separator — `arr[low..high]` and
-`arr[low:high]` parse to the exact same slice, and both accept the usual omitted bounds (`arr[..3]`, `arr[1..]`).
-The step separator is always `:`, in both spellings:
+Inside index brackets, `low..high` is the same range — a list of keys (see [Key lists](#key-lists-xk1-k2)), never
+a slice: `a[1..3]` is `a[1, 2]`, an array whatever the receiver. A slice is spelled with `:` only; `a[..3]`,
+`a[1..]`, `a[1..4:2]` and `a[?1..?3]` are parse errors. A range with a step is written in parentheses there. A
+placeholder cannot stand inside a range (`a[_..3]` is a compile error; the slice placeholder is `a[_:3]`):
 
 ```go
 a := [10, 20, 30, 40, 50]
-a[1..3]      // same as a[1:3]      -> [20, 30]
-a[1..4:2]    // same as a[1:4:2]    -> [20, 40]
-a[..3]       // same as a[:3]       -> [10, 20, 30]
+a[1..3]      // [20, 30] — the elements at 1 and 2
+a[1:3]       // [20, 30] — the slice
+a[(0..5:2)]  // [10, 30, 50]
+"hello"[0..2]  // ['h', 'e'] — runes; the slice "hello"[0:2] is "he"
 ```
 
 A bare range literal (outside of brackets) has no container to default a missing bound against, so unlike a slice,
@@ -621,20 +1007,25 @@ range := func(a, b) { return a + b }
 range(1, 5)    // 6 — calls the reassigned function, like any other shadowed builtin
 ```
 
-Accessing any field, index, or slice on `undefined` returns `undefined`:
+`undefined` has no parts: any field or index of it raises, as any other missing part does, and a soft read of it
+answers `undefined`. A slice of it is a read too: strict, it raises; with a soft bound, it answers `undefined`:
 
 ```go
-undefined.x         // undefined
-undefined[0]        // undefined
-undefined[0:1]      // undefined
-undefined.a.b.c     // undefined
+undefined.x         // runtime error: invalid_selector
+undefined[0]        // runtime error: key_not_found
+undefined.?x        // undefined
+undefined[0:1]      // runtime error: key_not_found
+undefined[0:?1]     // undefined
+r := {a: 1}
+r.zz.b.c            // runtime error: key_not_found - at r.zz, the first missing step
+r.?zz.?b.?c         // undefined - every step that may be absent is marked
 ```
 
 ### Placeholder syntax (`_`)
 
-A bare `_` used as a direct operand of a call, method call, field selector, unary/binary operator, index, slice, or
-ternary is pure syntax sugar for an arrow lambda: each distinct `_` becomes a fresh parameter (left to right), and
-the enclosing node becomes the lambda body.
+A bare `_` used as a direct operand of a call, method call, field selector, unary/binary operator, index, key list,
+name form, subset access, slice, or ternary is pure syntax sugar for an arrow lambda: each distinct `_` becomes a
+fresh parameter (left to right), and the enclosing node becomes the lambda body.
 
 ```go
 add := func(a, b, c) { return a + b + c }
@@ -683,6 +1074,13 @@ boundary below exists for that reason, not because it was hard to implement.
 | `x[_]` | `w => x[w]` | receiver `x` is a normal captured variable; only the index is a param |
 | `_[1]` | `w => w[1]` | receiver is the param; index is fixed |
 | `_[_]` | `(a, b) => a[b]` | both slots are placeholders → 2 params, in slot order `(Expr, Index)` |
+| `_[?_]`, `_.?name` | `(a, b) => a[?b]`, `w => w.?name` | a soft slot stays soft in the lambda |
+| `_[_, _]`, `x[_, 0]` | `(a, b, c) => a[b, c]`, `w => x[w, 0]` | each `_` of a key list is a param, in slot order; a `?` stays on its key |
+| `_[_,]` | `(a, b) => a[b,]` | a key list of one: the lambda answers an array of one |
+| `_.(a, b)` | `w => w.(a, b)` | the name form's receiver; its names are never placeholders |
+| `_@(_)`, `_@(_, 0)`, `x@(_)` | `(a, b) => a@(b)`, `(a, b) => a@(b, 0)`, `w => x@(w)` | the subset access takes its slots as a key list does |
+| `_@("a", "b")` | `w => w@("a", "b")` | a record's fields by name: string keys, the receiver the only param |
+| `_[?_:_]`, `x[1:?_]` | `(a, b, c) => a[?b:c]`, `w => x[1:?w]` | a soft slice bound stays soft in the lambda |
 | `_(1)` | `f => f(1)` | the **callee** is a placeholder slot on `Call`, same as any argument |
 | `_(_)` | `(f, x) => f(x)` | callee and argument both placeholders → a general 2-arg "apply" falls out for free |
 | `f(1, _...)` | `w => f(1, w...)` | `_` as the whole spread source is supported — the param is bound to the iterable, not to one of its elements |
@@ -1161,7 +1559,7 @@ double = import("double")
 double(21)   // 42
 ```
 
-A source module's export is whatever it exports — a record keeps record rules (a missing field is `undefined`),
+A source module's export is whatever it exports — a record keeps record rules (a missing field raises),
 a function is callable — and it is frozen.
 
 ## Built-in functions
@@ -1199,8 +1597,11 @@ frame is shown, at the call that entered the next one — a deferred call's at i
 - `not_callable: type T is not callable` - tried to call a non-function value
 - `unresolved reference 'x'` - variable not declared
 - `redeclared: 'x'` - `:=` used on an already-declared variable in the same scope
-- `index_out_of_bounds` - assignment to an out-of-range array index
-- `not_sliceable` / invalid slice bounds
+- `index_out_of_bounds` - a read of, or an assignment to, an out-of-range position; a strict slice bound out of
+  range, or strict slice bounds against the step's direction
+- `key_not_found: (key access) "k" not found in dict` - a read of a key or field the value does not hold
+- `invalid_selector` - a name the value does not answer (`[1].zz`, `math.zz`)
+- `not_sliceable` - a slice of a value that has no positions, or a zero step
 - `not_assignable: type T does not support assignment via indexing or field access`
 
 The `error(payload)` built-in creates an error value that can be returned from functions and inspected. The payload

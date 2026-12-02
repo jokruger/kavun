@@ -5,10 +5,11 @@ import (
 	"github.com/jokruger/kavun/core"
 )
 
-// Selector represents a selector expression.
+// Selector represents a selector expression x.name; Soft marks the slot x.?name — a miss answers undefined.
 type Selector struct {
 	Expr ast.Expression
 	Sel  ast.Expression
+	Soft bool
 }
 
 func (e *Selector) Pos() core.Pos {
@@ -20,6 +21,9 @@ func (e *Selector) End() core.Pos {
 }
 
 func (e *Selector) String() string {
+	if e.Soft {
+		return e.Expr.String() + ".?" + e.Sel.String()
+	}
 	return e.Expr.String() + "." + e.Sel.String()
 }
 

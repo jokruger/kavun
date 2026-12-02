@@ -208,11 +208,11 @@ func (b *ModuleBuilder) Register() error {
 	}
 	for id, d := range b.types {
 		if id >= value.FirstUserDefinedType {
-			if err := SetValueType(id, d); err != nil {
+			if err := setUserValueType(id, d, false, "module "+name); err != nil {
 				return err
 			}
 		} else {
-			if err := validateTables(&d, false); err != nil {
+			if err := validateDescr(&d, false); err != nil {
 				return errs.NewHostError(fmt.Sprintf("(module %s) type %d: %v", name, id, err))
 			}
 			setValueType(id, d)
@@ -222,12 +222,12 @@ func (b *ModuleBuilder) Register() error {
 	}
 	b.def.roster = NewRecordValue(b.roster, true)
 	if t >= value.FirstUserDefinedType {
-		if err := setUserValueType(t, b.descr, true); err != nil {
+		if err := setUserValueType(t, b.descr, true, "module "+name); err != nil {
 			return err
 		}
 	} else {
-		if err := validateTables(&b.descr, true); err != nil {
-			return errs.NewHostError(fmt.Sprintf("(module %s) %v", name, err))
+		if err := validateDescr(&b.descr, true); err != nil {
+			return errs.NewHostError(fmt.Sprintf("(module %s) type %d: %v", name, t, err))
 		}
 		installValueType(t, b.descr)
 	}

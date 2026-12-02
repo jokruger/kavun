@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unsafe"
@@ -206,11 +207,11 @@ func init() {
 			}, nil),
 		},
 		// raw is a name-path member, so the type binds it itself; scaled binds through its table entry
-		AccessNamedProperty: func(_ core.VM, v core.Value, name string) (core.Value, error) {
+		AccessNamedProperty: func(_ core.VM, v core.Value, name string) (core.Value, bool, error) {
 			if name == "raw" {
-				return core.NewBoundMemberValue(v, member.Unknown, name), nil
+				return core.NewBoundMemberValue(v, member.Unknown, name), true, nil
 			}
-			return core.Undefined, errs.NewNotAccessibleError("tabled")
+			return core.Undefined, false, nil // a miss: the VM raises it
 		},
 		CallNamedMethod: func(_ core.VM, v core.Value, name string, args []core.Value) (core.Value, error) {
 			if name == "raw" && len(args) == 0 {
@@ -279,6 +280,15 @@ func init() {
 			return core.IntValue(toCounter(v).value), nil
 		},
 		IsCallable: func(v core.Value) bool { return true },
+		// IMPURE: c.value = n sets the count — a selector write, but no multi-write (no AssignIndexMany)
+		AssignNamedProperty: func(_ core.VM, v core.Value, name string, r core.Value) error {
+			n, ok := r.AsInt()
+			if name != "value" || !ok {
+				return errs.NewNotAssignableError(v.TypeName())
+			}
+			toCounter(v).value = n
+			return nil
+		},
 	})
 
 	// Register CustomNumber
@@ -367,25 +377,37 @@ func init() {
 		Copy: func(v core.Value, _ bool) (core.Value, error) {
 			return NewStringArrayValue(append([]string{}, toStringArray(v).Value...)), nil
 		},
-		AccessIndex: func(v core.Value, index core.Value) (core.Value, error) {
+		Len:        func(v core.Value) int64 { return int64(len(toStringArray(v).Value)) },
+		Positional: true, // x[k] reads by position: an int outside it raises index_out_of_bounds
+		// PURE: x[lo:hi], the bounds resolved by the slice rule; with Len and AccessIndex, what a rest destructuring
+		// target reads
+		Slice: func(v core.Value, s, e core.Value, soft core.SliceSoft) (core.Value, error) {
+			o := toStringArray(v)
+			i, j, err := core.ResolveSliceBounds("slice", s, e, soft, len(o.Value))
+			if err != nil {
+				return core.Undefined, err
+			}
+			return NewStringArrayValue(append([]string{}, o.Value[i:j]...)), nil
+		},
+		AccessIndex: func(v core.Value, index core.Value) (core.Value, bool, error) {
 			o := toStringArray(v)
 			intIdx, ok := index.AsInt()
 			if ok {
 				if intIdx >= 0 && intIdx < int64(len(o.Value)) {
-					return core.NewStringValue(o.Value[intIdx]), nil
+					return core.NewStringValue(o.Value[intIdx]), true, nil
 				}
-				return core.Undefined, errs.NewIndexOutOfBoundsError("StringArray assignment", int(intIdx), len(o.Value))
+				return core.Undefined, false, nil
 			}
 			strIdx, ok := index.AsString()
 			if ok {
 				for vidx, str := range o.Value {
 					if strIdx == str {
-						return core.IntValue(int64(vidx)), nil
+						return core.IntValue(int64(vidx)), true, nil
 					}
 				}
-				return core.Undefined, nil
+				return core.Undefined, false, nil
 			}
-			return core.Undefined, errs.NewInvalidIndexTypeError("StringArray access", "int or string", index.TypeName())
+			return core.Undefined, false, errs.NewInvalidIndexTypeError("StringArray access", "int or string", index.TypeName())
 		},
 		AssignIndex: func(v core.Value, index core.Value, value core.Value) error {
 			o := toStringArray(v)
@@ -431,17 +453,17 @@ func init() {
 	core.SetValueType(MyStringCircle, core.ValueTypeDescr{
 		Name:   func(v core.Value) string { return "string-circle" },
 		String: func(v core.Value) string { return "" },
-		AccessIndex: func(v core.Value, index core.Value) (core.Value, error) {
+		AccessIndex: func(v core.Value, index core.Value) (core.Value, bool, error) {
 			intIdx, ok := index.AsInt()
 			if !ok {
-				return core.Undefined, errs.NewInvalidIndexTypeError("StringCircle access", "int", index.TypeName())
+				return core.Undefined, false, errs.NewInvalidIndexTypeError("StringCircle access", "int", index.TypeName())
 			}
 			o := toStringCircle(v)
 			r := int(intIdx) % len(o.Value)
 			if r < 0 {
 				r = len(o.Value) + r
 			}
-			return core.NewStringValue(o.Value[r]), nil
+			return core.NewStringValue(o.Value[r]), true, nil
 		},
 		AssignIndex: func(v core.Value, index core.Value, value core.Value) error {
 			intIdx, ok := index.AsInt()
@@ -464,20 +486,36 @@ func init() {
 
 	// Register StringDict
 	core.SetValueType(MyStringDict, core.ValueTypeDescr{
-		Name:   func(v core.Value) string { return "string-dict" },
-		String: func(v core.Value) string { return "" },
-		AccessIndex: func(v core.Value, index core.Value) (core.Value, error) {
-			strIdx, ok := index.AsString()
-			if !ok {
-				return core.Undefined, errs.NewInvalidIndexTypeError("StringDict access", "string", index.TypeName())
+		Name:        func(v core.Value) string { return "string-dict" },
+		String:      func(v core.Value) string { return "" },
+		AccessIndex: stringDictRead, // PURE
+		// PURE: x[k1, …, kn] — exactly what AccessIndex answers key by key, in one call
+		AccessIndexMany: func(v core.Value, keys []core.Value, vals []core.Value, found []bool) (int, error) {
+			stringDictManyCalls.Add(1)
+			missed := 0
+			for i, k := range keys {
+				r, ok, err := stringDictRead(v, k)
+				if err != nil {
+					return missed, err
+				}
+				if !ok {
+					missed++
+				}
+				vals[i], found[i] = r, ok
 			}
-			o := toStringDict(v)
-			for k, v := range o.Value {
-				if strings.EqualFold(strIdx, k) {
-					return core.NewStringValue(v), nil
+			return missed, nil
+		},
+		// PURE: x@(k1, …, kn) — a new string-dict of the kept keys, each lowercased as AssignIndex stores it
+		Gather: func(v core.Value, keys []core.Value, vals []core.Value, kept []bool) (core.Value, error) {
+			m := map[string]string{}
+			for i, k := range keys {
+				if kept[i] {
+					ks, _ := k.AsString()
+					vs, _ := vals[i].AsString()
+					m[strings.ToLower(ks)] = vs
 				}
 			}
-			return core.Undefined, nil
+			return NewStringDictValue(m), nil
 		},
 		AssignIndex: func(v core.Value, index core.Value, value core.Value) error {
 			strIdx, ok := index.AsString()
@@ -490,6 +528,25 @@ func init() {
 			}
 			o := toStringDict(v)
 			o.Value[strings.ToLower(strIdx)] = strVal
+			return nil
+		},
+		// IMPURE: x[k1, …, kn] = v, all-or-nothing — every key and value checked as AssignIndex checks one, then written
+		AssignIndexMany: func(v core.Value, keys []core.Value, vals []core.Value) error {
+			stringDictWriteManyCalls.Add(1)
+			ks, vs := make([]string, len(keys)), make([]string, len(keys))
+			for i, k := range keys {
+				var ok bool
+				if ks[i], ok = k.AsString(); !ok {
+					return errs.NewInvalidIndexTypeError("StringDict assignment", "string", k.TypeName())
+				}
+				if vs[i], ok = vals[i].AsString(); !ok {
+					return errs.NewInvalidIndexTypeError("StringDict assignment", "string(compatible)", vals[i].TypeName())
+				}
+			}
+			o := toStringDict(v)
+			for i, k := range ks {
+				o.Value[strings.ToLower(k)] = vs[i]
+			}
 			return nil
 		},
 	})
@@ -625,6 +682,27 @@ func TestEmbedderTypeBinaryOpDelegation(t *testing.T) {
 	expectRun(t, `out = 50 - b`, Opts().Symbol("b", NewBoxValue(core.IntValue(8))).Skip2ndPass(), 42)
 }
 
+// stringDictManyCalls counts the calls of string-dict's AccessIndexMany, so a test can tell it ran.
+var stringDictManyCalls atomic.Int64
+
+// stringDictWriteManyCalls counts the calls of string-dict's AssignIndexMany, so a test can tell it ran.
+var stringDictWriteManyCalls atomic.Int64
+
+// stringDictRead is string-dict's single read: a case-insensitive key.
+func stringDictRead(v core.Value, index core.Value) (core.Value, bool, error) {
+	strIdx, ok := index.AsString()
+	if !ok {
+		return core.Undefined, false, errs.NewInvalidIndexTypeError("StringDict access", "string", index.TypeName())
+	}
+	o := toStringDict(v)
+	for k, v := range o.Value {
+		if strings.EqualFold(strIdx, k) {
+			return core.NewStringValue(v), true, nil
+		}
+	}
+	return core.Undefined, false, nil
+}
+
 func TestIndexable(t *testing.T) {
 	dict := func() core.Value {
 		return NewStringDictValue(map[string]string{"a": "foo", "b": "bar"})
@@ -632,7 +710,7 @@ func TestIndexable(t *testing.T) {
 
 	expectRun(t, `out = d["a"]`, Opts().Symbol("d", dict()).Skip2ndPass(), "foo")
 	expectRun(t, `out = d["B"]`, Opts().Symbol("d", dict()).Skip2ndPass(), "bar")
-	expectRun(t, `out = d["x"]`, Opts().Symbol("d", dict()).Skip2ndPass(), core.Undefined)
+	expectError(t, `d["x"]`, Opts().Symbol("d", dict()).Skip2ndPass(), `key_not_found: (index access) "x" not found in string-dict`)
 
 	strCir := func() core.Value {
 		return NewStringCircleValue([]string{"one", "two", "three"})
@@ -651,10 +729,59 @@ func TestIndexable(t *testing.T) {
 
 	expectRun(t, `out = arr["one"]`, Opts().Symbol("arr", strArr()).Skip2ndPass(), 0)
 	expectRun(t, `out = arr["three"]`, Opts().Symbol("arr", strArr()).Skip2ndPass(), 2)
-	expectRun(t, `out = arr["four"]`, Opts().Symbol("arr", strArr()).Skip2ndPass(), core.Undefined)
+	expectError(t, `arr["four"]`, Opts().Symbol("arr", strArr()).Skip2ndPass(), `key_not_found: (index access) "four" not found in string-array`)
 	expectRun(t, `out = arr[0]`, Opts().Symbol("arr", strArr()).Skip2ndPass(), "one")
 	expectRun(t, `out = arr[1]`, Opts().Symbol("arr", strArr()).Skip2ndPass(), "two")
-	expectError(t, `arr[-1]`, Opts().Symbol("arr", strArr()).Skip2ndPass(), "index_out_of_bounds")
+	expectError(t, `arr[-1]`, Opts().Symbol("arr", strArr()).Skip2ndPass(), "index_out_of_bounds: (index access) -1 out of range [0, 3]")
+	expectError(t, `arr[3]`, Opts().Symbol("arr", strArr()).Skip2ndPass(), "index_out_of_bounds: (index access) 3 out of range [0, 3]")
+
+	// the multi-read: the type's AccessIndexMany when it has one (string-dict), else AccessIndex key by key
+	before := stringDictManyCalls.Load()
+	expectRun(t, `out = d["a", "B", "a"]`, Opts().Symbol("d", dict()).Skip2ndPass(), ARR{"foo", "bar", "foo"})
+	expectRun(t, `out = d[?"x", "b"]`, Opts().Symbol("d", dict()).Skip2ndPass(), ARR{core.Undefined, "bar"})
+	expectRun(t, `out = d[?["x", "A"]]`, Opts().Symbol("d", dict()).Skip2ndPass(), ARR{core.Undefined, "foo"})
+	expectError(t, `d["a", "x"]`, Opts().Symbol("d", dict()).Skip2ndPass(), `key_not_found: (index access) "x" not found in string-dict`)
+	expectError(t, `d["x", 1.5]`, Opts().Symbol("d", dict()).Skip2ndPass(), `key_not_found: (index access) "x" not found in string-dict`) // in key order
+	expectError(t, `d[["a", ["b"]]]`, Opts().Symbol("d", dict()).Skip2ndPass(), `invalid_index_type: (StringDict access) expected string, got array: a list of keys cannot hold a list`)
+	expectRun(t, `out = d[?"x", []]`, Opts().Symbol("d", dict()).Skip2ndPass(), ARR{core.Undefined}) // an empty list adds no key
+	require.True(t, stringDictManyCalls.Load() > before, "AccessIndexMany was not called")
+	expectRun(t, `out = cir[0, 4, -1]`, Opts().Symbol("cir", strCir()).Skip2ndPass(), ARR{"one", "two", "three"})
+	expectRun(t, `out = cir[0..2]`, Opts().Symbol("cir", strCir()).Skip2ndPass(), ARR{"one", "two"})
+	expectError(t, `cir[0, "a"]`, Opts().Symbol("cir", strCir()).Skip2ndPass(), "invalid_index_type: (StringCircle access) expected int, got string")
+	expectRun(t, `out = arr[0, "two", ?5]`, Opts().Symbol("arr", strArr()).Skip2ndPass(), ARR{"one", 1, core.Undefined})
+	expectError(t, `arr[0, 5]`, Opts().Symbol("arr", strArr()).Skip2ndPass(), "index_out_of_bounds: (index access) 5 out of range [0, 3]")
+	expectRun(t, `out = arr.(?zz)`, Opts().Symbol("arr", strArr()).Skip2ndPass(), ARR{core.Undefined})
+
+	// the subset access: rebuilt by the type's Gather hook (string-dict); without one it raises once the keys are read
+	expectRun(t, `x := d@("A", ?"x", "a"); out = [type_name(x), x["a"], x[?"b"], x["A"]]`, Opts().Symbol("d", dict()).Skip2ndPass(),
+		ARR{"string-dict", "foo", core.Undefined, "foo"})
+	expectRun(t, `x := d@(?"x"); x["n"] = "v"; out = [x["n"], d[?"n"]]`, Opts().Symbol("d", dict()).Skip2ndPass(), ARR{"v", core.Undefined})
+	expectError(t, `d@("a", "x")`, Opts().Symbol("d", dict()).Skip2ndPass(), `key_not_found: (index access) "x" not found in string-dict`)
+	expectRun(t, `x := d@("A",); out = [type_name(x), x["a"]]`, Opts().Symbol("d", dict()).Skip2ndPass(), ARR{"string-dict", "foo"})
+	expectRun(t, `out = d["A",]`, Opts().Symbol("d", dict()).Skip2ndPass(), ARR{"foo"})
+	expectRun(t, `out = arr[1,]`, Opts().Symbol("arr", strArr()).Skip2ndPass(), ARR{"two"})
+	expectError(t, `cir@(0, 1)`, Opts().Symbol("cir", strCir()).Skip2ndPass(), "not_accessible: type string-circle does not support the subset access x@(k1, k2)")
+	expectError(t, `cir@(0, "a")`, Opts().Symbol("cir", strCir()).Skip2ndPass(), "invalid_index_type: (StringCircle access) expected int, got string")
+	expectError(t, `arr@(9)`, Opts().Symbol("arr", strArr()).Skip2ndPass(), "index_out_of_bounds: (index access) 9 out of range [0, 3]")
+}
+
+// An embedder sequence (Positional, Len, AccessIndex, Slice) destructures by position like a builtin one.
+func TestEmbedderPositionalUnpack(t *testing.T) {
+	opts := func() *testOpts {
+		return Opts().Symbol("arr", NewStringArrayValue([]string{"one", "two", "three"})).Skip2ndPass()
+	}
+	expectRun(t, `a, b, c := arr; out = [a, b, c]`, opts(), ARR{"one", "two", "three"})
+	expectRun(t, `a, _, c := arr; out = [a, c]`, opts(), ARR{"one", "three"})
+	expectRun(t, `a, b, c, ?d := arr; out = [a, d]`, opts(), ARR{"one", core.Undefined})
+	expectRun(t, `a, ...r := arr; x, y := r; out = [a, type_name(r), x, y]`, opts(), ARR{"one", "string-array", "two", "three"})
+	expectRun(t, `a, b, ...p := arr; out = [type_name(p), p[0], a, b]`, opts(), ARR{"string-array", "three", "one", "two"})
+	expectRun(t, `a, ?b, ?c, ?d, ...p := arr; ?e, ?f := p; out = [a, c, d, e]`, opts(), ARR{"one", "three", core.Undefined, core.Undefined})
+	expectRun(t, `a, b, c, ...r := arr; ?x, ?y := r; out = [type_name(r), x, y]`, opts(), ARR{"string-array", core.Undefined, core.Undefined})
+	expectError(t, `a, b := arr`, opts(), "unpack_count: (unpack) expected 2 positions, got string-array of length 3")
+	expectError(t, `a, b, c, d := arr`, opts(), "unpack_count: (unpack) expected 4 positions, got string-array of length 3")
+	expectError(t, `a, b, c, d, ...r := arr`, opts(), "unpack_count: (unpack) expected at least 4 positions, got string-array of length 3")
+	// an embedder type that is not Positional has no positions to destructure, whatever its AccessIndex reads
+	expectError(t, `a, ...r := cir`, Opts().Symbol("cir", NewStringCircleValue([]string{"x"})).Skip2ndPass(), "invalid_unpack_type: cannot destructure value of type string-circle")
 }
 
 func TestIndexAssignable(t *testing.T) {
@@ -683,6 +810,35 @@ func TestIndexAssignable(t *testing.T) {
 	expectRun(t, `arr[0] = "ONE"; out = arr[0]`, Opts().Symbol("arr", strArr()).Skip2ndPass(), "ONE")
 	expectRun(t, `arr[1] = "TWO"; out = arr[1]`, Opts().Symbol("arr", strArr()).Skip2ndPass(), "TWO")
 	expectError(t, `arr["one"] = "ONE"`, Opts().Symbol("arr", strArr()).Skip2ndPass(), "invalid_index_type")
+
+	// the multi-write: a type with AssignIndexMany (string-dict) is written all-or-nothing through it; one without
+	// (string-array, string-circle) refuses every multi-write before anything is written, while its single write works
+	try := "try := func(f) result { defer func(){ e := recover(); if e != undefined { result = e.kind() } }(); f(); result = \"ok\" }\n"
+	before := stringDictWriteManyCalls.Load()
+	expectRun(t, `d["a", "C"] = ["x", "y"]; out = [d["a"], d["c"], d["b"]]`, Opts().Symbol("d", dict()).Skip2ndPass(), ARR{"x", "y", "bar"})
+	expectRun(t, `d["Z",] = ["z"]; ks := ["a", "b"]; d[ks] = "pq"; d[[]] = []; out = [d["z"], d["a"], d["b"]]`, Opts().Symbol("d", dict()).Skip2ndPass(), ARR{"z", "p", "q"})
+	expectRun(t, try+`e := try(func() { d["a", "c"] = ["x", {}] }); out = [e, d["a"], d[?"c"]]`, Opts().Symbol("d", dict()).Skip2ndPass(), ARR{"invalid_index_type", "foo", core.Undefined})
+	expectRun(t, try+`e := try(func() { d["a", {}] = ["x", "y"] }); out = [e, d["a"]]`, Opts().Symbol("d", dict()).Skip2ndPass(), ARR{"invalid_index_type", "foo"})
+	require.True(t, stringDictWriteManyCalls.Load() > before, "AssignIndexMany was not called")
+	for _, stmt := range []string{`arr[2, 0] = ["c", "a"]`, `arr[0,] = ["a"]`, `ks := [0, 1]; arr[ks] = ["a", "b"]`, `arr[[]] = []`, `arr[0..2] = "ab"`} {
+		expectRun(t, try+`e := try(func() { `+stmt+` }); out = [e, arr[0], arr[1], arr[2]]`, Opts().Symbol("arr", strArr()).Skip2ndPass(), ARR{"not_assignable", "one", "two", "three"})
+	}
+	expectError(t, `arr[2, 0] = ["c", "a"]`, Opts().Symbol("arr", strArr()).Skip2ndPass(), "not_assignable: type string-array does not support the multi-write x[k1, k2] = v")
+	expectError(t, `cir[0, 4] = "xy"`, Opts().Symbol("cir", strCir()).Skip2ndPass(), "not_assignable: type string-circle does not support the multi-write x[k1, k2] = v")
+	expectError(t, `cir[0,] = "x"`, Opts().Symbol("cir", strCir()).Skip2ndPass(), "not_assignable: type string-circle does not support the multi-write x[k1, k2] = v")
+	expectRun(t, `arr[0] = "ONE"; cir[1] = "TWO"; out = [arr[0], cir[1]]`, Opts().Symbol("arr", strArr()).Symbol("cir", strCir()).Skip2ndPass(), ARR{"ONE", "TWO"})
+	expectError(t, `v := ["a"]; arr[0, 1] = v`, Opts().Symbol("arr", strArr()).Skip2ndPass(), "unpack_count: (multi-write) expected 2 values, got array of length 1")
+	// an embedder sequence is a value with positions: it unpacks into the parts as a builtin one does
+	expectRun(t, `a := [0, 0, 0]; a[2, 1, 0] = arr; out = a`, Opts().Symbol("arr", strArr()).Skip2ndPass(), ARR{"three", "two", "one"})
+	expectError(t, `a := [0, 0]; a[0, 1] = arr`, Opts().Symbol("arr", strArr()).Skip2ndPass(), "unpack_count: (multi-write) expected 2 values, got string-array of length 3")
+	expectError(t, `a := [0, 0]; a[0, 1] = cir`, Opts().Symbol("cir", strCir()).Skip2ndPass(), "invalid_unpack_type: (multi-write) cannot unpack string-circle")
+
+	// the name form: an embedder type is never multi-written by name, whatever selector writes it takes
+	counter := func() *testOpts { return Opts().Symbol("c", NewCounterValue(5)).Skip2ndPass() }
+	expectRun(t, `c.value = 7; out = c()`, counter(), 7)
+	expectRun(t, try+`e := try(func() { c.(value, value) = [7, 8] }); out = [e, c()]`, counter(), ARR{"not_assignable", 5})
+	expectError(t, `c.(value,) = [7]`, counter(), "not_assignable: type counter does not support the multi-write x.(a, b) = v")
+	expectError(t, `d.(a, b) = ["x", "y"]`, Opts().Symbol("d", dict()).Skip2ndPass(), "not_assignable: type string-dict does not support the multi-write x.(a, b) = v")
 }
 
 func TestIterable(t *testing.T) {
@@ -756,7 +912,7 @@ func TestEmbedderMemberTables(t *testing.T) {
 	expectError(t, `x.scaled()`, opts, "wrong_num_arguments")
 	expectError(t, `x.nope()`, opts, "type tabled has no method nope")
 	expectError(t, `x.label = "y"`, opts, "not_assignable: type tabled does not support assignment via indexing or field access")
-	expectError(t, `out = x.missing`, opts, "not_accessible")
+	expectError(t, `out = x.missing`, opts, `invalid_selector: type tabled has no property "missing"`)
 	expectRun(t, `f := x.scaled; out = f(7)`, opts, 42)          // bound through the table entry
 	expectRun(t, `out = [1, 2].map(x.scaled)`, opts, ARR{6, 12}) // its declared Arity makes it a callback
 	expectRun(t, `f := x.raw; out = f()`, opts, 6)               // bound by the type's own name hook
@@ -876,6 +1032,17 @@ func TestModuleBuilderRefusals(t *testing.T) {
 		{"language type id", core.NewModule(value.Array, "m1", true), "not a module type id"},
 		{"builtin name", core.NewModule(231, "math", true), "name already registered"},
 		{"builtin module id", core.NewModule(value.ModuleMath, "m1", true), "already module 'math'"},
+		// an owned type is checked as SetValueType checks one: its hooks must be coherent
+		{"owned positional without hooks", core.NewModule(231, "m1", true).Type(232, core.ValueTypeDescr{Positional: true}), "(module m1) type 232: Positional requires Len"},
+		{"owned multi-write without the single write", core.NewModule(231, "m1", true).Type(232, core.ValueTypeDescr{
+			AssignIndexMany: func(core.Value, []core.Value, []core.Value) error { return nil }}), "(module m1) type 232: AssignIndexMany requires AssignIndex"},
+		// so is the module's own descriptor, amended through Descr
+		{"own descriptor positional without hooks", func() *core.ModuleBuilder {
+			b := core.NewModule(231, "m1", true)
+			d := b.Descr()
+			d.Positional, d.Len = true, nil
+			return b
+		}(), "(module m1) type 231: Positional requires Len"},
 	}
 	for _, c := range cases {
 		err := c.b.Register()

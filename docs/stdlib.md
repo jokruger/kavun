@@ -8,6 +8,19 @@ Notes:
 - Each module is a value of type [`module`](reference/types/module.md): `import("math")` answers it, its functions and
   constants are read-only members, and a missing name raises. Take several by name with `hypot, pi :=
   import("math")` (a name the module lacks is a compile error there), one with `hypot := import("math").hypot`.
+  The soft selector reads a member that may be absent: `import("math").?pii` answers `undefined` instead of
+  raising. The index takes a member name computed at run time, `math["pi"]` is `math.pi`, and a key list or the
+  name form reads several into an array, which unpacks under names of the script's own (see
+  [language.md § Key lists](language.md#key-lists-xk1-k2)).
+
+  ```go
+  math := import("math")
+  math.?pi      // 3.141592653589793
+  math.?pii     // undefined
+  math["pi"]    // 3.141592653589793
+  root, tau := import("math")["cbrt", "pi"]
+  root, tau = import("math").(cbrt, pi)
+  ```
 - **Grant.** `base64`, `fin`, `hex`, `json`, `math`, `path`, `rand`, `re` and `uuid` are *pure* (they only compute) and
   importable by default. `clock`, `exec`, `fs`, `io` and `os` touch the world and must be granted by the
   host (`docs/embedding.md` § The module grant); the `kavun` CLI grants every module.

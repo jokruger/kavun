@@ -5,6 +5,38 @@ import (
 	"strings"
 )
 
+// Op1 flags of the single reads (AccessIndex, AccessProperty).
+const (
+	ReadSoft uint8 = 1 << iota // a miss answers undefined instead of raising: the soft slot x[?k], x.?name
+	ReadKeep                   // the operands (the receiver, and AccessIndex's key) stay on the stack below the result: the read of a conditional assignment's target
+)
+
+// KeyMaskStatic is the Op2 flag of AccessIndexN whose soft mask does not fit Op3 (more than 32 items with mixed
+// softness): Op3 is then the static Bytes index of the mask, bit i (low bit first in each octet) for item i.
+const KeyMaskStatic uint16 = 1
+
+// KeyGather is the Op2 flag of AccessIndexN that makes it the subset access x@(k1, ?k2, …): the parts are rebuilt
+// in the receiver's own type (core.ReadSubset), a soft miss left out, instead of answered as an array.
+const KeyGather uint16 = 2
+
+// Op1 flags of the slices (Slice, SliceStep): the soft bounds of x[?lo:?hi], clamped instead of raising. The same
+// bits as core.SliceSoft, which the VM hands to the Slice hook.
+const (
+	SliceSoftLow  uint8 = 1 << iota // the start bound is soft
+	SliceSoftHigh                   // the end bound is soft
+)
+
+// Op1 flags of the single writes (AssignIndex, AssignProperty).
+const (
+	// WriteValueOnTop: the value is above the target's operands (receiver[, key], value) instead of below them — the
+	// conditional assignment, which evaluates its value after its target. A list key is then one key (the write
+	// raises as for any key of the wrong type), never the multi-write.
+	WriteValueOnTop uint8 = 1 << iota
+	// WriteOneKey: the key is one key, never a list of keys — the write of a compound assignment (x[k] += v, x[k]++),
+	// whose list key raises as any key of the wrong type does instead of taking the multi-write.
+	WriteOneKey
+)
+
 type Instruction struct {
 	Op  Opcode
 	Op1 uint8

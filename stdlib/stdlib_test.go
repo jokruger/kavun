@@ -65,8 +65,8 @@ func (c callres) call(funcName string, args ...any) callres {
 			return callres{t: c.t, o: res, e: err}
 		}
 		if core.ModuleByType(o.Type) != nil {
-			m, err := o.AccessProperty(v, member.Lookup(funcName), funcName)
-			if err != nil {
+			m, found, err := o.AccessProperty(v, member.Lookup(funcName), funcName)
+			if !found || err != nil {
 				return callres{t: c.t, e: fmt.Errorf("function not found: %s", funcName)}
 			}
 			if m.Type != value.BuiltinFunction && m.Type != value.BuiltinClosure {

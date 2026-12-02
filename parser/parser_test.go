@@ -359,6 +359,14 @@ func selectorExpr(x, sel ast.Expression) *expression.Selector {
 	return &expression.Selector{Expr: x, Sel: sel}
 }
 
+func softIndexExpr(x, index ast.Expression, lbrack, rbrack core.Pos) *expression.Index {
+	return &expression.Index{Expr: x, Index: index, LBrack: lbrack, RBrack: rbrack, Soft: true}
+}
+
+func softSelectorExpr(x, sel ast.Expression) *expression.Selector {
+	return &expression.Selector{Expr: x, Sel: sel, Soft: true}
+}
+
 func equalStmt(t *testing.T, expected, actual ast.Statement) {
 	if expected == nil || reflect.ValueOf(expected).IsNil() {
 		require.Nil(t, actual, "expected nil, but got not nil")
@@ -494,6 +502,7 @@ func equalExpr(t *testing.T, expected, actual ast.Expression) {
 		require.Equal(t, expected.RParen, actual.(*expression.MethodCall).RParen)
 		require.Equal(t, expected.Ellipsis, actual.(*expression.MethodCall).Ellipsis)
 		equalExprs(t, expected.Args, actual.(*expression.MethodCall).Args)
+		require.Equal(t, expected.Soft, actual.(*expression.MethodCall).Soft)
 	case *expression.Parenthesis:
 		equalExpr(t, expected.Expr, actual.(*expression.Parenthesis).Expr)
 		require.Equal(t, expected.LParen, actual.(*expression.Parenthesis).LParen)
@@ -503,20 +512,40 @@ func equalExpr(t *testing.T, expected, actual ast.Expression) {
 		equalExpr(t, expected.Index, actual.(*expression.Index).Index)
 		require.Equal(t, expected.LBrack, actual.(*expression.Index).LBrack)
 		require.Equal(t, expected.RBrack, actual.(*expression.Index).RBrack)
+		require.Equal(t, expected.Soft, actual.(*expression.Index).Soft)
 	case *expression.Slice:
 		equalExpr(t, expected.Expr, actual.(*expression.Slice).Expr)
 		equalExpr(t, expected.Low, actual.(*expression.Slice).Low)
 		equalExpr(t, expected.High, actual.(*expression.Slice).High)
 		equalExpr(t, expected.Step, actual.(*expression.Slice).Step)
+		require.Equal(t, expected.SoftLow, actual.(*expression.Slice).SoftLow)
+		require.Equal(t, expected.SoftHigh, actual.(*expression.Slice).SoftHigh)
 		require.Equal(t, expected.LBrack, actual.(*expression.Slice).LBrack)
 		require.Equal(t, expected.RBrack, actual.(*expression.Slice).RBrack)
 	case *expression.Range:
 		equalExpr(t, expected.Low, actual.(*expression.Range).Low)
 		equalExpr(t, expected.High, actual.(*expression.Range).High)
 		equalExpr(t, expected.Step, actual.(*expression.Range).Step)
+	case *expression.IndexList:
+		equalExpr(t, expected.Expr, actual.(*expression.IndexList).Expr)
+		require.Equal(t, len(expected.Items), len(actual.(*expression.IndexList).Items))
+		for i, it := range expected.Items {
+			equalExpr(t, it.Key, actual.(*expression.IndexList).Items[i].Key)
+			require.Equal(t, it.Soft, actual.(*expression.IndexList).Items[i].Soft)
+		}
+		require.Equal(t, expected.Subset, actual.(*expression.IndexList).Subset)
+		require.Equal(t, expected.At, actual.(*expression.IndexList).At)
+		require.Equal(t, expected.LBrack, actual.(*expression.IndexList).LBrack)
+		require.Equal(t, expected.RBrack, actual.(*expression.IndexList).RBrack)
+	case *expression.NameList:
+		equalExpr(t, expected.Expr, actual.(*expression.NameList).Expr)
+		require.True(t, reflect.DeepEqual(expected.Names, actual.(*expression.NameList).Names), "names")
+		require.Equal(t, expected.LParen, actual.(*expression.NameList).LParen)
+		require.Equal(t, expected.RParen, actual.(*expression.NameList).RParen)
 	case *expression.Selector:
 		equalExpr(t, expected.Expr, actual.(*expression.Selector).Expr)
 		equalExpr(t, expected.Sel, actual.(*expression.Selector).Sel)
+		require.Equal(t, expected.Soft, actual.(*expression.Selector).Soft)
 	case *expression.Import:
 		require.Equal(t, expected.ModuleName, actual.(*expression.Import).ModuleName)
 		require.Equal(t, int(expected.TokenPos), int(actual.(*expression.Import).TokenPos))
@@ -527,6 +556,12 @@ func equalExpr(t *testing.T, expected, actual ast.Expression) {
 		equalExpr(t, expected.False, actual.(*expression.Ternary).False)
 		require.Equal(t, expected.QuestionPos, actual.(*expression.Ternary).QuestionPos)
 		require.Equal(t, expected.ColonPos, actual.(*expression.Ternary).ColonPos)
+	case *expression.UnpackTarget:
+		a := actual.(*expression.UnpackTarget)
+		require.Equal(t, expected.From, a.From)
+		require.Equal(t, expected.Ellipsis, a.Ellipsis)
+		require.Equal(t, expected.Soft, a.Soft)
+		equalExpr(t, expected.Name, a.Name)
 	default:
 		panic(fmt.Errorf("unknown type: %T", expected))
 	}
@@ -680,6 +715,9 @@ func TestScanner_Scan(t *testing.T) {
 		{tokens.RBrace, "}"},
 		{tokens.Semicolon, ";"},
 		{tokens.Colon, ":"},
+		{tokens.Question, "?"},
+		{tokens.QuestionAssign, "?="},
+		{tokens.At, "@"},
 		{tokens.Break, "break"},
 		{tokens.Continue, "continue"},
 		{tokens.Else, "else"},
@@ -1427,6 +1465,176 @@ c`, func(p pfn) []ast.Statement {
 	expectParseError(t, `(a ? b) : e`)
 }
 
+// The soft slot: a '?' right after '[' marks a single index (or the low bound of a slice), a '?' right after '.'
+// marks a selector, a '?' before a slice's high bound marks it; a '?' anywhere an operand starts is refused, and so
+// is a '?' on a slice step or a '?' that no index or bound follows.
+func TestParseSoftSlot(t *testing.T) {
+	expectParse(t, `a[?1]`, func(p pfn) []ast.Statement {
+		return stmts(exprStmt(softIndexExpr(ident("a", p(1, 1)), intLit(1, p(1, 4)), p(1, 2), p(1, 5))))
+	})
+	expectParse(t, `a.?b`, func(p pfn) []ast.Statement {
+		return stmts(exprStmt(softSelectorExpr(ident("a", p(1, 1)), stringLit("b", p(1, 4)))))
+	})
+	expectParse(t, `a.?b.c`, func(p pfn) []ast.Statement {
+		return stmts(exprStmt(selectorExpr(softSelectorExpr(ident("a", p(1, 1)), stringLit("b", p(1, 4))), stringLit("c", p(1, 6)))))
+	})
+	expectParse(t, `a.?b(1)`, func(p pfn) []ast.Statement {
+		mc := methodCallExpr(ident("a", p(1, 1)), "b", p(1, 4), p(1, 5), p(1, 7), core.NoPos, intLit(1, p(1, 6)))
+		mc.Soft = true
+		return stmts(exprStmt(mc))
+	})
+	expectParse(t, `x.?a.b = 1`, func(p pfn) []ast.Statement {
+		return stmts(assignStmt(
+			exprs(selectorExpr(softSelectorExpr(ident("x", p(1, 1)), stringLit("a", p(1, 4))), stringLit("b", p(1, 6)))),
+			exprs(intLit(1, p(1, 10))),
+			tokens.Assign, p(1, 8)))
+	})
+
+	expectParseString(t, `a[?1]`, `a[?1]`)
+	expectParseString(t, `a[? k + 1]`, `a[?(k + 1)]`)
+	expectParseString(t, `a.?b`, `a.?b`)
+	expectParseString(t, `a.?b(1, 2)`, `a.?b(1, 2)`)
+	expectParseString(t, `r.?a.?b.?c`, `r.?a.?b.?c`)
+	expectParseString(t, `r.?a[?0].b`, `r.?a[?0].b`)
+	expectParseString(t, `_[?_]`, `_[?_]`)
+	expectParseString(t, `_.?name`, `_.?name`)
+	expectParseString(t, "a.\n?b", `a.?b`)
+	expectParseString(t, "f\"{d[?`k`]}\"", "f\"{d[?`k`]}\"")
+	expectParseString(t, `f"{r.?a:>4}"`, `f"{r.?a:>4}"`)
+	expectParseString(t, `f"{r1.?a.?b:>4}"`, `f"{r1.?a.?b:>4}"`)
+	expectParseString(t, `f"{c ? r.?a : b:>4}"`, `f"{c ? r.?a : b:>4}"`)
+	expectParseString(t, `f"{x > 1. ? a : b}"`, `f"{x > 1. ? a : b}"`)
+	expectParseString(t, `f"{c ? a : b}"`, `f"{c ? a : b}"`)
+	expectParseString(t, `f"{c ? a : b:>4}"`, `f"{c ? a : b:>4}"`)
+	expectParseString(t, `f"{x:?=10}"`, `f"{x:?=10}"`)
+	expectParseString(t, `f"{a[?1:?9]}"`, `f"{a[?1:?9]}"`)
+	expectParseString(t, `f"{a[1:?9]:>8}"`, `f"{a[1:?9]:>8}"`)
+
+	// the ternary is untouched: '?' after an operand, never after '[' or '.'
+	expectParseString(t, `c ? a[?0] : b`, `(c ? a[?0] : b)`)
+	expectParseString(t, `a[(c ? 0 : 1)]`, `a[((c ? 0 : 1))]`)
+	expectParseString(t, `c ?[1] : [2]`, `(c ? [1] : [2])`)
+	expectParseString(t, `c ?x : y`, `(c ? x : y)`)
+	expectParseString(t, `c ?a.?b : y`, `(c ? a.?b : y)`)
+
+	// soft slice bounds: '?' before either bound, decided as a slice once the ':' (or '..') is seen
+	expectParse(t, `a[?1:2]`, func(p pfn) []ast.Statement {
+		s := sliceExpr(ident("a", p(1, 1)), intLit(1, p(1, 4)), intLit(2, p(1, 6)), p(1, 2), p(1, 7))
+		s.SoftLow = true
+		return stmts(exprStmt(s))
+	})
+	expectParse(t, `a[1:?2]`, func(p pfn) []ast.Statement {
+		s := sliceExpr(ident("a", p(1, 1)), intLit(1, p(1, 3)), intLit(2, p(1, 6)), p(1, 2), p(1, 7))
+		s.SoftHigh = true
+		return stmts(exprStmt(s))
+	})
+	expectParseString(t, `a[?1:?2]`, `a[?1:?2]`)
+	expectParseString(t, `a[:?2]`, `a[:?2]`)
+	expectParseString(t, `a[?1:]`, `a[?1:]`)
+	expectParseString(t, `a[?-9:2]`, `a[?(-9):2]`)
+	expectParseString(t, `a[?1:?9:2]`, `a[?1:?9:2]`)
+	expectParseString(t, `a[?1::-1]`, `a[?1::(-1)]`)
+	expectParseString(t, `a[:?2:3]`, `a[:?2:3]`)
+	expectParseString(t, `a[? i + 1 : ? j]`, `a[?(i + 1):?j]`)
+	expectParseString(t, `_[?_:_]`, `_[?_:_]`)
+	expectParseString(t, `_[1:?_]`, `_[1:?_]`)
+
+	// '?' is never a value, takes no step, and marks a slot only when an index or bound follows it
+	for _, src := range []string{
+		`i := ?1`, `f(?x)`, `[?1]`, `?a`, `a, ?b`, `a, ?b ?= v`, `x := a, ?b`, `x := -?1`, `?1 := v`,
+		`a[?]`, `a[::?2]`, `a[1:2:?3]`, `a[?:2]`, `a[?:]`, `a[:?]`, `a[1:?]`, `a[:?:2]`, `a[?..2]`, `a[?1..?2]`,
+		`a[?, 1]`, `a[1, ?]`,
+		`a.?`, `a.?(1)`, `a?.b`, `a?[0]`,
+	} {
+		expectParseError(t, src)
+	}
+	for src, msg := range map[string]string{
+		`i := ?1`:   "'?' marks a soft index, selector or slice bound slot (x[?k], x.?name, x[?lo:?hi]) or a soft destructuring target (a, ?b := v), never a value",
+		`a, ?b`:     "or a soft destructuring target (a, ?b := v), never a value",
+		`a[?]`:      "'?' marks the key or slice bound that follows it (x[?k], x[?lo:?hi]); none follows",
+		`a[?:]`:     "'?' marks the key or slice bound that follows it (x[?k], x[?lo:?hi]); none follows",
+		`a[:?]`:     "'?' marks the key or slice bound that follows it (x[?k], x[?lo:?hi]); none follows",
+		`a[?, 1]`:   "'?' marks the key or slice bound that follows it (x[?k], x[?lo:?hi]); none follows",
+		`a[?1..?2]`: "a slice is spelled with ':'",
+		`a[::?2]`:   "a slice step takes no '?'",
+		`a[1:2:?3]`: "a slice step takes no '?'",
+	} {
+		_, err := parseSource("test", []byte(src), nil)
+		require.Error(t, err, src)
+		require.True(t, strings.Contains(err.Error(), msg), "%s: %s", src, err.Error())
+	}
+	_, err := parseSource("test", []byte(`a[?]`), nil)
+	require.True(t, strings.Contains(err.Error(), "test:1:3"), err.Error()) // at the '?'
+}
+
+// A destructuring target list: `?name`, `...name` beside plain names and `_`, before '=' or ':='. An item starting
+// with '?' or '...' is a target; an expression followed by '...' is refused — a target takes no size.
+func TestParseUnpackTargets(t *testing.T) {
+	expectParse(t, `a, ?b := v`, func(p pfn) []ast.Statement {
+		soft := &expression.UnpackTarget{From: p(1, 4), Soft: true, Name: ident("b", p(1, 5))}
+		return stmts(assignStmt(exprs(ident("a", p(1, 1)), soft), exprs(ident("v", p(1, 10))), tokens.Define, p(1, 7)))
+	})
+	expectParse(t, `y, ...r = v`, func(p pfn) []ast.Statement {
+		rest := &expression.UnpackTarget{From: p(1, 4), Ellipsis: p(1, 4), Name: ident("r", p(1, 7))}
+		return stmts(assignStmt(exprs(ident("y", p(1, 1)), rest), exprs(ident("v", p(1, 11))), tokens.Assign, p(1, 9)))
+	})
+	expectParseString(t, `a, ?b := v`, `a, ?b := v`)
+	expectParseString(t, `magic, ver, _, ...payload := data`, `magic, ver, _, ...payload := data`)
+	expectParseString(t, `?a, ?b, ..._ = v`, `?a, ?b, ..._ = v`)
+	expectParseString(t, `...rest := v`, `...rest := v`)
+	expectParseString(t, `... rest := v`, `...rest := v`)
+	expectParseString(t, `..._ := v`, `..._ := v`)
+	expectParseString(t, `...?r, a := v`, `...?r, a := v`) // refused by the compiler: a rest is never soft
+	expectParseString(t, `?a = v`, `?a = v`)               // refused by the compiler: a single target is never soft
+	// a number before '...' is an int, never a float: 4. would need a digit after the '.'
+	expectParseString(t, `x := 1..3`, `x := 1..3`)
+	expectParseString(t, `f(x...)`, `f(x...)`)
+
+	// target forms anywhere but the target list of '=' or ':='
+	for src, msg := range map[string]string{
+		`a, ?b`:        "or a soft destructuring target (a, ?b := v), never a value",
+		`...a`:         "'...' marks a rest destructuring target (...rest) before '=' or ':=', never a value",
+		`a, ...b += v`: "'...' marks a rest destructuring target",
+		`?a ?= 1`:      "or a soft destructuring target (a, ?b := v), never a value",
+		`?a++`:         "or a soft destructuring target (a, ?b := v), never a value",
+		`x := ...a`:    "expected operand",
+		`a, b := ?c`:   "never a value",
+		`...5 := v`:    "expected 'IDENT', found 5",
+		// a target takes no size: an expression followed by '...' is refused wherever the list stands
+		`4...y, 2...m := s`: "a destructuring target is name, _, ?name or ...name ('...' comes before the rest target's name)",
+		`a, 2...b`:          "a destructuring target is name, _, ?name or ...name",
+		`n..._, a := v`:     "a destructuring target is name, _, ?name or ...name",
+		`n...?a, b = v`:     "a destructuring target is name, _, ?name or ...name",
+		`(n+1)...a, b := v`: "a destructuring target is name, _, ?name or ...name",
+		`f(x)...a, b := v`:  "a destructuring target is name, _, ?name or ...name",
+		`3...a := v`:        "a destructuring target is name, _, ?name or ...name",
+		`4....5 := v`:       "a destructuring target is name, _, ?name or ...name",
+		`for ?k, v in x {}`: "or a soft destructuring target (a, ?b := v), never a value",
+	} {
+		_, err := parseSource("test", []byte(src), nil)
+		require.Error(t, err, src)
+		require.True(t, strings.Contains(err.Error(), msg), "%s: %s", src, err.Error())
+	}
+}
+
+// x ?= y: the conditional assignment, a statement with one target, scanned as one token.
+func TestParseCondAssign(t *testing.T) {
+	expectParse(t, `x ?= 1`, func(p pfn) []ast.Statement {
+		return stmts(assignStmt(exprs(ident("x", p(1, 1))), exprs(intLit(1, p(1, 6))), tokens.QuestionAssign, p(1, 3)))
+	})
+	expectParse(t, `x ?=1`, func(p pfn) []ast.Statement {
+		return stmts(assignStmt(exprs(ident("x", p(1, 1))), exprs(intLit(1, p(1, 5))), tokens.QuestionAssign, p(1, 3)))
+	})
+	expectParseString(t, `d["k"] ?= 0`, `d["k"] ?= 0`)
+	expectParseString(t, `r.k ?= f()`, `r.k ?= f()`)
+	expectParseString(t, `x ?= c ? 1 : 2`, `x ?= (c ? 1 : 2)`)
+
+	expectParseError(t, `a, b ?= v`)
+	expectParseError(t, `x ?= 1, 2`)
+	expectParseError(t, `y := (x ?= 1)`)
+	expectParseError(t, `x ? = 1`)
+}
+
 func TestParseForIn(t *testing.T) {
 	expectParse(t, "for x in y {}", func(p pfn) []ast.Statement {
 		return stmts(
@@ -2097,9 +2305,10 @@ func TestParseIndex(t *testing.T) {
 	})
 }
 
-// TestParseRange covers the "low..high[:step]" range literal: as a bare expression (desugars to an
-// *expression.Slice with Expr == nil, compiled as a call to range()) and as an alternate low/high separator inside
-// index brackets, where it must produce the exact same *expression.Slice shape as the existing ':' spelling.
+// TestParseRange covers the "low..high[:step]" range literal: as a bare expression (an *expression.Range, compiled
+// as a call to range()) and inside index brackets, where "lo..hi" is the same range — a list of keys (x[1..3] reads
+// x[1], x[2]), never a slice: the slice is spelled with ':' only, and '..' as a slice separator, an omitted range
+// bound or a range step inside the brackets is refused.
 func TestParseRange(t *testing.T) {
 	expectParse(t, "1..5", func(p pfn) []ast.Statement {
 		return stmts(exprStmt(&expression.Range{
@@ -2116,62 +2325,27 @@ func TestParseRange(t *testing.T) {
 		}))
 	})
 
-	// "arr[1..3]" must parse to the identical *expression.Slice shape as "arr[1:3]" (see TestParseIndex) — only the
-	// separator token differs, the AST does not distinguish which spelling was used.
+	// inside brackets "1..3" is the range expression — a list of keys, never a slice
 	expectParse(t, "[1, 2, 3][1..3]", func(p pfn) []ast.Statement {
 		return stmts(
 			exprStmt(
-				sliceExpr(
+				indexExpr(
 					arrayLit(p(1, 1), p(1, 9),
 						intLit(1, p(1, 2)),
 						intLit(2, p(1, 5)),
 						intLit(3, p(1, 8))),
-					intLit(1, p(1, 11)),
-					intLit(3, p(1, 14)),
+					&expression.Range{Low: intLit(1, p(1, 11)), High: intLit(3, p(1, 14))},
 					p(1, 10), p(1, 15))))
 	})
+	expectParseString(t, "a[?1..n+1]", "a[?1..(n + 1)]")
+	expectParseString(t, "a[(1..4:2)]", "a[(1..4:2)]")
 
-	// step is always spelled with ':', even when low/high use '..'.
-	expectParse(t, "[1, 2, 3][1..3:2]", func(p pfn) []ast.Statement {
-		return stmts(
-			exprStmt(
-				sliceExprStep(
-					arrayLit(p(1, 1), p(1, 9),
-						intLit(1, p(1, 2)),
-						intLit(2, p(1, 5)),
-						intLit(3, p(1, 8))),
-					intLit(1, p(1, 11)),
-					intLit(3, p(1, 14)),
-					intLit(2, p(1, 16)),
-					p(1, 10), p(1, 17))))
-	})
-
-	// omitted bounds work with '..' exactly like they already do with ':' (e.g. "arr[:3]", "arr[1:]").
-	expectParse(t, "[1, 2, 3][..3]", func(p pfn) []ast.Statement {
-		return stmts(
-			exprStmt(
-				sliceExpr(
-					arrayLit(p(1, 1), p(1, 9),
-						intLit(1, p(1, 2)),
-						intLit(2, p(1, 5)),
-						intLit(3, p(1, 8))),
-					nil,
-					intLit(3, p(1, 13)),
-					p(1, 10), p(1, 14))))
-	})
-
-	expectParse(t, "[1, 2, 3][1..]", func(p pfn) []ast.Statement {
-		return stmts(
-			exprStmt(
-				sliceExpr(
-					arrayLit(p(1, 1), p(1, 9),
-						intLit(1, p(1, 2)),
-						intLit(2, p(1, 5)),
-						intLit(3, p(1, 8))),
-					intLit(1, p(1, 11)),
-					nil,
-					p(1, 10), p(1, 14))))
-	})
+	// the slice is spelled with ':' only: '..' as a separator, an omitted range bound or a range step is refused
+	for _, src := range []string{"a[1..3:2]", "a[..3]", "a[1..]", "a[?1..?3]", "a[0:1..3]", "a[1..:2]"} {
+		_, err := parseSource("test", []byte(src), nil)
+		require.Error(t, err, src)
+		require.True(t, strings.Contains(err.Error(), "inside brackets 'lo..hi' is a range — a list of keys (x[0..2] is x[0, 1]); a slice is spelled with ':'"), "%s: %s", src, err.Error())
+	}
 
 	// a bare range has no receiver to default a missing bound against, unlike the bracketed form.
 	expectParseError(t, "out = 5..")
@@ -2818,6 +2992,233 @@ func TestScanner_NoSemicolonBeforeSelector(t *testing.T) {
 
 	tok, _, _ = s.Scan()
 	require.Equal(t, token.Token(tokens.Ident), tok)
+}
+
+// A line starting with '.' continues the chain of the line before (`.b`, `.?b`, `.(b)`, `..b`), a line starting with
+// '...' never does: it is a statement of its own (`...rest := v`).
+func TestScanner_LineContinuation(t *testing.T) {
+	for input, want := range map[string][]token.Token{
+		"a\n  .b":    {tokens.Ident, tokens.Period, tokens.Ident, tokens.Semicolon},
+		"a\n.?b":     {tokens.Ident, tokens.Period, tokens.Question, tokens.Ident, tokens.Semicolon},
+		"a\n.(b)":    {tokens.Ident, tokens.Period, tokens.LParen, tokens.Ident, tokens.RParen, tokens.Semicolon},
+		"a\n..b":     {tokens.Ident, tokens.DotDot, tokens.Ident, tokens.Semicolon},
+		"a\n...b":    {tokens.Ident, tokens.Semicolon, tokens.Ellipsis, tokens.Ident, tokens.Semicolon},
+		"f()\n...b":  {tokens.Ident, tokens.LParen, tokens.RParen, tokens.Semicolon, tokens.Ellipsis, tokens.Ident, tokens.Semicolon},
+		"1\n \t...b": {tokens.Int, tokens.Semicolon, tokens.Ellipsis, tokens.Ident, tokens.Semicolon},
+	} {
+		testFile := testFileSet.AddFile("test", -1, len(input))
+		s := parser.NewScanner(testFile, []byte(input), func(_ ast.SourceFilePos, msg string) { require.Fail(t, msg) }, 0)
+		for _, w := range want {
+			tok, _, _ := s.Scan()
+			require.Equal(t, w, tok, input)
+		}
+	}
+
+	// the statements a leading '...' starts are their own
+	expectParseString(t, "x := 1\n...r := v", "x := 1; ...r := v")
+	expectParseString(t, "f()\n...r := v", "f(); ...r := v")
+	expectParseString(t, "n()\n..._ := v", "n(); ..._ := v")
+	expectParseString(t, "x := a\n  .(b, ?c)\n  .len()", "x := a.(b, ?c).len()")
+	expectParseString(t, "x := a\n  .(b)\n  .(c)", "x := a.(b).(c)")
+}
+
+// A key list x[k1, ?k2, …]: two or more items, or one item and a comma (x[k,]), each a key or a list of keys (lo..hi
+// a range), each optionally marked '?'; one item without the comma is the single index x[k]. The name form
+// x.(a, ?b): one selector name or more. The subset access x@(k1, ?k2): the items of a key list, in parentheses.
+func TestParseKeyList(t *testing.T) {
+	expectParse(t, "a[1, ?b, 2..4]", func(p pfn) []ast.Statement {
+		return stmts(exprStmt(&expression.IndexList{
+			Expr:   ident("a", p(1, 1)),
+			LBrack: p(1, 2),
+			Items: []expression.KeyItem{
+				{Key: intLit(1, p(1, 3))},
+				{Key: ident("b", p(1, 7)), Soft: true},
+				{Key: &expression.Range{Low: intLit(2, p(1, 10)), High: intLit(4, p(1, 13))}},
+			},
+			RBrack: p(1, 14),
+		}))
+	})
+	expectParse(t, "a[?1,]", func(p pfn) []ast.Statement {
+		return stmts(exprStmt(&expression.IndexList{
+			Expr:   ident("a", p(1, 1)),
+			LBrack: p(1, 2),
+			Items:  []expression.KeyItem{{Key: intLit(1, p(1, 4)), Soft: true}},
+			RBrack: p(1, 6),
+		}))
+	})
+	expectParse(t, "a.(x, ?y)", func(p pfn) []ast.Statement {
+		return stmts(exprStmt(&expression.NameList{
+			Expr:   ident("a", p(1, 1)),
+			LParen: p(1, 3),
+			Names: []expression.NameItem{
+				{Name: "x", NamePos: p(1, 4)},
+				{Name: "y", NamePos: p(1, 8), Soft: true},
+			},
+			RParen: p(1, 9),
+		}))
+	})
+	// a key list and a name form as the target of an assignment: the multi-write (the compiler refuses every
+	// operator but '=', and a '?' on an item)
+	expectParseString(t, `a[0, k, 1..3] = v`, `a[0, k, 1..3] = v`)
+	expectParseString(t, `a.(x, y) = [1, 2]`, `a.(x, y) = [1, 2]`)
+	expectParseString(t, `a[0,] = [1]`, `a[0,] = [1]`)
+	expectParseString(t, `a[0,] += v`, `a[0,] += v`)
+	expectParseString(t, `a[[0, 1]] = v`, `a[[0, 1]] = v`)
+	expectParseString(t, `a[0, 1] += v`, `a[0, 1] += v`)
+	expectParseString(t, `a[?0, 1] = v`, `a[?0, 1] = v`)
+	expectParseString(t, `a.(x, ?y) ?= v`, `a.(x, ?y) ?= v`)
+	expectParseString(t, `a[0, 1]++`, `a[0, 1]++`)
+	// the subset access: '@' and the items of a key list in parentheses, one item or more
+	expectParse(t, "a@(?1)", func(p pfn) []ast.Statement {
+		return stmts(exprStmt(&expression.IndexList{
+			Expr:   ident("a", p(1, 1)),
+			At:     p(1, 2),
+			Subset: true,
+			LBrack: p(1, 3),
+			Items:  []expression.KeyItem{{Key: intLit(1, p(1, 5)), Soft: true}},
+			RBrack: p(1, 6),
+		}))
+	})
+	// the forms followed by a call: the call applies to what the form answers; x.f(a, b) stays a member call
+	expectParse(t, "a.(x)(1)", func(p pfn) []ast.Statement {
+		nl := &expression.NameList{Expr: ident("a", p(1, 1)), LParen: p(1, 3), Names: []expression.NameItem{{Name: "x", NamePos: p(1, 4)}}, RParen: p(1, 5)}
+		return stmts(exprStmt(callExpr(nl, p(1, 6), p(1, 8), core.NoPos, intLit(1, p(1, 7)))))
+	})
+	expectParse(t, "a@(x)(1)", func(p pfn) []ast.Statement {
+		sub := &expression.IndexList{Expr: ident("a", p(1, 1)), At: p(1, 2), Subset: true, LBrack: p(1, 3),
+			Items: []expression.KeyItem{{Key: ident("x", p(1, 4))}}, RBrack: p(1, 5)}
+		return stmts(exprStmt(callExpr(sub, p(1, 6), p(1, 8), core.NoPos, intLit(1, p(1, 7)))))
+	})
+	expectParse(t, "a.f(x, y)", func(p pfn) []ast.Statement {
+		return stmts(exprStmt(methodCallExpr(ident("a", p(1, 1)), "f", p(1, 3), p(1, 4), p(1, 9), core.NoPos, ident("x", p(1, 5)), ident("y", p(1, 8)))))
+	})
+
+	for src, want := range map[string]string{
+		"a[1, 2]":                     "a[1, 2]",
+		"a[?1, 2, ?x]":                "a[?1, 2, ?x]",
+		"a[0, 1..3, [4]]":             "a[0, 1..3, [4]]",
+		"a[?ks]":                      "a[?ks]",
+		"a[[1, 2]]":                   "a[[1, 2]]",
+		"a[1, 2,]":                    "a[1, 2]",
+		"a[1]":                        "a[1]",  // one key: the single read
+		"a[1,]":                       "a[1,]", // one key and a comma: a key list of one
+		"a[?1,]":                      "a[?1,]",
+		"a[ks,]":                      "a[ks,]",
+		"a[1,\n]":                     "a[1,]",
+		"_[_,]":                       "_[_,]",
+		"a[1,][0]":                    "a[1,][0]",
+		"a@(1)":                       "a@(1)", // one key: still a subset
+		"a@(1,)":                      "a@(1)",
+		"a@(?1, 2..4, ks)":            "a@(?1, 2..4, ks)",
+		"a@(1,\n  2\n)":               "a@(1, 2)",
+		"a@(1,\n  2,\n)":              "a@(1, 2)",
+		"a @ (1)":                     "a@(1)",
+		"a@(0, 1).len()":              "a@(0, 1).len()",
+		"x.y@(0)":                     "x.y@(0)",
+		"f()@(0)[1]":                  "f()@(0)[1]",
+		"a@(0)@(0)":                   "a@(0)@(0)",
+		"_@(_, 0)":                    "_@(_, 0)",
+		"_@(_)":                       "_@(_)",
+		"a@((c ? 1 : 2))":             "a@(((c ? 1 : 2)))",
+		"a@((1), (2))":                "a@((1), (2))",
+		"f(a@(1))":                    "f(a@(1))",
+		"a@(\"x\", ?\"y\")":           "a@(\"x\", ?\"y\")",
+		"a[1,\n  2\n]":                "a[1, 2]",
+		"a[(c ? 1 : 2), 3]":           "a[((c ? 1 : 2)), 3]",
+		"_[_, _]":                     "_[_, _]",
+		"a[i, j][0]":                  "a[i, j][0]",
+		"a.(x)":                       "a.(x)",
+		"a.(x,)":                      "a.(x)",
+		"a.(x, ?y,)":                  "a.(x, ?y)",
+		"a.(x,\n y\n)":                "a.(x, y)",
+		"a.(x,\n y,\n)":               "a.(x, y)",
+		"a.(x, y).len()":              "a.(x, y).len()",
+		"a.(x, y)[0]":                 "a.(x, y)[0]",
+		"a.(x, y)(1)":                 "a.(x, y)(1)",
+		"a.(x).(y)":                   "a.(x).(y)",
+		"_.(a, b)":                    "_.(a, b)",
+		"import(\"m\")[\"a\", \"b\"]": "import(\"m\")[\"a\", \"b\"]",
+	} {
+		expectParseString(t, src, want)
+	}
+
+	for src, msg := range map[string]string{
+		"a[0, 2:4]":   "a key list takes keys and lists of keys, not a slice: write the range (x[0, 2..4])",
+		"a[0:2, 4]":   "a key list takes keys and lists of keys, not a slice: write the range (x[0, 2..4])",
+		"a[0, 1:2:3]": "a key list takes keys and lists of keys, not a slice: write the range (x[0, 2..4])",
+		"a[0, ..2]":   "inside brackets 'lo..hi' is a range — a list of keys",
+		"a@()":        "the subset access x@(k1, k2) takes one key or more",
+		"a@(,)":       "expected key",
+		"a@(, 1)":     "expected key",
+		"a@(0:2)":     "a subset access takes keys and lists of keys, not a slice",
+		"a@(1:2)":     "a subset access takes keys and lists of keys, not a slice",
+		"a@(:2)":      "a subset access takes keys and lists of keys, not a slice",
+		"a@(0, 2:4)":  "a key list takes keys and lists of keys, not a slice",
+		"a@(..2)":     "inside brackets 'lo..hi' is a range — a list of keys",
+		"a@(0, ..2)":  "inside brackets 'lo..hi' is a range — a list of keys",
+		"a@(1..)":     "inside brackets 'lo..hi' is a range — a list of keys",
+		// '@' takes only the parenthesised list: no bare operand, no brackets, no name form
+		"a@x":          "the subset access takes its keys in parentheses: write x@(k), x@(k1, ?k2) or x@(list)",
+		"a@10":         "the subset access takes its keys in parentheses",
+		"a@[1, 2]":     "the subset access takes its keys in parentheses",
+		"a@[0]":        "the subset access takes its keys in parentheses",
+		"a@.(x, y)":    "the subset access takes its keys in parentheses",
+		"a@.[x]":       "the subset access takes its keys in parentheses",
+		"a@.x":         "the subset access takes its keys in parentheses",
+		"a@?(0)":       "the subset access takes its keys in parentheses",
+		"a @ b":        "the subset access takes its keys in parentheses",
+		"@(0)":         "'@' is the subset access, written after a value",
+		"x = @(0)":     "'@' is the subset access, written after a value",
+		"a\n@(0)":      "'@' is the subset access, written after a value", // a line never continues with '@('
+		"a@(?)":        "'?' marks the key or slice bound that follows it",
+		"a[0, 1..]":    "a slice is spelled with ':'",
+		"a[,1]":        "expected operand",
+		"a[,]":         "expected operand",
+		"a[1,,]":       "expected key",
+		"a[0:2,]":      "a key list takes keys and lists of keys, not a slice",
+		"a[1, ?]":      "'?' marks the key or slice bound that follows it",
+		"a[c ? 1 : 2]": "expected ']', found '?'",
+		"a.()":         "the name form x.(a, b) names one name or more",
+		"a.(1)":        "the name form x.(a, ?b) takes selector names only, as a parameter list does; to read keys, write the key list x[k1, k2]",
+		"a.(\"x\")":    "the name form x.(a, ?b) takes selector names only",
+		"a.(x + 1)":    "the name form x.(a, ?b) takes selector names only",
+		"a.(x.y)":      "the name form x.(a, ?b) takes selector names only",
+		"a.(x, 2)":     "the name form x.(a, ?b) takes selector names only",
+		"a.(if)":       "the name form x.(a, ?b) takes selector names only",
+		"a.(x,,)":      "the name form x.(a, ?b) takes selector names only",
+		"a.?(x)":       "'?' marks one name of the name form: write x.(?a), not x.?(a)",
+		"a.?[x]":       "expected selector, found '['",
+		"a.[x]":        "'.' takes a selector name or the name form in parentheses x.(a, b); a key list is written without '.': x[k1, k2]",
+		"a.[x, y]":     "'.' takes a selector name or the name form in parentheses x.(a, b)",
+		"a.(x\n, y)":   "expected ')', found ','", // a newline ends the list, as in an array literal
+		"a.(x\ny)":     "expected ')', found y",
+		"a.(?)":        "the name form x.(a, ?b) takes selector names only",
+	} {
+		_, err := parseSource("test", []byte(src), nil)
+		require.Error(t, err, src)
+		require.True(t, strings.Contains(err.Error(), msg), "%s: %s", src, err.Error())
+	}
+}
+
+// '...' scans as its own token: a number before it is an int, never a float ('.' followed by '.' is no fraction),
+// and a name before it a name.
+func TestScanner_IntBeforeEllipsis(t *testing.T) {
+	for input, want := range map[string][]token.Token{
+		"4...y":    {tokens.Int, tokens.Ellipsis, tokens.Ident},
+		"4....5":   {tokens.Int, tokens.Ellipsis, tokens.Float},
+		"1..3":     {tokens.Int, tokens.DotDot, tokens.Int},
+		"x...y":    {tokens.Ident, tokens.Ellipsis, tokens.Ident},
+		"n ... a":  {tokens.Ident, tokens.Ellipsis, tokens.Ident},
+		"0x1F...a": {tokens.Int, tokens.Ellipsis, tokens.Ident},
+		"...a":     {tokens.Ellipsis, tokens.Ident},
+	} {
+		testFile := testFileSet.AddFile("test", -1, len(input))
+		s := parser.NewScanner(testFile, []byte(input), func(_ ast.SourceFilePos, msg string) { require.Fail(t, msg) }, 0)
+		for _, w := range want {
+			tok, _, _ := s.Scan()
+			require.Equal(t, w, tok, input)
+		}
+	}
 }
 
 // parseFirstExpr parses src and answers its first statement's expression, or the parse error.

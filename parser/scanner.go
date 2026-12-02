@@ -206,8 +206,10 @@ func (s *Scanner) Scan() (tok token.Token, literal string, pos core.Pos) {
 			}
 		case ',':
 			tok = tokens.Comma
+		case '@':
+			tok = tokens.At
 		case '?':
-			tok = tokens.Question
+			tok = s.switch2(tokens.Question, tokens.QuestionAssign)
 		case ';':
 			tok = tokens.Semicolon
 			literal = ";"
@@ -309,6 +311,9 @@ func (s *Scanner) Scan() (tok token.Token, literal string, pos core.Pos) {
 	return
 }
 
+// continuesWithSelector reports whether the next line continues the chain that ends this one: it starts with a '.'
+// (`.name`, `.?name`, `.(a, b)`, `..hi`), but not with '...' — a line that starts with an ellipsis is a statement of
+// its own (`...rest := v`).
 func (s *Scanner) continuesWithSelector() bool {
 	backup := s.Backup()
 	defer s.Restore(backup)
@@ -316,8 +321,15 @@ func (s *Scanner) continuesWithSelector() bool {
 	for s.ch == ' ' || s.ch == '\t' || s.ch == '\r' {
 		s.next()
 	}
-
-	return s.ch == '.'
+	if s.ch != '.' {
+		return false
+	}
+	s.next()
+	if s.ch != '.' {
+		return true
+	}
+	s.next()
+	return s.ch != '.'
 }
 
 func (s *Scanner) next() {

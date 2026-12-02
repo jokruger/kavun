@@ -121,7 +121,13 @@ func NewArrayValue(arr []Value, immutable bool) Value {
 // a[-1]            // => 50 — negative indices count from the end
 // a[1:3]           // => [20, 30]
 // a[::-1]          // => [50, 40, 30, 20, 10] — three-part slice with negative step
+// a[1:9]           // Error: index_out_of_bounds: (slice) end 9 out of range [-5, 5] for length 5
+// a[1:?9]          // => [20, 30, 40, 50] — a soft bound clamps
+// a[3:1]           // Error: index_out_of_bounds — bounds against the step's direction
+// a[3:?1]          // => [] — the empty slice when a bound is soft
 // a[7]             // Error: index_out_of_bounds: (index access) 7 out of range [0, 5]
+// a[?7]            // => undefined — the soft read answers a miss with undefined
+// a[?-1]           // => 50
 // a[1.0]           // => 20 — a whole number is a position
 // a["1":3]         // => [20, 30] — so is int text
 // a[1.5]           // Error: invalid_value — never truncated
@@ -131,9 +137,53 @@ func NewArrayValue(arr []Value, immutable bool) Value {
 //
 // An index, a slice bound and a step are int positions, read as an int parameter reads its argument — an `int`, a
 // `byte`, a whole `float` or `decimal`, int text — so `a[i:j]` reads its bounds exactly as `a.slice(i, j)` does; a
-// fractional number raises `invalid_value`, and a type an int parameter refuses raises `invalid_index_type`. Slice
-// bounds clamp; single-element access raises out of range. Index assignment (`a[0] = 99`) reads its index the same
-// way, mutates in place and raises on an immutable array.
+// fractional number raises `invalid_value`, and a type an int parameter refuses raises `invalid_index_type`. A slice
+// is strict, as single-element access is: a bound outside `-len … len`, or bounds against the step's direction,
+// raise `index_out_of_bounds`; a `?` on a bound makes it soft — clamped, and reversed bounds answer `[]` (see
+// [Slices](kavun:doc/language#slices)). Index assignment (`a[0] = 99`) reads its index the same way, mutates in place
+// and raises on an immutable array; a slice is a read only.
+//
+// ### Reading many elements
+//
+// `a[i, j, …]` answers a new array of the elements at the keys, in key order, each read as `a[i]` reads it. An
+// `array` or a `range` among the keys is a list of positions: it contributes its elements, so `a[[i, j]]` is
+// `a[i, j]` and `a[1..3]` is `a[1, 2]` — a slice is spelled `a[1:3]`. A `?` makes a key soft, or every key of a
+// list (`a[?ks]`): a soft miss answers `undefined` at its position, a strict one raises. See
+// [language § Key lists](kavun:doc/language#key-lists-xk1-k2):
+//
+// ```go
+// a = [10, 20, 30, 40, 50]
+// a[0, -1]         // => [10, 50]
+// a[[4, 0, 4]]     // => [50, 10, 50] — duplicates are read twice
+// a[1..3]          // => [20, 30]
+// a[0, 3..5]       // => [10, 40, 50]
+// a[0, ?9]         // => [10, undefined]
+// a[?3..7]         // => [40, 50, undefined, undefined]
+// a[0, 9]          // Error: index_out_of_bounds
+// a[[0, [1]]]      // Error: invalid_index_type — a list cannot hold a list
+// a.(len, first)   // => [<bound-member:array.len/0>, <bound-member:array.first/0+>] — the name form reads members
+// ```
+//
+// ### Writing many elements
+//
+// `a[i, j, …] = v` writes the positions of `v` into the elements at the keys — the same key list, a list among the
+// keys contributing its positions, so `a[ks] = v` and `a[0..2] = v` write too. `v` must have positions (`array`,
+// `string`, `bytes`, `runes`, `range`), exactly one per key (else `unpack_count`); each element is written as
+// `a[i] = x` writes one, and every position is checked before the first write, so a failing multi-write leaves the
+// array as it was. See [language § Multi-write](kavun:doc/language#multi-write-xk1-k2--v):
+//
+// ```go
+// a = [1, 2, 3]
+// a[0, 2] = [10, 30]
+// a                // => [10, 2, 30]
+// a[0..2] = "xy"
+// a                // => ['x', 'y', 30]
+// a[2, 0] = a[0, 2]
+// a                // => [30, 'y', 'x']
+// a[0, 9] = [0, 0]  // Error: index_out_of_bounds
+// a                // => [30, 'y', 'x'] — untouched
+// a[0, 1] = 5      // Error: invalid_unpack_type — one value is never written to every element
+// ```
 //
 // ## Operators
 //
@@ -144,6 +194,14 @@ func NewArrayValue(arr []Value, immutable bool) Value {
 // | `a * n` | `repeat(n)`: the right operand is a **count**, not an element — the count is read exactly as `repeat` reads it (an `int`, a `byte`, a whole `float`/`decimal`, int text; a fractional or negative count raises `invalid_value`), any other operand type, or text that does not read as an int, raises `invalid_binary_operator`. No reflected direction — `n * a` raises |
 // | `a - x` | exactly `remove(x)`: an `array` operand removes every occurrence of that contiguous run — never set difference; every other value removes every equal element; `undefined` propagates |
 // | `x in a` | the value readings of `contains`: element or run; a callable operand raises — an operator operand is always a value |
+// | `a[i]` | the element at position `i` (an int position, negative counting from the end); a position outside the array raises `index_out_of_bounds`; [`get`](#get) is its member twin |
+// | `a[?i]` | the soft read: a position outside the array answers `undefined` (a key that is no position still raises). See [language § Soft reads](kavun:doc/language#soft-reads-xk-and-xname) |
+// | `a[i, j, …]`, `a[i,]` | the key list (one key and a comma: a key list of one): an **array** of the elements, each read as `a[i]`; an `array` or a `range` key is a list of positions; `a.get([i, j])` is its member twin. See [language § Key lists](kavun:doc/language#key-lists-xk1-k2) |
+// | `a@(i, j, …)` | the subset access: a new **array** of the elements at the keys, in key order — the key list of `a[…]`, a repeated key repeated, a soft miss (`?`) left out; [`pick`](#pick) is its member twin. See [language § Subset access](kavun:doc/language#subset-access-xk1-k2) |
+// | `a[i:j]` | a new **array** of the elements from `i` up to `j`, as [`slice`](#slice) reads them; a bound outside `-len … len` raises `index_out_of_bounds`. See [language § Slices](kavun:doc/language#slices) |
+// | `a[?i:?j]` | the slice with soft bounds: a `?` bound out of range is clamped, and reversed bounds answer `[]` |
+// | `a[i] = v` | replaces the element at `i`, a position that must exist (`index_out_of_bounds`); a frozen array raises `not_assignable` |
+// | `a[i, j, …] = v` | the multi-write: `v` must have positions, one per key, written in key order, all or nothing. See [language § Multi-write](kavun:doc/language#multi-write-xk1-k2--v) |
 // | `==` / `!=` | deep equality, element by element, through any nesting |
 // | `<` `>` `<=` `>=` | **not defined** — raises; an array has no total order. `sort()` orders the *elements*, which must be mutually comparable |
 //
@@ -365,6 +423,23 @@ func NewArrayValue(arr []Value, immutable bool) Value {
 // [1, 2].reduce(0, max)                           // => 2
 // ```
 //
+// ## Destructuring
+//
+// An array destructures by position: the target count is exact, `?name` is a soft position and `...name` binds the
+// rest (see [language.md § Destructuring assignment](kavun:doc/language#destructuring-assignment)):
+//
+// ```go
+// a, b := [1, 2]
+// a                               // => 1
+// first, ?second := [1]
+// second                          // => undefined
+// head, _, ...tail := [1, 2, 3, 4, 5]
+// head                            // => 1
+// tail                            // => [3, 4, 5]
+// v := [1, 2, 3]
+// x, y := v                       // Error: unpack_count
+// ```
+//
 //kavun:type array
 
 var TypeArray = ValueTypeDescr{
@@ -387,9 +462,13 @@ var TypeArray = ValueTypeDescr{
 	Slice:        arrayTypeSlice,                                                                // PURE by contract
 	SliceStep:    arrayTypeSliceStep,                                                            // PURE by contract
 
-	AccessIndex:         arrayTypeAccessIndex, // PURE by contract
-	AccessNamedProperty: noNamedProperty,      // PURE by contract
-	AssignIndex:         arrayTypeAssignIndex, // IMPURE by contract
+	AccessIndex:         arrayTypeAccessIndex,     // PURE by contract
+	AccessIndexMany:     arrayTypeAccessIndexMany, // PURE by contract
+	Gather:              arrayTypeGather,          // PURE by contract
+	Positional:          true,
+	AccessNamedProperty: PropertyByLookup,         // PURE by contract
+	AssignIndex:         arrayTypeAssignIndex,     // IMPURE by contract
+	AssignIndexMany:     arrayTypeAssignIndexMany, // IMPURE by contract
 
 	AsBool: func(v Value) (bool, bool) { return len((*Array)(v.Ptr).Elements) > 0, true }, // PURE by contract
 	// No AsString hook: an array has no canonical text (its element-wise conversion is a transcoding
@@ -642,13 +721,37 @@ func arrayTypeCopy(v Value, deep bool) (Value, error) {
 }
 
 // PURE by contract
-func arrayTypeAccessIndex(v Value, index Value) (Value, error) {
+func arrayTypeAccessIndex(v Value, index Value) (Value, bool, error) {
 	elems := (*Array)(v.Ptr).Elements
-	i, err := resolveIndex("index access", index, len(elems))
-	if err != nil {
-		return Undefined, err
+	i, ok, err := readIndex(index, int64(len(elems)))
+	if !ok {
+		return Undefined, false, err
 	}
-	return (elems[i]), nil
+	return elems[i], true, nil
+}
+
+// PURE by contract — x@(k1, …, kn): a new array of the kept elements, in key order
+func arrayTypeGather(_ Value, _ []Value, vals []Value, kept []bool) (Value, error) {
+	return NewArrayValue(keptValues(vals, kept), false), nil
+}
+
+// PURE by contract — x[k1, …, kn]: the elements at the keys, read as arrayTypeAccessIndex reads one
+func arrayTypeAccessIndexMany(v Value, keys []Value, vals []Value, found []bool) (int, error) {
+	elems := (*Array)(v.Ptr).Elements
+	missed := 0
+	for i, k := range keys {
+		j, ok, err := readIndex(k, int64(len(elems)))
+		if err != nil {
+			return missed, err
+		}
+		if !ok {
+			vals[i], found[i] = Undefined, false
+			missed++
+			continue
+		}
+		vals[i], found[i] = elems[j], true
+	}
+	return missed, nil
 }
 
 // IMPURE by contract: writes into the receiver. Not folded by the optimizer. See docs/purity.md.
@@ -665,10 +768,31 @@ func arrayTypeAssignIndex(v Value, index Value, r Value) error {
 	return nil
 }
 
-// PURE by contract. a[i:j] always answers an independently-owned copy; sharing is slice_view's job.
-func arrayTypeSlice(v Value, s Value, e Value) (Value, error) {
+// IMPURE by contract — x[k1, …, kn] = v: every index resolved before the first write, so a failing multi-write
+// leaves the array as it was; a repeated index is written in order.
+func arrayTypeAssignIndexMany(v Value, keys []Value, vals []Value) error {
+	if v.Immutable {
+		return errs.NewNotAssignableError(v.TypeName())
+	}
 	elems := (*Array)(v.Ptr).Elements
-	si, ei, err := resolveSliceBounds("slice", s, e, len(elems))
+	at := make([]int, len(keys))
+	for i, k := range keys {
+		j, err := resolveIndex("index assign", k, len(elems))
+		if err != nil {
+			return err
+		}
+		at[i] = j
+	}
+	for i, j := range at {
+		elems[j] = vals[i]
+	}
+	return nil
+}
+
+// PURE by contract. a[i:j] always answers an independently-owned copy; sharing is slice_view's job.
+func arrayTypeSlice(v Value, s Value, e Value, soft SliceSoft) (Value, error) {
+	elems := (*Array)(v.Ptr).Elements
+	si, ei, err := ResolveSliceBounds("slice", s, e, soft, len(elems))
 	if err != nil {
 		return Undefined, err
 	}
@@ -677,10 +801,24 @@ func arrayTypeSlice(v Value, s Value, e Value) (Value, error) {
 	return NewArrayValue(out, false), nil
 }
 
+// arrayPieces answers the pieces cut / cut_exact name by their ends (readCutWidths), in an array: each a new,
+// mutable array holding its span of elems shallowly, as the strict slice of that span answers it.
+func arrayPieces(elems []Value, ends []int) Value {
+	pieces := make([]Value, len(ends))
+	at := 0
+	for i, e := range ends {
+		out := make([]Value, e-at)
+		copy(out, elems[at:e])
+		pieces[i] = NewArrayValue(out, false)
+		at = e
+	}
+	return NewArrayValue(pieces, false)
+}
+
 // PURE by contract
-func arrayTypeSliceStep(v Value, s Value, e Value, step Value) (Value, error) {
+func arrayTypeSliceStep(v Value, s Value, e Value, step Value, soft SliceSoft) (Value, error) {
 	elems := (*Array)(v.Ptr).Elements
-	start, end, st, err := resolveSliceStep(s, e, step, len(elems))
+	start, end, st, err := ResolveSliceStep(s, e, step, soft, len(elems))
 	if err != nil {
 		return Undefined, err
 	}

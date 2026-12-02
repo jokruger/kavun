@@ -12,6 +12,8 @@ import (
 	"github.com/jokruger/kavun"
 	"github.com/jokruger/kavun/compiler"
 	"github.com/jokruger/kavun/core"
+	bc "github.com/jokruger/kavun/core/bytecode"
+	"github.com/jokruger/kavun/core/bytecode/opcodes"
 	"github.com/jokruger/kavun/core/value"
 	"github.com/jokruger/kavun/internal/require"
 	"github.com/jokruger/kavun/vm"
@@ -386,6 +388,67 @@ func TestCompiledEncode(t *testing.T) {
 	require.NoError(t, d.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
 }
 
+// The operand flags of the reads survive an Encode/DecodeCompiled round trip: the soft index and selector (ReadSoft),
+// the conditional assignment's keeping read, JumpDefined and value-on-top write, and the soft slice bounds — the
+// decoded copy runs as the original, strict reads raising where they raise.
+func TestCompiledEncodeReadFlags(t *testing.T) {
+	src := `
+r := {a: 1}
+d := dict({k: 2})
+xs := [1, 2, 3]
+d["n"] ?= 5
+d["k"] ?= 9
+r.b ?= 6
+v ?= 7
+out = [r.?zz, d[?"zz"], xs[?9], d["n"], d["k"], r.b, v, xs[1:?99], xs[?-9:1], xs[2:?1], xs[?9::-1], undefined[?0:1]]
+if strict { out = xs[1:99] }
+`
+	for li, level := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O3()} {
+		s := kavun.NewScript([]byte(src), "out", "strict")
+		s.SetOptimizationConfig(level)
+		c, err := s.Compile()
+		require.NoError(t, err)
+
+		var buf bytes.Buffer
+		require.NoError(t, c.Encode(&buf, nil))
+		data := buf.Bytes()
+
+		// the decoded instructions carry the flags
+		var b vm.Bytecode
+		require.NoError(t, b.Decode(bytes.NewReader(data), nil))
+		var jumpDefined, softSlices int
+		for _, ins := range b.MainFunction.Instructions {
+			switch ins.Op {
+			case opcodes.JumpDefined:
+				jumpDefined++
+			case opcodes.Slice, opcodes.SliceStep:
+				if ins.Op1&(bc.SliceSoftLow|bc.SliceSoftHigh) != 0 {
+					softSlices++
+				}
+			}
+		}
+		require.Equal(t, 3, jumpDefined)                                                              // v ?= 7 on a new name is a plain definition
+		require.True(t, softSlices == 5 || (li > 0 && softSlices == 4), "%d soft slices", softSlices) // O3 folds undefined[?0:1]
+
+		d, err := kavun.DecodeCompiled(bytes.NewReader(data), nil)
+		require.NoError(t, err)
+		d.MustSet("strict", core.False)
+		require.NoError(t, d.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+		got, ok := d.MustGet("out").AsArray()
+		require.True(t, ok)
+		want := []string{"undefined", "undefined", "undefined", "5", "2", "6", "7", "[2, 3]", "[1]", "[]", "[3, 2, 1]", "undefined"}
+		require.Equal(t, len(want), len(got))
+		for i, w := range want {
+			require.Equal(t, w, got[i].String(), "element %d", i)
+		}
+
+		d.MustSet("strict", core.True)
+		err = d.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize))
+		require.Error(t, err)
+		require.True(t, strings.Contains(err.Error(), "index_out_of_bounds: (slice) end 99 out of range"), err.Error())
+	}
+}
+
 // The uuid static pool survives an Encode/DecodeCompiled round trip, the folded constant as the literal.
 func TestCompiledEncodeUUID(t *testing.T) {
 	const canon = "f81d4fae-7dec-11d0-a765-00a0c91e6bf6"
@@ -480,11 +543,8 @@ func Test_IsDefined(t *testing.T) {
 	require.Equal(t, value.Undefined, v.Type)
 }
 
-// ctx.actiontimes is undefined (accessing a missing field yields undefined, not an error); under
-// the type/operator redesign, undefined propagates through comparisons instead of erroring, so
-// `undefined < 0` evaluates to undefined (falsy), the if-branch is skipped, and the script
-// completes successfully returning false. This test used to assert a runtime error here — that
-// was the old, since-rejected behavior (comparing against undefined should never itself fail).
+// ctx has no field actiontimes: the read inside the imported module raises key_not_found, and the error reaches
+// the host with the module's frame in its trace.
 func TestScript_ImportError(t *testing.T) {
 	m := `
 	exp := import("expression")
@@ -513,8 +573,12 @@ export func(ctx) {
 
 	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
 	err = c.Run(machine)
-	require.NoError(t, err)
+	require.Error(t, err)
+	require.True(t, strings.Contains(err.Error(), `key_not_found: (field access) "actiontimes" not found in record`), err.Error())
+	require.True(t, strings.Contains(err.Error(), "expression:4:"), err.Error())
 
+	require.NoError(t, c.Set("ctx", kavun.MustValueOf(MAP{"actiontimes": 3})))
+	require.NoError(t, c.Run(machine))
 	r, err := c.Get("r")
 	require.NoError(t, err)
 	require.Equal(t, false, r.Interface())

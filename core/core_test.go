@@ -192,11 +192,14 @@ func TestMemberTables(t *testing.T) {
 	_, err = v.CallMember(nil, member.Unknown, "whatever", nil)
 	require.Error(t, err, "unknown everywhere: invalid_method after the lookup")
 
-	p, err := v.AccessProperty(nil, member.Unknown, "core_test_read")
+	p, found, err := v.AccessProperty(nil, member.Unknown, "core_test_read")
 	require.NoError(t, err)
+	require.True(t, found)
 	require.Equal(t, `"prop:core_test_read"`, p.String())
-	_, err = v.AccessProperty(nil, member.Unknown, "nope")
-	require.Error(t, err, "default AccessNamedProperty refuses")
+	_, found, err = v.AccessProperty(nil, member.Unknown, "nope")
+	require.NoError(t, err, "default AccessNamedProperty answers a miss, not an error")
+	require.False(t, found, "default AccessNamedProperty misses")
+	require.Equal(t, `invalid_selector: type tabled has no property "nope"`, core.MissError(v, core.NewStringValue("nope"), true).Error())
 	err = v.AssignProperty(nil, tblRead, "core_test_read", core.IntValue(1))
 	require.Error(t, err, "Get without Set is read-only: assignment misses to the default AssignNamedProperty")
 
@@ -239,6 +242,145 @@ func TestMemberTablesValidation(t *testing.T) {
 	err := core.SetValueType(201, core.ValueTypeDescr{Methods: []core.Method{members.Time: core.NewMethod("(zone)", noop)}})
 	require.Error(t, err)
 	require.Equal(t, "host: (SetValueType) type 201: Methods[109] (time) is a conversion: it must be pure with the template ([default])", err.Error())
+}
+
+// SetValueType refuses a descriptor whose hooks are incoherent — checked as given, before the defaults are
+// installed — with one error per rule naming the missing hook; a coherent one registers.
+func TestDescriptorHookValidation(t *testing.T) {
+	read := func(core.Value, core.Value) (core.Value, bool, error) { return core.Undefined, false, nil }
+	readMany := func(core.Value, []core.Value, []core.Value, []bool) (int, error) { return 0, nil }
+	gather := func(core.Value, []core.Value, []core.Value, []bool) (core.Value, error) { return core.Undefined, nil }
+	write := func(core.Value, core.Value, core.Value) error { return nil }
+	writeMany := func(core.Value, []core.Value, []core.Value) error { return nil }
+	length := func(core.Value) int64 { return 0 }
+	cases := []struct {
+		d   core.ValueTypeDescr
+		msg string
+	}{
+		{core.ValueTypeDescr{Positional: true, AccessIndex: read}, "Positional requires Len"},
+		{core.ValueTypeDescr{Positional: true, Len: length}, "Positional requires AccessIndex"},
+		{core.ValueTypeDescr{AccessIndexMany: readMany}, "AccessIndexMany requires AccessIndex"},
+		{core.ValueTypeDescr{Gather: gather}, "Gather requires AccessIndex"},
+		{core.ValueTypeDescr{AssignIndexMany: writeMany}, "AssignIndexMany requires AssignIndex"},
+		{core.ValueTypeDescr{AccessIndex: read, AssignIndexMany: writeMany}, "AssignIndexMany requires AssignIndex"},
+	}
+	for _, c := range cases {
+		err := core.SetValueType(202, c.d)
+		require.Error(t, err, c.msg)
+		require.Equal(t, "host: (SetValueType) type 202: "+c.msg, err.Error())
+		require.False(t, core.ValueTypes[202].Positional, c.msg+": a refused type is not registered")
+	}
+	require.NoError(t, core.SetValueType(202, core.ValueTypeDescr{Positional: true, Len: length, AccessIndex: read,
+		AccessIndexMany: readMany, Gather: gather, AssignIndex: write, AssignIndexMany: writeMany}))
+}
+
+// A multi-write on a type without AssignIndexMany is refused before anything is written, also with one key and with
+// none; the name form takes only a record, and refuses an embedder type whatever selector writes it takes.
+func TestWriteManyRefusals(t *testing.T) {
+	cells := []string{"a", "b"}
+	require.NoError(t, core.SetValueType(203, core.ValueTypeDescr{
+		Name:        func(core.Value) string { return "cells" },
+		AccessIndex: func(core.Value, core.Value) (core.Value, bool, error) { return core.Undefined, false, nil },
+		AssignIndex: func(_ core.Value, k core.Value, r core.Value) error { // IMPURE
+			cells[int(k.Data)], _ = r.AsString()
+			return nil
+		},
+		AssignNamedProperty: func(_ core.VM, _ core.Value, _ string, r core.Value) error { // IMPURE
+			cells[0], _ = r.AsString()
+			return nil
+		},
+	}))
+	x := core.Value{Type: 203}
+	ab := core.NewArrayValue([]core.Value{core.NewStringValue("x"), core.NewStringValue("y")}, false)
+	one := core.NewArrayValue([]core.Value{core.NewStringValue("x")}, false)
+	none := core.NewArrayValue(nil, false)
+	for _, c := range []struct {
+		items []core.Value
+		v     core.Value
+	}{
+		{[]core.Value{core.IntValue(0), core.IntValue(1)}, ab},
+		{[]core.Value{core.NewArrayValue([]core.Value{core.IntValue(1)}, false)}, one},
+		{[]core.Value{none}, none},
+	} {
+		err := core.WriteMany(x, c.items, c.v)
+		require.Equal(t, "not_assignable: type cells does not support the multi-write x[k1, k2] = v", err.Error())
+	}
+	err := core.WriteNames(nil, x, []core.UnpackTarget{{Name: "a"}, {Name: "b"}}, ab)
+	require.Equal(t, "not_assignable: type cells does not support the multi-write x.(a, b) = v", err.Error())
+	require.True(t, cells[0] == "a" && cells[1] == "b", "a refused multi-write wrote %v", cells)
+
+	// a builtin receiver refuses as its single write does
+	err = core.WriteMany(core.NewStringValue("ab"), []core.Value{core.IntValue(0)}, one)
+	require.Equal(t, "not_assignable: type string does not support assignment via indexing or field access", err.Error())
+	err = core.WriteNames(nil, core.NewDictValue(map[string]core.Value{}, false), []core.UnpackTarget{{Name: "a"}}, one)
+	require.Equal(t, `invalid_selector: type dict has no property a`, err.Error())
+}
+
+// A non-record type below the embedder space that takes a selector write — a property Set, or an AssignNamedProperty
+// hook of its own — is refused the name form with not_assignable before anything is written: the multi-write never
+// runs a single write that could succeed. The descriptor is installed straight into the registry at a free builtin
+// id (no builtin type takes a selector write today, TestBuiltinSelectorWrites) and restored afterwards.
+func TestWriteNamesSelectorWriter(t *testing.T) {
+	id := uint8(value.FirstUserDefinedType - 1)
+	for builtinTypeIDs[id] {
+		id--
+	}
+	saved := core.ValueTypes[id]
+	t.Cleanup(func() { core.ValueTypes[id] = saved })
+
+	written := []string{}
+	set := func(_ core.VM, _ core.Value, mid member.ID, _ core.Value) error { // IMPURE
+		written = append(written, "set:"+mid.String())
+		return nil
+	}
+	get := func(core.VM, core.Value, member.ID) (core.Value, error) { return core.Undefined, nil }
+	hook := func(_ core.VM, _ core.Value, name string, _ core.Value) error { // IMPURE
+		written = append(written, "hook:"+name)
+		return nil
+	}
+	ab := core.NewArrayValue([]core.Value{core.IntValue(1), core.IntValue(2)}, false)
+	for _, c := range []struct {
+		name string
+		edit func(d *core.ValueTypeDescr)
+	}{
+		{"property Set", func(d *core.ValueTypeDescr) {
+			d.Properties = []core.Property{tblWrite: core.NewProperty(get, set)}
+		}},
+		{"own AssignNamedProperty", func(d *core.ValueTypeDescr) { d.AssignNamedProperty = hook }},
+	} {
+		d := core.DefaultValueType
+		d.Name = func(core.Value) string { return "selector_writer" }
+		c.edit(&d)
+		core.ValueTypes[id] = d
+		require.True(t, d.TakesSelectorWrite(), c.name)
+		x := core.Value{Type: id}
+		err := core.WriteNames(nil, x, []core.UnpackTarget{{Name: "core_test_write_in_place"}, {Name: "b"}}, ab)
+		require.Error(t, err, c.name)
+		e, ok := err.(*errs.Error)
+		require.True(t, ok, c.name)
+		require.Equal(t, errs.KindNotAssignable, e.Kind, c.name)
+		require.Equal(t, "not_assignable: type selector_writer does not support the multi-write x.(a, b) = v", err.Error())
+		require.True(t, len(written) == 0, "%s: a refused multi-write wrote %v", c.name, written)
+
+		// the single write is the type's own: it writes
+		require.NoError(t, x.AssignProperty(nil, tblWrite, "core_test_write_in_place", core.IntValue(1)), c.name)
+		require.True(t, len(written) == 1, "%s: the single write wrote %v", c.name, written)
+		written = written[:0]
+	}
+}
+
+// Which builtin types take a selector write x.name = v: record only. Every other builtin type refuses each selector
+// write, which is what lets the name form x.(a, b) = v answer the single write's error for it. A builtin type that
+// starts taking selector writes changes this list on purpose.
+func TestBuiltinSelectorWrites(t *testing.T) {
+	takes := []uint8{}
+	for id := range core.ValueTypes {
+		if builtinTypeIDs[uint8(id)] && core.ValueTypes[id].TakesSelectorWrite() {
+			takes = append(takes, uint8(id))
+		}
+	}
+	require.True(t, slices.Equal(takes, []uint8{value.Record}), "builtin types taking a selector write: %v", takes)
+	require.False(t, core.DefaultValueType.TakesSelectorWrite(), "the default hook refuses")
 }
 
 // builtinTypeIDs is the registry as core's init left it: test-package variables initialise before any test runs, so
@@ -468,4 +610,169 @@ func TestFuncInfoDisplayName(t *testing.T) {
 	require.Equal(t, "wrong_num_arguments: (x.h) expected (a, b), got 3 arguments", proto.ArgCountError(3).Error())
 	bare := &core.FunctionProto{NumParameters: 2, VarArgs: true, Info: core.FuncInfo{Name: "f"}} // no template: the pair
 	require.Equal(t, "wrong_num_arguments: (f) expected 1 or more arguments, got 0 arguments", bare.ArgCountError(0).Error())
+}
+
+// The single-read hooks answer three outcomes — the part, a miss (found false, nil error), or an error for what is
+// not a miss — and never build a miss error themselves; MissError is the one that does.
+func TestSingleReadOutcomes(t *testing.T) {
+	arr := core.NewArrayValue([]core.Value{core.IntValue(1), core.IntValue(2)}, false)
+	dict := core.NewDictValue(map[string]core.Value{"a": core.IntValue(1), "u": core.Undefined}, false)
+	rec := core.NewRecordValue(map[string]core.Value{"a": core.IntValue(1)}, false)
+	str := core.NewStringValue("ab")
+
+	read := func(v, k core.Value) (core.Value, bool, error) { return v.AccessIndex(k) }
+	hit := func(v, k core.Value, want core.Value) {
+		r, found, err := read(v, k)
+		require.NoError(t, err)
+		require.True(t, found, "%s[%s] is a hit", v.String(), k.String())
+		require.True(t, r.Equal(want), "%s[%s] = %s", v.String(), k.String(), r.String())
+	}
+	miss := func(v, k core.Value) {
+		r, found, err := read(v, k)
+		require.NoError(t, err, "%s[%s]: a miss is not an error", v.String(), k.String())
+		require.False(t, found, "%s[%s] is a miss", v.String(), k.String())
+		require.Equal(t, value.Undefined, r.Type)
+	}
+	hit(arr, core.IntValue(-1), core.IntValue(2))
+	miss(arr, core.IntValue(2))
+	miss(arr, core.IntValue(-3))
+	hit(str, core.IntValue(1), core.RuneValue('b'))
+	miss(str, core.IntValue(2))
+	hit(dict, core.NewStringValue("u"), core.Undefined) // present, holding undefined
+	miss(dict, core.NewStringValue("zz"))
+	miss(rec, core.NewStringValue("zz"))
+	miss(core.Undefined, core.IntValue(0))
+
+	_, found, err := arr.AccessIndex(core.NewStringValue("x"))
+	require.Error(t, err, "a key of the wrong type is an error, not a miss")
+	require.False(t, found)
+	_, _, err = core.IntValue(5).AccessIndex(core.IntValue(0))
+	require.Error(t, err, "a receiver with no parts is an error, not a miss")
+
+	_, found, err = rec.AccessNamedProperty(nil, "zz")
+	require.NoError(t, err)
+	require.False(t, found)
+	_, found, err = arr.AccessProperty(nil, member.Unknown, "zz")
+	require.NoError(t, err)
+	require.False(t, found)
+	_, found, err = core.Undefined.AccessProperty(nil, member.Unknown, "zz")
+	require.NoError(t, err)
+	require.False(t, found)
+
+	kind := func(err error) string { return err.(*errs.Error).Kind }
+	require.Equal(t, errs.KindIndexOutOfBounds, kind(core.MissError(arr, core.IntValue(2), false)))
+	require.Equal(t, "index_out_of_bounds: (index access) -3 out of range [0, 2]", core.MissError(arr, core.IntValue(-3), false).Error())
+	require.Equal(t, `key_not_found: (key access) "zz" not found in dict`, core.MissError(dict, core.NewStringValue("zz"), false).Error())
+	require.Equal(t, `key_not_found: (field access) "zz" not found in record`, core.MissError(rec, core.NewStringValue("zz"), true).Error())
+	require.Equal(t, `invalid_selector: type array has no property "zz"`, core.MissError(arr, core.NewStringValue("zz"), true).Error())
+	require.Equal(t, "invalid_selector: type dict has no property zz", core.MissError(dict, core.NewStringValue("zz"), true).Error())
+	require.Equal(t, `key_not_found: (index access) 0 not found in undefined`, core.MissError(core.Undefined, core.IntValue(0), false).Error())
+	// a dict or record key is spelled as the lookup read it: its text
+	require.Equal(t, `key_not_found: (key access) "1" not found in dict`, core.MissError(dict, core.IntValue(1), false).Error())
+	require.Equal(t, `key_not_found: (key access) "1" not found in record`, core.MissError(rec, core.IntValue(1), false).Error())
+
+	// the positional flag: the sequences read by position, the keyed types by key
+	for _, v := range []core.Value{arr, str, core.NewBytesValue([]byte{1}, false), core.NewRunesValue([]rune{'a'}, false), core.NewIntRangeValue(0, 3, 1)} {
+		require.True(t, v.IsPositional(), "%s is positional", v.TypeName())
+	}
+	for _, v := range []core.Value{dict, rec, core.Undefined, core.IntValue(1)} {
+		require.False(t, v.IsPositional(), "%s is not positional", v.TypeName())
+	}
+}
+
+// The Slice / SliceStep hooks of every slicing type answer the slice rule through the one resolver: a strict bound
+// out of range, or strict bounds against the step's direction, raise index_out_of_bounds; a soft bound clamps, and
+// with a soft bound reversed bounds are the empty slice; undefined raises key_not_found when strict and answers
+// undefined with a soft bound. The SliceSoft bits are the instructions' Op1 bits.
+func TestSliceHooks(t *testing.T) {
+	require.Equal(t, uint8(core.SliceSoftLow), bc.SliceSoftLow)
+	require.Equal(t, uint8(core.SliceSoftHigh), bc.SliceSoftHigh)
+
+	i := core.IntValue
+	u := core.Undefined
+	soft := core.SliceSoftLow | core.SliceSoftHigh
+	for _, recv := range []core.Value{
+		core.NewArrayValue([]core.Value{i(1), i(2), i(3)}, false),
+		core.NewStringValue("abc"),
+		core.NewBytesValue([]byte("abc"), false),
+		core.NewRunesValue([]rune("abc"), false),
+	} {
+		name := recv.TypeName()
+		length := func(v core.Value) int64 { return v.Len() }
+		ok := func(r core.Value, err error, want int64) {
+			t.Helper()
+			require.NoError(t, err, name)
+			require.Equal(t, want, length(r), name)
+			require.Equal(t, recv.Type, r.Type, name)
+		}
+		raises := func(_ core.Value, err error, kind string) {
+			t.Helper()
+			require.Error(t, err, name)
+			require.True(t, strings.Contains(err.Error(), kind), "%s: %v", name, err)
+		}
+		r, err := recv.Slice(i(1), i(3), 0)
+		ok(r, err, 2)
+		r, err = recv.Slice(i(-3), u, 0)
+		ok(r, err, 3)
+		r, err = recv.Slice(i(3), i(3), 0)
+		ok(r, err, 0)
+		r, err = recv.Slice(i(1), i(4), 0)
+		raises(r, err, "index_out_of_bounds: (slice) end 4 out of range [-3, 3] for length 3")
+		r, err = recv.Slice(i(-4), u, 0)
+		raises(r, err, "index_out_of_bounds: (slice) start -4 out of range")
+		r, err = recv.Slice(i(2), i(1), 0)
+		raises(r, err, "index_out_of_bounds: (slice) start 2 is after end 1")
+		r, err = recv.Slice(i(1), i(99), core.SliceSoftHigh)
+		ok(r, err, 2)
+		r, err = recv.Slice(i(-9), i(2), core.SliceSoftLow)
+		ok(r, err, 2)
+		r, err = recv.Slice(i(-9), i(2), core.SliceSoftHigh) // the soft mark is per bound
+		raises(r, err, "start -9 out of range")
+		r, err = recv.Slice(i(2), i(1), core.SliceSoftHigh)
+		ok(r, err, 0)
+		r, err = recv.Slice(i(9), i(1), soft)
+		ok(r, err, 0)
+		r, err = recv.SliceStep(u, u, i(-1), 0)
+		ok(r, err, 3)
+		r, err = recv.SliceStep(i(2), i(0), i(-1), 0)
+		ok(r, err, 2)
+		r, err = recv.SliceStep(i(0), i(2), i(-1), 0)
+		raises(r, err, "index_out_of_bounds: (slice) start 0 is before end 2 for step -1")
+		r, err = recv.SliceStep(i(0), i(2), i(-1), core.SliceSoftLow)
+		ok(r, err, 0)
+		r, err = recv.SliceStep(i(0), i(99), i(2), 0)
+		raises(r, err, "end 99 out of range")
+		r, err = recv.SliceStep(i(0), i(99), i(2), core.SliceSoftHigh)
+		ok(r, err, 2)
+		r, err = recv.SliceStep(i(2), i(-99), i(-1), core.SliceSoftHigh) // clamped past position 0: reaches it
+		ok(r, err, 3)
+		r, err = recv.SliceStep(u, u, i(0), soft)
+		raises(r, err, "step cannot be zero")
+		r, err = recv.SliceStep(i(1), i(3), u, 0) // an undefined step is the two-part slice
+		ok(r, err, 2)
+	}
+
+	_, err := core.Undefined.Slice(i(0), i(1), 0)
+	require.True(t, err != nil && strings.Contains(err.Error(), "key_not_found: (slice) [0:1] not found in undefined"), "%v", err)
+	_, err = core.Undefined.SliceStep(u, u, i(2), 0)
+	require.True(t, err != nil && strings.Contains(err.Error(), "key_not_found: (slice) [::2] not found in undefined"), "%v", err)
+	r, err := core.Undefined.Slice(i(0), i(1), core.SliceSoftHigh)
+	require.NoError(t, err)
+	require.Equal(t, value.Undefined, r.Type)
+	r, err = core.Undefined.SliceStep(i(0), i(1), i(2), core.SliceSoftLow)
+	require.NoError(t, err)
+	require.Equal(t, value.Undefined, r.Type)
+
+	_, err = core.IntValue(5).Slice(u, u, soft)
+	require.True(t, err != nil && strings.Contains(err.Error(), "not_sliceable"), "%v", err)
+
+	// the exported resolvers an embedder's hook calls
+	lo, hi, err := core.ResolveSliceBounds("slice", i(-2), u, 0, 5)
+	require.NoError(t, err)
+	require.True(t, lo == 3 && hi == 5, "%d:%d", lo, hi)
+	_, _, err = core.ResolveSliceBounds("my_slice", i(0), i(6), 0, 5)
+	require.True(t, err != nil && strings.Contains(err.Error(), "index_out_of_bounds: (my_slice) end 6 out of range [-5, 5] for length 5"), "%v", err)
+	start, stop, step, err := core.ResolveSliceStep(u, u, i(-2), 0, 5)
+	require.NoError(t, err)
+	require.True(t, start == 4 && stop == -1 && step == -2, "%d:%d:%d", start, stop, step)
 }

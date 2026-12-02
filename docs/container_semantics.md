@@ -173,7 +173,35 @@ cv[0][0] = 11
 src                      // [11, 99, 55, 4]
 ```
 
-Plain `slice`/`chunk` copy — mutating their result never touches the source. A view keeps its receiver's type
+Plain `slice`/`chunk` copy — mutating their result never touches the source, and so do the parts a destructuring
+binds: a rest target (`head, ...tail := src`) answers a new, mutable value as `src[i:]` does, and a
+rest by name (`a, ...others := d`) a new `dict` or `record` without the named keys — top level only, the elements
+themselves are shared. A key list (`src[0, 2]`, `d["a", "b"]`, `r.(x, y)`) answers a new, mutable array of the parts
+read, the parts themselves shared; a subset access (`src@(0, 2)`, `d@("a", "b")`, `r@("x", "y")`) and its member twin
+`pick` answer a new value of the receiver's type — mutable also from a frozen receiver (a `string` result is
+immutable, as every string is) — never a view, its parts shared the same way:
+
+```go
+row := [[1, 2], [3, 4]]
+s := row.freeze_shallow()@(1)   // [[3, 4]] — a new, mutable array
+s.push_in_place(5)              // fine: s is not frozen, and row keeps two elements
+s[0][0] = 30                    // the part itself is shared: row is [[1, 2], [30, 4]]
+```
+
+A multi-write (`a[0, 2] = v`, `r.(x, y) = v`) writes into its receiver what the single writes would, all or
+nothing, and stores each value as `a[k] = x` stores it — shared, not copied. It needs a mutable receiver (a frozen
+one raises `not_assignable` before anything is written), and it reads every position of `v` before the first write, so a value
+that shares storage with the receiver is unpacked as it was:
+
+```go
+a := [1, 2, 3]
+a[0, 2] = a[2, 0]               // [3, 2, 1] — the parts swap
+a[1, 0] = a[0..2]               // [2, 3, 1]
+inner := [9]
+a[0, 1] = [inner, inner]        // both parts hold the same array: a[0].push_in_place(8) is seen in a[1]
+```
+
+A view keeps its receiver's type
 (`type_name(v)` is `"array"`); the free predicate `is_view(x)` tells them apart, and answers `false` on
 anything that is not a view:
 

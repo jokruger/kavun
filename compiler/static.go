@@ -23,7 +23,7 @@ type StaticBuilder struct {
 	times             map[string]int
 	formatSpecs       map[string]int
 	compiledFunctions map[string]int
-	nameLists         map[string]int
+	unpacks           map[string]int
 	ranges            map[core.IntRange]int
 	uuids             map[uuid.UUID]int
 }
@@ -38,7 +38,7 @@ func NewStaticBuilder() *StaticBuilder {
 		Times:             make([]time.Time, 0),
 		FormatSpecs:       make([]core.FormatSpec, 0),
 		CompiledFunctions: make([]core.CompiledFunction, 0),
-		NameLists:         make([][]string, 0),
+		Unpacks:           make([][]core.UnpackTarget, 0),
 		Ranges:            make([]core.IntRange, 0),
 		UUIDs:             make([]uuid.UUID, 0),
 	}
@@ -53,7 +53,7 @@ func NewStaticBuilder() *StaticBuilder {
 		times:             make(map[string]int),
 		formatSpecs:       make(map[string]int),
 		compiledFunctions: make(map[string]int),
-		nameLists:         make(map[string]int),
+		unpacks:           make(map[string]int),
 		ranges:            make(map[core.IntRange]int),
 		uuids:             make(map[uuid.UUID]int),
 	}
@@ -69,7 +69,7 @@ func (b *StaticBuilder) Build() core.Static {
 		Times:             slices.Clip(b.static.Times),
 		FormatSpecs:       slices.Clip(b.static.FormatSpecs),
 		CompiledFunctions: slices.Clip(b.static.CompiledFunctions),
-		NameLists:         slices.Clip(b.static.NameLists),
+		Unpacks:           slices.Clip(b.static.Unpacks),
 		Ranges:            slices.Clip(b.static.Ranges),
 		UUIDs:             slices.Clip(b.static.UUIDs),
 	}
@@ -174,14 +174,19 @@ func (b *StaticBuilder) AddFormatSpec(v core.FormatSpec) int {
 	return i
 }
 
-func (b *StaticBuilder) AddNameList(v []string) int {
-	s := strings.Join(v, "\x00")
-	if i, ok := b.nameLists[s]; ok {
+// AddUnpack adds the target list of a destructuring assignment; equal lists share one entry.
+func (b *StaticBuilder) AddUnpack(v []core.UnpackTarget) int {
+	var key strings.Builder
+	for _, t := range v {
+		fmt.Fprintf(&key, "%d %t %s\x00", t.Kind, t.Soft, t.Name)
+	}
+	s := key.String()
+	if i, ok := b.unpacks[s]; ok {
 		return i
 	}
-	i := len(b.static.NameLists)
-	b.nameLists[s] = i
-	b.static.NameLists = append(b.static.NameLists, v)
+	i := len(b.static.Unpacks)
+	b.unpacks[s] = i
+	b.static.Unpacks = append(b.static.Unpacks, v)
 	return i
 }
 

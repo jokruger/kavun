@@ -14,7 +14,12 @@ offset — `index()`, `slice()`, `splice()`, `insert()` — is symbol-based.
 "héllo"[1]           // => 'é' — a rune
 "héllo"[1:3]         // => "él"
 "abc"[-1]            // => 'c' — negative indices count from the end
+"abc"[?5]            // => undefined — the soft read answers a miss with undefined
 "кавун".len()        // => 5
+"héllo"[0, 1, 4]     // => ['h', 'é', 'o'] — a key list answers an array of runes
+"héllo"[0..2]        // => ['h', 'é'] — so does a range of keys; the slice is "héllo"[0:2]
+"abc"[?[0, 5]]       // => ['a', undefined]
+"abc"[0, 5]          // Error: index_out_of_bounds
 ```
 
 Symbols are code points, **not** grapheme clusters. A flag emoji is two regional-indicator symbols; a
@@ -42,6 +47,7 @@ unobservable, so `slice` *is* the view). Element assignment raises:
 ```go
 s := "abc"
 s[0] = 'x'           // Error: not_assignable: type string does not support assignment
+s[0, 1] = "xy"       // Error: not_assignable — the multi-write writes nothing either
 ```
 
 A `string` literal is a compile-time constant as well: its content is fixed in the source, so the compiler
@@ -109,8 +115,13 @@ F-strings interpolate expressions and format specs into a `string`: `f"n={n:5d}"
 | `==` `!=` | content equality; `string` and `runes` with the same text are equal |
 | `<` `<=` `>` `>=` | lexicographic by symbol |
 | `x in s` | membership — runs `contains`' value readings |
-| `s[i]` | the symbol at `i`, as a `rune`; `i` is an int position, read as an int parameter reads it (`int`, `byte`, whole `float`/`decimal`, int text; a fractional number raises `invalid_value`, another type `invalid_index_type`) |
-| `s[i:j]` | symbol-boundary slice, a `string`; each bound (and a step) is an int position like `i`, so `s[i:j]` reads them as `s.slice(i, j)` does |
+| `s[i]` | the symbol at `i`, as a `rune`; `i` is an int position, read as an int parameter reads it (`int`, `byte`, whole `float`/`decimal`, int text; a fractional number raises `invalid_value`, another type `invalid_index_type`); [`get`](#get) is its member twin |
+| `s[?i]` | the soft read: a position outside the string answers `undefined`. See [language § Soft reads](../../language.md#soft-reads-xk-and-xname) |
+| `s[i:j]` | symbol-boundary slice, a `string`; each bound (and a step) is an int position like `i`, so `s[i:j]` reads them as `s.slice(i, j)` does. Strict: a bound outside `-len … len`, or bounds against the step's direction, raise `index_out_of_bounds` |
+| `s[?i:?j]` | the slice with soft bounds: a `?` bound out of range is clamped, and reversed bounds answer `""` |
+| `s@(i, j, …)` | the subset access: a new **string** of the symbols at the keys, in key order (`"hello"@(4, 0)` is `"oh"`, `s@(0..2)` is `s[0:2]`) — the key list of `s[…]`, a soft miss left out, the symbols joined as octets as `+` joins them; [`pick`](#pick) is its member twin. See [language § Subset access](../../language.md#subset-access-xk1-k2) |
+| `s[i, j, …]`, `s[i,]` | an **array** of the runes at the keys (one key and a comma: an array of one), each read as `s[i]`; an `array` or a `range` key is a list of positions (`s[0..2]` is `s[0, 1]`); `?` marks a key soft, or every key of a list; `s.get([i, j])` is its member twin. See [language § Key lists](../../language.md#key-lists-xk1-k2) |
+| `s[i] = v`, `s[i, j, …] = v` | **not defined** — a string has no assignable parts: both raise `not_assignable` (the multi-write with an empty key list too); build a new string instead |
 
 Both operands must carry **text content**. The **receiver (left operand) decides the result type**; a scalar
 on the left takes the sequence's type:
@@ -311,6 +322,20 @@ choose the form, reorder, fix or drop arguments:
 "abc".reduce("", (s, c) => c + s)                      // => "cba"
 ```
 
+## Destructuring
+
+A string destructures by position, one symbol per position: a plain target binds a `rune`, a rest target a string
+(see [language.md § Destructuring assignment](../../language.md#destructuring-assignment)). Fixed-width fields
+are cut first ([`cut`](#cut), [`cut_exact`](#cut_exact)), then unpacked:
+
+```go
+first, ...rest := "hello"
+first                           // => 'h'
+rest                            // => "ello"
+y, m, d := "20261201".cut_exact(4, 2, 2)
+[y, m, d]                       // => ["2026", "12", "01"]
+```
+
 ## Members
 
 - [`all(...x) -> bool`](#all)
@@ -325,6 +350,8 @@ choose the form, reorder, fix or drop arguments:
 - [`contains(...x) -> bool`](#contains)
 - [`copy() -> string`](#copy)
 - [`count(...x) -> int`](#count)
+- [`cut(...widths) -> array`](#cut)
+- [`cut_exact(...widths) -> array`](#cut_exact)
 - [`date([default]) -> date`](#date)
 - [`decimal([default]) -> decimal`](#decimal)
 - [`dedup() -> string`](#dedup)
@@ -334,6 +361,7 @@ choose the form, reorder, fix or drop arguments:
 - [`for_each(fn) -> string`](#for_each)
 - [`format([spec]) -> string`](#format)
 - [`freeze() -> string`](#freeze)
+- [`get(key[, default]) -> value`](#get)
 - [`has_prefix(x, ...more) -> bool`](#has_prefix)
 - [`has_suffix(x, ...more) -> bool`](#has_suffix)
 - [`index([x[, default]]) -> int`](#index)
@@ -359,6 +387,7 @@ choose the form, reorder, fix or drop arguments:
 - [`parse_time(layout[, default]) -> time`](#parse_time)
 - [`partition(...seps) -> array`](#partition)
 - [`pascal_case() -> string`](#pascal_case)
+- [`pick(keys[, default]) -> string`](#pick)
 - [`prepend(...xs) -> string`](#prepend)
 - [`push(...items) -> string`](#push)
 - [`push_first(...items) -> string`](#push_first)
@@ -525,6 +554,55 @@ A function argument gets the element, or `(index, element)` when it does not acc
 "banana".count("na")         // => 2
 ```
 
+<a id="cut"></a>
+### `cut(...widths) -> array`
+
+Cut into pieces of the given widths, then what remains: `k` widths answer `k + 1` strings.
+
+Each width is a count of symbols, an int; an array or a range argument is a list of widths and contributes its
+elements (`s.cut([4, 2])`, `s.cut(layout)`, `s.cut(4, [2, 2])`; a list inside a list raises
+`invalid_argument_type`). The pieces are taken in order, and the last one holds what remains after the last width
+— possibly empty — so the result always has one piece more than there are widths and nothing is dropped;
+`s.cut()` answers `[s]`. A width of `0` is an empty piece, a width of `1` a one-symbol string. A negative width
+raises `invalid_value`, and a width past what remains raises `index_out_of_bounds`, as a strict
+[`slice`](#slice) bound does: nothing is clamped. Each piece is what the strict slice of its span answers, offsets
+counted in symbols as `slice` counts them (an undecodable octet is one symbol).
+
+`cut` keeps what remains as the last piece; [`cut_exact`](#cut_exact) answers only the sized pieces and requires
+the widths to cover the string exactly. Both pair with an ordinary
+[destructuring](../../language.md#destructuring-assignment) of the result.
+
+```go
+"20261201".cut(4, 2)             // => ["2026", "12", "01"]
+y, m, d := "20261201".cut(4, 2)
+m                                // => "12"
+layout := [4, 2]
+"20261201T10".cut(layout)        // => ["2026", "12", "01T10"]
+"2026".cut(4)                    // => ["2026", ""]
+"héllo".cut(2)                   // => ["hé", "llo"]
+"abc".cut(2, 2)                  // Error: index_out_of_bounds
+"abc".cut(-1)                    // Error: invalid_value
+```
+
+<a id="cut_exact"></a>
+### `cut_exact(...widths) -> array`
+
+Cut into exactly the pieces of the given widths, which must cover the string: `k` widths answer `k` strings.
+
+The widths are read as [`cut`](#cut) reads them, and each piece is the same strict slice. Nothing may be left
+over: when the widths cover fewer symbols than the string holds, `cut_exact` raises `invalid_value` (naming the
+covered and the actual length), and a width past the end raises `index_out_of_bounds` — the checked fixed-width
+record. `s.cut_exact()` answers `[]` for `""` and raises for any other string.
+
+```go
+"20261201".cut_exact(4, 2, 2)    // => ["2026", "12", "01"]
+y, m, d := "20261201".cut_exact(4, [2, 2])
+d                                // => "01"
+"".cut_exact()                   // => []
+"20261201".cut_exact(4, 2)       // Error: invalid_value
+"2026120".cut_exact(4, 2, 2)     // Error: index_out_of_bounds
+```
+
 <a id="date"></a>
 ### `date([default]) -> date`
 
@@ -606,6 +684,25 @@ Answer the receiver, which as a string already is deep-immutable; see [`copy`](#
 
 ```go
 is_immutable("abc")  // => true — free predicate — always, for string
+```
+
+<a id="get"></a>
+### `get(key[, default]) -> value`
+
+Read one symbol, or several, as the index reads them — with a default at a miss instead of raising.
+
+`x.get(k)` is `x[k]`, and `x.get(ks)` with a list of indexes (an `array` or a `range`) is the key list `x[ks]`, an
+array of the symbols. Without a default a miss raises exactly what the index raises; with one, a miss answers the
+default as-is — at each miss of a list. An index of the wrong type is no miss and raises either way. The member twin
+of the index, see [Key lists](../../language.md#key-lists-xk1-k2).
+
+```go
+s := "hello"
+s.get(1)               // => 'e'
+s.get(9, '?')          // => '?'
+s.get([0, 9], '?')     // => ['h', '?']
+s.get(0..2)            // => ['h', 'e']
+s.get(9)               // Error: index_out_of_bounds
 ```
 
 <a id="has_prefix"></a>
@@ -843,6 +940,32 @@ the same menu as [`split`](#split).
 
 Render the text as a `PascalCase` identifier; see [`snake_case`](#snake_case).
 
+<a id="pick"></a>
+### `pick(keys[, default]) -> string`
+
+Narrow the string to the symbols at the keys — a new string — with a default filling each miss instead of raising.
+
+`x.pick(ks)` is the subset access `x@(ks)`: `ks` an index, or a list of indexes (an `array` or a `range`), each read
+as the index reads it, and the symbols come in key order, a repeated index repeated. Without a default a miss raises
+exactly what the index raises; with one, the default fills each miss — it must be exactly one symbol, a rune or text
+of one symbol (another type raises `invalid_argument_type`, an empty or a longer text `invalid_value`), where the
+syntax form's soft key `x@(?k)` leaves the miss out. The result is a new string, immutable like every string. See
+[Subset access](../../language.md#subset-access-xk1-k2).
+
+```go
+s := "hello"
+s.pick([4, 0, 0])      // => "ohh"
+s.pick(1)              // => "e"
+s.pick(0..2)           // => "he"
+s.pick([0, 9], '?')    // => "h?"
+s.pick([0, 9], ".")    // => "h."
+s@(0, ?9)              // => "h" — the syntax form drops a soft miss
+s.pick([0, 9])         // Error: index_out_of_bounds
+s.pick([0, 9], 1.5)    // Error: invalid_argument_type
+s.pick([0, 9], "..")   // Error: invalid_value
+s.pick([0, 9], "")     // Error: invalid_value
+```
+
 <a id="prepend"></a>
 ### `prepend(...xs) -> string`
 
@@ -974,15 +1097,17 @@ conversion is total.
 <a id="slice"></a>
 ### `slice([start[, end]]) -> string`
 
-Answer the symbols from `start` to `end`; bounds **clamp** (contrast `splice`, which raises), negative indices count from the end.
+Answer the symbols from `start` to `end`; negative indices count from the end, and a bound out of range raises.
 
-`slice` **clamps** out-of-range bounds (reading past the end is harmless); negative indices count from the
-end. Equivalent to `s[start:end]` with a name usable in a chain; offsets are symbols.
+Equivalent to `s[start:end]` with a name usable in a chain, and as strict: a bound outside `-len … len`, or a
+`start` after `end`, raises `index_out_of_bounds`; offsets are symbols. The soft bounds of the slice syntax clamp
+instead (`s[3:?99]`).
 
 ```go
 "hello".slice(1, 3)          // => "el"
-"hello".slice(3, 99)         // => "lo" — clamps
 "hello".slice(-3, -1)        // => "ll"
+"hello".slice(3, 99)         // Error: index_out_of_bounds
+"hello"[3:?99]               // => "lo" — a soft bound clamps
 ```
 
 <a id="snake_case"></a>
@@ -1017,7 +1142,7 @@ Order the symbols by code point; there is no comparator.
 
 Removes `delete_count` elements at `start`, then inserts the items there.
 
-`splice` **raises** out of range (editing past the end is not harmless). Its inserts take the add-side
+`splice` **raises** out of range. Its inserts take the add-side
 reading: runs spread, scalars are one element, anything else raises.
 
 ```go

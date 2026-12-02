@@ -10,8 +10,8 @@ import (
 )
 
 // desugarPlaceholders rewrites a bare '_' used as a direct operand of a call, method call, selector, unary/binary
-// operator, index, slice, or ternary into an arrow lambda wrapping that single node - see docs/language.md's
-// placeholder syntax section.
+// operator, index, key list, name form, subset access, slice, or ternary into an arrow lambda wrapping that single
+// node - see docs/language.md's placeholder syntax section.
 //
 //	foo(_, a)     -> x => foo(x, a)
 //	_ > a         -> x => x > a
@@ -112,6 +112,15 @@ func placeholderOperandSlots(e ast.Expression) []*ast.Expression {
 		return []*ast.Expression{&n.Expr}
 	case *expression.Index:
 		return []*ast.Expression{&n.Expr, &n.Index}
+	case *expression.IndexList:
+		slots := make([]*ast.Expression, 0, len(n.Items)+1)
+		slots = append(slots, &n.Expr)
+		for i := range n.Items {
+			slots = append(slots, &n.Items[i].Key)
+		}
+		return slots
+	case *expression.NameList:
+		return []*ast.Expression{&n.Expr}
 	case *expression.Slice:
 		slots := []*ast.Expression{&n.Expr}
 		if n.Low != nil {

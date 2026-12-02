@@ -12,9 +12,10 @@ Each bytecode instruction has fixed size: 8 bytes total.
 - Maximum number of opcodes is 256.
 - One count limit, 255, applies to every count a program writes out: the parameters of one function (a
   variadic `...rest` counts as one), the literal arguments of one call — plain or member, deferred or not
-  (`f(a, b, …)`, `x.name(a, b, …)`, `defer f(…)`) — and the names of one destructuring assignment
-  (`a, b, … := x`). It fits `Op1`, the narrowest operand that carries one of these counts. More is a compile
-  error.
+  (`f(a, b, …)`, `x.name(a, b, …)`, `defer f(…)`) — and the targets of one destructuring assignment
+  (`a, b, … := x`, every target counted, `_` included), the items of one key list (`x[k1, k2, …]`, a list item
+  counted once) and the names of one name form (`x.(a, b, …)`), read or written. It fits `Op1`, the narrowest operand that carries
+  one of these counts. More is a compile error.
 - A spread argument (`f(xs...)`, `x.name(xs...)`) counts as one literal argument; its elements are not counted
   and are bounded only by memory. They are never expanded on the operand stack: a builtin, a member or a host
   callable receives them in a fresh argument slice, and a compiled function as its parameters, the rest in a fresh
@@ -26,14 +27,120 @@ Each bytecode instruction has fixed size: 8 bytes total.
   entry for a call, before the first instruction for the main function — so a body that needs more (a literal
   with thousands of elements) fails with the fatal `stack_overflow: operand stack` before anything is pushed.
 - An assignment target has no depth limit (`a.b[c].d… = x`): the chain is compiled as ordinary reads,
-  left to right, and one `AssignProperty` or `AssignIndex` instruction performs the write.
+  left to right, and one `AssignProperty` or `AssignIndex` instruction performs the write (`AssignIndexN` /
+  `AssignPropertyN` for a multi-write).
 - Maximum length of a count-driven sequence allocation is `4294967296` elements. It bounds the
   allocation a *count* asks for — `repeat(n)`, its `*` operator form, and `pad_start(n)` / `pad_end(n)`
   on `array`, `string`, `runes` and `bytes`, materializing a `range`'s elements (`array()`, `join()`,
   `for_each`, … — see the range page), `rand.generator`'s `draw_bytes(n)` / `draw_perm(n)` and a `re.pattern`'s
-  replacement expansion — and a count past it raises a catchable
-  `invalid_value` rather than panicking the host. It is not a limit on a sequence's length: a
+  replacement expansion, the keys of a key list whose lists hold them (`a[?0..n]`), the keys and values of a
+  multi-write (`a[0..n] = v`, checked only once `v` holds as many positions) — and a count past it raises a
+  catchable `invalid_value` rather than panicking the host. It is not a limit on a sequence's length: a
   sequence grown by appending or concatenation is bounded only by memory.
+
+## Single reads, writes and `?=`
+
+`AccessIndex` (`x[k]`; stack: receiver, key) and `AccessProperty` (`x.name`; stack: receiver; `Op2` the member id,
+`Op3` the static name) carry read flags in `Op1` (`core/bytecode`):
+
+- **`ReadSoft`** (bit 0) — the soft slot `x[?k]` / `x.?name`: when the type's hook answers a miss, the VM pushes
+  `undefined`; without the bit it raises the miss (`core.MissError`). Softness is written at the read and known to
+  the compiler: no value carries it, and a hook never learns of it. An error that is not a miss (a key of the
+  wrong type, a receiver with no parts) raises either way.
+- **`ReadKeep`** (bit 1) — the operands stay on the stack below the result (receiver and key; receiver): the read
+  of a conditional assignment's target, whose write reuses them.
+
+`AssignIndex` and `AssignProperty` take write flags in `Op1`:
+
+- **`WriteValueOnTop`** (bit 0) — the value is above the target's operands (receiver, key, value) instead of below
+  them (value, receiver, key): the write of a conditional assignment.
+- **`WriteOneKey`** (bit 1, `AssignIndex` only) — the key is one key: the write of a compound assignment
+  (`x[k] += v`, `x[k]++`).
+
+A plain `AssignIndex` (no flag) whose key is a list when it runs (`x[ks] = v`, `x[lo..hi] = v`) is the multi-write of
+the list's keys (`core.WriteMany`, below); the VM tests the key's type once, as the read does. Under either flag a
+list is one key, and the type's `AssignIndex` raises its key error (`invalid_index_type`).
+
+`JumpDefined` pops the top and, when it is not `undefined`, pops `Op1` more values and jumps to `Op3`. With them
+`x ?= y` is one soft read of the target that keeps its operands, a `JumpDefined` over the value and the write, and
+the write with the value on top — so the receiver and the key are evaluated once and `y` only when it is written:
+
+```text
+d[k] ?= y:   <d> <k> ACCESS_INDEX(ReadSoft|ReadKeep)  JUMP_DEFINED(2, end)  <y> ASSIGN_INDEX(WriteValueOnTop)  end:
+x ?= y:      <load x> JUMP_DEFINED(0, end)  <y> <store x>  end:
+```
+
+`x.?name(args)` is not a member call (`CallMember`): it is the soft `AccessProperty` and a `CallFunction` of what it
+read — a bound member, a field's function, or `undefined`, whose call raises `not_callable`.
+
+## Multi-reads
+
+`AccessIndexN` is the key list `x[k1, ?k2, …]` (stack: receiver, item1 … itemN; it pushes one array):
+
+| operand | meaning |
+| --- | --- |
+| `Op1` | N, the written items |
+| `Op2` | `KeyMaskStatic` (bit 0) when the soft mask is in the static pool; `KeyGather` (bit 1) for the subset access `x@(…)` |
+| `Op3` | the soft mask, bit i for item i (`?` written before it); with `KeyMaskStatic`, the `Bytes` index of the mask |
+
+The mask is inline for up to 32 items, and for any count when no item is soft; otherwise (more than 32 items, one of
+them soft) the compiler stores it as a static bytes value, one bit per item, low bit first in each octet.
+`core.ReadMany` does the work: an item that is an `array` or a `range` is a list and contributes its elements as
+keys (a list inside a list raises), the result's length is checked against the sequence limit before anything is
+allocated, and the keys are read in runs — a stretch of written keys, the elements of a list — of at most 1024, one
+call of the type's optional `AccessIndexMany` hook per run (or `AccessIndex` per key without it, see
+[extending_types.md](extending_types.md)). The hook answers a miss count; only when it is not zero does the VM look
+at which keys missed: a strict one raises the single read's miss (`core.MissError`), the first in key order, and a
+soft one leaves `undefined`. The VM owns the hook's scratch storage and reuses it.
+
+A single index `x[k]` stays `AccessIndex`. Its key can still be a list at run time (`x[ks]`, `x[lo..hi]`): the VM tests
+the key's type once — an int or a string key, below `value.Array`, takes no further branch — and reads a list as a
+key list of one item, every key soft under `ReadSoft`. Under `ReadKeep` (the read of `x[k] ?= y`) a list is not
+read at all: it answers `undefined`, so the write (`WriteValueOnTop`, one key) runs and raises its key error (after
+`y` is evaluated, as the plain write evaluates it).
+
+`AccessPropertyN` is the name form `x.(a, ?b)` (stack: receiver; it replaces it with one array): `Op3` is the index of
+a name list in the `Unpacks` pool (see below; `Name` and `Soft` per name). Each name is read exactly as
+`AccessProperty` reads it — a field's value, a module's member, a bound member — and a strict miss raises as the
+selector does.
+
+The subset access `x@(k1, ?k2, …)` is `AccessIndexN` with **`KeyGather`** (bit 1 of `Op2`): the keys are read as
+the multi-read reads them (the same flattening, guard, runs and raises), and `core.ReadSubset` hands the flattened
+keys, their parts and which were kept — a soft miss is not — to the receiver's optional `Gather` hook, which
+rebuilds them in its own type (see [extending_types.md](extending_types.md)); a receiver without the hook raises
+`not_accessible` once its keys are read.
+
+A key list of one item, `x[k,]`, is `AccessIndexN` with `Op1` = 1: it answers an array of one, where `x[k]`
+(`AccessIndex`) answers the part itself.
+
+## Multi-writes
+
+`AssignIndexN` is the multi-write `x[k1, …, kN] = v` (stack: value, receiver, item1 … itemN; it pushes nothing; `Op1`
+is N), and `AssignPropertyN` its name form `x.(a, b) = v` (stack: value, receiver; `Op3` the `Unpacks` index of the
+names). The compiler emits the right-hand side, then the receiver, then each item from left to right — the single
+write's order. No soft mask: a `?` in a write target is a compile error.
+
+`core.WriteMany` does the work. It checks, in this order and before anything is written: that the value has
+positions (`Positional`, else `invalid_unpack_type`); that it holds exactly one per flattened key (`unpack_count`,
+counted from the items' lengths, so a huge range among the keys is refused before anything proportional to it is
+allocated); then it splices the keys (a list inside a list raises `invalid_index_type`), reads the value's positions
+into a fresh slice and hands both to the receiver's `AssignIndexMany` hook, which checks the receiver (with no keys
+too), every key and every value and only then writes. A type that declares `AssignIndex` without the hook refuses
+every multi-write with `not_assignable` before anything is written (see [extending_types.md](extending_types.md)).
+`core.WriteNames` is the name form: a record through its hook; any other receiver raises before anything is
+written — a builtin type the error of its single write `x.a = v`, an embedder type `not_assignable`.
+
+## Slices
+
+`Slice` (`x[lo:hi]`; stack: receiver, low, high) and `SliceStep` (`x[lo:hi:step]`; stack: receiver, low, high, step)
+push `undefined` for an omitted bound or step and carry the soft bounds in `Op1`:
+
+- **`SliceSoftLow`** (bit 0) — the low bound is soft, `x[?lo:hi]`;
+- **`SliceSoftHigh`** (bit 1) — the high bound is soft, `x[lo:?hi]`.
+
+The VM hands the bits to the type's `Slice` / `SliceStep` hook as a `core.SliceSoft` (the same bits); the hook
+resolves its bounds through `core.ResolveSliceBounds` / `core.ResolveSliceStep`, where a strict bound out of range
+raises and a soft one clamps.
 
 ## Bytecode format
 
@@ -51,6 +158,7 @@ little-endian:
   (an opcode, a member id, a builtin-function slot, a type id, a static pool kind); a *major* bump is a change of
   meaning (an operand layout, a moved or reused id or slot, a `Bytecode`/`core.Static`/`core.CompiledFunction`
   field — its `core.FunctionProto` and `core.FuncInfo` included — the envelope or gob format). A behaviour fix bumps nothing.
+  This engine's core version is 3.0.
 - **host version** — `core.SetHostVersion`, the embedder's, by the same two rules for its own types, modules and
   grant policy. `0.0` means unset, which is legal only while no embedder type or module is registered.
 
@@ -97,11 +205,27 @@ a member answers `undefined`, as in any function that is not itself deferred.
 ## Static data pools
 
 Compiled constants live in per-kind pools on `core.Static` (strings, decimals, format specs, compiled functions,
-etc.), each referenced from bytecode by pool index (`Op3`). `NameLists` is one such pool: each entry is the ordered
-list of LHS names for one destructuring-assignment statement (see `docs/language.md`), with `""` marking a `_`
-position. It backs the `Unpack` opcode (`Op1` = number of positions, `Op3` = `NameLists` index), which pops the
-right-hand side value and pushes that many results — by position for an array, by name (via the same `AccessIndex` hook
-ordinary indexing uses) for a dict/record, filling `undefined` for a name with no matching key.
+etc.), each referenced from bytecode by pool index (`Op3`). `Unpacks` is one such pool: each entry is the target
+list of one destructuring assignment (see [language.md § Destructuring
+assignment](language.md#destructuring-assignment)), one `core.UnpackTarget` per target, in source order: `Name`
+(`""` for `_`), `Kind` (`UnpackOne` — a name, `_` or `?name`; `UnpackRest` — `...name`, `..._`) and `Soft`
+(`?name`). Equal lists share one entry. The same pool holds the names of a name
+form `x.(a, ?b)` (`AccessPropertyN`) and of a multi-write by name `x.(a, b) = v` (`AssignPropertyN`), each an
+`UnpackOne` with its `Soft`.
+
+It backs the `Unpack` opcode:
+
+| operand | meaning |
+| --- | --- |
+| `Op1` | N, the targets that bind a name (`_` binds none) |
+| `Op3` | the `Unpacks` index |
+
+The stack holds the value (the compiler emits the right-hand side). `Unpack` pops it and pushes N parts, the first
+named target's part on top, so the stores that follow take them in target order; nothing is pushed when it raises.
+`core.Unpack` does the work: it checks the count (by position) or the target forms (by name) before it reads any
+part, then reads each part — by position `AccessIndex` for one position and `Slice` for the rest part (an array of
+elements for a range), by name `AccessIndex` for a dict/record and `AccessNamedProperty` for a module. A strict part the
+value does not hold raises as the single read does (`core.MissError`); a soft one is `undefined`.
 
 `UUIDs` holds the 16 octets of each distinct uuid constant — a `uuid"…"` literal, or a `uuid(…)` the optimizer
 folded — once each, whatever spelling the source used. `LoadStaticUUID` pushes an immutable value pointing at the

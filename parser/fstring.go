@@ -351,60 +351,116 @@ func findFStringExprEnd(body string, start int) (int, error) {
 // splitFStringExprAndSpec splits the inside of a `{...}` placeholder into the expression text and the optional
 // format-spec text. The split is the first top-level ':' (i.e. ':' that is not inside parens/brackets/braces or a
 // quoted string). A leading '::' style does not occur because Kavun does not have a `::` operator inside expressions.
+// A top-level '?' opens a ternary whose ':' is not the split — except the soft-selector mark of `x.?name`, a '?'
+// whose previous token is a selector '.'. Names and number literals are skipped whole, so the '.' of a float literal
+// (`1.`) or a name ending in a digit (`r1.?a`) is told apart from a selector '.'.
 func splitFStringExprAndSpec(inner string) (expr, spec string, hasSpec bool) {
 	depth := 0
 	ternary := 0
+	afterPeriod := false // the previous token (blanks skipped) is a selector '.'
 	i := 0
 	n := len(inner)
 	for i < n {
 		ch := inner[i]
-		switch ch {
-		case '\\':
-			if i+1 < n && (inner[i+1] == '"' || inner[i+1] == '\'') {
-				if next, err := skipFStringStringLit(inner, i); err == nil {
-					i = next
-				} else {
-					i += 2
+		if ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' {
+			i++
+			continue
+		}
+		period := false
+		switch {
+		case ch == '.':
+			if i+1 < n && inner[i+1] == '.' {
+				for i < n && inner[i] == '.' { // '..' / '...'
+					i++
 				}
-			} else if i+1 < n {
-				i += 2
-			} else {
+				break
+			}
+			period = true
+			i++
+		case ch == '_' || isLetter(rune(ch)) || ch >= utf8RuneSelf:
+			for i < n && (inner[i] == '_' || isLetter(rune(inner[i])) || isDigit(rune(inner[i])) || inner[i] >= utf8RuneSelf) {
 				i++
 			}
-		case '\'':
-			if next, err := skipFStringStringLit(inner, i); err == nil {
-				i = next
-			} else {
-				i++
-			}
-		case '(', '[', '{':
-			depth++
-			i++
-		case ')', ']', '}':
-			if depth > 0 {
-				depth--
-			}
-			i++
-		case '?':
-			if depth == 0 {
+		case isDigit(rune(ch)):
+			i = skipFStringNumber(inner, i)
+		case ch == '?':
+			if depth == 0 && !afterPeriod {
 				ternary++
 			}
 			i++
-		case ':':
-			if depth == 0 {
-				if ternary > 0 {
-					ternary--
-					i++
-					continue
-				}
+		default:
+			var done bool
+			if i, done = splitFStringPunct(inner, i, &depth, &ternary); done {
 				return inner[:i], inner[i+1:], true
 			}
-			i++
-		default:
-			i++
 		}
+		afterPeriod = period
 	}
 	return inner, "", false
+}
+
+// utf8RuneSelf is the first byte value of a multi-byte UTF-8 sequence: such a byte only occurs inside a name or a
+// string in an f-string expression.
+const utf8RuneSelf = 0x80
+
+// skipFStringNumber skips a number literal starting at inner[i] the way the scanner reads one: digits, letters and
+// '_' (bases, exponents, suffixes), a sign right after an exponent letter, and a '.' that is not followed by
+// another '.' or a letter. It answers the offset after the literal.
+func skipFStringNumber(inner string, i int) int {
+	n := len(inner)
+	for i < n {
+		c := inner[i]
+		switch {
+		case isDigit(rune(c)) || isLetter(rune(c)) || c == '_':
+			i++
+			if (c == 'e' || c == 'E' || c == 'p' || c == 'P') && i < n && (inner[i] == '+' || inner[i] == '-') {
+				i++
+			}
+		case c == '.' && !(i+1 < n && (inner[i+1] == '.' || isLetter(rune(inner[i+1])))):
+			i++
+		default:
+			return i
+		}
+	}
+	return i
+}
+
+// splitFStringPunct reads the punctuation or quoted text at inner[i] for splitFStringExprAndSpec, tracking the
+// bracket depth and the open ternaries. It answers the next offset, or the split offset and true at the ':' that
+// ends the expression.
+func splitFStringPunct(inner string, i int, depth, ternary *int) (int, bool) {
+	n := len(inner)
+	switch inner[i] {
+	case '\\':
+		if i+1 < n && (inner[i+1] == '"' || inner[i+1] == '\'') {
+			if next, err := skipFStringStringLit(inner, i); err == nil {
+				return next, false
+			}
+			return i + 2, false
+		}
+		if i+1 < n {
+			return i + 2, false
+		}
+	case '\'':
+		if next, err := skipFStringStringLit(inner, i); err == nil {
+			return next, false
+		}
+	case '(', '[', '{':
+		*depth++
+	case ')', ']', '}':
+		if *depth > 0 {
+			*depth--
+		}
+	case ':':
+		if *depth == 0 {
+			if *ternary > 0 {
+				*ternary--
+			} else {
+				return i, true
+			}
+		}
+	}
+	return i + 1, false
 }
 
 // splitDynamicSpec scans a format-spec text for nested `{...}` placeholders (Python-style dynamic format specs).

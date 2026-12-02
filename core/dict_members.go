@@ -676,3 +676,46 @@ func dictIndex(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	}
 	return miss()
 }
+
+// Read one value, or several, as the index reads them — with a default at a miss instead of raising.
+//
+// `x.get(k)` is `x[k]`, and `x.get(ks)` with a list of keys (an `array` or a `range`) is the key list `x[ks]`, an
+// array of the values. Without a default a miss raises exactly what the index raises; with one, a miss answers the
+// default as-is — at each miss of a list. A key of the wrong type is no miss and raises either way. The member twin of the index, see
+// [Key lists](kavun:doc/language#key-lists-xk1-k2).
+//
+// ```go
+// d := dict({host: "x", port: 80})
+// d.get("port")                 // => 80
+// d.get("tls", false)           // => false
+// d.get(["host", "tls"], false) // => ["x", false]
+// d.get("tls")                  // Error: key_not_found
+// ```
+//
+//kavun:member get pure (key[, default]) -> value
+func dictGet(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+	return memberGet(v, args)
+}
+
+// Narrow the dict to the values at the keys — a new dict (a repeated key is held once) — with a default filling each
+// miss instead of raising.
+//
+// `x.pick(ks)` is the subset access `x@(ks)`: `ks` a key, or a list of keys (an `array` or a `range`), each read as
+// the index reads it; the result is ordered by key, like every dict, and a repeated key is held once. Without a
+// default a miss raises exactly what the index raises; with one, the default — any value — fills each miss, where the
+// syntax form's soft key `x@(?k)` leaves the miss out. The result is new and mutable, its values shared as `x[k]`
+// answers them. See [Subset access](kavun:doc/language#subset-access-xk1-k2).
+//
+// ```go
+// d := dict({host: "x", port: 80, tls: true})
+// d.pick(["host", "port"])          // => dict({"host": "x", "port": 80})
+// d.pick("tls")                     // => dict({"tls": true})
+// d.pick(["host", "user"], "root")  // => dict({"host": "x", "user": "root"})
+// d@("host", ?"user")               // => dict({"host": "x"}) — the syntax form drops a soft miss
+// d.pick(["host", "user"])          // Error: key_not_found
+// ```
+//
+//kavun:member pick pure (keys[, default]) -> dict
+func dictPick(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+	return memberPick("pick", v, args, pickValueFill(args))
+}
