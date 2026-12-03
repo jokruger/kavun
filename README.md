@@ -10,6 +10,9 @@ arrow-function lambdas, data-type member functions, and fluent chaining, enables
 as clear expressions instead of loop-and-branch boilerplate. It runs on a bytecode VM implemented in Go, making
 embedding and sandboxing straightforward in Go services and tools.
 
+**Use cases:** business rules and decisioning, financial calculations, game logic, internal tooling, and sandboxed
+scripts and queries written by AI agents.
+
 ## Key Features
 
 - **Dynamically typed**, with coercive equality (`1 == "1"`) and a small, predictable truthiness table.

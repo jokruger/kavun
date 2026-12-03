@@ -2,19 +2,135 @@
 
 ## AI-friendliness / authoring feedback
 
-  - **TO DISCUSS: strict assignment by default.** Today `=` to an unresolved name silently declares it
-    (`-strict-assign` / `Script.SetAssignmentMode(compiler.AssignmentModeStrict)` are opt-in), so a typo
-    such as `totl = x + i` compiles, runs and exits 0. Options: make strict the default (keep the lax mode
-    as an opt-out), or drop the lax mode entirely. Conflicts with nothing in the failure model; it is the
-    "fail loudly" rule applied to names.
+  Use case added 2026-12-03: **LLM / AI-agent authors** — an agent writes short expressions and scripts (a
+  sandboxed `inspect(id, expr)` query over a cached tool result is the model case), and Kavun as an internal
+  tool. A model does not know Kavun from training, so what counts is the loop: what it is given in context
+  (a compact reference, a skill, an MCP server, `kavun doc` on a shell) and how fast a wrong attempt is
+  corrected (hints, `kavun check`, the LSP). Probed 2026-12-03 with agent-style queries; the entries marked
+  (agent) below come from that.
+
+  - **PRIORITY (agent): hints for foreign names — the first stage of "Did you mean …?" below.** A curated table
+    of names other languages use, each pointing at the Kavun spelling, consulted where an unknown member,
+    builtin or module function is reported: `filter` → `keep`, `println` / `io.println` → `io.print`,
+    `length` / `size` → `len()`, `starts_with` / `startsWith` → `has_prefix`, `to_upper` → `upper`,
+    `includes` → `contains`, `find` → `index` / `keep(...).first()`, … (to be collected from Python, JS, Go,
+    Rust, Tengo habits; every row pinned by a test). No edit distance needed for this stage; the member tables
+    and `kavun_reference.json` already hold the rosters for the next one. Also a hint on a strict-read miss
+    (`"node" not found in record` → "write `x.?node` when the field may be absent") and on a placeholder lambda
+    that reached an operator. Decided 2026-12-03: the hint is its own part of the error, never text
+    appended to the message (messages stay stable, a JSON diagnostic carries it as a field), showing it is
+    configurable (a CLI flag, a `Script` / host option), and it is computed LAZILY, at the engine boundary —
+    only when the host processes the error (prints it, serialises it, asks for it), never at the raise: an
+    error a script recovers must not pay for a hint nobody reads. Mechanism to design: a function assigned
+    where the error is built and called on demand (the user's sketch; costs a closure per raise and keeps what
+    it captures alive), or plain facts stored in the error (kind + subject: type id, the name asked for) with
+    one resolver at the boundary (no closure, the error stays data; needs the facts to be enough — a record's
+    field list is run-time state). Compile errors are not on a hot path and may compute theirs eagerly.
+  - **(agent) One "foreign habits" table, two outputs — and the agent reference now, not later.** The table
+    above feeds the hints AND the "habits from Go / Tengo / Python / JS that are wrong here" section of the
+    single-file agent reference (`docs/llms.txt`, entry below); the rest of that file is generated from
+    `kavun_reference.json` by the docs tool, so it cannot go stale and does not have to wait for the syntax
+    to settle. Its examples run under the same example runner as the reference's.
+  - **(agent) CLI subcommands** — decided 2026-12-03: subcommands, not more flags (more are coming: the
+    compiled-binary idea among them); a bare `kavun file.kvn` keeps running the file. Today the CLI is flags
+    only — no check, no doc, no way to run an expression without a file. Wanted: `kavun run` (a file, an
+    expression given on the command line, or stdin), `kavun check` (entry below; `--json`), `kavun doc <name>`
+    (`kavun doc array.keep`, `kavun doc io`, a search form — the reference embedded in the binary, so an agent
+    with a shell looks a member up instead of guessing), and `--json` for a RUN's error too (kind, category,
+    position, trace, hint). The compiler stops at the first error today (two unresolved names report one —
+    probed), so multi-error reporting belongs with `check`.
+  - **(agent) A mistake corpus** — a test table of typical wrong scripts, each with the error kind and the hint
+    it must produce: the regression suite of the hints and of the rules above. First rows are the 2026-12-03
+    probes (`filter`, `io.println`, `_.phase == "Running"`, `s.is_empty` without its call, `sort(key)`,
+    `max(key)`, a strict-read miss on a ragged record, `() => {a: 1} == …` — an arrow body that starts with a
+    record literal is a parse error today).
+  - **(agent) Keyed members on the sequences** — `sort`, `min`, `max`, `unique` / `dedup` take no key today
+    (`pods.sort(x => x.restarts)` → `(sort) expected (), got 1 argument`; `pods.max(x => x.restarts)` reads the
+    function as the default and raises `record > record`), and there is no grouping. Wanted: order / pick /
+    deduplicate by a key function, `group_by(key)` → dict of arrays, `count_by(key)` → dict of counts. Spelling
+    to decide: a `_by` family (`sort_by`, `min_by`, `max_by`, `unique_by`, `group_by`, `count_by`; one rule —
+    "`_by` takes a key function") versus a second form of the existing name (`sort([key])` is unambiguous by
+    count, `max(key)` is NOT: it collides with `max([default])`, and a function is a legal default). Also to
+    settle there: descending order, several keys (a key answering an array?), the `_in_place` twins, and which
+    of them `string` / `runes` / `bytes` get (`TestSequenceMemberParity`).
+  - **(agent) An `inspect`-pattern example** — `docs/examples/`: a host that caches a large tool result and
+    answers expressions over it, with the one-paragraph crib an agent needs in its prompt.
+  - **DECIDED 2026-12-03, to design (agent): one argument role per member name — split the function reading
+    from the value readings; the plain name takes values, the predicate form is `_if`.** Reverses
+    `docs/types.md` § "One name, one operation — the argument's type selects the reading" for the function
+    reading. The trouble with the type-selected reading is that a MISTAKEN argument
+    lands in another valid reading instead of raising, and that `x.keep(y)` cannot be read without knowing what
+    `y` holds. Probed that day:
+    - `pods.keep(_.phase == "Running")` → `[]`: the placeholder covers `_.phase` only, the comparison answers
+      `false`, and `keep(false)` is a legal value reading.
+    - `[1, f, 5].remove(f)` calls `f` as a predicate while `[1, f] - f` removes the element `f` — the one place
+      the operator and its member disagree (a function held as an element cannot be matched by a member at all).
+    - `contains(pred)` ≡ `any(pred)` and `any(2)` ≡ `contains(2)`: two names, the same two readings.
+    - Element versus run is type-selected too and bites only on nested arrays: with `y := [1]`,
+      `[[1], [2], 1].remove(y)` → `[[1], [2]]` (the run `[1]`, i.e. the element `1`), and
+      `[[1], [2]].contains(y)` → `false`. On `string` / `runes` / `bytes` the two readings cannot disagree
+      (`"banana".remove("a") == "banana".remove('a')`).
+    Members concerned: `keep`, `remove` (+ `_in_place`), `count`, `contains`, `index`, `index_last`, `any`, `all`
+    on array / string / runes / bytes / range / dict. The ruling: the plain name takes values and is exactly its
+    operator (`remove` ≡ `-`, `contains` ≡ `in`); the predicate form is `_if` (`keep_if`, `remove_if`,
+    `count_if`, `index_if`; `any` / `all` predicate-only, their value reading being `contains`) — next to `_by`
+    for a key function, so a function argument's role is always in the name. The wrong kind of argument raises
+    and names the other spelling (and `filter` hints at `keep_if`). Rejected: the predicate on the plain name
+    with a `_val` twin (`s.contains_val("x")` on text; the operator would map to the suffixed name). Open for
+    the design: `index_last_if`, the `_in_place` twins, the no-argument blank-set reading, and whether element
+    / run / set stay type-selected with the nested-array case handled on its own (they cannot disagree on
+    text, so separate names there would be pure cost).
+  - **DECIDED 2026-12-03, to design (agent): a function has no equality.** `==` compares CONTENT everywhere else
+    (`1 == "1"`, `[1] == [1]`); a function has no content to compare, so today its `==` silently answers a
+    different question, identity: two functions with the same source are unequal (`f == g` → `false`), and a
+    function against any other value is `false` without a word — which is how `_.phase == "Running"` (the
+    placeholder covers `_.phase` only) reaches `keep` as `false`. The rule, Go's: a function is a value to
+    hold, pass and call, and `==` / `!=` with a function operand RAISES, whatever the other side; `undefined`
+    is the one thing it may be compared with ("is there one?", the universal operator rule — verify it runs
+    before the type's hook). Consequences, all loud: `[f] == [f]`, `unique` / `dedup` / `contains` / `remove`
+    over function elements raise; a value member handed a function raises BY THIS RULE and names its `_if`
+    form (the split above needs no check of its own); a function literal written straight into `==` is the
+    same error reported at compile time. Identity, when a script does need it (handler lists), is asked by
+    name — a member such as `f.is_same(g)`, which also takes over the bound-member reading (`"ab".upper ==
+    "ab".upper`, decided in the callable-descriptor design, so this reverses that cell). Second rule, same
+    root, DECIDED 2026-12-03 as well — a function has no truth value; presence is asked explicitly
+    (`cb != undefined`, as Go's `cb != nil`). TRUTHINESS — a function is always truthy today and `f && g` answers `g`, so
+    `keep_if(_.a && _.b)` would silently test only `_.b`. Truthiness being derived (`x != T()`), a type with
+    no `!=` and no `T()` has none: `if f`, `!f`, `f && g`, `f ? a : b` would raise, and "do I have a callback"
+    is `cb != undefined` / `is_function(cb)`. The stronger case, probed 2026-12-03: a FORGOTTEN CALL. A
+    member without its `()` is a bound member, so `"abc".is_empty ? "EMPTY" : "no"` → `"EMPTY"`,
+    `!s.is_empty` → `false`, and `["", "a"].keep(_.is_empty)` keeps both — silently, in a language where every
+    zero-argument operation is a call. Rejected: keeping the truth value and refusing only what
+    is provable at compile time (it misses the function a callback answers at run time). The raise carries
+    the hint ("did you mean `s.is_empty()`?" for a bound member, `cb != undefined` otherwise).
+  - **(agent) A prepared-query entry point — needs its own design session.** `Eval` per call: wraps the text,
+    compiles, converts EVERY parameter Go → Kavun (`ValueOf`), allocates a VM, runs, converts back; and it takes
+    one expression only. In the `inspect` pattern the data is the same across calls and the expression differs,
+    so the reconversion is the waste (a host can avoid it by hand with `Script` / `Compiled.Set`); a compile
+    cache matters for the rules-engine case instead. To design: bind data once (frozen) and run many
+    expressions against it; a pooled VM; a few statements, not only one expression; the module grant stated,
+    not inherited; a deadline; a result size cap answering `truncated`; how errors and hints come back.
+  - **(agent) Lazy host-data binding — an idea, to design separately, and only after measuring.** `ValueOf`
+    walks a Go structure eagerly (320 records × 40 fields ≈ 13k values built for an expression that reads two
+    fields each). A view over `map[string]any` / `[]any` would convert a child on read, but it must answer the
+    whole dict / array roster or materialise on touch. Likely cheaper first steps: the prepared query above
+    (conversion paid once per payload), and decoding cached JSON straight to values with `stdlib/json`'s
+    `Decode` instead of through `map[string]any`.
+
+  - **Strict assignment stays opt-in — ruled 2026-12-03.** `=` to an unresolved name declares it
+    (`-strict-assign` / `Script.SetAssignmentMode(compiler.AssignmentModeStrict)` remain the opt-in). The
+    user's reasons: a mistyped name is a whole class of mistakes of which assignment is one instance, so a
+    strict default does not solve it; and manual scope control is like manual memory management — useful,
+    unnecessary in most scripts. The typo itself (`totl = total + i` runs, `total` unchanged; a misspelled
+    host output binding is never read by the host) is better caught as a CHECK than as a language rule —
+    idea for `kavun check` below: "assigned but never read" and "declared output binding never assigned"
+    warnings, which cover the class without touching `=`.
   - **"Did you mean …?" hints**, behind a flag (verbose diagnostics on/off — CLI flag + `Script` option),
     for unknown methods, module members and unresolved identifiers: edit distance against the receiver's
-    member roster / the module's exports / the visible symbols. Needs the member rosters (below).
+    member roster / the module's exports / the visible symbols. The member rosters it needs exist (the
+    generated `Methods` tables, `kavun_reference.json`).
   - **`kavun fmt`** — one canonical source layout (gofmt-style, not configurable), so diffs carry only
     semantic changes. Needs the parser to keep comments in the AST, and a printer.
-  - **Member rosters as data** — each type's member list (and each module's exports) as a queryable table
-    rather than only `case "..."` labels in `MethodCall`. Prerequisite for the hints above, the static
-    checks below and the LSP.
   - **Compile-time member checks, no type system needed.** Rule throughout: diagnose only when CERTAIN;
     "unknown" stays silent at compile time and the runtime still raises (never a false positive). Tiers:
     - **A. Binding provenance** — a symbol bound by `:= import("io")` and never reassigned anywhere in the
@@ -23,7 +139,7 @@
       `export` is a literal `{...}`. Catches `io.printf`, `math.pii` as compile errors.
     - **B. Flow-insensitive local inference** — a local is "known type T" iff every assignment to it is a
       literal or a constructor (`[...]`, `"..."`, `int(x)`, …), else "unknown". Catches
-      `a := [1,2,3]; a.lenght()`. Needs the member rosters.
+      `a := [1,2,3]; a.lenght()`.
     - **C. Optional type annotations** — the only route to completeness; see "optional static types" below.
     Build A+B once inside `compiler` as a reusable analysis: it is exactly what an LSP needs (completion,
     hover, go-to-definition, diagnostics), so the checker, the hints and the LSP share one engine.
@@ -35,10 +151,132 @@
     it once). Worth pairing with multi-error reporting (the compiler is believed to stop at the first error
     — verify), which needs error recovery in parser and compiler.
   - **LSP** — on top of the shared analysis engine and the diagnostic struct above.
-  - **LATER (after syntax/features stabilise): a single-file AI reference** (e.g. `docs/llms.txt`) — the
+  - **(agent) MCP server and skill.** The MCP server gives an agent `check`, `run` (pure grant, deadline),
+    `doc` and `search` as tools; the skill is the crib + the habits list + "use `kavun check` / `kavun doc`",
+    generated with the docs. Placement ruled 2026-12-03: the MCP server and the LSP are their OWN commands
+    (`cmd/kavun-mcp`, `cmd/kavun-lsp`, beside `kavun-gen` / `kavun-docs`), not subcommands of `kavun`. To
+    settle in design: dependencies — `go.mod` holds three, all the author's own, and a command package in
+    the main module still puts a library it uses into that `go.mod`; so either standard library only (both
+    protocols are JSON-RPC 2.0 over stdio — one small shared `internal/` package could serve the two;
+    verify against the current specs), or a nested module with its own `go.mod` for the command that needs
+    a library.
+  - **A single-file AI reference** (e.g. `docs/llms.txt`; generated — see the "foreign habits" entry above) — the
     cheatsheet compressed, plus a "habits from Go/Tengo/Python that are wrong here" list (no `try`, no
     `x, err :=`, no `nil`, no silent zero values, no `_safe` twins, `[default]` member form vs free form,
     `undefined` vs raising, …). Every example in it executable and verified, like the rest of `docs/`.
+
+## Benchmarks / positioning
+
+  Noted 2026-12-03 from a read of `github.com/jokruger/kavun-benchmark` (report of 2026-12-02: Kavun first at
+  CPU geomean 1.12×, memory 1.04×; nine tasks — recursion, loops, closures, string building / search, array
+  indexing; compile cost excluded on purpose). What it does not measure is the agent / query use case, nor the
+  engines an outside article named as the alternatives there (Expr, CEL).
+
+  - **A query suite, reported apart from the script suite** — agreed. Filter + project over N records, group
+    and aggregate, top-N by key, search over log lines, ragged nested reads. Engines: the current seven plus
+    Expr, CEL and a jq implementation (the baseline the pattern is named after). Apart, because the expression
+    engines cannot run `fib` or a loop and would only collect missing-task penalties in the script suite.
+  - **A cold-path metric** — agreed. Compile + ONE run, with Go data in and a Go result out; reported beside
+    the hot-loop numbers, not instead of them. An agent's expression is new every time, so compile cost and
+    data conversion are part of what it pays.
+  - **A callback-members task** — `map` / `keep_if` / `reduce` with lambdas: the host re-entry cost noted under
+    Optimizations, which no current task touches.
+  - **A finance task** — a loan schedule or NPV in exact decimals. The other engines have no decimal type; the
+    comparison needs care to stay fair (float there is a different result, a bound decimal library a different
+    question).
+  - **Kavun against its own earlier versions** — a release-to-release regression track.
+  - **A feature comparison page in the docs** — sandbox, determinism, resource limits, decimals, next to the
+    numbers. Every claim about another engine verified against that engine, not recalled.
+  - **The benchmark README is stale against its report** — it describes a `Kavun0` column and a
+    `closures_iife` task; the report of 2026-12-02 has neither.
+
+## Resource budgets
+
+  Noted 2026-12-03. What bounds a run today: call depth (1024 frames) and the operand stack (2048), both fatal
+  `stack_overflow`; time, by a `RunContext` deadline / `VM.Abort` polled at loop back-edges, calls and callback
+  elements (wall-clock, so not reproducible, and one long native call is not interrupted); one count-driven
+  allocation, by `MaxSequenceLen` = 2^32 elements — a panic guard, not a budget. NOTHING bounds total memory
+  (`docs/vm.md`: a grown sequence "is bounded only by memory"), and Go running out of memory is not a panic:
+  it ends the process, past `VM.Run`'s backstop. A host running untrusted or agent-written scripts needs more
+  (docs must stay honest about this until it exists).
+
+  - **A per-run sequence ceiling** — `MaxSequenceLen` as a setting of the run instead of a constant. The
+    cheapest step; stays a recoverable `invalid_value`, being driven by an argument the script chose.
+  - **A memory budget** — allocation counted against a per-run limit. The arena is the one place values are
+    handed out, so it is the natural accounting point; what a native allocates outside it (Go strings, slices
+    grown by append) needs its own charge.
+  - **A step budget (fuel)** — a deterministic work counter. Ruled 2026-12-03: charged at the EXISTING poll
+    points (loop back-edges, script-function calls, callback elements), not per instruction — coarse, and
+    near-free on the hot loop; plus a per-element charge inside the sequence members and other natives whose
+    work grows with their input (`sort`, `repeat`, `json.decode`, `re`), so one native call cannot hide
+    unbounded work. Reproducible where a deadline is not: same script, same data, same count.
+  - **Budget exhaustion is FATAL, with its own kind** — ruled 2026-12-03. Like `stack_overflow`, the existing
+    resource limit: the host gets a typed error, no `recover()` sees it, the script cannot catch it and go on
+    consuming. Adds a kind to the fatal set (`errs`, `TestErrorKindSeverityAndCategory`, the docs' "and nothing
+    else").
+  - **One `Limits` struct** — frames, stack, steps, memory, sequence length, result size, in one documented
+    place instead of `vm.NewVM`'s two positional arguments; see "Instance model for engine configuration".
+  - **A usage report after a run** — steps, allocation, peak stack. A host can meter or log; equal input
+    giving an equal step count is an audit property and a determinism test.
+  - **An expression-only compile mode** — no loops, no declarations: the CEL-style "auditable, terminates"
+    argument on demand. With the step budget, cost is bounded by the size of the data.
+
+## Determinism
+
+  Noted 2026-12-03. The claim is already made (`docs/cheatsheet.md`: "same input, same bytecode, same output,
+  every time") and a probe held: dict / record rendering, `keys()`, `for k, v in d` and `json.encode` are in
+  sorted key order and byte-identical across runs; `rand` is pure behind an explicit seed; the world modules
+  sit behind the grant; named zones depend on the host's tzdata and the docs say so. What is missing is the
+  scope stated precisely, a test that enforces it, and the items below.
+
+  - **TO DO, decided 2026-12-03: `sort` must be stable.** Array `sort` calls `slices.SortFunc`, which Go
+    documents as not guaranteed stable, so elements that compare equal but are distinct (`1` and `1.0`; two
+    records under the coming `sort_by`) come out in an order that is Go's algorithm's — repeatable on one Go
+    release, free to change with the toolchain. Stable sort for `sort` / `sort_in_place` on every type that
+    has it; `sort_by` stable by definition, stated on its page.
+  - **State the guarantee's scope** — under the pure grant the result is a function of bytecode and inputs,
+    across runs, machines and optimization levels; named-zone results additionally depend on tzdata. ACROSS
+    KAVUN RELEASES, ruled 2026-12-03: only documented behaviour stays the same — byte-identical results for the
+    same bytecode are not promised (which is why an order nothing documents, like the sort above, has to be
+    either pinned or declared unspecified).
+  - **A determinism test** — the harness scripts and the doc examples run repeatedly, results compared as
+    bytes; a second CPU architecture in CI for floats. `KAVUN_TEST_OPT` already covers the optimization levels.
+  - **Float audit across architectures** — believed, not verified: Go may fuse `x*y + z` into one instruction
+    on arm64 and not on amd64, which can move the last bit of a float. VM arithmetic runs one operation per
+    instruction and should be immune; a native that computes a compound float expression (`math`, `avg`, …)
+    may not be. Audit, and force the intermediate rounding where it matters.
+  - **A canonical result encoding** — a documented byte form of a value, so a host can hash, sign or cache a
+    result. `json.encode` with sorted keys is most of it; number rendering and the non-JSON types need stating.
+  - **Record and replay of world reads** — the "inject a deterministic clock" entry (under random ideas)
+    generalised: record every world-module answer of a run, replay it later to reproduce a past decision. A
+    recording holds whatever the script read, so its retention and privacy are the host's to govern — say so
+    in the docs when it exists.
+  - **Deterministic diagnostics** — error text is output too: hints and "did you mean" candidates in a fixed
+    order.
+
+## Last in line: a Go back end, a JIT
+
+  Recorded 2026-12-03 as ideas, both ranked after everything above.
+
+  - **LOW PRIORITY: a Kavun → Go transpiler (Kavun → Go → binary).** Emit Go source that calls the `core`
+    runtime for values and members, then `go build`: a standalone executable, or a Go package a host compiles
+    in at build time (rules as a reviewable, diffable artifact; no compiler running in production). It is a
+    second implementation of control flow, operators, calls, `defer` / `recover`, error traces, abort polling,
+    budgets and the module grant — members and natives are shared through `core` — so the cost is agreement:
+    every harness script would run through both back ends (a switch like `KAVUN_TEST_OPT`). Values stay
+    dynamically typed, so the gain is where dispatch dominates, not in members or decimal arithmetic. Needs
+    the Go toolchain on the build machine. Noted beside it, not requested: a prebuilt runner with the bytecode
+    attached gives "one executable" with no new compiler; Go's `plugin` package is believed unfit (cgo, few
+    platforms, exact toolchain match) — signed bytecode is the loadable form that exists.
+  - **LAST: a JIT.** Go has no supported way to generate and run machine code: executable memory through
+    system calls, assembly trampolines per architecture, generated code outside the garbage collector's and
+    the stack's bookkeeping (believed feasible without cgo — wazero does it for amd64 / arm64 — but a large,
+    specialised codebase), platform limits on writable-then-executable memory, and hardened environments that
+    forbid it outright. It speeds up tight integer loops and recursion, which are not the target workloads:
+    in rules, queries and decimal work the time goes to members, allocation and decimal arithmetic. Precondition
+    before any design: profile evidence that instruction dispatch dominates a real workload. The nearer path
+    stays in pure Go — specialised / fused instructions, caching of member lookups, the entries under
+    Optimizations.
 
 ## random ideas
 
