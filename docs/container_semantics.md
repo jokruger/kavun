@@ -283,29 +283,27 @@ rendering and encoding all share that one order — so a round-trip through the 
 `d.array().dict() == d` holds on every run. A map still has no *positions*: the order is how it is visited,
 not an index (`dict` has no `first`/`slice`/`sort`).
 
-**The trap:** on the add side, `append`, `prepend`, `splice`, and `+` read an `array` operand as a *run* and
-spread its elements. Building a list of rows with `append(row)` silently flattens:
+**Elements and sequences.** On the add side the verb says what an argument is: `push`, `push_first`, `insert`
+and `splice`'s items add each argument as **one element**, whatever its type — an array included — while
+`concat`, `concat_first` and `+` join **sequences**, so every argument must be an array and its elements are
+joined. Building a list of rows is `push`; `concat` would join the rows' cells:
 
 ```go
-// WRONG — append spreads an array operand
 rows := []
-rows = rows.append([10, 20])
-rows = rows.append([30, 40])
-rows                     // [10, 20, 30, 40] — four numbers, no rows
+rows.push_in_place([10, 20])
+rows.push_in_place([30, 40])
+rows                         // [[10, 20], [30, 40]]
 
-// RIGHT — push adds each argument as one element, whatever its type
-rows2 := []
-rows2.push_in_place([10, 20])
-rows2.push_in_place([30, 40])
-rows2                    // [[10, 20], [30, 40]]
+[].concat([10, 20], [30, 40])   // [10, 20, 30, 40] — the cells, joined
 ```
 
-`insert` is the element-inserting sibling — it never spreads — and wrapping is the general escape hatch:
+No member unpacks an array it is given as an element; the caller spreads one at the call:
 
 ```go
-[9].insert(1, [1, 2])        // [9, [1, 2]]
-[9, 8].splice(1, 0, [1, 2])  // [9, 1, 2, 8] — splice's inserts spread, like append
-[] + [[1, 2]]                // [[1, 2]] — wrap one level to add an array as an element
+[9].insert(1, [1, 2])           // [9, [1, 2]]
+[9, 8].splice(1, 0, [1, 2])     // [9, [1, 2], 8] — one item
+[9, 8].splice(1, 0, [1, 2]...)  // [9, 1, 2, 8] — spread at the call
+[] + [[1, 2]]                   // [[1, 2]] — + joins arrays: wrap one level to add an array as an element
 ```
 
 ## Equality

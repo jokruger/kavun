@@ -158,7 +158,7 @@ little-endian:
   (an opcode, a member id, a builtin-function slot, a type id, a static pool kind); a *major* bump is a change of
   meaning (an operand layout, a moved or reused id or slot, a `Bytecode`/`core.Static`/`core.CompiledFunction`
   field — its `core.FunctionProto` and `core.FuncInfo` included — the envelope or gob format). A behaviour fix bumps nothing.
-  This engine's core version is 3.0.
+  This engine's core version is 4.0.
 - **host version** — `core.SetHostVersion`, the embedder's, by the same two rules for its own types, modules and
   grant policy. `0.0` means unset, which is legal only while no embedder type or module is registered.
 

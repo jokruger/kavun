@@ -41,28 +41,66 @@ default is given, which it then answers — `[].first(0)` → `0`. A read of a m
 
 ## Operators
 
-One rule governs everything here: `undefined` **propagates through operators and raises on the action plane**.
-Arithmetic, concatenation, ordering and slicing flow through and answer `undefined`. *Actions* — calling,
-membership, iteration, member calls — raise: absence performs nothing (`undefined.zz()` raises `invalid_method`;
-only its own members below answer). And `undefined` **has no parts**: an index or a selector on it reads a part
-that is not there, so it raises like any other missing part — and a soft read answers `undefined`.
+One rule governs everything here: `undefined` **answers questions about itself; any operator that needs its
+value raises** — an operation produces a valid value or raises, and absence is no exception. The test is "do we
+know the answer without knowing the value?":
 
-On the data plane, arithmetic, concatenation, and ordering answer `undefined` rather than raising — with
-equality as the one exception that answers a real `bool`:
+| operator | with `undefined` |
+| --- | --- |
+| `==` / `!=` | answers: `undefined` equals itself and nothing else |
+| `u in xs`, `u not in xs` | answer on an array: `undefined` is an element like any other, compared with `==`; a string, runes, bytes, a dict and a range raise `invalid_argument_type`, as for any argument of the wrong type |
+| `!u`, `u ? a : b`, `if u`, `u && x`, `u \|\| x`, `is_true(u)` | answer: `undefined` is falsy |
+| `x ?= y` | assigns `y` when `x` is `undefined` |
+| `+` `-` `*` `/` `%`, `&` `\|` `^` `&^` `<<` `>>`, `<` `>` `<=` `>=` | raise `invalid_binary_operator`, with `undefined` on either side or both |
+| `-u`, `^u` | raise `invalid_unary_operator` |
+| `+u` | answers `undefined`: unary `+` answers its operand unchanged, on every type |
+| `x += y`, `x -= y`, …, `x++`, `x--` | raise as their operator does; the target keeps its value |
+| `xs in u`, `u[k]`, `u.name`, `u[i:j]`, `u()`, `for x in u` | raise: absence has no elements, no parts, nothing to call |
 
 ```go
-undefined + 1              // => undefined
-undefined + "a"            // => undefined
-undefined - 1              // => undefined
-undefined < 1              // => undefined — ordering has no answer against absence
-undefined == undefined     // => true — the exception: equality is answerable
+undefined == undefined     // => true
 undefined != undefined     // => false
 undefined == 0             // => false — absence equals nothing but itself
-undefined && true          // => undefined
-undefined || 5             // => 5 — the usual "fallback" spelling
+undefined in [1, undefined] // => true — undefined is the element looked for
+undefined in "abc"         // Error: invalid_argument_type
+undefined in dict({a: 1})  // Error: invalid_argument_type
+undefined in (1..3)        // Error: invalid_argument_type
++undefined                 // => undefined
+undefined && true          // => undefined — && and || answer one of their operands, as always
+undefined || 5             // => 5
+undefined + 1              // Error: invalid_binary_operator: undefined + int: undefined has no value — test for it with == / !=, or supply a default
+"a" + undefined            // Error: invalid_binary_operator: string + undefined
+undefined < 1              // Error: invalid_binary_operator: undefined < int
+-undefined                 // Error: invalid_unary_operator: - undefined
 ```
 
-The action plane refuses instead of flowing:
+Everything built on an operator follows it: `sum` and `avg` add, `min`, `max`, `sort`, `rsort`, `sort_by`,
+`rsort_by`, `min_by` and `max_by` compare with `<` / `>`, so an `undefined` element (or key) they meet raises
+(see [array](array.md)). On a one-element receiver they run no operator and answer that element:
+`[undefined].min()` and `[undefined].sum()` are `undefined`, while `[undefined, 1].min()` and
+`[undefined].avg()` (which divides) raise. An f-string formats its parts, so `f"{u}"` renders `undefined`.
+
+```go
+[undefined].sum()          // => undefined
+[undefined].min()          // => undefined
+[undefined, 1].min()       // Error: invalid_binary_operator
+[undefined].avg()          // Error: invalid_binary_operator
+```
+
+The ways out state what absence means: test for it, or replace it with a default.
+
+```go
+r := {name: "Ann"}
+r.?age != undefined && r.?age >= 18   // => false — && stops before the comparison
+dict({name: "Ann"}).get("age", 0) + 1   // => 1 — the member's trailing default
+age := r.?age
+age ?= 0
+age + 1                               // => 1
+r.?age.int(0) + 1                     // => 1 — the conversion member's default
+[3, undefined, 4].remove(undefined).sum()   // => 7
+```
+
+The action plane raises too:
 
 ```go
 1 in undefined          // Error: invalid_binary_operator — membership in an
@@ -96,12 +134,12 @@ And since nothing is there to mutate, `is_immutable(undefined)` answers `true`.
 `undefined` converts to nothing on its own: `int(undefined)` raises (`cannot convert undefined to int: value
 is missing`). But `undefined` carries **every conversion member** — `bool`, `byte`, `rune`, `int`, `float`,
 `decimal`, `time`, `date`, `string`, `runes`, `bytes`, `array`, `dict`, `record` — with a **mandatory default**, and
-the member answers the default. This is the terminal step of a propagated chain — materialize the absence with
-a fallback — and it replaces the test-for-undefined dance:
+the member answers the default. It materializes the absence with a fallback, and it replaces the
+test-for-undefined dance:
 
 ```go
 [1, 2].index(9).int(-1)     // => -1 — instead of: i := [1, 2].index(9); if i == undefined { ... }
-(undefined + 1).string("-") // => "-"
+{a: 1}.?b.string("-")       // => "-"
 [1, 2].index(2).int(-1)     // => 1 — on a present value the member is the ordinary conversion
 ```
 

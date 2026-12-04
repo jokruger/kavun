@@ -1,8 +1,6 @@
 package core
 
 import (
-	"sort"
-
 	"github.com/jokruger/kavun/core/member"
 	"github.com/jokruger/kavun/errs"
 )
@@ -221,62 +219,138 @@ func dictRange(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return ConvMember(id.String(), dictTypeName, args, true, r)
 }
 
-// Report whether some key matches a key, a member of a set of keys or a predicate.
+// Report whether some key matches a key or a member of a set of keys.
 //
-// All of the search members match **keys** — the value axis is `d.values()`'s job. They share three readings: a
-// single value (converted to a key the way the index operator converts), a variadic set of them ("∈ the set"), or a
-// predicate (it gets the key, or `(key, value)` when it does not accept one argument — [callbacks](#callbacks)). No
-// argument raises; mixing a function into a set raises:
+// The value forms of the search members match **keys** — the value axis is `d.values()`'s job, or a test form's
+// (`contains_if`, `count_if`, `keep_if`, …: the test gets the key, or `(key, value)` when it does not accept one
+// argument — [callbacks](#callbacks)). They share two readings: a single value (converted to a key the way the index
+// operator converts) and a variadic set of them ("∈ the set"). No argument raises; a function raises, naming the test
+// form; an `array` raises — a member never unpacks a collection, the caller spreads it:
 //
 // ```go
 // d = dict({a: 1, b: 2})
 // d.contains("a")                              // => true
 // d.contains(1)                                // => false — the key "1" is absent (never matches values)
 // d.contains("x", "a")                         // => true — any of the set
-// d.contains(func(k) { return k.len() > 1 })   // => false
+// d.contains(["x", "a"]...)                    // => true — the caller spreads
+// d.contains(["x", "a"])                       // Error: invalid_argument_type — spread it: d.contains(xs...)
 // d.contains()                                 // Error: wrong_num_arguments
 // d.contains(dict({a: 1}))                     // Error: not_implemented — the submap reading is reserved
+// dict().contains(func(k) { return true })     // Error: invalid_argument_type — the test form is contains_if
 // ```
 //
 //kavun:member contains pure (x, ...more) -> bool
-func dictContains(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
-	m, err := dictReadMatchArgs(vm, "contains", args)
+func dictContains(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+	keys, err := dictReadMatchArgs("contains", "contains_if or any", args)
 	if err != nil {
 		return Undefined, err
 	}
 	o := (*Dict)(v.Ptr)
-	for _, k := range o.sortedKeys() {
-		hit, err := m.matches(k, o.Elements[k])
-		if err != nil {
-			return Undefined, err
-		}
-		if hit {
+	for k := range keys {
+		if _, hit := o.Elements[k]; hit {
 			return True, nil
 		}
 	}
 	return False, nil
 }
 
-// Count the keys that match a key, a set of keys or a predicate.
+// Report whether some entry passes the test; the same operation as [`any`](#any).
 //
-// A function argument gets the key, or `(key, value)` when it does not accept one argument ([callbacks](#callbacks)).
+// ```go
+// dict({a: 1, bb: 2}).contains_if(func(k) { return k.len() > 1 })   // => true
+// ```
+//
+//kavun:member contains_if pure (pred) -> bool
+func dictContainsIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	_, hit, err := dictFirstIf(vm, id.String(), v, args)
+	if err != nil {
+		return Undefined, err
+	}
+	return BoolValue(hit), nil
+}
+
+// Report whether every key is one of the arguments; `true` on an empty dict.
+//
+// A function raises: [`contains_only_if`](#contains_only_if) ≡ [`all`](#all) takes it.
+//
+// ```go
+// dict({a: 1, b: 2}).contains_only("a", "b", "c")   // => true
+// dict({a: 1, b: 2}).contains_only("a")             // => false
+// dict().contains_only("a")                         // => true
+// ```
+//
+//kavun:member contains_only pure (x, ...more) -> bool
+func dictContainsOnly(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+	keys, err := dictReadMatchArgs("contains_only", "contains_only_if or all", args)
+	if err != nil {
+		return Undefined, err
+	}
+	for k := range (*Dict)(v.Ptr).Elements {
+		if _, hit := keys[k]; !hit {
+			return False, nil
+		}
+	}
+	return True, nil
+}
+
+// Report whether every entry passes the test; the same operation as [`all`](#all).
+//
+// ```go
+// dict({a: 1, b: 2}).contains_only_if(func(k, v) { return v > 0 })   // => true
+// ```
+//
+//kavun:member contains_only_if pure (pred) -> bool
+func dictContainsOnlyIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	hit, err := dictEveryIf(vm, id.String(), v, args)
+	if err != nil {
+		return Undefined, err
+	}
+	return BoolValue(hit), nil
+}
+
+// Count the keys that match a key or a set of keys.
+//
+// A function raises: the test form is [`count_if`](#count_if).
 //
 // ```go
 // d = dict({a: 1, b: 2})
 // d.count("a", "b", "z")                       // => 2
-// d.count(func(k, v) { return v > 1 })         // => 1
 // ```
 //
 //kavun:member count pure (x, ...more) -> int
-func dictCount(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
-	m, err := dictReadMatchArgs(vm, "count", args)
+func dictCount(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+	keys, err := dictReadMatchArgs("count", "count_if", args)
+	if err != nil {
+		return Undefined, err
+	}
+	o := (*Dict)(v.Ptr)
+	n := int64(0)
+	for k := range keys {
+		if _, hit := o.Elements[k]; hit {
+			n++
+		}
+	}
+	return IntValue(n), nil
+}
+
+// Count the entries that pass the test.
+//
+// The test gets the key, or `(key, value)` when it does not accept one argument ([callbacks](#callbacks)).
+//
+// ```go
+// dict({a: 1, b: 2}).count_if(func(k, v) { return v > 1 })   // => 1
+// ```
+//
+//kavun:member count_if pure (pred) -> int
+func dictCountIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	cb, err := readElemCallback(vm, id.String(), args)
 	if err != nil {
 		return Undefined, err
 	}
 	o := (*Dict)(v.Ptr)
 	n := int64(0)
 	for _, k := range o.sortedKeys() {
-		hit, err := m.matches(k, o.Elements[k])
+		hit, err := cb.TestEntry(NewStringValue(k), o.Elements[k])
 		if err != nil {
 			return Undefined, err
 		}
@@ -287,13 +361,11 @@ func dictCount(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	return IntValue(n), nil
 }
 
-// Keep only the entries whose key is in the key set, or which match a predicate; see [`remove`](#remove).
-//
-// A function argument gets the key, or `(key, value)` when it does not accept one argument ([callbacks](#callbacks)).
+// Keep only the entries whose key is in the key set; see [`remove`](#remove).
 //
 //kavun:member keep pure (x, ...more) -> dict
-func dictKeep(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
-	out, err := dictKept(vm, "keep", v, args)
+func dictKeep(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+	out, err := dictFiltered("keep", "keep_if", v, args, true)
 	if err != nil {
 		return Undefined, err
 	}
@@ -303,12 +375,12 @@ func dictKeep(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 // In-place twin of `keep`.
 //
 //kavun:member keep_in_place impure (x, ...more) -> dict
-func dictKeepInPlace(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
+func dictKeepInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "keep_in_place"
 	if v.Immutable {
 		return Undefined, errs.NewNotMutableError(name, v.TypeName())
 	}
-	out, err := dictKept(vm, name, v, args)
+	out, err := dictFiltered(name, "keep_if_in_place", v, args, true)
 	if err != nil {
 		return Undefined, err
 	}
@@ -316,34 +388,28 @@ func dictKeepInPlace(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	return v, nil
 }
 
-// Remove the entries whose key is in the key set, or which match a predicate.
+// Remove the entries whose key is in the key set.
 //
-// Both act on whole entries and take either a **key set** (variadic strings — or values convertible to keys) or a
-// **predicate**, and the names say which way each one goes: `remove` drops the matching entries, `keep` answers
-// exactly them. A missing key is a silent no-op. A predicate gets the key, or `(key, value)` when it does not accept
-// one argument ([callbacks](#callbacks)). Neither has a no-argument form — a map's keys are identities, never filler, so there is no
-// blank set to read against:
+// Both act on whole entries and take a **key set** (variadic strings — or values convertible to keys), and the
+// names say which way each one goes: `remove` drops the matching entries, `keep` answers exactly them. A missing key
+// is a silent no-op. A function raises: the test forms are [`remove_if`](#remove_if) and [`keep_if`](#keep_if).
+// The key set is required:
 //
 // ```go
 // dict({a: 1, b: 2}).remove("a")                   // => dict({"b": 2})
 // dict({a: 1, b: 2, c: 3}).remove("a", "c")        // => dict({"b": 2})
 // dict({a: 1}).remove("zz")                        // => dict({"a": 1}) — absent, no-op
-// dict({aa: 1, b: 2}).remove(func(k) { return k.len() > 1 })     // => dict({"b": 2})
-// dict({a: 1, b: 2}).remove(func(k, v) { return v > 1 })         // => dict({"a": 1})
-//
 // dict({a: 1, b: 2, c: 3}).keep("a", "c")        // => dict({"a": 1, "c": 3})
-// dict({a: 1, b: 2}).keep(func(k, v) { return v > 1 })         // => dict({"b": 2})
 //
-// dict({a: 1}).keep()      // Error: wrong_num_arguments — a map has no blank reading
+// dict({a: 1}).keep()      // Error: wrong_num_arguments
 // dict({a: 1}).remove()      // Error: wrong_num_arguments
 // ```
 //
-// A match set is homogeneous: mixing a function with keys in one call raises. The `_in_place` twins mutate the
-// receiver and return it; on a frozen dict they raise `not_mutable`.
+// The `_in_place` twins mutate the receiver and return it; on a frozen dict they raise `not_mutable`.
 //
 //kavun:member remove pure (x, ...more) -> dict
-func dictRemove(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
-	out, err := dictRemaining(vm, "remove", v, args)
+func dictRemove(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+	out, err := dictFiltered("remove", "remove_if", v, args, false)
 	if err != nil {
 		return Undefined, err
 	}
@@ -353,12 +419,12 @@ func dictRemove(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 // In-place twin of `remove`.
 //
 //kavun:member remove_in_place impure (x, ...more) -> dict
-func dictRemoveInPlace(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
+func dictRemoveInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "remove_in_place"
 	if v.Immutable {
 		return Undefined, errs.NewNotMutableError(name, v.TypeName())
 	}
-	out, err := dictRemaining(vm, name, v, args)
+	out, err := dictFiltered(name, "remove_if_in_place", v, args, false)
 	if err != nil {
 		return Undefined, err
 	}
@@ -366,57 +432,115 @@ func dictRemoveInPlace(vm VM, v Value, _ member.ID, args []Value) (Value, error)
 	return v, nil
 }
 
-// Report whether some entry matches a key, a set of keys or a predicate.
+// Keep only the entries that pass the test; see [`remove_if`](#remove_if).
 //
-// A function argument gets the key, or `(key, value)` when it does not accept one argument ([callbacks](#callbacks)).
+// ```go
+// dict({a: 1, b: 2}).keep_if(func(k, v) { return v > 1 })         // => dict({"b": 2})
+// ```
+//
+//kavun:member keep_if pure (pred) -> dict
+func dictKeepIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	out, err := dictFilteredIf(vm, id.String(), v, args, true)
+	if err != nil {
+		return Undefined, err
+	}
+	return NewDictValue(out, false), nil
+}
+
+// In-place twin of `keep_if`.
+//
+//kavun:member keep_if_in_place impure (pred) -> dict
+func dictKeepIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	name := id.String()
+	if v.Immutable {
+		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+	}
+	out, err := dictFilteredIf(vm, name, v, args, true)
+	if err != nil {
+		return Undefined, err
+	}
+	(*Dict)(v.Ptr).Set(out)
+	return v, nil
+}
+
+// Remove the entries that pass the test.
+//
+// The test gets the key, or `(key, value)` when it does not accept one argument ([callbacks](#callbacks)).
+//
+// ```go
+// dict({aa: 1, b: 2}).remove_if(func(k) { return k.len() > 1 })     // => dict({"b": 2})
+// dict({a: 1, b: 2}).remove_if(func(k, v) { return v > 1 })         // => dict({"a": 1})
+// dict({a: 1}).remove_if("a")                                       // Error: invalid_argument_type — a test is a function
+// ```
+//
+//kavun:member remove_if pure (pred) -> dict
+func dictRemoveIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	out, err := dictFilteredIf(vm, id.String(), v, args, false)
+	if err != nil {
+		return Undefined, err
+	}
+	return NewDictValue(out, false), nil
+}
+
+// In-place twin of `remove_if`.
+//
+//kavun:member remove_if_in_place impure (pred) -> dict
+func dictRemoveIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	name := id.String()
+	if v.Immutable {
+		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+	}
+	out, err := dictFilteredIf(vm, name, v, args, false)
+	if err != nil {
+		return Undefined, err
+	}
+	(*Dict)(v.Ptr).Set(out)
+	return v, nil
+}
+
+// Report whether some entry passes the test; `false` on an empty dict.
+//
+// The test gets the key, or `(key, value)` when it does not accept one argument ([callbacks](#callbacks)); keys
+// are visited in sorted order. `any`, [`all`](#all) and [`none`](#none) take exactly one test; the value questions
+// are [`contains`](#contains) and [`contains_only`](#contains_only).
 //
 // ```go
 // d = dict({a: 1, b: 2})
-// d.any("a")                                   // => true
+// d.any(func(k) { return k == "a" })           // => true
 // d.all(func(k, v) { return v > 0 })           // => true
+// d.none(func(k, v) { return v > 5 })          // => true
+// d.any("a")                                   // Error: invalid_argument_type — the value form is contains
 // ```
 //
-//kavun:member any pure (x, ...more) -> bool
-func dictAny(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
-	m, err := dictReadMatchArgs(vm, "any", args)
+//kavun:member any pure (pred) -> bool
+func dictAny(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	_, hit, err := dictFirstIf(vm, id.String(), v, args)
 	if err != nil {
 		return Undefined, err
 	}
-	o := (*Dict)(v.Ptr)
-	for _, k := range o.sortedKeys() {
-		hit, err := m.matches(k, o.Elements[k])
-		if err != nil {
-			return Undefined, err
-		}
-		if hit {
-			return True, nil
-		}
-	}
-	return False, nil
+	return BoolValue(hit), nil
 }
 
-// Report whether every entry matches a key, a set of keys or a predicate; see [`any`](#any).
+// Report whether every entry passes the test; `true` on an empty dict; see [`any`](#any).
 //
-// A function argument gets the key, or `(key, value)` when it does not accept one argument ([callbacks](#callbacks)).
-//
-//kavun:member all pure (x, ...more) -> bool
-func dictAll(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
-	// True on an empty dict.
-	m, err := dictReadMatchArgs(vm, "all", args)
+//kavun:member all pure (pred) -> bool
+func dictAll(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	hit, err := dictEveryIf(vm, id.String(), v, args)
 	if err != nil {
 		return Undefined, err
 	}
-	o := (*Dict)(v.Ptr)
-	for _, k := range o.sortedKeys() {
-		hit, err := m.matches(k, o.Elements[k])
-		if err != nil {
-			return Undefined, err
-		}
-		if !hit {
-			return False, nil
-		}
+	return BoolValue(hit), nil
+}
+
+// Report whether no entry passes the test; `true` on an empty dict; see [`any`](#any).
+//
+//kavun:member none pure (pred) -> bool
+func dictNone(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	_, hit, err := dictFirstIf(vm, id.String(), v, args)
+	if err != nil {
+		return Undefined, err
 	}
-	return True, nil
+	return BoolValue(!hit), nil
 }
 
 // Answer a new dict with the same keys, each value replaced by the callback's result.
@@ -588,7 +712,7 @@ func dictValues(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // d.for_each(func(k, v) {})         // visits every entry, keys ascending; answers d itself
 //
 // o = []
-// dict({zebra: 1, apple: 2}).for_each(func(k) { o.append_in_place(k) })
+// dict({zebra: 1, apple: 2}).for_each(func(k) { o.push_in_place(k) })
 // o                                  // => ["apple", "zebra"]
 // ```
 //
@@ -608,73 +732,35 @@ func dictForEach(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	return v, nil
 }
 
-// Answer the first key, in sorted order, that matches a key or a predicate, or `undefined` (the default when given)
-// on a miss.
+// Answer the first key, in sorted order, whose entry passes the test, or `undefined` (the default when given) on a
+// miss.
 //
-// A function argument gets the key, or `(key, value)` when it does not accept one argument ([callbacks](#callbacks)).
-//
-// `index(x[, default])` answers a **key** — the map's locator is its element, not a position. It visits keys in
-// sorted order, so a predicate's answer is deterministic; a miss answers `undefined`, or the trailing default:
+// The test gets the key, or `(key, value)` when it does not accept one argument ([callbacks](#callbacks)).
+// `index_if` answers a **key** — the map's locator is its element, not a position. It visits keys in sorted order,
+// so its answer is deterministic; a miss answers `undefined`, or the trailing default. There is no value form
+// `index(key)` (it could only answer the key itself: `d.contains(key)` asks the question) and no `index_last_if`.
 //
 // ```go
-// dict({apple: 1, pear: 2}).index(func(k, v) { return v == 2 })   // => "pear"
-// dict({z: 1, b: 1, a: 1}).index(func(k, v) { return v == 1 })    // => "a" — sorted visit
-// dict({a: 1}).index("z")                                         // => undefined
-// dict({a: 1}).index("z", "fallback")                             // => "fallback"
+// dict({apple: 1, pear: 2}).index_if(func(k, v) { return v == 2 })   // => "pear"
+// dict({z: 1, b: 1, a: 1}).index_if(func(k, v) { return v == 1 })    // => "a" — sorted visit
+// dict({a: 1}).index_if(func(k) { return k == "z" })                 // => undefined
+// dict({a: 1}).index_if(func(k) { return k == "z" }, "fallback")     // => "fallback"
+// dict({a: 1}).index("a")                                            // Error: invalid_method — no value form on a dict
 // ```
 //
-// There is no `index_last` — with no defined order, "last" does not exist on a dict.
-//
-//kavun:member index pure (x[, default]) -> string
-func dictIndex(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
+//kavun:member index_if pure (pred[, default]) -> string
+func dictIndexIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	if len(args) > 2 {
 		return Undefined, ErrArgCount
 	}
-	o := (*Dict)(v.Ptr)
-	needle := args[0]
-	dflt := args[1:]
-	miss := func() (Value, error) {
-		if len(dflt) == 1 {
-			return dflt[0], nil
-		}
-		return Undefined, nil
+	k, hit, err := dictFirstIf(vm, id.String(), v, args[:1])
+	if err != nil {
+		return Undefined, err
 	}
-
-	keys := make([]string, 0, len(o.Elements))
-	for k := range o.Elements {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-
-	if needle.IsCallable() {
-		cb, err := newElemCallback(vm, "index", needle)
-		if err != nil {
-			return Undefined, err
-		}
-		for _, k := range keys {
-			res, err := cb.CallEntry(NewStringValue(k), o.Elements[k])
-			if err != nil {
-				return Undefined, err
-			}
-			t, terr := res.IsTrue()
-			if terr != nil {
-				return Undefined, terr
-			}
-			if t {
-				return NewStringValue(k), nil
-			}
-		}
-		return miss()
-	}
-
-	k, ok := needle.AsString()
-	if !ok {
-		return Undefined, errs.NewInvalidArgumentTypeError("index", "first", "a key or a predicate", needle.TypeName())
-	}
-	if _, exists := o.Elements[k]; exists {
+	if hit {
 		return NewStringValue(k), nil
 	}
-	return miss()
+	return locatorAnswer(-1, args[1:])
 }
 
 // Read one value, or several, as the index reads them — with a default at a miss instead of raising.

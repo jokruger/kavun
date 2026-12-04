@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 	"time"
@@ -328,296 +329,364 @@ func stringUpper(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return NewStringValue(text.EncodeText(text.MapRunesCase(text.DecodeText(*o), unicode.ToUpper))), nil
 }
 
-// Report whether an element, a run, a member of a set or a predicate match occurs; with no argument, whether any
-// element is significant.
+// Report whether an element, a run or a member of a set occurs.
 //
-// A function argument gets the element, or `(index, element)` when it does not accept one argument
-// ([callbacks](#callbacks)).
-//
-// It takes all five readings: element, run, variadic set, predicate, and no-argument (any element outside the blank
-// set).
-//
-// No-argument `contains()` ≡ `any()` asks "any significant content?" — `"   ".contains()` is `false`. The
-// contiguous-run query belongs to `contains`: `any`/`all` take no run.
+// It takes three readings: element, run and variadic set; the argument is required. A member never unpacks a
+// collection: an `array` argument raises, and a set held in an array is spread at the call. A function is a test,
+// not a value: it raises, and [`contains_if`](#contains_if) ≡ [`any`](#any) takes it.
 //
 // ```go
 // "banana".contains("nan")     // => true
+// "banana".contains("x", "nan")   // => true — any of the set
+// xs := ["x", "nan"]
+// "banana".contains(xs...)     // => true — the caller spreads
+// "banana".contains(xs)        // Error: invalid_argument_type — to pass several, spread it: s.contains(xs...)
+// " a ".any(func(c) { return !c.is_space() })   // => true — the test form
+// "ab".contains()              // Error: wrong_num_arguments
+// "".contains(func(c) { return c == 'a' })   // Error: invalid_argument_type — the test form is contains_if
 // ```
 //
-//kavun:member contains pure (...x) -> bool
-func stringContains(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
+//kavun:member contains pure (x, ...more) -> bool
+func stringContains(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	// The empty run is contained everywhere, the same answer `in` gives.
-	m, err := stringReadMatchArgs(vm, "contains", args)
+	m, err := stringReadMatchArgs("contains", "contains_if or any", args)
 	if err != nil {
 		return Undefined, err
 	}
 	s := *(*string)(v.Ptr)
 
-	if m.runs != nil {
-		for _, p := range m.runs {
-			if len(p) == 0 {
-				return True, nil
-			}
-		}
-		if len(m.runs) == 1 {
-			return BoolValue(text.FindRun(s, m.runs[0], false) >= 0), nil
-		}
-		for i := 0; i < len(s); {
-			if text.RunAt(s[i:], m.runs) > 0 {
-				return True, nil
-			}
-			_, w := text.TextFirst(s[i:])
-			i += w
-		}
-		return False, nil
-	}
-
-	for off, i := 0, 0; off < len(s); i++ {
-		r, w := text.TextFirst(s[off:])
-		off += w
-		hit, err := m.matches(i, r)
-		if err != nil {
-			return Undefined, err
-		}
-		if hit {
+	for _, p := range m.runs {
+		if len(p) == 0 {
 			return True, nil
 		}
+	}
+	if len(m.runs) == 1 {
+		return BoolValue(text.FindRun(s, m.runs[0], false) >= 0), nil
+	}
+	for i := 0; i < len(s); {
+		if text.RunAt(s[i:], m.runs) > 0 {
+			return True, nil
+		}
+		_, w := text.TextFirst(s[i:])
+		i += w
 	}
 	return False, nil
 }
 
-// Count the matches of an element, a run (non-overlapping occurrences), a set or a predicate; with no argument, the
-// significant elements.
-//
-// A function argument gets the element, or `(index, element)` when it does not accept one argument
-// ([callbacks](#callbacks)).
+// Report whether some symbol passes the test; the same operation as [`any`](#any).
 //
 // ```go
-// "banana".count("na")         // => 2
+// "banana".contains_if(func(c) { return c == 'n' })   // => true
 // ```
 //
-//kavun:member count pure (...x) -> int
-func stringCount(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
-	m, err := stringReadMatchArgs(vm, "count", args)
+//kavun:member contains_if pure (pred) -> bool
+func stringContainsIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	hit, err := runesSomeIf(vm, id.String(), text.DecodeText(*(*string)(v.Ptr)), args)
+	if err != nil {
+		return Undefined, err
+	}
+	return BoolValue(hit), nil
+}
+
+// Report whether every symbol is one of the arguments; `true` on the empty string.
+//
+// Every argument is exactly one symbol — a `rune`, a `byte`, an `int` code point, or a text of one symbol; there is
+// no run reading (a text of several symbols raises: spell the set as separate arguments). A function raises: [`contains_only_if`](#contains_only_if) ≡ [`all`](#all) takes it.
+//
+// ```go
+// "2024".contains_only('0', '2', '4')    // => true
+// "2025".contains_only('0', '2', '4')    // => false
+// "".contains_only('a')                  // => true
+// "2024".contains_only("0123456789")     // Error: invalid_argument_type — one symbol per argument
+// ```
+//
+//kavun:member contains_only pure (x, ...more) -> bool
+func stringContainsOnly(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+	m, err := runesReadMatchArgs("contains_only", "contains_only_if or all", args, true)
 	if err != nil {
 		return Undefined, err
 	}
 	s := *(*string)(v.Ptr)
-
-	n := int64(0)
-	if m.runs != nil {
-		if len(m.runs) == 1 && len(m.runs[0]) > 0 && text.TextIsValid(m.runs[0]) {
-			return IntValue(int64(strings.Count(s, m.runs[0]))), nil
-		}
-		for i := 0; i < len(s); {
-			if k := text.RunAt(s[i:], m.runs); k > 0 {
-				n++
-				i += k
-			} else {
-				_, w := text.TextFirst(s[i:])
-				i += w
-			}
-		}
-		return IntValue(n), nil
-	}
-
-	for off, i := 0, 0; off < len(s); i++ {
+	for off := 0; off < len(s); {
 		r, w := text.TextFirst(s[off:])
 		off += w
-		hit, err := m.matches(i, r)
-		if err != nil {
-			return Undefined, err
-		}
-		if hit {
-			n++
-		}
-	}
-	return IntValue(n), nil
-}
-
-// Keep only the matches of an element, a run, a set or a predicate; with no argument, the significant elements; see
-// [`remove`](#remove).
-//
-// A function argument gets the element, or `(index, element)` when it does not accept one argument
-// ([callbacks](#callbacks)).
-//
-//kavun:member keep pure (...x) -> string
-func stringKeep(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
-	m, err := runesReadMatchArgs(vm, "keep", args, false)
-	if err != nil {
-		return Undefined, err
-	}
-	elems := text.DecodeText(*(*string)(v.Ptr))
-	out := make([]rune, 0, len(elems))
-
-	if m.runs != nil {
-		for i := 0; i < len(elems); {
-			if k := seq.RunLengthAt(elems, i, m.runs); k > 0 {
-				out = append(out, elems[i:i+k]...)
-				i += k
-			} else {
-				i++
-			}
-		}
-		return NewStringValue(text.EncodeText(out)), nil
-	}
-
-	for i, r := range elems {
-		hit, err := m.matches(i, r)
-		if err != nil {
-			return Undefined, err
-		}
-		if hit {
-			out = append(out, r)
-		}
-	}
-	return NewStringValue(text.EncodeText(out)), nil
-}
-
-// Remove every match of an element, a run, a set or a predicate; with no argument, the elements of the [blank
-// set](#the-blank-set).
-//
-// A function argument gets the element, or `(index, element)` when it does not accept one argument
-// ([callbacks](#callbacks)).
-//
-// `remove` and [`keep`](#keep) are duals over the same readings, and the names say which way each one goes.
-//
-// `keep(x)` answers the matching symbols, `remove(x)` answers the rest — the direction is in the name; both take
-// the full menu and act on every occurrence. With no argument each reads against the blank set the way its own
-// verb implies — `keep()` keeps the significant symbols, `remove()` removes the blank ones — so the two land on
-// the same answer by two different routes:
-//
-// ```go
-// "a1b2".keep(func(c) { return c >= '0' && c <= '9' })   // => "12"
-// "banana".remove("na")        // => "ba"
-// " a b ".keep()             // => "ab"
-// " a b ".remove()             // => "ab" — removes the blanks — same answer, the other action
-// ```
-//
-//kavun:member remove pure (...x) -> string
-func stringRemove(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
-	m, err := runesReadMatchArgs(vm, "remove", args, false)
-	if err != nil {
-		return Undefined, err
-	}
-	elems := text.DecodeText(*(*string)(v.Ptr))
-	out := make([]rune, 0, len(elems))
-
-	if m.significant {
-		for _, r := range elems {
-			if !text.IsBlankRune(r) {
-				out = append(out, r)
-			}
-		}
-		return NewStringValue(text.EncodeText(out)), nil
-	}
-
-	if m.runs != nil {
-		for i := 0; i < len(elems); {
-			if k := seq.RunLengthAt(elems, i, m.runs); k > 0 {
-				i += k
-			} else {
-				out = append(out, elems[i])
-				i++
-			}
-		}
-		return NewStringValue(text.EncodeText(out)), nil
-	}
-
-	for i, r := range elems {
-		hit, err := m.matches(i, r)
-		if err != nil {
-			return Undefined, err
-		}
-		if !hit {
-			out = append(out, r)
-		}
-	}
-	return NewStringValue(text.EncodeText(out)), nil
-}
-
-// Report whether some element matches a value, a set or a predicate; with no argument, whether any element is
-// significant.
-//
-// A function argument gets the element, or `(index, element)` when it does not accept one argument
-// ([callbacks](#callbacks)).
-//
-// `any`/`all` take a value, a function, or nothing — the contiguous-run query belongs to `contains`:
-//
-// ```go
-// "abc".all(func(c) { return c >= 'a' })    // => true
-// "abc".any("ab")              // Error: invalid_argument_type: "all/any of a run" has no reading — use contains
-// ```
-//
-//kavun:member any pure (...x) -> bool
-func stringAny(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
-	m, err := runesReadMatchArgs(vm, "any", args, true)
-	if err != nil {
-		return Undefined, err
-	}
-	for i, r := range text.DecodeText(*(*string)(v.Ptr)) {
-		hit, err := m.matches(i, r)
-		if err != nil {
-			return Undefined, err
-		}
-		if hit {
-			return True, nil
-		}
-	}
-	return False, nil
-}
-
-// Report whether every element matches a value, a set or a predicate; with no argument, whether every element is
-// significant; see [`any`](#any).
-//
-// A function argument gets the element, or `(index, element)` when it does not accept one argument
-// ([callbacks](#callbacks)).
-//
-//kavun:member all pure (...x) -> bool
-func stringAll(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
-	// True on the empty string.
-	m, err := runesReadMatchArgs(vm, "all", args, true)
-	if err != nil {
-		return Undefined, err
-	}
-	for i, r := range text.DecodeText(*(*string)(v.Ptr)) {
-		hit, err := m.matches(i, r)
-		if err != nil {
-			return Undefined, err
-		}
-		if !hit {
+		if !m.matches(r) {
 			return False, nil
 		}
 	}
 	return True, nil
 }
 
-// Add the arguments at the back as whole operands: text spreads as a run, a symbol is one element.
-//
-// `x.append(a, b)` ≡ `x + a + b`.
-//
-// Whole operands in order, mixing runs and elements freely: `x.append("ab", 'c')` ≡ `x + "ab" + 'c'`.
+// Report whether every symbol passes the test; the same operation as [`all`](#all).
 //
 // ```go
-// "x".append("ab", 'c', 98)    // => "xabcb" — 98 is 'b'
-// "ab".append(bytes("cd"))     // => "abcd"
-// "c".prepend("a", 'b')        // => "abc" — arguments in order, at the front
+// "abc".contains_only_if(func(c) { return c >= 'a' })   // => true
 // ```
 //
-//kavun:member append pure (...xs) -> string
-func stringAppend(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	items, err := stringAddItems("append", args)
+//kavun:member contains_only_if pure (pred) -> bool
+func stringContainsOnlyIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	hit, err := runesEveryIf(vm, id.String(), text.DecodeText(*(*string)(v.Ptr)), args)
+	if err != nil {
+		return Undefined, err
+	}
+	return BoolValue(hit), nil
+}
+
+// Count the matches of an element, a run (non-overlapping occurrences) or a set.
+//
+// The argument is required — the length is [`len`](#len). A function raises: the test form is
+// [`count_if`](#count_if).
+//
+// ```go
+// "banana".count("na")         // => 2
+// " a b ".count_if(func(c) { return !c.is_space() })   // => 2 — the test form
+// "ab".count()                 // Error: wrong_num_arguments
+// ```
+//
+//kavun:member count pure (x, ...more) -> int
+func stringCount(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+	m, err := stringReadMatchArgs("count", "count_if", args)
+	if err != nil {
+		return Undefined, err
+	}
+	s := *(*string)(v.Ptr)
+
+	n := int64(0)
+	if len(m.runs) == 1 && len(m.runs[0]) > 0 && text.TextIsValid(m.runs[0]) {
+		return IntValue(int64(strings.Count(s, m.runs[0]))), nil
+	}
+	for i := 0; i < len(s); {
+		if k := text.RunAt(s[i:], m.runs); k > 0 {
+			n++
+			i += k
+		} else {
+			_, w := text.TextFirst(s[i:])
+			i += w
+		}
+	}
+	return IntValue(n), nil
+}
+
+// Count the symbols that pass the test.
+//
+// The test gets the symbol, or `(index, symbol)` when it does not accept one argument ([callbacks](#callbacks)).
+//
+// ```go
+// "banana".count_if(func(c) { return c != 'a' })   // => 3
+// ```
+//
+//kavun:member count_if pure (pred) -> int
+func stringCountIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return stringCountPassing(vm, id.String(), v, args)
+}
+
+// Keep only the matches of an element, a run or a set; see [`remove`](#remove).
+//
+// A function raises: the test form is [`keep_if`](#keep_if).
+//
+//kavun:member keep pure (x, ...more) -> string
+func stringKeep(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+	m, err := runesReadMatchArgs("keep", "keep_if", args, false)
+	if err != nil {
+		return Undefined, err
+	}
+	elems := text.DecodeText(*(*string)(v.Ptr))
+	out := make([]rune, 0, len(elems))
+
+	for i := 0; i < len(elems); {
+		if k := seq.RunLengthAt(elems, i, m.runs); k > 0 {
+			out = append(out, elems[i:i+k]...)
+			i += k
+		} else {
+			i++
+		}
+	}
+	return NewStringValue(text.EncodeText(out)), nil
+}
+
+// Remove every match of an element, a run or a set.
+//
+// `remove` and [`keep`](#keep) are duals over the same readings, and the names say which way each one goes.
+//
+// `keep(x)` answers the matching symbols, `remove(x)` answers the rest — the direction is in the name; both act on
+// every occurrence. The argument is required. A function raises: the test form is [`remove_if`](#remove_if).
+//
+// ```go
+// "banana".remove("na")        // => "ba"
+// "banana".keep('a', 'n')      // => "anana"
+// " a b ".remove_if(func(c) { return c.is_space() })   // => "ab" — the test form
+// " a b ".remove()             // Error: wrong_num_arguments
+// ```
+//
+//kavun:member remove pure (x, ...more) -> string
+func stringRemove(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+	m, err := runesReadMatchArgs("remove", "remove_if", args, false)
+	if err != nil {
+		return Undefined, err
+	}
+	elems := text.DecodeText(*(*string)(v.Ptr))
+	out := make([]rune, 0, len(elems))
+
+	for i := 0; i < len(elems); {
+		if k := seq.RunLengthAt(elems, i, m.runs); k > 0 {
+			i += k
+		} else {
+			out = append(out, elems[i])
+			i++
+		}
+	}
+	return NewStringValue(text.EncodeText(out)), nil
+}
+
+// Keep only the symbols that pass the test; see [`remove_if`](#remove_if).
+//
+// ```go
+// "a1b2".keep_if(func(c) { return c >= '0' && c <= '9' })   // => "12"
+// ```
+//
+//kavun:member keep_if pure (pred) -> string
+func stringKeepIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	out, err := runesFilteredIf(vm, id.String(), text.DecodeText(*(*string)(v.Ptr)), args, true)
+	if err != nil {
+		return Undefined, err
+	}
+	return NewStringValue(text.EncodeText(out)), nil
+}
+
+// Remove every symbol that passes the test.
+//
+// The test gets the symbol, or `(index, symbol)` when it does not accept one argument ([callbacks](#callbacks)).
+// `remove_if` and [`keep_if`](#keep_if) are duals.
+//
+// ```go
+// " a b ".remove_if(func(c) { return c == ' ' })   // => "ab"
+// "ab".remove_if("a")                               // Error: invalid_argument_type — a test is a function
+// ```
+//
+//kavun:member remove_if pure (pred) -> string
+func stringRemoveIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	out, err := runesFilteredIf(vm, id.String(), text.DecodeText(*(*string)(v.Ptr)), args, false)
+	if err != nil {
+		return Undefined, err
+	}
+	return NewStringValue(text.EncodeText(out)), nil
+}
+
+// Sort the symbols into two piles in one pass: `[the matches of the arguments, the rest]`.
+//
+// The arguments are read as [`keep`](#keep) reads them — a symbol or a piece of text, several a homogeneous set —,
+// so `x.separate(a, b)` is `[x.keep(a, b), x.remove(a, b)]`: a piece matches as a run. Each pile is a `string`, in
+// the original order. A function raises: the test form is [`separate_if`](#separate_if).
+//
+// ```go
+// "banana".separate('a')         // => ["aaa", "bnn"]
+// "banana".separate("an")        // => ["anan", "ba"] — a piece matches as a run
+// "a-b_c".separate('-', '_')     // => ["-_", "abc"]
+// "ab".separate(["a"])           // Error: invalid_argument_type — spread it: s.separate(xs...)
+// "".separate(func(c) { return true })   // Error: invalid_argument_type — the test form is separate_if
+// ```
+//
+//kavun:member separate pure (x, ...more) -> array
+func stringSeparate(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	m, err := runesReadMatchArgs(id.String(), "separate_if", args, false)
+	if err != nil {
+		return Undefined, err
+	}
+	in, out := runesSplitByRuns(text.DecodeText(*(*string)(v.Ptr)), m.runs)
+	return NewArrayValue([]Value{NewStringValue(text.EncodeText(in)), NewStringValue(text.EncodeText(out))}, false), nil
+}
+
+// Sort the symbols into two piles in one pass: `[passing the test, the rest]`.
+//
+// The test gets the symbol, or `(index, symbol)` when it does not accept one argument ([callbacks](#callbacks)),
+// once per symbol; `x.separate_if(f)` is `[x.keep_if(f), x.remove_if(f)]`, each pile a `string` in the original
+// order.
+//
+// ```go
+// "a1b2".separate_if(func(c) { return c >= '0' && c <= '9' })   // => ["12", "ab"]
+// digits, rest := "x9y8".separate_if(func(c) { return c >= '0' && c <= '9' })
+// digits                                                       // => "98"
+// rest                                                         // => "xy"
+// ```
+//
+//kavun:member separate_if pure (pred) -> array
+func stringSeparateIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return stringSeparatedIf(vm, id.String(), v, args)
+}
+
+// Report whether some symbol passes the test; `false` on the empty string.
+//
+// The test gets the symbol, or `(index, symbol)` when it does not accept one argument ([callbacks](#callbacks)).
+// `any`, [`all`](#all) and [`none`](#none) take exactly one test; the value questions are
+// [`contains`](#contains) and [`contains_only`](#contains_only).
+//
+// ```go
+// "abc".any(func(c) { return c == 'c' })     // => true
+// "abc".all(func(c) { return c >= 'a' })     // => true
+// "abc".none(func(c) { return c == 'z' })    // => true
+// "abc".any("ab")              // Error: invalid_argument_type — a test is a function; the value form is contains
+// ```
+//
+//kavun:member any pure (pred) -> bool
+func stringAny(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	hit, err := runesSomeIf(vm, id.String(), text.DecodeText(*(*string)(v.Ptr)), args)
+	if err != nil {
+		return Undefined, err
+	}
+	return BoolValue(hit), nil
+}
+
+// Report whether every symbol passes the test; `true` on the empty string; see [`any`](#any).
+//
+//kavun:member all pure (pred) -> bool
+func stringAll(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	hit, err := runesEveryIf(vm, id.String(), text.DecodeText(*(*string)(v.Ptr)), args)
+	if err != nil {
+		return Undefined, err
+	}
+	return BoolValue(hit), nil
+}
+
+// Report whether no symbol passes the test; `true` on the empty string; see [`any`](#any).
+//
+//kavun:member none pure (pred) -> bool
+func stringNone(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	hit, err := runesSomeIf(vm, id.String(), text.DecodeText(*(*string)(v.Ptr)), args)
+	if err != nil {
+		return Undefined, err
+	}
+	return BoolValue(!hit), nil
+}
+
+// Join the arguments at the back, in argument order: each is what `+` takes — text (a `string`, `runes`,
+// `bytes`) or a symbol (a `rune`, a `byte`).
+//
+// `x.concat(a)` ≡ `x + a`, and `x.concat(a, b)` ≡ `x + a + b`: whatever `+` refuses, `concat` refuses — an `int`
+// is a number, never text (one symbol by code point is [`push`](#push)), and an `array` is never unpacked (spread
+// it at the call). No arguments is a no-op.
+//
+// ```go
+// "x".concat("ab", 'c', b'd')  // => "xabcd"
+// "ab".concat(bytes("cd"))     // => "abcd"
+// "c".concat_first("a", 'b')   // => "abc" — arguments in order, at the front
+// "ab".concat(99)              // Error: invalid_argument_type — an int is no text: "ab".push(99)
+// "ab".concat(["c"])           // Error: invalid_argument_type — spread it: "ab".concat(xs...)
+// ```
+//
+//kavun:member concat pure (...xs) -> string
+func stringConcat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	items, err := stringConcatItems(id.String(), "push", args)
 	if err != nil {
 		return Undefined, err
 	}
 	return NewStringValue(*(*string)(v.Ptr) + text.EncodeText(items)), nil
 }
 
-// Add the arguments at the front as whole operands, in argument order; see [`append`](#append).
+// Join the arguments at the front, in argument order; see [`concat`](#concat).
 //
-//kavun:member prepend pure (...xs) -> string
-func stringPrepend(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	items, err := stringAddItems("prepend", args)
+//kavun:member concat_first pure (...xs) -> string
+func stringConcatFirst(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	items, err := stringConcatItems(id.String(), "push_first", args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -653,39 +722,121 @@ func stringPushFirst(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	return NewStringValue(text.EncodeText(items) + *(*string)(v.Ptr)), nil
 }
 
-// Repeatedly drop the elements at both ends while they belong to the set (the blank set with no argument).
+// Repeatedly drop the elements at both ends while they belong to the set (whitespace ∪ NUL with no argument).
 //
-// Strip **a set of elements**, repeating while they match. A run argument raises — the anchored-run form is
-// `remove_prefix`/`remove_suffix`. No argument trims the [blank set](#the-blank-set).
+// Strip **a set of elements** — every argument one symbol —, repeating while they match. A run argument raises —
+// the anchored-run form is `remove_prefix`/`remove_suffix`. No argument trims whitespace ∪ NUL, the [contextual default](#contextual-defaults). A
+// function is a test, not a symbol: it raises, and [`trim_if`](#trim_if) takes it.
 //
 // ```go
 // "  hi  ".trim()                     // => "hi"
 // "xxhixy".trim('x', 'y')             // => "hi"
-// "abhiab".trim("ab")                 // Error: invalid_argument_type: trim takes elements — spell trim('a', 'b')
+// "abhiab".trim("ab")                 // Error: invalid_argument_type: one argument is one symbol — spell trim('a', 'b')
+// "".trim(func(c) { return true })    // Error: invalid_argument_type — the test form is trim_if
 // ```
 //
 //kavun:member trim pure (...set) -> string
 func stringTrim(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	return stringTrimmed("trim", v, args, true, true)
+	return stringTrimmed("trim", "trim_if", v, args, true, true)
 }
 
-// Drop the leading elements that belong to the set (the blank set with no argument); see [`trim`](#trim).
+// Drop the leading elements that belong to the set (whitespace ∪ NUL with no argument); see [`trim`](#trim).
 //
 //kavun:member trim_start pure (...set) -> string
 func stringTrimStart(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	return stringTrimmed("trim_start", v, args, true, false)
+	return stringTrimmed("trim_start", "trim_start_if", v, args, true, false)
 }
 
-// Drop the trailing elements that belong to the set (the blank set with no argument); see [`trim`](#trim).
+// Drop the trailing elements that belong to the set (whitespace ∪ NUL with no argument); see [`trim`](#trim).
 //
 //kavun:member trim_end pure (...set) -> string
 func stringTrimEnd(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	return stringTrimmed("trim_end", v, args, false, true)
+	return stringTrimmed("trim_end", "trim_end_if", v, args, false, true)
+}
+
+// Drop the leading and the trailing run of symbols that pass the test.
+//
+// The test gets the symbol, or `(index, symbol)` when it does not accept one argument ([callbacks](#callbacks));
+// the index is the symbol's position in the receiver, at either end. The value form, a set of symbols, is
+// [`trim`](#trim). The ends are read in place: the cost is the symbols tested, never the receiver's length.
+//
+// ```go
+// "12ab3".trim_if(func(c) { return c >= '0' && c <= '9' })        // => "ab"
+// "12ab3".trim_start_if(func(c) { return c >= '0' && c <= '9' })  // => "ab3"
+// "12ab3".trim_end_if(func(c) { return c >= '0' && c <= '9' })    // => "12ab"
+// "éabé".trim_if(func(i, c) { return i == 0 || i == 3 })          // => "ab"
+// " a ".trim_if(func(c) { return c.is_space() })                  // => "a"
+// "ab".trim_if('a')                                               // Error: invalid_argument_type — a test is a function
+// ```
+//
+//kavun:member trim_if pure (pred) -> string
+func stringTrimIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	lo, hi, front, back, err := stringPassingEnds(vm, id.String(), v, args, true, true)
+	if err != nil {
+		return Undefined, err
+	}
+	return stringSub(v, lo, hi, int(v.Data)-front-back), nil
+}
+
+// Drop the leading run of symbols that pass the test; see [`trim_if`](#trim_if).
+//
+// The same operation as [`drop_while`](#drop_while).
+//
+//kavun:member trim_start_if pure (pred) -> string
+func stringTrimStartIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	lo, hi, front, _, err := stringPassingEnds(vm, id.String(), v, args, true, false)
+	if err != nil {
+		return Undefined, err
+	}
+	return stringSub(v, lo, hi, int(v.Data)-front), nil
+}
+
+// Drop the trailing run of symbols that pass the test; see [`trim_if`](#trim_if).
+//
+//kavun:member trim_end_if pure (pred) -> string
+func stringTrimEndIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	lo, hi, _, back, err := stringPassingEnds(vm, id.String(), v, args, false, true)
+	if err != nil {
+		return Undefined, err
+	}
+	return stringSub(v, lo, hi, int(v.Data)-back), nil
+}
+
+// Answer the leading run of symbols that pass the test.
+//
+// The test gets the symbol, or `(index, symbol)` when it does not accept one argument ([callbacks](#callbacks)).
+// [`drop_while`](#drop_while) answers the rest, so `x.take_while(f).concat(x.drop_while(f))` is `x`.
+//
+// ```go
+// "123ab".take_while(func(c) { return c >= '0' && c <= '9' })   // => "123"
+// "123ab".drop_while(func(c) { return c >= '0' && c <= '9' })   // => "ab"
+// "ab".take_while(func(c) { return c == 'x' })                  // => ""
+// ```
+//
+//kavun:member take_while pure (pred) -> string
+func stringTakeWhile(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	lo, _, front, _, err := stringPassingEnds(vm, id.String(), v, args, true, false)
+	if err != nil {
+		return Undefined, err
+	}
+	return stringSub(v, 0, lo, front), nil
+}
+
+// Answer the symbols after the leading run that passes the test; the same operation as
+// [`trim_start_if`](#trim_start_if); see [`take_while`](#take_while).
+//
+//kavun:member drop_while pure (pred) -> string
+func stringDropWhile(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	lo, hi, front, _, err := stringPassingEnds(vm, id.String(), v, args, true, false)
+	if err != nil {
+		return Undefined, err
+	}
+	return stringSub(v, lo, hi, int(v.Data)-front), nil
 }
 
 // Report whether the string starts with the element or run, or with any of a set of them.
 //
-// No predicate reading ("the first symbol satisfies `f`" is `index(f) == 0`).
+// No predicate reading ("the first symbol satisfies `f`" is `index_if(f) == 0`).
 //
 // ```go
 // "foobar".has_prefix('f')            // => true
@@ -740,11 +891,13 @@ func stringRemoveSuffix(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 
 // Replace every occurrence of `old`, an element or a run, with `new`.
 //
-// Element or run in both positions; never variadic, never a predicate.
+// Element or run in both positions; never variadic. A function as `old` raises: the test form is
+// [`replace_if`](#replace_if).
 //
 // ```go
 // "banana".replace("na", "NO")        // => "baNONO"
 // "banana".replace('a', "oo")         // => "boonoonoo" — element out, run in
+// "".replace(func(c) { return true }, "x")   // Error: invalid_argument_type — the test form is replace_if
 // ```
 //
 //kavun:member replace pure (old, new) -> string
@@ -752,9 +905,27 @@ func stringReplace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	return stringReplaced("replace", v, args)
 }
 
+// Replace every symbol that passes the test with `new`.
+//
+// The test gets the symbol, or `(index, symbol)` when it does not accept one argument ([callbacks](#callbacks)).
+// `new` is read as [`replace`](#replace) reads it — a symbol or a piece of text — and joined as octets, as every
+// string building joins them.
+//
+// ```go
+// "a1b22".replace_if(func(c) { return c >= '0' && c <= '9' }, '#')   // => "a#b##"
+// "héllo".replace_if(func(c) { return !c.is_ascii() }, "e")         // => "hello"
+// "ab".replace_if(func(i, c) { return i == 1 }, "xy")               // => "axy"
+// "ab".replace_if(func(c) { return true }, ["x"])                   // Error: invalid_argument_type — pass one value
+// ```
+//
+//kavun:member replace_if pure (pred, new) -> string
+func stringReplaceIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return stringReplacedIf(vm, id.String(), v, args)
+}
+
 // Pad at the front with the fill element until length `n`.
 //
-// Pad to symbol width `n` with one fill element (default: the space, the blank set's canonical member). A run fill
+// Pad to symbol width `n` with one fill element (default: the space, the [contextual default](#contextual-defaults)). A run fill
 // raises; a width at or below `len()` is a no-op, and one past `4294967296` symbols raises rather than exhausting
 // the host.
 //
@@ -822,6 +993,35 @@ func stringLast(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return RuneValue(r), nil
 }
 
+// Answer the first symbol that passes the test; a miss raises unless a default is given.
+//
+// The test gets the symbol, or `(index, symbol)` when it does not accept one argument ([callbacks](#callbacks));
+// the answer is the symbol either way. A miss — nothing passes, or the string is empty — raises `invalid_value`, as
+// [`first`](#first) does on an empty string, unless the trailing `default` is given. The text is read in place, from
+// the front (or the back, for `last_if`).
+//
+// ```go
+// "ab1c2".first_if(func(c) { return c >= '0' && c <= '9' })   // => '1'
+// "ab1c2".last_if(func(c) { return c >= '0' && c <= '9' })    // => '2'
+// "héllo".first_if(func(c) { return !c.is_ascii() })          // => 'é'
+// "abc".first_if(func(c) { return c == 'z' }, '?')            // => '?'
+// "abc".first_if(func(c) { return c == 'z' })                 // Error: invalid_value
+// "".last_if(func(c) { return true })                         // Error: invalid_value
+// ```
+//
+//kavun:member first_if pure (pred[, default]) -> rune
+func stringFirstIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return stringFindIf(vm, id.String(), v, args, false)
+}
+
+// Answer the last symbol that passes the test; a miss raises unless a default is given; see
+// [`first_if`](#first_if).
+//
+//kavun:member last_if pure (pred[, default]) -> rune
+func stringLastIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return stringFindIf(vm, id.String(), v, args, true)
+}
+
 // Answer the smallest element; an empty string raises unless a default is given.
 //
 //kavun:member min pure ([default]) -> rune
@@ -854,7 +1054,10 @@ func stringMax(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return RuneValue(slices.Max(rs)), nil
 }
 
-// Order the symbols by code point; there is no comparator.
+// Order the symbols by code point, ascending; there is no comparator.
+//
+// Stable, as every sort is — equal symbols are identical, so nothing distinguishes their order. Descending is
+// [`rsort`](#rsort).
 //
 // ```go
 // "banana".sort()              // => "aaabnn"
@@ -865,6 +1068,20 @@ func stringSort(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*string)(v.Ptr)
 	rs := text.DecodeText(*o)
 	slices.Sort(rs)
+	return NewStringValue(text.EncodeText(rs)), nil
+}
+
+// Order the symbols by code point, descending; see [`sort`](#sort).
+//
+// ```go
+// "banana".rsort()             // => "nnbaaa"
+// ```
+//
+//kavun:member rsort pure () -> string
+func stringRsort(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	o := (*string)(v.Ptr)
+	rs := text.DecodeText(*o)
+	slices.SortFunc(rs, func(a, b rune) int { return cmp.Compare(b, a) })
 	return NewStringValue(text.EncodeText(rs)), nil
 }
 
@@ -1012,6 +1229,9 @@ func stringInsert(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if err != nil {
 		return Undefined, err
 	}
+	if err := refuseArrayItems(name, symbolArgKind, "s."+name+"(i, xs...)", args[1:]); err != nil {
+		return Undefined, err
+	}
 	items, err := stringPushItems(name, args[1:])
 	if err != nil {
 		return Undefined, err
@@ -1039,6 +1259,9 @@ func stringSplice(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	}
 	var items []rune
 	if len(args) > 2 {
+		if err = refuseArrayItems("splice", textArgKind, "s.splice(start, n, xs...)", args[2:]); err != nil {
+			return Undefined, err
+		}
 		if items, err = stringAddItems("splice", args[2:]); err != nil {
 			return Undefined, err
 		}
@@ -1268,13 +1491,11 @@ func stringForEach(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	return v, nil
 }
 
-// Answer the first position of a match of an element, a run or a predicate, or `undefined` (the `default` when given)
-// on a miss.
+// Answer the first position of a match of an element or a run, or `undefined` (the `default` when given) on a
+// miss.
 //
-// A function argument gets the element, or `(index, element)` when it does not accept one argument
-// ([callbacks](#callbacks)).
-//
-// `index` and [`index_last`](#index_last) are the only locators.
+// `index` and [`index_last`](#index_last) locate a value; [`index_if`](#index_if) and
+// [`index_last_if`](#index_last_if) locate a symbol passing a test. A function raises here.
 //
 // A locator miss answers `undefined` — never `-1` — or the trailing default. The position is a symbol offset,
 // usable with `s[i]`.
@@ -1285,20 +1506,47 @@ func stringForEach(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 // "banana".index("xy")         // => undefined — miss — never -1
 // "banana".index("xy", -1)     // => -1 — explicit default
 // "héllo".index('l')           // => 2 — symbol offset, usable with s[i]
-// "abc".index(func(c) { return c == 'b' })  // => 1
-// "  ab".index()               // => 2 — no argument: first significant symbol
+// "  ab".index_if(func(c) { return !c.is_space() })   // => 2 — the test form
+// "ab".index()                 // Error: wrong_num_arguments
+// "".index(func(c) { return c == 'b' })   // Error: invalid_argument_type — the test form is index_if
 // ```
 //
-//kavun:member index pure ([x[, default]]) -> int
-func stringIndex(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
-	return stringLocate(vm, "index", v, args, false)
+//kavun:member index pure (x[, default]) -> int
+func stringIndex(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+	return stringLocate("index", "index_if", v, args, false)
+}
+
+// Answer the first position of a symbol that passes the test, or `undefined` (the `default` when given) on a
+// miss.
+//
+// The test gets the symbol, or `(index, symbol)` when it does not accept one argument ([callbacks](#callbacks)).
+// The position is a symbol offset, usable with `s[i]`.
+//
+// ```go
+// "héllo".index_if(func(c) { return c == 'l' })        // => 2
+// "héllo".index_last_if(func(c) { return c == 'l' })   // => 3
+// "abc".index_if(func(c) { return c == 'z' })          // => undefined
+// "abc".index_if(func(c) { return c == 'z' }, -1)      // => -1
+// ```
+//
+//kavun:member index_if pure (pred[, default]) -> int
+func stringIndexIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return stringLocateIf(vm, id.String(), v, args, false)
+}
+
+// Answer the last position of a symbol that passes the test, or `undefined` (the `default` when given) on a miss;
+// see [`index_if`](#index_if).
+//
+//kavun:member index_last_if pure (pred[, default]) -> int
+func stringIndexLastIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return stringLocateIf(vm, id.String(), v, args, true)
 }
 
 // Answer the last position of a match, or `undefined` (the `default` when given) on a miss; see [`index`](#index).
 //
-//kavun:member index_last pure ([x[, default]]) -> int
+//kavun:member index_last pure (x[, default]) -> int
 func stringIndexLast(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
-	return stringLocate(vm, "index_last", v, args, true)
+	return stringLocate("index_last", "index_last_if", v, args, true)
 }
 
 // Concatenate the string with itself `n` times; `s * n` is the operator form.
@@ -1335,8 +1583,9 @@ func stringRepeat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Split the text into an array of the pieces between the separators.
 //
-// Separators take the menu: element, run, homogeneous set, element-level predicate, or absent (the blank set).
-// **`split` has no limit argument.**
+// A separator is an element or a run; several are a homogeneous set; with no argument the separators are the runs
+// of whitespace ∪ NUL, the [contextual default](#contextual-defaults). **`split` has no limit argument** — one cut is [`split_once`](#split_once). A
+// function raises: the test form is [`split_if`](#split_if).
 //
 // Two regimes, deliberately different:
 //
@@ -1349,18 +1598,17 @@ func stringRepeat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // "a,b,,c".split(',')          // => ["a", "b", "", "c"] — empties kept
 // "a::b::c".split("::")        // => ["a", "b", "c"]
 // "a,b;c".split(',', ';')      // => ["a", "b", "c"] — separator set
-// "a1b2c".split(func(c) { return c >= '0' && c <= '9' })  // => ["a", "b", "c"]
-// "  a  b\tc ".split()         // => ["a", "b", "c"] — blank set, maximal runs
+// "  a  b\tc ".split()         // => ["a", "b", "c"] — whitespace ∪ NUL, maximal runs
 // "   ".split()                // => []
 // "".split(",")                // => [""]
+// "a1b".split(func(c) { return c == '1' })   // Error: invalid_argument_type — the test form is split_if
 // ```
 //
 //kavun:member split pure (...seps) -> array
-func stringSplit(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
-	const name = "split"
-	elems := text.DecodeText(*(*string)(v.Ptr))
-
+func stringSplit(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	name := id.String()
 	if len(args) == 0 {
+		elems := text.DecodeText(*(*string)(v.Ptr))
 		var pieces []Value
 		start := -1
 		for i, e := range elems {
@@ -1379,39 +1627,13 @@ func stringSplit(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 		return NewArrayValue(pieces, false), nil
 	}
 
-	pieces := make([]Value, 0, 4)
-	start := 0
-
-	if args[0].IsCallable() {
-		if len(args) > 1 {
-			return Undefined, seq.ErrPredicateAmongMany(name)
-		}
-		cb, err := newElemCallback(vm, name, args[0])
-		if err != nil {
-			return Undefined, err
-		}
-		for i, e := range elems {
-			res, err := cb.Call(i, RuneValue(e))
-			if err != nil {
-				return Undefined, err
-			}
-			hit, err := res.IsTrue()
-			if err != nil {
-				return Undefined, err
-			}
-			if hit {
-				pieces = append(pieces, stringPiece(elems[start:i]))
-				start = i + 1
-			}
-		}
-		pieces = append(pieces, stringPiece(elems[start:]))
-		return NewArrayValue(pieces, false), nil
-	}
-
-	runs, err := stringReadRunSet(name, args, "one reading per call (a function among several arguments always raises)")
+	runs, err := stringReadSeparators(name, "split_if", args)
 	if err != nil {
 		return Undefined, err
 	}
+	elems := text.DecodeText(*(*string)(v.Ptr))
+	pieces := make([]Value, 0, 4)
+	start := 0
 	for i := 0; i < len(elems); {
 		if k := seq.RunLengthAt(elems, i, runs); k > 0 {
 			pieces = append(pieces, stringPiece(elems[start:i]))
@@ -1425,77 +1647,72 @@ func stringSplit(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	return NewArrayValue(pieces, false), nil
 }
 
-// Split at the first separator hit into exactly three pieces, `[before, sep, after]`.
+// Split the text at every symbol that passes the test; the passing symbols are dropped.
 //
-// `partition` answers exactly three pieces, `[before, sep, after]`, splitting at the first hit; a miss answers
-// `[s, "", ""]`. With no argument the separator is the whole first maximal run of blank filler. Separators take
-// the same menu as [`split`](#split).
+// The test gets the symbol, or `(index, symbol)` when it does not accept one argument ([callbacks](#callbacks)).
+// Every passing symbol is a cut — n of them make n+1 pieces, so neighbouring ones and ones at the ends leave empty
+// pieces. The text is read in place; each piece is a `string`.
 //
 // ```go
-// "key=value=x".partition('=')     // => ["key", "=", "value=x"]
-// "abc".partition('=')             // => ["abc", "", ""]
-// "key  value rest".partition()    // => ["key", "  ", "value rest"]
+// "a1b2c".split_if(func(c) { return c >= '0' && c <= '9' })   // => ["a", "b", "c"]
+// "1a22".split_if(func(c) { return c == '1' || c == '2' })    // => ["", "a", "", ""]
+// "xaxb".split_if(func(i, c) { return i % 2 == 0 })           // => ["", "a", "b"]
+// "".split_if(func(c) { return true })                        // => [""]
 // ```
 //
-//kavun:member partition pure (...seps) -> array
-func stringPartition(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
-	// The separator at the first hit is the longest run at that position.
-	const name = "partition"
+//kavun:member split_if pure (pred) -> array
+func stringSplitIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return stringSplitPieces(vm, id.String(), v, args)
+}
+
+// Split around the first match of a separator into three parts, `[head, separator, tail]`.
+//
+// The separators are read as [`split`](#split) reads them — an element or a run, several a homogeneous set — and
+// the first position where one matches is the cut, the longest separator there winning. The answer is always three
+// parts, each a `string`: a head or a tail with nothing in it is `""`, and only a **miss** answers `undefined` — the
+// receiver whole, then `undefined` twice —, so a destructuring always binds and `v ?= x` supplies a default. At
+// least one separator is required. A function raises: the test form is [`split_once_if`](#split_once_if).
+//
+// ```go
+// "k=v=w".split_once("=")        // => ["k", "=", "v=w"]
+// "k=".split_once("=")           // => ["k", "=", ""]
+// "=v".split_once("=")           // => ["", "=", "v"]
+// "kv".split_once("=")           // => ["kv", undefined, undefined] — a miss
+// "a::b".split_once(":", "::")   // => ["a", "::", "b"] — the longest separator at the cut
+// k, _, v := "port".split_once("=")
+// v ?= "80"
+// [k, v]                         // => ["port", "80"]
+// "kv".split_once()              // Error: wrong_num_arguments
+// ```
+//
+//kavun:member split_once pure (sep, ...more) -> array
+func stringSplitOnce(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	runs, err := stringReadSeparators(id.String(), "split_once_if", args)
+	if err != nil {
+		return Undefined, err
+	}
 	elems := text.DecodeText(*(*string)(v.Ptr))
-	found, n := -1, 0
-
-	switch {
-	case len(args) == 0:
-		for i, e := range elems {
-			if text.IsBlankRune(e) {
-				found, n = i, 1
-				for found+n < len(elems) && text.IsBlankRune(elems[found+n]) {
-					n++
-				}
-				break
-			}
-		}
-
-	case args[0].IsCallable():
-		if len(args) > 1 {
-			return Undefined, seq.ErrPredicateAmongMany(name)
-		}
-		cb, err := newElemCallback(vm, name, args[0])
-		if err != nil {
-			return Undefined, err
-		}
-		for i, e := range elems {
-			res, err := cb.Call(i, RuneValue(e))
-			if err != nil {
-				return Undefined, err
-			}
-			hit, err := res.IsTrue()
-			if err != nil {
-				return Undefined, err
-			}
-			if hit {
-				found, n = i, 1
-				break
-			}
-		}
-
-	default:
-		runs, err := stringReadRunSet(name, args, "one reading per call (a function among several arguments always raises)")
-		if err != nil {
-			return Undefined, err
-		}
-		for i := range elems {
-			if k := seq.RunLengthAt(elems, i, runs); k > 0 {
-				found, n = i, k
-				break
-			}
-		}
+	at, n := runesFindSeparator(elems, runs)
+	if at < 0 {
+		return NewArrayValue([]Value{v, Undefined, Undefined}, false), nil
 	}
+	return NewArrayValue([]Value{stringPiece(elems[:at]), stringPiece(elems[at : at+n]), stringPiece(elems[at+n:])}, false), nil
+}
 
-	if found < 0 {
-		return NewArrayValue([]Value{stringPiece(elems), stringPiece(nil), stringPiece(nil)}, false), nil
-	}
-	return NewArrayValue([]Value{stringPiece(elems[:found]), stringPiece(elems[found : found+n]), stringPiece(elems[found+n:])}, false), nil
+// Split around the first symbol that passes the test into three parts, `[head, symbol, tail]`.
+//
+// The test gets the symbol, or `(index, symbol)` when it does not accept one argument ([callbacks](#callbacks)),
+// up to the first that passes. The answer is [`split_once`](#split_once)'s: always three parts, and on a miss the
+// receiver whole, then `undefined` twice. The text is read in place.
+//
+// ```go
+// "ab1cd".split_once_if(func(c) { return c >= '0' && c <= '9' })   // => ["ab", "1", "cd"]
+// "abcd".split_once_if(func(c) { return c >= '0' && c <= '9' })    // => ["abcd", undefined, undefined]
+// ```
+//
+//kavun:member split_once_if pure (pred) -> array
+func stringSplitOnceIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return stringCutAtPassing(vm, id.String(), v, args)
 }
 
 // Split the text into an array of its lines at `\n`, `\r\n` or `\r`; a trailing line break adds no empty last line.

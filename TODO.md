@@ -7,29 +7,39 @@ one is never reused. Markers: **DECIDED** / **RULED** = a ruling already made (d
 *(agent)* = from the 2026-12-03 LLM / AI-agent author probes, *(derived)* = proposed while reorganising,
 not yet reviewed.
 
-Next free ID: **T162**
+Next free ID: **T173**
 
 ## 1. Diagnostics and hints
 
 A model (or a newcomer) does not know Kavun; what counts is how fast a wrong attempt is corrected.
 
 - **T001** · Foreign-name hints *(agent, PRIORITY)* — a curated table of names other languages use, each pointing
-  at the Kavun spelling (`filter` → `keep`, `println` → `io.print`, `length` → `len()`, `startsWith` →
+  at the Kavun spelling (`filter` → `keep_if`, `println` → `io.print`, `length` → `len()`, `startsWith` →
   `has_prefix`, …), consulted where an unknown member / builtin / module function is reported. No edit distance;
-  every row pinned by a test.
+  every row pinned by a test. Rows from the one-argument-role design (names that fail the admission rule of
+  `docs/design_principles.md` P-7, so they are hints, never aliases): `filter` / `select` / `where` → `keep_if`;
+  `reject` → `remove_if`; `some` / `every` → `any` / `all`; `find` / `detect` → `first_if`; `find_index` /
+  `position` → `index_if`; `append` / `prepend` / `extend` / `add` → `push` (elements) or `concat` (sequences);
+  `partition` → `separate_if` (two piles) or `split_once` (head, separator, tail); `tally` → `count_by(x => x)`;
+  `sort_desc` / `sort_by_desc` / `sort_desc_by` / `sort(reverse)` → `rsort` / `rsort_by`. Built already (in the
+  message, until T002 gives hints a field): a value form given a function names its `_if` form (`keep(f)` →
+  `keep_if`), and `x - y` on a collection names `remove`.
 - **T002** · Hint as its own part of the error — **DECIDED**: never text appended to the message (a JSON
   diagnostic carries it as a field), showing it is configurable (CLI flag, `Script` / host option), computed
   LAZILY at the engine boundary, never at the raise. To design: a closure assigned at the raise vs plain facts
   (kind + subject) and one resolver at the boundary. Compile errors may compute theirs eagerly.
 - **T003** · Situational hints *(agent)* — strict-read miss ("write `x.?node` when the field may be absent"), a
-  placeholder lambda that reached an operator, a forgotten call (`s.is_empty` without `()`), the wrong argument
-  role (`keep(f)` → `keep_if`, see T009).
+  placeholder lambda that reached an operator, a forgotten call (`s.is_empty` without `()`). The wrong argument
+  role is built (a value form given a function raises and names its `_if` form, in the message); left: moving it
+  into the hint field of T002.
 - **T004** · "Did you mean …?" by edit distance — second stage after T001: unknown members, module members,
   unresolved identifiers against the receiver's roster / the module's exports / the visible symbols. Behind the
   same switch as T002.
 - **T005** · Mistake corpus *(agent)* — a test table of typical wrong scripts, each with the error kind and hint it
   must produce; first rows are the 2026-12-03 probes (`filter`, `io.println`, `_.phase == "Running"`,
-  `s.is_empty` without its call, `sort(key)`, `max(key)`, a ragged-record strict miss).
+  `s.is_empty` without its call, `sort(key)` → `sort_by`, `max(key)` → `max_by`, a ragged-record strict miss).
+  Note `max(key)`: the function lands in `max([default])`'s default slot, so `[3, 1].max(x => -x)` answers `3`
+  silently — the row needs a ruling, not only a hint.
 - **T006** · Deterministic diagnostics — error text is output too: hints and candidates in a fixed order.
 - **T007** · Multi-error reporting — the compiler stops at the first error (probed); needs error recovery in
   parser and compiler. Belongs with `kavun check` (T017).
@@ -40,31 +50,46 @@ A model (or a newcomer) does not know Kavun; what counts is how fast a wrong att
 
 Places where a mistaken script silently lands in another valid reading instead of raising.
 
-- **T009** · One argument role per member name — **DECIDED**: the plain name takes VALUES and is exactly its
-  operator (`remove` ≡ `-`, `contains` ≡ `in`); the predicate form is `_if` (`keep_if`, `remove_if`, `count_if`,
-  `index_if`; `any` / `all` predicate-only). Reverses `docs/types.md` "the argument's type selects the reading"
-  for functions. Members: `keep`, `remove` (+ `_in_place`), `count`, `contains`, `index`, `index_last`, `any`,
-  `all` on array / string / runes / bytes / range / dict. Rejected: predicate on the plain name with a `_val`
-  twin. Open: `index_last_if`, the `_in_place` twins, the no-argument blank-set reading, whether element / run /
-  set stay type-selected (they disagree only on nested arrays: `[[1], [2], 1].remove([1])`).
 - **T010** · A function has no equality — **DECIDED**: `==` / `!=` with a function operand RAISES whatever the
   other side (only `undefined` may be compared with); so `[f] == [f]`, `unique` / `contains` / `remove` over
   function elements raise, and a value member handed a function raises by this rule and names its `_if` form.
   A function literal written into `==` is a compile error. Identity by name: `f.is_same(g)` (also takes over
-  the bound-member `"ab".upper == "ab".upper` cell — reverses the callable-descriptor ruling).
+  the bound-member `"ab".upper == "ab".upper` cell — reverses the callable-descriptor ruling). Built: a function
+  passed where a member expects a VALUE to match (`contains`, `count`, `index`, `keep`, `remove`, `separate`, the
+  `trim` set, `replace`'s `old`) raises at the argument and names the `_if` form; `f in xs` raises. Left: a function
+  met as an ELEMENT or an operand (`f == f`, `[f] == [f]`, `unique` / `dedup` / `contains_only` comparing function
+  elements).
 - **T011** · A function has no truth value — **DECIDED**: `if f`, `!f`, `f && g`, `f ? a : b` raise; presence is
-  `cb != undefined` / `is_function(cb)`. Catches the forgotten call (`"abc".is_empty ? …`, `keep(_.is_empty)`).
-  Rejected: refusing only what is provable at compile time. The raise carries a hint (T003).
-- **T012** · Keyed members, the `_by` family *(agent)* — `sort`, `min`, `max`, `unique` / `dedup` take no key
-  today and there is no grouping. Wanted: `sort_by`, `min_by`, `max_by`, `unique_by`, `group_by(key)` → dict of
-  arrays, `count_by(key)` → dict of counts ("`_by` takes a key function"; the alternative `sort([key])` form
-  fails for `max(key)`, which collides with `max([default])`). Open: descending order, several keys, a
-  comparator form (`sort((a, b) => bool)`), the `_in_place` twins, which of them string / runes / bytes get.
-- **T013** · `sort` must be stable — **DECIDED**: `slices.SortFunc` is not stable, so equal-but-distinct elements
-  (`1` and `1.0`) come out in a toolchain-dependent order. Stable sort for `sort` / `sort_in_place` on every type;
-  `sort_by` stable by definition, stated on its page.
+  `cb != undefined` / `is_function(cb)`. Catches the forgotten call (`"abc".is_empty ? …`, `keep_if(_.is_empty)`).
+  Rejected: refusing only what is provable at compile time. The raise carries a hint (T003). (A function passed
+  where a value to match belongs already raises at the argument, naming the `_if` form — T010.)
+- **T012** · The `_by` family beyond `array` *(agent)* — `sort_by`, `rsort_by`, `sort_with`, `min_by`, `max_by`,
+  `unique_by`, `dedup_by`, `group_by`, `count_by` exist on `array` only. Open: their text (string / runes /
+  bytes), range and dict twins, and what each would answer there.
 - **T014** · Survey of the commonly cited problems of Python, JS, Lua, … — make sure Kavun does not have each,
   or has a stated design for it.
+- **T163** · A locator miss — `index` / `index_if` / `index_last` / `index_last_if` answer `undefined` on a miss,
+  while `first_if` / `last_if` (and `first` / `last` on an empty receiver) raise unless a default is given.
+  Decide whether a locator miss should raise too (the trailing default being the opt-out, as everywhere else).
+- **T166** · An in-place add through a view writes into the source — `base := [1, 2, 3, 4];
+  base.slice_view(0, 2).concat_in_place([9])` leaves `base` as `[1, 2, 9, 4]` (`push_in_place` the same):
+  the view's growth overwrites the element after its window. Decide the contract (refuse growth on a view, detach,
+  or document the write-through) and pin it.
+- **T167** · A callback that mutates the receiver during an `_in_place` twin — `ys := [3, 1, 2];
+  ys.sort_by_in_place(x => { ys.push_in_place(0); return x })` answers `[1, 2, 3, 0, 0, 0]`; other members
+  answer differently. Decide one rule (refuse, snapshot, or unspecified-but-safe) and pin it for every callback
+  member with a twin.
+- **T168** · A `bool` among numbers orders silently — `1 < true` is `false`, `true < 2` is `true`, so
+  `[1, true, 0].sort()` answers `[0, 1, true]` without raising. Settle the comparison rules of `bool` against the
+  numeric types (with T076).
+- **T171** · What unary `+` means — it is compiled to nothing for every type: `+"a"` is `"a"`, `+[1]` is `[1]`,
+  `+undefined` is `undefined`. Decide: a numeric identity that raises on anything else (as unary `-` does), or
+  remove it.
+- **T172** · Aggregators on a one-element receiver — a member that runs no operator on a one-element receiver
+  answers the element, so `[undefined].sum()` / `.min()` / `.max()` / `.sort()` answer `undefined` /
+  `[undefined]`, while `[undefined].avg()` (it divides) and every longer receiver holding `undefined` raise.
+  Decide whether the aggregators should check their elements (and which: `undefined` only, or every element no
+  operator would accept, e.g. `["a"].sum()`).
 
 ## 3. Tooling and authoring loop
 
@@ -172,7 +197,7 @@ The claim is made (`docs/cheatsheet.md`) and a probe held; missing are the scope
   list is an array or a range, as an index list is.
 - **T049** · `pad_center` — reserved name for a centring pad.
 - **T050** · `split` with an n-way limit (`n > 2`) — needs its own name and shape (a trailing scalar collides
-  with variadic separators; `partition` covers split-once).
+  with variadic separators; `split_once` covers split-once).
 - **T051** · `parse_array` — parse text as an array literal; **the grammar is the decision** (Kavun literal vs
   JSON). `json.decode` covers the structured reading today.
 - **T052** · `quote()` / `unquote()` on string / runes — the escape grammar is the decision (Go's, Kavun's
@@ -207,7 +232,7 @@ The claim is made (`docs/cheatsheet.md`) and a probe held; missing are the scope
   and / or the member `.or(fallback)`, and / or `coalesce(...)` (first non-`undefined` argument). Liked, not
   required: `x[?k].int(0)` and `get(k, default)` cover the typed cases.
 - **T068** · `?op` soft-operator family — needs ONE reading that holds for every operator before any is added
-  (what would `a ?+ b` mean when `undefined + 1` already propagates?).
+  (what would `a ?+ b` mean, given that `undefined + 1` raises?).
 - **T069** · More `?` slots, same reading ("absent is acceptable here") — optional parameter `func(a, ?b)`,
   optional field in a match pattern, `?int` in a type hint. Keep the prefix `?` free.
 - **T070** · Go-style `switch` — multi-value cases, default.
@@ -224,6 +249,9 @@ The claim is made (`docs/cheatsheet.md`) and a probe held; missing are the scope
   rounding strategies etc. become enums.
 - **T076** · `bool` arithmetic scope — none today (`true + 1` raises), deliberately undecided: widen into `int`
   or stay arithmetic-free.
+- **T162** · A syntax for in-place calls — in place of the `_in_place` suffix (precedent, not verified here: Ruby / Julia
+  `xs.sort!`), which would halve the member tables and keep the twin rule in one place. An idea, not designed:
+  the syntax, how it reads after `_if` / `_by`, and the optimizer's purity derivation from the name.
 
 ## 9. Types
 
@@ -306,6 +334,14 @@ agent / query use case nor the engines named as alternatives there (Expr, CEL).
   by construction. No dispatcher / bytecode change. Open: the docs merge rule. Pairs with T073.
 - **T106** · `Hash` for `Value` and every type — cached in `.Data` for pointer-backed values; used by equality,
   `unique` / `dedup`, dict keys.
+- **T164** · DEFECT: deep equality of self-referential arrays kills the host — `a := [1]; a.push_in_place(a)`, the
+  same for `b`, then `a == b` (or `b in [a]`) recurses until the Go runtime aborts with a fatal stack overflow,
+  which `VM.Run` cannot contain: the host process dies. Needs a depth or cycle guard in equality (and in every
+  member that compares elements).
+- **T165** · DEFECT: `go run ./cmd/bench` panics with `invalid_value: int overflow` in its "iter" script.
+- **T170** · Abort during a long `sort_with` with a native comparator — the comparator is not polled for abort
+  (a script comparator is, at its calls), so a long sort with a builtin or host comparator ignores `VM.Abort` /
+  the deadline until it ends.
 
 ## 14. Performance
 
@@ -313,7 +349,7 @@ Measure before starting any of these (profile evidence first).
 
 ### Compiler and optimizer
 
-- **T107** · `x = x.method(...)` → `_in_place` / `_view` rewrite — the build-up loop `x = x.append(item)` is
+- **T107** · `x = x.method(...)` → `_in_place` / `_view` rewrite — the build-up loop `x = x.push(item)` is
   O(n²) under safe-by-default copying. Sound only where `x`'s body provably has no other live alias; needs
   escape / uniqueness analysis, best-effort and soundness-gated (no deopt net). Candidates: a conservative
   static scope check; a Swift-style runtime uniqueness check; recognising only the single-local-loop idiom.
@@ -395,10 +431,6 @@ Measure before starting any of these (profile evidence first).
 
 Proposed while reorganising, where an existing group has an evident gap. None discussed; delete freely.
 
-- **T143** · *(derived, `_if` family T009)* `first_if(pred)` / `last_if(pred)` — the element itself, where
-  `index_if` gives the position (the `find` of other languages; today `keep(…).first()`).
-- **T144** · *(derived, `_if` family)* `take_while` / `drop_while` in the family's spelling, and
-  `partition_if(pred)` → `[matching, rest]` in one pass.
 - **T145** · *(derived, `_by` family T012)* `sum_by(key)` / `avg_by(key)` (beside `sum` / `avg`), `index_by(key)`
   → dict of ONE element per key (raises on a duplicate), `chunk_by(key)` → consecutive runs.
 - **T146** · *(derived, sequence additions T047)* `scan(f, init)` — the running `reduce` (running balance),
@@ -431,9 +463,10 @@ Proposed while reorganising, where an existing group has an evident gap. None di
 - **T158** · *(derived, benchmarks T097–T100)* missing tasks — text formatting (f-strings, `format`), the
   embedding boundary alone (`ValueOf`, a Go function called from a script), memory per VM / start-up, N VMs in
   parallel.
-- **T159** · *(derived, typed vectors T077)* `bools` as a bitset — masks for element-wise selection
-  (`xs.keep(mask)`), the natural result of an element-wise comparison.
+- **T159** · *(derived, typed vectors T077)* `bools` as a bitset — masks for element-wise selection (its member
+  name to be chosen under the one-argument-role rule), the natural result of an element-wise comparison.
 - **T160** · *(derived, modules T092)* codecs beside `hex` / `base64` — `base32`, `base58`; `csv`'s sibling
   `jsonl` (one value per line, the log / agent-result shape).
-- **T161** · *(derived, dict T059 / T060)* dict twins of the sequence families after T009 / T012 — `keep_if` /
-  `remove_if` on entries, `map_values(f)` / `map_keys(f)`, `invert()`.
+- **T161** · *(derived, dict T059 / T060)* dict twins of the sequence families — dict has the match family
+  (`contains`, `contains_only`, `count`, `keep`, `remove` and their `_if` forms, `index_if`, `any` / `all` /
+  `none`). Left: `separate` / `separate_if` on entries, `map_values(f)` / `map_keys(f)`, `invert()`.

@@ -184,6 +184,7 @@ Text never parses directly into `byte` either — `"65".byte()` raises; write `"
 - [`freeze() -> byte`](#freeze)
 - [`int([default]) -> int`](#int)
 - [`is_ascii() -> bool`](#is_ascii)
+- [`is_space() -> bool`](#is_space)
 - [`is_true() -> bool`](#is_true)
 - [`rune([default]) -> rune`](#rune)
 - [`runes([default]) -> runes`](#runes)
@@ -274,6 +275,24 @@ byte(200).int()        // => 200 — total, the numeric reading always exists
 ### `is_ascii() -> bool`
 
 Report whether the octet is a symbol on its own (`0x00`–`0x7F`).
+
+<a id="is_space"></a>
+### `is_space() -> bool`
+
+Report whether the octet is ASCII whitespace: space, `\t`, `\n`, `\v`, `\f` or `\r`.
+
+The class of the default `trim()` and `split()` set of [`bytes`](bytes.md), without NUL — NUL is not a
+space. Nothing above `0x7F` is: an octet alone is no Unicode symbol, so the octets of a non-breaking space are
+content.
+
+```go
+b' '.is_space()        // => true
+b'\n'.is_space()       // => true
+byte(0).is_space()     // => false — NUL is not a space
+byte(0xA0).is_space()  // => false — no octet above 0x7F is a space
+b'a'.is_space()        // => false
+bytes(" a b ").remove_if(func(b) { return b.is_space() })   // => bytes([97, 98])
+```
 
 <a id="is_true"></a>
 ### `is_true() -> bool`

@@ -164,36 +164,64 @@ func IndexRun[T comparable](elems []T, run []T, last bool) int {
 	return idx
 }
 
-// RemoveRun answers a new slice holding elems with every occurrence of run removed, leftmost and non-overlapping.
-// The empty run removes nothing. elems is never modified.
-func RemoveRun[T comparable](elems []T, run []T) []T {
-	out := make([]T, 0, len(elems))
-	m := len(run)
-	for i := 0; i < len(elems); {
-		if m > 0 && i+m <= len(elems) && slices.Equal(elems[i:i+m], run) {
-			i += m
-			continue
-		}
-		out = append(out, elems[i])
-		i++
-	}
-	return out
-}
-
 // ErrPredicateAmongMany: a function was passed together with other arguments to a member that reads a single
 // function as a predicate.
 func ErrPredicateAmongMany(name string) error {
 	return errs.NewInvalidArgumentTypeError(name, "arguments", "a single predicate (a function among several arguments has no reading)", "mixed")
 }
 
-// ErrFunctionInSet: a function appeared later in a variadic set of values.
-func ErrFunctionInSet(name string) error {
-	return errs.NewInvalidArgumentTypeError(name, "arguments", "one reading per call (a function among several arguments always raises)", "mixed")
+// ErrFunctionAsValue: a function was passed as the value to match of a value form (keep, contains, index, …). A
+// function is never a value to match: the test form, named by test, takes it.
+func ErrFunctionAsValue(name, test, got string) error {
+	return errs.NewInvalidArgumentTypeError(name, "argument", "a value to match (a function is a test: use "+test+")", got)
 }
 
-// ErrMixedSet: a variadic set mixed elements and runs.
+// ErrMixedSet: a variadic set mixed elements and runs (symbols and text, ints and ranges).
 func ErrMixedSet(name string) error {
 	return errs.NewInvalidArgumentTypeError(name, "arguments", "a HOMOGENEOUS set — every argument in one call must have the same reading (all elements, or all runs)", "mixed")
+}
+
+// ErrArrayArgument: an array argument where the member's argument is one thing an array is not (a symbol or a
+// piece of text, an int, a key). A member never unpacks a collection — the caller spreads it — so the message
+// shows the spread call: spread is the member's spelling on a receiver ("s.contains"), or "" for a slot that
+// takes exactly one value (index's x, replace's old), where there is no set to spread into.
+func ErrArrayArgument(name, expected, spread string) error {
+	if spread != "" {
+		return ErrArrayArgumentCall(name, expected, spread+"(xs...)")
+	}
+	return errs.NewInvalidArgumentTypeError(name, "argument", expected, "array — a member never unpacks an array: pass one value")
+}
+
+// ErrArrayArgumentCall is ErrArrayArgument with the whole suggested call spelled out, for a member whose items
+// follow other parameters (call "s.insert(i, xs...)").
+func ErrArrayArgumentCall(name, expected, call string) error {
+	return errs.NewInvalidArgumentTypeError(name, "argument", expected, "array — to pass several, spread it: "+call)
+}
+
+// ErrConcatElement: concat / concat_first was given a value that is not a sequence the receiver joins (on an array
+// anything but an array; on text an int, which is no text). The verb joins sequences; one element is added with
+// the element verb push (push_first at the front), named by push.
+func ErrConcatElement(name, expected, got, push string) error {
+	return errs.NewInvalidArgumentTypeError(name, "argument", expected, got+" — concat joins sequences; to add one element, use "+push)
+}
+
+// ErrConcatInt: concat / concat_first on text was given an int — a number to +, never text. A symbol is a rune
+// ('b'); one symbol by its code point is the element verb push, named by push.
+func ErrConcatInt(name, expected, push string) error {
+	return errs.NewInvalidArgumentTypeError(name, "argument", expected, "int — an int is a number, not text: a symbol is a rune ('b'), or "+push+"(98)")
+}
+
+// ErrTextNotOne: a member whose every argument is ONE symbol (one octet on bytes) of text — the trim set — was given
+// a piece of text. unit names what one argument is ("symbol", "octet") and spell its literal ("'x'", "b'x'"):
+// several symbols are several arguments.
+func ErrTextNotOne(name, expected, got, unit, spell string) error {
+	return errs.NewInvalidArgumentTypeError(name, "argument", expected, got+" — one argument is one "+unit+": write "+spell)
+}
+
+// ErrNotASequence: a sequence verb (has_prefix, remove_suffix, …) on an array was given a value that is not an
+// array. The verb fixes the role: one element is spelled as a run of one.
+func ErrNotASequence(name, got string) error {
+	return errs.NewInvalidArgumentTypeError(name, "argument", "array (a run of elements)", got+" — to match one element, wrap it: [x]")
 }
 
 // ErrNotOneElement: a value that had to be exactly one element of the receiver encodes to more (or fewer).
@@ -218,6 +246,58 @@ func RepeatTotal(name string, n, elems int) (int, error) {
 			"(%s) result would be %d × %d elements, past the %d limit", name, elems, n, MaxSequenceLen))
 	}
 	return n * elems, nil
+}
+
+// StableOrder answers the positions 0…n-1 in a stable order: a position goes ahead of an earlier one only when
+// before(later, earlier) answers true, so two positions neither of which goes before the other keep their order.
+// A bottom-up merge sort: O(n log n) calls of before, each made once per merge step, so an inconsistent before
+// (one that is not a strict weak order) still terminates — the order is then unspecified, never a panic or a
+// loop. The first error before answers stops the sort and is answered as-is. n is the length of a sequence that
+// already exists, so the two position buffers need no ceiling check.
+func StableOrder(n int, before func(a, b int) (bool, error)) ([]int, error) {
+	idx := make([]int, n)
+	for i := range idx {
+		idx[i] = i
+	}
+	if n < 2 {
+		return idx, nil
+	}
+	tmp := make([]int, n)
+	for width := 1; width < n; width *= 2 {
+		for lo := 0; lo < n; lo += 2 * width {
+			mid, hi := min(lo+width, n), min(lo+2*width, n)
+			i, j, k := lo, mid, lo
+			for i < mid && j < hi {
+				later, err := before(idx[j], idx[i])
+				if err != nil {
+					return nil, err
+				}
+				if later {
+					tmp[k] = idx[j]
+					j++
+				} else {
+					tmp[k] = idx[i]
+					i++
+				}
+				k++
+			}
+			k += copy(tmp[k:], idx[i:mid])
+			copy(tmp[k:], idx[j:hi])
+		}
+		idx, tmp = tmp, idx
+	}
+	return idx, nil
+}
+
+// ReplaceTotal computes the length of a replace's result — keep elements kept as they are, hits occurrences each
+// replaced by repl elements — raising rather than overflowing or panicking when it is past MaxSequenceLen. A
+// replace checks it before building, once it knows its hits. PURE by contract.
+func ReplaceTotal(name string, keep, hits, repl int) (int, error) {
+	added, err := RepeatTotal(name, hits, repl)
+	if err != nil {
+		return 0, err
+	}
+	return AllocLen(name, int64(keep)+int64(added))
 }
 
 // PadWidth reads a pad's target WIDTH as an allocation size, raising rather than panicking. It is the same

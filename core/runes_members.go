@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"slices"
 	"unicode"
 
@@ -325,6 +326,32 @@ func runesLast(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return RuneValue(o.Elements[len(o.Elements)-1]), nil
 }
 
+// Answer the first symbol that passes the test; a miss raises unless a default is given.
+//
+// The test gets the symbol, or `(index, symbol)` when it does not accept one argument ([callbacks](#callbacks));
+// the answer is the symbol either way. A miss — nothing passes, or the receiver is empty — raises `invalid_value`,
+// as [`first`](#first) does on empty runes, unless the trailing `default` is given.
+//
+// ```go
+// u"ab1c2".first_if(func(r) { return r >= '0' && r <= '9' })   // => '1'
+// u"ab1c2".last_if(func(r) { return r >= '0' && r <= '9' })    // => '2'
+// u"abc".first_if(func(r) { return r == 'z' }, '?')            // => '?'
+// u"abc".first_if(func(r) { return r == 'z' })                 // Error: invalid_value
+// ```
+//
+//kavun:member first_if pure (pred[, default]) -> rune
+func runesFirstIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return runesFindIf(vm, id.String(), (*Runes)(v.Ptr).Elements, args, false)
+}
+
+// Answer the last symbol that passes the test; a miss raises unless a default is given; see
+// [`first_if`](#first_if).
+//
+//kavun:member last_if pure (pred[, default]) -> rune
+func runesLastIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return runesFindIf(vm, id.String(), (*Runes)(v.Ptr).Elements, args, true)
+}
+
 // Answer the smallest element; an empty `runes` raises unless a default is given.
 //
 //kavun:member min pure ([default]) -> rune
@@ -384,111 +411,153 @@ func runesUpper(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return NewRunesValue(rs, false), nil
 }
 
-// Report whether an element, a run, a member of a set or a predicate match occurs; with no argument, whether any
-// element is significant.
+// Report whether an element, a run or a member of a set occurs.
 //
-// A function argument gets the element, or `(index, element)` when it does not accept one argument
-// ([callbacks](#callbacks)).
-//
-// `contains` takes the full menu: element, run, homogeneous variadic set, predicate, or absent.
-// `contains(fn)` ≡ `any(fn)` and `contains()` ≡ `any()` — the two named synonyms.
+// `contains` takes element, run or homogeneous variadic set; the argument is required. A member never unpacks a
+// collection: an `array` argument raises, and a set held in an array is spread at the call. A function is a test,
+// not a value: it raises, and [`contains_if`](#contains_if) ≡ [`any`](#any) takes it.
 //
 // ```go
 // u"héllo".contains("éll")                        // => true
 // u"abc".contains('x', 'b')                       // => true — set: ∈ {'x','b'}
 // u"abcd".contains("xy", "cd")                    // => true — run set
-// u"abc".contains(func(r) { return r > 'b' })     // => true
+// u"abc".contains(['x', 'b']...)                  // => true — the caller spreads
+// u"abc".contains(['x', 'b'])                     // Error: invalid_argument_type — spread it: s.contains(xs...)
+// u"ab".contains()                                // Error: wrong_num_arguments
+// u"".contains(func(r) { return r > 'b' })        // Error: invalid_argument_type — the test form is contains_if
 // ```
 //
-//kavun:member contains pure (...x) -> bool
-func runesContains(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
+//kavun:member contains pure (x, ...more) -> bool
+func runesContains(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	// The empty run is contained everywhere, the same answer `in` gives.
-	m, err := runesReadMatchArgs(vm, "contains", args, false)
+	m, err := runesReadMatchArgs("contains", "contains_if or any", args, false)
 	if err != nil {
 		return Undefined, err
 	}
 	elems := (*Runes)(v.Ptr).Elements
 
-	if m.runs != nil {
-		for _, r := range m.runs {
-			if len(r) == 0 {
-				return True, nil
-			}
+	for _, r := range m.runs {
+		if len(r) == 0 {
+			return True, nil
 		}
-		for i := range elems {
-			if seq.RunLengthAt(elems, i, m.runs) > 0 {
-				return True, nil
-			}
-		}
-		return False, nil
 	}
-
-	for i, r := range elems {
-		hit, err := m.matches(i, r)
-		if err != nil {
-			return Undefined, err
-		}
-		if hit {
+	for i := range elems {
+		if seq.RunLengthAt(elems, i, m.runs) > 0 {
 			return True, nil
 		}
 	}
 	return False, nil
 }
 
-// Count the matches of an element, a run (non-overlapping occurrences), a set or a predicate; with no argument, the
-// significant elements.
+// Report whether some symbol passes the test; the same operation as [`any`](#any).
 //
-// A function argument gets the element, or `(index, element)` when it does not accept one argument
-// ([callbacks](#callbacks)).
+// ```go
+// u"abc".contains_if(func(r) { return r > 'b' })     // => true
+// ```
+//
+//kavun:member contains_if pure (pred) -> bool
+func runesContainsIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	hit, err := runesSomeIf(vm, id.String(), (*Runes)(v.Ptr).Elements, args)
+	if err != nil {
+		return Undefined, err
+	}
+	return BoolValue(hit), nil
+}
+
+// Report whether every symbol is one of the arguments; `true` on empty runes.
+//
+// Every argument is exactly one symbol — a `rune`, a `byte`, an `int` code point, or a text of one symbol; there is
+// no run reading (a text of several symbols raises). A function raises:
+// [`contains_only_if`](#contains_only_if) ≡ [`all`](#all) takes it.
+//
+// ```go
+// u"abba".contains_only('a', 'b')     // => true
+// u"abc".contains_only('a', "b")      // => false
+// u"".contains_only('a')              // => true
+// u"2024".contains_only("0123456789") // Error: invalid_argument_type — one symbol per argument
+// ```
+//
+//kavun:member contains_only pure (x, ...more) -> bool
+func runesContainsOnly(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+	m, err := runesReadMatchArgs("contains_only", "contains_only_if or all", args, true)
+	if err != nil {
+		return Undefined, err
+	}
+	for _, r := range (*Runes)(v.Ptr).Elements {
+		if !m.matches(r) {
+			return False, nil
+		}
+	}
+	return True, nil
+}
+
+// Report whether every symbol passes the test; the same operation as [`all`](#all).
+//
+// ```go
+// u"abc".contains_only_if(func(r) { return r >= 'a' })   // => true
+// ```
+//
+//kavun:member contains_only_if pure (pred) -> bool
+func runesContainsOnlyIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	hit, err := runesEveryIf(vm, id.String(), (*Runes)(v.Ptr).Elements, args)
+	if err != nil {
+		return Undefined, err
+	}
+	return BoolValue(hit), nil
+}
+
+// Count the matches of an element, a run (non-overlapping occurrences) or a set.
+//
+// The argument is required — the length is [`len`](#len). A function raises: the test form is
+// [`count_if`](#count_if).
 //
 // ```go
 // u"banana".count('a')                            // => 3
 // u"banana".count("an")                           // => 2 — non-overlapping
 // u"banana".count('a', 'b')                       // => 4 — set
+// u"banana".count()                               // Error: wrong_num_arguments
 // ```
 //
-//kavun:member count pure (...x) -> int
-func runesCount(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
-	m, err := runesReadMatchArgs(vm, "count", args, false)
+//kavun:member count pure (x, ...more) -> int
+func runesCount(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+	m, err := runesReadMatchArgs("count", "count_if", args, false)
 	if err != nil {
 		return Undefined, err
 	}
 	elems := (*Runes)(v.Ptr).Elements
 
 	n := int64(0)
-	if m.runs != nil {
-		for i := 0; i < len(elems); {
-			if k := seq.RunLengthAt(elems, i, m.runs); k > 0 {
-				n++
-				i += k
-			} else {
-				i++
-			}
-		}
-		return IntValue(n), nil
-	}
-
-	for i, r := range elems {
-		hit, err := m.matches(i, r)
-		if err != nil {
-			return Undefined, err
-		}
-		if hit {
+	for i := 0; i < len(elems); {
+		if k := seq.RunLengthAt(elems, i, m.runs); k > 0 {
 			n++
+			i += k
+		} else {
+			i++
 		}
 	}
 	return IntValue(n), nil
 }
 
-// Keep only the matches of an element, a run, a set or a predicate; with no argument, the significant elements; see
-// [`remove`](#remove).
+// Count the symbols that pass the test.
 //
-// A function argument gets the element, or `(index, element)` when it does not accept one argument
-// ([callbacks](#callbacks)).
+// The test gets the symbol, or `(index, symbol)` when it does not accept one argument ([callbacks](#callbacks)).
 //
-//kavun:member keep pure (...x) -> runes
-func runesKeep(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
-	out, err := runesKept(vm, "keep", v, args)
+// ```go
+// u"banana".count_if(func(r) { return r != 'a' })   // => 3
+// ```
+//
+//kavun:member count_if pure (pred) -> int
+func runesCountIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return runesCountPassing(vm, id.String(), (*Runes)(v.Ptr).Elements, args)
+}
+
+// Keep only the matches of an element, a run or a set; see [`remove`](#remove).
+//
+// A function raises: the test form is [`keep_if`](#keep_if).
+//
+//kavun:member keep pure (x, ...more) -> runes
+func runesKeep(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+	out, err := runesKept("keep", "keep_if", v, args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -497,13 +566,13 @@ func runesKeep(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 
 // In-place twin of `keep`.
 //
-//kavun:member keep_in_place impure (...x) -> runes
-func runesKeepInPlace(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
+//kavun:member keep_in_place impure (x, ...more) -> runes
+func runesKeepInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "keep_in_place"
 	if v.Immutable {
 		return Undefined, errs.NewNotMutableError(name, v.TypeName())
 	}
-	out, err := runesKept(vm, name, v, args)
+	out, err := runesKept(name, "keep_if_in_place", v, args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -511,27 +580,23 @@ func runesKeepInPlace(vm VM, v Value, _ member.ID, args []Value) (Value, error) 
 	return v, nil
 }
 
-// Remove every match of an element, a run, a set or a predicate; with no argument, the elements of the
-// [blank set](#the-blank-set).
+// Remove every match of an element, a run or a set.
 //
-// A function argument gets the element, or `(index, element)` when it does not accept one argument
-// ([callbacks](#callbacks)).
-//
-// Both take the full menu and act on **every** occurrence, in the direction their names give: `keep(x)` answers
-// what matches, `remove(x)` answers what does not. With no argument each reads against the blank set as its own
-// verb implies: `keep()` keeps the significant symbols, `remove()` removes the blank ones — the same answer by
-// two different actions. A miss is a silent no-op.
+// Both take the same readings and act on **every** occurrence, in the direction their names give: `keep(x)`
+// answers what matches, `remove(x)` answers what does not. The argument is required. A miss is a silent no-op. A
+// function raises: the test form is [`remove_if`](#remove_if).
 //
 // ```go
 // u"banana".keep('a')                           // => u"aaa"
 // u"banana".remove("an")                          // => u"ba"
 // u"banana".remove('a', 'b')                      // => u"nn"
-// u"abcdef".keep(func(i, r) { return i % 2 == 0 })   // => u"ace" — two-parameter form: (index, element)
+// u" a b ".remove_if(func(r) { return r.is_space() })   // => u"ab" — the test form
+// u" a b ".remove()                               // Error: wrong_num_arguments
 // ```
 //
-//kavun:member remove pure (...x) -> runes
-func runesRemove(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
-	out, err := runesRemaining(vm, "remove", v, args)
+//kavun:member remove pure (x, ...more) -> runes
+func runesRemove(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+	out, err := runesRemaining("remove", "remove_if", v, args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -540,13 +605,13 @@ func runesRemove(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 
 // In-place twin of `remove`.
 //
-//kavun:member remove_in_place impure (...x) -> runes
-func runesRemoveInPlace(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
+//kavun:member remove_in_place impure (x, ...more) -> runes
+func runesRemoveInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "remove_in_place"
 	if v.Immutable {
 		return Undefined, errs.NewNotMutableError(name, v.TypeName())
 	}
-	out, err := runesRemaining(vm, name, v, args)
+	out, err := runesRemaining(name, "remove_if_in_place", v, args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -554,65 +619,161 @@ func runesRemoveInPlace(vm VM, v Value, _ member.ID, args []Value) (Value, error
 	return v, nil
 }
 
-// Report whether some element matches a value, a set or a predicate; with no argument, whether any element is
-// significant.
+// Keep only the symbols that pass the test; see [`remove_if`](#remove_if).
 //
-// A function argument gets the element, or `(index, element)` when it does not accept one argument
-// ([callbacks](#callbacks)).
+// ```go
+// u"abcdef".keep_if(func(i, r) { return i % 2 == 0 })   // => u"ace" — two-parameter form: (index, element)
+// ```
 //
-// `any`/`all` take a value, a function, or nothing; a run argument raises (there is no universal reading for "all of
-// a run").
+//kavun:member keep_if pure (pred) -> runes
+func runesKeepIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	out, err := runesFilteredIf(vm, id.String(), (*Runes)(v.Ptr).Elements, args, true)
+	if err != nil {
+		return Undefined, err
+	}
+	return NewRunesValue(out, false), nil
+}
+
+// In-place twin of `keep_if`.
+//
+//kavun:member keep_if_in_place impure (pred) -> runes
+func runesKeepIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	name := id.String()
+	if v.Immutable {
+		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+	}
+	out, err := runesFilteredIf(vm, name, (*Runes)(v.Ptr).Elements, args, true)
+	if err != nil {
+		return Undefined, err
+	}
+	(*Runes)(v.Ptr).Set(out)
+	return v, nil
+}
+
+// Remove every symbol that passes the test.
+//
+// The test gets the symbol, or `(index, symbol)` when it does not accept one argument ([callbacks](#callbacks)).
+// `remove_if` and [`keep_if`](#keep_if) are duals.
+//
+// ```go
+// u"a1b2".remove_if(func(r) { return r >= '0' && r <= '9' })   // => u"ab"
+// u"ab".remove_if('a')                                         // Error: invalid_argument_type — a test is a function
+// ```
+//
+//kavun:member remove_if pure (pred) -> runes
+func runesRemoveIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	out, err := runesFilteredIf(vm, id.String(), (*Runes)(v.Ptr).Elements, args, false)
+	if err != nil {
+		return Undefined, err
+	}
+	return NewRunesValue(out, false), nil
+}
+
+// In-place twin of `remove_if`.
+//
+//kavun:member remove_if_in_place impure (pred) -> runes
+func runesRemoveIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	name := id.String()
+	if v.Immutable {
+		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+	}
+	out, err := runesFilteredIf(vm, name, (*Runes)(v.Ptr).Elements, args, false)
+	if err != nil {
+		return Undefined, err
+	}
+	(*Runes)(v.Ptr).Set(out)
+	return v, nil
+}
+
+// Sort the symbols into two piles in one pass: `[the matches of the arguments, the rest]`.
+//
+// The arguments are read as [`keep`](#keep) reads them — a symbol or a piece of text, several a homogeneous set —,
+// so `x.separate(a, b)` is `[x.keep(a, b), x.remove(a, b)]`: a piece matches as a run. Each pile is `runes`, in the
+// original order. A function raises: the test form is [`separate_if`](#separate_if).
+//
+// ```go
+// u"banana".separate('a')         // => [u"aaa", u"bnn"]
+// u"banana".separate("an")        // => [u"anan", u"ba"] — a piece matches as a run
+// u"ab".separate(['a'])           // Error: invalid_argument_type — spread it: s.separate(xs...)
+// ```
+//
+//kavun:member separate pure (x, ...more) -> array
+func runesSeparate(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	m, err := runesReadMatchArgs(id.String(), "separate_if", args, false)
+	if err != nil {
+		return Undefined, err
+	}
+	in, out := runesSplitByRuns((*Runes)(v.Ptr).Elements, m.runs)
+	return NewArrayValue([]Value{NewRunesValue(in, false), NewRunesValue(out, false)}, false), nil
+}
+
+// Sort the symbols into two piles in one pass: `[passing the test, the rest]`.
+//
+// The test gets the symbol, or `(index, symbol)` when it does not accept one argument ([callbacks](#callbacks)),
+// once per symbol; `x.separate_if(f)` is `[x.keep_if(f), x.remove_if(f)]`, each pile `runes` in the original
+// order.
+//
+// ```go
+// u"a1b2".separate_if(func(r) { return r >= '0' && r <= '9' })   // => [u"12", u"ab"]
+// ```
+//
+//kavun:member separate_if pure (pred) -> array
+func runesSeparateIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	in, out, err := runesSeparatedIf(vm, id.String(), (*Runes)(v.Ptr).Elements, args)
+	if err != nil {
+		return Undefined, err
+	}
+	return NewArrayValue([]Value{NewRunesValue(in, false), NewRunesValue(out, false)}, false), nil
+}
+
+// Report whether some symbol passes the test; `false` on empty runes.
+//
+// The test gets the symbol, or `(index, symbol)` when it does not accept one argument ([callbacks](#callbacks)).
+// `any`, [`all`](#all) and [`none`](#none) take exactly one test; the value questions are
+// [`contains`](#contains) and [`contains_only`](#contains_only).
 //
 // ```go
 // u"abc".any(func(r) { return r == 'c' })         // => true
 // u"abc".all(func(r) { return r >= 'a' })         // => true
-// u"abc".any("bc")                                // Error: invalid_argument_type — run: that query is contains's
+// u"abc".none(func(r) { return r == 'z' })        // => true
+// u"abc".any('c')                                 // Error: invalid_argument_type — the value form is contains
 // ```
 //
-//kavun:member any pure (...x) -> bool
-func runesAny(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
-	m, err := runesReadMatchArgs(vm, "any", args, true)
+//kavun:member any pure (pred) -> bool
+func runesAny(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	hit, err := runesSomeIf(vm, id.String(), (*Runes)(v.Ptr).Elements, args)
 	if err != nil {
 		return Undefined, err
 	}
-	for i, r := range (*Runes)(v.Ptr).Elements {
-		hit, err := m.matches(i, r)
-		if err != nil {
-			return Undefined, err
-		}
-		if hit {
-			return True, nil
-		}
-	}
-	return False, nil
+	return BoolValue(hit), nil
 }
 
-// Report whether every element matches a value, a set or a predicate; with no argument, whether every element is
-// significant; see [`any`](#any).
+// Report whether every symbol passes the test; `true` on empty runes; see [`any`](#any).
 //
-// A function argument gets the element, or `(index, element)` when it does not accept one argument
-// ([callbacks](#callbacks)).
-//
-//kavun:member all pure (...x) -> bool
-func runesAll(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
-	// True on empty runes.
-	m, err := runesReadMatchArgs(vm, "all", args, true)
+//kavun:member all pure (pred) -> bool
+func runesAll(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	hit, err := runesEveryIf(vm, id.String(), (*Runes)(v.Ptr).Elements, args)
 	if err != nil {
 		return Undefined, err
 	}
-	for i, r := range (*Runes)(v.Ptr).Elements {
-		hit, err := m.matches(i, r)
-		if err != nil {
-			return Undefined, err
-		}
-		if !hit {
-			return False, nil
-		}
-	}
-	return True, nil
+	return BoolValue(hit), nil
 }
 
-// Sort the symbols by code point; there is no comparator.
+// Report whether no symbol passes the test; `true` on empty runes; see [`any`](#any).
+//
+//kavun:member none pure (pred) -> bool
+func runesNone(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	hit, err := runesSomeIf(vm, id.String(), (*Runes)(v.Ptr).Elements, args)
+	if err != nil {
+		return Undefined, err
+	}
+	return BoolValue(!hit), nil
+}
+
+// Sort the symbols by code point, ascending; there is no comparator.
+//
+// Stable, as every sort is — equal symbols are identical, so nothing distinguishes their order. Descending is
+// [`rsort`](#rsort).
 //
 // ```go
 // u"cba".sort()                   // => u"abc"
@@ -637,6 +798,33 @@ func runesSortInPlace(_ VM, v Value, id member.ID, args []Value) (Value, error) 
 		return Undefined, errs.NewNotMutableError(name, v.TypeName())
 	}
 	slices.Sort(o.Elements)
+	return v, nil
+}
+
+// Sort the symbols by code point, descending; see [`sort`](#sort).
+//
+// ```go
+// u"acb".rsort()                  // => u"cba"
+// ```
+//
+//kavun:member rsort pure () -> runes
+func runesRsort(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	o := (*Runes)(v.Ptr)
+	sorted := slices.Clone(o.Elements)
+	slices.SortFunc(sorted, func(a, b rune) int { return cmp.Compare(b, a) })
+	return NewRunesValue(sorted, false), nil
+}
+
+// In-place twin of `rsort`.
+//
+//kavun:member rsort_in_place impure () -> runes
+func runesRsortInPlace(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	name := id.String()
+	o := (*Runes)(v.Ptr)
+	if v.Immutable {
+		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+	}
+	slices.SortFunc(o.Elements, func(a, b rune) int { return cmp.Compare(b, a) })
 	return v, nil
 }
 
@@ -738,35 +926,56 @@ func runesForEach(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	return v, nil
 }
 
-// Answer the first position of a match of an element, a run or a predicate, or `undefined` (the `default` when
-// given) on a miss.
+// Answer the first position of a match of an element or a run, or `undefined` (the `default` when given) on a
+// miss.
 //
-// A function argument gets the element, or `(index, element)` when it does not accept one argument
-// ([callbacks](#callbacks)).
-//
-// The only two locators. Element, run, predicate, or absent; a miss answers `undefined` — never `-1` — or the
-// optional trailing default. Deliberately singular: `index` can miss, so its second argument is the default, and
-// there is no variadic set form.
+// Element or run, required; a miss answers `undefined` — never `-1` — or the optional trailing default.
+// Deliberately singular: `index` can miss, so its second argument is the default, and there is no variadic set
+// form. A function raises: the test forms are [`index_if`](#index_if) and [`index_last_if`](#index_last_if).
 //
 // ```go
 // u"héllo".index('l')             // => 2 — symbol position
 // u"héllo".index("llo")           // => 2
-// u"abc".index(func(r) { return r > 'a' })    // => 1
 // u"abc".index('z')               // => undefined
 // u"abc".index('z', -1)           // => -1 — only if you ask for it
 // u"héllo".index_last('l')        // => 3
+// u"héllo".index()                // Error: wrong_num_arguments
 // ```
 //
-//kavun:member index pure ([x[, default]]) -> int
-func runesIndex(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
-	return runesLocate(vm, "index", v, args, false)
+//kavun:member index pure (x[, default]) -> int
+func runesIndex(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+	return runesLocate("index", "index_if", v, args, false)
 }
 
 // Answer the last position of a match, or `undefined` (the `default` when given) on a miss; see [`index`](#index).
 //
-//kavun:member index_last pure ([x[, default]]) -> int
-func runesIndexLast(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
-	return runesLocate(vm, "index_last", v, args, true)
+//kavun:member index_last pure (x[, default]) -> int
+func runesIndexLast(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+	return runesLocate("index_last", "index_last_if", v, args, true)
+}
+
+// Answer the first position of a symbol that passes the test, or `undefined` (the `default` when given) on a
+// miss.
+//
+// The test gets the symbol, or `(index, symbol)` when it does not accept one argument ([callbacks](#callbacks)).
+//
+// ```go
+// u"abc".index_if(func(r) { return r > 'a' })        // => 1
+// u"abc".index_last_if(func(r) { return r > 'a' })   // => 2
+// u"abc".index_if(func(r) { return r > 'z' }, -1)    // => -1
+// ```
+//
+//kavun:member index_if pure (pred[, default]) -> int
+func runesIndexIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return runesLocateIf(vm, id.String(), (*Runes)(v.Ptr).Elements, args, false)
+}
+
+// Answer the last position of a symbol that passes the test, or `undefined` (the `default` when given) on a miss;
+// see [`index_if`](#index_if).
+//
+//kavun:member index_last_if pure (pred[, default]) -> int
+func runesIndexLastIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return runesLocateIf(vm, id.String(), (*Runes)(v.Ptr).Elements, args, true)
 }
 
 // Cut into pieces of the given widths, then what remains: `k` widths answer `k + 1` `runes`.
@@ -896,33 +1105,36 @@ func runesSliceView(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	return res, nil
 }
 
-// Add the arguments at the back as whole operands: text spreads as a run, a symbol is one element.
+// Join the arguments at the back, in argument order: each is what `+` takes — text (a `string`, `runes`,
+// `bytes`) or a symbol (a `rune`, a `byte`).
 //
-// `append`/`prepend` take whole operands in order — `x.append(a, b)` ≡ `x + a + b` — mixing runs and elements
-// freely.
+// `x.concat(a)` ≡ `x + a`, and `x.concat(a, b)` ≡ `x + a + b`: whatever `+` refuses, `concat` refuses — an `int`
+// is a number, never text (one symbol by code point is [`push`](#push)), and an `array` is never unpacked (spread
+// it at the call). No arguments is a no-op.
 //
 // ```go
-// u"ab".append("cd", 'x', bytes("yz"))    // => u"abcdxyz"
-// u"cd".prepend("ab", 'x')                // => u"abxcd" — argument order kept at the front
+// u"ab".concat("cd", 'x', bytes("yz"))    // => u"abcdxyz"
+// u"cd".concat_first("ab", 'x')           // => u"abxcd" — argument order kept at the front
+// u"ab".concat(99)                        // Error: invalid_argument_type — an int is no text: u"ab".push(99)
 // ```
 //
-//kavun:member append pure (...xs) -> runes
-func runesAppend(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	return runesTypeAppend(v, args, false)
+//kavun:member concat pure (...xs) -> runes
+func runesConcat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	return runesTypeConcat(v, id.String(), args, false)
 }
 
-// In-place twin of `append`.
+// In-place twin of `concat`.
 //
-//kavun:member append_in_place impure (...xs) -> runes
-func runesAppendInPlace(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	return runesTypeAppend(v, args, true)
+//kavun:member concat_in_place impure (...xs) -> runes
+func runesConcatInPlace(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	return runesTypeConcat(v, id.String(), args, true)
 }
 
-// Add the arguments at the front as whole operands, in argument order; see [`append`](#append).
+// Join the arguments at the front, in argument order; see [`concat`](#concat).
 //
-//kavun:member prepend pure (...xs) -> runes
-func runesPrepend(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	items, err := runesAddItems("prepend", args)
+//kavun:member concat_first pure (...xs) -> runes
+func runesConcatFirst(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	items, err := runesConcatItems(id.String(), "push_first", args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -933,17 +1145,17 @@ func runesPrepend(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	return NewRunesValue(out, false), nil
 }
 
-// In-place twin of `prepend`.
+// In-place twin of `concat_first`.
 //
-//kavun:member prepend_in_place impure (...xs) -> runes
-func runesPrependInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	const name = "prepend_in_place"
-	items, err := runesAddItems(name, args)
-	if err != nil {
-		return Undefined, err
-	}
+//kavun:member concat_first_in_place impure (...xs) -> runes
+func runesConcatFirstInPlace(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	name := id.String()
 	if v.Immutable {
 		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+	}
+	items, err := runesConcatItems(name, "push_first", args)
+	if err != nil {
+		return Undefined, err
 	}
 	o := (*Runes)(v.Ptr)
 	o.Set(slices.Insert(o.Elements, 0, items...))
@@ -1043,6 +1255,9 @@ func runesInsert(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if err != nil {
 		return Undefined, err
 	}
+	if err := refuseArrayItems(name, symbolArgKind, "s."+name+"(i, xs...)", args[1:]); err != nil {
+		return Undefined, err
+	}
 	items, err := runesPushItems(name, args[1:])
 	if err != nil {
 		return Undefined, err
@@ -1062,6 +1277,9 @@ func runesInsertInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 	o := (*Runes)(v.Ptr)
 	at, err := readEditPos(name, args, len(o.Elements))
 	if err != nil {
+		return Undefined, err
+	}
+	if err := refuseArrayItems(name, symbolArgKind, "s."+name+"(i, xs...)", args[1:]); err != nil {
 		return Undefined, err
 	}
 	items, err := runesPushItems(name, args[1:])
@@ -1094,6 +1312,9 @@ func runesSplice(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	}
 	var items []rune
 	if len(args) > 2 {
+		if err = refuseArrayItems("splice", textArgKind, "s.splice(start, n, xs...)", args[2:]); err != nil {
+			return Undefined, err
+		}
 		if items, err = runesAddItems("splice", args[2:]); err != nil {
 			return Undefined, err
 		}
@@ -1120,6 +1341,9 @@ func runesSpliceInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 	}
 	var items []rune
 	if len(args) > 2 {
+		if err = refuseArrayItems(name, textArgKind, "s."+name+"(start, n, xs...)", args[2:]); err != nil {
+			return Undefined, err
+		}
 		if items, err = runesAddItems(name, args[2:]); err != nil {
 			return Undefined, err
 		}
@@ -1308,7 +1532,7 @@ func runesPascalCase(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 //
 // ```go
 // u"abc".reduce(0, func(acc, r) { return acc + r.int() })  // => 294
-// u"ab".reduce(u"".copy(), func(acc, r) { return acc.append(r, r) })  // => u"aabb"
+// u"ab".reduce(u"".copy(), func(acc, r) { return acc.concat(r, r) })  // => u"aabb"
 // ```
 //
 //kavun:member reduce pure (init, fn) -> value
@@ -1361,24 +1585,25 @@ func runesRepeat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Split the text into an array of the pieces between the separators.
 //
-// Separators come from the dispatch menu: element, run, homogeneous variadic set, element-level predicate, or
-// absent (= the blank set). **Explicit separators keep empty pieces** — n hits produce n+1 pieces; the no-arg
-// blank form separates on runs of whitespace and drops empties. An empty-run separator matches nothing. There
-// is **no limit argument**. The pieces are `runes`.
+// A separator is an element or a run; several are a homogeneous variadic set; with no argument the separators are
+// the runs of whitespace ∪ NUL. **Explicit separators keep empty pieces** — n hits produce n+1 pieces; the no-arg
+// form separates on runs of whitespace and drops empties. An empty-run separator matches nothing. There is
+// **no limit argument** (one cut is [`split_once`](#split_once)). A function raises: the test form is
+// [`split_if`](#split_if). The pieces are `runes`.
 //
 // ```go
 // u"a,,b".split(',')              // => [u"a", u"", u"b"] — empties kept
 // u"a::b::c".split("::")          // => [u"a", u"b", u"c"]
 // u"a,b;c".split(',', ';')        // => [u"a", u"b", u"c"] — element set
 // u"a,b;c".split(',', "::")       // Error: invalid_argument_type — mixed element + run set
-// u"a1b2c".split(func(r) { return r >= '0' && r <= '9' })  // => [u"a", u"b", u"c"]
-// u"  a b \t c ".split()          // => [u"a", u"b", u"c"] — blank separators, empties dropped
+// u"  a b \t c ".split()          // => [u"a", u"b", u"c"] — whitespace separators, empties dropped
 // u"ab".split("")                 // => [u"ab"] — an empty run matches nothing
+// u"a1b".split(func(r) { return r == '1' })   // Error: invalid_argument_type — the test form is split_if
 // ```
 //
 //kavun:member split pure (...seps) -> array
-func runesSplit(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
-	const name = "split"
+func runesSplit(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	name := id.String()
 	elems := (*Runes)(v.Ptr).Elements
 
 	if len(args) == 0 {
@@ -1400,39 +1625,12 @@ func runesSplit(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 		return NewArrayValue(pieces, false), nil
 	}
 
-	pieces := make([]Value, 0, 4)
-	start := 0
-
-	if args[0].IsCallable() {
-		if len(args) > 1 {
-			return Undefined, seq.ErrPredicateAmongMany(name)
-		}
-		cb, err := newElemCallback(vm, name, args[0])
-		if err != nil {
-			return Undefined, err
-		}
-		for i, e := range elems {
-			res, err := cb.Call(i, RuneValue(e))
-			if err != nil {
-				return Undefined, err
-			}
-			hit, err := res.IsTrue()
-			if err != nil {
-				return Undefined, err
-			}
-			if hit {
-				pieces = append(pieces, runesPiece(elems[start:i]))
-				start = i + 1
-			}
-		}
-		pieces = append(pieces, runesPiece(elems[start:]))
-		return NewArrayValue(pieces, false), nil
-	}
-
-	runs, err := runesReadRunSet(name, args, "one reading per call (a function among several arguments always raises)")
+	runs, err := runesReadSeparators(name, "split_if", args)
 	if err != nil {
 		return Undefined, err
 	}
+	pieces := make([]Value, 0, 4)
+	start := 0
 	for i := 0; i < len(elems); {
 		if k := seq.RunLengthAt(elems, i, runs); k > 0 {
 			pieces = append(pieces, runesPiece(elems[start:i]))
@@ -1443,6 +1641,27 @@ func runesSplit(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 		}
 	}
 	pieces = append(pieces, runesPiece(elems[start:]))
+	return NewArrayValue(pieces, false), nil
+}
+
+// Split the text at every symbol that passes the test; the passing symbols are dropped.
+//
+// The test gets the symbol, or `(index, symbol)` when it does not accept one argument ([callbacks](#callbacks)).
+// Every passing symbol is a cut — n of them make n+1 pieces, so neighbouring ones and ones at the ends leave
+// empty pieces. The pieces are `runes`.
+//
+// ```go
+// u"a1b2c".split_if(func(r) { return r >= '0' && r <= '9' })   // => [u"a", u"b", u"c"]
+// u"1a22".split_if(func(r) { return r == '2' || r == '1' })     // => [u"", u"a", u"", u""]
+// u"".split_if(func(r) { return true })                        // => [u""]
+// ```
+//
+//kavun:member split_if pure (pred) -> array
+func runesSplitIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	pieces, err := runesSplitPieces(vm, id.String(), (*Runes)(v.Ptr).Elements, args)
+	if err != nil {
+		return Undefined, err
+	}
 	return NewArrayValue(pieces, false), nil
 }
 
@@ -1465,93 +1684,75 @@ func runesSplitLines(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	return NewArrayValue(arr, false), nil
 }
 
-// Split at the first separator hit into exactly three pieces, `[before, sep, after]`.
+// Split around the first match of a separator into three parts, `[head, separator, tail]`.
 //
-// `partition` splits at the **first** hit into `[before, separator, after]`; a miss answers `[r, u"", u""]`. With
-// no argument the separator is the whole first maximal run of blank filler. Separators take the same menu as
-// [`split`](#split); the pieces are `runes`.
+// The separators are read as [`split`](#split) reads them — an element or a run, several a homogeneous set — and
+// the first position where one matches is the cut, the longest separator there winning. The answer is always three
+// parts, each `runes`: a head or a tail with nothing in it is empty, and only a **miss** answers `undefined` — the
+// receiver whole, then `undefined` twice —, so a destructuring always binds and `v ?= x` supplies a default.
+// At least one separator is required. A function raises: the test form is [`split_once_if`](#split_once_if).
 //
 // ```go
-// u"key=value=x".partition("=")   // => [u"key", u"=", u"value=x"]
+// u"k=v=w".split_once("=")        // => [u"k", u"=", u"v=w"]
+// u"k=".split_once("=")           // => [u"k", u"=", u""]
+// u"kv".split_once("=")           // => [u"kv", undefined, undefined] — a miss
+// u"a::b".split_once(":", "::")   // => [u"a", u"::", u"b"] — the longest separator at the cut
+// u"kv".split_once()              // Error: wrong_num_arguments
 // ```
 //
-//kavun:member partition pure (...seps) -> array
-func runesPartition(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
-	// The separator at the first hit is the longest run at that position.
-	const name = "partition"
+//kavun:member split_once pure (sep, ...more) -> array
+func runesSplitOnce(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	runs, err := runesReadSeparators(id.String(), "split_once_if", args)
+	if err != nil {
+		return Undefined, err
+	}
 	elems := (*Runes)(v.Ptr).Elements
-	found, n := -1, 0
-
-	switch {
-	case len(args) == 0:
-		for i, e := range elems {
-			if text.IsBlankRune(e) {
-				found, n = i, 1
-				for found+n < len(elems) && text.IsBlankRune(elems[found+n]) {
-					n++
-				}
-				break
-			}
-		}
-
-	case args[0].IsCallable():
-		if len(args) > 1 {
-			return Undefined, seq.ErrPredicateAmongMany(name)
-		}
-		cb, err := newElemCallback(vm, name, args[0])
-		if err != nil {
-			return Undefined, err
-		}
-		for i, e := range elems {
-			res, err := cb.Call(i, RuneValue(e))
-			if err != nil {
-				return Undefined, err
-			}
-			hit, err := res.IsTrue()
-			if err != nil {
-				return Undefined, err
-			}
-			if hit {
-				found, n = i, 1
-				break
-			}
-		}
-
-	default:
-		runs, err := runesReadRunSet(name, args, "one reading per call (a function among several arguments always raises)")
-		if err != nil {
-			return Undefined, err
-		}
-		for i := range elems {
-			if k := seq.RunLengthAt(elems, i, runs); k > 0 {
-				found, n = i, k
-				break
-			}
-		}
-	}
-
-	if found < 0 {
-		return NewArrayValue([]Value{runesPiece(elems), runesPiece(nil), runesPiece(nil)}, false), nil
-	}
-	return NewArrayValue([]Value{runesPiece(elems[:found]), runesPiece(elems[found : found+n]), runesPiece(elems[found+n:])}, false), nil
+	at, n := runesFindSeparator(elems, runs)
+	return runesSplitOnceAnswer(elems, at, n), nil
 }
 
-// Repeatedly drop the elements at both ends while they belong to the set (the blank set with no argument).
+// Split around the first symbol that passes the test into three parts, `[head, symbol, tail]`.
 //
-// The trim family takes a **set of elements** and strips while members of the set repeat at the edge. A run
-// argument raises — the anchored run form is `remove_prefix`/`remove_suffix`. No arguments = the blank set.
+// The test gets the symbol, or `(index, symbol)` when it does not accept one argument ([callbacks](#callbacks)),
+// up to the first that passes. The answer is [`split_once`](#split_once)'s: always three parts, and on a miss the
+// receiver whole, then `undefined` twice.
+//
+// ```go
+// u"ab1cd".split_once_if(func(r) { return r >= '0' && r <= '9' })   // => [u"ab", u"1", u"cd"]
+// u"abcd".split_once_if(func(r) { return r >= '0' && r <= '9' })    // => [u"abcd", undefined, undefined]
+// ```
+//
+//kavun:member split_once_if pure (pred) -> array
+func runesSplitOnceIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	elems := (*Runes)(v.Ptr).Elements
+	idx, err := runesLocateIf(vm, id.String(), elems, args[:1], false)
+	if err != nil {
+		return Undefined, err
+	}
+	if idx.Type != value.Int {
+		return runesSplitOnceAnswer(elems, -1, 0), nil
+	}
+	return runesSplitOnceAnswer(elems, int(int64(idx.Data)), 1), nil
+}
+
+// Repeatedly drop the elements at both ends while they belong to the set (whitespace ∪ NUL with no argument).
+//
+// The trim family takes a **set of elements** — every argument one symbol — and strips while members of the set
+// repeat at the edge. A run argument raises — the anchored run form is `remove_prefix`/`remove_suffix`. No
+// arguments = whitespace ∪ NUL. A function is a test, not a symbol: it raises, and [`trim_if`](#trim_if) takes it.
 //
 // ```go
 // u"xxhixx".trim('x')             // => u"hi"
 // u"xyhixy".trim('x', 'y')        // => u"hi"
-// u"xyhixy".trim("xy")            // Error: invalid_argument_type: trim takes a set of elements, not a run
+// u"xyhixy".trim("xy")            // Error: invalid_argument_type: one argument is one symbol — write 'x'
+// u"".trim(func(r) { return true })   // Error: invalid_argument_type — the test form is trim_if
 // u"  hi  ".trim_start()          // => u"hi  "
 // u"  hi  ".trim_end()            // => u"  hi"
 // ```
 //
 //kavun:member trim pure (...set) -> runes
 func runesTrim(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	out, err := runesTrimmed("trim", v, args, true, true)
+	out, err := runesTrimmed("trim", "trim_if", v, args, true, true)
 	if err != nil {
 		return Undefined, err
 	}
@@ -1566,7 +1767,7 @@ func runesTrimInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if v.Immutable {
 		return Undefined, errs.NewNotMutableError(name, v.TypeName())
 	}
-	out, err := runesTrimmed(name, v, args, true, true)
+	out, err := runesTrimmed(name, "trim_if_in_place", v, args, true, true)
 	if err != nil {
 		return Undefined, err
 	}
@@ -1574,11 +1775,11 @@ func runesTrimInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	return v, nil
 }
 
-// Drop the leading elements that belong to the set (the blank set with no argument); see [`trim`](#trim).
+// Drop the leading elements that belong to the set (whitespace ∪ NUL with no argument); see [`trim`](#trim).
 //
 //kavun:member trim_start pure (...set) -> runes
 func runesTrimStart(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	out, err := runesTrimmed("trim_start", v, args, true, false)
+	out, err := runesTrimmed("trim_start", "trim_start_if", v, args, true, false)
 	if err != nil {
 		return Undefined, err
 	}
@@ -1593,7 +1794,7 @@ func runesTrimStartInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, err
 	if v.Immutable {
 		return Undefined, errs.NewNotMutableError(name, v.TypeName())
 	}
-	out, err := runesTrimmed(name, v, args, true, false)
+	out, err := runesTrimmed(name, "trim_start_if_in_place", v, args, true, false)
 	if err != nil {
 		return Undefined, err
 	}
@@ -1601,11 +1802,11 @@ func runesTrimStartInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, err
 	return v, nil
 }
 
-// Drop the trailing elements that belong to the set (the blank set with no argument); see [`trim`](#trim).
+// Drop the trailing elements that belong to the set (whitespace ∪ NUL with no argument); see [`trim`](#trim).
 //
 //kavun:member trim_end pure (...set) -> runes
 func runesTrimEnd(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	out, err := runesTrimmed("trim_end", v, args, false, true)
+	out, err := runesTrimmed("trim_end", "trim_end_if", v, args, false, true)
 	if err != nil {
 		return Undefined, err
 	}
@@ -1620,7 +1821,7 @@ func runesTrimEndInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error
 	if v.Immutable {
 		return Undefined, errs.NewNotMutableError(name, v.TypeName())
 	}
-	out, err := runesTrimmed(name, v, args, false, true)
+	out, err := runesTrimmed(name, "trim_end_if_in_place", v, args, false, true)
 	if err != nil {
 		return Undefined, err
 	}
@@ -1628,10 +1829,146 @@ func runesTrimEndInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error
 	return v, nil
 }
 
+// Drop the leading and the trailing run of symbols that pass the test.
+//
+// The test gets the symbol, or `(index, symbol)` when it does not accept one argument ([callbacks](#callbacks));
+// the index is the symbol's position in the receiver, at either end. The value form, a set of symbols, is
+// [`trim`](#trim).
+//
+// ```go
+// u"12ab3".trim_if(func(r) { return r >= '0' && r <= '9' })        // => u"ab"
+// u"12ab3".trim_start_if(func(r) { return r >= '0' && r <= '9' })  // => u"ab3"
+// u"12ab3".trim_end_if(func(r) { return r >= '0' && r <= '9' })    // => u"12ab"
+// u"abcd".trim_if(func(i, r) { return i == 0 || i == 3 })          // => u"bc"
+// u"ab".trim_if('a')                                               // Error: invalid_argument_type — a test is a function
+// ```
+//
+//kavun:member trim_if pure (pred) -> runes
+func runesTrimIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	elems := (*Runes)(v.Ptr).Elements
+	lo, hi, err := runesPassingEnds(vm, id.String(), elems, args, true, true)
+	if err != nil {
+		return Undefined, err
+	}
+	return NewRunesValue(slices.Clone(elems[lo:hi]), false), nil
+}
+
+// In-place twin of `trim_if`.
+//
+// The receiver changes only once every test has answered: a test that raises leaves it untouched.
+//
+//kavun:member trim_if_in_place impure (pred) -> runes
+func runesTrimIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	name := id.String()
+	if v.Immutable {
+		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+	}
+	elems := (*Runes)(v.Ptr).Elements
+	lo, hi, err := runesPassingEnds(vm, name, elems, args, true, true)
+	if err != nil {
+		return Undefined, err
+	}
+	(*Runes)(v.Ptr).Set(slices.Clone(elems[lo:hi]))
+	return v, nil
+}
+
+// Drop the leading run of symbols that pass the test; see [`trim_if`](#trim_if).
+//
+// The same operation as [`drop_while`](#drop_while).
+//
+//kavun:member trim_start_if pure (pred) -> runes
+func runesTrimStartIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	elems := (*Runes)(v.Ptr).Elements
+	lo, _, err := runesPassingEnds(vm, id.String(), elems, args, true, false)
+	if err != nil {
+		return Undefined, err
+	}
+	return NewRunesValue(slices.Clone(elems[lo:]), false), nil
+}
+
+// In-place twin of `trim_start_if`.
+//
+//kavun:member trim_start_if_in_place impure (pred) -> runes
+func runesTrimStartIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	name := id.String()
+	if v.Immutable {
+		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+	}
+	elems := (*Runes)(v.Ptr).Elements
+	lo, _, err := runesPassingEnds(vm, name, elems, args, true, false)
+	if err != nil {
+		return Undefined, err
+	}
+	(*Runes)(v.Ptr).Set(slices.Clone(elems[lo:]))
+	return v, nil
+}
+
+// Drop the trailing run of symbols that pass the test; see [`trim_if`](#trim_if).
+//
+//kavun:member trim_end_if pure (pred) -> runes
+func runesTrimEndIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	elems := (*Runes)(v.Ptr).Elements
+	_, hi, err := runesPassingEnds(vm, id.String(), elems, args, false, true)
+	if err != nil {
+		return Undefined, err
+	}
+	return NewRunesValue(slices.Clone(elems[:hi]), false), nil
+}
+
+// In-place twin of `trim_end_if`.
+//
+//kavun:member trim_end_if_in_place impure (pred) -> runes
+func runesTrimEndIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	name := id.String()
+	if v.Immutable {
+		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+	}
+	elems := (*Runes)(v.Ptr).Elements
+	_, hi, err := runesPassingEnds(vm, name, elems, args, false, true)
+	if err != nil {
+		return Undefined, err
+	}
+	(*Runes)(v.Ptr).Set(slices.Clone(elems[:hi]))
+	return v, nil
+}
+
+// Answer the leading run of symbols that pass the test.
+//
+// The test gets the symbol, or `(index, symbol)` when it does not accept one argument ([callbacks](#callbacks)).
+// [`drop_while`](#drop_while) answers the rest, so `x.take_while(f).concat(x.drop_while(f))` is `x`.
+//
+// ```go
+// u"123ab".take_while(func(r) { return r >= '0' && r <= '9' })   // => u"123"
+// u"123ab".drop_while(func(r) { return r >= '0' && r <= '9' })   // => u"ab"
+// ```
+//
+//kavun:member take_while pure (pred) -> runes
+func runesTakeWhile(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	elems := (*Runes)(v.Ptr).Elements
+	lo, _, err := runesPassingEnds(vm, id.String(), elems, args, true, false)
+	if err != nil {
+		return Undefined, err
+	}
+	return NewRunesValue(slices.Clone(elems[:lo]), false), nil
+}
+
+// Answer the symbols after the leading run that passes the test; the same operation as
+// [`trim_start_if`](#trim_start_if); see [`take_while`](#take_while).
+//
+//kavun:member drop_while pure (pred) -> runes
+func runesDropWhile(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	elems := (*Runes)(v.Ptr).Elements
+	lo, _, err := runesPassingEnds(vm, id.String(), elems, args, true, false)
+	if err != nil {
+		return Undefined, err
+	}
+	return NewRunesValue(slices.Clone(elems[lo:]), false), nil
+}
+
 // Report whether the `runes` value starts with the element or run, or with any of a set of them.
 //
 // The prefix/suffix tests take an element, a run, or a variadic run set — no predicate, no absent form ("first
-// symbol satisfies f" is `index(f) == 0`).
+// symbol satisfies f" is `index_if(f) == 0`).
 //
 // ```go
 // u"foobar".has_prefix("foo")             // => true
@@ -1730,16 +2067,17 @@ func runesRemoveSuffixInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, 
 // Replace every occurrence of `old`, an element or a run, with `new`.
 //
 // Element or run in both positions; every occurrence, leftmost, non-overlapping. Never variadic (the second
-// position is the replacement), never a predicate.
+// position is the replacement). A function as `old` raises: the test form is [`replace_if`](#replace_if).
 //
 // ```go
 // u"a-b-c".replace("-", " / ")    // => u"a / b / c"
 // u"a-b-c".replace('-', '+')      // => u"a+b+c"
+// u"".replace(func(r) { return true }, '+')   // Error: invalid_argument_type — the test form is replace_if
 // ```
 //
 //kavun:member replace pure (old, new) -> runes
 func runesReplace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	out, err := runesReplaced("replace", v, args)
+	out, err := runesReplaced("replace", "replace_if", v, args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -1754,7 +2092,43 @@ func runesReplaceInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error
 	if v.Immutable {
 		return Undefined, errs.NewNotMutableError(name, v.TypeName())
 	}
-	out, err := runesReplaced(name, v, args)
+	out, err := runesReplaced(name, "replace_if_in_place", v, args)
+	if err != nil {
+		return Undefined, err
+	}
+	(*Runes)(v.Ptr).Set(out)
+	return v, nil
+}
+
+// Replace every symbol that passes the test with `new`.
+//
+// The test gets the symbol, or `(index, symbol)` when it does not accept one argument ([callbacks](#callbacks)).
+// `new` is read as [`replace`](#replace) reads it: a symbol or a piece of text.
+//
+// ```go
+// u"a1b22".replace_if(func(r) { return r >= '0' && r <= '9' }, '#')   // => u"a#b##"
+// u"ab".replace_if(func(r) { return r == 'a' }, "xy")                // => u"xyb" — a piece of text
+// u"ab".replace_if(func(r) { return true }, ["x"])                   // Error: invalid_argument_type — pass one value
+// ```
+//
+//kavun:member replace_if pure (pred, new) -> runes
+func runesReplaceIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	out, err := runesReplacedIf(vm, id.String(), v, args)
+	if err != nil {
+		return Undefined, err
+	}
+	return NewRunesValue(out, false), nil
+}
+
+// In-place twin of `replace_if`.
+//
+//kavun:member replace_if_in_place impure (pred, new) -> runes
+func runesReplaceIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	name := id.String()
+	if v.Immutable {
+		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+	}
+	out, err := runesReplacedIf(vm, name, v, args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -1765,7 +2139,7 @@ func runesReplaceInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error
 // Pad at the front with the fill element until length `n`.
 //
 // Width in **symbols**; the fill is exactly **one element** (a run fill would hide a truncation rule — build the
-// run and append it instead). Default fill is the space. A width at or below the length is a no-op; one past
+// run and concat it instead). Default fill is the space. A width at or below the length is a no-op; one past
 // `4294967296` symbols raises rather than exhausting the host.
 //
 // ```go

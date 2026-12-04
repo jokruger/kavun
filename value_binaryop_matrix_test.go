@@ -13,6 +13,8 @@ package kavun_test
 // and t.Run subtest names are what make "which row broke" legible in `go test -v` output.
 
 import (
+	"errors"
+	"strings"
 	"testing"
 	"time"
 	"uuid"
@@ -85,6 +87,19 @@ func matrixOrder(t *testing.T, loName string, lo core.Value, hiName string, hi c
 	}
 }
 
+// matrixUndefinedErr asserts a binary cell with an undefined operand: invalid_binary_operator in the
+// `<left> <op> <right>` form, with undefined's guidance (an operator that needs the value raises).
+func matrixUndefinedErr(t *testing.T, lhs core.Value, op token.Token, rhs core.Value) {
+	t.Helper()
+	t.Run(lhs.TypeName()+" "+op.String()+" "+rhs.TypeName()+" -> vm error (undefined has no value)", func(t *testing.T) {
+		_, err := lhs.BinaryOp(op, rhs)
+		require.Error(t, err)
+		require.Equal(t, errs.KindInvalidBinaryOperator, kindOfErr(err))
+		require.True(t, strings.HasSuffix(err.Error(), lhs.TypeName()+" "+op.String()+" "+rhs.TypeName()+
+			": undefined has no value — test for it with == / !=, or supply a default"), err.Error())
+	})
+}
+
 func matrixUnaryOK(t *testing.T, name string, op token.Token, rhs core.Value, want core.Value) {
 	t.Helper()
 	t.Run(name, func(t *testing.T) {
@@ -103,10 +118,11 @@ func matrixUnaryErr(t *testing.T, name string, op token.Token, rhs core.Value) {
 }
 
 // ## Universal — undefined / error
-// Wildcard rows ("any, either order") are tested against a representative sample of types
-// (int, string, bool, array, time) rather than all 16 — the matrix's own convention for these
-// rows, since the behavior is identical for every other type by construction (undefined/error's
-// hooks never inspect the other operand's type at all).
+// undefined answers questions about itself (==, !=, membership as an array's element, truthiness); every
+// operator that needs its value raises — every binary operator, with undefined on either side
+// or both, against every operand type of the matrix: no type matches undefined, so every pair reaches
+// undefined's hook, which refuses it with one message. The error wildcard rows are tested against a
+// representative sample of types (int, string, bool, array).
 //
 // ==/!= rows are tested via Value.Equal() directly, not BinaryOp() — opcodes.Equal/opcodes.NotEqual never
 // dispatch to BinaryOp for any type, undefined/error included (confirmed by reading vm/vm.go).
@@ -126,10 +142,37 @@ func TestMatrix_Universal(t *testing.T) {
 		t.Run(name+" == undefined -> false", func(t *testing.T) {
 			require.False(t, v.Equal(core.Undefined))
 		})
-		matrixOK(t, "undefined + "+name+" -> undefined", core.Undefined, tokens.Add, v, core.Undefined)
-		matrixOK(t, name+" + undefined -> undefined", v, tokens.Add, core.Undefined, core.Undefined)
-		matrixOK(t, "undefined < "+name+" -> undefined", core.Undefined, tokens.Less, v, core.Undefined)
 	}
+	binaryOps := []token.Token{tokens.Add, tokens.Sub, tokens.Mul, tokens.Quo, tokens.Rem, tokens.And, tokens.Or, tokens.Xor,
+		tokens.AndNot, tokens.Shl, tokens.Shr, tokens.Less, tokens.Greater, tokens.LessEq, tokens.GreaterEq}
+	mathModule, ok := core.LookupModule("math")
+	require.True(t, ok)
+	operands := append(matrixOperands(), core.UUIDValue(uuid.MustParse("017f22e2-79b0-7cc3-98c4-dc0c0c07398f")),
+		mathModule.New(), core.Undefined)
+	for _, op := range binaryOps {
+		for _, v := range operands {
+			matrixUndefinedErr(t, core.Undefined, op, v)
+			if v.Type != core.Undefined.Type {
+				matrixUndefinedErr(t, v, op, core.Undefined)
+			}
+		}
+	}
+	// membership: undefined as the element is a question about it (answers); as the container it has no
+	// elements to ask about (raises)
+	t.Run("undefined in [1, undefined] -> true", func(t *testing.T) {
+		found, err := core.NewArrayValue([]core.Value{i, core.Undefined}, false).Contains(core.Undefined)
+		require.NoError(t, err)
+		require.True(t, found)
+	})
+	t.Run("undefined in [1] -> false", func(t *testing.T) {
+		found, err := arr.Contains(core.Undefined)
+		require.NoError(t, err)
+		require.False(t, found)
+	})
+	t.Run("int in undefined -> vm error", func(t *testing.T) {
+		_, err := core.Undefined.Contains(i)
+		require.Equal(t, errs.KindInvalidBinaryOperator, kindOfErr(err))
+	})
 
 	e := core.NewErrorValue(core.Undefined, core.KindUser, errs.CategoryUser, false)
 	e2 := core.NewErrorValue(core.NewStringValue("other"), core.KindUser, errs.CategoryUser, false)
@@ -150,9 +193,15 @@ func TestMatrix_Universal(t *testing.T) {
 		matrixErr(t, name+" + error -> vm error", v, tokens.Add, e)
 	}
 
-	// undefined wins over error, per the implementor contract.
-	matrixOK(t, "error + undefined -> undefined", e, tokens.Add, core.Undefined, core.Undefined)
-	matrixOK(t, "undefined + error -> undefined", core.Undefined, tokens.Add, e, core.Undefined)
+	// error with undefined: both refuse; the error operand outranks undefined's guidance, so the message
+	// reports the pair as an error operand's refusal does
+	for _, c := range []struct{ l, r core.Value }{{e, core.Undefined}, {core.Undefined, e}} {
+		t.Run(c.l.TypeName()+" + "+c.r.TypeName()+" -> vm error (the error operand's refusal)", func(t *testing.T) {
+			_, err := c.l.BinaryOp(tokens.Add, c.r)
+			require.Equal(t, errs.KindInvalidBinaryOperator, kindOfErr(err))
+			require.Equal(t, c.l.TypeName()+" + "+c.r.TypeName(), err.(*errs.Error).Message)
+		})
+	}
 }
 
 // ## Unary
@@ -175,8 +224,6 @@ func TestMatrix_Unary(t *testing.T) {
 	matrixUnaryOK(t, "- int -> int", tokens.Sub, core.IntValue(5), core.IntValue(-5))
 	matrixUnaryOK(t, "- float -> float", tokens.Sub, core.FloatValue(5), core.FloatValue(-5))
 	matrixUnaryOK(t, "- byte -> byte (ring negation)", tokens.Sub, core.ByteValue(1), core.ByteValue(255))
-	matrixUnaryOK(t, "- undefined -> undefined", tokens.Sub, core.Undefined, core.Undefined)
-	matrixUnaryOK(t, "^ undefined -> undefined", tokens.Xor, core.Undefined, core.Undefined)
 	matrixUnaryOK(t, "^ int -> int", tokens.Xor, core.IntValue(0), core.IntValue(^int64(0)))
 	matrixUnaryOK(t, "^ byte -> byte", tokens.Xor, core.ByteValue(0), core.ByteValue(0xFF))
 	matrixUnaryOK(t, "^ bool -> bool", tokens.Xor, core.True, core.False)
@@ -188,6 +235,14 @@ func TestMatrix_Unary(t *testing.T) {
 	matrixUnaryErr(t, "^ rune -> vm error (rune excluded from bitwise entirely)", tokens.Xor, core.RuneValue('a'))
 	matrixUnaryErr(t, "- error -> vm error", tokens.Sub, core.NewErrorValue(core.Undefined, core.KindUser, errs.CategoryUser, false))
 	matrixUnaryErr(t, "^ error -> vm error", tokens.Xor, core.NewErrorValue(core.Undefined, core.KindUser, errs.CategoryUser, false))
+	// a unary operator needs the value: on undefined it raises, with undefined's guidance
+	for _, op := range []token.Token{tokens.Sub, tokens.Xor} {
+		t.Run(op.String()+" undefined -> vm error (undefined has no value)", func(t *testing.T) {
+			_, err := core.Undefined.UnaryOp(op)
+			require.Equal(t, errs.KindInvalidUnaryOperator, kindOfErr(err))
+			require.Equal(t, op.String()+" undefined: undefined has no value — test for it with == / !=, or supply a default", err.(*errs.Error).Message)
+		})
+	}
 }
 
 // ## Numeric arithmetic — int, float, decimal
@@ -357,35 +412,57 @@ func TestMatrix_SequenceConcat(t *testing.T) {
 	matrixOK(t, "bytes + runes content order preserved", byt("ab"), tokens.Add, run("cd"), byt("abcd"))
 }
 
-// ## Sequence/text — removal, lhs-only, no reflected direction
+// ## Collections — `-` is not defined
+//
+// `-` raises invalid_binary_operator on array, string, runes, bytes and dict whatever the right operand — the
+// message names remove, the member that states what is removed. The universal rules still come first: an
+// undefined operand raises with undefined's guidance, an error operand raises. No reflected direction either.
+func matrixOperands() []core.Value {
+	return []core.Value{
+		core.IntValue(1), core.IntValue(98), core.FloatValue(1.5), core.NewDecimalValue(dec128.FromInt64(2)), core.True,
+		core.RuneValue('a'), core.ByteValue('a'), core.ByteValue(200),
+		core.NewStringValue("a"), core.NewStringValue(""), core.NewRunesValue([]rune("a"), false), core.NewBytesValue([]byte("a"), false),
+		core.NewArrayValue([]core.Value{core.IntValue(1)}, false), core.NewArrayValue(nil, false),
+		core.NewDictValue(map[string]core.Value{"a": core.IntValue(1)}, false),
+		core.NewRecordValue(map[string]core.Value{"a": core.IntValue(1)}, false),
+		core.NewIntRangeValue(0, 2, 1),
+		core.NewTimeValue(time.Unix(0, 0).UTC()), matrixDate(2024, 1, 1),
+		core.NewBuiltinClosureValue("f", core.SignatureOf(1, false), func(core.VM, []core.Value) (core.Value, error) { return core.True, nil }),
+	}
+}
+
+func matrixDate(y, m, d int) core.Value {
+	v, _ := civil.New(y, civil.Month(m), d)
+	return core.DateValue(v)
+}
+
 func TestMatrix_SequenceRemoval(t *testing.T) {
 	str := func(s string) core.Value { return core.NewStringValue(s) }
 	byt := func(s string) core.Value { return core.NewBytesValue([]byte(s), false) }
 	run := func(s string) core.Value { return core.NewRunesValue([]rune(s), false) }
-
-	matrixOK(t, "string - string -> string", str("foobar"), tokens.Sub, str("bar"), str("foo"))
-	matrixOK(t, "bytes - byte -> bytes", byt("banana"), tokens.Sub, core.ByteValue('a'), byt("bnn"))
-	matrixOK(t, "bytes - bytes -> bytes", byt("banana"), tokens.Sub, byt("an"), byt("ba"))
-	matrixOK(t, "runes - rune -> runes", run("banana"), tokens.Sub, core.RuneValue('a'), run("bnn"))
-	matrixOK(t, "runes - runes -> runes", run("banana"), tokens.Sub, run("an"), run("ba"))
-	matrixOK(t, "string - rune -> string", str("banana"), tokens.Sub, core.RuneValue('a'), str("bnn"))
-	matrixOK(t, "string - runes -> string", str("banana"), tokens.Sub, run("an"), str("ba"))
-
-	// bytes owns every pairing it's in for removal too, same as + and ordering — the rhs just
-	// needs a byte encoding, which rune/string/runes all already have (via the same conversions +
-	// and ordering already use). This was a real gap found and fixed: bytes - string/runes used to
-	// be a vm error even though the encoding machinery was already sitting right there, unused.
-	matrixOK(t, "bytes - rune -> bytes", byt("banana"), tokens.Sub, core.RuneValue('a'), byt("bnn"))
-	matrixOK(t, "bytes - string -> bytes", byt("banana"), tokens.Sub, str("an"), byt("ba"))
-	matrixOK(t, "bytes - runes -> bytes", byt("banana"), tokens.Sub, run("an"), byt("ba"))
-
-	// `-`'s acceptance equals `+`'s on every sequence receiver
-	matrixOK(t, "string - byte -> string (ASCII)", str("foo"), tokens.Sub, core.ByteValue('f'), str("oo"))
-	matrixOK(t, "string - bytes -> string", str("foo"), tokens.Sub, byt("f"), str("oo"))
-	matrixOK(t, "runes - bytes -> runes", run("foo"), tokens.Sub, byt("f"), run("oo"))
-	matrixOK(t, "runes - string -> runes", run("foo"), tokens.Sub, str("f"), run("oo"))
-
-	// deliberately not defined: no reflected direction for removal (a scalar has no content to remove from)
+	receivers := []core.Value{
+		core.NewArrayValue([]core.Value{core.IntValue(1), core.IntValue(2)}, false),
+		core.NewArrayValue([]core.Value{core.IntValue(1)}, true),
+		str("banana"), run("banana"), core.NewRunesValue([]rune("banana"), true), byt("banana"), core.NewBytesValue([]byte("banana"), true),
+		core.NewDictValue(map[string]core.Value{"a": core.IntValue(1)}, false),
+		core.NewDictValue(map[string]core.Value{"a": core.IntValue(1)}, true),
+	}
+	for _, recv := range receivers {
+		for _, operand := range matrixOperands() {
+			name := recv.TypeName() + " - " + operand.TypeName() + " -> vm error (no - on a collection)"
+			t.Run(name, func(t *testing.T) {
+				_, err := recv.BinaryOp(tokens.Sub, operand)
+				require.Error(t, err)
+				require.Equal(t, errs.KindInvalidBinaryOperator, kindOfErr(err))
+				require.True(t, strings.HasSuffix(err.Error(), ": - is not defined on a collection — use remove"), err.Error())
+				require.True(t, strings.Contains(err.Error(), recv.TypeName()+" - "+operand.TypeName()), err.Error())
+			})
+		}
+		matrixUndefinedErr(t, recv, tokens.Sub, core.Undefined)
+		matrixErr(t, recv.TypeName()+" - error -> vm error", recv, tokens.Sub, core.NewErrorValue(core.IntValue(5), "", errs.CategoryRuntime, false))
+		// no reflected direction: a scalar has no content to remove from
+		matrixErr(t, "int - "+recv.TypeName()+" -> vm error", core.IntValue(1), tokens.Sub, recv)
+	}
 	matrixErr(t, "rune - string -> vm error (no reflected direction for removal)", core.RuneValue('f'), tokens.Sub, str("foo"))
 	matrixErr(t, "byte - bytes -> vm error (no reflected direction for removal)", core.ByteValue('a'), tokens.Sub, byt("banana"))
 }
@@ -403,18 +480,26 @@ func TestMatrix_Collections(t *testing.T) {
 	arrOf := func(vs ...core.Value) core.Value { return core.NewArrayValue(vs, false) }
 	rng := core.NewIntRangeValue(1, 3, 1)
 	matrixOK(t, "array + array -> array", arr(1, 2), tokens.Add, arr(3, 4), arr(1, 2, 3, 4))
-	// member ≡ operator: + takes append's reading (the own kind — another array — spreads, every
-	// other value is one element), - takes remove's (element, or every occurrence of the run)
-	matrixOK(t, "array + int -> array (one element)", arr(1), tokens.Add, core.IntValue(2), arr(1, 2))
-	matrixOK(t, "array + range -> array (one element: materializing is spelled .array())", arr(9), tokens.Add, rng, arrOf(core.IntValue(9), rng))
-	matrixOK(t, "array - int -> array (every equal element)", arr(1, 2, 1), tokens.Sub, core.IntValue(1), arr(2))
-	matrixOK(t, "array - array -> array (every occurrence of the run)", arr(1, 2, 1, 2), tokens.Sub, arr(1, 2), arr())
-	matrixOK(t, "array - array -> not set difference", arr(1, 2, 3, 2), tokens.Sub, arr(3, 2), arr(1, 2))
-	// an operand with no reading of its own for an array hands the operation over and the array
-	// prepends it — `x + a` ≡ `a.prepend(x)`. Only + has this reflected form: the add side is the
-	// only one with a front member, so - (and every other operator) raises instead of inventing one
-	matrixOK(t, "int + array -> array (prepend)", core.IntValue(1), tokens.Add, arr(2), arr(1, 2))
-	matrixOK(t, "range + array -> array (one element, prepended)", rng, tokens.Add, arr(9), arrOf(rng, core.IntValue(9)))
+	matrixOK(t, "array + empty array -> array", arr(1, 2), tokens.Add, arr(), arr(1, 2))
+	matrixOK(t, "array + array of arrays -> array (the elements join)", arr(1), tokens.Add, arrOf(arr(2)), arrOf(core.IntValue(1), arr(2)))
+	matrixOK(t, "immutable array + array -> array", core.NewArrayValue([]core.Value{core.IntValue(1)}, true), tokens.Add, arr(2), arr(1, 2))
+	// member ≡ operator: + is concat narrowed to one operand — a sequence (another array) joins; ANY other
+	// operand raises, naming push (the element verb); an undefined or an error operand raises first
+	for _, operand := range matrixOperands() {
+		if operand.Type == arr().Type {
+			continue
+		}
+		t.Run("array + "+operand.TypeName()+" -> vm error (+ joins two arrays)", func(t *testing.T) {
+			_, err := arr(1).BinaryOp(tokens.Add, operand)
+			require.Error(t, err)
+			require.Equal(t, errs.KindInvalidBinaryOperator, kindOfErr(err))
+			require.True(t, strings.HasSuffix(err.Error(), ": + joins two arrays — to add one element, use push"), err.Error())
+		})
+		// no reflected direction: a left operand that is not an array has no + with one
+		matrixErr(t, operand.TypeName()+" + array -> vm error (no reflected +)", operand, tokens.Add, arr(1))
+	}
+	matrixUndefinedErr(t, arr(1), tokens.Add, core.Undefined)
+	matrixErr(t, "range + array -> vm error", rng, tokens.Add, arr(9))
 	matrixErr(t, "int - array -> vm error (removal has no front member)", core.IntValue(1), tokens.Sub, arr(1))
 	// `*` is repeat's operator form, and it has NO reflected direction either: `seq * n` reads as
 	// "apply n to the sequence", `n * seq` has no such reading
@@ -444,9 +529,8 @@ func TestMatrix_Collections(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, d(map[string]core.Value{"a": core.IntValue(2)}), mixed2)
 
-	delResult, err := d(map[string]core.Value{"a": core.IntValue(1), "b": core.IntValue(2)}).BinaryOp(tokens.Sub, core.NewStringValue("a"))
-	require.NoError(t, err)
-	require.Equal(t, d(map[string]core.Value{"b": core.IntValue(2)}), delResult)
+	// dict - x is not defined (TestMatrix_SequenceRemoval pins every operand); removal is remove
+	matrixErr(t, "dict - string -> vm error (no - on a collection)", d(map[string]core.Value{"a": core.IntValue(1)}), tokens.Sub, core.NewStringValue("a"))
 
 	matrixErr(t, "record - string -> vm error (record has no member functions/operator removal)", r(map[string]core.Value{"a": core.IntValue(1)}), tokens.Sub, core.NewStringValue("a"))
 }
@@ -547,9 +631,9 @@ func TestMatrix_UUID(t *testing.T) {
 	matrixBothErr(t, "uuid", lo, tokens.Sub, "int", core.IntValue(1))
 	matrixUnaryErr(t, "-uuid -> vm error", tokens.Sub, lo)
 	matrixUnaryErr(t, "^uuid -> vm error", tokens.Xor, lo)
-	// the universal rule: undefined propagates through ordering, either side
-	matrixOK(t, "uuid < undefined -> undefined", lo, tokens.Less, core.Undefined, core.Undefined)
-	matrixOK(t, "undefined < uuid -> undefined", core.Undefined, tokens.Less, lo, core.Undefined)
+	// the universal rule: ordering with undefined raises, either side
+	matrixUndefinedErr(t, lo, tokens.Less, core.Undefined)
+	matrixUndefinedErr(t, core.Undefined, tokens.Less, lo)
 	t.Run("x in uuid -> vm error", func(t *testing.T) {
 		_, err := lo.Contains(core.IntValue(1))
 		require.Error(t, err)
@@ -676,9 +760,11 @@ func TestMatrix_DeliberateNonDefinitions(t *testing.T) {
 	matrixUnaryErr(t, "unary - bool -> vm error", tokens.Sub, core.True)
 }
 
-// ## Member ≡ operator parity — the correspondence that closes the operator hand-offs: `+` shares
-// append's reading, `-` shares remove's value readings, on the same operands, receiver's type out.
-// (The predicate and blank readings stay member-only: an operator operand is always a value.)
+// ## Member ≡ operator parity — the correspondence that closes the operator hand-offs: `+` is concat narrowed
+// to one operand, exactly — the same results, receiver's type out, and wherever + raises, concat raises (the
+// operator with invalid_binary_operator, the member with invalid_argument_type, as `*` / repeat split them). `-`
+// has no member: it is not defined on a collection (TestMatrix_SequenceRemoval). (The test forms and the
+// contextual defaults stay member-only: an operator operand is always a value.)
 func TestMatrix_MemberOperatorParity(t *testing.T) {
 	str := func(s string) core.Value { return core.NewStringValue(s) }
 	byt := func(s string) core.Value { return core.NewBytesValue([]byte(s), false) }
@@ -707,41 +793,68 @@ func TestMatrix_MemberOperatorParity(t *testing.T) {
 		})
 	}
 
-	// the add side ≡ +
-	parity("array + int ≡ append", arr(1, 2), "append", tokens.Add, core.IntValue(3))
-	parity("array + array ≡ append (run)", arr(1, 2), "append", tokens.Add, arr(3, 4))
-	parity("array + range ≡ append (element)", arr(9), "append", tokens.Add, core.NewIntRangeValue(1, 3, 1))
-	parity("array + string ≡ append (element)", arr(1), "append", tokens.Add, str("ab"))
-	parity("string + string ≡ append", str("ab"), "append", tokens.Add, str("cd"))
-	parity("string + bytes ≡ append", str("ab"), "append", tokens.Add, byt("cd"))
-	parity("string + rune ≡ append", str("ab"), "append", tokens.Add, core.RuneValue('x'))
-	parity("string + byte ≡ append (ASCII)", str("ab"), "append", tokens.Add, core.ByteValue('x'))
-	parity("string + high byte ≡ append (the octet)", str("ab"), "append", tokens.Add, core.ByteValue(200))
-	parity("runes + high byte ≡ append (the escape)", run("ab"), "append", tokens.Add, core.ByteValue(200))
-	parity("string - high byte ≡ remove", str("a\xc8b"), "remove", tokens.Sub, core.ByteValue(200))
-	parity("runes - high byte ≡ remove", core.NewRunesValue([]rune{'a', 0xDCC8, 'b'}, false), "remove", tokens.Sub, core.ByteValue(200))
-	parity("runes + bytes ≡ append", run("ab"), "append", tokens.Add, byt("cd"))
-	parity("bytes + runes ≡ append", byt("ab"), "append", tokens.Add, run("cd"))
-	parity("bytes + rune ≡ append (UTF-8 run)", byt("ab"), "append", tokens.Add, core.RuneValue('є'))
+	// the add side: + ≡ concat on one operand, exactly — every right-operand type the matrix covers, on every
+	// receiver that has both; a working cell answers the same value, a raising cell raises on both sides with
+	// the operator's kind and the member's kind
+	addParity := func(recv, operand core.Value) {
+		t.Helper()
+		t.Run(recv.TypeName()+" + "+operand.TypeName()+" ≡ concat", func(t *testing.T) {
+			viaOp, opErr := recv.BinaryOp(tokens.Add, operand)
+			viaMember, memberErr := core.ValueTypes[recv.Type].CallNamedMethod(nil, recv, "concat", []core.Value{operand})
+			if opErr != nil || memberErr != nil {
+				require.Equal(t, errs.KindInvalidBinaryOperator, kindOfErr(opErr))
+				require.Equal(t, errs.KindInvalidArgumentType, kindOfErr(memberErr))
+				return
+			}
+			require.Equal(t, viaOp.Type, viaMember.Type)
+			require.True(t, viaOp.Equal(viaMember), "concat(%s) = %s, + %s = %s", operand.String(), viaMember.String(), operand.String(), viaOp.String())
+			// concat_first is the mirror: the operand at the front, still in the receiver's type
+			viaFirst, err := core.ValueTypes[recv.Type].CallNamedMethod(nil, recv, "concat_first", []core.Value{operand})
+			require.NoError(t, err)
+			require.Equal(t, recv.Type, viaFirst.Type)
+		})
+	}
+	for _, recv := range []core.Value{arr(1, 2), core.NewArrayValue([]core.Value{core.IntValue(1)}, true), str("ab"), run("ab"),
+		core.NewRunesValue([]rune("ab"), true), byt("ab"), core.NewBytesValue([]byte("ab"), true)} {
+		for _, operand := range matrixOperands() {
+			addParity(recv, operand)
+		}
+		// the universal operator rules come first: + raises on an undefined operand with undefined's guidance,
+		// concat — a member — refuses it as an argument; an error raises on both sides
+		_, err := recv.BinaryOp(tokens.Add, core.Undefined)
+		require.Equal(t, errs.KindInvalidBinaryOperator, kindOfErr(err))
+		_, err = core.ValueTypes[recv.Type].CallNamedMethod(nil, recv, "concat", []core.Value{core.Undefined})
+		require.Equal(t, errs.KindInvalidArgumentType, kindOfErr(err))
+		errVal := core.NewErrorValue(core.IntValue(5), "", errs.CategoryRuntime, false)
+		_, err = recv.BinaryOp(tokens.Add, errVal)
+		require.Equal(t, errs.KindInvalidBinaryOperator, kindOfErr(err))
+		_, err = core.ValueTypes[recv.Type].CallNamedMethod(nil, recv, "concat", []core.Value{errVal})
+		require.Equal(t, errs.KindInvalidArgumentType, kindOfErr(err))
+	}
+	parity("array + array ≡ concat", arr(1, 2), "concat", tokens.Add, arr(3, 4))
+	parity("array + array of arrays ≡ concat", arr(1, 2), "concat", tokens.Add, core.NewArrayValue([]core.Value{arr(3)}, false))
+	parity("array + int ≡ concat (both raise)", arr(1, 2), "concat", tokens.Add, core.IntValue(3))
+	parity("array + range ≡ concat (both raise)", arr(9), "concat", tokens.Add, core.NewIntRangeValue(1, 3, 1))
+	parity("array + string ≡ concat (both raise)", arr(1), "concat", tokens.Add, str("ab"))
+	parity("string + string ≡ concat", str("ab"), "concat", tokens.Add, str("cd"))
+	parity("string + bytes ≡ concat", str("ab"), "concat", tokens.Add, byt("cd"))
+	parity("string + rune ≡ concat", str("ab"), "concat", tokens.Add, core.RuneValue('x'))
+	parity("string + byte ≡ concat (ASCII)", str("ab"), "concat", tokens.Add, core.ByteValue('x'))
+	parity("string + high byte ≡ concat (the octet)", str("ab"), "concat", tokens.Add, core.ByteValue(200))
+	parity("runes + high byte ≡ concat (the escape)", run("ab"), "concat", tokens.Add, core.ByteValue(200))
+	parity("runes + bytes ≡ concat", run("ab"), "concat", tokens.Add, byt("cd"))
+	parity("bytes + runes ≡ concat", byt("ab"), "concat", tokens.Add, run("cd"))
+	parity("bytes + rune ≡ concat (UTF-8 run)", byt("ab"), "concat", tokens.Add, core.RuneValue('є'))
+	parity("bytes + int ≡ concat (both raise; push(98) is the element form)", byt("ab"), "concat", tokens.Add, core.IntValue(98))
+	parity("string + int ≡ concat (both raise)", str("ab"), "concat", tokens.Add, core.IntValue(98))
 
-	// the remove side ≡ -
-	parity("array - int ≡ remove (element)", arr(1, 2, 1), "remove", tokens.Sub, core.IntValue(1))
-	parity("array - array ≡ remove (run)", arr(1, 2, 1, 2), "remove", tokens.Sub, arr(1, 2))
-	parity("string - string ≡ remove", str("banana"), "remove", tokens.Sub, str("an"))
-	parity("string - byte ≡ remove (ASCII)", str("foo"), "remove", tokens.Sub, core.ByteValue('o'))
-	parity("runes - string ≡ remove", run("banana"), "remove", tokens.Sub, str("an"))
-	parity("bytes - runes ≡ remove", byt("banana"), "remove", tokens.Sub, run("an"))
-	parity("bytes - byte ≡ remove (element)", byt("banana"), "remove", tokens.Sub, core.ByteValue('a'))
-
-	// an escape (an undecodable octet) on either side: + and - read it as one symbol on string/runes and as its
-	// octet on bytes, exactly as append and remove do; - never matches the octets of an escape inside a symbol
+	// an escape (an undecodable octet) on either side: + reads it as one symbol on string/runes and as its octet
+	// on bytes, exactly as concat does
 	esc := core.RuneValue(0xDCFF)
 	escRun := core.NewRunesValue([]rune{0xDCFF}, false)
-	part := str("\xe2\x82") // the first two octets of "€", as two escapes
 	for _, recv := range []core.Value{str("a\xffb"), core.NewRunesValue([]rune{'a', 0xDCFF, 'b'}, false), byt("a\xffb")} {
 		for _, operand := range []core.Value{esc, escRun, str("\xff"), byt("\xff"), core.ByteValue(0xFF)} {
-			parity(recv.TypeName()+" + escape "+operand.TypeName()+" ≡ append", recv, "append", tokens.Add, operand)
-			parity(recv.TypeName()+" - escape "+operand.TypeName()+" ≡ remove", recv, "remove", tokens.Sub, operand)
+			parity(recv.TypeName()+" + escape "+operand.TypeName()+" ≡ concat", recv, "concat", tokens.Add, operand)
 		}
 		// in ≡ contains: a high byte is found as bytes([b]) is, on every text receiver
 		for _, operand := range []core.Value{core.ByteValue(0xFF), core.ByteValue(0xFE)} {
@@ -758,10 +871,58 @@ func TestMatrix_MemberOperatorParity(t *testing.T) {
 			})
 		}
 	}
-	for _, recv := range []core.Value{str("x€"), run("x€"), byt("x€")} {
-		for _, operand := range []core.Value{part, core.NewRunesValue([]rune{0xDCE2, 0xDC82}, false), byt("\xe2\x82")} {
-			parity(recv.TypeName()+" - partial symbol "+operand.TypeName()+" ≡ remove", recv, "remove", tokens.Sub, operand)
-		}
+	// in ≡ contains on a function operand: a function is never a value to match, so both raise on every receiver —
+	// the operator (an operand is always a value) and the member (the value form) each naming the test forms
+	fn := core.NewBuiltinClosureValue("f", core.SignatureOf(1, false), func(core.VM, []core.Value) (core.Value, error) { return core.True, nil })
+	dct := core.NewDictValue(map[string]core.Value{"a": core.IntValue(1)}, false)
+	for _, recv := range []core.Value{arr(1, 2), str("ab"), run("ab"), byt("ab"), core.NewIntRangeValue(0, 2, 1), dct} {
+		t.Run(recv.TypeName()+" in/contains function", func(t *testing.T) {
+			_, opErr := recv.Contains(fn)
+			require.Error(t, opErr)
+			require.True(t, strings.Contains(opErr.Error(), "a test is contains_if(f) / any(f)"), opErr.Error())
+			_, memberErr := core.ValueTypes[recv.Type].CallNamedMethod(nil, recv, "contains", []core.Value{fn})
+			require.Error(t, memberErr)
+			require.True(t, strings.Contains(memberErr.Error(), "(a function is a test: use contains_if or any)"), memberErr.Error())
+		})
+	}
+	// in ≡ contains on every type: an array operand is one element on an array and raises on every other
+	// receiver with the hint to spread — the operator's message points at contains, the member's at itself
+	rows := core.NewArrayValue([]core.Value{arr(1, 2), arr(3, 4)}, false)
+	for _, c := range []struct {
+		recv, operand core.Value
+		want          bool
+	}{
+		{rows, arr(1, 2), true}, {rows, arr(1, 3), false}, {arr(1, 2, 3), arr(2, 3), false}, {arr(1, 2), arr(), false},
+		{core.NewArrayValue([]core.Value{arr()}, false), arr(), true},
+	} {
+		t.Run("array in/contains array "+c.operand.String()+" in "+c.recv.String(), func(t *testing.T) {
+			viaOp, err := c.recv.Contains(c.operand)
+			require.NoError(t, err)
+			viaMember, err := core.ValueTypes[c.recv.Type].CallNamedMethod(nil, c.recv, "contains", []core.Value{c.operand})
+			require.NoError(t, err)
+			require.Equal(t, c.want, viaOp)
+			require.Equal(t, c.want, viaMember.Data != 0)
+		})
+	}
+	for _, c := range []struct {
+		recv core.Value
+		hint string
+	}{
+		{str("ab"), "s.contains(xs...)"}, {run("ab"), "s.contains(xs...)"}, {byt("ab"), "s.contains(xs...)"},
+		{core.NewIntRangeValue(0, 3, 1), "r.contains(xs...)"}, {dct, "d.contains(xs...)"},
+	} {
+		t.Run(c.recv.TypeName()+" in/contains array", func(t *testing.T) {
+			_, opErr := c.recv.Contains(core.NewArrayValue([]core.Value{core.IntValue(1)}, false))
+			require.Error(t, opErr)
+			require.Equal(t, errs.KindInvalidArgumentType, kindOfErr(opErr))
+			require.True(t, strings.Contains(opErr.Error(), "(in) argument expects type"), opErr.Error())
+			require.True(t, strings.Contains(opErr.Error(), "got array — to pass several, spread it: "+c.hint), opErr.Error())
+			_, memberErr := core.ValueTypes[c.recv.Type].CallNamedMethod(nil, c.recv, "contains", []core.Value{core.NewArrayValue([]core.Value{core.IntValue(1)}, false)})
+			require.Error(t, memberErr)
+			require.Equal(t, errs.KindInvalidArgumentType, kindOfErr(memberErr))
+			require.True(t, strings.Contains(memberErr.Error(), "(contains) argument expects type"), memberErr.Error())
+			require.True(t, strings.Contains(memberErr.Error(), "got array — to pass several, spread it: "+c.hint), memberErr.Error())
+		})
 	}
 
 	// the repeat side ≡ *
@@ -820,4 +981,13 @@ func TestMatrix_MemberOperatorParity(t *testing.T) {
 			})
 		}
 	}
+}
+
+// kindOfErr answers an *errs.Error's kind, "" for any other error.
+func kindOfErr(err error) string {
+	var e *errs.Error
+	if errors.As(err, &e) {
+		return e.Kind
+	}
+	return ""
 }

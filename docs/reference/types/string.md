@@ -63,8 +63,8 @@ operator behavior, and they compare equal on equal content (`"ab" == u"ab"` is `
 storage (UTF-8 vs. a symbol array) and mutability. Choose `string` by default; choose `runes` when you need
 in-place mutation or guaranteed O(1) indexing.
 
-Every transforming member returns a new `string`; partitioning members (`split`, `partition`, `split_lines`,
-`chunk`) return an `array` of strings.
+Every transforming member returns a new `string`; partitioning members (`split`, `split_if`, `split_once`,
+`split_once_if`, `separate`, `separate_if`, `split_lines`, `chunk`, `cut`) return an `array` of strings.
 
 The edge members `first([d])`, `last([d])`, `min([d])` and `max([d])` answer a `rune`; an empty string has no edge
 to give, so without the optional trailing default they raise `invalid_value`:
@@ -109,8 +109,8 @@ F-strings interpolate expressions and format specs into a `string`: `f"n={n:5d}"
 
 | operator | meaning |
 | --- | --- |
-| `+` | concatenation of text content |
-| `-` | remove every occurrence of the run (leftmost, non-overlapping), read as symbols as `remove` reads it — the octets of an escape never match inside a symbol; acceptance equals `+`'s |
+| `+` | exactly `concat(x)`: concatenation of text content |
+| `-` | **not defined** — raises `invalid_binary_operator` whatever the operand (an `undefined` operand raises with its own guidance); removal is [`remove`](#remove) |
 | `*` | `repeat(n)`: the right operand is a **count**, not text — the count is read exactly as `repeat` reads it (an `int`, a `byte`, a whole `float`/`decimal`, int text; a fractional or negative count raises `invalid_value`), any other operand type, or text that does not read as an int, raises `invalid_binary_operator`. No reflected direction — `n * s` raises |
 | `==` `!=` | content equality; `string` and `runes` with the same text are equal |
 | `<` `<=` `>` `>=` | lexicographic by symbol |
@@ -137,17 +137,21 @@ b'a' + "bc"          // => "abc" — scalar left takes the sequence's type
 "ab" + 1             // Error: invalid_binary_operator: operators never take int — arithmetic keeps its reading
 "ab" + 1.5           // Error: invalid_binary_operator
 "ab" + true          // Error: invalid_binary_operator
-"ab" + ["cd"]        // => ["ab", "cd"] — string declines; the array prepends it as one element
-"ab" - ["cd"]        // Error: invalid_binary_operator: string - array (there is no reflected form for removal)
+"ab" + ["cd"]        // Error: invalid_binary_operator: string + array — spread the pieces: "ab".concat(xs...)
+"ab".concat("cd", 'e')   // => "abcde" — + spelled as a member: the same operands, several at once
 ```
 
-`-` removes runs or single symbols, never set-difference:
+`-` is not defined on a string — what `"banana" - "an"` removes has no one reading — so removal is spelled with
+the member:
 
 ```go
-"banana" - "na"      // => "ba" — every occurrence, leftmost non-overlapping
-"banana" - 'a'       // => "bnn"
-"banana" - 97        // Error: invalid_binary_operator: operators never take int
+"banana" - "na"      // Error: invalid_binary_operator: string - string: - is not defined on a collection — use remove
+"banana".remove("na")    // => "ba" — every occurrence, leftmost non-overlapping
+```
 
+`*` repeats:
+
+```go
 "-" * 20             // => "--------------------" — the count form of repeat
 "ab" * 2.0           // => "abab" — a whole-valued count converts; 1.5 raises
 "ab" * "2"           // => "abab" — int text is a count, as "ab".repeat("2") reads it
@@ -156,14 +160,14 @@ b'a' + "bc"          // => "abc" — scalar left takes the sequence's type
 ```
 
 `in` accepts exactly the values `contains` accepts and raises on anything else — a callable raises, because
-an operator operand is always a value, never a predicate:
+an operator operand is always a value, never a test:
 
 ```go
 'a' in "abc"                       // => true
 "bc" in "abc"                      // => true
 97 in "abc"                        // => true — 'a' — members read a valid int as the symbol
 1.5 in "abc"                       // Error: invalid_argument_type
-(func(c) { return true }) in "abc" // Error: invalid_value — the predicate spelling is contains(f)
+(func(c) { return true }) in "abc" // Error: invalid_value — the test spelling is contains_if(f)
 ```
 
 Comparisons are lexicographic by symbol, not by length:
@@ -184,33 +188,44 @@ Every member and operator on `string` reads its arguments the same way. An argum
 | `bytes` | decoded as UTF-8; **total** — an octet that is not a symbol becomes its [escape](#undecodable-octets) |
 | `rune` | itself — one symbol |
 | `byte` | its octet, as `bytes([b])` — one symbol in ASCII, its [escape](#undecodable-octets) above |
-| `int` (members only) | one symbol iff a valid code point; **operators never take `int`** |
+| `int` (members only, never `concat`) | one symbol iff a valid code point; **operators never take `int`**, nor does `concat`, which is `+` |
 | `bool` / `float` / `decimal` | raise — a number as text is ambiguous (`65` could be `"65"` or `'A'`) |
 | `int` / `byte` / whole `float` or `decimal` / int text (`*` only) | a repeat **count**, read as `s.repeat(n)` reads it, with its results and its `invalid_value` for a bad count (text that does not read as an int raises `invalid_binary_operator`); there is no reflected `n * s` |
-| `array` / `range` / `dict` / callables / `undefined` | raise — the text family is closed. One exception is not `string`'s doing: `"ab" + [1, 2]` → `["ab", 1, 2]`, because a left operand that declines hands `+` to the array, which prepends it as one element (see [array](array.md)) |
+| `array` / `range` / `dict` / callables / `undefined` | raise — the text family is closed (an `undefined` operand raises through every operator, with its own guidance) |
 
-The match members (`contains`, `count`, `index`, `index_last`, `keep`, `remove`, `any`, `all`, `split`, …)
-share one argument menu:
+The value forms of the match members (`contains`, `count`, `index`, `index_last`, `keep`, `remove`, `separate`,
+`replace`, `split`, `split_once`, …) share one argument menu (only `trim` and `split` have a default — the
+[contextual default](#contextual-defaults), whitespace ∪ NUL; the others require their argument; the `trim` set
+takes one symbol per argument):
 
-- **no argument** — the [blank set](#the-blank-set);
-- **a function** — a predicate: it gets the element, or `(index, element)` when it does not accept one argument
-([callbacks](#callbacks));
 - **`string`/`runes`/`bytes`** — a contiguous run;
 - **`rune`/`byte`/valid `int`** — one element (a byte is its octet: ASCII as its symbol, above it its
 [escape](#undecodable-octets));
-- **variadic** — a homogeneous set: all elements or all runs. Mixing the two classes raises, and a function
-among several arguments raises.
+- **variadic** — a homogeneous set: all elements or all runs. Mixing the two classes raises.
+- **`array`** — raises: one argument is one thing, and a member never unpacks a collection. A set held in an
+array is spread at the call (`s.contains(xs...)`), and the message says so.
+
+A function is never a value to match: `contains`, `contains_only`, `count`, `index`, `index_last`, `keep`,
+`remove`, `separate`, `trim` / `trim_start` / `trim_end`, `replace` (its `old`), `split` and `split_once` raise on
+one, naming their test form — `contains_if`, `contains_only_if`, `count_if`, `index_if`, `index_last_if`,
+`keep_if`, `remove_if`, `separate_if`, `trim_if` / `trim_start_if` / `trim_end_if`, `replace_if`, `split_if`,
+`split_once_if` — which takes exactly one test; it gets the element, or `(index, element)` when it does not
+accept one argument ([callbacks](#callbacks)). `first_if` / `last_if` answer the symbol that passes, and
+`take_while` / `drop_while` cut at the first that fails. The quantifiers `any`, `all`, `none` take only a test.
 
 ```go
 "abc".contains('x', 'b')                       // => true — element set
-"abc".count(func(i, c) { return i > 0 })       // => 2 — accepts two, not one: gets (index, element)
+"abc".count_if(func(i, c) { return i > 0 })    // => 2 — accepts two, not one: gets (index, element)
 "abcd".remove("ab", "abc")                     // => "d" — run set; at a tie the longest run wins
 "banana".remove("na", 'b')                     // Error: invalid_argument_type: mixed element and run classes
-"abc".remove("a", func(c) { return true })     // Error: invalid_argument_type: a function among several arguments
+"abc".remove("a", func(c) { return true })     // Error: invalid_argument_type: a function is a test — remove_if
+"abc".remove(["a", "b"])                       // Error: invalid_argument_type: to pass several, spread it
+"abc".remove(["a", "b"]...)                    // => "c"
 ```
 
-The one exception is the **add side** (`append`/`prepend`), where operands mix freely in order:
-`x.append("ab", 'c')` ≡ `x + "ab" + 'c'`.
+The one exception is the **add side** (`concat`/`concat_first`), where operands mix freely in order, each one
+what `+` takes: `x.concat("ab", 'c')` ≡ `x + "ab" + 'c'`. An `int` is no operand there — one symbol by code
+point is `push`.
 
 Run matching is leftmost and non-overlapping: `"aaa".count("aa")` is `1`.
 
@@ -241,7 +256,7 @@ s.is_utf8()                     // => false — some symbol is an escape
 s[1].is_utf8()                  // => false — this one
 s[1].byte()                     // => byte(255) — the escape converts back to its octet
 s.replace(s[1], '?')            // => "a?b"
-s.keep(c => c.is_utf8())       // => "ab"
+s.keep_if(c => c.is_utf8())    // => "ab"
 ```
 
 **Spelling one in source.** A `string` literal holds octets, so it writes the octet: `"\xff"`. A rune literal
@@ -263,7 +278,7 @@ text can never produce one and an escape can never be mistaken for content. (The
 `surrogateescape`, PEP 383; Rust's WTF-8 answers the same problem the same way.)
 
 **A string is its octets, so building one joins octets.** Every member and operator that builds a string — `+`,
-`append`, `prepend`, `push`, `replace`, `pad_start`/`pad_end`, f-strings — concatenates the octets, and the result is
+`concat`, `concat_first`, `push`, `replace`, `pad_start`/`pad_end`, f-strings — concatenates the octets, and the result is
 read afresh: escapes whose octets meet to complete a sequence read as the one symbol they spell.
 [`runes`](runes.md) holds symbols, so the same building keeps them apart; the octets are the same either
 way.
@@ -273,7 +288,7 @@ a = bytes([0xE2, 0x82]).string()  // two escapes: the first two octets of "₩"
 b = bytes([0xA9]).string()        // one escape: its last octet
 (a + b).len()                     // => 1 — the octets meet and read "₩"
 a + b == "₩"                      // => true
-a.runes().append(b).len()         // => 3 — runes keeps the three escapes
+a.runes().concat(b).len()         // => 3 — runes keeps the three escapes
 ```
 
 **The two places this is visible elsewhere.** A [`rune`](rune.md)'s domain is exactly what can be encoded
@@ -282,29 +297,31 @@ no conversion *out* of `rune`/`runes` can fail. And the boundary **out** of the 
 raises on text holding escapes, because JSON text is UTF-8 by definition. Encode the `bytes` instead (they go as
 base64), or repair the text first.
 
-## The blank set
+## Contextual defaults
 
-The no-argument form of the match members acts on the type's **blank set** — its notion of insignificant
-content. For `string` that is **NUL ∪ Unicode whitespace** (the Unicode `White_Space` class): this is what
-no-arg `trim()`, `split()`, `partition()`, `index()`, `count()`, `keep()`, and `remove()` act on, and the
-default `pad_start`/`pad_end` fill is the set's canonical member, the space.
+The set of `trim()`, `trim_start()` and `trim_end()` (and their `_in_place` twins) and the separators of `split()`
+default to **whitespace ∪ NUL** — for `string`, NUL plus the Unicode `White_Space` class — and the fill of
+`pad_start`/`pad_end` (and their twins) defaults to the space. Every other member of the match family
+requires its argument; a whitespace test is spelled with [`rune.is_space`](rune.md#is_space), which agrees
+with the default set except on NUL.
 
 Being the Unicode class, it includes the non-breaking space and every other Unicode space — not just ASCII
 whitespace:
 
 ```go
-"\u00a0x".trim()     // => "x" — the NBSP is blank
-"\x00x\x00".trim()   // => "x" — NUL is blank
+"\u00a0x".trim()     // => "x" — the NBSP is whitespace
+"\x00x\x00".trim()   // => "x" — NUL is in the default set
+" a\tb ".remove_if(func(c) { return c.is_space() })   // => "ab"
 ```
 
-`bytes` projects the same notion into its element domain (the ASCII subset — all the whitespace an octet can
+`bytes` projects the same set into its element domain (ASCII whitespace ∪ NUL — all the whitespace an octet can
 express); the sets agree wherever the domains overlap.
 
 ## Callbacks
 
-A member that takes a function — the predicate reading of the match members, `map`, `flat_map`, `for_each`, `reduce`
-— calls it in the **fewest form it accepts**, read from the callable's arity and whether it is variadic, never from
-what kind of callable it is:
+A member that takes a function — the test forms of the match members (`keep_if`, `any`, …), `map`, `flat_map`,
+`for_each`, `reduce` — calls it in the **fewest form it accepts**, read from the callable's arity and whether it
+is variadic, never from what kind of callable it is:
 
 - a per-element callback gets the element when it accepts one argument, else `(index, element)`; anything else
 raises;
@@ -316,9 +333,9 @@ other (`min` and `"abc".contains` accept one argument). A lambda is the one way 
 choose the form, reorder, fix or drop arguments:
 
 ```go
-"abc".count(func(i, c) { return i > 0 })               // => 2 — accepts two, not one
-"abc".index(func(c, ...rest) { return c == 'b' })     // => 1 — accepts one: the element
-"abcd".keep("bd".contains)                            // => "bd"
+"abc".count_if(func(i, c) { return i > 0 })            // => 2 — accepts two, not one
+"abc".index_if(func(c, ...rest) { return c == 'b' })  // => 1 — accepts one: the element
+"abcd".keep_if("bd".contains)                         // => "bd"
 "abc".reduce("", (s, c) => c + s)                      // => "cba"
 ```
 
@@ -338,24 +355,31 @@ y, m, d := "20261201".cut_exact(4, 2, 2)
 
 ## Members
 
-- [`all(...x) -> bool`](#all)
-- [`any(...x) -> bool`](#any)
-- [`append(...xs) -> string`](#append)
+- [`all(pred) -> bool`](#all)
+- [`any(pred) -> bool`](#any)
 - [`array([default]) -> array`](#array)
 - [`bool([default]) -> bool`](#bool)
 - [`bytes([default]) -> bytes`](#bytes)
 - [`camel_case() -> string`](#camel_case)
 - [`case_fold() -> string`](#case_fold)
 - [`chunk(n) -> array`](#chunk)
-- [`contains(...x) -> bool`](#contains)
+- [`concat(...xs) -> string`](#concat)
+- [`concat_first(...xs) -> string`](#concat_first)
+- [`contains(x, ...more) -> bool`](#contains)
+- [`contains_if(pred) -> bool`](#contains_if)
+- [`contains_only(x, ...more) -> bool`](#contains_only)
+- [`contains_only_if(pred) -> bool`](#contains_only_if)
 - [`copy() -> string`](#copy)
-- [`count(...x) -> int`](#count)
+- [`count(x, ...more) -> int`](#count)
+- [`count_if(pred) -> int`](#count_if)
 - [`cut(...widths) -> array`](#cut)
 - [`cut_exact(...widths) -> array`](#cut_exact)
 - [`date([default]) -> date`](#date)
 - [`decimal([default]) -> decimal`](#decimal)
 - [`dedup() -> string`](#dedup)
+- [`drop_while(pred) -> string`](#drop_while)
 - [`first([default]) -> rune`](#first)
+- [`first_if(pred[, default]) -> rune`](#first_if)
 - [`flat_map(fn) -> string`](#flat_map)
 - [`float([default]) -> float`](#float)
 - [`for_each(fn) -> string`](#for_each)
@@ -364,8 +388,10 @@ y, m, d := "20261201".cut_exact(4, 2, 2)
 - [`get(key[, default]) -> value`](#get)
 - [`has_prefix(x, ...more) -> bool`](#has_prefix)
 - [`has_suffix(x, ...more) -> bool`](#has_suffix)
-- [`index([x[, default]]) -> int`](#index)
-- [`index_last([x[, default]]) -> int`](#index_last)
+- [`index(x[, default]) -> int`](#index)
+- [`index_if(pred[, default]) -> int`](#index_if)
+- [`index_last(x[, default]) -> int`](#index_last)
+- [`index_last_if(pred[, default]) -> int`](#index_last_if)
 - [`insert(i, ...items) -> string`](#insert)
 - [`int([default]) -> int`](#int)
 - [`is_ascii() -> bool`](#is_ascii)
@@ -373,84 +399,80 @@ y, m, d := "20261201".cut_exact(4, 2, 2)
 - [`is_true() -> bool`](#is_true)
 - [`is_utf8() -> bool`](#is_utf8)
 - [`kebab_case() -> string`](#kebab_case)
-- [`keep(...x) -> string`](#keep)
+- [`keep(x, ...more) -> string`](#keep)
+- [`keep_if(pred) -> string`](#keep_if)
 - [`last([default]) -> rune`](#last)
+- [`last_if(pred[, default]) -> rune`](#last_if)
 - [`len() -> int`](#len)
 - [`lower() -> string`](#lower)
 - [`map(fn) -> string`](#map)
 - [`max([default]) -> rune`](#max)
 - [`min([default]) -> rune`](#min)
 - [`nanoseconds([default]) -> int`](#nanoseconds)
+- [`none(pred) -> bool`](#none)
 - [`pad_end(n[, fill]) -> string`](#pad_end)
 - [`pad_start(n[, fill]) -> string`](#pad_start)
 - [`parse_date(layout[, default]) -> date`](#parse_date)
 - [`parse_time(layout[, default]) -> time`](#parse_time)
-- [`partition(...seps) -> array`](#partition)
 - [`pascal_case() -> string`](#pascal_case)
 - [`pick(keys[, default]) -> string`](#pick)
-- [`prepend(...xs) -> string`](#prepend)
 - [`push(...items) -> string`](#push)
 - [`push_first(...items) -> string`](#push_first)
 - [`reduce(init, fn) -> value`](#reduce)
-- [`remove(...x) -> string`](#remove)
+- [`remove(x, ...more) -> string`](#remove)
+- [`remove_if(pred) -> string`](#remove_if)
 - [`remove_prefix(x, ...more) -> string`](#remove_prefix)
 - [`remove_suffix(x, ...more) -> string`](#remove_suffix)
 - [`repeat(n) -> string`](#repeat)
 - [`replace(old, new) -> string`](#replace)
+- [`replace_if(pred, new) -> string`](#replace_if)
 - [`reverse() -> string`](#reverse)
+- [`rsort() -> string`](#rsort)
 - [`runes([default]) -> runes`](#runes)
+- [`separate(x, ...more) -> array`](#separate)
+- [`separate_if(pred) -> array`](#separate_if)
 - [`slice([start[, end]]) -> string`](#slice)
 - [`snake_case() -> string`](#snake_case)
 - [`sort() -> string`](#sort)
 - [`splice([start[, delete_count]]) -> string` / `splice(start, delete_count, ...items) -> string`](#splice)
 - [`split(...seps) -> array`](#split)
+- [`split_if(pred) -> array`](#split_if)
 - [`split_lines() -> array`](#split_lines)
+- [`split_once(sep, ...more) -> array`](#split_once)
+- [`split_once_if(pred) -> array`](#split_once_if)
 - [`string([default]) -> string`](#string)
+- [`take_while(pred) -> string`](#take_while)
 - [`time([default]) -> time`](#time)
 - [`title_case() -> string`](#title_case)
 - [`trim(...set) -> string`](#trim)
 - [`trim_end(...set) -> string`](#trim_end)
+- [`trim_end_if(pred) -> string`](#trim_end_if)
+- [`trim_if(pred) -> string`](#trim_if)
 - [`trim_start(...set) -> string`](#trim_start)
+- [`trim_start_if(pred) -> string`](#trim_start_if)
 - [`unique() -> string`](#unique)
 - [`upper() -> string`](#upper)
 - [`uuid([default]) -> uuid`](#uuid)
 
 <a id="all"></a>
-### `all(...x) -> bool`
+### `all(pred) -> bool`
 
-Report whether every element matches a value, a set or a predicate; with no argument, whether every element is significant; see [`any`](#any).
-
-A function argument gets the element, or `(index, element)` when it does not accept one argument
-([callbacks](#callbacks)).
+Report whether every symbol passes the test; `true` on the empty string; see [`any`](#any).
 
 <a id="any"></a>
-### `any(...x) -> bool`
+### `any(pred) -> bool`
 
-Report whether some element matches a value, a set or a predicate; with no argument, whether any element is significant.
+Report whether some symbol passes the test; `false` on the empty string.
 
-A function argument gets the element, or `(index, element)` when it does not accept one argument
-([callbacks](#callbacks)).
-
-`any`/`all` take a value, a function, or nothing — the contiguous-run query belongs to `contains`:
-
-```go
-"abc".all(func(c) { return c >= 'a' })    // => true
-"abc".any("ab")              // Error: invalid_argument_type: "all/any of a run" has no reading — use contains
-```
-
-<a id="append"></a>
-### `append(...xs) -> string`
-
-Add the arguments at the back as whole operands: text spreads as a run, a symbol is one element.
-
-`x.append(a, b)` ≡ `x + a + b`.
-
-Whole operands in order, mixing runs and elements freely: `x.append("ab", 'c')` ≡ `x + "ab" + 'c'`.
+The test gets the symbol, or `(index, symbol)` when it does not accept one argument ([callbacks](#callbacks)).
+`any`, [`all`](#all) and [`none`](#none) take exactly one test; the value questions are
+[`contains`](#contains) and [`contains_only`](#contains_only).
 
 ```go
-"x".append("ab", 'c', 98)    // => "xabcb" — 98 is 'b'
-"ab".append(bytes("cd"))     // => "abcd"
-"c".prepend("a", 'b')        // => "abc" — arguments in order, at the front
+"abc".any(func(c) { return c == 'c' })     // => true
+"abc".all(func(c) { return c >= 'a' })     // => true
+"abc".none(func(c) { return c == 'z' })    // => true
+"abc".any("ab")              // Error: invalid_argument_type — a test is a function; the value form is contains
 ```
 
 <a id="array"></a>
@@ -517,22 +539,79 @@ Split into strings of up to `n` symbols, answered as an array.
 "abcde".chunk(2)             // => ["ab", "cd", "e"]
 ```
 
+<a id="concat"></a>
+### `concat(...xs) -> string`
+
+Join the arguments at the back, in argument order: each is what `+` takes — text (a `string`, `runes`, `bytes`) or a symbol (a `rune`, a `byte`).
+
+`x.concat(a)` ≡ `x + a`, and `x.concat(a, b)` ≡ `x + a + b`: whatever `+` refuses, `concat` refuses — an `int`
+is a number, never text (one symbol by code point is [`push`](#push)), and an `array` is never unpacked (spread
+it at the call). No arguments is a no-op.
+
+```go
+"x".concat("ab", 'c', b'd')  // => "xabcd"
+"ab".concat(bytes("cd"))     // => "abcd"
+"c".concat_first("a", 'b')   // => "abc" — arguments in order, at the front
+"ab".concat(99)              // Error: invalid_argument_type — an int is no text: "ab".push(99)
+"ab".concat(["c"])           // Error: invalid_argument_type — spread it: "ab".concat(xs...)
+```
+
+<a id="concat_first"></a>
+### `concat_first(...xs) -> string`
+
+Join the arguments at the front, in argument order; see [`concat`](#concat).
+
 <a id="contains"></a>
-### `contains(...x) -> bool`
+### `contains(x, ...more) -> bool`
 
-Report whether an element, a run, a member of a set or a predicate match occurs; with no argument, whether any element is significant.
+Report whether an element, a run or a member of a set occurs.
 
-A function argument gets the element, or `(index, element)` when it does not accept one argument
-([callbacks](#callbacks)).
-
-It takes all five readings: element, run, variadic set, predicate, and no-argument (any element outside the blank
-set).
-
-No-argument `contains()` ≡ `any()` asks "any significant content?" — `"   ".contains()` is `false`. The
-contiguous-run query belongs to `contains`: `any`/`all` take no run.
+It takes three readings: element, run and variadic set; the argument is required. A member never unpacks a
+collection: an `array` argument raises, and a set held in an array is spread at the call. A function is a test,
+not a value: it raises, and [`contains_if`](#contains_if) ≡ [`any`](#any) takes it.
 
 ```go
 "banana".contains("nan")     // => true
+"banana".contains("x", "nan")   // => true — any of the set
+xs := ["x", "nan"]
+"banana".contains(xs...)     // => true — the caller spreads
+"banana".contains(xs)        // Error: invalid_argument_type — to pass several, spread it: s.contains(xs...)
+" a ".any(func(c) { return !c.is_space() })   // => true — the test form
+"ab".contains()              // Error: wrong_num_arguments
+"".contains(func(c) { return c == 'a' })   // Error: invalid_argument_type — the test form is contains_if
+```
+
+<a id="contains_if"></a>
+### `contains_if(pred) -> bool`
+
+Report whether some symbol passes the test; the same operation as [`any`](#any).
+
+```go
+"banana".contains_if(func(c) { return c == 'n' })   // => true
+```
+
+<a id="contains_only"></a>
+### `contains_only(x, ...more) -> bool`
+
+Report whether every symbol is one of the arguments; `true` on the empty string.
+
+Every argument is exactly one symbol — a `rune`, a `byte`, an `int` code point, or a text of one symbol; there is
+no run reading (a text of several symbols raises: spell the set as separate arguments). A function raises: [`contains_only_if`](#contains_only_if) ≡ [`all`](#all) takes it.
+
+```go
+"2024".contains_only('0', '2', '4')    // => true
+"2025".contains_only('0', '2', '4')    // => false
+"".contains_only('a')                  // => true
+"2024".contains_only("0123456789")     // Error: invalid_argument_type — one symbol per argument
+```
+
+<a id="contains_only_if"></a>
+### `contains_only_if(pred) -> bool`
+
+Report whether every symbol passes the test; the same operation as [`all`](#all).
+
+```go
+"abc".contains_only_if(func(c) { return c >= 'a' })   // => true
 ```
 
 <a id="copy"></a>
@@ -543,15 +622,28 @@ Answer the receiver, which as an immutable string already is an independent copy
 On an immutable value `copy`/`freeze` are cheap identity-like operations kept for generic code.
 
 <a id="count"></a>
-### `count(...x) -> int`
+### `count(x, ...more) -> int`
 
-Count the matches of an element, a run (non-overlapping occurrences), a set or a predicate; with no argument, the significant elements.
+Count the matches of an element, a run (non-overlapping occurrences) or a set.
 
-A function argument gets the element, or `(index, element)` when it does not accept one argument
-([callbacks](#callbacks)).
+The argument is required — the length is [`len`](#len). A function raises: the test form is
+[`count_if`](#count_if).
 
 ```go
 "banana".count("na")         // => 2
+" a b ".count_if(func(c) { return !c.is_space() })   // => 2 — the test form
+"ab".count()                 // Error: wrong_num_arguments
+```
+
+<a id="count_if"></a>
+### `count_if(pred) -> int`
+
+Count the symbols that pass the test.
+
+The test gets the symbol, or `(index, symbol)` when it does not accept one argument ([callbacks](#callbacks)).
+
+```go
+"banana".count_if(func(c) { return c != 'a' })   // => 3
 ```
 
 <a id="cut"></a>
@@ -628,10 +720,34 @@ Collapse each run of equal neighbors to one element.
 "aabbaa".dedup()             // => "aba"
 ```
 
+<a id="drop_while"></a>
+### `drop_while(pred) -> string`
+
+Answer the symbols after the leading run that passes the test; the same operation as [`trim_start_if`](#trim_start_if); see [`take_while`](#take_while).
+
 <a id="first"></a>
 ### `first([default]) -> rune`
 
 Answer the first element; an empty string raises unless a default is given.
+
+<a id="first_if"></a>
+### `first_if(pred[, default]) -> rune`
+
+Answer the first symbol that passes the test; a miss raises unless a default is given.
+
+The test gets the symbol, or `(index, symbol)` when it does not accept one argument ([callbacks](#callbacks));
+the answer is the symbol either way. A miss — nothing passes, or the string is empty — raises `invalid_value`, as
+[`first`](#first) does on an empty string, unless the trailing `default` is given. The text is read in place, from
+the front (or the back, for `last_if`).
+
+```go
+"ab1c2".first_if(func(c) { return c >= '0' && c <= '9' })   // => '1'
+"ab1c2".last_if(func(c) { return c >= '0' && c <= '9' })    // => '2'
+"héllo".first_if(func(c) { return !c.is_ascii() })          // => 'é'
+"abc".first_if(func(c) { return c == 'z' }, '?')            // => '?'
+"abc".first_if(func(c) { return c == 'z' })                 // Error: invalid_value
+"".last_if(func(c) { return true })                         // Error: invalid_value
+```
 
 <a id="flat_map"></a>
 ### `flat_map(fn) -> string`
@@ -710,7 +826,7 @@ s.get(9)               // Error: index_out_of_bounds
 
 Report whether the string starts with the element or run, or with any of a set of them.
 
-No predicate reading ("the first symbol satisfies `f`" is `index(f) == 0`).
+No predicate reading ("the first symbol satisfies `f`" is `index_if(f) == 0`).
 
 ```go
 "foobar".has_prefix('f')            // => true
@@ -723,14 +839,12 @@ No predicate reading ("the first symbol satisfies `f`" is `index(f) == 0`).
 Report whether the string ends with the element or run, or with any of a set of them; see [`has_prefix`](#has_prefix).
 
 <a id="index"></a>
-### `index([x[, default]]) -> int`
+### `index(x[, default]) -> int`
 
-Answer the first position of a match of an element, a run or a predicate, or `undefined` (the `default` when given) on a miss.
+Answer the first position of a match of an element or a run, or `undefined` (the `default` when given) on a miss.
 
-A function argument gets the element, or `(index, element)` when it does not accept one argument
-([callbacks](#callbacks)).
-
-`index` and [`index_last`](#index_last) are the only locators.
+`index` and [`index_last`](#index_last) locate a value; [`index_if`](#index_if) and
+[`index_last_if`](#index_last_if) locate a symbol passing a test. A function raises here.
 
 A locator miss answers `undefined` — never `-1` — or the trailing default. The position is a symbol offset,
 usable with `s[i]`.
@@ -741,14 +855,35 @@ usable with `s[i]`.
 "banana".index("xy")         // => undefined — miss — never -1
 "banana".index("xy", -1)     // => -1 — explicit default
 "héllo".index('l')           // => 2 — symbol offset, usable with s[i]
-"abc".index(func(c) { return c == 'b' })  // => 1
-"  ab".index()               // => 2 — no argument: first significant symbol
+"  ab".index_if(func(c) { return !c.is_space() })   // => 2 — the test form
+"ab".index()                 // Error: wrong_num_arguments
+"".index(func(c) { return c == 'b' })   // Error: invalid_argument_type — the test form is index_if
+```
+
+<a id="index_if"></a>
+### `index_if(pred[, default]) -> int`
+
+Answer the first position of a symbol that passes the test, or `undefined` (the `default` when given) on a miss.
+
+The test gets the symbol, or `(index, symbol)` when it does not accept one argument ([callbacks](#callbacks)).
+The position is a symbol offset, usable with `s[i]`.
+
+```go
+"héllo".index_if(func(c) { return c == 'l' })        // => 2
+"héllo".index_last_if(func(c) { return c == 'l' })   // => 3
+"abc".index_if(func(c) { return c == 'z' })          // => undefined
+"abc".index_if(func(c) { return c == 'z' }, -1)      // => -1
 ```
 
 <a id="index_last"></a>
-### `index_last([x[, default]]) -> int`
+### `index_last(x[, default]) -> int`
 
 Answer the last position of a match, or `undefined` (the `default` when given) on a miss; see [`index`](#index).
+
+<a id="index_last_if"></a>
+### `index_last_if(pred[, default]) -> int`
+
+Answer the last position of a symbol that passes the test, or `undefined` (the `default` when given) on a miss; see [`index_if`](#index_if).
 
 <a id="insert"></a>
 ### `insert(i, ...items) -> string`
@@ -812,17 +947,30 @@ bytes([97, 255]).string().is_utf8()  // => false
 Render the text as a `kebab-case` identifier; see [`snake_case`](#snake_case).
 
 <a id="keep"></a>
-### `keep(...x) -> string`
+### `keep(x, ...more) -> string`
 
-Keep only the matches of an element, a run, a set or a predicate; with no argument, the significant elements; see [`remove`](#remove).
+Keep only the matches of an element, a run or a set; see [`remove`](#remove).
 
-A function argument gets the element, or `(index, element)` when it does not accept one argument
-([callbacks](#callbacks)).
+A function raises: the test form is [`keep_if`](#keep_if).
+
+<a id="keep_if"></a>
+### `keep_if(pred) -> string`
+
+Keep only the symbols that pass the test; see [`remove_if`](#remove_if).
+
+```go
+"a1b2".keep_if(func(c) { return c >= '0' && c <= '9' })   // => "12"
+```
 
 <a id="last"></a>
 ### `last([default]) -> rune`
 
 Answer the last element; an empty string raises unless a default is given.
+
+<a id="last_if"></a>
+### `last_if(pred[, default]) -> rune`
+
+Answer the last symbol that passes the test; a miss raises unless a default is given; see [`first_if`](#first_if).
 
 <a id="len"></a>
 ### `len() -> int`
@@ -874,6 +1022,11 @@ Parse the text as a duration in nanoseconds, in Go's duration grammar (`"300ms"`
 "later".nanoseconds(0)   // => 0
 ```
 
+<a id="none"></a>
+### `none(pred) -> bool`
+
+Report whether no symbol passes the test; `true` on the empty string; see [`any`](#any).
+
 <a id="pad_end"></a>
 ### `pad_end(n[, fill]) -> string`
 
@@ -884,7 +1037,7 @@ Pad at the back with the fill element until length `n`; see [`pad_start`](#pad_s
 
 Pad at the front with the fill element until length `n`.
 
-Pad to symbol width `n` with one fill element (default: the space, the blank set's canonical member). A run fill
+Pad to symbol width `n` with one fill element (default: the space, the [contextual default](#contextual-defaults)). A run fill
 raises; a width at or below `len()` is a no-op, and one past `4294967296` symbols raises rather than exhausting
 the host.
 
@@ -920,21 +1073,6 @@ comes after the layout.
 "nope".parse_time("iso", time())                   // => time("1970-01-01T00:00:00Z") — the default, after the layout
 ```
 
-<a id="partition"></a>
-### `partition(...seps) -> array`
-
-Split at the first separator hit into exactly three pieces, `[before, sep, after]`.
-
-`partition` answers exactly three pieces, `[before, sep, after]`, splitting at the first hit; a miss answers
-`[s, "", ""]`. With no argument the separator is the whole first maximal run of blank filler. Separators take
-the same menu as [`split`](#split).
-
-```go
-"key=value=x".partition('=')     // => ["key", "=", "value=x"]
-"abc".partition('=')             // => ["abc", "", ""]
-"key  value rest".partition()    // => ["key", "  ", "value rest"]
-```
-
 <a id="pascal_case"></a>
 ### `pascal_case() -> string`
 
@@ -966,11 +1104,6 @@ s.pick([0, 9], "..")   // Error: invalid_value
 s.pick([0, 9], "")     // Error: invalid_value
 ```
 
-<a id="prepend"></a>
-### `prepend(...xs) -> string`
-
-Add the arguments at the front as whole operands, in argument order; see [`append`](#append).
-
 <a id="push"></a>
 ### `push(...items) -> string`
 
@@ -1001,25 +1134,33 @@ The callback gets `(acc, element)`, or `(acc, index, element)` when it does not 
 ```
 
 <a id="remove"></a>
-### `remove(...x) -> string`
+### `remove(x, ...more) -> string`
 
-Remove every match of an element, a run, a set or a predicate; with no argument, the elements of the [blank set](#the-blank-set).
-
-A function argument gets the element, or `(index, element)` when it does not accept one argument
-([callbacks](#callbacks)).
+Remove every match of an element, a run or a set.
 
 `remove` and [`keep`](#keep) are duals over the same readings, and the names say which way each one goes.
 
-`keep(x)` answers the matching symbols, `remove(x)` answers the rest — the direction is in the name; both take
-the full menu and act on every occurrence. With no argument each reads against the blank set the way its own
-verb implies — `keep()` keeps the significant symbols, `remove()` removes the blank ones — so the two land on
-the same answer by two different routes:
+`keep(x)` answers the matching symbols, `remove(x)` answers the rest — the direction is in the name; both act on
+every occurrence. The argument is required. A function raises: the test form is [`remove_if`](#remove_if).
 
 ```go
-"a1b2".keep(func(c) { return c >= '0' && c <= '9' })   // => "12"
 "banana".remove("na")        // => "ba"
-" a b ".keep()             // => "ab"
-" a b ".remove()             // => "ab" — removes the blanks — same answer, the other action
+"banana".keep('a', 'n')      // => "anana"
+" a b ".remove_if(func(c) { return c.is_space() })   // => "ab" — the test form
+" a b ".remove()             // Error: wrong_num_arguments
+```
+
+<a id="remove_if"></a>
+### `remove_if(pred) -> string`
+
+Remove every symbol that passes the test.
+
+The test gets the symbol, or `(index, symbol)` when it does not accept one argument ([callbacks](#callbacks)).
+`remove_if` and [`keep_if`](#keep_if) are duals.
+
+```go
+" a b ".remove_if(func(c) { return c == ' ' })   // => "ab"
+"ab".remove_if("a")                               // Error: invalid_argument_type — a test is a function
 ```
 
 <a id="remove_prefix"></a>
@@ -1066,11 +1207,29 @@ symbols raises rather than exhausting the host.
 
 Replace every occurrence of `old`, an element or a run, with `new`.
 
-Element or run in both positions; never variadic, never a predicate.
+Element or run in both positions; never variadic. A function as `old` raises: the test form is
+[`replace_if`](#replace_if).
 
 ```go
 "banana".replace("na", "NO")        // => "baNONO"
 "banana".replace('a', "oo")         // => "boonoonoo" — element out, run in
+"".replace(func(c) { return true }, "x")   // Error: invalid_argument_type — the test form is replace_if
+```
+
+<a id="replace_if"></a>
+### `replace_if(pred, new) -> string`
+
+Replace every symbol that passes the test with `new`.
+
+The test gets the symbol, or `(index, symbol)` when it does not accept one argument ([callbacks](#callbacks)).
+`new` is read as [`replace`](#replace) reads it — a symbol or a piece of text — and joined as octets, as every
+string building joins them.
+
+```go
+"a1b22".replace_if(func(c) { return c >= '0' && c <= '9' }, '#')   // => "a#b##"
+"héllo".replace_if(func(c) { return !c.is_ascii() }, "e")         // => "hello"
+"ab".replace_if(func(i, c) { return i == 1 }, "xy")               // => "axy"
+"ab".replace_if(func(c) { return true }, ["x"])                   // Error: invalid_argument_type — pass one value
 ```
 
 <a id="reverse"></a>
@@ -1080,6 +1239,15 @@ Reverse the order of the elements.
 
 ```go
 "abc".reverse()              // => "cba"
+```
+
+<a id="rsort"></a>
+### `rsort() -> string`
+
+Order the symbols by code point, descending; see [`sort`](#sort).
+
+```go
+"banana".rsort()             // => "nnbaaa"
 ```
 
 <a id="runes"></a>
@@ -1093,6 +1261,39 @@ Re-represent the text as `runes`, the O(1)-indexing form.
 
 The `default` is taken for interface uniformity — every conversion carries it — and is never used: the
 conversion is total.
+
+<a id="separate"></a>
+### `separate(x, ...more) -> array`
+
+Sort the symbols into two piles in one pass: `[the matches of the arguments, the rest]`.
+
+The arguments are read as [`keep`](#keep) reads them — a symbol or a piece of text, several a homogeneous set —,
+so `x.separate(a, b)` is `[x.keep(a, b), x.remove(a, b)]`: a piece matches as a run. Each pile is a `string`, in
+the original order. A function raises: the test form is [`separate_if`](#separate_if).
+
+```go
+"banana".separate('a')         // => ["aaa", "bnn"]
+"banana".separate("an")        // => ["anan", "ba"] — a piece matches as a run
+"a-b_c".separate('-', '_')     // => ["-_", "abc"]
+"ab".separate(["a"])           // Error: invalid_argument_type — spread it: s.separate(xs...)
+"".separate(func(c) { return true })   // Error: invalid_argument_type — the test form is separate_if
+```
+
+<a id="separate_if"></a>
+### `separate_if(pred) -> array`
+
+Sort the symbols into two piles in one pass: `[passing the test, the rest]`.
+
+The test gets the symbol, or `(index, symbol)` when it does not accept one argument ([callbacks](#callbacks)),
+once per symbol; `x.separate_if(f)` is `[x.keep_if(f), x.remove_if(f)]`, each pile a `string` in the original
+order.
+
+```go
+"a1b2".separate_if(func(c) { return c >= '0' && c <= '9' })   // => ["12", "ab"]
+digits, rest := "x9y8".separate_if(func(c) { return c >= '0' && c <= '9' })
+digits                                                       // => "98"
+rest                                                         // => "xy"
+```
 
 <a id="slice"></a>
 ### `slice([start[, end]]) -> string`
@@ -1131,7 +1332,10 @@ closed — digits, apostrophes, and periods stay inside words:
 <a id="sort"></a>
 ### `sort() -> string`
 
-Order the symbols by code point; there is no comparator.
+Order the symbols by code point, ascending; there is no comparator.
+
+Stable, as every sort is — equal symbols are identical, so nothing distinguishes their order. Descending is
+[`rsort`](#rsort).
 
 ```go
 "banana".sort()              // => "aaabnn"
@@ -1156,8 +1360,9 @@ reading: runs spread, scalars are one element, anything else raises.
 
 Split the text into an array of the pieces between the separators.
 
-Separators take the menu: element, run, homogeneous set, element-level predicate, or absent (the blank set).
-**`split` has no limit argument.**
+A separator is an element or a run; several are a homogeneous set; with no argument the separators are the runs
+of whitespace ∪ NUL, the [contextual default](#contextual-defaults). **`split` has no limit argument** — one cut is [`split_once`](#split_once). A
+function raises: the test form is [`split_if`](#split_if).
 
 Two regimes, deliberately different:
 
@@ -1170,10 +1375,26 @@ splitting pure filler yields `[]`.
 "a,b,,c".split(',')          // => ["a", "b", "", "c"] — empties kept
 "a::b::c".split("::")        // => ["a", "b", "c"]
 "a,b;c".split(',', ';')      // => ["a", "b", "c"] — separator set
-"a1b2c".split(func(c) { return c >= '0' && c <= '9' })  // => ["a", "b", "c"]
-"  a  b\tc ".split()         // => ["a", "b", "c"] — blank set, maximal runs
+"  a  b\tc ".split()         // => ["a", "b", "c"] — whitespace ∪ NUL, maximal runs
 "   ".split()                // => []
 "".split(",")                // => [""]
+"a1b".split(func(c) { return c == '1' })   // Error: invalid_argument_type — the test form is split_if
+```
+
+<a id="split_if"></a>
+### `split_if(pred) -> array`
+
+Split the text at every symbol that passes the test; the passing symbols are dropped.
+
+The test gets the symbol, or `(index, symbol)` when it does not accept one argument ([callbacks](#callbacks)).
+Every passing symbol is a cut — n of them make n+1 pieces, so neighbouring ones and ones at the ends leave empty
+pieces. The text is read in place; each piece is a `string`.
+
+```go
+"a1b2c".split_if(func(c) { return c >= '0' && c <= '9' })   // => ["a", "b", "c"]
+"1a22".split_if(func(c) { return c == '1' || c == '2' })    // => ["", "a", "", ""]
+"xaxb".split_if(func(i, c) { return i % 2 == 0 })           // => ["", "a", "b"]
+"".split_if(func(c) { return true })                        // => [""]
 ```
 
 <a id="split_lines"></a>
@@ -1185,12 +1406,63 @@ Split the text into an array of its lines at `\n`, `\r\n` or `\r`; a trailing li
 "a\nb\r\nc\n".split_lines()  // => ["a", "b", "c"]
 ```
 
+<a id="split_once"></a>
+### `split_once(sep, ...more) -> array`
+
+Split around the first match of a separator into three parts, `[head, separator, tail]`.
+
+The separators are read as [`split`](#split) reads them — an element or a run, several a homogeneous set — and
+the first position where one matches is the cut, the longest separator there winning. The answer is always three
+parts, each a `string`: a head or a tail with nothing in it is `""`, and only a **miss** answers `undefined` — the
+receiver whole, then `undefined` twice —, so a destructuring always binds and `v ?= x` supplies a default. At
+least one separator is required. A function raises: the test form is [`split_once_if`](#split_once_if).
+
+```go
+"k=v=w".split_once("=")        // => ["k", "=", "v=w"]
+"k=".split_once("=")           // => ["k", "=", ""]
+"=v".split_once("=")           // => ["", "=", "v"]
+"kv".split_once("=")           // => ["kv", undefined, undefined] — a miss
+"a::b".split_once(":", "::")   // => ["a", "::", "b"] — the longest separator at the cut
+k, _, v := "port".split_once("=")
+v ?= "80"
+[k, v]                         // => ["port", "80"]
+"kv".split_once()              // Error: wrong_num_arguments
+```
+
+<a id="split_once_if"></a>
+### `split_once_if(pred) -> array`
+
+Split around the first symbol that passes the test into three parts, `[head, symbol, tail]`.
+
+The test gets the symbol, or `(index, symbol)` when it does not accept one argument ([callbacks](#callbacks)),
+up to the first that passes. The answer is [`split_once`](#split_once)'s: always three parts, and on a miss the
+receiver whole, then `undefined` twice. The text is read in place.
+
+```go
+"ab1cd".split_once_if(func(c) { return c >= '0' && c <= '9' })   // => ["ab", "1", "cd"]
+"abcd".split_once_if(func(c) { return c >= '0' && c <= '9' })    // => ["abcd", undefined, undefined]
+```
+
 <a id="string"></a>
 ### `string([default]) -> string`
 
 Answer the receiver: a string is immutable and identity-less, so there is nothing to construct.
 
 The mutable-bodied types copy instead: see [`array()`](array.md#array).
+
+<a id="take_while"></a>
+### `take_while(pred) -> string`
+
+Answer the leading run of symbols that pass the test.
+
+The test gets the symbol, or `(index, symbol)` when it does not accept one argument ([callbacks](#callbacks)).
+[`drop_while`](#drop_while) answers the rest, so `x.take_while(f).concat(x.drop_while(f))` is `x`.
+
+```go
+"123ab".take_while(func(c) { return c >= '0' && c <= '9' })   // => "123"
+"123ab".drop_while(func(c) { return c >= '0' && c <= '9' })   // => "ab"
+"ab".take_while(func(c) { return c == 'x' })                  // => ""
+```
 
 <a id="time"></a>
 ### `time([default]) -> time`
@@ -1222,26 +1494,58 @@ uppercases each word's first symbol, and **preserves** the interior — a label 
 <a id="trim"></a>
 ### `trim(...set) -> string`
 
-Repeatedly drop the elements at both ends while they belong to the set (the blank set with no argument).
+Repeatedly drop the elements at both ends while they belong to the set (whitespace ∪ NUL with no argument).
 
-Strip **a set of elements**, repeating while they match. A run argument raises — the anchored-run form is
-`remove_prefix`/`remove_suffix`. No argument trims the [blank set](#the-blank-set).
+Strip **a set of elements** — every argument one symbol —, repeating while they match. A run argument raises —
+the anchored-run form is `remove_prefix`/`remove_suffix`. No argument trims whitespace ∪ NUL, the [contextual default](#contextual-defaults). A
+function is a test, not a symbol: it raises, and [`trim_if`](#trim_if) takes it.
 
 ```go
 "  hi  ".trim()                     // => "hi"
 "xxhixy".trim('x', 'y')             // => "hi"
-"abhiab".trim("ab")                 // Error: invalid_argument_type: trim takes elements — spell trim('a', 'b')
+"abhiab".trim("ab")                 // Error: invalid_argument_type: one argument is one symbol — spell trim('a', 'b')
+"".trim(func(c) { return true })    // Error: invalid_argument_type — the test form is trim_if
 ```
 
 <a id="trim_end"></a>
 ### `trim_end(...set) -> string`
 
-Drop the trailing elements that belong to the set (the blank set with no argument); see [`trim`](#trim).
+Drop the trailing elements that belong to the set (whitespace ∪ NUL with no argument); see [`trim`](#trim).
+
+<a id="trim_end_if"></a>
+### `trim_end_if(pred) -> string`
+
+Drop the trailing run of symbols that pass the test; see [`trim_if`](#trim_if).
+
+<a id="trim_if"></a>
+### `trim_if(pred) -> string`
+
+Drop the leading and the trailing run of symbols that pass the test.
+
+The test gets the symbol, or `(index, symbol)` when it does not accept one argument ([callbacks](#callbacks));
+the index is the symbol's position in the receiver, at either end. The value form, a set of symbols, is
+[`trim`](#trim). The ends are read in place: the cost is the symbols tested, never the receiver's length.
+
+```go
+"12ab3".trim_if(func(c) { return c >= '0' && c <= '9' })        // => "ab"
+"12ab3".trim_start_if(func(c) { return c >= '0' && c <= '9' })  // => "ab3"
+"12ab3".trim_end_if(func(c) { return c >= '0' && c <= '9' })    // => "12ab"
+"éabé".trim_if(func(i, c) { return i == 0 || i == 3 })          // => "ab"
+" a ".trim_if(func(c) { return c.is_space() })                  // => "a"
+"ab".trim_if('a')                                               // Error: invalid_argument_type — a test is a function
+```
 
 <a id="trim_start"></a>
 ### `trim_start(...set) -> string`
 
-Drop the leading elements that belong to the set (the blank set with no argument); see [`trim`](#trim).
+Drop the leading elements that belong to the set (whitespace ∪ NUL with no argument); see [`trim`](#trim).
+
+<a id="trim_start_if"></a>
+### `trim_start_if(pred) -> string`
+
+Drop the leading run of symbols that pass the test; see [`trim_if`](#trim_if).
+
+The same operation as [`drop_while`](#drop_while).
 
 <a id="unique"></a>
 ### `unique() -> string`

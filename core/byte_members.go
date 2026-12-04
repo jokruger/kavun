@@ -173,3 +173,23 @@ func byteBytes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 func byteIsASCII(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return BoolValue(byte(v.Data) < 0x80), nil
 }
+
+// Report whether the octet is ASCII whitespace: space, `\t`, `\n`, `\v`, `\f` or `\r`.
+//
+// The class of the default `trim()` and `split()` set of [`bytes`](kavun:type/bytes), without NUL — NUL is not a
+// space. Nothing above `0x7F` is: an octet alone is no Unicode symbol, so the octets of a non-breaking space are
+// content.
+//
+// ```go
+// b' '.is_space()        // => true
+// b'\n'.is_space()       // => true
+// byte(0).is_space()     // => false — NUL is not a space
+// byte(0xA0).is_space()  // => false — no octet above 0x7F is a space
+// b'a'.is_space()        // => false
+// bytes(" a b ").remove_if(func(b) { return b.is_space() })   // => bytes([97, 98])
+// ```
+//
+//kavun:member is_space pure () -> bool
+func byteIsSpace(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	return BoolValue(text.IsSpaceByte(byte(v.Data))), nil
+}

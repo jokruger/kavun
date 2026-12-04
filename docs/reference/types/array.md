@@ -11,8 +11,8 @@ Arrays are reference-typed: `b = a` makes both names point at the same body; use
 value. Every member without an `_in_place` suffix is non-mutating and returns a new array; the `_in_place` twins
 mutate the shared body (see [In-place twins](#in-place-twins)).
 
-The structural edits (`trim`, `pad_start`/`pad_end`, `replace`) are sequence verbs, not text verbs: a fill
-*element*, a set of *elements*, a run-or-element substitution.
+The structural edits (`trim`, `pad_start`/`pad_end`, `replace`) take elements, not text: a fill *element*, a
+set of *elements*, an element-for-element substitution.
 
 `first`, `last`, `min`, `max`, `sum`, `avg` all take the uniform optional trailing default. An **empty receiver
 has no answer to give**, so without a default they raise `invalid_value` — exactly like a failed conversion, and
@@ -35,6 +35,35 @@ so a silent `undefined` made "the sequence was empty" and "the first element is 
 
 Container conversions are the element conversion applied element-wise, **all-or-nothing** — one inconvertible
 element fails the whole call.
+
+## Ordering and grouping
+
+The order members come in two forms: the value form orders, picks or groups by the elements themselves, the
+function form by what a function answers for each element — the **key** — and still answers the original
+elements, never the keys.
+
+| by the elements | by a key `fn` | answers |
+| --- | --- | --- |
+| [`sort()`](#sort), [`rsort()`](#rsort) | [`sort_by(fn, ...more)`](#sort_by), [`rsort_by(fn, ...more)`](#rsort_by) | the elements ascending / descending; later functions break ties |
+| — | [`sort_with(before)`](#sort_with) | the elements in the order of a comparator `before(a, b)` |
+| [`min()`](#min), [`max()`](#max) | [`min_by(fn)`](#min_by), [`max_by(fn)`](#max_by) | the smallest / largest element; the first of a tie |
+| [`unique()`](#unique) | [`unique_by(fn)`](#unique_by) | the first element per distinct value / key |
+| [`dedup()`](#dedup) | [`dedup_by(fn)`](#dedup_by) | one element per run of equal neighbors |
+| — | [`group_by(fn)`](#group_by), [`count_by(fn)`](#count_by) | a `dict` from each key, as text, to its elements / their count |
+
+Every sort is **stable**: elements the order cannot tell apart keep their original order — descending too, so
+`rsort()` is not `sort().reverse()`. A key function is called once per element, in order, in the
+[callback forms](#callbacks): `sort_by` and `rsort_by` compute every key before anything is compared; `min_by`,
+`max_by`, `unique_by` and `dedup_by` call it as they go, so an error it raises stops them before the later
+elements are visited. The sorts, `unique_by` and `dedup_by` have
+`_in_place` twins, which change the receiver only once the whole result is known.
+
+```go
+[1.0, 1, 2].rsort()                                       // => [2, 1.0, 1]
+[{n: "b", v: 2}, {n: "a", v: 2}].sort_by(r => r.v).map(r => r.n)   // => ["b", "a"] — stable
+["one", "two", "three"].max_by(s => s.len())              // => "three"
+[1, 2, 3, 4].group_by(x => x % 2 == 0 ? "even" : "odd")   // => dict({"even": [2, 4], "odd": [1, 3]})
+```
 
 ## Literals and construction
 
@@ -150,11 +179,11 @@ a[0, 1] = 5      // Error: invalid_unpack_type — one value is never written to
 
 | operator | reading |
 | --- | --- |
-| `a + x` | exactly `append(x)`: an `array` operand spreads its elements in as a run; **every other value** is appended as one element; `undefined` propagates (`a + undefined` → `undefined`); an `error` operand raises |
-| `x + a` | exactly `prepend(x)` — the mirror, for a left operand that has no reading of its own for an array |
+| `a + b` | exactly `concat(b)`: `b` must be an `array`, whose elements are joined; **any other value** raises `invalid_binary_operator` — one element is `push(x)`; an `undefined` or an `error` operand raises too |
+| `x + a` | **not defined** — raises; a left operand that is not an array has no `+` with one |
 | `a * n` | `repeat(n)`: the right operand is a **count**, not an element — the count is read exactly as `repeat` reads it (an `int`, a `byte`, a whole `float`/`decimal`, int text; a fractional or negative count raises `invalid_value`), any other operand type, or text that does not read as an int, raises `invalid_binary_operator`. No reflected direction — `n * a` raises |
-| `a - x` | exactly `remove(x)`: an `array` operand removes every occurrence of that contiguous run — never set difference; every other value removes every equal element; `undefined` propagates |
-| `x in a` | the value readings of `contains`: element or run; a callable operand raises — an operator operand is always a value |
+| `a - x` | **not defined** — raises `invalid_binary_operator` whatever `x` is (an `undefined` operand raises with its own guidance); removal is [`remove`](#remove) |
+| `x in a` | exactly `contains(x)`: the operand is **one element**, whatever its type (an `array` included); a callable operand raises — an operator operand is always a value |
 | `a[i]` | the element at position `i` (an int position, negative counting from the end); a position outside the array raises `index_out_of_bounds`; [`get`](#get) is its member twin |
 | `a[?i]` | the soft read: a position outside the array answers `undefined` (a key that is no position still raises). See [language § Soft reads](../../language.md#soft-reads-xk-and-xname) |
 | `a[i, j, …]`, `a[i,]` | the key list (one key and a comma: a key list of one): an **array** of the elements, each read as `a[i]`; an `array` or a `range` key is a list of positions; `a.get([i, j])` is its member twin. See [language § Key lists](../../language.md#key-lists-xk1-k2) |
@@ -166,40 +195,28 @@ a[0, 1] = 5      // Error: invalid_unpack_type — one value is never written to
 | `==` / `!=` | deep equality, element by element, through any nesting |
 | `<` `>` `<=` `>=` | **not defined** — raises; an array has no total order. `sort()` orders the *elements*, which must be mutually comparable |
 
+`+` joins two arrays, as [`concat`](#concat) does; one element is added with [`push`](#push):
+
 ```go
 [1, 2] + [3, 4]          // => [1, 2, 3, 4]
-[1, 2] + 3               // => [1, 2, 3] — one element
-[1, 2] + "ab"            // => [1, 2, "ab"] — not an array: one element
-[9] + (1..4)             // => [9, range(1, 4)] — a range is one element too; see below
-[1, 2] + undefined       // => undefined
+[1, 2] + [[3, 4]]        // => [1, 2, [3, 4]] — the array whose one element is [3, 4]
+[1, 2] + 3               // Error: invalid_binary_operator: array + int: + joins two arrays — to add one element, use push
+[1, 2].push(3)           // => [1, 2, 3]
+[1, 2] + "ab"            // Error: invalid_binary_operator — a string is not an array
+[9] + (1..4)             // Error: invalid_binary_operator — nor is a range; see below
+[1, 2] + undefined       // Error: invalid_binary_operator: array + undefined: undefined has no value — test for it with == / !=, or supply a default
 [1, 2] + error("x")      // Error: invalid_binary_operator: array + error
 ```
 
-An array on the **right** works too, and means `prepend`. A left operand that has no reading of its own for an
-array hands the operation over, and the array adds it at the front:
+An array on the **right** of a left operand that is not an array has no `+`, and no other operator either:
 
 ```go
-3 + [1, 2]               // => [3, 1, 2] — the mirror of [1, 2] + 3
-"ab" + [1, 2]            // => ["ab", 1, 2]
-(1..3) + [1]             // => [range(1, 3), 1]
-undefined + [1]          // => undefined — the universal contracts still come first
-error("x") + [1]         // Error: invalid_binary_operator: error + array
-```
-
-Only `+` has this reflected form, because only the add side has a front member. Removal has no `prepend`
-counterpart, so every other operator raises rather than inventing one:
-
-```go
+3 + [1, 2]               // Error: invalid_binary_operator: int + array
+"ab" + [1, 2]            // Error: invalid_binary_operator: string + array
+[1, 2].push_first(3)     // => [3, 1, 2]
+undefined + [1]          // Error: invalid_binary_operator: undefined + array — the universal contracts still come first
 3 - [1, 2]               // Error: invalid_binary_operator: int - array
 3 * [1, 2]               // Error: invalid_binary_operator: int * array
-```
-
-The operator adds **one** element at the front, and `+` is left-associative, so it does not chain the way
-`prepend` does — `1 + 2 + [3]` is `(1 + 2) + [3]` = `[3, 3]`. Use `prepend` for more than one:
-
-```go
-[1].prepend(2, 3)        // => [2, 3, 1]
-2 + 3 + [1]              // => [5, 1] — the ints add first
 ```
 
 `*` is `repeat`'s operator form — the right operand is a **count**, not an element:
@@ -220,108 +237,120 @@ There is **no** reflected direction here, unlike `+`: `a * n` reads as "apply `n
 `n * a` would read as "apply the sequence to `n`", which has no meaning. Element-wise arithmetic — multiplying
 each element by `n` — is a separate, future operator family (`.+`, `.-`, `.*`, `./`), never plain `*`.
 
-`-` removes by value, every occurrence:
+`-` is not defined on an array: what `a - b` removes — one element, every element of `b`, a run — has no one
+reading, so removal is spelled with the member, which states it:
 
 ```go
-[1, 2, 1, 2, 3] - 1      // => [2, 2, 3] — every equal element
-[1, 2, 3, 1, 2] - [1, 2] // => [3] — every occurrence of the contiguous run
-[1, 2, 3] - (1..3)       // => [1, 2, 3] — a range is one element, and no element equals it
-[1, [2], 1] - [2]        // => [1, [2], 1] — [2] means the element 2, which does not occur
+[1, 2, 1, 2, 3] - 1                  // Error: invalid_binary_operator: array - int: - is not defined on a collection — use remove
+[1, 2, 1, 2, 3].remove(1)            // => [2, 2, 3] — every equal element
+[[1, 2], 3].remove([1, 2])           // => [3] — an array is one element
+[1, 2, 1, 2, 3].remove([1, 2]...)    // => [3] — several elements are several arguments
 ```
 
-`in` accepts values only:
+`in` accepts values only, and the operand is one element:
 
 ```go
 2 in [1, 2, 3]                     // => true
-[2, 3] in [1, 2, 3]                // => true — a run
+[2, 3] in [1, 2, 3]                // => false — no element equals [2, 3]
+rows := [[1, 2], [3, 4]]
+[1, 2] in rows                     // => true
 undefined in [undefined, 1]        // => true
 [{a: [1]}] == [{a: [1]}]           // => true — deep equality, through any nesting
 f = func(x) { return true }
-f in [1, 2]    // Error: invalid_value — in) an operator operand is always a value — the predicate reading is contains(f)/any(f
+f in [1, 2]    // Error: invalid_value: (in) an operator operand is always a value — a test is contains_if(f) / any(f)
 ```
 
-`+=`, `-=` and `*=` are the usual sugar: `a += 3` appends one element, `a -= 1` removes every `1`, `a *= 3`
-repeats.
+`+=` and `*=` are the usual sugar: `a += [3]` joins, `a *= 3` repeats; `a -= x` raises as `a - x` does.
 
-## Argument dispatch
+## Arguments: elements and sequences
 
-Every member that searches, matches, or adds selects its *reading* from the argument's type — one menu, shared
-by members and operators alike:
+One argument is one thing; several things are several arguments; a member never unpacks a collection — the
+caller spreads it (`xs...`). The **verb** fixes whether an argument is an element or a sequence; the
+argument's type never chooses:
 
-| argument | reading |
-| --- | --- |
-| absent | the [blank set](#the-blank-set) |
-| a function | a predicate — it gets the element, or `(index, element)` when it does not accept one argument ([callbacks](#callbacks)) |
-| an `array` — the receiver's own kind, and nothing else | a contiguous **run** of elements |
-| anything else, `range` and the text types included | **one element** |
-| a one-element array `[x]` | the element `x` — so wrapping is the uniform way to spell "this array, as one element": `[[2, 3]]` means the single element `[2, 3]` |
-
-**Only an `array` spreads — nothing else, however sequence-like.** A `range`, a `string`, a `runes`, a `bytes`
-are each one element. Spreading is never inferred from a type; it is spelled at the call site:
+| verb | an argument is | an `array` argument |
+| --- | --- | --- |
+| the match members (`contains` / `in`, `contains_only`, `count`, `index`, `index_last`, `keep`, `remove`, `separate`, + `_in_place`), the `trim` set, `replace`'s `old` and `new`, `replace_if`'s `new`, `splice`'s items, `push`, `push_first`, `insert`, the pad fill | **one element**, compared with `==` | one element, like any other value |
+| the sequence members (`concat`, `concat_first`, `+`, `has_prefix`, `has_suffix`, `remove_prefix`, `remove_suffix`, + `_in_place`) | a **sequence** of elements | the sequence; any other value raises (wrap it: `[x]`, or use the element verb `push`) |
 
 ```go
-[9] + (1..4)                  // => [9, range(1, 4)]
-[9] + (1..4).array()          // => [9, 1, 2, 3]
-[1] + "ab"                    // => [1, "ab"]
-[1] + "ab".array()            // => [1, 'a', 'b']
+rows := [[1, 2], [3, 4]]
+rows.contains([1, 2])              // => true — an array is one element
+rows.index([3, 4])                 // => 1
+rows.remove([1, 2])                // => [[3, 4]]
+[1, 2, 3].contains([2, 3])         // => false — no element equals [2, 3]
+[1, 2, 3, 2, 3].remove(2, 3)       // => [1] — several elements are several arguments
+xs := [2, 3]
+[1, 2, 3, 2, 3].remove(xs...)      // => [1] — an array of them is spread at the call
+[1, 2, 3].has_prefix([1, 2])       // => true — a sequence verb takes a run
+rows.has_prefix([[1, 2]])          // => true — the run whose one element is [1, 2]
+[1, 2, 3].has_prefix(1)            // Error: invalid_argument_type — wrap one element: [1]
+[1, 2, 3].contains_if(func(x) { return x > 2 })   // => true — a test
+[1, 2, 3].contains(func(x) { return x > 2 })      // Error: invalid_argument_type — the test form is contains_if
 ```
 
-Two reasons, and they will still hold when the language grows typed vectors (`ints`, `floats`, …):
+A function is never a value to match: the value forms (`contains`, `count`, `index`, `keep`, `remove`,
+`separate`, the `trim` set, …, and `replace`'s `old`) raise on one, naming the test form that takes it
+(`contains_if`, `count_if`, `index_if`, `keep_if`, `remove_if`, `separate_if`, `trim_if`, `replace_if`, …). The
+test forms take exactly one test, which gets the element, or `(index, element)` when it does not accept one
+argument ([callbacks](#callbacks)); `first_if` / `last_if` answer the element that passes, `take_while` /
+`drop_while` split at the first that fails, and the quantifiers `any`, `all`, `none` take only a test. A function
+can still be an element that is added: `push(f)`, `replace(x, f)`, `replace_if(f, g)`, a pad fill, a `splice`
+item.
 
-- `string` and `runes` hold the *same* text and are interchangeable everywhere (see [runes](runes.md)),
-so neither can spread while the other stays an element — and `arr + "text"` must keep meaning *append the
-text*.
-- a `range` that quietly became an `array` would answer an `array` today and an `ints` tomorrow, silently, in a
-script that named neither. `.array()` puts the target where a reader — and a migration — can find it.
-
-```go
-[1, 2, 3].contains(2)              // => true — element
-[1, 2, 3].contains([2, 3])         // => true — run
-[1, [2, 3], 4].contains([[2, 3]])  // => true — the wrap: the element [2, 3]
-[1, 2, 3].contains(func(x) { return x > 2 })   // => true — predicate
-```
-
-A variadic call is a homogeneous **set** — "equals the argument" becomes "is in the set". Every argument in one
-call must have the same reading; mixing elements with runs raises, and a function among several arguments always
-raises:
+Several arguments are a **set**: "equals the argument" becomes "is in the set", and an array argument sits in
+the set beside a scalar one like any other element:
 
 ```go
 [1, 2, 3].contains(4, 2)           // => true — any of the set
 [1, 2, 1, 3].count(1, 3)           // => 3
-[1, 2, 3].contains(9, [2, 3])      // Error: invalid_argument_type: a HOMOGENEOUS set — one reading per call
+[1, 2].contains(9, [2])            // => false — neither 9 nor [2] is an element
 ```
 
-Each member declares which readings it takes; a reading the member does not declare raises an error naming the
-ones it has (see `any`/`all` and `trim` below for members that refuse runs).
-
-Run matching is **leftmost-longest and non-overlapping**:
+The add side has one verb per role: `push` / `push_first` add **elements** (an array argument is one element),
+`concat` / `concat_first` and `+` join **sequences** (every argument an `array`). A `range`, a `string`, a
+`runes`, a `bytes` is not an array: it is one element to `push`, and its elements join only once the call site
+spells the array:
 
 ```go
-[1, 1, 1, 1].count([1, 1])                       // => 2 — non-overlapping
-["a", "b", "c", "d"].remove(["a", "b"], ["a", "b", "c"])  // => ["d"] — longest wins at a tie
+[9].push(1..4)                // => [9, range(1, 4)]
+[9] + (1..4).array()          // => [9, 1, 2, 3]
+[9].concat(1..4)              // Error: invalid_argument_type — a range is not an array
+[1].push("ab")                // => [1, "ab"]
+[1] + "ab".array()            // => [1, 'a', 'b']
+[1].push([2, 3])              // => [1, [2, 3]]
+[1].concat([2, 3])            // => [1, 2, 3]
 ```
 
-The empty run matches nothing for counting and keeping verbs, but is "contained" everywhere:
+Two reasons the conversion is spelled, and they will still hold when the language grows typed vectors (`ints`,
+`floats`, …):
+
+- `string` and `runes` hold the *same* text and are interchangeable everywhere (see [runes](runes.md)),
+so neither can join as elements while the other stays one.
+- a `range` that quietly became an `array` would answer an `array` today and an `ints` tomorrow, silently, in a
+script that named neither. `.array()` puts the target where a reader — and a migration — can find it.
+
+The anchored members match the **longest** run of the set, and the empty run is anchored everywhere:
 
 ```go
-[1, 2].contains([])      // => true
-[1, 2].count([])         // => 0
-[1, 2].remove([])        // => [1, 2]
+[1, 2, 3].remove_prefix([1], [1, 2])   // => [3] — the longest wins
+[1, 2].has_prefix([])                  // => true
 ```
 
-## The blank set
+## Contextual defaults
 
-The no-argument form of `remove`/`keep`, `trim`/`trim_start`/`trim_end`, `contains`/`any`/`all`, `count`, and
-`index`/`index_last` matches the array's **blank set**: `undefined` together with each element type's own zero
-value — `0`, `0.0`, `""`, empty containers, and so on. Blankness is about separators and filler, not arithmetic:
-a script in which zeros are data names its own set instead.
+Two arguments have a default, and both are `undefined`: the set of `trim`/`trim_start`/`trim_end` (and their
+`_in_place` twins) and the fill of `pad_start`/`pad_end`. `0`, `false`, `""` and empty containers are data — a
+script that means to trim them names them. Every other member of the match family requires its argument:
+`count()`, `keep()`, `index()` raise; a test is spelled with the `_if` form. (Optional arguments outside the
+match family — `join([sep])`, `first([default])`, … — are not defaults of this kind.)
 
 ```go
-[1, 0, undefined, "", 0.0, [], 2].remove()   // => [1, 2]
-[undefined, 0, 5, 0, undefined].trim(undefined)   // => [0, 5, 0] — zeros are data here
+[undefined, 0, 5, 0, undefined].trim()   // => [0, 5, 0] — zeros are data
+[0, 5, 0].trim(0)                        // => [5]
+[1].pad_end(3)                           // => [1, undefined, undefined]
+[1, 0, undefined, "", 2].keep_if(is_true)   // => [1, 2]
 ```
-
-The default pad fill is `undefined` — the blank set's canonical member.
 
 ## Copies, freezing, rendering, truthiness
 
@@ -337,7 +366,7 @@ f = d.freeze()
 d[0] = 9               // d is [9]; f stays [1]
 is_immutable(f)        // => true
 
-[0].is_true()          // => true — non-empty, even if every element is blank
+[0].is_true()          // => true — non-empty, even if every element is false
 ```
 
 The free forms `len(x)`, `copy(x)`, `freeze(x)`, `format(x)`, `is_true(x)` are the same operations by another
@@ -354,22 +383,23 @@ On a frozen receiver every twin raises kind `not_mutable`:
 ```go
 a = [1]
 b = a                        // b shares a's body
-a.append_in_place(2, 3)
+a.concat_in_place([2, 3])
 b                            // => [1, 2, 3] — no reassignment needed
 
-[1].freeze().append_in_place(2)   // Error: not_mutable: (append_in_place) type immutable-array is immutable
+[1].freeze().concat_in_place([2])   // Error: not_mutable: (concat_in_place) type immutable-array is immutable
 ```
 
 ## Callbacks
 
-A member that takes a function — the predicate reading of the match members, `map`, `flat_map`, `for_each`, `reduce`
-— calls it in the **fewest form it accepts**, read from the callable's arity and whether it is variadic, never from
-what kind of callable it is:
+A member that takes a function — the test forms of the match members (`keep_if`, `any`, …), the key functions of
+the order members (`sort_by`, `group_by`, …), `map`, `flat_map`, `for_each`, `reduce` — calls it in the **fewest form it accepts**, read from the callable's arity and whether it
+is variadic, never from what kind of callable it is:
 
 - a per-element callback gets the element when it accepts one argument, else `(index, element)`; anything else
 raises;
 - a `reduce` callback gets `(acc, element)` when it accepts two arguments, else `(acc, index, element)`; anything
-else raises.
+else raises;
+- a [`sort_with`](#sort_with) comparator gets `(a, b)` and must accept two arguments; anything else raises.
 
 So `func(x, ...rest)` and `func(...args)` get the element, and a builtin or a bound member is a callback like any
 other (`min` and `"abc".contains` accept one argument). A lambda is the one way to call a callable in another form —
@@ -379,7 +409,7 @@ choose the form, reorder, fix or drop arguments:
 [5, 6].map(func(i, x) { return i })             // => [0, 1] — accepts two, not one
 [5, 6].map(func(x, ...rest) { return x * 2 })   // => [10, 12] — accepts one: the element
 [3, 1].map(min)                                 // => [3, 1]
-["a", "z"].keep("abc".contains)                 // => ["a"]
+["a", "z"].keep_if("abc".contains)              // => ["a"]
 [5, 6].map((i, x) => [x, i])                    // => [[5, 0], [6, 1]] — a lambda picks the form and the order
 [1, 2].reduce(0, max)                           // => 2
 ```
@@ -403,25 +433,36 @@ x, y := v                       // Error: unpack_count
 
 ## Members
 
-- [`all(...x) -> bool`](#all)
-- [`any(...x) -> bool`](#any)
-- [`append(...xs) -> array`](#append)
-- [`append_in_place(...xs) -> array`](#append_in_place)
+- [`all(pred) -> bool`](#all)
+- [`any(pred) -> bool`](#any)
 - [`array([default]) -> array`](#array)
 - [`avg([default]) -> value`](#avg)
 - [`bytes([default]) -> bytes`](#bytes)
 - [`chunk(n) -> array`](#chunk)
 - [`chunk_view(n) -> array`](#chunk_view)
-- [`contains(...x) -> bool`](#contains)
+- [`concat(...xs) -> array`](#concat)
+- [`concat_first(...xs) -> array`](#concat_first)
+- [`concat_first_in_place(...xs) -> array`](#concat_first_in_place)
+- [`concat_in_place(...xs) -> array`](#concat_in_place)
+- [`contains(x, ...more) -> bool`](#contains)
+- [`contains_if(pred) -> bool`](#contains_if)
+- [`contains_only(x, ...more) -> bool`](#contains_only)
+- [`contains_only_if(pred) -> bool`](#contains_only_if)
 - [`copy() -> array`](#copy)
 - [`copy_shallow() -> array`](#copy_shallow)
-- [`count(...x) -> int`](#count)
+- [`count(x, ...more) -> int`](#count)
+- [`count_by(fn) -> dict`](#count_by)
+- [`count_if(pred) -> int`](#count_if)
 - [`cut(...widths) -> array`](#cut)
 - [`cut_exact(...widths) -> array`](#cut_exact)
 - [`dedup() -> array`](#dedup)
+- [`dedup_by(fn) -> array`](#dedup_by)
+- [`dedup_by_in_place(fn) -> array`](#dedup_by_in_place)
 - [`dedup_in_place() -> array`](#dedup_in_place)
 - [`dict([default]) -> dict`](#dict)
+- [`drop_while(pred) -> array`](#drop_while)
 - [`first([default]) -> value`](#first)
+- [`first_if(pred[, default]) -> value`](#first_if)
 - [`flat_map(fn) -> array`](#flat_map)
 - [`flatten([depth]) -> array`](#flatten)
 - [`for_each(fn) -> array`](#for_each)
@@ -429,116 +470,119 @@ x, y := v                       // Error: unpack_count
 - [`freeze() -> array`](#freeze)
 - [`freeze_shallow() -> array`](#freeze_shallow)
 - [`get(key[, default]) -> value`](#get)
+- [`group_by(fn) -> dict`](#group_by)
 - [`has_prefix(x, ...more) -> bool`](#has_prefix)
 - [`has_suffix(x, ...more) -> bool`](#has_suffix)
-- [`index([x[, default]]) -> int`](#index)
-- [`index_last([x[, default]]) -> int`](#index_last)
+- [`index(x[, default]) -> int`](#index)
+- [`index_if(pred[, default]) -> int`](#index_if)
+- [`index_last(x[, default]) -> int`](#index_last)
+- [`index_last_if(pred[, default]) -> int`](#index_last_if)
 - [`insert(i, ...items) -> array`](#insert)
 - [`insert_in_place(i, ...items) -> array`](#insert_in_place)
 - [`is_empty() -> bool`](#is_empty)
 - [`is_true() -> bool`](#is_true)
 - [`join([sep]) -> string | bytes | runes`](#join)
-- [`keep(...x) -> array`](#keep)
-- [`keep_in_place(...x) -> array`](#keep_in_place)
+- [`keep(x, ...more) -> array`](#keep)
+- [`keep_if(pred) -> array`](#keep_if)
+- [`keep_if_in_place(pred) -> array`](#keep_if_in_place)
+- [`keep_in_place(x, ...more) -> array`](#keep_in_place)
 - [`last([default]) -> value`](#last)
+- [`last_if(pred[, default]) -> value`](#last_if)
 - [`len() -> int`](#len)
 - [`map(fn) -> array`](#map)
 - [`max([default]) -> value`](#max)
+- [`max_by(fn[, default]) -> value`](#max_by)
 - [`min([default]) -> value`](#min)
+- [`min_by(fn[, default]) -> value`](#min_by)
+- [`none(pred) -> bool`](#none)
 - [`pad_end(n[, fill]) -> array`](#pad_end)
 - [`pad_end_in_place(n[, fill]) -> array`](#pad_end_in_place)
 - [`pad_start(n[, fill]) -> array`](#pad_start)
 - [`pad_start_in_place(n[, fill]) -> array`](#pad_start_in_place)
 - [`pick(keys[, default]) -> array`](#pick)
-- [`prepend(...xs) -> array`](#prepend)
-- [`prepend_in_place(...xs) -> array`](#prepend_in_place)
 - [`push(...items) -> array`](#push)
 - [`push_first(...items) -> array`](#push_first)
 - [`push_first_in_place(...items) -> array`](#push_first_in_place)
 - [`push_in_place(...items) -> array`](#push_in_place)
 - [`record([default]) -> record`](#record)
 - [`reduce(init, fn) -> value`](#reduce)
-- [`remove(...x) -> array`](#remove)
-- [`remove_in_place(...x) -> array`](#remove_in_place)
+- [`remove(x, ...more) -> array`](#remove)
+- [`remove_if(pred) -> array`](#remove_if)
+- [`remove_if_in_place(pred) -> array`](#remove_if_in_place)
+- [`remove_in_place(x, ...more) -> array`](#remove_in_place)
 - [`remove_prefix(x, ...more) -> array`](#remove_prefix)
 - [`remove_prefix_in_place(x, ...more) -> array`](#remove_prefix_in_place)
 - [`remove_suffix(x, ...more) -> array`](#remove_suffix)
 - [`remove_suffix_in_place(x, ...more) -> array`](#remove_suffix_in_place)
 - [`repeat(n) -> array`](#repeat)
 - [`replace(old, new) -> array`](#replace)
+- [`replace_if(pred, new) -> array`](#replace_if)
+- [`replace_if_in_place(pred, new) -> array`](#replace_if_in_place)
 - [`replace_in_place(old, new) -> array`](#replace_in_place)
 - [`reverse() -> array`](#reverse)
 - [`reverse_in_place() -> array`](#reverse_in_place)
+- [`rsort() -> array`](#rsort)
+- [`rsort_by(fn, ...more) -> array`](#rsort_by)
+- [`rsort_by_in_place(fn, ...more) -> array`](#rsort_by_in_place)
+- [`rsort_in_place() -> array`](#rsort_in_place)
 - [`runes([default]) -> runes`](#runes)
+- [`separate(x, ...more) -> array`](#separate)
+- [`separate_if(pred) -> array`](#separate_if)
 - [`shuffle(g) -> array`](#shuffle)
 - [`shuffle_in_place(g) -> array`](#shuffle_in_place)
 - [`slice([start[, end]]) -> array`](#slice)
 - [`slice_view([start[, end]]) -> array`](#slice_view)
 - [`sort() -> array`](#sort)
+- [`sort_by(fn, ...more) -> array`](#sort_by)
+- [`sort_by_in_place(fn, ...more) -> array`](#sort_by_in_place)
 - [`sort_in_place() -> array`](#sort_in_place)
+- [`sort_with(before) -> array`](#sort_with)
+- [`sort_with_in_place(before) -> array`](#sort_with_in_place)
 - [`splice([start[, delete_count]]) -> array` / `splice(start, delete_count, ...items) -> array`](#splice)
 - [`splice_in_place([start[, delete_count]]) -> array` / `splice_in_place(start, delete_count, ...items) -> array`](#splice_in_place)
 - [`string([default]) -> string`](#string)
 - [`sum([default]) -> value`](#sum)
+- [`take_while(pred) -> array`](#take_while)
 - [`trim(...set) -> array`](#trim)
 - [`trim_end(...set) -> array`](#trim_end)
+- [`trim_end_if(pred) -> array`](#trim_end_if)
+- [`trim_end_if_in_place(pred) -> array`](#trim_end_if_in_place)
 - [`trim_end_in_place(...set) -> array`](#trim_end_in_place)
+- [`trim_if(pred) -> array`](#trim_if)
+- [`trim_if_in_place(pred) -> array`](#trim_if_in_place)
 - [`trim_in_place(...set) -> array`](#trim_in_place)
 - [`trim_start(...set) -> array`](#trim_start)
+- [`trim_start_if(pred) -> array`](#trim_start_if)
+- [`trim_start_if_in_place(pred) -> array`](#trim_start_if_in_place)
 - [`trim_start_in_place(...set) -> array`](#trim_start_in_place)
 - [`unique() -> array`](#unique)
+- [`unique_by(fn) -> array`](#unique_by)
+- [`unique_by_in_place(fn) -> array`](#unique_by_in_place)
 - [`unique_in_place() -> array`](#unique_in_place)
 
 <a id="all"></a>
-### `all(...x) -> bool`
+### `all(pred) -> bool`
 
-Report whether every element matches a value, a set or a predicate; with no argument, whether every element is significant; see [`any`](#any).
-
-A function argument gets the element, or `(index, element)` when it does not accept one argument
-([callbacks](#callbacks)).
+Report whether every element passes the test; `true` on an empty array; see [`any`](#any).
 
 <a id="any"></a>
-### `any(...x) -> bool`
+### `any(pred) -> bool`
 
-Report whether some element matches a value, a set or a predicate; with no argument, whether any element is significant.
+Report whether some element passes the test; `false` on an empty array.
 
-A function argument gets the element, or `(index, element)` when it does not accept one argument
-([callbacks](#callbacks)).
-
-A run argument raises **permanently** — "all of a run" has no universal reading:
-
-```go
-[2, 4].all(func(x) { return x % 2 == 0 })  // => true
-[2, 2].all(2)            // => true
-[1, 2].any(5, 2)         // => true — a set
-["", 0, "x"].any()       // => true — some element is significant
-[1, 2, 3].any([2, 3])    // Error: invalid_argument_type — any) ... an element or a predicate (no run reading
-```
-
-<a id="append"></a>
-### `append(...xs) -> array`
-
-Add the arguments at the back as whole operands: an `array` argument spreads as a run, any other value is one element.
-
-`x.append(a, b)` ≡ `x + a + b`.
-
-An `array` argument spreads as a run; every other value is one element. Arguments land in order —
-`x.prepend(a, b)` puts `a, b` in that order at the front. No arguments is a no-op.
+The test gets the element, or `(index, element)` when it does not accept one argument
+([callbacks](#callbacks)). `any`, [`all`](#all) and [`none`](#none) take exactly one test; the value
+questions are [`contains`](#contains) and [`contains_only`](#contains_only).
 
 ```go
-[1].append(2, 3)             // => [1, 2, 3]
-[1].append([2, 3])           // => [1, 2, 3] — spreads
-[3].prepend(1, 2)            // => [1, 2, 3] — argument order preserved at the front
-[0].append(1, [2, 3], 4)     // => [0, 1, 2, 3, 4]
+[1, 2, 3].any(func(x) { return x > 2 })     // => true
+[2, 4].all(func(x) { return x % 2 == 0 })   // => true
+[1, 3].none(func(x) { return x % 2 == 0 })  // => true
+["", 0, "x"].any(is_true)                   // => true
+[].any(is_true)                             // => false
+[1, 2].any(2)                               // Error: invalid_argument_type — the value form is contains
+[1, 2].any()                                // Error: wrong_num_arguments
 ```
-
-`prepend` is O(n) — it rebuilds the array. When building front-first in a loop, accumulate with
-`append`/`push` and `reverse()` once at the end.
-
-<a id="append_in_place"></a>
-### `append_in_place(...xs) -> array`
-
-In-place twin of `append`.
 
 <a id="array"></a>
 ### `array([default]) -> array`
@@ -584,24 +628,97 @@ a                              // => [9, 2, 3, 4]
 
 Split into arrays of up to `n` elements sharing the receiver's storage, each marked as a view; see [`chunk`](#chunk).
 
-<a id="contains"></a>
-### `contains(...x) -> bool`
+<a id="concat"></a>
+### `concat(...xs) -> array`
 
-Report whether an element, a run, a member of a set or a predicate match occurs; with no argument, whether any element is significant.
+Join the argument arrays at the back, in argument order: every argument is a **sequence** — an `array`, whose elements are added — and anything else raises; one element is added with [`push`](#push).
 
-A function argument gets the element, or `(index, element)` when it does not accept one argument
-([callbacks](#callbacks)).
-
-It takes all five readings: element, run, variadic set, predicate, and no-argument (any element outside the blank
-set).
-
-`contains(fn)` ≡ `any(fn)` and `contains()` ≡ `any()`.
+`x.concat(y)` ≡ `x + y`. No arguments is a no-op.
 
 ```go
-[1, 2, 3].contains([2, 3])         // => true — a run
-[1, 2, 3].contains(range(2, 4))    // => false — a range is one element; say .array() for the run
-[0, undefined].contains()          // => false — only blanks
-[0, undefined, 1].contains()       // => true
+[1].concat([2, 3])           // => [1, 2, 3]
+[0].concat([1, 2], [3])      // => [0, 1, 2, 3]
+[1].concat([[2, 3]])         // => [1, [2, 3]] — the array whose one element is [2, 3]
+[3].concat_first([1], [2])   // => [1, 2, 3] — argument order preserved at the front
+[1].concat(2)                // Error: invalid_argument_type — one element is push(2)
+[1].concat("ab")             // Error: invalid_argument_type — a string is one element here: push("ab")
+[1].concat(1..3)             // Error: invalid_argument_type — a range joins as an array: (1..3).array()
+```
+
+`concat_first` is O(n) — it rebuilds the array. When building front-first in a loop, accumulate with
+`concat`/`push` and `reverse()` once at the end.
+
+<a id="concat_first"></a>
+### `concat_first(...xs) -> array`
+
+Join the argument arrays at the front, in argument order; see [`concat`](#concat).
+
+<a id="concat_first_in_place"></a>
+### `concat_first_in_place(...xs) -> array`
+
+In-place twin of `concat_first`.
+
+<a id="concat_in_place"></a>
+### `concat_in_place(...xs) -> array`
+
+In-place twin of `concat`.
+
+<a id="contains"></a>
+### `contains(x, ...more) -> bool`
+
+Report whether some element equals one of the arguments.
+
+Every argument is **one element**, an `array` included; several arguments are a set, and an array of them is
+spread at the call (`contains(xs...)`). The argument is required. `y in x` ≡ `x.contains(y)`. A function is a
+test, not a value: it raises, and [`contains_if`](#contains_if) ≡ [`any`](#any) takes it.
+
+```go
+[1, 2, 3].contains(2)              // => true
+[1, 2, 3].contains(9, 2)           // => true — any of the set
+[[1, 2], [3, 4]].contains([1, 2])  // => true — an array is one element
+[1, 2, 3].contains([2, 3])         // => false — no element equals [2, 3]
+[1, 2].contains(1, [2])            // => true — 1 occurs
+[1, 2, 3].contains(range(2, 4))    // => false — a range is one element too
+[0, undefined, 1].any(is_true)     // => true — the test form
+[1, 2].contains()                  // Error: wrong_num_arguments
+[].contains(func(x) { return x })  // Error: invalid_argument_type — the test form is contains_if
+```
+
+<a id="contains_if"></a>
+### `contains_if(pred) -> bool`
+
+Report whether some element passes the test; the same operation as [`any`](#any).
+
+```go
+[1, 2, 3].contains_if(func(x) { return x > 2 })   // => true
+[].contains_if(func(x) { return true })           // => false
+```
+
+<a id="contains_only"></a>
+### `contains_only(x, ...more) -> bool`
+
+Report whether every element is one of the arguments; `true` on an empty array.
+
+Every argument is one element, compared with `==` — an `array` included; several arguments are a set, and an
+array of them is spread at the call. A function is a test, not a value: it raises, and
+[`contains_only_if`](#contains_only_if) ≡ [`all`](#all) takes it.
+
+```go
+[1, 2, 1].contains_only(1, 2)     // => true
+[1, 2, 3].contains_only(1, 2)     // => false
+[].contains_only(1)               // => true
+[1, 2].contains_only([1, 2])      // => false — the one element [1, 2]
+xs := [1, 2]
+[1, 2].contains_only(xs...)       // => true
+```
+
+<a id="contains_only_if"></a>
+### `contains_only_if(pred) -> bool`
+
+Report whether every element passes the test; the same operation as [`all`](#all).
+
+```go
+[2, 4].contains_only_if(func(x) { return x % 2 == 0 })   // => true
 ```
 
 <a id="copy"></a>
@@ -615,17 +732,46 @@ Answer an independent deep copy.
 Answer a copy with a fresh top level, nested values still shared.
 
 <a id="count"></a>
-### `count(...x) -> int`
+### `count(x, ...more) -> int`
 
-Count the matches of an element, a run (non-overlapping occurrences), a set or a predicate; with no argument, the significant elements.
+Count the elements equal to one of the arguments.
 
-A function argument gets the element, or `(index, element)` when it does not accept one argument
-([callbacks](#callbacks)).
+Every argument is one element, an `array` included; several arguments are a set. The argument is required —
+the length is [`len`](#len). A function raises: the test form is [`count_if`](#count_if).
 
 ```go
 [1, 2, 1, 1].count(1)              // => 3
-[1, 2, 1, 2, 2].count([1, 2])      // => 2
-[1, 0, undefined, "", 2].count()   // => 2 — significant elements
+[1, 2, 1, 3].count(1, 3)           // => 3 — a set
+[[1, 2], 1, [1, 2]].count([1, 2])  // => 2 — an array is one element
+[1, 0, undefined, "", 2].count_if(is_true)   // => 2 — the test form
+[1, 2].count()                     // Error: wrong_num_arguments
+```
+
+<a id="count_by"></a>
+### `count_by(fn) -> dict`
+
+Count the elements by what `fn` answers for each: a `dict` from each result to its count.
+
+The keys are [`group_by`](#group_by)'s — each result converted as [`dict`](#dict) converts a key, a result with
+no text raising `conversion` — and each value is the `int` count of the elements with that key.
+
+```go
+["apple", "bob", "avocado", "cat"].count_by(w => w[0])   // => dict({"a": 2, "b": 1, "c": 1})
+[1, 2, 3, 4, 5].count_by(x => x % 2)                     // => dict({"0": 2, "1": 3}) — text keys
+["x", "y", "x"].count_by(x => x)                         // => dict({"x": 2, "y": 1})
+```
+
+<a id="count_if"></a>
+### `count_if(pred) -> int`
+
+Count the elements that pass the test.
+
+The test gets the element, or `(index, element)` when it does not accept one argument
+([callbacks](#callbacks)).
+
+```go
+[1, 2, 3, 4].count_if(func(x) { return x > 1 })   // => 3
+[1, 0, undefined, "", 2].count_if(is_true)       // => 2
 ```
 
 <a id="cut"></a>
@@ -680,6 +826,24 @@ value                            // => ["v"]
 
 Collapse each run of equal neighbors to one element; see [`sort`](#sort).
 
+<a id="dedup_by"></a>
+### `dedup_by(fn) -> array`
+
+Collapse each run of neighbors with equal `fn` results to its first element.
+
+`fn` gets the element, or `(index, element)` when it does not accept one argument ([callbacks](#callbacks)), once
+per element; its results are compared with `==`, as [`dedup`](#dedup) compares elements.
+
+```go
+[1, 3, 2, 4, 5].dedup_by(x => x % 2)     // => [1, 2, 5] — runs of odd, even, odd
+["a", "A", "b", "a"].dedup_by(s => s.lower())   // => ["a", "b", "a"]
+```
+
+<a id="dedup_by_in_place"></a>
+### `dedup_by_in_place(fn) -> array`
+
+In-place twin of `dedup_by`; all-or-nothing: a function that raises leaves the receiver untouched.
+
 <a id="dedup_in_place"></a>
 ### `dedup_in_place() -> array`
 
@@ -699,10 +863,34 @@ Keys go through their own string conversion; a repeated key — last wins.
 [["a", 1]].record()                  // => {"a": 1}
 ```
 
+<a id="drop_while"></a>
+### `drop_while(pred) -> array`
+
+Answer the elements after the leading run that passes the test; the same operation as [`trim_start_if`](#trim_start_if); see [`take_while`](#take_while).
+
 <a id="first"></a>
 ### `first([default]) -> value`
 
 Answer the first element; an empty array raises unless a default is given.
+
+<a id="first_if"></a>
+### `first_if(pred[, default]) -> value`
+
+Answer the first element that passes the test; a miss raises unless a default is given.
+
+The test gets the element, or `(index, element)` when it does not accept one argument
+([callbacks](#callbacks)); the answer is the element either way. A miss — nothing passes, or the array is empty —
+raises `invalid_value`, as [`first`](#first) does on an empty array, unless the trailing `default` is given; it is
+answered as-is. The position is [`index_if`](#index_if).
+
+```go
+[1, 2, 3, 4].first_if(func(x) { return x > 1 })     // => 2
+[1, 2, 3, 4].last_if(func(x) { return x < 4 })      // => 3
+[5, 6, 7].first_if(func(i, x) { return i == 2 })    // => 7 — the element, not the index
+[1, 2].first_if(func(x) { return x > 5 }, 0)        // => 0 — the default
+[1, 2].first_if(func(x) { return x > 5 })           // Error: invalid_value: (first_if) no element passes the test
+[].last_if(func(x) { return true })                 // Error: invalid_value
+```
 
 <a id="flat_map"></a>
 ### `flat_map(fn) -> array`
@@ -783,50 +971,93 @@ a.get(9)               // Error: index_out_of_bounds
 a.get("x", 0)          // Error: invalid_index_type — a key of the wrong type is no miss
 ```
 
+<a id="group_by"></a>
+### `group_by(fn) -> dict`
+
+Group the elements by what `fn` answers for each: a `dict` from each result to the array of its elements.
+
+`fn` gets the element, or `(index, element)` when it does not accept one argument ([callbacks](#callbacks)), once
+per element. Its result becomes a key exactly as [`dict`](#dict) converts the key of an entry — its text — so
+`1` and `"1"` are one key; a result with no text (an array, a dict, `undefined`, a function) raises
+`conversion`, as `dict` does. Each array holds the original elements in their original order. The counts alone
+are [`count_by`](#count_by).
+
+```go
+words := ["apple", "bob", "avocado", "cat"]
+words.group_by(w => w[0])        // => dict({"a": ["apple", "avocado"], "b": ["bob"], "c": ["cat"]})
+words.group_by(w => w.len())     // => dict({"3": ["bob", "cat"], "5": ["apple"], "7": ["avocado"]}) — text keys
+[1, 2].group_by(x => [x])        // Error: conversion
+```
+
 <a id="has_prefix"></a>
 ### `has_prefix(x, ...more) -> bool`
 
-Report whether the array starts with the element or run, or with any of a set of them.
+Report whether the array starts with the run, or with any of a set of runs.
 
-No predicate ("the first element satisfies `f`" is `index(f) == 0`) and no no-argument form.
+A sequence verb: every argument is an `array`, a run of elements; one element is the run `[x]`, and any other
+value raises. No predicate ("the first element satisfies `f`" is `index_if(f) == 0`) and no no-argument form.
 
 ```go
-[1, 2, 3].has_prefix(1)            // => true
 [1, 2, 3].has_prefix([1, 2])       // => true
-[1, 2, 3].has_prefix(9, 1)         // => true — any of the set
+[1, 2, 3].has_prefix([1])          // => true — one element is a run of one
+[1, 2, 3].has_prefix([9], [1])     // => true — any of the set
+[[1, 2], [3, 4]].has_prefix([[1, 2]])   // => true — a run whose element is [1, 2]
+[1, 2, 3].has_prefix(1)            // Error: invalid_argument_type — wrap one element: [1]
 ```
 
 <a id="has_suffix"></a>
 ### `has_suffix(x, ...more) -> bool`
 
-Report whether the array ends with the element or run, or with any of a set of them; see [`has_prefix`](#has_prefix).
+Report whether the array ends with the run, or with any of a set of runs; see [`has_prefix`](#has_prefix).
 
 <a id="index"></a>
-### `index([x[, default]]) -> int`
+### `index(x[, default]) -> int`
 
-Answer the first position of a match of an element, a run or a predicate, or `undefined` (the `default` when given) on a miss.
+Answer the first position of an element equal to `x`, or `undefined` (the `default` when given) on a miss.
 
-A function argument gets the element, or `(index, element)` when it does not accept one argument
-([callbacks](#callbacks)).
+`x` is one element, an `array` included.
 
-`index` and [`index_last`](#index_last) are the only locators.
+`index` and [`index_last`](#index_last) locate a value; [`index_if`](#index_if) and
+[`index_last_if`](#index_last_if) locate an element passing a test. A function raises here.
 
-Never variadic — the optional trailing argument is always the miss default. A miss answers `undefined` (never
-`-1`). The no-argument form finds the first/last element outside the blank set.
+Never variadic — the optional trailing argument is always the miss default, never a second value to match. A
+miss answers `undefined` (never `-1`). The value to locate is required.
 
 ```go
 [1, 2, 3, 2].index(2)          // => 1
 [1, 2, 3, 2].index_last(2)     // => 3
 [1, 2].index(9)                // => undefined — a miss, never -1
 [1, 2].index(9, -1)            // => -1 — the explicit default
-[0, undefined, "", 7, 0].index()   // => 3 — first significant element
-[1, 2, 3].index(func(x) { return x > 1 })   // => 1
+[[1, 2], [3, 4]].index([3, 4]) // => 1 — an array is one element
+[0, undefined, "", 7, 0].index_if(is_true)   // => 3 — the test form
+[1, 2].index()                 // Error: wrong_num_arguments
+[].index(func(x) { return x > 1 })   // Error: invalid_argument_type — the test form is index_if
+```
+
+<a id="index_if"></a>
+### `index_if(pred[, default]) -> int`
+
+Answer the first position of an element that passes the test, or `undefined` (the `default` when given) on a miss.
+
+The test gets the element, or `(index, element)` when it does not accept one argument
+([callbacks](#callbacks)).
+
+```go
+[1, 2, 3].index_if(func(x) { return x > 1 })       // => 1
+[1, 2, 3].index_last_if(func(x) { return x > 1 })  // => 2
+[1, 2].index_if(func(x) { return x > 5 })          // => undefined
+[1, 2].index_if(func(x) { return x > 5 }, -1)      // => -1
 ```
 
 <a id="index_last"></a>
-### `index_last([x[, default]]) -> int`
+### `index_last(x[, default]) -> int`
 
-Answer the last position of a match, or `undefined` (the `default` when given) on a miss; see [`index`](#index).
+Answer the last position of an element equal to `x`, or `undefined` (the `default` when given) on a miss; see [`index`](#index).
+
+<a id="index_last_if"></a>
+### `index_last_if(pred[, default]) -> int`
+
+Answer the last position of an element that passes the test, or `undefined` (the `default` when given) on a miss; see [`index_if`](#index_if).
 
 <a id="insert"></a>
 ### `insert(i, ...items) -> array`
@@ -877,15 +1108,36 @@ a nested collection is not renderable — and so do `undefined` and callables.
 ```
 
 <a id="keep"></a>
-### `keep(...x) -> array`
+### `keep(x, ...more) -> array`
 
-Keep only the matches of an element, a run, a set or a predicate; with no argument, the significant elements; see [`remove`](#remove).
+Keep only the elements equal to one of the arguments; see [`remove`](#remove).
 
-A function argument gets the element, or `(index, element)` when it does not accept one argument
-([callbacks](#callbacks)).
+A function raises: the test form is [`keep_if`](#keep_if).
+
+```go
+[1, 2, 1, 3].keep(1, 3)      // => [1, 1, 3]
+[[1], 2, [1]].keep([1])      // => [[1], [1]] — an array is one element
+[0, 1, "", "a"].keep_if(is_true)   // => [1, "a"] — the test form
+[1, 2].keep()                // Error: wrong_num_arguments
+```
+
+<a id="keep_if"></a>
+### `keep_if(pred) -> array`
+
+Keep only the elements that pass the test; see [`remove_if`](#remove_if).
+
+```go
+[1, 2, 3, 4].keep_if(func(x) { return x % 2 == 0 })   // => [2, 4]
+[0, 1, "", "a"].keep_if(is_true)                     // => [1, "a"]
+```
+
+<a id="keep_if_in_place"></a>
+### `keep_if_in_place(pred) -> array`
+
+In-place twin of `keep_if`.
 
 <a id="keep_in_place"></a>
-### `keep_in_place(...x) -> array`
+### `keep_in_place(x, ...more) -> array`
 
 In-place twin of `keep`.
 
@@ -893,6 +1145,11 @@ In-place twin of `keep`.
 ### `last([default]) -> value`
 
 Answer the last element; an empty array raises unless a default is given.
+
+<a id="last_if"></a>
+### `last_if(pred[, default]) -> value`
+
+Answer the last element that passes the test; a miss raises unless a default is given; see [`first_if`](#first_if).
 
 <a id="len"></a>
 ### `len() -> int`
@@ -920,10 +1177,41 @@ A nested result nests; `undefined` stays:
 
 Answer the largest element; an empty array raises unless a default is given.
 
+<a id="max_by"></a>
+### `max_by(fn[, default]) -> value`
+
+Answer the element whose `fn` result is largest; an empty array raises unless a default is given; see [`min_by`](#min_by).
+
 <a id="min"></a>
 ### `min([default]) -> value`
 
 Answer the smallest element; an empty array raises unless a default is given.
+
+<a id="min_by"></a>
+### `min_by(fn[, default]) -> value`
+
+Answer the element whose `fn` result is smallest; an empty array raises unless a default is given.
+
+`fn` is any function from the element to a value, used only for comparing: the answer is the element itself.
+It gets the element, or `(index, element)` when it does not accept one argument ([callbacks](#callbacks)), once
+per element, in order, each result compared as it comes, so an error it raises stops the call before the later
+elements are visited. On a tie the first such element wins. The results are compared with `<` (`>` for
+`max_by`), so results that cannot be compared raise its error — an `undefined` result included. The default is
+answered as-is.
+
+```go
+people := [{name: "Ann", age: 41}, {name: "Bob", age: 29}, {name: "Cy", age: 29}]
+people.min_by(p => p.age)          // => {"age": 29, "name": "Bob"} — the element; the first of a tie
+people.max_by(p => p.age).name     // => "Ann"
+["ccc", "a", "bb"].min_by(s => s.len())   // => "a"
+[].min_by(x => x, "none")          // => "none"
+[].min_by(x => x)                  // Error: invalid_value
+```
+
+<a id="none"></a>
+### `none(pred) -> bool`
+
+Report whether no element passes the test; `true` on an empty array; see [`any`](#any).
 
 <a id="pad_end"></a>
 ### `pad_end(n[, fill]) -> array`
@@ -977,16 +1265,6 @@ a@(0, ?9)              // => [10] — the syntax form drops a soft miss
 a.pick([0, 9])         // Error: index_out_of_bounds
 ```
 
-<a id="prepend"></a>
-### `prepend(...xs) -> array`
-
-Add the arguments at the front as whole operands, in argument order; see [`append`](#append).
-
-<a id="prepend_in_place"></a>
-### `prepend_in_place(...xs) -> array`
-
-In-place twin of `prepend`.
-
 <a id="push"></a>
 ### `push(...items) -> array`
 
@@ -1033,43 +1311,65 @@ The callback gets `(acc, element)`, or `(acc, index, element)` when it does not 
 ```
 
 <a id="remove"></a>
-### `remove(...x) -> array`
+### `remove(x, ...more) -> array`
 
-Remove every match of an element, a run, a set or a predicate; with no argument, the elements of the [blank set](#the-blank-set).
+Remove every element equal to one of the arguments.
 
-A function argument gets the element, or `(index, element)` when it does not accept one argument
-([callbacks](#callbacks)).
-
-`remove` and [`keep`](#keep) are duals over the same readings, and the names say which way each one goes.
-
-Element and run readings act on **every occurrence**; absence of a match is a silent no-op. With no argument
-each takes the reading its own verb implies against the [blank set](#the-blank-set) — `keep()` keeps the
-significant elements, `remove()` removes the blank ones. Two different actions that land on the same answer,
-not one operation with two names.
+`remove` and [`keep`](#keep) are duals, and the names say which way each one goes. Every argument is **one
+element**, an `array` included; several arguments are a set, and an array of them is spread at the call
+(`remove(xs...)`). Every occurrence goes; absence of a match is a silent no-op. There is no default: the
+argument is required. A function is a test, not a value: it raises, and [`remove_if`](#remove_if) takes it.
 
 ```go
 [1, 2, 1, 3].remove(1)                     // => [2, 3]
-[1, 2, 3, 1, 2].remove([1, 2])             // => [3] — every occurrence of the run
-[1, 2, 3, 4].remove(func(x) { return x % 2 == 0 })   // => [1, 3]
-[1, 2, 3, 4].keep(func(x) { return x % 2 == 0 })   // => [2, 4]
 [1, 2, 3, 4].remove(1, 3)                  // => [2, 4] — a set
-[1, 0, undefined, "", 0.0, [], 2].remove() // => [1, 2] — drops the blank set
+[[1, 2], [3, 4]].remove([1, 2])            // => [[3, 4]] — an array is one element
+[1, 2, 3, 2, 3].remove([2, 3])             // => [1, 2, 3, 2, 3] — no element equals [2, 3]
+xs := [2, 3]
+[1, 2, 3, 2, 3].remove(xs...)              // => [1] — the caller spreads
+[1, 0, undefined, "", 2].remove_if(func(x) { return !is_true(x) })   // => [1, 2] — the test form
+[1, 2].remove()                            // Error: wrong_num_arguments
+[].remove(func(x) { return x > 1 })        // Error: invalid_argument_type — the test form is remove_if
 ```
 
+<a id="remove_if"></a>
+### `remove_if(pred) -> array`
+
+Remove every element that passes the test.
+
+The test gets the element, or `(index, element)` when it does not accept one argument
+([callbacks](#callbacks)); its answer is read as a truth value. `remove_if` and [`keep_if`](#keep_if) are duals.
+
+```go
+[1, 2, 3, 4].remove_if(func(x) { return x % 2 == 0 })   // => [1, 3]
+[5, 6, 7].remove_if(func(i, x) { return i == 0 })       // => [6, 7]
+[1, 2].remove_if(2)                                     // Error: invalid_argument_type — a test is a function
+```
+
+<a id="remove_if_in_place"></a>
+### `remove_if_in_place(pred) -> array`
+
+In-place twin of `remove_if`.
+
 <a id="remove_in_place"></a>
-### `remove_in_place(...x) -> array`
+### `remove_in_place(x, ...more) -> array`
 
 In-place twin of `remove`.
 
 <a id="remove_prefix"></a>
 ### `remove_prefix(x, ...more) -> array`
 
-Remove the element or run — or the longest of a set of them — once, anchored at the front; absent → unchanged.
+Remove the run — or the longest of a set of runs — once, anchored at the front; absent → unchanged.
+
+A sequence verb: every argument is an `array`, a run of elements; one element is the run `[x]`, and any other
+value raises.
 
 ```go
 [1, 2, 1, 2, 3].remove_prefix([1, 2])   // => [1, 2, 3] — once, not repeatedly
 [1, 2, 3].remove_suffix([2, 3])         // => [1]
 [1, 2].remove_prefix([9])               // => [1, 2] — no match, unchanged
+[1, 2].remove_prefix([1], [1, 2])       // => [] — the longest of the set
+[1, 2].remove_prefix(1)                 // Error: invalid_argument_type — wrap one element: [1]
 ```
 
 <a id="remove_prefix_in_place"></a>
@@ -1080,7 +1380,7 @@ In-place twin of `remove_prefix`.
 <a id="remove_suffix"></a>
 ### `remove_suffix(x, ...more) -> array`
 
-Remove the element or run — or the longest of a set of them — once, anchored at the back; absent → unchanged; see [`remove_prefix`](#remove_prefix).
+Remove the run — or the longest of a set of runs — once, anchored at the back; absent → unchanged; see [`remove_prefix`](#remove_prefix).
 
 <a id="remove_suffix_in_place"></a>
 ### `remove_suffix_in_place(x, ...more) -> array`
@@ -1105,16 +1405,39 @@ past `4294967296` elements raises rather than exhausting the host.
 <a id="replace"></a>
 ### `replace(old, new) -> array`
 
-Replace every occurrence of `old`, an element or a run, with `new`.
+Replace every element equal to `old` with `new`.
 
-Both positions take an element or a run; never variadic (the second position is the replacement), never a
-predicate.
+Both are **one element**, an `array` included; never variadic (the second position is the replacement). `old`
+is a value to match, so a function raises there — the test form is [`replace_if`](#replace_if); `new` may be any
+value.
 
 ```go
 [1, 2, 1].replace(1, 9)            // => [9, 2, 9]
-[1, 2, 3, 1, 2].replace([1, 2], 0) // => [0, 3, 0] — run to element
-[1, 2].replace(1, [7, 8])          // => [7, 8, 2] — element to run
+[1, 2, 1].replace(1, [8, 9])       // => [[8, 9], 2, [8, 9]] — new is one element
+[[1, 2], 3].replace([1, 2], 0)     // => [0, 3] — old is one element
+[1, 2, 3].replace([1, 2], [9])     // => [1, 2, 3] — no element equals [1, 2]
+[1, 2].replace(func(x) { return x > 1 }, 0)   // Error: invalid_argument_type — the test form is replace_if
 ```
+
+<a id="replace_if"></a>
+### `replace_if(pred, new) -> array`
+
+Replace every element that passes the test with `new`.
+
+The test gets the element, or `(index, element)` when it does not accept one argument
+([callbacks](#callbacks)). `new` is **one element**, an `array` or a function included, as in
+[`replace`](#replace).
+
+```go
+[1, 2, 3, 4].replace_if(func(x) { return x % 2 == 0 }, 0)   // => [1, 0, 3, 0]
+[1, 2, 3].replace_if(func(i, x) { return i > 0 }, [9])      // => [1, [9], [9]] — new is one element
+[1, 2].replace_if(1, 0)                                    // Error: invalid_argument_type — a test is a function
+```
+
+<a id="replace_if_in_place"></a>
+### `replace_if_in_place(pred, new) -> array`
+
+In-place twin of `replace_if`.
 
 <a id="replace_in_place"></a>
 ### `replace_in_place(old, new) -> array`
@@ -1131,10 +1454,82 @@ Reverse the order of the elements; see [`sort`](#sort).
 
 In-place twin of `reverse`.
 
+<a id="rsort"></a>
+### `rsort() -> array`
+
+Sort the elements in descending order; they must be mutually comparable.
+
+The sort is **stable**: equal elements keep their original order, so it is not `sort().reverse()`, which would
+reverse them too. Same comparability rule and errors as [`sort`](#sort), an `undefined` element included.
+
+```go
+[3, 1, 2].rsort()            // => [3, 2, 1]
+[1.0, 1, 2].rsort()          // => [2, 1.0, 1] — ties keep their order
+[1.0, 1, 2].sort().reverse() // => [2, 1, 1.0] — ties reversed
+```
+
+<a id="rsort_by"></a>
+### `rsort_by(fn, ...more) -> array`
+
+Sort the elements by what `fn` answers for each, descending; later functions break ties.
+
+Exactly [`sort_by`](#sort_by) with every function's order descending. **Stable**: elements equal under every
+function keep their original order.
+
+```go
+scores := [{name: "Ann", pts: 7}, {name: "Bob", pts: 9}, {name: "Cy", pts: 7}]
+scores.rsort_by(s => s.pts).map(s => s.name)                // => ["Bob", "Ann", "Cy"] — ties keep their order
+["bb", "a", "cc"].rsort_by(s => s.len(), s => s)            // => ["cc", "bb", "a"]
+```
+
+<a id="rsort_by_in_place"></a>
+### `rsort_by_in_place(fn, ...more) -> array`
+
+In-place twin of `rsort_by`; all-or-nothing, as [`sort_by_in_place`](#sort_by_in_place).
+
+<a id="rsort_in_place"></a>
+### `rsort_in_place() -> array`
+
+In-place twin of `rsort`.
+
 <a id="runes"></a>
 ### `runes([default]) -> runes`
 
 Convert each element to one symbol of a `runes`; see [`string`](#string).
+
+<a id="separate"></a>
+### `separate(x, ...more) -> array`
+
+Sort the elements into two piles in one pass: `[equal to one of the arguments, the rest]`.
+
+The arguments are read as [`keep`](#keep) reads them — every argument one element, an `array` included, several
+a set — so `x.separate(a, b)` is `[x.keep(a, b), x.remove(a, b)]`; each pile keeps the original order. A function
+raises: the test form is [`separate_if`](#separate_if).
+
+```go
+[1, 2, 1, 3].separate(1)                    // => [[1, 1], [2, 3]]
+[1, 2, 3, 4].separate(2, 4)                 // => [[2, 4], [1, 3]]
+[[1], 2, [1]].separate([1])                 // => [[[1], [1]], [2]] — an array is one element
+[].separate(1)                              // => [[], []]
+[1].separate()                              // Error: wrong_num_arguments
+[1].separate(func(x) { return x > 0 })      // Error: invalid_argument_type — the test form is separate_if
+```
+
+<a id="separate_if"></a>
+### `separate_if(pred) -> array`
+
+Sort the elements into two piles in one pass: `[passing the test, the rest]`.
+
+The test gets the element, or `(index, element)` when it does not accept one argument
+([callbacks](#callbacks)), once per element; `x.separate_if(f)` is `[x.keep_if(f), x.remove_if(f)]`, each pile in
+the original order.
+
+```go
+[1, 2, 3, 4].separate_if(func(x) { return x % 2 == 0 })   // => [[2, 4], [1, 3]]
+evens, odds := [5, 6, 7].separate_if(func(i, x) { return i % 2 == 0 })
+evens                                                     // => [5, 7]
+odds                                                      // => [6]
+```
 
 <a id="shuffle"></a>
 ### `shuffle(g) -> array`
@@ -1195,32 +1590,94 @@ is_view(b)     // => true
 <a id="sort"></a>
 ### `sort() -> array`
 
-Sort the elements, which must be mutually comparable.
+Sort the elements in ascending order; they must be mutually comparable.
+
+The sort is **stable**: elements that are equal but distinct (`1` and `1.0`) keep their original order. Elements
+that `<` cannot compare raise its error — an `undefined` element among others included, since `<` with
+`undefined` raises (`xs.remove(undefined).sort()` leaves it out). The descending order is [`rsort`](#rsort); to
+order by something
+computed from each element, [`sort_by`](#sort_by); by a comparator of your own, [`sort_with`](#sort_with).
 
 ```go
 [3, 1, 2].sort()             // => [1, 2, 3]
+[1.0, 1, 0].sort()           // => [0, 1.0, 1] — stable: 1.0 stays ahead of 1
 [1, 2, 3].reverse()          // => [3, 2, 1]
 [1, 1, 2, 2, 1].dedup()      // => [1, 2, 1] — collapses consecutive runs only
 [3, 1, 3, 2, 1].unique()     // => [3, 1, 2] — first occurrence wins
+[1, "a"].sort()              // Error: invalid_binary_operator
+[2, undefined, 1].sort()     // Error: invalid_binary_operator — undefined has no order
 ```
+
+<a id="sort_by"></a>
+### `sort_by(fn, ...more) -> array`
+
+Sort the elements by what `fn` answers for each; later functions break ties.
+
+`fn` is any function from the element to a value: it is used only for comparing, and the answer is made of the
+original elements. Each function gets the element, or `(index, element)` when it does not accept one argument
+([callbacks](#callbacks)). The keys are computed once, before anything is compared: for each element in order,
+each function in order. The elements are ordered by the first function's results; where those are equal, by the
+second's; and so on. The results of one function must be mutually comparable, as [`sort`](#sort) requires of
+elements, so an `undefined` result raises as an `undefined` element does in `sort`. The sort is **stable**: elements equal under every function keep their original order. Descending is
+[`rsort_by`](#rsort_by).
+
+```go
+people := [{name: "Ann", age: 41}, {name: "Bob", age: 29}, {name: "Cy", age: 41}]
+people.sort_by(p => p.age).map(p => p.name)                 // => ["Bob", "Ann", "Cy"] — Ann stays ahead of Cy
+people.sort_by(p => -p.age, p => p.name).map(p => p.name)   // => ["Ann", "Cy", "Bob"]
+["ccc", "a", "bb"].sort_by(s => s.len())                    // => ["a", "bb", "ccc"]
+[[2, "b"], [1, "z"], [2, "a"]].sort_by(e => e[0])           // => [[1, "z"], [2, "b"], [2, "a"]]
+[1, 2].sort_by(3)                                           // Error: invalid_argument_type
+[1, "a"].sort_by(x => x)                                    // Error: invalid_binary_operator
+```
+
+<a id="sort_by_in_place"></a>
+### `sort_by_in_place(fn, ...more) -> array`
+
+In-place twin of `sort_by`; all-or-nothing: a function that raises, or results that cannot be compared, leave the receiver untouched.
 
 <a id="sort_in_place"></a>
 ### `sort_in_place() -> array`
 
 In-place twin of `sort`.
 
+<a id="sort_with"></a>
+### `sort_with(before) -> array`
+
+Sort the elements by a comparator: `before(a, b)` answers `true` when `a` goes ahead of `b`.
+
+`before` must accept two arguments and answer a `bool`; any other result raises `invalid_argument_type`.
+The sort is **stable**: where neither `before(a, b)` nor `before(b, a)` holds, the original order is kept. An
+inconsistent comparator never hangs the sort (the order is then unspecified); an error raised inside it stops the
+sort and surfaces unchanged. There is no descending form: write the comparator that way.
+
+```go
+rows := [["b", 1], ["a", 1], ["a", 2]]
+rows.sort_with((x, y) => x[0] < y[0] || (x[0] == y[0] && x[1] > y[1]))   // => [["a", 2], ["a", 1], ["b", 1]] — names up, numbers down
+[3, 1, 2].sort_with((a, b) => a > b)                                    // => [3, 2, 1]
+[1, 2].sort_with((a, b) => 1)                                           // Error: invalid_argument_type — not a bool
+[1, 2].sort_with(a => true)                                             // Error: invalid_argument_type — f/2 only
+```
+
+<a id="sort_with_in_place"></a>
+### `sort_with_in_place(before) -> array`
+
+In-place twin of `sort_with`; all-or-nothing: a comparator that raises or answers a non-bool leaves the receiver untouched.
+
 <a id="splice"></a>
 ### `splice([start[, delete_count]]) -> array` / `splice(start, delete_count, ...items) -> array`
 
 Removes `delete_count` elements at `start`, then inserts the items there.
 
-The inserts take the add-side reading: an `array` argument **spreads** — the wrap (or `insert`) spells the
-element. `start` outside `[0, len]` raises.
+Every item is **one element**, an `array` included — several items are several arguments, and an array of
+items is spread at the call (`splice(1, 0, xs...)`). `start` outside `[0, len]` raises.
 
 ```go
 [1, 2, 3, 4].splice(1, 2)          // => [1, 4]
-[1, 5].splice(1, 0, [2, 3], 4)     // => [1, 2, 3, 4, 5] — inserts spread
-[1, 5].splice(1, 0, [[2, 3]])      // => [1, [2, 3], 5] — the wrap spells the element
+[1, 5].splice(1, 0, 2, 3, 4)       // => [1, 2, 3, 4, 5]
+[1, 2, 3].splice(0, 1, [7, 8])     // => [[7, 8], 2, 3] — an array is one element
+xs := [7, 8]
+[1, 2, 3].splice(0, 1, xs...)      // => [7, 8, 2, 3] — the caller spreads
 [1, 2].splice(5)                   // Error: index_out_of_bounds: (splice, start index) 5 out of range [0, 2]
 ```
 
@@ -1249,30 +1706,94 @@ bytes as themselves.
 
 Answer the sum of the elements; an empty array raises unless a default is given.
 
+<a id="take_while"></a>
+### `take_while(pred) -> array`
+
+Answer the leading run of elements that pass the test.
+
+The test gets the element, or `(index, element)` when it does not accept one argument
+([callbacks](#callbacks)). [`drop_while`](#drop_while) answers the rest, so `x.take_while(f).concat(x.drop_while(f))`
+is `x`.
+
+```go
+[1, 2, 5, 1].take_while(func(x) { return x < 3 })   // => [1, 2]
+[1, 2, 5, 1].drop_while(func(x) { return x < 3 })   // => [5, 1]
+[5, 1].take_while(func(x) { return x < 3 })         // => []
+[].drop_while(func(x) { return true })              // => []
+```
+
 <a id="trim"></a>
 ### `trim(...set) -> array`
 
-Repeatedly drop the elements at both ends while they belong to the set (the blank set with no argument).
+Repeatedly drop the elements at both ends while they belong to the set (`undefined` with no argument).
 
-Elements only — a run argument raises (the anchored run form is `remove_prefix`/`remove_suffix`), and there is
-no predicate reading. No arguments trims the [blank set](#the-blank-set).
+Every argument is one element of the set, an `array` included (the anchored run form is
+`remove_prefix`/`remove_suffix`). A function is a test, not an element: it raises, and [`trim_if`](#trim_if)
+takes it. With no argument the set is `undefined` alone —
+the [default](#contextual-defaults), the inverse of the [`pad_end`](#pad_end) fill; `0`, `false`, `""` and `[]`
+are data, trimmed only when named.
 
 ```go
 [0, 1, 2, 0, 0].trim(0)            // => [1, 2]
 [0, 9, 1, 9, 0].trim(0, 9)         // => [1]
-[undefined, 0, 1, 0, undefined].trim()   // => [1]
-[1, 2, 3].trim([1, 2])   // Error: invalid_argument_type — trim) ... a set of elements (the anchored run form is remove_prefix/remove_suffix
+[undefined, 0, 1, 0, undefined].trim()   // => [0, 1, 0]
+[0, 5, 0].trim()                   // => [0, 5, 0] — zeros are data
+[[], 1, []].trim([])               // => [1] — an array is one element
+[1, 2, 3].trim([1, 2])             // => [1, 2, 3] — no element equals [1, 2]
+[].trim(func(x) { return x == 0 })   // Error: invalid_argument_type — the test form is trim_if
 ```
 
 <a id="trim_end"></a>
 ### `trim_end(...set) -> array`
 
-Drop the trailing elements that belong to the set (the blank set with no argument); see [`trim`](#trim).
+Drop the trailing elements that belong to the set (`undefined` with no argument); see [`trim`](#trim).
+
+<a id="trim_end_if"></a>
+### `trim_end_if(pred) -> array`
+
+Drop the trailing run of elements that pass the test; see [`trim_if`](#trim_if).
+
+<a id="trim_end_if_in_place"></a>
+### `trim_end_if_in_place(pred) -> array`
+
+In-place twin of `trim_end_if`.
 
 <a id="trim_end_in_place"></a>
 ### `trim_end_in_place(...set) -> array`
 
 In-place twin of `trim_end`.
+
+<a id="trim_if"></a>
+### `trim_if(pred) -> array`
+
+Drop the leading and the trailing run of elements that pass the test.
+
+The test gets the element, or `(index, element)` when it does not accept one argument
+([callbacks](#callbacks)); the index is the element's position in the receiver, at either end. The value form,
+a set of elements, is [`trim`](#trim).
+
+```go
+[0, 0, 1, 2, 0].trim_if(func(x) { return x == 0 })         // => [1, 2]
+[0, 1, 0].trim_start_if(func(x) { return x == 0 })         // => [1, 0]
+[0, 1, 0].trim_end_if(func(x) { return x == 0 })           // => [0, 1]
+[5, 6, 7, 8].trim_if(func(i, x) { return i == 0 || i == 3 })   // => [6, 7]
+[0, 0].trim_if(func(x) { return x == 0 })                  // => []
+[1].trim_if(0)                                             // Error: invalid_argument_type — a test is a function
+```
+
+<a id="trim_if_in_place"></a>
+### `trim_if_in_place(pred) -> array`
+
+In-place twin of `trim_if`.
+
+The receiver changes only once every test has answered: a test that raises leaves it untouched.
+
+```go
+a := [0, 1, 0]
+b := a
+a.trim_if_in_place(func(x) { return x == 0 })   // => [1]
+b                                               // => [1] — the shared body
+```
 
 <a id="trim_in_place"></a>
 ### `trim_in_place(...set) -> array`
@@ -1282,7 +1803,19 @@ In-place twin of `trim`.
 <a id="trim_start"></a>
 ### `trim_start(...set) -> array`
 
-Drop the leading elements that belong to the set (the blank set with no argument); see [`trim`](#trim).
+Drop the leading elements that belong to the set (`undefined` with no argument); see [`trim`](#trim).
+
+<a id="trim_start_if"></a>
+### `trim_start_if(pred) -> array`
+
+Drop the leading run of elements that pass the test; see [`trim_if`](#trim_if).
+
+The same operation as [`drop_while`](#drop_while).
+
+<a id="trim_start_if_in_place"></a>
+### `trim_start_if_in_place(pred) -> array`
+
+In-place twin of `trim_start_if`.
 
 <a id="trim_start_in_place"></a>
 ### `trim_start_in_place(...set) -> array`
@@ -1293,6 +1826,24 @@ In-place twin of `trim_start`.
 ### `unique() -> array`
 
 Drop repeats, keeping each element at its first occurrence; see [`sort`](#sort).
+
+<a id="unique_by"></a>
+### `unique_by(fn) -> array`
+
+Keep the first element for each distinct `fn` result, in original order.
+
+`fn` gets the element, or `(index, element)` when it does not accept one argument ([callbacks](#callbacks)), once
+per element; its results are compared with `==`, as [`unique`](#unique) compares elements.
+
+```go
+["apple", "avocado", "banana", "blueberry", "cherry"].unique_by(s => s[0])   // => ["apple", "banana", "cherry"]
+[1, -1, 2, -2, 1.0].unique_by(x => x.abs())                                 // => [1, 2]
+```
+
+<a id="unique_by_in_place"></a>
+### `unique_by_in_place(fn) -> array`
+
+In-place twin of `unique_by`; all-or-nothing: a function that raises leaves the receiver untouched.
 
 <a id="unique_in_place"></a>
 ### `unique_in_place() -> array`

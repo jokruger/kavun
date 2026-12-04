@@ -60,9 +60,9 @@ func NewDictValue(m map[string]Value, immutable bool) Value {
 // ## Overview
 //
 // **A dict is a set of keys, each with an attached value: the key is the element, the value is the attachment.**
-// That one sentence generates the whole surface. Search members (`contains`, `count`, `index`, `any`, `all`) match
-// keys; `keys()` and `values()` name the two axes; `keep`/`remove` keep or drop whole entries; `map` transforms
-// the attachment with the keys fixed. Any operation that would have to choose between the key axis and the value
+// That one sentence generates the whole surface. Search members (`contains`, `contains_only`, `count`) match keys,
+// and the tests (`any`, `all`, `index_if`, `keep_if`, …) are given the key; `keys()` and `values()` name the two
+// axes; `keep`/`remove` keep or drop whole entries; `map` transforms the attachment with the keys fixed. Any operation that would have to choose between the key axis and the value
 // axis is deliberately absent — instead you name the collection you mean: `d.values().contains(x)`,
 // `d.values().sum()`, `d.keys().min()`.
 //
@@ -78,9 +78,8 @@ func NewDictValue(m map[string]Value, immutable bool) Value {
 //
 // - Every `_in_place` twin raises `not_mutable` on a frozen receiver; on success it mutates the shared map and
 // returns the receiver, so mutators chain.
-// - Every member that takes an argument has **no blank (no-argument) reading**: a map has two axes, so a bare
-// `d.keep()` / `d.contains()` / `d.any()` has no single meaning and raises `wrong_num_arguments` rather than
-// guessing one.
+// - The match members require their argument: a bare `d.keep()` / `d.contains()` / `d.count()` raises
+// `wrong_num_arguments`.
 //
 // There is **no `.string()`** on dict, and the free `string(d)` raises too — a map's content has no text form.
 // The rendering is `format()` / f-strings.
@@ -237,7 +236,7 @@ func NewDictValue(m map[string]Value, immutable bool) Value {
 // | --- | --- | --- |
 // | `d1 + d2` | merge, last (right) wins on key collision | `dict` |
 // | `dict + record`, `record + dict` | merge — either operand being a `dict` makes the result a `dict` | `dict` |
-// | `d - "key"` | new dict without that entry; missing key is a no-op; non-mutating | `dict` |
+// | `d - x` | **not defined** — whatever `x` is (an `undefined` operand raises with its own guidance); removal is [`remove`](#remove) | raises |
 // | `k in d` | key membership, with `contains`' rules (below) | `bool` |
 // | `d[k]` | the value at key `k` (a string, or an int read as its text); a missing key raises `key_not_found`; [`get`](#get) is its member twin | value |
 // | `d[?k]` | the soft read: a missing key answers `undefined`. See [language § Soft reads](kavun:doc/language#soft-reads-xk-and-xname) | value |
@@ -253,11 +252,10 @@ func NewDictValue(m map[string]Value, immutable bool) Value {
 // dict({a: 1}) + {b: 2}                     // => dict({"a": 1, "b": 2})
 // {a: 1} + dict({b: 2})                     // => dict({"a": 1, "b": 2})
 //
-// dict({a: 1, b: 2}) - "a"                  // => dict({"b": 2}) — the receiver is untouched
-// dict({a: 1}) - "zz"                       // => dict({"a": 1}) — missing key, no-op
-// ```
 //
-// `-` takes a `string` key only; there is no reflected form (`"key" - d` is not defined).
+// dict({a: 1, b: 2}) - "a"                  // Error: invalid_binary_operator: dict - string: - is not defined on a collection — use remove
+// dict({a: 1, b: 2}).remove("a")            // => dict({"b": 2}) — the receiver is untouched
+// ```
 //
 // `in` asks key membership and follows `contains`' acceptance — it converts what a key probe converts and raises
 // on everything else, never answering a silent `false` for an operand it cannot read:
@@ -270,7 +268,7 @@ func NewDictValue(m map[string]Value, immutable bool) Value {
 //
 //	dict({a: 1}) in dict({a: 1, b: 2})     // Error: not_implemented — the submap reading is reserved
 //	(func() { return 1 }) in dict({a: 1})  // Error: invalid_value — an operator operand is always a value;
-//	                                       // the predicate reading is contains(f)/any(f)
+//	                                       // a test is contains_if(f) / any(f)
 //	undefined in dict({a: 1})              // Error: invalid_argument_type — not convertible to a key
 //
 // ```
@@ -296,7 +294,7 @@ func NewDictValue(m map[string]Value, immutable bool) Value {
 // for _, v in d {}          // 1, 2 — the values spelling
 // ```
 //
-// **Key order is lexical, everywhere.** Iteration, every member that visits keys (`for_each`, `reduce`, `index`,
+// **Key order is lexical, everywhere.** Iteration, every member that visits keys (`for_each`, `reduce`, `index_if`,
 // `map`, `keep`, `count`, `any`, `all`, …), `keys()`/`values()`, the `array()` entries, and rendering and
 // encoding all walk the same single order, so a map-driven program answers the same thing on every run — a
 // display, a `json.encode` payload and a binary blob included. Keys are strings and sort as strings do
@@ -314,9 +312,9 @@ func NewDictValue(m map[string]Value, immutable bool) Value {
 //
 // ## Callbacks
 //
-// A member that takes a function — the predicate reading of the search members, `map`, `for_each`, `reduce` — calls it
-// in the **fewest form it accepts**, read from the callable's arity and whether it is variadic, never from what kind of
-// callable it is:
+// A member that takes a function — the test forms of the search members (`keep_if`, `any`, …), `map`, `for_each`,
+// `reduce` — calls it in the **fewest form it accepts**, read from the callable's arity and whether it is variadic,
+// never from what kind of callable it is:
 //
 // - a per-element callback gets the key when it accepts one argument, else `(key, value)`; anything else raises;
 // - a `reduce` callback gets `(acc, key)` when it accepts two arguments, else `(acc, key, value)`; anything else
@@ -328,9 +326,9 @@ func NewDictValue(m map[string]Value, immutable bool) Value {
 //
 // ```go
 // d = dict({a: 1, b: 2})
-// d.keep(func(k, v) { return v > 1 })                   // => dict({"b": 2}) — accepts two, not one
-// d.count(func(k, ...rest) { return k == "a" })         // => 1 — accepts one: the key
-// d.keep(["b", "c"].contains)                           // => dict({"b": 2})
+// d.keep_if(func(k, v) { return v > 1 })                // => dict({"b": 2}) — accepts two, not one
+// d.count_if(func(k, ...rest) { return k == "a" })      // => 1 — accepts one: the key
+// d.keep_if(["b", "c"].contains)                        // => dict({"b": 2})
 // d.reduce(0, func(acc, k, v) { return acc + v })       // => 3
 // ```
 //
@@ -377,7 +375,7 @@ var TypeDict = ValueTypeDescr{
 	AsBool:              dictTypeAsBool,                                          // PURE by contract
 	AsDict:              dictTypeAsDict,                                          // PURE by contract
 
-	// _in_place are the mutating methods; every other method, including append/splice, is pure. Higher-order
+	// _in_place are the mutating methods; every other method, including concat/splice, is pure. Higher-order
 	// methods (keep/count/all/any/for_each/find/map/reduce) are gated the same way as string's.
 
 	Methods: dictMethods,
@@ -579,20 +577,12 @@ func dictTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Val
 			return NewDictValue(mergeMaps(l, r), false), nil
 		}
 
-	case value.String:
-		switch op {
-		case tokens.Sub:
-			return dictTypeDelete(v, other, false)
-		}
+	}
 
-	default:
-		// `-` shares remove's key reading: any operand whose string conversion exists
-		// names a key (`d - 1` removes "1"), exactly like d.remove(1) and `1 in d`
-		if op == tokens.Sub {
-			if _, ok := other.AsString(); ok {
-				return dictTypeDelete(v, other, false)
-			}
-		}
+	// `-` is not defined on a collection: removal is the member remove. The universal operator rules come first
+	// (an undefined or an error operand raises through its own hook)
+	if op == tokens.Sub && other.Type != value.Undefined && other.Type != value.Error {
+		return Undefined, collectionSubRefusal(v, other)
 	}
 
 	return ValueTypes[other.Type].BinaryOp(other, v, op, true)
@@ -658,107 +648,118 @@ func dictFnValues(v Value) (Value, error) {
 }
 
 // ---------------------------------------------------------------------------
-// The match members: contains / count / keep / remove / any / all, all reading the KEY axis (a dict is a set of
-// keys, each with an attached value):
-//   - a function       a predicate, f/1(key) or f/2(key, value)
+// The match members, value form: contains / contains_only / count / keep / remove (+ _in_place), all reading the
+// KEY axis (a dict is a set of keys, each with an attached value):
 //   - a string         one key; several form a set
 //   - a dict/record    the submap reading: deferred, raises saying so
 //
-// A map has no blank reading — it has two axes — so the no-argument form raises; reach the value axis with a
-// predicate or via values(). Keys are visited in sorted order, so predicate side effects and short-circuiting
-// are deterministic.
+// At least one argument (the dispatcher refuses none); reach the value axis with a test form or via values(). A
+// function is never a value to match: it raises at the argument, naming the test form.
 // ---------------------------------------------------------------------------
 
-// dictMatch is a match member's argument list after reading; exactly one reading is set.
-type dictMatch struct {
-	pred *ElemCallback       // a predicate
-	keys map[string]struct{} // a set of keys
-}
-
-// dictReadMatchArgs reads a match member's arguments.
-func dictReadMatchArgs(vm VM, name string, args []Value) (dictMatch, error) {
-
-	if args[0].IsCallable() {
-		if len(args) > 1 {
-			return dictMatch{}, seq.ErrPredicateAmongMany(name)
-		}
-		cb, err := newElemCallback(vm, name, args[0])
-		if err != nil {
-			return dictMatch{}, err
-		}
-		return dictMatch{pred: cb}, nil
-	}
-
-	keys := make(map[string]struct{}, len(args))
+// dictReadMatchArgs reads a value form's arguments as a set of keys; test names its test form, for the refusal of
+// a function.
+func dictReadMatchArgs(name, test string, args []Value) (map[string]struct{}, error) {
 	for _, a := range args {
 		if a.IsCallable() {
-			return dictMatch{}, seq.ErrFunctionInSet(name)
+			return nil, seq.ErrFunctionAsValue(name, test, a.TypeName())
 		}
+	}
+	if err := refuseArrayArgs(name, keyArgKind, "d", args); err != nil {
+		return nil, err
+	}
+	keys := make(map[string]struct{}, len(args))
+	for _, a := range args {
 		if a.Type == value.Dict || a.Type == value.Record {
-			return dictMatch{}, errs.NewNotImplementedError("(" + name + ") the submap reading is deferred; match keys, or compare entries with a predicate")
+			return nil, errs.NewNotImplementedError("(" + name + ") the submap reading is deferred; match keys, or compare entries with a test form")
 		}
 		k, ok := a.AsString()
 		if !ok {
-			return dictMatch{}, errs.NewInvalidArgumentTypeError(name, "argument", "a key (string) or a predicate", a.TypeName())
+			return nil, errs.NewInvalidArgumentTypeError(name, "argument", "a key (string)", a.TypeName())
 		}
 		keys[k] = struct{}{}
 	}
-	return dictMatch{keys: keys}, nil
+	return keys, nil
 }
 
-// matches reports whether the entry k: val matches the reading.
-func (m *dictMatch) matches(k string, val Value) (bool, error) {
-	if m.pred != nil {
-		res, err := m.pred.CallEntry(NewStringValue(k), val)
+// dictFiltered answers the entries whose key is in the set (want true: keep's) or not (want false: remove's).
+// Shared by keep, remove and their _in_place twins; name is the member called and test its test form, for the
+// errors.
+func dictFiltered(name, test string, v Value, args []Value, want bool) (map[string]Value, error) {
+	keys, err := dictReadMatchArgs(name, test, args)
+	if err != nil {
+		return nil, err
+	}
+	o := (*Dict)(v.Ptr)
+	out := make(map[string]Value, len(o.Elements))
+	for k, val := range o.Elements {
+		if _, hit := keys[k]; hit == want {
+			out[k] = val
+		}
+	}
+	return out, nil
+}
+
+// ---------------------------------------------------------------------------
+// The match members, test form: keep_if / remove_if (+ _in_place) / count_if / contains_if / contains_only_if /
+// index_if, and the quantifiers any / all / none. The one argument is a test, f/1(key) or f/2(key, value)
+// (readElemCallback); anything else raises as map's argument does. Keys are visited in sorted order, so a test's
+// side effects and short-circuiting are deterministic.
+// ---------------------------------------------------------------------------
+
+// dictFilteredIf answers the entries whose test result is want: keep_if's (want true) and remove_if's (want
+// false), shared with their _in_place twins; name is the member called, for the errors.
+func dictFilteredIf(vm VM, name string, v Value, args []Value, want bool) (map[string]Value, error) {
+	cb, err := readElemCallback(vm, name, args)
+	if err != nil {
+		return nil, err
+	}
+	o := (*Dict)(v.Ptr)
+	out := make(map[string]Value, len(o.Elements))
+	for _, k := range o.sortedKeys() {
+		hit, err := cb.TestEntry(NewStringValue(k), o.Elements[k])
 		if err != nil {
+			return nil, err
+		}
+		if hit == want {
+			out[k] = o.Elements[k]
+		}
+	}
+	return out, nil
+}
+
+// dictFirstIf answers the first key, in sorted order, whose entry passes the test (found false when none does):
+// the body of any, contains_if, index_if and (negated) none.
+func dictFirstIf(vm VM, name string, v Value, args []Value) (string, bool, error) {
+	cb, err := readElemCallback(vm, name, args)
+	if err != nil {
+		return "", false, err
+	}
+	o := (*Dict)(v.Ptr)
+	for _, k := range o.sortedKeys() {
+		hit, err := cb.TestEntry(NewStringValue(k), o.Elements[k])
+		if err != nil || hit {
+			return k, hit, err
+		}
+	}
+	return "", false, nil
+}
+
+// dictEveryIf reports whether every entry passes the test (true on an empty dict): the body of all and
+// contains_only_if.
+func dictEveryIf(vm VM, name string, v Value, args []Value) (bool, error) {
+	cb, err := readElemCallback(vm, name, args)
+	if err != nil {
+		return false, err
+	}
+	o := (*Dict)(v.Ptr)
+	for _, k := range o.sortedKeys() {
+		hit, err := cb.TestEntry(NewStringValue(k), o.Elements[k])
+		if err != nil || !hit {
 			return false, err
 		}
-		return res.IsTrue()
 	}
-	_, hit := m.keys[k]
-	return hit, nil
-}
-
-// dictKept answers the entries keep(...) keeps: the matches. Shared by keep and keep_in_place; name is the
-// member called, for the errors.
-func dictKept(vm VM, name string, v Value, args []Value) (map[string]Value, error) {
-	m, err := dictReadMatchArgs(vm, name, args)
-	if err != nil {
-		return nil, err
-	}
-	o := (*Dict)(v.Ptr)
-	out := make(map[string]Value, len(o.Elements))
-	for _, k := range o.sortedKeys() {
-		hit, err := m.matches(k, o.Elements[k])
-		if err != nil {
-			return nil, err
-		}
-		if hit {
-			out[k] = o.Elements[k]
-		}
-	}
-	return out, nil
-}
-
-// dictRemaining answers the entries remove(...) leaves: everything but the matches. Shared by remove and
-// remove_in_place; name is the member called, for the errors.
-func dictRemaining(vm VM, name string, v Value, args []Value) (map[string]Value, error) {
-	m, err := dictReadMatchArgs(vm, name, args)
-	if err != nil {
-		return nil, err
-	}
-	o := (*Dict)(v.Ptr)
-	out := make(map[string]Value, len(o.Elements))
-	for _, k := range o.sortedKeys() {
-		hit, err := m.matches(k, o.Elements[k])
-		if err != nil {
-			return nil, err
-		}
-		if !hit {
-			out[k] = o.Elements[k]
-		}
-	}
-	return out, nil
+	return true, nil
 }
 
 func dictTypeIsTrue(v Value) (bool, error) {
@@ -814,8 +815,12 @@ func dictTypeAssignNamedProperty(vm VM, v Value, name string, r Value) error {
 }
 
 // dictTypeContains is the `in` operator on the KEY axis (a map's element is its key); a submap
-// operand raises as deferred, a callable raises — an operator operand is always a value.
+// operand raises as deferred, a callable raises — an operator operand is always a value; an array raises with
+// contains' hint to spread it.
 func dictTypeContains(v Value, e Value) (bool, error) {
+	if e.Type == value.Array {
+		return false, seq.ErrArrayArgument("in", keyArgKind, "d.contains")
+	}
 	return mapContainsKey((*Dict)(v.Ptr).Elements, e)
 }
 

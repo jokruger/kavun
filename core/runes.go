@@ -208,8 +208,8 @@ func NewRunesValue(r []rune, immutable bool) Value {
 //
 // | operator | meaning |
 // | --- | --- |
-// | `+` | concatenation; the **receiver** (left operand) decides the result type; the operand's symbols stay apart from the receiver's, escapes included |
-// | `-` | removes **every** occurrence of the right operand (leftmost, non-overlapping), symbol by symbol as `remove` does; acceptance equals `+`'s |
+// | `+` | exactly `concat(x)`: concatenation; the **receiver** (left operand) decides the result type; the operand's symbols stay apart from the receiver's, escapes included |
+// | `-` | **not defined** — raises `invalid_binary_operator` whatever the operand (an `undefined` operand raises with its own guidance); removal is [`remove`](#remove) |
 // | `*` | `repeat(n)`: the right operand is a **count**, not content — the count is read exactly as `repeat` reads it (an `int`, a `byte`, a whole `float`/`decimal`, int text; a fractional or negative count raises `invalid_value`), any other operand type, or text that does not read as an int, raises `invalid_binary_operator`. No reflected direction — `n * u` raises |
 // | `==` `!=` `<` `<=` `>` `>=` | content-based, symbol by symbol — compares across `string`/`runes`/`bytes` by text content |
 // | `in` | membership: `x in r` uses `contains`' value readings (element or run); raises on an unacceptable operand — never a silent `false` |
@@ -230,10 +230,10 @@ func NewRunesValue(r []rune, immutable bool) Value {
 // | `bytes` | UTF-8 decode; **total** — an octet that is not a symbol becomes its [escape](kavun:type/string#undecodable-octets) |
 // | `rune` | one symbol |
 // | `byte` | one symbol: ASCII as itself, a higher octet as its [escape](kavun:type/string#undecodable-octets) — as `bytes([b])` decodes |
-// | `int` | **raises** — arithmetic keeps the numeric reading of `+`/`-`; the member forms (`push`, `append`) take an int |
+// | `int` | **raises** — arithmetic keeps the numeric reading of `+`, and `concat` refuses it too; the element member `push` takes an int code point |
 // | `bool` / `float` / `decimal` | raises — ambiguous as text |
 // | `int` / `byte` / whole `float` or `decimal` / int text (`*` only) | a repeat **count**, read as `u.repeat(n)` reads it, with its results and its `invalid_value` for a bad count (text that does not read as an int raises `invalid_binary_operator`); there is no reflected `n * u` |
-// | `array` / `range` / `dict` / callables | raises — the text types accept only text content. `u"ab" + [1, 2]` → `[u"ab", 1, 2]` is not an exception to that: `runes` declines and the array answers `+` by prepending it (see [array](kavun:type/array)) |
+// | `array` / `range` / `dict` / callables | raises — the text types accept only text content |
 //
 // ```go
 // u"ab" + "cd"            // => u"abcd" — runes receiver → runes
@@ -245,14 +245,11 @@ func NewRunesValue(r []rune, immutable bool) Value {
 // u"ab" + b'A'            // => u"abA" — ASCII byte
 // u"ab" + b'\xff'         // => u"ab\udcff" — a high octet: its escape, as + bytes([255]) adds it
 // u"ab" + 99              // Error: invalid_binary_operator: immutable-runes + int
-// u"ab" + [1, 2]          // => [u"ab", 1, 2] — runes declines; the array prepends it as one element
-// u"ab" - [1, 2]          // Error: invalid_binary_operator: immutable-runes - array
+// u"ab".push(99)          // => u"abc" — one symbol by code point is the element member
+// u"ab" + [1, 2]          // Error: invalid_binary_operator: immutable-runes + array
 //
-// u"abcabc" - "bc"        // => u"aa" — every occurrence
-// u"banana" - 'a'         // => u"bnn"
-// u"aaa" - "aa"           // => u"a" — leftmost, non-overlapping
-// u"abc" - "zz"           // => u"abc" — a miss is a no-op
-// u"abcb" - bytes("b")    // => u"ac"
+// u"abcabc" - "bc"        // Error: invalid_binary_operator: immutable-runes - string: - is not defined on a collection — use remove
+// u"abcabc".remove("bc")  // => u"aa" — every occurrence
 //
 // u"ab" * 3               // => u"ababab" — the count form of repeat
 // 3 * u"ab"               // Error: invalid_binary_operator: int * immutable-runes   (no reflected direction)
@@ -268,8 +265,8 @@ func NewRunesValue(r []rune, immutable bool) Value {
 // true in u"abc"          // Error: invalid_argument_type — not text content
 // ```
 //
-// A callable on the right of `in` raises: an operator operand is always a value — the predicate reading is
-// spelled `contains(f)` / `any(f)`.
+// A callable on the right of `in` raises: an operator operand is always a value — a test is spelled
+// `contains_if(f)` / `any(f)`.
 //
 // ## Argument dispatch — the argument's type selects the reading
 //
@@ -277,12 +274,13 @@ func NewRunesValue(r []rune, immutable bool) Value {
 //
 // | argument | reading |
 // | --- | --- |
-// | absent | the **blank set** (below) |
-// | function | predicate — it gets the element, or `(index, element)` when it does not accept one argument ([callbacks](#callbacks)) |
+// | absent | `trim` and `split` only: whitespace ∪ NUL, the [contextual default](#contextual-defaults); every other member requires its argument |
+// | function | raises on the value forms (`contains`, `count`, `index`, `keep`, `remove`, `separate`, the `trim` set, `replace`'s `old`, `split`, `split_once`, …), naming the test form (`contains_if`, `count_if`, `index_if`, `keep_if`, `remove_if`, `separate_if`, `trim_if`, `replace_if`, `split_if`, `split_once_if`, …) that takes it — a test gets the element, or `(index, element)` when it does not accept one argument ([callbacks](#callbacks)) |
 // | `string` / `runes` / `bytes` | a **run** — a contiguous subsequence (bytes decode totally; see [escapes](kavun:type/string#undecodable-octets)) |
 // | `rune` / `byte` / `int` | one **element** (a byte is its octet's symbol: ASCII as itself, above it its escape; int must be a valid code point — members only, operators refuse int) |
 // | several arguments (match side) | a **set** — "∈ the set" instead of "== the argument"; the set is homogeneous: all elements or all runs, mixing raises |
-// | several arguments (add side: `append`/`prepend`) | operands in order — mixing freely is the point |
+// | `array` (match side) | raises — one argument is one thing, and a member never unpacks a collection: a set held in an array is spread at the call (`s.contains(xs...)`) |
+// | several arguments (add side: `concat`/`concat_first`) | operands in order, each what `+` takes (never an `int`; one symbol by code point is `push`) — mixing freely is the point |
 //
 // Run matching is leftmost and non-overlapping; in a variadic run set where one run is a prefix of another,
 // the longest wins:
@@ -307,29 +305,21 @@ func NewRunesValue(r []rune, immutable bool) Value {
 // u.bytes() == bytes([0x61, 0xFF, 0x62])   // => true
 // ```
 //
-// ## The blank set
+// ## Contextual defaults
 //
-// The text types share one notion of insignificant content — **NUL ∪ whitespace** — projected into each
-// type's element domain. For `runes` that is NUL plus the full **Unicode White_Space class** (NBSP, ideographic
-// space, ... included). The default pad fill is the canonical member of the same set: the space `' '`.
+// The text types share one default set — **whitespace ∪ NUL** — projected into each type's element domain. For
+// `runes` that is NUL plus the full **Unicode White_Space class** (NBSP, ideographic space, ... included). The
+// default pad fill is the space `' '`.
 //
-// The no-argument form of a member reads through this set:
-//
-// - `trim()` / `trim_start()` / `trim_end()` strip blank elements; `split()` separates on runs of them.
-// - The queries — `contains()`, `any()`, `count()`, `index()`, `index_last()`, `all()` — ask about
-// **significant** (non-blank) elements.
-// - `keep()` keeps the significant elements; `remove()` removes the blank ones — two actions, same answer.
+// `trim()` / `trim_start()` / `trim_end()` strip the elements of the set; `split()` separates on runs of them. Every
+// other match member requires its argument; a whitespace test is spelled with
+// [`rune.is_space`](kavun:type/rune/is_space), which agrees with the set except on NUL.
 //
 // ```go
 // u"   hi \t ".trim()         // => u"hi"
-// u"\u00a0x\u00a0".trim()     // => u"x" — NBSP is Unicode whitespace — blank here, content on bytes
+// u"\u00a0x\u00a0".trim()     // => u"x" — NBSP is Unicode whitespace — in the set here, content on bytes
 // u"  a b \t c ".split()      // => [u"a", u"b", u"c"]
-// u"a b".contains()           // => true — has a significant symbol
-// u"  ".contains()            // => false
-// u" a b ".count()            // => 2 — significant symbols
-// u"a b".all()                // => false — the space is blank
-// u"  ab".index()             // => 2 — first significant symbol
-// u" a b ".remove()           // => u"ab"
+// u" a b ".remove_if(func(r) { return r.is_space() })   // => u"ab"
 // u"42".pad_start(5)          // => u"   42" — default fill = the space
 // ```
 //
@@ -348,18 +338,19 @@ func NewRunesValue(r []rune, immutable bool) Value {
 //
 // fz := u"abc".freeze()
 // fz.push_in_place('x')           // Error: not_mutable: (push_in_place) type immutable-runes is immutable
-// fz.append("d")                  // => u"abcd" — the copying form works on a frozen receiver
+// fz.concat("d")                  // => u"abcd" — the copying form works on a frozen receiver
 // ```
 //
 // The unsuffixed name is always the safe, copying form. `slice` has no twin (`slice_view` already names the
-// saving); `repeat` has none (its result is n × the receiver, not the receiver reused); `map`/`split`/
-// `partition`/`chunk` have none (their result is not the receiver's own single value).
+// saving); `repeat` has none (its result is n × the receiver, not the receiver reused); `map`, the `split` family,
+// `separate`, `take_while` / `drop_while` and `chunk` have none (their result is not the receiver's own single value —
+// in place, `drop_while` is `trim_start_if_in_place`).
 //
 // ## Callbacks
 //
-// A member that takes a function — the predicate reading of the match members, `map`, `flat_map`, `for_each`, `reduce`
-// — calls it in the **fewest form it accepts**, read from the callable's arity and whether it is variadic, never from
-// what kind of callable it is:
+// A member that takes a function — the test forms of the match members (`keep_if`, `any`, …), `map`, `flat_map`,
+// `for_each`, `reduce` — calls it in the **fewest form it accepts**, read from the callable's arity and whether it
+// is variadic, never from what kind of callable it is:
 //
 // - a per-element callback gets the element when it accepts one argument, else `(index, element)`; anything else
 // raises;
@@ -371,9 +362,9 @@ func NewRunesValue(r []rune, immutable bool) Value {
 // choose the form, reorder, fix or drop arguments:
 //
 // ```go
-// u"abc".count(func(i, c) { return i > 0 })              // => 2 — accepts two, not one
-// u"abc".index(func(c, ...rest) { return c == 'b' })    // => 1 — accepts one: the element
-// u"abcd".keep("bd".contains)                           // => u"bd"
+// u"abc".count_if(func(i, c) { return i > 0 })           // => 2 — accepts two, not one
+// u"abc".index_if(func(c, ...rest) { return c == 'b' }) // => 1 — accepts one: the element
+// u"abcd".keep_if("bd".contains)                        // => u"bd"
 // ```
 //
 // ## Destructuring
@@ -427,7 +418,7 @@ var TypeRunes = ValueTypeDescr{
 	AsBytes:  runesTypeAsBytes,                                                                        // PURE by contract
 	AsArray:  runesTypeAsArray,                                                                        // PURE by contract
 
-	// _in_place are the mutating methods; every other method, including append/splice, is pure. Higher-order
+	// _in_place are the mutating methods; every other method, including concat/splice, is pure. Higher-order
 	// methods (keep/count/all/any/for_each/find/map/reduce) are gated the same way as string's.
 
 	Methods: runesMethods,
@@ -514,21 +505,28 @@ func runesTypeFormat(v Value, sp fspec.FormatSpec) (string, error) {
 	return format.FormatStringLike("runes", sp, text.EncodeText(o.Elements), false)
 }
 
-// mutate=true: IMPURE, mutates the receiver's own backing struct in place via Set (append_in_place()) — reuses
-// spare capacity or reallocates exactly like Go's append, visible to every other live alias into this body.
-// Rejects an immutable receiver. Not folded by the optimizer. mutate=false: PURE, returns a fresh, independent
-// runes value with the items appended (append()) — never touches the receiver's backing storage, works
-// regardless of the receiver's mutability. Both accept zero item arguments as a legal no-op. See docs/purity.md.
+// runesTypeAppend is the Append hook: concat's reading (runesConcatItems), reported as concat / concat_in_place.
+// MUTATE-DEPENDENT by contract (see ValueTypeDescr.Append).
 func runesTypeAppend(v Value, args []Value, mutate bool) (Value, error) {
-	o := (*Runes)(v.Ptr)
-	name := "append"
+	name := "concat"
 	if mutate {
-		name = "append_in_place"
+		name = "concat_in_place"
 	}
+	return runesTypeConcat(v, name, args, mutate)
+}
+
+// mutate=true: IMPURE, mutates the receiver's own backing struct in place via Set (concat_in_place()) — reuses
+// spare capacity or reallocates exactly like Go's append, visible to every other live alias into this body.
+// Rejects an immutable receiver before reading the arguments. Not folded by the optimizer. mutate=false: PURE,
+// returns a fresh, independent runes value with the items joined (concat()) — never touches the receiver's
+// backing storage, works regardless of the receiver's mutability. Both accept zero arguments as a legal no-op.
+// name is the member called. See docs/purity.md.
+func runesTypeConcat(v Value, name string, args []Value, mutate bool) (Value, error) {
+	o := (*Runes)(v.Ptr)
 	if mutate && v.Immutable {
 		return Undefined, errs.NewNotMutableError(name, v.TypeName())
 	}
-	items, err := runesAddItems(name, args)
+	items, err := runesConcatItems(name, "push", args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -689,22 +687,25 @@ func runesTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Va
 		}
 	}
 
-	// + and - take text content, and the RECEIVER — the left operand — decides the result type; acceptance
-	// mirrors the member layer minus int, whose operator reading stays arithmetic. Both work on symbols, as
-	// append and remove do: + keeps the operand's symbols apart from the receiver's, `-` removes every
-	// occurrence of the run, leftmost non-overlapping; the empty run removes nothing
-	if op == tokens.Add || op == tokens.Sub {
+	// + is concat's operator: it takes text or a symbol (textOperandRunes — never an int, whose operator reading
+	// stays arithmetic), and the RECEIVER — the left operand — decides the result type. It works on symbols, as
+	// concat does: the operand's symbols stay apart from the receiver's
+	if op == tokens.Add {
 		run, ok, err := textOperandRunes(other)
 		if err != nil {
 			return Undefined, err
 		}
 		if ok {
-			l := (*Runes)(v.Ptr).Elements
-			if op == tokens.Add {
-				return NewRunesValue(slices.Concat(l, run), false), nil
-			}
-			return NewRunesValue(seq.RemoveRun(l, run), false), nil
+			return NewRunesValue(slices.Concat((*Runes)(v.Ptr).Elements, run), false), nil
 		}
+	}
+	// `-` is not defined on a collection: removal is the member remove. The universal operator rules come first
+	// (an undefined or an error operand raises through its own hook)
+	if op == tokens.Sub {
+		if other.Type == value.Undefined || other.Type == value.Error {
+			return ValueTypes[other.Type].BinaryOp(other, v, op, true)
+		}
+		return Undefined, collectionSubRefusal(v, other)
 	}
 
 	return ValueTypes[other.Type].BinaryOp(other, v, op, true)
@@ -877,51 +878,41 @@ func runesTypeAsArray(v Value) ([]Value, bool) {
 
 // PURE by contract
 // ---------------------------------------------------------------------------
-// The match members: contains / count / keep / remove / any / all.
+// The match members, value form: contains / contains_only / count / keep / remove (+ _in_place).
 //
 // On a text receiver every accepted argument is TEXT CONTENT (runesEncodeMatchArg), matched as a run of symbols —
 // a single symbol is just a run of one:
-//   - no argument      the significant symbols (not text.IsBlankRune)
-//   - a function       a predicate, f/1(symbol) or f/2(index, symbol)
 //   - text content     a run; several arguments form a set of runs
+// Every member takes at least one argument (the dispatcher refuses none).
 //
-// any/all ask about single symbols, so they take symbols, a predicate, or nothing — never a run. A set may not mix
-// symbol-typed arguments (rune/byte/int) with text-typed ones (string/runes/bytes), and a function among several
-// arguments raises. Runs match leftmost-longest and never overlap.
+// contains_only asks about single symbols, so every argument must be exactly one symbol — never a run. A set may
+// not mix symbol-typed arguments (rune/byte/int) with text-typed ones (string/runes/bytes) where it reads runs. A
+// function is never a value to match: it raises at the argument, naming the test form. Runs match leftmost-longest
+// and never overlap.
 // ---------------------------------------------------------------------------
 
-// runesMatch is a match member's argument list after reading; exactly one reading is set.
+// runesMatch is a match member's argument list after reading; exactly one reading is set (elems for
+// contains_only, runs otherwise).
 type runesMatch struct {
-	significant bool          // no argument
-	pred        *ElemCallback // a predicate
-	elems       []rune        // any/all: a set of symbols
-	runs        [][]rune      // contains/count/keep/remove: a set of runs
+	elems []rune   // contains_only: a set of symbols
+	runs  [][]rune // contains/count/keep/remove: a set of runs
 }
 
-// runesReadMatchArgs reads a match member's arguments. symbols is true for any/all, which read each argument as
-// exactly one symbol instead of a run.
-func runesReadMatchArgs(vm VM, name string, args []Value, symbols bool) (runesMatch, error) {
-	if len(args) == 0 {
-		return runesMatch{significant: true}, nil
+// runesReadMatchArgs reads a value form's arguments; test names its test form, for the refusal of a function.
+// symbols is true for contains_only, which reads each argument as exactly one symbol instead of a run.
+func runesReadMatchArgs(name, test string, args []Value, symbols bool) (runesMatch, error) {
+	for _, a := range args {
+		if a.IsCallable() {
+			return runesMatch{}, seq.ErrFunctionAsValue(name, test, a.TypeName())
+		}
 	}
-
-	if args[0].IsCallable() {
-		if len(args) > 1 {
-			return runesMatch{}, seq.ErrPredicateAmongMany(name)
-		}
-		cb, err := newElemCallback(vm, name, args[0])
-		if err != nil {
-			return runesMatch{}, err
-		}
-		return runesMatch{pred: cb}, nil
+	if err := refuseArrayArgs(name, textArgKind, "s", args); err != nil {
+		return runesMatch{}, err
 	}
 
 	runs := make([][]rune, 0, len(args))
 	sawSymbol, sawText := false, false
 	for _, a := range args {
-		if a.IsCallable() {
-			return runesMatch{}, seq.ErrFunctionInSet(name)
-		}
 		run, isSymbol, err := runesEncodeMatchArg(name, a)
 		if err != nil {
 			return runesMatch{}, err
@@ -933,175 +924,362 @@ func runesReadMatchArgs(vm VM, name string, args []Value, symbols bool) (runesMa
 		}
 		runs = append(runs, run)
 	}
+
+	if symbols {
+		elems := make([]rune, 0, len(runs))
+		for i, r := range runs {
+			if len(r) != 1 {
+				got := fmt.Sprintf("%s of %d symbols", args[i].TypeName(), len(r))
+				return runesMatch{}, errs.NewInvalidArgumentTypeError(name, "argument", "one symbol (this member declares no run reading)", got)
+			}
+			elems = append(elems, r[0])
+		}
+		return runesMatch{elems: elems}, nil
+	}
 	if sawSymbol && sawText {
 		return runesMatch{}, seq.ErrMixedSet(name)
 	}
-
-	if !symbols {
-		return runesMatch{runs: runs}, nil
-	}
-	if sawText {
-		return runesMatch{}, errs.NewInvalidArgumentTypeError(name, "argument", "a value, a function, or nothing (the contiguous-run query is contains's)", "sequence")
-	}
-	elems := make([]rune, 0, len(runs))
-	for _, r := range runs {
-		if len(r) != 1 {
-			return runesMatch{}, seq.ErrNotOneElement(name)
-		}
-		elems = append(elems, r[0])
-	}
-	return runesMatch{elems: elems}, nil
+	return runesMatch{runs: runs}, nil
 }
 
-// matches reports whether symbol r at index i matches an element-wise reading (anything but runs).
-func (m *runesMatch) matches(i int, r rune) (bool, error) {
-	switch {
-	case m.significant:
-		return !text.IsBlankRune(r), nil
-	case m.pred != nil:
-		res, err := m.pred.Call(i, RuneValue(r))
-		if err != nil {
-			return false, err
-		}
-		return res.IsTrue()
-	}
-	return slices.Contains(m.elems, r), nil
+// matches reports whether symbol r matches an element-wise reading (anything but runs).
+func (m *runesMatch) matches(r rune) bool {
+	return slices.Contains(m.elems, r)
 }
 
 // runesKept answers the symbols keep(...) keeps: the matches, in order. Shared by keep and keep_in_place; name is
-// the member called, for the errors.
-func runesKept(vm VM, name string, v Value, args []Value) ([]rune, error) {
-	m, err := runesReadMatchArgs(vm, name, args, false)
+// the member called and test its test form, for the errors.
+func runesKept(name, test string, v Value, args []Value) ([]rune, error) {
+	m, err := runesReadMatchArgs(name, test, args, false)
 	if err != nil {
 		return nil, err
 	}
 	elems := (*Runes)(v.Ptr).Elements
 	out := make([]rune, 0, len(elems))
 
-	if m.runs != nil {
-		for i := 0; i < len(elems); {
-			if k := seq.RunLengthAt(elems, i, m.runs); k > 0 {
-				out = append(out, elems[i:i+k]...)
-				i += k
-			} else {
-				i++
+	for i := 0; i < len(elems); {
+		if k := seq.RunLengthAt(elems, i, m.runs); k > 0 {
+			out = append(out, elems[i:i+k]...)
+			i += k
+		} else {
+			i++
+		}
+	}
+	return out, nil
+}
+
+// runesRemaining answers the symbols remove(...) leaves: everything but the matches, in order. Shared by remove and
+// remove_in_place; name is the member called and test its test form, for the errors.
+func runesRemaining(name, test string, v Value, args []Value) ([]rune, error) {
+	m, err := runesReadMatchArgs(name, test, args, false)
+	if err != nil {
+		return nil, err
+	}
+	elems := (*Runes)(v.Ptr).Elements
+	out := make([]rune, 0, len(elems))
+
+	for i := 0; i < len(elems); {
+		if k := seq.RunLengthAt(elems, i, m.runs); k > 0 {
+			i += k
+		} else {
+			out = append(out, elems[i])
+			i++
+		}
+	}
+	return out, nil
+}
+
+// runesSplitByRuns answers separate's two piles over the symbols elems: the matches of the runs (keep's answer) and
+// everything else (remove's), in order, in one pass. Shared by string's and runes' separate.
+func runesSplitByRuns(elems []rune, runs [][]rune) ([]rune, []rune) {
+	in, out := make([]rune, 0, len(elems)), make([]rune, 0, len(elems))
+	for i := 0; i < len(elems); {
+		if k := seq.RunLengthAt(elems, i, runs); k > 0 {
+			in = append(in, elems[i:i+k]...)
+			i += k
+		} else {
+			out = append(out, elems[i])
+			i++
+		}
+	}
+	return in, out
+}
+
+// ---------------------------------------------------------------------------
+// The match members, test form: keep_if / remove_if (+ _in_place) / count_if / contains_if / contains_only_if /
+// index_if / index_last_if / first_if / last_if / separate_if / replace_if (+ _in_place) / trim_if, trim_start_if,
+// trim_end_if (+ _in_place) / split_if / split_once_if, the quantifiers any / all / none, and the pair take_while /
+// drop_while. The test is f/1(symbol) or f/2(index, symbol) (readElemCallback); anything else raises as map's
+// argument does. string shares the visiting helpers over its decoded symbols; the ones whose answer is a part of
+// the receiver (count_if, the index_if pair, first_if / last_if, the trim_if family, take_while / drop_while,
+// separate_if, replace_if, split_if, split_once_if) it walks in place.
+// ---------------------------------------------------------------------------
+
+// runesFilteredIf answers the symbols of elems whose test result is want, in order: keep_if's (want true) and
+// remove_if's (want false); name is the member called, for the errors.
+func runesFilteredIf(vm VM, name string, elems []rune, args []Value, want bool) ([]rune, error) {
+	cb, err := readElemCallback(vm, name, args)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]rune, 0, len(elems))
+	for i, r := range elems {
+		hit, err := cb.Test(i, RuneValue(r))
+		if err != nil {
+			return nil, err
+		}
+		if hit == want {
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
+
+// runesSomeIf reports whether some symbol of elems passes the test: the body of any, contains_if and (negated)
+// none.
+func runesSomeIf(vm VM, name string, elems []rune, args []Value) (bool, error) {
+	cb, err := readElemCallback(vm, name, args)
+	if err != nil {
+		return false, err
+	}
+	for i, r := range elems {
+		hit, err := cb.Test(i, RuneValue(r))
+		if err != nil || hit {
+			return hit, err
+		}
+	}
+	return false, nil
+}
+
+// runesEveryIf reports whether every symbol of elems passes the test (true when there is none): the body of all
+// and contains_only_if.
+func runesEveryIf(vm VM, name string, elems []rune, args []Value) (bool, error) {
+	cb, err := readElemCallback(vm, name, args)
+	if err != nil {
+		return false, err
+	}
+	for i, r := range elems {
+		hit, err := cb.Test(i, RuneValue(r))
+		if err != nil || !hit {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+// runesCountPassing counts the symbols of elems that pass the test: the body of count_if.
+func runesCountPassing(vm VM, name string, elems []rune, args []Value) (Value, error) {
+	cb, err := readElemCallback(vm, name, args)
+	if err != nil {
+		return Undefined, err
+	}
+	n := int64(0)
+	for i, r := range elems {
+		hit, err := cb.Test(i, RuneValue(r))
+		if err != nil {
+			return Undefined, err
+		}
+		if hit {
+			n++
+		}
+	}
+	return IntValue(n), nil
+}
+
+// runesLocateIf is the body of index_if and index_last_if over the symbols elems: the position of the first /
+// last symbol passing the test; a miss answers undefined, or the trailing default.
+func runesLocateIf(vm VM, name string, elems []rune, args []Value, last bool) (Value, error) {
+	if len(args) > 2 {
+		return Undefined, ErrArgCount
+	}
+	cb, err := readElemCallback(vm, name, args)
+	if err != nil {
+		return Undefined, err
+	}
+	idx := -1
+	for i, r := range elems {
+		hit, err := cb.Test(i, RuneValue(r))
+		if err != nil {
+			return Undefined, err
+		}
+		if hit {
+			idx = i
+			if !last {
+				break
 			}
 		}
-		return out, nil
 	}
+	return locatorAnswer(idx, args[1:])
+}
 
+// runesFindIf is the body of first_if and last_if over the symbols elems: the first / last symbol passing the test
+// (last_if walks from the end); a miss raises unless the trailing default is given.
+func runesFindIf(vm VM, name string, elems []rune, args []Value, last bool) (Value, error) {
+	if len(args) > 2 {
+		return Undefined, ErrArgCount
+	}
+	cb, err := readElemCallback(vm, name, args)
+	if err != nil {
+		return Undefined, err
+	}
+	for k := range elems {
+		i := k
+		if last {
+			i = len(elems) - 1 - k
+		}
+		hit, err := cb.Test(i, RuneValue(elems[i]))
+		if err != nil {
+			return Undefined, err
+		}
+		if hit {
+			return RuneValue(elems[i]), nil
+		}
+	}
+	return noPassResult(name, args[1:])
+}
+
+// runesPassingEnds answers the bounds [lo, hi) of the symbols elems without their leading (start) and/or trailing
+// (end) run of symbols that pass the test: the body of trim_if / trim_start_if / trim_end_if (+ _in_place),
+// take_while and drop_while. The test gets each symbol's position in the receiver; the trailing run is read from the
+// end and stops at the leading one.
+func runesPassingEnds(vm VM, name string, elems []rune, args []Value, start, end bool) (int, int, error) {
+	cb, err := readElemCallback(vm, name, args)
+	if err != nil {
+		return 0, 0, err
+	}
+	lo, hi := 0, len(elems)
+	if start {
+		for lo < hi {
+			hit, err := cb.Test(lo, RuneValue(elems[lo]))
+			if err != nil {
+				return 0, 0, err
+			}
+			if !hit {
+				break
+			}
+			lo++
+		}
+	}
+	if end {
+		for hi > lo {
+			hit, err := cb.Test(hi-1, RuneValue(elems[hi-1]))
+			if err != nil {
+				return 0, 0, err
+			}
+			if !hit {
+				break
+			}
+			hi--
+		}
+	}
+	return lo, hi, nil
+}
+
+// runesSeparatedIf answers the two piles of separate_if over the symbols elems: the symbols that pass the test, and
+// the rest, each in order, one call per symbol.
+func runesSeparatedIf(vm VM, name string, elems []rune, args []Value) ([]rune, []rune, error) {
+	cb, err := readElemCallback(vm, name, args)
+	if err != nil {
+		return nil, nil, err
+	}
+	in, out := make([]rune, 0, len(elems)), make([]rune, 0, len(elems))
 	for i, r := range elems {
-		hit, err := m.matches(i, r)
+		hit, err := cb.Test(i, RuneValue(r))
+		if err != nil {
+			return nil, nil, err
+		}
+		if hit {
+			in = append(in, r)
+		} else {
+			out = append(out, r)
+		}
+	}
+	return in, out, nil
+}
+
+// runesReplacedIf answers the receiver with every symbol that passes the test (args[0]) replaced by new (args[1]),
+// read as replace reads it (runesReadReplacement): the body of replace_if and replace_if_in_place.
+func runesReplacedIf(vm VM, name string, v Value, args []Value) ([]rune, error) {
+	cb, err := readElemCallback(vm, name, args)
+	if err != nil {
+		return nil, err
+	}
+	repl, err := runesReadReplacement(name, args[1])
+	if err != nil {
+		return nil, err
+	}
+	elems := (*Runes)(v.Ptr).Elements
+	hits, n := make([]bool, len(elems)), 0
+	for i, r := range elems {
+		hit, err := cb.Test(i, RuneValue(r))
+		if err != nil {
+			return nil, err
+		}
+		hits[i] = hit
+		if hit {
+			n++
+		}
+	}
+	size, err := seq.ReplaceTotal(name, len(elems)-n, n, len(repl))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]rune, 0, size)
+	for i, r := range elems {
+		if hits[i] {
+			out = append(out, repl...)
+		} else {
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
+
+// runesSplitPieces answers split_if's pieces over the symbols elems: a cut at every symbol that passes the test, the
+// symbol itself dropped — n passing symbols make n+1 pieces, empty ones included.
+func runesSplitPieces(vm VM, name string, elems []rune, args []Value) ([]Value, error) {
+	cb, err := readElemCallback(vm, name, args)
+	if err != nil {
+		return nil, err
+	}
+	pieces := make([]Value, 0, 4)
+	start := 0
+	for i, r := range elems {
+		hit, err := cb.Test(i, RuneValue(r))
 		if err != nil {
 			return nil, err
 		}
 		if hit {
-			out = append(out, r)
+			pieces = append(pieces, runesPiece(elems[start:i]))
+			start = i + 1
 		}
 	}
-	return out, nil
-}
-
-// runesRemaining answers the symbols remove(...) leaves: everything but the matches, in order. With no argument
-// remove drops the BLANK symbols — so it keeps the significant ones, landing on keep()'s answer by the opposite
-// action. Shared by remove and remove_in_place; name is the member called, for the errors.
-func runesRemaining(vm VM, name string, v Value, args []Value) ([]rune, error) {
-	m, err := runesReadMatchArgs(vm, name, args, false)
-	if err != nil {
-		return nil, err
-	}
-	elems := (*Runes)(v.Ptr).Elements
-	out := make([]rune, 0, len(elems))
-
-	if m.significant {
-		for _, r := range elems {
-			if !text.IsBlankRune(r) {
-				out = append(out, r)
-			}
-		}
-		return out, nil
-	}
-
-	if m.runs != nil {
-		for i := 0; i < len(elems); {
-			if k := seq.RunLengthAt(elems, i, m.runs); k > 0 {
-				i += k
-			} else {
-				out = append(out, elems[i])
-				i++
-			}
-		}
-		return out, nil
-	}
-
-	for i, r := range elems {
-		hit, err := m.matches(i, r)
-		if err != nil {
-			return nil, err
-		}
-		if !hit {
-			out = append(out, r)
-		}
-	}
-	return out, nil
+	return append(pieces, runesPiece(elems[start:])), nil
 }
 
 // ---------------------------------------------------------------------------
-// The locators: index([x[, default]]) / index_last([x[, default]]) — the position of the first / last match,
+// The locators: index(x[, default]) / index_last(x[, default]) — the position of the first / last match,
 // counted in symbols. The argument's type selects the reading:
-//   - no argument      the first / last significant symbol (not text.IsBlankRune)
-//   - a function       a predicate, f/1(symbol) or f/2(index, symbol)
 //   - text content     a contiguous run (string, runes or bytes)
 //   - anything else    one symbol, compared with ==; a value that is not one symbol raises
-// A miss answers undefined, or the trailing default. Never variadic: the second slot is the default.
+// A function raises (the test form is index_if / index_last_if). A miss answers undefined, or the trailing
+// default. Never variadic: the second slot is the default.
 // ---------------------------------------------------------------------------
 
-// runesLocate is the body of index and index_last; name is the member called, for the errors.
-func runesLocate(vm VM, name string, v Value, args []Value, last bool) (Value, error) {
+// runesLocate is the body of index and index_last; name is the member called and test its test form, for the
+// errors.
+func runesLocate(name, test string, v Value, args []Value, last bool) (Value, error) {
 	if len(args) > 2 {
 		return Undefined, ErrArgCount
 	}
+	if args[0].IsCallable() {
+		return Undefined, seq.ErrFunctionAsValue(name, test, args[0].TypeName())
+	}
+	if err := refuseArrayArgs(name, textArgKind, "", args[:1]); err != nil {
+		return Undefined, err
+	}
 	elems := (*Runes)(v.Ptr).Elements
-
-	if len(args) == 0 {
-		idx := -1
-		for i, e := range elems {
-			if !text.IsBlankRune(e) {
-				idx = i
-				if !last {
-					break
-				}
-			}
-		}
-		return locatorAnswer(idx, nil)
-	}
-
 	needle, dflt := args[0], args[1:]
-
-	if needle.IsCallable() {
-		cb, err := newElemCallback(vm, name, needle)
-		if err != nil {
-			return Undefined, err
-		}
-		idx := -1
-		for i, e := range elems {
-			res, err := cb.Call(i, RuneValue(e))
-			if err != nil {
-				return Undefined, err
-			}
-			hit, err := res.IsTrue()
-			if err != nil {
-				return Undefined, err
-			}
-			if hit {
-				idx = i
-				if !last {
-					break
-				}
-			}
-		}
-		return locatorAnswer(idx, dflt)
-	}
 
 	if needle.Type == value.String || needle.Type == value.Runes || needle.Type == value.Bytes {
 		run, ok := needle.AsRunes()
@@ -1132,8 +1310,9 @@ func runesLocate(vm VM, name string, v Value, args []Value, last bool) (Value, e
 
 // ---------------------------------------------------------------------------
 // The structural members: the trim family, the anchored pair (has_/remove_ prefix/suffix), replace, and the pads.
-// Every argument is text content (runesEncodeMatchArg); none of them takes a predicate.
-//   - trim*            a set of single symbols, stripped repeat-while; no argument = the blank set (text.IsBlankRune)
+// Every argument is text content (runesEncodeMatchArg); none of them takes a test (the test forms are above).
+//   - trim*            a set of single symbols, stripped repeat-while; no argument = whitespace ∪ NUL (text.IsBlankRune);
+//                      a function raises, naming the test form (trim_if, …)
 //   - *_prefix/suffix  a homogeneous set of runs; the longest anchored run wins; remove_* removes it once
 //   - replace(old, new) every occurrence of the run old, leftmost and non-overlapping; an empty old matches nothing
 //   - pad_*(n[, fill]) n counts symbols; the fill is exactly one symbol, the space by default
@@ -1163,10 +1342,13 @@ func runesReadElementSet(name string, args []Value, refuse string) ([]rune, erro
 	return set, nil
 }
 
-// runesReadRunSet reads a homogeneous set of runs (the anchored pair, split, partition): an element-typed argument
+// runesReadRunSet reads a homogeneous set of runs (the anchored pair, split, split_once): an element-typed argument
 // is a run of its encoding, but one call may not mix element-typed and text-typed arguments. A function raises
 // with onFunction, the member's own statement of what it takes.
 func runesReadRunSet(name string, args []Value, onFunction string) ([][]rune, error) {
+	if err := refuseArrayArgs(name, textArgKind, "s", args); err != nil {
+		return nil, err
+	}
 	runs := make([][]rune, 0, len(args))
 	sawElement, sawText := false, false
 	for _, a := range args {
@@ -1191,9 +1373,12 @@ func runesReadRunSet(name string, args []Value, onFunction string) ([][]rune, er
 }
 
 // runesTrimmed answers the receiver without its leading (start) and/or trailing (end) symbols that belong to the
-// set. The name is the member called, for the errors.
-func runesTrimmed(name string, v Value, args []Value, start, end bool) ([]rune, error) {
-	set, err := runesReadElementSet(name, args, "a set of elements (the anchored run form is remove_prefix/remove_suffix; no predicate reading)")
+// set. The name is the member called and test its test form, for the errors (refuseTextSetArgs).
+func runesTrimmed(name, test string, v Value, args []Value, start, end bool) ([]rune, error) {
+	if err := refuseTextSetArgs(name, test, symbolArgKind, "symbol", "'x'", args); err != nil {
+		return nil, err
+	}
+	set, err := runesReadElementSet(name, args, symbolArgKind)
 	if err != nil {
 		return nil, err
 	}
@@ -1222,7 +1407,7 @@ func runesTrimmed(name string, v Value, args []Value, start, end bool) ([]rune, 
 // the end) of the receiver, or -1 when none is. The empty run is anchored everywhere. The name is the member
 // called, for the errors.
 func runesAnchoredRun(name string, v Value, args []Value, suffix bool) (int, error) {
-	runs, err := runesReadRunSet(name, args, "an element or a run (no predicate reading — \"the first element satisfies f\" is index(f) == 0)")
+	runs, err := runesReadRunSet(name, args, "an element or a run (no predicate reading — \"the first element satisfies f\" is index_if(f) == 0)")
 	if err != nil {
 		return 0, err
 	}
@@ -1262,21 +1447,40 @@ func runesWithoutAnchored(name string, v Value, args []Value, suffix bool) ([]ru
 }
 
 // runesReplaced answers the receiver with every occurrence of the run old (args[0]) replaced by new (args[1]); each
-// argument is read on its own, an element being a run of one. The name is the member called, for the errors.
-func runesReplaced(name string, v Value, args []Value) ([]rune, error) {
-	if args[0].IsCallable() || args[1].IsCallable() {
-		return nil, errs.NewInvalidArgumentTypeError(name, "argument", "an element or a run (replace is never a predicate)", "function")
+// argument is read on its own, an element being a run of one. A function as old raises, naming the test form test;
+// new is read by runesReadReplacement. The name is the member called, for the errors.
+func runesReplaced(name, test string, v Value, args []Value) ([]rune, error) {
+	if args[0].IsCallable() {
+		return nil, seq.ErrFunctionAsValue(name, test, args[0].TypeName())
+	}
+	if err := refuseArrayArgs(name, textArgKind, "", args[:1]); err != nil {
+		return nil, err
 	}
 	old, _, err := runesEncodeMatchArg(name, args[0])
 	if err != nil {
 		return nil, err
 	}
-	repl, _, err := runesEncodeMatchArg(name, args[1])
+	repl, err := runesReadReplacement(name, args[1])
 	if err != nil {
 		return nil, err
 	}
 	elems := (*Runes)(v.Ptr).Elements
-	out := make([]rune, 0, len(elems))
+	hits := 0
+	if len(old) > 0 {
+		for i := 0; i+len(old) <= len(elems); {
+			if slices.Equal(elems[i:i+len(old)], old) {
+				hits++
+				i += len(old)
+			} else {
+				i++
+			}
+		}
+	}
+	size, err := seq.ReplaceTotal(name, len(elems)-hits*len(old), hits, len(repl))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]rune, 0, size)
 	for i := 0; i < len(elems); {
 		if len(old) > 0 && i+len(old) <= len(elems) && slices.Equal(elems[i:i+len(old)], old) {
 			out = append(out, repl...)
@@ -1287,6 +1491,16 @@ func runesReplaced(name string, v Value, args []Value) ([]rune, error) {
 		}
 	}
 	return out, nil
+}
+
+// runesReadReplacement reads the new of replace and replace_if: text content, an element being a run of one; an
+// array raises (one value), and so does anything that is not text content, a function included.
+func runesReadReplacement(name string, a Value) ([]rune, error) {
+	if a.Type == value.Array {
+		return nil, seq.ErrArrayArgument(name, textArgKind, "")
+	}
+	repl, _, err := runesEncodeMatchArg(name, a)
+	return repl, err
 }
 
 // runesPadded answers the receiver filled at the front (start) or the end up to n symbols; a width at or below the
@@ -1301,7 +1515,10 @@ func runesPadded(name string, v Value, args []Value, start bool) ([]rune, error)
 	}
 	fill := ' '
 	if len(args) == 2 {
-		set, err := runesReadElementSet(name, args[1:], "one fill element (a run fill hides a truncation rule; build the run and append it instead)")
+		if err := refuseArrayArgs(name, symbolArgKind, "", args[1:]); err != nil {
+			return nil, err
+		}
+		set, err := runesReadElementSet(name, args[1:], "one fill element (a run fill hides a truncation rule; build the run and concat it instead)")
 		if err != nil {
 			return nil, err
 		}
@@ -1322,14 +1539,48 @@ func runesPadded(name string, v Value, args []Value, start bool) ([]rune, error)
 	return slices.Concat(elems, pad), nil
 }
 
-// --------------------------------------------------------------------------- split(...seps) and partition(...seps): a
-// separator is a run (an element being a run of one), a homogeneous set of runs, a predicate on single symbols, or — no
-// argument — the blank set (text.IsBlankRune). Runs match leftmost-longest and never overlap; an empty run matches
-// nothing. ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// split(...seps) and split_once(sep, ...more): a separator is a run (an element being a run of one) or a homogeneous
+// set of runs; split's no-argument form is whitespace ∪ NUL (text.IsBlankRune). Runs match leftmost-longest and never
+// overlap; an empty run matches nothing. A function raises, naming the test form: split_if(pred) /
+// split_once_if(pred) split at every / the first symbol that passes.
+// ---------------------------------------------------------------------------
 
-// runesPiece is one piece of split/partition: new runes, independent of the receiver.
+// runesPiece is one piece of split/split_once: new runes, independent of the receiver.
 func runesPiece(elems []rune) Value {
 	return NewRunesValue(slices.Clone(elems), false)
+}
+
+// runesReadSeparators reads the separators of split / split_once: a function anywhere raises first, naming the test
+// form test; then a homogeneous set of runs (runesReadRunSet).
+func runesReadSeparators(name, test string, args []Value) ([][]rune, error) {
+	for _, a := range args {
+		if a.IsCallable() {
+			return nil, seq.ErrFunctionAsValue(name, test, a.TypeName())
+		}
+	}
+	return runesReadRunSet(name, args, textArgKind)
+}
+
+// runesFindSeparator answers where split_once cuts the symbols elems: the first position where a run of the set
+// matches and the length of the longest run there, or -1 on a miss. Shared by string's and runes' split_once.
+func runesFindSeparator(elems []rune, runs [][]rune) (int, int) {
+	for i := range elems {
+		if k := seq.RunLengthAt(elems, i, runs); k > 0 {
+			return i, k
+		}
+	}
+	return -1, 0
+}
+
+// runesSplitOnceAnswer is split_once's / split_once_if's answer over the symbols elems cut at [at, at+n): always
+// three parts — head, separator, tail, each new runes —, and on a miss (at < 0) the receiver whole, then undefined
+// twice.
+func runesSplitOnceAnswer(elems []rune, at, n int) Value {
+	if at < 0 {
+		return NewArrayValue([]Value{runesPiece(elems), Undefined, Undefined}, false)
+	}
+	return NewArrayValue([]Value{runesPiece(elems[:at]), runesPiece(elems[at : at+n]), runesPiece(elems[at+n:])}, false)
 }
 
 // ---------------------------------------------------------------------------
@@ -1338,14 +1589,23 @@ func runesPiece(elems []rune) Value {
 // ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
-// The add and edit members: chunk, slice_view, splice, insert, prepend, push, push_first (append is the Append
-// hook, runesTypeAppend; slice is the Slice hook's member spelling). The add side reads text content:
-// append/prepend/splice's inserts are runs (an element being a run of one), push/push_first/insert take exactly
-// one symbol per argument.
+// The add and edit members: chunk, slice_view, splice, insert, concat, concat_first, push, push_first (slice is
+// the Slice hook's member spelling). concat/concat_first take what + takes — text or a symbol, joined in argument
+// order; splice's inserts are text content (a run, or a symbol — an int code point included); push/push_first/
+// insert take exactly one symbol per argument. An array argument raises everywhere: the caller spreads it.
 // ---------------------------------------------------------------------------
 
-// runesAddItems reads the add side's operands (append, prepend, splice's inserts): every argument is text content,
-// concatenated in argument order — mixing elements and runs is fine here (x.append("ab", 'c') is x + "ab" + 'c').
+// runesConcatItems reads concat/concat_first's operands: each is what the + operator accepts (refuseTextConcatArgs),
+// joined in argument order — x.concat("ab", 'c') is x + "ab" + 'c'. push is the element verb a refusal names.
+func runesConcatItems(name, push string, args []Value) ([]rune, error) {
+	if err := refuseTextConcatArgs(name, push, args); err != nil {
+		return nil, err
+	}
+	return runesAddItems(name, args)
+}
+
+// runesAddItems reads text content in argument order (concat's operands once checked, splice's inserts): a run
+// joins its symbols, a symbol — a rune, a byte, an int code point — is one.
 func runesAddItems(name string, args []Value) ([]rune, error) {
 	items := make([]rune, 0, len(args))
 	for _, a := range args {
@@ -1359,9 +1619,13 @@ func runesAddItems(name string, args []Value) ([]rune, error) {
 }
 
 // runesPushItems reads push/push_first/insert's elements: each argument must be exactly one symbol — a text
-// argument raises even at length 1, which is the member's purpose (append/prepend take runs).
+// argument raises even at length 1, which is the member's purpose (concat/concat_first take text); an array
+// raises with the hint to spread it.
 func runesPushItems(name string, args []Value) ([]rune, error) {
-	return runesReadElementSet(name, args, "one element (a sequence argument never reads as an element here; append/prepend take runs)")
+	if err := refuseArrayArgs(name, symbolArgKind, "s", args); err != nil {
+		return nil, err
+	}
+	return runesReadElementSet(name, args, "one element (a sequence argument never reads as an element here; concat/concat_first take text)")
 }
 
 // runesDeduped answers the elements with each run of equal neighbors collapsed to one.
@@ -1392,7 +1656,10 @@ func runesUniqueElements(elems []rune) []rune {
 // receiver's representation and matched as a run (the member's own acceptance); a callable raises.
 func runesTypeContains(v Value, e Value) (bool, error) {
 	if e.IsCallable() {
-		return false, errs.NewInvalidValueError("(in) an operator operand is always a value — the predicate reading is contains(f)/any(f)")
+		return false, errs.NewInvalidValueError("(in) an operator operand is always a value — a test is contains_if(f) / any(f)")
+	}
+	if e.Type == value.Array {
+		return false, seq.ErrArrayArgument("in", textArgKind, "s.contains")
 	}
 	run, _, err := runesEncodeMatchArg("in", e)
 	if err != nil {

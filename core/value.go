@@ -233,7 +233,7 @@ func (v Value) IsVariadic() bool {
 // PURE by contract
 // Contains is the `in` operator: exactly the contains member's VALUE readings — element | run | family,
 // full member acceptance — raising on an unacceptable operand. A callable operand raises too: an operator
-// operand is always a value; the predicate reading is the member's (contains(f) ≡ any(f)).
+// operand is always a value; a test is the member's (contains_if(f) ≡ any(f)).
 func (v Value) Contains(e Value) (bool, error) {
 	return ValueTypes[v.Type].Contains(v, e)
 }
@@ -429,8 +429,8 @@ func (v Value) Len() int64 {
 	return ValueTypes[v.Type].Len(v)
 }
 
-// MUTATE-DEPENDENT by contract: mutate=true mutates the receiver in place (append_in_place()); mutate=false
-// returns an independent value with the items appended (append()).
+// MUTATE-DEPENDENT by contract: mutate=true mutates the receiver in place (concat_in_place()); mutate=false
+// returns an independent value with the items joined (concat()).
 func (v Value) Append(args []Value, mutate bool) (Value, error) {
 	return ValueTypes[v.Type].Append(v, args, mutate)
 }
@@ -463,7 +463,7 @@ func (v Value) SliceStep(s Value, e Value, step Value, soft SliceSoft) (Value, e
 // (`x = x.freeze_shallow()` / `x = freeze_shallow(x)`) to see any effect on their own variable, and a
 // pre-existing sibling binding into the same body is unaffected and stays independently mutable. Renamed from
 // freeze_in_place 2026-08-17 — that name wrongly implied the same "mutates without reassignment" behavior as
-// append_in_place/splice_in_place/delete_in_place, which this operation structurally cannot do (Immutable lives
+// concat_in_place/splice_in_place/delete_in_place, which this operation structurally cannot do (Immutable lives
 // on the header, not the body).
 func (v Value) ToImmutable() (Value, error) {
 	t := v

@@ -33,7 +33,7 @@ const MaxTagLen = 1024
 // Bytecode/core.Static/core.CompiledFunction (its FunctionProto and FuncInfo included), the gob or envelope
 // format. A behavior fix bumps nothing.
 const (
-	coreVersionMajor = 3
+	coreVersionMajor = 4
 	coreVersionMinor = 0
 )
 

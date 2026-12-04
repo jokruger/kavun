@@ -1,0 +1,52 @@
+package seq
+
+import (
+	"strings"
+	"testing"
+)
+
+// TestReplaceTotal pins the replace guard at the exact boundary: a result of MaxSequenceLen elements builds, one
+// more raises — whether the excess comes from the kept elements or from hits × replacement length — and a
+// product that would overflow int raises instead of wrapping.
+func TestReplaceTotal(t *testing.T) {
+	const max = MaxSequenceLen
+	for _, c := range []struct {
+		keep, hits, repl int
+		want             int
+	}{
+		{0, 1 << 16, 1<<16 - 1, max - 1<<16}, // just under
+		{max - 1, 1, 0, max - 1},             // just under, all kept
+		{0, 1 << 16, 1 << 16, max},           // exactly at, all replaced
+		{max, 0, 1 << 20, max},               // exactly at, all kept: zero hits ignore the replacement length
+		{1, 1, max - 1, max},                 // exactly at, kept + replaced
+		{max, 1 << 20, 0, max},               // a zero-length replacement adds nothing, however many hits
+		{0, 0, 0, 0},
+		{7, 0, 0, 7},
+		{3, 2, 5, 13},
+	} {
+		got, err := ReplaceTotal("replace", c.keep, c.hits, c.repl)
+		if err != nil || got != c.want {
+			t.Errorf("ReplaceTotal(%d, %d, %d) = %d, %v; want %d", c.keep, c.hits, c.repl, got, err, c.want)
+		}
+	}
+	for _, c := range []struct {
+		keep, hits, repl int
+		msg              string
+	}{
+		{1, 1 << 16, 1 << 16, "result would be 4294967297 elements, past the 4294967296 limit"}, // just over: kept
+		{max + 1, 0, 0, "result would be 4294967297 elements, past the 4294967296 limit"},       // just over: all kept
+		{0, 1<<16 + 1, 1 << 16, "result would be 65536 × 65537 elements"},                       // just over: product
+		{0, 1, max + 1, "result would be 4294967297 × 1 elements"},                              // just over: one hit
+		{0, 1 << 40, 1 << 40, "result would be 1099511627776 × 1099511627776 elements"},         // hits × len overflows int64
+		{0, 1 << 62, 4, "result would be 4 × 4611686018427387904 elements"},                     // wraps to 0 if multiplied
+	} {
+		got, err := ReplaceTotal("replace", c.keep, c.hits, c.repl)
+		if err == nil {
+			t.Errorf("ReplaceTotal(%d, %d, %d) = %d; want an error", c.keep, c.hits, c.repl, got)
+			continue
+		}
+		if !strings.HasPrefix(err.Error(), "invalid_value: (replace) ") || !strings.Contains(err.Error(), c.msg) {
+			t.Errorf("ReplaceTotal(%d, %d, %d): error %q; want invalid_value containing %q", c.keep, c.hits, c.repl, err, c.msg)
+		}
+	}
+}

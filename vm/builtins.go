@@ -136,7 +136,7 @@ var BuiltinFunctionNames []string
 // subject (`min(a, b, c)` selects among its ARGUMENTS; `arr.min()` aggregates over elements — one meaning, two
 // delivery mechanisms), or a receiver that cannot have members — `record` has no member surface at all, which is
 // why `len`, the copy/freeze family, `remove`/`remove_in_place`, `format`, `is_true` and `is_view` all keep free
-// spellings. A free form that would merely duplicate a member does not exist (there is no free `append`).
+// spellings. A free form that would merely duplicate a member does not exist (there is no free `push`).
 //
 // ## Type predicates
 //

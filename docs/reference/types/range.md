@@ -23,7 +23,7 @@ for it with `.array()` (or another conversion).
 That laziness fixes the member roster: **no member of `range` answers a new materialized sequence of its own
 elements.** Every transform that exists (`slice`, `reverse`, `sort`, `dedup`, `unique`) is a closed form on
 `start`/`stop`/`step` and answers another `range`; `chunk(n)` answers an array *of* ranges. Anything that could
-produce arbitrary elements (`map`, `keep`, `append`, …) is deliberately absent — spell it `.array().map(...)`.
+produce arbitrary elements (`map`, `keep`, `concat`, …) is deliberately absent — spell it `.array().map(...)`.
 
 The element answers (`first`, `last`, `min`, `max`) and the aggregations (`sum`, `avg`): all six carry the uniform
 optional trailing `[default]`: an empty range has no answer to give, so without a
@@ -59,8 +59,8 @@ negative step.
 ### Materializing members and the sequence limit
 
 A range is lazy, but some members need its elements one by one: `array()`, `join()`, `string()`/`runes()`/
-`bytes()`, `for_each`, `reduce`, `index`/`index_last`, and the set/predicate/blank readings of
-`contains`/`count`/`any`/`all`, as well as `chunk(n)`'s array of ranges. These hold to the same ceiling as
+`bytes()`, `for_each`, `reduce`, `index`/`index_last`, the set reading of `contains`/`count`,
+`contains_only`, and the test forms (`contains_if`, `count_if`, `index_if`, `any`, `all`, …), as well as `chunk(n)`'s array of ranges. These hold to the same ceiling as
 `repeat` (`4294967296` elements, see [vm.md](../../vm.md)) and raise `invalid_value` past it instead of
 allocating — `range(0, 1 << 62).array()` raises `(array) result would be 4611686018427387904 elements, past
 the 4294967296 limit`. The free constructors `array(r)`/`string(r)`/`runes(r)` decline such a range as a
@@ -107,7 +107,7 @@ fields with `rec.start` etc.
 ```go
 acc := []
 for x in range(10, 0, 3) {
-    acc = acc + x
+    acc = acc.push(x)
 }
 // acc == [10, 7, 4, 1]
 ```
@@ -181,10 +181,11 @@ Ordering (`<`, `<=`, …) is not defined between ranges and raises.
 ### The operators a range does not have
 
 `+`, `-` and `*` are **not defined** on a range and raise (`range + int`, `range - int`, `range * int`) — a
-range is a read-only formula, so there is nothing to append to, remove from, or repeat. Nor does a range
-spread into another sequence's operator: it is **one element**, like any other non-`array` value
-(`[9] + (1..4)` → `[9, range(1, 4)]`). Materialize it first when you want the elements — `[9] + (1..4).array()`
-→ `[9, 1, 2, 3]`. The members mirror this exactly: a range has `contains`, and no `append`/`remove`/`repeat`.
+range is a read-only formula, so there is nothing to add to, remove from, or repeat. Nor does a range join
+another sequence: it is **one element**, like any other non-`array` value (`[9].push(1..4)` →
+`[9, range(1, 4)]`; `[9] + (1..4)` raises). Materialize it first when you want the elements —
+`[9] + (1..4).array()` → `[9, 1, 2, 3]`. The members mirror this exactly: a range has `contains`, and no
+`concat`/`remove`/`repeat`.
 
 ### Membership: `x in r`
 
@@ -195,13 +196,13 @@ An `int` operand is a closed-form membership test — arithmetic on the componen
 4 in range(1, 10, 2)     // => false
 ```
 
-A sequence operand (`array` or `range`) asks for the *run* reading, which is deferred on `range` and raises
-saying so (`the run reading on a range is deferred until the vectorized integer sequence type exists; write
-.array() explicitly`). A callable operand raises too — an operator operand is always a value; the predicate
-reading is spelled `r.contains(f)` / `r.any(f)`:
+A `range` operand asks for the *piece* reading, which is deferred and raises saying so (`the piece reading on a
+range is deferred until the vectorized integer sequence type exists`). An `array`
+operand raises: one operand is one int, and several are spelled `r.contains(xs...)`. A callable operand raises
+too — an operator operand is always a value; a test is spelled `r.contains_if(f)` / `r.any(f)`:
 
 ```go
-[2, 3] in range(1, 10)                    // Error: not_implemented — deferred (not_implemented)
+[2, 3] in range(1, 10)                    // Error: invalid_argument_type — spread it: r.contains(xs...)
 (2..4) in range(1, 10)                    // Error: not_implemented — deferred
 func(x) { return x > 2 } in range(1, 10)  // Error: invalid_value — write r.any(fn)
 ```
@@ -209,13 +210,15 @@ func(x) { return x > 2 } in range(1, 10)  // Error: invalid_value — write r.an
 ### A range as the other side's operand
 
 On `array`'s side a `range` is **one element**, like every value that is not itself an `array` — a range is
-never spread implicitly. Materializing is spelled at the call site, and then it is an ordinary array:
+never spread implicitly, and it is not a sequence `+` or `concat` joins. Materializing is spelled at the call
+site, and then it is an ordinary array:
 
 ```go
-[9] + range(1, 4)                  // => [9, range(1, 4)] — one element
+[9].push(range(1, 4))              // => [9, range(1, 4)] — one element
+[9] + range(1, 4)                  // Error: invalid_binary_operator: array + range — not an array
 [9] + range(1, 4).array()          // => [9, 1, 2, 3] — spelled
-[1, 2, 3] - range(2, 4)            // => [1, 2, 3] — no element equals the range
-[1, 2, 3] - range(2, 4).array()    // => [1] — removes the run 2, 3
+[1, 2, 3].remove(range(2, 4))      // => [1, 2, 3] — no element equals the range
+[1, 2, 3].remove(range(2, 4).array()...)   // => [1] — spread: each int is one argument
 ```
 
 The reason is forward-looking: a range that quietly became an `array` would answer an `array` today and an
@@ -229,11 +232,12 @@ range(1, 4) + 5             // Error: invalid_binary_operator: range + int
 range(1, 4) + range(4, 7)   // Error: invalid_binary_operator: range + range
 ```
 
-`range + array` is the one exception, and it is the array's doing, not the range's: the range has no reading
-for an array, so it hands the operation over and the array prepends it as one element.
+Nor with an array on the right: the range hands the operation over, and the array answers no `+` with a left
+operand that is not an array.
 
 ```go
-range(1, 4) + [1]           // => [range(1, 4), 1]
+range(1, 4) + [1]           // Error: invalid_binary_operator: range + array
+[1].push_first(range(1, 4)) // => [range(1, 4), 1]
 ```
 
 On the text types (`string`/`runes`/`bytes`), a `range` argument or operand raises — they accept text content
@@ -241,19 +245,18 @@ only. Convert first: `bytes("ab") + range(1, 4).bytes()`.
 
 ## Argument dispatch
 
-Argument-taking search members (`contains`, `count`, `any`, `all`, `index`, `index_last`) share one reading
-menu: an **`int` element**, a **variadic set** of ints (match = "∈ the set"), a **predicate function** ([callbacks](#callbacks)), or
-**no argument** — the blank-set reading, which for `range` is the set `{0}` ("significant" = non-zero). All
-readings are closed forms. A sequence argument (`array` or `range`) would be the run reading, which is
-**deferred** on `range` and raises telling you to write `.array()` explicitly — except on `any`/`all`, where a
-run argument is refused **permanently** (there is no universal reading of "any equals this run"). Mixing a
-function with other arguments in one variadic call raises.
+The value-form search members (`contains`, `count`, `index`, `index_last`) share one reading menu: an **`int`
+element** or a **variadic set** of ints (match = "∈ the set"); the argument is required. A `range` argument
+would be the piece reading, which is **deferred** and raises saying so — except
+on `contains_only`, where a range argument is refused **permanently**. An `array` argument raises: a member never
+unpacks a collection, the caller spreads it (`r.contains(xs...)`). A function is a test, not a value: it raises,
+and the test forms (`contains_if`, `contains_only_if`, `count_if`, `index_if`, `index_last_if`, and the
+quantifiers `any`, `all`, `none`) take exactly one.
 
 ## Callbacks
 
-A member that takes a function — the predicate reading of the search members, `for_each`, `reduce` — calls it in the
-**fewest form it accepts**, read from the callable's arity and whether it is variadic, never from what kind of
-callable it is:
+A member that takes a function — the test forms, `for_each`, `reduce` — calls it in the **fewest form it
+accepts**, read from the callable's arity and whether it is variadic, never from what kind of callable it is:
 
 - a per-element callback gets the element when it accepts one argument, else `(index, element)`; anything else
 raises;
@@ -265,8 +268,8 @@ other (`min` and `"abc".contains` accept one argument). A lambda is the one way 
 choose the form, reorder, fix or drop arguments:
 
 ```go
-range(0, 6).count(func(i, x) { return i % 2 == 0 })     // => 3 — accepts two, not one
-range(0, 10).index(func(x, ...rest) { return x > 6 })   // => 7 — accepts one: the element
+range(0, 6).count_if(func(i, x) { return i % 2 == 0 })     // => 3 — accepts two, not one
+range(0, 10).index_if(func(x, ...rest) { return x > 6 })   // => 7 — accepts one: the element
 range(1, 5).reduce(0, max)                              // => 4
 ```
 
@@ -284,35 +287,45 @@ rest                            // => [1, 2, 3]
 
 ## Members
 
-- [`all(...x) -> bool`](#all)
-- [`any(...x) -> bool`](#any)
+- [`all(pred) -> bool`](#all)
+- [`any(pred) -> bool`](#any)
 - [`array([default]) -> array`](#array)
 - [`avg([default]) -> int`](#avg)
 - [`bytes([default]) -> bytes`](#bytes)
 - [`chunk(n) -> array`](#chunk)
 - [`components() -> record`](#components)
-- [`contains(...x) -> bool`](#contains)
+- [`contains(x, ...more) -> bool`](#contains)
+- [`contains_if(pred) -> bool`](#contains_if)
+- [`contains_only(x, ...more) -> bool`](#contains_only)
+- [`contains_only_if(pred) -> bool`](#contains_only_if)
 - [`copy() -> range`](#copy)
-- [`count(...x) -> int`](#count)
+- [`count(x, ...more) -> int`](#count)
+- [`count_if(pred) -> int`](#count_if)
 - [`dedup() -> range`](#dedup)
 - [`first([default]) -> int`](#first)
+- [`first_if(pred[, default]) -> int`](#first_if)
 - [`for_each(fn) -> range`](#for_each)
 - [`format([spec]) -> string`](#format)
 - [`freeze() -> range`](#freeze)
 - [`get(key[, default]) -> value`](#get)
-- [`index([x[, default]]) -> int`](#index)
-- [`index_last([x[, default]]) -> int`](#index_last)
+- [`index(x[, default]) -> int`](#index)
+- [`index_if(pred[, default]) -> int`](#index_if)
+- [`index_last(x[, default]) -> int`](#index_last)
+- [`index_last_if(pred[, default]) -> int`](#index_last_if)
 - [`is_empty() -> bool`](#is_empty)
 - [`is_true() -> bool`](#is_true)
 - [`join([sep]) -> string | bytes | runes`](#join)
 - [`last([default]) -> int`](#last)
+- [`last_if(pred[, default]) -> int`](#last_if)
 - [`len() -> int`](#len)
 - [`max([default]) -> int`](#max)
 - [`min([default]) -> int`](#min)
+- [`none(pred) -> bool`](#none)
 - [`pick(keys[, default]) -> array`](#pick)
 - [`range([default]) -> range`](#range)
 - [`reduce(init, fn) -> value`](#reduce)
 - [`reverse() -> range`](#reverse)
+- [`rsort() -> range`](#rsort)
 - [`runes([default]) -> runes`](#runes)
 - [`slice([start[, end]]) -> range`](#slice)
 - [`sort() -> range`](#sort)
@@ -321,30 +334,25 @@ rest                            // => [1, 2, 3]
 - [`unique() -> range`](#unique)
 
 <a id="all"></a>
-### `all(...x) -> bool`
+### `all(pred) -> bool`
 
-Report whether every element matches a value, a set or a predicate; with no argument, whether every element is significant; see [`any`](#any).
-
-A function argument gets the element, or `(index, element)` when it does not accept one argument
-([callbacks](#callbacks)).
+Report whether every element passes the test; `true` on an empty range; see [`any`](#any).
 
 <a id="any"></a>
-### `any(...x) -> bool`
+### `any(pred) -> bool`
 
-Report whether some element matches a value, a set or a predicate; with no argument, whether any element is significant.
+Report whether some element passes the test; `false` on an empty range.
 
-A function argument gets the element, or `(index, element)` when it does not accept one argument
-([callbacks](#callbacks)).
-
-Value, set, predicate, or blank readings; a sequence argument raises **permanently** (not the deferred wording —
-"any equals this run" has no universal meaning).
+The test gets the element, or `(index, element)` when it does not accept one argument
+([callbacks](#callbacks)). `any`, [`all`](#all) and [`none`](#none) take exactly one test; the value
+questions are [`contains`](#contains) and [`contains_only`](#contains_only).
 
 ```go
-range(1, 10).any(func(x) { return x > 8 })   // => true
-range(1, 10).all(func(x) { return x > 0 })   // => true
-range(1, 4).all()                            // => true — every element non-zero
-range(0, 3).all()                            // => false — contains 0
-range(1, 10).all(2..4)                       // Error: invalid_argument_type — no run reading on all/any
+range(1, 10).any(func(x) { return x > 8 })    // => true
+range(1, 10).all(func(x) { return x > 0 })    // => true
+range(1, 10).none(func(x) { return x > 9 })   // => true
+range(0, 3).all(is_true)                      // => false — contains 0
+range(1, 10).all(2)                           // Error: invalid_argument_type — the value form is contains_only
 ```
 
 <a id="array"></a>
@@ -396,23 +404,57 @@ format(range(1, 10, 2).components())   // => "{\"start\": 1, \"step\": 2, \"stop
 ```
 
 <a id="contains"></a>
-### `contains(...x) -> bool`
+### `contains(x, ...more) -> bool`
 
-Report whether an element, a member of a set or a predicate match occurs; with no argument, whether any element is non-zero.
+Report whether an element or a member of a set occurs.
 
-A function argument gets the element, or `(index, element)` when it does not accept one argument
-([callbacks](#callbacks)).
+The argument is required. A function is a test, not a value: it raises, and [`contains_if`](#contains_if) ≡
+[`any`](#any) takes it.
 
 ```go
 range(1, 10, 2).contains(5)      // => true
 range(1, 10, 2).contains(4)      // => false — not on the progression
 range(1, 10, 2).contains(4, 5)   // => true — set reading: any of them
-range(1, 10, 2).contains(func(x) { return x % 2 == 0 })   // => false — no even element
-range(0, 3).contains()           // => true — blank reading: some element is non-zero
-range(1, 10).contains([2, 3])    // Error: not_implemented — run reading deferred; write .array()
+range(0, 3).contains()           // Error: wrong_num_arguments
+range(1, 10).contains([2, 3])    // Error: invalid_argument_type — spread it: range(1, 10).contains(xs...)
+xs := [2, 3]
+range(1, 10).contains(xs...)      // => true
+range(1, 10).contains(2..4)       // Error: not_implemented — the piece reading is deferred
+range(0, 0).contains(func(x) { return x > 0 })   // Error: invalid_argument_type — the test form is contains_if
 ```
 
-`contains(fn)` ≡ `any(fn)` and `contains()` ≡ `any()`.
+<a id="contains_if"></a>
+### `contains_if(pred) -> bool`
+
+Report whether some element passes the test; the same operation as [`any`](#any).
+
+```go
+range(1, 10, 2).contains_if(func(x) { return x % 2 == 0 })   // => false — no even element
+```
+
+<a id="contains_only"></a>
+### `contains_only(x, ...more) -> bool`
+
+Report whether every element is one of the arguments; `true` on an empty range.
+
+Every argument is one `int` element; there is no run reading (an `array` or `range` argument raises). A function
+raises: [`contains_only_if`](#contains_only_if) ≡ [`all`](#all) takes it.
+
+```go
+range(1, 3).contains_only(1, 2)     // => true
+range(1, 4).contains_only(1, 2)     // => false
+range(0, 0).contains_only(7)        // => true
+range(1, 3).contains_only(1..3)     // Error: invalid_argument_type — no run reading
+```
+
+<a id="contains_only_if"></a>
+### `contains_only_if(pred) -> bool`
+
+Report whether every element passes the test; the same operation as [`all`](#all).
+
+```go
+range(1, 4).contains_only_if(func(x) { return x > 0 })   // => true
+```
 
 <a id="copy"></a>
 ### `copy() -> range`
@@ -429,20 +471,30 @@ is_immutable(r)      // => true
 ```
 
 <a id="count"></a>
-### `count(...x) -> int`
+### `count(x, ...more) -> int`
 
-Count the elements that match an element, a set or a predicate; with no argument, the non-zero elements.
+Count the elements that match an element or a set.
 
-A function argument gets the element, or `(index, element)` when it does not accept one argument
-([callbacks](#callbacks)).
-
-How many elements match. Same readings as `contains`.
+Same readings as `contains`; the argument is required — the length is [`len`](#len). A function raises: the
+test form is [`count_if`](#count_if).
 
 ```go
 range(1, 10).count(3)                            // => 1
 range(1, 10).count(1, 3)                         // => 2 — the set reading
-range(1, 10).count(func(x) { return x > 6 })     // => 3
-range(0, 5).count()                              // => 4 — non-zero elements (1, 2, 3, 4)
+range(0, 5).count_if(func(x) { return x != 0 })  // => 4 — the test form
+range(0, 5).count()                              // Error: wrong_num_arguments
+```
+
+<a id="count_if"></a>
+### `count_if(pred) -> int`
+
+Count the elements that pass the test.
+
+The test gets the element, or `(index, element)` when it does not accept one argument
+([callbacks](#callbacks)).
+
+```go
+range(1, 10).count_if(func(x) { return x > 6 })     // => 3
 ```
 
 <a id="dedup"></a>
@@ -470,6 +522,23 @@ range(10, 0, 3).min()    // => 1
 range(10, 0, 3).max()    // => 10
 range().first()          // Error: invalid_value: (first) empty sequence
 range().first(99)        // => 99
+```
+
+<a id="first_if"></a>
+### `first_if(pred[, default]) -> int`
+
+Answer the first element that passes the test; a miss raises unless a default is given.
+
+The test gets the element, or `(index, element)` when it does not accept one argument
+([callbacks](#callbacks)); the answer is the element either way. A miss — nothing passes, or the range is empty —
+raises `invalid_value`, as [`first`](#first) does on an empty range, unless the trailing `default` is given.
+
+```go
+range(1, 10).first_if(func(x) { return x % 4 == 0 })   // => 4
+range(1, 10).last_if(func(x) { return x % 4 == 0 })    // => 8
+range(10, 0, 3).first_if(func(i, x) { return i == 1 })    // => 7
+range(1, 4).first_if(func(x) { return x > 9 }, -1)    // => -1
+range(1, 4).first_if(func(x) { return x > 9 })        // Error: invalid_value
 ```
 
 <a id="for_each"></a>
@@ -523,30 +592,45 @@ r.get(99)              // Error: index_out_of_bounds
 ```
 
 <a id="index"></a>
-### `index([x[, default]]) -> int`
+### `index(x[, default]) -> int`
 
-Answer the first position of a match of an element, a set or a predicate, or `undefined` (the `default` when given) on a miss.
+Answer the first position of a match of an element, or `undefined` (the `default` when given) on a miss.
 
-A function argument gets the element, or `(index, element)` when it does not accept one argument
-([callbacks](#callbacks)).
-
-Position of the first/last match; the only locators. A miss answers `undefined`, or the trailing `default`
-when given — never `-1`. Readings: element, variadic set, predicate, blank (first/last non-zero element).
-A sequence argument raises as deferred.
+Position of the first/last match. A miss answers `undefined`, or the trailing `default` when given — never
+`-1`. The value to locate is required: an `int` element. A sequence argument raises as deferred. A function
+raises: the test forms are [`index_if`](#index_if) and [`index_last_if`](#index_last_if).
 
 ```go
 range(1, 4).index(2)                             // => 1
 range(1, 4).index(9)                             // => undefined
 range(1, 4).index(9, -1)                         // => -1 — only because you asked for it
-range(1, 4).index(func(x) { return x > 1 })      // => 1
-range(1, 4).index_last(func(x) { return x > 1 }) // => 2
-range(0, 3).index()                              // => 1 — first non-zero element
+range(0, 3).index_if(func(x) { return x != 0 })  // => 1 — the test form
+range(0, 3).index()                              // Error: wrong_num_arguments
+```
+
+<a id="index_if"></a>
+### `index_if(pred[, default]) -> int`
+
+Answer the first position of an element that passes the test, or `undefined` (the `default` when given) on a miss.
+
+The test gets the element, or `(index, element)` when it does not accept one argument
+([callbacks](#callbacks)).
+
+```go
+range(1, 4).index_if(func(x) { return x > 1 })       // => 1
+range(1, 4).index_last_if(func(x) { return x > 1 })  // => 2
+range(1, 4).index_if(func(x) { return x > 9 }, -1)   // => -1
 ```
 
 <a id="index_last"></a>
-### `index_last([x[, default]]) -> int`
+### `index_last(x[, default]) -> int`
 
 Answer the last position of a match, or `undefined` (the `default` when given) on a miss; see [`index`](#index).
+
+<a id="index_last_if"></a>
+### `index_last_if(pred[, default]) -> int`
+
+Answer the last position of an element that passes the test, or `undefined` (the `default` when given) on a miss; see [`index_if`](#index_if).
 
 <a id="is_empty"></a>
 ### `is_empty() -> bool`
@@ -582,6 +666,11 @@ range(1, 4).join('-')    // => u"1-2-3" — a rune separator answers runes
 
 Answer the last element; an empty range raises unless a default is given; see [`first`](#first).
 
+<a id="last_if"></a>
+### `last_if(pred[, default]) -> int`
+
+Answer the last element that passes the test; a miss raises unless a default is given; see [`first_if`](#first_if).
+
 <a id="len"></a>
 ### `len() -> int`
 
@@ -604,6 +693,11 @@ Answer the largest element; an empty range raises unless a default is given; see
 ### `min([default]) -> int`
 
 Answer the smallest element; an empty range raises unless a default is given; see [`first`](#first).
+
+<a id="none"></a>
+### `none(pred) -> bool`
+
+Report whether no element passes the test; `true` on an empty range; see [`any`](#any).
 
 <a id="pick"></a>
 ### `pick(keys[, default]) -> array`
@@ -661,6 +755,19 @@ The result's exclusive stop sits one past the receiver's first element, so a ran
 bound (`-9223372036854775808` ascending, `9223372036854775807` descending) has no reverse that can be encoded:
 it raises `invalid_value`. `sort()` of a descending range is its `reverse()` and raises alike.
 
+<a id="rsort"></a>
+### `rsort() -> range`
+
+Answer the elements in descending order, as a range.
+
+Descending order: the identity on a descending range, `reverse()` on an ascending one (and raises alike, for a
+range that starts at an int64 bound).
+
+```go
+range(1, 4).rsort()              // => range(3, 0)
+range(10, 0, 3).rsort()          // => range(10, 0, 3)
+```
+
 <a id="runes"></a>
 ### `runes([default]) -> runes`
 
@@ -686,7 +793,8 @@ range(1, 10).slice(2, 100)            // Error: index_out_of_bounds
 
 Answer the elements in ascending order, as a range.
 
-Ascending order: the identity on an ascending range, `reverse()` on a descending one.
+Ascending order: the identity on an ascending range, `reverse()` on a descending one. Stable, as every sort is —
+trivially: a range never repeats an element. Descending is [`rsort`](#rsort).
 
 ```go
 range(1, 4).sort()               // => range(1, 4)

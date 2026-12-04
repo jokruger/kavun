@@ -227,7 +227,7 @@ a := [1, 2]
 a[0] = 9                    // fine — [9, 2]
 for i in range(0, 3) {
   b := [1, 2]               // a new array each iteration, never the previous one
-  b.append_in_place(i)
+  b.push_in_place(i)
 }
 ```
 
@@ -581,7 +581,7 @@ From lowest to highest:
 | 4     | `+` `-` `\|` `^`                          |
 | 5     | `*` `/` `%` `<<` `>>` `&` `&^`            |
 
-Unary operators: `-`, `+`, `!`, `^` (bitwise complement). Ternary `?:` binds looser than all binary operators. The
+Unary operators: `-`, `+` (answers its operand unchanged, on every type), `!`, `^` (bitwise complement). Ternary `?:` binds looser than all binary operators. The
 range literal `..` binds looser than arithmetic but tighter than comparison, so `1..n+1` means `1..(n+1)` and
 `1..n < 5` means `(1..n) < 5` (a runtime error, since a range isn't comparable with `<` — wrap the range in `.array()`
 or similar first if you need that).
@@ -614,17 +614,27 @@ b'a' + "bc"              // "abc" -- a scalar on the left takes the sequence's t
 1 + "x"                  // runtime error
 ```
 
-`-` removes every occurrence of the run and accepts exactly what `+` accepts. Arrays share the same shape:
-`+` takes append's reading (only an `array` operand spreads — every other value, `range` and the text types
-included, is one element), `-` takes remove's. An `array` on the **right** of `+` means `prepend`: a left
-operand with no reading of its own hands the operation over, so `3 + [1, 2]` is `[3, 1, 2]`. Only `+` has
-that mirror, because only the add side has a front member. `*` is `repeat`'s operator form on the four
+`+` on a sequence is concatenation, exactly the `concat` member: text + text or a symbol, and `array + array`
+only — `[1, 2] + [3]` is `[1, 2, 3]`, while `[1, 2] + 3` raises (one element is added with `push`), and so does an
+array on the right of anything that is not an array (`3 + [1, 2]`). `-` (and `-=`) is not defined on `array`,
+`string`, `runes`, `bytes` or `dict` — what it would remove has no one reading — and raises with a message naming
+`remove`; it stays on numbers, `date` and `time`. `in` is the `contains` member: `y in x` tests whether `y` is one
+element of `x` (a key of a dict, a symbol or a piece of a text), whatever `y`'s type. `*` is `repeat`'s operator form on the four
 buildable sequences (`array`/`string`/`runes`/`bytes`) — `x * n` is `x.repeat(n)`, the right operand being a
 **count**, not an element, read exactly as `repeat` reads it (`"ab" * "2"` is `"abab"`, `"ab" * 2.5` raises
 `invalid_value`; a type that is no count, or text that does not read as an int, raises `invalid_binary_operator`); there is no reflected `n * x`, and element-wise arithmetic is reserved for a future dotted family
 (`.+ .- .* ./`).
-`undefined` propagates through every operator; an `error` operand raises. Use `.string()`, an f-string
-(`f"value: {42}"`), or `print()`/`format()` to convert explicitly. See
+An `undefined` operand answers only questions about itself: `==` and `!=`, and truthiness (`!`, `?:`, `&&`, `||`,
+`if`) answer as they do for any value; `undefined in xs` answers on an array (an element like any other), while
+text, a dict and a range refuse `undefined` as any argument of the wrong type (`invalid_argument_type`). Every
+other operator that needs the value raises — `invalid_binary_operator` with `undefined` on either side (`undefined + 1`,
+`"a" + u`, `u < 18`), `invalid_unary_operator` for `-u` and `^u` — and so do the compound assignments and `++` /
+`--` built on them. A member built on an operator follows it, and on a one-element receiver, where it runs no
+operator, answers that element: `[undefined].sum()` is `undefined`, `[undefined, 1].min()` and `[undefined].avg()`
+raise. Test for absence first (`x != undefined && x < 3`) or replace it with a default
+(`d.get("k", 0)`, `x ?= 0`, `x.int(0)`); an f-string formats `undefined` as `undefined`. An `error` operand raises
+too. Use `.string()`, an f-string (`f"value: {42}"`), or `format()` (the builtin, or the member `x.format()`) to convert
+explicitly. See
 [Type Reference](types.md) for the full cross-type operator map and
 [Extending types: operators](extending_types.md) for the dispatch mechanism behind it.
 

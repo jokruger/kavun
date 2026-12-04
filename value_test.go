@@ -810,33 +810,41 @@ func TestObject_String(t *testing.T) {
 	require.Equal(t, "range(0, 10, 2)", o.String())
 }
 
-// undefined propagates through every type it touches for every operator except ==/!= — see
-// docs/types.md's "undefined" section. This used to assert the opposite (a vm error) for each of
-// these; that was the old, since-rejected behavior.
-func TestObject_BinaryOp(t *testing.T) {
-	testBinaryOp(t, core.RuneValue(0), tokens.Add, core.Undefined, core.Undefined)
-	testBinaryOp(t, core.False, tokens.Add, core.Undefined, core.Undefined)
-	testBinaryOp(t, core.NewRecordValue(nil, false), tokens.Add, core.Undefined, core.Undefined)
-	testBinaryOp(t, core.Undefined, tokens.Add, core.Undefined, core.Undefined)
-	testBinaryOp(t, core.NewErrorValue(core.Undefined, core.KindUser, errs.CategoryUser, false), tokens.Add, core.Undefined, core.Undefined)
+// testBinaryOpErr asserts that lhs op rhs raises the kind given.
+func testBinaryOpErr(t *testing.T, lhs core.Value, op token.Token, rhs core.Value, kind string) {
+	t.Helper()
+	_, err := lhs.BinaryOp(op, rhs)
+	require.Error(t, err)
+	var e *errs.Error
+	require.True(t, errors.As(err, &e))
+	require.Equal(t, kind, e.Kind)
 }
 
-// undefined's BinaryOp hook always matches and never declines — every operator except ==/!=
-// (which go through the separate Equal() hook, not BinaryOp) propagates undefined regardless of
-// the other operand's type or which side undefined is on.
+// an undefined operand raises through every type it touches for every operator except ==/!= — see
+// the undefined type page and the operator matrix (TestMatrix_Universal) for every cell.
+func TestObject_BinaryOp(t *testing.T) {
+	testBinaryOpErr(t, core.RuneValue(0), tokens.Add, core.Undefined, errs.KindInvalidBinaryOperator)
+	testBinaryOpErr(t, core.False, tokens.Add, core.Undefined, errs.KindInvalidBinaryOperator)
+	testBinaryOpErr(t, core.NewRecordValue(nil, false), tokens.Add, core.Undefined, errs.KindInvalidBinaryOperator)
+	testBinaryOpErr(t, core.Undefined, tokens.Add, core.Undefined, errs.KindInvalidBinaryOperator)
+	testBinaryOpErr(t, core.NewErrorValue(core.Undefined, core.KindUser, errs.CategoryUser, false), tokens.Add, core.Undefined, errs.KindInvalidBinaryOperator)
+}
+
+// undefined's BinaryOp hook always matches and always refuses — every operator except ==/!=
+// (which go through the separate Equal() hook, not BinaryOp) raises regardless of the other
+// operand's type or which side undefined is on.
 func TestUndefined_BinaryOp(t *testing.T) {
-	testBinaryOp(t, core.Undefined, tokens.Add, core.IntValue(1), core.Undefined)
-	testBinaryOp(t, core.IntValue(1), tokens.Add, core.Undefined, core.Undefined)
-	testBinaryOp(t, core.Undefined, tokens.Sub, core.FloatValue(1.5), core.Undefined)
-	testBinaryOp(t, core.Undefined, tokens.Less, core.IntValue(1), core.Undefined)
-	testBinaryOp(t, core.IntValue(1), tokens.Less, core.Undefined, core.Undefined)
-	testBinaryOp(t, core.Undefined, tokens.And, core.IntValue(1), core.Undefined)
-	testBinaryOp(t, core.Undefined, tokens.Add, core.NewErrorValue(core.Undefined, core.KindUser, errs.CategoryUser, false), core.Undefined)
+	testBinaryOpErr(t, core.Undefined, tokens.Add, core.IntValue(1), errs.KindInvalidBinaryOperator)
+	testBinaryOpErr(t, core.IntValue(1), tokens.Add, core.Undefined, errs.KindInvalidBinaryOperator)
+	testBinaryOpErr(t, core.Undefined, tokens.Sub, core.FloatValue(1.5), errs.KindInvalidBinaryOperator)
+	testBinaryOpErr(t, core.Undefined, tokens.Less, core.IntValue(1), errs.KindInvalidBinaryOperator)
+	testBinaryOpErr(t, core.IntValue(1), tokens.Less, core.Undefined, errs.KindInvalidBinaryOperator)
+	testBinaryOpErr(t, core.Undefined, tokens.And, core.IntValue(1), errs.KindInvalidBinaryOperator)
+	testBinaryOpErr(t, core.Undefined, tokens.Add, core.NewErrorValue(core.Undefined, core.KindUser, errs.CategoryUser, false), errs.KindInvalidBinaryOperator)
 }
 
 // error has no rule-1/rule-2 pairing with anything for arithmetic/bitwise/ordering — always a vm
-// error, except it must decline to undefined first (undefined always wins), per the implementor
-// contract in docs/extending_types.md.
+// error, an undefined other operand included, per the implementor contract in docs/extending_types.md.
 func TestError_BinaryOp(t *testing.T) {
 	e := core.NewErrorValue(core.Undefined, core.KindUser, errs.CategoryUser, false)
 
@@ -849,8 +857,8 @@ func TestError_BinaryOp(t *testing.T) {
 	_, err = e.BinaryOp(tokens.Add, core.NewErrorValue(core.IntValue(2), core.KindUser, errs.CategoryUser, false))
 	require.Error(t, err)
 
-	testBinaryOp(t, e, tokens.Add, core.Undefined, core.Undefined)
-	testBinaryOp(t, core.Undefined, tokens.Add, e, core.Undefined)
+	testBinaryOpErr(t, e, tokens.Add, core.Undefined, errs.KindInvalidBinaryOperator)
+	testBinaryOpErr(t, core.Undefined, tokens.Add, e, errs.KindInvalidBinaryOperator)
 }
 
 func TestArray_BinaryOp(t *testing.T) {

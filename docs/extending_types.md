@@ -108,19 +108,18 @@ the other to answer for it — the deliberate mirror described under "Mirrored o
 answer everything on their own non-reflected side (`bool`, `record`).
 Real reflected-branch logic is only needed by types that another operand's decline can land in: the
 text sequence types answer for a scalar-on-the-left (`b'a' + "bc"`, `'a' + u"bc"` — the scalar takes
-the sequence's type), `array` answers `+` for anything-on-the-left by prepending it as one element
-(`3 + [1, 2]` → `[3, 1, 2]`; it declines every other operator, because only the add side has a front
-member to mirror), and `dict` answers for `record + dict`. In the text family the RECEIVER —
+the sequence's type), and `dict` answers for `record + dict`. `array`'s reflected branch is a bare refusal:
+`+` joins two arrays, and an array on the left answers that itself, so `3 + [1, 2]` raises
+`invalid_binary_operator`. In the text family the RECEIVER —
 the left operand — decides the result type, so each sequence type handles every text operand in
 its own NON-reflected branch (`"ab" + u"cd"` is string's cell and answers a string); a sequence
 type's reflected branch therefore only ever sees scalars and comparisons. Trace who might delegate
 into a given type before assuming its reflected branch needs real logic; `record`'s is a bare
 decline because `dict` always answers itself and never delegates into `record`.
 
-A reflected branch that does real work must still honour the universal contracts: `array`'s re-raises
-for an `error` on the left rather than prepending it as an element, because an `error` propagates
-through every operator. (`undefined` never reaches a reflected branch — it answers `undefined`
-without handing over.)
+A reflected branch that does real work must still honour the universal contracts: an `error` on the
+left raises through every operator, never becomes an operand of the type's own reading. (`undefined` never
+reaches a reflected branch — its own hook refuses the pair without handing over.)
 
 ### A hook must never panic
 
@@ -291,15 +290,20 @@ rule-1 (or rule-2) match must never be a wildcard that silently includes `undefi
 For the common case — your rule 1 logic is an enumerated list of specific `other.Type` values
 (e.g. `time` matching `int`/`time`, `byte` matching `int`/`byte`) — this is automatic and requires
 no extra code: `undefined` simply isn't in your list, so your non-reflected branch naturally
-delegates to it via rule 3, and `undefined`'s own hook always matches and propagates
-unconditionally (`x op undefined → undefined`, for any `op` other than `==`/`!=`, regardless of
-which side triggered the call):
+delegates to it via rule 3, and `undefined`'s own hook always matches and **raises**
+`invalid_binary_operator` (`x op undefined` and `undefined op x`, for any `op` other than `==`/`!=`,
+regardless of which side triggered the call). `undefined` answers questions about itself — equality,
+membership as the element looked for, truthiness — and an operator that needs its value has none to
+use, so it refuses, with one message for every pair that names the way out:
 
 ```go
-// core/undefined.go — ignores op, v, other, and reflected entirely. This is what makes it win for
-// free whenever another type's BinaryOp doesn't recognize a pairing and delegates directly here.
-func undefinedTypeBinaryOp(Value, Value, token.Token, bool) (Value, error) {
-	return Undefined, nil
+// core/undefined.go — never inspects the other operand's type: every pair is refused the same way
+// (the left and right operands as written; an error operand outranks undefined's guidance).
+func undefinedTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Value, error) {
+	if reflected {
+		return Undefined, undefinedOperandRefusal(op, other, v)
+	}
+	return Undefined, undefinedOperandRefusal(op, v, other)
 }
 ```
 
@@ -313,8 +317,8 @@ delegate, never to compute a value of its own:
 ```go
 // error has no rule-1/rule-2 pairing with anything, in either direction — every non-reflected case
 // delegates unconditionally, so that undefined's own BinaryOp, which never itself declines, gets a
-// chance to claim it (the "error declines to undefined" contract). The reflected branch is
-// terminal like every other hook's.
+// chance to claim it (the "error declines to undefined" contract: the pair is refused once, by
+// undefined's hook, as an error operand's pair). The reflected branch is terminal like every other hook's.
 func errorTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Value, error) {
 	if reflected {
 		return Undefined, errs.NewInvalidBinaryOperatorError(op.String(), other.TypeName(), v.TypeName())
@@ -329,8 +333,8 @@ doesn't override `BinaryOp` at all — follows the identical shape for the ident
 If you ever *do* write a hook whose non-reflected branch wants a genuine broad "anything else"
 behavior (a real computed value, not a decline-or-delegate), you must explicitly check
 `other.Type == value.Undefined` and delegate before applying that behavior, so `undefined`'s
-contamination guarantee ("unknown poisons every operation it touches") still holds no matter what
-other types exist in the runtime.
+guarantee (an operator that needs its value raises, with the same message for every pair) still holds
+no matter what other types exist in the runtime.
 
 **No other cross-type obligation exists.** A type is otherwise completely free to recognize exactly
 the `other` types it chooses to via rule 1/2, and delegate (or, per the narrow exception above,
@@ -399,7 +403,8 @@ the same rule: same-type values compare by raw `Value` identity, everything else
 nothing but itself, `final` or not. "We don't know" is not a value another type is allowed to claim
 equality with, however null-like it is — letting it be claimed would make `undefined == false`
 silently succeed. Note this is `Equal` only: `undefined`'s `BinaryOp`
-absorbs everything, which is the opposite behavior for the opposite reason.
+claims every pair and refuses it — equality is a question about `undefined` itself, an arithmetic or
+order operator needs a value it does not have.
 
 This is also the one place where [Type Reference](types.md)'s "equality is always commutative"
 guarantee is conditional: an embedder type whose own `Equal` claims equality with `undefined` gets
@@ -476,14 +481,14 @@ never gets the fair shot rule 3 is supposed to guarantee it.
   `record` never needs a reflected branch of its own beyond a bare decline, because `dict` never
   delegates into `record`. See `core/dict.go`, `core/record.go`.
 - **The `undefined` contract in practice:** `core/undefined.go`'s `BinaryOp`/`UnaryOp` always match
-  and unconditionally return `(Undefined, nil)` regardless of `op`/`v`/`other`/`reflected` — it
-  never needs to inspect the other operand, which is what makes it "just work" whichever type
-  delegates into it.
+  and unconditionally raise (`invalid_binary_operator` / `invalid_unary_operator`) regardless of
+  `op`/`v`/`other`/`reflected` — they never need to inspect the other operand's type, which is what
+  makes the refusal "just work" whichever type delegates into it.
 - **The catch-all contract in practice:** `core/error.go`'s `BinaryOp` needs **zero** special-casing
   for "decline to `undefined`," because its non-reflected branch *always* delegates unconditionally
   — since `undefined` never itself declines, delegating into it whenever `other.Type ==
-  value.Undefined` satisfies "error yields to undefined" automatically, with no extra branch
-  required.
+  value.Undefined` lets undefined's hook refuse the pair once (reporting it as an error operand's
+  pair), with no extra branch required.
 
 ## Extensibility for embedder types
 

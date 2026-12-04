@@ -720,7 +720,7 @@ func TestComputeMaxStack_Compile_RunOK(t *testing.T) {
 		// Closure inside a loop (creates fresh closure each iteration)
 		`fns := []
 		for i := 0; i < 3; i = i + 1 {
-			fns = fns.append(func() { return i })
+			fns = fns.push(func() { return i })
 		}
 		if len(fns) != 3 { raise("fail") }`,
 

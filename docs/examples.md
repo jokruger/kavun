@@ -24,12 +24,12 @@ orders = [
 ]
 
 paid_total = orders
-  .keep(o => o.paid)
+  .keep_if(o => o.paid)
   .map(o => o.total)
   .sum()
 
 vips = orders
-  .keep(o => o.total >= 100)
+  .keep_if(o => o.total >= 100)
   .map(o => o.customer)
   .sort()
 
@@ -113,7 +113,7 @@ by_user = events.reduce({}, (acc, e) => {
 // Convert dict entries to an array of records, then chain pure transforms.
 ranked = []
 for u, score in by_user {
-  ranked.append_in_place({user: u, score: score})
+  ranked.push_in_place({user: u, score: score})
 }
 
 // Sort descending by score: encode as a sortable string, sort, reverse, unpack.

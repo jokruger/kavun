@@ -44,41 +44,66 @@ const (
 	// 122…144 reserved
 
 	// collections — size, search, callbacks (array, bytes, runes, string, range, dict)
-	Len      = 145
-	IsEmpty  = 146
-	Contains = 147
-	Index    = 148
-	Find     = 149
-	Count    = 150
-	All      = 151
-	Any      = 152
-	ForEach  = 153
-	Reduce   = 154
-	Keep     = 155
-	Map      = 156
-	Remove   = 157
-	Get      = 158
-	Pick     = 159
-	// 160…176 reserved
+	Len            = 145
+	IsEmpty        = 146
+	Contains       = 147
+	Index          = 148
+	Find           = 149
+	Count          = 150
+	All            = 151
+	Any            = 152
+	ForEach        = 153
+	Reduce         = 154
+	Keep           = 155
+	Map            = 156
+	Remove         = 157
+	Get            = 158
+	Pick           = 159
+	KeepIf         = 160
+	RemoveIf       = 161
+	CountIf        = 162
+	ContainsIf     = 163
+	IndexIf        = 164
+	ContainsOnly   = 165
+	ContainsOnlyIf = 166
+	None           = 167
+	Separate       = 168
+	SeparateIf     = 169
+	// 170…176 reserved
 
 	// sequences — order, ends, slices (array, bytes, runes, string, range)
-	First     = 177
-	Last      = 178
-	IndexLast = 179
-	Min       = 180
-	Max       = 181
-	Slice     = 182
-	Reverse   = 183
-	Sort      = 184
-	Unique    = 185
-	Dedup     = 186
-	Chunk     = 187
-	Shuffle   = 188
-	// 189…216 reserved
+	First       = 177
+	Last        = 178
+	IndexLast   = 179
+	Min         = 180
+	Max         = 181
+	Slice       = 182
+	Reverse     = 183
+	Sort        = 184
+	Unique      = 185
+	Dedup       = 186
+	Chunk       = 187
+	Shuffle     = 188
+	IndexLastIf = 189
+	FirstIf     = 190
+	LastIf      = 191
+	TakeWhile   = 192
+	DropWhile   = 193
+	Rsort       = 194
+	SortBy      = 195
+	RsortBy     = 196
+	SortWith    = 197
+	MinBy       = 198
+	MaxBy       = 199
+	UniqueBy    = 200
+	DedupBy     = 201
+	GroupBy     = 202
+	CountBy     = 203
+	// 204…216 reserved
 
 	// sequences — edit and text-trait verbs (array, bytes, runes, string)
-	Append       = 217
-	Prepend      = 218
+	// Append = 217 — retired
+	// Prepend = 218 — retired
 	Push         = 219
 	PushFirst    = 220
 	Insert       = 221
@@ -98,24 +123,34 @@ const (
 	FlatMap      = 235
 	Cut          = 236
 	CutExact     = 237
-	// 238…248 reserved
+	Concat       = 238
+	ConcatFirst  = 239
+	TrimIf       = 240
+	TrimStartIf  = 241
+	TrimEndIf    = 242
+	ReplaceIf    = 243
+	// 244…248 reserved
 
-	// text (string, runes; is_ascii also byte, rune, bytes; is_utf8 also rune, bytes)
+	// text (string, runes; is_ascii also byte, rune, bytes; is_utf8 also rune, bytes; is_space byte and rune only)
 	IsASCII = 249
 	// IsValid = 250 — retired
 	SplitLines = 251
-	Partition  = 252
-	Lower      = 253
-	Upper      = 254
-	CaseFold   = 255
-	TitleCase  = 256
-	CamelCase  = 257
-	PascalCase = 258
-	SnakeCase  = 259
-	KebabCase  = 260
-	Truncate   = 261
-	IsUTF8     = 262
-	// 263…304 reserved
+	// Partition = 252 — retired
+	Lower       = 253
+	Upper       = 254
+	CaseFold    = 255
+	TitleCase   = 256
+	CamelCase   = 257
+	PascalCase  = 258
+	SnakeCase   = 259
+	KebabCase   = 260
+	Truncate    = 261
+	IsUTF8      = 262
+	IsSpace     = 263
+	SplitIf     = 264
+	SplitOnce   = 265
+	SplitOnceIf = 266
+	// 267…304 reserved
 
 	// containers — array, dict, range extras
 	CopyShallow   = 305
@@ -132,10 +167,10 @@ const (
 	// 316…336 reserved
 
 	// sequences — _in_place twins and views (array, bytes, runes; keep/remove also dict)
-	KeepInPlace         = 337
-	RemoveInPlace       = 338
-	AppendInPlace       = 339
-	PrependInPlace      = 340
+	KeepInPlace   = 337
+	RemoveInPlace = 338
+	// AppendInPlace = 339 — retired
+	// PrependInPlace = 340 — retired
 	PushInPlace         = 341
 	PushFirstInPlace    = 342
 	InsertInPlace       = 343
@@ -155,7 +190,21 @@ const (
 	ShuffleInPlace      = 357
 	SliceView           = 358
 	ChunkView           = 359
-	// 360…376 reserved
+	KeepIfInPlace       = 360
+	RemoveIfInPlace     = 361
+	ConcatInPlace       = 362
+	ConcatFirstInPlace  = 363
+	TrimIfInPlace       = 364
+	TrimStartIfInPlace  = 365
+	TrimEndIfInPlace    = 366
+	ReplaceIfInPlace    = 367
+	RsortInPlace        = 368
+	SortByInPlace       = 369
+	RsortByInPlace      = 370
+	SortWithInPlace     = 371
+	UniqueByInPlace     = 372
+	DedupByInPlace      = 373
+	// 374…376 reserved
 
 	// numbers — shared (int, float, decimal, fin.year_fraction)
 	Abs        = 377

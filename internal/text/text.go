@@ -32,22 +32,37 @@ func ByteSymbolString(b byte) (string, bool) {
 	return string([]byte{b}), true
 }
 
-// IsBlankRune: the symbol types' blank set — NUL plus Unicode whitespace. The blank set is one notion,
-// NUL ∪ whitespace, projected into each receiver's ELEMENT DOMAIN: symbols (string/runes) take the Unicode
-// White_Space class, octets (bytes) the ASCII subset — all the whitespace an octet can express — so the two
-// sets agree everywhere both domains overlap and neither type imports the other's limitation.
-func IsBlankRune(r rune) bool {
-	return r == 0 || unicode.IsSpace(r)
+// IsSpaceRune reports whether r has the Unicode White_Space property (unicode.IsSpace is exactly that class) —
+// rune.is_space. An octet escape (U+DC80–U+DCFF) is never a space.
+// PURE by contract.
+func IsSpaceRune(r rune) bool {
+	return unicode.IsSpace(r)
 }
 
-// IsBlankByte is the octet projection of the same notion: NUL plus ASCII whitespace, a fixed set of literal
-// octets — deciding anything wider would require decoding, which octets never get.
-func IsBlankByte(b byte) bool {
+// IsSpaceByte reports whether b is ASCII whitespace — space, \t, \n, \v, \f, \r: all the whitespace one octet can
+// express — byte.is_space.
+// PURE by contract.
+func IsSpaceByte(b byte) bool {
 	switch b {
-	case 0, ' ', '\t', '\n', '\r', '\v', '\f':
+	case ' ', '\t', '\n', '\r', '\v', '\f':
 		return true
 	}
 	return false
+}
+
+// IsBlankRune: the symbol types' blank set — NUL plus Unicode whitespace (IsSpaceRune), the default set of
+// trim() and split(). The blank set is one notion, NUL ∪ whitespace, projected into each receiver's ELEMENT
+// DOMAIN: symbols (string/runes) take the Unicode White_Space class, octets (bytes) the ASCII subset — all the
+// whitespace an octet can express — so the two sets agree everywhere both domains overlap and neither type
+// imports the other's limitation.
+func IsBlankRune(r rune) bool {
+	return r == 0 || IsSpaceRune(r)
+}
+
+// IsBlankByte is the octet projection of the same notion: NUL plus ASCII whitespace (IsSpaceByte), a fixed set
+// of literal octets — deciding anything wider would require decoding, which octets never get.
+func IsBlankByte(b byte) bool {
+	return b == 0 || IsSpaceByte(b)
 }
 
 // SplitBytesWhitespace splits bs on runs of ASCII whitespace, dropping empty

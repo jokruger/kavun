@@ -6,9 +6,9 @@ Mutable string-keyed maps.
 ## Overview
 
 **A dict is a set of keys, each with an attached value: the key is the element, the value is the attachment.**
-That one sentence generates the whole surface. Search members (`contains`, `count`, `index`, `any`, `all`) match
-keys; `keys()` and `values()` name the two axes; `keep`/`remove` keep or drop whole entries; `map` transforms
-the attachment with the keys fixed. Any operation that would have to choose between the key axis and the value
+That one sentence generates the whole surface. Search members (`contains`, `contains_only`, `count`) match keys,
+and the tests (`any`, `all`, `index_if`, `keep_if`, …) are given the key; `keys()` and `values()` name the two
+axes; `keep`/`remove` keep or drop whole entries; `map` transforms the attachment with the keys fixed. Any operation that would have to choose between the key axis and the value
 axis is deliberately absent — instead you name the collection you mean: `d.values().contains(x)`,
 `d.values().sum()`, `d.keys().min()`.
 
@@ -24,9 +24,8 @@ The two failure modes shared by the surface:
 
 - Every `_in_place` twin raises `not_mutable` on a frozen receiver; on success it mutates the shared map and
 returns the receiver, so mutators chain.
-- Every member that takes an argument has **no blank (no-argument) reading**: a map has two axes, so a bare
-`d.keep()` / `d.contains()` / `d.any()` has no single meaning and raises `wrong_num_arguments` rather than
-guessing one.
+- The match members require their argument: a bare `d.keep()` / `d.contains()` / `d.count()` raises
+`wrong_num_arguments`.
 
 There is **no `.string()`** on dict, and the free `string(d)` raises too — a map's content has no text form.
 The rendering is `format()` / f-strings.
@@ -183,7 +182,7 @@ feature.
 | --- | --- | --- |
 | `d1 + d2` | merge, last (right) wins on key collision | `dict` |
 | `dict + record`, `record + dict` | merge — either operand being a `dict` makes the result a `dict` | `dict` |
-| `d - "key"` | new dict without that entry; missing key is a no-op; non-mutating | `dict` |
+| `d - x` | **not defined** — whatever `x` is (an `undefined` operand raises with its own guidance); removal is [`remove`](#remove) | raises |
 | `k in d` | key membership, with `contains`' rules (below) | `bool` |
 | `d[k]` | the value at key `k` (a string, or an int read as its text); a missing key raises `key_not_found`; [`get`](#get) is its member twin | value |
 | `d[?k]` | the soft read: a missing key answers `undefined`. See [language § Soft reads](../../language.md#soft-reads-xk-and-xname) | value |
@@ -199,11 +198,10 @@ dict({a: 1, b: 2}) + dict({b: 9, c: 3})   // => dict({"a": 1, "b": 9, "c": 3})
 dict({a: 1}) + {b: 2}                     // => dict({"a": 1, "b": 2})
 {a: 1} + dict({b: 2})                     // => dict({"a": 1, "b": 2})
 
-dict({a: 1, b: 2}) - "a"                  // => dict({"b": 2}) — the receiver is untouched
-dict({a: 1}) - "zz"                       // => dict({"a": 1}) — missing key, no-op
-```
 
-`-` takes a `string` key only; there is no reflected form (`"key" - d` is not defined).
+dict({a: 1, b: 2}) - "a"                  // Error: invalid_binary_operator: dict - string: - is not defined on a collection — use remove
+dict({a: 1, b: 2}).remove("a")            // => dict({"b": 2}) — the receiver is untouched
+```
 
 `in` asks key membership and follows `contains`' acceptance — it converts what a key probe converts and raises
 on everything else, never answering a silent `false` for an operand it cannot read:
@@ -215,7 +213,7 @@ on everything else, never answering a silent `false` for an operand it cannot re
 
 dict({a: 1}) in dict({a: 1, b: 2})     // Error: not_implemented — the submap reading is reserved
 (func() { return 1 }) in dict({a: 1})  // Error: invalid_value — an operator operand is always a value;
-                                       // the predicate reading is contains(f)/any(f)
+                                       // a test is contains_if(f) / any(f)
 undefined in dict({a: 1})              // Error: invalid_argument_type — not convertible to a key
 ```
 
@@ -240,7 +238,7 @@ for k, v in d {}          // ("a", 1), ("b", 2)
 for _, v in d {}          // 1, 2 — the values spelling
 ```
 
-**Key order is lexical, everywhere.** Iteration, every member that visits keys (`for_each`, `reduce`, `index`,
+**Key order is lexical, everywhere.** Iteration, every member that visits keys (`for_each`, `reduce`, `index_if`,
 `map`, `keep`, `count`, `any`, `all`, …), `keys()`/`values()`, the `array()` entries, and rendering and
 encoding all walk the same single order, so a map-driven program answers the same thing on every run — a
 display, a `json.encode` payload and a binary blob included. Keys are strings and sort as strings do
@@ -258,9 +256,9 @@ key does not move it. It is also not a sortable sequence.
 
 ## Callbacks
 
-A member that takes a function — the predicate reading of the search members, `map`, `for_each`, `reduce` — calls it
-in the **fewest form it accepts**, read from the callable's arity and whether it is variadic, never from what kind of
-callable it is:
+A member that takes a function — the test forms of the search members (`keep_if`, `any`, …), `map`, `for_each`,
+`reduce` — calls it in the **fewest form it accepts**, read from the callable's arity and whether it is variadic,
+never from what kind of callable it is:
 
 - a per-element callback gets the key when it accepts one argument, else `(key, value)`; anything else raises;
 - a `reduce` callback gets `(acc, key)` when it accepts two arguments, else `(acc, key, value)`; anything else
@@ -272,9 +270,9 @@ the form, reorder, fix or drop arguments:
 
 ```go
 d = dict({a: 1, b: 2})
-d.keep(func(k, v) { return v > 1 })                   // => dict({"b": 2}) — accepts two, not one
-d.count(func(k, ...rest) { return k == "a" })         // => 1 — accepts one: the key
-d.keep(["b", "c"].contains)                           // => dict({"b": 2})
+d.keep_if(func(k, v) { return v > 1 })                // => dict({"b": 2}) — accepts two, not one
+d.count_if(func(k, ...rest) { return k == "a" })      // => 1 — accepts one: the key
+d.keep_if(["b", "c"].contains)                        // => dict({"b": 2})
 d.reduce(0, func(acc, k, v) { return acc + v })       // => 3
 ```
 
@@ -294,13 +292,17 @@ host, user := d                 // Error: key_not_found
 
 ## Members
 
-- [`all(x, ...more) -> bool`](#all)
-- [`any(x, ...more) -> bool`](#any)
+- [`all(pred) -> bool`](#all)
+- [`any(pred) -> bool`](#any)
 - [`array([default]) -> array`](#array)
 - [`contains(x, ...more) -> bool`](#contains)
+- [`contains_if(pred) -> bool`](#contains_if)
+- [`contains_only(x, ...more) -> bool`](#contains_only)
+- [`contains_only_if(pred) -> bool`](#contains_only_if)
 - [`copy() -> dict`](#copy)
 - [`copy_shallow() -> dict`](#copy_shallow)
 - [`count(x, ...more) -> int`](#count)
+- [`count_if(pred) -> int`](#count_if)
 - [`date([default]) -> date`](#date)
 - [`dict([default]) -> dict`](#dict)
 - [`for_each(fn) -> dict`](#for_each)
@@ -308,44 +310,51 @@ host, user := d                 // Error: key_not_found
 - [`freeze() -> dict`](#freeze)
 - [`freeze_shallow() -> dict`](#freeze_shallow)
 - [`get(key[, default]) -> value`](#get)
-- [`index(x[, default]) -> string`](#index)
+- [`index_if(pred[, default]) -> string`](#index_if)
 - [`is_empty() -> bool`](#is_empty)
 - [`is_true() -> bool`](#is_true)
 - [`keep(x, ...more) -> dict`](#keep)
+- [`keep_if(pred) -> dict`](#keep_if)
+- [`keep_if_in_place(pred) -> dict`](#keep_if_in_place)
 - [`keep_in_place(x, ...more) -> dict`](#keep_in_place)
 - [`keys() -> array`](#keys)
 - [`len() -> int`](#len)
 - [`map(fn) -> dict`](#map)
 - [`merge(...maps) -> dict`](#merge)
 - [`merge_in_place(...maps) -> dict`](#merge_in_place)
+- [`none(pred) -> bool`](#none)
 - [`pick(keys[, default]) -> dict`](#pick)
 - [`range([default]) -> range`](#range)
 - [`record([default]) -> record`](#record)
 - [`record_view() -> record`](#record_view)
 - [`reduce(init, fn) -> value`](#reduce)
 - [`remove(x, ...more) -> dict`](#remove)
+- [`remove_if(pred) -> dict`](#remove_if)
+- [`remove_if_in_place(pred) -> dict`](#remove_if_in_place)
 - [`remove_in_place(x, ...more) -> dict`](#remove_in_place)
 - [`time([default]) -> time`](#time)
 - [`values() -> array`](#values)
 
 <a id="all"></a>
-### `all(x, ...more) -> bool`
+### `all(pred) -> bool`
 
-Report whether every entry matches a key, a set of keys or a predicate; see [`any`](#any).
-
-A function argument gets the key, or `(key, value)` when it does not accept one argument ([callbacks](#callbacks)).
+Report whether every entry passes the test; `true` on an empty dict; see [`any`](#any).
 
 <a id="any"></a>
-### `any(x, ...more) -> bool`
+### `any(pred) -> bool`
 
-Report whether some entry matches a key, a set of keys or a predicate.
+Report whether some entry passes the test; `false` on an empty dict.
 
-A function argument gets the key, or `(key, value)` when it does not accept one argument ([callbacks](#callbacks)).
+The test gets the key, or `(key, value)` when it does not accept one argument ([callbacks](#callbacks)); keys
+are visited in sorted order. `any`, [`all`](#all) and [`none`](#none) take exactly one test; the value questions
+are [`contains`](#contains) and [`contains_only`](#contains_only).
 
 ```go
 d = dict({a: 1, b: 2})
-d.any("a")                                   // => true
+d.any(func(k) { return k == "a" })           // => true
 d.all(func(k, v) { return v > 0 })           // => true
+d.none(func(k, v) { return v > 5 })          // => true
+d.any("a")                                   // Error: invalid_argument_type — the value form is contains
 ```
 
 <a id="array"></a>
@@ -365,21 +374,55 @@ d.array().dict() == d                  // => true
 <a id="contains"></a>
 ### `contains(x, ...more) -> bool`
 
-Report whether some key matches a key, a member of a set of keys or a predicate.
+Report whether some key matches a key or a member of a set of keys.
 
-All of the search members match **keys** — the value axis is `d.values()`'s job. They share three readings: a
-single value (converted to a key the way the index operator converts), a variadic set of them ("∈ the set"), or a
-predicate (it gets the key, or `(key, value)` when it does not accept one argument — [callbacks](#callbacks)). No
-argument raises; mixing a function into a set raises:
+The value forms of the search members match **keys** — the value axis is `d.values()`'s job, or a test form's
+(`contains_if`, `count_if`, `keep_if`, …: the test gets the key, or `(key, value)` when it does not accept one
+argument — [callbacks](#callbacks)). They share two readings: a single value (converted to a key the way the index
+operator converts) and a variadic set of them ("∈ the set"). No argument raises; a function raises, naming the test
+form; an `array` raises — a member never unpacks a collection, the caller spreads it:
 
 ```go
 d = dict({a: 1, b: 2})
 d.contains("a")                              // => true
 d.contains(1)                                // => false — the key "1" is absent (never matches values)
 d.contains("x", "a")                         // => true — any of the set
-d.contains(func(k) { return k.len() > 1 })   // => false
+d.contains(["x", "a"]...)                    // => true — the caller spreads
+d.contains(["x", "a"])                       // Error: invalid_argument_type — spread it: d.contains(xs...)
 d.contains()                                 // Error: wrong_num_arguments
 d.contains(dict({a: 1}))                     // Error: not_implemented — the submap reading is reserved
+dict().contains(func(k) { return true })     // Error: invalid_argument_type — the test form is contains_if
+```
+
+<a id="contains_if"></a>
+### `contains_if(pred) -> bool`
+
+Report whether some entry passes the test; the same operation as [`any`](#any).
+
+```go
+dict({a: 1, bb: 2}).contains_if(func(k) { return k.len() > 1 })   // => true
+```
+
+<a id="contains_only"></a>
+### `contains_only(x, ...more) -> bool`
+
+Report whether every key is one of the arguments; `true` on an empty dict.
+
+A function raises: [`contains_only_if`](#contains_only_if) ≡ [`all`](#all) takes it.
+
+```go
+dict({a: 1, b: 2}).contains_only("a", "b", "c")   // => true
+dict({a: 1, b: 2}).contains_only("a")             // => false
+dict().contains_only("a")                         // => true
+```
+
+<a id="contains_only_if"></a>
+### `contains_only_if(pred) -> bool`
+
+Report whether every entry passes the test; the same operation as [`all`](#all).
+
+```go
+dict({a: 1, b: 2}).contains_only_if(func(k, v) { return v > 0 })   // => true
 ```
 
 <a id="copy"></a>
@@ -405,14 +448,24 @@ s = d.copy_shallow()           // one level: s is a new map, s["a"] is d's array
 <a id="count"></a>
 ### `count(x, ...more) -> int`
 
-Count the keys that match a key, a set of keys or a predicate.
+Count the keys that match a key or a set of keys.
 
-A function argument gets the key, or `(key, value)` when it does not accept one argument ([callbacks](#callbacks)).
+A function raises: the test form is [`count_if`](#count_if).
 
 ```go
 d = dict({a: 1, b: 2})
 d.count("a", "b", "z")                       // => 2
-d.count(func(k, v) { return v > 1 })         // => 1
+```
+
+<a id="count_if"></a>
+### `count_if(pred) -> int`
+
+Count the entries that pass the test.
+
+The test gets the key, or `(key, value)` when it does not accept one argument ([callbacks](#callbacks)).
+
+```go
+dict({a: 1, b: 2}).count_if(func(k, v) { return v > 1 })   // => 1
 ```
 
 <a id="date"></a>
@@ -454,7 +507,7 @@ d = dict({a: 1})
 d.for_each(func(k, v) {})         // visits every entry, keys ascending; answers d itself
 
 o = []
-dict({zebra: 1, apple: 2}).for_each(func(k) { o.append_in_place(k) })
+dict({zebra: 1, apple: 2}).for_each(func(k) { o.push_in_place(k) })
 o                                  // => ["apple", "zebra"]
 ```
 
@@ -506,24 +559,23 @@ d.get(["host", "tls"], false) // => ["x", false]
 d.get("tls")                  // Error: key_not_found
 ```
 
-<a id="index"></a>
-### `index(x[, default]) -> string`
+<a id="index_if"></a>
+### `index_if(pred[, default]) -> string`
 
-Answer the first key, in sorted order, that matches a key or a predicate, or `undefined` (the default when given) on a miss.
+Answer the first key, in sorted order, whose entry passes the test, or `undefined` (the default when given) on a miss.
 
-A function argument gets the key, or `(key, value)` when it does not accept one argument ([callbacks](#callbacks)).
-
-`index(x[, default])` answers a **key** — the map's locator is its element, not a position. It visits keys in
-sorted order, so a predicate's answer is deterministic; a miss answers `undefined`, or the trailing default:
+The test gets the key, or `(key, value)` when it does not accept one argument ([callbacks](#callbacks)).
+`index_if` answers a **key** — the map's locator is its element, not a position. It visits keys in sorted order,
+so its answer is deterministic; a miss answers `undefined`, or the trailing default. There is no value form
+`index(key)` (it could only answer the key itself: `d.contains(key)` asks the question) and no `index_last_if`.
 
 ```go
-dict({apple: 1, pear: 2}).index(func(k, v) { return v == 2 })   // => "pear"
-dict({z: 1, b: 1, a: 1}).index(func(k, v) { return v == 1 })    // => "a" — sorted visit
-dict({a: 1}).index("z")                                         // => undefined
-dict({a: 1}).index("z", "fallback")                             // => "fallback"
+dict({apple: 1, pear: 2}).index_if(func(k, v) { return v == 2 })   // => "pear"
+dict({z: 1, b: 1, a: 1}).index_if(func(k, v) { return v == 1 })    // => "a" — sorted visit
+dict({a: 1}).index_if(func(k) { return k == "z" })                 // => undefined
+dict({a: 1}).index_if(func(k) { return k == "z" }, "fallback")     // => "fallback"
+dict({a: 1}).index("a")                                            // Error: invalid_method — no value form on a dict
 ```
-
-There is no `index_last` — with no defined order, "last" does not exist on a dict.
 
 <a id="is_empty"></a>
 ### `is_empty() -> bool`
@@ -549,9 +601,21 @@ dict().is_true()               // => false
 <a id="keep"></a>
 ### `keep(x, ...more) -> dict`
 
-Keep only the entries whose key is in the key set, or which match a predicate; see [`remove`](#remove).
+Keep only the entries whose key is in the key set; see [`remove`](#remove).
 
-A function argument gets the key, or `(key, value)` when it does not accept one argument ([callbacks](#callbacks)).
+<a id="keep_if"></a>
+### `keep_if(pred) -> dict`
+
+Keep only the entries that pass the test; see [`remove_if`](#remove_if).
+
+```go
+dict({a: 1, b: 2}).keep_if(func(k, v) { return v > 1 })         // => dict({"b": 2})
+```
+
+<a id="keep_if_in_place"></a>
+### `keep_if_in_place(pred) -> dict`
+
+In-place twin of `keep_if`.
 
 <a id="keep_in_place"></a>
 ### `keep_in_place(x, ...more) -> dict`
@@ -638,6 +702,11 @@ d.merge(dict([[k, v]]))      // non-mutating, via the entries constructor
 
 In-place twin of `merge`.
 
+<a id="none"></a>
+### `none(pred) -> bool`
+
+Report whether no entry passes the test; `true` on an empty dict; see [`any`](#any).
+
 <a id="pick"></a>
 ### `pick(keys[, default]) -> dict`
 
@@ -702,30 +771,42 @@ dict({b: 2, a: 1, c: 3}).reduce(0, func(acc, k, v) { return acc*10 + v })   // =
 <a id="remove"></a>
 ### `remove(x, ...more) -> dict`
 
-Remove the entries whose key is in the key set, or which match a predicate.
+Remove the entries whose key is in the key set.
 
-Both act on whole entries and take either a **key set** (variadic strings — or values convertible to keys) or a
-**predicate**, and the names say which way each one goes: `remove` drops the matching entries, `keep` answers
-exactly them. A missing key is a silent no-op. A predicate gets the key, or `(key, value)` when it does not accept
-one argument ([callbacks](#callbacks)). Neither has a no-argument form — a map's keys are identities, never filler, so there is no
-blank set to read against:
+Both act on whole entries and take a **key set** (variadic strings — or values convertible to keys), and the
+names say which way each one goes: `remove` drops the matching entries, `keep` answers exactly them. A missing key
+is a silent no-op. A function raises: the test forms are [`remove_if`](#remove_if) and [`keep_if`](#keep_if).
+The key set is required:
 
 ```go
 dict({a: 1, b: 2}).remove("a")                   // => dict({"b": 2})
 dict({a: 1, b: 2, c: 3}).remove("a", "c")        // => dict({"b": 2})
 dict({a: 1}).remove("zz")                        // => dict({"a": 1}) — absent, no-op
-dict({aa: 1, b: 2}).remove(func(k) { return k.len() > 1 })     // => dict({"b": 2})
-dict({a: 1, b: 2}).remove(func(k, v) { return v > 1 })         // => dict({"a": 1})
-
 dict({a: 1, b: 2, c: 3}).keep("a", "c")        // => dict({"a": 1, "c": 3})
-dict({a: 1, b: 2}).keep(func(k, v) { return v > 1 })         // => dict({"b": 2})
 
-dict({a: 1}).keep()      // Error: wrong_num_arguments — a map has no blank reading
+dict({a: 1}).keep()      // Error: wrong_num_arguments
 dict({a: 1}).remove()      // Error: wrong_num_arguments
 ```
 
-A match set is homogeneous: mixing a function with keys in one call raises. The `_in_place` twins mutate the
-receiver and return it; on a frozen dict they raise `not_mutable`.
+The `_in_place` twins mutate the receiver and return it; on a frozen dict they raise `not_mutable`.
+
+<a id="remove_if"></a>
+### `remove_if(pred) -> dict`
+
+Remove the entries that pass the test.
+
+The test gets the key, or `(key, value)` when it does not accept one argument ([callbacks](#callbacks)).
+
+```go
+dict({aa: 1, b: 2}).remove_if(func(k) { return k.len() > 1 })     // => dict({"b": 2})
+dict({a: 1, b: 2}).remove_if(func(k, v) { return v > 1 })         // => dict({"a": 1})
+dict({a: 1}).remove_if("a")                                       // Error: invalid_argument_type — a test is a function
+```
+
+<a id="remove_if_in_place"></a>
+### `remove_if_in_place(pred) -> dict`
+
+In-place twin of `remove_if`.
 
 <a id="remove_in_place"></a>
 ### `remove_in_place(x, ...more) -> dict`

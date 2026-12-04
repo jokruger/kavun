@@ -14,45 +14,36 @@ import (
 )
 
 // ---------------------------------------------------------------------------
-// The match members: contains / count / keep / remove / any / all — the same readings as on runes (see the
-// runes match members), over the string's SYMBOLS. contains, count and the locators read the receiver in place
-// (stringReadMatchArgs answers the runs as text, matched with text.RunAt/FindRun); keep, remove, any and all
-// build or visit every symbol and decode once (runesReadMatchArgs). No _in_place twins: a string is immutable
-// by construction.
+// The match members: contains / contains_only / count / keep / remove and their test forms (the _if family, any,
+// all, none) — the same readings as on runes (see the runes match members), over the string's SYMBOLS.
+// contains, count, the locators, count_if and the index_if pair read the receiver in place (stringReadMatchArgs
+// answers the runs as text, matched with text.RunAt/FindRun); keep, remove, contains_only and the other test forms
+// build or visit every symbol and decode once (runesReadMatchArgs, the runes test helpers). No _in_place twins: a
+// string is immutable by construction.
 // ---------------------------------------------------------------------------
 
-// stringMatch is a match member's argument list after reading, as text; exactly one reading is set.
+// stringMatch is a match member's argument list after reading, as text.
 type stringMatch struct {
-	significant bool          // no argument
-	pred        *ElemCallback // a predicate
-	runs        []string      // contains/count: a set of runs, as text
+	runs []string // contains/count: a set of runs, as text
 }
 
 // stringReadMatchArgs reads contains's and count's arguments — runesReadMatchArgs's run reading, answered as text
-// (the symbol-set reading is any's/all's, which stay on runesReadMatchArgs).
+// (the symbol-set reading is contains_only's, which stays on runesReadMatchArgs); test names the test form, for
+// the refusal of a function.
 // PURE by contract.
-func stringReadMatchArgs(vm VM, name string, args []Value) (stringMatch, error) {
-	if len(args) == 0 {
-		return stringMatch{significant: true}, nil
+func stringReadMatchArgs(name, test string, args []Value) (stringMatch, error) {
+	for _, a := range args {
+		if a.IsCallable() {
+			return stringMatch{}, seq.ErrFunctionAsValue(name, test, a.TypeName())
+		}
 	}
-
-	if args[0].IsCallable() {
-		if len(args) > 1 {
-			return stringMatch{}, seq.ErrPredicateAmongMany(name)
-		}
-		cb, err := newElemCallback(vm, name, args[0])
-		if err != nil {
-			return stringMatch{}, err
-		}
-		return stringMatch{pred: cb}, nil
+	if err := refuseArrayArgs(name, textArgKind, "s", args); err != nil {
+		return stringMatch{}, err
 	}
 
 	runs := make([]string, 0, len(args))
 	sawSymbol, sawText := false, false
 	for _, a := range args {
-		if a.IsCallable() {
-			return stringMatch{}, seq.ErrFunctionInSet(name)
-		}
 		run, isSymbol, matchable, err := textMatchArg(name, a)
 		if err != nil {
 			return stringMatch{}, err
@@ -72,81 +63,31 @@ func stringReadMatchArgs(vm VM, name string, args []Value) (stringMatch, error) 
 	return stringMatch{runs: runs}, nil
 }
 
-// matches reports whether symbol r at index i matches the element-wise reading (significant or predicate).
-func (m *stringMatch) matches(i int, r rune) (bool, error) {
-	if m.significant {
-		return !text.IsBlankRune(r), nil
-	}
-	res, err := m.pred.Call(i, RuneValue(r))
-	if err != nil {
-		return false, err
-	}
-	return res.IsTrue()
-}
-
 // ---------------------------------------------------------------------------
-// The locators: index([x[, default]]) / index_last([x[, default]]) — the position of the first / last match,
+// The locators: index(x[, default]) / index_last(x[, default]) — the position of the first / last match,
 // counted in symbols. The argument's type selects the reading:
-//   - no argument      the first / last significant symbol (not text.IsBlankRune)
-//   - a function       a predicate, f/1(symbol) or f/2(index, symbol)
 //   - text content     a contiguous run (string, runes or bytes)
 //   - anything else    one symbol, compared with ==; a value that is not one symbol raises
-// A miss answers undefined, or the trailing default. Never variadic: the second slot is the default.
+// A function raises (the test form is index_if / index_last_if). A miss answers undefined, or the trailing
+// default. Never variadic: the second slot is the default.
 // ---------------------------------------------------------------------------
 
-// stringLocate is the body of index and index_last; name is the member called, for the errors. A run is searched
-// as text (text.FindRun) and its octet offset converted to the symbol offset by counting the symbols before it —
-// O(position), no decode; the other readings walk the symbols one at a time.
+// stringLocate is the body of index and index_last; name is the member called and test its test form, for the
+// errors. A run is searched as text (text.FindRun) and its octet offset converted to the symbol offset by counting
+// the symbols before it — O(position), no decode; the other readings walk the symbols one at a time.
 // PURE by contract.
-func stringLocate(vm VM, name string, v Value, args []Value, last bool) (Value, error) {
+func stringLocate(name, test string, v Value, args []Value, last bool) (Value, error) {
 	if len(args) > 2 {
 		return Undefined, ErrArgCount
 	}
+	if args[0].IsCallable() {
+		return Undefined, seq.ErrFunctionAsValue(name, test, args[0].TypeName())
+	}
+	if err := refuseArrayArgs(name, textArgKind, "", args[:1]); err != nil {
+		return Undefined, err
+	}
 	s := *(*string)(v.Ptr)
-
-	if len(args) == 0 {
-		idx := -1
-		for off, i := 0, 0; off < len(s); i++ {
-			r, w := text.TextFirst(s[off:])
-			off += w
-			if !text.IsBlankRune(r) {
-				idx = i
-				if !last {
-					break
-				}
-			}
-		}
-		return locatorAnswer(idx, nil)
-	}
-
 	needle, dflt := args[0], args[1:]
-
-	if needle.IsCallable() {
-		cb, err := newElemCallback(vm, name, needle)
-		if err != nil {
-			return Undefined, err
-		}
-		idx := -1
-		for off, i := 0, 0; off < len(s); i++ {
-			r, w := text.TextFirst(s[off:])
-			off += w
-			res, err := cb.Call(i, RuneValue(r))
-			if err != nil {
-				return Undefined, err
-			}
-			hit, err := res.IsTrue()
-			if err != nil {
-				return Undefined, err
-			}
-			if hit {
-				idx = i
-				if !last {
-					break
-				}
-			}
-		}
-		return locatorAnswer(idx, dflt)
-	}
 
 	if needle.Type == value.String || needle.Type == value.Runes || needle.Type == value.Bytes {
 		run, _, matchable, err := textMatchArg(name, needle)
@@ -182,6 +123,286 @@ func stringLocate(vm VM, name string, v Value, args []Value, last bool) (Value, 
 		}
 	}
 	return locatorAnswer(idx, dflt)
+}
+
+// ---------------------------------------------------------------------------
+// The test forms that walk the receiver in place, symbol by symbol (text.TextFirst, and text.TextLast from the end):
+// count_if / index_if / index_last_if / first_if / last_if, the trim_if family with take_while / drop_while,
+// separate_if, replace_if, split_if and split_once_if. They call the test in the same order and with the same
+// indexes as the runes helpers; the callback is read before the receiver.
+// ---------------------------------------------------------------------------
+
+// stringCountPassing counts the symbols of v that pass the test: the body of count_if.
+// PURE by contract.
+func stringCountPassing(vm VM, name string, v Value, args []Value) (Value, error) {
+	cb, err := readElemCallback(vm, name, args)
+	if err != nil {
+		return Undefined, err
+	}
+	s := *(*string)(v.Ptr)
+	n := int64(0)
+	for off, i := 0, 0; off < len(s); i++ {
+		r, w := text.TextFirst(s[off:])
+		off += w
+		hit, err := cb.Test(i, RuneValue(r))
+		if err != nil {
+			return Undefined, err
+		}
+		if hit {
+			n++
+		}
+	}
+	return IntValue(n), nil
+}
+
+// stringLocateIf is the body of index_if and index_last_if: the symbol offset of the first / last symbol of v
+// passing the test; a miss answers undefined, or the trailing default.
+// PURE by contract.
+func stringLocateIf(vm VM, name string, v Value, args []Value, last bool) (Value, error) {
+	if len(args) > 2 {
+		return Undefined, ErrArgCount
+	}
+	cb, err := readElemCallback(vm, name, args)
+	if err != nil {
+		return Undefined, err
+	}
+	s := *(*string)(v.Ptr)
+	idx := -1
+	for off, i := 0, 0; off < len(s); i++ {
+		r, w := text.TextFirst(s[off:])
+		off += w
+		hit, err := cb.Test(i, RuneValue(r))
+		if err != nil {
+			return Undefined, err
+		}
+		if hit {
+			idx = i
+			if !last {
+				break
+			}
+		}
+	}
+	return locatorAnswer(idx, args[1:])
+}
+
+// stringFindIf is the body of first_if and last_if: the first / last symbol of v passing the test, walked in place
+// (last_if from the end, text.TextLast, the index counted down from the cached symbol count); a miss raises unless
+// the trailing default is given.
+// PURE by contract.
+func stringFindIf(vm VM, name string, v Value, args []Value, last bool) (Value, error) {
+	if len(args) > 2 {
+		return Undefined, ErrArgCount
+	}
+	cb, err := readElemCallback(vm, name, args)
+	if err != nil {
+		return Undefined, err
+	}
+	s := *(*string)(v.Ptr)
+	if last {
+		for hi, i := len(s), int(v.Data)-1; hi > 0; i-- {
+			r, w := text.TextLast(s[:hi])
+			hi -= w
+			hit, err := cb.Test(i, RuneValue(r))
+			if err != nil {
+				return Undefined, err
+			}
+			if hit {
+				return RuneValue(r), nil
+			}
+		}
+		return noPassResult(name, args[1:])
+	}
+	for off, i := 0, 0; off < len(s); i++ {
+		r, w := text.TextFirst(s[off:])
+		off += w
+		hit, err := cb.Test(i, RuneValue(r))
+		if err != nil {
+			return Undefined, err
+		}
+		if hit {
+			return RuneValue(r), nil
+		}
+	}
+	return noPassResult(name, args[1:])
+}
+
+// stringPassingEnds answers the octet bounds [lo, hi) of v without its leading (start) and/or trailing (end) run of
+// symbols that pass the test, and the symbols in each run: the body of trim_if / trim_start_if / trim_end_if,
+// take_while and drop_while, walked in place from either end. The test gets each symbol's position in the receiver
+// (the trailing run's counted down from the cached symbol count); the trailing run stops at the leading one.
+// PURE by contract.
+func stringPassingEnds(vm VM, name string, v Value, args []Value, start, end bool) (lo, hi, front, back int, err error) {
+	cb, err := readElemCallback(vm, name, args)
+	if err != nil {
+		return 0, 0, 0, 0, err
+	}
+	s := *(*string)(v.Ptr)
+	lo, hi = 0, len(s)
+	if start {
+		for lo < hi {
+			r, w := text.TextFirst(s[lo:hi])
+			hit, err := cb.Test(front, RuneValue(r))
+			if err != nil {
+				return 0, 0, 0, 0, err
+			}
+			if !hit {
+				break
+			}
+			lo, front = lo+w, front+1
+		}
+	}
+	if end {
+		for hi > lo {
+			r, w := text.TextLast(s[lo:hi])
+			hit, err := cb.Test(int(v.Data)-1-back, RuneValue(r))
+			if err != nil {
+				return 0, 0, 0, 0, err
+			}
+			if !hit {
+				break
+			}
+			hi, back = hi-w, back+1
+		}
+	}
+	return lo, hi, front, back, nil
+}
+
+// stringSub answers the substring s[lo:hi] of v holding symbols symbols — the receiver itself when that is all of
+// it.
+func stringSub(v Value, lo, hi, symbols int) Value {
+	s := *(*string)(v.Ptr)
+	if lo == 0 && hi == len(s) {
+		return v
+	}
+	return newStringValueCounted(s[lo:hi], int64(symbols))
+}
+
+// stringSeparatedIf answers the two piles of separate_if: the symbols of v that pass the test and the rest, each in
+// order — their octets joined as keep_if's and remove_if's symbols are —, walked in place, one call per symbol.
+// PURE by contract.
+func stringSeparatedIf(vm VM, name string, v Value, args []Value) (Value, error) {
+	cb, err := readElemCallback(vm, name, args)
+	if err != nil {
+		return Undefined, err
+	}
+	s := *(*string)(v.Ptr)
+	var in, out strings.Builder
+	for off, i := 0, 0; off < len(s); i++ {
+		r, w := text.TextFirst(s[off:])
+		hit, err := cb.Test(i, RuneValue(r))
+		if err != nil {
+			return Undefined, err
+		}
+		if hit {
+			in.WriteString(s[off : off+w])
+		} else {
+			out.WriteString(s[off : off+w])
+		}
+		off += w
+	}
+	return NewArrayValue([]Value{NewStringValue(in.String()), NewStringValue(out.String())}, false), nil
+}
+
+// stringReplacedIf answers v with every symbol that passes the test (args[0]) replaced by new (args[1], read as
+// replace reads it), walked in place: the tests first, then the result's size checked (seq.ReplaceTotal), then
+// the build; building joins octets, so the result is recounted.
+// PURE by contract.
+func stringReplacedIf(vm VM, name string, v Value, args []Value) (Value, error) {
+	cb, err := readElemCallback(vm, name, args)
+	if err != nil {
+		return Undefined, err
+	}
+	repl, err := stringReadReplacement(name, args[1])
+	if err != nil {
+		return Undefined, err
+	}
+	s := *(*string)(v.Ptr)
+	hits := make([]bool, 0, int(v.Data))
+	n, kept := 0, 0
+	for off, i := 0, 0; off < len(s); i++ {
+		r, w := text.TextFirst(s[off:])
+		hit, err := cb.Test(i, RuneValue(r))
+		if err != nil {
+			return Undefined, err
+		}
+		hits = append(hits, hit)
+		if hit {
+			n++
+		} else {
+			kept += w
+		}
+		off += w
+	}
+	size, err := seq.ReplaceTotal(name, kept, n, len(repl))
+	if err != nil {
+		return Undefined, err
+	}
+	var b strings.Builder
+	b.Grow(size)
+	for off, i := 0, 0; off < len(s); i++ {
+		_, w := text.TextFirst(s[off:])
+		if hits[i] {
+			b.WriteString(repl)
+		} else {
+			b.WriteString(s[off : off+w])
+		}
+		off += w
+	}
+	return NewStringValue(b.String()), nil
+}
+
+// stringSplitPieces answers split_if's pieces: a cut at every symbol of v that passes the test, the symbol dropped —
+// n passing symbols make n+1 pieces, empty ones included —, each a substring with its symbol count, walked in place.
+// PURE by contract.
+func stringSplitPieces(vm VM, name string, v Value, args []Value) (Value, error) {
+	cb, err := readElemCallback(vm, name, args)
+	if err != nil {
+		return Undefined, err
+	}
+	s := *(*string)(v.Ptr)
+	pieces := make([]Value, 0, 4)
+	start, startSym := 0, 0
+	for off, i := 0, 0; off < len(s); i++ {
+		r, w := text.TextFirst(s[off:])
+		hit, err := cb.Test(i, RuneValue(r))
+		if err != nil {
+			return Undefined, err
+		}
+		if hit {
+			pieces = append(pieces, newStringValueCounted(s[start:off], int64(i-startSym)))
+			start, startSym = off+w, i+1
+		}
+		off += w
+	}
+	pieces = append(pieces, newStringValueCounted(s[start:], int64(v.Data)-int64(startSym)))
+	return NewArrayValue(pieces, false), nil
+}
+
+// stringCutAtPassing answers split_once_if: the receiver cut around its first symbol that passes the test, walked in
+// place — always three parts, each a substring; on a miss the receiver whole, then undefined twice.
+// PURE by contract.
+func stringCutAtPassing(vm VM, name string, v Value, args []Value) (Value, error) {
+	cb, err := readElemCallback(vm, name, args)
+	if err != nil {
+		return Undefined, err
+	}
+	s := *(*string)(v.Ptr)
+	for off, i := 0, 0; off < len(s); i++ {
+		r, w := text.TextFirst(s[off:])
+		hit, err := cb.Test(i, RuneValue(r))
+		if err != nil {
+			return Undefined, err
+		}
+		if hit {
+			return NewArrayValue([]Value{
+				newStringValueCounted(s[:off], int64(i)),
+				newStringValueCounted(s[off:off+w], 1),
+				newStringValueCounted(s[off+w:], int64(v.Data)-int64(i)-1),
+			}, false), nil
+		}
+		off += w
+	}
+	return NewArrayValue([]Value{v, Undefined, Undefined}, false), nil
 }
 
 // textMatchArg is runesEncodeMatchArg's reading — text content, an element class (rune / byte / in-range
@@ -221,8 +442,9 @@ func textMatchArg(name string, a Value) (txt string, isElement bool, matchable b
 
 // ---------------------------------------------------------------------------
 // The structural members: the trim family, the anchored pair (has_/remove_ prefix/suffix), replace, and the pads.
-// Every argument is text content (runesEncodeMatchArg); none of them takes a predicate.
-//   - trim*            a set of single symbols, stripped repeat-while; no argument = the blank set (text.IsBlankRune)
+// Every argument is text content (runesEncodeMatchArg); none of them takes a test (the test forms are above).
+//   - trim*            a set of single symbols, stripped repeat-while; no argument = whitespace ∪ NUL (text.IsBlankRune);
+//                      a function raises, naming the test form (trim_if, …)
 //   - *_prefix/suffix  a homogeneous set of runs; the longest anchored run wins; remove_* removes it once
 //   - replace(old, new) every occurrence of the run old, leftmost and non-overlapping; an empty old matches nothing
 //   - pad_*(n[, fill]) n counts symbols; the fill is exactly one symbol, the space by default
@@ -252,10 +474,13 @@ func stringReadElementSet(name string, args []Value, refuse string) ([]rune, err
 	return set, nil
 }
 
-// stringReadRunSet reads a homogeneous set of runs (the anchored pair, split, partition): an element-typed argument
+// stringReadRunSet reads a homogeneous set of runs (the anchored pair, split, split_once): an element-typed argument
 // is a run of its encoding, but one call may not mix element-typed and text-typed arguments. A function raises
 // with onFunction, the member's own statement of what it takes.
 func stringReadRunSet(name string, args []Value, onFunction string) ([][]rune, error) {
+	if err := refuseArrayArgs(name, textArgKind, "s", args); err != nil {
+		return nil, err
+	}
 	runs := make([][]rune, 0, len(args))
 	sawElement, sawText := false, false
 	for _, a := range args {
@@ -283,10 +508,14 @@ func stringReadRunSet(name string, args []Value, onFunction string) ([][]rune, e
 // set — a substring, with the symbol count carried over; the receiver itself when nothing is stripped. The ends
 // are read one symbol at a time (text.TextFirst/TextLast), so the cost is the symbols removed, never the
 // receiver's length; an undecodable octet is its escape here too, so a stray octet can be trimmed by passing it
-// as the set (s.trim(s[0])). The name is the member called, for the errors.
+// as the set (s.trim(s[0])). The name is the member called and test its test form, for the errors
+// (refuseTextSetArgs).
 // PURE by contract.
-func stringTrimmed(name string, v Value, args []Value, start, end bool) (Value, error) {
-	set, err := stringReadElementSet(name, args, "a set of elements (the anchored run form is remove_prefix/remove_suffix; no predicate reading)")
+func stringTrimmed(name, test string, v Value, args []Value, start, end bool) (Value, error) {
+	if err := refuseTextSetArgs(name, test, symbolArgKind, "symbol", "'x'", args); err != nil {
+		return Undefined, err
+	}
+	set, err := stringReadElementSet(name, args, symbolArgKind)
 	if err != nil {
 		return Undefined, err
 	}
@@ -330,7 +559,10 @@ func stringTrimmed(name string, v Value, args []Value, start, end bool) (Value, 
 // the errors.
 // PURE by contract.
 func stringAnchored(name string, v Value, args []Value, suffix bool) (octets, symbols int, err error) {
-	const onFunction = "an element or a run (no predicate reading — \"the first element satisfies f\" is index(f) == 0)"
+	const onFunction = "an element or a run (no predicate reading — \"the first element satisfies f\" is index_if(f) == 0)"
+	if err := refuseArrayArgs(name, textArgKind, "s", args); err != nil {
+		return 0, 0, err
+	}
 	s := *(*string)(v.Ptr)
 	octets = -1
 	sawElement, sawText := false, false
@@ -391,17 +623,21 @@ func stringWithoutAnchored(name string, v Value, args []Value, suffix bool) (Val
 // matches nothing. A valid-UTF-8 old is strings.ReplaceAll (a valid run's octet matches are its symbol matches);
 // one holding octet escapes is rebuilt symbol by symbol. The replacement needs no validity: its text is appended
 // as is — building joins octets, so it may complete a sequence with its neighbors, as any string building does —
-// and the result is recounted. The name is the member called, for the errors.
+// and the result is recounted. A function as old raises, naming the test form replace_if; new is read by
+// stringReadReplacement. The name is the member called, for the errors.
 // PURE by contract.
 func stringReplaced(name string, v Value, args []Value) (Value, error) {
-	if args[0].IsCallable() || args[1].IsCallable() {
-		return Undefined, errs.NewInvalidArgumentTypeError(name, "argument", "an element or a run (replace is never a predicate)", "function")
+	if args[0].IsCallable() {
+		return Undefined, seq.ErrFunctionAsValue(name, "replace_if", args[0].TypeName())
+	}
+	if err := refuseArrayArgs(name, textArgKind, "", args[:1]); err != nil {
+		return Undefined, err
 	}
 	old, _, matchable, err := textMatchArg(name, args[0])
 	if err != nil {
 		return Undefined, err
 	}
-	repl, _, _, err := textMatchArg(name, args[1]) // new is appended as text: building joins octets
+	repl, err := stringReadReplacement(name, args[1])
 	if err != nil {
 		return Undefined, err
 	}
@@ -413,10 +649,29 @@ func stringReplaced(name string, v Value, args []Value) (Value, error) {
 		return v, nil
 	}
 	if text.TextIsValid(old) {
+		hits := strings.Count(s, old)
+		if _, err := seq.ReplaceTotal(name, len(s)-hits*len(old), hits, len(repl)); err != nil {
+			return Undefined, err
+		}
 		return NewStringValue(strings.ReplaceAll(s, old, repl)), nil
 	}
+	hits, kept := 0, 0
+	for i := 0; i < len(s); {
+		if o, _, ok := text.PrefixRun(s[i:], old); ok {
+			hits++
+			i += o
+			continue
+		}
+		_, w := text.TextFirst(s[i:])
+		kept += w
+		i += w
+	}
+	size, err := seq.ReplaceTotal(name, kept, hits, len(repl))
+	if err != nil {
+		return Undefined, err
+	}
 	var b strings.Builder
-	b.Grow(len(s))
+	b.Grow(size)
 	for i := 0; i < len(s); {
 		if o, _, ok := text.PrefixRun(s[i:], old); ok {
 			b.WriteString(repl)
@@ -428,6 +683,16 @@ func stringReplaced(name string, v Value, args []Value) (Value, error) {
 		i += w
 	}
 	return NewStringValue(b.String()), nil
+}
+
+// stringReadReplacement reads the new of replace and replace_if as text (textMatchArg), appended as is — building
+// joins octets; an array raises (one value), and so does anything that is not text content, a function included.
+func stringReadReplacement(name string, a Value) (string, error) {
+	if a.Type == value.Array {
+		return "", seq.ErrArrayArgument(name, textArgKind, "")
+	}
+	repl, _, _, err := textMatchArg(name, a)
+	return repl, err
 }
 
 // stringPadded answers the receiver filled at the front (start) or the end up to n symbols; a width at or below the
@@ -447,7 +712,10 @@ func stringPadded(name string, v Value, args []Value, start bool) (Value, error)
 	}
 	fill := ' '
 	if len(args) == 2 {
-		set, err := stringReadElementSet(name, args[1:], "one fill element (a run fill hides a truncation rule; build the run and append it instead)")
+		if err := refuseArrayArgs(name, symbolArgKind, "", args[1:]); err != nil {
+			return Undefined, err
+		}
+		set, err := stringReadElementSet(name, args[1:], "one fill element (a run fill hides a truncation rule; build the run and concat it instead)")
 		if err != nil {
 			return Undefined, err
 		}
@@ -481,14 +749,26 @@ func stringPadded(name string, v Value, args []Value, start bool) (Value, error)
 }
 
 // ---------------------------------------------------------------------------
-// split(...seps) and partition(...seps): a separator is a run (an element being a run of one), a homogeneous set
-// of runs, a predicate on single symbols, or — no argument — the blank set (text.IsBlankRune). Runs match leftmost-longest
-// and never overlap; an empty run matches nothing.
+// split(...seps) and split_once(sep, ...more): a separator is a run (an element being a run of one) or a homogeneous
+// set of runs; split's no-argument form is whitespace ∪ NUL (text.IsBlankRune). Runs match leftmost-longest and never
+// overlap; an empty run matches nothing. A function raises, naming the test form (stringReadSeparators): split_if /
+// split_once_if cut at every / the first symbol that passes, walking the text in place.
 // ---------------------------------------------------------------------------
 
-// stringPiece is one piece of split/partition, as a string.
+// stringPiece is one piece of split/split_once, as a string.
 func stringPiece(elems []rune) Value {
 	return NewStringValue(text.EncodeText(elems))
+}
+
+// stringReadSeparators reads the separators of split / split_once: a function anywhere raises first, naming the
+// test form test; then a homogeneous set of runs (stringReadRunSet).
+func stringReadSeparators(name, test string, args []Value) ([][]rune, error) {
+	for _, a := range args {
+		if a.IsCallable() {
+			return nil, seq.ErrFunctionAsValue(name, test, a.TypeName())
+		}
+	}
+	return stringReadRunSet(name, args, textArgKind)
 }
 
 // ---------------------------------------------------------------------------
@@ -497,15 +777,25 @@ func stringPiece(elems []rune) Value {
 // ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
-// The add and edit members: append, prepend, push, push_first, chunk, splice, insert (slice is the Slice hook's
-// member spelling). No _in_place twins and no views: a string is immutable by construction. The add side reads
-// text content: append/prepend/splice's inserts are runs (an element being a run of one), push/push_first/insert
-// take exactly one symbol per argument.
+// The add and edit members: concat, concat_first, push, push_first, chunk, splice, insert (slice is the Slice
+// hook's member spelling). No _in_place twins and no views: a string is immutable by construction.
+// concat/concat_first take what + takes — text or a symbol, joined in argument order; splice's inserts are text
+// content (a run, or a symbol — an int code point included); push/push_first/insert take exactly one symbol per
+// argument. An array argument raises everywhere: the caller spreads it.
 // ---------------------------------------------------------------------------
 
-// stringAddItems reads the add side's operands (append, prepend, splice's inserts): every argument is text
-// content, concatenated in argument order — mixing elements and runs is fine here (x.append("ab", 'c') is
-// x + "ab" + 'c').
+// stringConcatItems reads concat/concat_first's operands: each is what the + operator accepts
+// (refuseTextConcatArgs), joined in argument order — x.concat("ab", 'c') is x + "ab" + 'c'. push is the element
+// verb a refusal names.
+func stringConcatItems(name, push string, args []Value) ([]rune, error) {
+	if err := refuseTextConcatArgs(name, push, args); err != nil {
+		return nil, err
+	}
+	return stringAddItems(name, args)
+}
+
+// stringAddItems reads text content in argument order (concat's operands once checked, splice's inserts): a run
+// joins its symbols, a symbol — a rune, a byte, an int code point — is one.
 func stringAddItems(name string, args []Value) ([]rune, error) {
 	items := make([]rune, 0, len(args))
 	for _, a := range args {
@@ -519,9 +809,13 @@ func stringAddItems(name string, args []Value) ([]rune, error) {
 }
 
 // stringPushItems reads push/push_first/insert's elements: each argument must be exactly one symbol — a text
-// argument raises even at length 1, which is the member's purpose (append/prepend take runs).
+// argument raises even at length 1, which is the member's purpose (concat/concat_first take text); an array
+// raises with the hint to spread it.
 func stringPushItems(name string, args []Value) ([]rune, error) {
-	return stringReadElementSet(name, args, "one element (a sequence argument never reads as an element here; append/prepend take runs)")
+	if err := refuseArrayArgs(name, symbolArgKind, "s", args); err != nil {
+		return nil, err
+	}
+	return stringReadElementSet(name, args, "one element (a sequence argument never reads as an element here; concat/concat_first take text)")
 }
 
 // runeSpanToByteSpan translates the rune-offset span [si, ei) into the byte-offset span of str that contains

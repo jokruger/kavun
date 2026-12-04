@@ -133,7 +133,7 @@ func TestVMReuse_Defer_NoLeakAcrossRuns(t *testing.T) {
 	src := `
 		log := []
 		f := func() {
-			defer func() { log = log.append("ran") }()
+			defer func() { log = log.push("ran") }()
 		}
 		f()
 		out = len(log)
@@ -150,9 +150,9 @@ func TestVMReuse_Defer_MultipleAcrossRuns(t *testing.T) {
 	src := `
 		log := []
 		f := func() {
-			defer func() { log = log.append("a") }()
-			defer func() { log = log.append("b") }()
-			defer func() { log = log.append("c") }()
+			defer func() { log = log.push("a") }()
+			defer func() { log = log.push("b") }()
+			defer func() { log = log.push("c") }()
 		}
 		f()
 		out = log

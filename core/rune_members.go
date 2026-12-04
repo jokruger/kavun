@@ -168,3 +168,24 @@ func runeIsUTF8(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 func runeIsASCII(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return BoolValue(rune(v.Data) < 0x80), nil
 }
+
+// Report whether the rune is whitespace: the Unicode `White_Space` property.
+//
+// The class of the text types' default `trim()` and `split()` set, without NUL — NUL is not a space. The
+// non-breaking space and the other Unicode spaces are; an [octet escape](kavun:type/string#undecodable-octets) is
+// not.
+//
+// ```go
+// ' '.is_space()        // => true
+// '\t'.is_space()       // => true
+// '\u00a0'.is_space()   // => true — the non-breaking space
+// '\u3000'.is_space()   // => true — the ideographic space
+// '\x00'.is_space()     // => false — NUL is not a space
+// 'a'.is_space()        // => false
+// " a\tb ".remove_if(func(c) { return c.is_space() })   // => "ab"
+// ```
+//
+//kavun:member is_space pure () -> bool
+func runeIsSpace(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	return BoolValue(text.IsSpaceRune(rune(v.Data))), nil
+}

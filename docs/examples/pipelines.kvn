@@ -13,12 +13,12 @@ orders = [
 ]
 
 paid_total = orders
-  .keep(o => o.paid)
+  .keep_if(o => o.paid)
   .map(o => o.total)
   .sum()
 
 vips = orders
-  .keep(o => o.total >= 100)
+  .keep_if(o => o.total >= 100)
   .map(o => o.customer)
   .sort()
 

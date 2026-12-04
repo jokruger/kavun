@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"uuid"
@@ -248,6 +249,32 @@ func bytesLast(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return ByteValue(o.Elements[len(o.Elements)-1]), nil
 }
 
+// Answer the first octet that passes the test; a miss raises unless a default is given.
+//
+// The test gets the octet, or `(index, octet)` when it does not accept one argument ([callbacks](#callbacks)); the
+// answer is the octet either way. A miss — nothing passes, or the receiver is empty — raises `invalid_value`, as
+// [`first`](#first) does on empty bytes, unless the trailing `default` is given.
+//
+// ```go
+// bytes("ab1c2").first_if(func(b) { return b >= b'0' && b <= b'9' })   // => byte(49)
+// bytes("ab1c2").last_if(func(b) { return b >= b'0' && b <= b'9' })    // => byte(50)
+// bytes("ab").first_if(func(b) { return b == b'z' }, b'?')             // => byte(63)
+// bytes("").first_if(func(b) { return true })                          // Error: invalid_value
+// ```
+//
+//kavun:member first_if pure (pred[, default]) -> byte
+func bytesFirstIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return bytesFindIf(vm, id.String(), v, args, false)
+}
+
+// Answer the last octet that passes the test; a miss raises unless a default is given; see
+// [`first_if`](#first_if).
+//
+//kavun:member last_if pure (pred[, default]) -> byte
+func bytesLastIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return bytesFindIf(vm, id.String(), v, args, true)
+}
+
 // Answer the smallest element; an empty `bytes` raises unless a default is given.
 //
 //kavun:member min pure ([default]) -> byte
@@ -278,89 +305,147 @@ func bytesMax(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return ByteValue(slices.Max(o.Elements)), nil
 }
 
-// Report whether an element, a run, a member of a set or a predicate match occurs; with no argument, whether any
-// element is significant.
+// Report whether an element, a run or a member of a set occurs.
 //
-// A function argument gets the element, or `(index, element)` when it does not accept one argument
-// ([callbacks](#callbacks)).
-//
-// `contains` takes the full menu: element, run, homogeneous variadic set, predicate, or absent.
-// `contains(fn)` ≡ `any(fn)` and `contains()` ≡ `any()`.
+// `contains` takes element, run or homogeneous variadic set; the argument is required. A member never unpacks a
+// collection: an `array` argument raises, and a set held in an array is spread at the call. A function is a test,
+// not a value: it raises, and [`contains_if`](#contains_if) ≡ [`any`](#any) takes it.
 //
 // ```go
 // bytes("héllo").contains("éll")      // => true — its UTF-8 octet run
 // bytes("abc").contains(b'x', b'b')   // => true — set
-// bytes("abc").contains(func(x) { return x > b'b' })   // => true
+// bytes("abc").contains([b'x', b'b']...)   // => true — the caller spreads
+// bytes("abc").contains([b'x', b'b'])      // Error: invalid_argument_type — spread it: s.contains(xs...)
+// bytes("ab").contains()              // Error: wrong_num_arguments
+// bytes("").contains(func(x) { return x > b'b' })   // Error: invalid_argument_type — the test form is contains_if
 // ```
 //
-//kavun:member contains pure (...x) -> bool
-func bytesContains(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
+//kavun:member contains pure (x, ...more) -> bool
+func bytesContains(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	// The empty run is contained everywhere, the same answer `in` gives.
-	m, err := bytesReadMatchArgs(vm, "contains", args, false)
+	m, err := bytesReadMatchArgs("contains", "contains_if or any", args, false)
 	if err != nil {
 		return Undefined, err
 	}
 	elems := (*Bytes)(v.Ptr).Elements
 
-	if m.runs != nil {
-		for _, r := range m.runs {
-			if len(r) == 0 {
-				return True, nil
-			}
+	for _, r := range m.runs {
+		if len(r) == 0 {
+			return True, nil
 		}
-		for i := range elems {
-			if seq.RunLengthAt(elems, i, m.runs) > 0 {
-				return True, nil
-			}
-		}
-		return False, nil
 	}
-
-	for i, r := range elems {
-		hit, err := m.matches(i, r)
-		if err != nil {
-			return Undefined, err
-		}
-		if hit {
+	for i := range elems {
+		if seq.RunLengthAt(elems, i, m.runs) > 0 {
 			return True, nil
 		}
 	}
 	return False, nil
 }
 
-// Count the matches of an element, a run (non-overlapping occurrences), a set or a predicate; with no argument, the
-// significant elements.
+// Report whether some octet passes the test; the same operation as [`any`](#any).
 //
-// A function argument gets the element, or `(index, element)` when it does not accept one argument
-// ([callbacks](#callbacks)).
+// ```go
+// bytes("abc").contains_if(func(x) { return x > b'b' })   // => true
+// ```
+//
+//kavun:member contains_if pure (pred) -> bool
+func bytesContainsIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	hit, err := bytesSomeIf(vm, id.String(), v, args)
+	if err != nil {
+		return Undefined, err
+	}
+	return BoolValue(hit), nil
+}
+
+// Report whether every octet is one of the arguments; `true` on empty bytes.
+//
+// Every argument is exactly one octet — a `byte`, an `int` in `[0, 255]`, an ASCII `rune`, or a text of one
+// octet; there is no run reading (a text or a `rune` of several octets raises). A function raises: [`contains_only_if`](#contains_only_if) ≡ [`all`](#all) takes it.
+//
+// ```go
+// bytes("abba").contains_only(b'a', b'b')   // => true
+// bytes("abc").contains_only('a', "b")      // => false
+// bytes("").contains_only(b'a')             // => true
+// bytes("ab").contains_only("ab")           // Error: invalid_argument_type — one octet per argument
+// ```
+//
+//kavun:member contains_only pure (x, ...more) -> bool
+func bytesContainsOnly(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+	m, err := bytesReadMatchArgs("contains_only", "contains_only_if or all", args, true)
+	if err != nil {
+		return Undefined, err
+	}
+	for _, r := range (*Bytes)(v.Ptr).Elements {
+		if !m.matches(r) {
+			return False, nil
+		}
+	}
+	return True, nil
+}
+
+// Report whether every octet passes the test; the same operation as [`all`](#all).
+//
+// ```go
+// bytes("abc").contains_only_if(func(x) { return x >= b'a' })   // => true
+// ```
+//
+//kavun:member contains_only_if pure (pred) -> bool
+func bytesContainsOnlyIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	hit, err := bytesEveryIf(vm, id.String(), v, args)
+	if err != nil {
+		return Undefined, err
+	}
+	return BoolValue(hit), nil
+}
+
+// Count the matches of an element, a run (non-overlapping occurrences) or a set.
+//
+// The argument is required — the length is [`len`](#len). A function raises: the test form is
+// [`count_if`](#count_if).
 //
 // ```go
 // bytes("banana").count(b'a')         // => 3
+// bytes(" a b ").count_if(func(b) { return !b.is_space() })   // => 2 — the test form
+// bytes("ab").count()                 // Error: wrong_num_arguments
 // ```
 //
-//kavun:member count pure (...x) -> int
-func bytesCount(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
-	m, err := bytesReadMatchArgs(vm, "count", args, false)
+//kavun:member count pure (x, ...more) -> int
+func bytesCount(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+	m, err := bytesReadMatchArgs("count", "count_if", args, false)
 	if err != nil {
 		return Undefined, err
 	}
 	elems := (*Bytes)(v.Ptr).Elements
 
 	n := int64(0)
-	if m.runs != nil {
-		for i := 0; i < len(elems); {
-			if k := seq.RunLengthAt(elems, i, m.runs); k > 0 {
-				n++
-				i += k
-			} else {
-				i++
-			}
+	for i := 0; i < len(elems); {
+		if k := seq.RunLengthAt(elems, i, m.runs); k > 0 {
+			n++
+			i += k
+		} else {
+			i++
 		}
-		return IntValue(n), nil
 	}
+	return IntValue(n), nil
+}
 
-	for i, r := range elems {
-		hit, err := m.matches(i, r)
+// Count the octets that pass the test.
+//
+// The test gets the octet, or `(index, octet)` when it does not accept one argument ([callbacks](#callbacks)).
+//
+// ```go
+// bytes("banana").count_if(func(x) { return x != b'a' })   // => 3
+// ```
+//
+//kavun:member count_if pure (pred) -> int
+func bytesCountIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	cb, err := readElemCallback(vm, id.String(), args)
+	if err != nil {
+		return Undefined, err
+	}
+	n := int64(0)
+	for i, r := range (*Bytes)(v.Ptr).Elements {
+		hit, err := cb.Test(i, ByteValue(r))
 		if err != nil {
 			return Undefined, err
 		}
@@ -371,15 +456,13 @@ func bytesCount(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	return IntValue(n), nil
 }
 
-// Keep only the matches of an element, a run, a set or a predicate; with no argument, the significant elements; see
-// [`remove`](#remove).
+// Keep only the matches of an element, a run or a set; see [`remove`](#remove).
 //
-// A function argument gets the element, or `(index, element)` when it does not accept one argument
-// ([callbacks](#callbacks)).
+// A function raises: the test form is [`keep_if`](#keep_if).
 //
-//kavun:member keep pure (...x) -> bytes
-func bytesKeep(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
-	out, err := bytesKept(vm, "keep", v, args)
+//kavun:member keep pure (x, ...more) -> bytes
+func bytesKeep(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+	out, err := bytesKept("keep", "keep_if", v, args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -388,13 +471,13 @@ func bytesKeep(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 
 // In-place twin of `keep`.
 //
-//kavun:member keep_in_place impure (...x) -> bytes
-func bytesKeepInPlace(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
+//kavun:member keep_in_place impure (x, ...more) -> bytes
+func bytesKeepInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "keep_in_place"
 	if v.Immutable {
 		return Undefined, errs.NewNotMutableError(name, v.TypeName())
 	}
-	out, err := bytesKept(vm, name, v, args)
+	out, err := bytesKept(name, "keep_if_in_place", v, args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -402,22 +485,21 @@ func bytesKeepInPlace(vm VM, v Value, _ member.ID, args []Value) (Value, error) 
 	return v, nil
 }
 
-// Remove every match of an element, a run, a set or a predicate; with no argument, the elements of the
-// [blank set](#the-blank-set).
+// Remove every match of an element, a run or a set.
 //
-// A function argument gets the element, or `(index, element)` when it does not accept one argument
-// ([callbacks](#callbacks)).
-//
-// `remove` and [`keep`](#keep) both take the full menu and act on every occurrence; a miss is a silent no-op.
+// `remove` and [`keep`](#keep) take the same readings and act on every occurrence; a miss is a silent no-op. The
+// argument is required. A function raises: the test form is [`remove_if`](#remove_if).
 //
 // ```go
 // bytes("banana").keep(b'a')        // => bytes([97, 97, 97])
 // bytes("banana").remove("an")        // => bytes([98, 97])
+// bytes(" a b ").remove_if(func(b) { return b.is_space() })   // => bytes([97, 98]) — the test form
+// bytes(" a b ").remove()             // Error: wrong_num_arguments
 // ```
 //
-//kavun:member remove pure (...x) -> bytes
-func bytesRemove(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
-	out, err := bytesRemaining(vm, "remove", v, args)
+//kavun:member remove pure (x, ...more) -> bytes
+func bytesRemove(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+	out, err := bytesRemaining("remove", "remove_if", v, args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -426,13 +508,13 @@ func bytesRemove(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 
 // In-place twin of `remove`.
 //
-//kavun:member remove_in_place impure (...x) -> bytes
-func bytesRemoveInPlace(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
+//kavun:member remove_in_place impure (x, ...more) -> bytes
+func bytesRemoveInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "remove_in_place"
 	if v.Immutable {
 		return Undefined, errs.NewNotMutableError(name, v.TypeName())
 	}
-	out, err := bytesRemaining(vm, name, v, args)
+	out, err := bytesRemaining(name, "remove_if_in_place", v, args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -440,63 +522,150 @@ func bytesRemoveInPlace(vm VM, v Value, _ member.ID, args []Value) (Value, error
 	return v, nil
 }
 
-// Report whether some element matches a value, a set or a predicate; with no argument, whether any element is
-// significant.
+// Keep only the octets that pass the test; see [`remove_if`](#remove_if).
 //
-// A function argument gets the element, or `(index, element)` when it does not accept one argument
-// ([callbacks](#callbacks)).
+// ```go
+// bytes("a1b2").keep_if(func(x) { return x >= b'0' && x <= b'9' })   // => bytes([49, 50])
+// ```
 //
-// `any`/`all` take a value, a function, or nothing; a run argument raises.
+//kavun:member keep_if pure (pred) -> bytes
+func bytesKeepIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	out, err := bytesFilteredIf(vm, id.String(), v, args, true)
+	if err != nil {
+		return Undefined, err
+	}
+	return NewBytesValue(out, false), nil
+}
+
+// In-place twin of `keep_if`.
+//
+//kavun:member keep_if_in_place impure (pred) -> bytes
+func bytesKeepIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	name := id.String()
+	if v.Immutable {
+		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+	}
+	out, err := bytesFilteredIf(vm, name, v, args, true)
+	if err != nil {
+		return Undefined, err
+	}
+	(*Bytes)(v.Ptr).Set(out)
+	return v, nil
+}
+
+// Remove every octet that passes the test.
+//
+// The test gets the octet, or `(index, octet)` when it does not accept one argument ([callbacks](#callbacks)).
+// `remove_if` and [`keep_if`](#keep_if) are duals.
+//
+// ```go
+// bytes("a b").remove_if(func(x) { return x == b' ' })   // => bytes([97, 98])
+// bytes("ab").remove_if(b'a')                           // Error: invalid_argument_type — a test is a function
+// ```
+//
+//kavun:member remove_if pure (pred) -> bytes
+func bytesRemoveIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	out, err := bytesFilteredIf(vm, id.String(), v, args, false)
+	if err != nil {
+		return Undefined, err
+	}
+	return NewBytesValue(out, false), nil
+}
+
+// In-place twin of `remove_if`.
+//
+//kavun:member remove_if_in_place impure (pred) -> bytes
+func bytesRemoveIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	name := id.String()
+	if v.Immutable {
+		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+	}
+	out, err := bytesFilteredIf(vm, name, v, args, false)
+	if err != nil {
+		return Undefined, err
+	}
+	(*Bytes)(v.Ptr).Set(out)
+	return v, nil
+}
+
+// Sort the octets into two piles in one pass: `[the matches of the arguments, the rest]`.
+//
+// The arguments are read as [`keep`](#keep) reads them — an octet or a piece of text, several a homogeneous set —,
+// so `x.separate(a, b)` is `[x.keep(a, b), x.remove(a, b)]`: a piece matches as a run. Each pile is `bytes`, in the
+// original order. A function raises: the test form is [`separate_if`](#separate_if).
+//
+// ```go
+// bytes("abab").separate(b'a')        // => [bytes([97, 97]), bytes([98, 98])]
+// bytes("abcab").separate("ab")       // => [bytes([97, 98, 97, 98]), bytes([99])] — a piece matches as a run
+// ```
+//
+//kavun:member separate pure (x, ...more) -> array
+func bytesSeparate(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	return bytesSeparated(id.String(), v, args)
+}
+
+// Sort the octets into two piles in one pass: `[passing the test, the rest]`.
+//
+// The test gets the octet, or `(index, octet)` when it does not accept one argument ([callbacks](#callbacks)),
+// once per octet; `x.separate_if(f)` is `[x.keep_if(f), x.remove_if(f)]`, each pile `bytes` in the original order.
+//
+// ```go
+// bytes("a1b2").separate_if(func(b) { return b >= b'0' && b <= b'9' })   // => [bytes([49, 50]), bytes([97, 98])]
+// ```
+//
+//kavun:member separate_if pure (pred) -> array
+func bytesSeparateIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return bytesSeparatedIf(vm, id.String(), v, args)
+}
+
+// Report whether some octet passes the test; `false` on empty bytes.
+//
+// The test gets the octet, or `(index, octet)` when it does not accept one argument ([callbacks](#callbacks)).
+// `any`, [`all`](#all) and [`none`](#none) take exactly one test; the value questions are
+// [`contains`](#contains) and [`contains_only`](#contains_only).
 //
 // ```go
 // bytes("abc").any(func(x) { return x == b'c' })       // => true
 // bytes("abc").all(func(x) { return x >= b'a' })       // => true
+// bytes("abc").none(func(x) { return x == b'z' })      // => true
+// bytes("abc").any(b'c')                               // Error: invalid_argument_type — the value form is contains
 // ```
 //
-//kavun:member any pure (...x) -> bool
-func bytesAny(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
-	m, err := bytesReadMatchArgs(vm, "any", args, true)
+//kavun:member any pure (pred) -> bool
+func bytesAny(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	hit, err := bytesSomeIf(vm, id.String(), v, args)
 	if err != nil {
 		return Undefined, err
 	}
-	for i, r := range (*Bytes)(v.Ptr).Elements {
-		hit, err := m.matches(i, r)
-		if err != nil {
-			return Undefined, err
-		}
-		if hit {
-			return True, nil
-		}
-	}
-	return False, nil
+	return BoolValue(hit), nil
 }
 
-// Report whether every element matches a value, a set or a predicate; with no argument, whether every element is
-// significant; see [`any`](#any).
+// Report whether every octet passes the test; `true` on empty bytes; see [`any`](#any).
 //
-// A function argument gets the element, or `(index, element)` when it does not accept one argument
-// ([callbacks](#callbacks)).
-//
-//kavun:member all pure (...x) -> bool
-func bytesAll(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
-	// True on empty bytes.
-	m, err := bytesReadMatchArgs(vm, "all", args, true)
+//kavun:member all pure (pred) -> bool
+func bytesAll(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	hit, err := bytesEveryIf(vm, id.String(), v, args)
 	if err != nil {
 		return Undefined, err
 	}
-	for i, r := range (*Bytes)(v.Ptr).Elements {
-		hit, err := m.matches(i, r)
-		if err != nil {
-			return Undefined, err
-		}
-		if !hit {
-			return False, nil
-		}
-	}
-	return True, nil
+	return BoolValue(hit), nil
 }
 
-// Sort the octets by value; there is no comparator.
+// Report whether no octet passes the test; `true` on empty bytes; see [`any`](#any).
+//
+//kavun:member none pure (pred) -> bool
+func bytesNone(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	hit, err := bytesSomeIf(vm, id.String(), v, args)
+	if err != nil {
+		return Undefined, err
+	}
+	return BoolValue(!hit), nil
+}
+
+// Sort the octets by value, ascending; there is no comparator.
+//
+// Stable, as every sort is — equal octets are identical, so nothing distinguishes their order. Descending is
+// [`rsort`](#rsort).
 //
 // ```go
 // bytes("cba").sort()             // => bytes([97, 98, 99])
@@ -521,6 +690,33 @@ func bytesSortInPlace(_ VM, v Value, id member.ID, args []Value) (Value, error) 
 		return Undefined, errs.NewNotMutableError(name, v.TypeName())
 	}
 	slices.Sort(o.Elements)
+	return v, nil
+}
+
+// Sort the octets by value, descending; see [`sort`](#sort).
+//
+// ```go
+// bytes("acb").rsort()            // => bytes([99, 98, 97])
+// ```
+//
+//kavun:member rsort pure () -> bytes
+func bytesRsort(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	o := (*Bytes)(v.Ptr)
+	sorted := slices.Clone(o.Elements)
+	slices.SortFunc(sorted, func(a, b byte) int { return cmp.Compare(b, a) })
+	return NewBytesValue(sorted, false), nil
+}
+
+// In-place twin of `rsort`.
+//
+//kavun:member rsort_in_place impure () -> bytes
+func bytesRsortInPlace(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	name := id.String()
+	o := (*Bytes)(v.Ptr)
+	if v.Immutable {
+		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+	}
+	slices.SortFunc(o.Elements, func(a, b byte) int { return cmp.Compare(b, a) })
 	return v, nil
 }
 
@@ -616,14 +812,12 @@ func bytesForEach(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	return v, nil
 }
 
-// Answer the first position of a match of an element, a run or a predicate, or `undefined` (the `default` when
-// given) on a miss.
+// Answer the first position of a match of an element or a run, or `undefined` (the `default` when given) on a
+// miss.
 //
-// A function argument gets the element, or `(index, element)` when it does not accept one argument
-// ([callbacks](#callbacks)).
-//
-// The only two locators; answers are **octet positions**, directly usable with `[i]`, `[i:j]`, `slice()`. A miss
-// answers `undefined` — never `-1` — or the optional trailing default.
+// Answers are **octet positions**, directly usable with `[i]`, `[i:j]`, `slice()`. A miss answers `undefined` —
+// never `-1` — or the optional trailing default. A function raises: the test forms are [`index_if`](#index_if)
+// and [`index_last_if`](#index_last_if).
 //
 // ```go
 // bytes("héllo").index(b'l')          // => 3 — h=0, é=1..2, l=3
@@ -631,18 +825,43 @@ func bytesForEach(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 // bytes("héllo").index_last(b'l')     // => 4
 // bytes("abc").index(b'z')            // => undefined
 // bytes("abc").index(b'z', -1)        // => -1 — only if you ask for it
+// bytes("abc").index()                // Error: wrong_num_arguments
 // ```
 //
-//kavun:member index pure ([x[, default]]) -> int
-func bytesIndex(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
-	return bytesLocate(vm, "index", v, args, false)
+//kavun:member index pure (x[, default]) -> int
+func bytesIndex(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+	return bytesLocate("index", "index_if", v, args, false)
 }
 
 // Answer the last position of a match, or `undefined` (the `default` when given) on a miss; see [`index`](#index).
 //
-//kavun:member index_last pure ([x[, default]]) -> int
-func bytesIndexLast(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
-	return bytesLocate(vm, "index_last", v, args, true)
+//kavun:member index_last pure (x[, default]) -> int
+func bytesIndexLast(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+	return bytesLocate("index_last", "index_last_if", v, args, true)
+}
+
+// Answer the first position of an octet that passes the test, or `undefined` (the `default` when given) on a
+// miss.
+//
+// The test gets the octet, or `(index, octet)` when it does not accept one argument ([callbacks](#callbacks)).
+//
+// ```go
+// bytes("abca").index_if(func(x) { return x == b'a' })        // => 0
+// bytes("abca").index_last_if(func(x) { return x == b'a' })   // => 3
+// bytes("abc").index_if(func(x) { return x == b'z' }, -1)     // => -1
+// ```
+//
+//kavun:member index_if pure (pred[, default]) -> int
+func bytesIndexIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return bytesLocateIf(vm, id.String(), v, args, false)
+}
+
+// Answer the last position of an octet that passes the test, or `undefined` (the `default` when given) on a miss;
+// see [`index_if`](#index_if).
+//
+//kavun:member index_last_if pure (pred[, default]) -> int
+func bytesIndexLastIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return bytesLocateIf(vm, id.String(), v, args, true)
 }
 
 // Cut into pieces of the given widths, then what remains: `k` widths answer `k + 1` `bytes`.
@@ -778,33 +997,37 @@ func bytesSliceView(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	return res, nil
 }
 
-// Add the arguments at the back as whole operands, each text operand contributing its UTF-8 octets.
+// Join the arguments at the back, in argument order, each text operand contributing its UTF-8 octets: each is
+// what `+` takes — text (a `string`, `runes`, `bytes`) or a symbol (a `rune`, a `byte`).
 //
-// `append`/`prepend` take whole operands in order — `x.append(a, b)` ≡ `x + a + b` — mixing runs and elements
-// freely; each text operand contributes its UTF-8 octets.
+// `x.concat(a)` ≡ `x + a`, and `x.concat(a, b)` ≡ `x + a + b`: whatever `+` refuses, `concat` refuses — `bytes + 98`
+// raises, so `b.concat(98)` does too; one octet by value is [`push`](#push) (`b.push(98)`). An `array` is never
+// unpacked (spread it at the call). No arguments is a no-op.
 //
 // ```go
-// bytes("ab").append("cd", 'é', b'\xff', u"z")  // => bytes([97, 98, 99, 100, 195, 169, 255, 122])
-// bytes("cd").prepend("ab", b'x')     // => bytes([97, 98, 120, 99, 100])
+// bytes("ab").concat("cd", 'é', b'\xff', u"z")  // => bytes([97, 98, 99, 100, 195, 169, 255, 122])
+// bytes("cd").concat_first("ab", b'x')           // => bytes([97, 98, 120, 99, 100])
+// bytes("ab").concat(98)                         // Error: invalid_argument_type — an int is no text: push(98)
+// bytes("ab").push(98)                           // => bytes([97, 98, 98])
 // ```
 //
-//kavun:member append pure (...xs) -> bytes
-func bytesAppend(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	return bytesTypeAppend(v, args, false)
+//kavun:member concat pure (...xs) -> bytes
+func bytesConcat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	return bytesTypeConcat(v, id.String(), args, false)
 }
 
-// In-place twin of `append`.
+// In-place twin of `concat`.
 //
-//kavun:member append_in_place impure (...xs) -> bytes
-func bytesAppendInPlace(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	return bytesTypeAppend(v, args, true)
+//kavun:member concat_in_place impure (...xs) -> bytes
+func bytesConcatInPlace(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	return bytesTypeConcat(v, id.String(), args, true)
 }
 
-// Add the arguments at the front as whole operands, in argument order; see [`append`](#append).
+// Join the arguments at the front, in argument order; see [`concat`](#concat).
 //
-//kavun:member prepend pure (...xs) -> bytes
-func bytesPrepend(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	items, err := bytesAddItems("prepend", args)
+//kavun:member concat_first pure (...xs) -> bytes
+func bytesConcatFirst(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	items, err := bytesConcatItems(id.String(), "push_first", args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -815,17 +1038,17 @@ func bytesPrepend(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	return NewBytesValue(out, false), nil
 }
 
-// In-place twin of `prepend`.
+// In-place twin of `concat_first`.
 //
-//kavun:member prepend_in_place impure (...xs) -> bytes
-func bytesPrependInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	const name = "prepend_in_place"
-	items, err := bytesAddItems(name, args)
-	if err != nil {
-		return Undefined, err
-	}
+//kavun:member concat_first_in_place impure (...xs) -> bytes
+func bytesConcatFirstInPlace(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	name := id.String()
 	if v.Immutable {
 		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+	}
+	items, err := bytesConcatItems(name, "push_first", args)
+	if err != nil {
+		return Undefined, err
 	}
 	o := (*Bytes)(v.Ptr)
 	o.Set(slices.Insert(o.Elements, 0, items...))
@@ -843,7 +1066,7 @@ func bytesPrependInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error
 // bytes("ab").push(b'\xff')           // => bytes([97, 98, 255])
 // bytes("ab").push('c')               // => bytes([97, 98, 99]) — ASCII rune = one octet
 // bytes("ab").push(256)               // Error: invalid_value: (push) an int reads as one octet and must be in [0, 255]
-// bytes("ab").push('é')               // Error: invalid_value: the value does not fit a single element (2 octets — use append)
+// bytes("ab").push('é')               // Error: invalid_value: the value does not fit a single element (2 octets — use concat)
 // bytes("ab").push("c")               // Error: invalid_argument_type — a sequence never reads as one element here
 // ```
 //
@@ -927,6 +1150,9 @@ func bytesInsert(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if err != nil {
 		return Undefined, err
 	}
+	if err := refuseArrayItems(name, octetElemKind, "s."+name+"(i, xs...)", args[1:]); err != nil {
+		return Undefined, err
+	}
 	items, err := bytesPushItems(name, args[1:])
 	if err != nil {
 		return Undefined, err
@@ -946,6 +1172,9 @@ func bytesInsertInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 	o := (*Bytes)(v.Ptr)
 	at, err := readEditPos(name, args, len(o.Elements))
 	if err != nil {
+		return Undefined, err
+	}
+	if err := refuseArrayItems(name, octetElemKind, "s."+name+"(i, xs...)", args[1:]); err != nil {
 		return Undefined, err
 	}
 	items, err := bytesPushItems(name, args[1:])
@@ -975,6 +1204,9 @@ func bytesSplice(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	}
 	var items []byte
 	if len(args) > 2 {
+		if err = refuseArrayItems("splice", octetArgKind, "s.splice(start, n, xs...)", args[2:]); err != nil {
+			return Undefined, err
+		}
 		if items, err = bytesAddItems("splice", args[2:]); err != nil {
 			return Undefined, err
 		}
@@ -1001,6 +1233,9 @@ func bytesSpliceInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 	}
 	var items []byte
 	if len(args) > 2 {
+		if err = refuseArrayItems(name, octetArgKind, "s."+name+"(start, n, xs...)", args[2:]); err != nil {
+			return Undefined, err
+		}
 		if items, err = bytesAddItems(name, args[2:]); err != nil {
 			return Undefined, err
 		}
@@ -1149,25 +1384,23 @@ func bytesRepeat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Split the octets into an array of the pieces between the separators.
 //
-// Separators from the dispatch menu: element, run, homogeneous variadic set, element-level predicate, or absent
-// (= the blank set). **Explicit separators keep empty pieces** (n hits → n+1 pieces); the no-arg blank form drops
-// empties; an empty-run separator matches nothing. No limit argument exists. The pieces are `bytes`.
+// A separator is an element or a run; several are a homogeneous variadic set; with no argument the separators are
+// the runs of ASCII whitespace ∪ NUL. **Explicit separators keep empty pieces** (n hits → n+1 pieces); the no-arg form
+// drops empties; an empty-run separator matches nothing. No limit argument exists (one cut is
+// [`split_once`](#split_once)). A function raises: the test form is [`split_if`](#split_if). The pieces are `bytes`.
 //
 // ```go
-//
-//	bytes("a,,b").split(b',')           // => [bytes([97]), bytes([]), bytes([98])] — empties kept
-//	bytes("a::b").split("::")           // => [bytes([97]), bytes([98])]
-//	bytes("a,b;c").split(b',', b';')    // => [bytes([97]), bytes([98]), bytes([99])]
-//	bytes("a,b").split(b',', "::")      // Error: invalid_argument_type — mixed element + run set
-//	bytes("a1b2c").split(func(x) { return x >= b'0' && x <= b'9' })
-//	                                    // => [bytes([97]), bytes([98]), bytes([99])]
-//	bytes("ab").split("")               // => [bytes([97, 98])] — an empty run matches nothing
-//
+// bytes("a,,b").split(b',')           // => [bytes([97]), bytes([]), bytes([98])] — empties kept
+// bytes("a::b").split("::")           // => [bytes([97]), bytes([98])]
+// bytes("a,b;c").split(b',', b';')    // => [bytes([97]), bytes([98]), bytes([99])]
+// bytes("a,b").split(b',', "::")      // Error: invalid_argument_type — mixed element + run set
+// bytes("ab").split("")               // => [bytes([97, 98])] — an empty run matches nothing
+// bytes("a1b").split(func(b) { return b == b'1' })   // Error: invalid_argument_type — the test form is split_if
 // ```
 //
 //kavun:member split pure (...seps) -> array
-func bytesSplit(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
-	const name = "split"
+func bytesSplit(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	name := id.String()
 	elems := (*Bytes)(v.Ptr).Elements
 
 	if len(args) == 0 {
@@ -1189,39 +1422,12 @@ func bytesSplit(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 		return NewArrayValue(pieces, false), nil
 	}
 
-	pieces := make([]Value, 0, 4)
-	start := 0
-
-	if args[0].IsCallable() {
-		if len(args) > 1 {
-			return Undefined, seq.ErrPredicateAmongMany(name)
-		}
-		cb, err := newElemCallback(vm, name, args[0])
-		if err != nil {
-			return Undefined, err
-		}
-		for i, e := range elems {
-			res, err := cb.Call(i, ByteValue(e))
-			if err != nil {
-				return Undefined, err
-			}
-			hit, err := res.IsTrue()
-			if err != nil {
-				return Undefined, err
-			}
-			if hit {
-				pieces = append(pieces, bytesPiece(elems[start:i]))
-				start = i + 1
-			}
-		}
-		pieces = append(pieces, bytesPiece(elems[start:]))
-		return NewArrayValue(pieces, false), nil
-	}
-
-	runs, err := bytesReadRunSet(name, args, "one reading per call (a function among several arguments always raises)")
+	runs, err := bytesReadSeparators(name, "split_if", args)
 	if err != nil {
 		return Undefined, err
 	}
+	pieces := make([]Value, 0, 4)
+	start := 0
 	for i := 0; i < len(elems); {
 		if k := seq.RunLengthAt(elems, i, runs); k > 0 {
 			pieces = append(pieces, bytesPiece(elems[start:i]))
@@ -1233,6 +1439,22 @@ func bytesSplit(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	}
 	pieces = append(pieces, bytesPiece(elems[start:]))
 	return NewArrayValue(pieces, false), nil
+}
+
+// Split the octets at every octet that passes the test; the passing octets are dropped.
+//
+// The test gets the octet, or `(index, octet)` when it does not accept one argument ([callbacks](#callbacks)).
+// Every passing octet is a cut — n of them make n+1 pieces, so neighbouring ones and ones at the ends leave empty
+// pieces. The pieces are `bytes`.
+//
+// ```go
+// bytes("a1b2c").split_if(func(b) { return b >= b'0' && b <= b'9' })   // => [bytes([97]), bytes([98]), bytes([99])]
+// bytes("1a").split_if(func(b) { return b == b'1' })                  // => [bytes([]), bytes([97])]
+// ```
+//
+//kavun:member split_if pure (pred) -> array
+func bytesSplitIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return bytesSplitPieces(vm, id.String(), v, args)
 }
 
 // Split the octets into an array of lines at `\n`, `\r\n` or `\r`; a trailing line break adds no empty last line.
@@ -1255,89 +1477,81 @@ func bytesSplitLines(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	return NewArrayValue(arr, false), nil
 }
 
-// Split at the first separator hit into exactly three pieces, `[before, sep, after]`.
+// Split around the first match of a separator into three parts, `[head, separator, tail]`.
 //
-// A miss answers `[b, bytes(), bytes()]`. With no argument the separator is the whole first maximal run of blank
-// octets. Separators take the same menu as [`split`](#split); the pieces are `bytes`.
+// The separators are read as [`split`](#split) reads them — an element or a run, several a homogeneous set — and
+// the first position where one matches is the cut, the longest separator there winning. The answer is always three
+// parts, each `bytes`: a head or a tail with nothing in it is empty, and only a **miss** answers `undefined` — the
+// receiver whole, then `undefined` twice. At least one separator is required. A function raises: the test form is
+// [`split_once_if`](#split_once_if).
 //
 // ```go
-// bytes("k=v=w").partition("=")       // => [bytes([107]), bytes([61]), bytes([118, 61, 119])]
+// bytes("k=v=w").split_once("=")       // => [bytes([107]), bytes([61]), bytes([118, 61, 119])]
+// bytes("k=").split_once(b'=')         // => [bytes([107]), bytes([61]), bytes([])]
+// bytes("kv").split_once("=")          // => [bytes([107, 118]), undefined, undefined] — a miss
+// bytes("kv").split_once()             // Error: wrong_num_arguments
 // ```
 //
-//kavun:member partition pure (...seps) -> array
-func bytesPartition(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
-	// The separator at the first hit is the longest run at that position.
-	const name = "partition"
+//kavun:member split_once pure (sep, ...more) -> array
+func bytesSplitOnce(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	runs, err := bytesReadSeparators(id.String(), "split_once_if", args)
+	if err != nil {
+		return Undefined, err
+	}
 	elems := (*Bytes)(v.Ptr).Elements
-	found, n := -1, 0
-
-	switch {
-	case len(args) == 0:
-		for i, e := range elems {
-			if text.IsBlankByte(e) {
-				found, n = i, 1
-				for found+n < len(elems) && text.IsBlankByte(elems[found+n]) {
-					n++
-				}
-				break
-			}
-		}
-
-	case args[0].IsCallable():
-		if len(args) > 1 {
-			return Undefined, seq.ErrPredicateAmongMany(name)
-		}
-		cb, err := newElemCallback(vm, name, args[0])
-		if err != nil {
-			return Undefined, err
-		}
-		for i, e := range elems {
-			res, err := cb.Call(i, ByteValue(e))
-			if err != nil {
-				return Undefined, err
-			}
-			hit, err := res.IsTrue()
-			if err != nil {
-				return Undefined, err
-			}
-			if hit {
-				found, n = i, 1
-				break
-			}
-		}
-
-	default:
-		runs, err := bytesReadRunSet(name, args, "one reading per call (a function among several arguments always raises)")
-		if err != nil {
-			return Undefined, err
-		}
-		for i := range elems {
-			if k := seq.RunLengthAt(elems, i, runs); k > 0 {
-				found, n = i, k
-				break
-			}
+	for i := range elems {
+		if k := seq.RunLengthAt(elems, i, runs); k > 0 {
+			return bytesSplitOnceAnswer(elems, i, k), nil
 		}
 	}
-
-	if found < 0 {
-		return NewArrayValue([]Value{bytesPiece(elems), bytesPiece(nil), bytesPiece(nil)}, false), nil
-	}
-	return NewArrayValue([]Value{bytesPiece(elems[:found]), bytesPiece(elems[found : found+n]), bytesPiece(elems[found+n:])}, false), nil
+	return bytesSplitOnceAnswer(elems, -1, 0), nil
 }
 
-// Repeatedly drop the elements at both ends while they belong to the set (the blank set with no argument).
+// Split around the first octet that passes the test into three parts, `[head, octet, tail]`.
 //
-// A **set of elements**, stripped while they repeat at the edge; a run argument raises (the anchored run form is
-// `remove_prefix`/`remove_suffix`); no arguments = the blank set.
+// The test gets the octet, or `(index, octet)` when it does not accept one argument ([callbacks](#callbacks)), up
+// to the first that passes. The answer is [`split_once`](#split_once)'s: always three parts, and on a miss the
+// receiver whole, then `undefined` twice.
+//
+// ```go
+// bytes("ab1c").split_once_if(func(b) { return b >= b'0' && b <= b'9' })   // => [bytes([97, 98]), bytes([49]), bytes([99])]
+// bytes("ab").split_once_if(func(b) { return b >= b'0' && b <= b'9' })     // => [bytes([97, 98]), undefined, undefined]
+// ```
+//
+//kavun:member split_once_if pure (pred) -> array
+func bytesSplitOnceIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	cb, err := readElemCallback(vm, id.String(), args)
+	if err != nil {
+		return Undefined, err
+	}
+	elems := (*Bytes)(v.Ptr).Elements
+	for i, r := range elems {
+		hit, err := cb.Test(i, ByteValue(r))
+		if err != nil {
+			return Undefined, err
+		}
+		if hit {
+			return bytesSplitOnceAnswer(elems, i, 1), nil
+		}
+	}
+	return bytesSplitOnceAnswer(elems, -1, 0), nil
+}
+
+// Repeatedly drop the elements at both ends while they belong to the set (ASCII whitespace ∪ NUL with no argument).
+//
+// A **set of elements** — every argument one octet —, stripped while they repeat at the edge; a run argument raises
+// (the anchored run form is `remove_prefix`/`remove_suffix`); no arguments = ASCII whitespace ∪ NUL. A function is a test,
+// not an octet: it raises, and [`trim_if`](#trim_if) takes it.
 //
 // ```go
 // bytes("xxhixx").trim(b'x')          // => bytes([104, 105])
-// bytes("xyhi").trim("xy")            // Error: invalid_argument_type: trim takes a set of elements, not a run
+// bytes("xyhi").trim("xy")            // Error: invalid_argument_type: one argument is one octet — write b'x'
+// bytes("").trim(func(b) { return true })   // Error: invalid_argument_type — the test form is trim_if
 // ```
 //
 //kavun:member trim pure (...set) -> bytes
 func bytesTrim(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	out, err := bytesTrimmed("trim", v, args, true, true)
+	out, err := bytesTrimmed("trim", "trim_if", v, args, true, true)
 	if err != nil {
 		return Undefined, err
 	}
@@ -1352,7 +1566,7 @@ func bytesTrimInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if v.Immutable {
 		return Undefined, errs.NewNotMutableError(name, v.TypeName())
 	}
-	out, err := bytesTrimmed(name, v, args, true, true)
+	out, err := bytesTrimmed(name, "trim_if_in_place", v, args, true, true)
 	if err != nil {
 		return Undefined, err
 	}
@@ -1360,11 +1574,11 @@ func bytesTrimInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	return v, nil
 }
 
-// Drop the leading elements that belong to the set (the blank set with no argument); see [`trim`](#trim).
+// Drop the leading elements that belong to the set (ASCII whitespace ∪ NUL with no argument); see [`trim`](#trim).
 //
 //kavun:member trim_start pure (...set) -> bytes
 func bytesTrimStart(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	out, err := bytesTrimmed("trim_start", v, args, true, false)
+	out, err := bytesTrimmed("trim_start", "trim_start_if", v, args, true, false)
 	if err != nil {
 		return Undefined, err
 	}
@@ -1379,7 +1593,7 @@ func bytesTrimStartInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, err
 	if v.Immutable {
 		return Undefined, errs.NewNotMutableError(name, v.TypeName())
 	}
-	out, err := bytesTrimmed(name, v, args, true, false)
+	out, err := bytesTrimmed(name, "trim_start_if_in_place", v, args, true, false)
 	if err != nil {
 		return Undefined, err
 	}
@@ -1387,11 +1601,11 @@ func bytesTrimStartInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, err
 	return v, nil
 }
 
-// Drop the trailing elements that belong to the set (the blank set with no argument); see [`trim`](#trim).
+// Drop the trailing elements that belong to the set (ASCII whitespace ∪ NUL with no argument); see [`trim`](#trim).
 //
 //kavun:member trim_end pure (...set) -> bytes
 func bytesTrimEnd(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	out, err := bytesTrimmed("trim_end", v, args, false, true)
+	out, err := bytesTrimmed("trim_end", "trim_end_if", v, args, false, true)
 	if err != nil {
 		return Undefined, err
 	}
@@ -1406,12 +1620,140 @@ func bytesTrimEndInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error
 	if v.Immutable {
 		return Undefined, errs.NewNotMutableError(name, v.TypeName())
 	}
-	out, err := bytesTrimmed(name, v, args, false, true)
+	out, err := bytesTrimmed(name, "trim_end_if_in_place", v, args, false, true)
 	if err != nil {
 		return Undefined, err
 	}
 	(*Bytes)(v.Ptr).Set(out)
 	return v, nil
+}
+
+// Drop the leading and the trailing run of octets that pass the test.
+//
+// The test gets the octet (a `byte`), or `(index, octet)` when it does not accept one argument
+// ([callbacks](#callbacks)); the index is the octet's position in the receiver, at either end. The value form, a
+// set of octets, is [`trim`](#trim).
+//
+// ```go
+// bytes("12ab3").trim_if(func(b) { return b >= b'0' && b <= b'9' })        // => bytes([97, 98])
+// bytes("12ab3").trim_start_if(func(b) { return b >= b'0' && b <= b'9' })  // => bytes([97, 98, 51])
+// bytes("12ab3").trim_end_if(func(b) { return b >= b'0' && b <= b'9' })    // => bytes([49, 50, 97, 98])
+// bytes("abcd").trim_if(func(i, b) { return i == 0 || i == 3 })            // => bytes([98, 99])
+// bytes("ab").trim_if(b'a')                                                // Error: invalid_argument_type — a test is a function
+// ```
+//
+//kavun:member trim_if pure (pred) -> bytes
+func bytesTrimIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	elems, lo, hi, err := bytesPassingEnds(vm, id.String(), v, args, true, true)
+	if err != nil {
+		return Undefined, err
+	}
+	return NewBytesValue(slices.Clone(elems[lo:hi]), false), nil
+}
+
+// In-place twin of `trim_if`.
+//
+// The receiver changes only once every test has answered: a test that raises leaves it untouched.
+//
+//kavun:member trim_if_in_place impure (pred) -> bytes
+func bytesTrimIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	name := id.String()
+	if v.Immutable {
+		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+	}
+	elems, lo, hi, err := bytesPassingEnds(vm, name, v, args, true, true)
+	if err != nil {
+		return Undefined, err
+	}
+	(*Bytes)(v.Ptr).Set(slices.Clone(elems[lo:hi]))
+	return v, nil
+}
+
+// Drop the leading run of octets that pass the test; see [`trim_if`](#trim_if).
+//
+// The same operation as [`drop_while`](#drop_while).
+//
+//kavun:member trim_start_if pure (pred) -> bytes
+func bytesTrimStartIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	elems, lo, _, err := bytesPassingEnds(vm, id.String(), v, args, true, false)
+	if err != nil {
+		return Undefined, err
+	}
+	return NewBytesValue(slices.Clone(elems[lo:]), false), nil
+}
+
+// In-place twin of `trim_start_if`.
+//
+//kavun:member trim_start_if_in_place impure (pred) -> bytes
+func bytesTrimStartIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	name := id.String()
+	if v.Immutable {
+		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+	}
+	elems, lo, _, err := bytesPassingEnds(vm, name, v, args, true, false)
+	if err != nil {
+		return Undefined, err
+	}
+	(*Bytes)(v.Ptr).Set(slices.Clone(elems[lo:]))
+	return v, nil
+}
+
+// Drop the trailing run of octets that pass the test; see [`trim_if`](#trim_if).
+//
+//kavun:member trim_end_if pure (pred) -> bytes
+func bytesTrimEndIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	elems, _, hi, err := bytesPassingEnds(vm, id.String(), v, args, false, true)
+	if err != nil {
+		return Undefined, err
+	}
+	return NewBytesValue(slices.Clone(elems[:hi]), false), nil
+}
+
+// In-place twin of `trim_end_if`.
+//
+//kavun:member trim_end_if_in_place impure (pred) -> bytes
+func bytesTrimEndIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	name := id.String()
+	if v.Immutable {
+		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+	}
+	elems, _, hi, err := bytesPassingEnds(vm, name, v, args, false, true)
+	if err != nil {
+		return Undefined, err
+	}
+	(*Bytes)(v.Ptr).Set(slices.Clone(elems[:hi]))
+	return v, nil
+}
+
+// Answer the leading run of octets that pass the test.
+//
+// The test gets the octet, or `(index, octet)` when it does not accept one argument ([callbacks](#callbacks)).
+// [`drop_while`](#drop_while) answers the rest, so `x.take_while(f).concat(x.drop_while(f))` is `x`.
+//
+// ```go
+// bytes("12ab").take_while(func(b) { return b >= b'0' && b <= b'9' })   // => bytes([49, 50])
+// bytes("12ab").drop_while(func(b) { return b >= b'0' && b <= b'9' })   // => bytes([97, 98])
+// ```
+//
+//kavun:member take_while pure (pred) -> bytes
+func bytesTakeWhile(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	elems, lo, _, err := bytesPassingEnds(vm, id.String(), v, args, true, false)
+	if err != nil {
+		return Undefined, err
+	}
+	return NewBytesValue(slices.Clone(elems[:lo]), false), nil
+}
+
+// Answer the octets after the leading run that passes the test; the same operation as
+// [`trim_start_if`](#trim_start_if); see [`take_while`](#take_while).
+//
+//kavun:member drop_while pure (pred) -> bytes
+func bytesDropWhile(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	elems, lo, _, err := bytesPassingEnds(vm, id.String(), v, args, true, false)
+	if err != nil {
+		return Undefined, err
+	}
+	return NewBytesValue(slices.Clone(elems[lo:]), false), nil
 }
 
 // Report whether the `bytes` value starts with the element or run, or with any of a set of them.
@@ -1511,15 +1853,17 @@ func bytesRemoveSuffixInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, 
 
 // Replace every occurrence of `old`, an element or a run, with `new`.
 //
-// Element or run in both positions; every occurrence, leftmost, non-overlapping.
+// Element or run in both positions; every occurrence, leftmost, non-overlapping. A function as `old` raises: the
+// test form is [`replace_if`](#replace_if).
 //
 // ```go
 // bytes("a-b-c").replace(b'-', " / ")     // => bytes([97, 32, 47, 32, 98, 32, 47, 32, 99])
+// bytes("").replace(func(b) { return true }, b'+')   // Error: invalid_argument_type — the test form is replace_if
 // ```
 //
 //kavun:member replace pure (old, new) -> bytes
 func bytesReplace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	out, err := bytesReplaced("replace", v, args)
+	out, err := bytesReplaced("replace", "replace_if", v, args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -1534,7 +1878,43 @@ func bytesReplaceInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error
 	if v.Immutable {
 		return Undefined, errs.NewNotMutableError(name, v.TypeName())
 	}
-	out, err := bytesReplaced(name, v, args)
+	out, err := bytesReplaced(name, "replace_if_in_place", v, args)
+	if err != nil {
+		return Undefined, err
+	}
+	(*Bytes)(v.Ptr).Set(out)
+	return v, nil
+}
+
+// Replace every octet that passes the test with `new`.
+//
+// The test gets the octet, or `(index, octet)` when it does not accept one argument ([callbacks](#callbacks)).
+// `new` is read as [`replace`](#replace) reads it: an octet, a rune (its octets) or a piece of text.
+//
+// ```go
+// bytes("a1b2").replace_if(func(b) { return b >= b'0' && b <= b'9' }, b'#')   // => bytes([97, 35, 98, 35])
+// bytes("ab").replace_if(func(i, b) { return i == 0 }, "xy")                 // => bytes([120, 121, 98])
+// bytes("ab").replace_if(func(b) { return true }, [b'x'])                    // Error: invalid_argument_type — pass one value
+// ```
+//
+//kavun:member replace_if pure (pred, new) -> bytes
+func bytesReplaceIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	out, err := bytesReplacedIf(vm, id.String(), v, args)
+	if err != nil {
+		return Undefined, err
+	}
+	return NewBytesValue(out, false), nil
+}
+
+// In-place twin of `replace_if`.
+//
+//kavun:member replace_if_in_place impure (pred, new) -> bytes
+func bytesReplaceIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	name := id.String()
+	if v.Immutable {
+		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+	}
+	out, err := bytesReplacedIf(vm, name, v, args)
 	if err != nil {
 		return Undefined, err
 	}

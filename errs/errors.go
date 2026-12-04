@@ -371,11 +371,13 @@ func NewNotIterableError(valType string) *Error {
 	}
 }
 
+// NewNotAppendableError is the refusal of a type with no concat (the Append hook): reached only by host code
+// calling Value.Append, so it names the operation, not a script member.
 func NewNotAppendableError(valType string) *Error {
 	return &Error{
 		Kind:        KindNotAppendable,
 		Recoverable: true,
-		Message:     fmt.Sprintf("type %s does not support append", valType),
+		Message:     fmt.Sprintf("type %s does not support concatenation", valType),
 	}
 }
 

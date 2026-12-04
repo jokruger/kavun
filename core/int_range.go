@@ -129,7 +129,7 @@ func NewStaticIntRangeValue(o *IntRange) Value {
 // That laziness fixes the member roster: **no member of `range` answers a new materialized sequence of its own
 // elements.** Every transform that exists (`slice`, `reverse`, `sort`, `dedup`, `unique`) is a closed form on
 // `start`/`stop`/`step` and answers another `range`; `chunk(n)` answers an array *of* ranges. Anything that could
-// produce arbitrary elements (`map`, `keep`, `append`, …) is deliberately absent — spell it `.array().map(...)`.
+// produce arbitrary elements (`map`, `keep`, `concat`, …) is deliberately absent — spell it `.array().map(...)`.
 //
 // The element answers (`first`, `last`, `min`, `max`) and the aggregations (`sum`, `avg`): all six carry the uniform
 // optional trailing `[default]`: an empty range has no answer to give, so without a
@@ -165,8 +165,8 @@ func NewStaticIntRangeValue(o *IntRange) Value {
 // ### Materializing members and the sequence limit
 //
 // A range is lazy, but some members need its elements one by one: `array()`, `join()`, `string()`/`runes()`/
-// `bytes()`, `for_each`, `reduce`, `index`/`index_last`, and the set/predicate/blank readings of
-// `contains`/`count`/`any`/`all`, as well as `chunk(n)`'s array of ranges. These hold to the same ceiling as
+// `bytes()`, `for_each`, `reduce`, `index`/`index_last`, the set reading of `contains`/`count`,
+// `contains_only`, and the test forms (`contains_if`, `count_if`, `index_if`, `any`, `all`, …), as well as `chunk(n)`'s array of ranges. These hold to the same ceiling as
 // `repeat` (`4294967296` elements, see [vm.md](kavun:doc/vm)) and raise `invalid_value` past it instead of
 // allocating — `range(0, 1 << 62).array()` raises `(array) result would be 4611686018427387904 elements, past
 // the 4294967296 limit`. The free constructors `array(r)`/`string(r)`/`runes(r)` decline such a range as a
@@ -214,7 +214,7 @@ func NewStaticIntRangeValue(o *IntRange) Value {
 //
 //	acc := []
 //	for x in range(10, 0, 3) {
-//	    acc = acc + x
+//	    acc = acc.push(x)
 //	}
 //	// acc == [10, 7, 4, 1]
 //
@@ -289,10 +289,11 @@ func NewStaticIntRangeValue(o *IntRange) Value {
 // ### The operators a range does not have
 //
 // `+`, `-` and `*` are **not defined** on a range and raise (`range + int`, `range - int`, `range * int`) — a
-// range is a read-only formula, so there is nothing to append to, remove from, or repeat. Nor does a range
-// spread into another sequence's operator: it is **one element**, like any other non-`array` value
-// (`[9] + (1..4)` → `[9, range(1, 4)]`). Materialize it first when you want the elements — `[9] + (1..4).array()`
-// → `[9, 1, 2, 3]`. The members mirror this exactly: a range has `contains`, and no `append`/`remove`/`repeat`.
+// range is a read-only formula, so there is nothing to add to, remove from, or repeat. Nor does a range join
+// another sequence: it is **one element**, like any other non-`array` value (`[9].push(1..4)` →
+// `[9, range(1, 4)]`; `[9] + (1..4)` raises). Materialize it first when you want the elements —
+// `[9] + (1..4).array()` → `[9, 1, 2, 3]`. The members mirror this exactly: a range has `contains`, and no
+// `concat`/`remove`/`repeat`.
 //
 // ### Membership: `x in r`
 //
@@ -303,13 +304,13 @@ func NewStaticIntRangeValue(o *IntRange) Value {
 // 4 in range(1, 10, 2)     // => false
 // ```
 //
-// A sequence operand (`array` or `range`) asks for the *run* reading, which is deferred on `range` and raises
-// saying so (`the run reading on a range is deferred until the vectorized integer sequence type exists; write
-// .array() explicitly`). A callable operand raises too — an operator operand is always a value; the predicate
-// reading is spelled `r.contains(f)` / `r.any(f)`:
+// A `range` operand asks for the *piece* reading, which is deferred and raises saying so (`the piece reading on a
+// range is deferred until the vectorized integer sequence type exists`). An `array`
+// operand raises: one operand is one int, and several are spelled `r.contains(xs...)`. A callable operand raises
+// too — an operator operand is always a value; a test is spelled `r.contains_if(f)` / `r.any(f)`:
 //
 // ```go
-// [2, 3] in range(1, 10)                    // Error: not_implemented — deferred (not_implemented)
+// [2, 3] in range(1, 10)                    // Error: invalid_argument_type — spread it: r.contains(xs...)
 // (2..4) in range(1, 10)                    // Error: not_implemented — deferred
 // func(x) { return x > 2 } in range(1, 10)  // Error: invalid_value — write r.any(fn)
 // ```
@@ -317,13 +318,15 @@ func NewStaticIntRangeValue(o *IntRange) Value {
 // ### A range as the other side's operand
 //
 // On `array`'s side a `range` is **one element**, like every value that is not itself an `array` — a range is
-// never spread implicitly. Materializing is spelled at the call site, and then it is an ordinary array:
+// never spread implicitly, and it is not a sequence `+` or `concat` joins. Materializing is spelled at the call
+// site, and then it is an ordinary array:
 //
 // ```go
-// [9] + range(1, 4)                  // => [9, range(1, 4)] — one element
+// [9].push(range(1, 4))              // => [9, range(1, 4)] — one element
+// [9] + range(1, 4)                  // Error: invalid_binary_operator: array + range — not an array
 // [9] + range(1, 4).array()          // => [9, 1, 2, 3] — spelled
-// [1, 2, 3] - range(2, 4)            // => [1, 2, 3] — no element equals the range
-// [1, 2, 3] - range(2, 4).array()    // => [1] — removes the run 2, 3
+// [1, 2, 3].remove(range(2, 4))      // => [1, 2, 3] — no element equals the range
+// [1, 2, 3].remove(range(2, 4).array()...)   // => [1] — spread: each int is one argument
 // ```
 //
 // The reason is forward-looking: a range that quietly became an `array` would answer an `array` today and an
@@ -337,11 +340,12 @@ func NewStaticIntRangeValue(o *IntRange) Value {
 // range(1, 4) + range(4, 7)   // Error: invalid_binary_operator: range + range
 // ```
 //
-// `range + array` is the one exception, and it is the array's doing, not the range's: the range has no reading
-// for an array, so it hands the operation over and the array prepends it as one element.
+// Nor with an array on the right: the range hands the operation over, and the array answers no `+` with a left
+// operand that is not an array.
 //
 // ```go
-// range(1, 4) + [1]           // => [range(1, 4), 1]
+// range(1, 4) + [1]           // Error: invalid_binary_operator: range + array
+// [1].push_first(range(1, 4)) // => [range(1, 4), 1]
 // ```
 //
 // On the text types (`string`/`runes`/`bytes`), a `range` argument or operand raises — they accept text content
@@ -349,19 +353,18 @@ func NewStaticIntRangeValue(o *IntRange) Value {
 //
 // ## Argument dispatch
 //
-// Argument-taking search members (`contains`, `count`, `any`, `all`, `index`, `index_last`) share one reading
-// menu: an **`int` element**, a **variadic set** of ints (match = "∈ the set"), a **predicate function** ([callbacks](#callbacks)), or
-// **no argument** — the blank-set reading, which for `range` is the set `{0}` ("significant" = non-zero). All
-// readings are closed forms. A sequence argument (`array` or `range`) would be the run reading, which is
-// **deferred** on `range` and raises telling you to write `.array()` explicitly — except on `any`/`all`, where a
-// run argument is refused **permanently** (there is no universal reading of "any equals this run"). Mixing a
-// function with other arguments in one variadic call raises.
+// The value-form search members (`contains`, `count`, `index`, `index_last`) share one reading menu: an **`int`
+// element** or a **variadic set** of ints (match = "∈ the set"); the argument is required. A `range` argument
+// would be the piece reading, which is **deferred** and raises saying so — except
+// on `contains_only`, where a range argument is refused **permanently**. An `array` argument raises: a member never
+// unpacks a collection, the caller spreads it (`r.contains(xs...)`). A function is a test, not a value: it raises,
+// and the test forms (`contains_if`, `contains_only_if`, `count_if`, `index_if`, `index_last_if`, and the
+// quantifiers `any`, `all`, `none`) take exactly one.
 //
 // ## Callbacks
 //
-// A member that takes a function — the predicate reading of the search members, `for_each`, `reduce` — calls it in the
-// **fewest form it accepts**, read from the callable's arity and whether it is variadic, never from what kind of
-// callable it is:
+// A member that takes a function — the test forms, `for_each`, `reduce` — calls it in the **fewest form it
+// accepts**, read from the callable's arity and whether it is variadic, never from what kind of callable it is:
 //
 // - a per-element callback gets the element when it accepts one argument, else `(index, element)`; anything else
 // raises;
@@ -373,8 +376,8 @@ func NewStaticIntRangeValue(o *IntRange) Value {
 // choose the form, reorder, fix or drop arguments:
 //
 // ```go
-// range(0, 6).count(func(i, x) { return i % 2 == 0 })     // => 3 — accepts two, not one
-// range(0, 10).index(func(x, ...rest) { return x > 6 })   // => 7 — accepts one: the element
+// range(0, 6).count_if(func(i, x) { return i % 2 == 0 })     // => 3 — accepts two, not one
+// range(0, 10).index_if(func(x, ...rest) { return x > 6 })   // => 7 — accepts one: the element
 // range(1, 5).reduce(0, max)                              // => 4
 // ```
 //
@@ -498,53 +501,46 @@ func intRangeTypeEqual(v Value, other Value, final bool) bool {
 }
 
 // ---------------------------------------------------------------------------
-// The match members: contains / count / any / all. A range has no keep/remove (a lazy sequence never answers a
-// materialized sequence of its own elements). The readings:
-//   - no argument      the significant elements (not 0)
-//   - a function       a predicate, f/1(element) or f/2(index, element)
+// The match members, value form: contains / contains_only / count. A range has no keep/remove (a lazy sequence
+// never answers a materialized sequence of its own elements). At least one argument (the dispatcher refuses
+// none); the readings:
 //   - an int           one element; several form a set
-//   - array or range   a run: deferred until the vectorized integer sequence type exists, so it raises
+//   - a range          a piece: deferred until the vectorized integer sequence type exists, so it raises
+//                      (contains_only has no piece reading at all)
+//   - an array         raises: a member never unpacks a collection, the caller spreads it (xs...)
+// A function is never a value to match: it raises at the argument, naming the test form.
 // ---------------------------------------------------------------------------
 
-// intRangeMatch is a match member's argument list after reading; exactly one reading is set.
+// intRangeMatch is a match member's argument list after reading: a set of elements.
 type intRangeMatch struct {
-	significant bool          // no argument
-	pred        *ElemCallback // a predicate
-	elems       []int64       // a set of elements
+	elems []int64
 }
 
-// intRangeReadMatchArgs reads a match member's arguments. allowRuns is false for any/all, which never have a run
-// reading; for contains/count the run reading exists but is not implemented yet.
-func intRangeReadMatchArgs(vm VM, name string, args []Value, allowRuns bool) (intRangeMatch, error) {
-	if len(args) == 0 {
-		return intRangeMatch{significant: true}, nil
+// intRangeReadMatchArgs reads a value form's arguments; test names its test form, for the refusal of a function.
+// allowRuns is false for contains_only, which never has a piece reading; for contains/count the piece reading exists
+// but is not implemented yet.
+func intRangeReadMatchArgs(name, test string, args []Value, allowRuns bool) (intRangeMatch, error) {
+	for _, a := range args {
+		if a.IsCallable() {
+			return intRangeMatch{}, seq.ErrFunctionAsValue(name, test, a.TypeName())
+		}
 	}
-
-	if args[0].IsCallable() {
-		if len(args) > 1 {
-			return intRangeMatch{}, seq.ErrPredicateAmongMany(name)
-		}
-		cb, err := newElemCallback(vm, name, args[0])
-		if err != nil {
-			return intRangeMatch{}, err
-		}
-		return intRangeMatch{pred: cb}, nil
+	if err := refuseArrayArgs(name, rangeArgKind, "r", args); err != nil {
+		return intRangeMatch{}, err
 	}
 
 	var m intRangeMatch
 	firstRun := -1
 	for i, a := range args {
 		switch {
-		case a.IsCallable():
-			return intRangeMatch{}, seq.ErrFunctionInSet(name)
-		case a.Type == value.Array || a.Type == value.IntRange:
+		case a.Type == value.IntRange:
 			if firstRun < 0 {
 				firstRun = i
 			}
 		case a.Type == value.Int:
 			m.elems = append(m.elems, int64(a.Data))
 		default:
-			return intRangeMatch{}, errs.NewInvalidArgumentTypeError(name, "argument", "int (the element type), a predicate, or nothing", a.TypeName())
+			return intRangeMatch{}, errs.NewInvalidArgumentTypeError(name, "argument", "int (the element type)", a.TypeName())
 		}
 	}
 	if firstRun >= 0 && m.elems != nil {
@@ -552,94 +548,160 @@ func intRangeReadMatchArgs(vm VM, name string, args []Value, allowRuns bool) (in
 	}
 	if firstRun >= 0 {
 		if !allowRuns {
-			return intRangeMatch{}, errs.NewInvalidArgumentTypeError(name, "argument", "an element or a predicate (this member declares no run reading)", args[firstRun].TypeName())
+			return intRangeMatch{}, errs.NewInvalidArgumentTypeError(name, "argument", "an element (this member declares no run reading)", args[firstRun].TypeName())
 		}
-		return intRangeMatch{}, errs.NewNotImplementedError("(" + name + ") the run reading on a range is deferred until the vectorized integer sequence type exists; write .array() explicitly")
+		return intRangeMatch{}, errs.NewNotImplementedError("(" + name + ") the piece reading on a range is deferred until the vectorized integer sequence type exists")
 	}
 	return m, nil
 }
 
-// matches reports whether element e at index i matches the reading.
-func (m *intRangeMatch) matches(i int, e int64) (bool, error) {
-	switch {
-	case m.significant:
-		return e != 0, nil
-	case m.pred != nil:
-		res, err := m.pred.Call(i, IntValue(e))
-		if err != nil {
-			return false, err
-		}
-		return res.IsTrue()
-	}
-	return slices.Contains(m.elems, e), nil
+// matches reports whether element e matches the reading.
+func (m *intRangeMatch) matches(e int64) bool {
+	return slices.Contains(m.elems, e)
 }
 
 // ---------------------------------------------------------------------------
-// The locators: index([x[, default]]) / index_last([x[, default]]) — the position of the first / last match:
-//   - no argument      the first / last significant element (not 0)
-//   - a function       a predicate, f/1(element) or f/2(index, element)
-//   - an int           one element, compared with ==
-//   - array or range   a run: deferred until the vectorized integer sequence type exists, so it raises (never
-//                      approximated by an array)
-// A miss answers undefined, or the trailing default.
+// The match members, test form: count_if / contains_if / contains_only_if / index_if / index_last_if / first_if /
+// last_if, and the
+// quantifiers any / all / none. The one argument is a test, f/1(element) or f/2(index, element)
+// (readElemCallback, read before the range is walked — in place, never materialized: intRangeWalk); anything else
+// raises as map's argument does.
 // ---------------------------------------------------------------------------
 
-// intRangeLocate is the body of index and index_last; name is the member called, for the errors.
-func intRangeLocate(vm VM, name string, v Value, args []Value, last bool) (Value, error) {
+// intRangeSomeIf reports whether some element passes the test: the body of any, contains_if and (negated) none.
+func intRangeSomeIf(vm VM, name string, v Value, args []Value) (bool, error) {
+	cb, err := readElemCallback(vm, name, args)
+	if err != nil {
+		return false, err
+	}
+	first, step, n, err := intRangeWalk(name, v)
+	if err != nil {
+		return false, err
+	}
+	for i := range n {
+		hit, err := cb.Test(i, IntValue(first+int64(i)*step))
+		if err != nil || hit {
+			return hit, err
+		}
+	}
+	return false, nil
+}
+
+// intRangeEveryIf reports whether every element passes the test (true on an empty range): the body of all and
+// contains_only_if.
+func intRangeEveryIf(vm VM, name string, v Value, args []Value) (bool, error) {
+	cb, err := readElemCallback(vm, name, args)
+	if err != nil {
+		return false, err
+	}
+	first, step, n, err := intRangeWalk(name, v)
+	if err != nil {
+		return false, err
+	}
+	for i := range n {
+		hit, err := cb.Test(i, IntValue(first+int64(i)*step))
+		if err != nil || !hit {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+// intRangeLocateIf is the body of index_if and index_last_if: the position of the first / last element passing
+// the test (index_last_if walks from the end, stopping at the first pass it meets); a miss answers undefined, or
+// the trailing default.
+func intRangeLocateIf(vm VM, name string, v Value, args []Value, last bool) (Value, error) {
 	if len(args) > 2 {
 		return Undefined, ErrArgCount
 	}
-	elems, err := intRangeMaterialize(name, v)
+	cb, err := readElemCallback(vm, name, args)
 	if err != nil {
 		return Undefined, err
 	}
-
-	if len(args) == 0 {
-		idx := -1
-		for i, e := range elems {
-			if e != 0 {
-				idx = i
-				if !last {
-					break
-				}
-			}
-		}
-		return locatorAnswer(idx, nil)
+	first, step, n, err := intRangeWalk(name, v)
+	if err != nil {
+		return Undefined, err
 	}
-
-	needle, dflt := args[0], args[1:]
-
-	if needle.IsCallable() {
-		cb, err := newElemCallback(vm, name, needle)
+	for k := range n {
+		i := k
+		if last {
+			i = n - 1 - k
+		}
+		hit, err := cb.Test(i, IntValue(first+int64(i)*step))
 		if err != nil {
 			return Undefined, err
 		}
-		idx := -1
-		for i, e := range elems {
-			res, err := cb.Call(i, IntValue(e))
-			if err != nil {
-				return Undefined, err
-			}
-			hit, err := res.IsTrue()
-			if err != nil {
-				return Undefined, err
-			}
-			if hit {
-				idx = i
-				if !last {
-					break
-				}
-			}
+		if hit {
+			return locatorAnswer(i, args[1:])
 		}
-		return locatorAnswer(idx, dflt)
 	}
+	return locatorAnswer(-1, args[1:])
+}
 
-	if needle.Type == value.Array || needle.Type == value.IntRange {
-		return Undefined, errs.NewNotImplementedError("(" + name + ") the run reading on a range is deferred until the vectorized integer sequence type exists; write .array() explicitly")
+// intRangeFindIf is the body of first_if and last_if: the first / last element passing the test (last_if walks
+// from the end); a miss — nothing passes, or the range is empty — raises unless the trailing default is given.
+func intRangeFindIf(vm VM, name string, v Value, args []Value, last bool) (Value, error) {
+	if len(args) > 2 {
+		return Undefined, ErrArgCount
 	}
+	cb, err := readElemCallback(vm, name, args)
+	if err != nil {
+		return Undefined, err
+	}
+	first, step, n, err := intRangeWalk(name, v)
+	if err != nil {
+		return Undefined, err
+	}
+	for k := range n {
+		i := k
+		if last {
+			i = n - 1 - k
+		}
+		e := IntValue(first + int64(i)*step)
+		hit, err := cb.Test(i, e)
+		if err != nil {
+			return Undefined, err
+		}
+		if hit {
+			return e, nil
+		}
+	}
+	return noPassResult(name, args[1:])
+}
 
+// ---------------------------------------------------------------------------
+// The locators: index(x[, default]) / index_last(x[, default]) — the position of the first / last match:
+//   - an int           one element, compared with ==
+//   - an array         raises: one argument is one int (the slot takes exactly one value)
+//   - a range          a piece: deferred until the vectorized integer sequence type exists, so it raises (never
+//                      approximated by an array)
+// A function raises (the test form is index_if / index_last_if). A miss answers undefined, or the trailing
+// default.
+// ---------------------------------------------------------------------------
+
+// intRangeLocate is the body of index and index_last; name is the member called and test its test form, for the
+// errors.
+func intRangeLocate(name, test string, v Value, args []Value, last bool) (Value, error) {
+	if len(args) > 2 {
+		return Undefined, ErrArgCount
+	}
+	needle, dflt := args[0], args[1:]
+	if needle.IsCallable() {
+		return Undefined, seq.ErrFunctionAsValue(name, test, needle.TypeName())
+	}
+	if err := refuseArrayArgs(name, rangeArgKind, "", args[:1]); err != nil {
+		return Undefined, err
+	}
+	if needle.Type == value.IntRange {
+		return Undefined, errs.NewNotImplementedError("(" + name + ") the piece reading on a range is deferred until the vectorized integer sequence type exists")
+	}
 	if needle.Type != value.Int {
-		return Undefined, errs.NewInvalidArgumentTypeError(name, "argument", "int (the element type), a predicate, or nothing", needle.TypeName())
+		return Undefined, errs.NewInvalidArgumentTypeError(name, "argument", "int (the element type)", needle.TypeName())
+	}
+
+	elems, err := intRangeMaterialize(name, v)
+	if err != nil {
+		return Undefined, err
 	}
 	idx := -1
 	for i, e := range elems {
@@ -840,6 +902,22 @@ func intRangeMaterialize(name string, v Value) ([]int64, error) {
 	return elems, nil
 }
 
+// intRangeWalk answers what a positional walk over the range needs, without materializing it: the first element,
+// the signed step and the count — element i is first + i*step. The count is held to the sequence ceiling
+// (seq.AllocLen) exactly as a materialization is, so a walk refuses the ranges intRangeMaterialize refuses, up
+// front and without allocating.
+func intRangeWalk(name string, v Value) (first, step int64, n int, err error) {
+	o := (*IntRange)(v.Ptr)
+	if n, err = seq.AllocLen(name, o.Len()); err != nil {
+		return 0, 0, 0, err
+	}
+	step = o.Step
+	if o.Start > o.Stop {
+		step = -step
+	}
+	return o.Start, step, n, nil
+}
+
 // intRangeElements is intRangeMaterialize answering the elements as values — the range's array form — built
 // directly rather than through an []int64.
 func intRangeElements(name string, v Value) ([]Value, error) {
@@ -885,16 +963,18 @@ func intRangeTypeAsArray(v Value) ([]Value, bool) {
 }
 
 // intRangeTypeContains is the `in` operator: an int is the element (a closed form on
-// Start/Stop/Step); the run reading is deferred with the member's own wording; a callable raises.
+// Start/Stop/Step); the piece reading is deferred with the member's own wording; a callable raises.
 func intRangeTypeContains(v Value, e Value) (bool, error) {
 	if e.IsCallable() {
-		return false, errs.NewInvalidValueError("(in) an operator operand is always a value — the predicate reading is contains(f)/any(f)")
+		return false, errs.NewInvalidValueError("(in) an operator operand is always a value — a test is contains_if(f) / any(f)")
 	}
 	switch e.Type {
 	case value.Int:
 		return (*IntRange)(v.Ptr).Contains(int64(e.Data)), nil
-	case value.Array, value.IntRange:
-		return false, errs.NewNotImplementedError("(in) the run reading on a range is deferred until the vectorized integer sequence type exists; write .array() explicitly")
+	case value.Array:
+		return false, seq.ErrArrayArgument("in", rangeArgKind, "r.contains")
+	case value.IntRange:
+		return false, errs.NewNotImplementedError("(in) the piece reading on a range is deferred until the vectorized integer sequence type exists")
 	}
 	return false, errs.NewInvalidArgumentTypeError("in", "operand", "int (the element type)", e.TypeName())
 }

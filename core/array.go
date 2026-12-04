@@ -50,8 +50,8 @@ func NewArrayValue(arr []Value, immutable bool) Value {
 // value. Every member without an `_in_place` suffix is non-mutating and returns a new array; the `_in_place` twins
 // mutate the shared body (see [In-place twins](#in-place-twins)).
 //
-// The structural edits (`trim`, `pad_start`/`pad_end`, `replace`) are sequence verbs, not text verbs: a fill
-// *element*, a set of *elements*, a run-or-element substitution.
+// The structural edits (`trim`, `pad_start`/`pad_end`, `replace`) take elements, not text: a fill *element*, a
+// set of *elements*, an element-for-element substitution.
 //
 // `first`, `last`, `min`, `max`, `sum`, `avg` all take the uniform optional trailing default. An **empty receiver
 // has no answer to give**, so without a default they raise `invalid_value` — exactly like a failed conversion, and
@@ -74,6 +74,35 @@ func NewArrayValue(arr []Value, immutable bool) Value {
 //
 // Container conversions are the element conversion applied element-wise, **all-or-nothing** — one inconvertible
 // element fails the whole call.
+//
+// ## Ordering and grouping
+//
+// The order members come in two forms: the value form orders, picks or groups by the elements themselves, the
+// function form by what a function answers for each element — the **key** — and still answers the original
+// elements, never the keys.
+//
+// | by the elements | by a key `fn` | answers |
+// | --- | --- | --- |
+// | [`sort()`](#sort), [`rsort()`](#rsort) | [`sort_by(fn, ...more)`](#sort_by), [`rsort_by(fn, ...more)`](#rsort_by) | the elements ascending / descending; later functions break ties |
+// | — | [`sort_with(before)`](#sort_with) | the elements in the order of a comparator `before(a, b)` |
+// | [`min()`](#min), [`max()`](#max) | [`min_by(fn)`](#min_by), [`max_by(fn)`](#max_by) | the smallest / largest element; the first of a tie |
+// | [`unique()`](#unique) | [`unique_by(fn)`](#unique_by) | the first element per distinct value / key |
+// | [`dedup()`](#dedup) | [`dedup_by(fn)`](#dedup_by) | one element per run of equal neighbors |
+// | — | [`group_by(fn)`](#group_by), [`count_by(fn)`](#count_by) | a `dict` from each key, as text, to its elements / their count |
+//
+// Every sort is **stable**: elements the order cannot tell apart keep their original order — descending too, so
+// `rsort()` is not `sort().reverse()`. A key function is called once per element, in order, in the
+// [callback forms](#callbacks): `sort_by` and `rsort_by` compute every key before anything is compared; `min_by`,
+// `max_by`, `unique_by` and `dedup_by` call it as they go, so an error it raises stops them before the later
+// elements are visited. The sorts, `unique_by` and `dedup_by` have
+// `_in_place` twins, which change the receiver only once the whole result is known.
+//
+// ```go
+// [1.0, 1, 2].rsort()                                       // => [2, 1.0, 1]
+// [{n: "b", v: 2}, {n: "a", v: 2}].sort_by(r => r.v).map(r => r.n)   // => ["b", "a"] — stable
+// ["one", "two", "three"].max_by(s => s.len())              // => "three"
+// [1, 2, 3, 4].group_by(x => x % 2 == 0 ? "even" : "odd")   // => dict({"even": [2, 4], "odd": [1, 3]})
+// ```
 //
 // ## Literals and construction
 //
@@ -189,11 +218,11 @@ func NewArrayValue(arr []Value, immutable bool) Value {
 //
 // | operator | reading |
 // | --- | --- |
-// | `a + x` | exactly `append(x)`: an `array` operand spreads its elements in as a run; **every other value** is appended as one element; `undefined` propagates (`a + undefined` → `undefined`); an `error` operand raises |
-// | `x + a` | exactly `prepend(x)` — the mirror, for a left operand that has no reading of its own for an array |
+// | `a + b` | exactly `concat(b)`: `b` must be an `array`, whose elements are joined; **any other value** raises `invalid_binary_operator` — one element is `push(x)`; an `undefined` or an `error` operand raises too |
+// | `x + a` | **not defined** — raises; a left operand that is not an array has no `+` with one |
 // | `a * n` | `repeat(n)`: the right operand is a **count**, not an element — the count is read exactly as `repeat` reads it (an `int`, a `byte`, a whole `float`/`decimal`, int text; a fractional or negative count raises `invalid_value`), any other operand type, or text that does not read as an int, raises `invalid_binary_operator`. No reflected direction — `n * a` raises |
-// | `a - x` | exactly `remove(x)`: an `array` operand removes every occurrence of that contiguous run — never set difference; every other value removes every equal element; `undefined` propagates |
-// | `x in a` | the value readings of `contains`: element or run; a callable operand raises — an operator operand is always a value |
+// | `a - x` | **not defined** — raises `invalid_binary_operator` whatever `x` is (an `undefined` operand raises with its own guidance); removal is [`remove`](#remove) |
+// | `x in a` | exactly `contains(x)`: the operand is **one element**, whatever its type (an `array` included); a callable operand raises — an operator operand is always a value |
 // | `a[i]` | the element at position `i` (an int position, negative counting from the end); a position outside the array raises `index_out_of_bounds`; [`get`](#get) is its member twin |
 // | `a[?i]` | the soft read: a position outside the array answers `undefined` (a key that is no position still raises). See [language § Soft reads](kavun:doc/language#soft-reads-xk-and-xname) |
 // | `a[i, j, …]`, `a[i,]` | the key list (one key and a comma: a key list of one): an **array** of the elements, each read as `a[i]`; an `array` or a `range` key is a list of positions; `a.get([i, j])` is its member twin. See [language § Key lists](kavun:doc/language#key-lists-xk1-k2) |
@@ -205,40 +234,28 @@ func NewArrayValue(arr []Value, immutable bool) Value {
 // | `==` / `!=` | deep equality, element by element, through any nesting |
 // | `<` `>` `<=` `>=` | **not defined** — raises; an array has no total order. `sort()` orders the *elements*, which must be mutually comparable |
 //
+// `+` joins two arrays, as [`concat`](#concat) does; one element is added with [`push`](#push):
+//
 // ```go
 // [1, 2] + [3, 4]          // => [1, 2, 3, 4]
-// [1, 2] + 3               // => [1, 2, 3] — one element
-// [1, 2] + "ab"            // => [1, 2, "ab"] — not an array: one element
-// [9] + (1..4)             // => [9, range(1, 4)] — a range is one element too; see below
-// [1, 2] + undefined       // => undefined
+// [1, 2] + [[3, 4]]        // => [1, 2, [3, 4]] — the array whose one element is [3, 4]
+// [1, 2] + 3               // Error: invalid_binary_operator: array + int: + joins two arrays — to add one element, use push
+// [1, 2].push(3)           // => [1, 2, 3]
+// [1, 2] + "ab"            // Error: invalid_binary_operator — a string is not an array
+// [9] + (1..4)             // Error: invalid_binary_operator — nor is a range; see below
+// [1, 2] + undefined       // Error: invalid_binary_operator: array + undefined: undefined has no value — test for it with == / !=, or supply a default
 // [1, 2] + error("x")      // Error: invalid_binary_operator: array + error
 // ```
 //
-// An array on the **right** works too, and means `prepend`. A left operand that has no reading of its own for an
-// array hands the operation over, and the array adds it at the front:
+// An array on the **right** of a left operand that is not an array has no `+`, and no other operator either:
 //
 // ```go
-// 3 + [1, 2]               // => [3, 1, 2] — the mirror of [1, 2] + 3
-// "ab" + [1, 2]            // => ["ab", 1, 2]
-// (1..3) + [1]             // => [range(1, 3), 1]
-// undefined + [1]          // => undefined — the universal contracts still come first
-// error("x") + [1]         // Error: invalid_binary_operator: error + array
-// ```
-//
-// Only `+` has this reflected form, because only the add side has a front member. Removal has no `prepend`
-// counterpart, so every other operator raises rather than inventing one:
-//
-// ```go
+// 3 + [1, 2]               // Error: invalid_binary_operator: int + array
+// "ab" + [1, 2]            // Error: invalid_binary_operator: string + array
+// [1, 2].push_first(3)     // => [3, 1, 2]
+// undefined + [1]          // Error: invalid_binary_operator: undefined + array — the universal contracts still come first
 // 3 - [1, 2]               // Error: invalid_binary_operator: int - array
 // 3 * [1, 2]               // Error: invalid_binary_operator: int * array
-// ```
-//
-// The operator adds **one** element at the front, and `+` is left-associative, so it does not chain the way
-// `prepend` does — `1 + 2 + [3]` is `(1 + 2) + [3]` = `[3, 3]`. Use `prepend` for more than one:
-//
-// ```go
-// [1].prepend(2, 3)        // => [2, 3, 1]
-// 2 + 3 + [1]              // => [5, 1] — the ints add first
 // ```
 //
 // `*` is `repeat`'s operator form — the right operand is a **count**, not an element:
@@ -259,108 +276,120 @@ func NewArrayValue(arr []Value, immutable bool) Value {
 // `n * a` would read as "apply the sequence to `n`", which has no meaning. Element-wise arithmetic — multiplying
 // each element by `n` — is a separate, future operator family (`.+`, `.-`, `.*`, `./`), never plain `*`.
 //
-// `-` removes by value, every occurrence:
+// `-` is not defined on an array: what `a - b` removes — one element, every element of `b`, a run — has no one
+// reading, so removal is spelled with the member, which states it:
 //
 // ```go
-// [1, 2, 1, 2, 3] - 1      // => [2, 2, 3] — every equal element
-// [1, 2, 3, 1, 2] - [1, 2] // => [3] — every occurrence of the contiguous run
-// [1, 2, 3] - (1..3)       // => [1, 2, 3] — a range is one element, and no element equals it
-// [1, [2], 1] - [2]        // => [1, [2], 1] — [2] means the element 2, which does not occur
+// [1, 2, 1, 2, 3] - 1                  // Error: invalid_binary_operator: array - int: - is not defined on a collection — use remove
+// [1, 2, 1, 2, 3].remove(1)            // => [2, 2, 3] — every equal element
+// [[1, 2], 3].remove([1, 2])           // => [3] — an array is one element
+// [1, 2, 1, 2, 3].remove([1, 2]...)    // => [3] — several elements are several arguments
 // ```
 //
-// `in` accepts values only:
+// `in` accepts values only, and the operand is one element:
 //
 // ```go
 // 2 in [1, 2, 3]                     // => true
-// [2, 3] in [1, 2, 3]                // => true — a run
+// [2, 3] in [1, 2, 3]                // => false — no element equals [2, 3]
+// rows := [[1, 2], [3, 4]]
+// [1, 2] in rows                     // => true
 // undefined in [undefined, 1]        // => true
 // [{a: [1]}] == [{a: [1]}]           // => true — deep equality, through any nesting
 // f = func(x) { return true }
-// f in [1, 2]    // Error: invalid_value — in) an operator operand is always a value — the predicate reading is contains(f)/any(f
+// f in [1, 2]    // Error: invalid_value: (in) an operator operand is always a value — a test is contains_if(f) / any(f)
 // ```
 //
-// `+=`, `-=` and `*=` are the usual sugar: `a += 3` appends one element, `a -= 1` removes every `1`, `a *= 3`
-// repeats.
+// `+=` and `*=` are the usual sugar: `a += [3]` joins, `a *= 3` repeats; `a -= x` raises as `a - x` does.
 //
-// ## Argument dispatch
+// ## Arguments: elements and sequences
 //
-// Every member that searches, matches, or adds selects its *reading* from the argument's type — one menu, shared
-// by members and operators alike:
+// One argument is one thing; several things are several arguments; a member never unpacks a collection — the
+// caller spreads it (`xs...`). The **verb** fixes whether an argument is an element or a sequence; the
+// argument's type never chooses:
 //
-// | argument | reading |
-// | --- | --- |
-// | absent | the [blank set](#the-blank-set) |
-// | a function | a predicate — it gets the element, or `(index, element)` when it does not accept one argument ([callbacks](#callbacks)) |
-// | an `array` — the receiver's own kind, and nothing else | a contiguous **run** of elements |
-// | anything else, `range` and the text types included | **one element** |
-// | a one-element array `[x]` | the element `x` — so wrapping is the uniform way to spell "this array, as one element": `[[2, 3]]` means the single element `[2, 3]` |
-//
-// **Only an `array` spreads — nothing else, however sequence-like.** A `range`, a `string`, a `runes`, a `bytes`
-// are each one element. Spreading is never inferred from a type; it is spelled at the call site:
+// | verb | an argument is | an `array` argument |
+// | --- | --- | --- |
+// | the match members (`contains` / `in`, `contains_only`, `count`, `index`, `index_last`, `keep`, `remove`, `separate`, + `_in_place`), the `trim` set, `replace`'s `old` and `new`, `replace_if`'s `new`, `splice`'s items, `push`, `push_first`, `insert`, the pad fill | **one element**, compared with `==` | one element, like any other value |
+// | the sequence members (`concat`, `concat_first`, `+`, `has_prefix`, `has_suffix`, `remove_prefix`, `remove_suffix`, + `_in_place`) | a **sequence** of elements | the sequence; any other value raises (wrap it: `[x]`, or use the element verb `push`) |
 //
 // ```go
-// [9] + (1..4)                  // => [9, range(1, 4)]
-// [9] + (1..4).array()          // => [9, 1, 2, 3]
-// [1] + "ab"                    // => [1, "ab"]
-// [1] + "ab".array()            // => [1, 'a', 'b']
+// rows := [[1, 2], [3, 4]]
+// rows.contains([1, 2])              // => true — an array is one element
+// rows.index([3, 4])                 // => 1
+// rows.remove([1, 2])                // => [[3, 4]]
+// [1, 2, 3].contains([2, 3])         // => false — no element equals [2, 3]
+// [1, 2, 3, 2, 3].remove(2, 3)       // => [1] — several elements are several arguments
+// xs := [2, 3]
+// [1, 2, 3, 2, 3].remove(xs...)      // => [1] — an array of them is spread at the call
+// [1, 2, 3].has_prefix([1, 2])       // => true — a sequence verb takes a run
+// rows.has_prefix([[1, 2]])          // => true — the run whose one element is [1, 2]
+// [1, 2, 3].has_prefix(1)            // Error: invalid_argument_type — wrap one element: [1]
+// [1, 2, 3].contains_if(func(x) { return x > 2 })   // => true — a test
+// [1, 2, 3].contains(func(x) { return x > 2 })      // Error: invalid_argument_type — the test form is contains_if
 // ```
 //
-// Two reasons, and they will still hold when the language grows typed vectors (`ints`, `floats`, …):
+// A function is never a value to match: the value forms (`contains`, `count`, `index`, `keep`, `remove`,
+// `separate`, the `trim` set, …, and `replace`'s `old`) raise on one, naming the test form that takes it
+// (`contains_if`, `count_if`, `index_if`, `keep_if`, `remove_if`, `separate_if`, `trim_if`, `replace_if`, …). The
+// test forms take exactly one test, which gets the element, or `(index, element)` when it does not accept one
+// argument ([callbacks](#callbacks)); `first_if` / `last_if` answer the element that passes, `take_while` /
+// `drop_while` split at the first that fails, and the quantifiers `any`, `all`, `none` take only a test. A function
+// can still be an element that is added: `push(f)`, `replace(x, f)`, `replace_if(f, g)`, a pad fill, a `splice`
+// item.
 //
-// - `string` and `runes` hold the *same* text and are interchangeable everywhere (see [runes](kavun:type/runes)),
-// so neither can spread while the other stays an element — and `arr + "text"` must keep meaning *append the
-// text*.
-// - a `range` that quietly became an `array` would answer an `array` today and an `ints` tomorrow, silently, in a
-// script that named neither. `.array()` puts the target where a reader — and a migration — can find it.
-//
-// ```go
-// [1, 2, 3].contains(2)              // => true — element
-// [1, 2, 3].contains([2, 3])         // => true — run
-// [1, [2, 3], 4].contains([[2, 3]])  // => true — the wrap: the element [2, 3]
-// [1, 2, 3].contains(func(x) { return x > 2 })   // => true — predicate
-// ```
-//
-// A variadic call is a homogeneous **set** — "equals the argument" becomes "is in the set". Every argument in one
-// call must have the same reading; mixing elements with runs raises, and a function among several arguments always
-// raises:
+// Several arguments are a **set**: "equals the argument" becomes "is in the set", and an array argument sits in
+// the set beside a scalar one like any other element:
 //
 // ```go
 // [1, 2, 3].contains(4, 2)           // => true — any of the set
 // [1, 2, 1, 3].count(1, 3)           // => 3
-// [1, 2, 3].contains(9, [2, 3])      // Error: invalid_argument_type: a HOMOGENEOUS set — one reading per call
+// [1, 2].contains(9, [2])            // => false — neither 9 nor [2] is an element
 // ```
 //
-// Each member declares which readings it takes; a reading the member does not declare raises an error naming the
-// ones it has (see `any`/`all` and `trim` below for members that refuse runs).
-//
-// Run matching is **leftmost-longest and non-overlapping**:
+// The add side has one verb per role: `push` / `push_first` add **elements** (an array argument is one element),
+// `concat` / `concat_first` and `+` join **sequences** (every argument an `array`). A `range`, a `string`, a
+// `runes`, a `bytes` is not an array: it is one element to `push`, and its elements join only once the call site
+// spells the array:
 //
 // ```go
-// [1, 1, 1, 1].count([1, 1])                       // => 2 — non-overlapping
-// ["a", "b", "c", "d"].remove(["a", "b"], ["a", "b", "c"])  // => ["d"] — longest wins at a tie
+// [9].push(1..4)                // => [9, range(1, 4)]
+// [9] + (1..4).array()          // => [9, 1, 2, 3]
+// [9].concat(1..4)              // Error: invalid_argument_type — a range is not an array
+// [1].push("ab")                // => [1, "ab"]
+// [1] + "ab".array()            // => [1, 'a', 'b']
+// [1].push([2, 3])              // => [1, [2, 3]]
+// [1].concat([2, 3])            // => [1, 2, 3]
 // ```
 //
-// The empty run matches nothing for counting and keeping verbs, but is "contained" everywhere:
+// Two reasons the conversion is spelled, and they will still hold when the language grows typed vectors (`ints`,
+// `floats`, …):
+//
+// - `string` and `runes` hold the *same* text and are interchangeable everywhere (see [runes](kavun:type/runes)),
+// so neither can join as elements while the other stays one.
+// - a `range` that quietly became an `array` would answer an `array` today and an `ints` tomorrow, silently, in a
+// script that named neither. `.array()` puts the target where a reader — and a migration — can find it.
+//
+// The anchored members match the **longest** run of the set, and the empty run is anchored everywhere:
 //
 // ```go
-// [1, 2].contains([])      // => true
-// [1, 2].count([])         // => 0
-// [1, 2].remove([])        // => [1, 2]
+// [1, 2, 3].remove_prefix([1], [1, 2])   // => [3] — the longest wins
+// [1, 2].has_prefix([])                  // => true
 // ```
 //
-// ## The blank set
+// ## Contextual defaults
 //
-// The no-argument form of `remove`/`keep`, `trim`/`trim_start`/`trim_end`, `contains`/`any`/`all`, `count`, and
-// `index`/`index_last` matches the array's **blank set**: `undefined` together with each element type's own zero
-// value — `0`, `0.0`, `""`, empty containers, and so on. Blankness is about separators and filler, not arithmetic:
-// a script in which zeros are data names its own set instead.
+// Two arguments have a default, and both are `undefined`: the set of `trim`/`trim_start`/`trim_end` (and their
+// `_in_place` twins) and the fill of `pad_start`/`pad_end`. `0`, `false`, `""` and empty containers are data — a
+// script that means to trim them names them. Every other member of the match family requires its argument:
+// `count()`, `keep()`, `index()` raise; a test is spelled with the `_if` form. (Optional arguments outside the
+// match family — `join([sep])`, `first([default])`, … — are not defaults of this kind.)
 //
 // ```go
-// [1, 0, undefined, "", 0.0, [], 2].remove()   // => [1, 2]
-// [undefined, 0, 5, 0, undefined].trim(undefined)   // => [0, 5, 0] — zeros are data here
+// [undefined, 0, 5, 0, undefined].trim()   // => [0, 5, 0] — zeros are data
+// [0, 5, 0].trim(0)                        // => [5]
+// [1].pad_end(3)                           // => [1, undefined, undefined]
+// [1, 0, undefined, "", 2].keep_if(is_true)   // => [1, 2]
 // ```
-//
-// The default pad fill is `undefined` — the blank set's canonical member.
 //
 // ## Copies, freezing, rendering, truthiness
 //
@@ -376,7 +405,7 @@ func NewArrayValue(arr []Value, immutable bool) Value {
 // d[0] = 9               // d is [9]; f stays [1]
 // is_immutable(f)        // => true
 //
-// [0].is_true()          // => true — non-empty, even if every element is blank
+// [0].is_true()          // => true — non-empty, even if every element is false
 // ```
 //
 // The free forms `len(x)`, `copy(x)`, `freeze(x)`, `format(x)`, `is_true(x)` are the same operations by another
@@ -393,22 +422,23 @@ func NewArrayValue(arr []Value, immutable bool) Value {
 // ```go
 // a = [1]
 // b = a                        // b shares a's body
-// a.append_in_place(2, 3)
+// a.concat_in_place([2, 3])
 // b                            // => [1, 2, 3] — no reassignment needed
 //
-// [1].freeze().append_in_place(2)   // Error: not_mutable: (append_in_place) type immutable-array is immutable
+// [1].freeze().concat_in_place([2])   // Error: not_mutable: (concat_in_place) type immutable-array is immutable
 // ```
 //
 // ## Callbacks
 //
-// A member that takes a function — the predicate reading of the match members, `map`, `flat_map`, `for_each`, `reduce`
-// — calls it in the **fewest form it accepts**, read from the callable's arity and whether it is variadic, never from
-// what kind of callable it is:
+// A member that takes a function — the test forms of the match members (`keep_if`, `any`, …), the key functions of
+// the order members (`sort_by`, `group_by`, …), `map`, `flat_map`, `for_each`, `reduce` — calls it in the **fewest form it accepts**, read from the callable's arity and whether it
+// is variadic, never from what kind of callable it is:
 //
 // - a per-element callback gets the element when it accepts one argument, else `(index, element)`; anything else
 // raises;
 // - a `reduce` callback gets `(acc, element)` when it accepts two arguments, else `(acc, index, element)`; anything
-// else raises.
+// else raises;
+// - a [`sort_with`](#sort_with) comparator gets `(a, b)` and must accept two arguments; anything else raises.
 //
 // So `func(x, ...rest)` and `func(...args)` get the element, and a builtin or a bound member is a callback like any
 // other (`min` and `"abc".contains` accept one argument). A lambda is the one way to call a callable in another form —
@@ -418,7 +448,7 @@ func NewArrayValue(arr []Value, immutable bool) Value {
 // [5, 6].map(func(i, x) { return i })             // => [0, 1] — accepts two, not one
 // [5, 6].map(func(x, ...rest) { return x * 2 })   // => [10, 12] — accepts one: the element
 // [3, 1].map(min)                                 // => [3, 1]
-// ["a", "z"].keep("abc".contains)                 // => ["a"]
+// ["a", "z"].keep_if("abc".contains)              // => ["a"]
 // [5, 6].map((i, x) => [x, i])                    // => [[5, 0], [6, 1]] — a lambda picks the form and the order
 // [1, 2].reduce(0, max)                           // => 2
 // ```
@@ -478,7 +508,7 @@ var TypeArray = ValueTypeDescr{
 	AsBytes: arrayTypeAsBytes,                                                        // PURE by contract
 	AsArray: func(v Value) ([]Value, bool) { return (*Array)(v.Ptr).Elements, true }, // PURE by contract
 
-	// _in_place are the mutating methods; every other method, including append/splice, is pure. Higher-order methods
+	// _in_place are the mutating methods; every other method, including concat/splice, is pure. Higher-order methods
 	// (keep/map/reduce/for_each/all/any/find/count) are pure in isolation — impurity can only enter via a
 	// function-valued argument.
 
@@ -608,30 +638,13 @@ func arrayTypeEqual(v Value, other Value, final bool) bool {
 // PURE by contract.
 func arrayTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Value, error) {
 	if reflected {
-		// the left operand had no reading for an array and handed the operation over. Only `+` has a
-		// reflected form, because only the add side has a front spelling: `x + a` is exactly
-		// `a.prepend(x)`, the mirror of `a + x` = `a.append(x)`. Removal has no front member, so `-`
-		// — and every other operator — raises here rather than inventing one.
-		if op != tokens.Add {
-			return Undefined, errs.NewInvalidBinaryOperatorError(op.String(), other.TypeName(), v.TypeName())
-		}
-		// the universal contracts outrank the element reading on this side too: an error raises
-		// through every operator rather than becoming the first element (undefined never reaches
-		// here — it propagates without handing over)
-		if other.Type == value.Error {
-			return Undefined, errs.NewInvalidBinaryOperatorError(op.String(), other.TypeName(), v.TypeName())
-		}
-		l := (*Array)(v.Ptr)
-		items := arrayAddItems([]Value{other})
-		t := make([]Value, 0, len(items)+len(l.Elements))
-		t = append(t, items...)
-		t = append(t, l.Elements...)
-		return NewArrayValue(t, false), nil
+		// the left operand had no reading for an array and handed the operation over. An array answers
+		// none: `+` joins two arrays, and an array on the left answers that itself
+		return Undefined, errs.NewInvalidBinaryOperatorError(op.String(), other.TypeName(), v.TypeName())
 	}
 
-	// the universal contracts outrank the element reading: undefined propagates through
-	// every operator and error raises through every operator — appending either as an
-	// element is the member spelling (push)
+	// the universal contracts outrank every reading: an undefined or an error operand raises through every
+	// operator, each through its own hook
 	if other.Type == value.Undefined || other.Type == value.Error {
 		return ValueTypes[other.Type].BinaryOp(other, v, op, true)
 	}
@@ -639,12 +652,15 @@ func arrayTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Va
 	l := (*Array)(v.Ptr)
 	switch op {
 	case tokens.Add:
-		// exactly append's reading: an operand of the receiver's OWN KIND — another array —
-		// contributes its elements as a run; anything else is one element
-		items := arrayAddItems([]Value{other})
-		t := make([]Value, 0, len(l.Elements)+len(items))
+		// exactly concat's reading on one operand: a sequence — another array — whose elements are
+		// joined; anything else raises, naming the element verb
+		if other.Type != value.Array {
+			return Undefined, operatorRefusal(op, v, other, "+ joins two arrays — to add one element, use push")
+		}
+		r := (*Array)(other.Ptr).Elements
+		t := make([]Value, 0, len(l.Elements)+len(r))
 		t = append(t, l.Elements...)
-		t = append(t, items...)
+		t = append(t, r...)
 		return NewArrayValue(t, false), nil
 
 	case tokens.Mul:
@@ -670,29 +686,8 @@ func arrayTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Va
 		}
 
 	case tokens.Sub:
-		// exactly remove's value readings: an array operand removes every occurrence of
-		// the contiguous run (never set difference), anything else every equal element
-		switch other.Type {
-		case value.Array:
-			runs := [][]Value{(*Array)(other.Ptr).Elements}
-			kept := make([]Value, 0, len(l.Elements))
-			for i := 0; i < len(l.Elements); {
-				if k := arrayRunLengthAt(l.Elements, i, runs); k > 0 {
-					i += k
-				} else {
-					kept = append(kept, l.Elements[i])
-					i++
-				}
-			}
-			return NewArrayValue(kept, false), nil
-		}
-		kept := make([]Value, 0, len(l.Elements))
-		for _, e := range l.Elements {
-			if !e.Equal(other) {
-				kept = append(kept, e)
-			}
-		}
-		return NewArrayValue(kept, false), nil
+		// not defined on a collection: removal is the member remove
+		return Undefined, collectionSubRefusal(v, other)
 	}
 
 	if other.Type != value.Array {
@@ -836,244 +831,289 @@ func arrayTypeSliceStep(v Value, s Value, e Value, step Value, soft SliceSoft) (
 }
 
 // ---------------------------------------------------------------------------
-// The match members: contains / count / keep / remove / any / all.
+// The match members, value form: contains / contains_only / count / keep / remove (+ _in_place).
 //
-// One name per operation; the ARGUMENT'S TYPE selects the reading:
-//   - no argument      the significant elements (not IsBlankElement)
-//   - a function       a predicate, f/1(element) or f/2(index, element)
-//   - an array         a contiguous run (not for any/all)
-//   - anything else    one element, compared with ==
+// Every member takes at least one argument (the dispatcher refuses none). Every argument is ONE ELEMENT, compared
+// with == — an array argument included (an array can hold arrays): a member never unpacks a collection, the
+// caller spreads it (xs...). Several arguments form a set of elements.
 //
-// Several arguments form a SET of one reading (all elements, or all runs); mixing the two, or putting a function
-// among them, raises. Runs match leftmost-longest and never overlap.
+// A function is never a value to match: it raises at the argument, naming the test form (the _if family, below).
 // ---------------------------------------------------------------------------
 
-// arrayMatch is a match member's argument list after reading; exactly one reading is set.
-type arrayMatch struct {
-	significant bool          // no argument
-	pred        *ElemCallback // a predicate
-	elems       []Value       // a set of elements
-	runs        [][]Value     // a set of runs
+// arrayReadElements reads a value form's arguments as a set of elements; test names its test form, for the
+// refusal of a function.
+func arrayReadElements(name, test string, args []Value) ([]Value, error) {
+	for _, a := range args {
+		if a.IsCallable() {
+			return nil, seq.ErrFunctionAsValue(name, test, a.TypeName())
+		}
+	}
+	return args, nil
 }
 
-// arrayReadMatchArgs reads a match member's arguments. allowRuns is false for any/all: "some element is this
-// subsequence" is contains' question, not theirs.
-func arrayReadMatchArgs(vm VM, name string, args []Value, allowRuns bool) (arrayMatch, error) {
-	if len(args) == 0 {
-		return arrayMatch{significant: true}, nil
-	}
-
-	if args[0].IsCallable() {
-		if len(args) > 1 {
-			return arrayMatch{}, seq.ErrPredicateAmongMany(name)
-		}
-		cb, err := newElemCallback(vm, name, args[0])
-		if err != nil {
-			return arrayMatch{}, err
-		}
-		return arrayMatch{pred: cb}, nil
-	}
-
-	var m arrayMatch
-	firstRun := -1
-	for i, a := range args {
-		switch {
-		case a.IsCallable():
-			return arrayMatch{}, seq.ErrFunctionInSet(name)
-		case a.Type == value.Array:
-			if firstRun < 0 {
-				firstRun = i
-			}
-			m.runs = append(m.runs, (*Array)(a.Ptr).Elements)
-		default:
-			m.elems = append(m.elems, a)
-		}
-	}
-	if m.runs != nil && m.elems != nil {
-		return arrayMatch{}, seq.ErrMixedSet(name)
-	}
-	if m.runs != nil && !allowRuns {
-		return arrayMatch{}, errs.NewInvalidArgumentTypeError(name, "argument", "an element or a predicate (this member declares no run reading)", args[firstRun].TypeName())
-	}
-	return m, nil
-}
-
-// matches reports whether element e at index i matches an element-wise reading (anything but runs).
-func (m *arrayMatch) matches(i int, e Value) (bool, error) {
-	switch {
-	case m.significant:
-		return !IsBlankElement(e), nil
-	case m.pred != nil:
-		res, err := m.pred.Call(i, e)
-		if err != nil {
-			return false, err
-		}
-		return res.IsTrue()
-	}
-	for _, x := range m.elems {
+// arrayInSet reports whether the element e equals one of the set.
+func arrayInSet(e Value, set []Value) bool {
+	for _, x := range set {
 		if e.Equal(x) {
-			return true, nil
+			return true
+		}
+	}
+	return false
+}
+
+// arrayFiltered answers the elements that are in the set (want true: keep's) or not (want false: remove's), in
+// order. Shared by keep, remove and their _in_place twins; name is the member called and test its test form, for
+// the errors.
+func arrayFiltered(name, test string, v Value, args []Value, want bool) ([]Value, error) {
+	set, err := arrayReadElements(name, test, args)
+	if err != nil {
+		return nil, err
+	}
+	elems := (*Array)(v.Ptr).Elements
+	out := make([]Value, 0, len(elems))
+	for _, e := range elems {
+		if arrayInSet(e, set) == want {
+			out = append(out, e)
+		}
+	}
+	return out, nil
+}
+
+// ---------------------------------------------------------------------------
+// The match members, test form: keep_if / remove_if (+ _in_place) / count_if / contains_if / contains_only_if /
+// index_if / index_last_if / first_if / last_if / separate_if / replace_if (+ _in_place) / trim_if, trim_start_if,
+// trim_end_if (+ _in_place), the quantifiers any / all / none, and the pair take_while / drop_while. The test is
+// f/1(element) or f/2(index, element) (readElemCallback); anything else raises as map's argument does.
+// ---------------------------------------------------------------------------
+
+// arrayFilteredIf answers the elements whose test result is want, in order: keep_if's (want true) and
+// remove_if's (want false), shared with their _in_place twins; name is the member called, for the errors.
+func arrayFilteredIf(vm VM, name string, v Value, args []Value, want bool) ([]Value, error) {
+	cb, err := readElemCallback(vm, name, args)
+	if err != nil {
+		return nil, err
+	}
+	elems := (*Array)(v.Ptr).Elements
+	out := make([]Value, 0, len(elems))
+	for i, e := range elems {
+		hit, err := cb.Test(i, e)
+		if err != nil {
+			return nil, err
+		}
+		if hit == want {
+			out = append(out, e)
+		}
+	}
+	return out, nil
+}
+
+// arraySomeIf reports whether some element passes the test: the body of any, contains_if and (negated) none.
+func arraySomeIf(vm VM, name string, v Value, args []Value) (bool, error) {
+	cb, err := readElemCallback(vm, name, args)
+	if err != nil {
+		return false, err
+	}
+	for i, e := range (*Array)(v.Ptr).Elements {
+		hit, err := cb.Test(i, e)
+		if err != nil || hit {
+			return hit, err
 		}
 	}
 	return false, nil
 }
 
-// arrayRunLengthAt reports the length of the longest non-empty run in runs that matches elems at position i
-// (0 when none does) — seq.RunLengthAt with Value equality.
-func arrayRunLengthAt(elems []Value, i int, runs [][]Value) int {
-	best := 0
-	for _, r := range runs {
-		if len(r) <= best || i+len(r) > len(elems) {
-			continue
-		}
-		if arrayEqualRun(elems[i:i+len(r)], r) {
-			best = len(r)
+// arrayEveryIf reports whether every element passes the test (true on an empty array): the body of all and
+// contains_only_if.
+func arrayEveryIf(vm VM, name string, v Value, args []Value) (bool, error) {
+	cb, err := readElemCallback(vm, name, args)
+	if err != nil {
+		return false, err
+	}
+	for i, e := range (*Array)(v.Ptr).Elements {
+		hit, err := cb.Test(i, e)
+		if err != nil || !hit {
+			return false, err
 		}
 	}
-	return best
+	return true, nil
 }
 
-// arrayKept answers the elements keep(...) keeps: the matches, in order. Shared by keep and keep_in_place; name
-// is the member called, for the errors.
-func arrayKept(vm VM, name string, v Value, args []Value) ([]Value, error) {
-	m, err := arrayReadMatchArgs(vm, name, args, true)
+// arrayLocateIf is the body of index_if and index_last_if: the position of the first / last element passing the
+// test; a miss answers undefined, or the trailing default.
+func arrayLocateIf(vm VM, name string, v Value, args []Value, last bool) (Value, error) {
+	if len(args) > 2 {
+		return Undefined, ErrArgCount
+	}
+	cb, err := readElemCallback(vm, name, args)
+	if err != nil {
+		return Undefined, err
+	}
+	idx := -1
+	for i, e := range (*Array)(v.Ptr).Elements {
+		hit, err := cb.Test(i, e)
+		if err != nil {
+			return Undefined, err
+		}
+		if hit {
+			idx = i
+			if !last {
+				break
+			}
+		}
+	}
+	return locatorAnswer(idx, args[1:])
+}
+
+// arrayFindIf is the body of first_if and last_if: the first / last element passing the test (last_if walks from
+// the end); a miss — nothing passes, or the array is empty — raises unless the trailing default is given.
+func arrayFindIf(vm VM, name string, v Value, args []Value, last bool) (Value, error) {
+	if len(args) > 2 {
+		return Undefined, ErrArgCount
+	}
+	cb, err := readElemCallback(vm, name, args)
+	if err != nil {
+		return Undefined, err
+	}
+	elems := (*Array)(v.Ptr).Elements
+	for k := range elems {
+		i := k
+		if last {
+			i = len(elems) - 1 - k
+		}
+		hit, err := cb.Test(i, elems[i])
+		if err != nil {
+			return Undefined, err
+		}
+		if hit {
+			return elems[i], nil
+		}
+	}
+	return noPassResult(name, args[1:])
+}
+
+// arrayPassingEnds answers the bounds [lo, hi) of the receiver without its leading (start) and/or trailing (end)
+// run of elements that pass the test: the body of trim_if / trim_start_if / trim_end_if (+ _in_place), take_while
+// (elements[:lo]) and drop_while (elements[lo:]). The test gets each element's position in the receiver, the
+// trailing run's included; the trailing run is read from the end and stops at the leading one.
+func arrayPassingEnds(vm VM, name string, v Value, args []Value, start, end bool) ([]Value, int, int, error) {
+	cb, err := readElemCallback(vm, name, args)
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	elems := (*Array)(v.Ptr).Elements
+	lo, hi := 0, len(elems)
+	if start {
+		for lo < hi {
+			hit, err := cb.Test(lo, elems[lo])
+			if err != nil {
+				return nil, 0, 0, err
+			}
+			if !hit {
+				break
+			}
+			lo++
+		}
+	}
+	if end {
+		for hi > lo {
+			hit, err := cb.Test(hi-1, elems[hi-1])
+			if err != nil {
+				return nil, 0, 0, err
+			}
+			if !hit {
+				break
+			}
+			hi--
+		}
+	}
+	return elems, lo, hi, nil
+}
+
+// arraySeparated answers the two piles of separate: the elements equal to one of the arguments, and the rest, each
+// in order — exactly keep's and remove's answers, in one pass. name is the member called, for the errors.
+func arraySeparated(name string, v Value, args []Value) (Value, error) {
+	set, err := arrayReadElements(name, "separate_if", args)
+	if err != nil {
+		return Undefined, err
+	}
+	elems := (*Array)(v.Ptr).Elements
+	in, out := make([]Value, 0, len(elems)), make([]Value, 0, len(elems))
+	for _, e := range elems {
+		if arrayInSet(e, set) {
+			in = append(in, e)
+		} else {
+			out = append(out, e)
+		}
+	}
+	return NewArrayValue([]Value{NewArrayValue(in, false), NewArrayValue(out, false)}, false), nil
+}
+
+// arraySeparatedIf answers the two piles of separate_if: the elements that pass the test, and the rest, each in
+// order — exactly keep_if's and remove_if's answers, in one pass with one call per element.
+func arraySeparatedIf(vm VM, name string, v Value, args []Value) (Value, error) {
+	cb, err := readElemCallback(vm, name, args)
+	if err != nil {
+		return Undefined, err
+	}
+	elems := (*Array)(v.Ptr).Elements
+	in, out := make([]Value, 0, len(elems)), make([]Value, 0, len(elems))
+	for i, e := range elems {
+		hit, err := cb.Test(i, e)
+		if err != nil {
+			return Undefined, err
+		}
+		if hit {
+			in = append(in, e)
+		} else {
+			out = append(out, e)
+		}
+	}
+	return NewArrayValue([]Value{NewArrayValue(in, false), NewArrayValue(out, false)}, false), nil
+}
+
+// arrayReplacedIf answers the receiver with every element that passes the test (args[0]) replaced by new
+// (args[1]), one element whatever its type; the body of replace_if and replace_if_in_place.
+func arrayReplacedIf(vm VM, name string, v Value, args []Value) ([]Value, error) {
+	cb, err := readElemCallback(vm, name, args)
 	if err != nil {
 		return nil, err
 	}
+	repl := args[1]
 	elems := (*Array)(v.Ptr).Elements
-	out := make([]Value, 0, len(elems))
-
-	if m.runs != nil {
-		for i := 0; i < len(elems); {
-			if k := arrayRunLengthAt(elems, i, m.runs); k > 0 {
-				out = append(out, elems[i:i+k]...)
-				i += k
-			} else {
-				i++
-			}
-		}
-		return out, nil
-	}
-
+	out := make([]Value, len(elems))
 	for i, e := range elems {
-		hit, err := m.matches(i, e)
+		hit, err := cb.Test(i, e)
 		if err != nil {
 			return nil, err
 		}
 		if hit {
-			out = append(out, e)
-		}
-	}
-	return out, nil
-}
-
-// arrayRemaining answers the elements remove(...) leaves: everything but the matches, in order. With no argument
-// remove drops the BLANK elements — so it keeps the significant ones, landing on keep()'s answer by the opposite
-// action. Shared by remove and remove_in_place; name is the member called, for the errors.
-func arrayRemaining(vm VM, name string, v Value, args []Value) ([]Value, error) {
-	m, err := arrayReadMatchArgs(vm, name, args, true)
-	if err != nil {
-		return nil, err
-	}
-	elems := (*Array)(v.Ptr).Elements
-	out := make([]Value, 0, len(elems))
-
-	if m.significant {
-		for _, e := range elems {
-			if !IsBlankElement(e) {
-				out = append(out, e)
-			}
-		}
-		return out, nil
-	}
-
-	if m.runs != nil {
-		for i := 0; i < len(elems); {
-			if k := arrayRunLengthAt(elems, i, m.runs); k > 0 {
-				i += k
-			} else {
-				out = append(out, elems[i])
-				i++
-			}
-		}
-		return out, nil
-	}
-
-	for i, e := range elems {
-		hit, err := m.matches(i, e)
-		if err != nil {
-			return nil, err
-		}
-		if !hit {
-			out = append(out, e)
+			out[i] = repl
+		} else {
+			out[i] = e
 		}
 	}
 	return out, nil
 }
 
 // ---------------------------------------------------------------------------
-// The locators: index([x[, default]]) / index_last([x[, default]]) — the position of the first / last match. The
-// argument's type selects the reading:
-//   - no argument      the first / last significant element (not IsBlankElement)
-//   - a function       a predicate, f/1(element) or f/2(index, element)
-//   - an array         a contiguous run
-//   - anything else    one element, compared with == (an array can hold one of anything)
-// A miss answers undefined, or the trailing default. Never variadic: the second slot is the default.
+// The locators: index(x[, default]) / index_last(x[, default]) — the position of the first / last element equal to
+// x, which is one element whatever its type (an array can hold one of anything). A function raises (the test form
+// is index_if / index_last_if). A miss answers undefined, or the trailing default. Never variadic: the second slot
+// is the default.
 // ---------------------------------------------------------------------------
 
-// arrayLocate is the body of index and index_last; name is the member called, for the errors.
-func arrayLocate(vm VM, name string, v Value, args []Value, last bool) (Value, error) {
+// arrayLocate is the body of index and index_last; name is the member called and test its test form, for the
+// errors.
+func arrayLocate(name, test string, v Value, args []Value, last bool) (Value, error) {
 	if len(args) > 2 {
 		return Undefined, ErrArgCount
 	}
-	elems := (*Array)(v.Ptr).Elements
-
-	if len(args) == 0 {
-		idx := -1
-		for i, e := range elems {
-			if !IsBlankElement(e) {
-				idx = i
-				if !last {
-					break
-				}
-			}
-		}
-		return locatorAnswer(idx, nil)
+	if args[0].IsCallable() {
+		return Undefined, seq.ErrFunctionAsValue(name, test, args[0].TypeName())
 	}
-
 	needle, dflt := args[0], args[1:]
-
-	if needle.IsCallable() {
-		cb, err := newElemCallback(vm, name, needle)
-		if err != nil {
-			return Undefined, err
-		}
-		idx := -1
-		for i, e := range elems {
-			res, err := cb.Call(i, e)
-			if err != nil {
-				return Undefined, err
-			}
-			hit, err := res.IsTrue()
-			if err != nil {
-				return Undefined, err
-			}
-			if hit {
-				idx = i
-				if !last {
-					break
-				}
-			}
-		}
-		return locatorAnswer(idx, dflt)
-	}
-
-	if needle.Type == value.Array {
-		return locatorAnswer(arrayIndexRun(elems, (*Array)(needle.Ptr).Elements, last), dflt)
-	}
-
 	idx := -1
-	for i, e := range elems {
+	for i, e := range (*Array)(v.Ptr).Elements {
 		if e.Equal(needle) {
 			idx = i
 			if !last {
@@ -1084,64 +1124,30 @@ func arrayLocate(vm VM, name string, v Value, args []Value, last bool) (Value, e
 	return locatorAnswer(idx, dflt)
 }
 
-// arrayIndexRun is seq.IndexRun with Value equality.
-func arrayIndexRun(elems []Value, run []Value, last bool) int {
-	n, m := len(elems), len(run)
-	if m == 0 || m > n {
-		return -1
-	}
-	idx := -1
-	for i := 0; i+m <= n; i++ {
-		if arrayEqualRun(elems[i:i+m], run) {
-			idx = i
-			if !last {
-				break
-			}
-		}
-	}
-	return idx
-}
-
 // ---------------------------------------------------------------------------
 // The structural members: the trim family, the anchored pair (has_/remove_ prefix/suffix), replace, and the pads.
-// They are sequence verbs, not text verbs: an array argument is a run, anything else is one element; none of
-// them takes a predicate.
-//   - trim*            a set of single elements, stripped repeat-while; no argument = the blank set (IsBlankElement)
-//   - *_prefix/suffix  a homogeneous set of runs; the longest anchored run wins; remove_* removes it once
-//   - replace(old, new) every occurrence of the run old, leftmost and non-overlapping; an empty old matches nothing
+// The verb fixes the role of an argument, never its type; none of them takes a test (the test forms are above):
+//   - trim*            ELEMENT verb: a set of elements, stripped repeat-while; no argument = undefined alone; a
+//                      function raises, naming the test form (trim_if, …)
+//   - *_prefix/suffix  SEQUENCE verb: every argument an array (a run); the longest anchored run wins; remove_*
+//                      removes it once
+//   - replace(old, new) ELEMENT verb: every element equal to old becomes the one element new; a function as old
+//                      raises, naming replace_if
 //   - pad_*(n[, fill]) n counts elements; the fill is any one value, undefined by default
 // ---------------------------------------------------------------------------
 
-// arrayReadElementSet reads the trim family's set of single elements: an array argument or a function raises with
-// refuse, the member's own statement of what it takes.
-func arrayReadElementSet(name string, args []Value, refuse string) ([]Value, error) {
-	for _, a := range args {
-		if a.IsCallable() || a.Type == value.Array {
-			return nil, errs.NewInvalidArgumentTypeError(name, "argument", refuse, a.TypeName())
-		}
-	}
-	return args, nil
-}
-
-// arrayReadRunSet reads the anchored pair's homogeneous set of runs: an array argument is a run, anything else a
-// run of one element, but one call may not mix the two. A function raises with onFunction.
+// arrayReadRunSet reads the anchored pair's set of runs: every argument must be an array. A function raises with
+// onFunction; any other value raises with the hint to wrap it.
 func arrayReadRunSet(name string, args []Value, onFunction string) ([][]Value, error) {
 	runs := make([][]Value, 0, len(args))
-	sawElement, sawRun := false, false
 	for _, a := range args {
 		switch {
 		case a.IsCallable():
 			return nil, errs.NewInvalidArgumentTypeError(name, "argument", onFunction, a.TypeName())
-		case a.Type == value.Array:
-			sawRun = true
-			runs = append(runs, (*Array)(a.Ptr).Elements)
-		default:
-			sawElement = true
-			runs = append(runs, []Value{a})
+		case a.Type != value.Array:
+			return nil, seq.ErrNotASequence(name, a.TypeName())
 		}
-	}
-	if sawElement && sawRun {
-		return nil, seq.ErrMixedSet(name)
+		runs = append(runs, (*Array)(a.Ptr).Elements)
 	}
 	return runs, nil
 }
@@ -1160,22 +1166,17 @@ func arrayEqualRun(a, b []Value) bool {
 }
 
 // arrayTrimmed answers the receiver without its leading (start) and/or trailing (end) elements that belong to the
-// set. The name is the member called, for the errors.
-func arrayTrimmed(name string, v Value, args []Value, start, end bool) ([]Value, error) {
-	set, err := arrayReadElementSet(name, args, "a set of elements (the anchored run form is remove_prefix/remove_suffix; no predicate reading)")
-	if err != nil {
+// set. The name is the member called and test its test form, for the errors: a function is never an element of the
+// set, it raises naming the test form.
+func arrayTrimmed(name, test string, v Value, args []Value, start, end bool) ([]Value, error) {
+	if _, err := arrayReadElements(name, test, args); err != nil {
 		return nil, err
 	}
 	inSet := func(e Value) bool {
 		if len(args) == 0 {
-			return IsBlankElement(e)
+			return e.Type == value.Undefined
 		}
-		for _, x := range set {
-			if e.Equal(x) {
-				return true
-			}
-		}
-		return false
+		return arrayInSet(e, args)
 	}
 	elems := (*Array)(v.Ptr).Elements
 	lo, hi := 0, len(elems)
@@ -1196,7 +1197,7 @@ func arrayTrimmed(name string, v Value, args []Value, start, end bool) ([]Value,
 // the end) of the receiver, or -1 when none is. The empty run is anchored everywhere. The name is the member
 // called, for the errors.
 func arrayAnchoredRun(name string, v Value, args []Value, suffix bool) (int, error) {
-	runs, err := arrayReadRunSet(name, args, "an element or a run (no predicate reading — \"the first element satisfies f\" is index(f) == 0)")
+	runs, err := arrayReadRunSet(name, args, "an array, a run of elements (no predicate reading — \"the first element satisfies f\" is index_if(f) == 0)")
 	if err != nil {
 		return 0, err
 	}
@@ -1235,28 +1236,21 @@ func arrayWithoutAnchored(name string, v Value, args []Value, suffix bool) ([]Va
 	}
 }
 
-// arrayReplaced answers the receiver with every occurrence of the run old (args[0]) replaced by new (args[1]); an
-// array argument is a run, anything else a run of one element. The name is the member called, for the errors.
-func arrayReplaced(name string, v Value, args []Value) ([]Value, error) {
-	if args[0].IsCallable() || args[1].IsCallable() {
-		return nil, errs.NewInvalidArgumentTypeError(name, "argument", "an element or a run (replace is never a predicate)", "function")
+// arrayReplaced answers the receiver with every element equal to old (args[0]) replaced by new (args[1]); both are
+// one element whatever their type. old is a value to match, so a function raises, naming the test form test; new
+// may be any value, a function included. The name is the member called, for the errors.
+func arrayReplaced(name, test string, v Value, args []Value) ([]Value, error) {
+	old, repl := args[0], args[1]
+	if old.IsCallable() {
+		return nil, seq.ErrFunctionAsValue(name, test, old.TypeName())
 	}
-	asRun := func(a Value) []Value {
-		if a.Type == value.Array {
-			return (*Array)(a.Ptr).Elements
-		}
-		return []Value{a}
-	}
-	old, repl := asRun(args[0]), asRun(args[1])
 	elems := (*Array)(v.Ptr).Elements
-	out := make([]Value, 0, len(elems))
-	for i := 0; i < len(elems); {
-		if len(old) > 0 && i+len(old) <= len(elems) && arrayEqualRun(elems[i:i+len(old)], old) {
-			out = append(out, repl...)
-			i += len(old)
+	out := make([]Value, len(elems))
+	for i, e := range elems {
+		if e.Equal(old) {
+			out[i] = repl
 		} else {
-			out = append(out, elems[i])
-			i++
+			out[i] = e
 		}
 	}
 	return out, nil
@@ -1297,9 +1291,9 @@ func arrayPadded(name string, v Value, args []Value, start bool) ([]Value, error
 // ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
-// The add and edit members: chunk, slice_view, splice, insert, prepend, push, push_first (append is the Append
-// hook, arrayTypeAppend; slice is the Slice hook's member spelling). append/prepend/splice's inserts read like
-// the + operator (an array operand spreads, see arrayAddItems); push/push_first/insert never spread.
+// The add and edit members: chunk, slice_view, splice, insert, concat, concat_first, push, push_first (slice is
+// the Slice hook's member spelling). concat/concat_first join arrays, as the + operator does (arrayConcatItems);
+// push/push_first/insert and splice's items are elements and never spread.
 // ---------------------------------------------------------------------------
 
 // arrayDeduped answers the elements with each run of equal neighbors collapsed to one.
@@ -1331,65 +1325,62 @@ func arrayUniqueElements(elems []Value) []Value {
 	return out
 }
 
-// arrayTypeContains is the `in` operator: contains' VALUE readings — an operand of the receiver's own
-// FAMILY (array or range) is a contiguous run, anything else one element; the empty run is contained
-// everywhere. A callable raises — an operator operand is always a value.
+// arrayTypeContains is the `in` operator: contains' reading — the operand is one element, whatever its type (an
+// array operand included). A callable raises — an operator operand is always a value.
 func arrayTypeContains(v Value, e Value) (bool, error) {
 	if e.IsCallable() {
-		return false, errs.NewInvalidValueError("(in) an operator operand is always a value — the predicate reading is contains(f)/any(f)")
+		return false, errs.NewInvalidValueError("(in) an operator operand is always a value — a test is contains_if(f) / any(f)")
 	}
-	o := (*Array)(v.Ptr)
-	switch e.Type {
-	case value.Array:
-		runs := [][]Value{(*Array)(e.Ptr).Elements}
-		if len(runs[0]) == 0 {
-			return true, nil
-		}
-		for i := range o.Elements {
-			if arrayRunLengthAt(o.Elements, i, runs) > 0 {
-				return true, nil
-			}
-		}
-		return false, nil
-	}
-	for i := range o.Elements {
-		if o.Elements[i].Equal(e) {
-			return true, nil
-		}
-	}
-	return false, nil
+	return arrayInSet(e, (*Array)(v.Ptr).Elements), nil
 }
 
-// arrayAddItems flattens append/prepend's variadic operands: an argument of the receiver's OWN KIND — another
-// array — contributes its elements as a run, so the member agrees with the + operator; every other value is one
-// element, an array can hold one of anything. A range is one element like the rest: materializing it is spelled
-// at the call site (`a + r.array()`), never inferred, so a script that never names `array` never gets one. The
-// element spelling for a nested array is push(row) or the wrap append([row]).
-func arrayAddItems(args []Value) []Value {
-	items := make([]Value, 0, len(args))
+// arrayConcatItems reads concat/concat_first's operands: every argument is a SEQUENCE — an array, whose elements
+// are joined in argument order. Anything else raises, naming push (push_first for the front twins), the element
+// verb: the verb fixes the role, the argument's type never chooses. A range, a string, runes, bytes are not
+// arrays: their elements join only once the call site spells the array (`a.concat(r.array())`). name is the
+// member called, push the element verb its refusal names.
+func arrayConcatItems(name, push string, args []Value) ([]Value, error) {
+	n := 0
 	for _, a := range args {
-		if a.Type == value.Array {
-			items = append(items, (*Array)(a.Ptr).Elements...)
-			continue
+		if a.Type != value.Array {
+			return nil, seq.ErrConcatElement(name, "array (a sequence to join)", a.TypeName(), push)
 		}
-		items = append(items, a)
+		n += len((*Array)(a.Ptr).Elements)
 	}
-	return items
+	items := make([]Value, 0, n)
+	for _, a := range args {
+		items = append(items, (*Array)(a.Ptr).Elements...)
+	}
+	return items, nil
 }
 
-// mutate=true: IMPURE, mutates the receiver's own backing struct in place via Set (append_in_place()) — reuses
-// spare capacity or reallocates exactly like Go's append, visible to every other live alias into this body.
-// Rejects an immutable receiver. Not folded by the optimizer. mutate=false: PURE, returns a fresh, independent
-// array with the items appended (append()) — never touches the receiver's backing storage, works regardless of
-// the receiver's mutability. Both accept zero item arguments as a legal no-op. See docs/purity.md.
+// arrayTypeAppend is the Append hook: concat's reading (arrayConcatItems), reported as concat / concat_in_place.
+// MUTATE-DEPENDENT by contract (see ValueTypeDescr.Append).
 func arrayTypeAppend(v Value, args []Value, mutate bool) (Value, error) {
+	name := "concat"
+	if mutate {
+		name = "concat_in_place"
+	}
+	return arrayTypeConcat(v, name, "push", args, mutate)
+}
+
+// mutate=true: IMPURE, mutates the receiver's own backing struct in place via Set (concat_in_place()) — reuses
+// spare capacity or reallocates exactly like Go's append, visible to every other live alias into this body.
+// Rejects an immutable receiver before reading the arguments. Not folded by the optimizer. mutate=false: PURE,
+// returns a fresh, independent array with the items joined (concat()) — never touches the receiver's backing
+// storage, works regardless of the receiver's mutability. Both accept zero arguments as a legal no-op. name is
+// the member called, push the element verb a refusal names. See docs/purity.md.
+func arrayTypeConcat(v Value, name, push string, args []Value, mutate bool) (Value, error) {
 	o := (*Array)(v.Ptr)
-	items := arrayAddItems(args)
+	if mutate && v.Immutable {
+		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+	}
+	items, err := arrayConcatItems(name, push, args)
+	if err != nil {
+		return Undefined, err
+	}
 
 	if mutate {
-		if v.Immutable {
-			return Undefined, errs.NewNotMutableError("append_in_place", v.TypeName())
-		}
 		o.Set(append(o.Elements, items...))
 		return v, nil
 	}
@@ -1421,50 +1412,269 @@ func arrayTypeAsBytes(v Value) ([]byte, bool) {
 	return bs, true
 }
 
-// mutate=false: PURE, returns a fresh, independently-owned sorted array, source untouched. mutate=true: sorts
-// the receiver's own backing storage directly, visible to every other alias sharing it; rejects an immutable
-// receiver.
-func arrayFnSort(name string, v Value, args []Value, mutate bool) (Value, error) {
+// ---------------------------------------------------------------------------
+// The order members: sort / rsort (+ _in_place), the function forms sort_by / rsort_by / sort_with (+ _in_place),
+// min_by / max_by, unique_by / dedup_by (+ _in_place), group_by / count_by. Every sort is STABLE (seq.StableOrder):
+// elements the order cannot tell apart keep their original order, descending included — rsort is not
+// sort().reverse(). A function form compares what fn answers for each element (its key) and answers the ORIGINAL
+// elements; sort_by / rsort_by compute the keys once, element by element in order, each function in order, before
+// anything is compared, while min_by / max_by / unique_by / dedup_by call fn as they go. A _in_place twin is
+// all-or-nothing: the receiver changes only once the whole result is known.
+// ---------------------------------------------------------------------------
+
+// valueBefore reports whether a goes strictly before b in ascending order: a < b, the order sort uses. Values the
+// < operator cannot compare raise its error; an undefined answer (< with undefined) reads as false.
+func valueBefore(a, b Value) (bool, error) {
+	less, err := a.BinaryOp(tokens.Less, b)
+	if err != nil {
+		return false, err
+	}
+	return less.IsTrue()
+}
+
+// arrayStableSorted answers elems in a new slice, sorted stably by <, ascending or — desc — descending (equal
+// elements keep their order either way). elems is not touched.
+func arrayStableSorted(elems []Value, desc bool) ([]Value, error) {
+	order, err := seq.StableOrder(len(elems), func(a, b int) (bool, error) {
+		if desc {
+			return valueBefore(elems[b], elems[a])
+		}
+		return valueBefore(elems[a], elems[b])
+	})
+	if err != nil {
+		return nil, err
+	}
+	return arrayGathered(elems, order), nil
+}
+
+// arrayGathered answers the elements at the positions order, in that order, in a new slice.
+func arrayGathered(elems []Value, order []int) []Value {
+	out := make([]Value, len(order))
+	for k, i := range order {
+		out[k] = elems[i]
+	}
+	return out
+}
+
+// arraySortedTo answers a sort's result: a new array (mutate false), or — mutate true — the receiver itself with the
+// sorted elements copied into its own backing storage, visible to every alias sharing it. Only a finished result
+// reaches here, so an _in_place twin that raised has left the receiver untouched.
+func arraySortedTo(v Value, sorted []Value, mutate bool) Value {
+	if !mutate {
+		return NewArrayValue(sorted, false)
+	}
+	copy((*Array)(v.Ptr).Elements, sorted)
+	return v
+}
+
+// arrayFnSort is the body of sort, rsort and their _in_place twins (desc: descending). mutate=false: PURE, a fresh,
+// independently-owned sorted array, source untouched. mutate=true: rejects an immutable receiver, then writes the
+// sorted elements back into the receiver's own storage once the sort succeeded.
+func arrayFnSort(name string, v Value, mutate, desc bool) (Value, error) {
 	if mutate && v.Immutable {
 		return Undefined, errs.NewNotMutableError(name, v.TypeName())
 	}
-
-	var err error
-	o := (*Array)(v.Ptr)
-	var t []Value
-	if mutate {
-		t = o.Elements
-	} else {
-		t = make([]Value, len(o.Elements))
-		copy(t, o.Elements)
+	sorted, err := arrayStableSorted((*Array)(v.Ptr).Elements, desc)
+	if err != nil {
+		return Undefined, err
 	}
-	slices.SortFunc(t, func(x, y Value) int {
-		less, e := x.BinaryOp(tokens.Less, y)
-		if e != nil {
-			err = e
-			return 0
-		}
-		lt, e2 := less.IsTrue()
-		if e2 != nil {
-			err = e2
-			return 0
-		}
-		if !lt {
-			if x.Equal(y) {
-				return 0
+	return arraySortedTo(v, sorted, mutate), nil
+}
+
+// arrayKeys computes the keys of a function form: for each element in order, each callback in order — n × k calls,
+// key j of element i at i*k+j. The n × k slots are held to the sequence ceiling before they are allocated.
+func arrayKeys(name string, elems []Value, cbs []*ElemCallback) ([]Value, error) {
+	size, err := seq.RepeatTotal(name, len(cbs), len(elems))
+	if err != nil {
+		return nil, err
+	}
+	keys := make([]Value, size)
+	k := len(cbs)
+	for i, e := range elems {
+		for j, cb := range cbs {
+			if keys[i*k+j], err = cb.Call(i, e); err != nil {
+				return nil, err
 			}
-			return 1
 		}
-		return -1
+	}
+	return keys, nil
+}
+
+// arraySortedBy is the body of sort_by, rsort_by and their _in_place twins: the elements ordered by their keys
+// (arrayKeys), lexicographically — the first function's results, later ones breaking ties — ascending, or
+// descending under every function when desc; stable, so elements equal under every function keep their order. The
+// results of one function must be mutually comparable, as sort requires of elements.
+func arraySortedBy(vm VM, name string, v Value, args []Value, mutate, desc bool) (Value, error) {
+	if mutate && v.Immutable {
+		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+	}
+	cbs, err := readElemCallbacks(vm, name, args)
+	if err != nil {
+		return Undefined, err
+	}
+	elems := (*Array)(v.Ptr).Elements
+	keys, err := arrayKeys(name, elems, cbs)
+	if err != nil {
+		return Undefined, err
+	}
+	k := len(cbs)
+	order, err := seq.StableOrder(len(elems), func(a, b int) (bool, error) {
+		if desc {
+			a, b = b, a
+		}
+		for j := range k {
+			x, y := keys[a*k+j], keys[b*k+j]
+			lt, err := valueBefore(x, y)
+			if err != nil || lt {
+				return lt, err
+			}
+			gt, err := valueBefore(y, x)
+			if err != nil || gt {
+				return false, err
+			}
+		}
+		return false, nil
 	})
 	if err != nil {
 		return Undefined, err
 	}
-	if mutate {
-		return v, nil
-	}
+	return arraySortedTo(v, arrayGathered(elems, order), mutate), nil
+}
 
-	return NewArrayValue(t, false), nil
+// arraySortedWith is the body of sort_with and sort_with_in_place: the elements ordered by the comparator before
+// (args[0]), which must accept two arguments and answers true when its first goes ahead of its second; a
+// result that is not a bool raises. Stable: an element goes ahead of an earlier one only when before(later, earlier)
+// is true, so where neither goes first the original order is kept. An inconsistent before terminates
+// (seq.StableOrder); an error it raises stops the sort and surfaces unchanged.
+func arraySortedWith(vm VM, name string, v Value, args []Value, mutate bool) (Value, error) {
+	if mutate && v.Immutable {
+		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+	}
+	fn := args[0]
+	if !fn.IsCallable() {
+		return Undefined, errs.NewInvalidArgumentTypeError(name, "first", "function", fn.TypeName())
+	}
+	if _, ok := CallbackForm(fn, 2, 2); !ok {
+		return Undefined, errs.NewInvalidArgumentTypeError(name, "first", "f/2", fn.TypeName())
+	}
+	elems := (*Array)(v.Ptr).Elements
+	var buf [2]Value // the callee never retains or mutates its arguments
+	order, err := seq.StableOrder(len(elems), func(a, b int) (bool, error) {
+		buf[0], buf[1] = elems[a], elems[b]
+		res, err := fn.Call(vm, buf[:])
+		if err != nil {
+			return false, err
+		}
+		if res.Type != value.Bool {
+			return false, errs.NewInvalidArgumentTypeError(name, "before's result", "bool", res.TypeName())
+		}
+		return res.IsTrue()
+	})
+	if err != nil {
+		return Undefined, err
+	}
+	return arraySortedTo(v, arrayGathered(elems, order), mutate), nil
+}
+
+// arrayExtremeBy is the body of min_by (largest false) and max_by: the ELEMENT whose key is smallest (by <) or largest
+// (by >, as max compares), the first such element on a tie; an empty array answers the trailing default or raises
+// as min / max do (emptySeqResult). The callback is read before the receiver.
+func arrayExtremeBy(vm VM, name string, v Value, args []Value, largest bool) (Value, error) {
+	if len(args) > 2 {
+		return Undefined, ErrArgCount
+	}
+	cb, err := readElemCallback(vm, name, args)
+	if err != nil {
+		return Undefined, err
+	}
+	elems := (*Array)(v.Ptr).Elements
+	if len(elems) == 0 {
+		return emptySeqResult(name, args[1:])
+	}
+	var op token.Token = tokens.Less
+	if largest {
+		op = tokens.Greater
+	}
+	best := 0
+	bestKey, err := cb.Call(0, elems[0])
+	if err != nil {
+		return Undefined, err
+	}
+	for i := 1; i < len(elems); i++ {
+		key, err := cb.Call(i, elems[i])
+		if err != nil {
+			return Undefined, err
+		}
+		res, err := key.BinaryOp(op, bestKey)
+		if err != nil {
+			return Undefined, err
+		}
+		wins, err := res.IsTrue()
+		if err != nil {
+			return Undefined, err
+		}
+		if wins {
+			best, bestKey = i, key
+		}
+	}
+	return elems[best], nil
+}
+
+// arrayUniqueBy answers the elements of unique_by (+ _in_place): the first element for each distinct key, in
+// original order — keys compared with ==, as unique compares elements.
+func arrayUniqueBy(vm VM, name string, v Value, args []Value) ([]Value, error) {
+	cb, err := readElemCallback(vm, name, args)
+	if err != nil {
+		return nil, err
+	}
+	elems := (*Array)(v.Ptr).Elements
+	out := make([]Value, 0, len(elems))
+	seen := make([]Value, 0, len(elems))
+	for i, e := range elems {
+		key, err := cb.Call(i, e)
+		if err != nil {
+			return nil, err
+		}
+		if !slices.ContainsFunc(seen, func(u Value) bool { return u.Equal(key) }) {
+			seen = append(seen, key)
+			out = append(out, e)
+		}
+	}
+	return out, nil
+}
+
+// arrayDedupBy answers the elements of dedup_by (+ _in_place): one element, the first, for each run of neighbors
+// whose keys are equal — compared with the key of the element last kept, with ==, as dedup compares elements.
+func arrayDedupBy(vm VM, name string, v Value, args []Value) ([]Value, error) {
+	cb, err := readElemCallback(vm, name, args)
+	if err != nil {
+		return nil, err
+	}
+	elems := (*Array)(v.Ptr).Elements
+	out := make([]Value, 0, len(elems))
+	var last Value
+	for i, e := range elems {
+		key, err := cb.Call(i, e)
+		if err != nil {
+			return nil, err
+		}
+		if i == 0 || !last.Equal(key) {
+			last = key
+			out = append(out, e)
+		}
+	}
+	return out, nil
+}
+
+// arrayGroupKey converts a key of group_by / count_by to a dict key exactly as dict(...) converts the key of an
+// entry (ElementsToEntries: the value's own string conversion); a result with none raises what dict(...) raises,
+// a conversion error.
+func arrayGroupKey(name string, key Value) (string, error) {
+	k, ok := key.AsString()
+	if !ok {
+		return "", errs.NewConversionError(arrayTypeName, "dict", fmt.Sprintf("(%s) the function answered %s, which cannot be a key", name, key.TypeName()))
+	}
+	return k, nil
 }
 
 // joinSeqWithSep performs the join given pre-resolved seq elements and a separator value.

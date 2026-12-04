@@ -160,7 +160,7 @@ func undefinedRecord(_ VM, _ Value, id member.ID, args []Value) (Value, error) {
 // member called, for the error.
 func undefinedConvert(name string, args []Value) (Value, error) {
 	// the maybe-missing rescue: the conversion members exist on undefined with a MANDATORY default,
-	// so a propagated chain can materialize with a typed fallback — d["missing"].int(0) → 0.
+	// so an absent value can materialize with a typed fallback — d[?"missing"].int(0) → 0.
 	// Absence converts to nothing, so with no default the conversion raises like every T(undefined).
 	switch len(args) {
 	case 1:

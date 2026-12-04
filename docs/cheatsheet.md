@@ -25,9 +25,11 @@ io.print("hello, world")
 - **A read of a missing part raises** — `d["zz"]`, `r.zz`, `a[9]`, `m.zz` and any index or field of `undefined`
   are catchable errors, never a silent `undefined`; where absence is acceptable, the read says so: `d[?"zz"]`,
   `r.?zz` answer `undefined`, and `x ?= v` fills in what is missing. Counts are exact too: a destructuring or a
-  multi-write (`a[0, 1] = v`) takes exactly as many values as it names.
-- **Non-mutating by default** — collection methods return new values; an explicit mutating variant, if one is ever
-  added, would be named `..._in_place`.
+  multi-write (`a[0, 1] = v`) takes exactly as many values as it names. Nor does `undefined` flow through an
+  operator: it answers questions about itself (`==`, `!=`, truthiness, `undefined in` an array), and `undefined + 1`,
+  `u < 18`, `[2, undefined].sort()` raise.
+- **Non-mutating by default** — collection methods return new values; the mutating twin of a member is named
+  `..._in_place`.
 
 ## Comments & statements
 
@@ -149,7 +151,7 @@ decimal("0.1") == 0.1                         // false -- float 0.1 isn't exactl
 ```go
 + - * / % & | ^ << >> &^        // arithmetic & bitwise
 == != < <= > >= && || !          // comparison & logical
-in / not in                      // membership: substring / element / key
+in / not in                      // membership: substring / element / key -- y in x is x.contains(y)
 ? :                              // ternary, loosest-binding
 .. / ..:                         // range literal, see below
 ```
@@ -159,19 +161,22 @@ Precedence (low -> high): `||`  →  `&&`  →  `== != < <= > >= in not in`  →
 ```go
 "el" in "hello"        // run check      -> true
 2 in [1, 2, 3]          // element check  -> true
-[2, 3] in [1, 2, 3]     // run check      -> true (an array operand is a contiguous run)
+[2, 3] in [1, 2, 3]     // false          -- the operand is ONE element; [1, 2] in [[1, 2]] is true
 "a" in {a: 1}           // key check      -> true
 1.5 in "abc"            // Runtime Error -- an unacceptable operand raises, never a silent false
 "value: " + 42          // Runtime Error -- no implicit stringification; use f"value: {42}"
-[1, 2] + 3              // [1, 2, 3]     -- array + takes append's reading (only an ARRAY operand spreads)
-3 + [1, 2]              // [3, 1, 2]     -- an array on the right means prepend; only + has this mirror
-[9] + (1..4)            // [9, range(1, 4)] -- a range is one element; spread it with .array()
-[1, 2, 1] - 1           // [2]           -- array - takes remove's (every equal element / every run)
+[1, 2] + [3]            // [1, 2, 3]     -- + is concat: array + ARRAY only
+[1, 2] + 3; 3 + [1, 2]  // Runtime Error -- one element is a.push(3) / a.push_first(3)
+[9] + (1..4).array()    // [9, 1, 2, 3]  -- a range is not an array; spell the conversion
+[1, 2, 1] - 1; "ab" - "b" // Runtime Error -- no - (or -=) on array/string/runes/bytes/dict: use remove
 [1, 2] * 3              // [1, 2, 1, 2, 1, 2] -- * is repeat's operator form (count, not element)
 "-" * 40                // "----..."     -- same on string/runes/bytes; 3 * "ab" raises (no reflected form)
 "ab" * "x"; "ab" * true // raise invalid_binary_operator -- an operator never raises invalid_argument_type
 "ab" + u"cd"             // "abcd"        -- the LEFT operand decides the result type
 9223372036854775807 + 1 // Runtime Error -- int overflow raises (int never wraps; byte is the one modular type)
+undefined + 1; u < 18   // Runtime Error -- an operator that needs the value raises, either side (-u, x += 1 on undefined too)
+undefined == 0          // false          -- undefined answers questions about itself: == != , truthiness, `undefined in` an array
+x != undefined && x < 3 // the ways out: test first, or a default -- d.get("k", 0) + 1, x ?= 0, x.int(0)
 ```
 
 ## Indexing & slicing
@@ -448,6 +453,22 @@ format("pi = {x:.3f}", {x: 3.14159})                         // "pi = 3.142"
 (42).format(">5")                // "   42" -- the spec is text: string, runes or bytes; (42).format(5) raises
 ```
 
+Text members (`string`, `runes`, `bytes`) — an argument is a symbol or a piece of text:
+
+```go
+" a b ".trim(); " a b ".split()     // "a b"; ["a", "b"] -- the defaults: whitespace and NUL
+"a,b;c".split(',', ';')            // ["a", "b", "c"] -- several separators are a set
+"a-b_c".split_if(c => c == '-' || c == '_')   // ["a", "b", "c"]
+"k=v=w".split_once("=")            // ["k", "=", "v=w"] -- always three parts: a, sep, b := s.split_once("=")
+"kv".split_once("=")               // ["kv", undefined, undefined] -- the miss; split_once_if(fn) takes a test
+"banana".remove('a'); "banana".remove("an")   // "bnn"; "ba" -- a symbol or a piece of text
+"banana".separate('a')             // ["aaa", "bnn"] -- [passing, rest]
+" a\tb ".remove_if(c => c.is_space())   // "ab" -- rune/byte is_space(); NUL is not a space
+"xyabyx".trim('x', 'y')            // "ab" -- the trim set and contains_only take one symbol per argument
+"2024".contains_only("0123456789".array()...)  // true -- a set held in a value is spread at the call
+"abc".contains(["a"])              // Runtime Error -- a member never unpacks a collection
+```
+
 Format spec (after `:`) — `[[fill]align][sign][width][,|_][.precision][~|!][verb]`:
 
 ```go
@@ -467,42 +488,68 @@ min(3, 1, 2); max(3, 1, 2)  // 1; 3 -- variadic selection over ARGUMENTS; min() 
 
 // array
 a = [3, 1, 2]
-a.sort(); a.sort_in_place()        // pure member vs mutating twin (twin returns the receiver)
-a.keep(x => x > 1)               // [3, 2]; a.remove(x => x > 1) is the drop side
+a.sort(); a.sort_in_place()        // pure member vs mutating twin (twin returns the receiver); every sort is STABLE
+a.rsort()                          // [3, 2, 1] -- descending, stable (not sort().reverse())
 a.map(x => x * 2)                  // [6, 2, 4] (1:1); a.flat_map(x => [x, x]) concatenates
 a.reduce(0, (acc, v) => acc + v)   // 6
-a.index(2); a.index_last(2)        // locators; a miss answers undefined (never -1), or a trailing default
-a.contains(2); a.count(2); a.any(fn); a.all(fn)
+// the match family: a VALUE form (values to look for; several arguments = a set) and an _if form (one test)
+a.keep(1, 2); a.keep_if(x => x > 1)       // [1, 2]; [3, 2] -- remove / remove_if are the drop side
+a.keep(x => x > 1)                 // Runtime Error -- a function is never a value to match: use keep_if
+a.contains(2); a.count(2, 3); a.contains_only(1, 2, 3)   // true; 2; true -- value forms REQUIRE an argument
+a.contains_if(fn); a.count_if(fn); a.contains_only_if(fn)   // contains_if == any, contains_only_if == all
+a.any(fn); a.all(fn); a.none(fn)   // quantifiers take a test only; on [] they answer false, true, true
+a.index(2); a.index_if(fn); a.index_last(2); a.index_last_if(fn)   // a miss answers undefined (never -1), or a default
+a.first_if(x => x > 1); a.last_if(fn)   // 3; 2 -- the element; a miss RAISES unless a default: a.first_if(fn, 0)
+a.take_while(x => x > 1); a.drop_while(x => x > 1)   // [3]; [1, 2]
+a.separate(1); a.separate_if(x => x > 1)   // [[1], [3, 2]]; [[3, 2], [1]] -- [passing, rest]
+a.replace(1, 9); a.replace_if(x => x > 2, 0)   // [3, 9, 2]; [0, 1, 2]
 a.reverse(); a.dedup(); a.unique(); a.flatten(); a.chunk(2)
 a.sum(); a.avg(); a.min(); a.max(); a.first(); a.last()   // aggregation; an EMPTY receiver RAISES --
                                                           // pass the trailing default to answer instead: a.first(0)
-a.append([4, 5])            // [3, 1, 2, 4, 5] -- an ARRAY argument SPREADS (like +); nothing else does
-a.push([4, 5])              // [3, 1, 2, [4, 5]] -- push never spreads: one element per argument
-a.prepend(0); a.push_first(0)      // front forms; arguments stay in order
+a.push([4, 5])              // [3, 1, 2, [4, 5]] -- push adds ELEMENTS: one per argument, an array included
+a.concat([4, 5])            // [3, 1, 2, 4, 5] -- concat (and +) joins SEQUENCES: every argument an array
+a.push_first(0); a.concat_first([0])   // front forms; arguments stay in order
 a.insert(1, 9)              // element insert at a position (raises out of range); a.splice(i, del, ...) edits
-a.trim(); a.trim(0)         // drop leading/trailing blanks (undefined + zeros) / your own element set
-a.has_prefix([3, 1]); a.remove_prefix([3, 1]); a.replace(1, 9); a.pad_end(5)
+a.trim(); a.trim(undefined, 0)   // the default set is undefined alone (0 is data) / your own element set
+a.trim_if(fn); a.trim_start_if(fn); a.trim_end(0)   // test forms; trim_start / trim_end for one end
+a.has_prefix([3, 1]); a.remove_prefix([3, 1]); a.pad_end(5)   // prefix/suffix take ARRAYS: a.has_prefix(3) raises
 a.slice(1, 3)               // strict, as a[1:3]; a.slice_view(1, 3)/a.chunk_view(2) share storage (is_view(x) tells)
 a.cut(1, 1)                 // [[3], [1], [2]] -- k widths, k+1 pieces (what remains last); a width past the end raises
 a.cut_exact(2, 1)           // [[3, 1], [2]] -- exactly k pieces; raises unless the widths cover a (string/bytes/runes too)
 a.copy_shallow(); a.freeze(); a.freeze_shallow()
 // every mutating member has the _in_place suffix and raises kind "not_mutable" on a frozen receiver
+// with an _in_place twin: keep_if remove_if trim_if trim_start_if trim_end_if replace_if, concat concat_first,
+//   rsort, sort_by rsort_by sort_with unique_by dedup_by
+// no twin: count_if contains_if contains_only_if index_if index_last_if first_if last_if, any all none,
+//   separate separate_if, take_while drop_while, split split_if split_once split_once_if split_lines,
+//   min_by max_by, group_by count_by
+
+// order and grouping by a function: the answer is made of the ORIGINAL elements (array only)
+rs = [{n: "b", v: 2}, {n: "a", v: 1}, {n: "c", v: 2}]
+rs.sort_by(r => r.v); rs.rsort_by(r => r.v, r => r.n)   // stable; later functions break ties
+rs.sort_with((x, y) => x.v > y.v)   // comparator: true when x goes first; a non-bool result raises
+rs.min_by(r => r.v); rs.max_by(r => r.v)   // the element ({n: "a", …}; the first of a tie: {n: "b", …})
+[1, 2, 3, 4].unique_by(x => x % 2)   // [1, 2]; dedup_by(fn) drops neighbors with equal results
+[1, 2, 3, 4].group_by(x => x % 2 == 0 ? "even" : "odd")   // dict({"even": [2, 4], "odd": [1, 3]})
+["a", "bb", "c"].count_by(s => s.len())   // dict({"1": 2, "2": 1}) -- the result as text is the key
 
 // dict / record
 r = {a: 1, b: 2}            // record: dot access, fields only, NO member functions (free builtins serve it)
 d = dict({a: 1, b: 2})      // dict: index access d["a"]; a dict is a set of KEYS with attached values
 d.keys(); d.values()        // key order on a map is LEXICAL everywhere -- iteration, members, render, encode
-d.keep((k, v) => v > 1)     // predicate: gets the KEY, or (key, value) when it does not accept one argument
-d.remove("a", "b")          // key set; d.remove_in_place(...) mutates
+d.keep_if((k, v) => v > 1)  // a test gets the KEY, or (key, value) when it does not accept one argument
+d.remove("a", "b")          // value forms take KEYS (a set); d.remove_in_place(...) mutates
+d.index_if((k, v) => v > 1) // "b" -- a dict's locator is the test form only
 d.merge(dict({c: 3}))       // the whole add side (variadic, last wins); merge_in_place mutates
 d.map((k, v) => v * 10)     // transforms the ATTACHMENT, keys fixed
 remove(r, "a")              // free forms serve record: len/copy/freeze/format/is_true/remove/is_view
 for k in d { }              // yields KEYS in lexical order (dict and record alike); for _, v in d for values
 
-// callbacks (map/keep/remove/index/count/all/any/for_each/reduce) are called in the FEWEST form they accept:
-// the element (dict: the key) if the callable accepts 1 argument, else (index, element) (dict: (key, value));
-// reduce: (acc, element) if it accepts 2, else (acc, index, element). func(x, ...rest) gets the element.
-a.map(min); ["1", "2"].map(int); ["a", "z"].keep("abc".contains)   // builtins and bound members are callbacks too
+// callbacks take the forms `for` takes, the FEWEST the callable accepts (map, for_each, the _if tests,
+// the quantifiers, the _by functions): the element (dict: the key) if it accepts 1 argument, else
+// (index, element) (dict: (key, value)); reduce: (acc, element), else (acc, index, element);
+// sort_with: (a, b). func(x, ...rest) gets the element.
+a.map(min); ["1", "2"].map(int); ["a", "z"].keep_if("abc".contains)   // builtins and bound members are callbacks too
 a.map((i, x) => x * i)      // a lambda is the one way to pick another form, reorder, fix or drop arguments
 // for_each makes a FULL pass, ignores the callback's return, and returns the receiver
 ```
@@ -617,7 +664,7 @@ rule = "half_even"
 (2.37d).round_to_multiple(0.05d, "half_up")  // 2.35d -- cash rounding
 (1000.00d).allocate_equal(7, 2)          // 5 x 142.86d, 2 x 142.85d -- shares sum to EXACTLY the amount
 (1000.00d).allocate_equal_residual(7, 2, -1, "half_up")  // 6 x 142.86d, then 142.84d -- the last share absorbs it
-q, r := (-7.5d).quo_rem(2)               // -3d, -1.5d -- truncated toward zero, like Python's divmod
+q, r := (-7.5d).quo_rem(2)               // -3d, -1.5d -- truncated toward zero
 ```
 
 ## Naming conventions (for the code you write)
@@ -627,13 +674,14 @@ snake_case                        // all member names
 len(); is_empty(); has_prefix()   // is_/has_ prefixes for booleans
 sort() / sort_in_place()          // non-mutating default; the _in_place twin mutates and returns the receiver
 push_first; index_last; trim_start; pad_end   // qualifiers are SUFFIXES; ends are start/end, never left/right
+trim_start_if_in_place; rsort_by  // order: operation + variant, then _if / _by / _with, then _in_place
 upper(), string(), array()        // no to_ prefix: the receiver already says what converts
 ```
 
 ## Gotchas
 
 ```go
-rows.append(row)                // SPREADS the row's cells in (an array operand is a run) -- use rows.push(row)
+rows.concat(row)                // joins the row's CELLS -- one element is rows.push(row); rows + [row] joins it whole
 r = {a: 1}; d = dict({a: 1})
 r.a                             // 1             -- record: '.' is field access
 d.a                             // Runtime Error -- dict: '.' is reserved for methods, use d["a"]
@@ -646,6 +694,7 @@ bytes([97,255]).string().bytes() // bytes([97,255]) -- byte<->text conversion is
 '\udcff'; u"\udcff"             // the escape for 0xFF, spelled in a rune/runes literal; a string writes "\xff"
 r.zz.b.c                        // Runtime Error -- key_not_found at r.zz: a missing part raises; r.?zz.?b.?c is undefined
 x := 0; x ?= 5                  // x stays 0 -- ?= tests for undefined, not falsiness (0, "", false are values)
+[3, undefined].sum()            // Runtime Error -- sum adds, and + needs a value; xs.remove(undefined).sum()
 (-2.5d).round_down(0)           // -2d -- "down" is toward ZERO (Python's ROUND_DOWN); toward -inf is round_floor
 "ab".repeat("2"); "ab".repeat(2.0)  // "abab" -- a parameter reads its type's EXACT conversion only (stdlib.md):
 "ab".repeat(true); math.sin(1.5d)   // raise -- bool is no count, decimal is not exactly a float (write x.float())

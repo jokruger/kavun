@@ -105,10 +105,10 @@ foldable expression, and a read that raises is left to raise at run time.
 | Hook | Rule |
 | --- | --- |
 | `Delete` | `mutate=false` returns an independent container without the given key (the free `remove()`) — pure, works regardless of the receiver's mutability. `mutate=true` removes the entry from the receiver in place (`remove_in_place()`) — impure, raises `not_mutable` on an immutable receiver. |
-| `Append` | `mutate=false` returns a fresh, independent value with the items appended (`append()`) — pure, works regardless of the receiver's mutability, even with zero items. `mutate=true` mutates the receiver's own backing struct in place and returns it (`append_in_place()`) — impure, rejects an immutable receiver; the resulting backing storage may or may not be reused/reallocated, mirroring Go's own `append`, but the receiver mutation itself is unconditional and deterministic either way. |
+| `Append` | `mutate=false` returns a fresh, independent value with the items joined (`concat()`) — pure, works regardless of the receiver's mutability, even with zero items. `mutate=true` mutates the receiver's own backing struct in place and returns it (`concat_in_place()`) — impure, rejects an immutable receiver; the resulting backing storage may or may not be reused/reallocated, mirroring Go's own `append`, but the receiver mutation itself is unconditional and deterministic either way. |
 
 Only the `mutate=false` branch is ever a folding candidate — the optimizer's method-call gate resolves this per
-method *name* (`"remove"` vs. `"remove_in_place"`, `"append"` vs. `"append_in_place"`) via `core.MemberIsPure`, exactly
+method *name* (`"remove"` vs. `"remove_in_place"`, `"concat"` vs. `"concat_in_place"`) via `core.MemberIsPure`, exactly
 like any other method-dependent case (see category 6 below); the hook's own `mutate` parameter is Go-internal
 plumbing shared between both spellings; it isn't itself consulted by the optimizer.
 

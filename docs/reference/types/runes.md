@@ -159,8 +159,8 @@ s                       // => u"é!x"
 
 | operator | meaning |
 | --- | --- |
-| `+` | concatenation; the **receiver** (left operand) decides the result type; the operand's symbols stay apart from the receiver's, escapes included |
-| `-` | removes **every** occurrence of the right operand (leftmost, non-overlapping), symbol by symbol as `remove` does; acceptance equals `+`'s |
+| `+` | exactly `concat(x)`: concatenation; the **receiver** (left operand) decides the result type; the operand's symbols stay apart from the receiver's, escapes included |
+| `-` | **not defined** — raises `invalid_binary_operator` whatever the operand (an `undefined` operand raises with its own guidance); removal is [`remove`](#remove) |
 | `*` | `repeat(n)`: the right operand is a **count**, not content — the count is read exactly as `repeat` reads it (an `int`, a `byte`, a whole `float`/`decimal`, int text; a fractional or negative count raises `invalid_value`), any other operand type, or text that does not read as an int, raises `invalid_binary_operator`. No reflected direction — `n * u` raises |
 | `==` `!=` `<` `<=` `>` `>=` | content-based, symbol by symbol — compares across `string`/`runes`/`bytes` by text content |
 | `in` | membership: `x in r` uses `contains`' value readings (element or run); raises on an unacceptable operand — never a silent `false` |
@@ -181,10 +181,10 @@ Operand acceptance — every accepted operand is text content, decoded into symb
 | `bytes` | UTF-8 decode; **total** — an octet that is not a symbol becomes its [escape](string.md#undecodable-octets) |
 | `rune` | one symbol |
 | `byte` | one symbol: ASCII as itself, a higher octet as its [escape](string.md#undecodable-octets) — as `bytes([b])` decodes |
-| `int` | **raises** — arithmetic keeps the numeric reading of `+`/`-`; the member forms (`push`, `append`) take an int |
+| `int` | **raises** — arithmetic keeps the numeric reading of `+`, and `concat` refuses it too; the element member `push` takes an int code point |
 | `bool` / `float` / `decimal` | raises — ambiguous as text |
 | `int` / `byte` / whole `float` or `decimal` / int text (`*` only) | a repeat **count**, read as `u.repeat(n)` reads it, with its results and its `invalid_value` for a bad count (text that does not read as an int raises `invalid_binary_operator`); there is no reflected `n * u` |
-| `array` / `range` / `dict` / callables | raises — the text types accept only text content. `u"ab" + [1, 2]` → `[u"ab", 1, 2]` is not an exception to that: `runes` declines and the array answers `+` by prepending it (see [array](array.md)) |
+| `array` / `range` / `dict` / callables | raises — the text types accept only text content |
 
 ```go
 u"ab" + "cd"            // => u"abcd" — runes receiver → runes
@@ -196,14 +196,11 @@ u"ab" + 'é'             // => u"abé"
 u"ab" + b'A'            // => u"abA" — ASCII byte
 u"ab" + b'\xff'         // => u"ab\udcff" — a high octet: its escape, as + bytes([255]) adds it
 u"ab" + 99              // Error: invalid_binary_operator: immutable-runes + int
-u"ab" + [1, 2]          // => [u"ab", 1, 2] — runes declines; the array prepends it as one element
-u"ab" - [1, 2]          // Error: invalid_binary_operator: immutable-runes - array
+u"ab".push(99)          // => u"abc" — one symbol by code point is the element member
+u"ab" + [1, 2]          // Error: invalid_binary_operator: immutable-runes + array
 
-u"abcabc" - "bc"        // => u"aa" — every occurrence
-u"banana" - 'a'         // => u"bnn"
-u"aaa" - "aa"           // => u"a" — leftmost, non-overlapping
-u"abc" - "zz"           // => u"abc" — a miss is a no-op
-u"abcb" - bytes("b")    // => u"ac"
+u"abcabc" - "bc"        // Error: invalid_binary_operator: immutable-runes - string: - is not defined on a collection — use remove
+u"abcabc".remove("bc")  // => u"aa" — every occurrence
 
 u"ab" * 3               // => u"ababab" — the count form of repeat
 3 * u"ab"               // Error: invalid_binary_operator: int * immutable-runes   (no reflected direction)
@@ -219,8 +216,8 @@ u"ab" < "b"             // => true
 true in u"abc"          // Error: invalid_argument_type — not text content
 ```
 
-A callable on the right of `in` raises: an operator operand is always a value — the predicate reading is
-spelled `contains(f)` / `any(f)`.
+A callable on the right of `in` raises: an operator operand is always a value — a test is spelled
+`contains_if(f)` / `any(f)`.
 
 ## Argument dispatch — the argument's type selects the reading
 
@@ -228,12 +225,13 @@ Every member that matches or adds content reads its arguments from one menu:
 
 | argument | reading |
 | --- | --- |
-| absent | the **blank set** (below) |
-| function | predicate — it gets the element, or `(index, element)` when it does not accept one argument ([callbacks](#callbacks)) |
+| absent | `trim` and `split` only: whitespace ∪ NUL, the [contextual default](#contextual-defaults); every other member requires its argument |
+| function | raises on the value forms (`contains`, `count`, `index`, `keep`, `remove`, `separate`, the `trim` set, `replace`'s `old`, `split`, `split_once`, …), naming the test form (`contains_if`, `count_if`, `index_if`, `keep_if`, `remove_if`, `separate_if`, `trim_if`, `replace_if`, `split_if`, `split_once_if`, …) that takes it — a test gets the element, or `(index, element)` when it does not accept one argument ([callbacks](#callbacks)) |
 | `string` / `runes` / `bytes` | a **run** — a contiguous subsequence (bytes decode totally; see [escapes](string.md#undecodable-octets)) |
 | `rune` / `byte` / `int` | one **element** (a byte is its octet's symbol: ASCII as itself, above it its escape; int must be a valid code point — members only, operators refuse int) |
 | several arguments (match side) | a **set** — "∈ the set" instead of "== the argument"; the set is homogeneous: all elements or all runs, mixing raises |
-| several arguments (add side: `append`/`prepend`) | operands in order — mixing freely is the point |
+| `array` (match side) | raises — one argument is one thing, and a member never unpacks a collection: a set held in an array is spread at the call (`s.contains(xs...)`) |
+| several arguments (add side: `concat`/`concat_first`) | operands in order, each what `+` takes (never an `int`; one symbol by code point is `push`) — mixing freely is the point |
 
 Run matching is leftmost and non-overlapping; in a variadic run set where one run is a prefix of another,
 the longest wins:
@@ -258,29 +256,21 @@ u[1].byte()                     // => byte(255)
 u.bytes() == bytes([0x61, 0xFF, 0x62])   // => true
 ```
 
-## The blank set
+## Contextual defaults
 
-The text types share one notion of insignificant content — **NUL ∪ whitespace** — projected into each
-type's element domain. For `runes` that is NUL plus the full **Unicode White_Space class** (NBSP, ideographic
-space, ... included). The default pad fill is the canonical member of the same set: the space `' '`.
+The text types share one default set — **whitespace ∪ NUL** — projected into each type's element domain. For
+`runes` that is NUL plus the full **Unicode White_Space class** (NBSP, ideographic space, ... included). The
+default pad fill is the space `' '`.
 
-The no-argument form of a member reads through this set:
-
-- `trim()` / `trim_start()` / `trim_end()` strip blank elements; `split()` separates on runs of them.
-- The queries — `contains()`, `any()`, `count()`, `index()`, `index_last()`, `all()` — ask about
-**significant** (non-blank) elements.
-- `keep()` keeps the significant elements; `remove()` removes the blank ones — two actions, same answer.
+`trim()` / `trim_start()` / `trim_end()` strip the elements of the set; `split()` separates on runs of them. Every
+other match member requires its argument; a whitespace test is spelled with
+[`rune.is_space`](rune.md#is_space), which agrees with the set except on NUL.
 
 ```go
 u"   hi \t ".trim()         // => u"hi"
-u"\u00a0x\u00a0".trim()     // => u"x" — NBSP is Unicode whitespace — blank here, content on bytes
+u"\u00a0x\u00a0".trim()     // => u"x" — NBSP is Unicode whitespace — in the set here, content on bytes
 u"  a b \t c ".split()      // => [u"a", u"b", u"c"]
-u"a b".contains()           // => true — has a significant symbol
-u"  ".contains()            // => false
-u" a b ".count()            // => 2 — significant symbols
-u"a b".all()                // => false — the space is blank
-u"  ab".index()             // => 2 — first significant symbol
-u" a b ".remove()           // => u"ab"
+u" a b ".remove_if(func(r) { return r.is_space() })   // => u"ab"
 u"42".pad_start(5)          // => u"   42" — default fill = the space
 ```
 
@@ -299,18 +289,19 @@ t.trim_in_place()               // => u"hi" — returns the receiver
 
 fz := u"abc".freeze()
 fz.push_in_place('x')           // Error: not_mutable: (push_in_place) type immutable-runes is immutable
-fz.append("d")                  // => u"abcd" — the copying form works on a frozen receiver
+fz.concat("d")                  // => u"abcd" — the copying form works on a frozen receiver
 ```
 
 The unsuffixed name is always the safe, copying form. `slice` has no twin (`slice_view` already names the
-saving); `repeat` has none (its result is n × the receiver, not the receiver reused); `map`/`split`/
-`partition`/`chunk` have none (their result is not the receiver's own single value).
+saving); `repeat` has none (its result is n × the receiver, not the receiver reused); `map`, the `split` family,
+`separate`, `take_while` / `drop_while` and `chunk` have none (their result is not the receiver's own single value —
+in place, `drop_while` is `trim_start_if_in_place`).
 
 ## Callbacks
 
-A member that takes a function — the predicate reading of the match members, `map`, `flat_map`, `for_each`, `reduce`
-— calls it in the **fewest form it accepts**, read from the callable's arity and whether it is variadic, never from
-what kind of callable it is:
+A member that takes a function — the test forms of the match members (`keep_if`, `any`, …), `map`, `flat_map`,
+`for_each`, `reduce` — calls it in the **fewest form it accepts**, read from the callable's arity and whether it
+is variadic, never from what kind of callable it is:
 
 - a per-element callback gets the element when it accepts one argument, else `(index, element)`; anything else
 raises;
@@ -322,9 +313,9 @@ other (`min` and `"abc".contains` accept one argument). A lambda is the one way 
 choose the form, reorder, fix or drop arguments:
 
 ```go
-u"abc".count(func(i, c) { return i > 0 })              // => 2 — accepts two, not one
-u"abc".index(func(c, ...rest) { return c == 'b' })    // => 1 — accepts one: the element
-u"abcd".keep("bd".contains)                           // => u"bd"
+u"abc".count_if(func(i, c) { return i > 0 })           // => 2 — accepts two, not one
+u"abc".index_if(func(c, ...rest) { return c == 'b' }) // => 1 — accepts one: the element
+u"abcd".keep_if("bd".contains)                        // => u"bd"
 ```
 
 ## Destructuring
@@ -339,10 +330,8 @@ rest                            // => u"bc"
 
 ## Members
 
-- [`all(...x) -> bool`](#all)
-- [`any(...x) -> bool`](#any)
-- [`append(...xs) -> runes`](#append)
-- [`append_in_place(...xs) -> runes`](#append_in_place)
+- [`all(pred) -> bool`](#all)
+- [`any(pred) -> bool`](#any)
 - [`array([default]) -> array`](#array)
 - [`bool([default]) -> bool`](#bool)
 - [`bytes([default]) -> bytes`](#bytes)
@@ -350,16 +339,26 @@ rest                            // => u"bc"
 - [`case_fold() -> runes`](#case_fold)
 - [`chunk(n) -> array`](#chunk)
 - [`chunk_view(n) -> array`](#chunk_view)
-- [`contains(...x) -> bool`](#contains)
+- [`concat(...xs) -> runes`](#concat)
+- [`concat_first(...xs) -> runes`](#concat_first)
+- [`concat_first_in_place(...xs) -> runes`](#concat_first_in_place)
+- [`concat_in_place(...xs) -> runes`](#concat_in_place)
+- [`contains(x, ...more) -> bool`](#contains)
+- [`contains_if(pred) -> bool`](#contains_if)
+- [`contains_only(x, ...more) -> bool`](#contains_only)
+- [`contains_only_if(pred) -> bool`](#contains_only_if)
 - [`copy() -> runes`](#copy)
-- [`count(...x) -> int`](#count)
+- [`count(x, ...more) -> int`](#count)
+- [`count_if(pred) -> int`](#count_if)
 - [`cut(...widths) -> array`](#cut)
 - [`cut_exact(...widths) -> array`](#cut_exact)
 - [`date([default]) -> date`](#date)
 - [`decimal([default]) -> decimal`](#decimal)
 - [`dedup() -> runes`](#dedup)
 - [`dedup_in_place() -> runes`](#dedup_in_place)
+- [`drop_while(pred) -> runes`](#drop_while)
 - [`first([default]) -> rune`](#first)
+- [`first_if(pred[, default]) -> rune`](#first_if)
 - [`flat_map(fn) -> runes`](#flat_map)
 - [`float([default]) -> float`](#float)
 - [`for_each(fn) -> runes`](#for_each)
@@ -368,8 +367,10 @@ rest                            // => u"bc"
 - [`get(key[, default]) -> value`](#get)
 - [`has_prefix(x, ...more) -> bool`](#has_prefix)
 - [`has_suffix(x, ...more) -> bool`](#has_suffix)
-- [`index([x[, default]]) -> int`](#index)
-- [`index_last([x[, default]]) -> int`](#index_last)
+- [`index(x[, default]) -> int`](#index)
+- [`index_if(pred[, default]) -> int`](#index_if)
+- [`index_last(x[, default]) -> int`](#index_last)
+- [`index_last_if(pred[, default]) -> int`](#index_last_if)
 - [`insert(i, ...items) -> runes`](#insert)
 - [`insert_in_place(i, ...items) -> runes`](#insert_in_place)
 - [`int([default]) -> int`](#int)
@@ -378,42 +379,51 @@ rest                            // => u"bc"
 - [`is_true() -> bool`](#is_true)
 - [`is_utf8() -> bool`](#is_utf8)
 - [`kebab_case() -> runes`](#kebab_case)
-- [`keep(...x) -> runes`](#keep)
-- [`keep_in_place(...x) -> runes`](#keep_in_place)
+- [`keep(x, ...more) -> runes`](#keep)
+- [`keep_if(pred) -> runes`](#keep_if)
+- [`keep_if_in_place(pred) -> runes`](#keep_if_in_place)
+- [`keep_in_place(x, ...more) -> runes`](#keep_in_place)
 - [`last([default]) -> rune`](#last)
+- [`last_if(pred[, default]) -> rune`](#last_if)
 - [`len() -> int`](#len)
 - [`lower() -> runes`](#lower)
 - [`map(fn) -> runes`](#map)
 - [`max([default]) -> rune`](#max)
 - [`min([default]) -> rune`](#min)
+- [`none(pred) -> bool`](#none)
 - [`pad_end(n[, fill]) -> runes`](#pad_end)
 - [`pad_end_in_place(n[, fill]) -> runes`](#pad_end_in_place)
 - [`pad_start(n[, fill]) -> runes`](#pad_start)
 - [`pad_start_in_place(n[, fill]) -> runes`](#pad_start_in_place)
 - [`parse_date(layout[, default]) -> date`](#parse_date)
 - [`parse_time(layout[, default]) -> time`](#parse_time)
-- [`partition(...seps) -> array`](#partition)
 - [`pascal_case() -> runes`](#pascal_case)
 - [`pick(keys[, default]) -> runes`](#pick)
-- [`prepend(...xs) -> runes`](#prepend)
-- [`prepend_in_place(...xs) -> runes`](#prepend_in_place)
 - [`push(...items) -> runes`](#push)
 - [`push_first(...items) -> runes`](#push_first)
 - [`push_first_in_place(...items) -> runes`](#push_first_in_place)
 - [`push_in_place(...items) -> runes`](#push_in_place)
 - [`reduce(init, fn) -> value`](#reduce)
-- [`remove(...x) -> runes`](#remove)
-- [`remove_in_place(...x) -> runes`](#remove_in_place)
+- [`remove(x, ...more) -> runes`](#remove)
+- [`remove_if(pred) -> runes`](#remove_if)
+- [`remove_if_in_place(pred) -> runes`](#remove_if_in_place)
+- [`remove_in_place(x, ...more) -> runes`](#remove_in_place)
 - [`remove_prefix(x, ...more) -> runes`](#remove_prefix)
 - [`remove_prefix_in_place(x, ...more) -> runes`](#remove_prefix_in_place)
 - [`remove_suffix(x, ...more) -> runes`](#remove_suffix)
 - [`remove_suffix_in_place(x, ...more) -> runes`](#remove_suffix_in_place)
 - [`repeat(n) -> runes`](#repeat)
 - [`replace(old, new) -> runes`](#replace)
+- [`replace_if(pred, new) -> runes`](#replace_if)
+- [`replace_if_in_place(pred, new) -> runes`](#replace_if_in_place)
 - [`replace_in_place(old, new) -> runes`](#replace_in_place)
 - [`reverse() -> runes`](#reverse)
 - [`reverse_in_place() -> runes`](#reverse_in_place)
+- [`rsort() -> runes`](#rsort)
+- [`rsort_in_place() -> runes`](#rsort_in_place)
 - [`runes([default]) -> runes`](#runes)
+- [`separate(x, ...more) -> array`](#separate)
+- [`separate_if(pred) -> array`](#separate_if)
 - [`slice([start[, end]]) -> runes`](#slice)
 - [`slice_view([start[, end]]) -> runes`](#slice_view)
 - [`snake_case() -> runes`](#snake_case)
@@ -422,15 +432,25 @@ rest                            // => u"bc"
 - [`splice([start[, delete_count]]) -> runes` / `splice(start, delete_count, ...items) -> runes`](#splice)
 - [`splice_in_place([start[, delete_count]]) -> runes` / `splice_in_place(start, delete_count, ...items) -> runes`](#splice_in_place)
 - [`split(...seps) -> array`](#split)
+- [`split_if(pred) -> array`](#split_if)
 - [`split_lines() -> array`](#split_lines)
+- [`split_once(sep, ...more) -> array`](#split_once)
+- [`split_once_if(pred) -> array`](#split_once_if)
 - [`string([default]) -> string`](#string)
+- [`take_while(pred) -> runes`](#take_while)
 - [`time([default]) -> time`](#time)
 - [`title_case() -> runes`](#title_case)
 - [`trim(...set) -> runes`](#trim)
 - [`trim_end(...set) -> runes`](#trim_end)
+- [`trim_end_if(pred) -> runes`](#trim_end_if)
+- [`trim_end_if_in_place(pred) -> runes`](#trim_end_if_in_place)
 - [`trim_end_in_place(...set) -> runes`](#trim_end_in_place)
+- [`trim_if(pred) -> runes`](#trim_if)
+- [`trim_if_in_place(pred) -> runes`](#trim_if_in_place)
 - [`trim_in_place(...set) -> runes`](#trim_in_place)
 - [`trim_start(...set) -> runes`](#trim_start)
+- [`trim_start_if(pred) -> runes`](#trim_start_if)
+- [`trim_start_if_in_place(pred) -> runes`](#trim_start_if_in_place)
 - [`trim_start_in_place(...set) -> runes`](#trim_start_in_place)
 - [`unique() -> runes`](#unique)
 - [`unique_in_place() -> runes`](#unique_in_place)
@@ -438,47 +458,25 @@ rest                            // => u"bc"
 - [`uuid([default]) -> uuid`](#uuid)
 
 <a id="all"></a>
-### `all(...x) -> bool`
+### `all(pred) -> bool`
 
-Report whether every element matches a value, a set or a predicate; with no argument, whether every element is significant; see [`any`](#any).
-
-A function argument gets the element, or `(index, element)` when it does not accept one argument
-([callbacks](#callbacks)).
+Report whether every symbol passes the test; `true` on empty runes; see [`any`](#any).
 
 <a id="any"></a>
-### `any(...x) -> bool`
+### `any(pred) -> bool`
 
-Report whether some element matches a value, a set or a predicate; with no argument, whether any element is significant.
+Report whether some symbol passes the test; `false` on empty runes.
 
-A function argument gets the element, or `(index, element)` when it does not accept one argument
-([callbacks](#callbacks)).
-
-`any`/`all` take a value, a function, or nothing; a run argument raises (there is no universal reading for "all of
-a run").
+The test gets the symbol, or `(index, symbol)` when it does not accept one argument ([callbacks](#callbacks)).
+`any`, [`all`](#all) and [`none`](#none) take exactly one test; the value questions are
+[`contains`](#contains) and [`contains_only`](#contains_only).
 
 ```go
 u"abc".any(func(r) { return r == 'c' })         // => true
 u"abc".all(func(r) { return r >= 'a' })         // => true
-u"abc".any("bc")                                // Error: invalid_argument_type — run: that query is contains's
+u"abc".none(func(r) { return r == 'z' })        // => true
+u"abc".any('c')                                 // Error: invalid_argument_type — the value form is contains
 ```
-
-<a id="append"></a>
-### `append(...xs) -> runes`
-
-Add the arguments at the back as whole operands: text spreads as a run, a symbol is one element.
-
-`append`/`prepend` take whole operands in order — `x.append(a, b)` ≡ `x + a + b` — mixing runs and elements
-freely.
-
-```go
-u"ab".append("cd", 'x', bytes("yz"))    // => u"abcdxyz"
-u"cd".prepend("ab", 'x')                // => u"abxcd" — argument order kept at the front
-```
-
-<a id="append_in_place"></a>
-### `append_in_place(...xs) -> runes`
-
-In-place twin of `append`.
 
 <a id="array"></a>
 ### `array([default]) -> array`
@@ -550,22 +548,87 @@ u"abcde".chunk(2)               // => [u"ab", u"cd", u"e"]
 
 Split into `runes` of up to `n` symbols sharing the receiver's storage, each marked as a view; see [`chunk`](#chunk).
 
+<a id="concat"></a>
+### `concat(...xs) -> runes`
+
+Join the arguments at the back, in argument order: each is what `+` takes — text (a `string`, `runes`, `bytes`) or a symbol (a `rune`, a `byte`).
+
+`x.concat(a)` ≡ `x + a`, and `x.concat(a, b)` ≡ `x + a + b`: whatever `+` refuses, `concat` refuses — an `int`
+is a number, never text (one symbol by code point is [`push`](#push)), and an `array` is never unpacked (spread
+it at the call). No arguments is a no-op.
+
+```go
+u"ab".concat("cd", 'x', bytes("yz"))    // => u"abcdxyz"
+u"cd".concat_first("ab", 'x')           // => u"abxcd" — argument order kept at the front
+u"ab".concat(99)                        // Error: invalid_argument_type — an int is no text: u"ab".push(99)
+```
+
+<a id="concat_first"></a>
+### `concat_first(...xs) -> runes`
+
+Join the arguments at the front, in argument order; see [`concat`](#concat).
+
+<a id="concat_first_in_place"></a>
+### `concat_first_in_place(...xs) -> runes`
+
+In-place twin of `concat_first`.
+
+<a id="concat_in_place"></a>
+### `concat_in_place(...xs) -> runes`
+
+In-place twin of `concat`.
+
 <a id="contains"></a>
-### `contains(...x) -> bool`
+### `contains(x, ...more) -> bool`
 
-Report whether an element, a run, a member of a set or a predicate match occurs; with no argument, whether any element is significant.
+Report whether an element, a run or a member of a set occurs.
 
-A function argument gets the element, or `(index, element)` when it does not accept one argument
-([callbacks](#callbacks)).
-
-`contains` takes the full menu: element, run, homogeneous variadic set, predicate, or absent.
-`contains(fn)` ≡ `any(fn)` and `contains()` ≡ `any()` — the two named synonyms.
+`contains` takes element, run or homogeneous variadic set; the argument is required. A member never unpacks a
+collection: an `array` argument raises, and a set held in an array is spread at the call. A function is a test,
+not a value: it raises, and [`contains_if`](#contains_if) ≡ [`any`](#any) takes it.
 
 ```go
 u"héllo".contains("éll")                        // => true
 u"abc".contains('x', 'b')                       // => true — set: ∈ {'x','b'}
 u"abcd".contains("xy", "cd")                    // => true — run set
-u"abc".contains(func(r) { return r > 'b' })     // => true
+u"abc".contains(['x', 'b']...)                  // => true — the caller spreads
+u"abc".contains(['x', 'b'])                     // Error: invalid_argument_type — spread it: s.contains(xs...)
+u"ab".contains()                                // Error: wrong_num_arguments
+u"".contains(func(r) { return r > 'b' })        // Error: invalid_argument_type — the test form is contains_if
+```
+
+<a id="contains_if"></a>
+### `contains_if(pred) -> bool`
+
+Report whether some symbol passes the test; the same operation as [`any`](#any).
+
+```go
+u"abc".contains_if(func(r) { return r > 'b' })     // => true
+```
+
+<a id="contains_only"></a>
+### `contains_only(x, ...more) -> bool`
+
+Report whether every symbol is one of the arguments; `true` on empty runes.
+
+Every argument is exactly one symbol — a `rune`, a `byte`, an `int` code point, or a text of one symbol; there is
+no run reading (a text of several symbols raises). A function raises:
+[`contains_only_if`](#contains_only_if) ≡ [`all`](#all) takes it.
+
+```go
+u"abba".contains_only('a', 'b')     // => true
+u"abc".contains_only('a', "b")      // => false
+u"".contains_only('a')              // => true
+u"2024".contains_only("0123456789") // Error: invalid_argument_type — one symbol per argument
+```
+
+<a id="contains_only_if"></a>
+### `contains_only_if(pred) -> bool`
+
+Report whether every symbol passes the test; the same operation as [`all`](#all).
+
+```go
+u"abc".contains_only_if(func(r) { return r >= 'a' })   // => true
 ```
 
 <a id="copy"></a>
@@ -574,17 +637,29 @@ u"abc".contains(func(r) { return r > 'b' })     // => true
 Answer an independent, mutable copy.
 
 <a id="count"></a>
-### `count(...x) -> int`
+### `count(x, ...more) -> int`
 
-Count the matches of an element, a run (non-overlapping occurrences), a set or a predicate; with no argument, the significant elements.
+Count the matches of an element, a run (non-overlapping occurrences) or a set.
 
-A function argument gets the element, or `(index, element)` when it does not accept one argument
-([callbacks](#callbacks)).
+The argument is required — the length is [`len`](#len). A function raises: the test form is
+[`count_if`](#count_if).
 
 ```go
 u"banana".count('a')                            // => 3
 u"banana".count("an")                           // => 2 — non-overlapping
 u"banana".count('a', 'b')                       // => 4 — set
+u"banana".count()                               // Error: wrong_num_arguments
+```
+
+<a id="count_if"></a>
+### `count_if(pred) -> int`
+
+Count the symbols that pass the test.
+
+The test gets the symbol, or `(index, symbol)` when it does not accept one argument ([callbacks](#callbacks)).
+
+```go
+u"banana".count_if(func(r) { return r != 'a' })   // => 3
 ```
 
 <a id="cut"></a>
@@ -654,10 +729,31 @@ u"aabbaa".dedup()               // => u"aba"
 
 In-place twin of `dedup`.
 
+<a id="drop_while"></a>
+### `drop_while(pred) -> runes`
+
+Answer the symbols after the leading run that passes the test; the same operation as [`trim_start_if`](#trim_start_if); see [`take_while`](#take_while).
+
 <a id="first"></a>
 ### `first([default]) -> rune`
 
 Answer the first element; an empty `runes` raises unless a default is given.
+
+<a id="first_if"></a>
+### `first_if(pred[, default]) -> rune`
+
+Answer the first symbol that passes the test; a miss raises unless a default is given.
+
+The test gets the symbol, or `(index, symbol)` when it does not accept one argument ([callbacks](#callbacks));
+the answer is the symbol either way. A miss — nothing passes, or the receiver is empty — raises `invalid_value`,
+as [`first`](#first) does on empty runes, unless the trailing `default` is given.
+
+```go
+u"ab1c2".first_if(func(r) { return r >= '0' && r <= '9' })   // => '1'
+u"ab1c2".last_if(func(r) { return r >= '0' && r <= '9' })    // => '2'
+u"abc".first_if(func(r) { return r == 'z' }, '?')            // => '?'
+u"abc".first_if(func(r) { return r == 'z' })                 // Error: invalid_value
+```
 
 <a id="flat_map"></a>
 ### `flat_map(fn) -> runes`
@@ -729,7 +825,7 @@ r.get(9)               // Error: index_out_of_bounds
 Report whether the `runes` value starts with the element or run, or with any of a set of them.
 
 The prefix/suffix tests take an element, a run, or a variadic run set — no predicate, no absent form ("first
-symbol satisfies f" is `index(f) == 0`).
+symbol satisfies f" is `index_if(f) == 0`).
 
 ```go
 u"foobar".has_prefix("foo")             // => true
@@ -743,30 +839,45 @@ u"foobar".has_prefix("bar", "foo")      // => true — set
 Report whether the `runes` value ends with the element or run, or with any of a set of them; see [`has_prefix`](#has_prefix).
 
 <a id="index"></a>
-### `index([x[, default]]) -> int`
+### `index(x[, default]) -> int`
 
-Answer the first position of a match of an element, a run or a predicate, or `undefined` (the `default` when given) on a miss.
+Answer the first position of a match of an element or a run, or `undefined` (the `default` when given) on a miss.
 
-A function argument gets the element, or `(index, element)` when it does not accept one argument
-([callbacks](#callbacks)).
-
-The only two locators. Element, run, predicate, or absent; a miss answers `undefined` — never `-1` — or the
-optional trailing default. Deliberately singular: `index` can miss, so its second argument is the default, and
-there is no variadic set form.
+Element or run, required; a miss answers `undefined` — never `-1` — or the optional trailing default.
+Deliberately singular: `index` can miss, so its second argument is the default, and there is no variadic set
+form. A function raises: the test forms are [`index_if`](#index_if) and [`index_last_if`](#index_last_if).
 
 ```go
 u"héllo".index('l')             // => 2 — symbol position
 u"héllo".index("llo")           // => 2
-u"abc".index(func(r) { return r > 'a' })    // => 1
 u"abc".index('z')               // => undefined
 u"abc".index('z', -1)           // => -1 — only if you ask for it
 u"héllo".index_last('l')        // => 3
+u"héllo".index()                // Error: wrong_num_arguments
+```
+
+<a id="index_if"></a>
+### `index_if(pred[, default]) -> int`
+
+Answer the first position of a symbol that passes the test, or `undefined` (the `default` when given) on a miss.
+
+The test gets the symbol, or `(index, symbol)` when it does not accept one argument ([callbacks](#callbacks)).
+
+```go
+u"abc".index_if(func(r) { return r > 'a' })        // => 1
+u"abc".index_last_if(func(r) { return r > 'a' })   // => 2
+u"abc".index_if(func(r) { return r > 'z' }, -1)    // => -1
 ```
 
 <a id="index_last"></a>
-### `index_last([x[, default]]) -> int`
+### `index_last(x[, default]) -> int`
 
 Answer the last position of a match, or `undefined` (the `default` when given) on a miss; see [`index`](#index).
+
+<a id="index_last_if"></a>
+### `index_last_if(pred[, default]) -> int`
+
+Answer the last position of a symbol that passes the test, or `undefined` (the `default` when given) on a miss; see [`index_if`](#index_if).
 
 <a id="insert"></a>
 ### `insert(i, ...items) -> runes`
@@ -832,15 +943,28 @@ bytes([97, 255]).runes().is_utf8()   // => false
 Render the text as a `kebab-case` identifier; see [`snake_case`](#snake_case).
 
 <a id="keep"></a>
-### `keep(...x) -> runes`
+### `keep(x, ...more) -> runes`
 
-Keep only the matches of an element, a run, a set or a predicate; with no argument, the significant elements; see [`remove`](#remove).
+Keep only the matches of an element, a run or a set; see [`remove`](#remove).
 
-A function argument gets the element, or `(index, element)` when it does not accept one argument
-([callbacks](#callbacks)).
+A function raises: the test form is [`keep_if`](#keep_if).
+
+<a id="keep_if"></a>
+### `keep_if(pred) -> runes`
+
+Keep only the symbols that pass the test; see [`remove_if`](#remove_if).
+
+```go
+u"abcdef".keep_if(func(i, r) { return i % 2 == 0 })   // => u"ace" — two-parameter form: (index, element)
+```
+
+<a id="keep_if_in_place"></a>
+### `keep_if_in_place(pred) -> runes`
+
+In-place twin of `keep_if`.
 
 <a id="keep_in_place"></a>
-### `keep_in_place(...x) -> runes`
+### `keep_in_place(x, ...more) -> runes`
 
 In-place twin of `keep`.
 
@@ -848,6 +972,11 @@ In-place twin of `keep`.
 ### `last([default]) -> rune`
 
 Answer the last element; an empty `runes` raises unless a default is given.
+
+<a id="last_if"></a>
+### `last_if(pred[, default]) -> rune`
+
+Answer the last symbol that passes the test; a miss raises unless a default is given; see [`first_if`](#first_if).
 
 <a id="len"></a>
 ### `len() -> int`
@@ -896,6 +1025,11 @@ Answer the largest element; an empty `runes` raises unless a default is given.
 
 Answer the smallest element; an empty `runes` raises unless a default is given.
 
+<a id="none"></a>
+### `none(pred) -> bool`
+
+Report whether no symbol passes the test; `true` on empty runes; see [`any`](#any).
+
 <a id="pad_end"></a>
 ### `pad_end(n[, fill]) -> runes`
 
@@ -912,7 +1046,7 @@ In-place twin of `pad_end`.
 Pad at the front with the fill element until length `n`.
 
 Width in **symbols**; the fill is exactly **one element** (a run fill would hide a truncation rule — build the
-run and append it instead). Default fill is the space. A width at or below the length is a no-op; one past
+run and concat it instead). Default fill is the space. A width at or below the length is a no-op; one past
 `4294967296` symbols raises rather than exhausting the host.
 
 ```go
@@ -947,19 +1081,6 @@ A malformed layout always raises (`invalid_value`). The default comes after the 
 u"2024-01-02T03:04:05Z".parse_time("iso")   // => time("2024-01-02T03:04:05Z") — the canonical grammar
 ```
 
-<a id="partition"></a>
-### `partition(...seps) -> array`
-
-Split at the first separator hit into exactly three pieces, `[before, sep, after]`.
-
-`partition` splits at the **first** hit into `[before, separator, after]`; a miss answers `[r, u"", u""]`. With
-no argument the separator is the whole first maximal run of blank filler. Separators take the same menu as
-[`split`](#split); the pieces are `runes`.
-
-```go
-u"key=value=x".partition("=")   // => [u"key", u"=", u"value=x"]
-```
-
 <a id="pascal_case"></a>
 ### `pascal_case() -> runes`
 
@@ -988,16 +1109,6 @@ r.pick([0, 9], "?")    // => u"h?"
 r.pick([0, 9], 1)      // Error: invalid_argument_type
 r.pick([0, 9], "ab")   // Error: invalid_value
 ```
-
-<a id="prepend"></a>
-### `prepend(...xs) -> runes`
-
-Add the arguments at the front as whole operands, in argument order; see [`append`](#append).
-
-<a id="prepend_in_place"></a>
-### `prepend_in_place(...xs) -> runes`
-
-In-place twin of `prepend`.
 
 <a id="push"></a>
 ### `push(...items) -> runes`
@@ -1040,31 +1151,46 @@ element)` when it does not accept two arguments ([callbacks](#callbacks)).
 
 ```go
 u"abc".reduce(0, func(acc, r) { return acc + r.int() })  // => 294
-u"ab".reduce(u"".copy(), func(acc, r) { return acc.append(r, r) })  // => u"aabb"
+u"ab".reduce(u"".copy(), func(acc, r) { return acc.concat(r, r) })  // => u"aabb"
 ```
 
 <a id="remove"></a>
-### `remove(...x) -> runes`
+### `remove(x, ...more) -> runes`
 
-Remove every match of an element, a run, a set or a predicate; with no argument, the elements of the [blank set](#the-blank-set).
+Remove every match of an element, a run or a set.
 
-A function argument gets the element, or `(index, element)` when it does not accept one argument
-([callbacks](#callbacks)).
-
-Both take the full menu and act on **every** occurrence, in the direction their names give: `keep(x)` answers
-what matches, `remove(x)` answers what does not. With no argument each reads against the blank set as its own
-verb implies: `keep()` keeps the significant symbols, `remove()` removes the blank ones — the same answer by
-two different actions. A miss is a silent no-op.
+Both take the same readings and act on **every** occurrence, in the direction their names give: `keep(x)`
+answers what matches, `remove(x)` answers what does not. The argument is required. A miss is a silent no-op. A
+function raises: the test form is [`remove_if`](#remove_if).
 
 ```go
 u"banana".keep('a')                           // => u"aaa"
 u"banana".remove("an")                          // => u"ba"
 u"banana".remove('a', 'b')                      // => u"nn"
-u"abcdef".keep(func(i, r) { return i % 2 == 0 })   // => u"ace" — two-parameter form: (index, element)
+u" a b ".remove_if(func(r) { return r.is_space() })   // => u"ab" — the test form
+u" a b ".remove()                               // Error: wrong_num_arguments
 ```
 
+<a id="remove_if"></a>
+### `remove_if(pred) -> runes`
+
+Remove every symbol that passes the test.
+
+The test gets the symbol, or `(index, symbol)` when it does not accept one argument ([callbacks](#callbacks)).
+`remove_if` and [`keep_if`](#keep_if) are duals.
+
+```go
+u"a1b2".remove_if(func(r) { return r >= '0' && r <= '9' })   // => u"ab"
+u"ab".remove_if('a')                                         // Error: invalid_argument_type — a test is a function
+```
+
+<a id="remove_if_in_place"></a>
+### `remove_if_in_place(pred) -> runes`
+
+In-place twin of `remove_if`.
+
 <a id="remove_in_place"></a>
-### `remove_in_place(...x) -> runes`
+### `remove_in_place(x, ...more) -> runes`
 
 In-place twin of `remove`.
 
@@ -1117,12 +1243,32 @@ u"ab".repeat(1.5)               // Error: invalid_value — never silent truncat
 Replace every occurrence of `old`, an element or a run, with `new`.
 
 Element or run in both positions; every occurrence, leftmost, non-overlapping. Never variadic (the second
-position is the replacement), never a predicate.
+position is the replacement). A function as `old` raises: the test form is [`replace_if`](#replace_if).
 
 ```go
 u"a-b-c".replace("-", " / ")    // => u"a / b / c"
 u"a-b-c".replace('-', '+')      // => u"a+b+c"
+u"".replace(func(r) { return true }, '+')   // Error: invalid_argument_type — the test form is replace_if
 ```
+
+<a id="replace_if"></a>
+### `replace_if(pred, new) -> runes`
+
+Replace every symbol that passes the test with `new`.
+
+The test gets the symbol, or `(index, symbol)` when it does not accept one argument ([callbacks](#callbacks)).
+`new` is read as [`replace`](#replace) reads it: a symbol or a piece of text.
+
+```go
+u"a1b22".replace_if(func(r) { return r >= '0' && r <= '9' }, '#')   // => u"a#b##"
+u"ab".replace_if(func(r) { return r == 'a' }, "xy")                // => u"xyb" — a piece of text
+u"ab".replace_if(func(r) { return true }, ["x"])                   // Error: invalid_argument_type — pass one value
+```
+
+<a id="replace_if_in_place"></a>
+### `replace_if_in_place(pred, new) -> runes`
+
+In-place twin of `replace_if`.
 
 <a id="replace_in_place"></a>
 ### `replace_in_place(old, new) -> runes`
@@ -1143,6 +1289,20 @@ u"abc".reverse()                // => u"cba"
 
 In-place twin of `reverse`.
 
+<a id="rsort"></a>
+### `rsort() -> runes`
+
+Sort the symbols by code point, descending; see [`sort`](#sort).
+
+```go
+u"acb".rsort()                  // => u"cba"
+```
+
+<a id="rsort_in_place"></a>
+### `rsort_in_place() -> runes`
+
+In-place twin of `rsort`.
+
 <a id="runes"></a>
 ### `runes([default]) -> runes`
 
@@ -1154,6 +1314,34 @@ u"ab".runes()           // a NEW, independent, mutable copy — same as runes(r)
 
 The `default` is taken for interface uniformity — every conversion carries it — and is never used: the
 conversion is total.
+
+<a id="separate"></a>
+### `separate(x, ...more) -> array`
+
+Sort the symbols into two piles in one pass: `[the matches of the arguments, the rest]`.
+
+The arguments are read as [`keep`](#keep) reads them — a symbol or a piece of text, several a homogeneous set —,
+so `x.separate(a, b)` is `[x.keep(a, b), x.remove(a, b)]`: a piece matches as a run. Each pile is `runes`, in the
+original order. A function raises: the test form is [`separate_if`](#separate_if).
+
+```go
+u"banana".separate('a')         // => [u"aaa", u"bnn"]
+u"banana".separate("an")        // => [u"anan", u"ba"] — a piece matches as a run
+u"ab".separate(['a'])           // Error: invalid_argument_type — spread it: s.separate(xs...)
+```
+
+<a id="separate_if"></a>
+### `separate_if(pred) -> array`
+
+Sort the symbols into two piles in one pass: `[passing the test, the rest]`.
+
+The test gets the symbol, or `(index, symbol)` when it does not accept one argument ([callbacks](#callbacks)),
+once per symbol; `x.separate_if(f)` is `[x.keep_if(f), x.remove_if(f)]`, each pile `runes` in the original
+order.
+
+```go
+u"a1b2".separate_if(func(r) { return r >= '0' && r <= '9' })   // => [u"12", u"ab"]
+```
 
 <a id="slice"></a>
 ### `slice([start[, end]]) -> runes`
@@ -1205,7 +1393,10 @@ u"utf8 codec v2".snake_case()       // => u"utf8_codec_v2" — digits stay insid
 <a id="sort"></a>
 ### `sort() -> runes`
 
-Sort the symbols by code point; there is no comparator.
+Sort the symbols by code point, ascending; there is no comparator.
+
+Stable, as every sort is — equal symbols are identical, so nothing distinguishes their order. Descending is
+[`rsort`](#rsort).
 
 ```go
 u"cba".sort()                   // => u"abc"
@@ -1242,19 +1433,35 @@ In-place twin of `splice`.
 
 Split the text into an array of the pieces between the separators.
 
-Separators come from the dispatch menu: element, run, homogeneous variadic set, element-level predicate, or
-absent (= the blank set). **Explicit separators keep empty pieces** — n hits produce n+1 pieces; the no-arg
-blank form separates on runs of whitespace and drops empties. An empty-run separator matches nothing. There
-is **no limit argument**. The pieces are `runes`.
+A separator is an element or a run; several are a homogeneous variadic set; with no argument the separators are
+the runs of whitespace ∪ NUL. **Explicit separators keep empty pieces** — n hits produce n+1 pieces; the no-arg
+form separates on runs of whitespace and drops empties. An empty-run separator matches nothing. There is
+**no limit argument** (one cut is [`split_once`](#split_once)). A function raises: the test form is
+[`split_if`](#split_if). The pieces are `runes`.
 
 ```go
 u"a,,b".split(',')              // => [u"a", u"", u"b"] — empties kept
 u"a::b::c".split("::")          // => [u"a", u"b", u"c"]
 u"a,b;c".split(',', ';')        // => [u"a", u"b", u"c"] — element set
 u"a,b;c".split(',', "::")       // Error: invalid_argument_type — mixed element + run set
-u"a1b2c".split(func(r) { return r >= '0' && r <= '9' })  // => [u"a", u"b", u"c"]
-u"  a b \t c ".split()          // => [u"a", u"b", u"c"] — blank separators, empties dropped
+u"  a b \t c ".split()          // => [u"a", u"b", u"c"] — whitespace separators, empties dropped
 u"ab".split("")                 // => [u"ab"] — an empty run matches nothing
+u"a1b".split(func(r) { return r == '1' })   // Error: invalid_argument_type — the test form is split_if
+```
+
+<a id="split_if"></a>
+### `split_if(pred) -> array`
+
+Split the text at every symbol that passes the test; the passing symbols are dropped.
+
+The test gets the symbol, or `(index, symbol)` when it does not accept one argument ([callbacks](#callbacks)).
+Every passing symbol is a cut — n of them make n+1 pieces, so neighbouring ones and ones at the ends leave
+empty pieces. The pieces are `runes`.
+
+```go
+u"a1b2c".split_if(func(r) { return r >= '0' && r <= '9' })   // => [u"a", u"b", u"c"]
+u"1a22".split_if(func(r) { return r == '2' || r == '1' })     // => [u"", u"a", u"", u""]
+u"".split_if(func(r) { return true })                        // => [u""]
 ```
 
 <a id="split_lines"></a>
@@ -1265,6 +1472,39 @@ Split the text into an array of its lines at `\n`, `\r\n` or `\r`; a trailing li
 ```go
 u"a\nb\r\nc".split_lines()      // => [u"a", u"b", u"c"]
 u"a\n\nb".split_lines()         // => [u"a", u"", u"b"] — interior empty lines kept
+```
+
+<a id="split_once"></a>
+### `split_once(sep, ...more) -> array`
+
+Split around the first match of a separator into three parts, `[head, separator, tail]`.
+
+The separators are read as [`split`](#split) reads them — an element or a run, several a homogeneous set — and
+the first position where one matches is the cut, the longest separator there winning. The answer is always three
+parts, each `runes`: a head or a tail with nothing in it is empty, and only a **miss** answers `undefined` — the
+receiver whole, then `undefined` twice —, so a destructuring always binds and `v ?= x` supplies a default.
+At least one separator is required. A function raises: the test form is [`split_once_if`](#split_once_if).
+
+```go
+u"k=v=w".split_once("=")        // => [u"k", u"=", u"v=w"]
+u"k=".split_once("=")           // => [u"k", u"=", u""]
+u"kv".split_once("=")           // => [u"kv", undefined, undefined] — a miss
+u"a::b".split_once(":", "::")   // => [u"a", u"::", u"b"] — the longest separator at the cut
+u"kv".split_once()              // Error: wrong_num_arguments
+```
+
+<a id="split_once_if"></a>
+### `split_once_if(pred) -> array`
+
+Split around the first symbol that passes the test into three parts, `[head, symbol, tail]`.
+
+The test gets the symbol, or `(index, symbol)` when it does not accept one argument ([callbacks](#callbacks)),
+up to the first that passes. The answer is [`split_once`](#split_once)'s: always three parts, and on a miss the
+receiver whole, then `undefined` twice.
+
+```go
+u"ab1cd".split_once_if(func(r) { return r >= '0' && r <= '9' })   // => [u"ab", u"1", u"cd"]
+u"abcd".split_once_if(func(r) { return r >= '0' && r <= '9' })    // => [u"abcd", undefined, undefined]
 ```
 
 <a id="string"></a>
@@ -1278,6 +1518,19 @@ u"héllo".string()       // => "héllo" — re-encode — total
 
 The `default` is taken for interface uniformity — every conversion carries it — and is never used: the
 conversion is total.
+
+<a id="take_while"></a>
+### `take_while(pred) -> runes`
+
+Answer the leading run of symbols that pass the test.
+
+The test gets the symbol, or `(index, symbol)` when it does not accept one argument ([callbacks](#callbacks)).
+[`drop_while`](#drop_while) answers the rest, so `x.take_while(f).concat(x.drop_while(f))` is `x`.
+
+```go
+u"123ab".take_while(func(r) { return r >= '0' && r <= '9' })   // => u"123"
+u"123ab".drop_while(func(r) { return r >= '0' && r <= '9' })   // => u"ab"
+```
 
 <a id="time"></a>
 ### `time([default]) -> time`
@@ -1309,15 +1562,17 @@ u"per_diem rate".title_case()   // => u"Per Diem Rate"
 <a id="trim"></a>
 ### `trim(...set) -> runes`
 
-Repeatedly drop the elements at both ends while they belong to the set (the blank set with no argument).
+Repeatedly drop the elements at both ends while they belong to the set (whitespace ∪ NUL with no argument).
 
-The trim family takes a **set of elements** and strips while members of the set repeat at the edge. A run
-argument raises — the anchored run form is `remove_prefix`/`remove_suffix`. No arguments = the blank set.
+The trim family takes a **set of elements** — every argument one symbol — and strips while members of the set
+repeat at the edge. A run argument raises — the anchored run form is `remove_prefix`/`remove_suffix`. No
+arguments = whitespace ∪ NUL. A function is a test, not a symbol: it raises, and [`trim_if`](#trim_if) takes it.
 
 ```go
 u"xxhixx".trim('x')             // => u"hi"
 u"xyhixy".trim('x', 'y')        // => u"hi"
-u"xyhixy".trim("xy")            // Error: invalid_argument_type: trim takes a set of elements, not a run
+u"xyhixy".trim("xy")            // Error: invalid_argument_type: one argument is one symbol — write 'x'
+u"".trim(func(r) { return true })   // Error: invalid_argument_type — the test form is trim_if
 u"  hi  ".trim_start()          // => u"hi  "
 u"  hi  ".trim_end()            // => u"  hi"
 ```
@@ -1325,12 +1580,46 @@ u"  hi  ".trim_end()            // => u"  hi"
 <a id="trim_end"></a>
 ### `trim_end(...set) -> runes`
 
-Drop the trailing elements that belong to the set (the blank set with no argument); see [`trim`](#trim).
+Drop the trailing elements that belong to the set (whitespace ∪ NUL with no argument); see [`trim`](#trim).
+
+<a id="trim_end_if"></a>
+### `trim_end_if(pred) -> runes`
+
+Drop the trailing run of symbols that pass the test; see [`trim_if`](#trim_if).
+
+<a id="trim_end_if_in_place"></a>
+### `trim_end_if_in_place(pred) -> runes`
+
+In-place twin of `trim_end_if`.
 
 <a id="trim_end_in_place"></a>
 ### `trim_end_in_place(...set) -> runes`
 
 In-place twin of `trim_end`.
+
+<a id="trim_if"></a>
+### `trim_if(pred) -> runes`
+
+Drop the leading and the trailing run of symbols that pass the test.
+
+The test gets the symbol, or `(index, symbol)` when it does not accept one argument ([callbacks](#callbacks));
+the index is the symbol's position in the receiver, at either end. The value form, a set of symbols, is
+[`trim`](#trim).
+
+```go
+u"12ab3".trim_if(func(r) { return r >= '0' && r <= '9' })        // => u"ab"
+u"12ab3".trim_start_if(func(r) { return r >= '0' && r <= '9' })  // => u"ab3"
+u"12ab3".trim_end_if(func(r) { return r >= '0' && r <= '9' })    // => u"12ab"
+u"abcd".trim_if(func(i, r) { return i == 0 || i == 3 })          // => u"bc"
+u"ab".trim_if('a')                                               // Error: invalid_argument_type — a test is a function
+```
+
+<a id="trim_if_in_place"></a>
+### `trim_if_in_place(pred) -> runes`
+
+In-place twin of `trim_if`.
+
+The receiver changes only once every test has answered: a test that raises leaves it untouched.
 
 <a id="trim_in_place"></a>
 ### `trim_in_place(...set) -> runes`
@@ -1340,7 +1629,19 @@ In-place twin of `trim`.
 <a id="trim_start"></a>
 ### `trim_start(...set) -> runes`
 
-Drop the leading elements that belong to the set (the blank set with no argument); see [`trim`](#trim).
+Drop the leading elements that belong to the set (whitespace ∪ NUL with no argument); see [`trim`](#trim).
+
+<a id="trim_start_if"></a>
+### `trim_start_if(pred) -> runes`
+
+Drop the leading run of symbols that pass the test; see [`trim_if`](#trim_if).
+
+The same operation as [`drop_while`](#drop_while).
+
+<a id="trim_start_if_in_place"></a>
+### `trim_start_if_in_place(pred) -> runes`
+
+In-place twin of `trim_start_if`.
 
 <a id="trim_start_in_place"></a>
 ### `trim_start_in_place(...set) -> runes`

@@ -158,6 +158,7 @@ Text never parses into `rune` — `"65".rune()` raises; write
 - [`freeze() -> rune`](#freeze)
 - [`int([default]) -> int`](#int)
 - [`is_ascii() -> bool`](#is_ascii)
+- [`is_space() -> bool`](#is_space)
 - [`is_true() -> bool`](#is_true)
 - [`is_utf8() -> bool`](#is_utf8)
 - [`rune([default]) -> rune`](#rune)
@@ -246,6 +247,25 @@ Answer the code point's value.
 ### `is_ascii() -> bool`
 
 Report whether the code point is below `U+0080`.
+
+<a id="is_space"></a>
+### `is_space() -> bool`
+
+Report whether the rune is whitespace: the Unicode `White_Space` property.
+
+The class of the text types' default `trim()` and `split()` set, without NUL — NUL is not a space. The
+non-breaking space and the other Unicode spaces are; an [octet escape](string.md#undecodable-octets) is
+not.
+
+```go
+' '.is_space()        // => true
+'\t'.is_space()       // => true
+'\u00a0'.is_space()   // => true — the non-breaking space
+'\u3000'.is_space()   // => true — the ideographic space
+'\x00'.is_space()     // => false — NUL is not a space
+'a'.is_space()        // => false
+" a\tb ".remove_if(func(c) { return c.is_space() })   // => "ab"
+```
 
 <a id="is_true"></a>
 ### `is_true() -> bool`

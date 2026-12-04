@@ -112,8 +112,8 @@ func stringASCIIFastPath(_ Value, s string) bool {
 // storage (UTF-8 vs. a symbol array) and mutability. Choose `string` by default; choose `runes` when you need
 // in-place mutation or guaranteed O(1) indexing.
 //
-// Every transforming member returns a new `string`; partitioning members (`split`, `partition`, `split_lines`,
-// `chunk`) return an `array` of strings.
+// Every transforming member returns a new `string`; partitioning members (`split`, `split_if`, `split_once`,
+// `split_once_if`, `separate`, `separate_if`, `split_lines`, `chunk`, `cut`) return an `array` of strings.
 //
 // The edge members `first([d])`, `last([d])`, `min([d])` and `max([d])` answer a `rune`; an empty string has no edge
 // to give, so without the optional trailing default they raise `invalid_value`:
@@ -158,8 +158,8 @@ func stringASCIIFastPath(_ Value, s string) bool {
 //
 // | operator | meaning |
 // | --- | --- |
-// | `+` | concatenation of text content |
-// | `-` | remove every occurrence of the run (leftmost, non-overlapping), read as symbols as `remove` reads it — the octets of an escape never match inside a symbol; acceptance equals `+`'s |
+// | `+` | exactly `concat(x)`: concatenation of text content |
+// | `-` | **not defined** — raises `invalid_binary_operator` whatever the operand (an `undefined` operand raises with its own guidance); removal is [`remove`](#remove) |
 // | `*` | `repeat(n)`: the right operand is a **count**, not text — the count is read exactly as `repeat` reads it (an `int`, a `byte`, a whole `float`/`decimal`, int text; a fractional or negative count raises `invalid_value`), any other operand type, or text that does not read as an int, raises `invalid_binary_operator`. No reflected direction — `n * s` raises |
 // | `==` `!=` | content equality; `string` and `runes` with the same text are equal |
 // | `<` `<=` `>` `>=` | lexicographic by symbol |
@@ -186,17 +186,21 @@ func stringASCIIFastPath(_ Value, s string) bool {
 // "ab" + 1             // Error: invalid_binary_operator: operators never take int — arithmetic keeps its reading
 // "ab" + 1.5           // Error: invalid_binary_operator
 // "ab" + true          // Error: invalid_binary_operator
-// "ab" + ["cd"]        // => ["ab", "cd"] — string declines; the array prepends it as one element
-// "ab" - ["cd"]        // Error: invalid_binary_operator: string - array (there is no reflected form for removal)
+// "ab" + ["cd"]        // Error: invalid_binary_operator: string + array — spread the pieces: "ab".concat(xs...)
+// "ab".concat("cd", 'e')   // => "abcde" — + spelled as a member: the same operands, several at once
 // ```
 //
-// `-` removes runs or single symbols, never set-difference:
+// `-` is not defined on a string — what `"banana" - "an"` removes has no one reading — so removal is spelled with
+// the member:
 //
 // ```go
-// "banana" - "na"      // => "ba" — every occurrence, leftmost non-overlapping
-// "banana" - 'a'       // => "bnn"
-// "banana" - 97        // Error: invalid_binary_operator: operators never take int
+// "banana" - "na"      // Error: invalid_binary_operator: string - string: - is not defined on a collection — use remove
+// "banana".remove("na")    // => "ba" — every occurrence, leftmost non-overlapping
+// ```
 //
+// `*` repeats:
+//
+// ```go
 // "-" * 20             // => "--------------------" — the count form of repeat
 // "ab" * 2.0           // => "abab" — a whole-valued count converts; 1.5 raises
 // "ab" * "2"           // => "abab" — int text is a count, as "ab".repeat("2") reads it
@@ -205,14 +209,14 @@ func stringASCIIFastPath(_ Value, s string) bool {
 // ```
 //
 // `in` accepts exactly the values `contains` accepts and raises on anything else — a callable raises, because
-// an operator operand is always a value, never a predicate:
+// an operator operand is always a value, never a test:
 //
 // ```go
 // 'a' in "abc"                       // => true
 // "bc" in "abc"                      // => true
 // 97 in "abc"                        // => true — 'a' — members read a valid int as the symbol
 // 1.5 in "abc"                       // Error: invalid_argument_type
-// (func(c) { return true }) in "abc" // Error: invalid_value — the predicate spelling is contains(f)
+// (func(c) { return true }) in "abc" // Error: invalid_value — the test spelling is contains_if(f)
 // ```
 //
 // Comparisons are lexicographic by symbol, not by length:
@@ -233,33 +237,44 @@ func stringASCIIFastPath(_ Value, s string) bool {
 // | `bytes` | decoded as UTF-8; **total** — an octet that is not a symbol becomes its [escape](#undecodable-octets) |
 // | `rune` | itself — one symbol |
 // | `byte` | its octet, as `bytes([b])` — one symbol in ASCII, its [escape](#undecodable-octets) above |
-// | `int` (members only) | one symbol iff a valid code point; **operators never take `int`** |
+// | `int` (members only, never `concat`) | one symbol iff a valid code point; **operators never take `int`**, nor does `concat`, which is `+` |
 // | `bool` / `float` / `decimal` | raise — a number as text is ambiguous (`65` could be `"65"` or `'A'`) |
 // | `int` / `byte` / whole `float` or `decimal` / int text (`*` only) | a repeat **count**, read as `s.repeat(n)` reads it, with its results and its `invalid_value` for a bad count (text that does not read as an int raises `invalid_binary_operator`); there is no reflected `n * s` |
-// | `array` / `range` / `dict` / callables / `undefined` | raise — the text family is closed. One exception is not `string`'s doing: `"ab" + [1, 2]` → `["ab", 1, 2]`, because a left operand that declines hands `+` to the array, which prepends it as one element (see [array](kavun:type/array)) |
+// | `array` / `range` / `dict` / callables / `undefined` | raise — the text family is closed (an `undefined` operand raises through every operator, with its own guidance) |
 //
-// The match members (`contains`, `count`, `index`, `index_last`, `keep`, `remove`, `any`, `all`, `split`, …)
-// share one argument menu:
+// The value forms of the match members (`contains`, `count`, `index`, `index_last`, `keep`, `remove`, `separate`,
+// `replace`, `split`, `split_once`, …) share one argument menu (only `trim` and `split` have a default — the
+// [contextual default](#contextual-defaults), whitespace ∪ NUL; the others require their argument; the `trim` set
+// takes one symbol per argument):
 //
-// - **no argument** — the [blank set](#the-blank-set);
-// - **a function** — a predicate: it gets the element, or `(index, element)` when it does not accept one argument
-// ([callbacks](#callbacks));
 // - **`string`/`runes`/`bytes`** — a contiguous run;
 // - **`rune`/`byte`/valid `int`** — one element (a byte is its octet: ASCII as its symbol, above it its
 // [escape](#undecodable-octets));
-// - **variadic** — a homogeneous set: all elements or all runs. Mixing the two classes raises, and a function
-// among several arguments raises.
+// - **variadic** — a homogeneous set: all elements or all runs. Mixing the two classes raises.
+// - **`array`** — raises: one argument is one thing, and a member never unpacks a collection. A set held in an
+// array is spread at the call (`s.contains(xs...)`), and the message says so.
+//
+// A function is never a value to match: `contains`, `contains_only`, `count`, `index`, `index_last`, `keep`,
+// `remove`, `separate`, `trim` / `trim_start` / `trim_end`, `replace` (its `old`), `split` and `split_once` raise on
+// one, naming their test form — `contains_if`, `contains_only_if`, `count_if`, `index_if`, `index_last_if`,
+// `keep_if`, `remove_if`, `separate_if`, `trim_if` / `trim_start_if` / `trim_end_if`, `replace_if`, `split_if`,
+// `split_once_if` — which takes exactly one test; it gets the element, or `(index, element)` when it does not
+// accept one argument ([callbacks](#callbacks)). `first_if` / `last_if` answer the symbol that passes, and
+// `take_while` / `drop_while` cut at the first that fails. The quantifiers `any`, `all`, `none` take only a test.
 //
 // ```go
 // "abc".contains('x', 'b')                       // => true — element set
-// "abc".count(func(i, c) { return i > 0 })       // => 2 — accepts two, not one: gets (index, element)
+// "abc".count_if(func(i, c) { return i > 0 })    // => 2 — accepts two, not one: gets (index, element)
 // "abcd".remove("ab", "abc")                     // => "d" — run set; at a tie the longest run wins
 // "banana".remove("na", 'b')                     // Error: invalid_argument_type: mixed element and run classes
-// "abc".remove("a", func(c) { return true })     // Error: invalid_argument_type: a function among several arguments
+// "abc".remove("a", func(c) { return true })     // Error: invalid_argument_type: a function is a test — remove_if
+// "abc".remove(["a", "b"])                       // Error: invalid_argument_type: to pass several, spread it
+// "abc".remove(["a", "b"]...)                    // => "c"
 // ```
 //
-// The one exception is the **add side** (`append`/`prepend`), where operands mix freely in order:
-// `x.append("ab", 'c')` ≡ `x + "ab" + 'c'`.
+// The one exception is the **add side** (`concat`/`concat_first`), where operands mix freely in order, each one
+// what `+` takes: `x.concat("ab", 'c')` ≡ `x + "ab" + 'c'`. An `int` is no operand there — one symbol by code
+// point is `push`.
 //
 // Run matching is leftmost and non-overlapping: `"aaa".count("aa")` is `1`.
 //
@@ -290,7 +305,7 @@ func stringASCIIFastPath(_ Value, s string) bool {
 // s[1].is_utf8()                  // => false — this one
 // s[1].byte()                     // => byte(255) — the escape converts back to its octet
 // s.replace(s[1], '?')            // => "a?b"
-// s.keep(c => c.is_utf8())       // => "ab"
+// s.keep_if(c => c.is_utf8())    // => "ab"
 // ```
 //
 // **Spelling one in source.** A `string` literal holds octets, so it writes the octet: `"\xff"`. A rune literal
@@ -312,7 +327,7 @@ func stringASCIIFastPath(_ Value, s string) bool {
 // `surrogateescape`, PEP 383; Rust's WTF-8 answers the same problem the same way.)
 //
 // **A string is its octets, so building one joins octets.** Every member and operator that builds a string — `+`,
-// `append`, `prepend`, `push`, `replace`, `pad_start`/`pad_end`, f-strings — concatenates the octets, and the result is
+// `concat`, `concat_first`, `push`, `replace`, `pad_start`/`pad_end`, f-strings — concatenates the octets, and the result is
 // read afresh: escapes whose octets meet to complete a sequence read as the one symbol they spell.
 // [`runes`](kavun:type/runes) holds symbols, so the same building keeps them apart; the octets are the same either
 // way.
@@ -322,7 +337,7 @@ func stringASCIIFastPath(_ Value, s string) bool {
 // b = bytes([0xA9]).string()        // one escape: its last octet
 // (a + b).len()                     // => 1 — the octets meet and read "₩"
 // a + b == "₩"                      // => true
-// a.runes().append(b).len()         // => 3 — runes keeps the three escapes
+// a.runes().concat(b).len()         // => 3 — runes keeps the three escapes
 // ```
 //
 // **The two places this is visible elsewhere.** A [`rune`](kavun:type/rune)'s domain is exactly what can be encoded
@@ -331,29 +346,31 @@ func stringASCIIFastPath(_ Value, s string) bool {
 // raises on text holding escapes, because JSON text is UTF-8 by definition. Encode the `bytes` instead (they go as
 // base64), or repair the text first.
 //
-// ## The blank set
+// ## Contextual defaults
 //
-// The no-argument form of the match members acts on the type's **blank set** — its notion of insignificant
-// content. For `string` that is **NUL ∪ Unicode whitespace** (the Unicode `White_Space` class): this is what
-// no-arg `trim()`, `split()`, `partition()`, `index()`, `count()`, `keep()`, and `remove()` act on, and the
-// default `pad_start`/`pad_end` fill is the set's canonical member, the space.
+// The set of `trim()`, `trim_start()` and `trim_end()` (and their `_in_place` twins) and the separators of `split()`
+// default to **whitespace ∪ NUL** — for `string`, NUL plus the Unicode `White_Space` class — and the fill of
+// `pad_start`/`pad_end` (and their twins) defaults to the space. Every other member of the match family
+// requires its argument; a whitespace test is spelled with [`rune.is_space`](kavun:type/rune/is_space), which agrees
+// with the default set except on NUL.
 //
 // Being the Unicode class, it includes the non-breaking space and every other Unicode space — not just ASCII
 // whitespace:
 //
 // ```go
-// "\u00a0x".trim()     // => "x" — the NBSP is blank
-// "\x00x\x00".trim()   // => "x" — NUL is blank
+// "\u00a0x".trim()     // => "x" — the NBSP is whitespace
+// "\x00x\x00".trim()   // => "x" — NUL is in the default set
+// " a\tb ".remove_if(func(c) { return c.is_space() })   // => "ab"
 // ```
 //
-// `bytes` projects the same notion into its element domain (the ASCII subset — all the whitespace an octet can
+// `bytes` projects the same set into its element domain (ASCII whitespace ∪ NUL — all the whitespace an octet can
 // express); the sets agree wherever the domains overlap.
 //
 // ## Callbacks
 //
-// A member that takes a function — the predicate reading of the match members, `map`, `flat_map`, `for_each`, `reduce`
-// — calls it in the **fewest form it accepts**, read from the callable's arity and whether it is variadic, never from
-// what kind of callable it is:
+// A member that takes a function — the test forms of the match members (`keep_if`, `any`, …), `map`, `flat_map`,
+// `for_each`, `reduce` — calls it in the **fewest form it accepts**, read from the callable's arity and whether it
+// is variadic, never from what kind of callable it is:
 //
 // - a per-element callback gets the element when it accepts one argument, else `(index, element)`; anything else
 // raises;
@@ -365,9 +382,9 @@ func stringASCIIFastPath(_ Value, s string) bool {
 // choose the form, reorder, fix or drop arguments:
 //
 // ```go
-// "abc".count(func(i, c) { return i > 0 })               // => 2 — accepts two, not one
-// "abc".index(func(c, ...rest) { return c == 'b' })     // => 1 — accepts one: the element
-// "abcd".keep("bd".contains)                            // => "bd"
+// "abc".count_if(func(i, c) { return i > 0 })            // => 2 — accepts two, not one
+// "abc".index_if(func(c, ...rest) { return c == 'b' })  // => 1 — accepts one: the element
+// "abcd".keep_if("bd".contains)                         // => "bd"
 // "abc".reduce("", (s, c) => c + s)                      // => "cba"
 // ```
 //
@@ -544,10 +561,9 @@ func stringTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (V
 		}
 	}
 
-	// + and - take text content, and the RECEIVER — the left operand — decides the result type; acceptance
-	// mirrors the member layer minus int, whose operator reading stays arithmetic. + joins the octets, as append
-	// does (a string is its octets). `-` removes every occurrence of the run as remove reads it — whole symbols,
-	// leftmost non-overlapping; the empty run removes nothing
+	// + is concat's operator: it takes text or a symbol (textOperandString — never an int, whose operator reading
+	// stays arithmetic), and the RECEIVER — the left operand — decides the result type. + joins the octets, as
+	// concat does (a string is its octets)
 	if op == tokens.Add {
 		s, ok, err := textOperandString(other)
 		if err != nil {
@@ -557,23 +573,13 @@ func stringTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (V
 			return NewStringValue(*(*string)(v.Ptr) + s), nil
 		}
 	}
+	// `-` is not defined on a collection: removal is the member remove. The universal operator rules come first
+	// (an undefined or an error operand raises through its own hook)
 	if op == tokens.Sub {
-		run, ok, err := textOperandRunes(other)
-		if err != nil {
-			return Undefined, err
+		if other.Type == value.Undefined || other.Type == value.Error {
+			return ValueTypes[other.Type].BinaryOp(other, v, op, true)
 		}
-		if ok {
-			l := *(*string)(v.Ptr)
-			if len(run) == 0 {
-				return NewStringValue(l), nil
-			}
-			// a valid run matches only whole symbols, so the octet replacement is remove's reading; a run holding
-			// an escape is removed symbol by symbol — its octets would also match inside a multi-octet symbol
-			if text.RunesAreValid(run) {
-				return NewStringValue(strings.ReplaceAll(l, text.EncodeText(run), "")), nil
-			}
-			return NewStringValue(text.EncodeText(seq.RemoveRun(text.DecodeText(l), run))), nil
-		}
+		return Undefined, collectionSubRefusal(v, other)
 	}
 
 	return ValueTypes[other.Type].BinaryOp(other, v, op, true)
@@ -694,7 +700,10 @@ func stringTypeAsArray(v Value) ([]Value, bool) {
 // The empty run is contained everywhere.
 func stringTypeContains(v Value, e Value) (bool, error) {
 	if e.IsCallable() {
-		return false, errs.NewInvalidValueError("(in) an operator operand is always a value — the predicate reading is contains(f)/any(f)")
+		return false, errs.NewInvalidValueError("(in) an operator operand is always a value — a test is contains_if(f) / any(f)")
+	}
+	if e.Type == value.Array {
+		return false, seq.ErrArrayArgument("in", textArgKind, "s.contains")
 	}
 	run, _, matchable, err := textMatchArg("in", e)
 	if err != nil {

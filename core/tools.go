@@ -11,6 +11,7 @@ import (
 	"github.com/jokruger/dec128"
 	"github.com/jokruger/kavun/core/member"
 	"github.com/jokruger/kavun/core/token"
+	"github.com/jokruger/kavun/core/token/tokens"
 	"github.com/jokruger/kavun/core/value"
 	"github.com/jokruger/kavun/errs"
 	"github.com/jokruger/kavun/fspec"
@@ -296,6 +297,25 @@ func readElemCallback(vm VM, name string, args []Value) (*ElemCallback, error) {
 	return newElemCallback(vm, name, fn)
 }
 
+// readElemCallbacks reads the functions of sort_by / rsort_by, every argument one element callback (CallbackForm
+// (1, 2): the element, else (index, element)); a non-function or a function of neither form raises at its own
+// position, before the receiver is read. The dispatcher guarantees at least one.
+func readElemCallbacks(vm VM, name string, args []Value) ([]*ElemCallback, error) {
+	cbs := make([]*ElemCallback, len(args))
+	for i, fn := range args {
+		pos := seq.ArgOrdinal(i)
+		if !fn.IsCallable() {
+			return nil, errs.NewInvalidArgumentTypeError(name, pos, "function", fn.TypeName())
+		}
+		arity, ok := CallbackForm(fn, 1, 2)
+		if !ok {
+			return nil, errs.NewInvalidArgumentTypeError(name, pos, "f/1 or f/2", fn.TypeName())
+		}
+		cbs[i] = &ElemCallback{vm: vm, fn: fn, arity: arity}
+	}
+	return cbs, nil
+}
+
 // readReduceArgs reads reduce(acc, f): the initial accumulator and a function called with (acc, element) (f/2)
 // when it accepts two arguments, else with (acc, index, element) (f/3) when it accepts three (CallbackForm). The
 // dispatcher guarantees the two arguments.
@@ -433,6 +453,146 @@ func (c *ElemCallback) CallEntry(k Value, val Value) (Value, error) {
 	return c.fn.Call(c.vm, c.buf[:1])
 }
 
+// Test is Call for a test (the _if family and the quantifiers): the callback's answer read as a truth value.
+func (c *ElemCallback) Test(i int, e Value) (bool, error) {
+	res, err := c.Call(i, e)
+	if err != nil {
+		return false, err
+	}
+	return res.IsTrue()
+}
+
+// TestEntry is Test for a map: CallEntry's answer read as a truth value.
+func (c *ElemCallback) TestEntry(k Value, val Value) (bool, error) {
+	res, err := c.CallEntry(k, val)
+	if err != nil {
+		return false, err
+	}
+	return res.IsTrue()
+}
+
+// What one argument of a match member is on a receiver that is not an array — the expected type of
+// refuseArrayArgs's refusal.
+const (
+	textArgKind   = "text content (symbols, octets, or text)"                        // string, runes
+	octetArgKind  = "text content (octets, symbols, or text)"                        // bytes
+	rangeArgKind  = "int (the element type)"                                         // range
+	keyArgKind    = "a key (string)"                                                 // dict
+	symbolArgKind = "one symbol (a rune, a byte, or an int code point)"              // string, runes: push, insert, the trim set, the pad fill
+	octetElemKind = "one octet (a byte, an int in [0, 255], or a rune of one octet)" // bytes: push, insert, the trim set, the pad fill
+	// textConcatArgKind is one argument of concat / concat_first on text: what the + operator accepts
+	textConcatArgKind = "text or a symbol (a string, runes, bytes, a rune, or a byte)"
+)
+
+// refuseTextConcatArgs is the argument check of concat / concat_first (+ _in_place) on a text receiver: an
+// argument is exactly what the + operator accepts (textOperandString) — text or a symbol. An array raises with the
+// hint to spread it; an int — a number to +, never text — with the hint to write the symbol as a rune or add it by
+// code point with push (push names the element verb of the member called); anything else as not text. nil when
+// every argument is accepted.
+func refuseTextConcatArgs(name, push string, args []Value) error {
+	for _, a := range args {
+		switch a.Type {
+		case value.String, value.Runes, value.Bytes, value.Rune, value.Byte:
+			continue
+		case value.Array:
+			return seq.ErrArrayArgument(name, textConcatArgKind, "s."+name)
+		case value.Int:
+			return seq.ErrConcatInt(name, textConcatArgKind, push)
+		}
+		return errs.NewInvalidArgumentTypeError(name, "argument", textConcatArgKind, a.TypeName())
+	}
+	return nil
+}
+
+// refuseArrayArgs is the refusal of an array argument on a receiver whose argument is one thing an array is not
+// (text, a range, a dict): a member never unpacks a collection, so the first array among args raises with the
+// hint to spread it (seq.ErrArrayArgument). recv names the receiver in the suggested call ("s" → s.contains(xs...));
+// "" for a slot that takes exactly one value (index's x, replace's old and new), where there is nothing to spread
+// into. name is the member called; expected one of the kinds above.
+func refuseArrayArgs(name, expected, recv string, args []Value) error {
+	for _, a := range args {
+		if a.Type == value.Array {
+			spread := ""
+			if recv != "" {
+				spread = recv + "." + name
+			}
+			return seq.ErrArrayArgument(name, expected, spread)
+		}
+	}
+	return nil
+}
+
+// refuseTextSetArgs is the argument check of the trim set on a text receiver, where every argument is ONE symbol
+// (one octet on bytes): a function raises first, anywhere in the set, naming the test form test (a function is
+// never an element of the set); then an array raises with the hint to spread it, and a piece of text with the
+// spelling of one symbol — unit ("symbol", "octet") and spell ("'x'", "b'x'") say what one argument is, in the
+// words of expected (symbolArgKind, octetElemKind). nil when no argument is refused here; the element reader
+// checks the rest.
+func refuseTextSetArgs(name, test, expected, unit, spell string, args []Value) error {
+	for _, a := range args {
+		if a.IsCallable() {
+			return seq.ErrFunctionAsValue(name, test, a.TypeName())
+		}
+	}
+	if err := refuseArrayArgs(name, expected, "s", args); err != nil {
+		return err
+	}
+	for _, a := range args {
+		switch a.Type {
+		case value.String, value.Runes, value.Bytes:
+			return seq.ErrTextNotOne(name, expected, a.TypeName(), unit, spell)
+		}
+	}
+	return nil
+}
+
+// refuseArrayItems is refuseArrayArgs for the items of a member whose items follow other parameters (insert,
+// splice): call is the whole suggested call ("s.insert(i, xs...)").
+func refuseArrayItems(name, expected, call string, args []Value) error {
+	for _, a := range args {
+		if a.Type == value.Array {
+			return seq.ErrArrayArgumentCall(name, expected, call)
+		}
+	}
+	return nil
+}
+
+// operatorRefusal is the invalid_binary_operator of an operator a type declines for this operand, with the
+// member that does the job (`array - int: - is not defined on a collection — use remove`).
+func operatorRefusal(op token.Token, left, right Value, hint string) error {
+	e := errs.NewInvalidBinaryOperatorError(op.String(), left.TypeName(), right.TypeName())
+	e.Message += ": " + hint
+	return e
+}
+
+// undefinedOperandHint is the guidance of every operator refused for an undefined operand: undefined answers
+// questions about itself (==, !=, membership as the element, truthiness), and an operator that needs its value
+// raises — the way out is to test for it or to replace it.
+const undefinedOperandHint = "undefined has no value — test for it with == / !=, or supply a default"
+
+// undefinedOperandRefusal is the invalid_binary_operator of an operator with an undefined operand (left and right
+// as written). An error operand outranks it: the pair is then refused as an error operand is, without the hint.
+func undefinedOperandRefusal(op token.Token, left, right Value) error {
+	if left.Type == value.Error || right.Type == value.Error {
+		return errs.NewInvalidBinaryOperatorError(op.String(), left.TypeName(), right.TypeName())
+	}
+	return operatorRefusal(op, left, right, undefinedOperandHint)
+}
+
+// undefinedUnaryRefusal is the invalid_unary_operator of a unary operator on undefined, with the same guidance.
+func undefinedUnaryRefusal(op token.Token, v Value) error {
+	e := errs.NewInvalidUnaryOperatorError(op.String(), v.TypeName())
+	e.Message += ": " + undefinedOperandHint
+	return e
+}
+
+// collectionSubRefusal is `-` on a collection (array, string, runes, bytes, dict): the operator is not defined —
+// removal is the member remove, whose readings one operand cannot state. The caller applies the universal
+// operator rules first (an undefined or an error operand raises through its own hook).
+func collectionSubRefusal(v, other Value) error {
+	return operatorRefusal(tokens.Sub, v, other, "- is not defined on a collection — use remove")
+}
+
 // locatorAnswer is the uniform miss contract of the locators (index/index_last): a position answers itself;
 // absence (idx < 0) answers undefined — never an in-band sentinel like -1, which negative indexing would silently
 // accept — or the optional trailing default.
@@ -456,6 +616,17 @@ func emptySeqResult(name string, args []Value) (Value, error) {
 		return args[0], nil
 	}
 	return Undefined, errs.NewInvalidValueError(fmt.Sprintf("(%s) empty sequence", name))
+}
+
+// noPassResult is the one answer of first_if / last_if when no element passes the test (an empty receiver
+// included): it raises like first() / last() on an empty sequence — the same kind, invalid_value — unless the
+// caller supplied the trailing default, which is answered as-is.
+// PURE by contract.
+func noPassResult(name string, dflt []Value) (Value, error) {
+	if len(dflt) == 1 {
+		return dflt[0], nil
+	}
+	return Undefined, errs.NewInvalidValueError(fmt.Sprintf("(%s) no element passes the test", name))
 }
 
 // SeqRepeatOperand reads the right operand of a sequence v's `*` as a repeat count, so `x * n` is `x.repeat(n)`:
@@ -572,47 +743,6 @@ func ElementsToEntries(elems []Value) (map[string]Value, bool) {
 		m[k] = entry[1]
 	}
 	return m, true
-}
-
-// IsBlankElement reports whether e is "insignificant content" for a general container: undefined, or the
-// element type's own zero value. Match-taking members called with NO argument act on this set (count() counts
-// the significant elements, keep() answers exactly those, remove() drops the blanks, index() locates the first
-// significant one). Each verb reads against the set the way its own name implies, which is why keep() and
-// remove() land on the same answer with no argument: two different actions (keep the significant / remove the
-// blank), not one operation under two names. It is a DEFAULT, not a policy — the argument forms override it at
-// any call site, and a
-// script that means "zeros are data" passes its own set. The text triple uses whitespace sets instead
-// (text.IsBlankRune/text.IsBlankByte): these members are about separators and filler, and whitespace is text's filler.
-func IsBlankElement(e Value) bool {
-	switch e.Type {
-	case value.Undefined:
-		return true
-	case value.Bool, value.Byte, value.Rune, value.Int:
-		return e.Data == 0
-	case value.Float:
-		return math.Float64frombits(e.Data) == 0
-	case value.Decimal:
-		return (*dec128.Dec128)(e.Ptr).IsZero()
-	case value.String:
-		return len(*(*string)(e.Ptr)) == 0
-	case value.Runes:
-		return len((*Runes)(e.Ptr).Elements) == 0
-	case value.Bytes:
-		return len((*Bytes)(e.Ptr).Elements) == 0
-	case value.Array:
-		return len((*Array)(e.Ptr).Elements) == 0
-	case value.Dict:
-		return len((*Dict)(e.Ptr).Elements) == 0
-	case value.Record:
-		return len((*Record)(e.Ptr).Elements) == 0
-	case value.Time:
-		return isZeroTime(*(*time.Time)(e.Ptr))
-	case value.IntRange:
-		o := (*IntRange)(e.Ptr)
-		return o.Start == o.Stop
-	}
-	// callables and error have no zero value and are never blank
-	return false
 }
 
 // ConvMember implements the uniform conversion-member shape x.T([default]): zero or one argument; a failed
@@ -946,7 +1076,7 @@ func textOperandString(a Value) (string, bool, error) {
 }
 
 // textOperandRunes reads an operand as a run of SYMBOLS — the reading of the member that the operator spells
-// (append, remove): a runes operand keeps its own symbols, text decodes on its own, never fused with the receiver.
+// (concat): a runes operand keeps its own symbols, text decodes on its own, never fused with the receiver.
 // Acceptance and refusals are textOperandString's.
 func textOperandRunes(a Value) ([]rune, bool, error) {
 	switch a.Type {
@@ -970,10 +1100,10 @@ func textOperandRunes(a Value) ([]rune, bool, error) {
 // raises, anything unconvertible raises — never a silent false.
 func mapContainsKey(m map[string]Value, e Value) (bool, error) {
 	if e.IsCallable() {
-		return false, errs.NewInvalidValueError("(in) an operator operand is always a value — the predicate reading is contains(f)/any(f)")
+		return false, errs.NewInvalidValueError("(in) an operator operand is always a value — a test is contains_if(f) / any(f)")
 	}
 	if e.Type == value.Dict || e.Type == value.Record {
-		return false, errs.NewNotImplementedError("(in) the submap reading is deferred; match keys, or compare entries with a predicate")
+		return false, errs.NewNotImplementedError("(in) the submap reading is deferred; match keys, or compare entries with a test form")
 	}
 	s, ok := e.AsString()
 	if !ok {

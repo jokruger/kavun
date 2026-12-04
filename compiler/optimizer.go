@@ -255,7 +255,7 @@ func (c *Compiler) optimize(node ast.Node) (ast.Node, bool, error) {
 //     supplied callback. The optimizer excludes such calls by refusing to fold any MethodCall with a
 //     function-shaped argument.
 //   - The escape hatch for mutation is a method name ending in `_in_place`; such methods are treated as impure
-//     (e.g. `append_in_place` mutates the receiver's backing storage; plain `append` is a pure, independent copy).
+//     (e.g. `concat_in_place` mutates the receiver's backing storage; plain `concat` is a pure, independent copy).
 //   - Builtin functions expose the Pure metadata bit (see core.BuiltinFunction.Pure) and are the only callables this
 //     pass folds today; user-defined functions are never folded (no interprocedural purity analysis exists yet — see
 //     docs/purity.md's Call hook rule for the contract such a pass would need to satisfy if implemented).

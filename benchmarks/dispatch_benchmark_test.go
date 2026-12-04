@@ -865,7 +865,7 @@ func BenchmarkCallback(b *testing.B) {
 		{"arr_map8_lambda", `x = a.map(e => e + 1)`},
 		{"arr_map8_f2", `x = a.map(f2)`},
 		{"arr_for_each8", `a.for_each(f)`},
-		{"arr_keep8", `x = a.keep(p)`},
+		{"arr_keep8", `x = a.keep_if(p)`},
 		{"arr_any8_miss", `x = a.any(q)`},
 		{"arr_reduce8", `x = a.reduce(0, r)`},
 		{"str_map8", `x = s.map(c => c)`},

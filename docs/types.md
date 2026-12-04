@@ -2,7 +2,7 @@
 
 Kavun's types form a small number of **shape families** that share one member surface, rather than a flat list
 of types each with its own API. This page is the map: what types exist, which family each belongs to, and the
-handful of language-wide rules — argument dispatch, the blank set, the universal members, conversions,
+handful of language-wide rules — argument roles, contextual defaults, the universal members, conversions,
 member/operator correspondence, callbacks, mutability, truthiness — that every family obeys. The per-type pages
 carry the full contracts; [reference/function_matrix.md](reference/function_matrix.md) is the existence table, and
 [container_semantics.md](container_semantics.md) covers copying, freezing, aliasing, and views.
@@ -11,7 +11,7 @@ carry the full contracts; [reference/function_matrix.md](reference/function_matr
 
 | type | identity |
 | --- | --- |
-| [undefined](reference/types/undefined.md) | the absence of a value; propagates through operators, raises at the point of use |
+| [undefined](reference/types/undefined.md) | the absence of a value; answers questions about itself, raises where its value is needed |
 | [bool](reference/types/bool.md) | `true` / `false` |
 | [int](reference/types/int.md) | signed 64-bit integer; overflow raises |
 | [float](reference/types/float.md) | IEEE 754 double; NaN/±Inf are storable error states, not domain values |
@@ -58,33 +58,40 @@ conversions (`byte(65).string()` is `"A"`, not `"65"`; the render `byte(65).form
 
 `array`, `string`, `runes`, `bytes`, `range` — one shared surface:
 
-- size and edges: `len` `is_empty` `first` `last`
-- the match members: `contains` `count` `index` `index_last` `any` `all`
-- add / search / remove: `append` `prepend` `push` `push_first` `insert` `remove` `keep` `splice`,
-  the trim/pad/replace/prefix/suffix verbs
-- slicing and order: `slice` `chunk` `cut` `cut_exact` `reverse` `sort` `dedup` `unique`
+- size and edges: `len` `is_empty` `first` `last` `first_if` `last_if`
+- the match members, each a value form beside its test form: `contains`/`contains_if`
+  `contains_only`/`contains_only_if` `count`/`count_if` `index`/`index_if` `index_last`/`index_last_if`
+  `keep`/`keep_if` `remove`/`remove_if` `separate`/`separate_if` `replace`/`replace_if` `trim`/`trim_if` (with
+  `_start`/`_end`); the quantifiers `any` `all` `none`; `take_while` `drop_while`
+- add: `push` `push_first` (elements), `concat` `concat_first` (sequences), `insert` `splice`, the pad and
+  prefix/suffix verbs
+- slicing and order: `slice` `chunk` `cut` `cut_exact` `reverse` `sort` `rsort` `dedup` `unique` (and on
+  `array` the function forms `sort_by` `rsort_by` `sort_with` `min_by` `max_by` `unique_by` `dedup_by`
+  `group_by` `count_by`)
 - iteration / aggregation: `for_each` `reduce` `map` `flat_map` `min` `max` (`sum`/`avg` where the elements
   are numeric)
 
 Each type takes the subset its traits allow — `string` drops the mutating twins (it has none), `range` drops
 every member that would answer a new materialized sequence (`(1..3).map(f)` raises; write
-`(1..3).array().map(f)`; it has no `cut`/`cut_exact` either), the text triple owns
-`split`/`partition`/`split_lines`, `array` and `range` own `join`.
+`(1..3).array().map(f)`; it has no `keep`/`remove`/`trim` family and no `cut`/`cut_exact` either), the text triple
+owns `split`/`split_if`/`split_once`/`split_once_if`/`split_lines`, `array` and `range` own `join`.
 
-Within the family, two **sub-families** decide what a run argument is (see the dispatch section below):
+What one argument is depends on the receiver's element (see [One name, one argument role](#one-name-one-argument-role)):
 
-- **The text triple** — `string`, `runes`, `bytes`. Closed: every accepted argument is *text content*, encoded
-  into the receiver's representation. An `array` or `range` argument raises.
-- **The general family** — `array` and `range` (future homogeneous vector types — `ints`, `decimals` — will
-  join it). To an `array`, another `array` or a `range` is a run; anything else, the triple included, is one
-  element.
+- **The text triple** — `string`, `runes`, `bytes`. Closed: every accepted argument is *text content* — a symbol
+  or a piece of text — encoded into the receiver's representation. An `array` or `range` argument raises.
+- **`array`** — any value is one element, an `array` included; the sequence verbs (`concat`, `+`, the
+  prefix/suffix family) take arrays.
+- **`range`** — an int is one element.
 
 ### The map family
 
 `dict` — a set of **keys**, each with an attached value; the key is the element. It shares the element-based
-sequence members (`contains`, `count`, `index`, `any`, `all`, `remove`, `keep`, `map`, `reduce`, `for_each`)
-where they read on keys, plus `keys`, `values`, and `merge`. Position/order members (`first`, `sort`,
-`index_last`, `slice`, …) do not exist on it, and members that would have to choose between the key axis and
+sequence members where they read on keys — the value forms take keys (`contains`, `contains_only`, `count`,
+`keep`, `remove`), the test forms and quantifiers a callback (`contains_if`, `contains_only_if`, `count_if`,
+`keep_if`, `remove_if`, `index_if`, `any`, `all`, `none`), and `map`, `reduce`, `for_each` — plus `keys`,
+`values`, and `merge`. Position/order members (`first`, `index`, `sort`, `index_last`, `slice`, …) do not exist
+on it, and members that would have to choose between the key axis and
 the value axis are spelled through the axis explicitly: `d.keys().min()`, `d.values().sum()`.
 
 **Key order on a map is lexical**, on `record` as much as on `dict`, and it is one order shared by everything:
@@ -177,7 +184,7 @@ format("ab".split)                    // "<bound-member:string.split/0+>" — re
   variable afterwards (`a = a.freeze()`) does not move the bound member: it keeps the value it was bound to.
 - **Its arity is the member's.** A bound member reports the fewest arguments the member takes, `+` when it
   takes more, and is a callback like any other function: it is called in the fewest form it accepts (see [Lambda
-  callbacks](#lambda-callbacks)). `"abc".contains` (`/0+`) and `"abc".has_prefix` (`/1+`) both accept one
+  callbacks](#lambda-callbacks)). `"abc".contains` (`/1+`) and `[].push` (`/0+`) both accept one
   argument, so both get the element; `"ab".upper` (`/0`) accepts none and is refused. To call a member in another
   form — another argument, another order — wrap it in a lambda: `[2, 3].map(n => "7".pad_start(n, '0'))` →
   `["07", "007"]`.
@@ -251,47 +258,86 @@ binary data; it may operate on literal values, subsequences, and caller-supplied
 classes or case mappings — so `split`/`trim`/`replace`/`index` exist on `bytes`, while `upper`/`lower`/the
 casing family require decoding first (`b.string().upper()`).
 
-## One name, one operation — the argument's type selects the reading
+## One name, one argument role
 
-Sequence members never encode the argument's role in the name (there is no `remove_slice`, no `index_any`).
-One name per operation; the **argument's type** picks the reading:
+A member name has **one argument role**: what an argument is never depends on its type. Where a function can
+stand in for a criterion the plain name already has, the function form is its own name, with a suffix that says
+which criterion it replaces:
 
-| argument | reading |
-| --- | --- |
-| absent | the type's **blank set** (below) |
-| a function | **predicate** — it gets the element, or `(locator, element)` when it does not accept one argument (see [Lambda callbacks](#lambda-callbacks)) |
-| the receiver's own kind (own sub-family) | a contiguous **run** |
-| anything else | one **element** |
-| variadic | a homogeneous **set** on the match side; operands in order on the add side |
+| form | the argument | members |
+| --- | --- | --- |
+| the value form | values to look for | `contains`, `contains_only`, `count`, `index`, `index_last`, `keep`, `remove`, `separate`, `replace`, `trim`, `split`, `split_once` |
+| `_if` | a **test**, in place of "equals this value" | `contains_if`, `contains_only_if`, `count_if`, `index_if`, `index_last_if`, `first_if`, `last_if`, `keep_if`, `remove_if`, `separate_if`, `replace_if`, `trim_if`, `split_if`, `split_once_if` |
+| `_by` | a function whose result is compared or grouped on, in place of the element itself | `sort_by`, `rsort_by`, `min_by`, `max_by`, `unique_by`, `dedup_by`, `group_by`, `count_by` (`array`) |
+| `_with` | a comparator, in place of the ordering | `sort_with` (`array`) |
+| plain | a function that is the operation's own subject — nothing to replace | `map`, `flat_map`, `for_each`, `reduce`, the quantifiers `any`/`all`/`none`, `take_while`/`drop_while`, `fin.root`, `fin.brackets` |
 
-```go
-"banana".remove('a')          // "bnn"      — element
-"banana".remove("an")         // "ba"       — run
-[1,2,3,2,3].remove([2,3])     // [1]        — run (own kind)
-[1,2,3].contains(func(x) { return x > 2 })   // true — predicate
-"a,b;c".split(',', ';')       // ["a", "b", "c"] — variadic set
-"abc".contains('a', 'z')      // true — set: "∈ the set" replaces "== the argument"
-```
-
-A one-element sequence is the uniform "as one element" hatch: `[1,2].remove([2])` removes the run `[2]`, which
-is the element `2`. Runs match **leftmost-longest, non-overlapping** — in a variadic run set where one run
-prefixes another, the longest wins, so the set is order-independent:
+A function is never a value to match: a value form given one raises `invalid_argument_type` at the argument, and
+the message names the `_if` form. The reverse is refused as well — a test form given a value raises as `map(3)`
+does.
 
 ```go
-"abcd".remove("ab", "abc")    // "d"
+"banana".remove('a')                  // "bnn"   — a symbol
+"banana".remove("an")                 // "ba"    — a piece of text
+[1, 2, 3].contains_if(x => x > 2)     // true    — a test
+[1, 2, 3].contains(x => x > 2)        // raises invalid_argument_type: … use contains_if or any
+[1, 2, 3, 1].take_while(x => x < 3)   // [1, 2]  — the function is the subject
+["bb", "a"].min_by(s => s.len())      // "a"     — the element, compared by its length
 ```
 
-A match set is homogeneous — all elements or all runs; mixing raises and names the mixture, and a function
-among several arguments always raises. On the **add** side variadic means operands in order — mixing is the
-point: `x.append("ab", 'c')` ≡ `x + "ab" + 'c'`.
+**One argument is one thing to look for; several things are several arguments.** Several arguments are a
+**set**: "equals the argument" becomes "is in the set". A member never unpacks a collection — a set held in an
+array is spread by the caller:
 
-Each member declares which readings it takes; an absent reading raises and names the ones it has. Notable
-declarations: `push` is the element-only add (a sequence argument raises — that refusal is its purpose);
-`any`/`all` refuse the run reading permanently; `trim` takes an element set, never a run (the run forms are
-`remove_prefix`/`remove_suffix`); `replace(old, new)` takes element or run in both positions, never a set or a
-predicate.
+```go
+"a,b;c".split(',', ';')               // ["a", "b", "c"]
+"abc".contains('a', 'z')              // true
+[1, 2, 3, 2, 3].remove(2, 3)          // [1]
+xs := [2, 3]
+[1, 2, 3, 2, 3].remove(xs...)         // [1] — spread at the call
+"abc".contains(["a"])                 // raises: to pass several, spread it: s.contains(xs...)
+```
 
-Argument **acceptance** is by safe, unambiguous conversion into the reading's target, and it can be
+**The verb fixes whether an argument is an element or a sequence**; the argument's type never chooses:
+
+| receiver | an element verb takes | a sequence verb takes |
+| --- | --- | --- |
+| `array` | any value, an `array` included — always one element | an `array` (anything else raises) |
+| `string` / `runes` / `bytes` | a symbol or a piece of text; `push`, `push_first`, `insert`, the pad fill, the `trim` set and `contains_only` take one symbol per argument | text or a symbol |
+| `range` | an int | — |
+| `dict` | a key | — |
+
+The sequence verbs are `concat`, `concat_first`, `+`, `has_prefix`, `has_suffix`, `remove_prefix` and
+`remove_suffix`; every other member is an element verb — `push`, `push_first`, `insert`, `splice`'s items,
+`replace`'s `old` and `new`, the pad fill, the `trim` set and the whole match family. On a text, a range or a dict
+an `array` argument raises, with the hint to spread it.
+
+```go
+rows := [[1, 2], [3]]
+rows.contains([1, 2])                 // true  — an array is one element
+[1, 2, 3].contains([2, 3])            // false — no element equals [2, 3]
+[1].push([2, 3])                      // [1, [2, 3]]
+[1].concat([2, 3])                    // [1, 2, 3]
+[1, 2, 3].has_prefix([1, 2])          // true
+[1, 2, 3].has_prefix(1)               // raises: to match one element, wrap it: [x]
+"ab".push('c', 'd')                   // "abcd"
+"2024".contains_only("0123456789")    // raises: one symbol per argument
+"2024".contains_only("0123456789".array()...)   // true
+```
+
+On text, pieces match **leftmost-longest, non-overlapping** — in a set where one piece prefixes another, the
+longest wins, so the set is order-independent. A text set is homogeneous — all symbols or all pieces; mixing raises
+and names the mixture:
+
+```go
+"abcd".remove("ab", "abc")            // "d"
+"banana".remove("na", 'b')            // raises invalid_argument_type: … got mixed
+```
+
+On the **add** side several arguments are operands in order — mixing is the point there:
+`s.concat("ab", 'c')` ≡ `s + "ab" + 'c'` on a text `s`.
+
+Argument **acceptance** is by safe, unambiguous conversion into the argument's role, and it can be
 value-dependent — then the error names the range, not the type:
 
 ```go
@@ -306,35 +352,36 @@ bytes("ab").push(98)     // bytes([97, 98, 98]) — int reads as the element typ
 A numeric, `date` or `time` parameter reads its argument through its type's exact conversion only — the table is in
 [stdlib.md § The parameter decides the role](stdlib.md#the-parameter-decides-the-role).
 
-On `range`, the run reading is **deferred, not approximated**: `(0..10).contains(2..4)` raises saying the
-vectorized integer sequence type does not exist yet — it never silently materializes an `array`.
+On `range`, a range argument is a piece, and that reading is **deferred, not approximated**:
+`(0..10).contains(2..4)` raises `not_implemented`, saying the vectorized integer sequence type does not exist
+yet — it never silently materializes an `array`.
 
-## The blank set
+## Contextual defaults
 
-The no-argument form of the match members (`trim()`, `split()`, `count()`, `index()`, `keep()`, `remove()`, …)
-reads against the type's **blank set** — its notion of insignificant content, one notion projected into each
-element domain. Each member reads against it as its own verb implies, so `keep()` keeps the significant
-elements while `remove()` removes the blank ones: two different actions that land on the same answer, not one
-operation with two names.
+An argument has a default only where a reader can say what the call does without the docs, and no other language
+gives the call another meaning. The default is a value — a set, a fill — never a test. Four arguments have one:
 
-| receiver | blank set | canonical member (default pad fill) |
+| member | text (`string` / `runes` / `bytes`) | `array` |
 | --- | --- | --- |
-| `string` / `runes` | NUL ∪ the Unicode White_Space class | the space `' '` |
-| `bytes` | NUL ∪ ASCII whitespace (all the whitespace an octet can express) | the space octet |
-| `array` | `undefined` ∪ each element's own zero (`0` **is** blank) | `undefined` |
-| `range` | `{0}` | — |
-| `dict` | excluded — keys are identities, never filler | — |
+| `trim()`, `trim_start()`, `trim_end()` (+ `_in_place`) | whitespace ∪ NUL (`bytes`: ASCII whitespace ∪ NUL) | `undefined` |
+| `split()` | runs of whitespace ∪ NUL | — |
+| the fill of `pad_start(n)` / `pad_end(n)` (+ `_in_place`) | the space | `undefined` |
+
+Every other member of the match family requires its argument — `count()`, `keep()`, `index()`, `contains()`
+raise `wrong_num_arguments`; a test is spelled with the `_if` form (`xs.count_if(is_true)`,
+`s.remove_if(c => c.is_space())`). Optional arguments outside the match family — `join([sep])`,
+`first([default])`, … — are not defaults of this kind.
 
 ```go
 "  a  b ".split()                        // ["a", "b"]
-[undefined, 0, 1, 2, 0, undefined].trim()  // [1, 2]
-[0, "", 5].index()                       // 2 — first significant element
+" x\x00".trim()                     // "x" — the Unicode White_Space class, and NUL
+[undefined, 0, 1, 2, 0, undefined].trim()  // [0, 1, 2, 0] — zeros are data
+[0, 5, 0].trim(0)                        // [5]
 "7".pad_start(3, '0')                    // "007"
-"7".pad_end(3)                           // "7  " — default fill is the canonical member
+"7".pad_end(3)                           // "7  "
 [1].pad_end(3)                           // [1, undefined, undefined]
+[1, 2].count()                           // raises wrong_num_arguments
 ```
-
-A script that means amounts, where `0` is significant, passes its own set: `amounts.trim(undefined)`.
 
 ## The universal surface
 
@@ -396,7 +443,7 @@ type, so generic `x.T(fallback)` code does not break on the one receiver that al
 ```go
 a = [1, 2]
 b = a.array()        // a NEW array — a.copy_shallow(), not a
-b.append_in_place(9)
+b.push_in_place(9)
 a                    // [1, 2] — untouched
 (5).int(0)           // 5 — the default is accepted and ignored, on every type alike
 ```
@@ -408,15 +455,16 @@ answer there. On `undefined` the conversion members exist but demand a default (
 
 ## Members and operators correspond
 
-Members and operators accept and read alike — same readings, same acceptance:
+An operator is its member **narrowed to one value operand**, after the universal operator rules (an `undefined`
+operand whose value is needed raises, an `error` operand raises): the same readings and the same results wherever the operator accepts, though it may
+accept less. An operator exists on a type only where a reader can say what it does:
 
 | member | operator |
 | --- | --- |
-| `x.append(y)` | `x + y` |
-| `x.remove(y)` | `x - y` |
-| `x.contains(y)` | `y in x` |
+| `x.concat(y)` | `x + y` — `array`/`string`/`runes`/`bytes`: concatenation; `array + array` only, text + text or a symbol |
+| `x.contains(y)` | `y in x` — `y` is one element (a key on a `dict`), whatever its type |
 | `x.repeat(n)` | `x * n` — `array`/`string`/`runes`/`bytes` only; the operand is a count read exactly as `repeat` reads it (`"ab" * "2"` is `"abab"`), and there is no reflected `n * x` |
-| `x.merge(y)` | `x + y` — `dict` only: its add side is a **merge** (last one wins), so it has `merge` where a sequence has `append` |
+| `x.merge(y)` | `x + y` — `dict` only: its add side is a **merge** (last one wins), so it has `merge` where a sequence has `concat` |
 | `x.slice(i, j)` | `x[i:j]` — the strict slice: a bound out of range, or bounds against the direction, raise `index_out_of_bounds` in both; the soft bounds `x[?i:?j]` (clamped) have no member spelling |
 | `x.get(k)`, `x.get(ks)` | `x[k]`, `x[ks]` — the read, one part or an array of the parts of a list of keys; a miss raises the same error in both, and only the member takes a default (answered at a miss). The soft key `x[?k]` has no member spelling (the default is its spelling) |
 | `x.pick(ks)` | `x@(ks)` — the subset access, the receiver's type (a `range`: an `array`); a miss raises the same error in both; the member's default fills a miss where the soft key `x@(?k)` leaves it out |
@@ -429,8 +477,12 @@ can have no members at all (`r.name` is always the field `"name"`), so `record +
 member, `k in r` works with no `contains` (it borrows `dict`'s key rules), and `r[k]` / `r@(ks)` have no
 `get` / `pick`; a module's names are its functions and constants, so `m[k]` / `m@(ks)` have none either. Everywhere else the pair either
 both exist and agree, or both are absent: `range` has
-`contains` and `in` and no `+`/`-`/`*`; `record` has neither `-` nor `remove` (field removal is the free
-`remove(r, k)`).
+`contains` and `in` and no `+`/`*`; `record` has no `remove` (field removal is the free `remove(r, k)`).
+
+`-` (and `-=`) is not defined on `array`, `string`, `runes`, `bytes` or `dict`: what `"banana" - "an"` or
+`[1, 2, 1] - [1]` removes — one element, every element of the operand, a run — has no one reading, so removal is
+spelled with the member that states it, and the operator raises `invalid_binary_operator` with a message naming
+`remove`. `-` stays on numbers, `date` and `time`.
 
 Acceptance agrees for every operand the member accepts, and a bad value of an accepted type raises the same
 `invalid_value` from both (`"ab" * 2.5`, `"ab".repeat(2.5)`). An operand the member refuses is refused by both,
@@ -443,70 +495,94 @@ an argument: `(*) the count must be a whole number, got 2.5` against the member'
 a whole number, got 2.5`.
 
 ```go
-[9] + [1, 2, 3]          // [9, 1, 2, 3] — own kind: run
-[9].append([1, 2, 3])    // [9, 1, 2, 3]
-[1, 2] + "ab"            // [1, 2, "ab"] — not an array: element
-[9] + (1..4)             // [9, range(1, 4)] — a range is an element too
-[1, 2, 3] - [2, 3]       // [1] — removes every occurrence of the run, not set difference
+[9] + [1, 2, 3]          // [9, 1, 2, 3]
+[9].concat([1, 2, 3])    // [9, 1, 2, 3]
+[1, 2] + 3               // raises invalid_binary_operator: + joins two arrays — to add one element, use push
+[1, 2].concat(3)         // raises invalid_argument_type — the same refusal, with the member's kind
+[1, 2].push(3)           // [1, 2, 3]
+[1, 2] - [2]             // raises invalid_binary_operator: - is not defined on a collection — use remove
+[1, 2].remove(2)         // [1]
 "ell" in "hello"         // true
+[1, 2] in [[1, 2], [3]]  // true — the operand is one element
 "a" in dict({a: 1})      // true — the key is the element
+dict({a: 1}) + dict({b: 2})   // dict({"a": 1, "b": 2})
 ```
 
-Operators take only the **value** readings — the predicate reading belongs to members. `y in x` with a
-callable `y` raises outright (`(in) an operator operand is always a value`); `+` and `-` treat a callable as
-an ordinary element value (`[1, 2] + func() { return 1 }` appends the function).
+Operators take only **values** — a test belongs to the `_if` members. `y in x` with a callable `y` raises
+outright (`(in) an operator operand is always a value — a test is contains_if(f) / any(f)`), and `+` refuses a
+callable as it refuses every operand that is not a sequence.
 
 The **receiver — the left operand — decides the result type**:
 
 ```go
 type_name(u"ab" + bytes("cd"))          // "runes"
-type_name(u"ab".append(bytes("cd")))    // "runes"
+type_name(u"ab".concat(bytes("cd")))    // "runes"
 ```
 
-A member may be wider than its operator exactly where the operator has no receiver context to resolve an
-ambiguity: `bytes("ab").push(98)` works, `bytes("ab") + 98` raises (`65` as text is ambiguous — `"65"` or
-`'A'`).
+`+` and `concat` accept the same operands: whatever `+` refuses, `concat` refuses — `bytes("ab") + 98` raises
+(`98` as text is ambiguous — `"98"` or `'b'`), and so does `bytes("ab").concat(98)`; one element by code point
+is the element verb, `bytes("ab").push(98)`. Both refuse `undefined` too: `[1] + undefined` raises
+`invalid_binary_operator` with `undefined`'s guidance, and `[1].concat(undefined)` raises `invalid_argument_type`.
 
-Through every operator except `==`/`!=` (which answer honestly) and `in` (membership is a question that raises on an absent container), `undefined` **propagates** and `error` **raises**:
+`undefined` **answers questions about itself** — `==`, `!=` and truthiness — and **any operator that needs its
+value raises**, with `undefined` on either side; an `error` operand raises through every operator. `undefined in
+xs` answers on an array, where `undefined` is an element like any other; text, a dict and a range refuse it as any
+argument of the wrong type. Unary `+` answers its operand unchanged on every type, `undefined` included:
 
 ```go
-undefined + 1            // undefined
-undefined < 1            // undefined
+undefined == 1           // false
+undefined in [1, undefined]   // true
+undefined in "abc"       // raises invalid_argument_type
++undefined               // undefined
+undefined + 1            // raises: undefined + int: undefined has no value — test for it with == / !=, or supply a default
+undefined < 1            // raises: undefined < int
 error("x") + 1           // raises: error + int
 ```
 
+Everything built on an operator follows it: `sum`, `avg`, `min`, `max`, `sort` and the `_by` orderings raise on
+an `undefined` element they apply an operator to. On a one-element receiver they apply none and answer the element:
+`[undefined].sum()` and `[undefined].min()` are `undefined`, while `[undefined, 1].min()` and `[undefined].avg()`
+(which divides) raise. The ways out are a test (`x != undefined && x < 3`) or a default (`d.get("k", 0) + 1`,
+`x ?= 0`, `x.int(0)`, `xs.remove(undefined).sum()`).
+
 ## Lambda callbacks
 
-A member that takes a function calls it in the **fewest form it accepts**. Every callable — a script function, a
-builtin, a bound member — answers its arity and whether it is variadic, and "accepts `k` arguments" means `k`
-equals the arity, or the callable is variadic and `k` is larger:
+A member that takes a function calls it in the **fewest form it accepts**, and the forms are the ones `for`
+takes: `for x in xs` binds the element (on a `dict`, the key), `for i, x in xs` the index and the element (the key
+and the value). Every callable — a script function, a builtin, a bound member — answers its arity and whether it
+is variadic, and "accepts `k` arguments" means `k` equals the arity, or the callable is variadic and `k` is larger:
 
 | callback | gets | when it accepts |
 | --- | --- | --- |
-| element (`map`, `for_each`, a predicate, …) | the element (`dict`: the key) | one argument |
+| element (`map`, `for_each`, the `_if` tests, the quantifiers, `take_while`, the `_by` functions, …) | the element (`dict`: the key) | one argument |
 | | `(index, element)` (`dict`: `(key, value)`) | two arguments, not one |
 | `reduce` | `(acc, element)` (`dict`: `(acc, key)`) | two arguments |
 | | `(acc, index, element)` (`dict`: `(acc, key, value)`) | three arguments, not two |
+| `sort_with`'s comparator | `(a, b)`, two elements | two arguments |
+| `fin.root` / `fin.brackets` | `x` | one argument |
 
-Anything else raises (`expects type f/1 or f/2, got <compiled-function:anonymous@q.kvn:3:12/0>`). The kind of callable never
+No member defines a form of its own, and the result never depends on the form (`first_if((i, x) => …)` answers the
+element). Anything else raises (`expects type f/1 or f/2, got <compiled-function:anonymous@q.kvn:3:12/0>`). The kind of callable never
 matters — only its pair:
 
 | callable | arity, variadic | element callback gets |
 | --- | --- | --- |
 | `func(x)` | 1, no | the element |
 | `func(i, x)` | 2, no | `(index, element)` |
-| `func(x, ...rest)`, `min`, `"ab".has_prefix` | 1, yes | the element |
-| `func(...args)`, `int`, `"ab".contains`, `[].append` | 0, yes | the element |
+| `func(x, ...rest)`, `min`, `"ab".has_prefix`, `"ab".contains` | 1, yes | the element |
+| `func(...args)`, `int`, `[].push` | 0, yes | the element |
 | `func()`, `"ab".upper` | 0, no | refused |
 
 ```go
 ["a", "b"].map(func(i, x) { return string(i) + x })      // ["0a", "1b"]
 [3, 1].map(min)                                          // [3, 1]
 ["1", "2"].map(int)                                      // [1, 2]
-["a", "z"].keep("abc".contains)                          // ["a"]
+["a", "z"].keep_if("abc".contains)                       // ["a"]
 [1, 2, 3].reduce(0, func(acc, x) { return acc + x })     // 6
 [1, 5, 2].reduce(0, max)                                 // 5
-dict({a: 1, b: 2}).keep(func(k, v) { return v > 1 })   // dict({"b": 2})
+[3, 1, 2].sort_with((a, b) => a > b)                     // [3, 2, 1]
+dict({a: 1, b: 2}).keep_if(func(k, v) { return v > 1 })  // dict({"b": 2})
+dict({a: 1, b: 2}).any(k => k == "b")                    // true — one argument: the key
 dict({a: 1, b: 2}).map(func(k, v) { return v * 10 })     // dict({"a": 10, "b": 20}) — keys fixed
 dict({a: 1, b: 2}).reduce(0, func(acc, k, v) { return acc + v })  // 3
 ```
@@ -521,7 +597,8 @@ arguments. There is no adapter builtin:
 ```
 
 `for_each(fn)` makes a **full pass**, ignores the callback's return value, and returns the receiver — a return
-value is never a control signal. Early exit belongs to `for`/`break` or to a search member (`index(fn)`, `any(fn)`, `all(fn)`):
+value is never a control signal. Early exit belongs to `for`/`break` or to a search member (`index_if(fn)`,
+`first_if(fn)`, `any(fn)`, `all(fn)`, `take_while(fn)`):
 
 ```go
 total := [0]

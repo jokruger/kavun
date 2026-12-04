@@ -54,7 +54,7 @@ Then you can run Kavun scripts with the `kavun` command or using hashbang:
 io = import("io")
 
 result = [1, 2, 3, 4, 5, 6]
-  .keep(x => x % 2 == 0)
+  .keep_if(x => x % 2 == 0)
   .map(x => x * x)
   .reduce(0, (sum, x) => sum + x)
 
@@ -85,7 +85,7 @@ A summary is shown below:
 - [Embedding](docs/embedding.md) - Guide to embedding the Kavun runtime in Go applications.
 - [Language Reference](docs/language.md) - Syntax, expressions, statements, functions, modules, built-ins, and diagnostics.
 - [Cheat Sheet](docs/cheatsheet.md) - One-page quick reference for syntax and key language features.
-- [Type Reference](docs/types.md) - The type families and the language-wide rules: argument dispatch, conversions,
+- [Type Reference](docs/types.md) - The type families and the language-wide rules: argument roles, conversions,
   member/operator correspondence, callbacks, mutability, truthiness.
 - [Reference](docs/reference/builtins.md) - Generated from the source: one page per [type](docs/reference/types/array.md)
   (`docs/reference/types/`), per [module](docs/reference/modules.md), the [builtin functions](docs/reference/builtins.md)
@@ -95,6 +95,8 @@ A summary is shown below:
 - [Virtual Machine](docs/vm.md) - Virtual machine specifics and limitations.
 - [Coding Conventions](docs/conventions.md) - Guidelines for code style and contributions, and how a native function
   is declared (`//kavun:` directives, `go generate ./...`).
+- [Design Principles](docs/design_principles.md) - Why the language is shaped as it is: the rules a new member, type or
+  operator is checked against.
 - [Extending Types](docs/extending_types.md) - Adding a host type: operators, members, callables.
 
 ## Contributing

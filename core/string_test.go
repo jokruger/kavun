@@ -54,15 +54,36 @@ func TestStringMembersAgreeWithRunes(t *testing.T) {
 	}
 	widths := []core.Value{core.IntValue(0), core.IntValue(3), core.IntValue(8), core.IntValue(-1), str("x")}
 
-	norm := func(v core.Value) any {
+	var norm func(v core.Value) any
+	norm = func(v core.Value) any {
 		switch v.Type {
 		case value.String:
 			return *(*string)(v.Ptr)
 		case value.Runes:
 			r, _ := v.AsRunes()
 			return text.EncodeText(r)
+		case value.Array:
+			elems, _ := v.AsArray()
+			out := make([]any, len(elems))
+			for i, e := range elems {
+				out[i] = norm(e)
+			}
+			return out
 		}
 		return v.Interface()
+	}
+	// counted checks the cached symbol count of a string result, and of every string inside an array result
+	var counted func(t *testing.T, label string, v core.Value)
+	counted = func(t *testing.T, label string, v core.Value) {
+		switch v.Type {
+		case value.String:
+			require.True(t, uint64(len(text.DecodeText(*(*string)(v.Ptr)))) == v.Data, "%s: cached symbol count %d", label, v.Data)
+		case value.Array:
+			elems, _ := v.AsArray()
+			for _, e := range elems {
+				counted(t, label, e)
+			}
+		}
 	}
 	kind := func(t *testing.T, err error) string {
 		var e *errs.Error
@@ -81,9 +102,7 @@ func TestStringMembersAgreeWithRunes(t *testing.T) {
 		}
 		require.NoError(t, gotErr, label)
 		require.True(t, reflect.DeepEqual(norm(want), norm(got)), "%s: want %#v, got %#v", label, norm(want), norm(got))
-		if got.Type == value.String {
-			require.True(t, uint64(len(text.DecodeText(*(*string)(got.Ptr)))) == got.Data, "%s: cached symbol count %d", label, got.Data)
-		}
+		counted(t, label, got)
 	}
 
 	cases := []struct {
@@ -108,6 +127,9 @@ func TestStringMembersAgreeWithRunes(t *testing.T) {
 		{"index", members.Index, 0, 3, false},
 		{"index_last", members.IndexLast, 0, 3, false},
 		{"replace", members.Replace, 1, 3, false},
+		{"split", members.Split, 0, 3, false},
+		{"split_once", members.SplitOnce, 0, 3, false},
+		{"separate", members.Separate, 0, 3, false},
 	}
 	// the pads, exhaustively over every fill: an escape fill joins octets with the receiver's edge, and only an
 	// exhaustive sweep is sure to meet each such seam
@@ -126,6 +148,53 @@ func TestStringMembersAgreeWithRunes(t *testing.T) {
 			}
 		})
 	}
+	// the test forms that walk the receiver in place (count_if, index_if, index_last_if): one test per symbol the
+	// atoms decode to (escapes included) and one (index, element) test, the locators with and without the default
+	one, two := core.MustSignature("(x)"), core.MustSignature("(i, x)")
+	var tests []core.Value
+	for _, a := range atoms {
+		for _, want := range text.DecodeText(a) {
+			tests = append(tests, core.NewBuiltinClosureValue("is", one, func(_ core.VM, args []core.Value) (core.Value, error) {
+				return core.BoolValue(args[0].Type == value.Rune && rune(args[0].Data) == want), nil
+			}))
+		}
+	}
+	tests = append(tests, core.NewBuiltinClosureValue("even_at", two, func(_ core.VM, args []core.Value) (core.Value, error) {
+		return core.BoolValue(args[0].Data%2 == 0), nil
+	}))
+	for _, c := range []struct {
+		name    string
+		id      member.ID
+		trailer []core.Value // a second argument: the default of a locator or of first_if / last_if
+	}{
+		{"count_if", members.CountIf, nil}, {"index_if", members.IndexIf, []core.Value{core.IntValue(-1)}},
+		{"index_last_if", members.IndexLastIf, []core.Value{core.IntValue(-1)}},
+		{"first_if", members.FirstIf, []core.Value{core.IntValue(-1)}}, {"last_if", members.LastIf, []core.Value{core.IntValue(-1)}},
+		{"trim_if", members.TrimIf, nil}, {"trim_start_if", members.TrimStartIf, nil}, {"trim_end_if", members.TrimEndIf, nil},
+		{"take_while", members.TakeWhile, nil}, {"drop_while", members.DropWhile, nil},
+		{"separate_if", members.SeparateIf, nil}, {"split_if", members.SplitIf, nil}, {"split_once_if", members.SplitOnceIf, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			for _, recv := range receivers {
+				for _, f := range tests {
+					check(t, c.name, c.id, recv, []core.Value{f})
+					if c.trailer != nil {
+						check(t, c.name, c.id, recv, append([]core.Value{f}, c.trailer...))
+					}
+				}
+			}
+		})
+	}
+	// replace_if over every new of the pool: an escape new joins octets with its neighbours, as replace's does
+	t.Run("replace_if", func(t *testing.T) {
+		for _, recv := range receivers {
+			for _, f := range tests {
+				for _, repl := range pool {
+					check(t, "replace_if", members.ReplaceIf, recv, []core.Value{f, repl})
+				}
+			}
+		}
+	})
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			for _, recv := range receivers {

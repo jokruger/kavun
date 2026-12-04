@@ -3,7 +3,6 @@ package core
 import (
 	"github.com/jokruger/kavun/core/member"
 	"github.com/jokruger/kavun/core/token/tokens"
-	"github.com/jokruger/kavun/core/value"
 	"github.com/jokruger/kavun/internal/seq"
 	"github.com/jokruger/kavun/internal/text"
 )
@@ -205,153 +204,213 @@ func intRangeLen(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return IntValue(o.Len()), nil
 }
 
-// Report whether an element, a member of a set or a predicate match occurs; with no argument, whether any element is
-// non-zero.
+// Report whether an element or a member of a set occurs.
 //
-// A function argument gets the element, or `(index, element)` when it does not accept one argument
-// ([callbacks](#callbacks)).
+// The argument is required. A function is a test, not a value: it raises, and [`contains_if`](#contains_if) ≡
+// [`any`](#any) takes it.
 //
 // ```go
 // range(1, 10, 2).contains(5)      // => true
 // range(1, 10, 2).contains(4)      // => false — not on the progression
 // range(1, 10, 2).contains(4, 5)   // => true — set reading: any of them
-// range(1, 10, 2).contains(func(x) { return x % 2 == 0 })   // => false — no even element
-// range(0, 3).contains()           // => true — blank reading: some element is non-zero
-// range(1, 10).contains([2, 3])    // Error: not_implemented — run reading deferred; write .array()
+// range(0, 3).contains()           // Error: wrong_num_arguments
+// range(1, 10).contains([2, 3])    // Error: invalid_argument_type — spread it: range(1, 10).contains(xs...)
+// xs := [2, 3]
+// range(1, 10).contains(xs...)      // => true
+// range(1, 10).contains(2..4)       // Error: not_implemented — the piece reading is deferred
+// range(0, 0).contains(func(x) { return x > 0 })   // Error: invalid_argument_type — the test form is contains_if
 // ```
 //
-// `contains(fn)` ≡ `any(fn)` and `contains()` ≡ `any()`.
-//
-//kavun:member contains pure (...x) -> bool
-func intRangeContains(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
+//kavun:member contains pure (x, ...more) -> bool
+func intRangeContains(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+	m, err := intRangeReadMatchArgs("contains", "contains_if or any", args, true)
+	if err != nil {
+		return Undefined, err
+	}
 	// One int is answered in closed form, exactly like the `in` operator — nothing is scanned; every
 	// other reading walks the elements.
-	if len(args) == 1 && args[0].Type == value.Int {
-		return BoolValue((*IntRange)(v.Ptr).Contains(int64(args[0].Data))), nil
+	if len(m.elems) == 1 {
+		return BoolValue((*IntRange)(v.Ptr).Contains(m.elems[0])), nil
 	}
 	elems, err := intRangeMaterialize("contains", v)
 	if err != nil {
 		return Undefined, err
 	}
-	m, err := intRangeReadMatchArgs(vm, "contains", args, true)
-	if err != nil {
-		return Undefined, err
-	}
-	for i, e := range elems {
-		hit, err := m.matches(i, e)
-		if err != nil {
-			return Undefined, err
-		}
-		if hit {
+	for _, e := range elems {
+		if m.matches(e) {
 			return True, nil
 		}
 	}
 	return False, nil
 }
 
-// Count the elements that match an element, a set or a predicate; with no argument, the non-zero elements.
+// Report whether some element passes the test; the same operation as [`any`](#any).
 //
-// A function argument gets the element, or `(index, element)` when it does not accept one argument
-// ([callbacks](#callbacks)).
+// ```go
+// range(1, 10, 2).contains_if(func(x) { return x % 2 == 0 })   // => false — no even element
+// ```
 //
-// How many elements match. Same readings as `contains`.
+//kavun:member contains_if pure (pred) -> bool
+func intRangeContainsIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	hit, err := intRangeSomeIf(vm, id.String(), v, args)
+	if err != nil {
+		return Undefined, err
+	}
+	return BoolValue(hit), nil
+}
+
+// Report whether every element is one of the arguments; `true` on an empty range.
+//
+// Every argument is one `int` element; there is no run reading (an `array` or `range` argument raises). A function
+// raises: [`contains_only_if`](#contains_only_if) ≡ [`all`](#all) takes it.
+//
+// ```go
+// range(1, 3).contains_only(1, 2)     // => true
+// range(1, 4).contains_only(1, 2)     // => false
+// range(0, 0).contains_only(7)        // => true
+// range(1, 3).contains_only(1..3)     // Error: invalid_argument_type — no run reading
+// ```
+//
+//kavun:member contains_only pure (x, ...more) -> bool
+func intRangeContainsOnly(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+	m, err := intRangeReadMatchArgs("contains_only", "contains_only_if or all", args, false)
+	if err != nil {
+		return Undefined, err
+	}
+	elems, err := intRangeMaterialize("contains_only", v)
+	if err != nil {
+		return Undefined, err
+	}
+	for _, e := range elems {
+		if !m.matches(e) {
+			return False, nil
+		}
+	}
+	return True, nil
+}
+
+// Report whether every element passes the test; the same operation as [`all`](#all).
+//
+// ```go
+// range(1, 4).contains_only_if(func(x) { return x > 0 })   // => true
+// ```
+//
+//kavun:member contains_only_if pure (pred) -> bool
+func intRangeContainsOnlyIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	hit, err := intRangeEveryIf(vm, id.String(), v, args)
+	if err != nil {
+		return Undefined, err
+	}
+	return BoolValue(hit), nil
+}
+
+// Count the elements that match an element or a set.
+//
+// Same readings as `contains`; the argument is required — the length is [`len`](#len). A function raises: the
+// test form is [`count_if`](#count_if).
 //
 // ```go
 // range(1, 10).count(3)                            // => 1
 // range(1, 10).count(1, 3)                         // => 2 — the set reading
-// range(1, 10).count(func(x) { return x > 6 })     // => 3
-// range(0, 5).count()                              // => 4 — non-zero elements (1, 2, 3, 4)
+// range(0, 5).count_if(func(x) { return x != 0 })  // => 4 — the test form
+// range(0, 5).count()                              // Error: wrong_num_arguments
 // ```
 //
-//kavun:member count pure (...x) -> int
-func intRangeCount(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
+//kavun:member count pure (x, ...more) -> int
+func intRangeCount(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+	m, err := intRangeReadMatchArgs("count", "count_if", args, true)
+	if err != nil {
+		return Undefined, err
+	}
 	elems, err := intRangeMaterialize("count", v)
 	if err != nil {
 		return Undefined, err
 	}
-	m, err := intRangeReadMatchArgs(vm, "count", args, true)
-	if err != nil {
-		return Undefined, err
-	}
 	n := int64(0)
-	for i, e := range elems {
-		hit, err := m.matches(i, e)
-		if err != nil {
-			return Undefined, err
-		}
-		if hit {
+	for _, e := range elems {
+		if m.matches(e) {
 			n++
 		}
 	}
 	return IntValue(n), nil
 }
 
-// Report whether some element matches a value, a set or a predicate; with no argument, whether any element is
-// significant.
+// Count the elements that pass the test.
 //
-// A function argument gets the element, or `(index, element)` when it does not accept one argument
+// The test gets the element, or `(index, element)` when it does not accept one argument
 // ([callbacks](#callbacks)).
 //
-// Value, set, predicate, or blank readings; a sequence argument raises **permanently** (not the deferred wording —
-// "any equals this run" has no universal meaning).
-//
 // ```go
-// range(1, 10).any(func(x) { return x > 8 })   // => true
-// range(1, 10).all(func(x) { return x > 0 })   // => true
-// range(1, 4).all()                            // => true — every element non-zero
-// range(0, 3).all()                            // => false — contains 0
-// range(1, 10).all(2..4)                       // Error: invalid_argument_type — no run reading on all/any
+// range(1, 10).count_if(func(x) { return x > 6 })     // => 3
 // ```
 //
-//kavun:member any pure (...x) -> bool
-func intRangeAny(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
-	elems, err := intRangeMaterialize("any", v)
+//kavun:member count_if pure (pred) -> int
+func intRangeCountIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	name := id.String()
+	cb, err := readElemCallback(vm, name, args)
 	if err != nil {
 		return Undefined, err
 	}
-	m, err := intRangeReadMatchArgs(vm, "any", args, false)
+	first, step, n, err := intRangeWalk(name, v)
 	if err != nil {
 		return Undefined, err
 	}
-	for i, e := range elems {
-		hit, err := m.matches(i, e)
+	count := int64(0)
+	for i := range n {
+		hit, err := cb.Test(i, IntValue(first+int64(i)*step))
 		if err != nil {
 			return Undefined, err
 		}
 		if hit {
-			return True, nil
+			count++
 		}
 	}
-	return False, nil
+	return IntValue(count), nil
 }
 
-// Report whether every element matches a value, a set or a predicate; with no argument, whether every element is
-// significant; see [`any`](#any).
+// Report whether some element passes the test; `false` on an empty range.
 //
-// A function argument gets the element, or `(index, element)` when it does not accept one argument
-// ([callbacks](#callbacks)).
+// The test gets the element, or `(index, element)` when it does not accept one argument
+// ([callbacks](#callbacks)). `any`, [`all`](#all) and [`none`](#none) take exactly one test; the value
+// questions are [`contains`](#contains) and [`contains_only`](#contains_only).
 //
-//kavun:member all pure (...x) -> bool
-func intRangeAll(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
-	// True on an empty range.
-	elems, err := intRangeMaterialize("all", v)
+// ```go
+// range(1, 10).any(func(x) { return x > 8 })    // => true
+// range(1, 10).all(func(x) { return x > 0 })    // => true
+// range(1, 10).none(func(x) { return x > 9 })   // => true
+// range(0, 3).all(is_true)                      // => false — contains 0
+// range(1, 10).all(2)                           // Error: invalid_argument_type — the value form is contains_only
+// ```
+//
+//kavun:member any pure (pred) -> bool
+func intRangeAny(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	hit, err := intRangeSomeIf(vm, id.String(), v, args)
 	if err != nil {
 		return Undefined, err
 	}
-	m, err := intRangeReadMatchArgs(vm, "all", args, false)
+	return BoolValue(hit), nil
+}
+
+// Report whether every element passes the test; `true` on an empty range; see [`any`](#any).
+//
+//kavun:member all pure (pred) -> bool
+func intRangeAll(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	hit, err := intRangeEveryIf(vm, id.String(), v, args)
 	if err != nil {
 		return Undefined, err
 	}
-	for i, e := range elems {
-		hit, err := m.matches(i, e)
-		if err != nil {
-			return Undefined, err
-		}
-		if !hit {
-			return False, nil
-		}
+	return BoolValue(hit), nil
+}
+
+// Report whether no element passes the test; `true` on an empty range; see [`any`](#any).
+//
+//kavun:member none pure (pred) -> bool
+func intRangeNone(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	hit, err := intRangeSomeIf(vm, id.String(), v, args)
+	if err != nil {
+		return Undefined, err
 	}
-	return True, nil
+	return BoolValue(!hit), nil
 }
 
 // Call the callback on every element — always a **full pass**, its return value ignored — and return the receiver.
@@ -386,35 +445,82 @@ func intRangeForEach(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	return v, nil
 }
 
-// Answer the first position of a match of an element, a set or a predicate, or `undefined` (the `default` when given)
-// on a miss.
+// Answer the first position of a match of an element, or `undefined` (the `default` when given) on a miss.
 //
-// A function argument gets the element, or `(index, element)` when it does not accept one argument
-// ([callbacks](#callbacks)).
-//
-// Position of the first/last match; the only locators. A miss answers `undefined`, or the trailing `default`
-// when given — never `-1`. Readings: element, variadic set, predicate, blank (first/last non-zero element).
-// A sequence argument raises as deferred.
+// Position of the first/last match. A miss answers `undefined`, or the trailing `default` when given — never
+// `-1`. The value to locate is required: an `int` element. A sequence argument raises as deferred. A function
+// raises: the test forms are [`index_if`](#index_if) and [`index_last_if`](#index_last_if).
 //
 // ```go
 // range(1, 4).index(2)                             // => 1
 // range(1, 4).index(9)                             // => undefined
 // range(1, 4).index(9, -1)                         // => -1 — only because you asked for it
-// range(1, 4).index(func(x) { return x > 1 })      // => 1
-// range(1, 4).index_last(func(x) { return x > 1 }) // => 2
-// range(0, 3).index()                              // => 1 — first non-zero element
+// range(0, 3).index_if(func(x) { return x != 0 })  // => 1 — the test form
+// range(0, 3).index()                              // Error: wrong_num_arguments
 // ```
 //
-//kavun:member index pure ([x[, default]]) -> int
-func intRangeIndex(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
-	return intRangeLocate(vm, "index", v, args, false)
+//kavun:member index pure (x[, default]) -> int
+func intRangeIndex(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+	return intRangeLocate("index", "index_if", v, args, false)
 }
 
 // Answer the last position of a match, or `undefined` (the `default` when given) on a miss; see [`index`](#index).
 //
-//kavun:member index_last pure ([x[, default]]) -> int
-func intRangeIndexLast(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
-	return intRangeLocate(vm, "index_last", v, args, true)
+//kavun:member index_last pure (x[, default]) -> int
+func intRangeIndexLast(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+	return intRangeLocate("index_last", "index_last_if", v, args, true)
+}
+
+// Answer the first position of an element that passes the test, or `undefined` (the `default` when given) on a
+// miss.
+//
+// The test gets the element, or `(index, element)` when it does not accept one argument
+// ([callbacks](#callbacks)).
+//
+// ```go
+// range(1, 4).index_if(func(x) { return x > 1 })       // => 1
+// range(1, 4).index_last_if(func(x) { return x > 1 })  // => 2
+// range(1, 4).index_if(func(x) { return x > 9 }, -1)   // => -1
+// ```
+//
+//kavun:member index_if pure (pred[, default]) -> int
+func intRangeIndexIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return intRangeLocateIf(vm, id.String(), v, args, false)
+}
+
+// Answer the last position of an element that passes the test, or `undefined` (the `default` when given) on a
+// miss; see [`index_if`](#index_if).
+//
+//kavun:member index_last_if pure (pred[, default]) -> int
+func intRangeIndexLastIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return intRangeLocateIf(vm, id.String(), v, args, true)
+}
+
+// Answer the first element that passes the test; a miss raises unless a default is given.
+//
+// The test gets the element, or `(index, element)` when it does not accept one argument
+// ([callbacks](#callbacks)); the answer is the element either way. A miss — nothing passes, or the range is empty —
+// raises `invalid_value`, as [`first`](#first) does on an empty range, unless the trailing `default` is given.
+//
+// ```go
+// range(1, 10).first_if(func(x) { return x % 4 == 0 })   // => 4
+// range(1, 10).last_if(func(x) { return x % 4 == 0 })    // => 8
+// range(10, 0, 3).first_if(func(i, x) { return i == 1 })    // => 7
+// range(1, 4).first_if(func(x) { return x > 9 }, -1)    // => -1
+// range(1, 4).first_if(func(x) { return x > 9 })        // Error: invalid_value
+// ```
+//
+//kavun:member first_if pure (pred[, default]) -> int
+func intRangeFirstIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return intRangeFindIf(vm, id.String(), v, args, false)
+}
+
+// Answer the last element that passes the test; a miss raises unless a default is given; see
+// [`first_if`](#first_if).
+//
+//kavun:member last_if pure (pred[, default]) -> int
+func intRangeLastIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return intRangeFindIf(vm, id.String(), v, args, true)
 }
 
 // Join the rendered elements into text, with the optional separator between them.
@@ -632,7 +738,8 @@ func intRangeReverse(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 
 // Answer the elements in ascending order, as a range.
 //
-// Ascending order: the identity on an ascending range, `reverse()` on a descending one.
+// Ascending order: the identity on an ascending range, `reverse()` on a descending one. Stable, as every sort is —
+// trivially: a range never repeats an element. Descending is [`rsort`](#rsort).
 //
 // ```go
 // range(1, 4).sort()               // => range(1, 4)
@@ -649,6 +756,27 @@ func intRangeSort(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 		return v, nil
 	}
 	return intRangeReversed(name, o, n)
+}
+
+// Answer the elements in descending order, as a range.
+//
+// Descending order: the identity on a descending range, `reverse()` on an ascending one (and raises alike, for a
+// range that starts at an int64 bound).
+//
+// ```go
+// range(1, 4).rsort()              // => range(3, 0)
+// range(10, 0, 3).rsort()          // => range(10, 0, 3)
+// ```
+//
+//kavun:member rsort pure () -> range
+func intRangeRsort(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	// The receiver itself when it already descends.
+	o := (*IntRange)(v.Ptr)
+	n := o.Len()
+	if n == 0 || o.Start > o.Stop {
+		return v, nil
+	}
+	return intRangeReversed(id.String(), o, n)
 }
 
 // Answer the receiver, since an arithmetic progression never repeats an element.

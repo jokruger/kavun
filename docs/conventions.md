@@ -48,7 +48,10 @@ See [Extending types: operators](extending_types.md) for the full contract — t
 delegate model for `Equal` (`final` flag, no error return — `==`/`!=` are total operators), and the one hard
 cross-cutting rule shared by both (never wildcard-match `undefined`/`error`). Same weight as the Purity Contract
 above: enforced by code review, not by any automated check, and required of any new builtin or embedder
-(`SetValueType`) type that implements operators at all.
+(`SetValueType`) type that implements operators at all. An unmatched `undefined` operand reaches `undefined`'s own
+hook, which raises with one message for every pair ([design_principles.md](design_principles.md) P-21): a hook
+never answers `undefined` for it, and a member built on an operator (`sum`, `min`, `sort`) adds no rule of its own
+for it.
 
 ### Implementing members (`Methods` tables)
 
@@ -90,7 +93,7 @@ question — "what exactly does `bytes.keep("ab")` do?" — should be answerable
   template's count set (`signature.Parse(sig.Template())`, `Shape.Accepts`) disagree.
 - **One function per member, `_in_place` twins included.** `arrayKeep` and `arrayKeepInPlace` are separate
   functions with the member shape. When twins share a body, it is a lowercase helper taking what differs as a
-  parameter (`arrayTypeAppend(v, args, mutate)`, `decimalRoundFixed(v, id, args, mode)`), never the member name.
+  parameter (`arrayTypeConcat(v, name, push, args, mutate)`, `decimalRoundFixed(v, id, args, mode)`), never the member name.
 - **Concrete code per type.** Logically identical members on `array`, `string`, `runes` and `bytes` are written
   out per type, over the type's own element slice. Duplication is accepted; cross-type parity is pinned by
   tests (`TestSequenceMemberParity` in `kavun_test.go`), not by a shared engine.
@@ -353,6 +356,11 @@ A name is *verb first, qualifier after*: `push_first`, `index_last`, `trim_start
 `slice_view`, `copy_shallow`. No member name is prefix-qualified — a vocabulary where most qualifiers trail and
 one leads disagrees with itself.
 
+The qualifiers come in one order: the operation and its variant (`trim_start`, `index_last`, `rsort`), then the
+argument-role suffix (`_if` a test, `_by` a function whose result is compared or grouped on, `_with` a comparator),
+then `_in_place` — `trim_start_if_in_place`, `index_last_if`, `rsort_by_in_place`. The argument-role suffixes are
+stated in [design_principles.md](design_principles.md).
+
 The positional vocabulary is `first`/`last` for elements and `_start`/`_end` for the ends of a sequence — never
 `left`/`right`, which are visual words: an array has no left, it has a start. A *prefix* is at the start, so
 `has_prefix`/`remove_prefix` sort with `trim_start`/`pad_start`.
@@ -491,9 +499,9 @@ way a `b"..."` bytes literal is immune to reassigning `byte` — see
 A member name shared by two or more types means the same thing on each, so it has the **same signature template
 on every type** — the same count set and the same parameter names — and code holding a value of unknown type can
 call it without a type check: every conversion is `x.T([default])`, including the total ones (the default is then
-never used) and the same-type copies; every locator is `index([x[, default]])`. A type may **refuse** a reading it
-cannot give meaning to — `dict` has no blank set, so its `contains`/`keep`/`index`/… require an argument — but never
-silently accept a narrower or different one. A different meaning under a shared name is a naming defect, not a
+never used) and the same-type copies; every locator is `index(x[, default])`, every test locator
+`index_if(pred[, default])`. A type may **lack** a member it cannot give meaning to — `dict` has no `index` (a key's
+locator would be the key itself), only `index_if` — but never silently accept a narrower or different template. A different meaning under a shared name is a naming defect, not a
 licence for a second template. `TestMemberTemplateParity` walks every `Methods` table and pins the rule; its
 exception table (name, types, reason) is the record of every deliberate divergence.
 
@@ -558,11 +566,20 @@ expected 2 arguments, got 1 argument`, `(f) expected 2 or more arguments, got 0 
 A member that takes a function calls it in the **fewest form it accepts**, read from its pair, never from what
 kind of callable it is (`core.CallbackForm`):
 
-- an element callback (`map`, `flat_map`, `for_each`, and the predicate reading of `keep`, `remove`, `contains`,
-  `count`, `any`, `all`, `index`, …) gets the element when it accepts one argument, else `(index, element)` (a
-  dict: the key, else `(key, value)`);
+- an element callback gets the element when it accepts one argument, else `(index, element)` (a dict: the key,
+  else `(key, value)`) — the forms `for` takes. The element callbacks are `map`, `flat_map`, `for_each`; the test of
+  every `_if` member (`keep_if`, `remove_if`, `contains_if`, `contains_only_if`, `count_if`, `index_if`,
+  `index_last_if`, `first_if`, `last_if`, `separate_if`, `replace_if`, `trim_if` / `trim_start_if` /
+  `trim_end_if`, `split_if`, `split_once_if`); the quantifiers `any`, `all`, `none`; `take_while`, `drop_while`;
+  and the function of every `_by` member (`sort_by`, `rsort_by`, `min_by`, `max_by`, `unique_by`, `dedup_by`,
+  `group_by`, `count_by`);
 - a `reduce` callback gets `(acc, element)` when it accepts two, else `(acc, index, element)`;
+- a `sort_with` comparator gets two elements `(a, b)`, and must accept two arguments; it answers `true` when `a`
+  goes first, and any other result than a `bool` raises;
 - a `fin.root` / `fin.brackets` callback gets `x`, and must accept one argument.
+
+No member defines a form of its own, and the result never depends on the form the callback took
+(`first_if((i, x) => …)` answers the element).
 
 Anything else raises `invalid_argument_type` (`expects type f/1 or f/2, got <compiled-function:anonymous@q.kvn:3:12/0>`). So
 `func(x, ...rest)` and `func(...args)` get the element, and `min`, `int`, `"abc".contains`, `"abc".has_prefix` are
@@ -576,8 +593,8 @@ Two argument devices exist, and a member may use **one or the other, never both*
 
 - **The optional trailing `[default]`** — for members that can *miss*: `first(d)`, `min(d)`, `index(x, d)`, and
   every conversion `x.T(d)`. Absence answers the default instead of `undefined`/raising.
-- **The variadic set** — for members whose arguments are peers: `append(...items)`, `contains(a, b, ...)`,
-  `trim(...set)`, `split(...seps)`.
+- **The variadic set** — for members whose arguments are peers: `push(...items)`, `concat(...xs)`,
+  `contains(x, ...more)`, `trim(...set)`, `split(...seps)`.
 
 The two cannot share a member because no type test separates a second needle from a fallback: in `x.m(a, b)`,
 `b` is a set member under one device and a default under the other. The mechanical test is *can this member
@@ -587,8 +604,15 @@ An **optional argument with a default value** (`join([sep])` — no separator me
 `format([spec])`) is fine. A **behavior-switching scalar option** is not: an extra scalar that changes the
 operation's meaning collides with the variadic reading (`split(",", 1)` would silently read the `1` as a second
 separator) and hides a second operation under one name — give the second operation its own name instead
-(`partition` is the split-once spelling; `split` itself takes no limit).
+(`split_once` is the split-once spelling; `split` itself takes no limit).
 
-Meaning is selected by the **argument's type**, never by a name suffix or a flag: no argument means the blank
-set, a function is a predicate, an argument of the receiver's own kind is a contiguous run, anything else is
-one element. A member that does not declare a reading raises, naming the ones it has.
+A name has **one argument role**, never selected by the argument's type or by a flag: a value form takes values
+(one argument is one thing; several are a set; a collection is spread by the caller, never unpacked by the
+member), and a function argument has its own name — `_if` a test, `_by` a function whose result is compared or
+grouped on, `_with` a comparator — unless the function is the operation's own subject (`map`, `reduce`, `any`,
+`take_while`). The verb fixes whether an argument is an element or a sequence: on an `array`, `concat`,
+`concat_first` and the prefix/suffix family take arrays, every other member takes elements, an array included.
+A **contextual default** exists only where a reader states the call's meaning without the docs: `trim()` /
+`trim_start()` / `trim_end()`, `split()` and the pad fill (text: whitespace ∪ NUL, the space; array: `undefined`).
+Every other member of the match family requires its argument. The reasons are in
+[design_principles.md](design_principles.md).

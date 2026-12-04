@@ -136,8 +136,8 @@ m                       // => bytes([122, 98, 120]) — untouched
 
 | operator | meaning |
 | --- | --- |
-| `+` | concatenation; the **receiver** (left operand) decides the result type |
-| `-` | removes **every** occurrence of the right operand (leftmost, non-overlapping); acceptance equals `+`'s |
+| `+` | exactly `concat(x)`: concatenation; the **receiver** (left operand) decides the result type |
+| `-` | **not defined** — raises `invalid_binary_operator` whatever the operand (an `undefined` operand raises with its own guidance); removal is [`remove`](#remove) |
 | `*` | `repeat(n)`: the right operand is a **count**, not content — the count is read exactly as `repeat` reads it (an `int`, a `byte`, a whole `float`/`decimal`, int text; a fractional or negative count raises `invalid_value`), any other operand type, or text that does not read as an int, raises `invalid_binary_operator`. No reflected direction — `n * b` raises |
 | `==` `!=` `<` `<=` `>` `>=` | content-based, octet by octet — compares across `string`/`runes`/`bytes` by text content |
 | `in` | membership: `x in b` uses `contains`' value readings (element or run); raises on an unacceptable operand — never a silent `false` |
@@ -159,10 +159,10 @@ Operand acceptance — every accepted operand is text content, encoded into octe
 | `string` / `runes` | its UTF-8 octets |
 | `rune` | its 1–4 UTF-8 octets |
 | `byte` | that octet |
-| `int` | **raises** — arithmetic keeps the numeric reading of `+`/`-`; the member forms (`push`, `append`) take an in-range int |
+| `int` | **raises** — arithmetic keeps the numeric reading of `+`, and `concat` refuses it too; the element member `push` takes an in-range int |
 | `bool` / `float` / `decimal` | raises — ambiguous as text |
 | `int` / `byte` / whole `float` or `decimal` / int text (`*` only) | a repeat **count**, read as `b.repeat(n)` reads it, with its results and its `invalid_value` for a bad count (text that does not read as an int raises `invalid_binary_operator`); there is no reflected `n * b` |
-| `array` / `range` / `dict` / callables | raises — the text types accept only text content. `bytes("ab") + [1, 2]` → `[bytes([97, 98]), 1, 2]` is not an exception to that: `bytes` declines and the array answers `+` by prepending it (see [array](array.md)) |
+| `array` / `range` / `dict` / callables | raises — the text types accept only text content |
 
 ```go
 bytes("ab") + "cd"          // => bytes([97, 98, 99, 100]) — bytes receiver → bytes
@@ -170,16 +170,14 @@ bytes("ab") + u"cd"         // => bytes([97, 98, 99, 100])
 bytes("ab") + 'é'           // => bytes([97, 98, 195, 169]) — a rune contributes its UTF-8 octets
 bytes("ab") + b'\xff'       // => bytes([97, 98, 255]) — any octet — no ASCII limit on this side
 bytes("ab") + 98            // Error: invalid_binary_operator: bytes + int
-bytes("ab") + [1]           // => [bytes([97, 98]), 1] — bytes declines; the array prepends it
-bytes("ab") - [1]           // Error: invalid_binary_operator: bytes - array
+bytes("ab").push(98)        // => bytes([97, 98, 98]) — one octet by value is the element member
+bytes("ab") + [1]           // Error: invalid_binary_operator: bytes + array
 "ab" + bytes("cd")          // => "abcd" — string receiver → decodes the bytes
 "ab" + bytes([255])         // => "ab\xff" — the octet is carried through as its escape
 b'a' + bytes("bc")          // => bytes([97, 98, 99]) — a scalar on the left takes the sequence's type
 
-bytes("abcabc") - "bc"      // => bytes([97, 97]) — every occurrence
-bytes("banana") - b'a'      // => bytes([98, 110, 110])
-bytes("héllo") - 'é'        // => bytes([104, 108, 108, 111]) — removes the 2-octet run
-bytes("abc") - 98           // Error: invalid_binary_operator: bytes - int
+bytes("abcabc") - "bc"      // Error: invalid_binary_operator: bytes - string: - is not defined on a collection — use remove
+bytes("abcabc").remove("bc")    // => bytes([97, 97]) — every occurrence
 
 bytes("ab") * 3             // => bytes([97, 98, 97, 98, 97, 98]) — the count form of repeat
 b"ab" * 2                   // => bytes([97, 98, 97, 98]) — a literal answers a new, mutable value
@@ -199,8 +197,8 @@ b'a' in bytes("ab")         // => true — element
 300 in bytes("abc")         // Error: invalid_value — not an octet — never a silent false
 ```
 
-A callable on the right of `in` raises: an operator operand is always a value — the predicate reading is
-spelled `contains(f)` / `any(f)`.
+A callable on the right of `in` raises: an operator operand is always a value — a test is spelled
+`contains_if(f)` / `any(f)`.
 
 ## Argument dispatch — the argument's type selects the reading
 
@@ -208,14 +206,15 @@ Every member that matches or adds content reads its arguments from one menu:
 
 | argument | reading |
 | --- | --- |
-| absent | the **blank set** (below) |
-| function | predicate — it gets the element, or `(index, element)` when it does not accept one argument ([callbacks](#callbacks)) |
+| absent | `trim` and `split` only: ASCII whitespace ∪ NUL, the [contextual default](#contextual-defaults); every other member requires its argument |
+| function | raises on the value forms (`contains`, `count`, `index`, `keep`, `remove`, `separate`, the `trim` set, `replace`'s `old`, `split`, `split_once`, …), naming the test form (`contains_if`, `count_if`, `index_if`, `keep_if`, `remove_if`, `separate_if`, `trim_if`, `replace_if`, `split_if`, `split_once_if`, …) that takes it — a test gets the octet, or `(index, octet)` when it does not accept one argument ([callbacks](#callbacks)) |
 | `string` / `runes` / `bytes` | a **run** — a contiguous octet subsequence (text contributes its UTF-8 octets) |
 | `rune` / `byte` / `int` | one **element** where it fits: a byte always; an int in `0`–`255` (members only — operators refuse int); a rune only if its encoding is one octet (ASCII) |
 | several arguments (match side) | a **set** — "∈ the set"; homogeneous: all elements or all runs, mixing raises |
-| several arguments (add side: `append`/`prepend`) | operands in order — mixing freely is the point |
+| `array` (match side) | raises — one argument is one thing, and a member never unpacks a collection: a set held in an array is spread at the call (`s.contains(xs...)`) |
+| several arguments (add side: `concat`/`concat_first`) | operands in order, each what `+` takes (never an `int`; one octet by value is `push`) — mixing freely is the point |
 
-A multi-octet rune is still fine wherever a **run** is accepted (`append`, `contains`, `replace`, ...) — it
+A multi-octet rune is still fine wherever a **run** is accepted (`concat`, `contains`, `replace`, ...) — it
 reads as its 1–4 octets; only the strictly one-element slots (`push`, `insert` items, pad fills, `map`
 results) refuse it.
 
@@ -240,30 +239,24 @@ See [string: Undecodable octets](string.md#undecodable-octets) for the model, an
 is **not** total: `json.encode` on text holding escapes raises, while `json.encode(b)` on the bytes
 themselves is always fine (base64).
 
-## The blank set
+## Contextual defaults
 
-The text types share one notion of insignificant content — **NUL ∪ whitespace** — projected into each
-type's element domain. For `bytes` that is NUL plus **ASCII whitespace**: the fixed octet set
+The text types share one default set — **whitespace ∪ NUL** — projected into each type's element domain. For
+`bytes` that is NUL plus **ASCII whitespace**: the fixed octet set
 `{0x00, ' ', '\t', '\n', '\r', '\v', '\f'}` — all the whitespace a single octet can express. Deciding
 anything wider would require decoding, which octets never get: an NBSP's octets (`0xC2 0xA0`) are
-**content** here, not blank. The default pad fill is the canonical member of the set, the space octet.
+**content** here, not in the set. The default pad fill is the space octet.
 
-The no-argument form of a member reads through this set:
-
-- `trim()` / `trim_start()` / `trim_end()` strip blank octets; `split()` separates on runs of them.
-- The queries — `contains()`, `any()`, `count()`, `index()`, `index_last()`, `all()` — ask about
-**significant** (non-blank) octets.
-- `keep()` keeps the significant octets; `remove()` removes the blank ones — two actions, same answer.
+`trim()` / `trim_start()` / `trim_end()` strip the octets of the set; `split()` separates on runs of them. Every other
+match member requires its argument; a whitespace test is spelled with [`byte.is_space`](byte.md#is_space),
+which agrees with the set except on NUL.
 
 ```go
 bytes("  hi \t ").trim()            // => bytes([104, 105])
-bytes([0, 104, 0]).trim()           // => bytes([104]) — NUL is blank
+bytes([0, 104, 0]).trim()           // => bytes([104]) — NUL is in the set
 bytes("\u00a0x\u00a0").trim()       // => bytes([194, 160, 120, 194, 160]) — NBSP octets are content
 bytes("  a b \t c ").split()        // => [bytes([97]), bytes([98]), bytes([99])]
-bytes("  ").contains()              // => false — no significant octet
-bytes(" a b ").count()              // => 2
-bytes("  ab").index()               // => 2 — first significant octet
-bytes(" a b ").remove()             // => bytes([97, 98])
+bytes(" a b ").remove_if(func(b) { return b.is_space() })   // => bytes([97, 98])
 bytes("42").pad_start(5)            // => bytes([32, 32, 32, 52, 50]) — default fill = the space octet
 ```
 
@@ -281,11 +274,12 @@ t.trim_in_place()               // => bytes([104, 105]) — returns the receiver
 
 fz := bytes("abc").freeze()
 fz.push_in_place(b'x')          // Error: not_mutable: (push_in_place) type immutable-bytes is immutable
-fz.append(b'd')                 // => bytes([97, 98, 99, 100]) — the copying form works on a frozen receiver
+fz.concat(b'd')                 // => bytes([97, 98, 99, 100]) — the copying form works on a frozen receiver
 ```
 
 The unsuffixed name is always the safe, copying form. `slice` has no twin (`slice_view` names the saving);
-`repeat` has none (its result is n × the receiver); `map`/`split`/`partition`/`chunk` have none.
+`repeat` has none (its result is n × the receiver); `map`, the `split` family, `separate`, `take_while` /
+`drop_while` and `chunk` have none (in place, `drop_while` is `trim_start_if_in_place`).
 
 ## Exclusions
 
@@ -304,9 +298,9 @@ until decoded; `string` is the gateway: `.string().int()`.
 
 ## Callbacks
 
-A member that takes a function — the predicate reading of the match members, `map`, `flat_map`, `for_each`, `reduce`
-— calls it in the **fewest form it accepts**, read from the callable's arity and whether it is variadic, never from
-what kind of callable it is:
+A member that takes a function — the test forms of the match members (`keep_if`, `any`, …), `map`, `flat_map`,
+`for_each`, `reduce` — calls it in the **fewest form it accepts**, read from the callable's arity and whether it
+is variadic, never from what kind of callable it is:
 
 - a per-element callback gets the element when it accepts one argument, else `(index, element)`; anything else
 raises;
@@ -318,9 +312,9 @@ other (`min` and `"abc".contains` accept one argument). A lambda is the one way 
 choose the form, reorder, fix or drop arguments:
 
 ```go
-bytes("abc").count(func(i, c) { return i > 0 })            // => 2 — accepts two, not one
-bytes("abc").index(func(c, ...rest) { return c == 'b' })  // => 1 — accepts one: the element
-bytes("abcd").keep("bd".contains)                         // => bytes([98, 100])
+bytes("abc").count_if(func(i, c) { return i > 0 })            // => 2 — accepts two, not one
+bytes("abc").index_if(func(c, ...rest) { return c == 'b' })  // => 1 — accepts one: the element
+bytes("abcd").keep_if("bd".contains)                         // => bytes([98, 100])
 ```
 
 ## Destructuring
@@ -342,22 +336,30 @@ body                            // => bytes([100, 97, 116, 97])
 
 ## Members
 
-- [`all(...x) -> bool`](#all)
-- [`any(...x) -> bool`](#any)
-- [`append(...xs) -> bytes`](#append)
-- [`append_in_place(...xs) -> bytes`](#append_in_place)
+- [`all(pred) -> bool`](#all)
+- [`any(pred) -> bool`](#any)
 - [`array([default]) -> array`](#array)
 - [`bytes([default]) -> bytes`](#bytes)
 - [`chunk(n) -> array`](#chunk)
 - [`chunk_view(n) -> array`](#chunk_view)
-- [`contains(...x) -> bool`](#contains)
+- [`concat(...xs) -> bytes`](#concat)
+- [`concat_first(...xs) -> bytes`](#concat_first)
+- [`concat_first_in_place(...xs) -> bytes`](#concat_first_in_place)
+- [`concat_in_place(...xs) -> bytes`](#concat_in_place)
+- [`contains(x, ...more) -> bool`](#contains)
+- [`contains_if(pred) -> bool`](#contains_if)
+- [`contains_only(x, ...more) -> bool`](#contains_only)
+- [`contains_only_if(pred) -> bool`](#contains_only_if)
 - [`copy() -> bytes`](#copy)
-- [`count(...x) -> int`](#count)
+- [`count(x, ...more) -> int`](#count)
+- [`count_if(pred) -> int`](#count_if)
 - [`cut(...widths) -> array`](#cut)
 - [`cut_exact(...widths) -> array`](#cut_exact)
 - [`dedup() -> bytes`](#dedup)
 - [`dedup_in_place() -> bytes`](#dedup_in_place)
+- [`drop_while(pred) -> bytes`](#drop_while)
 - [`first([default]) -> byte`](#first)
+- [`first_if(pred[, default]) -> byte`](#first_if)
 - [`flat_map(fn) -> bytes`](#flat_map)
 - [`for_each(fn) -> bytes`](#for_each)
 - [`format([spec]) -> string`](#format)
@@ -365,46 +367,57 @@ body                            // => bytes([100, 97, 116, 97])
 - [`get(key[, default]) -> value`](#get)
 - [`has_prefix(x, ...more) -> bool`](#has_prefix)
 - [`has_suffix(x, ...more) -> bool`](#has_suffix)
-- [`index([x[, default]]) -> int`](#index)
-- [`index_last([x[, default]]) -> int`](#index_last)
+- [`index(x[, default]) -> int`](#index)
+- [`index_if(pred[, default]) -> int`](#index_if)
+- [`index_last(x[, default]) -> int`](#index_last)
+- [`index_last_if(pred[, default]) -> int`](#index_last_if)
 - [`insert(i, ...items) -> bytes`](#insert)
 - [`insert_in_place(i, ...items) -> bytes`](#insert_in_place)
 - [`is_ascii() -> bool`](#is_ascii)
 - [`is_empty() -> bool`](#is_empty)
 - [`is_true() -> bool`](#is_true)
 - [`is_utf8() -> bool`](#is_utf8)
-- [`keep(...x) -> bytes`](#keep)
-- [`keep_in_place(...x) -> bytes`](#keep_in_place)
+- [`keep(x, ...more) -> bytes`](#keep)
+- [`keep_if(pred) -> bytes`](#keep_if)
+- [`keep_if_in_place(pred) -> bytes`](#keep_if_in_place)
+- [`keep_in_place(x, ...more) -> bytes`](#keep_in_place)
 - [`last([default]) -> byte`](#last)
+- [`last_if(pred[, default]) -> byte`](#last_if)
 - [`len() -> int`](#len)
 - [`map(fn) -> bytes`](#map)
 - [`max([default]) -> byte`](#max)
 - [`min([default]) -> byte`](#min)
+- [`none(pred) -> bool`](#none)
 - [`pad_end(n[, fill]) -> bytes`](#pad_end)
 - [`pad_end_in_place(n[, fill]) -> bytes`](#pad_end_in_place)
 - [`pad_start(n[, fill]) -> bytes`](#pad_start)
 - [`pad_start_in_place(n[, fill]) -> bytes`](#pad_start_in_place)
-- [`partition(...seps) -> array`](#partition)
 - [`pick(keys[, default]) -> bytes`](#pick)
-- [`prepend(...xs) -> bytes`](#prepend)
-- [`prepend_in_place(...xs) -> bytes`](#prepend_in_place)
 - [`push(...items) -> bytes`](#push)
 - [`push_first(...items) -> bytes`](#push_first)
 - [`push_first_in_place(...items) -> bytes`](#push_first_in_place)
 - [`push_in_place(...items) -> bytes`](#push_in_place)
 - [`reduce(init, fn) -> value`](#reduce)
-- [`remove(...x) -> bytes`](#remove)
-- [`remove_in_place(...x) -> bytes`](#remove_in_place)
+- [`remove(x, ...more) -> bytes`](#remove)
+- [`remove_if(pred) -> bytes`](#remove_if)
+- [`remove_if_in_place(pred) -> bytes`](#remove_if_in_place)
+- [`remove_in_place(x, ...more) -> bytes`](#remove_in_place)
 - [`remove_prefix(x, ...more) -> bytes`](#remove_prefix)
 - [`remove_prefix_in_place(x, ...more) -> bytes`](#remove_prefix_in_place)
 - [`remove_suffix(x, ...more) -> bytes`](#remove_suffix)
 - [`remove_suffix_in_place(x, ...more) -> bytes`](#remove_suffix_in_place)
 - [`repeat(n) -> bytes`](#repeat)
 - [`replace(old, new) -> bytes`](#replace)
+- [`replace_if(pred, new) -> bytes`](#replace_if)
+- [`replace_if_in_place(pred, new) -> bytes`](#replace_if_in_place)
 - [`replace_in_place(old, new) -> bytes`](#replace_in_place)
 - [`reverse() -> bytes`](#reverse)
 - [`reverse_in_place() -> bytes`](#reverse_in_place)
+- [`rsort() -> bytes`](#rsort)
+- [`rsort_in_place() -> bytes`](#rsort_in_place)
 - [`runes([default]) -> runes`](#runes)
+- [`separate(x, ...more) -> array`](#separate)
+- [`separate_if(pred) -> array`](#separate_if)
 - [`slice([start[, end]]) -> bytes`](#slice)
 - [`slice_view([start[, end]]) -> bytes`](#slice_view)
 - [`sort() -> bytes`](#sort)
@@ -412,58 +425,48 @@ body                            // => bytes([100, 97, 116, 97])
 - [`splice([start[, delete_count]]) -> bytes` / `splice(start, delete_count, ...items) -> bytes`](#splice)
 - [`splice_in_place([start[, delete_count]]) -> bytes` / `splice_in_place(start, delete_count, ...items) -> bytes`](#splice_in_place)
 - [`split(...seps) -> array`](#split)
+- [`split_if(pred) -> array`](#split_if)
 - [`split_lines() -> array`](#split_lines)
+- [`split_once(sep, ...more) -> array`](#split_once)
+- [`split_once_if(pred) -> array`](#split_once_if)
 - [`string([default]) -> string`](#string)
+- [`take_while(pred) -> bytes`](#take_while)
 - [`trim(...set) -> bytes`](#trim)
 - [`trim_end(...set) -> bytes`](#trim_end)
+- [`trim_end_if(pred) -> bytes`](#trim_end_if)
+- [`trim_end_if_in_place(pred) -> bytes`](#trim_end_if_in_place)
 - [`trim_end_in_place(...set) -> bytes`](#trim_end_in_place)
+- [`trim_if(pred) -> bytes`](#trim_if)
+- [`trim_if_in_place(pred) -> bytes`](#trim_if_in_place)
 - [`trim_in_place(...set) -> bytes`](#trim_in_place)
 - [`trim_start(...set) -> bytes`](#trim_start)
+- [`trim_start_if(pred) -> bytes`](#trim_start_if)
+- [`trim_start_if_in_place(pred) -> bytes`](#trim_start_if_in_place)
 - [`trim_start_in_place(...set) -> bytes`](#trim_start_in_place)
 - [`unique() -> bytes`](#unique)
 - [`unique_in_place() -> bytes`](#unique_in_place)
 - [`uuid([default]) -> uuid`](#uuid)
 
 <a id="all"></a>
-### `all(...x) -> bool`
+### `all(pred) -> bool`
 
-Report whether every element matches a value, a set or a predicate; with no argument, whether every element is significant; see [`any`](#any).
-
-A function argument gets the element, or `(index, element)` when it does not accept one argument
-([callbacks](#callbacks)).
+Report whether every octet passes the test; `true` on empty bytes; see [`any`](#any).
 
 <a id="any"></a>
-### `any(...x) -> bool`
+### `any(pred) -> bool`
 
-Report whether some element matches a value, a set or a predicate; with no argument, whether any element is significant.
+Report whether some octet passes the test; `false` on empty bytes.
 
-A function argument gets the element, or `(index, element)` when it does not accept one argument
-([callbacks](#callbacks)).
-
-`any`/`all` take a value, a function, or nothing; a run argument raises.
+The test gets the octet, or `(index, octet)` when it does not accept one argument ([callbacks](#callbacks)).
+`any`, [`all`](#all) and [`none`](#none) take exactly one test; the value questions are
+[`contains`](#contains) and [`contains_only`](#contains_only).
 
 ```go
 bytes("abc").any(func(x) { return x == b'c' })       // => true
 bytes("abc").all(func(x) { return x >= b'a' })       // => true
+bytes("abc").none(func(x) { return x == b'z' })      // => true
+bytes("abc").any(b'c')                               // Error: invalid_argument_type — the value form is contains
 ```
-
-<a id="append"></a>
-### `append(...xs) -> bytes`
-
-Add the arguments at the back as whole operands, each text operand contributing its UTF-8 octets.
-
-`append`/`prepend` take whole operands in order — `x.append(a, b)` ≡ `x + a + b` — mixing runs and elements
-freely; each text operand contributes its UTF-8 octets.
-
-```go
-bytes("ab").append("cd", 'é', b'\xff', u"z")  // => bytes([97, 98, 99, 100, 195, 169, 255, 122])
-bytes("cd").prepend("ab", b'x')     // => bytes([97, 98, 120, 99, 100])
-```
-
-<a id="append_in_place"></a>
-### `append_in_place(...xs) -> bytes`
-
-In-place twin of `append`.
 
 <a id="array"></a>
 ### `array([default]) -> array`
@@ -508,21 +511,86 @@ bytes("abcde").chunk(2)         // => [bytes([97, 98]), bytes([99, 100]), bytes(
 
 Split into `bytes` of up to `n` octets sharing the receiver's storage, each marked as a view; see [`chunk`](#chunk).
 
+<a id="concat"></a>
+### `concat(...xs) -> bytes`
+
+Join the arguments at the back, in argument order, each text operand contributing its UTF-8 octets: each is what `+` takes — text (a `string`, `runes`, `bytes`) or a symbol (a `rune`, a `byte`).
+
+`x.concat(a)` ≡ `x + a`, and `x.concat(a, b)` ≡ `x + a + b`: whatever `+` refuses, `concat` refuses — `bytes + 98`
+raises, so `b.concat(98)` does too; one octet by value is [`push`](#push) (`b.push(98)`). An `array` is never
+unpacked (spread it at the call). No arguments is a no-op.
+
+```go
+bytes("ab").concat("cd", 'é', b'\xff', u"z")  // => bytes([97, 98, 99, 100, 195, 169, 255, 122])
+bytes("cd").concat_first("ab", b'x')           // => bytes([97, 98, 120, 99, 100])
+bytes("ab").concat(98)                         // Error: invalid_argument_type — an int is no text: push(98)
+bytes("ab").push(98)                           // => bytes([97, 98, 98])
+```
+
+<a id="concat_first"></a>
+### `concat_first(...xs) -> bytes`
+
+Join the arguments at the front, in argument order; see [`concat`](#concat).
+
+<a id="concat_first_in_place"></a>
+### `concat_first_in_place(...xs) -> bytes`
+
+In-place twin of `concat_first`.
+
+<a id="concat_in_place"></a>
+### `concat_in_place(...xs) -> bytes`
+
+In-place twin of `concat`.
+
 <a id="contains"></a>
-### `contains(...x) -> bool`
+### `contains(x, ...more) -> bool`
 
-Report whether an element, a run, a member of a set or a predicate match occurs; with no argument, whether any element is significant.
+Report whether an element, a run or a member of a set occurs.
 
-A function argument gets the element, or `(index, element)` when it does not accept one argument
-([callbacks](#callbacks)).
-
-`contains` takes the full menu: element, run, homogeneous variadic set, predicate, or absent.
-`contains(fn)` ≡ `any(fn)` and `contains()` ≡ `any()`.
+`contains` takes element, run or homogeneous variadic set; the argument is required. A member never unpacks a
+collection: an `array` argument raises, and a set held in an array is spread at the call. A function is a test,
+not a value: it raises, and [`contains_if`](#contains_if) ≡ [`any`](#any) takes it.
 
 ```go
 bytes("héllo").contains("éll")      // => true — its UTF-8 octet run
 bytes("abc").contains(b'x', b'b')   // => true — set
-bytes("abc").contains(func(x) { return x > b'b' })   // => true
+bytes("abc").contains([b'x', b'b']...)   // => true — the caller spreads
+bytes("abc").contains([b'x', b'b'])      // Error: invalid_argument_type — spread it: s.contains(xs...)
+bytes("ab").contains()              // Error: wrong_num_arguments
+bytes("").contains(func(x) { return x > b'b' })   // Error: invalid_argument_type — the test form is contains_if
+```
+
+<a id="contains_if"></a>
+### `contains_if(pred) -> bool`
+
+Report whether some octet passes the test; the same operation as [`any`](#any).
+
+```go
+bytes("abc").contains_if(func(x) { return x > b'b' })   // => true
+```
+
+<a id="contains_only"></a>
+### `contains_only(x, ...more) -> bool`
+
+Report whether every octet is one of the arguments; `true` on empty bytes.
+
+Every argument is exactly one octet — a `byte`, an `int` in `[0, 255]`, an ASCII `rune`, or a text of one
+octet; there is no run reading (a text or a `rune` of several octets raises). A function raises: [`contains_only_if`](#contains_only_if) ≡ [`all`](#all) takes it.
+
+```go
+bytes("abba").contains_only(b'a', b'b')   // => true
+bytes("abc").contains_only('a', "b")      // => false
+bytes("").contains_only(b'a')             // => true
+bytes("ab").contains_only("ab")           // Error: invalid_argument_type — one octet per argument
+```
+
+<a id="contains_only_if"></a>
+### `contains_only_if(pred) -> bool`
+
+Report whether every octet passes the test; the same operation as [`all`](#all).
+
+```go
+bytes("abc").contains_only_if(func(x) { return x >= b'a' })   // => true
 ```
 
 <a id="copy"></a>
@@ -531,15 +599,28 @@ bytes("abc").contains(func(x) { return x > b'b' })   // => true
 Answer an independent, mutable copy.
 
 <a id="count"></a>
-### `count(...x) -> int`
+### `count(x, ...more) -> int`
 
-Count the matches of an element, a run (non-overlapping occurrences), a set or a predicate; with no argument, the significant elements.
+Count the matches of an element, a run (non-overlapping occurrences) or a set.
 
-A function argument gets the element, or `(index, element)` when it does not accept one argument
-([callbacks](#callbacks)).
+The argument is required — the length is [`len`](#len). A function raises: the test form is
+[`count_if`](#count_if).
 
 ```go
 bytes("banana").count(b'a')         // => 3
+bytes(" a b ").count_if(func(b) { return !b.is_space() })   // => 2 — the test form
+bytes("ab").count()                 // Error: wrong_num_arguments
+```
+
+<a id="count_if"></a>
+### `count_if(pred) -> int`
+
+Count the octets that pass the test.
+
+The test gets the octet, or `(index, octet)` when it does not accept one argument ([callbacks](#callbacks)).
+
+```go
+bytes("banana").count_if(func(x) { return x != b'a' })   // => 3
 ```
 
 <a id="cut"></a>
@@ -599,10 +680,31 @@ bytes("aabbaa").dedup()         // => bytes([97, 98, 97])
 
 In-place twin of `dedup`.
 
+<a id="drop_while"></a>
+### `drop_while(pred) -> bytes`
+
+Answer the octets after the leading run that passes the test; the same operation as [`trim_start_if`](#trim_start_if); see [`take_while`](#take_while).
+
 <a id="first"></a>
 ### `first([default]) -> byte`
 
 Answer the first element; an empty `bytes` raises unless a default is given.
+
+<a id="first_if"></a>
+### `first_if(pred[, default]) -> byte`
+
+Answer the first octet that passes the test; a miss raises unless a default is given.
+
+The test gets the octet, or `(index, octet)` when it does not accept one argument ([callbacks](#callbacks)); the
+answer is the octet either way. A miss — nothing passes, or the receiver is empty — raises `invalid_value`, as
+[`first`](#first) does on empty bytes, unless the trailing `default` is given.
+
+```go
+bytes("ab1c2").first_if(func(b) { return b >= b'0' && b <= b'9' })   // => byte(49)
+bytes("ab1c2").last_if(func(b) { return b >= b'0' && b <= b'9' })    // => byte(50)
+bytes("ab").first_if(func(b) { return b == b'z' }, b'?')             // => byte(63)
+bytes("").first_if(func(b) { return true })                          // Error: invalid_value
+```
 
 <a id="flat_map"></a>
 ### `flat_map(fn) -> bytes`
@@ -675,15 +777,13 @@ bytes("foobar").has_suffix("foo", "bar")    // => true — set
 Report whether the `bytes` value ends with the element or run, or with any of a set of them; see [`has_prefix`](#has_prefix).
 
 <a id="index"></a>
-### `index([x[, default]]) -> int`
+### `index(x[, default]) -> int`
 
-Answer the first position of a match of an element, a run or a predicate, or `undefined` (the `default` when given) on a miss.
+Answer the first position of a match of an element or a run, or `undefined` (the `default` when given) on a miss.
 
-A function argument gets the element, or `(index, element)` when it does not accept one argument
-([callbacks](#callbacks)).
-
-The only two locators; answers are **octet positions**, directly usable with `[i]`, `[i:j]`, `slice()`. A miss
-answers `undefined` — never `-1` — or the optional trailing default.
+Answers are **octet positions**, directly usable with `[i]`, `[i:j]`, `slice()`. A miss answers `undefined` —
+never `-1` — or the optional trailing default. A function raises: the test forms are [`index_if`](#index_if)
+and [`index_last_if`](#index_last_if).
 
 ```go
 bytes("héllo").index(b'l')          // => 3 — h=0, é=1..2, l=3
@@ -691,12 +791,31 @@ bytes("héllo").index("llo")         // => 3
 bytes("héllo").index_last(b'l')     // => 4
 bytes("abc").index(b'z')            // => undefined
 bytes("abc").index(b'z', -1)        // => -1 — only if you ask for it
+bytes("abc").index()                // Error: wrong_num_arguments
+```
+
+<a id="index_if"></a>
+### `index_if(pred[, default]) -> int`
+
+Answer the first position of an octet that passes the test, or `undefined` (the `default` when given) on a miss.
+
+The test gets the octet, or `(index, octet)` when it does not accept one argument ([callbacks](#callbacks)).
+
+```go
+bytes("abca").index_if(func(x) { return x == b'a' })        // => 0
+bytes("abca").index_last_if(func(x) { return x == b'a' })   // => 3
+bytes("abc").index_if(func(x) { return x == b'z' }, -1)     // => -1
 ```
 
 <a id="index_last"></a>
-### `index_last([x[, default]]) -> int`
+### `index_last(x[, default]) -> int`
 
 Answer the last position of a match, or `undefined` (the `default` when given) on a miss; see [`index`](#index).
+
+<a id="index_last_if"></a>
+### `index_last_if(pred[, default]) -> int`
+
+Answer the last position of an octet that passes the test, or `undefined` (the `default` when given) on a miss; see [`index_if`](#index_if).
 
 <a id="insert"></a>
 ### `insert(i, ...items) -> bytes`
@@ -748,15 +867,28 @@ bytes([0xC3]).is_utf8()         // => false — a truncated sequence
 ```
 
 <a id="keep"></a>
-### `keep(...x) -> bytes`
+### `keep(x, ...more) -> bytes`
 
-Keep only the matches of an element, a run, a set or a predicate; with no argument, the significant elements; see [`remove`](#remove).
+Keep only the matches of an element, a run or a set; see [`remove`](#remove).
 
-A function argument gets the element, or `(index, element)` when it does not accept one argument
-([callbacks](#callbacks)).
+A function raises: the test form is [`keep_if`](#keep_if).
+
+<a id="keep_if"></a>
+### `keep_if(pred) -> bytes`
+
+Keep only the octets that pass the test; see [`remove_if`](#remove_if).
+
+```go
+bytes("a1b2").keep_if(func(x) { return x >= b'0' && x <= b'9' })   // => bytes([49, 50])
+```
+
+<a id="keep_if_in_place"></a>
+### `keep_if_in_place(pred) -> bytes`
+
+In-place twin of `keep_if`.
 
 <a id="keep_in_place"></a>
-### `keep_in_place(...x) -> bytes`
+### `keep_in_place(x, ...more) -> bytes`
 
 In-place twin of `keep`.
 
@@ -764,6 +896,11 @@ In-place twin of `keep`.
 ### `last([default]) -> byte`
 
 Answer the last element; an empty `bytes` raises unless a default is given.
+
+<a id="last_if"></a>
+### `last_if(pred[, default]) -> byte`
+
+Answer the last octet that passes the test; a miss raises unless a default is given; see [`first_if`](#first_if).
 
 <a id="len"></a>
 ### `len() -> int`
@@ -802,6 +939,11 @@ Answer the largest element; an empty `bytes` raises unless a default is given.
 
 Answer the smallest element; an empty `bytes` raises unless a default is given.
 
+<a id="none"></a>
+### `none(pred) -> bool`
+
+Report whether no octet passes the test; `true` on empty bytes; see [`any`](#any).
+
 <a id="pad_end"></a>
 ### `pad_end(n[, fill]) -> bytes`
 
@@ -833,18 +975,6 @@ bytes("x").pad_start(3, "ab")       // Error: invalid_argument_type — fill is 
 
 In-place twin of `pad_start`.
 
-<a id="partition"></a>
-### `partition(...seps) -> array`
-
-Split at the first separator hit into exactly three pieces, `[before, sep, after]`.
-
-A miss answers `[b, bytes(), bytes()]`. With no argument the separator is the whole first maximal run of blank
-octets. Separators take the same menu as [`split`](#split); the pieces are `bytes`.
-
-```go
-bytes("k=v=w").partition("=")       // => [bytes([107]), bytes([61]), bytes([118, 61, 119])]
-```
-
 <a id="pick"></a>
 ### `pick(keys[, default]) -> bytes`
 
@@ -870,16 +1000,6 @@ b.pick([0, 9], 'é')    // Error: invalid_value
 b.pick([0, 9], "z")    // Error: invalid_argument_type
 ```
 
-<a id="prepend"></a>
-### `prepend(...xs) -> bytes`
-
-Add the arguments at the front as whole operands, in argument order; see [`append`](#append).
-
-<a id="prepend_in_place"></a>
-### `prepend_in_place(...xs) -> bytes`
-
-In-place twin of `prepend`.
-
 <a id="push"></a>
 ### `push(...items) -> bytes`
 
@@ -893,7 +1013,7 @@ bytes("ab").push(98)                // => bytes([97, 98, 98]) — an in-range in
 bytes("ab").push(b'\xff')           // => bytes([97, 98, 255])
 bytes("ab").push('c')               // => bytes([97, 98, 99]) — ASCII rune = one octet
 bytes("ab").push(256)               // Error: invalid_value: (push) an int reads as one octet and must be in [0, 255]
-bytes("ab").push('é')               // Error: invalid_value: the value does not fit a single element (2 octets — use append)
+bytes("ab").push('é')               // Error: invalid_value: the value does not fit a single element (2 octets — use concat)
 bytes("ab").push("c")               // Error: invalid_argument_type — a sequence never reads as one element here
 ```
 
@@ -925,22 +1045,40 @@ bytes("abc").reduce(0, func(acc, x) { return acc + x.int() })           // => 29
 ```
 
 <a id="remove"></a>
-### `remove(...x) -> bytes`
+### `remove(x, ...more) -> bytes`
 
-Remove every match of an element, a run, a set or a predicate; with no argument, the elements of the [blank set](#the-blank-set).
+Remove every match of an element, a run or a set.
 
-A function argument gets the element, or `(index, element)` when it does not accept one argument
-([callbacks](#callbacks)).
-
-`remove` and [`keep`](#keep) both take the full menu and act on every occurrence; a miss is a silent no-op.
+`remove` and [`keep`](#keep) take the same readings and act on every occurrence; a miss is a silent no-op. The
+argument is required. A function raises: the test form is [`remove_if`](#remove_if).
 
 ```go
 bytes("banana").keep(b'a')        // => bytes([97, 97, 97])
 bytes("banana").remove("an")        // => bytes([98, 97])
+bytes(" a b ").remove_if(func(b) { return b.is_space() })   // => bytes([97, 98]) — the test form
+bytes(" a b ").remove()             // Error: wrong_num_arguments
 ```
 
+<a id="remove_if"></a>
+### `remove_if(pred) -> bytes`
+
+Remove every octet that passes the test.
+
+The test gets the octet, or `(index, octet)` when it does not accept one argument ([callbacks](#callbacks)).
+`remove_if` and [`keep_if`](#keep_if) are duals.
+
+```go
+bytes("a b").remove_if(func(x) { return x == b' ' })   // => bytes([97, 98])
+bytes("ab").remove_if(b'a')                           // Error: invalid_argument_type — a test is a function
+```
+
+<a id="remove_if_in_place"></a>
+### `remove_if_in_place(pred) -> bytes`
+
+In-place twin of `remove_if`.
+
 <a id="remove_in_place"></a>
-### `remove_in_place(...x) -> bytes`
+### `remove_in_place(x, ...more) -> bytes`
 
 In-place twin of `remove`.
 
@@ -988,11 +1126,32 @@ bytes("ab").repeat(1.5)         // Error: invalid_value — never silent truncat
 
 Replace every occurrence of `old`, an element or a run, with `new`.
 
-Element or run in both positions; every occurrence, leftmost, non-overlapping.
+Element or run in both positions; every occurrence, leftmost, non-overlapping. A function as `old` raises: the
+test form is [`replace_if`](#replace_if).
 
 ```go
 bytes("a-b-c").replace(b'-', " / ")     // => bytes([97, 32, 47, 32, 98, 32, 47, 32, 99])
+bytes("").replace(func(b) { return true }, b'+')   // Error: invalid_argument_type — the test form is replace_if
 ```
+
+<a id="replace_if"></a>
+### `replace_if(pred, new) -> bytes`
+
+Replace every octet that passes the test with `new`.
+
+The test gets the octet, or `(index, octet)` when it does not accept one argument ([callbacks](#callbacks)).
+`new` is read as [`replace`](#replace) reads it: an octet, a rune (its octets) or a piece of text.
+
+```go
+bytes("a1b2").replace_if(func(b) { return b >= b'0' && b <= b'9' }, b'#')   // => bytes([97, 35, 98, 35])
+bytes("ab").replace_if(func(i, b) { return i == 0 }, "xy")                 // => bytes([120, 121, 98])
+bytes("ab").replace_if(func(b) { return true }, [b'x'])                    // Error: invalid_argument_type — pass one value
+```
+
+<a id="replace_if_in_place"></a>
+### `replace_if_in_place(pred, new) -> bytes`
+
+In-place twin of `replace_if`.
 
 <a id="replace_in_place"></a>
 ### `replace_in_place(old, new) -> bytes`
@@ -1009,6 +1168,20 @@ Reverse the order of the elements.
 
 In-place twin of `reverse`.
 
+<a id="rsort"></a>
+### `rsort() -> bytes`
+
+Sort the octets by value, descending; see [`sort`](#sort).
+
+```go
+bytes("acb").rsort()            // => bytes([99, 98, 97])
+```
+
+<a id="rsort_in_place"></a>
+### `rsort_in_place() -> bytes`
+
+In-place twin of `rsort`.
+
 <a id="runes"></a>
 ### `runes([default]) -> runes`
 
@@ -1020,6 +1193,32 @@ bytes("hé").runes()         // => u"hé"
 
 The `default` is taken for interface uniformity — every conversion carries it — and is never used: the
 conversion is total.
+
+<a id="separate"></a>
+### `separate(x, ...more) -> array`
+
+Sort the octets into two piles in one pass: `[the matches of the arguments, the rest]`.
+
+The arguments are read as [`keep`](#keep) reads them — an octet or a piece of text, several a homogeneous set —,
+so `x.separate(a, b)` is `[x.keep(a, b), x.remove(a, b)]`: a piece matches as a run. Each pile is `bytes`, in the
+original order. A function raises: the test form is [`separate_if`](#separate_if).
+
+```go
+bytes("abab").separate(b'a')        // => [bytes([97, 97]), bytes([98, 98])]
+bytes("abcab").separate("ab")       // => [bytes([97, 98, 97, 98]), bytes([99])] — a piece matches as a run
+```
+
+<a id="separate_if"></a>
+### `separate_if(pred) -> array`
+
+Sort the octets into two piles in one pass: `[passing the test, the rest]`.
+
+The test gets the octet, or `(index, octet)` when it does not accept one argument ([callbacks](#callbacks)),
+once per octet; `x.separate_if(f)` is `[x.keep_if(f), x.remove_if(f)]`, each pile `bytes` in the original order.
+
+```go
+bytes("a1b2").separate_if(func(b) { return b >= b'0' && b <= b'9' })   // => [bytes([49, 50]), bytes([97, 98])]
+```
 
 <a id="slice"></a>
 ### `slice([start[, end]]) -> bytes`
@@ -1051,7 +1250,10 @@ v[0] = b'X'                     // sv is now bytes([97, 88, 99, 100, 101, 102])
 <a id="sort"></a>
 ### `sort() -> bytes`
 
-Sort the octets by value; there is no comparator.
+Sort the octets by value, ascending; there is no comparator.
+
+Stable, as every sort is — equal octets are identical, so nothing distinguishes their order. Descending is
+[`rsort`](#rsort).
 
 ```go
 bytes("cba").sort()             // => bytes([97, 98, 99])
@@ -1085,18 +1287,32 @@ In-place twin of `splice`.
 
 Split the octets into an array of the pieces between the separators.
 
-Separators from the dispatch menu: element, run, homogeneous variadic set, element-level predicate, or absent
-(= the blank set). **Explicit separators keep empty pieces** (n hits → n+1 pieces); the no-arg blank form drops
-empties; an empty-run separator matches nothing. No limit argument exists. The pieces are `bytes`.
+A separator is an element or a run; several are a homogeneous variadic set; with no argument the separators are
+the runs of ASCII whitespace ∪ NUL. **Explicit separators keep empty pieces** (n hits → n+1 pieces); the no-arg form
+drops empties; an empty-run separator matches nothing. No limit argument exists (one cut is
+[`split_once`](#split_once)). A function raises: the test form is [`split_if`](#split_if). The pieces are `bytes`.
 
 ```go
 bytes("a,,b").split(b',')           // => [bytes([97]), bytes([]), bytes([98])] — empties kept
 bytes("a::b").split("::")           // => [bytes([97]), bytes([98])]
 bytes("a,b;c").split(b',', b';')    // => [bytes([97]), bytes([98]), bytes([99])]
 bytes("a,b").split(b',', "::")      // Error: invalid_argument_type — mixed element + run set
-bytes("a1b2c").split(func(x) { return x >= b'0' && x <= b'9' })
-                                    // => [bytes([97]), bytes([98]), bytes([99])]
 bytes("ab").split("")               // => [bytes([97, 98])] — an empty run matches nothing
+bytes("a1b").split(func(b) { return b == b'1' })   // Error: invalid_argument_type — the test form is split_if
+```
+
+<a id="split_if"></a>
+### `split_if(pred) -> array`
+
+Split the octets at every octet that passes the test; the passing octets are dropped.
+
+The test gets the octet, or `(index, octet)` when it does not accept one argument ([callbacks](#callbacks)).
+Every passing octet is a cut — n of them make n+1 pieces, so neighbouring ones and ones at the ends leave empty
+pieces. The pieces are `bytes`.
+
+```go
+bytes("a1b2c").split_if(func(b) { return b >= b'0' && b <= b'9' })   // => [bytes([97]), bytes([98]), bytes([99])]
+bytes("1a").split_if(func(b) { return b == b'1' })                  // => [bytes([]), bytes([97])]
 ```
 
 <a id="split_lines"></a>
@@ -1106,6 +1322,38 @@ Split the octets into an array of lines at `\n`, `\r\n` or `\r`; a trailing line
 
 ```go
 bytes("a\nb\r\nc").split_lines()    // => [bytes([97]), bytes([98]), bytes([99])]
+```
+
+<a id="split_once"></a>
+### `split_once(sep, ...more) -> array`
+
+Split around the first match of a separator into three parts, `[head, separator, tail]`.
+
+The separators are read as [`split`](#split) reads them — an element or a run, several a homogeneous set — and
+the first position where one matches is the cut, the longest separator there winning. The answer is always three
+parts, each `bytes`: a head or a tail with nothing in it is empty, and only a **miss** answers `undefined` — the
+receiver whole, then `undefined` twice. At least one separator is required. A function raises: the test form is
+[`split_once_if`](#split_once_if).
+
+```go
+bytes("k=v=w").split_once("=")       // => [bytes([107]), bytes([61]), bytes([118, 61, 119])]
+bytes("k=").split_once(b'=')         // => [bytes([107]), bytes([61]), bytes([])]
+bytes("kv").split_once("=")          // => [bytes([107, 118]), undefined, undefined] — a miss
+bytes("kv").split_once()             // Error: wrong_num_arguments
+```
+
+<a id="split_once_if"></a>
+### `split_once_if(pred) -> array`
+
+Split around the first octet that passes the test into three parts, `[head, octet, tail]`.
+
+The test gets the octet, or `(index, octet)` when it does not accept one argument ([callbacks](#callbacks)), up
+to the first that passes. The answer is [`split_once`](#split_once)'s: always three parts, and on a miss the
+receiver whole, then `undefined` twice.
+
+```go
+bytes("ab1c").split_once_if(func(b) { return b >= b'0' && b <= b'9' })   // => [bytes([97, 98]), bytes([49]), bytes([99])]
+bytes("ab").split_once_if(func(b) { return b >= b'0' && b <= b'9' })     // => [bytes([97, 98]), undefined, undefined]
 ```
 
 <a id="string"></a>
@@ -1121,28 +1369,77 @@ bytes([255]).string()       // => "\xff" — the octet's escape — never raises
 The `default` is taken for interface uniformity — every conversion carries it — and is never used: the
 conversion is total.
 
+<a id="take_while"></a>
+### `take_while(pred) -> bytes`
+
+Answer the leading run of octets that pass the test.
+
+The test gets the octet, or `(index, octet)` when it does not accept one argument ([callbacks](#callbacks)).
+[`drop_while`](#drop_while) answers the rest, so `x.take_while(f).concat(x.drop_while(f))` is `x`.
+
+```go
+bytes("12ab").take_while(func(b) { return b >= b'0' && b <= b'9' })   // => bytes([49, 50])
+bytes("12ab").drop_while(func(b) { return b >= b'0' && b <= b'9' })   // => bytes([97, 98])
+```
+
 <a id="trim"></a>
 ### `trim(...set) -> bytes`
 
-Repeatedly drop the elements at both ends while they belong to the set (the blank set with no argument).
+Repeatedly drop the elements at both ends while they belong to the set (ASCII whitespace ∪ NUL with no argument).
 
-A **set of elements**, stripped while they repeat at the edge; a run argument raises (the anchored run form is
-`remove_prefix`/`remove_suffix`); no arguments = the blank set.
+A **set of elements** — every argument one octet —, stripped while they repeat at the edge; a run argument raises
+(the anchored run form is `remove_prefix`/`remove_suffix`); no arguments = ASCII whitespace ∪ NUL. A function is a test,
+not an octet: it raises, and [`trim_if`](#trim_if) takes it.
 
 ```go
 bytes("xxhixx").trim(b'x')          // => bytes([104, 105])
-bytes("xyhi").trim("xy")            // Error: invalid_argument_type: trim takes a set of elements, not a run
+bytes("xyhi").trim("xy")            // Error: invalid_argument_type: one argument is one octet — write b'x'
+bytes("").trim(func(b) { return true })   // Error: invalid_argument_type — the test form is trim_if
 ```
 
 <a id="trim_end"></a>
 ### `trim_end(...set) -> bytes`
 
-Drop the trailing elements that belong to the set (the blank set with no argument); see [`trim`](#trim).
+Drop the trailing elements that belong to the set (ASCII whitespace ∪ NUL with no argument); see [`trim`](#trim).
+
+<a id="trim_end_if"></a>
+### `trim_end_if(pred) -> bytes`
+
+Drop the trailing run of octets that pass the test; see [`trim_if`](#trim_if).
+
+<a id="trim_end_if_in_place"></a>
+### `trim_end_if_in_place(pred) -> bytes`
+
+In-place twin of `trim_end_if`.
 
 <a id="trim_end_in_place"></a>
 ### `trim_end_in_place(...set) -> bytes`
 
 In-place twin of `trim_end`.
+
+<a id="trim_if"></a>
+### `trim_if(pred) -> bytes`
+
+Drop the leading and the trailing run of octets that pass the test.
+
+The test gets the octet (a `byte`), or `(index, octet)` when it does not accept one argument
+([callbacks](#callbacks)); the index is the octet's position in the receiver, at either end. The value form, a
+set of octets, is [`trim`](#trim).
+
+```go
+bytes("12ab3").trim_if(func(b) { return b >= b'0' && b <= b'9' })        // => bytes([97, 98])
+bytes("12ab3").trim_start_if(func(b) { return b >= b'0' && b <= b'9' })  // => bytes([97, 98, 51])
+bytes("12ab3").trim_end_if(func(b) { return b >= b'0' && b <= b'9' })    // => bytes([49, 50, 97, 98])
+bytes("abcd").trim_if(func(i, b) { return i == 0 || i == 3 })            // => bytes([98, 99])
+bytes("ab").trim_if(b'a')                                                // Error: invalid_argument_type — a test is a function
+```
+
+<a id="trim_if_in_place"></a>
+### `trim_if_in_place(pred) -> bytes`
+
+In-place twin of `trim_if`.
+
+The receiver changes only once every test has answered: a test that raises leaves it untouched.
 
 <a id="trim_in_place"></a>
 ### `trim_in_place(...set) -> bytes`
@@ -1152,7 +1449,19 @@ In-place twin of `trim`.
 <a id="trim_start"></a>
 ### `trim_start(...set) -> bytes`
 
-Drop the leading elements that belong to the set (the blank set with no argument); see [`trim`](#trim).
+Drop the leading elements that belong to the set (ASCII whitespace ∪ NUL with no argument); see [`trim`](#trim).
+
+<a id="trim_start_if"></a>
+### `trim_start_if(pred) -> bytes`
+
+Drop the leading run of octets that pass the test; see [`trim_if`](#trim_if).
+
+The same operation as [`drop_while`](#drop_while).
+
+<a id="trim_start_if_in_place"></a>
+### `trim_start_if_in_place(pred) -> bytes`
+
+In-place twin of `trim_start_if`.
 
 <a id="trim_start_in_place"></a>
 ### `trim_start_in_place(...set) -> bytes`
