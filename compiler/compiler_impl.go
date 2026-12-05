@@ -2436,10 +2436,11 @@ func (c *Compiler) unresolvedError(node ast.Node, name string) error {
 }
 
 // moduleNotFoundError is the compile error of an import of a name that is neither a builtin module nor a custom
-// or file module (message the error's text, as the caller words it): its hint is did-you-mean over the registered
-// module names.
+// or file module (message the error's text, as the caller words it): its hint is an import row of table B (a
+// builtin module's former name: `fmt` → `io`), else did-you-mean over the registered module names.
 func (c *Compiler) moduleNotFoundError(node ast.Node, name, message string) error {
-	return c.errorHint(node, hint.DidYouMean(name, core.ModuleNames()), "%s", message)
+	free := func(target string) bool { return core.HintTarget(target, nil) }
+	return c.errorHint(node, hint.Names.Unknown(hint.Import, name, "", core.ModuleNames(), free), "%s", message)
 }
 
 // placeholderOperandHint is the hint of a placeholder expression written as an operand of == / != (`_.phase ==

@@ -201,7 +201,8 @@ something else, a value called, `not_mutable`, an empty receiver, the module gra
 
 **The name tables** (`internal/hint/table.go`) map a name another language uses to the Kavun spelling: `Members`
 (an unknown member or property, by receiver type), `Names` (an unknown module export, by module; an unresolved
-identifier, `hint.Identifier`) and `Words` (a word at a parse error, each with the position where it applies). A
+identifier, `hint.Identifier`; an `import` that finds no module, `hint.Import` — a builtin module's former name)
+and `Words` (a word at a parse error, each with the position where it applies). A
 row says only what to use, never what another language does. To add one:
 
 - Write each target **qualified**, so the stale-row test can resolve it: a plain name is a member of the receiver,

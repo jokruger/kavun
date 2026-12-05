@@ -14,6 +14,10 @@ const Anywhere = "*"
 // or type name, so it never collides with one.
 const Identifier = "(identifier)"
 
+// Import in a Row's Where makes the row apply to the name of an import that finds no module (table B): a builtin
+// module's former name, or one that no longer exists. Like Identifier, it is not a valid module or type name.
+const Import = "(import)"
+
 // BuiltinTarget prefixes a Row target that names a builtin function ("builtin:type_name").
 const BuiltinTarget = "builtin:"
 
@@ -23,8 +27,8 @@ type Row struct {
 	// ID names the row as the design's tables number it ("A1", "B14", "C3"), for tests and reports.
 	ID string
 
-	// Where says where the row applies: type names (table A: the receiver's type), module names or Identifier
-	// (table B), or Anywhere.
+	// Where says where the row applies: type names (table A: the receiver's type), module names, Identifier or
+	// Import (table B), or Anywhere.
 	Where []string
 
 	// Written is the names the row answers, as the author wrote them.
@@ -87,7 +91,7 @@ func (t Table) Row(id string) *Row {
 	return nil
 }
 
-// Lookup answers the hint of the first row that applies at where (a type name, a module name, Identifier) to the
+// Lookup answers the hint of the first row that applies at where (a type name, a module name, Identifier, Import) to the
 // name written, or "". has reports whether a target exists at where; a row with a target has does not know is
 // skipped (nil has: every target exists).
 func (t Table) Lookup(where, written string, has func(target string) bool) string {
@@ -113,8 +117,8 @@ func (r *Row) applies(where string, has func(target string) bool) bool {
 	return has == nil || !slices.ContainsFunc(r.Targets, func(target string) bool { return !has(target) })
 }
 
-// Unknown answers the hint for name, which is unknown at where (a type name, a module name, Identifier) — the
-// lookup of an unknown member, property, module member or identifier, first match wins (and an answer that would
+// Unknown answers the hint for name, which is unknown at where (a type name, a module name, Identifier, Import) —
+// the lookup of an unknown member, property, module member, identifier or imported module, first match wins (and an answer that would
 // break the hint style, Fit, is "" — the end of the chain):
 //
 //  1. a row of t that applies at where (Lookup);
@@ -253,7 +257,8 @@ var (
 )
 
 // Members is table A: unknown member or property names, Where the receiver's type names. Names is table B: unknown
-// module members (Where the module name) and unresolved identifiers (Where Identifier). Words is table C: a word
+// module members (Where the module name), unresolved identifiers (Where Identifier) and imports that find no module
+// (Where Import: the builtin modules' former names). Words is table C: a word
 // from another language at a parse error (Where Anywhere), each row with its Position class. Each row is checked against the runtime registries by the
 // stale-row test (kavun_test.go TestHintTables).
 var (
@@ -349,6 +354,11 @@ var (
 		{ID: "B26", Where: []string{Identifier}, Written: []string{"map", "Map", "hash", "HashMap", "object"}, Targets: []string{BuiltinTarget + "dict"}, Hint: "use dict(x), or a record literal { … }"},
 		{ID: "B27", Where: []string{Identifier}, Written: []string{"isinstance", "is_a"}, Targets: []string{BuiltinTarget + "is_int", BuiltinTarget + "is_string", BuiltinTarget + "type_name"}, Hint: "use is_int(x), is_string(x), … or type_name(x)"},
 		{ID: "B28", Where: []string{Identifier}, Written: []string{"try", "catch"}, Targets: []string{BuiltinTarget + "recover"}, Hint: "a failure raises: handle it with defer and recover()"},
+		{ID: "B29", Where: []string{Import}, Written: []string{"fmt"}, Targets: []string{"io.print"}, Hint: `use import("io"): println is io.print, sprintf an f-string`},
+		{ID: "B30", Where: []string{Import}, Written: []string{"times"}, Targets: []string{"clock.now"}, Hint: `use import("clock")`},
+		{ID: "B31", Where: []string{Import}, Written: []string{"regexp"}, Targets: []string{"re.pattern"}, Hint: `use import("re")`},
+		{ID: "B32", Where: []string{Import}, Written: []string{"text"}, Targets: []string{"string.split", "string.replace", "re.pattern"}, Hint: `use the string members (s.split, s.replace, …), and import("re") for patterns`},
+		{ID: "B33", Where: []string{Import}, Written: []string{"enum"}, Targets: []string{"array.map", "array.keep_if", "dict.keep_if"}, Hint: "use the array and dict members (xs.map, xs.keep_if, …)"},
 	}
 
 	Words = Table{

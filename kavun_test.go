@@ -18415,6 +18415,12 @@ func TestMistakeCorpus(t *testing.T) {
 		{`tableB/B27/is_a`, `is_a(1)`, mistakeCompile, `use is_int(x), is_string(x), … or type_name(x)`},
 		{`tableB/B28/try`, `x := try`, mistakeCompile, `a failure raises: handle it with defer and recover()`},
 		{`tableB/B28/catch`, `catch(1)`, mistakeCompile, `a failure raises: handle it with defer and recover()`},
+		{`tableB/B29/fmt`, "fmt := import(\"fmt\")\nfmt.println(1)", mistakeCompile, `use import("io"): println is io.print, sprintf an f-string`},
+		{`tableB/B29/fmt, a swap`, `x := import("mft")`, mistakeCompile, `use import("io"): println is io.print, sprintf an f-string`},
+		{`tableB/B30/times`, `x := import("times")`, mistakeCompile, `use import("clock")`},
+		{`tableB/B31/regexp`, `x := import("regexp")`, mistakeCompile, `use import("re")`},
+		{`tableB/B32/text`, `x := import("text")`, mistakeCompile, `use the string members (s.split, s.replace, …), and import("re") for patterns`},
+		{`tableB/B33/enum`, `x := import("enum")`, mistakeCompile, `use the array and dict members (xs.map, xs.keep_if, …)`},
 		// table C — a word from another language at a parse error
 		{`tableC/C1/1`, "x := 0\nwhile x < 3 { x++ }", mistakeParse, `write for cond { … } (for { … } loops forever)`},
 		{`tableC/C1/2`, `loop { }`, mistakeParse, `write for cond { … } (for { … } loops forever)`},
@@ -19399,10 +19405,19 @@ func TestHintTables(t *testing.T) {
 	}
 
 	// Table B: a module row applies on its module, which does not export the written names; an identifier row's
-	// targets resolve, and its names are neither builtins nor keywords
+	// targets resolve, and its names are neither builtins nor keywords; an import row's targets resolve, and its
+	// names are no registered module (an import of one finds it, and the row never fires)
 	free := func(target string) bool { return core.HintTarget(target, nil) }
 	for _, r := range hint.Names {
 		for _, w := range r.Where {
+			if w == hint.Import {
+				require.True(t, r.Applies(w, free), "%s: a target does not resolve: %v", r.ID, r.Targets)
+				for _, name := range r.Written {
+					_, ok := core.LookupModule(name)
+					require.False(t, ok, "%s: %s is a module", r.ID, name)
+				}
+				continue
+			}
 			if w == hint.Identifier {
 				require.True(t, r.Applies(w, free), "%s: a target does not resolve: %v", r.ID, r.Targets)
 				for _, name := range r.Written {
@@ -19667,6 +19682,11 @@ func TestHintAdvice(t *testing.T) {
 		"B26":        `x := [dict({a: 1}), {a: 1}]`,
 		"B27":        `x := [is_int(1), is_string("a"), type_name(1)]`,
 		"B28":        "defer func() { recover() }()\nraise(\"x\")",
+		"B29":        `io := import("io"); x := 1; io.print(f"{x}")`,
+		"B30":        `clock := import("clock"); x := clock.now()`,
+		"B31":        `re := import("re"); x := re.pattern("a").find("ba")`,
+		"B32":        `re := import("re"); x := ["a,b".split(","), "ab".replace("a", "c"), re.pattern("a").find("ba")]`,
+		"B33":        `xs := [1, 2]; x := [xs.map(e => e), xs.keep_if(e => e > 1), dict({a: 1}).keep_if((k, v) => v > 0)]`,
 		"submap":     `sub := (d, m) => dict(m).all((k, v) => k in d && d[k] == v); x := sub({a: 1}, dict({a: 1}))`,
 	}
 	used := map[string]bool{"submap": true}
