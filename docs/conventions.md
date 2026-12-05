@@ -429,6 +429,22 @@ Examples:
 - Aggregations: `reduce`, `sum`, `avg`, `min`, `max`, `count`
 - Queries: `len`, `is_empty`, `contains`, `index`
 
+### Names from other languages
+
+A name another language uses is a member only when it has one reading across the languages that use it, no other
+meaning in Kavun, and no member already spells the operation — or it is half of a pair whose other half has no
+spelling ([design_principles.md P-7](design_principles.md#p-7-a-member-name-exists-because-a-rule-generates-it)).
+Otherwise it is never an alias: it raises `invalid_method`, and a row of the hint tables ([Writing
+hints](#writing-hints)) names the Kavun spelling.
+
+- Members by that rule: `any` / `all` / `none` (Ruby's `any?` / `all?` / `none?`), `take_while` / `drop_while`,
+  `rsort`.
+- Not members: `filter` — it keeps in JavaScript and Python (as Ruby's `select` does) while "filter out" drops;
+  `keep_if` states it. `find` — the element in JavaScript, an index in Python's `str.find`; `first_if` / `index`.
+  `append` — elements in Python, Ruby and Go (`append(s, x)`), joining sequences elsewhere; `push` / `concat`.
+  `prepend` — its pair (elements in Ruby); `push_first` / `concat_first`. `partition` — two piles on a Ruby array, head / separator / tail on a
+  string; `separate_if` / `split_once`. `tally` — `count_by`.
+
 ### No `to_` Prefix on Members
 
 A member name never carries a `to_` prefix: the receiver already says what is being converted, so `to_` is pure
@@ -683,7 +699,7 @@ no adapter builtin and no per-callable dispatch rule.
 Two argument devices exist, and a member may use **one or the other, never both**:
 
 - **The optional trailing `[default]`** — for members that can *miss*: `first(d)`, `min(d)`, `index(x, d)`, and
-  every conversion `x.T(d)`. Absence answers the default instead of `undefined`/raising.
+  every conversion `x.T(d)`. A miss answers the default, as-is, instead of raising.
 - **The variadic set** — for members whose arguments are peers: `push(...items)`, `concat(...xs)`,
   `contains(x, ...more)`, `trim(...set)`, `split(...seps)`.
 

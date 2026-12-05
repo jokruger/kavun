@@ -25,14 +25,14 @@ bytes("héllo").string().upper()     // => "HÉLLO" — decode, then the symbol 
 ```
 
 The edge members `first([d])`, `last([d])`, `min([d])` and `max([d])` take the optional trailing default; an
-empty receiver has no answer to give, so without one they raise `invalid_value`. No `sum`/`avg` — see the
+empty receiver has no answer to give, so without one they raise `not_found`. No `sum`/`avg` — see the
 exclusions.
 
 ```go
 bytes("bca").first()        // => byte(98)
 bytes("bca").min()          // => byte(97)
 bytes("").first(b'?')       // => byte(63)
-bytes("").first()           // Error: invalid_value: (first) empty sequence
+bytes("").first()           // Error: not_found: (first) empty sequence
 bytes("ab").first(len)      // Error: invalid_argument_type — the default is a value, never a function
 ```
 
@@ -708,14 +708,14 @@ bytes("ab").first_if(b => b > 97)  // => byte(98)
 Answer the first octet that passes the test; a miss raises unless a default is given.
 
 The test gets the octet, or `(index, octet)` when it does not accept one argument ([callbacks](#callbacks)); the
-answer is the octet either way. A miss — nothing passes, or the receiver is empty — raises `invalid_value`, as
+answer is the octet either way. A miss — nothing passes, or the receiver is empty — raises `not_found`, as
 [`first`](#first) does on empty bytes, unless the trailing `default` is given.
 
 ```go
 bytes("ab1c2").first_if(func(b) { return b >= b'0' && b <= b'9' })   // => byte(49)
 bytes("ab1c2").last_if(func(b) { return b >= b'0' && b <= b'9' })    // => byte(50)
 bytes("ab").first_if(func(b) { return b == b'z' }, b'?')             // => byte(63)
-bytes("").first_if(func(b) { return true })                          // Error: invalid_value
+bytes("").first_if(func(b) { return true })                          // Error: not_found
 ```
 
 <a id="flat_map"></a>
@@ -791,43 +791,46 @@ Report whether the `bytes` value ends with the element or run, or with any of a 
 <a id="index"></a>
 ### `index(x[, default]) -> int`
 
-Answer the first position of a match of an element or a run, or `undefined` (the `default` when given) on a miss.
+Answer the first position of a match of an element or a run; a miss raises `not_found` unless the `default` is given.
 
-Answers are **octet positions**, directly usable with `[i]`, `[i:j]`, `slice()`. A miss answers `undefined` —
-never `-1` — or the optional trailing default. A function raises: the test forms are [`index_if`](#index_if)
+Answers are **octet positions**, directly usable with `[i]`, `[i:j]`, `slice()`. A miss raises — never `-1` —
+unless the optional trailing default is given, which is answered as-is; to ask only whether the match is there,
+test membership with `x in b`. A function raises: the test forms are [`index_if`](#index_if)
 and [`index_last_if`](#index_last_if).
 
 ```go
 bytes("héllo").index(b'l')          // => 3 — h=0, é=1..2, l=3
 bytes("héllo").index("llo")         // => 3
 bytes("héllo").index_last(b'l')     // => 4
-bytes("abc").index(b'z')            // => undefined
+bytes("abc").index(b'z')            // Error: not_found
 bytes("abc").index(b'z', -1)        // => -1 — only if you ask for it
+b'z' in bytes("abc")                // => false — the membership test
 bytes("abc").index()                // Error: wrong_num_arguments
 ```
 
 <a id="index_if"></a>
 ### `index_if(pred[, default]) -> int`
 
-Answer the first position of an octet that passes the test, or `undefined` (the `default` when given) on a miss.
+Answer the first position of an octet that passes the test; a miss raises `not_found` unless the `default` is given.
 
 The test gets the octet, or `(index, octet)` when it does not accept one argument ([callbacks](#callbacks)).
 
 ```go
 bytes("abca").index_if(func(x) { return x == b'a' })        // => 0
 bytes("abca").index_last_if(func(x) { return x == b'a' })   // => 3
+bytes("abc").index_if(func(x) { return x == b'z' })         // Error: not_found
 bytes("abc").index_if(func(x) { return x == b'z' }, -1)     // => -1
 ```
 
 <a id="index_last"></a>
 ### `index_last(x[, default]) -> int`
 
-Answer the last position of a match, or `undefined` (the `default` when given) on a miss; see [`index`](#index).
+Answer the last position of a match; a miss raises `not_found` unless the `default` is given; see [`index`](#index).
 
 <a id="index_last_if"></a>
 ### `index_last_if(pred[, default]) -> int`
 
-Answer the last position of an octet that passes the test, or `undefined` (the `default` when given) on a miss; see [`index_if`](#index_if).
+Answer the last position of an octet that passes the test; a miss raises `not_found` unless the `default` is given; see [`index_if`](#index_if).
 
 <a id="insert"></a>
 ### `insert(i, ...items) -> bytes`

@@ -68,10 +68,14 @@ import("fin").dated_rates().array()   // => [fin.dated_rates("0001-01-01:0")]
 
 Answer the rate in force on the date `on`; `fallback` answers **only** a date before the first band.
 
+A date before the first band is a miss: without the `fallback` it raises `not_found`. The fallback is a
+`decimal` rate, not a value of any type — the answer feeds decimal calculations, so another type would only fail
+later, away from where it was passed.
+
 ```go
 fin := import("fin")
 dr := fin.dated_rates("2026-01-01:0.04, 2026-07-01:0.02")
-dr.at(d"2025-12-31")                            // Error: invalid_value: (at) no band covers the argument
+dr.at(d"2025-12-31")                            // Error: not_found: (at) no band covers the argument
 dr.at(d"2025-12-31", 0.05d)                     // => 0.05d — the fallback, before the first band only
 dr.at("2026-08-01")                             // => 0.02d — date text reads as the date
 ```

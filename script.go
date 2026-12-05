@@ -110,7 +110,10 @@ func (s *Script) Compile() (*Compiled, error) {
 
 	globals := make([]core.Value, vm.GlobalsSize)
 	for idx, name := range s.bindings {
-		symbol := symbolTable.Define(name)
+		symbol, err := symbolTable.DefineBinding(name)
+		if err != nil {
+			return nil, err
+		}
 		if symbol.Index != idx {
 			panic(fmt.Errorf("wrong symbol index: %d != %d", idx, symbol.Index))
 		}

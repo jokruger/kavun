@@ -77,14 +77,14 @@ func NewRunesValue(r []rune, immutable bool) Value {
 // ```
 //
 // The edge members `first([d])`, `last([d])`, `min([d])` and `max([d])` take the optional trailing default; an
-// empty receiver has no answer to give, so without one they raise `invalid_value`. `min`/`max` compare by code point.
+// empty receiver has no answer to give, so without one they raise `not_found`. `min`/`max` compare by code point.
 // There is no `sum`/`avg`.
 //
 // ```go
 // u"abc".first()      // => 'a'
 // u"bca".min()        // => 'a'
 // u"".first('?')      // => '?'
-// u"".first()         // Error: invalid_value: (first) empty sequence
+// u"".first()         // Error: not_found: (first) empty sequence
 // u"ab".first(len)    // Error: invalid_argument_type — the default is a value, never a function
 // ```
 //
@@ -1091,7 +1091,7 @@ func runesCountPassing(vm VM, name string, elems []rune, args []Value) (Value, e
 }
 
 // runesLocateIf is the body of index_if and index_last_if over the symbols elems: the position of the first /
-// last symbol passing the test; a miss answers undefined, or the trailing default.
+// last symbol passing the test; a miss raises not_found unless the trailing default is given.
 func runesLocateIf(vm VM, name string, elems []rune, args []Value, last bool) (Value, error) {
 	if len(args) > 2 {
 		return Undefined, ErrArgCount
@@ -1113,7 +1113,7 @@ func runesLocateIf(vm VM, name string, elems []rune, args []Value, last bool) (V
 			}
 		}
 	}
-	return locatorAnswer(idx, args[1:])
+	return locatorAnswer(name, idx, args[1:])
 }
 
 // runesFindIf is the body of first_if and last_if over the symbols elems: the first / last symbol passing the test
@@ -1266,8 +1266,8 @@ func runesSplitPieces(vm VM, name string, elems []rune, args []Value) ([]Value, 
 // counted in symbols. The argument's type selects the reading:
 //   - text content     a contiguous run (string, runes or bytes)
 //   - anything else    one symbol, compared with ==; a value that is not one symbol raises
-// A function raises (the test form is index_if / index_last_if). A miss answers undefined, or the trailing
-// default. Never variadic: the second slot is the default.
+// A function raises (the test form is index_if / index_last_if). A miss raises not_found unless the trailing
+// default is given. Never variadic: the second slot is the default.
 // ---------------------------------------------------------------------------
 
 // runesLocate is the body of index and index_last; name is the member called and test its test form, for the
@@ -1290,7 +1290,7 @@ func runesLocate(name, test string, v Value, args []Value, last bool) (Value, er
 		if !ok {
 			return Undefined, errs.NewInvalidArgumentTypeError(name, "first", "text content", needle.TypeName())
 		}
-		return locatorAnswer(seq.IndexRun(elems, run, last), dflt)
+		return locatorAnswer(name, seq.IndexRun(elems, run, last), dflt)
 	}
 
 	enc, isElement, err := runesEncodeMatchArg(name, needle)
@@ -1309,7 +1309,7 @@ func runesLocate(name, test string, v Value, args []Value, last bool) (Value, er
 			}
 		}
 	}
-	return locatorAnswer(idx, dflt)
+	return locatorAnswer(name, idx, dflt)
 }
 
 // ---------------------------------------------------------------------------

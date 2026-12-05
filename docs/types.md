@@ -328,6 +328,19 @@ xs := [2, 3]
 "abc".contains(["a"])                 // raises; hint: to pass several, spread it: s.contains(xs...)
 ```
 
+One free function is the documented exception: `min(x)` / `max(x)` read their single argument as a sequence and
+answer its member `x.min()` / `x.max()` (several arguments are compared), so `rows.map(min)` answers each row's
+smallest element. The call as written decides: a call that spreads always compares values, so `min(xs...)` with one
+element answers that element.
+
+```go
+min(3, 1, 2)                          // 1     — several arguments, compared
+min([3, 1, 2])                        // 1     — one argument: a sequence
+[[3, 1], [2]].map(min)                // [1, 2]
+min([])                               // raises not_found; hint: use the member form for a default: xs.min(default)
+min([[3, 1]]...)                      // [3, 1] — a spread: one value
+```
+
 **The verb fixes whether an argument is an element or a sequence**; the argument's type never chooses:
 
 | receiver | an element verb takes | a sequence verb takes |
@@ -442,7 +455,12 @@ default and never uses it. Text → `time` / `date` reads the canonical grammar 
 [reference/types/time.md](reference/types/time.md#text-layouts)). A free constructor's second argument is always a
 construction parameter like that (or the sequences' count), never a default.
 One failure mode everywhere — a valid `T` or a catchable raise, never a silent zero, `undefined`, or `false`;
-the explicit default converts the miss into a value:
+the explicit default converts the miss into a value. The same holds for every **selection** — a member that answers
+one part of the receiver or one value derived from it (`first`, `min`, `index`, `first_if`, `sum`): a miss raises
+`not_found` unless the trailing `[default]` is given, answered as-is (`[1, 2].index(9, -1)` is `-1`). Transformations
+(`remove`, `replace` of an absent thing), predicates (`contains`), counts and plural answers (`keep_if`, `split`) are
+total and never miss; a structured answer marks an absent part `undefined` (`"ab".split_once("=")` is
+`["ab", undefined, undefined]`). A conversion:
 
 ```go
 "123".int()          // 123
@@ -605,7 +623,7 @@ matters — only its pair:
 
 ```go
 ["a", "b"].map(func(i, x) { return string(i) + x })      // ["0a", "1b"]
-[3, 1].map(min)                                          // [3, 1]
+[[3, 1], [2]].map(min)                                   // [1, 2] — min(xs) is xs.min()
 ["1", "2"].map(int)                                      // [1, 2]
 ["a", "z"].keep_if("abc".contains)                       // ["a"]
 [1, 2, 3].reduce(0, func(acc, x) { return acc + x })     // 6

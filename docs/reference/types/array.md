@@ -15,13 +15,13 @@ The structural edits (`trim`, `pad_start`/`pad_end`, `replace`) take elements, n
 set of *elements*, an element-for-element substitution.
 
 `first`, `last`, `min`, `max`, `sum`, `avg` all take the uniform optional trailing default. An **empty receiver
-has no answer to give**, so without a default they raise `invalid_value` — exactly like a failed conversion, and
-with the same one opt-out. `min`/`max` need mutually comparable elements; `sum`/`avg` need numeric ones. With
+has no answer to give**, so without a default they raise `not_found` — the miss of a selection, with the same one
+opt-out as a failed conversion. `min`/`max` need mutually comparable elements; `sum`/`avg` need numeric ones. With
 all-`int` input `avg` is an `int` (integer division) — include a float for a fractional mean.
 
 ```go
 [1, 2, 3].first()        // => 1
-[].first()               // Error: invalid_value: (first) empty sequence
+[].first()               // Error: not_found: (first) empty sequence
 [].first(0)              // => 0
 [].sum(0)                // => 0 — the empty sum is the caller's to name, not the language's
 [1, 2, 3].sum()          // => 6
@@ -428,7 +428,7 @@ choose the form, reorder, fix or drop arguments:
 ```go
 [5, 6].map(func(i, x) { return i })             // => [0, 1] — accepts two, not one
 [5, 6].map(func(x, ...rest) { return x * 2 })   // => [10, 12] — accepts one: the element
-[3, 1].map(min)                                 // => [3, 1]
+[[3, 1], [2]].map(min)                          // => [1, 2] — min of one argument: its smallest element
 ["a", "z"].keep_if("abc".contains)              // => ["a"]
 [5, 6].map((i, x) => [x, i])                    // => [[5, 0], [6, 1]] — a lambda picks the form and the order
 [1, 2].reduce(0, max)                           // => 2
@@ -931,7 +931,7 @@ Answer the first element that passes the test; a miss raises unless a default is
 
 The test gets the element, or `(index, element)` when it does not accept one argument
 ([callbacks](#callbacks)); the answer is the element either way. A miss — nothing passes, or the array is empty —
-raises `invalid_value`, as [`first`](#first) does on an empty array, unless the trailing `default` is given; it is
+raises `not_found`, as [`first`](#first) does on an empty array, unless the trailing `default` is given; it is
 answered as-is. The position is [`index_if`](#index_if).
 
 ```go
@@ -939,8 +939,8 @@ answered as-is. The position is [`index_if`](#index_if).
 [1, 2, 3, 4].last_if(func(x) { return x < 4 })      // => 3
 [5, 6, 7].first_if(func(i, x) { return i == 2 })    // => 7 — the element, not the index
 [1, 2].first_if(func(x) { return x > 5 }, 0)        // => 0 — the default
-[1, 2].first_if(func(x) { return x > 5 })           // Error: invalid_value: (first_if) no element passes the test
-[].last_if(func(x) { return true })                 // Error: invalid_value
+[1, 2].first_if(func(x) { return x > 5 })           // Error: not_found: (first_if) no element passes the test
+[].last_if(func(x) { return true })                 // Error: not_found
 ```
 
 <a id="flat_map"></a>
@@ -1064,21 +1064,24 @@ Report whether the array ends with the run, or with any of a set of runs; see [`
 <a id="index"></a>
 ### `index(x[, default]) -> int`
 
-Answer the first position of an element equal to `x`, or `undefined` (the `default` when given) on a miss.
+Answer the first position of an element equal to `x`; a miss raises `not_found` unless the `default` is given.
 
 `x` is one element, an `array` included.
 
 `index` and [`index_last`](#index_last) locate a value; [`index_if`](#index_if) and
 [`index_last_if`](#index_last_if) locate an element passing a test. A function raises here.
 
-Never variadic — the optional trailing argument is always the miss default, never a second value to match. A
-miss answers `undefined` (never `-1`). The value to locate is required.
+Never variadic — the optional trailing argument is always the miss default, never a second value to match; it
+is answered as-is, `undefined` included. The value to locate is required. To ask only whether the element is
+there, test membership with `x in xs`.
 
 ```go
 [1, 2, 3, 2].index(2)          // => 1
 [1, 2, 3, 2].index_last(2)     // => 3
-[1, 2].index(9)                // => undefined — a miss, never -1
+[1, 2].index(9)                // Error: not_found — a miss raises, never -1
 [1, 2].index(9, -1)            // => -1 — the explicit default
+[1, 2].index(9, undefined)     // => undefined
+9 in [1, 2]                    // => false — the membership test
 [[1, 2], [3, 4]].index([3, 4]) // => 1 — an array is one element
 [0, undefined, "", 7, 0].index_if(is_true)   // => 3 — the test form
 [1, 2].index()                 // Error: wrong_num_arguments
@@ -1088,7 +1091,7 @@ miss answers `undefined` (never `-1`). The value to locate is required.
 <a id="index_if"></a>
 ### `index_if(pred[, default]) -> int`
 
-Answer the first position of an element that passes the test, or `undefined` (the `default` when given) on a miss.
+Answer the first position of an element that passes the test; a miss raises `not_found` unless the `default` is given.
 
 The test gets the element, or `(index, element)` when it does not accept one argument
 ([callbacks](#callbacks)).
@@ -1096,19 +1099,20 @@ The test gets the element, or `(index, element)` when it does not accept one arg
 ```go
 [1, 2, 3].index_if(func(x) { return x > 1 })       // => 1
 [1, 2, 3].index_last_if(func(x) { return x > 1 })  // => 2
-[1, 2].index_if(func(x) { return x > 5 })          // => undefined
+[1, 2].index_if(func(x) { return x > 5 })          // Error: not_found
 [1, 2].index_if(func(x) { return x > 5 }, -1)      // => -1
+[1, 2].contains_if(func(x) { return x > 5 })       // => false — the membership test
 ```
 
 <a id="index_last"></a>
 ### `index_last(x[, default]) -> int`
 
-Answer the last position of an element equal to `x`, or `undefined` (the `default` when given) on a miss; see [`index`](#index).
+Answer the last position of an element equal to `x`; a miss raises `not_found` unless the `default` is given; see [`index`](#index).
 
 <a id="index_last_if"></a>
 ### `index_last_if(pred[, default]) -> int`
 
-Answer the last position of an element that passes the test, or `undefined` (the `default` when given) on a miss; see [`index_if`](#index_if).
+Answer the last position of an element that passes the test; a miss raises `not_found` unless the `default` is given; see [`index_if`](#index_if).
 
 <a id="insert"></a>
 ### `insert(i, ...items) -> array`
@@ -1280,7 +1284,7 @@ people.min_by(p => p.age)          // => {"age": 29, "name": "Bob"} — the elem
 people.max_by(p => p.age).name     // => "Ann"
 ["ccc", "a", "bb"].min_by(s => s.len())   // => "a"
 [].min_by(x => x, "none")          // => "none"
-[].min_by(x => x)                  // Error: invalid_value
+[].min_by(x => x)                  // Error: not_found
 ```
 
 <a id="none"></a>

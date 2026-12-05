@@ -72,14 +72,14 @@ func NewBytesValue(b []byte, immutable bool) Value {
 // ```
 //
 // The edge members `first([d])`, `last([d])`, `min([d])` and `max([d])` take the optional trailing default; an
-// empty receiver has no answer to give, so without one they raise `invalid_value`. No `sum`/`avg` — see the
+// empty receiver has no answer to give, so without one they raise `not_found`. No `sum`/`avg` — see the
 // exclusions.
 //
 // ```go
 // bytes("bca").first()        // => byte(98)
 // bytes("bca").min()          // => byte(97)
 // bytes("").first(b'?')       // => byte(63)
-// bytes("").first()           // Error: invalid_value: (first) empty sequence
+// bytes("").first()           // Error: not_found: (first) empty sequence
 // bytes("ab").first(len)      // Error: invalid_argument_type — the default is a value, never a function
 // ```
 //
@@ -1053,7 +1053,7 @@ func bytesEveryIf(vm VM, name string, v Value, args []Value) (bool, error) {
 }
 
 // bytesLocateIf is the body of index_if and index_last_if: the position of the first / last octet passing the
-// test; a miss answers undefined, or the trailing default.
+// test; a miss raises not_found unless the trailing default is given.
 func bytesLocateIf(vm VM, name string, v Value, args []Value, last bool) (Value, error) {
 	if len(args) > 2 {
 		return Undefined, ErrArgCount
@@ -1075,7 +1075,7 @@ func bytesLocateIf(vm VM, name string, v Value, args []Value, last bool) (Value,
 			}
 		}
 	}
-	return locatorAnswer(idx, args[1:])
+	return locatorAnswer(name, idx, args[1:])
 }
 
 // bytesFindIf is the body of first_if and last_if: the first / last octet passing the test (last_if walks from the
@@ -1233,8 +1233,8 @@ func bytesSplitPieces(vm VM, name string, v Value, args []Value) (Value, error) 
 // counted in octets. The argument's type selects the reading:
 //   - text content     a contiguous run (string, runes or bytes)
 //   - anything else    one octet, compared with ==; a value that is not one octet raises
-// A function raises (the test form is index_if / index_last_if). A miss answers undefined, or the trailing
-// default. Never variadic: the second slot is the default.
+// A function raises (the test form is index_if / index_last_if). A miss raises not_found unless the trailing
+// default is given. Never variadic: the second slot is the default.
 // ---------------------------------------------------------------------------
 
 // bytesLocate is the body of index and index_last; name is the member called and test its test form, for the
@@ -1257,7 +1257,7 @@ func bytesLocate(name, test string, v Value, args []Value, last bool) (Value, er
 		if !ok {
 			return Undefined, errs.NewInvalidArgumentTypeError(name, "first", "text content", needle.TypeName())
 		}
-		return locatorAnswer(bytesIndexRun(elems, run, last), dflt)
+		return locatorAnswer(name, bytesIndexRun(elems, run, last), dflt)
 	}
 
 	enc, isElement, err := bytesEncodeMatchArg(name, needle)
@@ -1276,7 +1276,7 @@ func bytesLocate(name, test string, v Value, args []Value, last bool) (Value, er
 			}
 		}
 	}
-	return locatorAnswer(idx, dflt)
+	return locatorAnswer(name, idx, dflt)
 }
 
 // bytesIndexRun is seq.IndexRun on octets, through the standard library's searcher.

@@ -18,7 +18,8 @@ The two types are documented on their own pages: [`exec.command`](../types/exec_
 frozen record of facts: `{pid, exited, success, status}`.
 
 **Failures.** A program that cannot be found or run, or ends badly for `run`/`output`, raises `io` naming the call
-(`(exec.command.run) exit status 1`).
+(`(exec.command.run) exit status 1`). A pid that names no process is a miss, not a refusal:
+[`get_process`](#get_process) raises `key_not_found` unless its default is given.
 
 **Cancellation.** A call that blocks waiting for a child — `command.run`, `command.wait`, `command.output`,
 `command.combined_output`, `process.wait` — kills that child when the run is aborted (the host's `VM.Abort`, a
@@ -55,7 +56,7 @@ Search `PATH` for an executable named `file`.
 Answer the running process with that pid.
 
 `pid` is an `int`; a `pid` outside `1 … 2147483647` raises `invalid_value`, with or without a default. A pid that names no
-process raises `io` (`(exec.get_process) no process with pid 12345`), unless a default is given — then the default
+process raises `key_not_found` (`(exec.get_process) pid 12345 not found in the running processes`), unless a default is given — then the default
 is answered as-is. On Unix a process that exists but belongs to another user is found; what it lets you do with
 it (`signal`, `kill`) is the operating system's decision. On Windows finding a process opens it, so one you may not
 open raises `io` even with a default; so does every call on a platform that cannot tell a running process from a
@@ -68,7 +69,7 @@ default form is the race-free probe.
 ```go
 exec := import("exec")
 exec.get_process(1 << 30, undefined)   // => undefined
-exec.get_process(1 << 30)              // Error: io
+exec.get_process(1 << 30)              // Error: key_not_found
 exec.get_process(0, undefined)         // Error: invalid_value
 ```
 

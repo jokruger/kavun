@@ -226,10 +226,11 @@ func NewRuntimeErrorValue(kind string, category errs.Category, fatal bool, messa
 // | --- | --- | --- |
 // | `division_by_zero` | `/` or `%` by zero, on `int` and `decimal` | `1 / 0`, `1d / 0d` |
 // | `invalid_argument_type` | an argument outside a member's accepted readings | `[1, 2].join(1.5)` |
-// | `invalid_value` | a value of the right type outside the valid domain — overflow, a declared limit, an empty sequence | `range(1, 4, 0)`; `"ab".repeat(1e12)`; `[].first()` |
+// | `invalid_value` | a value of the right type outside the valid domain — overflow, a declared limit | `range(1, 4, 0)`; `"ab".repeat(1e12)` |
+// | `not_found` | a selection whose data holds no answer and no default was given: an empty receiver of an end reader or aggregator, no element passing the test, a locator's absent value, a missing `fin` band or root | `[].first()`, `[1, 2].index(5)`, `[1].first_if(x => x > 5)` |
 // | `wrong_num_arguments` | wrong argument count | `"a".upper(1)`, `[1, 2].chunk()` |
 // | `index_out_of_bounds` | a read of, or an assignment to, a position outside the sequence | `[1, 2][5]` |
-// | `key_not_found` | a read of a key or field the value does not hold, or any index of `undefined` | `dict({a: 1})["b"]`, `{a: 1}.b` |
+// | `key_not_found` | a read of a key or field the value does not hold, any index of `undefined`, or a module lookup with no entry (`os.get_env`, `exec.get_process`) | `dict({a: 1})["b"]`, `{a: 1}.b` |
 // | `invalid_index_type` | index of the wrong type | `[1, 2]["a"]` |
 // | `invalid_selector` | a selector a type does not answer | `[1, 2].b`, `import("math").b` |
 // | `invalid_unpack_type` | destructuring a value that cannot be unpacked, or with a target form it cannot answer | `a, b := 5`; `pi, ...r := m` on a module `m` |

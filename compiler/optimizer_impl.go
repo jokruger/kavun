@@ -452,7 +452,8 @@ func isBuiltinPureName(name string) bool {
 }
 
 // shadowedBuiltinsIn returns the set of builtin names that are assigned anywhere within root. Any call to such a name
-// at runtime may resolve to a user value and must NOT be constant-folded.
+// at runtime may resolve to a user value and must NOT be constant-folded. The caller adds the names that do not
+// resolve to the builtin in the compiler's symbol table (an embedder binding never appears in the AST).
 func shadowedBuiltinsIn(root ast.Node) map[string]bool {
 	out := make(map[string]bool)
 	usage := collectNameUsage(root)

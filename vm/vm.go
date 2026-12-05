@@ -1370,9 +1370,25 @@ func (v *VM) run() {
 				}
 
 			case value.BuiltinFunction: // fast track for built-in functions
-				res, err := core.BuiltinFunctions[val.Data].Call(v, v.callArgs(numArgs, spread, hasSpread))
+				fn := core.BuiltinFunctions[val.Data]
+				var res core.Value
+				var err error
+				if hasSpread && numArgs+len(spread) == 1 && isFreeMinMax(fn) {
+					// a call that spreads compares values: one value is the answer, never read as a sequence — the
+					// one literal argument on the stack, or the spread's one element
+					if numArgs == 1 {
+						res = v.stack[v.sp-1]
+					} else {
+						res = spread[0]
+					}
+				} else {
+					res, err = fn.Call(v, v.callArgs(numArgs, spread, hasSpread))
+				}
 				v.sp -= numArgs + 1
 				if err != nil {
+					if hasSpread && numArgs+len(spread) == 0 && isFreeMinMax(fn) {
+						err = core.SpreadEmptyHint(err, fn.Name) // the spread left no argument: advise the member form
+					}
 					v.err = err
 					return
 				}

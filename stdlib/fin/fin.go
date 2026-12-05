@@ -15,6 +15,7 @@ import (
 	"github.com/jokruger/kavun/core"
 	"github.com/jokruger/kavun/core/value"
 	"github.com/jokruger/kavun/errs"
+	"github.com/jokruger/kavun/internal/hint"
 )
 
 // The fin module binds github.com/jokruger/fin128: deterministic financial arithmetic over dec128, with every
@@ -79,8 +80,9 @@ import (
 // the tolerance.
 //
 // **Failures.** Data the formula cannot use raises `invalid_value` with fin128's reason —
-// `(fin.payment) the number of periods must be positive`, `(fin.irr) the bracket does not contain a root`,
-// `(fin.straight_line) the salvage value is above the cost`. A wrong argument type raises `invalid_argument_type`,
+// `(fin.payment) the number of periods must be positive`, `(fin.straight_line) the salvage value is above the cost`.
+// A solver that finds no root in its bracket (`rate`, `irr`, `xirr`, `root`) raises `not_found` —
+// `(fin.irr) the bracket does not contain a root` — and [`brackets`](#brackets) tests for it first. A wrong argument type raises `invalid_argument_type`,
 // a wrong count `wrong_num_arguments`, a division by zero `division_by_zero`.
 //
 // ## Function groups
@@ -150,8 +152,9 @@ import (
 //
 // `fin.root(f, [solver,] scale, mode)` finds the `x` where a function crosses zero, by bisection over the
 // solver bracket — the same solver `rate`, `irr` and `xirr` use, so its answer depends only on the bracket and the
-// tolerance. `fin.brackets(f[, solver])` answers whether `f` changes sign across the bracket at all: it tells a
-// bracket that merely missed (widen `hi`) from a function with no root.
+// tolerance. A bracket with no sign change has no root to find, so `root` raises `not_found`;
+// `fin.brackets(f[, solver])` answers whether `f` changes sign across the bracket at all — the test asked first —
+// and tells a bracket that merely missed (widen `hi`) from a function with no root.
 //
 // ```go
 //	fin := import("fin")
@@ -161,6 +164,7 @@ import (
 //	fin.root(x => x * x - 2, 10, "half_even")                     // => 1.4142135624d
 //	fin.root(r => fin.xnpv(r, flows, "ACT/365F", 12, "half_even"), 10, "half_even")   // xirr, spelled out
 //	fin.brackets(x => x - 20)                                     // => false — the default bracket stops at 9
+//	fin.root(x => x - 20, 10, "half_even")                        // Error: not_found
 //	fin.root(x => x - 20, {hi: 50}, 10, "half_even")              // => 20.0000000000d
 // ```
 //
@@ -1368,7 +1372,15 @@ func finRoot(vm core.VM, args []core.Value) (core.Value, error) {
 	if cb.err != nil {
 		return core.Undefined, cb.err
 	}
-	return finResult(a.name, d, err)
+	r, err := finResult(a.name, d, err)
+	if e, ok := err.(*errs.Error); ok && e.Kind == errs.KindNotFound {
+		test := "fin.brackets(f)"
+		if len(args) == 4 {
+			test = "fin.brackets(f, solver)"
+		}
+		e.Hint = func() string { return hint.Fit("test first: " + test) }
+	}
+	return r, err
 }
 
 // Report whether `f` changes sign across the solver bracket; see [The solver](#the-solver-root-and-brackets).

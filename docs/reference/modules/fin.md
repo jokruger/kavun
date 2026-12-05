@@ -51,8 +51,9 @@ max_iter: 100}`). An unknown key raises. The solver is bisection, so its answer 
 the tolerance.
 
 **Failures.** Data the formula cannot use raises `invalid_value` with fin128's reason —
-`(fin.payment) the number of periods must be positive`, `(fin.irr) the bracket does not contain a root`,
-`(fin.straight_line) the salvage value is above the cost`. A wrong argument type raises `invalid_argument_type`,
+`(fin.payment) the number of periods must be positive`, `(fin.straight_line) the salvage value is above the cost`.
+A solver that finds no root in its bracket (`rate`, `irr`, `xirr`, `root`) raises `not_found` —
+`(fin.irr) the bracket does not contain a root` — and [`brackets`](#brackets) tests for it first. A wrong argument type raises `invalid_argument_type`,
 a wrong count `wrong_num_arguments`, a division by zero `division_by_zero`.
 
 ## Function groups
@@ -120,8 +121,9 @@ script-defined convention) — a stated fraction, `fin.year_fraction(n, d)`, cov
 
 `fin.root(f, [solver,] scale, mode)` finds the `x` where a function crosses zero, by bisection over the
 solver bracket — the same solver `rate`, `irr` and `xirr` use, so its answer depends only on the bracket and the
-tolerance. `fin.brackets(f[, solver])` answers whether `f` changes sign across the bracket at all: it tells a
-bracket that merely missed (widen `hi`) from a function with no root.
+tolerance. A bracket with no sign change has no root to find, so `root` raises `not_found`;
+`fin.brackets(f[, solver])` answers whether `f` changes sign across the bracket at all — the test asked first —
+and tells a bracket that merely missed (widen `hi`) from a function with no root.
 
 ```go
 fin := import("fin")
@@ -131,6 +133,7 @@ flows := [{date: d"2026-01-01", amount: -10000}, {date: d"2026-06-30", amount: 2
 fin.root(x => x * x - 2, 10, "half_even")                     // => 1.4142135624d
 fin.root(r => fin.xnpv(r, flows, "ACT/365F", 12, "half_even"), 10, "half_even")   // xirr, spelled out
 fin.brackets(x => x - 20)                                     // => false — the default bracket stops at 9
+fin.root(x => x - 20, 10, "half_even")                        // Error: not_found
 fin.root(x => x - 20, {hi: 50}, 10, "half_even")              // => 20.0000000000d
 ```
 

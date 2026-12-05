@@ -116,11 +116,11 @@ func stringASCIIFastPath(_ Value, s string) bool {
 // `split_once_if`, `separate`, `separate_if`, `split_lines`, `chunk`, `cut`) return an `array` of strings.
 //
 // The edge members `first([d])`, `last([d])`, `min([d])` and `max([d])` answer a `rune`; an empty string has no edge
-// to give, so without the optional trailing default they raise `invalid_value`:
+// to give, so without the optional trailing default they raise `not_found`:
 //
 // ```go
 // "abc".first()        // => 'a'
-// "".first()           // Error: invalid_value: (first) empty sequence
+// "".first()           // Error: not_found: (first) empty sequence
 // "".first('?')        // => '?'
 // "banana".min()       // => 'a'
 // "banana".max()       // => 'n'

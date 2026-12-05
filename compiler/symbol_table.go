@@ -1,6 +1,13 @@
 package compiler
 
-import "slices"
+import (
+	"fmt"
+	"slices"
+
+	"github.com/jokruger/kavun/errs"
+	"github.com/jokruger/kavun/internal/hint"
+	"github.com/jokruger/kavun/vm"
+)
 
 // SymbolScope represents a symbol scope.
 type SymbolScope string
@@ -65,18 +72,47 @@ func (t *SymbolTable) Define(name string) *Symbol {
 	return symbol
 }
 
-// DefineBuiltin adds a symbol for builtin function.
+// DefineBinding defines name as an embedder's binding: a global the host sets and reads (kavun.Script's bindings).
+// A binding named like a free builtin function is refused — a host error, raised before anything compiles: the host
+// would otherwise replace a builtin for every script it runs, unseen by their authors. A script may still define the
+// name itself (min := …), where the reader sees it.
+func (t *SymbolTable) DefineBinding(name string) (*Symbol, error) {
+	if _, ok := vm.BuiltinFunctions[name]; ok {
+		e := errs.NewHostError(fmt.Sprintf("binding %q is the name of a builtin function", name))
+		e.Hint = func() string { return hint.Fit("choose another name") }
+		return nil, e
+	}
+	return t.Define(name), nil
+}
+
+// DefineBuiltin adds a symbol for builtin function. A builtin never displaces a name already defined in the root
+// scope: a global of an earlier compilation on the same table keeps its definition, as a script definition shadows
+// a builtin. (An embedder binding never takes a builtin's name: DefineBinding refuses it.) Defining the same builtin
+// again answers the symbol already defined.
 func (t *SymbolTable) DefineBuiltin(index int, name string) *Symbol {
 	if t.parent != nil {
 		return t.parent.DefineBuiltin(index, name)
 	}
 
+	prev, defined := t.store[name]
+	if defined && prev.Scope == ScopeBuiltin && prev.Index == index {
+		return prev
+	}
+	if defined {
+		for _, s := range t.builtinSymbols {
+			if s.Name == name && s.Index == index {
+				return s // already defined, and shadowed
+			}
+		}
+	}
 	symbol := &Symbol{
 		Name:  name,
 		Index: index,
 		Scope: ScopeBuiltin,
 	}
-	t.store[name] = symbol
+	if !defined {
+		t.store[name] = symbol
+	}
 	t.builtinSymbols = append(t.builtinSymbols, symbol)
 	return symbol
 }
@@ -149,6 +185,19 @@ func (t *SymbolTable) BuiltinSymbols() []*Symbol {
 		return t.parent.BuiltinSymbols()
 	}
 	return t.builtinSymbols
+}
+
+// IsBuiltin reports whether name, looked up from this scope outwards, is a builtin symbol: the innermost scope that
+// defines the name decides, so a binding, a global, a local or a parameter of the name answers false. It defines
+// nothing (unlike Resolve, it never records a free variable): for the optimizer, which asks about a whole tree
+// before any of its scopes exist.
+func (t *SymbolTable) IsBuiltin(name string) bool {
+	for s := t; s != nil; s = s.parent {
+		if sym, ok := s.store[name]; ok {
+			return sym.Scope == ScopeBuiltin
+		}
+	}
+	return false
 }
 
 // ResolveBuiltin looks up the fixed index of the builtin originally registered under name, via BuiltinSymbols

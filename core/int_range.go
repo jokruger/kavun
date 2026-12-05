@@ -133,7 +133,7 @@ func NewStaticIntRangeValue(o *IntRange) Value {
 //
 // The element answers (`first`, `last`, `min`, `max`) and the aggregations (`sum`, `avg`): all six carry the uniform
 // optional trailing `[default]`: an empty range has no answer to give, so without a
-// default they raise `invalid_value`. The default is a value, never a function: a function given there raises
+// default they raise `not_found`. The default is a value, never a function: a function given there raises
 // `invalid_argument_type` at the argument, on a non-empty range too — a test is [`first_if`](#first_if) /
 // [`last_if`](#last_if); a key or a projection goes through `array()` (`r.array().min_by(fn)`,
 // `r.array().map(fn).sum()`).
@@ -611,8 +611,8 @@ func intRangeEveryIf(vm VM, name string, v Value, args []Value) (bool, error) {
 }
 
 // intRangeLocateIf is the body of index_if and index_last_if: the position of the first / last element passing
-// the test (index_last_if walks from the end, stopping at the first pass it meets); a miss answers undefined, or
-// the trailing default.
+// the test (index_last_if walks from the end, stopping at the first pass it meets); a miss raises not_found unless
+// the trailing default is given.
 func intRangeLocateIf(vm VM, name string, v Value, args []Value, last bool) (Value, error) {
 	if len(args) > 2 {
 		return Undefined, ErrArgCount
@@ -635,10 +635,10 @@ func intRangeLocateIf(vm VM, name string, v Value, args []Value, last bool) (Val
 			return Undefined, err
 		}
 		if hit {
-			return locatorAnswer(i, args[1:])
+			return locatorAnswer(name, i, args[1:])
 		}
 	}
-	return locatorAnswer(-1, args[1:])
+	return locatorAnswer(name, -1, args[1:])
 }
 
 // intRangeFindIf is the body of first_if and last_if: the first / last element passing the test (last_if walks
@@ -678,8 +678,8 @@ func intRangeFindIf(vm VM, name string, v Value, args []Value, last bool) (Value
 //   - an array         raises: one argument is one int (the slot takes exactly one value)
 //   - a range          a piece: deferred until the vectorized integer sequence type exists, so it raises (never
 //                      approximated by an array)
-// A function raises (the test form is index_if / index_last_if). A miss answers undefined, or the trailing
-// default.
+// A function raises (the test form is index_if / index_last_if). A miss raises not_found unless the trailing
+// default is given.
 // ---------------------------------------------------------------------------
 
 // intRangeLocate is the body of index and index_last; name is the member called and test its test form, for the
@@ -715,7 +715,7 @@ func intRangeLocate(name, test string, v Value, args []Value, last bool) (Value,
 			}
 		}
 	}
-	return locatorAnswer(idx, dflt)
+	return locatorAnswer(name, idx, dflt)
 }
 
 // ---------------------------------------------------------------------------

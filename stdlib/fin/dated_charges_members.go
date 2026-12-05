@@ -95,10 +95,14 @@ func datedChargesBands(_ core.VM, v core.Value, id member.ID, args []core.Value)
 
 // Answer the amount in force on the date `on`; `fallback` answers **only** a date before the first band.
 //
+// A date before the first band is a miss: without the `fallback` it raises `not_found`. The fallback is a
+// `decimal` amount, not a value of any type — the answer feeds decimal calculations, so another type would only fail
+// later, away from where it was passed.
+//
 // ```go
 // fin := import("fin")
 // dc := fin.dated_charges("2026-01-01:25, 2026-07-01:30")
-// dc.at(d"2025-12-31")                            // Error: invalid_value: (at) no band covers the argument
+// dc.at(d"2025-12-31")                            // Error: not_found: (at) no band covers the argument
 // dc.at(d"2025-12-31", 20)                        // => 20d — the fallback, before the first band only
 // dc.at(d"2026-08-01", 20)                        // => 30d
 // ```
@@ -119,7 +123,10 @@ func datedChargesAt(_ core.VM, v core.Value, id member.ID, args []core.Value) (c
 	}
 	if len(args) == 1 {
 		d, err := t.At(on)
-		return decimal(name, d, err)
+		if err != nil {
+			return core.Undefined, atMiss(name, "dc", err)
+		}
+		return decimal(name, d, nil)
 	}
 	fallback, err := core.DecimalArg(name, "fallback", args[1])
 	if err != nil {

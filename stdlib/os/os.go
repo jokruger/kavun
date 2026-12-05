@@ -8,6 +8,7 @@ import (
 
 	"github.com/jokruger/kavun/core"
 	"github.com/jokruger/kavun/errs"
+	"github.com/jokruger/kavun/internal/hint"
 	"github.com/jokruger/kavun/stdlib/internal/modkit"
 	"github.com/jokruger/kavun/stdlib/rand"
 )
@@ -26,7 +27,8 @@ import (
 // ```
 //
 // **Failures.** Everything the world can refuse raises kind `io`, with the operation named in the message:
-// `(os.chdir) chdir /nope: no such file or directory`. A function whose success has no result answers `undefined`.
+// `(os.chdir) chdir /nope: no such file or directory`. A variable that is not set is a miss, not a refusal:
+// [`get_env`](#get_env) raises `key_not_found` unless its default is given ([`has_env`](#has_env) asks first). A function whose success has no result answers `undefined`.
 //
 //kavun:module os id=value.ModuleOs impure
 
@@ -94,15 +96,15 @@ func osEnviron(vm core.VM, args []core.Value) (ret core.Value, err error) {
 
 // Answer an environment variable's value.
 //
-// `key` is a `string`. A variable set to the empty string answers `""`. A missing variable raises `io`
-// (`(os.get_env) environment variable "KEY" is not set`), unless a default is given — then the default is answered
+// `key` is a `string`. A variable set to the empty string answers `""`. A missing variable raises `key_not_found`
+// (`(os.get_env) variable "KEY" not found in the environment`), unless a default is given — then the default is answered
 // as-is. To ask only whether a variable is set, use [`has_env`](#has_env).
 //
 // ```go
 // os := import("os")
 // os.get_env("KAVUN_SURELY_UNSET_VARIABLE", "fallback")   // => "fallback"
 // os.get_env("KAVUN_SURELY_UNSET_VARIABLE", undefined)    // => undefined
-// os.get_env("KAVUN_SURELY_UNSET_VARIABLE")               // Error: io
+// os.get_env("KAVUN_SURELY_UNSET_VARIABLE")               // Error: key_not_found
 // ```
 //
 //kavun:fn get_env slot=3 impure (key[, default]) -> string
@@ -119,7 +121,14 @@ func osGetenv(vm core.VM, args []core.Value) (core.Value, error) {
 		if len(args) == 2 {
 			return args[1], nil
 		}
-		return modkit.RaiseIO("os.get_env", fmt.Errorf("environment variable %q is not set", s1))
+		return modkit.RaiseKeyNotFound("os.get_env", fmt.Sprintf("variable %q", s1), "the environment", func() string {
+			if hint.Quotable(s1) {
+				if h := hint.Fit("pass a default: os.get_env(" + core.NewStringValue(s1).String() + ", default)"); h != "" {
+					return h
+				}
+			}
+			return "pass a default: os.get_env(key, default)"
+		})
 	}
 	return core.NewStringValue(s), nil
 }

@@ -454,21 +454,24 @@ func arrayNone(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	return BoolValue(!hit), nil
 }
 
-// Answer the first position of an element equal to `x`, or `undefined` (the `default` when given) on a miss.
+// Answer the first position of an element equal to `x`; a miss raises `not_found` unless the `default` is given.
 //
 // `x` is one element, an `array` included.
 //
 // `index` and [`index_last`](#index_last) locate a value; [`index_if`](#index_if) and
 // [`index_last_if`](#index_last_if) locate an element passing a test. A function raises here.
 //
-// Never variadic — the optional trailing argument is always the miss default, never a second value to match. A
-// miss answers `undefined` (never `-1`). The value to locate is required.
+// Never variadic — the optional trailing argument is always the miss default, never a second value to match; it
+// is answered as-is, `undefined` included. The value to locate is required. To ask only whether the element is
+// there, test membership with `x in xs`.
 //
 // ```go
 // [1, 2, 3, 2].index(2)          // => 1
 // [1, 2, 3, 2].index_last(2)     // => 3
-// [1, 2].index(9)                // => undefined — a miss, never -1
+// [1, 2].index(9)                // Error: not_found — a miss raises, never -1
 // [1, 2].index(9, -1)            // => -1 — the explicit default
+// [1, 2].index(9, undefined)     // => undefined
+// 9 in [1, 2]                    // => false — the membership test
 // [[1, 2], [3, 4]].index([3, 4]) // => 1 — an array is one element
 // [0, undefined, "", 7, 0].index_if(is_true)   // => 3 — the test form
 // [1, 2].index()                 // Error: wrong_num_arguments
@@ -480,16 +483,16 @@ func arrayIndex(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	return arrayLocate("index", "index_if", v, args, false)
 }
 
-// Answer the last position of an element equal to `x`, or `undefined` (the `default` when given) on a miss; see
-// [`index`](#index).
+// Answer the last position of an element equal to `x`; a miss raises `not_found` unless the `default` is given;
+// see [`index`](#index).
 //
 //kavun:member index_last pure (x[, default]) -> int
 func arrayIndexLast(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	return arrayLocate("index_last", "index_last_if", v, args, true)
 }
 
-// Answer the first position of an element that passes the test, or `undefined` (the `default` when given) on a
-// miss.
+// Answer the first position of an element that passes the test; a miss raises `not_found` unless the `default` is
+// given.
 //
 // The test gets the element, or `(index, element)` when it does not accept one argument
 // ([callbacks](#callbacks)).
@@ -497,8 +500,9 @@ func arrayIndexLast(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // ```go
 // [1, 2, 3].index_if(func(x) { return x > 1 })       // => 1
 // [1, 2, 3].index_last_if(func(x) { return x > 1 })  // => 2
-// [1, 2].index_if(func(x) { return x > 5 })          // => undefined
+// [1, 2].index_if(func(x) { return x > 5 })          // Error: not_found
 // [1, 2].index_if(func(x) { return x > 5 }, -1)      // => -1
+// [1, 2].contains_if(func(x) { return x > 5 })       // => false — the membership test
 // ```
 //
 //kavun:member index_if pure (pred[, default]) -> int
@@ -506,8 +510,8 @@ func arrayIndexIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	return arrayLocateIf(vm, id.String(), v, args, false)
 }
 
-// Answer the last position of an element that passes the test, or `undefined` (the `default` when given) on a
-// miss; see [`index_if`](#index_if).
+// Answer the last position of an element that passes the test; a miss raises `not_found` unless the `default` is
+// given; see [`index_if`](#index_if).
 //
 //kavun:member index_last_if pure (pred[, default]) -> int
 func arrayIndexLastIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
@@ -1021,7 +1025,7 @@ func arraySortWith(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 // people.max_by(p => p.age).name     // => "Ann"
 // ["ccc", "a", "bb"].min_by(s => s.len())   // => "a"
 // [].min_by(x => x, "none")          // => "none"
-// [].min_by(x => x)                  // Error: invalid_value
+// [].min_by(x => x)                  // Error: not_found
 // ```
 //
 //kavun:member min_by pure (fn[, default]) -> value
@@ -1333,7 +1337,7 @@ func arrayLast(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 //
 // The test gets the element, or `(index, element)` when it does not accept one argument
 // ([callbacks](#callbacks)); the answer is the element either way. A miss — nothing passes, or the array is empty —
-// raises `invalid_value`, as [`first`](#first) does on an empty array, unless the trailing `default` is given; it is
+// raises `not_found`, as [`first`](#first) does on an empty array, unless the trailing `default` is given; it is
 // answered as-is. The position is [`index_if`](#index_if).
 //
 // ```go
@@ -1341,8 +1345,8 @@ func arrayLast(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // [1, 2, 3, 4].last_if(func(x) { return x < 4 })      // => 3
 // [5, 6, 7].first_if(func(i, x) { return i == 2 })    // => 7 — the element, not the index
 // [1, 2].first_if(func(x) { return x > 5 }, 0)        // => 0 — the default
-// [1, 2].first_if(func(x) { return x > 5 })           // Error: invalid_value: (first_if) no element passes the test
-// [].last_if(func(x) { return true })                 // Error: invalid_value
+// [1, 2].first_if(func(x) { return x > 5 })           // Error: not_found: (first_if) no element passes the test
+// [].last_if(func(x) { return true })                 // Error: not_found
 // ```
 //
 //kavun:member first_if pure (pred[, default]) -> value

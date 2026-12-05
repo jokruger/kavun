@@ -407,6 +407,7 @@ Common runtime error kinds (from `e.kind()` / error messages, full list in [lang
 | `unresolved reference` | variable not declared |
 | `redeclared` | `:=` used on an already-declared name in the same scope |
 | `index_out_of_bounds` | out-of-range array/string/bytes index; a strict slice bound out of range or against the step |
+| `not_found` | a selection with no answer: `[].first()`, `[1].index(5)`, `first_if` nothing passes — pass the default |
 | `not_sliceable` | a slice of a value without positions, or a zero step |
 | `not_assignable` | type doesn't support assignment via indexing/field access |
 | `requirement` | a `require(cond, payload)` whose condition was falsy |
@@ -501,7 +502,9 @@ f"{s:>10}"    // right-align in width 10
 
 ```go
 len(x); copy(x); is_true(x); is_view(x)   // is_view: is THIS header borrowing another's body?
-min(3, 1, 2); max(3, 1, 2)  // 1; 3 -- variadic selection over ARGUMENTS; min() raises; min(arr...) == arr.min()
+min(3, 1, 2); max(3, 1, 2)  // 1; 3 -- two or more ARGUMENTS are compared; min() raises
+min(a); max(a)              // ONE argument is a sequence: a.min(), a.max(); empty raises (a.min(default) answers one)
+min(a...); min(x, a...)     // a call that spreads always compares values: min([[3, 1]]...) is [3, 1]
 
 // array
 a = [3, 1, 2]
@@ -515,7 +518,8 @@ a.keep(x => x > 1)                 // Runtime Error -- a function is never a val
 a.contains(2); a.count(2, 3); a.contains_only(1, 2, 3)   // true; 2; true -- value forms REQUIRE an argument
 a.contains_if(fn); a.count_if(fn); a.contains_only_if(fn)   // contains_if == any, contains_only_if == all
 a.any(fn); a.all(fn); a.none(fn)   // quantifiers take a test only; on [] they answer false, true, true
-a.index(2); a.index_if(fn); a.index_last(2); a.index_last_if(fn)   // a miss answers undefined (never -1), or a default
+a.index(2); a.index_if(fn); a.index_last(2); a.index_last_if(fn)   // a miss RAISES not_found (never -1) unless a default:
+                                                                    // a.index(9, -1); ask first with 9 in a / contains_if
 a.first_if(x => x > 1); a.last_if(fn)   // 3; 2 -- the element; a miss RAISES unless a default: a.first_if(fn, 0)
 a.take_while(x => x > 1); a.drop_while(x => x > 1)   // [3]; [1, 2]
 a.separate(1); a.separate_if(x => x > 1)   // [[1], [3, 2]]; [[3, 2], [1]] -- [passing, rest]
@@ -568,7 +572,7 @@ for k in d { }              // yields KEYS in lexical order (dict and record ali
 // the quantifiers, the _by functions): the element (dict: the key) if it accepts 1 argument, else
 // (index, element) (dict: (key, value)); reduce: (acc, element), else (acc, index, element);
 // sort_with: (a, b). func(x, ...rest) gets the element.
-a.map(min); ["1", "2"].map(int); ["a", "z"].keep_if("abc".contains)   // builtins and bound members are callbacks too
+rows.map(min); ["1", "2"].map(int); ["a", "z"].keep_if("abc".contains)   // builtins and bound members are callbacks too
 a.map((i, x) => x * i)      // a lambda is the one way to pick another form, reorder, fix or drop arguments
 // for_each makes a FULL pass, ignores the callback's return, and returns the receiver
 ```

@@ -5,9 +5,10 @@ The absence of a value.
 
 ## Overview
 
-`undefined` is what the language answers where there is nothing to answer: a locator miss, a function that
-returns nothing. (An **aggregation** on an empty sequence is not in that list — `[].first()`
-raises, because an element can itself be `undefined` and the two cases must stay distinguishable. See
+`undefined` is what the language answers where there is nothing to answer: a soft read (`x[?k]`, `x.?name`), an
+absent part of a structured answer (`split_once` without the separator), a function that returns nothing. (A
+**selection** that finds nothing is not in that list — `[].first()` and `[1].index(5)` raise `not_found`, because
+an element can itself be `undefined` and the two cases must stay distinguishable. See
 [array § Overview](array.md#overview).) It is not an error and not a zero — it is *absence*, and it
 has the thinnest member surface in the language: **`format()`, `is_true()`, and the conversion members with a
 mandatory default** (`undefined.int(0)` → `0` — see [Absence and defaults](#absence-and-defaults)). Absence can
@@ -25,7 +26,8 @@ is_undefined(undefined)   // => true
 ## Where it appears
 
 ```go
-[1, 2].index(9)      // => undefined — a locator miss (never -1)
+"abc".split_once("=")   // => ["abc", undefined, undefined] — an absent part of a structured answer
+{a: 1}.?b               // => undefined — a soft read
 
 f := func() { }      // no return value
 f()                  // => undefined
@@ -34,9 +36,9 @@ g := func() out { }  // a named result starts as undefined
 g()                  // => undefined — until the body (or a deferred handler) assigns it
 ```
 
-A locator miss also takes an optional trailing default that replaces the `undefined` answer:
-`[1, 2].index(9, -1)` → `-1`. An aggregation on an empty sequence is not absence: it raises unless a trailing
-default is given, which it then answers — `[].first(0)` → `0`. A read of a missing part is not absence either:
+A selection that finds nothing is not absence: a locator miss (`[1, 2].index(9)`) and an aggregation on an empty
+sequence (`[].first()`) raise `not_found` unless a trailing default is given, which they then answer as-is —
+`[1, 2].index(9, -1)` → `-1`, `[].first(0)` → `0`, `[1, 2].index(9, undefined)` → `undefined`. A read of a missing part is not absence either:
 `d["missing"]` and `r.missing` raise (see [dict](dict.md) and [record](record.md)).
 
 ## Operators
@@ -138,9 +140,9 @@ the member answers the default. It materializes the absence with a fallback, and
 test-for-undefined dance:
 
 ```go
-[1, 2].index(9).int(-1)     // => -1 — instead of: i := [1, 2].index(9); if i == undefined { ... }
+{a: 1}.?b.int(-1)           // => -1 — instead of: x := {a: 1}.?b; if x == undefined { ... }
 {a: 1}.?b.string("-")       // => "-"
-[1, 2].index(2).int(-1)     // => 1 — on a present value the member is the ordinary conversion
+{a: 1}.?a.int(-1)           // => 1 — on a present value the member is the ordinary conversion
 ```
 
 The default is answered **as-is** — an explicit opt-out, not a type-checked replacement value

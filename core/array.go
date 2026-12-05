@@ -54,13 +54,13 @@ func NewArrayValue(arr []Value, immutable bool) Value {
 // set of *elements*, an element-for-element substitution.
 //
 // `first`, `last`, `min`, `max`, `sum`, `avg` all take the uniform optional trailing default. An **empty receiver
-// has no answer to give**, so without a default they raise `invalid_value` — exactly like a failed conversion, and
-// with the same one opt-out. `min`/`max` need mutually comparable elements; `sum`/`avg` need numeric ones. With
+// has no answer to give**, so without a default they raise `not_found` — the miss of a selection, with the same one
+// opt-out as a failed conversion. `min`/`max` need mutually comparable elements; `sum`/`avg` need numeric ones. With
 // all-`int` input `avg` is an `int` (integer division) — include a float for a fractional mean.
 //
 // ```go
 // [1, 2, 3].first()        // => 1
-// [].first()               // Error: invalid_value: (first) empty sequence
+// [].first()               // Error: not_found: (first) empty sequence
 // [].first(0)              // => 0
 // [].sum(0)                // => 0 — the empty sum is the caller's to name, not the language's
 // [1, 2, 3].sum()          // => 6
@@ -467,7 +467,7 @@ func NewArrayValue(arr []Value, immutable bool) Value {
 // ```go
 // [5, 6].map(func(i, x) { return i })             // => [0, 1] — accepts two, not one
 // [5, 6].map(func(x, ...rest) { return x * 2 })   // => [10, 12] — accepts one: the element
-// [3, 1].map(min)                                 // => [3, 1]
+// [[3, 1], [2]].map(min)                          // => [1, 2] — min of one argument: its smallest element
 // ["a", "z"].keep_if("abc".contains)              // => ["a"]
 // [5, 6].map((i, x) => [x, i])                    // => [[5, 0], [6, 1]] — a lambda picks the form and the order
 // [1, 2].reduce(0, max)                           // => 2
@@ -959,7 +959,7 @@ func arrayEveryIf(vm VM, name string, v Value, args []Value) (bool, error) {
 }
 
 // arrayLocateIf is the body of index_if and index_last_if: the position of the first / last element passing the
-// test; a miss answers undefined, or the trailing default.
+// test; a miss raises not_found unless the trailing default is given.
 func arrayLocateIf(vm VM, name string, v Value, args []Value, last bool) (Value, error) {
 	if len(args) > 2 {
 		return Undefined, ErrArgCount
@@ -981,7 +981,7 @@ func arrayLocateIf(vm VM, name string, v Value, args []Value, last bool) (Value,
 			}
 		}
 	}
-	return locatorAnswer(idx, args[1:])
+	return locatorAnswer(name, idx, args[1:])
 }
 
 // arrayFindIf is the body of first_if and last_if: the first / last element passing the test (last_if walks from
@@ -1118,8 +1118,8 @@ func arrayReplacedIf(vm VM, name string, v Value, args []Value) ([]Value, error)
 // ---------------------------------------------------------------------------
 // The locators: index(x[, default]) / index_last(x[, default]) — the position of the first / last element equal to
 // x, which is one element whatever its type (an array can hold one of anything). A function raises (the test form
-// is index_if / index_last_if). A miss answers undefined, or the trailing default. Never variadic: the second slot
-// is the default.
+// is index_if / index_last_if). A miss raises not_found unless the trailing default is given. Never variadic: the
+// second slot is the default.
 // ---------------------------------------------------------------------------
 
 // arrayLocate is the body of index and index_last; name is the member called and test its test form, for the
@@ -1141,7 +1141,7 @@ func arrayLocate(name, test string, v Value, args []Value, last bool) (Value, er
 			}
 		}
 	}
-	return locatorAnswer(idx, dflt)
+	return locatorAnswer(name, idx, dflt)
 }
 
 // ---------------------------------------------------------------------------

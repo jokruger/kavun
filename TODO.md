@@ -7,7 +7,7 @@ one is never reused. Markers: **DECIDED** / **RULED** = a ruling already made (d
 *(agent)* = from the 2026-12-03 LLM / AI-agent author probes, *(derived)* = proposed while reorganising,
 not yet reviewed.
 
-Next free ID: **T180**
+Next free ID: **T183**
 
 ## 1. Diagnostics and hints
 
@@ -42,9 +42,6 @@ Places where a mistaken script silently lands in another valid reading instead o
   bytes), range and dict twins, and what each would answer there.
 - **T014** · Survey of the commonly cited problems of Python, JS, Lua, … — make sure Kavun does not have each,
   or has a stated design for it.
-- **T163** · A locator miss — `index` / `index_if` / `index_last` / `index_last_if` answer `undefined` on a miss,
-  while `first_if` / `last_if` (and `first` / `last` on an empty receiver) raise unless a default is given.
-  Decide whether a locator miss should raise too (the trailing default being the opt-out, as everywhere else).
 - **T166** · An in-place add through a view writes into the source — `base := [1, 2, 3, 4];
   base.slice_view(0, 2).concat_in_place([9])` leaves `base` as `[1, 2, 9, 4]` (`push_in_place` the same):
   the view's growth overwrites the element after its window. Decide the contract (refuse growth on a view, detach,
@@ -64,6 +61,13 @@ Places where a mistaken script silently lands in another valid reading instead o
   `[undefined]`, while `[undefined].avg()` (it divides) and every longer receiver holding `undefined` raise.
   Decide whether the aggregators should check their elements (and which: `undefined` only, or every element no
   operator would accept, e.g. `["a"].sum()`).
+- **T180** · A two-argument function as an element callback reads `(index, element)` silently — `xs.map(f)` with
+  `f(a, b)` calls `f(index, element)`, so a function meant for two values gets the position as its first one and
+  answers something plausible (JavaScript's `[3, 1].map(Math.min)` → `[NaN, NaN]` is the classic case). Decide
+  whether the pair alone may choose that reading, or whether it needs a spelling of its own.
+- **T182** · `io.read_line([default])` at end of input raises `io` with no hint — by P-1 the end of input is a
+  miss of a selection that takes a default, not a refusal of the world. Decide its kind (`not_found`?) and give it
+  the default hint (`pass a default: io.read_line(default)`).
 
 ## 3. Tooling and authoring loop
 

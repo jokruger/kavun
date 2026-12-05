@@ -22,6 +22,7 @@ const (
 	KindInvalidArgumentType   = "invalid_argument_type"
 	KindIndexOutOfBounds      = "index_out_of_bounds"
 	KindKeyNotFound           = "key_not_found"
+	KindNotFound              = "not_found"
 	KindWrongNumArguments     = "wrong_num_arguments"
 	KindNotAccessible         = "not_accessible"
 	KindNotAssignable         = "not_assignable"
@@ -562,6 +563,18 @@ func NewRequirementError(detail string) *Error {
 
 func NewInvalidValueError(detail string) *Error {
 	return &Error{Kind: KindInvalidValue, Recoverable: true, Message: detail}
+}
+
+// NewNotFoundError is a selection's miss: the call was well-formed, but the data holds no answer — an empty receiver
+// of an end reader or aggregator, no element passing a test, a locator's absent value, a band or root that does
+// not exist. Positional and key reads keep index_out_of_bounds / key_not_found, conversions keep conversion.
+// context is the member as the script spells it ("index", "fin.irr").
+func NewNotFoundError(context string, detail string) *Error {
+	return &Error{
+		Kind:        KindNotFound,
+		Recoverable: true,
+		Message:     "(" + context + ") " + detail,
+	}
 }
 
 func NewModuleNotFoundError(name string, path string) *Error {

@@ -269,7 +269,7 @@ func TestModuleFailuresRaise(t *testing.T) {
 		{"hex.decode", `h := import("hex"); h.decode("zz")`, "conversion", "(hex.decode)"},
 		{"re.pattern", `r := import("re"); r.pattern("(")`, "invalid_value", "(re.pattern)"},
 		{"fin.payment", `f := import("fin"); f.payment(0.05d, 0, 1000, 0, "arrears", 2, "half_even")`, "invalid_value", "(fin.payment)"},
-		{"fin.irr", `f := import("fin"); f.irr([-100, -50], 10, "half_even")`, "invalid_value", "(fin.irr)"},
+		{"fin.irr", `f := import("fin"); f.irr([-100, -50], 10, "half_even")`, "not_found", "(fin.irr)"},
 		{"fin.per_year", `f := import("fin"); f.per_year("fortnightly")`, "invalid_value", "(fin.per_year)"},
 	}
 	for _, tc := range cases {
@@ -523,8 +523,11 @@ func TestOSEnv(t *testing.T) {
 	require.Equal(t, "true", out)
 
 	_, err = run(`import("os").get_env("KAVUN_ENV_UNSET")`)
-	requireKind(err, "io")
-	require.True(t, strings.Contains(err.Error(), `(os.get_env) environment variable "KAVUN_ENV_UNSET" is not set`), err.Error())
+	requireKind(err, "key_not_found")
+	require.True(t, strings.Contains(err.Error(), `(os.get_env) variable "KAVUN_ENV_UNSET" not found in the environment`), err.Error())
+	var re *kavun.RuntimeError
+	require.True(t, errors.As(err, &re))
+	require.Equal(t, `pass a default: os.get_env("KAVUN_ENV_UNSET", default)`, re.Hint())
 
 	out, err = run(`os := import("os"); out = [os.has_env("KAVUN_ENV_SET"), os.has_env("KAVUN_ENV_EMPTY"), os.has_env("KAVUN_ENV_UNSET")]`)
 	require.NoError(t, err)
@@ -1162,8 +1165,11 @@ func TestExecGetProcess(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, `[undefined, true]`, out)
 	_, err = run(fmt.Sprintf(`import("exec").get_process(%d)`, missing))
-	requireKind(err, "io")
-	require.True(t, strings.Contains(err.Error(), fmt.Sprintf("(exec.get_process) no process with pid %d", missing)), err.Error())
+	requireKind(err, "key_not_found")
+	require.True(t, strings.Contains(err.Error(), fmt.Sprintf("(exec.get_process) pid %d not found in the running processes", missing)), err.Error())
+	var re *kavun.RuntimeError
+	require.True(t, errors.As(err, &re))
+	require.Equal(t, fmt.Sprintf("pass a default: exec.get_process(%d, default)", missing), re.Hint())
 
 	for _, src := range []string{`import("exec").get_process(0)`, `import("exec").get_process(-1)`,
 		`import("exec").get_process(0, undefined)`, `import("exec").get_process(-1, undefined)`,

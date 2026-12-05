@@ -28,14 +28,14 @@ u"e\u0301".len()    // => 2 — e + combining acute: two code points, one on-scr
 ```
 
 The edge members `first([d])`, `last([d])`, `min([d])` and `max([d])` take the optional trailing default; an
-empty receiver has no answer to give, so without one they raise `invalid_value`. `min`/`max` compare by code point.
+empty receiver has no answer to give, so without one they raise `not_found`. `min`/`max` compare by code point.
 There is no `sum`/`avg`.
 
 ```go
 u"abc".first()      // => 'a'
 u"bca".min()        // => 'a'
 u"".first('?')      // => '?'
-u"".first()         // Error: invalid_value: (first) empty sequence
+u"".first()         // Error: not_found: (first) empty sequence
 u"ab".first(len)    // Error: invalid_argument_type — the default is a value, never a function
 ```
 
@@ -757,14 +757,14 @@ u"ab".first_if(c => c > 'a')  // => 'b'
 Answer the first symbol that passes the test; a miss raises unless a default is given.
 
 The test gets the symbol, or `(index, symbol)` when it does not accept one argument ([callbacks](#callbacks));
-the answer is the symbol either way. A miss — nothing passes, or the receiver is empty — raises `invalid_value`,
+the answer is the symbol either way. A miss — nothing passes, or the receiver is empty — raises `not_found`,
 as [`first`](#first) does on empty runes, unless the trailing `default` is given.
 
 ```go
 u"ab1c2".first_if(func(r) { return r >= '0' && r <= '9' })   // => '1'
 u"ab1c2".last_if(func(r) { return r >= '0' && r <= '9' })    // => '2'
 u"abc".first_if(func(r) { return r == 'z' }, '?')            // => '?'
-u"abc".first_if(func(r) { return r == 'z' })                 // Error: invalid_value
+u"abc".first_if(func(r) { return r == 'z' })                 // Error: not_found
 ```
 
 <a id="flat_map"></a>
@@ -853,16 +853,17 @@ Report whether the `runes` value ends with the element or run, or with any of a 
 <a id="index"></a>
 ### `index(x[, default]) -> int`
 
-Answer the first position of a match of an element or a run, or `undefined` (the `default` when given) on a miss.
+Answer the first position of a match of an element or a run; a miss raises `not_found` unless the `default` is given.
 
-Element or run, required; a miss answers `undefined` — never `-1` — or the optional trailing default.
+Element or run, required; a miss raises — never `-1` — unless the optional trailing default is given, which is
+answered as-is; to ask only whether the match is there, test membership with `x in r`.
 Deliberately singular: `index` can miss, so its second argument is the default, and there is no variadic set
 form. A function raises: the test forms are [`index_if`](#index_if) and [`index_last_if`](#index_last_if).
 
 ```go
 u"héllo".index('l')             // => 2 — symbol position
 u"héllo".index("llo")           // => 2
-u"abc".index('z')               // => undefined
+u"abc".index('z')               // Error: not_found
 u"abc".index('z', -1)           // => -1 — only if you ask for it
 u"héllo".index_last('l')        // => 3
 u"héllo".index()                // Error: wrong_num_arguments
@@ -871,25 +872,26 @@ u"héllo".index()                // Error: wrong_num_arguments
 <a id="index_if"></a>
 ### `index_if(pred[, default]) -> int`
 
-Answer the first position of a symbol that passes the test, or `undefined` (the `default` when given) on a miss.
+Answer the first position of a symbol that passes the test; a miss raises `not_found` unless the `default` is given.
 
 The test gets the symbol, or `(index, symbol)` when it does not accept one argument ([callbacks](#callbacks)).
 
 ```go
 u"abc".index_if(func(r) { return r > 'a' })        // => 1
 u"abc".index_last_if(func(r) { return r > 'a' })   // => 2
+u"abc".index_if(func(r) { return r > 'z' })        // Error: not_found
 u"abc".index_if(func(r) { return r > 'z' }, -1)    // => -1
 ```
 
 <a id="index_last"></a>
 ### `index_last(x[, default]) -> int`
 
-Answer the last position of a match, or `undefined` (the `default` when given) on a miss; see [`index`](#index).
+Answer the last position of a match; a miss raises `not_found` unless the `default` is given; see [`index`](#index).
 
 <a id="index_last_if"></a>
 ### `index_last_if(pred[, default]) -> int`
 
-Answer the last position of a symbol that passes the test, or `undefined` (the `default` when given) on a miss; see [`index_if`](#index_if).
+Answer the last position of a symbol that passes the test; a miss raises `not_found` unless the `default` is given; see [`index_if`](#index_if).
 
 <a id="insert"></a>
 ### `insert(i, ...items) -> runes`

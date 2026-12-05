@@ -124,7 +124,10 @@ func traceCompileRun(
 
 	symTable := compiler.NewSymbolTable()
 	for name, value := range symbols {
-		sym := symTable.Define(name)
+		sym, err := symTable.DefineBinding(name) // the embedder's bindings, refused as kavun.Script refuses them
+		if err != nil {
+			return nil, nil, err
+		}
 		globals[sym.Index] = value
 	}
 	for idx, name := range vm.BuiltinFunctionNames {
@@ -2687,13 +2690,13 @@ func TestString(t *testing.T) {
 	expectRun(t, `out = "hello".any((i, x) => i == 1 && x == 'e')`, nil, true)
 	expectRun(t, `out = "hello".any((i, x) => i == 1 && x == 'z')`, nil, false)
 	expectRun(t, `out = "hello".index_if(x => x == 'l')`, nil, 2)
-	expectRun(t, `out = "hello".index_if(x => x == 'z')`, nil, core.Undefined)
+	expectError(t, `out = "hello".index_if(x => x == 'z')`, nil, "not_found")
 	expectRun(t, `out = "hello".index_if((i, x) => i == 3)`, nil, 3)
-	expectRun(t, `out = "hello".index_if((i, x) => i > 100)`, nil, core.Undefined)
-	expectRun(t, `out = "".index_if(x => true)`, nil, core.Undefined)
+	expectError(t, `out = "hello".index_if((i, x) => i > 100)`, nil, "not_found")
+	expectError(t, `out = "".index_if(x => true)`, nil, "not_found")
 	expectError(t, `"x".index()`, nil, "wrong_num_arguments: (index) expected (x[, default]), got 0 arguments")
 	expectRun(t, `out = "  x".index_if(c => !c.is_space())`, nil, 2) // the explicit test
-	expectRun(t, `out = " ".index_if(c => !c.is_space())`, nil, core.Undefined)
+	expectError(t, `out = " ".index_if(c => !c.is_space())`, nil, "not_found")
 	expectRun(t, `out = "x".index('x')`, nil, 0)      // element reading
 	expectRun(t, `out = "hello".index("ll")`, nil, 2) // run reading, symbol offsets
 	expectRun(t, `out = "hello".index_last('l')`, nil, 3)
@@ -2925,10 +2928,10 @@ func TestRunes(t *testing.T) {
 	expectRun(t, `out = u"hello".any((i, x) => i == 1 && x == 'e')`, nil, true)
 	expectRun(t, `out = u"hello".any((i, x) => i == 1 && x == 'z')`, nil, false)
 	expectRun(t, `out = u"hello".index_if(x => x == 'l')`, nil, 2)
-	expectRun(t, `out = u"hello".index_if(x => x == 'z')`, nil, core.Undefined)
+	expectError(t, `out = u"hello".index_if(x => x == 'z')`, nil, "not_found")
 	expectRun(t, `out = u"hello".index_if((i, x) => i == 3)`, nil, 3)
-	expectRun(t, `out = u"hello".index_if((i, x) => i > 100)`, nil, core.Undefined)
-	expectRun(t, `out = u"".index_if(x => true)`, nil, core.Undefined)
+	expectError(t, `out = u"hello".index_if((i, x) => i > 100)`, nil, "not_found")
+	expectError(t, `out = u"".index_if(x => true)`, nil, "not_found")
 	expectError(t, `u"x".index()`, nil, "wrong_num_arguments")
 	expectRun(t, `out = u"héllo".index(u"ll")`, nil, 2) // run reading, rune offsets
 	expectRun(t, `out = u"héllo".index('é')`, nil, 1)   // element reading
@@ -3290,27 +3293,27 @@ func TestArray(t *testing.T) {
 
 	// an empty sequence has no first/last/min/max/sum/avg to give: it raises, with the member form's
 	// trailing default as the one opt-out — the same shape the conversions use
-	expectError(t, `out = [].first()`, nil, "invalid_value: (first) empty sequence")
+	expectError(t, `out = [].first()`, nil, "not_found: (first) empty sequence")
 	expectRun(t, `out = [].first(0)`, nil, 0)
 	expectRun(t, `out = [1, 2, 3].first()`, nil, 1)
 
-	expectError(t, `out = [].last()`, nil, "invalid_value: (last) empty sequence")
+	expectError(t, `out = [].last()`, nil, "not_found: (last) empty sequence")
 	expectRun(t, `out = [].last("none")`, nil, "none")
 	expectRun(t, `out = [1, 2, 3].last()`, nil, 3)
 
-	expectError(t, `out = [].min()`, nil, "invalid_value: (min) empty sequence")
+	expectError(t, `out = [].min()`, nil, "not_found: (min) empty sequence")
 	expectRun(t, `out = [].min(0)`, nil, 0)
 	expectRun(t, `out = [1, 2, 3].min()`, nil, 1)
 
-	expectError(t, `out = [].max()`, nil, "invalid_value: (max) empty sequence")
+	expectError(t, `out = [].max()`, nil, "not_found: (max) empty sequence")
 	expectRun(t, `out = [].max(0)`, nil, 0)
 	expectRun(t, `out = [1, 2, 3].max()`, nil, 3)
 
-	expectError(t, `out = [].sum()`, nil, "invalid_value: (sum) empty sequence")
+	expectError(t, `out = [].sum()`, nil, "not_found: (sum) empty sequence")
 	expectRun(t, `out = [].sum(0)`, nil, 0)
 	expectRun(t, `out = [1, 2, 3].sum()`, nil, 6)
 
-	expectError(t, `out = [].avg()`, nil, "invalid_value: (avg) empty sequence")
+	expectError(t, `out = [].avg()`, nil, "not_found: (avg) empty sequence")
 	expectRun(t, `out = [].avg(0)`, nil, 0)
 	expectRun(t, `out = [1, 2, 3].avg()`, nil, 2)
 
@@ -3380,15 +3383,15 @@ ignored := [10, 20, 30].for_each(func(i, v) {
 	expectError(t, `out = [1].for_each(func() { return true })`, nil, "invalid_argument_type: (for_each) argument first expects type f/1 or f/2")
 
 	expectRun(t, `out = [10, 20, 30].index_if(x => x == 20)`, nil, 1)
-	expectRun(t, `out = [10, 20, 30].index_if(x => x == 99)`, nil, core.Undefined)
+	expectError(t, `out = [10, 20, 30].index_if(x => x == 99)`, nil, "not_found")
 	expectRun(t, `out = [10, 20, 30].index_if((i, v) => i == 2)`, nil, 2)
-	expectRun(t, `out = [10, 20, 30].index_if((i, v) => v == 99)`, nil, core.Undefined)
-	expectRun(t, `out = [].index_if(x => true)`, nil, core.Undefined)
+	expectError(t, `out = [10, 20, 30].index_if((i, v) => v == 99)`, nil, "not_found")
+	expectError(t, `out = [].index_if(x => true)`, nil, "not_found")
 	expectError(t, `[0, 0, 5].index()`, nil, "wrong_num_arguments")
-	expectRun(t, `out = [0, 0, 5].index_if(is_true)`, nil, 2)                // the explicit spelling of "first non-zero"
-	expectRun(t, `out = [10, 20].index(20)`, nil, 1)                         // element reading
-	expectRun(t, `out = [1, 2, 3, 2, 3].index([2, 3])`, nil, core.Undefined) // one element, absent — no run reading
-	expectRun(t, `out = [1, 2, 3, 2, 3].index_last([2, 3])`, nil, core.Undefined)
+	expectRun(t, `out = [0, 0, 5].index_if(is_true)`, nil, 2)               // the explicit spelling of "first non-zero"
+	expectRun(t, `out = [10, 20].index(20)`, nil, 1)                        // element reading
+	expectError(t, `out = [1, 2, 3, 2, 3].index([2, 3])`, nil, "not_found") // one element, absent — no run reading
+	expectError(t, `out = [1, 2, 3, 2, 3].index_last([2, 3])`, nil, "not_found")
 	expectRun(t, `out = [[1, 2], [3, 4], [1, 2]].index([1, 2])`, nil, 0) // an array is one element
 	expectRun(t, `out = [[1, 2], [3, 4], [1, 2]].index_last([1, 2])`, nil, 2)
 	expectRun(t, `out = [1, 2].index(9, "-")`, nil, "-") // miss -> the optional default
@@ -3617,10 +3620,10 @@ out = items.sort()
 `, nil, ARR{"a1", "b2"})
 
 	expectRun(t, `t := dict({a: 1, b: 2, c: 3}); out = t.index_if(k => k == "b")`, nil, "b")
-	expectRun(t, `t := dict({a: 1, b: 2, c: 3}); out = t.index_if(k => k == "q")`, nil, core.Undefined)
+	expectError(t, `t := dict({a: 1, b: 2, c: 3}); out = t.index_if(k => k == "q")`, nil, "not_found")
 	expectRun(t, `t := dict({a: 1, b: 2, c: 3}); out = t.index_if((k, v) => v == 2)`, nil, "b")
-	expectRun(t, `t := dict({a: 1, b: 2, c: 3}); out = t.index_if((k, v) => v == 99)`, nil, core.Undefined)
-	expectRun(t, `t := dict(); out = t.index_if(k => true)`, nil, core.Undefined)
+	expectError(t, `t := dict({a: 1, b: 2, c: 3}); out = t.index_if((k, v) => v == 99)`, nil, "not_found")
+	expectError(t, `t := dict(); out = t.index_if(k => true)`, nil, "not_found")
 	expectError(t, `dict({a: 1}).index_if()`, nil, "wrong_num_arguments")
 	expectError(t, `out = dict({a: 1}).index("a")`, nil, "invalid_method") // no value form: contains asks the question
 	expectRun(t, `out = dict({a: 1}).index_if(k => k == "z", "-")`, nil, "-")
@@ -4492,7 +4495,7 @@ func TestFin(t *testing.T) {
 		{`fin.payment(-1, 12, 1000, 0, "arrears", 2, h)`, "invalid_value: (fin.payment) the rate is outside the domain of the formula"},
 		{`fin.straight_line(1000, 2000, 5, 2, h)`, "invalid_value: (fin.straight_line) the salvage value is above the cost"},
 		{`fin.npv(0.1d, [], 2, h)`, "invalid_value: (fin.npv) the cashflow stream is empty"},
-		{`fin.irr([-100, -50, -25], 10, h)`, "invalid_value: (fin.irr) the bracket does not contain a root"},
+		{`fin.irr([-100, -50, -25], 10, h)`, "not_found: (fin.irr) the bracket does not contain a root"},
 		// the module's argument contract
 		{`fin.payment(0.05, 12, 1000, 0, "arrears", 2, h)`, "invalid_argument_type: (fin.payment) argument rate expects type decimal or int, got float"},
 		{`fin.payment(0.05d, 12.5, 1000, 0, "arrears", 2, h)`, "invalid_value: (fin.payment) argument n must be a whole number, got 12.5"},
@@ -4838,7 +4841,7 @@ func TestFinTables(t *testing.T) {
 		run(`out = dr.accrue_between(10000, d"2026-01-01", d"2027-01-01", "ACT/365F", 2, h).string()`, "299.18")
 		run(`out = dr.accrue_parts_between(10000, d"2026-01-01", d"2027-01-01", "ACT/365F", 2, h).map(p => [p.start.string(), p.end.string(), p.amount.string()])`, ARR{ARR{"2026-01-01", "2026-07-01", "198.36"}, ARR{"2026-07-01", "2027-01-01", "100.82"}})
 		run(`out = fin.dated_rates(dr.bands()) == dr`, true)
-		fails(`dr.at(d"2025-12-31")`, "invalid_value: (at) no band covers the argument")
+		fails(`dr.at(d"2025-12-31")`, "not_found: (at) no band covers the argument")
 		fails(`dr.accrue_between(10000, d"2025-01-01", d"2027-01-01", "ACT/365F", 2, h)`, "table does not cover the whole period")
 		fails(`dr.accrue_between(10000, d"2026-01-01", d"2027-01-01", "ACT/999", 2, h)`, "unknown day-count convention")
 		fails(`dr.at(d"2025-12-31", "x")`, "invalid_argument_type: (at) argument fallback expects type decimal or int, got string")
@@ -4869,7 +4872,7 @@ func TestFinTables(t *testing.T) {
 		run(`out = dc.at(d"2023-12-31", 20).format("v")`, "20d")
 		run(`out = dc.at(d"2025-06-01", 20).string()`, "30.00")
 		run(`out = dc.at(d"2024-01-01", 20).string()`, "25.00") // a band's own date is covered
-		fails(`dc.at(d"2023-12-31")`, "invalid_value: (at) no band covers the argument")
+		fails(`dc.at(d"2023-12-31")`, "not_found: (at) no band covers the argument")
 		fails(`dc.at(d"2023-12-31", "x")`, "invalid_argument_type: (at) argument fallback expects type decimal or int, got string")
 		fails(`dc.at(d"2025-06-01", "x")`, "invalid_argument_type") // checked whether or not it would have been used
 		fails(`dc.at(d"2025-06-01", 1, 2)`, "wrong_num_arguments")
@@ -4920,7 +4923,7 @@ func TestFinRoot(t *testing.T) {
 	run(`n := 0; fin.root(func(x) { n += 1; return x - 1 }, 10, h); out = n <= 102`, true)
 
 	// fin128's own failures
-	fails(`fin.root(x => x * x + 1, 10, h)`, "invalid_value: (fin.root) the bracket does not contain a root")
+	fails(`fin.root(x => x * x + 1, 10, h)`, "not_found: (fin.root) the bracket does not contain a root")
 	fails(`fin.root(x => x * x - 2, {max_iter: 3}, 10, h)`, "(fin.root) the solver did not converge")
 	// a raise inside the callback surfaces as itself, and the script is not called again after it
 	fails(`fin.root(func(x) { raise("boom") }, 10, h)`, "boom")
@@ -5146,10 +5149,10 @@ func TestBytes(t *testing.T) {
 	expectRun(t, `out = bytes("hello").any((i, x) => i == 1 && x == 'e')`, nil, true)
 	expectRun(t, `out = bytes("hello").any((i, x) => i == 1 && x == 'z')`, nil, false)
 	expectRun(t, `out = bytes("hello").index_if(x => x == 'l')`, nil, 2)
-	expectRun(t, `out = bytes("hello").index_if(x => x == 'z')`, nil, core.Undefined)
+	expectError(t, `out = bytes("hello").index_if(x => x == 'z')`, nil, "not_found")
 	expectRun(t, `out = bytes("hello").index_if((i, x) => i == 3)`, nil, 3)
-	expectRun(t, `out = bytes("hello").index_if((i, x) => i > 100)`, nil, core.Undefined)
-	expectRun(t, `out = bytes("").index_if(x => true)`, nil, core.Undefined)
+	expectError(t, `out = bytes("hello").index_if((i, x) => i > 100)`, nil, "not_found")
+	expectError(t, `out = bytes("").index_if(x => true)`, nil, "not_found")
 	expectError(t, `bytes("x").index()`, nil, "wrong_num_arguments")
 	expectRun(t, `out = bytes("hello").index(bytes("ll"))`, nil, 2) // run reading, octet offsets
 	expectRun(t, `out = bytes("hello").index("ll")`, nil, 2)        // text encodes into the receiver's representation
@@ -5556,10 +5559,10 @@ ignored := range(10, 13, 1).for_each(func(i, v) {
 `, nil, 36)
 
 	expectRun(t, `out = range(10, 20, 1).index_if(v => v == 15)`, nil, 5)
-	expectRun(t, `out = range(10, 20, 1).index_if(v => v == 99)`, nil, core.Undefined)
+	expectError(t, `out = range(10, 20, 1).index_if(v => v == 99)`, nil, "not_found")
 	expectRun(t, `out = range(10, 20, 1).index_if((i, v) => i == 3)`, nil, 3)
 	expectRun(t, `out = range(20, 10, 1).index_if(v => v == 15)`, nil, 5)
-	expectRun(t, `out = range(0, 0, 1).index_if(v => true)`, nil, core.Undefined)
+	expectError(t, `out = range(0, 0, 1).index_if(v => true)`, nil, "not_found")
 	expectError(t, `range(0, 5, 1).index()`, nil, "wrong_num_arguments")
 	expectRun(t, `out = range(0, 5, 1).index_if(is_true)`, nil, 1) // first non-zero, spelled
 	expectRun(t, `out = range(0, 5, 1).index(3)`, nil, 3)          // element reading
@@ -6957,72 +6960,77 @@ func TestSliceCopyByDefault(t *testing.T) {
 }
 
 func TestBuiltinFunctionMin(t *testing.T) {
-	expectError(t, `min()`, nil, "wrong_num_arguments") // a zero-argument selection has no answer
-	expectRun(t, `out = min(5)`, nil, 5)
-	expectRun(t, `out = min(undefined)`, nil, core.Undefined)
+	expectError(t, `min()`, nil, "wrong_num_arguments")                                                              // a zero-argument selection has no answer
+	expectError(t, `out = min(5)`, nil, "invalid_argument_type: (min) argument xs expects type a sequence, got int") // one argument is a sequence
+	expectError(t, `out = min(undefined)`, nil, "invalid_argument_type: (min) argument xs expects type a sequence, got undefined")
 	expectRun(t, `out = min(3, 1, 2)`, nil, 1)
 	expectRun(t, `out = min(3.5, 1, 2)`, nil, 1)
 	expectRun(t, `out = min("banana", "apple", "cherry")`, nil, "apple")
-	expectError(t, `min([]...)`, nil, "wrong_num_arguments") // an empty spread leaves nothing to select among
-	expectRun(t, `out = min([7]...)`, nil, 7)
-	expectRun(t, `out = min([3, 1, 2]...)`, nil, 1)
-	expectRun(t, `out = min([3, 1, 2]...) == [3, 1, 2].min()`, nil, true)
+	expectError(t, `f := min; f([]...)`, nil, "wrong_num_arguments") // an empty spread leaves nothing to select among
+	expectError(t, `min([]...)`, nil, "wrong_num_arguments")
+	expectRun(t, `out = min([7]...)`, nil, 7) // a call that spreads compares values: one value is that value
+	expectRun(t, `out = min([7])`, nil, 7)
+	expectRun(t, `out = min(9, [3, 1, 2]...)`, nil, 1)
+	expectRun(t, `out = min([3, 1, 2]) == [3, 1, 2].min()`, nil, true)
 	expectError(t, `min([1], [2])`, nil, "invalid_binary_operator")
 }
 
 func TestBuiltinFunctionMax(t *testing.T) {
 	expectError(t, `max()`, nil, "wrong_num_arguments")
-	expectRun(t, `out = max(5)`, nil, 5)
-	expectRun(t, `out = max(undefined)`, nil, core.Undefined)
+	expectError(t, `out = max(5)`, nil, "invalid_argument_type: (max) argument xs expects type a sequence, got int") // one argument is a sequence
+	expectError(t, `out = max(undefined)`, nil, "invalid_argument_type: (max) argument xs expects type a sequence, got undefined")
 	expectRun(t, `out = max(3, 1, 2)`, nil, 3)
 	expectRun(t, `out = max(3.5, 1, 2)`, nil, 3.5)
 	expectRun(t, `out = max("banana", "apple", "cherry")`, nil, "cherry")
+	expectError(t, `f := max; f([]...)`, nil, "wrong_num_arguments")
 	expectError(t, `max([]...)`, nil, "wrong_num_arguments")
 	expectRun(t, `out = max([7]...)`, nil, 7)
-	expectRun(t, `out = max([3, 1, 2]...)`, nil, 3)
-	expectRun(t, `out = max([3, 1, 2]...) == [3, 1, 2].max()`, nil, true)
+	expectRun(t, `out = max([7])`, nil, 7)
+	expectRun(t, `out = max(0, [3, 1, 2]...)`, nil, 3)
+	expectRun(t, `out = max([3, 1, 2]) == [3, 1, 2].max()`, nil, true)
 	expectError(t, `max([1], [2])`, nil, "invalid_binary_operator")
 }
 
-// TestBuiltinFunctionMinMaxSpreadEquality checks that min(x...) == x.min() and max(x...) == x.max() hold across
-// every container type that has a .min()/.max() member function (array, bytes, runes), for the corner cases where
-// the two call paths could plausibly diverge: empty (0 args after spread), singleton (1 arg, no comparison
-// performed), and multiple elements with duplicates/unsorted/negative values. Only array spreads directly
-// ("..." only accepts array at the VM level); bytes/runes go through .array() first.
+// TestBuiltinFunctionMinMaxSpreadEquality checks that min(x) == x.min() (the one-argument reading) and
+// min(x[0], x...) == x.min() (the spread among values) hold, max likewise, across every container type that has a
+// .min()/.max() member function (array, bytes, runes), for the corner cases where the call paths could plausibly
+// diverge: empty, singleton (no comparison performed), and multiple elements with duplicates/unsorted/negative
+// values. Only array spreads directly ("..." only accepts array at the VM level); bytes/runes go through .array().
 func TestBuiltinFunctionMinMaxSpreadEquality(t *testing.T) {
 	cases := []string{
 		`[7]`,
 		`[3, 1, 4, 1, 5, -9, 2, 6]`,
 	}
-	// both forms raise on the empty case, for their own reasons: spreading an empty array leaves min()
-	// nothing to select among, and an empty receiver has no minimum. The member's trailing default is the
-	// only rescue, and only the member has one.
-	expectError(t, `a := []; out = min(a...)`, nil, "wrong_num_arguments")
-	expectError(t, `a := []; out = a.min()`, nil, "invalid_value: (min) empty sequence")
+	// every form raises on the empty case: an empty sequence has no minimum, and spreading an empty array
+	// leaves min() nothing to select among. The member's trailing default is the only rescue, and only the
+	// member has one.
+	expectError(t, `a := []; f := min; out = f(a...)`, nil, "wrong_num_arguments")
+	expectError(t, `a := []; out = min(a)`, nil, "not_found: (min) empty sequence")
+	expectError(t, `a := []; out = a.min()`, nil, "not_found: (min) empty sequence")
 	expectRun(t, `a := []; out = a.min(0)`, nil, 0)
 	for _, c := range cases {
-		expectRun(t, fmt.Sprintf(`a := %s; out = min(a...) == a.min()`, c), nil, true)
-		expectRun(t, fmt.Sprintf(`a := %s; out = max(a...) == a.max()`, c), nil, true)
+		expectRun(t, fmt.Sprintf(`a := %s; out = [min(a) == a.min(), min(a...) == a.min(), min(a[0], a...) == a.min()]`, c), nil, ARR{true, true, true})
+		expectRun(t, fmt.Sprintf(`a := %s; out = [max(a) == a.max(), max(a...) == a.max(), max(a[0], a...) == a.max()]`, c), nil, ARR{true, true, true})
 	}
 
 	byteCases := []string{
 		`bytes("x")`,
 		`bytes("banana")`,
 	}
-	expectError(t, `b := bytes(); out = min(b.array()...)`, nil, "wrong_num_arguments")
+	expectError(t, `b := bytes(); out = min(b)`, nil, "not_found: (min) empty sequence")
 	for _, c := range byteCases {
-		expectRun(t, fmt.Sprintf(`b := %s; out = min(b.array()...) == b.min()`, c), nil, true)
-		expectRun(t, fmt.Sprintf(`b := %s; out = max(b.array()...) == b.max()`, c), nil, true)
+		expectRun(t, fmt.Sprintf(`b := %s; out = [min(b) == b.min(), min(b[0], b.array()...) == b.min()]`, c), nil, ARR{true, true})
+		expectRun(t, fmt.Sprintf(`b := %s; out = [max(b) == b.max(), max(b[0], b.array()...) == b.max()]`, c), nil, ARR{true, true})
 	}
 
 	runeCases := []string{
 		`u"x"`,
 		`u"héllo wörld"`,
 	}
-	expectError(t, `r := runes(); out = min(r.array()...)`, nil, "wrong_num_arguments")
+	expectError(t, `r := runes(); out = min(r)`, nil, "not_found: (min) empty sequence")
 	for _, c := range runeCases {
-		expectRun(t, fmt.Sprintf(`r := %s; out = min(r.array()...) == r.min()`, c), nil, true)
-		expectRun(t, fmt.Sprintf(`r := %s; out = max(r.array()...) == r.max()`, c), nil, true)
+		expectRun(t, fmt.Sprintf(`r := %s; out = [min(r) == r.min(), min(r[0], r.array()...) == r.min()]`, c), nil, ARR{true, true})
+		expectRun(t, fmt.Sprintf(`r := %s; out = [max(r) == r.max(), max(r[0], r.array()...) == r.max()]`, c), nil, ARR{true, true})
 	}
 }
 
@@ -7212,8 +7220,8 @@ func TestBuiltinFunctionTypeName(t *testing.T) {
 	expectRun(t, `out = format(max)`, nil, "<builtin-function:max/1+>")
 	expectRun(t, `out = format(range)`, nil, "<builtin-function:range/0+>")
 	expectRun(t, `out = format(error)`, nil, "<builtin-function:error/1+>")
-	expectError(t, `out = min()`, nil, "(min) expected (first, ...rest), got 0 arguments")
-	expectError(t, `out = max()`, nil, "(max) expected (first, ...rest), got 0 arguments")
+	expectError(t, `out = min()`, nil, "(min) expected (xs) | (a, b, ...rest), got 0 arguments")
+	expectError(t, `out = max()`, nil, "(max) expected (xs) | (a, b, ...rest), got 0 arguments")
 	expectRun(t, `out = format(range())`, nil, "range(0, 0)")
 	expectError(t, `out = error()`, nil, "(error) expected (payload[, fatal]), got 0 arguments")
 	expectRun(t, `g := func(a, b) { return a }; out = f"{g}"`, nil, "<compiled-function:g/2>")
@@ -9917,7 +9925,7 @@ func TestSpread(t *testing.T) {
 	expectRun(t, big+`f := func(...a) { return a.len() }; out = f(xs...)`, nil, 5000)
 	expectRun(t, big+`f := func(a, b, ...c) { return a + b + c.len() }; out = f(xs...)`, nil, 4999)
 	expectRun(t, big+`out = [].push(xs...).len()`, nil, 5000)
-	expectRun(t, big+`out = min(xs...) == xs.min()`, nil, true)
+	expectRun(t, big+`out = min(9, xs...) == xs.min()`, nil, true)
 	expectRun(t, big+`p := [].push; out = p(xs...).len()`, nil, 5000)
 	expectRun(t, big+`f := func(n, ...r) { if n == 0 { return r.len() }; return f(n-1, r...) }; out = f(100, xs...)`, nil, 5000)
 	expectRun(t, big+`d := func(n) { if n == 0 { return [].push(xs...).len() }; return d(n-1) }; out = d(200)`, nil, 5000)
@@ -12237,7 +12245,7 @@ func TestEmptySequenceAggregatesRaise(t *testing.T) {
 	for recv, expr := range receivers {
 		for _, m := range members[recv] {
 			t.Run(recv+"/"+m, func(t *testing.T) {
-				expectError(t, "out = "+expr+"."+m+"()", nil, "invalid_value: ("+m+") empty sequence")
+				expectError(t, "out = "+expr+"."+m+"()", nil, "not_found: ("+m+") empty sequence")
 				expectRun(t, "out = "+expr+"."+m+"(7)", nil, 7)
 			})
 		}
@@ -12247,6 +12255,49 @@ func TestEmptySequenceAggregatesRaise(t *testing.T) {
 	// exactly why the empty case could not keep answering undefined.
 	expectRun(t, `out = [undefined, 7].first()`, nil, core.Undefined)
 	expectRun(t, `out = [1, 2, 3].first()`, nil, 1)
+}
+
+// A locator's miss is the miss of a selection: index / index_last / index_if / index_last_if raise not_found on every
+// type that has them, unless the trailing default is given — answered as-is, undefined included. A found position
+// is unaffected, and the membership test asks the question without a miss.
+func TestLocatorMissRaises(t *testing.T) {
+	cases := []struct{ recv, needle, test string }{
+		{`[1, 2]`, `9`, `x => x > 5`},
+		{`"ab"`, `"z"`, `c => c == 'z'`},
+		{`"ab"`, `'z'`, `c => false`},
+		{`u"ab"`, `'z'`, `c => false`},
+		{`u"ab"`, `"zz"`, `c => false`},
+		{`bytes("ab")`, `b'z'`, `b => false`},
+		{`bytes("ab")`, `"zz"`, `b => false`},
+		{`range(0, 3)`, `9`, `x => x > 5`},
+		{`[]`, `1`, `x => true`},
+		{`""`, `"a"`, `c => true`},
+	}
+	for _, c := range cases {
+		for _, m := range []string{"index", "index_last"} {
+			call := c.recv + "." + m + "(" + c.needle
+			expectError(t, "out = "+call+")", nil, "not_found: ("+m+") the value is not found")
+			expectRun(t, "out = "+call+", -1)", nil, -1)
+			expectRun(t, "out = "+call+", undefined)", nil, core.Undefined)
+			expectRun(t, "out = "+c.needle+" in "+c.recv, nil, false)
+		}
+		for _, m := range []string{"index_if", "index_last_if"} {
+			call := c.recv + "." + m + "(" + c.test
+			expectError(t, "out = "+call+")", nil, "not_found: ("+m+") no element passes the test")
+			expectRun(t, "out = "+call+", -1)", nil, -1)
+			expectRun(t, "out = "+call+", undefined)", nil, core.Undefined)
+		}
+	}
+	expectError(t, `out = dict({a: 1}).index_if(k => k == "z")`, nil, "not_found: (index_if) no element passes the test")
+	expectRun(t, `out = dict({a: 1}).index_if(k => k == "z", undefined)`, nil, core.Undefined)
+	expectRun(t, `out = dict({a: 1}).index_if(k => k == "a")`, nil, "a")
+	// a miss is recoverable, with its kind
+	expectRun(t, `
+try := func(f) result { defer func(){ e := recover(); if e != undefined { result = e.kind() } }(); result = f() }
+out = [try(func() { return [1].index(2) }), try(func() { return "a".index_last_if(c => false) }), try(func() { return [1].index(1) })]`,
+		nil, ARR{"not_found", "not_found", 0})
+	// the structured answer of split_once_if marks its missing parts, never raising
+	expectRun(t, `out = u"ab".split_once_if(c => false)`, nil, ARR{core.NewRunesValue([]rune("ab"), false), core.Undefined, core.Undefined})
 }
 
 // No decimal operation produces a NaN: every path that would raises instead, matching float.
@@ -12305,6 +12356,7 @@ func TestErrorKindSeverityAndCategory(t *testing.T) {
 		errs.NewIOError("os.remove", errors.New("boom")),
 		errs.NewRequirementError("detail"),
 		errs.NewInvalidValueError("detail"),
+		errs.NewNotFoundError("index", "detail"),
 		errs.NewModuleNotFoundError("import", "m"),
 		errs.NewModuleNotAllowedError("os"),
 		errs.NewUndefinedVariableError("x"),
@@ -12328,6 +12380,7 @@ func TestErrorKindSeverityAndCategory(t *testing.T) {
 	// and the user category is set on the value side (error(...)/raise(...)), not through errs.
 	require.Equal(t, errs.CategoryRequirement.String(), errs.NewRequirementError("d").Category.String())
 	require.Equal(t, errs.CategoryRuntime.String(), errs.NewDivisionByZeroError().Category.String())
+	require.Equal(t, errs.CategoryRuntime.String(), errs.NewNotFoundError("index", "d").Category.String())
 
 	// Fatal is "the VM cannot continue" only. A limit the script's own arguments drove is NOT here — it is a
 	// recoverable invalid_value, because the script could have asked for less.
@@ -14733,11 +14786,11 @@ func TestMatchTestForms(t *testing.T) {
 	expectRun(t, `out = [range(1, 5).index_if(v => v > 1), range(1, 5).index_last_if(v => v > 1)]`, nil, ARR{1, 3})
 	expectRun(t, `out = dict({z: 1, b: 2, a: 2}).index_if((k, v) => v == 2)`, nil, "a")
 	for _, x := range []string{`[1]`, `"a"`, `u"a"`, `bytes("a")`, `range(1, 2)`, `dict({a: 1})`, `[]`, `""`, `dict()`} {
-		expectRun(t, `out = `+x+`.index_if(v => false)`, nil, core.Undefined)
+		expectError(t, `out = `+x+`.index_if(v => false)`, nil, "not_found")
 		expectRun(t, `out = `+x+`.index_if(v => false, -1)`, nil, -1)
 	}
 	for _, x := range []string{`[1]`, `"a"`, `u"a"`, `bytes("a")`, `range(1, 2)`} {
-		expectRun(t, `out = `+x+`.index_last_if(v => false)`, nil, core.Undefined)
+		expectError(t, `out = `+x+`.index_last_if(v => false)`, nil, "not_found")
 		expectRun(t, `out = `+x+`.index_last_if(v => false, "none")`, nil, "none")
 	}
 	expectError(t, `out = dict({a: 1}).index_last_if(v => true)`, nil, "invalid_method")
@@ -14942,7 +14995,7 @@ func TestOrderFamily(t *testing.T) {
 	// fn is called as the comparison goes: an error stops the call before the later elements are visited
 	expectRun(t, try+`o := []; r := try(() => [1, 2, 3].min_by(x => { o.push_in_place(x); return x == 2 ? int("stop") : x })); out = [r, o]`, nil, ARR{"conversion", ARR{1, 2}})
 	for _, m := range []string{"min_by", "max_by"} {
-		expectError(t, `out = [].`+m+`(x => x)`, nil, "invalid_value: ("+m+") empty sequence")
+		expectError(t, `out = [].`+m+`(x => x)`, nil, "not_found: ("+m+") empty sequence")
 		expectError(t, `out = [].`+m+`(3)`, nil, "invalid_argument_type: ("+m+") argument first expects type function, got int")
 		expectError(t, `out = [1].`+m+`()`, nil, "wrong_num_arguments: ("+m+") expected (fn[, default]), got 0 arguments")
 		expectError(t, `out = [1].`+m+`(x => x, 1, 2)`, nil, "wrong_num_arguments: ("+m+") expected (fn[, default]), got 3 arguments")
@@ -15123,7 +15176,7 @@ func TestFirstLastIf(t *testing.T) {
 	// a miss raises unless the default is given; an empty receiver is a miss
 	for _, x := range []string{`[1, 2]`, `[]`, `"ab"`, `""`, `u"ab"`, `u""`, `bytes("ab")`, `bytes("")`, `range(1, 3)`, `range(0, 0)`} {
 		for _, m := range []string{"first_if", "last_if"} {
-			expectError(t, `out = `+x+`.`+m+`(e => false)`, nil, "invalid_value: ("+m+") no element passes the test")
+			expectError(t, `out = `+x+`.`+m+`(e => false)`, nil, "not_found: ("+m+") no element passes the test")
 			expectRun(t, `out = `+x+`.`+m+`(e => false, "none")`, nil, "none")
 			expectRun(t, `out = `+x+`.`+m+`(e => false, undefined)`, nil, core.Undefined)
 			expectRun(t, `out = `+x+`.`+m+`(e => false, [9])`, nil, ARR{9}) // as-is, whatever its type
@@ -15137,7 +15190,7 @@ func TestFirstLastIf(t *testing.T) {
 		}
 	}
 	// the miss is first()'s kind on an empty receiver
-	expectError(t, `out = [].first()`, nil, "invalid_value")
+	expectError(t, `out = [].first()`, nil, "not_found")
 	// a test that raises stops the call
 	expectError(t, `out = [1, 0].first_if(x => 1 / x > 5)`, nil, "division_by_zero")
 	// the two counts reach their own branch (TestMultiFormCoverage covers multi-reading templates only)
@@ -16249,7 +16302,8 @@ norm = func(v) {
 		`X.keep('a')`, `X.keep(R.array()...)`, `X.keep('a', 'c')`, `X.remove('a')`, `X.remove(R.array()...)`,
 		`X.keep_if(func(i, e) { return i % 2 == 0 })`, `X.remove_if(func(e) { return e == 'b' })`,
 		`X.any(func(e) { return e == 'b' })`, `X.all(func(i, e) { return i < 6 })`, `X.any(R)`, `X.any(func(a, b, c) { return 1 })`,
-		`X.index('b')`, `X.index_last('b')`, `X.index('z', -1)`,
+		`X.index('b')`, `X.index_last('b')`, `X.index('z', -1)`, `X.index('z')`, `X.index_last('z')`, `X.index('z', undefined)`,
+		`X.index_last_if(func(e) { return e == 'z' })`, `X.index_if(func(e) { return e == 'z' }, undefined)`,
 		`X.index_if(func(i, e) { return i > 2 })`, `X.index('a', 1, 2)`,
 		`X.keep()`, `X.remove()`, `X.count()`, `X.contains()`, `X.index()`, `X.index_last()`, `X.index('z', X)`,
 		`X.trim('a', 'b')`, `X.trim_start('a')`, `X.trim_end('b')`, `X.trim(R.array()...)`,
@@ -16773,7 +16827,7 @@ func TestFunctionElementSearches(t *testing.T) {
 		expectError(t, pre+"out = f in xs", opts, "invalid_value: (in) an operator operand is always a value")
 		// sequence verbs and container arguments: the slot rule
 		expectRun(t, pre+"rows := [[f], [1]]; out = [rows.contains([g]), rows.contains([1]), [[f]].index([g]), rows.count([g]), [g] in rows, rows.contains([2])]", opts, ARR{true, true, 0, 1, true, false})
-		expectRun(t, pre+"out = [xs.has_prefix([1, g]), xs.has_prefix([1, 2]), xs.has_suffix([g, 1]), xs.index([f, 2]), [[1, f]].contains_only([1, g]), xs.remove([f]).len()]", opts, ARR{true, false, true, core.Undefined, true, 5})
+		expectRun(t, pre+"out = [xs.has_prefix([1, g]), xs.has_prefix([1, 2]), xs.has_suffix([g, 1]), xs.index([f, 2], undefined), [[1, f]].contains_only([1, g]), xs.remove([f]).len()]", opts, ARR{true, false, true, core.Undefined, true, 5})
 		expectRun(t, pre+"out = [[[f], 1].keep([g]).len(), [[f], 1].replace([g], 0), [[f], 1, [f]].trim([g]), [[f], 1].separate([g])[1]]", opts, ARR{1, ARR{0, 1}, ARR{1}, ARR{1}})
 		// unique / dedup: a nested function is a slot; any direct function element raises
 		expectRun(t, pre+"out = [[[f], [g]].unique().len(), [[f], [g]].dedup().len(), [[f], [1], [g]].unique().len(), [1, 1, 2].dedup().len()]", opts, ARR{1, 1, 2, 2})
@@ -16914,7 +16968,7 @@ func TestCallbackForm(t *testing.T) {
 	expectError(t, `out = [5].map(func() { return 0 })`, nil, "invalid_argument_type: (map) argument first expects type f/1 or f/2, got <compiled-function:anonymous@test:1:15/0>")
 	expectError(t, `out = [5].map(func(a, b, c) { return 0 })`, nil, "invalid_argument_type: (map) argument first expects type f/1 or f/2, got <compiled-function:anonymous@test:1:15/3>")
 	// natives are read by the same rule: min (1, yes), int (0, yes), contains (1, yes), has_prefix (1, yes), push (0, yes)
-	expectRun(t, `out = [3, 1].map(min)`, nil, ARR{3, 1})
+	expectRun(t, `out = [[3, 1], [2]].map(min)`, nil, ARR{1, 2})
 	expectRun(t, `out = ["1", "2"].map(int)`, nil, ARR{1, 2})
 	expectRun(t, `s := "abc"; out = ["a", "z"].keep_if(s.contains)`, nil, ARR{"a"})
 	expectRun(t, `out = ["a", "x"].map("ab".has_prefix)`, nil, ARR{true, false})
@@ -16938,6 +16992,127 @@ func TestCallbackForm(t *testing.T) {
 	expectRun(t, `out = [1, 5, 2].reduce(0, max)`, nil, 5)                                   // (1, yes): f/2
 	expectError(t, `out = [1].reduce(0, func(acc) { return acc })`, nil, "invalid_argument_type: (reduce) argument second expects type f/2 or f/3, got <compiled-function:anonymous@test:1:21/1>")
 	expectError(t, `out = [1].reduce(0, "ab".upper)`, nil, "invalid_argument_type: (reduce) argument second expects type f/2 or f/3, got <bound-member:string.upper/0>")
+}
+
+// TestFreeMinMaxSequenceReading pins the exception to P-11 (docs/design_principles.md): the free min / max read ONE
+// argument as a sequence and answer its member (x.min()), and compare two or more. Its pair stays (1, yes), so min is
+// an element callback answering each row's smallest element and a reduce callback called (acc, element). A value
+// without the member raises with the advice to compare two or call the member; an empty sequence raises not_found
+// with the member form's default named (the free form takes none). A call that spreads always compares values: one
+// value is that value, none raises wrong_num_arguments with the member form's advice. The readings belong to the
+// builtin value (an alias included); a script's own definition of the name is called as written, and an embedder
+// binding of a builtin's name is refused.
+func TestFreeMinMaxSequenceReading(t *testing.T) {
+	// one argument: the receiver's member, on every type that has it
+	expectRun(t, `out = format([min([3, 1, 2]), max([3, 1, 2]), min("cab"), max(u"cab"), min(bytes("ab")), max(range(1, 4))])`, nil, `[1, 3, 'a', 'c', byte(97), 3]`)
+	expectRun(t, `xs := [3, 1, 2]; out = [min(xs) == xs.min(), max(xs) == xs.max()]`, nil, ARR{true, true})
+	expectRun(t, `out = min([undefined])`, nil, core.Undefined) // the member's answer, whatever it is
+	// two or more: compared, as before
+	expectRun(t, `out = [min(3, 1), max(3, 1, 2), min("b", "a"), max(1.5, 2)]`, nil, ARR{1, 3, "a", 2})
+	// as callbacks: per row, and (acc, element) in reduce
+	expectRun(t, `out = [[[3, 1], [2]].map(min), [[3, 1], [2]].map(max)]`, nil, ARR{ARR{1, 2}, ARR{3, 2}})
+	expectRun(t, `out = [[4, 2, 5].reduce(9, min), [1, 5, 2].reduce(0, max)]`, nil, ARR{2, 5})
+	expectRun(t, `out = format(min)`, nil, "<builtin-function:min/1+>")
+
+	// a value without the member: nothing to select among
+	oneHint := "min of values needs two or more: min(a, b); for a collection use xs.min()"
+	expectErrorHint(t, `out = min(5)`, nil, "invalid_argument_type: (min) argument xs expects type a sequence, got int", oneHint)
+	expectErrorHint(t, `out = max(5)`, nil, "invalid_argument_type: (max) argument xs expects type a sequence, got int",
+		"max of values needs two or more: max(a, b); for a collection use xs.max()")
+	expectErrorHint(t, `out = [3, 1].map(min)`, nil, "invalid_argument_type: (min) argument xs expects type a sequence, got int", oneHint)
+	// the advice is given only where min(a, b) works: a value that orders
+	for _, src := range []string{`1.5`, `2d`, `'a'`, `byte(1)`, `d"2026-01-02"`, `time(0)`, `true`} {
+		expectErrorHint(t, `out = min(`+src+`)`, nil, "invalid_argument_type: (min) argument xs expects type a sequence", oneHint)
+	}
+	for _, src := range []string{`{a: 1}`, `{min: func() { return 0 }}`, `dict({a: 1})`, `import("math")`, `undefined`, `len`, `x => x`} {
+		expectErrorHint(t, `out = min(`+src+`)`, nil, "invalid_argument_type: (min) argument xs expects type a sequence", "")
+	}
+	// an empty sequence: not_found, the default is the member form's
+	expectErrorHint(t, `out = min([])`, nil, "not_found: (min) empty sequence", "use the member form for a default: xs.min(default)")
+	expectErrorHint(t, `out = max("")`, nil, "not_found: (max) empty sequence", "use the member form for a default: xs.max(default)")
+	expectErrorHint(t, `out = min(range(0, 0))`, nil, "not_found: (min) empty sequence", "use the member form for a default: xs.min(default)")
+	expectError(t, `out = min([1, undefined])`, nil, "invalid_binary_operator") // the member's own refusal, unchanged
+	expectError(t, `out = min([], 0)`, nil, "invalid_binary_operator")          // two arguments compare: no default
+	expectRun(t, `xs := []; out = [xs.min(0), xs.max(0)]`, nil, ARR{0, 0})
+
+	// a spread: its elements are the arguments
+	expectErrorHint(t, `f := min; xs := []; out = f(xs...)`, nil, "wrong_num_arguments: (min) expected (xs) | (a, b, ...rest), got 0 arguments",
+		"for a collection use xs.min(default)")
+	expectErrorHint(t, `f := max; xs := []; out = f(xs...)`, nil, "wrong_num_arguments: (max) expected (xs) | (a, b, ...rest), got 0 arguments",
+		"for a collection use xs.max(default)")
+	expectErrorHint(t, `out = min()`, nil, "wrong_num_arguments: (min) expected (xs) | (a, b, ...rest), got 0 arguments", "") // no spread: no advice
+	expectErrorHint(t, `f := len; xs := []; out = f(xs...)`, nil, "wrong_num_arguments", "")                                  // another callee: no advice
+	// a call that spreads always compares values: one value is that value, never read as a sequence
+	for _, c := range []struct {
+		src  string
+		want any
+	}{
+		{`xs := [5]; out = min(xs...)`, 5},
+		{`xs := ["bob"]; out = min(xs...)`, "bob"},
+		{`xs := ["bob"]; out = max(xs...)`, "bob"},
+		{`xs := [3, 1]; out = min(xs...)`, 1},
+		{`xs := [3, 1]; out = max(xs...)`, 3},
+		{`xs := [[3, 1]]; out = min(xs...)`, ARR{3, 1}},
+		{`xs := []; out = min(5, xs...)`, 5},
+		{`xs := []; row := [3, 1]; out = min(row, xs...)`, ARR{3, 1}},
+		{`xs := [3, 1]; out = min(5, xs...)`, 1},
+		{`f := min; xs := [[4, 2]]; out = f(xs...)`, ARR{4, 2}},
+		{`f := max; xs := []; out = f(7, xs...)`, 7},
+		{`f := min; xs := [3]; out = f(9, xs...)`, 3},
+	} {
+		expectRun(t, c.src, nil, c.want)
+		expectRun(t, c.src, Opts().Optimize(compiler.O3()), c.want)
+	}
+	expectErrorHint(t, `xs := []; out = min(xs...)`, nil, "wrong_num_arguments: (min) expected (xs) | (a, b, ...rest), got 0 arguments",
+		"for a collection use xs.min(default)")
+	expectErrorHint(t, `xs := []; out = max(xs...)`, Opts().Optimize(compiler.O3()), "wrong_num_arguments", "for a collection use xs.max(default)")
+	// callbacks are called with a plain argument list: one argument is a sequence, two are values
+	expectRun(t, `out = [[[3, 1], [2]].map(min), [4, 2, 5].reduce(9, min)]`, nil, ARR{ARR{1, 2}, 2})
+
+	// the reading belongs to the builtin VALUE: a script global, a local, a parameter or an embedder binding of the
+	// name is its own function, called as written, with no builtin hint
+	expectRun(t, `min := func(...a) { return len(a) }; xs := [3, 1]; out = min(xs...)`, nil, 2)
+	expectRun(t, `min := func(...a) { return a }; xs := [[3, 1]]; out = min(xs...)`, nil, ARR{ARR{3, 1}})
+	expectRun(t, `f := func() { min := func(...a) { return len(a) }; xs := []; return min(xs...) }; out = f()`, nil, 0)
+	expectRun(t, `f := func(max, xs) { return max(xs...) }; out = f(func(...a) { return a }, [1, 2])`, nil, ARR{1, 2})
+	expectErrorHint(t, `min := func(a) { return a }; xs := []; out = min(xs...)`, nil, "wrong_num_arguments: (min) expected (a), got 0 arguments", "")
+
+	// an embedder binding named like a free builtin is refused before anything compiles, through every path: a
+	// script defines the name itself where its reader sees it
+	host := core.NewBuiltinClosureValue("host_min", core.SignatureOf(0, true), func(_ core.VM, args []core.Value) (core.Value, error) {
+		return core.NewStringValue("host"), nil
+	})
+	expectErrorHint(t, `out = min(3, 1)`, Opts().Symbol("min", host), `host: binding "min" is the name of a builtin function`, "choose another name")
+	expectErrorHint(t, `out = len("ab")`, Opts().Optimize(compiler.O3()).Symbol("len", host), `host: binding "len" is the name of a builtin function`, "choose another name")
+	for _, bindings := range [][]string{{"max", "out"}, {"out", "len"}} {
+		_, err := kavun.NewScript([]byte(`out = max(3, 1)`), bindings...).Compile()
+		var he *errs.Error
+		require.True(t, errors.As(err, &he) && he.Kind == errs.KindHost && he.Hint != nil && he.Hint() == "choose another name", err)
+		require.True(t, strings.Contains(err.Error(), `binding "`+bindings[0]+`" is the name of a builtin function`) ||
+			strings.Contains(err.Error(), `binding "`+bindings[1]+`" is the name of a builtin function`), err)
+	}
+	_, err := kavun.Eval(context.Background(), `min(a, 2)`, map[string]any{"min": 1, "a": 3})
+	require.True(t, err != nil && strings.Contains(err.Error(), `binding "min" is the name of a builtin function`), err)
+	// a binding of any other name is unaffected, and Set of a builtin's name finds no binding
+	expectRun(t, `out = [min(lo, 3), max(xs...)]`, Opts().Symbol("lo", core.IntValue(1)).Symbol("xs", core.NewArrayValue([]core.Value{core.IntValue(4)}, false)).Skip2ndPass(), ARR{1, 4})
+	compiled, err := kavun.NewScript([]byte(`xs := [3, 1]; out = [max(xs...), max(xs), max(lo, 0)]`), "lo", "out").Compile()
+	require.NoError(t, err)
+	require.NoError(t, compiled.Set("lo", core.IntValue(7)))
+	setErr := compiled.Set("max", host)
+	require.True(t, setErr != nil && setErr.Error() == "binding for variable 'max' not found", setErr)
+	require.NoError(t, compiled.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+	out, _ := compiled.Get("out")
+	require.Equal(t, "[3, 3, 7]", out.String())
+
+	// the constant folder (O3) decides what a call is by what its name resolves to, not by its spelling: a script
+	// definition of a builtin's name is never folded as the builtin, top level or inside a function
+	o3 := Opts().Optimize(compiler.O3())
+	expectRun(t, `min := func(...a) { return "mine" }; out = min(3, 1)`, o3, "mine")
+	expectRun(t, `f := func() { len := func(x) { return "mine" }; return len("ab") }; out = f()`, o3, "mine")
+	expectRun(t, `out = [min(3, 1), len("ab"), max([2, 5])]`, o3, ARR{1, 2, 5}) // unshadowed: the builtins, folded
+
+	// the VM's spread rule keys on the registered entries of these frozen slots
+	require.True(t, vm.BuiltinFunctions["min"].Data == 43 && vm.BuiltinFunctions["max"].Data == 44)
 }
 
 // A builtin module is a value of type module: read-only, dot access only, a miss raises naming the module.
@@ -17558,6 +17733,13 @@ var multiFormRows = []struct{ key, src, want string }{
 	{"builtin.range/1", `out = range({start: 1, stop: 4})`, `range(1, 4)`},
 	{"builtin.range/2", `out = range(1, 4)`, `range(1, 4)`},
 	{"builtin.range/3", `out = range(1, 10, 3)`, `range(1, 10, 3)`},
+	// min(xs) | (a, b, ...rest); max likewise
+	{"builtin.min/1", `out = min([3, 1, 2])`, `1`},
+	{"builtin.min/2", `out = min(3, 1)`, `1`},
+	{"builtin.min/3", `out = min(3, 1, 2)`, `1`},
+	{"builtin.max/1", `out = max([3, 1, 2])`, `3`},
+	{"builtin.max/2", `out = max(3, 1)`, `3`},
+	{"builtin.max/3", `out = max(1, 3, 2)`, `3`},
 	// format(x) | (template, args)
 	{"builtin.format/1", `out = format(42)`, `"42"`},
 	{"builtin.format/2", `out = format("{0} and {1}", [1, 2])`, `"1 and 2"`},
@@ -18217,7 +18399,8 @@ func TestMistakeCorpus(t *testing.T) {
 		{`tableA/A13/runes/push_front property`, `x := runes("ab").push_front`, errs.KindInvalidSelector, `use push_first (elements) or concat_first (sequences)`},
 		{`tableA/A13/bytes/prepend`, `x := bytes("ab").prepend()`, errs.KindInvalidMethod, `use push_first (elements) or concat_first (sequences)`},
 		{`tableA/A13/range/unshift`, `x := range(0, 3).unshift()`, errs.KindInvalidMethod, ""},
-		{`tableA/A14/array/partition`, `x := [1, 2].partition()`, errs.KindInvalidMethod, ""},
+		{`tableA/A14a/array/partition`, `x := [1, 2].partition()`, errs.KindInvalidMethod, `use separate_if`},
+		{`tableA/A14a/frozen array/partition property`, `x := [1, 2].freeze().partition`, errs.KindInvalidSelector, `use separate_if`},
 		{`tableA/A14/string/partition`, `x := "ab".partition()`, errs.KindInvalidMethod, `use separate_if (two piles) or split_once (head, separator, tail)`},
 		{`tableA/A14/runes/partition property`, `x := runes("ab").partition`, errs.KindInvalidSelector, `use separate_if (two piles) or split_once (head, separator, tail)`},
 		{`tableA/A14/bytes/partition`, `x := bytes("ab").partition()`, errs.KindInvalidMethod, `use separate_if (two piles) or split_once (head, separator, tail)`},
@@ -19068,16 +19251,66 @@ var situationalMistakes = []struct {
 	{"situational/a string has no in-place member", `x := "ab".push_in_place('c')`, errs.KindInvalidMethod, ""},
 
 	// an empty receiver, or no passing element: the trailing default
-	{"situational/first of empty", `x := [].first()`, errs.KindInvalidValue, "pass a default: first(default)"},
-	{"situational/last of empty string", `x := "".last()`, errs.KindInvalidValue, "pass a default: last(default)"},
-	{"situational/max of empty runes", `x := runes("").max()`, errs.KindInvalidValue, "pass a default: max(default)"},
-	{"situational/min of empty bytes", `x := bytes("").min()`, errs.KindInvalidValue, "pass a default: min(default)"},
-	{"situational/sum of empty", `x := [].sum()`, errs.KindInvalidValue, "pass a default: sum(default)"},
-	{"situational/avg of empty range", `x := range(0, 0).avg()`, errs.KindInvalidValue, "pass a default: avg(default)"},
-	{"situational/min_by of empty", `x := [].min_by(x => x)`, errs.KindInvalidValue, "pass a default: min_by(fn, default)"},
-	{"situational/first_if, none passes", `x := [1].first_if(x => x > 5)`, errs.KindInvalidValue, "pass a default: first_if(fn, default)"},
-	{"situational/last_if on text, none passes", `x := "ab".last_if(c => false)`, errs.KindInvalidValue, "pass a default: last_if(fn, default)"},
+	{"situational/first of empty", `x := [].first()`, errs.KindNotFound, "pass a default: first(default)"},
+	{"situational/last of empty string", `x := "".last()`, errs.KindNotFound, "pass a default: last(default)"},
+	{"situational/max of empty runes", `x := runes("").max()`, errs.KindNotFound, "pass a default: max(default)"},
+	{"situational/min of empty bytes", `x := bytes("").min()`, errs.KindNotFound, "pass a default: min(default)"},
+	{"situational/sum of empty", `x := [].sum()`, errs.KindNotFound, "pass a default: sum(default)"},
+	{"situational/avg of empty range", `x := range(0, 0).avg()`, errs.KindNotFound, "pass a default: avg(default)"},
+	{"situational/min_by of empty", `x := [].min_by(x => x)`, errs.KindNotFound, "pass a default: min_by(fn, default)"},
+	{"situational/first_if, none passes", `x := [1].first_if(x => x > 5)`, errs.KindNotFound, "pass a default: first_if(fn, default)"},
+	{"situational/last_if on text, none passes", `x := "ab".last_if(c => false)`, errs.KindNotFound, "pass a default: last_if(fn, default)"},
+	// a locator's miss: the trailing default, or the membership test asked first
+	{"situational/index miss, array", `x := [1, 2].index(5)`, errs.KindNotFound, "pass a default: index(x, default), or test first: x in xs"},
+	{"situational/index miss, string", `x := "ab".index("z")`, errs.KindNotFound, "pass a default: index(x, default), or test first: x in xs"},
+	{"situational/index miss, runes", `x := runes("ab").index('z')`, errs.KindNotFound, "pass a default: index(x, default), or test first: x in xs"},
+	{"situational/index miss, bytes", `x := bytes("ab").index(b'z')`, errs.KindNotFound, "pass a default: index(x, default), or test first: x in xs"},
+	{"situational/index miss, range", `x := range(0, 3).index(7)`, errs.KindNotFound, "pass a default: index(x, default), or test first: x in xs"},
+	{"situational/index_last miss, string", `x := "ab".index_last('z')`, errs.KindNotFound, "pass a default: index_last(x, default), or test first: x in xs"},
+	{"situational/index_last miss, array", `x := [[1]].index_last([2])`, errs.KindNotFound, "pass a default: index_last(x, default), or test first: x in xs"},
+	{"situational/index_if miss, array", `x := [1, 2].index_if(e => e > 5)`, errs.KindNotFound, "pass a default: index_if(fn, default), or test first: xs.contains_if(fn)"},
+	{"situational/index_if miss, bytes", `x := bytes("ab").index_if(e => false)`, errs.KindNotFound, "pass a default: index_if(fn, default), or test first: xs.contains_if(fn)"},
+	{"situational/index_if miss, dict", `x := dict({a: 1}).index_if(k => k == "z")`, errs.KindNotFound, "pass a default: index_if(fn, default), or test first: xs.contains_if(fn)"},
+	{"situational/index_last_if miss, range", `x := range(0, 3).index_last_if(e => e > 5)`, errs.KindNotFound, "pass a default: index_last_if(fn, default), or test first: xs.contains_if(fn)"},
+	{"situational/index_last_if miss, runes", `x := runes("").index_last_if(e => true)`, errs.KindNotFound, "pass a default: index_last_if(fn, default), or test first: xs.contains_if(fn)"},
+	{"situational/index found", `x := [1, 2].index(2)`, mistakeRuns, ""},
+	// a module's miss: the default, the fallback, or the test asked first
+	{"situational/fin dated_rates before the first band", "fin := import(\"fin\")\ndr := fin.dated_rates(\"2026-01-01:0.04\")\nx := dr.at(d\"2025-12-31\")", errs.KindNotFound, "pass a fallback: dr.at(on, fallback)"},
+	{"situational/fin dated_charges before the first band", "fin := import(\"fin\")\ndc := fin.dated_charges(\"2026-01-01:25\")\nx := dc.at(d\"2025-12-31\")", errs.KindNotFound, "pass a fallback: dc.at(on, fallback)"},
+	{"situational/fin dated_rates apply before the first band", "fin := import(\"fin\")\ndr := fin.dated_rates(\"2026-01-01:0.04\")\nx := dr.apply(100, d\"2025-12-31\", 2, \"half_even\")", errs.KindInvalidValue, ""},
+	{"situational/fin.root, no root", "fin := import(\"fin\")\nf := x => x - 20\nx := fin.root(f, 10, \"half_even\")", errs.KindNotFound, "test first: fin.brackets(f)"},
+	{"situational/fin.root with a solver, no root", "fin := import(\"fin\")\nf := x => x - 20\nsolver := {hi: 5}\nx := fin.root(f, solver, 10, \"half_even\")", errs.KindNotFound, "test first: fin.brackets(f, solver)"},
+	{"situational/fin.irr, no root", "fin := import(\"fin\")\nx := fin.irr([-100, -50, -25], 10, \"half_even\")", errs.KindNotFound, ""},
+	{"situational/os.get_env unset", `x := import("os").get_env("KAVUN_SURELY_UNSET_VARIABLE")`, errs.KindKeyNotFound, `pass a default: os.get_env("KAVUN_SURELY_UNSET_VARIABLE", default)`},
+	{"situational/os.get_env unset, a quote and a backslash in the key", `x := import("os").get_env("KAVUN_\"Q\\B")`, errs.KindKeyNotFound, `pass a default: os.get_env("KAVUN_\"Q\\B", default)`},
+	{"situational/exec.get_process, no such pid", `x := import("exec").get_process(1 << 30)`, errs.KindKeyNotFound, "pass a default: exec.get_process(1073741824, default)"},
 	{"situational/first of a non-empty receiver", `x := [1].first()`, mistakeRuns, ""},
+	// the free min / max: one argument is a sequence, a spread its elements; the member form takes the default
+	{"situational/free min of one number", `x := min(5)`, errs.KindInvalidArgumentType, "min of values needs two or more: min(a, b); for a collection use xs.min()"},
+	{"situational/free min of one float", `x := min(1.5)`, errs.KindInvalidArgumentType, "min of values needs two or more: min(a, b); for a collection use xs.min()"},
+	{"situational/free min of one decimal", `x := min(2d)`, errs.KindInvalidArgumentType, "min of values needs two or more: min(a, b); for a collection use xs.min()"},
+	{"situational/free min of one rune", `x := min('a')`, errs.KindInvalidArgumentType, "min of values needs two or more: min(a, b); for a collection use xs.min()"},
+	{"situational/free min of one byte", `x := min(byte(1))`, errs.KindInvalidArgumentType, "min of values needs two or more: min(a, b); for a collection use xs.min()"},
+	{"situational/free min of one date", `x := min(d"2026-01-02")`, errs.KindInvalidArgumentType, "min of values needs two or more: min(a, b); for a collection use xs.min()"},
+	{"situational/free min of one time", `x := min(time(0))`, errs.KindInvalidArgumentType, "min of values needs two or more: min(a, b); for a collection use xs.min()"},
+	{"situational/free min of one bool", `x := min(true)`, errs.KindInvalidArgumentType, "min of values needs two or more: min(a, b); for a collection use xs.min()"},
+	{"situational/free min of a dict", `x := min(dict({a: 1}))`, errs.KindInvalidArgumentType, ""},
+	{"situational/free min of a record", `x := min({a: 1})`, errs.KindInvalidArgumentType, ""},
+	{"situational/free min of a module", `x := min(import("math"))`, errs.KindInvalidArgumentType, ""},
+	{"situational/free min of undefined", `x := min(undefined)`, errs.KindInvalidArgumentType, ""},
+	{"situational/free min of a function", `x := min(len)`, errs.KindInvalidArgumentType, ""},
+	{"situational/free max of one number", `x := max(5)`, errs.KindInvalidArgumentType, "max of values needs two or more: max(a, b); for a collection use xs.max()"},
+	{"situational/min as an element callback", `x := [3, 1].map(min)`, errs.KindInvalidArgumentType, "min of values needs two or more: min(a, b); for a collection use xs.min()"},
+	{"situational/free min of an empty array", `x := min([])`, errs.KindNotFound, "use the member form for a default: xs.min(default)"},
+	{"situational/free max of an empty string", `x := max("")`, errs.KindNotFound, "use the member form for a default: xs.max(default)"},
+	{"situational/min through an alias, spread empty", "f := min\nxs := []\nx := f(xs...)", errs.KindWrongNumArguments, "for a collection use xs.min(default)"},
+	{"situational/min, a spread empty", "xs := []\nx := min(xs...)", errs.KindWrongNumArguments, "for a collection use xs.min(default)"},
+	{"situational/min, a spread of one", "xs := [[3, 1]]\nx := min(xs...)", mistakeRuns, ""},
+	{"situational/max through an alias, spread empty", "f := max\nxs := []\nx := f(xs...)", errs.KindWrongNumArguments, "for a collection use xs.max(default)"},
+	{"situational/min of two", `x := min(2, 1)`, mistakeRuns, ""},
+	{"situational/min of one array", `x := min([2, 1])`, mistakeRuns, ""},
+	{"situational/a script min, a lone spread", "min := func(...a) { return 0 }\nxs := []\nx := min(xs...)", mistakeRuns, ""},
+	{"situational/no spread, no argument", `x := min()`, errs.KindWrongNumArguments, ""},
 
 	// a destructuring count: a soft position or a rest
 	{"situational/unpack too few", "f := func() { return [1] }\na, b := f()", errs.KindUnpackCount, "mark an optional position ?y, or collect the rest with ...rest"},
@@ -19376,7 +19609,7 @@ func TestHintTables(t *testing.T) {
 	// Table A: where a row lists its receivers, the receivers it does not apply on (a target missing there) are
 	// exactly these — the families' gaps; a row that applies nowhere fails.
 	notApplied := map[string]bool{
-		"A1 range": true, "A2 range": true, "A12 range": true, "A13 range": true, "A14 array": true, "A14 range": true,
+		"A1 range": true, "A2 range": true, "A12 range": true, "A13 range": true,
 		"A22 range": true, "A37 range": true,
 	}
 	for _, r := range hint.Members {
@@ -19603,6 +19836,7 @@ func TestHintAdvice(t *testing.T) {
 		"A12":        `y := [$x.push($x.first()), $x.concat($x)]`,
 		"A13":        `y := [$x.push_first($x.first()), $x.concat_first($x)]`,
 		"A14":        `y := [$x.separate_if(e => true), $x.split_once($x.first())]`,
+		"A14a":       `y := $x.separate_if(e => e > 1)`,
 		"A15":        `y := $x.count_by(x => x)`,
 		"A16":        `y := $x.rsort()`,
 		"A17":        `y := $x.rsort_by(x => x)`,
@@ -19802,9 +20036,9 @@ func TestEndDefaultIsNeverAFunction(t *testing.T) {
 			expectRun(t, "out = "+ty.full+"."+m+"(\"none\") == "+ty.full+"."+m+"()", nil, true)
 		}
 	}
-	// the free builtins min / max take values, not a default: a single function is answered; one among values is
-	// compared and raises (no operator hint: the builtin, not the script, applies the operator)
-	expectRun(t, `out = min(len).is_same(len)`, nil, true)
+	// the free builtins min / max take values, not a default: a single function is not a sequence; one among values
+	// is compared and raises (no operator hint: the builtin, not the script, applies the operator)
+	expectError(t, `out = min(len)`, nil, "invalid_argument_type: (min) argument xs expects type a sequence, got <builtin-function:len/1>")
 	expectErrorHint(t, `out = min([3, 1], x => -x)`, nil, "invalid_binary_operator", "")
 	expectErrorHint(t, `out = max([3, 1], len)`, nil, "invalid_binary_operator: <builtin-function:len/1> > array", "")
 	// the other default slots keep taking any value, a function included
@@ -19997,6 +20231,52 @@ func TestSituationalHintAdvice(t *testing.T) {
 		"pass a default: min_by(fn, default)":   {`x := [].min_by(x => x, 0)`},
 		"pass a default: first_if(fn, default)": {`x := [1].first_if(x => x > 5, 0)`},
 		"pass a default: last_if(fn, default)":  {`x := "ab".last_if(c => false, 'z')`},
+		"pass a default: index(x, default), or test first: x in xs": {
+			`x := [[1, 2].index(5, -1), 5 in [1, 2]]; require(x == [-1, false], x)`,
+			`x := ["ab".index("z", -1), "z" in "ab"]; require(x == [-1, false], x)`,
+			`x := [runes("ab").index('z', -1), 'z' in runes("ab")]; require(x == [-1, false], x)`,
+			`x := [bytes("ab").index(b'z', -1), b'z' in bytes("ab")]; require(x == [-1, false], x)`,
+			`x := [range(0, 3).index(7, -1), 7 in range(0, 3)]; require(x == [-1, false], x)`,
+		},
+		"pass a default: index_last(x, default), or test first: x in xs": {
+			`x := ["ab".index_last('z', -1), 'z' in "ab"]; require(x == [-1, false], x)`,
+			`x := [[[1]].index_last([2], -1), [2] in [[1]]]; require(x == [-1, false], x)`,
+		},
+		"pass a default: index_if(fn, default), or test first: xs.contains_if(fn)": {
+			`x := [[1, 2].index_if(e => e > 5, -1), [1, 2].contains_if(e => e > 5)]; require(x == [-1, false], x)`,
+			`x := [bytes("ab").index_if(e => false, -1), bytes("ab").contains_if(e => false)]; require(x == [-1, false], x)`,
+			`d := dict({a: 1}); x := [d.index_if(k => k == "z", ""), d.contains_if(k => k == "z")]; require(x == ["", false], x)`,
+		},
+		"pass a default: index_last_if(fn, default), or test first: xs.contains_if(fn)": {
+			`x := [range(0, 3).index_last_if(e => e > 5, -1), range(0, 3).contains_if(e => e > 5)]; require(x == [-1, false], x)`,
+			`x := [runes("").index_last_if(e => true, -1), runes("").contains_if(e => true)]; require(x == [-1, false], x)`,
+		},
+		"pass a fallback: dr.at(on, fallback)": {"fin := import(\"fin\")\ndr := fin.dated_rates(\"2026-01-01:0.04\")\nx := dr.at(d\"2025-12-31\", 0.05d)\nrequire(x == 0.05d, x)"},
+		"pass a fallback: dc.at(on, fallback)": {"fin := import(\"fin\")\ndc := fin.dated_charges(\"2026-01-01:25\")\nx := dc.at(d\"2025-12-31\", 20)\nrequire(x == 20d, x)"},
+		"test first: fin.brackets(f)":          {"fin := import(\"fin\")\nf := x => x - 20\nx := fin.brackets(f) ? fin.root(f, 10, \"half_even\") : undefined\nrequire(x == undefined, x)"},
+		"test first: fin.brackets(f, solver)": {
+			"fin := import(\"fin\")\nf := x => x - 20\nsolver := {hi: 5}\nx := fin.brackets(f, solver) ? fin.root(f, solver, 10, \"half_even\") : undefined\nrequire(x == undefined, x)",
+			"fin := import(\"fin\")\nf := x => x - 20\nsolver := {hi: 50}\nx := fin.brackets(f, solver) ? fin.root(f, solver, 10, \"half_even\") : undefined\nrequire(x == 20d, x)",
+		},
+		`pass a default: os.get_env("KAVUN_SURELY_UNSET_VARIABLE", default)`: {`x := import("os").get_env("KAVUN_SURELY_UNSET_VARIABLE", "")`},
+		`pass a default: os.get_env("KAVUN_\"Q\\B", default)`:                {`x := import("os").get_env("KAVUN_\"Q\\B", ""); require(x == "", x)`},
+		"pass a default: exec.get_process(1073741824, default)":              {`x := import("exec").get_process(1073741824, undefined)`},
+		"min of values needs two or more: min(a, b); for a collection use xs.min()": {
+			`x := [min(5, 3), [5].min()]; require(x == [3, 5], x)`,
+			`x := [[3, 1].map(e => min(e, 2)), [3, 1].min()]; require(x == [[2, 1], 1], x)`,
+			`x := [min(1.5, 2.5), [1.5].min()]; require(x == [1.5, 1.5], x)`,
+			`x := [min(2d, 1d), [2d].min()]; require(x == [1d, 2d], x)`,
+			`x := [min('a', 'b'), u"a".min()]; require(x == ['a', 'a'], x)`,
+			`x := [min(byte(1), byte(2)), bytes("a").min()]; require(x == [byte(1), byte(97)], x)`,
+			`x := [min(d"2026-01-02", d"2026-01-01"), [d"2026-01-02"].min()]; require(x == [d"2026-01-01", d"2026-01-02"], x)`,
+			`x := [min(time(0), time(1)), [time(0)].min()]; require(x == [time(0), time(0)], x)`,
+			`x := [min(true, false), [true].min()]; require(x == [false, true], x)`,
+		},
+		"max of values needs two or more: max(a, b); for a collection use xs.max()": {`x := [max(5, 3), [5].max()]; require(x == [5, 5], x)`},
+		"use the member form for a default: xs.min(default)":                        {`xs := []; x := xs.min(0); require(x == 0, x)`},
+		"use the member form for a default: xs.max(default)":                        {`xs := ""; x := xs.max('z'); require(x == 'z', x)`},
+		"for a collection use xs.min(default)":                                      {`xs := []; x := xs.min(0); require(x == 0, x)`},
+		"for a collection use xs.max(default)":                                      {`xs := []; x := xs.max(0); require(x == 0, x)`},
 		"mark an optional position ?y, or collect the rest with ...rest": {
 			`f := func() { return [1] }; a, ?b := f()`, `f := func() { return "abc" }; a, ...rest := f()`,
 			`a, ?b := [1]`, `a, ...rest := [1]`,

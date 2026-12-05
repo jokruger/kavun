@@ -112,8 +112,8 @@ dict(42)                // Error: conversion: cannot convert int to dict
 ## Collections and helpers
 
 A free function exists exactly where a member cannot do the job: nullary construction (`int()`), a multi-input
-subject (`min(a, b, c)` selects among its ARGUMENTS; `arr.min()` aggregates over elements — one meaning, two
-delivery mechanisms), or a receiver that cannot have members — `record` has no member surface at all, which is
+subject (`min(a, b, c)` selects among its ARGUMENTS; `arr.min()` aggregates over elements, and so does `min(arr)`,
+which calls it — one meaning, two delivery mechanisms), or a receiver that cannot have members — `record` has no member surface at all, which is
 why `len`, the copy/freeze family, `remove`/`remove_in_place`, `format`, `is_true` and `is_view` all keep free
 spellings. A free form that would merely duplicate a member does not exist (there is no free `push`).
 
@@ -165,8 +165,8 @@ runtime type — no coercion, and no "is-a" relationship between related types (
 - [`is_uuid(x) -> bool`](#is_uuid)
 - [`is_view(x) -> bool`](#is_view)
 - [`len(x) -> int`](#len)
-- [`max(first, ...rest) -> value`](#max)
-- [`min(first, ...rest) -> value`](#min)
+- [`max(xs) -> value` / `max(a, b, ...rest) -> value`](#max)
+- [`min(xs) -> value` / `min(a, b, ...rest) -> value`](#min)
 - [`raise(err[, fatal]) -> undefined`](#raise)
 - [`range() -> range` / `range(x) -> range` / `range(start, stop[, step]) -> range`](#range)
 - [`record([x]) -> record`](#record)
@@ -512,27 +512,47 @@ len(x)                                       // length of a collection/text/rang
 `len(x)` raises on a type with no length — it never answers a made-up number.
 
 <a id="max"></a>
-### `max(first, ...rest) -> value`
+### `max(xs) -> value` / `max(a, b, ...rest) -> value`
 
-Answer the largest argument; see [`min`](#min).
-
-<a id="min"></a>
-### `min(first, ...rest) -> value`
-
-Answer the smallest argument.
+Answer the largest element of one sequence, or the largest of two or more arguments; see [`min`](#min).
 
 ```go
-min(a, b, ...); max(a, b, ...)               // smallest/largest ARGUMENT (see below)
+max(3, 1, 2)             // => 3
+max([3, 1, 2])           // => 3
+[[3, 1], [2]].map(max)   // => [3, 2]
+max([])                  // Error: not_found
 ```
 
-`min`/`max` are variadic selection over their **arguments** — deliberately never looking inside one:
+<a id="min"></a>
+### `min(xs) -> value` / `min(a, b, ...rest) -> value`
+
+Answer the smallest element of one sequence, or the smallest of two or more arguments.
 
 ```go
-min(3, 1, 2)           // => 1
-min("banana", "apple") // => "apple"
-min([3, 1, 2])         // => [3, 1, 2] — ONE argument, returned unchanged; not a lookup inside it
-min([3, 1, 2]...)      // => 1 — spread it, which always agrees with [3, 1, 2].min()
-min()                  // Error: wrong_num_arguments — there is nothing to select
+min(xs); max(xs)                 // the smallest/largest ELEMENT: xs.min(), xs.max()
+min(a, b, ...); max(a, b, ...)   // the smallest/largest ARGUMENT
+```
+
+One argument is read as a sequence and answered by its member — `min(xs)` is `xs.min()` — so `min` is a callback
+that answers each row's smallest element (`rows.map(min)`). Two or more arguments are compared with `<`, and a
+`reduce` callback is called with two, `(acc, element)`. The free form takes no default: an empty sequence raises
+`not_found`, and the member form `xs.min(default)` answers one instead. One argument without a `min` member (a
+number) raises: there is nothing to select among. A call that spreads always compares values: `min(xs...)` with one
+element answers that element, and with none raises `wrong_num_arguments`. Reading one argument as a sequence is the
+documented exception to
+[one argument is one thing](../design_principles.md#p-11-one-argument-is-one-thing-a-member-never-unpacks-a-collection).
+
+```go
+min(3, 1, 2)             // => 1
+min("banana", "apple")   // => "apple"
+min([3, 1, 2])           // => 1 — one sequence: its smallest element
+min("cab")               // => 'a'
+[[3, 1], [2]].map(min)   // => [1, 2]
+[4, 2, 5].reduce(9, min) // => 2
+min([])                  // Error: not_found
+min(5)                   // Error: invalid_argument_type
+min([[3, 1]]...)         // => [3, 1] — a spread: one value, compared with nothing
+min()                    // Error: wrong_num_arguments
 ```
 
 <a id="raise"></a>

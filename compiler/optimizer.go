@@ -275,7 +275,14 @@ func (c *Compiler) optimize(node ast.Node) (ast.Node, bool, error) {
 // This pass subsumes what would otherwise be separate FoldConstantExpressions, FoldConstantBuiltinCalls,
 // FoldConstantIndexing, FoldConstantFString, and FoldStringConcatChains passes.
 func (c *Compiler) foldConstantSubexpressions(node ast.Node) (ast.Node, bool, error) {
+	// a call is the builtin only when its name resolves to the builtin here (not to an embedder binding or a global
+	// of an earlier compilation) and nothing in the tree assigns the name
 	shadowed := shadowedBuiltinsIn(node)
+	for name := range vm.BuiltinFunctions {
+		if !c.symbolTable.IsBuiltin(name) {
+			shadowed[name] = true
+		}
+	}
 	return c.foldWithEligibility(node, func(e ast.Expression) bool { return isFoldableExpr(e, shadowed) })
 }
 

@@ -562,17 +562,17 @@ d.get("tls")                  // Error: key_not_found
 <a id="index_if"></a>
 ### `index_if(pred[, default]) -> string`
 
-Answer the first key, in sorted order, whose entry passes the test, or `undefined` (the default when given) on a miss.
+Answer the first key, in sorted order, whose entry passes the test; a miss raises `not_found` unless the `default` is given.
 
 The test gets the key, or `(key, value)` when it does not accept one argument ([callbacks](#callbacks)).
 `index_if` answers a **key** — the map's locator is its element, not a position. It visits keys in sorted order,
-so its answer is deterministic; a miss answers `undefined`, or the trailing default. There is no value form
+so its answer is deterministic; a miss raises unless the trailing default is given, which is answered as-is. There is no value form
 `index(key)` (it could only answer the key itself: `d.contains(key)` asks the question) and no `index_last_if`.
 
 ```go
 dict({apple: 1, pear: 2}).index_if(func(k, v) { return v == 2 })   // => "pear"
 dict({z: 1, b: 1, a: 1}).index_if(func(k, v) { return v == 1 })    // => "a" — sorted visit
-dict({a: 1}).index_if(func(k) { return k == "z" })                 // => undefined
+dict({a: 1}).index_if(func(k) { return k == "z" })                 // Error: not_found
 dict({a: 1}).index_if(func(k) { return k == "z" }, "fallback")     // => "fallback"
 dict({a: 1}).index("a")                                            // Error: invalid_method — no value form on a dict
 ```

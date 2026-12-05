@@ -30,6 +30,13 @@ Notes:
   Each module page's **Failures** line names the kind it raises; catch one with `defer`/`recover()` (see
   [language.md § Errors and recovery](language.md#errors-and-recovery)) or let it reach the host. Every kind is
   listed in [reference/types/error.md § Every error kind](reference/types/error.md#every-error-kind).
+- **A lookup that finds nothing raises a miss**, never `undefined`: a key the world does not hold — an unset variable
+  (`os.get_env`), a pid that names no process (`exec.get_process`) — is `key_not_found`; a selection with no answer —
+  a dated table's `at` before its first band, a solver with no root in its bracket (`fin.rate`, `irr`, `xirr`,
+  `root`) — is `not_found`. Where the function takes a trailing default (`os.get_env(k, default)`) or fallback
+  (`dr.at(on, fallback)`), it answers that instead, and the hint names that spelling. `fin.root` has no default: a
+  test asks first, `fin.brackets(f)`, and its hint names it. `fin.rate`, `irr` and `xirr` have no test that answers
+  the same question, so their miss carries no hint. `os.has_env` asks before `os.get_env`.
 - **The parameter decides the role** — see [below](#the-parameter-decides-the-role).
 - Some modules also export constants (for example `math`, `fs`, `os`, `uuid`).
 - A pure module takes randomness as an argument: `uuid`'s generating functions (like `array.shuffle`) take a

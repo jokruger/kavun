@@ -700,42 +700,56 @@ func elementRefusal(name, expected, hint, got string) error {
 	return e
 }
 
-// locatorAnswer is the uniform miss contract of the locators (index/index_last): a position answers itself;
-// absence (idx < 0) answers undefined — never an in-band sentinel like -1, which negative indexing would silently
-// accept — or the optional trailing default.
-func locatorAnswer(idx int, dflt []Value) (Value, error) {
+// locatorAnswer is the uniform answer of the locators (index / index_last / index_if / index_last_if): a position
+// answers itself; a miss (idx < 0) raises not_found unless the caller supplied the trailing default, which is
+// answered as-is — never an in-band sentinel like -1, which negative indexing would silently accept. name is the
+// member called, for the error.
+// PURE by contract.
+func locatorAnswer(name string, idx int, dflt []Value) (Value, error) {
 	if idx >= 0 {
 		return IntValue(int64(idx)), nil
 	}
+	return locatorMiss(name, dflt)
+}
+
+// locatorMiss is a locator's miss: the trailing default when given, else not_found with the hint naming the default
+// and the membership test.
+// PURE by contract.
+func locatorMiss(name string, dflt []Value) (Value, error) {
 	if len(dflt) == 1 {
 		return dflt[0], nil
 	}
-	return Undefined, nil
+	detail := "the value is not found"
+	if strings.HasSuffix(name, "_if") {
+		detail = "no element passes the test"
+	}
+	e := errs.NewNotFoundError(name, detail)
+	e.Hint = locatorMissHint(name)
+	return Undefined, e
 }
 
 // emptySeqResult is the one answer for "this member has no value to give, because the sequence is empty":
-// first/last/min/max/sum/avg. It raises, like every other operation that cannot produce a valid value, unless the
+// first/last/min/max/sum/avg. It raises not_found, like every other selection whose data holds no answer, unless the
 // caller supplied the member form's trailing default — the same opt-out the conversions use (`"bad".int(0)`).
-// A silent undefined here used to make an empty input indistinguishable from a real undefined element.
 // PURE by contract.
 func emptySeqResult(name string, args []Value) (Value, error) {
 	if len(args) == 1 {
 		return args[0], nil
 	}
-	e := errs.NewInvalidValueError(fmt.Sprintf("(%s) empty sequence", name))
+	e := errs.NewNotFoundError(name, "empty sequence")
 	e.Hint = emptyDefaultHint(name)
 	return Undefined, e
 }
 
 // noPassResult is the one answer of first_if / last_if when no element passes the test (an empty receiver
-// included): it raises like first() / last() on an empty sequence — the same kind, invalid_value — unless the
+// included): it raises like first() / last() on an empty sequence — the same kind, not_found — unless the
 // caller supplied the trailing default, which is answered as-is.
 // PURE by contract.
 func noPassResult(name string, dflt []Value) (Value, error) {
 	if len(dflt) == 1 {
 		return dflt[0], nil
 	}
-	e := errs.NewInvalidValueError(fmt.Sprintf("(%s) no element passes the test", name))
+	e := errs.NewNotFoundError(name, "no element passes the test")
 	e.Hint = emptyDefaultHint(name)
 	return Undefined, e
 }

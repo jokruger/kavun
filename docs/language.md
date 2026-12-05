@@ -1254,7 +1254,7 @@ f(1, 2, args...)
 ```
 
 A function declares at most 255 parameters and a call passes at most 255 literal arguments (`docs/vm.md`
-§ Limits). A spread counts as one of them; the array's elements are not counted, so `min(xs...)` works for an
+§ Limits). A spread counts as one of them; the array's elements are not counted, so `f(xs...)` works for an
 array of any length.
 
 A function with no `return` statement returns `undefined`.
@@ -1634,6 +1634,9 @@ frame is shown, at the call that entered the next one — a deferred call's at i
 - `index_out_of_bounds` - a read of, or an assignment to, an out-of-range position; a strict slice bound out of
   range, or strict slice bounds against the step's direction
 - `key_not_found: (key access) "k" not found in dict` - a read of a key or field the value does not hold
+- `not_found: (index) the value is not found` - a selection whose data holds no answer: a locator that finds
+  nothing, `first`/`min`/`sum`/… of an empty sequence, a `first_if` no element passes; the member's trailing default
+  (`xs.index(x, -1)`, `xs.first(0)`) answers instead, and `x in xs` / `contains_if` asks first
 - `invalid_selector` - a name the value does not answer (`[1].zz`, `math.zz`)
 - `not_sliceable` - a slice of a value that has no positions, or a zero step
 - `not_assignable: type T does not support assignment via indexing or field access`

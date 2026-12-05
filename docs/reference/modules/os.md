@@ -14,7 +14,8 @@ os.platform              // "linux", "darwin", …
 ```
 
 **Failures.** Everything the world can refuse raises kind `io`, with the operation named in the message:
-`(os.chdir) chdir /nope: no such file or directory`. A function whose success has no result answers `undefined`.
+`(os.chdir) chdir /nope: no such file or directory`. A variable that is not set is a miss, not a refusal:
+[`get_env`](#get_env) raises `key_not_found` unless its default is given ([`has_env`](#has_env) asks first). A function whose success has no result answers `undefined`.
 
 ## Functions
 
@@ -88,15 +89,15 @@ Answer the effective group id; see [`get_uid`](#get_uid).
 
 Answer an environment variable's value.
 
-`key` is a `string`. A variable set to the empty string answers `""`. A missing variable raises `io`
-(`(os.get_env) environment variable "KEY" is not set`), unless a default is given — then the default is answered
+`key` is a `string`. A variable set to the empty string answers `""`. A missing variable raises `key_not_found`
+(`(os.get_env) variable "KEY" not found in the environment`), unless a default is given — then the default is answered
 as-is. To ask only whether a variable is set, use [`has_env`](#has_env).
 
 ```go
 os := import("os")
 os.get_env("KAVUN_SURELY_UNSET_VARIABLE", "fallback")   // => "fallback"
 os.get_env("KAVUN_SURELY_UNSET_VARIABLE", undefined)    // => undefined
-os.get_env("KAVUN_SURELY_UNSET_VARIABLE")               // Error: io
+os.get_env("KAVUN_SURELY_UNSET_VARIABLE")               // Error: key_not_found
 ```
 
 <a id="get_euid"></a>

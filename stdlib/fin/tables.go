@@ -17,6 +17,7 @@ import (
 	"github.com/jokruger/kavun/core/value"
 	"github.com/jokruger/kavun/errs"
 	"github.com/jokruger/kavun/fspec"
+	"github.com/jokruger/kavun/internal/hint"
 	"github.com/jokruger/kavun/internal/text"
 )
 
@@ -37,8 +38,23 @@ func Error(ctx string, err error) error {
 		errors.Is(err, fin128.ErrRule), errors.Is(err, fin128.ErrSolverSpec):
 		// the binding validates all of these before calling fin128: reaching one is a defect, not a script fault
 		return errs.NewInternalError(fmt.Sprintf("(%s) unexpected %v", ctx, err))
+	case errors.Is(err, fin128.ErrBracket):
+		// the solver found no root in its bracket: a miss of the data, not a misuse — fin.brackets tests it first
+		return errs.NewNotFoundError(ctx, msg)
 	}
 	return errs.NewInvalidValueError(fmt.Sprintf("(%s) %s", ctx, msg))
+}
+
+// atMiss is Error for a dated table's at(on) without a fallback: a date before the first band (fin128.ErrNoBand)
+// is the miss of a selection — not_found, its hint naming the fallback (self is the receiver as the hint spells
+// it, "dr" or "dc"); any other error is Error's. apply keeps Error's reading: its fallback is an input rate.
+func atMiss(ctx, self string, err error) error {
+	if !errors.Is(err, fin128.ErrNoBand) {
+		return Error(ctx, err)
+	}
+	e := errs.NewNotFoundError(ctx, strings.TrimPrefix(err.Error(), "fin128: "))
+	e.Hint = func() string { return hint.Fit("pass a fallback: " + self + ".at(on, fallback)") }
+	return e
 }
 
 // decimal answers a fin128 (value, error) pair as a Kavun decimal or the translated error.

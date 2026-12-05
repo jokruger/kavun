@@ -67,6 +67,12 @@ script := kavun.NewScript(src, "x", "y", "out")
 compiled, err := script.Compile()
 ```
 
+A binding is a global of the script. A binding named like a builtin function (`min`, `len`, …; a `kavun.Eval`
+parameter included) is refused:
+`Compile` answers a `host` error, `binding "min" is the name of a builtin function`, with the hint `choose another
+name` — a host value under a builtin's name would change every script that calls it, unseen by its author. A
+script may define the name itself (`min := …`), where its reader sees it.
+
 Before each run, set input values with `compiled.Set(...)`:
 
 ```go

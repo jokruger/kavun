@@ -67,11 +67,11 @@ Every transforming member returns a new `string`; partitioning members (`split`,
 `split_once_if`, `separate`, `separate_if`, `split_lines`, `chunk`, `cut`) return an `array` of strings.
 
 The edge members `first([d])`, `last([d])`, `min([d])` and `max([d])` answer a `rune`; an empty string has no edge
-to give, so without the optional trailing default they raise `invalid_value`:
+to give, so without the optional trailing default they raise `not_found`:
 
 ```go
 "abc".first()        // => 'a'
-"".first()           // Error: invalid_value: (first) empty sequence
+"".first()           // Error: not_found: (first) empty sequence
 "".first('?')        // => '?'
 "banana".min()       // => 'a'
 "banana".max()       // => 'n'
@@ -748,7 +748,7 @@ the receiver holds — [`first_if`](#first_if) is the test form.
 Answer the first symbol that passes the test; a miss raises unless a default is given.
 
 The test gets the symbol, or `(index, symbol)` when it does not accept one argument ([callbacks](#callbacks));
-the answer is the symbol either way. A miss — nothing passes, or the string is empty — raises `invalid_value`, as
+the answer is the symbol either way. A miss — nothing passes, or the string is empty — raises `not_found`, as
 [`first`](#first) does on an empty string, unless the trailing `default` is given. The text is read in place, from
 the front (or the back, for `last_if`).
 
@@ -757,8 +757,8 @@ the front (or the back, for `last_if`).
 "ab1c2".last_if(func(c) { return c >= '0' && c <= '9' })    // => '2'
 "héllo".first_if(func(c) { return !c.is_ascii() })          // => 'é'
 "abc".first_if(func(c) { return c == 'z' }, '?')            // => '?'
-"abc".first_if(func(c) { return c == 'z' })                 // Error: invalid_value
-"".last_if(func(c) { return true })                         // Error: invalid_value
+"abc".first_if(func(c) { return c == 'z' })                 // Error: not_found
+"".last_if(func(c) { return true })                         // Error: not_found
 ```
 
 <a id="flat_map"></a>
@@ -853,19 +853,20 @@ Report whether the string ends with the element or run, or with any of a set of 
 <a id="index"></a>
 ### `index(x[, default]) -> int`
 
-Answer the first position of a match of an element or a run, or `undefined` (the `default` when given) on a miss.
+Answer the first position of a match of an element or a run; a miss raises `not_found` unless the `default` is given.
 
 `index` and [`index_last`](#index_last) locate a value; [`index_if`](#index_if) and
 [`index_last_if`](#index_last_if) locate a symbol passing a test. A function raises here.
 
-A locator miss answers `undefined` — never `-1` — or the trailing default. The position is a symbol offset,
-usable with `s[i]`.
+A locator miss raises — never `-1` — unless the trailing default is given, which is answered as-is; to ask only
+whether the match is there, test membership with `x in s`. The position is a symbol offset, usable with `s[i]`.
 
 ```go
 "banana".index("na")         // => 2
 "banana".index_last("na")    // => 4
-"banana".index("xy")         // => undefined — miss — never -1
+"banana".index("xy")         // Error: not_found — a miss raises, never -1
 "banana".index("xy", -1)     // => -1 — explicit default
+"xy" in "banana"             // => false — the membership test
 "héllo".index('l')           // => 2 — symbol offset, usable with s[i]
 "  ab".index_if(func(c) { return !c.is_space() })   // => 2 — the test form
 "ab".index()                 // Error: wrong_num_arguments
@@ -875,7 +876,7 @@ usable with `s[i]`.
 <a id="index_if"></a>
 ### `index_if(pred[, default]) -> int`
 
-Answer the first position of a symbol that passes the test, or `undefined` (the `default` when given) on a miss.
+Answer the first position of a symbol that passes the test; a miss raises `not_found` unless the `default` is given.
 
 The test gets the symbol, or `(index, symbol)` when it does not accept one argument ([callbacks](#callbacks)).
 The position is a symbol offset, usable with `s[i]`.
@@ -883,19 +884,19 @@ The position is a symbol offset, usable with `s[i]`.
 ```go
 "héllo".index_if(func(c) { return c == 'l' })        // => 2
 "héllo".index_last_if(func(c) { return c == 'l' })   // => 3
-"abc".index_if(func(c) { return c == 'z' })          // => undefined
+"abc".index_if(func(c) { return c == 'z' })          // Error: not_found
 "abc".index_if(func(c) { return c == 'z' }, -1)      // => -1
 ```
 
 <a id="index_last"></a>
 ### `index_last(x[, default]) -> int`
 
-Answer the last position of a match, or `undefined` (the `default` when given) on a miss; see [`index`](#index).
+Answer the last position of a match; a miss raises `not_found` unless the `default` is given; see [`index`](#index).
 
 <a id="index_last_if"></a>
 ### `index_last_if(pred[, default]) -> int`
 
-Answer the last position of a symbol that passes the test, or `undefined` (the `default` when given) on a miss; see [`index_if`](#index_if).
+Answer the last position of a symbol that passes the test; a miss raises `not_found` unless the `default` is given; see [`index_if`](#index_if).
 
 <a id="insert"></a>
 ### `insert(i, ...items) -> string`

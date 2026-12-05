@@ -27,7 +27,7 @@ produce arbitrary elements (`map`, `keep`, `concat`, …) is deliberately absent
 
 The element answers (`first`, `last`, `min`, `max`) and the aggregations (`sum`, `avg`): all six carry the uniform
 optional trailing `[default]`: an empty range has no answer to give, so without a
-default they raise `invalid_value`. The default is a value, never a function: a function given there raises
+default they raise `not_found`. The default is a value, never a function: a function given there raises
 `invalid_argument_type` at the argument, on a non-empty range too — a test is [`first_if`](#first_if) /
 [`last_if`](#last_if); a key or a projection goes through `array()` (`r.array().min_by(fn)`,
 `r.array().map(fn).sum()`).
@@ -531,7 +531,7 @@ range(2, 8).first()      // => 2
 range(2, 8).last()       // => 7 — stop is exclusive
 range(10, 0, 3).min()    // => 1
 range(10, 0, 3).max()    // => 10
-range().first()          // Error: invalid_value: (first) empty sequence
+range().first()          // Error: not_found: (first) empty sequence
 range().first(99)        // => 99
 ```
 
@@ -550,14 +550,14 @@ Answer the first element that passes the test; a miss raises unless a default is
 
 The test gets the element, or `(index, element)` when it does not accept one argument
 ([callbacks](#callbacks)); the answer is the element either way. A miss — nothing passes, or the range is empty —
-raises `invalid_value`, as [`first`](#first) does on an empty range, unless the trailing `default` is given.
+raises `not_found`, as [`first`](#first) does on an empty range, unless the trailing `default` is given.
 
 ```go
 range(1, 10).first_if(func(x) { return x % 4 == 0 })   // => 4
 range(1, 10).last_if(func(x) { return x % 4 == 0 })    // => 8
 range(10, 0, 3).first_if(func(i, x) { return i == 1 })    // => 7
 range(1, 4).first_if(func(x) { return x > 9 }, -1)    // => -1
-range(1, 4).first_if(func(x) { return x > 9 })        // Error: invalid_value
+range(1, 4).first_if(func(x) { return x > 9 })        // Error: not_found
 ```
 
 <a id="for_each"></a>
@@ -613,15 +613,15 @@ r.get(99)              // Error: index_out_of_bounds
 <a id="index"></a>
 ### `index(x[, default]) -> int`
 
-Answer the first position of a match of an element, or `undefined` (the `default` when given) on a miss.
+Answer the first position of a match of an element; a miss raises `not_found` unless the `default` is given.
 
-Position of the first/last match. A miss answers `undefined`, or the trailing `default` when given — never
-`-1`. The value to locate is required: an `int` element. A sequence argument raises as deferred. A function
+Position of the first/last match. A miss raises — never `-1` — unless the trailing `default` is given, which is
+answered as-is; to ask only whether the element is there, test membership with `x in r`. The value to locate is required: an `int` element. A sequence argument raises as deferred. A function
 raises: the test forms are [`index_if`](#index_if) and [`index_last_if`](#index_last_if).
 
 ```go
 range(1, 4).index(2)                             // => 1
-range(1, 4).index(9)                             // => undefined
+range(1, 4).index(9)                             // Error: not_found
 range(1, 4).index(9, -1)                         // => -1 — only because you asked for it
 range(0, 3).index_if(func(x) { return x != 0 })  // => 1 — the test form
 range(0, 3).index()                              // Error: wrong_num_arguments
@@ -630,7 +630,7 @@ range(0, 3).index()                              // Error: wrong_num_arguments
 <a id="index_if"></a>
 ### `index_if(pred[, default]) -> int`
 
-Answer the first position of an element that passes the test, or `undefined` (the `default` when given) on a miss.
+Answer the first position of an element that passes the test; a miss raises `not_found` unless the `default` is given.
 
 The test gets the element, or `(index, element)` when it does not accept one argument
 ([callbacks](#callbacks)).
@@ -638,18 +638,19 @@ The test gets the element, or `(index, element)` when it does not accept one arg
 ```go
 range(1, 4).index_if(func(x) { return x > 1 })       // => 1
 range(1, 4).index_last_if(func(x) { return x > 1 })  // => 2
+range(1, 4).index_if(func(x) { return x > 9 })       // Error: not_found
 range(1, 4).index_if(func(x) { return x > 9 }, -1)   // => -1
 ```
 
 <a id="index_last"></a>
 ### `index_last(x[, default]) -> int`
 
-Answer the last position of a match, or `undefined` (the `default` when given) on a miss; see [`index`](#index).
+Answer the last position of a match; a miss raises `not_found` unless the `default` is given; see [`index`](#index).
 
 <a id="index_last_if"></a>
 ### `index_last_if(pred[, default]) -> int`
 
-Answer the last position of an element that passes the test, or `undefined` (the `default` when given) on a miss; see [`index_if`](#index_if).
+Answer the last position of an element that passes the test; a miss raises `not_found` unless the `default` is given; see [`index_if`](#index_if).
 
 <a id="is_empty"></a>
 ### `is_empty() -> bool`
@@ -876,7 +877,7 @@ range(1, 4).sum()                       // => 6
 range(1, 4).avg()                       // => 2
 range(1, 3).avg()                       // => 1 — (1 + 2) / 2, integer division, same as [1, 2].avg()
 range(0, 9223372036854775807).sum()     // Error: invalid_value: int overflow
-range().sum()                           // Error: invalid_value: (sum) empty sequence
+range().sum()                           // Error: not_found: (sum) empty sequence
 range().sum(0)                          // => 0
 ```
 

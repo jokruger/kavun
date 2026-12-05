@@ -67,8 +67,8 @@ func stringReadMatchArgs(name, test string, args []Value) (stringMatch, error) {
 // counted in symbols. The argument's type selects the reading:
 //   - text content     a contiguous run (string, runes or bytes)
 //   - anything else    one symbol, compared with ==; a value that is not one symbol raises
-// A function raises (the test form is index_if / index_last_if). A miss answers undefined, or the trailing
-// default. Never variadic: the second slot is the default.
+// A function raises (the test form is index_if / index_last_if). A miss raises not_found unless the trailing
+// default is given. Never variadic: the second slot is the default.
 // ---------------------------------------------------------------------------
 
 // stringLocate is the body of index and index_last; name is the member called and test its test form, for the
@@ -94,13 +94,13 @@ func stringLocate(name, test string, v Value, args []Value, last bool) (Value, e
 			return Undefined, err
 		}
 		if !matchable {
-			return locatorAnswer(-1, dflt)
+			return locatorAnswer(name, -1, dflt)
 		}
 		at := text.FindRun(s, run, last)
 		if at < 0 {
-			return locatorAnswer(-1, dflt)
+			return locatorAnswer(name, -1, dflt)
 		}
-		return locatorAnswer(text.TextRuneCount(s[:at]), dflt)
+		return locatorAnswer(name, text.TextRuneCount(s[:at]), dflt)
 	}
 
 	enc, isElement, err := runesEncodeMatchArg(name, needle)
@@ -121,7 +121,7 @@ func stringLocate(name, test string, v Value, args []Value, last bool) (Value, e
 			}
 		}
 	}
-	return locatorAnswer(idx, dflt)
+	return locatorAnswer(name, idx, dflt)
 }
 
 // ---------------------------------------------------------------------------
@@ -155,7 +155,7 @@ func stringCountPassing(vm VM, name string, v Value, args []Value) (Value, error
 }
 
 // stringLocateIf is the body of index_if and index_last_if: the symbol offset of the first / last symbol of v
-// passing the test; a miss answers undefined, or the trailing default.
+// passing the test; a miss raises not_found unless the trailing default is given.
 // PURE by contract.
 func stringLocateIf(vm VM, name string, v Value, args []Value, last bool) (Value, error) {
 	if len(args) > 2 {
@@ -181,7 +181,7 @@ func stringLocateIf(vm VM, name string, v Value, args []Value, last bool) (Value
 			}
 		}
 	}
-	return locatorAnswer(idx, args[1:])
+	return locatorAnswer(name, idx, args[1:])
 }
 
 // stringFindIf is the body of first_if and last_if: the first / last symbol of v passing the test, walked in place

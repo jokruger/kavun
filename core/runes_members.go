@@ -351,14 +351,14 @@ func runesLast(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // Answer the first symbol that passes the test; a miss raises unless a default is given.
 //
 // The test gets the symbol, or `(index, symbol)` when it does not accept one argument ([callbacks](#callbacks));
-// the answer is the symbol either way. A miss — nothing passes, or the receiver is empty — raises `invalid_value`,
+// the answer is the symbol either way. A miss — nothing passes, or the receiver is empty — raises `not_found`,
 // as [`first`](#first) does on empty runes, unless the trailing `default` is given.
 //
 // ```go
 // u"ab1c2".first_if(func(r) { return r >= '0' && r <= '9' })   // => '1'
 // u"ab1c2".last_if(func(r) { return r >= '0' && r <= '9' })    // => '2'
 // u"abc".first_if(func(r) { return r == 'z' }, '?')            // => '?'
-// u"abc".first_if(func(r) { return r == 'z' })                 // Error: invalid_value
+// u"abc".first_if(func(r) { return r == 'z' })                 // Error: not_found
 // ```
 //
 //kavun:member first_if pure (pred[, default]) -> rune
@@ -970,17 +970,18 @@ func runesForEach(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	return v, nil
 }
 
-// Answer the first position of a match of an element or a run, or `undefined` (the `default` when given) on a
-// miss.
+// Answer the first position of a match of an element or a run; a miss raises `not_found` unless the `default` is
+// given.
 //
-// Element or run, required; a miss answers `undefined` — never `-1` — or the optional trailing default.
+// Element or run, required; a miss raises — never `-1` — unless the optional trailing default is given, which is
+// answered as-is; to ask only whether the match is there, test membership with `x in r`.
 // Deliberately singular: `index` can miss, so its second argument is the default, and there is no variadic set
 // form. A function raises: the test forms are [`index_if`](#index_if) and [`index_last_if`](#index_last_if).
 //
 // ```go
 // u"héllo".index('l')             // => 2 — symbol position
 // u"héllo".index("llo")           // => 2
-// u"abc".index('z')               // => undefined
+// u"abc".index('z')               // Error: not_found
 // u"abc".index('z', -1)           // => -1 — only if you ask for it
 // u"héllo".index_last('l')        // => 3
 // u"héllo".index()                // Error: wrong_num_arguments
@@ -991,21 +992,23 @@ func runesIndex(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	return runesLocate("index", "index_if", v, args, false)
 }
 
-// Answer the last position of a match, or `undefined` (the `default` when given) on a miss; see [`index`](#index).
+// Answer the last position of a match; a miss raises `not_found` unless the `default` is given; see
+// [`index`](#index).
 //
 //kavun:member index_last pure (x[, default]) -> int
 func runesIndexLast(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	return runesLocate("index_last", "index_last_if", v, args, true)
 }
 
-// Answer the first position of a symbol that passes the test, or `undefined` (the `default` when given) on a
-// miss.
+// Answer the first position of a symbol that passes the test; a miss raises `not_found` unless the `default` is
+// given.
 //
 // The test gets the symbol, or `(index, symbol)` when it does not accept one argument ([callbacks](#callbacks)).
 //
 // ```go
 // u"abc".index_if(func(r) { return r > 'a' })        // => 1
 // u"abc".index_last_if(func(r) { return r > 'a' })   // => 2
+// u"abc".index_if(func(r) { return r > 'z' })        // Error: not_found
 // u"abc".index_if(func(r) { return r > 'z' }, -1)    // => -1
 // ```
 //
@@ -1014,8 +1017,8 @@ func runesIndexIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	return runesLocateIf(vm, id.String(), (*Runes)(v.Ptr).Elements, args, false)
 }
 
-// Answer the last position of a symbol that passes the test, or `undefined` (the `default` when given) on a miss;
-// see [`index_if`](#index_if).
+// Answer the last position of a symbol that passes the test; a miss raises `not_found` unless the `default` is
+// given; see [`index_if`](#index_if).
 //
 //kavun:member index_last_if pure (pred[, default]) -> int
 func runesIndexLastIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
@@ -1769,7 +1772,8 @@ func runesSplitOnce(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 //kavun:member split_once_if pure (pred) -> array
 func runesSplitOnceIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	elems := (*Runes)(v.Ptr).Elements
-	idx, err := runesLocateIf(vm, id.String(), elems, args[:1], false)
+	// a miss is a part of the answer, not a raise: the locator's default (undefined) marks it
+	idx, err := runesLocateIf(vm, id.String(), elems, []Value{args[0], Undefined}, false)
 	if err != nil {
 		return Undefined, err
 	}

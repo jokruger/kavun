@@ -274,14 +274,14 @@ func bytesLast(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // Answer the first octet that passes the test; a miss raises unless a default is given.
 //
 // The test gets the octet, or `(index, octet)` when it does not accept one argument ([callbacks](#callbacks)); the
-// answer is the octet either way. A miss — nothing passes, or the receiver is empty — raises `invalid_value`, as
+// answer is the octet either way. A miss — nothing passes, or the receiver is empty — raises `not_found`, as
 // [`first`](#first) does on empty bytes, unless the trailing `default` is given.
 //
 // ```go
 // bytes("ab1c2").first_if(func(b) { return b >= b'0' && b <= b'9' })   // => byte(49)
 // bytes("ab1c2").last_if(func(b) { return b >= b'0' && b <= b'9' })    // => byte(50)
 // bytes("ab").first_if(func(b) { return b == b'z' }, b'?')             // => byte(63)
-// bytes("").first_if(func(b) { return true })                          // Error: invalid_value
+// bytes("").first_if(func(b) { return true })                          // Error: not_found
 // ```
 //
 //kavun:member first_if pure (pred[, default]) -> byte
@@ -856,19 +856,21 @@ func bytesForEach(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	return v, nil
 }
 
-// Answer the first position of a match of an element or a run, or `undefined` (the `default` when given) on a
-// miss.
+// Answer the first position of a match of an element or a run; a miss raises `not_found` unless the `default` is
+// given.
 //
-// Answers are **octet positions**, directly usable with `[i]`, `[i:j]`, `slice()`. A miss answers `undefined` —
-// never `-1` — or the optional trailing default. A function raises: the test forms are [`index_if`](#index_if)
+// Answers are **octet positions**, directly usable with `[i]`, `[i:j]`, `slice()`. A miss raises — never `-1` —
+// unless the optional trailing default is given, which is answered as-is; to ask only whether the match is there,
+// test membership with `x in b`. A function raises: the test forms are [`index_if`](#index_if)
 // and [`index_last_if`](#index_last_if).
 //
 // ```go
 // bytes("héllo").index(b'l')          // => 3 — h=0, é=1..2, l=3
 // bytes("héllo").index("llo")         // => 3
 // bytes("héllo").index_last(b'l')     // => 4
-// bytes("abc").index(b'z')            // => undefined
+// bytes("abc").index(b'z')            // Error: not_found
 // bytes("abc").index(b'z', -1)        // => -1 — only if you ask for it
+// b'z' in bytes("abc")                // => false — the membership test
 // bytes("abc").index()                // Error: wrong_num_arguments
 // ```
 //
@@ -877,21 +879,23 @@ func bytesIndex(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	return bytesLocate("index", "index_if", v, args, false)
 }
 
-// Answer the last position of a match, or `undefined` (the `default` when given) on a miss; see [`index`](#index).
+// Answer the last position of a match; a miss raises `not_found` unless the `default` is given; see
+// [`index`](#index).
 //
 //kavun:member index_last pure (x[, default]) -> int
 func bytesIndexLast(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	return bytesLocate("index_last", "index_last_if", v, args, true)
 }
 
-// Answer the first position of an octet that passes the test, or `undefined` (the `default` when given) on a
-// miss.
+// Answer the first position of an octet that passes the test; a miss raises `not_found` unless the `default` is
+// given.
 //
 // The test gets the octet, or `(index, octet)` when it does not accept one argument ([callbacks](#callbacks)).
 //
 // ```go
 // bytes("abca").index_if(func(x) { return x == b'a' })        // => 0
 // bytes("abca").index_last_if(func(x) { return x == b'a' })   // => 3
+// bytes("abc").index_if(func(x) { return x == b'z' })         // Error: not_found
 // bytes("abc").index_if(func(x) { return x == b'z' }, -1)     // => -1
 // ```
 //
@@ -900,8 +904,8 @@ func bytesIndexIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	return bytesLocateIf(vm, id.String(), v, args, false)
 }
 
-// Answer the last position of an octet that passes the test, or `undefined` (the `default` when given) on a miss;
-// see [`index_if`](#index_if).
+// Answer the last position of an octet that passes the test; a miss raises `not_found` unless the `default` is
+// given; see [`index_if`](#index_if).
 //
 //kavun:member index_last_if pure (pred[, default]) -> int
 func bytesIndexLastIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {

@@ -788,6 +788,42 @@ func emptyDefaultHint(name string) func() string {
 	}
 }
 
+// FreeMinMaxOneHint is the hint of the free min / max (name) given one value that is not a sequence: compare two or
+// more values, or call the member of a collection.
+func FreeMinMaxOneHint(name string) func() string {
+	return func() string {
+		return hint.Fit(name + " of values needs two or more: " + name + "(a, b); for a collection use xs." + name + "()")
+	}
+}
+
+// FreeMinMaxEmptyHint answers err, the refusal of the free min / max (name) read as a sequence, with the hint of an
+// empty sequence's not_found replaced: the free form takes no default, so the hint names the member form's. Any other
+// error is answered unchanged.
+func FreeMinMaxEmptyHint(err error, name string) error {
+	if e, ok := err.(*errs.Error); !ok || e == nil || e.Kind != errs.KindNotFound {
+		return err
+	}
+	return replaceHint(err, func() string { return hint.Fit("use the member form for a default: xs." + name + "(default)") })
+}
+
+// SpreadEmptyHint answers err, the refusal of a call of the free min / max whose spread left no argument at all (so
+// the dispatcher's count refusal: no body ran), with the hint naming the member form, whose default answers an empty
+// collection, when err has none. The caller decides the callee (by its value); name is only the hint's text.
+func SpreadEmptyHint(err error, name string) error {
+	return withHint(err, func() string { return hint.Fit("for a collection use xs." + name + "(default)") })
+}
+
+// locatorMissHint is the hint of a locator's miss: the trailing default, or the membership test asked first —
+// x in xs for the value forms, contains_if for the test forms.
+func locatorMissHint(name string) func() string {
+	return func() string {
+		if strings.HasSuffix(name, "_if") {
+			return hint.Fit("pass a default: " + name + "(fn, default), or test first: xs.contains_if(fn)")
+		}
+		return hint.Fit("pass a default: " + name + "(x, default), or test first: x in xs")
+	}
+}
+
 // UnpackCountHint is the hint of a destructuring whose value has more or fewer positions than its targets.
 const UnpackCountHint = "mark an optional position ?y, or collect the rest with ...rest"
 

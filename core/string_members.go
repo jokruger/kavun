@@ -1018,7 +1018,7 @@ func stringLast(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // Answer the first symbol that passes the test; a miss raises unless a default is given.
 //
 // The test gets the symbol, or `(index, symbol)` when it does not accept one argument ([callbacks](#callbacks));
-// the answer is the symbol either way. A miss — nothing passes, or the string is empty — raises `invalid_value`, as
+// the answer is the symbol either way. A miss — nothing passes, or the string is empty — raises `not_found`, as
 // [`first`](#first) does on an empty string, unless the trailing `default` is given. The text is read in place, from
 // the front (or the back, for `last_if`).
 //
@@ -1027,8 +1027,8 @@ func stringLast(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // "ab1c2".last_if(func(c) { return c >= '0' && c <= '9' })    // => '2'
 // "héllo".first_if(func(c) { return !c.is_ascii() })          // => 'é'
 // "abc".first_if(func(c) { return c == 'z' }, '?')            // => '?'
-// "abc".first_if(func(c) { return c == 'z' })                 // Error: invalid_value
-// "".last_if(func(c) { return true })                         // Error: invalid_value
+// "abc".first_if(func(c) { return c == 'z' })                 // Error: not_found
+// "".last_if(func(c) { return true })                         // Error: not_found
 // ```
 //
 //kavun:member first_if pure (pred[, default]) -> rune
@@ -1535,20 +1535,21 @@ func stringForEach(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	return v, nil
 }
 
-// Answer the first position of a match of an element or a run, or `undefined` (the `default` when given) on a
-// miss.
+// Answer the first position of a match of an element or a run; a miss raises `not_found` unless the `default` is
+// given.
 //
 // `index` and [`index_last`](#index_last) locate a value; [`index_if`](#index_if) and
 // [`index_last_if`](#index_last_if) locate a symbol passing a test. A function raises here.
 //
-// A locator miss answers `undefined` — never `-1` — or the trailing default. The position is a symbol offset,
-// usable with `s[i]`.
+// A locator miss raises — never `-1` — unless the trailing default is given, which is answered as-is; to ask only
+// whether the match is there, test membership with `x in s`. The position is a symbol offset, usable with `s[i]`.
 //
 // ```go
 // "banana".index("na")         // => 2
 // "banana".index_last("na")    // => 4
-// "banana".index("xy")         // => undefined — miss — never -1
+// "banana".index("xy")         // Error: not_found — a miss raises, never -1
 // "banana".index("xy", -1)     // => -1 — explicit default
+// "xy" in "banana"             // => false — the membership test
 // "héllo".index('l')           // => 2 — symbol offset, usable with s[i]
 // "  ab".index_if(func(c) { return !c.is_space() })   // => 2 — the test form
 // "ab".index()                 // Error: wrong_num_arguments
@@ -1560,8 +1561,8 @@ func stringIndex(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	return stringLocate("index", "index_if", v, args, false)
 }
 
-// Answer the first position of a symbol that passes the test, or `undefined` (the `default` when given) on a
-// miss.
+// Answer the first position of a symbol that passes the test; a miss raises `not_found` unless the `default` is
+// given.
 //
 // The test gets the symbol, or `(index, symbol)` when it does not accept one argument ([callbacks](#callbacks)).
 // The position is a symbol offset, usable with `s[i]`.
@@ -1569,7 +1570,7 @@ func stringIndex(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // ```go
 // "héllo".index_if(func(c) { return c == 'l' })        // => 2
 // "héllo".index_last_if(func(c) { return c == 'l' })   // => 3
-// "abc".index_if(func(c) { return c == 'z' })          // => undefined
+// "abc".index_if(func(c) { return c == 'z' })          // Error: not_found
 // "abc".index_if(func(c) { return c == 'z' }, -1)      // => -1
 // ```
 //
@@ -1578,15 +1579,16 @@ func stringIndexIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	return stringLocateIf(vm, id.String(), v, args, false)
 }
 
-// Answer the last position of a symbol that passes the test, or `undefined` (the `default` when given) on a miss;
-// see [`index_if`](#index_if).
+// Answer the last position of a symbol that passes the test; a miss raises `not_found` unless the `default` is
+// given; see [`index_if`](#index_if).
 //
 //kavun:member index_last_if pure (pred[, default]) -> int
 func stringIndexLastIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	return stringLocateIf(vm, id.String(), v, args, true)
 }
 
-// Answer the last position of a match, or `undefined` (the `default` when given) on a miss; see [`index`](#index).
+// Answer the last position of a match; a miss raises `not_found` unless the `default` is given; see
+// [`index`](#index).
 //
 //kavun:member index_last pure (x[, default]) -> int
 func stringIndexLast(vm VM, v Value, _ member.ID, args []Value) (Value, error) {

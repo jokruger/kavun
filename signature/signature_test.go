@@ -299,6 +299,9 @@ var multiForm = map[string][]signature.Reading{
 	"() | (hi) | (lo, hi)": {
 		rd(), rd(req("hi")), rd(req("lo"), req("hi")),
 	},
+	"(xs) | (a, b, ...rest)": {
+		rd(req("xs")), rdRest("rest", req("a"), req("b")),
+	},
 }
 
 // declaredTemplate extracts the template of a //kavun:member, //kavun:builtin or //kavun:fn directive.

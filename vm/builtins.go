@@ -133,8 +133,8 @@ var BuiltinFunctionNames []string
 // ## Collections and helpers
 //
 // A free function exists exactly where a member cannot do the job: nullary construction (`int()`), a multi-input
-// subject (`min(a, b, c)` selects among its ARGUMENTS; `arr.min()` aggregates over elements — one meaning, two
-// delivery mechanisms), or a receiver that cannot have members — `record` has no member surface at all, which is
+// subject (`min(a, b, c)` selects among its ARGUMENTS; `arr.min()` aggregates over elements, and so does `min(arr)`,
+// which calls it — one meaning, two delivery mechanisms), or a receiver that cannot have members — `record` has no member surface at all, which is
 // why `len`, the copy/freeze family, `remove`/`remove_in_place`, `format`, `is_true` and `is_view` all keep free
 // spellings. A free form that would merely duplicate a member does not exist (there is no free `push`).
 //
@@ -464,42 +464,96 @@ func builtinLen(vm core.VM, args []core.Value) (core.Value, error) {
 	return core.Undefined, errs.NewInvalidArgumentTypeError("len", "first", "a value with a length", args[0].TypeName())
 }
 
-// Answer the smallest argument.
+// Answer the smallest element of one sequence, or the smallest of two or more arguments.
 //
 // ```go norun — a signature summary
-// min(a, b, ...); max(a, b, ...)               // smallest/largest ARGUMENT (see below)
+// min(xs); max(xs)                 // the smallest/largest ELEMENT: xs.min(), xs.max()
+// min(a, b, ...); max(a, b, ...)   // the smallest/largest ARGUMENT
 // ```
 //
-// `min`/`max` are variadic selection over their **arguments** — deliberately never looking inside one:
+// One argument is read as a sequence and answered by its member — `min(xs)` is `xs.min()` — so `min` is a callback
+// that answers each row's smallest element (`rows.map(min)`). Two or more arguments are compared with `<`, and a
+// `reduce` callback is called with two, `(acc, element)`. The free form takes no default: an empty sequence raises
+// `not_found`, and the member form `xs.min(default)` answers one instead. One argument without a `min` member (a
+// number) raises: there is nothing to select among. A call that spreads always compares values: `min(xs...)` with one
+// element answers that element, and with none raises `wrong_num_arguments`. Reading one argument as a sequence is the
+// documented exception to
+// [one argument is one thing](kavun:doc/design_principles#p-11-one-argument-is-one-thing-a-member-never-unpacks-a-collection).
 //
 // ```go
-// min(3, 1, 2)           // => 1
-// min("banana", "apple") // => "apple"
-// min([3, 1, 2])         // => [3, 1, 2] — ONE argument, returned unchanged; not a lookup inside it
-// min([3, 1, 2]...)      // => 1 — spread it, which always agrees with [3, 1, 2].min()
-// min()                  // Error: wrong_num_arguments — there is nothing to select
+// min(3, 1, 2)             // => 1
+// min("banana", "apple")   // => "apple"
+// min([3, 1, 2])           // => 1 — one sequence: its smallest element
+// min("cab")               // => 'a'
+// [[3, 1], [2]].map(min)   // => [1, 2]
+// [4, 2, 5].reduce(9, min) // => 2
+// min([])                  // Error: not_found
+// min(5)                   // Error: invalid_argument_type
+// min([[3, 1]]...)         // => [3, 1] — a spread: one value, compared with nothing
+// min()                    // Error: wrong_num_arguments
 // ```
 //
-//kavun:builtin min slot=43 pure (first, ...rest) -> value
+//kavun:builtin min slot=43 pure (xs) | (a, b, ...rest) -> value
 func builtinMin(vm core.VM, args []core.Value) (core.Value, error) {
-	// variadic selection over ARGUMENTS (min(a, b, ...)); the member arr.min()
-	// is the aggregation over elements — one meaning, two delivery mechanisms.
-	// A zero-argument selection has no answer and raises.
+	if len(args) == 1 {
+		return minMaxOfSequence(vm, members.Min, args[0])
+	}
 	return minMaxReduce(args, tokens.Less)
 }
 
-// Answer the largest argument; see [`min`](#min).
+// Answer the largest element of one sequence, or the largest of two or more arguments; see [`min`](#min).
 //
-//kavun:builtin max slot=44 pure (first, ...rest) -> value
+// ```go
+// max(3, 1, 2)             // => 3
+// max([3, 1, 2])           // => 3
+// [[3, 1], [2]].map(max)   // => [3, 2]
+// max([])                  // Error: not_found
+// ```
+//
+//kavun:builtin max slot=44 pure (xs) | (a, b, ...rest) -> value
 func builtinMax(vm core.VM, args []core.Value) (core.Value, error) {
+	if len(args) == 1 {
+		return minMaxOfSequence(vm, members.Max, args[0])
+	}
 	return minMaxReduce(args, tokens.Greater)
 }
 
-func minMaxReduce(args []core.Value, op token.Token) (core.Value, error) {
-	if len(args) == 0 {
-		return core.Undefined, nil
-	}
+// slotMin and slotMax are the frozen builtin slots of min and max (their //kavun:builtin directives).
+const slotMin, slotMax = 43, 44
 
+// isFreeMinMax reports whether fn is the free builtin min or max — the callee VALUE, compared with the registered
+// entries themselves, so an alias (f := min) is it and a script or embedder binding of the name is not. The VM gives
+// a call of it that spreads the values reading whatever the count: min(xs...) with one element answers that element.
+func isFreeMinMax(fn *core.BuiltinFunction) bool {
+	return fn == core.BuiltinFunctions[slotMin] || fn == core.BuiltinFunctions[slotMax]
+}
+
+// minMaxOfSequence answers the one-argument reading of min / max: the receiver's own member (id, through the
+// member dispatch), so the free form and xs.min() cannot drift. Only a pure table entry of a non-module type is
+// called — the builtin is pure, and a record's or a module's name path could reach any function. A value without the
+// member raises; the advice to pass two values or call the member is given only for a value that orders (xs < xs
+// answers), where min(a, b) works — a dict, record, module, function or undefined gets none. An empty sequence's not_found keeps its kind,
+// with the hint naming the member form's default, which the free form does not take.
+func minMaxOfSequence(vm core.VM, id member.ID, xs core.Value) (core.Value, error) {
+	name := id.String()
+	ms := core.ValueTypes[xs.Type].Methods
+	if core.ModuleByType(xs.Type) != nil || int(id) >= len(ms) || ms[id].Fn == nil || !ms[id].Pure {
+		e := errs.NewInvalidArgumentTypeError(name, "xs", "a sequence", xs.TypeName())
+		if _, oerr := xs.BinaryOp(tokens.Less, xs); oerr == nil {
+			e.Hint = core.FreeMinMaxOneHint(name) // a value that orders: min(a, b) is what was meant
+		}
+		return core.Undefined, e
+	}
+	r, err := xs.CallMember(vm, id, name, nil)
+	if err != nil {
+		return core.Undefined, core.FreeMinMaxEmptyHint(err, name)
+	}
+	return r, nil
+}
+
+// minMaxReduce answers min / max of two or more arguments (the dispatcher has refused fewer than one, and one is
+// the sequence reading).
+func minMaxReduce(args []core.Value, op token.Token) (core.Value, error) {
 	best := args[0]
 	for i := 1; i < len(args); i++ {
 		better, err := args[i].BinaryOp(op, best)
