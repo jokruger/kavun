@@ -46,6 +46,24 @@ type RuntimeError struct {
 
 	// cause is the error as the VM produced it, kept so the Unwrap chain reaches the *errs.Error underneath.
 	cause error
+
+	// hint is the error's hint closure (errs.Error.Hint), carried through recover() and a re-raise; nil for none.
+	hint func() string
+}
+
+// Hint answers advice for the script's author — what to write instead, such as "did you mean len?" — or "" when the
+// error has none. It runs the error's hint closure on demand, each time it is called; a hint that panics answers "",
+// never a panic or an error. Error(), Message and Payload never contain the hint: printing it is the host's choice.
+func (e *RuntimeError) Hint() (h string) {
+	if e == nil || e.hint == nil {
+		return ""
+	}
+	defer func() {
+		if recover() != nil {
+			h = ""
+		}
+	}()
+	return e.hint()
 }
 
 func (e *RuntimeError) Error() string {
@@ -103,6 +121,7 @@ func (v *VM) newRuntimeError(err error) *RuntimeError {
 		e.Category = o.Category
 		e.Fatal = o.Fatal
 		e.Payload = o.Payload
+		e.hint = o.Hint
 		if s, ok := o.Payload.AsString(); ok {
 			e.Message = s
 		} else {

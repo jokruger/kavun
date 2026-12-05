@@ -27,7 +27,10 @@ produce arbitrary elements (`map`, `keep`, `concat`, …) is deliberately absent
 
 The element answers (`first`, `last`, `min`, `max`) and the aggregations (`sum`, `avg`): all six carry the uniform
 optional trailing `[default]`: an empty range has no answer to give, so without a
-default they raise `invalid_value`.
+default they raise `invalid_value`. The default is a value, never a function: a function given there raises
+`invalid_argument_type` at the argument, on a non-empty range too — a test is [`first_if`](#first_if) /
+[`last_if`](#last_if); a key or a projection goes through `array()` (`r.array().min_by(fn)`,
+`r.array().map(fn).sum()`).
 
 The closed-form transforms (`slice`, `reverse`, `sort`, `dedup`, `unique`): each answers a **`range`** — computed on
 the components, nothing materialized. The result's printed
@@ -202,7 +205,7 @@ operand raises: one operand is one int, and several are spelled `r.contains(xs..
 too — an operator operand is always a value; a test is spelled `r.contains_if(f)` / `r.any(f)`:
 
 ```go
-[2, 3] in range(1, 10)                    // Error: invalid_argument_type — spread it: r.contains(xs...)
+[2, 3] in range(1, 10)                    // Error: invalid_argument_type — hint: to pass several, spread it: r.contains(xs...)
 (2..4) in range(1, 10)                    // Error: not_implemented — deferred
 func(x) { return x > 2 } in range(1, 10)  // Error: invalid_value — write r.any(fn)
 ```
@@ -375,6 +378,14 @@ A range too large to materialize raises, or answers the `default` when one is gi
 
 Answer the mean of the elements; an empty range raises unless a default is given; see [`sum`](#sum).
 
+The default is a value, never a function: a function raises `invalid_argument_type` at the argument, whatever
+the receiver holds — map the elements first, `xs.array().map(fn).avg()`.
+
+```go
+range(1, 4).avg(x => x * 2)                // Error: invalid_argument_type
+range(1, 4).array().map(x => x * 2).avg()  // => 4
+```
+
 <a id="bytes"></a>
 ### `bytes([default]) -> bytes`
 
@@ -416,7 +427,7 @@ range(1, 10, 2).contains(5)      // => true
 range(1, 10, 2).contains(4)      // => false — not on the progression
 range(1, 10, 2).contains(4, 5)   // => true — set reading: any of them
 range(0, 3).contains()           // Error: wrong_num_arguments
-range(1, 10).contains([2, 3])    // Error: invalid_argument_type — spread it: range(1, 10).contains(xs...)
+range(1, 10).contains([2, 3])    // Error: invalid_argument_type — hint: to pass several, spread it: r.contains(xs...)
 xs := [2, 3]
 range(1, 10).contains(xs...)      // => true
 range(1, 10).contains(2..4)       // Error: not_implemented — the piece reading is deferred
@@ -522,6 +533,14 @@ range(10, 0, 3).min()    // => 1
 range(10, 0, 3).max()    // => 10
 range().first()          // Error: invalid_value: (first) empty sequence
 range().first(99)        // => 99
+```
+
+The default is a value, never a function: a function raises `invalid_argument_type` at the argument, whatever
+the receiver holds — [`first_if`](#first_if) is the test form.
+
+```go
+range(1, 4).first(x => x > 1)     // Error: invalid_argument_type
+range(1, 4).first_if(x => x > 1)  // => 2
 ```
 
 <a id="first_if"></a>
@@ -666,6 +685,14 @@ range(1, 4).join('-')    // => u"1-2-3" — a rune separator answers runes
 
 Answer the last element; an empty range raises unless a default is given; see [`first`](#first).
 
+The default is a value, never a function: a function raises `invalid_argument_type` at the argument, whatever
+the receiver holds — [`last_if`](#last_if) is the test form.
+
+```go
+range(1, 4).last(x => x < 3)     // Error: invalid_argument_type
+range(1, 4).last_if(x => x < 3)  // => 2
+```
+
 <a id="last_if"></a>
 ### `last_if(pred[, default]) -> int`
 
@@ -689,10 +716,26 @@ range().is_empty()      // => true
 
 Answer the largest element; an empty range raises unless a default is given; see [`first`](#first).
 
+The default is a value, never a function: a function raises `invalid_argument_type` at the argument, whatever
+the receiver holds — to compare by a function, use [`max_by`](array.md#max_by) on `array()`.
+
+```go
+range(1, 4).max(x => -x)             // Error: invalid_argument_type
+range(1, 4).array().max_by(x => -x)  // => 1
+```
+
 <a id="min"></a>
 ### `min([default]) -> int`
 
 Answer the smallest element; an empty range raises unless a default is given; see [`first`](#first).
+
+The default is a value, never a function: a function raises `invalid_argument_type` at the argument, whatever
+the receiver holds — to compare by a function, use [`min_by`](array.md#min_by) on `array()`.
+
+```go
+range(1, 4).min(x => -x)             // Error: invalid_argument_type
+range(1, 4).array().min_by(x => -x)  // => 3
+```
 
 <a id="none"></a>
 ### `none(pred) -> bool`
@@ -835,6 +878,14 @@ range(1, 3).avg()                       // => 1 — (1 + 2) / 2, integer divisio
 range(0, 9223372036854775807).sum()     // Error: invalid_value: int overflow
 range().sum()                           // Error: invalid_value: (sum) empty sequence
 range().sum(0)                          // => 0
+```
+
+The default is a value, never a function: a function raises `invalid_argument_type` at the argument, whatever
+the receiver holds — map the elements first, `xs.array().map(fn).sum()`.
+
+```go
+range(1, 4).sum(x => x * 2)                // Error: invalid_argument_type
+range(1, 4).array().map(x => x * 2).sum()  // => 12
 ```
 
 <a id="unique"></a>

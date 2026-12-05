@@ -185,6 +185,20 @@ func fixedZone(off int) *time.Location {
 
 var zoneCache sync.Map // name -> *time.Location
 
+// ErrLocalZone is LoadZone's refusal of "Local": the host's own zone is host state a script must not read by name.
+// The callers that raise it give the error the hint to name the zone (zoneError).
+var ErrLocalZone = errors.New(`"Local" is not a zone name`)
+
+// zoneError is the invalid_value of a zone name LoadZone refused, for the member or constructor name; the refusal
+// of "Local" carries the hint to name the zone.
+func zoneError(name string, err error) *errs.Error {
+	e := errs.NewInvalidValueError("(" + name + ") " + err.Error())
+	if errors.Is(err, ErrLocalZone) {
+		e.Hint = func() string { return `name the zone explicitly: "UTC", or an IANA name such as "Europe/Kyiv"` }
+	}
+	return e
+}
+
 // LoadZone resolves a zone name: an IANA name or "UTC". "" and "Local" are refused — a script names the zone
 // it means, and the host's own zone is host state a script must not read by name. Successful lookups are
 // cached; the data comes from the host's tzdata (or the embedded copy the CLI links in).
@@ -193,7 +207,7 @@ func LoadZone(name string) (*time.Location, error) {
 	case "":
 		return nil, fmt.Errorf("a zone name is required")
 	case "Local":
-		return nil, fmt.Errorf(`"Local" is not a zone name: name the zone explicitly`)
+		return nil, ErrLocalZone
 	case "UTC":
 		return time.UTC, nil
 	}
@@ -264,10 +278,16 @@ func buildTime(y, mo, d, h, mi, s, ns int, loc *time.Location, offset *int) (tim
 		}
 		return time.Time{}, fmt.Errorf("zone_offset %d does not match zone %s at %s", *offset, loc, wall.Format("2006-01-02 15:04:05"))
 	case len(found) > 1:
-		return time.Time{}, fmt.Errorf("%s occurs twice in zone %s (a daylight-saving overlap): give zone_offset to pick one", wall.Format("2006-01-02 15:04:05"), loc)
+		return time.Time{}, &timeOverlapError{fmt.Sprintf("%s occurs twice in zone %s (a daylight-saving overlap)", wall.Format("2006-01-02 15:04:05"), loc)}
 	}
 	return found[0], nil
 }
+
+// timeOverlapError is buildTime's refusal of a wall clock a daylight-saving overlap repeats — the one refusal a
+// zone_offset settles, which the time({…}) constructor names in its hint.
+type timeOverlapError struct{ msg string }
+
+func (e *timeOverlapError) Error() string { return e.msg }
 
 // wallClockInstants answers the instants whose wall clock in loc reads (y..ns), earliest first: none in a DST
 // gap, two in an overlap, one otherwise. The parts must already be in range.

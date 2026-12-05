@@ -45,10 +45,15 @@ func (v Value) EncodeJSON() ([]byte, error) {
 	if err == nil {
 		return b, nil
 	}
-	if e := errs.AsError(err); e != nil && e.Kind == errs.KindJSONEncoding {
+	e := errs.AsError(err)
+	if e != nil && e.Kind == errs.KindJSONEncoding {
 		return nil, err
 	}
-	return nil, errs.NewJSONEncodingError(fmt.Sprintf("(%s) %s", v.TypeName(), err.Error()))
+	je := errs.NewJSONEncodingError(fmt.Sprintf("(%s) %s", v.TypeName(), err.Error()))
+	if e != nil {
+		je.Hint = e.Hint // the translated error keeps the hook's hint
+	}
+	return nil, je
 }
 
 // binaryCodecError is the SINGLE translation point for the EncodeBinary/DecodeBinary hooks. Those hooks may answer
@@ -61,9 +66,15 @@ func binaryCodecError(typeName string, err error) error {
 		if err == error(e) {
 			return err
 		}
-		return errs.NewBinaryEncodingError(strings.Replace(err.Error(), e.Error(), e.Message, 1))
+		be := errs.NewBinaryEncodingError(strings.Replace(err.Error(), e.Error(), e.Message, 1))
+		be.Hint = e.Hint
+		return be
 	}
-	return errs.NewBinaryEncodingError(fmt.Sprintf("(%s) %s", typeName, err.Error()))
+	be := errs.NewBinaryEncodingError(fmt.Sprintf("(%s) %s", typeName, err.Error()))
+	if e := errs.AsError(err); e != nil {
+		be.Hint = e.Hint
+	}
+	return be
 }
 
 // codeEncodeBinary and codeDecodeBinary are the codec hooks of every callable and of a module: the value codec
@@ -95,10 +106,14 @@ func jsonPathPrefix(seg string, err error) error {
 	if e == nil || e.Kind != errs.KindJSONEncoding {
 		return err
 	}
+	var je *errs.Error
 	if strings.HasPrefix(e.Message, "[") || strings.HasPrefix(e.Message, ".") {
-		return errs.NewJSONEncodingError(seg + e.Message)
+		je = errs.NewJSONEncodingError(seg + e.Message)
+	} else {
+		je = errs.NewJSONEncodingError(seg + ": " + e.Message)
 	}
-	return errs.NewJSONEncodingError(seg + ": " + e.Message)
+	je.Hint = e.Hint
+	return je
 }
 
 // PURE by contract
@@ -212,6 +227,9 @@ func (v Value) IsUserDefined() bool {
 
 // PURE by contract
 func (v Value) IsTrue() (bool, error) {
+	if functionTypes[v.Type] {
+		return false, functionTruthError(v) // a function has no truth value (core/function.go)
+	}
 	return ValueTypes[v.Type].IsTrue(v)
 }
 
@@ -314,7 +332,12 @@ func (v Value) AsDict() (map[string]Value, bool) {
 }
 
 // PURE by contract.
+//
+// A function is a slot (core/function.go): it equals every function, uncompared, and no other value.
 func (v Value) Equal(rhs Value) bool {
+	if functionTypes[v.Type] || functionTypes[rhs.Type] {
+		return functionSlotEqual(v, rhs)
+	}
 	return ValueTypes[v.Type].Equal(v, rhs, false)
 }
 
@@ -344,11 +367,11 @@ func (v Value) CallMember(vm VM, id member.ID, name string, args []Value) (Value
 		// Method.Call written out in place: it cannot inline, and this is the hot path of every member call
 		m := &d.Methods[id]
 		if !m.Sig.admitsFloor(len(args)) {
-			return methodCountError(m, v, id, len(args))
+			return methodCountError(m, v, id, args)
 		}
 		res, err := m.Fn(vm, v, id, args)
 		if err != nil {
-			return methodResult(m, v, id, len(args), res, err)
+			return methodResult(m, v, id, args, res, err)
 		}
 		return res, nil
 	}

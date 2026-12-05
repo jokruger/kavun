@@ -332,7 +332,7 @@ The target scale must be at least the amount's own: allocating 1.005 into cents 
 the allocation refuses to do that silently.
 
 ```go
-(1.005d).allocate_equal(3, 2)                      // Error: invalid_value: (allocate_equal) scale 2 is below the amount's own scale 3; round the amount first
+(1.005d).allocate_equal(3, 2)                      // Error: invalid_value: (allocate_equal) scale 2 is below the amount's own scale 3
 (1.005d).round(2, "half_even").allocate_equal(3, 2) // => [0.34d, 0.33d, 0.33d]
 (1d).allocate_equal(0, 2)                          // Error: invalid_value: (allocate_equal) argument count must be positive, got 0
 (1000.00d).allocate_equal_residual(7, 2, 7, "half_up") // Error: index_out_of_bounds: (allocate_equal_residual) 7 out of range [0, 6]
@@ -839,7 +839,7 @@ names how. That makes `rescale(n)` the check that a value is already on a grid:
 ```go
 (1.5d).rescale(3).format("s")     // => "1.500"
 (1.500d).rescale(1).format("s")   // => "1.5" — only zeros dropped
-(1.55d).rescale(1)                // Error: invalid_value: (rescale) 1.55 has non-zero digits past scale 1; use round(n, mode) to round it
+(1.55d).rescale(1)                // Error: invalid_value: (rescale) 1.55 has non-zero digits past scale 1 — hint: to round it, use round(n, mode)
 (1.5d).rescale(40)                // Error: invalid_value: (rescale) scale must be between 0 and 19
 ```
 

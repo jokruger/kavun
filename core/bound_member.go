@@ -28,8 +28,8 @@ var TypeBoundMember = ValueTypeDescr{
 	Format:       callableFormat,                                         // PURE by contract
 	EncodeBinary: codeEncodeBinary,                                       // PURE by contract (refuses: code, not data)
 	DecodeBinary: codeDecodeBinary,                                       // IMPURE by contract (refuses: code, not data)
-	IsTrue:       Const2Hook[bool, error](true, nil),                     // PURE by contract
-	Equal:        boundMemberTypeEqual,                                   // PURE by contract
+	IsTrue:       functionTypeIsTrue,                                     // PURE by contract
+	Equal:        functionTypeEqual,                                      // PURE by contract
 	IsCallable:   ConstHook(true),                                        // PURE by contract
 	IsVariadic:   boundMemberTypeIsVariadic,                              // PURE by contract
 	Arity:        boundMemberTypeArity,                                   // PURE by contract
@@ -88,16 +88,4 @@ func boundMemberTypeFuncInfo(v Value) (FuncInfo, bool) {
 func boundMemberTypeCall(vm VM, v Value, args []Value) (Value, error) {
 	o := (*BoundMember)(v.Ptr)
 	return o.Receiver.CallMember(vm, o.ID, o.Name, args)
-}
-
-// Two bound members are equal when they bind the same member to equal receivers.
-func boundMemberTypeEqual(v Value, other Value, final bool) bool {
-	if other.Type == value.BoundMember {
-		l, r := (*BoundMember)(v.Ptr), (*BoundMember)(other.Ptr)
-		return l.ID == r.ID && l.Name == r.Name && l.Receiver.Equal(r.Receiver)
-	}
-	if final {
-		return false
-	}
-	return ValueTypes[other.Type].Equal(other, v, true)
 }

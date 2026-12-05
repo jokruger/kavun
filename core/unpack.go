@@ -58,7 +58,9 @@ func unpackPositions(v Value, targets []UnpackTarget, dst []Value) error {
 	length := v.Len()
 	least, most, hasRest := UnpackBounds(targets)
 	if length < least || (!hasRest && length > most) {
-		return errs.NewUnpackCountError(UnpackExpected(least, most, hasRest), fmt.Sprintf("%s of length %d", v.TypeName(), length))
+		e := errs.NewUnpackCountError(UnpackExpected(least, most, hasRest), fmt.Sprintf("%s of length %d", v.TypeName(), length))
+		e.Hint = unpackCountHint
+		return e
 	}
 
 	pos, d := int64(0), 0
@@ -74,7 +76,7 @@ func unpackPositions(v Value, targets []UnpackTarget, dst []Value) error {
 					var found bool
 					part, found, err = v.AccessIndex(idx)
 					if err == nil && !found {
-						err = MissError(v, idx, false)
+						err = withoutHint(MissError(v, idx, false))
 					}
 				}
 			}
@@ -148,7 +150,7 @@ func unpackPart(v Value, lo, hi int64) (Value, error) {
 		idx := IntValue(lo + int64(i))
 		e, found, err := v.AccessIndex(idx)
 		if err == nil && !found {
-			err = MissError(v, idx, false)
+			err = withoutHint(MissError(v, idx, false))
 		}
 		if err != nil {
 			return Undefined, err
@@ -186,7 +188,10 @@ func unpackNames(vm VM, v Value, targets []UnpackTarget, dst []Value) error {
 			}
 			if !found {
 				if !t.Soft {
-					return MissError(v, NewStringValue(t.Name), module)
+					if module {
+						return MissError(v, NewStringValue(t.Name), module) // the module's name hints
+					}
+					return replaceHint(MissError(v, NewStringValue(t.Name), module), optionalNameHint(t.Name))
 				}
 				part = Undefined
 			}

@@ -33,6 +33,10 @@ type CompilerError struct {
 	FileSet *ast.SourceFileSet
 	Node    ast.Node
 	Err     error
+
+	// Hint is advice for the author — what to write instead — or "" for none, computed when the error is made.
+	// Error() never includes it.
+	Hint string
 }
 
 func (e *CompilerError) Error() string {

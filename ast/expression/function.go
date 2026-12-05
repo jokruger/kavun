@@ -9,6 +9,10 @@ import (
 type Function struct {
 	Type *FunctionType
 	Body *statement.Block
+
+	// Placeholder marks a literal the compiler's placeholder pass built from a '_' form (`_.phase`, `_ > 1`) rather
+	// than one the author wrote, so an error about it can name what was written.
+	Placeholder bool
 }
 
 func (e *Function) Pos() core.Pos {

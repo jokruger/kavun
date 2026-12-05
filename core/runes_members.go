@@ -298,12 +298,23 @@ func runesLen(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Answer the first element; an empty `runes` raises unless a default is given.
 //
+// The default is a value, never a function: a function raises `invalid_argument_type` at the argument, whatever
+// the receiver holds — [`first_if`](#first_if) is the test form.
+//
+// ```go
+// u"ab".first(c => c > 'a')     // Error: invalid_argument_type
+// u"ab".first_if(c => c > 'a')  // => 'b'
+// ```
+//
 //kavun:member first pure ([default]) -> rune
 func runesFirst(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*Runes)(v.Ptr)
 	if len(args) > 1 {
 		return Undefined, ErrArgCount
+	}
+	if err := checkEndDefault(v, "first", args); err != nil {
+		return Undefined, err
 	}
 	if len(o.Elements) == 0 {
 		return emptySeqResult(name, args)
@@ -313,12 +324,23 @@ func runesFirst(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Answer the last element; an empty `runes` raises unless a default is given.
 //
+// The default is a value, never a function: a function raises `invalid_argument_type` at the argument, whatever
+// the receiver holds — [`last_if`](#last_if) is the test form.
+//
+// ```go
+// u"ab".last(c => c < 'b')     // Error: invalid_argument_type
+// u"ab".last_if(c => c < 'b')  // => 'a'
+// ```
+//
 //kavun:member last pure ([default]) -> rune
 func runesLast(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*Runes)(v.Ptr)
 	if len(args) > 1 {
 		return Undefined, ErrArgCount
+	}
+	if err := checkEndDefault(v, "last", args); err != nil {
+		return Undefined, err
 	}
 	if len(o.Elements) == 0 {
 		return emptySeqResult(name, args)
@@ -354,12 +376,23 @@ func runesLastIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Answer the smallest element; an empty `runes` raises unless a default is given.
 //
+// The default is a value, never a function: a function raises `invalid_argument_type` at the argument, whatever
+// the receiver holds — to compare by a function, use [`min_by`](kavun:type/array/min_by) on `array()`.
+//
+// ```go
+// u"ab".min(c => -c.int())             // Error: invalid_argument_type
+// u"ab".array().min_by(c => -c.int())  // => 'b'
+// ```
+//
 //kavun:member min pure ([default]) -> rune
 func runesMin(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*Runes)(v.Ptr)
 	if len(args) > 1 {
 		return Undefined, ErrArgCount
+	}
+	if err := checkEndDefault(v, "min", args); err != nil {
+		return Undefined, err
 	}
 	if len(o.Elements) == 0 {
 		return emptySeqResult(name, args)
@@ -369,12 +402,23 @@ func runesMin(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Answer the largest element; an empty `runes` raises unless a default is given.
 //
+// The default is a value, never a function: a function raises `invalid_argument_type` at the argument, whatever
+// the receiver holds — to compare by a function, use [`max_by`](kavun:type/array/max_by) on `array()`.
+//
+// ```go
+// u"ab".max(c => -c.int())             // Error: invalid_argument_type
+// u"ab".array().max_by(c => -c.int())  // => 'a'
+// ```
+//
 //kavun:member max pure ([default]) -> rune
 func runesMax(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*Runes)(v.Ptr)
 	if len(args) > 1 {
 		return Undefined, ErrArgCount
+	}
+	if err := checkEndDefault(v, "max", args); err != nil {
+		return Undefined, err
 	}
 	if len(o.Elements) == 0 {
 		return emptySeqResult(name, args)
@@ -422,7 +466,7 @@ func runesUpper(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // u"abc".contains('x', 'b')                       // => true — set: ∈ {'x','b'}
 // u"abcd".contains("xy", "cd")                    // => true — run set
 // u"abc".contains(['x', 'b']...)                  // => true — the caller spreads
-// u"abc".contains(['x', 'b'])                     // Error: invalid_argument_type — spread it: s.contains(xs...)
+// u"abc".contains(['x', 'b'])                     // Error: invalid_argument_type — hint: to pass several, spread it: s.contains(xs...)
 // u"ab".contains()                                // Error: wrong_num_arguments
 // u"".contains(func(r) { return r > 'b' })        // Error: invalid_argument_type — the test form is contains_if
 // ```
@@ -570,7 +614,7 @@ func runesKeep(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 func runesKeepInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "keep_in_place"
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	out, err := runesKept(name, "keep_if_in_place", v, args)
 	if err != nil {
@@ -609,7 +653,7 @@ func runesRemove(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 func runesRemoveInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "remove_in_place"
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	out, err := runesRemaining(name, "remove_if_in_place", v, args)
 	if err != nil {
@@ -640,7 +684,7 @@ func runesKeepIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 func runesKeepIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	out, err := runesFilteredIf(vm, name, (*Runes)(v.Ptr).Elements, args, true)
 	if err != nil {
@@ -675,7 +719,7 @@ func runesRemoveIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 func runesRemoveIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	out, err := runesFilteredIf(vm, name, (*Runes)(v.Ptr).Elements, args, false)
 	if err != nil {
@@ -694,7 +738,7 @@ func runesRemoveIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, er
 // ```go
 // u"banana".separate('a')         // => [u"aaa", u"bnn"]
 // u"banana".separate("an")        // => [u"anan", u"ba"] — a piece matches as a run
-// u"ab".separate(['a'])           // Error: invalid_argument_type — spread it: s.separate(xs...)
+// u"ab".separate(['a'])           // Error: invalid_argument_type — hint: to pass several, spread it: s.separate(xs...)
 // ```
 //
 //kavun:member separate pure (x, ...more) -> array
@@ -795,7 +839,7 @@ func runesSortInPlace(_ VM, v Value, id member.ID, args []Value) (Value, error) 
 	name := id.String()
 	o := (*Runes)(v.Ptr)
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	slices.Sort(o.Elements)
 	return v, nil
@@ -822,7 +866,7 @@ func runesRsortInPlace(_ VM, v Value, id member.ID, args []Value) (Value, error)
 	name := id.String()
 	o := (*Runes)(v.Ptr)
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	slices.SortFunc(o.Elements, func(a, b rune) int { return cmp.Compare(b, a) })
 	return v, nil
@@ -845,7 +889,7 @@ func runesDedup(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 func runesDedupInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "dedup_in_place"
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	o := (*Runes)(v.Ptr)
 	o.Set(runesDeduped(o.Elements))
@@ -869,7 +913,7 @@ func runesUnique(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 func runesUniqueInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "unique_in_place"
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	o := (*Runes)(v.Ptr)
 	o.Set(runesUniqueElements(o.Elements))
@@ -900,7 +944,7 @@ func runesReverseInPlace(_ VM, v Value, id member.ID, args []Value) (Value, erro
 	name := id.String()
 	o := (*Runes)(v.Ptr)
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	slices.Reverse(o.Elements)
 	return v, nil
@@ -1098,7 +1142,7 @@ func runesSliceView(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	elems := (*Runes)(v.Ptr).Elements
 	si, ei, err := ResolveSliceBounds(name, s, e, 0, len(elems))
 	if err != nil {
-		return Undefined, err
+		return Undefined, withoutHint(err) // the slice syntax is not this spelling
 	}
 	res := NewRunesValue(elems[si:ei], v.Immutable)
 	(*Runes)(res.Ptr).IsView = true
@@ -1151,7 +1195,7 @@ func runesConcatFirst(_ VM, v Value, id member.ID, args []Value) (Value, error) 
 func runesConcatFirstInPlace(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	items, err := runesConcatItems(name, "push_first", args)
 	if err != nil {
@@ -1198,7 +1242,7 @@ func runesPushInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 		return Undefined, err
 	}
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	o := (*Runes)(v.Ptr)
 	o.Set(append(o.Elements, items...))
@@ -1230,7 +1274,7 @@ func runesPushFirstInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, err
 		return Undefined, err
 	}
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	o := (*Runes)(v.Ptr)
 	o.Set(slices.Insert(o.Elements, 0, items...))
@@ -1255,7 +1299,7 @@ func runesInsert(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if err != nil {
 		return Undefined, err
 	}
-	if err := refuseArrayItems(name, symbolArgKind, "s."+name+"(i, xs...)", args[1:]); err != nil {
+	if err := refuseArrayItems(name, symbolArgKind, "(i, xs...)", args[1:]); err != nil {
 		return Undefined, err
 	}
 	items, err := runesPushItems(name, args[1:])
@@ -1272,14 +1316,14 @@ func runesInsert(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 func runesInsertInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "insert_in_place"
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	o := (*Runes)(v.Ptr)
 	at, err := readEditPos(name, args, len(o.Elements))
 	if err != nil {
 		return Undefined, err
 	}
-	if err := refuseArrayItems(name, symbolArgKind, "s."+name+"(i, xs...)", args[1:]); err != nil {
+	if err := refuseArrayItems(name, symbolArgKind, "(i, xs...)", args[1:]); err != nil {
 		return Undefined, err
 	}
 	items, err := runesPushItems(name, args[1:])
@@ -1312,7 +1356,7 @@ func runesSplice(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	}
 	var items []rune
 	if len(args) > 2 {
-		if err = refuseArrayItems("splice", textArgKind, "s.splice(start, n, xs...)", args[2:]); err != nil {
+		if err = refuseArrayItems("splice", textArgKind, "(start, n, xs...)", args[2:]); err != nil {
 			return Undefined, err
 		}
 		if items, err = runesAddItems("splice", args[2:]); err != nil {
@@ -1332,7 +1376,7 @@ func runesSplice(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 func runesSpliceInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "splice_in_place"
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	o := (*Runes)(v.Ptr)
 	start, end, err := readSpliceRange(name, args, len(o.Elements))
@@ -1341,7 +1385,7 @@ func runesSpliceInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 	}
 	var items []rune
 	if len(args) > 2 {
-		if err = refuseArrayItems(name, textArgKind, "s."+name+"(start, n, xs...)", args[2:]); err != nil {
+		if err = refuseArrayItems(name, textArgKind, "(start, n, xs...)", args[2:]); err != nil {
 			return Undefined, err
 		}
 		if items, err = runesAddItems(name, args[2:]); err != nil {
@@ -1363,8 +1407,8 @@ func runesSpliceInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 // ```go
 // u"abc".map(func(r) { return r + 1 })                     // => u"bcd"
 // u"abc".map(func(i, r) { return i == 0 ? r : r + 1 })     // => u"acd"
-// u"abc".map(func(r) { return "xy" })                      // Error: invalid_value — map is 1:1; use flat_map
-// u"abc".map(func(r) { return undefined })                 // Error: invalid_value — the dropping form is flat_map
+// u"abc".map(func(r) { return "xy" })                      // Error: invalid_value (map is 1:1) — hint: to concatenate the sequences, use flat_map
+// u"abc".map(func(r) { return undefined })                 // Error: invalid_value (map is 1:1) — hint: to drop an element, use flat_map
 // ```
 //
 //kavun:member map pure (fn) -> runes
@@ -1382,14 +1426,14 @@ func runesMap(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 			return Undefined, err
 		}
 		if res.Type == value.Undefined {
-			return Undefined, errs.NewInvalidValueError("(" + name + ") the callback answered undefined — map is 1:1; the dropping form is flat_map")
+			return Undefined, mapAnsweredUndefined(name)
 		}
 		enc, isElement, err := runesEncodeMatchArg(name, res)
 		if err != nil {
 			return Undefined, err
 		}
 		if !isElement {
-			return Undefined, errs.NewInvalidValueError("(" + name + ") the callback answered a sequence — map is 1:1; the concatenating form is flat_map")
+			return Undefined, mapAnsweredSequence(name)
 		}
 		if len(enc) != 1 {
 			return Undefined, errs.NewInvalidValueError("(" + name + ") the callback result does not fit a single element of the receiver")
@@ -1744,7 +1788,7 @@ func runesSplitOnceIf(vm VM, v Value, id member.ID, args []Value) (Value, error)
 // ```go
 // u"xxhixx".trim('x')             // => u"hi"
 // u"xyhixy".trim('x', 'y')        // => u"hi"
-// u"xyhixy".trim("xy")            // Error: invalid_argument_type: one argument is one symbol — write 'x'
+// u"xyhixy".trim("xy")            // Error: invalid_argument_type — hint: one argument is one symbol: write the symbol as 'x'
 // u"".trim(func(r) { return true })   // Error: invalid_argument_type — the test form is trim_if
 // u"  hi  ".trim_start()          // => u"hi  "
 // u"  hi  ".trim_end()            // => u"  hi"
@@ -1765,7 +1809,7 @@ func runesTrim(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 func runesTrimInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "trim_in_place"
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	out, err := runesTrimmed(name, "trim_if_in_place", v, args, true, true)
 	if err != nil {
@@ -1792,7 +1836,7 @@ func runesTrimStart(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 func runesTrimStartInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "trim_start_in_place"
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	out, err := runesTrimmed(name, "trim_start_if_in_place", v, args, true, false)
 	if err != nil {
@@ -1819,7 +1863,7 @@ func runesTrimEnd(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 func runesTrimEndInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "trim_end_in_place"
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	out, err := runesTrimmed(name, "trim_end_if_in_place", v, args, false, true)
 	if err != nil {
@@ -1861,7 +1905,7 @@ func runesTrimIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 func runesTrimIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	elems := (*Runes)(v.Ptr).Elements
 	lo, hi, err := runesPassingEnds(vm, name, elems, args, true, true)
@@ -1892,7 +1936,7 @@ func runesTrimStartIf(vm VM, v Value, id member.ID, args []Value) (Value, error)
 func runesTrimStartIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	elems := (*Runes)(v.Ptr).Elements
 	lo, _, err := runesPassingEnds(vm, name, elems, args, true, false)
@@ -1921,7 +1965,7 @@ func runesTrimEndIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 func runesTrimEndIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	elems := (*Runes)(v.Ptr).Elements
 	_, hi, err := runesPassingEnds(vm, name, elems, args, false, true)
@@ -1967,8 +2011,8 @@ func runesDropWhile(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Report whether the `runes` value starts with the element or run, or with any of a set of them.
 //
-// The prefix/suffix tests take an element, a run, or a variadic run set — no predicate, no absent form ("first
-// symbol satisfies f" is `index_if(f) == 0`).
+// The prefix/suffix tests take an element, a run, or a variadic run set — no predicate, no absent form ("the first
+// symbol satisfies f" is `f(s.first())`).
 //
 // ```go
 // u"foobar".has_prefix("foo")             // => true
@@ -2025,7 +2069,7 @@ func runesRemovePrefix(_ VM, v Value, _ member.ID, args []Value) (Value, error) 
 func runesRemovePrefixInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "remove_prefix_in_place"
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	out, err := runesWithoutAnchored(name, v, args, false)
 	if err != nil {
@@ -2054,7 +2098,7 @@ func runesRemoveSuffix(_ VM, v Value, _ member.ID, args []Value) (Value, error) 
 func runesRemoveSuffixInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "remove_suffix_in_place"
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	out, err := runesWithoutAnchored(name, v, args, true)
 	if err != nil {
@@ -2090,7 +2134,7 @@ func runesReplace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 func runesReplaceInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "replace_in_place"
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	out, err := runesReplaced(name, "replace_if_in_place", v, args)
 	if err != nil {
@@ -2126,7 +2170,7 @@ func runesReplaceIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 func runesReplaceIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	out, err := runesReplacedIf(vm, name, v, args)
 	if err != nil {
@@ -2165,7 +2209,7 @@ func runesPadStart(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 func runesPadStartInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "pad_start_in_place"
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	out, err := runesPadded(name, v, args, true)
 	if err != nil {
@@ -2192,7 +2236,7 @@ func runesPadEnd(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 func runesPadEndInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "pad_end_in_place"
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	out, err := runesPadded(name, v, args, false)
 	if err != nil {

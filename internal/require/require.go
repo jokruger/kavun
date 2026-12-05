@@ -216,7 +216,8 @@ func Equal(t *testing.T, expected, actual any, msg ...any) {
 			}
 			return
 		}
-		if !e.Equal(a.(core.Value)) {
+		// a function has no equality (core.Value.Equal matches any two functions): compare identity
+		if core.IsFunctionValue(e) && !core.SameFunction(e, a.(core.Value)) || !e.Equal(a.(core.Value)) {
 			failExpectedActual(t, e.String(), a.(core.Value).String(), msg...)
 		}
 

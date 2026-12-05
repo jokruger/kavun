@@ -39,6 +39,34 @@ func IsKeyList(k Value) bool {
 type ReadScratch struct {
 	found []bool
 	keys  []Value
+
+	// missHint is the hint of a strict miss while a syntax form reads (ReadMany: the key list; ReadSubset: the
+	// subset access), set for the length of that read; nil in a member's read (get, pick), whose miss keeps the
+	// single read's own hint. listMissHint is the same form's hint of a miss among the keys of a LIST given as one
+	// value (`ks := [0, 5]; a[ks]`, `a[0..5]`): the list is marked soft as a whole (`x[?ks]`).
+	missHint     func() string
+	listMissHint func() string
+}
+
+// missError is the strict miss of key in a read of many keys: the single read's miss (MissError), with the hint of
+// the syntax form being read when there is one — the list's (listMissHint) when key came from a list given as one
+// value (list) —; a module's miss keeps its own when it has one (a name of the module: did-you-mean) and takes the
+// form's otherwise (moduleMissHint), and a miss on undefined, which has no parts at all, gets none (as its single
+// read gets none: '?' would hide where the undefined came from).
+func (sc *ReadScratch) missError(recv, key Value, list bool) error {
+	err := MissError(recv, key, false)
+	h := sc.missHint
+	if list && sc.listMissHint != nil {
+		h = sc.listMissHint
+	}
+	switch {
+	case h == nil || recv.Type == value.Undefined:
+	case moduleDefs[recv.Type] != nil:
+		err = moduleMissHint(err, h)
+	default:
+		err = replaceHint(err, h)
+	}
+	return err
 }
 
 // readChunk bounds one hook call: the keys of a list are read in runs of at most this many, so a strict read
@@ -69,7 +97,13 @@ func (sc *ReadScratch) keysBuf(n int) []Value {
 // items is only read — it may be the VM's stack. sc may be nil (a fresh scratch is used).
 // PURE by contract
 func ReadMany(recv Value, items []Value, mask KeyMask, sc *ReadScratch) (Value, error) {
-	return readManyArray(keyListContext, recv, items, mask, sc)
+	if sc == nil {
+		sc = &ReadScratch{}
+	}
+	sc.missHint, sc.listMissHint = keyListMissHint, softKeyListHint
+	res, err := readManyArray(keyListContext, recv, items, mask, sc)
+	sc.missHint, sc.listMissHint = nil, nil
+	return res, err
 }
 
 // keyListContext names the syntax forms in the errors of the key list's own checks (the length guard).
@@ -92,7 +126,16 @@ func readManyArray(ctx string, recv Value, items []Value, mask KeyMask, sc *Read
 // items is only read — it may be the VM's stack. sc may be nil (a fresh scratch is used).
 // PURE by contract
 func ReadSubset(recv Value, items []Value, mask KeyMask, sc *ReadScratch) (Value, error) {
-	return readSubset(keyListContext, recv, items, mask, sc)
+	if sc == nil {
+		sc = &ReadScratch{}
+	}
+	if ValueTypes[recv.Type].Gather != nil {
+		// a receiver without the hook raises not_accessible however the keys are marked
+		sc.missHint, sc.listMissHint = subsetMissHint, softSubsetHint
+	}
+	res, err := readSubset(keyListContext, recv, items, mask, sc)
+	sc.missHint, sc.listMissHint = nil, nil
+	return res, err
 }
 
 // readSubset is ReadSubset, ctx naming the form (the syntax, or a member) in the length guard's error. A soft miss
@@ -264,7 +307,7 @@ func (sc *ReadScratch) readRun(recv Value, keys []Value, vals []Value, mask KeyM
 	found := sc.foundBuf(len(keys))
 	missed, err := accessIndexMany(recv, keys, dst, found)
 	if err != nil {
-		return nil, pointwiseReadError(recv, keys, mask, base, uniform, err)
+		return nil, sc.pointwiseReadError(recv, keys, mask, base, uniform, err)
 	}
 	if missed == 0 {
 		if g != nil {
@@ -284,7 +327,7 @@ func (sc *ReadScratch) readRun(recv Value, keys []Value, vals []Value, mask KeyM
 			soft = mask.Soft(base + k)
 		}
 		if !soft {
-			return nil, MissError(recv, keys[k], false)
+			return nil, sc.missError(recv, keys[k], uniform)
 		}
 		dst[k] = Undefined
 	}
@@ -333,7 +376,7 @@ func accessIndexMany(recv Value, keys []Value, vals []Value, found []bool) (int,
 // pointwiseReadError answers the error of a run whose hook raised: the first failure in key order, as the single
 // reads one after the other meet it — a strict miss before the raising key raises first. Out of line: only a
 // raising read comes here.
-func pointwiseReadError(recv Value, keys []Value, mask KeyMask, base int, uniform bool, hookErr error) error {
+func (sc *ReadScratch) pointwiseReadError(recv Value, keys []Value, mask KeyMask, base int, uniform bool, hookErr error) error {
 	for k, key := range keys {
 		_, ok, err := recv.AccessIndex(key)
 		if err != nil {
@@ -344,7 +387,7 @@ func pointwiseReadError(recv Value, keys []Value, mask KeyMask, base int, unifor
 			soft = mask.Soft(base + k)
 		}
 		if !ok && !soft {
-			return MissError(recv, key, false)
+			return sc.missError(recv, key, uniform)
 		}
 	}
 	return hookErr

@@ -29,6 +29,36 @@ kavun hello.kvn
 - `-info <file>`: print a compiled file's versions, signature status, imports and bindings
 - `-version`: print the CLI version
 - `-strict-assign`: require variables to already exist for plain `=` assignment
+- `-no-hints`: do not print the `hint:` line that follows an error with a hint
+
+An error with a hint is printed with the hint on its own line, before the trace. The error line says what
+happened; the `hint:` line says what to write instead. For `io.print(name.uper())`:
+
+```text
+Runtime Error: invalid_method: type string has no method uper
+	hint: did you mean upper?
+	at hello.kvn:3:15 in hello
+```
+
+A name another language uses for an operation Kavun spells differently gets the Kavun spelling —
+`high := scores.filter(s => s > 5)`:
+
+```text
+Runtime Error: invalid_method: type array has no method filter
+	hint: use keep_if
+	at hello.kvn:2:16 in hello
+```
+
+Compile and parse errors get the same line — here for `while i < 3 {`:
+
+```text
+Parse Error: expected ';', found i
+	hint: write for cond { … } (for { … } loops forever)
+	at hello.kvn:2:7
+```
+
+With `-no-hints` the same error is printed without its `hint:` line. A hint is advice for the person reading the
+error, never part of the error text a program matches ([embedding.md § Hints](embedding.md#hints)).
 
 By default, Kavun uses smart `=` assignment at compile time (`x = expr` declares `x` in current scope if unresolved).
 Use `-strict-assign` to enforce explicit declaration before `=`.
@@ -60,7 +90,7 @@ A compiled file also carries the bytecode version it was built for, and a newer 
 why a file is refused instead of refusing:
 
 ```text
-core version:  3.0 (this engine: 3.0)
+core version:  4.1 (this engine: 4.1)
 host version:  0.0 (this process: 0.0)
 signed:        yes, signature valid
 imports:       io

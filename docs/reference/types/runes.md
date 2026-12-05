@@ -36,7 +36,11 @@ u"abc".first()      // => 'a'
 u"bca".min()        // => 'a'
 u"".first('?')      // => '?'
 u"".first()         // Error: invalid_value: (first) empty sequence
+u"ab".first(len)    // Error: invalid_argument_type — the default is a value, never a function
 ```
+
+A function given as the default raises at the argument, on a non-empty `runes` too: a test is
+[`first_if`](#first_if) / [`last_if`](#last_if); to compare by a function, `xs.array().min_by(fn)`.
 
 The casing members need symbol classes and case mappings, so they live on `runes`/`string` only — `bytes` must
 decode first.
@@ -199,7 +203,7 @@ u"ab" + 99              // Error: invalid_binary_operator: immutable-runes + int
 u"ab".push(99)          // => u"abc" — one symbol by code point is the element member
 u"ab" + [1, 2]          // Error: invalid_binary_operator: immutable-runes + array
 
-u"abcabc" - "bc"        // Error: invalid_binary_operator: immutable-runes - string: - is not defined on a collection — use remove
+u"abcabc" - "bc"        // Error: invalid_binary_operator: immutable-runes - string — hint: - is not defined on a collection: use remove
 u"abcabc".remove("bc")  // => u"aa" — every occurrence
 
 u"ab" * 3               // => u"ababab" — the count form of repeat
@@ -592,7 +596,7 @@ u"héllo".contains("éll")                        // => true
 u"abc".contains('x', 'b')                       // => true — set: ∈ {'x','b'}
 u"abcd".contains("xy", "cd")                    // => true — run set
 u"abc".contains(['x', 'b']...)                  // => true — the caller spreads
-u"abc".contains(['x', 'b'])                     // Error: invalid_argument_type — spread it: s.contains(xs...)
+u"abc".contains(['x', 'b'])                     // Error: invalid_argument_type — hint: to pass several, spread it: s.contains(xs...)
 u"ab".contains()                                // Error: wrong_num_arguments
 u"".contains(func(r) { return r > 'b' })        // Error: invalid_argument_type — the test form is contains_if
 ```
@@ -739,6 +743,14 @@ Answer the symbols after the leading run that passes the test; the same operatio
 
 Answer the first element; an empty `runes` raises unless a default is given.
 
+The default is a value, never a function: a function raises `invalid_argument_type` at the argument, whatever
+the receiver holds — [`first_if`](#first_if) is the test form.
+
+```go
+u"ab".first(c => c > 'a')     // Error: invalid_argument_type
+u"ab".first_if(c => c > 'a')  // => 'b'
+```
+
 <a id="first_if"></a>
 ### `first_if(pred[, default]) -> rune`
 
@@ -824,8 +836,8 @@ r.get(9)               // Error: index_out_of_bounds
 
 Report whether the `runes` value starts with the element or run, or with any of a set of them.
 
-The prefix/suffix tests take an element, a run, or a variadic run set — no predicate, no absent form ("first
-symbol satisfies f" is `index_if(f) == 0`).
+The prefix/suffix tests take an element, a run, or a variadic run set — no predicate, no absent form ("the first
+symbol satisfies f" is `f(s.first())`).
 
 ```go
 u"foobar".has_prefix("foo")             // => true
@@ -973,6 +985,14 @@ In-place twin of `keep`.
 
 Answer the last element; an empty `runes` raises unless a default is given.
 
+The default is a value, never a function: a function raises `invalid_argument_type` at the argument, whatever
+the receiver holds — [`last_if`](#last_if) is the test form.
+
+```go
+u"ab".last(c => c < 'b')     // Error: invalid_argument_type
+u"ab".last_if(c => c < 'b')  // => 'a'
+```
+
 <a id="last_if"></a>
 ### `last_if(pred[, default]) -> rune`
 
@@ -1011,8 +1031,8 @@ that is a valid code point, or a byte — its octet's symbol: ASCII as itself, a
 ```go
 u"abc".map(func(r) { return r + 1 })                     // => u"bcd"
 u"abc".map(func(i, r) { return i == 0 ? r : r + 1 })     // => u"acd"
-u"abc".map(func(r) { return "xy" })                      // Error: invalid_value — map is 1:1; use flat_map
-u"abc".map(func(r) { return undefined })                 // Error: invalid_value — the dropping form is flat_map
+u"abc".map(func(r) { return "xy" })                      // Error: invalid_value (map is 1:1) — hint: to concatenate the sequences, use flat_map
+u"abc".map(func(r) { return undefined })                 // Error: invalid_value (map is 1:1) — hint: to drop an element, use flat_map
 ```
 
 <a id="max"></a>
@@ -1020,10 +1040,26 @@ u"abc".map(func(r) { return undefined })                 // Error: invalid_value
 
 Answer the largest element; an empty `runes` raises unless a default is given.
 
+The default is a value, never a function: a function raises `invalid_argument_type` at the argument, whatever
+the receiver holds — to compare by a function, use [`max_by`](array.md#max_by) on `array()`.
+
+```go
+u"ab".max(c => -c.int())             // Error: invalid_argument_type
+u"ab".array().max_by(c => -c.int())  // => 'a'
+```
+
 <a id="min"></a>
 ### `min([default]) -> rune`
 
 Answer the smallest element; an empty `runes` raises unless a default is given.
+
+The default is a value, never a function: a function raises `invalid_argument_type` at the argument, whatever
+the receiver holds — to compare by a function, use [`min_by`](array.md#min_by) on `array()`.
+
+```go
+u"ab".min(c => -c.int())             // Error: invalid_argument_type
+u"ab".array().min_by(c => -c.int())  // => 'b'
+```
 
 <a id="none"></a>
 ### `none(pred) -> bool`
@@ -1327,7 +1363,7 @@ original order. A function raises: the test form is [`separate_if`](#separate_if
 ```go
 u"banana".separate('a')         // => [u"aaa", u"bnn"]
 u"banana".separate("an")        // => [u"anan", u"ba"] — a piece matches as a run
-u"ab".separate(['a'])           // Error: invalid_argument_type — spread it: s.separate(xs...)
+u"ab".separate(['a'])           // Error: invalid_argument_type — hint: to pass several, spread it: s.separate(xs...)
 ```
 
 <a id="separate_if"></a>
@@ -1571,7 +1607,7 @@ arguments = whitespace ∪ NUL. A function is a test, not a symbol: it raises, a
 ```go
 u"xxhixx".trim('x')             // => u"hi"
 u"xyhixy".trim('x', 'y')        // => u"hi"
-u"xyhixy".trim("xy")            // Error: invalid_argument_type: one argument is one symbol — write 'x'
+u"xyhixy".trim("xy")            // Error: invalid_argument_type — hint: one argument is one symbol: write the symbol as 'x'
 u"".trim(func(r) { return true })   // Error: invalid_argument_type — the test form is trim_if
 u"  hi  ".trim_start()          // => u"hi  "
 u"  hi  ".trim_end()            // => u"  hi"

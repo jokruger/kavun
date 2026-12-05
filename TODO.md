@@ -7,62 +7,36 @@ one is never reused. Markers: **DECIDED** / **RULED** = a ruling already made (d
 *(agent)* = from the 2026-12-03 LLM / AI-agent author probes, *(derived)* = proposed while reorganising,
 not yet reviewed.
 
-Next free ID: **T173**
+Next free ID: **T180**
 
 ## 1. Diagnostics and hints
 
 A model (or a newcomer) does not know Kavun; what counts is how fast a wrong attempt is corrected.
 
-- **T001** · Foreign-name hints *(agent, PRIORITY)* — a curated table of names other languages use, each pointing
-  at the Kavun spelling (`filter` → `keep_if`, `println` → `io.print`, `length` → `len()`, `startsWith` →
-  `has_prefix`, …), consulted where an unknown member / builtin / module function is reported. No edit distance;
-  every row pinned by a test. Rows from the one-argument-role design (names that fail the admission rule of
-  `docs/design_principles.md` P-7, so they are hints, never aliases): `filter` / `select` / `where` → `keep_if`;
-  `reject` → `remove_if`; `some` / `every` → `any` / `all`; `find` / `detect` → `first_if`; `find_index` /
-  `position` → `index_if`; `append` / `prepend` / `extend` / `add` → `push` (elements) or `concat` (sequences);
-  `partition` → `separate_if` (two piles) or `split_once` (head, separator, tail); `tally` → `count_by(x => x)`;
-  `sort_desc` / `sort_by_desc` / `sort_desc_by` / `sort(reverse)` → `rsort` / `rsort_by`. Built already (in the
-  message, until T002 gives hints a field): a value form given a function names its `_if` form (`keep(f)` →
-  `keep_if`), and `x - y` on a collection names `remove`.
-- **T002** · Hint as its own part of the error — **DECIDED**: never text appended to the message (a JSON
-  diagnostic carries it as a field), showing it is configurable (CLI flag, `Script` / host option), computed
-  LAZILY at the engine boundary, never at the raise. To design: a closure assigned at the raise vs plain facts
-  (kind + subject) and one resolver at the boundary. Compile errors may compute theirs eagerly.
-- **T003** · Situational hints *(agent)* — strict-read miss ("write `x.?node` when the field may be absent"), a
-  placeholder lambda that reached an operator, a forgotten call (`s.is_empty` without `()`). The wrong argument
-  role is built (a value form given a function raises and names its `_if` form, in the message); left: moving it
-  into the hint field of T002.
-- **T004** · "Did you mean …?" by edit distance — second stage after T001: unknown members, module members,
-  unresolved identifiers against the receiver's roster / the module's exports / the visible symbols. Behind the
-  same switch as T002.
-- **T005** · Mistake corpus *(agent)* — a test table of typical wrong scripts, each with the error kind and hint it
-  must produce; first rows are the 2026-12-03 probes (`filter`, `io.println`, `_.phase == "Running"`,
-  `s.is_empty` without its call, `sort(key)` → `sort_by`, `max(key)` → `max_by`, a ragged-record strict miss).
-  Note `max(key)`: the function lands in `max([default])`'s default slot, so `[3, 1].max(x => -x)` answers `3`
-  silently — the row needs a ruling, not only a hint.
-- **T006** · Deterministic diagnostics — error text is output too: hints and candidates in a fixed order.
 - **T007** · Multi-error reporting — the compiler stops at the first error (probed); needs error recovery in
   parser and compiler. Belongs with `kavun check` (T017).
 - **T008** · Arrow body starting with a record literal *(agent)* — `() => {a: 1} == …` is a parse error today;
   decide the reading or give it a clear message.
+- **T173** · Name-table rows from embedders — the foreign-name tables (`internal/hint`: `Members`, `Names`,
+  `Words`) are Kavun's own; an embedder cannot add rows for its types and modules. Design a registration (rows
+  checked against the embedder's registries the way the stale-row test checks Kavun's) and how its advice is tested.
+- **T175** · The compound-assignment hint names one starting value — a miss on the read of a compound target
+  (`d["k"] += 1`, `r.b *= 2`) always advises `?= 0` (`set a starting value first: d["k"] ?= 0`), whatever
+  the operator; `*=` wants another start. The read flag carries no operator.
+- **T176** · A variable named like a word of another language — `val := 1; val 2` gets the parse hint of the word
+  `val` (`write x := …`), though the mistake is elsewhere: a known limit of table C's position heuristic.
+- **T177** · Did-you-mean residuals — answers that are close in spelling but not what was meant: `(1).times(3)` →
+  `did you mean time?`, `[1].invert()` → `insert`, `"abc".contains_any("a")` → `contains_only`. Look again when the
+  roster grows; a table row (or a rule that withholds the match) may be the fix.
+- **T178** · Field names for literal-shaped records — a record's field names are never suggested (a record can come
+  from decoded data, whose field names are data), so `r.nmae` on `{name: 1}` gets only the `r.?nmae` advice. A way
+  to tell a record built from a literal in the script from one built from data would bring did-you-mean back for the
+  former.
 
 ## 2. Loud mistakes: language rulings to design
 
 Places where a mistaken script silently lands in another valid reading instead of raising.
 
-- **T010** · A function has no equality — **DECIDED**: `==` / `!=` with a function operand RAISES whatever the
-  other side (only `undefined` may be compared with); so `[f] == [f]`, `unique` / `contains` / `remove` over
-  function elements raise, and a value member handed a function raises by this rule and names its `_if` form.
-  A function literal written into `==` is a compile error. Identity by name: `f.is_same(g)` (also takes over
-  the bound-member `"ab".upper == "ab".upper` cell — reverses the callable-descriptor ruling). Built: a function
-  passed where a member expects a VALUE to match (`contains`, `count`, `index`, `keep`, `remove`, `separate`, the
-  `trim` set, `replace`'s `old`) raises at the argument and names the `_if` form; `f in xs` raises. Left: a function
-  met as an ELEMENT or an operand (`f == f`, `[f] == [f]`, `unique` / `dedup` / `contains_only` comparing function
-  elements).
-- **T011** · A function has no truth value — **DECIDED**: `if f`, `!f`, `f && g`, `f ? a : b` raise; presence is
-  `cb != undefined` / `is_function(cb)`. Catches the forgotten call (`"abc".is_empty ? …`, `keep_if(_.is_empty)`).
-  Rejected: refusing only what is provable at compile time. The raise carries a hint (T003). (A function passed
-  where a value to match belongs already raises at the argument, naming the `_if` form — T010.)
 - **T012** · The `_by` family beyond `array` *(agent)* — `sort_by`, `rsort_by`, `sort_with`, `min_by`, `max_by`,
   `unique_by`, `dedup_by`, `group_by`, `count_by` exist on `array` only. Open: their text (string / runes /
   bytes), range and dict twins, and what each would answer there.
@@ -93,14 +67,16 @@ Places where a mistaken script silently lands in another valid reading instead o
 
 ## 3. Tooling and authoring loop
 
-- **T015** · CLI subcommands *(agent)* — **DECIDED**: subcommands, not more flags; a bare `kavun file.kvn` keeps
-  running. `kavun run` (file, command-line expression, stdin), `kavun check`, `kavun doc`; `--json` for a RUN's
-  error too (kind, category, position, trace, hint).
+- **T015** · CLI subcommands *(agent)* — **DECIDED**: subcommands, not more flags (the existing `-no-hints` flag
+  belongs to the run form and moves with it); a bare `kavun file.kvn` keeps running. `kavun run` (file, command-line expression, stdin), `kavun check`, `kavun doc`; `--json` for a RUN's
+  error too (kind, category, position, trace, and the hint as a field — `RuntimeError.Hint()`, the compile and parse
+  errors' `Hint`; the text output already prints it on its `hint:` line).
 - **T016** · `kavun doc <name>` *(agent)* — the reference embedded in the binary (`kavun doc array.keep`,
   `kavun doc io`, a search form), so an agent with a shell looks a member up instead of guessing.
 - **T017** · `kavun check` + machine-readable diagnostics — parse, resolve, compile and run the static checks
   WITHOUT executing; non-zero exit; `--json` one record per diagnostic
-  (`severity, kind, message, file, line, col, end_col, hint`). Go twin `Script.Check()` returning the same
+  (`severity, kind, message, file, line, col, end_col, hint` — the hint from the compile / parse error's `Hint`
+  field, never part of `message`). Go twin `Script.Check()` returning the same
   structs. Consumers: agents, hosts, CI, the LSP — design the struct once.
 - **T018** · Check warnings for name typos — "assigned but never read", "declared output binding never
   assigned". **RULED**: strict assignment stays opt-in (`-strict-assign` / `SetAssignmentMode`); the typo class
@@ -113,14 +89,16 @@ Places where a mistaken script silently lands in another valid reading instead o
   `compiler` as the shared analysis engine for the checker, the hints and the LSP. (Tier C = T089.)
 - **T021** · Single-file AI reference (`docs/llms.txt`) *(agent)* — generated from `kavun_reference.json` by the
   docs tool (cannot go stale), plus a "habits from Go / Tengo / Python / JS that are wrong here" section fed by
-  the SAME table as T001 (no `try`, no `x, err :=`, no `nil`, no silent zeros, `[default]` member form, …).
+  the SAME tables the hints use (`internal/hint`: `Members`, `Names`, `Words`) (no `try`, no `x, err :=`, no
+  `nil`, no silent zeros, `[default]` member form, …).
   Examples run under the example runner. Wanted now, not after the syntax settles.
-- **T022** · MCP server and skill *(agent)* — tools `check`, `run` (pure grant, deadline), `doc`, `search`; the
-  skill is the crib + habits list, generated with the docs. **RULED**: own command `cmd/kavun-mcp`, not a
+- **T022** · MCP server and skill *(agent)* — tools `check`, `run` (pure grant, deadline), `doc`, `search`, their
+  errors as T017's diagnostic struct (the hint a field of it); the skill is the crib + habits list, generated with
+  the docs. **RULED**: own command `cmd/kavun-mcp`, not a
   subcommand. Open: dependencies — standard library only (JSON-RPC 2.0 over stdio, one shared `internal/`
   package with the LSP) vs a nested module with its own `go.mod`.
 - **T023** · LSP — `cmd/kavun-lsp` (**RULED**: own command), on the shared analysis engine (T020) and the
-  diagnostic struct (T017).
+  diagnostic struct (T017); a diagnostic's hint is the natural quick-fix text.
 - **T024** · `kavun fmt` — one canonical layout, not configurable; needs comments kept in the AST and a printer.
 - **T025** · `inspect`-pattern example *(agent)* — `docs/examples/`: a host caching a large tool result and
   answering expressions over it, with the one-paragraph crib an agent needs in its prompt.

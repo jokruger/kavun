@@ -22,6 +22,7 @@ import (
 	bc "github.com/jokruger/kavun/core/bytecode"
 	"github.com/jokruger/kavun/core/member"
 	"github.com/jokruger/kavun/core/value"
+	"github.com/jokruger/kavun/errs"
 	"github.com/jokruger/kavun/fspec"
 	"github.com/jokruger/kavun/internal/mock"
 	"github.com/jokruger/kavun/internal/require"
@@ -487,7 +488,13 @@ func Test_builtinFormat(t *testing.T) {
 			wantedErr: "unsupported_format_spec: (format) cannot mix named and indexed placeholders at offset 4"},
 		{name: "bare close brace",
 			args:      []core.Value{S("a }"), arr()},
-			wantedErr: "unsupported_format_spec: (format) unmatched '}' at offset 2 (use '}}' for a literal '}')"},
+			wantedErr: "unsupported_format_spec: (format) unmatched '}' at offset 2"},
+	}
+
+	// the template parser's advice is the error's hint, apart from the message
+	_, err := builtinFormat.Call(mock.Vm, []core.Value{S("a }"), arr()})
+	if e := errs.AsError(err); e == nil || e.Hint == nil || e.Hint() != "write '}}' for a literal '}'" {
+		t.Fatalf("bare close brace: want the hint, got %v", err)
 	}
 
 	for _, tt := range tests {

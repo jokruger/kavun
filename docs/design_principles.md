@@ -19,7 +19,8 @@ mistake it prevents), **Examples** (run against the binary; `// raises kind` mar
 `false`, empty value, `NaN` or error value instead. Absence is answered as `undefined` only where the author asked
 for softness — a `?` slot (`x[?k]`, `x.?name`, P-3) — or where a member's contract says a miss is `undefined`:
 the locators `index` / `index_last` / `index_if` / `index_last_if`, and `split_once`'s two missing parts. The
-trailing `[default]` of a member form turns a miss into the value the caller names.
+trailing `[default]` of a member form turns a miss into the value the caller names (a value: the end readers and
+aggregators refuse a function there — P-6).
 
 **Check.** Can this call, on bad input, answer something a script could mistake for a result?
 
@@ -148,24 +149,34 @@ replaces "the element itself" (what is compared or grouped on), `_with` replaces
 the operation's own subject, the name is plain: `map`, `flat_map`, `for_each`, `reduce`, the quantifiers `any` /
 `all` / `none`, `take_while` / `drop_while`, `fin.root`, `fin.brackets`.
 
+The same holds for a trailing default: a function is never the default of `first`, `last`, `min`, `max`, `sum` or
+`avg` — it raises at the argument, and for a function of one argument the hint names the function form
+(`first_if`, `last_if`, `min_by`, `max_by`, `map(fn).sum()`); a function that needs two arguments gets no hint, since
+those forms would call it with `(index, element)`. The other default slots take any value, a function included
+(`d.get("k", len)`).
+
 **Check.** Does the call make sense with the function taken away? If yes (`keep(3)`, `sort()`), the function form
 takes a suffix; if no (`map()`), the name is plain.
 
 **Why.** If the argument's type chose the reading, `xs.contains(f)` could be a test or a search for the function
 `f` as an element, and a reader could not tell which from the call. A name with one role reads the same whatever is
-passed.
+passed. A default slot is no exception: `[3, 1].max(x => -x)` reads as "the largest by `-x`", and if the function
+were taken as the default the call would answer `3` without a sign that the key was ignored.
 
 **Examples.**
 
 ```go
 [1, 2, 3].count(2)               // 1
 [1, 2, 3].count_if(x => x > 1)   // 2
-[1, 2, 3].count(x => x > 1)      // raises invalid_argument_type — the message names count_if
+[1, 2, 3].count(x => x > 1)      // raises invalid_argument_type; hint: a function is a test: use count_if
 [1, 2, 3].any(2)                 // raises invalid_argument_type — a quantifier takes a test
 ["bb", "a"].min_by(s => s.len()) // "a"
+[3, 1].max(x => -x)              // raises invalid_argument_type; hint: a function goes to max_by
+[3, 1].max_by(x => -x)           // 1
+[].max(0)                        // 0 — a value is the default
 ```
 
-**Pinned by.** `TestMatchTestForms`, `TestTestFormEdges`, `TestOrderFamily`.
+**Pinned by.** `TestMatchTestForms`, `TestTestFormEdges`, `TestOrderFamily`, `TestEndDefaultIsNeverAFunction`.
 
 ## P-7 A member name exists because a rule generates it
 
@@ -173,7 +184,7 @@ passed.
 languages is admitted only when (1) it has one reading across the languages that use it, (2) it carries no other
 meaning in Kavun, and (3) no member name already spells the operation — or it is half of a pair whose other half
 has no spelling. Otherwise it is not a member and never an alias: calling it raises `invalid_method`, as any
-name the type does not have. A hint naming the member to use is planned help, not built.
+name the type does not have, and the error's hint names the member to use (P-22).
 
 **Check.** Do the languages that use the name agree on what it does? Does a Kavun member already spell it?
 
@@ -197,7 +208,19 @@ head / separator / tail on a string — `"k=v".partition("=")`).
 [3, 1, 2].rsort()               // [3, 2, 1]
 ```
 
-**Pinned by.** `TestKeepReplacesFilter`; the rest docs and review.
+The CLI prints each refusal's hint after the error line:
+
+```text
+Runtime Error: invalid_method: type array has no method filter
+	hint: use keep_if
+Runtime Error: invalid_method: type array has no method append
+	hint: use push (elements) or concat (sequences)
+Runtime Error: invalid_method: type string has no method partition
+	hint: use separate_if (two piles) or split_once (head, separator, tail)
+```
+
+**Pinned by.** `TestKeepReplacesFilter`, `TestMistakeCorpus` (the hints), `TestHintTables` (a row names no member
+that exists, and every target it names does); the rest docs and review.
 
 ## P-8 A negated twin only where the negation has its own word
 
@@ -284,7 +307,7 @@ not be looked for at all. Spreading at the call puts "these several" where a rea
 [1, 2].contains([1, 2])         // false
 xs := [1, 3]
 [1, 2, 3].remove(xs...)         // [2]
-"abc".contains(["a"])           // raises invalid_argument_type — spread it: s.contains(xs...)
+"abc".contains(["a"])           // raises invalid_argument_type; hint: to pass several, spread it: s.contains(xs...)
 ```
 
 **Pinned by.** `TestArgumentRoles`, `TestInOperatorReadings`.
@@ -311,7 +334,7 @@ the joining side elsewhere (P-7).
 [1].concat([2, 3])              // [1, 2, 3]
 [1].concat(2)                   // raises invalid_argument_type — one element is push
 [1, 2, 3].has_prefix([1, 2])    // true
-[1, 2, 3].has_prefix(1)         // raises invalid_argument_type — wrap it: [1]
+[1, 2, 3].has_prefix(1)         // raises invalid_argument_type; hint: to match one element, wrap it: [x]
 ```
 
 **Pinned by.** `TestArgumentRoles`, `TestConcatAllOrNothing`, `TestMatrix_SequenceConcat`.
@@ -355,8 +378,8 @@ occurrence, every occurrence, set difference?) is worse than the member that sta
 ```go
 "ab" + "cd"                 // "abcd"
 [1, 2] + [3]                // [1, 2, 3]
-[1, 2] + 3                  // raises invalid_binary_operator — use push
-"banana" - "an"             // raises invalid_binary_operator — use remove
+[1, 2] + 3                  // raises invalid_binary_operator; hint: + joins two arrays; to add one element, use push
+"banana" - "an"             // raises invalid_binary_operator; hint: - is not defined on a collection: use remove
 "banana".remove("an")       // "ba"
 ```
 
@@ -524,3 +547,108 @@ dict({a: 1}).get("b", 0) + 1     // 1 — a default states what absence means
 ```
 
 **Pinned by.** `TestMatrix_Universal`, `TestMatrix_Unary`, `TestUndefinedOperand`, `TestOrderFamily`.
+
+## P-22 The message says what happened; the hint says what to do
+
+**Statement.** An error's message states the fact: who refused, what was expected, what was given. What to write
+instead is the error's hint, a separate part: the host reads it (`RuntimeError.Hint()`, the CLI's `hint:` line), a
+script never does. A hint is advice for the author of the script, never data — a program branches on the kind and
+reads the payload. A hint is given only where following it works: wrong advice is worse than none. A hint never
+lists names that can be data — the keys of a dict, the field names of a record — while member names, module
+exports and the identifiers in scope can be suggested.
+
+**Check.** Would the sentence change if a better alternative were added to the language? Then it is advice, and it
+belongs in the hint. Does the advised spelling run on every receiver the hint fires on?
+
+**Why.** A message that mixes fact and advice is longer to read, and its advice cannot be turned off, tested on
+its own or changed without changing what hosts match. Kept apart, the message stays the record of what happened
+and the hint can grow as the language does. Advice that does not work sends the author further from the fix than
+no advice at all, and a name echoed from data can carry what the script was handling into a log.
+
+**Examples.**
+
+```go
+try := func(f) result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }
+e := try(func() { return "abc".uper() })
+e.kind()                      // "invalid_method"
+e.value()                     // "type string has no method uper" — the message: no advice in it
+e.hint()                      // raises invalid_method — a script cannot read the hint
+[1, 2, 3].keep(x => x > 1)    // raises invalid_argument_type; hint: a function is a test: use keep_if
+r := {anna: 1}
+r.ann                         // raises key_not_found; hint: write r.?ann if the field may be absent
+```
+
+The host sees the hint (the CLI prints it after the error line); for the record, no field name is offered — the
+record may come from decoded data:
+
+```text
+Runtime Error: invalid_method: type string has no method uper
+	hint: did you mean upper?
+Runtime Error: key_not_found: (field access) "ann" not found in record
+	hint: write r.?ann if the field may be absent
+```
+
+**Pinned by.** `TestMistakeCorpus` (every hint, exact, and the near misses that must have none — the decoded
+record among them), `TestHintAdvice` and `TestSituationalHintAdvice` (the advice runs), `TestHintTables`,
+`TestErrorHint` (scripts cannot read it; `Error()` never holds it), `TestErrorTextHint`, `TestCheckStyle`.
+
+## P-23 A function has no equality and no truth value
+
+**Statement.** `==` asks whether two values hold the same data, and a function — a value of the type `function`: a
+script function, a builtin, a host closure, a bound member — is not data. As a direct operand of `==` or `!=` a
+function raises — only `undefined` may be compared with it, the presence test — and in a boolean context (`if`,
+`?:`, `!`, the left operand of `&&` / `||`, `is_true`, a test callback's result) it raises `invalid_value`. Inside a
+container's equality a function slot matches a function slot and the functions are not compared; a function
+against any other value is unequal. `unique` and `dedup` raise on any function element, wherever it sits. A
+placeholder expression written as an operand of `==` / `!=` (`_.phase == "Running"`) is a function too: a compile
+error. Identity is `f.is_same(g)`; presence is `cb != undefined`; a default is `cb ?= default_fn`. A host type whose
+values are callable is not the type `function`: it keeps its own equality and truth hooks
+([extending_types.md](extending_types.md#a-callable-host-type-keeps-its-own-equality-and-truth)).
+
+**Check.** Could the operation compare two functions, or ask one whether it is true?
+
+**Why.** Functions deliberately have no comparison and no truth value: a misspelled or unfinished call that
+silently compares or tests as true — `s.is_empty == true`, `if s.is_empty { … }` — costs more than comparing
+functions gains. For containers: comparing two records asks whether they have the same fields and the same
+state; as with objects, the member functions are never what is compared.
+
+**Examples.**
+
+```go
+s := "abc"
+s.is_empty == true                  // raises invalid_binary_operator; hint: is_empty is a function: call it, x.is_empty()
+s.is_empty ? 1 : 2                  // raises invalid_value
+s.is_empty() ? 1 : 2                // 2
+f := func(x) { return x * 2 }
+g := f
+f == g                              // raises invalid_binary_operator
+f.is_same(g)                        // true
+f != undefined                      // true
+make_account := func(n) {
+    acc := {balance: n}
+    acc.deposit = func(x) { acc.balance += x }
+    return acc
+}
+make_account(1) == make_account(1)  // true — same fields, same state
+make_account(1) == make_account(2)  // false
+[f, len].contains(1)                // false — a function element matches no value
+[f, 1, 1].unique()                  // raises invalid_value — a function element cannot be compared
+[[f], [len]].unique()               // [[<compiled-function:f/1>]] — a nested function is a slot
+cb := undefined
+cb ?= f
+cb(3)                               // 6
+```
+
+A placeholder wraps only the node it is a direct operand of, so `_.phase == "Running"` is a lambda compared with a
+string — refused when the script is compiled:
+
+```go
+xs := [{phase: "Running"}, {phase: "Done"}]
+xs.keep_if(_.phase == "Running")
+// Compile Error: a placeholder expression cannot be an operand of ==
+//     hint: write the whole test as a function: x => x.name == value
+xs.keep_if(x => x.phase == "Running")   // [{"phase": "Running"}]
+```
+
+**Pinned by.** `TestFunctionEquality`, `TestFunctionIsSame`, `TestFunctionElementSearches`, `TestFunctionTruth`,
+`TestMatrix_Function`.

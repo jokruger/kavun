@@ -375,7 +375,7 @@ func intTypeFormat(v Value, sp fspec.FormatSpec) (string, error) {
 	}
 
 	if sp.Grouping == ',' && base != 10 {
-		return "", errs.NewUnsupportedFormatSpecMsg("',' grouping is only supported with decimal verb 'd'; use '_' for base-2/8/16")
+		return "", groupingRefusal()
 	}
 
 	negative := i < 0

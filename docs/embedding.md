@@ -510,6 +510,8 @@ type RuntimeError struct {
     Trace    []TraceFrame        // frames the error passed through (callbacks, deferred calls included), innermost first
 }
 
+func (e *RuntimeError) Hint() string // advice for the script's author, or "" — see § Hints below
+
 type TraceFrame struct {
     Pos      ast.SourceFilePos // where in the frame's function: the raise, the outgoing call, or the defer statement
     Function string            // that function's display name; the main body is named by its file stem
@@ -530,12 +532,18 @@ if err := compiled.Run(machine); err != nil {
         }
         // A recoverable error simply means the script did not handle it.
         log.Printf("script failed: %s: %s", re.Kind, re.Message)
+        if h := re.Hint(); h != "" {
+            log.Printf("hint: %s", h) // advice for the script's author, e.g. "did you mean upper?"
+        }
     default:
         // context cancellation, or a host-side problem
         log.Printf("run failed: %v", err)
     }
 }
 ```
+
+`re.Hint()` answers advice for the script's author — what to write instead, such as `did you mean upper?` for
+`"abc".uper()` — or `""` when the error has none. [Hints](#hints) below has the whole picture.
 
 `Error()` renders `Runtime Error: <kind>: <message>` plus one `\n\tat file:line:col in <function>` line per frame,
 innermost first — for a script function called with too few arguments, `Runtime Error: wrong_num_arguments: (f)
@@ -565,6 +573,92 @@ errors.Is(err, errs.ErrStackOverflow)   // true for a stack overflow
 errs.AsError(err)                        // the underlying *errs.Error
 errs.IsCritical(err)                     // same answer as re.Fatal
 ```
+
+### Hints
+
+An error says what happened; its **hint**, when it has one, says what to write instead — `use keep_if` for
+`xs.filter(f)`, `did you mean total?` for a misspelled variable, `write for cond { … }` for a `while` loop. A hint is
+advice for the author of the script: something to put in a log line, an editor or a reply to whoever wrote the
+script. It is not data for a program: branch on `Kind` (the stable tag) and read `Payload`; a hint's text is for a
+person to read, and nothing should parse it or branch on it.
+
+- **Runtime errors.** `RuntimeError.Hint()` runs the error's hint when asked, each time it is called, and answers
+  `""` when the error has none — or when computing it fails: it never panics and never answers an error. Nothing is
+  computed for a run that does not ask.
+- **Never in the text.** `Error()`, `Message` and `Payload` never contain the hint, so a host that does not call
+  `Hint()` sees exactly the error it always sees.
+- **Kept through recovery.** An error a script recovers and raises again (`raise(e)`, `error(e)`) keeps its hint
+  for the host.
+- **Not for scripts.** A script cannot read a hint: a recovered error has no hint member (`e.hint()` raises
+  `invalid_method`), and the hint takes no part in equality or in the value codec.
+- **Compile and parse errors** carry theirs as a field, `Hint string`, computed when the error is made:
+  `*compiler.CompilerError` for an error found while compiling (an unresolved name, a destructuring count, a module
+  that is not granted), `*parser.Error` for a syntax error. `Script.Compile` answers a parse failure as a
+  `parser.ErrorList`; `errors.As` with a `*parser.Error` target reaches its first error.
+
+A complete program, reporting each failure with its hint:
+
+```go
+package main
+
+import (
+	"errors"
+	"fmt"
+
+	"github.com/jokruger/kavun"
+	"github.com/jokruger/kavun/compiler"
+	"github.com/jokruger/kavun/parser"
+	"github.com/jokruger/kavun/vm"
+)
+
+// run compiles and runs src, and reports a failure as a log line would.
+func run(src string) {
+	compiled, err := kavun.NewScript([]byte(src)).Compile()
+	if err != nil {
+		report(err)
+		return
+	}
+	if err := compiled.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)); err != nil {
+		report(err)
+	}
+}
+
+func report(err error) {
+	var re *kavun.RuntimeError
+	var ce *compiler.CompilerError
+	var pe *parser.Error
+	switch {
+	case errors.As(err, &re):
+		fmt.Printf("kind: %s\nmessage: %s\nhint: %s\n", re.Kind, re.Message, re.Hint())
+	case errors.As(err, &ce):
+		fmt.Printf("compile error: %v\nhint: %s\n", ce.Err, ce.Hint)
+	case errors.As(err, &pe):
+		fmt.Printf("parse error: %s\nhint: %s\n", pe.Msg, pe.Hint)
+	default:
+		fmt.Printf("error: %v\n", err)
+	}
+}
+
+func main() {
+	run(`x := [3, 1, 2].filter(n => n > 1)`)
+	run("total := 10\nshare := totl / 2")
+	run(`while x < 3 { x++ }`)
+}
+```
+
+```text
+kind: invalid_method
+message: type array has no method filter
+hint: use keep_if
+compile error: unresolved reference 'totl'
+hint: did you mean total?
+parse error: expected ';', found x
+hint: write for cond { … } (for { … } loops forever)
+```
+
+How hints are written, and the rule that a hint is given only where following it works, is in
+[conventions.md § Writing hints](conventions.md#writing-hints); a host type sets the hints of its own errors as in
+[extending_types.md § Hints on a host type's errors](extending_types.md#hints-on-a-host-types-errors).
 
 ### `Payload` is the structured channel
 

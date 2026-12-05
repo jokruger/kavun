@@ -244,7 +244,7 @@ func NewDictValue(m map[string]Value, immutable bool) Value {
 // | `d@(k1, k2, …)` | the subset access: a new dict of the keys read (a repeated key held once, a soft miss `?` left out) — the key list of `d[…]`; [`pick`](#pick) is its member twin. See [language § Subset access](kavun:doc/language#subset-access-xk1-k2) | `dict` |
 // | `d[k] = v` | sets the key: a missing key is created, a present one overwritten; a frozen dict raises `not_assignable` | — |
 // | `d[k1, k2, …] = v` | the multi-write: `v` must have positions, one per key, written in key order, all or nothing. See [language § Multi-write](kavun:doc/language#multi-write-xk1-k2--v) | — |
-// | `==` / `!=` | deep structural equality; crosses `dict`/`record` freely | `bool` |
+// | `==` / `!=` | deep structural equality; crosses `dict`/`record` freely; a function value is a slot — it matches any function, uncompared, and nothing else | `bool` |
 // | `< > <= >=` | **not defined** — a map has no total order | raises |
 //
 // ```go
@@ -253,7 +253,7 @@ func NewDictValue(m map[string]Value, immutable bool) Value {
 // {a: 1} + dict({b: 2})                     // => dict({"a": 1, "b": 2})
 //
 //
-// dict({a: 1, b: 2}) - "a"                  // Error: invalid_binary_operator: dict - string: - is not defined on a collection — use remove
+// dict({a: 1, b: 2}) - "a"                  // Error: invalid_binary_operator: dict - string — hint: - is not defined on a collection: use remove
 // dict({a: 1, b: 2}).remove("a")            // => dict({"b": 2}) — the receiver is untouched
 // ```
 //
@@ -268,7 +268,7 @@ func NewDictValue(m map[string]Value, immutable bool) Value {
 //
 //	dict({a: 1}) in dict({a: 1, b: 2})     // Error: not_implemented — the submap reading is reserved
 //	(func() { return 1 }) in dict({a: 1})  // Error: invalid_value — an operator operand is always a value;
-//	                                       // a test is contains_if(f) / any(f)
+//	                                       // hint: to test the elements, use contains_if(f) or any(f)
 //	undefined in dict({a: 1})              // Error: invalid_argument_type — not convertible to a key
 //
 // ```
@@ -661,7 +661,7 @@ func dictFnValues(v Value) (Value, error) {
 // a function.
 func dictReadMatchArgs(name, test string, args []Value) (map[string]struct{}, error) {
 	for _, a := range args {
-		if a.IsCallable() {
+		if IsFunctionValue(a) {
 			return nil, seq.ErrFunctionAsValue(name, test, a.TypeName())
 		}
 	}
@@ -671,7 +671,7 @@ func dictReadMatchArgs(name, test string, args []Value) (map[string]struct{}, er
 	keys := make(map[string]struct{}, len(args))
 	for _, a := range args {
 		if a.Type == value.Dict || a.Type == value.Record {
-			return nil, errs.NewNotImplementedError("(" + name + ") the submap reading is deferred; match keys, or compare entries with a test form")
+			return nil, submapDeferred(name)
 		}
 		k, ok := a.AsString()
 		if !ok {
@@ -703,14 +703,14 @@ func dictFiltered(name, test string, v Value, args []Value, want bool) (map[stri
 // ---------------------------------------------------------------------------
 // The match members, test form: keep_if / remove_if (+ _in_place) / count_if / contains_if / contains_only_if /
 // index_if, and the quantifiers any / all / none. The one argument is a test, f/1(key) or f/2(key, value)
-// (readElemCallback); anything else raises as map's argument does. Keys are visited in sorted order, so a test's
+// (readEntryCallback); anything else raises as map's argument does. Keys are visited in sorted order, so a test's
 // side effects and short-circuiting are deterministic.
 // ---------------------------------------------------------------------------
 
 // dictFilteredIf answers the entries whose test result is want: keep_if's (want true) and remove_if's (want
 // false), shared with their _in_place twins; name is the member called, for the errors.
 func dictFilteredIf(vm VM, name string, v Value, args []Value, want bool) (map[string]Value, error) {
-	cb, err := readElemCallback(vm, name, args)
+	cb, err := readEntryCallback(vm, name, args)
 	if err != nil {
 		return nil, err
 	}
@@ -731,7 +731,7 @@ func dictFilteredIf(vm VM, name string, v Value, args []Value, want bool) (map[s
 // dictFirstIf answers the first key, in sorted order, whose entry passes the test (found false when none does):
 // the body of any, contains_if, index_if and (negated) none.
 func dictFirstIf(vm VM, name string, v Value, args []Value) (string, bool, error) {
-	cb, err := readElemCallback(vm, name, args)
+	cb, err := readEntryCallback(vm, name, args)
 	if err != nil {
 		return "", false, err
 	}
@@ -748,7 +748,7 @@ func dictFirstIf(vm VM, name string, v Value, args []Value) (string, bool, error
 // dictEveryIf reports whether every entry passes the test (true on an empty dict): the body of all and
 // contains_only_if.
 func dictEveryIf(vm VM, name string, v Value, args []Value) (bool, error) {
-	cb, err := readElemCallback(vm, name, args)
+	cb, err := readEntryCallback(vm, name, args)
 	if err != nil {
 		return false, err
 	}
@@ -815,13 +815,13 @@ func dictTypeAssignNamedProperty(vm VM, v Value, name string, r Value) error {
 }
 
 // dictTypeContains is the `in` operator on the KEY axis (a map's element is its key); a submap
-// operand raises as deferred, a callable raises — an operator operand is always a value; an array raises with
+// operand raises as deferred, a function raises — an operator operand is always a value; an array raises with
 // contains' hint to spread it.
 func dictTypeContains(v Value, e Value) (bool, error) {
 	if e.Type == value.Array {
 		return false, seq.ErrArrayArgument("in", keyArgKind, "d.contains")
 	}
-	return mapContainsKey((*Dict)(v.Ptr).Elements, e)
+	return mapContainsKey((*Dict)(v.Ptr).Elements, e, true)
 }
 
 // mutate=true: IMPURE, removes an entry from the receiver in place (delete_in_place()). Not folded by the
@@ -839,7 +839,7 @@ func dictTypeMerge(v Value, args []Value, mutate bool) (Value, error) {
 		name = "merge_in_place"
 	}
 	if mutate && v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	maps := make([]map[string]Value, 0, len(args))
 	for i, a := range args {
@@ -880,7 +880,7 @@ func dictTypeDelete(v Value, key Value, mutate bool) (Value, error) {
 
 	if mutate {
 		if v.Immutable {
-			return Undefined, errs.NewNotMutableError("remove_in_place", v.TypeName())
+			return Undefined, notMutableError("remove_in_place", v)
 		}
 		delete((*Dict)(v.Ptr).Elements, s)
 		return v, nil

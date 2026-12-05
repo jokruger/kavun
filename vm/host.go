@@ -55,7 +55,9 @@ func (v *VM) checkImports(b *Bytecode) error {
 			return errs.NewHostError(fmt.Sprintf("(import) builtin module not found for ID: %d", t))
 		}
 		if !v.moduleAllowed(def) {
-			return errs.NewModuleNotAllowedError(def.Name)
+			e := errs.NewModuleNotAllowedError(def.Name)
+			e.Hint = core.ModuleGrantHint(def.Name, true)
+			return e
 		}
 	}
 	return nil

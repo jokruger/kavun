@@ -30,10 +30,10 @@ func NormalizeIndex(index int64, length int64) (int64, bool) {
 // Equal bounds are the empty slice. Every error is built by NewSliceBoundError.
 func ResolveSlice(name string, start int64, hasStart, softStart bool, end int64, hasEnd, softEnd bool, step, length int64) (int64, int64, error) {
 	if hasStart && !softStart && !isSlicePosition(start, length) {
-		return 0, 0, errs.NewSliceBoundError(name, fmt.Sprintf("start %d out of range [%d, %d] for length %d", start, -length, length, length))
+		return 0, 0, boundOutOfRange(name, "start", start, length)
 	}
 	if hasEnd && !softEnd && !isSlicePosition(end, length) {
-		return 0, 0, errs.NewSliceBoundError(name, fmt.Sprintf("end %d out of range [%d, %d] for length %d", end, -length, length, length))
+		return 0, 0, boundOutOfRange(name, "end", end, length)
 	}
 	stepWritten := step != 0
 	if !stepWritten {
@@ -63,6 +63,19 @@ func ResolveSlice(name string, start int64, hasStart, softStart bool, end int64,
 	}
 	return lo, hi, nil
 }
+
+// SliceBoundHint is the hint of a strict slice bound out of range: the soft bounds of the slice syntax. A caller
+// whose spelling is not the slice syntax (a view, a range's slice member) removes it.
+const SliceBoundHint = "mark a bound that may be out of range: a[?lo:?hi]"
+
+// boundOutOfRange is the error of a strict bound outside -length … length, with SliceBoundHint.
+func boundOutOfRange(name, which string, bound, length int64) error {
+	e := errs.NewSliceBoundError(name, fmt.Sprintf("%s %d out of range [%d, %d] for length %d", which, bound, -length, length, length))
+	e.Hint = sliceBoundHint
+	return e
+}
+
+func sliceBoundHint() string { return SliceBoundHint }
 
 // writtenPosition answers a written slice bound as a position: a negative bound counts from the end. It does not
 // clamp, so bounds keep their written order (the direction check compares them before any clamping).
@@ -171,9 +184,11 @@ func ErrPredicateAmongMany(name string) error {
 }
 
 // ErrFunctionAsValue: a function was passed as the value to match of a value form (keep, contains, index, …). A
-// function is never a value to match: the test form, named by test, takes it.
+// function is never a value to match: the hint names the test form, test, that takes it.
 func ErrFunctionAsValue(name, test, got string) error {
-	return errs.NewInvalidArgumentTypeError(name, "argument", "a value to match (a function is a test: use "+test+")", got)
+	e := errs.NewInvalidArgumentTypeError(name, "argument", "a value to match", got)
+	e.Hint = func() string { return "a function is a test: use " + test }
+	return e
 }
 
 // ErrMixedSet: a variadic set mixed elements and runs (symbols and text, ints and ranges).
@@ -182,46 +197,62 @@ func ErrMixedSet(name string) error {
 }
 
 // ErrArrayArgument: an array argument where the member's argument is one thing an array is not (a symbol or a
-// piece of text, an int, a key). A member never unpacks a collection — the caller spreads it — so the message
-// shows the spread call: spread is the member's spelling on a receiver ("s.contains"), or "" for a slot that
-// takes exactly one value (index's x, replace's old), where there is no set to spread into.
+// piece of text, an int, a key). A member never unpacks a collection — the caller spreads it — so the hint shows
+// the spread call: spread is the member's spelling on a receiver ("s.contains"), or "" for a slot that takes
+// exactly one value (index's x, replace's old), where there is no set to spread into.
 func ErrArrayArgument(name, expected, spread string) error {
+	e := errs.NewInvalidArgumentTypeError(name, "argument", expected, "array")
 	if spread != "" {
-		return ErrArrayArgumentCall(name, expected, spread+"(xs...)")
+		e.Hint = func() string { return "to pass several, spread it: " + spread + "(xs...)" }
+	} else {
+		e.Hint = func() string { return "a member never unpacks an array: pass one value" }
 	}
-	return errs.NewInvalidArgumentTypeError(name, "argument", expected, "array — a member never unpacks an array: pass one value")
+	return e
 }
 
-// ErrArrayArgumentCall is ErrArrayArgument with the whole suggested call spelled out, for a member whose items
-// follow other parameters (call "s.insert(i, xs...)").
-func ErrArrayArgumentCall(name, expected, call string) error {
-	return errs.NewInvalidArgumentTypeError(name, "argument", expected, "array — to pass several, spread it: "+call)
+// ErrArrayArgumentCall is ErrArrayArgument for a member whose items follow other parameters (insert, splice): the
+// hint spells the whole call, the receiver recv, the member name and params, the parameter list with its spread
+// ("s", "insert", "(i, xs...)" → s.insert(i, xs...)).
+func ErrArrayArgumentCall(name, expected, recv, params string) error {
+	e := errs.NewInvalidArgumentTypeError(name, "argument", expected, "array")
+	e.Hint = func() string { return "to pass several, spread it: " + recv + "." + name + params }
+	return e
 }
 
 // ErrConcatElement: concat / concat_first was given a value that is not a sequence the receiver joins (on an array
-// anything but an array; on text an int, which is no text). The verb joins sequences; one element is added with
-// the element verb push (push_first at the front), named by push.
+// anything but an array; on text an int, which is no text). The verb joins sequences; the hint names the element
+// verb push (push_first at the front) that adds one element.
 func ErrConcatElement(name, expected, got, push string) error {
-	return errs.NewInvalidArgumentTypeError(name, "argument", expected, got+" — concat joins sequences; to add one element, use "+push)
+	e := errs.NewInvalidArgumentTypeError(name, "argument", expected, got)
+	e.Hint = func() string { return "concat joins sequences; to add one element, use " + push }
+	return e
 }
 
-// ErrConcatInt: concat / concat_first on text was given an int — a number to +, never text. A symbol is a rune
-// ('b'); one symbol by its code point is the element verb push, named by push.
+// ErrConcatInt: concat / concat_first on text was given an int — a number to +, never text. The hint spells a
+// symbol as a rune ('b'), or one symbol by its code point with the element verb push, named by push.
 func ErrConcatInt(name, expected, push string) error {
-	return errs.NewInvalidArgumentTypeError(name, "argument", expected, "int — an int is a number, not text: a symbol is a rune ('b'), or "+push+"(98)")
+	e := errs.NewInvalidArgumentTypeError(name, "argument", expected, "int")
+	e.Hint = func() string {
+		return "an int is a number, not text: write a symbol as a rune ('b'), or use " + push + "(98)"
+	}
+	return e
 }
 
 // ErrTextNotOne: a member whose every argument is ONE symbol (one octet on bytes) of text — the trim set — was given
-// a piece of text. unit names what one argument is ("symbol", "octet") and spell its literal ("'x'", "b'x'"):
-// several symbols are several arguments.
+// a piece of text. unit names what one argument is ("symbol", "octet") and spell its literal ("'x'", "b'x'"), for
+// the hint: several symbols are several arguments.
 func ErrTextNotOne(name, expected, got, unit, spell string) error {
-	return errs.NewInvalidArgumentTypeError(name, "argument", expected, got+" — one argument is one "+unit+": write "+spell)
+	e := errs.NewInvalidArgumentTypeError(name, "argument", expected, got)
+	e.Hint = func() string { return "one argument is one " + unit + ": write the " + unit + " as " + spell }
+	return e
 }
 
 // ErrNotASequence: a sequence verb (has_prefix, remove_suffix, …) on an array was given a value that is not an
-// array. The verb fixes the role: one element is spelled as a run of one.
+// array. The verb fixes the role: the hint spells one element as a run of one.
 func ErrNotASequence(name, got string) error {
-	return errs.NewInvalidArgumentTypeError(name, "argument", "array (a run of elements)", got+" — to match one element, wrap it: [x]")
+	e := errs.NewInvalidArgumentTypeError(name, "argument", "array (a run of elements)", got)
+	e.Hint = func() string { return "to match one element, wrap it: [x]" }
+	return e
 }
 
 // ErrNotOneElement: a value that had to be exactly one element of the receiver encodes to more (or fewer).

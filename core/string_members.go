@@ -340,7 +340,7 @@ func stringUpper(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // "banana".contains("x", "nan")   // => true — any of the set
 // xs := ["x", "nan"]
 // "banana".contains(xs...)     // => true — the caller spreads
-// "banana".contains(xs)        // Error: invalid_argument_type — to pass several, spread it: s.contains(xs...)
+// "banana".contains(xs)        // Error: invalid_argument_type — hint: to pass several, spread it: s.contains(xs...)
 // " a ".any(func(c) { return !c.is_space() })   // => true — the test form
 // "ab".contains()              // Error: wrong_num_arguments
 // "".contains(func(c) { return c == 'a' })   // Error: invalid_argument_type — the test form is contains_if
@@ -582,7 +582,7 @@ func stringRemoveIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 // "banana".separate('a')         // => ["aaa", "bnn"]
 // "banana".separate("an")        // => ["anan", "ba"] — a piece matches as a run
 // "a-b_c".separate('-', '_')     // => ["-_", "abc"]
-// "ab".separate(["a"])           // Error: invalid_argument_type — spread it: s.separate(xs...)
+// "ab".separate(["a"])           // Error: invalid_argument_type — hint: to pass several, spread it: s.separate(xs...)
 // "".separate(func(c) { return true })   // Error: invalid_argument_type — the test form is separate_if
 // ```
 //
@@ -670,7 +670,7 @@ func stringNone(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 // "ab".concat(bytes("cd"))     // => "abcd"
 // "c".concat_first("a", 'b')   // => "abc" — arguments in order, at the front
 // "ab".concat(99)              // Error: invalid_argument_type — an int is no text: "ab".push(99)
-// "ab".concat(["c"])           // Error: invalid_argument_type — spread it: "ab".concat(xs...)
+// "ab".concat(["c"])           // Error: invalid_argument_type — hint: to pass several, spread it: s.concat(xs...)
 // ```
 //
 //kavun:member concat pure (...xs) -> string
@@ -731,7 +731,7 @@ func stringPushFirst(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // ```go
 // "  hi  ".trim()                     // => "hi"
 // "xxhixy".trim('x', 'y')             // => "hi"
-// "abhiab".trim("ab")                 // Error: invalid_argument_type: one argument is one symbol — spell trim('a', 'b')
+// "abhiab".trim("ab")                 // Error: invalid_argument_type — hint: one argument is one symbol: write the symbol as 'x'
 // "".trim(func(c) { return true })    // Error: invalid_argument_type — the test form is trim_if
 // ```
 //
@@ -836,7 +836,7 @@ func stringDropWhile(vm VM, v Value, id member.ID, args []Value) (Value, error) 
 
 // Report whether the string starts with the element or run, or with any of a set of them.
 //
-// No predicate reading ("the first symbol satisfies `f`" is `index_if(f) == 0`).
+// No predicate reading ("the first symbol satisfies `f`" is `f(s.first())`).
 //
 // ```go
 // "foobar".has_prefix('f')            // => true
@@ -963,12 +963,23 @@ func stringReverse(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Answer the first element; an empty string raises unless a default is given.
 //
+// The default is a value, never a function: a function raises `invalid_argument_type` at the argument, whatever
+// the receiver holds — [`first_if`](#first_if) is the test form.
+//
+// ```go
+// "ab".first(c => c > 'a')     // Error: invalid_argument_type
+// "ab".first_if(c => c > 'a')  // => 'b'
+// ```
+//
 //kavun:member first pure ([default]) -> rune
 func stringFirst(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	s := *(*string)(v.Ptr)
 	if len(args) > 1 {
 		return Undefined, ErrArgCount
+	}
+	if err := checkEndDefault(v, "first", args); err != nil {
+		return Undefined, err
 	}
 	if len(s) == 0 {
 		return emptySeqResult(name, args)
@@ -979,12 +990,23 @@ func stringFirst(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Answer the last element; an empty string raises unless a default is given.
 //
+// The default is a value, never a function: a function raises `invalid_argument_type` at the argument, whatever
+// the receiver holds — [`last_if`](#last_if) is the test form.
+//
+// ```go
+// "ab".last(c => c < 'b')     // Error: invalid_argument_type
+// "ab".last_if(c => c < 'b')  // => 'a'
+// ```
+//
 //kavun:member last pure ([default]) -> rune
 func stringLast(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	s := *(*string)(v.Ptr)
 	if len(args) > 1 {
 		return Undefined, ErrArgCount
+	}
+	if err := checkEndDefault(v, "last", args); err != nil {
+		return Undefined, err
 	}
 	if len(s) == 0 {
 		return emptySeqResult(name, args)
@@ -1024,12 +1046,23 @@ func stringLastIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Answer the smallest element; an empty string raises unless a default is given.
 //
+// The default is a value, never a function: a function raises `invalid_argument_type` at the argument, whatever
+// the receiver holds — to compare by a function, use [`min_by`](kavun:type/array/min_by) on `array()`.
+//
+// ```go
+// "ab".min(c => -c.int())             // Error: invalid_argument_type
+// "ab".array().min_by(c => -c.int())  // => 'b'
+// ```
+//
 //kavun:member min pure ([default]) -> rune
 func stringMin(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*string)(v.Ptr)
 	if len(args) > 1 {
 		return Undefined, ErrArgCount
+	}
+	if err := checkEndDefault(v, "min", args); err != nil {
+		return Undefined, err
 	}
 	rs := text.DecodeText(*o)
 	if len(rs) == 0 {
@@ -1040,12 +1073,23 @@ func stringMin(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Answer the largest element; an empty string raises unless a default is given.
 //
+// The default is a value, never a function: a function raises `invalid_argument_type` at the argument, whatever
+// the receiver holds — to compare by a function, use [`max_by`](kavun:type/array/max_by) on `array()`.
+//
+// ```go
+// "ab".max(c => -c.int())             // Error: invalid_argument_type
+// "ab".array().max_by(c => -c.int())  // => 'a'
+// ```
+//
 //kavun:member max pure ([default]) -> rune
 func stringMax(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*string)(v.Ptr)
 	if len(args) > 1 {
 		return Undefined, ErrArgCount
+	}
+	if err := checkEndDefault(v, "max", args); err != nil {
+		return Undefined, err
 	}
 	rs := text.DecodeText(*o)
 	if len(rs) == 0 {
@@ -1229,7 +1273,7 @@ func stringInsert(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if err != nil {
 		return Undefined, err
 	}
-	if err := refuseArrayItems(name, symbolArgKind, "s."+name+"(i, xs...)", args[1:]); err != nil {
+	if err := refuseArrayItems(name, symbolArgKind, "(i, xs...)", args[1:]); err != nil {
 		return Undefined, err
 	}
 	items, err := stringPushItems(name, args[1:])
@@ -1259,7 +1303,7 @@ func stringSplice(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	}
 	var items []rune
 	if len(args) > 2 {
-		if err = refuseArrayItems("splice", textArgKind, "s.splice(start, n, xs...)", args[2:]); err != nil {
+		if err = refuseArrayItems("splice", textArgKind, "(start, n, xs...)", args[2:]); err != nil {
 			return Undefined, err
 		}
 		if items, err = stringAddItems("splice", args[2:]); err != nil {
@@ -1282,7 +1326,7 @@ func stringSplice(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 //
 // ```go
 // "abc".map(func(c) { return (c.int() + 1).rune() })       // => "bcd"
-// "abc".map(func(c) { return "xx" })   // Error: invalid_value: map is 1:1 — the concatenating form is flat_map
+// "abc".map(func(c) { return "xx" })   // Error: invalid_value: (map) the callback answered a sequence (map is 1:1) — hint: to concatenate the sequences, use flat_map
 // ```
 //
 //kavun:member map pure (fn) -> string
@@ -1301,14 +1345,14 @@ func stringMap(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 			return Undefined, err
 		}
 		if res.Type == value.Undefined {
-			return Undefined, errs.NewInvalidValueError("(" + name + ") the callback answered undefined — map is 1:1; the dropping form is flat_map")
+			return Undefined, mapAnsweredUndefined(name)
 		}
 		enc, isElement, err := runesEncodeMatchArg(name, res)
 		if err != nil {
 			return Undefined, err
 		}
 		if !isElement {
-			return Undefined, errs.NewInvalidValueError("(" + name + ") the callback answered a sequence — map is 1:1; the concatenating form is flat_map")
+			return Undefined, mapAnsweredSequence(name)
 		}
 		if len(enc) != 1 {
 			return Undefined, errs.NewInvalidValueError("(" + name + ") the callback result does not fit a single element of the receiver")

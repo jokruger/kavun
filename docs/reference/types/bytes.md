@@ -33,7 +33,11 @@ bytes("bca").first()        // => byte(98)
 bytes("bca").min()          // => byte(97)
 bytes("").first(b'?')       // => byte(63)
 bytes("").first()           // Error: invalid_value: (first) empty sequence
+bytes("ab").first(len)      // Error: invalid_argument_type — the default is a value, never a function
 ```
+
+A function given as the default raises at the argument, on a non-empty `bytes` too: a test is
+[`first_if`](#first_if) / [`last_if`](#last_if); to compare by a function, `xs.array().min_by(fn)`.
 
 Decoding is total too: `bytes` → `string`/`runes` never raises — an octet that is not part of valid UTF-8 rides
 through as its escape rune (U+DC80–U+DCFF) and converts back to the same octet.
@@ -176,7 +180,7 @@ bytes("ab") + [1]           // Error: invalid_binary_operator: bytes + array
 "ab" + bytes([255])         // => "ab\xff" — the octet is carried through as its escape
 b'a' + bytes("bc")          // => bytes([97, 98, 99]) — a scalar on the left takes the sequence's type
 
-bytes("abcabc") - "bc"      // Error: invalid_binary_operator: bytes - string: - is not defined on a collection — use remove
+bytes("abcabc") - "bc"      // Error: invalid_binary_operator: bytes - string — hint: - is not defined on a collection: use remove
 bytes("abcabc").remove("bc")    // => bytes([97, 97]) — every occurrence
 
 bytes("ab") * 3             // => bytes([97, 98, 97, 98, 97, 98]) — the count form of repeat
@@ -555,7 +559,7 @@ not a value: it raises, and [`contains_if`](#contains_if) ≡ [`any`](#any) take
 bytes("héllo").contains("éll")      // => true — its UTF-8 octet run
 bytes("abc").contains(b'x', b'b')   // => true — set
 bytes("abc").contains([b'x', b'b']...)   // => true — the caller spreads
-bytes("abc").contains([b'x', b'b'])      // Error: invalid_argument_type — spread it: s.contains(xs...)
+bytes("abc").contains([b'x', b'b'])      // Error: invalid_argument_type — hint: to pass several, spread it: s.contains(xs...)
 bytes("ab").contains()              // Error: wrong_num_arguments
 bytes("").contains(func(x) { return x > b'b' })   // Error: invalid_argument_type — the test form is contains_if
 ```
@@ -689,6 +693,14 @@ Answer the octets after the leading run that passes the test; the same operation
 ### `first([default]) -> byte`
 
 Answer the first element; an empty `bytes` raises unless a default is given.
+
+The default is a value, never a function: a function raises `invalid_argument_type` at the argument, whatever
+the receiver holds — [`first_if`](#first_if) is the test form.
+
+```go
+bytes("ab").first(b => b > 97)     // Error: invalid_argument_type
+bytes("ab").first_if(b => b > 97)  // => byte(98)
+```
 
 <a id="first_if"></a>
 ### `first_if(pred[, default]) -> byte`
@@ -897,6 +909,14 @@ In-place twin of `keep`.
 
 Answer the last element; an empty `bytes` raises unless a default is given.
 
+The default is a value, never a function: a function raises `invalid_argument_type` at the argument, whatever
+the receiver holds — [`last_if`](#last_if) is the test form.
+
+```go
+bytes("ab").last(b => b < 98)     // Error: invalid_argument_type
+bytes("ab").last_if(b => b < 98)  // => byte(97)
+```
+
 <a id="last_if"></a>
 ### `last_if(pred[, default]) -> byte`
 
@@ -926,7 +946,7 @@ rune, or an int in `0`–`255`. A result outside the octet range raises (no sile
 bytes([1, 2, 3]).map(func(x) { return x.int() * 2 })    // => bytes([2, 4, 6])
 bytes([200, 100]).map(func(x) { return x.int() * 2 })   // Error: invalid_value: an int ... must be in [0, 255], got 400
 bytes("ab").map(func(x) { return 'é' })                 // Error: invalid_value — 2 octets do not fit one element
-bytes("ab").map(func(x) { return "xy" })                // Error: invalid_value — map is 1:1; use flat_map
+bytes("ab").map(func(x) { return "xy" })                // Error: invalid_value — map is 1:1; hint: to concatenate the sequences, use flat_map
 ```
 
 <a id="max"></a>
@@ -934,10 +954,26 @@ bytes("ab").map(func(x) { return "xy" })                // Error: invalid_value 
 
 Answer the largest element; an empty `bytes` raises unless a default is given.
 
+The default is a value, never a function: a function raises `invalid_argument_type` at the argument, whatever
+the receiver holds — to compare by a function, use [`max_by`](array.md#max_by) on `array()`.
+
+```go
+bytes("ab").max(b => -b.int())             // Error: invalid_argument_type
+bytes("ab").array().max_by(b => -b.int())  // => byte(97)
+```
+
 <a id="min"></a>
 ### `min([default]) -> byte`
 
 Answer the smallest element; an empty `bytes` raises unless a default is given.
+
+The default is a value, never a function: a function raises `invalid_argument_type` at the argument, whatever
+the receiver holds — to compare by a function, use [`min_by`](array.md#min_by) on `array()`.
+
+```go
+bytes("ab").min(b => -b.int())             // Error: invalid_argument_type
+bytes("ab").array().min_by(b => -b.int())  // => byte(98)
+```
 
 <a id="none"></a>
 ### `none(pred) -> bool`
@@ -1393,7 +1429,7 @@ not an octet: it raises, and [`trim_if`](#trim_if) takes it.
 
 ```go
 bytes("xxhixx").trim(b'x')          // => bytes([104, 105])
-bytes("xyhi").trim("xy")            // Error: invalid_argument_type: one argument is one octet — write b'x'
+bytes("xyhi").trim("xy")            // Error: invalid_argument_type — hint: one argument is one octet: write the octet as b'x'
 bytes("").trim(func(b) { return true })   // Error: invalid_argument_type — the test form is trim_if
 ```
 

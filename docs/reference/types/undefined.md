@@ -68,7 +68,7 @@ undefined in (1..3)        // Error: invalid_argument_type
 +undefined                 // => undefined
 undefined && true          // => undefined — && and || answer one of their operands, as always
 undefined || 5             // => 5
-undefined + 1              // Error: invalid_binary_operator: undefined + int: undefined has no value — test for it with == / !=, or supply a default
+undefined + 1              // Error: invalid_binary_operator: undefined + int — hint: undefined has no value: test for it with == / !=, or supply a default
 "a" + undefined            // Error: invalid_binary_operator: string + undefined
 undefined < 1              // Error: invalid_binary_operator: undefined < int
 -undefined                 // Error: invalid_unary_operator: - undefined

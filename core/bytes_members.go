@@ -221,12 +221,23 @@ func bytesLen(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Answer the first element; an empty `bytes` raises unless a default is given.
 //
+// The default is a value, never a function: a function raises `invalid_argument_type` at the argument, whatever
+// the receiver holds — [`first_if`](#first_if) is the test form.
+//
+// ```go
+// bytes("ab").first(b => b > 97)     // Error: invalid_argument_type
+// bytes("ab").first_if(b => b > 97)  // => byte(98)
+// ```
+//
 //kavun:member first pure ([default]) -> byte
 func bytesFirst(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*Bytes)(v.Ptr)
 	if len(args) > 1 {
 		return Undefined, ErrArgCount
+	}
+	if err := checkEndDefault(v, "first", args); err != nil {
+		return Undefined, err
 	}
 	if len(o.Elements) == 0 {
 		return emptySeqResult(name, args)
@@ -236,12 +247,23 @@ func bytesFirst(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Answer the last element; an empty `bytes` raises unless a default is given.
 //
+// The default is a value, never a function: a function raises `invalid_argument_type` at the argument, whatever
+// the receiver holds — [`last_if`](#last_if) is the test form.
+//
+// ```go
+// bytes("ab").last(b => b < 98)     // Error: invalid_argument_type
+// bytes("ab").last_if(b => b < 98)  // => byte(97)
+// ```
+//
 //kavun:member last pure ([default]) -> byte
 func bytesLast(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*Bytes)(v.Ptr)
 	if len(args) > 1 {
 		return Undefined, ErrArgCount
+	}
+	if err := checkEndDefault(v, "last", args); err != nil {
+		return Undefined, err
 	}
 	if len(o.Elements) == 0 {
 		return emptySeqResult(name, args)
@@ -277,12 +299,23 @@ func bytesLastIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Answer the smallest element; an empty `bytes` raises unless a default is given.
 //
+// The default is a value, never a function: a function raises `invalid_argument_type` at the argument, whatever
+// the receiver holds — to compare by a function, use [`min_by`](kavun:type/array/min_by) on `array()`.
+//
+// ```go
+// bytes("ab").min(b => -b.int())             // Error: invalid_argument_type
+// bytes("ab").array().min_by(b => -b.int())  // => byte(98)
+// ```
+//
 //kavun:member min pure ([default]) -> byte
 func bytesMin(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*Bytes)(v.Ptr)
 	if len(args) > 1 {
 		return Undefined, ErrArgCount
+	}
+	if err := checkEndDefault(v, "min", args); err != nil {
+		return Undefined, err
 	}
 	if len(o.Elements) == 0 {
 		return emptySeqResult(name, args)
@@ -292,12 +325,23 @@ func bytesMin(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Answer the largest element; an empty `bytes` raises unless a default is given.
 //
+// The default is a value, never a function: a function raises `invalid_argument_type` at the argument, whatever
+// the receiver holds — to compare by a function, use [`max_by`](kavun:type/array/max_by) on `array()`.
+//
+// ```go
+// bytes("ab").max(b => -b.int())             // Error: invalid_argument_type
+// bytes("ab").array().max_by(b => -b.int())  // => byte(97)
+// ```
+//
 //kavun:member max pure ([default]) -> byte
 func bytesMax(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*Bytes)(v.Ptr)
 	if len(args) > 1 {
 		return Undefined, ErrArgCount
+	}
+	if err := checkEndDefault(v, "max", args); err != nil {
+		return Undefined, err
 	}
 	if len(o.Elements) == 0 {
 		return emptySeqResult(name, args)
@@ -315,7 +359,7 @@ func bytesMax(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // bytes("héllo").contains("éll")      // => true — its UTF-8 octet run
 // bytes("abc").contains(b'x', b'b')   // => true — set
 // bytes("abc").contains([b'x', b'b']...)   // => true — the caller spreads
-// bytes("abc").contains([b'x', b'b'])      // Error: invalid_argument_type — spread it: s.contains(xs...)
+// bytes("abc").contains([b'x', b'b'])      // Error: invalid_argument_type — hint: to pass several, spread it: s.contains(xs...)
 // bytes("ab").contains()              // Error: wrong_num_arguments
 // bytes("").contains(func(x) { return x > b'b' })   // Error: invalid_argument_type — the test form is contains_if
 // ```
@@ -475,7 +519,7 @@ func bytesKeep(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 func bytesKeepInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "keep_in_place"
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	out, err := bytesKept(name, "keep_if_in_place", v, args)
 	if err != nil {
@@ -512,7 +556,7 @@ func bytesRemove(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 func bytesRemoveInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "remove_in_place"
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	out, err := bytesRemaining(name, "remove_if_in_place", v, args)
 	if err != nil {
@@ -543,7 +587,7 @@ func bytesKeepIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 func bytesKeepIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	out, err := bytesFilteredIf(vm, name, v, args, true)
 	if err != nil {
@@ -578,7 +622,7 @@ func bytesRemoveIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 func bytesRemoveIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	out, err := bytesFilteredIf(vm, name, v, args, false)
 	if err != nil {
@@ -687,7 +731,7 @@ func bytesSortInPlace(_ VM, v Value, id member.ID, args []Value) (Value, error) 
 	name := id.String()
 	o := (*Bytes)(v.Ptr)
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	slices.Sort(o.Elements)
 	return v, nil
@@ -714,7 +758,7 @@ func bytesRsortInPlace(_ VM, v Value, id member.ID, args []Value) (Value, error)
 	name := id.String()
 	o := (*Bytes)(v.Ptr)
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	slices.SortFunc(o.Elements, func(a, b byte) int { return cmp.Compare(b, a) })
 	return v, nil
@@ -737,7 +781,7 @@ func bytesDedup(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 func bytesDedupInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "dedup_in_place"
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	o := (*Bytes)(v.Ptr)
 	o.Set(bytesDeduped(o.Elements))
@@ -761,7 +805,7 @@ func bytesUnique(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 func bytesUniqueInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "unique_in_place"
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	o := (*Bytes)(v.Ptr)
 	o.Set(bytesUniqueElements(o.Elements))
@@ -788,7 +832,7 @@ func bytesReverseInPlace(_ VM, v Value, id member.ID, args []Value) (Value, erro
 	name := id.String()
 	o := (*Bytes)(v.Ptr)
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	slices.Reverse(o.Elements)
 	return v, nil
@@ -990,7 +1034,7 @@ func bytesSliceView(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	elems := (*Bytes)(v.Ptr).Elements
 	si, ei, err := ResolveSliceBounds(name, s, e, 0, len(elems))
 	if err != nil {
-		return Undefined, err
+		return Undefined, withoutHint(err) // the slice syntax is not this spelling
 	}
 	res := NewBytesValue(elems[si:ei], v.Immutable)
 	(*Bytes)(res.Ptr).IsView = true
@@ -1044,7 +1088,7 @@ func bytesConcatFirst(_ VM, v Value, id member.ID, args []Value) (Value, error) 
 func bytesConcatFirstInPlace(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	items, err := bytesConcatItems(name, "push_first", args)
 	if err != nil {
@@ -1093,7 +1137,7 @@ func bytesPushInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 		return Undefined, err
 	}
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	o := (*Bytes)(v.Ptr)
 	o.Set(append(o.Elements, items...))
@@ -1125,7 +1169,7 @@ func bytesPushFirstInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, err
 		return Undefined, err
 	}
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	o := (*Bytes)(v.Ptr)
 	o.Set(slices.Insert(o.Elements, 0, items...))
@@ -1150,7 +1194,7 @@ func bytesInsert(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if err != nil {
 		return Undefined, err
 	}
-	if err := refuseArrayItems(name, octetElemKind, "s."+name+"(i, xs...)", args[1:]); err != nil {
+	if err := refuseArrayItems(name, octetElemKind, "(i, xs...)", args[1:]); err != nil {
 		return Undefined, err
 	}
 	items, err := bytesPushItems(name, args[1:])
@@ -1167,14 +1211,14 @@ func bytesInsert(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 func bytesInsertInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "insert_in_place"
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	o := (*Bytes)(v.Ptr)
 	at, err := readEditPos(name, args, len(o.Elements))
 	if err != nil {
 		return Undefined, err
 	}
-	if err := refuseArrayItems(name, octetElemKind, "s."+name+"(i, xs...)", args[1:]); err != nil {
+	if err := refuseArrayItems(name, octetElemKind, "(i, xs...)", args[1:]); err != nil {
 		return Undefined, err
 	}
 	items, err := bytesPushItems(name, args[1:])
@@ -1204,7 +1248,7 @@ func bytesSplice(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	}
 	var items []byte
 	if len(args) > 2 {
-		if err = refuseArrayItems("splice", octetArgKind, "s.splice(start, n, xs...)", args[2:]); err != nil {
+		if err = refuseArrayItems("splice", octetArgKind, "(start, n, xs...)", args[2:]); err != nil {
 			return Undefined, err
 		}
 		if items, err = bytesAddItems("splice", args[2:]); err != nil {
@@ -1224,7 +1268,7 @@ func bytesSplice(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 func bytesSpliceInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "splice_in_place"
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	o := (*Bytes)(v.Ptr)
 	start, end, err := readSpliceRange(name, args, len(o.Elements))
@@ -1233,7 +1277,7 @@ func bytesSpliceInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 	}
 	var items []byte
 	if len(args) > 2 {
-		if err = refuseArrayItems(name, octetArgKind, "s."+name+"(start, n, xs...)", args[2:]); err != nil {
+		if err = refuseArrayItems(name, octetArgKind, "(start, n, xs...)", args[2:]); err != nil {
 			return Undefined, err
 		}
 		if items, err = bytesAddItems(name, args[2:]); err != nil {
@@ -1256,7 +1300,7 @@ func bytesSpliceInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 // bytes([1, 2, 3]).map(func(x) { return x.int() * 2 })    // => bytes([2, 4, 6])
 // bytes([200, 100]).map(func(x) { return x.int() * 2 })   // Error: invalid_value: an int ... must be in [0, 255], got 400
 // bytes("ab").map(func(x) { return 'é' })                 // Error: invalid_value — 2 octets do not fit one element
-// bytes("ab").map(func(x) { return "xy" })                // Error: invalid_value — map is 1:1; use flat_map
+// bytes("ab").map(func(x) { return "xy" })                // Error: invalid_value — map is 1:1; hint: to concatenate the sequences, use flat_map
 // ```
 //
 //kavun:member map pure (fn) -> bytes
@@ -1274,14 +1318,14 @@ func bytesMap(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 			return Undefined, err
 		}
 		if res.Type == value.Undefined {
-			return Undefined, errs.NewInvalidValueError("(" + name + ") the callback answered undefined — map is 1:1; the dropping form is flat_map")
+			return Undefined, mapAnsweredUndefined(name)
 		}
 		enc, isElement, err := bytesEncodeMatchArg(name, res)
 		if err != nil {
 			return Undefined, err
 		}
 		if !isElement {
-			return Undefined, errs.NewInvalidValueError("(" + name + ") the callback answered a sequence — map is 1:1; the concatenating form is flat_map")
+			return Undefined, mapAnsweredSequence(name)
 		}
 		if len(enc) != 1 {
 			return Undefined, errs.NewInvalidValueError("(" + name + ") the callback result does not fit a single element of the receiver")
@@ -1545,7 +1589,7 @@ func bytesSplitOnceIf(vm VM, v Value, id member.ID, args []Value) (Value, error)
 //
 // ```go
 // bytes("xxhixx").trim(b'x')          // => bytes([104, 105])
-// bytes("xyhi").trim("xy")            // Error: invalid_argument_type: one argument is one octet — write b'x'
+// bytes("xyhi").trim("xy")            // Error: invalid_argument_type — hint: one argument is one octet: write the octet as b'x'
 // bytes("").trim(func(b) { return true })   // Error: invalid_argument_type — the test form is trim_if
 // ```
 //
@@ -1564,7 +1608,7 @@ func bytesTrim(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 func bytesTrimInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "trim_in_place"
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	out, err := bytesTrimmed(name, "trim_if_in_place", v, args, true, true)
 	if err != nil {
@@ -1591,7 +1635,7 @@ func bytesTrimStart(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 func bytesTrimStartInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "trim_start_in_place"
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	out, err := bytesTrimmed(name, "trim_start_if_in_place", v, args, true, false)
 	if err != nil {
@@ -1618,7 +1662,7 @@ func bytesTrimEnd(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 func bytesTrimEndInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "trim_end_in_place"
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	out, err := bytesTrimmed(name, "trim_end_if_in_place", v, args, false, true)
 	if err != nil {
@@ -1659,7 +1703,7 @@ func bytesTrimIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 func bytesTrimIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	elems, lo, hi, err := bytesPassingEnds(vm, name, v, args, true, true)
 	if err != nil {
@@ -1688,7 +1732,7 @@ func bytesTrimStartIf(vm VM, v Value, id member.ID, args []Value) (Value, error)
 func bytesTrimStartIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	elems, lo, _, err := bytesPassingEnds(vm, name, v, args, true, false)
 	if err != nil {
@@ -1715,7 +1759,7 @@ func bytesTrimEndIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 func bytesTrimEndIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	elems, _, hi, err := bytesPassingEnds(vm, name, v, args, false, true)
 	if err != nil {
@@ -1812,7 +1856,7 @@ func bytesRemovePrefix(_ VM, v Value, _ member.ID, args []Value) (Value, error) 
 func bytesRemovePrefixInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "remove_prefix_in_place"
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	out, err := bytesWithoutAnchored(name, v, args, false)
 	if err != nil {
@@ -1841,7 +1885,7 @@ func bytesRemoveSuffix(_ VM, v Value, _ member.ID, args []Value) (Value, error) 
 func bytesRemoveSuffixInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "remove_suffix_in_place"
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	out, err := bytesWithoutAnchored(name, v, args, true)
 	if err != nil {
@@ -1876,7 +1920,7 @@ func bytesReplace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 func bytesReplaceInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "replace_in_place"
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	out, err := bytesReplaced(name, "replace_if_in_place", v, args)
 	if err != nil {
@@ -1912,7 +1956,7 @@ func bytesReplaceIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 func bytesReplaceIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	out, err := bytesReplacedIf(vm, name, v, args)
 	if err != nil {
@@ -1950,7 +1994,7 @@ func bytesPadStart(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 func bytesPadStartInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "pad_start_in_place"
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	out, err := bytesPadded(name, v, args, true)
 	if err != nil {
@@ -1977,7 +2021,7 @@ func bytesPadEnd(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 func bytesPadEndInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "pad_end_in_place"
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	out, err := bytesPadded(name, v, args, false)
 	if err != nil {

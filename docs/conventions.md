@@ -45,11 +45,13 @@ any other body-mutating hook, regardless of whether it happens to be `Ptr`-backe
 
 See [Extending types: operators](extending_types.md) for the full contract — the three-rule dispatch model
 (domain-specific, narrow safe-conversion, reflected delegate) for `BinaryOp`/`UnaryOp`, the simpler one-hop
-delegate model for `Equal` (`final` flag, no error return — `==`/`!=` are total operators), and the one hard
+delegate model for `Equal` (`final` flag, no error return — the hook answers every pair it is given; the one
+refusal of `==`/`!=`, a function operand, is made before any hook runs), and the one hard
 cross-cutting rule shared by both (never wildcard-match `undefined`/`error`). Same weight as the Purity Contract
 above: enforced by code review, not by any automated check, and required of any new builtin or embedder
 (`SetValueType`) type that implements operators at all. An unmatched `undefined` operand reaches `undefined`'s own
-hook, which raises with one message for every pair ([design_principles.md](design_principles.md) P-21): a hook
+hook, which raises the operator's refusal for every pair (`undefined + int`), its hint naming the test or the
+default ([design_principles.md](design_principles.md) P-21): a hook
 never answers `undefined` for it, and a member built on an operator (`sum`, `min`, `sort`) adds no rule of its own
 for it.
 
@@ -125,6 +127,94 @@ question — "what exactly does `bytes.keep("ab")` do?" — should be answerable
   no `recover()` or `defer` sees it — and `Run` answers it as the abort it is, no error (answered while the run is
   not aborted, it is a fatal `internal` error). A blocking body that
   cannot watch the context (a read inside a host-supplied `io.Reader`) is cancelled only as far as that reader is.
+- **The message states the fact; advice is a hint.** An error built by a member, a builtin, a module function or an
+  operator says what happened and nothing about what to write instead — that belongs in the error's hint
+  ([Writing hints](#writing-hints)). A description of what is expected stays in the message (`expects type one
+  symbol (a rune, a byte, or an int code point), got string`); `use keep_if` does not.
+
+### Writing hints
+
+An error has two parts with two jobs ([design_principles.md](design_principles.md) P-22). The **message** says what
+happened: who refused, what was expected, what was given — `(keep) argument expects type a value to match, got
+<compiled-function:f/1>`. The **hint** says what to do instead — `a function is a test: use keep_if`. The check
+that sorts a sentence into one or the other: *would the sentence change if a better alternative were added to the
+language?* If yes, it is advice, and it is a hint. A host reads the hint with `RuntimeError.Hint()`, a compile or
+parse error's `Hint` field, or on the CLI's `hint:` line ([embedding.md § Hints](embedding.md#hints)); a script never
+sees it.
+
+**A hint is a closure on the error.** `errs.Error.Hint` is a `func() string` (nil = no hint) set at the raise site,
+where the facts are; it runs only when a host asks for the hint, so a raise that nobody reports costs nothing. A
+helper that adds one to an error built elsewhere copies the error instead of writing to it (`withHint` in
+`core/hints.go`). Compile and parse errors compute theirs when the error is made (`Hint string` on
+`compiler.CompilerError` and `parser.Error`). The closure rules:
+
+- **It captures copies** — a name, a type id or type name, at most one value — **never `args`**: the argument
+  slice is a window on the VM stack, overwritten after the call returns (see [Variadic
+  Arguments](#variadic-arguments-immutability-contract)). Read what the hint needs at the raise
+  (`firstFunction(args)` answers a `bool` to capture) and capture that.
+- **It runs no script code and has no side effects.** It may read the runtime registries (a type's member tables,
+  a module's exports); it never calls a function value, a hook that could, or anything that writes.
+- **It may answer `""`** when there turns out to be no advice. A panic inside it is contained by the caller and
+  also reads as no hint — a backstop, not a way to signal one.
+
+**The style.** One line; it starts lower-case; it has no final period; it is imperative, or names the spelling to
+write (`use keep_if`, `write r.?age if the field may be absent`, `did you mean upper?`); at most 100 characters; the
+same text on every run — candidates in a fixed order, never map order. `hint.CheckStyle` (`internal/hint`) states
+the rules, and `hint.Fit` answers a hint only when it keeps them: a hint assembled from parts — a name the script
+wrote, a list of candidates — goes through `hint.Fit`, so a text that would break the style (a name with a line
+break in it, three very long candidates) is dropped instead of shown. A name the script wrote is quoted only when
+`hint.Quotable` accepts it; otherwise the hint falls back to its generic spelling (`d["x"]`). A hint writes the
+receiver as a placeholder letter (`x`, `r`, `d`, `a`, `s`: `x.upper()`, `r.x ?= 0`, `x[?ks]`), because the receiver
+expression is not known at run time; the author substitutes their own expression.
+
+**Names that can be data are never listed.** A did-you-mean offers member names, module exports, the identifiers in
+scope and the builtin modules — names a program defines. It never lists the keys a dict holds or a record's field
+names: a record decoded from JSON carries its data in its field names, and a hint must not echo data into a log.
+A hint may repeat the one name the script itself wrote (`write d[?"k"] or d.get("k", default)`).
+
+**The standard: wrong advice is worse than no advice.** A hint is given only where following it works. A spelling
+the hint names must exist on that receiver and do what the author meant; where the right spelling depends on
+something the closure cannot know, the hint stays generic or is not given. Every hint has a test that follows it:
+
+- `TestMistakeCorpus` (`kavun_test.go`) — the acceptance test: each row a script someone could write by mistake,
+  the kind it must raise (or the parse / compile error) and the EXACT hint, `""` for none; every row runs through
+  the embedding API at O0 and at O3. A new hint, and every name a table row answers, adds a row; a near miss that
+  must stay silent adds a row with `""`.
+- `TestHintAdvice` — runs the advice of every row of the name tables on EVERY receiver the row fires on: a row
+  that reaches a type with no advice script fails.
+- `TestSituationalHintAdvice` — runs the advice of every situational hint the corpus produces, one script per
+  receiver or operand type it fires on; a hint with no advice script fails, and so does advice no row produces.
+- `TestHintTables` — the stale-row test (below); `TestHintWordMisfires` — the parse-error words never fire on a
+  program that uses them as ordinary names.
+
+**Where the shared pieces live.** `internal/hint` holds what several raise sites call, and imports nothing of the
+runtime: `DidYouMean` (the same name ignoring case and underscores; else an edit distance where a swapped pair is
+one edit — none for a name of 1–2 letters, one inserted, deleted or swapped letter for 3–4, one edit for 5–9, two
+for 10 or more, and the first letter kept unless the edit swaps the first two; at most three candidates, nearest
+first, ties alphabetical), `SnakeCase` (the camelCase → snake_case fix), and the three name tables with their
+lookup (`Table.Unknown`: a row, then the spelling fix, then did-you-mean, then a row reached through one swapped
+pair). The candidates are always read from the runtime registries by the caller (`core.MemberNames`, a module's
+exports, the compiler's scope) — there is no second copy of a roster, so a new member is a candidate at once.
+`core/hints.go` holds the hints of particular situations: an unknown member or module member, a strict read miss,
+a function used as an operand or as a truth value, text + number, a failed conversion, a callback slot given
+something else, a value called, `not_mutable`, an empty receiver, the module grant.
+
+**The name tables** (`internal/hint/table.go`) map a name another language uses to the Kavun spelling: `Members`
+(an unknown member or property, by receiver type), `Names` (an unknown module export, by module; an unresolved
+identifier, `hint.Identifier`) and `Words` (a word at a parse error, each with the position where it applies). A
+row says only what to use, never what another language does. To add one:
+
+- Write each target **qualified**, so the stale-row test can resolve it: a plain name is a member of the receiver,
+  `module.name` a module export, `type.name` a member of that type, `builtin:name` a builtin function.
+- A row applies only where all of its targets exist (`Where` lists the types or modules it may fire on; the lookup
+  skips the ones lacking a target), and it never names a name that already exists there — `TestHintTables` checks
+  both against the runtime registries, so a renamed member fails the row instead of leaving it stale. A row whose
+  `Where` lists a type that lacks one of its targets (a family row on `range`, which has no `keep_if`) fails
+  `TestHintTables` unless that row id and type are in the test's `notApplied` list (`"A1 range": true`); add the
+  pair there when the gap is meant, and drop it when the type gains the target. Rows are matched on the receiver's
+  type, so a frozen or literal-immutable value (`u"abc"`, `xs.freeze()`) gets the rows of its type.
+- Give it an advice script in `TestHintAdvice` (a table C word: the parse script `TestHintTables` runs), and a
+  corpus row in `TestMistakeCorpus`.
 
 ### Declaring native functions: directives and `kavun-gen`
 

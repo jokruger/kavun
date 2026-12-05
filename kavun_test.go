@@ -33,9 +33,12 @@ import (
 	"github.com/jokruger/kavun/core/bytecode/opcodes"
 	"github.com/jokruger/kavun/core/member"
 	"github.com/jokruger/kavun/core/member/members"
+	"github.com/jokruger/kavun/core/token"
+	"github.com/jokruger/kavun/core/token/tokens"
 	"github.com/jokruger/kavun/core/value"
 	"github.com/jokruger/kavun/errs"
 	"github.com/jokruger/kavun/fspec"
+	"github.com/jokruger/kavun/internal/hint"
 	"github.com/jokruger/kavun/internal/require"
 	"github.com/jokruger/kavun/parser"
 	"github.com/jokruger/kavun/reference"
@@ -377,6 +380,46 @@ func expectError(t *testing.T, input string, opts *testOpts, expected string) {
 
 var trailingPos = regexp.MustCompile(`:\d+:\d+( in \S+( \(deferred\))?)?$`)
 
+// expectErrorHint is expectError that also pins the error's hint, exactly ("" = none), and holds it to the hint
+// style.
+func expectErrorHint(t *testing.T, input string, opts *testOpts, expected, wantHint string) {
+	t.Helper()
+	if opts == nil {
+		opts = Opts()
+	}
+	expectError(t, input, opts, expected)
+	program := parse(t, input)
+	if program == nil {
+		return
+	}
+	_, _, err := traceCompileRun(program, opts.symbols, opts.customModules, opts.customBuiltinModules, opts.optimization)
+	require.Error(t, err)
+	got := testErrorHint(err)
+	require.Equal(t, wantHint, got, "hint of: %s", err.Error())
+	if got != "" {
+		require.NoError(t, hint.CheckStyle(got))
+	}
+}
+
+// testErrorHint answers the hint err carries — a runtime error's, a compile or parse error's — or "".
+func testErrorHint(err error) string {
+	var re *kavun.RuntimeError
+	var ce *compiler.CompilerError
+	var pe *parser.Error
+	switch {
+	case errors.As(err, &re):
+		return re.Hint()
+	case errors.As(err, &ce):
+		return ce.Hint
+	case errors.As(err, &pe):
+		return pe.Hint
+	}
+	if e := errs.AsError(err); e != nil && e.Hint != nil {
+		return e.Hint()
+	}
+	return ""
+}
+
 func expectRun(t *testing.T, input string, opts *testOpts, expected any) {
 	if opts == nil {
 		opts = Opts()
@@ -442,12 +485,12 @@ func TestUndefined(t *testing.T) {
 
 	// undefined answers questions about itself (==, !=, truthiness); an operator that needs its value raises,
 	// whichever side it is on — the full matrix is TestUndefinedOperand
-	expectError(t, `out = undefined + 1`, nil, "invalid_binary_operator: undefined + int: undefined has no value")
-	expectError(t, `out = 1 + undefined`, nil, "invalid_binary_operator: int + undefined: undefined has no value")
+	expectErrorHint(t, `out = undefined + 1`, nil, "invalid_binary_operator: undefined + int", "undefined has no value: test for it with == / !=, or supply a default")
+	expectErrorHint(t, `out = 1 + undefined`, nil, "invalid_binary_operator: int + undefined", "undefined has no value: test for it with == / !=, or supply a default")
 	expectError(t, `out = undefined + "foo"`, nil, "invalid_binary_operator: undefined + string")
 	expectError(t, `out = undefined < 1`, nil, "invalid_binary_operator: undefined < int")
 	expectError(t, `out = 1 < undefined`, nil, "invalid_binary_operator: int < undefined")
-	expectError(t, `out = -undefined`, nil, "invalid_unary_operator: - undefined: undefined has no value")
+	expectErrorHint(t, `out = -undefined`, nil, "invalid_unary_operator: - undefined", "undefined has no value: test for it with == / !=, or supply a default")
 	expectError(t, `out = ^undefined`, nil, "invalid_unary_operator: ^ undefined")
 	expectRun(t, `out = !undefined`, nil, true)
 
@@ -482,17 +525,17 @@ func TestUndefined(t *testing.T) {
 // unchanged on every type. Everything built on an operator follows it; on a one-element receiver it runs no
 // operator and answers the element. The behaviour is the same at every optimization level.
 func TestUndefinedOperand(t *testing.T) {
-	const hint = ": undefined has no value — test for it with == / !=, or supply a default"
+	const undefHint = "undefined has no value: test for it with == / !=, or supply a default"
 	for _, oc := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O1(), compiler.O2(), compiler.O3()} {
 		opts := Opts().Optimize(oc)
 		// every binary operator family, undefined on the left, the right and both — constants (foldable) and
 		// variables (not)
 		for _, op := range []string{"+", "-", "*", "/", "%", "&", "|", "^", "&^", "<<", ">>", "<", ">", "<=", ">="} {
-			expectError(t, `out = undefined `+op+` 1`, opts, "invalid_binary_operator: undefined "+op+" int"+hint)
-			expectError(t, `out = 1 `+op+` undefined`, opts, "invalid_binary_operator: int "+op+" undefined"+hint)
-			expectError(t, `out = undefined `+op+` undefined`, opts, "invalid_binary_operator: undefined "+op+" undefined"+hint)
-			expectError(t, `u := undefined; x := 2; out = u `+op+` x`, opts, "invalid_binary_operator: undefined "+op+" int"+hint)
-			expectError(t, `u := undefined; x := 2; out = x `+op+` u`, opts, "invalid_binary_operator: int "+op+" undefined"+hint)
+			expectErrorHint(t, `out = undefined `+op+` 1`, opts, "invalid_binary_operator: undefined "+op+" int", undefHint)
+			expectErrorHint(t, `out = 1 `+op+` undefined`, opts, "invalid_binary_operator: int "+op+" undefined", undefHint)
+			expectErrorHint(t, `out = undefined `+op+` undefined`, opts, "invalid_binary_operator: undefined "+op+" undefined", undefHint)
+			expectErrorHint(t, `u := undefined; x := 2; out = u `+op+` x`, opts, "invalid_binary_operator: undefined "+op+" int", undefHint)
+			expectErrorHint(t, `u := undefined; x := 2; out = x `+op+` u`, opts, "invalid_binary_operator: int "+op+" undefined", undefHint)
 		}
 		// concatenation, merge, repeat, and the other operand types
 		for _, c := range []struct{ src, msg string }{
@@ -505,23 +548,22 @@ func TestUndefinedOperand(t *testing.T) {
 			{`date("2024-01-01") + undefined`, "date + undefined"}, {`time(0) - undefined`, "time - undefined"},
 			{`{a: 1} + undefined`, "record + undefined"}, {`(1..3) + undefined`, "range + undefined"},
 		} {
-			expectError(t, `out = `+c.src, opts, "invalid_binary_operator: "+c.msg+hint)
+			expectErrorHint(t, `out = `+c.src, opts, "invalid_binary_operator: "+c.msg, undefHint)
 		}
 		// the raise is at the operator, at every level — an unused result or a bare expression statement included
 		expectError(t, `out = undefined + 1`, opts, "at test:1:17 in test")
-		expectError(t, `x := undefined + 1; out = 5`, opts, "invalid_binary_operator: undefined + int"+hint)
-		expectError(t, `undefined < 2; out = 5`, opts, "invalid_binary_operator: undefined < int"+hint)
+		expectErrorHint(t, `x := undefined + 1; out = 5`, opts, "invalid_binary_operator: undefined + int", undefHint)
+		expectErrorHint(t, `undefined < 2; out = 5`, opts, "invalid_binary_operator: undefined < int", undefHint)
 		// unary operators
-		expectError(t, `out = -undefined`, opts, "invalid_unary_operator: - undefined"+hint)
-		expectError(t, `out = ^undefined`, opts, "invalid_unary_operator: ^ undefined"+hint)
-		expectError(t, `u := undefined; out = -u`, opts, "invalid_unary_operator: - undefined"+hint)
+		expectErrorHint(t, `out = -undefined`, opts, "invalid_unary_operator: - undefined", undefHint)
+		expectErrorHint(t, `out = ^undefined`, opts, "invalid_unary_operator: ^ undefined", undefHint)
+		expectErrorHint(t, `u := undefined; out = -u`, opts, "invalid_unary_operator: - undefined", undefHint)
 		// compound assignments and ++ / -- follow their operator; the target keeps its value
 		for _, c := range []string{`x := undefined; x += 1`, `x := undefined; x -= 1`, `x := undefined; x *= 2`, `x := undefined; x++`,
 			`x := undefined; x--`, `x := undefined; x <<= 1`, `x := 1; x += undefined`, `a := [undefined]; a[0] += 1`,
 			`a := [undefined]; a[0]++`, `r := {f: undefined}; r.f *= 2`, `r := {f: undefined}; r.f--`,
 			`d := dict({k: undefined}); d["k"] += 1`, `s := "a"; s += undefined`} {
-			expectError(t, c, opts, "invalid_binary_operator")
-			expectError(t, c, opts, hint)
+			expectErrorHint(t, c, opts, "invalid_binary_operator", undefHint)
 		}
 		expectRun(t, `try := func(f) result { defer func(){ result = recover().kind() }(); f() }; a := [undefined]; k := try(func() { a[0] += 1 }); out = [k, a]`, opts,
 			ARR{"invalid_binary_operator", ARR{core.Undefined}})
@@ -575,16 +617,15 @@ func TestUndefinedOperand(t *testing.T) {
 			`[2, 0, 1].sort_by(x => x == 0 ? undefined : x)`, `[2, 0, 1].rsort_by(x => x == 0 ? undefined : x)`,
 			`[2, 0, 1].min_by(x => x == 0 ? undefined : x)`, `[0, 2, 1].max_by(x => x == 0 ? undefined : x)`,
 			`min(1, undefined)`, `max(undefined, 1)`, `[1, 2].reduce(undefined, (a, x) => a + x)`} {
-			expectError(t, `out = `+c, opts, "invalid_binary_operator")
-			expectError(t, `out = `+c, opts, hint)
+			expectErrorHint(t, `out = `+c, opts, "invalid_binary_operator", undefHint)
 		}
 		// a one-element receiver runs no operator and answers its element; avg divides, so it raises
 		expectRun(t, `out = [undefined].sum()`, opts, core.Undefined)
 		expectRun(t, `out = [undefined].min()`, opts, core.Undefined)
 		expectRun(t, `out = [undefined].max()`, opts, core.Undefined)
 		expectRun(t, `out = [undefined].sort()`, opts, ARR{core.Undefined})
-		expectError(t, `out = [undefined].avg()`, opts, "invalid_binary_operator: undefined / int"+hint)
-		expectError(t, `out = [undefined, 1].min()`, opts, "invalid_binary_operator: int < undefined"+hint)
+		expectErrorHint(t, `out = [undefined].avg()`, opts, "invalid_binary_operator: undefined / int", undefHint)
+		expectErrorHint(t, `out = [undefined, 1].min()`, opts, "invalid_binary_operator: int < undefined", undefHint)
 		// unique / dedup / contains compare with ==, which answers
 		expectRun(t, `out = [undefined, 1, undefined].unique()`, opts, ARR{core.Undefined, 1})
 		expectRun(t, `out = [undefined, undefined, 1].dedup()`, opts, ARR{core.Undefined, 1})
@@ -891,18 +932,19 @@ m := import("math")
 	expectRun(t, "r := {x: 1, y: 2}\nout = r\n  .(y)", nil, ARR{2})
 
 	// the name form takes names only; the bracket spelling is no syntax
-	for src, msg := range map[string]string{
-		`r := {}; r.()`:       "the name form x.(a, b) names one name or more",
-		`r := {}; r.(1)`:      "the name form x.(a, ?b) takes selector names only",
-		`r := {}; r.("x")`:    "the name form x.(a, ?b) takes selector names only",
-		`r := {}; r.?(x)`:     "'?' marks one name of the name form: write x.(?a), not x.?(a)",
-		`r := {}; r.[x]`:      "'.' takes a selector name or the name form in parentheses x.(a, b); a key list is written without '.': x[k1, k2]",
-		`r := {}; r.[x, y]`:   "'.' takes a selector name or the name form in parentheses x.(a, b)",
-		"r := {}; r.(x\n, y)": "expected ')', found ','",
+	for src, want := range map[string][2]string{ // message, hint
+		`r := {}; r.()`:       {"the name form x.(a, b) names one name or more", ""},
+		`r := {}; r.(1)`:      {"the name form x.(a, ?b) takes selector names only", "to read keys, write the key list x[k1, k2]"},
+		`r := {}; r.("x")`:    {"the name form x.(a, ?b) takes selector names only", "to read keys, write the key list x[k1, k2]"},
+		`r := {}; r.?(x)`:     {"'?' marks one name of the name form", "write x.(?a), not x.?(a)"},
+		`r := {}; r.[x]`:      {"'.' takes a selector name or the name form in parentheses x.(a, b)", "write a key list without '.': x[k1, k2]"},
+		`r := {}; r.[x, y]`:   {"'.' takes a selector name or the name form in parentheses x.(a, b)", "write a key list without '.': x[k1, k2]"},
+		"r := {}; r.(x\n, y)": {"expected ')', found ','", ""},
 	} {
 		_, err := kavun.NewScript([]byte(src)).Compile()
 		require.Error(t, err, src)
-		require.True(t, strings.Contains(err.Error(), "Parse Error: "+msg), "%q: %s", src, err.Error())
+		require.True(t, strings.Contains(err.Error(), "Parse Error: "+want[0]), "%q: %s", src, err.Error())
+		require.Equal(t, want[1], testErrorHint(err), src)
 	}
 }
 
@@ -1033,25 +1075,26 @@ m := import("math")
 	expectError(t, `a := [1, 2]; a@(0), b := [1, 2]`, nil, "Compile Error")
 	// '@' is only the postfix subset access, and its keys are always in parentheses: no bare operand, no brackets,
 	// no name form
-	for src, msg := range map[string]string{
-		`a := [1]; a@()`:          "the subset access x@(k1, k2) takes one key or more",
-		`a := [1]; a@(0:1)`:       "a subset access takes keys and lists of keys, not a slice",
-		`a := [1]; a@(1:2)`:       "a subset access takes keys and lists of keys, not a slice",
-		`a := [1]; a@x`:           "the subset access takes its keys in parentheses: write x@(k), x@(k1, ?k2) or x@(list)",
-		`a := [1]; l := [0]; a@l`: "the subset access takes its keys in parentheses",
-		`a := [1]; a@10`:          "the subset access takes its keys in parentheses",
-		`a := [1]; a@[1, 2]`:      "the subset access takes its keys in parentheses",
-		`a := [1]; a@[0]`:         "the subset access takes its keys in parentheses",
-		`r := {}; r@.(x, y)`:      "the subset access takes its keys in parentheses",
-		`r := {}; r@.[x]`:         "the subset access takes its keys in parentheses",
-		`r := {}; r@.[]`:          "the subset access takes its keys in parentheses",
-		`a := [1]; @(0)`:          "'@' is the subset access, written after a value",
-		"a := [1]\nb := a\n@(0)":  "'@' is the subset access, written after a value", // a line never continues with '@('
-		`x := @a`:                 "'@' is the subset access, written after a value",
+	for src, want := range map[string][2]string{ // message, hint
+		`a := [1]; a@()`:          {"the subset access x@(k1, k2) takes one key or more", ""},
+		`a := [1]; a@(0:1)`:       {"a subset access takes keys and lists of keys, not a slice", "write the range x@(lo..hi), or the slice x[lo:hi]"},
+		`a := [1]; a@(1:2)`:       {"a subset access takes keys and lists of keys, not a slice", "write the range x@(lo..hi), or the slice x[lo:hi]"},
+		`a := [1]; a@x`:           {"the subset access takes its keys in parentheses", `write x@(k), x@(k1, ?k2) or x@(list); a record's fields by name are x@("a", "b")`},
+		`a := [1]; l := [0]; a@l`: {"the subset access takes its keys in parentheses", `write x@(k), x@(k1, ?k2) or x@(list); a record's fields by name are x@("a", "b")`},
+		`a := [1]; a@10`:          {"the subset access takes its keys in parentheses", `write x@(k), x@(k1, ?k2) or x@(list); a record's fields by name are x@("a", "b")`},
+		`a := [1]; a@[1, 2]`:      {"the subset access takes its keys in parentheses", `write x@(k), x@(k1, ?k2) or x@(list); a record's fields by name are x@("a", "b")`},
+		`a := [1]; a@[0]`:         {"the subset access takes its keys in parentheses", `write x@(k), x@(k1, ?k2) or x@(list); a record's fields by name are x@("a", "b")`},
+		`r := {}; r@.(x, y)`:      {"the subset access takes its keys in parentheses", `write x@(k), x@(k1, ?k2) or x@(list); a record's fields by name are x@("a", "b")`},
+		`r := {}; r@.[x]`:         {"the subset access takes its keys in parentheses", `write x@(k), x@(k1, ?k2) or x@(list); a record's fields by name are x@("a", "b")`},
+		`r := {}; r@.[]`:          {"the subset access takes its keys in parentheses", `write x@(k), x@(k1, ?k2) or x@(list); a record's fields by name are x@("a", "b")`},
+		`a := [1]; @(0)`:          {"'@' is the subset access, written after a value", ""},
+		"a := [1]\nb := a\n@(0)":  {"'@' is the subset access, written after a value", ""}, // a line never continues with '@('
+		`x := @a`:                 {"'@' is the subset access, written after a value", ""},
 	} {
 		_, err := kavun.NewScript([]byte(src)).Compile()
 		require.Error(t, err, src)
-		require.True(t, strings.Contains(err.Error(), "Parse Error: "+msg), "%q: %s", src, err.Error())
+		require.True(t, strings.Contains(err.Error(), "Parse Error: "+want[0]), "%q: %s", src, err.Error())
+		require.Equal(t, want[1], testErrorHint(err), src)
 	}
 	// the receiver needs the Gather hook: x[k] reads the parts, x@(k) rebuilds them
 	expectError(t, `x := 1.5; x@([])`, nil, "not_accessible: type float does not support the subset access x@(k1, k2)")
@@ -2190,7 +2233,8 @@ func TestDecimal(t *testing.T) {
 	// the shares are a fresh, mutable array
 	expectRun(t, `a := (1d).allocate_equal(2, 1); a[0] = 0d; out = a`, nil, ARR{d("0"), d("0.5")})
 
-	expectError(t, `out = (1.005d).allocate_equal(3, 2)`, nil, "(allocate_equal) scale 2 is below the amount's own scale 3; round the amount first")
+	expectErrorHint(t, `out = (1.005d).allocate_equal(3, 2)`, nil, "(allocate_equal) scale 2 is below the amount's own scale 3", "round the amount first: x.round(2, mode), for example x.round_half_even(2)")
+	expectRun(t, `out = (1.005d).round(2, "half_even").allocate_equal(3, 2) == (1.005d).round_half_even(2).allocate_equal(3, 2)`, nil, true) // the hint's spellings run
 	expectError(t, `out = (1d).allocate_equal(0, 2)`, nil, "argument count must be positive, got 0")
 	expectError(t, `out = (1d).allocate_equal(5000000000, 2)`, nil, "past the 4294967296 limit")
 	expectError(t, `out = (1000.00d).allocate_equal_residual(7, 2, 7, "half_up")`, nil, "(allocate_equal_residual) 7 out of range [0, 6]")
@@ -2279,16 +2323,17 @@ func TestRune(t *testing.T) {
 	expectRun(t, `out = ['\udc80'].format("v")`, nil, `['\udc80']`)
 	expectRun(t, `out = '\xff'.format("q")`, nil, `'ÿ'`) // U+00FF is a symbol: rendered as one
 	// the escape-rune spelling is for rune and runes literals only; every other surrogate is refused everywhere
-	for src, want := range map[string]string{
-		`out = "\udcff"`:  `\udcff is an octet escape: write \xff in a string literal`,
-		`out = b"\udcff"`: "escape sequence is invalid Unicode code point",
-		`out = '\ud800'`:  "escape sequence is invalid Unicode code point",
-		`out = '\ude00'`:  "escape sequence is invalid Unicode code point",
-		`out = '\udc7f'`:  "escape sequence is invalid Unicode code point",
+	for src, want := range map[string][2]string{ // message, hint
+		`out = "\udcff"`:  {`\udcff is an octet escape`, `write \xff in a string literal`},
+		`out = b"\udcff"`: {"escape sequence is invalid Unicode code point", ""},
+		`out = '\ud800'`:  {"escape sequence is invalid Unicode code point", ""},
+		`out = '\ude00'`:  {"escape sequence is invalid Unicode code point", ""},
+		`out = '\udc7f'`:  {"escape sequence is invalid Unicode code point", ""},
 	} {
 		_, err := kavun.NewScript([]byte(src)).Compile()
 		require.Error(t, err, src)
-		require.True(t, strings.Contains(err.Error(), want), "%s: %s", src, err.Error())
+		require.True(t, strings.Contains(err.Error(), want[0]), "%s: %s", src, err.Error())
+		require.Equal(t, want[1], testErrorHint(err), src)
 	}
 	// every escape's render reads back as the same escape
 	for r := rune(0xDC80); r <= 0xDCFF; r++ {
@@ -2385,7 +2430,7 @@ func TestString(t *testing.T) {
 	expectRun(t, `s := b"a\xffb".string(); e := s[1]; out = ("x" + runes([e])) == "x".concat(runes([e]))`, nil, true)
 	expectRun(t, `s := b"a\xffb".string(); e := s[1]; out = s.remove(e)`, nil, "ab")
 	expectRun(t, `s := b"a\xffb".string(); e := s[1]; out = s.remove(runes([e]))`, nil, "ab")
-	expectError(t, `s := b"a\xffb".string(); e := s[1]; s - runes([e])`, nil, "invalid_binary_operator: string - runes: - is not defined on a collection — use remove")
+	expectErrorHint(t, `s := b"a\xffb".string(); e := s[1]; s - runes([e])`, nil, "invalid_binary_operator: string - runes", "- is not defined on a collection: use remove")
 	expectRun(t, `out = "x€".remove(b"\xe2\x82".string())`, nil, "x€")
 	expectRun(t, `out = "x€".remove(bytes([0xe2, 0x82]))`, nil, "x€")
 	expectRun(t, `out = "x€".remove(runes(b"\xe2\x82".string()))`, nil, "x€")
@@ -2531,10 +2576,10 @@ func TestString(t *testing.T) {
 	for _, operand := range []string{`"bar"`, `"foo"`, `""`, `'o'`, `runes("an")`, `b'o'`, `bytes("f")`, `byte(200)`,
 		`1`, `1.5`, `true`, `[1]`, `["o"]`, `range(0, 2)`, `dict({a: 1})`, `{a: 1}`, `func(x) { return x }`} {
 		expectError(t, `out = "foobar" - `+operand, nil, "invalid_binary_operator: string - ")
-		expectError(t, `out = "foobar" - `+operand, nil, ": - is not defined on a collection — use remove")
-		expectError(t, `s := "foobar"; s -= `+operand, nil, ": - is not defined on a collection — use remove")
+		expectErrorHint(t, `out = "foobar" - `+operand, nil, "invalid_binary_operator: ", "- is not defined on a collection: use remove")
+		expectErrorHint(t, `s := "foobar"; s -= `+operand, nil, "invalid_binary_operator: ", "- is not defined on a collection: use remove")
 	}
-	expectError(t, `out = "foobar" - undefined`, nil, "invalid_binary_operator: string - undefined: undefined has no value") // an undefined operand raises before any reading
+	expectErrorHint(t, `out = "foobar" - undefined`, nil, "invalid_binary_operator: string - undefined", "undefined has no value: test for it with == / !=, or supply a default") // an undefined operand raises before any reading
 	expectError(t, `out = "foobar" - error("x")`, nil, "invalid_binary_operator")
 	expectRun(t, `out = "foo".remove("bar")`, nil, "foo") // "bar" isn't a substring of "foo"
 	expectRun(t, `out = "foobar".remove("bar")`, nil, "foo")
@@ -2550,7 +2595,7 @@ func TestString(t *testing.T) {
 	expectError(t, `out = 'f' - "foo"`, nil, "invalid_binary_operator: rune - string")
 
 	// an undefined operand raises through every operator except ==/!=, string concatenation included
-	expectError(t, `out = "foo" + undefined`, nil, "invalid_binary_operator: string + undefined: undefined has no value")
+	expectErrorHint(t, `out = "foo" + undefined`, nil, "invalid_binary_operator: string + undefined", "undefined has no value: test for it with == / !=, or supply a default")
 	expectRun(t, `u := undefined; out = f"foo{u}"`, nil, "fooundefined") // an f-string formats its parts: no operator meets undefined
 
 	v := core.NewStringValue("abc")
@@ -2714,7 +2759,7 @@ func TestRunes(t *testing.T) {
 	expectRun(t, `s := b"a\xffb".string(); e := s[1]; r := s.runes(); out = (r + runes([e])) == r.concat(runes([e]))`, nil, true)
 	expectRun(t, `s := b"a\xffb".string(); e := s[1]; out = s.runes().remove(runes([e]))`, nil, []rune("ab"))
 	expectRun(t, `s := b"a\xffb".string(); e := s[1]; out = s.runes().remove(e)`, nil, []rune("ab"))
-	expectError(t, `s := b"a\xffb".string(); e := s[1]; s.runes() - e`, nil, "invalid_binary_operator: runes - rune: - is not defined on a collection — use remove")
+	expectErrorHint(t, `s := b"a\xffb".string(); e := s[1]; s.runes() - e`, nil, "invalid_binary_operator: runes - rune", "- is not defined on a collection: use remove")
 	expectRun(t, `out = u"x€".remove(b"\xe2\x82".string())`, nil, []rune("x€"))
 	expectRun(t, `out = u"x€".remove(bytes([0xe2, 0x82]))`, nil, []rune("x€"))
 	expectRun(t, `out = u"aaa".remove("aa")`, nil, []rune("a"))
@@ -2745,9 +2790,9 @@ func TestRunes(t *testing.T) {
 	for _, operand := range []string{`"an"`, `'a'`, `b'o'`, `bytes("f")`, `runes("an")`, `1`, `[1]`, `range(0, 2)`, `dict({a: 1})`} {
 		expectError(t, `out = runes("banana") - `+operand, nil, "invalid_binary_operator: runes - ")
 		expectError(t, `out = u"banana" - `+operand, nil, "invalid_binary_operator: immutable-runes - ")
-		expectError(t, `r := runes("banana"); r -= `+operand, nil, ": - is not defined on a collection — use remove")
+		expectErrorHint(t, `r := runes("banana"); r -= `+operand, nil, "invalid_binary_operator: ", "- is not defined on a collection: use remove")
 	}
-	expectError(t, `out = runes("banana") - undefined`, nil, "invalid_binary_operator: runes - undefined: undefined has no value")
+	expectErrorHint(t, `out = runes("banana") - undefined`, nil, "invalid_binary_operator: runes - undefined", "undefined has no value: test for it with == / !=, or supply a default")
 	expectRun(t, `out = u"banana".remove("an")`, nil, []rune("ba"))
 	expectRun(t, `out = u"foo".remove(b'o')`, nil, []rune("f"))
 	expectRun(t, `out = u"foo".remove(bytes("f"))`, nil, []rune("oo"))
@@ -3071,24 +3116,24 @@ func TestArray(t *testing.T) {
 	for _, operand := range []string{`3`, `"ab"`, `u"ab"`, `bytes("ab")`, `range(1, 4)`, `1..4`, `'x'`, `b'x'`, `1.5`,
 		`true`, `dict({a: 1})`, `{a: 1}`, `func(x) { return x }`, `date("2024-01-01")`} {
 		expectError(t, `out = [1, 2] + `+operand, nil, "invalid_binary_operator: array + ")
-		expectError(t, `out = [1, 2] + `+operand, nil, ": + joins two arrays — to add one element, use push")
-		expectError(t, `a := [1, 2]; a += `+operand, nil, ": + joins two arrays — to add one element, use push")
+		expectErrorHint(t, `out = [1, 2] + `+operand, nil, "invalid_binary_operator: ", "+ joins two arrays; to add one element, use push")
+		expectErrorHint(t, `a := [1, 2]; a += `+operand, nil, "invalid_binary_operator: ", "+ joins two arrays; to add one element, use push")
 		// - is not defined on an array, whatever the operand
 		expectError(t, `out = [1, 2] - `+operand, nil, "invalid_binary_operator: array - ")
-		expectError(t, `out = [1, 2] - `+operand, nil, ": - is not defined on a collection — use remove")
-		expectError(t, `a := [1, 2]; a -= `+operand, nil, ": - is not defined on a collection — use remove")
+		expectErrorHint(t, `out = [1, 2] - `+operand, nil, "invalid_binary_operator: ", "- is not defined on a collection: use remove")
+		expectErrorHint(t, `a := [1, 2]; a -= `+operand, nil, "invalid_binary_operator: ", "- is not defined on a collection: use remove")
 	}
 	for _, operand := range []string{`[1]`, `[]`, `[[1, 2]]`, `freeze([1])`} {
 		expectError(t, `out = [1, 2] - `+operand, nil, "invalid_binary_operator: array - ")
-		expectError(t, `a := [1, 2]; a -= `+operand, nil, ": - is not defined on a collection — use remove")
+		expectErrorHint(t, `a := [1, 2]; a -= `+operand, nil, "invalid_binary_operator: ", "- is not defined on a collection: use remove")
 	}
-	expectError(t, `out = freeze([1, 2]) - 1`, nil, "invalid_binary_operator: immutable-array - int: - is not defined on a collection — use remove")
+	expectErrorHint(t, `out = freeze([1, 2]) - 1`, nil, "invalid_binary_operator: immutable-array - int", "- is not defined on a collection: use remove")
 	// += joins: a new array bound to the name, aliases untouched
 	expectRun(t, `a := [1]; b := a; a += [2, 3]; out = [a, b]`, nil, ARR{ARR{1, 2, 3}, ARR{1}})
 	expectRun(t, `a := [1]; a += [[2]]; out = a`, nil, ARR{1, ARR{2}})
 	// the universal contracts outrank the operator: an undefined or an error operand raises
-	expectError(t, `out = [1, 2] + undefined`, nil, "invalid_binary_operator: array + undefined: undefined has no value")
-	expectError(t, `out = [1, 2] - undefined`, nil, "invalid_binary_operator: array - undefined: undefined has no value")
+	expectErrorHint(t, `out = [1, 2] + undefined`, nil, "invalid_binary_operator: array + undefined", "undefined has no value: test for it with == / !=, or supply a default")
+	expectErrorHint(t, `out = [1, 2] - undefined`, nil, "invalid_binary_operator: array - undefined", "undefined has no value: test for it with == / !=, or supply a default")
 	expectError(t, `out = [1, 2] + error("x")`, nil, "invalid_binary_operator: array + error")
 	expectError(t, `out = [1, 2] - error("x")`, nil, "invalid_binary_operator")
 	// a left operand that is not an array has no + (nor any other operator) with one: nothing is reflected
@@ -3102,7 +3147,7 @@ func TestArray(t *testing.T) {
 	expectError(t, `out = 3 - [1, 2]`, nil, "invalid_binary_operator: int - array")
 	expectError(t, `out = 3 * [1, 2]`, nil, "invalid_binary_operator: int * array")
 	expectError(t, `out = 3 < [1, 2]`, nil, "invalid_binary_operator: int < array")
-	expectError(t, `out = undefined + [1]`, nil, "invalid_binary_operator: undefined + array: undefined has no value")
+	expectErrorHint(t, `out = undefined + [1]`, nil, "invalid_binary_operator: undefined + array", "undefined has no value: test for it with == / !=, or supply a default")
 	expectError(t, `out = error("x") + [1]`, nil, "invalid_binary_operator: error + array")
 	// the element spellings
 	expectRun(t, `out = [1, 2].push(3)`, nil, ARR{1, 2, 3})
@@ -4532,13 +4577,14 @@ func TestParameterRoles(t *testing.T) {
 	expectRun(t, `out = [d"2026-05-31".months_since("2026-01-31", "clamp"), d"2026-05-31".months_since(u"2026-01-31", "clamp"), d"2026-05-31".months_since(d"2026-01-31".int(), "clamp")]`, nil,
 		ARR{ARR{4, 0}, ARR{4, 0}, ARR{4, 0}})
 	for _, c := range []struct{ src, want string }{
-		{`d"2026-05-31".months_since(time("2026-01-31T00:00:00Z"), "clamp")`, "invalid_argument_type: (months_since) argument first expects type date (or date text, or epoch days), got time; convert a time with t.date() or t.date_in(zone)"},
+		{`d"2026-05-31".months_since(time("2026-01-31T00:00:00Z"), "clamp")`, "invalid_argument_type: (months_since) argument first expects type date (or date text, or epoch days), got time"},
 		{`d"2026-05-31".months_since("2026-1-31", "clamp")`, "(months_since) argument first expects type date (or date text, or epoch days), got string: "},
 		{`d"2026-05-31".months_since(1e9.int() * 1000, "clamp")`, "invalid_value: (months_since) argument first: 1000000000000 epoch days is outside 0001-01-01…9999-12-31"},
 		{`d"2026-05-31".months_since(1.0, "clamp")`, "(months_since) argument first expects type date (or date text, or epoch days), got float"},
 	} {
 		expectError(t, c.src, nil, c.want)
 	}
+	expectErrorHint(t, `d"2026-05-31".months_since(time("2026-01-31T00:00:00Z"), "clamp")`, nil, "got time", "convert a time with t.date() or t.date_in(zone)")
 
 	// positions: an index, a slice bound and a step read an int position with the int parameter's acceptance; a
 	// refused type raises the operators' invalid_index_type, a fractional number invalid_value — never a truncation
@@ -4640,6 +4686,7 @@ func TestFinDayCount(t *testing.T) {
 	pre := `fin := import("fin"); h := "half_even"; aa := fin.year_fraction_between(d"2027-07-01", d"2028-07-01", "ACT/ACT"); `
 	run := func(src string, want any) { t.Helper(); expectRun(t, pre+src, nil, want) }
 	fails := func(src, want string) { t.Helper(); expectError(t, pre+src, nil, want) }
+	failsHint := func(src, want, hint string) { t.Helper(); expectErrorHint(t, pre+src, nil, want, hint) }
 
 	t.Run("the type", func(t *testing.T) {
 		run(`out = [aa.string(), type_name(aa), fin.is_year_fraction(aa), fin.is_year_fraction(1)]`, ARR{"184/365+182/366", "fin.year_fraction", true, false})
@@ -4692,13 +4739,13 @@ func TestFinDayCount(t *testing.T) {
 		run(`out = [fin.days_in_year(d"2028-03-01", "ACT/360"), fin.days_in_year(d"2028-03-01", "ACT/ACT")]`, ARR{360, 366})
 		run(`out = fin.conventions()`, ARR{"30B/360", "30E-ISDA/360", "30E/360", "30E3/360", "30U/360", "ACT/360", "ACT/365", "ACT/366", "ACT/ACT", "NL/365"})
 		fails(`fin.year_fraction_between(d"2026-01-01", d"2026-02-01", "ACT/999")`, `unknown day-count convention "ACT/999"`)
-		fails(`fin.year_fraction_between(t"2026-01-01T00:00:00Z", d"2026-02-01", "ACT/360")`, "invalid_argument_type: (fin.year_fraction_between) argument start expects type date (or date text, or epoch days), got time; convert a time with t.date() or t.date_in(zone)")
+		failsHint(`fin.year_fraction_between(t"2026-01-01T00:00:00Z", d"2026-02-01", "ACT/360")`, "invalid_argument_type: (fin.year_fraction_between) argument start expects type date (or date text, or epoch days), got time", "convert a time with t.date() or t.date_in(zone)")
 		// a date parameter reads its argument through the lossless date conversion: date text (string or runes) and
 		// epoch days read as the date; a time is lossy (time of day, zone), so the caller converts it
 		run(`out = [fin.days_between(d"2026-01-01", d"2026-03-01", "ACT/360"), fin.days_between("2026-01-01", d"2026-03-01", "ACT/360"), fin.days_between(u"2026-01-01", d"2026-03-01", "ACT/360"), fin.days_between(20454, d"2026-03-01", "ACT/360"), fin.days_between(d"2026-01-01", "2026-03-01", "ACT/360")]`, ARR{59, 59, 59, 59, 59})
 		run(`out = fin.days_in_year("2028-03-01", "ACT/ACT")`, 366)
 		run(`out = fin.days_between(t"2026-01-01T23:00:00Z".date(), d"2026-03-01", "ACT/360")`, 59)
-		fails(`fin.days_between(t"2026-01-01T00:00:00Z", d"2026-03-01", "ACT/360")`, "convert a time with t.date() or t.date_in(zone)")
+		failsHint(`fin.days_between(t"2026-01-01T00:00:00Z", d"2026-03-01", "ACT/360")`, "got time", "convert a time with t.date() or t.date_in(zone)")
 		fails(`fin.days_between("2026-13-01", d"2026-03-01", "ACT/360")`, "invalid_argument_type: (fin.days_between) argument start expects type date (or date text, or epoch days), got string: ")
 		fails(`fin.days_between("2026-1-1", d"2026-03-01", "ACT/360")`, "got string: ")
 		fails(`fin.days_between(u"Jan 1", d"2026-03-01", "ACT/360")`, "got immutable-runes: ")
@@ -4729,7 +4776,7 @@ func TestFinDayCount(t *testing.T) {
 		fails(`fin.xnpv(0.09d, [], "ACT/365F", 2, h)`, "the cashflow stream is empty")
 		fails(`fin.xnpv(0.09d, [{date: d"2026-01-01"}], "ACT/365F", 2, h)`, "a cashflow needs both date and amount")
 		fails(`fin.xnpv(0.09d, [{date: d"2026-01-01", amount: 1, memo: "x"}], "ACT/365F", 2, h)`, `unknown key "memo"`)
-		fails(`fin.xnpv(0.09d, [{date: t"2026-01-01T00:00:00Z", amount: 1}], "ACT/365F", 2, h)`, "invalid_argument_type: (fin.xnpv) argument flows[0].date expects type date (or date text, or epoch days), got time; convert a time with t.date() or t.date_in(zone)")
+		failsHint(`fin.xnpv(0.09d, [{date: t"2026-01-01T00:00:00Z", amount: 1}], "ACT/365F", 2, h)`, "invalid_argument_type: (fin.xnpv) argument flows[0].date expects type date (or date text, or epoch days), got time", "convert a time with t.date() or t.date_in(zone)")
 		// a flow's date is a date parameter: text, runes and epoch days read as the date
 		run(cf+`out = fin.xnpv(0.09d, cf.map(func(c) { return {date: c.date.string(), amount: c.amount} }), "ACT/365F", 2, h).string()`, "1706.87")
 		run(cf+`out = fin.xnpv(0.09d, cf.map(func(c) { return {date: c.date.runes(), amount: c.amount} }), "ACT/365F", 2, h).string()`, "1706.87")
@@ -4751,6 +4798,7 @@ func TestFinTables(t *testing.T) {
 		`dc := fin.dated_charges("2024-01-01:25.00, 2025-01-01:30.00"); `
 	run := func(src string, want any) { t.Helper(); expectRun(t, pre+src, nil, want) }
 	fails := func(src, want string) { t.Helper(); expectError(t, pre+src, nil, want) }
+	failsHint := func(src, want, hint string) { t.Helper(); expectErrorHint(t, pre+src, nil, want, hint) }
 
 	t.Run("tiered_rates", func(t *testing.T) {
 		run(`out = [type_name(tr), fin.is_tiered_rates(tr), fin.is_tiered_rates(tc), tr.string(), f"{tr:v}"]`, ARR{"fin.tiered_rates", true, false, "0:0.005, 1000:0.007, 10000:0.009", `fin.tiered_rates("0:0.005, 1000:0.007, 10000:0.009")`})
@@ -4796,7 +4844,7 @@ func TestFinTables(t *testing.T) {
 		fails(`dr.at(d"2025-12-31", "x")`, "invalid_argument_type: (at) argument fallback expects type decimal or int, got string")
 		fails(`dr.accrue(10000, d"2026-01-01", d"2027-01-01", "ACT/365F", 2, h)`, "invalid_method") // the period as dates: accrue_between
 		fails(`dr.accrue_parts(10000, d"2026-01-01", d"2027-01-01", "ACT/365F", 2, h)`, "invalid_method")
-		fails(`dr.at(t"2026-08-01T00:00:00Z")`, "invalid_argument_type: (at) argument on expects type date (or date text, or epoch days), got time; convert a time with t.date() or t.date_in(zone)")
+		failsHint(`dr.at(t"2026-08-01T00:00:00Z")`, "invalid_argument_type: (at) argument on expects type date (or date text, or epoch days), got time", "convert a time with t.date() or t.date_in(zone)")
 		// on and a band's from are date parameters: text, runes and epoch days read as the date
 		run(`out = [dr.at(d"2026-08-01"), dr.at("2026-08-01"), dr.at(u"2026-08-01"), dr.at(d"2026-08-01".int())].map(x => x.string())`, ARR{"0.02", "0.02", "0.02", "0.02"})
 		run(`out = dr.apply(1000, "2026-02-01", 2, h).string()`, "40.00")
@@ -4806,9 +4854,9 @@ func TestFinTables(t *testing.T) {
 		fails(`dr.at("2026-08-32")`, "invalid_argument_type: (at) argument on expects type date (or date text, or epoch days), got string: ")
 		fails(`dr.at(3000000)`, "invalid_value: (at) argument on: 3000000 epoch days is outside")
 		fails(`dr.at(b"2026-08-01")`, "invalid_argument_type: (at) argument on expects type date (or date text, or epoch days), got immutable-bytes")
-		fails(`fin.dated_rates([{from: t"2026-01-01T00:00:00Z", rate: 1}])`, "argument bands[0].from expects type date (or date text, or epoch days), got time; convert a time with t.date() or t.date_in(zone)")
+		failsHint(`fin.dated_rates([{from: t"2026-01-01T00:00:00Z", rate: 1}])`, "argument bands[0].from expects type date (or date text, or epoch days), got time", "convert a time with t.date() or t.date_in(zone)")
 		fails(`fin.dated_rates([{from: "2026", rate: 1}])`, "argument bands[0].from expects type date (or date text, or epoch days), got string: ")
-		fails(`dc.at(t"2025-06-01T00:00:00Z")`, "convert a time with t.date() or t.date_in(zone)")
+		failsHint(`dc.at(t"2025-06-01T00:00:00Z")`, "got time", "convert a time with t.date() or t.date_in(zone)")
 		run(`out = dc.at("2025-06-01").string()`, "30.00")
 	})
 
@@ -4920,7 +4968,7 @@ func TestDictRecord(t *testing.T) {
 	expectRun(t, `out = (dict({a: 1, b: 1}) + {b: 2})["b"]`, nil, 2)
 
 	// '-' is not defined on a dict: removal of a key is dict's own remove() member
-	expectError(t, `out = dict({a: 1, b: 2}) - "a"`, nil, "invalid_binary_operator: dict - string: - is not defined on a collection — use remove")
+	expectErrorHint(t, `out = dict({a: 1, b: 2}) - "a"`, nil, "invalid_binary_operator: dict - string", "- is not defined on a collection: use remove")
 	expectRun(t, `out = dict({a: 1, b: 2}).remove("a").keys()`, nil, ARR{"b"})
 	expectRun(t, `out = dict({a: 1}).remove("z").keys()`, nil, ARR{"a"}) // missing key: no-op
 	// record has no '-' at all — its removal goes through remove()/remove_in_place() instead.
@@ -4952,7 +5000,7 @@ func TestBytes(t *testing.T) {
 	expectRun(t, `s := b"a\xffb".string(); e := s[1]; out = b"x" + e`, nil, []byte{'x', 0xff})
 	expectRun(t, `s := b"a\xffb".string(); e := s[1]; out = e + b"x"`, nil, []byte{0xff, 'x'})
 	expectRun(t, `s := b"a\xffb".string(); e := s[1]; out = b"x".concat(e)`, nil, []byte{'x', 0xff})
-	expectError(t, `s := b"a\xffb".string(); e := s[1]; out = b"a\xffb" - e`, nil, "invalid_binary_operator: immutable-bytes - rune: - is not defined on a collection — use remove")
+	expectErrorHint(t, `s := b"a\xffb".string(); e := s[1]; out = b"a\xffb" - e`, nil, "invalid_binary_operator: immutable-bytes - rune", "- is not defined on a collection: use remove")
 	expectRun(t, `s := b"a\xffb".string(); e := s[1]; out = b"a\xffb".remove(e)`, nil, []byte("ab"))
 	expectRun(t, `s := b"a\xffb".string(); e := s[1]; out = e in b"a\xffb"`, nil, true)
 	expectRun(t, `s := b"a\xffb".string(); e := s[1]; out = b"a\xffb".contains(e)`, nil, true)
@@ -4996,9 +5044,9 @@ func TestBytes(t *testing.T) {
 	// accepted there, non-mutating. No reflected form (scalar/sequence - bytes is never defined).
 	for _, operand := range []string{`b'a'`, `bytes("an")`, `"b"`, `'b'`, `runes("an")`, `98`, `[98]`, `range(0, 2)`, `dict({a: 1})`, `1.5`} {
 		expectError(t, `out = bytes("banana") - `+operand, nil, "invalid_binary_operator: bytes - ")
-		expectError(t, `b := bytes("banana"); b -= `+operand, nil, ": - is not defined on a collection — use remove")
+		expectErrorHint(t, `b := bytes("banana"); b -= `+operand, nil, "invalid_binary_operator: ", "- is not defined on a collection: use remove")
 	}
-	expectError(t, `out = bytes("banana") - undefined`, nil, "invalid_binary_operator: bytes - undefined: undefined has no value")
+	expectErrorHint(t, `out = bytes("banana") - undefined`, nil, "invalid_binary_operator: bytes - undefined", "undefined has no value: test for it with == / !=, or supply a default")
 	expectRun(t, `out = bytes("banana").remove(b'a')`, nil, []byte("bnn"))
 	expectRun(t, `out = bytes("banana").remove(bytes("an"))`, nil, []byte("ba"))
 	expectRun(t, `out = bytes("abc").remove("b")`, nil, []byte("ac"))
@@ -5439,8 +5487,8 @@ func TestIsTrue(t *testing.T) {
 	expectRun(t, `out = is_true([1]) != ([1] == true)`, nil, true)
 	expectRun(t, `out = is_true(dict({}))`, nil, false)
 	expectRun(t, `out = is_true(undefined)`, nil, false)
-	expectRun(t, `out = is_true(error("boom"))`, nil, true) // every error is truthy
-	expectRun(t, `out = is_true(func(){})`, nil, true)      // callables have no zero value
+	expectRun(t, `out = is_true(error("boom"))`, nil, true)                                               // every error is truthy
+	expectError(t, `out = is_true(func(){})`, nil, "invalid_value: a function is neither true nor false") // a function has no truth value
 
 	expectRun(t, `out = (0).is_true()`, nil, false)
 	expectRun(t, `out = (1).is_true()`, nil, true)
@@ -5449,7 +5497,7 @@ func TestIsTrue(t *testing.T) {
 	expectRun(t, `out = dict({}).is_true()`, nil, false)
 	expectRun(t, `out = undefined.is_true()`, nil, false)
 	expectRun(t, `out = time().is_true()`, nil, false) // the zero instant
-	expectRun(t, `f := func(){}; out = f.is_true()`, nil, true)
+	expectError(t, `f := func(){}; out = f.is_true()`, nil, "invalid_value: a function is neither true nor false")
 
 	// the callable form is the point: truthiness as a first-class function
 	expectRun(t, `out = [0, 1, "", "x", []].keep_if(is_true)`, nil, ARR{1, "x"})
@@ -5519,7 +5567,7 @@ ignored := range(10, 13, 1).for_each(func(i, v) {
 	// the piece reading (a range argument) is deferred until the vectorized int sequence type exists; an array
 	// is never a piece — one argument is one int
 	expectError(t, `range(0, 5, 1).index(1..3)`, nil, "not_implemented")
-	expectError(t, `range(0, 5, 1).index([1, 2])`, nil, "invalid_argument_type: (index) argument expects type int (the element type), got array — a member never unpacks an array: pass one value")
+	expectErrorHint(t, `range(0, 5, 1).index([1, 2])`, nil, "invalid_argument_type: (index) argument expects type int (the element type), got array", "a member never unpacks an array: pass one value")
 	expectError(t, `out = range(0, 5, 1).index_if(func() { return true })`, nil, "invalid_argument_type: (index_if) argument first expects type f/1 or f/2")
 
 	expectRun(t, `r := range(0, 10, 1); out = r.len()`, nil, 10)
@@ -5723,7 +5771,8 @@ for x in 1..5:2 { out += x }
 	for _, src := range []string{`arr[1..4:2]`, `arr[..3]`, `arr[1..]`, `arr[?1..?3]`} {
 		_, err := kavun.NewScript([]byte(arr + src)).Compile()
 		require.Error(t, err, src)
-		require.True(t, strings.Contains(err.Error(), "Parse Error: inside brackets 'lo..hi' is a range — a list of keys (x[0..2] is x[0, 1]); a slice is spelled with ':'"), "%s: %s", src, err.Error())
+		require.True(t, strings.Contains(err.Error(), "Parse Error: inside brackets 'lo..hi' is a range — a list of keys (x[0..2] is x[0, 1])"), "%s: %s", src, err.Error())
+		require.Equal(t, "spell a slice with ':': x[lo:hi], x[lo:hi:step], x[?lo:?hi]", testErrorHint(err), src)
 	}
 
 	// a bare range literal has no receiver to default a missing bound against, unlike a bracketed slice — this is a
@@ -6146,7 +6195,7 @@ func TestUnpack(t *testing.T) {
 	expectError(t, `a, ?a := [1]`, nil, "'a' used more than once in destructuring assignment")
 	expectError(t, `...r, a := [1, 2]`, nil, "Compile Error: '...r' must be the last target: a rest takes all that is left")
 	expectError(t, `a, ...r, ..._ := [1, 2]`, nil, "'...r' must be the last target")
-	expectError(t, `a, ...?r := [1, 2]`, nil, "Compile Error: a rest target is never soft: '...r' binds what is left, possibly nothing; drop the '?'")
+	expectErrorHint(t, `a, ...?r := [1, 2]`, nil, "Compile Error: a rest target is never soft: '...r' binds what is left, possibly nothing", "drop the '?': write ...r")
 	expectError(t, `?a := [1]`, nil, "Compile Error: cannot assign to ?a: '?' marks a soft target of a destructuring list (a, ?b := v); a single target is never soft")
 	expectError(t, `a := 1; ?a = 2`, nil, "a single target is never soft")
 	expectError(t, `x := {a: 1}; a, x.a := [1, 2]`, nil, "destructuring target must be a plain identifier")
@@ -7273,7 +7322,7 @@ func TestBuiltinFunctionFormat(t *testing.T) {
 	expectError(t, `format("{x} and {0}", {})`, nil, "unsupported_format_spec: (format) cannot mix named and indexed placeholders at offset 8")
 
 	// --- template syntax errors ---
-	expectError(t, `format("a }", [])`, nil, "unsupported_format_spec: (format) unmatched '}' at offset 2 (use '}}' for a literal '}')")
+	expectErrorHint(t, `format("a }", [])`, nil, "unsupported_format_spec: (format) unmatched '}' at offset 2", "write '}}' for a literal '}'")
 	expectError(t, `format("{}", [])`, nil, "unsupported_format_spec: (format) empty placeholder '{}' at offset 0 (auto-numbering is not supported)")
 	expectError(t, `format("{x", {})`, nil, "unsupported_format_spec: (format) unterminated placeholder starting at offset 0")
 	expectError(t, `format("{1bad}", {})`, nil, `unsupported_format_spec: (format) invalid placeholder "1bad" at offset 0`)
@@ -7673,12 +7722,12 @@ func TestMemberFunctionAppendDeleteSplice(t *testing.T) {
 	for _, arg := range []string{`3`, `"ab"`, `u"ab"`, `bytes("ab")`, `range(1, 4)`, `1..4`, `undefined`, `func(x) { return x }`,
 		`dict({a: 1})`, `{a: 1}`, `'x'`, `b'x'`, `1.5`, `true`, `error("e")`} {
 		for _, m := range []string{"concat", "concat_in_place"} {
-			expectError(t, `[1].`+m+`(`+arg+`)`, nil, "invalid_argument_type: ("+m+") argument expects type array (a sequence to join), got ")
-			expectError(t, `[1].`+m+`(`+arg+`)`, nil, "concat joins sequences; to add one element, use push")
+			expectErrorHint(t, `[1].`+m+`(`+arg+`)`, nil, "invalid_argument_type: ("+m+") argument expects type array (a sequence to join), got ",
+				"concat joins sequences; to add one element, use push")
 		}
 		for _, m := range []string{"concat_first", "concat_first_in_place"} {
-			expectError(t, `[1].`+m+`(`+arg+`)`, nil, "invalid_argument_type: ("+m+") argument expects type array (a sequence to join), got ")
-			expectError(t, `[1].`+m+`(`+arg+`)`, nil, "concat joins sequences; to add one element, use push_first")
+			expectErrorHint(t, `[1].`+m+`(`+arg+`)`, nil, "invalid_argument_type: ("+m+") argument expects type array (a sequence to join), got ",
+				"concat joins sequences; to add one element, use push_first")
 		}
 		// a non-array after an array still raises: all or nothing, the receiver untouched
 		expectError(t, `[1].concat([2], `+arg+`)`, nil, "invalid_argument_type")
@@ -7704,18 +7753,20 @@ func TestMemberFunctionAppendDeleteSplice(t *testing.T) {
 	for _, recv := range []string{`"ab"`, `u"ab"`, `bytes("ab")`} {
 		for _, m := range []string{"concat", "concat_first"} {
 			push := map[string]string{"concat": "push", "concat_first": "push_first"}[m]
-			expectError(t, recv+`.`+m+`(98)`, nil, "invalid_argument_type: ("+m+") argument expects type text or a symbol (a string, runes, bytes, a rune, or a byte), got int — an int is a number, not text: a symbol is a rune ('b'), or "+push+"(98)")
+			expectErrorHint(t, recv+`.`+m+`(98)`, nil, "invalid_argument_type: ("+m+") argument expects type text or a symbol (a string, runes, bytes, a rune, or a byte), got int",
+				"an int is a number, not text: write a symbol as a rune ('b'), or use "+push+"(98)")
 			expectError(t, recv+`.`+m+`(300)`, nil, "invalid_argument_type")
 			expectError(t, recv+`.`+m+`(-1)`, nil, "invalid_argument_type")
 			expectError(t, recv+`.`+m+`("c", 98)`, nil, "invalid_argument_type")
-			expectError(t, recv+`.`+m+`(["c"])`, nil, "invalid_argument_type: ("+m+") argument expects type text or a symbol (a string, runes, bytes, a rune, or a byte), got array — to pass several, spread it: s."+m+"(xs...)")
+			expectErrorHint(t, recv+`.`+m+`(["c"])`, nil, "invalid_argument_type: ("+m+") argument expects type text or a symbol (a string, runes, bytes, a rune, or a byte), got array",
+				"to pass several, spread it: s."+m+"(xs...)")
 			expectError(t, recv+`.`+m+`(undefined)`, nil, "invalid_argument_type")
 			expectError(t, recv+`.`+m+`(range(0, 2))`, nil, "invalid_argument_type")
 			expectError(t, recv+`.`+m+`(true)`, nil, "invalid_argument_type")
 			expectError(t, recv+`.`+m+`(func(x) { return x })`, nil, "invalid_argument_type")
 			expectError(t, recv+` + 98`, nil, "invalid_binary_operator")
 			expectError(t, recv+` + ["c"]`, nil, "invalid_binary_operator")
-			expectError(t, `out = `+recv+` + undefined`, nil, "undefined has no value")
+			expectErrorHint(t, `out = `+recv+` + undefined`, nil, "invalid_binary_operator", "undefined has no value: test for it with == / !=, or supply a default")
 			expectRun(t, `out = `+recv+`.`+m+`(["c", 'd']...) == `+recv+`.`+m+`("c", 'd')`, nil, true) // spread at the call
 		}
 		// push is the element form that takes the int
@@ -7724,7 +7775,7 @@ func TestMemberFunctionAppendDeleteSplice(t *testing.T) {
 	for _, recv := range []string{`u"ab"`, `bytes("ab")`} {
 		for _, m := range []string{"concat_in_place", "concat_first_in_place"} {
 			expectError(t, recv+`.copy().`+m+`(98)`, nil, "invalid_argument_type: ("+m+") argument expects type text or a symbol")
-			expectError(t, recv+`.copy().`+m+`(["c"])`, nil, "to pass several, spread it: s."+m+"(xs...)")
+			expectErrorHint(t, recv+`.copy().`+m+`(["c"])`, nil, "got array", "to pass several, spread it: s."+m+"(xs...)")
 		}
 	}
 
@@ -7817,7 +7868,7 @@ func TestMemberFunctionPushPrepend(t *testing.T) {
 	expectRun(t, `out = [1].concat_first([[2]])`, nil, ARR{ARR{2}, 1})
 	expectRun(t, `out = [1].concat_first()`, nil, ARR{1})               // 0 items: legal no-op
 	expectRun(t, `a := [1]; a.concat_first([2]); out = a`, nil, ARR{1}) // pure: receiver untouched
-	expectError(t, `[1].concat_first(2)`, nil, "use push_first")
+	expectErrorHint(t, `[1].concat_first(2)`, nil, "got int", "concat joins sequences; to add one element, use push_first")
 	expectError(t, `[9].concat_first(range(1, 3))`, nil, "invalid_argument_type")
 
 	// concat_first: the text triple + string (unsuffixed only on string)
@@ -7926,8 +7977,8 @@ func TestMemberFunctionTextStructural(t *testing.T) {
 	expectRun(t, `out = [1, 2].trim([1])`, nil, ARR{1, 2})  // [1] is one element, absent
 	expectRun(t, `out = [[], 1, []].trim([])`, nil, ARR{1}) // an array is one element of the set
 	expectRun(t, `out = [[1], 0, 1, [1]].trim([1], 0)`, nil, ARR{1})
-	expectError(t, `[1, 2].trim(x => true)`, nil, "invalid_argument_type: (trim) argument expects type a value to match (a function is a test: use trim_if)")
-	expectError(t, `"ab".trim(x => true)`, nil, "invalid_argument_type: (trim) argument expects type a value to match (a function is a test: use trim_if)")
+	expectErrorHint(t, `[1, 2].trim(x => true)`, nil, "invalid_argument_type: (trim) argument expects type a value to match", "a function is a test: use trim_if")
+	expectErrorHint(t, `"ab".trim(x => true)`, nil, "invalid_argument_type: (trim) argument expects type a value to match", "a function is a test: use trim_if")
 	expectRun(t, `a := bytes("  ab"); out = a.trim_in_place()`, nil, []byte("ab")) // twin returns the receiver
 	expectRun(t, `a := [9, 1]; b := a; a.trim_start_in_place(9); out = b`, nil, ARR{1})
 	expectError(t, `freeze_shallow([9, 1]).trim_in_place(9)`, nil, "not_mutable")
@@ -7951,12 +8002,21 @@ func TestMemberFunctionTextStructural(t *testing.T) {
 		for _, arg := range []string{"1", "range(1, 3)", `"a"`, "undefined", "[1], 1"} {
 			expectError(t, `a := [1, 2]; a.`+m+`(`+arg+`)`, nil, "invalid_argument_type: ("+m+") argument expects type array (a run of elements), got ")
 		}
-		expectError(t, `a := [1, 2]; a.`+m+`(1)`, nil, "got int — to match one element, wrap it: [x]")
-		expectError(t, `a := [1, 2]; a.`+m+`(x => true)`, nil, "invalid_argument_type: ("+m+") argument expects type an array, a run of elements (no predicate reading")
+		expectErrorHint(t, `a := [1, 2]; a.`+m+`(1)`, nil, "got int", "to match one element, wrap it: [x]")
+		want := "to test the first element, write f(xs.first())"
+		if strings.Contains(m, "suffix") {
+			want = "to test the last element, write f(xs.last())"
+		}
+		expectErrorHint(t, `a := [1, 2]; a.`+m+`(x => true)`, nil, "invalid_argument_type: ("+m+") argument expects type an array, a run of elements (no predicate reading)", want)
 	}
+	// the hints' spellings run
+	expectRun(t, `f := x => x == 2; xs := [1, 2]; out = [f(xs.first()), f(xs.last())]`, nil, ARR{false, true})
 	expectRun(t, `out = "abc".has_prefix("")`, nil, true) // the empty run is anchored everywhere
 	expectError(t, `"abc".has_prefix()`, nil, "wrong_num_arguments")
-	expectError(t, `"abc".has_prefix(x => true)`, nil, "invalid_argument_type: (has_prefix) argument expects type an element or a run (no predicate reading — \"the first element satisfies f\" is index_if(f) == 0)") // index_if(f) == 0 is the spelling
+	expectErrorHint(t, `"abc".has_prefix(x => true)`, nil, "invalid_argument_type: (has_prefix) argument expects type an element or a run (no predicate reading)", "to test the first element, write f(xs.first())")
+	expectErrorHint(t, `bytes("abc").has_suffix(x => true)`, nil, "invalid_argument_type: (has_suffix) argument expects type an element or a run (no predicate reading)", "to test the last element, write f(xs.last())")
+	expectErrorHint(t, `runes("abc").remove_suffix_in_place(x => true)`, nil, "invalid_argument_type: (remove_suffix_in_place) argument expects type an element or a run (no predicate reading)", "to test the last element, write f(xs.last())")
+	expectRun(t, `f := c => c == 'c'; xs := "abc"; out = [f(xs.first()), f(xs.last())]`, nil, ARR{false, true}) // the hints' spellings run
 
 	// remove_prefix / remove_suffix: one exact anchored run, ONCE; absent → unchanged; longest in a set wins
 	expectRun(t, `out = "xxab".remove_prefix("xx")`, nil, "ab")
@@ -7987,13 +8047,13 @@ func TestMemberFunctionTextStructural(t *testing.T) {
 	expectRun(t, `out = [1, 2, 1].replace(1, [8, 9])`, nil, ARR{ARR{8, 9}, 2, ARR{8, 9}}) // new is one element
 	expectRun(t, `out = [[1, 2], 3].replace([1, 2], 0)`, nil, ARR{0, 3})                  // old is one element
 	expectRun(t, `out = [1, 2, 3].replace(range(2, 4), 0)`, nil, ARR{1, 2, 3})            // a range is one element: no match
-	expectRun(t, `f := x => x; out = [1, 2].replace(1, f)[0] == f`, nil, true)            // new may be a function
+	expectRun(t, `f := x => x; out = [1, 2].replace(1, f)[0].is_same(f)`, nil, true)      // new may be a function
 	expectRun(t, `a := [1, 0]; b := a; a.replace_in_place(0, 9); out = b`, nil, ARR{1, 9})
 	expectRun(t, `a := [1, 0]; a.replace_in_place(0, [9]); out = a`, nil, ARR{1, ARR{9}})
-	expectError(t, `[1, 2].replace(x => true, 0)`, nil, "invalid_argument_type: (replace) argument expects type a value to match (a function is a test: use replace_if), got")
-	expectError(t, `a := [1]; a.replace_in_place(x => true, 0)`, nil, "invalid_argument_type: (replace_in_place) argument expects type a value to match (a function is a test: use replace_if_in_place)")
+	expectErrorHint(t, `[1, 2].replace(x => true, 0)`, nil, "invalid_argument_type: (replace) argument expects type a value to match, got", "a function is a test: use replace_if")
+	expectErrorHint(t, `a := [1]; a.replace_in_place(x => true, 0)`, nil, "invalid_argument_type: (replace_in_place) argument expects type a value to match", "a function is a test: use replace_if_in_place")
 	expectError(t, `"ab".replace("a")`, nil, "wrong_num_arguments") // never variadic: position 2 is the replacement
-	expectError(t, `"ab".replace(x => true, "y")`, nil, "invalid_argument_type: (replace) argument expects type a value to match (a function is a test: use replace_if)")
+	expectErrorHint(t, `"ab".replace(x => true, "y")`, nil, "invalid_argument_type: (replace) argument expects type a value to match", "a function is a test: use replace_if")
 	expectError(t, `"ab".replace("a", x => true)`, nil, "invalid_argument_type: (replace) argument expects type text content") // new is text
 	expectError(t, `freeze_shallow([1]).replace_in_place(1, 2)`, nil, "not_mutable")
 
@@ -10867,7 +10927,7 @@ func TestRepeatOperator(t *testing.T) {
 	expectError(t, `out = dict({a: 1}) * 3`, nil, "invalid_binary_operator: dict * int")
 
 	// the universal contracts still come first
-	expectError(t, `out = [1, 2] * undefined`, nil, "invalid_binary_operator: array * undefined: undefined has no value")
+	expectErrorHint(t, `out = [1, 2] * undefined`, nil, "invalid_binary_operator: array * undefined", "undefined has no value: test for it with == / !=, or supply a default")
 	expectError(t, `out = [1, 2] * error("x")`, nil, "invalid_binary_operator: array * error")
 
 	// `*=` is the usual sugar
@@ -10945,7 +11005,7 @@ func TestSplit(t *testing.T) {
 	// runs match leftmost-longest: the longer separator wins at the same position
 	expectRun(t, `out = "axxxb".split("xx", "xxx")`, nil, ARR{"a", "b"})
 	// a function is never a separator: the test form is split_if (TestSplitIf)
-	expectError(t, `out = "a1b2c".split(func(c) { return c == '1' })`, nil, "invalid_argument_type: (split) argument expects type a value to match (a function is a test: use split_if)")
+	expectErrorHint(t, `out = "a1b2c".split(func(c) { return c == '1' })`, nil, "invalid_argument_type: (split) argument expects type a value to match", "a function is a test: use split_if")
 
 	// runes.split
 	expectRun(t, `out = bytes(u"a,b,c".split(",")[1])`, nil, []byte{'b'})
@@ -10961,7 +11021,7 @@ func TestSplit(t *testing.T) {
 	// errors and edges
 	expectRun(t, `out = "a,b".split("")`, nil, ARR{"a,b"}) // an empty run matches nothing
 	expectError(t, `"a,b".split([])`, nil, "invalid_argument_type")
-	expectError(t, `"a,b".split(",", func(c) { return true })`, nil, "(a function is a test: use split_if)") // anywhere in the set
+	expectErrorHint(t, `"a,b".split(",", func(c) { return true })`, nil, "a value to match", "a function is a test: use split_if") // anywhere in the set
 	expectError(t, `bytes("a,b").split([])`, nil, "invalid_argument_type")
 }
 
@@ -11021,10 +11081,10 @@ func TestSplitOnce(t *testing.T) {
 	// the separator is required: no whitespace default (split() keeps its own)
 	for _, x := range []string{`"a b"`, `u"a b"`, `bytes("a b")`} {
 		expectError(t, `out = `+x+`.split_once()`, nil, "wrong_num_arguments: (split_once) expected (sep, ...more), got 0 arguments")
-		expectError(t, `out = `+x+`.split_once([" "])`, nil, "to pass several, spread it: s.split_once(xs...)")
-		expectError(t, `out = `+x+`.split_once(func(c) { return true })`, nil, "invalid_argument_type: (split_once) argument expects type a value to match (a function is a test: use split_once_if)")
-		expectError(t, `out = `+x+`.split_once(" ", func(c) { return true })`, nil, "(a function is a test: use split_once_if)")
-		expectError(t, `out = `+x+`[0:0].split_once(func(c) { return true })`, nil, "use split_once_if") // an empty receiver too
+		expectErrorHint(t, `out = `+x+`.split_once([" "])`, nil, "got array", "to pass several, spread it: s.split_once(xs...)")
+		expectErrorHint(t, `out = `+x+`.split_once(func(c) { return true })`, nil, "invalid_argument_type: (split_once) argument expects type a value to match", "a function is a test: use split_once_if")
+		expectErrorHint(t, `out = `+x+`.split_once(" ", func(c) { return true })`, nil, "a value to match", "a function is a test: use split_once_if")
+		expectErrorHint(t, `out = `+x+`[0:0].split_once(func(c) { return true })`, nil, "a value to match", "a function is a test: use split_once_if") // an empty receiver too
 		// partition is not a member: split_once (head, separator, tail) or separate_if (two piles)
 		expectError(t, `out = `+x+`.partition(" ")`, nil, "has no method partition")
 		expectError(t, `out = `+x+`.partition()`, nil, "invalid_method")
@@ -11099,7 +11159,7 @@ func TestSplitIf(t *testing.T) {
 			expectError(t, `out = `+x+`.`+m+`()`, nil, "wrong_num_arguments: ("+m+") expected (pred), got 0 arguments")
 			expectError(t, `out = `+x+`.`+m+`(c => true, c => true)`, nil, "wrong_num_arguments: ("+m+") expected (pred), got 2 arguments")
 		}
-		expectError(t, `out = `+x+`.split(c => true)`, nil, "(a function is a test: use split_if)")
+		expectErrorHint(t, `out = `+x+`.split(c => true)`, nil, "a value to match", "a function is a test: use split_if")
 	}
 	// a raising test stops the call
 	expectError(t, `out = "ab".split_if(c => c.int() / 0)`, nil, "division_by_zero")
@@ -11919,7 +11979,7 @@ func TestRecover_CatchesCoreErrors(t *testing.T) {
 	// argument validation (the step-16 probe pair: chunk(0) was catchable, repeat(-1) was not)
 	expectRun(t, catch(`[1, 2, 3].repeat(-1)`), nil, "caught: (repeat) repeat count must be non-negative, got -1")
 	expectRun(t, catch(`"a,b".trim("ab")`), nil,
-		"caught: (trim) argument expects type one symbol (a rune, a byte, or an int code point), got string — one argument is one symbol: write 'x'")
+		"caught: (trim) argument expects type one symbol (a rune, a byte, or an int code point), got string")
 	expectRun(t, catch(`bytes("ab").push('é')`), nil, "caught: (push) the value does not fit a single element of the receiver")
 	expectRun(t, catch(`decimal("1.5").rescale(99)`), nil, "caught: (rescale) scale must be between 0 and 19")
 	// conversion failure
@@ -11986,7 +12046,8 @@ func TestRecover_WrappedSentinel_KeepsDetail(t *testing.T) {
 			x := format("{0:,x}", [255])
 		}
 		out = f()
-	`, nil, ARR{"unsupported_format_spec", "',' grouping is only supported with decimal verb 'd'; use '_' for base-2/8/16"})
+	`, nil, ARR{"unsupported_format_spec", "',' grouping is only supported with decimal verb 'd'"})
+	expectErrorHint(t, `format("{0:,x}", [255])`, nil, "',' grouping is only supported with decimal verb 'd'", "use '_' grouping for base-2/8/16")
 }
 
 func TestRuntimeError_HostTextHasMessage(t *testing.T) {
@@ -14594,23 +14655,24 @@ func TestMatchTestForms(t *testing.T) {
 	}
 	for x, ms := range valueForms {
 		for _, m := range ms {
-			want := "invalid_argument_type: (" + m + ") argument expects type a value to match (a function is a test: use " + testForm(m) + "), got <compiled-function:"
-			expectError(t, `f := v => true; out = `+x+`.`+m+`(f)`, nil, want)
+			want := "invalid_argument_type: (" + m + ") argument expects type a value to match, got <compiled-function:"
+			hint := "a function is a test: use " + testForm(m)
+			expectErrorHint(t, `f := v => true; out = `+x+`.`+m+`(f)`, nil, want, hint)
 			if m != "index" && m != "index_last" {
 				// anywhere in a set
-				expectError(t, `f := v => true; out = `+x+`.`+m+`("a", f)`, nil, want)
+				expectErrorHint(t, `f := v => true; out = `+x+`.`+m+`("a", f)`, nil, want, hint)
 			}
 		}
 	}
-	expectError(t, `out = [].index(min)`, nil, "(a function is a test: use index_if), got <builtin-function:min/1+>")
-	expectError(t, `out = "".count("ab".contains)`, nil, "(a function is a test: use count_if), got <bound-member:string.contains/1+>")
+	expectErrorHint(t, `out = [].index(min)`, nil, "a value to match, got <builtin-function:min/1+>", "a function is a test: use index_if")
+	expectErrorHint(t, `out = "".count("ab".contains)`, nil, "a value to match, got <bound-member:string.contains/1+>", "a function is a test: use count_if")
 	// a dict has no value form of index: its locator is index_if
 	expectError(t, `out = dict({a: 1}).index("a")`, nil, "invalid_method")
 
 	// the in operator names the test forms
-	expectError(t, `f := v => true; out = f in [1]`, nil, "invalid_value: (in) an operator operand is always a value — a test is contains_if(f) / any(f)")
-	expectError(t, `f := v => true; out = f in "a"`, nil, "a test is contains_if(f) / any(f)")
-	expectError(t, `f := v => true; out = f in dict({a: 1})`, nil, "a test is contains_if(f) / any(f)")
+	expectErrorHint(t, `f := v => true; out = f in [1]`, nil, "invalid_value: (in) an operator operand is always a value", "to test the elements, use contains_if(f) or any(f)")
+	expectErrorHint(t, `f := v => true; out = f in "a"`, nil, "invalid_value: (in) an operator operand is always a value", "to test the elements, use contains_if(f) or any(f)")
+	expectErrorHint(t, `f := v => true; out = f in dict({a: 1})`, nil, "invalid_value: (in) an operator operand is always a value", "to test the elements, use contains_if(f) or any(f)")
 
 	// a non-function to a test form raises as map(3) does; the count is the template's
 	testForms := map[string][]string{
@@ -14876,7 +14938,7 @@ func TestOrderFamily(t *testing.T) {
 	expectRun(t, `out = [2, 1.5, 3d].max_by(x => x)`, nil, dec128.FromInt64(3))
 	// one element: fn is still called, exactly once; a function as the default is answered as-is, never called
 	expectRun(t, `n := 0; a := [7].min_by(x => { n++; return x }); b := [7].max_by(x => { n++; return x }); out = [a, b, n]`, nil, ARR{7, 7, 2})
-	expectRun(t, `out = [[].min_by(x => x, len) == len, format([].max_by(x => x, len))]`, nil, ARR{true, "<builtin-function:len/1>"})
+	expectRun(t, `out = [[].min_by(x => x, len).is_same(len), format([].max_by(x => x, len))]`, nil, ARR{true, "<builtin-function:len/1>"})
 	// fn is called as the comparison goes: an error stops the call before the later elements are visited
 	expectRun(t, try+`o := []; r := try(() => [1, 2, 3].min_by(x => { o.push_in_place(x); return x == 2 ? int("stop") : x })); out = [r, o]`, nil, ARR{"conversion", ARR{1, 2}})
 	for _, m := range []string{"min_by", "max_by"} {
@@ -14973,8 +15035,7 @@ func TestOrderFamily(t *testing.T) {
 	const noValue = "invalid_binary_operator: "
 	for _, xs := range []string{`[2, undefined, 1]`, `[undefined, 2, 1]`, `[2, 1, undefined]`} {
 		for _, m := range []string{"sort()", "rsort()", "min()", "max()", "sort_by(x => x)", "rsort_by(x => x)", "min_by(x => x)", "max_by(x => x)"} {
-			expectError(t, `out = `+xs+`.`+m, nil, noValue)
-			expectError(t, `out = `+xs+`.`+m, nil, "undefined has no value")
+			expectErrorHint(t, `out = `+xs+`.`+m, nil, noValue, "undefined has no value: test for it with == / !=, or supply a default")
 		}
 		for _, m := range []string{"sort_in_place()", "rsort_in_place()", "sort_by_in_place(x => x)", "rsort_by_in_place(x => x)"} {
 			expectRun(t, `try := func(f) result { defer func(){ result = recover().kind() }(); f() }; x := `+xs+`; k := try(func() { x.`+m+` }); out = [k, x == `+xs+`]`, nil, ARR{"invalid_binary_operator", true})
@@ -14982,8 +15043,8 @@ func TestOrderFamily(t *testing.T) {
 	}
 	f := `f := x => x == 0 ? undefined : x; `
 	for _, m := range []string{"sort_by(f)", "rsort_by(f)", "min_by(f)", "max_by(f)", "sort_by(x => 1, f)"} {
-		expectError(t, f+`out = [2, 0, 1].`+m, nil, "undefined has no value")
-		expectError(t, f+`out = [0, 2, 1].`+m, nil, "undefined has no value")
+		expectErrorHint(t, f+`out = [2, 0, 1].`+m, nil, noValue, "undefined has no value: test for it with == / !=, or supply a default")
+		expectErrorHint(t, f+`out = [0, 2, 1].`+m, nil, noValue, "undefined has no value: test for it with == / !=, or supply a default")
 	}
 	// nothing is compared in a one-element array: its element is the answer, whatever it is
 	expectRun(t, `out = [[undefined].sort(), [undefined].min(), [undefined].max_by(x => x)]`, nil, ARR{ARR{core.Undefined}, core.Undefined, core.Undefined})
@@ -15199,9 +15260,9 @@ func TestTrimIfFamily(t *testing.T) {
 			valueForms["trim_end_in_place"] = "trim_end_if_in_place"
 		}
 		for m, test := range valueForms {
-			want := "invalid_argument_type: (" + m + ") argument expects type a value to match (a function is a test: use " + test + "), got <compiled-function:"
-			expectError(t, `f := e => true; out = `+x+`.`+m+`(f)`, nil, want)
-			expectError(t, `f := e => true; out = `+x+`.`+m+`('a', f)`, nil, want)
+			want := "invalid_argument_type: (" + m + ") argument expects type a value to match, got <compiled-function:"
+			expectErrorHint(t, `f := e => true; out = `+x+`.`+m+`(f)`, nil, want, "a function is a test: use "+test)
+			expectErrorHint(t, `f := e => true; out = `+x+`.`+m+`('a', f)`, nil, want, "a function is a test: use "+test)
 		}
 	}
 	// no _in_place twin for take_while / drop_while (trim_start_if_in_place is the mutating drop), none on string
@@ -15221,7 +15282,7 @@ func TestTrimIfFamily(t *testing.T) {
 func TestReplaceIf(t *testing.T) {
 	expectRun(t, `out = [1, 2, 3, 4].replace_if(x => x % 2 == 0, 0)`, nil, ARR{1, 0, 3, 0})
 	expectRun(t, `out = [1, 2, 3].replace_if((i, x) => i > 0, [9])`, nil, ARR{1, ARR{9}, ARR{9}}) // new is one element
-	expectRun(t, `f := x => x; out = [1, 2].replace_if(x => x == 2, f)[1] == f`, nil, true)       // a function as new
+	expectRun(t, `f := x => x; out = [1, 2].replace_if(x => x == 2, f)[1].is_same(f)`, nil, true) // a function as new
 	expectRun(t, `out = [].replace_if(x => true, 0)`, nil, ARR{})
 	expectRun(t, `out = [1, 2].replace_if(x => false, 0)`, nil, ARR{1, 2})
 	expectRun(t, `out = [1, 2].replace_if(x => true, undefined)`, nil, ARR{core.Undefined, core.Undefined})
@@ -15277,7 +15338,7 @@ func TestReplaceIf(t *testing.T) {
 			expectError(t, `out = `+x+`.`+m+`(e => true, 'a', 'b')`, nil, "wrong_num_arguments: ("+m+") expected (pred, new), got 3 arguments")
 			if x[0] != '[' {
 				// new on text is text content: an array is one value too many, a function no text
-				expectError(t, `out = `+x+`.`+m+`(e => true, ['a'])`, nil, "got array — a member never unpacks an array: pass one value")
+				expectErrorHint(t, `out = `+x+`.`+m+`(e => true, ['a'])`, nil, "got array", "a member never unpacks an array: pass one value")
 				expectError(t, `out = `+x+`.`+m+`(e => true, e => e)`, nil, "invalid_argument_type: ("+m+") argument expects type text content")
 				expectError(t, `out = `+x+`.`+m+`(e => true, 1.5)`, nil, "invalid_argument_type")
 			}
@@ -15288,7 +15349,7 @@ func TestReplaceIf(t *testing.T) {
 			vs["replace_in_place"] = "replace_if_in_place"
 		}
 		for m, test := range vs {
-			expectError(t, `f := e => true; out = `+x+`.`+m+`(f, 'a')`, nil, "invalid_argument_type: ("+m+") argument expects type a value to match (a function is a test: use "+test+"), got <compiled-function:")
+			expectErrorHint(t, `f := e => true; out = `+x+`.`+m+`(f, 'a')`, nil, "invalid_argument_type: ("+m+") argument expects type a value to match, got <compiled-function:", "a function is a test: use "+test)
 		}
 	}
 	expectError(t, `range(0, 2).replace_if(e => true, 0)`, nil, "invalid_method")
@@ -15346,8 +15407,8 @@ func TestSeparate(t *testing.T) {
 	// the raising cells — on an empty receiver too
 	for _, x := range []string{`[1]`, `[]`, `"a"`, `""`, `u"a"`, `u""`, `bytes("a")`, `bytes("")`} {
 		expectError(t, `out = `+x+`.separate()`, nil, "wrong_num_arguments: (separate) expected (x, ...more), got 0 arguments")
-		expectError(t, `f := e => true; out = `+x+`.separate(f)`, nil, "invalid_argument_type: (separate) argument expects type a value to match (a function is a test: use separate_if), got <compiled-function:f/1>")
-		expectError(t, `f := e => true; out = `+x+`.separate('a', f)`, nil, "(a function is a test: use separate_if)")
+		expectErrorHint(t, `f := e => true; out = `+x+`.separate(f)`, nil, "invalid_argument_type: (separate) argument expects type a value to match, got <compiled-function:f/1>", "a function is a test: use separate_if")
+		expectErrorHint(t, `f := e => true; out = `+x+`.separate('a', f)`, nil, "a value to match", "a function is a test: use separate_if")
 		expectError(t, `out = `+x+`.separate_if(3)`, nil, "invalid_argument_type: (separate_if) argument first expects type function, got int")
 		expectError(t, `out = `+x+`.separate_if(func() { return true })`, nil, "f/1 or f/2")
 		expectError(t, `out = `+x+`.separate_if(func(a, b, c) { return true })`, nil, "f/1 or f/2")
@@ -15355,7 +15416,7 @@ func TestSeparate(t *testing.T) {
 		expectError(t, `out = `+x+`.separate_if(e => true, e => true)`, nil, "wrong_num_arguments")
 		if x[0] != '[' {
 			// on text an array is spread at the call, as for keep; a mixed set raises
-			expectError(t, `out = `+x+`.separate(['a'])`, nil, "got array — to pass several, spread it: s.separate(xs...)")
+			expectErrorHint(t, `out = `+x+`.separate(['a'])`, nil, "got array", "to pass several, spread it: s.separate(xs...)")
 			expectError(t, `out = `+x+`.separate('a', "bc")`, nil, "HOMOGENEOUS")
 		}
 	}
@@ -15501,14 +15562,14 @@ func TestInOperatorReadings(t *testing.T) {
 	expectError(t, `300 in bytes("ab")`, nil, "invalid_value")   // out of the octet range
 	expectRun(t, `out = byte(200) in "abc"`, nil, false)         // a high octet is its escape: absent here
 	expectRun(t, `out = byte(200) in "ab\xc8"`, nil, true)       // and present here, as bytes([200]) is
-	expectError(t, `[1, 2] in range(0, 9)`, nil, "invalid_argument_type: (in) argument expects type int (the element type), got array — to pass several, spread it: r.contains(xs...)")
+	expectErrorHint(t, `[1, 2] in range(0, 9)`, nil, "invalid_argument_type: (in) argument expects type int (the element type), got array", "to pass several, spread it: r.contains(xs...)")
 	expectError(t, `(1..2) in range(0, 9)`, nil, "not_implemented: (in) the piece reading on a range is deferred") // the docs' word
 	expectError(t, `range(0, 9).contains(1..2)`, nil, "not_implemented: (contains) the piece reading on a range is deferred")
 	expectError(t, `range(0, 9).index(1..2)`, nil, "not_implemented: (index) the piece reading on a range is deferred")
-	expectError(t, `["a"] in "abc"`, nil, "invalid_argument_type: (in) argument expects type text content (symbols, octets, or text), got array — to pass several, spread it: s.contains(xs...)")
-	expectError(t, `["a"] in u"abc"`, nil, "invalid_argument_type: (in) argument expects type text content (symbols, octets, or text), got array — to pass several, spread it: s.contains(xs...)")
-	expectError(t, `[97] in bytes("abc")`, nil, "invalid_argument_type: (in) argument expects type text content (octets, symbols, or text), got array — to pass several, spread it: s.contains(xs...)")
-	expectError(t, `["a"] in dict({a: 1})`, nil, "invalid_argument_type: (in) argument expects type a key (string), got array — to pass several, spread it: d.contains(xs...)")
+	expectErrorHint(t, `["a"] in "abc"`, nil, "invalid_argument_type: (in) argument expects type text content (symbols, octets, or text), got array", "to pass several, spread it: s.contains(xs...)")
+	expectErrorHint(t, `["a"] in u"abc"`, nil, "invalid_argument_type: (in) argument expects type text content (symbols, octets, or text), got array", "to pass several, spread it: s.contains(xs...)")
+	expectErrorHint(t, `[97] in bytes("abc")`, nil, "invalid_argument_type: (in) argument expects type text content (octets, symbols, or text), got array", "to pass several, spread it: s.contains(xs...)")
+	expectErrorHint(t, `["a"] in dict({a: 1})`, nil, "invalid_argument_type: (in) argument expects type a key (string), got array", "to pass several, spread it: d.contains(xs...)")
 	expectError(t, `dict({}) in dict({a: 1})`, nil, "not_implemented")   // the submap reading is deferred
 	expectRun(t, `d := dict(); d[1.5] = "x"; out = 1.5 in d`, nil, true) // a float converts to its key
 	expectError(t, `1 in 5`, nil, "invalid_binary_operator")             // no membership on a scalar
@@ -15516,12 +15577,12 @@ func TestInOperatorReadings(t *testing.T) {
 	expectError(t, `"x" in time(0)`, nil, "invalid_binary_operator")
 
 	// a callable operand raises: an operator operand is always a value
-	expectError(t, `func(x){ return true } in [1, 2]`, nil, "an operator operand is always a value — a test is contains_if(f) / any(f)")
-	expectError(t, `func(x){ return true } in "ab"`, nil, "an operator operand is always a value — a test is contains_if(f) / any(f)")
-	expectError(t, `func(x){ return true } in u"ab"`, nil, "an operator operand is always a value — a test is contains_if(f) / any(f)")
-	expectError(t, `func(x){ return true } in bytes("ab")`, nil, "an operator operand is always a value — a test is contains_if(f) / any(f)")
-	expectError(t, `func(x){ return true } in range(0, 2)`, nil, "an operator operand is always a value — a test is contains_if(f) / any(f)")
-	expectError(t, `func(x){ return true } in dict({a: 1})`, nil, "an operator operand is always a value — a test is contains_if(f) / any(f)")
+	expectErrorHint(t, `func(x){ return true } in [1, 2]`, nil, "an operator operand is always a value", "to test the elements, use contains_if(f) or any(f)")
+	expectErrorHint(t, `func(x){ return true } in "ab"`, nil, "an operator operand is always a value", "to test the elements, use contains_if(f) or any(f)")
+	expectErrorHint(t, `func(x){ return true } in u"ab"`, nil, "an operator operand is always a value", "to test the elements, use contains_if(f) or any(f)")
+	expectErrorHint(t, `func(x){ return true } in bytes("ab")`, nil, "an operator operand is always a value", "to test the elements, use contains_if(f) or any(f)")
+	expectErrorHint(t, `func(x){ return true } in range(0, 2)`, nil, "an operator operand is always a value", "to test the elements, use contains_if(f) or any(f)")
+	expectErrorHint(t, `func(x){ return true } in dict({a: 1})`, nil, "an operator operand is always a value", "to test the elements, use contains_if(f) or any(f)")
 
 	// operator ≡ member on the shared readings
 	expectRun(t, `out = ([2, 3] in [1, 2, 3]) == [1, 2, 3].contains([2, 3])`, nil, true)
@@ -15589,10 +15650,10 @@ func TestArgumentRoles(t *testing.T) {
 	}
 	// a function is never a value to match — on an empty receiver too — while a function can be an element that is
 	// added (replace's new)
-	expectError(t, `[].replace(func(x) { return x }, 0)`, nil, "invalid_argument_type: (replace) argument expects type a value to match (a function is a test: use replace_if)")
+	expectErrorHint(t, `[].replace(func(x) { return x }, 0)`, nil, "invalid_argument_type: (replace) argument expects type a value to match", "a function is a test: use replace_if")
 	expectError(t, `a := []; a.replace_in_place(func(x) { return x }, 0)`, nil, "invalid_argument_type: (replace_in_place)")
-	expectRun(t, `f := func(x) { return x }; a := [1, 2, 1]; a.replace_in_place(1, f); out = [a.map(type_name), a[0] == f]`, nil, ARR{ARR{"function", "int", "function"}, true})
-	expectRun(t, `f := func(x) { return x }; out = [1, 2].replace(2, f)[1] == f`, nil, true)
+	expectRun(t, `f := func(x) { return x }; a := [1, 2, 1]; a.replace_in_place(1, f); out = [a.map(type_name), a[0].is_same(f)]`, nil, ARR{ARR{"function", "int", "function"}, true})
+	expectRun(t, `f := func(x) { return x }; out = [1, 2].replace(2, f)[1].is_same(f)`, nil, true)
 	// element equality is deep, through records, dicts, undefined and nested functions, in every match member
 	for _, c := range []struct {
 		src  string
@@ -15605,7 +15666,8 @@ func TestArgumentRoles(t *testing.T) {
 		{`out = [[undefined]].contains([undefined])`, true},
 		{`out = [[undefined], [1]].keep([undefined])`, ARR{ARR{core.Undefined}}},
 		{`f := func(x) { return x }; out = [[f]].contains([f])`, true},
-		{`f := func(x) { return x }; g := func(x) { return x }; out = [[f]].contains([g])`, false},
+		{`f := func(x) { return x }; g := func(x) { return x }; out = [[f]].contains([g])`, true}, // the slot rule: functions match uncompared
+		{`f := func(x) { return x }; out = [[f]].contains([1])`, false},
 		{`f := func(x) { return x }; out = [[f], [1]].index([f])`, 0},
 		{`f := func(x) { return x }; out = [[1], [f]].index_last([f])`, 1},
 		{`f := func(x) { return x }; out = [[f], [1], [f]].count([f])`, 2},
@@ -15626,11 +15688,15 @@ func TestArgumentRoles(t *testing.T) {
 	}
 
 	// a function is never a value to match on an array, wherever an element verb matches
-	for _, m := range []string{"contains", "contains_only", "count", "keep", "remove", "index", "index_last", "keep_in_place", "remove_in_place"} {
-		expectError(t, `a := [1]; a.`+m+`(x => true)`, nil, "invalid_argument_type: ("+m+") argument expects type a value to match (a function is a test")
-	}
-	for _, m := range []string{"trim", "trim_start", "trim_end", "trim_in_place", "trim_start_in_place", "trim_end_in_place", "separate"} {
-		expectError(t, `a := [1]; a.`+m+`(x => true)`, nil, "invalid_argument_type: ("+m+") argument expects type a value to match (a function is a test")
+	for m, test := range map[string]string{
+		"contains": "contains_if or any", "contains_only": "contains_only_if or all", "count": "count_if", "keep": "keep_if",
+		"remove": "remove_if", "index": "index_if", "index_last": "index_last_if", "keep_in_place": "keep_if_in_place",
+		"remove_in_place": "remove_if_in_place", "trim": "trim_if", "trim_start": "trim_start_if", "trim_end": "trim_end_if",
+		"trim_in_place": "trim_if_in_place", "trim_start_in_place": "trim_start_if_in_place",
+		"trim_end_in_place": "trim_end_if_in_place", "separate": "separate_if",
+	} {
+		expectErrorHint(t, `a := [1]; a.`+m+`(x => true)`, nil, "invalid_argument_type: ("+m+") argument expects type a value to match, got <compiled-function:",
+			"a function is a test: use "+test)
 	}
 
 	// text, range, dict: an array argument raises, the message naming the member and the spread
@@ -15659,8 +15725,8 @@ func TestArgumentRoles(t *testing.T) {
 				if recv == `range(0, 3)` || recv == `dict({a: 1})` {
 					args = strings.ReplaceAll(args, `"b"`, `"a"`)
 				}
-				expectError(t, `x := `+recv+`; x.`+m+`(`+args+`)`, nil,
-					"invalid_argument_type: ("+m+") argument expects type "+k.kind+", got array — to pass several, spread it: "+k.call+"."+m+"(xs...)")
+				expectErrorHint(t, `x := `+recv+`; x.`+m+`(`+args+`)`, nil,
+					"invalid_argument_type: ("+m+") argument expects type "+k.kind+", got array", "to pass several, spread it: "+k.call+"."+m+"(xs...)")
 			}
 		}
 	}
@@ -15669,8 +15735,8 @@ func TestArgumentRoles(t *testing.T) {
 		`"abc"`: {"index", "index_last"}, `runes("abc")`: {"index", "index_last"}, `bytes("abc")`: {"index", "index_last"}, `range(0, 3)`: {"index", "index_last"},
 	} {
 		for _, m := range ms {
-			expectError(t, `x := `+recv+`; x.`+m+`([1])`, nil,
-				"invalid_argument_type: ("+m+") argument expects type "+kinds[recv].kind+", got array — a member never unpacks an array: pass one value")
+			expectErrorHint(t, `x := `+recv+`; x.`+m+`([1])`, nil,
+				"invalid_argument_type: ("+m+") argument expects type "+kinds[recv].kind+", got array", "a member never unpacks an array: pass one value")
 		}
 	}
 	for _, recv := range []string{`"abc"`, `runes("abc")`, `bytes("abc")`} {
@@ -15679,8 +15745,8 @@ func TestArgumentRoles(t *testing.T) {
 				continue
 			}
 			for _, args := range []string{`["a"], "x"`, `"a", ["x"]`} {
-				expectError(t, `x := `+recv+`; x.`+m+`(`+args+`)`, nil,
-					"invalid_argument_type: ("+m+") argument expects type "+kinds[recv].kind+", got array — a member never unpacks an array: pass one value")
+				expectErrorHint(t, `x := `+recv+`; x.`+m+`(`+args+`)`, nil,
+					"invalid_argument_type: ("+m+") argument expects type "+kinds[recv].kind+", got array", "a member never unpacks an array: pass one value")
 			}
 		}
 	}
@@ -15703,8 +15769,8 @@ func TestArgumentRoles(t *testing.T) {
 		}
 		for _, m := range ms {
 			for _, args := range []string{`['a']`, `[]`, `['a'], 'b'`, `'b', ['a']`} {
-				expectError(t, `x := `+x+`; x.`+m+`(`+args+`)`, nil,
-					"invalid_argument_type: ("+m+") argument expects type "+kind+", got array — to pass several, spread it: s."+m+"(xs...)")
+				expectErrorHint(t, `x := `+x+`; x.`+m+`(`+args+`)`, nil,
+					"invalid_argument_type: ("+m+") argument expects type "+kind+", got array", "to pass several, spread it: s."+m+"(xs...)")
 			}
 		}
 		ins := []string{"insert"}
@@ -15713,8 +15779,8 @@ func TestArgumentRoles(t *testing.T) {
 		}
 		for _, m := range ins {
 			for _, args := range []string{`0, ['a']`, `1, 'b', []`} {
-				expectError(t, `x := `+x+`; x.`+m+`(`+args+`)`, nil,
-					"invalid_argument_type: ("+m+") argument expects type "+kind+", got array — to pass several, spread it: s."+m+"(i, xs...)")
+				expectErrorHint(t, `x := `+x+`; x.`+m+`(`+args+`)`, nil,
+					"invalid_argument_type: ("+m+") argument expects type "+kind+", got array", "to pass several, spread it: s."+m+"(i, xs...)")
 			}
 		}
 		spl := []string{"splice"}
@@ -15723,8 +15789,8 @@ func TestArgumentRoles(t *testing.T) {
 		}
 		for _, m := range spl {
 			for _, args := range []string{`0, 1, ['a']`, `1, 0, 'b', []`} {
-				expectError(t, `x := `+x+`; x.`+m+`(`+args+`)`, nil,
-					"invalid_argument_type: ("+m+") argument expects type "+kinds[recv].kind+", got array — to pass several, spread it: s."+m+"(start, n, xs...)")
+				expectErrorHint(t, `x := `+x+`; x.`+m+`(`+args+`)`, nil,
+					"invalid_argument_type: ("+m+") argument expects type "+kinds[recv].kind+", got array", "to pass several, spread it: s."+m+"(start, n, xs...)")
 			}
 		}
 		pads := []string{"pad_start", "pad_end"}
@@ -15733,17 +15799,17 @@ func TestArgumentRoles(t *testing.T) {
 		}
 		for _, m := range pads {
 			for _, args := range []string{`5, ['a']`, `5, []`} {
-				expectError(t, `x := `+x+`; x.`+m+`(`+args+`)`, nil,
-					"invalid_argument_type: ("+m+") argument expects type "+kind+", got array — a member never unpacks an array: pass one value")
+				expectErrorHint(t, `x := `+x+`; x.`+m+`(`+args+`)`, nil,
+					"invalid_argument_type: ("+m+") argument expects type "+kind+", got array", "a member never unpacks an array: pass one value")
 			}
 		}
 	}
 	// the advice is true: the spread works for symbols, and the symbol set still refuses a multi-symbol text
 	expectRun(t, `out = "xyabyx".trim(['x', 'y']...)`, nil, "ab")
-	expectError(t, `"xyabyx".trim(["xy"]...)`, nil, "invalid_argument_type: (trim) argument expects type one symbol (a rune, a byte, or an int code point), got string — one argument is one symbol: write 'x'")
-	expectError(t, `"xyabyx".trim(["x", "y"]...)`, nil, "got string — one argument is one symbol: write 'x'") // a text of one symbol too
-	expectError(t, `u"xyabyx".trim_start("x")`, nil, "invalid_argument_type: (trim_start) argument expects type one symbol (a rune, a byte, or an int code point), got string — one argument is one symbol: write 'x'")
-	expectError(t, `bytes("xyabyx").trim_end_in_place(bytes("x"))`, nil, "invalid_argument_type: (trim_end_in_place) argument expects type one octet (a byte, an int in [0, 255], or a rune of one octet), got bytes — one argument is one octet: write b'x'")
+	expectErrorHint(t, `"xyabyx".trim(["xy"]...)`, nil, "invalid_argument_type: (trim) argument expects type one symbol (a rune, a byte, or an int code point), got string", "one argument is one symbol: write the symbol as 'x'")
+	expectErrorHint(t, `"xyabyx".trim(["x", "y"]...)`, nil, "got string", "one argument is one symbol: write the symbol as 'x'") // a text of one symbol too
+	expectErrorHint(t, `u"xyabyx".trim_start("x")`, nil, "invalid_argument_type: (trim_start) argument expects type one symbol (a rune, a byte, or an int code point), got string", "one argument is one symbol: write the symbol as 'x'")
+	expectErrorHint(t, `bytes("xyabyx").trim_end_in_place(bytes("x"))`, nil, "invalid_argument_type: (trim_end_in_place) argument expects type one octet (a byte, an int in [0, 255], or a rune of one octet), got bytes", "one argument is one octet: write the octet as b'x'")
 	expectRun(t, `out = "ab".push(['c', 'd']...)`, nil, "abcd")
 	expectRun(t, `out = "ad".insert(1, ['b', 'c']...)`, nil, "abcd")
 	expectRun(t, `out = "ad".splice(1, 0, ["b", "c"]...)`, nil, "abcd")
@@ -15780,7 +15846,7 @@ func TestMemberFunctionInsertSplice(t *testing.T) {
 	expectRun(t, `out = [1, 2].splice(1, 0, range(8, 10).array()...)`, nil, ARR{1, 8, 9, 2})
 	expectRun(t, `out = [1, 2].splice(1, 0, "ab")`, nil, ARR{1, "ab", 2})
 	expectRun(t, `out = [1, 2].splice(1, 0, [[8, 9]])`, nil, ARR{1, ARR{ARR{8, 9}}, 2})
-	expectRun(t, `f := x => x; out = [1].splice(0, 1, f)[0] == f`, nil, true) // an item may be a function
+	expectRun(t, `f := x => x; out = [1].splice(0, 1, f)[0].is_same(f)`, nil, true) // an item may be a function
 	expectRun(t, `a := [1, 2]; a.splice_in_place(1, 0, [8, 9]); out = a`, nil, ARR{1, ARR{8, 9}, 2})
 	expectRun(t, `a := [1, 2, 3, 4]; b := a; a.splice_in_place(1, 2, 7, [8]); out = b`, nil, ARR{1, 7, ARR{8}, 4})
 	expectRun(t, `a := [1, 2, 3]; xs := [7, 8]; a.splice_in_place(0, 1, xs...); out = [a, xs]`, nil, ARR{ARR{7, 8, 2, 3}, ARR{7, 8}})
@@ -15868,12 +15934,12 @@ func TestLocatorNeedleAcceptance(t *testing.T) {
 func TestDictSubParity(t *testing.T) {
 	for _, operand := range []string{`1`, `"a"`, `"z"`, `dict({})`, `{a: 1}`, `["a"]`, `'a'`, `true`, `func(x) { return x }`} {
 		expectError(t, `d := dict({a: 1}); out = d - `+operand, nil, "invalid_binary_operator: dict - ")
-		expectError(t, `d := dict({a: 1}); out = d - `+operand, nil, ": - is not defined on a collection — use remove")
-		expectError(t, `d := dict({a: 1}); d -= `+operand, nil, ": - is not defined on a collection — use remove")
+		expectErrorHint(t, `d := dict({a: 1}); out = d - `+operand, nil, "invalid_binary_operator: ", "- is not defined on a collection: use remove")
+		expectErrorHint(t, `d := dict({a: 1}); d -= `+operand, nil, "invalid_binary_operator: ", "- is not defined on a collection: use remove")
 	}
 	expectError(t, `out = freeze(dict({a: 1})) - "a"`, nil, "invalid_binary_operator: immutable-dict - string")
-	expectError(t, `d := dict({a: 1}); d -= undefined; out = d`, nil, "invalid_binary_operator: dict - undefined: undefined has no value")
-	expectError(t, `out = dict({a: 1}) - undefined`, nil, "invalid_binary_operator: dict - undefined: undefined has no value")
+	expectErrorHint(t, `d := dict({a: 1}); d -= undefined; out = d`, nil, "invalid_binary_operator: dict - undefined", "undefined has no value: test for it with == / !=, or supply a default")
+	expectErrorHint(t, `out = dict({a: 1}) - undefined`, nil, "invalid_binary_operator: dict - undefined", "undefined has no value: test for it with == / !=, or supply a default")
 	expectError(t, `dict({a: 1}) - error("x")`, nil, "invalid_binary_operator")
 	expectRun(t, `d := dict(); d[1] = "x"; out = d.remove(1).len()`, nil, 0)
 	expectRun(t, `d := dict({a: 1}); out = d.remove("a").len()`, nil, 0)
@@ -15889,11 +15955,11 @@ func TestCollectionOperatorsFolded(t *testing.T) {
 		opts := Opts().Optimize(oc)
 		for _, src := range []string{`"ab" - "a"`, `u"ab" - "a"`, `b"ab" - "a"`, `bytes("ab") - 'a'`, `[1, 2] - 1`, `[1, 2] - [1]`,
 			`dict({a: 1}) - "a"`, `runes("ab") - u"a"`} {
-			expectError(t, `out = `+src, opts, ": - is not defined on a collection — use remove")
-			expectError(t, `x := `+src[:strings.Index(src, " - ")]+`; x -= `+src[strings.Index(src, " - ")+3:], opts, ": - is not defined on a collection — use remove")
+			expectErrorHint(t, `out = `+src, opts, "invalid_binary_operator: ", "- is not defined on a collection: use remove")
+			expectErrorHint(t, `x := `+src[:strings.Index(src, " - ")]+`; x -= `+src[strings.Index(src, " - ")+3:], opts, "invalid_binary_operator: ", "- is not defined on a collection: use remove")
 		}
 		for _, src := range []string{`[1] + 2`, `[1] + "ab"`, `[1] + (0..2)`, `[1] + 'a'`} {
-			expectError(t, `out = `+src, opts, ": + joins two arrays — to add one element, use push")
+			expectErrorHint(t, `out = `+src, opts, "invalid_binary_operator: ", "+ joins two arrays; to add one element, use push")
 		}
 		expectError(t, `out = "ab" + [1]`, opts, "invalid_binary_operator: string + array")
 		expectError(t, `out = 1 + [1]`, opts, "invalid_binary_operator: int + array")
@@ -15904,7 +15970,7 @@ func TestCollectionOperatorsFolded(t *testing.T) {
 		expectRun(t, `out = "ab" + 'c' + b"d"`, opts, "abcd")
 		expectRun(t, `out = "ab".concat("c", 'd')`, opts, "abcd")
 		expectRun(t, `out = [1].concat([2], [3])`, opts, ARR{1, 2, 3})
-		expectError(t, `out = "ab" - undefined`, opts, "invalid_binary_operator: string - undefined: undefined has no value")
+		expectErrorHint(t, `out = "ab" - undefined`, opts, "invalid_binary_operator: string - undefined", "undefined has no value: test for it with == / !=, or supply a default")
 	}
 }
 
@@ -15912,18 +15978,17 @@ func TestCollectionOperatorsFolded(t *testing.T) {
 // index, a record field, a dict entry — and through ++ / --: a compound assignment is the operator, so it raises
 // exactly what the operator raises, and the target keeps its value.
 func TestCollectionCompoundAssign(t *testing.T) {
-	const sub = ": - is not defined on a collection — use remove"
+	const sub = "- is not defined on a collection: use remove"
 	for _, c := range []string{
 		`a := [[1, 2]]; a[0] -= [1]`, `a := ["ab"]; a[0] -= "a"`, `a := [dict({a: 1})]; a[0] -= "a"`,
 		`r := {xs: [1]}; r.xs -= [1]`, `r := {s: "ab"}; r.s -= "a"`, `r := {d: dict({a: 1})}; r.d -= "a"`,
 		`d := dict({k: [1]}); d["k"] -= [1]`, `d := dict({k: u"ab"}); d["k"] -= 'a'`, `d := dict({k: dict({a: 1})}); d["k"] -= "a"`,
 		`a := [1]; a--`, `a := [[1]]; a[0]--`, `r := {xs: [1]}; r.xs--`,
 	} {
-		expectError(t, c, nil, "invalid_binary_operator")
-		expectError(t, c, nil, sub)
+		expectErrorHint(t, c, nil, "invalid_binary_operator", sub)
 	}
 	for _, c := range []string{`a := [1]; a++`, `a := [[1]]; a[0]++`, `r := {xs: [1]}; r.xs++`, `a := [1]; a += 2`} {
-		expectError(t, c, nil, "invalid_binary_operator: array + int: + joins two arrays — to add one element, use push")
+		expectErrorHint(t, c, nil, "invalid_binary_operator: array + int", "+ joins two arrays; to add one element, use push")
 	}
 	// the target keeps its value after the raise
 	const try = `try := func(f) result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }
@@ -16194,6 +16259,8 @@ norm = func(v) {
 		`X.pad_start(8, 'z')`, `X.pad_end(8, 'z')`, `X.pad_start(2, 'z')`,
 		`X.dedup()`, `X.unique()`, `X.reverse()`, `X.sort()`, `X.rsort()`, `X.rsort(1)`, `X.rsort() == X.sort().reverse()`,
 		`X.first()`, `X.last()`, `X.min()`, `X.max()`, `X.len()`, `X.is_empty()`,
+		`X.first(len)`, `X.last(func(e) { return e })`, `X.min(X.len)`, `X.max(len)`, `X.slice(0, 0).first(len)`,
+		`X.slice(0, 0).last(func(e) { return e })`, `X.slice(0, 0).min(len)`, `X.slice(0, 0).max('q')`, `X.slice(0, 0).first(0)`,
 		`X.chunk(4)`, `X.chunk(0)`, `X.slice(1, 3)`, `X.slice(-2)`, `X[1:4]`, `X[::2]`, `X[1]`, `X[9]`,
 		`X.slice(1, 99)`, `X.slice(4, 2)`, `X.slice(-9)`, `X[1:99]`, `X[1:?99]`, `X[?-99:2]`, `X[4:2]`, `X[4:?2]`,
 		`X[::-1]`, `X[4:1:-1]`, `X[1:4:-1]`, `X[1:?4:-1]`, `X[?99::-2]`, `X[:?-99:-1]`, `X[3:3]`,
@@ -16547,7 +16614,8 @@ out := [math.hypot(3, 4), yf.string(), type_name(yf), [1, 2].len(), 'x', 1.5]
 func TestBoundMember(t *testing.T) {
 	expectRun(t, `f := "ab".upper; out = f()`, nil, "AB")
 	expectRun(t, `g := func(h) { return h() }; out = g([3, 1].sort)`, nil, ARR{1, 3})
-	expectRun(t, `out = [type_name("ab".upper), is_callable("ab".upper), is_true("ab".upper)]`, nil, ARR{"function", true, true})
+	expectRun(t, `out = [type_name("ab".upper), is_callable("ab".upper), "ab".upper != undefined]`, nil, ARR{"function", true, true})
+	expectError(t, `out = is_true("ab".upper)`, nil, "invalid_value") // a function has no truth value
 	expectRun(t, `out = [format("ab".upper), format("ab".split), format([1].push), "ab".upper.format()]`, nil,
 		ARR{"<bound-member:string.upper/0>", "<bound-member:string.split/0+>", "<bound-member:array.push/0+>", "<bound-member:string.upper/0>"})
 	expectRun(t, `f := "ab".upper; out = f"{f}"`, nil, "<bound-member:string.upper/0>")
@@ -16555,8 +16623,9 @@ func TestBoundMember(t *testing.T) {
 	expectError(t, `out = "ab".upper.string()`, nil, "has no method string")
 
 	// equality: the same member of equal receivers
-	expectRun(t, `a := [1]; out = [a.len == a.len, [1].len == [1].len, [1].len == [2].len, "a".upper == "a".lower]`, nil, ARR{true, true, false, false})
-	expectRun(t, `f := "a".upper; out = [f.copy() == f, f.freeze() == f]`, nil, ARR{true, true})
+	expectRun(t, `a := [1]; out = [a.len.is_same(a.len), [1].len.is_same([1].len), [1].len.is_same([2].len), "a".upper.is_same("a".lower)]`, nil, ARR{true, true, false, false})
+	expectRun(t, `f := "a".upper; out = [f.copy().is_same(f), f.freeze().is_same(f)]`, nil, ARR{true, true})
+	expectError(t, `a := [1]; out = a.len == a.len`, nil, "invalid_binary_operator: <bound-member:array.len/0> == <bound-member:array.len/0>")
 
 	// the receiver is captured by value: a heap body is shared, the header (Immutable included) is the bind-time one
 	expectRun(t, `a := [1]; f := a.len; a.push_in_place(2); out = f()`, nil, 2)
@@ -16576,6 +16645,259 @@ func TestBoundMember(t *testing.T) {
 	expectError(t, `out = [1]["len"]`, nil, "(index access) expected int, got string")
 	expectRun(t, `r := {len: 7}; out = r.len`, nil, 7)
 	expectError(t, `out = [1].nope`, nil, `invalid_selector: type array has no property "nope"`)
+}
+
+// TestFunctionEquality pins that `==` / `!=` ask whether two values hold the same data: a function has no equality. As a direct operand it
+// raises invalid_binary_operator — every kind, against every other operand, on either side — except beside
+// undefined (the presence test answers); a function literal written as an operand is a compile error; identity is
+// f.is_same(g). Inside a container a function is a slot: it matches any function, uncompared, and nothing else.
+// Every case runs at O0–O3: a fold must raise where the run raises.
+func TestFunctionEquality(t *testing.T) {
+	closure := core.NewBuiltinClosureValue("clamp", core.SignatureOf(1, false), func(core.VM, []core.Value) (core.Value, error) { return core.True, nil })
+	kinds := []struct{ name, decl, render, hint string }{
+		{"compiled", "f := func(x) { return x }", "<compiled-function:f/1>", core.FunctionEqualityHint},
+		{"builtin", "f := len", "<builtin-function:len/1>", core.FunctionEqualityHint},
+		{"module builtin", `f := import("math").cbrt`, "<builtin-function:math.cbrt/1>", core.FunctionEqualityHint},
+		{"closure", "f := clamp", "<builtin-closure:clamp/1>", core.FunctionEqualityHint},
+		{"bound member", `f := "ab".is_empty`, "<bound-member:string.is_empty/0>", "is_empty is a function: call it, x.is_empty()"},
+		{"bound member with parameters", `f := "ab".contains`, "<bound-member:string.contains/1+>", "contains is a function: call it, x.contains(…)"},
+	}
+	others := []struct{ src, typ string }{
+		{"1", "int"}, {"1.5", "float"}, {"true", "bool"}, {`"ab"`, "string"}, {`runes("ab")`, "runes"}, {`bytes("ab")`, "bytes"},
+		{"[1]", "array"}, {"[]", "array"}, {"{a: 1}", "record"}, {`dict({a: 1})`, "dict"}, {"range(0, 2)", "range"},
+		{`error("x")`, "error"}, {"'a'", "rune"}, {`import("math")`, "module"},
+		{"g", "<compiled-function:g/0>"}, {"len", "<builtin-function:len/1>"}, {`"x".upper`, "<bound-member:string.upper/0>"},
+	}
+	for _, oc := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O1(), compiler.O2(), compiler.O3()} {
+		opts := Opts().Optimize(oc).Symbol("clamp", closure).Skip2ndPass()
+		for _, k := range kinds {
+			pre := k.decl + "; g := func() { return 1 }; "
+			for _, op := range []string{"==", "!="} {
+				for _, o := range others {
+					expectErrorHint(t, pre+"out = f "+op+" "+o.src, opts, "invalid_binary_operator: "+k.render+" "+op+" "+o.typ, k.hint)
+					oh := k.hint
+					switch o.src { // both are functions: the left one's hint
+					case "g", "len":
+						oh = core.FunctionEqualityHint
+					case `"x".upper`:
+						oh = "upper is a function: call it, x.upper()"
+					}
+					expectErrorHint(t, pre+"out = "+o.src+" "+op+" f", opts, "invalid_binary_operator: "+o.typ+" "+op+" "+k.render, oh)
+				}
+				// the same function, the same value read twice
+				expectErrorHint(t, pre+"out = f "+op+" f", opts, "invalid_binary_operator: "+k.render+" "+op+" "+k.render, k.hint)
+			}
+			// the presence test answers, on either side
+			expectRun(t, pre+"out = [f == undefined, f != undefined, undefined == f, undefined != f]", opts, ARR{false, true, false, true})
+			// nothing else changes: x ?= y, is_function, is_callable, type_name
+			expectRun(t, pre+"h := undefined; h ?= f; out = [is_function(f), is_callable(f), type_name(f), h != undefined]", opts, ARR{true, true, "function", true})
+			// the slot rule: a container compares its data; a function slot matches any function slot, uncompared
+			expectRun(t, pre+"out = [[1, f] == [1, g], [f] == [1], [f] == [undefined], [[f]] == [[g]], [f] != [g], [f] != [1]]", opts, ARR{true, false, false, true, false, true})
+			expectRun(t, pre+"out = [{x: 1, area: f} == {x: 1, area: g}, {x: 1, area: f} == {x: 1, area: 3}, {x: 1, area: f} == {x: 1}, {x: 1} == {x: 1, area: f}]", opts, ARR{true, false, false, false})
+			expectRun(t, pre+"out = [dict({a: f}) == dict({a: g}), dict({a: f}) == {a: g}, dict({a: [{b: f}]}) == dict({a: [{b: g}]}), dict({a: f}) == dict({a: 1})]", opts, ARR{true, true, true, false})
+			expectRun(t, pre+"out = [error(f) == error(g), error(f) == error(1)]", opts, ARR{true, false})
+			expectRun(t, pre+"a := [1, f, 2]; out = [a.slice_view(0, 2) == [1, g], a.slice_view(1, 2) == [1]]", opts, ARR{true, false})
+		}
+		// the make_account shape: two objects with the same state and member functions are equal
+		expectRun(t, `make_account := func(n) { return {balance: n, deposit: func(x) { return make_account(n + x) }} }
+out = [make_account(1) == make_account(1), make_account(1) == make_account(2), make_account(1) != make_account(1)]`, opts, ARR{true, false, false})
+		// a function literal written as an operand is a compile error, parenthesized or not, on either side
+		for _, src := range []string{`out = 1 == func() { return 1 }`, `f := len; out = (a => a) != f`, `out = func() {} == undefined`, `out = ((x => x)) == 1`} {
+			expectErrorHint(t, src, opts, "a function literal cannot be an operand of", core.FunctionEqualityHint)
+		}
+		// a literal anywhere else is not one: called, stored, or inside a container
+		expectRun(t, `out = [(x => x)(1) == 1, [x => x] == [len]]`, opts, ARR{true, true})
+		// a placeholder lambda as an operand (the placeholder wraps only the node it is a direct operand of): its own
+		// message and hint; a placeholder that is the whole comparison compiles
+		for _, c := range []struct{ src, op string }{
+			{`xs := [{phase: "Running"}]; out = xs.keep_if(_.phase == "Running")`, "=="},
+			{`out = _.a == 1`, "=="}, {`out = (_.a) != 1`, "!="}, {`out = 1 == _.a`, "=="}, {`out = [_ + 1 == 2]`, "=="},
+		} {
+			expectErrorHint(t, c.src, opts, "a placeholder expression cannot be an operand of "+c.op, "write the whole test as a function: x => x.name == value")
+		}
+		expectRun(t, `f := _ == 1; g := _ != 1; out = [f(1), f(2), g(1), [1, 2, 1].count_if(_ == 1)]`, opts, ARR{true, false, false, 2})
+		expectRun(t, `xs := [{phase: "Running"}, {phase: "Done"}]; out = xs.keep_if(x => x.phase == "Running").len()`, opts, 1)
+	}
+}
+
+// TestFunctionIsSame pins f.is_same(g), identity: the answer == gave before a function lost its equality — the same
+// script function value, the same builtin, the same host closure, a bound member of the same member on an equal
+// receiver (a function receiver by identity).
+func TestFunctionIsSame(t *testing.T) {
+	closure := core.NewBuiltinClosureValue("clamp", core.SignatureOf(1, false), func(core.VM, []core.Value) (core.Value, error) { return core.True, nil })
+	for _, oc := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O1(), compiler.O2(), compiler.O3()} {
+		opts := Opts().Optimize(oc).Symbol("clamp", closure).Symbol("clamp2", core.NewBuiltinClosureValue("clamp", core.SignatureOf(1, false), func(core.VM, []core.Value) (core.Value, error) { return core.True, nil })).Skip2ndPass()
+		// compiled functions: the same value; another literal, even an identical one, is another function
+		expectRun(t, `f := func(x) { return x }; g := func(x) { return x }; h := f; out = [f.is_same(f), f.is_same(h), f.is_same(g), f.is_same(f.copy()), f.is_same(f.freeze())]`, opts, ARR{true, true, false, true, true})
+		// closures made by one literal: without captured variables the literal's one value; with them, a new one each time
+		expectRun(t, `mk := func() { return func() { return 1 } }; out = mk().is_same(mk())`, opts, true)
+		expectRun(t, `mk := func(n) { return func() { return n } }; out = mk(1).is_same(mk(1))`, opts, false)
+		expectRun(t, `f := func() { fs := []; for i := 0; i < 2; i++ { j := i; fs = fs.push(func() { return j }) }; return fs }; fs := f(); out = [fs[0].is_same(fs[1]), fs[0].is_same(fs[0])]`, opts, ARR{false, true})
+		// builtins and module functions
+		expectRun(t, `math := import("math"); out = [len.is_same(len), len.is_same(min), math.cbrt.is_same(import("math").cbrt), math.cbrt.is_same(math.exp2)]`, opts, ARR{true, false, true, false})
+		// host closures: the same value only
+		expectRun(t, `out = [clamp.is_same(clamp), clamp.is_same(clamp2)]`, opts, ARR{true, false})
+		// bound members: the same member on an equal receiver
+		expectRun(t, `s := "ab"; a := [1]; out = [s.upper.is_same(s.upper), "ab".upper.is_same("ab".upper), "ab".upper.is_same("ac".upper), "ab".upper.is_same("ab".lower),
+			a.len.is_same(a.len), [1].len.is_same([1].len), [1].len.is_same([2].len), "ab".len.is_same([1, 2].len)]`, opts, ARR{true, true, false, false, true, true, false, false})
+		// a function receiver by identity
+		expectRun(t, `f := x => x; g := x => x; out = [f.format.is_same(f.format), f.format.is_same(g.format), len.format.is_same(len.format)]`, opts, ARR{true, false, true})
+		// kinds never mix
+		expectRun(t, `f := func(x) { return x }; out = [f.is_same(len), len.is_same(f), "a".upper.is_same(len), clamp.is_same(len)]`, opts, ARR{false, false, false, false})
+		// other must be a function: any other value raises
+		for _, o := range []string{"1", "undefined", `"f"`, "[len]", "{a: len}", `import("math")`} {
+			expectError(t, `f := len; out = f.is_same(`+o+`)`, opts, "invalid_argument_type: (is_same) argument first expects type function")
+		}
+		expectError(t, `out = len.is_same()`, opts, "wrong_num_arguments")
+		expectError(t, `out = len.is_same(len, len)`, opts, "wrong_num_arguments")
+	}
+}
+
+// TestFunctionElementSearches pins the searches beside the function rule: a search never raises on a function ELEMENT — the value to
+// match can never be a function (it raises at the argument, naming the _if form), so a function element simply
+// does not match; a CONTAINER argument holding functions compares by the slot rule. unique / dedup (+ _in_place, and
+// the _by keys) raise on ANY function element (key), wherever it sits; a function nested inside an
+// element is a slot of that element's equality.
+func TestFunctionElementSearches(t *testing.T) {
+	for _, oc := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O3()} {
+		opts := Opts().Optimize(oc)
+		pre := "f := func() { return 1 }; g := func() { return 2 }; xs := [1, f, 2, g, 1]; "
+		// the element verbs: a function element against a value — no match, no raise
+		expectRun(t, pre+"out = [xs.contains(1), 3 in xs, xs.contains(3), xs.count(1), xs.index(2), xs.index_last(1), xs.contains_only(1, 2)]", opts, ARR{true, false, false, 2, 2, 4, false})
+		expectRun(t, pre+"out = [xs.keep(1, 2).len(), xs.remove(1).len(), xs.separate(1)[0].len(), xs.replace(2, 0)[2], xs.trim(1).len(), xs.trim_start(1).len(), xs.trim_end(1).len()]", opts, ARR{3, 3, 2, 0, 3, 4, 4})
+		expectRun(t, pre+"a := xs.copy(); a.keep_in_place(1, 2); b := xs.copy(); b.remove_in_place(1); c := xs.copy(); c.trim_in_place(1); d := xs.copy(); d.replace_in_place(2, 0); out = [a.len(), b.len(), c.len(), d[2]]", opts, ARR{3, 3, 3, 0})
+		expectRun(t, pre+"out = [undefined in xs, xs.contains(undefined), [f, undefined].index(undefined)]", opts, ARR{false, false, 1})
+		// the value to match is never a function: it raises at the argument, naming the _if form
+		expectErrorHint(t, pre+"out = xs.contains(f)", opts, "invalid_argument_type: (contains)", "a function is a test: use contains_if or any")
+		expectErrorHint(t, pre+"out = xs.index(f)", opts, "invalid_argument_type: (index)", "a function is a test: use index_if")
+		expectError(t, pre+"out = f in xs", opts, "invalid_value: (in) an operator operand is always a value")
+		// sequence verbs and container arguments: the slot rule
+		expectRun(t, pre+"rows := [[f], [1]]; out = [rows.contains([g]), rows.contains([1]), [[f]].index([g]), rows.count([g]), [g] in rows, rows.contains([2])]", opts, ARR{true, true, 0, 1, true, false})
+		expectRun(t, pre+"out = [xs.has_prefix([1, g]), xs.has_prefix([1, 2]), xs.has_suffix([g, 1]), xs.index([f, 2]), [[1, f]].contains_only([1, g]), xs.remove([f]).len()]", opts, ARR{true, false, true, core.Undefined, true, 5})
+		expectRun(t, pre+"out = [[[f], 1].keep([g]).len(), [[f], 1].replace([g], 0), [[f], 1, [f]].trim([g]), [[f], 1].separate([g])[1]]", opts, ARR{1, ARR{0, 1}, ARR{1}, ARR{1}})
+		// unique / dedup: a nested function is a slot; any direct function element raises
+		expectRun(t, pre+"out = [[[f], [g]].unique().len(), [[f], [g]].dedup().len(), [[f], [1], [g]].unique().len(), [1, 1, 2].dedup().len()]", opts, ARR{1, 1, 2, 2})
+		for _, src := range []string{"[f, f].unique()", "[f, 1, 1].unique()", "[f].unique()", "[1, 2, g].unique()", "[f, [g]].unique()",
+			"[f, g].dedup()", "[1, 1, f, 1].dedup()", "[f].dedup()", "[1, 2, f].dedup()",
+			"a := [f, g]; a.unique_in_place()", "a := [1, f]; a.unique_in_place()", "a := [f, f]; a.dedup_in_place()", "a := [1, 1, f]; a.dedup_in_place()"} {
+			name := src[strings.LastIndex(src, ".")+1 : strings.LastIndex(src, "(")]
+			if !strings.Contains(src, ";") {
+				src = "out = " + src
+			}
+			expectErrorHint(t, pre+src, opts, "invalid_value: ("+name+") a function element cannot be compared: a function has no equality", core.FunctionEqualityHint)
+		}
+		// a bound member element: its own hint
+		expectErrorHint(t, `out = ["a".upper, "b".upper].unique()`, opts, "invalid_value: (unique)", "upper is a function: call it, x.upper()")
+		// the _by keys: any function key raises; a key holding a function is a slot
+		expectRun(t, pre+"out = [[1, 2, 3].unique_by(x => [f]).len(), [1, 2].dedup_by(x => [x, f]).len()]", opts, ARR{1, 2})
+		for _, src := range []string{"[1, 2].unique_by(x => f)", "[1, 2, 3].unique_by(x => x == 3 ? f : x)", "[1].unique_by(x => f)",
+			"[1, 2].dedup_by(x => f)", "[1, 2, 3].dedup_by(x => x == 2 ? f : 0)", "[1].dedup_by(x => f)",
+			"a := [1, 2]; a.unique_by_in_place(x => g)", "a := [1, 2]; a.dedup_by_in_place(x => len)"} {
+			name := src[strings.LastIndex(src, ".")+1 : strings.LastIndex(src, "(")]
+			if !strings.Contains(src, ";") {
+				src = "out = " + src
+			}
+			expectError(t, pre+src, opts, "invalid_value: ("+name+") a function key cannot be compared: a function has no equality")
+		}
+		// all-or-nothing: an _in_place that raises leaves the receiver untouched
+		expectRun(t, pre+"a := [1, 1, f, 1]; e := func() r { defer func() { r = recover() }(); a.unique_in_place() }(); out = [a.len(), is_error(e)]", opts, ARR{4, true})
+		expectRun(t, pre+"a := [1, 1, 2, f]; e := func() r { defer func() { r = recover() }(); a.dedup_in_place() }(); out = [a.len(), is_error(e)]", opts, ARR{4, true})
+		expectRun(t, pre+"a := [1, 1, 2]; e := func() r { defer func() { r = recover() }(); a.dedup_by_in_place(x => x == 2 ? f : x) }(); out = [a.len(), is_error(e)]", opts, ARR{3, true})
+		// group_by / count_by: a function key has no text — raises as before (conversion); sort / min / max order with <
+		expectError(t, pre+"out = [1].group_by(x => f)", opts, "conversion")
+		expectError(t, pre+"out = [1].count_by(x => f)", opts, "conversion")
+		expectError(t, pre+"out = [f, g].sort()", opts, "invalid_binary_operator")
+		expectError(t, pre+"out = [f, g].max()", opts, "invalid_binary_operator")
+		expectError(t, pre+"out = [1, 2].sort_by(x => f)", opts, "invalid_binary_operator")
+	}
+}
+
+// TestFunctionTruth pins truthiness beside the function rule: a function has no truth value. Every boolean context raises
+// invalid_value, NaN's kind and message shape — a condition, a ternary, !, the tested (left) operand of && / ||,
+// a for condition, is_true / x.is_true(), require, and every member that reads a test callback's result as a truth
+// value when the test answers a function. A bound member's hint names the call; another function's names the call
+// and the presence test. Every case runs at O0–O3.
+func TestFunctionTruth(t *testing.T) {
+	const msg = "invalid_value: a function is neither true nor false in a boolean context"
+	const other = "call it, or test presence with cb != undefined"
+	closure := core.NewBuiltinClosureValue("clamp", core.SignatureOf(1, false), func(core.VM, []core.Value) (core.Value, error) { return core.True, nil })
+	kinds := []struct{ decl, hint string }{
+		{"f := func(x) { return x }", other},
+		{"f := len", other},
+		{`f := import("math").cbrt`, other},
+		{"f := clamp", other},
+		{`f := "ab".is_empty`, "is_empty is a function: call it, x.is_empty()"},
+	}
+	for _, oc := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O1(), compiler.O2(), compiler.O3()} {
+		opts := Opts().Optimize(oc).Symbol("clamp", closure).Skip2ndPass()
+		for _, k := range kinds {
+			for _, c := range []string{
+				"if f { out = 1 }", "if !f { out = 1 }", "out = f ? 1 : 2", "out = !f", "out = !!f", "out = f && 1", "out = f || 1",
+				"for f { break }", "for i := 0; f; i++ { break }", "out = is_true(f)", "out = f.is_true()", "require(f, \"no\")",
+				"out = 1 && f && 2", "out = 0 || f || 2", "x := f; x = !x",
+			} {
+				expectErrorHint(t, k.decl+"; "+c, opts, msg, k.hint)
+			}
+			// the untested operand is answered as is: x && f answers f when x is truthy, x || f when x is falsy
+			expectRun(t, k.decl+"; out = [type_name(1 && f), type_name(0 || f), type_name(0 && f), type_name(1 || f)]", opts, ARR{"function", "function", "int", "int"})
+			// unaffected: presence, the default, the type tests
+			expectRun(t, k.decl+"; cb := undefined; cb ?= f; out = [f != undefined, is_function(f), is_callable(f), type_name(f), cb != undefined]", opts, ARR{true, true, true, "function", true})
+		}
+		// bool(f) is a conversion, not truthiness: no conversion exists
+		expectError(t, "out = bool(len)", opts, "conversion: cannot convert <builtin-function:len/1> to bool: no conversion exists")
+		// NaN is unchanged
+		expectError(t, `out = !float("nan")`, opts, "invalid_value: float NaN is neither true nor false in a boolean context")
+		// the forgotten call in a test: the bound member names it
+		expectErrorHint(t, `out = ["", "a"].keep_if(x => x.is_empty)`, opts, msg, "is_empty is a function: call it, x.is_empty()")
+		expectRun(t, `out = ["", "a"].keep_if(x => x.is_empty())`, opts, ARR{""})
+		expectError(t, `out = [3, 1].sort_with((a, b) => len)`, opts, "invalid_argument_type: (sort_with) argument before's result expects type bool") // a comparator answers a bool, not a truth value
+	}
+
+	// every member that reads a test callback's result as a truth value, on every type that has it: a test answering
+	// a function raises. Found from the runtime tables (the first parameter `pred`), so a new test member is covered
+	// without a row.
+	receivers := map[string]string{
+		"array": "[1, 2]", "string": `"ab"`, "runes": `runes("ab")`, "bytes": `bytes("ab")`, "range": "range(0, 3)", "dict": `dict({a: 1, b: 2})`,
+	}
+	seen := 0
+	for typ, recv := range receivers {
+		var tv core.Value
+		switch typ {
+		case "array":
+			tv = core.NewArrayValue(nil, false)
+		case "string":
+			tv = core.NewStringValue("")
+		case "runes":
+			tv = core.NewRunesValue(nil, false)
+		case "bytes":
+			tv = core.NewBytesValue(nil, false)
+		case "range":
+			tv = core.NewIntRangeValue(0, 0, 1)
+		case "dict":
+			tv = core.NewDictValue(nil, false)
+		}
+		for id, m := range core.ValueTypes[tv.Type].Methods {
+			if m.Fn == nil {
+				continue
+			}
+			tmpl := m.Sig.Template()
+			var args string
+			switch {
+			case strings.HasPrefix(tmpl, "(pred, new"):
+				args = "c => len, r"
+			case strings.HasPrefix(tmpl, "(pred"):
+				args = "c => len"
+			default:
+				continue
+			}
+			seen++
+			name := member.ID(id).String()
+			for _, oc := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O3()} {
+				expectErrorHint(t, "r := "+recv+"; out = r."+name+"("+args+")", Opts().Optimize(oc), msg, other)
+			}
+		}
+	}
+	require.True(t, seen > 80, "test members found: %d", seen)
 }
 
 // TestCallbackForm pins how a callback member calls a callable: with the FEWEST form its pair (arity, variadic)
@@ -16629,7 +16951,7 @@ func TestModuleValue(t *testing.T) {
 	expectError(t, `math := import("math"); out = math.string()`, nil, "invalid_method: module 'math' has no member 'string'")
 
 	// members: functions answer the same builtin-function value every time, constants their value
-	expectRun(t, `math := import("math"); out = [math.cbrt(27), math.pi > 3, math.cbrt == math.cbrt, format(math.cbrt)]`, nil,
+	expectRun(t, `math := import("math"); out = [math.cbrt(27), math.pi > 3, math.cbrt.is_same(math.cbrt), format(math.cbrt)]`, nil,
 		ARR{3.0, true, true, "<builtin-function:math.cbrt/1>"})
 	expectRun(t, `math := import("math"); out = [8, 27].map(math.cbrt)`, nil, ARR{2.0, 3.0})
 
@@ -17760,4 +18082,2237 @@ func TestFunctionDisplayName(t *testing.T) {
 	expectRun(t, `out = format(import("double"))`, mods, "<compiled-function:double/1>")
 	expectError(t, `import("mu").square()`, mods, "wrong_num_arguments: (mu.square) expected (x), got 0 arguments")
 	expectError(t, `import("double")(1, 2)`, mods, "wrong_num_arguments: (double) expected (x), got 2 arguments")
+}
+
+// The outcomes a TestMistakeCorpus row can want besides a runtime error kind.
+const (
+	mistakeRuns    = ""                // the script runs to the end: no error at all
+	mistakeParse   = "(parse error)"   // Script.Compile fails with a *parser.Error
+	mistakeCompile = "(compile error)" // Script.Compile fails with a *compiler.CompilerError
+)
+
+// TestMistakeCorpus is the acceptance test of hints: each row is a script a person (or an agent) could write by
+// mistake, what it must raise — a runtime error kind, or a parse / compile error — and the EXACT hint the host gets
+// for it ("" = no hint). Every row runs through the public embedding API at O0 and at O3, and every hint keeps the
+// hint style (hint.CheckStyle).
+func TestMistakeCorpus(t *testing.T) {
+	const recoverAndRaise = "defer func() {\n\te := recover()\n\traise(e)\n}()\n"
+	rows := []struct {
+		name   string
+		script string
+		want   string // a runtime error kind, or mistakeRuns / mistakeParse / mistakeCompile
+		hint   string // exact; "" = no hint
+	}{
+		// an unknown member: did-you-mean over the receiver type's members and properties
+		{"member/string", `x := "abc".uper()`, errs.KindInvalidMethod, "did you mean upper?"},
+		// a name of 3–4 runes matches by one inserted or deleted rune (same first rune) or one swapped pair,
+		// never by a substitution; 1–2 runes only by case / underscores
+		{"member/string, a swap", `x := "abc".upepr()`, errs.KindInvalidMethod, "did you mean upper?"},
+		{"member/array, a substitution in a short name", `x := [1].sqrt()`, errs.KindInvalidMethod, ""},
+		{"member/string case", `x := "abc".Len()`, errs.KindInvalidMethod, "did you mean len?"},
+		{"member/string underscores", `x := "abc".trimstart()`, errs.KindInvalidMethod, "did you mean trim_start?"},
+		{"member/array swap", `x := [1, 2].lne()`, errs.KindInvalidMethod, "did you mean len?"},
+		{"member/dict", `x := dict({a: 1}).kyes()`, errs.KindInvalidMethod, "did you mean keys?"},
+		{"member/int", `x := (5).asb()`, errs.KindInvalidMethod, "did you mean abs?"},
+		{"member/float", `x := (1.5).roudn()`, errs.KindInvalidMethod, "did you mean round?"},
+		{"member/module-owned type", `x := import("re").pattern("a").fidn("x")`, errs.KindInvalidMethod, "did you mean find?"},
+		{"member/in a function", "f := func(s) { return s.uper() }\nx := f(\"a\")", errs.KindInvalidMethod, "did you mean upper?"},
+		{"member/far off", `x := "abc".zzzzzz()`, errs.KindInvalidMethod, ""},
+		// "lenght" is 3 edits from len (6 letters → at most 1): the row of length answers it
+		{"member/lenght", `x := "abc".lenght()`, errs.KindInvalidMethod, "use len()"},
+		{"member/foreign name", `x := "abc".filter(func(c) { return true })`, errs.KindInvalidMethod, "use keep_if"},
+		{"member/record has none", `x := {a: 1}.len()`, errs.KindInvalidMethod, ""},
+		// a frozen or literal-immutable receiver: the rows, the spelling fix, did-you-mean and the swapped-pair row match
+		// on its type, as on a mutable one
+		{"immutable/runes literal, a row", `x := u"abc".toUpperCase()`, errs.KindInvalidMethod, "use upper"},
+		{"immutable/runes literal, the property form", `x := u"abc".length`, errs.KindInvalidSelector, "use len()"},
+		{"immutable/runes literal, the spelling fix", `x := u"a b".splitLines()`, errs.KindInvalidMethod, "use split_lines"},
+		{"immutable/runes literal, did-you-mean", `x := u"abc".uper()`, errs.KindInvalidMethod, "did you mean upper?"},
+		{"immutable/runes literal, the swapped pair", `x := u"abc".lenght()`, errs.KindInvalidMethod, "use len()"},
+		{"immutable/bytes literal, a row", `x := b"abc".strip()`, errs.KindInvalidMethod, "use trim"},
+		{"immutable/bytes literal, the property form", `x := b"abc".size`, errs.KindInvalidSelector, "use len()"},
+		{"immutable/bytes literal, the spelling fix", `x := b"abc".keepIf(c => true)`, errs.KindInvalidMethod, "use keep_if"},
+		{"immutable/bytes literal, did-you-mean", `x := b"abc".trimstart()`, errs.KindInvalidMethod, "did you mean trim_start?"},
+		{"immutable/bytes literal, the swapped pair", `x := b"abc".fliter()`, errs.KindInvalidMethod, "use keep_if"},
+		{"immutable/frozen array, a row", `x := [1].freeze().filter(x => true)`, errs.KindInvalidMethod, "use keep_if"},
+		{"immutable/frozen array, the property form", `x := [1].freeze().length`, errs.KindInvalidSelector, "use len()"},
+		{"immutable/frozen array, the spelling fix", `x := [1].freeze().flatMap(x => [x])`, errs.KindInvalidMethod, "use flat_map"},
+		{"immutable/frozen array, did-you-mean", `x := [1].freeze().lne()`, errs.KindInvalidMethod, "did you mean len?"},
+		{"immutable/frozen array, the swapped pair", `x := [1].freeze().lenght()`, errs.KindInvalidMethod, "use len()"},
+		{"immutable/frozen view, a row", `x := [1, 2].slice_view(0, 1).freeze().find(1)`, errs.KindInvalidMethod, "use first_if (a test) or index (a value)"},
+		{"immutable/frozen runes, a row", `x := runes("ab").freeze().toLowerCase()`, errs.KindInvalidMethod, "use lower"},
+		{"immutable/frozen dict, a row", `x := dict({a: 1}).freeze().filter()`, errs.KindInvalidMethod, "use keep_if"},
+		{"immutable/frozen dict, the property form", `x := dict({a: 1}).freeze().length`, errs.KindInvalidSelector, "use len()"},
+		{"immutable/frozen dict, the spelling fix", `x := dict({a: 1}).freeze().isEmpty()`, errs.KindInvalidMethod, "use is_empty()"},
+		{"immutable/frozen dict, did-you-mean", `x := dict({a: 1}).freeze().kyes()`, errs.KindInvalidMethod, "did you mean keys?"},
+		{"immutable/frozen dict, the swapped pair", `x := dict({a: 1}).freeze().lenght()`, errs.KindInvalidMethod, "use len()"},
+		{"immutable/frozen record, a field", `x := freeze({a: 1}).b`, errs.KindKeyNotFound, "write r.?b if the field may be absent"},
+		{"immutable/frozen record has no members", `x := freeze({a: 1}).len()`, errs.KindInvalidMethod, ""},
+		// table A — a row applies on a receiver only where its targets exist; elsewhere the rest of the lookup answers
+		{`tableA/A1/array/filter`, `x := [1, 2].filter()`, errs.KindInvalidMethod, `use keep_if`},
+		{`tableA/A1/string/select`, `x := "ab".select()`, errs.KindInvalidMethod, `use keep_if`},
+		{`tableA/A1/runes/where property`, `x := runes("ab").where`, errs.KindInvalidSelector, `use keep_if`},
+		{`tableA/A1/bytes/filter`, `x := bytes("ab").filter()`, errs.KindInvalidMethod, `use keep_if`},
+		{`tableA/A1/range/select`, `x := range(0, 3).select()`, errs.KindInvalidMethod, ""},
+		{`tableA/A1/dict/where`, `x := dict({a: 1}).where()`, errs.KindInvalidMethod, `use keep_if`},
+		{`tableA/A2/array/reject`, `x := [1, 2].reject()`, errs.KindInvalidMethod, `use remove_if`},
+		{`tableA/A2/string/exclude`, `x := "ab".exclude()`, errs.KindInvalidMethod, `use remove_if`},
+		{`tableA/A2/runes/reject property`, `x := runes("ab").reject`, errs.KindInvalidSelector, `use remove_if`},
+		{`tableA/A2/bytes/exclude`, `x := bytes("ab").exclude()`, errs.KindInvalidMethod, `use remove_if`},
+		{`tableA/A2/range/reject`, `x := range(0, 3).reject()`, errs.KindInvalidMethod, ""},
+		{`tableA/A2/dict/exclude`, `x := dict({a: 1}).exclude()`, errs.KindInvalidMethod, `use remove_if`},
+		{`tableA/A3/array/some`, `x := [1, 2].some()`, errs.KindInvalidMethod, `use any`},
+		{`tableA/A3/string/exists`, `x := "ab".exists()`, errs.KindInvalidMethod, `use any`},
+		{`tableA/A3/runes/some property`, `x := runes("ab").some`, errs.KindInvalidSelector, `use any`},
+		{`tableA/A3/bytes/exists`, `x := bytes("ab").exists()`, errs.KindInvalidMethod, `use any`},
+		{`tableA/A3/range/some`, `x := range(0, 3).some()`, errs.KindInvalidMethod, `use any`},
+		{`tableA/A3/dict/exists`, `x := dict({a: 1}).exists()`, errs.KindInvalidMethod, `use any`},
+		{`tableA/A4/array/every`, `x := [1, 2].every()`, errs.KindInvalidMethod, `use all`},
+		{`tableA/A4/string/every`, `x := "ab".every()`, errs.KindInvalidMethod, `use all`},
+		{`tableA/A4/runes/every property`, `x := runes("ab").every`, errs.KindInvalidSelector, `use all`},
+		{`tableA/A4/bytes/every`, `x := bytes("ab").every()`, errs.KindInvalidMethod, `use all`},
+		{`tableA/A4/range/every`, `x := range(0, 3).every()`, errs.KindInvalidMethod, `use all`},
+		{`tableA/A4/dict/every`, `x := dict({a: 1}).every()`, errs.KindInvalidMethod, `use all`},
+		{`tableA/A5/array/find`, `x := [1, 2].find()`, errs.KindInvalidMethod, `use first_if (a test) or index (a value)`},
+		{`tableA/A5/string/detect`, `x := "ab".detect()`, errs.KindInvalidMethod, `use first_if (a test) or index (a value)`},
+		{`tableA/A5/runes/find property`, `x := runes("ab").find`, errs.KindInvalidSelector, `use first_if (a test) or index (a value)`},
+		{`tableA/A5/bytes/detect`, `x := bytes("ab").detect()`, errs.KindInvalidMethod, `use first_if (a test) or index (a value)`},
+		{`tableA/A5/range/find`, `x := range(0, 3).find()`, errs.KindInvalidMethod, `use first_if (a test) or index (a value)`},
+		{`tableA/A6/array/find_index`, `x := [1, 2].find_index()`, errs.KindInvalidMethod, `use index_if`},
+		{`tableA/A6/string/findIndex`, `x := "ab".findIndex()`, errs.KindInvalidMethod, `use index_if`},
+		{`tableA/A6/runes/position property`, `x := runes("ab").position`, errs.KindInvalidSelector, `use index_if`},
+		{`tableA/A6/bytes/find_index`, `x := bytes("ab").find_index()`, errs.KindInvalidMethod, `use index_if`},
+		{`tableA/A6/range/findIndex`, `x := range(0, 3).findIndex()`, errs.KindInvalidMethod, `use index_if`},
+		{`tableA/A7/array/index_of`, `x := [1, 2].index_of()`, errs.KindInvalidMethod, `use index`},
+		{`tableA/A7/string/indexOf`, `x := "ab".indexOf()`, errs.KindInvalidMethod, `use index`},
+		{`tableA/A7/runes/index_of property`, `x := runes("ab").index_of`, errs.KindInvalidSelector, `use index`},
+		{`tableA/A7/bytes/indexOf`, `x := bytes("ab").indexOf()`, errs.KindInvalidMethod, `use index`},
+		{`tableA/A7/range/index_of`, `x := range(0, 3).index_of()`, errs.KindInvalidMethod, `use index`},
+		{`tableA/A8/array/last_index_of`, `x := [1, 2].last_index_of()`, errs.KindInvalidMethod, `use index_last`},
+		{`tableA/A8/string/lastIndexOf`, `x := "ab".lastIndexOf()`, errs.KindInvalidMethod, `use index_last`},
+		{`tableA/A8/runes/rindex property`, `x := runes("ab").rindex`, errs.KindInvalidSelector, `use index_last`},
+		{`tableA/A8/bytes/rfind`, `x := bytes("ab").rfind()`, errs.KindInvalidMethod, `use index_last`},
+		{`tableA/A8/range/last_index_of`, `x := range(0, 3).last_index_of()`, errs.KindInvalidMethod, `use index_last`},
+		{`tableA/A9/array/includes`, `x := [1, 2].includes()`, errs.KindInvalidMethod, `use contains`},
+		{`tableA/A9/string/include`, `x := "ab".include()`, errs.KindInvalidMethod, `use contains`},
+		{`tableA/A9/runes/has property`, `x := runes("ab").has`, errs.KindInvalidSelector, `use contains`},
+		{`tableA/A9/bytes/includes`, `x := bytes("ab").includes()`, errs.KindInvalidMethod, `use contains`},
+		{`tableA/A9/range/include`, `x := range(0, 3).include()`, errs.KindInvalidMethod, `use contains`},
+		{`tableA/A9/dict/has`, `x := dict({a: 1}).has()`, errs.KindInvalidMethod, `use contains`},
+		{`tableA/A10/dict/has_key`, `x := dict({a: 1}).has_key()`, errs.KindInvalidMethod, `use contains`},
+		{`tableA/A10/dict/contains_key`, `x := dict({a: 1}).contains_key()`, errs.KindInvalidMethod, `use contains`},
+		{`tableA/A11/array/length`, `x := [1, 2].length()`, errs.KindInvalidMethod, `use len()`},
+		{`tableA/A11/string/size`, `x := "ab".size()`, errs.KindInvalidMethod, `use len()`},
+		{`tableA/A11/runes/Count property`, `x := runes("ab").Count`, errs.KindInvalidSelector, `use len()`},
+		{`tableA/A11/bytes/length`, `x := bytes("ab").length()`, errs.KindInvalidMethod, `use len()`},
+		{`tableA/A11/range/size`, `x := range(0, 3).size()`, errs.KindInvalidMethod, `use len()`},
+		{`tableA/A11/dict/Count`, `x := dict({a: 1}).Count()`, errs.KindInvalidMethod, `use len()`},
+		{`tableA/A12/array/append`, `x := [1, 2].append()`, errs.KindInvalidMethod, `use push (elements) or concat (sequences)`},
+		{`tableA/A12/string/add`, `x := "ab".add()`, errs.KindInvalidMethod, `use push (elements) or concat (sequences)`},
+		{`tableA/A12/runes/extend property`, `x := runes("ab").extend`, errs.KindInvalidSelector, `use push (elements) or concat (sequences)`},
+		{`tableA/A12/bytes/push_back`, `x := bytes("ab").push_back()`, errs.KindInvalidMethod, `use push (elements) or concat (sequences)`},
+		{`tableA/A12/range/addAll`, `x := range(0, 3).addAll()`, errs.KindInvalidMethod, ""},
+		{`tableA/A13/array/prepend`, `x := [1, 2].prepend()`, errs.KindInvalidMethod, `use push_first (elements) or concat_first (sequences)`},
+		{`tableA/A13/string/unshift`, `x := "ab".unshift()`, errs.KindInvalidMethod, `use push_first (elements) or concat_first (sequences)`},
+		{`tableA/A13/runes/push_front property`, `x := runes("ab").push_front`, errs.KindInvalidSelector, `use push_first (elements) or concat_first (sequences)`},
+		{`tableA/A13/bytes/prepend`, `x := bytes("ab").prepend()`, errs.KindInvalidMethod, `use push_first (elements) or concat_first (sequences)`},
+		{`tableA/A13/range/unshift`, `x := range(0, 3).unshift()`, errs.KindInvalidMethod, ""},
+		{`tableA/A14/array/partition`, `x := [1, 2].partition()`, errs.KindInvalidMethod, ""},
+		{`tableA/A14/string/partition`, `x := "ab".partition()`, errs.KindInvalidMethod, `use separate_if (two piles) or split_once (head, separator, tail)`},
+		{`tableA/A14/runes/partition property`, `x := runes("ab").partition`, errs.KindInvalidSelector, `use separate_if (two piles) or split_once (head, separator, tail)`},
+		{`tableA/A14/bytes/partition`, `x := bytes("ab").partition()`, errs.KindInvalidMethod, `use separate_if (two piles) or split_once (head, separator, tail)`},
+		{`tableA/A14/range/partition`, `x := range(0, 3).partition()`, errs.KindInvalidMethod, ""},
+		{`tableA/A15/array/tally`, `x := [1, 2].tally()`, errs.KindInvalidMethod, `use count_by(x => x)`},
+		{`tableA/A16/array/sort_desc`, `x := [1, 2].sort_desc()`, errs.KindInvalidMethod, `use rsort`},
+		{`tableA/A16/string/sort_descending`, `x := "ab".sort_descending()`, errs.KindInvalidMethod, `use rsort`},
+		{`tableA/A16/runes/sortDesc property`, `x := runes("ab").sortDesc`, errs.KindInvalidSelector, `use rsort`},
+		{`tableA/A16/bytes/sort_desc`, `x := bytes("ab").sort_desc()`, errs.KindInvalidMethod, `use rsort`},
+		{`tableA/A16/range/sort_descending`, `x := range(0, 3).sort_descending()`, errs.KindInvalidMethod, `use rsort`},
+		{`tableA/A17/array/sort_by_desc`, `x := [1, 2].sort_by_desc()`, errs.KindInvalidMethod, `use rsort_by`},
+		{`tableA/A17/array/sortByDesc`, `x := [1, 2].sortByDesc()`, errs.KindInvalidMethod, `use rsort_by`},
+		{`tableA/A18/array/order_by`, `x := [1, 2].order_by()`, errs.KindInvalidMethod, `use sort_by (or sort)`},
+		{`tableA/A18/array/sorted`, `x := [1, 2].sorted()`, errs.KindInvalidMethod, `use sort_by (or sort)`},
+		{`tableA/A19/array/group`, `x := [1, 2].group()`, errs.KindInvalidMethod, `use group_by`},
+		{`tableA/A19/array/groupBy`, `x := [1, 2].groupBy()`, errs.KindInvalidMethod, `use group_by`},
+		{`tableA/A20/array/fold`, `x := [1, 2].fold()`, errs.KindInvalidMethod, `use reduce(init, fn)`},
+		{`tableA/A20/array/foldl`, `x := [1, 2].foldl()`, errs.KindInvalidMethod, `use reduce(init, fn)`},
+		{`tableA/A21/array/each`, `x := [1, 2].each()`, errs.KindInvalidMethod, `use for_each`},
+		{`tableA/A21/string/forEach`, `x := "ab".forEach()`, errs.KindInvalidMethod, `use for_each`},
+		{`tableA/A21/runes/each property`, `x := runes("ab").each`, errs.KindInvalidSelector, `use for_each`},
+		{`tableA/A21/bytes/forEach`, `x := bytes("ab").forEach()`, errs.KindInvalidMethod, `use for_each`},
+		{`tableA/A21/range/each`, `x := range(0, 3).each()`, errs.KindInvalidMethod, `use for_each`},
+		{`tableA/A21/dict/forEach`, `x := dict({a: 1}).forEach()`, errs.KindInvalidMethod, `use for_each`},
+		{`tableA/A22/array/collect`, `x := [1, 2].collect()`, errs.KindInvalidMethod, `use map`},
+		{`tableA/A22/string/collect`, `x := "ab".collect()`, errs.KindInvalidMethod, `use map`},
+		{`tableA/A22/runes/collect property`, `x := runes("ab").collect`, errs.KindInvalidSelector, `use map`},
+		{`tableA/A22/bytes/collect`, `x := bytes("ab").collect()`, errs.KindInvalidMethod, `use map`},
+		{`tableA/A22/range/collect`, `x := range(0, 3).collect()`, errs.KindInvalidMethod, ""},
+		{`tableA/A23/array/uniq`, `x := [1, 2].uniq()`, errs.KindInvalidMethod, `use unique`},
+		{`tableA/A23/array/distinct`, `x := [1, 2].distinct()`, errs.KindInvalidMethod, `use unique`},
+		{`tableA/A24/array/empty`, `x := [1, 2].empty()`, errs.KindInvalidMethod, `use is_empty()`},
+		{`tableA/A24/string/isEmpty`, `x := "ab".isEmpty()`, errs.KindInvalidMethod, `use is_empty()`},
+		{`tableA/A24/runes/is_blank property`, `x := runes("ab").is_blank`, errs.KindInvalidSelector, `use is_empty()`},
+		{`tableA/A24/bytes/empty`, `x := bytes("ab").empty()`, errs.KindInvalidMethod, `use is_empty()`},
+		{`tableA/A24/range/isEmpty`, `x := range(0, 3).isEmpty()`, errs.KindInvalidMethod, `use is_empty()`},
+		{`tableA/A25/string/startsWith`, `x := "ab".startsWith()`, errs.KindInvalidMethod, `use has_prefix`},
+		{`tableA/A25/runes/starts_with`, `x := runes("ab").starts_with()`, errs.KindInvalidMethod, `use has_prefix`},
+		{`tableA/A25/bytes/startswith property`, `x := bytes("ab").startswith`, errs.KindInvalidSelector, `use has_prefix`},
+		{`tableA/A26/string/endsWith`, `x := "ab".endsWith()`, errs.KindInvalidMethod, `use has_suffix`},
+		{`tableA/A26/runes/ends_with`, `x := runes("ab").ends_with()`, errs.KindInvalidMethod, `use has_suffix`},
+		{`tableA/A26/bytes/endswith property`, `x := bytes("ab").endswith`, errs.KindInvalidSelector, `use has_suffix`},
+		{`tableA/A27/string/strip`, `x := "ab".strip()`, errs.KindInvalidMethod, `use trim`},
+		{`tableA/A27/runes/strip`, `x := runes("ab").strip()`, errs.KindInvalidMethod, `use trim`},
+		{`tableA/A27/bytes/strip property`, `x := bytes("ab").strip`, errs.KindInvalidSelector, `use trim`},
+		{`tableA/A28/string/lstrip`, `x := "ab".lstrip()`, errs.KindInvalidMethod, `use trim_start`},
+		{`tableA/A28/runes/trimStart`, `x := runes("ab").trimStart()`, errs.KindInvalidMethod, `use trim_start`},
+		{`tableA/A28/bytes/trim_left property`, `x := bytes("ab").trim_left`, errs.KindInvalidSelector, `use trim_start`},
+		{`tableA/A29/string/rstrip`, `x := "ab".rstrip()`, errs.KindInvalidMethod, `use trim_end`},
+		{`tableA/A29/runes/trimEnd`, `x := runes("ab").trimEnd()`, errs.KindInvalidMethod, `use trim_end`},
+		{`tableA/A29/bytes/trim_right property`, `x := bytes("ab").trim_right`, errs.KindInvalidSelector, `use trim_end`},
+		{`tableA/A30/string/toUpperCase`, `x := "ab".toUpperCase()`, errs.KindInvalidMethod, `use upper`},
+		{`tableA/A30/runes/to_upper`, `x := runes("ab").to_upper()`, errs.KindInvalidMethod, `use upper`},
+		{`tableA/A31/string/toLowerCase`, `x := "ab".toLowerCase()`, errs.KindInvalidMethod, `use lower`},
+		{`tableA/A31/runes/to_lower`, `x := runes("ab").to_lower()`, errs.KindInvalidMethod, `use lower`},
+		{`tableA/A32/array/substring`, `x := [1, 2].substring()`, errs.KindInvalidMethod, `use slice(start, end) or s[start:end]`},
+		{`tableA/A32/string/substr`, `x := "ab".substr()`, errs.KindInvalidMethod, `use slice(start, end) or s[start:end]`},
+		{`tableA/A32/runes/sub property`, `x := runes("ab").sub`, errs.KindInvalidSelector, `use slice(start, end) or s[start:end]`},
+		{`tableA/A32/bytes/substring`, `x := bytes("ab").substring()`, errs.KindInvalidMethod, `use slice(start, end) or s[start:end]`},
+		{`tableA/A32/range/substr`, `x := range(0, 3).substr()`, errs.KindInvalidMethod, `use slice(start, end)`},
+		{`tableA/A33/string/lines`, `x := "ab".lines()`, errs.KindInvalidMethod, `use split_lines`},
+		{`tableA/A33/runes/splitlines`, `x := runes("ab").splitlines()`, errs.KindInvalidMethod, `use split_lines`},
+		{`tableA/A33/bytes/lines property`, `x := bytes("ab").lines`, errs.KindInvalidSelector, `use split_lines`},
+		{`tableA/A34/string/replace_all`, `x := "ab".replace_all()`, errs.KindInvalidMethod, `use replace (it replaces every occurrence)`},
+		{`tableA/A34/runes/replaceAll`, `x := runes("ab").replaceAll()`, errs.KindInvalidMethod, `use replace (it replaces every occurrence)`},
+		{`tableA/A34/bytes/gsub property`, `x := bytes("ab").gsub`, errs.KindInvalidSelector, `use replace (it replaces every occurrence)`},
+		{`tableA/A35/array/take`, `x := [1, 2].take()`, errs.KindInvalidMethod, `use slice(0, n) or xs[:n]`},
+		{`tableA/A35/string/limit`, `x := "ab".limit()`, errs.KindInvalidMethod, `use slice(0, n) or xs[:n]`},
+		{`tableA/A35/runes/take property`, `x := runes("ab").take`, errs.KindInvalidSelector, `use slice(0, n) or xs[:n]`},
+		{`tableA/A35/bytes/limit`, `x := bytes("ab").limit()`, errs.KindInvalidMethod, `use slice(0, n) or xs[:n]`},
+		{`tableA/A35/range/take`, `x := range(0, 3).take()`, errs.KindInvalidMethod, `use slice(0, n)`},
+		{`tableA/A36/array/drop`, `x := [1, 2].drop()`, errs.KindInvalidMethod, `use slice(n) or xs[n:]`},
+		{`tableA/A36/string/skip`, `x := "ab".skip()`, errs.KindInvalidMethod, `use slice(n) or xs[n:]`},
+		{`tableA/A36/runes/drop property`, `x := runes("ab").drop`, errs.KindInvalidSelector, `use slice(n) or xs[n:]`},
+		{`tableA/A36/bytes/skip`, `x := bytes("ab").skip()`, errs.KindInvalidMethod, `use slice(n) or xs[n:]`},
+		{`tableA/A36/range/drop`, `x := range(0, 3).drop()`, errs.KindInvalidMethod, `use slice(n)`},
+		{`tableA/A37/array/pop`, `x := [1, 2].pop()`, errs.KindInvalidMethod, `use splice(start, count), or first() / last() to read`},
+		{`tableA/A37/string/shift`, `x := "ab".shift()`, errs.KindInvalidMethod, `use splice(start, count), or first() / last() to read`},
+		{`tableA/A37/runes/remove_at property`, `x := runes("ab").remove_at`, errs.KindInvalidSelector, `use splice(start, count), or first() / last() to read`},
+		{`tableA/A37/bytes/removeAt`, `x := bytes("ab").removeAt()`, errs.KindInvalidMethod, `use splice(start, count), or first() / last() to read`},
+		{`tableA/A37/range/delete_at`, `x := range(0, 3).delete_at()`, errs.KindInvalidMethod, ""},
+		{`tableA/A38/array/flat`, `x := [1, 2].flat()`, errs.KindInvalidMethod, `use flatten`},
+		{`tableA/A38/array/flatten_all`, `x := [1, 2].flatten_all()`, errs.KindInvalidMethod, `use flatten`},
+		{`tableA/A39/array/average`, `x := [1, 2].average()`, errs.KindInvalidMethod, `use avg`},
+		{`tableA/A39/range/mean`, `x := range(0, 3).mean()`, errs.KindInvalidMethod, `use avg`},
+		{`tableA/A40/array/clone`, `x := [1, 2].clone()`, errs.KindInvalidMethod, `use copy`},
+		{`tableA/A40/string/dup`, `x := "ab".dup()`, errs.KindInvalidMethod, `use copy`},
+		{`tableA/A40/runes/deep_copy property`, `x := runes("ab").deep_copy`, errs.KindInvalidSelector, `use copy`},
+		{`tableA/A40/bytes/deepcopy`, `x := bytes("ab").deepcopy()`, errs.KindInvalidMethod, `use copy`},
+		{`tableA/A40/range/clone`, `x := range(0, 3).clone()`, errs.KindInvalidMethod, `use copy`},
+		{`tableA/A40/dict/dup`, `x := dict({a: 1}).dup()`, errs.KindInvalidMethod, `use copy`},
+		{`tableA/A41/dict/items`, `x := dict({a: 1}).items()`, errs.KindInvalidMethod, `use array() (the entries as [key, value] pairs)`},
+		{`tableA/A41/dict/pairs`, `x := dict({a: 1}).pairs()`, errs.KindInvalidMethod, `use array() (the entries as [key, value] pairs)`},
+		{`tableA/A42/dict/update`, `x := dict({a: 1}).update()`, errs.KindInvalidMethod, `use merge`},
+		{`tableA/A42/dict/assign`, `x := dict({a: 1}).assign()`, errs.KindInvalidMethod, `use merge`},
+		{`tableA/A43/dict/delete`, `x := dict({a: 1}).delete()`, errs.KindInvalidMethod, `use remove`},
+		{`tableA/A43/dict/remove_key`, `x := dict({a: 1}).remove_key()`, errs.KindInvalidMethod, `use remove`},
+		{`tableA/A44/array/toString`, `x := [1, 2].toString()`, errs.KindInvalidMethod, `use string()`},
+		{`tableA/A44/int/to_string`, `x := (5).to_string()`, errs.KindInvalidMethod, `use string()`},
+		{`tableA/A44/string/to_s property`, `x := "ab".to_s`, errs.KindInvalidSelector, `use string()`},
+		{`tableA/A44/date/str`, `x := d"2026-01-01".str()`, errs.KindInvalidMethod, `use string()`},
+		{`tableA/A44/record/toString`, `x := {a: 1}.toString()`, errs.KindInvalidMethod, ""},
+		{`tableA/A45/array/toInt`, `x := [1, 2].toInt()`, errs.KindInvalidMethod, ""},
+		{`tableA/A45/int/to_int`, `x := (5).to_int()`, errs.KindInvalidMethod, `use int()`},
+		{`tableA/A45/string/to_i property`, `x := "ab".to_i`, errs.KindInvalidSelector, `use int()`},
+		{`tableA/A45/date/parseInt`, `x := d"2026-01-01".parseInt()`, errs.KindInvalidMethod, `use int()`},
+		{`tableA/A45/record/toInt`, `x := {a: 1}.toInt()`, errs.KindInvalidMethod, ""},
+		{`tableA/A46/array/toFloat`, `x := [1, 2].toFloat()`, errs.KindInvalidMethod, ""},
+		{`tableA/A46/int/to_float`, `x := (5).to_float()`, errs.KindInvalidMethod, `use float()`},
+		{`tableA/A46/string/to_f property`, `x := "ab".to_f`, errs.KindInvalidSelector, `use float()`},
+		{`tableA/A46/date/parseFloat`, `x := d"2026-01-01".parseFloat()`, errs.KindInvalidMethod, ""},
+		{`tableA/A46/record/toFloat`, `x := {a: 1}.toFloat()`, errs.KindInvalidMethod, ""},
+		{`tableA/A47/array/type`, `x := [1, 2].type()`, errs.KindInvalidMethod, `use the builtin type_name(x)`},
+		{`tableA/A47/string/typeof`, `x := "ab".typeof()`, errs.KindInvalidMethod, `use the builtin type_name(x)`},
+		{`tableA/A47/runes/class property`, `x := runes("ab").class`, errs.KindInvalidSelector, `use the builtin type_name(x)`},
+		{`tableA/A47/bytes/kind_of`, `x := bytes("ab").kind_of()`, errs.KindInvalidMethod, `use the builtin type_name(x)`},
+		{`tableA/A47/dict/type`, `x := dict({a: 1}).type()`, errs.KindInvalidMethod, `use the builtin type_name(x)`},
+		{`tableA/A47/range/typeof property`, `x := range(0, 3).typeof`, errs.KindInvalidSelector, `use the builtin type_name(x)`},
+		{`tableA/A47/int/class`, `x := (5).class()`, errs.KindInvalidMethod, `use the builtin type_name(x)`},
+		{`tableA/A47/float/kind_of`, `x := (1.5).kind_of()`, errs.KindInvalidMethod, `use the builtin type_name(x)`},
+		{`tableA/A47/decimal/type property`, `x := (1.5d).type`, errs.KindInvalidSelector, `use the builtin type_name(x)`},
+		{`tableA/A47/bool/typeof`, `x := true.typeof()`, errs.KindInvalidMethod, `use the builtin type_name(x)`},
+		{`tableA/A47/rune/class`, `x := 'a'.class()`, errs.KindInvalidMethod, `use the builtin type_name(x)`},
+		{`tableA/A47/byte/kind_of property`, `x := byte(1).kind_of`, errs.KindInvalidSelector, `use the builtin type_name(x)`},
+		{`tableA/A47/date/type`, `x := d"2026-01-01".type()`, errs.KindInvalidMethod, `use the builtin type_name(x)`},
+		{`tableA/A47/time/typeof`, `x := t"2026-01-01T00:00:00Z".typeof()`, errs.KindInvalidMethod, `use the builtin type_name(x)`},
+		{`tableA/A48/string/sprintf`, `x := "ab".sprintf()`, errs.KindInvalidMethod, `use an f-string, or format(spec)`},
+		{`tableA/A48/runes/printf`, `x := runes("ab").printf()`, errs.KindInvalidMethod, `use an f-string, or format(spec)`},
+		{`tableA/A48/bytes/sprintf property`, `x := bytes("ab").sprintf`, errs.KindInvalidSelector, `use an f-string, or format(spec)`},
+		{`tableA/A49/float/ceil`, `x := (1.5).ceil()`, errs.KindInvalidMethod, `use round_floor(0) / round_ceiling(0) / round_down(0)`},
+		{`tableA/A49/float/floor property`, `x := (1.5).floor`, errs.KindInvalidSelector, `use round_floor(0) / round_ceiling(0) / round_down(0)`},
+		{`tableA/A49/float/trunc`, `x := (1.5).trunc()`, errs.KindInvalidMethod, `use round_floor(0) / round_ceiling(0) / round_down(0)`},
+		{`tableA/A51/int/floor`, `x := (5).floor()`, errs.KindInvalidMethod, `an int is already whole: no rounding is needed`},
+		{`tableA/A51/int/ceil property`, `x := (5).ceil`, errs.KindInvalidSelector, `an int is already whole: no rounding is needed`},
+		{`tableA/A51/int/trunc`, `x := (5).trunc()`, errs.KindInvalidMethod, `an int is already whole: no rounding is needed`},
+		{`tableA/A51/int/round`, `x := (5).round(0, "half_up")`, errs.KindInvalidMethod, `an int is already whole: no rounding is needed`},
+		{`tableA/A50/error/message`, `x := error("e").message()`, errs.KindInvalidMethod, `use string() (the kind is kind())`},
+		{`tableA/A50/error/text`, `x := error("e").text()`, errs.KindInvalidMethod, `use string() (the kind is kind())`},
+		// table B — module members and identifiers
+		{`tableB/B1/println`, "m := import(\"io\")\nx := m.println", errs.KindInvalidSelector, `use io.print`},
+		{`tableB/B1/echo`, "m := import(\"io\")\nx := m.echo()", errs.KindInvalidMethod, `use io.print`},
+		{`tableB/B2/readline`, "m := import(\"io\")\nx := m.readline", errs.KindInvalidSelector, `use io.read_line`},
+		{`tableB/B2/gets`, "m := import(\"io\")\nx := m.gets()", errs.KindInvalidMethod, `use io.read_line`},
+		{`tableB/B3/parse`, "m := import(\"json\")\nx := m.parse", errs.KindInvalidSelector, `use json.decode`},
+		{`tableB/B3/from_json`, "m := import(\"json\")\nx := m.from_json()", errs.KindInvalidMethod, `use json.decode`},
+		{`tableB/B4/stringify`, "m := import(\"json\")\nx := m.stringify", errs.KindInvalidSelector, `use json.encode`},
+		{`tableB/B4/to_json`, "m := import(\"json\")\nx := m.to_json()", errs.KindInvalidMethod, `use json.encode`},
+		{`tableB/B5a/sqrt`, "m := import(\"math\")\nx := m.sqrt", errs.KindInvalidSelector, `use the float member x.sqrt() (an int: x.float().sqrt())`},
+		{`tableB/B5a/sqrt int`, "m := import(\"math\")\nx := m.sqrt(2)", errs.KindInvalidMethod, `use the float member x.sqrt() (an int: x.float().sqrt())`},
+		{`tableB/B5/abs`, "m := import(\"math\")\nx := m.abs(-1.5)", errs.KindInvalidMethod, `use the member x.abs()`},
+		{`tableB/B5/abs int`, "m := import(\"math\")\nx := m.abs(-2)", errs.KindInvalidMethod, `use the member x.abs()`},
+		{`tableB/B5b/pow`, "m := import(\"math\")\nx := m.pow(2.0, 3.0)", errs.KindInvalidMethod, `use the float member x.pow(y) (an int: x.float().pow(y))`},
+		{`tableB/B5c/round`, "m := import(\"math\")\nx := m.round(1.5)", errs.KindInvalidMethod, `use the float member x.round(n, mode) (an int is already whole)`},
+		{`tableB/B5d/log`, "m := import(\"math\")\nx := m.log(2.0)", errs.KindInvalidMethod, `use the float members x.ln(), x.log2(), x.log10() (an int: x.float().ln())`},
+		{`tableB/B5e/exp`, "m := import(\"math\")\nx := m.exp()", errs.KindInvalidMethod, `use the float member x.exp() (an int: x.float().exp())`},
+		{`tableB/B6/floor`, "m := import(\"math\")\nx := m.floor(1.5)", errs.KindInvalidMethod, `use the float members x.round_floor(0) / x.round_ceiling(0) (an int is already whole)`},
+		{`tableB/B6/ceil`, "m := import(\"math\")\nx := m.ceil", errs.KindInvalidSelector, `use the float members x.round_floor(0) / x.round_ceiling(0) (an int is already whole)`},
+		{`tableB/B7/min`, "m := import(\"math\")\nx := m.min", errs.KindInvalidSelector, `use the builtins min(a, b) / max(a, b)`},
+		{`tableB/B7/max`, "m := import(\"math\")\nx := m.max()", errs.KindInvalidMethod, `use the builtins min(a, b) / max(a, b)`},
+		{`tableB/B9/getenv`, "m := import(\"os\")\nx := m.getenv", errs.KindInvalidSelector, `use os.get_env`},
+		{`tableB/B9/env`, "m := import(\"os\")\nx := m.env()", errs.KindInvalidMethod, `use os.get_env`},
+		{`tableB/B10/time`, "m := import(\"clock\")\nx := m.time", errs.KindInvalidSelector, `use clock.now()`},
+		{`tableB/B10/timestamp`, "m := import(\"clock\")\nx := m.timestamp()", errs.KindInvalidMethod, `use clock.now()`},
+		{`tableB/B11/match`, "m := import(\"re\")\nx := m.match", errs.KindInvalidSelector, `use re.pattern(p), then its members`},
+		{`tableB/B11/test`, "m := import(\"re\")\nx := m.test()", errs.KindInvalidMethod, `use re.pattern(p), then its members`},
+		{`tableB/B12/nil`, `x := nil`, mistakeCompile, `use undefined`},
+		{`tableB/B12/NULL`, `NULL(1)`, mistakeCompile, `use undefined`},
+		{`tableB/B13/True`, `x := True`, mistakeCompile, `use true / false`},
+		{`tableB/B13/FALSE`, `FALSE(1)`, mistakeCompile, `use true / false`},
+		{`tableB/B14/println`, `x := println`, mistakeCompile, `import("io") and use io.print`},
+		{`tableB/B14/console`, `console(1)`, mistakeCompile, `import("io") and use io.print`},
+		{`tableB/B15/str`, `x := str`, mistakeCompile, `use string(x)`},
+		{`tableB/B15/toString`, `toString(1)`, mistakeCompile, `use string(x)`},
+		{`tableB/B16/typeof`, `x := typeof`, mistakeCompile, `use type_name(x)`},
+		{`tableB/B16/type`, `type(1)`, mistakeCompile, `use type_name(x)`},
+		{`tableB/B17/parseInt`, `x := parseInt`, mistakeCompile, `use int(x)`},
+		{`tableB/B17/Number`, `Number(1)`, mistakeCompile, `use int(x)`},
+		{`tableB/B18/parseFloat`, `x := parseFloat`, mistakeCompile, `use float(x)`},
+		{`tableB/B18/atof`, `atof(1)`, mistakeCompile, `use float(x)`},
+		{`tableB/B19/append`, `x := append`, mistakeCompile, `use the member: xs.push(x) or xs.concat(ys)`},
+		{`tableB/B20/panic`, `x := panic`, mistakeCompile, `use raise(x)`},
+		{`tableB/B20/fail`, `fail(1)`, mistakeCompile, `use raise(x)`},
+		{`tableB/B21/assert`, `x := assert`, mistakeCompile, `use require(cond, payload)`},
+		{`tableB/B21/ensure`, `ensure(1)`, mistakeCompile, `use require(cond, payload)`},
+		{`tableB/B22/sleep`, `x := sleep`, mistakeCompile, `import("clock") and use clock.sleep`},
+		{`tableB/B23/exit`, `x := exit`, mistakeCompile, `import("os") and use os.exit`},
+		{`tableB/B23/quit`, `quit(1)`, mistakeCompile, `import("os") and use os.exit`},
+		{`tableB/B24/self`, `x := self`, mistakeCompile, `a record's functions take the record explicitly: there is no self`},
+		{`tableB/B24/this`, `this(1)`, mistakeCompile, `a record's functions take the record explicitly: there is no self`},
+		{`tableB/B25/list`, `x := list`, mistakeCompile, `use array(x) or a literal [ … ]`},
+		{`tableB/B25/Array`, `Array(1)`, mistakeCompile, `use array(x) or a literal [ … ]`},
+		{`tableB/B26/map`, `x := map`, mistakeCompile, `use dict(x), or a record literal { … }`},
+		{`tableB/B26/object`, `object(1)`, mistakeCompile, `use dict(x), or a record literal { … }`},
+		{`tableB/B27/isinstance`, `x := isinstance`, mistakeCompile, `use is_int(x), is_string(x), … or type_name(x)`},
+		{`tableB/B27/is_a`, `is_a(1)`, mistakeCompile, `use is_int(x), is_string(x), … or type_name(x)`},
+		{`tableB/B28/try`, `x := try`, mistakeCompile, `a failure raises: handle it with defer and recover()`},
+		{`tableB/B28/catch`, `catch(1)`, mistakeCompile, `a failure raises: handle it with defer and recover()`},
+		// table C — a word from another language at a parse error
+		{`tableC/C1/1`, "x := 0\nwhile x < 3 { x++ }", mistakeParse, `write for cond { … } (for { … } loops forever)`},
+		{`tableC/C1/2`, `loop { }`, mistakeParse, `write for cond { … } (for { … } loops forever)`},
+		{`tableC/C1/3`, "x := 0\nuntil x > 3 { x++ }", mistakeParse, `write for cond { … } (for { … } loops forever)`},
+		{`tableC/C2/1`, `function f(x) { return x }`, mistakeParse, `write func(x) { … } or x => …`},
+		{`tableC/C2/2`, `f := lambda x: x`, mistakeParse, `write func(x) { … } or x => …`},
+		{`tableC/C2/3`, `sub f { }`, mistakeParse, `write func(x) { … } or x => …`},
+		{`tableC/C3/1`, `let x = 1`, mistakeParse, `write x := …`},
+		{`tableC/C3/2`, `my x = 1`, mistakeParse, `write x := …`},
+		{`tableC/C4/1`, "x := 1\ny := x and 2", mistakeParse, `write && / ||`},
+		{`tableC/C4/2`, "x := 1\ny := x or 2", mistakeParse, `write && / ||`},
+		{`tableC/C5/1`, `if true { } elif false { }`, mistakeParse, `write else if`},
+		{`tableC/C5/2`, `if true { } elseif false { }`, mistakeParse, `write else if`},
+		{`tableC/C6/1`, `try { x := 1 }`, mistakeParse, `a failure raises: handle it with defer and recover()`},
+		{`tableC/C6/2`, `rescue e { }`, mistakeParse, `a failure raises: handle it with defer and recover()`},
+		{`tableC/C7/1`, `throw "x"`, mistakeParse, `write raise(x)`},
+		{`tableC/C8/1`, `class Foo { }`, mistakeParse, `there are no classes: use a record { … } with function fields`},
+		{`tableC/C8/2`, `type Foo { }`, mistakeParse, `there are no classes: use a record { … } with function fields`},
+		{`tableC/C9/1`, "x := 1\nswitch x { }", mistakeParse, `write if … else if …`},
+		{`tableC/C9/2`, `when x { }`, mistakeParse, `write if … else if …`},
+		{`tableC/C10/1`, `if true then x := 1 end`, mistakeParse, `blocks are written with { … }`},
+		{`tableC/C10/2`, `begin x := 1 end`, mistakeParse, `blocks are written with { … }`},
+		{`tableC/C10c/do while`, "x := 0\ndo { x++ } while x < 3", mistakeParse, `there is no do: write for { … } and break out of it`},
+		{`tableC/C10c/followed`, "x := 0\nfor {\n\tx++\n\tif x >= 3 { break }\n}\nrequire(x == 3, x)", mistakeRuns, ""},
+		{`tableC/C11/1`, "xs := [1]\nforeach x in xs { }", mistakeParse, `write for x in xs { … }`},
+		{`tableC/C11/2`, "xs := [1]\neach x in xs { }", mistakeParse, `write for x in xs { … }`},
+		{`tableC/C12/1`, `yield 1`, mistakeParse, `not in the language: a function answers one value`},
+		{`tableC/C12/2`, `async func() { }`, mistakeParse, `not in the language: a function answers one value`},
+		{`tableC/C13/1`, `from io import print`, mistakeParse, `write m := import("name")`},
+		{`tableC/C13/2`, `include io`, mistakeParse, `write m := import("name")`},
+		{`tableC/C14/1`, `nil x`, mistakeParse, `use undefined`},
+		{`tableC/C14/2`, "x := 1\nNone x", mistakeParse, `use undefined`},
+		{`tableC/C14/not on the word`, `x := [1, 2 nil]`, mistakeParse, ""}, // a statement word: only where a statement begins
+		{`tableC/C15/1`, "x := 1\nif x is 1 { }", mistakeParse, `write == / !=`},
+		{`tableC/C15/2`, "x := 1\nif x isnt 1 { }", mistakeParse, `write == / !=`},
+
+		// A49 on decimal: the same members, the same signature
+		{"tableA/A49/decimal/floor", `x := (1.5d).floor()`, errs.KindInvalidMethod, "use round_floor(0) / round_ceiling(0) / round_down(0)"},
+		{"tableA/A49/decimal/trunc property", `x := (1.5d).trunc`, errs.KindInvalidSelector, "use round_floor(0) / round_ceiling(0) / round_down(0)"},
+
+		// the spelling fix: camelCase → snake_case, when the result exists on the receiver (a row wins over it)
+		{"spelling/isEmpty", `x := [1].isEmpty()`, errs.KindInvalidMethod, "use is_empty()"},
+		{"spelling/isEmpty on a dict (the fix spells it as row A24)", `x := dict({a: 1}).isEmpty()`, errs.KindInvalidMethod, "use is_empty()"},
+		{"spelling/flatMap", `x := [1].flatMap(v => [v])`, errs.KindInvalidMethod, "use flat_map"},
+		{"spelling/forEach", `x := "ab".forEach(c => c)`, errs.KindInvalidMethod, "use for_each"},
+		{"spelling/padStart", `x := "ab".padStart(4)`, errs.KindInvalidMethod, "use pad_start"},
+		{"spelling/HasPrefix", `x := "ab".HasPrefix("a")`, errs.KindInvalidMethod, "use has_prefix"},
+		{"spelling/property", `x := runes("ab").splitLines`, errs.KindInvalidSelector, "use split_lines"},
+		{"spelling/module", "m := import(\"os\")\nx := m.getEnv(\"A\")", errs.KindInvalidMethod, "use os.get_env"},
+		{"spelling/identifier", `x := isInt(1)`, mistakeCompile, "use is_int"},
+		{"spelling/no such member", `x := [1].fooBar()`, errs.KindInvalidMethod, ""},
+		{"spelling/followed", `x := [[1].is_empty(), dict({a: 1}).is_empty(), [1].flat_map(v => [v]), "ab".pad_start(4), "ab".has_prefix("a"), runes("ab").split_lines(), is_int(1)]`, mistakeRuns, ""},
+
+		// did-you-mean: one, two and three candidates, nearest first; a far-off name has none
+		{"dym/member, one", `x := [1].sort_byx()`, errs.KindInvalidMethod, "did you mean sort_by?"}, // rsort_by: another first letter
+		{"dym/member, two", `x := [1].count_bf()`, errs.KindInvalidMethod, "did you mean count_by or count_if?"},
+		{"dym/member, two edits", `x := [1].insort_in_place()`, errs.KindInvalidMethod, "did you mean insert_in_place?"},
+		{"dym/property, one", `x := (1.5).roudn`, errs.KindInvalidSelector, "did you mean round?"},
+		{"dym/property, two", `x := [1].count_bf`, errs.KindInvalidSelector, "did you mean count_by or count_if?"},
+		{"dym/property, far off", `x := [1].zzzzzz`, errs.KindInvalidSelector, ""},
+		{"dym/module member, one", "m := import(\"json\")\nx := m.decod", errs.KindInvalidSelector, "did you mean decode?"},
+		{"dym/module member, two", "m := import(\"math\")\nx := m.asinx(1)", errs.KindInvalidMethod, "did you mean asin or asinh?"},
+		{"dym/module member, three", "m := import(\"math\")\nx := m.atanx(1)", errs.KindInvalidMethod, "did you mean atan, atan2 or atanh?"},
+		{"dym/module member, case", "m := import(\"math\")\nx := m.PI", errs.KindInvalidSelector, "did you mean pi?"},
+		{"dym/module member, far off", "m := import(\"io\")\nx := m.zzzzz", errs.KindInvalidSelector, ""},
+		// never a did-you-mean over a record's field names (they may be data): the soft read only
+		{"dym/record field, a close name", "r := {name: 1}\nx := r.nmae", errs.KindKeyNotFound, "write r.?nmae if the field may be absent"},
+		{"dym/record field, two close names", "r := {name: 1, nme: 2}\nx := r.nmae", errs.KindKeyNotFound, "write r.?nmae if the field may be absent"},
+		{"dym/record field, far off", "r := {name: 1}\nx := r.zzzzz", errs.KindKeyNotFound, "write r.?zzzzz if the field may be absent"},
+		{"dym/record field, many fields", "r := record(range(0, 64).reduce(dict({ab: 1}), (d, i) => d.merge(dict([[f\"f{i}\", i]]))))\nrequire(len(r) == 65, len(r))\nx := r.ac", errs.KindKeyNotFound, "write r.?ac if the field may be absent"},
+		{"dym/record field, decoded data", "json := import(\"json\")\nr := json.decode(`{\"anna\": 1, \"anne\": 2, \"data\": 3, \"value\": 4}`)\nx := r.ann", errs.KindKeyNotFound, "write r.?ann if the field may be absent"},
+		{"dym/record field, decoded data, a swap", "json := import(\"json\")\nr := json.decode(`{\"amount\": 1, \"email\": 2}`)\nx := r.emial", errs.KindKeyNotFound, "write r.?emial if the field may be absent"},
+		{"dym/record key access", "r := {name: 1}\nx := r[\"nmae\"]", errs.KindKeyNotFound, `write r[?"nmae"] if the key may be absent`},
+		{"dym/dict key", "d := dict({name: 1})\nx := d[\"nmae\"]", errs.KindKeyNotFound, `write d[?"nmae"] or d.get("nmae", default)`},
+		{"dym/dict selector near a member", `x := dict({a: 1}).kyes`, errs.KindInvalidSelector, `a dict key is read with d["kyes"]`},
+		{"dym/dict call near a member", `x := dict({a: 1}).kyes()`, errs.KindInvalidMethod, "did you mean keys?"},
+		{"dym/dict selector, a key", `x := dict({name: 1}).name`, errs.KindInvalidSelector, `a dict key is read with d["name"]`},
+		{"dym/dict selector, a row name", `x := dict({a: 1}).length`, errs.KindInvalidSelector, "use len()"},
+		{"dym/identifier, one", "count := 1\nx := coutn + 1", mistakeCompile, "did you mean count?"},
+		{"dym/identifier, two", "abcde := 1\nabcdf := 2\nx := abcdg", mistakeCompile, "did you mean abcde or abcdf?"},
+		{"dym/identifier, a local", "f := func() {\n\tcount := 1\n\treturn coutn\n}", mistakeCompile, "did you mean count?"},
+		{"dym/identifier, 5 letters, one edit", "total := 1\nx := totel", mistakeCompile, "did you mean total?"},
+		{"dym/identifier, 4 letters, a missing letter", "total := 1\nx := totl", mistakeCompile, "did you mean total?"}, // a missing letter in a short name
+		{"dym/identifier, a substitution is no match", "x := data", mistakeCompile, ""},                                 // the builtin date is visible: no hint
+		{"dym/identifier, 2 letters", "ab := 1\nx := ba", mistakeCompile, ""},
+		{"dym/identifier, Ture", `x := Ture`, mistakeCompile, "did you mean true?"}, // a swapped pair, case ignored
+		{"dym/identifier, a builtin", `x := lne([1])`, mistakeCompile, "did you mean len?"},
+		{"dym/identifier, an assignment", "count := 1\ncoutn += 2", mistakeCompile, "did you mean count?"},
+		{"dym/identifier, far off", `x := zzzzzz`, mistakeCompile, ""},
+		{"dym/identifier, placeholder", `x := _`, mistakeCompile, ""},
+		{"dym/module, one", `x := import("maths")`, mistakeCompile, "did you mean math?"},
+		{"dym/module, a swap", `x := import("jsno")`, mistakeCompile, "did you mean json?"},
+		{"dym/module, a short name with a missing letter", `x := import("jsn")`, mistakeCompile, "did you mean json?"},
+		{"dym/module, far off", `x := import("zzzzzz")`, mistakeCompile, ""},
+		{"dym/module-owned type, no rows", `x := import("re").pattern("a").filter()`, errs.KindInvalidMethod, ""},
+
+		// no own name is close: a row's written name ONE swapped adjacent pair away, and no other edit
+		{"near row/lenght", `x := "abc".lenght()`, errs.KindInvalidMethod, "use len()"},
+		{"near row/fliter", `x := [1].fliter(v => true)`, errs.KindInvalidMethod, "use keep_if"},
+		{"near row/pirntln identifier", `pirntln(1)`, mistakeCompile, `import("io") and use io.print`},
+		{"near row/io.pirntln", "io := import(\"io\")\nio.pirntln(1)", errs.KindInvalidMethod, "use io.print"},
+		{"near row/io.pirnt", "io := import(\"io\")\nio.pirnt(1)", errs.KindInvalidMethod, "did you mean print?"}, // an own name first
+		{"near row/apend, a missing letter", `x := [1].apend(2)`, errs.KindInvalidMethod, ""},
+		{"near row/prinln identifier, a missing letter", `prinln(1)`, mistakeCompile, ""},
+		{"near row/io.prinln, a missing letter", "io := import(\"io\")\nio.prinln(1)", errs.KindInvalidMethod, ""},
+		{"near row/a row that does not apply", `x := range(0, 3).select()`, errs.KindInvalidMethod, ""},
+
+		// no advice rather than wrong advice — names that reached a row or a member by two edits, or by a
+		// near written name, now answer nothing
+		{"narrow/sort_asc", `x := [1].sort_asc()`, errs.KindInvalidMethod, ""},
+		{"narrow/union", `x := [1].union()`, errs.KindInvalidMethod, ""},
+		{"narrow/unzip", `x := [1].unzip()`, errs.KindInvalidMethod, ""},
+		{"narrow/dump", `x := [1].dump()`, errs.KindInvalidMethod, ""},
+		{"narrow/fetch", `x := [1].fetch()`, errs.KindInvalidMethod, ""},
+		{"narrow/present", `x := [1].present()`, errs.KindInvalidMethod, ""},
+		{"narrow/top", `x := [1].top()`, errs.KindInvalidMethod, ""},
+		{"narrow/remove_all", `x := [1].remove_all()`, errs.KindInvalidMethod, ""},
+		{"narrow/mkString", `x := [1].mkString()`, errs.KindInvalidMethod, ""},
+		{"narrow/explode", `x := [1].explode()`, errs.KindInvalidMethod, ""},
+		{"narrow/chars", `x := "s".chars()`, errs.KindInvalidMethod, ""},
+		{"narrow/group on string", `x := "s".group()`, errs.KindInvalidMethod, ""},
+		{"narrow/tolist", `x := "s".tolist()`, errs.KindInvalidMethod, ""},
+		{"narrow/gsub on array", `x := [1].gsub()`, errs.KindInvalidMethod, ""},
+		{"narrow/detect on dict", `x := dict({a: 1}).detect()`, errs.KindInvalidMethod, ""},
+		{"narrow/inject on dict", `x := dict({a: 1}).inject()`, errs.KindInvalidMethod, ""},
+		{"narrow/upcase on dict", `x := dict({a: 1}).upcase()`, errs.KindInvalidMethod, ""},
+		{"narrow/Count on int", `x := (5).Count()`, errs.KindInvalidMethod, ""},
+		{"narrow/identifier value", `x := value`, mistakeCompile, ""},
+		{"narrow/identifier quiet", `x := quiet`, mistakeCompile, ""},
+		{"narrow/identifier sleepy", `x := sleepy`, mistakeCompile, ""},
+		{"narrow/identifier failed", `x := failed`, mistakeCompile, ""},
+		// a dict's bare selector is a key read; the call form keeps the row
+		{"narrow/d.update is a key read", "d := dict({a: 1})\nx := d.update", errs.KindInvalidSelector, `a dict key is read with d["update"]`},
+		{"narrow/d.update() is a row", "d := dict({a: 1})\nx := d.update()", errs.KindInvalidMethod, "use merge"},
+		// the threshold: under 5 runes a swap only; 5 to 9 one edit; 10 and more two; the same first letter
+		{"narrow/10 letters, two edits", `x := "abc".trim_stxrx()`, errs.KindInvalidMethod, "did you mean trim_start?"},
+		{"narrow/9 letters, two edits", `x := "abc".trim_exxx()`, errs.KindInvalidMethod, ""},
+		{"narrow/8 letters, two edits", `x := "abc".trim_exx()`, errs.KindInvalidMethod, ""},
+		{"narrow/7 letters, two edits", `x := "abc".lowerxx()`, errs.KindInvalidMethod, ""},
+		{"narrow/4 letters, a missing letter", `x := "abc".uppr()`, errs.KindInvalidMethod, "did you mean upper?"},
+		{"narrow/5 letters, a substitution", `x := "abc".uppor()`, errs.KindInvalidMethod, "did you mean upper?"},
+		{"narrow/4 letters, an inserted letter", `x := "abc".lowr()`, errs.KindInvalidMethod, "did you mean lower?"},
+		{"narrow/3 letters, a substitution", `x := "abc".lan()`, errs.KindInvalidMethod, ""},
+		{"narrow/5 letters, one edit", `x := "abc".uppar()`, errs.KindInvalidMethod, "did you mean upper?"},
+		{"narrow/5 letters, another first letter", `x := "abc".lpper()`, errs.KindInvalidMethod, ""},
+		{"narrow/4 letters, a swap", `x := [1].lne()`, errs.KindInvalidMethod, "did you mean len?"},
+		{"narrow/first two swapped", `x := "abc".rtim()`, errs.KindInvalidMethod, "did you mean trim?"},
+		// names that must give no did-you-mean (a short name, or another first letter)
+		{"narrow/bin on array", `x := [1].bin()`, errs.KindInvalidMethod, ""},
+		{"narrow/cap on array", `x := [1].cap()`, errs.KindInvalidMethod, ""},
+		{"narrow/set on array", `x := [1].set()`, errs.KindInvalidMethod, ""},
+		{"narrow/put on array", `x := [1].put()`, errs.KindInvalidMethod, ""},
+		{"narrow/bin on string", `x := "s".bin()`, errs.KindInvalidMethod, ""},
+		{"narrow/cap on string", `x := "s".cap()`, errs.KindInvalidMethod, ""},
+		{"narrow/set on string", `x := "s".set()`, errs.KindInvalidMethod, ""},
+		{"narrow/put on string", `x := "s".put()`, errs.KindInvalidMethod, ""},
+		{"narrow/power", `x := "s".power()`, errs.KindInvalidMethod, ""},
+		{"narrow/bound", `x := (2.5).bound()`, errs.KindInvalidMethod, ""},
+		{"narrow/data beside date", `x := data`, mistakeCompile, ""},
+		{"narrow/z beside x", "x := 1; y := z", mistakeCompile, ""},
+		{"narrow/math.pv", "m := import(\"math\")\nx := m.pv", errs.KindInvalidSelector, ""},
+		{"narrow/clock.pow", "m := import(\"clock\")\nx := m.pow", errs.KindInvalidSelector, ""},
+		{"narrow/path.exit", "m := import(\"path\")\nx := m.exit", errs.KindInvalidSelector, "did you mean ext?"}, // accepted: a missing letter
+		{"narrow/fin.date", "m := import(\"fin\")\nx := m.date", errs.KindInvalidSelector, ""},
+		{"narrow/io.read_file", "m := import(\"io\")\nx := m.read_file", errs.KindInvalidSelector, ""},
+		{"narrow/fs.readline", "m := import(\"fs\")\nx := m.readline", errs.KindInvalidSelector, ""},
+		{"narrow/sqrt on array", `x := [1].sqrt()`, errs.KindInvalidMethod, ""},
+		{"narrow/max on dict", `x := dict({a: 1}).max()`, errs.KindInvalidMethod, ""},
+		{"narrow/rune on string", `x := "a".rune()`, errs.KindInvalidMethod, "did you mean runes?"}, // accepted: an inserted letter
+		// names that still work
+		{"narrow/uper", `x := "abc".uper()`, errs.KindInvalidMethod, "did you mean upper?"},
+		{"narrow/UPER, case ignored by the insert step", `x := "ab".UPER()`, errs.KindInvalidMethod, "did you mean upper?"},
+		{"narrow/Jsn module, case ignored by the insert step", `x := import("Jsn")`, mistakeCompile, "did you mean json?"},
+		{"narrow/trim_strat", `x := "abc".trim_strat()`, errs.KindInvalidMethod, "did you mean trim_start?"},
+		{"narrow/revrese", `x := [1].revrese()`, errs.KindInvalidMethod, "did you mean reverse?"},
+		{"narrow/contians", `x := "abc".contians("a")`, errs.KindInvalidMethod, "did you mean contains?"},
+		{"narrow/repalce", `x := "abc".repalce("a", "b")`, errs.KindInvalidMethod, "did you mean replace?"},
+		{"narrow/Len", `x := "abc".Len()`, errs.KindInvalidMethod, "did you mean len?"},
+		{"narrow/has_perfix", `x := "abc".has_perfix("a")`, errs.KindInvalidMethod, "did you mean has_prefix?"},
+		// no name hint on undefined: its members are conversions, which raise on it
+		{"narrow/undefined property", "x := undefined\ny := x.data", errs.KindInvalidSelector, ""},
+		{"narrow/undefined member", "x := undefined\ny := x.strng()", errs.KindInvalidMethod, ""},
+		{"narrow/undefined row name", "x := undefined\ny := x.toString()", errs.KindInvalidMethod, ""},
+		// a hint that would break the one-line style is none
+		{"style/field with a line break", "r := record(dict([[\"name\\n\", 1]]))\nx := r.name", errs.KindKeyNotFound, "write r.?name if the field may be absent"},
+		{"style/field with a tab", "r := record(dict([[\"na\\tme\", 1]]))\nx := r.na_me", errs.KindKeyNotFound, "write r.?na_me if the field may be absent"},
+		{"style/three long candidates", "r := record(dict([[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", 1], [\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab\", 2], [\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaac\", 3]]))\nx := r.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaad", errs.KindKeyNotFound, "write r.?field if the field may be absent"},
+		{"style/a short field beside them", "r := record(dict([[\"name\", 1], [\"name\\n\", 2]]))\nx := r.nmae", errs.KindKeyNotFound, "write r.?nmae if the field may be absent"},
+		// a dict's bare selector is most often a key read: the key advice, except the size row; the call
+		// form keeps the rows, the spelling fix and did-you-mean
+		{"dict property/items", `x := dict({a: 1}).items`, errs.KindInvalidSelector, `a dict key is read with d["items"]`},
+		{"dict property/entries", `x := dict({a: 1}).entries`, errs.KindInvalidSelector, `a dict key is read with d["entries"]`},
+		{"dict property/type", `x := dict({a: 1}).type`, errs.KindInvalidSelector, `a dict key is read with d["type"]`},
+		{"dict property/value", `x := dict({a: 1}).value`, errs.KindInvalidSelector, `a dict key is read with d["value"]`},
+		{"dict property/key", `x := dict({a: 1}).key`, errs.KindInvalidSelector, `a dict key is read with d["key"]`},
+		{"dict property/data", `x := dict({a: 1}).data`, errs.KindInvalidSelector, `a dict key is read with d["data"]`},
+		{"dict property/length", `x := dict({a: 1}).length`, errs.KindInvalidSelector, "use len()"},
+		{"dict property/size", `x := dict({a: 1}).size`, errs.KindInvalidSelector, "use len()"},
+		{"dict property/Count", `x := dict({a: 1}).Count`, errs.KindInvalidSelector, "use len()"},
+		{"dict property/update", `x := dict({a: 1}).update`, errs.KindInvalidSelector, `a dict key is read with d["update"]`},
+		{"dict property/delete", `x := dict({a: 1}).delete`, errs.KindInvalidSelector, `a dict key is read with d["delete"]`},
+		{"dict property/has_key", `x := dict({a: 1}).has_key`, errs.KindInvalidSelector, `a dict key is read with d["has_key"]`},
+		{"dict property/forEach", `x := dict({a: 1}).forEach`, errs.KindInvalidSelector, `a dict key is read with d["forEach"]`},
+		{"dict property/near a member", `x := dict({a: 1}).kyes`, errs.KindInvalidSelector, `a dict key is read with d["kyes"]`},
+		{"dict property/a key", `x := dict({name: 1}).name`, errs.KindInvalidSelector, `a dict key is read with d["name"]`},
+		{"dict call/items()", `x := dict({a: 1}).items()`, errs.KindInvalidMethod, "use array() (the entries as [key, value] pairs)"},
+		{"dict call/entries()", `x := dict({a: 1}).entries()`, errs.KindInvalidMethod, "use array() (the entries as [key, value] pairs)"},
+		{"dict call/update(x)", `x := dict({a: 1}).update(dict({b: 2}))`, errs.KindInvalidMethod, "use merge"},
+		{"dict call/kyes()", `x := dict({a: 1}).kyes()`, errs.KindInvalidMethod, "did you mean keys?"},
+		{"dict call/forEach()", `x := dict({a: 1}).forEach(k => k)`, errs.KindInvalidMethod, "use for_each"},
+		// table C by position: the statement begins with the word, the parser gives up later in it
+		{"position/while (…) {", "i := 0\nwhile (i < 3) { i++ }", mistakeParse, "write for cond { … } (for { … } loops forever)"},
+		{"position/let x = 1", `let x = 1`, mistakeParse, "write x := …"},
+		{"position/try … catch, first error", `try { x := 1 } catch (e) { }`, mistakeParse, "a failure raises: handle it with defer and recover()"},
+		{"position/} catch (e) {", "if true {\n\tx := 1\n} catch (e) {\n}", mistakeParse, "a failure raises: handle it with defer and recover()"},
+		{"position/} catch (e) { on one line", `if true { x := 1 } catch (e) { }`, mistakeParse, "a failure raises: handle it with defer and recover()"},
+		{"position/foreach (x in xs) {", "xs := [1]\nforeach (x in xs) { }", mistakeParse, "write for x in xs { … }"},
+		{"position/switch (x) {", "x := 1\nswitch (x) { }", mistakeParse, "write if … else if …"},
+		{"position/f := function(x) {", `f := function(x) { return x }`, mistakeParse, "write func(x) { … } or x => …"},
+		{"position/def f(x):", `def f(x): return x`, mistakeParse, "write func(x) { … } or x => …"},
+		{"position/f := lambda x: x", `f := lambda x: x`, mistakeParse, "write func(x) { … } or x => …"},
+		{"position/a nested statement", "f := func() {\n\tlet y = 1\n}", mistakeParse, "write x := …"},
+		{"position/an inner statement without a word", "if true {\n\ty := 1 2\n}", mistakeParse, ""},
+		// infix words: only where the parser fails on the word
+		{"position/if a and b", "a := 1\nb := 2\nif a and b { }", mistakeParse, "write && / ||"},
+		{"position/then", "x := 1\nif x == 1 then { }", mistakeParse, "blocks are written with { … }"},
+		{"position/elif", "a := 1\nb := 2\nif a { } elif b { }", mistakeParse, "write else if"},
+		{"position/not where an operand is expected", `x := not true`, mistakeParse, "write !x"},
+		{"position/not elsewhere", `x := 1 not 2`, mistakeParse, ""},
+		// the words used as names: a valid program runs, an unrelated error after the name has no hint
+		{"position/names that run", "end := 5\nmatch := [end]\ntype := {while: 1, each: 2}\nf := func(let, do) { return let + do }\n" +
+			"loop := f(match[0], type.while)\nrequire(loop == 6 && type.each == 2, loop)\nfor fn in [1] { }\nsub := x => x\nx := sub(end)", mistakeRuns, ""},
+		{"position/a parameter named end", `f := func(end { return 1 })`, mistakeParse, ""},
+		{"position/a selector named type", "r := {type: 1}\ny := r.type 2", mistakeParse, ""},
+		{"position/a variable named end", "end := 5; z := end +* 2", mistakeParse, ""},
+		{"position/a variable named match", "match := [1]; w := match[0 1]", mistakeParse, ""},
+		{"position/a word as a callee", "type := x => x\ntype(1) 2", mistakeParse, ""},
+		{"position/an infix word in a parameter list", `f := func(a and) { }`, mistakeParse, ""},
+		{"position/nil not at a statement start", `x := [1, 2 nil]`, mistakeParse, ""},
+		// compile time: a module used without its import; the keywords that read as values
+		{"compile/io without the import", `io.print(1)`, mistakeCompile, `import it first: io := import("io")`},
+		{"compile/json without the import", `x := json.encode(1)`, mistakeCompile, `import it first: json := import("json")`},
+		{"compile/ture", `x := ture`, mistakeCompile, "did you mean true?"},
+		{"compile/flase", `x := flase`, mistakeCompile, "did you mean false?"},
+		{"compile/undefind", `x := undefind`, mistakeCompile, "did you mean undefined?"},
+
+		// the 2026-12-03 probes
+		{"probe/xs.filter(f)", "xs := [1, 2]\nf := x => x > 1\nys := xs.filter(f)", errs.KindInvalidMethod, "use keep_if"},
+		{"probe/io.println(x)", "io := import(\"io\")\nx := 1\nio.println(x)", errs.KindInvalidMethod, "use io.print"},
+
+		// a parse error with no table word has no hint; an error that has its own keeps it
+		{"parse/no word", `x := 1 2`, mistakeParse, ""},
+		{"parse/own hint beside a word", "end := [1]\nx := end[0..1:2]", mistakeParse, "spell a slice with ':': x[lo:hi], x[lo:hi:step], x[?lo:?hi]"},
+		{"parse/not is a keyword", `x := not 1`, mistakeParse, "write !x"},
+
+		// the hint travels with the error through recover() and a re-raise
+		{"carry/recover and raise", recoverAndRaise + `x := "abc".uper()`, errs.KindInvalidMethod, "did you mean upper?"},
+		{"carry/raise a copy", "defer func() {\n\traise(recover().copy())\n}()\nx := \"abc\".uper()", errs.KindInvalidMethod, "did you mean upper?"},
+		{"carry/raise frozen", "defer func() {\n\traise(recover().freeze())\n}()\nx := \"abc\".uper()", errs.KindInvalidMethod, "did you mean upper?"},
+		{"carry/through error()", "defer func() {\n\traise(error(recover()))\n}()\nx := \"abc\".uper()", errs.KindInvalidMethod, "did you mean upper?"},
+		{"carry/out of a function", "f := func() {\n\t" + strings.ReplaceAll(recoverAndRaise, "\n", "\n\t") + "return \"abc\".uper()\n}\nx := f()", errs.KindInvalidMethod, "did you mean upper?"},
+		{"carry/nested defers", "f := func() {\n\tdefer func() { raise(recover()) }()\n\tdefer func() { raise(recover()) }()\n\treturn [1].lne()\n}\nx := f()", errs.KindInvalidMethod, "did you mean len?"},
+		{"carry/caught and kept", "r := undefined\ndefer func() { r = recover() }()\nx := \"abc\".uper()", mistakeRuns, ""},
+		{"carry/replaced in a defer", "defer func() {\n\trecover()\n\traise(\"other\")\n}()\nx := \"abc\".uper()", core.KindUser, ""},
+
+		// an error the script builds has no hint
+		{"script/raise", `raise("uper")`, core.KindUser, ""},
+		{"script/raise error", `raise(error("x"))`, core.KindUser, ""},
+		{"script/require", `require(false, "p")`, errs.KindRequirement, ""},
+
+		// the message says what happened; the guidance is the hint (one row per family and site wording)
+		{"advice/value form given a function", `x := [1].keep(v => true)`, errs.KindInvalidArgumentType, "a function is a test: use keep_if"},
+		{"advice/value form given a function, two tests", `x := [1].contains(v => true)`, errs.KindInvalidArgumentType, "a function is a test: use contains_if or any"},
+		{"advice/array + element", `x := [1] + 2`, errs.KindInvalidBinaryOperator, "+ joins two arrays; to add one element, use push"},
+		{"advice/array += element", `a := [1]; a += 2`, errs.KindInvalidBinaryOperator, "+ joins two arrays; to add one element, use push"},
+		{"advice/- on a collection", `x := "ab" - "b"`, errs.KindInvalidBinaryOperator, "- is not defined on a collection: use remove"},
+		{"advice/- on a dict", `x := dict({a: 1}) - "a"`, errs.KindInvalidBinaryOperator, "- is not defined on a collection: use remove"},
+		{"advice/undefined operand", `u := undefined; x := u + 1`, errs.KindInvalidBinaryOperator, "undefined has no value: test for it with == / !=, or supply a default"},
+		{"advice/undefined operand, folded", `x := undefined + 1`, errs.KindInvalidBinaryOperator, "undefined has no value: test for it with == / !=, or supply a default"},
+		{"advice/undefined unary", `u := undefined; x := -u`, errs.KindInvalidUnaryOperator, "undefined has no value: test for it with == / !=, or supply a default"},
+		{"advice/in with a function", `f := v => true; x := f in [1]`, errs.KindInvalidValue, "to test the elements, use contains_if(f) or any(f)"},
+		{"advice/array argument spread", `x := "abc".contains(["a"])`, errs.KindInvalidArgumentType, "to pass several, spread it: s.contains(xs...)"},
+		{"advice/array argument spread, in", `x := [1] in range(0, 3)`, errs.KindInvalidArgumentType, "to pass several, spread it: r.contains(xs...)"},
+		{"advice/array argument spread, dict", `x := dict({a: 1}).contains(["a"])`, errs.KindInvalidArgumentType, "to pass several, spread it: d.contains(xs...)"},
+		{"advice/array argument, one value", `x := "abc".index(["a"])`, errs.KindInvalidArgumentType, "a member never unpacks an array: pass one value"},
+		{"advice/array items after a position", `x := "ab".insert(0, ["c"])`, errs.KindInvalidArgumentType, "to pass several, spread it: s.insert(i, xs...)"},
+		{"advice/array items of splice", `x := "ab".splice(0, 1, ["c"])`, errs.KindInvalidArgumentType, "to pass several, spread it: s.splice(start, n, xs...)"},
+		{"advice/concat an element", `x := [1].concat(2)`, errs.KindInvalidArgumentType, "concat joins sequences; to add one element, use push"},
+		{"advice/concat_first an element", `x := [1].concat_first(2)`, errs.KindInvalidArgumentType, "concat joins sequences; to add one element, use push_first"},
+		{"advice/concat an int on text", `x := "ab".concat(98)`, errs.KindInvalidArgumentType, "an int is a number, not text: write a symbol as a rune ('b'), or use push(98)"},
+		{"advice/concat_first an int on text", `x := bytes("ab").concat_first(98)`, errs.KindInvalidArgumentType, "an int is a number, not text: write a symbol as a rune ('b'), or use push_first(98)"},
+		{"advice/text in a symbol set", `x := "ab".trim("ab")`, errs.KindInvalidArgumentType, "one argument is one symbol: write the symbol as 'x'"},
+		{"advice/text in an octet set", `x := bytes("ab").trim("ab")`, errs.KindInvalidArgumentType, "one argument is one octet: write the octet as b'x'"},
+		{"advice/sequence verb given an element", `x := [1, 2].has_prefix(1)`, errs.KindInvalidArgumentType, "to match one element, wrap it: [x]"},
+		{"advice/anchored verb given a function", `x := "ab".has_prefix(c => true)`, errs.KindInvalidArgumentType, "to test the first element, write f(xs.first())"},
+		{"advice/anchored verb given a function, array", `x := [1].remove_suffix(c => true)`, errs.KindInvalidArgumentType, "to test the last element, write f(xs.last())"},
+		{"advice/followed: anchored", `f := c => true; xs := "ab"; x := [f(xs.first()), f(xs.last())]`, mistakeRuns, ""},
+		{"advice/pad fill a run", `x := "ab".pad_start(5, "xy")`, errs.KindInvalidArgumentType, "a run fill hides a truncation rule: build the run and concat it"},
+		{"advice/push text", `x := bytes("ab").push("cd")`, errs.KindInvalidArgumentType, "a sequence never reads as one element here: to add text, use concat"},
+		{"advice/push_first text", `x := "ab".push_first("cd")`, errs.KindInvalidArgumentType, "a sequence never reads as one element here: to add text, use concat_first"},
+		{"advice/push_in_place text", `x := runes("ab").push_in_place("cd")`, errs.KindInvalidArgumentType, "a sequence never reads as one element here: to add text, use concat_in_place"},
+		{"advice/insert text", `x := "ab".insert(1, "cd")`, errs.KindInvalidArgumentType, "a sequence never reads as one element here: to insert text, use splice(i, 0, text)"},
+		{"advice/insert_in_place text", `x := bytes("ab").insert_in_place(1, "cd")`, errs.KindInvalidArgumentType, "a sequence never reads as one element here: to insert text, use splice_in_place(i, 0, text)"},
+		{"advice/followed: concat, splice", `x := [bytes("ab").concat("cd"), "ab".concat_first("cd"), runes("ab").concat_in_place("cd"), "ab".splice(1, 0, "cd"), bytes("ab").splice_in_place(1, 0, "cd")]`, mistakeRuns, ""},
+		{"advice/push a function", `x := "ab".push(c => true)`, errs.KindInvalidArgumentType, ""},
+		{"advice/insert a function", `x := runes("ab").insert(0, c => true)`, errs.KindInvalidArgumentType, ""},
+		{"advice/pad fill a function", `x := bytes("ab").pad_start(5, c => true)`, errs.KindInvalidArgumentType, ""},
+		{"advice/map answered undefined", `x := "ab".map(c => undefined)`, errs.KindInvalidValue, "to drop an element, use flat_map"},
+		{"advice/map answered a sequence", `x := runes("ab").map(c => "xy")`, errs.KindInvalidValue, "to concatenate the sequences, use flat_map"},
+		{"advice/followed: flat_map", `x := ["ab".flat_map(c => undefined), runes("ab").flat_map(c => "xy")]`, mistakeRuns, ""},
+		{"advice/submap", `x := dict({a: 1}) in dict({a: 1})`, errs.KindNotImplemented, "test each entry: dict(m).all((k, v) => k in d && d[k] == v)"},
+		{"advice/submap, records", `x := {a: 1} in {a: 1}`, errs.KindNotImplemented, "test each entry: dict(m).all((k, v) => k in d && d[k] == v)"},
+		{"advice/submap, contains", `x := dict({a: 1}).contains({a: 1})`, errs.KindNotImplemented, "test each entry: dict(m).all((k, v) => k in d && d[k] == v)"},
+		{"advice/followed: submap", "sub := (d, m) => dict(m).all((k, v) => k in d && d[k] == v)\n" +
+			"for m in [{a: 1}, dict({a: 1}), {}, dict({})] {\n\tfor d in [dict({a: 1, b: 2}), {a: 1, b: 2}] {\n\t\trequire(sub(d, m), [d, m])\n\t}\n}\n" +
+			"for m in [{a: 2}, dict({a: 2}), {c: undefined}, dict({c: undefined}), {a: 1, c: 3}] {\n\tfor d in [dict({a: 1}), {a: 1}] {\n\t\trequire(!sub(d, m), [d, m])\n\t}\n}\n" +
+			"require(sub({c: undefined}, {c: undefined}), \"present undefined\")", mistakeRuns, ""},
+		{"advice/in a function on a record", `f := v => true; x := f in {a: 1}`, errs.KindInvalidValue, ""},
+		{"advice/json of octets", `x := import("json").encode(b"\xff".string())`, errs.KindJSONEncoding, "encode its octets as bytes: json.encode(s.bytes())"},
+		{"advice/json of octets, nested", `x := import("json").encode({a: [u"a" + b"\xff".string()]})`, errs.KindJSONEncoding, "encode its octets as bytes: json.encode(s.bytes())"},
+		{"advice/followed: json of octets", `json := import("json"); s := b"\xff".string(); x := [json.encode(s.bytes()), json.encode(runes(s).bytes())]`, mistakeRuns, ""},
+		{"advice/allocate below the scale", `x := (1.005d).allocate(dict({a: 1}).values(), 1)`, errs.KindInvalidValue, "round the amount first: x.round(1, mode), for example x.round_half_even(1)"},
+		{"advice/Local zone", `x := time({year: 2026, month: 1, day: 1, zone: "Local"})`, errs.KindInvalidValue, `name the zone explicitly: "UTC", or an IANA name such as "Europe/Kyiv"`},
+		{"advice/Local zone, member", `x := t"2026-01-01T00:00:00Z".in_zone("Local")`, errs.KindInvalidValue, `name the zone explicitly: "UTC", or an IANA name such as "Europe/Kyiv"`},
+		{"advice/followed: zone", `x := [time({year: 2026, month: 1, day: 1, zone: "UTC"}), t"2026-01-01T00:00:00Z".in_zone("Europe/Kyiv")]`, mistakeRuns, ""},
+		{"advice/rescale past the digits", `x := (1.55d).rescale(1)`, errs.KindInvalidValue, "to round it, use round(n, mode)"},
+		{"advice/time for a date", `x := d"2026-01-01".months_since(t"2026-01-01T00:00:00Z", "clamp")`, errs.KindInvalidArgumentType, "convert a time with t.date() or t.date_in(zone)"},
+		{"advice/daylight-saving overlap", `x := time({year: 2026, month: 10, day: 25, hour: 3, minute: 30, zone: "Europe/Kyiv"})`, errs.KindInvalidValue, "give zone_offset to pick one of the two instants"},
+		// calendar arithmetic has no zone_offset to give: an overlap there has no hint
+		{"advice/overlap by add_days", `x := time({year: 2026, month: 10, day: 24, hour: 3, minute: 30, zone: "Europe/Kyiv"}).add_days(1)`, errs.KindInvalidValue, ""},
+		{"advice/overlap by add_months", `x := time({year: 2026, month: 9, day: 25, hour: 3, minute: 30, zone: "Europe/Kyiv"}).add_months(1, "clamp")`, errs.KindInvalidValue, ""},
+		{"advice/overlap by add_years", `x := time({year: 2025, month: 10, day: 25, hour: 3, minute: 30, zone: "Europe/Kyiv"}).add_years(1, "last_day")`, errs.KindInvalidValue, ""},
+		{"advice/grouping in hex", `x := (255).format(",x")`, errs.KindUnsupportedFormatSpec, "use '_' grouping for base-2/8/16"},
+		{"advice/format template brace", `x := format("a }", [])`, errs.KindUnsupportedFormatSpec, "write '}}' for a literal '}'"},
+		{"advice/carried by recover", recoverAndRaise + `x := [1] + 2`, errs.KindInvalidBinaryOperator, "+ joins two arrays; to add one element, use push"},
+		{"parse/f-string brace", `x := f"a } b"`, mistakeParse, "write '}}' for a literal '}'"},
+		{"parse/octet escape", `x := "\udcff"`, mistakeParse, `write \xff in a string literal`},
+		{"parse/octet escape in an f-string", `x := f"{\"\udc80\"}"`, mistakeParse, `write \x80 in a string literal`},
+		{"parse/range as a slice", `x := [1][0..1:2]`, mistakeParse, "spell a slice with ':': x[lo:hi], x[lo:hi:step], x[?lo:?hi]"},
+		{"parse/range as a slice in an f-string", `x := [1]; y := f"{x[..2]}"`, mistakeParse, "spell a slice with ':': x[lo:hi], x[lo:hi:step], x[?lo:?hi]"},
+		{"parse/slice in a key list", `x := [1][0, 2:4]`, mistakeParse, "write the range: x[0, 2..4]"},
+		{"parse/key in the name form", `r := {}; x := r.(1)`, mistakeParse, "to read keys, write the key list x[k1, k2]"},
+		{"parse/brackets after a dot", `r := {}; x := r.[x]`, mistakeParse, "write a key list without '.': x[k1, k2]"},
+		{"parse/soft name form", `r := {}; x := r.?(x)`, mistakeParse, "write x.(?a), not x.?(a)"},
+		{"parse/slice in a subset", `x := [1]@(0:1)`, mistakeParse, "write the range x@(lo..hi), or the slice x[lo:hi]"},
+		{"parse/bare subset operand", `x := [1]@0`, mistakeParse, `write x@(k), x@(k1, ?k2) or x@(list); a record's fields by name are x@("a", "b")`},
+		{"compile/soft rest", `a, ...?r := [1, 2]`, mistakeCompile, "drop the '?': write ...r"},
+		{"compile/define a key list", `x := [1]; x[0, 0] := [1, 2]`, mistakeCompile, "write '=' instead of ':='"},
+		{"compile/placeholder in a range", `a := [1]; b := a[_..3]`, mistakeCompile, "write a lambda, or a slice x[lo:hi] with the placeholder as its bound"},
+
+		// errors with no hint yet
+		{"runtime/division", "z := 0\nx := 1 / z", errs.KindDivisionByZero, ""},
+		{"compile/unresolved", `x := nope_var + 1`, mistakeCompile, ""}, // nothing visible is close
+		{"parse/incomplete", `x := `, mistakeParse, ""},
+	}
+
+	rows = append(rows, situationalMistakes...)
+
+	// table C by position, for every statement and function word: the statement begins with the word and the
+	// parser gives up several tokens later; a function word also at an expression start
+	for _, r := range hint.Words {
+		for _, word := range r.Written {
+			switch r.Position {
+			case hint.WordAtFunction:
+				rows = append(rows, struct{ name, script, want, hint string }{
+					"position/" + r.ID + "/" + word + " in an expression", "f := " + word + "(x) { return x + 1 }", mistakeParse, r.Hint})
+				fallthrough
+			case hint.WordAtStatement:
+				rows = append(rows, struct{ name, script, want, hint string }{
+					"position/" + r.ID + "/" + word, "x := 1\n" + word + " (x < 3 && x > 0) { x++ }", mistakeParse, r.Hint})
+			}
+		}
+	}
+
+	for _, level := range []struct {
+		name string
+		oc   *compiler.OptimizationConfig
+	}{{"O0", compiler.O0()}, {"O3", compiler.O3()}} {
+		for _, row := range rows {
+			t.Run(level.name+"/"+row.name, func(t *testing.T) {
+				got, hintText := mistakeOutcome(t, row.script, level.oc)
+				require.Equal(t, row.want, got, "outcome")
+				require.Equal(t, row.hint, hintText, "hint")
+				if hintText != "" {
+					require.NoError(t, hint.CheckStyle(hintText))
+				}
+			})
+		}
+	}
+}
+
+// situationalMistakes are the corpus rows of the situational hints and of the function default refusal: each
+// mistake on every receiver or operand type its hint fires on, and the neighbours that get none.
+// TestMistakeCorpus runs them; TestSituationalHintAdvice runs the advice of every hint they produce.
+var situationalMistakes = []struct {
+	name, script, want, hint string
+}{
+	// situational hints: a strict read that misses — a record field without a close name, a record or dict
+	// key, a position; the soft read (and get) is the advice
+	{"situational/record field", "r := {name: \"a\"}\nx := r.age", errs.KindKeyNotFound, "write r.?age if the field may be absent"},
+	{"situational/record field, a close name", "r := {name: \"a\"}\nx := r.nme", errs.KindKeyNotFound, "write r.?nme if the field may be absent"},
+	{"situational/ragged records", "rows := [{name: \"a\", age: 1}, {name: \"b\"}]\nx := rows.map(r => r.age)", errs.KindKeyNotFound, "write r.?age if the field may be absent"},
+	{"situational/record field in a name list", "r := {name: \"a\"}\nx := r.(name, age)", errs.KindKeyNotFound, "mark the part that may be absent with ?: x.(a, ?b)"},
+	{"situational/record key in a key list", "r := {name: \"a\"}\nx := r[\"name\", \"age\"]", errs.KindKeyNotFound, "mark the part that may be absent with ?: x[k1, ?k2]"},
+	{"situational/record subset", "r := {name: \"a\"}\nx := r@(\"name\", \"age\")", errs.KindKeyNotFound, "mark the part that may be absent with ?: x@(k1, ?k2)"},
+	{"situational/dict in a name list", "d := dict({a: 1})\nx := d.(keys, zz)", errs.KindInvalidSelector, `a dict key is read with d["zz"]`},
+	{"situational/string in a name list", "s := \"ab\"\nx := s.(len, uppre)", errs.KindInvalidSelector, "did you mean upper?"},
+	{"situational/record field, a long name", "r := {name: \"a\"}\nx := r.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", errs.KindKeyNotFound, "write r.?field if the field may be absent"},
+	{"situational/record key", "r := {name: \"a\"}\nx := r[\"age\"]", errs.KindKeyNotFound, `write r[?"age"] if the key may be absent`},
+	{"situational/record key, long", "r := {name: \"a\"}\nx := r[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]", errs.KindKeyNotFound, "write r[?key] if the key may be absent"},
+	{"situational/record by name in a destructuring", "r := {name: \"a\"}\nname, age := r", errs.KindKeyNotFound, "mark an optional name: ?age"},
+	{"situational/user record by name in a destructuring", "user := {name: \"a\"}\nname, email := user", errs.KindKeyNotFound, "mark an optional name: ?email"},
+	{"situational/dict key", "d := dict({a: 1})\nx := d[\"k\"]", errs.KindKeyNotFound, `write d[?"k"] or d.get("k", default)`},
+	{"situational/dict key by get", "d := dict({a: 1})\nx := d.get(\"k\")", errs.KindKeyNotFound, `write d[?"k"] or d.get("k", default)`},
+	{"situational/dict key in a key list", "d := dict({a: 1})\nx := d[\"a\", \"k\"]", errs.KindKeyNotFound, "mark the part that may be absent with ?: x[k1, ?k2]"},
+	{"situational/dict key in a list in the slot", "d := dict({a: 1})\nx := d[[\"a\", \"k\"]]", errs.KindKeyNotFound, "mark the list soft: x[?ks]"},
+	{"situational/a key list in a variable", "a := [1, 2]\nks := [0, 5]\nx := a[ks]", errs.KindIndexOutOfBounds, "mark the list soft: x[?ks]"},
+	{"situational/a key list in a variable, beside a key", "a := [1, 2]\nks := [0, 5]\nx := a[1, ks]", errs.KindIndexOutOfBounds, "mark the list soft: x[?ks]"},
+	{"situational/a subset list in a variable", "a := [1, 2]\nks := [0, 5]\nx := a@(ks)", errs.KindIndexOutOfBounds, "mark the list soft: x@(?ks)"},
+	{"situational/module key list", "m := import(\"math\")\nx := m[\"pi\", \"zz\"]", errs.KindInvalidSelector, "mark the part that may be absent with ?: x[k1, ?k2]"},
+	{"situational/module subset", "m := import(\"math\")\nx := m@(\"pi\", \"zz\")", errs.KindInvalidSelector, "mark the part that may be absent with ?: x@(k1, ?k2)"},
+	{"situational/module name form", "m := import(\"math\")\nx := m.(pi, zz)", errs.KindInvalidSelector, "mark the part that may be absent with ?: x.(a, ?b)"},
+	{"situational/module key list in a variable", "m := import(\"math\")\nks := [\"pi\", \"zz\"]\nx := m[ks]", errs.KindInvalidSelector, "mark the list soft: x[?ks]"},
+	{"situational/dict subset", "d := dict({a: 1})\nx := d@(\"a\", \"zz\")", errs.KindKeyNotFound, "mark the part that may be absent with ?: x@(k1, ?k2)"},
+	{"situational/dict get of a list keeps its own", "d := dict({a: 1})\nx := d.get([\"a\", \"k\"])", errs.KindKeyNotFound, `write d[?"k"] or d.get("k", default)`},
+	{"situational/dict key with a quote", "d := dict({a: 1})\nx := d[\"a\\\"b\"]", errs.KindKeyNotFound, `write d[?"a\"b"] or d.get("a\"b", default)`},
+	{"situational/dict key, long", "d := dict({a: 1})\nx := d[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]", errs.KindKeyNotFound, "write d[?key] or d.get(key, default)"},
+	{"situational/dict key, 40 characters", "d := dict({a: 1})\nx := d[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]", errs.KindKeyNotFound, "write d[?key] or d.get(key, default)"}, // named, it is over 100
+	{"situational/dict key, multi-line", "d := dict({a: 1})\nx := d[\"a\\nb\"]", errs.KindKeyNotFound, "write d[?key] or d.get(key, default)"},
+	{"situational/dict key, an int", "d := dict({a: 1})\nx := d[5]", errs.KindKeyNotFound, "write d[?key] or d.get(key, default)"},
+	{"situational/dict key, runes", "d := dict({a: 1})\nx := d[u\"k\"]", errs.KindKeyNotFound, "write d[?key] or d.get(key, default)"},
+	{"situational/dict key, other keys never listed", "d := dict({secret: 1, token: 2})\nx := d[\"secrte\"]", errs.KindKeyNotFound, `write d[?"secrte"] or d.get("secrte", default)`},
+	{"situational/dict by name in a destructuring", "d := dict({a: 1})\na, b := d", errs.KindKeyNotFound, "mark an optional name: ?b"},
+	{"situational/module by name in a destructuring keeps its own", "m := import(\"math\")\npi, sinn := m", errs.KindInvalidSelector, "did you mean sin?"},
+	{"situational/dict selector", "d := dict({a: 1})\nx := d.k", errs.KindInvalidSelector, `a dict key is read with d["k"]`},
+	{"situational/dict selector, long", "d := dict({a: 1})\nx := d.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", errs.KindInvalidSelector, "a dict key is read with d[key]"},
+	{"situational/index array", `x := [1, 2][5]`, errs.KindIndexOutOfBounds, "write a[?5] or a.get(5, default) if the position may be absent"},
+	{"situational/index string", `x := "ab"[5]`, errs.KindIndexOutOfBounds, "write a[?5] or a.get(5, default) if the position may be absent"},
+	{"situational/index runes", `x := runes("ab")[5]`, errs.KindIndexOutOfBounds, "write a[?5] or a.get(5, default) if the position may be absent"},
+	{"situational/index bytes", `x := bytes("ab")[5]`, errs.KindIndexOutOfBounds, "write a[?5] or a.get(5, default) if the position may be absent"},
+	{"situational/index range", `x := range(0, 3)[5]`, errs.KindIndexOutOfBounds, "write a[?5] or a.get(5, default) if the position may be absent"},
+	{"situational/index negative", `x := [1, 2][-3]`, errs.KindIndexOutOfBounds, "write a[?-3] or a.get(-3, default) if the position may be absent"},
+	{"situational/index by get", `x := [1, 2].get(5)`, errs.KindIndexOutOfBounds, "write a[?5] or a.get(5, default) if the position may be absent"},
+	{"situational/index in a key list", `x := [1, 2][0, 5]`, errs.KindIndexOutOfBounds, "mark the part that may be absent with ?: x[k1, ?k2]"},
+	{"situational/index in a key list, string", `x := "ab"[0, 5]`, errs.KindIndexOutOfBounds, "mark the part that may be absent with ?: x[k1, ?k2]"},
+	{"situational/index in a range of keys", `x := [1, 2][0..5]`, errs.KindIndexOutOfBounds, "mark the list soft: x[?ks]"},
+	{"situational/index subset", `x := [1, 2]@(0, 5)`, errs.KindIndexOutOfBounds, "mark the part that may be absent with ?: x@(k1, ?k2)"},
+	{"situational/index subset, bytes", `x := bytes("ab")@(0, 5)`, errs.KindIndexOutOfBounds, "mark the part that may be absent with ?: x@(k1, ?k2)"},
+	{"situational/undefined key list has none", "u := undefined\nx := u[0, 5]", errs.KindKeyNotFound, ""},
+	{"situational/undefined subset has none", "u := undefined\nx := u@(\"a\", \"b\")", errs.KindKeyNotFound, ""},
+	{"situational/module key list keeps its own", "m := import(\"math\")\nx := m[\"pi\", \"atanx\"]", errs.KindInvalidSelector, "did you mean atan, atan2 or atanh?"},
+	// the read of a compound-assignment target: a starting value, not the read's '?' (a target has none)
+	{"situational/compound dict key", "d := dict({a: 1})\nd[\"k\"] += 1", errs.KindKeyNotFound, `set a starting value first: d["k"] ?= 0`},
+	{"situational/compound dict key *=", "d := dict({a: 1})\nd[\"k\"] *= 2", errs.KindKeyNotFound, `set a starting value first: d["k"] ?= 0`},
+	{"situational/compound dict key ++", "d := dict({a: 1})\nd[\"k\"]++", errs.KindKeyNotFound, `set a starting value first: d["k"] ?= 0`},
+	{"situational/compound dict key, an int", "d := dict({a: 1})\nd[5] += 1", errs.KindKeyNotFound, "set a starting value first: d[key] ?= 0"},
+	{"situational/compound dict key, long", "d := dict({a: 1})\nd[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"] += 1", errs.KindKeyNotFound, "set a starting value first: d[key] ?= 0"},
+	{"situational/compound record field", "r := {a: 1}\nr.b -= 1", errs.KindKeyNotFound, "set a starting value first: r.b ?= 0"},
+	{"situational/compound record field ++", "r := {a: 1}\nr.b++", errs.KindKeyNotFound, "set a starting value first: r.b ?= 0"},
+	{"situational/compound record key", "r := {a: 1}\nr[\"b\"] += 1", errs.KindKeyNotFound, `set a starting value first: r["b"] ?= 0`},
+	{"situational/compound nested target", "r := {a: dict({})}\nr.a[\"n\"] += 1", errs.KindKeyNotFound, `set a starting value first: d["n"] ?= 0`},
+	{"situational/compound in a function", "f := func(d) { d[\"n\"] += 1 }\nf(dict({}))", errs.KindKeyNotFound, `set a starting value first: d["n"] ?= 0`},
+	// a position has no starting value to give: a[5] ?= 0 raises as a[5] = 0 does
+	{"situational/compound array position", "a := [1]\na[5]++", errs.KindIndexOutOfBounds, ""},
+	{"situational/compound bytes position", "b := bytes(\"ab\")\nb[5] += 1", errs.KindIndexOutOfBounds, ""},
+	{"situational/compound key list", "d := dict({a: 1})\nd[[\"k\"]] += 1", errs.KindKeyNotFound, ""},
+	{"situational/compound dict selector keeps the key read", "d := dict({a: 1})\nd.k += 1", errs.KindInvalidSelector, `a dict key is read with d["k"]`},
+	{"situational/compound module member keeps its own", "m := import(\"math\")\nm.atanx += 1", errs.KindInvalidSelector, "did you mean atan, atan2 or atanh?"},
+	{"situational/plain read after a compound", "d := dict({a: 1})\nd[\"a\"] += 1\nx := d[\"k\"]", errs.KindKeyNotFound, `write d[?"k"] or d.get("k", default)`},
+	{"situational/index, the largest", `x := [1][9223372036854775807]`, errs.KindIndexOutOfBounds, "write a[?9223372036854775807] or a.get(9223372036854775807, default) if the position may be absent"},
+	{"situational/slice array", `x := [1, 2][1:9]`, errs.KindIndexOutOfBounds, "mark a bound that may be out of range: a[?lo:?hi]"},
+	{"situational/slice string", `x := "ab"[-9:]`, errs.KindIndexOutOfBounds, "mark a bound that may be out of range: a[?lo:?hi]"},
+	{"situational/slice runes", `x := runes("ab")[:9]`, errs.KindIndexOutOfBounds, "mark a bound that may be out of range: a[?lo:?hi]"},
+	{"situational/slice bytes with a step", `x := bytes("ab")[0:9:1]`, errs.KindIndexOutOfBounds, "mark a bound that may be out of range: a[?lo:?hi]"},
+	{"situational/slice member", `x := [1, 2].slice(1, 9)`, errs.KindIndexOutOfBounds, "mark a bound that may be out of range: a[?lo:?hi]"},
+	{"situational/slice bounds reversed", `x := [1, 2, 3][2:0]`, errs.KindIndexOutOfBounds, ""},
+	{"situational/slice_view", `x := [1, 2].slice_view(1, 9)`, errs.KindIndexOutOfBounds, ""},
+	{"situational/range slice member", `x := range(0, 3).slice(1, 9)`, errs.KindIndexOutOfBounds, ""},
+
+	// a function or a bound member as an operator operand: call it
+	{"situational/bound member operand", "s := \"ab\"\nx := s.len + 1", errs.KindInvalidBinaryOperator, "len is a function: call it, x.len()"},
+	{"situational/bound member compared", "s := \"ab\"\nx := s.len > 0", errs.KindInvalidBinaryOperator, "len is a function: call it, x.len()"},
+	{"situational/bound member on the right", "s := \"ab\"\nx := 1 + s.len", errs.KindInvalidBinaryOperator, "len is a function: call it, x.len()"},
+	{"situational/bound member with arguments", "s := \"ab\"\nx := s.pad_start + \"c\"", errs.KindInvalidBinaryOperator, "pad_start is a function: call it, x.pad_start(…)"},
+	{"situational/named function operand", "f := func(a, b) { return a + b }\nx := f + 1", errs.KindInvalidBinaryOperator, "f is a function: call it, f(…)"},
+	{"situational/bound member contains", "s := \"ab\"\nx := s.contains + 1", errs.KindInvalidBinaryOperator, "contains is a function: call it, x.contains(…)"},
+	{"situational/bound member, optional parameters only", "s := \"ab\"\nx := s.first + 1", errs.KindInvalidBinaryOperator, "first is a function: call it, x.first()"},
+	{"situational/variadic function", "f := func(...a) { return a }\nx := f + 1", errs.KindInvalidBinaryOperator, "f is a function: call it, f()"},
+	{"situational/both functions, the left decides", "f := func() { return 1 }\ng := func(a) { return a }\nx := f + g", errs.KindInvalidBinaryOperator, "f is a function: call it, f()"},
+	{"situational/builtin operand", `x := len * 2`, errs.KindInvalidBinaryOperator, "len is a function: call it, len(…)"},
+	{"situational/anonymous function operand", `x := (a => a) + 1`, errs.KindInvalidBinaryOperator, "this is a function: call it to use its result"},
+	{"situational/module function operand", "m := import(\"math\")\nx := m.cbrt + 1", errs.KindInvalidBinaryOperator, "this is a function: call it to use its result"},
+	{"situational/unary minus of a function", "f := func() { return 1 }\nx := -f", errs.KindInvalidUnaryOperator, "f is a function: call it, f()"},
+	{"situational/unary ^ of a bound member", "s := \"ab\"\nx := ^s.len", errs.KindInvalidUnaryOperator, "len is a function: call it, x.len()"},
+	{"situational/array + function keeps its hint", "f := func() { return 1 }\nx := [1] + f", errs.KindInvalidBinaryOperator, "+ joins two arrays; to add one element, use push"},
+	{"situational/undefined + function keeps its hint", "f := func() { return 1 }\nx := undefined + f", errs.KindInvalidBinaryOperator, "undefined has no value: test for it with == / !=, or supply a default"},
+	{"situational/a member's own operator", "f := func() { return 1 }\nx := [f, 1].sum()", errs.KindInvalidBinaryOperator, ""},
+
+	// a function has no equality and no truth value — the forgotten call is loud
+	{"function/a bound member tested", "s := \"ab\"\nx := s.is_empty ? 1 : 2", errs.KindInvalidValue, "is_empty is a function: call it, x.is_empty()"},
+	{"function/a bound member compared", "s := \"ab\"\nx := s.is_empty == true", errs.KindInvalidBinaryOperator, "is_empty is a function: call it, x.is_empty()"},
+	{"function/a bound member compared on the right", "s := \"ab\"\nx := false != s.is_empty", errs.KindInvalidBinaryOperator, "is_empty is a function: call it, x.is_empty()"},
+	{"function/a bound member with parameters compared", "s := \"ab\"\nx := s.contains == true", errs.KindInvalidBinaryOperator, "contains is a function: call it, x.contains(…)"},
+	{"function/two functions compared", "f := func() { return 1 }\ng := f\nx := f == g", errs.KindInvalidBinaryOperator, "a function has no equality: call it, or compare identity with f.is_same(g)"},
+	{"function/a builtin compared", `x := len == 1`, errs.KindInvalidBinaryOperator, "a function has no equality: call it, or compare identity with f.is_same(g)"},
+	{"function/compared with undefined", "f := func() { return 1 }\nx := [f == undefined, f != undefined]", mistakeRuns, ""},
+	// the placeholder wraps only _.phase (a selector is the node it binds to): the lambda is the operand of ==
+	{"function/a placeholder in a comparison", "xs := [{phase: \"Running\"}]\nx := xs.keep_if(_.phase == \"Running\")", mistakeCompile, "write the whole test as a function: x => x.name == value"},
+	{"function/a function literal compared", `x := 1 == func() { return 1 }`, mistakeCompile, "a function has no equality: call it, or compare identity with f.is_same(g)"},
+	{"function/a test answering a bound member", "xs := [\"\", \"a\"]\nx := xs.keep_if(x => x.is_empty)", errs.KindInvalidValue, "is_empty is a function: call it, x.is_empty()"},
+	{"function/a callback tested", "run := func(callback) {\n\tif callback {\n\t\treturn callback()\n\t}\n}\nx := run(func() { return 1 })", errs.KindInvalidValue, "call it, or test presence with cb != undefined"},
+	{"function/a callback defaulted with ||", "apply := func(x, cb) {\n\tf := cb || (v => v)\n\treturn f(x)\n}\nx := apply(1, v => v + 1)", errs.KindInvalidValue, "call it, or test presence with cb != undefined"},
+	{"function/negated", `x := !len`, errs.KindInvalidValue, "call it, or test presence with cb != undefined"},
+	{"function/unique of functions", "f := func() { return 1 }\nx := [f, f].unique()", errs.KindInvalidValue, "a function has no equality: call it, or compare identity with f.is_same(g)"},
+
+	// text + number: a conversion is explicit
+	{"situational/string + int", `x := "n=" + 5`, errs.KindInvalidBinaryOperator, "convert explicitly: string(x), or an f-string"},
+	{"situational/string + float", `x := "n=" + 1.5`, errs.KindInvalidBinaryOperator, "convert explicitly: string(x), or an f-string"},
+	{"situational/string + decimal", `x := "n=" + 1.5d`, errs.KindInvalidBinaryOperator, "convert explicitly: string(x), or an f-string"},
+	{"situational/string + bool", `x := "n=" + true`, errs.KindInvalidBinaryOperator, "convert explicitly: string(x), or an f-string"},
+	{"situational/runes + int", `x := u"n=" + 5`, errs.KindInvalidBinaryOperator, "to add one symbol, use push(x); for the digits, string(x)"},
+	{"situational/runes += int", "r := runes(\"n=\")\nr += 5", errs.KindInvalidBinaryOperator, "to add one symbol, use push(x); for the digits, string(x)"},
+	{"situational/runes + float", `x := u"n=" + 1.5`, errs.KindInvalidBinaryOperator, "convert explicitly: string(x)"},
+	{"situational/runes + decimal", `x := u"n=" + 1.5d`, errs.KindInvalidBinaryOperator, "convert explicitly: string(x)"},
+	{"situational/runes + bool", `x := u"n=" + true`, errs.KindInvalidBinaryOperator, "convert explicitly: string(x)"},
+	{"situational/bytes + int", `x := bytes("ab") + 99`, errs.KindInvalidBinaryOperator, "to add one octet, use push(x)"},
+	{"situational/bytes += int", "b := bytes(\"ab\")\nb += 99", errs.KindInvalidBinaryOperator, "to add one octet, use push(x)"},
+	{"situational/bytes + float", `x := bytes("n=") + 1.5`, errs.KindInvalidBinaryOperator, "convert explicitly: string(x)"},
+	{"situational/bytes + decimal", `x := bytes("n=") + 1.5d`, errs.KindInvalidBinaryOperator, "convert explicitly: string(x)"},
+	{"situational/bytes + bool", `x := bytes("n=") + true`, errs.KindInvalidBinaryOperator, "convert explicitly: string(x)"},
+	{"situational/int + string", `x := 5 + "1"`, errs.KindInvalidBinaryOperator, "convert one side: int(s) for a number, string(x) for text"},
+	{"situational/float + runes", `x := 1.5 + u"1"`, errs.KindInvalidBinaryOperator, "convert one side: float(s) for a number, string(x) for text"},
+	{"situational/decimal + string", `x := 1.5d + "1"`, errs.KindInvalidBinaryOperator, "convert one side: decimal(s) for a number, string(x) for text"},
+	{"situational/int + bytes", `x := 5 + bytes("1")`, errs.KindInvalidBinaryOperator, "to add one octet in front, use push_first(x)"},
+	{"situational/float + bytes", `x := 1.5 + bytes("1")`, errs.KindInvalidBinaryOperator, "convert explicitly: string(x)"},
+	{"situational/decimal + bytes", `x := 1.5d + bytes("1")`, errs.KindInvalidBinaryOperator, "convert explicitly: string(x)"},
+	{"situational/bool + bytes", `x := true + bytes("1")`, errs.KindInvalidBinaryOperator, "convert explicitly: string(x)"},
+	{"situational/int + runes", `x := 5 + u"1"`, errs.KindInvalidBinaryOperator, "convert one side: int(s) for a number, string(x) for text"},
+	{"situational/bool + runes", `x := true + u"1"`, errs.KindInvalidBinaryOperator, "convert explicitly: string(x)"},
+	{"situational/bool + string", `x := true + "a"`, errs.KindInvalidBinaryOperator, "convert explicitly: string(x)"},
+	{"situational/string < int", `x := "a" < 1`, errs.KindInvalidBinaryOperator, ""},
+	{"situational/text + number inside sum", `x := ["a", 1].sum()`, errs.KindInvalidBinaryOperator, ""},
+
+	// a failed conversion: the member form's default
+	{"situational/conversion free", `x := int("12x")`, errs.KindConversion, "the member form takes a default: x.int(0)"},
+	{"situational/conversion member", `x := "12x".int()`, errs.KindConversion, "the member form takes a default: x.int(0)"},
+	{"situational/conversion float", `x := "1.5x".float()`, errs.KindConversion, "the member form takes a default: x.float(0.0)"},
+	{"situational/conversion decimal of runes", `x := decimal(u"1.5x")`, errs.KindConversion, "the member form takes a default: x.decimal(0d)"},
+	{"situational/conversion bool", `x := "maybe".bool()`, errs.KindConversion, "the member form takes a default: x.bool(false)"},
+	{"situational/conversion date", `x := "x".date()`, errs.KindConversion, "the member form takes a default: x.date(default)"},
+	{"situational/conversion time", `x := time("x")`, errs.KindConversion, "the member form takes a default: x.time(default)"},
+	{"situational/conversion uuid", `x := "x".uuid()`, errs.KindConversion, "the member form takes a default: x.uuid(default)"},
+	{"situational/conversion byte of an int", `x := (-1).byte()`, errs.KindConversion, "the member form takes a default: x.byte(default)"},
+	{"situational/conversion int of a float", `x := int(1e300)`, errs.KindConversion, "the member form takes a default: x.int(0)"},
+	{"situational/conversion of undefined, free", `x := int(undefined)`, errs.KindConversion, "the member form takes a default: x.int(0)"},
+	{"situational/conversion of undefined, member", `x := undefined.float()`, errs.KindConversion, "the member form takes a default: x.float(0.0)"},
+	{"situational/conversion that does not exist", `x := int(bytes("1"))`, errs.KindConversion, ""},
+	{"situational/free conversion with a default", `x := int("x", 0)`, errs.KindWrongNumArguments, "the default belongs to the member form: x.int(0)"},
+	{"situational/free float with a default", `x := float("x", 0.0)`, errs.KindWrongNumArguments, "the default belongs to the member form: x.float(0.0)"},
+	{"situational/free conversion with a default, no member", `x := int(bytes("x"), 0)`, errs.KindWrongNumArguments, ""},
+
+	// sort / sort_in_place given one bool (a reverse flag): the descending twin, where the type has it
+	{"situational/sort(true)", `x := [3, 1].sort(true)`, errs.KindWrongNumArguments, "for descending order, use rsort"},
+	{"situational/sort(true) on a string", `x := "ba".sort(true)`, errs.KindWrongNumArguments, "for descending order, use rsort"},
+	{"situational/sort(false) on a string", `x := "ba".sort(false)`, errs.KindWrongNumArguments, ""},
+	{"situational/sort(false)", `x := [3, 1].sort(false)`, errs.KindWrongNumArguments, ""},
+	{"situational/sort(flag), the flag true at run time", "flag := 1 > 0\nx := [3, 1].sort(flag)", errs.KindWrongNumArguments, "for descending order, use rsort"},
+	{"situational/sort(flag), the flag false at run time", "flag := 1 < 0\nx := [3, 1].sort(flag)", errs.KindWrongNumArguments, ""},
+	{"situational/sort(true) on a range", `x := range(0, 3).sort(true)`, errs.KindWrongNumArguments, "for descending order, use rsort"},
+	{"situational/sort(true) on runes", `x := runes("ba").sort(true)`, errs.KindWrongNumArguments, "for descending order, use rsort"},
+	{"situational/sort_in_place(true)", `a := [3, 1]; a.sort_in_place(true)`, errs.KindWrongNumArguments, "for descending order, use rsort_in_place"},
+	{"situational/sort_in_place(true) on bytes", `a := bytes("ba"); a.sort_in_place(true)`, errs.KindWrongNumArguments, "for descending order, use rsort_in_place"},
+	{"situational/sort_in_place(false) on bytes", `a := bytes("ba"); a.sort_in_place(false)`, errs.KindWrongNumArguments, ""},
+	{"situational/sort_in_place(false)", `a := [3, 1]; a.sort_in_place(false)`, errs.KindWrongNumArguments, ""},
+	{"situational/sort(1)", `x := [3, 1].sort(1)`, errs.KindWrongNumArguments, ""},
+	{"situational/sort(true, false)", `x := [3, 1].sort(true, false)`, errs.KindWrongNumArguments, ""},
+	{"situational/rsort(true)", `x := [3, 1].rsort(true)`, errs.KindWrongNumArguments, ""},
+
+	// a wrong count where an argument is a function: the function form
+	{"situational/sort(key)", `x := [3, 1].sort(x => -x)`, errs.KindWrongNumArguments, "a function goes to sort_by"},
+	{"situational/sort(key), a variadic function", `x := [3, 1].sort(func(...a) { return a[0] })`, errs.KindWrongNumArguments, "a function goes to sort_by"},
+	{"situational/sort(key), a builtin", `x := [[3], [1, 2]].sort(len)`, errs.KindWrongNumArguments, "a function goes to sort_by"},
+	{"situational/sort, a function of no argument", `x := [3, 1].sort(func() { return 1 })`, errs.KindWrongNumArguments, ""},
+	{"situational/sort, a function of three arguments", `x := [3, 1].sort(func(a, b, c) { return 1 })`, errs.KindWrongNumArguments, ""},
+	// a function that needs two arguments is a comparator: sort_with (a _by member would call it with (index, element))
+	{"situational/sort(comparator)", `x := [3, 1, 2].sort((a, b) => a - b)`, errs.KindWrongNumArguments, "a comparator goes to sort_with, as (a, b) => a < b"},
+	{"situational/sort(comparator), variadic past two", `x := [3, 1, 2].sort(func(a, b, ...c) { return a < b })`, errs.KindWrongNumArguments, "a comparator goes to sort_with, as (a, b) => a < b"},
+	{"situational/rsort(comparator)", `x := [3, 1, 2].rsort((a, b) => a < b)`, errs.KindWrongNumArguments, "a comparator goes to sort_with, as (a, b) => a > b"},
+	{"situational/sort_in_place(comparator)", `a := [3, 1, 2]; a.sort_in_place((a, b) => a < b)`, errs.KindWrongNumArguments, "a comparator goes to sort_with_in_place, as (a, b) => a < b"},
+	{"situational/rsort_in_place(comparator)", `a := [3, 1, 2]; a.rsort_in_place((a, b) => a < b)`, errs.KindWrongNumArguments, "a comparator goes to sort_with_in_place, as (a, b) => a > b"},
+	{"situational/sort(comparator) on a frozen array", `x := [3, 1, 2].freeze().sort((a, b) => a < b)`, errs.KindWrongNumArguments, "a comparator goes to sort_with, as (a, b) => a < b"},
+	{"situational/sort(comparator) on a string", `x := "cab".sort((a, b) => a < b)`, errs.KindWrongNumArguments, ""},
+	{"situational/rsort(comparator) on runes", `x := runes("cab").rsort((a, b) => a < b)`, errs.KindWrongNumArguments, ""},
+	{"situational/sort_in_place(comparator) on bytes", `a := bytes("cab"); a.sort_in_place((a, b) => a < b)`, errs.KindWrongNumArguments, ""},
+	{"situational/sort(comparator) on a range", `x := range(0, 3).sort((a, b) => a < b)`, errs.KindWrongNumArguments, ""},
+	{"situational/unique, a two-argument function", `x := [3, 1].unique((a, b) => a == b)`, errs.KindWrongNumArguments, ""},
+	{"situational/dedup_in_place, a two-argument function", `a := [3, 1]; a.dedup_in_place((a, b) => a == b)`, errs.KindWrongNumArguments, ""},
+	{"situational/index, a two-argument function among more", `x := [1].index((i, x) => x, 1, 2)`, errs.KindWrongNumArguments, ""},
+	{"situational/rsort(key)", `x := [3, 1].rsort(x => -x)`, errs.KindWrongNumArguments, "a function goes to rsort_by"},
+	{"situational/index with a function among more", `x := [1].index(x => x, 1, 2)`, errs.KindWrongNumArguments, "a function goes to index_if"},
+	{"situational/a wrong count, no function", `x := [3, 1].sort(1)`, errs.KindWrongNumArguments, ""},
+	{"situational/a wrong count, no twin", `x := "ba".sort(x => x)`, errs.KindWrongNumArguments, ""},
+	{"situational/a wrong count, too many", `x := [1].len(1)`, errs.KindWrongNumArguments, ""},
+	{"situational/sort_in_place(key)", `x := [3, 1].sort_in_place(x => -x)`, errs.KindWrongNumArguments, "a function goes to sort_by_in_place"},
+	{"situational/rsort_in_place(key)", `x := [3, 1].rsort_in_place(x => -x)`, errs.KindWrongNumArguments, "a function goes to rsort_by_in_place"},
+	{"situational/unique_in_place(key)", `x := [3, 1].unique_in_place(x => x)`, errs.KindWrongNumArguments, "a function goes to unique_by_in_place"},
+	{"situational/dedup_in_place(key)", `x := [3, 1].dedup_in_place(x => x)`, errs.KindWrongNumArguments, "a function goes to dedup_by_in_place"},
+	{"situational/replace_in_place(test)", `x := runes("ab").replace_in_place(c => true)`, errs.KindWrongNumArguments, "a function goes to replace_if_in_place"},
+	{"situational/a function not first", `x := [1].first(1, x => x)`, errs.KindWrongNumArguments, ""},
+	{"situational/a function not first, index", `x := [1].index(1, x => x, 2)`, errs.KindWrongNumArguments, ""},
+
+	// a callback slot given a non-function or a function of neither form
+	{"situational/callback not a function", `x := [1].map(5)`, errs.KindInvalidArgumentType, "pass a function, for example x => …"},
+	{"situational/callback not a function, text", `x := "ab".keep_if(5)`, errs.KindInvalidArgumentType, "pass a function, for example x => …"},
+	{"situational/callback not a function, range", `x := range(0, 3).any(5)`, errs.KindInvalidArgumentType, "pass a function, for example x => …"},
+	{"situational/callback not a function, dict", `x := dict({a: 1}).keep_if(5)`, errs.KindInvalidArgumentType, "pass a function, for example x => …"},
+	{"situational/callback not a function, sort_by", `x := [1].sort_by(5)`, errs.KindInvalidArgumentType, "pass a function, for example x => …"},
+	{"situational/callback not a function, reduce", `x := [1].reduce(0, 5)`, errs.KindInvalidArgumentType, "pass a function, for example (acc, x) => …"},
+	{"situational/callback not a function, sort_with", `x := [1].sort_with(5)`, errs.KindInvalidArgumentType, "pass a function, for example (a, b) => …"},
+	{"situational/callback form", `x := [1].map(func() { return 1 })`, errs.KindInvalidArgumentType, "write the callback as x => …, or (i, x) => …"},
+	{"situational/callback form, bytes", `x := bytes("a").for_each(func(a, b, c) { return 1 })`, errs.KindInvalidArgumentType, "write the callback as x => …, or (i, x) => …"},
+	{"situational/callback form, sort_by", `x := [1].sort_by(func() { return 1 })`, errs.KindInvalidArgumentType, "write the callback as x => …, or (i, x) => …"},
+	{"situational/callback form, dict", `x := dict({a: 1}).keep_if(func() { return 1 })`, errs.KindInvalidArgumentType, "write the callback as k => …, or (k, v) => …"},
+	{"situational/callback form, reduce", `x := [1].reduce(0, x => x)`, errs.KindInvalidArgumentType, "write the callback as (acc, x) => …, or (acc, i, x) => …"},
+	{"situational/callback form, dict reduce", `x := dict({a: 1}).reduce(0, x => x)`, errs.KindInvalidArgumentType, "write the callback as (acc, k) => …, or (acc, k, v) => …"},
+	{"situational/callback form, sort_with", `x := [1].sort_with(x => x)`, errs.KindInvalidArgumentType, "write the callback as (a, b) => …"},
+
+	// a value with parts called: read a part
+	{"situational/array called", `x := [1, 2](1)`, errs.KindNotCallable, "to read a part, write x[i]"},
+	{"situational/string called", `x := "ab"(1)`, errs.KindNotCallable, "to read a part, write x[i]"},
+	{"situational/runes called", `x := runes("ab")(1)`, errs.KindNotCallable, "to read a part, write x[i]"},
+	{"situational/bytes called", `x := bytes("ab")(1)`, errs.KindNotCallable, "to read a part, write x[i]"},
+	{"situational/range called", `x := range(0, 3)(1)`, errs.KindNotCallable, "to read a part, write x[i]"},
+	{"situational/dict called", `x := dict({a: 1})("a")`, errs.KindNotCallable, "to read a part, write x[key]"},
+	{"situational/record called", `x := {a: 1}("a")`, errs.KindNotCallable, "to read a part, write x[key]"},
+	{"situational/int called", "f := 5\nx := f()", errs.KindNotCallable, ""},
+
+	// an immutable value mutated: a mutable copy
+	{"situational/runes literal mutated", `x := u"ab".push_in_place('c')`, errs.KindNotMutable, "copy it first: x.copy()"},
+	{"situational/bytes literal mutated", `x := b"ab".sort_in_place()`, errs.KindNotMutable, "copy it first: x.copy()"},
+	{"situational/frozen array mutated", "a := [1].freeze()\na.push_in_place(2)", errs.KindNotMutable, "copy it first: x.copy()"},
+	{"situational/frozen view mutated", "a := [1, 2].slice_view(0, 1).freeze()\na.push_in_place(2)", errs.KindNotMutable, "copy it first: x.copy()"},
+	{"situational/frozen dict mutated", "d := dict({a: 1}).freeze()\nd.remove_in_place(\"a\")", errs.KindNotMutable, "copy it first: x.copy()"},
+	{"situational/frozen record mutated", "r := freeze({a: 1})\nremove_in_place(r, \"a\")", errs.KindNotMutable, "copy it first: copy(x)"},
+	{"situational/a string has no in-place member", `x := "ab".push_in_place('c')`, errs.KindInvalidMethod, ""},
+
+	// an empty receiver, or no passing element: the trailing default
+	{"situational/first of empty", `x := [].first()`, errs.KindInvalidValue, "pass a default: first(default)"},
+	{"situational/last of empty string", `x := "".last()`, errs.KindInvalidValue, "pass a default: last(default)"},
+	{"situational/max of empty runes", `x := runes("").max()`, errs.KindInvalidValue, "pass a default: max(default)"},
+	{"situational/min of empty bytes", `x := bytes("").min()`, errs.KindInvalidValue, "pass a default: min(default)"},
+	{"situational/sum of empty", `x := [].sum()`, errs.KindInvalidValue, "pass a default: sum(default)"},
+	{"situational/avg of empty range", `x := range(0, 0).avg()`, errs.KindInvalidValue, "pass a default: avg(default)"},
+	{"situational/min_by of empty", `x := [].min_by(x => x)`, errs.KindInvalidValue, "pass a default: min_by(fn, default)"},
+	{"situational/first_if, none passes", `x := [1].first_if(x => x > 5)`, errs.KindInvalidValue, "pass a default: first_if(fn, default)"},
+	{"situational/last_if on text, none passes", `x := "ab".last_if(c => false)`, errs.KindInvalidValue, "pass a default: last_if(fn, default)"},
+	{"situational/first of a non-empty receiver", `x := [1].first()`, mistakeRuns, ""},
+
+	// a destructuring count: a soft position or a rest
+	{"situational/unpack too few", "f := func() { return [1] }\na, b := f()", errs.KindUnpackCount, "mark an optional position ?y, or collect the rest with ...rest"},
+	{"situational/unpack too many", "f := func() { return \"abc\" }\na, b := f()", errs.KindUnpackCount, "mark an optional position ?y, or collect the rest with ...rest"},
+	{"situational/unpack a literal", `a, b := [1]`, mistakeCompile, "mark an optional position ?y, or collect the rest with ...rest"},
+	{"situational/unpack type", "f := func() { return 5 }\na, b := f()", errs.KindInvalidUnpackType, ""},
+
+	// a function is never the default of first, last, min, max, sum, avg
+	{"default/max(key)", `x := [3, 1].max(x => -x)`, errs.KindInvalidArgumentType, "a function goes to max_by"},
+	{"default/min of an empty array", `x := [].min(len)`, errs.KindInvalidArgumentType, "a function goes to min_by"},
+	{"default/first of an empty array", `x := [].first(len)`, errs.KindInvalidArgumentType, "a function is a test: use first_if"},
+	{"default/last of a string", `x := "ab".last(c => c > 'a')`, errs.KindInvalidArgumentType, "a function is a test: use last_if"},
+	{"default/first of runes", `x := runes("ab").first(c => true)`, errs.KindInvalidArgumentType, "a function is a test: use first_if"},
+	{"default/last of bytes", `x := bytes("ab").last(len)`, errs.KindInvalidArgumentType, "a function is a test: use last_if"},
+	{"default/first of a range", `x := range(0, 3).first(x => x > 1)`, errs.KindInvalidArgumentType, "a function is a test: use first_if"},
+	{"default/min of a string", `x := "ab".min(len)`, errs.KindInvalidArgumentType, "compare by a function with xs.array().min_by(fn)"},
+	{"default/max of runes", `x := runes("ab").max(c => c)`, errs.KindInvalidArgumentType, "compare by a function with xs.array().max_by(fn)"},
+	{"default/min of bytes", `x := bytes("").min(len)`, errs.KindInvalidArgumentType, "compare by a function with xs.array().min_by(fn)"},
+	{"default/max of a range", `x := range(0, 3).max(x => -x)`, errs.KindInvalidArgumentType, "compare by a function with xs.array().max_by(fn)"},
+	{"default/sum of an array", `x := [{n: 1}].sum(o => o.n)`, errs.KindInvalidArgumentType, "map the elements first: xs.map(fn).sum()"},
+	{"default/avg of an array, a bound member of no argument", "s := \"ab\"\nx := [1].avg(s.len)", errs.KindInvalidArgumentType, ""},
+	{"default/avg of an array, a bound member of one argument", "s := \"ab\"\nx := [1].avg(s.contains)", errs.KindInvalidArgumentType, "map the elements first: xs.map(fn).avg()"},
+	// a function that needs two arguments: the refusal stays, with no hint (the function forms would call it with
+	// (index, element))
+	{"default/min, a two-argument function", `x := [3, 1].min((a, b) => a < b)`, errs.KindInvalidArgumentType, ""},
+	{"default/max of an empty array, a two-argument function", `x := [].max((a, b) => a > b)`, errs.KindInvalidArgumentType, ""},
+	{"default/first, a two-argument function", `x := [3, 1].first((i, x) => x > 1)`, errs.KindInvalidArgumentType, ""},
+	{"default/last of a string, a two-argument function", `x := "ab".last((i, c) => true)`, errs.KindInvalidArgumentType, ""},
+	{"default/min of a range, a two-argument function", `x := range(0, 3).min((a, b) => a < b)`, errs.KindInvalidArgumentType, ""},
+	{"default/sum, a two-argument function", `x := [1].sum((a, b) => a + b)`, errs.KindInvalidArgumentType, ""},
+	{"default/avg of a range, a two-argument function", `x := range(0, 3).avg((a, b) => a)`, errs.KindInvalidArgumentType, ""},
+	{"default/sum of a range", `x := range(0, 3).sum(x => x * 2)`, errs.KindInvalidArgumentType, "map the elements first: xs.array().map(fn).sum()"},
+	{"default/avg of an empty range", `x := range(0, 0).avg(len)`, errs.KindInvalidArgumentType, "map the elements first: xs.array().map(fn).avg()"},
+	{"default/a value default is answered", `x := [[].first(0), [].max([]), range(0, 0).sum("none")]`, mistakeRuns, ""},
+	{"default/other slots take a function", `x := ["x".int(len), [1].index(9, len), dict({}).get("k", len), [].min_by(x => x, len), [].first_if(x => x, len)]`, mistakeRuns, ""},
+}
+
+// mistakeOutcome runs src through the public embedding API at oc and answers what happened — mistakeRuns, a
+// runtime error's kind, mistakeParse or mistakeCompile — and the hint the host reads for it. Every module is
+// granted (the corpus is about mistakes, not grants).
+func mistakeOutcome(t *testing.T, src string, oc *compiler.OptimizationConfig) (string, string) {
+	t.Helper()
+	s := kavun.NewScript([]byte(src))
+	s.SetOptimizationConfig(oc)
+	s.AllowAllModules()
+	c, err := s.Compile()
+	if err != nil {
+		var pe *parser.Error
+		if errors.As(err, &pe) {
+			require.True(t, pe.Hint == "" || !strings.Contains(err.Error(), pe.Hint), "the hint is also in Error(): %s", err.Error())
+			return mistakeParse, pe.Hint
+		}
+		var ce *compiler.CompilerError
+		if errors.As(err, &ce) {
+			require.True(t, ce.Hint == "" || !strings.Contains(err.Error(), ce.Hint), "the hint is also in Error(): %s", err.Error())
+			return mistakeCompile, ce.Hint
+		}
+		t.Fatalf("compile: %T %v", err, err)
+	}
+	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine.AllowAllModules()
+	err = c.Run(machine)
+	if err == nil {
+		return mistakeRuns, ""
+	}
+	var re *kavun.RuntimeError
+	if !errors.As(err, &re) {
+		t.Fatalf("run: %T %v", err, err)
+	}
+	require.False(t, strings.Contains(re.Error(), "did you mean"), "the hint leaked into Error(): %s", re.Error())
+	require.False(t, strings.Contains(re.Message, "did you mean"), "the hint leaked into Message: %s", re.Message)
+	if h := re.Hint(); h != "" {
+		require.False(t, strings.Contains(re.Error(), h), "the hint is also in Error(): %s", re.Error())
+	}
+	return re.Kind, re.Hint()
+}
+
+// The hint is the error's hidden part: a script cannot read it, it takes no part in equality, the value codec does
+// not carry it, and copies keep it. The host reads it with RuntimeError.Hint(), which contains a panicking hint.
+func TestErrorHint(t *testing.T) {
+	caught := "e := func() r { defer func() { r = recover() }(); \"abc\".uper() }()\n"
+
+	t.Run("NotReadableByScripts", func(t *testing.T) {
+		expectError(t, caught+`e.hint()`, nil, "invalid_method: type error has no method hint")
+		expectError(t, caught+`x := e.hint`, nil, "invalid_selector")
+		expectRun(t, caught+`out = string(e)`, nil, "type string has no method uper")
+		expectRun(t, caught+`out = e.format("v")`, nil, `error("type string has no method uper")`)
+		expectRun(t, caught+`out = format(e)`, nil, "type string has no method uper")
+		expectRun(t, caught+`out = e.value()`, nil, "type string has no method uper")
+		expectRun(t, caught+`out = e == error("type string has no method uper")`, nil, true)
+	})
+
+	withHint := func(h func() string) core.Value {
+		v := core.NewRuntimeErrorValue(errs.KindInvalidMethod, errs.CategoryRuntime, false, "boom")
+		(*core.Error)(v.Ptr).Hint = h
+		return v
+	}
+	hintOf := func(v core.Value) func() string {
+		require.Equal(t, value.Error, v.Type)
+		return (*core.Error)(v.Ptr).Hint
+	}
+
+	t.Run("NotInEquality", func(t *testing.T) {
+		a := withHint(func() string { return "use a" })
+		b := withHint(func() string { return "use b" })
+		c := withHint(nil)
+		require.True(t, a.Equal(b))
+		require.True(t, a.Equal(c))
+		require.True(t, c.Equal(a))
+	})
+
+	t.Run("NotEncoded", func(t *testing.T) {
+		v := withHint(func() string { return "use a" })
+		data, err := v.EncodeBinary()
+		require.NoError(t, err)
+		var d core.Value
+		require.NoError(t, d.DecodeBinary(data))
+		require.True(t, d.Equal(v))
+		require.True(t, hintOf(d) == nil, "a decoded error has no hint")
+		js, err := v.EncodeJSON()
+		require.NoError(t, err)
+		require.Equal(t, `{"error":"boom"}`, string(js))
+	})
+
+	t.Run("CopiesKeepIt", func(t *testing.T) {
+		v := withHint(func() string { return "use a" })
+		for name, f := range map[string]func() (core.Value, error){
+			"deep":    func() (core.Value, error) { return v.Copy(true) },
+			"shallow": func() (core.Value, error) { return v.Copy(false) },
+			"freeze":  v.Freeze,
+		} {
+			c, err := f()
+			require.NoError(t, err)
+			require.True(t, c.Ptr != v.Ptr, name)
+			require.True(t, hintOf(c) != nil, name)
+			require.Equal(t, "use a", hintOf(c)(), name)
+		}
+		fatal := (*core.Error)(v.Ptr).WithFatal(true)
+		require.True(t, (*core.Error)(fatal.Ptr).Fatal)
+		require.Equal(t, "use a", hintOf(fatal)())
+	})
+
+	// a native function raising an *errs.Error with a given hint closure
+	run := func(t *testing.T, src string, e *errs.Error) *kavun.RuntimeError {
+		t.Helper()
+		s := kavun.NewScript([]byte(src), "f")
+		c, err := s.Compile()
+		require.NoError(t, err)
+		require.NoError(t, c.Set("f", core.NewBuiltinClosureValue("f", core.SignatureOf(0, false),
+			func(core.VM, []core.Value) (core.Value, error) { return core.Undefined, e })))
+		err = c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize))
+		var re *kavun.RuntimeError
+		require.True(t, errors.As(err, &re), "%T %v", err)
+		return re
+	}
+
+	t.Run("PanickingHintIsNoHint", func(t *testing.T) {
+		e := errs.NewInvalidValueError("x")
+		e.Hint = func() string { panic("a broken hint") }
+		re := run(t, `f()`, e)
+		require.Equal(t, errs.KindInvalidValue, re.Kind)
+		require.Equal(t, "", re.Hint())
+		require.Equal(t, "", re.Hint()) // twice: still no panic
+		re = run(t, recoverAndRaiseSrc+`f()`, e)
+		require.Equal(t, "", re.Hint())
+	})
+
+	t.Run("CalledOnDemand", func(t *testing.T) {
+		calls := 0
+		e := errs.NewInvalidValueError("x")
+		e.Hint = func() string { calls++; return "use y" }
+		re := run(t, recoverAndRaiseSrc+`f()`, e)
+		require.Equal(t, 0, calls) // nothing is computed at the raise or on the way out
+		require.Equal(t, "use y", re.Hint())
+		require.Equal(t, "use y", re.Hint())
+		require.Equal(t, 2, calls)
+		require.False(t, strings.Contains(re.Error(), "use y"))
+		require.Equal(t, "x", re.Message)
+		require.Equal(t, core.NewStringValue("x"), re.Payload)
+		// the hint is on the *errs.Error underneath too, and takes no part in errors.Is
+		require.True(t, errs.AsError(re) != nil && errs.AsError(re).Hint != nil)
+		require.True(t, errors.Is(re, errs.NewInvalidValueError("other")))
+	})
+
+	t.Run("Fatal", func(t *testing.T) {
+		e := errs.NewHostError("x")
+		e.Hint = func() string { return "register it first" }
+		re := run(t, recoverAndRaiseSrc+`f()`, e)
+		require.True(t, re.Fatal)
+		require.Equal(t, errs.KindHost, re.Kind)
+		require.Equal(t, "register it first", re.Hint())
+
+		// a recovered hinted error raised again as fatal keeps it
+		re = run(t, "defer func() { raise(recover(), true) }()\nx := \"abc\".uper()", nil)
+		require.True(t, re.Fatal)
+		require.Equal(t, "did you mean upper?", re.Hint())
+	})
+
+	// the carry in newRaisedError: a recovered error raised again at the top level, outside any defer
+	t.Run("TopLevelRaise", func(t *testing.T) {
+		for _, src := range []string{
+			caught + `raise(e)`,
+			caught + `raise(error(e, true))`,
+			caught + `raise(error(e))`,
+		} {
+			c, err := kavun.NewScript([]byte(src)).Compile()
+			require.NoError(t, err)
+			err = c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize))
+			require.Error(t, err)
+			e := errs.AsError(err)
+			require.True(t, e != nil && e.Hint != nil, src)
+			require.Equal(t, "did you mean upper?", e.Hint(), src)
+			var re *kavun.RuntimeError
+			require.True(t, errors.As(err, &re), src)
+			require.Equal(t, errs.KindInvalidMethod, re.Kind, src)
+			require.Equal(t, "did you mean upper?", re.Hint(), src)
+		}
+	})
+
+	// error(e, true) answers a new value with the fatal flag set — the hint kept
+	t.Run("ErrorFatalKeepsIt", func(t *testing.T) {
+		c, err := kavun.NewScript([]byte(caught+`out = error(e, true)`), "out").Compile()
+		require.NoError(t, err)
+		require.NoError(t, c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+		v, err := c.Get("out")
+		require.NoError(t, err)
+		require.Equal(t, value.Error, v.Type)
+		o := (*core.Error)(v.Ptr)
+		require.True(t, o.Fatal)
+		require.True(t, o.Hint != nil)
+		require.Equal(t, "did you mean upper?", o.Hint())
+	})
+
+	t.Run("NoHint", func(t *testing.T) {
+		var nilErr *kavun.RuntimeError
+		require.Equal(t, "", nilErr.Hint())
+		require.Equal(t, "", run(t, `f()`, errs.NewInvalidValueError("x")).Hint())
+		e := errs.NewInvalidValueError("x")
+		e.Hint = func() string { return "" }
+		require.Equal(t, "", run(t, `f()`, e).Hint())
+	})
+
+	t.Run("CompileAndParseErrors", func(t *testing.T) {
+		pe := &parser.Error{Pos: ast.SourceFilePos{Filename: "q.kvn", Line: 1, Column: 2}, Msg: "expected operand", Hint: "write x := 1"}
+		require.Equal(t, "Parse Error: expected operand\n\tat q.kvn:1:2", pe.Error())
+		list := parser.ErrorList{pe, &parser.Error{Msg: "second", Hint: "use z"}}
+		var got *parser.Error
+		require.True(t, errors.As(error(list), &got))
+		require.Equal(t, "write x := 1", got.Hint)
+		require.Equal(t, "use z", list[1].Hint)
+
+		_, err := kavun.NewScript([]byte(`x := nope_var`)).Compile()
+		var ce *compiler.CompilerError
+		require.True(t, errors.As(err, &ce), "%T %v", err)
+		require.Equal(t, "", ce.Hint)
+		ce.Hint = "use y"
+		require.False(t, strings.Contains(ce.Error(), "use y"))
+	})
+}
+
+const recoverAndRaiseSrc = "defer func() {\n\te := recover()\n\traise(e)\n}()\n"
+
+// The candidates of a did-you-mean come from the runtime registries: a type's Methods and Properties tables, a
+// module's roster — sorted, each once.
+func TestHintCandidateNames(t *testing.T) {
+	names := core.MemberNames(value.String)
+	require.True(t, slices.IsSorted(names))
+	require.Equal(t, len(names), len(slices.Compact(slices.Clone(names))))
+	for _, want := range []string{"len", "upper", "trim_start", "format"} {
+		require.True(t, slices.Contains(names, want), want)
+	}
+	require.Equal(t, 0, len(core.MemberNames(value.Record))) // a record declares no members
+
+	math, ok := core.LookupModule("math")
+	require.True(t, ok)
+	exports := math.ExportNames()
+	require.True(t, slices.IsSorted(exports))
+	require.True(t, slices.Contains(exports, "pi"))
+	require.True(t, slices.Contains(exports, "hypot"))
+	require.False(t, slices.Contains(exports, "format")) // a universal member, not an export
+	for _, name := range exports {
+		require.True(t, math.HasMember(name), name)
+	}
+}
+
+// TestHintTables is the stale-row test of the foreign-name tables (internal/hint Members, Names, Words): every row
+// of A and B applies somewhere — every target resolves in the runtime registries on a receiver the row covers —,
+// never names a name that already exists there, and keeps the hint style; table C's words are none of Kavun's
+// keywords or builtins, and each one, met by the parser, gives its row's hint.
+func TestHintTables(t *testing.T) {
+	for name, table := range map[string]hint.Table{"Members": hint.Members, "Names": hint.Names, "Words": hint.Words} {
+		require.NoError(t, table.Check(), name)
+	}
+	types := hintReceiverTypes(t)
+
+	// Table A: where a row lists its receivers, the receivers it does not apply on (a target missing there) are
+	// exactly these — the families' gaps; a row that applies nowhere fails.
+	notApplied := map[string]bool{
+		"A1 range": true, "A2 range": true, "A12 range": true, "A13 range": true, "A14 array": true, "A14 range": true,
+		"A22 range": true, "A37 range": true,
+	}
+	for _, r := range hint.Members {
+		where := r.Where
+		if slices.Contains(where, hint.Anywhere) {
+			where = slices.Sorted(maps.Keys(types))
+		}
+		applied := 0
+		for _, tn := range where {
+			id, ok := types[tn]
+			require.True(t, ok, "%s: no type %s", r.ID, tn)
+			if !r.Applies(tn, core.HintTargetOn(id)) {
+				if !slices.Contains(r.Where, hint.Anywhere) {
+					require.True(t, notApplied[r.ID+" "+tn], "%s does not apply on %s", r.ID, tn)
+				}
+				continue
+			}
+			require.False(t, notApplied[r.ID+" "+tn], "%s applies on %s: drop it from notApplied", r.ID, tn)
+			applied++
+			own := core.MemberNames(id)
+			for _, w := range r.Written {
+				require.False(t, slices.Contains(own, w), "%s: %s already has %s", r.ID, tn, w)
+			}
+		}
+		require.True(t, applied > 0, "%s applies nowhere", r.ID)
+	}
+
+	// Table B: a module row applies on its module, which does not export the written names; an identifier row's
+	// targets resolve, and its names are neither builtins nor keywords
+	free := func(target string) bool { return core.HintTarget(target, nil) }
+	for _, r := range hint.Names {
+		for _, w := range r.Where {
+			if w == hint.Identifier {
+				require.True(t, r.Applies(w, free), "%s: a target does not resolve: %v", r.ID, r.Targets)
+				for _, name := range r.Written {
+					require.False(t, slices.Contains(vm.BuiltinFunctionNames, name), "%s: %s is a builtin", r.ID, name)
+					require.Equal(t, token.Token(tokens.Ident), token.Lookup(name), "%s: %s is a keyword", r.ID, name)
+				}
+				continue
+			}
+			def, ok := core.LookupModule(w)
+			require.True(t, ok, "%s: no module %s", r.ID, w)
+			require.True(t, r.Applies(w, core.HintTargetOn(def.Type)), "%s: a target does not resolve: %v", r.ID, r.Targets)
+			for _, name := range r.Written {
+				require.False(t, def.HasMember(name), "%s: %s has %s", r.ID, w, name)
+			}
+		}
+	}
+
+	// Table C: no word is a Kavun keyword or builtin, every row has a position class, and each word, met by the
+	// parser where its class says, gives its row's hint: a statement word where a statement begins (followed by a
+	// name, or by a parenthesized group and '{'), a function word there and at an expression start, an infix word
+	// where the parser fails on it
+	for _, r := range hint.Words {
+		require.Equal(t, 0, len(r.Targets), r.ID)
+		var scripts []string
+		switch r.Position {
+		case hint.WordAtStatement:
+			scripts = []string{"x := 1\n%s y", "x := 1\n%s (x) { }"}
+		case hint.WordAtFunction:
+			scripts = []string{"x := 1\n%s y", "x := 1\n%s (x) { }", "f := %s x: x", "f := %s g(x) { return x }", "f := %s(x) { return x }"}
+		case hint.WordAtError:
+			scripts = []string{"x := 1\ny := x %s 2"}
+		default:
+			t.Fatalf("%s: no position class", r.ID)
+		}
+		for _, word := range r.Written {
+			require.Equal(t, token.Token(tokens.Ident), token.Lookup(word), "%s: %s is a keyword", r.ID, word)
+			require.False(t, slices.Contains(vm.BuiltinFunctionNames, word), "%s: %s is a builtin", r.ID, word)
+			class, h := hint.Word(word)
+			require.True(t, r.Position == class, "%s: %s: class %d", r.ID, word, class)
+			require.Equal(t, r.Hint, h, "%s: %s", r.ID, word)
+			for _, script := range scripts {
+				src := fmt.Sprintf(script, word)
+				got, h := mistakeOutcome(t, src, compiler.O0())
+				require.Equal(t, mistakeParse, got, "%s: %s", r.ID, src)
+				require.Equal(t, r.Hint, h, "%s: %s", r.ID, src)
+			}
+		}
+	}
+}
+
+// TestHintWordMisfires measures table C against the words used as ordinary names: every word of every row
+// in programs that use it as a variable, a parameter, a field, a callee, a loop variable — they all run, with no
+// hint — and in programs with an unrelated syntax error directly after such a name, none of which may get a
+// table C hint (the error has nothing to do with the word).
+func TestHintWordMisfires(t *testing.T) {
+	valid := []string{
+		"W := 1\ny := W + 1",
+		"f := func(W) { return W }\ny := f(1)",
+		"f := func(a, W) { return a + W }\ny := f(1, 2)",
+		"r := {W: 1}\ny := r.W",
+		"W := x => x\ny := W(2)",
+		"for W in [1] { }",
+		"W := [1]\nW[0] = 2",
+		"W := {a: 1}\nW.a = 2",
+		"W := 1\nW += 1",
+		"W := 1\nW++",
+		"W := 1\ny := [W, W]",
+		"W := true\ny := W ? 1 : 2",
+	}
+	broken := []string{
+		"y := W 2",
+		"y := W[0 1]",
+		"y := r.W 2",
+		"f := func(W { return 1 })",
+		"z := W +* 2",
+		"W.x 2",
+		"W(1) 2",
+		"W[0] 2",
+		"W := := 2",
+		"x := [W 2]",
+		"x := f(W 2)",
+		"x := W ? 1 2",
+		"if W 2 { }",
+		"y := W z",
+		"y := r.W z(1)",
+	}
+	var words []string
+	for _, r := range hint.Words {
+		words = append(words, r.Written...)
+	}
+	isWordHint := func(h string) bool {
+		return slices.ContainsFunc(hint.Words, func(r hint.Row) bool { return r.Hint == h })
+	}
+
+	ran, misfires := 0, 0
+	for _, word := range words {
+		for _, tmpl := range valid {
+			src := strings.ReplaceAll(tmpl, "W", word)
+			got, h := mistakeOutcome(t, src, compiler.O0())
+			require.Equal(t, mistakeRuns, got, "%s (%s)", src, h)
+			ran++
+		}
+		for _, tmpl := range broken {
+			src := strings.ReplaceAll(tmpl, "W", word)
+			got, h := mistakeOutcome(t, src, compiler.O0())
+			require.Equal(t, mistakeParse, got, src)
+			if isWordHint(h) {
+				misfires++
+				t.Errorf("a table C hint on an unrelated error: %q → %q", src, h)
+			}
+		}
+	}
+	t.Logf("%d valid programs ran without a hint; %d programs with an unrelated error, %d table C hints", ran,
+		len(words)*len(broken), misfires)
+	require.True(t, ran >= 100 && len(words)*len(broken) >= 100, "too few programs")
+}
+
+// hintReceiverTypes answers the receivers of table A — the builtin and module-owned types by name (embedder types
+// a test registered are not Kavun's, and a module is no member receiver).
+func hintReceiverTypes(t *testing.T) map[string]uint8 {
+	types := map[string]uint8{}
+	for id := 0; id < int(value.FirstUserDefinedType); id++ {
+		t := uint8(id)
+		if core.ValueTypes[t].Name == nil || core.ModuleByType(t) != nil {
+			continue
+		}
+		func() {
+			defer func() { _ = recover() }() // a Name hook that needs a real value: not a receiver of table A
+			if n := (core.Value{Type: t}).TypeName(); n != "" {
+				if _, seen := types[n]; !seen {
+					types[n] = t
+				}
+			}
+		}()
+	}
+	for _, n := range []string{"array", "string", "runes", "bytes", "range", "dict", "int", "float", "decimal", "error"} {
+		_, ok := types[n]
+		require.True(t, ok, "type %s", n)
+	}
+	return types
+}
+
+// TestHintAdvice runs what every row of tables A and B tells the author to write, on EVERY receiver the row fires
+// on: for table A each receiver type the row applies on (read from the runtime registries, as the lookup reads
+// them), with a value of that type in place of $x; for table B the module or the identifier. A row firing on a
+// receiver with no script, or with no sample value for its type, fails — so a new row, or a new type a row reaches,
+// brings its proof.
+func TestHintAdvice(t *testing.T) {
+	// a value of each receiver type
+	samples := map[string]string{
+		"array": `[3, 1, 2]`, "string": `"cab"`, "runes": `runes("cab")`, "bytes": `bytes("cab")`, "range": `range(0, 5)`,
+		"dict": `dict({a: 1, b: 2})`, "int": `(5)`, "float": `(1.5)`, "decimal": `(1.5d)`, "bool": `true`,
+		"rune": `'a'`, "byte": `byte(1)`, "date": `d"2026-01-01"`, "time": `t"2026-01-01T00:00:00Z"`,
+		"error": `error("e")`, "uuid": `uuid"6ba7b810-9dad-11d1-80b4-00c04fd430c8"`,
+		"fin.dated_charges": `import("fin").dated_charges()`, "fin.dated_rates": `import("fin").dated_rates()`,
+		"fin.tiered_charges": `import("fin").tiered_charges()`, "fin.tiered_rates": `import("fin").tiered_rates()`,
+		"fin.year_fraction": `import("fin").year_fraction()`, "re.pattern": `import("re").pattern("a")`,
+	}
+	// an immutable value of each type that has one (a literal or a frozen value): the rows match on its type, so
+	// the advice is followed on it too
+	immutableSamples := map[string][]string{
+		"array": {`[3, 1, 2].freeze()`, `[3, 1, 2].slice_view(0, 3).freeze()`}, "runes": {`u"cab"`, `runes("cab").freeze()`},
+		"bytes": {`b"cab"`, `bytes("cab").freeze()`}, "dict": {`dict({a: 1, b: 2}).freeze()`},
+	}
+	// the advice of each row; "ID type" overrides "ID" on that type
+	scripts := map[string]string{
+		"A1":         `y := $x.keep_if(e => true)`,
+		"A1 dict":    `y := $x.keep_if((k, v) => v > 0)`,
+		"A2":         `y := $x.remove_if(e => false)`,
+		"A2 dict":    `y := $x.remove_if((k, v) => v > 1)`,
+		"A3":         `y := $x.any(e => true)`,
+		"A3 dict":    `y := $x.any((k, v) => v > 0)`,
+		"A4":         `y := $x.all(e => true)`,
+		"A4 dict":    `y := $x.all((k, v) => v > 0)`,
+		"A5":         `y := [$x.first_if(e => true), $x.index($x.first())]`,
+		"A6":         `y := $x.index_if(e => true)`,
+		"A7":         `y := $x.index($x.first())`,
+		"A8":         `y := $x.index_last($x.first())`,
+		"A9":         `y := $x.contains($x.first())`,
+		"A9 dict":    `y := $x.contains("a")`,
+		"A10":        `y := $x.contains("a")`,
+		"A11":        `y := $x.len()`,
+		"A12":        `y := [$x.push($x.first()), $x.concat($x)]`,
+		"A13":        `y := [$x.push_first($x.first()), $x.concat_first($x)]`,
+		"A14":        `y := [$x.separate_if(e => true), $x.split_once($x.first())]`,
+		"A15":        `y := $x.count_by(x => x)`,
+		"A16":        `y := $x.rsort()`,
+		"A17":        `y := $x.rsort_by(x => x)`,
+		"A18":        `y := [$x.sort_by(x => x), $x.sort()]`,
+		"A19":        `y := $x.group_by(x => x % 2)`,
+		"A20":        `y := $x.reduce(0, (a, x) => a + x)`,
+		"A21":        `y := $x.for_each(e => e)`,
+		"A21 dict":   `y := $x.for_each((k, v) => v)`,
+		"A22":        `y := $x.map(e => e)`,
+		"A23":        `y := $x.unique()`,
+		"A24":        `y := $x.is_empty()`,
+		"A25":        `y := $x.has_prefix("c")`,
+		"A26":        `y := $x.has_suffix("b")`,
+		"A27":        `y := $x.trim()`,
+		"A28":        `y := $x.trim_start()`,
+		"A29":        `y := $x.trim_end()`,
+		"A30":        `y := $x.upper()`,
+		"A31":        `y := $x.lower()`,
+		"A32":        `y := [$x.slice(1, 2), $x[1:2]]`,
+		"A32r":       `y := $x.slice(1, 2)`,
+		"A33":        `y := $x.split_lines()`,
+		"A34":        `y := $x.replace("a", "b")`,
+		"A35":        `y := [$x.slice(0, 2), $x[:2]]`,
+		"A35r":       `y := $x.slice(0, 2)`,
+		"A36":        `y := [$x.slice(1), $x[1:]]`,
+		"A36r":       `y := $x.slice(1)`,
+		"A37":        `y := [$x.splice(0, 1), $x.first(), $x.last()]`,
+		"A38":        `y := $x.flatten()`,
+		"A39":        `y := $x.avg()`,
+		"A40":        `y := $x.copy()`,
+		"A41":        `y := $x.array()`,
+		"A42":        `y := $x.merge(dict({c: 3}))`,
+		"A43":        `y := $x.remove("a")`,
+		"A44":        `y := $x.string()`,
+		"A45":        `y := $x.int()`,
+		"A45 string": `y := "12".int()`,
+		"A45 runes":  `y := runes("12").int()`,
+		"A46":        `y := $x.float()`,
+		"A46 string": `y := "1.5".float()`,
+		"A46 runes":  `y := runes("1.5").float()`,
+		"A47":        `y := type_name($x)`,
+		"A48":        `s := $x; y := [f"{s}", s.format(">4")]`,
+		"A49":        `y := [$x.round_floor(0), $x.round_ceiling(0), $x.round_down(0)]`,
+		"A50":        `y := [$x.string(), $x.kind()]`,
+		"A51":        `y := $x + 1`, // no rounding: the int is used as it is
+		"B1":         `io := import("io"); io.print("")`,
+		"B1a":        `io := import("io"); x := 1; io.print(f"{x}")`,
+		"B2":         `io := import("io"); x := io.read_line`, // reading stdin is not run here
+		"B3":         `json := import("json"); x := json.decode("1")`,
+		"B4":         `json := import("json"); x := json.encode(1)`,
+		"B5":         `x := [(-1.5).abs(), (-2).abs()]`, // the math rows: a float AND an int (a float member: convert first)
+		"B5a":        `x := [(2.0).sqrt(), (2).float().sqrt()]`,
+		"B5b":        `x := [(2.0).pow(3.0), (2).float().pow(3)]`,
+		"B5c":        `n := 2; x := [(1.25).round(1, "half_up"), n]`, // an int is already whole: used as it is
+		"B5d":        `x := [(2.0).ln(), (2.0).log2(), (2.0).log10(), (2).float().ln()]`,
+		"B5e":        `x := [(1.0).exp(), (1).float().exp()]`,
+		"B6":         `n := 2; x := [(1.5).round_floor(0), (1.5).round_ceiling(0), n]`, // an int is already whole: used as it is
+		"B7":         `x := [min(1, 2), max(1, 2)]`,
+		"B9":         `os := import("os"); x := os.get_env("KAVUN_HINT_ADVICE_UNSET", "")`,
+		"B10":        `clock := import("clock"); x := clock.now()`,
+		"B11":        `re := import("re"); x := re.pattern("a").find("ba")`,
+		"B12":        `x := undefined`,
+		"B13":        `x := [true, false]`,
+		"B14":        `io := import("io"); io.print("")`,
+		"B14a":       `io := import("io"); x := 1; io.print(f"{x}")`,
+		"B15":        `x := string(1)`,
+		"B16":        `x := type_name(1)`,
+		"B17":        `x := int("1")`,
+		"B18":        `x := float("1.5")`,
+		"B19":        `xs := [1]; x := [xs.push(2), xs.concat([3])]`,
+		"B20":        "defer func() { recover() }()\nraise(\"x\")",
+		"B21":        `require(true, "p")`,
+		"B22":        `clock := import("clock"); clock.sleep(0)`,
+		"B23":        `os := import("os"); x := os.exit`, // exiting is not run here
+		"B24":        `r := {n: 1, get: func(self) { return self.n }}; x := r.get(r)`,
+		"B25":        `x := [array(range(0, 2)), [1]]`,
+		"B26":        `x := [dict({a: 1}), {a: 1}]`,
+		"B27":        `x := [is_int(1), is_string("a"), type_name(1)]`,
+		"B28":        "defer func() { recover() }()\nraise(\"x\")",
+		"submap":     `sub := (d, m) => dict(m).all((k, v) => k in d && d[k] == v); x := sub({a: 1}, dict({a: 1}))`,
+	}
+	used := map[string]bool{"submap": true}
+	run := func(key, src string) {
+		t.Helper()
+		got, h := mistakeOutcome(t, src, compiler.O0())
+		require.Equal(t, mistakeRuns, got, "%s: %s (%s)", key, src, h)
+	}
+
+	types := hintReceiverTypes(t)
+	for _, r := range hint.Members {
+		where := r.Where
+		if slices.Contains(where, hint.Anywhere) {
+			where = slices.Sorted(maps.Keys(types))
+		}
+		for _, tn := range where {
+			if !r.Applies(tn, core.HintTargetOn(types[tn])) || tn == "undefined" {
+				continue // the row does not fire here; an undefined receiver gets no name hint at all
+			}
+			key := r.ID + " " + tn
+			src, ok := scripts[key]
+			if !ok {
+				src, ok = scripts[r.ID]
+				key = r.ID
+			}
+			require.True(t, ok, "%s fires on %s and has no advice script", r.ID, tn)
+			used[key] = true
+			if strings.Contains(src, "$x") {
+				sample, ok := samples[tn]
+				require.True(t, ok, "%s fires on %s: no sample value of %s", r.ID, tn, tn)
+				for _, imm := range immutableSamples[tn] {
+					got, h := mistakeOutcome(t, "y := "+imm+"."+r.Written[0]+"()", compiler.O0())
+					require.Equal(t, errs.KindInvalidMethod, got, "%s on %s", r.ID, imm)
+					require.Equal(t, r.Hint, h, "%s fires on %s", r.ID, imm)
+					run(r.ID+" on "+imm, strings.ReplaceAll(src, "$x", imm))
+				}
+				src = strings.ReplaceAll(src, "$x", sample)
+			}
+			run(r.ID+" on "+tn, src)
+		}
+	}
+	for _, r := range hint.Names {
+		src, ok := scripts[r.ID]
+		require.True(t, ok, "%s has no advice script", r.ID)
+		used[r.ID] = true
+		run(r.ID, src)
+	}
+	for key := range scripts {
+		require.True(t, used[key], "%s is no row on a receiver it fires on", key)
+	}
+	run("submap", scripts["submap"])
+}
+
+// TestEndDefaultIsNeverAFunction pins that a function given as the trailing default of first, last, min, max, sum
+// or avg raises at the argument on every type that has the member — on an empty and on a non-empty receiver alike,
+// for a script function, a builtin and a bound member — with the hint naming the function form for a function of
+// one argument, and no hint for any other; any other default is unchanged (answered as-is on an empty receiver,
+// unused on a non-empty one). The other default slots keep taking a function.
+func TestEndDefaultIsNeverAFunction(t *testing.T) {
+	type typ struct {
+		full, empty string
+		hints       map[string]string // member → hint
+	}
+	types := map[string]typ{
+		"array": {`[3, 1, 2]`, `[]`, map[string]string{
+			"first": "a function is a test: use first_if", "last": "a function is a test: use last_if",
+			"min": "a function goes to min_by", "max": "a function goes to max_by",
+			"sum": "map the elements first: xs.map(fn).sum()", "avg": "map the elements first: xs.map(fn).avg()",
+		}},
+		"range": {`range(1, 4)`, `range(0, 0)`, map[string]string{
+			"first": "a function is a test: use first_if", "last": "a function is a test: use last_if",
+			"min": "compare by a function with xs.array().min_by(fn)", "max": "compare by a function with xs.array().max_by(fn)",
+			"sum": "map the elements first: xs.array().map(fn).sum()", "avg": "map the elements first: xs.array().map(fn).avg()",
+		}},
+	}
+	for _, text := range []struct{ name, full, empty string }{
+		{"string", `"cab"`, `""`}, {"runes", `runes("cab")`, `runes("")`}, {"bytes", `bytes("cab")`, `bytes("")`},
+	} {
+		types[text.name] = typ{text.full, text.empty, map[string]string{
+			"first": "a function is a test: use first_if", "last": "a function is a test: use last_if",
+			"min": "compare by a function with xs.array().min_by(fn)", "max": "compare by a function with xs.array().max_by(fn)",
+		}}
+	}
+	// element: the function accepts one argument, so the function form calls it with the element and the hint names
+	// that form; any other function (no argument, two) raises with no hint — the function forms would call a
+	// two-argument function with (index, element)
+	fns := []struct {
+		def, ref, render string
+		element          bool
+	}{
+		{"f := func(x) { return x }\n", "f", "<compiled-function:f/1>", true},
+		{"", "len", "<builtin-function:len/1>", true},
+		{"s := \"ab\"\n", "s.len", "<bound-member:string.len/0>", false},
+		{"", "is_int", "<builtin-function:is_int/1>", true},
+		{"g := func(...a) { return 1 }\n", "g", "<compiled-function:g/0+>", true},
+		{"p := func(a, b) { return a }\n", "p", "<compiled-function:p/2>", false},
+	}
+	for _, ty := range types {
+		for m, h := range ty.hints {
+			for _, recv := range []string{ty.full, ty.empty} {
+				for _, fn := range fns {
+					src := fn.def + "out = " + recv + "." + m + "(" + fn.ref + ")"
+					want := h
+					if !fn.element {
+						want = ""
+					}
+					expectErrorHint(t, src, nil, "invalid_argument_type: ("+m+") argument default expects type a default value (not a function), got "+fn.render, want)
+				}
+			}
+			// a value default: answered on an empty receiver, unused on a non-empty one
+			expectRun(t, "out = "+ty.empty+"."+m+"(\"none\")", nil, "none")
+			expectRun(t, "out = "+ty.empty+"."+m+"(undefined)", nil, core.Undefined)
+			expectRun(t, "out = "+ty.full+"."+m+"(\"none\") == "+ty.full+"."+m+"()", nil, true)
+		}
+	}
+	// the free builtins min / max take values, not a default: a single function is answered; one among values is
+	// compared and raises (no operator hint: the builtin, not the script, applies the operator)
+	expectRun(t, `out = min(len).is_same(len)`, nil, true)
+	expectErrorHint(t, `out = min([3, 1], x => -x)`, nil, "invalid_binary_operator", "")
+	expectErrorHint(t, `out = max([3, 1], len)`, nil, "invalid_binary_operator: <builtin-function:len/1> > array", "")
+	// the other default slots keep taking any value, a function included
+	expectRun(t, `out = ["x".int(len).is_same(len), [1].index(9, len).is_same(len), dict({}).get("k", len).is_same(len), [].min_by(x => x, len).is_same(len),
+		[].max_by(x => x, len).is_same(len), [].first_if(x => x, len).is_same(len), [1].last_if(x => false, len).is_same(len), [1].index_if(x => false, len).is_same(len),
+		[1].pick([5], len)[0].is_same(len)]`, nil, ARR{true, true, true, true, true, true, true, true, true})
+}
+
+// TestSituationalHintAdvice runs the advice of every situational hint (situationalMistakes): each hint text maps
+// to the scripts that FOLLOW it, one per receiver or operand type the hint fires on in the corpus, and every one
+// must run. A hint the corpus produces with no advice here fails, and so does advice no row produces.
+func TestSituationalHintAdvice(t *testing.T) {
+	advice := map[string][]string{
+		"write r.?age if the field may be absent": {
+			`r := {name: "a"}; x := r.?age`,
+			`rows := [{name: "a", age: 1}, {name: "b"}]; x := rows.map(r => r.?age)`,
+		},
+		"write r.?nme if the field may be absent":            {`r := {name: "a"}; x := r.?nme`},
+		"mark the part that may be absent with ?: x.(a, ?b)": {`r := {name: "a"}; x := r.(name, ?age)`, `m := import("math"); x := m.(pi, ?zz)`},
+		"mark the part that may be absent with ?: x[k1, ?k2]": {
+			`r := {name: "a"}; x := r["name", ?"age"]`, `d := dict({a: 1}); x := d["a", ?"k"]`,
+			`x := [1, 2][0, ?5]`, `x := "ab"[0, ?5]`, `m := import("math"); x := m["pi", ?"zz"]`,
+		},
+		"mark the part that may be absent with ?: x@(k1, ?k2)": {
+			`r := {name: "a"}; x := r@("name", ?"age")`, `d := dict({a: 1}); x := d@("a", ?"zz")`, `x := [1, 2]@(0, ?5)`,
+			`x := bytes("ab")@(0, ?5)`, `m := import("math"); x := m@("pi", ?"zz")`,
+		},
+		"mark the list soft: x[?ks]": {
+			`d := dict({a: 1}); x := d[?["a", "k"]]`, `x := [1, 2][?0..5]`, `a := [1, 2]; ks := [0, 5]; x := a[?ks]`,
+			`a := [1, 2]; ks := [0, 5]; x := a[1, ?ks]`, `m := import("math"); ks := ["pi", "zz"]; x := m[?ks]`,
+		},
+		"mark the list soft: x@(?ks)":   {`a := [1, 2]; ks := [0, 5]; x := a@(?ks)`},
+		"mark an optional name: ?age":   {`r := {name: "a"}; name, ?age := r`},
+		"mark an optional name: ?email": {`user := {name: "a"}; name, ?email := user`},
+		"mark an optional name: ?b":     {`d := dict({a: 1}); a, ?b := d`},
+		`set a starting value first: d["k"] ?= 0`: {
+			`d := dict({a: 1}); d["k"] ?= 0; d["k"] += 1; require(d["k"] == 1, d)`,
+			`d := dict({a: 1}); d["k"] ?= 0; d["k"] *= 2; require(d["k"] == 0, d)`,
+			`d := dict({a: 1}); d["k"] ?= 0; d["k"]++; require(d["k"] == 1, d)`,
+		},
+		"set a starting value first: d[key] ?= 0": {
+			`d := dict({a: 1}); key := 5; d[key] ?= 0; d[key] += 1; require(d[5] == 1, d)`,
+			`d := dict({a: 1}); key := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"; d[key] ?= 0; d[key] += 1; require(d[key] == 1, d)`,
+		},
+		`set a starting value first: d["n"] ?= 0`: {
+			`r := {a: dict({})}; r.a["n"] ?= 0; r.a["n"] += 1; require(r.a["n"] == 1, r)`,
+			`f := func(d) { d["n"] ?= 0; d["n"] += 1; return d }; x := f(dict({}))`,
+		},
+		"set a starting value first: r.b ?= 0": {
+			`r := {a: 1}; r.b ?= 0; r.b -= 1; require(r.b == -1, r)`, `r := {a: 1}; r.b ?= 0; r.b++; require(r.b == 1, r)`,
+		},
+		`set a starting value first: r["b"] ?= 0`:   {`r := {a: 1}; r["b"] ?= 0; r["b"] += 1; require(r.b == 1, r)`},
+		"write r.?field if the field may be absent": {`r := {name: "a"}; x := r.?aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`},
+		`write r[?"age"] if the key may be absent`:  {`r := {name: "a"}; x := r[?"age"]`},
+		"write r[?key] if the key may be absent":    {`r := {name: "a"}; key := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"; x := r[?key]`},
+		`write d[?"k"] or d.get("k", default)`: {
+			`d := dict({a: 1}); x := [d[?"k"], d.get("k", 0)]`,
+			`d := dict({a: 1}); x := [d["a", ?"k"], d.get(["a", "k"], 0)]`,
+		},
+		`write d[?"a\"b"] or d.get("a\"b", default)`:     {`d := dict({a: 1}); x := [d[?"a\"b"], d.get("a\"b", 0)]`},
+		`write d[?"secrte"] or d.get("secrte", default)`: {`d := dict({secret: 1}); x := [d[?"secrte"], d.get("secrte", 0)]`},
+		"write d[?key] or d.get(key, default)": {
+			`d := dict({a: 1}); key := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"; x := [d[?key], d.get(key, 0)]`,
+			`d := dict({a: 1}); key := "a\nb"; x := [d[?key], d.get(key, 0)]`,
+			`d := dict({a: 1}); key := 5; x := [d[?key], d.get(key, 0)]`,
+			`d := dict({a: 1}); key := u"k"; x := [d[?key], d.get(key, 0)]`,
+		},
+		`a dict key is read with d["k"]`:  {`d := dict({k: 1}); x := d["k"]`, `d := dict({a: 1}); d["k"] ?= 0; d["k"] += 1`},
+		`a dict key is read with d["zz"]`: {`d := dict({zz: 1}); x := d.(keys, len); y := d["zz"]`},
+		"a dict key is read with d[key]":  {`d := dict({a: 1}); key := "a"; x := d[key]`},
+		"write a[?5] or a.get(5, default) if the position may be absent": {
+			`a := [1, 2]; x := [a[?5], a.get(5, 0)]`,
+			`a := "ab"; x := [a[?5], a.get(5, 0)]`,
+			`a := runes("ab"); x := [a[?5], a.get(5, 0)]`,
+			`a := bytes("ab"); x := [a[?5], a.get(5, 0)]`,
+			`a := range(0, 3); x := [a[?5], a.get(5, 0)]`,
+		},
+		"write a[?-3] or a.get(-3, default) if the position may be absent": {`a := [1, 2]; x := [a[?-3], a.get(-3, 0)]`},
+		"write a[?9223372036854775807] or a.get(9223372036854775807, default) if the position may be absent": {
+			`a := [1]; x := [a[?9223372036854775807], a.get(9223372036854775807, 0)]`,
+		},
+		"mark a bound that may be out of range: a[?lo:?hi]": {
+			`x := [1, 2][?1:?9]`, `x := "ab"[?-9:]`, `x := runes("ab")[:?9]`, `x := bytes("ab")[0:?9:1]`,
+		},
+		"len is a function: call it, x.len()": {`s := "ab"; x := [s.len() + 1, s.len() > 0, 1 + s.len(), ^s.len()]`},
+		"is_empty is a function: call it, x.is_empty()": {
+			`s := "ab"; x := [s.is_empty() ? 1 : 2, s.is_empty() == true, false != s.is_empty()]`, `x := ["", "a"].keep_if(x => x.is_empty())`,
+		},
+		"for descending order, use rsort": {
+			`x := [3, 1].rsort()`, `x := "ba".rsort()`, `x := range(0, 3).rsort()`, `x := runes("ba").rsort()`,
+		},
+		"for descending order, use rsort_in_place": {`a := [3, 1]; a.rsort_in_place()`, `a := bytes("ba"); a.rsort_in_place()`},
+		"write the whole test as a function: x => x.name == value": {
+			`xs := [{phase: "Running"}]; x := xs.keep_if(x => x.phase == "Running")`, `xs := [{a: 1}]; x := xs.keep_if(x => x.a != 1)`,
+		},
+		"a function has no equality: call it, or compare identity with f.is_same(g)": {
+			`f := func() { return 1 }; g := f; x := [f.is_same(g), f() == g()]`, `x := len.is_same(len)`, `x := len([1]) == 1`,
+			`x := 1 == (func() { return 1 })()`,
+			`f := func() { return 1 }; x := [f].unique_by(g => g())`,
+		},
+		"call it, or test presence with cb != undefined": {
+			`run := func(callback) { if callback != undefined { return callback() } }; x := run(func() { return 1 })`,
+			`apply := func(x, cb) { cb ?= v => v; return cb(x) }; x := apply(1, v => v + 1)`, `x := !is_function(len)`,
+		},
+		"pad_start is a function: call it, x.pad_start(…)": {`s := "ab"; x := [s.pad_start(4) + "c", s.pad_start(4, '-') + "c"]`},
+		"contains is a function: call it, x.contains(…)":   {`s := "ab"; x := s.contains("a")`},
+		"first is a function: call it, x.first()":          {`s := "ab"; x := [s.first()]`},
+		"f is a function: call it, f(…)":                   {`f := func(a, b) { return a + b }; x := f(1, 2) + 1`},
+		"f is a function: call it, f()": {
+			`f := func() { return 1 }; g := func(a) { return a }; x := f() + g(1)`,
+			`f := func() { return 1 }; x := -f()`,
+			`f := func(...a) { return len(a) }; x := f() + 1`,
+		},
+		"len is a function: call it, len(…)":            {`x := len([1]) * 2`},
+		"this is a function: call it to use its result": {`x := (a => a)(1) + 1`, `m := import("math"); x := m.cbrt(8.0) + 1`},
+		"convert explicitly: string(x), or an f-string": {
+			`x := ["n=" + string(5), f"n={5}"]`, `x := ["n=" + string(1.5), f"n={1.5}"]`,
+			`x := ["n=" + string(1.5d), f"n={1.5d}"]`, `x := ["n=" + string(true), f"n={true}"]`,
+		},
+		"convert explicitly: string(x)": {
+			`x := [u"n=" + string(1.5), u"n=" + string(1.5d), u"n=" + string(true)]`,
+			`x := [bytes("n=") + string(1.5), bytes("n=") + string(1.5d), bytes("n=") + string(true)]`,
+			`x := [string(1.5) + bytes("1"), string(1.5d) + bytes("1"), string(true) + bytes("1")]`,
+			`x := [string(true) + "a", string(true) + u"1"]`,
+		},
+		"to add one octet, use push(x)":                {`x := bytes("ab").push(99)`, `b := bytes("ab"); b = b.push(99)`},
+		"to add one octet in front, use push_first(x)": {`x := bytes("1").push_first(5)`},
+		"to add one symbol, use push(x); for the digits, string(x)": {
+			`x := [u"n=".push(5), u"n=" + string(5)]`, `r := runes("n="); r = r.push(5); r += string(5)`,
+		},
+		"convert one side: int(s) for a number, string(x) for text":     {`x := [5 + int("1"), string(5) + "1"]`},
+		"convert one side: float(s) for a number, string(x) for text":   {`x := [1.5 + float(u"1"), string(1.5) + u"1"]`},
+		"convert one side: decimal(s) for a number, string(x) for text": {`x := [1.5d + decimal("1"), string(1.5d) + "1"]`},
+		"the member form takes a default: x.int(0)":                     {`x := ["12x".int(0), (1e300).int(0), undefined.int(0)]`},
+		"the member form takes a default: x.float(0.0)":                 {`x := ["1.5x".float(0.0), undefined.float(0.0)]`},
+		"the member form takes a default: x.decimal(0d)":                {`x := u"1.5x".decimal(0d)`},
+		"the member form takes a default: x.bool(false)":                {`x := "maybe".bool(false)`},
+		"the member form takes a default: x.date(default)":              {`x := "x".date(d"2026-01-01")`},
+		"the member form takes a default: x.time(default)":              {`x := "x".time(t"2026-01-01T00:00:00Z")`},
+		"the member form takes a default: x.uuid(default)":              {`x := "x".uuid(undefined)`},
+		"the member form takes a default: x.byte(default)":              {`x := (-1).byte(byte(0))`},
+		"the default belongs to the member form: x.int(0)":              {`x := "x".int(0)`},
+		"the default belongs to the member form: x.float(0.0)":          {`x := "x".float(0.0)`},
+		"a function goes to sort_by":                                    {`x := [3, 1].sort_by(x => -x)`},
+		"a function goes to rsort_by":                                   {`x := [3, 1].rsort_by(x => -x)`},
+		"a function goes to index_if":                                   {`x := [1].index_if(x => x > 0, 1)`},
+		"a function goes to sort_by_in_place":                           {`a := [3, 1]; a.sort_by_in_place(x => -x)`},
+		"a function goes to rsort_by_in_place":                          {`a := [3, 1]; a.rsort_by_in_place(x => -x)`},
+		"a comparator goes to sort_with, as (a, b) => a < b": {
+			`x := [3, 1, 2].sort_with((a, b) => a < b); require(x == [1, 2, 3], x)`,
+			`x := [3, 1, 2].freeze().sort_with((a, b) => a < b); require(x == [1, 2, 3], x)`,
+		},
+		"a comparator goes to sort_with, as (a, b) => a > b":          {`x := [3, 1, 2].sort_with((a, b) => a > b); require(x == [3, 2, 1], x)`},
+		"a comparator goes to sort_with_in_place, as (a, b) => a < b": {`a := [3, 1, 2]; a.sort_with_in_place((a, b) => a < b); require(a == [1, 2, 3], a)`},
+		"a comparator goes to sort_with_in_place, as (a, b) => a > b": {`a := [3, 1, 2]; a.sort_with_in_place((a, b) => a > b); require(a == [3, 2, 1], a)`},
+		"a function goes to unique_by_in_place":                       {`a := [3, 1]; a.unique_by_in_place(x => x)`},
+		"a function goes to dedup_by_in_place":                        {`a := [3, 1]; a.dedup_by_in_place(x => x)`},
+		"a function goes to replace_if_in_place":                      {`r := runes("ab"); r.replace_if_in_place(c => true, 'x')`},
+		"pass a function, for example x => …": {
+			`x := [1].map(x => x)`, `x := "ab".keep_if(x => true)`, `x := range(0, 3).any(x => true)`,
+			`x := dict({a: 1}).keep_if(x => true)`, `x := [1].sort_by(x => x)`,
+		},
+		"pass a function, for example (acc, x) => …": {`x := [1].reduce(0, (acc, x) => acc + x)`},
+		"pass a function, for example (a, b) => …":   {`x := [1].sort_with((a, b) => a < b)`},
+		"write the callback as x => …, or (i, x) => …": {
+			`x := [[1].map(e => e), [1].map((i, e) => e)]`, `x := [bytes("a").for_each(e => e), bytes("a").for_each((i, e) => e)]`,
+			`x := [[1].sort_by(e => e), [1].sort_by((i, e) => e)]`,
+		},
+		"write the callback as k => …, or (k, v) => …":             {`x := [dict({a: 1}).keep_if(k => true), dict({a: 1}).keep_if((k, v) => true)]`},
+		"write the callback as (acc, x) => …, or (acc, i, x) => …": {`x := [[1].reduce(0, (acc, e) => acc + e), [1].reduce(0, (acc, i, e) => acc + i)]`},
+		"write the callback as (acc, k) => …, or (acc, k, v) => …": {`x := [dict({a: 1}).reduce("", (acc, k) => acc + k), dict({a: 1}).reduce(0, (acc, k, v) => acc + v)]`},
+		"write the callback as (a, b) => …":                        {`x := [1].sort_with((a, b) => a < b)`},
+		"to read a part, write x[i]": {
+			`x := [1, 2][1]`, `x := "ab"[1]`, `x := runes("ab")[1]`, `x := bytes("ab")[1]`, `x := range(0, 3)[1]`,
+		},
+		"to read a part, write x[key]": {`x := dict({a: 1})["a"]`, `x := {a: 1}["a"]`},
+		"copy it first: x.copy()": {
+			`y := u"ab".copy(); y.push_in_place('c')`, `y := b"ab".copy(); y.sort_in_place()`,
+			`a := [1].freeze(); y := a.copy(); y.push_in_place(2)`,
+			`a := [1, 2].slice_view(0, 1).freeze(); y := a.copy(); y.push_in_place(2)`,
+			`d := dict({a: 1}).freeze(); y := d.copy(); y.remove_in_place("a")`,
+		},
+		"copy it first: copy(x)":                {`r := freeze({a: 1}); y := copy(r); remove_in_place(y, "a")`},
+		"pass a default: first(default)":        {`x := [].first(0)`},
+		"pass a default: last(default)":         {`x := "".last('z')`},
+		"pass a default: max(default)":          {`x := runes("").max('z')`},
+		"pass a default: min(default)":          {`x := bytes("").min(0)`},
+		"pass a default: sum(default)":          {`x := [].sum(0)`},
+		"pass a default: avg(default)":          {`x := range(0, 0).avg(0)`},
+		"pass a default: min_by(fn, default)":   {`x := [].min_by(x => x, 0)`},
+		"pass a default: first_if(fn, default)": {`x := [1].first_if(x => x > 5, 0)`},
+		"pass a default: last_if(fn, default)":  {`x := "ab".last_if(c => false, 'z')`},
+		"mark an optional position ?y, or collect the rest with ...rest": {
+			`f := func() { return [1] }; a, ?b := f()`, `f := func() { return "abc" }; a, ...rest := f()`,
+			`a, ?b := [1]`, `a, ...rest := [1]`,
+		},
+		"a function goes to max_by":          {`x := [3, 1].max_by(x => -x)`},
+		"a function goes to min_by":          {`x := [].min_by(len, 0)`},
+		"a function is a test: use first_if": {`x := [[].first_if(len, 0), runes("ab").first_if(c => true), range(0, 3).first_if(x => x > 1)]`},
+		"a function is a test: use last_if":  {`x := ["ab".last_if(c => c > 'a'), bytes("ab").last_if(b => true)]`},
+		"compare by a function with xs.array().min_by(fn)": {
+			`x := "ab".array().min_by(c => c)`, `x := bytes("").array().min_by(b => b, 0)`,
+		},
+		"compare by a function with xs.array().max_by(fn)": {
+			`x := runes("ab").array().max_by(c => c)`, `x := range(0, 3).array().max_by(x => -x)`,
+		},
+		"map the elements first: xs.map(fn).sum()":         {`x := [{n: 1}].map(o => o.n).sum()`},
+		"map the elements first: xs.map(fn).avg()":         {`s := "ab"; x := ["a", "c"].map(e => s.contains(e) ? 1 : 0).avg()`},
+		"map the elements first: xs.array().map(fn).sum()": {`x := range(0, 3).array().map(x => x * 2).sum()`},
+		"map the elements first: xs.array().map(fn).avg()": {`x := range(0, 0).array().map(x => x).avg(0)`},
+	}
+	// hints of other steps a situational row meets as a neighbour; their advice is TestHintAdvice's or their own test's
+	elsewhere := map[string]bool{
+		"+ joins two arrays; to add one element, use push": true, "did you mean upper?": true,
+		"did you mean atan, atan2 or atanh?": true,
+		"did you mean sin?":                  true,
+		"undefined has no value: test for it with == / !=, or supply a default": true,
+	}
+	used := map[string]bool{}
+	for _, row := range situationalMistakes {
+		if row.hint == "" || elsewhere[row.hint] {
+			continue
+		}
+		_, ok := advice[row.hint]
+		require.True(t, ok, "%s: the hint %q has no advice script", row.name, row.hint)
+		used[row.hint] = true
+	}
+	for h, scripts := range advice {
+		require.True(t, used[h], "advice for %q: no corpus row produces it", h)
+		require.NoError(t, hint.CheckStyle(h))
+		for _, src := range scripts {
+			for _, oc := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O3()} {
+				got, ht := mistakeOutcome(t, src, oc)
+				require.Equal(t, mistakeRuns, got, "%q: %s (%s)", h, src, ht)
+			}
+		}
+	}
+
+	// a conversion's hint fires wherever the member exists and the conversion fails: the member form's default
+	// then answers, on every type and conversion
+	samples := []string{`"12x"`, `u"12x"`, `bytes("12x")`, `""`, `1.5`, `1e300`, `-1`, `300`, `-300`, `1.5d`, `true`, `'a'`,
+		`byte(1)`, `[1]`, `dict({a: 1})`, `undefined`, `d"2026-01-01"`, `t"2026-01-01T00:00:00Z"`, `error("e")`,
+		`range(0, 3)`, `"2026-13-01"`, `u"\xff"`, `'\U0010FFFF'`}
+	for _, s := range samples {
+		for _, c := range []string{"int", "float", "decimal", "string", "bool", "byte", "rune", "runes", "bytes", "array",
+			"dict", "record", "date", "time", "uuid"} {
+			got, h := mistakeOutcome(t, "x := ("+s+")."+c+"()", compiler.O0())
+			if got != errs.KindConversion {
+				continue
+			}
+			require.True(t, strings.HasPrefix(h, "the member form takes a default: x."+c+"("), "%s.%s(): %q", s, c, h)
+			src := "out := (" + s + ")." + c + "(\"DEF\")\nrequire(out == \"DEF\", out)"
+			got, h = mistakeOutcome(t, src, compiler.O0())
+			require.Equal(t, mistakeRuns, got, "%s (%s)", src, h)
+		}
+	}
+
+	situationalHintSweep(t)
+}
+
+// situationalHintSweep follows the receiver-dependent situational hints on EVERY type they fire on, keyed by (hint,
+// type): each probe — a mistake written with $x — runs on a value of every type, and each hint it produces must have
+// a fix for that probe, run on that same value ($x; $n is text of the value's type that holds a number), at O0 and
+// O3. The types a hint fires on are read from the runs, not listed by hand: a hint reaching a new type needs a fix
+// that runs there.
+func situationalHintSweep(t *testing.T) {
+	values := map[string]string{
+		"array": `[1, 2]`, "string": `"ab"`, "runes": `runes("ab")`, "bytes": `bytes("ab")`, "range": `range(0, 2)`,
+		"dict": `dict({a: 1, b: 2})`, "record": `{a: 1, b: 2}`, "int": `5`, "float": `1.5`, "decimal": `1.5d`,
+		"bool": `true`, "rune": `'a'`, "byte": `byte(1)`, "date": `d"2026-01-01"`, "time": `t"2026-01-01T00:00:00Z"`,
+		"error": `error("e")`, "undefined": `undefined`, "function": `len`, "module": `import("math")`,
+		"uuid": `uuid"6ba7b810-9dad-11d1-80b4-00c04fd430c8"`,
+	}
+	numbers := map[string]string{"string": `"1"`, "runes": `runes("1")`, "bytes": `bytes("1")`}
+	probes := []struct {
+		name, mistake string
+		fixes         map[string]string // hint → the script that follows it
+	}{
+		{"index", `v := $x; x := v[99]`, map[string]string{
+			"write a[?99] or a.get(99, default) if the position may be absent": `v := $x; x := [v[?99], v.get(99, 0)]`,
+			"write d[?key] or d.get(key, default)":                             `v := $x; key := 99; x := [v[?key], v.get(key, 0)]`,
+			"write r[?key] if the key may be absent":                           `v := $x; key := 99; x := v[?key]`,
+		}},
+		{"key", `v := $x; x := v["zz"]`, map[string]string{
+			`write d[?"zz"] or d.get("zz", default)`:  `v := $x; x := [v[?"zz"], v.get("zz", 0)]`,
+			`write r[?"zz"] if the key may be absent`: `v := $x; x := v[?"zz"]`,
+		}},
+		{"key list", `v := $x; x := v[0, 99]`, map[string]string{
+			"mark the part that may be absent with ?: x[k1, ?k2]": `v := $x; x := v[?0, ?99]`,
+		}},
+		{"key list of names", `v := $x; x := v["a", "zz"]`, map[string]string{
+			"mark the part that may be absent with ?: x[k1, ?k2]": `v := $x; x := v[?"a", ?"zz"]`, // a module has no "a"
+		}},
+		{"key list in one value", `v := $x; ks := [0, 99]; x := v[ks]`, map[string]string{
+			"mark the list soft: x[?ks]": `v := $x; ks := [0, 99]; x := v[?ks]`,
+		}},
+		{"key list of names in one value", `v := $x; ks := ["a", "zz"]; x := v[ks]`, map[string]string{
+			"mark the list soft: x[?ks]": `v := $x; ks := ["a", "zz"]; x := v[?ks]`,
+		}},
+		{"subset in one value", `v := $x; ks := [0, 99]; x := v@(ks)`, map[string]string{
+			"mark the list soft: x@(?ks)": `v := $x; ks := [0, 99]; x := v@(?ks)`,
+		}},
+		{"subset of names in one value", `v := $x; ks := ["a", "zz"]; x := v@(ks)`, map[string]string{
+			"mark the list soft: x@(?ks)": `v := $x; ks := ["a", "zz"]; x := v@(?ks)`,
+		}},
+		{"subset", `v := $x; x := v@(0, 99)`, map[string]string{
+			"mark the part that may be absent with ?: x@(k1, ?k2)": `v := $x; x := v@(?0, ?99)`,
+		}},
+		{"subset of names", `v := $x; x := v@("a", "zz")`, map[string]string{
+			"mark the part that may be absent with ?: x@(k1, ?k2)": `v := $x; x := v@(?"a", ?"zz")`, // a module has no "a"
+		}},
+		{"name list", `v := $x; x := v.(zz)`, map[string]string{
+			"mark the part that may be absent with ?: x.(a, ?b)": `v := $x; x := v.(?zz)`,
+			`a dict key is read with d["zz"]`:                    `d := dict({zz: 1}); x := d["zz"]`,
+		}},
+		{"selector", `v := $x; x := v.zz`, map[string]string{
+			"write r.?zz if the field may be absent": `v := $x; x := v.?zz`,
+			`a dict key is read with d["zz"]`:        `d := dict({zz: 1}); x := d["zz"]`,
+		}},
+		{"slice", `v := $x; x := v[0:99]`, map[string]string{
+			"mark a bound that may be out of range: a[?lo:?hi]": `v := $x; x := v[?0:?99]`,
+		}},
+		{"called", `v := $x; x := v(1)`, map[string]string{
+			"to read a part, write x[i]":   `v := $x; x := v[1]`,
+			"to read a part, write x[key]": `v := $x; x := v["a"]`,
+		}},
+		{"compound index", `v := $x; v[99] += 1`, map[string]string{
+			"set a starting value first: d[key] ?= 0": `v := $x; key := 99; v[key] ?= 0; v[key] += 1`,
+			"set a starting value first: r[key] ?= 0": `v := $x; key := 99; v[key] ?= 0; v[key] += 1`,
+		}},
+		{"compound key", `v := $x; v["zz"] += 1`, map[string]string{
+			`set a starting value first: d["zz"] ?= 0`: `v := $x; v["zz"] ?= 0; v["zz"] += 1`,
+			`set a starting value first: r["zz"] ?= 0`: `v := $x; v["zz"] ?= 0; v["zz"] += 1`,
+		}},
+		{"compound field", `v := $x; v.zz += 1`, map[string]string{
+			"set a starting value first: r.zz ?= 0": `v := $x; v.zz ?= 0; v.zz += 1`,
+			`a dict key is read with d["zz"]`:       `v := $x; v["zz"] ?= 0; v["zz"] += 1`,
+		}},
+		{"by name", `v := $x; zz, ...rest := v`, map[string]string{
+			"mark an optional name: ?zz": `v := $x; ?zz, ...rest := v`,
+		}},
+		{"text + int", `v := $x; x := v + 5`, map[string]string{
+			"convert explicitly: string(x), or an f-string":             `v := $x; x := [v + string(5), f"{v}{5}"]`,
+			"to add one symbol, use push(x); for the digits, string(x)": `v := $x; x := [v.push(5), v + string(5)]`,
+			"to add one octet, use push(x)":                             `v := $x; x := v.push(5)`,
+		}},
+		{"int + text", `v := $x; x := 5 + v`, map[string]string{
+			"convert one side: int(s) for a number, string(x) for text": `v := $x; x := [5 + int($n), string(5) + v]`,
+			"to add one octet in front, use push_first(x)":              `v := $x; x := v.push_first(5)`,
+		}},
+		{"text + float", `v := $x; x := v + 1.5`, map[string]string{
+			"convert explicitly: string(x), or an f-string": `v := $x; x := [v + string(1.5), f"{v}{1.5}"]`,
+			"convert explicitly: string(x)":                 `v := $x; x := v + string(1.5)`,
+		}},
+		{"float + text", `v := $x; x := 1.5 + v`, map[string]string{
+			"convert one side: float(s) for a number, string(x) for text": `v := $x; x := [1.5 + float($n), string(1.5) + v]`,
+			"convert explicitly: string(x)":                               `v := $x; x := string(1.5) + v`,
+		}},
+		{"text + decimal", `v := $x; x := v + 1.5d`, map[string]string{
+			"convert explicitly: string(x), or an f-string": `v := $x; x := [v + string(1.5d), f"{v}{1.5d}"]`,
+			"convert explicitly: string(x)":                 `v := $x; x := v + string(1.5d)`,
+		}},
+		{"decimal + text", `v := $x; x := 1.5d + v`, map[string]string{
+			"convert one side: decimal(s) for a number, string(x) for text": `v := $x; x := [1.5d + decimal($n), string(1.5d) + v]`,
+			"convert explicitly: string(x)":                                 `v := $x; x := string(1.5d) + v`,
+		}},
+		{"text + bool", `v := $x; x := v + true`, map[string]string{
+			"convert explicitly: string(x), or an f-string": `v := $x; x := [v + string(true), f"{v}{true}"]`,
+			"convert explicitly: string(x)":                 `v := $x; x := v + string(true)`,
+		}},
+		{"bool + text", `v := $x; x := true + v`, map[string]string{
+			"convert explicitly: string(x)": `v := $x; x := string(true) + v`,
+		}},
+	}
+	// hints of other steps the probes meet; their advice is followed elsewhere (TestHintAdvice, the corpus rows)
+	elsewhere := map[string]bool{
+		"+ joins two arrays; to add one element, use push":                      true,
+		"undefined has no value: test for it with == / !=, or supply a default": true,
+		"len is a function: call it, len(…)":                                    true,
+		"to pass several, spread it: r.contains(xs...)":                         true,
+	}
+	fired := map[string][]string{} // hint → the types it fired on, for the record below
+	for _, p := range probes {
+		for _, tn := range slices.Sorted(maps.Keys(values)) {
+			src := strings.ReplaceAll(p.mistake, "$x", values[tn])
+			got, h := mistakeOutcome(t, src, compiler.O0())
+			if h == "" || elsewhere[h] {
+				continue
+			}
+			_, h3 := mistakeOutcome(t, src, compiler.O3())
+			require.Equal(t, h, h3, "%s on %s: the hint at O3", p.name, tn)
+			fix, ok := p.fixes[h]
+			if !ok {
+				t.Errorf("%s on %s (%s): the hint %q has no fix for this probe", p.name, tn, got, h)
+				continue
+			}
+			fired[h] = append(fired[h], tn)
+			fix = strings.ReplaceAll(strings.ReplaceAll(fix, "$x", values[tn]), "$n", numbers[tn])
+			for _, oc := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O3()} {
+				if got, ht := mistakeOutcome(t, fix, oc); got != mistakeRuns {
+					t.Errorf("%q followed on %s: %s: %s (%s)", h, tn, fix, got, ht)
+				}
+			}
+		}
+	}
+	// the types each hint reaches: a change in the set is a change in where the advice is given
+	want := map[string][]string{}
+	for h, types := range fired {
+		slices.Sort(types)
+		types = slices.Compact(types)
+		want[h] = types
+	}
+	t.Logf("situational hints by type: %v", want)
+}
+
+// The read of a compound-assignment target carries bc.ReadCompound, which gives its miss the target's hint; bytecode
+// without the flag (compiled before it existed) raises the same error with the plain read's hint.
+func TestHintCompoundTargetFlag(t *testing.T) {
+	for _, src := range []string{"d := dict({a: 1})\nd[\"k\"] += 1", "r := {a: 1}\nr.k += 1"} {
+		run := func(clear bool) (string, string) {
+			file := parse(t, src)
+			symTable := compiler.NewSymbolTable()
+			for idx, name := range vm.BuiltinFunctionNames {
+				symTable.DefineBuiltin(idx, name)
+			}
+			c := compiler.NewCompiler(compiler.O0(), nil, file.InputFile, symTable, nil, nil, nil)
+			require.NoError(t, c.CompileNode(file))
+			b := c.Bytecode()
+			flagged := 0
+			for i, in := range b.MainFunction.Instructions {
+				if (in.Op == opcodes.AccessIndex || in.Op == opcodes.AccessProperty) && in.Op1&bc.ReadCompound != 0 {
+					flagged++
+					if clear {
+						b.MainFunction.Instructions[i].Op1 &^= bc.ReadCompound
+					}
+				}
+			}
+			require.Equal(t, 1, flagged, "the compound target's read is flagged once: %s", src)
+			machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+			machine.Reset(b, make([]core.Value, vm.GlobalsSize))
+			err := machine.Run()
+			var re *kavun.RuntimeError
+			require.True(t, errors.As(err, &re), "%v", err)
+			return re.Kind, re.Hint()
+		}
+		kind, h := run(false)
+		require.Equal(t, errs.KindKeyNotFound, kind)
+		require.True(t, strings.HasPrefix(h, "set a starting value first: "), h)
+		kind, h = run(true)
+		require.Equal(t, errs.KindKeyNotFound, kind)
+		require.True(t, strings.HasPrefix(h, "write "), h)
+	}
+}
+
+// An embedder's positional type: the single read's position hint (a[?5] or a.get(5, default)) is withheld — its get
+// may differ or be missing — while the key list's hint, which is syntax, is given and following it runs; the
+// subset's hint only where the type has the Gather hook (this one has not). A compound target's position gets no
+// hint, as on a builtin sequence.
+func TestHintEmbedderPositional(t *testing.T) {
+	opts := func() *testOpts {
+		return Opts().Symbol("arr", NewStringArrayValue([]string{"one", "two", "three"})).Skip2ndPass()
+	}
+	expectErrorHint(t, `out = arr[9]`, opts(), "index_out_of_bounds: (index access) 9 out of range [0, 3]", "")
+	expectErrorHint(t, `out = arr[0, 9]`, opts(), "index_out_of_bounds: (index access) 9 out of range [0, 3]",
+		"mark the part that may be absent with ?: x[k1, ?k2]")
+	expectRun(t, `out = arr[0, ?9]`, opts(), ARR{"one", core.Undefined})
+	// the subset access needs the Gather hook, which this type does not have: marking the part would not help
+	expectErrorHint(t, `out = arr@(0, 9)`, opts(), "index_out_of_bounds: (index access) 9 out of range [0, 3]", "")
+	expectError(t, `out = arr@(0, ?9)`, opts(), "not_accessible")
+	expectErrorHint(t, `a := arr; a[9] += "x"`, opts(), "index_out_of_bounds: (index access) 9 out of range [0, 3]", "")
+}
+
+// A world module imported without a grant: the hint names the grant call of the gate that refused — the Script's at
+// compile time, the VM's at its reset — and following it, the script runs.
+func TestHintModuleGrant(t *testing.T) {
+	src := []byte(`fs := import("fs"); x := fs.temp_dir()`)
+	_, err := kavun.NewScript(src).Compile()
+	var ce *compiler.CompilerError
+	require.True(t, errors.As(err, &ce), "%v", err)
+	require.Equal(t, `grant the module: Script.SetAllowedModules("fs") or AllowAllModules()`, ce.Hint)
+	require.NoError(t, hint.CheckStyle(ce.Hint))
+
+	s := kavun.NewScript(src)
+	s.SetAllowedModules("fs")
+	c, err := s.Compile()
+	require.NoError(t, err)
+	err = c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize))
+	var re *kavun.RuntimeError
+	require.True(t, errors.As(err, &re), "%v", err)
+	require.Equal(t, errs.KindModuleNotAllowed, re.Kind)
+	require.Equal(t, `grant the module: VM.SetAllowedModules("fs") or AllowAllModules()`, re.Hint())
+	require.NoError(t, hint.CheckStyle(re.Hint()))
+
+	// the advice, followed at each gate
+	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	require.NoError(t, machine.SetAllowedModules("fs"))
+	require.NoError(t, c.Run(machine))
+	machine = vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine.AllowAllModules()
+	require.NoError(t, c.Run(machine))
+	s = kavun.NewScript(src)
+	s.AllowAllModules()
+	_, err = s.Compile()
+	require.NoError(t, err)
+
+	// a module name too long for the line: the generic spelling (a direct call; no builtin module is that long)
+	require.Equal(t, "grant the module: VM.SetAllowedModules(name) or AllowAllModules()",
+		core.ModuleGrantHint("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", true)())
+}
+
+// An import of a name that is no builtin module and no file: the message says where the file was looked for, the
+// hint names the builtin modules close to the name — and a file that exists is imported, never hinted at.
+func TestHintUnknownModuleWithFileImport(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "maths.kvn"), []byte(`export 1`), 0o600))
+	compile := func(src string) error {
+		s := kavun.NewScript([]byte(src))
+		require.NoError(t, s.EnableFileImport(dir))
+		_, err := s.Compile()
+		return err
+	}
+	err := compile(`x := import("jsno")`)
+	var ce *compiler.CompilerError
+	require.True(t, errors.As(err, &ce), "%v", err)
+	require.True(t, strings.Contains(ce.Error(), "module file path error: module 'jsno' not found at: "), ce.Error())
+	require.Equal(t, "did you mean json?", ce.Hint)
+	require.NoError(t, compile(`x := import("maths")`)) // the file
+	err = compile(`x := import("zzzzzz")`)
+	require.True(t, errors.As(err, &ce), "%v", err)
+	require.Equal(t, "", ce.Hint)
 }

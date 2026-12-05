@@ -324,7 +324,7 @@ func byteTypeFormat(v Value, sp fspec.FormatSpec) (string, error) {
 
 	// grouping rules: ',' is decimal-only; '_' allowed for any base.
 	if sp.Grouping == ',' && base != 10 {
-		return "", errs.NewUnsupportedFormatSpecMsg("',' grouping is only supported with decimal verb 'd'; use '_' for base-2/8/16")
+		return "", groupingRefusal()
 	}
 
 	digits := strconv.FormatUint(n, base)

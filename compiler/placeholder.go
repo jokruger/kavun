@@ -149,10 +149,12 @@ func isBarePlaceholder(expr ast.Expression) bool {
 
 // wrapAsPlaceholderLambda builds the same Function/FunctionType/Block/Return shape the parser produces for a
 // hand-written arrow lambda (see parser.parseLambda), so nothing downstream needs to special-case placeholder-
-// derived functions.
+// derived functions — except an error that names the written form: the literal is marked Placeholder
+// (functionLiteralOperand).
 func wrapAsPlaceholderLambda(params []*expression.Identifier, body ast.Expression) *expression.Function {
 	pos := body.Pos()
 	return &expression.Function{
+		Placeholder: true,
 		Type: &expression.FunctionType{
 			FuncPos: pos,
 			Params: &expression.Identifiers{

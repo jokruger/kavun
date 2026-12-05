@@ -35,7 +35,8 @@ var TypeBuiltinClosure = ValueTypeDescr{
 	Name:       builtinClosureTypeName,                                    // PURE by contract
 	String:     func(v Value) string { return builtinClosureTypeName(v) }, // PURE by contract
 	Format:     callableFormat,                                            // PURE by contract
-	IsTrue:     Const2Hook[bool, error](true, nil),                        // PURE by contract
+	IsTrue:     functionTypeIsTrue,                                        // PURE by contract
+	Equal:      functionTypeEqual,                                         // PURE by contract
 	IsCallable: ConstHook(true),                                           // PURE by contract
 	IsVariadic: builtinClosureTypeIsVariadic,                              // PURE by contract
 	Arity:      builtinClosureTypeArity,                                   // PURE by contract

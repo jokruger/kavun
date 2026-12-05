@@ -132,6 +132,7 @@ freeze_shallow(x) // x's header marked immutable (array/dict/record); shares the
 // falsy: undefined, false, 0, 0.0, decimal(0), "", [], {}, dict(), range(), time() (the unix epoch), date() (1970-01-01),
 //        uuid() (the Nil uuid)
 // every error value is TRUTHY; asking NaN for its truth RAISES (an error state has no truth value)
+// a function has no truth value either: if f, !f, f ? a : b RAISE -- presence is f != undefined
 // two spellings: x.is_true() member, is_true(x) free
 
 1 == "1"      // true  -- '==' coerces to a common type
@@ -139,11 +140,19 @@ true == 1     // true
 [1] == ["1"]  // true
 uuid"f81d4fae-7dec-11d0-a765-00a0c91e6bf6" == "f81d4fae-7dec-11d0-a765-00a0c91e6bf6"   // false -- a uuid equals only a uuid
 
-// bool/byte/rune/int/decimal/float all order against each other now (true < 2, byte(1) < 2.5, etc.)
+// bool/byte/rune/int/decimal/float all order against each other (true < 2, byte(1) < 2.5, etc.)
 // -- exact, via math/big.Rat where needed, never a lossy float64 round-trip:
 9007199254740993 == float(9007199254740992)   // false -- no silent large-int precision collapse
 decimal("0.1") == 0.1                         // false -- float 0.1 isn't exactly a tenth; decimal("0.5") == 0.5 is true
 // byte vs rune reads the byte as text: b'A' == 'A', b'\xe9' == '\udce9' (its escape), b'\xe9' != 'é'
+
+// a function has NO equality: f == g, s.is_empty == true RAISE (a forgotten call is caught, not compared)
+f.is_same(g)            // identity
+cb != undefined         // presence -- the one comparison a function takes
+cb ?= default_fn        // a default for an optional callback
+[1, f] == [1, len]      // true -- inside a container a function slot matches a function slot, uncompared
+[f, 1].unique()         // RAISES -- unique / dedup never compare a function element (a nested one is a slot)
+xs.keep_if(_.a == 1)    // compile error -- '_' binds to _.a, the lambda would be compared: x => x.a == 1
 ```
 
 ## Operators
@@ -403,6 +412,14 @@ Common runtime error kinds (from `e.kind()` / error messages, full list in [lang
 | `requirement` | a `require(cond, payload)` whose condition was falsy |
 | `division_by_zero` | `/` or `%` with a zero divisor |
 
+Errors come with a hint — what to write instead — on the line after the error (CLI; `-no-hints` turns it off; the
+host reads `RuntimeError.Hint()`, a script never sees it):
+
+```text
+Runtime Error: invalid_method: type string has no method uper
+	hint: did you mean upper?
+```
+
 ## Modules
 
 ```go
@@ -506,6 +523,8 @@ a.replace(1, 9); a.replace_if(x => x > 2, 0)   // [3, 9, 2]; [0, 1, 2]
 a.reverse(); a.dedup(); a.unique(); a.flatten(); a.chunk(2)
 a.sum(); a.avg(); a.min(); a.max(); a.first(); a.last()   // aggregation; an EMPTY receiver RAISES --
                                                           // pass the trailing default to answer instead: a.first(0)
+a.max(x => -x)              // Runtime Error -- a function is never the default: a.max_by(fn), a.first_if(fn),
+                            //   a.map(fn).sum() -- the hint names the form
 a.push([4, 5])              // [3, 1, 2, [4, 5]] -- push adds ELEMENTS: one per argument, an array included
 a.concat([4, 5])            // [3, 1, 2, 4, 5] -- concat (and +) joins SEQUENCES: every argument an array
 a.push_first(0); a.concat_first([0])   // front forms; arguments stay in order

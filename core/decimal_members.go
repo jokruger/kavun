@@ -317,7 +317,7 @@ func decimalScale(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```go
 // (1.5d).rescale(3).format("s")     // => "1.500"
 // (1.500d).rescale(1).format("s")   // => "1.5" — only zeros dropped
-// (1.55d).rescale(1)                // Error: invalid_value: (rescale) 1.55 has non-zero digits past scale 1; use round(n, mode) to round it
+// (1.55d).rescale(1)                // Error: invalid_value: (rescale) 1.55 has non-zero digits past scale 1 — hint: to round it, use round(n, mode)
 // (1.5d).rescale(40)                // Error: invalid_value: (rescale) scale must be between 0 and 19
 // ```
 //
@@ -331,8 +331,9 @@ func decimalRescale(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	}
 	r, inexact := o.RescaleRoundInexact(scale, dec128.ROUND_TOWARD_ZERO)
 	if inexact {
-		return Undefined, errs.NewInvalidValueError(fmt.Sprintf(
-			"(%s) %s has non-zero digits past scale %d; use round(n, mode) to round it", name, o.StringFixed(), scale))
+		e := errs.NewInvalidValueError(fmt.Sprintf("(%s) %s has non-zero digits past scale %d", name, o.StringFixed(), scale))
+		e.Hint = func() string { return "to round it, use round(n, mode)" }
+		return Undefined, e
 	}
 	return decimalResult(name, r)
 }

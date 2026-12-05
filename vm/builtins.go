@@ -424,6 +424,8 @@ func builtinIsView(vm core.VM, args []core.Value) (core.Value, error) {
 
 // Report the truthiness of `x`, the free spelling of `x.is_true()`.
 //
+// A function has no truth value: `is_true(f)` raises `invalid_value`, as float NaN does.
+//
 // ```go norun — a signature summary
 // is_true(x)                                   // truthiness (the free spelling of x.is_true())
 // ```
@@ -544,7 +546,7 @@ func builtinError(vm core.VM, args []core.Value) (core.Value, error) {
 			if o.Fatal == fatal {
 				return args[0], nil
 			}
-			return core.NewErrorValue(o.Payload, o.Kind, o.Category, fatal), nil
+			return o.WithFatal(fatal), nil
 		}
 		return core.NewErrorValue(args[0], core.KindUser, errs.CategoryUser, fatal), nil
 	default:
@@ -573,8 +575,7 @@ func builtinRaise(vm core.VM, args []core.Value) (core.Value, error) {
 			return core.Undefined, errs.NewInvalidArgumentTypeError("raise", "second", "bool", args[1].TypeName())
 		}
 		if args[0].Type == value.Error {
-			o := (*core.Error)(args[0].Ptr)
-			val = core.NewErrorValue(o.Payload, o.Kind, o.Category, fatal)
+			val = (*core.Error)(args[0].Ptr).WithFatal(fatal)
 		} else if fatal {
 			val = core.NewErrorValue(args[0], core.KindUser, errs.CategoryUser, true)
 		} else {
@@ -1177,7 +1178,11 @@ func convertBuiltin(vm core.VM, id member.ID, args []core.Value, zero core.Value
 	src := args[0]
 	name := id.String()
 	if src.Type == value.Undefined {
-		return core.Undefined, errs.NewConversionError(src.TypeName(), name, "value is missing")
+		e := errs.NewConversionError(src.TypeName(), name, "value is missing")
+		if hasConversionMember(src, id) {
+			e.Hint = core.ConversionDefaultHint(name) // undefined.int(0) answers the default
+		}
+		return core.Undefined, e
 	}
 	if hasConversionMember(src, id) {
 		return src.CallMember(vm, id, name, nil)

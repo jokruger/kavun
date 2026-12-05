@@ -190,7 +190,7 @@ feature.
 | `d@(k1, k2, …)` | the subset access: a new dict of the keys read (a repeated key held once, a soft miss `?` left out) — the key list of `d[…]`; [`pick`](#pick) is its member twin. See [language § Subset access](../../language.md#subset-access-xk1-k2) | `dict` |
 | `d[k] = v` | sets the key: a missing key is created, a present one overwritten; a frozen dict raises `not_assignable` | — |
 | `d[k1, k2, …] = v` | the multi-write: `v` must have positions, one per key, written in key order, all or nothing. See [language § Multi-write](../../language.md#multi-write-xk1-k2--v) | — |
-| `==` / `!=` | deep structural equality; crosses `dict`/`record` freely | `bool` |
+| `==` / `!=` | deep structural equality; crosses `dict`/`record` freely; a function value is a slot — it matches any function, uncompared, and nothing else | `bool` |
 | `< > <= >=` | **not defined** — a map has no total order | raises |
 
 ```go
@@ -199,7 +199,7 @@ dict({a: 1}) + {b: 2}                     // => dict({"a": 1, "b": 2})
 {a: 1} + dict({b: 2})                     // => dict({"a": 1, "b": 2})
 
 
-dict({a: 1, b: 2}) - "a"                  // Error: invalid_binary_operator: dict - string: - is not defined on a collection — use remove
+dict({a: 1, b: 2}) - "a"                  // Error: invalid_binary_operator: dict - string — hint: - is not defined on a collection: use remove
 dict({a: 1, b: 2}).remove("a")            // => dict({"b": 2}) — the receiver is untouched
 ```
 
@@ -213,7 +213,7 @@ on everything else, never answering a silent `false` for an operand it cannot re
 
 dict({a: 1}) in dict({a: 1, b: 2})     // Error: not_implemented — the submap reading is reserved
 (func() { return 1 }) in dict({a: 1})  // Error: invalid_value — an operator operand is always a value;
-                                       // a test is contains_if(f) / any(f)
+                                       // hint: to test the elements, use contains_if(f) or any(f)
 undefined in dict({a: 1})              // Error: invalid_argument_type — not convertible to a key
 ```
 
@@ -388,7 +388,7 @@ d.contains("a")                              // => true
 d.contains(1)                                // => false — the key "1" is absent (never matches values)
 d.contains("x", "a")                         // => true — any of the set
 d.contains(["x", "a"]...)                    // => true — the caller spreads
-d.contains(["x", "a"])                       // Error: invalid_argument_type — spread it: d.contains(xs...)
+d.contains(["x", "a"])                       // Error: invalid_argument_type — hint: to pass several, spread it: d.contains(xs...)
 d.contains()                                 // Error: wrong_num_arguments
 d.contains(dict({a: 1}))                     // Error: not_implemented — the submap reading is reserved
 dict().contains(func(k) { return true })     // Error: invalid_argument_type — the test form is contains_if

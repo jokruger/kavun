@@ -46,18 +46,49 @@ read as a value is described in [types.md § Member functions are
 values](../../types.md#member-functions-are-values); how a member calls a callback, in [types.md § Lambda
 callbacks](../../types.md#lambda-callbacks).
 
+## Equality and truth
+
+A function is not data: `==` asks whether two values hold the same data, so a function has no equality and no
+truth value. A misspelled or unfinished call (`s.is_empty == true`, `s.is_empty ? 1 : 2`) would otherwise compare
+or test silently; instead it raises, and the hint names the call.
+
+- As an operand of `==` / `!=` a function raises `invalid_binary_operator`, whatever the other side — except
+`undefined`: `f == undefined` is `false` and `f != undefined` is `true`, the presence test. A function literal
+written as an operand of `==` / `!=` is a compile error. Identity is [`is_same`](#is_same).
+- Inside a container's equality (array, record, dict, and an error's payload) a function is a slot: a function
+matches any function, uncompared, and no other value — two records with the same data fields and function fields
+are equal, and so are `error(f)` and `error(g)`. A search (`contains`, `in`, `index`, `count`, …) never matches a
+function element against a value; `unique` and `dedup` raise on any function element.
+- In a boolean context (`if f`, `f ? a : b`, `!f`, the left operand of `&&` / `||`, `is_true(f)`, a test callback
+answering a function) a function raises `invalid_value`. Presence is `cb != undefined` or `is_function(cb)`; a
+default is `cb ?= default_fn`.
+
+```go
+f := func(x) { return x }
+g := func(x) { return x }
+f == g                // Error: invalid_binary_operator
+f == f                // Error: invalid_binary_operator
+"ab".upper == "AB"    // Error: invalid_binary_operator
+f == undefined        // => false
+f != undefined        // => true
+f.is_same(f)          // => true
+[1, f] == [1, g]      // => true
+{x: 1, area: f} == {x: 1, area: 3}  // => false
+error(f) == error(g)  // => true
+!f                    // Error: invalid_value
+```
+
 ## Operators
 
 | operator | reading | example |
 | --- | --- | --- |
-| `==` / `!=` | the same function; a bound member: the same member bound to equal receivers | `f == f` → `true`; `"ab".upper == "ab".upper` → `true` |
-| `!` | truthiness — a function is always truthy | `!f` → `false` |
+| `==` / `!=` | raises `invalid_binary_operator` — a function has no equality — except beside `undefined`, the presence test | `f == g` raises; `f == undefined` → `false`; `f != undefined` → `true` |
+| `!` (and the left operand of `&&` / `\|\|`) | raises `invalid_value` — a function has no truth value | `!f` raises |
 | everything else | raises `invalid_binary_operator` / `invalid_unary_operator` | `f + 1`, `f < f`, `-f` |
 
 ```go
 f := func(a, b) { return a + b }
-f == f                // => true
-!f                    // => false
+f != undefined        // => true
 f + 1                 // Error: invalid_binary_operator
 f[0]                  // Error: not_accessible
 string(f)             // Error: conversion
@@ -69,6 +100,7 @@ string(f)             // Error: conversion
 - [`copy() -> function`](#copy)
 - [`format([spec]) -> string`](#format)
 - [`freeze() -> function`](#freeze)
+- [`is_same(other) -> bool`](#is_same)
 - [`is_true() -> bool`](#is_true)
 
 <a id="array"></a>
@@ -91,8 +123,8 @@ Identity no-ops, kept so generic code never type-errors:
 
 ```go
 f := func(a, b) { return a + b }
-f.copy() == f         // => true
-f.freeze() == f       // => true
+f.copy().is_same(f)    // => true
+f.freeze().is_same(f)  // => true
 ```
 
 <a id="format"></a>
@@ -113,11 +145,45 @@ f.format("T")         // => "function"
 
 Answer the receiver — a function is always immutable; see [`copy`](#copy).
 
+<a id="is_same"></a>
+### `is_same(other) -> bool`
+
+Report whether `other` is the same function as the receiver — identity, since a function has no equality (`f == g` raises, see the [Operators](#operators)).
+
+The same script function value (a closure made again, even by the same literal, is another function once it
+captures variables), the same builtin, the same host closure; two bound members are the same when they bind the
+same member to the same receiver — a receiver compared by equality, so `"ab".upper` is `"ab".upper`. `other`
+must be a function: any other value raises `invalid_argument_type` (presence is `cb != undefined`).
+
+```go
+f := func(x) { return x }
+g := func(x) { return x }
+f.is_same(f)                     // => true
+f.is_same(g)                     // => false
+f.is_same(f.copy())              // => true
+len.is_same(len)                 // => true
+"ab".upper.is_same("ab".upper)   // => true
+"ab".upper.is_same("cd".upper)   // => false
+"ab".upper.is_same("ab".lower)   // => false
+mk := func(n) { return func() { return n } }
+mk(1).is_same(mk(1))             // => false
+f.is_same(1)                     // Error: invalid_argument_type
+```
+
 <a id="is_true"></a>
 ### `is_true() -> bool`
 
-Report truthiness: a function is always truthy.
+Raise: a function has no truth value.
+
+A function is neither true nor false, so every boolean context refuses it — `if f`, `f ? a : b`, `!f`, the left
+operand of `&&` / `||`, `is_true(f)`, a test callback that answers a function — with `invalid_value`, as float
+NaN is refused. Most often the function is a member not called (`s.is_empty` for `s.is_empty()`); presence is
+tested with `cb != undefined` or `is_function(cb)`, and a default is supplied with `cb ?= default_fn`.
 
 ```go
-len.is_true()         // => true
+len.is_true()         // Error: invalid_value
+is_true("".is_empty)  // Error: invalid_value
+"".is_empty()         // => true
+cb := len
+cb != undefined       // => true
 ```

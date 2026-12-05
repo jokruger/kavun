@@ -576,13 +576,17 @@ func (v *VM) runError() error {
 }
 
 // readError answers a single read that did not produce a part: the hook's error when it raised one, else the miss
-// of a strict read (core.MissError) — a soft read answers its miss with undefined and never comes here. Out of line:
+// of a strict read (core.MissError; core.CompoundTargetMissError for the read of a compound assignment's target,
+// flags holding bc.ReadCompound) — a soft read answers its miss with undefined and never comes here. Out of line:
 // the hit path never reaches it.
 //
 //go:noinline
-func readError(err error, recv core.Value, key core.Value, selector bool) error {
+func readError(err error, recv core.Value, key core.Value, selector bool, flags uint8) error {
 	if err != nil {
 		return err
+	}
+	if flags&bc.ReadCompound != 0 {
+		return core.CompoundTargetMissError(recv, key, selector)
 	}
 	return core.MissError(recv, key, selector)
 }
@@ -705,8 +709,11 @@ func (v *VM) readNames(recv core.Value, names []core.UnpackTarget) (core.Value, 
 	for i, t := range names {
 		r, found, err := recv.AccessProperty(v, member.Lookup(t.Name), t.Name)
 		if !found || err != nil {
-			if err != nil || !t.Soft {
-				return core.Undefined, readError(err, recv, core.NewStringValue(t.Name), true)
+			if err != nil {
+				return core.Undefined, err
+			}
+			if !t.Soft {
+				return core.Undefined, core.NameListMissError(recv, t.Name)
 			}
 			r = core.Undefined
 		}
@@ -912,7 +919,7 @@ func (v *VM) run() {
 			default:
 				res, err := l.UnaryOp(tokens.Sub)
 				if err != nil {
-					v.err = err
+					v.err = core.UnaryOperatorHint(err, l)
 					return
 				}
 				v.stack[v.sp] = res
@@ -946,7 +953,7 @@ func (v *VM) run() {
 			default:
 				res, err := l.UnaryOp(tokens.Xor)
 				if err != nil {
-					v.err = err
+					v.err = core.UnaryOperatorHint(err, l)
 					return
 				}
 				v.stack[v.sp] = res
@@ -957,14 +964,24 @@ func (v *VM) run() {
 			r := v.stack[v.sp-1]
 			l := v.stack[v.sp-2]
 			v.sp -= 2
-			v.stack[v.sp] = core.BoolValue(l == r || l.Equal(r))
+			eq, err := core.EqualOperator(l, r, tokens.Equal)
+			if err != nil {
+				v.err = err
+				return
+			}
+			v.stack[v.sp] = core.BoolValue(eq)
 			v.sp++
 
 		case opcodes.NotEqual:
 			r := v.stack[v.sp-1]
 			l := v.stack[v.sp-2]
 			v.sp -= 2
-			v.stack[v.sp] = core.BoolValue(!(l == r || l.Equal(r)))
+			eq, err := core.EqualOperator(l, r, tokens.NotEqual)
+			if err != nil {
+				v.err = err
+				return
+			}
+			v.stack[v.sp] = core.BoolValue(!eq)
 			v.sp++
 
 		case opcodes.Contains:
@@ -1077,6 +1094,9 @@ func (v *VM) run() {
 					continue
 				}
 				if err := v.readKeyList(l, flags&bc.ReadSoft != 0); err != nil {
+					if flags&bc.ReadCompound != 0 {
+						err = core.WithoutHint(err) // the key list's advice ('?') cannot be written in a target
+					}
 					v.err = err
 					return
 				}
@@ -1088,7 +1108,7 @@ func (v *VM) run() {
 			res, found, err := l.AccessIndex(n)
 			if !found || err != nil {
 				if err != nil || flags&bc.ReadSoft == 0 {
-					v.err = readError(err, l, n, false)
+					v.err = readError(err, l, n, false, flags)
 					return
 				}
 				res = core.Undefined // the soft slot: a miss answers undefined
@@ -1102,7 +1122,7 @@ func (v *VM) run() {
 			res, found, err := recv.AccessProperty(v, member.ID(ci.Op2), v.static.Strings[ci.Op3])
 			if !found || err != nil {
 				if err != nil || ci.Op1&bc.ReadSoft == 0 {
-					v.err = readError(err, recv, core.NewStringValue(v.static.Strings[ci.Op3]), true)
+					v.err = readError(err, recv, core.NewStringValue(v.static.Strings[ci.Op3]), true, ci.Op1)
 					return
 				}
 				res = core.Undefined // the soft slot: a miss answers undefined
@@ -1244,7 +1264,7 @@ func (v *VM) run() {
 			res, err := l.BinaryOp(tok, r)
 			if err != nil {
 				v.sp -= 2
-				v.err = err
+				v.err = core.OperatorHint(err, tok, l, r)
 				return
 			}
 			v.stack[v.sp-2] = res
@@ -1254,7 +1274,7 @@ func (v *VM) run() {
 			numArgs := int(v.curInsts[v.ip].Op2)
 			val := v.stack[v.sp-1-numArgs]
 			if val.Type != value.CompiledFunction && val.Type != value.BuiltinFunction && val.Type != value.BuiltinClosure && !val.IsCallable() {
-				v.err = errs.NewNotCallableError(val.TypeName())
+				v.err = core.NotCallableError(val)
 				return
 			}
 

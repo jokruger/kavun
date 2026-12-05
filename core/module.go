@@ -2,6 +2,7 @@ package core
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"unsafe"
 
@@ -50,6 +51,16 @@ func (d *ModuleDef) HasMember(name string) bool {
 	t := &ValueTypes[d.Type]
 	return (int(id) < len(t.Properties) && t.Properties[id].Get != nil) ||
 		(int(id) < len(t.Methods) && t.Methods[id].Fn != nil)
+}
+
+// ExportNames answers the names the module exports — its functions and constants, from its registered roster —
+// sorted. The universal members every module answers are not among them. For hints: the candidates of an unknown
+// module member's did-you-mean.
+func (d *ModuleDef) ExportNames() []string {
+	if d.roster.Type != value.Record {
+		return nil
+	}
+	return slices.Sorted(maps.Keys((*Record)(d.roster.Ptr).Elements))
 }
 
 // ModuleNames answers every registered module name, sorted.

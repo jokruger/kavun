@@ -5,6 +5,15 @@ import (
 	"strings"
 )
 
+// hintedError is a template error that carries advice for the author — what to write instead — apart from its
+// message; errs.FromFormatSpecError reads it through the Hint method into the runtime error's hint.
+type hintedError struct{ msg, hint string }
+
+func (e *hintedError) Error() string { return e.msg }
+
+// Hint answers the advice.
+func (e *hintedError) Hint() string { return e.hint }
+
 // TemplateMode indicates whether a template's placeholders use named or indexed look-ups. The mode is locked by the
 // first non-empty placeholder and every subsequent placeholder must agree.
 type TemplateMode byte
@@ -111,7 +120,7 @@ func ParseTemplate(s string) (Template, error) {
 				i += 2
 				continue
 			}
-			return Template{}, fmt.Errorf("format: unmatched '}' at offset %d (use '}}' for a literal '}')", i)
+			return Template{}, &hintedError{fmt.Sprintf("format: unmatched '}' at offset %d", i), "write '}}' for a literal '}'"}
 
 		default:
 			lit.WriteByte(c)

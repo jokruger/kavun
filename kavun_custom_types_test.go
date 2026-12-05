@@ -14,6 +14,7 @@ import (
 
 	"github.com/jokruger/dec128"
 	"github.com/jokruger/kavun"
+	"github.com/jokruger/kavun/compiler"
 	"github.com/jokruger/kavun/core"
 	"github.com/jokruger/kavun/core/member"
 	"github.com/jokruger/kavun/core/member/members"
@@ -614,7 +615,6 @@ func TestEmbedderTypeEqualityDelegation(t *testing.T) {
 		{"bytes-iterator", core.NewBytesIteratorValue([]byte("ab"))},
 		{"runes-iterator", core.NewRunesIteratorValue([]rune("ab"))},
 		{"format-spec", core.NewStaticFormatSpecValue(fs)},
-		{"builtin-closure", core.NewBuiltinClosureValue("f", core.SignatureOf(0, false), func(core.VM, []core.Value) (core.Value, error) { return core.Undefined, nil })},
 	}
 
 	for _, c := range builtins {
@@ -629,6 +629,17 @@ func TestEmbedderTypeEqualityDelegation(t *testing.T) {
 		})
 	}
 
+	// a function is the other exception, from the language's side: it has no equality, so in Value.Equal (the slot
+	// rule) a function equals every function and nothing else, before any type's hook — a box claiming a function
+	// equal is never asked.
+	fn := core.NewBuiltinClosureValue("f", core.SignatureOf(0, false), func(core.VM, []core.Value) (core.Value, error) { return core.Undefined, nil })
+	t.Run("box(builtin-closure) == builtin-closure -> false (a function equals only a function)", func(t *testing.T) {
+		require.False(t, NewBoxValue(fn).Equal(fn))
+	})
+	t.Run("builtin-closure == box(builtin-closure) -> false", func(t *testing.T) {
+		require.False(t, fn.Equal(NewBoxValue(fn)))
+	})
+
 	// undefined: the one type that deliberately never delegates, so the pairing is asymmetric BY
 	// DESIGN. Pinned here so the exception stays a decision rather than an accident.
 	t.Run("box(undefined) == undefined -> true (box recognizes it directly)", func(t *testing.T) {
@@ -637,6 +648,94 @@ func TestEmbedderTypeEqualityDelegation(t *testing.T) {
 	t.Run("undefined == box(undefined) -> false (undefined never delegates)", func(t *testing.T) {
 		require.False(t, core.Undefined.Equal(NewBoxValue(core.Undefined)))
 	})
+}
+
+// A host type whose IsCallable hook answers true is not the Kavun type `function`: it keeps its own Equal and IsTrue
+// hooks — `==` / `!=`, container equality, boolean contexts, unique / dedup all ask them — and gets no function
+// hint. It is a value everywhere a value is taken: the default of first / last / min / max / sum / avg, and the
+// argument of the value forms (contains, in, index, count, keep, remove, separate, the trim set, replace's old),
+// which an array compares through its Equal hook and a text, range or dict receiver refuses as any other value of
+// a type it does not read — exactly as a plain host value (box) is treated. Only a builtin function operand raises:
+// `a == len`. string-array is callable AND a container with its own Equal, IsTrue and Len; counter is callable with
+// its own Equal and IsTrue.
+func TestHostCallableKeepsEqualityAndTruth(t *testing.T) {
+	sa := func(xs ...string) core.Value { return NewStringArrayValue(xs) }
+	for _, oc := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O3()} {
+		opts := func() *testOpts {
+			return Opts().Optimize(oc).Symbol("a", sa("x", "y")).Symbol("b", sa("x", "y")).Symbol("c", sa("z")).
+				Symbol("e", sa()).Symbol("n", NewCounterValue(3)).Symbol("m", NewCounterValue(3)).Symbol("z", NewCounterValue(0)).
+				Symbol("q", NewBoxValue(core.IntValue(3))).Skip2ndPass()
+		}
+		// == / != by the type's own Equal hook
+		expectRun(t, `out = [a == b, a != b, a == c, a != c, n == m, n != m, n == z, a == n, a == 1, a == undefined]`, opts(), ARR{true, false, false, true, true, false, false, false, false, false})
+		// container equality through the hook, no slot rule
+		expectRun(t, `out = [[a] == [b], [a] == [c], {k: a} == {k: b}, {k: a} == {k: c}, [n] == [m], [n] == [z], error(a) == error(b), error(a) == error(c)]`, opts(), ARR{true, false, true, false, true, false, true, false})
+		// a boolean context by the type's own IsTrue hook
+		expectRun(t, `out = [e ? 1 : 2, a ? 1 : 2, !e, !a, is_true(a), z ? 1 : 2, n ? 1 : 2, e || "dflt", a && "and"]`, opts(), ARR{2, 1, true, false, true, 2, 1, "dflt", "and"})
+		expectRun(t, `out = 0; if e { out = 1 } else { out = 2 }`, opts(), 2)
+		expectRun(t, `out = [a, e, c].keep_if(x => x).len()`, opts(), 2)
+		// searches and unique / dedup treat it as any other value
+		expectRun(t, `out = [[a, c].contains_if(x => x == b), [a, c].index_if(x => x == c), [a, c].count_if(x => x != b), [a, b, c].unique().len(), [a, b, c, c].dedup().len(), [a, c, b].unique_by(x => x).len(), [[a], [c]] == [[b], [c]]]`, opts(), ARR{true, 1, 1, 2, 2, 2, true})
+		expectRun(t, `xs := [a, b, c, c]; xs.unique_in_place(); ys := [n, m, z]; ys.dedup_in_place(); out = [xs.len(), ys.len()]`, opts(), ARR{2, 2})
+		// a value form takes it as a value: an array's element verbs compare it through its Equal hook
+		expectRun(t, `out = [[a, c].contains(b), b in [a, c], [a, c].contains(n), n in [a, c], [a, b].contains_only(b), [a, c].contains_only(b),
+			[a, c, b].count(b), [a, c, b].index(b), [a, c, b].index_last(b), [a, c].index(n, -1)]`, opts(), ARR{true, true, false, false, true, false, 2, 0, 2, -1})
+		expectRun(t, `out = [[a, c, b].keep(b).len(), [a, c, b].remove(b).len(), [a, c, b].separate(b).map(p => p.len()), [b, c, a].trim(a).len(),
+			[b, c].trim_start(a).len(), [c, b].trim_end(a).len(), [a, c].replace(b, c) == [c, c], [n, z].replace(m, z) == [z, z]]`, opts(), ARR{2, 1, ARR{2, 1}, 1, 1, 1, true, true})
+		expectRun(t, `xs := [a, c, b]; xs.keep_in_place(b); ys := [a, c, b]; ys.remove_in_place(b); zs := [b, c, a]; zs.trim_in_place(a)
+			ws := [a, c]; ws.replace_in_place(b, c); out = [xs.len(), ys.len(), zs.len(), ws == [c, c]]`, opts(), ARR{2, 1, 1, true})
+		// … the default of first / last / min / max / sum / avg: answered as-is on an empty receiver, unused on a
+		// non-empty one
+		for _, recv := range []string{`[]`, `""`, `runes("")`, `bytes("")`, `range(0, 0)`} {
+			members := []string{"first", "last", "min", "max"}
+			if recv == `[]` || recv == `range(0, 0)` {
+				members = append(members, "sum", "avg")
+			}
+			for _, mem := range members {
+				expectRun(t, `out = `+recv+`.`+mem+`(n) == m`, opts(), true)
+				expectRun(t, `out = `+recv+`.`+mem+`(a) == b`, opts(), true)
+			}
+		}
+		expectRun(t, `out = [[3, 1].first(n), [3, 1].last(n), [3, 1].min(n), [3, 1].max(n), [3, 1].sum(n), [3, 1].avg(n), "ab".first(n), range(1, 3).sum(a)]`, opts(), ARR{3, 1, 1, 3, 4, 2, "a", 3})
+		// as a plain host value (box) is answered in the same places
+		expectRun(t, `out = [[q, 1].contains(q), q in [1, q], [1, q].index(q), [q, 1].keep(q).len(), [q, 1].replace(q, 2) == [2, 1], [].first(q) == q, [1].max(q)]`, opts(), ARR{true, true, 1, 1, true, true, 1})
+		// … and a text, range or dict receiver refuses it as it refuses a plain host value (box): the same error,
+		// no function hint; a dict reads a key through the value's own string conversion (the d[k] rule), so counter,
+		// which has one, is a key there as any host value with one is
+		textForms := []string{`contains(%s)`, `contains_only(%s)`, `count(%s)`, `index(%s)`, `index_last(%s)`, `keep(%s)`, `remove(%s)`,
+			`separate(%s)`, `trim(%s)`, `trim_start(%s)`, `replace(%s, "x")`, `split(%s)`}
+		for _, recv := range []struct {
+			src, expects string
+			forms        []string
+		}{
+			{`"ab"`, "text content (symbols, octets, or text)", textForms},
+			{`runes("ab")`, "text content (symbols, octets, or text)", textForms},
+			{`bytes("ab")`, "text content (octets, symbols, or text)", textForms},
+			{`range(0, 3)`, "int (the element type)", []string{`contains(%s)`, `contains_only(%s)`, `count(%s)`, `index(%s)`, `index_last(%s)`}},
+		} {
+			for _, form := range recv.forms {
+				name := form[:strings.Index(form, "(")]
+				for v, tn := range map[string]string{"q": "box", "n": "counter", "a": "string-array"} {
+					src := "out = " + recv.src + "." + fmt.Sprintf(form, v)
+					expectErrorHint(t, src, opts(), "invalid_argument_type: ("+name+") argument expects type "+recv.expects+", got "+tn, "")
+				}
+			}
+		}
+		for v, tn := range map[string]string{"q": "box", "a": "string-array"} {
+			expectErrorHint(t, `out = dict({a: 1}).contains(`+v+`)`, opts(), "invalid_argument_type: (contains) argument expects type a key (string), got "+tn, "")
+			expectErrorHint(t, `out = `+v+` in "ab"`, opts(), "invalid_argument_type: (in) argument expects type text content (symbols, octets, or text), got "+tn, "")
+		}
+		expectRun(t, `out = [dict({"Counter(3)": 1}).contains(n), n in dict({"Counter(3)": 1}), dict({a: 1}).count(n)]`, opts(), ARR{true, true, 0})
+		expectErrorHint(t, `out = n in "ab"`, opts(), "invalid_argument_type: (in) argument expects type text content (symbols, octets, or text), got counter", "")
+		expectErrorHint(t, `out = n in range(0, 3)`, opts(), "got counter", "")
+		// only a builtin function is refused there, with the test form's hint
+		expectErrorHint(t, `out = [a, c].contains(len)`, opts(), "invalid_argument_type: (contains)", "a function is a test: use contains_if or any")
+		expectErrorHint(t, `out = [].first(len)`, opts(), "invalid_argument_type: (first)", "a function is a test: use first_if")
+		// a builtin function operand still raises, with the function hint; the host value gets none of its own
+		expectErrorHint(t, `out = a == len`, opts(), "invalid_binary_operator: string-array ==", core.FunctionEqualityHint)
+		expectErrorHint(t, `out = len != n`, opts(), "invalid_binary_operator:", core.FunctionEqualityHint)
+		expectRun(t, `out = [[a] == [len], [len] == [a]]`, opts(), ARR{false, false})
+	}
 }
 
 // The BinaryOp counterpart: an embedder type's reflected branch is reachable only through a
@@ -913,6 +1012,14 @@ func TestEmbedderMemberTables(t *testing.T) {
 	expectError(t, `x.nope()`, opts, "type tabled has no method nope")
 	expectError(t, `x.label = "y"`, opts, "not_assignable: type tabled does not support assignment via indexing or field access")
 	expectError(t, `out = x.missing`, opts, `invalid_selector: type tabled has no property "missing"`)
+	// the hint of an unknown name on a host type: did-you-mean over its own tables; a foreign-name row only where
+	// the row's targets exist on it (toString → string(), the conversion entry it declares)
+	expectErrorHint(t, `out = x.scald`, opts, `invalid_selector: type tabled has no property "scald"`, "did you mean scaled?")
+	expectErrorHint(t, `out = x.lable`, opts, `invalid_selector`, "did you mean label?")
+	expectErrorHint(t, `out = x.toString`, opts, `invalid_selector`, "use string()")
+	expectErrorHint(t, `out = x.length`, opts, `invalid_selector`, "")
+	// its own name hook's error, with no hint
+	expectErrorHint(t, `out = x.nope()`, opts, "type tabled has no method nope", "")
 	expectRun(t, `f := x.scaled; out = f(7)`, opts, 42)          // bound through the table entry
 	expectRun(t, `out = [1, 2].map(x.scaled)`, opts, ARR{6, 12}) // its declared Arity makes it a callback
 	expectRun(t, `f := x.raw; out = f()`, opts, 6)               // bound by the type's own name hook

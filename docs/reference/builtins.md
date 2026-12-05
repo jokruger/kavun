@@ -468,6 +468,8 @@ Report whether `x` is exactly a `time`, with no coercion.
 
 Report the truthiness of `x`, the free spelling of `x.is_true()`.
 
+A function has no truth value: `is_true(f)` raises `invalid_value`, as float NaN does.
+
 ```go
 is_true(x)                                   // truthiness (the free spelling of x.is_true())
 ```

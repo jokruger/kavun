@@ -17,6 +17,7 @@ import (
 	"github.com/jokruger/kavun/core"
 	"github.com/jokruger/kavun/core/token"
 	"github.com/jokruger/kavun/core/token/tokens"
+	"github.com/jokruger/kavun/internal/hint"
 )
 
 type bailout struct{}
@@ -35,6 +36,10 @@ var stmtStart = map[token.Token]bool{
 type Error struct {
 	Pos ast.SourceFilePos
 	Msg string
+
+	// Hint is advice for the author — what to write instead — or "" for none, computed when the error is made.
+	// Error() never includes it.
+	Hint string
 }
 
 func (e Error) Error() string {
@@ -49,7 +54,12 @@ type ErrorList []*Error
 
 // Add adds a new parser error to the collection.
 func (p *ErrorList) Add(pos ast.SourceFilePos, msg string) {
-	*p = append(*p, &Error{pos, msg})
+	*p = append(*p, &Error{Pos: pos, Msg: msg})
+}
+
+// addHint adds a parser error with a hint.
+func (p *ErrorList) addHint(pos ast.SourceFilePos, msg, hint string) {
+	*p = append(*p, &Error{Pos: pos, Msg: msg, Hint: hint})
 }
 
 // Len returns the number of elements in the collection.
@@ -92,6 +102,15 @@ func (p ErrorList) Error() string {
 	return fmt.Sprintf("%s (and %d more errors)", p[0], len(p)-1)
 }
 
+// Unwrap answers the errors of the list, so errors.As(err, &perr) with a *Error target reaches the first one.
+func (p ErrorList) Unwrap() []error {
+	errs := make([]error, len(p))
+	for i, e := range p {
+		errs[i] = e
+	}
+	return errs
+}
+
 // Err returns an error.
 func (p ErrorList) Err() error {
 	if len(p) == 0 {
@@ -108,6 +127,11 @@ type Parser struct {
 	pos       core.Pos
 	token     token.Token
 	tokenLit  string
+	leadHint  string   // the table C hint of the innermost statement being parsed, when it begins with a word (wordHint)
+	opWord    string   // the last identifier operand, or the callee identifier of the last call of one (wordHint)
+	opNext    core.Pos // the position of the token right after opWord (after the call's ')' when opCall)
+	opCall    bool     // opWord is the callee of a call: opNext follows its )
+	inParams  bool     // parsing a parameter list: its names are no words from other languages
 	exprLevel int      // < 0: in control clause, >= 0: in expression
 	forInLHS  bool     // parsing potential for-in lhs; keep `in` for stmt parsing
 	forInNest int      // parentheses nesting while parsing potential for-in lhs
@@ -129,6 +153,9 @@ func NewParser(file *ast.SourceFile, src []byte, trace io.Writer) *Parser {
 		func(pos ast.SourceFilePos, msg string) {
 			p.errors.Add(pos, msg)
 		}, 0)
+	p.scanner.hintHandler = func(pos ast.SourceFilePos, msg, hint string) {
+		p.errors.addHint(pos, msg, hint)
+	}
 	p.next()
 	return p
 }
@@ -331,6 +358,9 @@ func (p *Parser) parsePrimaryExpr() ast.Expression {
 	}
 
 	x := p.parseOperand()
+	if id, ok := x.(*expression.Identifier); ok {
+		p.opWord, p.opNext, p.opCall = id.Name, p.pos, false
+	}
 
 L:
 	for {
@@ -351,12 +381,12 @@ L:
 				x = p.parseNameList(x) // x.(a, ?b): the selector, pointwise
 			case p.token == tokens.LParen:
 				pos := p.pos
-				p.error(pos, softNameListMsg) // x.?(a)
+				p.errorHint(pos, softNameListMsg, softNameListHint) // x.?(a)
 				p.advance(stmtStart)
 				return &expression.Invalid{From: pos, To: p.pos}
 			case p.token == tokens.LBrack && !soft:
 				pos := p.pos
-				p.error(pos, dotBrackMsg) // x.[a]
+				p.errorHint(pos, dotBrackMsg, dotBrackHint) // x.[a]
 				p.advance(stmtStart)
 				return &expression.Invalid{From: pos, To: p.pos}
 			default:
@@ -370,7 +400,11 @@ L:
 		case tokens.At:
 			x = p.parseSubset(x)
 		case tokens.LParen:
+			callee := x
 			x = p.parseCall(x)
+			if id, ok := callee.(*expression.Identifier); ok {
+				p.opWord, p.opNext, p.opCall = id.Name, p.pos, true
+			}
 		default:
 			break L
 		}
@@ -465,8 +499,8 @@ func (p *Parser) parseIndexOrSlice(x ast.Expression) ast.Expression {
 	firstRange := false
 	switch {
 	case p.token == tokens.DotDot:
-		p.error(p.pos, rangeSliceMsg) // x[..hi]
-		p.token = tokens.Colon        // recover as the slice it was meant to be
+		p.errorHint(p.pos, rangeSliceMsg, rangeSliceHint) // x[..hi]
+		p.token = tokens.Colon                            // recover as the slice it was meant to be
 	case p.token == tokens.Colon, softLow && p.token == tokens.RBrack:
 	default:
 		first, firstRange = p.parseKeyItem()
@@ -482,7 +516,7 @@ func (p *Parser) parseIndexOrSlice(x ast.Expression) ast.Expression {
 	softHigh := false
 	if p.token == tokens.Colon {
 		if firstRange {
-			p.error(p.pos, rangeSliceMsg) // x[lo..hi:step]
+			p.errorHint(p.pos, rangeSliceMsg, rangeSliceHint) // x[lo..hi:step]
 		}
 		numSeps++
 		p.next()
@@ -507,14 +541,14 @@ func (p *Parser) parseIndexOrSlice(x ast.Expression) ast.Expression {
 		}
 	}
 	if numSeps > 0 && p.token == tokens.DotDot {
-		p.error(p.pos, rangeSliceMsg) // x[lo:hi..]
+		p.errorHint(p.pos, rangeSliceMsg, rangeSliceHint) // x[lo:hi..]
 		p.next()
 		if p.token != tokens.RBrack && p.token != tokens.EOF {
 			p.parseExprNoRange()
 		}
 	}
 	if numSeps > 0 && p.token == tokens.Comma {
-		p.error(p.pos, keyListSliceMsg) // x[0:2, 4], x[0:2,]
+		p.errorHint(p.pos, keyListSliceMsg, keyListSliceHint) // x[0:2, 4], x[0:2,]
 		p.parseKeyItems(nil, tokens.RBrack)
 	}
 
@@ -558,10 +592,10 @@ func (p *Parser) parseKeyItem() (ast.Expression, bool) {
 	p.next()
 	switch p.token {
 	case tokens.RBrack, tokens.RParen, tokens.Comma, tokens.Colon, tokens.EOF:
-		p.error(pos, rangeSliceMsg) // x[lo..], x[lo..:step], x@(lo..)
+		p.errorHint(pos, rangeSliceMsg, rangeSliceHint) // x[lo..], x[lo..:step], x@(lo..)
 		return x, false
 	case tokens.Question:
-		p.error(p.pos, rangeSliceMsg) // x[?lo..?hi]
+		p.errorHint(p.pos, rangeSliceMsg, rangeSliceHint) // x[?lo..?hi]
 		p.next()
 	}
 	high := p.parseBinaryExpr(rangeHighPrec)
@@ -607,7 +641,7 @@ func (p *Parser) parseKeyItems(items []expression.KeyItem, closing token.Token) 
 			continue
 		}
 		if p.token == tokens.DotDot {
-			p.error(p.pos, rangeSliceMsg) // x[0, ..2]
+			p.errorHint(p.pos, rangeSliceMsg, rangeSliceHint) // x[0, ..2]
 			p.next()
 			if p.token == tokens.Comma || p.token == closing || p.token == tokens.EOF {
 				continue
@@ -624,7 +658,7 @@ func (p *Parser) parseKeyItems(items []expression.KeyItem, closing token.Token) 
 // its bounds.
 func (p *Parser) refuseSliceItem() {
 	for p.token == tokens.Colon {
-		p.error(p.pos, keyListSliceMsg)
+		p.errorHint(p.pos, keyListSliceMsg, keyListSliceHint)
 		p.next()
 		switch p.token {
 		case tokens.RBrack, tokens.RParen, tokens.Comma, tokens.Colon, tokens.EOF:
@@ -644,7 +678,7 @@ func (p *Parser) parseSubset(x ast.Expression) ast.Expression {
 
 	at := p.expect(tokens.At)
 	if p.token != tokens.LParen {
-		p.error(at, subsetParenMsg) // x@l, x@10, x@[1, 2], x@.(a, b)
+		p.errorHint(at, subsetParenMsg, subsetParenHint) // x@l, x@10, x@[1, 2], x@.(a, b)
 		p.advance(stmtStart)
 		return &expression.Invalid{From: at, To: p.pos}
 	}
@@ -658,10 +692,10 @@ func (p *Parser) parseSubset(x ast.Expression) ast.Expression {
 		soft := p.parseSoftMark()
 		switch {
 		case p.token == tokens.DotDot:
-			p.error(p.pos, rangeSliceMsg) // x@(..2)
+			p.errorHint(p.pos, rangeSliceMsg, rangeSliceHint) // x@(..2)
 			p.next()
 		case p.token == tokens.Colon:
-			p.error(p.pos, subsetSliceMsg) // x@(:2)
+			p.errorHint(p.pos, subsetSliceMsg, subsetSliceHint) // x@(:2)
 		case p.token == tokens.Comma:
 			p.errorExpected(p.pos, "key") // x@(, k), x@(,)
 		}
@@ -670,7 +704,7 @@ func (p *Parser) parseSubset(x ast.Expression) ast.Expression {
 			items = append(items, expression.KeyItem{Key: key, Soft: soft})
 		}
 		if p.token == tokens.Colon {
-			p.error(p.pos, subsetSliceMsg) // x@(0:2)
+			p.errorHint(p.pos, subsetSliceMsg, subsetSliceHint) // x@(0:2)
 			p.refuseSliceItem()
 		}
 		items = p.parseKeyItems(items, tokens.RParen)
@@ -702,7 +736,7 @@ func (p *Parser) parseNameList(x ast.Expression) ast.Expression {
 			p.next()
 		}
 		if p.token != tokens.Ident {
-			p.error(p.pos, nameItemMsg) // x.(1), x.("a"), x.(a + b)
+			p.errorHint(p.pos, nameItemMsg, nameItemHint) // x.(1), x.("a"), x.(a + b)
 			p.advance(stmtStart)
 			p.exprLevel--
 			return &expression.Invalid{From: lparen, To: p.pos}
@@ -727,7 +761,7 @@ func (p *Parser) parseNameList(x ast.Expression) ast.Expression {
 			}
 		}
 		if p.token != tokens.RParen && p.token != tokens.EOF {
-			p.error(p.pos, nameItemMsg) // x.(a.b), x.(a[0]), x.(a b)
+			p.errorHint(p.pos, nameItemMsg, nameItemHint) // x.(a.b), x.(a[0]), x.(a b)
 			p.advance(stmtStart)
 			p.exprLevel--
 			return &expression.Invalid{From: lparen, To: p.pos}
@@ -748,27 +782,36 @@ func (p *Parser) parseNameList(x ast.Expression) ast.Expression {
 const (
 	softEmptyMsg = "'?' marks the key or slice bound that follows it (x[?k], x[?lo:?hi]); none follows"
 	// rangeSliceMsg refuses '..' as a slice separator: inside brackets lo..hi is a range, a list of keys
-	rangeSliceMsg = "inside brackets 'lo..hi' is a range — a list of keys (x[0..2] is x[0, 1]); a slice is spelled with ':' (x[lo:hi], x[lo:hi:step], x[?lo:?hi])"
+	rangeSliceMsg  = "inside brackets 'lo..hi' is a range — a list of keys (x[0..2] is x[0, 1])"
+	rangeSliceHint = "spell a slice with ':': x[lo:hi], x[lo:hi:step], x[?lo:?hi]"
 	// keyListSliceMsg refuses a slice as an item of a key list
-	keyListSliceMsg = "a key list takes keys and lists of keys, not a slice: write the range (x[0, 2..4])"
+	keyListSliceMsg  = "a key list takes keys and lists of keys, not a slice"
+	keyListSliceHint = "write the range: x[0, 2..4]"
 	// emptyNameListMsg refuses x.()
 	emptyNameListMsg = "the name form x.(a, b) names one name or more"
 	// nameItemMsg refuses an item of the name form that is not a name
-	nameItemMsg = "the name form x.(a, ?b) takes selector names only, as a parameter list does; to read keys, write the key list x[k1, k2]"
+	nameItemMsg  = "the name form x.(a, ?b) takes selector names only, as a parameter list does"
+	nameItemHint = "to read keys, write the key list x[k1, k2]"
 	// dotBrackMsg refuses '[' after '.': the name form takes parentheses, a key list takes no '.'
-	dotBrackMsg = "'.' takes a selector name or the name form in parentheses x.(a, b); a key list is written without '.': x[k1, k2]"
+	dotBrackMsg  = "'.' takes a selector name or the name form in parentheses x.(a, b)"
+	dotBrackHint = "write a key list without '.': x[k1, k2]"
 	// softNameListMsg refuses a '?' before the parentheses of the name form
-	softNameListMsg = "'?' marks one name of the name form: write x.(?a), not x.?(a)"
+	softNameListMsg  = "'?' marks one name of the name form"
+	softNameListHint = "write x.(?a), not x.?(a)"
 	// emptySubsetMsg refuses x@()
 	emptySubsetMsg = "the subset access x@(k1, k2) takes one key or more"
 	// subsetSliceMsg refuses a slice in a subset access
-	subsetSliceMsg = "a subset access takes keys and lists of keys, not a slice: write the range (x@(lo..hi)) or the slice (x[lo:hi])"
+	subsetSliceMsg  = "a subset access takes keys and lists of keys, not a slice"
+	subsetSliceHint = "write the range x@(lo..hi), or the slice x[lo:hi]"
 	// subsetParenMsg refuses an '@' that no parenthesised key list follows
-	subsetParenMsg = "the subset access takes its keys in parentheses: write x@(k), x@(k1, ?k2) or x@(list) — a record's fields by name are x@(\"a\", \"b\")"
+	subsetParenMsg  = "the subset access takes its keys in parentheses"
+	subsetParenHint = "write x@(k), x@(k1, ?k2) or x@(list); a record's fields by name are x@(\"a\", \"b\")"
 	// atMsg refuses an '@' that no subset access follows
 	atMsg        = "'@' is the subset access, written after a value: x@(k1, k2)"
 	softStepMsg  = "'?' marks a slice bound (x[?lo:?hi]); a slice step takes no '?'"
 	softValueMsg = "'?' marks a soft index, selector or slice bound slot (x[?k], x.?name, x[?lo:?hi]) or a soft destructuring target (a, ?b := v), never a value"
+
+	notKwHint = "write !x" // `not` is a keyword of `not in` only
 	// unpackFormMsg refuses a rest target outside the target list of an assignment
 	unpackFormMsg = "'...' marks a rest destructuring target (...rest) before '=' or ':=', never a value"
 	// targetFormMsg refuses a '...' after an expression in a target list (4...y)
@@ -1258,6 +1301,9 @@ func (p *Parser) parseIdentList() *expression.Identifiers {
 
 	var params []*expression.Identifier
 	lparen := p.expect(tokens.LParen)
+	inParams := p.inParams
+	p.inParams = true
+	defer func() { p.inParams = inParams }()
 	isVarArgs := false
 	if p.token != tokens.RParen {
 		if p.token == tokens.Ellipsis {
@@ -1285,7 +1331,20 @@ func (p *Parser) parseIdentList() *expression.Identifiers {
 	}
 }
 
-func (p *Parser) parseStmt() (stmt ast.Statement) {
+// parseStmt parses one statement, recording whether it begins with a word from another language (leadHint) for
+// the parse errors inside it; a nested statement records its own, and the enclosing one's is restored after it.
+func (p *Parser) parseStmt() ast.Statement {
+	lead := p.leadHint
+	p.leadHint = ""
+	if p.token == tokens.Ident {
+		p.leadHint = p.statementWordHint()
+	}
+	stmt := p.parseStmtBody()
+	p.leadHint = lead
+	return stmt
+}
+
+func (p *Parser) parseStmtBody() (stmt ast.Statement) {
 	if p.trace {
 		defer untracep(tracep(p, "Statement"))
 	}
@@ -1970,7 +2029,12 @@ func (p *Parser) expectSemi() {
 	case tokens.Semicolon:
 		p.next()
 	default:
-		p.errorExpected(p.pos, "';'")
+		// a word from another language where a new statement would begin (`} catch (e) {`)
+		h := ""
+		if p.token == tokens.Ident {
+			h = p.statementWordHint()
+		}
+		p.errorHint(p.pos, p.expectedMsg(p.pos, "';'"), h)
 		p.advance(stmtStart)
 	}
 }
@@ -1992,6 +2056,11 @@ func (p *Parser) advance(to map[token.Token]bool) {
 }
 
 func (p *Parser) error(pos core.Pos, msg string) {
+	p.errorHint(pos, msg, "")
+}
+
+// errorHint reports a parse error with a hint — what to write instead — or "" for none.
+func (p *Parser) errorHint(pos core.Pos, msg, hint string) {
 	filePos := p.file.Position(pos)
 
 	n := len(p.errors)
@@ -2003,10 +2072,113 @@ func (p *Parser) error(pos core.Pos, msg string) {
 		// too many errors; terminate early
 		panic(bailout{})
 	}
-	p.errors.Add(filePos, msg)
+	if hint == "" {
+		hint = p.wordHint(pos, msg)
+	}
+	p.errors.addHint(filePos, msg, hint)
+}
+
+// wordHint is the hint of a parse error at pos that has none of its own, from the table of words from other
+// languages (internal/hint Words), by the word's POSITION (hint.Position), most specific first:
+//
+//   - the parser fails ON the word (the token at pos): a WordAtError word (`if a and b`), never inside a
+//     parameter list; and `not`, a keyword of `not in` only, where an operand is expected → `write !x`;
+//   - the parser fails on the token right after a WordAtFunction word at an expression start: an identifier
+//     followed by `(`, `:`, `=>` or `{` (`lambda x: x`, `function f(x) {`), or a `{` right after a call of the
+//     word (`function(x) { … }`);
+//   - the innermost statement being parsed begins with a WordAtStatement or WordAtFunction word, used as no Kavun
+//     statement uses an identifier (leadHint: `while (i < 3) {`, `let x = 1`).
+//
+// A heuristic: a mistake that involves no such word keeps the plain message, and a word used as a name — a
+// variable, a parameter, a field, a selector — is never one (a Kavun keyword never reaches the table).
+func (p *Parser) wordHint(pos core.Pos, msg string) string {
+	if pos == p.pos {
+		switch p.token {
+		case tokens.NotKw:
+			if strings.HasPrefix(msg, "expected operand") {
+				return notKwHint
+			}
+		case tokens.Ident:
+			if class, h := hint.Word(p.tokenLit); class == hint.WordAtError && !p.inParams {
+				return h
+			}
+		}
+		if pos == p.opNext {
+			if class, h := hint.Word(p.opWord); class == hint.WordAtFunction &&
+				((p.opCall && p.token == tokens.LBrace) || (!p.opCall && p.token == tokens.Ident && p.startsFunction())) {
+				return h
+			}
+		}
+	}
+	return p.leadHint
+}
+
+// startsFunction reports whether the token after the current one, an identifier, continues it as the head of a
+// function in another language: `(`, `:`, `=>` or `{` (`f(x)`, `x: x`, `x => x`, `f {`).
+func (p *Parser) startsFunction() bool {
+	switch p.peekToken() {
+	case tokens.LParen, tokens.Colon, tokens.Arrow, tokens.LBrace:
+		return true
+	}
+	return false
+}
+
+// statementWordHint answers the hint of the current token, an identifier, when it is a WordAtStatement or
+// WordAtFunction word of table C used where a statement begins as no Kavun statement uses an identifier: the
+// token after it is an identifier, a literal, a keyword (but `in`, `not`, `else`, `=>`), `{` or `!`, or a
+// parenthesized group followed by `{` (`while (i < 3) {`, `catch (e) {`). After it, `:=`, `=`, `.`, `[`, `,`, a
+// call not followed by `{`, or any operator is ordinary use of a name (`end := 5`, `match.x = 1`, `type(x)`): "".
+// The lookahead runs only for a word of the table, with the scanner's error reporting muted.
+func (p *Parser) statementWordHint() string {
+	class, h := hint.Word(p.tokenLit)
+	if class != hint.WordAtStatement && class != hint.WordAtFunction {
+		return ""
+	}
+	bkp := p.scanner.Backup()
+	errorHandler, hintHandler := p.scanner.errorHandler, p.scanner.hintHandler
+	p.scanner.errorHandler, p.scanner.hintHandler = nil, nil
+	defer func() {
+		p.scanner.Restore(bkp)
+		p.scanner.errorHandler, p.scanner.hintHandler = errorHandler, hintHandler
+	}()
+
+	const maxLookahead = 1024 // tokens inside the parenthesized group
+	next, _, _ := p.scanner.Scan()
+	switch {
+	case next == tokens.LParen:
+		for depth, n := 1, 0; depth > 0; n++ {
+			next, _, _ = p.scanner.Scan()
+			switch {
+			case next == tokens.LParen:
+				depth++
+			case next == tokens.RParen:
+				depth--
+			case next == tokens.EOF || n > maxLookahead:
+				return ""
+			}
+		}
+		if next, _, _ = p.scanner.Scan(); next == tokens.LBrace {
+			return h
+		}
+		return ""
+	case next.IsLiteral(), next == tokens.LBrace, next == tokens.Not:
+		return h
+	case next.IsKeyword():
+		if next == tokens.In || next == tokens.NotKw || next == tokens.Else || next == tokens.Arrow {
+			return ""
+		}
+		return h
+	}
+	return ""
 }
 
 func (p *Parser) errorExpected(pos core.Pos, msg string) {
+	p.error(pos, p.expectedMsg(pos, msg))
+}
+
+// expectedMsg is the message of an error that expected msg at pos: "expected " + msg, and what was found when pos
+// is the current token's.
+func (p *Parser) expectedMsg(pos core.Pos, msg string) string {
 	msg = "expected " + msg
 	if pos == p.pos {
 		// error happened at the current position: provide more specific
@@ -2019,7 +2191,7 @@ func (p *Parser) errorExpected(pos core.Pos, msg string) {
 			msg += ", found '" + p.token.String() + "'"
 		}
 	}
-	p.error(pos, msg)
+	return msg
 }
 
 func (p *Parser) next() {

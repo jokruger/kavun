@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -24,6 +25,7 @@ import (
 	"github.com/jokruger/kavun/core/token"
 	"github.com/jokruger/kavun/core/token/tokens"
 	"github.com/jokruger/kavun/errs"
+	"github.com/jokruger/kavun/internal/hint"
 	"github.com/jokruger/kavun/internal/text"
 	"github.com/jokruger/kavun/parser"
 	"github.com/jokruger/kavun/vm"
@@ -375,6 +377,11 @@ func (c *Compiler) compileBinaryExpr(node *expression.Binary) (err error) {
 	if node.Token == tokens.LAnd || node.Token == tokens.LOr {
 		return c.compileLogical(node)
 	}
+	if node.Token == tokens.Equal || node.Token == tokens.NotEqual {
+		if err := c.functionLiteralOperand(node); err != nil {
+			return err
+		}
+	}
 
 	if err = c.CompileNode(node.LHS); err != nil {
 		return err
@@ -500,7 +507,7 @@ func (c *Compiler) compileTernaryExpr(node *expression.Ternary) (err error) {
 func (c *Compiler) compileIdentifier(node *expression.Identifier) (err error) {
 	symbol, _, ok := c.symbolTable.Resolve(node.Name, false)
 	if !ok {
-		return c.errorf(node, "unresolved reference '%s'", node.Name)
+		return c.unresolvedError(node, node.Name)
 	}
 
 	switch symbol.Scope {
@@ -530,7 +537,8 @@ func (c *Compiler) compileIdentifier(node *expression.Identifier) (err error) {
 func (c *Compiler) compileRangeExpr(node *expression.Range) (err error) {
 	for _, e := range []ast.Expression{node.Low, node.High, node.Step} {
 		if e != nil && isBarePlaceholder(e) {
-			return c.errorf(e, "a placeholder cannot stand inside a range (lo..hi, lo..hi:step); write a lambda, or a slice x[lo:hi] with the placeholder as its bound")
+			return c.errorHint(e, "write a lambda, or a slice x[lo:hi] with the placeholder as its bound",
+				"a placeholder cannot stand inside a range (lo..hi, lo..hi:step)")
 		}
 	}
 	sym, ok := c.symbolTable.ResolveBuiltin("range")
@@ -832,7 +840,7 @@ func (c *Compiler) compileImportExpr(node *expression.Import) (err error) {
 
 	if def, ok := core.LookupModule(node.ModuleName); ok { // builtin module
 		if !c.moduleAllowed(def) {
-			return c.errorf(node, "module '%s' is not allowed to import", node.ModuleName)
+			return c.errorHint(node, core.ModuleGrantHint(node.ModuleName, false)(), "module '%s' is not allowed to import", node.ModuleName)
 		}
 
 		_, err = c.emit(node, NewImportBuiltinModule(int(def.Type)))
@@ -858,7 +866,7 @@ func (c *Compiler) compileImportExpr(node *expression.Import) (err error) {
 		moduleName := node.ModuleName
 		modulePath, err := c.getPathModule(moduleName)
 		if err != nil {
-			return c.errorf(node, "module file path error: %s", err.Error())
+			return c.moduleNotFoundError(node, moduleName, "module file path error: "+err.Error())
 		}
 		moduleSrc, err := os.ReadFile(modulePath)
 		if err != nil {
@@ -878,7 +886,7 @@ func (c *Compiler) compileImportExpr(node *expression.Import) (err error) {
 			return err
 		}
 	} else {
-		return c.errorf(node, "module '%s' not found", node.ModuleName)
+		return c.moduleNotFoundError(node, node.ModuleName, fmt.Sprintf("module '%s' not found", node.ModuleName))
 	}
 
 	return nil
@@ -1416,6 +1424,7 @@ func (c *Compiler) compileAssignStmt(node ast.Node, opPos core.Pos, lhs, rhs []a
 		if err := c.CompileNode(lhs[0]); err != nil {
 			return err
 		}
+		c.markCompoundRead(lhs[0])
 	}
 
 	// compile RHSs; a plain assignment binds the value to the target's static name path
@@ -1483,6 +1492,21 @@ func (c *Compiler) compileAssignStmt(node ast.Node, opPos core.Pos, lhs, rhs []a
 		return err
 	}
 	return c.emitStoreForSymbol(node, symbol, op)
+}
+
+// markCompoundRead flags the read just emitted for the target of a compound assignment (x[k] += v, x.f++) with
+// bc.ReadCompound, so a strict miss there gets the target's hint instead of the read's: the read is the last
+// instruction of a selector or an index target. A plain name target has no such read.
+func (c *Compiler) markCompoundRead(target ast.Expression) {
+	switch target.(type) {
+	case *expression.Selector, *expression.Index:
+	default:
+		return
+	}
+	insts := c.scopes[c.scopeIndex].Instructions
+	if n := len(insts); n > 0 && (insts[n-1].Op == opcodes.AccessIndex || insts[n-1].Op == opcodes.AccessProperty) {
+		insts[n-1].Op1 |= bc.ReadCompound
+	}
 }
 
 // compileIndexList compiles the multi-read x[k1, ?k2, …]: the receiver, each item left to right, then one
@@ -1583,7 +1607,8 @@ func isMultiWriteTarget(e ast.Expression) bool {
 func (c *Compiler) compileMultiWriteStmt(node ast.Node, target, rhs ast.Expression, op token.Token) error {
 	switch {
 	case op == tokens.Define:
-		return c.errorf(node, "cannot use ':=' with the key list %s: a multi-write writes the parts of an existing value; write '='", target.String())
+		return c.errorHint(node, "write '=' instead of ':='",
+			"cannot use ':=' with the key list %s: a multi-write writes the parts of an existing value", target.String())
 	case op == tokens.QuestionAssign:
 		return c.errorf(node, "cannot use '?=' with the key list %s: a conditional assignment writes one part (x[k] ?= v)", target.String())
 	case op != tokens.Assign:
@@ -1919,7 +1944,7 @@ func (c *Compiler) resolveAssignSymbol(node ast.Node, ident string, op token.Tok
 					symbol = c.symbolTable.Define(ident)
 				}
 			} else {
-				return nil, false, c.errorf(node, "unresolved reference '%s'", ident)
+				return nil, false, c.unresolvedError(node, ident)
 			}
 		}
 	}
@@ -1993,7 +2018,8 @@ func (c *Compiler) compileUnpackStmt(node ast.Node, lhs, rhs []ast.Expression, o
 			targets[i].Soft = t.Soft
 			if t.IsRest() {
 				if t.Soft {
-					return c.errorf(l, "a rest target is never soft: '...%s' binds what is left, possibly nothing; drop the '?'", name)
+					return c.errorHint(l, "drop the '?': write ..."+name,
+						"a rest target is never soft: '...%s' binds what is left, possibly nothing", name)
 				}
 				if i != len(lhs)-1 {
 					return c.errorf(l, "'%s' must be the last target: a rest takes all that is left", t.String())
@@ -2037,7 +2063,7 @@ func (c *Compiler) compileUnpackStmt(node ast.Node, lhs, rhs []ast.Expression, o
 	if got, ok := literalPositions(rhs[0]); ok && c.checksLiterals() {
 		least, most, hasRest := core.UnpackBounds(targets)
 		if got < least || (!hasRest && got > most) {
-			return c.errorf(rhs[0], "%s", errs.NewUnpackCountError(core.UnpackExpected(least, most, hasRest), fmt.Sprintf("array of length %d", got)).Message)
+			return c.errorHint(rhs[0], core.UnpackCountHint, "%s", errs.NewUnpackCountError(core.UnpackExpected(least, most, hasRest), fmt.Sprintf("array of length %d", got)).Message)
 		}
 	}
 
@@ -2384,6 +2410,74 @@ func (c *Compiler) errorf(node ast.Node, format string, args ...any) error {
 		FileSet: c.file.Set(),
 		Node:    node,
 		Err:     fmt.Errorf(format, args...),
+	}
+}
+
+// unresolvedError is the compile error of a reference to a name no scope defines. Its hint is the lookup of an
+// unknown name over the identifiers (internal/hint Table.Unknown): an identifier row of table B; then, for the name
+// of a registered module, the import to write (`io.print(1)` with no `io := import("io")`); then the spelling fix,
+// did-you-mean over the names visible here (locals, enclosing scopes, globals, bindings, builtins) and the keywords
+// that read as values (true, false, undefined), and an identifier row through one swapped pair. The placeholder `_`
+// gets none.
+func (c *Compiler) unresolvedError(node ast.Node, name string) error {
+	h := ""
+	if name != "_" {
+		free := func(target string) bool { return core.HintTarget(target, nil) }
+		h = hint.Names.Lookup(hint.Identifier, name, free)
+		if h == "" && slices.Contains(core.ModuleNames(), name) {
+			h = hint.Fit(fmt.Sprintf("import it first: %s := import(%q)", name, name))
+		}
+		if h == "" {
+			own := append(c.symbolTable.VisibleNames(), "true", "false", "undefined")
+			h = hint.Names.Unknown(hint.Identifier, name, "", own, free)
+		}
+	}
+	return c.errorHint(node, h, "unresolved reference '%s'", name)
+}
+
+// moduleNotFoundError is the compile error of an import of a name that is neither a builtin module nor a custom
+// or file module (message the error's text, as the caller words it): its hint is did-you-mean over the registered
+// module names.
+func (c *Compiler) moduleNotFoundError(node ast.Node, name, message string) error {
+	return c.errorHint(node, hint.DidYouMean(name, core.ModuleNames()), "%s", message)
+}
+
+// placeholderOperandHint is the hint of a placeholder expression written as an operand of == / != (`_.phase ==
+// "Running"`): the placeholder wraps only the node it is a direct operand of, so the comparison is outside the
+// function.
+const placeholderOperandHint = "write the whole test as a function: x => x.name == value"
+
+// functionLiteralOperand refuses a function literal written as an operand of == / != (`x == func() { … }`,
+// `(a => a) != f`): a function has no equality (core.EqualOperator raises it at run time for any function value);
+// a literal proves it at compile time. Only a literal, parenthesized or not — a name holding a function is a
+// run-time raise. A literal the placeholder pass built (`_.phase == "Running"`, `(_.a) != 1`) is refused with its
+// own message and hint.
+func (c *Compiler) functionLiteralOperand(node *expression.Binary) error {
+	for _, e := range []ast.Expression{node.LHS, node.RHS} {
+		for {
+			p, ok := e.(*expression.Parenthesis)
+			if !ok {
+				break
+			}
+			e = p.Expr
+		}
+		if f, ok := e.(*expression.Function); ok {
+			if f.Placeholder {
+				return c.errorHint(e, placeholderOperandHint, "a placeholder expression cannot be an operand of %s", node.Token.String())
+			}
+			return c.errorHint(e, core.FunctionEqualityHint, "a function literal cannot be an operand of %s", node.Token.String())
+		}
+	}
+	return nil
+}
+
+// errorHint is errorf with a hint — what to write instead — kept apart from the message.
+func (c *Compiler) errorHint(node ast.Node, hint, format string, args ...any) error {
+	return &CompilerError{
+		FileSet: c.file.Set(),
+		Node:    node,
+		Err:     fmt.Errorf(format, args...),
+		Hint:    hint,
 	}
 }
 

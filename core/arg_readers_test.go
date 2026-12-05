@@ -169,7 +169,7 @@ func TestDateArg(t *testing.T) {
 		{"frozen date runes", core.NewRunesValue([]rune("2026-03-01"), true), d, argOK, ""},
 		{"non-canonical text", core.NewStringValue("2026-3-1"), nil, argType, "expects type date (or date text, or epoch days), got string: "},
 		{"time text", core.NewStringValue("2026-03-01T00:00:00Z"), nil, argType, "got string: "},
-		{"time", core.NewTimeValue(time.Unix(0, 0).UTC()), nil, argType, "convert a time with t.date() or t.date_in(zone)"},
+		{"time", core.NewTimeValue(time.Unix(0, 0).UTC()), nil, argType, "(f) argument first expects type date (or date text, or epoch days), got time"},
 		{"float", core.FloatValue(1.0), nil, argType, "got float"},
 		{"decimal", decArg("1"), nil, argType, "got decimal"},
 		{"byte", core.ByteValue(1), nil, argType, "got byte"},
@@ -177,6 +177,15 @@ func TestDateArg(t *testing.T) {
 		{"rune", core.RuneValue('1'), nil, argType, "got rune"},
 		{"bytes", core.NewBytesValue([]byte("2026-03-01"), false), nil, argType, "got bytes"},
 	})
+}
+
+// A time given to a date parameter is refused with the conversion to write as the hint; the message is the fact.
+func TestDateArgTimeHint(t *testing.T) {
+	_, err := core.DateArg("f", "first", core.NewTimeValue(time.Unix(0, 0).UTC()))
+	e := errs.AsError(err)
+	require.True(t, e != nil && e.Hint != nil)
+	require.Equal(t, "(f) argument first expects type date (or date text, or epoch days), got time", e.Message)
+	require.Equal(t, "convert a time with t.date() or t.date_in(zone)", e.Hint())
 }
 
 // TestTimeArg walks the time row of the parameter table.

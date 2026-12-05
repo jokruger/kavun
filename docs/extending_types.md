@@ -344,17 +344,20 @@ symmetric with any other specific type.
 ## `Equal` is a separate, narrower mechanism — not `BinaryOp`
 
 `==`/`!=` **never reach `BinaryOp`/`UnaryOp` at all.** The VM's `opcodes.Equal`/`opcodes.NotEqual` opcodes
-dispatch to the separate `Value.Equal(rhs Value) bool` hook (`core/value.go`), and unary `!`
-(`UnaryNot`) calls `Value.IsTrue()` directly — neither goes through the dispatch model above. This
+dispatch to the separate `Value.Equal(rhs Value) bool` hook (`core/value.go`) — after one check of their own, the
+refusal of an operand of the builtin `function` type (`core.EqualOperator`; see [A callable host type keeps its own
+equality and truth](#a-callable-host-type-keeps-its-own-equality-and-truth)) — and unary `!` (`UnaryNot`) calls `Value.IsTrue()` directly — neither goes through the dispatch model above. This
 is a real, easy mistake to make when writing type tests or new hooks: don't implement `==`/`!=`
 semantics inside `BinaryOp`, and don't test them by calling `BinaryOp(tokens.Equal, ...)` — call
 `.Equal()` directly.
 
 ### `Equal`'s one-hop delegate mechanism
 
-`Equal`'s signature is `func(v Value, other Value, final bool) bool` — no error return, ever:
-`==`/`!=` are total operators for the whole language, so an unrecognized `other.Type` means `false`,
-never a runtime error, matching every type's existing behavior (`array() == 5`, `1 == "foo"`).
+`Equal`'s signature is `func(v Value, other Value, final bool) bool` — no error return, ever: the hook
+answers every pair it is given, so an unrecognized `other.Type` means `false`, never a runtime error, matching
+every type's behavior (`array() == 5`, `1 == "foo"`). The one refusal of `==`/`!=` — an operand of the builtin
+`function` type — is made before any hook is called; `Value.Equal` likewise answers a pair with such a value on
+either side (the slot rule) without asking a hook.
 
 `final` is `Equal`'s counterpart to `BinaryOp`'s `reflected` flag, but simpler — equality doesn't
 care which operand is which, so there's no direction to track, only "has this already had its one
@@ -556,6 +559,72 @@ your type ID — which is also why you must handle both branches, not just the n
 two exceptions where a builtin rejects without delegating are `byte`/`int` bitwise and
 `float`/`decimal` arithmetic; both name specific builtin types, so neither can affect an embedder
 type.
+
+## Hints on a host type's errors
+
+An error a host type returns — from a member, a hook, a module function — may carry a **hint** the way the
+builtin types' errors do: the message says what happened, and `errs.Error.Hint`, a `func() string`, says what to
+write instead ([conventions.md § Writing hints](conventions.md#writing-hints); the host reads it with
+`RuntimeError.Hint()`, [embedding.md § Hints](embedding.md#hints)). Set it on the error you build:
+
+```go
+// meterReadingTimes answers x.reading_times(n): the meter's reading times n, for a positive n.
+func meterReadingTimes(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+	n, err := core.IntArg(id.String(), "first", args[0])
+	if err != nil {
+		return core.Undefined, err
+	}
+	if n <= 0 {
+		e := errs.NewInvalidValueError("(" + id.String() + ") factor " + strconv.FormatInt(n, 10) + " is not positive")
+		e.Hint = func() string { return "pass a factor of 1 or more" } // a closure: no args, no script code
+		return core.Undefined, e
+	}
+	return core.IntValue(int64(v.Data) * n), nil
+}
+```
+
+`m.reading_times(0)` then fails with `invalid_value: (reading_times) factor 0 is not positive`, and its hint is
+`pass a factor of 1 or more`. The closure runs only when the host asks for the hint, after your function has
+returned, so it follows the rules of every hint: it captures copies — a name, a type id, at most one value — and
+never `args` (a window on the VM stack, reused after the call); it runs no script code and has no side effects; it
+may answer `""` for "no hint after all", and a panic inside it reads as no hint. Keep it to one line, starting
+lower-case, with no final period, naming what to write — and give it only where following it works.
+
+An **unknown name** on a host type gets its hint from the runtime when the runtime reports the miss: a call of a
+name the type does not answer (the default `CallNamedMethod`, or a name switch that ends in
+`core.CallMemberByLookup`) and a selector its `AccessNamedProperty` answers as a miss are refused with
+did-you-mean over the type's own `Methods` and `Properties` tables (`m.reading_time(2)` → `did you mean
+reading_times?`), and with the foreign-name rows whose targets the type has (a type declaring the `string`
+conversion gets `use string()` for `x.toString`). An error your name hook builds itself carries only the hint you
+set on it.
+
+## A callable host type keeps its own equality and truth
+
+Only a value of the builtin `function` type — a script function, a builtin, a host closure passed in as a Go
+function, a bound member — has no equality and no truth value ([design_principles.md](design_principles.md) P-23).
+A host type whose `IsCallable` hook answers `true` is not that type: it keeps its own type name and its own hooks,
+so a value of it behaves as any other host value.
+
+- `==` / `!=` call its `Equal` hook (or the default, when it declares none), with the one-hop delegate described
+  above; `x == undefined` is whatever that hook answers.
+- Inside a container's equality (array, record, dict, an error's payload) it is compared through its `Equal` hook:
+  `[a] == [b]` is `true` exactly when the hook says `a` equals `b`.
+- A boolean context (`if x`, `!x`, `x ? a : b`, `&&` / `||`, `is_true(x)`, a test callback answering it) calls its
+  `IsTrue` hook — a callable container type can answer its emptiness there.
+- `unique` / `dedup` (and their `_by` keys) compare it through its `Equal` hook, as any other element.
+- It is a value wherever a value is taken. As the argument of a value form (`contains`, `in`, `index`,
+  `index_last`, `count`, `keep`, `remove`, `separate`, the `trim` set, `replace`'s `old`, and their `_in_place`
+  twins), an array compares it with its elements through its `Equal` hook; a text or range receiver refuses it as
+  it refuses any value of a type it does not read, and a dict reads it as a key through its string conversion
+  when it has one (the `d[k]` rule) — the same errors as for a non-callable host value, with no function hint. As
+  the default of `first` / `last` / `min` / `max` / `sum` / `avg` it is answered as-is on an empty receiver and
+  unused on a non-empty one. Only a value of the builtin `function` type is refused in those places.
+- `is_same` is a member of the builtin `function` type; a host callable type has it only if its own `Methods` table
+  declares it.
+
+Where a host value meets a value of the builtin `function` type, the function decides: `x == len` raises
+`invalid_binary_operator` (with the function's hint — call it, or compare identity), whatever `x` is, and inside a
+container a function slot matches only a function, so `[x] == [len]` is `false` without asking `x`'s hook.
 
 ## Parts: the hooks behind reading and writing
 

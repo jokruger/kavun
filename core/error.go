@@ -20,6 +20,13 @@ type Error struct {
 	Kind     string
 	Category errs.Category
 	Fatal    bool
+
+	// Hint is the hidden part of an error the runtime raised: the errs.Error's Hint closure, carried so the host
+	// can still ask for it after the error went through recover() and a re-raise (vm.RuntimeError.Hint). No
+	// script can read it — no member, no property, not in any render or in the payload — it takes no part in
+	// equality, and the value codec does not encode it (a decoded error has none). Copies of the error keep it;
+	// an error a script builds (error(x), raise(x), require) has none.
+	Hint func() string
 }
 
 func (e *Error) Set(payload Value, kind string, category errs.Category, fatal bool) {
@@ -395,13 +402,25 @@ func errorTypeFormat(v Value, sp fspec.FormatSpec) (string, error) {
 func errorTypeCopy(v Value, deep bool) (Value, error) {
 	o := (*Error)(v.Ptr)
 	if !deep {
-		return NewErrorValue(o.Payload, o.Kind, o.Category, o.Fatal), nil
+		return o.withPayload(o.Payload, o.Fatal), nil
 	}
 	pl, err := o.Payload.Copy(true)
 	if err != nil {
 		return Undefined, err
 	}
-	return NewErrorValue(pl, o.Kind, o.Category, o.Fatal), nil
+	return o.withPayload(pl, o.Fatal), nil
+}
+
+// withPayload answers a new error value with e's kind, category and hint, carrying payload with the fatal flag.
+func (e *Error) withPayload(payload Value, fatal bool) Value {
+	c := NewErrorValue(payload, e.Kind, e.Category, fatal)
+	(*Error)(c.Ptr).Hint = e.Hint
+	return c
+}
+
+// WithFatal answers e as a new error value whose fatal flag is fatal — the payload, kind, category and hint kept.
+func (e *Error) WithFatal(fatal bool) Value {
+	return e.withPayload(e.Payload, fatal)
 }
 
 func errorTypeEqual(v Value, other Value, final bool) bool {

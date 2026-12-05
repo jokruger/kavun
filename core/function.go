@@ -1,6 +1,10 @@
 package core
 
-import "github.com/jokruger/kavun/core/value"
+import (
+	"github.com/jokruger/kavun/core/token"
+	"github.com/jokruger/kavun/core/value"
+	"github.com/jokruger/kavun/errs"
+)
 
 // The `function` type has four kinds, each its own Go type and descriptor: builtin_function.go, builtin_closure.go,
 // compiled_function.go and bound_member.go. They share one member table, functionMethods (function_members.go).
@@ -50,18 +54,49 @@ import "github.com/jokruger/kavun/core/value"
 // values](kavun:doc/types#member-functions-are-values); how a member calls a callback, in [types.md § Lambda
 // callbacks](kavun:doc/types#lambda-callbacks).
 //
+// ## Equality and truth
+//
+// A function is not data: `==` asks whether two values hold the same data, so a function has no equality and no
+// truth value. A misspelled or unfinished call (`s.is_empty == true`, `s.is_empty ? 1 : 2`) would otherwise compare
+// or test silently; instead it raises, and the hint names the call.
+//
+// - As an operand of `==` / `!=` a function raises `invalid_binary_operator`, whatever the other side — except
+// `undefined`: `f == undefined` is `false` and `f != undefined` is `true`, the presence test. A function literal
+// written as an operand of `==` / `!=` is a compile error. Identity is [`is_same`](#is_same).
+// - Inside a container's equality (array, record, dict, and an error's payload) a function is a slot: a function
+// matches any function, uncompared, and no other value — two records with the same data fields and function fields
+// are equal, and so are `error(f)` and `error(g)`. A search (`contains`, `in`, `index`, `count`, …) never matches a
+// function element against a value; `unique` and `dedup` raise on any function element.
+// - In a boolean context (`if f`, `f ? a : b`, `!f`, the left operand of `&&` / `||`, `is_true(f)`, a test callback
+// answering a function) a function raises `invalid_value`. Presence is `cb != undefined` or `is_function(cb)`; a
+// default is `cb ?= default_fn`.
+//
+// ```go
+// f := func(x) { return x }
+// g := func(x) { return x }
+// f == g                // Error: invalid_binary_operator
+// f == f                // Error: invalid_binary_operator
+// "ab".upper == "AB"    // Error: invalid_binary_operator
+// f == undefined        // => false
+// f != undefined        // => true
+// f.is_same(f)          // => true
+// [1, f] == [1, g]      // => true
+// {x: 1, area: f} == {x: 1, area: 3}  // => false
+// error(f) == error(g)  // => true
+// !f                    // Error: invalid_value
+// ```
+//
 // ## Operators
 //
 // | operator | reading | example |
 // | --- | --- | --- |
-// | `==` / `!=` | the same function; a bound member: the same member bound to equal receivers | `f == f` → `true`; `"ab".upper == "ab".upper` → `true` |
-// | `!` | truthiness — a function is always truthy | `!f` → `false` |
+// | `==` / `!=` | raises `invalid_binary_operator` — a function has no equality — except beside `undefined`, the presence test | `f == g` raises; `f == undefined` → `false`; `f != undefined` → `true` |
+// | `!` (and the left operand of `&&` / `\|\|`) | raises `invalid_value` — a function has no truth value | `!f` raises |
 // | everything else | raises `invalid_binary_operator` / `invalid_unary_operator` | `f + 1`, `f < f`, `-f` |
 //
 // ```go
 // f := func(a, b) { return a + b }
-// f == f                // => true
-// !f                    // => false
+// f != undefined        // => true
 // f + 1                 // Error: invalid_binary_operator
 // f[0]                  // Error: not_accessible
 // string(f)             // Error: conversion
@@ -69,13 +104,110 @@ import "github.com/jokruger/kavun/core/value"
 //
 //kavun:type function
 
-// IsFunctionKind reports whether t is one of the four kinds of the Kavun type `function` — the one list that
-// type_name ("function") and is_function read. A host-defined callable type is not one: it keeps its own type name,
-// and is_callable is its unifier.
-func IsFunctionKind(t uint8) bool {
-	switch t {
-	case value.CompiledFunction, value.BuiltinFunction, value.BuiltinClosure, value.BoundMember:
-		return true
+// functionTypes marks the type ids of the four kinds of the Kavun type `function` — the one list that type_name
+// ("function"), is_function and the rules below read. A host-defined callable type is not one: it keeps its own type
+// name, its own Equal and IsTrue hooks, and is_callable is its unifier.
+var functionTypes = [256]bool{
+	value.CompiledFunction: true,
+	value.BuiltinFunction:  true,
+	value.BuiltinClosure:   true,
+	value.BoundMember:      true,
+}
+
+// IsFunctionKind reports whether t is one of the four kinds of the Kavun type `function`.
+func IsFunctionKind(t uint8) bool { return functionTypes[t] }
+
+// IsFunctionValue reports whether v is a value of the Kavun type `function` (one of its four kinds).
+func IsFunctionValue(v Value) bool { return functionTypes[v.Type] }
+
+// A function is not data (docs/design_principles.md): `==` asks whether two values hold the same data, so a function
+// has no equality and no truth value. "A function" is a value of the Kavun type `function` — its four kinds; a value
+// of a host type keeps its type's own Equal and IsTrue hooks even when the type is callable. The rules live here,
+// each in one place:
+//
+//   - Value.Equal (the equality every member and container compares with) holds the SLOT rule: a function equals
+//     every function and nothing else, uncompared — so a container of functions compares its data only, and a
+//     search never matches a function element against a value;
+//   - EqualOperator (the `==` / `!=` the VM runs) refuses a function operand, except beside `undefined`;
+//   - Value.IsTrue (every boolean context: conditions, `!`, `&&` / `||`, is_true, a callback's test result) refuses a
+//     function;
+//   - SameFunction is identity, the Go side of f.is_same(g).
+
+// functionSlotEqual is Value.Equal when one side is a function: two functions match uncompared, a function and a
+// non-function do not.
+func functionSlotEqual(l, r Value) bool {
+	return functionTypes[l.Type] && functionTypes[r.Type]
+}
+
+// EqualOperator answers l == r as the operator op (`==` or `!=`, for the error) written in a script: a function
+// operand raises invalid_binary_operator — whatever the other side, a function included — except beside undefined,
+// where it answers false (a presence test: `f == undefined`, `f != undefined`); any other pair is the values'
+// equality. The VM's Equal / NotEqual run it, so an optimizer fold raises at the same place.
+func EqualOperator(l, r Value, op token.Token) (bool, error) {
+	if functionTypes[l.Type] || functionTypes[r.Type] {
+		return false, functionOperandEqual(l, r, op)
 	}
-	return false
+	return l == r || ValueTypes[l.Type].Equal(l, r, false), nil
+}
+
+// functionOperandEqual is the error of EqualOperator when one operand is a function (kept apart so the common path
+// inlines): nil beside undefined (the presence test answers false), else the refusal.
+func functionOperandEqual(l, r Value, op token.Token) error {
+	if l.Type == value.Undefined || r.Type == value.Undefined {
+		return nil
+	}
+	f := l
+	if !functionTypes[l.Type] {
+		f = r
+	}
+	e := errs.NewInvalidBinaryOperatorError(op.String(), l.TypeName(), r.TypeName())
+	e.Hint = functionEqualityHint(f)
+	return e
+}
+
+// FunctionEqualityError is the refusal of a member that compares its elements or keys directly (unique, dedup, and
+// the _by keys) when one is a function: kind invalid_value, with the hint of a function operand of `==`. what names
+// the thing compared ("element", "key").
+func FunctionEqualityError(name, what string, f Value) error {
+	e := errs.NewInvalidValueError("(" + name + ") a function " + what + " cannot be compared: a function has no equality")
+	e.Hint = functionEqualityHint(f)
+	return e
+}
+
+// functionTruthError is the refusal of a function in a boolean context, the shape of NaN's.
+func functionTruthError(f Value) error {
+	e := errs.NewInvalidValueError("a function is neither true nor false in a boolean context")
+	e.Hint = functionTruthHint(f)
+	return e
+}
+
+// functionTypeIsTrue is the IsTrue hook of the four kinds: a function has no truth value.
+// PURE by contract
+func functionTypeIsTrue(v Value) (bool, error) {
+	return false, functionTruthError(v)
+}
+
+// functionTypeEqual is the Equal hook of the four kinds: the slot rule (see functionSlotEqual) — Value.Equal
+// answers it before any hook, so this is only met through a direct hook call.
+// PURE by contract
+func functionTypeEqual(v Value, other Value, _ bool) bool {
+	return functionTypes[other.Type]
+}
+
+// SameFunction reports whether a and b are the same function — identity, the Go side of f.is_same(g): the same
+// script closure, the same builtin, the same host closure; two bound members are the same when they bind the same
+// member to the same receiver — a function receiver by identity, any other by equality (`"ab".upper` is
+// `"ab".upper`). A function is never the same as a non-function.
+func SameFunction(a, b Value) bool {
+	if a.Type == value.BoundMember && b.Type == value.BoundMember {
+		l, r := (*BoundMember)(a.Ptr), (*BoundMember)(b.Ptr)
+		if l.ID != r.ID || l.Name != r.Name {
+			return false
+		}
+		if functionTypes[l.Receiver.Type] || functionTypes[r.Receiver.Type] {
+			return SameFunction(l.Receiver, r.Receiver)
+		}
+		return l.Receiver.Equal(r.Receiver)
+	}
+	return a == b
 }

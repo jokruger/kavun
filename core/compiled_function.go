@@ -321,7 +321,8 @@ var TypeCompiledFunction = ValueTypeDescr{
 	Format:       callableFormat,                                              // PURE by contract
 	EncodeBinary: codeEncodeBinary,                                            // PURE by contract (refuses: code, not data)
 	DecodeBinary: codeDecodeBinary,                                            // IMPURE by contract (refuses: code, not data)
-	IsTrue:       Const2Hook[bool, error](true, nil),                          // PURE by contract
+	IsTrue:       functionTypeIsTrue,                                          // PURE by contract
+	Equal:        functionTypeEqual,                                           // PURE by contract
 	IsCallable:   ConstHook(true),                                             // PURE by contract
 	IsVariadic:   compiledFunctionTypeIsVariadic,                              // PURE by contract
 	Arity:        compiledFunctionTypeArity,                                   // PURE by contract

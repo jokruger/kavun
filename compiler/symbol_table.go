@@ -1,5 +1,7 @@
 package compiler
 
+import "slices"
+
 // SymbolScope represents a symbol scope.
 type SymbolScope string
 
@@ -182,6 +184,25 @@ func snapshotGlobals(t *SymbolTable) *SymbolTable {
 		}
 	}
 	return snap
+}
+
+// VisibleNames answers the names an identifier can resolve to here, sorted, each once: the symbols of this scope
+// that Resolve would answer, those of every enclosing scope, the globals and the builtins. For hints: the
+// candidates of an unresolved reference's did-you-mean.
+func (t *SymbolTable) VisibleNames() []string {
+	var names []string
+	for s, inner := t, true; s != nil; s, inner = s.parent, false {
+		for name, sym := range s.store {
+			if inner && sym.Scope == ScopeLocal && !sym.LocalAssigned {
+				continue // not yet assigned in its own scope: Resolve does not answer it
+			}
+			if name != "_" {
+				names = append(names, name)
+			}
+		}
+	}
+	slices.Sort(names)
+	return slices.Compact(names)
 }
 
 // Names returns the name of all the symbols.

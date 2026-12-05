@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -228,25 +229,38 @@ type Method struct {
 // METHOD-DEPENDENT by contract: purity is the entry's (Pure).
 func (m *Method) Call(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	if !m.Sig.admitsFloor(len(args)) {
-		return methodCountError(m, v, id, len(args))
+		return methodCountError(m, v, id, args)
 	}
 	res, err := m.Fn(vm, v, id, args)
 	if err != nil {
-		return methodResult(m, v, id, len(args), res, err)
+		return methodResult(m, v, id, args, res, err)
 	}
 	return res, nil
 }
 
-// methodCountError is Call's refusal of a count below the floor (out of line, off the hot path).
-func methodCountError(m *Method, v Value, id member.ID, n int) (Value, error) {
-	return Undefined, ArgCountError(m.Sig, m.countName(v, id), n)
+// methodCountError is Call's refusal of a count below the floor (out of line, off the hot path). The hint names
+// the function form when the first argument is a function (functionCountHint: an element function's _by / _if
+// form, a comparator's sort_with), or rsort when sort is given the bool true (reverseSortHint) — the args are read
+// here, never kept.
+func methodCountError(m *Method, v Value, id member.ID, args []Value) (Value, error) {
+	name := id.String()
+	h := functionCountHint(v.Type, name, firstFunction(args))
+	if h == nil {
+		h = reverseSortHint(v.Type, name, oneTrue(args))
+	}
+	return Undefined, withHint(ArgCountError(m.Sig, m.countName(v, id), len(args)), h)
 }
 
 // methodResult is Call's handling of a body's error (out of line): ErrArgCount becomes the entry's
-// wrong_num_arguments error, anything else passes through.
-func methodResult(m *Method, v Value, id member.ID, n int, res Value, err error) (Value, error) {
+// wrong_num_arguments error (with methodCountError's hint); a core type's conversion member called with no default
+// that failed gets the hint of its default (conversionMemberHint — an extension type's body is its own, so its
+// default is not vouched for); anything else passes through.
+func methodResult(m *Method, v Value, id member.ID, args []Value, res Value, err error) (Value, error) {
 	if errors.Is(err, ErrArgCount) {
-		return Undefined, ArgCountError(m.Sig, m.countName(v, id), n)
+		return methodCountError(m, v, id, args)
+	}
+	if len(args) == 0 && member.IsConversion(id) && moduleDefs[v.Type] == nil && !IsExtensionType(v.Type) {
+		return res, conversionMemberHint(err, id)
 	}
 	return res, err
 }
@@ -368,6 +382,30 @@ const conversionTemplate = "([default])"
 
 // ValueTypes is the global registry of value type descriptors, indexed by type ID.
 var ValueTypes [256]ValueTypeDescr
+
+// MemberNames answers the names type t answers as members — its Methods and Properties table entries, as the
+// runtime registry holds them — sorted, each once. A type that declares its members by name only (record) answers
+// none. For hints: the candidates of an unknown member's did-you-mean.
+func MemberNames(t uint8) []string {
+	d := &ValueTypes[t]
+	var names []string
+	for id, m := range d.Methods {
+		if m.Fn != nil {
+			if name := member.ID(id).String(); name != "" {
+				names = append(names, name)
+			}
+		}
+	}
+	for id, p := range d.Properties {
+		if p.Get != nil {
+			if name := member.ID(id).String(); name != "" {
+				names = append(names, name)
+			}
+		}
+	}
+	slices.Sort(names)
+	return slices.Compact(names)
+}
 
 // SetValueType registers a user-defined value type descriptor for the given type ID.
 func SetValueType(t uint8, f ValueTypeDescr) error {

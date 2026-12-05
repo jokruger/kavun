@@ -1,6 +1,7 @@
 package compiler_test
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -124,6 +125,16 @@ func hasAbortCheckBeforeBackwardJump(inst bc.Instructions) bool {
 		ip += 1
 	}
 	return false
+}
+
+// expectCompileErrorHint is expectCompileError that also pins the compile error's hint, exactly.
+func expectCompileErrorHint(t *testing.T, input, expected, hint string) {
+	t.Helper()
+	expectCompileError(t, input, expected)
+	_, _, err := traceCompile(input, nil)
+	var ce *compiler.CompilerError
+	require.True(t, errors.As(err, &ce), "%T %v", err, err)
+	require.Equal(t, hint, ce.Hint)
 }
 
 func expectCompileError(t *testing.T, input, expected string) {
@@ -2035,7 +2046,8 @@ func TestCompilerKeyList(t *testing.T) {
 			compiler.NewSuspend(),
 		),
 		static([]core.UnpackTarget{{Name: "x"}, {Name: "y"}})))
-	// a single slot: a plain write may take a list key at run time (the multi-write); a compound one takes one key
+	// a single slot: a plain write may take a list key at run time (the multi-write); a compound one takes one key,
+	// and its target's read is flagged (the miss gets the target's hint)
 	expectCompile(t, `a := [1]; a[0] += 1`, bytecode(
 		concatInsts(
 			compiler.NewPushInt(1),
@@ -2043,7 +2055,7 @@ func TestCompilerKeyList(t *testing.T) {
 			compiler.NewStoreGlobal(0),
 			compiler.NewLoadGlobal(0),
 			compiler.NewPushInt(0),
-			compiler.NewAccessIndexFlags(0),
+			compiler.NewAccessIndexFlags(bc.ReadCompound),
 			compiler.NewPushInt(1),
 			compiler.NewBinaryOp(11), // +
 			compiler.NewLoadGlobal(0),
@@ -2058,7 +2070,8 @@ func TestCompilerKeyList(t *testing.T) {
 	expectCompileError(t, `f := 1.._`, "a placeholder cannot stand inside a range")
 	// the message names no particular bound: the low, the high or the step
 	for _, src := range []string{`a := [1]; a[_..3]`, `a := [1]; a[0.._]`, `f := 0..9:_`} {
-		expectCompileError(t, src, "a placeholder cannot stand inside a range (lo..hi, lo..hi:step); write a lambda, or a slice x[lo:hi]")
+		expectCompileErrorHint(t, src, "a placeholder cannot stand inside a range (lo..hi, lo..hi:step)",
+			"write a lambda, or a slice x[lo:hi] with the placeholder as its bound")
 	}
 }
 

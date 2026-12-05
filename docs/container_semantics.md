@@ -323,5 +323,15 @@ dict({a: 1, b: [2]}) == {a: 1, b: [2]}   // true
 [1, 2].freeze() == [1, 2]                // true
 ```
 
+A function inside a container is a slot: it matches any function, uncompared, and no other value — comparing two
+records asks whether they hold the same data fields and the same state, never whether their functions are the
+same. A function as a direct operand of `==` raises ([types.md § Callables](types.md#callables)):
+
+```go
+{x: 1, area: func() { return 1 }} == {x: 1, area: len}   // true — function slots match
+{x: 1, area: len} == {x: 1, area: 1}                     // false — a function against a value
+[len, len].unique()                                      // raises invalid_value — it would compare two functions
+```
+
 `string` and `runes` holding the same text are equal (`"abc" == u"abc"`), and a view equals any container with
 the same elements — `is_view`/`is_immutable`/`type_name` are the header questions, `==` never asks them.

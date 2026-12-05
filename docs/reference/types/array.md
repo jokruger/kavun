@@ -33,6 +33,15 @@ all-`int` input `avg` is an `int` (integer division) — include a float for a f
 That last line is why the empty case raises rather than answering `undefined`: an element *can* be `undefined`,
 so a silent `undefined` made "the sequence was empty" and "the first element is undefined" indistinguishable.
 
+The default is a value, never a function: a function given there raises `invalid_argument_type` at the argument,
+on a non-empty array too. A test is [`first_if`](#first_if) / [`last_if`](#last_if), a key
+[`min_by`](#min_by) / [`max_by`](#max_by), a projection `map(fn)` before `sum` / `avg`.
+
+```go
+[3, 1].max(x => -x)       // Error: invalid_argument_type
+[3, 1].max_by(x => -x)    // => 1
+```
+
 Container conversions are the element conversion applied element-wise, **all-or-nothing** — one inconvertible
 element fails the whole call.
 
@@ -183,7 +192,7 @@ a[0, 1] = 5      // Error: invalid_unpack_type — one value is never written to
 | `x + a` | **not defined** — raises; a left operand that is not an array has no `+` with one |
 | `a * n` | `repeat(n)`: the right operand is a **count**, not an element — the count is read exactly as `repeat` reads it (an `int`, a `byte`, a whole `float`/`decimal`, int text; a fractional or negative count raises `invalid_value`), any other operand type, or text that does not read as an int, raises `invalid_binary_operator`. No reflected direction — `n * a` raises |
 | `a - x` | **not defined** — raises `invalid_binary_operator` whatever `x` is (an `undefined` operand raises with its own guidance); removal is [`remove`](#remove) |
-| `x in a` | exactly `contains(x)`: the operand is **one element**, whatever its type (an `array` included); a callable operand raises — an operator operand is always a value |
+| `x in a` | exactly `contains(x)`: the operand is **one element**, whatever its type (an `array` included); a function operand raises — an operator operand is always a value |
 | `a[i]` | the element at position `i` (an int position, negative counting from the end); a position outside the array raises `index_out_of_bounds`; [`get`](#get) is its member twin |
 | `a[?i]` | the soft read: a position outside the array answers `undefined` (a key that is no position still raises). See [language § Soft reads](../../language.md#soft-reads-xk-and-xname) |
 | `a[i, j, …]`, `a[i,]` | the key list (one key and a comma: a key list of one): an **array** of the elements, each read as `a[i]`; an `array` or a `range` key is a list of positions; `a.get([i, j])` is its member twin. See [language § Key lists](../../language.md#key-lists-xk1-k2) |
@@ -192,19 +201,30 @@ a[0, 1] = 5      // Error: invalid_unpack_type — one value is never written to
 | `a[?i:?j]` | the slice with soft bounds: a `?` bound out of range is clamped, and reversed bounds answer `[]` |
 | `a[i] = v` | replaces the element at `i`, a position that must exist (`index_out_of_bounds`); a frozen array raises `not_assignable` |
 | `a[i, j, …] = v` | the multi-write: `v` must have positions, one per key, written in key order, all or nothing. See [language § Multi-write](../../language.md#multi-write-xk1-k2--v) |
-| `==` / `!=` | deep equality, element by element, through any nesting |
+| `==` / `!=` | deep equality, element by element, through any nesting; a function element is a slot — it matches any function, uncompared, and nothing else |
 | `<` `>` `<=` `>=` | **not defined** — raises; an array has no total order. `sort()` orders the *elements*, which must be mutually comparable |
+
+A function has no equality ([function](function.md)), so equality compares an array's data: two
+function elements at one position match without being compared, a function against any other value does not.
+
+```go
+f := func() { return 1 }
+g := func() { return 2 }
+[1, f] == [1, g]         // => true
+[f] == [1]               // => false
+[[f]] == [[g]]           // => true — at any depth
+```
 
 `+` joins two arrays, as [`concat`](#concat) does; one element is added with [`push`](#push):
 
 ```go
 [1, 2] + [3, 4]          // => [1, 2, 3, 4]
 [1, 2] + [[3, 4]]        // => [1, 2, [3, 4]] — the array whose one element is [3, 4]
-[1, 2] + 3               // Error: invalid_binary_operator: array + int: + joins two arrays — to add one element, use push
+[1, 2] + 3               // Error: invalid_binary_operator: array + int — hint: + joins two arrays; to add one element, use push
 [1, 2].push(3)           // => [1, 2, 3]
 [1, 2] + "ab"            // Error: invalid_binary_operator — a string is not an array
 [9] + (1..4)             // Error: invalid_binary_operator — nor is a range; see below
-[1, 2] + undefined       // Error: invalid_binary_operator: array + undefined: undefined has no value — test for it with == / !=, or supply a default
+[1, 2] + undefined       // Error: invalid_binary_operator: array + undefined — hint: undefined has no value: test for it with == / !=, or supply a default
 [1, 2] + error("x")      // Error: invalid_binary_operator: array + error
 ```
 
@@ -241,7 +261,7 @@ each element by `n` — is a separate, future operator family (`.+`, `.-`, `.*`,
 reading, so removal is spelled with the member, which states it:
 
 ```go
-[1, 2, 1, 2, 3] - 1                  // Error: invalid_binary_operator: array - int: - is not defined on a collection — use remove
+[1, 2, 1, 2, 3] - 1                  // Error: invalid_binary_operator: array - int — hint: - is not defined on a collection: use remove
 [1, 2, 1, 2, 3].remove(1)            // => [2, 2, 3] — every equal element
 [[1, 2], 3].remove([1, 2])           // => [3] — an array is one element
 [1, 2, 1, 2, 3].remove([1, 2]...)    // => [3] — several elements are several arguments
@@ -257,7 +277,7 @@ rows := [[1, 2], [3, 4]]
 undefined in [undefined, 1]        // => true
 [{a: [1]}] == [{a: [1]}]           // => true — deep equality, through any nesting
 f = func(x) { return true }
-f in [1, 2]    // Error: invalid_value: (in) an operator operand is always a value — a test is contains_if(f) / any(f)
+f in [1, 2]    // Error: invalid_value: (in) an operator operand is always a value — hint: to test the elements, use contains_if(f) or any(f)
 ```
 
 `+=` and `*=` are the usual sugar: `a += [3]` joins, `a *= 3` repeats; `a -= x` raises as `a - x` does.
@@ -603,6 +623,14 @@ conversion is total.
 
 Answer the mean of the elements; an empty array raises unless a default is given.
 
+The default is a value, never a function: a function raises `invalid_argument_type` at the argument, whatever
+the receiver holds — map the elements first, `xs.map(fn).avg()`.
+
+```go
+[{n: 1}, {n: 3}].avg(o => o.n)        // Error: invalid_argument_type
+[{n: 1}, {n: 3}].map(o => o.n).avg()  // => 2
+```
+
 <a id="bytes"></a>
 ### `bytes([default]) -> bytes`
 
@@ -826,28 +854,43 @@ value                            // => ["v"]
 
 Collapse each run of equal neighbors to one element; see [`sort`](#sort).
 
+Elements compare as `==` compares them, containers by their data. A function element cannot be compared — a
+function has no equality —, so any function element raises `invalid_value`, wherever it sits and however many
+there are. A function nested inside an element is a slot of that element's equality, as in `==`: it matches any
+function.
+
+```go
+f := func() { return 1 }
+[1, 1, 2, 1].dedup()         // => [1, 2, 1]
+[[1, f], [1, f]].dedup()     // => [[1, <compiled-function:f/0>]]
+[1, 1, f, 1].dedup()         // Error: invalid_value
+[f].dedup()                  // Error: invalid_value
+```
+
 <a id="dedup_by"></a>
 ### `dedup_by(fn) -> array`
 
 Collapse each run of neighbors with equal `fn` results to its first element.
 
 `fn` gets the element, or `(index, element)` when it does not accept one argument ([callbacks](#callbacks)), once
-per element; its results are compared with `==`, as [`dedup`](#dedup) compares elements.
+per element; its results are compared as [`dedup`](#dedup) compares elements — a result that is a function
+raises `invalid_value`.
 
 ```go
 [1, 3, 2, 4, 5].dedup_by(x => x % 2)     // => [1, 2, 5] — runs of odd, even, odd
 ["a", "A", "b", "a"].dedup_by(s => s.lower())   // => ["a", "b", "a"]
+["a", "b"].dedup_by(s => s.lower)               // Error: invalid_value
 ```
 
 <a id="dedup_by_in_place"></a>
 ### `dedup_by_in_place(fn) -> array`
 
-In-place twin of `dedup_by`; all-or-nothing: a function that raises leaves the receiver untouched.
+In-place twin of `dedup_by`; all-or-nothing: a function that raises, or a key that is a function, leaves the receiver untouched.
 
 <a id="dedup_in_place"></a>
 ### `dedup_in_place() -> array`
 
-In-place twin of `dedup`.
+In-place twin of `dedup`; a function element raises before anything changes.
 
 <a id="dict"></a>
 ### `dict([default]) -> dict`
@@ -872,6 +915,14 @@ Answer the elements after the leading run that passes the test; the same operati
 ### `first([default]) -> value`
 
 Answer the first element; an empty array raises unless a default is given.
+
+The default is a value, never a function: a function raises `invalid_argument_type` at the argument, whatever
+the receiver holds — [`first_if`](#first_if) is the test form.
+
+```go
+[3, 1].first(x => x > 1)     // Error: invalid_argument_type
+[3, 1].first_if(x => x > 1)  // => 3
+```
 
 <a id="first_if"></a>
 ### `first_if(pred[, default]) -> value`
@@ -995,7 +1046,7 @@ words.group_by(w => w.len())     // => dict({"3": ["bob", "cat"], "5": ["apple"]
 Report whether the array starts with the run, or with any of a set of runs.
 
 A sequence verb: every argument is an `array`, a run of elements; one element is the run `[x]`, and any other
-value raises. No predicate ("the first element satisfies `f`" is `index_if(f) == 0`) and no no-argument form.
+value raises. No predicate ("the first element satisfies `f`" is `f(xs.first())`) and no no-argument form.
 
 ```go
 [1, 2, 3].has_prefix([1, 2])       // => true
@@ -1146,6 +1197,14 @@ In-place twin of `keep`.
 
 Answer the last element; an empty array raises unless a default is given.
 
+The default is a value, never a function: a function raises `invalid_argument_type` at the argument, whatever
+the receiver holds — [`last_if`](#last_if) is the test form.
+
+```go
+[3, 1].last(x => x > 1)     // Error: invalid_argument_type
+[3, 1].last_if(x => x > 1)  // => 3
+```
+
 <a id="last_if"></a>
 ### `last_if(pred[, default]) -> value`
 
@@ -1177,6 +1236,14 @@ A nested result nests; `undefined` stays:
 
 Answer the largest element; an empty array raises unless a default is given.
 
+The default is a value, never a function: a function raises `invalid_argument_type` at the argument, whatever
+the receiver holds — [`max_by`](#max_by) compares by a function.
+
+```go
+[3, 1].max(x => -x)     // Error: invalid_argument_type
+[3, 1].max_by(x => -x)  // => 1
+```
+
 <a id="max_by"></a>
 ### `max_by(fn[, default]) -> value`
 
@@ -1186,6 +1253,14 @@ Answer the element whose `fn` result is largest; an empty array raises unless a 
 ### `min([default]) -> value`
 
 Answer the smallest element; an empty array raises unless a default is given.
+
+The default is a value, never a function: a function raises `invalid_argument_type` at the argument, whatever
+the receiver holds — [`min_by`](#min_by) compares by a function.
+
+```go
+[3, 1].min(x => -x)     // Error: invalid_argument_type
+[3, 1].min_by(x => -x)  // => 3
+```
 
 <a id="min_by"></a>
 ### `min_by(fn[, default]) -> value`
@@ -1706,6 +1781,14 @@ bytes as themselves.
 
 Answer the sum of the elements; an empty array raises unless a default is given.
 
+The default is a value, never a function: a function raises `invalid_argument_type` at the argument, whatever
+the receiver holds — map the elements first, `xs.map(fn).sum()`.
+
+```go
+[{n: 1}, {n: 2}].sum(o => o.n)        // Error: invalid_argument_type
+[{n: 1}, {n: 2}].map(o => o.n).sum()  // => 3
+```
+
 <a id="take_while"></a>
 ### `take_while(pred) -> array`
 
@@ -1827,25 +1910,39 @@ In-place twin of `trim_start`.
 
 Drop repeats, keeping each element at its first occurrence; see [`sort`](#sort).
 
+Elements compare as [`dedup`](#dedup) compares them: a function element cannot be compared, so any function
+element raises `invalid_value`, wherever it sits. A function nested inside an element is a slot of that element's
+equality, as in `==`.
+
+```go
+f := func() { return 1 }
+[1, 2, 1].unique()           // => [1, 2]
+[[1, f], [1, f]].unique()    // => [[1, <compiled-function:f/0>]]
+[f, 1, 1].unique()           // Error: invalid_value
+[f].unique()                 // Error: invalid_value
+```
+
 <a id="unique_by"></a>
 ### `unique_by(fn) -> array`
 
 Keep the first element for each distinct `fn` result, in original order.
 
 `fn` gets the element, or `(index, element)` when it does not accept one argument ([callbacks](#callbacks)), once
-per element; its results are compared with `==`, as [`unique`](#unique) compares elements.
+per element; its results are compared as [`unique`](#unique) compares elements — a result that is a function
+raises `invalid_value`.
 
 ```go
 ["apple", "avocado", "banana", "blueberry", "cherry"].unique_by(s => s[0])   // => ["apple", "banana", "cherry"]
 [1, -1, 2, -2, 1.0].unique_by(x => x.abs())                                 // => [1, 2]
+["a", "b"].unique_by(s => s.upper)                                          // Error: invalid_value
 ```
 
 <a id="unique_by_in_place"></a>
 ### `unique_by_in_place(fn) -> array`
 
-In-place twin of `unique_by`; all-or-nothing: a function that raises leaves the receiver untouched.
+In-place twin of `unique_by`; all-or-nothing: a function that raises, or a key that is a function, leaves the receiver untouched.
 
 <a id="unique_in_place"></a>
 ### `unique_in_place() -> array`
 
-In-place twin of `unique`.
+In-place twin of `unique`; a function element raises before anything changes.

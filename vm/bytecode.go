@@ -28,13 +28,14 @@ const MaxTagLen = 1024
 
 // The engine's bytecode version (Version's rules, core/host_version.go). BUMP IT WITH EVERY CHANGE TO WHAT BYTECODE
 // MEANS. Minor: an addition to a frozen, append-only table — an opcode (core/bytecode/opcodes), a member id
-// (core/member/members), a builtin-function slot, a type id (core/value), a static pool kind (core.Static). Major:
+// (core/member/members), a builtin-function slot, a type id (core/value), a static pool kind (core.Static), a flag
+// bit of an operand that bytecode without it reads as before (bytecode.ReadCompound). Major:
 // a change of meaning — an opcode's operand layout or semantics, a moved or reused id or slot, a field of
 // Bytecode/core.Static/core.CompiledFunction (its FunctionProto and FuncInfo included), the gob or envelope
 // format. A behavior fix bumps nothing.
 const (
 	coreVersionMajor = 4
-	coreVersionMinor = 0
+	coreVersionMinor = 1
 )
 
 // CoreVersion answers the engine's bytecode version: Decode runs bytecode whose core version it Reads.

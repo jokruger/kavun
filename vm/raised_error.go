@@ -19,9 +19,11 @@ type raisedError struct {
 func newRaisedError(v core.Value) error {
 	var kind, str string
 	var fatal bool
+	var hint func() string
 	category := errs.CategoryUser
 	if v.Type == value.Error {
 		o := (*core.Error)(v.Ptr)
+		hint = o.Hint // a recovered runtime error raised again keeps its hint
 		kind = o.Kind
 		category = o.Category
 		fatal = o.Fatal
@@ -41,6 +43,7 @@ func newRaisedError(v core.Value) error {
 			Kind:        kind,
 			Category:    category,
 			Recoverable: !fatal,
+			Hint:        hint,
 		},
 	}
 }

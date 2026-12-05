@@ -144,8 +144,9 @@ positions or keys except `record` and `module`. See
 
 ### Callables
 
-Functions, closures, builtins and bound members carry exactly the universal set: `copy`, `freeze`, `format`,
-`is_true`, `array` — nothing else. `copy`/`freeze` are provable no-ops kept so generic code never type-errors; `format()`
+Functions, closures, builtins and bound members carry the universal set — `copy`, `freeze`, `format`, `is_true`,
+`array` — and `is_same`, nothing else. `is_true` raises (a function has no truth value, see below);
+`copy`/`freeze` are provable no-ops kept so generic code never type-errors; `format()`
 renders the detail form, which states the callable's name, its **arity** — the count of its fixed parameters — and
 a `+` when it is **variadic** (accepts more: "N or more"). A script function's rest parameter `...r` is not
 counted; its name is its static path, or `anonymous@file:line:col` ([language.md § Functions and
@@ -164,6 +165,29 @@ type_name(func() { return 1 })           // "function" — uniformly for all fou
 A call with a count the callable does not accept raises `wrong_num_arguments`: a builtin or member quotes its
 parameter list (`(join) expected ([sep]), got 2 arguments`), and so does a script function, by its name
 (`(f) expected (a, b), got 1 argument`, `(g) expected (a, ...rest), got 0 arguments`).
+
+A function is not data, so it has **no equality and no truth value**. As an operand of `==` / `!=` it raises
+`invalid_binary_operator` — except beside `undefined`, the presence test — and a function literal written as such
+an operand is a compile error, as is a placeholder expression (`_.phase == "Running"`: the placeholder wraps only
+`_.phase`; write `x => x.phase == "Running"`). In a boolean context (`if`, `?:`, `!`, the left operand of `&&` /
+`||`, `is_true`, a test callback's result) it raises `invalid_value`. Inside a container's equality a function slot
+matches a function slot, uncompared, and nothing else; `unique` and `dedup` raise on any function element (and
+`unique_by` / `dedup_by` on any function key). Identity is `f.is_same(g)`; presence is `cb != undefined`; a default
+is `cb ?= default_fn`. A forgotten call is what this catches: the hint names the call. The rule is the type
+`function`'s: a host type whose values are callable keeps its own equality and truth
+([extending_types.md](extending_types.md#a-callable-host-type-keeps-its-own-equality-and-truth)).
+
+```go
+s := "abc"
+s.is_empty == true                       // raises invalid_binary_operator; hint: is_empty is a function: call it, x.is_empty()
+f := func(x) { return x }
+f == f                                   // raises invalid_binary_operator
+f.is_same(f)                             // true
+f != undefined                           // true
+[1, f] == [1, len]                       // true — a function slot matches a function slot
+[f, 1, 1].unique()                       // raises invalid_value — a function element cannot be compared
+!f                                       // raises invalid_value
+```
 
 ### Member functions are values
 
@@ -191,8 +215,9 @@ format("ab".split)                    // "<bound-member:string.split/0+>" — re
 - **Only dot access binds.** `x["len"]` is an index, `x.len = 1` raises (`not_assignable`; a dict keeps its own
   `has no property` text), and a record field is a field — `r.f` reads the field, a record has no members to bind.
   An unknown name still raises `has no property` (`invalid_selector`).
-- Two bound members are equal when they bind the same member to equal receivers (`a.len == a.len`).
-  `string(f)` raises like every callable; `format(f)` renders.
+- Two bound members are the same function when they bind the same member to equal receivers:
+  `a.len.is_same(a.len)` is `true` (`a.len == a.len` raises, as for every function). `string(f)` raises like every
+  callable; `format(f)` renders.
 
 Two predicates, two questions: `is_function(x)` is the **type** predicate (`"function"` is a type name, and
 every type name has its `is_T`); `is_callable(x)` is the **capability** predicate — the unifier that also
@@ -273,14 +298,19 @@ which criterion it replaces:
 | plain | a function that is the operation's own subject — nothing to replace | `map`, `flat_map`, `for_each`, `reduce`, the quantifiers `any`/`all`/`none`, `take_while`/`drop_while`, `fin.root`, `fin.brackets` |
 
 A function is never a value to match: a value form given one raises `invalid_argument_type` at the argument, and
-the message names the `_if` form. The reverse is refused as well — a test form given a value raises as `map(3)`
-does.
+the hint names the `_if` form. The reverse is refused as well — a test form given a value raises as `map(3)`
+does. Nor is a function the trailing default of `first`, `last`, `min`, `max`, `sum` or `avg`: it raises at the
+argument, the hint naming the function form for a function of one argument (`first_if`, `last_if`, `min_by`,
+`max_by`, `map(fn).sum()`) — a function that needs two arguments gets no hint, since those forms would call it with
+`(index, element)`; the other default slots take any value. A host value whose type is callable is not a function
+here: it is taken as any other value.
 
 ```go
 "banana".remove('a')                  // "bnn"   — a symbol
 "banana".remove("an")                 // "ba"    — a piece of text
 [1, 2, 3].contains_if(x => x > 2)     // true    — a test
-[1, 2, 3].contains(x => x > 2)        // raises invalid_argument_type: … use contains_if or any
+[1, 2, 3].contains(x => x > 2)        // raises invalid_argument_type; hint: a function is a test: use contains_if or any
+[3, 1].max(x => -x)                   // raises invalid_argument_type; hint: a function goes to max_by
 [1, 2, 3, 1].take_while(x => x < 3)   // [1, 2]  — the function is the subject
 ["bb", "a"].min_by(s => s.len())      // "a"     — the element, compared by its length
 ```
@@ -295,7 +325,7 @@ array is spread by the caller:
 [1, 2, 3, 2, 3].remove(2, 3)          // [1]
 xs := [2, 3]
 [1, 2, 3, 2, 3].remove(xs...)         // [1] — spread at the call
-"abc".contains(["a"])                 // raises: to pass several, spread it: s.contains(xs...)
+"abc".contains(["a"])                 // raises; hint: to pass several, spread it: s.contains(xs...)
 ```
 
 **The verb fixes whether an argument is an element or a sequence**; the argument's type never chooses:
@@ -319,7 +349,7 @@ rows.contains([1, 2])                 // true  — an array is one element
 [1].push([2, 3])                      // [1, [2, 3]]
 [1].concat([2, 3])                    // [1, 2, 3]
 [1, 2, 3].has_prefix([1, 2])          // true
-[1, 2, 3].has_prefix(1)               // raises: to match one element, wrap it: [x]
+[1, 2, 3].has_prefix(1)               // raises; hint: to match one element, wrap it: [x]
 "ab".push('c', 'd')                   // "abcd"
 "2024".contains_only("0123456789")    // raises: one symbol per argument
 "2024".contains_only("0123456789".array()...)   // true
@@ -389,7 +419,7 @@ Five members exist on (nearly) everything; `record` reaches them through the fre
 
 | member | domain | contract |
 | --- | --- | --- |
-| `is_true()` | every type except `record` (`r.is_true()` calls a field; use `is_true(r)`) | truthiness (see the table below); raises on an error state (NaN) |
+| `is_true()` | every type except `record` (`r.is_true()` calls a field; use `is_true(r)`) | truthiness (see the table below); raises on an error state (NaN) and on a function |
 | `copy()` / `freeze()` | every type except `undefined` | never type-errors in generic code; no-ops on scalars and callables, real deep operations on containers and `error` |
 | `format([spec])` | every type | the render — total, callables included; f-strings use the same path. `spec` is text (`string`, `runes` or `bytes`); any other type raises |
 | `array([default])` | every type except `record` (`r.array()` calls a field; use `array(r)`); `undefined` raises without a default | a conversion: a sequence decomposes into its elements, a map into its entries; any other value is one element — `5.array()` is `[5]`, a new mutable array (total there, so the default is never used) |
@@ -481,7 +511,7 @@ both exist and agree, or both are absent: `range` has
 
 `-` (and `-=`) is not defined on `array`, `string`, `runes`, `bytes` or `dict`: what `"banana" - "an"` or
 `[1, 2, 1] - [1]` removes — one element, every element of the operand, a run — has no one reading, so removal is
-spelled with the member that states it, and the operator raises `invalid_binary_operator` with a message naming
+spelled with the member that states it, and the operator raises `invalid_binary_operator`, its hint naming
 `remove`. `-` stays on numbers, `date` and `time`.
 
 Acceptance agrees for every operand the member accepts, and a bad value of an accepted type raises the same
@@ -497,10 +527,10 @@ a whole number, got 2.5`.
 ```go
 [9] + [1, 2, 3]          // [9, 1, 2, 3]
 [9].concat([1, 2, 3])    // [9, 1, 2, 3]
-[1, 2] + 3               // raises invalid_binary_operator: + joins two arrays — to add one element, use push
+[1, 2] + 3               // raises invalid_binary_operator: array + int; hint: + joins two arrays; to add one element, use push
 [1, 2].concat(3)         // raises invalid_argument_type — the same refusal, with the member's kind
 [1, 2].push(3)           // [1, 2, 3]
-[1, 2] - [2]             // raises invalid_binary_operator: - is not defined on a collection — use remove
+[1, 2] - [2]             // raises invalid_binary_operator: array - array; hint: - is not defined on a collection: use remove
 [1, 2].remove(2)         // [1]
 "ell" in "hello"         // true
 [1, 2] in [[1, 2], [3]]  // true — the operand is one element
@@ -509,8 +539,8 @@ dict({a: 1}) + dict({b: 2})   // dict({"a": 1, "b": 2})
 ```
 
 Operators take only **values** — a test belongs to the `_if` members. `y in x` with a callable `y` raises
-outright (`(in) an operator operand is always a value — a test is contains_if(f) / any(f)`), and `+` refuses a
-callable as it refuses every operand that is not a sequence.
+outright (`(in) an operator operand is always a value`, with the hint `to test the elements, use contains_if(f) or
+any(f)`), and `+` refuses a callable as it refuses every operand that is not a sequence.
 
 The **receiver — the left operand — decides the result type**:
 
@@ -522,7 +552,7 @@ type_name(u"ab".concat(bytes("cd")))    // "runes"
 `+` and `concat` accept the same operands: whatever `+` refuses, `concat` refuses — `bytes("ab") + 98` raises
 (`98` as text is ambiguous — `"98"` or `'b'`), and so does `bytes("ab").concat(98)`; one element by code point
 is the element verb, `bytes("ab").push(98)`. Both refuse `undefined` too: `[1] + undefined` raises
-`invalid_binary_operator` with `undefined`'s guidance, and `[1].concat(undefined)` raises `invalid_argument_type`.
+`invalid_binary_operator` with `undefined`'s hint, and `[1].concat(undefined)` raises `invalid_argument_type`.
 
 `undefined` **answers questions about itself** — `==`, `!=` and truthiness — and **any operator that needs its
 value raises**, with `undefined` on either side; an `error` operand raises through every operator. `undefined in
@@ -534,7 +564,7 @@ undefined == 1           // false
 undefined in [1, undefined]   // true
 undefined in "abc"       // raises invalid_argument_type
 +undefined               // undefined
-undefined + 1            // raises: undefined + int: undefined has no value — test for it with == / !=, or supply a default
+undefined + 1            // raises: undefined + int; hint: undefined has no value: test for it with == / !=, or supply a default
 undefined < 1            // raises: undefined < int
 error("x") + 1           // raises: error + int
 ```
@@ -606,8 +636,9 @@ total := [0]
 total[0]                                                     // 30 — both elements visited
 ```
 
-`map` is strictly 1:1 and returns the receiver's type. On the text triple a callback answering a sequence or
-`undefined` raises (the message names the alternative); `flat_map` is the map-then-concatenate form — it
+`map` is strictly 1:1 and returns the receiver's type. On the text triple a callback answering a piece of text or
+`undefined` raises `invalid_value`, its hint naming `flat_map`; any other result that is not one symbol (an array, a
+float) raises `invalid_argument_type`, with no hint. `flat_map` is the map-then-concatenate form — it
 splices sequence results and drops `undefined`. On `array`, a nested result simply nests.
 
 ## Mutability
@@ -635,10 +666,13 @@ spelled `is_true` in member and free form (the free `bool(x)` is the *conversion
 | `false`, `undefined` | `false` |
 | every `error` — payload truthy or not | `true` (an error without a payload is not an error) |
 | `float("nan")` | **raises** — NaN is neither true nor false in a boolean context |
+| a function (all four kinds) | **raises** — a function has no truth value; presence is `f != undefined` |
 
 ```go
 error("").is_true()      // true — the single stated base case
 float("nan").is_true()   // raises
+len.is_true()            // raises invalid_value
+len != undefined         // true — the presence test
 ```
 
 NaN and ±Inf on `float` are storable, sortable (total order, NaN first, NaN reflexively equal to itself) and

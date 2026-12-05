@@ -124,7 +124,11 @@ func stringASCIIFastPath(_ Value, s string) bool {
 // "".first('?')        // => '?'
 // "banana".min()       // => 'a'
 // "banana".max()       // => 'n'
+// "ab".first(len)      // Error: invalid_argument_type — the default is a value, never a function
 // ```
+//
+// A function given as the default raises at the argument, on a non-empty string too: a test is
+// [`first_if`](#first_if) / [`last_if`](#last_if); to compare by a function, `s.array().min_by(fn)`.
 //
 // The parsing conversions (`int`, `float`, `decimal`, `bool`, `time`, `date`, `nanoseconds`) follow the uniform
 // failure policy: a valid result or a catchable raise, and with the optional trailing default, the default when the
@@ -194,7 +198,7 @@ func stringASCIIFastPath(_ Value, s string) bool {
 // the member:
 //
 // ```go
-// "banana" - "na"      // Error: invalid_binary_operator: string - string: - is not defined on a collection — use remove
+// "banana" - "na"      // Error: invalid_binary_operator: string - string — hint: - is not defined on a collection: use remove
 // "banana".remove("na")    // => "ba" — every occurrence, leftmost non-overlapping
 // ```
 //
@@ -208,7 +212,7 @@ func stringASCIIFastPath(_ Value, s string) bool {
 // 2 * "ab"             // Error: invalid_binary_operator: int * string   (no reflected direction)
 // ```
 //
-// `in` accepts exactly the values `contains` accepts and raises on anything else — a callable raises, because
+// `in` accepts exactly the values `contains` accepts and raises on anything else — a function raises, because
 // an operator operand is always a value, never a test:
 //
 // ```go
@@ -449,7 +453,7 @@ func stringTypeEncodeJSON(v Value) ([]byte, error) {
 	// conversions inside the language are total, the boundary OUT of the language is not, and a script
 	// asks with is_utf8() before it encodes. bytes.json() carries arbitrary octets, as base64
 	if !text.TextIsValid(*o) {
-		return nil, errs.NewConversionError(v.TypeName(), "json", "the text holds octets that are not symbols — encode it as bytes, or repair it (is_utf8() finds them)")
+		return nil, textJSONRefusal(v.TypeName())
 	}
 	var b []byte
 	b = text.AppendJSONString(b, *o)
@@ -696,11 +700,11 @@ func stringTypeAsArray(v Value) ([]Value, bool) {
 
 // PURE by contract
 // stringTypeContains is the `in` operator: every accepted operand is text content read as a run (the member's own
-// acceptance — contains(x) and x in s agree symbol for symbol, an undecodable octet included); a callable raises.
+// acceptance — contains(x) and x in s agree symbol for symbol, an undecodable octet included); a function raises.
 // The empty run is contained everywhere.
 func stringTypeContains(v Value, e Value) (bool, error) {
-	if e.IsCallable() {
-		return false, errs.NewInvalidValueError("(in) an operator operand is always a value — a test is contains_if(f) / any(f)")
+	if IsFunctionValue(e) {
+		return false, inTestRefusal(true)
 	}
 	if e.Type == value.Array {
 		return false, seq.ErrArrayArgument("in", textArgKind, "s.contains")

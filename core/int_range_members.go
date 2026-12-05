@@ -214,7 +214,7 @@ func intRangeLen(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // range(1, 10, 2).contains(4)      // => false — not on the progression
 // range(1, 10, 2).contains(4, 5)   // => true — set reading: any of them
 // range(0, 3).contains()           // Error: wrong_num_arguments
-// range(1, 10).contains([2, 3])    // Error: invalid_argument_type — spread it: range(1, 10).contains(xs...)
+// range(1, 10).contains([2, 3])    // Error: invalid_argument_type — hint: to pass several, spread it: r.contains(xs...)
 // xs := [2, 3]
 // range(1, 10).contains(xs...)      // => true
 // range(1, 10).contains(2..4)       // Error: not_implemented — the piece reading is deferred
@@ -565,11 +565,22 @@ func intRangeJoin(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // range().first(99)        // => 99
 // ```
 //
+// The default is a value, never a function: a function raises `invalid_argument_type` at the argument, whatever
+// the receiver holds — [`first_if`](#first_if) is the test form.
+//
+// ```go
+// range(1, 4).first(x => x > 1)     // Error: invalid_argument_type
+// range(1, 4).first_if(x => x > 1)  // => 2
+// ```
+//
 //kavun:member first pure ([default]) -> int
 func intRangeFirst(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "first"
 	if len(args) > 1 {
 		return Undefined, ErrArgCount
+	}
+	if err := checkEndDefault(v, "first", args); err != nil {
+		return Undefined, err
 	}
 	o := (*IntRange)(v.Ptr)
 	n := o.Len()
@@ -582,11 +593,22 @@ func intRangeFirst(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 
 // Answer the last element; an empty range raises unless a default is given; see [`first`](#first).
 //
+// The default is a value, never a function: a function raises `invalid_argument_type` at the argument, whatever
+// the receiver holds — [`last_if`](#last_if) is the test form.
+//
+// ```go
+// range(1, 4).last(x => x < 3)     // Error: invalid_argument_type
+// range(1, 4).last_if(x => x < 3)  // => 2
+// ```
+//
 //kavun:member last pure ([default]) -> int
 func intRangeLast(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "last"
 	if len(args) > 1 {
 		return Undefined, ErrArgCount
+	}
+	if err := checkEndDefault(v, "last", args); err != nil {
+		return Undefined, err
 	}
 	o := (*IntRange)(v.Ptr)
 	n := o.Len()
@@ -599,11 +621,22 @@ func intRangeLast(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 
 // Answer the smallest element; an empty range raises unless a default is given; see [`first`](#first).
 //
+// The default is a value, never a function: a function raises `invalid_argument_type` at the argument, whatever
+// the receiver holds — to compare by a function, use [`min_by`](kavun:type/array/min_by) on `array()`.
+//
+// ```go
+// range(1, 4).min(x => -x)             // Error: invalid_argument_type
+// range(1, 4).array().min_by(x => -x)  // => 3
+// ```
+//
 //kavun:member min pure ([default]) -> int
 func intRangeMin(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "min"
 	if len(args) > 1 {
 		return Undefined, ErrArgCount
+	}
+	if err := checkEndDefault(v, "min", args); err != nil {
+		return Undefined, err
 	}
 	o := (*IntRange)(v.Ptr)
 	n := o.Len()
@@ -616,11 +649,22 @@ func intRangeMin(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 
 // Answer the largest element; an empty range raises unless a default is given; see [`first`](#first).
 //
+// The default is a value, never a function: a function raises `invalid_argument_type` at the argument, whatever
+// the receiver holds — to compare by a function, use [`max_by`](kavun:type/array/max_by) on `array()`.
+//
+// ```go
+// range(1, 4).max(x => -x)             // Error: invalid_argument_type
+// range(1, 4).array().max_by(x => -x)  // => 1
+// ```
+//
 //kavun:member max pure ([default]) -> int
 func intRangeMax(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "max"
 	if len(args) > 1 {
 		return Undefined, ErrArgCount
+	}
+	if err := checkEndDefault(v, "max", args); err != nil {
+		return Undefined, err
 	}
 	o := (*IntRange)(v.Ptr)
 	n := o.Len()
@@ -646,11 +690,22 @@ func intRangeMax(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // range().sum(0)                          // => 0
 // ```
 //
+// The default is a value, never a function: a function raises `invalid_argument_type` at the argument, whatever
+// the receiver holds — map the elements first, `xs.array().map(fn).sum()`.
+//
+// ```go
+// range(1, 4).sum(x => x * 2)                // Error: invalid_argument_type
+// range(1, 4).array().map(x => x * 2).sum()  // => 12
+// ```
+//
 //kavun:member sum pure ([default]) -> int
 func intRangeSum(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "sum"
 	if len(args) > 1 {
 		return Undefined, ErrArgCount
+	}
+	if err := checkEndDefault(v, "sum", args); err != nil {
+		return Undefined, err
 	}
 	o := (*IntRange)(v.Ptr)
 	n := o.Len()
@@ -667,11 +722,22 @@ func intRangeSum(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 
 // Answer the mean of the elements; an empty range raises unless a default is given; see [`sum`](#sum).
 //
+// The default is a value, never a function: a function raises `invalid_argument_type` at the argument, whatever
+// the receiver holds — map the elements first, `xs.array().map(fn).avg()`.
+//
+// ```go
+// range(1, 4).avg(x => x * 2)                // Error: invalid_argument_type
+// range(1, 4).array().map(x => x * 2).avg()  // => 4
+// ```
+//
 //kavun:member avg pure ([default]) -> int
 func intRangeAvg(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "avg"
 	if len(args) > 1 {
 		return Undefined, ErrArgCount
+	}
+	if err := checkEndDefault(v, "avg", args); err != nil {
+		return Undefined, err
 	}
 	o := (*IntRange)(v.Ptr)
 	n := o.Len()
@@ -817,7 +883,7 @@ func intRangeSlice(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*IntRange)(v.Ptr)
 	si, ei, err := ResolveSliceBounds(name, s, e, 0, int(o.Len()))
 	if err != nil {
-		return Undefined, err
+		return Undefined, withoutHint(err) // the slice syntax is not this spelling
 	}
 	return intRangeSub(o, int64(si), int64(ei-si)), nil
 }

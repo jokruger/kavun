@@ -223,8 +223,9 @@ const (
 	// 390…408 reserved
 
 	// functions (builtin_function, compiled_function, builtin_closure; name also fs.file)
-	Name = 409
-	// 410…416 reserved
+	Name   = 409
+	IsSame = 410
+	// 411…416 reserved
 
 	// error
 	Kind          = 417

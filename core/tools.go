@@ -292,9 +292,19 @@ func readSpliceRange(name string, args []Value, length int) (int, int, error) {
 func readElemCallback(vm VM, name string, args []Value) (*ElemCallback, error) {
 	fn := args[0]
 	if !fn.IsCallable() {
-		return nil, errs.NewInvalidArgumentTypeError(name, "first", "function", fn.TypeName())
+		return nil, callbackTypeError(name, "first", fn, shapeElement)
 	}
-	return newElemCallback(vm, name, fn)
+	return newElemCallback(vm, name, fn, shapeElement)
+}
+
+// readEntryCallback is readElemCallback for a dict's per-entry members: the callback gets the key, or (key, value)
+// when it does not accept one argument — the same forms, named for a dict in the refusals' hints.
+func readEntryCallback(vm VM, name string, args []Value) (*ElemCallback, error) {
+	fn := args[0]
+	if !fn.IsCallable() {
+		return nil, callbackTypeError(name, "first", fn, shapeEntry)
+	}
+	return newElemCallback(vm, name, fn, shapeEntry)
 }
 
 // readElemCallbacks reads the functions of sort_by / rsort_by, every argument one element callback (CallbackForm
@@ -305,11 +315,11 @@ func readElemCallbacks(vm VM, name string, args []Value) ([]*ElemCallback, error
 	for i, fn := range args {
 		pos := seq.ArgOrdinal(i)
 		if !fn.IsCallable() {
-			return nil, errs.NewInvalidArgumentTypeError(name, pos, "function", fn.TypeName())
+			return nil, callbackTypeError(name, pos, fn, shapeElement)
 		}
 		arity, ok := CallbackForm(fn, 1, 2)
 		if !ok {
-			return nil, errs.NewInvalidArgumentTypeError(name, pos, "f/1 or f/2", fn.TypeName())
+			return nil, callbackFormError(name, pos, "f/1 or f/2", fn, shapeElement)
 		}
 		cbs[i] = &ElemCallback{vm: vm, fn: fn, arity: arity}
 	}
@@ -320,13 +330,24 @@ func readElemCallbacks(vm VM, name string, args []Value) ([]*ElemCallback, error
 // when it accepts two arguments, else with (acc, index, element) (f/3) when it accepts three (CallbackForm). The
 // dispatcher guarantees the two arguments.
 func readReduceArgs(vm VM, args []Value) (Value, *ReduceCallback, error) {
+	return readReduceArgsOf(vm, args, shapeReduce)
+}
+
+// readEntryReduceArgs is readReduceArgs for a dict's reduce: (acc, key), else (acc, key, value) — the same forms,
+// named for a dict in the refusals' hints.
+func readEntryReduceArgs(vm VM, args []Value) (Value, *ReduceCallback, error) {
+	return readReduceArgsOf(vm, args, shapeEntryReduce)
+}
+
+// readReduceArgsOf is readReduceArgs with the shape the refusals' hints name.
+func readReduceArgsOf(vm VM, args []Value, s callbackShape) (Value, *ReduceCallback, error) {
 	acc, fn := args[0], args[1]
 	if !fn.IsCallable() {
-		return Undefined, nil, errs.NewInvalidArgumentTypeError("reduce", "second", "function", fn.TypeName())
+		return Undefined, nil, callbackTypeError("reduce", "second", fn, s)
 	}
 	arity, ok := CallbackForm(fn, 2, 3)
 	if !ok {
-		return Undefined, nil, errs.NewInvalidArgumentTypeError("reduce", "second", "f/2 or f/3", fn.TypeName())
+		return Undefined, nil, callbackFormError("reduce", "second", "f/2 or f/3", fn, s)
 	}
 	return acc, &ReduceCallback{vm: vm, fn: fn, arity: arity}, nil
 }
@@ -424,10 +445,10 @@ type ElemCallback struct {
 // newElemCallback validates a per-element callback argument fn, already known to be callable: it is called with
 // the element (f/1) when it accepts one argument, else with the (index, element) pair (f/2) when it accepts two,
 // and refused otherwise (CallbackForm).
-func newElemCallback(vm VM, name string, fn Value) (*ElemCallback, error) {
+func newElemCallback(vm VM, name string, fn Value, s callbackShape) (*ElemCallback, error) {
 	arity, ok := CallbackForm(fn, 1, 2)
 	if !ok {
-		return nil, errs.NewInvalidArgumentTypeError(name, "first", "f/1 or f/2", fn.TypeName())
+		return nil, callbackFormError(name, "first", "f/1 or f/2", fn, s)
 	}
 	return &ElemCallback{vm: vm, fn: fn, arity: arity}, nil
 }
@@ -530,7 +551,7 @@ func refuseArrayArgs(name, expected, recv string, args []Value) error {
 // checks the rest.
 func refuseTextSetArgs(name, test, expected, unit, spell string, args []Value) error {
 	for _, a := range args {
-		if a.IsCallable() {
+		if IsFunctionValue(a) {
 			return seq.ErrFunctionAsValue(name, test, a.TypeName())
 		}
 	}
@@ -547,28 +568,29 @@ func refuseTextSetArgs(name, test, expected, unit, spell string, args []Value) e
 }
 
 // refuseArrayItems is refuseArrayArgs for the items of a member whose items follow other parameters (insert,
-// splice): call is the whole suggested call ("s.insert(i, xs...)").
-func refuseArrayItems(name, expected, call string, args []Value) error {
+// splice): params is the parameter list of the suggested call, its spread included ("(i, xs...)" →
+// s.insert(i, xs...)).
+func refuseArrayItems(name, expected, params string, args []Value) error {
 	for _, a := range args {
 		if a.Type == value.Array {
-			return seq.ErrArrayArgumentCall(name, expected, call)
+			return seq.ErrArrayArgumentCall(name, expected, "s", params)
 		}
 	}
 	return nil
 }
 
-// operatorRefusal is the invalid_binary_operator of an operator a type declines for this operand, with the
-// member that does the job (`array - int: - is not defined on a collection — use remove`).
+// operatorRefusal is the invalid_binary_operator of an operator a type declines for this operand (`array - int`);
+// hint names the member that does the job (`- is not defined on a collection: use remove`).
 func operatorRefusal(op token.Token, left, right Value, hint string) error {
 	e := errs.NewInvalidBinaryOperatorError(op.String(), left.TypeName(), right.TypeName())
-	e.Message += ": " + hint
+	e.Hint = func() string { return hint }
 	return e
 }
 
-// undefinedOperandHint is the guidance of every operator refused for an undefined operand: undefined answers
-// questions about itself (==, !=, membership as the element, truthiness), and an operator that needs its value
-// raises — the way out is to test for it or to replace it.
-const undefinedOperandHint = "undefined has no value — test for it with == / !=, or supply a default"
+// undefinedOperandHint is the hint of every operator refused for an undefined operand: undefined answers questions
+// about itself (==, !=, membership as the element, truthiness), and an operator that needs its value raises — the
+// way out is to test for it or to replace it.
+const undefinedOperandHint = "undefined has no value: test for it with == / !=, or supply a default"
 
 // undefinedOperandRefusal is the invalid_binary_operator of an operator with an undefined operand (left and right
 // as written). An error operand outranks it: the pair is then refused as an error operand is, without the hint.
@@ -579,10 +601,10 @@ func undefinedOperandRefusal(op token.Token, left, right Value) error {
 	return operatorRefusal(op, left, right, undefinedOperandHint)
 }
 
-// undefinedUnaryRefusal is the invalid_unary_operator of a unary operator on undefined, with the same guidance.
+// undefinedUnaryRefusal is the invalid_unary_operator of a unary operator on undefined, with the same hint.
 func undefinedUnaryRefusal(op token.Token, v Value) error {
 	e := errs.NewInvalidUnaryOperatorError(op.String(), v.TypeName())
-	e.Message += ": " + undefinedOperandHint
+	e.Hint = func() string { return undefinedOperandHint }
 	return e
 }
 
@@ -590,7 +612,92 @@ func undefinedUnaryRefusal(op token.Token, v Value) error {
 // removal is the member remove, whose readings one operand cannot state. The caller applies the universal
 // operator rules first (an undefined or an error operand raises through its own hook).
 func collectionSubRefusal(v, other Value) error {
-	return operatorRefusal(tokens.Sub, v, other, "- is not defined on a collection — use remove")
+	return operatorRefusal(tokens.Sub, v, other, "- is not defined on a collection: use remove")
+}
+
+// inTestRefusal is the `in` operator given a function operand: an operator operand is always a value, never a
+// test; with tests (the receiver has contains_if and any) the hint names them — a record has no members, so it
+// gets none.
+func inTestRefusal(tests bool) error {
+	e := errs.NewInvalidValueError("(in) an operator operand is always a value")
+	if tests {
+		e.Hint = func() string { return "to test the elements, use contains_if(f) or any(f)" }
+	}
+	return e
+}
+
+// submapDeferred is the refusal of a dict or record operand where a dict or a record reads keys (`in`, contains):
+// the submap reading is not implemented. The hint spells the entry test, which reads every receiver and operand
+// this refusal meets (a record operand through dict(m), a record receiver through `in` and r[k]) and tests the
+// key's presence before its value, so an entry holding undefined is not matched by a missing key.
+func submapDeferred(name string) error {
+	e := errs.NewNotImplementedError("(" + name + ") the submap reading is deferred")
+	e.Hint = func() string { return "test each entry: dict(m).all((k, v) => k in d && d[k] == v)" }
+	return e
+}
+
+// mapAnsweredUndefined and mapAnsweredSequence are the refusals of a text map (string, runes, bytes) whose
+// callback answered no element: map is 1:1 (the message says so), and the hint names flat_map, which drops or
+// concatenates.
+func mapAnsweredUndefined(name string) error {
+	e := errs.NewInvalidValueError("(" + name + ") the callback answered undefined (map is 1:1)")
+	e.Hint = func() string { return "to drop an element, use flat_map" }
+	return e
+}
+
+func mapAnsweredSequence(name string) error {
+	e := errs.NewInvalidValueError("(" + name + ") the callback answered a sequence (map is 1:1)")
+	e.Hint = func() string { return "to concatenate the sequences, use flat_map" }
+	return e
+}
+
+// textJSONRefusal is the refusal of text (string, runes) holding octets that are not symbols at the JSON boundary:
+// JSON text is UTF-8, so an octet escape has nowhere to go.
+func textJSONRefusal(typeName string) error {
+	e := errs.NewConversionError(typeName, "json", "the text holds octets that are not symbols")
+	e.Hint = func() string { return "encode its octets as bytes: json.encode(s.bytes())" }
+	return e
+}
+
+// fillRunHint is the hint of a run given as the fill of pad_start / pad_end (elementRefusal).
+const fillRunHint = "a run fill hides a truncation rule: build the run and concat it"
+
+// anchoredFunctionHint is the hint of a function given to an anchored member (has_prefix, remove_suffix, …): the
+// element at the member's own end, tested by a call.
+func anchoredFunctionHint(suffix bool) string {
+	if suffix {
+		return "to test the last element, write f(xs.last())"
+	}
+	return "to test the first element, write f(xs.first())"
+}
+
+// pushTextHint is the hint of a sequence given to text's push / push_first / insert (and their _in_place twins,
+// name being the member called): the member that adds text there. "" for any other name.
+func pushTextHint(name string) string {
+	base, twin := strings.CutSuffix(name, "_in_place")
+	suffix := ""
+	if twin {
+		suffix = "_in_place"
+	}
+	switch base {
+	case "push":
+		return "a sequence never reads as one element here: to add text, use concat" + suffix
+	case "push_first":
+		return "a sequence never reads as one element here: to add text, use concat_first" + suffix
+	case "insert":
+		return "a sequence never reads as one element here: to insert text, use splice" + suffix + "(i, 0, text)"
+	}
+	return ""
+}
+
+// elementRefusal is the invalid_argument_type of an element or run reader: expected is the member's statement of
+// what one argument is, hint — when not "" — what to write instead.
+func elementRefusal(name, expected, hint, got string) error {
+	e := errs.NewInvalidArgumentTypeError(name, "argument", expected, got)
+	if hint != "" {
+		e.Hint = func() string { return hint }
+	}
+	return e
 }
 
 // locatorAnswer is the uniform miss contract of the locators (index/index_last): a position answers itself;
@@ -615,7 +722,9 @@ func emptySeqResult(name string, args []Value) (Value, error) {
 	if len(args) == 1 {
 		return args[0], nil
 	}
-	return Undefined, errs.NewInvalidValueError(fmt.Sprintf("(%s) empty sequence", name))
+	e := errs.NewInvalidValueError(fmt.Sprintf("(%s) empty sequence", name))
+	e.Hint = emptyDefaultHint(name)
+	return Undefined, e
 }
 
 // noPassResult is the one answer of first_if / last_if when no element passes the test (an empty receiver
@@ -626,7 +735,9 @@ func noPassResult(name string, dflt []Value) (Value, error) {
 	if len(dflt) == 1 {
 		return dflt[0], nil
 	}
-	return Undefined, errs.NewInvalidValueError(fmt.Sprintf("(%s) no element passes the test", name))
+	e := errs.NewInvalidValueError(fmt.Sprintf("(%s) no element passes the test", name))
+	e.Hint = emptyDefaultHint(name)
+	return Undefined, e
 }
 
 // SeqRepeatOperand reads the right operand of a sequence v's `*` as a repeat count, so `x * n` is `x.repeat(n)`:
@@ -875,7 +986,17 @@ func CallMemberByLookup(vm VM, v Value, name string, args []Value) (Value, error
 	if id := member.Lookup(name); id != member.Unknown && int(id) < len(d.Methods) && d.Methods[id].Fn != nil {
 		return d.Methods[id].Call(vm, v, id, args)
 	}
-	return Undefined, errs.NewInvalidMethodError(name, v.TypeName())
+	err := errs.NewInvalidMethodError(name, v.TypeName())
+	err.Hint = unknownMemberHint(v.Type, rowTypeName(v), name)
+	return Undefined, err
+}
+
+// groupingRefusal is the refusal of ',' grouping with a base-2/8/16 verb (int, byte): the hint names the grouping
+// those verbs take.
+func groupingRefusal() error {
+	e := errs.NewUnsupportedFormatSpecMsg("',' grouping is only supported with decimal verb 'd'")
+	e.Hint = func() string { return "use '_' grouping for base-2/8/16" }
+	return e
 }
 
 // FormatWithSpec is the body of every format([spec]) member, which calls it from a one-line wrapper: it parses the
@@ -983,29 +1104,41 @@ func MissError(v Value, k Value, selector bool) error {
 		name, _ := k.AsString()
 		switch {
 		case v.Type == value.Record:
-			return errs.NewKeyNotFoundError("field access", k.String(), v.TypeName())
+			e := errs.NewKeyNotFoundError("field access", k.String(), v.TypeName())
+			e.Hint = recordFieldHint(name)
+			return e
 		case moduleDefs[v.Type] != nil:
-			return newModuleNoMemberError(errs.KindInvalidSelector, moduleName(v), name)
+			return newModuleNoMemberError(errs.KindInvalidSelector, v.Type, moduleName(v), name)
 		case v.Type == value.Dict:
-			return errs.NewInvalidSelectorError(v.TypeName(), name) // a dict's selector reads members, never keys
+			e := errs.NewInvalidSelectorError(v.TypeName(), name) // a dict's selector reads members, never keys
+			e.Hint = dictSelectorHint(name)
+			return e
 		}
-		return errs.NewInvalidSelectorError(v.TypeName(), k.String())
+		e := errs.NewInvalidSelectorError(v.TypeName(), k.String())
+		e.Hint = unknownMemberHint(v.Type, rowTypeName(v), name)
+		return e
 	}
 	if v.IsPositional() {
 		if written, err := indexArg("index access", "index", k); err == nil {
-			return errs.NewIndexOutOfBoundsError("index access", int(written), int(v.Len()))
+			e := errs.NewIndexOutOfBoundsError("index access", int(written), int(v.Len()))
+			e.Hint = indexMissHint(v.Type, written)
+			return e
 		}
 		// a key that is no position (an embedder's sequence may take other keys too): a key not held
 	}
 	switch {
 	case v.Type == value.Dict, v.Type == value.Record:
-		if text, ok := k.AsString(); ok {
+		written := k.Type == value.String // the hint names a string key only: any other spelling is generic
+		text, ok := k.AsString()
+		if ok {
 			k = NewStringValue(text)
 		}
-		return errs.NewKeyNotFoundError("key access", k.String(), v.TypeName())
+		e := errs.NewKeyNotFoundError("key access", k.String(), v.TypeName())
+		e.Hint = keyMissHint(v.Type, text, ok && written)
+		return e
 	case moduleDefs[v.Type] != nil:
 		name, _ := k.AsString()
-		return newModuleNoMemberError(errs.KindInvalidSelector, moduleName(v), name) // m["name"] misses as m.name
+		return newModuleNoMemberError(errs.KindInvalidSelector, v.Type, moduleName(v), name) // m["name"] misses as m.name
 	}
 	return errs.NewKeyNotFoundError("index access", k.String(), v.TypeName())
 }
@@ -1026,7 +1159,7 @@ func defaultSliceStep(v Value, _, _, _ Value, _ SliceSoft) (Value, error) {
 }
 
 func defaultCall(_ VM, v Value, _ []Value) (Value, error) {
-	return Undefined, errs.NewNotCallableError(v.TypeName())
+	return Undefined, NotCallableError(v)
 }
 
 // PURE by contract
@@ -1096,14 +1229,14 @@ func textOperandRunes(a Value) ([]rune, bool, error) {
 }
 
 // mapContainsKey is the `in` operator on a map receiver: the KEY axis — a key is accepted iff its
-// own string conversion exists (the d[k] rule); a submap operand raises as deferred, a callable
+// own string conversion exists (the d[k] rule); a submap operand raises as deferred, a function
 // raises, anything unconvertible raises — never a silent false.
-func mapContainsKey(m map[string]Value, e Value) (bool, error) {
-	if e.IsCallable() {
-		return false, errs.NewInvalidValueError("(in) an operator operand is always a value — a test is contains_if(f) / any(f)")
+func mapContainsKey(m map[string]Value, e Value, tests bool) (bool, error) {
+	if IsFunctionValue(e) {
+		return false, inTestRefusal(tests)
 	}
 	if e.Type == value.Dict || e.Type == value.Record {
-		return false, errs.NewNotImplementedError("(in) the submap reading is deferred; match keys, or compare entries with a test form")
+		return false, submapDeferred("in")
 	}
 	s, ok := e.AsString()
 	if !ok {

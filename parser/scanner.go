@@ -29,15 +29,16 @@ type ScannerErrorHandler func(pos ast.SourceFilePos, msg string)
 
 // Scanner reads the Kavun source text.
 type Scanner struct {
-	file         *ast.SourceFile     // source file handle
-	src          []byte              // source
-	ch           rune                // current character
-	offset       int                 // character offset
-	readOffset   int                 // reading offset (position after current character)
-	lineOffset   int                 // current line offset
-	insertSemi   bool                // insert a semicolon before next newline
-	errorHandler ScannerErrorHandler // error reporting; or nil
-	errorCount   int                 // number of errors encountered
+	file         *ast.SourceFile                               // source file handle
+	src          []byte                                        // source
+	ch           rune                                          // current character
+	offset       int                                           // character offset
+	readOffset   int                                           // reading offset (position after current character)
+	lineOffset   int                                           // current line offset
+	insertSemi   bool                                          // insert a semicolon before next newline
+	errorHandler ScannerErrorHandler                           // error reporting; or nil
+	hintHandler  func(pos ast.SourceFilePos, msg, hint string) // error reporting with a hint (the parser's); or nil
+	errorCount   int                                           // number of errors encountered
 	mode         ScanMode
 }
 
@@ -378,6 +379,17 @@ func (s *Scanner) error(offset int, msg string) {
 	s.errorCount++
 }
 
+// errorHint reports an error with a hint — what to write instead — to the hint handler when there is one, else as
+// error does, without the hint.
+func (s *Scanner) errorHint(offset int, msg, hint string) {
+	if s.hintHandler == nil {
+		s.error(offset, msg)
+		return
+	}
+	s.hintHandler(s.file.Position(s.file.FileSetPos(offset)), msg, hint)
+	s.errorCount++
+}
+
 func (s *Scanner) scanComment() string {
 	// initial '/' already consumed; s.ch == '/' || s.ch == '*'
 	offs := s.offset - 1 // position of initial '/'
@@ -563,10 +575,14 @@ const (
 	escapeFString
 )
 
-// octetEscapeHint is the message refusing an escape rune spelled in a string literal: a string holds octets, and
-// the octet's own spelling is \xNN.
-func octetEscapeHint(spelled string, r rune) string {
-	return fmt.Sprintf("%s is an octet escape: write \\x%02x in a string literal", spelled, text.EscapeRuneOctet(r))
+// octetEscapeMsg is the message refusing an escape rune spelled in a string literal, and octetEscapeHint its hint: a
+// string holds octets, and the octet's own spelling is \xNN.
+func octetEscapeMsg(spelled string) string {
+	return spelled + " is an octet escape"
+}
+
+func octetEscapeHint(r rune) string {
+	return fmt.Sprintf("write \\x%02x in a string literal", text.EscapeRuneOctet(r))
 }
 
 func (s *Scanner) scanEscape(quote rune, mode escapeMode) bool {
@@ -632,7 +648,7 @@ func (s *Scanner) scanEscape(quote rune, mode escapeMode) bool {
 			case escapeRunes:
 				return true
 			case escapeOctets:
-				s.error(offs, octetEscapeHint(string(s.src[offs-1:s.offset]), rune(x)))
+				s.errorHint(offs, octetEscapeMsg(string(s.src[offs-1:s.offset])), octetEscapeHint(rune(x)))
 				return false
 			}
 		}

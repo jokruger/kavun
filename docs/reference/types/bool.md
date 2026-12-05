@@ -10,8 +10,9 @@ and stay separate:
 
 - **Conversion** — `bool(x)` / `x.bool()`: a numeric zero test, or a text *parse*.
 - **Truthiness** — `is_true(x)` / `x.is_true()` / `!!x`: is this value different from its type's zero value?
-Truthiness is defined for *every* type; the logical operators `&&`/`||`/`!` and `if`/`for` conditions use
-it, not the conversion.
+Truthiness is defined for every type but `function`, which has no truth value (see the
+[function](function.md) page); the logical operators `&&`/`||`/`!` and `if`/`for` conditions use it, not
+the conversion.
 
 The two disagree on purpose: `bool("false")` → `false` (parses the word), `is_true("false")` → `true`
 (a non-empty string).
@@ -81,6 +82,12 @@ A value whose truthiness is an error state raises rather than answering:
 
 ```go
 float("nan") && true   // Error: invalid_value: float NaN is neither true nor false in a boolean context
+```
+
+So does a function — it has no truth value (most often it is a member not called):
+
+```go
+"".is_empty && true     // Error: invalid_value: a function is neither true nor false in a boolean context
 ```
 
 ## Conversions
@@ -208,6 +215,7 @@ is_true("false")      // => true — non-empty string; contrast bool("false") ->
 is_true("")           // => false
 is_true(0)            // => false
 is_true([])           // => false
+is_true(len)          // Error: invalid_value — a function has no truth value
 ```
 
 <a id="runes"></a>

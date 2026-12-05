@@ -107,6 +107,14 @@ type Error struct {
 	Kind        string   // stable machine-readable tag (e.g. "division_by_zero")
 	Category    Category // where the error came from; one kind, one category
 	Recoverable bool     // if true, visible to deferred recover(); if false, bypasses recover and stops the VM
+
+	// Hint answers advice for the script's author — what to write instead — or nil when there is none. It is called
+	// only when a hint is asked for (vm.RuntimeError.Hint), never at the raise, and travels with the error to the
+	// host, through recover() and a re-raise included. The closure captures COPIES (a name, a type name, one
+	// value) and never a member's args slice, which is a slice of the VM stack reused after the call returns; it
+	// runs no script code and has no side effects. It may answer "" (no hint after all); a panic inside it is
+	// contained by the caller and also reads as no hint. Error() never includes it, and it takes no part in Is.
+	Hint func() string
 }
 
 func (e *Error) Error() string {
@@ -499,11 +507,18 @@ func FromFormatSpecError(context string, err error) *Error {
 		}
 		msg = trimmed
 	}
-	return &Error{
+	e := &Error{
 		Kind:        KindUnsupportedFormatSpec,
 		Recoverable: true,
 		Message:     "(" + context + ") " + msg,
 	}
+	// the format-spec parsers keep their advice apart from the message (a Hint method), as a runtime error does
+	var h interface{ Hint() string }
+	if errors.As(err, &h) {
+		hint := h.Hint()
+		e.Hint = func() string { return hint }
+	}
+	return e
 }
 
 // NewUnsupportedFormatSpecMsg constructs an unsupported_format_spec error from a hand-written explanation, for the

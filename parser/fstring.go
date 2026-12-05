@@ -38,8 +38,11 @@ func (p *Parser) parseFStringLit() ast.Expression {
 	parts, err := splitFString(body, bodyStart, p)
 	if err != nil {
 		var pe *fstringPosError
+		var he *fstringHintError
 		if errors.As(err, &pe) {
-			p.error(pe.pos, pe.msg)
+			p.errorHint(pe.pos, pe.msg, pe.hint)
+		} else if errors.As(err, &he) {
+			p.errorHint(startPos, he.msg, he.hint)
 		} else {
 			p.error(startPos, err.Error())
 		}
@@ -90,8 +93,8 @@ func splitFString(body string, bodyOffset core.Pos, p *Parser) ([]expression.FSt
 		case '\\':
 			// the scanner steps over every escape of an f-string; the literal text's are checked here, by the
 			// string rule, and reported at the escape
-			if off, msg := checkStringEscape(body[i:]); msg != "" {
-				return nil, &fstringPosError{pos: bodyOffset + core.Pos(i+off), msg: msg}
+			if off, msg, hint := checkStringEscape(body[i:]); msg != "" {
+				return nil, &fstringPosError{pos: bodyOffset + core.Pos(i+off), msg: msg, hint: hint}
 			}
 			// preserve escape sequences as-is in the buffer; strconv.Unquote handles them when we flush.
 			litBuf.WriteByte(ch)
@@ -157,7 +160,7 @@ func splitFString(body string, bodyOffset core.Pos, p *Parser) ([]expression.FSt
 				i += 2
 				continue
 			}
-			return nil, fmt.Errorf("f-string: single '}' is not allowed; use '}}' for a literal '}'")
+			return nil, &fstringHintError{msg: "f-string: single '}' is not allowed", hint: "write '}}' for a literal '}'"}
 		default:
 			litBuf.WriteByte(ch)
 			i++
@@ -198,25 +201,34 @@ func unescapeFStringExpr(s string) string {
 
 // fstringPosError is an f-string error reported at its own position rather than at the f-string's start.
 type fstringPosError struct {
-	pos core.Pos
-	msg string
+	pos  core.Pos
+	msg  string
+	hint string // "" for none
 }
 
 func (e *fstringPosError) Error() string { return e.msg }
 
+// fstringHintError is an f-string error reported at the f-string's start, with a hint.
+type fstringHintError struct {
+	msg  string
+	hint string
+}
+
+func (e *fstringHintError) Error() string { return e.msg }
+
 // checkStringEscape checks the escape at the start of s (s[0] is the backslash) by the rule of a string literal,
-// as the scanner checks one: it answers "" when the escape is well-formed, else the scanner's message and the
-// offset in s it reports at (the character after the backslash, or the offending digit).
-func checkStringEscape(s string) (off int, msg string) {
+// as the scanner checks one: it answers "" when the escape is well-formed, else the scanner's message, its hint
+// ("" for none) and the offset in s it reports at (the character after the backslash, or the offending digit).
+func checkStringEscape(s string) (off int, msg, hint string) {
 	if len(s) < 2 {
-		return 1, "escape sequence not terminated"
+		return 1, "escape sequence not terminated", ""
 	}
 	var n int
 	var base, max uint32
 	i := 2
 	switch s[1] {
 	case 'a', 'b', 'f', 'n', 'r', 't', 'v', '\\', '"':
-		return 0, ""
+		return 0, "", ""
 	case '0', '1', '2', '3', '4', '5', '6', '7':
 		n, base, max, i = 3, 8, 255, 1
 	case 'x':
@@ -226,31 +238,31 @@ func checkStringEscape(s string) (off int, msg string) {
 	case 'U':
 		n, base, max = 8, 16, unicode.MaxRune
 	default:
-		return 1, "unknown escape sequence"
+		return 1, "unknown escape sequence", ""
 	}
 	var x uint32
 	for ; n > 0; n-- {
 		if i >= len(s) {
-			return i, "escape sequence not terminated"
+			return i, "escape sequence not terminated", ""
 		}
 		ch, _ := utf8.DecodeRuneInString(s[i:])
 		d := uint32(digitVal(ch))
 		if d >= base {
-			return i, fmt.Sprintf("illegal character %#U in escape sequence", ch)
+			return i, fmt.Sprintf("illegal character %#U in escape sequence", ch), ""
 		}
 		x = x*base + d
 		i++
 	}
 	if x > max {
-		return 1, "escape sequence is invalid Unicode code point"
+		return 1, "escape sequence is invalid Unicode code point", ""
 	}
 	if 0xD800 <= x && x < 0xE000 {
 		if text.IsEscapeRune(rune(x)) {
-			return 1, octetEscapeHint(s[:i], rune(x))
+			return 1, octetEscapeMsg(s[:i]), octetEscapeHint(rune(x))
 		}
-		return 1, "escape sequence is invalid Unicode code point"
+		return 1, "escape sequence is invalid Unicode code point", ""
 	}
-	return 0, ""
+	return 0, "", ""
 }
 
 // skipFStringStringLit advances past a string literal embedded in an f-string interpolation expression.
@@ -558,7 +570,11 @@ func (p *Parser) parseFStringExpr(exprText string, origin core.Pos) (ast.Express
 		return nil, fmt.Errorf("f-string: unexpected token %q after expression %q", sub.tokenLit, exprText)
 	}
 	if sub.errors.Len() > 0 {
-		return nil, fmt.Errorf("f-string expression %q: %v", exprText, sub.errors.Err())
+		msg := fmt.Sprintf("f-string expression %q: %v", exprText, sub.errors.Err())
+		if h := sub.errors[0].Hint; h != "" {
+			return nil, &fstringHintError{msg: msg, hint: h} // the sub-parser's hint stays the error's
+		}
+		return nil, errors.New(msg)
 	}
 	_ = origin
 	return expr, nil

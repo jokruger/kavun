@@ -2,6 +2,7 @@ package core_test
 
 import (
 	"bytes"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -775,4 +776,31 @@ func TestSliceHooks(t *testing.T) {
 	start, stop, step, err := core.ResolveSliceStep(u, u, i(-2), 0, 5)
 	require.NoError(t, err)
 	require.True(t, start == 4 && stop == -1 && step == -2, "%d:%d:%d", start, stop, step)
+}
+
+// binaryCodecError, the codec hooks' translation point, keeps the hint of a hook's *errs.Error: one of the codec's
+// own kind (answered as-is or re-worded when wrapped) and one of another kind (re-kinded as binary_encoding).
+func TestBinaryCodecErrorKeepsHint(t *testing.T) {
+	const tt = uint8(204)
+	var hookErr error
+	require.NoError(t, core.SetValueType(tt, core.ValueTypeDescr{
+		Name:         func(core.Value) string { return "codec_hint" },
+		EncodeBinary: func(core.Value) ([]byte, error) { return nil, hookErr },
+	}))
+	hinted := func(e *errs.Error) *errs.Error {
+		e.Hint = func() string { return "encode the parts" }
+		return e
+	}
+	for name, err := range map[string]error{
+		"codec kind":         hinted(errs.NewBinaryEncodingError("cannot encode")),
+		"codec kind wrapped": fmt.Errorf("in field a: %w", hinted(errs.NewBinaryEncodingError("cannot encode"))),
+		"other kind":         hinted(errs.NewInvalidValueError("cannot encode")),
+	} {
+		hookErr = err
+		_, got := core.Value{Type: tt}.EncodeBinary()
+		e := errs.AsError(got)
+		require.True(t, e != nil && e.Kind == errs.KindBinaryEncoding, "%s: %v", name, got)
+		require.True(t, e.Hint != nil, name)
+		require.Equal(t, "encode the parts", e.Hint())
+	}
 }

@@ -169,7 +169,7 @@ the unsuffixed forms are deep, the `_shallow` twins stop one level down.
 | `r@(k1, k2, …)` | the subset access: a new record of the fields read (a repeated name held once, a soft miss `?` left out) — the key list of `r[…]`, the fields named by string keys (`r@("a", "b")`). See [language § Subset access](../../language.md#subset-access-xk1-k2) | `record` |
 | `r[k] = v`, `r.k = v` | sets the field: a missing one is created, a present one overwritten; a frozen record raises `not_assignable` | — |
 | `r[k1, k2, …] = v`, `r.(a, b) = v` | the multi-write: `v` must have positions, one per name, written in order, all or nothing. See [language § Multi-write](../../language.md#multi-write-xk1-k2--v) | — |
-| `==` / `!=` | deep structural equality; crosses `record`/`dict` freely | `bool` |
+| `==` / `!=` | deep structural equality; crosses `record`/`dict` freely; a function field is a slot — it matches any function, uncompared, and nothing else | `bool` |
 | `r - "key"` | **not defined** — raises; field removal is the free `remove(r, k)` | raises |
 | `< > <= >=` | **not defined** — a map has no total order | raises |
 
@@ -179,6 +179,16 @@ the unsuffixed forms are deep, the `_shallow` twins stop one level down.
 "a" in {a: 1}                // => true
 {a: [1]} == {a: [1]}         // => true — deep
 dict({a: 1}) == {a: 1}       // => true — dict/record cross freely
+```
+
+A function has no equality ([function](function.md)), so two records compare their data — the same
+fields, the same data values, a function wherever the other has one:
+
+```go
+make_point := func(x) { return {x: x, area: func() { return x * x }} }
+make_point(1) == make_point(1)          // => true — the functions are not compared
+{x: 1, area: len} == {x: 1, area: 3}    // => false
+{x: 1, area: len} == {x: 1}             // => false
 {a: 1, b: 2} - "a"           // Error: invalid_binary_operator — use remove({a: 1, b: 2}, "a")
 ```
 

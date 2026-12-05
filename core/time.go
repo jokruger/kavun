@@ -146,7 +146,7 @@ func NewTimeValue(t time.Time) Value {
 // time({year: 2026, month: 3, day: 29, hour: 3, minute: 30, zone: "Europe/Kyiv"})
 // // Error: invalid_value: (time) 2026-03-29 03:30:00 does not exist in zone Europe/Kyiv (a daylight-saving gap)
 // time({year: 2026, month: 10, day: 25, hour: 3, minute: 30, zone: "Europe/Kyiv"})
-// // Error: invalid_value: (time) ... occurs twice in zone Europe/Kyiv (a daylight-saving overlap): give zone_offset to pick one
+// // Error: invalid_value: (time) ... occurs twice in zone Europe/Kyiv (a daylight-saving overlap)
 // time({year: 2026, month: 10, day: 25, hour: 3, minute: 30, zone: "Europe/Kyiv", zone_offset: 7200})
 // // => time("2026-10-25T03:30:00+02:00") — the second 03:30
 // ```
@@ -359,7 +359,7 @@ func TimeFromComponents(m map[string]Value) (time.Time, error) {
 		z, _ := zv.AsString()
 		l, err := LoadZone(z)
 		if err != nil {
-			return time.Time{}, errs.NewInvalidValueError("(time) " + err.Error())
+			return time.Time{}, zoneError("time", err)
 		}
 		loc = l
 	} else if offset != nil {
@@ -367,7 +367,11 @@ func TimeFromComponents(m map[string]Value) (time.Time, error) {
 	}
 	t, err := buildTime(parts[0], parts[1], parts[2], parts[3], parts[4], parts[5], parts[6], loc, offset)
 	if err != nil {
-		return time.Time{}, errs.NewInvalidValueError("(time) " + err.Error())
+		e := errs.NewInvalidValueError("(time) " + err.Error())
+		if _, overlap := err.(*timeOverlapError); overlap {
+			e.Hint = func() string { return "give zone_offset to pick one of the two instants" }
+		}
+		return time.Time{}, e
 	}
 	return t, nil
 }
@@ -587,7 +591,7 @@ func zoneArg(name, pos string, a Value) (*time.Location, error) {
 	z, _ := a.AsString()
 	loc, err := LoadZone(z)
 	if err != nil {
-		return nil, errs.NewInvalidValueError(fmt.Sprintf("(%s) %s", name, err))
+		return nil, zoneError(name, err)
 	}
 	return loc, nil
 }

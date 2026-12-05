@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/jokruger/kavun/core/value"
-	"github.com/jokruger/kavun/errs"
 	"github.com/jokruger/kavun/internal/seq"
 	"github.com/jokruger/kavun/internal/text"
 )
@@ -33,7 +32,7 @@ type stringMatch struct {
 // PURE by contract.
 func stringReadMatchArgs(name, test string, args []Value) (stringMatch, error) {
 	for _, a := range args {
-		if a.IsCallable() {
+		if IsFunctionValue(a) {
 			return stringMatch{}, seq.ErrFunctionAsValue(name, test, a.TypeName())
 		}
 	}
@@ -80,7 +79,7 @@ func stringLocate(name, test string, v Value, args []Value, last bool) (Value, e
 	if len(args) > 2 {
 		return Undefined, ErrArgCount
 	}
-	if args[0].IsCallable() {
+	if IsFunctionValue(args[0]) {
 		return Undefined, seq.ErrFunctionAsValue(name, test, args[0].TypeName())
 	}
 	if err := refuseArrayArgs(name, textArgKind, "", args[:1]); err != nil {
@@ -453,18 +452,18 @@ func textMatchArg(name string, a Value) (txt string, isElement bool, matchable b
 // stringReadElementSet reads a set of single symbols (the trim family's set, the pads' fill): each argument must be
 // one symbol. A text-typed argument or a function raises with refuse, the member's own statement of what it
 // takes.
-func stringReadElementSet(name string, args []Value, refuse string) ([]rune, error) {
+func stringReadElementSet(name string, args []Value, refuse, hint string) ([]rune, error) {
 	set := make([]rune, 0, len(args))
 	for _, a := range args {
-		if a.IsCallable() {
-			return nil, errs.NewInvalidArgumentTypeError(name, "argument", refuse, a.TypeName())
+		if IsFunctionValue(a) { // the hint is about sequences: none for a function
+			return nil, elementRefusal(name, refuse, "", a.TypeName())
 		}
 		enc, isElement, err := runesEncodeMatchArg(name, a)
 		if err != nil {
 			return nil, err
 		}
 		if !isElement {
-			return nil, errs.NewInvalidArgumentTypeError(name, "argument", refuse, a.TypeName())
+			return nil, elementRefusal(name, refuse, hint, a.TypeName())
 		}
 		if len(enc) != 1 {
 			return nil, seq.ErrNotOneElement(name)
@@ -477,15 +476,15 @@ func stringReadElementSet(name string, args []Value, refuse string) ([]rune, err
 // stringReadRunSet reads a homogeneous set of runs (the anchored pair, split, split_once): an element-typed argument
 // is a run of its encoding, but one call may not mix element-typed and text-typed arguments. A function raises
 // with onFunction, the member's own statement of what it takes.
-func stringReadRunSet(name string, args []Value, onFunction string) ([][]rune, error) {
+func stringReadRunSet(name string, args []Value, onFunction, hint string) ([][]rune, error) {
 	if err := refuseArrayArgs(name, textArgKind, "s", args); err != nil {
 		return nil, err
 	}
 	runs := make([][]rune, 0, len(args))
 	sawElement, sawText := false, false
 	for _, a := range args {
-		if a.IsCallable() {
-			return nil, errs.NewInvalidArgumentTypeError(name, "argument", onFunction, a.TypeName())
+		if IsFunctionValue(a) {
+			return nil, elementRefusal(name, onFunction, hint, a.TypeName())
 		}
 		run, isElement, err := runesEncodeMatchArg(name, a)
 		if err != nil {
@@ -515,7 +514,7 @@ func stringTrimmed(name, test string, v Value, args []Value, start, end bool) (V
 	if err := refuseTextSetArgs(name, test, symbolArgKind, "symbol", "'x'", args); err != nil {
 		return Undefined, err
 	}
-	set, err := stringReadElementSet(name, args, symbolArgKind)
+	set, err := stringReadElementSet(name, args, symbolArgKind, "")
 	if err != nil {
 		return Undefined, err
 	}
@@ -559,7 +558,6 @@ func stringTrimmed(name, test string, v Value, args []Value, start, end bool) (V
 // the errors.
 // PURE by contract.
 func stringAnchored(name string, v Value, args []Value, suffix bool) (octets, symbols int, err error) {
-	const onFunction = "an element or a run (no predicate reading — \"the first element satisfies f\" is index_if(f) == 0)"
 	if err := refuseArrayArgs(name, textArgKind, "s", args); err != nil {
 		return 0, 0, err
 	}
@@ -567,8 +565,8 @@ func stringAnchored(name string, v Value, args []Value, suffix bool) (octets, sy
 	octets = -1
 	sawElement, sawText := false, false
 	for _, a := range args {
-		if a.IsCallable() {
-			return 0, 0, errs.NewInvalidArgumentTypeError(name, "argument", onFunction, a.TypeName())
+		if IsFunctionValue(a) {
+			return 0, 0, elementRefusal(name, "an element or a run (no predicate reading)", anchoredFunctionHint(suffix), a.TypeName())
 		}
 		p, isElement, matchable, err := textMatchArg(name, a)
 		if err != nil {
@@ -627,7 +625,7 @@ func stringWithoutAnchored(name string, v Value, args []Value, suffix bool) (Val
 // stringReadReplacement. The name is the member called, for the errors.
 // PURE by contract.
 func stringReplaced(name string, v Value, args []Value) (Value, error) {
-	if args[0].IsCallable() {
+	if IsFunctionValue(args[0]) {
 		return Undefined, seq.ErrFunctionAsValue(name, "replace_if", args[0].TypeName())
 	}
 	if err := refuseArrayArgs(name, textArgKind, "", args[:1]); err != nil {
@@ -715,7 +713,7 @@ func stringPadded(name string, v Value, args []Value, start bool) (Value, error)
 		if err := refuseArrayArgs(name, symbolArgKind, "", args[1:]); err != nil {
 			return Undefined, err
 		}
-		set, err := stringReadElementSet(name, args[1:], "one fill element (a run fill hides a truncation rule; build the run and concat it instead)")
+		set, err := stringReadElementSet(name, args[1:], "one fill element", fillRunHint)
 		if err != nil {
 			return Undefined, err
 		}
@@ -764,11 +762,11 @@ func stringPiece(elems []rune) Value {
 // test form test; then a homogeneous set of runs (stringReadRunSet).
 func stringReadSeparators(name, test string, args []Value) ([][]rune, error) {
 	for _, a := range args {
-		if a.IsCallable() {
+		if IsFunctionValue(a) {
 			return nil, seq.ErrFunctionAsValue(name, test, a.TypeName())
 		}
 	}
-	return stringReadRunSet(name, args, textArgKind)
+	return stringReadRunSet(name, args, textArgKind, "")
 }
 
 // ---------------------------------------------------------------------------
@@ -815,7 +813,7 @@ func stringPushItems(name string, args []Value) ([]rune, error) {
 	if err := refuseArrayArgs(name, symbolArgKind, "s", args); err != nil {
 		return nil, err
 	}
-	return stringReadElementSet(name, args, "one element (a sequence argument never reads as an element here; concat/concat_first take text)")
+	return stringReadElementSet(name, args, "one element", pushTextHint(name))
 }
 
 // runeSpanToByteSpan translates the rune-offset span [si, ei) into the byte-offset span of str that contains

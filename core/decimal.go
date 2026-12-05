@@ -361,7 +361,7 @@ func NewDecimalValue(d dec128.Dec128) Value {
 // the allocation refuses to do that silently.
 //
 // ```go
-// (1.005d).allocate_equal(3, 2)                      // Error: invalid_value: (allocate_equal) scale 2 is below the amount's own scale 3; round the amount first
+// (1.005d).allocate_equal(3, 2)                      // Error: invalid_value: (allocate_equal) scale 2 is below the amount's own scale 3
 // (1.005d).round(2, "half_even").allocate_equal(3, 2) // => [0.34d, 0.33d, 0.33d]
 // (1d).allocate_equal(0, 2)                          // Error: invalid_value: (allocate_equal) argument count must be positive, got 0
 // (1000.00d).allocate_equal_residual(7, 2, 7, "half_up") // Error: index_out_of_bounds: (allocate_equal_residual) 7 out of range [0, 6]
@@ -1083,8 +1083,12 @@ func decimalResidualIndexArg(name string, a Value, count int) (int, error) {
 func decimalShares(name string, d dec128.Dec128, scale uint8, shares []dec128.Dec128, ok bool) (Value, error) {
 	if !ok {
 		if scale < d.Scale() {
-			return Undefined, errs.NewInvalidValueError(fmt.Sprintf(
-				"(%s) scale %d is below the amount's own scale %d; round the amount first", name, scale, d.Scale()))
+			e := errs.NewInvalidValueError(fmt.Sprintf(
+				"(%s) scale %d is below the amount's own scale %d", name, scale, d.Scale()))
+			e.Hint = func() string {
+				return fmt.Sprintf("round the amount first: x.round(%d, mode), for example x.round_half_even(%d)", scale, scale)
+			}
+			return Undefined, e
 		}
 		return Undefined, errs.NewInvalidValueError(fmt.Sprintf("(%s) the shares cannot be represented at scale %d", name, scale))
 	}

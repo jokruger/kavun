@@ -7,8 +7,9 @@ import (
 
 // Op1 flags of the single reads (AccessIndex, AccessProperty).
 const (
-	ReadSoft uint8 = 1 << iota // a miss answers undefined instead of raising: the soft slot x[?k], x.?name
-	ReadKeep                   // the operands (the receiver, and AccessIndex's key) stay on the stack below the result: the read of a conditional assignment's target
+	ReadSoft     uint8 = 1 << iota // a miss answers undefined instead of raising: the soft slot x[?k], x.?name
+	ReadKeep                       // the operands (the receiver, and AccessIndex's key) stay on the stack below the result: the read of a conditional assignment's target
+	ReadCompound                   // the read of a compound assignment's target (x[k] += v, x.f++): a strict miss gets that target's hint (core.CompoundTargetMissError), not the read's
 )
 
 // KeyMaskStatic is the Op2 flag of AccessIndexN whose soft mask does not fit Op3 (more than 32 items with mixed

@@ -61,6 +61,15 @@ result = [1, 2, 3, 4, 5, 6]
 io.print(f"sum of even squares: {result}")
 ```
 
+When a script fails, the error line says what happened and a `hint:` line says what to write instead (`-no-hints`
+turns it off) — for `high := scores.filter(s => s > 5)` in `app.kvn`:
+
+```text
+Runtime Error: invalid_method: type array has no method filter
+	hint: use keep_if
+	at app.kvn:2:16 in app
+```
+
 See more [examples](docs/examples.md), or the [cheat sheet](docs/cheatsheet.md) for a one-page syntax reference.
 
 ## Benchmark Results

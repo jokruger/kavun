@@ -1,6 +1,7 @@
 package parser_test
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"math/rand"
@@ -1555,7 +1556,7 @@ func TestParseSoftSlot(t *testing.T) {
 		`a[?:]`:     "'?' marks the key or slice bound that follows it (x[?k], x[?lo:?hi]); none follows",
 		`a[:?]`:     "'?' marks the key or slice bound that follows it (x[?k], x[?lo:?hi]); none follows",
 		`a[?, 1]`:   "'?' marks the key or slice bound that follows it (x[?k], x[?lo:?hi]); none follows",
-		`a[?1..?2]`: "a slice is spelled with ':'",
+		`a[?1..?2]`: "inside brackets 'lo..hi' is a range — a list of keys (x[0..2] is x[0, 1])",
 		`a[::?2]`:   "a slice step takes no '?'",
 		`a[1:2:?3]`: "a slice step takes no '?'",
 	} {
@@ -2344,7 +2345,8 @@ func TestParseRange(t *testing.T) {
 	for _, src := range []string{"a[1..3:2]", "a[..3]", "a[1..]", "a[?1..?3]", "a[0:1..3]", "a[1..:2]"} {
 		_, err := parseSource("test", []byte(src), nil)
 		require.Error(t, err, src)
-		require.True(t, strings.Contains(err.Error(), "inside brackets 'lo..hi' is a range — a list of keys (x[0..2] is x[0, 1]); a slice is spelled with ':'"), "%s: %s", src, err.Error())
+		require.True(t, strings.Contains(err.Error(), "inside brackets 'lo..hi' is a range — a list of keys (x[0..2] is x[0, 1])"), "%s: %s", src, err.Error())
+		require.Equal(t, "spell a slice with ':': x[lo:hi], x[lo:hi:step], x[?lo:?hi]", parseErrorHint(err), src)
 	}
 
 	// a bare range has no receiver to default a missing bound against, unlike the bracketed form.
@@ -3143,9 +3145,9 @@ func TestParseKeyList(t *testing.T) {
 	}
 
 	for src, msg := range map[string]string{
-		"a[0, 2:4]":   "a key list takes keys and lists of keys, not a slice: write the range (x[0, 2..4])",
-		"a[0:2, 4]":   "a key list takes keys and lists of keys, not a slice: write the range (x[0, 2..4])",
-		"a[0, 1:2:3]": "a key list takes keys and lists of keys, not a slice: write the range (x[0, 2..4])",
+		"a[0, 2:4]":   "a key list takes keys and lists of keys, not a slice",
+		"a[0:2, 4]":   "a key list takes keys and lists of keys, not a slice",
+		"a[0, 1:2:3]": "a key list takes keys and lists of keys, not a slice",
 		"a[0, ..2]":   "inside brackets 'lo..hi' is a range — a list of keys",
 		"a@()":        "the subset access x@(k1, k2) takes one key or more",
 		"a@(,)":       "expected key",
@@ -3158,7 +3160,7 @@ func TestParseKeyList(t *testing.T) {
 		"a@(0, ..2)":  "inside brackets 'lo..hi' is a range — a list of keys",
 		"a@(1..)":     "inside brackets 'lo..hi' is a range — a list of keys",
 		// '@' takes only the parenthesised list: no bare operand, no brackets, no name form
-		"a@x":          "the subset access takes its keys in parentheses: write x@(k), x@(k1, ?k2) or x@(list)",
+		"a@x":          "the subset access takes its keys in parentheses",
 		"a@10":         "the subset access takes its keys in parentheses",
 		"a@[1, 2]":     "the subset access takes its keys in parentheses",
 		"a@[0]":        "the subset access takes its keys in parentheses",
@@ -3171,7 +3173,7 @@ func TestParseKeyList(t *testing.T) {
 		"x = @(0)":     "'@' is the subset access, written after a value",
 		"a\n@(0)":      "'@' is the subset access, written after a value", // a line never continues with '@('
 		"a@(?)":        "'?' marks the key or slice bound that follows it",
-		"a[0, 1..]":    "a slice is spelled with ':'",
+		"a[0, 1..]":    "inside brackets 'lo..hi' is a range",
 		"a[,1]":        "expected operand",
 		"a[,]":         "expected operand",
 		"a[1,,]":       "expected key",
@@ -3179,16 +3181,16 @@ func TestParseKeyList(t *testing.T) {
 		"a[1, ?]":      "'?' marks the key or slice bound that follows it",
 		"a[c ? 1 : 2]": "expected ']', found '?'",
 		"a.()":         "the name form x.(a, b) names one name or more",
-		"a.(1)":        "the name form x.(a, ?b) takes selector names only, as a parameter list does; to read keys, write the key list x[k1, k2]",
+		"a.(1)":        "the name form x.(a, ?b) takes selector names only, as a parameter list does",
 		"a.(\"x\")":    "the name form x.(a, ?b) takes selector names only",
 		"a.(x + 1)":    "the name form x.(a, ?b) takes selector names only",
 		"a.(x.y)":      "the name form x.(a, ?b) takes selector names only",
 		"a.(x, 2)":     "the name form x.(a, ?b) takes selector names only",
 		"a.(if)":       "the name form x.(a, ?b) takes selector names only",
 		"a.(x,,)":      "the name form x.(a, ?b) takes selector names only",
-		"a.?(x)":       "'?' marks one name of the name form: write x.(?a), not x.?(a)",
+		"a.?(x)":       "'?' marks one name of the name form",
 		"a.?[x]":       "expected selector, found '['",
-		"a.[x]":        "'.' takes a selector name or the name form in parentheses x.(a, b); a key list is written without '.': x[k1, k2]",
+		"a.[x]":        "'.' takes a selector name or the name form in parentheses x.(a, b)",
 		"a.[x, y]":     "'.' takes a selector name or the name form in parentheses x.(a, b)",
 		"a.(x\n, y)":   "expected ')', found ','", // a newline ends the list, as in an array literal
 		"a.(x\ny)":     "expected ')', found y",
@@ -3197,6 +3199,25 @@ func TestParseKeyList(t *testing.T) {
 		_, err := parseSource("test", []byte(src), nil)
 		require.Error(t, err, src)
 		require.True(t, strings.Contains(err.Error(), msg), "%s: %s", src, err.Error())
+	}
+	// the advice is the error's hint, apart from the message
+	for src, hint := range map[string]string{
+		"a[0, 2:4]":    "write the range: x[0, 2..4]",
+		"a[0:2,]":      "write the range: x[0, 2..4]",
+		"a@(0:2)":      "write the range x@(lo..hi), or the slice x[lo:hi]",
+		"a@x":          `write x@(k), x@(k1, ?k2) or x@(list); a record's fields by name are x@("a", "b")`,
+		"a[0, 1..]":    "spell a slice with ':': x[lo:hi], x[lo:hi:step], x[?lo:?hi]",
+		"a@(..2)":      "spell a slice with ':': x[lo:hi], x[lo:hi:step], x[?lo:?hi]",
+		"a.(1)":        "to read keys, write the key list x[k1, k2]",
+		"a.?(x)":       "write x.(?a), not x.?(a)",
+		"a.[x]":        "write a key list without '.': x[k1, k2]",
+		"a@()":         "",
+		"@(0)":         "",
+		"a[c ? 1 : 2]": "",
+	} {
+		_, err := parseSource("test", []byte(src), nil)
+		require.Error(t, err, src)
+		require.Equal(t, hint, parseErrorHint(err), src)
 	}
 }
 
@@ -3222,6 +3243,15 @@ func TestScanner_IntBeforeEllipsis(t *testing.T) {
 }
 
 // parseFirstExpr parses src and answers its first statement's expression, or the parse error.
+// parseErrorHint answers the hint of the first parse error err holds, or "".
+func parseErrorHint(err error) string {
+	var pe *parser.Error
+	if errors.As(err, &pe) {
+		return pe.Hint
+	}
+	return ""
+}
+
 func parseFirstExpr(t *testing.T, src string) (ast.Expression, error) {
 	t.Helper()
 	fs := ast.NewFileSet()
@@ -3254,6 +3284,12 @@ func TestParseEscapeRuneLiterals(t *testing.T) {
 		_, err := parseFirstExpr(t, src)
 		require.Error(t, err)
 		require.True(t, strings.Contains(err.Error(), want), "%s: expected error to contain %q, got: %s", src, want, err.Error())
+	}
+	parseErrHint := func(src, want, hint string) {
+		t.Helper()
+		parseErr(src, want)
+		_, err := parseFirstExpr(t, src)
+		require.Equal(t, hint, parseErrorHint(err), src)
 	}
 
 	// every escape rune, both spellings, both hex cases
@@ -3289,9 +3325,9 @@ func TestParseEscapeRuneLiterals(t *testing.T) {
 	}
 
 	// a string holds octets: the escape rune is refused with the octet's spelling as the hint
-	parseErr(`"\udcff"`, `\udcff is an octet escape: write \xff in a string literal`)
-	parseErr(`"a\U0000DC80"`, `\U0000DC80 is an octet escape: write \x80 in a string literal`)
-	parseErr(`f"\udcab"`, `\udcab is an octet escape: write \xab in a string literal`)
+	parseErrHint(`"\udcff"`, `\udcff is an octet escape`, `write \xff in a string literal`)
+	parseErrHint(`"a\U0000DC80"`, `\U0000DC80 is an octet escape`, `write \x80 in a string literal`)
+	parseErrHint(`f"\udcab"`, `\udcab is an octet escape`, `write \xab in a string literal`)
 	// bytes, byte, time and date literals refuse it as any surrogate
 	for _, src := range []string{`b"\udcff"`, `b'\udcff'`, `t"\udcff"`, `d"\udcff"`} {
 		parseErr(src, "escape sequence is invalid Unicode code point")
@@ -3343,7 +3379,8 @@ func TestParseFStringExpressionEscapes(t *testing.T) {
 	// a string literal inside the expression refuses the escape rune as any string does
 	_, err = parseFirstExpr(t, `f"{\"\udcff\"}"`)
 	require.Error(t, err)
-	require.True(t, strings.Contains(err.Error(), `\udcff is an octet escape: write \xff in a string literal`), err.Error())
+	require.True(t, strings.Contains(err.Error(), `\udcff is an octet escape`), err.Error())
+	require.Equal(t, `write \xff in a string literal`, parseErrorHint(err))
 	// the literal text of an f-string still refuses an escaped single quote, as a string literal does
 	_, err = parseFirstExpr(t, `f"\'"`)
 	require.Error(t, err)
@@ -3359,8 +3396,18 @@ func TestParseFStringLiteralEscapeErrors(t *testing.T) {
 		want := "Parse Error: " + msg + "\n\tat " + at
 		require.True(t, strings.HasPrefix(err.Error(), want), "%s:\nwant prefix %q\ngot        %q", src, want, err.Error())
 	}
-	parseErrAt(`x := f"\udcff"`, `\udcff is an octet escape: write \xff in a string literal`, "test:1:9")
-	parseErrAt(`x := f"{1}\udc80"`, `\udc80 is an octet escape: write \x80 in a string literal`, "test:1:12")
+	parseErrAt(`x := f"\udcff"`, `\udcff is an octet escape`, "test:1:9")
+	parseErrAt(`x := f"{1}\udc80"`, `\udc80 is an octet escape`, "test:1:12")
+	for src, hint := range map[string]string{
+		`x := f"\udcff"`:    `write \xff in a string literal`,
+		`x := f"{1}\udc80"`: `write \x80 in a string literal`,
+		`x := f"a } b"`:     "write '}}' for a literal '}'",
+		`x := f"\q"`:        "",
+	} {
+		_, err := parseFirstExpr(t, src)
+		require.Error(t, err, src)
+		require.Equal(t, hint, parseErrorHint(err), src)
+	}
 	parseErrAt(`x := f"\'"`, "unknown escape sequence", "test:1:9")
 	parseErrAt(`x := f"\q"`, "unknown escape sequence", "test:1:9")
 	parseErrAt(`x := f"ab\xZZ"`, "illegal character U+005A 'Z' in escape sequence", "test:1:12")

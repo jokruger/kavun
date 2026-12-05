@@ -133,7 +133,10 @@ func NewStaticIntRangeValue(o *IntRange) Value {
 //
 // The element answers (`first`, `last`, `min`, `max`) and the aggregations (`sum`, `avg`): all six carry the uniform
 // optional trailing `[default]`: an empty range has no answer to give, so without a
-// default they raise `invalid_value`.
+// default they raise `invalid_value`. The default is a value, never a function: a function given there raises
+// `invalid_argument_type` at the argument, on a non-empty range too — a test is [`first_if`](#first_if) /
+// [`last_if`](#last_if); a key or a projection goes through `array()` (`r.array().min_by(fn)`,
+// `r.array().map(fn).sum()`).
 //
 // The closed-form transforms (`slice`, `reverse`, `sort`, `dedup`, `unique`): each answers a **`range`** — computed on
 // the components, nothing materialized. The result's printed
@@ -310,7 +313,7 @@ func NewStaticIntRangeValue(o *IntRange) Value {
 // too — an operator operand is always a value; a test is spelled `r.contains_if(f)` / `r.any(f)`:
 //
 // ```go
-// [2, 3] in range(1, 10)                    // Error: invalid_argument_type — spread it: r.contains(xs...)
+// [2, 3] in range(1, 10)                    // Error: invalid_argument_type — hint: to pass several, spread it: r.contains(xs...)
 // (2..4) in range(1, 10)                    // Error: not_implemented — deferred
 // func(x) { return x > 2 } in range(1, 10)  // Error: invalid_value — write r.any(fn)
 // ```
@@ -521,7 +524,7 @@ type intRangeMatch struct {
 // but is not implemented yet.
 func intRangeReadMatchArgs(name, test string, args []Value, allowRuns bool) (intRangeMatch, error) {
 	for _, a := range args {
-		if a.IsCallable() {
+		if IsFunctionValue(a) {
 			return intRangeMatch{}, seq.ErrFunctionAsValue(name, test, a.TypeName())
 		}
 	}
@@ -686,7 +689,7 @@ func intRangeLocate(name, test string, v Value, args []Value, last bool) (Value,
 		return Undefined, ErrArgCount
 	}
 	needle, dflt := args[0], args[1:]
-	if needle.IsCallable() {
+	if IsFunctionValue(needle) {
 		return Undefined, seq.ErrFunctionAsValue(name, test, needle.TypeName())
 	}
 	if err := refuseArrayArgs(name, rangeArgKind, "", args[:1]); err != nil {
@@ -963,10 +966,10 @@ func intRangeTypeAsArray(v Value) ([]Value, bool) {
 }
 
 // intRangeTypeContains is the `in` operator: an int is the element (a closed form on
-// Start/Stop/Step); the piece reading is deferred with the member's own wording; a callable raises.
+// Start/Stop/Step); the piece reading is deferred with the member's own wording; a function raises.
 func intRangeTypeContains(v Value, e Value) (bool, error) {
-	if e.IsCallable() {
-		return false, errs.NewInvalidValueError("(in) an operator operand is always a value — a test is contains_if(f) / any(f)")
+	if IsFunctionValue(e) {
+		return false, inTestRefusal(true)
 	}
 	switch e.Type {
 	case value.Int:

@@ -49,6 +49,10 @@ Each bytecode instruction has fixed size: 8 bytes total.
   wrong type, a receiver with no parts) raises either way.
 - **`ReadKeep`** (bit 1) — the operands stay on the stack below the result (receiver and key; receiver): the read
   of a conditional assignment's target, whose write reuses them.
+- **`ReadCompound`** (bit 2) — the read of a compound assignment's target (`x[k] += v`, `x.f++`): the read is the
+  same, and a miss raises the same error with the hint of a target (`core.CompoundTargetMissError`: give the part a
+  starting value with `?=`) instead of the read's (`?` cannot be written in a target). Bytecode without the bit
+  raises the read's miss.
 
 `AssignIndex` and `AssignProperty` take write flags in `Op1`:
 
@@ -155,10 +159,11 @@ little-endian:
 - **tag** — the embedder's `vm.Signer` output over the signed region, at most `vm.MaxTagLen` bytes; length 0 means
   unsigned. The versions sit inside the signed region, so a changed version is a trust failure.
 - **core version** — `vm.CoreVersion()`, the engine's. A *minor* bump is an addition to a frozen, append-only table
-  (an opcode, a member id, a builtin-function slot, a type id, a static pool kind); a *major* bump is a change of
+  (an opcode, a member id, a builtin-function slot, a type id, a static pool kind, an operand flag bit that bytecode
+  without it reads as before); a *major* bump is a change of
   meaning (an operand layout, a moved or reused id or slot, a `Bytecode`/`core.Static`/`core.CompiledFunction`
   field — its `core.FunctionProto` and `core.FuncInfo` included — the envelope or gob format). A behaviour fix bumps nothing.
-  This engine's core version is 4.0.
+  This engine's core version is 4.1.
 - **host version** — `core.SetHostVersion`, the embedder's, by the same two rules for its own types, modules and
   grant policy. `0.0` means unset, which is legal only while no embedder type or module is registered.
 

@@ -75,7 +75,11 @@ to give, so without the optional trailing default they raise `invalid_value`:
 "".first('?')        // => '?'
 "banana".min()       // => 'a'
 "banana".max()       // => 'n'
+"ab".first(len)      // Error: invalid_argument_type — the default is a value, never a function
 ```
+
+A function given as the default raises at the argument, on a non-empty string too: a test is
+[`first_if`](#first_if) / [`last_if`](#last_if); to compare by a function, `s.array().min_by(fn)`.
 
 The parsing conversions (`int`, `float`, `decimal`, `bool`, `time`, `date`, `nanoseconds`) follow the uniform
 failure policy: a valid result or a catchable raise, and with the optional trailing default, the default when the
@@ -145,7 +149,7 @@ b'a' + "bc"          // => "abc" — scalar left takes the sequence's type
 the member:
 
 ```go
-"banana" - "na"      // Error: invalid_binary_operator: string - string: - is not defined on a collection — use remove
+"banana" - "na"      // Error: invalid_binary_operator: string - string — hint: - is not defined on a collection: use remove
 "banana".remove("na")    // => "ba" — every occurrence, leftmost non-overlapping
 ```
 
@@ -159,7 +163,7 @@ the member:
 2 * "ab"             // Error: invalid_binary_operator: int * string   (no reflected direction)
 ```
 
-`in` accepts exactly the values `contains` accepts and raises on anything else — a callable raises, because
+`in` accepts exactly the values `contains` accepts and raises on anything else — a function raises, because
 an operator operand is always a value, never a test:
 
 ```go
@@ -553,7 +557,7 @@ it at the call). No arguments is a no-op.
 "ab".concat(bytes("cd"))     // => "abcd"
 "c".concat_first("a", 'b')   // => "abc" — arguments in order, at the front
 "ab".concat(99)              // Error: invalid_argument_type — an int is no text: "ab".push(99)
-"ab".concat(["c"])           // Error: invalid_argument_type — spread it: "ab".concat(xs...)
+"ab".concat(["c"])           // Error: invalid_argument_type — hint: to pass several, spread it: s.concat(xs...)
 ```
 
 <a id="concat_first"></a>
@@ -575,7 +579,7 @@ not a value: it raises, and [`contains_if`](#contains_if) ≡ [`any`](#any) take
 "banana".contains("x", "nan")   // => true — any of the set
 xs := ["x", "nan"]
 "banana".contains(xs...)     // => true — the caller spreads
-"banana".contains(xs)        // Error: invalid_argument_type — to pass several, spread it: s.contains(xs...)
+"banana".contains(xs)        // Error: invalid_argument_type — hint: to pass several, spread it: s.contains(xs...)
 " a ".any(func(c) { return !c.is_space() })   // => true — the test form
 "ab".contains()              // Error: wrong_num_arguments
 "".contains(func(c) { return c == 'a' })   // Error: invalid_argument_type — the test form is contains_if
@@ -730,6 +734,14 @@ Answer the symbols after the leading run that passes the test; the same operatio
 
 Answer the first element; an empty string raises unless a default is given.
 
+The default is a value, never a function: a function raises `invalid_argument_type` at the argument, whatever
+the receiver holds — [`first_if`](#first_if) is the test form.
+
+```go
+"ab".first(c => c > 'a')     // Error: invalid_argument_type
+"ab".first_if(c => c > 'a')  // => 'b'
+```
+
 <a id="first_if"></a>
 ### `first_if(pred[, default]) -> rune`
 
@@ -826,7 +838,7 @@ s.get(9)               // Error: index_out_of_bounds
 
 Report whether the string starts with the element or run, or with any of a set of them.
 
-No predicate reading ("the first symbol satisfies `f`" is `index_if(f) == 0`).
+No predicate reading ("the first symbol satisfies `f`" is `f(s.first())`).
 
 ```go
 "foobar".has_prefix('f')            // => true
@@ -967,6 +979,14 @@ Keep only the symbols that pass the test; see [`remove_if`](#remove_if).
 
 Answer the last element; an empty string raises unless a default is given.
 
+The default is a value, never a function: a function raises `invalid_argument_type` at the argument, whatever
+the receiver holds — [`last_if`](#last_if) is the test form.
+
+```go
+"ab".last(c => c < 'b')     // Error: invalid_argument_type
+"ab".last_if(c => c < 'b')  // => 'a'
+```
+
 <a id="last_if"></a>
 ### `last_if(pred[, default]) -> rune`
 
@@ -999,7 +1019,7 @@ The callback must return exactly one symbol per element — a rune, an int that 
 
 ```go
 "abc".map(func(c) { return (c.int() + 1).rune() })       // => "bcd"
-"abc".map(func(c) { return "xx" })   // Error: invalid_value: map is 1:1 — the concatenating form is flat_map
+"abc".map(func(c) { return "xx" })   // Error: invalid_value: (map) the callback answered a sequence (map is 1:1) — hint: to concatenate the sequences, use flat_map
 ```
 
 <a id="max"></a>
@@ -1007,10 +1027,26 @@ The callback must return exactly one symbol per element — a rune, an int that 
 
 Answer the largest element; an empty string raises unless a default is given.
 
+The default is a value, never a function: a function raises `invalid_argument_type` at the argument, whatever
+the receiver holds — to compare by a function, use [`max_by`](array.md#max_by) on `array()`.
+
+```go
+"ab".max(c => -c.int())             // Error: invalid_argument_type
+"ab".array().max_by(c => -c.int())  // => 'a'
+```
+
 <a id="min"></a>
 ### `min([default]) -> rune`
 
 Answer the smallest element; an empty string raises unless a default is given.
+
+The default is a value, never a function: a function raises `invalid_argument_type` at the argument, whatever
+the receiver holds — to compare by a function, use [`min_by`](array.md#min_by) on `array()`.
+
+```go
+"ab".min(c => -c.int())             // Error: invalid_argument_type
+"ab".array().min_by(c => -c.int())  // => 'b'
+```
 
 <a id="nanoseconds"></a>
 ### `nanoseconds([default]) -> int`
@@ -1275,7 +1311,7 @@ the original order. A function raises: the test form is [`separate_if`](#separat
 "banana".separate('a')         // => ["aaa", "bnn"]
 "banana".separate("an")        // => ["anan", "ba"] — a piece matches as a run
 "a-b_c".separate('-', '_')     // => ["-_", "abc"]
-"ab".separate(["a"])           // Error: invalid_argument_type — spread it: s.separate(xs...)
+"ab".separate(["a"])           // Error: invalid_argument_type — hint: to pass several, spread it: s.separate(xs...)
 "".separate(func(c) { return true })   // Error: invalid_argument_type — the test form is separate_if
 ```
 
@@ -1503,7 +1539,7 @@ function is a test, not a symbol: it raises, and [`trim_if`](#trim_if) takes it.
 ```go
 "  hi  ".trim()                     // => "hi"
 "xxhixy".trim('x', 'y')             // => "hi"
-"abhiab".trim("ab")                 // Error: invalid_argument_type: one argument is one symbol — spell trim('a', 'b')
+"abhiab".trim("ab")                 // Error: invalid_argument_type — hint: one argument is one symbol: write the symbol as 'x'
 "".trim(func(c) { return true })    // Error: invalid_argument_type — the test form is trim_if
 ```
 

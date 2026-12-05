@@ -34,6 +34,7 @@ func boolFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // is_true("")           // => false
 // is_true(0)            // => false
 // is_true([])           // => false
+// is_true(len)          // Error: invalid_value — a function has no truth value
 // ```
 //
 //kavun:member is_true pure () -> bool

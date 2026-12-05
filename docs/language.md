@@ -85,6 +85,7 @@ Truthiness:
 | `0` (int)              | no                                                 |
 | `0.0` (float)          | no                                                 |
 | NaN (float)            | truthiness **raises** — an error state has no truth value |
+| a function             | truthiness **raises** — a function has no truth value; test presence with `f != undefined` |
 | `decimal(0)`           | no                                                 |
 | `""` (empty string)    | no — empty sequences and containers are falsy      |
 | `[]`, `{}`, `dict()`   | no                                                 |
@@ -99,7 +100,8 @@ Truthiness has two spellings — the member `x.is_true()` and the free `is_true(
 the one type with no member surface — `r.is_true()` calls a field named `is_true`) — plus the implicit contexts (`if`, `!`, `&&`/`||`).
 
 Equality is coercive across types. `==` tries to convert both sides to a common type, exactly and
-commutatively — never approximately, and never with an error, even for unrelated types:
+commutatively — never approximately, and never with an error for unrelated types (the one operand it refuses is
+a function, below):
 
 ```go
 1 == "1"      // true
@@ -107,6 +109,24 @@ true == 1     // true
 true == 2     // false (bool converts to 0/1)
 [1] == ["1"]  // true
 array() == 5  // false, not an error -- unrelated types simply aren't equal
+```
+
+The one operand `==` refuses is a function: equality asks whether two values hold the same data, and a function is
+not data. `f == g`, `f == 1` and `s.is_empty == true` raise `invalid_binary_operator` (the hint names the call or
+`is_same`); `f == undefined` and `f != undefined` answer, the presence test; a function literal written as an
+operand of `==` / `!=` is a compile error, and so is a placeholder expression there (`xs.keep_if(_.phase ==
+"Running")` — see [Placeholder syntax](#placeholder-syntax-_)). Inside a container a function is a slot: it
+matches any function, uncompared, and nothing else — two records with the same data fields and function fields are
+equal. Identity is `f.is_same(g)`. The rule is the type `function`'s: a host type whose values are callable keeps
+its own equality and truth ([extending_types.md](extending_types.md#a-callable-host-type-keeps-its-own-equality-and-truth)):
+
+```go
+f := func(x) { return x }
+f == f                    // raises invalid_binary_operator
+f.is_same(f)              // true
+f != undefined            // true
+{a: 1, h: f} == {a: 1, h: len}   // true -- function slots match, uncompared
+{a: 1, h: f} == {a: 1, h: 0}     // false
 ```
 
 `uuid` takes no part in the coercion: a uuid equals only a uuid, so `uuid"f81d4fae-7dec-11d0-a765-00a0c91e6bf6" ==
@@ -617,7 +637,7 @@ b'a' + "bc"              // "abc" -- a scalar on the left takes the sequence's t
 `+` on a sequence is concatenation, exactly the `concat` member: text + text or a symbol, and `array + array`
 only — `[1, 2] + [3]` is `[1, 2, 3]`, while `[1, 2] + 3` raises (one element is added with `push`), and so does an
 array on the right of anything that is not an array (`3 + [1, 2]`). `-` (and `-=`) is not defined on `array`,
-`string`, `runes`, `bytes` or `dict` — what it would remove has no one reading — and raises with a message naming
+`string`, `runes`, `bytes` or `dict` — what it would remove has no one reading — and raises, its hint naming
 `remove`; it stays on numbers, `date` and `time`. `in` is the `contains` member: `y in x` tests whether `y` is one
 element of `x` (a key of a dict, a symbol or a piece of a text), whatever `y`'s type. `*` is `repeat`'s operator form on the four
 buildable sequences (`array`/`string`/`runes`/`bytes`) — `x * n` is `x.repeat(n)`, the right operand being a
@@ -1098,6 +1118,8 @@ boundary below exists for that reason, not because it was hard to implement.
 | `_._` | `w => w._` | receiver is the param; **the field name `_` itself is never a placeholder target** — see below |
 | `_._(_, _)` | `(a, b, c) => a._(b, c)` | de-sugars fine (3 placeholders: receiver + 2 args) — the method **name** is untouched; this fails at *call* time unless the receiver actually has a callable field/method literally named `_` |
 | `(_) + 1` | *(untouched)* | a parenthesized `_` is not detected — the placeholder must be bare |
+| `_ == 1` | `w => w == 1` | the comparison itself is the qualifying node: a test lambda |
+| `_.phase == "Running"` | *(compile error)* | `_` binds to `_.phase`, so the lambda would be an operand of `==` — a function has no equality: `a placeholder expression cannot be an operand of ==`, hint `write the whole test as a function: x => x.name == value`; write `x => x.phase == "Running"` |
 | `[1, _, 3]` | *(untouched, compile error)* | `_` inside an array/record **composite literal** is not a placeholder position at all — `Array`/`Record` aren't in the rewrite's node list, so this is a plain unresolved-reference error, same as `_` anywhere else outside a qualifying node |
 | `func(x){ return x }(_)` | `w => (func(x){return x})(w)` | well-defined but degenerate — wrapping a lambda you just wrote adds a layer without changing behavior |
 
@@ -1584,11 +1606,13 @@ contract. The complete list, with each function's signature, contract and exampl
 ## Errors and diagnostics
 
 Error messages include a source position and, for a runtime error, the function that holds it (the script's own
-body is named by its file stem):
+body is named by its file stem); the CLI prints the error's [hint](#hints), when it has one, on the line after
+it:
 
 ```sh
 Runtime Error: invalid_binary_operator: int + string
-    at myfile.kvn:12:5 in myfile
+	hint: convert one side: int(s) for a number, string(x) for text
+	at myfile.kvn:2:12 in myfile
 ```
 
 A runtime error points at the step that failed: the operator of a unary or binary expression (`+`, `-`, `in`, …,
@@ -1613,6 +1637,24 @@ frame is shown, at the call that entered the next one — a deferred call's at i
 - `invalid_selector` - a name the value does not answer (`[1].zz`, `math.zz`)
 - `not_sliceable` - a slice of a value that has no positions, or a zero step
 - `not_assignable: type T does not support assignment via indexing or field access`
+
+### Hints
+
+The message of an error says what happened: who refused, what was expected, what was given. Many errors also carry
+a **hint** that says what to write instead — the member a name from another language stands for, the name a typo
+was meant to be, the call a forgotten `()` leaves out, the `?` that makes a read soft:
+
+```sh
+Runtime Error: invalid_argument_type: (max) argument default expects type a default value (not a function), got <compiled-function:anonymous@myfile.kvn:2:15/1>
+	hint: a function goes to max_by
+	at myfile.kvn:2:11 in myfile
+```
+
+A hint is advice for the author, given only where following it works. It is not part of the message, and a script
+cannot read it: `recover()` answers the error with its kind and message, and an error raised again keeps its hint
+for the host. The host reads it with `RuntimeError.Hint()` (compile and parse errors carry a `Hint` field), and the
+CLI prints it unless run with `-no-hints` — [embedding.md § Hints](embedding.md#hints). How hints are written:
+[conventions.md § Writing hints](conventions.md#writing-hints).
 
 The `error(payload)` built-in creates an error value that can be returned from functions and inspected. The payload
 can be any value — typically a string message, or a structured dict/record for programmatic recovery:

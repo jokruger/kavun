@@ -29,8 +29,8 @@ const (
 	IterKey                    = 20 // Replace the iterator on top with its current key; no operands
 	IterValue                  = 21 // Replace the iterator on top with its current value; no operands
 	IterElem                   = 22 // Replace the iterator on top with its current element — the single-variable for-in binding; no operands
-	AccessIndex                = 23 // Index read x[k] (stack: recv, key); Op1 = read flags (bytecode.ReadSoft, ReadKeep)
-	AccessProperty             = 24 // Property read x.name; Op1 = read flags (bytecode.ReadSoft, ReadKeep), Op2 = member ID, Op3 = static name index
+	AccessIndex                = 23 // Index read x[k] (stack: recv, key); Op1 = read flags (bytecode.ReadSoft, ReadKeep, ReadCompound)
+	AccessProperty             = 24 // Property read x.name; Op1 = read flags (bytecode.ReadSoft, ReadKeep, ReadCompound), Op2 = member ID, Op3 = static name index
 	AssignIndex                = 25 // Index write x[k] = value (stack: value, recv, key; recv, key, value with Op1 = bytecode.WriteValueOnTop); a list key is the multi-write x[ks] = value unless Op1 has bytecode.WriteValueOnTop or WriteOneKey
 	AssignProperty             = 26 // Property write x.name = value (stack: value, recv; recv, value with Op1 = bytecode.WriteValueOnTop); Op2 = member ID, Op3 = static name index
 	BinaryOp                   = 27 // Binary operator; Op1 = token

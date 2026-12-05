@@ -682,7 +682,7 @@ func arrayRemoveSuffix(_ VM, v Value, _ member.ID, args []Value) (Value, error) 
 // Report whether the array starts with the run, or with any of a set of runs.
 //
 // A sequence verb: every argument is an `array`, a run of elements; one element is the run `[x]`, and any other
-// value raises. No predicate ("the first element satisfies `f`" is `index_if(f) == 0`) and no no-argument form.
+// value raises. No predicate ("the first element satisfies `f`" is `f(xs.first())`) and no no-argument form.
 //
 // ```go
 // [1, 2, 3].has_prefix([1, 2])       // => true
@@ -1040,11 +1040,13 @@ func arrayMaxBy(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 // Keep the first element for each distinct `fn` result, in original order.
 //
 // `fn` gets the element, or `(index, element)` when it does not accept one argument ([callbacks](#callbacks)), once
-// per element; its results are compared with `==`, as [`unique`](#unique) compares elements.
+// per element; its results are compared as [`unique`](#unique) compares elements — a result that is a function
+// raises `invalid_value`.
 //
 // ```go
 // ["apple", "avocado", "banana", "blueberry", "cherry"].unique_by(s => s[0])   // => ["apple", "banana", "cherry"]
 // [1, -1, 2, -2, 1.0].unique_by(x => x.abs())                                 // => [1, 2]
+// ["a", "b"].unique_by(s => s.upper)                                          // Error: invalid_value
 // ```
 //
 //kavun:member unique_by pure (fn) -> array
@@ -1059,11 +1061,13 @@ func arrayUniqueByMember(vm VM, v Value, id member.ID, args []Value) (Value, err
 // Collapse each run of neighbors with equal `fn` results to its first element.
 //
 // `fn` gets the element, or `(index, element)` when it does not accept one argument ([callbacks](#callbacks)), once
-// per element; its results are compared with `==`, as [`dedup`](#dedup) compares elements.
+// per element; its results are compared as [`dedup`](#dedup) compares elements — a result that is a function
+// raises `invalid_value`.
 //
 // ```go
 // [1, 3, 2, 4, 5].dedup_by(x => x % 2)     // => [1, 2, 5] — runs of odd, even, odd
 // ["a", "A", "b", "a"].dedup_by(s => s.lower())   // => ["a", "b", "a"]
+// ["a", "b"].dedup_by(s => s.lower)               // Error: invalid_value
 // ```
 //
 //kavun:member dedup_by pure (fn) -> array
@@ -1168,16 +1172,49 @@ func arrayReverse(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Collapse each run of equal neighbors to one element; see [`sort`](#sort).
 //
+// Elements compare as `==` compares them, containers by their data. A function element cannot be compared — a
+// function has no equality —, so any function element raises `invalid_value`, wherever it sits and however many
+// there are. A function nested inside an element is a slot of that element's equality, as in `==`: it matches any
+// function.
+//
+// ```go
+// f := func() { return 1 }
+// [1, 1, 2, 1].dedup()         // => [1, 2, 1]
+// [[1, f], [1, f]].dedup()     // => [[1, <compiled-function:f/0>]]
+// [1, 1, f, 1].dedup()         // Error: invalid_value
+// [f].dedup()                  // Error: invalid_value
+// ```
+//
 //kavun:member dedup pure () -> array
-func arrayDedup(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	return NewArrayValue(arrayDeduped((*Array)(v.Ptr).Elements), false), nil
+func arrayDedup(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	out, err := arrayDeduped(id.String(), (*Array)(v.Ptr).Elements)
+	if err != nil {
+		return Undefined, err
+	}
+	return NewArrayValue(out, false), nil
 }
 
 // Drop repeats, keeping each element at its first occurrence; see [`sort`](#sort).
 //
+// Elements compare as [`dedup`](#dedup) compares them: a function element cannot be compared, so any function
+// element raises `invalid_value`, wherever it sits. A function nested inside an element is a slot of that element's
+// equality, as in `==`.
+//
+// ```go
+// f := func() { return 1 }
+// [1, 2, 1].unique()           // => [1, 2]
+// [[1, f], [1, f]].unique()    // => [[1, <compiled-function:f/0>]]
+// [f, 1, 1].unique()           // Error: invalid_value
+// [f].unique()                 // Error: invalid_value
+// ```
+//
 //kavun:member unique pure () -> array
-func arrayUnique(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	return NewArrayValue(arrayUniqueElements((*Array)(v.Ptr).Elements), false), nil
+func arrayUnique(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	out, err := arrayUniqueElements(id.String(), (*Array)(v.Ptr).Elements)
+	if err != nil {
+		return Undefined, err
+	}
+	return NewArrayValue(out, false), nil
 }
 
 // Unwrap nested `array` elements, one level by default.
@@ -1242,12 +1279,23 @@ func arrayShuffle(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Answer the first element; an empty array raises unless a default is given.
 //
+// The default is a value, never a function: a function raises `invalid_argument_type` at the argument, whatever
+// the receiver holds — [`first_if`](#first_if) is the test form.
+//
+// ```go
+// [3, 1].first(x => x > 1)     // Error: invalid_argument_type
+// [3, 1].first_if(x => x > 1)  // => 3
+// ```
+//
 //kavun:member first pure ([default]) -> value
 func arrayFirst(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*Array)(v.Ptr)
 	if len(args) > 1 {
 		return Undefined, ErrArgCount
+	}
+	if err := checkEndDefault(v, "first", args); err != nil {
+		return Undefined, err
 	}
 	if len(o.Elements) == 0 {
 		return emptySeqResult(name, args)
@@ -1257,12 +1305,23 @@ func arrayFirst(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Answer the last element; an empty array raises unless a default is given.
 //
+// The default is a value, never a function: a function raises `invalid_argument_type` at the argument, whatever
+// the receiver holds — [`last_if`](#last_if) is the test form.
+//
+// ```go
+// [3, 1].last(x => x > 1)     // Error: invalid_argument_type
+// [3, 1].last_if(x => x > 1)  // => 3
+// ```
+//
 //kavun:member last pure ([default]) -> value
 func arrayLast(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*Array)(v.Ptr)
 	if len(args) > 1 {
 		return Undefined, ErrArgCount
+	}
+	if err := checkEndDefault(v, "last", args); err != nil {
+		return Undefined, err
 	}
 	if len(o.Elements) == 0 {
 		return emptySeqResult(name, args)
@@ -1301,10 +1360,21 @@ func arrayLastIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Answer the smallest element; an empty array raises unless a default is given.
 //
+// The default is a value, never a function: a function raises `invalid_argument_type` at the argument, whatever
+// the receiver holds — [`min_by`](#min_by) compares by a function.
+//
+// ```go
+// [3, 1].min(x => -x)     // Error: invalid_argument_type
+// [3, 1].min_by(x => -x)  // => 3
+// ```
+//
 //kavun:member min pure ([default]) -> value
 func arrayMin(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if len(args) > 1 {
 		return Undefined, ErrArgCount
+	}
+	if err := checkEndDefault(v, "min", args); err != nil {
+		return Undefined, err
 	}
 
 	o := (*Array)(v.Ptr)
@@ -1332,10 +1402,21 @@ func arrayMin(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 
 // Answer the largest element; an empty array raises unless a default is given.
 //
+// The default is a value, never a function: a function raises `invalid_argument_type` at the argument, whatever
+// the receiver holds — [`max_by`](#max_by) compares by a function.
+//
+// ```go
+// [3, 1].max(x => -x)     // Error: invalid_argument_type
+// [3, 1].max_by(x => -x)  // => 1
+// ```
+//
 //kavun:member max pure ([default]) -> value
 func arrayMax(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if len(args) > 1 {
 		return Undefined, ErrArgCount
+	}
+	if err := checkEndDefault(v, "max", args); err != nil {
+		return Undefined, err
 	}
 
 	o := (*Array)(v.Ptr)
@@ -1363,10 +1444,21 @@ func arrayMax(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 
 // Answer the sum of the elements; an empty array raises unless a default is given.
 //
+// The default is a value, never a function: a function raises `invalid_argument_type` at the argument, whatever
+// the receiver holds — map the elements first, `xs.map(fn).sum()`.
+//
+// ```go
+// [{n: 1}, {n: 2}].sum(o => o.n)        // Error: invalid_argument_type
+// [{n: 1}, {n: 2}].map(o => o.n).sum()  // => 3
+// ```
+//
 //kavun:member sum pure ([default]) -> value
 func arraySum(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if len(args) > 1 {
 		return Undefined, ErrArgCount
+	}
+	if err := checkEndDefault(v, "sum", args); err != nil {
+		return Undefined, err
 	}
 
 	o := (*Array)(v.Ptr)
@@ -1388,10 +1480,21 @@ func arraySum(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 
 // Answer the mean of the elements; an empty array raises unless a default is given.
 //
+// The default is a value, never a function: a function raises `invalid_argument_type` at the argument, whatever
+// the receiver holds — map the elements first, `xs.map(fn).avg()`.
+//
+// ```go
+// [{n: 1}, {n: 3}].avg(o => o.n)        // Error: invalid_argument_type
+// [{n: 1}, {n: 3}].map(o => o.n).avg()  // => 2
+// ```
+//
 //kavun:member avg pure ([default]) -> value
 func arrayAvg(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if len(args) > 1 {
 		return Undefined, ErrArgCount
+	}
+	if err := checkEndDefault(v, "avg", args); err != nil {
+		return Undefined, err
 	}
 
 	o := (*Array)(v.Ptr)
@@ -1482,7 +1585,7 @@ func arraySliceView(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	elems := (*Array)(v.Ptr).Elements
 	si, ei, err := ResolveSliceBounds(name, s, e, 0, len(elems))
 	if err != nil {
-		return Undefined, err
+		return Undefined, withoutHint(err) // the slice syntax is not this spelling
 	}
 	res := NewArrayValue(elems[si:ei], v.Immutable)
 	(*Array)(res.Ptr).IsView = true
@@ -1816,7 +1919,7 @@ func arrayConcatInPlace(_ VM, v Value, id member.ID, args []Value) (Value, error
 func arrayConcatFirstInPlace(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	items, err := arrayConcatItems(name, "push_first", args)
 	if err != nil {
@@ -1832,7 +1935,7 @@ func arrayConcatFirstInPlace(_ VM, v Value, id member.ID, args []Value) (Value, 
 //kavun:member push_in_place impure (...items) -> array
 func arrayPushInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError("push_in_place", v.TypeName())
+		return Undefined, notMutableError("push_in_place", v)
 	}
 	o := (*Array)(v.Ptr)
 	o.Set(append(o.Elements, args...))
@@ -1844,7 +1947,7 @@ func arrayPushInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 //kavun:member push_first_in_place impure (...items) -> array
 func arrayPushFirstInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError("push_first_in_place", v.TypeName())
+		return Undefined, notMutableError("push_first_in_place", v)
 	}
 	o := (*Array)(v.Ptr)
 	o.Set(slices.Insert(o.Elements, 0, args...))
@@ -1857,7 +1960,7 @@ func arrayPushFirstInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, err
 func arrayInsertInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "insert_in_place"
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	o := (*Array)(v.Ptr)
 	at, err := readEditPos(name, args, len(o.Elements))
@@ -1874,7 +1977,7 @@ func arrayInsertInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 func arraySpliceInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "splice_in_place"
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	o := (*Array)(v.Ptr)
 	start, end, err := readSpliceRange(name, args, len(o.Elements))
@@ -1896,7 +1999,7 @@ func arraySpliceInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 func arrayRemoveInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "remove_in_place"
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	out, err := arrayFiltered(name, "remove_if_in_place", v, args, false)
 	if err != nil {
@@ -1912,7 +2015,7 @@ func arrayRemoveInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 func arrayKeepInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "keep_in_place"
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	out, err := arrayFiltered(name, "keep_if_in_place", v, args, true)
 	if err != nil {
@@ -1928,7 +2031,7 @@ func arrayKeepInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 func arrayRemoveIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	out, err := arrayFilteredIf(vm, name, v, args, false)
 	if err != nil {
@@ -1944,7 +2047,7 @@ func arrayRemoveIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, er
 func arrayKeepIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	out, err := arrayFilteredIf(vm, name, v, args, true)
 	if err != nil {
@@ -1991,13 +2094,14 @@ func arraySortWithInPlace(vm VM, v Value, id member.ID, args []Value) (Value, er
 	return arraySortedWith(vm, id.String(), v, args, true)
 }
 
-// In-place twin of `unique_by`; all-or-nothing: a function that raises leaves the receiver untouched.
+// In-place twin of `unique_by`; all-or-nothing: a function that raises, or a key that is a function, leaves the
+// receiver untouched.
 //
 //kavun:member unique_by_in_place impure (fn) -> array
 func arrayUniqueByInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	out, err := arrayUniqueBy(vm, name, v, args)
 	if err != nil {
@@ -2007,13 +2111,14 @@ func arrayUniqueByInPlace(vm VM, v Value, id member.ID, args []Value) (Value, er
 	return v, nil
 }
 
-// In-place twin of `dedup_by`; all-or-nothing: a function that raises leaves the receiver untouched.
+// In-place twin of `dedup_by`; all-or-nothing: a function that raises, or a key that is a function, leaves the
+// receiver untouched.
 //
 //kavun:member dedup_by_in_place impure (fn) -> array
 func arrayDedupByInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	out, err := arrayDedupBy(vm, name, v, args)
 	if err != nil {
@@ -2029,36 +2134,44 @@ func arrayDedupByInPlace(vm VM, v Value, id member.ID, args []Value) (Value, err
 func arrayReverseInPlace(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	o := (*Array)(v.Ptr)
 	slices.Reverse(o.Elements)
 	return v, nil
 }
 
-// In-place twin of `dedup`.
+// In-place twin of `dedup`; a function element raises before anything changes.
 //
 //kavun:member dedup_in_place impure () -> array
 func arrayDedupInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "dedup_in_place"
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	o := (*Array)(v.Ptr)
-	o.Set(arrayDeduped(o.Elements))
+	out, err := arrayDeduped(name, o.Elements)
+	if err != nil {
+		return Undefined, err
+	}
+	o.Set(out)
 	return v, nil
 }
 
-// In-place twin of `unique`.
+// In-place twin of `unique`; a function element raises before anything changes.
 //
 //kavun:member unique_in_place impure () -> array
 func arrayUniqueInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "unique_in_place"
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	o := (*Array)(v.Ptr)
-	o.Set(arrayUniqueElements(o.Elements))
+	out, err := arrayUniqueElements(name, o.Elements)
+	if err != nil {
+		return Undefined, err
+	}
+	o.Set(out)
 	return v, nil
 }
 
@@ -2068,7 +2181,7 @@ func arrayUniqueInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 func arrayTrimInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "trim_in_place"
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	out, err := arrayTrimmed(name, "trim_if_in_place", v, args, true, true)
 	if err != nil {
@@ -2084,7 +2197,7 @@ func arrayTrimInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 func arrayTrimStartInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "trim_start_in_place"
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	out, err := arrayTrimmed(name, "trim_start_if_in_place", v, args, true, false)
 	if err != nil {
@@ -2100,7 +2213,7 @@ func arrayTrimStartInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, err
 func arrayTrimEndInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "trim_end_in_place"
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	out, err := arrayTrimmed(name, "trim_end_if_in_place", v, args, false, true)
 	if err != nil {
@@ -2125,7 +2238,7 @@ func arrayTrimEndInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error
 func arrayTrimIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	elems, lo, hi, err := arrayPassingEnds(vm, name, v, args, true, true)
 	if err != nil {
@@ -2141,7 +2254,7 @@ func arrayTrimIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, erro
 func arrayTrimStartIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	elems, lo, _, err := arrayPassingEnds(vm, name, v, args, true, false)
 	if err != nil {
@@ -2157,7 +2270,7 @@ func arrayTrimStartIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value,
 func arrayTrimEndIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	elems, _, hi, err := arrayPassingEnds(vm, name, v, args, false, true)
 	if err != nil {
@@ -2173,7 +2286,7 @@ func arrayTrimEndIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, e
 func arrayRemovePrefixInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "remove_prefix_in_place"
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	out, err := arrayWithoutAnchored(name, v, args, false)
 	if err != nil {
@@ -2189,7 +2302,7 @@ func arrayRemovePrefixInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, 
 func arrayRemoveSuffixInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "remove_suffix_in_place"
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	out, err := arrayWithoutAnchored(name, v, args, true)
 	if err != nil {
@@ -2205,7 +2318,7 @@ func arrayRemoveSuffixInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, 
 func arrayReplaceInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "replace_in_place"
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	out, err := arrayReplaced(name, "replace_if_in_place", v, args)
 	if err != nil {
@@ -2221,7 +2334,7 @@ func arrayReplaceInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error
 func arrayReplaceIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	out, err := arrayReplacedIf(vm, name, v, args)
 	if err != nil {
@@ -2237,7 +2350,7 @@ func arrayReplaceIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, e
 func arrayPadStartInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "pad_start_in_place"
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	out, err := arrayPadded(name, v, args, true)
 	if err != nil {
@@ -2253,7 +2366,7 @@ func arrayPadStartInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, erro
 func arrayPadEndInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "pad_end_in_place"
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	out, err := arrayPadded(name, v, args, false)
 	if err != nil {
@@ -2269,7 +2382,7 @@ func arrayPadEndInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 func arrayShuffleInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	if err := shuffleWith(vm, id, args[0], (*Array)(v.Ptr).Elements); err != nil {
 		return Undefined, err

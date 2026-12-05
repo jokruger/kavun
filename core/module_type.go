@@ -211,7 +211,7 @@ func moduleTypeCallNamedMethod(vm VM, v Value, name string, args []Value) (Value
 	if id := member.Lookup(name); id != member.Unknown && int(id) < len(d.Methods) && d.Methods[id].Fn != nil {
 		return d.Methods[id].Call(vm, v, id, args)
 	}
-	return Undefined, newModuleNoMemberError(errs.KindInvalidMethod, moduleName(v), name)
+	return Undefined, newModuleNoMemberError(errs.KindInvalidMethod, v.Type, moduleName(v), name)
 }
 
 // m["name"] reads the member name, as m.name does; a name the module does not have is the miss. Only a string is
@@ -249,9 +249,12 @@ func moduleTypeAssignIndexMany(v Value, keys []Value, vals []Value) error {
 	return errs.NewRecoverableError(errs.KindNotAssignable, fmt.Sprintf("module '%s' is read-only", moduleName(v)))
 }
 
-// newModuleNoMemberError is a module's miss, as a selector (kind invalid_selector) or a call (invalid_method).
-func newModuleNoMemberError(kind string, module string, name string) *errs.Error {
-	return errs.NewRecoverableError(kind, fmt.Sprintf("module '%s' has no member '%s'", module, name))
+// newModuleNoMemberError is a module's miss, as a selector (kind invalid_selector) or a call (invalid_method), of
+// module t named module; its hint is moduleMemberHint's.
+func newModuleNoMemberError(kind string, t uint8, module string, name string) *errs.Error {
+	e := errs.NewRecoverableError(kind, fmt.Sprintf("module '%s' has no member '%s'", module, name))
+	e.Hint = moduleMemberHint(t, module, name)
+	return e
 }
 
 func newModuleReadOnlyError(module string, name string) *errs.Error {

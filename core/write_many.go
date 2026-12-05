@@ -205,7 +205,7 @@ func positionalParts(v Value, n int64) ([]Value, error) {
 			if missed > 0 {
 				for k := range m {
 					if !found[k] {
-						return nil, MissError(v, keys[k], false)
+						return nil, withoutHint(MissError(v, keys[k], false))
 					}
 				}
 			}

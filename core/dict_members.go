@@ -2,7 +2,6 @@ package core
 
 import (
 	"github.com/jokruger/kavun/core/member"
-	"github.com/jokruger/kavun/errs"
 )
 
 // dict's members: one function per member, each declared by the //kavun:member directive in its doc comment. The table,
@@ -233,7 +232,7 @@ func dictRange(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // d.contains(1)                                // => false — the key "1" is absent (never matches values)
 // d.contains("x", "a")                         // => true — any of the set
 // d.contains(["x", "a"]...)                    // => true — the caller spreads
-// d.contains(["x", "a"])                       // Error: invalid_argument_type — spread it: d.contains(xs...)
+// d.contains(["x", "a"])                       // Error: invalid_argument_type — hint: to pass several, spread it: d.contains(xs...)
 // d.contains()                                 // Error: wrong_num_arguments
 // d.contains(dict({a: 1}))                     // Error: not_implemented — the submap reading is reserved
 // dict().contains(func(k) { return true })     // Error: invalid_argument_type — the test form is contains_if
@@ -343,7 +342,7 @@ func dictCount(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 //
 //kavun:member count_if pure (pred) -> int
 func dictCountIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
-	cb, err := readElemCallback(vm, id.String(), args)
+	cb, err := readEntryCallback(vm, id.String(), args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -378,7 +377,7 @@ func dictKeep(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 func dictKeepInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "keep_in_place"
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	out, err := dictFiltered(name, "keep_if_in_place", v, args, true)
 	if err != nil {
@@ -422,7 +421,7 @@ func dictRemove(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 func dictRemoveInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "remove_in_place"
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	out, err := dictFiltered(name, "remove_if_in_place", v, args, false)
 	if err != nil {
@@ -453,7 +452,7 @@ func dictKeepIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 func dictKeepIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	out, err := dictFilteredIf(vm, name, v, args, true)
 	if err != nil {
@@ -488,7 +487,7 @@ func dictRemoveIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 func dictRemoveIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	if v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	out, err := dictFilteredIf(vm, name, v, args, false)
 	if err != nil {
@@ -560,7 +559,7 @@ func dictNone(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 //kavun:member map pure (fn) -> dict
 func dictMap(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*Dict)(v.Ptr)
-	cb, err := readElemCallback(vm, id.String(), args)
+	cb, err := readEntryCallback(vm, id.String(), args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -588,7 +587,7 @@ func dictMap(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 //kavun:member reduce pure (init, fn) -> value
 func dictReduce(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	o := (*Dict)(v.Ptr)
-	acc, cb, err := readReduceArgs(vm, args)
+	acc, cb, err := readEntryReduceArgs(vm, args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -718,7 +717,7 @@ func dictValues(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 //
 //kavun:member for_each pure (fn) -> dict
 func dictForEach(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
-	cb, err := readElemCallback(vm, "for_each", args)
+	cb, err := readEntryCallback(vm, "for_each", args)
 	if err != nil {
 		return Undefined, err
 	}

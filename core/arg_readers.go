@@ -204,7 +204,7 @@ func DateArg(name, pos string, a Value) (civil.Date, error) {
 		return d, nil
 	case value.Time:
 		e := errs.NewInvalidArgumentTypeError(name, pos, dateArgExpected, a.TypeName())
-		e.Message += "; convert a time with t.date() or t.date_in(zone)"
+		e.Hint = func() string { return "convert a time with t.date() or t.date_in(zone)" }
 		return civil.Date{}, e
 	}
 	return civil.Date{}, errs.NewInvalidArgumentTypeError(name, pos, dateArgExpected, a.TypeName())

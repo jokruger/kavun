@@ -182,6 +182,7 @@ var builtinNames = [...]string{
 	members.Round:                    "round",
 	members.Ln:                       "ln",
 	members.Name:                     "name",
+	members.IsSame:                   "is_same",
 	members.Kind:                     "kind",
 	members.Value:                    "value",
 	members.IsUser:                   "is_user",

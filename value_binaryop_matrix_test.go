@@ -22,12 +22,14 @@ import (
 	"github.com/jokruger/dec128"
 	"github.com/jokruger/fin128/civil"
 	"github.com/jokruger/fin128/daycount"
+	"github.com/jokruger/kavun"
 	"github.com/jokruger/kavun/core"
 	"github.com/jokruger/kavun/core/token"
 	"github.com/jokruger/kavun/core/token/tokens"
 	"github.com/jokruger/kavun/errs"
 	"github.com/jokruger/kavun/internal/require"
 	"github.com/jokruger/kavun/stdlib/fin"
+	"github.com/jokruger/kavun/vm"
 )
 
 func matrixOK(t *testing.T, name string, lhs core.Value, op token.Token, rhs core.Value, want core.Value) {
@@ -87,16 +89,16 @@ func matrixOrder(t *testing.T, loName string, lo core.Value, hiName string, hi c
 	}
 }
 
-// matrixUndefinedErr asserts a binary cell with an undefined operand: invalid_binary_operator in the
-// `<left> <op> <right>` form, with undefined's guidance (an operator that needs the value raises).
+// matrixUndefinedErr asserts a binary cell with an undefined operand: invalid_binary_operator, the message the bare
+// `<left> <op> <right>`, the hint undefined's guidance (an operator that needs the value raises).
 func matrixUndefinedErr(t *testing.T, lhs core.Value, op token.Token, rhs core.Value) {
 	t.Helper()
 	t.Run(lhs.TypeName()+" "+op.String()+" "+rhs.TypeName()+" -> vm error (undefined has no value)", func(t *testing.T) {
 		_, err := lhs.BinaryOp(op, rhs)
 		require.Error(t, err)
 		require.Equal(t, errs.KindInvalidBinaryOperator, kindOfErr(err))
-		require.True(t, strings.HasSuffix(err.Error(), lhs.TypeName()+" "+op.String()+" "+rhs.TypeName()+
-			": undefined has no value — test for it with == / !=, or supply a default"), err.Error())
+		require.True(t, strings.HasSuffix(err.Error(), ": "+lhs.TypeName()+" "+op.String()+" "+rhs.TypeName()), err.Error())
+		require.Equal(t, "undefined has no value: test for it with == / !=, or supply a default", hintOfErr(err))
 	})
 }
 
@@ -125,7 +127,8 @@ func matrixUnaryErr(t *testing.T, name string, op token.Token, rhs core.Value) {
 // representative sample of types (int, string, bool, array).
 //
 // ==/!= rows are tested via Value.Equal() directly, not BinaryOp() — opcodes.Equal/opcodes.NotEqual never
-// dispatch to BinaryOp for any type, undefined/error included (confirmed by reading vm/vm.go).
+// dispatch to BinaryOp for any type, undefined/error included (confirmed by reading vm/vm.go); they run
+// core.EqualOperator, which is Value.Equal for every operand but a function (TestMatrix_Function).
 func TestMatrix_Universal(t *testing.T) {
 	i := core.IntValue(1)
 	s := core.NewStringValue("x")
@@ -240,7 +243,8 @@ func TestMatrix_Unary(t *testing.T) {
 		t.Run(op.String()+" undefined -> vm error (undefined has no value)", func(t *testing.T) {
 			_, err := core.Undefined.UnaryOp(op)
 			require.Equal(t, errs.KindInvalidUnaryOperator, kindOfErr(err))
-			require.Equal(t, op.String()+" undefined: undefined has no value — test for it with == / !=, or supply a default", err.(*errs.Error).Message)
+			require.Equal(t, op.String()+" undefined", err.(*errs.Error).Message)
+			require.Equal(t, "undefined has no value: test for it with == / !=, or supply a default", hintOfErr(err))
 		})
 	}
 }
@@ -454,8 +458,8 @@ func TestMatrix_SequenceRemoval(t *testing.T) {
 				_, err := recv.BinaryOp(tokens.Sub, operand)
 				require.Error(t, err)
 				require.Equal(t, errs.KindInvalidBinaryOperator, kindOfErr(err))
-				require.True(t, strings.HasSuffix(err.Error(), ": - is not defined on a collection — use remove"), err.Error())
-				require.True(t, strings.Contains(err.Error(), recv.TypeName()+" - "+operand.TypeName()), err.Error())
+				require.True(t, strings.HasSuffix(err.Error(), ": "+recv.TypeName()+" - "+operand.TypeName()), err.Error())
+				require.Equal(t, "- is not defined on a collection: use remove", hintOfErr(err))
 			})
 		}
 		matrixUndefinedErr(t, recv, tokens.Sub, core.Undefined)
@@ -493,7 +497,8 @@ func TestMatrix_Collections(t *testing.T) {
 			_, err := arr(1).BinaryOp(tokens.Add, operand)
 			require.Error(t, err)
 			require.Equal(t, errs.KindInvalidBinaryOperator, kindOfErr(err))
-			require.True(t, strings.HasSuffix(err.Error(), ": + joins two arrays — to add one element, use push"), err.Error())
+			require.True(t, strings.HasSuffix(err.Error(), ": array + "+operand.TypeName()), err.Error())
+			require.Equal(t, "+ joins two arrays; to add one element, use push", hintOfErr(err))
 		})
 		// no reflected direction: a left operand that is not an array has no + with one
 		matrixErr(t, operand.TypeName()+" + array -> vm error (no reflected +)", operand, tokens.Add, arr(1))
@@ -760,6 +765,91 @@ func TestMatrix_DeliberateNonDefinitions(t *testing.T) {
 	matrixUnaryErr(t, "unary - bool -> vm error", tokens.Sub, core.True)
 }
 
+// ## Functions — no equality, no truth value
+//
+// `==` / `!=` are core.EqualOperator (what opcodes.Equal / NotEqual run): a function operand raises
+// invalid_binary_operator against EVERY operand — every type of the matrix, a module, every function kind, the same
+// function — on either side, except undefined, where it answers (the presence test). Inside a container a function
+// is a slot (Value.Equal): it matches any function and nothing else. Every boolean context reads IsTrue, which
+// raises invalid_value for a function.
+func TestMatrix_Function(t *testing.T) {
+	c, err := kavun.NewScript([]byte("f = func(x) { return x }\nbm = \"ab\".upper"), "f", "bm").Compile()
+	require.NoError(t, err)
+	require.NoError(t, c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+	closure := core.NewBuiltinClosureValue("clamp", core.SignatureOf(1, false), func(core.VM, []core.Value) (core.Value, error) { return core.True, nil })
+	fns := []struct {
+		name, hint string
+		v          core.Value
+	}{
+		{"compiled-function", core.FunctionEqualityHint, c.MustGet("f")},
+		{"builtin-function", core.FunctionEqualityHint, vm.BuiltinFunctions["len"]},
+		{"builtin-closure", core.FunctionEqualityHint, closure},
+		{"bound-member", "upper is a function: call it, x.upper()", c.MustGet("bm")},
+	}
+	mathModule, ok := core.LookupModule("math")
+	require.True(t, ok)
+	operands := append(matrixOperands(), core.UUIDValue(uuid.MustParse("017f22e2-79b0-7cc3-98c4-dc0c0c07398f")), mathModule.New())
+	for _, f := range fns {
+		operands = append(operands, f.v)
+	}
+	for _, f := range fns {
+		for _, op := range []token.Token{tokens.Equal, tokens.NotEqual} {
+			for _, o := range operands {
+				t.Run(f.name+" "+op.String()+" "+o.TypeName()+" -> vm error", func(t *testing.T) {
+					_, err := core.EqualOperator(f.v, o, op)
+					require.Equal(t, errs.KindInvalidBinaryOperator, kindOfErr(err))
+					require.Equal(t, f.v.TypeName()+" "+op.String()+" "+o.TypeName(), err.(*errs.Error).Message)
+					require.Equal(t, f.hint, hintOfErr(err)) // the left function's, when both are
+				})
+				if core.IsFunctionValue(o) {
+					continue
+				}
+				t.Run(o.TypeName()+" "+op.String()+" "+f.name+" -> vm error", func(t *testing.T) {
+					_, err := core.EqualOperator(o, f.v, op)
+					require.Equal(t, errs.KindInvalidBinaryOperator, kindOfErr(err))
+					require.Equal(t, o.TypeName()+" "+op.String()+" "+f.v.TypeName(), err.(*errs.Error).Message)
+					require.Equal(t, f.hint, hintOfErr(err))
+				})
+			}
+			// the presence test answers, on either side
+			t.Run(f.name+" "+op.String()+" undefined -> answers", func(t *testing.T) {
+				eq, err := core.EqualOperator(f.v, core.Undefined, op)
+				require.NoError(t, err)
+				require.False(t, eq)
+				eq, err = core.EqualOperator(core.Undefined, f.v, op)
+				require.NoError(t, err)
+				require.False(t, eq)
+			})
+		}
+		// the slot rule: Value.Equal matches a function with every function, uncompared, and nothing else
+		for _, g := range fns {
+			t.Run("slot: "+f.name+" ≡ "+g.name, func(t *testing.T) {
+				require.True(t, f.v.Equal(g.v))
+			})
+		}
+		for _, o := range append(matrixOperands()[:len(matrixOperands())-1], core.Undefined, mathModule.New()) {
+			t.Run("slot: "+f.name+" ≢ "+o.TypeName(), func(t *testing.T) {
+				require.False(t, f.v.Equal(o))
+				require.False(t, o.Equal(f.v))
+			})
+		}
+		// no truth value: IsTrue is every boolean context (the conditional jumps, !, && / ||, is_true, a test)
+		t.Run("is_true("+f.name+") -> vm error", func(t *testing.T) {
+			_, err := f.v.IsTrue()
+			require.Equal(t, errs.KindInvalidValue, kindOfErr(err))
+			require.Equal(t, "a function is neither true nor false in a boolean context", err.(*errs.Error).Message)
+			want := "call it, or test presence with cb != undefined"
+			if f.name == "bound-member" {
+				want = f.hint
+			}
+			require.Equal(t, want, hintOfErr(err))
+		})
+	}
+	// identity is not equality: SameFunction is the Go side of f.is_same(g)
+	require.True(t, core.SameFunction(fns[0].v, c.MustGet("f")))
+	require.False(t, core.SameFunction(fns[0].v, fns[2].v))
+}
+
 // ## Member ≡ operator parity — the correspondence that closes the operator hand-offs: `+` is concat narrowed
 // to one operand, exactly — the same results, receiver's type out, and wherever + raises, concat raises (the
 // operator with invalid_binary_operator, the member with invalid_argument_type, as `*` / repeat split them). `-`
@@ -879,10 +969,12 @@ func TestMatrix_MemberOperatorParity(t *testing.T) {
 		t.Run(recv.TypeName()+" in/contains function", func(t *testing.T) {
 			_, opErr := recv.Contains(fn)
 			require.Error(t, opErr)
-			require.True(t, strings.Contains(opErr.Error(), "a test is contains_if(f) / any(f)"), opErr.Error())
+			require.True(t, strings.HasSuffix(opErr.Error(), "(in) an operator operand is always a value"), opErr.Error())
+			require.Equal(t, "to test the elements, use contains_if(f) or any(f)", hintOfErr(opErr))
 			_, memberErr := core.ValueTypes[recv.Type].CallNamedMethod(nil, recv, "contains", []core.Value{fn})
 			require.Error(t, memberErr)
-			require.True(t, strings.Contains(memberErr.Error(), "(a function is a test: use contains_if or any)"), memberErr.Error())
+			require.True(t, strings.Contains(memberErr.Error(), "(contains) argument expects type a value to match, got "), memberErr.Error())
+			require.Equal(t, "a function is a test: use contains_if or any", hintOfErr(memberErr))
 		})
 	}
 	// in ≡ contains on every type: an array operand is one element on an array and raises on every other
@@ -916,12 +1008,14 @@ func TestMatrix_MemberOperatorParity(t *testing.T) {
 			require.Error(t, opErr)
 			require.Equal(t, errs.KindInvalidArgumentType, kindOfErr(opErr))
 			require.True(t, strings.Contains(opErr.Error(), "(in) argument expects type"), opErr.Error())
-			require.True(t, strings.Contains(opErr.Error(), "got array — to pass several, spread it: "+c.hint), opErr.Error())
+			require.True(t, strings.HasSuffix(opErr.Error(), ", got array"), opErr.Error())
+			require.Equal(t, "to pass several, spread it: "+c.hint, hintOfErr(opErr))
 			_, memberErr := core.ValueTypes[c.recv.Type].CallNamedMethod(nil, c.recv, "contains", []core.Value{core.NewArrayValue([]core.Value{core.IntValue(1)}, false)})
 			require.Error(t, memberErr)
 			require.Equal(t, errs.KindInvalidArgumentType, kindOfErr(memberErr))
 			require.True(t, strings.Contains(memberErr.Error(), "(contains) argument expects type"), memberErr.Error())
-			require.True(t, strings.Contains(memberErr.Error(), "got array — to pass several, spread it: "+c.hint), memberErr.Error())
+			require.True(t, strings.HasSuffix(memberErr.Error(), ", got array"), memberErr.Error())
+			require.Equal(t, "to pass several, spread it: "+c.hint, hintOfErr(memberErr))
 		})
 	}
 
@@ -984,6 +1078,15 @@ func TestMatrix_MemberOperatorParity(t *testing.T) {
 }
 
 // kindOfErr answers an *errs.Error's kind, "" for any other error.
+// hintOfErr answers the hint of the *errs.Error under err, or "" for none.
+func hintOfErr(err error) string {
+	var e *errs.Error
+	if errors.As(err, &e) && e.Hint != nil {
+		return e.Hint()
+	}
+	return ""
+}
+
 func kindOfErr(err error) string {
 	var e *errs.Error
 	if errors.As(err, &e) {

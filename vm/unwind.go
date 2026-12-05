@@ -356,7 +356,9 @@ func (v *VM) makeVMErrorValue(err error) core.Value {
 	fatal := false
 	category := errs.CategorySystem // a Go error with no errs.Error underneath is a VM/host defect, not a script fault
 	msg := err.Error()
+	var hint func() string
 	if e := errs.AsError(err); e != nil {
+		hint = e.Hint
 		kind = e.Kind
 		category = e.Category
 		fatal = !e.Recoverable
@@ -365,7 +367,9 @@ func (v *VM) makeVMErrorValue(err error) core.Value {
 		// means the error carried no detail at all, and the kind is the most informative thing left to say.
 		msg = strings.TrimPrefix(msg, kind+": ")
 	}
-	return core.NewRuntimeErrorValue(kind, category, fatal, msg)
+	ev := core.NewRuntimeErrorValue(kind, category, fatal, msg)
+	(*core.Error)(ev.Ptr).Hint = hint // the hidden part: the host asks for it, a script never sees it
+	return ev
 }
 
 // kavunErrorWrap carries a Kavun error value through the Go-error channel so that propagation across frames preserves
@@ -410,6 +414,7 @@ func unwrapKavunError(v core.Value) error {
 			Category:    o.Category,
 			Recoverable: !o.Fatal,
 			Message:     msg,
+			Hint:        o.Hint,
 		},
 	}
 }

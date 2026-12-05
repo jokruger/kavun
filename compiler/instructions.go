@@ -78,7 +78,7 @@ func NewAccessIndex() bc.Instruction {
 	return bc.Instruction{Op: opcodes.AccessIndex}
 }
 
-// NewAccessIndexFlags is x[k] with read flags (bc.ReadSoft, bc.ReadKeep).
+// NewAccessIndexFlags is x[k] with read flags (bc.ReadSoft, bc.ReadKeep, bc.ReadCompound).
 func NewAccessIndexFlags(flags uint8) bc.Instruction {
 	return bc.Instruction{Op: opcodes.AccessIndex, Op1: flags}
 }
@@ -236,7 +236,7 @@ func NewAccessProperty(id member.ID, nameIndex int) bc.Instruction {
 	return bc.Instruction{Op: opcodes.AccessProperty, Op2: uint16(id), Op3: uint32(nameIndex)}
 }
 
-// NewAccessPropertyFlags is x.name with read flags (bc.ReadSoft, bc.ReadKeep).
+// NewAccessPropertyFlags is x.name with read flags (bc.ReadSoft, bc.ReadKeep, bc.ReadCompound).
 func NewAccessPropertyFlags(id member.ID, nameIndex int, flags uint8) bc.Instruction {
 	return bc.Instruction{Op: opcodes.AccessProperty, Op1: flags, Op2: uint16(id), Op3: uint32(nameIndex)}
 }

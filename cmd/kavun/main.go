@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -18,6 +19,7 @@ import (
 	"github.com/jokruger/kavun/ast"
 	"github.com/jokruger/kavun/compiler"
 	"github.com/jokruger/kavun/core"
+	"github.com/jokruger/kavun/parser"
 	_ "github.com/jokruger/kavun/stdlib" // registers the builtin modules
 	"github.com/jokruger/kavun/vm"
 )
@@ -36,6 +38,7 @@ var (
 	showVersion   bool
 	resolvePath   bool
 	strictAssign  bool
+	noHints       bool
 	o0            bool
 	o1            bool
 	o2            bool
@@ -54,6 +57,7 @@ func init() {
 	flag.BoolVar(&showVersion, "version", false, "Show version")
 	flag.BoolVar(&resolvePath, "resolve", false, "Resolve relative import paths")
 	flag.BoolVar(&strictAssign, "strict-assign", false, "Require variables to be declared before '=' assignment")
+	flag.BoolVar(&noHints, "no-hints", false, "Do not print the hint line after an error")
 	flag.BoolVar(&o0, "O0", false, "Optimization level 0")
 	flag.BoolVar(&o1, "O1", false, "Optimization level 1")
 	flag.BoolVar(&o2, "O2", false, "Optimization level 2")
@@ -144,21 +148,57 @@ func main() {
 	if compileOutput != "" {
 		err := CompileOnly(inputData, inputFile, compileOutput, oc, signer)
 		if err != nil {
-			_, _ = fmt.Fprintln(os.Stderr, err.Error())
+			_, _ = fmt.Fprintln(os.Stderr, ErrorText(err, !noHints))
 			os.Exit(1)
 		}
 	} else if filepath.Ext(inputFile) == sourceFileExt {
 		err := CompileAndRun(inputData, inputFile, oc)
 		if err != nil {
-			_, _ = fmt.Fprintln(os.Stderr, err.Error())
+			_, _ = fmt.Fprintln(os.Stderr, ErrorText(err, !noHints))
 			os.Exit(1)
 		}
 	} else {
 		if err := RunCompiled(inputData, signer); err != nil {
-			_, _ = fmt.Fprintln(os.Stderr, err.Error())
+			_, _ = fmt.Fprintln(os.Stderr, ErrorText(err, !noHints))
 			os.Exit(1)
 		}
 	}
+}
+
+// ErrorText renders err as the CLI prints it: its text, and — when hints is set and the error has a hint (a runtime
+// error's Hint(), a compile or parse error's Hint) — a "\thint: <text>" line directly after its first line, so ahead
+// of the trace lines.
+func ErrorText(err error, hints bool) string {
+	text := err.Error()
+	if !hints {
+		return text
+	}
+	h := errorHint(err)
+	if h == "" {
+		return text
+	}
+	first, rest, more := strings.Cut(text, "\n")
+	text = first + "\n\thint: " + h
+	if more {
+		text += "\n" + rest
+	}
+	return text
+}
+
+// errorHint answers the hint err carries, or "".
+func errorHint(err error) string {
+	var re *vm.RuntimeError
+	var ce *compiler.CompilerError
+	var pe *parser.Error
+	switch {
+	case errors.As(err, &re):
+		return re.Hint()
+	case errors.As(err, &ce):
+		return ce.Hint
+	case errors.As(err, &pe):
+		return pe.Hint
+	}
+	return ""
 }
 
 // CompileOnly compiles the source code and writes the compiled binary into outputFile.
@@ -345,6 +385,7 @@ func doHelp() {
 	fmt.Println("	-genkey   generate a key file (-o), never overwriting one")
 	fmt.Println("	-info     print a compiled file's versions, signature, imports and bindings")
 	fmt.Println("	-strict-assign  require variables to be declared before '=' assignment")
+	fmt.Println("	-no-hints do not print the hint line after an error")
 	fmt.Println("	-version  show version")
 	fmt.Println("   -OX       optimization level (X = 0, 1, 2, 3)")
 	fmt.Println()

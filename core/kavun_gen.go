@@ -527,6 +527,7 @@ var functionMethods = []Method{
 	members.Copy:   NewPureMethod("()", functionCopy),
 	members.Freeze: NewPureMethod("()", functionFreeze),
 	members.Array:  NewPureMethod("([default])", functionArray),
+	members.IsSame: NewPureMethod("(other)", functionIsSame),
 }
 
 // intMethods is the int type's member table,

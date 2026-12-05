@@ -72,6 +72,15 @@ func NewArrayValue(arr []Value, immutable bool) Value {
 // That last line is why the empty case raises rather than answering `undefined`: an element *can* be `undefined`,
 // so a silent `undefined` made "the sequence was empty" and "the first element is undefined" indistinguishable.
 //
+// The default is a value, never a function: a function given there raises `invalid_argument_type` at the argument,
+// on a non-empty array too. A test is [`first_if`](#first_if) / [`last_if`](#last_if), a key
+// [`min_by`](#min_by) / [`max_by`](#max_by), a projection `map(fn)` before `sum` / `avg`.
+//
+// ```go
+// [3, 1].max(x => -x)       // Error: invalid_argument_type
+// [3, 1].max_by(x => -x)    // => 1
+// ```
+//
 // Container conversions are the element conversion applied element-wise, **all-or-nothing** — one inconvertible
 // element fails the whole call.
 //
@@ -222,7 +231,7 @@ func NewArrayValue(arr []Value, immutable bool) Value {
 // | `x + a` | **not defined** — raises; a left operand that is not an array has no `+` with one |
 // | `a * n` | `repeat(n)`: the right operand is a **count**, not an element — the count is read exactly as `repeat` reads it (an `int`, a `byte`, a whole `float`/`decimal`, int text; a fractional or negative count raises `invalid_value`), any other operand type, or text that does not read as an int, raises `invalid_binary_operator`. No reflected direction — `n * a` raises |
 // | `a - x` | **not defined** — raises `invalid_binary_operator` whatever `x` is (an `undefined` operand raises with its own guidance); removal is [`remove`](#remove) |
-// | `x in a` | exactly `contains(x)`: the operand is **one element**, whatever its type (an `array` included); a callable operand raises — an operator operand is always a value |
+// | `x in a` | exactly `contains(x)`: the operand is **one element**, whatever its type (an `array` included); a function operand raises — an operator operand is always a value |
 // | `a[i]` | the element at position `i` (an int position, negative counting from the end); a position outside the array raises `index_out_of_bounds`; [`get`](#get) is its member twin |
 // | `a[?i]` | the soft read: a position outside the array answers `undefined` (a key that is no position still raises). See [language § Soft reads](kavun:doc/language#soft-reads-xk-and-xname) |
 // | `a[i, j, …]`, `a[i,]` | the key list (one key and a comma: a key list of one): an **array** of the elements, each read as `a[i]`; an `array` or a `range` key is a list of positions; `a.get([i, j])` is its member twin. See [language § Key lists](kavun:doc/language#key-lists-xk1-k2) |
@@ -231,19 +240,30 @@ func NewArrayValue(arr []Value, immutable bool) Value {
 // | `a[?i:?j]` | the slice with soft bounds: a `?` bound out of range is clamped, and reversed bounds answer `[]` |
 // | `a[i] = v` | replaces the element at `i`, a position that must exist (`index_out_of_bounds`); a frozen array raises `not_assignable` |
 // | `a[i, j, …] = v` | the multi-write: `v` must have positions, one per key, written in key order, all or nothing. See [language § Multi-write](kavun:doc/language#multi-write-xk1-k2--v) |
-// | `==` / `!=` | deep equality, element by element, through any nesting |
+// | `==` / `!=` | deep equality, element by element, through any nesting; a function element is a slot — it matches any function, uncompared, and nothing else |
 // | `<` `>` `<=` `>=` | **not defined** — raises; an array has no total order. `sort()` orders the *elements*, which must be mutually comparable |
+//
+// A function has no equality ([function](kavun:type/function)), so equality compares an array's data: two
+// function elements at one position match without being compared, a function against any other value does not.
+//
+// ```go
+// f := func() { return 1 }
+// g := func() { return 2 }
+// [1, f] == [1, g]         // => true
+// [f] == [1]               // => false
+// [[f]] == [[g]]           // => true — at any depth
+// ```
 //
 // `+` joins two arrays, as [`concat`](#concat) does; one element is added with [`push`](#push):
 //
 // ```go
 // [1, 2] + [3, 4]          // => [1, 2, 3, 4]
 // [1, 2] + [[3, 4]]        // => [1, 2, [3, 4]] — the array whose one element is [3, 4]
-// [1, 2] + 3               // Error: invalid_binary_operator: array + int: + joins two arrays — to add one element, use push
+// [1, 2] + 3               // Error: invalid_binary_operator: array + int — hint: + joins two arrays; to add one element, use push
 // [1, 2].push(3)           // => [1, 2, 3]
 // [1, 2] + "ab"            // Error: invalid_binary_operator — a string is not an array
 // [9] + (1..4)             // Error: invalid_binary_operator — nor is a range; see below
-// [1, 2] + undefined       // Error: invalid_binary_operator: array + undefined: undefined has no value — test for it with == / !=, or supply a default
+// [1, 2] + undefined       // Error: invalid_binary_operator: array + undefined — hint: undefined has no value: test for it with == / !=, or supply a default
 // [1, 2] + error("x")      // Error: invalid_binary_operator: array + error
 // ```
 //
@@ -280,7 +300,7 @@ func NewArrayValue(arr []Value, immutable bool) Value {
 // reading, so removal is spelled with the member, which states it:
 //
 // ```go
-// [1, 2, 1, 2, 3] - 1                  // Error: invalid_binary_operator: array - int: - is not defined on a collection — use remove
+// [1, 2, 1, 2, 3] - 1                  // Error: invalid_binary_operator: array - int — hint: - is not defined on a collection: use remove
 // [1, 2, 1, 2, 3].remove(1)            // => [2, 2, 3] — every equal element
 // [[1, 2], 3].remove([1, 2])           // => [3] — an array is one element
 // [1, 2, 1, 2, 3].remove([1, 2]...)    // => [3] — several elements are several arguments
@@ -296,7 +316,7 @@ func NewArrayValue(arr []Value, immutable bool) Value {
 // undefined in [undefined, 1]        // => true
 // [{a: [1]}] == [{a: [1]}]           // => true — deep equality, through any nesting
 // f = func(x) { return true }
-// f in [1, 2]    // Error: invalid_value: (in) an operator operand is always a value — a test is contains_if(f) / any(f)
+// f in [1, 2]    // Error: invalid_value: (in) an operator operand is always a value — hint: to test the elements, use contains_if(f) or any(f)
 // ```
 //
 // `+=` and `*=` are the usual sugar: `a += [3]` joins, `a *= 3` repeats; `a -= x` raises as `a - x` does.
@@ -655,7 +675,7 @@ func arrayTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Va
 		// exactly concat's reading on one operand: a sequence — another array — whose elements are
 		// joined; anything else raises, naming the element verb
 		if other.Type != value.Array {
-			return Undefined, operatorRefusal(op, v, other, "+ joins two arrays — to add one element, use push")
+			return Undefined, operatorRefusal(op, v, other, "+ joins two arrays; to add one element, use push")
 		}
 		r := (*Array)(other.Ptr).Elements
 		t := make([]Value, 0, len(l.Elements)+len(r))
@@ -844,7 +864,7 @@ func arrayTypeSliceStep(v Value, s Value, e Value, step Value, soft SliceSoft) (
 // refusal of a function.
 func arrayReadElements(name, test string, args []Value) ([]Value, error) {
 	for _, a := range args {
-		if a.IsCallable() {
+		if IsFunctionValue(a) {
 			return nil, seq.ErrFunctionAsValue(name, test, a.TypeName())
 		}
 	}
@@ -1108,7 +1128,7 @@ func arrayLocate(name, test string, v Value, args []Value, last bool) (Value, er
 	if len(args) > 2 {
 		return Undefined, ErrArgCount
 	}
-	if args[0].IsCallable() {
+	if IsFunctionValue(args[0]) {
 		return Undefined, seq.ErrFunctionAsValue(name, test, args[0].TypeName())
 	}
 	needle, dflt := args[0], args[1:]
@@ -1138,12 +1158,12 @@ func arrayLocate(name, test string, v Value, args []Value, last bool) (Value, er
 
 // arrayReadRunSet reads the anchored pair's set of runs: every argument must be an array. A function raises with
 // onFunction; any other value raises with the hint to wrap it.
-func arrayReadRunSet(name string, args []Value, onFunction string) ([][]Value, error) {
+func arrayReadRunSet(name string, args []Value, onFunction, hint string) ([][]Value, error) {
 	runs := make([][]Value, 0, len(args))
 	for _, a := range args {
 		switch {
-		case a.IsCallable():
-			return nil, errs.NewInvalidArgumentTypeError(name, "argument", onFunction, a.TypeName())
+		case IsFunctionValue(a):
+			return nil, elementRefusal(name, onFunction, hint, a.TypeName())
 		case a.Type != value.Array:
 			return nil, seq.ErrNotASequence(name, a.TypeName())
 		}
@@ -1197,7 +1217,7 @@ func arrayTrimmed(name, test string, v Value, args []Value, start, end bool) ([]
 // the end) of the receiver, or -1 when none is. The empty run is anchored everywhere. The name is the member
 // called, for the errors.
 func arrayAnchoredRun(name string, v Value, args []Value, suffix bool) (int, error) {
-	runs, err := arrayReadRunSet(name, args, "an array, a run of elements (no predicate reading — \"the first element satisfies f\" is index_if(f) == 0)")
+	runs, err := arrayReadRunSet(name, args, "an array, a run of elements (no predicate reading)", anchoredFunctionHint(suffix))
 	if err != nil {
 		return 0, err
 	}
@@ -1241,7 +1261,7 @@ func arrayWithoutAnchored(name string, v Value, args []Value, suffix bool) ([]Va
 // may be any value, a function included. The name is the member called, for the errors.
 func arrayReplaced(name, test string, v Value, args []Value) ([]Value, error) {
 	old, repl := args[0], args[1]
-	if old.IsCallable() {
+	if IsFunctionValue(old) {
 		return nil, seq.ErrFunctionAsValue(name, test, old.TypeName())
 	}
 	elems := (*Array)(v.Ptr).Elements
@@ -1296,40 +1316,74 @@ func arrayPadded(name string, v Value, args []Value, start bool) ([]Value, error
 // push/push_first/insert and splice's items are elements and never spread.
 // ---------------------------------------------------------------------------
 
-// arrayDeduped answers the elements with each run of equal neighbors collapsed to one.
-func arrayDeduped(elems []Value) []Value {
-	out := make([]Value, 0, len(elems))
-	for i, e := range elems {
-		if i == 0 || !out[len(out)-1].Equal(e) {
-			out = append(out, e)
+// arrayNoFunctionElement refuses the elements of unique / dedup (+ _in_place), name the member called, when any
+// of them is a function — a function has no equality, wherever it sits and however many there are. It runs before
+// the result is built, so an _in_place twin changes nothing when it raises. A function nested inside an element
+// is a slot of that element's equality (Value.Equal), not refused.
+func arrayNoFunctionElement(name string, elems []Value) error {
+	for _, e := range elems {
+		if functionTypes[e.Type] {
+			return FunctionEqualityError(name, "element", e)
 		}
 	}
-	return out
+	return nil
 }
 
-// arrayUniqueElements answers the elements without repeats, each kept at its first occurrence.
-func arrayUniqueElements(elems []Value) []Value {
+// arrayNoFunctionKey refuses a key of unique_by / dedup_by (+ _in_place) that is a function, as
+// arrayNoFunctionElement refuses an element.
+func arrayNoFunctionKey(name string, key Value) error {
+	if functionTypes[key.Type] {
+		return FunctionEqualityError(name, "key", key)
+	}
+	return nil
+}
+
+// arrayDeduped answers the elements with each run of equal neighbors (Value.Equal) collapsed to one; a function
+// element raises (arrayNoFunctionElement).
+func arrayDeduped(name string, elems []Value) ([]Value, error) {
+	if err := arrayNoFunctionElement(name, elems); err != nil {
+		return nil, err
+	}
+	out := make([]Value, 0, len(elems))
+	for i, e := range elems {
+		if i > 0 && out[len(out)-1].Equal(e) {
+			continue
+		}
+		out = append(out, e)
+	}
+	return out, nil
+}
+
+// arrayUniqueElements answers the elements without repeats (Value.Equal), each kept at its first occurrence; a
+// function element raises (arrayNoFunctionElement).
+func arrayUniqueElements(name string, elems []Value) ([]Value, error) {
+	if err := arrayNoFunctionElement(name, elems); err != nil {
+		return nil, err
+	}
 	out := make([]Value, 0, len(elems))
 	for _, e := range elems {
-		seen := false
-		for _, u := range out {
-			if u.Equal(e) {
-				seen = true
-				break
-			}
-		}
-		if !seen {
+		if !arrayIsSeen(out, e) {
 			out = append(out, e)
 		}
 	}
-	return out
+	return out, nil
+}
+
+// arrayIsSeen reports whether x equals one of seen (Value.Equal), for unique / unique_by.
+func arrayIsSeen(seen []Value, x Value) bool {
+	for _, u := range seen {
+		if u.Equal(x) {
+			return true
+		}
+	}
+	return false
 }
 
 // arrayTypeContains is the `in` operator: contains' reading — the operand is one element, whatever its type (an
-// array operand included). A callable raises — an operator operand is always a value.
+// array operand included). A function raises — an operator operand is always a value.
 func arrayTypeContains(v Value, e Value) (bool, error) {
-	if e.IsCallable() {
-		return false, errs.NewInvalidValueError("(in) an operator operand is always a value — a test is contains_if(f) / any(f)")
+	if IsFunctionValue(e) {
+		return false, inTestRefusal(true)
 	}
 	return arrayInSet(e, (*Array)(v.Ptr).Elements), nil
 }
@@ -1373,7 +1427,7 @@ func arrayTypeAppend(v Value, args []Value, mutate bool) (Value, error) {
 func arrayTypeConcat(v Value, name, push string, args []Value, mutate bool) (Value, error) {
 	o := (*Array)(v.Ptr)
 	if mutate && v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	items, err := arrayConcatItems(name, push, args)
 	if err != nil {
@@ -1472,7 +1526,7 @@ func arraySortedTo(v Value, sorted []Value, mutate bool) Value {
 // sorted elements back into the receiver's own storage once the sort succeeded.
 func arrayFnSort(name string, v Value, mutate, desc bool) (Value, error) {
 	if mutate && v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	sorted, err := arrayStableSorted((*Array)(v.Ptr).Elements, desc)
 	if err != nil {
@@ -1506,7 +1560,7 @@ func arrayKeys(name string, elems []Value, cbs []*ElemCallback) ([]Value, error)
 // results of one function must be mutually comparable, as sort requires of elements.
 func arraySortedBy(vm VM, name string, v Value, args []Value, mutate, desc bool) (Value, error) {
 	if mutate && v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	cbs, err := readElemCallbacks(vm, name, args)
 	if err != nil {
@@ -1548,14 +1602,14 @@ func arraySortedBy(vm VM, name string, v Value, args []Value, mutate, desc bool)
 // (seq.StableOrder); an error it raises stops the sort and surfaces unchanged.
 func arraySortedWith(vm VM, name string, v Value, args []Value, mutate bool) (Value, error) {
 	if mutate && v.Immutable {
-		return Undefined, errs.NewNotMutableError(name, v.TypeName())
+		return Undefined, notMutableError(name, v)
 	}
 	fn := args[0]
 	if !fn.IsCallable() {
-		return Undefined, errs.NewInvalidArgumentTypeError(name, "first", "function", fn.TypeName())
+		return Undefined, callbackTypeError(name, "first", fn, shapePair)
 	}
 	if _, ok := CallbackForm(fn, 2, 2); !ok {
-		return Undefined, errs.NewInvalidArgumentTypeError(name, "first", "f/2", fn.TypeName())
+		return Undefined, callbackFormError(name, "first", "f/2", fn, shapePair)
 	}
 	elems := (*Array)(v.Ptr).Elements
 	var buf [2]Value // the callee never retains or mutates its arguments
@@ -1621,7 +1675,7 @@ func arrayExtremeBy(vm VM, name string, v Value, args []Value, largest bool) (Va
 }
 
 // arrayUniqueBy answers the elements of unique_by (+ _in_place): the first element for each distinct key, in
-// original order — keys compared with ==, as unique compares elements.
+// original order — keys compared as unique compares elements; a function key raises (arrayNoFunctionKey).
 func arrayUniqueBy(vm VM, name string, v Value, args []Value) ([]Value, error) {
 	cb, err := readElemCallback(vm, name, args)
 	if err != nil {
@@ -1635,7 +1689,10 @@ func arrayUniqueBy(vm VM, name string, v Value, args []Value) ([]Value, error) {
 		if err != nil {
 			return nil, err
 		}
-		if !slices.ContainsFunc(seen, func(u Value) bool { return u.Equal(key) }) {
+		if err := arrayNoFunctionKey(name, key); err != nil {
+			return nil, err
+		}
+		if !arrayIsSeen(seen, key) {
 			seen = append(seen, key)
 			out = append(out, e)
 		}
@@ -1644,7 +1701,8 @@ func arrayUniqueBy(vm VM, name string, v Value, args []Value) ([]Value, error) {
 }
 
 // arrayDedupBy answers the elements of dedup_by (+ _in_place): one element, the first, for each run of neighbors
-// whose keys are equal — compared with the key of the element last kept, with ==, as dedup compares elements.
+// whose keys are equal — compared with the key of the element last kept, as dedup compares elements
+// (a function key raises: arrayNoFunctionKey).
 func arrayDedupBy(vm VM, name string, v Value, args []Value) ([]Value, error) {
 	cb, err := readElemCallback(vm, name, args)
 	if err != nil {
@@ -1658,10 +1716,14 @@ func arrayDedupBy(vm VM, name string, v Value, args []Value) ([]Value, error) {
 		if err != nil {
 			return nil, err
 		}
-		if i == 0 || !last.Equal(key) {
-			last = key
-			out = append(out, e)
+		if err := arrayNoFunctionKey(name, key); err != nil {
+			return nil, err
 		}
+		if i > 0 && last.Equal(key) {
+			continue
+		}
+		last = key
+		out = append(out, e)
 	}
 	return out, nil
 }
