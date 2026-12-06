@@ -72,6 +72,7 @@ func IntValue(i int64) Value {
 // | `%` | remainder (sign follows the dividend) | `-7 % 2` → `-1`; raises on `% 0` |
 // | `&` `\|` `^` `&^` | bitwise and, or, xor, and-not | never overflow |
 // | `<<` `>>` | shift left / right | see the shift rules below |
+// | `+x` | identity | answers `x` |
 // | `-x` | negation | raises on `-math.min_int` |
 // | `^x` | bitwise complement | `^5` → `-6` |
 //
@@ -628,6 +629,9 @@ func IntShlChecked(l, r int64) (int64, bool) {
 
 func intTypeUnaryOp(v Value, op token.Token) (Value, error) {
 	switch op {
+	case tokens.Add: // see also fast track in VM UnaryPlus
+		return v, nil
+
 	case tokens.Sub: // see also fast track in VM UnaryNeg
 		i := int64(v.Data)
 		if i == math.MinInt64 {

@@ -59,6 +59,7 @@ decimal("1e-25")                // Error: conversion: cannot convert string to d
 | `+` `-` `*` | add, subtract, multiply | exact; raise `invalid_value` past 38 digits |
 | `/` | division | up to 19 places; an exact quotient keeps its natural scale (`10d / 4d` → `2.5d`); `/ 0d` raises `division_by_zero` |
 | `%` | remainder | `10d % 3d` → `1d`; `% 0d` raises `division_by_zero` |
+| `+x` | identity | answers `x` |
 | `-x` | negation | exact, never overflows |
 
 ```go

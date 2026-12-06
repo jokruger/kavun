@@ -84,6 +84,7 @@ func ByteValue(v byte) Value {
 // byte(0) - 300        // => byte(212) — any magnitude, still mod 256
 // 1 + b'\xFF'          // => byte(0) — either operand order
 // -b'\x01'             // => byte(255) — unary minus is the additive inverse mod 256
+// +b'\x01'             // => byte(1) — unary plus is the identity
 // b'B' - 'A'           // => 1 — a distance, an int
 // b'\xe9' - 'é'        // => 56320 — U+DCE9 − U+00E9: the octet is its escape, never U+00E9
 // b'A' + 'A'           // Error: invalid_binary_operator: byte + rune
@@ -486,6 +487,9 @@ func byteTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Val
 func byteTypeUnaryOp(v Value, op token.Token) (Value, error) {
 	i := byte(v.Data)
 	switch op {
+	case tokens.Add: // see also fast track in VM UnaryPlus
+		return v, nil
+
 	case tokens.Sub:
 		return ByteValue(-i), nil
 

@@ -44,6 +44,7 @@ A literal with a decimal point, an exponent, or an `f` suffix is a [`float`](flo
 | `%` | remainder (sign follows the dividend) | `-7 % 2` → `-1`; raises on `% 0` |
 | `&` `\|` `^` `&^` | bitwise and, or, xor, and-not | never overflow |
 | `<<` `>>` | shift left / right | see the shift rules below |
+| `+x` | identity | answers `x` |
 | `-x` | negation | raises on `-math.min_int` |
 | `^x` | bitwise complement | `^5` → `-6` |
 

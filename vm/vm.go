@@ -926,6 +926,28 @@ func (v *VM) run() {
 				v.sp++
 			}
 
+		case opcodes.UnaryPlus:
+			l := v.stack[v.sp-1]
+			switch l.Type {
+			case value.Int, value.Byte: // fast track: the identity, in place
+			case value.Float: // fast track for finite floats — a stored NaN/Inf must still raise, as for UnaryNeg
+				if f := math.Float64frombits(l.Data); math.IsNaN(f) || math.IsInf(f, 0) {
+					res, err := l.UnaryOp(tokens.Add)
+					if err != nil {
+						v.err = err
+						return
+					}
+					v.stack[v.sp-1] = res
+				}
+			default:
+				res, err := l.UnaryOp(tokens.Add)
+				if err != nil {
+					v.err = core.UnaryOperatorHint(err, l)
+					return
+				}
+				v.stack[v.sp-1] = res
+			}
+
 		case opcodes.UnaryNot:
 			v.sp--
 			l := v.stack[v.sp]

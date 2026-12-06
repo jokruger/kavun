@@ -601,7 +601,7 @@ From lowest to highest:
 | 4     | `+` `-` `\|` `^`                          |
 | 5     | `*` `/` `%` `<<` `>>` `&` `&^`            |
 
-Unary operators: `-`, `+` (answers its operand unchanged, on every type), `!`, `^` (bitwise complement). Ternary `?:` binds looser than all binary operators. The
+Unary operators: `-`, `+` (the numeric identity: answers on the types `-` answers on — `int`, `float`, `decimal`, `byte` — and raises `invalid_unary_operator` on any other), `!`, `^` (bitwise complement). Ternary `?:` binds looser than all binary operators. The
 range literal `..` binds looser than arithmetic but tighter than comparison, so `1..n+1` means `1..(n+1)` and
 `1..n < 5` means `(1..n) < 5` (a runtime error, since a range isn't comparable with `<` — wrap the range in `.array()`
 or similar first if you need that).
@@ -648,7 +648,7 @@ An `undefined` operand answers only questions about itself: `==` and `!=`, and t
 `if`) answer as they do for any value; `undefined in xs` answers on an array (an element like any other), while
 text, a dict and a range refuse `undefined` as any argument of the wrong type (`invalid_argument_type`). Every
 other operator that needs the value raises — `invalid_binary_operator` with `undefined` on either side (`undefined + 1`,
-`"a" + u`, `u < 18`), `invalid_unary_operator` for `-u` and `^u` — and so do the compound assignments and `++` /
+`"a" + u`, `u < 18`), `invalid_unary_operator` for `-u`, `+u` and `^u` — and so do the compound assignments and `++` /
 `--` built on them. A member built on an operator follows it, and on a one-element receiver, where it runs no
 operator, answers that element: `[undefined].sum()` is `undefined`, `[undefined, 1].min()` and `[undefined].avg()`
 raise. Test for absence first (`x != undefined && x < 3`) or replace it with a default

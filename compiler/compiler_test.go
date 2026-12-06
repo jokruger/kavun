@@ -716,6 +716,17 @@ func TestCompiler_Compile(t *testing.T) {
 			static(
 				1.0)))
 
+	expectCompile(t, `+1.0`,
+		bytecode(
+			bc.Instructions{
+				compiler.NewLoadStaticPrimitive(0),
+				compiler.NewUnaryPlus(),
+				compiler.NewPop(),
+				compiler.NewSuspend(),
+			},
+			static(
+				1.0)))
+
 	expectCompile(t, `!true`,
 		bytecode(
 			bc.Instructions{

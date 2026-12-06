@@ -54,8 +54,7 @@ know the answer without knowing the value?":
 | `!u`, `u ? a : b`, `if u`, `u && x`, `u \|\| x`, `is_true(u)` | answer: `undefined` is falsy |
 | `x ?= y` | assigns `y` when `x` is `undefined` |
 | `+` `-` `*` `/` `%`, `&` `\|` `^` `&^` `<<` `>>`, `<` `>` `<=` `>=` | raise `invalid_binary_operator`, with `undefined` on either side or both |
-| `-u`, `^u` | raise `invalid_unary_operator` |
-| `+u` | answers `undefined`: unary `+` answers its operand unchanged, on every type |
+| `+u`, `-u`, `^u` | raise `invalid_unary_operator` |
 | `x += y`, `x -= y`, …, `x++`, `x--` | raise as their operator does; the target keeps its value |
 | `xs in u`, `u[k]`, `u.name`, `u[i:j]`, `u()`, `for x in u` | raise: absence has no elements, no parts, nothing to call |
 
@@ -67,13 +66,13 @@ undefined in [1, undefined] // => true — undefined is the element looked for
 undefined in "abc"         // Error: invalid_argument_type
 undefined in dict({a: 1})  // Error: invalid_argument_type
 undefined in (1..3)        // Error: invalid_argument_type
-+undefined                 // => undefined
 undefined && true          // => undefined — && and || answer one of their operands, as always
 undefined || 5             // => 5
 undefined + 1              // Error: invalid_binary_operator: undefined + int — hint: undefined has no value: test for it with == / !=, or supply a default
 "a" + undefined            // Error: invalid_binary_operator: string + undefined
 undefined < 1              // Error: invalid_binary_operator: undefined < int
 -undefined                 // Error: invalid_unary_operator: - undefined
++undefined                 // Error: invalid_unary_operator: + undefined
 ```
 
 Everything built on an operator follows it: `sum` and `avg` add, `min`, `max`, `sort`, `rsort`, `sort_by`,

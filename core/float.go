@@ -92,6 +92,7 @@ func FloatValue(f float64) Value {
 // | --- | --- | --- |
 // | `+` `-` `*` `/` | IEEE arithmetic | result checked by the quarantine |
 // | `%` | floating-point remainder | `5.5 % 2` → `1.5`; checked too |
+// | `+x` | identity | answers `x` |
 // | `-x` | negation | arithmetic — checked (see below) |
 //
 // ### The quarantine: NaN/Inf results raise
@@ -804,6 +805,8 @@ func floatArithResult(f float64) (Value, error) {
 
 func floatTypeUnaryOp(v Value, op token.Token) (Value, error) {
 	switch op {
+	case tokens.Add: // see also fast track in VM UnaryPlus
+		return floatArithResult(math.Float64frombits(v.Data))
 	case tokens.Sub: // see also fast track in VM UnaryNeg
 		f := math.Float64frombits(v.Data)
 		return floatArithResult(-f)

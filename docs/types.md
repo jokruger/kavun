@@ -575,13 +575,13 @@ is the element verb, `bytes("ab").push(98)`. Both refuse `undefined` too: `[1] +
 `undefined` **answers questions about itself** — `==`, `!=` and truthiness — and **any operator that needs its
 value raises**, with `undefined` on either side; an `error` operand raises through every operator. `undefined in
 xs` answers on an array, where `undefined` is an element like any other; text, a dict and a range refuse it as any
-argument of the wrong type. Unary `+` answers its operand unchanged on every type, `undefined` included:
+argument of the wrong type. Unary `+` is the numeric identity, so it raises on `undefined` as unary `-` does:
 
 ```go
 undefined == 1           // false
 undefined in [1, undefined]   // true
 undefined in "abc"       // raises invalid_argument_type
-+undefined               // undefined
++undefined               // raises: + undefined
 undefined + 1            // raises: undefined + int; hint: undefined has no value: test for it with == / !=, or supply a default
 undefined < 1            // raises: undefined < int
 error("x") + 1           // raises: error + int

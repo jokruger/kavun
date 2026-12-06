@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "origin": "github.com/jokruger/kavun",
-  "core_version": "4.1",
+  "core_version": "4.2",
   "docs": "https://github.com/jokruger/kavun/blob/main/docs",
   "types": [
     {
@@ -4468,7 +4468,7 @@
         },
         {
           "kind": "example",
-          "code": "byte(10) + byte(3)   // => byte(13)\nb'\\xFF' + 1          // => byte(0) — wraps\nb'\\x00' - 1          // => byte(255)\nbyte(0) - 300        // => byte(212) — any magnitude, still mod 256\n1 + b'\\xFF'          // => byte(0) — either operand order\n-b'\\x01'             // => byte(255) — unary minus is the additive inverse mod 256\nb'B' - 'A'           // => 1 — a distance, an int\nb'\\xe9' - 'é'        // => 56320 — U+DCE9 − U+00E9: the octet is its escape, never U+00E9\nb'A' + 'A'           // Error: invalid_binary_operator: byte + rune\nb'A' + 1.5           // Error: invalid_binary_operator: byte + float",
+          "code": "byte(10) + byte(3)   // => byte(13)\nb'\\xFF' + 1          // => byte(0) — wraps\nb'\\x00' - 1          // => byte(255)\nbyte(0) - 300        // => byte(212) — any magnitude, still mod 256\n1 + b'\\xFF'          // => byte(0) — either operand order\n-b'\\x01'             // => byte(255) — unary minus is the additive inverse mod 256\n+b'\\x01'             // => byte(1) — unary plus is the identity\nb'B' - 'A'           // => 1 — a distance, an int\nb'\\xe9' - 'é'        // => 56320 — U+DCE9 − U+00E9: the octet is its escape, never U+00E9\nb'A' + 'A'           // Error: invalid_binary_operator: byte + rune\nb'A' + 1.5           // Error: invalid_binary_operator: byte + float",
           "line": 81
         },
         {
@@ -4478,7 +4478,7 @@
         {
           "kind": "example",
           "code": "b'\\x0F' & b'\\x03'    // => byte(3)\nb'\\x0F' | b'\\x30'    // => byte(63)\nb'\\x0F' ^ b'\\xFF'    // => byte(240)\n^b'\\x00'             // => byte(255) — unary complement\nb'\\x01' << 3         // => byte(8) — int shift count is fine\nb'\\x01' & 5          // Error: invalid_binary_operator: byte & int",
-          "line": 104
+          "line": 105
         },
         {
           "kind": "text",
@@ -4487,7 +4487,7 @@
         {
           "kind": "example",
           "code": "b'A' == 65           // => true\nb'A' < 66            // => true\n65 == b'A'           // => true\nb'A' < b'B'          // => true\nb'A' == 'A'          // => true — same code point\nb'A' < 65.5          // => true\n\"A\" == b'A'          // => true — equality against text reads the symbol, like rune\n\"65\" == b'A'         // => false — the text is the symbol, never the number\nb'\\xe9' == 233       // => true — the number\nb'\\xe9' == 'é'       // => false — against a rune the byte is text: its escape, not U+00E9\nb'\\xe9' == '\\udce9'  // => true",
-          "line": 120
+          "line": 121
         },
         {
           "kind": "text",
@@ -4496,7 +4496,7 @@
         {
           "kind": "example",
           "code": "\"abc\" + b'a'         // => \"abca\"\nb'a' + \"bc\"          // => \"abc\" — scalar on the left, result is still a string\nu\"ab\" + b'c'         // => u\"abc\"\n\"abc\" + byte(200)    // => \"abc\\xc8\" — the octet, as + bytes([200]) adds it\nu\"ab\" + byte(200)    // => u\"ab\\udcc8\" — its escape on runes",
-          "line": 140
+          "line": 141
         },
         {
           "kind": "text",
@@ -4505,7 +4505,7 @@
         {
           "kind": "example",
           "code": "bytes(\"ab\") + b'\\xFF'   // => bytes([97, 98, 255]) — any octet, unconditionally",
-          "line": 150
+          "line": 151
         },
         {
           "kind": "text",
@@ -4514,7 +4514,7 @@
         {
           "kind": "example",
           "code": "\"abc\".contains(b'a')       // => true\n\"abc\".index(b'c')          // => 2\n\"abc\".contains(byte(200))  // => false — the octet's escape, absent here\n\"ab\\xc8\".contains(byte(200))  // => true — found as bytes([200]) is\nbytes(\"abc\").contains(b'b') // => true — always fine on bytes",
-          "line": 156
+          "line": 157
         },
         {
           "kind": "text",
@@ -4523,7 +4523,7 @@
         {
           "kind": "example",
           "code": "d := dict(); d[b'A'] = 1\nd.keys()                   // => [\"A\"] — a byte key stores under its symbol\nd[b'\\xFF'] = 1             // stored under \"\\xff\" — a high octet's text is its escape\n[\"x\", b'A'].join(\"-\")      // => \"x-A\"\n[\"x\", b'\\xFF'].join(\"-\")   // => \"x-\\xff\" — the octet's escape\nb'A' in {A: 1}             // => true — a record key is the symbol too",
-          "line": 167
+          "line": 168
         },
         {
           "kind": "text",
@@ -4532,7 +4532,7 @@
       ],
       "pos": {
         "file": "core/byte.go",
-        "line": 199
+        "line": 200
       },
       "members": [
         {
@@ -9379,12 +9379,12 @@
         },
         {
           "kind": "text",
-          "markdown": "\n## Operators\n\n| operator | meaning | notes |\n| --- | --- | --- |\n| `+` `-` `*` | add, subtract, multiply | exact; raise `invalid_value` past 38 digits |\n| `/` | division | up to 19 places; an exact quotient keeps its natural scale (`10d / 4d` → `2.5d`); `/ 0d` raises `division_by_zero` |\n| `%` | remainder | `10d % 3d` → `1d`; `% 0d` raises `division_by_zero` |\n| `-x` | negation | exact, never overflows |\n"
+          "markdown": "\n## Operators\n\n| operator | meaning | notes |\n| --- | --- | --- |\n| `+` `-` `*` | add, subtract, multiply | exact; raise `invalid_value` past 38 digits |\n| `/` | division | up to 19 places; an exact quotient keeps its natural scale (`10d / 4d` → `2.5d`); `/ 0d` raises `division_by_zero` |\n| `%` | remainder | `10d % 3d` → `1d`; `% 0d` raises `division_by_zero` |\n| `+x` | identity | answers `x` |\n| `-x` | negation | exact, never overflows |\n"
         },
         {
           "kind": "example",
           "code": "0.1d + 0.2d            // => 0.3d — exact\n0.1d + 0.2d == 0.3d    // => true\n0.1 + 0.2 == 0.3       // => false — the float contrast\n1d / 3d                // => 0.3333333333333333333d — 19 fractional digits",
-          "line": 92
+          "line": 93
         },
         {
           "kind": "text",
@@ -9393,7 +9393,7 @@
         {
           "kind": "example",
           "code": "(decimal(\"0.10\") + decimal(\"0.20\")).format(\"s\")    // => \"0.30\" — scale 2\n(decimal(\"1.5\") * decimal(\"2.00\")).scale()          // => 3 — scales add\n(decimal(\"10.00\") / 4d).format(\"s\")                 // => \"2.50\" — exact, natural scale 2 - 0\n(1d / 2d).format(\"s\")                               // => \"0.5\"\n(1d / 3d).scale()                                   // => 19 — inexact, so every place is used",
-          "line": 106
+          "line": 107
         },
         {
           "kind": "text",
@@ -9402,7 +9402,7 @@
         {
           "kind": "example",
           "code": "(1.5d).scale()     // => 1\n(1.50d).scale()    // => 2\n1.5d == 1.50d      // => true — numeric equality is scale-blind",
-          "line": 117
+          "line": 118
         },
         {
           "kind": "text",
@@ -9411,7 +9411,7 @@
         {
           "kind": "example",
           "code": "1d / 3d                             // => 0.3333333333333333333d — 19 places, the rest dropped\ndecimal(\"0.0000000001\") * decimal(\"0.0000000001\")\n                                    // 0.0000000000000000000d — the exact 1e-20 needs 20 places,\n                                    // so it rounds to zero at scale 19",
-          "line": 133
+          "line": 134
         },
         {
           "kind": "text",
@@ -9420,7 +9420,7 @@
         {
           "kind": "example",
           "code": "x = decimal(\"99999999999999999999999999999999999999\")\nx + x    // => 199999999999999999999999999999999999998d — still fits\nx * x    // Error: invalid_value: (*) overflow",
-          "line": 156
+          "line": 157
         },
         {
           "kind": "text",
@@ -9429,7 +9429,7 @@
         {
           "kind": "example",
           "code": "1d / 0d              // Error: division_by_zero: division by zero\n0d / 0d              // Error: division_by_zero: division by zero\n1d % 0d              // Error: division_by_zero: division by zero",
-          "line": 167
+          "line": 168
         },
         {
           "kind": "text",
@@ -9438,7 +9438,7 @@
         {
           "kind": "example",
           "code": "1.5d + 1.0    // Error: invalid_binary_operator: decimal + float\n1.5 + 1d      // Error: invalid_binary_operator: float + decimal\n1.5d + 1      // => 2.5d — int pairs fine\n1.5d * 2      // => 3.0d — the scale rides along\n1.5d + (1.0).decimal()    // => 2.5d — explicit, decimal wins",
-          "line": 178
+          "line": 179
         },
         {
           "kind": "text",
@@ -9447,7 +9447,7 @@
         {
           "kind": "example",
           "code": "x := 99999999999999999999d   // 20 significant digits\ndecimal(\"abc\")       // Error: conversion — the parse\n1d / 0d              // Error: division_by_zero\n0d % 0d              // Error: division_by_zero\n(-1d).sqrt()         // Error: invalid_value: (sqrt) square root of negative number\nx * x                // Error: invalid_value: (*) overflow  — past the 128-bit coefficient\n(1e39).decimal()     // Error: conversion — the float is finite but too large for dec128",
-          "line": 196
+          "line": 197
         },
         {
           "kind": "text",
@@ -9456,7 +9456,7 @@
         {
           "kind": "example",
           "code": "n.is_nan()           // => true\nn.error_details()    // => error(\"...\") — why this NaN exists\nn.is_true()          // Error: invalid_value: decimal NaN is neither true nor false in a boolean context\nn.int()              // Error: conversion: cannot convert decimal to int\nn.sign()             // => 0",
-          "line": 212,
+          "line": 213,
           "norun": true,
           "reason": "needs a NaN decimal, which only a host can bind"
         },
@@ -9467,7 +9467,7 @@
         {
           "kind": "example",
           "code": "2.50d == 2.5d      // => true — scale is representation, not identity\n1d == 1            // => true\n1d < 1.5           // => true — float comparison is allowed (only arithmetic is refused)\n0.1d == 0.1        // => false — float 0.1 is really 0.1000000000000000055511…\n0.1d < 0.1         // => true — exactly below the float's true value\n(0.1).decimal() == 0.1d    // => true — the float's shortest decimal reading is 0.1",
-          "line": 228
+          "line": 229
         },
         {
           "kind": "text",
@@ -9476,7 +9476,7 @@
         {
           "kind": "example",
           "code": "decimal(\"1.50\") == \"1.50\"    // => true — the scale is part of the rendering\ndecimal(\"1.50\") == \"1.5\"     // => false — a different text, though the same NUMBER\ndecimal(\"1.50\") == 1.5d      // => true — numeric equality is scale-blind, text equality is not",
-          "line": 240
+          "line": 241
         },
         {
           "kind": "text",
@@ -9485,7 +9485,7 @@
         {
           "kind": "example",
           "code": "(1d).round(2, \"bank\")               // Error: invalid_value: (round) unknown rounding mode \"bank\", expected one of: ceiling, floor, down, up, half_down, half_up, half_even\n(1d).round(2, \"ROUND_HALF_EVEN\")    // Error: invalid_value: (round) unknown rounding mode \"ROUND_HALF_EVEN\", …\n(1d).round(2, 3)                    // Error: invalid_argument_type: (round) argument mode expects type string, got int",
-          "line": 266
+          "line": 267
         },
         {
           "kind": "text",
@@ -9494,7 +9494,7 @@
         {
           "kind": "example",
           "code": "(10d).div_round(4d, 2, \"half_even\")                 // => 2.50d — a money result carrying its cents\n10d / 4d                                            // => 2.5d — the operator keeps the natural scale\n(7d).div_round(3, 2, \"up\")                          // => 2.34d\n(100.00d).mul_percent_round(7.5d, 2, \"half_even\")   // => 7.50d\n(250000.00d).mul_add_round(0.0425d, 12.345d, 2, \"half_even\")   // => 10637.34d — 10637.345 is an exact tie\n(1000d).mul_div_round(31, 365, 2, \"half_up\")        // => 84.93d — one rounding on the exact numerator\n(2d).sqrt_round(4, \"half_even\")                     // => 1.4142d\n(1.000164383561643836d).pow_round(3650, 19, \"half_up\")   // => 1.8220289545384488980d — ten years of daily rests\n(1.126825d).nth_root_round(12, 10, \"half_up\")       // => 1.0099999977d\n(1.06d).pow_rational_round(5, 12, 19, \"half_up\")    // => 1.0245758393924285985d\n(-8d).pow_rational_round(2, 6, 0, \"half_up\")        // => -2d — 2/6 is reduced to 1/3 first\n(1d).exp_round(10, \"half_even\")                     // => 2.7182818285d\n(1000d).log10_round(4, \"half_even\")                 // => 3.0000d — an exact power of the base is exact",
-          "line": 294
+          "line": 295
         },
         {
           "kind": "text",
@@ -9503,7 +9503,7 @@
         {
           "kind": "example",
           "code": "(1d).div_round(0d, 2, \"up\")                  // Error: division_by_zero\n(1d).mul_div_round(1, 0, 2, \"up\")            // Error: division_by_zero\n(0d).pow_round(-1, 4, \"half_up\")             // Error: division_by_zero\n(-2d).sqrt_round(2, \"half_even\")             // Error: invalid_value: (sqrt_round) square root of negative number\n(0d).ln_round(4, \"half_even\")                // Error: invalid_value: (ln_round) argument outside the domain of the function\n(-4d).nth_root_round(2, 2, \"half_up\")        // Error: invalid_value: (nth_root_round) argument outside the domain of the function\n(4d).nth_root_round(16385, 2, \"half_up\")     // Error: invalid_value: (nth_root_round) degree must be at most 16384, got 16385\n(1d).div_round(3.0, 2, \"up\")                 // Error: invalid_argument_type: (div_round) argument first expects type decimal or int, got float\n(1d).div_round(3d, 20, \"up\")                 // Error: invalid_value: (div_round) scale must be between 0 and 19",
-          "line": 319
+          "line": 320
         },
         {
           "kind": "text",
@@ -9512,7 +9512,7 @@
         {
           "kind": "example",
           "code": "(1000.00d).allocate_equal(7, 2)\n// [142.86d, 142.86d, 142.86d, 142.86d, 142.86d, 142.85d, 142.85d]\n(1000.00d).allocate_equal_residual(7, 2, -1, \"half_up\")\n// [142.86d, 142.86d, 142.86d, 142.86d, 142.86d, 142.86d, 142.84d]\n(100.00d).allocate([1, 1, 1], 2)                  // => [33.34d, 33.33d, 33.33d]\n(100.00d).allocate_residual([1, 1, 1], 2, -1, \"half_up\")   // => [33.33d, 33.33d, 33.34d]\n(0.05d).allocate_equal(3, 2)                      // => [0.02d, 0.02d, 0.01d]\n(1000.00d).allocate_equal(7, 2).sum() == 1000.00d // => true",
-          "line": 350
+          "line": 351
         },
         {
           "kind": "text",
@@ -9521,7 +9521,7 @@
         {
           "kind": "example",
           "code": "(1.005d).allocate_equal(3, 2)                      // Error: invalid_value: (allocate_equal) scale 2 is below the amount's own scale 3\n(1.005d).round(2, \"half_even\").allocate_equal(3, 2) // => [0.34d, 0.33d, 0.33d]\n(1d).allocate_equal(0, 2)                          // Error: invalid_value: (allocate_equal) argument count must be positive, got 0\n(1000.00d).allocate_equal_residual(7, 2, 7, \"half_up\") // Error: index_out_of_bounds: (allocate_equal_residual) 7 out of range [0, 6]\n(100d).allocate([1, -1], 2)                        // Error: invalid_value: (allocate) ratio at index 1 is negative\n(100d).allocate([0, 0], 2)                         // Error: invalid_value: (allocate) ratios must not all be zero\n(100d).allocate([], 2)                             // Error: invalid_value: (allocate) ratios must not be empty",
-          "line": 364
+          "line": 365
         },
         {
           "kind": "text",
@@ -9530,7 +9530,7 @@
         {
           "kind": "example",
           "code": "(1.5d).repeat(2)    // Error: invalid_method: type decimal has no method repeat",
-          "line": 378
+          "line": 379
         },
         {
           "kind": "text",
@@ -9539,7 +9539,7 @@
       ],
       "pos": {
         "file": "core/decimal.go",
-        "line": 398
+        "line": 399
       },
       "members": [
         {
@@ -15810,12 +15810,12 @@
         },
         {
           "kind": "text",
-          "markdown": "\nThe **conversion** stays bare on purpose: `3 == 3.0` is `true`, so the two must produce the same key text and\nthe same `join` output. `(3.0).string()` is `\"3\"`, `f\"{3.0}\"` is `\"3\"`, and `json.encode` is unchanged.\n\n## Operators\n\n| operator | meaning | notes |\n| --- | --- | --- |\n| `+` `-` `*` `/` | IEEE arithmetic | result checked by the quarantine |\n| `%` | floating-point remainder | `5.5 % 2` → `1.5`; checked too |\n| `-x` | negation | arithmetic — checked (see below) |\n\n### The quarantine: NaN/Inf results raise\n\nEvery arithmetic result is checked; a would-be NaN or ±Inf raises a catchable error of kind `invalid_value`:\n"
+          "markdown": "\nThe **conversion** stays bare on purpose: `3 == 3.0` is `true`, so the two must produce the same key text and\nthe same `join` output. `(3.0).string()` is `\"3\"`, `f\"{3.0}\"` is `\"3\"`, and `json.encode` is unchanged.\n\n## Operators\n\n| operator | meaning | notes |\n| --- | --- | --- |\n| `+` `-` `*` `/` | IEEE arithmetic | result checked by the quarantine |\n| `%` | floating-point remainder | `5.5 % 2` → `1.5`; checked too |\n| `+x` | identity | answers `x` |\n| `-x` | negation | arithmetic — checked (see below) |\n\n### The quarantine: NaN/Inf results raise\n\nEvery arithmetic result is checked; a would-be NaN or ±Inf raises a catchable error of kind `invalid_value`:\n"
         },
         {
           "kind": "example",
           "code": "1.0 / 0.0       // Error: invalid_value: float overflow or division by zero\n-1.0 / 0.0      // Error: invalid_value: float overflow or division by zero\n0.0 / 0.0       // Error: invalid_value: invalid float arithmetic (NaN result)\n1e308 * 10.0    // Error: invalid_value: float overflow or division by zero — overflow to Inf\n1.0 % 0.0       // Error: invalid_value: invalid float arithmetic (NaN result)",
-          "line": 102
+          "line": 103
         },
         {
           "kind": "text",
@@ -15824,7 +15824,7 @@
         {
           "kind": "example",
           "code": "inf = float(\"inf\")\nnan = float(\"nan\")\n\ninf - inf       // Error: invalid_value: invalid float arithmetic (NaN result)\ninf + 1.0       // Error: invalid_value: float overflow or division by zero\nnan + 1.0       // Error: invalid_value: invalid float arithmetic (NaN result)\n-inf            // Error: invalid_value — unary minus is arithmetic; negate no sentinel",
-          "line": 112
+          "line": 113
         },
         {
           "kind": "text",
@@ -15833,7 +15833,7 @@
         {
           "kind": "example",
           "code": "1.5 + 1       // => 2.5\n1.5 + 1d      // Error: invalid_binary_operator: float + decimal — convert explicitly: 1.5.decimal() + 1d",
-          "line": 128
+          "line": 129
         },
         {
           "kind": "text",
@@ -15842,7 +15842,7 @@
         {
           "kind": "example",
           "code": "inf = float(\"inf\")       // +Inf (\"Infinity\" and case variants parse too)\nninf = float(\"-inf\")     // => -Inf\nnan = float(\"nan\")       // => NaN\n\ninf.is_inf()    // => true\nnan.is_nan()    // => true\n(1.5).is_nan()  // => false",
-          "line": 138
+          "line": 139
         },
         {
           "kind": "text",
@@ -15851,7 +15851,7 @@
         {
           "kind": "example",
           "code": "ninf := float(\"-inf\")\nninf.is_inf() && ninf.sign() < 0    // => true — \"is it -Inf\"",
-          "line": 150
+          "line": 151
         },
         {
           "kind": "text",
@@ -15860,7 +15860,7 @@
         {
           "kind": "example",
           "code": "inf := float(\"inf\")\nnan := float(\"nan\")\nnan == nan                     // => true — reflexive, unlike raw IEEE\nnan < float(\"-inf\")            // => true — NaN is the unique minimum\ninf > 1e308                    // => true\n[2.0, nan, 1.0, inf].sort()    // => [NaN, 1.0, 2.0, +Inf]\nnan == 1.0                     // => false\nnan < 1                        // => false — NaN orders below numbers, not against them piecewise",
-          "line": 160
+          "line": 161
         },
         {
           "kind": "text",
@@ -15869,7 +15869,7 @@
         {
           "kind": "example",
           "code": "(0.0).is_true()     // => false\n(-0.0).is_true()    // => false\n(0.5).is_true()     // => true\n!!0.0               // => false\nis_true(float(\"nan\"))          // Error: invalid_value: float NaN is neither true nor false in a boolean context\nfloat(\"nan\").is_true()         // Error: invalid_value — the same raise: member and free spelling agree\nif float(\"nan\") {}             // Error: invalid_value — and the same raise in a condition",
-          "line": 176
+          "line": 177
         },
         {
           "kind": "text",
@@ -15878,7 +15878,7 @@
         {
           "kind": "example",
           "code": "1 == 1.0                              // => true\n0.1d == 0.1                           // => false — float 0.1 is really 0.1000000000000000055511…\n0.1d < 0.1                            // => true — the decimal is below the float's true value\n9007199254740993 == 9007199254740993.0   // => false — that float literal rounds to …992",
-          "line": 193
+          "line": 194
         },
         {
           "kind": "text",
@@ -15887,7 +15887,7 @@
         {
           "kind": "example",
           "code": "(1.5).repeat(2)    // Error: invalid_method: type float has no method repeat",
-          "line": 207
+          "line": 208
         },
         {
           "kind": "text",
@@ -15896,7 +15896,7 @@
         {
           "kind": "example",
           "code": "\"ab\".repeat(2.0)    // => \"abab\" — 2.0 converts losslessly\n\"ab\".repeat(1.5)    // Error: invalid_value: (repeat) argument first must be a whole number, got 1.5",
-          "line": 229
+          "line": 230
         },
         {
           "kind": "text",
@@ -15905,7 +15905,7 @@
         {
           "kind": "example",
           "code": "float(\"1.5\")           // => 1.5\nfloat(\"inf\")           // => +Inf — a parse is not arithmetic; the value is legal\nfloat(\"nan\")           // => NaN\nfloat(\"abc\")           // Error: conversion: cannot convert string to float\nfloat(\"1e309\")         // Error: conversion: cannot convert string to float — not representable\n\"abc\".float(0.0)       // => 0.0 — the member's default rescues bad data\nundefined.float(1.0)   // => 1.0 — the maybe-missing form\nfloat(3)               // => 3.0",
-          "line": 242
+          "line": 243
         },
         {
           "kind": "text",
@@ -15914,7 +15914,7 @@
       ],
       "pos": {
         "file": "core/float.go",
-        "line": 255
+        "line": 256
       },
       "members": [
         {
@@ -17975,12 +17975,12 @@
         },
         {
           "kind": "text",
-          "markdown": "\nA literal with a decimal point, an exponent, or an `f` suffix is a [`float`](kavun:type/float); a `d` suffix makes a\n[`decimal`](kavun:type/decimal). A `.` followed by a letter is NOT a decimal point but a member call on the int —\n`30.seconds()`, `7.string()` need no parentheses (so `1.e5` is not a float: write `1e5` or `1.0e5`).\n\n## Operators\n\n| operator | meaning | notes |\n| --- | --- | --- |\n| `+` `-` `*` | add, subtract, multiply | raise on overflow |\n| `/` | division, truncated toward zero | `7 / 2` → `3`, `-7 / 2` → `-3`; raises on `/ 0` |\n| `%` | remainder (sign follows the dividend) | `-7 % 2` → `-1`; raises on `% 0` |\n| `&` `\\|` `^` `&^` | bitwise and, or, xor, and-not | never overflow |\n| `<<` `>>` | shift left / right | see the shift rules below |\n| `-x` | negation | raises on `-math.min_int` |\n| `^x` | bitwise complement | `^5` → `-6` |\n\n### Overflow raises, always\n\nEvery arithmetic overflow raises a catchable error of kind `invalid_value` with the message `int overflow`:\n"
+          "markdown": "\nA literal with a decimal point, an exponent, or an `f` suffix is a [`float`](kavun:type/float); a `d` suffix makes a\n[`decimal`](kavun:type/decimal). A `.` followed by a letter is NOT a decimal point but a member call on the int —\n`30.seconds()`, `7.string()` need no parentheses (so `1.e5` is not a float: write `1e5` or `1.0e5`).\n\n## Operators\n\n| operator | meaning | notes |\n| --- | --- | --- |\n| `+` `-` `*` | add, subtract, multiply | raise on overflow |\n| `/` | division, truncated toward zero | `7 / 2` → `3`, `-7 / 2` → `-3`; raises on `/ 0` |\n| `%` | remainder (sign follows the dividend) | `-7 % 2` → `-1`; raises on `% 0` |\n| `&` `\\|` `^` `&^` | bitwise and, or, xor, and-not | never overflow |\n| `<<` `>>` | shift left / right | see the shift rules below |\n| `+x` | identity | answers `x` |\n| `-x` | negation | raises on `-math.min_int` |\n| `^x` | bitwise complement | `^5` → `-6` |\n\n### Overflow raises, always\n\nEvery arithmetic overflow raises a catchable error of kind `invalid_value` with the message `int overflow`:\n"
         },
         {
           "kind": "example",
           "code": "math = import(\"math\")\n\nmath.max_int + 1            // Error: invalid_value: int overflow\nmath.min_int - 1            // Error: invalid_value: int overflow\nmath.min_int * -1           // Error: invalid_value: int overflow\n-math.min_int               // Error: invalid_value: int overflow — negation is arithmetic too\nmath.min_int / -1           // Error: invalid_value: int overflow — the one division that overflows\n3037000500 * 3037000500     // Error: invalid_value: int overflow",
-          "line": 83
+          "line": 84
         },
         {
           "kind": "text",
@@ -17989,7 +17989,7 @@
         {
           "kind": "example",
           "code": "io = import(\"io\")\n\nchecked_add = func(a, b) res {\n    defer func() {\n        e = recover()\n        if e != undefined { res = undefined; io.print(\"overflow: \", string(e)) }\n    }()\n    res = a + b\n}",
-          "line": 97
+          "line": 98
         },
         {
           "kind": "text",
@@ -17998,7 +17998,7 @@
         {
           "kind": "example",
           "code": "1 / 0    // Error: division_by_zero\n1 % 0    // Error: division_by_zero",
-          "line": 114
+          "line": 115
         },
         {
           "kind": "text",
@@ -18007,7 +18007,7 @@
         {
           "kind": "example",
           "code": "1 << 62      // => 4611686018427387904\n-1 << 1      // => -2 — sign preserved, nothing lost\n1 << 63      // Error: invalid_value: int overflow — the bit lands on the sign\n1 << 64      // Error: invalid_value: int overflow — count out of range\n5 << -1      // Error: invalid_value: int overflow — negative count\n\n-8 >> 1      // => -4\n5 >> 100     // => 0 — saturates at the sign bit\n-5 >> 100    // => -1 — saturates at the sign bit\n5 >> -1      // Error: invalid_value: int overflow — negative count",
-          "line": 125
+          "line": 126
         },
         {
           "kind": "text",
@@ -18016,7 +18016,7 @@
         {
           "kind": "example",
           "code": "1 + 1.5             // => 2.5 — float (float arithmetic rules apply: 1 / 0.0 raises)\n10 / 4.0            // => 2.5 — float\n3 + 1.5d            // => 4.5d — decimal\n10 / 4d             // => 2.5d — decimal",
-          "line": 142
+          "line": 143
         },
         {
           "kind": "text",
@@ -18025,7 +18025,7 @@
         {
           "kind": "example",
           "code": "1 == 1.0                                   // => true\n1 == 1d                                    // => true\n2 < 2.5                                    // => true\n2 < 2.5d                                   // => true\n9007199254740993 == 9007199254740992.0     // => false — exact, no rounding to float\n9007199254740993 == 9007199254740993.0     // => false — that float value IS ...992\n9007199254740993 < 9007199254740994.0      // => true",
-          "line": 156
+          "line": 157
         },
         {
           "kind": "text",
@@ -18034,7 +18034,7 @@
         {
           "kind": "example",
           "code": "5 == \"5\"     // => true — canonical form\n5 == \"05\"    // => false — \"05\" is not the canonical rendering of 5\n5 < \"6\"      // Error: invalid_binary_operator: int < string — numeric-vs-text ordering is undefined",
-          "line": 170
+          "line": 171
         },
         {
           "kind": "text",
@@ -18043,7 +18043,7 @@
         {
           "kind": "example",
           "code": "(5).repeat(2)     // Error: invalid_method: type int has no method repeat\narray(5, 3)       // => [5, 5, 5] — the promotion spelling: three copies of 5\nbytes(b'a', 3)    // => bytes([97, 97, 97])",
-          "line": 182
+          "line": 183
         },
         {
           "kind": "text",
@@ -18052,7 +18052,7 @@
         {
           "kind": "example",
           "code": "t := t\"2026-08-29T15:04:05.123456789Z\"\n30.seconds()                  // => 30000000000\n2.weeks() == 14.days()        // => true\nt + 90.minutes()              // an instant 90 minutes after t\nd := 90.minutes()\nd.in_hours()                  // => 1.5 — a float\nd.in_seconds()                // => 5400.0\nd.duration_string()           // => \"1h30m0s\"\n9223372037.seconds()          // Error: invalid_value: (seconds) the duration overflows int — int is checked",
-          "line": 211
+          "line": 212
         },
         {
           "kind": "text",
@@ -18061,7 +18061,7 @@
         {
           "kind": "example",
           "code": "int(\"123\")            // => 123\nint(\"12.5\")           // Error: conversion: cannot convert string to int — parse, not truncate\nint(\"0x2a\")           // Error: conversion: cannot convert string to int\n\"abc\".int(0)          // => 0 — the member's default rescues bad data\nundefined.int(5)      // => 5 — the maybe-missing form\nint(undefined)        // Error: conversion: cannot convert undefined to int: value is missing",
-          "line": 237
+          "line": 238
         },
         {
           "kind": "text",
@@ -18070,7 +18070,7 @@
       ],
       "pos": {
         "file": "core/int.go",
-        "line": 247
+        "line": 248
       },
       "members": [
         {
@@ -30795,12 +30795,12 @@
         },
         {
           "kind": "text",
-          "markdown": "\nA selection that finds nothing is not absence: a locator miss (`[1, 2].index(9)`) and an aggregation on an empty\nsequence (`[].first()`) raise `not_found` unless a trailing default is given, which they then answer as-is —\n`[1, 2].index(9, -1)` → `-1`, `[].first(0)` → `0`, `[1, 2].index(9, undefined)` → `undefined`. A read of a missing part is not absence either:\n`d[\"missing\"]` and `r.missing` raise (see [dict](kavun:type/dict) and [record](kavun:type/record)).\n\n## Operators\n\nOne rule governs everything here: `undefined` **answers questions about itself; any operator that needs its\nvalue raises** — an operation produces a valid value or raises, and absence is no exception. The test is \"do we\nknow the answer without knowing the value?\":\n\n| operator | with `undefined` |\n| --- | --- |\n| `==` / `!=` | answers: `undefined` equals itself and nothing else |\n| `u in xs`, `u not in xs` | answer on an array: `undefined` is an element like any other, compared with `==`; a string, runes, bytes, a dict and a range raise `invalid_argument_type`, as for any argument of the wrong type |\n| `!u`, `u ? a : b`, `if u`, `u && x`, `u \\|\\| x`, `is_true(u)` | answer: `undefined` is falsy |\n| `x ?= y` | assigns `y` when `x` is `undefined` |\n| `+` `-` `*` `/` `%`, `&` `\\|` `^` `&^` `<<` `>>`, `<` `>` `<=` `>=` | raise `invalid_binary_operator`, with `undefined` on either side or both |\n| `-u`, `^u` | raise `invalid_unary_operator` |\n| `+u` | answers `undefined`: unary `+` answers its operand unchanged, on every type |\n| `x += y`, `x -= y`, …, `x++`, `x--` | raise as their operator does; the target keeps its value |\n| `xs in u`, `u[k]`, `u.name`, `u[i:j]`, `u()`, `for x in u` | raise: absence has no elements, no parts, nothing to call |\n"
+          "markdown": "\nA selection that finds nothing is not absence: a locator miss (`[1, 2].index(9)`) and an aggregation on an empty\nsequence (`[].first()`) raise `not_found` unless a trailing default is given, which they then answer as-is —\n`[1, 2].index(9, -1)` → `-1`, `[].first(0)` → `0`, `[1, 2].index(9, undefined)` → `undefined`. A read of a missing part is not absence either:\n`d[\"missing\"]` and `r.missing` raise (see [dict](kavun:type/dict) and [record](kavun:type/record)).\n\n## Operators\n\nOne rule governs everything here: `undefined` **answers questions about itself; any operator that needs its\nvalue raises** — an operation produces a valid value or raises, and absence is no exception. The test is \"do we\nknow the answer without knowing the value?\":\n\n| operator | with `undefined` |\n| --- | --- |\n| `==` / `!=` | answers: `undefined` equals itself and nothing else |\n| `u in xs`, `u not in xs` | answer on an array: `undefined` is an element like any other, compared with `==`; a string, runes, bytes, a dict and a range raise `invalid_argument_type`, as for any argument of the wrong type |\n| `!u`, `u ? a : b`, `if u`, `u && x`, `u \\|\\| x`, `is_true(u)` | answer: `undefined` is falsy |\n| `x ?= y` | assigns `y` when `x` is `undefined` |\n| `+` `-` `*` `/` `%`, `&` `\\|` `^` `&^` `<<` `>>`, `<` `>` `<=` `>=` | raise `invalid_binary_operator`, with `undefined` on either side or both |\n| `+u`, `-u`, `^u` | raise `invalid_unary_operator` |\n| `x += y`, `x -= y`, …, `x++`, `x--` | raise as their operator does; the target keeps its value |\n| `xs in u`, `u[k]`, `u.name`, `u[i:j]`, `u()`, `for x in u` | raise: absence has no elements, no parts, nothing to call |\n"
         },
         {
           "kind": "example",
-          "code": "undefined == undefined     // => true\nundefined != undefined     // => false\nundefined == 0             // => false — absence equals nothing but itself\nundefined in [1, undefined] // => true — undefined is the element looked for\nundefined in \"abc\"         // Error: invalid_argument_type\nundefined in dict({a: 1})  // Error: invalid_argument_type\nundefined in (1..3)        // Error: invalid_argument_type\n+undefined                 // => undefined\nundefined && true          // => undefined — && and || answer one of their operands, as always\nundefined || 5             // => 5\nundefined + 1              // Error: invalid_binary_operator: undefined + int — hint: undefined has no value: test for it with == / !=, or supply a default\n\"a\" + undefined            // Error: invalid_binary_operator: string + undefined\nundefined < 1              // Error: invalid_binary_operator: undefined < int\n-undefined                 // Error: invalid_unary_operator: - undefined",
-          "line": 71
+          "code": "undefined == undefined     // => true\nundefined != undefined     // => false\nundefined == 0             // => false — absence equals nothing but itself\nundefined in [1, undefined] // => true — undefined is the element looked for\nundefined in \"abc\"         // Error: invalid_argument_type\nundefined in dict({a: 1})  // Error: invalid_argument_type\nundefined in (1..3)        // Error: invalid_argument_type\nundefined && true          // => undefined — && and || answer one of their operands, as always\nundefined || 5             // => 5\nundefined + 1              // Error: invalid_binary_operator: undefined + int — hint: undefined has no value: test for it with == / !=, or supply a default\n\"a\" + undefined            // Error: invalid_binary_operator: string + undefined\nundefined < 1              // Error: invalid_binary_operator: undefined < int\n-undefined                 // Error: invalid_unary_operator: - undefined\n+undefined                 // Error: invalid_unary_operator: + undefined",
+          "line": 70
         },
         {
           "kind": "text",
@@ -30809,7 +30809,7 @@
         {
           "kind": "example",
           "code": "[undefined].sum()          // => undefined\n[undefined].min()          // => undefined\n[undefined, 1].min()       // Error: invalid_binary_operator\n[undefined].avg()          // Error: invalid_binary_operator",
-          "line": 94
+          "line": 93
         },
         {
           "kind": "text",
@@ -30818,7 +30818,7 @@
         {
           "kind": "example",
           "code": "r := {name: \"Ann\"}\nr.?age != undefined && r.?age >= 18   // => false — && stops before the comparison\ndict({name: \"Ann\"}).get(\"age\", 0) + 1   // => 1 — the member's trailing default\nage := r.?age\nage ?= 0\nage + 1                               // => 1\nr.?age.int(0) + 1                     // => 1 — the conversion member's default\n[3, undefined, 4].remove(undefined).sum()   // => 7",
-          "line": 103
+          "line": 102
         },
         {
           "kind": "text",
@@ -30827,7 +30827,7 @@
         {
           "kind": "example",
           "code": "1 in undefined          // Error: invalid_binary_operator — membership in an\n                        // absent container is a program error, not an absent answer\nu := undefined\nu()                     // Error: not_callable\nfor x in undefined { }  // Error: not_iterable — absence has no elements,\n                        // not zero of them; is_iterable(undefined) is false",
-          "line": 117
+          "line": 116
         },
         {
           "kind": "text",
@@ -30836,7 +30836,7 @@
         {
           "kind": "example",
           "code": "undefined[0]               // Error: key_not_found\nundefined[\"a\"]             // Error: key_not_found\nundefined.a                // Error: invalid_selector\nundefined[?0]              // => undefined — a soft read answers the miss\nundefined.?a               // => undefined\nundefined[0:1]             // Error: key_not_found\nundefined[0:?1]            // => undefined\nundefined@(0)              // Error: key_not_found — the subset access reads its keys the same way\nundefined@(?0, ?1)         // => undefined — every key soft: nothing to narrow",
-          "line": 131
+          "line": 130
         },
         {
           "kind": "text",
@@ -30845,7 +30845,7 @@
         {
           "kind": "example",
           "code": "{a: 1}.?b.int(-1)           // => -1 — instead of: x := {a: 1}.?b; if x == undefined { ... }\n{a: 1}.?b.string(\"-\")       // => \"-\"\n{a: 1}.?a.int(-1)           // => 1 — on a present value the member is the ordinary conversion",
-          "line": 153
+          "line": 152
         },
         {
           "kind": "text",
@@ -30854,7 +30854,7 @@
         {
           "kind": "example",
           "code": "def := [1, 2]\ngot := undefined.array(def)     // got IS def — the rescue answers your value\ngot[0] = 9                      // def is [9, 2]\narray(def)                      // ... whereas the CONVERSION always builds a new array\nundefined.array(def.copy())     // say so explicitly when the default must be private",
-          "line": 165
+          "line": 164
         },
         {
           "kind": "text",
@@ -30863,7 +30863,7 @@
         {
           "kind": "example",
           "code": "undefined.int()             // Error: conversion: cannot convert undefined to int: value is missing",
-          "line": 176
+          "line": 175
         },
         {
           "kind": "text",
@@ -30872,7 +30872,7 @@
       ],
       "pos": {
         "file": "core/undefined.go",
-        "line": 182
+        "line": 181
       },
       "members": [
         {

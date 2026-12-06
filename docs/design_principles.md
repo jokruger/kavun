@@ -428,8 +428,8 @@ byte(255) + byte(1)        // byte(0) — byte is modular
 ## P-21 `undefined` answers questions about itself; an operator that needs its value raises
 
 **Rule.** `undefined` is absence, not a value: it answers `==`, `!=`, truthiness and `?=`, and every operator that
-needs its value raises — arithmetic, bitwise, concatenation and order on either side, unary `-` / `^`, the compound
-assignments and `++` / `--`. `undefined in xs` answers on an array only; unary `+` answers its operand unchanged. A
+needs its value raises — arithmetic, bitwise, concatenation and order on either side, unary `+` / `-` / `^`, the
+compound assignments and `++` / `--`. `undefined in xs` answers on an array only. A
 member built on an operator (`sum`, `min`, `sort`, the `_by` orderings) follows it, and on a one-element receiver,
 where no operator runs, answers that element ([types.md](types.md#members-and-operators-correspond)).
 

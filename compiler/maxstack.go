@@ -98,7 +98,7 @@ func analyzeOp(ci bc.Instruction) stackEffect {
 		e.net = 0
 
 	// 1 input, 1 output
-	case opcodes.UnaryBitNot, opcodes.UnaryNeg, opcodes.UnaryNot, opcodes.Immutable, opcodes.FormatStaticSpec:
+	case opcodes.UnaryBitNot, opcodes.UnaryNeg, opcodes.UnaryPlus, opcodes.UnaryNot, opcodes.Immutable, opcodes.FormatStaticSpec:
 		e.net = 0
 
 	// 1 input, 1 output

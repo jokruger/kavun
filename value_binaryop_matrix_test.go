@@ -224,6 +224,10 @@ func TestMatrix_Unary(t *testing.T) {
 		require.True(t, et)
 	})
 
+	// + is the numeric identity, answered exactly where - is
+	matrixUnaryOK(t, "+ int -> int", tokens.Add, core.IntValue(-5), core.IntValue(-5))
+	matrixUnaryOK(t, "+ float -> float", tokens.Add, core.FloatValue(-5), core.FloatValue(-5))
+	matrixUnaryOK(t, "+ byte -> byte", tokens.Add, core.ByteValue(200), core.ByteValue(200))
 	matrixUnaryOK(t, "- int -> int", tokens.Sub, core.IntValue(5), core.IntValue(-5))
 	matrixUnaryOK(t, "- float -> float", tokens.Sub, core.FloatValue(5), core.FloatValue(-5))
 	matrixUnaryOK(t, "- byte -> byte (ring negation)", tokens.Sub, core.ByteValue(1), core.ByteValue(255))
@@ -235,11 +239,15 @@ func TestMatrix_Unary(t *testing.T) {
 	matrixUnaryErr(t, "- rune -> vm error (position type, not a ring)", tokens.Sub, core.RuneValue('a'))
 	matrixUnaryErr(t, "- bool -> vm error (no arithmetic at all)", tokens.Sub, core.True)
 	matrixUnaryErr(t, "- string -> vm error (no implicit number parsing)", tokens.Sub, core.NewStringValue("5"))
+	matrixUnaryErr(t, "+ string -> vm error (no implicit number parsing)", tokens.Add, core.NewStringValue("5"))
+	matrixUnaryErr(t, "+ rune -> vm error (position type, not a number)", tokens.Add, core.RuneValue('a'))
+	matrixUnaryErr(t, "+ bool -> vm error (no arithmetic at all)", tokens.Add, core.True)
+	matrixUnaryErr(t, "+ error -> vm error", tokens.Add, core.NewErrorValue(core.Undefined, core.KindUser, errs.CategoryUser, false))
 	matrixUnaryErr(t, "^ rune -> vm error (rune excluded from bitwise entirely)", tokens.Xor, core.RuneValue('a'))
 	matrixUnaryErr(t, "- error -> vm error", tokens.Sub, core.NewErrorValue(core.Undefined, core.KindUser, errs.CategoryUser, false))
 	matrixUnaryErr(t, "^ error -> vm error", tokens.Xor, core.NewErrorValue(core.Undefined, core.KindUser, errs.CategoryUser, false))
 	// a unary operator needs the value: on undefined it raises, with undefined's guidance
-	for _, op := range []token.Token{tokens.Sub, tokens.Xor} {
+	for _, op := range []token.Token{tokens.Add, tokens.Sub, tokens.Xor} {
 		t.Run(op.String()+" undefined -> vm error (undefined has no value)", func(t *testing.T) {
 			_, err := core.Undefined.UnaryOp(op)
 			require.Equal(t, errs.KindInvalidUnaryOperator, kindOfErr(err))
@@ -635,6 +643,7 @@ func TestMatrix_UUID(t *testing.T) {
 	matrixBothErr(t, "uuid", lo, tokens.Add, "bytes", core.NewBytesValue([]byte{1}, false))
 	matrixBothErr(t, "uuid", lo, tokens.Sub, "int", core.IntValue(1))
 	matrixUnaryErr(t, "-uuid -> vm error", tokens.Sub, lo)
+	matrixUnaryErr(t, "+uuid -> vm error", tokens.Add, lo)
 	matrixUnaryErr(t, "^uuid -> vm error", tokens.Xor, lo)
 	// the universal rule: ordering with undefined raises, either side
 	matrixUndefinedErr(t, lo, tokens.Less, core.Undefined)

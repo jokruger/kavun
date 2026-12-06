@@ -365,7 +365,7 @@ func (c *Compiler) compileUnaryExpr(node *expression.Unary) (err error) {
 	case tokens.Xor:
 		_, err = c.emitAt(node, node.TokenPos, NewUnaryBitNot())
 	case tokens.Add:
-		// do nothing?
+		_, err = c.emitAt(node, node.TokenPos, NewUnaryPlus())
 	default:
 		return c.errorf(node, "invalid unary operator: %s", node.Token.String())
 	}

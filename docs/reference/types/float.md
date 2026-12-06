@@ -63,6 +63,7 @@ the same `join` output. `(3.0).string()` is `"3"`, `f"{3.0}"` is `"3"`, and `jso
 | --- | --- | --- |
 | `+` `-` `*` `/` | IEEE arithmetic | result checked by the quarantine |
 | `%` | floating-point remainder | `5.5 % 2` → `1.5`; checked too |
+| `+x` | identity | answers `x` |
 | `-x` | negation | arithmetic — checked (see below) |
 
 ### The quarantine: NaN/Inf results raise

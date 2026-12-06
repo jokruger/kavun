@@ -71,6 +71,7 @@ var opInfo = [...]OpDescr{
 	opcodes.AssignProperty:             {"ASSIGN_PROPERTY", OpFallThrough},
 	opcodes.AssignIndexN:               {"ASSIGN_INDEX_N", OpFallThrough},
 	opcodes.AssignPropertyN:            {"ASSIGN_PROPERTY_N", OpFallThrough},
+	opcodes.UnaryPlus:                  {"UNARY_PLUS", OpFallThrough},
 	opcodes.BinaryOp:                   {"BINARY_OP", OpFallThrough},
 	opcodes.CallFunction:               {"CALL_FUNCTION", OpFallThrough},
 	opcodes.CallMember:                 {"CALL_MEMBER", OpFallThrough},

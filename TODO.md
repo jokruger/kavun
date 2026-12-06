@@ -53,9 +53,6 @@ Places where a mistaken script silently lands in another valid reading instead o
 - **T168** · A `bool` among numbers orders silently — `1 < true` is `false`, `true < 2` is `true`, so
   `[1, true, 0].sort()` answers `[0, 1, true]` without raising. Settle the comparison rules of `bool` against the
   numeric types (with T076).
-- **T171** · What unary `+` means — it is compiled to nothing for every type: `+"a"` is `"a"`, `+[1]` is `[1]`,
-  `+undefined` is `undefined`. Decide: a numeric identity that raises on anything else (as unary `-` does), or
-  remove it.
 - **T172** · Aggregators on a one-element receiver — a member that runs no operator on a one-element receiver
   answers the element, so `[undefined].sum()` / `.min()` / `.max()` / `.sort()` answer `undefined` /
   `[undefined]`, while `[undefined].avg()` (it divides) and every longer receiver holding `undefined` raise.

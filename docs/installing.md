@@ -90,7 +90,7 @@ A compiled file also carries the bytecode version it was built for, and a newer 
 why a file is refused instead of refusing:
 
 ```text
-core version:  4.1 (this engine: 4.1)
+core version:  4.2 (this engine: 4.2)
 host version:  0.0 (this process: 0.0)
 signed:        yes, signature valid
 imports:       io

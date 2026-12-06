@@ -608,11 +608,9 @@ func TestUndefinedOperand(t *testing.T) {
 			`undefined in dict({a: 1})`, `undefined in (1..3)`, `undefined not in "abc"`} {
 			expectError(t, `out = `+c, opts, "invalid_argument_type: (in) argument")
 		}
-		// unary + answers its operand unchanged, on every type, undefined included
-		expectRun(t, `out = +undefined`, opts, core.Undefined)
-		expectRun(t, `u := undefined; out = +u`, opts, core.Undefined)
-		expectRun(t, `out = +"a"`, opts, "a")
-		expectRun(t, `out = +[1]`, opts, ARR{1})
+		// unary + is the numeric identity: like unary -, it needs the value and raises on undefined
+		expectErrorHint(t, `out = +undefined`, opts, "invalid_unary_operator: + undefined", "undefined has no value: test for it with == / !=, or supply a default")
+		expectError(t, `u := undefined; out = +u`, opts, "invalid_unary_operator: + undefined")
 
 		// everything built on an operator follows it
 		for _, c := range []string{`[3, undefined].sum()`, `[undefined, 3].sum()`, `[3, undefined].avg()`, `[undefined].avg()`,
@@ -1911,6 +1909,21 @@ func TestInteger(t *testing.T) {
 	expectRun(t, `out = 5 % 3 + 4`, nil, 6)
 	expectRun(t, `out = +5`, nil, 5)
 	expectRun(t, `out = +5 + -5`, nil, 0)
+	expectRun(t, `x := -7; out = +x`, nil, -7)
+	expectRun(t, `out = +import("math").min_int`, nil, int64(math.MinInt64))
+
+	// unary + is the numeric identity: it answers on exactly the types unary - answers on (int, float, decimal,
+	// byte) and raises invalid_unary_operator on every other one — no implicit number parsing, no pass-through
+	expectRun(t, `out = +2.5d == 2.5d`, nil, true)
+	expectRun(t, `b := byte(7); out = +b == b`, nil, true)
+	for _, c := range []struct{ src, typ string }{
+		{`"5"`, "string"}, {`runes("5")`, "runes"}, {`bytes("5")`, "bytes"}, {`[1]`, "array"}, {`{a: 1}`, "record"},
+		{`dict({a: 1})`, "dict"}, {`(1..3)`, "range"}, {`true`, "bool"}, {`'a'`, "rune"}, {`date("2026-01-02")`, "date"},
+		{`error("x")`, "error"},
+	} {
+		expectError(t, `x := `+c.src+`; out = +x`, nil, "invalid_unary_operator: + "+c.typ)
+		expectError(t, `out = +`+c.src, nil, "invalid_unary_operator: + "+c.typ)
+	}
 
 	// rune owns int+rune arithmetic (offset, stays rune) — int declines and reflects to rune's hook.
 	expectRun(t, `out = 9 + '0'`, nil, rune(57)) // '0' is 48 in ASCII; 9 + 48 = 57 = '9'
@@ -19098,6 +19111,7 @@ var situationalMistakes = []struct {
 	{"situational/module function operand", "m := import(\"math\")\nx := m.cbrt + 1", errs.KindInvalidBinaryOperator, "this is a function: call it to use its result"},
 	{"situational/unary minus of a function", "f := func() { return 1 }\nx := -f", errs.KindInvalidUnaryOperator, "f is a function: call it, f()"},
 	{"situational/unary ^ of a bound member", "s := \"ab\"\nx := ^s.len", errs.KindInvalidUnaryOperator, "len is a function: call it, x.len()"},
+	{"situational/unary plus of a bound member", "s := \"ab\"\nx := +s.len", errs.KindInvalidUnaryOperator, "len is a function: call it, x.len()"},
 	{"situational/array + function keeps its hint", "f := func() { return 1 }\nx := [1] + f", errs.KindInvalidBinaryOperator, "+ joins two arrays; to add one element, use push"},
 	{"situational/undefined + function keeps its hint", "f := func() { return 1 }\nx := undefined + f", errs.KindInvalidBinaryOperator, "undefined has no value: test for it with == / !=, or supply a default"},
 	{"situational/a member's own operator", "f := func() { return 1 }\nx := [f, 1].sum()", errs.KindInvalidBinaryOperator, ""},

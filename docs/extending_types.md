@@ -12,9 +12,10 @@ document is implementation vocabulary a script author never needs.
 
 ## The problem this solves
 
-Kavun's operators (`+ - * / % & | ^ &^ << >> < > <= >=`, unary `- ! ^`) dispatch through a
+Kavun's operators (`+ - * / % & | ^ &^ << >> < > <= >=`, unary `+ - ! ^`) dispatch through a
 per-type `BinaryOp`/`UnaryOp` hook in `core.ValueTypeDescr`, one per builtin/embedder type, stored
-in `ValueTypes[256]`. A naive lhs-only dispatch (call the left operand's hook, done) has two
+in `ValueTypes[256]`. Unary `+` reaches `UnaryOp` as `tokens.Add`: a numeric host type answers it with the
+operand (the builtin numeric types do), any other declines and so raises `invalid_unary_operator`. A naive lhs-only dispatch (call the left operand's hook, done) has two
 recurring failure modes once more than one type wants to participate in the same pairing:
 
 - **Asymmetric bugs.** If only the lhs type's hook can ever fire, `a op b` and `b op a` can only

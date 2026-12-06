@@ -75,5 +75,6 @@ const (
 	AccessPropertyN            = 66 // Name form x.(a, ?b) into an array (stack: recv); Op3 = static Unpacks index of the names (Name, Soft)
 	AssignIndexN               = 67 // Multi-write x[k1, …, kN] = value (stack: value, recv, item1 … itemN); Op1 = N
 	AssignPropertyN            = 68 // Multi-write by name x.(a, b) = value (stack: value, recv); Op3 = static Unpacks index of the names
-	// 69...255 are reserved for future use; adding one bumps the core bytecode version (minor), renumbering it (major)
+	UnaryPlus                  = 69 // Unary plus (+x): the numeric identity, raising on a non-numeric operand; no operands
+	// 70...255 are reserved for future use; adding one bumps the core bytecode version (minor), renumbering it (major)
 )

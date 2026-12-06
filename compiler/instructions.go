@@ -47,6 +47,10 @@ func NewUnaryNeg() bc.Instruction {
 	return bc.Instruction{Op: opcodes.UnaryNeg}
 }
 
+func NewUnaryPlus() bc.Instruction {
+	return bc.Instruction{Op: opcodes.UnaryPlus}
+}
+
 func NewUnaryNot() bc.Instruction {
 	return bc.Instruction{Op: opcodes.UnaryNot}
 }
