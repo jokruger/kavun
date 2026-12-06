@@ -53,11 +53,6 @@ Places where a mistaken script silently lands in another valid reading instead o
 - **T168** · A `bool` among numbers orders silently — `1 < true` is `false`, `true < 2` is `true`, so
   `[1, true, 0].sort()` answers `[0, 1, true]` without raising. Settle the comparison rules of `bool` against the
   numeric types (with T076).
-- **T172** · Aggregators on a one-element receiver — a member that runs no operator on a one-element receiver
-  answers the element, so `[undefined].sum()` / `.min()` / `.max()` / `.sort()` answer `undefined` /
-  `[undefined]`, while `[undefined].avg()` (it divides) and every longer receiver holding `undefined` raise.
-  Decide whether the aggregators should check their elements (and which: `undefined` only, or every element no
-  operator would accept, e.g. `["a"].sum()`).
 - **T180** · A two-argument function as an element callback reads `(index, element)` silently — `xs.map(f)` with
   `f(a, b)` calls `f(index, element)`, so a function meant for two values gets the position as its first one and
   answers something plausible (JavaScript's `[3, 1].map(Math.min)` → `[NaN, NaN]` is the classic case). Decide

@@ -15121,6 +15121,48 @@ func TestOrderFamily(t *testing.T) {
 	expectRun(t, `out = [2, undefined, 1].map(x => x.int(0)).sort()`, nil, ARR{0, 1, 2})
 }
 
+// TestMemberRaisesFromItsCalls pins P-25: a member that applies operators or functions raises only from the calls it
+// makes. Per-element functions (a key, a test, a mapping) run on every element; the operator (sum's +, the orderings'
+// <, avg's /) and a comparator run between elements — so a one-element receiver answers its element whatever it is,
+// a type with no such operator included, and the same receiver with two elements raises at the operator.
+func TestMemberRaisesFromItsCalls(t *testing.T) {
+	// no operator between elements: the element is the answer, whatever its type
+	for _, c := range []struct {
+		elem string
+		want any    // nil: compare the result's type with typ
+		typ  string
+	}{
+		{`undefined`, core.Undefined, ""}, {`{a: 1}`, MAP{"a": 1}, ""}, {`true`, true, ""}, {`dict({a: 1})`, MAP{"a": 1}, ""},
+		{`error("x")`, nil, "error"}, {`(1..2)`, nil, "range"}, {`func() { return 1 }`, nil, "function"},
+	} {
+		for _, m := range []string{"sum()", "min()", "max()", "min_by(x => 1)", "max_by(x => 1)"} {
+			if c.want == nil {
+				expectRun(t, `x := `+c.elem+`; out = type_name([x].`+m+`)`, nil, c.typ)
+				continue
+			}
+			expectRun(t, `out = [`+c.elem+`].`+m, nil, c.want)
+		}
+		for _, m := range []string{"sort()", "rsort()", "sort_by(x => x)", "rsort_by(x => x)", "sort_with((a, b) => 1 / 0)"} {
+			expectRun(t, `x := `+c.elem+`; out = [x].`+m+`.len()`, nil, 1)
+		}
+	}
+	// two elements: the operator runs and raises
+	for _, c := range []string{`[{a: 1}, {a: 2}].min()`, `[{a: 1}, {a: 2}].sort()`, `[true, false].sum()`,
+		`[undefined, undefined].max()`, `[(1..2), (1..2)].sort_by(x => x)`} {
+		expectError(t, `out = `+c, nil, "invalid_binary_operator")
+	}
+	// avg always divides, so one element is enough to raise
+	expectError(t, `out = [{a: 1}].avg()`, nil, "invalid_binary_operator: record / int")
+	// a per-element function runs on every element, one element included; a comparator runs between elements only
+	for _, m := range []string{"min_by(k)", "max_by(k)", "sort_by(k)", "rsort_by(k)", "unique_by(k)", "group_by(k)", "count_by(k)"} {
+		expectRun(t, `n := 0; k := x => { n++; return x }; [7].`+m+`; out = n`, nil, 1)
+	}
+	expectRun(t, `n := 0; [7].sort_with((a, b) => { n++; return a < b }); out = n`, nil, 0)
+	expectError(t, `out = [7].min_by(x => 1 / 0)`, nil, "division_by_zero")
+	// reduce has a start value, so it calls its function for a single element
+	expectRun(t, `n := 0; [7].reduce(0, (a, x) => { n++; return a + x }); out = n`, nil, 1)
+}
+
 // TestReplaceCeiling pins the output-size guard of replace / replace_if (+ _in_place) on text: a result past the
 // sequence ceiling raises invalid_value before it is built (65536 × 65537 > 4294967296), and an _in_place twin
 // leaves its receiver untouched.

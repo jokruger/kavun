@@ -430,8 +430,8 @@ byte(255) + byte(1)        // byte(0) — byte is modular
 **Rule.** `undefined` is absence, not a value: it answers `==`, `!=`, truthiness and `?=`, and every operator that
 needs its value raises — arithmetic, bitwise, concatenation and order on either side, unary `+` / `-` / `^`, the
 compound assignments and `++` / `--`. `undefined in xs` answers on an array only. A
-member built on an operator (`sum`, `min`, `sort`, the `_by` orderings) follows it, and on a one-element receiver,
-where no operator runs, answers that element ([types.md](types.md#members-and-operators-correspond)).
+member built on an operator (`sum`, `min`, `sort`, the `_by` orderings) follows it wherever it applies the operator
+(P-25): on a one-element receiver it applies none and answers that element.
 
 **Check.** Do we know the answer without knowing the value?
 
@@ -446,7 +446,8 @@ undefined + 1                    // raises invalid_binary_operator
 dict({a: 1}).get("b", 0) + 1     // 1 — a default states what absence means
 ```
 
-**Pinned by.** `TestMatrix_Universal`, `TestMatrix_Unary`, `TestUndefinedOperand`, `TestOrderFamily`.
+**Pinned by.** `TestMatrix_Universal`, `TestMatrix_Unary`, `TestUndefinedOperand`, `TestOrderFamily`,
+`TestMemberRaisesFromItsCalls`.
 
 ## P-22 The message says what happened; the hint says what to do
 
@@ -526,3 +527,28 @@ it was passed.
 **Pinned by.** `TestLocatorMissRaises`, `TestEmptySequenceAggregatesRaise`, `TestMemberTemplateParity`,
 `TestMistakeCorpus` (every miss hint), `TestSituationalHintAdvice` (each hint followed); the one-reading shape by
 docs and review.
+
+## P-25 A member raises from the calls it makes
+
+**Rule.** A member that applies an operator or a function to its elements raises only from the calls it makes. A
+per-element function — a key (`min_by`, `sort_by`, `group_by`, …), a test, a mapping — runs on every element; the
+operator (`sum`'s `+`, the orderings' `<`) and a comparator (`sort_with`) run between elements. So a one-element
+receiver answers its element whatever it is, and the same element raises once there is a second to apply the
+operator to. A member that always applies its operator raises on one element too (`avg` divides by the count).
+
+**Check.** Which calls does the member make on this receiver? Does the error come from one of them?
+
+**Why.** Whether a value accepts an operator is known only by applying it: a host type may order some of its values
+and refuse others, and `sum` is not number-only (`["a", "b"].sum()` is `"ab"`). A check before the call would be a
+guess at what the operator answers, and a guess that refuses a valid call is worse than none. Nothing is lost by not
+guessing: the answer is the element itself, and the next operator applied to it raises where it does (P-21).
+
+```go
+[{a: 1}].min()            // {"a": 1} — nothing to compare it with
+[{a: 1}, {a: 2}].min()    // raises invalid_binary_operator: record < record
+[undefined].sum()         // undefined
+[undefined].avg()         // raises invalid_binary_operator: undefined / int — avg always divides
+[7].min_by(x => 1 / 0)    // raises division_by_zero — the key runs on the one element
+```
+
+**Pinned by.** `TestMemberRaisesFromItsCalls`, `TestUndefinedOperand`, `TestOrderFamily`.
