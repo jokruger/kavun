@@ -3,9 +3,9 @@
 // Safe access to partial data.
 // See docs/examples.md for the explanatory write-up.
 
-io = import("io")
+io := import("io")
 
-response = {
+response := {
   user: {
     name: "Grace",
     address: {city: "Kherson"},
@@ -16,7 +16,7 @@ response = {
 io.print(response.user.address.city)        // Kherson
 
 // A missing field raises; a soft read `.?` marks each step that may be absent and answers undefined there.
-zip = response.?account.?billing.?zip
+zip := response.?account.?billing.?zip
 io.print(zip)                               // undefined
 
 // `?=` fills in a value only where there is none.
@@ -24,19 +24,19 @@ zip ?= "00000"
 io.print(f"zip: {zip}")                     // zip: 00000
 
 // Destructuring takes the parts by name; `?name` binds undefined where the field is absent.
-name, ?email = response.user
+name, ?email := response.user
 io.print(f"{name} {email}")                 // Grace undefined
 
 // Several fields at once, under names of our own: the name form reads them into an array, which unpacks.
-who, phone = response.user.(name, ?phone)
+who, phone := response.user.(name, ?phone)
 io.print(f"{who} {phone}")                  // Grace undefined
 
 // The subset access keeps the record shape: only the fields that are there, a soft miss left out.
-contact = response.user@("name", ?"phone")
+contact := response.user@("name", ?"phone")
 io.print(contact)                           // {"name": "Grace"}
 
 // Defaults for a record of options: each field is set only when missing.
-opts = {port: 9090}
+opts := {port: 9090}
 opts.port ?= 8080
 opts.host ?= "localhost"
 io.print(f"{opts.host}:{opts.port}")        // localhost:9090

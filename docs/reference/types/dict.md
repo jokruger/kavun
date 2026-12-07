@@ -36,14 +36,14 @@ There is no dict literal — `{a: 1}` is a [record](record.md) literal. A dict i
 constructor:
 
 ```go
-d = dict({a: 1, b: 2})       // from a record literal: dict({"a": 1, "b": 2})
-q = dict({"x y": 1})         // string key form for keys that aren't identifiers
-e = dict()                   // empty dict — a real, writable map:
+d := dict({a: 1, b: 2})      // from a record literal: dict({"a": 1, "b": 2})
+q := dict({"x y": 1})        // string key form for keys that aren't identifiers
+e := dict()                  // empty dict — a real, writable map:
 e["x"] = 1
 e                            // => dict({"x": 1})
 
 // a dict argument is copied, never aliased — a constructor constructs
-c = dict(d)                  // a new, independent dict (shallow: values are shared)
+c := dict(d)                 // a new, independent dict (shallow: values are shared)
 c["a"] = 9                   // d["a"] is still 1
 dict(freeze(d))              // mutable again
 ```
@@ -51,13 +51,15 @@ dict(freeze(d))              // mutable again
 ### The entries form
 
 `dict([[k, v], ...])` constructs from a list of entries, where each element must be exactly a 2-element array —
-anything else raises (`conversion`). Keys go through their own string conversion; a duplicate key is
-last-one-wins. `arr.dict()` is the same reading as a member on `array`:
+anything else raises (`conversion`). A key is read as `d[k]` reads one (below): text, or a `rune` or a `byte` as
+its one-symbol text; a number, a `bool` or any other key raises `conversion` — the conversion is written,
+`[string(k), v]`. A duplicate key is last-one-wins. `arr.dict()` is the same reading as a member on `array`:
 
 ```go
 dict([["a", 1], ["b", 2]])       // => dict({"a": 1, "b": 2})
 [["a", 1], ["b", 2]].dict()      // same
-dict([[1, "x"], [2.5, "y"]])     // => dict({"1": "x", "2.5": "y"}) — keys stringified
+dict([[1, "x"], [2.5, "y"]])     // Error: conversion — a number is no key
+dict([[string(1), "x"], [string(2.5), "y"]])   // => dict({"1": "x", "2.5": "y"})
 dict([[1, 2, 3]])                // Error: conversion — an entry is exactly [key, value]
 ```
 
@@ -78,36 +80,39 @@ borrow — `d` already owns its map — so `dict_view(d)` answers `d` itself and
 
 ## Keys and the index operator
 
-Keys are strings. A non-string key stores under (and looks up by) its **canonical text** — the same reading
-`.string()` answers: `d[65]` keys `"65"`, `d[b'A']` keys `"A"`, `d[true]` keys `"true"`, and a high octet like
-`b'\xFF'` keys its escape text `"\xff"`. A value with no canonical text — a `dict`, a `record`, a callable,
-`undefined` — raises `invalid_index_type`, never silently keys by its rendering. An `array` or a `range` is
-never a key: in the index slot it is a **list of keys** (see below), read and written as the keys it lists.
+Keys are strings. A key written in the index slot (`d[k]`, `d[k] = v`, `k in d`, a key list, a subset access)
+converts per type only: text (`string`, `runes`, `bytes`) is its text, and a `rune` or a `byte` widens to its
+one-symbol text — `d['a']` and `d[b'A']` key `"a"` and `"A"`, a high octet like `b'\xFF'` keys its escape text
+`"\xff"`. A number or a `bool` is no key — its text depends on its format — and raises `invalid_index_type` (the
+hint writes the conversion, `d[string(n)]`); so does every other type (a `dict`, a `record`, a callable,
+`undefined`). An `array` or a `range` is never a key: in the index slot it is a **list of keys** (see below),
+read and written as the keys it lists.
 
 ```go
-d = dict({a: 1})
-d[1] = "x"            // stored under "1"
-d[1.5] = "y"          // stored under "1.5"
-d[true] = "z"         // stored under "true"
-d[b'A'] = "w"         // stored under "A" — a byte's canonical text is its ASCII symbol
+d := dict({a: 1})
+d["1"] = "x"          // stored under "1"
+d['b'] = "y"          // stored under "b" — a rune widens to its text
+d[b'A'] = "w"         // stored under "A" — a byte's text is its ASCII symbol
 d[b'\xFF'] = "v"      // stored under "\xff" — a high octet's text is its escape
-d["1"]                // => "x" — the same entry d[1] wrote
+d[1] = "z"            // Error: invalid_index_type — a number is no key
+d[string(1)]          // => "x" — the conversion, written
+d[true]               // Error: invalid_index_type
 
-d[{k: 1}]             // Error: invalid_index_type — record has no string conversion
+d[{k: 1}]             // Error: invalid_index_type — a record is no key
 d[dict()]             // Error: invalid_index_type
 d[func() { return 1 }]  // Error: invalid_index_type
 d[undefined]          // Error: invalid_index_type
 d[b'\xFF']            // => "v" — the same entry d[b'\xFF'] wrote, under "\xff"
-d[[1, "1.5"]]         // => ["x", "y"] — a list of keys
-d[[1, 2]] = [0, 0]    // a list of keys: the multi-write of both
-d[[1, 2]] = 0         // Error: invalid_unpack_type — the value is unpacked, one per key
+d[["1", "b"]]         // => ["x", "y"] — a list of keys
+d[["1", "b"]] = [0, 0]  // a list of keys: the multi-write of both
+d[["1", "b"]] = 0     // Error: invalid_unpack_type — the value is unpacked, one per key
 ```
 
 Reading a missing key raises `key_not_found`; presence is tested with `in` (or `contains`), and a key that holds
 `undefined` is present:
 
 ```go
-d = dict({a: 1, u: undefined})
+d := dict({a: 1, u: undefined})
 d["nope"]             // Error: key_not_found
 "nope" in d           // => false
 d.contains("nope")    // => false
@@ -120,7 +125,7 @@ only. `d[k] ?= v` writes `v` only when the key is missing or holds `undefined`, 
 ([language § Soft reads](../../language.md#soft-reads-xk-and-xname)):
 
 ```go
-d = dict({a: 1})
+d := dict({a: 1})
 d[?"nope"]            // => undefined
 d[?"a"]               // => 1
 d[?{k: 1}]            // Error: invalid_index_type — a key of the wrong type is no miss
@@ -138,7 +143,7 @@ answers `undefined` at its position, a strict one raises `key_not_found`. The ar
 is how a script renames what it reads ([language § Key lists](../../language.md#key-lists-xk1-k2)):
 
 ```go
-d = dict({a: 1, b: 2})
+d := dict({a: 1, b: 2})
 d["b", "a"]           // => [2, 1]
 d["a", ?"zz"]         // => [1, undefined]
 d[["a", "b"]]         // => [1, 2]
@@ -154,7 +159,7 @@ key is checked before the first write ([language § Multi-write](../../language.
 keyed value is not copied by name:
 
 ```go
-d = dict({a: 1})
+d := dict({a: 1})
 d["a", "b"] = [5, 6]
 d                     // => dict({"a": 5, "b": 6})
 d[["c"]] = "z"
@@ -166,7 +171,7 @@ d["x", "y"] = dict({x: 1, y: 2})  // Error: invalid_unpack_type
 `d[k] = v` is a statement, not an expression. On a frozen dict it raises `not_assignable`:
 
 ```go
-f = dict({a: 1}).freeze()
+f := dict({a: 1}).freeze()
 f["b"] = 2            // Error: not_assignable
 ```
 
@@ -183,14 +188,14 @@ feature.
 | `d1 + d2` | merge, last (right) wins on key collision | `dict` |
 | `dict + record`, `record + dict` | merge — either operand being a `dict` makes the result a `dict` | `dict` |
 | `d - x` | **not defined** — whatever `x` is (an `undefined` operand raises with its own guidance); removal is [`remove`](#remove) | raises |
-| `k in d` | key membership, with `contains`' rules (below) | `bool` |
-| `d[k]` | the value at key `k` (a string, or an int read as its text); a missing key raises `key_not_found`; [`get`](#get) is its member twin | value |
+| `k in d` | key membership: `k` read as `d[k]` reads it (below) | `bool` |
+| `d[k]` | the value at key `k` — text, or a `rune` / `byte` read as its text; a number, a `bool` or any other type raises `invalid_index_type`; a missing key raises `key_not_found`; [`get`](#get) is its member twin | value |
 | `d[?k]` | the soft read: a missing key answers `undefined`. See [language § Soft reads](../../language.md#soft-reads-xk-and-xname) | value |
 | `d[k1, k2, …]`, `d[k,]` | the key list (one key and a comma: a key list of one): an **array** of the values, each read as `d[k]`; an `array` key is a list of keys; `d.get([k1, k2])` is its member twin. See [language § Key lists](../../language.md#key-lists-xk1-k2) | `array` |
 | `d@(k1, k2, …)` | the subset access: a new dict of the keys read (a repeated key held once, a soft miss `?` left out) — the key list of `d[…]`; [`pick`](#pick) is its member twin. See [language § Subset access](../../language.md#subset-access-xk1-k2) | `dict` |
-| `d[k] = v` | sets the key: a missing key is created, a present one overwritten; a frozen dict raises `not_assignable` | — |
+| `d[k] = v` | sets the key (read as `d[k]` reads it): a missing key is created, a present one overwritten; a frozen dict raises `not_assignable` | — |
 | `d[k1, k2, …] = v` | the multi-write: `v` must have positions, one per key, written in key order, all or nothing. See [language § Multi-write](../../language.md#multi-write-xk1-k2--v) | — |
-| `==` / `!=` | deep structural equality; crosses `dict`/`record` freely; a function value is a slot — it matches any function, uncompared, and nothing else | `bool` |
+| `==` / `!=` | deep structural equality, each value by `==` (`dict({a: 1}) == dict({a: "1"})` is `false`); crosses `dict`/`record` freely; a function value is a slot — it matches any function, uncompared, and nothing else | `bool` |
 | `< > <= >=` | **not defined** — a map has no total order | raises |
 
 ```go
@@ -203,13 +208,14 @@ dict({a: 1, b: 2}) - "a"                  // Error: invalid_binary_operator: dic
 dict({a: 1, b: 2}).remove("a")            // => dict({"b": 2}) — the receiver is untouched
 ```
 
-`in` asks key membership and follows `contains`' acceptance — it converts what a key probe converts and raises
-on everything else, never answering a silent `false` for an operand it cannot read:
+`in` asks key membership and reads its operand as `d[k]` reads a key — text, a rune, a byte — and raises on
+everything else, never answering a silent `false` for an operand it cannot read:
 
 ```go
 "a" in dict({a: 1})               // => true
 "z" in dict({a: 1})               // => false
-1 in dict([["1", 5]])             // => true — the int converts to the key "1"
+'a' in dict({a: 1})               // => true — a rune widens to its text
+1 in dict([["1", 5]])             // Error: invalid_argument_type — a number is no key: string(1) in d
 
 dict({a: 1}) in dict({a: 1, b: 2})     // Error: not_implemented — the submap reading is reserved
 (func() { return 1 }) in dict({a: 1})  // Error: invalid_value — an operator operand is always a value;
@@ -232,7 +238,7 @@ A map's element is its key, so the single-variable form yields **keys**; the two
 `(key, value)`; values alone are spelled with the blank:
 
 ```go
-d = dict({b: 2, a: 1})
+d := dict({b: 2, a: 1})
 for k in d {}             // k: "a", "b" — the keys
 for k, v in d {}          // ("a", 1), ("b", 2)
 for _, v in d {}          // 1, 2 — the values spelling
@@ -245,7 +251,7 @@ display, a `json.encode` payload and a binary blob included. Keys are strings an
 (byte-wise: `"10"` before `"2"`, uppercase before lowercase).
 
 ```go
-d = dict({zebra: 1, apple: 2, mango: 3})
+d := dict({zebra: 1, apple: 2, mango: 3})
 d.keys()                       // => ["apple", "mango", "zebra"]
 for k in d {}                 // "apple", "mango", "zebra" — the same order
 array(d)                       // => [["apple", 2], ["mango", 3], ["zebra", 1]]
@@ -269,7 +275,7 @@ So `func(x, ...rest)` and `func(...args)` get the key, and a builtin or a bound 
 the form, reorder, fix or drop arguments:
 
 ```go
-d = dict({a: 1, b: 2})
+d := dict({a: 1, b: 2})
 d.keep_if(func(k, v) { return v > 1 })                // => dict({"b": 2}) — accepts two, not one
 d.count_if(func(k, ...rest) { return k == "a" })      // => 1 — accepts one: the key
 d.keep_if(["b", "c"].contains)                        // => dict({"b": 2})
@@ -350,7 +356,7 @@ are visited in sorted order. `any`, [`all`](#all) and [`none`](#none) take exact
 are [`contains`](#contains) and [`contains_only`](#contains_only).
 
 ```go
-d = dict({a: 1, b: 2})
+d := dict({a: 1, b: 2})
 d.any(func(k) { return k == "a" })           // => true
 d.all(func(k, v) { return v > 0 })           // => true
 d.none(func(k, v) { return v > 5 })          // => true
@@ -367,7 +373,7 @@ the inverse of the entries constructor, so the two round-trip up to ordering:
 
 ```go
 dict({b: 2, a: 1}).array()             // => [["a", 1], ["b", 2]]
-d = dict({b: 2, a: 1})
+d := dict({b: 2, a: 1})
 d.array().dict() == d                  // => true
 ```
 
@@ -378,14 +384,16 @@ Report whether some key matches a key or a member of a set of keys.
 
 The value forms of the search members match **keys** — the value axis is `d.values()`'s job, or a test form's
 (`contains_if`, `count_if`, `keep_if`, …: the test gets the key, or `(key, value)` when it does not accept one
-argument — [callbacks](#callbacks)). They share two readings: a single value (converted to a key the way the index
-operator converts) and a variadic set of them ("∈ the set"). No argument raises; a function raises, naming the test
-form; an `array` raises — a member never unpacks a collection, the caller spreads it:
+argument — [callbacks](#callbacks)). They share two readings: a single key (text, a `rune` or a `byte`, read the
+way the index operator reads a key — a number or a `bool` raises, `string(k)` converts) and a variadic set of them
+("∈ the set"). No argument raises; a function raises, naming the test form; an `array` raises — a member never
+unpacks a collection, the caller spreads it:
 
 ```go
-d = dict({a: 1, b: 2})
+d := dict({a: 1, b: 2})
 d.contains("a")                              // => true
-d.contains(1)                                // => false — the key "1" is absent (never matches values)
+d.contains('a')                              // => true — a rune is its one-symbol text
+d.contains(1)                                // Error: invalid_argument_type — keys are text; hint: convert the key: string(k)
 d.contains("x", "a")                         // => true — any of the set
 d.contains(["x", "a"]...)                    // => true — the caller spreads
 d.contains(["x", "a"])                       // Error: invalid_argument_type — hint: to pass several, spread it: d.contains(xs...)
@@ -431,8 +439,8 @@ dict({a: 1, b: 2}).contains_only_if(func(k, v) { return v > 0 })   // => true
 Answer an independent deep copy.
 
 ```go
-d = dict({a: [1, 2]})
-c = d.copy()                   // deep: c["a"] is an independent array
+d := dict({a: [1, 2]})
+c := d.copy()                  // deep: c["a"] is an independent array
 ```
 
 <a id="copy_shallow"></a>
@@ -441,8 +449,8 @@ c = d.copy()                   // deep: c["a"] is an independent array
 Answer a copy with a fresh top level, nested values still shared.
 
 ```go
-d = dict({a: [1, 2]})
-s = d.copy_shallow()           // one level: s is a new map, s["a"] is d's array
+d := dict({a: [1, 2]})
+s := d.copy_shallow()          // one level: s is a new map, s["a"] is d's array
 ```
 
 <a id="count"></a>
@@ -453,7 +461,7 @@ Count the keys that match a key or a set of keys.
 A function raises: the test form is [`count_if`](#count_if).
 
 ```go
-d = dict({a: 1, b: 2})
+d := dict({a: 1, b: 2})
 d.count("a", "b", "z")                       // => 2
 ```
 
@@ -484,8 +492,8 @@ the receiver, so a write through it never reaches `d`. Shared storage is `record
 conversion's:
 
 ```go
-d = dict({a: 1})
-e = d.dict()
+d := dict({a: 1})
+e := d.dict()
 e == d                 // => true — equal entries
 e["b"] = 2
 d                      // => dict({"a": 1}) — untouched
@@ -503,10 +511,10 @@ The callback gets the key, or `(key, value)` when it does not accept one argumen
 most visible of all: a `for_each` that prints or accumulates gives the same result on every run.
 
 ```go
-d = dict({a: 1})
+d := dict({a: 1})
 d.for_each(func(k, v) {})         // visits every entry, keys ascending; answers d itself
 
-o = []
+o := []
 dict({zebra: 1, apple: 2}).for_each(func(k) { o.push_in_place(k) })
 o                                  // => ["apple", "zebra"]
 ```
@@ -526,7 +534,7 @@ dict({a: 1}).format()          // the render: dict({"a": 1})
 Answer a deep-immutable *copy*; the source and its aliases are untouched.
 
 ```go
-f = dict({a: [1]}).freeze()    // deep: the dict and its elements are immutable
+f := dict({a: [1]}).freeze()   // deep: the dict and its elements are immutable
 f["a"].push_in_place(2)        // Error: not_mutable — the inner array froze too
 ```
 
@@ -536,7 +544,7 @@ f["a"].push_in_place(2)        // Error: not_mutable — the inner array froze t
 Mark the header you hold immutable without detaching; reassign to see it (`d = d.freeze_shallow()`).
 
 ```go
-g = dict({a: [1]}).freeze_shallow()
+g := dict({a: [1]}).freeze_shallow()
 g["b"] = 2                     // Error: not_assignable — the map itself is frozen
 g["a"].push_in_place(2)        // fine — one level only, the inner array stayed mutable
 ```
@@ -583,7 +591,7 @@ dict({a: 1}).index("a")                                            // Error: inv
 Report whether the dict has no entries.
 
 ```go
-d = dict({b: 2, a: 1, c: 3})
+d := dict({b: 2, a: 1, c: 3})
 d.is_empty()     // => false
 ```
 
@@ -628,7 +636,7 @@ In-place twin of `keep`.
 Answer the keys as a new array, sorted.
 
 ```go
-d = dict({b: 2, a: 1, c: 3})
+d := dict({b: 2, a: 1, c: 3})
 d.keys()         // => ["a", "b", "c"] — a fresh array, sorted
 ```
 
@@ -647,7 +655,7 @@ dict({a: 1}).values().contains(1)        // => true — "does any entry hold thi
 Answer the number of entries.
 
 ```go
-d = dict({b: 2, a: 1, c: 3})
+d := dict({b: 2, a: 1, c: 3})
 d.len()          // => 3
 ```
 
@@ -682,7 +690,7 @@ dict({a: 1}).merge(dict({a: 2}), dict({a: 3})) // => dict({"a": 3}) — argument
 dict({a: 1}).merge()                           // => dict({"a": 1})
 dict({a: 1}).merge([1, 2])                     // Error: invalid_argument_type — dict or record only
 
-m = dict({a: 1})
+m := dict({a: 1})
 m.merge_in_place(dict({b: 2}))     // returns m itself; m is now dict({"a": 1, "b": 2})
 dict({a: 1}).freeze().merge_in_place(dict({b: 2}))   // Error: not_mutable
 ```
@@ -741,8 +749,8 @@ Answer an independent record with the same entries.
 the dict's map** — the performance opt-in when you want record-style field access over live dict data:
 
 ```go
-d = dict({a: 1})
-r = d.record_view()
+d := dict({a: 1})
+r := d.record_view()
 d["b"] = 2
 r.b                    // => 2 — the view sees the write
 ```
@@ -833,6 +841,6 @@ dict({start: 1, xx: 5}).range()                // Error: invalid_value — unkno
 Answer the values as a new array, in `keys()` order; see [`keys`](#keys).
 
 ```go
-d = dict({b: 2, a: 1, c: 3})
+d := dict({b: 2, a: 1, c: 3})
 d.values()       // => [1, 2, 3] — a fresh array, in keys() order
 ```

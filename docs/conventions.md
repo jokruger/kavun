@@ -110,14 +110,16 @@ question — "what exactly does `bytes.keep("ab")` do?" — should be answerable
   module-owned types call it too), and `undefined`'s conversions each `return undefinedConvert(id.String(), args)`.
   A helper keeps a helper's shape (only what it needs, no `VM` it does not use), not a member's.
 - **Share leaves, not flows.** Shared helpers are small, non-generic leaves: argument parsing (the parameter readers
-  `IntArg`/`FloatArg`/`DecimalArg`/`DateArg`/`TimeArg` in `core/arg_readers.go`,
+  `IntArg`/`FloatArg`/`DecimalArg`/`DateArg`/`TimeArg`/`TextArg`/`OctetsArg` in `core/arg_readers.go`,
   `readElemCallback`), bounds and allocation guards (`core/tools.go` for the core-bound ones, `internal/seq` for the generic ones), and error builders, so duplicated code still raises
   byte-identical messages.
-- **A parameter of a numeric, `date` or `time` role is read by its reader**, never by a raw `AsInt`/`AsFloat`/
-  `AsDecimal`/`AsDate`/`AsTime` (those are the conversions, lossy by design): `core.IntArg`, `FloatArg`,
-  `DecimalArg`, `DateArg`, `TimeArg` accept exactly the table in [stdlib.md § The parameter decides the
+- **A parameter of a numeric, `date`, `time` or text role is read by its reader**, never by a raw `AsInt`/`AsFloat`/
+  `AsDecimal`/`AsDate`/`AsTime`/`AsString` (those are the conversions, lossy by design): `core.IntArg`, `FloatArg`,
+  `DecimalArg`, `DateArg`, `TimeArg`, `TextArg`, `OctetsArg` accept exactly the table in [stdlib.md § The parameter decides the
   role](stdlib.md#the-parameter-decides-the-role), for members, builtins and module functions alike. Operators and
-  indexing are not parameters and keep their own readings.
+  syntax forms follow the same per-type rule ([design_principles.md](design_principles.md) P-26), their argument
+  type deduced from the slot: an index, a slice bound and a `*` count read as an `int` parameter does, a dict key as
+  a key parameter does — each raising the error kind of its form.
 - **A native that blocks is cancellable.** A member, builtin or module function that waits on the world (a timer,
   a child process, a network or file read it controls) selects on `vm.Context().Done()` — the run's context,
   cancelled by `VM.Abort` and a `RunContext` deadline — releases what it waits on (stops the timer, kills the
@@ -532,13 +534,13 @@ name, not its implementation.
 
 ```go
 // Wrong: mutates the caller's array with no signal at the call site.
-normalize = func(items) {
+normalize := func(items) {
     items.sort_in_place()
     return items
 }
 
 // Right: the name tells the caller items will be mutated.
-normalize_in_place = func(items) {
+normalize_in_place := func(items) {
     items.sort_in_place()
     return items
 }
@@ -549,10 +551,10 @@ guarantee the callback never mutates, it must be named `_in_place` too — a cal
 until runtime, so it can't be assumed safe by default.
 
 **Current status:** this rule is enforced today only by code review and this documented contract — the compiler
-and VM do not yet verify it. Host-configurable, compiler-enforced checking (mirroring `Script.SetAssignmentMode`,
-`script.go:90`) is planned but requires a sound alias-tracing/interprocedural static analysis (parameter alias
-tracking through a function body, propagated across calls to other user-defined functions, with any
-runtime-supplied callback treated as unprovable/mutating by default) that hasn't been designed yet. Until that
+and VM do not yet verify it. Compiler-enforced checking is planned but requires a sound alias-tracing/interprocedural
+static analysis (parameter alias tracking through a function body, propagated across calls to other user-defined
+functions, with any runtime-supplied callback treated as unprovable/mutating by default) that hasn't been designed
+yet. Until that
 lands, follow this convention as a hard rule, not a "usually" — a violation won't be caught for you.
 
 ### Range/Slice Bounds: Inclusive-Start, Exclusive-Stop
@@ -583,7 +585,7 @@ with no well-defined "successor" (a float, a decimal, a string).
 Note this is "the same call" in the sense of always invoking `range`'s one true implementation, not "the same
 identifier reference": `low..high` is a language construct, immune to a local `range := ...` reassignment, the same
 way a `b"..."` bytes literal is immune to reassigning `byte` — see
-[Shadowing and reassigning builtins](language.md#shadowing-and-reassigning-builtins).
+[Shadowing builtins](language.md#shadowing-builtins).
 
 ### Modules and module-owned types
 

@@ -682,7 +682,6 @@ func evalConstantExprUnsafe(expr ast.Expression, fset *ast.SourceFileSet) (core.
 	emptyAllowed := []string{}
 
 	c := NewCompiler(O0(), nil, srcFile, symTable, emptyAllowed, nil, nil)
-	c.SetAssignmentMode(AssignmentModeSmart)
 
 	// Build a synthetic AST: `__opt_result__ := expr`
 	pos := expr.Pos()

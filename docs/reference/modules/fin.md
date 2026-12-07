@@ -15,25 +15,36 @@ fin.payment(0.005d, 60, 25000, 0, "arrears", 2, "half_even")   // => -483.32d �
 
 **The argument contract**, shared by every function:
 
-- Money, rates and factors are `decimal` parameters: a `decimal`, an `int` or decimal text (`"0.005"`, read as
-`x.decimal()` reads it, scale kept). A `float` **raises** (`argument rate expects type decimal or int, got
-float`) — binary floating point cannot spell most decimal rates, and an approximate rate is a wrong posting.
-Counts (`n`, `period`, `life`, `m`, `num`, `den`) are `int` parameters: an `int`, a whole `float` or `decimal`
-(`12.0`), or int text; a fractional count raises `invalid_value`. See [the parameter decides the
+- Money, rates and factors are `decimal` parameters: a `decimal`, an `int`, a `byte` or a `bool`. A `float`
+**raises** (`argument rate expects type decimal or int, got float`) — binary floating point cannot spell most
+decimal rates, and an approximate rate is a wrong posting — and so does text: `decimal("0.005")` converts it,
+scale kept. Counts (`n`, `period`, `life`, `m`, `num`, `den`) are `int` parameters: an `int`, a `byte` or a
+`bool`; a `float` and text raise whatever their value (`int(f)`, `int(s)`). See [the parameter decides the
 role](../../stdlib.md#the-parameter-decides-the-role).
-- Dates (`start`, `end`, `on`, a flow's `date`, a band's `from`) are a `date`, date text (`string` or `runes`,
-`YYYY-MM-DD`) or an `int` of epoch days — each read as `x.date()` reads it. A `time` **raises**: its date drops
-the time of day and depends on the zone, so write `t.date()` or `t.date_in(zone)`.
+- Dates (`start`, `end`, `on`, a flow's `date`, a band's `from`) are `date` parameters: a `date` only. Date text
+and epoch days raise — `date(s)` and `date(n)` convert them — and so does a `time`: its date drops the time of
+day and depends on the zone, so write `t.date()` or `t.date_in(zone)`.
 
 ```go
 fin := import("fin")
-fin.days_between("2026-01-01", d"2026-03-01", "ACT/360")         // => 59
-fin.days_between(d"2026-01-01".int(), d"2026-03-01", "ACT/360")  // => 59
+fin.days_between(date("2026-01-01"), d"2026-03-01", "ACT/360")   // => 59
+fin.days_between(date(20454), d"2026-03-01", "ACT/360")          // => 59 — epoch days, converted
+fin.days_between("2026-01-01", d"2026-03-01", "ACT/360")         // Error: invalid_argument_type
 fin.days_between(time("2026-01-01T00:00:00Z"), d"2026-03-01", "ACT/360")  // Error: invalid_argument_type
-fin.payment("0.005", "60", "25000", 0, "arrears", 2, "half_even") // => -483.32d — decimal and int text
-fin.payment(0.005d, 60.0, 25000, 0, "arrears", 2, "half_even")    // => -483.32d — a whole count
-fin.payment(0.005d, 60.5, 25000, 0, "arrears", 2, "half_even")    // Error: invalid_value
+fin.payment(decimal("0.005"), int("60"), decimal("25000"), 0, "arrears", 2, "half_even") // => -483.32d
+fin.payment("0.005", 60, 25000, 0, "arrears", 2, "half_even")     // Error: invalid_argument_type
+fin.payment(0.005d, 60.0, 25000, 0, "arrears", 2, "half_even")    // Error: invalid_argument_type
 fin.payment(0.005, 60, 25000, 0, "arrears", 2, "half_even")       // Error: invalid_argument_type
+```
+
+Data read from text — a JSON document, a CSV row — carries its dates and amounts as text: convert each field once,
+where the data enters, keeping the rest of the record:
+
+```go
+fin := import("fin")
+bands := import("json").decode(`[{"from": "2026-01-01", "rate": "0.04"}, {"from": "2026-07-01", "rate": "0.02"}]`)
+dr := fin.dated_rates(bands.map(b => b + {from: date(b.from), rate: decimal(b.rate)}))
+dr.at(d"2026-08-01")                                             // => 0.02d
 ```
 
 - Every quantizing function **ends with `(scale, mode)`**, read exactly as `decimal`'s `*_round` members read
@@ -111,8 +122,9 @@ fin.xnpv(0.09d, flows, "ACT/365F", 2, "half_even")   // => 1706.87d
 fin.xirr(flows, "ACT/365F", 10, "half_even")         // => 0.2449124168d
 ```
 
-Each flow is a record or dict with exactly `date` (a date parameter: `date`, date text or epoch days) and
-`amount` (`decimal`, `int` or decimal text).
+Each flow is a record or dict with exactly `date` (a date parameter: a `date` only) and `amount` (a decimal
+parameter: `decimal`, `int`, `byte` or `bool`); flows read from text convert their fields first (`date(s)`,
+`decimal(s)`).
 
 Not yet available: conventions outside the named set (a custom year length, a host-defined name table, a
 script-defined convention) — a stated fraction, `fin.year_fraction(n, d)`, covers the functions that take `f`.
@@ -165,7 +177,8 @@ questions. Like `fin.year_fraction`, each type is named after its constructor.
 | `fin.dated_charges` | `"2024-01-01:25.00, 2025-01-01:30.00"` | `{from: date, amount}` — `from` read as a date parameter |
 
 A rate is written as a rate, never a percent (`0.007` is 0.7%), and the digits are kept as written (`"0:0.50"`
-stays `"0:0.50"`). Values are `decimal`, `int` or decimal text — a `float` raises. Every ordering and anchoring rule (ascending
+stays `"0:0.50"`). A record's values are decimal parameters (`decimal`, `int`, `byte`, `bool`) — a `float` and text
+raise — and its `from` a date parameter (a `date` only). Every ordering and anchoring rule (ascending
 bands, the first tiered band at 0, `max` not below `min`) is fin128's, and raises the same way from text or
 records. The empty text raises: a table always has a band.
 
@@ -461,7 +474,7 @@ fin.nominal_to_effective(0.12d, 12, 10, "half_even")                     // => 0
 
 Answer the net present value of the cashflows `cf`, `cf[0]` at t = 0 and not discounted.
 
-`cf` is an array of `decimal`, `int` or decimal text, one per period.
+`cf` is an array of decimal parameters (`decimal`, `int`, `byte`, `bool`), one per period.
 
 ```go
 fin := import("fin")

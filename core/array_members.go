@@ -890,8 +890,8 @@ func arrayReduce(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 // Early exit belongs to `for`/`break` or a search member.
 //
 // ```go
-// sum = 0
-// r = [1, 2, 3].for_each(func(v) { sum += v; return false })
+// sum := 0
+// r := [1, 2, 3].for_each(func(v) { sum += v; return false })
 // sum    // => 6 — the false did not stop it
 // r      // => [1, 2, 3] — the receiver
 // ```
@@ -1086,16 +1086,18 @@ func arrayDedupByMember(vm VM, v Value, id member.ID, args []Value) (Value, erro
 // Group the elements by what `fn` answers for each: a `dict` from each result to the array of its elements.
 //
 // `fn` gets the element, or `(index, element)` when it does not accept one argument ([callbacks](#callbacks)), once
-// per element. Its result becomes a key exactly as [`dict`](#dict) converts the key of an entry — its text — so
-// `1` and `"1"` are one key; a result with no text (an array, a dict, `undefined`, a function) raises
-// `conversion`, as `dict` does. Each array holds the original elements in their original order. The counts alone
-// are [`count_by`](#count_by).
+// per element. Its result is a key exactly as [`dict`](#dict) reads the key of an entry: text, or a `rune` or a
+// `byte` as its one-symbol text. Any other result — a number, a `bool`, an array, `undefined`, a function — raises
+// `conversion`, as `dict` does: the keys are text and a number's text depends on its format, so the callback
+// writes the conversion (`string(...)`). Each array holds the original elements in their original order. The
+// counts alone are [`count_by`](#count_by).
 //
 // ```go
 // words := ["apple", "bob", "avocado", "cat"]
-// words.group_by(w => w[0])        // => dict({"a": ["apple", "avocado"], "b": ["bob"], "c": ["cat"]})
-// words.group_by(w => w.len())     // => dict({"3": ["bob", "cat"], "5": ["apple"], "7": ["avocado"]}) — text keys
-// [1, 2].group_by(x => [x])        // Error: conversion
+// words.group_by(w => w[0])                  // => dict({"a": ["apple", "avocado"], "b": ["bob"], "c": ["cat"]})
+// words.group_by(w => string(w.len()))       // => dict({"3": ["bob", "cat"], "5": ["apple"], "7": ["avocado"]})
+// words.group_by(w => w.len())               // Error: conversion
+// [1, 2].group_by(x => [x])                  // Error: conversion
 // ```
 //
 //kavun:member group_by pure (fn) -> dict
@@ -1111,7 +1113,7 @@ func arrayGroupBy(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 		if err != nil {
 			return Undefined, err
 		}
-		k, err := arrayGroupKey(name, res)
+		k, err := arrayGroupKey(name, cb, res)
 		if err != nil {
 			return Undefined, err
 		}
@@ -1126,12 +1128,14 @@ func arrayGroupBy(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Count the elements by what `fn` answers for each: a `dict` from each result to its count.
 //
-// The keys are [`group_by`](#group_by)'s — each result converted as [`dict`](#dict) converts a key, a result with
-// no text raising `conversion` — and each value is the `int` count of the elements with that key.
+// The keys are [`group_by`](#group_by)'s — each result read as [`dict`](#dict) reads a key: text, a `rune` or a
+// `byte`; a number, a `bool` or any other result raises `conversion` — and each value is the `int` count of the
+// elements with that key.
 //
 // ```go
 // ["apple", "bob", "avocado", "cat"].count_by(w => w[0])   // => dict({"a": 2, "b": 1, "c": 1})
-// [1, 2, 3, 4, 5].count_by(x => x % 2)                     // => dict({"0": 2, "1": 3}) — text keys
+// [1, 2, 3, 4, 5].count_by(x => string(x % 2))             // => dict({"0": 2, "1": 3})
+// [1, 2, 3, 4, 5].count_by(x => x % 2)                     // Error: conversion
 // ["x", "y", "x"].count_by(x => x)                         // => dict({"x": 2, "y": 1})
 // ```
 //
@@ -1148,7 +1152,7 @@ func arrayCountBy(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 		if err != nil {
 			return Undefined, err
 		}
-		k, err := arrayGroupKey(name, res)
+		k, err := arrayGroupKey(name, cb, res)
 		if err != nil {
 			return Undefined, err
 		}
@@ -1548,7 +1552,7 @@ func arrayIsEmpty(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // (`a[1:?99]`); see [Slices](kavun:doc/language#slices).
 //
 // ```go
-// a = [1, 2, 3]
+// a := [1, 2, 3]
 // a.slice(1, 3)      // => [2, 3]
 // a.slice(-2)        // => [2, 3]
 // a.slice()          // => [1, 2, 3] — full copy
@@ -1572,8 +1576,8 @@ func arraySlice(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // The free `is_view(x)` reports it; see [container semantics](kavun:doc/container_semantics) before using views.
 //
 // ```go
-// a = [1, 2, 3, 4]
-// b = a.slice_view(1, 3)
+// a := [1, 2, 3, 4]
+// b := a.slice_view(1, 3)
 // b[0] = 99
 // a              // => [1, 99, 3, 4]
 // is_view(b)     // => true
@@ -1663,8 +1667,8 @@ func arrayCutExact(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 //
 // ```go
 // [1, 2, 3, 4, 5].chunk(2)       // => [[1, 2], [3, 4], [5]]
-// a = [1, 2, 3, 4]
-// c = a.chunk_view(2)
+// a := [1, 2, 3, 4]
+// c := a.chunk_view(2)
 // c[0][0] = 9
 // a                              // => [9, 2, 3, 4]
 // ```
@@ -1743,14 +1747,15 @@ func arrayJoin(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 
 // Concatenate the array with itself `n` times; `a * n` is the operator form.
 //
-// The count must be a whole non-negative number: `2.0` converts, `1.5` raises — never silent truncation. A result
-// past `4294967296` elements raises rather than exhausting the host.
+// The count is an int parameter, non-negative: an `int`, a `byte` or a `bool` (0 / 1); a `float` raises whatever its
+// value (`int(f)` converts) — never silent truncation. A result past `4294967296` elements raises rather than
+// exhausting the host.
 //
 // ```go
 // [1, 2].repeat(3)       // => [1, 2, 1, 2, 1, 2]
 // [1, 2] * 3             // => [1, 2, 1, 2, 1, 2] — the operator form
-// [1, 2].repeat(2.0)     // => [1, 2, 1, 2]
-// [1, 2].repeat(1.5)     // Error: invalid_value: (repeat) argument first must be a whole number, got 1.5
+// [1, 2].repeat(int(2.0))  // => [1, 2, 1, 2]
+// [1, 2].repeat(2.0)     // Error: invalid_argument_type: (repeat) argument first expects type int, got float
 // ```
 //
 //kavun:member repeat pure (n) -> array
@@ -1778,13 +1783,18 @@ func arrayRepeat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Convert each element to one symbol of a `string`: ints are read as code points, runes and bytes as themselves.
 //
-// Each element becomes one symbol/octet: ints are read as code points (for `bytes`, octet values 0–255), runes and
-// bytes as themselves.
+// Each element becomes one symbol/octet, read as a store into an element of a `runes` / `bytes` reads it: an int —
+// or a bool, as 0 / 1 — by value, as a code point (for `bytes`, an octet 0–255); a value out of that range raises
+// `invalid_value`, never wraps. Runes and bytes are themselves. The trailing default answers an element that does
+// not convert, a value out of range included.
 //
 // ```go
 // [72, 105].string()       // => "Hi"
 // [72, 105].runes()        // => u"Hi"
 // [72, 105].bytes()        // => bytes([72, 105])
+// [72, true].bytes()       // => bytes([72, 1])
+// [72, 300].bytes()        // Error: invalid_value
+// [72, 300].bytes(b"")     // => bytes([])
 // [1, "a"].string()        // Error: conversion: cannot convert array to string
 // ```
 //
@@ -1793,8 +1803,8 @@ func arrayString(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*Array)(v.Ptr)
 	// the element step is the rune conversion (string and runes are one text),
 	// so ["a","b"].string() raises — join() is the concatenative spelling
-	rs, ok := ElementsToRunes(o.Elements)
-	return ConvMember(id.String(), arrayTypeName, args, ok, NewStringValue(text.EncodeText(rs)))
+	rs, err := ElementsToRunes(id.String(), o.Elements)
+	return elementsConvResult(args, err, func() Value { return NewStringValue(text.EncodeText(rs)) })
 }
 
 // Convert each element to one symbol of a `runes`; see [`string`](#string).
@@ -1802,8 +1812,8 @@ func arrayString(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 //kavun:member runes pure ([default]) -> runes
 func arrayRunes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*Array)(v.Ptr)
-	rs, ok := ElementsToRunes(o.Elements)
-	return ConvMember(id.String(), arrayTypeName, args, ok, NewRunesValue(rs, false))
+	rs, err := ElementsToRunes(id.String(), o.Elements)
+	return elementsConvResult(args, err, func() Value { return NewRunesValue(rs, false) })
 }
 
 // Convert each element to one octet of a `bytes`; see [`string`](#string).
@@ -1811,17 +1821,23 @@ func arrayRunes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 //kavun:member bytes pure ([default]) -> bytes
 func arrayBytes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*Array)(v.Ptr)
-	bs, ok := ElementsToBytes(o.Elements)
-	return ConvMember(id.String(), arrayTypeName, args, ok, NewBytesValue(bs, false))
+	bs, err := ElementsToBytes(id.String(), o.Elements)
+	return elementsConvResult(args, err, func() Value { return NewBytesValue(bs, false) })
 }
 
 // Convert the elements, each exactly a 2-element array `[key, value]`, to the entries of a `dict`.
 //
-// Keys go through their own string conversion; a repeated key — last wins.
+// A key is read as `d[k]` reads one: text (`string`, `runes`, `bytes`), or a `rune` or a `byte` as its one-symbol
+// text. A number, a `bool` or any other key raises `conversion` — the keys are text and a number's text depends on
+// its format, so the conversion is written: `[string(k), v]`. A repeated key — last wins. An element that is not
+// an entry raises `conversion` too; the trailing `default` is answered instead of either refusal.
 //
 // ```go
 // [["usd", 100], ["eur", 90]].dict()   // => dict({"eur": 90, "usd": 100})
-// [[1, "x"], [true, "y"]].dict()       // => dict({"1": "x", "true": "y"})
+// [['a', "x"], [b"b", "y"]].dict()     // => dict({"a": "x", "b": "y"})
+// [[1, "x"], [true, "y"]].dict()       // Error: conversion
+// [[string(1), "x"]].dict()            // => dict({"1": "x"})
+// [[1, "x"]].dict(dict())              // => dict({}) — the default
 // [["a", 1], ["a", 2]].dict()          // => dict({"a": 2}) — last wins
 // [["a", 1]].record()                  // => {"a": 1}
 // ```
@@ -1829,8 +1845,8 @@ func arrayBytes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 //kavun:member dict pure ([default]) -> dict
 func arrayDict(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*Array)(v.Ptr)
-	m, ok := ElementsToEntries(o.Elements)
-	return ConvMember(id.String(), arrayTypeName, args, ok, NewDictValue(m, false))
+	m, err := ElementsToEntries(id.String(), o.Elements)
+	return elementsConvResult(args, err, func() Value { return NewDictValue(m, false) })
 }
 
 // Read the elements as `[key, value]` entries of a `record`; see [`dict`](#dict).
@@ -1838,8 +1854,8 @@ func arrayDict(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 //kavun:member record pure ([default]) -> record
 func arrayRecord(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*Array)(v.Ptr)
-	m, ok := ElementsToEntries(o.Elements)
-	return ConvMember(id.String(), arrayTypeName, args, ok, NewRecordValue(m, false))
+	m, err := ElementsToEntries(id.String(), o.Elements)
+	return elementsConvResult(args, err, func() Value { return NewRecordValue(m, false) })
 }
 
 // Answer a new, independent, mutable **shallow** copy, exactly `array(a)` / `a.copy_shallow()`.

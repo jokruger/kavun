@@ -47,10 +47,10 @@ func NewDecimalValue(d dec128.Dec128) Value {
 // A base-10 numeric literal with a `d` suffix is a decimal:
 //
 // ```go
-// price = 19.99d
-// two = 2d
-// neg = -2.5d        // unary minus, exact
-// big = 1.5e3d       // => 1500d — exponent form, same value and scale as decimal("1.5e3")
+// price := 19.99d
+// two := 2d
+// neg := -2.5d       // unary minus, exact
+// big := 1.5e3d      // => 1500d — exponent form, same value and scale as decimal("1.5e3")
 // ```
 //
 // The free `decimal(x)` constructor (equivalently `x.decimal()`) converts and parses; the member's optional
@@ -154,7 +154,7 @@ func NewDecimalValue(d dec128.Dec128) Value {
 // A result that no longer fits 128 bits raises a catchable `invalid_value` error:
 //
 // ```go
-// x = decimal("99999999999999999999999999999999999999")
+// x := decimal("99999999999999999999999999999999999999")
 // x + x    // => 199999999999999999999999999999999999998d — still fits
 // x * x    // Error: invalid_value: (*) overflow
 // ```
@@ -180,10 +180,19 @@ func NewDecimalValue(d dec128.Dec128) Value {
 // 1.5 + 1d      // Error: invalid_binary_operator: float + decimal
 // 1.5d + 1      // => 2.5d — int pairs fine
 // 1.5d * 2      // => 3.0d — the scale rides along
+// 10.25d * true // => 10.25d — a bool is 0 / 1, exactly
+// byte(1) + 1.5d    // => 2.5d — a byte widens through int
 // 1.5d + (1.0).decimal()    // => 2.5d — explicit, decimal wins
 // ```
 //
 // Comparisons across the pair are allowed (and exact) — see below.
+//
+// | operator | with `decimal` | with `int` / `bool` / `byte` | with `float` | with `rune` |
+// | --- | --- | --- | --- | --- |
+// | `+` `-` `*` `/` `%` | `decimal` | `decimal`, exact | raises | raises |
+// | `<` `<=` `>` `>=` `==` `!=` | by value | exact | exact | exact, by code point |
+//
+// Text is never equal to a decimal (`1.5d == "1.5"` is `false`), and ordering against text raises.
 //
 // ## NaN as an error state
 //
@@ -234,13 +243,14 @@ func NewDecimalValue(d dec128.Dec128) Value {
 // (0.1).decimal() == 0.1d    // => true — the float's shortest decimal reading is 0.1
 // ```
 //
-// `bool` / `byte` / `rune` widen to their integer value. Equality against a `string` compares the decimal's own text
-// form, which carries its scale; ordering against text raises:
+// `bool` / `byte` / `rune` widen to their integer value (`1d == true`). Text is never equal to a decimal — a
+// number's text depends on its format (`1.50` and `1.5` are one number, two texts) — and ordering against text
+// raises; compare the text explicitly:
 //
 // ```go
-// decimal("1.50") == "1.50"    // => true — the scale is part of the rendering
-// decimal("1.50") == "1.5"     // => false — a different text, though the same NUMBER
-// decimal("1.50") == 1.5d      // => true — numeric equality is scale-blind, text equality is not
+// decimal("1.50") == "1.50"            // => false — text is never equal to a number
+// decimal("1.50") == 1.5d              // => true — numeric equality is scale-blind
+// decimal("1.50").string() == "1.50"   // => true — the text, compared as text: the scale is part of it
 // ```
 //
 // ## Rounding modes
@@ -823,9 +833,10 @@ func decimalArithResult(d dec128.Dec128, op token.Token, rZero bool) (Value, err
 
 func decimalTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Value, error) {
 	if reflected {
+		// int, bool and byte answer their pairings with decimal non-reflected; a rune only orders
 		r := (*dec128.Dec128)(v.Ptr)
 		switch other.Type {
-		case value.Bool, value.Byte, value.Rune:
+		case value.Rune:
 			l := dec128.FromInt64(int64(other.Data))
 			switch op {
 			case tokens.Less:
@@ -866,7 +877,8 @@ func decimalTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (
 			return BoolValue(l.GreaterThanOrEqual(r)), nil
 		}
 
-	case value.Int:
+	case value.Int, value.Bool, value.Byte:
+		// a bool (0 / 1) and a byte widen to int, an int to decimal — exactly
 		r := dec128.FromInt64(int64(other.Data))
 		switch op {
 		case tokens.Add:
@@ -889,7 +901,7 @@ func decimalTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (
 			return BoolValue(l.GreaterThanOrEqual(r)), nil
 		}
 
-	case value.Bool, value.Byte, value.Rune:
+	case value.Rune:
 		r := dec128.FromInt64(int64(other.Data))
 		switch op {
 		case tokens.Less:
@@ -922,9 +934,9 @@ func decimalTypeUnaryOp(v Value, op token.Token) (Value, error) {
 	}
 }
 
-// decimalScaleArg reads a target-scale argument: a whole number in 0..dec128.MaxScale. It goes through
-// IntArg, so a lossless float or decimal spelling is accepted (rescale(2.0)) and a fractional one raises
-// rather than silently truncating (rescale(2.5)), exactly as every other count-shaped argument behaves.
+// decimalScaleArg reads a target-scale argument: an int in 0..dec128.MaxScale. It goes through IntArg, so an int,
+// a byte or a bool is accepted and a float or decimal raises whatever its value (rescale(2.0) as much as
+// rescale(2.5)), exactly as every other count-shaped argument behaves.
 //
 // PURE by contract.
 func decimalScaleArg(name, pos string, a Value) (uint8, error) {

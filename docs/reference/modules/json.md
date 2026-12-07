@@ -8,7 +8,7 @@ JSON encoding and decoding of Kavun values.
 Example:
 
 ```go
-json = import("json")
+json := import("json")
 json.encode({"a": 1, "b": true})
 ```
 
@@ -33,7 +33,8 @@ UTF-8 by definition; encode such text as `bytes`, which goes as base64).
 
 Decode JSON text (`bytes` or `string`) into a Kavun value.
 
-`data` is `bytes` or a `string`.
+`data` is [bytes-compatible](../../stdlib.md#the-parameter-decides-the-role): `bytes`, a `string` or `runes`, or
+an array of octets (each an `int` in [0, 255], a `byte` or a `bool`; any other element raises).
 
 <a id="encode"></a>
 ### `encode(value) -> bytes`
@@ -45,11 +46,14 @@ Encode a Kavun value as JSON bytes.
 
 Escape JSON text for safe embedding in HTML.
 
-`data` is `bytes` or a `string`.
+`data` is [bytes-compatible](../../stdlib.md#the-parameter-decides-the-role): `bytes`, a `string` or `runes`, or
+an array of octets (each an `int` in [0, 255], a `byte` or a `bool`; any other element raises).
 
 <a id="indent"></a>
 ### `indent(data, prefix, indent) -> bytes`
 
 Pretty-format JSON text with a line `prefix` and an `indent` per level.
 
-`data` is `bytes` or a `string` and `prefix` and `indent` are `string`s.
+`data` is [bytes-compatible](../../stdlib.md#the-parameter-decides-the-role): `bytes`, a `string` or `runes`, or
+an array of octets (each an `int` in [0, 255], a `byte` or a `bool`; any other element raises).
+`prefix` and `indent` are text.

@@ -164,11 +164,11 @@ func stringASCIIFastPath(_ Value, s string) bool {
 // | --- | --- |
 // | `+` | exactly `concat(x)`: concatenation of text content |
 // | `-` | **not defined** — raises `invalid_binary_operator` whatever the operand (an `undefined` operand raises with its own guidance); removal is [`remove`](#remove) |
-// | `*` | `repeat(n)`: the right operand is a **count**, not text — the count is read exactly as `repeat` reads it (an `int`, a `byte`, a whole `float`/`decimal`, int text; a fractional or negative count raises `invalid_value`), any other operand type, or text that does not read as an int, raises `invalid_binary_operator`. No reflected direction — `n * s` raises |
-// | `==` `!=` | content equality; `string` and `runes` with the same text are equal |
+// | `*` | `repeat(n)`: the right operand is a **count**, not text — an `int`, a `byte`, or a `bool` (0 / 1); a negative count raises `invalid_value`; text, a `float`, a `decimal` (whatever their value) and any other type raise `invalid_binary_operator`. No reflected direction — `n * s` raises |
+// | `==` `!=` | content equality: `string`, `runes` and `bytes` with the same text are equal, and so is a `rune` or a `byte` to its one-symbol text; text is never equal to a number or a `bool` (`"1" == 1` is `false`) |
 // | `<` `<=` `>` `>=` | lexicographic by symbol |
-// | `x in s` | membership — runs `contains`' value readings |
-// | `s[i]` | the symbol at `i`, as a `rune`; `i` is an int position, read as an int parameter reads it (`int`, `byte`, whole `float`/`decimal`, int text; a fractional number raises `invalid_value`, another type `invalid_index_type`); [`get`](#get) is its member twin |
+// | `x in s` | membership — runs `contains`' value readings: text, a `rune`, a `byte`; an `int` raises (not every int is a code point: `rune(n) in s`) |
+// | `s[i]` | the symbol at `i`, as a `rune`; `i` is an int position, converted per type only (an `int`, a `byte`, a `bool` as 0 / 1); text, a `float`, a `decimal` and any other type raise `invalid_index_type`; [`get`](#get) is its member twin |
 // | `s[?i]` | the soft read: a position outside the string answers `undefined`. See [language § Soft reads](kavun:doc/language#soft-reads-xk-and-xname) |
 // | `s[i:j]` | symbol-boundary slice, a `string`; each bound (and a step) is an int position like `i`, so `s[i:j]` reads them as `s.slice(i, j)` does. Strict: a bound outside `-len … len`, or bounds against the step's direction, raise `index_out_of_bounds` |
 // | `s[?i:?j]` | the slice with soft bounds: a `?` bound out of range is clamped, and reversed bounds answer `""` |
@@ -206,9 +206,10 @@ func stringASCIIFastPath(_ Value, s string) bool {
 //
 // ```go
 // "-" * 20             // => "--------------------" — the count form of repeat
-// "ab" * 2.0           // => "abab" — a whole-valued count converts; 1.5 raises
-// "ab" * "2"           // => "abab" — int text is a count, as "ab".repeat("2") reads it
-// "ab" * 2.5           // Error: invalid_value
+// "ab" * true          // => "ab" — a bool is the count 0 / 1
+// "ab" * 2.0           // Error: invalid_binary_operator: string * float — a float is no count, whole or not
+// "ab" * "2"           // Error: invalid_binary_operator: string * string — nor is text: write s.repeat(int(n))
+// "ab".repeat(int("2"))    // => "abab"
 // 2 * "ab"             // Error: invalid_binary_operator: int * string   (no reflected direction)
 // ```
 //
@@ -218,7 +219,8 @@ func stringASCIIFastPath(_ Value, s string) bool {
 // ```go
 // 'a' in "abc"                       // => true
 // "bc" in "abc"                      // => true
-// 97 in "abc"                        // => true — 'a' — members read a valid int as the symbol
+// b'a' in "abc"                      // => true — a byte is an octet of text
+// 97 in "abc"                        // Error: invalid_argument_type — an int is no text: write rune(97) in s
 // 1.5 in "abc"                       // Error: invalid_argument_type
 // (func(c) { return true }) in "abc" // Error: invalid_value — the test spelling is contains_if(f)
 // ```
@@ -241,9 +243,9 @@ func stringASCIIFastPath(_ Value, s string) bool {
 // | `bytes` | decoded as UTF-8; **total** — an octet that is not a symbol becomes its [escape](#undecodable-octets) |
 // | `rune` | itself — one symbol |
 // | `byte` | its octet, as `bytes([b])` — one symbol in ASCII, its [escape](#undecodable-octets) above |
-// | `int` (members only, never `concat`) | one symbol iff a valid code point; **operators never take `int`**, nor does `concat`, which is `+` |
+// | `int` | raises on the match members and the operators (`s.contains(97)`, `97 in s`: not every int is a code point — write `rune(n)`), and on `concat`, which is `+`; the adding members `push`, `push_first`, `insert` and `splice` store it as one symbol iff a valid code point |
 // | `bool` / `float` / `decimal` | raise — a number as text is ambiguous (`65` could be `"65"` or `'A'`) |
-// | `int` / `byte` / whole `float` or `decimal` / int text (`*` only) | a repeat **count**, read as `s.repeat(n)` reads it, with its results and its `invalid_value` for a bad count (text that does not read as an int raises `invalid_binary_operator`); there is no reflected `n * s` |
+// | `int` / `byte` / `bool` (`*` only) | a repeat **count**, as `s.repeat(n)` counts, a negative count raising `invalid_value`; text, a `float` or a `decimal` raises `invalid_binary_operator`; there is no reflected `n * s` |
 // | `array` / `range` / `dict` / callables / `undefined` | raise — the text family is closed (an `undefined` operand raises through every operator, with its own guidance) |
 //
 // The value forms of the match members (`contains`, `count`, `index`, `index_last`, `keep`, `remove`, `separate`,
@@ -252,8 +254,8 @@ func stringASCIIFastPath(_ Value, s string) bool {
 // takes one symbol per argument):
 //
 // - **`string`/`runes`/`bytes`** — a contiguous run;
-// - **`rune`/`byte`/valid `int`** — one element (a byte is its octet: ASCII as its symbol, above it its
-// [escape](#undecodable-octets));
+// - **`rune`/`byte`** — one element (a byte is its octet: ASCII as its symbol, above it its
+// [escape](#undecodable-octets)); an `int` raises — not every int is a code point, so `rune(n)` is written;
 // - **variadic** — a homogeneous set: all elements or all runs. Mixing the two classes raises.
 // - **`array`** — raises: one argument is one thing, and a member never unpacks a collection. A set held in an
 // array is spread at the call (`s.contains(xs...)`), and the message says so.
@@ -292,8 +294,8 @@ func stringASCIIFastPath(_ Value, s string) bool {
 // 0x80–0xFF** — and encoding turns that rune straight back into the octet it came from.
 //
 // ```go
-// b = bytes([0x61, 0xFF, 0x62])   // 'a', a stray octet, 'b'
-// s = b.string()                  // no raise
+// b := bytes([0x61, 0xFF, 0x62])  // 'a', a stray octet, 'b'
+// s := b.string()                 // no raise
 // s.len()                         // => 3 — the octet is one symbol
 // s[1].int()                      // => 56575 — U+DCFF, the escape for 0xFF
 // s.bytes() == b                  // => true
@@ -337,8 +339,8 @@ func stringASCIIFastPath(_ Value, s string) bool {
 // way.
 //
 // ```go
-// a = bytes([0xE2, 0x82]).string()  // two escapes: the first two octets of "₩"
-// b = bytes([0xA9]).string()        // one escape: its last octet
+// a := bytes([0xE2, 0x82]).string() // two escapes: the first two octets of "₩"
+// b := bytes([0xA9]).string()       // one escape: its last octet
 // (a + b).len()                     // => 1 — the octets meet and read "₩"
 // a + b == "₩"                      // => true
 // a.runes().concat(b).len()         // => 3 — runes keeps the three escapes
@@ -495,10 +497,13 @@ func stringTypeFormat(v Value, sp fspec.FormatSpec) (string, error) {
 	return format.FormatStringLike(stringTypeName, sp, *o, false)
 }
 
+// stringTypeEqual: text equals text (runes and bytes answer the string pairings themselves) and the one-symbol text
+// of a rune or a byte; never a number or a bool — a number's text depends on its format, so text against a number
+// is false, not a conversion.
 func stringTypeEqual(v Value, other Value, final bool) bool {
 	switch other.Type {
-	case value.String, value.Bool, value.Byte, value.Rune, value.Int, value.Decimal, value.Float:
-		t, ok := other.AsString()           // identity for String, canonical text form for the rest
+	case value.String, value.Byte, value.Rune:
+		t, ok := other.AsString()           // identity for String, the one-symbol text of a rune or a byte
 		return ok && *(*string)(v.Ptr) == t // no text form (a high octet) equals no string
 	}
 
@@ -699,15 +704,18 @@ func stringTypeAsArray(v Value) ([]Value, bool) {
 }
 
 // PURE by contract
-// stringTypeContains is the `in` operator: every accepted operand is text content read as a run (the member's own
-// acceptance — contains(x) and x in s agree symbol for symbol, an undecodable octet included); a function raises.
-// The empty run is contained everywhere.
+// stringTypeContains is the `in` operator: every accepted operand is text content read as a run (contains(x) and
+// x in s agree symbol for symbol, an undecodable octet included) — text, a rune or a byte; an int is no text (not
+// every int is a code point), so it raises; a function raises. The empty run is contained everywhere.
 func stringTypeContains(v Value, e Value) (bool, error) {
 	if IsFunctionValue(e) {
 		return false, inTestRefusal(true)
 	}
 	if e.Type == value.Array {
 		return false, seq.ErrArrayArgument("in", textArgKind, "s.contains")
+	}
+	if e.Type == value.Int {
+		return false, intInTextError()
 	}
 	run, _, matchable, err := textMatchArg("in", e)
 	if err != nil {

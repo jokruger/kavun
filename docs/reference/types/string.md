@@ -115,11 +115,11 @@ F-strings interpolate expressions and format specs into a `string`: `f"n={n:5d}"
 | --- | --- |
 | `+` | exactly `concat(x)`: concatenation of text content |
 | `-` | **not defined** — raises `invalid_binary_operator` whatever the operand (an `undefined` operand raises with its own guidance); removal is [`remove`](#remove) |
-| `*` | `repeat(n)`: the right operand is a **count**, not text — the count is read exactly as `repeat` reads it (an `int`, a `byte`, a whole `float`/`decimal`, int text; a fractional or negative count raises `invalid_value`), any other operand type, or text that does not read as an int, raises `invalid_binary_operator`. No reflected direction — `n * s` raises |
-| `==` `!=` | content equality; `string` and `runes` with the same text are equal |
+| `*` | `repeat(n)`: the right operand is a **count**, not text — an `int`, a `byte`, or a `bool` (0 / 1); a negative count raises `invalid_value`; text, a `float`, a `decimal` (whatever their value) and any other type raise `invalid_binary_operator`. No reflected direction — `n * s` raises |
+| `==` `!=` | content equality: `string`, `runes` and `bytes` with the same text are equal, and so is a `rune` or a `byte` to its one-symbol text; text is never equal to a number or a `bool` (`"1" == 1` is `false`) |
 | `<` `<=` `>` `>=` | lexicographic by symbol |
-| `x in s` | membership — runs `contains`' value readings |
-| `s[i]` | the symbol at `i`, as a `rune`; `i` is an int position, read as an int parameter reads it (`int`, `byte`, whole `float`/`decimal`, int text; a fractional number raises `invalid_value`, another type `invalid_index_type`); [`get`](#get) is its member twin |
+| `x in s` | membership — runs `contains`' value readings: text, a `rune`, a `byte`; an `int` raises (not every int is a code point: `rune(n) in s`) |
+| `s[i]` | the symbol at `i`, as a `rune`; `i` is an int position, converted per type only (an `int`, a `byte`, a `bool` as 0 / 1); text, a `float`, a `decimal` and any other type raise `invalid_index_type`; [`get`](#get) is its member twin |
 | `s[?i]` | the soft read: a position outside the string answers `undefined`. See [language § Soft reads](../../language.md#soft-reads-xk-and-xname) |
 | `s[i:j]` | symbol-boundary slice, a `string`; each bound (and a step) is an int position like `i`, so `s[i:j]` reads them as `s.slice(i, j)` does. Strict: a bound outside `-len … len`, or bounds against the step's direction, raise `index_out_of_bounds` |
 | `s[?i:?j]` | the slice with soft bounds: a `?` bound out of range is clamped, and reversed bounds answer `""` |
@@ -157,9 +157,10 @@ the member:
 
 ```go
 "-" * 20             // => "--------------------" — the count form of repeat
-"ab" * 2.0           // => "abab" — a whole-valued count converts; 1.5 raises
-"ab" * "2"           // => "abab" — int text is a count, as "ab".repeat("2") reads it
-"ab" * 2.5           // Error: invalid_value
+"ab" * true          // => "ab" — a bool is the count 0 / 1
+"ab" * 2.0           // Error: invalid_binary_operator: string * float — a float is no count, whole or not
+"ab" * "2"           // Error: invalid_binary_operator: string * string — nor is text: write s.repeat(int(n))
+"ab".repeat(int("2"))    // => "abab"
 2 * "ab"             // Error: invalid_binary_operator: int * string   (no reflected direction)
 ```
 
@@ -169,7 +170,8 @@ an operator operand is always a value, never a test:
 ```go
 'a' in "abc"                       // => true
 "bc" in "abc"                      // => true
-97 in "abc"                        // => true — 'a' — members read a valid int as the symbol
+b'a' in "abc"                      // => true — a byte is an octet of text
+97 in "abc"                        // Error: invalid_argument_type — an int is no text: write rune(97) in s
 1.5 in "abc"                       // Error: invalid_argument_type
 (func(c) { return true }) in "abc" // Error: invalid_value — the test spelling is contains_if(f)
 ```
@@ -192,9 +194,9 @@ Every member and operator on `string` reads its arguments the same way. An argum
 | `bytes` | decoded as UTF-8; **total** — an octet that is not a symbol becomes its [escape](#undecodable-octets) |
 | `rune` | itself — one symbol |
 | `byte` | its octet, as `bytes([b])` — one symbol in ASCII, its [escape](#undecodable-octets) above |
-| `int` (members only, never `concat`) | one symbol iff a valid code point; **operators never take `int`**, nor does `concat`, which is `+` |
+| `int` | raises on the match members and the operators (`s.contains(97)`, `97 in s`: not every int is a code point — write `rune(n)`), and on `concat`, which is `+`; the adding members `push`, `push_first`, `insert` and `splice` store it as one symbol iff a valid code point |
 | `bool` / `float` / `decimal` | raise — a number as text is ambiguous (`65` could be `"65"` or `'A'`) |
-| `int` / `byte` / whole `float` or `decimal` / int text (`*` only) | a repeat **count**, read as `s.repeat(n)` reads it, with its results and its `invalid_value` for a bad count (text that does not read as an int raises `invalid_binary_operator`); there is no reflected `n * s` |
+| `int` / `byte` / `bool` (`*` only) | a repeat **count**, as `s.repeat(n)` counts, a negative count raising `invalid_value`; text, a `float` or a `decimal` raises `invalid_binary_operator`; there is no reflected `n * s` |
 | `array` / `range` / `dict` / callables / `undefined` | raise — the text family is closed (an `undefined` operand raises through every operator, with its own guidance) |
 
 The value forms of the match members (`contains`, `count`, `index`, `index_last`, `keep`, `remove`, `separate`,
@@ -203,8 +205,8 @@ The value forms of the match members (`contains`, `count`, `index`, `index_last`
 takes one symbol per argument):
 
 - **`string`/`runes`/`bytes`** — a contiguous run;
-- **`rune`/`byte`/valid `int`** — one element (a byte is its octet: ASCII as its symbol, above it its
-[escape](#undecodable-octets));
+- **`rune`/`byte`** — one element (a byte is its octet: ASCII as its symbol, above it its
+[escape](#undecodable-octets)); an `int` raises — not every int is a code point, so `rune(n)` is written;
 - **variadic** — a homogeneous set: all elements or all runs. Mixing the two classes raises.
 - **`array`** — raises: one argument is one thing, and a member never unpacks a collection. A set held in an
 array is spread at the call (`s.contains(xs...)`), and the message says so.
@@ -243,8 +245,8 @@ An octet no decoder can read as a symbol becomes its own reserved rune — **U+D
 0x80–0xFF** — and encoding turns that rune straight back into the octet it came from.
 
 ```go
-b = bytes([0x61, 0xFF, 0x62])   // 'a', a stray octet, 'b'
-s = b.string()                  // no raise
+b := bytes([0x61, 0xFF, 0x62])  // 'a', a stray octet, 'b'
+s := b.string()                 // no raise
 s.len()                         // => 3 — the octet is one symbol
 s[1].int()                      // => 56575 — U+DCFF, the escape for 0xFF
 s.bytes() == b                  // => true
@@ -288,8 +290,8 @@ read afresh: escapes whose octets meet to complete a sequence read as the one sy
 way.
 
 ```go
-a = bytes([0xE2, 0x82]).string()  // two escapes: the first two octets of "₩"
-b = bytes([0xA9]).string()        // one escape: its last octet
+a := bytes([0xE2, 0x82]).string() // two escapes: the first two octets of "₩"
+b := bytes([0xA9]).string()       // one escape: its last octet
 (a + b).len()                     // => 1 — the octets meet and read "₩"
 a + b == "₩"                      // => true
 a.runes().concat(b).len()         // => 3 — runes keeps the three escapes
@@ -599,7 +601,7 @@ Report whether some symbol passes the test; the same operation as [`any`](#any).
 
 Report whether every symbol is one of the arguments; `true` on the empty string.
 
-Every argument is exactly one symbol — a `rune`, a `byte`, an `int` code point, or a text of one symbol; there is
+Every argument is exactly one symbol — a `rune`, a `byte`, or a text of one symbol (an `int` raises: `rune(n)`); there is
 no run reading (a text of several symbols raises: spell the set as separate arguments). A function raises: [`contains_only_if`](#contains_only_if) ≡ [`all`](#all) takes it.
 
 ```go
@@ -1223,20 +1225,22 @@ Remove the element or run — or the longest of a set of them — once, anchored
 
 Concatenate the string with itself `n` times; `s * n` is the operator form.
 
-`n` must be a non-negative whole number (`2.0` converts, `1.5` raises). `s * n` is the operator form — the same
-count reading, with the same results and errors for every count it accepts (a type that is no count at all, such
-as `true`, raises `invalid_binary_operator` there). There is no reflected `n * s`, and a result past `4294967296`
-symbols raises rather than exhausting the host.
+`n` is a non-negative int parameter: an `int`, a `byte`, a `bool` (0 / 1); text, a `float` and a `decimal` raise
+whatever their value (`int(s)`, `int(f)` convert). `s * n` is the operator form and accepts the same counts with
+the same results (it raises `invalid_binary_operator` where the member raises `invalid_argument_type`). There is
+no reflected `n * s`, and a result past `4294967296` symbols raises rather than exhausting the host.
 
 ```go
 "ab".repeat(3)               // => "ababab"
 "ab" * 3                     // => "ababab" — the operator form
 "-" * 40                     // => "----------------------------------------"
 3 * "ab"                     // Error: invalid_binary_operator: int * string — no reflected direction
-"ab".repeat(1.5)             // Error: invalid_value: whole number required — never silent truncation
-"ab".repeat("2")             // => "abab" — int text reads as "2".int() reads it
-"ab" * "2"                   // => "abab" — and so does the operator
-"ab".repeat(true)            // Error: invalid_argument_type
+"ab".repeat(1.5)             // Error: invalid_argument_type — never silent truncation
+"ab".repeat("2")             // Error: invalid_argument_type — text is no count
+"ab".repeat(int("2"))        // => "abab"
+"ab" * "2"                   // Error: invalid_binary_operator
+"ab" * true                  // => "ab" — a bool is the count 0 / 1
+"ab".repeat(true)            // => "ab"
 ```
 
 <a id="replace"></a>

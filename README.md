@@ -15,10 +15,11 @@ scripts and queries written by AI agents.
 
 ## Key Features
 
-- **Dynamically typed**, with coercive equality (`1 == "1"`) and a small, predictable truthiness table.
+- **Dynamically typed**, with implicit conversion only where nothing is lost (`1 + 1.5`, `true + 1`; text never
+  equals a number: `1 == "1"` is `false`) and a small, predictable truthiness table.
 - **Expression-oriented** — arrow lambdas (`x => x * 2`), fluent method chaining, `if`/`for` init statements
   sharing scope with their block.
-- **Destructuring & parallel assignment** — `a, b = b, a`, `a, b, c = [1, 2, 3]`, `a, b = {a: 1, b: 2}`.
+- **Destructuring & parallel assignment** — `a, b = b, a`, `a, b, c := [1, 2, 3]`, `a, b := {a: 1, b: 2}`.
 - **Placeholder syntax (`_`)** — `add(1, _, 3)` is sugar for `x => add(1, x, 3)`; see the
   [cheat sheet](docs/cheatsheet.md#placeholder-syntax-_).
 - **f-strings & runtime format templates** — `f"n={n:5d}"`, plus `format(template, args)` for the same
@@ -51,9 +52,9 @@ Then you can run Kavun scripts with the `kavun` command or using hashbang:
 ```go
 #!/usr/bin/env kavun
 
-io = import("io")
+io := import("io")
 
-result = [1, 2, 3, 4, 5, 6]
+result := [1, 2, 3, 4, 5, 6]
   .keep_if(x => x % 2 == 0)
   .map(x => x * x)
   .reduce(0, (sum, x) => sum + x)

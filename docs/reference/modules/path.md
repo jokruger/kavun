@@ -13,7 +13,11 @@ path.join("a", "b", "../c")     // => "a/c"
 path.split("/x/y.txt")          // => ["/x/", "y.txt"]
 ```
 
-Failures: `invalid_value` (`rel`, `match`), `invalid_argument_type` (a non-string), `wrong_num_arguments`.
+Every parameter is text: a string, runes, bytes, or a rune or a byte as its one symbol; a number or a bool is
+refused whatever its value (write `string(x)`).
+
+Failures: `invalid_value` (`rel`, `match`), `invalid_argument_type` (a parameter that is no text),
+`wrong_num_arguments`.
 
 ## Functions
 

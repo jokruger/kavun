@@ -39,8 +39,8 @@ func dictIsTrue(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 // Answer an independent deep copy.
 //
 // ```go
-// d = dict({a: [1, 2]})
-// c = d.copy()                   // deep: c["a"] is an independent array
+// d := dict({a: [1, 2]})
+// c := d.copy()                  // deep: c["a"] is an independent array
 // ```
 //
 //kavun:member copy pure () -> dict
@@ -51,8 +51,8 @@ func dictCopy(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // Answer a copy with a fresh top level, nested values still shared.
 //
 // ```go
-// d = dict({a: [1, 2]})
-// s = d.copy_shallow()           // one level: s is a new map, s["a"] is d's array
+// d := dict({a: [1, 2]})
+// s := d.copy_shallow()          // one level: s is a new map, s["a"] is d's array
 // ```
 //
 //kavun:member copy_shallow pure () -> dict
@@ -63,7 +63,7 @@ func dictCopyShallow(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // Mark the header you hold immutable without detaching; reassign to see it (`d = d.freeze_shallow()`).
 //
 // ```go
-// g = dict({a: [1]}).freeze_shallow()
+// g := dict({a: [1]}).freeze_shallow()
 // g["b"] = 2                     // Error: not_assignable — the map itself is frozen
 // g["a"].push_in_place(2)        // fine — one level only, the inner array stayed mutable
 // ```
@@ -76,7 +76,7 @@ func dictFreezeShallow(_ VM, v Value, id member.ID, args []Value) (Value, error)
 // Answer a deep-immutable *copy*; the source and its aliases are untouched.
 //
 // ```go
-// f = dict({a: [1]}).freeze()    // deep: the dict and its elements are immutable
+// f := dict({a: [1]}).freeze()   // deep: the dict and its elements are immutable
 // f["a"].push_in_place(2)        // Error: not_mutable — the inner array froze too
 // ```
 //
@@ -93,8 +93,8 @@ func dictFreeze(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // conversion's:
 //
 // ```go
-// d = dict({a: 1})
-// e = d.dict()
+// d := dict({a: 1})
+// e := d.dict()
 // e == d                 // => true — equal entries
 // e["b"] = 2
 // d                      // => dict({"a": 1}) — untouched
@@ -115,8 +115,8 @@ func dictDict(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // the dict's map** — the performance opt-in when you want record-style field access over live dict data:
 //
 // ```go
-// d = dict({a: 1})
-// r = d.record_view()
+// d := dict({a: 1})
+// r := d.record_view()
 // d["b"] = 2
 // r.b                    // => 2 — the view sees the write
 // ```
@@ -143,7 +143,7 @@ func dictRecordView(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 //
 // ```go
 // dict({b: 2, a: 1}).array()             // => [["a", 1], ["b", 2]]
-// d = dict({b: 2, a: 1})
+// d := dict({b: 2, a: 1})
 // d.array().dict() == d                  // => true
 // ```
 //
@@ -222,14 +222,16 @@ func dictRange(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 //
 // The value forms of the search members match **keys** — the value axis is `d.values()`'s job, or a test form's
 // (`contains_if`, `count_if`, `keep_if`, …: the test gets the key, or `(key, value)` when it does not accept one
-// argument — [callbacks](#callbacks)). They share two readings: a single value (converted to a key the way the index
-// operator converts) and a variadic set of them ("∈ the set"). No argument raises; a function raises, naming the test
-// form; an `array` raises — a member never unpacks a collection, the caller spreads it:
+// argument — [callbacks](#callbacks)). They share two readings: a single key (text, a `rune` or a `byte`, read the
+// way the index operator reads a key — a number or a `bool` raises, `string(k)` converts) and a variadic set of them
+// ("∈ the set"). No argument raises; a function raises, naming the test form; an `array` raises — a member never
+// unpacks a collection, the caller spreads it:
 //
 // ```go
-// d = dict({a: 1, b: 2})
+// d := dict({a: 1, b: 2})
 // d.contains("a")                              // => true
-// d.contains(1)                                // => false — the key "1" is absent (never matches values)
+// d.contains('a')                              // => true — a rune is its one-symbol text
+// d.contains(1)                                // Error: invalid_argument_type — keys are text; hint: convert the key: string(k)
 // d.contains("x", "a")                         // => true — any of the set
 // d.contains(["x", "a"]...)                    // => true — the caller spreads
 // d.contains(["x", "a"])                       // Error: invalid_argument_type — hint: to pass several, spread it: d.contains(xs...)
@@ -312,7 +314,7 @@ func dictContainsOnlyIf(vm VM, v Value, id member.ID, args []Value) (Value, erro
 // A function raises: the test form is [`count_if`](#count_if).
 //
 // ```go
-// d = dict({a: 1, b: 2})
+// d := dict({a: 1, b: 2})
 // d.count("a", "b", "z")                       // => 2
 // ```
 //
@@ -504,7 +506,7 @@ func dictRemoveIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, err
 // are [`contains`](#contains) and [`contains_only`](#contains_only).
 //
 // ```go
-// d = dict({a: 1, b: 2})
+// d := dict({a: 1, b: 2})
 // d.any(func(k) { return k == "a" })           // => true
 // d.all(func(k, v) { return v > 0 })           // => true
 // d.none(func(k, v) { return v > 5 })          // => true
@@ -611,7 +613,7 @@ func dictReduce(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 // dict({a: 1}).merge()                           // => dict({"a": 1})
 // dict({a: 1}).merge([1, 2])                     // Error: invalid_argument_type — dict or record only
 //
-// m = dict({a: 1})
+// m := dict({a: 1})
 // m.merge_in_place(dict({b: 2}))     // returns m itself; m is now dict({"a": 1, "b": 2})
 // dict({a: 1}).freeze().merge_in_place(dict({b: 2}))   // Error: not_mutable
 // ```
@@ -641,7 +643,7 @@ func dictMergeInPlace(_ VM, v Value, id member.ID, args []Value) (Value, error) 
 // Report whether the dict has no entries.
 //
 // ```go
-// d = dict({b: 2, a: 1, c: 3})
+// d := dict({b: 2, a: 1, c: 3})
 // d.is_empty()     // => false
 // ```
 //
@@ -654,7 +656,7 @@ func dictIsEmpty(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // Answer the number of entries.
 //
 // ```go
-// d = dict({b: 2, a: 1, c: 3})
+// d := dict({b: 2, a: 1, c: 3})
 // d.len()          // => 3
 // ```
 //
@@ -667,7 +669,7 @@ func dictLen(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // Answer the keys as a new array, sorted.
 //
 // ```go
-// d = dict({b: 2, a: 1, c: 3})
+// d := dict({b: 2, a: 1, c: 3})
 // d.keys()         // => ["a", "b", "c"] — a fresh array, sorted
 // ```
 //
@@ -688,7 +690,7 @@ func dictKeys(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // Answer the values as a new array, in `keys()` order; see [`keys`](#keys).
 //
 // ```go
-// d = dict({b: 2, a: 1, c: 3})
+// d := dict({b: 2, a: 1, c: 3})
 // d.values()       // => [1, 2, 3] — a fresh array, in keys() order
 // ```
 //
@@ -707,10 +709,10 @@ func dictValues(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // most visible of all: a `for_each` that prints or accumulates gives the same result on every run.
 //
 // ```go
-// d = dict({a: 1})
+// d := dict({a: 1})
 // d.for_each(func(k, v) {})         // visits every entry, keys ascending; answers d itself
 //
-// o = []
+// o := []
 // dict({zebra: 1, apple: 2}).for_each(func(k) { o.push_in_place(k) })
 // o                                  // => ["apple", "zebra"]
 // ```

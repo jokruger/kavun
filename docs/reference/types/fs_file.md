@@ -136,6 +136,9 @@ Flush the file's writes to storage.
 
 Write `data` and answer the count written.
 
+`data` is [bytes-compatible](../../stdlib.md#the-parameter-decides-the-role): `bytes`, a `string` or `runes`, or
+an array of octets (each an `int` in [0, 255], a `byte` or a `bool`; any other element raises).
+
 <a id="write_string"></a>
 ### `write_string(s) -> int`
 

@@ -117,8 +117,8 @@ escape rune (U+DC80–U+DCFF). Encoding is total: anything text-ish becomes `run
 
 ## Indexing and slicing
 
-All positions are symbol positions, each an int position read as an int parameter reads it (`int`, `byte`, whole
-`float`/`decimal`, int text; a fractional number raises `invalid_value`, another type `invalid_index_type`).
+All positions are symbol positions, each an int position converted per type only (an `int`, a `byte`, a `bool` as
+0 / 1); text, a `float`, a `decimal` and any other type raise `invalid_index_type`, whatever their value.
 Negative indices count from the end; three-part slices take a step. A slice is strict: a bound outside
 `-len … len`, or bounds against the step's direction, raise `index_out_of_bounds`; a `?` on a bound makes it soft
 — clamped, and reversed bounds answer the empty slice:
@@ -126,8 +126,9 @@ Negative indices count from the end; three-part slices take a step. A slice is s
 ```go
 u"abc"[-1]          // => 'c'
 u"abc"[?3]          // => undefined — the soft read answers a miss with undefined
-u"abc"["1"]         // => 'b'
-u"abc"[1.5]         // Error: invalid_value
+u"abc"[true]        // => 'b'
+u"abc"["1"]         // Error: invalid_index_type — text is no position: write s[int(s)]
+u"abc"[1.0]         // Error: invalid_index_type
 u"abcdef"[1:5:2]    // => u"bd"
 u"abc"[::-1]        // => u"cba"
 u"abc"[1:9]         // Error: index_out_of_bounds
@@ -152,7 +153,7 @@ rune, every key and value checked before the first write
 ([language § Multi-write](../../language.md#multi-write-xk1-k2--v)):
 
 ```go
-s = runes("abc")
+s := runes("abc")
 s[2, 0] = "xz"
 s                       // => u"zbx"
 s[0..2] = u"é!"
@@ -165,16 +166,17 @@ s                       // => u"é!x"
 | --- | --- |
 | `+` | exactly `concat(x)`: concatenation; the **receiver** (left operand) decides the result type; the operand's symbols stay apart from the receiver's, escapes included |
 | `-` | **not defined** — raises `invalid_binary_operator` whatever the operand (an `undefined` operand raises with its own guidance); removal is [`remove`](#remove) |
-| `*` | `repeat(n)`: the right operand is a **count**, not content — the count is read exactly as `repeat` reads it (an `int`, a `byte`, a whole `float`/`decimal`, int text; a fractional or negative count raises `invalid_value`), any other operand type, or text that does not read as an int, raises `invalid_binary_operator`. No reflected direction — `n * u` raises |
-| `==` `!=` `<` `<=` `>` `>=` | content-based, symbol by symbol — compares across `string`/`runes`/`bytes` by text content |
-| `in` | membership: `x in r` uses `contains`' value readings (element or run); raises on an unacceptable operand — never a silent `false` |
-| `r[i]` | the symbol at position `i`, as a `rune` (an int position, negative counting from the end); a position outside raises `index_out_of_bounds`; [`get`](#get) is its member twin |
+| `*` | `repeat(n)`: the right operand is a **count**, not content — an `int`, a `byte`, or a `bool` (0 / 1); a negative count raises `invalid_value`; text, a `float`, a `decimal` (whatever their value) and any other type raise `invalid_binary_operator`. No reflected direction — `n * u` raises |
+| `==` `!=` | content-based, symbol by symbol — equal across `string`/`runes`/`bytes` by text content, and to a `rune` or a `byte` by its one-symbol text; never equal to a number or a `bool` (`u"5" == 5` is `false`) |
+| `<` `<=` `>` `>=` | content-based, symbol by symbol, across `string`/`runes`/`bytes` |
+| `in` | membership: `x in r` uses `contains`' value readings (element or run) — text, a `rune`, a `byte`; an `int` raises (not every int is a code point: `rune(n) in r`), and so does any other unacceptable operand — never a silent `false` |
+| `r[i]` | the symbol at position `i`, as a `rune` (an `int`, a `byte` or a `bool`, negative counting from the end; text, a `float` or a `decimal` raises `invalid_index_type`); a position outside raises `index_out_of_bounds`; [`get`](#get) is its member twin |
 | `r[?i]` | the soft read: a position outside answers `undefined`. See [language § Soft reads](../../language.md#soft-reads-xk-and-xname) |
 | `r[i, j, …]`, `r[i,]` | the key list (one key and a comma: a key list of one): an **array** of the symbols, each read as `r[i]`; an `array` or a `range` key is a list of positions; `r.get([i, j])` is its member twin. See [language § Key lists](../../language.md#key-lists-xk1-k2) |
 | `r@(i, j, …)` | the subset access: new **runes** of the symbols at the keys, in key order — the key list of `r[…]`, a soft miss left out; [`pick`](#pick) is its member twin. See [language § Subset access](../../language.md#subset-access-xk1-k2) |
 | `r[i:j]` | new **runes** from `i` up to `j`, as [`slice`](#slice) reads them; a bound outside `-len … len` raises `index_out_of_bounds`. See [language § Slices](../../language.md#slices) |
 | `r[?i:?j]` | the slice with soft bounds: a `?` bound out of range is clamped, and reversed bounds answer an empty value |
-| `r[i] = x` | replaces the symbol at `i`, a position that must exist (`index_out_of_bounds`); `x` must read as one symbol (`invalid_index_type`); a frozen value raises `not_assignable` |
+| `r[i] = x` | replaces the symbol at `i`, a position that must exist (`index_out_of_bounds`); `x` is a `rune`, an `int` or a `bool` (0 / 1) by value — a value that is no code point raises `invalid_value`, never wraps — or a byte's symbol; anything else raises `invalid_index_type`; a frozen value raises `not_assignable` |
 | `r[i, j, …] = x` | the multi-write: `x` must have positions, one per key, each written as `r[i] = x` writes it, all or nothing. See [language § Multi-write](../../language.md#multi-write-xk1-k2--v) |
 
 Operand acceptance — every accepted operand is text content, decoded into symbols:
@@ -185,9 +187,9 @@ Operand acceptance — every accepted operand is text content, decoded into symb
 | `bytes` | UTF-8 decode; **total** — an octet that is not a symbol becomes its [escape](string.md#undecodable-octets) |
 | `rune` | one symbol |
 | `byte` | one symbol: ASCII as itself, a higher octet as its [escape](string.md#undecodable-octets) — as `bytes([b])` decodes |
-| `int` | **raises** — arithmetic keeps the numeric reading of `+`, and `concat` refuses it too; the element member `push` takes an int code point |
+| `int` | **raises** — arithmetic keeps the numeric reading of `+`, `in` refuses it (not every int is a code point), and `concat` refuses it too; the element member `push` takes an int code point |
 | `bool` / `float` / `decimal` | raises — ambiguous as text |
-| `int` / `byte` / whole `float` or `decimal` / int text (`*` only) | a repeat **count**, read as `u.repeat(n)` reads it, with its results and its `invalid_value` for a bad count (text that does not read as an int raises `invalid_binary_operator`); there is no reflected `n * u` |
+| `int` / `byte` / `bool` (`*` only) | a repeat **count**, as `u.repeat(n)` counts, a negative count raising `invalid_value`; text, a `float` or a `decimal` raises `invalid_binary_operator`; there is no reflected `n * u` |
 | `array` / `range` / `dict` / callables | raises — the text types accept only text content |
 
 ```go
@@ -215,8 +217,8 @@ u"ab" < "b"             // => true
 
 'b' in u"abc"           // => true — element
 "bc" in u"abc"          // => true — run
-98 in u"abc"            // => true — 98 is 'b'; a valid code point reads as one symbol
-999999999 in u"abc"     // Error: invalid_value — not a code point — never a silent false
+b'b' in u"abc"          // => true — a byte is an octet of text
+98 in u"abc"            // Error: invalid_argument_type — an int is no text: write rune(98) in s
 true in u"abc"          // Error: invalid_argument_type — not text content
 ```
 
@@ -232,7 +234,8 @@ Every member that matches or adds content reads its arguments from one menu:
 | absent | `trim` and `split` only: whitespace ∪ NUL, the [contextual default](#contextual-defaults); every other member requires its argument |
 | function | raises on the value forms (`contains`, `count`, `index`, `keep`, `remove`, `separate`, the `trim` set, `replace`'s `old`, `split`, `split_once`, …), naming the test form (`contains_if`, `count_if`, `index_if`, `keep_if`, `remove_if`, `separate_if`, `trim_if`, `replace_if`, `split_if`, `split_once_if`, …) that takes it — a test gets the element, or `(index, element)` when it does not accept one argument ([callbacks](#callbacks)) |
 | `string` / `runes` / `bytes` | a **run** — a contiguous subsequence (bytes decode totally; see [escapes](string.md#undecodable-octets)) |
-| `rune` / `byte` / `int` | one **element** (a byte is its octet's symbol: ASCII as itself, above it its escape; int must be a valid code point — members only, operators refuse int) |
+| `rune` / `byte` | one **element** (a byte is its octet's symbol: ASCII as itself, above it its escape) |
+| `int` | raises on the match side (`r.contains(97)`, `97 in r`: not every int is a code point — write `rune(n)`); the adding members `push`, `push_first`, `insert` and `splice` store it as one element iff a valid code point |
 | several arguments (match side) | a **set** — "∈ the set" instead of "== the argument"; the set is homogeneous: all elements or all runs, mixing raises |
 | `array` (match side) | raises — one argument is one thing, and a member never unpacks a collection: a set held in an array is spread at the call (`s.contains(xs...)`) |
 | several arguments (add side: `concat`/`concat_first`) | operands in order, each what `+` takes (never an `int`; one symbol by code point is `push`) — mixing freely is the point |
@@ -252,7 +255,7 @@ reserved escape rune (U+DC80–U+DCFF), `is_utf8()` finds them, and `.bytes()` r
 See [string: Undecodable octets](string.md#undecodable-octets) for the full model.
 
 ```go
-u = bytes([0x61, 0xFF, 0x62]).runes()
+u := bytes([0x61, 0xFF, 0x62]).runes()
 u.len()                         // => 3
 u[1].int()                      // => 56575 — the escape for 0xFF
 u.is_utf8()                     // => false
@@ -615,7 +618,7 @@ u"abc".contains_if(func(r) { return r > 'b' })     // => true
 
 Report whether every symbol is one of the arguments; `true` on empty runes.
 
-Every argument is exactly one symbol — a `rune`, a `byte`, an `int` code point, or a text of one symbol; there is
+Every argument is exactly one symbol — a `rune`, a `byte`, or a text of one symbol (an `int` raises: `rune(n)`); there is
 no run reading (a text of several symbols raises). A function raises:
 [`contains_only_if`](#contains_only_if) ≡ [`all`](#all) takes it.
 
@@ -1160,6 +1163,7 @@ length 1 — the refusal is the member's purpose (no silent flattening).
 u"ab".push('c')                         // => u"abc"
 u"ab".push("c")                         // Error: invalid_argument_type — a sequence never reads as one element here
 u"ab".push(98)                          // => u"abb" — an int is a code point on the member side
+u"ab".push(true) == runes([97, 98, 1])  // => true — a bool is the code point 0 / 1
 u"ab".push(55296)                       // Error: invalid_value — a surrogate is not a valid code point
 u"ab".push(b'\xff')                     // => u"ab\udcff" — a high octet is its escape
 ```
@@ -1267,12 +1271,12 @@ In-place twin of `remove_suffix`.
 
 Concatenate the receiver with itself `n` times; `u * n` is the operator form.
 
-`repeat(n)` takes a whole-number count (`2.0` converts, `1.5` raises) and has the operator form `u * n` (no
-reflected `n * u`).
+`repeat(n)` takes an int count — an `int`, a `byte` or a `bool`; a `float` raises whatever its value (`int(f)`
+converts) — and has the operator form `u * n` (no reflected `n * u`).
 
 ```go
 u"ab".repeat(2)                 // => u"abab"
-u"ab".repeat(1.5)               // Error: invalid_value — never silent truncation
+u"ab".repeat(1.5)               // Error: invalid_argument_type — never silent truncation
 ```
 
 <a id="replace"></a>

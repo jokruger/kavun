@@ -59,15 +59,15 @@ func moduleExtras(m *core.ModuleBuilder) {
 //
 //kavun:fn exec slot=0 impure (name, ...args) -> exec.command
 func execExec(vm core.VM, args []core.Value) (core.Value, error) {
-	name, ok := args[0].AsString()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("exec.exec", "first", "string(compatible)", args[0].TypeName())
+	name, err := core.TextArg("exec.exec", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	var execArgs []string
 	for idx, arg := range args[1:] {
-		execArg, ok := arg.AsString()
-		if !ok {
-			return core.Undefined, errs.NewInvalidArgumentTypeError("exec.exec", fmt.Sprintf("args[%d]", idx), "string(compatible)", arg.TypeName())
+		execArg, err := core.TextArg("exec.exec", fmt.Sprintf("args[%d]", idx), arg)
+		if err != nil {
+			return core.Undefined, err
 		}
 		execArgs = append(execArgs, execArg)
 	}
@@ -80,9 +80,9 @@ func execExec(vm core.VM, args []core.Value) (core.Value, error) {
 //
 //kavun:fn exec_look_path slot=1 impure (file) -> string
 func execLookPath(vm core.VM, args []core.Value) (core.Value, error) {
-	s1, ok := args[0].AsString()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("exec.exec_look_path", "first", "string(compatible)", args[0].TypeName())
+	s1, err := core.TextArg("exec.exec_look_path", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	res, err := exec.LookPath(s1)
 	if err != nil {
@@ -97,18 +97,18 @@ func execLookPath(vm core.VM, args []core.Value) (core.Value, error) {
 //
 //kavun:fn start_process slot=2 impure (name, argv, dir, env) -> exec.process
 func execStartProcess(vm core.VM, args []core.Value) (core.Value, error) {
-	name, ok := args[0].AsString()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("exec.start_process", "first", "string(compatible)", args[0].TypeName())
+	name, err := core.TextArg("exec.start_process", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	argv, err := StringsArg("exec.start_process", "second", args[1])
 	if err != nil {
 		return core.Undefined, err
 	}
 
-	dir, ok := args[2].AsString()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("exec.start_process", "third", "string(compatible)", args[2].TypeName())
+	dir, err := core.TextArg("exec.start_process", "third", args[2])
+	if err != nil {
+		return core.Undefined, err
 	}
 
 	env, err := StringsArg("exec.start_process", "fourth", args[3])

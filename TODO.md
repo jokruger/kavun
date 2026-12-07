@@ -7,7 +7,7 @@ one is never reused. Markers: **DECIDED** / **RULED** = a ruling already made (d
 *(agent)* = from the 2026-12-03 LLM / AI-agent author probes, *(derived)* = proposed while reorganising,
 not yet reviewed.
 
-Next free ID: **T183**
+Next free ID: **T187**
 
 ## 1. Diagnostics and hints
 
@@ -50,9 +50,6 @@ Places where a mistaken script silently lands in another valid reading instead o
   ys.sort_by_in_place(x => { ys.push_in_place(0); return x })` answers `[1, 2, 3, 0, 0, 0]`; other members
   answer differently. Decide one rule (refuse, snapshot, or unspecified-but-safe) and pin it for every callback
   member with a twin.
-- **T168** · A `bool` among numbers orders silently — `1 < true` is `false`, `true < 2` is `true`, so
-  `[1, true, 0].sort()` answers `[0, 1, true]` without raising. Settle the comparison rules of `bool` against the
-  numeric types (with T076).
 - **T180** · A two-argument function as an element callback reads `(index, element)` silently — `xs.map(f)` with
   `f(a, b)` calls `f(index, element)`, so a function meant for two values gets the position as its first one and
   answers something plausible (JavaScript's `[3, 1].map(Math.min)` → `[NaN, NaN]` is the classic case). Decide
@@ -60,6 +57,14 @@ Places where a mistaken script silently lands in another valid reading instead o
 - **T182** · `io.read_line([default])` at end of input raises `io` with no hint — by P-1 the end of input is a
   miss of a selection that takes a default, not a refusal of the world. Decide its kind (`not_found`?) and give it
   the default hint (`pass a default: io.read_line(default)`).
+- **T184** · A `byte` next to a `rune` has two readings — `'a' - byte(1)` answers `96` (the byte read as text,
+  the code-point distance), while `'a' + byte(1)` raises (`rune + rune`); read as an offset, as an int is
+  (`'a' + 1` → `'b'`), both would answer a rune. A byte has both links (one to int, one to text), so `rune ± byte`
+  can be read either way. Decide which reading it takes, or refuse both and name the conversion.
+- **T186** · `fs.file.read(buffer)` with a `string` or an `array` — the buffer is a bytes-compatible parameter,
+  so the text or the array of octets is converted into a temporary `bytes`, filled and dropped: the call answers
+  the count and the script never sees the data. Decide: a `bytes` buffer only (the rest refused, the hint naming
+  `bytes(…)`), or a read that answers the data.
 
 ## 3. Tooling and authoring loop
 
@@ -75,8 +80,8 @@ Places where a mistaken script silently lands in another valid reading instead o
   field, never part of `message`). Go twin `Script.Check()` returning the same
   structs. Consumers: agents, hosts, CI, the LSP — design the struct once.
 - **T018** · Check warnings for name typos — "assigned but never read", "declared output binding never
-  assigned". **RULED**: strict assignment stays opt-in (`-strict-assign` / `SetAssignmentMode`); the typo class
-  is caught as a CHECK, not by changing `=`.
+  assigned": the typo classes explicit declaration does not catch (`=` on an undeclared name is already a compile
+  error).
 - **T019** · Compile-time member checks A: binding provenance — a symbol bound by `:= import("io")` and never
   reassigned has a known export set (user modules too when `export` is a literal `{...}`); catches `io.printf`,
   `math.pii`. Rule for all tiers: diagnose only when CERTAIN, never a false positive.
@@ -221,11 +226,16 @@ The claim is made (`docs/cheatsheet.md`) and a probe held; missing are the scope
 - **T074** · Generators / `yield` — sugar over the iterator protocol; no new impurity category.
 - **T075** · Enums — builtin and script-defined; constructors from string and from identifier (compiler level);
   rounding strategies etc. become enums.
-- **T076** · `bool` arithmetic scope — none today (`true + 1` raises), deliberately undecided: widen into `int`
-  or stay arithmetic-free.
 - **T162** · A syntax for in-place calls — in place of the `_in_place` suffix (precedent, not verified here: Ruby / Julia
   `xs.sort!`), which would halve the member tables and keep the twin rule in one place. An idea, not designed:
   the syntax, how it reads after `_if` / `_by`, and the optimizer's purity derivation from the name.
+- **T183** · `in` binds tighter than the range literal — `3 in 0..5` parses `(3 in 0)..5` and raises
+  (`int in int`): the low bound of `..` is the whole binary expression before it, a comparison included, while its
+  high bound is arithmetic only. Loud, but every reader means `3 in (0..5)`. Decide: give `..` a level above the
+  comparisons on both sides, or refuse an unparenthesized comparison as a range bound (P-27).
+- **T185** · `byte * byte`, `byte / byte`, `byte % byte` raise — though a byte with a byte is modular for `+`,
+  `-`, the bitwise operators and the shifts, and `byte * int` answers an int. Decide: modular `* / %` (P-20), or
+  keep refusing and state why on the byte page.
 
 ## 9. Types
 
@@ -260,7 +270,9 @@ The claim is made (`docs/cheatsheet.md`) and a probe held; missing are the scope
 - **T088** · Formalize the result-type language — the `-> T` of `//kavun:` directives is already an informal
   type language (`int`, `fin.year_fraction`, `value`, `[T]`, `A | B`, `[a, b]`); give it a grammar and parser,
   together with optional type hints for script parameters / results, then fill `FuncInfo.Result`. Hints are
-  documentation and tooling data first; run-time checking is a separate ruling.
+  documentation and tooling data first; run-time checking is a separate ruling. A declared argument type means
+  T-ish by default — per-type widening only, as a native parameter's role (P-26) — with a marker for strict T; an
+  undeclared one is `any` (no conversion).
 - **T089** · Optional static types (member-check tier C) — annotated variables refuse reassignment to another
   type, calls are checked; the only route to complete compile-time member checks.
 - **T090** · Function contracts — guarantees on inputs / outputs (types, checks).
@@ -427,7 +439,8 @@ Proposed while reorganising, where an existing group has an evident gap. None di
   `// =>` expectations, the doc-example runner exposed).
 - **T154** · *(derived, check warnings T018)* the usual lint set — unused import, unused variable / parameter,
   unreachable code, shadowed name, constant condition, a bound member in condition position (the forgotten
-  call, provable statically).
+  call, provable statically), `&&` / `||` mixing a comparison with a non-bool operand (`100 * (x > 0 || 0.2)`
+  answers `100`: the deciding operand is a bool, and it meets arithmetic).
 - **T155** · *(derived, T019)* compile-time argument-count check for calls whose callee is certain (a builtin,
   a module function through a provenance-known import, a never-reassigned script function).
 - **T156** · *(derived, budgets T037)* limits the list does not name — output size (bytes written through

@@ -66,9 +66,9 @@ func patternContext(id member.ID) string {
 
 // textArg reads the subject text of a pattern member.
 func textArg(id member.ID, pos string, a core.Value) (string, error) {
-	s, ok := a.AsString()
-	if !ok {
-		return "", errs.NewInvalidArgumentTypeError(patternContext(id), pos, "string(compatible)", a.TypeName())
+	s, err := core.TextArg(patternContext(id), pos, a)
+	if err != nil {
+		return "", err
 	}
 	return s, nil
 }

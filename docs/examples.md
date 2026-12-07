@@ -14,21 +14,21 @@ Transformation-heavy code reads as a single expression instead of a loop with mu
 collections chain naturally; a newline before `.` is treated as line continuation, so pipelines stay readable.
 
 ```go
-io = import("io")
+io := import("io")
 
-orders = [
+orders := [
   {customer: "Ada",   total: 120, paid: true},
   {customer: "Linus", total:  75, paid: false},
   {customer: "Grace", total: 210, paid: true},
   {customer: "Ken",   total:  95, paid: true},
 ]
 
-paid_total = orders
+paid_total := orders
   .keep_if(o => o.paid)
   .map(o => o.total)
   .sum()
 
-vips = orders
+vips := orders
   .keep_if(o => o.total >= 100)
   .map(o => o.customer)
   .sort()
@@ -43,12 +43,12 @@ F-strings interpolate any expression and accept a rich format spec parsed at com
 contain interpolated expressions (nested `{...}`), so widths and precisions can be computed.
 
 ```go
-io = import("io")
+io := import("io")
 
-name  = "Kavun"
-qty   = 7
-price = 1234.5
-width = 12
+name  := "Kavun"
+qty   := 7
+price := 1234.5
+width := 12
 
 io.print(f"hello, {name.upper()}!")
 io.print(f"qty   = {qty:05d}")                  // qty   = 00007
@@ -64,22 +64,22 @@ Intermediates stay exact; the one rounding happens where an amount is pinned to 
 plain string argument, so the business rule can come from configuration.
 
 ```go
-io = import("io")
+io := import("io")
 
-cart = [
+cart := [
   {sku: "A", price: 19.99d, qty: 3},
   {sku: "B", price:  4.50d, qty: 2},
   {sku: "C", price: 12.34d, qty: 1},
 ]
 
-subtotal = cart
+subtotal := cart
   .map(line => line.price * line.qty)
   .reduce(0d, (acc, x) => acc + x)
 
-tax_rate = 0.07d
-rounding = "half_even"                           // the tax rule; in practice read from configuration
-tax      = subtotal.mul_round(tax_rate, 2, rounding)   // one rounding, at the boundary, to cents
-total    = subtotal + tax
+tax_rate := 0.07d
+rounding := "half_even"                          // the tax rule; in practice read from configuration
+tax      := subtotal.mul_round(tax_rate, 2, rounding)  // one rounding, at the boundary, to cents
+total    := subtotal + tax
 
 io.print(f"subtotal: {subtotal}")
 io.print(f"tax     : {tax}")
@@ -92,9 +92,9 @@ Records (`{key: value}`) are structures with identifier keys and dot access. Dic
 arbitrary keys and index access. Combining `reduce` with a dict turns group-by aggregation into a single expression.
 
 ```go
-io = import("io")
+io := import("io")
 
-events = [
+events := [
   {user: "ada",   weight: 1},
   {user: "ada",   weight: 2},
   {user: "linus", weight: 1},
@@ -103,7 +103,7 @@ events = [
   {user: "grace", weight: 3},
 ]
 
-by_user = events.reduce({}, (acc, e) => {
+by_user := events.reduce({}, (acc, e) => {
   acc[e.user] ?= 0                 // a user seen for the first time starts at 0
   acc[e.user] += e.weight
   return acc
@@ -111,19 +111,19 @@ by_user = events.reduce({}, (acc, e) => {
 
 // Iterating `for k, v in dict` exposes both key and value in one statement.
 // Convert dict entries to an array of records, then chain pure transforms.
-ranked = []
+ranked := []
 for u, score in by_user {
   ranked.push_in_place({user: u, score: score})
 }
 
 // Sort descending by score: encode as a sortable string, sort, reverse, unpack.
-sorted = ranked
+sorted := ranked
   .map(r => f"{r.score:010d}|{r.user}")
   .sort()
   .reverse()
 
 for rank, row in sorted {
-  score, user = row.split("|")      // exactly two parts: a row with more or fewer raises
+  score, user := row.split("|")     // exactly two parts: a row with more or fewer raises
   io.print(f"{rank + 1}. {user:<8} {int(score):>3d}")
 }
 ```
@@ -136,9 +136,9 @@ the conditional assignment `?=`. The name form `r.(a, ?b)` reads several fields 
 mark; the subset access `r@("a", ?"b")` answers them as a record instead, without the missing ones.
 
 ```go
-io = import("io")
+io := import("io")
 
-response = {
+response := {
   user: {
     name: "Grace",
     address: {city: "Kherson"},
@@ -149,7 +149,7 @@ response = {
 io.print(response.user.address.city)        // Kherson
 
 // A missing field raises; a soft read `.?` marks each step that may be absent and answers undefined there.
-zip = response.?account.?billing.?zip
+zip := response.?account.?billing.?zip
 io.print(zip)                               // undefined
 
 // `?=` fills in a value only where there is none.
@@ -157,19 +157,19 @@ zip ?= "00000"
 io.print(f"zip: {zip}")                     // zip: 00000
 
 // Destructuring takes the parts by name; `?name` binds undefined where the field is absent.
-name, ?email = response.user
+name, ?email := response.user
 io.print(f"{name} {email}")                 // Grace undefined
 
 // Several fields at once, under names of our own: the name form reads them into an array, which unpacks.
-who, phone = response.user.(name, ?phone)
+who, phone := response.user.(name, ?phone)
 io.print(f"{who} {phone}")                  // Grace undefined
 
 // The subset access keeps the record shape: only the fields that are there, a soft miss left out.
-contact = response.user@("name", ?"phone")
+contact := response.user@("name", ?"phone")
 io.print(contact)                           // {"name": "Grace"}
 
 // Defaults for a record of options: each field is set only when missing.
-opts = {port: 9090}
+opts := {port: 9090}
 opts.port ?= 8080
 opts.host ?= "localhost"
 io.print(f"{opts.host}:{opts.port}")        // localhost:9090
@@ -181,10 +181,10 @@ Functions are values and capture surrounding variables by reference. Returning a
 to model a small object with private state.
 
 ```go
-io = import("io")
+io := import("io")
 
-make_counter = func(start) {
-  n = start
+make_counter := func(start) {
+  n := start
   return {
     next:  func()  { n += 1; return n },
     reset: func(v) { n = v },
@@ -192,7 +192,7 @@ make_counter = func(start) {
   }
 }
 
-c = make_counter(10)
+c := make_counter(10)
 c.next()
 c.next()
 io.print(c.value())   // 12
@@ -200,7 +200,7 @@ c.reset(0)
 io.print(c.next())    // 1
 
 // Functions are values — pass them around.
-apply = (fn, xs) => xs.map(fn)
+apply := (fn, xs) => xs.map(fn)
 io.print(apply(x => x * x, [1, 2, 3, 4]))   // [1, 4, 9, 16]
 ```
 
@@ -211,7 +211,7 @@ importers cannot mutate shared state by accident.
 
 ```go
 // geometry.kvn
-pi = 3.14159265358979d
+pi := 3.14159265358979d
 
 export {
   pi:   pi,
@@ -222,11 +222,11 @@ export {
 
 ```go
 // main.kvn
-io = import("io")
-geo = import("geometry")
+io := import("io")
+geo := import("geometry")
 
-radii = [1, 2, 5, 10]
-table = radii.map(r => ({r: r, area: geo.area(r), circ: geo.circ(r)}))
+radii := [1, 2, 5, 10]
+table := radii.map(r => ({r: r, area: geo.area(r), circ: geo.circ(r)}))
 
 for row in table {
   io.print(f"r={row.r:>3d}  area={row.area:>10.3f}  circ={row.circ:>10.3f}")
@@ -241,7 +241,7 @@ export func(x) { return x * 2 }
 ```
 
 ```go
-double = import("double")
+double := import("double")
 double(21)   // 42
 ```
 
@@ -251,22 +251,22 @@ double(21)   // 42
 caller branches with `is_error`. The payload can be any value — including a record with structured details.
 
 ```go
-io = import("io")
+io := import("io")
 
-parse_port = func(s) {
+parse_port := func(s) {
   // s.int() raises on a bad parse; the explicit member default is the maybe-missing spelling
-  n = s.int(undefined)
+  n := s.int(undefined)
   if is_undefined(n)         { return error({code: "bad_format",   input: s}) }
   if n < 1 || n > 65535      { return error({code: "out_of_range", value: n}) }
   return n
 }
 
-inputs = ["8080", "70000", "abc", "443"]
+inputs := ["8080", "70000", "abc", "443"]
 
 for raw in inputs {
-  r = parse_port(raw)
+  r := parse_port(raw)
   if is_error(r) {
-    info = r.value()
+    info := r.value()
     io.print(f"reject {raw}: {info.code}")
   } else {
     io.print(f"accept {raw} -> {r}")
@@ -332,9 +332,9 @@ Variadic parameters collect extra arguments into an array; the same `...` syntax
 Membership checks (`in`, `not in`) work uniformly on strings, arrays, records, dicts, and ranges.
 
 ```go
-io = import("io")
+io := import("io")
 
-stats = func(label, ...xs) {
+stats := func(label, ...xs) {
   return {
     label: label,
     n:     len(xs),
@@ -344,13 +344,13 @@ stats = func(label, ...xs) {
   }
 }
 
-samples = [3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5]
+samples := [3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5]
 io.print(stats("primes", 2, 3, 5, 7, 11))
 io.print(stats("samples", samples...))
 
 // Membership and slicing as expressions.
-allowed = ["GET", "POST", "PUT"]
-method  = "DELETE"
+allowed := ["GET", "POST", "PUT"]
+method  := "DELETE"
 io.print(method in allowed)              // false
 io.print("err" in "alert: error 42")     // true
 io.print(samples[::-1])                  // reversed copy
@@ -364,9 +364,9 @@ plain `=` modifies the surrounding scope. This makes "compute, then test" patter
 namespace.
 
 ```go
-io = import("io")
+io := import("io")
 
-classify = func(s) {
+classify := func(s) {
   // `n` is local to this if/else chain.
   // s.int() raises on a bad parse; the explicit `undefined` default makes it a probe.
   if n := s.int(undefined); is_undefined(n) {
@@ -396,26 +396,26 @@ reconcile to the cent. This one is in [`docs/examples/loan.kvn`](examples/loan.k
 
 ```go
 // A loan schedule with the fin module: every amount is an exact decimal at a stated rounding.
-io = import("io")
-fin = import("fin")
+io := import("io")
+fin := import("fin")
 
-principal = 25000
-rate      = 0.004d          // 0.4% a month (4.8% a year, nominal)
-months    = 12
-round     = "half_even"
+principal := 25000
+rate      := 0.004d         // 0.4% a month (4.8% a year, nominal)
+months    := 12
+round     := "half_even"
 
-payment = -fin.payment(rate, months, principal, 0, "arrears", 2, round)   // fin's sign: money paid back is negative
+payment := -fin.payment(rate, months, principal, 0, "arrears", 2, round)  // fin's sign: money paid back is negative
 io.print(f"monthly payment: {payment}")
 
 // Each fin result is computed exactly and rounded once, so independently rounded columns can disagree by a cent.
 // A schedule therefore takes ONE rounded series — the balance — and derives the rest from it: the principal repaid
 // is the drop in the balance, the interest is what the payment leaves over. Every row then reconciles exactly.
-previous = principal
-total_interest = 0d
+previous := principal
+total_interest := 0d
 for period in 1..(months + 1) {
-  balance  = fin.balance(rate, period, months, principal, 0, "arrears", 2, round)
-  repaid   = previous - balance
-  interest = payment - repaid
+  balance  := fin.balance(rate, period, months, principal, 0, "arrears", 2, round)
+  repaid   := previous - balance
+  interest := payment - repaid
   total_interest += interest
   if period <= 3 || period == months {
     io.print(f"{period:>3}  interest {interest:>8}  principal {repaid:>8}  balance {balance:>9}")

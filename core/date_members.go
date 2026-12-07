@@ -336,12 +336,13 @@ func dateDaysInMonth(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Move by `n` days; for an int `n` the result is the same as `d + n`.
 //
-// `n` is an int parameter, so it also takes what an int parameter reads (`2.0`, `"2"`); the operator `d + n` stays
-// numeric and takes an `int` only. See [`add_months`](#add_months) for month and year steps.
+// `n` is an int parameter: an `int`, a `byte` or a `bool`, as the operator `d + n` reads it; text and a `float`
+// raise whatever their value (`int(s)`, `int(f)` convert). See [`add_months`](#add_months) for month and year steps.
 //
 // ```go
 // d"2026-01-30".add_days(3)     // => date("2026-02-02")
-// d"2026-01-30".add_days("3")   // => date("2026-02-02")
+// d"2026-01-30".add_days("3")   // Error: invalid_argument_type
+// d"2026-01-30".add_days(int("3"))  // => date("2026-02-02")
 // d"2026-01-30" + 3            // => date("2026-02-02")
 // d"2026-01-30" + "3"          // Error: invalid_binary_operator
 // ```
@@ -435,12 +436,14 @@ func dateAddYears(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // m, days := d"2026-07-20".months_since(d"2026-01-31", "clamp")   // destructures positionally
 // ```
 //
-// `other` is a date parameter: a `date`, date text (`YYYY-MM-DD`) or an `int` of epoch days. A `time` raises — its
-// date depends on the zone, so write `t.date()` or `t.date_in(zone)`:
+// `other` is a date parameter: a `date` only. Date text and epoch days raise — write `date(s)` or `date(n)` — and so
+// does a `time`, whose date depends on the zone — write `t.date()` or `t.date_in(zone)`:
 //
 // ```go
-// d"2026-05-31".months_since("2026-01-31", "clamp")                  // => [4, 0]
-// d"2026-05-31".months_since(d"2026-01-31".int(), "clamp")           // => [4, 0] — epoch days
+// d"2026-05-31".months_since(date("2026-01-31"), "clamp")            // => [4, 0]
+// d"2026-05-31".months_since(date(20484), "clamp")                   // => [4, 0] — epoch days, converted
+// d"2026-05-31".months_since("2026-01-31", "clamp")                  // Error: invalid_argument_type
+// d"2026-05-31".months_since(20484, "clamp")                         // Error: invalid_argument_type
 // d"2026-05-31".months_since(time("2026-01-31T00:00:00Z"), "clamp")  // Error: invalid_argument_type
 // ```
 //

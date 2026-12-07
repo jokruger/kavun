@@ -97,8 +97,8 @@ func datedRatesEqual(a, b fin128.DatedRates) bool {
 // | --- | --- |
 // | `"2026-01-01:0.04, 2026-07-01:0.02"` — each band from a date to the next | `{from: date, rate}` |
 //
-// A band's `from` and every date argument of a member are date parameters: a `date`, date text or epoch days; a `time` raises
-// (see [the argument contract](kavun:module/fin)).
+// A band's `from` and every date argument of a member are date parameters: a `date` only — date text, epoch days and
+// a `time` raise (see [the argument contract](kavun:module/fin)).
 //
 //kavun:type fin.dated_rates
 

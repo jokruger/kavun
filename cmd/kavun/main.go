@@ -37,7 +37,6 @@ var (
 	showHelp      bool
 	showVersion   bool
 	resolvePath   bool
-	strictAssign  bool
 	noHints       bool
 	o0            bool
 	o1            bool
@@ -56,7 +55,6 @@ func init() {
 	flag.BoolVar(&showInfo, "info", false, "Print a compiled file's metadata")
 	flag.BoolVar(&showVersion, "version", false, "Show version")
 	flag.BoolVar(&resolvePath, "resolve", false, "Resolve relative import paths")
-	flag.BoolVar(&strictAssign, "strict-assign", false, "Require variables to be declared before '=' assignment")
 	flag.BoolVar(&noHints, "no-hints", false, "Do not print the hint line after an error")
 	flag.BoolVar(&o0, "O0", false, "Optimization level 0")
 	flag.BoolVar(&o1, "O1", false, "Optimization level 1")
@@ -357,9 +355,6 @@ func compileSrc(src []byte, inputFile string, oc *compiler.OptimizationConfig) (
 
 	c := compiler.NewCompiler(oc, nil, srcFile, nil, nil, nil, nil)
 	c.AllowAllModules() // the CLI runs the user's own scripts: every builtin module is granted
-	if strictAssign {
-		c.SetAssignmentMode(compiler.AssignmentModeStrict)
-	}
 	c.EnableFileImport(true)
 	if resolvePath {
 		c.SetImportDir(filepath.Dir(inputFile))
@@ -384,7 +379,6 @@ func doHelp() {
 	fmt.Println("	          (default: $KAVUN_KEY_FILE; unset: unsigned, and run without a check)")
 	fmt.Println("	-genkey   generate a key file (-o), never overwriting one")
 	fmt.Println("	-info     print a compiled file's versions, signature, imports and bindings")
-	fmt.Println("	-strict-assign  require variables to be declared before '=' assignment")
 	fmt.Println("	-no-hints do not print the hint line after an error")
 	fmt.Println("	-version  show version")
 	fmt.Println("   -OX       optimization level (X = 0, 1, 2, 3)")

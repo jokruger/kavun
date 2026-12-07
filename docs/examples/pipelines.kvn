@@ -3,21 +3,21 @@
 // Expression-oriented data pipelines.
 // See docs/examples.md for the explanatory write-up.
 
-io = import("io")
+io := import("io")
 
-orders = [
+orders := [
   {customer: "Ada",   total: 120, paid: true},
   {customer: "Linus", total:  75, paid: false},
   {customer: "Grace", total: 210, paid: true},
   {customer: "Ken",   total:  95, paid: true},
 ]
 
-paid_total = orders
+paid_total := orders
   .keep_if(o => o.paid)
   .map(o => o.total)
   .sum()
 
-vips = orders
+vips := orders
   .keep_if(o => o.total >= 100)
   .map(o => o.customer)
   .sort()

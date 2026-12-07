@@ -231,8 +231,9 @@ func NewStaticIntRangeValue(o *IntRange) Value {
 // r[-1]                // => 9
 // r[99]                // Error: index_out_of_bounds
 // r[?99]               // => undefined — the soft read answers a miss with undefined
-// r["2"]               // => 3 — an index is an int position, read as an int parameter reads it
-// r[1.5]               // Error: invalid_value — never truncated
+// r[true]              // => 2 — an index is an int position: an int, a byte, a bool
+// r["2"]               // Error: invalid_index_type — text is no position: write r[int(s)]
+// r[1.0]               // Error: invalid_index_type — nor is a float, whole or not
 // ```
 //
 // Slice *syntax* is not supported — `r[1:3]` raises `not_sliceable`. The member `slice(i, j)` is the spelling; its
@@ -300,11 +301,17 @@ func NewStaticIntRangeValue(o *IntRange) Value {
 //
 // ### Membership: `x in r`
 //
-// An `int` operand is a closed-form membership test — arithmetic on the components, no materialization:
+// An `int` operand is a closed-form membership test — arithmetic on the components, no materialization. A `byte`
+// or a `bool` is read as the int it equals (`byte(3) == 3`, `true == 1`); text, a `float`, a `decimal` and a
+// `rune` raise `invalid_argument_type`, whatever their value. `in` binds tighter than `..`, so a range literal
+// operand is parenthesized:
 //
 // ```go
 // 3 in range(1, 10, 2)     // => true
 // 4 in range(1, 10, 2)     // => false
+// byte(3) in (0..5)        // => true
+// true in (0..5)           // => true
+// "3" in (0..5)            // Error: invalid_argument_type
 // ```
 //
 // A `range` operand asks for the *piece* reading, which is deferred and raises saying so (`the piece reading on a
@@ -357,7 +364,8 @@ func NewStaticIntRangeValue(o *IntRange) Value {
 // ## Argument dispatch
 //
 // The value-form search members (`contains`, `count`, `index`, `index_last`) share one reading menu: an **`int`
-// element** or a **variadic set** of ints (match = "∈ the set"); the argument is required. A `range` argument
+// element** or a **variadic set** of ints (match = "∈ the set"); the argument is required. A `byte` or a `bool` is
+// the int it equals (`r.contains(byte(3))`, `r.index(true)`); text, a `float`, a `decimal` and a `rune` raise. A `range` argument
 // would be the piece reading, which is **deferred** and raises saying so — except
 // on `contains_only`, where a range argument is refused **permanently**. An `array` argument raises: a member never
 // unpacks a collection, the caller spreads it (`r.contains(xs...)`). A function is a test, not a value: it raises,
@@ -540,10 +548,12 @@ func intRangeReadMatchArgs(name, test string, args []Value, allowRuns bool) (int
 			if firstRun < 0 {
 				firstRun = i
 			}
-		case a.Type == value.Int:
-			m.elems = append(m.elems, int64(a.Data))
 		default:
-			return intRangeMatch{}, errs.NewInvalidArgumentTypeError(name, "argument", "int (the element type)", a.TypeName())
+			e, ok := intRangeElementArg(a)
+			if !ok {
+				return intRangeMatch{}, errs.NewInvalidArgumentTypeError(name, "argument", "int (the element type)", a.TypeName())
+			}
+			m.elems = append(m.elems, e)
 		}
 	}
 	if firstRun >= 0 && m.elems != nil {
@@ -556,6 +566,21 @@ func intRangeReadMatchArgs(name, test string, args []Value, allowRuns bool) (int
 		return intRangeMatch{}, errs.NewNotImplementedError("(" + name + ") the piece reading on a range is deferred until the vectorized integer sequence type exists")
 	}
 	return m, nil
+}
+
+// intRangeElementArg reads an element argument of a range's match members and `in`: an int, and the types that
+// convert to int per type — a byte (its value), a bool (0 / 1) — as the int they equal (true == 1, byte(3) == 3);
+// false for every other type.
+//
+// PURE by contract.
+func intRangeElementArg(a Value) (int64, bool) {
+	switch a.Type {
+	case value.Int, value.Byte:
+		return int64(a.Data), true
+	case value.Bool:
+		return boolTypeAsInt(a)
+	}
+	return 0, false
 }
 
 // matches reports whether element e matches the reading.
@@ -698,7 +723,7 @@ func intRangeLocate(name, test string, v Value, args []Value, last bool) (Value,
 	if needle.Type == value.IntRange {
 		return Undefined, errs.NewNotImplementedError("(" + name + ") the piece reading on a range is deferred until the vectorized integer sequence type exists")
 	}
-	if needle.Type != value.Int {
+	if _, ok := intRangeElementArg(needle); !ok {
 		return Undefined, errs.NewInvalidArgumentTypeError(name, "argument", "int (the element type)", needle.TypeName())
 	}
 
@@ -795,21 +820,24 @@ func intRangeProgressionSum(n, first, last int64) (int64, error) {
 }
 
 // intRangeCodePoints reads the elements as code points for string()/runes(): element-wise and all-or-nothing, each
-// must be in the rune domain (a scalar value or an octet escape — the int → rune conversion's rule, which array
-// shares) — a failing element fails the whole conversion (ok false), never a silent U+FFFD.
-func intRangeCodePoints(name string, v Value) ([]rune, bool, error) {
+// must be in the rune domain (a scalar value or an octet escape), read as an element store reads an int — the
+// array's element list shares the rule (ElementsToRunes). An element outside fails the whole conversion with bad,
+// the range's invalid_value (never a silent U+FFFD); err is a range too long to materialize.
+//
+// PURE by contract.
+func intRangeCodePoints(name string, v Value) (rs []rune, bad error, err error) {
 	elems, err := intRangeMaterialize(name, v)
 	if err != nil {
-		return nil, false, err
+		return nil, nil, err
 	}
-	rs := make([]rune, len(elems))
+	rs = make([]rune, len(elems))
 	for i, t := range elems {
 		if !text.IntInRuneDomain(t) {
-			return nil, false, nil
+			return nil, runeRangeError(name, t), nil
 		}
 		rs[i] = rune(t)
 	}
-	return rs, true, nil
+	return rs, nil, nil
 }
 
 // PURE by contract — x@(k1, …, kn): a range holds no subset of its own, so its parts come back as a new array of
@@ -965,15 +993,17 @@ func intRangeTypeAsArray(v Value) ([]Value, bool) {
 	return arr, err == nil
 }
 
-// intRangeTypeContains is the `in` operator: an int is the element (a closed form on
-// Start/Stop/Step); the piece reading is deferred with the member's own wording; a function raises.
+// intRangeTypeContains is the `in` operator: an int — or a byte, or a bool as 0 / 1 (intRangeElementArg) — is the
+// element (a closed form on Start/Stop/Step); the piece reading is deferred with the member's own wording; a
+// function raises.
 func intRangeTypeContains(v Value, e Value) (bool, error) {
 	if IsFunctionValue(e) {
 		return false, inTestRefusal(true)
 	}
+	if i, ok := intRangeElementArg(e); ok {
+		return (*IntRange)(v.Ptr).Contains(i), nil
+	}
 	switch e.Type {
-	case value.Int:
-		return (*IntRange)(v.Ptr).Contains(int64(e.Data)), nil
 	case value.Array:
 		return false, seq.ErrArrayArgument("in", rangeArgKind, "r.contains")
 	case value.IntRange:

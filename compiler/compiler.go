@@ -14,19 +14,8 @@ import (
 	"github.com/jokruger/set"
 )
 
-// AssignmentMode controls how plain '=' handles unresolved identifiers.
-type AssignmentMode int
-
-const (
-	// DefaultSourceFileExt is the default extension used to resolve file imports.
-	DefaultSourceFileExt = ".kvn"
-
-	// AssignmentModeSmart declares a variable in current scope for unresolved '=' assignments.
-	AssignmentModeSmart = AssignmentMode(0)
-
-	// AssignmentModeStrict requires variables to already exist for '=' assignments.
-	AssignmentModeStrict = AssignmentMode(1)
-)
+// DefaultSourceFileExt is the default extension used to resolve file imports.
+const DefaultSourceFileExt = ".kvn"
 
 // CompilerError represents a compiler error.
 type CompilerError struct {
@@ -63,7 +52,6 @@ type Compiler struct {
 	allowFileImport bool
 	loops           []*loop
 	loopIndex       int
-	assignmentMode  AssignmentMode
 	compilingInit   bool
 	pendingName     string                          // the static name path the next compiled node is bound to (see CompileNode); "" = none
 	moduleName      string                          // the name a source module's compiler roots its export at and names its body by
@@ -127,7 +115,6 @@ func NewCompiler(
 		scopes:          []compilationScope{mainScope},
 		scopeIndex:      0,
 		loopIndex:       -1,
-		assignmentMode:  AssignmentModeSmart,
 		trace:           trace,
 		allowedModules:  ms,
 		customModules:   customModules,
@@ -139,21 +126,6 @@ func NewCompiler(
 // AllowAllModules lets an import name every builtin module, world-touching ones included.
 func (c *Compiler) AllowAllModules() {
 	c.allowAll = true
-}
-
-// SetAssignmentMode sets how plain '=' handles unresolved identifiers.
-func (c *Compiler) SetAssignmentMode(mode AssignmentMode) {
-	switch mode {
-	case AssignmentModeSmart, AssignmentModeStrict:
-		c.assignmentMode = mode
-	default:
-		panic(fmt.Errorf("invalid assignment mode: %d", mode))
-	}
-}
-
-// GetAssignmentMode returns the active assignment mode.
-func (c *Compiler) GetAssignmentMode() AssignmentMode {
-	return c.assignmentMode
 }
 
 // Compile compiles the source file into an optimized bytecode.

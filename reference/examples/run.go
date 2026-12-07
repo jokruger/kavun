@@ -32,7 +32,7 @@ const DefaultTimeout = 10 * time.Second
 // example of a world module (fs, exec) works in the caller's, so a test sets a scratch one first (t.Chdir).
 type Runner struct {
 	// Script configures the example's script after its source and bindings are set: a grant, an optimization
-	// level, an assignment mode. The runner owns the source and the bindings (the harness's own), so the hook must
+	// level. The runner owns the source and the bindings (the harness's own), so the hook must
 	// not call SetSource, SetBindings or AddBindings, and host values cannot be bound; a binding the harness cannot
 	// set is reported as a Problem. nil: s.AllowAllModules().
 	Script func(s *kavun.Script)

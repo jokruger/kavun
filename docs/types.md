@@ -12,11 +12,11 @@ carry the full contracts; [reference/function_matrix.md](reference/function_matr
 | type | identity |
 | --- | --- |
 | [undefined](reference/types/undefined.md) | the absence of a value; answers questions about itself, raises where its value is needed |
-| [bool](reference/types/bool.md) | `true` / `false` |
+| [bool](reference/types/bool.md) | `true` / `false`; the int `1` / `0` next to a number |
 | [int](reference/types/int.md) | signed 64-bit integer; overflow raises |
 | [float](reference/types/float.md) | IEEE 754 double; NaN/±Inf are storable error states, not domain values |
 | [decimal](reference/types/decimal.md) | exact decimal arithmetic for money and precision-critical work |
-| [byte](reference/types/byte.md) | one octet, 0–255; ordinal, not numeric — arithmetic wraps mod 256 |
+| [byte](reference/types/byte.md) | one octet, 0–255; byte with byte stays a byte (`+ -` wrap mod 256; `* / %` raise), with any other number it widens |
 | [rune](reference/types/rune.md) | one Unicode code point; ordinal, not numeric |
 | [time](reference/types/time.md) | one instant, nanosecond precision, zone-aware |
 | [date](reference/types/date.md) | one civil calendar day, `0001-01-01`…`9999-12-31`; no clock, no zone |
@@ -50,7 +50,8 @@ value, and so does a strict slice of it; a soft read or a soft slice bound answe
 `abs`/`sign` on `int`/`float`/`decimal`; on `decimal` also the money surface — `round(n, mode)` with a
 string rounding mode, the `*_round(…, scale, mode)` arithmetic, and `allocate`/`allocate_equal` shares that sum
 exactly; calendar accessors on `time`; `version` on `uuid`; `kind`/`value`/`is_runtime`/`is_user`/`is_requirement`
-on `error`). `byte` and `rune` are *ordinal* — comparable and orderable but not arithmetic — and they are the
+on `error`). `byte` and `rune` are *ordinal* — comparable and orderable, with arithmetic of their own (a byte with a byte wraps
+mod 256 under `+` / `-` and widens next to any other number; a rune moves by an int offset) — and they are the
 two scalars with text content: they promote into `bytes`/`runes` and carry `.string()`/`.runes()` as content
 conversions (`byte(65).string()` is `"A"`, not `"65"`; the render `byte(65).format()` is `"65"`).
 
@@ -117,13 +118,17 @@ single reads, one per key, in key order — whatever the receiver's type: an arr
 `runes`, the bytes of `bytes`, the ints of a range, a dict's or a record's values, a module's members (a module's
 index takes a member name: `m["pi"]` is `m.pi`). One key and a trailing comma is a key list of one: `x[k,]` is
 `[x[k]]`, while `x[k]` is the bare part. The name form `x.(a, b)` is the selector read the same way, an array also
-for one name. Every per-key rule — the key's conversion, the bounds, the miss — is the single read's; a `?` marks
+for one name. Every per-key rule — the key's reading, the bounds, the miss — is the single read's; a `?` marks
 one key soft, or every key of a list.
 
 An `array` or a `range` in the index slot is a **list of keys**: it contributes its elements to the key list
 (`a[[0, 2]]` is `a[0, 2]`, `a[1..3]` is `a[1, 2]`), so it is never a key itself — a dict cannot hold an array or a
-range as a key, and writing through one writes the keys it lists. Text in the slot is always one key. The
-same-type part of a sequence is a slice, `x[lo:hi]`. See [language.md § Key lists](language.md#key-lists-xk1-k2).
+range as a key, and writing through one writes the keys it lists. Text in the slot is always one key. A key reads
+per type only: a position of a sequence is an `int`, a `byte` or a `bool` (never text or a float: `a["1"]` raises);
+a key of a dict or record is text, a `rune` or a `byte` (never a number or a `bool`: `d[1]` raises), and so is
+a key built from computed values — an entry of `dict([[k, v], …])` / `record(…)`, a result of `group_by` /
+`count_by` (`[1, 2].count_by(x => x)` raises: write `count_by(x => string(x))`). The same-type part of a
+sequence is a slice, `x[lo:hi]`. See [language.md § Key lists](language.md#key-lists-xk1-k2).
 
 The same key list is written by the **multi-write** `x[k1, k2, …] = v` (and `x.(a, b) = v`): `v` must have
 positions, exactly one per key, and the i-th key receives `v[i]`, each written as `x[k] = v` writes one part (a
@@ -271,7 +276,7 @@ render uses too, so a render reads back as its value.
 See [string: Undecodable octets](reference/types/string.md#undecodable-octets).
 
 ```go
-b = bytes([0x61, 0xFF, 0x62])
+b := bytes([0x61, 0xFF, 0x62])
 b.string().bytes() == b     // true — read it, hold it as text, write it back unchanged
 b.is_utf8()           // false — asked of the bytes, or of the string or runes they decode to
 b.string()[1].byte()        // byte(255) — and now it can be repaired
@@ -387,12 +392,12 @@ value-dependent — then the error names the range, not the type:
 bytes("ab").push(98)     // bytes([97, 98, 98]) — int reads as the element type
 "abc" + b'a'             // "abca" — a byte is an octet of text: its symbol in ASCII range
 "abc" + b'\xff'          // "abc\xff" — above it the octet itself, exactly as + bytes([255])
-"ab".repeat(2.0)         // "abab" — lossless numeric accepted
-"ab".repeat(1.5)         // raises: must be a whole number — never silent truncation
-"ab".repeat(true)        // raises: a bool is not a count
+"ab".repeat(true)        // "ab" — a bool is the count 0 / 1
+"ab".repeat(2.0)         // raises invalid_argument_type — a float is no count, whole or not: int(f)
+"ab".repeat("2")         // raises invalid_argument_type — text is no count: int(s)
 ```
 
-A numeric, `date` or `time` parameter reads its argument through its type's exact conversion only — the table is in
+A numeric, `date` or `time` parameter converts per type only, as the operators do — the table is in
 [stdlib.md § The parameter decides the role](stdlib.md#the-parameter-decides-the-role).
 
 On `range`, a range argument is a piece, and that reading is **deferred, not approximated**:
@@ -489,8 +494,8 @@ A same-type conversion cannot fail, so its trailing default is unreachable; it i
 type, so generic `x.T(fallback)` code does not break on the one receiver that already has type `T`:
 
 ```go
-a = [1, 2]
-b = a.array()        // a NEW array — a.copy_shallow(), not a
+a := [1, 2]
+b := a.array()       // a NEW array — a.copy_shallow(), not a
 b.push_in_place(9)
 a                    // [1, 2] — untouched
 (5).int(0)           // 5 — the default is accepted and ignored, on every type alike
@@ -510,8 +515,8 @@ accept less. An operator exists on a type only where a reader can say what it do
 | member | operator |
 | --- | --- |
 | `x.concat(y)` | `x + y` — `array`/`string`/`runes`/`bytes`: concatenation; `array + array` only, text + text or a symbol |
-| `x.contains(y)` | `y in x` — `y` is one element (a key on a `dict`), whatever its type |
-| `x.repeat(n)` | `x * n` — `array`/`string`/`runes`/`bytes` only; the operand is a count read exactly as `repeat` reads it (`"ab" * "2"` is `"abab"`), and there is no reflected `n * x` |
+| `x.contains(y)` | `y in x` — `y` is one element (a key on a `dict`), whatever its type; on text an `int` is no element (`97 in "abc"` raises), on a `dict` a key is text, a `rune` or a `byte` |
+| `x.repeat(n)` | `x * n` — `array`/`string`/`runes`/`bytes` only; the count is an `int`, a `byte` or a `bool` — text, a `float`, a `decimal` raise (`"ab" * "2"`) — and there is no reflected `n * x` |
 | `x.merge(y)` | `x + y` — `dict` only: its add side is a **merge** (last one wins), so it has `merge` where a sequence has `concat` |
 | `x.slice(i, j)` | `x[i:j]` — the strict slice: a bound out of range, or bounds against the direction, raise `index_out_of_bounds` in both; the soft bounds `x[?i:?j]` (clamped) have no member spelling |
 | `x.get(k)`, `x.get(ks)` | `x[k]`, `x[ks]` — the read, one part or an array of the parts of a list of keys; a miss raises the same error in both, and only the member takes a default (answered at a miss). The soft key `x[?k]` has no member spelling (the default is its spelling) |
@@ -532,15 +537,15 @@ both exist and agree, or both are absent: `range` has
 spelled with the member that states it, and the operator raises `invalid_binary_operator`, its hint naming
 `remove`. `-` stays on numbers, `date` and `time`.
 
-Acceptance agrees for every operand the member accepts, and a bad value of an accepted type raises the same
-`invalid_value` from both (`"ab" * 2.5`, `"ab".repeat(2.5)`). An operand the member refuses is refused by both,
-with the operator's kind — **an operator never raises `invalid_argument_type`**: `"ab" * true` raises
-`invalid_binary_operator` where `"ab".repeat(true)` raises `invalid_argument_type` (the operator declines a type
-that is no count at all, so an embedder type on the right can still answer it), and so does text that does not
-read as an int (`"ab" * "cd"`). In the same way `a[i:j]` reads its bounds as `a.slice(i, j)` does, with
-`invalid_index_type` for a refused type or unreadable text. An operator's message names the operand's role, never
-an argument: `(*) the count must be a whole number, got 2.5` against the member's `(repeat) argument first must be
-a whole number, got 2.5`.
+The member accepts every operand the operator accepts, with the same results; the operator may accept less. An
+operator converts its operand per type only — its type is known — so `x * n`, `a[i]` and `a[i:j]` take an `int`, a
+`byte` or a `bool` (the count or position 0 / 1) and refuse text, a `float` and a `decimal` whatever their value
+(`"ab" * "2"`, `a["1"]`, `a[1.0]`), and `y in s` refuses an `int` on text. An operand the member refuses is
+refused by both, with the operator's kind — **an operator never raises `invalid_argument_type`**: `"ab" * 'c'`
+raises `invalid_binary_operator` where `"ab".repeat('c')` raises `invalid_argument_type` (the operator declines a
+type that is no count at all, so an embedder type on the right can still answer it), and `a[i]` raises
+`invalid_index_type`. A negative count raises the same `invalid_value` from both (`"ab" * -1`,
+`"ab".repeat(-1)`).
 
 ```go
 [9] + [1, 2, 3]          // [9, 1, 2, 3]
@@ -593,6 +598,30 @@ whatever it is ([P-25](design_principles.md#p-25-a-member-raises-from-the-calls-
 `[undefined].sum()` and `[undefined].min()` are `undefined`, while `[undefined, 1].min()` and `[undefined].avg()`
 (which divides) raise. The ways out are a test (`x != undefined && x < 3`) or a default (`d.get("k", 0) + 1`,
 `x ?= 0`, `x.int(0)`, `xs.remove(undefined).sum()`).
+
+## Equality across types
+
+`==` / `!=` compare exact values. Across the numbers — `bool` (as 0 / 1), `byte`, `int`, `float`, `decimal` — the
+values themselves are compared, with no conversion (`1 == 1.0`, `true == 1`, `1.5 == 1.5d` are `true`;
+`0.1 == 0.1d` is `false`). Text equals text across `string` / `runes` / `bytes` by content. Text is **never** equal
+to a number or a `bool`: not every text reads as a number, and a number's text depends on its format, so neither
+side converts (`1 == "1"`, `true == "true"`, `bytes("5") == 5` are `false`); the comparison is written
+(`string(n) == s`, `n == int(s)`). A `rune` and a `byte` each have one conversion to a number and one to text, so
+they equal both (`'a' == 97`, `'a' == "a"`, `byte(97) == "a"`) — equality through them is not transitive
+(`"a" != 97`), and `unique` over such a mix depends on order. Everything built on equality follows the same rule:
+`in` / `contains` / `index` / `count` / `remove` on an array, `unique`, `dedup`, and the equality of arrays,
+dicts and records, element by element:
+
+```go
+1 == "1"                    // false
+[1] == ["1"]                // false
+{a: 1} == {a: "1"}          // false
+{a: 1} == {a: true}         // true — a bool equals its number
+"1" in [1]                  // false
+[1, "1"].unique()           // [1, "1"]
+["a", 'a', 97].unique()     // ["a", 97]
+[97, 'a', "a"].unique()     // [97, "a"] — order-dependent: the rune equals both
+```
 
 ## Lambda callbacks
 

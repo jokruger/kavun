@@ -7,7 +7,6 @@ import (
 	"uuid"
 
 	"github.com/jokruger/kavun/core"
-	"github.com/jokruger/kavun/errs"
 	"github.com/jokruger/kavun/internal/hint"
 	"github.com/jokruger/kavun/stdlib/internal/modkit"
 	"github.com/jokruger/kavun/stdlib/rand"
@@ -112,9 +111,9 @@ func osGetenv(vm core.VM, args []core.Value) (core.Value, error) {
 	if len(args) > 2 {
 		return core.Undefined, core.ErrArgCount
 	}
-	s1, ok := args[0].AsString()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("os.get_env", "first", "string(compatible)", args[0].TypeName())
+	s1, err := core.TextArg("os.get_env", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	s, ok := os.LookupEnv(s1)
 	if !ok {
@@ -139,13 +138,13 @@ func osGetenv(vm core.VM, args []core.Value) (core.Value, error) {
 //
 //kavun:fn set_env slot=4 impure (key, value) -> undefined
 func osSetenv(vm core.VM, args []core.Value) (core.Value, error) {
-	s1, ok := args[0].AsString()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("os.set_env", "first", "string(compatible)", args[0].TypeName())
+	s1, err := core.TextArg("os.set_env", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
-	s2, ok := args[1].AsString()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("os.set_env", "second", "string(compatible)", args[1].TypeName())
+	s2, err := core.TextArg("os.set_env", "second", args[1])
+	if err != nil {
+		return core.Undefined, err
 	}
 	return modkit.Done("os.set_env", os.Setenv(s1, s2))
 }
@@ -156,9 +155,9 @@ func osSetenv(vm core.VM, args []core.Value) (core.Value, error) {
 //
 //kavun:fn unset_env slot=5 impure (key) -> undefined
 func osUnsetenv(vm core.VM, args []core.Value) (core.Value, error) {
-	s1, ok := args[0].AsString()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("os.unset_env", "first", "string(compatible)", args[0].TypeName())
+	s1, err := core.TextArg("os.unset_env", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	return modkit.Done("os.unset_env", os.Unsetenv(s1))
 }
@@ -175,11 +174,11 @@ func osUnsetenv(vm core.VM, args []core.Value) (core.Value, error) {
 //
 //kavun:fn has_env slot=21 impure (key) -> bool
 func osHasEnv(vm core.VM, args []core.Value) (core.Value, error) {
-	s1, ok := args[0].AsString()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("os.has_env", "first", "string(compatible)", args[0].TypeName())
+	s1, err := core.TextArg("os.has_env", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
-	_, ok = os.LookupEnv(s1)
+	_, ok := os.LookupEnv(s1)
 	return core.BoolValue(ok), nil
 }
 
@@ -189,9 +188,9 @@ func osHasEnv(vm core.VM, args []core.Value) (core.Value, error) {
 //
 //kavun:fn expand_env slot=7 impure (s) -> string
 func osExpandEnv(vm core.VM, args []core.Value) (core.Value, error) {
-	s1, ok := args[0].AsString()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("os.expand_env", "first", "string(compatible)", args[0].TypeName())
+	s1, err := core.TextArg("os.expand_env", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	s := os.Expand(s1, func(k string) string {
 		return os.Getenv(k)
@@ -235,9 +234,9 @@ func osGetwd(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 //kavun:fn chdir slot=11 impure (dir) -> undefined
 func osChdir(vm core.VM, args []core.Value) (core.Value, error) {
-	s1, ok := args[0].AsString()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("os.chdir", "first", "string(compatible)", args[0].TypeName())
+	s1, err := core.TextArg("os.chdir", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	return modkit.Done("os.chdir", os.Chdir(s1))
 }

@@ -116,8 +116,8 @@ func NewArrayValue(arr []Value, immutable bool) Value {
 // ## Literals and construction
 //
 // ```go
-// uniform = [1, 2, 3]
-// mixed = [1, "two", 3.0, true] // elements are any type
+// uniform := [1, 2, 3]
+// mixed := [1, "two", 3.0, true] // elements are any type
 // ```
 //
 // An array literal is **constructed**, not constant: its elements are expressions evaluated when execution
@@ -140,8 +140,8 @@ func NewArrayValue(arr []Value, immutable bool) Value {
 // array(undefined)         // Error: conversion: cannot convert undefined to array: value is missing
 //
 // // an array argument is copied, never aliased — and a frozen one comes back writable
-// a = [1, 2]
-// b = array(a)             // => [1, 2] — a new array
+// a := [1, 2]
+// b := array(a)            // => [1, 2] — a new array
 // b[0] = 9                 // b is [9, 2]; a is still [1, 2]
 // array(freeze([1, 2]))    // => [1, 2] — mutable again (shallow: frozen ELEMENTS stay frozen)
 //
@@ -154,7 +154,7 @@ func NewArrayValue(arr []Value, immutable bool) Value {
 // ### Indexing and slicing
 //
 // ```go
-// a = [10, 20, 30, 40, 50]
+// a := [10, 20, 30, 40, 50]
 // a[0]             // => 10
 // a[-1]            // => 50 — negative indices count from the end
 // a[1:3]           // => [20, 30]
@@ -166,16 +166,19 @@ func NewArrayValue(arr []Value, immutable bool) Value {
 // a[7]             // Error: index_out_of_bounds: (index access) 7 out of range [0, 5]
 // a[?7]            // => undefined — the soft read answers a miss with undefined
 // a[?-1]           // => 50
-// a[1.0]           // => 20 — a whole number is a position
-// a["1":3]         // => [20, 30] — so is int text
-// a[1.5]           // Error: invalid_value — never truncated
-// a[true]          // Error: invalid_index_type
+// a[true]          // => 20 — a bool is the position 0 / 1
+// a[byte(1)]       // => 20 — so is a byte
+// a[1.0]           // Error: invalid_index_type — a float is no position, whole or not
+// a["1":3]         // Error: invalid_index_type — nor is text: write a[int(s):3]
+// a[int("1"):3]    // => [20, 30]
+// a['1']           // Error: invalid_index_type
 // a[undefined:2]   // => [10, 20] — an undefined bound is an omitted one
 // ```
 //
-// An index, a slice bound and a step are int positions, read as an int parameter reads its argument — an `int`, a
-// `byte`, a whole `float` or `decimal`, int text — so `a[i:j]` reads its bounds exactly as `a.slice(i, j)` does; a
-// fractional number raises `invalid_value`, and a type an int parameter refuses raises `invalid_index_type`. A slice
+// An index, a slice bound and a step are int positions, converted per type only: an `int`, a `byte`, and a `bool` as
+// the position 0 / 1. Text, a `float` and a `decimal` raise `invalid_index_type` whatever their value — not every
+// text reads as an int, not every float is whole — and so does any other type; the conversion is written
+// (`a[int(s)]`), and the hint names it where it keeps the value. A slice
 // is strict, as single-element access is: a bound outside `-len … len`, or bounds against the step's direction,
 // raise `index_out_of_bounds`; a `?` on a bound makes it soft — clamped, and reversed bounds answer `[]` (see
 // [Slices](kavun:doc/language#slices)). Index assignment (`a[0] = 99`) reads its index the same way, mutates in place
@@ -190,7 +193,7 @@ func NewArrayValue(arr []Value, immutable bool) Value {
 // [language § Key lists](kavun:doc/language#key-lists-xk1-k2):
 //
 // ```go
-// a = [10, 20, 30, 40, 50]
+// a := [10, 20, 30, 40, 50]
 // a[0, -1]         // => [10, 50]
 // a[[4, 0, 4]]     // => [50, 10, 50] — duplicates are read twice
 // a[1..3]          // => [20, 30]
@@ -211,7 +214,7 @@ func NewArrayValue(arr []Value, immutable bool) Value {
 // array as it was. See [language § Multi-write](kavun:doc/language#multi-write-xk1-k2--v):
 //
 // ```go
-// a = [1, 2, 3]
+// a := [1, 2, 3]
 // a[0, 2] = [10, 30]
 // a                // => [10, 2, 30]
 // a[0..2] = "xy"
@@ -229,10 +232,10 @@ func NewArrayValue(arr []Value, immutable bool) Value {
 // | --- | --- |
 // | `a + b` | exactly `concat(b)`: `b` must be an `array`, whose elements are joined; **any other value** raises `invalid_binary_operator` — one element is `push(x)`; an `undefined` or an `error` operand raises too |
 // | `x + a` | **not defined** — raises; a left operand that is not an array has no `+` with one |
-// | `a * n` | `repeat(n)`: the right operand is a **count**, not an element — the count is read exactly as `repeat` reads it (an `int`, a `byte`, a whole `float`/`decimal`, int text; a fractional or negative count raises `invalid_value`), any other operand type, or text that does not read as an int, raises `invalid_binary_operator`. No reflected direction — `n * a` raises |
+// | `a * n` | `repeat(n)`: the right operand is a **count**, not an element — an `int`, a `byte`, or a `bool` (0 / 1); a negative count raises `invalid_value`; text, a `float`, a `decimal` (whatever their value) and any other type raise `invalid_binary_operator`. No reflected direction — `n * a` raises |
 // | `a - x` | **not defined** — raises `invalid_binary_operator` whatever `x` is (an `undefined` operand raises with its own guidance); removal is [`remove`](#remove) |
-// | `x in a` | exactly `contains(x)`: the operand is **one element**, whatever its type (an `array` included); a function operand raises — an operator operand is always a value |
-// | `a[i]` | the element at position `i` (an int position, negative counting from the end); a position outside the array raises `index_out_of_bounds`; [`get`](#get) is its member twin |
+// | `x in a` | exactly `contains(x)`: the operand is **one element**, whatever its type (an `array` included), found by `==` — so text never matches a number (`"1" in [1]` is `false`); a function operand raises — an operator operand is always a value |
+// | `a[i]` | the element at position `i` (an `int`, a `byte` or a `bool`, negative counting from the end; text, a `float` or a `decimal` raises `invalid_index_type`); a position outside the array raises `index_out_of_bounds`; [`get`](#get) is its member twin |
 // | `a[?i]` | the soft read: a position outside the array answers `undefined` (a key that is no position still raises). See [language § Soft reads](kavun:doc/language#soft-reads-xk-and-xname) |
 // | `a[i, j, …]`, `a[i,]` | the key list (one key and a comma: a key list of one): an **array** of the elements, each read as `a[i]`; an `array` or a `range` key is a list of positions; `a.get([i, j])` is its member twin. See [language § Key lists](kavun:doc/language#key-lists-xk1-k2) |
 // | `a@(i, j, …)` | the subset access: a new **array** of the elements at the keys, in key order — the key list of `a[…]`, a repeated key repeated, a soft miss (`?`) left out; [`pick`](#pick) is its member twin. See [language § Subset access](kavun:doc/language#subset-access-xk1-k2) |
@@ -240,7 +243,7 @@ func NewArrayValue(arr []Value, immutable bool) Value {
 // | `a[?i:?j]` | the slice with soft bounds: a `?` bound out of range is clamped, and reversed bounds answer `[]` |
 // | `a[i] = v` | replaces the element at `i`, a position that must exist (`index_out_of_bounds`); a frozen array raises `not_assignable` |
 // | `a[i, j, …] = v` | the multi-write: `v` must have positions, one per key, written in key order, all or nothing. See [language § Multi-write](kavun:doc/language#multi-write-xk1-k2--v) |
-// | `==` / `!=` | deep equality, element by element, through any nesting; a function element is a slot — it matches any function, uncompared, and nothing else |
+// | `==` / `!=` | deep equality, element by element, through any nesting, each pair by `==` (`[1] == [1.0]` is `true`, `[1] == ["1"]` is `false`); a function element is a slot — it matches any function, uncompared, and nothing else |
 // | `<` `>` `<=` `>=` | **not defined** — raises; an array has no total order. `sort()` orders the *elements*, which must be mutually comparable |
 //
 // A function has no equality ([function](kavun:type/function)), so equality compares an array's data: two
@@ -283,12 +286,11 @@ func NewArrayValue(arr []Value, immutable bool) Value {
 // ```go
 // [1, 2] * 3               // => [1, 2, 1, 2, 1, 2]
 // [1, 2] * 0               // => []
-// [1, 2] * 2.0             // => [1, 2, 1, 2] — a lossless numeric is a count
-// [1, 2] * "2"             // => [1, 2, 1, 2] — int text too, as repeat("2") reads it
-// [1, 2] * 2.5             // Error: invalid_value: (*) the count must be a whole number
+// [1, 2] * true            // => [1, 2] — a bool is the count 0 / 1
+// [1, 2] * 2.0             // Error: invalid_binary_operator: array * float — a float is no count, whole or not
+// [1, 2] * "2"             // Error: invalid_binary_operator: array * string — nor is text: write a.repeat(int(n))
 // [1, 2] * -1              // Error: invalid_value: (*) repeat count must be non-negative
 // [1, 2] * [3]             // Error: invalid_binary_operator: array * array — not a count
-// [1, 2] * "x"             // Error: invalid_binary_operator: array * string: the text does not read as an int
 // 3 * [1, 2]               // Error: invalid_binary_operator: int * array
 // ```
 //
@@ -315,7 +317,7 @@ func NewArrayValue(arr []Value, immutable bool) Value {
 // [1, 2] in rows                     // => true
 // undefined in [undefined, 1]        // => true
 // [{a: [1]}] == [{a: [1]}]           // => true — deep equality, through any nesting
-// f = func(x) { return true }
+// f := func(x) { return true }
 // f in [1, 2]    // Error: invalid_value: (in) an operator operand is always a value — hint: to test the elements, use contains_if(f) or any(f)
 // ```
 //
@@ -414,14 +416,14 @@ func NewArrayValue(arr []Value, immutable bool) Value {
 // ## Copies, freezing, rendering, truthiness
 //
 // ```go
-// a = [[1]]
-// b = a.copy()
+// a := [[1]]
+// b := a.copy()
 // b[0][0] = 9            // a is still [[1]]
-// c = a.copy_shallow()
+// c := a.copy_shallow()
 // c[0][0] = 7            // a is now [[7]] — nested values shared
 //
-// d = [1]
-// f = d.freeze()
+// d := [1]
+// f := d.freeze()
 // d[0] = 9               // d is [9]; f stays [1]
 // is_immutable(f)        // => true
 //
@@ -440,8 +442,8 @@ func NewArrayValue(arr []Value, immutable bool) Value {
 // On a frozen receiver every twin raises kind `not_mutable`:
 //
 // ```go
-// a = [1]
-// b = a                        // b shares a's body
+// a := [1]
+// b := a                       // b shares a's body
 // a.concat_in_place([2, 3])
 // b                            // => [1, 2, 3] — no reassignment needed
 //
@@ -1447,23 +1449,18 @@ func arrayTypeConcat(v Value, name, push string, args []Value, mutate bool) (Val
 	return NewArrayValue(t, false), nil
 }
 
-// arrayTypeAsRunes reads every element through its own rune conversion (ElementsToRunes): an int in the rune
+// arrayTypeAsRunes reads every element as an element of a runes (ElementsToRunes): an int or a bool in the rune
 // domain, a rune, a byte as text (ASCII as itself, a high octet as its escape) — all-or-nothing.
 func arrayTypeAsRunes(v Value) ([]rune, bool) {
-	return ElementsToRunes((*Array)(v.Ptr).Elements)
+	rs, err := ElementsToRunes("runes", (*Array)(v.Ptr).Elements)
+	return rs, err == nil
 }
 
+// arrayTypeAsBytes reads every element as an element of a bytes (ElementsToBytes): an int or a bool in [0, 255], a
+// byte, an ASCII rune or an escape — all-or-nothing; text and every other element fail.
 func arrayTypeAsBytes(v Value) ([]byte, bool) {
-	o := (*Array)(v.Ptr)
-	bs := make([]byte, len(o.Elements))
-	for i, e := range o.Elements {
-		b, ok := e.AsInt()
-		if !ok || b < 0 || b > 255 {
-			return nil, false
-		}
-		bs[i] = byte(b)
-	}
-	return bs, true
+	bs, err := ElementsToBytes("bytes", (*Array)(v.Ptr).Elements)
+	return bs, err == nil
 }
 
 // ---------------------------------------------------------------------------
@@ -1728,13 +1725,18 @@ func arrayDedupBy(vm VM, name string, v Value, args []Value) ([]Value, error) {
 	return out, nil
 }
 
-// arrayGroupKey converts a key of group_by / count_by to a dict key exactly as dict(...) converts the key of an
-// entry (ElementsToEntries: the value's own string conversion); a result with none raises what dict(...) raises,
-// a conversion error.
-func arrayGroupKey(name string, key Value) (string, error) {
-	k, ok := key.AsString()
+// arrayGroupKey reads what the callback cb of group_by / count_by answered as a dict key exactly as dict(...) reads
+// the key of an entry (ElementsToEntries, keyText): text, a rune or a byte; a number, a bool or any other result
+// raises what dict(...) raises, a conversion error — with the hint of a number or a bool key, the conversion
+// written inside the callback in its own form.
+//
+// PURE by contract.
+func arrayGroupKey(name string, cb *ElemCallback, key Value) (string, error) {
+	k, ok := keyText(key)
 	if !ok {
-		return "", errs.NewConversionError(arrayTypeName, "dict", fmt.Sprintf("(%s) the function answered %s, which cannot be a key", name, key.TypeName()))
+		err := errs.NewConversionError(arrayTypeName, "dict", fmt.Sprintf("(%s) the function answered %s, which is no key (keys are text)", name, key.TypeName()))
+		err.Hint = groupKeyHint(name, cb.arity, key.Type)
+		return "", err
 	}
 	return k, nil
 }

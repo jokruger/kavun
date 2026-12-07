@@ -20,18 +20,20 @@ call, and compare equal across the boundary.
 ## Literals and construction
 
 ```go
-r = {name: "Alice", age: 30}     // record literal
-q = {"x y": 1}                   // string key form for keys that aren't identifiers
-n = {a: {b: 1}}                  // nests freely; n.a.b is 1
-e = record()                     // the empty record: {}
+r := {name: "Alice", age: 30}     // record literal
+q := {"x y": 1}                  // string key form for keys that aren't identifiers
+n := {a: {b: 1}}                 // nests freely; n.a.b is 1
+e := record()                    // the empty record: {}
 ```
 
 `record([[k, v], ...])` constructs from a list of entries — each element exactly a 2-element `[key, value]`
-array, anything else raises (`conversion`); keys go through their own string conversion, last one wins:
+array, anything else raises (`conversion`); a key is text, or a `rune` or a `byte` as its one-symbol text (a
+number, a `bool` or any other key raises `conversion`), last one wins:
 
 ```go
 record([["a", 1], ["b", 2]])     // => {"a": 1, "b": 2}
 record(["bad"])                  // Error: conversion — an entry is exactly [key, value]
+record([[1, "x"]])               // Error: conversion — a number is no key
 ```
 
 `record(r)` on a record is **not** a pass-through: a constructor constructs, so it answers a new,
@@ -41,8 +43,8 @@ literal is a shared constant — see [Constant literals and constructed
 literals](../../language.md#constant-literals-and-constructed-literals).
 
 ```go
-r = {a: 1}
-c = record(r)                    // a new record
+r := {a: 1}
+c := record(r)                   // a new record
 c.a = 9                          // r.a is still 1
 ```
 
@@ -56,11 +58,12 @@ when it is missing or holds `undefined` ([language § Soft reads](../../language
 Assignment adds or overwrites a field; on a frozen record it raises `not_assignable`:
 
 ```go
-r = {a: 1}
+r := {a: 1}
 r.a               // => 1
 r["a"]            // => 1
 r.missing         // Error: key_not_found
 r["missing"]      // Error: key_not_found
+r[1]              // Error: invalid_index_type — a number is no field name
 "missing" in r    // => false
 r.?missing        // => undefined — the soft read answers a miss with undefined
 r[?"missing"]     // => undefined
@@ -71,7 +74,7 @@ r.e ?= 5          // adds e: it was missing
 r.a ?= 9          // a is there: untouched
 r                 // => {"a": 1, "c": 3, "d": 4, "e": 5}
 
-f = freeze({a: 1})
+f := freeze({a: 1})
 f.a = 2           // Error: not_assignable
 ```
 
@@ -81,7 +84,7 @@ selector read pointwise. `?` marks one field soft — or every key of a list. Th
 was read ([language § Key lists](../../language.md#key-lists-xk1-k2)):
 
 ```go
-p = {x: 1, y: 2}
+p := {x: 1, y: 2}
 p["y", "x"]       // => [2, 1]
 p.(x, ?z)         // => [1, undefined]
 p[["x", "y"]]     // => [1, 2]
@@ -95,7 +98,7 @@ The same forms write several fields at once — `r.(a, b) = v`, `r["a", "b"] = v
 written unless every name and value passed ([language § Multi-write](../../language.md#multi-write-xk1-k2--v)):
 
 ```go
-p = {x: 1, y: 2}
+p := {x: 1, y: 2}
 p.(x, z) = [10, 30]
 p                 // => {"x": 10, "y": 2, "z": 30}
 one := [1]
@@ -107,7 +110,7 @@ A field holding a function is called through the same access — `r.f()` is "rea
 precisely the grammar member functions would collide with:
 
 ```go
-r = {f: func() { return 7 }}
+r := {f: func() { return 7 }}
 r.f()             // => 7
 ```
 
@@ -138,7 +141,7 @@ these also works on every other type that has the corresponding member:
 | `is_record(r)` / `is_immutable(r)` | type / storage predicates |
 
 ```go
-r = {name: "Alice", age: 30}
+r := {name: "Alice", age: 30}
 len(r)                       // => 2
 format(r)                    // => "{\"age\": 30, \"name\": \"Alice\"}" — a map renders key-sorted
 is_true(record())            // => false — empty
@@ -163,13 +166,13 @@ the unsuffixed forms are deep, the `_shallow` twins stop one level down.
 | `r1 + r2` | merge, last (right) wins | `record` |
 | `record + dict`, `dict + record` | merge — either operand being a `dict` makes the result a `dict` | `dict` |
 | `k in r` | key membership, same rules as on `dict` | `bool` |
-| `r[k]`, `r.k` | the field named `k`; a missing field raises `key_not_found` | value |
+| `r[k]`, `r.k` | the field named `k` — text, or a `rune` / `byte` read as its text; a number, a `bool` or any other type raises `invalid_index_type`, as on `dict`; a missing field raises `key_not_found` | value |
 | `r[?k]`, `r.?k` | the soft read: a missing field answers `undefined`. See [language § Soft reads](../../language.md#soft-reads-xk-and-xname) | value |
 | `r[k1, k2, …]`, `r[k,]`, `r.(a, b)` | the key list (one key and a comma: a key list of one) and the name form (also for one name): an **array** of the fields, each read as `r[k]`; an `array` key is a list of names. See [language § Key lists](../../language.md#key-lists-xk1-k2) | `array` |
 | `r@(k1, k2, …)` | the subset access: a new record of the fields read (a repeated name held once, a soft miss `?` left out) — the key list of `r[…]`, the fields named by string keys (`r@("a", "b")`). See [language § Subset access](../../language.md#subset-access-xk1-k2) | `record` |
 | `r[k] = v`, `r.k = v` | sets the field: a missing one is created, a present one overwritten; a frozen record raises `not_assignable` | — |
 | `r[k1, k2, …] = v`, `r.(a, b) = v` | the multi-write: `v` must have positions, one per name, written in order, all or nothing. See [language § Multi-write](../../language.md#multi-write-xk1-k2--v) | — |
-| `==` / `!=` | deep structural equality; crosses `record`/`dict` freely; a function field is a slot — it matches any function, uncompared, and nothing else | `bool` |
+| `==` / `!=` | deep structural equality, each field by `==` (`{a: 1} == {a: "1"}` is `false`); crosses `record`/`dict` freely; a function field is a slot — it matches any function, uncompared, and nothing else | `bool` |
 | `r - "key"` | **not defined** — raises; field removal is the free `remove(r, k)` | raises |
 | `< > <= >=` | **not defined** — a map has no total order | raises |
 
@@ -212,16 +215,16 @@ Each direction has an independent-copy form and a `_view` form; the view shares 
 performance opt-in when the copy would be pure overhead:
 
 ```go
-r = {a: 1}
-d = dict(r)          // independent dict — writes to d never reach r
-w = dict_view(r)     // shares r's map:
+r := {a: 1}
+d := dict(r)         // independent dict — writes to d never reach r
+w := dict_view(r)    // shares r's map:
 w["b"] = 2
 r.b                  // => 2 — the record sees the write
 is_view(w)           // => true
 
-d2 = dict({a: 1})
-r2 = d2.record()         // independent record
-v2 = d2.record_view()    // shares d2's map
+d2 := dict({a: 1})
+r2 := d2.record()        // independent record
+v2 := d2.record_view()   // shares d2's map
 d2["c"] = 9
 v2.c                     // => 9 — live
 ```

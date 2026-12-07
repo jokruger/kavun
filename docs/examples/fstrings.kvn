@@ -3,12 +3,12 @@
 // F-strings and the format mini-language.
 // See docs/examples.md for the explanatory write-up.
 
-io = import("io")
+io := import("io")
 
-name  = "Kavun"
-qty   = 7
-price = 1234.5
-width = 12
+name  := "Kavun"
+qty   := 7
+price := 1234.5
+width := 12
 
 io.print(f"hello, {name.upper()}!")
 io.print(f"qty   = {qty:05d}")                  // qty   = 00007

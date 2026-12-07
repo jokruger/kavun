@@ -28,7 +28,6 @@ kavun hello.kvn
 - `-genkey -o <file>`: write a new random key file (never overwriting one)
 - `-info <file>`: print a compiled file's versions, signature status, imports and bindings
 - `-version`: print the CLI version
-- `-strict-assign`: require variables to already exist for plain `=` assignment
 - `-no-hints`: do not print the `hint:` line that follows an error with a hint
 
 An error with a hint is printed with the hint on its own line, before the trace. The error line says what
@@ -57,15 +56,16 @@ Parse Error: expected ';', found i
 	at hello.kvn:2:7
 ```
 
+A variable is declared with `:=` or `var`; `=` assigns a declared one — `count = 1` on a name nothing declares:
+
+```text
+Compile Error: 'count' is not declared
+	hint: declare it: count := …
+	at hello.kvn:2:1
+```
+
 With `-no-hints` the same error is printed without its `hint:` line. A hint is advice for the person reading the
 error, never part of the error text a program matches ([embedding.md § Hints](embedding.md#hints)).
-
-By default, Kavun uses smart `=` assignment at compile time (`x = expr` declares `x` in current scope if unresolved).
-Use `-strict-assign` to enforce explicit declaration before `=`.
-
-```sh
-kavun -strict-assign hello.kvn
-```
 
 ### Compiled files and signing
 
@@ -104,7 +104,7 @@ Add a hashbang line as the first line of your script to make it directly executa
 ```go
 #!/usr/bin/env kavun
 
-io = import("io")
+io := import("io")
 io.print("Hello Kavun!")
 ```
 

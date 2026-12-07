@@ -82,9 +82,9 @@ func fileName(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Va
 //
 //kavun:member read impure (buffer) -> int
 func fileRead(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
-	buf, ok := args[0].AsBytes()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError(fileContext(id), "first", "bytes(compatible)", args[0].TypeName())
+	buf, err := core.OctetsArg(fileContext(id), "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	n, err := FileOf(v).Read(buf)
 	if err != nil {
@@ -95,11 +95,14 @@ func fileRead(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Va
 
 // Write `data` and answer the count written.
 //
+// `data` is [bytes-compatible](kavun:doc/stdlib#the-parameter-decides-the-role): `bytes`, a `string` or `runes`, or
+// an array of octets (each an `int` in [0, 255], a `byte` or a `bool`; any other element raises).
+//
 //kavun:member write impure (data) -> int
 func fileWrite(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
-	b, ok := args[0].AsBytes()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError(fileContext(id), "first", "bytes(compatible)", args[0].TypeName())
+	b, err := core.OctetsArg(fileContext(id), "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	n, err := FileOf(v).Write(b)
 	if err != nil {
@@ -112,9 +115,9 @@ func fileWrite(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.V
 //
 //kavun:member write_string impure (s) -> int
 func fileWriteString(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
-	s, ok := args[0].AsString()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError(fileContext(id), "first", "string(compatible)", args[0].TypeName())
+	s, err := core.TextArg(fileContext(id), "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	n, err := FileOf(v).WriteString(s)
 	if err != nil {

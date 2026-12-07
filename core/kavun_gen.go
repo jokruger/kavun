@@ -144,15 +144,17 @@ var arrayMethods = []Method{
 // boolMethods is the bool type's member table,
 // generated from the directives in bool_members.go.
 var boolMethods = []Method{
-	members.IsTrue: NewPureMethod("()", boolIsTrue),
-	members.String: NewPureMethod("([default])", boolString),
-	members.Format: NewPureMethod("([spec])", boolFormat),
-	members.Copy:   NewPureMethod("()", boolCopy),
-	members.Freeze: NewPureMethod("()", boolFreeze),
-	members.Runes:  NewPureMethod("([default])", boolRunes),
-	members.Int:    NewPureMethod("([default])", boolInt),
-	members.Bool:   NewPureMethod("([default])", boolBool),
-	members.Array:  NewPureMethod("([default])", boolArray),
+	members.IsTrue:  NewPureMethod("()", boolIsTrue),
+	members.String:  NewPureMethod("([default])", boolString),
+	members.Format:  NewPureMethod("([spec])", boolFormat),
+	members.Copy:    NewPureMethod("()", boolCopy),
+	members.Freeze:  NewPureMethod("()", boolFreeze),
+	members.Runes:   NewPureMethod("([default])", boolRunes),
+	members.Int:     NewPureMethod("([default])", boolInt),
+	members.Bool:    NewPureMethod("([default])", boolBool),
+	members.Float:   NewPureMethod("([default])", boolFloat),
+	members.Decimal: NewPureMethod("([default])", boolDecimal),
+	members.Array:   NewPureMethod("([default])", boolArray),
 }
 
 // byteMethods is the byte type's member table,

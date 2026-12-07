@@ -103,7 +103,7 @@ func DateOf(v Value) civil.Date {
 //
 // | expression | result | meaning |
 // | --- | --- | --- |
-// | `d + n` / `n + d` | `date` | `n` days later |
+// | `d + n` / `n + d` | `date` | `n` days later; a `bool` is 0 / 1 days |
 // | `d - n` | `date` | `n` days earlier |
 // | `d2 - d1` | `int` | the days between (negative when `d2` is earlier) |
 // | `d1 < d2` (`<=` `>` `>=`) | `bool` | calendar order |
@@ -117,6 +117,7 @@ func DateOf(v Value) civil.Date {
 // d := d"2026-01-31"
 // d + 1                       // => date("2026-02-01")
 // d - 31                      // => date("2025-12-31")
+// d + true                    // => date("2026-02-01") — a bool is 0 / 1 days
 // d"2026-03-01" - d"2026-02-01"   // => 28
 // d < d"2026-02-01"           // => true
 // d == 20484                  // => false — use d.int() == 20484
@@ -293,14 +294,15 @@ func dateShiftDays(d civil.Date, n int64) (Value, error) {
 func dateTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Value, error) {
 	d := DateOf(v)
 	if reflected {
-		// n + d: days, as d + n
-		if other.Type == value.Int && op == tokens.Add {
+		// n + d: days, as d + n (a byte widens to int)
+		if (other.Type == value.Int || other.Type == value.Byte) && op == tokens.Add {
 			return dateShiftDays(d, int64(other.Data))
 		}
 		return Undefined, errs.NewInvalidBinaryOperatorError(op.String(), other.TypeName(), v.TypeName())
 	}
 	switch other.Type {
-	case value.Int:
+	case value.Int, value.Bool, value.Byte:
+		// days; a bool is 0 / 1 of them, a byte widens to int
 		switch op {
 		case tokens.Add:
 			return dateShiftDays(d, int64(other.Data))

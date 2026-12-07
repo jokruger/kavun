@@ -52,11 +52,11 @@ func IntValue(i int64) Value {
 // ## Literals
 //
 // ```go
-// i = 42            // decimal
-// h = 0x2a          // hexadecimal, 42
-// o = 0o755         // octal, 493
-// b = 0b1010        // binary, 10
-// big = 1_000_000   // underscores group digits in any base
+// i := 42           // decimal
+// h := 0x2a         // hexadecimal, 42
+// o := 0o755        // octal, 493
+// b := 0b1010       // binary, 10
+// big := 1_000_000  // underscores group digits in any base
 // ```
 //
 // A literal with a decimal point, an exponent, or an `f` suffix is a [`float`](kavun:type/float); a `d` suffix makes a
@@ -67,11 +67,12 @@ func IntValue(i int64) Value {
 //
 // | operator | meaning | notes |
 // | --- | --- | --- |
-// | `+` `-` `*` | add, subtract, multiply | raise on overflow |
+// | `+` `-` `*` | add, subtract, multiply | raise on overflow; a `bool` (0 / 1) or a `byte` on either side widens to `int` |
 // | `/` | division, truncated toward zero | `7 / 2` → `3`, `-7 / 2` → `-3`; raises on `/ 0` |
 // | `%` | remainder (sign follows the dividend) | `-7 % 2` → `-1`; raises on `% 0` |
-// | `&` `\|` `^` `&^` | bitwise and, or, xor, and-not | never overflow |
-// | `<<` `>>` | shift left / right | see the shift rules below |
+// | `&` `\|` `^` `&^` | bitwise and, or, xor, and-not | never overflow; with an `int` or a `byte` (which widens) — a `bool` raises |
+// | `<<` `>>` | shift left / right | see the shift rules below; a `bool` count is 0 / 1, a `byte` count widens; the result is an `int` |
+// | `==` `!=` | exact value | against `bool` / `byte` / `rune` / `float` / `decimal` by value; never equal to text (`5 == "5"` is `false`) |
 // | `+x` | identity | answers `x` |
 // | `-x` | negation | raises on `-math.min_int` |
 // | `^x` | bitwise complement | `^5` → `-6` |
@@ -81,7 +82,7 @@ func IntValue(i int64) Value {
 // Every arithmetic overflow raises a catchable error of kind `invalid_value` with the message `int overflow`:
 //
 // ```go
-// math = import("math")
+// math := import("math")
 //
 // math.max_int + 1            // Error: invalid_value: int overflow
 // math.min_int - 1            // Error: invalid_value: int overflow
@@ -95,11 +96,11 @@ func IntValue(i int64) Value {
 //
 // ```go
 //
-//	io = import("io")
+//	io := import("io")
 //
-//	checked_add = func(a, b) res {
+//	checked_add := func(a, b) res {
 //	    defer func() {
-//	        e = recover()
+//	        e := recover()
 //	        if e != undefined { res = undefined; io.print("overflow: ", string(e)) }
 //	    }()
 //	    res = a + b
@@ -148,6 +149,20 @@ func IntValue(i int64) Value {
 //
 // `float` and `decimal` never mix with *each other* in arithmetic — `int` is the only operand type both accept.
 //
+// ### Pairing with bool and byte
+//
+// A `bool` is the int `1` / `0` and a `byte` its value: either one next to an `int` widens to `int`, on either
+// side, and the result is a checked `int` — never a wrapped byte:
+//
+// ```go
+// 5 + true            // => 6
+// 10 * (3 > 0)        // => 10
+// 1 / false           // Error: division_by_zero
+// 1 + byte(255)       // => 256
+// 1000 * byte(2)      // => 2000
+// 1 & true            // Error: invalid_binary_operator: int & bool
+// ```
+//
 // ## Comparisons and cross-type pairing
 //
 // `==` and the orderings are **exact mathematical comparisons** across the whole numeric family — no operand is
@@ -164,13 +179,14 @@ func IntValue(i int64) Value {
 // ```
 //
 // `bool`, `byte`, and `rune` widen to their integer value for comparison (`true == 1`, `65 == 'A'`, `5 < 'A'` are
-// all `true`). Equality against a `string` compares the int's canonical text form; ordering against text does not
-// exist:
+// all `true`). Text is never equal to an int — not every text reads as a number, and a number's text depends on its
+// format — and ordering against text does not exist; the conversion is written:
 //
 // ```go
-// 5 == "5"     // => true — canonical form
-// 5 == "05"    // => false — "05" is not the canonical rendering of 5
-// 5 < "6"      // Error: invalid_binary_operator: int < string — numeric-vs-text ordering is undefined
+// 5 == "5"             // => false — text is never equal to a number
+// string(5) == "5"     // => true — compare as text
+// 5 == int("05")       // => true — or as numbers
+// 5 < "6"              // Error: invalid_binary_operator: int < string — numeric-vs-text ordering is undefined
 // ```
 //
 // ## No sequence members
@@ -441,89 +457,28 @@ func intTypeEqual(v Value, other Value, final bool) bool {
 // PURE by contract.
 func intTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Value, error) {
 	if reflected {
-		switch other.Type {
-		case value.Bool:
-			l := int64(other.Data)
-			r := int64(v.Data)
-			switch op {
-			case tokens.Less:
-				return BoolValue(l < r), nil
-			case tokens.Greater:
-				return BoolValue(l > r), nil
-			case tokens.LessEq:
-				return BoolValue(l <= r), nil
-			case tokens.GreaterEq:
-				return BoolValue(l >= r), nil
-			}
-		}
+		// bool and byte answer their pairings with int non-reflected (each widens to int), so nothing numeric
+		// delegates into int
 		return Undefined, errs.NewInvalidBinaryOperatorError(op.String(), other.TypeName(), v.TypeName())
 	}
 
 	switch other.Type {
 	case value.Int:
-		// int is a CHECKED numeric: overflow raises, catchable — wide modular
-		// arithmetic left the language (byte is the only modular type)
-		l := int64(v.Data)
-		r := int64(other.Data)
+		if res, ok, err := intIntBinaryOp(int64(v.Data), int64(other.Data), op); ok {
+			return res, err
+		}
+
+	case value.Bool, value.Byte:
+		// a bool (0 / 1) and a byte widen to int — the result is an int, a shift count included; a byte widens for
+		// the bitwise operators too, while a bool there raises (& | ^ take two bools or two numbers, never a mix)
 		switch op {
-		case tokens.Add:
-			if s, ok := IntAddChecked(l, r); ok {
-				return IntValue(s), nil
+		case tokens.And, tokens.Or, tokens.Xor, tokens.AndNot:
+			if other.Type == value.Bool {
+				return Undefined, errs.NewInvalidBinaryOperatorError(op.String(), v.TypeName(), other.TypeName())
 			}
-			return Undefined, errs.NewInvalidValueError("int overflow")
-		case tokens.Sub:
-			if s, ok := IntSubChecked(l, r); ok {
-				return IntValue(s), nil
-			}
-			return Undefined, errs.NewInvalidValueError("int overflow")
-		case tokens.Mul:
-			if s, ok := IntMulChecked(l, r); ok {
-				return IntValue(s), nil
-			}
-			return Undefined, errs.NewInvalidValueError("int overflow")
-		case tokens.Quo:
-			if r == 0 {
-				return Undefined, errs.NewDivisionByZeroError()
-			}
-			if l == math.MinInt64 && r == -1 {
-				return Undefined, errs.NewInvalidValueError("int overflow")
-			}
-			return IntValue(l / r), nil
-		case tokens.Rem:
-			if r == 0 {
-				return Undefined, errs.NewDivisionByZeroError()
-			}
-			return IntValue(l % r), nil
-		case tokens.And:
-			return IntValue(l & r), nil
-		case tokens.Or:
-			return IntValue(l | r), nil
-		case tokens.Xor:
-			return IntValue(l ^ r), nil
-		case tokens.AndNot:
-			return IntValue(l &^ r), nil
-		case tokens.Shl:
-			if s, ok := IntShlChecked(l, r); ok {
-				return IntValue(s), nil
-			}
-			return Undefined, errs.NewInvalidValueError("int overflow")
-		case tokens.Shr:
-			if r < 0 {
-				return Undefined, errs.NewInvalidValueError("int overflow")
-			}
-			if r >= 64 {
-				// arithmetic shift saturates at the sign bit — no information invented
-				return IntValue(l >> 63), nil
-			}
-			return IntValue(l >> uint64(r)), nil
-		case tokens.Less:
-			return BoolValue(l < r), nil
-		case tokens.Greater:
-			return BoolValue(l > r), nil
-		case tokens.LessEq:
-			return BoolValue(l <= r), nil
-		case tokens.GreaterEq:
-			return BoolValue(l >= r), nil
+		}
+		if res, ok, err := intIntBinaryOp(int64(v.Data), int64(other.Data), op); ok {
+			return res, err
 		}
 
 	case value.Float:
@@ -568,23 +523,78 @@ func intTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Valu
 		case tokens.GreaterEq:
 			return BoolValue(l.GreaterThanOrEqual(r)), nil
 		}
-
-	case value.Bool:
-		l := int64(v.Data)
-		r := int64(other.Data)
-		switch op {
-		case tokens.Less:
-			return BoolValue(l < r), nil
-		case tokens.Greater:
-			return BoolValue(l > r), nil
-		case tokens.LessEq:
-			return BoolValue(l <= r), nil
-		case tokens.GreaterEq:
-			return BoolValue(l >= r), nil
-		}
 	}
 
 	return ValueTypes[other.Type].BinaryOp(other, v, op, true)
+}
+
+// intIntBinaryOp is int's arithmetic, bitwise and order operators on two int64 operands; ok is false for an operator
+// int does not define. int is a CHECKED numeric: overflow raises, catchable — wide modular arithmetic left the
+// language (byte is the only modular type).
+//
+// PURE by contract.
+func intIntBinaryOp(l, r int64, op token.Token) (Value, bool, error) {
+	switch op {
+	case tokens.Add:
+		if s, ok := IntAddChecked(l, r); ok {
+			return IntValue(s), true, nil
+		}
+		return Undefined, true, errs.NewInvalidValueError("int overflow")
+	case tokens.Sub:
+		if s, ok := IntSubChecked(l, r); ok {
+			return IntValue(s), true, nil
+		}
+		return Undefined, true, errs.NewInvalidValueError("int overflow")
+	case tokens.Mul:
+		if s, ok := IntMulChecked(l, r); ok {
+			return IntValue(s), true, nil
+		}
+		return Undefined, true, errs.NewInvalidValueError("int overflow")
+	case tokens.Quo:
+		if r == 0 {
+			return Undefined, true, errs.NewDivisionByZeroError()
+		}
+		if l == math.MinInt64 && r == -1 {
+			return Undefined, true, errs.NewInvalidValueError("int overflow")
+		}
+		return IntValue(l / r), true, nil
+	case tokens.Rem:
+		if r == 0 {
+			return Undefined, true, errs.NewDivisionByZeroError()
+		}
+		return IntValue(l % r), true, nil
+	case tokens.And:
+		return IntValue(l & r), true, nil
+	case tokens.Or:
+		return IntValue(l | r), true, nil
+	case tokens.Xor:
+		return IntValue(l ^ r), true, nil
+	case tokens.AndNot:
+		return IntValue(l &^ r), true, nil
+	case tokens.Shl:
+		if s, ok := IntShlChecked(l, r); ok {
+			return IntValue(s), true, nil
+		}
+		return Undefined, true, errs.NewInvalidValueError("int overflow")
+	case tokens.Shr:
+		if r < 0 {
+			return Undefined, true, errs.NewInvalidValueError("int overflow")
+		}
+		if r >= 64 {
+			// arithmetic shift saturates at the sign bit — no information invented
+			return IntValue(l >> 63), true, nil
+		}
+		return IntValue(l >> uint64(r)), true, nil
+	case tokens.Less:
+		return BoolValue(l < r), true, nil
+	case tokens.Greater:
+		return BoolValue(l > r), true, nil
+	case tokens.LessEq:
+		return BoolValue(l <= r), true, nil
+	case tokens.GreaterEq:
+		return BoolValue(l >= r), true, nil
+	}
+	return Undefined, false, nil
 }
 
 // PURE by contract

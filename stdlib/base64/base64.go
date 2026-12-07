@@ -13,7 +13,7 @@ import (
 // Example:
 //
 // ```go
-// base64 = import("base64")
+// base64 := import("base64")
 // base64.encode(bytes("hello"))
 // ```
 //
@@ -28,9 +28,9 @@ import (
 //
 //kavun:fn raw_url_decode slot=7 pure (s) -> bytes
 func b64RawURLDecodeString(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	s1, ok := args[0].AsString()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("base64.raw_url_decode", "first", "string(compatible)", args[0].TypeName())
+	s1, err := core.TextArg("base64.raw_url_decode", "first", args[0])
+	if err != nil {
+		return core.Undefined, core.WithoutHint(err) // encoded text: a number's text is no reading of it
 	}
 	res, err := base64.RawURLEncoding.DecodeString(s1)
 	if err != nil {
@@ -45,9 +45,9 @@ func b64RawURLDecodeString(vm core.VM, args []core.Value) (ret core.Value, err e
 //
 //kavun:fn url_decode slot=5 pure (s) -> bytes
 func b64URLDecodeString(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	s1, ok := args[0].AsString()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("base64.url_decode", "first", "string(compatible)", args[0].TypeName())
+	s1, err := core.TextArg("base64.url_decode", "first", args[0])
+	if err != nil {
+		return core.Undefined, core.WithoutHint(err) // encoded text: a number's text is no reading of it
 	}
 	res, err := base64.URLEncoding.DecodeString(s1)
 	if err != nil {
@@ -62,9 +62,9 @@ func b64URLDecodeString(vm core.VM, args []core.Value) (ret core.Value, err erro
 //
 //kavun:fn raw_decode slot=3 pure (s) -> bytes
 func b64RawDecodeString(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	s1, ok := args[0].AsString()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("base64.raw_decode", "first", "string(compatible)", args[0].TypeName())
+	s1, err := core.TextArg("base64.raw_decode", "first", args[0])
+	if err != nil {
+		return core.Undefined, core.WithoutHint(err) // encoded text: a number's text is no reading of it
 	}
 	res, err := base64.RawStdEncoding.DecodeString(s1)
 	if err != nil {
@@ -79,9 +79,9 @@ func b64RawDecodeString(vm core.VM, args []core.Value) (ret core.Value, err erro
 //
 //kavun:fn decode slot=1 pure (s) -> bytes
 func b64DecodeString(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	s1, ok := args[0].AsString()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("base64.decode", "first", "string(compatible)", args[0].TypeName())
+	s1, err := core.TextArg("base64.decode", "first", args[0])
+	if err != nil {
+		return core.Undefined, core.WithoutHint(err) // encoded text: a number's text is no reading of it
 	}
 	res, err := base64.StdEncoding.DecodeString(s1)
 	if err != nil {
@@ -92,13 +92,16 @@ func b64DecodeString(vm core.VM, args []core.Value) (ret core.Value, err error) 
 
 // Encode `data` as URL-safe Base64 without padding.
 //
-// `data` is `bytes`.
+// `data` is [bytes-compatible](kavun:doc/stdlib#the-parameter-decides-the-role): `bytes`, a `string` or `runes` (the
+// octets of its text), or an array whose elements store as `bytes` elements do — each an `int` in [0, 255], a `byte`
+// or a `bool` (0 / 1); text or any other element raises `invalid_argument_type`, an `int` out of range
+// `invalid_value`.
 //
 //kavun:fn raw_url_encode slot=6 pure (data) -> string
 func b64RawURLEncodeToString(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	y1, ok := args[0].AsBytes()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("base64.raw_url_encode", "first", "bytes(compatible)", args[0].TypeName())
+	y1, err := core.OctetsArg("base64.raw_url_encode", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	res := base64.RawURLEncoding.EncodeToString(y1)
 	return core.NewStringValue(res), nil
@@ -106,13 +109,16 @@ func b64RawURLEncodeToString(vm core.VM, args []core.Value) (ret core.Value, err
 
 // Encode `data` as URL-safe Base64.
 //
-// `data` is `bytes`.
+// `data` is [bytes-compatible](kavun:doc/stdlib#the-parameter-decides-the-role): `bytes`, a `string` or `runes` (the
+// octets of its text), or an array whose elements store as `bytes` elements do — each an `int` in [0, 255], a `byte`
+// or a `bool` (0 / 1); text or any other element raises `invalid_argument_type`, an `int` out of range
+// `invalid_value`.
 //
 //kavun:fn url_encode slot=4 pure (data) -> string
 func b64URLEncodeToString(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	y1, ok := args[0].AsBytes()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("base64.url_encode", "first", "bytes(compatible)", args[0].TypeName())
+	y1, err := core.OctetsArg("base64.url_encode", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	res := base64.URLEncoding.EncodeToString(y1)
 	return core.NewStringValue(res), nil
@@ -120,13 +126,16 @@ func b64URLEncodeToString(vm core.VM, args []core.Value) (ret core.Value, err er
 
 // Encode `data` as standard Base64 without padding.
 //
-// `data` is `bytes`.
+// `data` is [bytes-compatible](kavun:doc/stdlib#the-parameter-decides-the-role): `bytes`, a `string` or `runes` (the
+// octets of its text), or an array whose elements store as `bytes` elements do — each an `int` in [0, 255], a `byte`
+// or a `bool` (0 / 1); text or any other element raises `invalid_argument_type`, an `int` out of range
+// `invalid_value`.
 //
 //kavun:fn raw_encode slot=2 pure (data) -> string
 func b64RawEncodeToString(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	y1, ok := args[0].AsBytes()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("base64.raw_encode", "first", "bytes(compatible)", args[0].TypeName())
+	y1, err := core.OctetsArg("base64.raw_encode", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	res := base64.RawStdEncoding.EncodeToString(y1)
 	return core.NewStringValue(res), nil
@@ -134,13 +143,16 @@ func b64RawEncodeToString(vm core.VM, args []core.Value) (ret core.Value, err er
 
 // Encode `data` as standard Base64.
 //
-// `data` is `bytes`.
+// `data` is [bytes-compatible](kavun:doc/stdlib#the-parameter-decides-the-role): `bytes`, a `string` or `runes` (the
+// octets of its text), or an array whose elements store as `bytes` elements do — each an `int` in [0, 255], a `byte`
+// or a `bool` (0 / 1); text or any other element raises `invalid_argument_type`, an `int` out of range
+// `invalid_value`.
 //
 //kavun:fn encode slot=0 pure (data) -> string
 func b64EncodeToString(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	y1, ok := args[0].AsBytes()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("base64.encode", "first", "bytes(compatible)", args[0].TypeName())
+	y1, err := core.OctetsArg("base64.encode", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	res := base64.StdEncoding.EncodeToString(y1)
 	return core.NewStringValue(res), nil

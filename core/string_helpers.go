@@ -103,7 +103,7 @@ func stringLocate(name, test string, v Value, args []Value, last bool) (Value, e
 		return locatorAnswer(name, text.TextRuneCount(s[:at]), dflt)
 	}
 
-	enc, isElement, err := runesEncodeMatchArg(name, needle)
+	enc, isElement, err := runesMatchArg(name, needle)
 	if err != nil {
 		return Undefined, err
 	}
@@ -404,12 +404,12 @@ func stringCutAtPassing(vm VM, name string, v Value, args []Value) (Value, error
 	return NewArrayValue([]Value{v, Undefined, Undefined}, false), nil
 }
 
-// textMatchArg is runesEncodeMatchArg's reading — text content, an element class (rune / byte / in-range
-// int) or a run class (string / runes / bytes) — answered as TEXT instead of symbols, for the members that read
-// the receiver in place. Same acceptance, same errors, byte for byte. A string argument costs nothing; a rune,
-// runes or bytes argument is encoded (an allocation the size of the ARGUMENT — never of the receiver).
+// textMatchArg is runesMatchArg's reading — text content, an element class (rune / byte) or a run class (string /
+// runes / bytes); an int is refused — answered as TEXT instead of symbols, for the members that read the receiver
+// in place. Same acceptance, same errors, byte for byte. A string argument costs nothing; a rune, runes or bytes
+// argument is encoded (an allocation the size of the ARGUMENT — never of the receiver).
 //
-// Reading this text symbol by symbol (text.TextFirst/TextLast) yields the symbols runesEncodeMatchArg answers,
+// Reading this text symbol by symbol (text.TextFirst/TextLast) yields the symbols runesMatchArg answers,
 // with one exception the codec cannot avoid: a runes argument whose escapes spell a valid sequence once encoded
 // (the escapes for E2 82 A9 read as "₩"). Such a run of symbols can never occur in a string, so matchable is
 // false and the caller answers a miss without searching; for every other argument matchable is true.
@@ -422,11 +422,8 @@ func textMatchArg(name string, a Value) (txt string, isElement bool, matchable b
 		// TOTAL: the octet itself, as bytes([b]); alone it reads as one symbol (its escape above ASCII)
 		return string([]byte{byte(a.Data)}), true, true, nil
 	case value.Int:
-		r, ok := a.AsRune()
-		if !ok {
-			return "", false, false, text.ErrIntNotSymbol(name, int64(a.Data))
-		}
-		return text.EncodeRuneText(r), true, true, nil
+		// a parameter converts per type only: an int is no text (not every int is a code point)
+		return "", false, false, codePointArgError(name, a)
 	case value.String:
 		return *(*string)(a.Ptr), false, true, nil
 	case value.Runes:
@@ -458,7 +455,7 @@ func stringReadElementSet(name string, args []Value, refuse, hint string) ([]run
 		if IsFunctionValue(a) { // the hint is about sequences: none for a function
 			return nil, elementRefusal(name, refuse, "", a.TypeName())
 		}
-		enc, isElement, err := runesEncodeMatchArg(name, a)
+		enc, isElement, err := runesMatchArg(name, a)
 		if err != nil {
 			return nil, err
 		}
@@ -486,7 +483,7 @@ func stringReadRunSet(name string, args []Value, onFunction, hint string) ([][]r
 		if IsFunctionValue(a) {
 			return nil, elementRefusal(name, onFunction, hint, a.TypeName())
 		}
-		run, isElement, err := runesEncodeMatchArg(name, a)
+		run, isElement, err := runesMatchArg(name, a)
 		if err != nil {
 			return nil, err
 		}
@@ -511,10 +508,10 @@ func stringReadRunSet(name string, args []Value, onFunction, hint string) ([][]r
 // (refuseTextSetArgs).
 // PURE by contract.
 func stringTrimmed(name, test string, v Value, args []Value, start, end bool) (Value, error) {
-	if err := refuseTextSetArgs(name, test, symbolArgKind, "symbol", "'x'", args); err != nil {
+	if err := refuseTextSetArgs(name, test, symbolSetKind, "symbol", "'x'", args); err != nil {
 		return Undefined, err
 	}
-	set, err := stringReadElementSet(name, args, symbolArgKind, "")
+	set, err := stringReadElementSet(name, args, symbolSetKind, "")
 	if err != nil {
 		return Undefined, err
 	}
@@ -710,7 +707,7 @@ func stringPadded(name string, v Value, args []Value, start bool) (Value, error)
 	}
 	fill := ' '
 	if len(args) == 2 {
-		if err := refuseArrayArgs(name, symbolArgKind, "", args[1:]); err != nil {
+		if err := refuseArrayArgs(name, symbolSetKind, "", args[1:]); err != nil {
 			return Undefined, err
 		}
 		set, err := stringReadElementSet(name, args[1:], "one fill element", fillRunHint)
@@ -808,12 +805,16 @@ func stringAddItems(name string, args []Value) ([]rune, error) {
 
 // stringPushItems reads push/push_first/insert's elements: each argument must be exactly one symbol — a text
 // argument raises even at length 1, which is the member's purpose (concat/concat_first take text); an array
-// raises with the hint to spread it.
+// raises with the hint to spread it. An int is the symbol of its code point (an element store, intsAsRunes).
 func stringPushItems(name string, args []Value) ([]rune, error) {
 	if err := refuseArrayArgs(name, symbolArgKind, "s", args); err != nil {
 		return nil, err
 	}
-	return stringReadElementSet(name, args, "one element", pushTextHint(name))
+	items, err := intsAsRunes(name, args)
+	if err != nil {
+		return nil, err
+	}
+	return stringReadElementSet(name, items, "one element", pushTextHint(name))
 }
 
 // runeSpanToByteSpan translates the rune-offset span [si, ei) into the byte-offset span of str that contains

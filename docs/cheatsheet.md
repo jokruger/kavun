@@ -9,7 +9,7 @@ matrix](reference/function_matrix.md).
 ## Hello world
 
 ```go
-io = import("io")
+io := import("io")
 io.print("hello, world")
 ```
 
@@ -37,58 +37,59 @@ io.print("hello, world")
 // line comment
 /* block comment */
 
-x = 1; y = 2        // ';' separates statements on one line (auto-inserted at line end)
+x := 1; y := 2      // ';' separates statements on one line (auto-inserted at line end)
 obj
     .method()        // leading '.' continues the previous statement
 ```
 
 ## Variables & assignment
 
-Plain `=` is **smart**: it assigns if the name already exists in scope, or declares it (in the current scope) if it
-doesn't. Prefer `=` everywhere — use `:=` only when you deliberately want to force a **new local** variable that
-shadows an existing outer one of the same name (see below); `:=` is otherwise just extra punctuation for what `=`
-already does.
+A variable is declared by `:=` or `var`, and only by them. `=` — and `?=`, the compound operators, `++` / `--` —
+assigns a declared variable: on a name no scope declares it is a compile error, whose hint writes the declaration.
+A host binding is declared by the host, so the script assigns it with `=`.
 
 ```go
 var x             // declares x = undefined
-var x = 1         // declares + assigns
+var y = 1         // declares + assigns
+z := 1            // the same as var z = 1
 
-x = 1             // smart '=': declares x (first use) or assigns it (if it already exists)
-x += 1            // compound ops (+= -= *= /= %= &= |= ^= <<= >>= &^=) require an existing var
-x++; x--          // increment / decrement
-x ?= 10           // conditional: assigns when x is undefined or not declared yet; 10 is evaluated only then
+z = 2             // assigns the declared z
+w = 1             // compile error: 'w' is not declared (hint: declare it: w := …)
+z += 1            // compound ops (+= -= *= /= %= &= |= ^= <<= >>= &^=) need a declared var
+z++; z--          // increment / decrement
+x ?= 10           // conditional: assigns when x is undefined; 10 is evaluated only then (x must be declared)
 d["k"] ?= 0       // ... creates a missing key (or replaces one holding undefined); r.port ?= 8080 likewise
 
-a, b = 1, 2       // parallel assignment (both sides same count, LHS = plain names)
+a, b := 1, 2      // parallel declaration (both sides same count, LHS = plain names)
 a, b = b, a       // swap — RHS fully evaluated before any LHS is stored
 
-a, b, c = [10, 20, 30]      // destructuring by position (array, string, bytes, runes, range): count is exact
+a, b, c := [10, 20, 30]     // destructuring by position (array, string, bytes, runes, range): count is exact
 a, b = v                    // runtime error: unpack_count when v has 3 elements -- write a, b, ..._ = v
 a, b = [1, 2, 3]            // compile error: (unpack) expected 2 positions -- a literal count is checked early
-a, _, c = [1, 2, 3]         // '_' takes one position (never readable, may repeat)
-a, ?b = [1]                 // soft target: b is undefined when the value is shorter
-a, ...rest = [1, 2, 3]      // rest = [2, 3]: all that is left, in the value's type ("hello" -> "ello")
-y, m, d = "20261201".cut_exact(4, 2, 2)   // fixed-width fields: cut them, then unpack (a target takes no size)
-magic, ver, flags, payload = data.cut(4, 1, 2)   // cut keeps what remains as the last piece
-f, ...r = "hello"           // 'h', "ello" -- a rune, then a string
-a, b = {a: 1, b: 2, c: 3}   // destructuring by name (dict, record, module): a missing key raises
-name, ?email = user         // ... ?name binds undefined when absent
-name, ...others = user      // ... others is user without name (a module cannot be narrowed)
-cbrt, pi = import("math")   // a module, by name (a missing name is a compile error here)
+a, _, c := [1, 2, 3]        // '_' takes one position (never readable, may repeat)
+a, ?b := [1]                // soft target: b is undefined when the value is shorter
+a, ...rest := [1, 2, 3]     // rest = [2, 3]: all that is left, in the value's type ("hello" -> "ello")
+y, m, d := "20261201".cut_exact(4, 2, 2)   // fixed-width fields: cut them, then unpack (a target takes no size)
+magic, ver, flags, payload := data.cut(4, 1, 2)  // cut keeps what remains as the last piece
+f, ...r := "hello"          // 'h', "ello" -- a rune, then a string
+a, b := {a: 1, b: 2, c: 3}  // destructuring by name (dict, record, module): a missing key raises
+name, ?email := user        // ... ?name binds undefined when absent
+name, ...others := user     // ... others is user without name (a module cannot be narrowed)
+cbrt, pi := import("math")  // a module, by name (a missing name is a compile error here)
 ```
 
-Forcing shadowing with `:=` — the one case `:=` is for:
+`:=` in an inner scope declares a new variable that shadows the outer one:
 
 ```go
-x = 0
-if x := 10; x > 0 {   // ':=' forces a fresh LOCAL x scoped to this if, shadowing the outer x
+x := 0
+if x := 10; x > 0 {   // a fresh LOCAL x scoped to this if, shadowing the outer x
     use(x)              // sees 10
 }
 // outer x is still 0 here
 ```
 
-Builtins (`len`, `int`, `range`, ...) behave like pre-seeded globals — shadow with `:=`, reassign with `=`,
-per-script only.
+Builtins (`len`, `int`, `range`, ...) behave like pre-seeded globals — shadow with `:=` (any scope), per-script only;
+`=` on a builtin's name is a compile error (it has no storage).
 
 ## Types at a glance
 
@@ -135,9 +136,11 @@ freeze_shallow(x) // x's header marked immutable (array/dict/record); shares the
 // a function has no truth value either: if f, !f, f ? a : b RAISE -- presence is f != undefined
 // two spellings: x.is_true() member, is_true(x) free
 
-1 == "1"      // true  -- '==' coerces to a common type
+1 == 1.0      // true  -- numbers compare exact values: bool (0/1), byte, int, float, decimal
 true == 1     // true
-[1] == ["1"]  // true
+1 == "1"      // false -- text is never equal to a number or a bool: string(n) == s, n == int(s)
+[1] == ["1"]  // false -- and so is everything built on ==: "1" in [1], [1, "1"].unique() is [1, "1"]
+'a' == "a"    // true  -- a rune / byte equals its text and its number ('a' == 97); not transitive
 uuid"f81d4fae-7dec-11d0-a765-00a0c91e6bf6" == "f81d4fae-7dec-11d0-a765-00a0c91e6bf6"   // false -- a uuid equals only a uuid
 
 // bool/byte/rune/int/decimal/float all order against each other (true < 2, byte(1) < 2.5, etc.)
@@ -166,6 +169,11 @@ in / not in                      // membership: substring / element / key -- y i
 ```
 
 Precedence (low -> high): `||`  →  `&&`  →  `== != < <= > >= in not in`  →  `..` (range)  →  `+ - | ^`  →  `* / % << >> & &^`.
+`..` takes the whole expression before it as its low bound: `3 in 0..5` is `(3 in 0)..5` and raises; write `3 in (0..5)`.
+
+Comparisons do not chain, and `!` does not bind into one — each has two readings, so both are parse errors whose
+hint writes the forms: `a < b < c` → `a < b && b < c`; `x > 0 & y > 0` (parses `x > (0 & y) > 0`)
+→ `(x > 0) & (y > 0)`; `!x > 0` → `!(x > 0)` or `(!x) > 0`. `flags & 4 == 0` is one comparison: `(flags & 4) == 0`.
 
 ```go
 "el" in "hello"        // run check      -> true
@@ -173,6 +181,8 @@ Precedence (low -> high): `||`  →  `&&`  →  `== != < <= > >= in not in`  →
 [2, 3] in [1, 2, 3]     // false          -- the operand is ONE element; [1, 2] in [[1, 2]] is true
 "a" in {a: 1}           // key check      -> true
 1.5 in "abc"            // Runtime Error -- an unacceptable operand raises, never a silent false
+97 in "abc"             // Runtime Error -- an int is no text: rune(97) in "abc"; 98 in b"abc" is true (an octet)
+1 in dict({"1": 2})     // Runtime Error -- a key is text (a rune / byte widens): string(1) in d
 "value: " + 42          // Runtime Error -- no implicit stringification; use f"value: {42}"
 [1, 2] + [3]            // [1, 2, 3]     -- + is concat: array + ARRAY only
 [1, 2] + 3; 3 + [1, 2]  // Runtime Error -- one element is a.push(3) / a.push_first(3)
@@ -180,9 +190,14 @@ Precedence (low -> high): `||`  →  `&&`  →  `== != < <= > >= in not in`  →
 [1, 2, 1] - 1; "ab" - "b" // Runtime Error -- no - (or -=) on array/string/runes/bytes/dict: use remove
 [1, 2] * 3              // [1, 2, 1, 2, 1, 2] -- * is repeat's operator form (count, not element)
 "-" * 40                // "----..."     -- same on string/runes/bytes; 3 * "ab" raises (no reflected form)
-"ab" * "x"; "ab" * true // raise invalid_binary_operator -- an operator never raises invalid_argument_type
+"ab" * "2"; "ab" * 2.0  // raise invalid_binary_operator -- a count is an int, a byte, a bool: x.repeat(int(n))
+"ab" * true             // "ab"          -- a bool is the int 0 / 1 in every syntax slot that takes an int
 "ab" + u"cd"             // "abcd"        -- the LEFT operand decides the result type
 9223372036854775807 + 1 // Runtime Error -- int overflow raises (int never wraps; byte is the one modular type)
+true + 1; (x > 0) * 10.25d // 2; 10.25d or 0.00d -- a bool is 0 / 1 next to a number; true + true is 2, -true is -1
+1 + byte(255)           // 256           -- byte widens to int next to a number; byte(255) + byte(1) is byte(0)
+bs[i] += 1              // raises at 255 -- an int stored into bytes is range-checked; bs[i] += byte(1) wraps
+true & false; (x > 0) | ok // bool AND / OR (both sides evaluated); true & 1 raises -- & | ^ are bool-with-bool
 undefined + 1; u < 18   // Runtime Error -- an operator that needs the value raises, either side (-u, x += 1 on undefined too)
 undefined == 0          // false          -- undefined answers questions about itself: == != , truthiness, `undefined in` an array
 x != undefined && x < 3 // the ways out: test first, or a default -- d.get("k", 0) + 1, x ?= 0, x.int(0)
@@ -191,7 +206,7 @@ x != undefined && x < 3 // the ways out: test first, or a default -- d.get("k", 
 ## Indexing & slicing
 
 ```go
-a = [1, 2, 3, 4, 5]
+a := [1, 2, 3, 4, 5]
 a[-1]        // 5      -- negative index counts from the end
 a[10]        // runtime error: index_out_of_bounds -- reports the index as written (a[-7]: -7)
 a[1:3]       // [2, 3] -- half-open: start inclusive, stop exclusive
@@ -204,8 +219,8 @@ a[1:?99]     // [2,3,4,5] -- '?' on a bound makes it soft: clamped (a[:?n] = the
 a[3:1]       // runtime error: index_out_of_bounds -- bounds against the step's direction; a[3:?1] is []
 a[2:2]       // []     -- equal bounds: the empty slice
 undefined[0:1] // runtime error: key_not_found; undefined[?0:1] is undefined
-a["1"]       // 2      -- an index/bound reads like an int parameter: int, byte, whole float/decimal, int text
-a[1.5]       // runtime error: invalid_value -- never truncated; a[true], a["x"] raise invalid_index_type
+a[true]      // 2      -- a position is an int, a byte, or a bool (0 / 1), in every syntax slot that takes an int
+a["1"]       // runtime error: invalid_index_type -- text is no position: a[int(s)]; nor is a float (a[1.0]), a rune
 ```
 
 Works on `string`, `runes`, `array`, `bytes` (slicing); `range` supports indexing only; `dict`, `record` and
@@ -282,11 +297,11 @@ array(1..5)   // [1,2,3,4] -- materialize into an array
 
 ```go
 if x > 0 { ... } else if x < 0 { ... } else { ... }
-if x = compute(); x > 0 { use(x) }     // init clause, shares scope with then/else
+if x := compute(); x > 0 { use(x) }    // init clause, shares scope with then/else
 
 for { }                          // infinite
 for x < 10 { }                    // while-style
-for i = 0; i < 10; i++ { }        // C-style
+for i := 0; i < 10; i++ { }       // C-style
 for v in collection { }           // iterator: array/string/runes/bytes -> value; record/dict -> value
 for k, v in collection { }        // iterator with index (seq) or key (dict/record; keys in lexical order)
 
@@ -296,23 +311,23 @@ break; continue                   // innermost loop only
 ## Functions & lambdas
 
 ```go
-double = x => x * 2                        // arrow lambda, expression body
-add = (a, b) => a + b
-clamp = (v, lo, hi) => {                    // block body needs explicit return
+double := x => x * 2                       // arrow lambda, expression body
+add := (a, b) => a + b
+clamp := (v, lo, hi) => {                   // block body needs explicit return
     if v < lo { return lo }
     if v > hi { return hi }
     return v
 }
-f = func(x, y) { return x + y }             // regular function literal
+f := func(x, y) { return x + y }            // regular function literal
 
 f = func(a, b, ...rest) { return rest }     // variadic -> immutable array
 f(1, 2, 3, 4)                                // rest == [3, 4]
-args = [3, 4]
+args := [3, 4]
 f(1, 2, args...)                             // spread into a call
 func(_, _) { }                               // '_' may repeat; any other repeated parameter
                                              // (or for-in name) is a compile error
 
-counter = func() n {           // named result: local var, implicit `return` yields it
+counter := func() n {          // named result: local var, implicit `return` yields it
     n = 0
     n = n + 1
 }
@@ -320,14 +335,14 @@ counter()   // 1
 ```
 
 A function with no `return` returns `undefined`. A function is named by its static path — `f := func…` is `f`,
-`x = {a: {h: func…}}` is `x.a.h`, `obj.h = func…` is `obj.h`; an index, array element, call argument or `?:` ends
+`x := {a: {h: func…}}` is `x.a.h`, `obj.h = func…` is `obj.h`; an index, array element, call argument or `?:` ends
 the path, none is `anonymous@q.kvn:3:9` — and shown by it: `format(f)` is `"<compiled-function:f/2>"`, a wrong
 count raises `(f) expected (x, y), got 1 argument`. Every callable is of type [`function`](reference/types/function.md).
 
 ## Placeholder syntax (`_`)
 
 ```go
-add = func(a, b, c) { return a + b + c }
+add := func(a, b, c) { return a + b + c }
 add(1, _, 3)          // same as: x => add(1, x, 3)
 _(2, 5)                // same as: f => f(2, 5) -- '_' can be the callee too
 _.name                 // same as: x => x.name
@@ -355,15 +370,15 @@ _._(_, _)           // same as: (a, b, c) => a._(b, c) -- method/field NAME is n
 ## Defer / errors / recover
 
 ```go
-open_and_use = func(path) {
-    f = fs.open(path)
+open_and_use := func(path) {
+    f := fs.open(path)
     defer f.close()               // LIFO order, runs on return / fallthrough / error
     use(f)
 }
 
-safe_div = func(a, b) result {
+safe_div := func(a, b) result {
     defer func() {
-        e = recover()               // must be called directly inside the defer literal
+        e := recover()              // must be called directly inside the defer literal
         if e != undefined {
             result = error({op: "safe_div", cause: e.value()})
         }
@@ -371,7 +386,7 @@ safe_div = func(a, b) result {
     result = a / b                 // may raise on b == 0
 }
 
-r = safe_div(10, 0)
+r := safe_div(10, 0)
 if is_error(r) { io.print("failed:", r.value()) }
 
 // e.kind()            -- "division_by_zero", ... / "user" for raise / "requirement" for require
@@ -390,9 +405,9 @@ require(amount > 0d, {field: "amount", reason: "must be positive"})
 
 // defer works at the top level of a script too: runs at script end (LIFO), runs when an error
 // escapes the body, and a recover() there ends the script normally. Fatal errors skip them.
-status = "ok"
+status := "ok"
 defer func() {
-    e = recover()
+    e := recover()
     if e != undefined { status = "failed: " + e.kind() }
 }()
 ```
@@ -405,6 +420,7 @@ Common runtime error kinds (from `e.kind()` / error messages, full list in [lang
 | `wrong_num_arguments` | call arg count doesn't match the function |
 | `not_callable` | tried to call a non-function value |
 | `unresolved reference` | variable not declared |
+| `'x' is not declared` | `=`, `?=`, `+=`, `++` on a name no scope declares (compile error) — declare it: `x := …` |
 | `redeclared` | `:=` used on an already-declared name in the same scope |
 | `index_out_of_bounds` | out-of-range array/string/bytes index; a strict slice bound out of range or against the step |
 | `not_found` | a selection with no answer: `[].first()`, `[1].index(5)`, `first_if` nothing passes — pass the default |
@@ -428,27 +444,27 @@ Runtime Error: invalid_method: type string has no method uper
 export { square: func(x) { return x * x } }
 
 // main.kvn
-m = import("math_utils")
+m := import("math_utils")
 m.square(4)   // 16
 ```
 
 Builtin modules: `io`, `math`, `os`, `fs`, `exec`, `path`, `re`, `clock`, `json`, `base64`, `hex`, `rand`, `fin`, `uuid`.
 
 ```go
-io = import("io");       io.print("sum:", 20 + 22); io.write("no newline"); line := io.read_line("")
-math = import("math");   math.hypot(3, 4)   // sqrt, pow, ln, round(n, mode) are float members: 144.0.sqrt()
-re = import("re");       re.pattern("[0-9]+").match("abc123")
-json = import("json");   json.encode({a: 1})
-clock = import("clock"); clock.now()   // durations are int members: 30.seconds(), d.in_hours(), "1h".nanoseconds()
-rand = import("rand");   g := rand.generator(1); g.draw_int(1, 7); [1, 2, 3].shuffle(g)   // os.rand_generator(): entropy
-fs = import("fs");       fs.read_file("./data.txt")   // fs.open/create answer an fs.file
-exec = import("exec");   exec.exec("echo", "hi").output()
-path = import("path");   path.join("a", "b.txt")
-fin = import("fin");     fin.payment(0.005d, 60, 25000, 0, "arrears", 2, "half_even")   // -483.32
-v7, v8 = import("uuid"); v7(rand.generator(1), clock.now())   // v1/v4/v6/v7 take a generator; os.uuid_v4()/os.uuid_v7(): CSPRNG
+io := import("io");       io.print("sum:", 20 + 22); io.write("no newline"); line := io.read_line("")
+math := import("math");   math.hypot(3, 4)  // sqrt, pow, ln, round(n, mode) are float members: 144.0.sqrt()
+re := import("re");       re.pattern("[0-9]+").match("abc123")
+json := import("json");   json.encode({a: 1})
+clock := import("clock"); clock.now()  // durations are int members: 30.seconds(), d.in_hours(), "1h".nanoseconds()
+rand := import("rand");   g := rand.generator(1); g.draw_int(1, 7); [1, 2, 3].shuffle(g)  // os.rand_generator(): entropy
+fs := import("fs");       fs.read_file("./data.txt")  // fs.open/create answer an fs.file
+exec := import("exec");   exec.exec("echo", "hi").output()
+path := import("path");   path.join("a", "b.txt")
+fin := import("fin");     fin.payment(0.005d, 60, 25000, 0, "arrears", 2, "half_even")  // -483.32
+v7, v8 := import("uuid"); v7(rand.generator(1), clock.now())   // v1/v4/v6/v7 take a generator; os.uuid_v4()/os.uuid_v7(): CSPRNG
 ```
 
-`fin` money/rates are `decimal|int` or decimal text (a float raises), counts an `int` (or `12.0`, `"12"`), every rounding is the trailing `(scale, mode)`, enum names
+`fin` money/rates are `decimal|int` (a float or text raises: `decimal(s)`), counts an `int`, dates a `date` (`date(s)` for text), every rounding is the trailing `(scale, mode)`, enum names
 are exact (`"arrears"`/`"advance"`), and `npv`'s first flow is at t = 0 (undiscounted, unlike a spreadsheet).
 Interest over a period takes an exact year fraction: `fin.accrue_simple(p, rate,
 fin.year_fraction_between(start, end, "ACT/365F"), 2, "half_even")`. Product tables are built once from their text form:
@@ -460,7 +476,7 @@ fin.year_fraction_between(start, end, "ACT/365F"), 2, "half_even")`. Product tab
 "hello" + " " + "world"          // concatenation
 // no printf verbs ("Hi %s" is just text) -- use f-strings or format() instead
 
-name = "world"; n = 42
+name := "world"; n := 42
 f"hello, {name}! n={n:5d}"       // f-string: compiled once, evaluated at each run
 f"{{literal braces}}"            // '{{' / '}}' escape to a literal brace
 f"{\"a\" + 'b'}"                 // "ab" -- inside {…} write the expression as outside, only " as \"
@@ -507,7 +523,7 @@ min(a); max(a)              // ONE argument is a sequence: a.min(), a.max(); emp
 min(a...); min(x, a...)     // a call that spreads always compares values: min([[3, 1]]...) is [3, 1]
 
 // array
-a = [3, 1, 2]
+a := [3, 1, 2]
 a.sort(); a.sort_in_place()        // pure member vs mutating twin (twin returns the receiver); every sort is STABLE
 a.rsort()                          // [3, 2, 1] -- descending, stable (not sort().reverse())
 a.map(x => x * 2)                  // [6, 2, 4] (1:1); a.flat_map(x => [x, x]) concatenates
@@ -548,17 +564,17 @@ a.copy_shallow(); a.freeze(); a.freeze_shallow()
 //   min_by max_by, group_by count_by
 
 // order and grouping by a function: the answer is made of the ORIGINAL elements (array only)
-rs = [{n: "b", v: 2}, {n: "a", v: 1}, {n: "c", v: 2}]
+rs := [{n: "b", v: 2}, {n: "a", v: 1}, {n: "c", v: 2}]
 rs.sort_by(r => r.v); rs.rsort_by(r => r.v, r => r.n)   // stable; later functions break ties
 rs.sort_with((x, y) => x.v > y.v)   // comparator: true when x goes first; a non-bool result raises
 rs.min_by(r => r.v); rs.max_by(r => r.v)   // the element ({n: "a", …}; the first of a tie: {n: "b", …})
 [1, 2, 3, 4].unique_by(x => x % 2)   // [1, 2]; dedup_by(fn) drops neighbors with equal results
 [1, 2, 3, 4].group_by(x => x % 2 == 0 ? "even" : "odd")   // dict({"even": [2, 4], "odd": [1, 3]})
-["a", "bb", "c"].count_by(s => s.len())   // dict({"1": 2, "2": 1}) -- the result as text is the key
+["a", "bb", "c"].count_by(s => string(s.len()))   // dict({"1": 2, "2": 1}) -- a key is text; s.len() alone raises
 
 // dict / record
-r = {a: 1, b: 2}            // record: dot access, fields only, NO member functions (free builtins serve it)
-d = dict({a: 1, b: 2})      // dict: index access d["a"]; a dict is a set of KEYS with attached values
+r := {a: 1, b: 2}           // record: dot access, fields only, NO member functions (free builtins serve it)
+d := dict({a: 1, b: 2})     // dict: index access d["a"]; a dict is a set of KEYS with attached values
 d.keys(); d.values()        // key order on a map is LEXICAL everywhere -- iteration, members, render, encode
 d.keep_if((k, v) => v > 1)  // a test gets the KEY, or (key, value) when it does not accept one argument
 d.remove("a", "b")          // value forms take KEYS (a set); d.remove_in_place(...) mutates
@@ -585,7 +601,8 @@ int("bad")          // Runtime Error -- a failed conversion RAISES, never a sile
 "bad".int(0)         // 0             -- the MEMBER form's trailing default is the explicit opt-out (free form takes none)
 decimal("bad")       // Runtime Error -- parse always raises on invalid input, for every type
 array(0, 3)          // [0, 0, 0]     -- T(x, count): n copies of x, kept whole (array/string/bytes/runes only)
-dict([["a", 1]])     // dict({"a": 1}) -- the entries reading: each element is exactly [key, value]
+dict([["a", 1]])     // dict({"a": 1}) -- the entries reading: each element is exactly [key, value]; a key is text
+dict([[1, "x"]])     // Runtime Error -- a number is no key: [string(k), v]
 array(a)             // a NEW array   -- T(x) on an x of type T constructs: shallow copy, always mutable
 a.array()            // a NEW array   -- ... and so does the member spelling; NO conversion ever aliases
 5.array()            // [5]           -- array() is universal: a value without elements is one element
@@ -676,7 +693,7 @@ Compute wide, round once at the boundary. A rounding mode is a **string** (it is
 Python's names: `ceiling` `floor` `down` (toward zero) `up` (away from zero) `half_down` `half_up` `half_even`.
 
 ```go
-rule = "half_even"
+rule := "half_even"
 (2.345d).round(2, rule)                  // 2.34d  -- EXACTLY n places: (1.5d).round(2, rule) is 1.50d
 (2.345d).round_half_up(2)                // 2.35d  -- the fixed-mode twin: round_<mode>(n)
 (1234.5d).round(-2, rule)                // 1200d  -- negative n: tens, hundreds, ...
@@ -705,10 +722,10 @@ upper(), string(), array()        // no to_ prefix: the receiver already says wh
 
 ```go
 rows.concat(row)                // joins the row's CELLS -- one element is rows.push(row); rows + [row] joins it whole
-r = {a: 1}; d = dict({a: 1})
+r := {a: 1}; d := dict({a: 1})
 r.a                             // 1             -- record: '.' is field access
 d.a                             // Runtime Error -- dict: '.' is reserved for methods, use d["a"]
-a = [1, 2]; b = a               // b aliases a (array is a reference type)
+a := [1, 2]; b := a             // b aliases a (array is a reference type)
 b[0] = 9                        // a[0] is now 9 too -- use copy(a) for an independent array
 for k in dict({a: 1}) { }      // k is the KEY -- a map's element is its key; use for _, v for values
 "ім'я".len()                    // 4 -- symbols, not bytes; but symbols are code points, not grapheme clusters
@@ -719,21 +736,21 @@ r.zz.b.c                        // Runtime Error -- key_not_found at r.zz: a mis
 x := 0; x ?= 5                  // x stays 0 -- ?= tests for undefined, not falsiness (0, "", false are values)
 [3, undefined].sum()            // Runtime Error -- sum adds, and + needs a value; xs.remove(undefined).sum()
 (-2.5d).round_down(0)           // -2d -- "down" is toward ZERO (Python's ROUND_DOWN); toward -inf is round_floor
-"ab".repeat("2"); "ab".repeat(2.0)  // "abab" -- a parameter reads its type's EXACT conversion only (stdlib.md):
-"ab".repeat(true); math.sin(1.5d)   // raise -- bool is no count, decimal is not exactly a float (write x.float())
+"ab".repeat(true); "ab".repeat(byte(2))  // "ab"; "abab" -- a parameter converts PER TYPE only (stdlib.md): bool 0/1, byte
+"ab".repeat("2"); "ab".repeat(2.0); math.sin(1.5d)  // raise -- write int(s), int(f), x.float(); dates take date(s)
 ```
 
 ## Quick syntax index
 
 | Want to...                | Syntax |
 | -------------------------- | ------ |
-| Declare a variable         | `x = 1` (declares if new) / `var x = 1` |
+| Declare a variable         | `x := 1` / `var x = 1` (`x = 1` assigns a declared `x`) |
 | Force a new local (shadow) | `if x := ...; ... { }` |
 | Swap two variables         | `a, b = b, a` |
-| Unpack an array            | `a, b = [1, 2]` / `a, ...rest = xs` / `a, ?b = xs` |
-| Split a fixed-width text   | `y, m, d = s.cut_exact(4, 2, 2)` / with a tail: `head, rest = s.cut(4)` |
-| Unpack module members      | `cbrt, pi = import("math")` / one: `cbrt = import("math").cbrt` |
-| Loop N times                | `for i = 0; i < n; i++ { }` or `for v in 0..n { }` |
+| Unpack an array            | `a, b := [1, 2]` / `a, ...rest := xs` / `a, ?b := xs` |
+| Split a fixed-width text   | `y, m, d := s.cut_exact(4, 2, 2)` / with a tail: `head, rest := s.cut(4)` |
+| Unpack module members      | `cbrt, pi := import("math")` / one: `cbrt := import("math").cbrt` |
+| Loop N times                | `for i := 0; i < n; i++ { }` or `for v in 0..n { }` |
 | Loop over a collection      | `for v in c { }` / `for k, v in c { }` |
 | Ternary                     | `cond ? a : b` |
 | Read a part that may be missing | `d[?"k"]` / `r.?name` (`undefined` on a miss) |
@@ -741,9 +758,9 @@ x := 0; x ?= 5                  // x stays 0 -- ?= tests for undefined, not fals
 | Anonymous function          | `x => x * 2` / `func(x) { return x * 2 }` |
 | Partial application (simple)| `foo(1, _, 2)` (same as `x => foo(1, x, 2)`) |
 | Ensure cleanup runs          | `defer f.close()` |
-| Catch an error               | `defer func() { e = recover(); ... }()` |
+| Catch an error               | `defer func() { e := recover(); ... }()` |
 | Interpolate a string         | `f"n={n:5d}"` |
-| Import a module              | `m = import("name")` |
+| Import a module              | `m := import("name")` |
 | Copy a reference type        | `copy(x)` |
 | Lock a container immutable   | `freeze(x)` (deep) / `freeze_shallow(x)` (header only) |
 | Check a value's type         | `type_name(x)` / `is_int(x)` |

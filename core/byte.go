@@ -29,8 +29,9 @@ func ByteValue(v byte) Value {
 //
 // `byte` is an ordinal scalar with text content. It is two things at once:
 //
-// - **A number-like value** for binary data — and **the only modular type in the language**: `byte` arithmetic
-// wraps modulo 256. Every other numeric type (`int`, `float`, `decimal`, `rune`) raises on overflow.
+// - **A number-like value** for binary data — and **the only modular type in the language**: `byte` with `byte`
+// arithmetic wraps modulo 256. Next to any other number a byte widens to `int` (and on to `float` / `decimal`), so
+// `1 + byte(255)` is `256`. Every other numeric type (`int`, `float`, `decimal`, `rune`) raises on overflow.
 // - **A symbol in ASCII, an octet above it.** As text content, an octet reads as a symbol in `0x00`–`0x7F`;
 // `0x80`–`0xFF` alone is not valid UTF-8, so its text is the **octet itself**, which reads back as that
 // octet's [escape](kavun:type/string#undecodable-octets) and converts back to this same byte. The conversion is
@@ -70,36 +71,52 @@ func ByteValue(v byte) Value {
 //
 // ## Operators
 //
-// ### Arithmetic — wraps mod 256
+// ### Arithmetic — byte with byte wraps mod 256; with a number the richer type wins
 //
-// `+` and `-` with a `byte` or a plain `int` on either side answer a `byte`, reduced mod 256 for *any* magnitude
-// of the `int` operand. With a `rune`, `-` is the code-point distance (an `int`) once the byte is read as text —
-// `.rune()`: ASCII as itself, a high octet as its [escape](kavun:type/string#undecodable-octets) — and `+` raises, as
-// `rune + rune` does. Every other numeric type raises:
+// `+` and `-` between two bytes answer a `byte`, reduced mod 256. With an `int` or a `bool` (read as 0 / 1) on
+// either side the byte widens to `int` and the arithmetic is int arithmetic — checked, never wrapping; with a `float`
+// or a `decimal` it widens through `int` to that type. With a `rune`, `-` is the code-point distance (an `int`) once
+// the byte is read as text — `.rune()`: ASCII as itself, a high octet as its
+// [escape](kavun:type/string#undecodable-octets) — and `+` raises, as `rune + rune` does:
 //
 // ```go
 // byte(10) + byte(3)   // => byte(13)
-// b'\xFF' + 1          // => byte(0) — wraps
-// b'\x00' - 1          // => byte(255)
-// byte(0) - 300        // => byte(212) — any magnitude, still mod 256
-// 1 + b'\xFF'          // => byte(0) — either operand order
+// b'\xFF' + b'\x01'    // => byte(0) — wraps
+// b'\x00' - b'\x01'    // => byte(255)
+// b'\xFF' + 1          // => 256 — an int: the richer type wins
+// 1 + b'\xFF'          // => 256 — either operand order
+// byte(0) - 300        // => -300
+// 1000 * byte(2)       // => 2000
+// true + byte(255)     // => 256
+// b'A' + 1.5           // => 66.5 — through int to float
+// byte(1) + 1.5d       // => 2.5d
 // -b'\x01'             // => byte(255) — unary minus is the additive inverse mod 256
 // +b'\x01'             // => byte(1) — unary plus is the identity
 // b'B' - 'A'           // => 1 — a distance, an int
 // b'\xe9' - 'é'        // => 56320 — U+DCE9 − U+00E9: the octet is its escape, never U+00E9
 // b'A' + 'A'           // Error: invalid_binary_operator: byte + rune
-// b'A' + 1.5           // Error: invalid_binary_operator: byte + float
+// byte(2) * byte(3)    // Error: invalid_binary_operator: byte * byte
 // ```
 //
-// | operator | with `byte` | with `int` | with `rune` | with `float` / `decimal` |
+// For modular arithmetic keep both operands bytes: `b + byte(1)`, not `b + 1`. A `bytes` element store takes an
+// int in range and never wraps, so `bs[i] += 1` raises at 255 and `bs[i] += byte(1)` wraps to 0
+// ([bytes](kavun:type/bytes)).
+//
+// | operator | with `byte` | with `int` / `bool` | with `rune` | with `float` / `decimal` |
 // | --- | --- | --- | --- | --- |
-// | `+` | `byte`, wraps | `byte`, wraps | raises | raises |
-// | `-` | `byte`, wraps | `byte`, wraps | `int` — the distance, the byte read as text | raises |
-// | `*` `/` `%` | raises | raises | raises | raises |
+// | `+` | `byte`, wraps | `int` | raises | `float` / `decimal` |
+// | `-` | `byte`, wraps | `int` | `int` — the distance, the byte read as text | `float` / `decimal` |
+// | `*` `/` `%` | raises | `int` | raises | `float` / `decimal` |
+// | `<<` `>>` | `byte` | `byte` — the int is the count | raises | raises |
+// | `&` `\|` `^` `&^` | `byte` | `int` with an `int`; raises with a `bool` | raises | raises |
+// | `<` `<=` `>` `>=` `==` `!=` | by value | by value | by code point, the byte read as text | by value |
 //
 // ### Bitwise
 //
-// `& | ^ &^` are same-type only; the shift count additionally accepts a plain `int`:
+// `& | ^ &^` between two bytes answer a `byte`; with an `int` the byte widens and the result is an `int`; with a
+// `bool` they raise (`& | ^` take two bools or two numbers). A shift keeps the type of the shifted operand: a byte
+// shifted by an `int` (or a `bool`, the count 0 / 1) stays a byte — modular, a count of 8 or more answers 0, a
+// negative count raises `invalid_value` — and an int shifted by a byte stays an int:
 //
 // ```go
 // b'\x0F' & b'\x03'    // => byte(3)
@@ -107,7 +124,10 @@ func ByteValue(v byte) Value {
 // b'\x0F' ^ b'\xFF'    // => byte(240)
 // ^b'\x00'             // => byte(255) — unary complement
 // b'\x01' << 3         // => byte(8) — int shift count is fine
-// b'\x01' & 5          // Error: invalid_binary_operator: byte & int
+// b'\x81' << 1         // => byte(2) — modular
+// b'\x01' & 5          // => 1 — an int: the byte widens
+// b'\x01' & true       // Error: invalid_binary_operator: byte & bool
+// 1 << b'\x03'         // => 8 — the shifted int keeps its type
 // ```
 //
 // ### Comparison
@@ -372,42 +392,15 @@ func byteTypeEqual(v Value, other Value, final bool) bool {
 }
 
 // PURE by contract.
+//
+// byte with byte is modular (+ - and the bitwise operators). Next to an int or a bool (read as 0 / 1) the byte
+// widens to int: the arithmetic answers an int and the order compares the values — except a shift, whose int count
+// keeps the byte's type. Next to a float or a decimal the byte widens through int. The bitwise operators stay
+// same-type.
 func byteTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Value, error) {
 	if reflected {
-		switch other.Type {
-		case value.Int:
-			switch op {
-			case tokens.Add:
-				return ByteValue(byte(other.Data) + byte(v.Data)), nil
-			case tokens.Sub:
-				return ByteValue(byte(other.Data) - byte(v.Data)), nil
-			case tokens.Less:
-				return BoolValue(int64(other.Data) < int64(byte(v.Data))), nil
-			case tokens.Greater:
-				return BoolValue(int64(other.Data) > int64(byte(v.Data))), nil
-			case tokens.LessEq:
-				return BoolValue(int64(other.Data) <= int64(byte(v.Data))), nil
-			case tokens.GreaterEq:
-				return BoolValue(int64(other.Data) >= int64(byte(v.Data))), nil
-			}
-
-		case value.Bool:
-			switch op {
-			case tokens.Less:
-				l, _ := boolTypeAsInt(other)
-				return BoolValue(l < int64(byte(v.Data))), nil
-			case tokens.Greater:
-				l, _ := boolTypeAsInt(other)
-				return BoolValue(l > int64(byte(v.Data))), nil
-			case tokens.LessEq:
-				l, _ := boolTypeAsInt(other)
-				return BoolValue(l <= int64(byte(v.Data))), nil
-			case tokens.GreaterEq:
-				l, _ := boolTypeAsInt(other)
-				return BoolValue(l >= int64(byte(v.Data))), nil
-			}
-		}
-
+		// int, bool, float, decimal and rune answer their pairings with byte non-reflected, so nothing numeric
+		// delegates into byte
 		return Undefined, errs.NewInvalidBinaryOperatorError(op.String(), other.TypeName(), v.TypeName())
 	}
 
@@ -440,47 +433,51 @@ func byteTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Val
 			return BoolValue(byte(v.Data) >= byte(other.Data)), nil
 		}
 
-	case value.Int:
+	case value.Int, value.Bool:
 		switch op {
-		case tokens.Add:
-			return ByteValue(byte(v.Data) + byte(other.Data)), nil
-		case tokens.Sub:
-			return ByteValue(byte(v.Data) - byte(other.Data)), nil
+		case tokens.Add, tokens.Sub, tokens.Mul, tokens.Quo, tokens.Rem,
+			tokens.Less, tokens.Greater, tokens.LessEq, tokens.GreaterEq:
+			res, _, err := intIntBinaryOp(int64(byte(v.Data)), int64(other.Data), op)
+			return res, err
+		case tokens.Shl, tokens.Shr:
+			// the shifted operand decides the type: a byte shifted by an int (or a bool, 0 / 1) stays a byte, modular
+			return byteShift(byte(v.Data), int64(other.Data), op)
 		case tokens.And, tokens.Or, tokens.Xor, tokens.AndNot:
-			return Undefined, errs.NewInvalidBinaryOperatorError(op.String(), v.TypeName(), other.TypeName())
-		case tokens.Shl:
-			return ByteValue(byte(v.Data) << byte(other.Data)), nil
-		case tokens.Shr:
-			return ByteValue(byte(v.Data) >> byte(other.Data)), nil
-		case tokens.Less:
-			return BoolValue(int64(byte(v.Data)) < int64(other.Data)), nil
-		case tokens.Greater:
-			return BoolValue(int64(byte(v.Data)) > int64(other.Data)), nil
-		case tokens.LessEq:
-			return BoolValue(int64(byte(v.Data)) <= int64(other.Data)), nil
-		case tokens.GreaterEq:
-			return BoolValue(int64(byte(v.Data)) >= int64(other.Data)), nil
+			if other.Type == value.Bool {
+				return Undefined, errs.NewInvalidBinaryOperatorError(op.String(), v.TypeName(), other.TypeName())
+			}
+			res, _, err := intIntBinaryOp(int64(byte(v.Data)), int64(other.Data), op)
+			return res, err
 		}
 
-	case value.Bool:
+	case value.Float, value.Decimal:
 		switch op {
-		case tokens.Less:
-			l, _ := boolTypeAsInt(other)
-			return BoolValue(int64(byte(v.Data)) < l), nil
-		case tokens.Greater:
-			l, _ := boolTypeAsInt(other)
-			return BoolValue(int64(byte(v.Data)) > l), nil
-		case tokens.LessEq:
-			l, _ := boolTypeAsInt(other)
-			return BoolValue(int64(byte(v.Data)) <= l), nil
-		case tokens.GreaterEq:
-			l, _ := boolTypeAsInt(other)
-			return BoolValue(int64(byte(v.Data)) >= l), nil
+		case tokens.Add, tokens.Sub, tokens.Mul, tokens.Quo, tokens.Rem,
+			tokens.Less, tokens.Greater, tokens.LessEq, tokens.GreaterEq:
+			return ValueTypes[value.Int].BinaryOp(IntValue(int64(byte(v.Data))), other, op, false)
 		}
+		return Undefined, errs.NewInvalidBinaryOperatorError(op.String(), v.TypeName(), other.TypeName())
 	}
 
 	// delegate
 	return ValueTypes[other.Type].BinaryOp(other, v, op, true)
+}
+
+// byteShift is b << n / b >> n for an int count n: a byte, modular — the bits shifted past the octet are dropped,
+// so a count of 8 or more answers 0; a negative count raises invalid_value, as int's shifts do.
+//
+// PURE by contract.
+func byteShift(b byte, n int64, op token.Token) (Value, error) {
+	if n < 0 {
+		return Undefined, errs.NewInvalidValueError(fmt.Sprintf("(%s) negative shift count %d", op.String(), n))
+	}
+	if n >= 8 {
+		return ByteValue(0), nil
+	}
+	if op == tokens.Shl {
+		return ByteValue(b << uint(n)), nil
+	}
+	return ByteValue(b >> uint(n)), nil
 }
 
 // PURE by contract

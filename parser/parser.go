@@ -270,25 +270,33 @@ func (p *Parser) parseBinaryExpr(prec1 int) ast.Expression {
 // than parsing x itself via parseUnaryExpr. Factored out of parseBinaryExpr so parseExpr can build a range literal
 // out-of-band (see parseRangeExpr) and then resume the climb with the range as the new left operand, letting looser
 // trailing operators (comparison, logical) attach to it normally.
+//
+// The comparisons the climb joins are collected (comparisonChain) and checked when the run of them ends: a comparison
+// whose operand is an unparenthesized comparison, or an unparenthesized '!', is a parse error (checkComparisons).
 func (p *Parser) continueBinaryExpr(x ast.Expression, prec1 int) ast.Expression {
+	var chain comparisonChain
 	for {
 		op, prec := p.token, p.token.Precedence()
 		if p.forInLHS && p.forInNest == 0 && op == tokens.In {
+			p.checkComparisons(&chain)
 			return x
 		}
 		if op == tokens.NotKw && p.peekToken() == tokens.In {
 			if p.forInLHS && p.forInNest == 0 {
+				p.checkComparisons(&chain)
 				return x
 			}
 
 			const notInPrec = 3 // same precedence level as `in`
 			if notInPrec < prec1 {
+				p.checkComparisons(&chain)
 				return x
 			}
 
 			notPos := p.expect(tokens.NotKw)
 			inPos := p.expect(tokens.In)
 			y := p.parseBinaryExpr(notInPrec + 1)
+			lhs := x
 			x = &expression.Unary{
 				Token:    tokens.Not,
 				TokenPos: notPos,
@@ -299,21 +307,30 @@ func (p *Parser) continueBinaryExpr(x ast.Expression, prec1 int) ast.Expression 
 					TokenPos: inPos,
 				},
 			}
+			chain.join(lhs, y, notInOp, notPos, x) // the marker: `not in` desugars to !(in)
 			continue
 		}
 		if prec < prec1 {
+			p.checkComparisons(&chain)
 			return x
+		}
+		if !isComparison(op) {
+			p.checkComparisons(&chain)
 		}
 
 		pos := p.expect(op)
 
 		y := p.parseBinaryExpr(prec + 1)
 
+		lhs := x
 		x = &expression.Binary{
 			LHS:      x,
 			RHS:      y,
 			Token:    op,
 			TokenPos: pos,
+		}
+		if isComparison(op) {
+			chain.join(lhs, y, op, pos, x)
 		}
 	}
 }

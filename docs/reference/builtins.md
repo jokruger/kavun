@@ -66,8 +66,9 @@ array([1, 2])          // => [1, 2] — passthrough
 array(range(1, 4))     // => [1, 2, 3] — conversion
 ```
 
-The count must be a lossless whole number (`2.0` is fine, `1.5` raises) and non-negative (a negative count
-raises a recoverable `invalid_value` error); a count of `0` answers the empty sequence.
+The count is an int parameter — an `int`, a `byte` or a `bool`; a `float` or text raises whatever its value — and
+non-negative (a negative count raises a recoverable `invalid_value` error); a count of `0` answers the empty
+sequence.
 
 ## `dict`/`record` are outliers
 
@@ -578,15 +579,18 @@ range(1..4)                 // => range(1, 4) — a range answers itself: it is 
 range(0, 10)                                 // range(start, stop[, step]) — sugar: 0..10, 0..10:step
 ```
 
-`start`, `stop` and `step`, and the fields of a components record, are int parameters: an `int`, a `byte`, a
-whole `float` or `decimal`, int text.
+`start`, `stop` and `step`, and the fields of a components record, are int parameters: an `int`, a `byte` or a
+`bool` (0 / 1); a `float`, a `decimal` and text raise whatever their value (`int(f)`, `int(s)` convert). The range
+literal `a..b` reads its bounds the same way.
 
 ```go
-range(1.0, 3)                // => range(1, 3)
-range("1", 3)                // => range(1, 3)
-range(1.5, 3)                // Error: invalid_value
-range({start: 1.5, stop: 4}) // Error: invalid_value
-range(0, true)               // Error: invalid_argument_type
+range(byte(1), 3)            // => range(1, 3)
+range(0, true)               // => range(0, 1)
+range(int("1"), 3)           // => range(1, 3)
+range(1.0, 3)                // Error: invalid_argument_type
+range("1", 3)                // Error: invalid_argument_type
+range({start: 1.5, stop: 4}) // Error: invalid_argument_type
+0.."2"                       // Error: invalid_argument_type
 ```
 
 <a id="record"></a>

@@ -3,9 +3,9 @@
 // Init-scoped `if` and block-local `:=`. 
 // See docs/examples.md for the explanatory write-up.
 
-io = import("io")
+io := import("io")
 
-classify = func(s) {
+classify := func(s) {
   // `n` is local to this if/else chain.
   // s.int() raises on a bad parse; the explicit `undefined` default makes it a probe.
   if n := s.int(undefined); is_undefined(n) {

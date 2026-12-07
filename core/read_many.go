@@ -444,12 +444,12 @@ func keptRunes(vals []Value, kept []bool) []rune {
 }
 
 // keptMap answers the kept keys of a subset access of a keyed value as a new map, each key as its read took it
-// (AsString); a repeated key is held once.
+// (keyText); a repeated key is held once.
 func keptMap(keys []Value, vals []Value, kept []bool) map[string]Value {
 	out := make(map[string]Value, keptCount(kept))
 	for i, e := range vals {
 		if kept[i] {
-			k, _ := keys[i].AsString()
+			k, _ := keyText(keys[i])
 			out[k] = e
 		}
 	}
@@ -466,12 +466,13 @@ func memberGet(v Value, args []Value) (Value, error) {
 	key := args[0]
 	if IsKeyList(key) {
 		if len(args) == 1 {
-			return readManyArray("get", v, args[:1], KeyMask{}, nil)
+			r, err := readManyArray("get", v, args[:1], KeyMask{}, nil)
+			return r, memberKeyHint("get", v, args, err)
 		}
 		g := &gathered{}
 		vals, err := readMany("get", v, args[:1], KeyMask{Bits: 1}, nil, g)
 		if err != nil {
-			return Undefined, err
+			return Undefined, memberKeyHint("get", v, args, err)
 		}
 		for i, kept := range g.kept {
 			if !kept {
@@ -482,7 +483,7 @@ func memberGet(v Value, args []Value) (Value, error) {
 	}
 	r, found, err := v.AccessIndex(key)
 	if err != nil {
-		return Undefined, err
+		return Undefined, memberKeyHint("get", v, args, err)
 	}
 	if !found {
 		if len(args) == 1 {
@@ -502,12 +503,13 @@ func memberPick(name string, v Value, args []Value, fill []Value) (Value, error)
 		return Undefined, ErrArgCount
 	}
 	if len(args) == 1 {
-		return readSubset(name, v, args[:1], KeyMask{}, nil)
+		r, err := readSubset(name, v, args[:1], KeyMask{}, nil)
+		return r, memberKeyHint(name, v, args, err)
 	}
 	g := &gathered{}
 	vals, err := readMany(name, v, args[:1], KeyMask{Bits: 1}, nil, g)
 	if err != nil {
-		return Undefined, err
+		return Undefined, memberKeyHint(name, v, args, err)
 	}
 	missed := len(g.kept) - keptCount(g.kept)
 	if missed == 0 {
@@ -529,6 +531,77 @@ func memberPick(name string, v Value, args []Value, fill []Value) (Value, error)
 		}
 	}
 	return ValueTypes[v.Type].Gather(v, keys, parts, kept)
+}
+
+// memberKeyHint answers err, raised while the member name (get, pick) read the keys args[0] of v, with the member's
+// own spelling of a key's conversion in place of the index form's (`d[string(k)]` is not what was written): for one
+// key the member form, the default kept where one was given (`convert the key: d.get(string(k), default)`,
+// `convert the position: x.pick(int(s))`); for a key list the conversion alone (`convert the key: string(k)`), read
+// for its first key the receiver refuses. Only a refused key type with advice (invalid_index_type with a hint) is
+// rewritten; any other error is answered as it is.
+//
+// PURE by contract.
+func memberKeyHint(name string, v Value, args []Value, err error) error {
+	e, ok := err.(*errs.Error)
+	if !ok || e == nil || e.Kind != errs.KindInvalidIndexType || e.Hint == nil {
+		return err
+	}
+	positional := ValueTypes[v.Type].Positional
+	k := args[0]
+	list := IsKeyList(k)
+	switch k.Type {
+	case value.Array:
+		for _, x := range (*Array)(k.Ptr).Elements {
+			if _, ok := memberKeyConv(positional, x); ok {
+				k = x
+				break
+			}
+		}
+	case value.IntRange:
+		k = IntValue(0) // a range's keys are ints
+	}
+	conv, ok := memberKeyConv(positional, k)
+	if !ok {
+		return replaceHint(err, nil)
+	}
+	what, recv := "key", "d"
+	if positional {
+		what, recv = "position", "x"
+	}
+	h := "convert the " + what + ": " + conv
+	if !list {
+		dflt := ""
+		if len(args) == 2 {
+			dflt = ", default"
+		}
+		h = "convert the " + what + ": " + recv + "." + name + "(" + conv + dflt + ")"
+	}
+	return replaceHint(err, func() string { return h })
+}
+
+// memberKeyConv answers the conversion that makes k a key of a receiver — a position (int(s), int(f), int(n), where
+// k holds an int exactly: readsAsInt) when positional, else a key (string(k) for a number or a bool) — and false
+// where k needs none or no conversion is a reading of it.
+//
+// PURE by contract.
+func memberKeyConv(positional bool, k Value) (string, bool) {
+	if positional {
+		if !readsAsInt(k) {
+			return "", false
+		}
+		switch k.Type {
+		case value.String, value.Runes:
+			return "int(s)", true
+		case value.Float:
+			return "int(f)", true
+		}
+		return "int(n)", true
+	}
+	switch k.Type {
+	case value.Int, value.Float, value.Decimal, value.Bool:
+		return "string(k)", true
+	}
+	return "", false
 }
 
 // pickTextFill reads the default of a text receiver's pick (string, runes): exactly one symbol — a rune, or text of

@@ -102,13 +102,13 @@ func NewRuntimeErrorValue(kind string, category errs.Category, fatal bool, messa
 // payload and kind and changes only the flag, which is exactly what `raise(err, fatal)` already did:
 //
 // ```go
-// e = error("boom")
+// e := error("boom")
 // error(e) == e               // => true — the same error, not a nested one
 // error(e).value()            // => "boom" — a string, not an error
 // error(e, true)              // fatal; kind() and value() are still "user"/"boom"
 //
 // // a runtime error keeps its own diagnosis through the constructor
-// c = func() r { defer func() { r = recover() }(); (1).nope() }()   // a caught invalid_method error
+// c := func() r { defer func() { r = recover() }(); (1).nope() }()  // a caught invalid_method error
 // error(c).kind()             // => "invalid_method" — not relabelled to "user"
 // error(c).is_runtime()       // => true — the category travels with the error too
 // ```
@@ -117,7 +117,7 @@ func NewRuntimeErrorValue(kind string, category errs.Category, fatal bool, messa
 // re-wrap could never express:
 //
 // ```go
-// e = error("config file not found")
+// e := error("config file not found")
 // error({msg: "loading config failed", cause: e})   // the chain, labelled
 // ```
 //

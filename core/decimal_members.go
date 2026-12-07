@@ -433,7 +433,7 @@ func decimalSqrt(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // [the `*_round` members](#arithmetic-straight-to-a-scale--the-_round-members)):
 //
 // ```go
-// rate = 0.00416667d                                  // 5% APR, monthly
+// rate := 0.00416667d                                 // 5% APR, monthly
 // (1d + rate).pow(360)                                // => 4.4677496530564605163d
 // (250000.00d) * rate * (1d + rate).pow(360)          // => 4653.9096117251905848629d
 // (1d + rate).pow_round(360, 10, "half_even")         // => 4.4677496531d — guard digits, one rounding
@@ -461,7 +461,7 @@ func decimalPow(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // `round(Decimal, n)` answers. A negative `n` rounds to tens, hundreds, … and answers a whole number:
 //
 // ```go
-// rule = "half_even"                     // typically read from configuration
+// rule := "half_even"                    // typically read from configuration
 // (2.345d).round(2, rule)                // => 2.34d
 // (1.5d).round(2, rule).format("s")      // => "1.50" — exactly two places, padded
 // (1234.5d).round(-2, rule)              // => 1200d
@@ -906,13 +906,14 @@ func decimalCopySign(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Clamp the value into `[lo, hi]`.
 //
-// `lo` and `hi` are decimal parameters: a `decimal`, an `int`, a `byte` or decimal text; a `float` raises (write
-// `x.decimal()`).
+// `lo` and `hi` are decimal parameters: a `decimal`, an `int`, a `byte` or a `bool`; a `float` and text raise
+// whatever their value (write `decimal(s)`).
 //
 // ```go
 // (3d).clamp(0, 2.00d)             // => 2.00d — numeric comparison; the answer keeps its own scale
 // (1.5d).clamp(0, 2.00d)           // => 1.5d
-// (10d).clamp(1, "5")              // => 5d — decimal text reads as "5".decimal() reads it
+// (10d).clamp(1, decimal("5"))     // => 5d
+// (10d).clamp(1, "5")              // Error: invalid_argument_type — text is converted explicitly
 // (0d).clamp(b'\x01', 5)           // => 1d
 // (1d).clamp(0, 5.0)               // Error: invalid_argument_type
 // (1d).clamp(2, 0)                 // Error: invalid_value: (clamp) lower bound 2 is above upper bound 0

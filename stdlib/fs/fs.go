@@ -6,7 +6,6 @@ import (
 
 	"github.com/jokruger/kavun/core"
 	"github.com/jokruger/kavun/core/value"
-	"github.com/jokruger/kavun/errs"
 	"github.com/jokruger/kavun/stdlib/internal/modkit"
 )
 
@@ -170,9 +169,9 @@ var constModePerm = core.IntValue(int64(os.ModePerm))
 //
 //kavun:fn open slot=0 impure (path) -> fs.file
 func fsOpen(vm core.VM, args []core.Value) (core.Value, error) {
-	s1, ok := args[0].AsString()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("fs.open", "first", "string(compatible)", args[0].TypeName())
+	s1, err := core.TextArg("fs.open", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	res, err := os.Open(s1)
 	if err != nil {
@@ -187,9 +186,9 @@ func fsOpen(vm core.VM, args []core.Value) (core.Value, error) {
 //
 //kavun:fn open_file slot=1 impure (path, flag, perm) -> fs.file
 func fsOpenFile(vm core.VM, args []core.Value) (core.Value, error) {
-	s1, ok := args[0].AsString()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("fs.open_file", "first", "string(compatible)", args[0].TypeName())
+	s1, err := core.TextArg("fs.open_file", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	i2, err := core.IntArg("fs.open_file", "second", args[1])
 	if err != nil {
@@ -212,9 +211,9 @@ func fsOpenFile(vm core.VM, args []core.Value) (core.Value, error) {
 //
 //kavun:fn create slot=2 impure (path) -> fs.file
 func fsCreate(vm core.VM, args []core.Value) (core.Value, error) {
-	s1, ok := args[0].AsString()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("fs.create", "first", "string(compatible)", args[0].TypeName())
+	s1, err := core.TextArg("fs.create", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	res, err := os.Create(s1)
 	if err != nil {
@@ -229,9 +228,9 @@ func fsCreate(vm core.VM, args []core.Value) (core.Value, error) {
 //
 //kavun:fn read_file slot=3 impure (path) -> bytes
 func fsReadFile(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	fname, ok := args[0].AsString()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("fs.read_file", "first", "string(compatible)", args[0].TypeName())
+	fname, err := core.TextArg("fs.read_file", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	bytes, err := os.ReadFile(fname)
 	if err != nil {
@@ -247,9 +246,9 @@ func fsReadFile(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //kavun:fn stat slot=4 impure (path) -> record
 func fsStat(vm core.VM, args []core.Value) (ret core.Value, err error) {
 
-	fname, ok := args[0].AsString()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("fs.stat", "first", "string(compatible)", args[0].TypeName())
+	fname, err := core.TextArg("fs.stat", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 
 	stat, err := os.Stat(fname)
@@ -266,9 +265,9 @@ func fsStat(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 //kavun:fn mkdir slot=5 impure (path, perm) -> undefined
 func fsMkdir(vm core.VM, args []core.Value) (core.Value, error) {
-	s1, ok := args[0].AsString()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("fs.mkdir", "first", "string(compatible)", args[0].TypeName())
+	s1, err := core.TextArg("fs.mkdir", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	i2, err := core.IntArg("fs.mkdir", "second", args[1])
 	if err != nil {
@@ -283,9 +282,9 @@ func fsMkdir(vm core.VM, args []core.Value) (core.Value, error) {
 //
 //kavun:fn mkdir_all slot=6 impure (path, perm) -> undefined
 func fsMkdirAll(vm core.VM, args []core.Value) (core.Value, error) {
-	s1, ok := args[0].AsString()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("fs.mkdir_all", "first", "string(compatible)", args[0].TypeName())
+	s1, err := core.TextArg("fs.mkdir_all", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	i2, err := core.IntArg("fs.mkdir_all", "second", args[1])
 	if err != nil {
@@ -300,9 +299,9 @@ func fsMkdirAll(vm core.VM, args []core.Value) (core.Value, error) {
 //
 //kavun:fn remove slot=7 impure (path) -> undefined
 func fsRemove(vm core.VM, args []core.Value) (core.Value, error) {
-	s1, ok := args[0].AsString()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("fs.remove", "first", "string(compatible)", args[0].TypeName())
+	s1, err := core.TextArg("fs.remove", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	return modkit.Done("fs.remove", os.Remove(s1))
 }
@@ -313,9 +312,9 @@ func fsRemove(vm core.VM, args []core.Value) (core.Value, error) {
 //
 //kavun:fn remove_all slot=8 impure (path) -> undefined
 func fsRemoveAll(vm core.VM, args []core.Value) (core.Value, error) {
-	s1, ok := args[0].AsString()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("fs.remove_all", "first", "string(compatible)", args[0].TypeName())
+	s1, err := core.TextArg("fs.remove_all", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	return modkit.Done("fs.remove_all", os.RemoveAll(s1))
 }
@@ -326,13 +325,13 @@ func fsRemoveAll(vm core.VM, args []core.Value) (core.Value, error) {
 //
 //kavun:fn rename slot=9 impure (old_path, new_path) -> undefined
 func fsRename(vm core.VM, args []core.Value) (core.Value, error) {
-	s1, ok := args[0].AsString()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("fs.rename", "first", "string(compatible)", args[0].TypeName())
+	s1, err := core.TextArg("fs.rename", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
-	s2, ok := args[1].AsString()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("fs.rename", "second", "string(compatible)", args[1].TypeName())
+	s2, err := core.TextArg("fs.rename", "second", args[1])
+	if err != nil {
+		return core.Undefined, err
 	}
 	return modkit.Done("fs.rename", os.Rename(s1, s2))
 }
@@ -343,9 +342,9 @@ func fsRename(vm core.VM, args []core.Value) (core.Value, error) {
 //
 //kavun:fn truncate slot=10 impure (path, size) -> undefined
 func fsTruncate(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	s1, ok := args[0].AsString()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("fs.truncate", "first", "string(compatible)", args[0].TypeName())
+	s1, err := core.TextArg("fs.truncate", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	i2, err := core.IntArg("fs.truncate", "second", args[1])
 	if err != nil {
@@ -360,9 +359,9 @@ func fsTruncate(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 //kavun:fn chmod slot=11 impure (path, mode) -> undefined
 func fsChmod(vm core.VM, args []core.Value) (core.Value, error) {
-	s1, ok := args[0].AsString()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("fs.chmod", "first", "string(compatible)", args[0].TypeName())
+	s1, err := core.TextArg("fs.chmod", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	i2, err := core.IntArg("fs.chmod", "second", args[1])
 	if err != nil {
@@ -377,9 +376,9 @@ func fsChmod(vm core.VM, args []core.Value) (core.Value, error) {
 //
 //kavun:fn chown slot=12 impure (path, uid, gid) -> undefined
 func fsChown(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	s1, ok := args[0].AsString()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("fs.chown", "first", "string(compatible)", args[0].TypeName())
+	s1, err := core.TextArg("fs.chown", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	i2, err := core.IntArg("fs.chown", "second", args[1])
 	if err != nil {
@@ -398,9 +397,9 @@ func fsChown(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 //kavun:fn lchown slot=13 impure (path, uid, gid) -> undefined
 func fsLchown(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	s1, ok := args[0].AsString()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("fs.lchown", "first", "string(compatible)", args[0].TypeName())
+	s1, err := core.TextArg("fs.lchown", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	i2, err := core.IntArg("fs.lchown", "second", args[1])
 	if err != nil {
@@ -419,13 +418,13 @@ func fsLchown(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 //kavun:fn link slot=14 impure (old_path, new_path) -> undefined
 func fsLink(vm core.VM, args []core.Value) (core.Value, error) {
-	s1, ok := args[0].AsString()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("fs.link", "first", "string(compatible)", args[0].TypeName())
+	s1, err := core.TextArg("fs.link", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
-	s2, ok := args[1].AsString()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("fs.link", "second", "string(compatible)", args[1].TypeName())
+	s2, err := core.TextArg("fs.link", "second", args[1])
+	if err != nil {
+		return core.Undefined, err
 	}
 	return modkit.Done("fs.link", os.Link(s1, s2))
 }
@@ -436,13 +435,13 @@ func fsLink(vm core.VM, args []core.Value) (core.Value, error) {
 //
 //kavun:fn symlink slot=15 impure (old_path, new_path) -> undefined
 func fsSymlink(vm core.VM, args []core.Value) (core.Value, error) {
-	s1, ok := args[0].AsString()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("fs.symlink", "first", "string(compatible)", args[0].TypeName())
+	s1, err := core.TextArg("fs.symlink", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
-	s2, ok := args[1].AsString()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("fs.symlink", "second", "string(compatible)", args[1].TypeName())
+	s2, err := core.TextArg("fs.symlink", "second", args[1])
+	if err != nil {
+		return core.Undefined, err
 	}
 	return modkit.Done("fs.symlink", os.Symlink(s1, s2))
 }
@@ -453,9 +452,9 @@ func fsSymlink(vm core.VM, args []core.Value) (core.Value, error) {
 //
 //kavun:fn read_link slot=16 impure (path) -> string
 func fsReadlink(vm core.VM, args []core.Value) (core.Value, error) {
-	s1, ok := args[0].AsString()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("fs.read_link", "first", "string(compatible)", args[0].TypeName())
+	s1, err := core.TextArg("fs.read_link", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	res, err := os.Readlink(s1)
 	if err != nil {

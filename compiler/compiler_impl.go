@@ -1414,7 +1414,7 @@ func (c *Compiler) compileAssignStmt(node ast.Node, opPos core.Pos, lhs, rhs []a
 	}
 
 	_, isFunc := rhs[0].(*expression.Function)
-	symbol, exists, err := c.resolveAssignSymbol(node, ident, op, hasSelector, isFunc)
+	symbol, err := c.resolveAssignSymbol(node, ident, op, hasSelector, isFunc, rhs[0])
 	if err != nil {
 		return err
 	}
@@ -1437,7 +1437,7 @@ func (c *Compiler) compileAssignStmt(node ast.Node, opPos core.Pos, lhs, rhs []a
 		}
 	}
 
-	symbol = c.defineAssignSymbolIfNeeded(ident, op, hasSelector, isFunc, exists, symbol)
+	symbol = c.defineAssignSymbolIfNeeded(ident, op, isFunc, symbol)
 
 	switch op {
 	case tokens.AddAssign:
@@ -1636,7 +1636,7 @@ func (c *Compiler) compileMultiWriteStmt(node ast.Node, target, rhs ast.Expressi
 	if ident == "" {
 		return c.errorf(target, "cannot assign to %s: the target must be a variable, or an index or a selector rooted at one", target.String())
 	}
-	if _, _, err := c.resolveAssignSymbol(node, ident, op, true, false); err != nil {
+	if _, err := c.resolveAssignSymbol(node, ident, op, true, false, nil); err != nil {
 		return err
 	}
 
@@ -1811,8 +1811,8 @@ func (c *Compiler) compileSoftMethodCall(node *expression.MethodCall) error {
 
 // compileCondAssignStmt compiles the conditional assignment `x ?= y`: a soft read of the target, and only when it
 // answers undefined, y is evaluated and written as `x = y` writes it. The target's receiver and key are evaluated
-// once (the read keeps them on the stack for the write); a name not declared yet is declared and assigned, exactly
-// as `=` declares one.
+// once (the read keeps them on the stack for the write). It is an assignment: a name not declared is a compile
+// error, as for `=`.
 func (c *Compiler) compileCondAssignStmt(node ast.Node, opPos core.Pos, target, rhs ast.Expression) error {
 	ident, hasSelector := assignTargetRoot(target)
 	if ident == "" {
@@ -1827,7 +1827,7 @@ func (c *Compiler) compileCondAssignStmt(node ast.Node, opPos core.Pos, target, 
 		}
 	}
 	_, isFunc := rhs.(*expression.Function)
-	symbol, exists, err := c.resolveAssignSymbol(node, ident, tokens.Assign, hasSelector, isFunc)
+	symbol, err := c.resolveAssignSymbol(node, ident, tokens.Assign, hasSelector, isFunc, rhs)
 	if err != nil {
 		return err
 	}
@@ -1835,15 +1835,6 @@ func (c *Compiler) compileCondAssignStmt(node ast.Node, opPos core.Pos, target, 
 	var jump int
 	switch t := target.(type) {
 	case *expression.Identifier:
-		if !exists {
-			// a new name: a soft read of it answers undefined, so it is declared and assigned as `=` does
-			c.pendingName = targetNamePath(target)
-			if err := c.CompileNode(rhs); err != nil {
-				return err
-			}
-			symbol = c.defineAssignSymbolIfNeeded(ident, tokens.Assign, false, isFunc, exists, symbol)
-			return c.emitStoreForSymbol(node, symbol, tokens.Assign)
-		}
 		if err := c.CompileNode(t); err != nil {
 			return err
 		}
@@ -1903,19 +1894,22 @@ func (c *Compiler) compileCondAssignStmt(node ast.Node, opPos core.Pos, target, 
 }
 
 // resolveAssignSymbol resolves the symbol targeted by an assignment to ident, applying the same rules a
-// single-target assignment always has: builtin shadowing, the ':=' redeclared-in-block check, and the '='
-// smart-assignment-mode existence check. For a `:=` to a function literal (isFunc), the symbol is defined
-// immediately so the literal can reference itself recursively; otherwise the actual Define is deferred to
-// defineAssignSymbolIfNeeded, which runs after the right-hand side is compiled, so a `:=` never lets its own new
-// name leak into its own initializer.
-func (c *Compiler) resolveAssignSymbol(node ast.Node, ident string, op token.Token, hasSelector bool, isFunc bool) (*Symbol, bool, error) {
+// single-target assignment always has: builtin shadowing, the ':=' redeclared-in-block check, and the declaration
+// check — a variable is declared only by ':=' or 'var', so every other operator ('=', '?=', a compound operator,
+// '++' / '--') needs ident declared already (a host binding is). rhs is the value assigned, for the hint (nil when
+// there is none to show). For a `:=` to a function literal (isFunc), the symbol is defined immediately so the literal
+// can reference itself recursively; otherwise the actual Define is deferred to defineAssignSymbolIfNeeded, which
+// runs after the right-hand side is compiled, so a `:=` never lets its own new name leak into its own initializer.
+func (c *Compiler) resolveAssignSymbol(node ast.Node, ident string, op token.Token, hasSelector bool, isFunc bool, rhs ast.Expression) (*Symbol, error) {
 	symbol, depth, exists := c.symbolTable.Resolve(ident, false)
-	// Builtins are pre-seeded global-like values. They may be shadowed in inner scopes (via :=) and reassigned at the
-	// top level (via := or =, the latter under smart assignment mode). They have no addressable storage, so compound
-	// assignments (+=, -=, etc.) remain disallowed.
+	// Builtins are pre-seeded global-like values. They may be shadowed (via :=) in any scope. They have no
+	// addressable storage, so no other operator may write one.
 	if exists && symbol.Scope == ScopeBuiltin {
-		if op != tokens.Define && op != tokens.Assign {
-			return nil, false, c.errorf(node, "cannot assign to builtin '%s'", ident)
+		if op != tokens.Define {
+			if op == tokens.Assign && !hasSelector {
+				return nil, c.errorHint(node, declareHint(ident, rhs), "cannot assign to builtin '%s'", ident)
+			}
+			return nil, c.errorf(node, "cannot assign to builtin '%s'", ident)
 		}
 		symbol = nil
 		exists = false
@@ -1932,29 +1926,24 @@ func (c *Compiler) resolveAssignSymbol(node ast.Node, ident string, op token.Tok
 		// that := is establishing the header itself, one Fork below whatever encloses the if/for statement, and is
 		// always free to shadow an outer name there - same as any other freshly nested scope.
 		if exists && depth <= 1 && !c.compilingInit {
-			return nil, false, c.errorf(node, "'%s' redeclared in this block", ident)
+			return nil, c.errorf(node, "'%s' redeclared in this block", ident)
 		}
 		if isFunc {
 			symbol = c.symbolTable.Define(ident)
 		}
-	} else {
-		if !exists {
-			if op == tokens.Assign && !hasSelector && c.assignmentMode == AssignmentModeSmart {
-				if isFunc {
-					symbol = c.symbolTable.Define(ident)
-				}
-			} else {
-				return nil, false, c.unresolvedError(node, ident)
-			}
+	} else if !exists {
+		if hasSelector {
+			return nil, c.unresolvedError(node, ident) // `a.b = 1`: the write reads a first
 		}
+		return nil, c.undeclaredError(node, ident, rhs)
 	}
-	return symbol, exists, nil
+	return symbol, nil
 }
 
-// defineAssignSymbolIfNeeded performs the deferred symbol.Define step for an ordinary (non-function-literal)
+// defineAssignSymbolIfNeeded performs the deferred symbol.Define step of a ':=' to an ordinary (non-function-literal)
 // right-hand side, once the right-hand side has already been compiled.
-func (c *Compiler) defineAssignSymbolIfNeeded(ident string, op token.Token, hasSelector bool, isFunc bool, exists bool, symbol *Symbol) *Symbol {
-	if (op == tokens.Define || (op == tokens.Assign && !hasSelector && c.assignmentMode == AssignmentModeSmart && !exists)) && !isFunc {
+func (c *Compiler) defineAssignSymbolIfNeeded(ident string, op token.Token, isFunc bool, symbol *Symbol) *Symbol {
+	if op == tokens.Define && !isFunc {
 		return c.symbolTable.Define(ident)
 	}
 	return symbol
@@ -2049,10 +2038,9 @@ func (c *Compiler) compileUnpackStmt(node ast.Node, lhs, rhs []ast.Expression, o
 		}
 	}
 	symbols := make([]*Symbol, len(targets))
-	exists := make([]bool, len(targets))
 	for _, i := range named {
 		var err error
-		symbols[i], exists[i], err = c.resolveAssignSymbol(lhs[i], targets[i].Name, op, false, false)
+		symbols[i], err = c.resolveAssignSymbol(lhs[i], targets[i].Name, op, false, false, nil)
 		if err != nil {
 			return err
 		}
@@ -2088,7 +2076,7 @@ func (c *Compiler) compileUnpackStmt(node ast.Node, lhs, rhs []ast.Expression, o
 	}
 
 	for _, i := range named {
-		symbols[i] = c.defineAssignSymbolIfNeeded(targets[i].Name, op, false, false, exists[i], symbols[i])
+		symbols[i] = c.defineAssignSymbolIfNeeded(targets[i].Name, op, false, symbols[i])
 	}
 
 	poolIdx := c.sb.AddUnpack(targets)
@@ -2135,13 +2123,12 @@ func (c *Compiler) compileParallelAssignStmt(node ast.Node, lhs, rhs []ast.Expre
 	}
 
 	symbols := make([]*Symbol, len(names))
-	exists := make([]bool, len(names))
 	for i, name := range names {
 		if name == "" {
 			continue
 		}
 		var err error
-		symbols[i], exists[i], err = c.resolveAssignSymbol(lhs[i], name, op, false, false)
+		symbols[i], err = c.resolveAssignSymbol(lhs[i], name, op, false, false, rhs[i])
 		if err != nil {
 			return err
 		}
@@ -2156,7 +2143,7 @@ func (c *Compiler) compileParallelAssignStmt(node ast.Node, lhs, rhs []ast.Expre
 
 	for i, name := range names {
 		if name != "" {
-			symbols[i] = c.defineAssignSymbolIfNeeded(name, op, false, false, exists[i], symbols[i])
+			symbols[i] = c.defineAssignSymbolIfNeeded(name, op, false, symbols[i])
 		}
 	}
 
@@ -2342,7 +2329,6 @@ func (c *Compiler) fork(file *ast.SourceFile, modulePath string, symbolTable *Sy
 	child.allowedModules = c.allowedModules // the set itself: an empty grant must stay empty, not turn into nil
 	child.modulePath = modulePath           // module file path
 	child.parent = c                        // parent to set to current compiler
-	child.assignmentMode = c.assignmentMode
 	child.funcNames = c.funcNames
 	child.recordNames = c.recordNames
 	child.allowAll = c.allowAll
@@ -2371,7 +2357,6 @@ func (c *Compiler) newShadowCompiler(file *ast.SourceFile, modulePath string, sy
 	shadow := NewCompiler(O0(), nil, file, symbolTable, nil, c.customModules, nil)
 	shadow.allowedModules = c.allowedModules
 	shadow.modulePath = modulePath
-	shadow.assignmentMode = c.assignmentMode
 	shadow.allowAll = c.allowAll
 	shadow.allowFileImport = c.allowFileImport
 	shadow.importDir = c.importDir
@@ -2433,6 +2418,37 @@ func (c *Compiler) unresolvedError(node ast.Node, name string) error {
 		}
 	}
 	return c.errorHint(node, h, "unresolved reference '%s'", name)
+}
+
+// undeclaredError is the compile error of an assignment — '=', '?=', a compound operator, '++' / '--' — to a plain
+// name no scope declares: a variable is declared only by ':=' or 'var' (a host binding is declared by the host).
+// Its hint writes the declaration (declareHint); when a declared name is close (did-you-mean over the names visible
+// here) it offers that name too — a new variable or a misspelled one, the compiler cannot tell which. The
+// placeholder `_` gets none.
+func (c *Compiler) undeclaredError(node ast.Node, name string, rhs ast.Expression) error {
+	h := ""
+	if name != "_" {
+		h = declareHint(name, rhs)
+		if dym := hint.DidYouMean(name, c.symbolTable.VisibleNames()); dym != "" && h != "" {
+			if both := hint.Fit(h + ", or " + dym); both != "" {
+				h = both
+			}
+		}
+	}
+	return c.errorHint(node, h, "'%s' is not declared", name)
+}
+
+// declareHint is the hint of an assignment to a name that is not declared: `declare it: x := …`, the import written
+// out when the value is one (`declare it: io := import("io")`); "" when the name cannot be quoted.
+func declareHint(name string, rhs ast.Expression) string {
+	if !hint.Quotable(name) {
+		return ""
+	}
+	value := "…"
+	if imp, ok := rhs.(*expression.Import); ok {
+		value = imp.String()
+	}
+	return hint.Fit("declare it: " + name + " := " + value)
 }
 
 // moduleNotFoundError is the compile error of an import of a name that is neither a builtin module nor a custom

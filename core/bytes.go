@@ -128,7 +128,7 @@ func NewBytesValue(b []byte, immutable bool) Value {
 // bytes("héllo")          // => bytes([104, 195, 169, 108, 108, 111]) — UTF-8 octets of the text
 // bytes([104, 105])       // => bytes([104, 105]) — an array of in-range ints or bytes, element-wise
 // bytes([b'h', b'i'])     // => bytes([104, 105])
-// bytes([300])            // Error: conversion — not an octet
+// bytes([300])            // Error: invalid_value — not an octet: an element store's range check
 // bytes(b'\x07')          // => bytes([7]) — a byte is one octet — any octet
 // bytes('8')              // => bytes([56]) — a rune contributes its UTF-8 octets — not the digit 8
 // bytes(5)                // Error: conversion: cannot convert int to bytes: no conversion exists
@@ -142,18 +142,20 @@ func NewBytesValue(b []byte, immutable bool) Value {
 //
 // ## Indexing and slicing
 //
-// All positions are octet positions, each an int position read as an int parameter reads it (`int`, `byte`, whole
-// `float`/`decimal`, int text; a fractional number raises `invalid_value`, another type `invalid_index_type`).
+// All positions are octet positions, each an int position converted per type only (an `int`, a `byte`, a `bool` as
+// 0 / 1); text, a `float`, a `decimal` and any other type raise `invalid_index_type`, whatever their value.
 // Negative indices count from the end. A slice is strict: a bound outside `-len … len`, or bounds against the step's
 // direction, raise `index_out_of_bounds`; a `?` on a bound makes it soft — clamped, and reversed bounds answer the
 // empty slice. Slicing can split a multi-octet symbol — `bytes` does not know or care:
 //
 // ```go
 // bytes("héllo")[1]           // => byte(195) — the first octet of é
-// bytes("abc")[1.0:]          // => bytes([98, 99])
+// bytes("abc")[1:]            // => bytes([98, 99])
+// bytes("abc")[1.0:]          // Error: invalid_index_type — a float is no position, whole or not
 // bytes("abc")[1:9]           // Error: index_out_of_bounds
 // bytes("abc")[:?9]           // => bytes([97, 98, 99])
-// bytes("abc")[true]          // Error: invalid_index_type
+// bytes("abc")[true]          // => byte(98) — a bool is the position 0 / 1
+// bytes("abc")['1']           // Error: invalid_index_type
 // bytes("abc")[-1]            // => byte(99)
 // bytes("abc")[?3]            // => undefined — the soft read answers a miss with undefined
 // bytes("héllo").slice(0, 3)  // => bytes([104, 195, 169])
@@ -176,10 +178,10 @@ func NewBytesValue(b []byte, immutable bool) Value {
 // ([language § Multi-write](kavun:doc/language#multi-write-xk1-k2--v)):
 //
 // ```go
-// m = bytes("abc")
+// m := bytes("abc")
 // m[0, 2] = "zx"
 // m                       // => bytes([122, 98, 120])
-// m[0, 1] = [65, 256]     // Error: invalid_index_type
+// m[0, 1] = [65, 256]     // Error: invalid_value — 256 is out of the byte range
 // m                       // => bytes([122, 98, 120]) — untouched
 // ```
 //
@@ -189,16 +191,17 @@ func NewBytesValue(b []byte, immutable bool) Value {
 // | --- | --- |
 // | `+` | exactly `concat(x)`: concatenation; the **receiver** (left operand) decides the result type |
 // | `-` | **not defined** — raises `invalid_binary_operator` whatever the operand (an `undefined` operand raises with its own guidance); removal is [`remove`](#remove) |
-// | `*` | `repeat(n)`: the right operand is a **count**, not content — the count is read exactly as `repeat` reads it (an `int`, a `byte`, a whole `float`/`decimal`, int text; a fractional or negative count raises `invalid_value`), any other operand type, or text that does not read as an int, raises `invalid_binary_operator`. No reflected direction — `n * b` raises |
-// | `==` `!=` `<` `<=` `>` `>=` | content-based, octet by octet — compares across `string`/`runes`/`bytes` by text content |
-// | `in` | membership: `x in b` uses `contains`' value readings (element or run); raises on an unacceptable operand — never a silent `false` |
-// | `b[i]` | the octet at position `i`, as a `byte` (an int position, negative counting from the end); a position outside raises `index_out_of_bounds`; [`get`](#get) is its member twin |
+// | `*` | `repeat(n)`: the right operand is a **count**, not content — an `int`, a `byte`, or a `bool` (0 / 1); a negative count raises `invalid_value`; text, a `float`, a `decimal` (whatever their value) and any other type raise `invalid_binary_operator`. No reflected direction — `n * b` raises |
+// | `==` `!=` | content-based, octet by octet — equal across `string`/`runes`/`bytes` by text content, and to a `rune` or a `byte` by its one-symbol text; never equal to a number or a `bool` (`bytes("5") == 5` is `false`) |
+// | `<` `<=` `>` `>=` | content-based, octet by octet, across `string`/`runes`/`bytes` |
+// | `in` | membership: `x in b` uses `contains`' value readings (element or run) — an in-range `int` is one octet (`byte(n) == n`), a `bool` the octet 0 / 1 (`true == byte(1)`); raises on an unacceptable operand — never a silent `false` |
+// | `b[i]` | the octet at position `i`, as a `byte` (an `int`, a `byte` or a `bool`, negative counting from the end; text, a `float` or a `decimal` raises `invalid_index_type`); a position outside raises `index_out_of_bounds`; [`get`](#get) is its member twin |
 // | `b[?i]` | the soft read: a position outside answers `undefined`. See [language § Soft reads](kavun:doc/language#soft-reads-xk-and-xname) |
 // | `b[i, j, …]`, `b[i,]` | the key list (one key and a comma: a key list of one): an **array** of the octets, each read as `b[i]`; an `array` or a `range` key is a list of positions; `b.get([i, j])` is its member twin. See [language § Key lists](kavun:doc/language#key-lists-xk1-k2) |
 // | `b@(i, j, …)` | the subset access: new **bytes** of the octets at the keys, in key order — the key list of `b[…]`, a soft miss left out; [`pick`](#pick) is its member twin. See [language § Subset access](kavun:doc/language#subset-access-xk1-k2) |
 // | `b[i:j]` | new **bytes** from `i` up to `j`, as [`slice`](#slice) reads them; a bound outside `-len … len` raises `index_out_of_bounds`. See [language § Slices](kavun:doc/language#slices) |
 // | `b[?i:?j]` | the slice with soft bounds: a `?` bound out of range is clamped, and reversed bounds answer an empty value |
-// | `b[i] = x` | replaces the octet at `i`, a position that must exist (`index_out_of_bounds`); `x` must read as one octet (`invalid_index_type`); a frozen value raises `not_assignable` |
+// | `b[i] = x` | replaces the octet at `i`, a position that must exist (`index_out_of_bounds`); `x` is a `byte`, an `int` or a `bool` (0 / 1) by value — out of `[0, 255]` raises `invalid_value`, never wraps — or a rune of one octet; anything else raises `invalid_index_type`; a frozen value raises `not_assignable` |
 // | `b[i, j, …] = x` | the multi-write: `x` must have positions, one per key, each written as `b[i] = x` writes it, all or nothing. See [language § Multi-write](kavun:doc/language#multi-write-xk1-k2--v) |
 //
 // Operand acceptance — every accepted operand is text content, encoded into octets. Encoding is total, so
@@ -212,7 +215,7 @@ func NewBytesValue(b []byte, immutable bool) Value {
 // | `byte` | that octet |
 // | `int` | **raises** — arithmetic keeps the numeric reading of `+`, and `concat` refuses it too; the element member `push` takes an in-range int |
 // | `bool` / `float` / `decimal` | raises — ambiguous as text |
-// | `int` / `byte` / whole `float` or `decimal` / int text (`*` only) | a repeat **count**, read as `b.repeat(n)` reads it, with its results and its `invalid_value` for a bad count (text that does not read as an int raises `invalid_binary_operator`); there is no reflected `n * b` |
+// | `int` / `byte` / `bool` (`*` only) | a repeat **count**, as `b.repeat(n)` counts, a negative count raising `invalid_value`; text, a `float` or a `decimal` raises `invalid_binary_operator`; there is no reflected `n * b` |
 // | `array` / `range` / `dict` / callables | raises — the text types accept only text content |
 //
 // ```go
@@ -233,8 +236,8 @@ func NewBytesValue(b []byte, immutable bool) Value {
 // bytes("ab") * 3             // => bytes([97, 98, 97, 98, 97, 98]) — the count form of repeat
 // b"ab" * 2                   // => bytes([97, 98, 97, 98]) — a literal answers a new, mutable value
 // 3 * bytes("ab")             // Error: invalid_binary_operator: int * bytes   (no reflected direction)
-// bytes("ab") * b'\x02'       // => bytes([97, 98, 97, 98]) — the operand is a count, read as repeat reads it
-// bytes("ab") * "2"           // => bytes([97, 98, 97, 98])
+// bytes("ab") * b'\x02'       // => bytes([97, 98, 97, 98]) — the operand is a count: an int, a byte, a bool
+// bytes("ab") * "2"           // Error: invalid_binary_operator: bytes * string — text is no count
 // bytes("ab") * 'c'           // Error: invalid_binary_operator: bytes * rune   (the operand is a count, not content)
 //
 // bytes("ab") == "ab"         // => true
@@ -260,7 +263,7 @@ func NewBytesValue(b []byte, immutable bool) Value {
 // | absent | `trim` and `split` only: ASCII whitespace ∪ NUL, the [contextual default](#contextual-defaults); every other member requires its argument |
 // | function | raises on the value forms (`contains`, `count`, `index`, `keep`, `remove`, `separate`, the `trim` set, `replace`'s `old`, `split`, `split_once`, …), naming the test form (`contains_if`, `count_if`, `index_if`, `keep_if`, `remove_if`, `separate_if`, `trim_if`, `replace_if`, `split_if`, `split_once_if`, …) that takes it — a test gets the octet, or `(index, octet)` when it does not accept one argument ([callbacks](#callbacks)) |
 // | `string` / `runes` / `bytes` | a **run** — a contiguous octet subsequence (text contributes its UTF-8 octets) |
-// | `rune` / `byte` / `int` | one **element** where it fits: a byte always; an int in `0`–`255` (members only — operators refuse int); a rune only if its encoding is one octet (ASCII) |
+// | `rune` / `byte` / `int` / `bool` | one **element** where it fits: a byte always; an int in `0`–`255` and a bool as `0` / `1` (members and `in` — `+` refuses both); a rune only if its encoding is one octet (ASCII) |
 // | several arguments (match side) | a **set** — "∈ the set"; homogeneous: all elements or all runs, mixing raises |
 // | `array` (match side) | raises — one argument is one thing, and a member never unpacks a collection: a set held in an array is spread at the call (`s.contains(xs...)`) |
 // | several arguments (add side: `concat`/`concat_first`) | operands in order, each what `+` takes (never an `int`; one octet by value is `push`) — mixing freely is the point |
@@ -279,7 +282,7 @@ func NewBytesValue(b []byte, immutable bool) Value {
 // back returns the same octet.
 //
 // ```go
-// b = bytes([0x61, 0xFF, 0x62])
+// b := bytes([0x61, 0xFF, 0x62])
 // b.string().bytes() == b         // => true
 // b.runes().bytes() == b          // => true
 // b.is_ascii()                    // => false
@@ -524,8 +527,8 @@ func bytesTypeEqual(v Value, other Value, final bool) bool {
 	case value.Bytes, value.String, value.Runes:
 		t, _ := other.AsBytes() // always exact for Bytes/String/Runes
 		return bytes.Equal(o.Elements, t)
-	case value.Bool, value.Byte, value.Rune, value.Int, value.Decimal, value.Float:
-		s, ok := other.AsString()                       // canonical text form
+	case value.Byte, value.Rune: // the one-symbol text of a rune or a byte — never a number or a bool
+		s, ok := other.AsString()
 		return ok && bytes.Equal(o.Elements, []byte(s)) // no text form (a high octet) equals no text
 	}
 
@@ -737,12 +740,35 @@ func bytesTypeAssignIndex(v Value, index Value, r Value) error {
 	if err != nil {
 		return err
 	}
-	c, ok := r.AsByte()
-	if !ok {
-		return errs.NewInvalidIndexTypeError("index assign value", byteTypeName, r.TypeName())
+	c, err := bytesStoreValue(r)
+	if err != nil {
+		return err
 	}
 	elems[i] = c
 	return nil
+}
+
+// bytesStoreValue reads the value stored into a bytes element (b[i] = x, a multi-write's parts): a byte as itself;
+// an int, or a bool as 0 / 1, by value — in [0, 255] it stores, out of range it raises invalid_value, never wraps;
+// anything else through its byte conversion (a rune of one octet), else invalid_index_type.
+//
+// PURE by contract.
+func bytesStoreValue(r Value) (byte, error) {
+	switch r.Type {
+	case value.Byte:
+		return byte(r.Data), nil
+	case value.Int, value.Bool:
+		i := int64(r.Data)
+		if i < 0 || i > 255 {
+			return 0, byteRangeError("index assign", i)
+		}
+		return byte(i), nil
+	}
+	c, ok := r.AsByte()
+	if !ok {
+		return 0, errs.NewInvalidIndexTypeError("index assign value", byteTypeName, r.TypeName())
+	}
+	return c, nil
 }
 
 // IMPURE by contract — x[k1, …, kn] = v: every index and every value (an octet, as the single write reads it)
@@ -760,9 +786,9 @@ func bytesTypeAssignIndexMany(v Value, keys []Value, vals []Value) error {
 		if err != nil {
 			return err
 		}
-		c, ok := vals[i].AsByte()
-		if !ok {
-			return errs.NewInvalidIndexTypeError("index assign value", byteTypeName, vals[i].TypeName())
+		c, err := bytesStoreValue(vals[i])
+		if err != nil {
+			return err
 		}
 		at[i], octets[i] = j, c
 	}
@@ -833,18 +859,23 @@ func bytesTypeAsArray(v Value) ([]Value, bool) {
 }
 
 // bytesEncodeMatchArg: acceptance on a bytes receiver — every accepted argument
-// is text content as OCTETS. byte/rune/in-range int are the element class (a
-// rune contributes its UTF-8 octets, 1-4 of them); string/runes/bytes are the
-// run class; everything else has no reading here and raises. Range failures
-// name the range, not the type.
+// is text content as OCTETS. byte/rune/in-range int/bool are the element class (a
+// rune contributes its UTF-8 octets, 1-4 of them; a bool is the octet 0 / 1, as
+// true == byte(1)); string/runes/bytes are the run class; everything else has no
+// reading here and raises. Range failures name the range, not the type.
+//
+// PURE by contract.
 func bytesEncodeMatchArg(name string, a Value) ([]byte, bool, error) {
 	switch a.Type {
 	case value.Byte:
 		return []byte{byte(a.Data)}, true, nil
+	case value.Bool:
+		i, _ := boolTypeAsInt(a)
+		return []byte{byte(i)}, true, nil
 	case value.Int:
 		i := int64(a.Data)
 		if i < 0 || i > 255 {
-			return nil, false, errs.NewInvalidValueError(fmt.Sprintf("(%s) an int reads as one octet and must be in [0, 255], got %d", name, i))
+			return nil, false, byteRangeError(name, i)
 		}
 		return []byte{byte(i)}, true, nil
 	case value.Rune:
@@ -1591,12 +1622,12 @@ func bytesAddItems(name string, args []Value) ([]byte, error) {
 
 // bytesPushItems reads push/push_first/insert's elements: each argument must be exactly one octet — a text
 // argument raises even at length 1, which is the member's purpose (concat/concat_first take text); an array
-// raises with the hint to spread it.
+// raises with the hint to spread it. A bool is the element 0 / 1, as an element store reads it.
 func bytesPushItems(name string, args []Value) ([]byte, error) {
 	if err := refuseArrayArgs(name, octetElemKind, "s", args); err != nil {
 		return nil, err
 	}
-	return bytesReadElementSet(name, args, "one element", pushTextHint(name))
+	return bytesReadElementSet(name, boolsAsInts(args), "one element", pushTextHint(name))
 }
 
 // bytesPickFill reads the default of bytes' pick: exactly one element, read by push's element reader

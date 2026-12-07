@@ -26,16 +26,14 @@ import (
 // Construction, parsing, zones, calendar arithmetic and calendar facts are on the `time` and `date` types —
 // `time(…)`, `t.in_zone(z)`, `t.add_months(n, rule)`, `t.is_leap_year()`.
 //
-// **Arguments.** `since` and `until` take a `time` parameter: a `time` as-is, a `date` at midnight UTC, an `int`,
-// `float` or `decimal` as unix seconds, time text (`string` or `runes`) as `x.time()` reads it. `sleep` takes an
-// `int` parameter, the duration in nanoseconds: an `int`, a whole `float` or `decimal` (`2.0`), or int text; a
-// fractional one (`1.5`) raises rather than truncating. See [the parameter decides the
-// role](kavun:doc/stdlib#the-parameter-decides-the-role).
+// **Arguments.** `since` and `until` take a `time` parameter: a `time` only — unix seconds, a `date` and time text
+// are converted explicitly (`time(n)`, `time(d)`, `time(s)`). `sleep` takes an `int` parameter, the duration in
+// nanoseconds: an `int`, a `byte` or a `bool`; a `float` and text raise whatever their value. See [the parameter
+// decides the role](kavun:doc/stdlib#the-parameter-decides-the-role).
 //
-// **Failures.** An argument the parameter does not read (`since`, `until`: text that does not parse included;
-// `sleep`: a `bool`, a `time`, …) raises kind `invalid_argument_type`; a fractional `sleep` duration, or a distance
-// from `since`/`until` that does not fit an `int` duration (about ±292 years), raises `invalid_value`; a wrong count,
-// `wrong_num_arguments`.
+// **Failures.** An argument the parameter does not read (`since`, `until`: anything but a `time`; `sleep`: a
+// `float`, text, a `time`, …) raises kind `invalid_argument_type`; a distance from `since`/`until` that does not fit
+// an `int` duration (about ±292 years) raises `invalid_value`; a wrong count, `wrong_num_arguments`.
 //
 //kavun:module clock id=value.ModuleClock impure
 
@@ -46,18 +44,19 @@ func clockNow(_ core.VM, args []core.Value) (core.Value, error) {
 	return core.NewTimeValue(time.Now().UTC()), nil
 }
 
-// Answer the duration from `t` to now, in nanoseconds; `t` is a `time` parameter (a `time`, a `date`, unix
-// seconds or time text).
+// Answer the duration from `t` to now, in nanoseconds; `t` is a `time` parameter (a `time` only: unix seconds, a
+// `date` and time text are converted with `time(x)`).
 //
 // A distance that does not fit an `int` duration (about ±292 years) raises `invalid_value`.
 //
 // ```go
 // clock := import("clock")
-// clock.since(0) > 0                              // => true — an int is unix seconds
-// clock.since("2000-01-01T00:00:00Z") > 0         // => true
-// clock.since(d"2000-01-01") > 0                  // => true
-// clock.since(b"2000")                            // Error: invalid_argument_type
-// clock.since(d"0001-01-01")                      // Error: invalid_value
+// clock.since(time(0)) > 0                        // => true — unix seconds, converted
+// clock.since(t"2000-01-01T00:00:00Z") > 0        // => true
+// clock.since(time(d"2000-01-01")) > 0            // => true
+// clock.since(0)                                  // Error: invalid_argument_type — hint: convert explicitly: time(n)
+// clock.since("2000-01-01T00:00:00Z")             // Error: invalid_argument_type
+// clock.since(time(d"0001-01-01"))                // Error: invalid_value
 // ```
 //
 //kavun:fn since slot=1 impure (t) -> int
@@ -69,16 +68,16 @@ func clockSince(_ core.VM, args []core.Value) (core.Value, error) {
 	return distance("clock.since", t, time.Now())
 }
 
-// Answer the duration from now to `t`, in nanoseconds; `t` is a `time` parameter (a `time`, a `date`, unix
-// seconds or time text).
+// Answer the duration from now to `t`, in nanoseconds; `t` is a `time` parameter (a `time` only: unix seconds, a
+// `date` and time text are converted with `time(x)`).
 //
 // A distance that does not fit an `int` duration (about ±292 years) raises `invalid_value`.
 //
 // ```go
 // clock := import("clock")
-// clock.until(0) < 0                              // => true — the epoch is in the past
+// clock.until(time(0)) < 0                        // => true — the epoch is in the past
 // clock.until("2000-01-01T00:00:00Z".time()) < 0  // => true
-// clock.until(9223372036854775807)                // Error: invalid_value
+// clock.until(time(9223372036854775807))          // Error: invalid_value
 // ```
 //
 //kavun:fn until slot=2 impure (t) -> int
@@ -108,16 +107,16 @@ func distance(name string, from, to time.Time) (core.Value, error) {
 // run with it: nothing in the script observes it — no `recover()` or `defer` runs, nor any statement after the
 // call. See [cancellation](kavun:doc/embedding#cancelling-a-run).
 //
-// `d` is an `int` parameter: a whole `float` or `decimal` is accepted, a fractional one raises `invalid_value`
-// rather than truncating, and anything that is not a number or int text raises `invalid_argument_type`.
+// `d` is an `int` parameter: an `int`, a `byte` or a `bool`; a `float` and text raise `invalid_argument_type`
+// whatever their value, never truncating.
 //
 // ```go
 // clock := import("clock")
 // clock.sleep(0)                                  // => undefined
 // clock.sleep(-1.seconds())                       // => undefined
-// clock.sleep(0.0)                                // => undefined
-// clock.sleep(1.5)                                // Error: invalid_value
-// clock.sleep(true)                               // Error: invalid_argument_type
+// clock.sleep(0.0)                                // Error: invalid_argument_type
+// clock.sleep(1.5)                                // Error: invalid_argument_type
+// clock.sleep("0")                                // Error: invalid_argument_type
 // ```
 //
 //kavun:fn sleep slot=3 impure (d) -> undefined

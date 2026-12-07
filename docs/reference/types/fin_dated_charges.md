@@ -13,8 +13,8 @@ form or from band records:
 | --- | --- |
 | `"2024-01-01:25.00, 2025-01-01:30.00"` | `{from: date, amount}` |
 
-A band's `from` and every date argument of a member are date parameters: a `date`, date text or epoch days; a `time` raises
-(see [the argument contract](../modules/fin.md)).
+A band's `from` and every date argument of a member are date parameters: a `date` only — date text, epoch days and
+a `time` raise (see [the argument contract](../modules/fin.md)).
 
 A dated charge has no `apply` member (`dc.apply(…)` is `invalid_method`).
 

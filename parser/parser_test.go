@@ -21,6 +21,7 @@ import (
 	"github.com/jokruger/kavun/core"
 	"github.com/jokruger/kavun/core/token"
 	"github.com/jokruger/kavun/core/token/tokens"
+	"github.com/jokruger/kavun/internal/hint"
 	"github.com/jokruger/kavun/internal/require"
 	"github.com/jokruger/kavun/parser"
 )
@@ -2508,6 +2509,139 @@ func TestParsePrecedence(t *testing.T) {
 	expectParseString(t, `x = 2 * 1 + 3 / 4`, `x = ((2 * 1) + (3 / 4))`)
 	expectParseString(t, `a + b in c + d`, `((a + b) in (c + d))`)
 	expectParseString(t, `a || b in c`, `(a || (b in c))`)
+
+	// one comparison with a tighter operator on a side, and comparisons joined by && / || or parenthesized:
+	// one reading each (P-27), so they parse
+	expectParseString(t, `flags & 4 == 0`, `((flags & 4) == 0)`)
+	expectParseString(t, `a + 1 < b * 2`, `((a + 1) < (b * 2))`)
+	expectParseString(t, `-x > 0`, `((-x) > 0)`)
+	expectParseString(t, `a < b && b < c`, `((a < b) && (b < c))`)
+	expectParseString(t, `a < b || b == c`, `((a < b) || (b == c))`)
+	expectParseString(t, `(a < b) == c`, `(((a < b)) == c)`)
+	expectParseString(t, `a == (b < c)`, `(a == ((b < c)))`)
+	expectParseString(t, `(x > 0) & (y > 0)`, `(((x > 0)) & ((y > 0)))`)
+	expectParseString(t, `(a in xs) == true`, `(((a in xs)) == true)`)
+	expectParseString(t, `(a not in xs) == true`, `(((!(a in xs))) == true)`)
+	expectParseString(t, `(!x) > 0`, `(((!x)) > 0)`)
+	expectParseString(t, `!(x > 0)`, `(!((x > 0)))`)
+	expectParseString(t, `y == (!x)`, `(y == ((!x)))`)
+	expectParseString(t, `!x && y > 0`, `((!x) && (y > 0))`)
+	expectParseString(t, `a < b ? c < d : e == f`, `((a < b) ? (c < d) : (e == f))`)
+	expectParseString(t, `[a < b, c < d]`, `[(a < b), (c < d)]`)
+	expectParseString(t, `f(a < b) < c`, `(f((a < b)) < c)`)
+	expectParseString(t, `1..5 == r`, `(1..5 == r)`)
+}
+
+// A comparison whose operand is an unparenthesized comparison (a chain), or an unparenthesized '!', is a parse
+// error (P-27). Comparisons are the precedence-3 set, `not in` included; the error stands at the operator that
+// chains, or at the '!'; the hint writes the intended forms from the source text of the operands, or none where
+// that text does not fit a hint or the forms are not clear.
+func TestParseComparisonChain(t *testing.T) {
+	for _, tc := range []struct {
+		src, msg string
+		col      int
+		hint     string
+	}{
+		// one kind of order operator, or == only: the pairs joined by &&
+		{`a < b < c`, "comparisons do not chain", 7, "compare each pair: a < b && b < c"},
+		{`a <= b < c`, "comparisons do not chain", 8, "compare each pair: a <= b && b < c"},
+		{`a > b >= c > d`, "comparisons do not chain", 7, "compare each pair: a > b && b >= c && c > d"},
+		{`a == b == c`, "comparisons do not chain", 8, "compare each pair: a == b && b == c"},
+		{`x < -1 < f(y, 2)`, "comparisons do not chain", 8, "compare each pair: x < -1 && -1 < f(y, 2)"},
+		{`a.b + 1 < c[0] < "d"`, "comparisons do not chain", 16, `compare each pair: a.b + 1 < c[0] && c[0] < "d"`},
+		// != only: both spellings
+		{`a != b != c`, "comparisons do not chain", 8, "write a != b && b != c, or (a != b) != c"},
+		{`a != b != c != d`, "comparisons do not chain", 8, "write a != b && b != c && c != d, or ((a != b) != c) != d"},
+		// a mix of ==, != and order: both readings
+		{`a < b == c`, "comparisons do not chain", 7, "write a < b && b == c, or (a < b) == c to compare the results"},
+		{`a == b != c`, "comparisons do not chain", 8, "write a == b && b != c, or (a == b) != c to compare the results"},
+		// order, == or !=, order: the two comparisons' results compared
+		{`x > 0 == y > 0`, "comparisons do not chain", 7, "write (x > 0) == (y > 0)"},
+		{`a < b != c >= d`, "comparisons do not chain", 7, "write (a < b) != (c >= d)"},
+		{`x.n + 1 >= 0 == f(y) < 2`, "comparisons do not chain", 14, "write (x.n + 1 >= 0) == (f(y) < 2)"},
+		// any other mix of three or more operators: no hint
+		{`a < b == c == d`, "comparisons do not chain", 7, ""},
+		{`a == b < c > d`, "comparisons do not chain", 8, ""},
+		{`a < b == c`, "comparisons do not chain", 7, "write a < b && b == c, or (a < b) == c to compare the results"},
+		{`a > b == c != d`, "comparisons do not chain", 7, ""},
+		{`a < b == c < d < e`, "comparisons do not chain", 7, ""},
+		// & | ^ inside the chain: each comparison parenthesized
+		{`x > 0 & y > 0`, "comparisons do not chain", 11, "parenthesize each comparison: (x > 0) & (y > 0)"},
+		{`x == 0 | y == 0`, "comparisons do not chain", 12, "parenthesize each comparison: (x == 0) | (y == 0)"},
+		{`x > a + 1 & y > 0`, "comparisons do not chain", 15, "parenthesize each comparison: (x > a + 1) & (y > 0)"},
+		{`x > 0 ^ y > 0 & z < 1`, "comparisons do not chain", 11,
+			"parenthesize each comparison: (x > 0) ^ (y > 0) & (z < 1)"},
+		{`x > 0 & 1 & y > 0`, "comparisons do not chain", 15, ""}, // two operators in one operand: not clear
+		{`a < b < c & d > 0`, "comparisons do not chain", 7, ""},  // an operand without one: not clear
+		// a side of the split operand is a bare '!': `(!y > 0)` would be the '!' error again
+		{`z := x > 0 & !y > 0`, "comparisons do not chain", 17, ""},
+		{`x > !a & b > 0`, "comparisons do not chain", 12, ""},
+		{`x > 0 & !y + 1 > 0`, "comparisons do not chain", 16, "parenthesize each comparison: (x > 0) & (!y + 1 > 0)"},
+		// a chain through in / not in: each in comparison parenthesized, compared with == / !=
+		{`a in xs == true`, "comparisons do not chain", 9, "parenthesize: (a in xs) == true"},
+		{`1 not in [2] == true`, "comparisons do not chain", 14, "parenthesize: (1 not in [2]) == true"},
+		{`true == a in xs`, "comparisons do not chain", 11, "parenthesize: true == (a in xs)"},
+		{`a == b in xs`, "comparisons do not chain", 8, "parenthesize: a == (b in xs)"},
+		{`a in xs != b not in ys`, "comparisons do not chain", 9, "parenthesize: (a in xs) != (b not in ys)"},
+		{`a in xs == b in ys`, "comparisons do not chain", 9, "parenthesize: (a in xs) == (b in ys)"},
+		{`x > 0 == a in xs`, "comparisons do not chain", 7, "parenthesize: (x > 0) == (a in xs)"},
+		// no single reading: two in comparisons sharing an operand, in next to an order comparison, other mixes
+		{`a not in b not in c`, "comparisons do not chain", 12, ""},
+		{`a in b in c`, "comparisons do not chain", 8, ""},
+		{`a in xs < b`, "comparisons do not chain", 9, ""},
+		{`a < b in xs`, "comparisons do not chain", 7, ""},
+		{`a in xs == true == b`, "comparisons do not chain", 9, ""},
+		{`a in xs == b in ys == true`, "comparisons do not chain", 9, ""},
+		// a chain inside a larger expression, a call argument, an f-string
+		{`ok := a && b < c < d`, "comparisons do not chain", 18, "compare each pair: b < c && c < d"},
+		{`f(a < b < c)`, "comparisons do not chain", 9, "compare each pair: a < b && b < c"},
+		// the source text too long, or an operand on more than one line: no hint (no stand-in names)
+		{`aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa < bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb < c`,
+			"comparisons do not chain", 85, ""},
+		{"a < f(b,\nc) < d", "comparisons do not chain", 4, ""},
+		{"a < b <\nc", "comparisons do not chain", 7, "compare each pair: a < b && b < c"},
+		// a '!' operand in a chain: the chain, no hint
+		{`!a < b < c`, "comparisons do not chain", 8, ""},
+
+		// an unparenthesized '!' operand: both readings, or the negation parenthesized on the right
+		{`!x > 0`, "a '!' operand of a comparison takes parentheses", 1, "write !(x > 0), or (!x) > 0 to compare the negation"},
+		{`!x == y`, "a '!' operand of a comparison takes parentheses", 1, "write !(x == y), or (!x) == y to compare the negation"},
+		{`!x in xs`, "a '!' operand of a comparison takes parentheses", 1, "write !(x in xs), or (!x) in xs to compare the negation"},
+		{`!x not in xs`, "a '!' operand of a comparison takes parentheses", 1,
+			"write !(x not in xs), or (!x) not in xs to compare the negation"},
+		{`!f(x) <= n + 1`, "a '!' operand of a comparison takes parentheses", 1,
+			"write !(f(x) <= n + 1), or (!f(x)) <= n + 1 to compare the negation"},
+		{`!x == !y`, "a '!' operand of a comparison takes parentheses", 1,
+			"write !(x == (!y)), or (!x) == (!y) to compare the negation"},
+		{`y == !x`, "a '!' operand of a comparison takes parentheses", 6, "write y == (!x)"},
+		{`y not in !x`, "a '!' operand of a comparison takes parentheses", 10, "write y not in (!x)"},
+		{`!!x > 0`, "a '!' operand of a comparison takes parentheses", 1, ""}, // three readings
+		{`!aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa > bbbbbbbbbbbbbbbbbbbbbbbbbbb`,
+			"a '!' operand of a comparison takes parentheses", 1, ""},
+	} {
+		_, err := parseSource("test", []byte(tc.src), nil)
+		require.Error(t, err, tc.src)
+		var pe *parser.Error
+		require.True(t, errors.As(err, &pe), tc.src)
+		require.Equal(t, tc.msg, pe.Msg, tc.src)
+		require.Equal(t, tc.col, pe.Pos.Column, tc.src)
+		require.Equal(t, tc.hint, pe.Hint, tc.src)
+		if tc.hint != "" {
+			require.NoError(t, hint.CheckStyle(tc.hint), tc.src)
+		}
+	}
+
+	// the hint's spellings parse: the forms it writes are one reading each
+	for _, src := range []string{
+		`a < b && b < c`, `a != b && b != c && c != d`, `((a != b) != c) != d`, `(x > 0) == (y > 0)`,
+		`(a < b) != (c >= d)`, `(x.n + 1 >= 0) == (f(y) < 2)`,
+		`(x > 0) ^ (y > 0) & (z < 1)`, `(1 not in [2]) == true`, `true == (a in xs)`, `a == (b in xs)`,
+		`(a in xs) != (b not in ys)`, `(x > 0) == (a in xs)`, `(x > 0) & (!y + 1 > 0)`, `b < c && c < d`,
+		`!(x not in xs)`, `(!x) not in xs`, `!(x == (!y))`, `(!x) == (!y)`, `y not in (!x)`, `!(f(x) <= n + 1)`,
+	} {
+		_, err := parseSource("test", []byte(src), nil)
+		require.NoError(t, err, src)
+	}
 }
 
 func TestParseSelector(t *testing.T) {

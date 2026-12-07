@@ -253,6 +253,109 @@ out = exec.exec("echo", "foo", "bar").output()
 `, []byte("foo bar\n"))
 }
 
+// A module's text parameter (core.TextArg) converts per type only: text (string, runes, bytes), a rune and a byte
+// read as their text; a number, a bool and every other type raise invalid_argument_type, whatever the value. The
+// hint string(x) is given where a number's text is a reading of the argument (a path, a name, a command argument,
+// an environment entry, a pattern), never for encoded text or an indent.
+func TestModuleTextParameters(t *testing.T) {
+	expect(t, `h := import("hex"); out = [h.decode(u"6f6b"), h.decode(bytes("6f6b"))]`, []any{[]byte("ok"), []byte("ok")})
+	expect(t, `b := import("base64"); out = [b.decode(bytes("aGk=")), b.raw_decode(u"aGk"), b.url_decode("aGk="), b.raw_url_decode(b"aGk")]`,
+		[]any{[]byte("hi"), []byte("hi"), []byte("hi"), []byte("hi")})
+	expect(t, `j := import("json"); out = j.indent(b"[1]", u"", ' ')`, []byte("[\n 1\n]"))
+	expect(t, `r := import("re"); out = [r.pattern(u"[0-9]+").match('7'), r.pattern(b"b").match(byte(98)), r.pattern("x").replace(u"axa", 'y')]`,
+		[]any{true, true, "aya"})
+	expect(t, `exec := import("exec"); out = exec.exec(u"echo", 'a', byte(98), b"c").output()`, []byte("a b c\n"))
+	expect(t, `os := import("os"); os.set_env(u"KAVUN_TEXT_ARG_TEST", 'x'); out = os.get_env(b"KAVUN_TEXT_ARG_TEST"); os.unset_env("KAVUN_TEXT_ARG_TEST")`, "x")
+	expect(t, `p := import("path"); out = [p.base(u"/x/y.txt"), p.ext(b"a.kvn"), p.join(u"a", 'b', byte(99)), p.match(u"*.kvn", b"m.kvn"), p.is_abs('x')]`,
+		[]any{"y.txt", ".kvn", strings.Join([]string{"a", "b", "c"}, string(os.PathSeparator)), true, false})
+	// the hint followed: string(x) writes the number's canonical text
+	expect(t, `p := import("path"); out = [p.base(string(2024)), p.join("a", string(1)), p.rel("/a", "/a/" + string(1.5))]`,
+		[]any{"2024", strings.Join([]string{"a", "1"}, string(os.PathSeparator)), "1.5"})
+
+	cases := []struct{ name, src, msg, hint string }{
+		{"hex.decode int", `h := import("hex"); h.decode(12)`, "(hex.decode) argument first expects type text (string, runes, bytes, rune or byte), got int", ""},
+		{"hex.decode bool", `h := import("hex"); h.decode(true)`, "(hex.decode) argument first expects type text", ""},
+		{"base64.decode int", `b := import("base64"); b.decode(1234)`, "(base64.decode) argument first expects type text", ""},
+		{"base64.raw_decode float", `b := import("base64"); b.raw_decode(1.5)`, "(base64.raw_decode) argument first expects type text", ""},
+		{"base64.url_decode decimal", `b := import("base64"); b.url_decode(1d)`, "(base64.url_decode) argument first expects type text", ""},
+		{"base64.raw_url_decode bool", `b := import("base64"); b.raw_url_decode(false)`, "(base64.raw_url_decode) argument first expects type text", ""},
+		{"json.indent prefix", `j := import("json"); j.indent(b"[1]", 7, "")`, "(json.indent) argument prefix expects type text", ""},
+		{"json.indent indent", `j := import("json"); j.indent(b"[1]", "", 0)`, "(json.indent) argument indent expects type text", ""},
+		{"re.pattern int", `r := import("re"); r.pattern(12)`, "(re.pattern) argument first expects type text", "convert explicitly: string(x)"},
+		{"re.pattern date", `r := import("re"); r.pattern(d"2026-01-01")`, "(re.pattern) argument first expects type text", ""},
+		{"re.pattern.find int", `r := import("re"); r.pattern("1").find(123)`, "(re.pattern.find) argument first expects type text", "convert explicitly: string(x)"},
+		{"exec.exec name", `e := import("exec"); e.exec(1)`, "(exec.exec) argument first expects type text", "convert explicitly: string(x)"},
+		{"exec.exec arg", `e := import("exec"); e.exec("echo", "a", 2)`, "(exec.exec) argument args[1] expects type text", "convert explicitly: string(x)"},
+		{"exec.exec_look_path", `e := import("exec"); e.exec_look_path(true)`, "(exec.exec_look_path) argument first expects type text", "convert explicitly: string(x)"},
+		{"exec.start_process dir", `e := import("exec"); e.start_process("x", [], 1, [])`, "(exec.start_process) argument third expects type text", "convert explicitly: string(x)"},
+		{"exec.start_process argv", `e := import("exec"); e.start_process("x", ["x", 1], "", [])`, "(exec.start_process) argument second[1] expects type text", "convert explicitly: string(x)"},
+		{"exec.command.set_dir", `e := import("exec"); e.exec("echo").set_dir(1)`, "(exec.command.set_dir) argument first expects type text", "convert explicitly: string(x)"},
+		{"exec.command.set_path", `e := import("exec"); e.exec("echo").set_path(1.5)`, "(exec.command.set_path) argument first expects type text", "convert explicitly: string(x)"},
+		{"exec.command.set_env", `e := import("exec"); e.exec("echo").set_env(["A=1", 2])`, "(exec.command.set_env) argument first[1] expects type text", "convert explicitly: string(x)"},
+		{"os.get_env", `os := import("os"); os.get_env(1)`, "(os.get_env) argument first expects type text", "convert explicitly: string(x)"},
+		{"os.set_env value", `os := import("os"); os.set_env("KAVUN_TEXT_ARG_TEST", 5)`, "(os.set_env) argument second expects type text", "convert explicitly: string(x)"},
+		{"fs.read_file", `fs := import("fs"); fs.read_file(2024)`, "(fs.read_file) argument first expects type text", "convert explicitly: string(x)"},
+		{"fs.rename second", `fs := import("fs"); fs.rename("a", [1])`, "(fs.rename) argument second expects type text", ""},
+		{"path.base int", `p := import("path"); p.base(2024)`, "(path.base) argument first expects type text (string, runes, bytes, rune or byte), got int", "convert explicitly: string(x)"},
+		{"path.join bool", `p := import("path"); p.join("a", true)`, "(path.join) argument parts[1] expects type text", "convert explicitly: string(x)"},
+		{"path.rel float", `p := import("path"); p.rel("/a", 1.5)`, "(path.rel) argument second expects type text", "convert explicitly: string(x)"},
+		{"path.match decimal", `p := import("path"); p.match(1d, "x")`, "(path.match) argument first expects type text", "convert explicitly: string(x)"},
+		{"path.dir array", `p := import("path"); p.dir(["a"])`, "(path.dir) argument first expects type text", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c, err := compileGranted(tc.src)
+			require.NoError(t, err)
+			err = c.Run(newGrantedVM())
+			var re *kavun.RuntimeError
+			require.True(t, errors.As(err, &re), "expected a RuntimeError, got %T: %v", err, err)
+			require.Equal(t, errs.KindInvalidArgumentType, re.Kind)
+			require.True(t, strings.HasPrefix(re.Message, tc.msg), "message %q should start with %q", re.Message, tc.msg)
+			require.Equal(t, tc.hint, re.Hint())
+		})
+	}
+}
+
+// A module's bytes-compatible parameter (core.OctetsArg) reads bytes, a string or runes as their octets, and an array
+// as the octets its elements store as a bytes element does (D-27 / D-36): an int in [0, 255], a byte, a bool as
+// 0 / 1. Text or any other element raises invalid_argument_type naming the element; an int out of range raises
+// invalid_value naming the range, never wraps.
+func TestModuleOctetsParameters(t *testing.T) {
+	expect(t, `h := import("hex"); out = [h.encode(b"ok"), h.encode("ok"), h.encode(u"ok"), h.encode([111, 107]), h.encode([1, true, false, byte(255), 'A'])]`,
+		[]any{"6f6b", "6f6b", "6f6b", "6f6b", "010100ff41"})
+	expect(t, `b := import("base64"); out = [b.encode([104, 105]), b.raw_encode([104, 105]), b.url_encode([104, 105]), b.raw_url_encode([104, 105])]`,
+		[]any{"aGk=", "aGk", "aGk=", "aGk"})
+	expect(t, `j := import("json"); out = [j.decode([91, 49, 93]), j.indent([91, 49, 93], "", " "), j.html_escape([60])]`,
+		[]any{[]any{1}, []byte("[\n 1\n]"), []byte(`\u003c`)})
+
+	cases := []struct{ name, src, kind, msg string }{
+		{"hex.encode text element", `h := import("hex"); h.encode(["1"])`, errs.KindInvalidArgumentType,
+			"(hex.encode) argument first[0] expects type octet (int in [0, 255], byte or bool), got string"},
+		{"hex.encode a later element", `h := import("hex"); h.encode([1, 2, 1.5])`, errs.KindInvalidArgumentType, "(hex.encode) argument first[2] expects type octet"},
+		{"hex.encode out of range", `h := import("hex"); h.encode([1, 256])`, errs.KindInvalidValue, "(hex.encode) byte value out of range [0, 255]: 256"},
+		{"hex.encode negative", `h := import("hex"); h.encode([-1])`, errs.KindInvalidValue, "(hex.encode) byte value out of range [0, 255]: -1"},
+		{"hex.encode a number", `h := import("hex"); h.encode(12)`, errs.KindInvalidArgumentType,
+			"(hex.encode) argument first expects type bytes (bytes, string, runes or an array of octets), got int"},
+		{"base64.encode runes element", `b := import("base64"); b.encode([u"a"])`, errs.KindInvalidArgumentType, "(base64.encode) argument first[0] expects type octet"},
+		{"base64.raw_url_encode out of range", `b := import("base64"); b.raw_url_encode([300])`, errs.KindInvalidValue, "(base64.raw_url_encode) byte value out of range"},
+		{"json.decode text element", `j := import("json"); j.decode(["["])`, errs.KindInvalidArgumentType, "(json.decode) argument first[0] expects type octet"},
+		{"json.indent text element", `j := import("json"); j.indent(["1"], "", " ")`, errs.KindInvalidArgumentType, "(json.indent) argument first[0] expects type octet"},
+		{"json.html_escape a decimal element", `j := import("json"); j.html_escape([1d])`, errs.KindInvalidArgumentType, "(json.html_escape) argument first[0] expects type octet"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c, err := compileGranted(tc.src)
+			require.NoError(t, err)
+			err = c.Run(newGrantedVM())
+			var re *kavun.RuntimeError
+			require.True(t, errors.As(err, &re), "expected a RuntimeError, got %T: %v", err, err)
+			require.Equal(t, tc.kind, re.Kind)
+			require.True(t, strings.HasPrefix(re.Message, tc.msg), "message %q should start with %q", re.Message, tc.msg)
+			require.Equal(t, "", re.Hint())
+		})
+	}
+}
+
 // Every module translates its library's Go errors into a raise of that module's kind, exactly once, at the
 // module boundary. Nothing answers an error value any more.
 func TestModuleFailuresRaise(t *testing.T) {
@@ -779,39 +882,49 @@ func TestClock(t *testing.T) {
 
 	module(t, "clock").call("since", "not a time").expectError()
 	module(t, "clock").call("sleep").expectError()
-	// since/until read t through the lossless time conversion: int/float/decimal unix seconds, date, time text
-	expect(t, `c := import("clock"); out = [c.until(0) < 0, c.until(0.5) < 0, c.until(1d) < 0, c.since(d"2000-01-01") > 0]`, ARR{true, true, true, true})
-	expect(t, `c := import("clock"); out = [c.since("2000-01-01T00:00:00Z".time()) > 0, c.since("2000-01-01T00:00:00Z") > 0, c.since(u"2000-01-01T00:00:00Z") > 0]`, ARR{true, true, true})
-	expect(t, `c := import("clock"); out = c.until("2200-01-01T00:00:00Z") > 0`, true)
+	// since/until take a time parameter: a time only — unix seconds, a date and time text are converted explicitly
+	expect(t, `c := import("clock"); out = [c.until(time(0)) < 0, c.until(time(0.5)) < 0, c.until(time(1d)) < 0, c.since(time(d"2000-01-01")) > 0]`, ARR{true, true, true, true})
+	expect(t, `c := import("clock"); out = [c.since("2000-01-01T00:00:00Z".time()) > 0, c.since(time("2000-01-01T00:00:00Z")) > 0, c.since(time(u"2000-01-01T00:00:00Z")) > 0]`, ARR{true, true, true})
+	expect(t, `c := import("clock"); out = c.until(t"2200-01-01T00:00:00Z") > 0`, true)
+	for _, tc := range []struct{ src, msg string }{
+		{`c.until(0)`, "(clock.until) argument first expects type time, got int"},
+		{`c.until(0.5)`, "(clock.until) argument first expects type time, got float"},
+		{`c.since(d"2000-01-01")`, "(clock.since) argument first expects type time, got date"},
+		{`c.since("2000-01-01T00:00:00Z")`, "(clock.since) argument first expects type time, got string"},
+	} {
+		requireRaise(t, `c := import("clock"); out = `+tc.src, "invalid_argument_type", tc.msg)
+	}
 	expect(t, `c := import("clock"); out = [c.sleep(0), c.sleep(-1)]`, ARR{core.Undefined, core.Undefined})
 	module(t, "clock").call("since", []byte("2000-01-01T00:00:00Z")).expectError()
 	expect(t, `c := import("clock"); s := c.now(); c.sleep(2.milliseconds()); out = c.since(s) >= 2.milliseconds()`, true)
 
-	// sleep's d is an int parameter (a whole float/decimal or int text reads, a fractional one raises); a distance
-	// past an int duration raises at both extremes instead of wrapping or saturating
-	expect(t, `c := import("clock"); out = [c.sleep(0.0), c.sleep(0d), c.sleep("0")]`, ARR{core.Undefined, core.Undefined, core.Undefined})
+	// sleep's d is an int parameter (an int, a byte, a bool; a float, a decimal and text raise whatever their value);
+	// a distance past an int duration raises at both extremes instead of wrapping or saturating
+	expect(t, `c := import("clock"); out = [c.sleep(byte(0)), c.sleep(false), c.sleep(true)]`, ARR{core.Undefined, core.Undefined, core.Undefined})
 	for _, tc := range []struct{ src, kind, msg string }{
-		{`c.sleep(1.5)`, "invalid_value", "(clock.sleep) argument first must be a whole number, got 1.5"},
-		{`c.sleep(true)`, "invalid_argument_type", "(clock.sleep) argument first expects type int, got bool"},
+		{`c.sleep(1.5)`, "invalid_argument_type", "(clock.sleep) argument first expects type int, got float"},
+		{`c.sleep(0.0)`, "invalid_argument_type", "(clock.sleep) argument first expects type int, got float"},
+		{`c.sleep(0d)`, "invalid_argument_type", "(clock.sleep) argument first expects type int, got decimal"},
+		{`c.sleep("0")`, "invalid_argument_type", "(clock.sleep) argument first expects type int, got string"},
 		{`c.sleep(b"1")`, "invalid_argument_type", "got immutable-bytes"},
-		{`c.until(m.max_int64)`, "invalid_value", "(clock.until) the duration does not fit an int"},
-		{`c.until(m.min_int64)`, "invalid_value", "(clock.until) the duration does not fit an int"},
-		{`c.until("9999-12-31T00:00:00Z")`, "invalid_value", "(clock.until) the duration does not fit an int"},
-		{`c.since(d"0001-01-01")`, "invalid_value", "(clock.since) the duration does not fit an int"},
-		{`c.since("9999-12-31")`, "invalid_value", "(clock.since) the duration does not fit an int"},
-		{`c.since(true)`, "invalid_argument_type", "expects type time (or time text, unix seconds, or a date), got bool"},
-		{`c.since("noon")`, "invalid_argument_type", "got string: "},
-		{`c.since(float("nan"))`, "invalid_value", "(clock.since) argument first is outside the time range"},
+		{`c.until(time(m.max_int64))`, "invalid_value", "(clock.until) the duration does not fit an int"},
+		{`c.until(time(m.min_int64))`, "invalid_value", "(clock.until) the duration does not fit an int"},
+		{`c.until(t"9999-12-31T00:00:00Z")`, "invalid_value", "(clock.until) the duration does not fit an int"},
+		{`c.since(time(d"0001-01-01"))`, "invalid_value", "(clock.since) the duration does not fit an int"},
+		{`c.since(time("9999-12-31"))`, "invalid_value", "(clock.since) the duration does not fit an int"},
+		{`c.since(true)`, "invalid_argument_type", "(clock.since) argument first expects type time, got bool"},
+		{`c.since("noon")`, "invalid_argument_type", "got string"},
+		{`c.since(float("nan"))`, "invalid_argument_type", "(clock.since) argument first expects type time, got float"},
 	} {
 		requireRaise(t, `c := import("clock"); m := import("math"); out = `+tc.src, tc.kind, tc.msg)
 	}
-	expect(t, `c := import("clock"); out = [c.until("2200-01-01") > 0, c.since("1800-01-01") > 0]`, ARR{true, true}) // inside ±292 years
+	expect(t, `c := import("clock"); out = [c.until(time("2200-01-01")) > 0, c.since(time("1800-01-01")) > 0]`, ARR{true, true}) // inside ±292 years
 }
 
 // requireRaise runs src with every module granted and requires a RuntimeError of the kind whose message holds msg.
 func requireRaise(t *testing.T, src, kind, msg string) {
 	t.Helper()
-	c, err := compileGranted(src)
+	c, err := compileGranted(src, "out")
 	require.NoError(t, err, src)
 	err = c.Run(newGrantedVM())
 	var re *kavun.RuntimeError
@@ -933,7 +1046,7 @@ func TestMathResultCheck(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.call, func(t *testing.T) {
-			c, err := compileGranted(`m := import("math"); out = m.` + tc.call)
+			c, err := compileGranted(`m := import("math"); out := m.` + tc.call)
 			require.NoError(t, err)
 			err = c.Run(newGrantedVM())
 			require.Error(t, err)
@@ -960,20 +1073,20 @@ out = [is_error(e), e.kind()]`, ARR{true, "invalid_value"})
 		ARR{true, true, true, true, true})
 
 	// the arguments are parameters (docs/stdlib.md § The parameter decides the role): a float parameter takes a
-	// float, an exact int, a byte or float text, never a decimal; an int parameter a whole number or int text
-	expect(t, `m := import("math"); out = [m.hypot("3", u"4"), m.hypot(b'\x03', 4), m.cbrt(1 << 53) > 0, m.ldexp(1.0, 2.0), m.ldexp("1", "3"), m.pow10(2d), m.jn(0.0, 0)]`,
-		ARR{5.0, 5.0, true, 4.0, 8.0, 100.0, 1.0})
+	// float, an exact int, a byte or a bool, never a decimal or text; an int parameter an int, a byte or a bool
+	expect(t, `m := import("math"); out = [m.hypot(3, 4.0), m.hypot(b'\x03', 4), m.cbrt(1 << 53) > 0, m.ldexp(1.0, 2), m.ldexp(true, byte(3)), m.pow10(true), m.jn(false, 0)]`,
+		ARR{5.0, 5.0, true, 4.0, 8.0, 10.0, 1.0})
 	for _, tc := range []struct{ src, kind, msg string }{
 		{`m.sin(1.5d)`, "invalid_argument_type", "(math.sin) argument first expects type float or int, got decimal"},
 		{`m.sin((1 << 53) + 1)`, "invalid_value", "(math.sin) argument first is not exactly representable as a float, got 9007199254740993"},
-		{`m.sin("inf")`, "invalid_value", `(math.sin) argument first must be a finite number, got "inf"`},
-		{`m.sin("x")`, "invalid_argument_type", "the text does not read as a float"},
-		{`m.sin(true)`, "invalid_argument_type", "got bool"},
+		{`m.sin("1.5")`, "invalid_argument_type", "(math.sin) argument first expects type float or int, got string"},
+		{`m.sin("inf")`, "invalid_argument_type", "got string"},
 		{`m.sin(time(0))`, "invalid_argument_type", "got time"},
-		{`m.ldexp(1.0, 2.9)`, "invalid_value", "(math.ldexp) argument second must be a whole number, got 2.9"},
-		{`m.pow10(true)`, "invalid_argument_type", "(math.pow10) argument first expects type int, got bool"},
-		{`m.inf(0.5)`, "invalid_value", "must be a whole number"},
-		{`m.jn(1.5, 1.0)`, "invalid_value", "must be a whole number"},
+		{`m.ldexp(1.0, 2.0)`, "invalid_argument_type", "(math.ldexp) argument second expects type int, got float"},
+		{`m.ldexp(1.0, "3")`, "invalid_argument_type", "(math.ldexp) argument second expects type int, got string"},
+		{`m.pow10(2d)`, "invalid_argument_type", "(math.pow10) argument first expects type int, got decimal"},
+		{`m.inf(0.5)`, "invalid_argument_type", "expects type int, got float"},
+		{`m.jn(1.0, 1.0)`, "invalid_argument_type", "expects type int, got float"},
 		{`m.atan2(1.0, 1d)`, "invalid_argument_type", "argument second expects type float or int, got decimal"},
 	} {
 		requireRaise(t, `m := import("math"); out = `+tc.src, tc.kind, tc.msg)
@@ -984,7 +1097,7 @@ out = [is_error(e), e.kind()]`, ARR{true, "invalid_value"})
 		ARR{0.0, 0.0, true, 1.0})
 	for _, call := range []string{`jn(65537, 1.0)`, `jn(-65537, 1.0)`, `jn(m.min_int64, 1.0)`, `jn(m.max_int64, 1.0)`,
 		`yn(65537, 1.0)`, `yn(m.min_int64, 1.0)`, `yn(m.max_int64, 1.0)`} {
-		c, err := compileGranted(`m := import("math"); out = m.` + call)
+		c, err := compileGranted(`m := import("math"); out := m.` + call)
 		require.NoError(t, err)
 		err = c.Run(newGrantedVM())
 		var re *kavun.RuntimeError
@@ -1037,9 +1150,9 @@ func TestIO(t *testing.T) {
 	_, c, err = run(`io := import("io"); out = [io.read_line(), io.read(2), io.read(0), io.read(), io.read(), io.read(3)]`, "head\nżółw\nmore")
 	require.NoError(t, err)
 	require.Equal(t, `["head", "żó", "", "łw\nmore", "", ""]`, get(c))
-	_, _, err = run(`import("io").read(2.5)`, "ab") // a count is an int parameter: a fractional one raises
-	requireKind(err, "invalid_value")
-	_, c, err = run(`io := import("io"); out = io.read(2.0)`, "ab") // … and a whole one reads
+	_, _, err = run(`import("io").read(2.0)`, "ab") // a count is an int parameter: a float raises whatever its value
+	requireKind(err, "invalid_argument_type")
+	_, c, err = run(`io := import("io"); out = io.read(byte(2))`, "ab") // … and a byte is its value
 	require.NoError(t, err)
 	require.Equal(t, `"ab"`, get(c))
 	_, c, err = run(`io := import("io"); out = [io.read(2).bytes(), io.read(1).bytes(), io.read(1000000000000)]`, "a\xffb")
@@ -1232,8 +1345,7 @@ out = [b, a == b, a.sort() == [1, 2, 3, 4, 5]]`, []any{[]any{3, 5, 4, 1, 2}, tru
 
 	for _, c := range []struct{ src, msg string }{
 		{`import("rand").generator()`, "wrong_num_arguments"},
-		{`import("rand").generator(1.5)`, "argument first must be a whole number, got 1.5"},
-		{`import("rand").generator(true)`, "argument first expects type int, got bool"},
+		{`import("rand").generator(1.5)`, "argument first expects type int, got float"},
 		{`import("rand").generator(1).draw_int(5, 5)`, "(rand.generator.draw_int) the range [5, 5) is empty"},
 		{`import("rand").generator(1).draw_int(0)`, "(rand.generator.draw_int) the range [0, 0) is empty"},
 		{`import("rand").generator(1).draw_float(1, 1)`, "(rand.generator.draw_float) the range"},

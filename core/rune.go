@@ -94,6 +94,7 @@ func RuneValue(c rune) Value {
 // 'a' + 1              // => 'b'
 // 'a' - 1              // => '`'
 // 1 + 'a'              // => 'b'
+// 'a' + true           // => 'b' — a bool is the offset 0 / 1
 // '\U0010FFFF' + 1     // Error: invalid_value: rune overflow: 1114112 is outside a rune's domain
 // '\uD7FF' + 1         // Error: invalid_value: rune overflow: 55296 is outside a rune's domain — a surrogate
 // 'a' - 98             // Error: invalid_value: rune overflow: -1 is outside a rune's domain
@@ -109,10 +110,12 @@ func RuneValue(c rune) Value {
 // '\udce9' - b'\xe9'   // => 0 — a high octet is its escape
 // ```
 //
-// | operator | with `int` | with `rune` | with `byte` | with `float` / `decimal` |
+// A `bool` is the offset 0 / 1, as an `int` is: `'a' + true` is `'b'`.
+//
+// | operator | with `int` / `bool` | with `rune` | with `byte` | with `float` / `decimal` |
 // | --- | --- | --- | --- | --- |
 // | `+` | `rune` (guarded) | raises | raises | raises |
-// | `-` | `rune` (guarded) | `int` — the distance | `int` — the distance | raises |
+// | `-` | `rune` (guarded); `int - rune` raises | `int` — the distance | `int` — the distance | raises |
 // | `*` `/` `%` | raises | raises | raises | raises |
 //
 // There is no `rune + rune`: adding two code points has no meaning.
@@ -132,6 +135,17 @@ func RuneValue(c rune) Value {
 // 'é' == b'\xe9'       // => false — the octet 0xE9 is not the symbol é
 // '\udce9' == b'\xe9'  // => true — it is its escape
 // 'ÿ' < b'\xff'        // => true — U+00FF < U+DCFF
+// ```
+//
+// A rune has one conversion to a number (its code point) and one to text (its one-symbol text), so `==` meets both:
+// `'a' == 97` and `'a' == "a"`. Text itself is never equal to a number, so equality through a rune is not
+// transitive:
+//
+// ```go
+// 'a' == "a"           // => true
+// "a" == 97            // => false — text is never equal to a number
+// 'a' in "abc"         // => true
+// 97 in "abc"          // Error: invalid_argument_type — an int is no text: write rune(97) in "abc"
 // ```
 //
 // ### As text content
@@ -387,21 +401,9 @@ func runeTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Val
 				return BoolValue(l >= r), nil
 			}
 
-		case value.Bool:
-			l := int64(other.Data)
-			r := int64(v.Data)
-			switch op {
-			case tokens.Less:
-				return BoolValue(l < r), nil
-			case tokens.Greater:
-				return BoolValue(l > r), nil
-			case tokens.LessEq:
-				return BoolValue(l <= r), nil
-			case tokens.GreaterEq:
-				return BoolValue(l >= r), nil
-			}
 		}
 
+		// a bool on the left reaches here as the int it reads as (bool's own hook widens it)
 		return Undefined, errs.NewInvalidBinaryOperatorError(op.String(), other.TypeName(), v.TypeName())
 	}
 
@@ -425,7 +427,8 @@ func runeTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Val
 			return BoolValue(l >= r), nil
 		}
 
-	case value.Int:
+	case value.Int, value.Bool:
+		// an int is an offset along the code-point axis; a bool is the offset 0 / 1
 		l := int64(v.Data)
 		r := int64(other.Data)
 		switch op {
@@ -433,20 +436,6 @@ func runeTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Val
 			return runeArithResult(l + r)
 		case tokens.Sub:
 			return runeArithResult(l - r)
-		case tokens.Less:
-			return BoolValue(l < r), nil
-		case tokens.Greater:
-			return BoolValue(l > r), nil
-		case tokens.LessEq:
-			return BoolValue(l <= r), nil
-		case tokens.GreaterEq:
-			return BoolValue(l >= r), nil
-		}
-
-	case value.Bool:
-		l := int64(v.Data)
-		r := int64(other.Data)
-		switch op {
 		case tokens.Less:
 			return BoolValue(l < r), nil
 		case tokens.Greater:

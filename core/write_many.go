@@ -221,14 +221,16 @@ func assignIndexMany(recv Value, keys []Value, vals []Value) error {
 	return ValueTypes[recv.Type].AssignIndexMany(recv, keys, vals)
 }
 
-// multiWriteNames reads the keys of a multi-write into a keyed value (dict, record) as the single write reads one:
-// a string key (AsString), else invalid_index_type.
-func multiWriteNames(keys []Value) ([]string, error) {
+// multiWriteNames reads the keys of a multi-write into the keyed value recv (dict, record) as the single write reads
+// one: a key (keyText), else invalid_index_type.
+//
+// PURE by contract.
+func multiWriteNames(recv Value, keys []Value) ([]string, error) {
 	names := make([]string, len(keys))
 	for i, k := range keys {
-		s, ok := k.AsString()
+		s, ok := keyText(k)
 		if !ok {
-			return nil, errs.NewInvalidIndexTypeError("key assign", "string", k.TypeName())
+			return nil, keyTypeError("key assign", recv, k)
 		}
 		names[i] = s
 	}

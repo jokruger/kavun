@@ -166,8 +166,8 @@ func NewRunesValue(r []rune, immutable bool) Value {
 //
 // ## Indexing and slicing
 //
-// All positions are symbol positions, each an int position read as an int parameter reads it (`int`, `byte`, whole
-// `float`/`decimal`, int text; a fractional number raises `invalid_value`, another type `invalid_index_type`).
+// All positions are symbol positions, each an int position converted per type only (an `int`, a `byte`, a `bool` as
+// 0 / 1); text, a `float`, a `decimal` and any other type raise `invalid_index_type`, whatever their value.
 // Negative indices count from the end; three-part slices take a step. A slice is strict: a bound outside
 // `-len … len`, or bounds against the step's direction, raise `index_out_of_bounds`; a `?` on a bound makes it soft
 // — clamped, and reversed bounds answer the empty slice:
@@ -175,8 +175,9 @@ func NewRunesValue(r []rune, immutable bool) Value {
 // ```go
 // u"abc"[-1]          // => 'c'
 // u"abc"[?3]          // => undefined — the soft read answers a miss with undefined
-// u"abc"["1"]         // => 'b'
-// u"abc"[1.5]         // Error: invalid_value
+// u"abc"[true]        // => 'b'
+// u"abc"["1"]         // Error: invalid_index_type — text is no position: write s[int(s)]
+// u"abc"[1.0]         // Error: invalid_index_type
 // u"abcdef"[1:5:2]    // => u"bd"
 // u"abc"[::-1]        // => u"cba"
 // u"abc"[1:9]         // Error: index_out_of_bounds
@@ -201,7 +202,7 @@ func NewRunesValue(r []rune, immutable bool) Value {
 // ([language § Multi-write](kavun:doc/language#multi-write-xk1-k2--v)):
 //
 // ```go
-// s = runes("abc")
+// s := runes("abc")
 // s[2, 0] = "xz"
 // s                       // => u"zbx"
 // s[0..2] = u"é!"
@@ -214,16 +215,17 @@ func NewRunesValue(r []rune, immutable bool) Value {
 // | --- | --- |
 // | `+` | exactly `concat(x)`: concatenation; the **receiver** (left operand) decides the result type; the operand's symbols stay apart from the receiver's, escapes included |
 // | `-` | **not defined** — raises `invalid_binary_operator` whatever the operand (an `undefined` operand raises with its own guidance); removal is [`remove`](#remove) |
-// | `*` | `repeat(n)`: the right operand is a **count**, not content — the count is read exactly as `repeat` reads it (an `int`, a `byte`, a whole `float`/`decimal`, int text; a fractional or negative count raises `invalid_value`), any other operand type, or text that does not read as an int, raises `invalid_binary_operator`. No reflected direction — `n * u` raises |
-// | `==` `!=` `<` `<=` `>` `>=` | content-based, symbol by symbol — compares across `string`/`runes`/`bytes` by text content |
-// | `in` | membership: `x in r` uses `contains`' value readings (element or run); raises on an unacceptable operand — never a silent `false` |
-// | `r[i]` | the symbol at position `i`, as a `rune` (an int position, negative counting from the end); a position outside raises `index_out_of_bounds`; [`get`](#get) is its member twin |
+// | `*` | `repeat(n)`: the right operand is a **count**, not content — an `int`, a `byte`, or a `bool` (0 / 1); a negative count raises `invalid_value`; text, a `float`, a `decimal` (whatever their value) and any other type raise `invalid_binary_operator`. No reflected direction — `n * u` raises |
+// | `==` `!=` | content-based, symbol by symbol — equal across `string`/`runes`/`bytes` by text content, and to a `rune` or a `byte` by its one-symbol text; never equal to a number or a `bool` (`u"5" == 5` is `false`) |
+// | `<` `<=` `>` `>=` | content-based, symbol by symbol, across `string`/`runes`/`bytes` |
+// | `in` | membership: `x in r` uses `contains`' value readings (element or run) — text, a `rune`, a `byte`; an `int` raises (not every int is a code point: `rune(n) in r`), and so does any other unacceptable operand — never a silent `false` |
+// | `r[i]` | the symbol at position `i`, as a `rune` (an `int`, a `byte` or a `bool`, negative counting from the end; text, a `float` or a `decimal` raises `invalid_index_type`); a position outside raises `index_out_of_bounds`; [`get`](#get) is its member twin |
 // | `r[?i]` | the soft read: a position outside answers `undefined`. See [language § Soft reads](kavun:doc/language#soft-reads-xk-and-xname) |
 // | `r[i, j, …]`, `r[i,]` | the key list (one key and a comma: a key list of one): an **array** of the symbols, each read as `r[i]`; an `array` or a `range` key is a list of positions; `r.get([i, j])` is its member twin. See [language § Key lists](kavun:doc/language#key-lists-xk1-k2) |
 // | `r@(i, j, …)` | the subset access: new **runes** of the symbols at the keys, in key order — the key list of `r[…]`, a soft miss left out; [`pick`](#pick) is its member twin. See [language § Subset access](kavun:doc/language#subset-access-xk1-k2) |
 // | `r[i:j]` | new **runes** from `i` up to `j`, as [`slice`](#slice) reads them; a bound outside `-len … len` raises `index_out_of_bounds`. See [language § Slices](kavun:doc/language#slices) |
 // | `r[?i:?j]` | the slice with soft bounds: a `?` bound out of range is clamped, and reversed bounds answer an empty value |
-// | `r[i] = x` | replaces the symbol at `i`, a position that must exist (`index_out_of_bounds`); `x` must read as one symbol (`invalid_index_type`); a frozen value raises `not_assignable` |
+// | `r[i] = x` | replaces the symbol at `i`, a position that must exist (`index_out_of_bounds`); `x` is a `rune`, an `int` or a `bool` (0 / 1) by value — a value that is no code point raises `invalid_value`, never wraps — or a byte's symbol; anything else raises `invalid_index_type`; a frozen value raises `not_assignable` |
 // | `r[i, j, …] = x` | the multi-write: `x` must have positions, one per key, each written as `r[i] = x` writes it, all or nothing. See [language § Multi-write](kavun:doc/language#multi-write-xk1-k2--v) |
 //
 // Operand acceptance — every accepted operand is text content, decoded into symbols:
@@ -234,9 +236,9 @@ func NewRunesValue(r []rune, immutable bool) Value {
 // | `bytes` | UTF-8 decode; **total** — an octet that is not a symbol becomes its [escape](kavun:type/string#undecodable-octets) |
 // | `rune` | one symbol |
 // | `byte` | one symbol: ASCII as itself, a higher octet as its [escape](kavun:type/string#undecodable-octets) — as `bytes([b])` decodes |
-// | `int` | **raises** — arithmetic keeps the numeric reading of `+`, and `concat` refuses it too; the element member `push` takes an int code point |
+// | `int` | **raises** — arithmetic keeps the numeric reading of `+`, `in` refuses it (not every int is a code point), and `concat` refuses it too; the element member `push` takes an int code point |
 // | `bool` / `float` / `decimal` | raises — ambiguous as text |
-// | `int` / `byte` / whole `float` or `decimal` / int text (`*` only) | a repeat **count**, read as `u.repeat(n)` reads it, with its results and its `invalid_value` for a bad count (text that does not read as an int raises `invalid_binary_operator`); there is no reflected `n * u` |
+// | `int` / `byte` / `bool` (`*` only) | a repeat **count**, as `u.repeat(n)` counts, a negative count raising `invalid_value`; text, a `float` or a `decimal` raises `invalid_binary_operator`; there is no reflected `n * u` |
 // | `array` / `range` / `dict` / callables | raises — the text types accept only text content |
 //
 // ```go
@@ -264,8 +266,8 @@ func NewRunesValue(r []rune, immutable bool) Value {
 //
 // 'b' in u"abc"           // => true — element
 // "bc" in u"abc"          // => true — run
-// 98 in u"abc"            // => true — 98 is 'b'; a valid code point reads as one symbol
-// 999999999 in u"abc"     // Error: invalid_value — not a code point — never a silent false
+// b'b' in u"abc"          // => true — a byte is an octet of text
+// 98 in u"abc"            // Error: invalid_argument_type — an int is no text: write rune(98) in s
 // true in u"abc"          // Error: invalid_argument_type — not text content
 // ```
 //
@@ -281,7 +283,8 @@ func NewRunesValue(r []rune, immutable bool) Value {
 // | absent | `trim` and `split` only: whitespace ∪ NUL, the [contextual default](#contextual-defaults); every other member requires its argument |
 // | function | raises on the value forms (`contains`, `count`, `index`, `keep`, `remove`, `separate`, the `trim` set, `replace`'s `old`, `split`, `split_once`, …), naming the test form (`contains_if`, `count_if`, `index_if`, `keep_if`, `remove_if`, `separate_if`, `trim_if`, `replace_if`, `split_if`, `split_once_if`, …) that takes it — a test gets the element, or `(index, element)` when it does not accept one argument ([callbacks](#callbacks)) |
 // | `string` / `runes` / `bytes` | a **run** — a contiguous subsequence (bytes decode totally; see [escapes](kavun:type/string#undecodable-octets)) |
-// | `rune` / `byte` / `int` | one **element** (a byte is its octet's symbol: ASCII as itself, above it its escape; int must be a valid code point — members only, operators refuse int) |
+// | `rune` / `byte` | one **element** (a byte is its octet's symbol: ASCII as itself, above it its escape) |
+// | `int` | raises on the match side (`r.contains(97)`, `97 in r`: not every int is a code point — write `rune(n)`); the adding members `push`, `push_first`, `insert` and `splice` store it as one element iff a valid code point |
 // | several arguments (match side) | a **set** — "∈ the set" instead of "== the argument"; the set is homogeneous: all elements or all runs, mixing raises |
 // | `array` (match side) | raises — one argument is one thing, and a member never unpacks a collection: a set held in an array is spread at the call (`s.contains(xs...)`) |
 // | several arguments (add side: `concat`/`concat_first`) | operands in order, each what `+` takes (never an `int`; one symbol by code point is `push`) — mixing freely is the point |
@@ -301,7 +304,7 @@ func NewRunesValue(r []rune, immutable bool) Value {
 // See [string: Undecodable octets](kavun:type/string#undecodable-octets) for the full model.
 //
 // ```go
-// u = bytes([0x61, 0xFF, 0x62]).runes()
+// u := bytes([0x61, 0xFF, 0x62]).runes()
 // u.len()                         // => 3
 // u[1].int()                      // => 56575 — the escape for 0xFF
 // u.is_utf8()                     // => false
@@ -431,7 +434,8 @@ var TypeRunes = ValueTypeDescr{
 // runesEncodeMatchArg: acceptance on a symbol receiver — text content as
 // SYMBOLS. rune/byte/in-range int are the element class (a byte is an octet of
 // text: ASCII as itself, a high octet as its escape); string/runes/bytes are
-// the run class.
+// the run class. The int reading is the adding members' (an element store); a
+// text-match parameter reads through runesMatchArg, which refuses an int.
 func runesEncodeMatchArg(name string, a Value) ([]rune, bool, error) {
 	switch a.Type {
 	case value.Rune:
@@ -453,6 +457,19 @@ func runesEncodeMatchArg(name string, a Value) ([]rune, bool, error) {
 		return text.DecodeOctets((*Bytes)(a.Ptr).Elements), false, nil
 	}
 	return nil, false, text.ErrNotTextContent(name, a.TypeName())
+}
+
+// runesMatchArg is runesEncodeMatchArg for a text-match parameter of a text receiver (contains, count, index,
+// replace, split, the trim set, the pad fill, …): a parameter converts per type only, so text, a rune and a byte
+// are read and an int is refused (codePointArgError) — not every int is a code point. The adding members (push,
+// insert, splice, map's results) store an element and read an int as its code point (runesEncodeMatchArg).
+//
+// PURE by contract.
+func runesMatchArg(name string, a Value) ([]rune, bool, error) {
+	if a.Type == value.Int {
+		return nil, false, codePointArgError(name, a)
+	}
+	return runesEncodeMatchArg(name, a)
 }
 
 // PURE by contract
@@ -563,8 +580,8 @@ func runesTypeEqual(v Value, other Value, final bool) bool {
 	case value.Runes:
 		t := (*Runes)(other.Ptr).Elements
 		return slices.Equal(o.Elements, t)
-	case value.String, value.Bool, value.Byte, value.Rune, value.Int, value.Decimal, value.Float:
-		t, ok := other.AsString()                     // identity for String, canonical text form for the rest
+	case value.String, value.Byte, value.Rune: // text, or the one-symbol text of a rune or a byte — never a number
+		t, ok := other.AsString()                     // identity for String, the one-symbol text for the rest
 		return ok && text.EncodeText(o.Elements) == t // no text form (a high octet) equals no text
 	}
 
@@ -740,12 +757,35 @@ func runesTypeAssignIndex(v Value, index Value, r Value) error {
 	if err != nil {
 		return err
 	}
-	c, ok := r.AsRune()
-	if !ok {
-		return errs.NewInvalidIndexTypeError("index assign value", runeTypeName, r.TypeName())
+	c, err := runesStoreValue(r)
+	if err != nil {
+		return err
 	}
 	elems[i] = c
 	return nil
+}
+
+// runesStoreValue reads the value stored into a runes element (r[i] = x, a multi-write's parts): a rune as itself;
+// an int, or a bool as 0 / 1, by value — a code point stores, anything outside the rune domain raises invalid_value,
+// never wraps; anything else through its rune conversion (a byte's symbol), else invalid_index_type.
+//
+// PURE by contract.
+func runesStoreValue(r Value) (rune, error) {
+	switch r.Type {
+	case value.Rune:
+		return rune(r.Data), nil
+	case value.Int, value.Bool:
+		i := int64(r.Data)
+		if !text.IntInRuneDomain(i) {
+			return 0, runeRangeError("index assign", i)
+		}
+		return rune(i), nil
+	}
+	c, ok := r.AsRune()
+	if !ok {
+		return 0, errs.NewInvalidIndexTypeError("index assign value", runeTypeName, r.TypeName())
+	}
+	return c, nil
 }
 
 // IMPURE by contract — x[k1, …, kn] = v: every index and every value (a rune, as the single write reads it) checked
@@ -763,9 +803,9 @@ func runesTypeAssignIndexMany(v Value, keys []Value, vals []Value) error {
 		if err != nil {
 			return err
 		}
-		c, ok := vals[i].AsRune()
-		if !ok {
-			return errs.NewInvalidIndexTypeError("index assign value", runeTypeName, vals[i].TypeName())
+		c, err := runesStoreValue(vals[i])
+		if err != nil {
+			return err
 		}
 		at[i], symbols[i] = j, c
 	}
@@ -890,7 +930,7 @@ func runesTypeAsArray(v Value) ([]Value, bool) {
 // Every member takes at least one argument (the dispatcher refuses none).
 //
 // contains_only asks about single symbols, so every argument must be exactly one symbol — never a run. A set may
-// not mix symbol-typed arguments (rune/byte/int) with text-typed ones (string/runes/bytes) where it reads runs. A
+// not mix symbol-typed arguments (rune/byte) with text-typed ones (string/runes/bytes) where it reads runs. A
 // function is never a value to match: it raises at the argument, naming the test form. Runs match leftmost-longest
 // and never overlap.
 // ---------------------------------------------------------------------------
@@ -917,7 +957,7 @@ func runesReadMatchArgs(name, test string, args []Value, symbols bool) (runesMat
 	runs := make([][]rune, 0, len(args))
 	sawSymbol, sawText := false, false
 	for _, a := range args {
-		run, isSymbol, err := runesEncodeMatchArg(name, a)
+		run, isSymbol, err := runesMatchArg(name, a)
 		if err != nil {
 			return runesMatch{}, err
 		}
@@ -1293,7 +1333,7 @@ func runesLocate(name, test string, v Value, args []Value, last bool) (Value, er
 		return locatorAnswer(name, seq.IndexRun(elems, run, last), dflt)
 	}
 
-	enc, isElement, err := runesEncodeMatchArg(name, needle)
+	enc, isElement, err := runesMatchArg(name, needle)
 	if err != nil {
 		return Undefined, err
 	}
@@ -1331,7 +1371,7 @@ func runesReadElementSet(name string, args []Value, refuse, hint string) ([]rune
 		if IsFunctionValue(a) { // the hint is about sequences: none for a function
 			return nil, elementRefusal(name, refuse, "", a.TypeName())
 		}
-		enc, isElement, err := runesEncodeMatchArg(name, a)
+		enc, isElement, err := runesMatchArg(name, a)
 		if err != nil {
 			return nil, err
 		}
@@ -1359,7 +1399,7 @@ func runesReadRunSet(name string, args []Value, onFunction, hint string) ([][]ru
 		if IsFunctionValue(a) {
 			return nil, elementRefusal(name, onFunction, hint, a.TypeName())
 		}
-		run, isElement, err := runesEncodeMatchArg(name, a)
+		run, isElement, err := runesMatchArg(name, a)
 		if err != nil {
 			return nil, err
 		}
@@ -1379,10 +1419,10 @@ func runesReadRunSet(name string, args []Value, onFunction, hint string) ([][]ru
 // runesTrimmed answers the receiver without its leading (start) and/or trailing (end) symbols that belong to the
 // set. The name is the member called and test its test form, for the errors (refuseTextSetArgs).
 func runesTrimmed(name, test string, v Value, args []Value, start, end bool) ([]rune, error) {
-	if err := refuseTextSetArgs(name, test, symbolArgKind, "symbol", "'x'", args); err != nil {
+	if err := refuseTextSetArgs(name, test, symbolSetKind, "symbol", "'x'", args); err != nil {
 		return nil, err
 	}
-	set, err := runesReadElementSet(name, args, symbolArgKind, "")
+	set, err := runesReadElementSet(name, args, symbolSetKind, "")
 	if err != nil {
 		return nil, err
 	}
@@ -1460,7 +1500,7 @@ func runesReplaced(name, test string, v Value, args []Value) ([]rune, error) {
 	if err := refuseArrayArgs(name, textArgKind, "", args[:1]); err != nil {
 		return nil, err
 	}
-	old, _, err := runesEncodeMatchArg(name, args[0])
+	old, _, err := runesMatchArg(name, args[0])
 	if err != nil {
 		return nil, err
 	}
@@ -1503,7 +1543,7 @@ func runesReadReplacement(name string, a Value) ([]rune, error) {
 	if a.Type == value.Array {
 		return nil, seq.ErrArrayArgument(name, textArgKind, "")
 	}
-	repl, _, err := runesEncodeMatchArg(name, a)
+	repl, _, err := runesMatchArg(name, a)
 	return repl, err
 }
 
@@ -1519,7 +1559,7 @@ func runesPadded(name string, v Value, args []Value, start bool) ([]rune, error)
 	}
 	fill := ' '
 	if len(args) == 2 {
-		if err := refuseArrayArgs(name, symbolArgKind, "", args[1:]); err != nil {
+		if err := refuseArrayArgs(name, symbolSetKind, "", args[1:]); err != nil {
 			return nil, err
 		}
 		set, err := runesReadElementSet(name, args[1:], "one fill element", fillRunHint)
@@ -1624,12 +1664,17 @@ func runesAddItems(name string, args []Value) ([]rune, error) {
 
 // runesPushItems reads push/push_first/insert's elements: each argument must be exactly one symbol — a text
 // argument raises even at length 1, which is the member's purpose (concat/concat_first take text); an array
-// raises with the hint to spread it.
+// raises with the hint to spread it. A bool is the element 0 / 1 and an int the symbol of its code point, as an
+// element store reads them (boolsAsInts, intsAsRunes).
 func runesPushItems(name string, args []Value) ([]rune, error) {
 	if err := refuseArrayArgs(name, symbolArgKind, "s", args); err != nil {
 		return nil, err
 	}
-	return runesReadElementSet(name, args, "one element", pushTextHint(name))
+	items, err := intsAsRunes(name, boolsAsInts(args))
+	if err != nil {
+		return nil, err
+	}
+	return runesReadElementSet(name, items, "one element", pushTextHint(name))
 }
 
 // runesDeduped answers the elements with each run of equal neighbors collapsed to one.
@@ -1657,13 +1702,17 @@ func runesUniqueElements(elems []rune) []rune {
 }
 
 // runesTypeContains is the `in` operator: every accepted operand is text content encoded into the
-// receiver's representation and matched as a run (the member's own acceptance); a function raises.
+// receiver's representation and matched as a run — text, a rune or a byte; an int is no text (not every int is a
+// code point), so it raises; a function raises.
 func runesTypeContains(v Value, e Value) (bool, error) {
 	if IsFunctionValue(e) {
 		return false, inTestRefusal(true)
 	}
 	if e.Type == value.Array {
 		return false, seq.ErrArrayArgument("in", textArgKind, "s.contains")
+	}
+	if e.Type == value.Int {
+		return false, intInTextError()
 	}
 	run, _, err := runesEncodeMatchArg("in", e)
 	if err != nil {

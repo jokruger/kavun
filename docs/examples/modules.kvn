@@ -4,16 +4,16 @@
 // Uses the sibling modules `geometry.kvn` and `double.kvn`.
 // See docs/examples.md for the explanatory write-up.
 
-io = import("io")
-geo = import("geometry")
+io := import("io")
+geo := import("geometry")
 
-radii = [1, 2, 5, 10]
-table = radii.map(r => ({r: r, area: geo.area(r), circ: geo.circ(r)}))
+radii := [1, 2, 5, 10]
+table := radii.map(r => ({r: r, area: geo.area(r), circ: geo.circ(r)}))
 
 for row in table {
   io.print(f"r={row.r:>3d}  area={row.area:>10.3f}  circ={row.circ:>10.3f}")
 }
 
 // A module can also export a single callable directly.
-double = import("double")
+double := import("double")
 io.print(double(21))   // 42

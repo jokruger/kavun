@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 
 	"github.com/jokruger/kavun/core"
-	"github.com/jokruger/kavun/core/value"
 	"github.com/jokruger/kavun/errs"
 	"github.com/jokruger/kavun/stdlib/internal/modkit"
 )
@@ -20,19 +19,24 @@ import (
 // path.split("/x/y.txt")          // => ["/x/", "y.txt"]
 // ```
 //
-// Failures: `invalid_value` (`rel`, `match`), `invalid_argument_type` (a non-string), `wrong_num_arguments`.
+// Every parameter is text: a string, runes, bytes, or a rune or a byte as its one symbol; a number or a bool is
+// refused whatever its value (write `string(x)`).
+//
+// Failures: `invalid_value` (`rel`, `match`), `invalid_argument_type` (a parameter that is no text),
+// `wrong_num_arguments`.
 //
 //kavun:module path id=value.ModulePath pure
 
-// pathArgs reads the string arguments of a fixed-count path function (one or two: the dispatcher has checked the
-// count against the template).
+// pathArgs reads the text arguments of a fixed-count path function (one or two: the dispatcher has checked the
+// count against the template), each through the text parameter reader (core.TextArg).
 func pathArgs(name string, args []core.Value) ([]string, error) {
 	out := make([]string, len(args))
 	for i, a := range args {
-		if a.Type != value.String {
-			return nil, errs.NewInvalidArgumentTypeError(name, ordinal(i), "string", a.TypeName())
+		s, err := core.TextArg(name, ordinal(i), a)
+		if err != nil {
+			return nil, err
 		}
-		out[i], _ = a.AsString()
+		out[i] = s
 	}
 	return out, nil
 }
@@ -47,10 +51,11 @@ func ordinal(i int) string {
 func pathJoin(_ core.VM, args []core.Value) (core.Value, error) {
 	parts := make([]string, len(args))
 	for i, a := range args {
-		if a.Type != value.String {
-			return core.Undefined, errs.NewInvalidArgumentTypeError("path.join", fmt.Sprintf("parts[%d]", i), "string", a.TypeName())
+		s, err := core.TextArg("path.join", fmt.Sprintf("parts[%d]", i), a)
+		if err != nil {
+			return core.Undefined, err
 		}
-		parts[i], _ = a.AsString()
+		parts[i] = s
 	}
 	return core.NewStringValue(filepath.Join(parts...)), nil
 }

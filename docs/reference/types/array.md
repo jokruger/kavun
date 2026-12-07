@@ -77,8 +77,8 @@ elements are visited. The sorts, `unique_by` and `dedup_by` have
 ## Literals and construction
 
 ```go
-uniform = [1, 2, 3]
-mixed = [1, "two", 3.0, true] // elements are any type
+uniform := [1, 2, 3]
+mixed := [1, "two", 3.0, true] // elements are any type
 ```
 
 An array literal is **constructed**, not constant: its elements are expressions evaluated when execution
@@ -101,8 +101,8 @@ array(-1)                // => [-1]
 array(undefined)         // Error: conversion: cannot convert undefined to array: value is missing
 
 // an array argument is copied, never aliased — and a frozen one comes back writable
-a = [1, 2]
-b = array(a)             // => [1, 2] — a new array
+a := [1, 2]
+b := array(a)            // => [1, 2] — a new array
 b[0] = 9                 // b is [9, 2]; a is still [1, 2]
 array(freeze([1, 2]))    // => [1, 2] — mutable again (shallow: frozen ELEMENTS stay frozen)
 
@@ -115,7 +115,7 @@ array(undefined, 3)      // => [undefined, undefined, undefined] — the preallo
 ### Indexing and slicing
 
 ```go
-a = [10, 20, 30, 40, 50]
+a := [10, 20, 30, 40, 50]
 a[0]             // => 10
 a[-1]            // => 50 — negative indices count from the end
 a[1:3]           // => [20, 30]
@@ -127,16 +127,19 @@ a[3:?1]          // => [] — the empty slice when a bound is soft
 a[7]             // Error: index_out_of_bounds: (index access) 7 out of range [0, 5]
 a[?7]            // => undefined — the soft read answers a miss with undefined
 a[?-1]           // => 50
-a[1.0]           // => 20 — a whole number is a position
-a["1":3]         // => [20, 30] — so is int text
-a[1.5]           // Error: invalid_value — never truncated
-a[true]          // Error: invalid_index_type
+a[true]          // => 20 — a bool is the position 0 / 1
+a[byte(1)]       // => 20 — so is a byte
+a[1.0]           // Error: invalid_index_type — a float is no position, whole or not
+a["1":3]         // Error: invalid_index_type — nor is text: write a[int(s):3]
+a[int("1"):3]    // => [20, 30]
+a['1']           // Error: invalid_index_type
 a[undefined:2]   // => [10, 20] — an undefined bound is an omitted one
 ```
 
-An index, a slice bound and a step are int positions, read as an int parameter reads its argument — an `int`, a
-`byte`, a whole `float` or `decimal`, int text — so `a[i:j]` reads its bounds exactly as `a.slice(i, j)` does; a
-fractional number raises `invalid_value`, and a type an int parameter refuses raises `invalid_index_type`. A slice
+An index, a slice bound and a step are int positions, converted per type only: an `int`, a `byte`, and a `bool` as
+the position 0 / 1. Text, a `float` and a `decimal` raise `invalid_index_type` whatever their value — not every
+text reads as an int, not every float is whole — and so does any other type; the conversion is written
+(`a[int(s)]`), and the hint names it where it keeps the value. A slice
 is strict, as single-element access is: a bound outside `-len … len`, or bounds against the step's direction,
 raise `index_out_of_bounds`; a `?` on a bound makes it soft — clamped, and reversed bounds answer `[]` (see
 [Slices](../../language.md#slices)). Index assignment (`a[0] = 99`) reads its index the same way, mutates in place
@@ -151,7 +154,7 @@ list (`a[?ks]`): a soft miss answers `undefined` at its position, a strict one r
 [language § Key lists](../../language.md#key-lists-xk1-k2):
 
 ```go
-a = [10, 20, 30, 40, 50]
+a := [10, 20, 30, 40, 50]
 a[0, -1]         // => [10, 50]
 a[[4, 0, 4]]     // => [50, 10, 50] — duplicates are read twice
 a[1..3]          // => [20, 30]
@@ -172,7 +175,7 @@ keys contributing its positions, so `a[ks] = v` and `a[0..2] = v` write too. `v`
 array as it was. See [language § Multi-write](../../language.md#multi-write-xk1-k2--v):
 
 ```go
-a = [1, 2, 3]
+a := [1, 2, 3]
 a[0, 2] = [10, 30]
 a                // => [10, 2, 30]
 a[0..2] = "xy"
@@ -190,10 +193,10 @@ a[0, 1] = 5      // Error: invalid_unpack_type — one value is never written to
 | --- | --- |
 | `a + b` | exactly `concat(b)`: `b` must be an `array`, whose elements are joined; **any other value** raises `invalid_binary_operator` — one element is `push(x)`; an `undefined` or an `error` operand raises too |
 | `x + a` | **not defined** — raises; a left operand that is not an array has no `+` with one |
-| `a * n` | `repeat(n)`: the right operand is a **count**, not an element — the count is read exactly as `repeat` reads it (an `int`, a `byte`, a whole `float`/`decimal`, int text; a fractional or negative count raises `invalid_value`), any other operand type, or text that does not read as an int, raises `invalid_binary_operator`. No reflected direction — `n * a` raises |
+| `a * n` | `repeat(n)`: the right operand is a **count**, not an element — an `int`, a `byte`, or a `bool` (0 / 1); a negative count raises `invalid_value`; text, a `float`, a `decimal` (whatever their value) and any other type raise `invalid_binary_operator`. No reflected direction — `n * a` raises |
 | `a - x` | **not defined** — raises `invalid_binary_operator` whatever `x` is (an `undefined` operand raises with its own guidance); removal is [`remove`](#remove) |
-| `x in a` | exactly `contains(x)`: the operand is **one element**, whatever its type (an `array` included); a function operand raises — an operator operand is always a value |
-| `a[i]` | the element at position `i` (an int position, negative counting from the end); a position outside the array raises `index_out_of_bounds`; [`get`](#get) is its member twin |
+| `x in a` | exactly `contains(x)`: the operand is **one element**, whatever its type (an `array` included), found by `==` — so text never matches a number (`"1" in [1]` is `false`); a function operand raises — an operator operand is always a value |
+| `a[i]` | the element at position `i` (an `int`, a `byte` or a `bool`, negative counting from the end; text, a `float` or a `decimal` raises `invalid_index_type`); a position outside the array raises `index_out_of_bounds`; [`get`](#get) is its member twin |
 | `a[?i]` | the soft read: a position outside the array answers `undefined` (a key that is no position still raises). See [language § Soft reads](../../language.md#soft-reads-xk-and-xname) |
 | `a[i, j, …]`, `a[i,]` | the key list (one key and a comma: a key list of one): an **array** of the elements, each read as `a[i]`; an `array` or a `range` key is a list of positions; `a.get([i, j])` is its member twin. See [language § Key lists](../../language.md#key-lists-xk1-k2) |
 | `a@(i, j, …)` | the subset access: a new **array** of the elements at the keys, in key order — the key list of `a[…]`, a repeated key repeated, a soft miss (`?`) left out; [`pick`](#pick) is its member twin. See [language § Subset access](../../language.md#subset-access-xk1-k2) |
@@ -201,7 +204,7 @@ a[0, 1] = 5      // Error: invalid_unpack_type — one value is never written to
 | `a[?i:?j]` | the slice with soft bounds: a `?` bound out of range is clamped, and reversed bounds answer `[]` |
 | `a[i] = v` | replaces the element at `i`, a position that must exist (`index_out_of_bounds`); a frozen array raises `not_assignable` |
 | `a[i, j, …] = v` | the multi-write: `v` must have positions, one per key, written in key order, all or nothing. See [language § Multi-write](../../language.md#multi-write-xk1-k2--v) |
-| `==` / `!=` | deep equality, element by element, through any nesting; a function element is a slot — it matches any function, uncompared, and nothing else |
+| `==` / `!=` | deep equality, element by element, through any nesting, each pair by `==` (`[1] == [1.0]` is `true`, `[1] == ["1"]` is `false`); a function element is a slot — it matches any function, uncompared, and nothing else |
 | `<` `>` `<=` `>=` | **not defined** — raises; an array has no total order. `sort()` orders the *elements*, which must be mutually comparable |
 
 A function has no equality ([function](function.md)), so equality compares an array's data: two
@@ -244,12 +247,11 @@ undefined + [1]          // Error: invalid_binary_operator: undefined + array �
 ```go
 [1, 2] * 3               // => [1, 2, 1, 2, 1, 2]
 [1, 2] * 0               // => []
-[1, 2] * 2.0             // => [1, 2, 1, 2] — a lossless numeric is a count
-[1, 2] * "2"             // => [1, 2, 1, 2] — int text too, as repeat("2") reads it
-[1, 2] * 2.5             // Error: invalid_value: (*) the count must be a whole number
+[1, 2] * true            // => [1, 2] — a bool is the count 0 / 1
+[1, 2] * 2.0             // Error: invalid_binary_operator: array * float — a float is no count, whole or not
+[1, 2] * "2"             // Error: invalid_binary_operator: array * string — nor is text: write a.repeat(int(n))
 [1, 2] * -1              // Error: invalid_value: (*) repeat count must be non-negative
 [1, 2] * [3]             // Error: invalid_binary_operator: array * array — not a count
-[1, 2] * "x"             // Error: invalid_binary_operator: array * string: the text does not read as an int
 3 * [1, 2]               // Error: invalid_binary_operator: int * array
 ```
 
@@ -276,7 +278,7 @@ rows := [[1, 2], [3, 4]]
 [1, 2] in rows                     // => true
 undefined in [undefined, 1]        // => true
 [{a: [1]}] == [{a: [1]}]           // => true — deep equality, through any nesting
-f = func(x) { return true }
+f := func(x) { return true }
 f in [1, 2]    // Error: invalid_value: (in) an operator operand is always a value — hint: to test the elements, use contains_if(f) or any(f)
 ```
 
@@ -375,14 +377,14 @@ match family — `join([sep])`, `first([default])`, … — are not defaults of 
 ## Copies, freezing, rendering, truthiness
 
 ```go
-a = [[1]]
-b = a.copy()
+a := [[1]]
+b := a.copy()
 b[0][0] = 9            // a is still [[1]]
-c = a.copy_shallow()
+c := a.copy_shallow()
 c[0][0] = 7            // a is now [[7]] — nested values shared
 
-d = [1]
-f = d.freeze()
+d := [1]
+f := d.freeze()
 d[0] = 9               // d is [9]; f stays [1]
 is_immutable(f)        // => true
 
@@ -401,8 +403,8 @@ returns the receiver, so twins chain and `y = x.m(args)` leaves the same content
 On a frozen receiver every twin raises kind `not_mutable`:
 
 ```go
-a = [1]
-b = a                        // b shares a's body
+a := [1]
+b := a                       // b shares a's body
 a.concat_in_place([2, 3])
 b                            // => [1, 2, 3] — no reassignment needed
 
@@ -645,8 +647,8 @@ Split into arrays of up to `n` elements, each a copy.
 
 ```go
 [1, 2, 3, 4, 5].chunk(2)       // => [[1, 2], [3, 4], [5]]
-a = [1, 2, 3, 4]
-c = a.chunk_view(2)
+a := [1, 2, 3, 4]
+c := a.chunk_view(2)
 c[0][0] = 9
 a                              // => [9, 2, 3, 4]
 ```
@@ -780,12 +782,14 @@ the length is [`len`](#len). A function raises: the test form is [`count_if`](#c
 
 Count the elements by what `fn` answers for each: a `dict` from each result to its count.
 
-The keys are [`group_by`](#group_by)'s — each result converted as [`dict`](#dict) converts a key, a result with
-no text raising `conversion` — and each value is the `int` count of the elements with that key.
+The keys are [`group_by`](#group_by)'s — each result read as [`dict`](#dict) reads a key: text, a `rune` or a
+`byte`; a number, a `bool` or any other result raises `conversion` — and each value is the `int` count of the
+elements with that key.
 
 ```go
 ["apple", "bob", "avocado", "cat"].count_by(w => w[0])   // => dict({"a": 2, "b": 1, "c": 1})
-[1, 2, 3, 4, 5].count_by(x => x % 2)                     // => dict({"0": 2, "1": 3}) — text keys
+[1, 2, 3, 4, 5].count_by(x => string(x % 2))             // => dict({"0": 2, "1": 3})
+[1, 2, 3, 4, 5].count_by(x => x % 2)                     // Error: conversion
 ["x", "y", "x"].count_by(x => x)                         // => dict({"x": 2, "y": 1})
 ```
 
@@ -897,11 +901,17 @@ In-place twin of `dedup`; a function element raises before anything changes.
 
 Convert the elements, each exactly a 2-element array `[key, value]`, to the entries of a `dict`.
 
-Keys go through their own string conversion; a repeated key — last wins.
+A key is read as `d[k]` reads one: text (`string`, `runes`, `bytes`), or a `rune` or a `byte` as its one-symbol
+text. A number, a `bool` or any other key raises `conversion` — the keys are text and a number's text depends on
+its format, so the conversion is written: `[string(k), v]`. A repeated key — last wins. An element that is not
+an entry raises `conversion` too; the trailing `default` is answered instead of either refusal.
 
 ```go
 [["usd", 100], ["eur", 90]].dict()   // => dict({"eur": 90, "usd": 100})
-[[1, "x"], [true, "y"]].dict()       // => dict({"1": "x", "true": "y"})
+[['a', "x"], [b"b", "y"]].dict()     // => dict({"a": "x", "b": "y"})
+[[1, "x"], [true, "y"]].dict()       // Error: conversion
+[[string(1), "x"]].dict()            // => dict({"1": "x"})
+[[1, "x"]].dict(dict())              // => dict({}) — the default
 [["a", 1], ["a", 2]].dict()          // => dict({"a": 2}) — last wins
 [["a", 1]].record()                  // => {"a": 1}
 ```
@@ -980,8 +990,8 @@ The callback gets the element, or `(index, element)` when it does not accept one
 Early exit belongs to `for`/`break` or a search member.
 
 ```go
-sum = 0
-r = [1, 2, 3].for_each(func(v) { sum += v; return false })
+sum := 0
+r := [1, 2, 3].for_each(func(v) { sum += v; return false })
 sum    // => 6 — the false did not stop it
 r      // => [1, 2, 3] — the receiver
 ```
@@ -1028,16 +1038,18 @@ a.get("x", 0)          // Error: invalid_index_type — a key of the wrong type 
 Group the elements by what `fn` answers for each: a `dict` from each result to the array of its elements.
 
 `fn` gets the element, or `(index, element)` when it does not accept one argument ([callbacks](#callbacks)), once
-per element. Its result becomes a key exactly as [`dict`](#dict) converts the key of an entry — its text — so
-`1` and `"1"` are one key; a result with no text (an array, a dict, `undefined`, a function) raises
-`conversion`, as `dict` does. Each array holds the original elements in their original order. The counts alone
-are [`count_by`](#count_by).
+per element. Its result is a key exactly as [`dict`](#dict) reads the key of an entry: text, or a `rune` or a
+`byte` as its one-symbol text. Any other result — a number, a `bool`, an array, `undefined`, a function — raises
+`conversion`, as `dict` does: the keys are text and a number's text depends on its format, so the callback
+writes the conversion (`string(...)`). Each array holds the original elements in their original order. The
+counts alone are [`count_by`](#count_by).
 
 ```go
 words := ["apple", "bob", "avocado", "cat"]
-words.group_by(w => w[0])        // => dict({"a": ["apple", "avocado"], "b": ["bob"], "c": ["cat"]})
-words.group_by(w => w.len())     // => dict({"3": ["bob", "cat"], "5": ["apple"], "7": ["avocado"]}) — text keys
-[1, 2].group_by(x => [x])        // Error: conversion
+words.group_by(w => w[0])                  // => dict({"a": ["apple", "avocado"], "b": ["bob"], "c": ["cat"]})
+words.group_by(w => string(w.len()))       // => dict({"3": ["bob", "cat"], "5": ["apple"], "7": ["avocado"]})
+words.group_by(w => w.len())               // Error: conversion
+[1, 2].group_by(x => [x])                  // Error: conversion
 ```
 
 <a id="has_prefix"></a>
@@ -1471,14 +1483,15 @@ In-place twin of `remove_suffix`.
 
 Concatenate the array with itself `n` times; `a * n` is the operator form.
 
-The count must be a whole non-negative number: `2.0` converts, `1.5` raises — never silent truncation. A result
-past `4294967296` elements raises rather than exhausting the host.
+The count is an int parameter, non-negative: an `int`, a `byte` or a `bool` (0 / 1); a `float` raises whatever its
+value (`int(f)` converts) — never silent truncation. A result past `4294967296` elements raises rather than
+exhausting the host.
 
 ```go
 [1, 2].repeat(3)       // => [1, 2, 1, 2, 1, 2]
 [1, 2] * 3             // => [1, 2, 1, 2, 1, 2] — the operator form
-[1, 2].repeat(2.0)     // => [1, 2, 1, 2]
-[1, 2].repeat(1.5)     // Error: invalid_value: (repeat) argument first must be a whole number, got 1.5
+[1, 2].repeat(int(2.0))  // => [1, 2, 1, 2]
+[1, 2].repeat(2.0)     // Error: invalid_argument_type: (repeat) argument first expects type int, got float
 ```
 
 <a id="replace"></a>
@@ -1641,7 +1654,7 @@ Equivalent to `a[start:end]` with a name usable in a chain, and as strict: a bou
 (`a[1:?99]`); see [Slices](../../language.md#slices).
 
 ```go
-a = [1, 2, 3]
+a := [1, 2, 3]
 a.slice(1, 3)      // => [2, 3]
 a.slice(-2)        // => [2, 3]
 a.slice()          // => [1, 2, 3] — full copy
@@ -1659,8 +1672,8 @@ The sharing twin of [`slice`](#slice).
 The free `is_view(x)` reports it; see [container semantics](../../container_semantics.md) before using views.
 
 ```go
-a = [1, 2, 3, 4]
-b = a.slice_view(1, 3)
+a := [1, 2, 3, 4]
+b := a.slice_view(1, 3)
 b[0] = 99
 a              // => [1, 99, 3, 4]
 is_view(b)     // => true
@@ -1770,13 +1783,18 @@ In-place twin of `splice`.
 
 Convert each element to one symbol of a `string`: ints are read as code points, runes and bytes as themselves.
 
-Each element becomes one symbol/octet: ints are read as code points (for `bytes`, octet values 0–255), runes and
-bytes as themselves.
+Each element becomes one symbol/octet, read as a store into an element of a `runes` / `bytes` reads it: an int —
+or a bool, as 0 / 1 — by value, as a code point (for `bytes`, an octet 0–255); a value out of that range raises
+`invalid_value`, never wraps. Runes and bytes are themselves. The trailing default answers an element that does
+not convert, a value out of range included.
 
 ```go
 [72, 105].string()       // => "Hi"
 [72, 105].runes()        // => u"Hi"
 [72, 105].bytes()        // => bytes([72, 105])
+[72, true].bytes()       // => bytes([72, 1])
+[72, 300].bytes()        // Error: invalid_value
+[72, 300].bytes(b"")     // => bytes([])
 [1, "a"].string()        // Error: conversion: cannot convert array to string
 ```
 

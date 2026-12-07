@@ -43,22 +43,22 @@ something you can actually observe for them — from your perspective they behav
 Literal examples:
 
 ```go
-i = 42
-f = 3.14
-d = 1.23d
-c = 'A'              // rune (Unicode code point, or an octet escape '\udcNN' — see docs/reference/types/string.md)
-bc = b'A'            // byte (single-byte literal)
-s = "hello"          // string, double-quoted
-rs = u"привіт"       // runes (unicode string), u"..." syntax
-bs = b"hello"        // bytes, b"..." syntax
-ts = t"2024-01-01"   // time, t"..." syntax — the strict grammar of docs/reference/types/time.md; a bad literal is a compile error
-ds = d"2024-01-01"   // date, d"YYYY-MM-DD" syntax — a civil day, no clock or zone (docs/reference/types/date.md)
-id = uuid"f81d4fae-7dec-11d0-a765-00a0c91e6bf6"   // uuid, uuid"..." syntax — the text uuid(s) reads (docs/reference/types/uuid.md); a bad literal is a compile error
-r = `raw string`     // raw string, backtick-quoted
-raw_re = r"\d+\w*"   // raw string (no escape processing), r"..." syntax
-fs = f"x={i:5d}"     // f-string (interpolated), f"..." syntax
-b = true
-u = undefined
+i := 42
+f := 3.14
+d := 1.23d
+c := 'A'             // rune (Unicode code point, or an octet escape '\udcNN' — see docs/reference/types/string.md)
+bc := b'A'           // byte (single-byte literal)
+s := "hello"         // string, double-quoted
+rs := u"привіт"      // runes (unicode string), u"..." syntax
+bs := b"hello"       // bytes, b"..." syntax
+ts := t"2024-01-01"  // time, t"..." syntax — the strict grammar of docs/reference/types/time.md; a bad literal is a compile error
+ds := d"2024-01-01"  // date, d"YYYY-MM-DD" syntax — a civil day, no clock or zone (docs/reference/types/date.md)
+id := uuid"f81d4fae-7dec-11d0-a765-00a0c91e6bf6"  // uuid, uuid"..." syntax — the text uuid(s) reads (docs/reference/types/uuid.md); a bad literal is a compile error
+r := `raw string`    // raw string, backtick-quoted
+raw_re := r"\d+\w*"  // raw string (no escape processing), r"..." syntax
+fs := f"x={i:5d}"    // f-string (interpolated), f"..." syntax
+b := true
+u := undefined
 ```
 
 The quoted literals share one escape set (`\n`, `\t`, `\r`, `\\`, `\xNN`, octal `\NNN`, `\uNNNN`, `\UNNNNNNNN`; a quote
@@ -99,16 +99,29 @@ Truthiness:
 Truthiness has two spellings — the member `x.is_true()` and the free `is_true(x)` (which also serves `record`,
 the one type with no member surface — `r.is_true()` calls a field named `is_true`) — plus the implicit contexts (`if`, `!`, `&&`/`||`).
 
-Equality is coercive across types. `==` tries to convert both sides to a common type, exactly and
-commutatively — never approximately, and never with an error for unrelated types (the one operand it refuses is
-a function, below):
+Equality compares exact values, commutatively — never approximately, and never with an error for unrelated types
+(the one operand it refuses is a function, below). Across the numbers — `bool` (as 0 / 1), `byte`, `int`, `float`,
+`decimal` — it compares the values themselves, with no conversion. Text (`string`, `runes`, `bytes`) equals text by
+content, and a `rune` or a `byte` equals both its number and its one-symbol text; text is **never** equal to a
+number or a `bool` — not every text reads as a number, and a number's text depends on its format — so the
+conversion is written (`string(n) == s`, `n == int(s)`). Everything built on equality follows: `in`, `contains`,
+`index`, `count`, `remove`, `unique`, `dedup`, and the equality of arrays, dicts and records, element by element:
 
 ```go
-1 == "1"      // true
-true == 1     // true
-true == 2     // false (bool converts to 0/1)
-[1] == ["1"]  // true
-array() == 5  // false, not an error -- unrelated types simply aren't equal
+1 == 1.0           // true
+true == 1          // true
+true == 2          // false (a bool is 0 / 1)
+1.5 == 1.5d        // true -- exact values
+0.1 == 0.1d        // false -- float 0.1 is not exactly a tenth
+1 == "1"           // false -- text is never equal to a number
+true == "true"     // false
+[1] == ["1"]       // false -- element by element, the same rule
+"1" in [1]         // false
+[1, "1"].unique()  // [1, "1"]
+"ab" == u"ab"      // true -- text equals text across the family
+'a' == "a"         // true -- a rune equals its text ...
+'a' == 97          // true -- ... and its code point (so "a" == 'a' == 97, yet "a" != 97)
+array() == 5       // false, not an error -- unrelated types simply aren't equal
 ```
 
 The one operand `==` refuses is a function: equality asks whether two values hold the same data, and a function is
@@ -129,7 +142,7 @@ f != undefined            // true
 {a: 1, h: f} == {a: 1, h: 0}     // false
 ```
 
-`uuid` takes no part in the coercion: a uuid equals only a uuid, so `uuid"f81d4fae-7dec-11d0-a765-00a0c91e6bf6" ==
+`uuid` takes no part in the cross-type equality: a uuid equals only a uuid, so `uuid"f81d4fae-7dec-11d0-a765-00a0c91e6bf6" ==
 "f81d4fae-7dec-11d0-a765-00a0c91e6bf6"` is `false` (compare `u.string()`, or parse the text), and it orders only
 against another uuid.
 
@@ -257,30 +270,36 @@ constant is shared, and anything constructed at run time is yours.
 
 ## Variables and scope
 
-Kavun supports three declaration forms:
+A variable is declared by one of three forms, and only by them:
 
 - `var x` declares `x` in the current scope and initializes it to `undefined`.
 - `var x = expr` declares `x` in the current scope and assigns `expr`.
 - `x := expr` is shorthand for `var x = expr`.
 
-By default, plain `=` assignment is **smart**:
+Every other assignment — `x = expr`, `x ?= expr`, the compound operators (`+=`, `-=`, …) and `x++` / `x--` — writes
+a variable already declared, in the current scope or an enclosing one. On a name no scope declares it is a compile
+error, and the hint writes the declaration:
 
-- If the identifier already exists in current or outer scope, `x = expr` assigns to that variable.
-- If it does not exist, `x = expr` declares it in the current scope and assigns `expr`.
+```go
+total := 0
+total = total + 1  // assigns the declared total
+count = 1          // Compile Error: 'count' is not declared (hint: declare it: count := …)
+totl = total + 1   // Compile Error: 'totl' is not declared (hint: declare it: totl := …, or did you mean total?)
+```
 
-Compound assignment operators (`+=`, `-=`, etc.) are always strict and require an existing variable.
-
-You can switch plain `=` to strict mode in the compiler/CLI, where unresolved `x = expr` becomes a compile error.
+So `x = expr` has one reading — it never creates a variable — and a misspelled name is caught when the script
+compiles instead of silently becoming a new variable. A name the host binds is declared by the host: the script
+assigns it with `=` ([embedding.md § Inputs and Outputs](embedding.md#inputs-and-outputs)).
 
 Redeclaring with `:=` in the same scope is a compile error. Variables declared inside `if`/`for` blocks are local to
 that block. Closures capture free variables by reference, so mutations are visible from the outer scope:
 
 ```go
-counter = func() {
-    n = 0
+counter := func() {
+    n := 0
     return func() { n += 1; return n }
 }
-inc = counter()
+inc := counter()
 inc() // 1
 inc() // 2
 ```
@@ -288,19 +307,22 @@ inc() // 2
 ### Conditional assignment (`?=`)
 
 `x ?= y` assigns `y` to `x` only when a soft read of `x` (see [Soft reads](#soft-reads-xk-and-xname)) answers
-`undefined`: `x` holds `undefined`, `x` is a name not declared yet (it is declared and assigned, exactly as `x = y`
-declares it), or the target `d[k]`, `r.k`, `a[i]` is a missing part or a part holding `undefined`. Otherwise `x` is
-untouched. `y` is evaluated **only** when the assignment happens, and the target's receiver and key are evaluated
-once:
+`undefined`: `x` holds `undefined`, or the target `d[k]`, `r.k`, `a[i]` is a missing part or a part holding
+`undefined`. Otherwise `x` is untouched. `y` is evaluated **only** when the assignment happens, and the target's
+receiver and key are evaluated once. It is an assignment, never a declaration: a name no scope declares is a compile
+error, as for `=`.
 
 ```go
-x ?= 10            // x was not declared: x = 10
+var x
+x ?= 10            // x is undefined: x = 10
 x ?= 20            // x is 10: nothing happens
 n := 0
 n ?= 5             // 0 is a value: n stays 0 (as "", false and [] do)
 port := undefined
 port ?= 8080       // 8080
-opts ?= f()        // f() is called only when opts is undefined or new
+var opts
+opts ?= f()        // f() is called only when opts is undefined
+limit ?= 10        // Compile Error: 'limit' is not declared
 
 d := dict({a: 1})
 d["a"] ?= 0        // present: untouched
@@ -451,8 +473,8 @@ afterward.
 In `if` and `for` statements, plain `=` and `:=` create different scope contexts:
 
 ```go
-x = 0
-y = 0
+x := 0
+y := 0
 if x = 10; x > 0 {
     y = 1
 } else {
@@ -464,8 +486,8 @@ if x = 10; x > 0 {
 vs
 
 ```go
-x = 0
-y = 0
+x := 0
+y := 0
 if x := 10; x > 0 {
     y = 1
 } else {
@@ -474,7 +496,7 @@ if x := 10; x > 0 {
 // x == 0, y == 1 (:= declares new local x in if block)
 ```
 
-In the first example, `x` already exists in outer scope, so `x = 10` modifies that outer variable. In the second
+In the first example, `x = 10` assigns the outer `x` — an assignment never declares. In the second
 example, `x := 10` declares a new local variable `x` confined to the if block scope. The outer `x` remains unchanged.
 
 #### Headers share scope with their own block
@@ -521,6 +543,7 @@ name — whether through an ordinary `:=`, or through its own nested header (a n
 `else if`, or a nested function's own parameter list):
 
 ```go
+y := 0
 if x := 10; true {
     if true { x := 20 }          // OK: fresh scope one level deeper
     if x := 20; true { y = x }   // OK: the nested if's own init reopens the name
@@ -541,13 +564,14 @@ x := 1
 if x := 2; true {
     x = 10     // reassigns the if-scoped x, not the outer one
 }
-out = x        // 1: the outer x was never touched
+out := x       // 1: the outer x was never touched
 ```
 
-### Shadowing and reassigning builtins
+### Shadowing builtins
 
 Builtin functions (`len`, `copy`, `int`, `string`, etc.) behave like pre-seeded global values: they may be shadowed
-in inner scopes via `:=` and reassigned at the top level via `:=` or `=`.
+via `:=` in any scope, the top level included. A builtin has no storage, so `=` on its name is a compile error
+(`cannot assign to builtin 'len'`, hint `declare it: len := …`).
 
 ```go
 len := func(x) { return 0 }       // top-level: replaces `len` in this script
@@ -561,19 +585,19 @@ g := f()                           // 10
 h := len("ab")                     // outer scope still sees the builtin: 2
 ```
 
-Reassignment is **per-script** and does not affect:
+Shadowing is **per-script** and does not affect:
 
 - the original builtin registry inside the VM (a single VM running multiple scripts is unaffected — each script
   compiles against a fresh symbol table);
 - imported modules (each module compiles with its own table seeded from the original builtins);
-- already-emitted bytecode at earlier call sites in the same script (a reference compiled before the reassignment line
+- already-emitted bytecode at earlier call sites in the same script (a reference compiled before the shadowing line
   still resolves to the original builtin).
 
 Compound assignments (`+=`, `-=`, etc.) on a builtin name remain a compile error, since builtins have no addressable
 storage to read-modify-write.
 
 One exception: the `low..high` range literal (see [Range literals](#range-literals)) is sugar for `range(...)` but is
-not itself a reference to the identifier `range`, so reassigning `range` has no effect on it — only on `range(...)`
+not itself a reference to the identifier `range`, so shadowing `range` has no effect on it — only on `range(...)`
 written out explicitly.
 
 ## Expressions
@@ -581,11 +605,11 @@ written out explicitly.
 Kavun has arithmetic, comparison, logical, bitwise, membership, and conditional operators.
 
 ```go
-x = 10 > 5 ? "yes" : "no"
-found = "el" in "hello"      // true - substring check
-found2 = 2 in [1, 2, 3]      // true - element check
-has_key = "a" in {a: 1}      // true - key check
-missing = "z" not in "hello" // true - negated membership check
+x := 10 > 5 ? "yes" : "no"
+found := "el" in "hello"      // true - substring check
+found2 := 2 in [1, 2, 3]      // true - element check
+has_key := "a" in {a: 1}      // true - key check
+missing := "z" not in "hello" // true - negated membership check
 ```
 
 ### Operator precedence
@@ -602,9 +626,28 @@ From lowest to highest:
 | 5     | `*` `/` `%` `<<` `>>` `&` `&^`            |
 
 Unary operators: `-`, `+` (the numeric identity: answers on the types `-` answers on — `int`, `float`, `decimal`, `byte` — and raises `invalid_unary_operator` on any other), `!`, `^` (bitwise complement). Ternary `?:` binds looser than all binary operators. The
-range literal `..` binds looser than arithmetic but tighter than comparison, so `1..n+1` means `1..(n+1)` and
-`1..n < 5` means `(1..n) < 5` (a runtime error, since a range isn't comparable with `<` — wrap the range in `.array()`
-or similar first if you need that).
+range literal `..` is not in the binary climb: its high bound is an arithmetic expression, so `1..n+1` means
+`1..(n+1)` and `1..n < 5` means `(1..n) < 5` (a runtime error, since a range isn't comparable with `<` — wrap the
+range in `.array()` or similar first if you need that); its low bound is the whole binary expression before it, a
+comparison included, so `3 in 0..5` parses `(3 in 0)..5` and raises — write `3 in (0..5)`.
+
+**An expression has one reading.** An operand of a comparison is never itself a comparison written without
+parentheses: `a < b < c`, `a == b == c`, `a in xs == true` are parse errors, because each has two readings —
+`a < b && b < c` in mathematics, `(a < b) < c` by evaluation order. So is `x > 0 & y > 0`, which by the levels above
+parses `x > (0 & y) > 0`. An unparenthesized `!` operand of a comparison is refused the same way: `!x > 0` reads
+`!(x > 0)` in some languages and `(!x) > 0` in others. Unary `-` is unaffected (`-x > 0`). Parentheses make one
+reading, and `&&` / `||` join comparisons; the error's hint writes the forms from your operands:
+
+```go
+a < b && b < c       // each pair
+(a < b) == c         // the result of a < b compared with c
+(x > 0) & (y > 0)    // bool & bool: AND, both sides evaluated
+!(x > 0)             // the comparison negated
+(!x) > 0             // the negation compared
+flags & 4 == 0       // (flags & 4) == 0 -- one comparison, one reading
+a < b < c            // Parse Error: comparisons do not chain
+!x > 0               // Parse Error: a '!' operand of a comparison takes parentheses
+```
 
 ### Complete operator list
 
@@ -619,6 +662,26 @@ or similar first if you need that).
 | Compound assignment        | `+=` `-=` `*=` `/=` `%=` `&=` `\|=` `^=` `<<=` `>>=` `&^=` |
 | Increment and decrement    | `++` `--`                                                  |
 | Variadic spread in calls   | `...`                                                      |
+
+Numbers mix only where nothing is lost: `int` with `float` answers a `float`, `int` with `decimal` a `decimal`
+(`float` with `decimal` raises). A `bool` is the int `1` / `0` and a `byte` its value wherever a number is expected —
+on either side of arithmetic and ordering, in an index, a slice bound, the `*` count, a time / date offset (a
+`bool` is a rune offset too) — and the result takes the other side's type; two bools add as ints. A byte with a byte
+stays modular for `+`, `-`, the bitwise operators and the shifts; `*`, `/` and `%` between two bytes raise
+([byte](reference/types/byte.md#operators)). `&`, `|` and
+`^` between two bools are AND, OR and XOR (both sides evaluated; `&&` / `||` short-circuit and answer the deciding
+operand); a bool next to an int there raises, so `member & x > 0` — which reads `(member & x) > 0` — is refused:
+
+```go
+true + 1                 // 2
+(3 > 0) * 10.25d         // 10.25d
+true + true              // 2
+-true                    // -1
+1 + byte(255)            // 256 -- the richer type wins; byte(255) + byte(1) is byte(0)
+"ab" * true              // "ab"
+true & false             // false
+true & 1                 // runtime error: invalid_binary_operator: bool & int
+```
 
 Text concatenation uses `+` between `string`/`bytes`/`runes` and the `byte`/`rune` scalars — the LEFT operand
 (the receiver) decides the result type, and there is no implicit stringification of unrelated types in either
@@ -639,10 +702,13 @@ only — `[1, 2] + [3]` is `[1, 2, 3]`, while `[1, 2] + 3` raises (one element i
 array on the right of anything that is not an array (`3 + [1, 2]`). `-` (and `-=`) is not defined on `array`,
 `string`, `runes`, `bytes` or `dict` — what it would remove has no one reading — and raises, its hint naming
 `remove`; it stays on numbers, `date` and `time`. `in` is the `contains` member: `y in x` tests whether `y` is one
-element of `x` (a key of a dict, a symbol or a piece of a text), whatever `y`'s type. `*` is `repeat`'s operator form on the four
+element of `x` (a key of a dict, a symbol or a piece of a text), whatever `y`'s type, found by `==` on an array
+(`"1" in [1]` is `false`); on text an `int` raises (not every int is a code point: `rune(97) in "abc"`), and a
+dict or record key is text, a `rune` or a `byte` (`1 in d` raises: `string(1) in d`). `*` is `repeat`'s operator form on the four
 buildable sequences (`array`/`string`/`runes`/`bytes`) — `x * n` is `x.repeat(n)`, the right operand being a
-**count**, not an element, read exactly as `repeat` reads it (`"ab" * "2"` is `"abab"`, `"ab" * 2.5` raises
-`invalid_value`; a type that is no count, or text that does not read as an int, raises `invalid_binary_operator`); there is no reflected `n * x`, and element-wise arithmetic is reserved for a future dotted family
+**count**, not an element: an `int`, a `byte`, or a `bool` (the count 0 / 1); text, a `float` and a `decimal` raise
+`invalid_binary_operator` whatever their value (`"ab" * "2"`, `"ab" * 2.0` — write `x.repeat(int(n))`), and so does a
+type that is no count; there is no reflected `n * x`, and element-wise arithmetic is reserved for a future dotted family
 (`.+ .- .* ./`).
 An `undefined` operand answers only questions about itself: `==` and `!=`, and truthiness (`!`, `?:`, `&&`, `||`,
 `if`) answer as they do for any value; `undefined in xs` answers on an array (an element like any other), while
@@ -729,7 +795,7 @@ compile error).
 #### Key lists (`x[k1, k2]`)
 
 `x[k1, k2, …]` reads several parts at once and answers an **array** of them, one element per key, in key order —
-each exactly what the single read `x[k]` answers, with its key conversion, its bounds and its miss. Every value that
+each exactly what the single read `x[k]` answers, with its key reading, its bounds and its miss. Every value that
 has a single read takes it: an array answers its elements, a string or runes its runes, bytes its bytes, a range its
 ints, a dict or a record its values, a module its members.
 
@@ -745,7 +811,9 @@ An `array` or a `range` among the keys is a **list of keys**: it contributes its
 So `x[[i, j]]` is `x[i, j]`, `x[0, 5..8]` reads four parts, and inside the brackets `lo..hi` is the range — a list
 of keys, never a slice (a slice is spelled with `:`, see [Slices](#slices)). One list makes the result an array even
 for one key or none: `x[[i]]` is `[x[i]]`, `x[[]]` is `[]`. Lists are spliced at the comma level only: a list held
-by a list raises `invalid_index_type`. Text in the slot — a string, bytes or runes — is always one key. Duplicate
+by a list raises `invalid_index_type`. Text in the slot — a string, bytes or runes — is always one key: a key of a
+dict or a record (which also takes a `rune` or a `byte` as its text, never a number or a `bool`), and no position of
+a sequence (`a["1"]` raises; positions are an `int`, a `byte`, a `bool`). Duplicate
 keys are read twice. An empty list reads no key at all, so `x[[]]` answers `[]` on any receiver — one with no parts
 too (`(5)[[]]`, `undefined[[]]`).
 
@@ -901,8 +969,9 @@ a[0, 0] = [7, 8]           // a repeated key is written in order: a[0] is 8
   destructuring does. A value without positions raises `invalid_unpack_type`: one value is never written to every
   part (`a[0, 1] = 5` raises), and a keyed value (`dict`, `record`, module) is not copied by name.
 - **Each part is written as the single write `x[k] = v` writes it**: a sequence position must exist
-  (`index_out_of_bounds`), a dict key or a record field is created when missing, a `bytes` or `runes` element must
-  be a byte or a rune, a frozen receiver raises `not_assignable`, and so does a value with no assignable parts (a
+  (`index_out_of_bounds`), a dict key or a record field is created when missing, a `bytes` or `runes` element
+  takes a byte or a rune, or an int or a bool by value (out of range raises `invalid_value`, never wraps), a frozen
+  receiver raises `not_assignable`, and so does a value with no assignable parts (a
   `string`, a `range`, a module). A type that takes single writes but no multi-write (an embedder type without the
   hook, [extending_types.md](extending_types.md)) raises `not_assignable` for every multi-write. The name form
   writes a record's fields; on a dict, an array or a module it raises what `x.a = v` raises, and on an embedder
@@ -962,16 +1031,17 @@ A slice of `undefined` is a read of something that has no parts: a strict slice 
 The `slice(start, end)` member of each sequence is the strict slice with a name usable in a chain:
 `a.slice(1, 99)` raises as `a[1:99]` does.
 
-An index, a slice bound and a step are int positions, read the way an int parameter reads its argument (see
-[stdlib.md § The parameter decides the role](stdlib.md#the-parameter-decides-the-role)): an `int`, a `byte`, a whole
-`float` or `decimal`, int text. A fractional number raises `invalid_value` — never a truncation — and any other type
-(`bool`, `rune`, `time`, text that is not an int, …) raises `invalid_index_type` — an operator never raises
-`invalid_argument_type`, and its messages name the position (`(index access) index must be a whole number, got
-1.5`), never an argument. An omitted bound, or an explicit
-`undefined` one, is the natural edge. Assignment `a[i] = x` reads `i` the same way.
+An index, a slice bound and a step are int positions, converted per type only: an `int`, a `byte`, and a `bool` as
+the position 0 / 1, as in every syntax slot that takes an int. Text, a `float` and a `decimal` are no position,
+whatever their value — not every text reads as an int, not every float is whole — and raise `invalid_index_type`, as
+does any other type (`rune`, `time`, …); the conversion is written (`a[int(s)]`, `a[int(f)]`), and the hint names
+it where it keeps the value. An operator never raises `invalid_argument_type`, and its messages name the operation
+(`(index access) expected int, got string`), never an argument. The same holds in a key list `a[i, j]` and a subset
+access `a@(i, j)`. An omitted bound, or an explicit `undefined` one, is the natural edge. Assignment `a[i] = x`
+reads `i` the same way.
 
 ```go
-a = [1, 2, 3, 4, 5]
+a := [1, 2, 3, 4, 5]
 a[-1]      // 5
 a[10]      // runtime error: index_out_of_bounds: (index access) 10 out of range [0, 5]
 a[-7]      // runtime error: index_out_of_bounds: (index access) -7 out of range [0, 5]
@@ -988,10 +1058,11 @@ a[::-1]    // [5,4,3,2,1]
 a[3:0:-1]  // [4,3,2]
 a[0:3:-1]  // runtime error: index_out_of_bounds — against the direction of the step
 a[::undefined] // [1,2,3,4,5] — an undefined step is omitted
-a[1.0]     // 2 — a whole number is a position
-a["1"]     // 2 — so is int text
-a[1.5]     // runtime error: invalid_value (never truncated)
-a[true]    // runtime error: invalid_index_type
+a[true]    // 2 — a bool is the position 0 / 1
+a[1.0]     // runtime error: invalid_index_type — a float is no position, whole or not
+a["1"]     // runtime error: invalid_index_type — nor is text; hint: convert the position: x[int(s)]
+a[int("1")] // 2
+a['1']     // runtime error: invalid_index_type
 ```
 
 ### Range literals
@@ -1145,7 +1216,7 @@ statement continuation.
 `if` and `for` look like Go. An `if` can include an init statement:
 
 ```go
-if x = compute(); x > 0 {
+if x := compute(); x > 0 {
     use(x)
 } else {
     fallback()
@@ -1157,7 +1228,7 @@ if x = compute(); x > 0 {
 ```go
 for { }                         // infinite loop
 for condition { }               // while-style
-for i = 0; i < 10; i++ { }     // C-style
+for i := 0; i < 10; i++ { }    // C-style
 for v in collection { }         // iterator
 for k, v in collection { }      // iterator with key/index
 ```
@@ -1188,18 +1259,18 @@ Functions are first-class values, of type [`function`](reference/types/function.
 idiomatic for callbacks:
 
 ```go
-double = x => x * 2
-add = (a, b) => a + b
+double := x => x * 2
+add := (a, b) => a + b
 
 // Block body needs explicit return
-clamp = (v, lo, hi) => {
+clamp := (v, lo, hi) => {
     if v < lo { return lo }
     if v > hi { return hi }
     return v
 }
 
 // Regular function literal
-f = func(x, y) {
+f := func(x, y) {
     return x + y
 }
 ```
@@ -1208,7 +1279,7 @@ A variadic parameter — the last one, spelled `...rest` — collects the argume
 immutable array, `[]` when there are none:
 
 ```go
-f = func(a, b, ...rest) { return rest }
+f := func(a, b, ...rest) { return rest }
 f(1, 2, 3, 4)   // [3, 4]
 f(1, 2)         // []
 format(f)       // "<compiled-function:f/2+>"
@@ -1218,9 +1289,9 @@ A name appears once per parameter list, the variadic rest included, and only `_`
 name is a compile error:
 
 ```go
-f = func(_, _) { return 1 }        // two ignored parameters
-g = func(a, a) { return a }        // compile error: 'a' used more than once in parameters
-h = (a, ...a) => a                 // compile error: 'a' used more than once in parameters
+f := func(_, _) { return 1 }       // two ignored parameters
+g := func(a, a) { return a }       // compile error: 'a' used more than once in parameters
+h := (a, ...a) => a                // compile error: 'a' used more than once in parameters
 ```
 
 A function's **arity** is the count of its fixed parameters, and a variadic one accepts that many **or more**:
@@ -1249,7 +1320,7 @@ export {square: x => x * x}        // math_utils.square, in math_utils.kvn
 To spread an array into a call, use `...` after the last argument:
 
 ```go
-args = [3, 4]
+args := [3, 4]
 f(1, 2, args...)
 ```
 
@@ -1575,7 +1646,7 @@ export {
 
 ```go
 // main.kvn
-m = import("math_utils")
+m := import("math_utils")
 m.square(4)   // 16
 ```
 
@@ -1587,7 +1658,7 @@ export func(x) { return x * 2 }
 ```
 
 ```go
-double = import("double")
+double := import("double")
 double(21)   // 42
 ```
 
@@ -1630,6 +1701,8 @@ frame is shown, at the call that entered the next one — a deferred call's at i
   with ` | ` (`(range) expected () | (x) | (start, stop[, step]), got 4 arguments`)
 - `not_callable: type T is not callable` - tried to call a non-function value
 - `unresolved reference 'x'` - variable not declared
+- `'x' is not declared` - `=`, `?=`, a compound assignment or `++`/`--` on a name no scope declares (a compile
+  error; hint `declare it: x := …`)
 - `redeclared: 'x'` - `:=` used on an already-declared variable in the same scope
 - `index_out_of_bounds` - a read of, or an assignment to, an out-of-range position; a strict slice bound out of
   range, or strict slice bounds against the step's direction
@@ -1663,11 +1736,11 @@ The `error(payload)` built-in creates an error value that can be returned from f
 can be any value — typically a string message, or a structured dict/record for programmatic recovery:
 
 ```go
-e1 = error("something went wrong")
+e1 := error("something went wrong")
 e1.value()    // "something went wrong"
 is_error(e1)  // true
 
-e2 = error({code: 42, message: "boom"})
+e2 := error({code: 42, message: "boom"})
 e2.value().code    // 42
 ```
 

@@ -9,7 +9,7 @@
 //
 // Run this file twice, once with each `input` below, to see both outcomes.
 
-io = import("io")
+io := import("io")
 
 input := {amount: "120.50", currency: "EUR", customer: {age: 34}}
 // input := {amount: "-5", currency: "EUR", customer: {age: 34}}   // rejected: must be positive

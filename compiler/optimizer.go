@@ -242,9 +242,10 @@ func (c *Compiler) optimize(node ast.Node) (ast.Node, bool, error) {
 // and runs the subtree.
 //
 // Rationale for the unified approach:
-//   - Kavun is dynamically typed with per-operator coercion rules that differ across type combinations (e.g. `"a"+1`
-//     is legal, `1+"a"` is a runtime error; `==` is coercive; decimal arithmetic has precision rules; etc.). Re-
-//     implementing those rules in the optimizer is a common source of subtle divergence bugs.
+//   - Kavun is dynamically typed with per-operator rules that differ across type combinations (e.g. `1 + 1.5` widens
+//     to a float and `1 + 1.5d` to a decimal, while `1.5 + 1.5d` and `"a" + 1` raise; `==` compares exact values,
+//     so `1 == 1.0` and `true == 1` hold while `1 == "1"` does not; decimal arithmetic has precision rules; etc.).
+//     Re-implementing those rules in the optimizer is a common source of subtle divergence bugs.
 //   - Reusing the compiler + VM guarantees the folded result is byte-identical to the runtime result.
 //   - When new types, operators, or builtin methods are added, this pass automatically supports them with no changes.
 //
@@ -396,6 +397,9 @@ func (c *Compiler) foldLogicalShortCircuit(node ast.Node) (ast.Node, bool, error
 // copyPropagation replaces uses of a variable `y` that is initialized as a bare copy of another variable `x`,
 // i.e. `y := x; use(y)`, with `x` at every use site. Safety requirements (all must hold):
 //   - Both x and y are top-level file identifiers.
+//   - x is declared by a top-level := (or var) before the copy, and that declaration is its only write. A plain '='
+//     never declares: at the top level it writes a host binding, so a binding written once after the copy is not
+//     stable (`y := x; x = 6; out = y` answers the host's x).
 //   - y is single-assignment.
 //   - y is not referenced from inside a expression.Function, defer, or as an assign target.
 //   - x is not written after the copy point.
@@ -411,8 +415,9 @@ func (c *Compiler) copyPropagation(node ast.Node) (ast.Node, bool, error) {
 	}
 
 	usage := collectNameUsage(file)
+	declaredAt := topLevelDeclarations(file)
 	copies := make(map[string]string) // y → x
-	for _, s := range file.Stmts {
+	for i, s := range file.Stmts {
 		as, ok := s.(*statement.Assign)
 		if !ok {
 			continue
@@ -445,8 +450,12 @@ func (c *Compiler) copyPropagation(node ast.Node) (ast.Node, bool, error) {
 		if yU.writes != 1 || yU.insideFuncLit || yU.insideDefer || yU.addressed {
 			continue
 		}
-		// x must be writable exactly once (its own declaration) and free of closure capture that could rebind it later.
+		// x must be written exactly once — its own top-level declaration, before the copy — and free of closure
+		// capture that could rebind it later.
 		if xU.writes != 1 || xU.insideFuncLit || xU.insideDefer || xU.addressed {
+			continue
+		}
+		if at, ok := declaredAt[xIdent.Name]; !ok || at >= i {
 			continue
 		}
 		// x must not resolve to a builtin (builtins can be shadowed but we avoid propagating names that could clash).
@@ -496,9 +505,39 @@ func (c *Compiler) copyPropagation(node ast.Node) (ast.Node, bool, error) {
 	return n, changed || walkChanged, nil
 }
 
+// topLevelDeclarations answers, per name, the index of the first top-level statement of file that declares it (a :=
+// or a var, whose LHS names it). A name the file only assigns with '=' is not in it: at the top level that writes a
+// host binding.
+func topLevelDeclarations(file *ast.File) map[string]int {
+	out := make(map[string]int)
+	for i, s := range file.Stmts {
+		as, ok := s.(*statement.Assign)
+		if !ok || as.Token != tokens.Define {
+			continue
+		}
+		for _, lh := range as.LHS {
+			var id *expression.Identifier
+			switch t := lh.(type) {
+			case *expression.Identifier:
+				id = t
+			case *expression.UnpackTarget:
+				id = t.Name
+			}
+			if id == nil {
+				continue
+			}
+			if _, seen := out[id.Name]; !seen {
+				out[id.Name] = i
+			}
+		}
+	}
+	return out
+}
+
 // propagateConstants replaces reads of variables declared as `x := <literal>` (or `var x = <literal>`) with the literal
 // itself, but only in strictly safe cases:
-//   - The declaration is a single-LHS := / assign with a literal RHS.
+//   - The declaration is a single-LHS := with a literal RHS. A plain '=' never declares: at the top level it writes a
+//     host binding, whose reads before it see the host's value.
 //   - The variable is NEVER written after that point (only reads).
 //   - The variable is NEVER referenced from inside a expression.Function (closures capture
 //     by reference).
@@ -524,7 +563,7 @@ func (c *Compiler) propagateConstants(node ast.Node) (ast.Node, bool, error) {
 		if len(as.LHS) != 1 || len(as.RHS) != 1 {
 			continue
 		}
-		if as.Token != tokens.Define && as.Token != tokens.Assign {
+		if as.Token != tokens.Define {
 			continue
 		}
 		id, ok := as.LHS[0].(*expression.Identifier)

@@ -55,12 +55,12 @@ func FloatValue(f float64) Value {
 // ## Literals
 //
 // ```go
-// x = 1.5          // decimal point
-// k = 1e3          // exponent, 1000.0
-// m = 2.5e-3       // => 0.0025
-// n = 3f           // f suffix: a float-typed 3
-// u = 1_000.25     // underscores group digits
-// h = 0x1.8p1      // hex float with binary exponent, 3.0
+// x := 1.5         // decimal point
+// k := 1e3         // exponent, 1000.0
+// m := 2.5e-3      // => 0.0025
+// n := 3f          // f suffix: a float-typed 3
+// u := 1_000.25    // underscores group digits
+// h := 0x1.8p1     // hex float with binary exponent, 3.0
 // ```
 //
 // ## Rendering
@@ -83,8 +83,8 @@ func FloatValue(f float64) Value {
 // format("{0}", [[0.0]])      // => "[0.0]"
 // ```
 //
-// The **conversion** stays bare on purpose: `3 == 3.0` is `true`, so the two must produce the same key text and
-// the same `join` output. `(3.0).string()` is `"3"`, `f"{3.0}"` is `"3"`, and `json.encode` is unchanged.
+// The **conversion** stays bare on purpose: `3 == 3.0` is `true`, so the two must produce the same text (a key
+// written `d[string(x)]`) and the same `join` output. `(3.0).string()` is `"3"`, `f"{3.0}"` is `"3"`, and `json.encode` is unchanged.
 //
 // ## Operators
 //
@@ -94,6 +94,7 @@ func FloatValue(f float64) Value {
 // | `%` | floating-point remainder | `5.5 % 2` → `1.5`; checked too |
 // | `+x` | identity | answers `x` |
 // | `-x` | negation | arithmetic — checked (see below) |
+// | `==` `!=` | exact value | against `bool` / `byte` / `rune` / `int` / `decimal` by exact value; never equal to text (`1.5 == "1.5"` is `false`) |
 //
 // ### The quarantine: NaN/Inf results raise
 //
@@ -110,8 +111,8 @@ func FloatValue(f float64) Value {
 // The rule applies to sentinel *operands* too — arithmetic refuses them even though the values are storable:
 //
 // ```go
-// inf = float("inf")
-// nan = float("nan")
+// inf := float("inf")
+// nan := float("nan")
 //
 // inf - inf       // Error: invalid_value: invalid float arithmetic (NaN result)
 // inf + 1.0       // Error: invalid_value: float overflow or division by zero
@@ -119,16 +120,25 @@ func FloatValue(f float64) Value {
 // -inf            // Error: invalid_value — unary minus is arithmetic; negate no sentinel
 // ```
 //
-// ### Pairing with int
+// ### Pairing with int, bool and byte
 //
-// `float` pairs with `int` in arithmetic; the result is `float` under the same quarantine (`1 / 0.0` raises).
-// `float` **never pairs with `decimal` in arithmetic** — only in comparisons. Convert explicitly
-// (see [decimal](kavun:type/decimal)):
+// `float` pairs with `int` in arithmetic; the result is `float` under the same quarantine (`1 / 0.0` raises). A
+// `bool` (read as 0 / 1) and a `byte` widen through `int` the same way, on either side. `float` **never pairs with
+// `decimal` in arithmetic** — only in comparisons. Convert explicitly (see [decimal](kavun:type/decimal)):
 //
 // ```go
 // 1.5 + 1       // => 2.5
+// 1.5 * true    // => 1.5
+// 2.5 * false   // => 0.0
+// byte(1) + 1.5 // => 2.5
+// 1.5 / false   // Error: invalid_value: float overflow or division by zero
 // 1.5 + 1d      // Error: invalid_binary_operator: float + decimal — convert explicitly: 1.5.decimal() + 1d
 // ```
+//
+// | operator | with `float` | with `int` / `bool` / `byte` | with `decimal` | with `rune` |
+// | --- | --- | --- | --- | --- |
+// | `+` `-` `*` `/` `%` | `float` | `float` | raises | raises |
+// | `<` `<=` `>` `>=` `==` `!=` | total order | exact | exact | exact, by code point |
 //
 // ## NaN and Inf values
 //
@@ -136,9 +146,9 @@ func FloatValue(f float64) Value {
 // never from Kavun arithmetic, a float member or a `math` computation:
 //
 // ```go
-// inf = float("inf")       // +Inf ("Infinity" and case variants parse too)
-// ninf = float("-inf")     // => -Inf
-// nan = float("nan")       // => NaN
+// inf := float("inf")       // +Inf ("Infinity" and case variants parse too)
+// ninf := float("-inf")     // => -Inf
+// nan := float("nan")       // => NaN
 //
 // inf.is_inf()    // => true
 // nan.is_nan()    // => true
@@ -197,8 +207,9 @@ func FloatValue(f float64) Value {
 // 9007199254740993 == 9007199254740993.0   // => false — that float literal rounds to …992
 // ```
 //
-// `bool` / `byte` / `rune` widen to their integer value. Equality against a `string` compares the canonical text
-// form (`1.5 == "1.5"` → `true`, `float("nan") == "NaN"` → `true`); ordering against text raises.
+// `bool` / `byte` / `rune` widen to their integer value (`1.0 == true`). Text is never equal to a float
+// (`1.5 == "1.5"` → `false`: a number's text depends on its format); ordering against text raises. Compare
+// explicitly — `string(f) == s` or `f == float(s)`.
 //
 // ## No sequence members
 //
@@ -224,11 +235,12 @@ func FloatValue(f float64) Value {
 // | `time` | unix timestamp as sec.frac — **lossy**, see [`time`](#time) |
 //
 // Truncation is a documented in-range resolution loss of *conversion*. **Count slots are stricter**: an argument
-// position that means a count, width, or edit position accepts a float only losslessly —
+// position that means a count, width, or edit position is an int parameter and refuses a float whatever its value —
+// the conversion is written:
 //
 // ```go
-// "ab".repeat(2.0)    // => "abab" — 2.0 converts losslessly
-// "ab".repeat(1.5)    // Error: invalid_value: (repeat) argument first must be a whole number, got 1.5
+// "ab".repeat(int(2.0))  // => "abab"
+// "ab".repeat(2.0)    // Error: invalid_argument_type: (repeat) argument first expects type int, got float
 // ```
 //
 // ## Durations
@@ -695,8 +707,9 @@ func floatTypeEqual(v Value, other Value, final bool) bool {
 // PURE by contract.
 func floatTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Value, error) {
 	if reflected {
+		// int, bool and byte answer their pairings with float non-reflected; a rune and a decimal only order
 		switch other.Type {
-		case value.Bool, value.Byte, value.Rune:
+		case value.Rune:
 			switch op {
 			case tokens.Less, tokens.Greater, tokens.LessEq, tokens.GreaterEq:
 				l := int64(other.Data)
@@ -745,7 +758,8 @@ func floatTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Va
 			}
 		}
 
-	case value.Int:
+	case value.Int, value.Bool, value.Byte:
+		// a bool (0 / 1) and a byte widen to int, an int to float: the arithmetic is on floats, the order exact
 		l := math.Float64frombits(v.Data)
 		i := int64(other.Data)
 		r := float64(i)
@@ -765,7 +779,7 @@ func floatTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Va
 			return floatOrderExact(cmp, op)
 		}
 
-	case value.Bool, value.Byte, value.Rune:
+	case value.Rune:
 		switch op {
 		case tokens.Less, tokens.Greater, tokens.LessEq, tokens.GreaterEq:
 			l := math.Float64frombits(v.Data)

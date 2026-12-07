@@ -47,32 +47,46 @@ Notes:
 
 ## The parameter decides the role
 
-A parameter of a numeric, `date` or `time` role — of a module function, a member or a builtin — reads its argument
-through the conversion of its declared type when that conversion is **exact and keeps the argument's meaning**. A
-lossy or meaning-changing conversion is never implicit: the caller writes it (`x.int()`, `x.float()`, `x.decimal()`,
-`t.date()`).
+A parameter of a module function, a member or a builtin has a declared type — its role — so it converts its
+argument **per type only**, exactly as the operators do: it accepts its own type and the types every value of which
+has one counterpart in it, with nothing lost, and refuses every other type **whatever the value**. Text does not
+always read as a number, a float is not always whole, a number is not a date: those conversions depend on the value,
+so the caller writes them — `int(s)`, `int(f)`, `decimal(s)`, `date(s)`, `time(n)`, `rune(n)`, `string(k)` — and
+the refusal's hint names the one to write wherever following it keeps the value.
 
 | Parameter | Accepts | Raises |
 |---|---|---|
-| `int` (a count, a width, a position, an exponent; a duration is int nanoseconds) | `int`, `byte`; a `float` or `decimal` only when whole (`2.0`); int text as `"3".int()` reads it | `invalid_value` for `2.5` or a whole number past `int`; `invalid_argument_type` for `bool`, `rune`, `date`, `time`, `bytes`, text that is not an int (`"3.0"`, `" 3"`) |
-| `float` | `float` (NaN and ±Inf included), `byte`; an `int` only when exact, \|n\| ≤ 2^53; float text as `"1.5".float()` reads it | `invalid_value` for an `int` past 2^53 and for text that reads as NaN or ±Inf (`"inf"`); `invalid_argument_type` for `decimal` (write `x.float()`), `bool`, `rune`, `date`, `time`, `bytes` |
-| `decimal` | `decimal`, `int`, `byte`; decimal text as `"5.25".decimal()` reads it, scale kept (`"5.250"` is scale 3) | `invalid_argument_type` for `float` (write `x.decimal()`), `bool`, `rune`, `date`, `time`, `bytes` |
-| `date` | `date`; an `int` of epoch days as `(n).date()` reads it; `YYYY-MM-DD` text | `invalid_value` for epoch days outside 0001-01-01…9999-12-31; `invalid_argument_type` for a `time` (write `t.date()` or `t.date_in(zone)`), `float`, `decimal`, `byte`, `bool`, `rune`, `bytes`, text that does not parse |
-| `time` | `time`; an `int`, `float` or `decimal` as unix seconds (to the nanosecond); a `date` at midnight UTC; time text as `"…".time()` reads it | `invalid_value` for a number outside the time range; `invalid_argument_type` for `byte`, `bool`, `rune`, `bytes`, text that does not parse |
+| `int` (a count, a width, a position, an exponent; a duration is int nanoseconds) | `int`, `byte`, `bool` (0 / 1) | `invalid_argument_type` for `float` and `decimal` (whole or not: `int(f)`), text (`int(s)`), `rune`, `date`, `time`, `bytes` |
+| `float` | `float` (NaN and ±Inf included), `byte`, `bool`; an `int` only when exact, \|n\| ≤ 2^53 | `invalid_value` for an `int` past 2^53 (a range check, never a rounding); `invalid_argument_type` for `decimal` (write `x.float()`), text (`float(s)`), `rune`, `date`, `time`, `bytes` |
+| `decimal` | `decimal`, `int`, `byte`, `bool` | `invalid_argument_type` for `float` (write `x.decimal()`), text (`decimal(s)`, its scale kept), `rune`, `date`, `time`, `bytes` |
+| `date` | `date` | `invalid_argument_type` for `YYYY-MM-DD` text (`date(s)`), an `int` of epoch days (`date(n)`), a `time` (`t.date()` or `t.date_in(zone)` — its date depends on the zone), and every other type |
+| `time` | `time` | `invalid_argument_type` for unix seconds as an `int`, `float` or `decimal` (`time(n)`), a `date` (`time(d)`, midnight UTC), time text (`time(s)`), and every other type |
+| text match (`contains`, `count`, `index`, `replace`, `split`, the `trim` set, the pad fill, … on `string` and `runes`) | text (`string`, `runes`, `bytes`), `rune`, `byte` | `invalid_argument_type` for an `int` (not every int is a code point: `rune(n)`), `bool`, `float`, `decimal` and every other type |
+| a key (`contains`, `count`, `keep`, `remove`, … on a `dict`; the `remove` builtins on a `dict` or `record`) | text, `rune`, `byte` — as `d[k]` reads a key | `invalid_argument_type` (`invalid_index_type` for the builtins and for `get` / `pick`, which read as the index does) for a number or a `bool` (`string(k)`) and every other type |
+| text (a path, a name, a command argument, an environment entry, a pattern, encoded text: `fs`, `os`, `exec`, `path`, `re`, `hex` / `base64` decoding, `json.indent`'s prefix and indent) | text (`string`, `runes`, `bytes`), `rune`, `byte` | `invalid_argument_type` for a number or a `bool` (`string(x)`, except where a number's text is no reading of the argument: encoded text, an indent) and every other type |
+| octets (data: `hex` / `base64` encoding, `json.decode` / `indent` / `html_escape`, `fs.file`'s `write` and `read` buffer) | `bytes`, `string`, `runes` (the octets of the text), an `array` whose elements store as `bytes` elements do — an `int` in [0, 255], a `byte`, a `bool` (0 / 1) | `invalid_argument_type` for an array element that is text or any other type (the message names the element), a number, a `bool` and every other type; `invalid_value` for an `int` element out of range (`hex.encode([256])`) |
 
-Text is `string` or `runes`, read by the conversion's own parser, so a parameter accepts exactly the text the
-conversion accepts; `bytes` is never text here.
+A `bytes` receiver reads an `int` as one octet and a `bool` as the octet 0 / 1: its match members and `in` compare
+by equality (`b"abc".index(98)` is `1`, as `byte(98) == 98`; `true in b"\x01"`, as `true == byte(1)`). A range's
+match members and `in` take an `int`, a `byte` or a `bool` the same way (`byte(3) in (0..5)`, `(0..5).index(true)`
+is `1`). The adding members of `string` and `runes` (`push`, `push_first`, `insert`, `splice`) store an element,
+and read an `int` as its code point, range-checked, as an element store does; so do the element lists of the
+conversions `bytes([…])`, `runes([…])` and `[…].string()` — a `bool` stores 0 / 1, an `int` out of range raises
+`invalid_value` (`bytes([1, 300])`), never wraps.
 
-Two operator positions read like an int parameter: an index, a slice bound and a slice step (`a[i]`, `a[i] = x`,
-`a[i:j:k]`) read an int position with the `int` row's acceptance — a refused type or unreadable text raises the
-operators' own `invalid_index_type` — and `*` on a sequence reads its count exactly as `repeat` does (`"ab" * "2"`
-is `"abab"`; a refused type or unreadable text raises `invalid_binary_operator`). An operator never raises
-`invalid_argument_type`: a bad value of an accepted type is `invalid_value`, as for a parameter, with a message
-naming the position (`(index access) index must be a whole number, got 1.5`) rather than an argument.
-The numeric fields of a components map (`time({...})`, `date({...})`, `range({...})`) and the arguments of
-`range(start, stop[, step])` are `int` parameters too.
+The numeric fields of a components map (`time({...})`, `date({...})`, `range({...})`), the arguments of
+`range(start, stop[, step])` and the bounds of the range literal `a..b` are `int` parameters; a date read from data
+(a fin table's `from`, a cashflow's `date`) is a `date` parameter. Data read from text — a JSON document, a CSV row —
+carries its numbers and dates as text: convert each field once, where the data enters
+(`bands.map(b => b + {from: date(b.from), rate: decimal(b.rate)})`).
 
-The arithmetic operators are not parameters and keep their numeric typing: `d"2026-01-01" + 1.0` and `1d / "2"`
-raise, next to a `time` an `int` operand is a duration, not a timestamp (see
-[reference/types/time.md § Overview](reference/types/time.md#overview)), and the conversions themselves (`int(x)`,
-`x.float()`, `x.date()`) convert by design.
+The operators and the syntax forms follow the same rule, their argument type deduced from the slot. An index, a
+slice bound and a slice step (`a[i]`, `a[i] = x`, `a[i:j:k]`, a key list, a subset access) and the count of `*` on a
+sequence take an `int`, a `byte` or a `bool` (0 / 1); text, a `float` and a `decimal` are refused whatever their
+value — the index forms raise `invalid_index_type` (`a["1"]`), the count `invalid_binary_operator` (`"ab" * "2"`,
+`"ab" * 2.0`). A dict or record key in the index slot (`d[k]`) is text, a `rune` or a `byte`; a number or a `bool`
+raises `invalid_index_type`. The operands that `in` and the range literal `a..b` read are parameters of the member
+they stand for, so their refusals are `invalid_argument_type`: `1 in d` (a key), `97 in "abc"` (text, as
+`contains`), `"1" in (0..5)` (an element of the range), `0.."2"` (a bound, as `range(start, stop)`). Next to a `time` an `int` operand is a duration, not a timestamp
+(see [reference/types/time.md § Overview](reference/types/time.md#overview)); `d"2026-01-01" + 1.0` and `1d / "2"`
+raise. Only the conversions themselves (`int(x)`, `x.float()`, `date(s)`, `time(n)`) convert by value, by design.

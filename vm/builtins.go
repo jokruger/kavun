@@ -87,8 +87,9 @@ var BuiltinFunctionNames []string
 // array(range(1, 4))     // => [1, 2, 3] — conversion
 // ```
 //
-// The count must be a lossless whole number (`2.0` is fine, `1.5` raises) and non-negative (a negative count
-// raises a recoverable `invalid_value` error); a count of `0` answers the empty sequence.
+// The count is an int parameter — an `int`, a `byte` or a `bool`; a `float` or text raises whatever its value — and
+// non-negative (a negative count raises a recoverable `invalid_value` error); a count of `0` answers the empty
+// sequence.
 //
 // ## `dict`/`record` are outliers
 //
@@ -687,15 +688,18 @@ func builtinRecover(vm core.VM, args []core.Value) (core.Value, error) {
 // range(0, 10)                                 // range(start, stop[, step]) — sugar: 0..10, 0..10:step
 // ```
 //
-// `start`, `stop` and `step`, and the fields of a components record, are int parameters: an `int`, a `byte`, a
-// whole `float` or `decimal`, int text.
+// `start`, `stop` and `step`, and the fields of a components record, are int parameters: an `int`, a `byte` or a
+// `bool` (0 / 1); a `float`, a `decimal` and text raise whatever their value (`int(f)`, `int(s)` convert). The range
+// literal `a..b` reads its bounds the same way.
 //
 // ```go
-// range(1.0, 3)                // => range(1, 3)
-// range("1", 3)                // => range(1, 3)
-// range(1.5, 3)                // Error: invalid_value
-// range({start: 1.5, stop: 4}) // Error: invalid_value
-// range(0, true)               // Error: invalid_argument_type
+// range(byte(1), 3)            // => range(1, 3)
+// range(0, true)               // => range(0, 1)
+// range(int("1"), 3)           // => range(1, 3)
+// range(1.0, 3)                // Error: invalid_argument_type
+// range("1", 3)                // Error: invalid_argument_type
+// range({start: 1.5, stop: 4}) // Error: invalid_argument_type
+// 0.."2"                       // Error: invalid_argument_type
 // ```
 //
 //kavun:builtin range slot=30 pure () | (x) | (start, stop[, step]) -> range
@@ -1281,7 +1285,7 @@ func ctorSameType(src core.Value) (core.Value, bool) {
 // ctorRepeat implements the sequence constructors' count form: T(x, n) is n copies of x-as-element.
 // For the text types the element reading degenerates to content repetition (their elements are scalars
 // only), so it is exactly T(x).repeat(n); array never spreads, so it is exactly [x].repeat(n). Both are
-// implemented AS that member call, so validation (lossless int count, non-negative) and semantics can
+// implemented AS that member call, so validation (an int parameter, non-negative) and semantics can
 // never drift from repeat's.
 func ctorRepeat(vm core.VM, seq core.Value, count core.Value) (core.Value, error) {
 	return seq.CallMember(vm, members.Repeat, member.ID(members.Repeat).String(), []core.Value{count})

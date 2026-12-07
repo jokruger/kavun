@@ -3,22 +3,22 @@
 // Exact decimal arithmetic for money.
 // See docs/examples.md for the explanatory write-up.
 
-io = import("io")
+io := import("io")
 
-cart = [
+cart := [
   {sku: "A", price: 19.99d, qty: 3},
   {sku: "B", price:  4.50d, qty: 2},
   {sku: "C", price: 12.34d, qty: 1},
 ]
 
-subtotal = cart
+subtotal := cart
   .map(line => line.price * line.qty)
   .reduce(0d, (acc, x) => acc + x)
 
-tax_rate = 0.07d
-rounding = "half_even"                           // the tax rule; in practice read from configuration
-tax      = subtotal.mul_round(tax_rate, 2, rounding)   // one rounding, at the boundary, to cents
-total    = subtotal + tax
+tax_rate := 0.07d
+rounding := "half_even"                           // the tax rule; in practice read from configuration
+tax      := subtotal.mul_round(tax_rate, 2, rounding)   // one rounding, at the boundary, to cents
+total    := subtotal + tax
 
 io.print(f"subtotal: {subtotal}")
 io.print(f"tax     : {tax}")

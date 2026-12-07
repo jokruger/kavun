@@ -5,8 +5,9 @@ The two truth values, `true` and `false`.
 
 ## Overview
 
-`bool` is a scalar with conversions only — no arithmetic, no elements. Two distinct questions meet here
-and stay separate:
+`bool` is a scalar with no elements. Next to a number it **is** a number — `true` is `1`, `false` is `0` — in
+arithmetic, ordering and equality, the one meaning every language that has the conversion agrees on (the
+Iverson bracket: `(a > 0) * 10.25d`). Two distinct questions about a value's truth meet here and stay separate:
 
 - **Conversion** — `bool(x)` / `x.bool()`: a numeric zero test, or a text *parse*.
 - **Truthiness** — `is_true(x)` / `x.is_true()` / `!!x`: is this value different from its type's zero value?
@@ -29,15 +30,63 @@ bool()          // => false — the zero value
 
 ## Operators
 
-### No arithmetic
+| operator | with `bool` | with `int` / `float` / `decimal` | with `byte` | with `rune` | with `time` / `date` |
+| --- | --- | --- | --- | --- | --- |
+| `+` `-` `*` `/` `%` `<<` `>>` | `int` — both read as 0 / 1 | that number — the bool reads as 0 / 1 of it | `int` — both read as ints | an offset: `rune ± bool` is a `rune`, as `rune ± int` | an offset of 1 ns / 1 day, as an `int` |
+| `<` `<=` `>` `>=` | `false < true` | by value | by value | by code point | raises |
+| `==` `!=` | by value | by value (`true == 1`, `true == 1.0d`) | by value | by code point (`'a' == true` is `false`) | `false` |
+| `&` `\|` `^` | `bool` — AND / OR / XOR, both sides evaluated | raises | raises | raises | raises |
+| `&^` | raises | raises | raises | raises | raises |
 
-`bool` takes part in no arithmetic at all — every combination raises:
+Text is never equal to a `bool` (or a number): `true == "true"` and `true == "1"` are `false`.
+
+| unary | result |
+| --- | --- |
+| `-x` | `int`: `-1` / `0` |
+| `+x` | `int`: `1` / `0` |
+| `^x` | `bool`: the complement |
+| `!x` | `bool`: the truthiness negated |
+
+### Arithmetic — a bool is 0 / 1
+
+Wherever a number is expected a `bool` reads as `1` or `0` of the number it meets, losing nothing; between two
+bools the arithmetic is on ints. A shift, `/` and `%` follow the other side's rules (`1 / false` divides by zero):
 
 ```go
-true + 1        // Error: invalid_binary_operator: bool + int
-true + true     // Error: invalid_binary_operator: bool + bool
-true * 2        // Error: invalid_binary_operator: bool * int
--true           // Error: invalid_unary_operator: - bool
+true + 1               // => 2
+1.5 * true             // => 1.5
+(3 > 0) * 10.25d       // => 10.25d
+true + true            // => 2
+true / false           // Error: division_by_zero
+-true                  // => -1
++true                  // => 1
+true + byte(255)       // => 256 — a byte and a bool meet as ints
+'a' + true             // => 'b' — an offset, as 'a' + 1
+d"2026-01-01" + true   // => date("2026-01-02") — one day
+[true, true, false].sum()   // => 2
+[true].sum()                // => true — one element, no operator runs
+```
+
+A bool variable meeting arithmetic becomes an int (`f += 1` makes `f` the int `2`). `avg` divides as `/` does, so
+the mean of bools is an int; a rate converts first:
+
+```go
+[true, false, true].avg()              // => 0
+[true, false, true].map(float).avg()   // => 0.6666666666666666
+```
+
+### Bitwise — boolean between two bools
+
+`&`, `|` and `^` are AND, OR and XOR of two bools; both sides are evaluated (no short-circuit — that is `&&` /
+`||`, which answer the deciding operand). Next to anything but a bool they raise: `member & x > 0` reads
+`(member & x) > 0`, and raising there is what keeps it from answering silently. `&=`, `|=` and `^=` follow:
+
+```go
+true & false    // => false
+true | false    // => true
+true ^ true     // => false
+true & 1        // Error: invalid_binary_operator: bool & int
+3 | true        // Error: invalid_binary_operator: int | bool
 ```
 
 Unary `^` is boolean negation of a `bool` (same-type complement); `!` is the universal truthiness negation:
@@ -49,7 +98,7 @@ Unary `^` is boolean negation of a `bool` (same-type complement); `!` is the uni
 
 ### Comparison
 
-`false < true`; against the numeric scalars a `bool` compares as 0/1:
+`false < true`; against the numeric scalars a `bool` compares as 0/1, by exact value:
 
 ```go
 false < true    // => true
@@ -58,9 +107,11 @@ true == 1       // => true
 false == 0      // => true
 true < 2        // => true
 true < 1.5      // => true
+true == 1.0d    // => true
 true == b'\x01' // => true
 true == 2       // => false — equality is by value, not truthiness
-true == "true"  // => true — against text, equality compares the bool's text form
+true == "true"  // => false — text is never equal to a bool or a number
+[1, true, 0].sort()   // => [0, 1, true] — stable: true ties with 1
 ```
 
 ### Logical operators — truthiness, any type, short-circuiting
@@ -94,8 +145,9 @@ So does a function — it has no truth value (most often it is a member not call
 
 Every conversion is `x.T([default])`: a valid `T`, or a catchable raise, or the default if one is given.
 
-There is no `float()`, `decimal()`, `byte()`, or `rune()` member — `int` is the sole gateway
-(`true.int().float()`), and no `time()`/container targets exist.
+`int()`, `float()` and `decimal()` answer 1 / 0 in that type (`float(true)` is `1.0`, `decimal(true)` is `1d`).
+There is no `byte()` or `rune()` member — `int` is the gateway (`true.int().byte()`) — and no `time()` / container
+targets exist.
 
 ## The free `bool(x)` conversion — zero test or parse
 
@@ -135,6 +187,8 @@ truthiness, spelled `is_true`/`!!x`.
 - [`array([default]) -> array`](#array)
 - [`bool([default]) -> bool`](#bool)
 - [`copy() -> bool`](#copy)
+- [`decimal([default]) -> decimal`](#decimal)
+- [`float([default]) -> float`](#float)
 - [`format([spec]) -> string`](#format)
 - [`freeze() -> bool`](#freeze)
 - [`int([default]) -> int`](#int)
@@ -172,6 +226,27 @@ Identity no-ops on an immutable scalar — kept so generic code never type-error
 ```go
 true.copy()     // => true
 true.freeze()   // => true
+```
+
+<a id="decimal"></a>
+### `decimal([default]) -> decimal`
+
+Answer `1d` for `true` and `0d` for `false`.
+
+```go
+true.decimal()  // => 1d
+decimal(false)  // => 0d
+```
+
+<a id="float"></a>
+### `float([default]) -> float`
+
+Answer `1.0` for `true` and `0.0` for `false`.
+
+```go
+true.float()    // => 1.0
+float(false)    // => 0.0
+[true, false, true].map(float).avg()   // => 0.6666666666666666 — a rate
 ```
 
 <a id="format"></a>

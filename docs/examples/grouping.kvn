@@ -3,9 +3,9 @@
 // Records, dicts, and grouped aggregation.
 // See docs/examples.md for the explanatory write-up.
 
-io = import("io")
+io := import("io")
 
-events = [
+events := [
   {user: "ada",   weight: 1},
   {user: "ada",   weight: 2},
   {user: "linus", weight: 1},
@@ -14,23 +14,23 @@ events = [
   {user: "grace", weight: 3},
 ]
 
-by_user = events.reduce({}, (acc, e) => {
+by_user := events.reduce({}, (acc, e) => {
   acc[e.user] ?= 0                 // a user seen for the first time starts at 0
   acc[e.user] += e.weight
   return acc
 })
 
-ranked = []
+ranked := []
 for u, score in by_user {
   ranked.push_in_place({user: u, score: score})
 }
 
-sorted = ranked
+sorted := ranked
   .map(r => f"{r.score:010d}|{r.user}")
   .sort()
   .reverse()
 
 for rank, row in sorted {
-  score, user = row.split("|")      // exactly two parts: a row with more or fewer raises
+  score, user := row.split("|")     // exactly two parts: a row with more or fewer raises
   io.print(f"{rank + 1}. {user:<8} {int(score):>3d}")
 }

@@ -161,7 +161,7 @@ func TestOptimizer_FoldConstantSubexpressions(t *testing.T) {
 		},
 		{
 			name:        "byte literal",
-			src:         `out = b'\xfe' + 1`,
+			src:         `out = b'\xfe' + b'\x01'`,
 			wantAST:     `out = b'\xff'`,
 			wantChanged: []string{"foldConstantSubexpressions"},
 			wantOut:     byte(0xFF),
@@ -169,7 +169,7 @@ func TestOptimizer_FoldConstantSubexpressions(t *testing.T) {
 		},
 		{
 			name:        "byte literal ascii",
-			src:         `out = b'@' + 1`,
+			src:         `out = b'@' + b'\x01'`,
 			wantAST:     `out = b'A'`,
 			wantChanged: []string{"foldConstantSubexpressions"},
 			wantOut:     byte('A'),

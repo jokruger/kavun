@@ -8,7 +8,7 @@ Base64 encoding and decoding: the standard and URL-safe alphabets, with or witho
 Example:
 
 ```go
-base64 = import("base64")
+base64 := import("base64")
 base64.encode(bytes("hello"))
 ```
 
@@ -38,7 +38,10 @@ Decode standard Base64 text.
 
 Encode `data` as standard Base64.
 
-`data` is `bytes`.
+`data` is [bytes-compatible](../../stdlib.md#the-parameter-decides-the-role): `bytes`, a `string` or `runes` (the
+octets of its text), or an array whose elements store as `bytes` elements do — each an `int` in [0, 255], a `byte`
+or a `bool` (0 / 1); text or any other element raises `invalid_argument_type`, an `int` out of range
+`invalid_value`.
 
 <a id="raw_decode"></a>
 ### `raw_decode(s) -> bytes`
@@ -52,7 +55,10 @@ Decode standard Base64 text written without padding.
 
 Encode `data` as standard Base64 without padding.
 
-`data` is `bytes`.
+`data` is [bytes-compatible](../../stdlib.md#the-parameter-decides-the-role): `bytes`, a `string` or `runes` (the
+octets of its text), or an array whose elements store as `bytes` elements do — each an `int` in [0, 255], a `byte`
+or a `bool` (0 / 1); text or any other element raises `invalid_argument_type`, an `int` out of range
+`invalid_value`.
 
 <a id="raw_url_decode"></a>
 ### `raw_url_decode(s) -> bytes`
@@ -66,7 +72,10 @@ Decode URL-safe Base64 text written without padding.
 
 Encode `data` as URL-safe Base64 without padding.
 
-`data` is `bytes`.
+`data` is [bytes-compatible](../../stdlib.md#the-parameter-decides-the-role): `bytes`, a `string` or `runes` (the
+octets of its text), or an array whose elements store as `bytes` elements do — each an `int` in [0, 255], a `byte`
+or a `bool` (0 / 1); text or any other element raises `invalid_argument_type`, an `int` out of range
+`invalid_value`.
 
 <a id="url_decode"></a>
 ### `url_decode(s) -> bytes`
@@ -80,4 +89,7 @@ Decode URL-safe Base64 text.
 
 Encode `data` as URL-safe Base64.
 
-`data` is `bytes`.
+`data` is [bytes-compatible](../../stdlib.md#the-parameter-decides-the-role): `bytes`, a `string` or `runes` (the
+octets of its text), or an array whose elements store as `bytes` elements do — each an `int` in [0, 255], a `byte`
+or a `bool` (0 / 1); text or any other element raises `invalid_argument_type`, an `int` out of range
+`invalid_value`.

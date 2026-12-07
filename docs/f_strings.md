@@ -4,9 +4,9 @@ Kavun supports f-strings — interpolated string literals that embed expressions
 run-evaluated boundaries.
 
 ```go
-name = "world"
-n = 42
-s = f"hello, {name}! n={n:5d}"   // "hello, world! n=   42"
+name := "world"
+n := 42
+s := f"hello, {name}! n={n:5d}"  // "hello, world! n=   42"
 ```
 
 For a runtime alternative — when the template comes from a config file, a translation catalog, user input, or is
@@ -194,13 +194,15 @@ Recommended style:
   spec.
 
 ```go
+cond := true
+
 // Discouraged — works, but dense
-msg = f"{cond ? \"yes\" : \"no\"} ({ dict({a: 1, b: 2}).values() :v})"
+dense := f"{cond ? \"yes\" : \"no\"} ({ dict({a: 1, b: 2}).values() :v})"
 
 // Preferred — flat, readable, easy to debug
-label  = cond ? "yes" : "no"
-values = dict({a: 1, b: 2}).values()
-msg    = f"{label} ({values:v})"
+label  := cond ? "yes" : "no"
+values := dict({a: 1, b: 2}).values()
+msg    := f"{label} ({values:v})"
 ```
 
 Treat the f-string as a presentation layer, not a place to compute. The parser supports the dense

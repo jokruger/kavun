@@ -6,7 +6,7 @@ and produces a formatted string. The template uses the same `{...}` placeholder 
 runtime string, so it can be built, loaded, or chosen at run time.
 
 ```go
-io = import("io")
+io := import("io")
 
 io.print(format("hello {x} from {y}!", {x: "Kavun", y: "Kherson"}))
 io.print(format("hello {0} from {1}!", ["Kavun", "Kherson"]))

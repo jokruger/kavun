@@ -22,18 +22,17 @@ type Script struct {
 	source           []byte
 	importDir        string
 	enableFileImport bool
-	assignmentMode   compiler.AssignmentMode
 }
 
 // NewScript creates a Script instance with the given source code and bound variable names (optional). The script is
-// initialized with default settings, including smart assignment mode, file import disabled and only the pure builtin
-// modules allowed (core.PureModuleNames).
+// initialized with default settings: file import disabled and only the pure builtin modules allowed
+// (core.PureModuleNames). A binding is a variable the host declares: the script assigns it with '=' and reads it
+// without declaring it; every other variable the script declares itself, with ':=' or 'var'.
 func NewScript(source []byte, bindings ...string) *Script {
 	return &Script{
-		oc:             compiler.O3(),
-		source:         source,
-		bindings:       bindings,
-		assignmentMode: compiler.AssignmentModeSmart,
+		oc:       compiler.O3(),
+		source:   source,
+		bindings: bindings,
 	}
 }
 
@@ -96,11 +95,6 @@ func (s *Script) DisableFileImport() {
 	s.importDir = ""
 }
 
-// SetAssignmentMode sets how plain '=' handles unresolved identifiers during compilation.
-func (s *Script) SetAssignmentMode(mode compiler.AssignmentMode) {
-	s.assignmentMode = mode
-}
-
 // Compile compiles the script and returns a Compiled instance containing bytecode and global variable indexes.
 func (s *Script) Compile() (*Compiled, error) {
 	symbolTable := compiler.NewSymbolTable()
@@ -124,7 +118,6 @@ func (s *Script) Compile() (*Compiled, error) {
 	srcFile := fileSet.AddFile("(main)", -1, len(s.source))
 
 	c := compiler.NewCompiler(s.oc, nil, srcFile, symbolTable, s.allowedModules, s.customModules, nil)
-	c.SetAssignmentMode(s.assignmentMode)
 	if s.allowAllModules {
 		c.AllowAllModules()
 	}

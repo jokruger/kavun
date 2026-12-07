@@ -700,8 +700,8 @@ func TestHostCallableKeepsEqualityAndTruth(t *testing.T) {
 		// as a plain host value (box) is answered in the same places
 		expectRun(t, `out = [[q, 1].contains(q), q in [1, q], [1, q].index(q), [q, 1].keep(q).len(), [q, 1].replace(q, 2) == [2, 1], [].first(q) == q, [1].max(q)]`, opts(), ARR{true, true, 1, 1, true, true, 1})
 		// … and a text, range or dict receiver refuses it as it refuses a plain host value (box): the same error,
-		// no function hint; a dict reads a key through the value's own string conversion (the d[k] rule), so counter,
-		// which has one, is a key there as any host value with one is
+		// no function hint; a dict's `in` and its key parameters (contains, count, …) read a key as d[k] does — text,
+		// a rune or a byte — so counter is no key there
 		textForms := []string{`contains(%s)`, `contains_only(%s)`, `count(%s)`, `index(%s)`, `index_last(%s)`, `keep(%s)`, `remove(%s)`,
 			`separate(%s)`, `trim(%s)`, `trim_start(%s)`, `replace(%s, "x")`, `split(%s)`}
 		for _, recv := range []struct {
@@ -721,11 +721,19 @@ func TestHostCallableKeepsEqualityAndTruth(t *testing.T) {
 				}
 			}
 		}
-		for v, tn := range map[string]string{"q": "box", "a": "string-array"} {
-			expectErrorHint(t, `out = dict({a: 1}).contains(`+v+`)`, opts(), "invalid_argument_type: (contains) argument expects type a key (string), got "+tn, "")
+		for v, tn := range map[string]string{"q": "box", "n": "counter", "a": "string-array"} {
+			expectErrorHint(t, `out = dict({a: 1}).contains(`+v+`)`, opts(), "invalid_argument_type: (contains) argument expects type a key (text, rune or byte), got "+tn, "")
+			expectErrorHint(t, `out = dict({a: 1}).count(`+v+`)`, opts(), "invalid_argument_type: (count) argument expects type a key (text, rune or byte), got "+tn, "")
 			expectErrorHint(t, `out = `+v+` in "ab"`, opts(), "invalid_argument_type: (in) argument expects type text content (symbols, octets, or text), got "+tn, "")
 		}
-		expectRun(t, `out = [dict({"Counter(3)": 1}).contains(n), n in dict({"Counter(3)": 1}), dict({a: 1}).count(n)]`, opts(), ARR{true, true, 0})
+		expectErrorHint(t, `out = n in dict({"Counter(3)": 1})`, opts(), "invalid_argument_type: (in) argument operand expects type a key (text, rune or byte), got counter", "")
+		// a host value is no key even with a text conversion (its text depends on the format, as a number's does):
+		// the index, a key write and get refuse it as they refuse a date
+		expectErrorHint(t, `out = dict({"Counter(3)": 1})[n]`, opts(), "invalid_index_type: (key access) expected string, got counter", "")
+		expectErrorHint(t, `d := dict({}); d[n] = 1`, opts(), "invalid_index_type: (key assign) expected string, got counter", "")
+		expectErrorHint(t, `out = dict({"Counter(3)": 1}).get(n, 0)`, opts(), "invalid_index_type: (key access) expected string, got counter", "")
+		expectErrorHint(t, `out = {"Counter(3)": 1}[n]`, opts(), "invalid_index_type: (key access) expected string, got counter", "")
+		expectErrorHint(t, `out = dict({"2026-01-01": 1})[d"2026-01-01"]`, opts(), "invalid_index_type: (key access) expected string, got date", "")
 		expectErrorHint(t, `out = n in "ab"`, opts(), "invalid_argument_type: (in) argument expects type text content (symbols, octets, or text), got counter", "")
 		expectErrorHint(t, `out = n in range(0, 3)`, opts(), "got counter", "")
 		// only a builtin function is refused there, with the test form's hint

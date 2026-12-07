@@ -7,7 +7,7 @@
 //   2. `defer` to schedule cleanup or error-handling code that runs on every exit path
 //   3. `raise` and `recover` to convert raised errors into error values
 
-io = import("io")
+io := import("io")
 
 // safe_div either returns the quotient or, on division-by-zero, returns an error value built from
 // the recovered VM error.

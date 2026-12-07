@@ -181,8 +181,8 @@ decide whether to retry — `Value.BinaryOp` doesn't see any of this, since it's
 
 **One exception, an optimization, not a new mechanism:** if a hook recognizes `other.Type`
 generally but knows *no* operator the delegate could support applies either — `byteTypeBinaryOp`'s
-bitwise-with-`int` case is the concrete example: `int` is a type `byte` has a real relationship
-with (arithmetic, ordering), but bitwise is same-type-only on both sides, so delegating to `int`
+bitwise-with-`bool` case is the concrete example: `bool` is a type `byte` has a real relationship
+with (arithmetic, ordering), but `&` `|` `^` take two bools or two numbers, never a mix, so delegating to `bool`
 would just pay for a hop that's certain to fail — the hook may reject directly instead of
 delegating. This is a hard-won judgment call about a *specific, known* type/op combination, not a
 general license to skip delegation for anything that looks unlikely to work; when in doubt,
@@ -200,8 +200,9 @@ branch (`core/int.go`'s `value.Float`/`value.Decimal` cases) and once in
 `floatTypeBinaryOp`/`decimalTypeBinaryOp`'s own `Int` cases. `int` is by far the most common lhs in
 real scripts — `x * 0.05d`, `i + 1.5` — and the mirror saves the delegate hop on every one of them,
 the same motivation as the `int`/`int` fast track in the VM's `OpBinaryOp`. The consequence is that
-neither `float` nor `decimal` ever *receives* an `int` in its reflected branch; those branches exist
-only for `bool`/`byte`/`rune` and the `decimal`↔`float` ordering bridge.
+neither `float` nor `decimal` ever *receives* an `int` in its reflected branch — nor a `bool` or a `byte`, which
+answer their own pairings non-reflected (each widens through `int`); those branches exist only for `rune` and the
+`decimal`↔`float` ordering bridge.
 
 The secondary win is that no arithmetic in the numeric family is written with inverted operands. A
 reflected branch has to compute `other OP v` while `v` is the receiver — cheap and obvious for
@@ -449,11 +450,11 @@ never gets the fair shot rule 3 is supposed to guarantee it.
 
 ## Worked examples from the builtin types
 
-- **Symmetric rule 1, real logic in both branches:** `byte + int → byte`, `int + byte → byte`.
-  `int`'s hook declines (delegates) for any `byte`/`rune` rhs (see `core/int.go`'s allowlisted
-  `default` case); `byte`'s hook implements both directions — non-reflected (`byte op int`) and
-  reflected (`int op byte`, reached when `int` delegates into it) — computing the same
-  wraps-mod-256 result either way, since the operator is commutative. See `core/byte.go`.
+- **Widening owned by both sides:** `byte + int → int`, `int + byte → int` (and `bool` the same way, as 0 / 1).
+  Each hook answers the pairing in its non-reflected branch — `int`'s `value.Bool`/`value.Byte` case, `byte`'s
+  `value.Int`/`value.Bool` case, `bool`'s own hook reading itself as the int it is — so none of them is reached
+  reflected for it, and every result is computed with the operands in their written order. See `core/int.go`,
+  `core/byte.go`, `core/bool.go`.
 - **Asymmetric rule 1, reflected branch omits a case:** `rune ± int → rune` is owned entirely by
   `rune` (raising when the result leaves the code-point space — see `runeArithResult`); `int`
   declines (delegates) for any `rune` rhs. `rune - rune → int` and `int - rune` is a deliberate
@@ -557,7 +558,7 @@ builtin` runs your non-reflected branch directly, and `builtin op myType` reache
 branch (or your `Equal` with `final: true`) through the builtin's delegate. You own every pairing
 between your type and a builtin, in both directions, because a builtin's allowlist can never name
 your type ID — which is also why you must handle both branches, not just the non-reflected one. The
-two exceptions where a builtin rejects without delegating are `byte`/`int` bitwise and
+two exceptions where a builtin rejects without delegating are `byte`/`bool` bitwise and
 `float`/`decimal` arithmetic; both name specific builtin types, so neither can affect an embedder
 type.
 
@@ -616,8 +617,9 @@ so a value of it behaves as any other host value.
 - It is a value wherever a value is taken. As the argument of a value form (`contains`, `in`, `index`,
   `index_last`, `count`, `keep`, `remove`, `separate`, the `trim` set, `replace`'s `old`, and their `_in_place`
   twins), an array compares it with its elements through its `Equal` hook; a text or range receiver refuses it as
-  it refuses any value of a type it does not read, and a dict reads it as a key through its string conversion
-  when it has one (the `d[k]` rule) — the same errors as for a non-callable host value, with no function hint. As
+  it refuses any value of a type it does not read, and a dict refuses it as a key — a key is text, a `rune` or a
+  `byte` (the `d[k]` rule), so a host value is no key even when it has a string conversion — the same errors as for
+  a non-callable host value, with no function hint. As
   the default of `first` / `last` / `min` / `max` / `sum` / `avg` it is answered as-is on an empty receiver and
   unused on a non-empty one. Only a value of the builtin `function` type is refused in those places.
 - `is_same` is a member of the builtin `function` type; a host callable type has it only if its own `Methods` table

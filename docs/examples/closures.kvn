@@ -3,10 +3,10 @@
 // Closures and first-class functions.
 // See docs/examples.md for the explanatory write-up.
 
-io = import("io")
+io := import("io")
 
-make_counter = func(start) {
-  n = start
+make_counter := func(start) {
+  n := start
   return {
     next:  func()  { n += 1; return n },
     reset: func(v) { n = v },
@@ -14,7 +14,7 @@ make_counter = func(start) {
   }
 }
 
-c = make_counter(10)
+c := make_counter(10)
 c.next()
 c.next()
 io.print(c.value())   // 12
@@ -22,5 +22,5 @@ c.reset(0)
 io.print(c.next())    // 1
 
 // Functions are values — pass them around.
-apply = (fn, xs) => xs.map(fn)
+apply := (fn, xs) => xs.map(fn)
 io.print(apply(x => x * x, [1, 2, 3, 4]))   // [1, 4, 9, 16]

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"math/rand"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -62,7 +63,7 @@ func compiledGet(t *testing.T, c *kavun.Compiled, name string, expected any) {
 func TestScript_Run(t *testing.T) {
 	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
 
-	s := kavun.NewScript([]byte(`a = b; c = b`), "b", "c")
+	s := kavun.NewScript([]byte(`a := b; c = b`), "b", "c")
 	c, err := s.Compile()
 	require.NoError(t, err)
 
@@ -198,21 +199,85 @@ res = tmp + 32
 	require.Equal(t, core.IntValue(42), v)
 }
 
-func TestScript_SetAssignmentMode(t *testing.T) {
-	s := kavun.NewScript([]byte(`a = 1`))
-	_, err := s.Compile()
+// A script declares its own variables (':=' / 'var'); a binding is a variable the host declares, so '=' and every
+// other assignment work on it without a declaration in the script.
+func TestScript_Declaration(t *testing.T) {
+	for _, src := range []string{`a = 1`, `a ?= 1`, `a += 1`, `a++`, `f := func() { a = 1 }`} {
+		_, err := kavun.NewScript([]byte(src)).Compile()
+		require.Error(t, err, src)
+		require.True(t, strings.Contains(err.Error(), "'a' is not declared"), err.Error())
+		var ce *compiler.CompilerError
+		require.True(t, errors.As(err, &ce), "%T", err)
+		require.Equal(t, "declare it: a := …", ce.Hint)
+	}
+
+	// following the hint: the script declares the name
+	c, err := kavun.NewScript([]byte(`a := 1; a += 1; a++; out = a`), "out").Compile()
 	require.NoError(t, err)
+	require.NoError(t, c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+	require.Equal(t, int64(3), c.MustGet("out").Interface())
 
-	s = kavun.NewScript([]byte(`a = 1`))
-	s.SetAssignmentMode(compiler.AssignmentModeStrict)
-	_, err = s.Compile()
-	require.Error(t, err)
-	require.True(t, strings.Contains(err.Error(), "unresolved reference 'a'"))
+	// the host declares a binding: the script assigns it
+	s := kavun.NewScript([]byte(`a = 2; b ?= 5; a += b; a++`), "a")
+	s.AddBindings("b")
+	c, err = s.Compile()
+	require.NoError(t, err)
+	require.NoError(t, c.Set("b", core.IntValue(1)))
+	require.NoError(t, c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+	require.Equal(t, int64(4), c.MustGet("a").Interface())
 
-	s = kavun.NewScript([]byte(`a += 1`))
-	_, err = s.Compile()
-	require.Error(t, err)
-	require.True(t, strings.Contains(err.Error(), "unresolved reference 'a'"))
+	// '=' on a binding is a write, never a declaration: a read before it sees the host's value at every level
+	for _, oc := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O1(), compiler.O2(), compiler.O3()} {
+		s := kavun.NewScript([]byte(`y := x + 1; x = 5; out = y`), "x", "out")
+		s.SetOptimizationConfig(oc)
+		c, err := s.Compile()
+		require.NoError(t, err)
+		require.NoError(t, c.Set("x", core.IntValue(1)))
+		require.NoError(t, c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+		require.Equal(t, int64(2), c.MustGet("out").Interface())
+		require.Equal(t, int64(5), c.MustGet("x").Interface())
+	}
+
+	// the same for every pass that tracks a variable's writes: a copy of a binding (copyPropagation), a binding the
+	// script never reads after writing it (eliminateDeadAssignments), a copy of a copy, a literal written into a
+	// binding read before (propagateConstants)
+	for _, tc := range []struct {
+		src      string
+		bindings []string
+		want     map[string]int64
+	}{
+		{`y := x; x = 6; out = y`, []string{"x", "out"}, map[string]int64{"out": 2, "x": 6}},
+		{`y := x; z := y; x = 6; out = z`, []string{"x", "out"}, map[string]int64{"out": 2, "x": 6}},
+		{`y := x; x = y + 4; out = y`, []string{"x", "out"}, map[string]int64{"out": 2, "x": 6}},
+		{`y := x; x = 6; out = y + x`, []string{"x", "out"}, map[string]int64{"out": 8, "x": 6}},
+		{`x = 6`, []string{"x"}, map[string]int64{"x": 6}},
+		{`y := 3; x = y`, []string{"x"}, map[string]int64{"x": 3}},
+		{`out = x; x = 7`, []string{"x", "out"}, map[string]int64{"out": 2, "x": 7}},
+		{`y := x; out = y`, []string{"x", "out"}, map[string]int64{"out": 2, "x": 2}},
+		{`y := x; if true { x := 6; out = y }`, []string{"x", "out"}, map[string]int64{"out": 2, "x": 2}},
+	} {
+		for level, oc := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O1(), compiler.O2(), compiler.O3()} {
+			s := kavun.NewScript([]byte(tc.src), tc.bindings...)
+			s.SetOptimizationConfig(oc)
+			c, err := s.Compile()
+			require.NoError(t, err, tc.src)
+			require.NoError(t, c.Set("x", core.IntValue(2)), tc.src)
+			require.NoError(t, c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)), tc.src)
+			for name, want := range tc.want {
+				require.Equal(t, want, c.MustGet(name).Interface(), tc.src+": "+name+" at O"+strconv.Itoa(level))
+			}
+		}
+	}
+	// a binding declared again at the top level is refused at every level, whatever the optimizer could drop
+	for _, src := range []string{`out = x; x := 5; z := x`, `y := x; x := 5; out = y`, `x := 5`, `x := 5; out = x`} {
+		for level, oc := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O1(), compiler.O2(), compiler.O3()} {
+			s := kavun.NewScript([]byte(src), "x", "out")
+			s.SetOptimizationConfig(oc)
+			_, err := s.Compile()
+			require.Error(t, err, src+" at O"+strconv.Itoa(level))
+			require.True(t, strings.Contains(err.Error(), "'x' redeclared in this block"), err.Error())
+		}
+	}
 }
 
 func TestScript_BuiltinModules(t *testing.T) {
@@ -399,6 +464,7 @@ xs := [1, 2, 3]
 d["n"] ?= 5
 d["k"] ?= 9
 r.b ?= 6
+var v
 v ?= 7
 out = [r.?zz, d[?"zz"], xs[?9], d["n"], d["k"], r.b, v, xs[1:?99], xs[?-9:1], xs[2:?1], xs[?9::-1], undefined[?0:1]]
 if strict { out = xs[1:99] }
@@ -427,7 +493,7 @@ if strict { out = xs[1:99] }
 				}
 			}
 		}
-		require.Equal(t, 3, jumpDefined)                                                              // v ?= 7 on a new name is a plain definition
+		require.Equal(t, 4, jumpDefined)                                                              // one per ?=
 		require.True(t, softSlices == 5 || (li > 0 && softSlices == 4), "%d soft slices", softSlices) // O3 folds undefined[?0:1]
 
 		d, err := kavun.DecodeCompiled(bytes.NewReader(data), nil)
@@ -589,8 +655,8 @@ export func(ctx) {
 func TestScript_BuiltinReassign_VMReuse(t *testing.T) {
 	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
 
-	// Script A reassigns the builtin `len` to a constant.
-	sA := kavun.NewScript([]byte(`len = 42; out = len`), "out")
+	// Script A shadows the builtin `len` with a constant.
+	sA := kavun.NewScript([]byte(`len := 42; out = len`), "out")
 	cA, err := sA.Compile()
 	require.NoError(t, err)
 	require.NoError(t, cA.Run(machine))
@@ -628,7 +694,7 @@ func TestScript_BuiltinReassign_RecurrentRun(t *testing.T) {
 
 	s := kavun.NewScript([]byte(`
 before := len("abc")
-len = 100
+len := 100
 after := len
 out = before + after
 `), "out")
@@ -672,7 +738,7 @@ func TestScript_BuiltinReassign_ModuleIsolation(t *testing.T) {
 	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
 
 	scr := kavun.NewScript([]byte(`
-len = 999
+len := 999
 fn := import("mod")
 out = fn("abcd")
 `), "out")

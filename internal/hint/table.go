@@ -278,7 +278,7 @@ var (
 		{ID: "A13", Where: seqTypes, Written: []string{"prepend", "unshift", "push_front"}, Targets: []string{"push_first", "concat_first"}, Hint: "use push_first (elements) or concat_first (sequences)"},
 		{ID: "A14", Where: textTypes, Written: []string{"partition"}, Targets: []string{"separate_if", "split_once"}, Hint: "use separate_if (two piles) or split_once (head, separator, tail)"},
 		{ID: "A14a", Where: []string{"array"}, Written: []string{"partition"}, Targets: []string{"separate_if"}, Hint: "use separate_if"},
-		{ID: "A15", Where: []string{"array"}, Written: []string{"tally"}, Targets: []string{"count_by"}, Hint: "use count_by(x => x)"},
+		{ID: "A15", Where: []string{"array"}, Written: []string{"tally"}, Targets: []string{"count_by"}, Hint: "use count_by(x => string(x))"},
 		{ID: "A16", Where: seqTypes, Written: []string{"sort_desc", "sort_descending", "sortDesc"}, Targets: []string{"rsort"}, Hint: "use rsort"},
 		{ID: "A17", Where: []string{"array"}, Written: []string{"sort_by_desc", "sort_desc_by", "sortByDescending", "sortByDesc"}, Targets: []string{"rsort_by"}, Hint: "use rsort_by"},
 		{ID: "A18", Where: []string{"array"}, Written: []string{"order_by", "orderBy", "sorted"}, Targets: []string{"sort_by", "sort"}, Hint: "use sort_by (or sort)"},

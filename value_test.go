@@ -1007,9 +1007,9 @@ func TestError_Equals(t *testing.T) {
 	require.False(t, record1.Equal(record3))
 }
 
-// bool gets ordering (false < true, and — per the later comparison redesign — against the rest of
-// the numeric family too) but no arithmetic at all — a scope decision, independent of the ordering
-// decision. See docs/types.md's "Numeric family" section.
+// bool orders false < true and is the int 0 / 1 wherever a number is expected (P-26): arithmetic on ints between two
+// bools, the other side's number next to one; & | ^ are boolean between two bools. See docs/types.md's "Numeric
+// family" section.
 func TestBool_BinaryOp(t *testing.T) {
 	testBinaryOp(t, core.False, tokens.Less, core.True, core.True)
 	testBinaryOp(t, core.True, tokens.Less, core.False, core.False)
@@ -1022,16 +1022,18 @@ func TestBool_BinaryOp(t *testing.T) {
 	testBinaryOp(t, core.False, tokens.LessEq, core.False, core.True)
 	testBinaryOp(t, core.True, tokens.GreaterEq, core.True, core.True)
 
-	_, err := core.True.BinaryOp(tokens.Add, core.IntValue(1))
-	require.Error(t, err)
+	testBinaryOp(t, core.True, tokens.Add, core.IntValue(1), core.IntValue(2))
+	testBinaryOp(t, core.True, tokens.Add, core.False, core.IntValue(1))
+	testBinaryOp(t, core.True, tokens.And, core.False, core.False)
+	testBinaryOp(t, core.True, tokens.Or, core.False, core.True)
 
-	_, err = core.True.BinaryOp(tokens.Add, core.False)
+	_, err := core.True.BinaryOp(tokens.And, core.IntValue(1))
 	require.Error(t, err)
 }
 
-// byte is a genuine mod-256 ring (Z/256, matching Go/Rust uint8 bit-for-bit) — same-type and int
-// both wrap for any magnitude on either side of +/-; bitwise is same-type only (except shift's
-// count, which also accepts int); ordering widens rather than truncates; rune is excluded
+// byte with byte is a mod-256 ring (Z/256, matching Go/Rust uint8 bit-for-bit) on +/-; with an int the byte widens
+// to int on either side (the richer type wins); bitwise is same-type only (except shift's count, which also
+// accepts int); ordering widens rather than truncates; rune is excluded
 // entirely except via rule 2 (rune accepts byte read as text: ASCII as itself, a high octet as its escape), which byte itself
 // never claims — it always declines and lets rune's hook own the result.
 func TestByte_BinaryOp(t *testing.T) {
@@ -1039,23 +1041,28 @@ func TestByte_BinaryOp(t *testing.T) {
 	testBinaryOp(t, core.ByteValue(255), tokens.Add, core.ByteValue(1), core.ByteValue(0))
 	testBinaryOp(t, core.ByteValue(0), tokens.Sub, core.ByteValue(1), core.ByteValue(255))
 
-	// ring arithmetic against int, symmetric, wraps for any magnitude (not range-checked)
-	testBinaryOp(t, core.ByteValue(255), tokens.Add, core.IntValue(2), core.ByteValue(1))
-	testBinaryOp(t, core.IntValue(2), tokens.Add, core.ByteValue(255), core.ByteValue(1))
-	five, threeHundred := 5, 300 // runtime vars, not constants, so byte(...) truncates rather than
-	// tripping a compile-time constant-overflow error
-	testBinaryOp(t, core.ByteValue(5), tokens.Sub, core.IntValue(300), core.ByteValue(byte(five-threeHundred)))
-	testBinaryOp(t, core.IntValue(300), tokens.Sub, core.ByteValue(5), core.ByteValue(byte(threeHundred-five)))
+	// against int the byte widens to int, symmetric
+	testBinaryOp(t, core.ByteValue(255), tokens.Add, core.IntValue(2), core.IntValue(257))
+	testBinaryOp(t, core.IntValue(2), tokens.Add, core.ByteValue(255), core.IntValue(257))
+	testBinaryOp(t, core.ByteValue(5), tokens.Sub, core.IntValue(300), core.IntValue(-295))
+	testBinaryOp(t, core.IntValue(300), tokens.Sub, core.ByteValue(5), core.IntValue(295))
 
-	// bitwise, same-type only
+	// bitwise: byte with byte stays a byte; against int the byte widens to int, symmetric; a bool raises
 	testBinaryOp(t, core.ByteValue(0xF0), tokens.And, core.ByteValue(0x0F), core.ByteValue(0))
 	testBinaryOp(t, core.ByteValue(0xF0), tokens.Or, core.ByteValue(0x0F), core.ByteValue(0xFF))
-	_, err := core.ByteValue(1).BinaryOp(tokens.And, core.IntValue(1))
+	testBinaryOp(t, core.ByteValue(3), tokens.And, core.IntValue(1), core.IntValue(1))
+	testBinaryOp(t, core.IntValue(0x100), tokens.Or, core.ByteValue(1), core.IntValue(0x101))
+	_, err := core.ByteValue(1).BinaryOp(tokens.And, core.True)
 	require.Error(t, err)
 
-	// shift count accepts int too (conventional across mainstream languages), unlike other bitwise
+	// a shift: the shifted operand decides the type — a byte by an int stays a byte (modular), an int by a byte an int
 	testBinaryOp(t, core.ByteValue(1), tokens.Shl, core.IntValue(4), core.ByteValue(16))
 	testBinaryOp(t, core.ByteValue(1), tokens.Shl, core.ByteValue(4), core.ByteValue(16))
+	testBinaryOp(t, core.ByteValue(0x80), tokens.Shl, core.IntValue(1), core.ByteValue(0))
+	testBinaryOp(t, core.ByteValue(0x80), tokens.Shr, core.IntValue(9), core.ByteValue(0))
+	testBinaryOp(t, core.IntValue(1), tokens.Shl, core.ByteValue(4), core.IntValue(16))
+	_, err = core.ByteValue(1).BinaryOp(tokens.Shl, core.IntValue(-1))
+	require.Error(t, err)
 
 	// ordering widens rather than truncates
 	testBinaryOp(t, core.ByteValue(200), tokens.Less, core.IntValue(300), core.True)
@@ -1068,8 +1075,9 @@ func TestByte_BinaryOp(t *testing.T) {
 	testBinaryOp(t, core.RuneValue('B'), tokens.Sub, core.ByteValue(65), core.IntValue(1))
 	testBinaryOp(t, core.ByteValue(65), tokens.Less, core.RuneValue('B'), core.True)
 
-	// vs. float/decimal: no rule 1 or 2 pairing exists — deliberate scope boundary
-	_, err = core.ByteValue(1).BinaryOp(tokens.Add, core.FloatValue(1))
+	// vs. float/decimal: the byte widens through int
+	testBinaryOp(t, core.ByteValue(1), tokens.Add, core.FloatValue(1.5), core.FloatValue(2.5))
+	_, err = core.ByteValue(1).BinaryOp(tokens.And, core.FloatValue(1))
 	require.Error(t, err)
 }
 
@@ -1553,7 +1561,7 @@ func TestInt_BinaryOp(t *testing.T) {
 
 func TestRecord_Index(t *testing.T) {
 	m := core.NewRecordValue(make(map[string]core.Value), false)
-	k := core.IntValue(1)
+	k := core.NewStringValue("1")
 	v := core.NewStringValue("abcdef")
 	err := m.AssignIndex(k, v)
 
@@ -1563,6 +1571,15 @@ func TestRecord_Index(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, found)
 	require.Equal(t, v, res)
+
+	// a key is text (a rune or a byte widens to its text); a number is no key
+	res, found, err = m.AccessIndex(core.RuneValue('1'))
+	require.NoError(t, err)
+	require.True(t, found)
+	require.Equal(t, v, res)
+	require.Error(t, m.AssignIndex(core.IntValue(1), v))
+	_, _, err = m.AccessIndex(core.IntValue(1))
+	require.Error(t, err)
 }
 
 func TestString_BinaryOp(t *testing.T) {

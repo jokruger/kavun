@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -156,7 +157,7 @@ const (
 func ResolveSliceBounds(name string, s, e Value, soft SliceSoft, length int) (int, int, error) {
 	si, ei, err := readSliceBounds(name, s, e)
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, replaceHint(err, sliceHint(s, e, Undefined, false))
 	}
 	si, ei, err = seq.ResolveSlice(name, si, s.Type != value.Undefined, soft&SliceSoftLow != 0, ei, e.Type != value.Undefined, soft&SliceSoftHigh != 0, 0, int64(length))
 	if err != nil {
@@ -166,7 +167,8 @@ func ResolveSliceBounds(name string, s, e Value, soft SliceSoft, length int) (in
 }
 
 // readSliceBounds reads a (start, end) bound pair as int positions (indexArg); an undefined bound is omitted and
-// reads as 0 (the caller passes the omission on to the resolver).
+// reads as 0 (the caller passes the omission on to the resolver). A refused bound's error has no hint: the caller
+// gives it the slice's (sliceHint), which writes every part of the slice.
 func readSliceBounds(name string, s, e Value) (int64, int64, error) {
 	var si, ei int64
 	var err error
@@ -183,7 +185,8 @@ func readSliceBounds(name string, s, e Value) (int64, int64, error) {
 	return si, ei, nil
 }
 
-// readSliceStep reads the step of a stepped slice a[s:e:step]: an int position (indexArg), never zero.
+// readSliceStep reads the step of a stepped slice a[s:e:step]: an int position (indexArg), never zero. A refused
+// step's error has no hint: the caller gives it the slice's (sliceHint).
 func readSliceStep(stepVal Value) (int64, error) {
 	step, err := indexArg("slice step", "step", stepVal)
 	if err != nil {
@@ -204,11 +207,11 @@ func readSliceStep(stepVal Value) (int64, error) {
 func ResolveSliceStep(s, e, stepVal Value, soft SliceSoft, length int) (int, int, int, error) {
 	step, err := readSliceStep(stepVal)
 	if err != nil {
-		return 0, 0, 0, err
+		return 0, 0, 0, replaceHint(err, sliceHint(s, e, stepVal, true))
 	}
 	si, ei, err := readSliceBounds("slice", s, e)
 	if err != nil {
-		return 0, 0, 0, err
+		return 0, 0, 0, replaceHint(err, sliceHint(s, e, stepVal, true))
 	}
 	si, ei, err = seq.ResolveSlice("slice", si, s.Type != value.Undefined, soft&SliceSoftLow != 0, ei, e.Type != value.Undefined, soft&SliceSoftHigh != 0, step, int64(length))
 	if err != nil {
@@ -234,7 +237,7 @@ func resolveIndex(name string, index Value, length int) (int, error) {
 	return int(i), nil
 }
 
-// readEditPos reads a positional edit's slot (insert's position): int-valued and lossless, negative counting from
+// readEditPos reads a positional edit's slot (insert's position): an int parameter (IntArg), negative counting from
 // the end, and out of [0, length] raises. The dispatcher
 // guarantees the slot (the template's first parameter).
 func readEditPos(name string, args []Value, length int) (int, error) {
@@ -498,8 +501,9 @@ const (
 	textArgKind   = "text content (symbols, octets, or text)"                        // string, runes
 	octetArgKind  = "text content (octets, symbols, or text)"                        // bytes
 	rangeArgKind  = "int (the element type)"                                         // range
-	keyArgKind    = "a key (string)"                                                 // dict
-	symbolArgKind = "one symbol (a rune, a byte, or an int code point)"              // string, runes: push, insert, the trim set, the pad fill
+	keyArgKind    = "a key (text, rune or byte)"                                     // dict
+	symbolArgKind = "one symbol (a rune, a byte, or an int code point)"              // string, runes: push, push_first, insert
+	symbolSetKind = "one symbol (a rune or a byte)"                                  // string, runes: the trim set, the pad fill
 	octetElemKind = "one octet (a byte, an int in [0, 255], or a rune of one octet)" // bytes: push, insert, the trim set, the pad fill
 	// textConcatArgKind is one argument of concat / concat_first on text: what the + operator accepts
 	textConcatArgKind = "text or a symbol (a string, runes, bytes, a rune, or a byte)"
@@ -754,32 +758,23 @@ func noPassResult(name string, dflt []Value) (Value, error) {
 	return Undefined, e
 }
 
-// SeqRepeatOperand reads the right operand of a sequence v's `*` as a repeat count, so `x * n` is `x.repeat(n)`:
-// every type the count parameter accepts (IntArg: int, byte, float, decimal, int text) is a count, read and held to
-// the member's contract exactly as repeat reads it — whole-valued, non-negative — with the same results; a bad
-// value of an accepted type raises invalid_value, its message naming "the count". Any other operand type is not a
-// count, so the operator is not a `*` of this receiver at all: the caller declines (a `false` second result) into
-// its ordinary invalid-operator path, which delegates to the operand's reflected hook (an embedder type may answer
-// it) and otherwise raises invalid_binary_operator. Text that does not read as an int raises invalid_binary_operator
-// too: an operator never raises invalid_argument_type — repeat, a parameter, does.
+// SeqRepeatOperand reads the right operand of a sequence v's `*` as a repeat count, so `x * n` is `x.repeat(n)`. The
+// count converts per type only: an int, a byte and a bool (0 / 1, as in every syntax slot that takes an int) are
+// counts, held to repeat's contract — non-negative — with the same results. Text, a float and a decimal are refused
+// whatever their value (not every text reads as an int, not every float is whole): invalid_binary_operator, its hint
+// writing the conversion. Any other operand type is not a count, so the operator is not a `*` of this receiver at
+// all: the caller declines (a `false` second result) into its ordinary invalid-operator path, which delegates to the
+// operand's reflected hook (an embedder type may answer it) and otherwise raises invalid_binary_operator.
 // PURE by contract.
 func SeqRepeatOperand(v, other Value) (int, bool, error) {
 	var n int64
 	switch other.Type {
-	case value.Int, value.Byte:
+	case value.Int, value.Byte, value.Bool: // a bool is the count 0 / 1
 		n = int64(other.Data)
-	case value.Float, value.Decimal:
-		var err error
-		if n, err = wholeInt("*", "the count", true, other); err != nil {
-			return 0, true, err
-		}
-	case value.String, value.Runes:
-		var ok bool
-		if n, ok = ValueTypes[other.Type].AsInt(other); !ok {
-			e := errs.NewInvalidBinaryOperatorError("*", v.TypeName(), other.TypeName())
-			e.Message += ": the text does not read as an int"
-			return 0, true, e
-		}
+	case value.String, value.Runes, value.Float, value.Decimal:
+		e := errs.NewInvalidBinaryOperatorError("*", v.TypeName(), other.TypeName())
+		e.Hint = repeatCountHint(other)
+		return 0, true, e
 	default:
 		return 0, false, nil
 	}
@@ -788,6 +783,52 @@ func SeqRepeatOperand(v, other Value) (int, bool, error) {
 		return 0, true, errs.NewInvalidValueError(fmt.Sprintf("(*) repeat count must be non-negative, got %d", n))
 	}
 	return int(n), true, nil
+}
+
+// intsAsRunes answers args with every int read as the rune of its code point — args itself when it holds no int,
+// else a new slice (args is never written to): for the adding members of a text receiver (push, push_first,
+// insert), which store an element and so read an int by its code point, range-checked (an int that is no code point
+// raises invalid_value), where a text-match parameter refuses it (runesMatchArg).
+//
+// PURE by contract.
+func intsAsRunes(name string, args []Value) ([]Value, error) {
+	var out []Value
+	for i, a := range args {
+		if a.Type != value.Int {
+			continue
+		}
+		r, ok := a.AsRune()
+		if !ok {
+			return nil, text.ErrIntNotSymbol(name, int64(a.Data))
+		}
+		if out == nil {
+			out = slices.Clone(args)
+		}
+		out[i] = RuneValue(r)
+	}
+	if out == nil {
+		return args, nil
+	}
+	return out, nil
+}
+
+// boolsAsInts answers args with every bool read as the int 0 / 1 — args itself when it holds no bool, else a new
+// slice (args is never written to): for the element stores of bytes and runes, which read a bool by its number.
+//
+// PURE by contract.
+func boolsAsInts(args []Value) []Value {
+	for i, a := range args {
+		if a.Type == value.Bool {
+			out := slices.Clone(args)
+			for j := i; j < len(out); j++ {
+				if out[j].Type == value.Bool {
+					out[j] = boolIntValue(out[j])
+				}
+			}
+			return out
+		}
+	}
+	return args
 }
 
 // parseRepeatCount validates and extracts the count argument for a `repeat` method.
@@ -819,55 +860,137 @@ func MapToSortedEntries(m map[string]Value) []Value {
 	return entries
 }
 
-// ElementsToRunes converts an element container's content to symbols: each element through its own rune
-// conversion, all-or-nothing — a failing element fails the whole conversion, with no partial result and no
-// substituted placeholder (the silent NUL/U+FFFD corruption this replaces).
-func ElementsToRunes(elems []Value) ([]rune, bool) {
+// ElementsToRunes converts an element container's content to symbols for the conversion name (string, runes): each
+// element is stored as an element of a runes is (runesStoreValue's reading) — a rune as itself; an int, or a bool as
+// 0 / 1, by value, a code point stored and anything outside the rune domain raising invalid_value naming the range,
+// never wrapped; any other element through its own rune conversion (a byte's symbol). All-or-nothing: an element
+// with no rune conversion fails the whole conversion (a conversion error), with no partial result and no
+// substituted placeholder.
+//
+// PURE by contract.
+func ElementsToRunes(name string, elems []Value) ([]rune, error) {
 	rs := make([]rune, len(elems))
 	for i, e := range elems {
+		switch e.Type {
+		case value.Int, value.Bool:
+			n, _ := e.AsInt()
+			if !text.IntInRuneDomain(n) {
+				return nil, runeRangeError(name, n)
+			}
+			rs[i] = rune(n)
+			continue
+		}
 		r, ok := e.AsRune()
 		if !ok {
-			return nil, false
+			return nil, errs.NewConversionError(arrayTypeName, name, "")
 		}
 		rs[i] = r
 	}
-	return rs, true
+	return rs, nil
 }
 
-// ElementsToBytes is ElementsToRunes' octet twin.
-func ElementsToBytes(elems []Value) ([]byte, bool) {
+// ElementsToBytes is ElementsToRunes' octet twin (bytesStoreValue's reading, octetElement): an int, or a bool as
+// 0 / 1, stores in [0, 255] and raises invalid_value naming the range outside it; an element with no octet fails
+// the whole conversion (a conversion error naming the element).
+//
+// PURE by contract.
+func ElementsToBytes(name string, elems []Value) ([]byte, error) {
 	bs := make([]byte, len(elems))
 	for i, e := range elems {
-		b, ok := e.AsByte()
+		b, ok, err := octetElement(name, e)
+		if err != nil {
+			return nil, err
+		}
 		if !ok {
-			return nil, false
+			return nil, errs.NewConversionError(arrayTypeName, name, fmt.Sprintf("element %d is %s, not an octet", i, e.TypeName()))
 		}
 		bs[i] = b
 	}
-	return bs, true
+	return bs, nil
 }
 
-// ElementsToEntries reads a sequence as a map: each element must be EXACTLY a 2-element array (an entry) — any
-// other element fails, including a 2-element text sequence, so a misread never silently becomes a map. The key
-// goes through its own string conversion (absent on undefined/dict/record/callables, which therefore fail) and
-// later entries overwrite earlier ones, the same last-wins rule as merging maps.
-func ElementsToEntries(elems []Value) (map[string]Value, bool) {
+// octetElement reads one element of an array read as octets (the conversion name, a bytes-compatible parameter) as
+// a store into a bytes element reads it (bytesStoreValue): an int, or a bool as 0 / 1, in [0, 255] — outside it
+// raises invalid_value naming the range, never wraps; any other element through its own byte conversion (a byte,
+// an ASCII rune or an escape) — false when it has none (text, a float, …).
+//
+// PURE by contract.
+func octetElement(name string, e Value) (byte, bool, error) {
+	switch e.Type {
+	case value.Int, value.Bool:
+		n, _ := e.AsInt()
+		if n < 0 || n > 255 {
+			return 0, false, byteRangeError(name, n)
+		}
+		return byte(n), true, nil
+	}
+	b, ok := e.AsByte()
+	return b, ok, nil
+}
+
+// byteRangeError is the refusal of an int n outside [0, 255] stored into a bytes element or read as one octet by
+// the operation name (index assign, bytes, push, insert, index, in): invalid_value naming the range — an element
+// store checks, never wraps.
+//
+// PURE by contract.
+func byteRangeError(name string, n int64) error {
+	return errs.NewInvalidValueError(fmt.Sprintf("(%s) byte value out of range [0, 255]: %d", name, n))
+}
+
+// runeRangeError is byteRangeError's runes twin: n outside the rune domain (not a code point).
+//
+// PURE by contract.
+func runeRangeError(name string, n int64) error {
+	return errs.NewInvalidValueError(fmt.Sprintf("(%s) rune value out of range (not a code point): %d", name, n))
+}
+
+// elementsConvResult answers an array's element-list conversion name (string, runes, bytes, dict, record) given the
+// reading's error (ElementsToRunes / ElementsToBytes / ElementsToEntries) and its result: an element that does not
+// convert answers the trailing
+// default when one is given — a value out of range included — and raises otherwise (a conversion error, or the
+// range's invalid_value).
+//
+// PURE by contract.
+func elementsConvResult(args []Value, err error, res func() Value) (Value, error) {
+	if len(args) > 1 {
+		return Undefined, ErrArgCount
+	}
+	if err == nil {
+		return res(), nil
+	}
+	if len(args) == 1 {
+		return args[0], nil
+	}
+	return Undefined, err
+}
+
+// ElementsToEntries reads a sequence as the map of the conversion name (dict, record): each element must be EXACTLY
+// a 2-element array (an entry) — any other element fails, including a 2-element text sequence, so a misread never
+// silently becomes a map. The key is read as a key written in syntax is (keyText): text, or a rune or a byte as its
+// one-symbol text; a number, a bool and every other type fail — a number's text depends on its format, so the
+// conversion is written, [string(k), v] (the hint of a number or a bool key). Later entries overwrite earlier ones,
+// the same last-wins rule as merging maps. A failure is a conversion error naming the element.
+//
+// PURE by contract.
+func ElementsToEntries(name string, elems []Value) (map[string]Value, error) {
 	m := make(map[string]Value, len(elems))
-	for _, e := range elems {
+	for i, e := range elems {
 		if e.Type != value.Array {
-			return nil, false
+			return nil, errs.NewConversionError(arrayTypeName, name, fmt.Sprintf("element %d is %s, not a [key, value] entry", i, e.TypeName()))
 		}
 		entry := (*Array)(e.Ptr).Elements
 		if len(entry) != 2 {
-			return nil, false
+			return nil, errs.NewConversionError(arrayTypeName, name, fmt.Sprintf("element %d has %d elements, not a [key, value] entry", i, len(entry)))
 		}
-		k, ok := entry[0].AsString()
+		k, ok := keyText(entry[0])
 		if !ok {
-			return nil, false
+			err := errs.NewConversionError(arrayTypeName, name, fmt.Sprintf("the key of entry %d is %s, not text", i, entry[0].TypeName()))
+			err.Hint = entryKeyHint(entry[0].Type)
+			return nil, err
 		}
 		m[k] = entry[1]
 	}
-	return m, true
+	return m, nil
 }
 
 // ConvMember implements the uniform conversion-member shape x.T([default]): zero or one argument; a failed
@@ -1096,7 +1219,7 @@ func defaultAccessIndex(v Value, _ Value) (Value, bool, error) {
 	return Undefined, false, errs.NewNotAccessibleError(v.TypeName())
 }
 
-// readIndex reads the position of a sequence's single read x[k]: int-valued and lossless, negative counting from
+// readIndex reads the position of a sequence's single read x[k]: an int position (indexArg), negative counting from
 // the end. false is the miss — a position outside the sequence; the error is a key that is no position.
 func readIndex(index Value, length int64) (int64, bool, error) {
 	written, err := indexArg("index access", "index", index)
@@ -1242,22 +1365,52 @@ func textOperandRunes(a Value) ([]rune, bool, error) {
 	return nil, false, nil
 }
 
-// mapContainsKey is the `in` operator on a map receiver: the KEY axis — a key is accepted iff its
-// own string conversion exists (the d[k] rule); a submap operand raises as deferred, a function
-// raises, anything unconvertible raises — never a silent false.
-func mapContainsKey(m map[string]Value, e Value, tests bool) (bool, error) {
+// mapContainsKey is the `in` operator on a map receiver (of type t): the KEY axis — a key is read as d[k] reads it
+// (keyText: text, a rune or a byte); a submap operand raises as deferred, a function raises, any other type raises
+// — never a silent false.
+//
+// PURE by contract.
+func mapContainsKey(t uint8, m map[string]Value, e Value, tests bool) (bool, error) {
 	if IsFunctionValue(e) {
 		return false, inTestRefusal(tests)
 	}
 	if e.Type == value.Dict || e.Type == value.Record {
 		return false, submapDeferred("in")
 	}
-	s, ok := e.AsString()
+	s, ok := keyText(e)
 	if !ok {
-		return false, errs.NewInvalidArgumentTypeError("in", "operand", "a key (string)", e.TypeName())
+		err := errs.NewInvalidArgumentTypeError("in", "operand", "a key (text, rune or byte)", e.TypeName())
+		err.Hint = keyHint(t, e.Type, true)
+		return false, err
 	}
 	_, hit := m[s]
 	return hit, nil
+}
+
+// keyText reads a key of a keyed value (dict, record) written in syntax — d[k], d[k] = x, k in d, a key list, a
+// subset access: text (string, runes, bytes) as its text, a rune or a byte as its one-symbol text. A number, a
+// bool and every other type are no key (false): the keys are text, and a number's text depends on its format, so a
+// key converts only per type.
+//
+// PURE by contract.
+func keyText(k Value) (string, bool) {
+	switch k.Type {
+	case value.String:
+		return *(*string)(k.Ptr), true
+	case value.Runes, value.Bytes, value.Rune, value.Byte:
+		return k.AsString()
+	}
+	return "", false
+}
+
+// keyTypeError is the refusal of a key that is no key of the keyed value recv (keyText) — invalid_index_type,
+// name the operation ("key access", "key assign"), with the hint of a number or a bool key.
+//
+// PURE by contract.
+func keyTypeError(name string, recv Value, k Value) error {
+	e := errs.NewInvalidIndexTypeError(name, "string", k.TypeName())
+	e.Hint = keyHint(recv.Type, k.Type, false)
+	return e
 }
 
 // roundingMode is one of the seven rounding modes a script names. The names are Python's `decimal` module's,

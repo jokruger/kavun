@@ -345,7 +345,8 @@ x.freeze().push_in_place(3) // raises not_mutable
 
 **Check.** Is the result's type read off the receiver, whatever the argument's type?
 
-**Why.** One rule, readable at the call; no ranking of types for a reader to remember.
+**Why.** One rule, readable at the call; no ranking of text types for a reader to remember (numbers rank by
+P-26: the richer type wins).
 
 ```go
 "ab" + u"cd"                // "abcd" — a string
@@ -411,8 +412,9 @@ bytes([0x61, 0xff]).string().is_utf8()                         // false
 
 ## P-20 Arithmetic raises rather than wrapping
 
-**Rule.** `int` overflow, a rune out of range, a float result of NaN or ±Inf raise. `byte` is the one modular type,
-and says so.
+**Rule.** `int` overflow, a rune out of range, a float result of NaN or ±Inf raise. `byte` with `byte` is the one
+modular arithmetic (`+`, `-`), and says so; next to any other number a byte widens (P-26), and a store into a `bytes`
+element checks the range instead of wrapping.
 
 **Check.** Can the new arithmetic path produce a value that is not the mathematical result?
 
@@ -420,7 +422,8 @@ and says so.
 
 ```go
 9223372036854775807 + 1    // raises invalid_value
-byte(255) + byte(1)        // byte(0) — byte is modular
+byte(255) + byte(1)        // byte(0) — byte with byte is modular
+1 + byte(255)              // 256 — next to an int the byte widens
 ```
 
 **Pinned by.** `TestArith_IntOverflowRaises`, `TestArith_RuneOverflowRaises`, `TestMathResultCheck`.
@@ -552,3 +555,81 @@ guessing: the answer is the element itself, and the next operator applied to it 
 ```
 
 **Pinned by.** `TestMemberRaisesFromItsCalls`, `TestUndefinedOperand`, `TestOrderFamily`.
+
+## P-26 Implicit conversion is decided per type
+
+**Rule.** An operator or syntax form converts an operand implicitly only when every value of the source type has
+exactly one counterpart in the target type: `bool` → `int` / `float` / `decimal`, `byte` → `int`, `int` →
+`decimal`, within the text family; `int` → `float` is the one named exception (float is approximate by nature).
+Never between text and a number (not every text parses; a number's text depends on the format), never `float` →
+`int`. Comparison across number types compares exact values. The per-value checks, named: a store into a `bytes` /
+`runes` element accepts an int and checks its range; a float parameter checks an int's 2^53 range. Both raise, never
+round or wrap. The explicit spellings are the type-named conversions and the parse members.
+
+The rule holds wherever the argument's type is known — every operator and syntax form (deduced) and every native
+parameter (declared); an any-typed parameter converts nothing:
+
+| declared as | conversion | where |
+| --- | --- | --- |
+| any | none; the body converts by value if that is its job | script-function parameters; `int(x)`, `date(s)`, `bool(x)` |
+| T-ish (the type is known) | per-type widening only | every operator and syntax form (deduced); every native parameter with a role (declared) |
+| strict T | none | once argument type declarations exist |
+
+**Check.** Does every value of the source type convert, one way, with nothing lost?
+
+**Why.** `1 + 1.5` and `(a > 0) * 10` mean the same in every language that allows them; a conversion that works
+for some values (`xs["1"]`, `"2" * "3"`, `1 == "1"`) hides a data error until the value that does not convert
+arrives. Accepted costs, stated: `total + is_valid` answers; a bool from `&&` / `||` meets arithmetic
+(`100 * (x > 0 || 0.2)` → `100`); `f += 1` / `f++` turn a bool variable into an int; `[true].sum()` is a `bool`
+while `[true, true].sum()` is `2`; `t + flag` adds 1 ns; `[1, true].unique()` → `[1]` (a bool equals its number,
+as in Python); equality through a rune or byte is not transitive.
+
+**Exception.** The boolean context: a context expecting only a `bool` (`if`, `? :`, `!`, a test's result) reads
+any value by its truthiness, `x != T()` — the one reading every type has, where a conversion would refuse most
+values.
+
+```go
+1 + 1.5                           // 2.5 — int → float, the named exception
+(3 > 0) * 10.25d                  // 10.25d — bool → decimal
+true + true                       // 2
+1 + byte(255)                     // 256 — byte → int; byte(255) + byte(1) stays modular
+1.5 + 1d                          // raises invalid_binary_operator — neither holds the other exactly
+1.5 == 1.5d                       // true — comparison compares exact values
+0.1 == 0.1d                       // false
+bs := bytes([255]); bs[0] += 1    // raises — the element store checks the range; bs[0] += byte(1) wraps
+1 == "1"                          // false — text never equals a number; "1" in [1] is false
+xs["1"]; "ab" * 2.0; d[1]         // raise — no text or float position or count, no number key
+```
+
+**Pinned by.** `TestMatrix_Bool`, `TestMatrix_Ordinal`, `TestMatrix_NumericArithmetic`, `TestMatrix_Comparisons`,
+`TestMatrix_TextEquality`, `TestBoolean`, `TestByte`, `TestBytes`, `TestEquality`, `TestDictKeyRule`,
+`TestRepeatOperator`.
+
+## P-27 An expression has one reading
+
+**Rule.** Syntax a reader could take two ways is refused, not resolved by a rule in the documentation.
+`a < b < c` reads as `a < b && b < c` in mathematics and as `(a < b) < c` by evaluation order; a chained comparison
+is a compile error whose hint writes the intended form. An unparenthesized `!` operand of a comparison is refused
+the same way: `!x > 0` reads `!(x > 0)` in Python and R, `(!x) > 0` in C and JavaScript. A statement too: `x = 1`
+could assign an outer `x` or declare a new one, decided by context not visible at the line — so a variable is
+declared only by `:=` or `var`, and `=` on a name no scope declares is a compile error whose hint writes the
+declaration.
+
+**Check.** Could a reader who has not read the documentation take it another way?
+
+**Why.** A rule that picks one reading helps only the reader who has read it; every other reader gets a silently
+wrong answer — `x > 0 & y > 0` parses `x > (0 & y) > 0` and answers. Refusing costs one pair of parentheses, and
+the hint writes them.
+
+```go
+a < b < c          // compile error; hint: compare each pair: a < b && b < c
+x > 0 & y > 0      // compile error (x > (0 & y) > 0); hint: parenthesize each comparison: (x > 0) & (y > 0)
+!x > 0             // compile error; hint: write !(x > 0), or (!x) > 0 to compare the negation
+flags & 4 == 0     // (flags & 4) == 0 — one comparison, one reading
+totl = total + 1   // compile error: 'totl' is not declared; hint: declare it: totl := …, or did you mean total?
+```
+
+**Pinned by.** `TestParseComparisonChain` (the refusals, positions and hints), `TestParsePrecedence` (the forms
+that parse), `TestCompilerDeclaration` (`=`, `?=`, the compound operators and `++` / `--` on an undeclared name, in
+every scope), `TestMistakeCorpus` (the `chain/`, `not/` and `declare/` rows), `TestSituationalHintAdvice` (every
+spelling a hint writes runs).

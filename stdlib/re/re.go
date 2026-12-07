@@ -54,9 +54,9 @@ func moduleExtras(m *core.ModuleBuilder) {
 //
 //kavun:fn pattern slot=0 pure (src) -> re.pattern
 func rePattern(_ core.VM, args []core.Value) (core.Value, error) {
-	src, ok := args[0].AsString()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("re.pattern", "first", "string(compatible)", args[0].TypeName())
+	src, err := core.TextArg("re.pattern", "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	r, err := regexp.Compile(src)
 	if err != nil {

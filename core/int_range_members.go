@@ -104,15 +104,13 @@ func intRangeBytes(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 		return Undefined, err
 	}
 	bs := make([]byte, len(elems))
-	ok := true
 	for i, t := range elems {
 		if t < 0 || t > 255 {
-			ok = false
-			break
+			return elementsConvResult(args, byteRangeError("bytes", t), nil)
 		}
 		bs[i] = byte(t)
 	}
-	return ConvMember("bytes", intRangeTypeName, args, ok, NewBytesValue(bs, false))
+	return elementsConvResult(args, nil, func() Value { return NewBytesValue(bs, false) })
 }
 
 // Answer the receiver, the identity self-conversion.
@@ -147,25 +145,26 @@ func intRangeComponents(_ VM, v Value, id member.ID, args []Value) (Value, error
 //
 // Read the elements as text content: `string()`/`runes()` take each element as a [`rune`](kavun:type/rune) — a
 // Unicode code point or an [octet escape](kavun:type/string#undecodable-octets), exactly as `rune(n)` does — and `bytes()`
-// takes each element as an octet (0–255). All or nothing: one element outside the target's domain raises (or answers
-// the trailing default), and the result is the same as going through `array()` first.
+// takes each element as an octet (0–255). All or nothing: one element outside the target's domain raises
+// `invalid_value` naming the range, as an element store does (or answers the trailing default), and the result is
+// the same as going through `array()` first.
 //
 // ```go
 // range(65, 68).string()                   // => "ABC"
 // range(65, 68).runes()                    // => u"ABC"
 // range(65, 68).bytes()                    // => bytes([65, 66, 67])
 // range(0xDCFE, 0xDD00).string().bytes()   // => bytes([254, 255]) — escapes are their octets
-// range(0xD800, 0xD802).string()           // Error: conversion — a surrogate outside the escape range is not a rune
+// range(0xD800, 0xD802).string()           // Error: invalid_value — a surrogate outside the escape range is not a rune
 // ```
 //
 //kavun:member string pure ([default]) -> string
 func intRangeString(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
-	rs, ok, err := intRangeCodePoints(name, v)
+	rs, bad, err := intRangeCodePoints(name, v)
 	if err != nil {
 		return Undefined, err
 	}
-	return ConvMember(name, intRangeTypeName, args, ok, NewStringValue(text.EncodeText(rs)))
+	return elementsConvResult(args, bad, func() Value { return NewStringValue(text.EncodeText(rs)) })
 }
 
 // Read each element as a `rune` and answer `runes`; see [`string`](#string).
@@ -173,11 +172,11 @@ func intRangeString(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 //kavun:member runes pure ([default]) -> runes
 func intRangeRunes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
-	rs, ok, err := intRangeCodePoints(name, v)
+	rs, bad, err := intRangeCodePoints(name, v)
 	if err != nil {
 		return Undefined, err
 	}
-	return ConvMember(name, intRangeTypeName, args, ok, NewRunesValue(rs, false))
+	return elementsConvResult(args, bad, func() Value { return NewRunesValue(rs, false) })
 }
 
 // Report whether the range has no elements; see [`len`](#len).

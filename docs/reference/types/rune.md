@@ -71,6 +71,7 @@ u"".pad_end(3, 'a')      // => u"aaa"
 'a' + 1              // => 'b'
 'a' - 1              // => '`'
 1 + 'a'              // => 'b'
+'a' + true           // => 'b' — a bool is the offset 0 / 1
 '\U0010FFFF' + 1     // Error: invalid_value: rune overflow: 1114112 is outside a rune's domain
 '\uD7FF' + 1         // Error: invalid_value: rune overflow: 55296 is outside a rune's domain — a surrogate
 'a' - 98             // Error: invalid_value: rune overflow: -1 is outside a rune's domain
@@ -86,10 +87,12 @@ same way once the byte is read as text (`byte.rune()`: ASCII as itself, a high o
 '\udce9' - b'\xe9'   // => 0 — a high octet is its escape
 ```
 
-| operator | with `int` | with `rune` | with `byte` | with `float` / `decimal` |
+A `bool` is the offset 0 / 1, as an `int` is: `'a' + true` is `'b'`.
+
+| operator | with `int` / `bool` | with `rune` | with `byte` | with `float` / `decimal` |
 | --- | --- | --- | --- | --- |
 | `+` | `rune` (guarded) | raises | raises | raises |
-| `-` | `rune` (guarded) | `int` — the distance | `int` — the distance | raises |
+| `-` | `rune` (guarded); `int - rune` raises | `int` — the distance | `int` — the distance | raises |
 | `*` `/` `%` | raises | raises | raises | raises |
 
 There is no `rune + rune`: adding two code points has no meaning.
@@ -109,6 +112,17 @@ higher one its [escape](string.md#undecodable-octets) — never its Latin-1 code
 'é' == b'\xe9'       // => false — the octet 0xE9 is not the symbol é
 '\udce9' == b'\xe9'  // => true — it is its escape
 'ÿ' < b'\xff'        // => true — U+00FF < U+DCFF
+```
+
+A rune has one conversion to a number (its code point) and one to text (its one-symbol text), so `==` meets both:
+`'a' == 97` and `'a' == "a"`. Text itself is never equal to a number, so equality through a rune is not
+transitive:
+
+```go
+'a' == "a"           // => true
+"a" == 97            // => false — text is never equal to a number
+'a' in "abc"         // => true
+97 in "abc"          // Error: invalid_argument_type — an int is no text: write rune(97) in "abc"
 ```
 
 ### As text content

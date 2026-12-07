@@ -1,6 +1,7 @@
 package core
 
 import (
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -222,8 +223,9 @@ func withoutHint(err error) error {
 	return err
 }
 
-// WithoutHint answers err with no hint (withoutHint): for the VM, whose read of a compound target in a key list
-// cannot take the key list's advice.
+// WithoutHint answers err with no hint (withoutHint): for a caller whose context makes the advice wrong — the VM,
+// whose read of a compound target in a key list cannot take the key list's advice; a module text parameter that a
+// number's text does not spell (encoded data, an indent), refused by TextArg.
 func WithoutHint(err error) error { return withoutHint(err) }
 
 // replaceHint answers err with the hint h in place of the one it has, when err is an *errs.Error (a copy: the error
@@ -486,6 +488,330 @@ func textNumberHint(l, r uint8) func() string {
 		return nil
 	}
 	return func() string { return h }
+}
+
+// readsAsInt reports whether a — text, a float or a decimal — holds an int exactly: text that int() parses, a whole
+// float or decimal within int's range. Read at the raise, so a hint naming int() is given only where it keeps the
+// value.
+//
+// PURE by contract.
+func readsAsInt(a Value) bool {
+	switch a.Type {
+	case value.String, value.Runes:
+		_, ok := ValueTypes[a.Type].AsInt(a)
+		return ok
+	case value.Float, value.Decimal:
+		_, ok := wholeInt(a)
+		return ok
+	}
+	return false
+}
+
+// explicitHint answers the hint naming conv, the explicit conversion of a refused parameter.
+//
+// PURE by contract.
+func explicitHint(conv string) func() string {
+	h := "convert explicitly: " + conv
+	return func() string { return h }
+}
+
+// intParamHint is the hint of an int parameter given a (IntArg): int(s) for text, int(f) for a float, int(n) for a
+// decimal — where a holds an int exactly (readsAsInt); none otherwise (a fractional number: truncate or round? the
+// closure cannot know; a type whose int conversion is no reading of the argument).
+//
+// PURE by contract.
+func intParamHint(a Value) func() string {
+	if !readsAsInt(a) {
+		return nil
+	}
+	switch a.Type {
+	case value.String, value.Runes:
+		return explicitHint("int(s)")
+	case value.Float:
+		return explicitHint("int(f)")
+	}
+	return explicitHint("int(n)")
+}
+
+// floatParamHint is the hint of a float parameter given a (FloatArg): float(s) for text that reads as a finite
+// float; none otherwise (a decimal: float is not exact for most decimals).
+//
+// PURE by contract.
+func floatParamHint(a Value) func() string {
+	if a.Type != value.String && a.Type != value.Runes {
+		return nil
+	}
+	f, ok := ValueTypes[a.Type].AsFloat(a)
+	if !ok || math.IsNaN(f) || math.IsInf(f, 0) {
+		return nil
+	}
+	return explicitHint("float(s)")
+}
+
+// decimalParamHint is the hint of a decimal parameter given a (DecimalArg): decimal(s) for text that reads as a
+// decimal; none otherwise (a float: not exact as a decimal for most values).
+//
+// PURE by contract.
+func decimalParamHint(a Value) func() string {
+	if a.Type != value.String && a.Type != value.Runes {
+		return nil
+	}
+	if _, ok := ValueTypes[a.Type].AsDecimal(a); !ok {
+		return nil
+	}
+	return explicitHint("decimal(s)")
+}
+
+// dateParamHint is the hint of a date parameter given a (DateArg): date(s) for YYYY-MM-DD text, date(n) for an
+// int of epoch days in 0001-01-01…9999-12-31, t.date() or t.date_in(zone) for a time; none otherwise.
+//
+// PURE by contract.
+func dateParamHint(a Value) func() string {
+	switch a.Type {
+	case value.String, value.Runes:
+		s, _ := a.AsString()
+		if _, err := ParseDateText(s); err != nil {
+			return nil
+		}
+		return explicitHint("date(s)")
+	case value.Int:
+		if _, ok := intTypeAsDate(a); !ok {
+			return nil
+		}
+		return explicitHint("date(n)")
+	case value.Time:
+		return func() string { return "convert a time with t.date() or t.date_in(zone)" }
+	}
+	return nil
+}
+
+// timeParamHint is the hint of a time parameter given a (TimeArg): time(n) for unix seconds within the time range
+// (an int, a float or a decimal), time(d) for a date (midnight UTC), time(s) for text in the canonical grammar; none
+// otherwise.
+//
+// PURE by contract.
+func timeParamHint(a Value) func() string {
+	switch a.Type {
+	case value.Int, value.Float, value.Decimal:
+		if _, ok := ValueTypes[a.Type].AsTime(a); !ok {
+			return nil
+		}
+		return explicitHint("time(n)")
+	case value.Date:
+		return explicitHint("time(d)")
+	case value.String, value.Runes:
+		s, _ := a.AsString()
+		if _, err := ParseTimeText(s); err != nil {
+			return nil
+		}
+		return explicitHint("time(s)")
+	}
+	return nil
+}
+
+// textParamHint is the hint of a text parameter given a value of type t (TextArg): string(x) for a number or a
+// bool, whose canonical text the conversion writes; none for any other type.
+//
+// PURE by contract.
+func textParamHint(t uint8) func() string {
+	switch t {
+	case value.Int, value.Float, value.Decimal, value.Bool:
+		return explicitHint("string(x)")
+	}
+	return nil
+}
+
+// codePointArgError is the refusal of an int given to a text-match parameter of a text receiver (string, runes): an
+// int is no text (not every int is a code point), so the symbol it stands for is written — the hint names rune(n)
+// where n is a code point.
+//
+// PURE by contract.
+func codePointArgError(name string, n Value) error {
+	e := errs.NewInvalidArgumentTypeError(name, "argument", "text content (symbols, octets, or text)", intTypeName)
+	if _, ok := n.AsRune(); ok {
+		e.Hint = func() string { return "convert the code point: rune(n)" }
+	}
+	return e
+}
+
+// keyArgError is the refusal of a key parameter of a dict or record member or builtin (contains, remove, …) given k:
+// the keys are text, so a number or a bool converts by string(k) — the hint names it; none for any other type.
+//
+// PURE by contract.
+func keyArgError(name, pos string, k Value) error {
+	e := errs.NewInvalidArgumentTypeError(name, pos, "a key (text, rune or byte)", k.TypeName())
+	e.Hint = keyParamHint(k.Type)
+	return e
+}
+
+// keyParamHint is the hint of a key parameter given a key of type k (keyArgError, the remove builtins): string(k)
+// for a number or a bool; none for any other type.
+//
+// PURE by contract.
+func keyParamHint(k uint8) func() string {
+	switch k {
+	case value.Int, value.Float, value.Decimal, value.Bool:
+		return func() string { return "convert the key: string(k)" }
+	}
+	return nil
+}
+
+// positionHint is the hint of an index position given a (indexArg): a position converts only per type, so the
+// conversion is written — for text, a float or a decimal that holds an int exactly (readsAsInt). None otherwise:
+// text that is no number, a fractional number (truncate, round? the closure cannot know), or a type whose int
+// conversion is no position. A slice bound or step gets sliceHint instead (the slice resolvers replace this one).
+//
+// PURE by contract.
+func positionHint(a Value) func() string {
+	if !readsAsInt(a) {
+		return nil
+	}
+	var conv string
+	switch a.Type {
+	case value.String, value.Runes:
+		conv = "int(s)"
+	case value.Float:
+		conv = "int(f)"
+	default:
+		conv = "int(n)"
+	}
+	h := "convert the position: x[" + conv + "]"
+	return func() string { return h }
+}
+
+// sliceHint is the hint of a slice x[lo:hi] / x[lo:hi:step] whose bound or step is refused as a position (indexArg):
+// the slice written again with every part it has — each refused part converted, int(lo), int(hi), int(step) — so
+// following it changes nothing but the conversions: `x["0":"2"]` → `x[int(lo):int(hi)]`, `x[0:"2"]` →
+// `x[lo:int(hi)]`, `x[::"1"]` → `x[::int(step)]`. An omitted bound stays omitted. None when a refused part does not
+// hold an int exactly (readsAsInt), as positionHint. s, e, step are the parts as given (undefined = omitted);
+// stepped says whether the slice has a step.
+//
+// PURE by contract.
+func sliceHint(s, e, step Value, stepped bool) func() string {
+	var converted []string
+	ok := true
+	part := func(v Value, name string) string {
+		switch v.Type {
+		case value.Undefined:
+			return ""
+		case value.Int, value.Byte, value.Bool:
+			return name
+		}
+		if !readsAsInt(v) {
+			ok = false
+		}
+		converted = append(converted, name)
+		return "int(" + name + ")"
+	}
+	text := "x[" + part(s, "lo") + ":" + part(e, "hi")
+	if stepped {
+		text += ":" + part(step, "step")
+	}
+	text += "]"
+	if !ok || len(converted) == 0 {
+		return nil
+	}
+	bounds, what := len(converted), "convert the"
+	withStep := converted[bounds-1] == "step"
+	if withStep {
+		bounds--
+	}
+	switch bounds {
+	case 1:
+		what += " bound"
+	case 2:
+		what += " bounds"
+	}
+	if withStep {
+		if bounds > 0 {
+			what += " and the"
+		}
+		what += " step"
+	}
+	h := hint.Fit(what + ": " + text)
+	return func() string { return h }
+}
+
+// repeatCountHint is the hint of a sequence's `*` given n — text, a float or a decimal — as its count
+// (SeqRepeatOperand): the count converts only per type, so the conversion is written, where n holds an int exactly
+// (readsAsInt); none otherwise.
+//
+// PURE by contract.
+func repeatCountHint(n Value) func() string {
+	if !readsAsInt(n) {
+		return nil
+	}
+	return func() string { return "convert the count: x.repeat(int(n))" }
+}
+
+// keyHint is the hint of a dict or record (receiver type t) key read, written or tested by syntax with a number or a
+// bool (keyText): the keys are text, so the conversion is written — d[string(k)], r[string(k)], or string(k) in d
+// for `in`. None for any other key type: its text, where there is one, is no reading of a key.
+//
+// PURE by contract.
+func keyHint(t uint8, k uint8, in bool) func() string {
+	switch k {
+	case value.Int, value.Float, value.Decimal, value.Bool:
+	default:
+		return nil
+	}
+	x := "d"
+	if t == value.Record {
+		x = "r"
+	}
+	h := "convert the key: " + x + "[string(k)]"
+	if in {
+		h = "convert the key: string(k) in " + x
+	}
+	return func() string { return h }
+}
+
+// isNumberKey reports whether a key of type k is a number or a bool: no key, but one whose text string(k) writes —
+// the keys a key hint converts. Any other type gets no hint: its text, where there is one, is no reading of a key.
+func isNumberKey(k uint8) bool {
+	switch k {
+	case value.Int, value.Float, value.Decimal, value.Bool:
+		return true
+	}
+	return false
+}
+
+// entryKeyHint is the hint of an entry [k, v] read by dict(...) / record(...) (ElementsToEntries) whose key k (of
+// type k) is a number or a bool: the conversion written in the entry. None for any other key type.
+//
+// PURE by contract.
+func entryKeyHint(k uint8) func() string {
+	if !isNumberKey(k) {
+		return nil
+	}
+	return func() string { return "convert the key: [string(k), v]" }
+}
+
+// groupKeyHint is the hint of group_by / count_by (name) whose callback, called in the form arity (1: the element,
+// 2: index and element), answered a number or a bool (of type k) as a key: the conversion written around the
+// callback in that form. None for any other result type.
+//
+// PURE by contract.
+func groupKeyHint(name string, arity int, k uint8) func() string {
+	if !isNumberKey(k) {
+		return nil
+	}
+	h := "convert the key: " + name + "(x => string(fn(x)))"
+	if arity == 2 {
+		h = "convert the key: " + name + "((i, x) => string(fn(i, x)))"
+	}
+	return func() string { return h }
+}
+
+// intInTextError is the refusal of an int tested with `in` against text (a string or runes): an int is no text (not
+// every int is a code point), so the symbol it stands for is written — the hint names rune(n), the code point's
+// symbol.
+//
+// PURE by contract.
+func intInTextError() error {
+	e := errs.NewInvalidArgumentTypeError("in", "argument", "text content (symbols, octets, or text)", intTypeName)
+	e.Hint = func() string { return "convert the code point: rune(n) in s" }
+	return e
 }
 
 // conversionDefault is the trailing default a conversion's hint shows: a literal of the target type where one is

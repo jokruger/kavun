@@ -14,7 +14,7 @@ aggregation over elements is the member (`arr.min()`).
 Example:
 
 ```go
-math = import("math")
+math := import("math")
 math.hypot(3, 4)       // => 5.0
 math.cbrt(27)          // => 3.0
 math.pi                // => 3.141592653589793
@@ -26,24 +26,25 @@ logarithms [`ln2`](#ln2), [`log2e`](#log2e), [`ln10`](#ln10), [`log10e`](#log10e
 the integer bounds, [`max_int64`](#max_int64) / [`min_int64`](#min_int64) down to the 8-bit pair.
 
 **Arguments.** A `float` parameter (`x`, `frac`) takes a `float`, an `int` exactly representable as a float
-(|n| ≤ 2^53), a `byte` or float text (`"1.5"`); a `decimal` raises — write `x.float()`, the conversion is lossy.
-An `int` parameter (`n`, `exp`, `sign`) takes an `int`, a whole `float` or `decimal`, or int text. See [the
-parameter decides the role](../../stdlib.md#the-parameter-decides-the-role).
+(|n| ≤ 2^53), a `byte` or a `bool`; a `decimal` raises — write `x.float()`, the conversion is lossy — and so does
+text (`float(s)`). An `int` parameter (`n`, `exp`, `sign`) takes an `int`, a `byte` or a `bool`; a `float`, a
+`decimal` and text raise whatever their value. See [the parameter decides the
+role](../../stdlib.md#the-parameter-decides-the-role).
 
 ```go
 math := import("math")
 math.sin(0)            // => 0.0
-math.sqrt2 == math.hypot("1", 1)   // => true — float text reads
+math.sqrt2 == math.hypot(1, 1)     // => true
+math.hypot("1", 1)     // Error: invalid_argument_type — text is converted explicitly: float(s)
 math.sin(1.5d)         // Error: invalid_argument_type
 math.sin(1.5d.float()) // => 0.9974949866040544
 math.sin(1 << 60)      // Error: invalid_value
-math.pow10(2.0)        // => 100.0
-math.pow10(2.5)        // Error: invalid_value
+math.pow10(2)          // => 100.0
+math.pow10(2.0)        // Error: invalid_argument_type
 ```
 
-**Failures.** An argument the parameter does not read raises kind `invalid_argument_type`; an inexact one
-(`math.pow10(2.5)`, an `int` past 2^53 for a `float`, text that reads as NaN or ±Inf) raises `invalid_value`; a
-wrong count, `wrong_num_arguments`. A
+**Failures.** An argument the parameter does not read raises kind `invalid_argument_type`; an `int` past 2^53 for
+a `float` raises `invalid_value`; a wrong count, `wrong_num_arguments`. A
 result that would be NaN or ±Inf raises `invalid_value` naming the function — whatever the cause, an argument
 outside the domain, an overflow or a NaN/±Inf argument — exactly as the [`float`](../types/float.md) members and
 operators do; there is no trailing default. An underflow to zero is a valid result, and so is a finite result from

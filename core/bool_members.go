@@ -1,6 +1,7 @@
 package core
 
 import (
+	"github.com/jokruger/dec128"
 	"github.com/jokruger/kavun/core/member"
 	"github.com/jokruger/kavun/internal/text"
 )
@@ -121,6 +122,33 @@ func boolRunes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 func boolInt(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	i, _ := boolTypeAsInt(v)
 	return ConvMember(id.String(), boolTypeName, args, true, IntValue(i))
+}
+
+// Answer `1.0` for `true` and `0.0` for `false`.
+//
+// ```go
+// true.float()    // => 1.0
+// float(false)    // => 0.0
+// [true, false, true].map(float).avg()   // => 0.6666666666666666 — a rate
+// ```
+//
+//kavun:member float pure ([default]) -> float
+func boolFloat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	i, _ := boolTypeAsInt(v)
+	return ConvMember(id.String(), boolTypeName, args, true, FloatValue(float64(i)))
+}
+
+// Answer `1d` for `true` and `0d` for `false`.
+//
+// ```go
+// true.decimal()  // => 1d
+// decimal(false)  // => 0d
+// ```
+//
+//kavun:member decimal pure ([default]) -> decimal
+func boolDecimal(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	i, _ := boolTypeAsInt(v)
+	return ConvMember(id.String(), boolTypeName, args, true, NewDecimalValue(dec128.FromInt64(i)))
 }
 
 // Answer the receiver, the identity conversion.

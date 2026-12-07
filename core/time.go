@@ -197,7 +197,7 @@ func NewTimeValue(t time.Time) Value {
 //
 // | expression | result | meaning |
 // | --- | --- | --- |
-// | `t + n` / `n + t` | `time` | `n` is a duration in **nanoseconds** |
+// | `t + n` / `n + t` | `time` | `n` is a duration in **nanoseconds**; a `bool` is 0 / 1 of them |
 // | `t - n` | `time` | back by `n` nanoseconds |
 // | `t2 - t1` | `int` | the elapsed nanoseconds |
 // | `t1 < t2` (`<=` `>` `>=`) | `bool` | ordering of instants |
@@ -213,6 +213,7 @@ func NewTimeValue(t time.Time) Value {
 // t + 1000000000            // => time("2026-08-29T15:04:06.123456789Z") — one second later
 // t - 1000000000            // => time("2026-08-29T15:04:04.123456789Z")
 // t + 30.seconds()          // readable duration spelling — the int's duration member
+// t + true                  // => time("2026-08-29T15:04:05.12345679Z") — one nanosecond
 // t2 - t                    // => 3600000000000 — one hour, in nanoseconds
 // t < t2                    // => true
 // t == t                    // => true
@@ -507,7 +508,7 @@ func timeTypeEqual(v Value, other Value, final bool) bool {
 func timeTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Value, error) {
 	if reflected {
 		switch other.Type {
-		case value.Int:
+		case value.Int, value.Byte: // n + t: nanoseconds, as t + n (a byte widens to int)
 			switch op {
 			case tokens.Add:
 				l := int64(other.Data)
@@ -535,7 +536,8 @@ func timeTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Val
 			return BoolValue(l.Equal(r) || l.After(r)), nil
 		}
 
-	case value.Int:
+	case value.Int, value.Bool, value.Byte:
+		// nanoseconds; a bool is 0 / 1 of them, a byte widens to int
 		switch op {
 		case tokens.Add:
 			l := (*time.Time)(v.Ptr)

@@ -20,10 +20,10 @@ every path that would raises instead (see [NaN as an error state](#nan-as-an-err
 A base-10 numeric literal with a `d` suffix is a decimal:
 
 ```go
-price = 19.99d
-two = 2d
-neg = -2.5d        // unary minus, exact
-big = 1.5e3d       // => 1500d — exponent form, same value and scale as decimal("1.5e3")
+price := 19.99d
+two := 2d
+neg := -2.5d       // unary minus, exact
+big := 1.5e3d      // => 1500d — exponent form, same value and scale as decimal("1.5e3")
 ```
 
 The free `decimal(x)` constructor (equivalently `x.decimal()`) converts and parses; the member's optional
@@ -125,7 +125,7 @@ changing it, `rescale(n)` raises instead of dropping a digit.
 A result that no longer fits 128 bits raises a catchable `invalid_value` error:
 
 ```go
-x = decimal("99999999999999999999999999999999999999")
+x := decimal("99999999999999999999999999999999999999")
 x + x    // => 199999999999999999999999999999999999998d — still fits
 x * x    // Error: invalid_value: (*) overflow
 ```
@@ -151,10 +151,19 @@ explicitly on the side you mean:
 1.5 + 1d      // Error: invalid_binary_operator: float + decimal
 1.5d + 1      // => 2.5d — int pairs fine
 1.5d * 2      // => 3.0d — the scale rides along
+10.25d * true // => 10.25d — a bool is 0 / 1, exactly
+byte(1) + 1.5d    // => 2.5d — a byte widens through int
 1.5d + (1.0).decimal()    // => 2.5d — explicit, decimal wins
 ```
 
 Comparisons across the pair are allowed (and exact) — see below.
+
+| operator | with `decimal` | with `int` / `bool` / `byte` | with `float` | with `rune` |
+| --- | --- | --- | --- | --- |
+| `+` `-` `*` `/` `%` | `decimal` | `decimal`, exact | raises | raises |
+| `<` `<=` `>` `>=` `==` `!=` | by value | exact | exact | exact, by code point |
+
+Text is never equal to a decimal (`1.5d == "1.5"` is `false`), and ordering against text raises.
 
 ## NaN as an error state
 
@@ -205,13 +214,14 @@ numeric value, not scale:
 (0.1).decimal() == 0.1d    // => true — the float's shortest decimal reading is 0.1
 ```
 
-`bool` / `byte` / `rune` widen to their integer value. Equality against a `string` compares the decimal's own text
-form, which carries its scale; ordering against text raises:
+`bool` / `byte` / `rune` widen to their integer value (`1d == true`). Text is never equal to a decimal — a
+number's text depends on its format (`1.50` and `1.5` are one number, two texts) — and ordering against text
+raises; compare the text explicitly:
 
 ```go
-decimal("1.50") == "1.50"    // => true — the scale is part of the rendering
-decimal("1.50") == "1.5"     // => false — a different text, though the same NUMBER
-decimal("1.50") == 1.5d      // => true — numeric equality is scale-blind, text equality is not
+decimal("1.50") == "1.50"            // => false — text is never equal to a number
+decimal("1.50") == 1.5d              // => true — numeric equality is scale-blind
+decimal("1.50").string() == "1.50"   // => true — the text, compared as text: the scale is part of it
 ```
 
 ## Rounding modes
@@ -509,13 +519,14 @@ Answer the minimal equal representation, trailing zeros dropped.
 
 Clamp the value into `[lo, hi]`.
 
-`lo` and `hi` are decimal parameters: a `decimal`, an `int`, a `byte` or decimal text; a `float` raises (write
-`x.decimal()`).
+`lo` and `hi` are decimal parameters: a `decimal`, an `int`, a `byte` or a `bool`; a `float` and text raise
+whatever their value (write `decimal(s)`).
 
 ```go
 (3d).clamp(0, 2.00d)             // => 2.00d — numeric comparison; the answer keeps its own scale
 (1.5d).clamp(0, 2.00d)           // => 1.5d
-(10d).clamp(1, "5")              // => 5d — decimal text reads as "5".decimal() reads it
+(10d).clamp(1, decimal("5"))     // => 5d
+(10d).clamp(1, "5")              // Error: invalid_argument_type — text is converted explicitly
 (0d).clamp(b'\x01', 5)           // => 1d
 (1d).clamp(0, 5.0)               // Error: invalid_argument_type
 (1d).clamp(2, 0)                 // Error: invalid_value: (clamp) lower bound 2 is above upper bound 0
@@ -801,7 +812,7 @@ for a long compounding chain, `pow_round(k, n, mode)` carries guard digits and r
 [the `*_round` members](#arithmetic-straight-to-a-scale--the-_round-members)):
 
 ```go
-rate = 0.00416667d                                  // 5% APR, monthly
+rate := 0.00416667d                                 // 5% APR, monthly
 (1d + rate).pow(360)                                // => 4.4677496530564605163d
 (250000.00d) * rate * (1d + rate).pow(360)          // => 4653.9096117251905848629d
 (1d + rate).pow_round(360, 10, "half_even")         // => 4.4677496531d — guard digits, one rounding
@@ -853,7 +864,7 @@ Round to `n` fractional places with the rounding `mode`.
 `round(Decimal, n)` answers. A negative `n` rounds to tens, hundreds, … and answers a whole number:
 
 ```go
-rule = "half_even"                     // typically read from configuration
+rule := "half_even"                    // typically read from configuration
 (2.345d).round(2, rule)                // => 2.34d
 (1.5d).round(2, rule).format("s")      // => "1.50" — exactly two places, padded
 (1234.5d).round(-2, rule)              // => 1200d

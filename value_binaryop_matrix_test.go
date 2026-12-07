@@ -234,14 +234,18 @@ func TestMatrix_Unary(t *testing.T) {
 	matrixUnaryOK(t, "^ int -> int", tokens.Xor, core.IntValue(0), core.IntValue(^int64(0)))
 	matrixUnaryOK(t, "^ byte -> byte", tokens.Xor, core.ByteValue(0), core.ByteValue(0xFF))
 	matrixUnaryOK(t, "^ bool -> bool", tokens.Xor, core.True, core.False)
+	matrixUnaryOK(t, "^ false -> true (the bool complement)", tokens.Xor, core.False, core.True)
+	// a bool is the int 0 / 1 wherever a number is expected
+	matrixUnaryOK(t, "- bool -> int", tokens.Sub, core.True, core.IntValue(-1))
+	matrixUnaryOK(t, "- false -> int 0", tokens.Sub, core.False, core.IntValue(0))
+	matrixUnaryOK(t, "+ bool -> int", tokens.Add, core.True, core.IntValue(1))
+	matrixUnaryOK(t, "+ false -> int 0", tokens.Add, core.False, core.IntValue(0))
 
 	// deliberately not defined
 	matrixUnaryErr(t, "- rune -> vm error (position type, not a ring)", tokens.Sub, core.RuneValue('a'))
-	matrixUnaryErr(t, "- bool -> vm error (no arithmetic at all)", tokens.Sub, core.True)
 	matrixUnaryErr(t, "- string -> vm error (no implicit number parsing)", tokens.Sub, core.NewStringValue("5"))
 	matrixUnaryErr(t, "+ string -> vm error (no implicit number parsing)", tokens.Add, core.NewStringValue("5"))
 	matrixUnaryErr(t, "+ rune -> vm error (position type, not a number)", tokens.Add, core.RuneValue('a'))
-	matrixUnaryErr(t, "+ bool -> vm error (no arithmetic at all)", tokens.Add, core.True)
 	matrixUnaryErr(t, "+ error -> vm error", tokens.Add, core.NewErrorValue(core.Undefined, core.KindUser, errs.CategoryUser, false))
 	matrixUnaryErr(t, "^ rune -> vm error (rune excluded from bitwise entirely)", tokens.Xor, core.RuneValue('a'))
 	matrixUnaryErr(t, "- error -> vm error", tokens.Sub, core.NewErrorValue(core.Undefined, core.KindUser, errs.CategoryUser, false))
@@ -308,27 +312,195 @@ func TestMatrix_NumericArithmetic(t *testing.T) {
 	}
 }
 
-// ## Bitwise — same-type only, byte/int only; shift accepts int as the count
+// ## Bitwise — byte and int; byte with byte stays a byte, byte with int widens to int; a shift keeps the type of the
+// shifted operand (a byte shifted by an int stays a byte, modular; an int shifted by a byte stays an int)
 func TestMatrix_Bitwise(t *testing.T) {
 	matrixOK(t, "byte & byte -> byte", core.ByteValue(0xF0), tokens.And, core.ByteValue(0x0F), core.ByteValue(0))
 	matrixOK(t, "int & int -> int", core.IntValue(0xF0), tokens.And, core.IntValue(0x0F), core.IntValue(0))
 	matrixOK(t, "byte << byte -> byte", core.ByteValue(1), tokens.Shl, core.ByteValue(4), core.ByteValue(16))
-	matrixOK(t, "byte << int -> byte (shift count exception)", core.ByteValue(1), tokens.Shl, core.IntValue(4), core.ByteValue(16))
+	matrixOK(t, "byte << int -> byte (the shifted operand's type)", core.ByteValue(1), tokens.Shl, core.IntValue(4), core.ByteValue(16))
+	matrixOK(t, "byte << int -> byte, modular", core.ByteValue(0x81), tokens.Shl, core.IntValue(1), core.ByteValue(2))
+	matrixOK(t, "byte << int past the octet -> byte 0", core.ByteValue(1), tokens.Shl, core.IntValue(64), core.ByteValue(0))
+	matrixOK(t, "byte >> int -> byte", core.ByteValue(0x80), tokens.Shr, core.IntValue(7), core.ByteValue(1))
 	matrixOK(t, "int << int -> int", core.IntValue(1), tokens.Shl, core.IntValue(4), core.IntValue(16))
+	matrixOK(t, "int << byte -> int (a byte count widens)", core.IntValue(1), tokens.Shl, core.ByteValue(9), core.IntValue(512))
+	matrixOK(t, "int >> byte -> int", core.IntValue(512), tokens.Shr, core.ByteValue(9), core.IntValue(1))
+	for _, op := range []token.Token{tokens.And, tokens.Or, tokens.Xor, tokens.AndNot} {
+		want := map[token.Token]int64{tokens.And: 0x01, tokens.Or: 0x1F3, tokens.Xor: 0x1F2, tokens.AndNot: 0x02}[op]
+		wantRev := map[token.Token]int64{tokens.And: 0x01, tokens.Or: 0x1F3, tokens.Xor: 0x1F2, tokens.AndNot: 0x1F0}[op]
+		matrixBoth(t, "byte", core.ByteValue(0x03), op, "int", core.IntValue(0x1F1), core.IntValue(want), core.IntValue(wantRev))
+	}
 
 	matrixErr(t, "rune & rune -> vm error (rune has no bitwise at all)", core.RuneValue('a'), tokens.And, core.RuneValue('a'))
-	matrixErr(t, "byte & int -> vm error (bitwise is same-type only, count exception excluded)", core.ByteValue(1), tokens.And, core.IntValue(1))
-	matrixErr(t, "int << byte -> vm error (count exception is one-directional)", core.IntValue(1), tokens.Shl, core.ByteValue(1))
+	matrixErr(t, "byte << negative int -> vm error (a negative count)", core.ByteValue(1), tokens.Shl, core.IntValue(-1))
+	matrixErr(t, "byte >> negative int -> vm error (a negative count)", core.ByteValue(1), tokens.Shr, core.IntValue(-1))
+	matrixBothErr(t, "byte", core.ByteValue(1), tokens.And, "float", core.FloatValue(1))
+}
+
+// ## bool — the int 0 / 1 wherever a number is expected; & | ^ are boolean between two bools only
+//
+// A bool on either side of arithmetic (shifts included) and order widens to 0 / 1 of the other side's type, per
+// the per-type rule (P-26): with int / float / decimal it is that number, with byte both sides are ints, with a rune
+// it is an offset (rune's own rules), next to a time / date an offset of 1 ns / 1 day. Two bools add as ints. The
+// bitwise operators are AND / OR / XOR between two bools and raise next to anything else (D-14).
+func TestMatrix_Bool(t *testing.T) {
+	dec := func(i int64) core.Value { return core.NewDecimalValue(dec128.FromInt64(i)) }
+	decs := func(s string) core.Value { return core.NewDecimalValue(dec128.FromString(s)) }
+	T, F := core.True, core.False
+
+	// bool op bool: arithmetic on ints, order false < true, bitwise boolean
+	matrixOK(t, "bool + bool -> int", T, tokens.Add, T, core.IntValue(2))
+	matrixOK(t, "bool - bool -> int", F, tokens.Sub, T, core.IntValue(-1))
+	matrixOK(t, "bool * bool -> int", T, tokens.Mul, F, core.IntValue(0))
+	matrixOK(t, "bool / bool -> int", T, tokens.Quo, T, core.IntValue(1))
+	matrixOK(t, "bool % bool -> int", T, tokens.Rem, T, core.IntValue(0))
+	matrixOK(t, "bool << bool -> int", T, tokens.Shl, T, core.IntValue(2))
+	matrixOK(t, "bool >> bool -> int", T, tokens.Shr, T, core.IntValue(0))
+	matrixErr(t, "bool / false -> vm error (division by zero)", T, tokens.Quo, F)
+	matrixErr(t, "bool % false -> vm error (division by zero)", T, tokens.Rem, F)
+	for _, c := range []struct {
+		op   token.Token
+		l, r core.Value
+		want core.Value
+	}{
+		{tokens.And, T, T, T}, {tokens.And, T, F, F}, {tokens.And, F, T, F}, {tokens.And, F, F, F},
+		{tokens.Or, T, T, T}, {tokens.Or, T, F, T}, {tokens.Or, F, T, T}, {tokens.Or, F, F, F},
+		{tokens.Xor, T, T, F}, {tokens.Xor, T, F, T}, {tokens.Xor, F, T, T}, {tokens.Xor, F, F, F},
+	} {
+		matrixOK(t, c.l.String()+" "+c.op.String()+" "+c.r.String()+" -> bool", c.l, c.op, c.r, c.want)
+	}
+	matrixErr(t, "bool &^ bool -> vm error (no and-not on bools)", T, tokens.AndNot, F)
+
+	// bool with int / float / decimal: the bool widens to that number, either side
+	matrixBoth(t, "bool", T, tokens.Add, "int", core.IntValue(1), core.IntValue(2), core.IntValue(2))
+	matrixBoth(t, "bool", T, tokens.Sub, "int", core.IntValue(5), core.IntValue(-4), core.IntValue(4))
+	matrixBoth(t, "bool", T, tokens.Mul, "int", core.IntValue(7), core.IntValue(7), core.IntValue(7))
+	matrixBoth(t, "bool", T, tokens.Quo, "int", core.IntValue(1), core.IntValue(1), core.IntValue(1))
+	matrixBoth(t, "bool", T, tokens.Rem, "int", core.IntValue(3), core.IntValue(1), core.IntValue(0))
+	matrixBoth(t, "bool", T, tokens.Shl, "int", core.IntValue(1), core.IntValue(2), core.IntValue(2))
+	matrixBoth(t, "bool", T, tokens.Shr, "int", core.IntValue(0), core.IntValue(1), core.IntValue(0))
+	matrixErr(t, "int / false -> vm error (division by zero)", core.IntValue(1), tokens.Quo, F)
+	matrixErr(t, "false / int 0 -> vm error (division by zero)", F, tokens.Quo, core.IntValue(0))
+	matrixBoth(t, "bool", T, tokens.Add, "float", core.FloatValue(1.5), core.FloatValue(2.5), core.FloatValue(2.5))
+	matrixBoth(t, "bool", T, tokens.Sub, "float", core.FloatValue(0.5), core.FloatValue(0.5), core.FloatValue(-0.5))
+	matrixBoth(t, "bool", T, tokens.Mul, "float", core.FloatValue(1.5), core.FloatValue(1.5), core.FloatValue(1.5))
+	matrixBoth(t, "bool", T, tokens.Quo, "float", core.FloatValue(2), core.FloatValue(0.5), core.FloatValue(2))
+	matrixBoth(t, "bool", T, tokens.Rem, "float", core.FloatValue(2), core.FloatValue(1), core.FloatValue(0))
+	matrixErr(t, "float / false -> vm error (float division by zero)", core.FloatValue(1), tokens.Quo, F)
+	matrixBoth(t, "bool", T, tokens.Add, "decimal", decs("10.25"), decs("11.25"), decs("11.25"))
+	matrixBoth(t, "bool", F, tokens.Mul, "decimal", decs("10.25"), decs("0.00"), decs("0.00"))
+	matrixBoth(t, "bool", T, tokens.Sub, "decimal", dec(3), dec(-2), dec(2))
+	matrixBoth(t, "bool", T, tokens.Quo, "decimal", dec(2), decs("0.5"), dec(2))
+	matrixBoth(t, "bool", T, tokens.Rem, "decimal", dec(2), dec(1), dec(0))
+	matrixErr(t, "decimal / false -> vm error (division by zero)", dec(1), tokens.Quo, F)
+	matrixBothErr(t, "bool", T, tokens.Shl, "float", core.FloatValue(1))
+	matrixBothErr(t, "bool", T, tokens.Shl, "decimal", dec(1))
+
+	// bool with byte: both are ints; a shift keeps the shifted operand's type (a bool shifted is an int)
+	matrixBoth(t, "bool", T, tokens.Add, "byte", core.ByteValue(255), core.IntValue(256), core.IntValue(256))
+	matrixBoth(t, "bool", T, tokens.Sub, "byte", core.ByteValue(0), core.IntValue(1), core.IntValue(-1))
+	matrixBoth(t, "bool", T, tokens.Mul, "byte", core.ByteValue(200), core.IntValue(200), core.IntValue(200))
+	matrixBoth(t, "bool", T, tokens.Quo, "byte", core.ByteValue(1), core.IntValue(1), core.IntValue(1))
+	matrixOK(t, "byte << bool -> byte (an int count)", core.ByteValue(1), tokens.Shl, T, core.ByteValue(2))
+	matrixOK(t, "bool << byte -> int (as int << byte)", T, tokens.Shl, core.ByteValue(1), core.IntValue(2))
+	matrixOrder(t, "bool", T, "byte", core.ByteValue(2))
+
+	// bool with rune: an offset, rune's own rules
+	matrixBoth(t, "bool", T, tokens.Add, "rune", core.RuneValue('a'), core.RuneValue('b'), core.RuneValue('b'))
+	matrixOK(t, "rune - bool -> rune", core.RuneValue('b'), tokens.Sub, T, core.RuneValue('a'))
+	matrixErr(t, "bool - rune -> vm error (as int - rune)", T, tokens.Sub, core.RuneValue('a'))
+	matrixBothErr(t, "bool", T, tokens.Mul, "rune", core.RuneValue('a'))
+
+	// bool with time / date: an offset of 1 ns / 1 day
+	base := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
+	tm := core.NewTimeValue(base)
+	matrixBoth(t, "time", tm, tokens.Add, "bool", T, core.NewTimeValue(base.Add(1)), core.NewTimeValue(base.Add(1)))
+	matrixOK(t, "time - bool -> time", tm, tokens.Sub, T, core.NewTimeValue(base.Add(-1)))
+	matrixErr(t, "bool - time -> vm error (as int - time)", T, tokens.Sub, tm)
+	jan1, _ := civil.New(2026, 1, 1)
+	jan2, _ := civil.New(2026, 1, 2)
+	dec31, _ := civil.New(2025, 12, 31)
+	matrixBoth(t, "date", core.DateValue(jan1), tokens.Add, "bool", T, core.DateValue(jan2), core.DateValue(jan2))
+	matrixOK(t, "date - bool -> date", core.DateValue(jan1), tokens.Sub, T, core.DateValue(dec31))
+	matrixOK(t, "date + false -> date", core.DateValue(jan1), tokens.Add, F, core.DateValue(jan1))
+	matrixErr(t, "bool - date -> vm error (as int - date)", T, tokens.Sub, core.DateValue(jan1))
+
+	// & | ^ &^ with anything but two bools raise (D-14): `member & x > 0` is (member & x) > 0, which must not answer
+	for _, op := range []token.Token{tokens.And, tokens.Or, tokens.Xor, tokens.AndNot} {
+		matrixBothErr(t, "bool", T, op, "int", core.IntValue(1))
+		matrixBothErr(t, "bool", F, op, "int", core.IntValue(3))
+		matrixBothErr(t, "bool", T, op, "byte", core.ByteValue(1))
+		matrixBothErr(t, "bool", T, op, "float", core.FloatValue(1))
+	}
+	t.Run("the refusal names the operands as written", func(t *testing.T) {
+		for _, c := range []struct {
+			l    core.Value
+			op   token.Token
+			r    core.Value
+			want string
+		}{
+			{T, tokens.And, core.IntValue(1), "bool & int"},
+			{core.IntValue(3), tokens.Or, T, "int | bool"},
+			{T, tokens.Mul, core.RuneValue('a'), "bool * rune"},
+			{T, tokens.And, core.ByteValue(1), "bool & byte"},
+			{T, tokens.Sub, tm, "bool - time"},
+			{T, tokens.Add, core.NewStringValue("x"), "bool + string"},
+		} {
+			_, err := c.l.BinaryOp(c.op, c.r)
+			require.Equal(t, errs.KindInvalidBinaryOperator, kindOfErr(err))
+			require.Equal(t, c.want, err.(*errs.Error).Message)
+		}
+	})
+
+	// equality compares exact values across bool / byte / int / float / decimal
+	for _, c := range []struct {
+		name string
+		l, r core.Value
+		want bool
+	}{
+		{"true == 1", T, core.IntValue(1), true}, {"false == 0", F, core.IntValue(0), true},
+		{"true == 2", T, core.IntValue(2), false}, {"true == 1.0", T, core.FloatValue(1), true},
+		{"true == 1d", T, dec(1), true}, {"true == byte(1)", T, core.ByteValue(1), true},
+		{"true == 'a'", T, core.RuneValue('a'), false}, {"1.5 == 1.5d", core.FloatValue(1.5), decs("1.5"), true},
+		{"0.1 == 0.1d", core.FloatValue(0.1), decs("0.1"), false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			require.Equal(t, c.want, c.l.Equal(c.r))
+			require.Equal(t, c.want, c.r.Equal(c.l))
+		})
+	}
 }
 
 // ## Ordinal — byte, rune arithmetic against int and same-type
 func TestMatrix_Ordinal(t *testing.T) {
-	matrixOK(t, "byte + int -> byte, wraps", core.ByteValue(255), tokens.Add, core.IntValue(1), core.ByteValue(0))
-	matrixOK(t, "int + byte -> byte, wraps", core.IntValue(1), tokens.Add, core.ByteValue(255), core.ByteValue(0))
-	matrixOK(t, "byte - int -> byte, wraps", core.ByteValue(0), tokens.Sub, core.IntValue(1), core.ByteValue(255))
-	matrixOK(t, "int - byte -> byte, wraps (byte is a ring in both directions)", core.IntValue(0), tokens.Sub, core.ByteValue(1), core.ByteValue(255))
+	// byte with byte is modular; byte with int widens to int, either side, every arithmetic operator (D-15)
 	matrixOK(t, "byte - byte -> byte (ring subtraction, not a distance)", core.ByteValue(0), tokens.Sub, core.ByteValue(1), core.ByteValue(255))
 	matrixOK(t, "byte + byte -> byte, wraps", core.ByteValue(255), tokens.Add, core.ByteValue(1), core.ByteValue(0))
+	matrixBoth(t, "byte", core.ByteValue(255), tokens.Add, "int", core.IntValue(1), core.IntValue(256), core.IntValue(256))
+	matrixBoth(t, "byte", core.ByteValue(10), tokens.Add, "int", core.IntValue(300), core.IntValue(310), core.IntValue(310))
+	matrixBoth(t, "byte", core.ByteValue(0), tokens.Sub, "int", core.IntValue(1), core.IntValue(-1), core.IntValue(1))
+	matrixBoth(t, "byte", core.ByteValue(2), tokens.Mul, "int", core.IntValue(1000), core.IntValue(2000), core.IntValue(2000))
+	matrixBoth(t, "byte", core.ByteValue(7), tokens.Quo, "int", core.IntValue(2), core.IntValue(3), core.IntValue(0))
+	matrixBoth(t, "byte", core.ByteValue(7), tokens.Rem, "int", core.IntValue(4), core.IntValue(3), core.IntValue(4))
+	matrixErr(t, "byte / int 0 -> vm error (division by zero)", core.ByteValue(7), tokens.Quo, core.IntValue(0))
+	matrixErr(t, "int / byte 0 -> vm error (division by zero)", core.IntValue(7), tokens.Quo, core.ByteValue(0))
+	for _, op := range []token.Token{tokens.Mul, tokens.Quo, tokens.Rem} {
+		matrixErr(t, "byte "+op.String()+" byte -> vm error (modular + - only)", core.ByteValue(6), op, core.ByteValue(2))
+	}
+	// byte with float / decimal widens through int
+	matrixBoth(t, "byte", core.ByteValue(1), tokens.Add, "float", core.FloatValue(1.5), core.FloatValue(2.5), core.FloatValue(2.5))
+	matrixBoth(t, "byte", core.ByteValue(3), tokens.Sub, "float", core.FloatValue(0.5), core.FloatValue(2.5), core.FloatValue(-2.5))
+	matrixBoth(t, "byte", core.ByteValue(3), tokens.Mul, "float", core.FloatValue(0.5), core.FloatValue(1.5), core.FloatValue(1.5))
+	matrixBoth(t, "byte", core.ByteValue(3), tokens.Quo, "float", core.FloatValue(2), core.FloatValue(1.5), core.FloatValue(2.0/3))
+	matrixBoth(t, "byte", core.ByteValue(3), tokens.Rem, "float", core.FloatValue(2), core.FloatValue(1), core.FloatValue(2))
+	decs := func(s string) core.Value { return core.NewDecimalValue(dec128.FromString(s)) }
+	matrixBoth(t, "byte", core.ByteValue(1), tokens.Add, "decimal", decs("1.5"), decs("2.5"), decs("2.5"))
+	matrixBoth(t, "byte", core.ByteValue(3), tokens.Sub, "decimal", decs("0.5"), decs("2.5"), decs("-2.5"))
+	matrixBoth(t, "byte", core.ByteValue(3), tokens.Mul, "decimal", decs("0.5"), decs("1.5"), decs("1.5"))
+	matrixBoth(t, "byte", core.ByteValue(3), tokens.Quo, "decimal", decs("2"), decs("1.5"), decs("0.6666666666666666666"))
+	matrixBoth(t, "byte", core.ByteValue(3), tokens.Rem, "decimal", decs("2"), decs("1"), decs("2"))
+	matrixBothErr(t, "byte", core.ByteValue(1), tokens.And, "float", core.FloatValue(1))
+	matrixBothErr(t, "byte", core.ByteValue(1), tokens.Shl, "decimal", decs("1"))
 
 	matrixOK(t, "rune + int -> rune", core.RuneValue('a'), tokens.Add, core.IntValue(1), core.RuneValue('b'))
 	matrixOK(t, "int + rune -> rune", core.IntValue(1), tokens.Add, core.RuneValue('a'), core.RuneValue('b'))
@@ -372,6 +544,95 @@ func TestMatrix_Ordinal(t *testing.T) {
 	t.Run("high byte == int stays numeric", func(t *testing.T) {
 		require.True(t, core.ByteValue(0xE9).Equal(core.IntValue(0xE9)))
 		require.True(t, core.IntValue(0xE9).Equal(core.ByteValue(0xE9)))
+	})
+}
+
+// ## Text and numbers in == / != and `in` — text is never equal to a number or a bool, in either order and inside
+// containers; text equals text across the family; a rune and a byte equal both their number and their one-symbol
+// text (not transitive). `in` on text refuses an int (not every int is a code point); bytes reads an in-range int as
+// its octet; a dict or record reads a key as text, a rune or a byte, and refuses a number or a bool.
+func TestMatrix_TextEquality(t *testing.T) {
+	str := func(s string) core.Value { return core.NewStringValue(s) }
+	run := func(s string) core.Value { return core.NewRunesValue([]rune(s), false) }
+	byt := func(s string) core.Value { return core.NewBytesValue([]byte(s), false) }
+	dec := func(s string) core.Value { return core.NewDecimalValue(dec128.FromString(s)) }
+	eq := func(name string, l, r core.Value, want bool) {
+		t.Helper()
+		t.Run(name, func(t *testing.T) {
+			for _, p := range [][2]core.Value{{l, r}, {r, l}} {
+				require.Equal(t, want, p[0].Equal(p[1]))
+				got, err := core.EqualOperator(p[0], p[1], tokens.Equal)
+				require.NoError(t, err)
+				require.Equal(t, want, got)
+			}
+		})
+	}
+	texts := map[string]func(string) core.Value{"string": str, "runes": run, "bytes": byt}
+	for tn, mk := range texts {
+		for _, c := range []struct {
+			name string
+			n    core.Value
+			txt  string
+		}{
+			{"int", core.IntValue(1), "1"}, {"float", core.FloatValue(1.5), "1.5"}, {"whole float", core.FloatValue(1), "1"},
+			{"decimal", dec("2.5"), "2.5"}, {"true", core.True, "true"}, {"true as 1", core.True, "1"},
+			{"false", core.False, "false"},
+		} {
+			eq(tn+" == "+c.name+" -> false", mk(c.txt), c.n, false)
+		}
+		for tn2, mk2 := range texts {
+			eq(tn+" == "+tn2+" -> text equality", mk("ab"), mk2("ab"), true)
+		}
+		eq(tn+" == rune -> its one-symbol text", mk("a"), core.RuneValue('a'), true)
+		eq(tn+" == byte -> its one-symbol text", mk("a"), core.ByteValue('a'), true)
+	}
+	eq("rune == int -> its code point", core.RuneValue('a'), core.IntValue(97), true)
+	eq("byte == int -> its value", core.ByteValue(97), core.IntValue(97), true)
+	eq("rune == byte", core.RuneValue('a'), core.ByteValue(97), true)
+	arr := func(vs ...core.Value) core.Value { return core.NewArrayValue(vs, false) }
+	eq("[1] == [\"1\"] -> false", arr(core.IntValue(1)), arr(str("1")), false)
+	eq("[1] == [1.0] -> true", arr(core.IntValue(1)), arr(core.FloatValue(1)), true)
+	rec := func(v core.Value) core.Value { return core.NewRecordValue(map[string]core.Value{"a": v}, false) }
+	eq("{a: 1} == {a: \"1\"} -> false", rec(core.IntValue(1)), rec(str("1")), false)
+	eq("{a: 1} == {a: true} -> true", rec(core.IntValue(1)), rec(core.True), true)
+	dct := func(v core.Value) core.Value { return core.NewDictValue(map[string]core.Value{"a": v}, false) }
+	eq("dict {a: 1} == dict {a: \"1\"} -> false", dct(core.IntValue(1)), dct(str("1")), false)
+
+	// `in` / the Contains hook
+	in := func(name string, recv, operand core.Value, want bool, wantKind string) {
+		t.Helper()
+		t.Run(name, func(t *testing.T) {
+			got, err := recv.Contains(operand)
+			if wantKind != "" {
+				require.Equal(t, wantKind, kindOfErr(err))
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, want, got)
+		})
+	}
+	in("\"1\" in [1] -> false", arr(core.IntValue(1)), str("1"), false, "")
+	in("1 in [\"1\"] -> false", arr(str("1")), core.IntValue(1), false, "")
+	in("true in [1] -> true", arr(core.IntValue(1)), core.True, true, "")
+	in("'a' in [97] -> true", arr(core.IntValue(97)), core.RuneValue('a'), true, "")
+	in("97 in \"abc\" -> vm error", str("abc"), core.IntValue(97), false, errs.KindInvalidArgumentType)
+	in("98 in runes -> vm error", run("abc"), core.IntValue(98), false, errs.KindInvalidArgumentType)
+	in("98 in bytes -> true (an octet)", byt("abc"), core.IntValue(98), true, "")
+	in("'a' in \"abc\" -> true", str("abc"), core.RuneValue('a'), true, "")
+	in("byte(97) in \"abc\" -> true", str("abc"), core.ByteValue(97), true, "")
+	in("byte(98) in runes -> true", run("abc"), core.ByteValue(98), true, "")
+	d := core.NewDictValue(map[string]core.Value{"1": core.IntValue(1), "a": core.IntValue(2)}, false)
+	for _, k := range []core.Value{core.IntValue(1), core.FloatValue(1), dec("1"), core.True} {
+		in(k.TypeName()+" in dict -> vm error", d, k, false, errs.KindInvalidArgumentType)
+	}
+	in("'a' in dict -> true", d, core.RuneValue('a'), true, "")
+	in("byte(97) in dict -> true", d, core.ByteValue('a'), true, "")
+	in("u\"1\" in dict -> true", d, run("1"), true, "")
+	t.Run("in refusals carry the hint", func(t *testing.T) {
+		_, err := str("abc").Contains(core.IntValue(97))
+		require.Equal(t, "convert the code point: rune(n) in s", hintOfErr(err))
+		_, err = d.Contains(core.IntValue(1))
+		require.Equal(t, "convert the key: string(k) in d", hintOfErr(err))
 	})
 }
 
@@ -762,16 +1023,12 @@ func TestMatrix_DeliberateNonDefinitions(t *testing.T) {
 	matrixErr(t, "rune + rune -> vm error", core.RuneValue('a'), tokens.Add, core.RuneValue('b'))
 	matrixErr(t, "scalar - array -> vm error", core.IntValue(1), tokens.Sub, arr)
 	matrixErr(t, "float + decimal -> vm error", core.FloatValue(1), tokens.Add, core.NewDecimalValue(dec128.FromInt64(1)))
-	matrixErr(t, "bool + int -> vm error (arithmetic deferred entirely)", core.True, tokens.Add, core.IntValue(1))
 	matrixErr(t, "array < array -> vm error", arr, tokens.Less, arr)
-	matrixBothErr(t, "byte", core.ByteValue(1), tokens.Add, "float", core.FloatValue(1)) // no rule 1/2 pairing either way
-	matrixErr(t, "byte & int -> vm error (bitwise same-type only)", core.ByteValue(1), tokens.And, core.IntValue(1))
-	matrixErr(t, "int << byte -> vm error (count exception one-directional)", core.IntValue(1), tokens.Shl, core.ByteValue(1))
+	matrixBothErr(t, "byte", core.ByteValue(1), tokens.And, "bool", core.True) // & | ^ take two bools or two numbers
 	matrixErr(t, "rune & rune -> vm error (rune has no bitwise)", core.RuneValue('a'), tokens.And, core.RuneValue('a'))
 	matrixBothErr(t, "byte", core.ByteValue(1), tokens.And, "rune", core.RuneValue('a')) // rule 2 widening doesn't extend to bitwise
 	matrixBothErr(t, "high byte", core.ByteValue(0xE9), tokens.Or, "rune", core.RuneValue(0xDCE9))
 	matrixUnaryErr(t, "unary - rune -> vm error", tokens.Sub, core.RuneValue('a'))
-	matrixUnaryErr(t, "unary - bool -> vm error", tokens.Sub, core.True)
 }
 
 // ## Functions — no equality, no truth value
@@ -1037,10 +1294,11 @@ func TestMatrix_MemberOperatorParity(t *testing.T) {
 	parity("array * negative ≡ repeat (both raise)", arr(1, 2), "repeat", tokens.Mul, core.IntValue(-1))
 	parity("string * lossy float ≡ repeat (both raise)", str("ab"), "repeat", tokens.Mul, core.FloatValue(2.5))
 
-	// `*` reads its count exactly as repeat reads it (core.IntArg), on every sequence type: the same results, and the
-	// same invalid_value for a bad value of a type the count accepts. A type the count refuses is no count at all: the
-	// operator declines (invalid_binary_operator) where the member raises invalid_argument_type — both raise; text
-	// that does not read as an int is the same split, since an operator never raises invalid_argument_type.
+	// `*` converts its count per type only — an int, a byte, a bool — on every sequence type, with repeat's results.
+	// Text, a float and a decimal are refused whatever their value: invalid_binary_operator, the hint writing the
+	// conversion; repeat's int parameter accepts exactly the same types (P-14), refusing the others with
+	// invalid_argument_type. A type that is no count at all: the operator declines (invalid_binary_operator) where
+	// the member raises invalid_argument_type — both raise.
 	kindOf := func(err error) string {
 		if e, ok := err.(*errs.Error); ok {
 			return e.Kind
@@ -1054,16 +1312,9 @@ func TestMatrix_MemberOperatorParity(t *testing.T) {
 			opKind, memKind string // "" = both answer, and equal
 		}{
 			{"byte", core.ByteValue(2), "", ""},
-			{"int text", str("2"), "", ""},
-			{"int runes", run("2"), "", ""},
-			{"whole float", core.FloatValue(2), "", ""},
-			{"whole decimal", core.NewDecimalValue(dec128.FromInt64(2)), "", ""},
-			{"lossy float", core.FloatValue(2.5), errs.KindInvalidValue, errs.KindInvalidValue},
-			{"lossy decimal", core.NewDecimalValue(dec128.FromString("2.5")), errs.KindInvalidValue, errs.KindInvalidValue},
-			{"negative int text", str("-1"), errs.KindInvalidValue, errs.KindInvalidValue},
+			{"negative int", core.IntValue(-1), errs.KindInvalidValue, errs.KindInvalidValue},
 			{"non-int text", str("2.0"), errs.KindInvalidBinaryOperator, errs.KindInvalidArgumentType},
 			{"non-int runes", run("cd"), errs.KindInvalidBinaryOperator, errs.KindInvalidArgumentType},
-			{"bool", core.True, errs.KindInvalidBinaryOperator, errs.KindInvalidArgumentType},
 			{"rune", core.RuneValue('2'), errs.KindInvalidBinaryOperator, errs.KindInvalidArgumentType},
 			{"bytes", byt("2"), errs.KindInvalidBinaryOperator, errs.KindInvalidArgumentType},
 			{"array", arr(2), errs.KindInvalidBinaryOperator, errs.KindInvalidArgumentType},
@@ -1083,6 +1334,42 @@ func TestMatrix_MemberOperatorParity(t *testing.T) {
 				require.Equal(t, c.memKind, kindOf(memberErr))
 			})
 		}
+		// text, a float, a decimal: never a count of the operator nor of repeat's int parameter, whatever the value
+		for _, c := range []struct {
+			name    string
+			operand core.Value
+			hint    string // where int() keeps the value
+		}{
+			{"int text", str("2"), "convert the count: x.repeat(int(n))"}, {"int runes", run("2"), "convert the count: x.repeat(int(n))"},
+			{"whole float", core.FloatValue(2), "convert the count: x.repeat(int(n))"},
+			{"whole decimal", core.NewDecimalValue(dec128.FromInt64(2)), "convert the count: x.repeat(int(n))"},
+			{"negative int text", str("-1"), "convert the count: x.repeat(int(n))"},
+			{"lossy float", core.FloatValue(2.5), ""}, {"lossy decimal", core.NewDecimalValue(dec128.FromString("2.5")), ""},
+			{"text that is no int", str("cd"), ""},
+		} {
+			t.Run(recv.TypeName()+" * "+c.name+" refused", func(t *testing.T) {
+				_, opErr := recv.BinaryOp(tokens.Mul, c.operand)
+				require.Equal(t, errs.KindInvalidBinaryOperator, kindOf(opErr))
+				require.Equal(t, c.hint, hintOfErr(opErr))
+				_, memberErr := core.ValueTypes[recv.Type].CallNamedMethod(nil, recv, "repeat", []core.Value{c.operand})
+				require.Equal(t, errs.KindInvalidArgumentType, kindOf(memberErr))
+			})
+		}
+		// a bool is the count 0 / 1 in the syntax slot and in repeat's int parameter alike
+		t.Run(recv.TypeName()+" * bool", func(t *testing.T) {
+			once, err := recv.BinaryOp(tokens.Mul, core.True)
+			require.NoError(t, err)
+			require.True(t, once.Equal(recv), once.String())
+			none, err := recv.BinaryOp(tokens.Mul, core.False)
+			require.NoError(t, err)
+			require.Equal(t, int64(0), none.Len())
+			for _, b := range []core.Value{core.True, core.False} {
+				viaOp, _ := recv.BinaryOp(tokens.Mul, b)
+				viaMember, memberErr := core.ValueTypes[recv.Type].CallNamedMethod(nil, recv, "repeat", []core.Value{b})
+				require.NoError(t, memberErr)
+				require.True(t, viaOp.Equal(viaMember), "%s vs %s", viaOp.String(), viaMember.String())
+			}
+		})
 	}
 }
 

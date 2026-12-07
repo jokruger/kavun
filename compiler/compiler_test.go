@@ -312,10 +312,6 @@ func (o *compileTracer) Write(p []byte) (n int, err error) {
 }
 
 func traceCompile(input string, symbols map[string]core.Value) (res *vm.Bytecode, trace []string, err error) {
-	return traceCompileWithMode(input, symbols, compiler.AssignmentModeSmart)
-}
-
-func traceCompileWithMode(input string, symbols map[string]core.Value, mode compiler.AssignmentMode) (res *vm.Bytecode, trace []string, err error) {
 	fileSet := ast.NewFileSet()
 	file := fileSet.AddFile("test", -1, len(input))
 
@@ -329,7 +325,6 @@ func traceCompileWithMode(input string, symbols map[string]core.Value, mode comp
 
 	tr := &compileTracer{}
 	c := compiler.NewCompiler(compiler.O0(), nil, file, symTable, nil, nil, tr)
-	c.SetAssignmentMode(mode)
 
 	err = c.Compile(file, []byte(input), nil)
 	res = c.Bytecode()
@@ -1678,7 +1673,7 @@ func TestCompilerErrorReport(t *testing.T) {
 	expectCompileError(t, `import("user1")`,
 		"Compile Error: module 'user1' not found\n\tat test:1:1")
 
-	_, trace, err := traceCompile(`a = 1`, nil)
+	_, trace, err := traceCompile(`a := 1`, nil)
 	if err != nil {
 		for _, tr := range trace {
 			t.Log(tr)
@@ -1797,14 +1792,7 @@ func TestCompiler_SoftSlotAndCondAssign(t *testing.T) {
 				compiler.NewSuspend(),
 			},
 			static("b")))
-	expectCompile(t, `x ?= 1`, // a new name: declared and assigned, as `=` does
-		bytecode(
-			bc.Instructions{
-				compiler.NewPushInt(1),
-				compiler.NewStoreGlobal(0),
-				compiler.NewSuspend(),
-			},
-			static()))
+	expectCompileError(t, `x ?= 1`, "'x' is not declared") // an assignment, never a declaration
 	expectCompile(t, `x := 1; x ?= 2`,
 		bytecode(
 			bc.Instructions{
@@ -1862,9 +1850,7 @@ func TestCompiler_SoftSlotAndCondAssign(t *testing.T) {
 	}
 	expectCompileError(t, `f := func() { return {} }; f().x ?= 1`, "cannot assign to f().x: the target must be a variable")
 	expectCompileError(t, `a := [1]; (a)[0] = 9`, "the target must be a variable, or an index or a selector rooted at one")
-	_, _, err = traceCompileWithMode(`x ?= 1`, nil, compiler.AssignmentModeStrict)
-	require.Error(t, err)
-	require.True(t, strings.Contains(err.Error(), "unresolved reference 'x'"), err.Error())
+	expectCompileErrorHint(t, `x ?= 1`, "'x' is not declared", "declare it: x := …")
 }
 
 // A destructuring compiles to the value, the sizes left to right, one Unpack — Op1 the named targets, Op2 the sizes,
@@ -2136,21 +2122,44 @@ func TestCompilerUnpack(t *testing.T) {
 	require.NoError(t, err)
 }
 
-func TestCompilerAssignmentMode(t *testing.T) {
-	_, _, err := traceCompileWithMode(`a = 1`, nil, compiler.AssignmentModeSmart)
+// A variable is declared only by ':=' or 'var' (docs/language.md § Declaration and assignment): every other
+// assignment to a plain name no scope declares is a compile error, wherever it stands.
+func TestCompilerDeclaration(t *testing.T) {
+	const hint = "declare it: a := …"
+	for _, src := range []string{
+		`a = 1`, `a ?= 1`, `a += 1`, `a -= 1`, `a *= 2`, `a |= 1`, `a++`, `a--`, // top level
+		`f := func() { a = 1 }`, `f := func() { a ?= 1 }`, `f := func() { a += 1 }`, `f := func() { a++ }`, // in a function
+		`if true { a = 1 }`, `if true { a ?= 1 }`, `for i := 0; i < 1; i++ { a += 1 }`, `for _ in [1] { a++ }`, // in a block
+		`for a = 0; a < 1; a++ {}`, `if a = 1; true {}`, // in a header's init
+		`a, b = 1, 2`, `a, b = [1, 2]`, // several targets
+	} {
+		expectCompileErrorHint(t, src, "'a' is not declared", hint)
+	}
+	// declared before, in this scope or an enclosing one: '=' assigns
+	for _, src := range []string{
+		`a := 0; a = 1`, `var a; a = 1`, `var a = 0; a ?= 1`, `a := 0; f := func() { a = 1; a += 1; a++ }`,
+		`a := 0; if true { a = 1 }`, `a := 0; for a = 0; a < 1; a++ {}`, `a := 0; b := 0; a, b = b, a`,
+		`a := 0; b := 0; a, b = [1, 2]`,
+	} {
+		_, _, err := traceCompile(src, nil)
+		require.NoError(t, err, src)
+	}
+	// a host binding is declared
+	_, _, err := traceCompile(`a = 1; a ?= 2; a += 1; a++`, map[string]core.Value{"a": core.Undefined})
 	require.NoError(t, err)
-
-	_, _, err = traceCompileWithMode(`a = 1`, nil, compiler.AssignmentModeStrict)
-	require.Error(t, err)
-	require.True(t, strings.Contains(err.Error(), "unresolved reference 'a'"))
-
-	_, _, err = traceCompileWithMode(`a += 1`, nil, compiler.AssignmentModeSmart)
-	require.Error(t, err)
-	require.True(t, strings.Contains(err.Error(), "unresolved reference 'a'"))
-
-	_, _, err = traceCompileWithMode(`a.b = 1`, nil, compiler.AssignmentModeSmart)
-	require.Error(t, err)
-	require.True(t, strings.Contains(err.Error(), "unresolved reference 'a'"))
+	// a declaration later in the source does not declare the name before it
+	expectCompileErrorHint(t, `f := func() { a = 1 }; a := 0`, "'a' is not declared", hint)
+	// the write reads the root first: an unresolved reference
+	expectCompileError(t, `a.b = 1`, "unresolved reference 'a'")
+	// a builtin has no storage: '=' is refused, ':=' shadows it
+	expectCompileErrorHint(t, `len = 1`, "cannot assign to builtin 'len'", "declare it: len := …")
+	expectCompileErrorHint(t, `len += 1`, "cannot assign to builtin 'len'", "")
+	_, _, err = traceCompile(`len := 1`, nil)
+	require.NoError(t, err)
+	// the import is written out; a close declared name is offered beside the declaration
+	expectCompileErrorHint(t, `io = import("io")`, "'io' is not declared", `declare it: io := import("io")`)
+	expectCompileErrorHint(t, `total := 0; totl = total + 1`, "'totl' is not declared", "declare it: totl := …, or did you mean total?")
+	expectCompileErrorHint(t, `f := func(count) { cnt += count }`, "'cnt' is not declared", "declare it: cnt := …")
 }
 
 func TestCompilerDeadCode(t *testing.T) {

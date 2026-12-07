@@ -139,9 +139,9 @@ func commandCombinedOutput(vm core.VM, v core.Value, id member.ID, args []core.V
 //
 //kavun:member set_path impure (p) -> undefined
 func commandSetPath(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
-	s, ok := args[0].AsString()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError(commandContext(id), "first", "string(compatible)", args[0].TypeName())
+	s, err := core.TextArg(commandContext(id), "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	CommandOf(v).Path = s
 	return core.Undefined, nil
@@ -151,9 +151,9 @@ func commandSetPath(_ core.VM, v core.Value, id member.ID, args []core.Value) (c
 //
 //kavun:member set_dir impure (d) -> undefined
 func commandSetDir(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
-	s, ok := args[0].AsString()
-	if !ok {
-		return core.Undefined, errs.NewInvalidArgumentTypeError(commandContext(id), "first", "string(compatible)", args[0].TypeName())
+	s, err := core.TextArg(commandContext(id), "first", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
 	CommandOf(v).Dir = s
 	return core.Undefined, nil
@@ -190,9 +190,9 @@ func StringsArg(name, pos string, a core.Value) ([]string, error) {
 	elems := (*core.Array)(a.Ptr).Elements
 	out := make([]string, 0, len(elems))
 	for i, e := range elems {
-		s, ok := e.AsString()
-		if !ok {
-			return nil, errs.NewInvalidArgumentTypeError(name, fmt.Sprintf("%s[%d]", pos, i), "string(compatible)", e.TypeName())
+		s, err := core.TextArg(name, fmt.Sprintf("%s[%d]", pos, i), e)
+		if err != nil {
+			return nil, err
 		}
 		out = append(out, s)
 	}

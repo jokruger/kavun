@@ -123,8 +123,9 @@ r[2]                 // => 3
 r[-1]                // => 9
 r[99]                // Error: index_out_of_bounds
 r[?99]               // => undefined — the soft read answers a miss with undefined
-r["2"]               // => 3 — an index is an int position, read as an int parameter reads it
-r[1.5]               // Error: invalid_value — never truncated
+r[true]              // => 2 — an index is an int position: an int, a byte, a bool
+r["2"]               // Error: invalid_index_type — text is no position: write r[int(s)]
+r[1.0]               // Error: invalid_index_type — nor is a float, whole or not
 ```
 
 Slice *syntax* is not supported — `r[1:3]` raises `not_sliceable`. The member `slice(i, j)` is the spelling; its
@@ -192,11 +193,17 @@ another sequence: it is **one element**, like any other non-`array` value (`[9].
 
 ### Membership: `x in r`
 
-An `int` operand is a closed-form membership test — arithmetic on the components, no materialization:
+An `int` operand is a closed-form membership test — arithmetic on the components, no materialization. A `byte`
+or a `bool` is read as the int it equals (`byte(3) == 3`, `true == 1`); text, a `float`, a `decimal` and a
+`rune` raise `invalid_argument_type`, whatever their value. `in` binds tighter than `..`, so a range literal
+operand is parenthesized:
 
 ```go
 3 in range(1, 10, 2)     // => true
 4 in range(1, 10, 2)     // => false
+byte(3) in (0..5)        // => true
+true in (0..5)           // => true
+"3" in (0..5)            // Error: invalid_argument_type
 ```
 
 A `range` operand asks for the *piece* reading, which is deferred and raises saying so (`the piece reading on a
@@ -249,7 +256,8 @@ only. Convert first: `bytes("ab") + range(1, 4).bytes()`.
 ## Argument dispatch
 
 The value-form search members (`contains`, `count`, `index`, `index_last`) share one reading menu: an **`int`
-element** or a **variadic set** of ints (match = "∈ the set"); the argument is required. A `range` argument
+element** or a **variadic set** of ints (match = "∈ the set"); the argument is required. A `byte` or a `bool` is
+the int it equals (`r.contains(byte(3))`, `r.index(true)`); text, a `float`, a `decimal` and a `rune` raise. A `range` argument
 would be the piece reading, which is **deferred** and raises saying so — except
 on `contains_only`, where a range argument is refused **permanently**. An `array` argument raises: a member never
 unpacks a collection, the caller spreads it (`r.contains(xs...)`). A function is a test, not a value: it raises,
@@ -852,15 +860,16 @@ Read each element as a `rune` and answer the text as a `string`.
 
 Read the elements as text content: `string()`/`runes()` take each element as a [`rune`](rune.md) — a
 Unicode code point or an [octet escape](string.md#undecodable-octets), exactly as `rune(n)` does — and `bytes()`
-takes each element as an octet (0–255). All or nothing: one element outside the target's domain raises (or answers
-the trailing default), and the result is the same as going through `array()` first.
+takes each element as an octet (0–255). All or nothing: one element outside the target's domain raises
+`invalid_value` naming the range, as an element store does (or answers the trailing default), and the result is
+the same as going through `array()` first.
 
 ```go
 range(65, 68).string()                   // => "ABC"
 range(65, 68).runes()                    // => u"ABC"
 range(65, 68).bytes()                    // => bytes([65, 66, 67])
 range(0xDCFE, 0xDD00).string().bytes()   // => bytes([254, 255]) — escapes are their octets
-range(0xD800, 0xD802).string()           // Error: conversion — a surrogate outside the escape range is not a rune
+range(0xD800, 0xD802).string()           // Error: invalid_value — a surrogate outside the escape range is not a rune
 ```
 
 <a id="sum"></a>

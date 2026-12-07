@@ -8,7 +8,7 @@ Hexadecimal encoding and decoding of bytes.
 Example:
 
 ```go
-hex = import("hex")
+hex := import("hex")
 hex.encode(bytes("ok"))
 ```
 
@@ -31,4 +31,16 @@ Decode hexadecimal text.
 
 Encode `data` as hexadecimal text.
 
-`data` is `bytes`.
+`data` is [bytes-compatible](../../stdlib.md#the-parameter-decides-the-role): `bytes`, a `string` or `runes` (the
+octets of its text), or an array whose elements store as `bytes` elements do — each an `int` in [0, 255], a `byte`
+or a `bool` (0 / 1); text or any other element raises `invalid_argument_type`, an `int` out of range
+`invalid_value`.
+
+```go
+hex := import("hex")
+hex.encode(b"ok")          // => "6f6b"
+hex.encode([111, 107])     // => "6f6b"
+hex.encode([1, true])      // => "0101"
+hex.encode(["1"])          // Error: invalid_argument_type
+hex.encode([256])          // Error: invalid_value
+```

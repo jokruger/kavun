@@ -24,11 +24,11 @@ without switching on its concrete type.
 ## Literals
 
 ```go
-i = 42            // decimal
-h = 0x2a          // hexadecimal, 42
-o = 0o755         // octal, 493
-b = 0b1010        // binary, 10
-big = 1_000_000   // underscores group digits in any base
+i := 42           // decimal
+h := 0x2a         // hexadecimal, 42
+o := 0o755        // octal, 493
+b := 0b1010       // binary, 10
+big := 1_000_000  // underscores group digits in any base
 ```
 
 A literal with a decimal point, an exponent, or an `f` suffix is a [`float`](float.md); a `d` suffix makes a
@@ -39,11 +39,12 @@ A literal with a decimal point, an exponent, or an `f` suffix is a [`float`](flo
 
 | operator | meaning | notes |
 | --- | --- | --- |
-| `+` `-` `*` | add, subtract, multiply | raise on overflow |
+| `+` `-` `*` | add, subtract, multiply | raise on overflow; a `bool` (0 / 1) or a `byte` on either side widens to `int` |
 | `/` | division, truncated toward zero | `7 / 2` → `3`, `-7 / 2` → `-3`; raises on `/ 0` |
 | `%` | remainder (sign follows the dividend) | `-7 % 2` → `-1`; raises on `% 0` |
-| `&` `\|` `^` `&^` | bitwise and, or, xor, and-not | never overflow |
-| `<<` `>>` | shift left / right | see the shift rules below |
+| `&` `\|` `^` `&^` | bitwise and, or, xor, and-not | never overflow; with an `int` or a `byte` (which widens) — a `bool` raises |
+| `<<` `>>` | shift left / right | see the shift rules below; a `bool` count is 0 / 1, a `byte` count widens; the result is an `int` |
+| `==` `!=` | exact value | against `bool` / `byte` / `rune` / `float` / `decimal` by value; never equal to text (`5 == "5"` is `false`) |
 | `+x` | identity | answers `x` |
 | `-x` | negation | raises on `-math.min_int` |
 | `^x` | bitwise complement | `^5` → `-6` |
@@ -53,7 +54,7 @@ A literal with a decimal point, an exponent, or an `f` suffix is a [`float`](flo
 Every arithmetic overflow raises a catchable error of kind `invalid_value` with the message `int overflow`:
 
 ```go
-math = import("math")
+math := import("math")
 
 math.max_int + 1            // Error: invalid_value: int overflow
 math.min_int - 1            // Error: invalid_value: int overflow
@@ -66,11 +67,11 @@ math.min_int / -1           // Error: invalid_value: int overflow — the one di
 The error is an ordinary raise — `recover()` catches it:
 
 ```go
-io = import("io")
+io := import("io")
 
-checked_add = func(a, b) res {
+checked_add := func(a, b) res {
     defer func() {
-        e = recover()
+        e := recover()
         if e != undefined { res = undefined; io.print("overflow: ", string(e)) }
     }()
     res = a + b
@@ -118,6 +119,20 @@ invented), and it raises only on a negative count.
 
 `float` and `decimal` never mix with *each other* in arithmetic — `int` is the only operand type both accept.
 
+### Pairing with bool and byte
+
+A `bool` is the int `1` / `0` and a `byte` its value: either one next to an `int` widens to `int`, on either
+side, and the result is a checked `int` — never a wrapped byte:
+
+```go
+5 + true            // => 6
+10 * (3 > 0)        // => 10
+1 / false           // Error: division_by_zero
+1 + byte(255)       // => 256
+1000 * byte(2)      // => 2000
+1 & true            // Error: invalid_binary_operator: int & bool
+```
+
 ## Comparisons and cross-type pairing
 
 `==` and the orderings are **exact mathematical comparisons** across the whole numeric family — no operand is
@@ -134,13 +149,14 @@ silently rounded to make the comparison cheap:
 ```
 
 `bool`, `byte`, and `rune` widen to their integer value for comparison (`true == 1`, `65 == 'A'`, `5 < 'A'` are
-all `true`). Equality against a `string` compares the int's canonical text form; ordering against text does not
-exist:
+all `true`). Text is never equal to an int — not every text reads as a number, and a number's text depends on its
+format — and ordering against text does not exist; the conversion is written:
 
 ```go
-5 == "5"     // => true — canonical form
-5 == "05"    // => false — "05" is not the canonical rendering of 5
-5 < "6"      // Error: invalid_binary_operator: int < string — numeric-vs-text ordering is undefined
+5 == "5"             // => false — text is never equal to a number
+string(5) == "5"     // => true — compare as text
+5 == int("05")       // => true — or as numbers
+5 < "6"              // Error: invalid_binary_operator: int < string — numeric-vs-text ordering is undefined
 ```
 
 ## No sequence members

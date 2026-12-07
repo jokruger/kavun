@@ -1111,9 +1111,10 @@ func bytesConcatFirstInPlace(_ VM, v Value, id member.ID, args []Value) (Value, 
 //
 // ```go
 // bytes("ab").push(98)                // => bytes([97, 98, 98]) — an in-range int is one octet
+// bytes("ab").push(true)              // => bytes([97, 98, 1]) — a bool is the octet 0 / 1
 // bytes("ab").push(b'\xff')           // => bytes([97, 98, 255])
 // bytes("ab").push('c')               // => bytes([97, 98, 99]) — ASCII rune = one octet
-// bytes("ab").push(256)               // Error: invalid_value: (push) an int reads as one octet and must be in [0, 255]
+// bytes("ab").push(256)               // Error: invalid_value: (push) byte value out of range [0, 255]: 256
 // bytes("ab").push('é')               // Error: invalid_value: the value does not fit a single element (2 octets — use concat)
 // bytes("ab").push("c")               // Error: invalid_argument_type — a sequence never reads as one element here
 // ```
@@ -1302,7 +1303,7 @@ func bytesSpliceInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 //
 // ```go
 // bytes([1, 2, 3]).map(func(x) { return x.int() * 2 })    // => bytes([2, 4, 6])
-// bytes([200, 100]).map(func(x) { return x.int() * 2 })   // Error: invalid_value: an int ... must be in [0, 255], got 400
+// bytes([200, 100]).map(func(x) { return x.int() * 2 })   // Error: invalid_value: (map) byte value out of range [0, 255]: 400
 // bytes("ab").map(func(x) { return 'é' })                 // Error: invalid_value — 2 octets do not fit one element
 // bytes("ab").map(func(x) { return "xy" })                // Error: invalid_value — map is 1:1; hint: to concatenate the sequences, use flat_map
 // ```
@@ -1400,11 +1401,12 @@ func bytesReduce(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 
 // Concatenate the receiver with itself `n` times; `b * n` is the operator form.
 //
-// `repeat(n)` takes a whole-number count (`1.5` raises) and has the operator form `b * n` (no reflected `n * b`).
+// `repeat(n)` takes an int count — an `int`, a `byte` or a `bool`; a `float` raises whatever its value — and has the
+// operator form `b * n` (no reflected `n * b`).
 //
 // ```go
 // bytes("ab").repeat(2)           // => bytes([97, 98, 97, 98])
-// bytes("ab").repeat(1.5)         // Error: invalid_value — never silent truncation
+// bytes("ab").repeat(1.5)         // Error: invalid_argument_type — never silent truncation
 // ```
 //
 //kavun:member repeat pure (n) -> bytes

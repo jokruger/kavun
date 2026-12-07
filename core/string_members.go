@@ -390,7 +390,7 @@ func stringContainsIf(vm VM, v Value, id member.ID, args []Value) (Value, error)
 
 // Report whether every symbol is one of the arguments; `true` on the empty string.
 //
-// Every argument is exactly one symbol — a `rune`, a `byte`, an `int` code point, or a text of one symbol; there is
+// Every argument is exactly one symbol — a `rune`, a `byte`, or a text of one symbol (an `int` raises: `rune(n)`); there is
 // no run reading (a text of several symbols raises: spell the set as separate arguments). A function raises: [`contains_only_if`](#contains_only_if) ≡ [`all`](#all) takes it.
 //
 // ```go
@@ -1597,20 +1597,22 @@ func stringIndexLast(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 
 // Concatenate the string with itself `n` times; `s * n` is the operator form.
 //
-// `n` must be a non-negative whole number (`2.0` converts, `1.5` raises). `s * n` is the operator form — the same
-// count reading, with the same results and errors for every count it accepts (a type that is no count at all, such
-// as `true`, raises `invalid_binary_operator` there). There is no reflected `n * s`, and a result past `4294967296`
-// symbols raises rather than exhausting the host.
+// `n` is a non-negative int parameter: an `int`, a `byte`, a `bool` (0 / 1); text, a `float` and a `decimal` raise
+// whatever their value (`int(s)`, `int(f)` convert). `s * n` is the operator form and accepts the same counts with
+// the same results (it raises `invalid_binary_operator` where the member raises `invalid_argument_type`). There is
+// no reflected `n * s`, and a result past `4294967296` symbols raises rather than exhausting the host.
 //
 // ```go
 // "ab".repeat(3)               // => "ababab"
 // "ab" * 3                     // => "ababab" — the operator form
 // "-" * 40                     // => "----------------------------------------"
 // 3 * "ab"                     // Error: invalid_binary_operator: int * string — no reflected direction
-// "ab".repeat(1.5)             // Error: invalid_value: whole number required — never silent truncation
-// "ab".repeat("2")             // => "abab" — int text reads as "2".int() reads it
-// "ab" * "2"                   // => "abab" — and so does the operator
-// "ab".repeat(true)            // Error: invalid_argument_type
+// "ab".repeat(1.5)             // Error: invalid_argument_type — never silent truncation
+// "ab".repeat("2")             // Error: invalid_argument_type — text is no count
+// "ab".repeat(int("2"))        // => "abab"
+// "ab" * "2"                   // Error: invalid_binary_operator
+// "ab" * true                  // => "ab" — a bool is the count 0 / 1
+// "ab".repeat(true)            // => "ab"
 // ```
 //
 //kavun:member repeat pure (n) -> string

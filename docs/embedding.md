@@ -67,7 +67,13 @@ script := kavun.NewScript(src, "x", "y", "out")
 compiled, err := script.Compile()
 ```
 
-A binding is a global of the script. A binding named like a builtin function (`min`, `len`, …; a `kavun.Eval`
+A binding is a global of the script that the host declares: the script reads it and assigns it (`out = …`, `?=`,
+`+=`, …) without declaring it. Every other variable the script declares itself, with `:=` or `var` — an assignment
+to a name neither the host nor the script declares is a compile error (`'total' is not declared`, hint `declare it:
+total := …`). A value the host reads back with `Get` is therefore a binding; a variable the script declares with
+`:=` is its own.
+
+A binding named like a builtin function (`min`, `len`, …; a `kavun.Eval`
 parameter included) is refused:
 `Compile` answers a `host` error, `binding "min" is the name of a builtin function`, with the hint `choose another
 name` — a host value under a builtin's name would change every script that calls it, unseen by its author. A
@@ -148,14 +154,16 @@ clamp := core.NewBuiltinClosureValue("clamp", clampSig, func(_ core.VM, args []c
     return core.IntValue(min(max(n[0], n[1]), n[2])), nil
 })
 // clamp(1) in a script raises: wrong_num_arguments: (clamp) expected (x, lo, hi), got 1 argument
-// clamp(true, 0, 9) raises: invalid_argument_type: (clamp) argument first expects type int, got bool
-// clamp(2.5, 0, 9) raises: invalid_value: (clamp) argument first must be a whole number, got 2.5
+// clamp(true, 0, 9) answers 1: a bool is the int 0 / 1
+// clamp(2.0, 0, 9) raises: invalid_argument_type: (clamp) argument first expects type int, got float
 ```
 
-`core.IntArg`, `core.FloatArg`, `core.DecimalArg`, `core.DateArg` and `core.TimeArg` read a parameter of that role
-exactly as Kavun's own members and modules do — the argument's exact conversion, never a lossy one (see
-[stdlib.md § The parameter decides the role](stdlib.md#the-parameter-decides-the-role)); a host function that uses
-them accepts and refuses what the builtin ones do.
+`core.IntArg`, `core.FloatArg`, `core.DecimalArg`, `core.DateArg`, `core.TimeArg`, `core.TextArg` (text) and
+`core.OctetsArg` (data: bytes, text, an array of octets) read a parameter of that role
+exactly as Kavun's own members and modules do — per type only: the role's own type and the types that widen into
+it without loss, never text or a value-dependent conversion (see [stdlib.md § The parameter decides the
+role](stdlib.md#the-parameter-decides-the-role)); a host function that uses them accepts and refuses what the
+builtin ones do, with the same hints.
 
 A template is the parameter list a script author would write: names, an optional group `[, x]`, a rest `...xs`, and
 readings joined by ` | ` (see [conventions.md § Arity and templates](conventions.md#arity-and-templates)).
@@ -598,8 +606,8 @@ person to read, and nothing should parse it or branch on it.
 - **Not for scripts.** A script cannot read a hint: a recovered error has no hint member (`e.hint()` raises
   `invalid_method`), and the hint takes no part in equality or in the value codec.
 - **Compile and parse errors** carry theirs as a field, `Hint string`, computed when the error is made:
-  `*compiler.CompilerError` for an error found while compiling (an unresolved name, a destructuring count, a module
-  that is not granted), `*parser.Error` for a syntax error. `Script.Compile` answers a parse failure as a
+  `*compiler.CompilerError` for an error found while compiling (an unresolved name, an assignment to a name no scope
+  declares, a destructuring count, a module that is not granted), `*parser.Error` for a syntax error. `Script.Compile` answers a parse failure as a
   `parser.ErrorList`; `errors.As` with a `*parser.Error` target reaches its first error.
 
 A complete program, reporting each failure with its hint:

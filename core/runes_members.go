@@ -510,7 +510,7 @@ func runesContainsIf(vm VM, v Value, id member.ID, args []Value) (Value, error) 
 
 // Report whether every symbol is one of the arguments; `true` on empty runes.
 //
-// Every argument is exactly one symbol — a `rune`, a `byte`, an `int` code point, or a text of one symbol; there is
+// Every argument is exactly one symbol — a `rune`, a `byte`, or a text of one symbol (an `int` raises: `rune(n)`); there is
 // no run reading (a text of several symbols raises). A function raises:
 // [`contains_only_if`](#contains_only_if) ≡ [`all`](#all) takes it.
 //
@@ -1218,6 +1218,7 @@ func runesConcatFirstInPlace(_ VM, v Value, id member.ID, args []Value) (Value, 
 // u"ab".push('c')                         // => u"abc"
 // u"ab".push("c")                         // Error: invalid_argument_type — a sequence never reads as one element here
 // u"ab".push(98)                          // => u"abb" — an int is a code point on the member side
+// u"ab".push(true) == runes([97, 98, 1])  // => true — a bool is the code point 0 / 1
 // u"ab".push(55296)                       // Error: invalid_value — a surrogate is not a valid code point
 // u"ab".push(b'\xff')                     // => u"ab\udcff" — a high octet is its escape
 // ```
@@ -1599,12 +1600,12 @@ func runesReduce(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 
 // Concatenate the receiver with itself `n` times; `u * n` is the operator form.
 //
-// `repeat(n)` takes a whole-number count (`2.0` converts, `1.5` raises) and has the operator form `u * n` (no
-// reflected `n * u`).
+// `repeat(n)` takes an int count — an `int`, a `byte` or a `bool`; a `float` raises whatever its value (`int(f)`
+// converts) — and has the operator form `u * n` (no reflected `n * u`).
 //
 // ```go
 // u"ab".repeat(2)                 // => u"abab"
-// u"ab".repeat(1.5)               // Error: invalid_value — never silent truncation
+// u"ab".repeat(1.5)               // Error: invalid_argument_type — never silent truncation
 // ```
 //
 //kavun:member repeat pure (n) -> runes
