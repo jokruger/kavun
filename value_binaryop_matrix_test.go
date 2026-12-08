@@ -1104,7 +1104,7 @@ func TestMatrix_Function(t *testing.T) {
 			_, err := f.v.IsTrue()
 			require.Equal(t, errs.KindInvalidValue, kindOfErr(err))
 			require.Equal(t, "a function is neither true nor false in a boolean context", err.(*errs.Error).Message)
-			want := "call it, or test presence with cb != undefined"
+			want := "call it, test presence with cb != undefined, or write cb ?? fallback for a fallback"
 			if f.name == "bound-member" {
 				want = f.hint
 			}

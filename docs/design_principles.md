@@ -580,13 +580,14 @@ parameter (declared); an any-typed parameter converts nothing:
 **Why.** `1 + 1.5` and `(a > 0) * 10` mean the same in every language that allows them; a conversion that works
 for some values (`xs["1"]`, `"2" * "3"`, `1 == "1"`) hides a data error until the value that does not convert
 arrives. Accepted costs, stated: `total + is_valid` answers; a bool from `&&` / `||` meets arithmetic
-(`100 * (x > 0 || 0.2)` → `100`); `f += 1` / `f++` turn a bool variable into an int; `[true].sum()` is a `bool`
-while `[true, true].sum()` is `2`; `t + flag` adds 1 ns; `[1, true].unique()` → `[1]` (a bool equals its number,
-as in Python); equality through a rune or byte is not transitive.
+(`100 * (x > 0 || 0.2)` → `100`, never `20`: `||` answers a bool, the fallback is `??`); `f += 1` / `f++` turn a
+bool variable into an int; `[true].sum()` is a `bool` while `[true, true].sum()` is `2`; `t + flag` adds 1 ns;
+`[1, true].unique()` → `[1]` (a bool equals its number, as in Python); equality through a rune or byte is not
+transitive.
 
-**Exception.** The boolean context: a context expecting only a `bool` (`if`, `? :`, `!`, a test's result) reads
-any value by its truthiness, `x != T()` — the one reading every type has, where a conversion would refuse most
-values.
+**Exception.** The boolean context: a context expecting only a `bool` (`if`, `? :`, `!`, the operands of `&&` /
+`||`, a test's result) reads any value by its truthiness, `x != T()` — the one reading every type has, where a
+conversion would refuse most values.
 
 ```go
 1 + 1.5                           // 2.5 — int → float, the named exception

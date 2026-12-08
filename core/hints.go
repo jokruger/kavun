@@ -438,13 +438,20 @@ func functionEqualityHint(f Value) func() string {
 const FunctionEqualityHint = "a function has no equality: call it, or compare identity with f.is_same(g)"
 
 // functionTruthHint is the hint of a function f in a boolean context: a bound member names the call
-// (functionOperandHint); any other function names the call and the presence test.
+// (functionOperandHint); any other function names the call, the presence test and the absence fallback — the
+// commonest intents of a function tested for truth (`if cb`, `cb && cb(x)`, `cb || default`). The spelling is
+// generic: the name the script reads the function by is not known at run time, and the function's own name (its
+// static path) is not that name where the test fails (a parameter, a field, a call's result), so quoting it would
+// advise a spelling that reads another variable.
 func functionTruthHint(f Value) func() string {
 	if f.Type == value.BoundMember {
 		return functionOperandHint(f)
 	}
-	return func() string { return "call it, or test presence with cb != undefined" }
+	return func() string { return FunctionTruthHint }
 }
+
+// FunctionTruthHint is the hint of a function, not a bound member, in a boolean context.
+const FunctionTruthHint = "call it, test presence with cb != undefined, or write cb ?? fallback for a fallback"
 
 // textNumberHint is the hint of text + a number or a bool (or the other way round): a conversion is explicit.
 // Text on the left keeps its type (`s + string(x)`; a string also takes an f-string); a number on the left may

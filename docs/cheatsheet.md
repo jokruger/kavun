@@ -137,6 +137,8 @@ freeze_shallow(x) // x's header marked immutable (array/dict/record); shares the
 // every error value is TRUTHY; asking NaN for its truth RAISES (an error state has no truth value)
 // a function has no truth value either: if f, !f, f ? a : b RAISE -- presence is f != undefined
 // two spellings: x.is_true() member, is_true(x) free
+// && and || read truthiness and answer a bool, short-circuiting: 1 && "a" is true, true && 0 || 2 is true;
+// the fallback for an absent value is ??, not ||: x ?? "default"
 
 1 == 1.0      // true  -- numbers compare exact values: bool (0/1), byte, int, float, decimal
 true == 1     // true
@@ -164,7 +166,7 @@ xs.keep_if(_.a == 1)    // compile error -- '_' binds to _.a, the lambda would b
 
 ```go
 + - * / % & | ^ << >> &^        // arithmetic & bitwise
-== != < <= > >= && || !          // comparison & logical
+== != < <= > >= && || !          // comparison & logical: && || ! answer a bool (short-circuit)
 in / not in                      // membership: substring / element / key -- y in x is x.contains(y)
 ??                               // absence fallback: a ?? b is a unless it is undefined, then b (evaluated only then)
 ? :                              // ternary, loosest-binding

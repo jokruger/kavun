@@ -96,7 +96,7 @@ func BoolValue(b bool) Value {
 // ### Bitwise — boolean between two bools
 //
 // `&`, `|` and `^` are AND, OR and XOR of two bools; both sides are evaluated (no short-circuit — that is `&&` /
-// `||`, which answer the deciding operand). Next to anything but a bool they raise: `member & x > 0` reads
+// `||`, which read any operand's truthiness). Next to anything but a bool they raise: `member & x > 0` reads
 // `(member & x) > 0`, and raising there is what keeps it from answering silently. `&=`, `|=` and `^=` follow:
 //
 // ```go
@@ -134,17 +134,19 @@ func BoolValue(b bool) Value {
 //
 // ### Logical operators — truthiness, any type, short-circuiting
 //
-// `&&` and `||` evaluate *truthiness* of any operand type, short-circuit, and answer the deciding **operand
-// value** (not a forced `bool`); `!` always answers a `bool`:
+// `&&`, `||` and `!` read the *truthiness* of any operand type and answer a `bool`; `&&` and `||` short-circuit.
+// A fallback for an absent value is `??`, not `||`:
 //
 // ```go
-// 1 && "a"        // => "a" — left is truthy, right decides
-// 0 && "a"        // => 0 — left decides, right never evaluated
-// "" || "x"       // => "x"
-// "y" || "x"      // => "y"
-// !5              // => false
-// !""             // => true
-// !!"x"           // => true — the idiomatic "as bool" spelling
+// 1 && "a"         // => true — left is truthy, right decides
+// 0 && "a"         // => false — left decides, right never evaluated
+// "" || "x"        // => true
+// "y" || "x"       // => true
+// true && 0 || 2   // => true
+// undefined ?? "x" // => "x"
+// !5               // => false
+// !""              // => true
+// !!"x"            // => true — the idiomatic "as bool" spelling
 // ```
 //
 // A value whose truthiness is an error state raises rather than answering:

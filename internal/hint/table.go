@@ -366,7 +366,7 @@ var (
 		{ID: "C1", Where: []string{Anywhere}, Written: []string{"while", "loop", "until"}, Hint: "write for cond { … } (for { … } loops forever)", Position: WordAtStatement},
 		{ID: "C2", Where: []string{Anywhere}, Written: []string{"function", "def", "fn", "fun", "lambda", "sub"}, Hint: "write func(x) { … } or x => …", Position: WordAtFunction},
 		{ID: "C3", Where: []string{Anywhere}, Written: []string{"let", "const", "val", "local", "my"}, Hint: "write x := …", Position: WordAtStatement},
-		{ID: "C4", Where: []string{Anywhere}, Written: []string{"and", "or"}, Hint: "write && / ||", Position: WordAtError},
+		{ID: "C4", Where: []string{Anywhere}, Written: []string{"and", "or"}, Hint: "write && / || (a fallback for an absent value is ??)", Position: WordAtError},
 		{ID: "C5", Where: []string{Anywhere}, Written: []string{"elif", "elsif", "elseif"}, Hint: "write else if", Position: WordAtError},
 		{ID: "C6", Where: []string{Anywhere}, Written: []string{"try", "catch", "except", "finally", "rescue"}, Hint: "a failure raises: handle it with defer and recover()", Position: WordAtStatement},
 		{ID: "C7", Where: []string{Anywhere}, Written: []string{"throw"}, Hint: "write raise(x)", Position: WordAtStatement},

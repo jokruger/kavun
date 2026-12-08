@@ -67,8 +67,9 @@ undefined in [1, undefined] // => true — undefined is the element looked for
 undefined in "abc"         // Error: invalid_argument_type
 undefined in dict({a: 1})  // Error: invalid_argument_type
 undefined in (1..3)        // Error: invalid_argument_type
-undefined && true          // => undefined — && and || answer one of their operands, as always
-undefined || 5             // => 5
+undefined && true          // => false — && and || read undefined as falsy
+undefined || 5             // => true
+undefined ?? 5             // => 5
 undefined + 1              // Error: invalid_binary_operator: undefined + int — hint: undefined has no value: test for it with == / !=, or supply a fallback with ??
 "a" + undefined            // Error: invalid_binary_operator: string + undefined
 undefined < 1              // Error: invalid_binary_operator: undefined < int

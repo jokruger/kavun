@@ -1,9 +1,12 @@
 package compiler
 
 import (
+	"strconv"
+
 	"github.com/jokruger/kavun/ast"
 	"github.com/jokruger/kavun/ast/expression"
 	"github.com/jokruger/kavun/ast/expression/composite"
+	"github.com/jokruger/kavun/ast/expression/scalar"
 	"github.com/jokruger/kavun/ast/statement"
 	"github.com/jokruger/kavun/core/token/tokens"
 	"github.com/jokruger/kavun/core/value"
@@ -343,11 +346,15 @@ func (c *Compiler) foldWithEligibility(node ast.Node, eligible func(ast.Expressi
 }
 
 // foldLogicalShortCircuit simplifies `&&` and `||` when the LHS is a compile-time constant, using Kavun's truthiness
-// table (see docs/language.md):
-//   - true  && x → x         (LHS truthy: result is RHS)
+// table (see docs/language.md). Both operators answer a bool, so:
+//   - true  && x → x         (LHS truthy: result is the truth of RHS — only when x answers a bool, below)
 //   - false && x → false     (LHS falsy: RHS is NOT evaluated)
 //   - true  || x → true      (LHS truthy: RHS is NOT evaluated)
-//   - false || x → x         (LHS falsy: result is RHS)
+//   - false || x → x         (LHS falsy: result is the truth of RHS — only when x answers a bool, below)
+//
+// x answers a bool when it is a bool literal, a comparison, `in` or a `!`: its truth is itself, and its truth test
+// can never raise, so dropping the operator changes neither the value nor where an error is reported. Any other x
+// keeps the operator: its truth test raises (a function, NaN) at the position the operator gives it.
 //
 // Correctness notes:
 //   - Runs BEFORE foldConstantSubexpressions so short-circuit can prune an expensive/impure RHS before the folder
@@ -356,8 +363,8 @@ func (c *Compiler) foldWithEligibility(node ast.Node, eligible func(ast.Expressi
 //     the language's short-circuit semantics, so no compensating statement.Expression is required.
 //   - LHS truthiness follows Kavun's rules: undefined, false, 0 (int), decimal(0), "", [], {}, empty dict are falsy;
 //     everything else (including 0.0 float, non-empty containers, non-zero numerics) is truthy.
-//   - Do NOT rewrite `x && y` or `x || y` when neither side is a constant — Kavun returns one of the operand values
-//     (not a normalized bool), and consumers may depend on that identity.
+//   - Do NOT rewrite `x && y` or `x || y` when the LHS is not a constant: the RHS must stay unevaluated whenever
+//     the LHS decides.
 //
 // The absence fallback `??` folds the same way when its LHS is a scalar literal: `undefined ?? x` → x, any other
 // literal `v ?? x` → v (x is NOT evaluated).
@@ -385,20 +392,12 @@ func (c *Compiler) foldLogicalShortCircuit(node ast.Node) (ast.Node, bool, error
 		if !isConst {
 			return e, false
 		}
-		switch be.Token {
-		case tokens.LAnd:
-			if truthy {
-				// true && x → x
-				return be.RHS, true
-			}
-			// false && x → LHS (short-circuits, discards x)
-			return be.LHS, true
-		case tokens.LOr:
-			if truthy {
-				// true || x → LHS
-				return be.LHS, true
-			}
-			// false || x → x
+		if (be.Token == tokens.LAnd) != truthy {
+			// false && x → false, true || x → true (short-circuits, discards x)
+			return &scalar.Bool{Value: truthy, ValuePos: be.LHS.Pos(), Literal: strconv.FormatBool(truthy)}, true
+		}
+		// true && x, false || x → x, when x answers a bool
+		if answersBool(be.RHS) {
 			return be.RHS, true
 		}
 		return e, false
@@ -406,6 +405,31 @@ func (c *Compiler) foldLogicalShortCircuit(node ast.Node) (ast.Node, bool, error
 
 	n, changed := walkFile(node, nil, rewriteExpr)
 	return n, changed, nil
+}
+
+// answersBool reports whether e (through parentheses) always answers a bool: a bool literal, a comparison, `in`, or a
+// `!` (`not in` is a `!` of an `in`).
+func answersBool(e ast.Expression) bool {
+	for {
+		p, ok := e.(*expression.Parenthesis)
+		if !ok {
+			break
+		}
+		e = p.Expr
+	}
+	if v, ok := e.LiteralToValue(); ok {
+		return v.Type == value.Bool
+	}
+	switch n := e.(type) {
+	case *expression.Unary:
+		return n.Token == tokens.Not
+	case *expression.Binary:
+		switch n.Token {
+		case tokens.Equal, tokens.NotEqual, tokens.Less, tokens.LessEq, tokens.Greater, tokens.GreaterEq, tokens.In:
+			return true
+		}
+	}
+	return false
 }
 
 // copyPropagation replaces uses of a variable `y` that is initialized as a bare copy of another variable `x`,

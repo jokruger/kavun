@@ -4080,7 +4080,7 @@
         },
         {
           "kind": "text",
-          "markdown": "\n### Bitwise — boolean between two bools\n\n`&`, `|` and `^` are AND, OR and XOR of two bools; both sides are evaluated (no short-circuit — that is `&&` /\n`||`, which answer the deciding operand). Next to anything but a bool they raise: `member & x > 0` reads\n`(member & x) > 0`, and raising there is what keeps it from answering silently. `&=`, `|=` and `^=` follow:\n"
+          "markdown": "\n### Bitwise — boolean between two bools\n\n`&`, `|` and `^` are AND, OR and XOR of two bools; both sides are evaluated (no short-circuit — that is `&&` /\n`||`, which read any operand's truthiness). Next to anything but a bool they raise: `member & x > 0` reads\n`(member & x) > 0`, and raising there is what keeps it from answering silently. `&=`, `|=` and `^=` follow:\n"
         },
         {
           "kind": "example",
@@ -4107,11 +4107,11 @@
         },
         {
           "kind": "text",
-          "markdown": "\n### Logical operators — truthiness, any type, short-circuiting\n\n`&&` and `||` evaluate *truthiness* of any operand type, short-circuit, and answer the deciding **operand\nvalue** (not a forced `bool`); `!` always answers a `bool`:\n"
+          "markdown": "\n### Logical operators — truthiness, any type, short-circuiting\n\n`&&`, `||` and `!` read the *truthiness* of any operand type and answer a `bool`; `&&` and `||` short-circuit.\nA fallback for an absent value is `??`, not `||`:\n"
         },
         {
           "kind": "example",
-          "code": "1 && \"a\"        // => \"a\" — left is truthy, right decides\n0 && \"a\"        // => 0 — left decides, right never evaluated\n\"\" || \"x\"       // => \"x\"\n\"y\" || \"x\"      // => \"y\"\n!5              // => false\n!\"\"             // => true\n!!\"x\"           // => true — the idiomatic \"as bool\" spelling",
+          "code": "1 && \"a\"         // => true — left is truthy, right decides\n0 && \"a\"         // => false — left decides, right never evaluated\n\"\" || \"x\"        // => true\n\"y\" || \"x\"       // => true\ntrue && 0 || 2   // => true\nundefined ?? \"x\" // => \"x\"\n!5               // => false\n!\"\"              // => true\n!!\"x\"            // => true — the idiomatic \"as bool\" spelling",
           "line": 141
         },
         {
@@ -4121,7 +4121,7 @@
         {
           "kind": "example",
           "code": "float(\"nan\") && true   // Error: invalid_value: float NaN is neither true nor false in a boolean context",
-          "line": 153
+          "line": 155
         },
         {
           "kind": "text",
@@ -4130,7 +4130,7 @@
         {
           "kind": "example",
           "code": "\"\".is_empty && true     // Error: invalid_value: a function is neither true nor false in a boolean context",
-          "line": 159
+          "line": 161
         },
         {
           "kind": "text",
@@ -4139,7 +4139,7 @@
         {
           "kind": "example",
           "code": "bool(0)               // => false\nbool(2)               // => true\nbool(-1)              // => true\nbool(0.0)             // => false\nbool(0.5)             // => true\nbool(decimal(\"0\"))    // => false",
-          "line": 177
+          "line": 179
         },
         {
           "kind": "text",
@@ -4148,7 +4148,7 @@
         {
           "kind": "example",
           "code": "bool(\"false\")         // => false\nbool(\"FALSE\")         // => false\nbool(\"Yes\")           // => true\nbool(\"t\")             // => true\nbool(\"0\")             // => false\nbool(\"abc\")           // Error: conversion: cannot convert string to bool\nbool(\"\")              // Error: conversion — empty is not a boolean word\n\"abc\".bool(false)     // => false — the member's default rescues bad data\n\"false\".bool()        // => false — same operation, member spelling",
-          "line": 189
+          "line": 191
         },
         {
           "kind": "text",
@@ -4157,7 +4157,7 @@
       ],
       "pos": {
         "file": "core/bool.go",
-        "line": 203
+        "line": 205
       },
       "members": [
         {
@@ -17833,7 +17833,7 @@
         },
         {
           "kind": "text",
-          "markdown": "\nA function is immutable and has no content: it is not indexable, not sliceable, not iterable and has no\nlength, and there is no conversion to text (`string(f)` raises `conversion`; `format(f)` renders). A member\nread as a value is described in [types.md § Member functions are\nvalues](kavun:doc/types#member-functions-are-values); how a member calls a callback, in [types.md § Lambda\ncallbacks](kavun:doc/types#lambda-callbacks).\n\n## Equality and truth\n\nA function is not data: `==` asks whether two values hold the same data, so a function has no equality and no\ntruth value. A misspelled or unfinished call (`s.is_empty == true`, `s.is_empty ? 1 : 2`) would otherwise compare\nor test silently; instead it raises, and the hint names the call.\n\n- As an operand of `==` / `!=` a function raises `invalid_binary_operator`, whatever the other side — except\n`undefined`: `f == undefined` is `false` and `f != undefined` is `true`, the presence test. A function literal\nwritten as an operand of `==` / `!=` is a compile error. Identity is [`is_same`](kavun:type/function/is_same).\n- Inside a container's equality (array, record, dict, and an error's payload) a function is a slot: a function\nmatches any function, uncompared, and no other value — two records with the same data fields and function fields\nare equal, and so are `error(f)` and `error(g)`. A search (`contains`, `in`, `index`, `count`, …) never matches a\nfunction element against a value; `unique` and `dedup` raise on any function element.\n- In a boolean context (`if f`, `f ? a : b`, `!f`, the left operand of `&&` / `||`, `is_true(f)`, a test callback\nanswering a function) a function raises `invalid_value`. Presence is `cb != undefined` or `is_function(cb)`; a\ndefault is `cb ?= default_fn`.\n"
+          "markdown": "\nA function is immutable and has no content: it is not indexable, not sliceable, not iterable and has no\nlength, and there is no conversion to text (`string(f)` raises `conversion`; `format(f)` renders). A member\nread as a value is described in [types.md § Member functions are\nvalues](kavun:doc/types#member-functions-are-values); how a member calls a callback, in [types.md § Lambda\ncallbacks](kavun:doc/types#lambda-callbacks).\n\n## Equality and truth\n\nA function is not data: `==` asks whether two values hold the same data, so a function has no equality and no\ntruth value. A misspelled or unfinished call (`s.is_empty == true`, `s.is_empty ? 1 : 2`) would otherwise compare\nor test silently; instead it raises, and the hint names the call.\n\n- As an operand of `==` / `!=` a function raises `invalid_binary_operator`, whatever the other side — except\n`undefined`: `f == undefined` is `false` and `f != undefined` is `true`, the presence test. A function literal\nwritten as an operand of `==` / `!=` is a compile error. Identity is [`is_same`](kavun:type/function/is_same).\n- Inside a container's equality (array, record, dict, and an error's payload) a function is a slot: a function\nmatches any function, uncompared, and no other value — two records with the same data fields and function fields\nare equal, and so are `error(f)` and `error(g)`. A search (`contains`, `in`, `index`, `count`, …) never matches a\nfunction element against a value; `unique` and `dedup` raise on any function element.\n- In a boolean context (`if f`, `f ? a : b`, `!f`, an operand of `&&` / `||` that is read, `is_true(f)`, a test\ncallback answering a function) a function raises `invalid_value`. Presence is `cb != undefined` or\n`is_function(cb)`; a default is `cb ?= default_fn`.\n"
         },
         {
           "kind": "example",
@@ -17842,7 +17842,7 @@
         },
         {
           "kind": "text",
-          "markdown": "\n## Operators\n\n| operator | reading | example |\n| --- | --- | --- |\n| `==` / `!=` | raises `invalid_binary_operator` — a function has no equality — except beside `undefined`, the presence test | `f == g` raises; `f == undefined` → `false`; `f != undefined` → `true` |\n| `!` (and the left operand of `&&` / `\\|\\|`) | raises `invalid_value` — a function has no truth value | `!f` raises |\n| everything else | raises `invalid_binary_operator` / `invalid_unary_operator` | `f + 1`, `f < f`, `-f` |\n"
+          "markdown": "\n## Operators\n\n| operator | reading | example |\n| --- | --- | --- |\n| `==` / `!=` | raises `invalid_binary_operator` — a function has no equality — except beside `undefined`, the presence test | `f == g` raises; `f == undefined` → `false`; `f != undefined` → `true` |\n| `!` (and an operand of `&&` / `\\|\\|` that is read) | raises `invalid_value` — a function has no truth value | `!f` raises |\n| everything else | raises `invalid_binary_operator` / `invalid_unary_operator` | `f + 1`, `f < f`, `-f` |\n"
         },
         {
           "kind": "example",
@@ -18032,7 +18032,7 @@
           "doc": [
             {
               "kind": "text",
-              "markdown": "A function is neither true nor false, so every boolean context refuses it — `if f`, `f ? a : b`, `!f`, the left\noperand of `&&` / `||`, `is_true(f)`, a test callback that answers a function — with `invalid_value`, as float\nNaN is refused. Most often the function is a member not called (`s.is_empty` for `s.is_empty()`); presence is\ntested with `cb != undefined` or `is_function(cb)`, and a default is supplied with `cb ?= default_fn`.\n"
+              "markdown": "A function is neither true nor false, so every boolean context refuses it — `if f`, `f ? a : b`, `!f`, an operand\nof `&&` / `||` that is read, `is_true(f)`, a test callback that answers a function — with `invalid_value`, as float\nNaN is refused. Most often the function is a member not called (`s.is_empty` for `s.is_empty()`); presence is\ntested with `cb != undefined` or `is_function(cb)`, and a default is supplied with `cb ?= default_fn`.\n"
             },
             {
               "kind": "example",
@@ -30904,7 +30904,7 @@
         },
         {
           "kind": "example",
-          "code": "undefined == undefined     // => true\nundefined != undefined     // => false\nundefined == 0             // => false — absence equals nothing but itself\nundefined in [1, undefined] // => true — undefined is the element looked for\nundefined in \"abc\"         // Error: invalid_argument_type\nundefined in dict({a: 1})  // Error: invalid_argument_type\nundefined in (1..3)        // Error: invalid_argument_type\nundefined && true          // => undefined — && and || answer one of their operands, as always\nundefined || 5             // => 5\nundefined + 1              // Error: invalid_binary_operator: undefined + int — hint: undefined has no value: test for it with == / !=, or supply a fallback with ??\n\"a\" + undefined            // Error: invalid_binary_operator: string + undefined\nundefined < 1              // Error: invalid_binary_operator: undefined < int\n-undefined                 // Error: invalid_unary_operator: - undefined\n+undefined                 // Error: invalid_unary_operator: + undefined",
+          "code": "undefined == undefined     // => true\nundefined != undefined     // => false\nundefined == 0             // => false — absence equals nothing but itself\nundefined in [1, undefined] // => true — undefined is the element looked for\nundefined in \"abc\"         // Error: invalid_argument_type\nundefined in dict({a: 1})  // Error: invalid_argument_type\nundefined in (1..3)        // Error: invalid_argument_type\nundefined && true          // => false — && and || read undefined as falsy\nundefined || 5             // => true\nundefined ?? 5             // => 5\nundefined + 1              // Error: invalid_binary_operator: undefined + int — hint: undefined has no value: test for it with == / !=, or supply a fallback with ??\n\"a\" + undefined            // Error: invalid_binary_operator: string + undefined\nundefined < 1              // Error: invalid_binary_operator: undefined < int\n-undefined                 // Error: invalid_unary_operator: - undefined\n+undefined                 // Error: invalid_unary_operator: + undefined",
           "line": 71
         },
         {
@@ -30914,7 +30914,7 @@
         {
           "kind": "example",
           "code": "[undefined].sum()          // => undefined\n[undefined].min()          // => undefined\n[undefined, 1].min()       // Error: invalid_binary_operator\n[undefined].avg()          // Error: invalid_binary_operator",
-          "line": 94
+          "line": 95
         },
         {
           "kind": "text",
@@ -30923,7 +30923,7 @@
         {
           "kind": "example",
           "code": "r := {name: \"Ann\"}\nr.?age != undefined && r.?age >= 18   // => false — && stops before the comparison\ndict({name: \"Ann\"}).get(\"age\", 0) + 1   // => 1 — the member's trailing default\nage := r.?age\nage ?= 0\nage + 1                               // => 1\nr.?age ?? 0                           // => 0 — the absence fallback\nr.?age.int(0) + 1                     // => 1 — the conversion member's default\n[3, undefined, 4].remove(undefined).sum()   // => 7",
-          "line": 103
+          "line": 104
         },
         {
           "kind": "text",
@@ -30932,7 +30932,7 @@
         {
           "kind": "example",
           "code": "1 in undefined          // Error: invalid_binary_operator — membership in an\n                        // absent container is a program error, not an absent answer\nu := undefined\nu()                     // Error: not_callable\nfor x in undefined { }  // Error: not_iterable — absence has no elements,\n                        // not zero of them; is_iterable(undefined) is false",
-          "line": 118
+          "line": 119
         },
         {
           "kind": "text",
@@ -30941,7 +30941,7 @@
         {
           "kind": "example",
           "code": "undefined[0]               // Error: key_not_found\nundefined[\"a\"]             // Error: key_not_found\nundefined.a                // Error: invalid_selector\nundefined[?0]              // => undefined — a soft read answers the miss\nundefined.?a               // => undefined\nundefined[0:1]             // Error: key_not_found\nundefined[0:?1]            // => undefined\nundefined@(0)              // Error: key_not_found — the subset access reads its keys the same way\nundefined@(?0, ?1)         // => undefined — every key soft: nothing to narrow",
-          "line": 132
+          "line": 133
         },
         {
           "kind": "text",
@@ -30950,7 +30950,7 @@
         {
           "kind": "example",
           "code": "{a: 1}.?b.int(-1)           // => -1 — instead of: x := {a: 1}.?b; if x == undefined { ... }\n{a: 1}.?b.string(\"-\")       // => \"-\"\n{a: 1}.?a.int(-1)           // => 1 — on a present value the member is the ordinary conversion",
-          "line": 154
+          "line": 155
         },
         {
           "kind": "text",
@@ -30959,7 +30959,7 @@
         {
           "kind": "example",
           "code": "def := [1, 2]\ngot := undefined.array(def)     // got IS def — the rescue answers your value\ngot[0] = 9                      // def is [9, 2]\narray(def)                      // ... whereas the CONVERSION always builds a new array\nundefined.array(def.copy())     // say so explicitly when the default must be private",
-          "line": 166
+          "line": 167
         },
         {
           "kind": "text",
@@ -30968,7 +30968,7 @@
         {
           "kind": "example",
           "code": "undefined.int()             // Error: conversion: cannot convert undefined to int: value is missing",
-          "line": 177
+          "line": 178
         },
         {
           "kind": "text",
@@ -30977,7 +30977,7 @@
       ],
       "pos": {
         "file": "core/undefined.go",
-        "line": 183
+        "line": 184
       },
       "members": [
         {

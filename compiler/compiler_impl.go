@@ -353,7 +353,12 @@ func (c *Compiler) compileStatement(node ast.Statement) (err error) {
 }
 
 func (c *Compiler) compileUnaryExpr(node *expression.Unary) (err error) {
-	if err = c.CompileNode(node.Expr); err != nil {
+	if node.Token == tokens.Not {
+		err = c.compileCondition(node.Expr) // ! reads its operand's truth value only
+	} else {
+		err = c.CompileNode(node.Expr)
+	}
+	if err != nil {
 		return err
 	}
 
@@ -375,7 +380,7 @@ func (c *Compiler) compileUnaryExpr(node *expression.Unary) (err error) {
 
 func (c *Compiler) compileBinaryExpr(node *expression.Binary) (err error) {
 	if node.Token == tokens.LAnd || node.Token == tokens.LOr {
-		return c.compileLogical(node)
+		return c.compileLogicalValue(node)
 	}
 	if node.Token == tokens.Fallback {
 		return c.compileFallback(node)
@@ -437,9 +442,44 @@ func (c *Compiler) compileBinaryExpr(node *expression.Binary) (err error) {
 	return err
 }
 
+// compileCondition compiles an expression whose value only feeds a truth test (a conditional jump or `!`), so it
+// may leave any value of the same truth: a `&&` / `||` (through parentheses, nested ones included) leaves its
+// deciding operand without the conversion to bool. The truth test that consumes the value reads it exactly as the
+// conversion would, so what a script observes — the jump taken, the error raised — is the same.
+func (c *Compiler) compileCondition(expr ast.Expression) error {
+	for {
+		switch e := expr.(type) {
+		case *expression.Parenthesis:
+			expr = e.Expr
+			continue
+		case *expression.Binary:
+			if e.Token == tokens.LAnd || e.Token == tokens.LOr {
+				return c.compileLogical(e)
+			}
+		}
+		return c.CompileNode(expr)
+	}
+}
+
+// compileLogicalValue compiles `a && b` / `a || b` where its value is used: the pair leaves the deciding operand
+// and a double UnaryNot converts it to its truth value, so the expression answers a bool.
+func (c *Compiler) compileLogicalValue(node *expression.Binary) error {
+	if err := c.compileLogical(node); err != nil {
+		return err
+	}
+	if _, err := c.emitAt(node, node.TokenPos, NewUnaryNot()); err != nil {
+		return err
+	}
+	_, err := c.emitAt(node, node.TokenPos, NewUnaryNot())
+	return err
+}
+
+// compileLogical compiles `a && b` / `a || b` leaving the deciding operand (AndJump / OrJump); its caller either
+// converts it to a bool (compileLogicalValue) or feeds it to a truth test (compileCondition). Its operands are
+// themselves read only for their truth, so they compile as conditions.
 func (c *Compiler) compileLogical(node *expression.Binary) (err error) {
 	// left side term
-	if err = c.CompileNode(node.LHS); err != nil {
+	if err = c.compileCondition(node.LHS); err != nil {
 		return err
 	}
 
@@ -447,26 +487,19 @@ func (c *Compiler) compileLogical(node *expression.Binary) (err error) {
 	var jumpPos int
 	if node.Token == tokens.LAnd {
 		jumpPos, err = c.emit(node, NewAndJump(0))
-		if err != nil {
-			return err
-		}
 	} else {
 		jumpPos, err = c.emit(node, NewOrJump(0))
-		if err != nil {
-			return err
-		}
+	}
+	if err != nil {
+		return err
 	}
 
 	// right side term
-	if err = c.CompileNode(node.RHS); err != nil {
+	if err = c.compileCondition(node.RHS); err != nil {
 		return err
 	}
 
-	if err = c.changeJumpAddr(jumpPos, len(c.currentInstructions())); err != nil {
-		return err
-	}
-
-	return nil
+	return c.changeJumpAddr(jumpPos, len(c.currentInstructions()))
 }
 
 // compileFallback compiles the absence fallback a ?? b: a, kept when it is not undefined (JumpDefined with JumpKeep),
@@ -486,7 +519,7 @@ func (c *Compiler) compileFallback(node *expression.Binary) error {
 }
 
 func (c *Compiler) compileTernaryExpr(node *expression.Ternary) (err error) {
-	if err = c.CompileNode(node.Cond); err != nil {
+	if err = c.compileCondition(node.Cond); err != nil {
 		return err
 	}
 
@@ -933,7 +966,7 @@ func (c *Compiler) compileForStmt(stmt *statement.For) (err error) {
 	// condition expression
 	postCondPos := -1
 	if stmt.Cond != nil {
-		if err := c.CompileNode(stmt.Cond); err != nil {
+		if err := c.compileCondition(stmt.Cond); err != nil {
 			return err
 		}
 		// condition jump position
@@ -1177,7 +1210,7 @@ func (c *Compiler) compileIfStmt(node *statement.If) (err error) {
 			return err
 		}
 	}
-	if err = c.CompileNode(node.Cond); err != nil {
+	if err = c.compileCondition(node.Cond); err != nil {
 		return err
 	}
 

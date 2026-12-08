@@ -1617,6 +1617,8 @@ func() {
 				compiler.NewLoadGlobal(0),
 				compiler.NewLoadStaticPrimitive(1),
 				compiler.NewBinaryOp(38),
+				compiler.NewUnaryNot(),
+				compiler.NewUnaryNot(),
 				compiler.NewPop(),
 				compiler.NewSuspend(),
 			},
@@ -1667,6 +1669,39 @@ func TestCompiler_AbortCheckEmission(t *testing.T) {
 	linearRes, _, err := traceCompile(`a := 1; b := 2; a + b`, nil)
 	require.NoError(t, err)
 	require.Equal(t, 0, countOpcode(linearRes.MainFunction.Instructions, opcodes.AbortCheck))
+}
+
+// TestCompiler_LogicalToBool pins where `&&` / `||` pay for the conversion to bool (a double UNARY_NOT after the
+// AND_JUMP / OR_JUMP pair): once at the root of a logical expression whose value is used, never where the value only
+// feeds a truth test — an if / for / ternary condition, the operand of !, an operand of another && / ||. A used
+// `a || b` whose left side may be absent carries the advice `a ?? b` (static string index + 1) on its OR_JUMP's Op2
+// and its first UNARY_NOT's Op3.
+func TestCompiler_LogicalToBool(t *testing.T) {
+	for _, c := range []struct {
+		src  string
+		nots int
+	}{
+		// the value is used: one conversion at the root, nested pairs included
+		{`a := 1; b := a && a`, 2},
+		{`a := 1; b := a || a`, 2},
+		{`a := 1; b := a && a || a`, 2},
+		{`a := 1; b := (a || a) && (a || a)`, 2},
+		{`a := 1; b := [a && a, a || a]`, 4},
+		{`a := 1; a && a`, 2},                                     // an expression statement computes the value
+		{`a := 1; b := (a && a) ? 1 : 2; c := a ? a && a : 2`, 2}, // a branch is a value
+		// a truth test only: no conversion
+		{`a := 1; if a && a || a { a = 2 }`, 0},
+		{`a := 1; if (a || a) && !(a && a) { a = 2 }`, 1}, // the ! itself
+		{`a := 1; for a && a { break }`, 0},
+		{`a := 1; for i := 0; i < 3 && a; i++ { a = 2 }`, 0},
+		{`a := 1; b := (a && a || a) ? 1 : 2`, 0},
+		{`a := 1; b := !(a || a)`, 1},
+		{`a := 1; if !!a { a = 2 }`, 2}, // a written ! is compiled as written
+	} {
+		res, trace, err := traceCompile(c.src, nil)
+		require.NoError(t, err)
+		require.Equal(t, c.nots, countOpcode(res.MainFunction.Instructions, opcodes.UnaryNot), c.src+"\n"+strings.Join(trace, "\n"))
+	}
 }
 
 func TestCompilerErrorReport(t *testing.T) {

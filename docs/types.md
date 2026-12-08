@@ -174,9 +174,9 @@ parameter list (`(join) expected ([sep]), got 2 arguments`), and so does a scrip
 A function is not data, so it has **no equality and no truth value**. As an operand of `==` / `!=` it raises
 `invalid_binary_operator` — except beside `undefined`, the presence test — and a function literal written as such
 an operand is a compile error, as is a placeholder expression (`_.phase == "Running"`: the placeholder wraps only
-`_.phase`; write `x => x.phase == "Running"`). In a boolean context (`if`, `?:`, `!`, the left operand of `&&` /
-`||`, `is_true`, a test callback's result) it raises `invalid_value`. Inside a container's equality a function slot
-matches a function slot, uncompared, and nothing else; `unique` and `dedup` raise on any function element (and
+`_.phase`; write `x => x.phase == "Running"`). In a boolean context (`if`, `?:`, `!`, an operand of `&&` / `||`
+that is read, `is_true`, a test callback's result) it raises `invalid_value`. Inside a container's equality a
+function slot matches a function slot, uncompared, and nothing else; `unique` and `dedup` raise on any function element (and
 `unique_by` / `dedup_by` on any function key). Identity is `f.is_same(g)`; presence is `cb != undefined`; a default
 is `cb ?= default_fn`. A forgotten call is what this catches: the hint names the call. The rule is the type
 `function`'s: a host type whose values are callable keeps its own equality and truth

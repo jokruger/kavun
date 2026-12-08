@@ -464,7 +464,7 @@ Proposed while reorganising, where an existing group has an evident gap. None di
 - **T154** · *(derived, check warnings T018)* the usual lint set — unused import, unused variable / parameter,
   unreachable code, shadowed name, constant condition, a bound member in condition position (the forgotten
   call, provable statically), `&&` / `||` mixing a comparison with a non-bool operand (`100 * (x > 0 || 0.2)`
-  answers `100`: the deciding operand is a bool, and it meets arithmetic).
+  answers `100`: `||` answers a bool, and it meets arithmetic).
 - **T155** · *(derived, T019)* compile-time argument-count check for calls whose callee is certain (a builtin,
   a module function through a provenance-known import, a never-reassigned script function).
 - **T156** · *(derived, budgets T037)* limits the list does not name — output size (bytes written through

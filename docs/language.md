@@ -99,6 +99,20 @@ Truthiness:
 Truthiness has two spellings — the member `x.is_true()` and the free `is_true(x)` (which also serves `record`,
 the one type with no member surface — `r.is_true()` calls a field named `is_true`) — plus the implicit contexts (`if`, `!`, `&&`/`||`).
 
+`&&` and `||` answer a `bool`. Each reads its operands by their truthiness, as `!` does, and short-circuits: `a && b`
+evaluates `b` only when `a` is truthy, `a || b` only when `a` is falsy. An operand that is read and has no truth value
+(a function, NaN) raises; one that the short circuit skips is never read. A fallback for a value that may be absent
+is `a ?? b` ([Absence fallback](#absence-fallback-)), not `||`:
+
+```go
+1 && "a"            // true
+"" || 0             // false
+true && 0 || 2      // true
+0 && len            // false -- len is never read
+1 && len            // runtime error: invalid_value -- a function has no truth value
+undefined ?? "x"    // "x"
+```
+
 Equality compares exact values, commutatively — never approximately, and never with an error for unrelated types
 (the one operand it refuses is a function, below). Across the numbers — `bool` (as 0 / 1), `byte`, `int`, `float`,
 `decimal` — it compares the values themselves, with no conversion. Text (`string`, `runes`, `bytes`) equals text by
@@ -700,8 +714,8 @@ on either side of arithmetic and ordering, in an index, a slice bound, the `*` c
 `bool` is a rune offset too) — and the result takes the other side's type; two bools add as ints. A byte with a byte
 stays modular for `+`, `-`, the bitwise operators and the shifts; `*`, `/` and `%` between two bytes raise
 ([byte](reference/types/byte.md#operators)). `&`, `|` and
-`^` between two bools are AND, OR and XOR (both sides evaluated; `&&` / `||` short-circuit and answer the deciding
-operand); a bool next to an int there raises, so `member & x > 0` — which reads `(member & x) > 0` — is refused:
+`^` between two bools are AND, OR and XOR (both sides evaluated; `&&` / `||` short-circuit and read any operand by
+its truthiness); a bool next to an int there raises, so `member & x > 0` — which reads `(member & x) > 0` — is refused:
 
 ```go
 true + 1                 // 2

@@ -597,8 +597,8 @@ func TestUndefinedOperand(t *testing.T) {
 		}{
 			{`undefined == undefined`, true}, {`undefined != undefined`, false}, {`undefined == 0`, false}, {`0 != undefined`, true},
 			{`undefined in [1, undefined]`, true}, {`undefined in [1, 2]`, false}, {`undefined in dict({a: undefined}).values()`, true},
-			{`!undefined`, true}, {`!!undefined`, false}, {`undefined ? 1 : 2`, 2}, {`undefined && 1`, core.Undefined},
-			{`1 && undefined`, core.Undefined}, {`undefined || 5`, 5}, {`0 || undefined`, core.Undefined}, {`is_true(undefined)`, false},
+			{`!undefined`, true}, {`!!undefined`, false}, {`undefined ? 1 : 2`, 2}, {`undefined && 1`, false},
+			{`1 && undefined`, false}, {`undefined || 5`, true}, {`0 || undefined`, false}, {`is_true(undefined)`, false},
 			{`undefined.is_true()`, false}, {`undefined.format()`, "undefined"},
 		} {
 			expectRun(t, `out = `+c.src, opts, c.want)
@@ -1745,7 +1745,8 @@ func TestBoolean(t *testing.T) {
 	expectRun(t, `out = [true + 'a', 'a' + true, 'b' - true, 'a' == true]`, nil, ARR{'b', 'b', 'a', false})
 	expectRun(t, `f := true; f += 1; out = f`, nil, 2) // a bool variable meeting arithmetic becomes an int
 	expectRun(t, `f := true; f++; out = f`, nil, 2)
-	expectRun(t, `x := 1; out = 100 * (x > 0 || 0.2)`, nil, 100) // the deciding operand, a bool, widens
+	expectRun(t, `x := 1; out = 100 * (x > 0 || 0.2)`, nil, 100) // || answers a bool, which widens
+	expectRun(t, `x := 0; out = 100 * (x > 0 || 0.2)`, nil, 100) // never the operand 0.2
 	// the refusals name the operand as written
 	expectError(t, `out = true * 'a'`, nil, "invalid_binary_operator: bool * rune")
 	expectError(t, `out = true - 'a'`, nil, "invalid_binary_operator: bool - rune")
@@ -9817,14 +9818,14 @@ func TestLogical(t *testing.T) {
 	expectRun(t, `out = !false || true`, nil, true)
 	expectRun(t, `out = !false || false`, nil, true)
 
-	expectRun(t, `out = 1 && 2`, nil, 2)
-	expectRun(t, `out = 1 || 2`, nil, 1)
-	expectRun(t, `out = 1 && 0`, nil, 0)
-	expectRun(t, `out = 1 || 0`, nil, 1)
-	expectRun(t, `out = 1 && (0 || 2)`, nil, 2)
-	expectRun(t, `out = 0 || (0 || 2)`, nil, 2)
-	expectRun(t, `out = 0 || (0 && 2)`, nil, 0)
-	expectRun(t, `out = 0 || (2 && 0)`, nil, 0)
+	expectRun(t, `out = 1 && 2`, nil, true)
+	expectRun(t, `out = 1 || 2`, nil, true)
+	expectRun(t, `out = 1 && 0`, nil, false)
+	expectRun(t, `out = 1 || 0`, nil, true)
+	expectRun(t, `out = 1 && (0 || 2)`, nil, true)
+	expectRun(t, `out = 0 || (0 || 2)`, nil, true)
+	expectRun(t, `out = 0 || (0 && 2)`, nil, false)
+	expectRun(t, `out = 0 || (2 && 0)`, nil, false)
 
 	expectRun(t, `t:=func() {out = 3; return true}; f:=func() {out = 7; return false}; t() && f()`, nil, 7)
 	expectRun(t, `t:=func() {out = 3; return true}; f:=func() {out = 7; return false}; f() && t()`, nil, 7)
@@ -9834,6 +9835,69 @@ func TestLogical(t *testing.T) {
 	expectRun(t, `t:=func() {out = 3; return true}; f:=func() {out = 7; return false}; !f() && t()`, nil, 3)
 	expectRun(t, `t:=func() {out = 3; return true}; f:=func() {out = 7; return false}; !f() || t()`, nil, 7)
 	expectRun(t, `t:=func() {out = 3; return true}; f:=func() {out = 7; return false}; !t() || f()`, nil, 7)
+
+	// && and || answer a bool: each operand is read by its truth value, as !; the short circuit is unchanged
+	for _, oc := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O3()} {
+		opts := Opts().Optimize(oc).Skip2ndPass()
+		truthy := []string{`true`, `1`, `-1`, `1.5`, `0.0001d`, `byte(1)`, `'a'`, `"x"`, `u"x"`, `b"x"`, `[0]`, `{a: 0}`,
+			`dict({a: 0})`, `(1..3)`, `t"2026-01-01T00:00:00Z"`, `d"2026-01-01"`, `uuid("6ba7b810-9dad-11d1-80b4-00c04fd430c8")`, `error("")`, `[undefined]`}
+		falsy := []string{`false`, `undefined`, `0`, `0.0`, `0d`, `byte(0)`, `rune(0)`, `""`, `u""`, `b""`, `[]`, `{}`,
+			`dict()`, `range()`, `time()`, `date()`, `uuid()`}
+		for _, x := range truthy {
+			for _, y := range truthy {
+				expectRun(t, `out = [`+x+` && `+y+`, `+x+` || `+y+`]`, opts, ARR{true, true})
+			}
+			for _, y := range falsy {
+				expectRun(t, `out = [`+x+` && `+y+`, `+x+` || `+y+`, `+y+` && `+x+`, `+y+` || `+x+`]`, opts, ARR{false, true, false, true})
+			}
+		}
+		for _, x := range falsy {
+			for _, y := range falsy {
+				expectRun(t, `out = [`+x+` && `+y+`, `+x+` || `+y+`]`, opts, ARR{false, false})
+			}
+		}
+		// variables, so the optimizer cannot fold the operands
+		expectRun(t, `a := 5; b := "s"; z := 0; e := ""; out = [a && b, a || z, z && a, z || e, e || a, a && z, a && b || z]`, opts,
+			ARR{true, true, false, false, true, false, true})
+		expectRun(t, `out = true && 0 || 2`, opts, true)
+		expectRun(t, `a := true; z := 0; n := 2; out = a && z || n`, opts, true)
+		expectRun(t, `out = type_name(1 && "a")`, opts, "bool")
+		expectRun(t, `a := [1]; out = (a && a) == true`, opts, true)
+		// a bool from && / || meets arithmetic as a bool does
+		expectRun(t, `x := 0; out = 10 * (x || 3)`, opts, 10)
+		// a condition reads the same truth: if, for, the ternary, !
+		expectRun(t, `a := "x"; z := ""; out = []; if a && z { out.push_in_place(1) }; if a || z { out.push_in_place(2) }; out.push_in_place((z || a) ? 3 : 4, !(a && z))`, opts,
+			ARR{2, 3, true})
+		// short circuit: the right side is evaluated only when the left does not decide
+		expectRun(t, `n := 0; inc := func(v) { n++; return v }; r := [0 && inc(1), 1 || inc(1), 1 && inc(0), 0 || inc(2)]; out = [r, n]`, opts,
+			ARR{ARR{false, true, false, true}, 2})
+		expectRun(t, `n := 0; inc := func(v) { n++; return v }; if 0 && inc(1) { n = 10 }; if 1 || inc(1) { n += 100 }; out = n`, opts, 100)
+		expectRun(t, `out = [false && 1 / 0, true || 1 / 0]`, opts, ARR{false, true})
+		// an operand that is read and has no truth value raises, on either side; a skipped one is never read
+		const fn = "invalid_value: a function is neither true nor false in a boolean context"
+		const nan = "invalid_value: float NaN is neither true nor false in a boolean context"
+		for _, src := range []string{`out = len && 1`, `out = len || 1`, `out = 1 && len`, `out = 0 || len`, `f := len; out = true && f`,
+			`f := len; out = [false || f]`, `f := len; true && f`, `f := len; if 1 && f { out = 1 }`} {
+			expectError(t, src, opts, fn)
+		}
+		for _, src := range []string{`out = float("nan") && 1`, `out = 1 && float("nan")`, `out = 0 || float("nan")`, `n := float("nan"); out = true && n`} {
+			expectError(t, src, opts, nan)
+		}
+		expectRun(t, `out = [0 && len, 1 || len, false && float("nan"), true || float("nan")]`, opts, ARR{false, true, false, true})
+		// where a refused truth test is reported, the same at every level: a written ! at its own column, a condition's
+		// test at its statement, a used && / || at its operator
+		for _, c := range []struct{ src, at string }{
+			{`f := len; if !!f { x := 1 }`, "at test:1:15 in test"},
+			{"f := len\nfor i := 0; !!f; i++ { break }", "at test:2:14 in test"},
+			{`f := len; x := !!!f`, "at test:1:18 in test"},
+			{`f := len; x := (!!f) ? 1 : 2`, "at test:1:18 in test"},
+			{`f := len; if true && f { x := 1 }`, "at test:1:11 in test"},
+			{`f := len; x := true && f`, "at test:1:21 in test"},
+			{`f := len; x := false || f`, "at test:1:22 in test"},
+		} {
+			expectError(t, c.src, opts, fn+"\n\t"+c.at)
+		}
+	}
 }
 
 func TestBangOperator(t *testing.T) {
@@ -17340,7 +17404,7 @@ func TestFunctionElementSearches(t *testing.T) {
 // and the presence test. Every case runs at O0–O3.
 func TestFunctionTruth(t *testing.T) {
 	const msg = "invalid_value: a function is neither true nor false in a boolean context"
-	const other = "call it, or test presence with cb != undefined"
+	const other = "call it, test presence with cb != undefined, or write cb ?? fallback for a fallback"
 	closure := core.NewBuiltinClosureValue("clamp", core.SignatureOf(1, false), func(core.VM, []core.Value) (core.Value, error) { return core.True, nil })
 	kinds := []struct{ decl, hint string }{
 		{"f := func(x) { return x }", other},
@@ -17355,12 +17419,12 @@ func TestFunctionTruth(t *testing.T) {
 			for _, c := range []string{
 				"if f { out = 1 }", "if !f { out = 1 }", "out = f ? 1 : 2", "out = !f", "out = !!f", "out = f && 1", "out = f || 1",
 				"for f { break }", "for i := 0; f; i++ { break }", "out = is_true(f)", "out = f.is_true()", "require(f, \"no\")",
-				"out = 1 && f && 2", "out = 0 || f || 2", "x := f; x = !x",
+				"out = 1 && f && 2", "out = 0 || f || 2", "x := f; x = !x", "out = 1 && f", "out = 0 || f", "out = (1 && f) ? 1 : 2",
 			} {
 				expectErrorHint(t, k.decl+"; "+c, opts, msg, k.hint)
 			}
-			// the untested operand is answered as is: x && f answers f when x is truthy, x || f when x is falsy
-			expectRun(t, k.decl+"; out = [type_name(1 && f), type_name(0 || f), type_name(0 && f), type_name(1 || f)]", opts, ARR{"function", "function", "int", "int"})
+			// an operand the short circuit skips is never read: x && f is false when x is falsy, x || f true when x is truthy
+			expectRun(t, k.decl+"; out = [0 && f, 1 || f]", opts, ARR{false, true})
 			// unaffected: presence, the default, the type tests
 			expectRun(t, k.decl+"; cb := undefined; cb ?= f; out = [f != undefined, is_function(f), is_callable(f), type_name(f), cb != undefined]", opts, ARR{true, true, true, "function", true})
 		}
@@ -19080,8 +19144,8 @@ func TestMistakeCorpus(t *testing.T) {
 		{`tableC/C2/3`, `sub f { }`, mistakeParse, `write func(x) { … } or x => …`},
 		{`tableC/C3/1`, `let x = 1`, mistakeParse, `write x := …`},
 		{`tableC/C3/2`, `my x = 1`, mistakeParse, `write x := …`},
-		{`tableC/C4/1`, "x := 1\ny := x and 2", mistakeParse, `write && / ||`},
-		{`tableC/C4/2`, "x := 1\ny := x or 2", mistakeParse, `write && / ||`},
+		{`tableC/C4/1`, "x := 1\ny := x and 2", mistakeParse, `write && / || (a fallback for an absent value is ??)`},
+		{`tableC/C4/2`, "x := 1\ny := x or 2", mistakeParse, `write && / || (a fallback for an absent value is ??)`},
 		{`tableC/C5/1`, `if true { } elif false { }`, mistakeParse, `write else if`},
 		{`tableC/C5/2`, `if true { } elseif false { }`, mistakeParse, `write else if`},
 		{`tableC/C6/1`, `try { x := 1 }`, mistakeParse, `a failure raises: handle it with defer and recover()`},
@@ -19294,7 +19358,7 @@ func TestMistakeCorpus(t *testing.T) {
 		{"position/a nested statement", "f := func() {\n\tlet y = 1\n}", mistakeParse, "write x := …"},
 		{"position/an inner statement without a word", "if true {\n\ty := 1 2\n}", mistakeParse, ""},
 		// infix words: only where the parser fails on the word
-		{"position/if a and b", "a := 1\nb := 2\nif a and b { }", mistakeParse, "write && / ||"},
+		{"position/if a and b", "a := 1\nb := 2\nif a and b { }", mistakeParse, "write && / || (a fallback for an absent value is ??)"},
 		{"position/then", "x := 1\nif x == 1 then { }", mistakeParse, "blocks are written with { … }"},
 		{"position/elif", "a := 1\nb := 2\nif a { } elif b { }", mistakeParse, "write else if"},
 		{"position/not where an operand is expected", `x := not true`, mistakeParse, "write !x"},
@@ -19677,9 +19741,14 @@ var situationalMistakes = []struct {
 	{"function/a placeholder in a comparison", "xs := [{phase: \"Running\"}]\nx := xs.keep_if(_.phase == \"Running\")", mistakeCompile, "write the whole test as a function: x => x.name == value"},
 	{"function/a function literal compared", `x := 1 == func() { return 1 }`, mistakeCompile, "a function has no equality: call it, or compare identity with f.is_same(g)"},
 	{"function/a test answering a bound member", "xs := [\"\", \"a\"]\nx := xs.keep_if(x => x.is_empty)", errs.KindInvalidValue, "is_empty is a function: call it, x.is_empty()"},
-	{"function/a callback tested", "run := func(callback) {\n\tif callback {\n\t\treturn callback()\n\t}\n}\nx := run(func() { return 1 })", errs.KindInvalidValue, "call it, or test presence with cb != undefined"},
-	{"function/a callback defaulted with ||", "apply := func(x, cb) {\n\tf := cb || (v => v)\n\treturn f(x)\n}\nx := apply(1, v => v + 1)", errs.KindInvalidValue, "call it, or test presence with cb != undefined"},
-	{"function/negated", `x := !len`, errs.KindInvalidValue, "call it, or test presence with cb != undefined"},
+	{"function/a callback tested", "run := func(callback) {\n\tif callback {\n\t\treturn callback()\n\t}\n}\nx := run(func() { return 1 })", errs.KindInvalidValue, "call it, test presence with cb != undefined, or write cb ?? fallback for a fallback"},
+	{"function/a callback defaulted with ||", "apply := func(x, cb) {\n\tf := cb || (v => v)\n\treturn f(x)\n}\nx := apply(1, v => v + 1)", errs.KindInvalidValue, "call it, test presence with cb != undefined, or write cb ?? fallback for a fallback"},
+	{"function/a callback defaulted with ||, absent", "apply := func(x, cb) {\n\tf := cb || (v => v)\n\treturn f(x)\n}\nx := apply(1, undefined)", errs.KindInvalidValue, "call it, test presence with cb != undefined, or write cb ?? fallback for a fallback"},
+	{"function/a fallback with || on a part", "d := dict({})\nf := d[?\"f\"] || len\nx := f(\"ab\")", errs.KindInvalidValue, "call it, test presence with cb != undefined, or write cb ?? fallback for a fallback"},
+	{"function/|| in a condition", "cb := len\nif cb || false { x := 1 }", errs.KindInvalidValue, "call it, test presence with cb != undefined, or write cb ?? fallback for a fallback"},
+	{"function/|| after a comparison", "n := 0\nx := n > 0 || len", errs.KindInvalidValue, "call it, test presence with cb != undefined, or write cb ?? fallback for a fallback"},
+	{"function/a callback guarded with &&", "cb := len\nx := cb && cb(\"ab\") > 1", errs.KindInvalidValue, "call it, test presence with cb != undefined, or write cb ?? fallback for a fallback"},
+	{"function/negated", `x := !len`, errs.KindInvalidValue, "call it, test presence with cb != undefined, or write cb ?? fallback for a fallback"},
 	{"function/unique of functions", "f := func() { return 1 }\nx := [f, f].unique()", errs.KindInvalidValue, "a function has no equality: call it, or compare identity with f.is_same(g)"},
 
 	// text + number: a conversion is explicit
@@ -20400,6 +20469,23 @@ func TestHintTables(t *testing.T) {
 			}
 		}
 	}
+
+	// the spellings a table C hint advises, written in place of the word, run
+	for id, scripts := range map[string][]string{
+		"C4": {
+			"x := 1\ny := x && 2\nrequire(y == true, y)", "x := 0\ny := x || 2\nrequire(y == true, y)",
+			"a := 1\nb := 2\nif a && b { }", "x := undefined\ny := x ?? 2\nrequire(y == 2, y)",
+			"x := 0\ny := x ?? 2\nrequire(y == 0, y)",
+		},
+	} {
+		require.True(t, slices.ContainsFunc(hint.Words, func(r hint.Row) bool { return r.ID == id }), id)
+		for _, src := range scripts {
+			for _, oc := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O3()} {
+				got, h := mistakeOutcome(t, src, oc)
+				require.Equal(t, mistakeRuns, got, "%s: %s (%s)", id, src, h)
+			}
+		}
+	}
 }
 
 // TestHintWordMisfires measures table C against the words used as ordinary names: every word of every row
@@ -20932,9 +21018,28 @@ func TestSituationalHintAdvice(t *testing.T) {
 			`x := 1 == (func() { return 1 })()`,
 			`f := func() { return 1 }; x := [f].unique_by(g => g())`,
 		},
-		"call it, or test presence with cb != undefined": {
+		"call it, test presence with cb != undefined, or write cb ?? fallback for a fallback": {
 			`run := func(callback) { if callback != undefined { return callback() } }; x := run(func() { return 1 })`,
 			`apply := func(x, cb) { cb ?= v => v; return cb(x) }; x := apply(1, v => v + 1)`, `x := !is_function(len)`,
+			"cb := len\nif cb != undefined || false { x := 1 }", "cb := len\nx := cb != undefined && cb(\"ab\") > 1\nrequire(x, x)",
+			"n := 0\nx := n > 0 || len != undefined\nrequire(x, x)",
+			// each spelling it names, followed where it fires — call it
+			"run := func(callback) {\n\tif callback() {\n\t\treturn callback()\n\t}\n}\nx := run(func() { return 1 })\nrequire(x == 1, x)",
+			"apply := func(x, cb) {\n\tf := cb(x) || (v => v)\n\treturn f\n}\nx := apply(1, v => v + 1)\nrequire(x == true, x)",
+			"cb := len\nif cb(\"ab\") || false { x := 1 }", "cb := len\nx := cb(\"ab\") && cb(\"ab\") > 1\nrequire(x, x)",
+			"n := 0\nx := n > 0 || len(\"ab\")\nrequire(x, x)", "x := !len(\"\")\nrequire(x, x)",
+			"d := dict({f: len})\nx := d[?\"f\"](\"ab\") || len(\"\")\nrequire(x, x)",
+			// test presence with != undefined
+			"run := func(callback) {\n\tif callback != undefined {\n\t\treturn callback()\n\t}\n}\nx := [run(func() { return 1 }), run(undefined)]\nrequire(x == [1, undefined], x)",
+			"apply := func(x, cb) {\n\tf := cb != undefined ? cb : (v => v)\n\treturn f(x)\n}\nx := [apply(1, v => v + 1), apply(1, undefined)]\nrequire(x == [2, 1], x)",
+			"x := !(len != undefined)\nrequire(!x, x)",
+			"d := dict({})\nx := d[?\"f\"] != undefined || len != undefined\nrequire(x, x)",
+			// write cb ?? fallback for a fallback: the function when present, the fallback when absent
+			"apply := func(x, cb) {\n\tf := cb ?? (v => v)\n\treturn f(x)\n}\nx := [apply(1, v => v + 1), apply(1, undefined)]\nrequire(x == [2, 1], x)",
+			"run := func(callback) {\n\tf := callback ?? func() { return 0 }\n\tif f() {\n\t\treturn f()\n\t}\n}\nx := [run(func() { return 1 }), run(undefined)]\nrequire(x == [1, undefined], x)",
+			"d := dict({})\nf := d[?\"f\"] ?? len\nx := f(\"ab\")\nrequire(x == 2, x)",
+			"d := dict({f: v => 7})\nf := d[?\"f\"] ?? len\nx := f(\"ab\")\nrequire(x == 7, x)",
+			"run := func(cb) {\n\tf := cb ?? (s => 0)\n\treturn [f(\"ab\") && f(\"ab\") > 1, !f(\"\"), f(\"ab\") || false]\n}\nx := [run(len), run(undefined)]\nrequire(x == [[true, true, true], [false, true, false]], x)",
 		},
 		"pad_start is a function: call it, x.pad_start(…)": {`s := "ab"; x := [s.pad_start(4) + "c", s.pad_start(4, '-') + "c"]`},
 		"contains is a function: call it, x.contains(…)":   {`s := "ab"; x := s.contains("a")`},

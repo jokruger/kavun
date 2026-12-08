@@ -13,8 +13,8 @@ import (
 
 // Raise: a function has no truth value.
 //
-// A function is neither true nor false, so every boolean context refuses it — `if f`, `f ? a : b`, `!f`, the left
-// operand of `&&` / `||`, `is_true(f)`, a test callback that answers a function — with `invalid_value`, as float
+// A function is neither true nor false, so every boolean context refuses it — `if f`, `f ? a : b`, `!f`, an operand
+// of `&&` / `||` that is read, `is_true(f)`, a test callback that answers a function — with `invalid_value`, as float
 // NaN is refused. Most often the function is a member not called (`s.is_empty` for `s.is_empty()`); presence is
 // tested with `cb != undefined` or `is_function(cb)`, and a default is supplied with `cb ?= default_fn`.
 //
