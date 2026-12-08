@@ -181,7 +181,7 @@ func init() {
 
 	// Register Tabled — an int wrapper whose members are table entries: scaled under the embedder's own id, the
 	// label property under the builtin id, raw answered by name.
-	core.SetValueType(MyTabled, core.ValueTypeDescr{
+	core.SetValueType(MyTabled, "tabled", core.ValueTypeDescr{
 		Name:   func(core.Value) string { return "tabled" },
 		String: func(v core.Value) string { return fmt.Sprintf("tabled(%d)", int64(v.Data)) },
 		Methods: []core.Method{
@@ -224,7 +224,7 @@ func init() {
 
 	// Register Hooked — no Methods table: the free conversions reach it through its hooks only. AsArray answers
 	// [n, n + 1] for a positive n and declines otherwise.
-	core.SetValueType(MyHooked, core.ValueTypeDescr{
+	core.SetValueType(MyHooked, "hooked", core.ValueTypeDescr{
 		Name:   func(core.Value) string { return "hooked" },
 		String: func(v core.Value) string { return fmt.Sprintf("hooked(%d)", int64(v.Data)) },
 		Equal:  func(v core.Value, r core.Value, _ bool) bool { return r.Type == MyHooked && r.Data == v.Data },
@@ -240,7 +240,7 @@ func init() {
 	})
 
 	// Register Counter
-	core.SetValueType(MyCounter, core.ValueTypeDescr{
+	core.SetValueType(MyCounter, "counter", core.ValueTypeDescr{
 		Interface: func(v core.Value) any { return toCounter(v) },
 		Name:      func(v core.Value) string { return "counter" },
 		String:    func(v core.Value) string { return fmt.Sprintf("Counter(%d)", toCounter(v).value) },
@@ -293,7 +293,7 @@ func init() {
 	})
 
 	// Register CustomNumber
-	core.SetValueType(MyCustomNumber, core.ValueTypeDescr{
+	core.SetValueType(MyCustomNumber, "number", core.ValueTypeDescr{
 		Name:   func(v core.Value) string { return "Number" },
 		String: func(v core.Value) string { return strconv.FormatInt(toCustomNumber(v).value, 10) },
 		BinaryOp: func(v core.Value, rhs core.Value, op token.Token, _ bool) (core.Value, error) {
@@ -318,7 +318,7 @@ func init() {
 	})
 
 	// Register Box
-	core.SetValueType(MyBox, core.ValueTypeDescr{
+	core.SetValueType(MyBox, "box", core.ValueTypeDescr{
 		Name:   func(v core.Value) string { return "box" },
 		String: func(v core.Value) string { return "box(" + toBox(v).inner.String() + ")" },
 		// Recognizes every type, so it never needs the delegate itself and `final` is irrelevant —
@@ -344,7 +344,7 @@ func init() {
 	})
 
 	// Register StringArray
-	core.SetValueType(MyStringArray, core.ValueTypeDescr{
+	core.SetValueType(MyStringArray, "string_array", core.ValueTypeDescr{
 		Name:   func(v core.Value) string { return "string-array" },
 		String: func(v core.Value) string { return strings.Join(toStringArray(v).Value, ", ") },
 		BinaryOp: func(v core.Value, rhs core.Value, op token.Token, _ bool) (core.Value, error) {
@@ -451,7 +451,7 @@ func init() {
 	})
 
 	// Register StringCircle
-	core.SetValueType(MyStringCircle, core.ValueTypeDescr{
+	core.SetValueType(MyStringCircle, "string_circle", core.ValueTypeDescr{
 		Name:   func(v core.Value) string { return "string-circle" },
 		String: func(v core.Value) string { return "" },
 		AccessIndex: func(v core.Value, index core.Value) (core.Value, bool, error) {
@@ -486,7 +486,7 @@ func init() {
 	})
 
 	// Register StringDict
-	core.SetValueType(MyStringDict, core.ValueTypeDescr{
+	core.SetValueType(MyStringDict, "string_dict", core.ValueTypeDescr{
 		Name:        func(v core.Value) string { return "string-dict" },
 		String:      func(v core.Value) string { return "" },
 		AccessIndex: stringDictRead, // PURE
@@ -553,7 +553,7 @@ func init() {
 	})
 
 	// Register StringArrayIterator
-	core.SetValueType(MyStringArrayIterator, core.ValueTypeDescr{
+	core.SetValueType(MyStringArrayIterator, "string_array_iterator", core.ValueTypeDescr{
 		Name:   func(v core.Value) string { return "string-array-iterator" },
 		String: func(v core.Value) string { return "" },
 		Next: func(v core.Value) bool {
@@ -572,7 +572,7 @@ func init() {
 	})
 
 	// Register Panicker — a deliberately defective host type whose method hook panics.
-	core.SetValueType(MyPanicker, core.ValueTypeDescr{
+	core.SetValueType(MyPanicker, "panicker", core.ValueTypeDescr{
 		Name:   func(core.Value) string { return "panicker" },
 		String: func(core.Value) string { return "panicker" },
 		CallNamedMethod: func(_ core.VM, _ core.Value, _ string, _ []core.Value) (core.Value, error) {
@@ -1123,7 +1123,7 @@ func TestEmbedderModuleConversionNames(t *testing.T) {
 
 	noop := func(core.VM, core.Value, member.ID, []core.Value) (core.Value, error) { return core.Undefined, nil }
 	owned := core.NewModule(231, "conv_owned", true).
-		Type(232, core.ValueTypeDescr{Methods: []core.Method{members.Int: core.NewPureMethod("(lo, hi)", noop)}})
+		Type(232, "conv_owned.thing", core.ValueTypeDescr{Methods: []core.Method{members.Int: core.NewPureMethod("(lo, hi)", noop)}})
 	err := owned.Register()
 	require.Error(t, err)
 	require.True(t, strings.Contains(err.Error(), "(int) is a conversion: it must be pure with the template ([default])"), err.Error())
@@ -1148,9 +1148,13 @@ func TestModuleBuilderRefusals(t *testing.T) {
 		{"builtin name", core.NewModule(231, "math", true), "name already registered"},
 		{"builtin module id", core.NewModule(value.ModuleMath, "m1", true), "already module 'math'"},
 		// an owned type is checked as SetValueType checks one: its hooks must be coherent
-		{"owned positional without hooks", core.NewModule(231, "m1", true).Type(232, core.ValueTypeDescr{Positional: true}), "(module m1) type 232: Positional requires Len"},
-		{"owned multi-write without the single write", core.NewModule(231, "m1", true).Type(232, core.ValueTypeDescr{
+		{"owned positional without hooks", core.NewModule(231, "m1", true).Type(232, "m1.owned", core.ValueTypeDescr{Positional: true}), "(module m1) type 232: Positional requires Len"},
+		{"owned multi-write without the single write", core.NewModule(231, "m1", true).Type(232, "m1.owned", core.ValueTypeDescr{
 			AssignIndexMany: func(core.Value, []core.Value, []core.Value) error { return nil }}), "(module m1) type 232: AssignIndexMany requires AssignIndex"},
+		// an owned type's static name is the module's name, a dot, then a writable name
+		{"owned type under another module's name", core.NewModule(231, "m1", true).Type(232, "fin.year_fraction", core.ValueTypeDescr{}), `(module m1) type 232: name "fin.year_fraction" does not start with "m1."`},
+		{"owned type under a builtin name", core.NewModule(231, "m1", true).Type(232, "array", core.ValueTypeDescr{}), `(module m1) type 232: name "array" does not start with "m1."`},
+		{"owned type under an unwritable name", core.NewModule(231, "m1", true).Type(232, "m1.Array", core.ValueTypeDescr{}), `(module m1) type 232: "m1.Array" is no type name a declaration can write`},
 		// so is the module's own descriptor, amended through Descr
 		{"own descriptor positional without hooks", func() *core.ModuleBuilder {
 			b := core.NewModule(231, "m1", true)
@@ -1168,4 +1172,24 @@ func TestModuleBuilderRefusals(t *testing.T) {
 	}
 	require.Error(t, core.UnregisterModule(value.ModuleMath))
 	require.Error(t, core.UnregisterModule(231))
+}
+
+// The builtin modules register each type they own under its full name and their own type under `module`.
+func TestModuleOwnedTypeNames(t *testing.T) {
+	for name, id := range map[string]uint8{
+		"fin.year_fraction": value.FinYearFraction, "fin.tiered_rates": value.FinTieredRates,
+		"fin.tiered_charges": value.FinTieredCharges, "fin.dated_rates": value.FinDatedRates,
+		"fin.dated_charges": value.FinDatedCharges, "fs.file": value.FsFile, "re.pattern": value.RePattern,
+		"exec.command": value.ExecCommand, "exec.process": value.ExecProcess, "rand.generator": value.RandGenerator,
+	} {
+		ids, ok := core.LookupTypeName(name)
+		require.True(t, ok && ids == core.TypeIDsOf(id), name)
+		require.Equal(t, name, core.StaticTypeName(id))
+	}
+	mods, _ := core.LookupTypeName("module")
+	for _, name := range core.ModuleNames() {
+		def, _ := core.LookupModule(name)
+		require.True(t, mods.Has(def.Type), name)
+		require.Equal(t, "module", core.StaticTypeName(def.Type), name)
+	}
 }

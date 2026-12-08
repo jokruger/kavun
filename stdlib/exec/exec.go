@@ -49,8 +49,8 @@ import (
 
 // moduleExtras declares what the directives do not: the module's owned types.
 func moduleExtras(m *core.ModuleBuilder) {
-	m.Type(value.ExecCommand, TypeCommand)
-	m.Type(value.ExecProcess, TypeProcess)
+	m.Type(value.ExecCommand, commandTypeName, TypeCommand)
+	m.Type(value.ExecProcess, processTypeName, TypeProcess)
 }
 
 // Prepare a command; configure it, then run it once.

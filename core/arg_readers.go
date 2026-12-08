@@ -90,6 +90,12 @@ func indexArg(name, pos string, a Value) (int64, error) {
 	return 0, e
 }
 
+// floatRangeDetail is the one wording of an int too large to be exactly a float (|n| > 2^53), where a float is
+// read or stored: FloatArg's and the declared float slot's (TypeSet.Store).
+func floatRangeDetail(n int64) string {
+	return fmt.Sprintf("is not exactly representable as a float, got %d", n)
+}
+
 // FloatArg reads a float parameter: a float as-is (NaN and ±Inf included — it is the parameter's own type); an int
 // only when exactly representable, |n| <= 2^53 (past it raises invalid_value: a range check, never a rounding); a
 // byte (its value); a bool (0.0 / 1.0). A decimal is refused (float is not exact for most decimals), and so is text
@@ -104,7 +110,7 @@ func FloatArg(name, pos string, a Value) (float64, error) {
 	case value.Int:
 		n := int64(a.Data)
 		if n < -maxExactFloatInt || n > maxExactFloatInt {
-			return 0, errs.NewInvalidValueError(fmt.Sprintf("(%s) argument %s is not exactly representable as a float, got %d", name, pos, n))
+			return 0, errs.NewInvalidValueError(fmt.Sprintf("(%s) argument %s %s", name, pos, floatRangeDetail(n)))
 		}
 		return float64(n), nil
 	case value.Byte:

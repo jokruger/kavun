@@ -232,11 +232,11 @@ import (
 
 // moduleExtras declares what the directives do not: the module's owned types.
 func moduleExtras(m *core.ModuleBuilder) {
-	m.Type(value.FinYearFraction, TypeYearFraction)
-	m.Type(value.FinTieredRates, TypeTieredRates)
-	m.Type(value.FinTieredCharges, TypeTieredCharges)
-	m.Type(value.FinDatedRates, TypeDatedRates)
-	m.Type(value.FinDatedCharges, TypeDatedCharges)
+	m.Type(value.FinYearFraction, yearFractionTypeName, TypeYearFraction)
+	m.Type(value.FinTieredRates, tieredRatesTypeName, TypeTieredRates)
+	m.Type(value.FinTieredCharges, tieredChargesTypeName, TypeTieredCharges)
+	m.Type(value.FinDatedRates, datedRatesTypeName, TypeDatedRates)
+	m.Type(value.FinDatedCharges, datedChargesTypeName, TypeDatedCharges)
 }
 
 // finRaise translates a fin128/dec128 error through Error, the single translation point shared with the

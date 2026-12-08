@@ -1,7 +1,9 @@
 package core_test
 
 import (
+	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -260,5 +262,109 @@ func TestParamRefusalHints(t *testing.T) {
 		err := c.read(c.arg)
 		require.Error(t, err, c.name)
 		require.Equal(t, c.hint, hintOf(err), c.name)
+	}
+}
+
+// The parameter readers agree with the widening table: every declared type that has a reader, given a value of
+// every type (and the values at the edges of the per-value checks), is accepted by its reader exactly where
+// TypeSet.Store accepts it (the argument form), with the same value read and the same refusal kind. A text
+// parameter of any of the three text types reads through TextArg, a bytes parameter through OctetsArg.
+// readerParityExceptions lists the cells where a reader departs from the table today.
+func TestReaderStoreParity(t *testing.T) {
+	readers := map[string]func(a core.Value) (core.Value, error){
+		"int": func(a core.Value) (core.Value, error) {
+			n, err := core.IntArg("f", "first", a)
+			return core.IntValue(n), err
+		},
+		"float": func(a core.Value) (core.Value, error) {
+			f, err := core.FloatArg("f", "first", a)
+			return core.FloatValue(f), err
+		},
+		"decimal": func(a core.Value) (core.Value, error) {
+			d, err := core.DecimalArg("f", "first", a)
+			return core.NewDecimalValue(d), err
+		},
+		"date": func(a core.Value) (core.Value, error) {
+			d, err := core.DateArg("f", "first", a)
+			return core.DateValue(d), err
+		},
+		"time": func(a core.Value) (core.Value, error) {
+			tm, err := core.TimeArg("f", "first", a)
+			return core.NewTimeValue(tm), err
+		},
+		"string": func(a core.Value) (core.Value, error) {
+			s, err := core.TextArg("f", "first", a)
+			return core.NewStringValue(s), err
+		},
+		"runes": func(a core.Value) (core.Value, error) {
+			s, err := core.TextArg("f", "first", a)
+			return core.NewStringValue(s), err // the text read; Store's runes compared as text
+		},
+		"bytes": func(a core.Value) (core.Value, error) {
+			b, err := core.OctetsArg("f", "first", a)
+			return core.NewBytesValue(b, false), err
+		},
+	}
+	// readerParityExceptions: declared type ← sample, where the reader accepts what § 2 refuses (or the reverse).
+	readerParityExceptions := map[string]string{
+		"bytes ← array":                  "OctetsArg reads an array of octets; the bytes row accepts no array",
+		"bytes ← byte":                   "OctetsArg refuses a byte; the bytes row accepts one",
+		"bytes ← byte 255":               "OctetsArg refuses a byte; the bytes row accepts one",
+		"bytes ← rune":                   "OctetsArg refuses a rune; the bytes row accepts one",
+		"bytes ← rune escape":            "OctetsArg refuses a rune; the bytes row accepts one",
+		"bytes ← host type with AsBytes": "OctetsArg reads a host type through its AsBytes hook; a host type is accepted only by its own name",
+	}
+	require.NoError(t, core.SetValueType(232, "core_test.octets", core.ValueTypeDescr{
+		Name:    func(core.Value) string { return "core_test.octets" },
+		AsBytes: func(core.Value) ([]byte, bool) { return []byte("ab"), true },
+	}))
+	samples := storeSamples(t)
+	samples = append(samples,
+		storeSample{"int", "int 2^53+1", core.IntValue(1<<53 + 1)},
+		storeSample{"int", "int -(2^53+1)", core.IntValue(-(1<<53 + 1))},
+		storeSample{"int", "int 2^53", core.IntValue(1 << 53)},
+		storeSample{"byte", "byte 255", core.ByteValue(255)},
+		storeSample{"rune", "rune escape", core.RuneValue(0xDCFF)},
+		storeSample{"bytes", "bytes, not UTF-8", core.NewBytesValue([]byte{0xff, 'a'}, false)},
+		storeSample{"string", "string, frozen", frozenString("ab")},
+		storeSample{"core_test.octets", "host type with AsBytes", core.Value{Type: 232}},
+	)
+	at := core.StoreSite{Form: core.StoreArgument, Func: "f", Name: "first"}
+	var departures []string // every cell where the two disagree, reported together
+	seen := map[string]bool{}
+	for declared, read := range readers {
+		set, err := core.NewTypeSet(false, declared)
+		require.NoError(t, err)
+		for _, s := range samples {
+			cell := declared + " ← " + s.what
+			stored, storeErr := set.Store(s.v, at)
+			got, readErr := read(s.v)
+			if why, ok := readerParityExceptions[cell]; ok {
+				seen[cell] = true
+				require.True(t, (storeErr == nil) != (readErr == nil), "%s: listed as a departure (%s), but the two agree", cell, why)
+				continue
+			}
+			switch {
+			case (storeErr == nil) != (readErr == nil):
+				departures = append(departures, fmt.Sprintf("%s: store %v, reader %v", cell, storeErr, readErr))
+			case storeErr != nil:
+				if sk, rk := errs.AsError(storeErr).Kind, errs.AsError(readErr).Kind; sk != rk {
+					departures = append(departures, fmt.Sprintf("%s: store raises %s, reader %s", cell, sk, rk))
+				}
+			default:
+				if declared == "runes" {
+					text, _ := stored.AsString()
+					stored = core.NewStringValue(text)
+				}
+				if !stored.Equal(got) {
+					departures = append(departures, fmt.Sprintf("%s: store %s, reader %s", cell, stored, got))
+				}
+			}
+		}
+	}
+	slices.Sort(departures)
+	require.True(t, len(departures) == 0, "the readers depart from the widening table:\n%s", strings.Join(departures, "\n"))
+	for cell := range readerParityExceptions {
+		require.True(t, seen[cell], "exception %q names no cell", cell)
 	}
 }

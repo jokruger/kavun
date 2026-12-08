@@ -407,24 +407,44 @@ func MemberNames(t uint8) []string {
 	return slices.Compact(names)
 }
 
-// SetValueType registers a user-defined value type descriptor for the given type ID.
-func SetValueType(t uint8, f ValueTypeDescr) error {
-	return setUserValueType(t, f, false, "SetValueType")
+// SetValueType registers a user-defined value type descriptor for the given type ID under name, the type's one
+// static name (`acme.account`, `money`; a prefix is the convention): dot-separated lowercase snake_case identifiers,
+// none a keyword. The name must be new: a builtin type's name, a reserved one (`any`, `immutable-array`, an
+// iterator's, …) and one another type holds are refused — t registering again under its own name is not a
+// conflict, and under another name drops the old one. An id that is a module's type or a type a module owns is
+// refused: the module registers those. The descriptor's Name hook still renders each value.
+func SetValueType(t uint8, name string, f ValueTypeDescr) error {
+	switch {
+	case moduleDefs[t] != nil:
+		return errs.NewHostError(fmt.Sprintf("(SetValueType) type %d is module '%s'", t, moduleDefs[t].Name))
+	case typeOwners[t] != nil:
+		return errs.NewHostError(fmt.Sprintf("(SetValueType) type %d is owned by module '%s'", t, typeOwners[t].Name))
+	}
+	return setUserValueType(t, name, f, false, "SetValueType")
 }
 
-// setUserValueType registers an embedder type id: a value type (module false) or an embedder module's own type
-// (module true, whose function members are never conversions — validateTables). origin opens the errors: the
-// caller, "SetValueType" or "module <name>".
-func setUserValueType(t uint8, f ValueTypeDescr, module bool, origin string) error {
+// setUserValueType registers an embedder type id: a value type (module false) under name, or an embedder module's
+// own type (module true, whose function members are never conversions — validateTables — and whose name is
+// `module`, bound by ModuleBuilder.Register; name is ignored). origin opens the errors: the caller, "SetValueType"
+// or "module <name>".
+func setUserValueType(t uint8, name string, f ValueTypeDescr, module bool, origin string) error {
 	if t < value.FirstUserDefinedType {
 		// A host setup mistake, not a script fault: fatal, kind "host".
 		return errs.NewHostError(fmt.Sprintf("(%s) cannot set value type for built-in type %d", origin, t))
+	}
+	if !module {
+		if err := checkTypeName(t, name); err != nil {
+			return errs.NewHostError(fmt.Sprintf("(%s) type %d: %v", origin, t, err))
+		}
 	}
 	if err := validateDescr(&f, module); err != nil {
 		return errs.NewHostError(fmt.Sprintf("(%s) type %d: %v", origin, t, err))
 	}
 	installValueType(t, f)
 	embedderTypes[t] = true
+	if !module {
+		bindTypeName(t, name)
+	}
 	return nil
 }
 

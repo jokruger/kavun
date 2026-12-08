@@ -32,7 +32,7 @@ import (
 
 // moduleExtras declares what the directives do not: the module's owned type.
 func moduleExtras(m *core.ModuleBuilder) {
-	m.Type(value.RandGenerator, TypeGenerator)
+	m.Type(value.RandGenerator, generatorTypeName, TypeGenerator)
 }
 
 // Answer a generator seeded with `seed`.

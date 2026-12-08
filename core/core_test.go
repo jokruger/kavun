@@ -8,7 +8,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"uuid"
 
+	"github.com/jokruger/dec128"
 	"github.com/jokruger/fin128/civil"
 
 	"github.com/jokruger/kavun/core"
@@ -156,7 +158,7 @@ func TestMemberTables(t *testing.T) {
 	readFn := func(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 		return core.NewStringValue("table:" + id.String()), nil
 	}
-	err := core.SetValueType(tt, core.ValueTypeDescr{
+	err := core.SetValueType(tt, "tabled", core.ValueTypeDescr{
 		Name: func(core.Value) string { return "tabled" },
 		Methods: []core.Method{
 			tblRead:  core.NewPureMethod("()", readFn),
@@ -232,7 +234,7 @@ func TestMemberTablesValidation(t *testing.T) {
 		{"conversion member with no template", core.ValueTypeDescr{Methods: []core.Method{members.String: {Fn: noop, Pure: true, Sig: core.SignatureOf(0, true)}}}},
 	}
 	for _, c := range cases {
-		err := core.SetValueType(201, c.d)
+		err := core.SetValueType(201, "core_test.t201", c.d)
 		require.Error(t, err, c.name)
 		e, ok := err.(*errs.Error)
 		require.True(t, ok, c.name)
@@ -240,7 +242,7 @@ func TestMemberTablesValidation(t *testing.T) {
 		require.True(t, core.ValueTypes[201].Methods == nil, c.name+": a refused type is not registered")
 	}
 
-	err := core.SetValueType(201, core.ValueTypeDescr{Methods: []core.Method{members.Time: core.NewMethod("(zone)", noop)}})
+	err := core.SetValueType(201, "core_test.t201", core.ValueTypeDescr{Methods: []core.Method{members.Time: core.NewMethod("(zone)", noop)}})
 	require.Error(t, err)
 	require.Equal(t, "host: (SetValueType) type 201: Methods[109] (time) is a conversion: it must be pure with the template ([default])", err.Error())
 }
@@ -266,12 +268,12 @@ func TestDescriptorHookValidation(t *testing.T) {
 		{core.ValueTypeDescr{AccessIndex: read, AssignIndexMany: writeMany}, "AssignIndexMany requires AssignIndex"},
 	}
 	for _, c := range cases {
-		err := core.SetValueType(202, c.d)
+		err := core.SetValueType(202, "core_test.t202", c.d)
 		require.Error(t, err, c.msg)
 		require.Equal(t, "host: (SetValueType) type 202: "+c.msg, err.Error())
 		require.False(t, core.ValueTypes[202].Positional, c.msg+": a refused type is not registered")
 	}
-	require.NoError(t, core.SetValueType(202, core.ValueTypeDescr{Positional: true, Len: length, AccessIndex: read,
+	require.NoError(t, core.SetValueType(202, "core_test.t202", core.ValueTypeDescr{Positional: true, Len: length, AccessIndex: read,
 		AccessIndexMany: readMany, Gather: gather, AssignIndex: write, AssignIndexMany: writeMany}))
 }
 
@@ -279,7 +281,7 @@ func TestDescriptorHookValidation(t *testing.T) {
 // none; the name form takes only a record, and refuses an embedder type whatever selector writes it takes.
 func TestWriteManyRefusals(t *testing.T) {
 	cells := []string{"a", "b"}
-	require.NoError(t, core.SetValueType(203, core.ValueTypeDescr{
+	require.NoError(t, core.SetValueType(203, "cells", core.ValueTypeDescr{
 		Name:        func(core.Value) string { return "cells" },
 		AccessIndex: func(core.Value, core.Value) (core.Value, bool, error) { return core.Undefined, false, nil },
 		AssignIndex: func(_ core.Value, k core.Value, r core.Value) error { // IMPURE
@@ -783,7 +785,7 @@ func TestSliceHooks(t *testing.T) {
 func TestBinaryCodecErrorKeepsHint(t *testing.T) {
 	const tt = uint8(204)
 	var hookErr error
-	require.NoError(t, core.SetValueType(tt, core.ValueTypeDescr{
+	require.NoError(t, core.SetValueType(tt, "codec_hint", core.ValueTypeDescr{
 		Name:         func(core.Value) string { return "codec_hint" },
 		EncodeBinary: func(core.Value) ([]byte, error) { return nil, hookErr },
 	}))
@@ -803,4 +805,520 @@ func TestBinaryCodecErrorKeepsHint(t *testing.T) {
 		require.True(t, e.Hint != nil, name)
 		require.Equal(t, "encode the parts", e.Hint())
 	}
+}
+
+// storeSample is one value of a type, named by the type name a declaration writes (the four kinds of function by
+// their kind, so a cell names which).
+type storeSample struct {
+	name string // the type name of the value (function kinds: "function")
+	what string // the cell's label
+	v    core.Value
+}
+
+// storeSamples answers one value of every type a declaration names — a module's value through an embedder module
+// registered for the test — and of a host type and an iterator, which no builtin name accepts.
+func storeSamples(t *testing.T) []storeSample {
+	t.Helper()
+	proto := &core.FunctionProto{NumParameters: 1, Info: core.FuncInfo{Name: "f", Sig: core.MustSignature("(x)")}}
+	native := func(core.VM, []core.Value) (core.Value, error) { return core.Undefined, nil }
+	const modType, hostType = uint8(220), uint8(221)
+	if core.ModuleByType(modType) == nil {
+		require.NoError(t, core.NewModule(modType, "core_test_samples", true).Register())
+	}
+	require.NoError(t, core.SetValueType(hostType, "core_test.host", core.ValueTypeDescr{Name: func(core.Value) string { return "core_test.host" }}))
+	return []storeSample{
+		{"undefined", "undefined", core.Undefined},
+		{"bool", "bool", core.True},
+		{"byte", "byte", core.ByteValue('a')},
+		{"rune", "rune", core.RuneValue('a')},
+		{"int", "int", core.IntValue(97)},
+		{"float", "float", core.FloatValue(2.5)},
+		{"decimal", "decimal", core.NewDecimalValue(dec128.FromString("1.5"))},
+		{"string", "string", core.NewStringValue("ab")},
+		{"runes", "runes", core.NewRunesValue([]rune("ab"), false)},
+		{"bytes", "bytes", core.NewBytesValue([]byte("ab"), false)},
+		{"bytes", "bytes, frozen", core.NewBytesValue([]byte("ab"), true)},
+		{"array", "array", core.NewArrayValue([]core.Value{core.IntValue(97)}, false)},
+		{"dict", "dict", core.NewDictValue(map[string]core.Value{"a": core.IntValue(1)}, false)},
+		{"record", "record", core.NewRecordValue(map[string]core.Value{"a": core.IntValue(1)}, false)},
+		{"range", "range", core.NewIntRangeValue(0, 3, 1)},
+		{"date", "date", core.DateValue(civil.Date{})},
+		{"time", "time", core.NewTimeValue(time.Unix(0, 0).UTC())},
+		{"uuid", "uuid", core.UUIDValue(uuid.UUID{})},
+		{"error", "error", core.NewErrorValue(core.NewStringValue("x"), core.KindUser, errs.CategoryUser, false)},
+		{"function", "compiled function", core.NewCompiledFunctionValue(proto, nil)},
+		{"function", "builtin function", vm.BuiltinFunctions["len"]},
+		{"function", "builtin closure", core.NewBuiltinClosureValue("c", core.MustSignature("(x)"), native)},
+		{"function", "bound member", core.NewBoundMemberValue(core.NewArrayValue(nil, false), members.Len, "len")},
+		{"module", "module", core.ModuleByType(modType).New()},
+		{"core_test.host", "host type", core.Value{Type: hostType}},
+		{"", "array iterator", core.Value{Type: value.ArrayIterator}},
+	}
+}
+
+// declaredTypeNames are the builtin type names a declaration writes, spelled as type_name answers them.
+var declaredTypeNames = []string{"bool", "int", "float", "decimal", "byte", "rune", "string", "runes", "bytes", "array",
+	"dict", "record", "range", "date", "time", "uuid", "error", "function", "module", "undefined"}
+
+// The registry answers every builtin name with its ids — `function` its four kinds — and back; `any`, a frozen
+// container's render name and the iterators' are no type names.
+func TestTypeNameRegistryBuiltins(t *testing.T) {
+	want := map[string][]uint8{
+		"undefined": {value.Undefined}, "bool": {value.Bool}, "byte": {value.Byte}, "rune": {value.Rune},
+		"int": {value.Int}, "float": {value.Float}, "date": {value.Date}, "string": {value.String},
+		"decimal": {value.Decimal}, "time": {value.Time}, "error": {value.Error}, "uuid": {value.UUID},
+		"array": {value.Array}, "dict": {value.Dict}, "record": {value.Record}, "range": {value.IntRange},
+		"bytes": {value.Bytes}, "runes": {value.Runes},
+		"function": {value.BuiltinFunction, value.BuiltinClosure, value.CompiledFunction, value.BoundMember},
+	}
+	for _, name := range declaredTypeNames {
+		ids, ok := core.LookupTypeName(name)
+		require.True(t, ok, name)
+		require.True(t, slices.Contains(core.TypeNames(), name), name)
+		if name == "module" {
+			continue // every registered module: TestTypeNameRegistryModules
+		}
+		require.True(t, slices.Equal(want[name], ids.IDs()), "%s: %v", name, ids.IDs())
+		for _, id := range ids.IDs() {
+			require.Equal(t, name, core.StaticTypeName(id))
+		}
+	}
+	for _, name := range []string{"any", "immutable-array", "immutable-dict", "array-iterator", "range-iterator", "format-spec", "value-ptr", "Int", ""} {
+		_, ok := core.LookupTypeName(name)
+		require.False(t, ok, name)
+	}
+	require.Equal(t, "", core.StaticTypeName(value.ArrayIterator))
+	require.Equal(t, "", core.StaticTypeName(value.FormatSpec))
+	require.Equal(t, "", core.StaticTypeName(value.Reserved7))
+}
+
+// A host type registers under one static name: a builtin's, a reserved one, an empty one and one another type holds
+// are refused (kind host) and leave nothing registered; registering again under its own name is no conflict, under
+// another name drops the old.
+func TestTypeNameRegistryHost(t *testing.T) {
+	descr := core.ValueTypeDescr{Name: func(core.Value) string { return "money" }}
+	require.NoError(t, core.SetValueType(223, "core_test.t223", descr)) // a rerun: frees the name the end takes
+	require.NoError(t, core.SetValueType(222, "core_test.money", descr))
+	ids, ok := core.LookupTypeName("core_test.money")
+	require.True(t, ok && ids == core.TypeIDsOf(222))
+	require.Equal(t, "core_test.money", core.StaticTypeName(222))
+	require.NoError(t, core.SetValueType(222, "core_test.money", descr), "the same type under its own name")
+
+	for _, c := range []struct{ name, msg string }{
+		{"core_test.money", `name "core_test.money" is already type 222`},
+		{"int", `"int" is a builtin type's name`},
+		{"function", `"function" is a builtin type's name`},
+		{"module", `"module" is a builtin type's name`},
+		{"undefined", `"undefined" is a builtin type's name`},
+		{"any", `"any" is a reserved name`},
+		{"immutable-array", `"immutable-array" is a reserved name`},
+		{"array-iterator", `"array-iterator" is a reserved name`},
+		{"", "a type needs a name"},
+		// a name a declaration cannot write
+		{"Money", `"Money" is no type name a declaration can write: dot-separated lowercase snake_case identifiers ([a-z_][a-z0-9_]*), no keyword`},
+		{"my-type", `"my-type" is no type name`},
+		{"acme..x", `"acme..x" is no type name`},
+		{".x", `".x" is no type name`},
+		{"x.", `"x." is no type name`},
+		{"1x", `"1x" is no type name`},
+		{"acme.if", `"acme.if" is no type name`},
+		{"func", `"func" is no type name`},
+		{"café", `"café" is no type name`},
+		{"acme x", `"acme x" is no type name`},
+	} {
+		err := core.SetValueType(229, c.name, descr)
+		require.Error(t, err, c.name)
+		e := errs.AsError(err)
+		require.True(t, e != nil && e.Kind == errs.KindHost, c.name)
+		require.True(t, strings.HasPrefix(err.Error(), "host: (SetValueType) type 229: "+c.msg), err.Error())
+		require.Equal(t, "<unknown:229>", core.Value{Type: 229}.TypeName(), c.name+": a refused type is not registered")
+		require.Equal(t, "", core.StaticTypeName(229), c.name)
+	}
+
+	require.NoError(t, core.SetValueType(222, "core_test.cash", descr), "a new name drops the old one")
+	_, ok = core.LookupTypeName("core_test.money")
+	require.False(t, ok)
+	require.Equal(t, "core_test.cash", core.StaticTypeName(222))
+	require.NoError(t, core.SetValueType(223, "core_test.money", descr), "the dropped name is free")
+	for _, name := range []string{"x", "_x", "x_1", "acme.account", "a.b.c_d"} {
+		require.NoError(t, core.SetValueType(223, name, descr), name)
+	}
+	require.NoError(t, core.SetValueType(223, "core_test.money", descr))
+}
+
+// A module registers its value's type under `module` and each type it owns under the name it declares it with,
+// refusing the same names a host type is refused; unregistering it frees them.
+func TestTypeNameRegistryModules(t *testing.T) {
+	descr := core.ValueTypeDescr{Name: func(core.Value) string { return "core_test_mod.thing" }}
+	require.NoError(t, core.NewModule(224, "core_test_mod", true).Type(225, "core_test_mod.thing", descr).Register())
+	ids, ok := core.LookupTypeName("core_test_mod.thing")
+	require.True(t, ok && ids == core.TypeIDsOf(225))
+	mods, _ := core.LookupTypeName("module")
+	require.True(t, mods.Has(224))
+	require.Equal(t, "module", core.StaticTypeName(224))
+
+	require.NoError(t, core.SetValueType(230, "core_test_mod2.taken", descr))
+	positional := core.ValueTypeDescr{Positional: true}
+	for _, c := range []struct {
+		b   *core.ModuleBuilder
+		msg string
+	}{
+		{core.NewModule(226, "core_test_mod2", true).Type(227, "core_test_mod.thing", descr), `type 227: name "core_test_mod.thing" does not start with "core_test_mod2."`},
+		{core.NewModule(226, "core_test_mod2", true).Type(227, "int", descr), `type 227: name "int" does not start with "core_test_mod2."`},
+		{core.NewModule(226, "core_test_mod2", true).Type(227, "core_test_mod2", descr), `type 227: name "core_test_mod2" does not start with "core_test_mod2."`},
+		{core.NewModule(226, "core_test_mod2", true).Type(227, "", descr), `type 227: name "" does not start with "core_test_mod2."`},
+		{core.NewModule(226, "core_test_mod2", true).Type(227, "core_test_mod2.Thing", descr), `type 227: "core_test_mod2.Thing" is no type name a declaration can write`},
+		{core.NewModule(226, "core_test_mod2", true).Type(227, "core_test_mod2.taken", descr), `type 227: name "core_test_mod2.taken" is already type 230`},
+		// every owned descriptor is checked before anything is installed: the good type 227 is not left behind
+		{core.NewModule(226, "core_test_mod2", true).Type(227, "core_test_mod2.a", descr).Type(228, "core_test_mod2.b", positional), "type 228: Positional requires Len"},
+		{core.NewModule(226, "core_test_mod2", true).Type(227, "core_test_mod2.a", descr).Type(228, "core_test_mod2.a", descr), `type 228: name "core_test_mod2.a" declared twice`},
+		{core.NewModule(226, "core_test_mod2", true).Type(224, "core_test_mod2.a", descr), "type id 224 is module 'core_test_mod'"},
+	} {
+		err := c.b.Register()
+		require.Error(t, err, c.msg)
+		require.True(t, strings.HasPrefix(err.Error(), "host: (module core_test_mod2) "+c.msg), err.Error())
+		require.True(t, core.ModuleByType(226) == nil, c.msg)
+		require.Equal(t, "", core.StaticTypeName(226), c.msg)
+		require.Equal(t, "", core.StaticTypeName(227), c.msg)
+		require.Equal(t, "<unknown:227>", core.Value{Type: 227}.TypeName(), c.msg)
+	}
+	_, ok = core.LookupTypeName("core_test_mod2.a")
+	require.False(t, ok, "a refused module binds no name")
+
+	// a refused registration leaves nothing behind, functions included: the same registration is retried
+	double := func(_ core.VM, args []core.Value) (core.Value, error) {
+		return core.IntValue(int64(args[0].Data) * 2), nil
+	}
+	build := func(d core.ValueTypeDescr) *core.ModuleBuilder {
+		return core.NewModule(226, "core_test_mod2", true).PureFn(members.Len, 0, "(x)", double).
+			Type(227, "core_test_mod2.a", descr).Type(228, "core_test_mod2.b", d)
+	}
+	require.Error(t, build(positional).Register())
+	require.NoError(t, build(descr).Register(), "a retry after a refused Register")
+	require.Equal(t, "core_test_mod2.b", core.StaticTypeName(228))
+	r, err := core.ModuleByType(226).New().CallMember(nil, members.Len, "len", []core.Value{core.IntValue(4)})
+	require.NoError(t, err)
+	require.True(t, r == core.IntValue(8))
+	require.NoError(t, core.UnregisterModule(226))
+
+	// a module's type and a module-owned type are the module's: SetValueType refuses both
+	err = core.SetValueType(224, "core_test.over", descr)
+	require.Equal(t, "host: (SetValueType) type 224 is module 'core_test_mod'", err.Error())
+	err = core.SetValueType(225, "core_test.over", descr)
+	require.Equal(t, "host: (SetValueType) type 225 is owned by module 'core_test_mod'", err.Error())
+	require.Equal(t, "core_test_mod.thing", core.StaticTypeName(225))
+
+	require.NoError(t, core.UnregisterModule(224))
+	_, ok = core.LookupTypeName("core_test_mod.thing")
+	require.False(t, ok)
+	mods, _ = core.LookupTypeName("module")
+	require.False(t, mods.Has(224))
+	require.Equal(t, "", core.StaticTypeName(224))
+}
+
+// storeAccepts is design § 2, written out: what each declared builtin type accepts besides itself.
+var storeAccepts = map[string][]string{
+	"int":     {"byte", "bool"},
+	"float":   {"int", "byte", "bool"},
+	"decimal": {"int", "byte", "bool"},
+	"string":  {"runes", "bytes", "rune", "byte"},
+	"runes":   {"string", "bytes", "rune", "byte"},
+	"bytes":   {"string", "runes", "rune", "byte"},
+	"byte":    {"int", "rune", "bool"},
+	"rune":    {"int", "byte"},
+}
+
+func mustTypeSet(t *testing.T, soft bool, names ...string) core.TypeSet {
+	t.Helper()
+	s, err := core.NewTypeSet(soft, names...)
+	require.NoError(t, err, strings.Join(names, " | "))
+	return s
+}
+
+var storeAtX = core.StoreSite{Form: core.StoreVariable, Name: "x"}
+
+// Every cell of the widening table: each declared builtin type given a value of every type accepts its own type as
+// is, the types § 2 lists converted (a new value of the declared type), and refuses every other type —
+// undefined included — with invalid_type; AcceptsType answers the same.
+func TestTypeSetStoreCells(t *testing.T) {
+	converted := map[[2]string]core.Value{
+		{"int", "byte"}: core.IntValue(97), {"int", "bool"}: core.IntValue(1),
+		{"float", "int"}: core.FloatValue(97), {"float", "byte"}: core.FloatValue(97), {"float", "bool"}: core.FloatValue(1),
+		{"decimal", "int"}: core.NewDecimalValue(dec128.FromInt64(97)), {"decimal", "byte"}: core.NewDecimalValue(dec128.FromInt64(97)),
+		{"decimal", "bool"}: core.NewDecimalValue(dec128.FromInt64(1)),
+		{"string", "runes"}: core.NewStringValue("ab"), {"string", "bytes"}: core.NewStringValue("ab"),
+		{"string", "rune"}: core.NewStringValue("a"), {"string", "byte"}: core.NewStringValue("a"),
+		{"runes", "string"}: core.NewRunesValue([]rune("ab"), false), {"runes", "bytes"}: core.NewRunesValue([]rune("ab"), false),
+		{"runes", "rune"}: core.NewRunesValue([]rune("a"), false), {"runes", "byte"}: core.NewRunesValue([]rune("a"), false),
+		{"bytes", "string"}: core.NewBytesValue([]byte("ab"), false), {"bytes", "runes"}: core.NewBytesValue([]byte("ab"), false),
+		{"bytes", "rune"}: core.NewBytesValue([]byte("a"), false), {"bytes", "byte"}: core.NewBytesValue([]byte("a"), false),
+		{"byte", "int"}: core.ByteValue(97), {"byte", "rune"}: core.ByteValue(97), {"byte", "bool"}: core.ByteValue(1),
+		{"rune", "int"}: core.RuneValue(97), {"rune", "byte"}: core.RuneValue(97),
+	}
+	samples := storeSamples(t)
+	for _, declared := range append(slices.Clone(declaredTypeNames), "core_test.host") {
+		set := mustTypeSet(t, false, declared)
+		ids, _ := core.LookupTypeName(declared)
+		for _, s := range samples {
+			cell := declared + " ← " + s.what
+			got, err := set.Store(s.v, storeAtX)
+			switch {
+			case ids.Has(s.v.Type):
+				require.NoError(t, err, cell)
+				require.True(t, got == s.v, cell+": stored as is")
+			case slices.Contains(storeAccepts[declared], s.name):
+				require.NoError(t, err, cell)
+				want := converted[[2]string{declared, s.name}]
+				require.True(t, ids.Has(got.Type), cell+": "+got.TypeName())
+				require.True(t, got.Equal(want), "%s: got %s, want %s", cell, got, want)
+				require.False(t, got.Ptr != nil && got.Ptr == s.v.Ptr, cell+": a converted value is a new value")
+			default:
+				require.Error(t, err, cell)
+				got := s.name // the static name, as a declaration writes it; a type with none by its value's name
+				if got == "" {
+					got = s.v.TypeName()
+				}
+				require.Equal(t, "invalid_type: (x) expects type "+declared+", got "+got, err.Error())
+			}
+			require.Equal(t, err == nil, set.AcceptsType(s.v.Type), cell+": AcceptsType")
+		}
+	}
+	// a converted bytes / runes is its own mutable copy
+	b := core.NewBytesValue([]byte("ab"), true)
+	r, err := mustTypeSet(t, false, "runes").Store(b, storeAtX)
+	require.NoError(t, err)
+	require.False(t, r.Immutable)
+	str := core.NewStringValue("ab")
+	bs, err := mustTypeSet(t, false, "bytes").Store(str, storeAtX)
+	require.NoError(t, err)
+	require.False(t, bs.Immutable)
+	(*core.Bytes)(bs.Ptr).Elements[0] = 'z'
+	require.Equal(t, `"ab"`, str.String(), "the stored bytes are a copy")
+}
+
+// The per-value checks of an accepted type: byte holds an int in 0…255, rune an int in the rune domain, float an
+// int within ±2^53; a byte and a rune convert by their text — a byte 128…255 is its octet escape, a rune is a byte
+// when ASCII or an escape. Past them the store raises invalid_value.
+func TestTypeSetStoreRanges(t *testing.T) {
+	cells := []struct {
+		declared string
+		v        core.Value
+		want     core.Value
+		msg      string
+	}{
+		{"byte", core.IntValue(0), core.ByteValue(0), ""},
+		{"byte", core.IntValue(255), core.ByteValue(255), ""},
+		{"byte", core.IntValue(256), core.Undefined, "invalid_value: (x) byte value out of range [0, 255]: 256"},
+		{"byte", core.IntValue(-1), core.Undefined, "invalid_value: (x) byte value out of range [0, 255]: -1"},
+		{"byte", core.RuneValue(0), core.ByteValue(0), ""},
+		{"byte", core.RuneValue(0x7F), core.ByteValue(0x7F), ""},
+		{"byte", core.RuneValue(0x80), core.Undefined, "invalid_value: (x) cannot convert rune to byte: '\\u0080' is neither ASCII nor an octet escape"},
+		{"byte", core.RuneValue(0xFF), core.Undefined, "invalid_value: (x) cannot convert rune to byte: 'ÿ' is neither ASCII nor an octet escape"},
+		{"byte", core.RuneValue(0x100), core.Undefined, "invalid_value: (x) cannot convert rune to byte: 'Ā' is neither ASCII nor an octet escape"},
+		{"byte", core.RuneValue(0xDC80), core.ByteValue(0x80), ""},
+		{"byte", core.RuneValue(0xDCFF), core.ByteValue(0xFF), ""},
+		{"rune", core.IntValue(0x10FFFF), core.RuneValue(0x10FFFF), ""},
+		{"rune", core.IntValue(0xDCFF), core.RuneValue(0xDCFF), ""}, // an octet escape is a rune
+		{"rune", core.IntValue(0x110000), core.Undefined, "invalid_value: (x) rune value out of range (not a code point): 1114112"},
+		{"rune", core.IntValue(0xD800), core.Undefined, "invalid_value: (x) rune value out of range (not a code point): 55296"},
+		{"rune", core.IntValue(-1), core.Undefined, "invalid_value: (x) rune value out of range (not a code point): -1"},
+		{"rune", core.ByteValue(0), core.RuneValue(0), ""},
+		{"rune", core.ByteValue(0x7F), core.RuneValue(0x7F), ""},
+		{"rune", core.ByteValue(0x80), core.RuneValue(0xDC80), ""},
+		{"rune", core.ByteValue(200), core.RuneValue(0xDCC8), ""},
+		{"rune", core.ByteValue(0xFF), core.RuneValue(0xDCFF), ""},
+		{"float", core.IntValue(1 << 53), core.FloatValue(1 << 53), ""},
+		{"float", core.IntValue(-(1 << 53)), core.FloatValue(-(1 << 53)), ""},
+		{"float", core.IntValue(1<<53 + 1), core.Undefined, "invalid_value: (x) is not exactly representable as a float, got 9007199254740993"},
+		{"float", core.IntValue(-(1<<53 + 1)), core.Undefined, "invalid_value: (x) is not exactly representable as a float, got -9007199254740993"},
+	}
+	for _, c := range cells {
+		got, err := mustTypeSet(t, false, c.declared).Store(c.v, storeAtX)
+		cell := c.declared + " ← " + c.v.String()
+		if c.msg == "" {
+			require.NoError(t, err, cell)
+			require.True(t, got.Type == c.want.Type && got.Equal(c.want), "%s: got %s", cell, got)
+			continue
+		}
+		require.Error(t, err, cell)
+		require.Equal(t, c.msg, err.Error())
+		require.True(t, mustTypeSet(t, false, c.declared).AcceptsType(c.v.Type), cell+": the type is accepted, the value is not")
+	}
+}
+
+// Several types: an exact member first, else the first listed type that accepts the value's TYPE, converted — never a
+// rank of widenings, never the particular value (300 into byte | float picks byte and raises).
+func TestTypeSetStoreSeveral(t *testing.T) {
+	cells := []struct {
+		declared []string
+		v        core.Value
+		want     core.Value
+		msg      string
+	}{
+		// design § 3 "Several types"
+		{[]string{"float", "int"}, core.IntValue(3), core.IntValue(3), ""},
+		{[]string{"float", "int"}, core.FloatValue(3), core.FloatValue(3), ""},
+		{[]string{"int", "string"}, core.True, core.IntValue(1), ""},
+		{[]string{"float", "decimal"}, core.IntValue(3), core.FloatValue(3), ""},
+		{[]string{"decimal", "float"}, core.IntValue(3), core.NewDecimalValue(dec128.FromInt64(3)), ""},
+		// exact before order
+		{[]string{"runes", "string"}, core.NewStringValue("ab"), core.NewStringValue("ab"), ""},
+		{[]string{"bytes", "int", "byte"}, core.ByteValue(7), core.ByteValue(7), ""},
+		// declared order among widenings
+		{[]string{"int", "float"}, core.ByteValue(7), core.IntValue(7), ""},
+		{[]string{"float", "int"}, core.ByteValue(7), core.FloatValue(7), ""},
+		{[]string{"string", "int"}, core.ByteValue(97), core.NewStringValue("a"), ""},
+		// chosen by type: the range of the chosen member raises, no fall-through
+		{[]string{"byte", "float"}, core.IntValue(300), core.Undefined, "invalid_value: (x) byte value out of range [0, 255]: 300"},
+		{[]string{"float", "decimal"}, core.IntValue(1<<53 + 1), core.Undefined, "invalid_value: (x) is not exactly representable as a float, got 9007199254740993"},
+		// refused by every member
+		{[]string{"int", "string"}, core.FloatValue(1.5), core.Undefined, "invalid_type: (x) expects type int | string, got float"},
+		{[]string{"date", "time"}, core.Undefined, core.Undefined, "invalid_type: (x) expects type date | time, got undefined"},
+	}
+	for _, c := range cells {
+		cell := strings.Join(c.declared, " | ") + " ← " + c.v.String()
+		got, err := mustTypeSet(t, false, c.declared...).Store(c.v, storeAtX)
+		if c.msg == "" {
+			require.NoError(t, err, cell)
+			require.True(t, got.Type == c.want.Type && got.Equal(c.want), "%s: got %s (%s)", cell, got, got.TypeName())
+			continue
+		}
+		require.Error(t, err, cell)
+		require.Equal(t, c.msg, err.Error())
+	}
+}
+
+// undefined is stored only by a soft set (`?`), by Any and by a set listing `undefined`; Any stores every value as is
+// and converts nothing.
+func TestTypeSetStoreAbsence(t *testing.T) {
+	soft := mustTypeSet(t, true, "int")
+	got, err := soft.Store(core.Undefined, storeAtX)
+	require.NoError(t, err)
+	require.True(t, got == core.Undefined)
+	got, err = soft.Store(core.True, storeAtX)
+	require.NoError(t, err)
+	require.True(t, got == core.IntValue(1), "a soft set converts as any set does")
+	_, err = soft.Store(core.NewStringValue("a"), storeAtX)
+	require.Equal(t, "invalid_type: (x) expects type int, got string", err.Error())
+	require.True(t, soft.AcceptsType(value.Undefined))
+
+	_, err = mustTypeSet(t, false, "int").Store(core.Undefined, storeAtX)
+	require.Equal(t, "invalid_type: (x) expects type int, got undefined", err.Error())
+	require.False(t, mustTypeSet(t, false, "int").AcceptsType(value.Undefined))
+
+	none := mustTypeSet(t, false, "undefined")
+	_, err = none.Store(core.Undefined, storeAtX)
+	require.NoError(t, err)
+	_, err = none.Store(core.IntValue(1), storeAtX)
+	require.Equal(t, "invalid_type: (x) expects type undefined, got int", err.Error())
+
+	for _, s := range []bool{false, true} {
+		anySet := mustTypeSet(t, s, "any")
+		require.True(t, anySet.Any)
+		for _, sample := range storeSamples(t) {
+			got, err := anySet.Store(sample.v, storeAtX)
+			require.NoError(t, err, sample.what)
+			require.True(t, got == sample.v, sample.what+": any converts nothing")
+			require.True(t, anySet.AcceptsType(sample.v.Type), sample.what)
+		}
+	}
+}
+
+// The refusal's three message forms (variable, argument, result) and the range refusal's prefix, built in one place;
+// the declared set renders as its members' names joined by " | ", `any` for none.
+func TestTypeSetStoreMessages(t *testing.T) {
+	set := mustTypeSet(t, false, "int")
+	cases := []struct {
+		at   core.StoreSite
+		v    core.Value
+		kind string
+		msg  string
+	}{
+		{core.StoreSite{Form: core.StoreVariable, Name: "n"}, core.NewStringValue("a"), errs.KindInvalidType, "(n) expects type int, got string"},
+		{core.StoreSite{Form: core.StoreArgument, Func: "pad", Name: "width"}, core.NewStringValue("a"), errs.KindInvalidArgumentType, "(pad) argument width expects type int, got string"},
+		{core.StoreSite{Form: core.StoreResult, Func: "pad"}, core.FloatValue(1.5), errs.KindInvalidType, "(pad) result expects type int, got float"},
+		{core.StoreSite{Form: core.StoreArgument, Func: "pad", Name: "width"}, core.Undefined, errs.KindInvalidArgumentType, "(pad) argument width expects type int, got undefined"},
+		{core.StoreSite{Form: core.StoreResult, Func: "divmod", Name: "q"}, core.NewStringValue("a"), errs.KindInvalidType, "(divmod) result q expects type int, got string"},
+		// the "got" side is the static type name
+		{core.StoreSite{Form: core.StoreVariable, Name: "n"}, core.NewBytesValue([]byte("ab"), true), errs.KindInvalidType, "(n) expects type int, got bytes"},
+		{core.StoreSite{Form: core.StoreVariable, Name: "n"}, core.NewArrayValue(nil, true), errs.KindInvalidType, "(n) expects type int, got array"},
+		{core.StoreSite{Form: core.StoreVariable, Name: "n"}, core.NewBuiltinClosureValue("c", core.MustSignature("(x)"), nil), errs.KindInvalidType, "(n) expects type int, got function"},
+	}
+	for _, c := range cases {
+		_, err := set.Store(c.v, c.at)
+		e := errs.AsError(err)
+		require.True(t, e != nil && e.Recoverable, c.msg)
+		require.Equal(t, c.kind, e.Kind)
+		require.Equal(t, c.msg, e.Message)
+		require.Equal(t, c.msg, core.NewStoreError(c.at, set, c.v).Message)
+	}
+	byteSet := mustTypeSet(t, false, "byte")
+	for at, msg := range map[core.StoreSite]string{
+		{Form: core.StoreVariable, Name: "b"}:                 "(b) byte value out of range [0, 255]: 300",
+		{Form: core.StoreArgument, Func: "pad", Name: "fill"}: "(pad) argument fill byte value out of range [0, 255]: 300",
+		{Form: core.StoreResult, Func: "pad"}:                 "(pad) result byte value out of range [0, 255]: 300",
+		{Form: core.StoreResult, Func: "divmod", Name: "q"}:   "(divmod) result q byte value out of range [0, 255]: 300",
+	} {
+		_, err := byteSet.Store(core.IntValue(300), at)
+		e := errs.AsError(err)
+		require.True(t, e != nil && e.Kind == errs.KindInvalidValue && e.Recoverable, msg)
+		require.Equal(t, msg, e.Message)
+	}
+
+	require.Equal(t, "int | string", mustTypeSet(t, false, "int", "string").String())
+	require.Equal(t, "int", mustTypeSet(t, true, "int").String(), "the ? belongs to the name")
+	require.Equal(t, "function | module", mustTypeSet(t, false, "function", "module").String())
+	require.Equal(t, "any", mustTypeSet(t, false, "any").String())
+	require.Equal(t, "core_test.host", mustTypeSet(t, false, "core_test.host").String())
+	for _, names := range [][]string{{}, {"nope"}, {"any", "int"}, {"int", "any"}, {"immutable-array"}} {
+		_, err := core.NewTypeSet(false, names...)
+		require.Error(t, err, strings.Join(names, " | "))
+	}
+}
+
+// An int too large to be exactly a float reads the same wherever it is refused: the float parameter reader and a
+// declared float slot's argument store answer one message.
+func TestFloatRangeOneWording(t *testing.T) {
+	n := core.IntValue(1<<53 + 1)
+	_, readErr := core.FloatArg("f", "first", n)
+	_, storeErr := mustTypeSet(t, false, "float").Store(n, core.StoreSite{Form: core.StoreArgument, Func: "f", Name: "first"})
+	require.Equal(t, "invalid_value: (f) argument first is not exactly representable as a float, got 9007199254740993", readErr.Error())
+	require.Equal(t, readErr.Error(), storeErr.Error())
+}
+
+// A type listed again is dropped, keeping each type's first place; the set stores and renders as the shorter list.
+func TestTypeSetDuplicates(t *testing.T) {
+	set := mustTypeSet(t, false, "string", "int", "string", "int")
+	require.Equal(t, 2, len(set.Members))
+	require.Equal(t, "string | int", set.String())
+	require.True(t, slices.Equal(set.Members, mustTypeSet(t, false, "string", "int").Members))
+	got, err := set.Store(core.True, storeAtX)
+	require.NoError(t, err)
+	require.True(t, got == core.IntValue(1))
+	require.Equal(t, "module", mustTypeSet(t, false, "module", "module").String())
+}
+
+// The zero TypeSet is no declared type: a store into it that finds nothing to store is a fatal internal error.
+func TestTypeSetZero(t *testing.T) {
+	_, err := core.TypeSet{}.Store(core.IntValue(1), storeAtX)
+	e := errs.AsError(err)
+	require.True(t, e != nil && e.Kind == errs.KindInternal && !e.Recoverable, "%v", err)
+	_, err = core.TypeSet{Soft: true}.Store(core.Undefined, storeAtX)
+	require.True(t, errs.AsError(err).Kind == errs.KindInternal)
+}
+
+// `module` is every module type at the time of the store, a module registered after the set was built included;
+// another member's ids are fixed.
+func TestTypeSetModuleIsLive(t *testing.T) {
+	set := mustTypeSet(t, false, "module")
+	require.False(t, set.AcceptsType(231))
+	require.NoError(t, core.NewModule(231, "core_test_late", true).Register())
+	defer func() { require.NoError(t, core.UnregisterModule(231)) }()
+	m := core.ModuleByType(231).New()
+	got, err := set.Store(m, storeAtX)
+	require.NoError(t, err)
+	require.True(t, got == m)
+	require.True(t, set.AcceptsType(231))
+	_, err = mustTypeSet(t, false, "function").Store(m, storeAtX)
+	require.Equal(t, "invalid_type: (x) expects type function, got module", err.Error())
 }

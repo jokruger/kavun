@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"unsafe"
 
 	"github.com/jokruger/kavun/core/member"
@@ -99,8 +100,15 @@ type ModuleBuilder struct {
 	descr  ValueTypeDescr
 	roster map[string]Value
 	slots  map[uint64]bool
-	types  map[uint8]ValueTypeDescr
+	types  map[uint8]ownedType
+	fns    map[uint64]*BuiltinFunction // the functions, by absolute slot: written into BuiltinFunctions by Register
 	err    error
+}
+
+// ownedType is a type a module declares (ModuleBuilder.Type): its static name and its descriptor.
+type ownedType struct {
+	name  string
+	descr ValueTypeDescr
 }
 
 // NewModule starts a module of type typeID. pure is the module's grant class: a pure module neither reads nor
@@ -108,7 +116,7 @@ type ModuleBuilder struct {
 func NewModule(typeID uint8, name string, pure bool) *ModuleBuilder {
 	def := &ModuleDef{Name: name, Type: typeID, Pure: pure}
 	def.New = func() Value { return Value{Type: typeID, Immutable: true, Ptr: unsafe.Pointer(def)} }
-	return &ModuleBuilder{def: def, descr: moduleDescr(), roster: map[string]Value{}, slots: map[uint64]bool{}, types: map[uint8]ValueTypeDescr{}}
+	return &ModuleBuilder{def: def, descr: moduleDescr(), roster: map[string]Value{}, slots: map[uint64]bool{}, types: map[uint8]ownedType{}, fns: map[uint64]*BuiltinFunction{}}
 }
 
 // Fn declares a module function the optimizer never folds, at slot (0–127) of the module's builtin-function slots.
@@ -149,7 +157,7 @@ func (b *ModuleBuilder) fn(id member.ID, slot uint64, fn NativeFunc, sig Signatu
 		return b.fail(fmt.Errorf("function %q: slot %d already filled", name, slot))
 	}
 	b.slots[slot] = true
-	BuiltinFunctions[abs] = &BuiltinFunction{FuncInfo: FuncInfo{Name: name, Sig: sig}, Func: fn, Module: b.def.Name, Pure: pure}
+	b.fns[abs] = &BuiltinFunction{FuncInfo: FuncInfo{Name: name, Sig: sig}, Func: fn, Module: b.def.Name, Pure: pure}
 	fnValue := BuiltinFunctionValue(abs)
 	call := func(vm VM, _ Value, _ member.ID, args []Value) (Value, error) { return fn(vm, args) }
 	b.method(id, Method{Fn: call, Pure: pure, Sig: sig, name: b.def.Name + "." + name})
@@ -171,12 +179,14 @@ func (b *ModuleBuilder) Const(id member.ID, val Value) *ModuleBuilder {
 
 // Type declares a type the module owns (fs.file, re.pattern, …), registered together with the module: a builtin
 // module's in 144–191, an embedder module's in the embedder range. This is the only way a module-owned type enters
-// the type table.
-func (b *ModuleBuilder) Type(typeID uint8, descr ValueTypeDescr) *ModuleBuilder {
+// the type table. name is its static name, its full name: the module's name, ".", then the type's own
+// (`fin.year_fraction`); Register refuses one without that prefix, and — as SetValueType does — one that is not
+// dot-separated lowercase snake_case, a builtin type's, reserved, or held by another type.
+func (b *ModuleBuilder) Type(typeID uint8, name string, descr ValueTypeDescr) *ModuleBuilder {
 	if _, ok := b.types[typeID]; ok {
 		return b.fail(fmt.Errorf("type id %d declared twice", typeID))
 	}
-	b.types[typeID] = descr
+	b.types[typeID] = ownedType{name: name, descr: descr}
 	return b
 }
 
@@ -207,7 +217,20 @@ func (b *ModuleBuilder) Register() error {
 	if _, ok := moduleByName[name]; ok {
 		return errs.NewHostError(fmt.Sprintf("(module %s) name already registered", name))
 	}
-	for id := range b.types {
+	if t >= value.FirstUserDefinedType && (typeOwners[t] != nil || embedderTypes[t]) {
+		return errs.NewHostError(fmt.Sprintf("(module %s) type id %d is already a registered type", name, t))
+	}
+	// Everything is checked before anything is installed: a refused module leaves no type, name, owner or function
+	// slot behind, and the same registration can be retried.
+	for abs := range b.fns {
+		if BuiltinFunctions[abs] != nil {
+			return errs.NewHostError(fmt.Sprintf("(module %s) function %q: slot %d already filled", name, b.fns[abs].Name, abs-uint64(t)*ModuleSlotSize))
+		}
+	}
+	ids := slices.Sorted(maps.Keys(b.types))
+	names := map[string]bool{}
+	for _, id := range ids {
+		o := b.types[id]
 		switch {
 		case t < value.FirstUserDefinedType && (id < value.ExecProcess || id > value.Reserved191):
 			return errs.NewHostError(fmt.Sprintf("(module %s) owned type id %d is outside 144–191", name, id))
@@ -215,33 +238,48 @@ func (b *ModuleBuilder) Register() error {
 			return errs.NewHostError(fmt.Sprintf("(module %s) owned type id %d is not a free embedder type id", name, id))
 		case typeOwners[id] != nil:
 			return errs.NewHostError(fmt.Sprintf("(module %s) type id %d is already owned by module '%s'", name, id, typeOwners[id].Name))
+		case moduleDefs[id] != nil:
+			return errs.NewHostError(fmt.Sprintf("(module %s) type id %d is module '%s'", name, id, moduleDefs[id].Name))
+		}
+		if !strings.HasPrefix(o.name, name+".") {
+			return errs.NewHostError(fmt.Sprintf("(module %s) type %d: name %q does not start with %q", name, id, o.name, name+"."))
+		}
+		if err := checkTypeName(id, o.name); err != nil {
+			return errs.NewHostError(fmt.Sprintf("(module %s) type %d: %v", name, id, err))
+		}
+		if names[o.name] {
+			return errs.NewHostError(fmt.Sprintf("(module %s) type %d: name %q declared twice", name, id, o.name))
+		}
+		names[o.name] = true
+		d := o.descr
+		if err := validateDescr(&d, false); err != nil {
+			return errs.NewHostError(fmt.Sprintf("(module %s) type %d: %v", name, id, err))
 		}
 	}
-	for id, d := range b.types {
+	own := b.descr
+	if err := validateDescr(&own, true); err != nil {
+		return errs.NewHostError(fmt.Sprintf("(module %s) type %d: %v", name, t, err))
+	}
+
+	for abs, fn := range b.fns {
+		BuiltinFunctions[abs] = fn
+	}
+	for _, id := range ids {
+		o := b.types[id]
+		installValueType(id, o.descr)
 		if id >= value.FirstUserDefinedType {
-			if err := setUserValueType(id, d, false, "module "+name); err != nil {
-				return err
-			}
-		} else {
-			if err := validateDescr(&d, false); err != nil {
-				return errs.NewHostError(fmt.Sprintf("(module %s) type %d: %v", name, id, err))
-			}
-			setValueType(id, d)
+			embedderTypes[id] = true
 		}
+		bindTypeName(id, o.name)
 		typeOwners[id] = b.def
 		b.def.types = append(b.def.types, id)
 	}
 	b.def.roster = NewRecordValue(b.roster, true)
+	installValueType(t, b.descr)
 	if t >= value.FirstUserDefinedType {
-		if err := setUserValueType(t, b.descr, true, "module "+name); err != nil {
-			return err
-		}
-	} else {
-		if err := validateDescr(&b.descr, true); err != nil {
-			return errs.NewHostError(fmt.Sprintf("(module %s) type %d: %v", name, t, err))
-		}
-		installValueType(t, b.descr)
+		embedderTypes[t] = true
 	}
+	bindModuleType(t)
 	moduleDefs[t] = b.def
 	moduleByName[name] = b.def
 	return nil
@@ -261,10 +299,12 @@ func UnregisterModule(typeID uint8) error {
 	clear(BuiltinFunctions[base : base+ModuleSlotSize])
 	ValueTypes[typeID] = DefaultValueType
 	embedderTypes[typeID] = false
+	unbindTypeName(typeID)
 	for _, id := range def.types {
 		ValueTypes[id] = DefaultValueType
 		embedderTypes[id] = false
 		typeOwners[id] = nil
+		unbindTypeName(id)
 	}
 	moduleDefs[typeID] = nil
 	delete(moduleByName, def.Name)

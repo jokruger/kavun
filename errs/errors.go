@@ -20,6 +20,7 @@ const (
 	// Recoverable kinds.
 	KindDivisionByZero        = "division_by_zero"
 	KindInvalidArgumentType   = "invalid_argument_type"
+	KindInvalidType           = "invalid_type"
 	KindIndexOutOfBounds      = "index_out_of_bounds"
 	KindKeyNotFound           = "key_not_found"
 	KindNotFound              = "not_found"
@@ -229,6 +230,21 @@ func NewInvalidArgumentTypeError(context string, name string, expected string, g
 		Kind:        KindInvalidArgumentType,
 		Recoverable: true,
 		Message:     fmt.Sprintf("(%s) %s expects type %s, got %s", context, pos, expected, got),
+	}
+}
+
+// NewInvalidTypeError is the refusal of a store into a declared slot that is no parameter: a variable — slot "",
+// "(n) expects type int, got string" — or a function's result — slot "result", "(pad) result expects type string,
+// got int". context is the variable's or the function's name, expected the declared type as written, got the
+// stored value's type. A refused argument is invalid_argument_type (NewInvalidArgumentTypeError), as a native's.
+func NewInvalidTypeError(context string, slot string, expected string, got string) *Error {
+	if slot != "" {
+		slot += " "
+	}
+	return &Error{
+		Kind:        KindInvalidType,
+		Recoverable: true,
+		Message:     fmt.Sprintf("(%s) %sexpects type %s, got %s", context, slot, expected, got),
 	}
 }
 

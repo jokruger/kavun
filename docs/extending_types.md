@@ -501,6 +501,15 @@ Registering an embedder type makes your **host version** mandatory: set it with 
 registration and bump it when your types change, or encoding and decoding bytecode refuses (`docs/embedding.md`
 § Bytecode: persisting, signing, compatibility).
 
+A type is registered under one static name — `core.SetValueType(id, name, descr)`, and a module's own type through
+`ModuleBuilder.Type(id, name, descr)` under its full name, the module's name and a dot first (`fin.year_fraction`).
+It is the name the type registry holds for the type: `core.LookupTypeName(name)` answers its id and
+`core.StaticTypeName(id)` its name. A name is one or more dot-separated lowercase snake_case identifiers, none a
+keyword (`money`, `acme.list`; a prefix is the convention). Registration refuses, with a `host` error, a name that
+breaks that rule, a builtin type's name (`int`, `function`, `module`, …), a reserved one (`any`, `immutable-array`,
+an iterator's), a name another type holds, and — through `SetValueType` — an id that is a module's type or a type
+a module owns. The descriptor's `Name` hook still renders each value.
+
 An embedder using `SetValueType` (type IDs 192–255, one space shared with embedder modules — `docs/embedding.md`
 § Your own builtin module) participates in this exact dispatch model with no
 special casing — but **rule 3 is not automatic**: no central dispatcher retries the other operand
@@ -679,7 +688,7 @@ hook: `true` when `x[k]` reads the parts **by position**, as a sequence does (ar
 miss is `invalid_selector`. `Value.IsPositional()` answers the field.
 
 ```go
-core.SetValueType(MyList, core.ValueTypeDescr{
+core.SetValueType(MyList, "acme.list", core.ValueTypeDescr{
 	// ...
 	Len:        func(v core.Value) int64 { return int64(len(toMyList(v).Items)) }, // PURE by contract
 	Positional: true,                                                             // x[k] reads by position

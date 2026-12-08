@@ -12794,6 +12794,8 @@ func TestErrorKindSeverityAndCategory(t *testing.T) {
 	recoverable := []*errs.Error{
 		errs.NewDivisionByZeroError(),
 		errs.NewInvalidArgumentTypeError("f", "first", "int", "string"),
+		errs.NewInvalidTypeError("n", "", "int", "string"),
+		errs.NewInvalidTypeError("f", "result", "int", "string"),
 		errs.NewIndexOutOfBoundsError("f", 5, 2),
 		errs.NewKeyNotFoundError("key access", `"k"`, "dict"),
 		errs.NewInvalidUnpackTypeError("int"),
@@ -12845,6 +12847,9 @@ func TestErrorKindSeverityAndCategory(t *testing.T) {
 	require.Equal(t, errs.CategoryRequirement.String(), errs.NewRequirementError("d").Category.String())
 	require.Equal(t, errs.CategoryRuntime.String(), errs.NewDivisionByZeroError().Category.String())
 	require.Equal(t, errs.CategoryRuntime.String(), errs.NewNotFoundError("index", "d").Category.String())
+	require.Equal(t, errs.NewInvalidArgumentTypeError("f", "x", "int", "string").Category.String(), errs.NewInvalidTypeError("n", "", "int", "string").Category.String())
+	require.Equal(t, "invalid_type: (n) expects type int, got string", errs.NewInvalidTypeError("n", "", "int", "string").Error())
+	require.Equal(t, "invalid_type: (f) result expects type int, got string", errs.NewInvalidTypeError("f", "result", "int", "string").Error())
 
 	// Fatal is "the VM cannot continue" only. A limit the script's own arguments drove is NOT here — it is a
 	// recoverable invalid_value, because the script could have asked for less.
@@ -12896,7 +12901,7 @@ try := func(f) result { defer func(){ e := recover(); if e != undefined { result
 
 func TestHostSetupMistakesAreFatalHostErrors(t *testing.T) {
 	// Registering over a builtin type slot is a host mistake, not a script fault.
-	err := core.SetValueType(1, core.ValueTypeDescr{})
+	err := core.SetValueType(1, "host_type", core.ValueTypeDescr{})
 	require.Error(t, err)
 	e := errs.AsError(err)
 	require.NotNil(t, e)

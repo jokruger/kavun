@@ -26,7 +26,7 @@ func New(n int64) core.Value {
 // member names its table uses are bound earlier still, while the package's variables are initialized.
 func init() {
 	core.SetHostVersion(1, 0)
-	if err := core.SetValueType(TypeGadget, core.ValueTypeDescr{
+	if err := core.SetValueType(TypeGadget, "gadget", core.ValueTypeDescr{
 		Name:    func(core.Value) string { return "gadget" },
 		String:  func(v core.Value) string { return fmt.Sprintf("gadget(%d)", int64(v.Data)) },
 		Methods: gadgetMethods,

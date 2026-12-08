@@ -35,7 +35,7 @@ import (
 
 // moduleExtras declares what the directives do not: the module's owned type.
 func moduleExtras(m *core.ModuleBuilder) {
-	m.Type(value.FsFile, TypeFile)
+	m.Type(value.FsFile, fileTypeName, TypeFile)
 }
 
 // The [`open_file`](#open_file) flag that opens the file read-only.

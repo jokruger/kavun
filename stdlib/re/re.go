@@ -43,7 +43,7 @@ import (
 
 // moduleExtras declares what the directives do not: the module's owned type.
 func moduleExtras(m *core.ModuleBuilder) {
-	m.Type(value.RePattern, TypePattern)
+	m.Type(value.RePattern, patternTypeName, TypePattern)
 }
 
 // Compile the regular expression `src`; a malformed expression raises `invalid_value`.

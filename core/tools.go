@@ -934,14 +934,25 @@ func octetElement(name string, e Value) (byte, bool, error) {
 //
 // PURE by contract.
 func byteRangeError(name string, n int64) error {
-	return errs.NewInvalidValueError(fmt.Sprintf("(%s) byte value out of range [0, 255]: %d", name, n))
+	return errs.NewInvalidValueError("(" + name + ") " + byteRangeDetail(n))
+}
+
+// byteRangeDetail is the one wording of an int outside [0, 255] where a byte is stored: the element stores' and
+// the declared byte slot's (TypeSet.Store).
+func byteRangeDetail(n int64) string {
+	return fmt.Sprintf("byte value out of range [0, 255]: %d", n)
 }
 
 // runeRangeError is byteRangeError's runes twin: n outside the rune domain (not a code point).
 //
 // PURE by contract.
 func runeRangeError(name string, n int64) error {
-	return errs.NewInvalidValueError(fmt.Sprintf("(%s) rune value out of range (not a code point): %d", name, n))
+	return errs.NewInvalidValueError("(" + name + ") " + runeRangeDetail(n))
+}
+
+// runeRangeDetail is byteRangeDetail's runes twin: n outside the rune domain.
+func runeRangeDetail(n int64) string {
+	return fmt.Sprintf("rune value out of range (not a code point): %d", n)
 }
 
 // elementsConvResult answers an array's element-list conversion name (string, runes, bytes, dict, record) given the
