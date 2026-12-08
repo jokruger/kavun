@@ -97,7 +97,8 @@ Truthiness:
 | everything else        | yes                                                |
 
 Truthiness has two spellings — the member `x.is_true()` and the free `is_true(x)` (which also serves `record`,
-the one type with no member surface — `r.is_true()` calls a field named `is_true`) — plus the implicit contexts (`if`, `!`, `&&`/`||`).
+the one type with no member surface — `r.is_true()` calls a field named `is_true`) — plus the implicit contexts (`if`,
+the condition of `if c then a else b`, `!`, `&&`/`||`).
 
 `&&` and `||` answer a `bool`. Each reads its operands by their truthiness, as `!` does, and short-circuits: `a && b`
 evaluates `b` only when `a` is truthy, `a || b` only when `a` is falsy. An operand that is read and has no truth value
@@ -618,10 +619,10 @@ written out explicitly.
 
 ## Expressions
 
-Kavun has arithmetic, comparison, logical, bitwise, membership, and conditional operators.
+Kavun has arithmetic, comparison, logical, bitwise and membership operators, and the conditional value.
 
 ```go
-x := 10 > 5 ? "yes" : "no"
+x := if 10 > 5 then "yes" else "no"
 found := "el" in "hello"      // true - substring check
 found2 := 2 in [1, 2, 3]      // true - element check
 has_key := "a" in {a: 1}      // true - key check
@@ -642,7 +643,8 @@ From lowest to highest:
 | 5     | `+` `-` `\|` `^`                          |
 | 6     | `*` `/` `%` `<<` `>>` `&` `&^`            |
 
-Unary operators: `-`, `+` (the numeric identity: answers on the types `-` answers on — `int`, `float`, `decimal`, `byte` — and raises `invalid_unary_operator` on any other), `!`, `^` (bitwise complement). Ternary `?:` binds looser than all binary operators. The
+Unary operators: `-`, `+` (the numeric identity: answers on the types `-` answers on — `int`, `float`, `decimal`, `byte` — and raises `invalid_unary_operator` on any other), `!`, `^` (bitwise complement). The conditional value
+`if c then a else b` is not in the table: it extends as far as it can ([Conditional value](#conditional-value-if--then--else)). The
 range literal `..` is not in the binary climb: its high bound is an arithmetic expression, so `1..n+1` means
 `1..(n+1)` and `1..n < 5` means `(1..n) < 5` (a runtime error, since a range isn't comparable with `<` — wrap the
 range in `.array()` or similar first if you need that); its low bound is the whole binary expression before it, a
@@ -654,7 +656,8 @@ parentheses: `a < b < c`, `a == b == c`, `a in xs == true` are parse errors, bec
 parses `x > (0 & y) > 0`. An unparenthesized `!` operand of a comparison is refused the same way: `!x > 0` reads
 `!(x > 0)` in some languages and `(!x) > 0` in others. Unary `-` is unaffected (`-x > 0`). `??` written without
 parentheses next to `&&`, `||` or a comparison is refused too: `a ?? b || c` reads `(a ?? b) || c` or
-`a ?? (b || c)`. Parentheses make one reading, and `&&` / `||` join comparisons; the error's hint writes the forms
+`a ?? (b || c)`. A conditional value inside another expression or as a condition takes parentheses too
+(`1 + if c then a else b * 2` reads two ways). Parentheses make one reading, and `&&` / `||` join comparisons; the error's hint writes the forms
 from your operands:
 
 ```go
@@ -668,6 +671,8 @@ flags & 4 == 0       // (flags & 4) == 0 -- one comparison, one reading
 a < b < c            // Parse Error: comparisons do not chain
 !x > 0               // Parse Error: a '!' operand of a comparison takes parentheses
 a ?? b || c          // Parse Error: '??' next to '&&', '||' or a comparison takes parentheses
+1 + (if c then a else b)  // the conditional value as an operand
+1 + if c then a else b    // Parse Error: a conditional value inside another expression takes parentheses
 ```
 
 ### Absence fallback (`??`)
@@ -693,13 +698,59 @@ parentheses (`(d.?n ?? 0) > 5`), and the error's hint writes them around the `??
 error whose hint writes `x ?= v`): `x ?= v` is `x = x ?? v` for a variable, and `d[k] = d[?k] ?? v` /
 `r.k = r.?k ?? v` for a part, with the soft read ([Conditional assignment](#conditional-assignment-)).
 
+### Conditional value (`if … then … else`)
+
+`if c then a else b` answers `a` when `c` is true and `b` otherwise; only the chosen one is evaluated. `c` is read by
+its truthiness, as the `if` statement reads its condition (a function or NaN raises). `else` is required, and
+`else if` chains. The statement `if c { … }` chooses what to do; this form chooses a value:
+
+```go
+rate := if income > 50000 then 0.2 else 0.1
+tier := if score > 700 then "A" else if score > 600 then "B" else "C"
+abs := x => if x < 0 then -x else x
+total := 1 + (if member then 0 else fee)
+```
+
+It starts where an expression starts — after `:=`, `=`, `return`, `=>`, in a call argument, an element, a field
+value, an index key or slice bound (`xs[if c then 0 else 1]`), an f-string's `{…}` — and its last branch extends as
+far as it can: `if c then a else b + 1` adds 1 to `b` only. So where something could follow it, it takes
+parentheses: as an operand of an operator, as a condition (`if (if a then b else c) { … }`, the condition of a
+loop or of another conditional value), and as an `if` written directly in a `then` branch
+(`if a then (if b then x else y) else z`). `then` is a keyword only right after the condition; it stays usable as a
+name.
+
+A line may break before or after `then` and `else`, so a chain is written one arm per line:
+
+```go
+tier := if score > 700 then "A"
+        else if score > 600 then "B"
+        else "C"
+```
+
+At a statement's start, `if c then a else b` is the form used as a statement — `if ok then save() else log()` —
+and takes no init statement; `if c { … }` is the `if` statement, whose `else` stays on the line of its `}`. A `{`
+after `then` or `else` is a record literal (`cfg := if dev then {debug: true} else {debug: false}`); statements go in
+the `if` statement's blocks, and a record that fails to parse there says so.
+
+There is no `c ? a : b`: it is a parse error whose hint writes `if c then a else b` from your operands.
+
+```go
+x := if c then 1 else 2 + 3       // 1, or 5 -- the last branch takes `+ 3`
+x := (if c then 1 else 2) + 3     // 4 or 5
+x := 1 + if c then 2 else 3       // Parse Error: a conditional value inside another expression takes parentheses
+x := if a then if b then 1 else 2 else 3   // Parse Error: a conditional value written in a 'then' branch takes parentheses
+if if a then b else c { }         // Parse Error: a conditional value as a condition takes parentheses
+x := c ? 1 : 2                    // Parse Error: there is no '? :' operator
+```
+
 ### Complete operator list
 
 | Category                   | Operators                                                  |
 | -------------------------- | ---------------------------------------------------------- |
 | Arithmetic and bitwise     | `+` `-` `*` `/` `%` `&` `\|` `^` `<<` `>>` `&^`            |
 | Comparison and logical     | `==` `!=` `<` `<=` `>` `>=` `&&` `\|\|` `!`                |
-| Membership and conditional | `in` `not in` `?:`                                         |
+| Membership                 | `in` `not in`                                              |
+| Conditional value          | `if` … `then` … `else` …                                   |
 | Absence fallback           | `??`                                                       |
 | Range literal               | `..` `..:`                                                 |
 | Assignment and declaration | `=` `:=`                                                   |
@@ -755,8 +806,8 @@ buildable sequences (`array`/`string`/`runes`/`bytes`) — `x * n` is `x.repeat(
 `invalid_binary_operator` whatever their value (`"ab" * "2"`, `"ab" * 2.0` — write `x.repeat(int(n))`), and so does a
 type that is no count; there is no reflected `n * x`, and element-wise arithmetic is reserved for a future dotted family
 (`.+ .- .* ./`).
-An `undefined` operand answers only questions about itself: `==` and `!=`, `??`, and truthiness (`!`, `?:`, `&&`,
-`||`, `if`) answer as they do for any value; `undefined in xs` answers on an array (an element like any other), while
+An `undefined` operand answers only questions about itself: `==` and `!=`, `??`, and truthiness (`!`, `&&`, `||`,
+`if`, `if … then … else`) answer as they do for any value; `undefined in xs` answers on an array (an element like any other), while
 text, a dict and a range refuse `undefined` as any argument of the wrong type (`invalid_argument_type`). Every
 other operator that needs the value raises — `invalid_binary_operator` with `undefined` on either side (`undefined + 1`,
 `"a" + u`, `u < 18`), `invalid_unary_operator` for `-u`, `+u` and `^u` — and so do the compound assignments and `++` /
@@ -1170,7 +1221,7 @@ r.?zz.?b.?c         // undefined - every step that may be absent is marked
 ### Placeholder syntax (`_`)
 
 A bare `_` used as a direct operand of a call, method call, field selector, unary/binary operator, index, key list,
-name form, subset access, slice, or ternary is pure syntax sugar for an arrow lambda: each distinct `_` becomes a
+name form, subset access, slice, or conditional value is pure syntax sugar for an arrow lambda: each distinct `_` becomes a
 fresh parameter (left to right), and the enclosing node becomes the lambda body.
 
 ```go
@@ -1182,7 +1233,7 @@ _(2, 5)              // same as: f => f(2, 5) -- '_' can be the callee too
 _.name               // same as: x => x.name
 _ + _                // same as: (x, y) => x + y
 arr[_]               // same as: x => arr[x]
-_ ? "yes" : "no"     // same as: x => x ? "yes" : "no"
+if _ then "yes" else "no"   // same as: x => if x then "yes" else "no"
 ```
 
 **Scope is exactly the closest qualifying node** — `_` nested inside a deeper qualifying node binds to that inner node
@@ -1347,7 +1398,7 @@ answers the same pair, and a member that takes a callback calls it in the fewest
 A function value's **name** — shown in its render and in its wrong-count errors — is the **static path** it is
 defined at: walking outward from the literal, each step that is a static name adds a segment (the variable it is
 assigned to, a `.field` or `["field"]` target, a key of an enclosing record literal), and the first other step (an
-integer or computed index, an array element, a call argument, `return`, a `?:` branch) ends the walk. A function
+integer or computed index, an array element, a call argument, `return`, a branch of `if … then … else`) ends the walk. A function
 with no segment is anonymous, shown as `anonymous@file:line:col` — where its literal starts. A function exported
 by a source module is rooted at the module's name (the file's stem, or the key the embedder gave its source), and
 the name is the definition's: assigning the function elsewhere keeps it.

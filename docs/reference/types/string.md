@@ -771,8 +771,8 @@ Map each element through the callback, then concatenate: a run result splices in
 The callback gets the element, or `(index, element)` when it does not accept one argument ([callbacks](#callbacks)).
 
 ```go
-"a-b".flat_map(func(c) { return c == '-' ? " / " : c })  // => "a / b"
-"a-b".flat_map(func(c) { return c == '-' ? undefined : c })  // => "ab" — undefined dropped
+"a-b".flat_map(func(c) { return if c == '-' then " / " else c })  // => "a / b"
+"a-b".flat_map(func(c) { return if c == '-' then undefined else c })  // => "ab" — undefined dropped
 ```
 
 <a id="float"></a>

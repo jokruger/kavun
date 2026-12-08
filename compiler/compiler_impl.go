@@ -281,8 +281,8 @@ func (c *Compiler) compileExpression(node ast.Expression, name string) (err erro
 	case *expression.Binary:
 		return c.compileBinaryExpr(node)
 
-	case *expression.Ternary:
-		return c.compileTernaryExpr(node)
+	case *expression.Conditional:
+		return c.compileConditionalExpr(node)
 
 	case *expression.Identifier:
 		return c.compileIdentifier(node)
@@ -518,7 +518,7 @@ func (c *Compiler) compileFallback(node *expression.Binary) error {
 	return c.changeJumpAddr(jump, len(c.currentInstructions()))
 }
 
-func (c *Compiler) compileTernaryExpr(node *expression.Ternary) (err error) {
+func (c *Compiler) compileConditionalExpr(node *expression.Conditional) (err error) {
 	if err = c.compileCondition(node.Cond); err != nil {
 		return err
 	}
@@ -528,7 +528,7 @@ func (c *Compiler) compileTernaryExpr(node *expression.Ternary) (err error) {
 	if err != nil {
 		return err
 	}
-	if err = c.CompileNode(node.True); err != nil {
+	if err = c.CompileNode(node.Then); err != nil {
 		return err
 	}
 
@@ -543,7 +543,7 @@ func (c *Compiler) compileTernaryExpr(node *expression.Ternary) (err error) {
 	if err = c.changeJumpAddr(jumpPos1, curPos); err != nil {
 		return err
 	}
-	if err = c.CompileNode(node.False); err != nil {
+	if err = c.CompileNode(node.Else); err != nil {
 		return err
 	}
 

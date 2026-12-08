@@ -611,7 +611,7 @@ so a value of it behaves as any other host value.
   above; `x == undefined` is whatever that hook answers.
 - Inside a container's equality (array, record, dict, an error's payload) it is compared through its `Equal` hook:
   `[a] == [b]` is `true` exactly when the hook says `a` equals `b`.
-- A boolean context (`if x`, `!x`, `x ? a : b`, `&&` / `||`, `is_true(x)`, a test callback answering it) calls its
+- A boolean context (`if x`, `!x`, `if x then a else b`, `&&` / `||`, `is_true(x)`, a test callback answering it) calls its
   `IsTrue` hook — a callable container type can answer its emptiness there.
 - `unique` / `dedup` (and their `_by` keys) compare it through its `Equal` hook, as any other element.
 - It is a value wherever a value is taken. As the argument of a value form (`contains`, `in`, `index`,

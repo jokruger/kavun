@@ -426,12 +426,12 @@ func TestComputeMaxStack_Compile_Exact(t *testing.T) {
 			nil,
 		},
 
-		// --- Conditional / ternary ---
+		// --- Conditional value ---
 		{
-			"ternary a ? b : c",
+			"conditional if a then b else c",
 			// both arms produce exactly 1 value on stack
 			`a := true; b := 1; c := 2
-			 x := a ? b : c`,
+			 x := if a then b else c`,
 			1,
 			nil,
 		},

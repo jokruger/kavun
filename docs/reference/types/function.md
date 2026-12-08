@@ -49,8 +49,8 @@ callbacks](../../types.md#lambda-callbacks).
 ## Equality and truth
 
 A function is not data: `==` asks whether two values hold the same data, so a function has no equality and no
-truth value. A misspelled or unfinished call (`s.is_empty == true`, `s.is_empty ? 1 : 2`) would otherwise compare
-or test silently; instead it raises, and the hint names the call.
+truth value. A misspelled or unfinished call (`s.is_empty == true`, `if s.is_empty then 1 else 2`) would otherwise
+compare or test silently; instead it raises, and the hint names the call.
 
 - As an operand of `==` / `!=` a function raises `invalid_binary_operator`, whatever the other side — except
 `undefined`: `f == undefined` is `false` and `f != undefined` is `true`, the presence test. A function literal
@@ -59,8 +59,8 @@ written as an operand of `==` / `!=` is a compile error. Identity is [`is_same`]
 matches any function, uncompared, and no other value — two records with the same data fields and function fields
 are equal, and so are `error(f)` and `error(g)`. A search (`contains`, `in`, `index`, `count`, …) never matches a
 function element against a value; `unique` and `dedup` raise on any function element.
-- In a boolean context (`if f`, `f ? a : b`, `!f`, an operand of `&&` / `||` that is read, `is_true(f)`, a test
-callback answering a function) a function raises `invalid_value`. Presence is `cb != undefined` or
+- In a boolean context (`if f`, `if f then a else b`, `!f`, an operand of `&&` / `||` that is read, `is_true(f)`, a
+test callback answering a function) a function raises `invalid_value`. Presence is `cb != undefined` or
 `is_function(cb)`; a default is `cb ?= default_fn`.
 
 ```go
@@ -175,10 +175,10 @@ f.is_same(1)                     // Error: invalid_argument_type
 
 Raise: a function has no truth value.
 
-A function is neither true nor false, so every boolean context refuses it — `if f`, `f ? a : b`, `!f`, an operand
-of `&&` / `||` that is read, `is_true(f)`, a test callback that answers a function — with `invalid_value`, as float
-NaN is refused. Most often the function is a member not called (`s.is_empty` for `s.is_empty()`); presence is
-tested with `cb != undefined` or `is_function(cb)`, and a default is supplied with `cb ?= default_fn`.
+A function is neither true nor false, so every boolean context refuses it — `if f`, `if f then a else b`, `!f`, an
+operand of `&&` / `||` that is read, `is_true(f)`, a test callback that answers a function — with `invalid_value`,
+as float NaN is refused. Most often the function is a member not called (`s.is_empty` for `s.is_empty()`);
+presence is tested with `cb != undefined` or `is_function(cb)`, and a default is supplied with `cb ?= default_fn`.
 
 ```go
 len.is_true()         // Error: invalid_value

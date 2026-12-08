@@ -585,8 +585,8 @@ bool variable into an int; `[true].sum()` is a `bool` while `[true, true].sum()`
 `[1, true].unique()` → `[1]` (a bool equals its number, as in Python); equality through a rune or byte is not
 transitive.
 
-**Exception.** The boolean context: a context expecting only a `bool` (`if`, `? :`, `!`, the operands of `&&` /
-`||`, a test's result) reads any value by its truthiness, `x != T()` — the one reading every type has, where a
+**Exception.** The boolean context: a context expecting only a `bool` (`if`, the condition of `if … then … else`,
+`!`, the operands of `&&` / `||`, a test's result) reads any value by its truthiness, `x != T()` — the one reading every type has, where a
 conversion would refuse most values.
 
 ```go
@@ -612,7 +612,10 @@ xs["1"]; "ab" * 2.0; d[1]         // raise — no text or float position or coun
 `a < b < c` reads as `a < b && b < c` in mathematics and as `(a < b) < c` by evaluation order; a chained comparison
 is a compile error whose hint writes the intended form. An unparenthesized `!` operand of a comparison is refused
 the same way: `!x > 0` reads `!(x > 0)` in Python and R, `(!x) > 0` in C and JavaScript; so is `??` next to `&&`,
-`||` or a comparison (`a ?? b || c`: `(a ?? b) || c` or `a ?? (b || c)`). A statement too: `x = 1`
+`||` or a comparison (`a ?? b || c`: `(a ?? b) || c` or `a ?? (b || c)`), and a conditional value inside another
+expression, as a condition or directly in a `then` branch (`1 + if c then a else b * 2`: is `* 2` in the `else`
+branch?). A
+statement too: `x = 1`
 could assign an outer `x` or declare a new one, decided by context not visible at the line — so a variable is
 declared only by `:=` or `var`, and `=` on a name no scope declares is a compile error whose hint writes the
 declaration.
@@ -628,12 +631,13 @@ a < b < c          // compile error; hint: compare each pair: a < b && b < c
 x > 0 & y > 0      // compile error (x > (0 & y) > 0); hint: parenthesize each comparison: (x > 0) & (y > 0)
 !x > 0             // compile error; hint: write !(x > 0), or (!x) > 0 to compare the negation
 a ?? b || c        // compile error; hint: parenthesize: (a ?? b) || c
+1 + if c then a else b   // compile error; hint: parenthesize: (if c then a else b)
 flags & 4 == 0     // (flags & 4) == 0 — one comparison, one reading
 totl = total + 1   // compile error: 'totl' is not declared; hint: declare it: totl := …, or did you mean total?
 ```
 
-**Pinned by.** `TestParseComparisonChain` and `TestParseFallback` (the refusals, positions and hints),
-`TestParsePrecedence` (the forms that parse), `TestChainHintsCompile` (every spelling a hint writes compiles),
+**Pinned by.** `TestParseComparisonChain`, `TestParseFallback` and `TestParseConditional` (the refusals, positions
+and hints), `TestParsePrecedence` (the forms that parse), `TestChainHintsCompile` (every spelling a hint writes compiles),
 `TestCompilerDeclaration` (`=`, `?=`, the compound operators and `++` / `--` on an undeclared name, in
-every scope), `TestMistakeCorpus` (the `chain/`, `not/`, `fallback/` and `declare/` rows),
+every scope), `TestMistakeCorpus` (the `chain/`, `not/`, `fallback/`, `conditional/` and `declare/` rows),
 `TestSituationalHintAdvice` (every spelling a hint writes runs).

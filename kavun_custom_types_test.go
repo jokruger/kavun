@@ -671,7 +671,7 @@ func TestHostCallableKeepsEqualityAndTruth(t *testing.T) {
 		// container equality through the hook, no slot rule
 		expectRun(t, `out = [[a] == [b], [a] == [c], {k: a} == {k: b}, {k: a} == {k: c}, [n] == [m], [n] == [z], error(a) == error(b), error(a) == error(c)]`, opts(), ARR{true, false, true, false, true, false, true, false})
 		// a boolean context by the type's own IsTrue hook
-		expectRun(t, `out = [e ? 1 : 2, a ? 1 : 2, !e, !a, is_true(a), z ? 1 : 2, n ? 1 : 2, e || false, a && true]`, opts(), ARR{2, 1, true, false, true, 2, 1, false, true})
+		expectRun(t, `out = [if e then 1 else 2, if a then 1 else 2, !e, !a, is_true(a), if z then 1 else 2, if n then 1 else 2, e || false, a && true]`, opts(), ARR{2, 1, true, false, true, 2, 1, false, true})
 		expectRun(t, `out = 0; if e { out = 1 } else { out = 2 }`, opts(), 2)
 		expectRun(t, `out = [a, e, c].keep_if(x => x).len()`, opts(), 2)
 		// searches and unique / dedup treat it as any other value

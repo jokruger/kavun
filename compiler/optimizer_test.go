@@ -587,8 +587,8 @@ func TestOptimizer_SimplifyConstantConditions(t *testing.T) {
 			oc:          only,
 		},
 		{
-			name:        "ternary with constant condition",
-			src:         `out = (true ? 1 : 2)`,
+			name:        "conditional value with constant condition",
+			src:         `out = (if true then 1 else 2)`,
 			wantAST:     `out = (1)`,
 			wantChanged: []string{"simplifyConstantConditions"},
 			wantOut:     1,
@@ -1434,8 +1434,8 @@ func TestOptimizer_DynamicTypingCornerCases(t *testing.T) {
 			oc:      compiler.O3,
 		},
 		{
-			name:    "ternary does not evaluate the untaken side effect/error branch",
-			src:     `out = true ? 1 : (1 / 0)`,
+			name:    "conditional value does not evaluate the untaken side effect/error branch",
+			src:     `out = if true then 1 else (1 / 0)`,
 			wantOut: 1,
 			oc:      compiler.O3,
 		},

@@ -251,13 +251,12 @@ func binaryExpr(
 	return &expression.Binary{LHS: x, RHS: y, Token: op, TokenPos: pos}
 }
 
-func condExpr(
-	cond, trueExpr, falseExpr ast.Expression,
-	questionPos, colonPos core.Pos,
-) *expression.Ternary {
-	return &expression.Ternary{
-		Cond: cond, True: trueExpr, False: falseExpr,
-		QuestionPos: questionPos, ColonPos: colonPos,
+func conditional(
+	cond, then, els ast.Expression,
+	ifPos, thenPos, elsePos core.Pos,
+) *expression.Conditional {
+	return &expression.Conditional{
+		IfPos: ifPos, Cond: cond, ThenPos: thenPos, Then: then, ElsePos: elsePos, Else: els,
 	}
 }
 
@@ -552,12 +551,14 @@ func equalExpr(t *testing.T, expected, actual ast.Expression) {
 		require.Equal(t, expected.ModuleName, actual.(*expression.Import).ModuleName)
 		require.Equal(t, int(expected.TokenPos), int(actual.(*expression.Import).TokenPos))
 		require.Equal(t, expected.Token, actual.(*expression.Import).Token)
-	case *expression.Ternary:
-		equalExpr(t, expected.Cond, actual.(*expression.Ternary).Cond)
-		equalExpr(t, expected.True, actual.(*expression.Ternary).True)
-		equalExpr(t, expected.False, actual.(*expression.Ternary).False)
-		require.Equal(t, expected.QuestionPos, actual.(*expression.Ternary).QuestionPos)
-		require.Equal(t, expected.ColonPos, actual.(*expression.Ternary).ColonPos)
+	case *expression.Conditional:
+		a := actual.(*expression.Conditional)
+		equalExpr(t, expected.Cond, a.Cond)
+		equalExpr(t, expected.Then, a.Then)
+		equalExpr(t, expected.Else, a.Else)
+		require.Equal(t, expected.IfPos, a.IfPos)
+		require.Equal(t, expected.ThenPos, a.ThenPos)
+		require.Equal(t, expected.ElsePos, a.ElsePos)
 	case *expression.UnpackTarget:
 		a := actual.(*expression.UnpackTarget)
 		require.Equal(t, expected.From, a.From)
@@ -1424,49 +1425,231 @@ func TestParseChar(t *testing.T) {
 	expectParseError(t, `'Aあ'`)
 }
 
-func TestParseCondExpr(t *testing.T) {
-	expectParse(t, "a ? b : c", func(p pfn) []ast.Statement {
+func TestParseConditional(t *testing.T) {
+	const (
+		ternaryMsg            = "there is no '? :' operator"
+		conditionalOperandMsg = "a conditional value inside another expression takes parentheses"
+		conditionalThenMsg    = "a conditional value written in a 'then' branch takes parentheses"
+		conditionalCondMsg    = "a conditional value as a condition takes parentheses"
+	)
+	expectParse(t, "x := if a then b else c", func(p pfn) []ast.Statement {
 		return stmts(
-			exprStmt(
-				condExpr(
-					ident("a", p(1, 1)),
-					ident("b", p(1, 5)),
-					ident("c", p(1, 9)),
-					p(1, 3),
-					p(1, 7))))
-	})
-	expectParse(t, `a ?
-b :
-c`, func(p pfn) []ast.Statement {
-		return stmts(
-			exprStmt(
-				condExpr(
-					ident("a", p(1, 1)),
-					ident("b", p(1, 5)),
-					ident("c", p(1, 9)),
-					p(1, 3),
-					p(1, 7))))
+			assignStmt(
+				exprs(ident("x", p(1, 1))),
+				exprs(conditional(
+					ident("a", p(1, 9)),
+					ident("b", p(1, 16)),
+					ident("c", p(1, 23)),
+					p(1, 6), p(1, 11), p(1, 18))),
+				tokens.Define, p(1, 3)))
 	})
 
-	expectParseString(t, `a ? b : c`, "(a ? b : c)")
-	expectParseString(t, `a + b ? c - d : e * f`,
-		"((a + b) ? (c - d) : (e * f))")
-	expectParseString(t, `a == b ? c + (d / e) : f ? g : h + i`,
-		"((a == b) ? (c + ((d / e))) : (f ? g : (h + i)))")
-	expectParseString(t, `(a + b) ? (c - d) : (e * f)`,
-		"(((a + b)) ? ((c - d)) : ((e * f)))")
-	expectParseString(t, `a + (b ? c : d) - e`, "((a + ((b ? c : d))) - e)")
-	expectParseString(t, `a ? b ? c : d : e`, "(a ? (b ? c : d) : e)")
-	expectParseString(t, `a := b ? c : d`, "a := (b ? c : d)")
-	expectParseString(t, `x := a ? b ? c : d : e`,
-		"x := (a ? (b ? c : d) : e)")
+	// the branches and the condition are whole expressions; the form extends as far as it can
+	expectParseString(t, `x := if a then b else c`, "x := (if a then b else c)")
+	expectParseString(t, `x := if a + b then c - d else e * f`, "x := (if (a + b) then (c - d) else (e * f))")
+	expectParseString(t, `x := if a == b then c + (d / e) else if f then g else h + i`,
+		"x := (if (a == b) then (c + ((d / e))) else (if f then g else (h + i)))")
+	expectParseString(t, `x := if s > 700 then "A" else if s > 600 then "B" else "C"`,
+		`x := (if (s > 700) then "A" else (if (s > 600) then "B" else "C"))`)
+	expectParseString(t, `x := 1 + (if a then b else c) - e`, "x := ((1 + ((if a then b else c))) - e)")
+	expectParseString(t, `x := if a then (if b then c else d) else e`, "x := (if a then ((if b then c else d)) else e)")
+	expectParseString(t, `x := if a then b else c ?? d`, "x := (if a then b else (c ?? d))")
+	expectParseString(t, `x := if a then b else 1..3`, "x := (if a then b else 1..3)")
+	expectParseString(t, `x ?= if c then 1 else 2`, `x ?= (if c then 1 else 2)`)
+	expectParseString(t, `x += if c then 1 else 2`, `x += (if c then 1 else 2)`)
+	expectParseString(t, `return if c then 1 else 2`, `return (if c then 1 else 2)`)
+	expectParseString(t, `f(if c then 1 else 2, 3)`, `f((if c then 1 else 2), 3)`)
+	expectParseString(t, `x := [if c then 1 else 2, 3]`, `x := [(if c then 1 else 2), 3]`)
+	expectParseString(t, `x := {a: if c then 1 else 2}`, `x := {a: (if c then 1 else 2)}`)
+	expectParseString(t, `f := x => if x > 0 then x else -x`, `f := func(x) {return (if (x > 0) then x else (-x))}`)
+	expectParseString(t, `x := if c then y => y else y => -y`, `x := (if c then func(y) {return y} else func(y) {return (-y)})`)
+	expectParseString(t, `x := a[(if c then 0 else 1)]`, `x := a[((if c then 0 else 1))]`)
+	// a key, a slice bound, a key-list element: the slot ends where the form ends, so it is written bare
+	expectParseString(t, `x := a[if c then 0 else 1]`, `x := a[(if c then 0 else 1)]`)
+	expectParseString(t, `x := a[if c then 0 else 1 : 2]`, `x := a[(if c then 0 else 1):2]`)
+	expectParseString(t, `x := a[1 : if c then 2 else 3]`, `x := a[1:(if c then 2 else 3)]`)
+	expectParseString(t, `x := a[k, if c then 1 else 2]`, `x := a[k, (if c then 1 else 2)]`)
+	expectParseString(t, `x := a@(if c then 1 else 2)`, `x := a@((if c then 1 else 2))`)
+	expectParseString(t, `x := if c then a[?0] else b.?n`, `x := (if c then a[?0] else b.?n)`)
+	expectParseString(t, `x := if (if a then b else c) then d else e`, `x := (if ((if a then b else c)) then d else e)`)
+	expectParseString(t, `x := f"{if c then a else b:>4}"`, `x := f"{if c then a else b:>4}"`)
+	// a statement's condition takes it parenthesized; a statement's init takes it bare
+	expectParseString(t, `if (if a then b else c) { }`, `if ((if a then b else c)) {}`)
+	expectParseString(t, `if x := if a then b else c; x { }`, `if x := (if a then b else c); x {}`)
+	// at a statement's start, a condition followed by `then` is the conditional value as a statement
+	expectParseString(t, `if ok then save() else log()`, `(if ok then save() else log())`)
+	expectParseString(t, `if a then f() else if b then g() else h()`, `(if a then f() else (if b then g() else h()))`)
+	expectParseString(t, "if ok\nthen save()\nelse log()", `(if ok then save() else log())`)
+	expectParseString(t, `if ok { } else { }`, `if ok {} else {}`)
+	expectParseString(t, "if ok { }\nthen := 1", "if ok {}; then := 1")
+	// a line breaks before or after `then` and `else`: one arm per line
+	expectParseString(t, "x := if s > 700 then \"A\"\n\telse if s > 600 then \"B\"\n\telse \"C\"",
+		`x := (if (s > 700) then "A" else (if (s > 600) then "B" else "C"))`)
+	expectParseString(t, "x := if a\nthen b\nelse c", `x := (if a then b else c)`)
+	expectParseString(t, "x := if a then\n\tb else\n\tc", `x := (if a then b else c)`)
+	expectParseString(t, "x := if a then if_b else c\ny := 1", "x := (if a then if_b else c); y := 1")
+	// `then` is a contextual keyword: a name elsewhere
+	expectParseString(t, `then := 1`, `then := 1`)
+	expectParseString(t, `x := if then then then else r.then`, `x := (if then then then else r.then)`)
+	expectParseString(t, `x := then => then`, `x := func(then) {return then}`)
 
-	// ? : should be at the end of each line if it's multi-line
-	expectParseError(t, `a
-? b
-: c`)
+	// refused: no `then`, no `else`, a newline before either
+	for src, msg := range map[string]string{
+		`x := if a { b } else { c }`:      "expected 'then', found '{'",
+		`x := if a then b`:                "expected 'else', found newline",
+		`x := if a then b else`:           "expected operand, found 'EOF'",
+		"if c then a else b; x := 1 then": "expected ';', found then",
+		"if c { }\nelse { }":              "expected statement, found 'else'", // the statement keeps `} else` on one line
+	} {
+		_, err := parseSource("test", []byte(src), nil)
+		require.Error(t, err, src)
+		require.True(t, strings.Contains(err.Error(), msg), "%s: %s", src, err.Error())
+	}
+
+	// refused with parentheses as the way out (P-27): an operand of another operator, a key, or directly in a
+	// `then` branch; the hint parenthesizes the conditional where that is its one reading
+	for _, tc := range []struct {
+		src  string
+		msg  string
+		col  int
+		hint string
+	}{
+		{`x := 1 + if c then 2 else 3`, conditionalOperandMsg, 10, "parenthesize: (if c then 2 else 3)"},
+		{`x := -if c then 2 else 3`, conditionalOperandMsg, 7, "parenthesize: (if c then 2 else 3)"},
+		{`x := !if c then a else b.v`, conditionalOperandMsg, 7, "parenthesize: (if c then a else b.v)"},
+		{`x := a ?? if c then 2 else 3`, conditionalOperandMsg, 11, "parenthesize: (if c then 2 else 3)"},
+		{`x := 1 + if c then 2 else if d then 3 else 4`, conditionalOperandMsg, 10, "parenthesize: (if c then 2 else if d then 3 else 4)"},
+		{`if if a then b else c { }`, conditionalCondMsg, 4, "parenthesize: (if a then b else c)"},
+		{`x := if if a then b else c then d else e`, conditionalCondMsg, 9, "parenthesize: (if a then b else c)"},
+		{`if if a then b else c then d else e`, conditionalCondMsg, 4, "parenthesize: (if a then b else c)"},
+		{`for if a then b else c { }`, conditionalCondMsg, 5, "parenthesize: (if a then b else c)"},
+		{`for i := 0; if a then b else c; i++ { }`, conditionalCondMsg, 13, "parenthesize: (if a then b else c)"},
+		{`if x := 1; if a then b else c { }`, conditionalCondMsg, 12, "parenthesize: (if a then b else c)"},
+		{"x := if c then\nif d then 1 else 2\nelse 3", conditionalThenMsg, 1, "parenthesize: (if d then 1 else 2)"},
+		{`x := if c then if d then 1 else 2 else 3`, conditionalThenMsg, 16, "parenthesize: (if d then 1 else 2)"},
+		{`x := if c then if d then 1 else if e then 2 else 3 else 4`, conditionalThenMsg, 16, "parenthesize: (if d then 1 else if e then 2 else 3)"},
+		// no hint: the last branch could end inside or outside the parentheses, or the outer `else` is missing
+		{`x := 1 + if c then 2 else 3 * 4`, conditionalOperandMsg, 10, ""},
+		{`x := 1 + if c then 2 else 3..4`, conditionalOperandMsg, 10, ""},
+		{`x := 1 + if c then 2 else if d then 3 else a ?? 4`, conditionalOperandMsg, 10, ""},
+		{`x := if c then if d then 1 else 2`, conditionalThenMsg, 16, ""},
+		{`x := 1 + if c then 2 < 3 < 4 else 5`, conditionalOperandMsg, 10, ""},
+		{`if if a then b else c + 1 { }`, conditionalCondMsg, 4, ""},
+	} {
+		_, err := parseSource("test", []byte(tc.src), nil)
+		require.Error(t, err, tc.src)
+		var pe *parser.Error
+		require.True(t, errors.As(err, &pe), tc.src)
+		require.Equal(t, tc.msg, pe.Msg, tc.src)
+		require.Equal(t, tc.col, pe.Pos.Column, tc.src)
+		require.Equal(t, tc.hint, pe.Hint, tc.src)
+		if tc.hint != "" {
+			require.NoError(t, hint.CheckStyle(tc.hint), tc.src)
+			// followed, the hint parses
+			spelling := strings.TrimPrefix(tc.hint, "parenthesize: ")
+			fixed := strings.Replace(tc.src, spelling[1:len(spelling)-1], spelling, 1)
+			_, err := parseSource("test", []byte(fixed), nil)
+			require.NoError(t, err, fixed)
+		}
+	}
+
+	// the ternary `c ? a : b` does not exist: refused at its '?', the hint writes the conditional value from the
+	// source — ternaries inside it too, a `then` branch that is one parenthesized, the whole one parenthesized where
+	// `if` would begin a statement or sits in a `then` branch
+	for _, tc := range []struct {
+		src  string
+		col  int
+		hint string
+	}{
+		{`x := c ? a : b`, 8, "write if c then a else b"},
+		{`x := a + b ? c - d : e * f`, 12, "write if a + b then c - d else e * f"},
+		{`x := a < b ? c < d : e == f`, 12, "write if a < b then c < d else e == f"},
+		{`x := a ?? b ? c : d`, 13, "write if a ?? b then c else d"},
+		{`x := c ?x : y`, 8, "write if c then x else y"},
+		{`x := c ?[1] : [2]`, 8, "write if c then [1] else [2]"},
+		{`x := c ?a.?b : y`, 8, "write if c then a.?b else y"},
+		{`x := c ? a[?0] : b`, 8, "write if c then a[?0] else b"},
+		{`x := c ? f => f : g => -g`, 8, "write if c then f => f else g => -g"},
+		{`x := a ? b : c ? d : e`, 8, "write if a then b else if c then d else e"},
+		{`x := a ? b ? c : d : e`, 8, "write if a then (if b then c else d) else e"},
+		{`x := (a ? b : c) ? d : e`, 9, "write if (if a then b else c) then d else e"},
+		{`x := f(a ? b : c) ? [d ? e : g] : h`, 10, "write if f(if a then b else c) then [if d then e else g] else h"},
+		{`x := a ? 1 : 2 + (b ? 3 : 4)`, 8, "write if a then 1 else 2 + (if b then 3 else 4)"},
+		{`x ?= c ? 1 : 2`, 8, "write if c then 1 else 2"},
+		{`return c ? 1 : 2`, 10, "write if c then 1 else 2"},
+		{`f(c ? 1 : 2)`, 5, "write if c then 1 else 2"},
+		{`x := if a then c ? 1 : 2 else 3`, 18, "write (if c then 1 else 2)"},
+		{`c ? f() : g()`, 3, "write if c then f() else g()"},
+		{`if c ? a : b { }`, 6, "write (if c then a else b)"},
+		{`for c ? a : b { }`, 7, "write (if c then a else b)"},
+		{`x := if c ? a : b then 1 else 2`, 11, "write (if c then a else b)"},
+		{`f"{c ? x : 2}"`, 0, "write if c then x else 2"},
+		{`f"{c ? 1 : 2:>4}"`, 0, "write if c then 1 else 2"},
+		{"x := a ?\nb :\nc", 8, "write if a then b else c"},
+		// no hint: the form is incomplete, or another mistake is in it
+		{`x := c ?`, 8, ""},
+		{`x := c ? a`, 8, ""},
+		{`x := a < b < c ? d : e`, 0, "compare each pair: a < b && b < c"},
+		{"x := c ?\na < b < d : e", 8, ""},
+	} {
+		_, err := parseSource("test", []byte(tc.src), nil)
+		require.Error(t, err, tc.src)
+		var pe *parser.Error
+		require.True(t, errors.As(err, &pe), tc.src)
+		if tc.col != 0 {
+			require.Equal(t, ternaryMsg, pe.Msg, tc.src)
+			require.Equal(t, tc.col, pe.Pos.Column, tc.src)
+		}
+		require.Equal(t, tc.hint, pe.Hint, tc.src)
+		if tc.hint != "" {
+			require.NoError(t, hint.CheckStyle(tc.hint), tc.src)
+		}
+	}
 	expectParseError(t, `a ? (b : e)`)
 	expectParseError(t, `(a ? b) : e`)
+
+	// a '{' after then / else is a record literal: data, in the value and the statement form alike
+	expectParseString(t, `cfg := if dev then {debug: true} else {debug: false}`, `cfg := (if dev then {debug: true} else {debug: false})`)
+	expectParseString(t, `if dev then {debug: true} else {debug: false}`, `(if dev then {debug: true} else {debug: false})`)
+	expectParseString(t, `x := if c then {a: {b: 1}} else if d then {} else 3`, `x := (if c then {a: {b: 1}} else (if d then {} else 3))`)
+	// a record that fails to parse there names both causes, at the record's failure point; at a statement's start,
+	// when every branch is in braces and the braces hold statements, the hint writes the if statement
+	const note = " (a '{' after then / else starts a record; statements go in if c { … } else { … })"
+	for _, tc := range []struct {
+		src  string
+		msg  string
+		col  int
+		hint string
+	}{
+		{`if c then { y = 2 } else { y = 3 }`, "expected ':', found '='", 15, "write if c { y = 2 } else { y = 3 }"},
+		{`if c then { y = 2 }`, "expected ':', found '='", 15, "write if c { y = 2 }"},
+		{`if c then {a: 1} else { y = 3 }`, "expected ':', found '='", 27, ""},
+		{`if c then { y = 2 } else if d then { y = 3 } else { y = 4 }`, "expected ':', found '='", 15,
+			"write if c { y = 2 } else if d { y = 3 } else { y = 4 }"},
+		{"if c then {\n\ty = 2\n} else {\n\ty = 3\n}", "expected ':', found '='", 4, ""}, // the hint would take lines
+		{`if c then { if d { y = 1 } } else { f() }`, "expected record key, found 'if'", 13, "write if c { if d { y = 1 } } else { f() }"},
+		{`if c then { y = 2 } else 3`, "expected ':', found '='", 15, ""},
+		{`if c then 1 else { y = 3 }`, "expected ':', found '='", 22, ""},
+		{`x := if c then { y = 2 } else { y = 3 }`, "expected ':', found '='", 20, ""}, // a value: the statement is no fix
+		{`x := if c then {a: 1, b 2} else {a: 3}`, "expected ':', found 2", 25, ""},
+		{`if c then {a: 1, b 2} else {a: 3}`, "expected ':', found 2", 20, ""},
+		{`x := if c then {a: {b: }} else {a: 3}`, "expected operand, found '}'", 24, ""},
+		{`x := if c then {`, "expected '}', found 'EOF'", 17, ""},
+	} {
+		_, err := parseSource("test", []byte(tc.src), nil)
+		require.Error(t, err, tc.src)
+		var pe *parser.Error
+		require.True(t, errors.As(err, &pe), tc.src)
+		require.Equal(t, tc.msg+note, pe.Msg, tc.src)
+		require.Equal(t, tc.col, pe.Pos.Column, tc.src)
+		require.Equal(t, tc.hint, pe.Hint, tc.src)
+		if tc.hint != "" {
+			require.NoError(t, hint.CheckStyle(tc.hint), tc.src)
+			fixed := strings.TrimPrefix(tc.hint, "write ")
+			_, err := parseSource("test", []byte(fixed), nil)
+			require.NoError(t, err, fixed)
+		}
+	}
 }
 
 // The soft slot: a '?' right after '[' marks a single index (or the low bound of a slice), a '?' right after '.'
@@ -1506,20 +1689,19 @@ func TestParseSoftSlot(t *testing.T) {
 	expectParseString(t, "f\"{d[?`k`]}\"", "f\"{d[?`k`]}\"")
 	expectParseString(t, `f"{r.?a:>4}"`, `f"{r.?a:>4}"`)
 	expectParseString(t, `f"{r1.?a.?b:>4}"`, `f"{r1.?a.?b:>4}"`)
-	expectParseString(t, `f"{c ? r.?a : b:>4}"`, `f"{c ? r.?a : b:>4}"`)
-	expectParseString(t, `f"{x > 1. ? a : b}"`, `f"{x > 1. ? a : b}"`)
-	expectParseString(t, `f"{c ? a : b}"`, `f"{c ? a : b}"`)
-	expectParseString(t, `f"{c ? a : b:>4}"`, `f"{c ? a : b:>4}"`)
+	expectParseString(t, `f"{if c then r.?a else b:>4}"`, `f"{if c then r.?a else b:>4}"`)
+	expectParseString(t, `f"{if x > 1. then a else b}"`, `f"{if x > 1. then a else b}"`)
+	expectParseString(t, `f"{if c then a else b}"`, `f"{if c then a else b}"`)
+	expectParseString(t, `f"{if c then a else b:>4}"`, `f"{if c then a else b:>4}"`)
+	expectParseString(t, `f"{a ?? b:>4}"`, `f"{a ?? b:>4}"`)
 	expectParseString(t, `f"{x:?=10}"`, `f"{x:?=10}"`)
 	expectParseString(t, `f"{a[?1:?9]}"`, `f"{a[?1:?9]}"`)
 	expectParseString(t, `f"{a[1:?9]:>8}"`, `f"{a[1:?9]:>8}"`)
 
-	// the ternary is untouched: '?' after an operand, never after '[' or '.'
-	expectParseString(t, `c ? a[?0] : b`, `(c ? a[?0] : b)`)
-	expectParseString(t, `a[(c ? 0 : 1)]`, `a[((c ? 0 : 1))]`)
-	expectParseString(t, `c ?[1] : [2]`, `(c ? [1] : [2])`)
-	expectParseString(t, `c ?x : y`, `(c ? x : y)`)
-	expectParseString(t, `c ?a.?b : y`, `(c ? a.?b : y)`)
+	// soft slots inside a conditional value
+	expectParseString(t, `x := if c then a[?0] else b`, `x := (if c then a[?0] else b)`)
+	expectParseString(t, `a[(if c then 0 else 1)]`, `a[((if c then 0 else 1))]`)
+	expectParseString(t, `x := if c then [1] else a.?b`, `x := (if c then [1] else a.?b)`)
 
 	// soft slice bounds: '?' before either bound, decided as a slice once the ':' (or '..') is seen
 	expectParse(t, `a[?1:2]`, func(p pfn) []ast.Statement {
@@ -1631,7 +1813,7 @@ func TestParseCondAssign(t *testing.T) {
 	})
 	expectParseString(t, `d["k"] ?= 0`, `d["k"] ?= 0`)
 	expectParseString(t, `r.k ?= f()`, `r.k ?= f()`)
-	expectParseString(t, `x ?= c ? 1 : 2`, `x ?= (c ? 1 : 2)`)
+	expectParseString(t, `x ?= if c then 1 else 2`, `x ?= (if c then 1 else 2)`)
 
 	expectParseError(t, `a, b ?= v`)
 	expectParseError(t, `x ?= 1, 2`)
@@ -2528,7 +2710,7 @@ func TestParsePrecedence(t *testing.T) {
 	expectParseString(t, `!(x > 0)`, `(!((x > 0)))`)
 	expectParseString(t, `y == (!x)`, `(y == ((!x)))`)
 	expectParseString(t, `!x && y > 0`, `((!x) && (y > 0))`)
-	expectParseString(t, `a < b ? c < d : e == f`, `((a < b) ? (c < d) : (e == f))`)
+	expectParseString(t, `x := if a < b then c < d else e == f`, `x := (if (a < b) then (c < d) else (e == f))`)
 	expectParseString(t, `[a < b, c < d]`, `[(a < b), (c < d)]`)
 	expectParseString(t, `f(a < b) < c`, `(f((a < b)) < c)`)
 	expectParseString(t, `1..5 == r`, `(1..5 == r)`)
@@ -2661,7 +2843,7 @@ func TestParseFallback(t *testing.T) {
 	expectParseString(t, `a ?? (b || c)`, `(a ?? ((b || c)))`)
 	expectParseString(t, `(a ?? 0) > 5`, `(((a ?? 0)) > 5)`)
 	expectParseString(t, `a == (b ?? c)`, `(a == ((b ?? c)))`)
-	expectParseString(t, `a ?? b ? c : d`, `((a ?? b) ? c : d)`)
+	expectParseString(t, `x := if a ?? b then c else d`, `x := (if (a ?? b) then c else d)`)
 	expectParseString(t, `1..n ?? m`, `(1..n ?? m)`)
 	expectParseString(t, `f(a ?? b, c ?? d)`, `f((a ?? b), (c ?? d))`)
 	expectParseString(t, `[a ?? b, (c || d) ?? e]`, `[(a ?? b), (((c || d)) ?? e)]`)
@@ -3374,12 +3556,13 @@ func TestParseKeyList(t *testing.T) {
 		"a@(0)@(0)":                   "a@(0)@(0)",
 		"_@(_, 0)":                    "_@(_, 0)",
 		"_@(_)":                       "_@(_)",
-		"a@((c ? 1 : 2))":             "a@(((c ? 1 : 2)))",
+		"a@((if c then 1 else 2))":    "a@(((if c then 1 else 2)))",
 		"a@((1), (2))":                "a@((1), (2))",
 		"f(a@(1))":                    "f(a@(1))",
 		"a@(\"x\", ?\"y\")":           "a@(\"x\", ?\"y\")",
 		"a[1,\n  2\n]":                "a[1, 2]",
-		"a[(c ? 1 : 2), 3]":           "a[((c ? 1 : 2)), 3]",
+		"a[(if c then 1 else 2), 3]":  "a[((if c then 1 else 2)), 3]",
+		"a[if c then 1 else 2, 3]":    "a[(if c then 1 else 2), 3]",
 		"_[_, _]":                     "_[_, _]",
 		"a[i, j][0]":                  "a[i, j][0]",
 		"a.(x)":                       "a.(x)",

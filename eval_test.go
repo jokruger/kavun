@@ -48,7 +48,7 @@ func TestEval(t *testing.T) {
 	)
 
 	eval(
-		`a ? "success" : "fail"`,
+		`if a then "success" else "fail"`,
 		map[string]any{
 			"a": 1,
 		},

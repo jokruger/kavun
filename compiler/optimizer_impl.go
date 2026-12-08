@@ -44,12 +44,12 @@ func walkExprWithStmt(e ast.Expression, stmtFn stmtRewriteFn, fn exprRewriteFn) 
 		n.Expr, c = walkExprWithStmt(n.Expr, stmtFn, fn)
 		changed = changed || c
 
-	case *expression.Ternary:
+	case *expression.Conditional:
 		n.Cond, c = walkExprWithStmt(n.Cond, stmtFn, fn)
 		changed = changed || c
-		n.True, c = walkExprWithStmt(n.True, stmtFn, fn)
+		n.Then, c = walkExprWithStmt(n.Then, stmtFn, fn)
 		changed = changed || c
-		n.False, c = walkExprWithStmt(n.False, stmtFn, fn)
+		n.Else, c = walkExprWithStmt(n.Else, stmtFn, fn)
 		changed = changed || c
 
 	case *expression.Call:
@@ -491,8 +491,8 @@ func isFoldableExpr(e ast.Expression, shadowed map[string]bool) bool {
 	case *expression.Binary:
 		return isFoldableExpr(n.LHS, shadowed) && isFoldableExpr(n.RHS, shadowed)
 
-	case *expression.Ternary:
-		return isFoldableExpr(n.Cond, shadowed) && isFoldableExpr(n.True, shadowed) && isFoldableExpr(n.False, shadowed)
+	case *expression.Conditional:
+		return isFoldableExpr(n.Cond, shadowed) && isFoldableExpr(n.Then, shadowed) && isFoldableExpr(n.Else, shadowed)
 
 	case *expression.Index:
 		return isFoldableExpr(n.Expr, shadowed) && isFoldableExpr(n.Index, shadowed)
@@ -614,7 +614,7 @@ func isFoldableExpr(e ast.Expression, shadowed map[string]bool) bool {
 
 // isFoldableArithmeticExpr is a stricter, cost-bounded subset of isFoldableExpr, used to gate foldConstantArithmetic
 // (O1+). It admits only scalar literals and Unary/Binary operators (through any nesting of Parenthesis) — no
-// MethodCall, no Call, no Index/Slice/Ternary/FString. Every Binary/Unary token (arithmetic, comparison, equality,
+// MethodCall, no Call, no Index/Slice/Conditional/FString. Every Binary/Unary token (arithmetic, comparison, equality,
 // logical) is covered uniformly since the AST has one node kind per operator arity, not one per token — there is
 // nothing to special-case per operator.
 //
@@ -836,10 +836,10 @@ func collectNameUsage(root ast.Node) map[string]*nameUsage {
 		case *expression.Unary:
 			walkE(n.Expr, true)
 
-		case *expression.Ternary:
+		case *expression.Conditional:
 			walkE(n.Cond, true)
-			walkE(n.True, true)
-			walkE(n.False, true)
+			walkE(n.Then, true)
+			walkE(n.Else, true)
 
 		case *expression.Call:
 			walkE(n.Func, true)

@@ -1673,9 +1673,7 @@ func TestCompiler_AbortCheckEmission(t *testing.T) {
 
 // TestCompiler_LogicalToBool pins where `&&` / `||` pay for the conversion to bool (a double UNARY_NOT after the
 // AND_JUMP / OR_JUMP pair): once at the root of a logical expression whose value is used, never where the value only
-// feeds a truth test — an if / for / ternary condition, the operand of !, an operand of another && / ||. A used
-// `a || b` whose left side may be absent carries the advice `a ?? b` (static string index + 1) on its OR_JUMP's Op2
-// and its first UNARY_NOT's Op3.
+// feeds a truth test — an if / for / conditional-value condition, the operand of !, an operand of another && / ||.
 func TestCompiler_LogicalToBool(t *testing.T) {
 	for _, c := range []struct {
 		src  string
@@ -1687,14 +1685,14 @@ func TestCompiler_LogicalToBool(t *testing.T) {
 		{`a := 1; b := a && a || a`, 2},
 		{`a := 1; b := (a || a) && (a || a)`, 2},
 		{`a := 1; b := [a && a, a || a]`, 4},
-		{`a := 1; a && a`, 2},                                     // an expression statement computes the value
-		{`a := 1; b := (a && a) ? 1 : 2; c := a ? a && a : 2`, 2}, // a branch is a value
+		{`a := 1; a && a`, 2}, // an expression statement computes the value
+		{`a := 1; b := if (a && a) then 1 else 2; c := if a then a && a else 2`, 2}, // a branch is a value
 		// a truth test only: no conversion
 		{`a := 1; if a && a || a { a = 2 }`, 0},
 		{`a := 1; if (a || a) && !(a && a) { a = 2 }`, 1}, // the ! itself
 		{`a := 1; for a && a { break }`, 0},
 		{`a := 1; for i := 0; i < 3 && a; i++ { a = 2 }`, 0},
-		{`a := 1; b := (a && a || a) ? 1 : 2`, 0},
+		{`a := 1; b := if (a && a || a) then 1 else 2`, 0},
 		{`a := 1; b := !(a || a)`, 1},
 		{`a := 1; if !!a { a = 2 }`, 2}, // a written ! is compiled as written
 	} {
@@ -2604,8 +2602,8 @@ func TestFunctionInfo(t *testing.T) {
 
 // TestFunctionNames pins the static-path rule a function literal is named by: walking outward from the literal, each
 // static step — the variable bound, a `.field` or constant string index target, a literal record key — adds a
-// segment; the first other step (an integer or computed index, an array element, a call argument, a `?:` branch)
-// ends the walk, and no segment at all is an anonymous function (""). A nested literal's body starts afresh. The
+// segment; the first other step (an integer or computed index, an array element, a call argument, a branch of
+// `if … then … else`) ends the walk, and no segment at all is an anonymous function (""). A nested literal's body starts afresh. The
 // names are the same at every optimization level. Names are compared as a sorted list over the static pool.
 func TestFunctionNames(t *testing.T) {
 	for _, c := range []struct {
@@ -2636,7 +2634,7 @@ func TestFunctionNames(t *testing.T) {
 		{`g := func() { return {h: func() {}} }`, []string{"g", "h"}},
 		{`k := func(a) { return a }; k({h: func() {}})`, []string{"h", "k"}},
 		{`k := func(a) { return a }; k(func() {})`, []string{"", "k"}},
-		{`h := func(c) { return c ? func() {} : func(a) { return a } }`, []string{"", "", "h"}},
+		{`h := func(c) { return if c then func() {} else func(a) { return a } }`, []string{"", "", "h"}},
 		{`f := func() { g := func() {}; return func(a) { return a } }`, []string{"", "f", "g"}},
 		{`x := {}; x.a = func() { return func(a) { return a } }`, []string{"", "x.a"}},
 		{`func() {}()`, []string{""}},

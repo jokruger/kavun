@@ -32,7 +32,7 @@
         },
         {
           "kind": "example",
-          "code": "[1.0, 1, 2].rsort()                                       // => [2, 1.0, 1]\n[{n: \"b\", v: 2}, {n: \"a\", v: 2}].sort_by(r => r.v).map(r => r.n)   // => [\"b\", \"a\"] — stable\n[\"one\", \"two\", \"three\"].max_by(s => s.len())              // => \"three\"\n[1, 2, 3, 4].group_by(x => x % 2 == 0 ? \"even\" : \"odd\")   // => dict({\"even\": [2, 4], \"odd\": [1, 3]})",
+          "code": "[1.0, 1, 2].rsort()                                       // => [2, 1.0, 1]\n[{n: \"b\", v: 2}, {n: \"a\", v: 2}].sort_by(r => r.v).map(r => r.n)   // => [\"b\", \"a\"] — stable\n[\"one\", \"two\", \"three\"].max_by(s => s.len())              // => \"three\"\n[1, 2, 3, 4].group_by(x => if x % 2 == 0 then \"even\" else \"odd\")   // => dict({\"even\": [2, 4], \"odd\": [1, 3]})",
           "line": 110
         },
         {
@@ -5914,7 +5914,7 @@
             },
             {
               "kind": "example",
-              "code": "bytes(\"ab\").flat_map(func(x) { return x == b'a' ? \"aa\" : undefined })   // => bytes([97, 97])",
+              "code": "bytes(\"ab\").flat_map(func(x) { return if x == b'a' then \"aa\" else undefined })   // => bytes([97, 97])",
               "line": 1348
             }
           ],
@@ -17833,7 +17833,7 @@
         },
         {
           "kind": "text",
-          "markdown": "\nA function is immutable and has no content: it is not indexable, not sliceable, not iterable and has no\nlength, and there is no conversion to text (`string(f)` raises `conversion`; `format(f)` renders). A member\nread as a value is described in [types.md § Member functions are\nvalues](kavun:doc/types#member-functions-are-values); how a member calls a callback, in [types.md § Lambda\ncallbacks](kavun:doc/types#lambda-callbacks).\n\n## Equality and truth\n\nA function is not data: `==` asks whether two values hold the same data, so a function has no equality and no\ntruth value. A misspelled or unfinished call (`s.is_empty == true`, `s.is_empty ? 1 : 2`) would otherwise compare\nor test silently; instead it raises, and the hint names the call.\n\n- As an operand of `==` / `!=` a function raises `invalid_binary_operator`, whatever the other side — except\n`undefined`: `f == undefined` is `false` and `f != undefined` is `true`, the presence test. A function literal\nwritten as an operand of `==` / `!=` is a compile error. Identity is [`is_same`](kavun:type/function/is_same).\n- Inside a container's equality (array, record, dict, and an error's payload) a function is a slot: a function\nmatches any function, uncompared, and no other value — two records with the same data fields and function fields\nare equal, and so are `error(f)` and `error(g)`. A search (`contains`, `in`, `index`, `count`, …) never matches a\nfunction element against a value; `unique` and `dedup` raise on any function element.\n- In a boolean context (`if f`, `f ? a : b`, `!f`, an operand of `&&` / `||` that is read, `is_true(f)`, a test\ncallback answering a function) a function raises `invalid_value`. Presence is `cb != undefined` or\n`is_function(cb)`; a default is `cb ?= default_fn`.\n"
+          "markdown": "\nA function is immutable and has no content: it is not indexable, not sliceable, not iterable and has no\nlength, and there is no conversion to text (`string(f)` raises `conversion`; `format(f)` renders). A member\nread as a value is described in [types.md § Member functions are\nvalues](kavun:doc/types#member-functions-are-values); how a member calls a callback, in [types.md § Lambda\ncallbacks](kavun:doc/types#lambda-callbacks).\n\n## Equality and truth\n\nA function is not data: `==` asks whether two values hold the same data, so a function has no equality and no\ntruth value. A misspelled or unfinished call (`s.is_empty == true`, `if s.is_empty then 1 else 2`) would otherwise\ncompare or test silently; instead it raises, and the hint names the call.\n\n- As an operand of `==` / `!=` a function raises `invalid_binary_operator`, whatever the other side — except\n`undefined`: `f == undefined` is `false` and `f != undefined` is `true`, the presence test. A function literal\nwritten as an operand of `==` / `!=` is a compile error. Identity is [`is_same`](kavun:type/function/is_same).\n- Inside a container's equality (array, record, dict, and an error's payload) a function is a slot: a function\nmatches any function, uncompared, and no other value — two records with the same data fields and function fields\nare equal, and so are `error(f)` and `error(g)`. A search (`contains`, `in`, `index`, `count`, …) never matches a\nfunction element against a value; `unique` and `dedup` raise on any function element.\n- In a boolean context (`if f`, `if f then a else b`, `!f`, an operand of `&&` / `||` that is read, `is_true(f)`, a\ntest callback answering a function) a function raises `invalid_value`. Presence is `cb != undefined` or\n`is_function(cb)`; a default is `cb ?= default_fn`.\n"
         },
         {
           "kind": "example",
@@ -18032,7 +18032,7 @@
           "doc": [
             {
               "kind": "text",
-              "markdown": "A function is neither true nor false, so every boolean context refuses it — `if f`, `f ? a : b`, `!f`, an operand\nof `&&` / `||` that is read, `is_true(f)`, a test callback that answers a function — with `invalid_value`, as float\nNaN is refused. Most often the function is a member not called (`s.is_empty` for `s.is_empty()`); presence is\ntested with `cb != undefined` or `is_function(cb)`, and a default is supplied with `cb ?= default_fn`.\n"
+              "markdown": "A function is neither true nor false, so every boolean context refuses it — `if f`, `if f then a else b`, `!f`, an\noperand of `&&` / `||` that is read, `is_true(f)`, a test callback that answers a function — with `invalid_value`,\nas float NaN is refused. Most often the function is a member not called (`s.is_empty` for `s.is_empty()`);\npresence is tested with `cb != undefined` or `is_function(cb)`, and a default is supplied with `cb ?= default_fn`.\n"
             },
             {
               "kind": "example",
@@ -23398,7 +23398,7 @@
             },
             {
               "kind": "example",
-              "code": "u\"ab\".flat_map(func(r) { return u\"\" + r + r })           // => u\"aabb\"\nu\"a-b\".flat_map(func(r) { return r == '-' ? undefined : r })  // => u\"ab\"",
+              "code": "u\"ab\".flat_map(func(r) { return u\"\" + r + r })           // => u\"aabb\"\nu\"a-b\".flat_map(func(r) { return if r == '-' then undefined else r })  // => u\"ab\"",
               "line": 1455
             }
           ],
@@ -24233,7 +24233,7 @@
             },
             {
               "kind": "example",
-              "code": "u\"abc\".map(func(r) { return r + 1 })                     // => u\"bcd\"\nu\"abc\".map(func(i, r) { return i == 0 ? r : r + 1 })     // => u\"acd\"\nu\"abc\".map(func(r) { return \"xy\" })                      // Error: invalid_value (map is 1:1) — hint: to concatenate the sequences, use flat_map\nu\"abc\".map(func(r) { return undefined })                 // Error: invalid_value (map is 1:1) — hint: to drop an element, use flat_map",
+              "code": "u\"abc\".map(func(r) { return r + 1 })                     // => u\"bcd\"\nu\"abc\".map(func(i, r) { return if i == 0 then r else r + 1 })     // => u\"acd\"\nu\"abc\".map(func(r) { return \"xy\" })                      // Error: invalid_value (map is 1:1) — hint: to concatenate the sequences, use flat_map\nu\"abc\".map(func(r) { return undefined })                 // Error: invalid_value (map is 1:1) — hint: to drop an element, use flat_map",
               "line": 1412
             }
           ],
@@ -27305,7 +27305,7 @@
             },
             {
               "kind": "example",
-              "code": "\"a-b\".flat_map(func(c) { return c == '-' ? \" / \" : c })  // => \"a / b\"\n\"a-b\".flat_map(func(c) { return c == '-' ? undefined : c })  // => \"ab\" — undefined dropped",
+              "code": "\"a-b\".flat_map(func(c) { return if c == '-' then \" / \" else c })  // => \"a / b\"\n\"a-b\".flat_map(func(c) { return if c == '-' then undefined else c })  // => \"ab\" — undefined dropped",
               "line": 1370
             }
           ],
@@ -30900,7 +30900,7 @@
         },
         {
           "kind": "text",
-          "markdown": "\nA selection that finds nothing is not absence: a locator miss (`[1, 2].index(9)`) and an aggregation on an empty\nsequence (`[].first()`) raise `not_found` unless a trailing default is given, which they then answer as-is —\n`[1, 2].index(9, -1)` → `-1`, `[].first(0)` → `0`, `[1, 2].index(9, undefined)` → `undefined`. A read of a missing part is not absence either:\n`d[\"missing\"]` and `r.missing` raise (see [dict](kavun:type/dict) and [record](kavun:type/record)).\n\n## Operators\n\nOne rule governs everything here: `undefined` **answers questions about itself; any operator that needs its\nvalue raises** — an operation produces a valid value or raises, and absence is no exception. The test is \"do we\nknow the answer without knowing the value?\":\n\n| operator | with `undefined` |\n| --- | --- |\n| `==` / `!=` | answers: `undefined` equals itself and nothing else |\n| `u in xs`, `u not in xs` | answer on an array: `undefined` is an element like any other, compared with `==`; a string, runes, bytes, a dict and a range raise `invalid_argument_type`, as for any argument of the wrong type |\n| `!u`, `u ? a : b`, `if u`, `u && x`, `u \\|\\| x`, `is_true(u)` | answer: `undefined` is falsy |\n| `u ?? x` | answers `x`, evaluated only then; any other value on the left is answered as it is |\n| `x ?= y` | assigns `y` when `x` is `undefined` |\n| `+` `-` `*` `/` `%`, `&` `\\|` `^` `&^` `<<` `>>`, `<` `>` `<=` `>=` | raise `invalid_binary_operator`, with `undefined` on either side or both |\n| `+u`, `-u`, `^u` | raise `invalid_unary_operator` |\n| `x += y`, `x -= y`, …, `x++`, `x--` | raise as their operator does; the target keeps its value |\n| `xs in u`, `u[k]`, `u.name`, `u[i:j]`, `u()`, `for x in u` | raise: absence has no elements, no parts, nothing to call |\n"
+          "markdown": "\nA selection that finds nothing is not absence: a locator miss (`[1, 2].index(9)`) and an aggregation on an empty\nsequence (`[].first()`) raise `not_found` unless a trailing default is given, which they then answer as-is —\n`[1, 2].index(9, -1)` → `-1`, `[].first(0)` → `0`, `[1, 2].index(9, undefined)` → `undefined`. A read of a missing part is not absence either:\n`d[\"missing\"]` and `r.missing` raise (see [dict](kavun:type/dict) and [record](kavun:type/record)).\n\n## Operators\n\nOne rule governs everything here: `undefined` **answers questions about itself; any operator that needs its\nvalue raises** — an operation produces a valid value or raises, and absence is no exception. The test is \"do we\nknow the answer without knowing the value?\":\n\n| operator | with `undefined` |\n| --- | --- |\n| `==` / `!=` | answers: `undefined` equals itself and nothing else |\n| `u in xs`, `u not in xs` | answer on an array: `undefined` is an element like any other, compared with `==`; a string, runes, bytes, a dict and a range raise `invalid_argument_type`, as for any argument of the wrong type |\n| `!u`, `if u`, `if u then a else b`, `u && x`, `u \\|\\| x`, `is_true(u)` | answer: `undefined` is falsy |\n| `u ?? x` | answers `x`, evaluated only then; any other value on the left is answered as it is |\n| `x ?= y` | assigns `y` when `x` is `undefined` |\n| `+` `-` `*` `/` `%`, `&` `\\|` `^` `&^` `<<` `>>`, `<` `>` `<=` `>=` | raise `invalid_binary_operator`, with `undefined` on either side or both |\n| `+u`, `-u`, `^u` | raise `invalid_unary_operator` |\n| `x += y`, `x -= y`, …, `x++`, `x--` | raise as their operator does; the target keeps its value |\n| `xs in u`, `u[k]`, `u.name`, `u[i:j]`, `u()`, `for x in u` | raise: absence has no elements, no parts, nothing to call |\n"
         },
         {
           "kind": "example",

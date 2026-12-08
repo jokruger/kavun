@@ -662,10 +662,10 @@ func (c *Compiler) propagateConstants(node ast.Node) (ast.Node, bool, error) {
 }
 
 // simplifyConstantConditions prunes the unreachable branch of an `if` whose condition is a compile-time-constant
-// truthiness value, and folds ternary (`?:`) expressions the same way:
+// truthiness value, and folds conditional values (`if c then a else b`) the same way:
 //   - if C { A } else { B } → if C { A }   (Else dropped)   when C is truthy
 //   - if C { A } else { B } → if C { }     (Body emptied)   when C is falsy
-//   - C ? A : B                            → A or B         same rule
+//   - if C then A else B                   → A or B         same rule
 //
 // Correctness requirements:
 //   - This must NOT eliminate the if-statement's own header scope, even when the whole statement becomes
@@ -711,9 +711,9 @@ func (c *Compiler) simplifyConstantConditions(node ast.Node) (ast.Node, bool, er
 		return is, true
 	}
 
-	// Expression-level: fold ternary `c ? a : b` with a constant c.
+	// Expression-level: fold the conditional value `if c then a else b` with a constant c.
 	rewriteExpr := func(e ast.Expression) (ast.Expression, bool) {
-		ce, ok := e.(*expression.Ternary)
+		ce, ok := e.(*expression.Conditional)
 		if !ok {
 			return e, false
 		}
@@ -722,9 +722,9 @@ func (c *Compiler) simplifyConstantConditions(node ast.Node) (ast.Node, bool, er
 			return e, false
 		}
 		if truthy {
-			return ce.True, true
+			return ce.Then, true
 		}
-		return ce.False, true
+		return ce.Else, true
 	}
 
 	n, changed := walkFile(node, rewriteStmt, rewriteExpr)

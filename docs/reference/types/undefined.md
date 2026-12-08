@@ -51,7 +51,7 @@ know the answer without knowing the value?":
 | --- | --- |
 | `==` / `!=` | answers: `undefined` equals itself and nothing else |
 | `u in xs`, `u not in xs` | answer on an array: `undefined` is an element like any other, compared with `==`; a string, runes, bytes, a dict and a range raise `invalid_argument_type`, as for any argument of the wrong type |
-| `!u`, `u ? a : b`, `if u`, `u && x`, `u \|\| x`, `is_true(u)` | answer: `undefined` is falsy |
+| `!u`, `if u`, `if u then a else b`, `u && x`, `u \|\| x`, `is_true(u)` | answer: `undefined` is falsy |
 | `u ?? x` | answers `x`, evaluated only then; any other value on the left is answered as it is |
 | `x ?= y` | assigns `y` when `x` is `undefined` |
 | `+` `-` `*` `/` `%`, `&` `\|` `^` `&^` `<<` `>>`, `<` `>` `<=` `>=` | raise `invalid_binary_operator`, with `undefined` on either side or both |

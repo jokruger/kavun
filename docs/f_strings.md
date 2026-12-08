@@ -169,18 +169,18 @@ rewrite empty specs to `v` or to anything else.
 ### What can go inside `{...}`
 
 The expression portion is a full Kavun expression — anything you can put on the right-hand side of `=` is allowed:
-identifiers, arithmetic, function calls, method chains, record literals, ternaries, indexing, etc.
+identifiers, arithmetic, function calls, method chains, record literals, conditional values, indexing, etc.
 
 ```go
 f"{x + y}"                              // arithmetic
 f"{users[i].name}"                      // selection
 f"{ dict({a: 1, b: 2}).values() :v}"    // dict literal in expression
-f"{cond ? \"yes\" : \"no\"}"            // ternary
+f"{if cond then \"yes\" else \"no\"}"   // conditional value
 ```
 
 ### Style: keep f-strings simple
 
-While the expression slot accepts arbitrarily complex code — nested ternaries, embedded string
+While the expression slot accepts arbitrarily complex code — conditional values, embedded string
 literals with escaped quotes (`\"...\"`), record/dict literals, multi-step method chains, and so on
 — **doing so is discouraged**. Dense expressions inside `{...}` are hard to read at a glance, awkward
 to diff and review, and mix two parsing contexts (the f-string body and the expression) which makes
@@ -188,7 +188,7 @@ errors harder to localize.
 
 Recommended style:
 
-- Compute non-trivial values, ternaries, and any expression containing `\"`, `{`, `}`, or a top-level
+- Compute non-trivial values, conditional values, and any expression containing `\"`, `{`, `}`, or a top-level
   `:` into a named variable on a preceding line, and interpolate the variable.
 - Reserve `{...}` for plain identifiers, simple field/index access, simple arithmetic, and a format
   spec.
@@ -197,10 +197,10 @@ Recommended style:
 cond := true
 
 // Discouraged — works, but dense
-dense := f"{cond ? \"yes\" : \"no\"} ({ dict({a: 1, b: 2}).values() :v})"
+dense := f"{if cond then \"yes\" else \"no\"} ({ dict({a: 1, b: 2}).values() :v})"
 
 // Preferred — flat, readable, easy to debug
-label  := cond ? "yes" : "no"
+label  := if cond then "yes" else "no"
 values := dict({a: 1, b: 2}).values()
 msg    := f"{label} ({values:v})"
 ```

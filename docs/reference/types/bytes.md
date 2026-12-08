@@ -729,7 +729,7 @@ Map each element through the callback, then concatenate: a run result splices in
 The callback gets the element, or `(index, element)` when it does not accept one argument ([callbacks](#callbacks)).
 
 ```go
-bytes("ab").flat_map(func(x) { return x == b'a' ? "aa" : undefined })   // => bytes([97, 97])
+bytes("ab").flat_map(func(x) { return if x == b'a' then "aa" else undefined })   // => bytes([97, 97])
 ```
 
 <a id="for_each"></a>

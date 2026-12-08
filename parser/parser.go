@@ -140,6 +140,16 @@ type Parser struct {
 	trace     bool
 	indent    int
 	traceOut  io.Writer
+
+	// thenBranch: the next parseExpr is the `then` branch of a conditional value (refuseTernary's hint); parseExpr
+	// clears it
+	thenBranch bool
+	ternary    ternaryError // the last ternary refused with a hint (parseSimpleStmt)
+	reports    int          // errors reported, the ones dropped (one per line) included
+	// ternaryReports: the reports of refused ternaries (refuseTernary); ternaries: their nodes, in the order their
+	// parse ended
+	ternaryReports int
+	ternaries      []*expression.Conditional
 }
 
 // NewParser creates a Parser.
@@ -199,6 +209,13 @@ func (p *Parser) parseExpr() ast.Expression {
 		defer untracep(tracep(p, "Expression"))
 	}
 
+	then := p.thenBranch
+	p.thenBranch = false
+	if p.token == tokens.If {
+		return p.parseConditional() // the conditional value, `if c then a else b`
+	}
+
+	reports := p.reports - p.ternaryReports
 	expr := p.parseBinaryExpr(token.LowestPrec + 1)
 
 	// range literal: "low..high" or "low..high:step", sugar for range(low, high[, step]). Kept out of the
@@ -212,17 +229,21 @@ func (p *Parser) parseExpr() ast.Expression {
 		expr = p.continueBinaryExpr(expr, token.LowestPrec+1)
 	}
 
-	// ternary conditional expression
+	// `c ? a : b`: there is no ternary
 	if p.token == tokens.Question {
-		return p.parseCondExpr(expr)
+		return p.refuseTernary(expr, reports, then)
 	}
 	return expr
 }
 
-// parseExprNoRange parses a full expression except for the trailing "..high[:step]" range suffix. It is used by
+// parseExprNoRange parses a full expression except for the trailing "..high[:step]" range suffix (a conditional
+// value's last branch is a full expression). It is used by
 // parseExpr (which adds the range suffix back on) and by parseIndexOrSlice, which must see an unconsumed DotDot
 // token itself: a key's range takes no step there, and a slice bound takes no range (see parseKeyItem).
 func (p *Parser) parseExprNoRange() ast.Expression {
+	if p.token == tokens.If {
+		return p.parseConditional() // a key or slice bound ends where the conditional value ends: it takes it bare
+	}
 	return p.parseBinaryExpr(token.LowestPrec + 1)
 }
 
@@ -347,21 +368,6 @@ func (p *Parser) climbBinaryExpr(x ast.Expression, prec1 int) ast.Expression {
 	}
 }
 
-func (p *Parser) parseCondExpr(cond ast.Expression) ast.Expression {
-	questionPos := p.expect(tokens.Question)
-	trueExpr := p.parseExpr()
-	colonPos := p.expect(tokens.Colon)
-	falseExpr := p.parseExpr()
-
-	return &expression.Ternary{
-		Cond:        cond,
-		True:        trueExpr,
-		False:       falseExpr,
-		QuestionPos: questionPos,
-		ColonPos:    colonPos,
-	}
-}
-
 func (p *Parser) parseUnaryExpr() ast.Expression {
 	if p.trace {
 		defer untracep(tracep(p, "UnaryExpression"))
@@ -397,7 +403,7 @@ L:
 		case tokens.Period:
 			p.next()
 
-			// x.?name: the selector's soft slot. '.' precedes the '?', so it never reads as a ternary.
+			// x.?name: the selector's soft slot
 			soft := false
 			if p.token == tokens.Question {
 				soft = true
@@ -522,7 +528,7 @@ func (p *Parser) parseIndexOrSlice(x ast.Expression) ast.Expression {
 	// known once a ':' is seen. A '?' before the high bound marks it soft (x[lo:?hi]); the step takes none.
 	//
 	// Inside the brackets "lo..hi" is the range expression — a list of keys (x[0..2] is x[0, 1]); the slice is
-	// spelled with ':' only. A bare ternary is not a key (x[(c ? 1 : 2)]).
+	// spelled with ':' only. A conditional value is a key or a bound as it is (x[if c then 1 else 2]).
 	softLow := p.parseSoftMark()
 	var first ast.Expression
 	firstRange := false
@@ -609,9 +615,9 @@ func (p *Parser) parseIndexOrSlice(x ast.Expression) ast.Expression {
 	}
 }
 
-// parseKeyItem parses one key of an index slot or a key list: an expression without a ternary, where "lo..hi" is
-// the range expression (a list of keys). It answers whether the item is a bare range, whose ':' is refused — the
-// slice is spelled x[lo:hi], never x[lo..hi:step].
+// parseKeyItem parses one key of an index slot or a key list: an expression, where "lo..hi" is the range expression
+// (a list of keys). It answers whether the item is a bare range, whose ':' is refused — the slice is spelled
+// x[lo:hi], never x[lo..hi:step].
 func (p *Parser) parseKeyItem() (ast.Expression, bool) {
 	x := p.parseExprNoRange()
 	if p.token != tokens.DotDot {
@@ -1059,6 +1065,9 @@ func (p *Parser) parseOperand() ast.Expression {
 	case tokens.Func: // function literal
 		return p.parseFuncLit()
 
+	case tokens.If: // a conditional value where an operand is expected: `1 + if c then a else b`, `-if c then a else b`
+		return p.refuseConditional(conditionalOperandMsg)
+
 	case tokens.Question: // a '?' where an operand starts: `?1`, `f(?x)`, `[?1]`
 		p.error(p.pos, softValueMsg)
 
@@ -1396,7 +1405,7 @@ func (p *Parser) parseStmtBody() (stmt ast.Statement) {
 	case tokens.Export:
 		return p.parseExportStmt()
 	case tokens.If:
-		return p.parseIfStmt()
+		return p.parseIfStmt(false)
 	case tokens.For:
 		return p.parseForStmt()
 	case tokens.Break, tokens.Continue:
@@ -1444,7 +1453,9 @@ func (p *Parser) parseForStmt() ast.Statement {
 	p.exprLevel = -1
 
 	var s1 ast.Statement
-	if p.token != tokens.Semicolon { // skipping init
+	if p.token == tokens.If {
+		s1 = p.parseCondStmt() // for if c then a else b { }: a condition
+	} else if p.token != tokens.Semicolon { // skipping init
 		s1 = p.parseSimpleStmt(true)
 	}
 
@@ -1464,7 +1475,7 @@ func (p *Parser) parseForStmt() ast.Statement {
 	if p.token == tokens.Semicolon {
 		p.next()
 		if p.token != tokens.Semicolon {
-			s2 = p.parseSimpleStmt(false) // cond
+			s2 = p.parseCondStmt() // cond
 		}
 		p.expect(tokens.Semicolon)
 		if p.token != tokens.LBrace {
@@ -1481,6 +1492,7 @@ func (p *Parser) parseForStmt() ast.Statement {
 	body := p.parseBlockStmt()
 	p.expectSemi()
 	cond := p.makeExpr(s2, "condition expression")
+	p.conditionTernary(cond)
 	return &statement.For{
 		ForPos: pos,
 		Init:   s1,
@@ -1509,13 +1521,24 @@ func (p *Parser) parseBranchStmt(tok token.Token) ast.Statement {
 	}
 }
 
-func (p *Parser) parseIfStmt() ast.Statement {
+// parseIfStmt parses an `if` statement, or — at a statement's start, not after `else` (elseIf) — the conditional
+// value used as a statement.
+func (p *Parser) parseIfStmt(elseIf bool) ast.Statement {
 	if p.trace {
 		defer untracep(tracep(p, "IfStmt"))
 	}
 
 	pos := p.expect(tokens.If)
-	init, cond := p.parseIfHeader()
+	init, cond, value := p.parseIfHeader()
+	if value && elseIf {
+		p.errorHint(p.pos, p.expectedMsg(p.pos, "'{'"), blocksHint()) // `} else if c then x else y`
+	}
+	if value {
+		// `if c then a else b` at a statement's start: the conditional value as an expression statement
+		x := p.parseConditionalRest(pos, cond, true)
+		p.expectSemi()
+		return &statement.Expression{Expr: x}
+	}
 	body := p.parseBlockStmt()
 
 	var elseStmt ast.Statement
@@ -1524,7 +1547,7 @@ func (p *Parser) parseIfStmt() ast.Statement {
 
 		switch p.token {
 		case tokens.If:
-			elseStmt = p.parseIfStmt()
+			elseStmt = p.parseIfStmt(true)
 		case tokens.LBrace:
 			elseStmt = p.parseBlockStmt()
 			p.expectSemi()
@@ -1559,7 +1582,9 @@ func (p *Parser) parseBlockStmt() *statement.Block {
 	}
 }
 
-func (p *Parser) parseIfHeader() (init ast.Statement, cond ast.Expression) {
+// parseIfHeader parses the header of an `if` statement — `[init;] cond` — up to its block, or the condition of a
+// conditional value used as a statement (value): a condition followed by `then`, which takes no init.
+func (p *Parser) parseIfHeader() (init ast.Statement, cond ast.Expression, value bool) {
 	if p.token == tokens.LBrace {
 		p.error(p.pos, "missing condition in if statement")
 		cond = &expression.Invalid{From: p.pos, To: p.pos}
@@ -1572,28 +1597,44 @@ func (p *Parser) parseIfHeader() (init ast.Statement, cond ast.Expression) {
 		p.error(p.pos, "missing init in if statement")
 		return
 	}
-	init = p.parseSimpleStmt(false)
+	init = p.parseCondStmt()
 
 	var condStmt ast.Statement
-	switch p.token {
-	case tokens.LBrace:
+	switch {
+	case p.atThen():
+		condStmt, init, value = init, nil, true
+	case p.token == tokens.LBrace:
 		condStmt = init
 		init = nil
-	case tokens.Semicolon:
+	case p.token == tokens.Semicolon:
 		p.next()
-		condStmt = p.parseSimpleStmt(false)
+		condStmt = p.parseCondStmt()
+		if p.atThen() {
+			value = true
+			p.error(init.Pos(), conditionalInitMsg) // `if x := f(); x > 0 then a else b`
+		}
 	default:
 		p.error(p.pos, "missing condition in if statement")
 	}
 
 	if condStmt != nil {
 		cond = p.makeExpr(condStmt, "boolean expression")
+		p.conditionTernary(cond)
 	}
 	if cond == nil {
 		cond = &expression.Invalid{From: p.pos, To: p.pos}
 	}
 	p.exprLevel = outer
 	return
+}
+
+// parseCondStmt parses the simple statement of an `if` or `for` header that may be its condition. A condition that is
+// a bare conditional value is refused (`if if a then b else c { }`): its hint parenthesizes it.
+func (p *Parser) parseCondStmt() ast.Statement {
+	if p.token == tokens.If {
+		return &statement.Expression{Expr: p.refuseConditional(conditionalCondMsg)}
+	}
+	return p.parseSimpleStmt(false)
 }
 
 func (p *Parser) makeExpr(s ast.Statement, want string) ast.Expression {
@@ -2105,6 +2146,7 @@ func (p *Parser) error(pos core.Pos, msg string) {
 
 // errorHint reports a parse error with a hint — what to write instead — or "" for none.
 func (p *Parser) errorHint(pos core.Pos, msg, hint string) {
+	p.reports++
 	filePos := p.file.Position(pos)
 
 	n := len(p.errors)
@@ -2143,7 +2185,9 @@ func (p *Parser) wordHint(pos core.Pos, msg string) string {
 				return notKwHint
 			}
 		case tokens.Ident:
-			if class, h := hint.Word(p.tokenLit); class == hint.WordAtError && !p.inParams {
+			// `then` is a keyword of the conditional value: where it fails, writing blocks does not help (the `if`
+			// statement written with `then` gets the hint from parseConditionalRest)
+			if class, h := hint.Word(p.tokenLit); class == hint.WordAtError && !p.inParams && p.tokenLit != thenWord {
 				return h
 			}
 		}

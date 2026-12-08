@@ -135,7 +135,7 @@ freeze_shallow(x) // x's header marked immutable (array/dict/record); shares the
 // falsy: undefined, false, 0, 0.0, decimal(0), "", [], {}, dict(), range(), time() (the unix epoch), date() (1970-01-01),
 //        uuid() (the Nil uuid)
 // every error value is TRUTHY; asking NaN for its truth RAISES (an error state has no truth value)
-// a function has no truth value either: if f, !f, f ? a : b RAISE -- presence is f != undefined
+// a function has no truth value either: if f, !f, if f then a else b RAISE -- presence is f != undefined
 // two spellings: x.is_true() member, is_true(x) free
 // && and || read truthiness and answer a bool, short-circuiting: 1 && "a" is true, true && 0 || 2 is true;
 // the fallback for an absent value is ??, not ||: x ?? "default"
@@ -169,7 +169,7 @@ xs.keep_if(_.a == 1)    // compile error -- '_' binds to _.a, the lambda would b
 == != < <= > >= && || !          // comparison & logical: && || ! answer a bool (short-circuit)
 in / not in                      // membership: substring / element / key -- y in x is x.contains(y)
 ??                               // absence fallback: a ?? b is a unless it is undefined, then b (evaluated only then)
-? :                              // ternary, loosest-binding
+if c then a else b               // conditional value: a when c is true, else b (only the chosen one evaluated)
 .. / ..:                         // range literal, see below
 ```
 
@@ -181,7 +181,11 @@ Comparisons do not chain, and `!` does not bind into one — each has two readin
 hint writes the forms: `a < b < c` → `a < b && b < c`; `x > 0 & y > 0` (parses `x > (0 & y) > 0`)
 → `(x > 0) & (y > 0)`; `!x > 0` → `!(x > 0)` or `(!x) > 0`. `flags & 4 == 0` is one comparison: `(flags & 4) == 0`.
 `??` next to `&&`, `||` or a comparison takes parentheses: `a ?? b || c` → `(a ?? b) || c`; `??=` is refused →
-`x ?= v`.
+`x ?= v`. A conditional value extends as far as it can, so as an operand, as a condition, or directly in a `then`
+branch it takes parentheses: `1 + (if c then a else b)`, `if (if a then b else c) { }`; a key, an argument, an
+element and else-if chains take it bare. A line may break before or after `then` / `else` (one arm per line). At a
+statement's start `if ok then save() else log()` is the form used as a statement. `c ? a : b` is refused →
+`if c then a else b`.
 
 ```go
 "el" in "hello"        // run check      -> true
@@ -346,8 +350,8 @@ counter()   // 1
 ```
 
 A function with no `return` returns `undefined`. A function is named by its static path — `f := func…` is `f`,
-`x := {a: {h: func…}}` is `x.a.h`, `obj.h = func…` is `obj.h`; an index, array element, call argument or `?:` ends
-the path, none is `anonymous@q.kvn:3:9` — and shown by it: `format(f)` is `"<compiled-function:f/2>"`, a wrong
+`x := {a: {h: func…}}` is `x.a.h`, `obj.h = func…` is `obj.h`; an index, array element, call argument or a branch of
+`if … then … else` ends the path, none is `anonymous@q.kvn:3:9` — and shown by it: `format(f)` is `"<compiled-function:f/2>"`, a wrong
 count raises `(f) expected (x, y), got 1 argument`. Every callable is of type [`function`](reference/types/function.md).
 
 ## Placeholder syntax (`_`)
@@ -362,7 +366,7 @@ arr[_]                 // same as: x => arr[x]
 _[?0]; _.?name         // same as: x => x[?0]; x => x.?name -- a soft slot stays soft
 _[_, _]; _.(a, b)      // same as: (x, i, j) => x[i, j]; x => x.(a, b)
 _@(_); _[_,]           // same as: (x, i) => x@(i); (x, i) => x[i,]
-_ ? "yes" : "no"       // same as: x => x ? "yes" : "no"
+if _ then "yes" else "no"   // same as: x => if x then "yes" else "no"
 
 foo(1, bar(_, 2))      // '_' binds to the CLOSEST qualifying node -- here bar(_,2), not foo
 ```
@@ -580,7 +584,7 @@ rs.sort_by(r => r.v); rs.rsort_by(r => r.v, r => r.n)   // stable; later functio
 rs.sort_with((x, y) => x.v > y.v)   // comparator: true when x goes first; a non-bool result raises
 rs.min_by(r => r.v); rs.max_by(r => r.v)   // the element ({n: "a", …}; the first of a tie: {n: "b", …})
 [1, 2, 3, 4].unique_by(x => x % 2)   // [1, 2]; dedup_by(fn) drops neighbors with equal results
-[1, 2, 3, 4].group_by(x => x % 2 == 0 ? "even" : "odd")   // dict({"even": [2, 4], "odd": [1, 3]})
+[1, 2, 3, 4].group_by(x => if x % 2 == 0 then "even" else "odd")   // dict({"even": [2, 4], "odd": [1, 3]})
 ["a", "bb", "c"].count_by(s => string(s.len()))   // dict({"1": 2, "2": 1}) -- a key is text; s.len() alone raises
 
 // dict / record
@@ -763,7 +767,7 @@ x := 0; x ?= 5                  // x stays 0 -- ?= tests for undefined, not fals
 | Unpack module members      | `cbrt, pi := import("math")` / one: `cbrt := import("math").cbrt` |
 | Loop N times                | `for i := 0; i < n; i++ { }` or `for v in 0..n { }` |
 | Loop over a collection      | `for v in c { }` / `for k, v in c { }` |
-| Ternary                     | `cond ? a : b` |
+| Choose a value              | `if c then a else b` / `if c then a else if d then b else e` |
 | Read a part that may be missing | `d[?"k"]` / `r.?name` (`undefined` on a miss) |
 | Default a missing value     | `x ?= v` / `d["k"] ?= v` / `r.k ?= v` |
 | A value or a fallback       | `x ?? v` / `d[?"k"] ?? v` / `r.?k ?? v` |

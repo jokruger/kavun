@@ -110,7 +110,7 @@ func NewArrayValue(arr []Value, immutable bool) Value {
 // [1.0, 1, 2].rsort()                                       // => [2, 1.0, 1]
 // [{n: "b", v: 2}, {n: "a", v: 2}].sort_by(r => r.v).map(r => r.n)   // => ["b", "a"] — stable
 // ["one", "two", "three"].max_by(s => s.len())              // => "three"
-// [1, 2, 3, 4].group_by(x => x % 2 == 0 ? "even" : "odd")   // => dict({"even": [2, 4], "odd": [1, 3]})
+// [1, 2, 3, 4].group_by(x => if x % 2 == 0 then "even" else "odd")   // => dict({"even": [2, 4], "odd": [1, 3]})
 // ```
 //
 // ## Literals and construction

@@ -1410,7 +1410,7 @@ func runesSpliceInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 //
 // ```go
 // u"abc".map(func(r) { return r + 1 })                     // => u"bcd"
-// u"abc".map(func(i, r) { return i == 0 ? r : r + 1 })     // => u"acd"
+// u"abc".map(func(i, r) { return if i == 0 then r else r + 1 })     // => u"acd"
 // u"abc".map(func(r) { return "xy" })                      // Error: invalid_value (map is 1:1) — hint: to concatenate the sequences, use flat_map
 // u"abc".map(func(r) { return undefined })                 // Error: invalid_value (map is 1:1) — hint: to drop an element, use flat_map
 // ```
@@ -1453,7 +1453,7 @@ func runesMap(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 //
 // ```go
 // u"ab".flat_map(func(r) { return u"" + r + r })           // => u"aabb"
-// u"a-b".flat_map(func(r) { return r == '-' ? undefined : r })  // => u"ab"
+// u"a-b".flat_map(func(r) { return if r == '-' then undefined else r })  // => u"ab"
 // ```
 //
 //kavun:member flat_map pure (fn) -> runes

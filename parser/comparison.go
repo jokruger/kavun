@@ -5,6 +5,7 @@ import (
 
 	"github.com/jokruger/kavun/ast"
 	"github.com/jokruger/kavun/ast/expression"
+	"github.com/jokruger/kavun/ast/statement"
 	"github.com/jokruger/kavun/core"
 	"github.com/jokruger/kavun/core/token"
 	"github.com/jokruger/kavun/core/token/tokens"
@@ -122,7 +123,32 @@ func opText(op token.Token) string {
 // span is a piece of source text: an operand, or one side of the bitwise operator inside one.
 type span struct{ from, to core.Pos }
 
-func exprSpan(e ast.Expression) span { return span{exprStart(e), e.End()} }
+func exprSpan(e ast.Expression) span { return span{exprStart(e), exprEnd(e)} }
+
+// exprEnd answers where e ends in the source. Unlike End, it is exact for an arrow lambda with an expression body
+// (`x => x + 1`), whose block's End is one past its expression, and for an operator or form that ends in one.
+func exprEnd(e ast.Expression) core.Pos {
+	switch x := e.(type) {
+	case *expression.Binary:
+		return exprEnd(x.RHS)
+	case *expression.Unary:
+		return exprEnd(x.Expr)
+	case *expression.Conditional:
+		return exprEnd(x.Else)
+	case *expression.Range:
+		if x.Step != nil {
+			return exprEnd(x.Step)
+		}
+		return exprEnd(x.High)
+	case *expression.Function:
+		if b := x.Body; b != nil && len(b.Stmts) == 1 {
+			if r, ok := b.Stmts[0].(*statement.Return); ok && r.Result != nil && r.ReturnPos == b.LBrace {
+				return exprEnd(r.Result) // => expr: the block is the parser's, its LBrace the '=>'
+			}
+		}
+	}
+	return e.End()
+}
 
 // exprStart answers where e begins in the source. Unlike Pos, it counts a leading unary operator: Unary.Pos is its
 // operand's, and so is the Pos of a binary expression or a range whose left operand is unary. A `not in` (a '!'
@@ -140,8 +166,6 @@ func exprStart(e ast.Expression) core.Pos {
 			e = x.LHS
 		case *expression.Range:
 			e = x.Low
-		case *expression.Ternary:
-			e = x.Cond
 		default:
 			return e.Pos()
 		}

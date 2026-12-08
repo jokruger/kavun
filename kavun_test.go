@@ -483,7 +483,7 @@ func TestUndefined(t *testing.T) {
 	expectError(t, `x := undefined; x.a`, nil, `invalid_selector: type undefined has no property "a"`)
 	expectError(t, `r := {a: undefined}; r.a.b`, nil, `invalid_selector: type undefined has no property "b"`)
 	expectRun(t, `out = format(undefined.int)`, nil, "<bound-member:undefined.int/0+>") // its members still answer
-	expectRun(t, `out = undefined ? 1 : 2`, nil, 2)
+	expectRun(t, `out = if undefined then 1 else 2`, nil, 2)
 	expectRun(t, `out = undefined == undefined`, nil, true)
 	expectRun(t, `out = undefined == 1`, nil, false)
 	expectRun(t, `out = 1 == undefined`, nil, false)
@@ -597,7 +597,7 @@ func TestUndefinedOperand(t *testing.T) {
 		}{
 			{`undefined == undefined`, true}, {`undefined != undefined`, false}, {`undefined == 0`, false}, {`0 != undefined`, true},
 			{`undefined in [1, undefined]`, true}, {`undefined in [1, 2]`, false}, {`undefined in dict({a: undefined}).values()`, true},
-			{`!undefined`, true}, {`!!undefined`, false}, {`undefined ? 1 : 2`, 2}, {`undefined && 1`, false},
+			{`!undefined`, true}, {`!!undefined`, false}, {`if undefined then 1 else 2`, 2}, {`undefined && 1`, false},
 			{`1 && undefined`, false}, {`undefined || 5`, true}, {`0 || undefined`, false}, {`is_true(undefined)`, false},
 			{`undefined.is_true()`, false}, {`undefined.format()`, "undefined"},
 		} {
@@ -619,8 +619,8 @@ func TestUndefinedOperand(t *testing.T) {
 		// everything built on an operator follows it
 		for _, c := range []string{`[3, undefined].sum()`, `[undefined, 3].sum()`, `[3, undefined].avg()`, `[undefined].avg()`,
 			`[3, undefined].min()`, `[undefined, 3].max()`, `[2, undefined, 1].sort()`, `[2, undefined, 1].rsort()`,
-			`[2, 0, 1].sort_by(x => x == 0 ? undefined : x)`, `[2, 0, 1].rsort_by(x => x == 0 ? undefined : x)`,
-			`[2, 0, 1].min_by(x => x == 0 ? undefined : x)`, `[0, 2, 1].max_by(x => x == 0 ? undefined : x)`,
+			`[2, 0, 1].sort_by(x => if x == 0 then undefined else x)`, `[2, 0, 1].rsort_by(x => if x == 0 then undefined else x)`,
+			`[2, 0, 1].min_by(x => if x == 0 then undefined else x)`, `[0, 2, 1].max_by(x => if x == 0 then undefined else x)`,
 			`min(1, undefined)`, `max(undefined, 1)`, `[1, 2].reduce(undefined, (a, x) => a + x)`} {
 			expectErrorHint(t, `out = `+c, opts, "invalid_binary_operator", undefHint)
 		}
@@ -759,7 +759,7 @@ try := func(f) result { defer func(){ e := recover(); if e != undefined { result
 		{`[[1], []].map(_[?0])`, ARR{1, core.Undefined}}, {`[{a: 1}, {}].map(_.?a)`, ARR{1, core.Undefined}},
 		{`func() { f := _[?_]; return f([1], 3) }()`, core.Undefined}, {`[[1, 2], []].map(_.?len())`, ARR{2, 0}},
 		// inside other forms
-		{`true ? [1][?5] : 0`, core.Undefined}, {`[1][?5] == undefined`, true}, {`f"{dict({a: 1})[?` + "`zz`" + `]}"`, "undefined"},
+		{`if true then [1][?5] else 0`, core.Undefined}, {`[1][?5] == undefined`, true}, {`f"{dict({a: 1})[?` + "`zz`" + `]}"`, "undefined"},
 		{`[dict({a: 1})[?"a"], dict({a: 1})[?"b"]]`, ARR{1, core.Undefined}},
 	}
 	for _, tc := range cases {
@@ -869,9 +869,9 @@ m := import("math")
 		{`func() { f := _[_, _]; return f(a, 0, 3) }()`, `[10, 40]`}, {`[0, 3].map(a[_, 0])`, `[[10, 10], [40, 10]]`},
 		{`[r, {x: 5, y: 6}].map(_.(y, x))`, `[[2, 1], [6, 5]]`}, {`func() { f := _[?_]; return f(a, [0, 9]) }()`, `[10, undefined]`},
 		{`func() { f := _[0, ?_]; return f(a, 9) }()`, `[10, undefined]`},
-		// f-strings, the ternary inside an item
+		// f-strings, the conditional value inside an item
 		{`f"{a[1, 2]}"`, `[20, 30]`}, {`f"{d[` + "`x`" + `, ?` + "`q`" + `]:>16}"`, `  [1, undefined]`},
-		{`f"{r.(x, ?b)}"`, `[1, undefined]`}, {`a[(true ? 1 : 2), 3]`, `[20, 40]`}, {`(true ? a : b)[0, 1]`, `[10, 20]`},
+		{`f"{r.(x, ?b)}"`, `[1, undefined]`}, {`a[(if true then 1 else 2), 3]`, `[20, 40]`}, {`(if true then a else b)[0, 1]`, `[10, 20]`},
 		// the result length is guarded before anything is allocated
 		{`a[?0..1000000000000]`, `!invalid_value`}, {`a[0..1000000000000]`, `!invalid_value`},
 		{`a[0..1000000000]`, `!index_out_of_bounds`}, {`undefined[(0..1 << 62), (0..1 << 62)]`, `!invalid_value`},
@@ -886,7 +886,7 @@ m := import("math")
 
 	// the sequence types agree: the same keys read the same symbols (each in its own element type)
 	for _, x := range []string{`"abc"`, `u"abc"`, `b"abc"`, `['a', 'b', 'c']`, `(97..100)`} {
-		expectRun(t, `n := func(v) { return v.map(func(e) { return e == undefined ? -1 : int(e) }) }; x := `+x+
+		expectRun(t, `n := func(v) { return v.map(func(e) { return if e == undefined then -1 else int(e) }) }; x := `+x+
 			`; out = [n(x[0, 2]), n(x[?[1, 9]]), n(x[2..0]), n(x[[]]), n(x[-1, [0]])]`, nil,
 			ARR{ARR{97, 99}, ARR{98, -1}, ARR{99, 98}, ARR{}, ARR{99, 97}})
 		expectError(t, `x := `+x+`; x[0, 3]`, nil, "index_out_of_bounds: (index access) 3 out of range [0, 3]")
@@ -1682,7 +1682,7 @@ func TestFallback(t *testing.T) {
 		expectRun(t, `out = (undefined ?? 1) == 1 && 2 == (undefined ?? 2)`, opts(), true)
 		// in a function, an f-string, a range, a declaration
 		expectRun(t, `f := func(v) { return v ?? "none" }; out = [f(undefined), f(0), f(false)]`, opts(), ARR{"none", 0, false})
-		expectRun(t, `x := undefined; out = f"{x ?? 1:>3}|{x ?? 2 ? 7 : 8}|{x ?? 0 ? 7 : 8:>2}"`, opts(), "  1|7| 8")
+		expectRun(t, `x := undefined; out = f"{x ?? 1:>3}|{if x ?? 2 then 7 else 8}|{if x ?? 0 then 7 else 8:>2}"`, opts(), "  1|7| 8")
 		expectRun(t, `n := undefined; out = (1..(n ?? 3)).array()`, opts(), ARR{1, 2})
 		expectRun(t, `d := {}; limit := d.?limit ?? 100; out = limit`, opts(), 100)
 		// x ?= v is x = x ?? v
@@ -3239,7 +3239,7 @@ out = [error(c).kind(), error(c).is_runtime(), error(c, true).kind(), error(c, t
 	expectRun(t, `out = !error(1)`, nil, false)
 	expectRun(t, `out = !error(undefined)`, nil, false)
 	expectRun(t, `out = error(1).bool()`, nil, true)
-	expectRun(t, `out = error(1) ? "has error" : "no error"`, nil, "has error")
+	expectRun(t, `out = if error(1) then "has error" else "no error"`, nil, "has error")
 
 	// error with undefined: both raise; the refusal reports the error operand, without undefined's guidance
 	expectError(t, `out = error(1) + undefined`, nil, "invalid_binary_operator: error + undefined")
@@ -4374,7 +4374,7 @@ func TestUUID(t *testing.T) {
 
 	t.Run("truthiness and universal members", func(t *testing.T) {
 		expectRun(t, `out = [!!uuid(), !!uuid("00000000-0000-0000-0000-000000000001"), uuid().is_true(), is_true(uuid("`+canon+`"))]`, nil, ARR{false, true, false, true})
-		expectRun(t, `out = uuid() ? "set" : "nil"`, nil, "nil")
+		expectRun(t, `out = if uuid() then "set" else "nil"`, nil, "nil")
 		expectRun(t, `u := uuid("`+canon+`"); out = [u.copy() == u, u.freeze() == u, copy(u) == u, is_immutable(u)]`, nil, ARR{true, true, true, true})
 		expectError(t, `len(uuid())`, nil, "invalid_argument_type")
 		expectError(t, `uuid().len()`, nil, "invalid_method")
@@ -5847,8 +5847,8 @@ func TestMapKeyOrder(t *testing.T) {
 	expectRun(t, dictSrc+`out = d.array().map(func(e) { return e[0] }).join(",")`, nil, want)
 	expectRun(t, dictSrc+`o := []; d.for_each(func(k) { o.push_in_place(k) }); out = o.join(",")`, nil, want)
 	expectRun(t, dictSrc+`o := []; d.for_each(func(k, v) { o.push_in_place(k) }); out = o.join(",")`, nil, want)
-	expectRun(t, dictSrc+`out = d.reduce("", func(a, k) { return a == "" ? k : a + "," + k })`, nil, want)
-	expectRun(t, dictSrc+`out = d.reduce("", func(a, k, v) { return a == "" ? k : a + "," + k })`, nil, want)
+	expectRun(t, dictSrc+`out = d.reduce("", func(a, k) { return if a == "" then k else a + "," + k })`, nil, want)
+	expectRun(t, dictSrc+`out = d.reduce("", func(a, k, v) { return if a == "" then k else a + "," + k })`, nil, want)
 	expectRun(t, dictSrc+`out = d.map(func(k, v) { return v }).keys().join(",")`, nil, want)
 	expectRun(t, dictSrc+`out = d.keep_if(func(k) { return true }).keys().join(",")`, nil, want)
 	// the locator answers the FIRST key in that order, and the predicate visits in it
@@ -5938,7 +5938,7 @@ func TestRange(t *testing.T) {
 	expectRun(t, `out = [range(254, 257).bytes(b"d"), range(254, 256).bytes()]`, nil, ARR{[]byte("d"), []byte{254, 255}})
 	for _, src := range []string{`range(0xDCFE, 0xDD00)`, `range(0xDC7F, 0xDC81)`, `range(0xDCFF, 0xDD01)`, `range(0xD7FE, 0xD800)`} {
 		expectRun(t, `try := func(f) result { defer func(){ e := recover(); if e != undefined { result = e.kind() } }(); result = f() }
-			f := func(x, m) { return try(func() { return m == "string" ? x.string().bytes() : x.runes() }) }
+			f := func(x, m) { return try(func() { return if m == "string" then x.string().bytes() else x.runes() }) }
 			r := `+src+`; out = [f(r, "string") == f(r.array(), "string"), f(r, "runes") == f(r.array(), "runes")]`, nil, ARR{true, true})
 	}
 	expectRun(t, `out = range(-2, 0).string("none")`, nil, "none")
@@ -6841,30 +6841,30 @@ func TestFormatting(t *testing.T) {
 	expectRun(t, `out = f"{ dict({a: 1}) :v}"`, nil, `dict({"a": 1})`)
 	expectRun(t, `out = f"{ dict({a: 1}).values() }"`, nil, "[1]")
 
-	// Ternary (uses `?` and `:`) — without spec, with spec, nested, chained
-	expectRun(t, `cond := true; out = f"{cond ? \"yes\" : \"no\"}"`, nil, "yes")
-	expectRun(t, `cond := false; out = f"{cond ? \"yes\" : \"no\"}"`, nil, "no")
-	expectRun(t, `cond := true; out = f"{cond ? \"yes\" : \"no\":>5}"`, nil, "  yes")
-	expectRun(t, `cond := true; out = f"{cond ? 42 : 7 :>5d}"`, nil, "   42")
-	expectRun(t, `cond := false; out = f"{cond ? 42 : 7 :>5d}"`, nil, "    7")
-	expectRun(t, `cond := true; out = f"{(cond ? 1 : 2) + 10}"`, nil, "11")
-	expectRun(t, `cond := false; out = f"{(cond ? 1 : 2) + 10:>5}"`, nil, "   12")
-	expectRun(t, `a := true; b := false; out = f"{a ? (b ? 1 : 2) : 3}"`, nil, "2")
-	expectRun(t, `a := true; b := false; out = f"{a ? (b ? 1 : 2) : 3:>5d}"`, nil, "    2")
-	expectRun(t, `a := false; b := true; out = f"{a ? 1 : b ? 2 : 3 :>5d}"`, nil, "    2")
+	// The conditional value — without spec, with spec, nested, chained
+	expectRun(t, `cond := true; out = f"{if cond then \"yes\" else \"no\"}"`, nil, "yes")
+	expectRun(t, `cond := false; out = f"{if cond then \"yes\" else \"no\"}"`, nil, "no")
+	expectRun(t, `cond := true; out = f"{if cond then \"yes\" else \"no\":>5}"`, nil, "  yes")
+	expectRun(t, `cond := true; out = f"{if cond then 42 else 7 :>5d}"`, nil, "   42")
+	expectRun(t, `cond := false; out = f"{if cond then 42 else 7 :>5d}"`, nil, "    7")
+	expectRun(t, `cond := true; out = f"{(if cond then 1 else 2) + 10}"`, nil, "11")
+	expectRun(t, `cond := false; out = f"{(if cond then 1 else 2) + 10:>5}"`, nil, "   12")
+	expectRun(t, `a := true; b := false; out = f"{if a then (if b then 1 else 2) else 3}"`, nil, "2")
+	expectRun(t, `a := true; b := false; out = f"{if a then (if b then 1 else 2) else 3:>5d}"`, nil, "    2")
+	expectRun(t, `a := false; b := true; out = f"{if a then 1 else if b then 2 else 3 :>5d}"`, nil, "    2")
 
-	// a soft selector's '?' is not a ternary: the spec after it still splits off; soft slice bounds likewise
+	// a soft selector's '?': the spec after it still splits off; soft slice bounds likewise
 	expectRun(t, `r := {a: 7}; out = f"{r.?a:>4}"`, nil, "   7")
 	expectRun(t, `r := {a: 7}; out = f"{r.?zz:>10}"`, nil, " undefined")
 	expectRun(t, `r := {a: 7}; out = f"{r . ? a:>4}"`, nil, "   7")
 	expectRun(t, `r1 := {a: 7}; out = f"{r1.?a:>4}"`, nil, "   7")
 	expectRun(t, `r := {a: {b: 2}}; out = f"{r.?a.?b:>3}"`, nil, "  2")
-	expectRun(t, `r := {a: 7}; c := true; out = f"{c ? r.?a : 0:>4}"`, nil, "   7")
-	expectRun(t, `r := {a: 7}; out = f"{r.?a > 1. ? 1 : 2}"`, nil, "1")
+	expectRun(t, `r := {a: 7}; c := true; out = f"{if c then r.?a else 0:>4}"`, nil, "   7")
+	expectRun(t, `r := {a: 7}; out = f"{if r.?a > 1. then 1 else 2}"`, nil, "1")
 	expectRun(t, `a := [7]; out = f"{a[?0]:>4}"`, nil, "   7")
 	expectRun(t, `r := {a: 7}; out = f"{(r.?a):>4}"`, nil, "   7")
-	expectRun(t, `c := true; out = f"{c ? 1 : 2}"`, nil, "1")
-	expectRun(t, `c := false; out = f"{c ? 1 : 2:>4}"`, nil, "   2")
+	expectRun(t, `c := true; out = f"{if c then 1 else 2}"`, nil, "1")
+	expectRun(t, `c := false; out = f"{if c then 1 else 2:>4}"`, nil, "   2")
 	expectRun(t, `x := 5; out = f"{x:?=4}"`, nil, "???5")
 	expectRun(t, `a := [1, 2, 3]; out = f"{a[?1:?9]}"`, nil, "[2, 3]")
 	expectRun(t, `a := [1, 2, 3]; out = f"{a[1:?9]:>8}"`, nil, "  [2, 3]")
@@ -8513,13 +8513,13 @@ func TestMemberFunctionMapFlatMap(t *testing.T) {
 	expectRun(t, `out = [1, 2].map(x => [x, x])`, nil, ARR{ARR{1, 1}, ARR{2, 2}})
 	expectRun(t, `out = [1, 2, 3].map(func(x) { if x > 1 { return x } })`, nil, ARR{core.Undefined, 2, 3})
 	// map on the triple: the receiver's type
-	expectRun(t, `out = "abc".map(func(c) { return c == 'b' ? 'x' : c })`, nil, "axc")
+	expectRun(t, `out = "abc".map(func(c) { return if c == 'b' then 'x' else c })`, nil, "axc")
 	expectRun(t, `out = u"abc".map(func(c) { return (c.int() + 1).rune() })`, nil, []rune("bcd"))
 	expectError(t, `"abc".map(func(c) { return "xx" })`, nil, "invalid_value")              // 1:1 — a run is flat_map's
 	expectError(t, `"abc".map(func(c) { if c != 'b' { return c } })`, nil, "invalid_value") // dropping is flat_map's
 
 	// flat_map: run splices, undefined drops, element stays
-	expectRun(t, `out = "abc".flat_map(func(c) { return c == 'b' ? "xxx" : c })`, nil, "axxxc")
+	expectRun(t, `out = "abc".flat_map(func(c) { return if c == 'b' then "xxx" else c })`, nil, "axxxc")
 	expectRun(t, `out = "abc".flat_map(func(c) { if c != 'b' { return c } })`, nil, "ac")
 	expectRun(t, `out = bytes("ab").flat_map(func(b) { return bytes([b, b]) })`, nil, []byte("aabb"))
 	expectRun(t, `out = [1, 2].flat_map(x => [x, x])`, nil, ARR{1, 1, 2, 2})              // own kind spreads
@@ -8858,26 +8858,53 @@ b(a, c)
 `, nil, "Runtime Error: not_callable: type int is not callable\n\tat test:7:5 in c\n\tat test:3:5 in b\n\tat test:9:2 in test")
 }
 
-func TestCondExpr(t *testing.T) {
-	expectRun(t, `out = true ? 5 : 10`, nil, 5)
-	expectRun(t, `out = false ? 5 : 10`, nil, 10)
-	expectRun(t, `out = (1 == 1) ? 2 + 3 : 12 - 2`, nil, 5)
-	expectRun(t, `out = (1 != 1) ? 2 + 3 : 12 - 2`, nil, 10)
-	expectRun(t, `out = (1 == 1) ? true ? 10 - 8 : 1 + 3 : 12 - 2`, nil, 2)
-	expectRun(t, `out = (1 == 1) ? false ? 10 - 8 : 1 + 3 : 12 - 2`, nil, 4)
+func TestConditional(t *testing.T) {
+	expectRun(t, `out = if true then 5 else 10`, nil, 5)
+	expectRun(t, `out = if false then 5 else 10`, nil, 10)
+	expectRun(t, `out = if 1 == 1 then 2 + 3 else 12 - 2`, nil, 5)
+	expectRun(t, `out = if 1 != 1 then 2 + 3 else 12 - 2`, nil, 10)
+	expectRun(t, `out = if 1 == 1 then (if true then 10 - 8 else 1 + 3) else 12 - 2`, nil, 2)
+	expectRun(t, `out = if 1 == 1 then (if false then 10 - 8 else 1 + 3) else 12 - 2`, nil, 4)
+	// else if chains
+	expectRun(t, `tier := s => if s > 700 then "A" else if s > 600 then "B" else "C"; out = [tier(750), tier(650), tier(100)]`, nil, ARR{"A", "B", "C"})
+	// as an operand it is parenthesized; the last branch extends as far as it can
+	expectRun(t, `out = 1 + (if true then 2 else 3) * 10`, nil, 21)
+	expectRun(t, `out = if false then 1 else 2 * 10 + 1`, nil, 21)
+	expectRun(t, `out = if false then 1 else undefined ?? 7`, nil, 7)
+	expectRun(t, `out = (if true then [1, 2] else [3])[1]`, nil, 2)
+	expectRun(t, `out = (if false then 1 else 2..5).array()`, nil, ARR{2, 3, 4})
+	// in every expression slot: a call argument, an element, a field, a return, a lambda body, a key in parentheses
+	expectRun(t, `f := func(a) { return -a }; out = f(if true then 5 else 3)`, nil, -5)
+	expectRun(t, `out = [if false then 5 else 10, if true then 1 else 2]`, nil, ARR{10, 1})
+	expectRun(t, `r := {a: if true then "x" else "y"}; out = r.a`, nil, "x")
+	expectRun(t, `out = [1, 2, 3][(if true then 2 else 0)]`, nil, 3)
+	expectRun(t, `x := undefined; x ?= if true then 1 else 2; x += if false then 10 else 20; out = x`, nil, 21)
+	expectRun(t, `out = [-1, 2].map(x => if x < 0 then -x else x)`, nil, ARR{1, 2})
+	// a key, a slice bound, a key-list element take it bare; a condition takes it parenthesized
+	expectRun(t, `xs := [1, 2, 3]; c := true; out = [xs[if c then 0 else 1], xs[if c then 1 else 0 : 3], xs[0, if c then 2 else 1]]`, nil, ARR{1, ARR{2, 3}, ARR{1, 3}})
+	expectRun(t, `out = 0; c := false; if (if c then false else true) { out = 1 }`, nil, 1)
+	// at a statement's start, `if c then a else b` is the form used as a statement; a line breaks before or after
+	// then / else, one arm per line
+	expectRun(t, `out = []; ok := true; if ok then out.push_in_place(1) else out.push_in_place(2)`, nil, ARR{1})
+	expectRun(t, "out = []; ok := false\nif ok\nthen out.push_in_place(1)\nelse if !ok then\n\tout.push_in_place(2)\nelse\n\tout.push_in_place(3)", nil, ARR{2})
+	expectRun(t, "s := 650\nout = if s > 700 then \"A\"\n\telse if s > 600 then \"B\"\n\telse \"C\"", nil, "B")
+	expectRun(t, "out = 0\nif true {\n\tout = 1\n} else {\n\tout = 2\n}", nil, 1)
+	// then is a contextual keyword: a name elsewhere
+	expectRun(t, `then := 3; out = if then then then else 0`, nil, 3)
+	expectRun(t, `r := {then: 1}; out = if r.then == 1 then r.then else 0`, nil, 1)
 
+	// only the chosen branch is evaluated
 	expectRun(t, `
-out = 0
-f1 := func() { out += 10 }
-f2 := func() { out = -out }
-true ? f1() : f2()
-`, nil, 10)
-	expectRun(t, `
-out = 5
-f1 := func() { out += 10 }
-f2 := func() { out = -out }
-false ? f1() : f2()
-`, nil, -5)
+out = []
+f1 := func() { out.push_in_place(1); return 1 }
+f2 := func() { out.push_in_place(2); return 2 }
+x := if true then f1() else f2()
+y := if false then f1() else f2()
+out.push_in_place(x, y)
+`, nil, ARR{1, 2, 1, 2})
+	expectRun(t, `out = if true then 1 else 1 / 0`, nil, 1)
+	expectRun(t, `out = if false then int("bad") else 2`, nil, 2)
+	expectRun(t, `out = if true then 1 else if int("bad") then 2 else 3`, nil, 1)
 	expectRun(t, `
 f1 := func(a) { return a + 2 }
 f2 := func(a) { return a - 2 }
@@ -8885,19 +8912,17 @@ f3 := func(a) { return a + 10 }
 f4 := func(a) { return -a }
 
 f := func(c) {
-	return c == 0 ? f1(c) : f2(c) ? f3(c) : f4(c)
+	return if c == 0 then f1(c) else if f2(c) then f3(c) else f4(c)
 }
 
 out = [f(0), f(1), f(2)]
 `, nil, ARR{2, 11, -2})
 
-	expectRun(t, `f := func(a) { return -a }; out = f(true ? 5 : 3)`, nil, -5)
-	expectRun(t, `out = [false?5:10, true?1:2]`, nil, ARR{10, 1})
-
-	expectRun(t, `
-out = 1 > 2 ?
-	1 + 2 + 3 :
-	10 - 5`, nil, 5)
+	// the condition is read by its truth value: a function and a NaN raise, as in every boolean context
+	expectRun(t, `out = [if 0 then 1 else 2, if "" then 1 else 2, if [0] then 1 else 2, if undefined then 1 else 2]`, nil, ARR{2, 2, 1, 2})
+	expectError(t, `f := func() { return 1 }; out = if f then 1 else 2`, nil, "invalid_value: a function is neither true nor false in a boolean context")
+	expectError(t, `out = if float("nan") then 1 else 2`, nil, "invalid_value: float NaN is neither true nor false in a boolean context")
+	expectError(t, `out = if true then int("bad") else 2`, nil, "conversion")
 }
 
 func TestEquality(t *testing.T) {
@@ -9540,7 +9565,7 @@ func TestFunction(t *testing.T) {
 	expectRun(t, `
 out = func() {
 	sum := func(x) {
-		return x == 0 ? 0 : x + sum(x-1)
+		return if x == 0 then 0 else x + sum(x-1)
 	}
 	return sum(5)
 }()`, nil, 15)
@@ -9758,7 +9783,7 @@ out = func() {
 	a = 2
 	if !a {
 		b := func() {
-			return is_callable(a) ? a(8) : a
+			return if is_callable(a) then a(8) else a
 		}()
 		if is_error(b) {
 			return b
@@ -9770,7 +9795,7 @@ out = func() {
 	a = 3
 	if a {
 		b := func() {
-			return is_callable(a) ? a(9) : a
+			return if is_callable(a) then a(9) else a
 		}()
 		if is_error(b) {
 			return b
@@ -9865,8 +9890,8 @@ func TestLogical(t *testing.T) {
 		expectRun(t, `a := [1]; out = (a && a) == true`, opts, true)
 		// a bool from && / || meets arithmetic as a bool does
 		expectRun(t, `x := 0; out = 10 * (x || 3)`, opts, 10)
-		// a condition reads the same truth: if, for, the ternary, !
-		expectRun(t, `a := "x"; z := ""; out = []; if a && z { out.push_in_place(1) }; if a || z { out.push_in_place(2) }; out.push_in_place((z || a) ? 3 : 4, !(a && z))`, opts,
+		// a condition reads the same truth: if, for, the conditional value, !
+		expectRun(t, `a := "x"; z := ""; out = []; if a && z { out.push_in_place(1) }; if a || z { out.push_in_place(2) }; out.push_in_place(if (z || a) then 3 else 4, !(a && z))`, opts,
 			ARR{2, 3, true})
 		// short circuit: the right side is evaluated only when the left does not decide
 		expectRun(t, `n := 0; inc := func(v) { n++; return v }; r := [0 && inc(1), 1 || inc(1), 1 && inc(0), 0 || inc(2)]; out = [r, n]`, opts,
@@ -9890,7 +9915,7 @@ func TestLogical(t *testing.T) {
 			{`f := len; if !!f { x := 1 }`, "at test:1:15 in test"},
 			{"f := len\nfor i := 0; !!f; i++ { break }", "at test:2:14 in test"},
 			{`f := len; x := !!!f`, "at test:1:18 in test"},
-			{`f := len; x := (!!f) ? 1 : 2`, "at test:1:18 in test"},
+			{`f := len; x := if !!f then 1 else 2`, "at test:1:20 in test"},
 			{`f := len; if true && f { x := 1 }`, "at test:1:11 in test"},
 			{`f := len; x := true && f`, "at test:1:21 in test"},
 			{`f := len; x := false || f`, "at test:1:22 in test"},
@@ -10688,9 +10713,9 @@ func TestPlaceholder(t *testing.T) {
 		out = w(1)`, nil, ARR{20})
 	})
 
-	t.Run("ternary", func(t *testing.T) {
+	t.Run("conditional", func(t *testing.T) {
 		expectRun(t, `
-		w := _ ? "yes" : "no"
+		w := if _ then "yes" else "no"
 		out = [w(true), w(false)]`, nil, ARR{"yes", "no"})
 	})
 
@@ -11825,7 +11850,7 @@ func TestUserModules(t *testing.T) {
 		Opts().Module(
 			"mod1", `
 a := func(x) {
-	return x == 0 ? 0 : x + a(x-1)
+	return if x == 0 then 0 else x + a(x-1)
 }
 
 export a(5)
@@ -11835,7 +11860,7 @@ export a(5)
 			"mod1", `
 export func() {
 	a := func(x) {
-		return x == 0 ? 0 : x + a(x-1)
+		return if x == 0 then 0 else x + a(x-1)
 	}
 
 	return a(5)
@@ -15400,12 +15425,12 @@ func TestOrderFamily(t *testing.T) {
 		expectError(t, `x := [1]; x.`+m+`(() => 1)`, nil, "invalid_argument_type: ("+m+") argument first expects type f/1 or f/2")
 		expectError(t, `x := [1]; x.`+m+`(x => x, (a, b, c) => 1)`, nil, "invalid_argument_type: ("+m+") argument second expects type f/1 or f/2")
 		expectError(t, `x := [1, "a"]; x.`+m+`(x => x)`, nil, "invalid_binary_operator")
-		expectError(t, `x := [1, 2]; x.`+m+`(x => 0, x => x == 1 ? [] : 0)`, nil, "invalid_binary_operator")
+		expectError(t, `x := [1, 2]; x.`+m+`(x => 0, x => if x == 1 then [] else 0)`, nil, "invalid_binary_operator")
 		expectError(t, `x := [1, 2]; x.`+m+`(x => int("boom"))`, nil, "conversion")
 	}
 	expectRun(t, `x := [{a: 2}, {a: 1}]; y := x; x.sort_by_in_place(r => r.a); out = y`, nil, ARR{MAP{"a": 1}, MAP{"a": 2}})
 	expectRun(t, `x := [1, 3, 2]; x.rsort_by_in_place(v => v); out = x`, nil, ARR{3, 2, 1})
-	expectRun(t, try+`x := [2, 1, 3]; r := try(() => x.sort_by_in_place(v => v == 3 ? int("late") : v)); out = [r, x]`, nil, ARR{"conversion", ARR{2, 1, 3}})
+	expectRun(t, try+`x := [2, 1, 3]; r := try(() => x.sort_by_in_place(v => if v == 3 then int("late") else v)); out = [r, x]`, nil, ARR{"conversion", ARR{2, 1, 3}})
 	expectRun(t, try+`x := [2, 1, "a"]; r := try(() => x.rsort_by_in_place(v => v)); out = [r, x]`, nil, ARR{"invalid_binary_operator", ARR{2, 1, "a"}})
 
 	// sort_with: the comparator orders; stable; non-bool and wrong arity raise; inconsistent terminates
@@ -15436,7 +15461,7 @@ func TestOrderFamily(t *testing.T) {
 		expectError(t, `x := [1, 2]; x.`+m+`(min)`, nil, "invalid_argument_type: ("+m+") argument before's result expects type bool, got int") // min accepts two
 	}
 	expectRun(t, `x := [1, 3, 2]; x.sort_with_in_place((a, b) => a > b); out = x`, nil, ARR{3, 2, 1})
-	expectRun(t, try+`x := [2, 1, 3]; r := try(() => x.sort_with_in_place((a, b) => a == 3 || b == 3 ? 0 : a < b)); out = [r, x]`, nil, ARR{"invalid_argument_type", ARR{2, 1, 3}})
+	expectRun(t, try+`x := [2, 1, 3]; r := try(() => x.sort_with_in_place((a, b) => if a == 3 || b == 3 then 0 else a < b)); out = [r, x]`, nil, ARR{"invalid_argument_type", ARR{2, 1, 3}})
 
 	// min_by / max_by: the element; the first on a tie; empty raises unless the default
 	expectRun(t, people+`out = [people.min_by(p => p.age).name, people.max_by(p => p.age).name]`, nil, ARR{"Bob", "Ann"})
@@ -15449,7 +15474,7 @@ func TestOrderFamily(t *testing.T) {
 	expectRun(t, `n := 0; a := [7].min_by(x => { n++; return x }); b := [7].max_by(x => { n++; return x }); out = [a, b, n]`, nil, ARR{7, 7, 2})
 	expectRun(t, `out = [[].min_by(x => x, len).is_same(len), format([].max_by(x => x, len))]`, nil, ARR{true, "<builtin-function:len/1>"})
 	// fn is called as the comparison goes: an error stops the call before the later elements are visited
-	expectRun(t, try+`o := []; r := try(() => [1, 2, 3].min_by(x => { o.push_in_place(x); return x == 2 ? int("stop") : x })); out = [r, o]`, nil, ARR{"conversion", ARR{1, 2}})
+	expectRun(t, try+`o := []; r := try(() => [1, 2, 3].min_by(x => { o.push_in_place(x); return if x == 2 then int("stop") else x })); out = [r, o]`, nil, ARR{"conversion", ARR{1, 2}})
 	for _, m := range []string{"min_by", "max_by"} {
 		expectError(t, `out = [].`+m+`(x => x)`, nil, "not_found: ("+m+") empty sequence")
 		expectError(t, `out = [].`+m+`(3)`, nil, "invalid_argument_type: ("+m+") argument first expects type function, got int")
@@ -15472,10 +15497,10 @@ func TestOrderFamily(t *testing.T) {
 		expectError(t, `x := [1]; x.`+m+`(3)`, nil, "invalid_argument_type: ("+m+") argument first expects type function, got int")
 		expectError(t, `x := []; x.`+m+`(() => 1)`, nil, "invalid_argument_type: ("+m+") argument first expects type f/1 or f/2")
 		expectError(t, `x := [1]; x.`+m+`((a, b, c) => 1)`, nil, "invalid_argument_type: ("+m+") argument first expects type f/1 or f/2")
-		expectError(t, `x := [1, 2]; x.`+m+`(x => x == 2 ? int("late") : x)`, nil, "conversion")
+		expectError(t, `x := [1, 2]; x.`+m+`(x => if x == 2 then int("late") else x)`, nil, "conversion")
 	}
 	for _, m := range []string{"unique_by_in_place", "dedup_by_in_place"} {
-		expectRun(t, try+`x := [1, 1, 2]; r := try(() => x.`+m+`(v => v == 2 ? int("late") : v)); out = [r, x]`, nil, ARR{"conversion", ARR{1, 1, 2}})
+		expectRun(t, try+`x := [1, 1, 2]; r := try(() => x.`+m+`(v => if v == 2 then int("late") else v)); out = [r, x]`, nil, ARR{"conversion", ARR{1, 1, 2}})
 	}
 
 	// group_by / count_by: a dict with text keys, read as dict(...) reads a key — text, a rune or a byte
@@ -15557,7 +15582,7 @@ func TestOrderFamily(t *testing.T) {
 			expectRun(t, `try := func(f) result { defer func(){ result = recover().kind() }(); f() }; x := `+xs+`; k := try(func() { x.`+m+` }); out = [k, x == `+xs+`]`, nil, ARR{"invalid_binary_operator", true})
 		}
 	}
-	f := `f := x => x == 0 ? undefined : x; `
+	f := `f := x => if x == 0 then undefined else x; `
 	for _, m := range []string{"sort_by(f)", "rsort_by(f)", "min_by(f)", "max_by(f)", "sort_by(x => 1, f)"} {
 		expectErrorHint(t, f+`out = [2, 0, 1].`+m, nil, noValue, "undefined has no value: test for it with == / !=, or supply a fallback with ??")
 		expectErrorHint(t, f+`out = [0, 2, 1].`+m, nil, noValue, "undefined has no value: test for it with == / !=, or supply a fallback with ??")
@@ -17375,8 +17400,8 @@ func TestFunctionElementSearches(t *testing.T) {
 		expectErrorHint(t, `out = ["a".upper, "b".upper].unique()`, opts, "invalid_value: (unique)", "upper is a function: call it, x.upper()")
 		// the _by keys: any function key raises; a key holding a function is a slot
 		expectRun(t, pre+"out = [[1, 2, 3].unique_by(x => [f]).len(), [1, 2].dedup_by(x => [x, f]).len()]", opts, ARR{1, 2})
-		for _, src := range []string{"[1, 2].unique_by(x => f)", "[1, 2, 3].unique_by(x => x == 3 ? f : x)", "[1].unique_by(x => f)",
-			"[1, 2].dedup_by(x => f)", "[1, 2, 3].dedup_by(x => x == 2 ? f : 0)", "[1].dedup_by(x => f)",
+		for _, src := range []string{"[1, 2].unique_by(x => f)", "[1, 2, 3].unique_by(x => if x == 3 then f else x)", "[1].unique_by(x => f)",
+			"[1, 2].dedup_by(x => f)", "[1, 2, 3].dedup_by(x => if x == 2 then f else 0)", "[1].dedup_by(x => f)",
 			"a := [1, 2]; a.unique_by_in_place(x => g)", "a := [1, 2]; a.dedup_by_in_place(x => len)"} {
 			name := src[strings.LastIndex(src, ".")+1 : strings.LastIndex(src, "(")]
 			if !strings.Contains(src, ";") {
@@ -17387,7 +17412,7 @@ func TestFunctionElementSearches(t *testing.T) {
 		// all-or-nothing: an _in_place that raises leaves the receiver untouched
 		expectRun(t, pre+"a := [1, 1, f, 1]; e := func() r { defer func() { r = recover() }(); a.unique_in_place() }(); out = [a.len(), is_error(e)]", opts, ARR{4, true})
 		expectRun(t, pre+"a := [1, 1, 2, f]; e := func() r { defer func() { r = recover() }(); a.dedup_in_place() }(); out = [a.len(), is_error(e)]", opts, ARR{4, true})
-		expectRun(t, pre+"a := [1, 1, 2]; e := func() r { defer func() { r = recover() }(); a.dedup_by_in_place(x => x == 2 ? f : x) }(); out = [a.len(), is_error(e)]", opts, ARR{3, true})
+		expectRun(t, pre+"a := [1, 1, 2]; e := func() r { defer func() { r = recover() }(); a.dedup_by_in_place(x => if x == 2 then f else x) }(); out = [a.len(), is_error(e)]", opts, ARR{3, true})
 		// group_by / count_by: a function key has no text — raises as before (conversion); sort / min / max order with <
 		expectError(t, pre+"out = [1].group_by(x => f)", opts, "conversion")
 		expectError(t, pre+"out = [1].count_by(x => f)", opts, "conversion")
@@ -17398,8 +17423,8 @@ func TestFunctionElementSearches(t *testing.T) {
 }
 
 // TestFunctionTruth pins truthiness beside the function rule: a function has no truth value. Every boolean context raises
-// invalid_value, NaN's kind and message shape — a condition, a ternary, !, the tested (left) operand of && / ||,
-// a for condition, is_true / x.is_true(), require, and every member that reads a test callback's result as a truth
+// invalid_value, NaN's kind and message shape — a condition, a conditional value, !, the tested (left) operand of
+// && / ||, a for condition, is_true / x.is_true(), require, and every member that reads a test callback's result as a truth
 // value when the test answers a function. A bound member's hint names the call; another function's names the call
 // and the presence test. Every case runs at O0–O3.
 func TestFunctionTruth(t *testing.T) {
@@ -17417,9 +17442,9 @@ func TestFunctionTruth(t *testing.T) {
 		opts := Opts().Optimize(oc).Symbol("clamp", closure).Skip2ndPass()
 		for _, k := range kinds {
 			for _, c := range []string{
-				"if f { out = 1 }", "if !f { out = 1 }", "out = f ? 1 : 2", "out = !f", "out = !!f", "out = f && 1", "out = f || 1",
+				"if f { out = 1 }", "if !f { out = 1 }", "out = if f then 1 else 2", "out = !f", "out = !!f", "out = f && 1", "out = f || 1",
 				"for f { break }", "for i := 0; f; i++ { break }", "out = is_true(f)", "out = f.is_true()", "require(f, \"no\")",
-				"out = 1 && f && 2", "out = 0 || f || 2", "x := f; x = !x", "out = 1 && f", "out = 0 || f", "out = (1 && f) ? 1 : 2",
+				"out = 1 && f && 2", "out = 0 || f || 2", "x := f; x = !x", "out = 1 && f", "out = 0 || f", "out = if (1 && f) then 1 else 2",
 			} {
 				expectErrorHint(t, k.decl+"; "+c, opts, msg, k.hint)
 			}
@@ -19157,6 +19182,13 @@ func TestMistakeCorpus(t *testing.T) {
 		{`tableC/C9/2`, `when x { }`, mistakeParse, `write if … else if …`},
 		{`tableC/C10/1`, `if true then x := 1 end`, mistakeParse, `blocks are written with { … }`},
 		{`tableC/C10/2`, `begin x := 1 end`, mistakeParse, `blocks are written with { … }`},
+		{`tableC/C10/an assignment arm`, "x := 0; c := true\nif c then x = 1 else x = 2", mistakeParse, `blocks are written with { … }`},
+		{`tableC/C10/an assignment else arm`, "x := 0; c := true\nif c then x else x = 2", mistakeParse, `blocks are written with { … }`},
+		{`tableC/C10/no else`, "xs := []; c := true\nif c then xs.push_in_place(1)", mistakeParse, `blocks are written with { … }`},
+		{`tableC/C10/else if`, "c := true\nif c { } else if c then 1 else 2", mistakeParse, `blocks are written with { … }`},
+		{`tableC/C10/followed`, "x := 0; xs := []; c := true\nif c { x = 1 } else { x = 2 }\nif c { xs.push_in_place(1) }\nif true { x += 1 }\nrequire(x == 2 && xs == [1], x)", mistakeRuns, ""},
+		{`tableC/C10/after a conditional value`, "c := true\nx := if c then 1 else 2 then 3", mistakeParse, ""},
+		{`tableC/C10/a name`, "then := 1\nx := then then", mistakeParse, ""},
 		{`tableC/C10c/do while`, "x := 0\ndo { x++ } while x < 3", mistakeParse, `there is no do: write for { … } and break out of it`},
 		{`tableC/C10c/followed`, "x := 0\nfor {\n\tx++\n\tif x >= 3 { break }\n}\nrequire(x == 3, x)", mistakeRuns, ""},
 		{`tableC/C11/1`, "xs := [1]\nforeach x in xs { }", mistakeParse, `write for x in xs { … }`},
@@ -19730,7 +19762,7 @@ var situationalMistakes = []struct {
 	{"situational/a member's own operator", "f := func() { return 1 }\nx := [f, 1].sum()", errs.KindInvalidBinaryOperator, ""},
 
 	// a function has no equality and no truth value — the forgotten call is loud
-	{"function/a bound member tested", "s := \"ab\"\nx := s.is_empty ? 1 : 2", errs.KindInvalidValue, "is_empty is a function: call it, x.is_empty()"},
+	{"function/a bound member tested", "s := \"ab\"\nx := if s.is_empty then 1 else 2", errs.KindInvalidValue, "is_empty is a function: call it, x.is_empty()"},
 	{"function/a bound member compared", "s := \"ab\"\nx := s.is_empty == true", errs.KindInvalidBinaryOperator, "is_empty is a function: call it, x.is_empty()"},
 	{"function/a bound member compared on the right", "s := \"ab\"\nx := false != s.is_empty", errs.KindInvalidBinaryOperator, "is_empty is a function: call it, x.is_empty()"},
 	{"function/a bound member with parameters compared", "s := \"ab\"\nx := s.contains == true", errs.KindInvalidBinaryOperator, "contains is a function: call it, x.contains(…)"},
@@ -20037,6 +20069,44 @@ var situationalMistakes = []struct {
 	// '??' tests undefined only: a strict read on its left still raises on a miss
 	{"fallback/a strict read", "d := {}\nx := d.n ?? 1", errs.KindKeyNotFound, "write r.?n if the field may be absent"},
 	{"fallback/near miss, the soft read", "d := {}\nx := d.?n ?? 1\nrequire(x == 1, x)", mistakeRuns, ""},
+	// there is no ternary: the conditional value is if c then a else b, the hint written from the source
+	{"conditional/a ternary", "c := true\nx := c ? 1 : 2", mistakeParse, "write if c then 1 else 2"},
+	{"conditional/a ternary chain", "s := 650\nx := s > 700 ? \"A\" : s > 600 ? \"B\" : \"C\"", mistakeParse,
+		`write if s > 700 then "A" else if s > 600 then "B" else "C"`},
+	{"conditional/a ternary in a then branch", "a := true; b := false\nx := a ? b ? 1 : 2 : 3", mistakeParse,
+		"write if a then (if b then 1 else 2) else 3"},
+	{"conditional/a ternary as a statement", "xs := []; c := true\nc ? xs.push_in_place(1) : xs.push_in_place(2)", mistakeParse,
+		"write if c then xs.push_in_place(1) else xs.push_in_place(2)"},
+	{"conditional/a ternary in a lambda", "xs := [1, 2]\nys := xs.map(x => x > 1 ? \"big\" : \"small\")", mistakeParse,
+		`write if x > 1 then "big" else "small"`},
+	// a conditional value extends as far as it can: inside another expression or a then branch it takes parentheses
+	{"conditional/an operand", "c := true\nx := 1 + if c then 2 else 3", mistakeParse, "parenthesize: (if c then 2 else 3)"},
+	{"conditional/an operand of !", "c := true; d := false\nx := !if c then d else c", mistakeParse, "parenthesize: (if c then d else c)"},
+	{"conditional/a key, bare", "xs := [1, 2, 3]; c := true\nx := [xs[if c then 0 else 1], xs[if c then 1 else 0 : 3], xs[0, if c then 2 else 1]]\nrequire(x == [1, [2, 3], [1, 3]], x)", mistakeRuns, ""},
+	{"conditional/a condition", "a := true; x := 0\nif if a then true else false { x = 1 }", mistakeParse, "parenthesize: (if a then true else false)"},
+	{"conditional/a condition of a conditional value", "a := true\nx := if if a then true else false then 1 else 2", mistakeParse,
+		"parenthesize: (if a then true else false)"},
+	{"conditional/a loop condition", "a := false\nfor if a then true else false { }", mistakeParse, "parenthesize: (if a then true else false)"},
+	{"conditional/a ternary as a condition", "c := true; x := 0\nif c ? true : false { x = 1 }", mistakeParse, "write (if c then true else false)"},
+	{"conditional/a ternary in an f-string", "c := true; x := 3\ns := f\"{c ? x : 2}\"", mistakeParse, "write if c then x else 2"},
+	{"conditional/an init before a statement value", "c := true\nif x := 1; x > 0 then c else c", mistakeParse, ""},
+	{"conditional/a statement, near miss", "xs := []; ok := false\nif ok then xs.push_in_place(1)\nelse xs.push_in_place(2)\nif ok { xs.push_in_place(3) } else { xs.push_in_place(4) }\nrequire(xs == [2, 4], xs)", mistakeRuns, ""},
+	// a '{' after then / else is a record; one that fails names both causes, and at a statement's start, when every
+	// branch is a block of statements, the hint writes the if statement
+	{"conditional/blocks after then", "y := 0; c := true\nif c then { y = 2 } else { y = 3 }", mistakeParse,
+		"write if c { y = 2 } else { y = 3 }"},
+	{"conditional/blocks in an else-if chain", "y := 0; c := false; d := true\nif c then { y = 2 } else if d then { y = 3 } else { y = 4 }", mistakeParse,
+		"write if c { y = 2 } else if d { y = 3 } else { y = 4 }"},
+	{"conditional/a block and a record", "y := 0; c := true\nif c then {a: 1} else { y = 3 }", mistakeParse, ""},
+	{"conditional/blocks for a value", "y := 0; c := true\nx := if c then { y = 2 } else { y = 3 }", mistakeParse, ""},
+	{"conditional/a record written wrong", "c := true\nx := if c then {a: 1, b 2} else {a: 3}", mistakeParse, ""},
+	{"conditional/records, near miss", "dev := true\ncfg := if dev then {debug: true} else {debug: false}\nif dev then {debug: 1} else {debug: 2}\nrequire(cfg.debug, cfg)", mistakeRuns, ""},
+	{"conditional/one arm per line, near miss", "s := 650\ntier := if s > 700 then \"A\"\n\telse if s > 600 then \"B\"\n\telse \"C\"\nrequire(tier == \"B\", tier)", mistakeRuns, ""},
+	{"conditional/an operand, two readings", "c := true\nx := 1 + if c then 2 else 3 * 4", mistakeParse, ""},
+	{"conditional/in a then branch", "a := true; b := false\nx := if a then if b then 1 else 2 else 3", mistakeParse,
+		"parenthesize: (if b then 1 else 2)"},
+	{"conditional/in a then branch, no outer else", "a := true; b := false\nx := if a then if b then 1 else 2", mistakeParse, ""},
+	{"conditional/near miss", "s := 650; c := true\nx := [if s > 700 then \"A\" else if s > 600 then \"B\" else \"C\", 1 + (if c then 2 else 3)]\nrequire(x == [\"B\", 3], x)", mistakeRuns, ""},
 	// a variable is declared only by := or var: any other assignment to a name no scope declares is refused, and the
 	// hint writes the declaration (a close declared name beside it: a new variable or a misspelled one)
 	{"declare/top level", "total = 1", mistakeCompile, "declare it: total := …"},
@@ -20461,8 +20531,21 @@ func TestHintTables(t *testing.T) {
 			class, h := hint.Word(word)
 			require.True(t, r.Position == class, "%s: %s: class %d", r.ID, word, class)
 			require.Equal(t, r.Hint, h, "%s: %s", r.ID, word)
-			for _, script := range scripts {
-				src := fmt.Sprintf(script, word)
+			ws := scripts
+			if word == "then" {
+				// `then` is the conditional value's contextual keyword: its hint is given where it helps, at an `if`
+				// statement written with `then` (an assignment arm, no `else`), never where the parser merely fails
+				// on it (`y := x then 2`)
+				ws = []string{"x := 1\nif x then x = 2", "x := 1\nif x > 0 then x++ else x--", "x := 1\nif x then x"}
+				got, h := mistakeOutcome(t, fmt.Sprintf(scripts[0], word), compiler.O0())
+				require.Equal(t, mistakeParse, got, "%s: %s", r.ID, scripts[0])
+				require.Equal(t, "", h, "%s: %s", r.ID, scripts[0])
+			}
+			for _, script := range ws {
+				src := script
+				if strings.Contains(script, "%s") {
+					src = fmt.Sprintf(script, word)
+				}
 				got, h := mistakeOutcome(t, src, compiler.O0())
 				require.Equal(t, mistakeParse, got, "%s: %s", r.ID, src)
 				require.Equal(t, r.Hint, h, "%s: %s", r.ID, src)
@@ -20505,7 +20588,7 @@ func TestHintWordMisfires(t *testing.T) {
 		"W := 1\nW += 1",
 		"W := 1\nW++",
 		"W := 1\ny := [W, W]",
-		"W := true\ny := W ? 1 : 2",
+		"W := true\ny := if W then 1 else 2",
 	}
 	broken := []string{
 		"y := W 2",
@@ -21004,7 +21087,7 @@ func TestSituationalHintAdvice(t *testing.T) {
 		},
 		"len is a function: call it, x.len()": {`s := "ab"; x := [s.len() + 1, s.len() > 0, 1 + s.len(), ^s.len()]`},
 		"is_empty is a function: call it, x.is_empty()": {
-			`s := "ab"; x := [s.is_empty() ? 1 : 2, s.is_empty() == true, false != s.is_empty()]`, `x := ["", "a"].keep_if(x => x.is_empty())`,
+			`s := "ab"; x := [if s.is_empty() then 1 else 2, s.is_empty() == true, false != s.is_empty()]`, `x := ["", "a"].keep_if(x => x.is_empty())`,
 		},
 		"for descending order, use rsort": {
 			`x := [3, 1].rsort()`, `x := "ba".rsort()`, `x := range(0, 3).rsort()`, `x := runes("ba").rsort()`,
@@ -21031,7 +21114,7 @@ func TestSituationalHintAdvice(t *testing.T) {
 			"d := dict({f: len})\nx := d[?\"f\"](\"ab\") || len(\"\")\nrequire(x, x)",
 			// test presence with != undefined
 			"run := func(callback) {\n\tif callback != undefined {\n\t\treturn callback()\n\t}\n}\nx := [run(func() { return 1 }), run(undefined)]\nrequire(x == [1, undefined], x)",
-			"apply := func(x, cb) {\n\tf := cb != undefined ? cb : (v => v)\n\treturn f(x)\n}\nx := [apply(1, v => v + 1), apply(1, undefined)]\nrequire(x == [2, 1], x)",
+			"apply := func(x, cb) {\n\tf := if cb != undefined then cb else (v => v)\n\treturn f(x)\n}\nx := [apply(1, v => v + 1), apply(1, undefined)]\nrequire(x == [2, 1], x)",
 			"x := !(len != undefined)\nrequire(!x, x)",
 			"d := dict({})\nx := d[?\"f\"] != undefined || len != undefined\nrequire(x, x)",
 			// write cb ?? fallback for a fallback: the function when present, the fallback when absent
@@ -21155,10 +21238,10 @@ func TestSituationalHintAdvice(t *testing.T) {
 		},
 		"pass a fallback: dr.at(on, fallback)": {"fin := import(\"fin\")\ndr := fin.dated_rates(\"2026-01-01:0.04\")\nx := dr.at(d\"2025-12-31\", 0.05d)\nrequire(x == 0.05d, x)"},
 		"pass a fallback: dc.at(on, fallback)": {"fin := import(\"fin\")\ndc := fin.dated_charges(\"2026-01-01:25\")\nx := dc.at(d\"2025-12-31\", 20)\nrequire(x == 20d, x)"},
-		"test first: fin.brackets(f)":          {"fin := import(\"fin\")\nf := x => x - 20\nx := fin.brackets(f) ? fin.root(f, 10, \"half_even\") : undefined\nrequire(x == undefined, x)"},
+		"test first: fin.brackets(f)":          {"fin := import(\"fin\")\nf := x => x - 20\nx := if fin.brackets(f) then fin.root(f, 10, \"half_even\") else undefined\nrequire(x == undefined, x)"},
 		"test first: fin.brackets(f, solver)": {
-			"fin := import(\"fin\")\nf := x => x - 20\nsolver := {hi: 5}\nx := fin.brackets(f, solver) ? fin.root(f, solver, 10, \"half_even\") : undefined\nrequire(x == undefined, x)",
-			"fin := import(\"fin\")\nf := x => x - 20\nsolver := {hi: 50}\nx := fin.brackets(f, solver) ? fin.root(f, solver, 10, \"half_even\") : undefined\nrequire(x == 20d, x)",
+			"fin := import(\"fin\")\nf := x => x - 20\nsolver := {hi: 5}\nx := if fin.brackets(f, solver) then fin.root(f, solver, 10, \"half_even\") else undefined\nrequire(x == undefined, x)",
+			"fin := import(\"fin\")\nf := x => x - 20\nsolver := {hi: 50}\nx := if fin.brackets(f, solver) then fin.root(f, solver, 10, \"half_even\") else undefined\nrequire(x == 20d, x)",
 		},
 		`pass a default: os.get_env("KAVUN_SURELY_UNSET_VARIABLE", default)`: {`x := import("os").get_env("KAVUN_SURELY_UNSET_VARIABLE", "")`},
 		`pass a default: os.get_env("KAVUN_\"Q\\B", default)`:                {`x := import("os").get_env("KAVUN_\"Q\\B", ""); require(x == "", x)`},
@@ -21194,7 +21277,7 @@ func TestSituationalHintAdvice(t *testing.T) {
 			`x := runes("ab").array().max_by(c => c)`, `x := range(0, 3).array().max_by(x => -x)`,
 		},
 		"map the elements first: xs.map(fn).sum()":         {`x := [{n: 1}].map(o => o.n).sum()`},
-		"map the elements first: xs.map(fn).avg()":         {`s := "ab"; x := ["a", "c"].map(e => s.contains(e) ? 1 : 0).avg()`},
+		"map the elements first: xs.map(fn).avg()":         {`s := "ab"; x := ["a", "c"].map(e => if s.contains(e) then 1 else 0).avg()`},
 		"map the elements first: xs.array().map(fn).sum()": {`x := range(0, 3).array().map(x => x * 2).sum()`},
 		"map the elements first: xs.array().map(fn).avg()": {`x := range(0, 0).array().map(x => x).avg(0)`},
 		// P-27: each spelling a chain or '!' hint writes parses and answers its reading
@@ -21254,9 +21337,38 @@ func TestSituationalHintAdvice(t *testing.T) {
 		"write x ?= 1":                       {"x := undefined\nx ?= 1\nrequire(x == 1, x)"},
 		"write d.k ?= 1":                     {"d := {}\nd.k ?= 1\nrequire(d.k == 1, d)"},
 		"write d[k] ?= 1":                    {"d := dict(); k := \"a\"\nd[k] ?= 1\nrequire(d[k] == 1, d)"},
+		"write if c then 1 else 2":           {"c := true\nx := if c then 1 else 2\nrequire(x == 1, x)"},
+		`write if s > 700 then "A" else if s > 600 then "B" else "C"`: {
+			"s := 650\nx := if s > 700 then \"A\" else if s > 600 then \"B\" else \"C\"\nrequire(x == \"B\", x)",
+		},
+		"write if a then (if b then 1 else 2) else 3": {
+			"a := true; b := false\nx := if a then (if b then 1 else 2) else 3\nrequire(x == 2, x)",
+		},
+		"write if c then xs.push_in_place(1) else xs.push_in_place(2)": {
+			"xs := []; c := true\nif c then xs.push_in_place(1) else xs.push_in_place(2)\nrequire(xs == [1], xs)",
+		},
+		`write if x > 1 then "big" else "small"`: {
+			"xs := [1, 2]\nys := xs.map(x => if x > 1 then \"big\" else \"small\")\nrequire(ys == [\"small\", \"big\"], ys)",
+		},
+		"parenthesize: (if c then 2 else 3)": {"c := true\nx := 1 + (if c then 2 else 3)\nrequire(x == 3, x)"},
+		"parenthesize: (if c then d else c)": {"c := true; d := false\nx := !(if c then d else c)\nrequire(x, x)"},
+		"parenthesize: (if a then true else false)": {
+			"a := true; x := 0\nif (if a then true else false) { x = 1 }\nrequire(x == 1, x)",
+			"a := true\nx := if (if a then true else false) then 1 else 2\nrequire(x == 1, x)",
+			"a := false\nfor (if a then true else false) { }",
+		},
+		"write if c { y = 2 } else { y = 3 }": {"y := 0; c := true\nif c { y = 2 } else { y = 3 }\nrequire(y == 2, y)"},
+		"write if c { y = 2 } else if d { y = 3 } else { y = 4 }": {
+			"y := 0; c := false; d := true\nif c { y = 2 } else if d { y = 3 } else { y = 4 }\nrequire(y == 3, y)",
+		},
+		"write (if c then true else false)": {"c := true; x := 0\nif (if c then true else false) { x = 1 }\nrequire(x == 1, x)"},
+		"write if c then x else 2":          {"c := true; x := 3\ns := f\"{if c then x else 2}\"\nrequire(s == \"3\", s)"},
+		"parenthesize: (if b then 1 else 2)": {
+			"a := true; b := false\nx := if a then (if b then 1 else 2) else 3\nrequire(x == 2, x)",
+		},
 		"undefined has no value: test for it with == / !=, or supply a fallback with ??": {
 			"u := undefined\nx := (u ?? 0) + 1\nrequire(x == 1, x)",
-			"u := undefined\nx := u != undefined ? u + 1 : 0\nrequire(x == 0, x)",
+			"u := undefined\nx := if u != undefined then u + 1 else 0\nrequire(x == 0, x)",
 			"u := undefined\nx := -(u ?? 2)\nrequire(x == -2, x)",
 		},
 		"declare it: total := …":         {"total := 1\nrequire(total == 1, total)"},

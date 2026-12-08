@@ -129,6 +129,9 @@ func splitFString(body string, bodyOffset core.Pos, p *Parser) ([]expression.FSt
 			exprText = unescapeFStringExpr(exprText)
 			expr, perr := p.parseFStringExpr(exprText, bodyOffset+core.Pos(i+1))
 			if perr != nil {
+				if h := p.fstringTernaryHint(perr, hasSpec, unescapeFStringExpr(inner)); h != "" {
+					return nil, &fstringHintError{msg: perr.Error(), hint: h}
+				}
 				return nil, perr
 			}
 			specLiterals, specExprs, specErr := splitDynamicSpec(specText, bodyOffset, specOffset, p)
@@ -363,86 +366,20 @@ func findFStringExprEnd(body string, start int) (int, error) {
 // splitFStringExprAndSpec splits the inside of a `{...}` placeholder into the expression text and the optional
 // format-spec text. The split is the first top-level ':' (i.e. ':' that is not inside parens/brackets/braces or a
 // quoted string). A leading '::' style does not occur because Kavun does not have a `::` operator inside expressions.
-// A top-level '?' opens a ternary whose ':' is not the split — except the soft-selector mark of `x.?name`, a '?'
-// whose previous token is a selector '.', and the absence fallback '??'. Names and number literals are skipped
-// whole, so the '.' of a float literal (`1.`) or a name ending in a digit (`r1.?a`) is told apart from a selector '.'.
 func splitFStringExprAndSpec(inner string) (expr, spec string, hasSpec bool) {
 	depth := 0
-	ternary := 0
-	afterPeriod := false // the previous token (blanks skipped) is a selector '.'
-	i := 0
-	n := len(inner)
-	for i < n {
-		ch := inner[i]
-		if ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' {
-			i++
-			continue
+	for i := 0; i < len(inner); {
+		var done bool
+		if i, done = splitFStringPunct(inner, i, &depth); done {
+			return inner[:i], inner[i+1:], true
 		}
-		period := false
-		switch {
-		case ch == '.':
-			if i+1 < n && inner[i+1] == '.' {
-				for i < n && inner[i] == '.' { // '..' / '...'
-					i++
-				}
-				break
-			}
-			period = true
-			i++
-		case ch == '_' || isLetter(rune(ch)) || ch >= utf8RuneSelf:
-			for i < n && (inner[i] == '_' || isLetter(rune(inner[i])) || isDigit(rune(inner[i])) || inner[i] >= utf8RuneSelf) {
-				i++
-			}
-		case isDigit(rune(ch)):
-			i = skipFStringNumber(inner, i)
-		case ch == '?' && i+1 < n && inner[i+1] == '?': // the absence fallback a ?? b
-			i += 2
-		case ch == '?':
-			if depth == 0 && !afterPeriod {
-				ternary++
-			}
-			i++
-		default:
-			var done bool
-			if i, done = splitFStringPunct(inner, i, &depth, &ternary); done {
-				return inner[:i], inner[i+1:], true
-			}
-		}
-		afterPeriod = period
 	}
 	return inner, "", false
 }
 
-// utf8RuneSelf is the first byte value of a multi-byte UTF-8 sequence: such a byte only occurs inside a name or a
-// string in an f-string expression.
-const utf8RuneSelf = 0x80
-
-// skipFStringNumber skips a number literal starting at inner[i] the way the scanner reads one: digits, letters and
-// '_' (bases, exponents, suffixes), a sign right after an exponent letter, and a '.' that is not followed by
-// another '.' or a letter. It answers the offset after the literal.
-func skipFStringNumber(inner string, i int) int {
-	n := len(inner)
-	for i < n {
-		c := inner[i]
-		switch {
-		case isDigit(rune(c)) || isLetter(rune(c)) || c == '_':
-			i++
-			if (c == 'e' || c == 'E' || c == 'p' || c == 'P') && i < n && (inner[i] == '+' || inner[i] == '-') {
-				i++
-			}
-		case c == '.' && !(i+1 < n && (inner[i+1] == '.' || isLetter(rune(inner[i+1])))):
-			i++
-		default:
-			return i
-		}
-	}
-	return i
-}
-
-// splitFStringPunct reads the punctuation or quoted text at inner[i] for splitFStringExprAndSpec, tracking the
-// bracket depth and the open ternaries. It answers the next offset, or the split offset and true at the ':' that
-// ends the expression.
-func splitFStringPunct(inner string, i int, depth, ternary *int) (int, bool) {
+// splitFStringPunct reads the character or quoted text at inner[i] for splitFStringExprAndSpec, tracking the bracket
+// depth. It answers the next offset, or the split offset and true at the ':' that ends the expression.
+func splitFStringPunct(inner string, i int, depth *int) (int, bool) {
 	n := len(inner)
 	switch inner[i] {
 	case '\\':
@@ -467,11 +404,7 @@ func splitFStringPunct(inner string, i int, depth, ternary *int) (int, bool) {
 		}
 	case ':':
 		if *depth == 0 {
-			if *ternary > 0 {
-				*ternary--
-			} else {
-				return i, true
-			}
+			return i, true
 		}
 	}
 	return i + 1, false
@@ -555,6 +488,25 @@ func splitDynamicSpec(specText string, bodyOffset core.Pos, specOffset int, p *P
 //
 // origin is the absolute parser position where exprText begins in the containing source file; this is used so any
 // sub-parser error refers to a position inside the original file rather than a synthetic file.
+// fstringTernaryHint is the hint of a ternary written in an f-string's `{…}` (`{c ? a : b}`): its ':' split the
+// placeholder, so the expression part alone (err, without a hint) has no hint. Read whole, the placeholder's text
+// gives the ternary its hint, written from the source: `write if c then a else b`. "" when err is something else.
+func (p *Parser) fstringTernaryHint(err error, hasSpec bool, inner string) string {
+	var he *fstringHintError
+	if !hasSpec || errors.As(err, &he) || !strings.Contains(err.Error(), ternaryMsg) {
+		return ""
+	}
+	sub := NewParser(p.file.Set().AddFile("<fstring>", -1, len(inner)), []byte(inner), nil)
+	if sub.token == tokens.EOF {
+		return ""
+	}
+	sub.parseExpr()
+	if len(sub.errors) == 0 || sub.errors[0].Msg != ternaryMsg {
+		return ""
+	}
+	return sub.errors[0].Hint
+}
+
 func (p *Parser) parseFStringExpr(exprText string, origin core.Pos) (ast.Expression, error) {
 	// Build a temporary SourceFile that shares the same FileSet so that positions reported by the sub-parser remain
 	// meaningful in error messages produced by the host parser. We use a brand-new file because we want the
