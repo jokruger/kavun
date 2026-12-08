@@ -24,10 +24,10 @@ io.print("hello, world")
 - **`defer`/`recover`** give Go-style cleanup and error handling without Go panics on the hot path.
 - **A read of a missing part raises** — `d["zz"]`, `r.zz`, `a[9]`, `m.zz` and any index or field of `undefined`
   are catchable errors, never a silent `undefined`; where absence is acceptable, the read says so: `d[?"zz"]`,
-  `r.?zz` answer `undefined`, and `x ?= v` fills in what is missing. Counts are exact too: a destructuring or a
-  multi-write (`a[0, 1] = v`) takes exactly as many values as it names. Nor does `undefined` flow through an
-  operator: it answers questions about itself (`==`, `!=`, truthiness, `undefined in` an array), and `undefined + 1`,
-  `u < 18`, `[2, undefined].sort()` raise.
+  `r.?zz` answer `undefined`, `d.?port ?? 80` falls back, and `x ?= v` fills in what is missing. Counts are exact
+  too: a destructuring or a multi-write (`a[0, 1] = v`) takes exactly as many values as it names. Nor does
+  `undefined` flow through an operator: it answers questions about itself (`==`, `!=`, `??`, truthiness,
+  `undefined in` an array), and `undefined + 1`, `u < 18`, `[2, undefined].sort()` raise.
 - **Non-mutating by default** — collection methods return new values; the mutating twin of a member is named
   `..._in_place`.
 
@@ -58,7 +58,9 @@ w = 1             // compile error: 'w' is not declared (hint: declare it: w := 
 z += 1            // compound ops (+= -= *= /= %= &= |= ^= <<= >>= &^=) need a declared var
 z++; z--          // increment / decrement
 x ?= 10           // conditional: assigns when x is undefined; 10 is evaluated only then (x must be declared)
+                  //   -- x = x ?? 10, and nothing is written when x holds a value
 d["k"] ?= 0       // ... creates a missing key (or replaces one holding undefined); r.port ?= 8080 likewise
+                  //   -- d["k"] = d[?"k"] ?? 0 with the soft read (d["k"] ?? 0 would raise on the miss)
 
 a, b := 1, 2      // parallel declaration (both sides same count, LHS = plain names)
 a, b = b, a       // swap — RHS fully evaluated before any LHS is stored
@@ -164,16 +166,20 @@ xs.keep_if(_.a == 1)    // compile error -- '_' binds to _.a, the lambda would b
 + - * / % & | ^ << >> &^        // arithmetic & bitwise
 == != < <= > >= && || !          // comparison & logical
 in / not in                      // membership: substring / element / key -- y in x is x.contains(y)
+??                               // absence fallback: a ?? b is a unless it is undefined, then b (evaluated only then)
 ? :                              // ternary, loosest-binding
 .. / ..:                         // range literal, see below
 ```
 
-Precedence (low -> high): `||`  →  `&&`  →  `== != < <= > >= in not in`  →  `..` (range)  →  `+ - | ^`  →  `* / % << >> & &^`.
+Precedence (low -> high): `||`  →  `&&`  →  `== != < <= > >= in not in`  →  `??`  →  `..` (range)
+→  `+ - | ^`  →  `* / % << >> & &^`.
 `..` takes the whole expression before it as its low bound: `3 in 0..5` is `(3 in 0)..5` and raises; write `3 in (0..5)`.
 
 Comparisons do not chain, and `!` does not bind into one — each has two readings, so both are parse errors whose
 hint writes the forms: `a < b < c` → `a < b && b < c`; `x > 0 & y > 0` (parses `x > (0 & y) > 0`)
 → `(x > 0) & (y > 0)`; `!x > 0` → `!(x > 0)` or `(!x) > 0`. `flags & 4 == 0` is one comparison: `(flags & 4) == 0`.
+`??` next to `&&`, `||` or a comparison takes parentheses: `a ?? b || c` → `(a ?? b) || c`; `??=` is refused →
+`x ?= v`.
 
 ```go
 "el" in "hello"        // run check      -> true
@@ -200,7 +206,10 @@ bs[i] += 1              // raises at 255 -- an int stored into bytes is range-ch
 true & false; (x > 0) | ok // bool AND / OR (both sides evaluated); true & 1 raises -- & | ^ are bool-with-bool
 undefined + 1; u < 18   // Runtime Error -- an operator that needs the value raises, either side (-u, x += 1 on undefined too)
 undefined == 0          // false          -- undefined answers questions about itself: == != , truthiness, `undefined in` an array
-x != undefined && x < 3 // the ways out: test first, or a default -- d.get("k", 0) + 1, x ?= 0, x.int(0)
+x != undefined && x < 3 // the ways out: test first, or a default --
+                        //   (x ?? 0) + 1, d.get("k", 0) + 1, x ?= 0, x.int(0)
+0 ?? 10; undefined ?? 10 // 0; 10 -- ?? tests undefined only; a ?? b ?? c is the first that is not undefined
+d.?port ?? 80           // a part that may be missing: the soft read, then the fallback (d.port ?? 80 raises on a miss)
 ```
 
 ## Indexing & slicing
@@ -755,6 +764,7 @@ x := 0; x ?= 5                  // x stays 0 -- ?= tests for undefined, not fals
 | Ternary                     | `cond ? a : b` |
 | Read a part that may be missing | `d[?"k"]` / `r.?name` (`undefined` on a miss) |
 | Default a missing value     | `x ?= v` / `d["k"] ?= v` / `r.k ?= v` |
+| A value or a fallback       | `x ?? v` / `d[?"k"] ?? v` / `r.?k ?? v` |
 | Anonymous function          | `x => x * 2` / `func(x) { return x * 2 }` |
 | Partial application (simple)| `foo(1, _, 2)` (same as `x => foo(1, x, 2)`) |
 | Ensure cleanup runs          | `defer f.close()` |

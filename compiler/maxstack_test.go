@@ -588,6 +588,11 @@ func TestComputeMaxStack_Compile_RunOK(t *testing.T) {
 		for i in range(0, 5) { d["k"] ?= i; r.k ?= i; a[0] ?= i; x ?= i }
 		if d["k"] != 0 || r.k != 0 || a[0] != 0 || x != 0 { raise("fail") }`,
 
+		// The absence fallback in a loop: JumpDefined with JumpKeep leaves one value on both branches
+		`d := {a: 1}; s := 0; u := undefined
+		for i in range(0, 5) { s += d.?a ?? i; s += d.?b ?? u ?? i; s += [d.?c ?? 1, u ?? 2 ?? 3][1] }
+		if s != 25 { raise("fail") }`,
+
 		// Closures: capture, mutate, return through a free var
 		`make := func() {
 			x := 0

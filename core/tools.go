@@ -592,9 +592,9 @@ func operatorRefusal(op token.Token, left, right Value, hint string) error {
 }
 
 // undefinedOperandHint is the hint of every operator refused for an undefined operand: undefined answers questions
-// about itself (==, !=, membership as the element, truthiness), and an operator that needs its value raises — the
-// way out is to test for it or to replace it.
-const undefinedOperandHint = "undefined has no value: test for it with == / !=, or supply a default"
+// about itself (==, !=, ??, membership as the element, truthiness), and an operator that needs its value raises —
+// the way out is to test for it or to replace it (x ?? v).
+const undefinedOperandHint = "undefined has no value: test for it with == / !=, or supply a fallback with ??"
 
 // undefinedOperandRefusal is the invalid_binary_operator of an operator with an undefined operand (left and right
 // as written). An error operand outranks it: the pair is then refused as an error operand is, without the hint.

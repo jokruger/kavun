@@ -610,7 +610,8 @@ xs["1"]; "ab" * 2.0; d[1]         // raise — no text or float position or coun
 **Rule.** Syntax a reader could take two ways is refused, not resolved by a rule in the documentation.
 `a < b < c` reads as `a < b && b < c` in mathematics and as `(a < b) < c` by evaluation order; a chained comparison
 is a compile error whose hint writes the intended form. An unparenthesized `!` operand of a comparison is refused
-the same way: `!x > 0` reads `!(x > 0)` in Python and R, `(!x) > 0` in C and JavaScript. A statement too: `x = 1`
+the same way: `!x > 0` reads `!(x > 0)` in Python and R, `(!x) > 0` in C and JavaScript; so is `??` next to `&&`,
+`||` or a comparison (`a ?? b || c`: `(a ?? b) || c` or `a ?? (b || c)`). A statement too: `x = 1`
 could assign an outer `x` or declare a new one, decided by context not visible at the line — so a variable is
 declared only by `:=` or `var`, and `=` on a name no scope declares is a compile error whose hint writes the
 declaration.
@@ -625,11 +626,13 @@ the hint writes them.
 a < b < c          // compile error; hint: compare each pair: a < b && b < c
 x > 0 & y > 0      // compile error (x > (0 & y) > 0); hint: parenthesize each comparison: (x > 0) & (y > 0)
 !x > 0             // compile error; hint: write !(x > 0), or (!x) > 0 to compare the negation
+a ?? b || c        // compile error; hint: parenthesize: (a ?? b) || c
 flags & 4 == 0     // (flags & 4) == 0 — one comparison, one reading
 totl = total + 1   // compile error: 'totl' is not declared; hint: declare it: totl := …, or did you mean total?
 ```
 
-**Pinned by.** `TestParseComparisonChain` (the refusals, positions and hints), `TestParsePrecedence` (the forms
-that parse), `TestCompilerDeclaration` (`=`, `?=`, the compound operators and `++` / `--` on an undeclared name, in
-every scope), `TestMistakeCorpus` (the `chain/`, `not/` and `declare/` rows), `TestSituationalHintAdvice` (every
-spelling a hint writes runs).
+**Pinned by.** `TestParseComparisonChain` and `TestParseFallback` (the refusals, positions and hints),
+`TestParsePrecedence` (the forms that parse), `TestChainHintsCompile` (every spelling a hint writes compiles),
+`TestCompilerDeclaration` (`=`, `?=`, the compound operators and `++` / `--` on an undeclared name, in
+every scope), `TestMistakeCorpus` (the `chain/`, `not/`, `fallback/` and `declare/` rows),
+`TestSituationalHintAdvice` (every spelling a hint writes runs).

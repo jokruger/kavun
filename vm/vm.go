@@ -794,7 +794,11 @@ func (v *VM) run() {
 			v.sp--
 			if v.stack[v.sp].Type != value.Undefined {
 				ci := v.curInsts[v.ip]
-				v.sp -= int(ci.Op1)
+				if ci.Op2&bc.JumpKeep != 0 {
+					v.sp++ // a ?? b: the defined value is the result
+				} else {
+					v.sp -= int(ci.Op1)
+				}
 				v.ip = int(ci.Op3) - 1
 			}
 

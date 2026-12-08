@@ -364,8 +364,8 @@ func findFStringExprEnd(body string, start int) (int, error) {
 // format-spec text. The split is the first top-level ':' (i.e. ':' that is not inside parens/brackets/braces or a
 // quoted string). A leading '::' style does not occur because Kavun does not have a `::` operator inside expressions.
 // A top-level '?' opens a ternary whose ':' is not the split — except the soft-selector mark of `x.?name`, a '?'
-// whose previous token is a selector '.'. Names and number literals are skipped whole, so the '.' of a float literal
-// (`1.`) or a name ending in a digit (`r1.?a`) is told apart from a selector '.'.
+// whose previous token is a selector '.', and the absence fallback '??'. Names and number literals are skipped
+// whole, so the '.' of a float literal (`1.`) or a name ending in a digit (`r1.?a`) is told apart from a selector '.'.
 func splitFStringExprAndSpec(inner string) (expr, spec string, hasSpec bool) {
 	depth := 0
 	ternary := 0
@@ -395,6 +395,8 @@ func splitFStringExprAndSpec(inner string) (expr, spec string, hasSpec bool) {
 			}
 		case isDigit(rune(ch)):
 			i = skipFStringNumber(inner, i)
+		case ch == '?' && i+1 < n && inner[i+1] == '?': // the absence fallback a ?? b
+			i += 2
 		case ch == '?':
 			if depth == 0 && !afterPeriod {
 				ternary++

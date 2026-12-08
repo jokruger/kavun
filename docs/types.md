@@ -587,7 +587,7 @@ undefined == 1           // false
 undefined in [1, undefined]   // true
 undefined in "abc"       // raises invalid_argument_type
 +undefined               // raises: + undefined
-undefined + 1            // raises: undefined + int; hint: undefined has no value: test for it with == / !=, or supply a default
+undefined + 1            // raises: undefined + int; hint: undefined has no value: test for it with == / !=, or supply a fallback with ??
 undefined < 1            // raises: undefined < int
 error("x") + 1           // raises: error + int
 ```
@@ -596,8 +596,8 @@ Everything built on an operator follows it: `sum`, `avg`, `min`, `max`, `sort` a
 an `undefined` element they apply an operator to. On a one-element receiver they apply none and answer the element,
 whatever it is ([P-25](design_principles.md#p-25-a-member-raises-from-the-calls-it-makes)):
 `[undefined].sum()` and `[undefined].min()` are `undefined`, while `[undefined, 1].min()` and `[undefined].avg()`
-(which divides) raise. The ways out are a test (`x != undefined && x < 3`) or a default (`d.get("k", 0) + 1`,
-`x ?= 0`, `x.int(0)`, `xs.remove(undefined).sum()`).
+(which divides) raise. The ways out are a test (`x != undefined && x < 3`) or a default (`(x ?? 0) + 1`,
+`d.get("k", 0) + 1`, `x ?= 0`, `x.int(0)`, `xs.remove(undefined).sum()`).
 
 ## Equality across types
 

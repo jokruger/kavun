@@ -720,6 +720,8 @@ func TestScanner_Scan(t *testing.T) {
 		{tokens.Question, "?"},
 		{tokens.QuestionAssign, "?="},
 		{tokens.At, "@"},
+		{tokens.Fallback, "??"},
+		{tokens.FallbackAssign, "??="},
 		{tokens.Break, "break"},
 		{tokens.Continue, "continue"},
 		{tokens.Else, "else"},
@@ -2641,6 +2643,123 @@ func TestParseComparisonChain(t *testing.T) {
 	} {
 		_, err := parseSource("test", []byte(src), nil)
 		require.NoError(t, err, src)
+	}
+}
+
+// The absence fallback a ?? b binds looser than arithmetic and chains left to right. Next to `&&`, `||` or a
+// comparison it takes parentheses (P-27): unparenthesized, the mix is a parse error at the '??', and the hint writes
+// the '??' parenthesized from the source text, or none where the expression has two mixes or the text does not fit.
+// `x ??= v` is refused with the hint `write x ?= v`.
+func TestParseFallback(t *testing.T) {
+	expectParseString(t, `a ?? b`, `(a ?? b)`)
+	expectParseString(t, `a ?? b ?? c`, `((a ?? b) ?? c)`)
+	expectParseString(t, `a ?? b + 1`, `(a ?? (b + 1))`)
+	expectParseString(t, `a * 2 ?? b | c`, `((a * 2) ?? (b | c))`)
+	expectParseString(t, `-a ?? !b`, `((-a) ?? (!b))`)
+	expectParseString(t, `d.?k ?? x[?0] ?? 1`, `((d.?k ?? x[?0]) ?? 1)`)
+	expectParseString(t, `(a ?? b) || c`, `(((a ?? b)) || c)`)
+	expectParseString(t, `a ?? (b || c)`, `(a ?? ((b || c)))`)
+	expectParseString(t, `(a ?? 0) > 5`, `(((a ?? 0)) > 5)`)
+	expectParseString(t, `a == (b ?? c)`, `(a == ((b ?? c)))`)
+	expectParseString(t, `a ?? b ? c : d`, `((a ?? b) ? c : d)`)
+	expectParseString(t, `1..n ?? m`, `(1..n ?? m)`)
+	expectParseString(t, `f(a ?? b, c ?? d)`, `f((a ?? b), (c ?? d))`)
+	expectParseString(t, `[a ?? b, (c || d) ?? e]`, `[(a ?? b), (((c || d)) ?? e)]`)
+
+	const msg = "'??' next to '&&', '||' or a comparison takes parentheses"
+	for _, tc := range []struct {
+		src  string
+		col  int
+		hint string
+	}{
+		// the '??' on the left, on the right; && / || / each comparison; not in: the '??' parenthesized
+		{`a ?? b || c`, 3, "parenthesize: (a ?? b) || c"},
+		{`a ?? b && c`, 3, "parenthesize: (a ?? b) && c"},
+		{`a || b ?? c`, 8, "parenthesize: a || (b ?? c)"},
+		{`a && b ?? c`, 8, "parenthesize: a && (b ?? c)"},
+		{`d.?n ?? 0 > 5`, 6, "parenthesize: (d.?n ?? 0) > 5"},
+		{`a ?? b == c`, 3, "parenthesize: (a ?? b) == c"},
+		{`a == b ?? c`, 8, "parenthesize: a == (b ?? c)"},
+		{`a != b ?? c`, 8, "parenthesize: a != (b ?? c)"},
+		{`a <= b ?? c`, 8, "parenthesize: a <= (b ?? c)"},
+		{`x in xs ?? d`, 9, "parenthesize: x in (xs ?? d)"},
+		{`a ?? b in xs`, 3, "parenthesize: (a ?? b) in xs"},
+		{`a not in xs ?? ys`, 13, "parenthesize: a not in (xs ?? ys)"},
+		{`a ?? b not in xs`, 3, "parenthesize: (a ?? b) not in xs"},
+		{`a ?? b && c not in xs`, 3, "parenthesize: (a ?? b) && c not in xs"},
+		// '??' on both sides: each parenthesized
+		{`a ?? b && c ?? d`, 3, "parenthesize: (a ?? b) && (c ?? d)"},
+		// a chain is parenthesized whole
+		{`a ?? b ?? c || d`, 8, "parenthesize: (a ?? b ?? c) || d"},
+		{`a || b ?? c ?? d`, 13, "parenthesize: a || (b ?? c ?? d)"},
+		// operands with tighter operators, calls, selectors, a '!'
+		{`f(x) ?? y + 1 > g(z)`, 6, "parenthesize: (f(x) ?? y + 1) > g(z)"},
+		{`r.a + 1 ?? 0 >= n`, 9, "parenthesize: (r.a + 1 ?? 0) >= n"},
+		{`a ?? !b == c`, 3, "parenthesize: (a ?? !b) == c"},
+		{`c == !a ?? b`, 9, "parenthesize: c == (!a ?? b)"},
+		// inside a larger expression (the operator stays where it is), a call argument, a declaration
+		{`a ?? b && c || d`, 3, "parenthesize: (a ?? b) && c"},
+		{`p || a ?? b && c`, 8, "parenthesize: (a ?? b) && c"},
+		{`ok := a ?? b || c`, 9, "parenthesize: (a ?? b) || c"},
+		{`f(a ?? b || c)`, 5, "parenthesize: (a ?? b) || c"},
+		// no hint: two mixes in one expression, the text too long
+		{`a ?? b > 0 && c ?? d > 0`, 3, ""},
+		{`a ?? b && c || d ?? e`, 18, ""},
+		{`aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ?? bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb || c`, 42, ""},
+	} {
+		_, err := parseSource("test", []byte(tc.src), nil)
+		require.Error(t, err, tc.src)
+		var pe *parser.Error
+		require.True(t, errors.As(err, &pe), tc.src)
+		require.Equal(t, msg, pe.Msg, tc.src)
+		require.Equal(t, tc.col, pe.Pos.Column, tc.src)
+		require.Equal(t, tc.hint, pe.Hint, tc.src)
+		if tc.hint != "" {
+			require.NoError(t, hint.CheckStyle(tc.hint), tc.src)
+			// the hint's spelling parses, also in place of the expression it rewrites
+			spelling := strings.TrimPrefix(tc.hint, "parenthesize: ")
+			_, err := parseSource("test", []byte(spelling), nil)
+			require.NoError(t, err, spelling)
+		}
+	}
+
+	// a comparison error beside a '??' operand: no hint, since one written from it would mix again
+	for _, tc := range []struct{ src, msg string }{
+		{`a < b < c ?? d`, "comparisons do not chain"},
+		{`!x > a ?? b`, "a '!' operand of a comparison takes parentheses"},
+		{`a ?? b == !x`, "a '!' operand of a comparison takes parentheses"},
+	} {
+		_, err := parseSource("test", []byte(tc.src), nil)
+		var pe *parser.Error
+		require.True(t, errors.As(err, &pe), tc.src)
+		require.Equal(t, tc.msg, pe.Msg, tc.src)
+		require.Equal(t, "", pe.Hint, tc.src)
+	}
+
+	// `x ??= v` is refused: the conditional assignment is spelled `x ?= v`, and the hint writes it from the source
+	for _, tc := range []struct {
+		src  string
+		col  int
+		hint string
+	}{
+		{`x ??= 1`, 3, "write x ?= 1"},
+		{`d.k ??= 1`, 5, "write d.k ?= 1"},
+		{`d[k] ??= f(1, 2)`, 6, "write d[k] ?= f(1, 2)"},
+		{`r.a.b ??= x ?? 0`, 7, "write r.a.b ?= x ?? 0"},
+		{"x ??= aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", 3, ""},
+	} {
+		_, err := parseSource("test", []byte(tc.src), nil)
+		var pe *parser.Error
+		require.True(t, errors.As(err, &pe), tc.src)
+		require.Equal(t, "there is no '??=' operator", pe.Msg, tc.src)
+		require.Equal(t, tc.col, pe.Pos.Column, tc.src)
+		require.Equal(t, tc.hint, pe.Hint, tc.src)
+		if tc.hint != "" {
+			require.NoError(t, hint.CheckStyle(tc.hint), tc.src)
+			spelling := strings.TrimPrefix(tc.hint, "write ")
+			_, err := parseSource("test", []byte(spelling), nil)
+			require.NoError(t, err, spelling)
+		}
 	}
 }
 

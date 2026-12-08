@@ -227,10 +227,10 @@ func (p *Parser) parseExprNoRange() ast.Expression {
 }
 
 // rangeHighPrec is the minimum precedence used when parsing the "high" (and "step") operand of a bare range
-// literal. It sits one above comparison operators' precedence (see token.Precedence) so that e.g.
-// "for x in 1..n < len(arr)" parses as "(1..n) < len(arr)" rather than swallowing "n < len(arr)" into the range's
-// high bound.
-const rangeHighPrec = 4
+// literal. It is the additive operators' precedence (see token.Precedence) — above the comparisons and '??' — so that
+// e.g. "for x in 1..n < len(arr)" parses as "(1..n) < len(arr)" rather than swallowing "n < len(arr)" into the
+// range's high bound, and "1..n ?? m" as "(1..n) ?? m".
+const rangeHighPrec = 5
 
 // parseRangeExpr parses the "..high[:step]" suffix of a bare range literal, given the already-parsed low operand,
 // producing an *expression.Range — a distinct node type from *expression.Slice, since a bare range is a
@@ -273,7 +273,19 @@ func (p *Parser) parseBinaryExpr(prec1 int) ast.Expression {
 //
 // The comparisons the climb joins are collected (comparisonChain) and checked when the run of them ends: a comparison
 // whose operand is an unparenthesized comparison, or an unparenthesized '!', is a parse error (checkComparisons).
+// The climb of a whole expression (prec1 is the lowest) is then checked for '??' next to '&&', '||' or a comparison
+// without parentheses (checkFallbacks).
 func (p *Parser) continueBinaryExpr(x ast.Expression, prec1 int) ast.Expression {
+	nerr := len(p.errors)
+	x = p.climbBinaryExpr(x, prec1)
+	if prec1 == token.LowestPrec+1 {
+		p.checkFallbacks(x, nerr)
+	}
+	return x
+}
+
+// climbBinaryExpr is the precedence climb of continueBinaryExpr.
+func (p *Parser) climbBinaryExpr(x ast.Expression, prec1 int) ast.Expression {
 	var chain comparisonChain
 	for {
 		op, prec := p.token, p.token.Precedence()
@@ -1764,6 +1776,21 @@ func (p *Parser) parseSimpleStmt(forIn bool) ast.Statement {
 			LHS:      []ast.Expression{x[0]},
 			RHS:      []ast.Expression{y},
 			Token:    tok,
+			TokenPos: pos,
+		}
+	case tokens.FallbackAssign:
+		// `x ??= v` is spelled `x ?= v`: refused, the hint written from the source, and parsed on as `?=`
+		pos := p.pos
+		p.next()
+		y := p.parseExpr()
+		h := p.renderHint([]span{exprSpan(x[0]), exprSpan(y)}, func(t func(int) string) string {
+			return "write " + t(0) + " ?= " + t(1)
+		})
+		p.errorHint(pos, fallbackAssignMsg, h)
+		return &statement.Assign{
+			LHS:      []ast.Expression{x[0]},
+			RHS:      []ast.Expression{y},
+			Token:    tokens.QuestionAssign,
 			TokenPos: pos,
 		}
 	case tokens.Inc, tokens.Dec:

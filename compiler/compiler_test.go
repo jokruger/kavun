@@ -1832,6 +1832,33 @@ func TestCompiler_SoftSlotAndCondAssign(t *testing.T) {
 				compiler.NewSuspend(),
 			},
 			static("k")))
+	// `a ?? b` is a, a JumpDefined that keeps a defined value and jumps over b, and b; a chain nests on the left
+	expectCompile(t, `x := 1; x ?? 2`,
+		bytecode(
+			bc.Instructions{
+				compiler.NewPushInt(1),
+				compiler.NewStoreGlobal(0),
+				compiler.NewLoadGlobal(0),
+				compiler.NewJumpDefinedKeep(5),
+				compiler.NewPushInt(2),
+				compiler.NewPop(),
+				compiler.NewSuspend(),
+			},
+			static()))
+	expectCompile(t, `x := 1; x ?? 2 ?? 3`,
+		bytecode(
+			bc.Instructions{
+				compiler.NewPushInt(1),
+				compiler.NewStoreGlobal(0),
+				compiler.NewLoadGlobal(0),
+				compiler.NewJumpDefinedKeep(5),
+				compiler.NewPushInt(2),
+				compiler.NewJumpDefinedKeep(7),
+				compiler.NewPushInt(3),
+				compiler.NewPop(),
+				compiler.NewSuspend(),
+			},
+			static()))
 
 	// '?' marks a read: the written slot of a target never carries it
 	for _, src := range []string{

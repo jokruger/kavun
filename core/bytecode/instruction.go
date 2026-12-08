@@ -20,6 +20,11 @@ const KeyMaskStatic uint16 = 1
 // in the receiver's own type (core.ReadSubset), a soft miss left out, instead of answered as an array.
 const KeyGather uint16 = 2
 
+// JumpKeep is the Op2 flag of JumpDefined that keeps the tested value when it is not undefined: the jump leaves it on
+// the stack (and pops nothing more — Op1 is 0), and only an undefined one is popped. It is the absence fallback
+// a ?? b: <a> JUMP_DEFINED(keep, end) <b> end:.
+const JumpKeep uint16 = 1
+
 // Op1 flags of the slices (Slice, SliceStep): the soft bounds of x[?lo:?hi], clamped instead of raising. The same
 // bits as core.SliceSoft, which the VM hands to the Slice hook.
 const (

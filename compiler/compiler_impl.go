@@ -377,6 +377,9 @@ func (c *Compiler) compileBinaryExpr(node *expression.Binary) (err error) {
 	if node.Token == tokens.LAnd || node.Token == tokens.LOr {
 		return c.compileLogical(node)
 	}
+	if node.Token == tokens.Fallback {
+		return c.compileFallback(node)
+	}
 	if node.Token == tokens.Equal || node.Token == tokens.NotEqual {
 		if err := c.functionLiteralOperand(node); err != nil {
 			return err
@@ -464,6 +467,22 @@ func (c *Compiler) compileLogical(node *expression.Binary) (err error) {
 	}
 
 	return nil
+}
+
+// compileFallback compiles the absence fallback a ?? b: a, kept when it is not undefined (JumpDefined with JumpKeep),
+// else popped and b evaluated in its place — b only then.
+func (c *Compiler) compileFallback(node *expression.Binary) error {
+	if err := c.CompileNode(node.LHS); err != nil {
+		return err
+	}
+	jump, err := c.emitAt(node, node.TokenPos, NewJumpDefinedKeep(0))
+	if err != nil {
+		return err
+	}
+	if err := c.CompileNode(node.RHS); err != nil {
+		return err
+	}
+	return c.changeJumpAddr(jump, len(c.currentInstructions()))
 }
 
 func (c *Compiler) compileTernaryExpr(node *expression.Ternary) (err error) {

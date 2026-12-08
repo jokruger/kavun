@@ -227,7 +227,7 @@ g := func() { return 2 }
 [1, 2].push(3)           // => [1, 2, 3]
 [1, 2] + "ab"            // Error: invalid_binary_operator — a string is not an array
 [9] + (1..4)             // Error: invalid_binary_operator — nor is a range; see below
-[1, 2] + undefined       // Error: invalid_binary_operator: array + undefined — hint: undefined has no value: test for it with == / !=, or supply a default
+[1, 2] + undefined       // Error: invalid_binary_operator: array + undefined — hint: undefined has no value: test for it with == / !=, or supply a fallback with ??
 [1, 2] + error("x")      // Error: invalid_binary_operator: array + error
 ```
 

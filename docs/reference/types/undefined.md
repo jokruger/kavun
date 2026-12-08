@@ -52,6 +52,7 @@ know the answer without knowing the value?":
 | `==` / `!=` | answers: `undefined` equals itself and nothing else |
 | `u in xs`, `u not in xs` | answer on an array: `undefined` is an element like any other, compared with `==`; a string, runes, bytes, a dict and a range raise `invalid_argument_type`, as for any argument of the wrong type |
 | `!u`, `u ? a : b`, `if u`, `u && x`, `u \|\| x`, `is_true(u)` | answer: `undefined` is falsy |
+| `u ?? x` | answers `x`, evaluated only then; any other value on the left is answered as it is |
 | `x ?= y` | assigns `y` when `x` is `undefined` |
 | `+` `-` `*` `/` `%`, `&` `\|` `^` `&^` `<<` `>>`, `<` `>` `<=` `>=` | raise `invalid_binary_operator`, with `undefined` on either side or both |
 | `+u`, `-u`, `^u` | raise `invalid_unary_operator` |
@@ -68,7 +69,7 @@ undefined in dict({a: 1})  // Error: invalid_argument_type
 undefined in (1..3)        // Error: invalid_argument_type
 undefined && true          // => undefined — && and || answer one of their operands, as always
 undefined || 5             // => 5
-undefined + 1              // Error: invalid_binary_operator: undefined + int — hint: undefined has no value: test for it with == / !=, or supply a default
+undefined + 1              // Error: invalid_binary_operator: undefined + int — hint: undefined has no value: test for it with == / !=, or supply a fallback with ??
 "a" + undefined            // Error: invalid_binary_operator: string + undefined
 undefined < 1              // Error: invalid_binary_operator: undefined < int
 -undefined                 // Error: invalid_unary_operator: - undefined
@@ -97,6 +98,7 @@ dict({name: "Ann"}).get("age", 0) + 1   // => 1 — the member's trailing defaul
 age := r.?age
 age ?= 0
 age + 1                               // => 1
+r.?age ?? 0                           // => 0 — the absence fallback
 r.?age.int(0) + 1                     // => 1 — the conversion member's default
 [3, undefined, 4].remove(undefined).sum()   // => 7
 ```

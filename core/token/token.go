@@ -76,6 +76,8 @@ var spellings = [...]string{
 	tokens.DotDot:         "..",
 	tokens.QuestionAssign: "?=",
 	tokens.At:             "@",
+	tokens.Fallback:       "??",
+	tokens.FallbackAssign: "??=",
 	operatorEnd:           "",
 
 	literalBeg:         "",
@@ -136,10 +138,12 @@ func (tok Token) Precedence() int {
 		return 2
 	case tokens.Equal, tokens.NotEqual, tokens.Less, tokens.LessEq, tokens.Greater, tokens.GreaterEq, tokens.In:
 		return 3
-	case tokens.Add, tokens.Sub, tokens.Or, tokens.Xor:
+	case tokens.Fallback:
 		return 4
-	case tokens.Mul, tokens.Quo, tokens.Rem, tokens.Shl, tokens.Shr, tokens.And, tokens.AndNot:
+	case tokens.Add, tokens.Sub, tokens.Or, tokens.Xor:
 		return 5
+	case tokens.Mul, tokens.Quo, tokens.Rem, tokens.Shl, tokens.Shr, tokens.And, tokens.AndNot:
+		return 6
 	}
 	return LowestPrec
 }

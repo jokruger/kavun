@@ -70,7 +70,7 @@ const (
 	LoadStaticCompiledFunction = 61 // Push a static compiled function; Op3 = static compiled function index
 	LoadStaticPrimitive        = 62 // Push a static primitive; Op3 = static primitive index
 	LoadStaticUUID             = 63 // Push a static uuid; Op3 = static uuid index
-	JumpDefined                = 64 // Pop the top; if it is not undefined, pop Op1 more and jump; Op3 = target ip
+	JumpDefined                = 64 // Pop the top; if it is not undefined, pop Op1 more and jump; Op3 = target ip; Op2 = bytecode.JumpKeep: a top that is not undefined stays and nothing more is popped
 	AccessIndexN               = 65 // Multi-read x[k1, …, kN] into an array (stack: recv, item1 … itemN); Op1 = N, Op3 = soft mask (bit i: item i), or with Op2 = bytecode.KeyMaskStatic the static Bytes index of the mask; Op2 = bytecode.KeyGather: the subset access x@(k1, …, kN) in the receiver's type
 	AccessPropertyN            = 66 // Name form x.(a, ?b) into an array (stack: recv); Op3 = static Unpacks index of the names (Name, Soft)
 	AssignIndexN               = 67 // Multi-write x[k1, …, kN] = value (stack: value, recv, item1 … itemN); Op1 = N

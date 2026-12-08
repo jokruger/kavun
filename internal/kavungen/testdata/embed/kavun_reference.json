@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "origin": "example.com/kavunembed",
-  "core_version": "4.2",
+  "core_version": "4.3",
   "types": [
     {
       "name": "gadget",

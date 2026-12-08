@@ -483,6 +483,29 @@ func TestOptimizer_FoldLogicalShortCircuit(t *testing.T) {
 			wantUnchanged: []string{"foldLogicalShortCircuit"},
 			oc:            only,
 		},
+		{
+			name:        "undefined ?? x → x",
+			src:         `x := 5; out = undefined ?? x`,
+			wantAST:     `x := 5; out = x`,
+			wantChanged: []string{"foldLogicalShortCircuit"},
+			wantOut:     5,
+			oc:          only,
+		},
+		{
+			name:        "v ?? x → v (RHS discarded), a falsy v included",
+			src:         `out = 0 ?? (1 / 0)`,
+			wantAST:     `out = 0`,
+			wantChanged: []string{"foldLogicalShortCircuit"},
+			wantOut:     0,
+			oc:          only,
+		},
+		{
+			name:          "non-constant LHS of ?? not simplified",
+			src:           `x := 5; out = x ?? 1`,
+			wantAST:       `x := 5; out = (x ?? 1)`,
+			wantUnchanged: []string{"foldLogicalShortCircuit"},
+			oc:            only,
+		},
 	}
 	runOptCases(t, cases)
 }

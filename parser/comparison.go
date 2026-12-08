@@ -15,15 +15,20 @@ import (
 // into one. `a < b < c` reads `a < b && b < c` in mathematics and `(a < b) < c` by evaluation order; `x > 0 & y > 0`
 // parses `x > (0 & y) > 0`; `!x > 0` reads `!(x > 0)` in Python and R and `(!x) > 0` in C. Each is a parse error
 // whose hint writes the intended forms from the source text of the operands. A parenthesized operand is one
-// reading, so `(a < b) == c` and `(!x) > 0` parse.
+// reading, so `(a < b) == c` and `(!x) > 0` parse. The absence fallback `??` next to `&&`, `||` or a comparison takes
+// parentheses too: `a ?? b || c` reads `(a ?? b) || c` or `a ?? (b || c)` (checkFallbacks).
 
 const (
 	// notInOp stands for `not in` in a comparisonChain: the parser desugars it to !(a in b), so the chain records
 	// it under its own token — the marker that keeps it a comparison, never a '!' operand
 	notInOp token.Token = tokens.NotKw
 
-	chainMsg   = "comparisons do not chain"
-	notOperand = "a '!' operand of a comparison takes parentheses"
+	chainMsg    = "comparisons do not chain"
+	notOperand  = "a '!' operand of a comparison takes parentheses"
+	fallbackMix = "'??' next to '&&', '||' or a comparison takes parentheses"
+
+	// fallbackAssignMsg refuses `x ??= v`: the conditional assignment is `x ?= v` (x = x ?? v)
+	fallbackAssignMsg = "there is no '??=' operator"
 )
 
 // isComparison reports whether op is a comparison operator: the precedence-3 set `==` `!=` `<` `<=` `>` `>=` `in`
@@ -68,15 +73,35 @@ func (p *Parser) checkComparisons(c *comparisonChain) {
 	defer func() {
 		c.last, c.operands, c.ops, c.pos = nil, c.operands[:0], c.ops[:0], c.pos[:0]
 	}()
+	// an operand that is an unparenthesized '??' is refused on its own (checkFallbacks): a hint written from it would
+	// mix '??' with a comparison again, so there is none
+	fallback := false
+	for _, o := range c.operands {
+		if _, ok := bareFallback(o); ok {
+			fallback = true
+		}
+	}
 	if len(c.ops) > 1 {
-		p.errorHint(c.pos[1], chainMsg, p.chainHint(c))
+		h := ""
+		if !fallback {
+			h = p.chainHint(c)
+		}
+		p.errorHint(c.pos[1], chainMsg, h)
 		return
 	}
 	lhs, rhs := c.operands[0], c.operands[1]
 	if n, ok := bareNot(lhs); ok {
-		p.errorHint(n.TokenPos, notOperand, p.notLeftHint(n, c.ops[0], rhs))
+		h := ""
+		if !fallback {
+			h = p.notLeftHint(n, c.ops[0], rhs)
+		}
+		p.errorHint(n.TokenPos, notOperand, h)
 	} else if n, ok := bareNot(rhs); ok {
-		p.errorHint(n.TokenPos, notOperand, p.notRightHint(lhs, c.ops[0], n))
+		h := ""
+		if !fallback {
+			h = p.notRightHint(lhs, c.ops[0], n)
+		}
+		p.errorHint(n.TokenPos, notOperand, h)
 	}
 }
 
@@ -100,11 +125,16 @@ type span struct{ from, to core.Pos }
 func exprSpan(e ast.Expression) span { return span{exprStart(e), e.End()} }
 
 // exprStart answers where e begins in the source. Unlike Pos, it counts a leading unary operator: Unary.Pos is its
-// operand's, and so is the Pos of a binary expression or a range whose left operand is unary.
+// operand's, and so is the Pos of a binary expression or a range whose left operand is unary. A `not in` (a '!'
+// directly on an `in`, its TokenPos the `not`) begins where its left operand does.
 func exprStart(e ast.Expression) core.Pos {
 	for {
 		switch x := e.(type) {
 		case *expression.Unary:
+			if b, ok := x.Expr.(*expression.Binary); ok && x.Token == tokens.Not && b.Token == tokens.In {
+				e = b
+				continue
+			}
 			return x.TokenPos
 		case *expression.Binary:
 			e = x.LHS
@@ -356,5 +386,102 @@ func (p *Parser) notLeftHint(n *expression.Unary, op token.Token, rhs ast.Expres
 func (p *Parser) notRightHint(lhs ast.Expression, op token.Token, n *expression.Unary) string {
 	return p.renderHint([]span{exprSpan(lhs), exprSpan(n.Expr)}, func(t func(int) string) string {
 		return "write " + t(0) + " " + opText(op) + " (!" + t(1) + ")"
+	})
+}
+
+// bareFallback answers e as a '??' expression written without parentheses around it.
+func bareFallback(e ast.Expression) (*expression.Binary, bool) {
+	b, ok := e.(*expression.Binary)
+	return b, ok && b.Token == tokens.Fallback
+}
+
+// fallbackMixer answers e as an operator that takes no unparenthesized '??' operand — `&&`, `||` or a comparison,
+// `not in` included — with its operands and its spelling.
+func fallbackMixer(e ast.Expression) (lhs, rhs ast.Expression, op token.Token, ok bool) {
+	switch x := e.(type) {
+	case *expression.Binary:
+		if x.Token == tokens.LAnd || x.Token == tokens.LOr || isComparison(x.Token) {
+			return x.LHS, x.RHS, x.Token, true
+		}
+	case *expression.Unary:
+		// `not in` desugars to !(a in b) with the '!' directly on the `in`; a written `!(a in b)` has parentheses
+		if b, isIn := x.Expr.(*expression.Binary); isIn && x.Token == tokens.Not && b.Token == tokens.In {
+			return b.LHS, b.RHS, notInOp, true
+		}
+	}
+	return nil, nil, 0, false
+}
+
+// fallbackMixNode is one operator of an expression that has an unparenthesized '??' operand.
+type fallbackMixNode struct {
+	lhs, rhs ast.Expression
+	op       token.Token
+}
+
+// checkFallbacks reports each '??' of the expression x that is an unparenthesized operand of `&&`, `||` or a
+// comparison (P-27): `a ?? b || c` reads `(a ?? b) || c` or `a ?? (b || c)`, `d.?n ?? 0 > 5` reads `(d.?n ?? 0) > 5`
+// or `d.?n ?? (0 > 5)`. x is a whole expression, the result of the climb at the lowest precedence; nerr is the
+// count of errors when its climb began. The walk follows the binary operators only: a parenthesized expression, a
+// call, an index or a range bound is an expression of its own, checked by its own climb. The error stands at the
+// '??'; the hint writes the '??' parenthesized (fallbackHint) when the expression has that one mistake and nothing
+// else was reported while it was parsed.
+func (p *Parser) checkFallbacks(x ast.Expression, nerr int) {
+	var found []fallbackMixNode
+	var walk func(e ast.Expression)
+	walk = func(e ast.Expression) {
+		if lhs, rhs, op, ok := fallbackMixer(e); ok {
+			_, l := bareFallback(lhs)
+			_, r := bareFallback(rhs)
+			if l || r {
+				found = append(found, fallbackMixNode{lhs: lhs, rhs: rhs, op: op})
+			}
+			walk(lhs)
+			walk(rhs)
+			return
+		}
+		if b, ok := e.(*expression.Binary); ok {
+			walk(b.LHS)
+			walk(b.RHS)
+		}
+	}
+	walk(x)
+	if len(found) == 0 {
+		return
+	}
+	clean := len(found) == 1 && len(p.errors) == nerr
+	for _, m := range found {
+		pos := core.NoPos
+		if b, ok := bareFallback(m.lhs); ok {
+			pos = b.TokenPos
+		} else if b, ok := bareFallback(m.rhs); ok {
+			pos = b.TokenPos
+		}
+		h := ""
+		if clean {
+			h = p.fallbackHint(m)
+		}
+		p.errorHint(pos, fallbackMix, h)
+	}
+}
+
+// fallbackHint is the hint of `a ?? b op c`, `c op a ?? b` or `a ?? b op c ?? d` (op `&&`, `||` or a comparison):
+// each '??' operand parenthesized, the other operator's reading kept — `parenthesize: (a ?? b) || c`,
+// `parenthesize: c == (a ?? b)`. That is the one reading offered, never the one that makes the comparison or the
+// logical operator an operand of '??' (`a ?? (b || c)`, `(c == a) ?? b`). A '??' chain is parenthesized whole:
+// `a ?? b ?? c || d` → `(a ?? b ?? c) || d`. The reading keeps the operator at the top, so the hint holds inside a
+// larger expression too.
+func (p *Parser) fallbackHint(m fallbackMixNode) string {
+	_, lok := bareFallback(m.lhs)
+	_, rok := bareFallback(m.rhs)
+	terms := []span{exprSpan(m.lhs), exprSpan(m.rhs)}
+	return p.renderHint(terms, func(t func(int) string) string {
+		l, r := t(0), t(1)
+		if lok {
+			l = "(" + l + ")"
+		}
+		if rok {
+			r = "(" + r + ")"
+		}
+		return "parenthesize: " + l + " " + opText(m.op) + " " + r
 	})
 }

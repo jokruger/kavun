@@ -6,6 +6,7 @@ import (
 	"github.com/jokruger/kavun/ast/expression/composite"
 	"github.com/jokruger/kavun/ast/statement"
 	"github.com/jokruger/kavun/core/token/tokens"
+	"github.com/jokruger/kavun/core/value"
 	"github.com/jokruger/kavun/vm"
 )
 
@@ -357,11 +358,24 @@ func (c *Compiler) foldWithEligibility(node ast.Node, eligible func(ast.Expressi
 //     everything else (including 0.0 float, non-empty containers, non-zero numerics) is truthy.
 //   - Do NOT rewrite `x && y` or `x || y` when neither side is a constant — Kavun returns one of the operand values
 //     (not a normalized bool), and consumers may depend on that identity.
+//
+// The absence fallback `??` folds the same way when its LHS is a scalar literal: `undefined ?? x` → x, any other
+// literal `v ?? x` → v (x is NOT evaluated).
 func (c *Compiler) foldLogicalShortCircuit(node ast.Node) (ast.Node, bool, error) {
 	rewriteExpr := func(e ast.Expression) (ast.Expression, bool) {
 		be, ok := e.(*expression.Binary)
 		if !ok {
 			return e, false
+		}
+		if be.Token == tokens.Fallback {
+			v, isConst := be.LHS.LiteralToValue()
+			if !isConst {
+				return e, false
+			}
+			if v.Type == value.Undefined {
+				return be.RHS, true // undefined ?? x → x
+			}
+			return be.LHS, true // v ?? x → v, x not evaluated
 		}
 		if be.Token != tokens.LAnd && be.Token != tokens.LOr {
 			return e, false

@@ -276,6 +276,30 @@ The claim is made (`docs/cheatsheet.md`) and a probe held; missing are the scope
 - **T089** · Optional static types (member-check tier C) — annotated variables refuse reassignment to another
   type, calls are checked; the only route to complete compile-time member checks.
 - **T090** · Function contracts — guarantees on inputs / outputs (types, checks).
+- **T188** · Type aliases — `type number = int | float | decimal`, then `number x = 1`, `func scale(number x) number`.
+  An ALIAS of a type expression (no new run-time type, `type_name` unchanged), `type` a keyword only in
+  `type name = …`, scoped like a variable in the namespace of variables and builtins, not a value (`number(x)` is
+  a compile error), no recursion. Sharing across files is feasible because an import name is a literal:
+  `export type shape = …` in the module, named `geometry.shape` by the importer (as module-owned builtin types
+  are: `fin.year_fraction`). Not the same feature: a NEW distinct type (`type money = decimal`), which needs
+  run-time identity, conversions and members.
+- **T189** · *(type declarations)* Host types declaring their own widenings — a host type's slot accepts only
+  that type; a descriptor hook could let `money` accept `decimal` / `int`. Held to P-26: a source type is accepted
+  only when every one of its values has exactly one counterpart.
+- **T190** · *(type declarations)* Typed host bindings — the variables a host passes in (`NewScript(src, names…)`,
+  `SetBindings`) are untyped; let the host declare a type per binding so a `Set` is checked like any store.
+- **T191** · *(type declarations)* A result declaration on a lambda — `(int a) int => a * 2`. Left out so the
+  short form stays short (a contract on the result is written with `func`); additive.
+- **T192** · *(type declarations)* A tuple type — an immutable fixed-size value that remembers its shape
+  (`tuple(int, int)`), for a pair that is stored and passed on and still trusted. Several results are a result
+  list today (`func f() int, int`), which answers a plain array; a tuple would sit on top of it and reopens
+  nested type expressions.
+- **T193** · *(type declarations)* Several signatures for a script function — natives may declare several
+  headers chosen by argument count (`func() | func(int stop) | func(int start, int stop, int step = 1) range`)
+  and the short form `[, T name]` for an optional parameter WITHOUT a default (the body knows whether it was
+  written: `get(key[, default])`). A script function has one header and optional parameters only by default
+  value, so it cannot write `get`-like functions. The syntax exists in the native declarations; a script form
+  needs a way for the body to ask "was it written".
 - **T091** · Compiler-enforced `_in_place` contract — a script function may mutate an argument's shared body
   only if its own name ends in `_in_place`. Needs sound alias tracing (interprocedural, callbacks unprovable
   by default); a host-configurable compile check defaulting to on, unprovable = compile error.

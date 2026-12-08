@@ -74,6 +74,13 @@ d[k] ?= y:   <d> <k> ACCESS_INDEX(ReadSoft|ReadKeep)  JUMP_DEFINED(2, end)  <y> 
 x ?= y:      <load x> JUMP_DEFINED(0, end)  <y> <store x>  end:
 ```
 
+With **`JumpKeep`** (bit 0 of `Op2`, `Op1` 0) a tested value that is not `undefined` stays on the stack when the jump
+is taken, and only an `undefined` one is popped — the absence fallback, whose right side runs only in its place:
+
+```text
+a ?? b:      <a> JUMP_DEFINED(JumpKeep, end)  <b>  end:
+```
+
 `x.?name(args)` is not a member call (`CallMember`): it is the soft `AccessProperty` and a `CallFunction` of what it
 read — a bound member, a field's function, or `undefined`, whose call raises `not_callable`.
 
@@ -163,7 +170,7 @@ little-endian:
   without it reads as before); a *major* bump is a change of
   meaning (an operand layout, a moved or reused id or slot, a `Bytecode`/`core.Static`/`core.CompiledFunction`
   field — its `core.FunctionProto` and `core.FuncInfo` included — the envelope or gob format). A behaviour fix bumps nothing.
-  This engine's core version is 4.2.
+  This engine's core version is 4.3.
 - **host version** — `core.SetHostVersion`, the embedder's, by the same two rules for its own types, modules and
   grant policy. `0.0` means unset, which is legal only while no embedder type or module is registered.
 

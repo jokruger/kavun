@@ -163,12 +163,15 @@ func analyzeOp(ci bc.Instruction) stackEffect {
 		e.net = -1
 		e.target = int(ci.Op3)
 
-	// Pops the tested value; the taken branch pops Op1 more
+	// Pops the tested value; the taken branch pops Op1 more, or (JumpKeep) keeps the tested value
 	case opcodes.JumpDefined:
 		e.net = -1
 		e.target = int(ci.Op3)
 		e.branchNet = true
 		e.takenNet = -1 - int(ci.Op1)
+		if ci.Op2&bc.JumpKeep != 0 {
+			e.takenNet = 0
+		}
 
 	// Return, no or 1 output depending on 8-bit operand
 	case opcodes.Return:

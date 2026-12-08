@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "origin": "github.com/jokruger/kavun",
-  "core_version": "4.2",
+  "core_version": "4.3",
   "docs": "https://github.com/jokruger/kavun/blob/main/docs",
   "types": [
     {
@@ -95,7 +95,7 @@
         },
         {
           "kind": "example",
-          "code": "[1, 2] + [3, 4]          // => [1, 2, 3, 4]\n[1, 2] + [[3, 4]]        // => [1, 2, [3, 4]] — the array whose one element is [3, 4]\n[1, 2] + 3               // Error: invalid_binary_operator: array + int — hint: + joins two arrays; to add one element, use push\n[1, 2].push(3)           // => [1, 2, 3]\n[1, 2] + \"ab\"            // Error: invalid_binary_operator — a string is not an array\n[9] + (1..4)             // Error: invalid_binary_operator — nor is a range; see below\n[1, 2] + undefined       // Error: invalid_binary_operator: array + undefined — hint: undefined has no value: test for it with == / !=, or supply a default\n[1, 2] + error(\"x\")      // Error: invalid_binary_operator: array + error",
+          "code": "[1, 2] + [3, 4]          // => [1, 2, 3, 4]\n[1, 2] + [[3, 4]]        // => [1, 2, [3, 4]] — the array whose one element is [3, 4]\n[1, 2] + 3               // Error: invalid_binary_operator: array + int — hint: + joins two arrays; to add one element, use push\n[1, 2].push(3)           // => [1, 2, 3]\n[1, 2] + \"ab\"            // Error: invalid_binary_operator — a string is not an array\n[9] + (1..4)             // Error: invalid_binary_operator — nor is a range; see below\n[1, 2] + undefined       // Error: invalid_binary_operator: array + undefined — hint: undefined has no value: test for it with == / !=, or supply a fallback with ??\n[1, 2] + error(\"x\")      // Error: invalid_binary_operator: array + error",
           "line": 263
         },
         {
@@ -30900,12 +30900,12 @@
         },
         {
           "kind": "text",
-          "markdown": "\nA selection that finds nothing is not absence: a locator miss (`[1, 2].index(9)`) and an aggregation on an empty\nsequence (`[].first()`) raise `not_found` unless a trailing default is given, which they then answer as-is —\n`[1, 2].index(9, -1)` → `-1`, `[].first(0)` → `0`, `[1, 2].index(9, undefined)` → `undefined`. A read of a missing part is not absence either:\n`d[\"missing\"]` and `r.missing` raise (see [dict](kavun:type/dict) and [record](kavun:type/record)).\n\n## Operators\n\nOne rule governs everything here: `undefined` **answers questions about itself; any operator that needs its\nvalue raises** — an operation produces a valid value or raises, and absence is no exception. The test is \"do we\nknow the answer without knowing the value?\":\n\n| operator | with `undefined` |\n| --- | --- |\n| `==` / `!=` | answers: `undefined` equals itself and nothing else |\n| `u in xs`, `u not in xs` | answer on an array: `undefined` is an element like any other, compared with `==`; a string, runes, bytes, a dict and a range raise `invalid_argument_type`, as for any argument of the wrong type |\n| `!u`, `u ? a : b`, `if u`, `u && x`, `u \\|\\| x`, `is_true(u)` | answer: `undefined` is falsy |\n| `x ?= y` | assigns `y` when `x` is `undefined` |\n| `+` `-` `*` `/` `%`, `&` `\\|` `^` `&^` `<<` `>>`, `<` `>` `<=` `>=` | raise `invalid_binary_operator`, with `undefined` on either side or both |\n| `+u`, `-u`, `^u` | raise `invalid_unary_operator` |\n| `x += y`, `x -= y`, …, `x++`, `x--` | raise as their operator does; the target keeps its value |\n| `xs in u`, `u[k]`, `u.name`, `u[i:j]`, `u()`, `for x in u` | raise: absence has no elements, no parts, nothing to call |\n"
+          "markdown": "\nA selection that finds nothing is not absence: a locator miss (`[1, 2].index(9)`) and an aggregation on an empty\nsequence (`[].first()`) raise `not_found` unless a trailing default is given, which they then answer as-is —\n`[1, 2].index(9, -1)` → `-1`, `[].first(0)` → `0`, `[1, 2].index(9, undefined)` → `undefined`. A read of a missing part is not absence either:\n`d[\"missing\"]` and `r.missing` raise (see [dict](kavun:type/dict) and [record](kavun:type/record)).\n\n## Operators\n\nOne rule governs everything here: `undefined` **answers questions about itself; any operator that needs its\nvalue raises** — an operation produces a valid value or raises, and absence is no exception. The test is \"do we\nknow the answer without knowing the value?\":\n\n| operator | with `undefined` |\n| --- | --- |\n| `==` / `!=` | answers: `undefined` equals itself and nothing else |\n| `u in xs`, `u not in xs` | answer on an array: `undefined` is an element like any other, compared with `==`; a string, runes, bytes, a dict and a range raise `invalid_argument_type`, as for any argument of the wrong type |\n| `!u`, `u ? a : b`, `if u`, `u && x`, `u \\|\\| x`, `is_true(u)` | answer: `undefined` is falsy |\n| `u ?? x` | answers `x`, evaluated only then; any other value on the left is answered as it is |\n| `x ?= y` | assigns `y` when `x` is `undefined` |\n| `+` `-` `*` `/` `%`, `&` `\\|` `^` `&^` `<<` `>>`, `<` `>` `<=` `>=` | raise `invalid_binary_operator`, with `undefined` on either side or both |\n| `+u`, `-u`, `^u` | raise `invalid_unary_operator` |\n| `x += y`, `x -= y`, …, `x++`, `x--` | raise as their operator does; the target keeps its value |\n| `xs in u`, `u[k]`, `u.name`, `u[i:j]`, `u()`, `for x in u` | raise: absence has no elements, no parts, nothing to call |\n"
         },
         {
           "kind": "example",
-          "code": "undefined == undefined     // => true\nundefined != undefined     // => false\nundefined == 0             // => false — absence equals nothing but itself\nundefined in [1, undefined] // => true — undefined is the element looked for\nundefined in \"abc\"         // Error: invalid_argument_type\nundefined in dict({a: 1})  // Error: invalid_argument_type\nundefined in (1..3)        // Error: invalid_argument_type\nundefined && true          // => undefined — && and || answer one of their operands, as always\nundefined || 5             // => 5\nundefined + 1              // Error: invalid_binary_operator: undefined + int — hint: undefined has no value: test for it with == / !=, or supply a default\n\"a\" + undefined            // Error: invalid_binary_operator: string + undefined\nundefined < 1              // Error: invalid_binary_operator: undefined < int\n-undefined                 // Error: invalid_unary_operator: - undefined\n+undefined                 // Error: invalid_unary_operator: + undefined",
-          "line": 70
+          "code": "undefined == undefined     // => true\nundefined != undefined     // => false\nundefined == 0             // => false — absence equals nothing but itself\nundefined in [1, undefined] // => true — undefined is the element looked for\nundefined in \"abc\"         // Error: invalid_argument_type\nundefined in dict({a: 1})  // Error: invalid_argument_type\nundefined in (1..3)        // Error: invalid_argument_type\nundefined && true          // => undefined — && and || answer one of their operands, as always\nundefined || 5             // => 5\nundefined + 1              // Error: invalid_binary_operator: undefined + int — hint: undefined has no value: test for it with == / !=, or supply a fallback with ??\n\"a\" + undefined            // Error: invalid_binary_operator: string + undefined\nundefined < 1              // Error: invalid_binary_operator: undefined < int\n-undefined                 // Error: invalid_unary_operator: - undefined\n+undefined                 // Error: invalid_unary_operator: + undefined",
+          "line": 71
         },
         {
           "kind": "text",
@@ -30914,7 +30914,7 @@
         {
           "kind": "example",
           "code": "[undefined].sum()          // => undefined\n[undefined].min()          // => undefined\n[undefined, 1].min()       // Error: invalid_binary_operator\n[undefined].avg()          // Error: invalid_binary_operator",
-          "line": 93
+          "line": 94
         },
         {
           "kind": "text",
@@ -30922,8 +30922,8 @@
         },
         {
           "kind": "example",
-          "code": "r := {name: \"Ann\"}\nr.?age != undefined && r.?age >= 18   // => false — && stops before the comparison\ndict({name: \"Ann\"}).get(\"age\", 0) + 1   // => 1 — the member's trailing default\nage := r.?age\nage ?= 0\nage + 1                               // => 1\nr.?age.int(0) + 1                     // => 1 — the conversion member's default\n[3, undefined, 4].remove(undefined).sum()   // => 7",
-          "line": 102
+          "code": "r := {name: \"Ann\"}\nr.?age != undefined && r.?age >= 18   // => false — && stops before the comparison\ndict({name: \"Ann\"}).get(\"age\", 0) + 1   // => 1 — the member's trailing default\nage := r.?age\nage ?= 0\nage + 1                               // => 1\nr.?age ?? 0                           // => 0 — the absence fallback\nr.?age.int(0) + 1                     // => 1 — the conversion member's default\n[3, undefined, 4].remove(undefined).sum()   // => 7",
+          "line": 103
         },
         {
           "kind": "text",
@@ -30932,7 +30932,7 @@
         {
           "kind": "example",
           "code": "1 in undefined          // Error: invalid_binary_operator — membership in an\n                        // absent container is a program error, not an absent answer\nu := undefined\nu()                     // Error: not_callable\nfor x in undefined { }  // Error: not_iterable — absence has no elements,\n                        // not zero of them; is_iterable(undefined) is false",
-          "line": 116
+          "line": 118
         },
         {
           "kind": "text",
@@ -30941,7 +30941,7 @@
         {
           "kind": "example",
           "code": "undefined[0]               // Error: key_not_found\nundefined[\"a\"]             // Error: key_not_found\nundefined.a                // Error: invalid_selector\nundefined[?0]              // => undefined — a soft read answers the miss\nundefined.?a               // => undefined\nundefined[0:1]             // Error: key_not_found\nundefined[0:?1]            // => undefined\nundefined@(0)              // Error: key_not_found — the subset access reads its keys the same way\nundefined@(?0, ?1)         // => undefined — every key soft: nothing to narrow",
-          "line": 130
+          "line": 132
         },
         {
           "kind": "text",
@@ -30950,7 +30950,7 @@
         {
           "kind": "example",
           "code": "{a: 1}.?b.int(-1)           // => -1 — instead of: x := {a: 1}.?b; if x == undefined { ... }\n{a: 1}.?b.string(\"-\")       // => \"-\"\n{a: 1}.?a.int(-1)           // => 1 — on a present value the member is the ordinary conversion",
-          "line": 152
+          "line": 154
         },
         {
           "kind": "text",
@@ -30959,7 +30959,7 @@
         {
           "kind": "example",
           "code": "def := [1, 2]\ngot := undefined.array(def)     // got IS def — the rescue answers your value\ngot[0] = 9                      // def is [9, 2]\narray(def)                      // ... whereas the CONVERSION always builds a new array\nundefined.array(def.copy())     // say so explicitly when the default must be private",
-          "line": 164
+          "line": 166
         },
         {
           "kind": "text",
@@ -30968,7 +30968,7 @@
         {
           "kind": "example",
           "code": "undefined.int()             // Error: conversion: cannot convert undefined to int: value is missing",
-          "line": 175
+          "line": 177
         },
         {
           "kind": "text",
@@ -30977,7 +30977,7 @@
       ],
       "pos": {
         "file": "core/undefined.go",
-        "line": 181
+        "line": 183
       },
       "members": [
         {

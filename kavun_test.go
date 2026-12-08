@@ -492,12 +492,12 @@ func TestUndefined(t *testing.T) {
 
 	// undefined answers questions about itself (==, !=, truthiness); an operator that needs its value raises,
 	// whichever side it is on — the full matrix is TestUndefinedOperand
-	expectErrorHint(t, `out = undefined + 1`, nil, "invalid_binary_operator: undefined + int", "undefined has no value: test for it with == / !=, or supply a default")
-	expectErrorHint(t, `out = 1 + undefined`, nil, "invalid_binary_operator: int + undefined", "undefined has no value: test for it with == / !=, or supply a default")
+	expectErrorHint(t, `out = undefined + 1`, nil, "invalid_binary_operator: undefined + int", "undefined has no value: test for it with == / !=, or supply a fallback with ??")
+	expectErrorHint(t, `out = 1 + undefined`, nil, "invalid_binary_operator: int + undefined", "undefined has no value: test for it with == / !=, or supply a fallback with ??")
 	expectError(t, `out = undefined + "foo"`, nil, "invalid_binary_operator: undefined + string")
 	expectError(t, `out = undefined < 1`, nil, "invalid_binary_operator: undefined < int")
 	expectError(t, `out = 1 < undefined`, nil, "invalid_binary_operator: int < undefined")
-	expectErrorHint(t, `out = -undefined`, nil, "invalid_unary_operator: - undefined", "undefined has no value: test for it with == / !=, or supply a default")
+	expectErrorHint(t, `out = -undefined`, nil, "invalid_unary_operator: - undefined", "undefined has no value: test for it with == / !=, or supply a fallback with ??")
 	expectError(t, `out = ^undefined`, nil, "invalid_unary_operator: ^ undefined")
 	expectRun(t, `out = !undefined`, nil, true)
 
@@ -532,7 +532,7 @@ func TestUndefined(t *testing.T) {
 // unchanged on every type. Everything built on an operator follows it; on a one-element receiver it runs no
 // operator and answers the element. The behaviour is the same at every optimization level.
 func TestUndefinedOperand(t *testing.T) {
-	const undefHint = "undefined has no value: test for it with == / !=, or supply a default"
+	const undefHint = "undefined has no value: test for it with == / !=, or supply a fallback with ??"
 	for _, oc := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O1(), compiler.O2(), compiler.O3()} {
 		opts := Opts().Optimize(oc)
 		// every binary operator family, undefined on the left, the right and both — constants (foldable) and
@@ -613,7 +613,7 @@ func TestUndefinedOperand(t *testing.T) {
 			expectError(t, `out = `+c, opts, "invalid_argument_type: (in) argument")
 		}
 		// unary + is the numeric identity: like unary -, it needs the value and raises on undefined
-		expectErrorHint(t, `out = +undefined`, opts, "invalid_unary_operator: + undefined", "undefined has no value: test for it with == / !=, or supply a default")
+		expectErrorHint(t, `out = +undefined`, opts, "invalid_unary_operator: + undefined", "undefined has no value: test for it with == / !=, or supply a fallback with ??")
 		expectError(t, `u := undefined; out = +u`, opts, "invalid_unary_operator: + undefined")
 
 		// everything built on an operator follows it
@@ -1629,6 +1629,66 @@ func TestCondAssign(t *testing.T) {
 	// the soft-slot refusal points at the marked slot
 	expectError(t, "d := dict()\nd[ ?\"k\"] = 1", nil, "at test:2:5")
 	expectError(t, "r := {}\nr. ?k = 1", nil, "at test:2:5")
+}
+
+// The absence fallback a ?? b answers a unless it is undefined, then b — evaluated only then; a ?? b ?? c the first
+// that is not undefined. It tests undefined and nothing else, and a strict read on its left still raises on a miss.
+func TestFallback(t *testing.T) {
+	for _, level := range []*compiler.OptimizationConfig{nil, compiler.O3()} {
+		opts := func() *testOpts {
+			if level == nil {
+				return Opts()
+			}
+			return Opts().Optimize(level)
+		}
+		// undefined and nothing else: a falsy value is a value
+		expectRun(t, `out = 0 ?? 10`, opts(), 0)
+		expectRun(t, `out = undefined ?? 10`, opts(), 10)
+		expectRun(t, `x := 0; out = x ?? 10`, opts(), 0)
+		expectRun(t, `x := undefined; out = x ?? 10`, opts(), 10)
+		expectRun(t, `out = [false ?? 1, "" ?? 1, [] ?? 1, 0.0 ?? 1]`, opts(), ARR{false, "", ARR{}, 0.0})
+		expectRun(t, `out = undefined ?? undefined`, opts(), core.Undefined)
+		// an error VALUE on the left is not undefined: it is the result
+		expectRun(t, `out = is_error(error("e") ?? 1)`, opts(), true)
+		expectRun(t, `e := error("e"); out = (e ?? 1) == e`, opts(), true)
+		// a part that may be missing: the soft read answers undefined; a strict read still raises on a miss
+		expectRun(t, `d := {a: 1}; out = [d.?k ?? 1, d.?a ?? 2, d[?"k"] ?? 3, d[?"a"] ?? 4]`, opts(), ARR{1, 1, 3, 1})
+		expectRun(t, `xs := [5]; out = [xs[?3] ?? 0, xs[?0] ?? 0]`, opts(), ARR{0, 5})
+		expectError(t, `d := {a: 1}; out = d.k ?? 1`, opts(), "key_not_found")
+		expectError(t, `d := dict({a: 1}); out = d["k"] ?? 1`, opts(), "key_not_found")
+		expectError(t, `xs := [5]; out = xs[3] ?? 0`, opts(), "index_out_of_bounds")
+		// a chain: the first that is not undefined, left to right
+		expectRun(t, `out = undefined ?? undefined ?? 3`, opts(), 3)
+		expectRun(t, `out = undefined ?? 2 ?? 3`, opts(), 2)
+		expectRun(t, `x := undefined; y := undefined; out = x ?? y ?? "z"`, opts(), "z")
+		expectRun(t, `d := {b: 2}; out = d.?a ?? d.?b ?? 0`, opts(), 2)
+		// the right side is evaluated only when the left is undefined; the left exactly once
+		expectRun(t, `out = 1 ?? raise("boom")`, opts(), 1)
+		expectRun(t, `x := 1; out = x ?? 1 / 0`, opts(), 1)
+		expectRun(t, `n := 0; g := func() { n += 1; return 9 }; x := 1; out = [x ?? g(), n]`, opts(), ARR{1, 0})
+		expectRun(t, `n := 0; g := func() { n += 1; return 9 }; x := undefined; out = [x ?? g(), n]`, opts(), ARR{9, 1})
+		expectRun(t, `n := 0; g := func() { n += 1; return n }; out = [g() ?? 0, n]`, opts(), ARR{1, 1})
+		expectRun(t, `n := 0; g := func() { n += 1 }; out = [g() ?? "none", n]`, opts(), ARR{"none", 1})
+		expectError(t, `out = undefined ?? raise("boom")`, opts(), "boom")
+		// looser than arithmetic, tighter than nothing it may stand beside
+		expectRun(t, `out = undefined ?? 2 + 3`, opts(), 5)
+		expectRun(t, `x := 1; out = x ?? 2 + 3`, opts(), 1)
+		expectRun(t, `out = 2 * 3 ?? 4`, opts(), 6)
+		expectError(t, `x := undefined; out = -x ?? 1`, opts(), "invalid_unary_operator") // (-x) ?? 1
+		// parenthesized next to && / || / a comparison
+		expectRun(t, `x := undefined; out = (x ?? 0) > -1`, opts(), true)
+		expectRun(t, `out = (undefined ?? false) || true`, opts(), true)
+		expectRun(t, `out = undefined ?? (1 > 2)`, opts(), false)
+		expectRun(t, `out = (undefined ?? 1) == 1 && 2 == (undefined ?? 2)`, opts(), true)
+		// in a function, an f-string, a range, a declaration
+		expectRun(t, `f := func(v) { return v ?? "none" }; out = [f(undefined), f(0), f(false)]`, opts(), ARR{"none", 0, false})
+		expectRun(t, `x := undefined; out = f"{x ?? 1:>3}|{x ?? 2 ? 7 : 8}|{x ?? 0 ? 7 : 8:>2}"`, opts(), "  1|7| 8")
+		expectRun(t, `n := undefined; out = (1..(n ?? 3)).array()`, opts(), ARR{1, 2})
+		expectRun(t, `d := {}; limit := d.?limit ?? 100; out = limit`, opts(), 100)
+		// x ?= v is x = x ?? v
+		expectRun(t, `x := undefined; y := undefined; x ?= 4; y = y ?? 4; out = [x, y]`, opts(), ARR{4, 4})
+		expectRun(t, `x := 0; y := 0; x ?= 4; y = y ?? 4; out = [x, y]`, opts(), ARR{0, 0})
+	}
 }
 
 func TestBoolean(t *testing.T) {
@@ -2694,7 +2754,7 @@ func TestString(t *testing.T) {
 		expectErrorHint(t, `out = "foobar" - `+operand, nil, "invalid_binary_operator: ", "- is not defined on a collection: use remove")
 		expectErrorHint(t, `s := "foobar"; s -= `+operand, nil, "invalid_binary_operator: ", "- is not defined on a collection: use remove")
 	}
-	expectErrorHint(t, `out = "foobar" - undefined`, nil, "invalid_binary_operator: string - undefined", "undefined has no value: test for it with == / !=, or supply a default") // an undefined operand raises before any reading
+	expectErrorHint(t, `out = "foobar" - undefined`, nil, "invalid_binary_operator: string - undefined", "undefined has no value: test for it with == / !=, or supply a fallback with ??") // an undefined operand raises before any reading
 	expectError(t, `out = "foobar" - error("x")`, nil, "invalid_binary_operator")
 	expectRun(t, `out = "foo".remove("bar")`, nil, "foo") // "bar" isn't a substring of "foo"
 	expectRun(t, `out = "foobar".remove("bar")`, nil, "foo")
@@ -2710,7 +2770,7 @@ func TestString(t *testing.T) {
 	expectError(t, `out = 'f' - "foo"`, nil, "invalid_binary_operator: rune - string")
 
 	// an undefined operand raises through every operator except ==/!=, string concatenation included
-	expectErrorHint(t, `out = "foo" + undefined`, nil, "invalid_binary_operator: string + undefined", "undefined has no value: test for it with == / !=, or supply a default")
+	expectErrorHint(t, `out = "foo" + undefined`, nil, "invalid_binary_operator: string + undefined", "undefined has no value: test for it with == / !=, or supply a fallback with ??")
 	expectRun(t, `u := undefined; out = f"foo{u}"`, nil, "fooundefined") // an f-string formats its parts: no operator meets undefined
 
 	v := core.NewStringValue("abc")
@@ -2907,7 +2967,7 @@ func TestRunes(t *testing.T) {
 		expectError(t, `out = u"banana" - `+operand, nil, "invalid_binary_operator: immutable-runes - ")
 		expectErrorHint(t, `r := runes("banana"); r -= `+operand, nil, "invalid_binary_operator: ", "- is not defined on a collection: use remove")
 	}
-	expectErrorHint(t, `out = runes("banana") - undefined`, nil, "invalid_binary_operator: runes - undefined", "undefined has no value: test for it with == / !=, or supply a default")
+	expectErrorHint(t, `out = runes("banana") - undefined`, nil, "invalid_binary_operator: runes - undefined", "undefined has no value: test for it with == / !=, or supply a fallback with ??")
 	expectRun(t, `out = u"banana".remove("an")`, nil, []rune("ba"))
 	expectRun(t, `out = u"foo".remove(b'o')`, nil, []rune("f"))
 	expectRun(t, `out = u"foo".remove(bytes("f"))`, nil, []rune("oo"))
@@ -3247,8 +3307,8 @@ func TestArray(t *testing.T) {
 	expectRun(t, `a := [1]; b := a; a += [2, 3]; out = [a, b]`, nil, ARR{ARR{1, 2, 3}, ARR{1}})
 	expectRun(t, `a := [1]; a += [[2]]; out = a`, nil, ARR{1, ARR{2}})
 	// the universal contracts outrank the operator: an undefined or an error operand raises
-	expectErrorHint(t, `out = [1, 2] + undefined`, nil, "invalid_binary_operator: array + undefined", "undefined has no value: test for it with == / !=, or supply a default")
-	expectErrorHint(t, `out = [1, 2] - undefined`, nil, "invalid_binary_operator: array - undefined", "undefined has no value: test for it with == / !=, or supply a default")
+	expectErrorHint(t, `out = [1, 2] + undefined`, nil, "invalid_binary_operator: array + undefined", "undefined has no value: test for it with == / !=, or supply a fallback with ??")
+	expectErrorHint(t, `out = [1, 2] - undefined`, nil, "invalid_binary_operator: array - undefined", "undefined has no value: test for it with == / !=, or supply a fallback with ??")
 	expectError(t, `out = [1, 2] + error("x")`, nil, "invalid_binary_operator: array + error")
 	expectError(t, `out = [1, 2] - error("x")`, nil, "invalid_binary_operator")
 	// a left operand that is not an array has no + (nor any other operator) with one: nothing is reflected
@@ -3262,7 +3322,7 @@ func TestArray(t *testing.T) {
 	expectError(t, `out = 3 - [1, 2]`, nil, "invalid_binary_operator: int - array")
 	expectError(t, `out = 3 * [1, 2]`, nil, "invalid_binary_operator: int * array")
 	expectError(t, `out = 3 < [1, 2]`, nil, "invalid_binary_operator: int < array")
-	expectErrorHint(t, `out = undefined + [1]`, nil, "invalid_binary_operator: undefined + array", "undefined has no value: test for it with == / !=, or supply a default")
+	expectErrorHint(t, `out = undefined + [1]`, nil, "invalid_binary_operator: undefined + array", "undefined has no value: test for it with == / !=, or supply a fallback with ??")
 	expectError(t, `out = error("x") + [1]`, nil, "invalid_binary_operator: error + array")
 	// the element spellings
 	expectRun(t, `out = [1, 2].push(3)`, nil, ARR{1, 2, 3})
@@ -5350,7 +5410,7 @@ func TestBytes(t *testing.T) {
 		expectError(t, `out = bytes("banana") - `+operand, nil, "invalid_binary_operator: bytes - ")
 		expectErrorHint(t, `b := bytes("banana"); b -= `+operand, nil, "invalid_binary_operator: ", "- is not defined on a collection: use remove")
 	}
-	expectErrorHint(t, `out = bytes("banana") - undefined`, nil, "invalid_binary_operator: bytes - undefined", "undefined has no value: test for it with == / !=, or supply a default")
+	expectErrorHint(t, `out = bytes("banana") - undefined`, nil, "invalid_binary_operator: bytes - undefined", "undefined has no value: test for it with == / !=, or supply a fallback with ??")
 	expectRun(t, `out = bytes("banana").remove(b'a')`, nil, []byte("bnn"))
 	expectRun(t, `out = bytes("banana").remove(bytes("an"))`, nil, []byte("ba"))
 	expectRun(t, `out = bytes("abc").remove("b")`, nil, []byte("ac"))
@@ -8121,7 +8181,7 @@ func TestMemberFunctionAppendDeleteSplice(t *testing.T) {
 			expectError(t, recv+`.`+m+`(func(x) { return x })`, nil, "invalid_argument_type")
 			expectError(t, recv+` + 98`, nil, "invalid_binary_operator")
 			expectError(t, recv+` + ["c"]`, nil, "invalid_binary_operator")
-			expectErrorHint(t, `out = `+recv+` + undefined`, nil, "invalid_binary_operator", "undefined has no value: test for it with == / !=, or supply a default")
+			expectErrorHint(t, `out = `+recv+` + undefined`, nil, "invalid_binary_operator", "undefined has no value: test for it with == / !=, or supply a fallback with ??")
 			expectRun(t, `out = `+recv+`.`+m+`(["c", 'd']...) == `+recv+`.`+m+`("c", 'd')`, nil, true) // spread at the call
 		}
 		// push is the element form that takes the int
@@ -11248,7 +11308,7 @@ func TestRepeatOperator(t *testing.T) {
 	expectError(t, `out = dict({a: 1}) * 3`, nil, "invalid_binary_operator: dict * int")
 
 	// the universal contracts still come first
-	expectErrorHint(t, `out = [1, 2] * undefined`, nil, "invalid_binary_operator: array * undefined", "undefined has no value: test for it with == / !=, or supply a default")
+	expectErrorHint(t, `out = [1, 2] * undefined`, nil, "invalid_binary_operator: array * undefined", "undefined has no value: test for it with == / !=, or supply a fallback with ??")
 	expectError(t, `out = [1, 2] * error("x")`, nil, "invalid_binary_operator: array * error")
 
 	// `*=` is the usual sugar
@@ -15427,7 +15487,7 @@ func TestOrderFamily(t *testing.T) {
 	const noValue = "invalid_binary_operator: "
 	for _, xs := range []string{`[2, undefined, 1]`, `[undefined, 2, 1]`, `[2, 1, undefined]`} {
 		for _, m := range []string{"sort()", "rsort()", "min()", "max()", "sort_by(x => x)", "rsort_by(x => x)", "min_by(x => x)", "max_by(x => x)"} {
-			expectErrorHint(t, `out = `+xs+`.`+m, nil, noValue, "undefined has no value: test for it with == / !=, or supply a default")
+			expectErrorHint(t, `out = `+xs+`.`+m, nil, noValue, "undefined has no value: test for it with == / !=, or supply a fallback with ??")
 		}
 		for _, m := range []string{"sort_in_place()", "rsort_in_place()", "sort_by_in_place(x => x)", "rsort_by_in_place(x => x)"} {
 			expectRun(t, `try := func(f) result { defer func(){ result = recover().kind() }(); f() }; x := `+xs+`; k := try(func() { x.`+m+` }); out = [k, x == `+xs+`]`, nil, ARR{"invalid_binary_operator", true})
@@ -15435,8 +15495,8 @@ func TestOrderFamily(t *testing.T) {
 	}
 	f := `f := x => x == 0 ? undefined : x; `
 	for _, m := range []string{"sort_by(f)", "rsort_by(f)", "min_by(f)", "max_by(f)", "sort_by(x => 1, f)"} {
-		expectErrorHint(t, f+`out = [2, 0, 1].`+m, nil, noValue, "undefined has no value: test for it with == / !=, or supply a default")
-		expectErrorHint(t, f+`out = [0, 2, 1].`+m, nil, noValue, "undefined has no value: test for it with == / !=, or supply a default")
+		expectErrorHint(t, f+`out = [2, 0, 1].`+m, nil, noValue, "undefined has no value: test for it with == / !=, or supply a fallback with ??")
+		expectErrorHint(t, f+`out = [0, 2, 1].`+m, nil, noValue, "undefined has no value: test for it with == / !=, or supply a fallback with ??")
 	}
 	// nothing is compared in a one-element array: its element is the answer, whatever it is
 	expectRun(t, `out = [[undefined].sort(), [undefined].min(), [undefined].max_by(x => x)]`, nil, ARR{ARR{core.Undefined}, core.Undefined, core.Undefined})
@@ -16375,14 +16435,14 @@ func TestLossyCountRaises(t *testing.T) {
 // cannot read as an element RAISES — exactly as it does on contains/count — instead of scanning to a
 // silent miss.
 func TestLocatorNeedleAcceptance(t *testing.T) {
-	expectError(t, `"abc".index(55296)`, nil, "invalid_argument_type")   // an int is no symbol
-	expectError(t, `"abc".index(1.5)`, nil, "invalid_argument_type")     // no fractional symbol
+	expectError(t, `"abc".index(55296)`, nil, "invalid_argument_type")                                            // an int is no symbol
+	expectError(t, `"abc".index(1.5)`, nil, "invalid_argument_type")                                              // no fractional symbol
 	expectError(t, `bytes("ab").index(300)`, nil, "invalid_value: (index) byte value out of range [0, 255]: 300") // out of the octet range
 	// an element store and an element argument word the range alike
 	expectError(t, `bs := bytes("ab"); bs.push(300)`, nil, "invalid_value: (push) byte value out of range [0, 255]: 300")
 	expectError(t, `bs := bytes("ab"); bs[0] = 300`, nil, "invalid_value: (index assign) byte value out of range [0, 255]: 300")
 	expectError(t, `bs := bytes("ab"); bs.insert(0, -1)`, nil, "invalid_value: (insert) byte value out of range [0, 255]: -1")
-	expectRun(t, `out = u"ab\udcc8".index_last(byte(200))`, nil, 2)      // a high octet is its escape
+	expectRun(t, `out = u"ab\udcc8".index_last(byte(200))`, nil, 2) // a high octet is its escape
 	expectError(t, `range(0, 5).index("x")`, nil, "invalid_argument_type")
 	expectRun(t, `out = "abc".index(rune(98))`, nil, 1) // the code point's symbol is the element
 	expectRun(t, `out = "abc".index('z', -1)`, nil, -1) // a genuine miss still answers the default
@@ -16398,8 +16458,8 @@ func TestDictSubParity(t *testing.T) {
 		expectErrorHint(t, `d := dict({a: 1}); d -= `+operand, nil, "invalid_binary_operator: ", "- is not defined on a collection: use remove")
 	}
 	expectError(t, `out = freeze(dict({a: 1})) - "a"`, nil, "invalid_binary_operator: immutable-dict - string")
-	expectErrorHint(t, `d := dict({a: 1}); d -= undefined; out = d`, nil, "invalid_binary_operator: dict - undefined", "undefined has no value: test for it with == / !=, or supply a default")
-	expectErrorHint(t, `out = dict({a: 1}) - undefined`, nil, "invalid_binary_operator: dict - undefined", "undefined has no value: test for it with == / !=, or supply a default")
+	expectErrorHint(t, `d := dict({a: 1}); d -= undefined; out = d`, nil, "invalid_binary_operator: dict - undefined", "undefined has no value: test for it with == / !=, or supply a fallback with ??")
+	expectErrorHint(t, `out = dict({a: 1}) - undefined`, nil, "invalid_binary_operator: dict - undefined", "undefined has no value: test for it with == / !=, or supply a fallback with ??")
 	expectError(t, `dict({a: 1}) - error("x")`, nil, "invalid_binary_operator")
 	expectRun(t, `d := dict({"1": "x"}); out = d.remove("1").len()`, nil, 0)
 	expectRun(t, `d := dict({a: 1}); out = d.remove("a").len()`, nil, 0)
@@ -16430,7 +16490,7 @@ func TestCollectionOperatorsFolded(t *testing.T) {
 		expectRun(t, `out = "ab" + 'c' + b"d"`, opts, "abcd")
 		expectRun(t, `out = "ab".concat("c", 'd')`, opts, "abcd")
 		expectRun(t, `out = [1].concat([2], [3])`, opts, ARR{1, 2, 3})
-		expectErrorHint(t, `out = "ab" - undefined`, opts, "invalid_binary_operator: string - undefined", "undefined has no value: test for it with == / !=, or supply a default")
+		expectErrorHint(t, `out = "ab" - undefined`, opts, "invalid_binary_operator: string - undefined", "undefined has no value: test for it with == / !=, or supply a fallback with ??")
 	}
 }
 
@@ -19287,9 +19347,9 @@ func TestMistakeCorpus(t *testing.T) {
 		{"advice/array += element", `a := [1]; a += 2`, errs.KindInvalidBinaryOperator, "+ joins two arrays; to add one element, use push"},
 		{"advice/- on a collection", `x := "ab" - "b"`, errs.KindInvalidBinaryOperator, "- is not defined on a collection: use remove"},
 		{"advice/- on a dict", `x := dict({a: 1}) - "a"`, errs.KindInvalidBinaryOperator, "- is not defined on a collection: use remove"},
-		{"advice/undefined operand", `u := undefined; x := u + 1`, errs.KindInvalidBinaryOperator, "undefined has no value: test for it with == / !=, or supply a default"},
-		{"advice/undefined operand, folded", `x := undefined + 1`, errs.KindInvalidBinaryOperator, "undefined has no value: test for it with == / !=, or supply a default"},
-		{"advice/undefined unary", `u := undefined; x := -u`, errs.KindInvalidUnaryOperator, "undefined has no value: test for it with == / !=, or supply a default"},
+		{"advice/undefined operand", `u := undefined; x := u + 1`, errs.KindInvalidBinaryOperator, "undefined has no value: test for it with == / !=, or supply a fallback with ??"},
+		{"advice/undefined operand, folded", `x := undefined + 1`, errs.KindInvalidBinaryOperator, "undefined has no value: test for it with == / !=, or supply a fallback with ??"},
+		{"advice/undefined unary", `u := undefined; x := -u`, errs.KindInvalidUnaryOperator, "undefined has no value: test for it with == / !=, or supply a fallback with ??"},
 		{"advice/in with a function", `f := v => true; x := f in [1]`, errs.KindInvalidValue, "to test the elements, use contains_if(f) or any(f)"},
 		{"advice/array argument spread", `x := "abc".contains(["a"])`, errs.KindInvalidArgumentType, "to pass several, spread it: s.contains(xs...)"},
 		{"advice/array argument spread, in", `x := [1] in range(0, 3)`, errs.KindInvalidArgumentType, "to pass several, spread it: r.contains(xs...)"},
@@ -19602,7 +19662,7 @@ var situationalMistakes = []struct {
 	{"situational/unary ^ of a bound member", "s := \"ab\"\nx := ^s.len", errs.KindInvalidUnaryOperator, "len is a function: call it, x.len()"},
 	{"situational/unary plus of a bound member", "s := \"ab\"\nx := +s.len", errs.KindInvalidUnaryOperator, "len is a function: call it, x.len()"},
 	{"situational/array + function keeps its hint", "f := func() { return 1 }\nx := [1] + f", errs.KindInvalidBinaryOperator, "+ joins two arrays; to add one element, use push"},
-	{"situational/undefined + function keeps its hint", "f := func() { return 1 }\nx := undefined + f", errs.KindInvalidBinaryOperator, "undefined has no value: test for it with == / !=, or supply a default"},
+	{"situational/undefined + function keeps its hint", "f := func() { return 1 }\nx := undefined + f", errs.KindInvalidBinaryOperator, "undefined has no value: test for it with == / !=, or supply a fallback with ??"},
 	{"situational/a member's own operator", "f := func() { return 1 }\nx := [f, 1].sum()", errs.KindInvalidBinaryOperator, ""},
 
 	// a function has no equality and no truth value — the forgotten call is loud
@@ -19890,6 +19950,24 @@ var situationalMistakes = []struct {
 	{"chain/near miss, parenthesized", "a := 1; b := 2\nx := [(a < b) == true, (a in [1]) == true, (!a) == false, !(a > 0)]\nrequire(x == [true, true, true, false], x)", mistakeRuns, ""},
 	{"chain/near miss, joined", "a := 1; b := 2; c := 3\nx := a < b && b < c || a == c\nrequire(x, x)", mistakeRuns, ""},
 	{"not/near miss, unary minus", "x := 3\ny := -x < 0\nrequire(y, y)", mistakeRuns, ""},
+	// '??' next to && / || or a comparison takes parentheses (P-27); the hint writes both readings from the source
+	{"fallback/or", "a := undefined; b := false; c := true\nx := a ?? b || c", mistakeParse, "parenthesize: (a ?? b) || c"},
+	{"fallback/and on the left", "a := true; b := undefined\nx := a && b ?? false", mistakeParse, "parenthesize: a && (b ?? false)"},
+	{"fallback/comparison", "d := {}\nx := d.?n ?? 0 > 5", mistakeParse, "parenthesize: (d.?n ?? 0) > 5"},
+	{"fallback/comparison on the right", "a := 1; b := undefined\nx := a == b ?? 1", mistakeParse, "parenthesize: a == (b ?? 1)"},
+	{"fallback/not in", "a := 1; xs := [2]\nx := a not in xs ?? [1]", mistakeParse, "parenthesize: a not in (xs ?? [1])"},
+	{"fallback/in", "x := 1; xs := undefined; d := [1]\ny := x in xs ?? d", mistakeParse, "parenthesize: x in (xs ?? d)"},
+	{"fallback/a chain", "a := undefined; b := undefined; c := 1\nx := a ?? b ?? c > 0", mistakeParse, "parenthesize: (a ?? b ?? c) > 0"},
+	{"fallback/both sides", "a := undefined; b := 1\nx := a ?? b && a ?? b", mistakeParse, "parenthesize: (a ?? b) && (a ?? b)"},
+	{"fallback/two mixes", "a := undefined; b := 1\nx := a ?? b > 0 && a ?? b > 0", mistakeParse, ""},
+	// the conditional assignment is spelled ?=, never ??=
+	{"fallback/??= on a name", "x := undefined\nx ??= 1", mistakeParse, "write x ?= 1"},
+	{"fallback/??= on a field", "d := {}\nd.k ??= 1", mistakeParse, "write d.k ?= 1"},
+	{"fallback/??= on a key", "d := dict(); k := \"a\"\nd[k] ??= 1", mistakeParse, "write d[k] ?= 1"},
+	{"fallback/near miss, parenthesized", "d := {}\nx := (d.?n ?? 0) > -1 && (d.?m ?? true)\nrequire(x, x)", mistakeRuns, ""},
+	// '??' tests undefined only: a strict read on its left still raises on a miss
+	{"fallback/a strict read", "d := {}\nx := d.n ?? 1", errs.KindKeyNotFound, "write r.?n if the field may be absent"},
+	{"fallback/near miss, the soft read", "d := {}\nx := d.?n ?? 1\nrequire(x == 1, x)", mistakeRuns, ""},
 	// a variable is declared only by := or var: any other assignment to a name no scope declares is refused, and the
 	// hint writes the declaration (a close declared name beside it: a new variable or a misspelled one)
 	{"declare/top level", "total = 1", mistakeCompile, "declare it: total := …"},
@@ -19905,14 +19983,15 @@ var situationalMistakes = []struct {
 	{"declare/a name the host did not bind", "out = 1", mistakeCompile, "declare it: out := …"},
 }
 
-// Every spelling a chain or '!' hint writes compiles (P-27, D-37): a generated set of expressions — 2 to 4
-// operators among the comparisons (`in` and `not in` included), `& | ^`, `+` and `&&`, operands including a '!', a
-// call, a sum and a parenthesized comparison — is compiled; each one refused for a chain or a '!' operand that gets
-// a hint has every spelling of that hint compiled in the same scope, and none may fail.
+// Every spelling a chain, '!' or '??' hint writes compiles (P-27, D-37): a generated set of expressions — 2 to 4
+// operators among the comparisons (`in` and `not in` included), `& | ^`, `+`, `&&` and `??`, operands including a
+// '!', a call, a sum and a parenthesized comparison — is compiled; each one refused for a chain, a '!' operand or a
+// '??' beside `&&` / `||` / a comparison that gets a hint has every spelling of that hint compiled in the same
+// scope, and none may fail.
 func TestChainHintsCompile(t *testing.T) {
 	const prelude = "x := 1; y := 2; xs := [1]; ys := [2]; f := func(v) { return v }\nz := "
 	operands := []string{"x", "y", "0", "1", "!y", "xs", "ys", "-x", "f(x)", "x + 1", "(x > 0)", "true", "!f(y)"}
-	ops := []string{"<", "<=", ">", ">=", "==", "!=", "in", "not in", "&", "|", "^", "+", "&&"}
+	ops := []string{"<", "<=", ">", ">=", "==", "!=", "in", "not in", "&", "|", "^", "+", "&&", "??"}
 	compile := func(src string) error {
 		s := kavun.NewScript([]byte(src))
 		_, err := s.Compile()
@@ -19931,7 +20010,7 @@ func TestChainHintsCompile(t *testing.T) {
 
 	rng := rand.New(rand.NewSource(37))
 	seen := map[string]bool{}
-	refused, hints := 0, 0
+	refused, hints, fallbackHints := 0, 0, 0
 	for len(seen) < 20000 {
 		n := 2 + rng.Intn(3)
 		var sb strings.Builder
@@ -19949,20 +20028,25 @@ func TestChainHintsCompile(t *testing.T) {
 		if !errors.As(err, &pe) {
 			continue
 		}
-		require.True(t, pe.Msg == "comparisons do not chain" || pe.Msg == "a '!' operand of a comparison takes parentheses",
-			"%s: %s", expr, pe.Msg)
+		require.True(t, pe.Msg == "comparisons do not chain" || pe.Msg == "a '!' operand of a comparison takes parentheses" ||
+			pe.Msg == "'??' next to '&&', '||' or a comparison takes parentheses", "%s: %s", expr, pe.Msg)
 		refused++
 		if pe.Hint == "" {
 			continue
 		}
 		hints++
+		if strings.Contains(pe.Msg, "??") {
+			fallbackHints++
+		}
 		require.NoError(t, hint.CheckStyle(pe.Hint), expr)
 		for _, sp := range spellings(pe.Hint) {
 			require.NoError(t, compile(prelude+sp), fmt.Sprintf("%s → hint %q: spelling %s", expr, pe.Hint, sp))
 		}
 	}
-	t.Logf("%d expressions, %d refused for a chain or a '!' operand, %d hints given, all compile", len(seen), refused, hints)
-	require.True(t, hints > 1000, hints) // the generator reaches the hint forms
+	t.Logf("%d expressions, %d refused for a chain, a '!' or a '??' operand, %d hints given (%d for '??'), all compile",
+		len(seen), refused, hints, fallbackHints)
+	require.True(t, hints > 1000, hints)                // the generator reaches the hint forms
+	require.True(t, fallbackHints > 100, fallbackHints) // … the '??' ones included
 }
 
 // mistakeOutcome runs src through the public embedding API at oc and answers what happened — mistakeRuns, a
@@ -20674,6 +20758,7 @@ func TestSituationalHintAdvice(t *testing.T) {
 			`rows := [{name: "a", age: 1}, {name: "b"}]; x := rows.map(r => r.?age)`,
 		},
 		"write r.?nme if the field may be absent":            {`r := {name: "a"}; x := r.?nme`},
+		"write r.?n if the field may be absent":              {"r := {}\nx := r.?n ?? 1\nrequire(x == 1, x)"},
 		"mark the part that may be absent with ?: x.(a, ?b)": {`r := {name: "a"}; x := r.(name, ?age)`, `m := import("math"); x := m.(pi, ?zz)`},
 		"mark the part that may be absent with ?: x[k1, ?k2]": {
 			`r := {name: "a"}; x := r["name", ?"age"]`, `d := dict({a: 1}); x := d["a", ?"k"]`,
@@ -21042,7 +21127,33 @@ func TestSituationalHintAdvice(t *testing.T) {
 		"write !(x not in xs), or (!x) not in xs to compare the negation": {
 			"x := 0; xs := [true]\ny := [!(x not in xs), (!x) not in xs]\nrequire(y == [false, false], y)",
 		},
-		"write y == (!x)":                {"x := 0; y := true\nz := y == (!x)\nrequire(z, z)"},
+		"write y == (!x)": {"x := 0; y := true\nz := y == (!x)\nrequire(z, z)"},
+		"parenthesize: (a ?? b) || c": {
+			"a := undefined; b := false; c := true\nx := (a ?? b) || c\nrequire(x, x)",
+		},
+		"parenthesize: a && (b ?? false)": {
+			"a := true; b := undefined\nx := a && (b ?? false)\nrequire(x == false, x)",
+		},
+		"parenthesize: (d.?n ?? 0) > 5": {
+			"d := {}\nx := (d.?n ?? 0) > 5\nrequire(x == false, x)", "d := {n: 7}\nx := (d.?n ?? 0) > 5\nrequire(x, x)",
+		},
+		"parenthesize: a == (b ?? 1)": {"a := 1; b := undefined\nx := a == (b ?? 1)\nrequire(x, x)"},
+		"parenthesize: a not in (xs ?? [1])": {
+			"a := 1; xs := [2]\nx := a not in (xs ?? [1])\nrequire(x, x)", "a := 1; xs := undefined\nx := a not in (xs ?? [1])\nrequire(!x, x)",
+		},
+		"parenthesize: x in (xs ?? d)": {"x := 1; xs := undefined; d := [1]\ny := x in (xs ?? d)\nrequire(y, y)"},
+		"parenthesize: (a ?? b ?? c) > 0": {
+			"a := undefined; b := undefined; c := 1\nx := (a ?? b ?? c) > 0\nrequire(x, x)",
+		},
+		"parenthesize: (a ?? b) && (a ?? b)": {"a := undefined; b := 1\nx := (a ?? b) && (a ?? b)\nrequire(x == 1, x)"},
+		"write x ?= 1":                       {"x := undefined\nx ?= 1\nrequire(x == 1, x)"},
+		"write d.k ?= 1":                     {"d := {}\nd.k ?= 1\nrequire(d.k == 1, d)"},
+		"write d[k] ?= 1":                    {"d := dict(); k := \"a\"\nd[k] ?= 1\nrequire(d[k] == 1, d)"},
+		"undefined has no value: test for it with == / !=, or supply a fallback with ??": {
+			"u := undefined\nx := (u ?? 0) + 1\nrequire(x == 1, x)",
+			"u := undefined\nx := u != undefined ? u + 1 : 0\nrequire(x == 0, x)",
+			"u := undefined\nx := -(u ?? 2)\nrequire(x == -2, x)",
+		},
 		"declare it: total := …":         {"total := 1\nrequire(total == 1, total)"},
 		"declare it: sum := …":           {"f := func(xs) {\n\tsum := 0\n\treturn sum\n}\nrequire(f([]) == 0, f)"},
 		"declare it: n := …":             {"if true {\n\tn := 1\n\trequire(n == 1, n)\n}"},
@@ -21064,7 +21175,6 @@ func TestSituationalHintAdvice(t *testing.T) {
 		"+ joins two arrays; to add one element, use push": true, "did you mean upper?": true,
 		"did you mean atan, atan2 or atanh?": true,
 		"did you mean sin?":                  true,
-		"undefined has no value: test for it with == / !=, or supply a default": true,
 	}
 	used := map[string]bool{}
 	for _, row := range situationalMistakes {
@@ -21232,10 +21342,10 @@ func situationalHintSweep(t *testing.T) {
 	}
 	// hints of other steps the probes meet; their advice is followed elsewhere (TestHintAdvice, the corpus rows)
 	elsewhere := map[string]bool{
-		"+ joins two arrays; to add one element, use push":                      true,
-		"undefined has no value: test for it with == / !=, or supply a default": true,
-		"len is a function: call it, len(…)":                                    true,
-		"to pass several, spread it: r.contains(xs...)":                         true,
+		"+ joins two arrays; to add one element, use push":                               true,
+		"undefined has no value: test for it with == / !=, or supply a fallback with ??": true,
+		"len is a function: call it, len(…)":                                             true,
+		"to pass several, spread it: r.contains(xs...)":                                  true,
 	}
 	fired := map[string][]string{} // hint → the types it fired on, for the record below
 	for _, p := range probes {

@@ -310,7 +310,9 @@ inc() // 2
 `undefined`: `x` holds `undefined`, or the target `d[k]`, `r.k`, `a[i]` is a missing part or a part holding
 `undefined`. Otherwise `x` is untouched. `y` is evaluated **only** when the assignment happens, and the target's
 receiver and key are evaluated once. It is an assignment, never a declaration: a name no scope declares is a compile
-error, as for `=`.
+error, as for `=`. For a variable, `x ?= y` is `x = x ?? y` (see [Absence fallback](#absence-fallback-)); for a
+part it is the same with the soft read, `d[k] = d[?k] ?? y`, `r.k = r.?k ?? y`. Either way a target already holding
+a value is not written at all.
 
 ```go
 var x
@@ -621,9 +623,10 @@ From lowest to highest:
 | 1     | `\|\|`                                    |
 | 2     | `&&`                                      |
 | 3     | `==` `!=` `<` `<=` `>` `>=` `in` `not in` |
-| 3.5   | `..` (range literal, see below)           |
-| 4     | `+` `-` `\|` `^`                          |
-| 5     | `*` `/` `%` `<<` `>>` `&` `&^`            |
+| 4     | `??` (absence fallback, see below)        |
+| 4.5   | `..` (range literal, see below)           |
+| 5     | `+` `-` `\|` `^`                          |
+| 6     | `*` `/` `%` `<<` `>>` `&` `&^`            |
 
 Unary operators: `-`, `+` (the numeric identity: answers on the types `-` answers on — `int`, `float`, `decimal`, `byte` — and raises `invalid_unary_operator` on any other), `!`, `^` (bitwise complement). Ternary `?:` binds looser than all binary operators. The
 range literal `..` is not in the binary climb: its high bound is an arithmetic expression, so `1..n+1` means
@@ -635,8 +638,10 @@ comparison included, so `3 in 0..5` parses `(3 in 0)..5` and raises — write `3
 parentheses: `a < b < c`, `a == b == c`, `a in xs == true` are parse errors, because each has two readings —
 `a < b && b < c` in mathematics, `(a < b) < c` by evaluation order. So is `x > 0 & y > 0`, which by the levels above
 parses `x > (0 & y) > 0`. An unparenthesized `!` operand of a comparison is refused the same way: `!x > 0` reads
-`!(x > 0)` in some languages and `(!x) > 0` in others. Unary `-` is unaffected (`-x > 0`). Parentheses make one
-reading, and `&&` / `||` join comparisons; the error's hint writes the forms from your operands:
+`!(x > 0)` in some languages and `(!x) > 0` in others. Unary `-` is unaffected (`-x > 0`). `??` written without
+parentheses next to `&&`, `||` or a comparison is refused too: `a ?? b || c` reads `(a ?? b) || c` or
+`a ?? (b || c)`. Parentheses make one reading, and `&&` / `||` join comparisons; the error's hint writes the forms
+from your operands:
 
 ```go
 a < b && b < c       // each pair
@@ -645,9 +650,34 @@ a < b && b < c       // each pair
 !(x > 0)             // the comparison negated
 (!x) > 0             // the negation compared
 flags & 4 == 0       // (flags & 4) == 0 -- one comparison, one reading
+(d.?n ?? 0) > 5      // the fallback compared
 a < b < c            // Parse Error: comparisons do not chain
 !x > 0               // Parse Error: a '!' operand of a comparison takes parentheses
+a ?? b || c          // Parse Error: '??' next to '&&', '||' or a comparison takes parentheses
 ```
+
+### Absence fallback (`??`)
+
+`a ?? b` answers `a` unless it is `undefined`, and then `b` — `b` is evaluated only then. `a ?? b ?? c` answers the
+first that is not `undefined`, left to right. It tests `undefined` and nothing else: `0`, `""`, `false`, `[]` and an
+`error` value are values, and answered. A strict read on its left still raises on a miss — the soft read is what
+answers `undefined` for a part that may be missing:
+
+```go
+0 ?? 10                       // 0 -- a value, however falsy
+undefined ?? 10               // 10
+d := {port: 8080}
+d.?host ?? "localhost"        // "localhost" -- the soft read answers undefined on a miss
+d.?port ?? 80                 // 8080
+d.?a ?? d.?b ?? 0             // the first that is not undefined
+limit := d.?limit ?? f()      // f() is called only when d has no limit
+d.host ?? "localhost"         // runtime error: key_not_found -- a strict read raises before ?? sees it
+```
+
+`??` binds looser than arithmetic (`a ?? b + 1` is `a ?? (b + 1)`); next to `&&`, `||` or a comparison it takes
+parentheses (`(d.?n ?? 0) > 5`), and the error's hint writes them around the `??`. There is no `??=` (a parse
+error whose hint writes `x ?= v`): `x ?= v` is `x = x ?? v` for a variable, and `d[k] = d[?k] ?? v` /
+`r.k = r.?k ?? v` for a part, with the soft read ([Conditional assignment](#conditional-assignment-)).
 
 ### Complete operator list
 
@@ -656,6 +686,7 @@ a < b < c            // Parse Error: comparisons do not chain
 | Arithmetic and bitwise     | `+` `-` `*` `/` `%` `&` `\|` `^` `<<` `>>` `&^`            |
 | Comparison and logical     | `==` `!=` `<` `<=` `>` `>=` `&&` `\|\|` `!`                |
 | Membership and conditional | `in` `not in` `?:`                                         |
+| Absence fallback           | `??`                                                       |
 | Range literal               | `..` `..:`                                                 |
 | Assignment and declaration | `=` `:=`                                                   |
 | Conditional assignment     | `?=`                                                       |
@@ -710,17 +741,17 @@ buildable sequences (`array`/`string`/`runes`/`bytes`) — `x * n` is `x.repeat(
 `invalid_binary_operator` whatever their value (`"ab" * "2"`, `"ab" * 2.0` — write `x.repeat(int(n))`), and so does a
 type that is no count; there is no reflected `n * x`, and element-wise arithmetic is reserved for a future dotted family
 (`.+ .- .* ./`).
-An `undefined` operand answers only questions about itself: `==` and `!=`, and truthiness (`!`, `?:`, `&&`, `||`,
-`if`) answer as they do for any value; `undefined in xs` answers on an array (an element like any other), while
+An `undefined` operand answers only questions about itself: `==` and `!=`, `??`, and truthiness (`!`, `?:`, `&&`,
+`||`, `if`) answer as they do for any value; `undefined in xs` answers on an array (an element like any other), while
 text, a dict and a range refuse `undefined` as any argument of the wrong type (`invalid_argument_type`). Every
 other operator that needs the value raises — `invalid_binary_operator` with `undefined` on either side (`undefined + 1`,
 `"a" + u`, `u < 18`), `invalid_unary_operator` for `-u`, `+u` and `^u` — and so do the compound assignments and `++` /
 `--` built on them. A member built on an operator follows it, and on a one-element receiver, where it runs no
 operator, answers that element: `[undefined].sum()` is `undefined`, `[undefined, 1].min()` and `[undefined].avg()`
 raise. Test for absence first (`x != undefined && x < 3`) or replace it with a default
-(`d.get("k", 0)`, `x ?= 0`, `x.int(0)`); an f-string formats `undefined` as `undefined`. An `error` operand raises
-too. Use `.string()`, an f-string (`f"value: {42}"`), or `format()` (the builtin, or the member `x.format()`) to convert
-explicitly. See
+(`x ?? 0`, `d.get("k", 0)`, `x ?= 0`, `x.int(0)`); an f-string formats `undefined` as `undefined`. An `error`
+operand raises too. Use `.string()`, an f-string (`f"value: {42}"`), or `format()` (the builtin, or the member
+`x.format()`) to convert explicitly. See
 [Type Reference](types.md) for the full cross-type operator map and
 [Extending types: operators](extending_types.md) for the dispatch mechanism behind it.
 

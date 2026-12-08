@@ -59,7 +59,9 @@ const (
 	DotDot         = 58 // ..
 	QuestionAssign = 59 // ?=
 	At             = 60 // @
-	// 61..130 are reserved for future operators
+	Fallback       = 61 // ??
+	FallbackAssign = 62 // ??= (scanned to be refused: the conditional assignment is ?=)
+	// 63..130 are reserved for future operators
 	// 131: Operators block end
 
 	// 132: Literals block start

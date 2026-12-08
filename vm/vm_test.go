@@ -855,6 +855,28 @@ func TestVM_JumpDefinedAndReadFlags(t *testing.T) {
 	require.Equal(t, value.Array, globals[5].Type)
 }
 
+// JumpDefined with JumpKeep (a ?? b): a value that is not undefined stays on the stack and the jump is taken; an
+// undefined one is popped and the code after the jump runs in its place.
+func TestVM_JumpDefinedKeep(t *testing.T) {
+	globals := runVM(t, concatInsts(
+		compiler.NewPushInt(7),         // 0: below the tested value, untouched
+		compiler.NewPushInt(9),         // 1: tested, defined
+		compiler.NewJumpDefinedKeep(4), // 2: keeps 9, jumps
+		compiler.NewPushInt(-1),        // 3
+		compiler.NewStoreGlobal(0),     // 4: 9
+		compiler.NewStoreGlobal(1),     // 5: 7
+		compiler.NewPushUndefined(),    // 6: tested, undefined
+		compiler.NewJumpDefinedKeep(9), // 7: pops undefined, falls through
+		compiler.NewPushInt(5),         // 8: in its place
+		compiler.NewStoreGlobal(2),     // 9: 5
+		compiler.NewSuspend(),
+	), core.Static{})
+
+	require.Equal(t, core.IntValue(9), globals[0])
+	require.Equal(t, core.IntValue(7), globals[1])
+	require.Equal(t, core.IntValue(5), globals[2])
+}
+
 // AccessIndexN pops the receiver and its N items and pushes one array: Op3 the inline soft mask, or with
 // KeyMaskStatic the static bytes index of it. AccessPropertyN replaces the receiver with the array of its names'
 // selector reads. A single AccessIndex whose key is a list reads the list's keys, ReadSoft making them all soft.

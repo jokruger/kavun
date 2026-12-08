@@ -299,6 +299,12 @@ func NewJumpDefined(drop int, target int) bc.Instruction {
 	return bc.Instruction{Op: opcodes.JumpDefined, Op1: uint8(drop), Op3: uint32(int32(target))}
 }
 
+// NewJumpDefinedKeep jumps to target, keeping the top, when the top is not undefined, and pops it otherwise: the
+// absence fallback a ?? b.
+func NewJumpDefinedKeep(target int) bc.Instruction {
+	return bc.Instruction{Op: opcodes.JumpDefined, Op2: bc.JumpKeep, Op3: uint32(int32(target))}
+}
+
 func NewPushUndefined() bc.Instruction {
 	return bc.Instruction{Op: opcodes.PushUndefined}
 }

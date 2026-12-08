@@ -35,7 +35,7 @@ const MaxTagLen = 1024
 // format. A behavior fix bumps nothing.
 const (
 	coreVersionMajor = 4
-	coreVersionMinor = 2
+	coreVersionMinor = 3
 )
 
 // CoreVersion answers the engine's bytecode version: Decode runs bytecode whose core version it Reads.

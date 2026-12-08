@@ -98,7 +98,7 @@ func matrixUndefinedErr(t *testing.T, lhs core.Value, op token.Token, rhs core.V
 		require.Error(t, err)
 		require.Equal(t, errs.KindInvalidBinaryOperator, kindOfErr(err))
 		require.True(t, strings.HasSuffix(err.Error(), ": "+lhs.TypeName()+" "+op.String()+" "+rhs.TypeName()), err.Error())
-		require.Equal(t, "undefined has no value: test for it with == / !=, or supply a default", hintOfErr(err))
+		require.Equal(t, "undefined has no value: test for it with == / !=, or supply a fallback with ??", hintOfErr(err))
 	})
 }
 
@@ -256,7 +256,7 @@ func TestMatrix_Unary(t *testing.T) {
 			_, err := core.Undefined.UnaryOp(op)
 			require.Equal(t, errs.KindInvalidUnaryOperator, kindOfErr(err))
 			require.Equal(t, op.String()+" undefined", err.(*errs.Error).Message)
-			require.Equal(t, "undefined has no value: test for it with == / !=, or supply a default", hintOfErr(err))
+			require.Equal(t, "undefined has no value: test for it with == / !=, or supply a fallback with ??", hintOfErr(err))
 		})
 	}
 }

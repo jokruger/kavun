@@ -210,7 +210,12 @@ func (s *Scanner) Scan() (tok token.Token, literal string, pos core.Pos) {
 		case '@':
 			tok = tokens.At
 		case '?':
-			tok = s.switch2(tokens.Question, tokens.QuestionAssign)
+			if s.ch == '?' {
+				s.next()
+				tok = s.switch2(tokens.Fallback, tokens.FallbackAssign)
+			} else {
+				tok = s.switch2(tokens.Question, tokens.QuestionAssign)
+			}
 		case ';':
 			tok = tokens.Semicolon
 			literal = ";"
