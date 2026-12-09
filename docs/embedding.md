@@ -107,6 +107,13 @@ if !ok {
 fmt.Println(sum)
 ```
 
+**A function value belongs to its bytecode.** A script function read back with `Get` runs only on a VM holding the
+bytecode it was compiled into — the VM its `Compiled` ran on, called with that VM's `VM.Call`. Its code reads its
+constants and globals by position in that bytecode, and nothing checks where a function came from. Passing one to
+another script (`Compiled.Set`, a binding, a global) or calling it with another VM's `Call` is **not supported and
+strongly discouraged**: it reads the other bytecode's constants and globals in their place — a wrong value, a wrong
+global written, or a fatal `internal` error.
+
 ### Converting Go values
 
 `kavun.ValueOf(v)` converts a Go value into a `core.Value` (`kavun.MustValueOf` panics instead of returning the
@@ -712,8 +719,9 @@ Three kinds carry that signal:
 | recoverable | yes | the script or its data is wrong, or the world refused; the script chose not to handle it |
 | fatal | no | the VM could not continue: stack overflow, an internal invariant, a panicking host hook, a host setup mistake |
 
-A panicking hook — in a custom `ValueTypeDescr`, a host builtin, anywhere — never crosses `Run`. It is contained
-and answered as a fatal `internal` error carrying the panic text and the script's stack trace. Treat one as a bug
+A panicking hook — in a custom `ValueTypeDescr`, a host builtin, anywhere — never crosses `Run`, nor a `VM.Call`
+the host makes outside a run. It is contained and answered as a fatal `internal` error carrying the panic text and
+the script's stack trace. Treat one as a bug
 report about the host code, not as a condition to handle. See `docs/extending_types.md`.
 
 ### A script can answer instead of failing
@@ -874,7 +882,8 @@ Use `Clear()` when you prioritize releasing memory over peak throughput.
 `Clear()` also drops the bytecode the VM holds. A script function runs against the bytecode of the VM that calls
 it — its constants and its globals — so `VM.Call` on a VM that holds none (never `Reset`, i.e. no
 `Compiled.Run` on it yet, or `Clear`ed since) runs nothing and answers a fatal `host` error (`(VM.Call) the VM
-holds no bytecode: …`). Call a script function on the VM that ran its script, before any `Clear()`.
+holds no bytecode: …`). Call a script function on the VM that ran its script, before any `Clear()` (see
+[Inputs and Outputs](#inputs-and-outputs): a function value belongs to its bytecode).
 
 ## Advanced Patterns
 

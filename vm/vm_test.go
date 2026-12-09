@@ -1155,6 +1155,23 @@ global = func() { return seed }
 		requireNoBytecode(err)
 	})
 
+	// a host call outside Run has a backstop of its own: a Go panic inside it — here a function of another bytecode,
+	// whose code indexes a static pool this VM's bytecode does not have (unsupported, shown for the backstop only) —
+	// answers the fatal internal error Run answers it with, and the VM stays usable
+	t.Run("a panic inside a host call", func(t *testing.T) {
+		bare, own := scriptValues(t, `n = func() { return 1 }`, "n")
+		_, foreign := scriptValues(t, `f = func() { return "gamma" }`, "f")
+		_, err := bare.Call(foreign["f"], nil)
+		var rt *vm.RuntimeError
+		require.True(t, errors.As(err, &rt), "got %v", err)
+		require.Equal(t, errs.KindInternal, rt.Kind)
+		require.True(t, rt.Fatal)
+		require.True(t, strings.Contains(rt.Message, "panic: runtime error: index out of range"), "got %v", err)
+		res, err := bare.Call(own["n"], nil)
+		require.NoError(t, err)
+		require.Equal(t, core.IntValue(1), res)
+	})
+
 	// last: it leaves machine aborted
 	t.Run("after Abort, until the next Reset", func(t *testing.T) {
 		machine.Abort()

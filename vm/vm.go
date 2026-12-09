@@ -104,6 +104,7 @@ type VM struct {
 	fileSet      *ast.SourceFileSet // source positions for runtime stack traces
 	err          error              // last runtime error captured by run()
 	activeDefers []activeDefer      // the deferred calls being run, innermost last (invokeDeferred)
+	contained    bool               // a panic backstop is in place: inside Run, or a host's VM.Call (hostCall)
 
 	// Host configuration, kept across Reset (vm/host.go)
 	grant     [4]uint64 // granted module type ids, when grantMode is grantNamed
@@ -361,6 +362,12 @@ func (v *VM) Call(cfv core.Value, args []core.Value) (core.Value, error) {
 		return core.Undefined, errs.NewHostError("(VM.Call) the VM holds no bytecode: Reset it (Compiled.Run) before calling a script function")
 	}
 
+	// a call from the host, outside Run, has no backstop of the run's: it takes its own (a callback inside a run
+	// does not pay for one)
+	if !v.contained {
+		return v.hostCall(cfv, args)
+	}
+
 	// a callback member calls back once per element: polling here is what lets an abort stop it between elements
 	if atomic.LoadInt64(&v.abort) != 0 {
 		return core.Undefined, errAborted
@@ -493,24 +500,55 @@ func (v *VM) Call(cfv core.Value, args []core.Value) (core.Value, error) {
 	return result, err
 }
 
+// hostCall is VM.Call from the host, outside Run: the call with a backstop of its own, so a Go panic inside it (a
+// host hook, a VM invariant, a function whose code indexes another bytecode's static pool or globals) is answered as
+// the fatal internal error Run answers it with, and the VM's state is restored as after any failed call. Out of line:
+// a callback inside a run never comes here.
+//
+//go:noinline
+func (v *VM) hostCall(cfv core.Value, args []core.Value) (res core.Value, err error) {
+	savedIp, savedSp, savedCurInsts, savedCurFrame := v.ip, v.sp, v.curInsts, v.curFrame
+	savedFramesIndex, savedErr := v.framesIndex, v.err
+	v.contained = true
+	defer func() {
+		v.contained = false
+		p := recover()
+		if p == nil {
+			return
+		}
+		res, err = core.Undefined, v.panicError(p) // the trace reads the callee's frames, still in place
+		v.ip, v.sp, v.curInsts, v.curFrame = savedIp, savedSp, savedCurInsts, savedCurFrame
+		v.framesIndex, v.err = savedFramesIndex, savedErr
+	}()
+	return v.Call(cfv, args)
+}
+
+// panicError answers a Go panic p caught by a backstop (Run, hostCall) as a fatal internal error, set in v.err and
+// annotated with the trace of the frame chain — still intact, so a trace is available, but building it must not
+// itself take the host down if the panic left the VM mid-instruction.
+func (v *VM) panicError(p any) (err error) {
+	v.err = errs.NewInternalError(fmt.Sprintf("panic: %v", p))
+	err = v.err
+	func() {
+		defer func() { _ = recover() }()
+		err = v.formatRuntimeError(v.err)
+	}()
+	return err
+}
+
 // Run starts the execution.
 func (v *VM) Run() (err error) {
 	// A Go panic from a builtin, a host hook or a VM invariant must never cross into the host: contain it as a fatal
 	// internal error, reported like any other. It bypasses recover() (fatal), so a script cannot mistake a defect in
 	// host code for a condition it may handle.
+	v.contained = true
 	defer func() {
+		v.contained = false
 		p := recover()
 		if p == nil {
 			return
 		}
-		v.err = errs.NewInternalError(fmt.Sprintf("panic: %v", p))
-		err = v.err
-		// The frame chain is still intact, so a stack trace is available — but building it must not itself take the
-		// host down if the panic left the VM mid-instruction.
-		func() {
-			defer func() { _ = recover() }()
-			err = v.formatRuntimeError(v.err)
-		}()
+		err = v.panicError(p)
 	}()
 
 	// reset VM states
