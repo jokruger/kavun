@@ -356,7 +356,7 @@ func TestModuleGrant(t *testing.T) {
 	require.True(t, strings.Contains(err.Error(), "module 'os' is not allowed"), err.Error())
 	// ... so nothing runs: not the code before the import, not a recover() around it
 	for _, src := range []string{
-		`out = 1; f := func() r { defer func() { r = recover().kind() }(); return import("os") }; out = f()`,
+		`out = 1; f := func() any r { defer func() { r = recover().kind() }(); return import("os") }; out = f()`,
 		`out = 1; f := func(x) { if x { return import("os") } }; f(false)`, // an import never reached
 	} {
 		c, err = compileWith(src, func(s *kavun.Script) { s.SetAllowedModules("os") })
@@ -464,7 +464,7 @@ xs := [1, 2, 3]
 d["n"] ?= 5
 d["k"] ?= 9
 r.b ?= 6
-var v
+any v
 v ?= 7
 out = [r.?zz, d[?"zz"], xs[?9], d["n"], d["k"], r.b, v, xs[1:?99], xs[?-9:1], xs[2:?1], xs[?9::-1], undefined[?0:1]]
 if strict { out = xs[1:99] }

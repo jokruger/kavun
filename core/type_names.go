@@ -94,10 +94,12 @@ var builtinTypeNames = map[string][]uint8{
 }
 
 // reservedTypeNames are names no type may register although none is a type name of a declaration: the compiler's
-// word `any`, and the names builtin values render under that are no declared type — a frozen container's
-// (`immutable-array` is an `array`), the iterators', the format spec's and the value pointer's.
+// word `any`, the word `var` (the parser refuses it where a type is written: `var x` is no declaration), and the
+// names builtin values render under that are no declared type — a frozen container's (`immutable-array` is an
+// `array`), the iterators', the format spec's and the value pointer's.
 var reservedTypeNames = map[string]bool{
 	"any":                    true,
+	"var":                    true,
 	immutableArrayTypeName:   true,
 	immutableDictTypeName:    true,
 	immutableRecordTypeName:  true,

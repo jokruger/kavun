@@ -52,7 +52,7 @@ bypasses every `recover()`. The kind decides, never the site that raises it: one
 error never being swallowed by a script's `recover()`.
 
 ```go
-try := func(f) result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }
+try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }
 try(func() { return 1 / 0 }).kind()      // "division_by_zero" — recoverable
 f := func(n) { return 1 + f(n + 1) }
 try(func() { return f(0) })              // the run stops: stack_overflow is fatal, recover() never sees it
@@ -469,7 +469,7 @@ on its own. Wrong advice sends the author further from the fix than none, and a 
 the script was handling into a log.
 
 ```go
-try := func(f) result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }
+try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }
 e := try(func() { return "abc".uper() })
 e.value()                     // "type string has no method uper" — the message: no advice in it
 e.hint()                      // raises invalid_method — a script cannot read the hint
@@ -617,7 +617,7 @@ expression, as a condition or directly in a `then` branch (`1 + if c then a else
 branch?). A
 statement too: `x = 1`
 could assign an outer `x` or declare a new one, decided by context not visible at the line — so a variable is
-declared only by `:=` or `var`, and `=` on a name no scope declares is a compile error whose hint writes the
+declared only by `:=` or a type name, and `=` on a name no scope declares is a compile error whose hint writes the
 declaration.
 
 **Check.** Could a reader who has not read the documentation take it another way?

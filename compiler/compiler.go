@@ -136,6 +136,9 @@ func (c *Compiler) Compile(file *ast.SourceFile, src []byte, trace io.Writer) er
 		return err
 	}
 	f, _ = desugarPlaceholders(f).(*ast.File)
+	if err := c.lowerDeclarations(f); err != nil {
+		return err
+	}
 
 	if err := c.validatePreOptimization(file, c.modulePath, c.moduleName, f, snapshotGlobals(c.symbolTable), false); err != nil {
 		return err
@@ -167,6 +170,9 @@ func (c *Compiler) CompileNode(node ast.Node) (err error) {
 
 	switch node := node.(type) {
 	case *ast.File:
+		if err = c.lowerDeclarations(node); err != nil {
+			return err
+		}
 		for _, stmt := range node.Stmts {
 			if err = c.CompileNode(stmt); err != nil {
 				return err

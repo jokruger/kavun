@@ -99,8 +99,8 @@ const (
 	NotKw     = 168
 	Undefined = 169
 	Import    = 170
-	Var       = 171
-	Defer     = 172
+	// 171 reserved
+	Defer = 172
 	// 173..254 are reserved for future keywords
 	// 255: Keywords block end
 )

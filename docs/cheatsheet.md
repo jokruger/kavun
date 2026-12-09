@@ -44,18 +44,18 @@ obj
 
 ## Variables & assignment
 
-A variable is declared by `:=` or `var`, and only by them. `=` — and `?=`, the compound operators, `++` / `--` —
-assigns a declared variable: on a name no scope declares it is a compile error, whose hint writes the declaration.
-A host binding is declared by the host, so the script assigns it with `=`.
+A variable is declared by `:=` or by a type name before it (`any` for any value), and only by them. `=` — and `?=`,
+the compound operators, `++` / `--` — assigns a declared variable: on a name no scope declares it is a compile error,
+whose hint writes the declaration. A host binding is declared by the host, so the script assigns it with `=`.
 
 ```go
-var x             // declares x = undefined
-var y = 1         // declares + assigns
-z := 1            // the same as var z = 1
+any x             // declares x = undefined
+any y = 1         // declares + assigns
+z := 1            // the same as any z = 1
 
 z = 2             // assigns the declared z
 w = 1             // compile error: 'w' is not declared (hint: declare it: w := …)
-z += 1            // compound ops (+= -= *= /= %= &= |= ^= <<= >>= &^=) need a declared var
+z += 1            // compound ops (+= -= *= /= %= &= |= ^= <<= >>= &^=) need a declared variable
 z++; z--          // increment / decrement
 x ?= 10           // conditional: assigns when x is undefined; 10 is evaluated only then (x must be declared)
                   //   -- x = x ?? 10, and nothing is written when x holds a value
@@ -342,7 +342,7 @@ f(1, 2, args...)                             // spread into a call
 func(_, _) { }                               // '_' may repeat; any other repeated parameter
                                              // (or for-in name) is a compile error
 
-counter := func() n {          // named result: local var, implicit `return` yields it
+counter := func() any n {      // named result: a local variable, implicit `return` yields it
     n = 0
     n = n + 1
 }
@@ -391,7 +391,7 @@ open_and_use := func(path) {
     use(f)
 }
 
-safe_div := func(a, b) result {
+safe_div := func(a, b) any result {
     defer func() {
         e := recover()              // must be called directly inside the defer literal
         if e != undefined {
@@ -759,7 +759,7 @@ x := 0; x ?= 5                  // x stays 0 -- ?= tests for undefined, not fals
 
 | Want to...                | Syntax |
 | -------------------------- | ------ |
-| Declare a variable         | `x := 1` / `var x = 1` (`x = 1` assigns a declared `x`) |
+| Declare a variable         | `x := 1` / `any x = 1` (`x = 1` assigns a declared `x`) |
 | Force a new local (shadow) | `if x := ...; ... { }` |
 | Swap two variables         | `a, b = b, a` |
 | Unpack an array            | `a, b := [1, 2]` / `a, ...rest := xs` / `a, ?b := xs` |

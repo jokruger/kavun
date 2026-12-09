@@ -276,9 +276,11 @@ func walkStmt(s ast.Statement, stmtFn stmtRewriteFn, exprFn exprRewriteFn) (ast.
 		}
 
 	case *statement.Return:
-		if n.Result != nil && (exprFn != nil || stmtFn != nil) {
-			n.Result, c = walkExprWithStmt(n.Result, stmtFn, exprFn)
-			changed = changed || c
+		if exprFn != nil || stmtFn != nil {
+			for i := range n.Results {
+				n.Results[i], c = walkExprWithStmt(n.Results[i], stmtFn, exprFn)
+				changed = changed || c
+			}
 		}
 
 	case *statement.Export:
@@ -899,8 +901,11 @@ func collectNameUsage(root ast.Node) map[string]*nameUsage {
 				u.writes++
 				u.takenAsAssignTarget = true
 			}
-			if n.Type.Result != nil {
-				u := get(n.Type.Result.Name)
+			for _, r := range n.Type.Results {
+				if r.Name == nil {
+					continue
+				}
+				u := get(r.Name.Name)
 				u.writes++
 				u.takenAsAssignTarget = true
 			}
@@ -993,8 +998,8 @@ func collectNameUsage(root ast.Node) map[string]*nameUsage {
 			inLoop--
 
 		case *statement.Return:
-			if n.Result != nil {
-				walkE(n.Result, true)
+			for _, r := range n.Results {
+				walkE(r, true)
 			}
 
 		case *statement.Export:

@@ -13036,7 +13036,7 @@
         },
         {
           "kind": "example",
-          "code": "e := error(\"boom\")\nerror(e) == e               // => true — the same error, not a nested one\nerror(e).value()            // => \"boom\" — a string, not an error\nerror(e, true)              // fatal; kind() and value() are still \"user\"/\"boom\"\n\n// a runtime error keeps its own diagnosis through the constructor\nc := func() r { defer func() { r = recover() }(); (1).nope() }()  // a caught invalid_method error\nerror(c).kind()             // => \"invalid_method\" — not relabelled to \"user\"\nerror(c).is_runtime()       // => true — the category travels with the error too",
+          "code": "e := error(\"boom\")\nerror(e) == e               // => true — the same error, not a nested one\nerror(e).value()            // => \"boom\" — a string, not an error\nerror(e, true)              // fatal; kind() and value() are still \"user\"/\"boom\"\n\n// a runtime error keeps its own diagnosis through the constructor\nc := func() any r { defer func() { r = recover() }(); (1).nope() }()  // a caught invalid_method error\nerror(c).kind()             // => \"invalid_method\" — not relabelled to \"user\"\nerror(c).is_runtime()       // => true — the category travels with the error too",
           "line": 105
         },
         {
@@ -13054,7 +13054,7 @@
         },
         {
           "kind": "example",
-          "code": "io := import(\"io\")\n\nsafe_div := func(a, b) res {\n    defer func() {\n        e := recover()\n        if e != undefined {\n            io.print(\"caught: \", e.kind())   // \"division_by_zero\"\n            res = 0\n        }\n    }()\n    res = a / b\n}\n\nsafe_div(10, 2)   // => 5\nsafe_div(10, 0)   // prints \"caught: division_by_zero\", answers 0",
+          "code": "io := import(\"io\")\n\nsafe_div := func(a, b) any res {\n    defer func() {\n        e := recover()\n        if e != undefined {\n            io.print(\"caught: \", e.kind())   // \"division_by_zero\"\n            res = 0\n        }\n    }()\n    res = a / b\n}\n\nsafe_div(10, 2)   // => 5\nsafe_div(10, 0)   // prints \"caught: division_by_zero\", answers 0",
           "line": 136
         },
         {
@@ -13301,7 +13301,7 @@
             },
             {
               "kind": "example",
-              "code": "error(\"boom\").is_user()            // => true\nerror(\"boom\").is_runtime()         // => false\nerror(\"boom\").is_requirement()     // => false\n\nzero := 0\ne := func() r { defer func() { r = recover() }(); 1 / zero }()   // a recovered 1/0 error\ne.kind()                            // => \"division_by_zero\"\ne.is_runtime()                      // => true\n\ne = func() r { defer func() { r = recover() }(); require(false, {field: \"amount\"}) }()   // a recovered require\ne.kind()                            // => \"requirement\"\ne.is_requirement()                  // => true\ne.value()                           // => {\"field\": \"amount\"} — the payload, untouched",
+              "code": "error(\"boom\").is_user()            // => true\nerror(\"boom\").is_runtime()         // => false\nerror(\"boom\").is_requirement()     // => false\n\nzero := 0\ne := func() any r { defer func() { r = recover() }(); 1 / zero }()   // a recovered 1/0 error\ne.kind()                            // => \"division_by_zero\"\ne.is_runtime()                      // => true\n\ne = func() any r { defer func() { r = recover() }(); require(false, {field: \"amount\"}) }()   // a recovered require\ne.kind()                            // => \"requirement\"\ne.is_requirement()                  // => true\ne.value()                           // => {\"field\": \"amount\"} — the payload, untouched",
               "line": 158
             },
             {
@@ -18075,7 +18075,7 @@
         },
         {
           "kind": "example",
-          "code": "io := import(\"io\")\n\nchecked_add := func(a, b) res {\n    defer func() {\n        e := recover()\n        if e != undefined { res = undefined; io.print(\"overflow: \", string(e)) }\n    }()\n    res = a + b\n}",
+          "code": "io := import(\"io\")\n\nchecked_add := func(a, b) any res {\n    defer func() {\n        e := recover()\n        if e != undefined { res = undefined; io.print(\"overflow: \", string(e)) }\n    }()\n    res = a + b\n}",
           "line": 99
         },
         {
@@ -30895,7 +30895,7 @@
         },
         {
           "kind": "example",
-          "code": "\"abc\".split_once(\"=\")   // => [\"abc\", undefined, undefined] — an absent part of a structured answer\n{a: 1}.?b               // => undefined — a soft read\n\nf := func() { }      // no return value\nf()                  // => undefined\n\ng := func() out { }  // a named result starts as undefined\ng()                  // => undefined — until the body (or a deferred handler) assigns it",
+          "code": "\"abc\".split_once(\"=\")   // => [\"abc\", undefined, undefined] — an absent part of a structured answer\n{a: 1}.?b               // => undefined — a soft read\n\nf := func() { }          // no return value\nf()                      // => undefined\n\ng := func() any out { }  // a named result starts as undefined\ng()                      // => undefined — until the body (or a deferred handler) assigns it",
           "line": 37
         },
         {

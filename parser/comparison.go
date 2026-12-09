@@ -142,8 +142,8 @@ func exprEnd(e ast.Expression) core.Pos {
 		return exprEnd(x.High)
 	case *expression.Function:
 		if b := x.Body; b != nil && len(b.Stmts) == 1 {
-			if r, ok := b.Stmts[0].(*statement.Return); ok && r.Result != nil && r.ReturnPos == b.LBrace {
-				return exprEnd(r.Result) // => expr: the block is the parser's, its LBrace the '=>'
+			if r, ok := b.Stmts[0].(*statement.Return); ok && r.Result() != nil && r.ReturnPos == b.LBrace {
+				return exprEnd(r.Result()) // => expr: the block is the parser's, its LBrace the '=>'
 			}
 		}
 	}

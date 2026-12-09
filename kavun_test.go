@@ -572,12 +572,12 @@ func TestUndefinedOperand(t *testing.T) {
 			`d := dict({k: undefined}); d["k"] += 1`, `s := "a"; s += undefined`} {
 			expectErrorHint(t, c, opts, "invalid_binary_operator", undefHint)
 		}
-		expectRun(t, `try := func(f) result { defer func(){ result = recover().kind() }(); f() }; a := [undefined]; k := try(func() { a[0] += 1 }); out = [k, a]`, opts,
+		expectRun(t, `try := func(f) any result { defer func(){ result = recover().kind() }(); f() }; a := [undefined]; k := try(func() { a[0] += 1 }); out = [k, a]`, opts,
 			ARR{"invalid_binary_operator", ARR{core.Undefined}})
-		expectRun(t, `try := func(f) result { defer func(){ result = recover().kind() }(); f() }; r := {f: undefined}; k := try(func() { r.f *= 2 }); out = [k, r.f]`, opts,
+		expectRun(t, `try := func(f) any result { defer func(){ result = recover().kind() }(); f() }; r := {f: undefined}; k := try(func() { r.f *= 2 }); out = [k, r.f]`, opts,
 			ARR{"invalid_binary_operator", core.Undefined})
 		// the target keeps its value: a global, a variable captured by a closure, a dict entry
-		const tryKind = "try := func(f) result { defer func(){ result = recover().kind() }(); f() }; "
+		const tryKind = "try := func(f) any result { defer func(){ result = recover().kind() }(); f() }; "
 		expectRun(t, tryKind+`g := 1; k := try(func() { g += undefined }); out = [k, g]`, opts,
 			ARR{"invalid_binary_operator", 1})
 		expectRun(t, tryKind+`f := func() { y := 1; k := try(func() { y -= undefined }); return [k, y] }; out = f()`, opts,
@@ -650,7 +650,7 @@ func TestUndefinedOperand(t *testing.T) {
 // is told apart from a read that is not a miss at all (a key of the wrong type, a receiver with no parts).
 func TestSingleReadMiss(t *testing.T) {
 	probe := `
-try := func(f) result { defer func(){ e := recover(); if e != undefined { result = e.kind() } }(); result = f() }
+try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e.kind() } }(); result = f() }
 `
 	cases := []struct {
 		src  string
@@ -720,7 +720,7 @@ try := func(f) result { defer func(){ e := recover(); if e != undefined { result
 // raises. Each step of a chain is soft only where it is marked; a call on a soft result is an ordinary call.
 func TestSoftRead(t *testing.T) {
 	probe := `
-try := func(f) result { defer func(){ e := recover(); if e != undefined { result = e.kind() } }(); result = f() }
+try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e.kind() } }(); result = f() }
 `
 	cases := []struct {
 		src  string
@@ -794,7 +794,7 @@ try := func(f) result { defer func(){ e := recover(); if e != undefined { result
 // change a result), rendered with format(), or "!kind" for a raise.
 func TestKeyList(t *testing.T) {
 	probe := `
-try := func(f) result { defer func(){ e := recover(); if e != undefined { result = "!" + e.kind() } }(); result = format(f()) }
+try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = "!" + e.kind() } }(); result = format(f()) }
 a := [10, 20, 30, 40]
 s := "héllo"
 b := b"abc"
@@ -965,7 +965,7 @@ m := import("math")
 // one key. A record's fields and a module's members are named by string keys, r@("a", ?"b").
 func TestSubsetAccess(t *testing.T) {
 	probe := `
-try := func(f) result { defer func(){ e := recover(); if e != undefined { result = "!" + e.kind() } }(); r := f(); result = type_name(r) + " " + format(r) }
+try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = "!" + e.kind() } }(); r := f(); result = type_name(r) + " " + format(r) }
 a := [10, 20, 30, 40]
 s := "héllo"
 b := b"abc"
@@ -1132,7 +1132,7 @@ m := import("math")
 // default (get answers it at a miss, pick fills a miss with it).
 func TestGetPick(t *testing.T) {
 	probe := `
-try := func(f) result { defer func(){ e := recover(); if e != undefined { result = "!" + e.kind() } }(); r := f(); result = type_name(r) + " " + format(r) }
+try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = "!" + e.kind() } }(); r := f(); result = type_name(r) + " " + format(r) }
 a := [10, 20, 30]
 s := "héllo"
 b := bytes("abc")
@@ -1196,7 +1196,7 @@ d := dict({x: 1, y: 2})
 // x@(ks) ≡ x.pick(ks) on every receiver that has the members.
 func TestIndexMemberParity(t *testing.T) {
 	probe := `
-try := func(f) result { defer func(){ e := recover(); if e != undefined { result = "!" + e.kind() + ": " + string(e.value()) } }(); r := f(); result = type_name(r) + " " + format(r) }
+try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = "!" + e.kind() + ": " + string(e.value()) } }(); r := f(); result = type_name(r) + " " + format(r) }
 `
 	receivers := []string{`[10, 20, 30]`, `"héllo"`, `u"abc"`, `bytes("abc")`, `(10..20)`, `dict({x: 1, y: 2, "1": 3})`}
 	keys := []string{`0`, `-1`, `9`, `-9`, `"x"`, `"zz"`, `1.0`, `1.5`, `"1"`, `true`, `undefined`, `{}`,
@@ -1280,7 +1280,7 @@ func TestMultiWrite(t *testing.T) {
 
 	var sb strings.Builder
 	sb.WriteString(`
-try := func(f) result { defer func(){ e := recover(); if e != undefined { result = "!" + e.kind() } }(); f(); result = "ok" }
+try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = "!" + e.kind() } }(); f(); result = "ok" }
 seq := func(mk, ks, v) {
 	x := mk()
 	before := format(x)
@@ -1319,7 +1319,7 @@ cells := 0
 
 	// the cells pinned by kind
 	probe := `
-try := func(f) result { defer func(){ e := recover(); if e != undefined { result = "!" + e.kind() } }(); f(); result = "ok" }
+try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = "!" + e.kind() } }(); f(); result = "ok" }
 `
 	cases := []struct{ setup, stmt, want string }{
 		// positions, by every positional value; a list in the slot; duplicates in order, the last value wins
@@ -1550,7 +1550,7 @@ func TestLiteralChecks(t *testing.T) {
 			`out = import("script_mod")["a", "zz"]`:                          "!key_not_found",
 			`out = format(import("math")["pi"] > 3)`:                         "true",
 		} {
-			full := "try := func(f) result { defer func(){ e := recover(); if e != undefined { result = \"!\" + e.kind() } }(); result = f() }\n" +
+			full := "try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = \"!\" + e.kind() } }(); result = f() }\n" +
 				"out = format(try(func() { " + src + "; return out }))"
 			got, err := run(full, level)
 			require.NoError(t, err, src)
@@ -1572,7 +1572,7 @@ func TestCondAssign(t *testing.T) {
 		// names: declared undefined, defined (falsy values are values); an undeclared name is a compile error
 		expectRun(t, `x := undefined; x ?= 5; out = x`, opts(), 5)
 		expectError(t, `x ?= 5; out = x`, opts(), "'x' is not declared")
-		expectRun(t, `var x; x ?= 5; x ?= 6; out = x`, opts(), 5)
+		expectRun(t, `any x; x ?= 5; x ?= 6; out = x`, opts(), 5)
 		expectRun(t, `x := 0; x ?= 5; out = x`, opts(), 0)
 		expectRun(t, `x := ""; x ?= "a"; out = x`, opts(), "")
 		expectRun(t, `x := false; x ?= true; out = x`, opts(), false)
@@ -1583,7 +1583,7 @@ func TestCondAssign(t *testing.T) {
 		expectRun(t, `x := 1; f := func() { x ?= 4 }; f(); out = x`, opts(), 1)
 		expectRun(t, `f := func() { y := undefined; y ?= 3; y ?= 9; return y }; out = f()`, opts(), 3)
 		expectError(t, `f := func() { return func() { z ?= 2; return z }() }; out = f()`, opts(), "'z' is not declared")
-		expectRun(t, `f := func() { return func() { var z; z ?= 2; return z }() }; out = f()`, opts(), 2)
+		expectRun(t, `f := func() { return func() { any z; z ?= 2; return z }() }; out = f()`, opts(), 2)
 		// laziness: the right side runs only when the assignment happens
 		expectRun(t, `x := 1; x ?= raise("boom"); out = x`, opts(), 1)
 		expectRun(t, `x := 1; x ?= 1 / 0; out = x`, opts(), 1)
@@ -3209,7 +3209,7 @@ f()
 	expectRun(t, `e := error("foo"); out = error(e, false) == e`, nil, true)
 	// a caught RUNTIME error keeps its own kind()/is_runtime() through the constructor
 	expectRun(t, `
-try := func(f) result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }
+try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }
 c := try(func(){ return (1).len() })
 out = [error(c).kind(), error(c).is_runtime(), error(c, true).kind(), error(c, true).is_runtime()]`,
 		nil, ARR{"invalid_method", true, "invalid_method", true})
@@ -3244,7 +3244,7 @@ out = [error(c).kind(), error(c).is_runtime(), error(c, true).kind(), error(c, t
 	// error with undefined: both raise; the refusal reports the error operand, without undefined's guidance
 	expectError(t, `out = error(1) + undefined`, nil, "invalid_binary_operator: error + undefined")
 	expectError(t, `out = undefined + error(1)`, nil, "invalid_binary_operator: undefined + error")
-	expectRun(t, `try := func(f) result { defer func(){ result = recover().format() }(); f() }; out = try(func() { return undefined < error(1) })`, nil, "undefined < error")
+	expectRun(t, `try := func(f) any result { defer func(){ result = recover().format() }(); f() }; out = try(func() { return undefined < error(1) })`, nil, "undefined < error")
 
 	// error otherwise has no arithmetic/bitwise/ordering pairing with anything, unary included.
 	expectError(t, `out = error(1) + 1`, nil, "invalid_binary_operator: error + int")
@@ -5291,11 +5291,11 @@ func TestFinRoot(t *testing.T) {
 	fails(`fin.root(func(x) { raise("boom") }, 10, h)`, "boom")
 	fails(`fin.brackets(func(x) { raise("boom") })`, "boom")
 	fails(`fin.root(x => 1 / 0, 10, h)`, "division_by_zero")
-	run(`try := func(f) r { defer func(){ e := recover(); if e != undefined { r = e } }(); r = f() }; m := 0; `+
+	run(`try := func(f) any r { defer func(){ e := recover(); if e != undefined { r = e } }(); r = f() }; m := 0; `+
 		`e := try(func() { return fin.root(func(x) { m += 1; if x > 0 { raise("late") }; return x }, 10, h) }); out = [e.value(), m]`, ARR{"late", 2})
 	// a fatal error stays fatal: recover() cannot catch it, and fin.root does not swallow it
 	fails(`g := func(x) { return 1 + g(x) }; fin.root(g, 10, h)`, "stack_overflow") // non-tail: a tail call would loop
-	fails(`try := func(f) r { defer func(){ e := recover(); if e != undefined { r = e } }(); r = f() }; `+
+	fails(`try := func(f) any r { defer func(){ e := recover(); if e != undefined { r = e } }(); r = f() }; `+
 		`g := func(x) { return 1 + g(x) }; try(func() { return fin.root(g, 10, h) })`, "stack_overflow") // recover() cannot catch it
 	// the callback's contract
 	fails(`fin.root(x => 0.5, 10, h)`, "argument f's result expects type decimal or int, got float")
@@ -5937,7 +5937,7 @@ func TestRange(t *testing.T) {
 	expectError(t, `out = range(254, 257).bytes()`, nil, "invalid_value: (bytes) byte value out of range [0, 255]: 256")
 	expectRun(t, `out = [range(254, 257).bytes(b"d"), range(254, 256).bytes()]`, nil, ARR{[]byte("d"), []byte{254, 255}})
 	for _, src := range []string{`range(0xDCFE, 0xDD00)`, `range(0xDC7F, 0xDC81)`, `range(0xDCFF, 0xDD01)`, `range(0xD7FE, 0xD800)`} {
-		expectRun(t, `try := func(f) result { defer func(){ e := recover(); if e != undefined { result = e.kind() } }(); result = f() }
+		expectRun(t, `try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e.kind() } }(); result = f() }
 			f := func(x, m) { return try(func() { return if m == "string" then x.string().bytes() else x.runes() }) }
 			r := `+src+`; out = [f(r, "string") == f(r.array(), "string"), f(r, "runes") == f(r.array(), "runes")]`, nil, ARR{true, true})
 	}
@@ -6460,7 +6460,7 @@ func TestUnpack(t *testing.T) {
 	expectError(t, `a, b := array([1, 2, 3])`, nil, "Runtime Error: unpack_count: (unpack) expected 2 positions, got array of length 3")
 	expectError(t, `a, b, c := array([1, 2])`, nil, "unpack_count: (unpack) expected 3 positions, got array of length 2")
 	expectError(t, `a, b := array([])`, nil, "unpack_count: (unpack) expected 2 positions, got array of length 0")
-	expectRun(t, `out = func() r { defer func() { r = recover().kind() }(); a, b := array([1, 2, 3]) }()`, nil, "unpack_count")
+	expectRun(t, `out = func() any r { defer func() { r = recover().kind() }(); a, b := array([1, 2, 3]) }()`, nil, "unpack_count")
 
 	// '_' is exactly one position: taken and checked, never bound
 	expectRun(t, `a, _, c := [1, 2, 3]; out = [a, c]`, nil, ARR{1, 3})
@@ -6494,12 +6494,15 @@ func TestUnpack(t *testing.T) {
 	// a target takes no size: an expression followed by '...' is no target form, wherever the list stands; a
 	// fixed-width part is a slice
 	for _, src := range []string{`2...a, b := [1, 2, 3]`, `a, 2..._, b := [1, 2, 3, 4]`, `3...a := [1, 2, 3]`,
-		`n := 2; n...a, ...b := [1, 2, 3]`, `a, 5...?b := [1]`, `2...a, b := dict({a: 1})`, `2...a, pi := import("math")`,
+		`a, 5...?b := [1]`, `2...a, b := dict({a: 1})`, `2...a, pi := import("math")`,
 		`a := 0; b := 0; 1...a, b = [1, 2]`} {
 		_, err := kavun.NewScript([]byte(src)).Compile()
 		require.Error(t, err, src)
 		require.True(t, strings.Contains(err.Error(), "Parse Error: a destructuring target is name, _, ?name or ...name ('...' comes before the rest target's name)"), "%q: %s", src, err.Error())
 	}
+	// a name followed by a rest target is a declared rest (`n ...a`, its type `n`), which ':=' does not take
+	_, err := kavun.NewScript([]byte(`n := 2; n...a, ...b := [1, 2, 3]`)).Compile()
+	require.True(t, err != nil && strings.Contains(err.Error(), "Parse Error: ':=' declares untyped names; a declared type takes '='"), "%v", err)
 	expectRun(t, `s := "20261201"; y, m, d := s[0:4], s[4:6], s[6:8]; out = [y, m, d]`, nil, ARR{"2026", "12", "01"})
 
 	// every type with positions: a single read is v[i], a rest part v[i:] in the value's type
@@ -6558,8 +6561,8 @@ func TestUnpack(t *testing.T) {
 	// ... on any other module value a raise of m.name's kind, catchable
 	expectError(t, `m := import("math"); cbrt, nope := m`, nil, "invalid_selector: module 'math' has no member 'nope'")
 	expectError(t, `m := import("math"); pi, ...r := m`, nil, "invalid_unpack_type: cannot destructure module 'math' with a rest target: a module cannot be narrowed")
-	expectRun(t, `m := import("math"); out = func() r { defer func() { r = recover().kind() }(); a, nope := m }()`, nil, "invalid_selector")
-	expectRun(t, `m := import("math"); out = func() r { defer func() { r = recover().kind() }(); r = m.nope }()`, nil, "invalid_selector")
+	expectRun(t, `m := import("math"); out = func() any r { defer func() { r = recover().kind() }(); a, nope := m }()`, nil, "invalid_selector")
+	expectRun(t, `m := import("math"); out = func() any r { defer func() { r = recover().kind() }(); r = m.nope }()`, nil, "invalid_selector")
 	// a script module answers what it exports - a record unpacks as a record (a missing key raises)
 	expectRun(t, `a, b := import("mod"); out = [a, b]`, Opts().Module("mod", `export {a: 1, b: 2}`), ARR{1, 2})
 	expectError(t, `a, b := import("mod")`, Opts().Module("mod", `export {a: 1}`), `key_not_found: (key access) "b" not found in immutable-record`)
@@ -6575,7 +6578,7 @@ func TestUnpack(t *testing.T) {
 	expectError(t, `a, b := error("e")`, nil, "cannot destructure value of type error")
 
 	// all-or-nothing: every check runs before any part is read, and nothing is bound unless every part is
-	try := "try := func(f) result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }\n"
+	try := "try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }\n"
 	expectRun(t, try+`a := 1; b := 2; e := try(func() { a, b = array([9, 8, 7]) }); out = [a, b, e.kind()]`, nil, ARR{1, 2, "unpack_count"})
 	expectRun(t, try+`a := 1; b := 2; e := try(func() { a, b = {a: 9} }); out = [a, b, e.kind()]`, nil, ARR{1, 2, "key_not_found"})
 	expectRun(t, try+`a := 1; b := 2; c := 3; e := try(func() { a, ?b, c = array([9]) }); out = [a, b, e.kind()]`, nil, ARR{1, 2, "unpack_count"})
@@ -6621,7 +6624,7 @@ func TestUnpack(t *testing.T) {
 	expectRun(t, `out = func() { a, b := [1, 2]; return a + b }()`, nil, 3)
 	expectRun(t, `f1 := func() { a, b := [10, 20]; return func() { return a + b } }; out = f1()()`, nil, 30)
 	expectRun(t, `out = func() { a, ?b, c, ...d := [1, 2, 3, 4, 5]; return [a, b, c, d] }()`, nil, ARR{1, 2, 3, ARR{4, 5}})
-	expectRun(t, `r := []; f := func() { var x; x, ...r = "abc" }; f(); out = r`, nil, "bc") // a free variable
+	expectRun(t, `r := []; f := func() { any x; x, ...r = "abc" }; f(); out = r`, nil, "bc") // a free variable
 	expectRun(t, `out = func(s) { a, ?b, ?c := s; return func() { return [a, b, c] } }([1, 2])()`, nil, ARR{1, 2, core.Undefined})
 
 	// every level of the optimizer gives the same result: a binding made by a soft or rest target is a definition
@@ -6629,10 +6632,10 @@ func TestUnpack(t *testing.T) {
 		opts := func() *testOpts { return Opts().Optimize(level) }
 		expectRun(t, `n := [1, 2, 3]; a, ...b := n; out = [a, b]`, opts(), ARR{1, ARR{2, 3}})
 		expectRun(t, `n := "x" + "y"; m := n; a, ?b, ?c := m; out = [a, b, c]`, opts(), ARR{'x', 'y', core.Undefined})
-		expectRun(t, `x := 5; var a; a, ?x = [1]; out = x`, opts(), core.Undefined)
+		expectRun(t, `x := 5; any a; a, ?x = [1]; out = x`, opts(), core.Undefined)
 		expectRun(t, `x := 5; ...x = [1]; out = x`, opts(), ARR{1})
 		expectRun(t, `x := 5; ...x = "a"; out = x`, opts(), "a")
-		expectRun(t, `r := 7; var a; a, ...r = [1]; out = r`, opts(), ARR{})
+		expectRun(t, `r := 7; any a; a, ...r = [1]; out = r`, opts(), ARR{})
 		expectRun(t, `a, ...b := [1, 2]; c := b; out = c`, opts(), ARR{2})
 		expectRun(t, `a, ?unused := [1]; out = a`, opts(), 1)
 		expectError(t, `a, b := array([1, 2, 3])`, opts(), "unpack_count")
@@ -8147,7 +8150,7 @@ func TestMemberFunctionAppendDeleteSplice(t *testing.T) {
 		}
 		// a non-array after an array still raises: all or nothing, the receiver untouched
 		expectError(t, `[1].concat([2], `+arg+`)`, nil, "invalid_argument_type")
-		expectRun(t, `try := func(f) result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }
+		expectRun(t, `try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }
 			a := [1]; try(func() { return a.concat_in_place([2], `+arg+`) }); out = a`, nil, ARR{1})
 	}
 
@@ -10006,10 +10009,10 @@ for i:=0;i<3;i++ {
 }
 out = a`, nil, 2)
 
-	// shadowing inside for statement with var init
+	// shadowing inside for statement with an `any` init
 	expectRun(t, `
 a := 0
-for var i = 0; i < 3; i++ {
+for any i = 0; i < 3; i++ {
 	a += i
 }
 out = a`, nil, 3)
@@ -10043,16 +10046,16 @@ if a := 0; a {
 	out = a
 }`, nil, 0)
 
-	// same rule applies when init uses var syntax
+	// same rule applies when the init declares with a type name
 	expectError(t, `
 a := 4
-if var a = 5; a {
+if any a = 5; a {
 	a := 6
 	out = a
 	}`, nil, "'a' redeclared in this block")
 	expectRun(t, `
 a := 4
-if var a = 0; a {
+if any a = 0; a {
 	out = 1
 } else {
 	out = a
@@ -10079,7 +10082,7 @@ out = a
 
 	// A header (function/lambda parameters and named result; if-init; for-init; for-in key/value)
 	// shares one scope with its own corresponding block(s): reusing the header's name with := or
-	// var directly in that block is a redeclaration error; = always reassigns it instead.
+	// a type name directly in that block is a redeclaration error; = always reassigns it instead.
 	expectError(t, `
 foo := func(x) { x := 10; return x }
 out = foo(1)
@@ -10089,11 +10092,11 @@ foo := func(x) { x = 10; return x }
 out = foo(1)
 `, nil, 10)
 	expectError(t, `
-foo := func(x) result { result := 5 }
+foo := func(x) any result { result := 5 }
 out = foo(1)
 `, nil, "'result' redeclared in this block")
 	expectRun(t, `
-foo := func(x) result { result = 5 }
+foo := func(x) any result { result = 5 }
 out = foo(1)
 `, nil, 5)
 	expectError(t, `
@@ -10447,7 +10450,7 @@ func TestSpread(t *testing.T) {
 	// a spread that does not match the callee is the callee's recoverable argument error, never a stack overflow
 	expectError(t, big+`func(a) {}(xs...)`, nil, "Runtime Error: wrong_num_arguments: (anonymous@test:2:1) expected (a), got 5000 arguments")
 	expectError(t, big+`format(xs...)`, nil, "Runtime Error: wrong_num_arguments: (format) expected (x) | (template, args), got 5000 arguments")
-	expectRun(t, big+`out = func() r { defer func() { r = recover().kind() }(); func(a) {}(xs...) }()`, nil, "wrong_num_arguments")
+	expectRun(t, big+`out = func() any r { defer func() { r = recover().kind() }(); func(a) {}(xs...) }()`, nil, "wrong_num_arguments")
 	expectRun(t, big+`defer func() { out = recover().kind() }(); func(a) {}(xs...)`, Opts().Skip2ndPass(), "wrong_num_arguments")
 	expectError(t, `func(a) {}(1...)`, nil, "Runtime Error: invalid_argument_type: (...) argument spread expects type array, got int")
 	expectError(t, `[].push(1...)`, nil, "Runtime Error: invalid_argument_type: (...) argument spread expects type array, got int")
@@ -10902,27 +10905,102 @@ func TestInSyntax(t *testing.T) {
 	`, nil, 0)
 }
 
-func TestVarSyntax(t *testing.T) {
+// TestTypeDeclarationsNotImplemented pins the declaration forms that parse but are not compiled yet: each is refused
+// with one compile error. The forms move out of this list as they are implemented.
+func TestTypeDeclarationsNotImplemented(t *testing.T) {
+	for _, src := range []string{
+		// typed variables
+		`int x = 1`, `int x`, `int ?x`, `int ?x = 1`, `int | string x = 1`, `int | int x = 1`, `fs.file f = undefined`,
+		`int q, int r = [1, 2]`, `int q, any r = [1, 2]`, `any q, int ?r = [1]`, `int head, int ...tail = [1, 2]`,
+		`for int i = 0; i < 2; i++ { }`, `for i, string s in ["a"] { }`, `for int ?v in [1] { }`,
+		`if int x = 1; x > 0 { }`, `int a, any b`, `any a, int ?b`,
+		// parameters: typed, optional, defaults
+		`f := func(int a) { }`, `f := func(int _) { }`, `f := func(?a) { }`, `f := func(any ?a) { }`, `f := func(a = 1) { }`,
+		`f := func(a, ?b = 2) { }`, `f := func(int ...xs) { }`, `f := int x => x`, `f := ?x => x`,
+		`f := (int | string x) => x`, `f := (a, b = 1) => a + b`, `f := func(int a) any r { }`,
+		// results
+		`f := func(a) int { }`, `f := func(a) any { }`, `f := func(a) undefined { }`, `f := func(a) int r = 0 { }`,
+		`f := func(a) int r { }`, `f := func(a) int ?r { }`, `f := func(a) any r = 0 { }`, `f := func(a) int, int { }`,
+		`f := func(a) any q, any r { }`,
+		// several results
+		`f := func() { return 1, 2 }`, `f := func(xs) { return xs... }`,
+	} {
+		for _, oc := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O3()} {
+			s := kavun.NewScript([]byte(src))
+			s.SetOptimizationConfig(oc)
+			_, err := s.Compile()
+			var ce *compiler.CompilerError
+			require.True(t, errors.As(err, &ce), "%s: %v", src, err)
+			require.Equal(t, "type declarations are not implemented yet", ce.Err.Error(), src)
+		}
+	}
+	// an optional parameter is refused at its '?'
+	for src, at := range map[string]string{`f := func(?x) { }`: "(main):1:11", `f := func(a, any ?x) { }`: "(main):1:18"} {
+		_, err := kavun.NewScript([]byte(src)).Compile()
+		require.True(t, err != nil && strings.Contains(err.Error(), "at "+at), "%s: %v", src, err)
+	}
+}
+
+func TestAnyDeclaration(t *testing.T) {
+	// `any` declares a variable that holds any value, as ':=' does; bare, it holds undefined
+	expectRun(t, `any x; out = x`, nil, core.Undefined)
+	expectRun(t, `any x = [1]; x.push_in_place(2); out = x`, nil, ARR{1, 2})
+	expectRun(t, `any ?x = 5; out = x`, nil, 5) // '?' changes nothing on an `any` variable
+	expectRun(t, `any ?x; x ?= 3; out = x`, nil, 3)
+	expectRun(t, `out = []; for i := 0; i < 2; i++ { any x; x ?= i; out.push_in_place(x) }`, nil, ARR{0, 1}) // bare: undefined on every pass
+	expectRun(t, `out = 0; for any i = 0; i < 3; i++ { out += i }`, nil, 3)
+	expectRun(t, `out = []; for any k, any v in {a: 1} { out = [k, v] }`, nil, ARR{"a", 1})
+	expectRun(t, `out = []; for any ?v in [1, 2] { out.push_in_place(v) }`, nil, ARR{1, 2})
+	expectRun(t, `if any x = 2; x > 1 { out = x }`, nil, 2)
+	expectRun(t, `any a, any ?b, any ...r = [1]; out = [a, b, r]`, nil, ARR{1, core.Undefined, ARR{}})
+	expectRun(t, `any a, _, ..._ = [1, 2, 3]; out = a`, nil, 1)
+	expectRun(t, `any ...r = [1, 2]; out = r`, nil, ARR{1, 2})
+	expectRun(t, `any a, any b = 1, 2; out = a + b`, nil, 3)
+	expectRun(t, `any name, any ?age = {name: "a"}; out = [name, age]`, nil, ARR{"a", core.Undefined})
+	expectRun(t, `f := func(any a, any ...r) { return [a, r] }; out = f(1, 2, 3)`, nil, ARR{1, ARR{2, 3}})
+	expectRun(t, `f := func(a) any r { r = a * 2 }; out = f(4)`, nil, 8)
+	expectRun(t, `f := func(a) any ?r { r = a }; out = f(4)`, nil, 4)
+	expectRun(t, `f := func() any r { defer func() { r = recover().value() }(); raise("x") }; out = f()`, nil, "x")
+	expectRun(t, `f := any x => x * 2; out = f(3)`, nil, 6)
+	expectRun(t, `f := (any a, any b) => a + b; out = f(1, 2)`, nil, 3)
+	// a bare list: each name starts undefined, on every pass
+	expectRun(t, `any a, any ?b; out = [a, b]`, nil, ARR{core.Undefined, core.Undefined})
+	expectRun(t, `out = []; for i := 0; i < 2; i++ { any a, any b; a ?= i; b ?= i * 2; out.push_in_place([a, b]) }`, nil, ARR{ARR{0, 0}, ARR{1, 2}})
+	// a typed '_' parameter: `any _` ignores its argument
+	expectRun(t, `f := func(any _, any _, b) { return b }; out = f(1, 2, 3)`, nil, 3)
+	// '?' on an undeclared for-in name changes nothing
+	expectRun(t, `out = []; for i, ?v in [1, 2] { out.push_in_place([i, v]) }`, nil, ARR{ARR{0, 1}, ARR{1, 2}})
+	expectRun(t, `out = []; for ?k, v in {a: 1} { out = [k, v] }`, nil, ARR{"a", 1})
+	expectRun(t, `out = []; for ?v in [7] { out.push_in_place(v) }`, nil, ARR{7})
+	// `var` is an ordinary name; `var x` is no declaration
+	expectRun(t, `var := 1; out = var`, nil, 1)
+	_, err := kavun.NewScript([]byte(`var x = 1`)).Compile()
+	var pe *parser.Error
+	require.True(t, errors.As(err, &pe) && strings.Contains(pe.Msg, "there is no 'var'") && pe.Hint == "write x := 1", "%v", err)
+	expectError(t, `x := 1; any x = 2`, nil, "'x' redeclared in this block")
+	expectError(t, `func(x) { any x = 1 }`, nil, "'x' redeclared in this block")
+	expectError(t, `f := func(a) any a { }`, nil, `named result "a" conflicts with parameter name`)
+
 	expectRun(t, `
-		var x = 1
-		var y = 2
+		any x = 1
+		any y = 2
 		out = x + y
 	`, nil, 3)
 
 	expectRun(t, `
-		var x = 1
+		any x = 1
 		x = 2
 		out = x
 	`, nil, 2)
 
 	expectRun(t, `
-		var x
+		any x
 		x = 2
 		out = x
 	`, nil, 2)
 
 	expectRun(t, `
-		var x = 1
+		any x = 1
 		func() {
 			x = 2
 		}()
@@ -10930,17 +11008,17 @@ func TestVarSyntax(t *testing.T) {
 	`, nil, 2)
 
 	expectRun(t, `
-		var x = 1
+		any x = 1
 		func() {
-			var x = 2
+			any x = 2
 			out = x
 		}()
 	`, nil, 2)
 
 	expectRun(t, `
-		var x = 1
+		any x = 1
 		func() {
-			var x = 2
+			any x = 2
 			func() {
 				x = 3
 			}()
@@ -11305,12 +11383,12 @@ func TestUndecodableText(t *testing.T) {
 	// like everything else that cannot answer a valid value
 	expectRun(t, `
 json := import("json")
-try := func(f) result { defer func(){ e := recover(); if e != undefined { result = [e.kind(), e.value().contains("not symbols")] } }(); result = f() }
+try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = [e.kind(), e.value().contains("not symbols")] } }(); result = f() }
 out = try(func(){ return json.encode(bytes([97, 255]).string()) })
 `, Opts().Skip2ndPass(), ARR{"json_encoding", true})
 	expectRun(t, `
 json := import("json")
-try := func(f) result { defer func(){ e := recover(); if e != undefined { result = [e.kind(), e.value().contains("not symbols")] } }(); result = f() }
+try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = [e.kind(), e.value().contains("not symbols")] } }(); result = f() }
 out = try(func(){ return json.encode(bytes([97, 255]).runes()) })
 `, Opts().Skip2ndPass(), ARR{"json_encoding", true})
 	expectRun(t, `json := import("json"); out = json.encode(bytes([97, 255])).string()`, nil, `"Yf8="`) // bytes go as base64
@@ -12043,7 +12121,7 @@ export func() {
 
 func TestNamedReturn_DefaultUndefined(t *testing.T) {
 	expectRun(t, `
-		f := func() res {
+		f := func() any res {
 			// no assignment to res — bare return yields undefined
 			return
 		}
@@ -12053,7 +12131,7 @@ func TestNamedReturn_DefaultUndefined(t *testing.T) {
 
 func TestNamedReturn_AssignThenBareReturn(t *testing.T) {
 	expectRun(t, `
-		f := func() res {
+		f := func() any res {
 			res = 42
 			return
 		}
@@ -12063,7 +12141,7 @@ func TestNamedReturn_AssignThenBareReturn(t *testing.T) {
 
 func TestNamedReturn_AssignNoReturnStmt(t *testing.T) {
 	expectRun(t, `
-		f := func() res {
+		f := func() any res {
 			res = "hello"
 		}
 		out = f()
@@ -12072,7 +12150,7 @@ func TestNamedReturn_AssignNoReturnStmt(t *testing.T) {
 
 func TestNamedReturn_ExplicitReturnOverridesNamed(t *testing.T) {
 	expectRun(t, `
-		f := func() res {
+		f := func() any res {
 			res = "named"
 			return "explicit"
 		}
@@ -12082,14 +12160,14 @@ func TestNamedReturn_ExplicitReturnOverridesNamed(t *testing.T) {
 
 func TestNamedReturn_ParameterCollision_Errors(t *testing.T) {
 	expectError(t, `
-		f := func(x) x { return }
+		f := func(x) any x { return }
 		out = f(1)
 	`, nil, "named result")
 }
 
 func TestNamedReturn_UnderscoreNotAllowed(t *testing.T) {
 	expectError(t, `
-		f := func() _ { return }
+		f := func() any _ { return }
 		out = f()
 	`, nil, "named result cannot be '_'")
 }
@@ -12099,12 +12177,12 @@ func TestNamedReturn_UnderscoreNotAllowed(t *testing.T) {
 // named result could observe a stale value from an unrelated earlier call.
 func TestNamedReturn_SlotResetBetweenCalls(t *testing.T) {
 	expectRun(t, `
-		sign := func(x) s {
+		sign := func(x) any s {
 			if x > 0 { s = 1 }
 			if x < 0 { s = -1 }
 			if x == 0 { s = 0 }
 		}
-		maybe := func(x) r {
+		maybe := func(x) any r {
 			if x { return }
 			r = "set"
 		}
@@ -12115,7 +12193,7 @@ func TestNamedReturn_SlotResetBetweenCalls(t *testing.T) {
 
 func TestNamedReturn_ReadBeforeAssignIsUndefined(t *testing.T) {
 	expectRun(t, `
-		f := func() r {
+		f := func() any r {
 			before := r
 			r = 5
 			return before
@@ -12126,7 +12204,7 @@ func TestNamedReturn_ReadBeforeAssignIsUndefined(t *testing.T) {
 
 func TestNamedReturn_RecursionUsesOwnSlot(t *testing.T) {
 	expectRun(t, `
-		fact := func(n) r {
+		fact := func(n) any r {
 			if n <= 1 { r = 1; return }
 			r = n * fact(n - 1)
 		}
@@ -12136,7 +12214,7 @@ func TestNamedReturn_RecursionUsesOwnSlot(t *testing.T) {
 
 func TestNamedReturn_ConditionalAssignment(t *testing.T) {
 	expectRun(t, `
-		sign := func(x) s {
+		sign := func(x) any s {
 			if x > 0 { s = 1 }
 			if x < 0 { s = -1 }
 			if x == 0 { s = 0 }
@@ -12149,7 +12227,7 @@ func TestNamedReturn_ShadowedInInnerBlock(t *testing.T) {
 	// A `:=` inside a nested block introduces a new local that shadows the named-result symbol; the outer slot is
 	// untouched.
 	expectRun(t, `
-		f := func() r {
+		f := func() any r {
 			r = "outer"
 			if true {
 				r := "inner"
@@ -12162,7 +12240,7 @@ func TestNamedReturn_ShadowedInInnerBlock(t *testing.T) {
 
 func TestNamedReturn_MutateThroughReference(t *testing.T) {
 	expectRun(t, `
-		build := func() obj {
+		build := func() any obj {
 			obj = {a: 1}
 			obj.b = 2
 		}
@@ -12176,7 +12254,7 @@ func TestNamedReturn_CapturedByClosure(t *testing.T) {
 	// Each invocation of the returned closure must observe the same captured environment (closure-over-local, not over
 	// slot value).
 	expectRun(t, `
-		counter := func() c {
+		counter := func() any c {
 			n := 0
 			c = func() { n = n + 1; return n }
 		}
@@ -12187,13 +12265,13 @@ func TestNamedReturn_CapturedByClosure(t *testing.T) {
 
 func TestNamedReturn_ImmediatelyInvoked(t *testing.T) {
 	expectRun(t, `
-		out = (func() r { r = 99 })()
+		out = (func() any r { r = 99 })()
 	`, nil, 99)
 }
 
 func TestNamedReturn_ForLoopAccumulation(t *testing.T) {
 	expectRun(t, `
-		sumto := func(n) total {
+		sumto := func(n) any total {
 			total = 0
 			for i := 1; i <= n; i = i + 1 { total = total + i }
 		}
@@ -12203,7 +12281,7 @@ func TestNamedReturn_ForLoopAccumulation(t *testing.T) {
 
 func TestNamedReturn_VariadicWithNamedResult(t *testing.T) {
 	expectRun(t, `
-		joinall := func(sep, ...xs) joined {
+		joinall := func(sep, ...xs) any joined {
 			joined = ""
 			for x in xs {
 				if joined == "" { joined = string(x) } else { joined = joined + sep + string(x) }
@@ -12217,7 +12295,7 @@ func TestNamedReturn_NameMayShadowBuiltin(t *testing.T) {
 	// The named-result identifier is just a local symbol; it can use the same spelling as a builtin (here `len`)
 	// without ambiguity.
 	expectRun(t, `
-		f := func() len {
+		f := func() any len {
 			len = 7
 		}
 		out = f()
@@ -12227,7 +12305,7 @@ func TestNamedReturn_NameMayShadowBuiltin(t *testing.T) {
 func TestNamedReturn_BareReturnInLoopUsesNamedSlot(t *testing.T) {
 	// A bare `return` inside a loop must yield the current named-result value, not what the call stack happens to hold.
 	expectRun(t, `
-		find := func(arr, target) idx {
+		find := func(arr, target) any idx {
 			idx = -1
 			for i := 0; i < len(arr); i = i + 1 {
 				if arr[i] == target { idx = i; return }
@@ -12239,7 +12317,7 @@ func TestNamedReturn_BareReturnInLoopUsesNamedSlot(t *testing.T) {
 
 func TestNamedReturn_ExplicitReturnExprIgnoresNamedSlot(t *testing.T) {
 	expectRun(t, `
-		f := func() r {
+		f := func() any r {
 			r = 1
 			return r + 100  // expression value wins
 		}
@@ -12249,7 +12327,7 @@ func TestNamedReturn_ExplicitReturnExprIgnoresNamedSlot(t *testing.T) {
 
 func TestNamedReturn_ReassignMultipleTimes(t *testing.T) {
 	expectRun(t, `
-		f := func() r {
+		f := func() any r {
 			r = 1
 			r = r + 10
 			r = r * 2
@@ -12415,7 +12493,7 @@ func TestRecover_NoErrorInDeferred_ReturnsUndefined(t *testing.T) {
 
 func TestRecover_CatchesVMError(t *testing.T) {
 	expectRun(t, `
-		f := func() res {
+		f := func() any res {
 			defer func() {
 				e := recover()
 				if e != undefined {
@@ -12435,7 +12513,7 @@ func TestRecover_CatchesVMError(t *testing.T) {
 func TestRecover_CatchesCoreErrors(t *testing.T) {
 	catch := func(expr string) string {
 		return `
-			f := func() res {
+			f := func() any res {
 				defer func() {
 					e := recover()
 					if e != undefined {
@@ -12461,7 +12539,7 @@ func TestRecover_CatchesCoreErrors(t *testing.T) {
 
 func TestRecover_VMError_IsRuntime(t *testing.T) {
 	expectRun(t, `
-		f := func() res {
+		f := func() any res {
 			defer func() {
 				e := recover()
 				if e != undefined {
@@ -12476,7 +12554,7 @@ func TestRecover_VMError_IsRuntime(t *testing.T) {
 
 func TestRecover_VMError_HasKind(t *testing.T) {
 	expectRun(t, `
-		f := func() res {
+		f := func() any res {
 			defer func() {
 				e := recover()
 				if e != undefined {
@@ -12492,7 +12570,7 @@ func TestRecover_VMError_HasKind(t *testing.T) {
 func TestRecover_VMError_HasMessage(t *testing.T) {
 	// A runtime error's value() is its message, never the bare kind repeated.
 	expectRun(t, `
-		f := func() res {
+		f := func() any res {
 			defer func() {
 				e := recover()
 				if e != undefined {
@@ -12508,7 +12586,7 @@ func TestRecover_VMError_HasMessage(t *testing.T) {
 func TestRecover_WrappedSentinel_KeepsDetail(t *testing.T) {
 	// The detail a wrapper adds around a message-less sentinel must survive into value().
 	expectRun(t, `
-		f := func() res {
+		f := func() any res {
 			defer func() {
 				e := recover()
 				if e != undefined {
@@ -12613,7 +12691,7 @@ func TestRuntimeError_TraceThroughCallbacks(t *testing.T) {
 		"Runtime Error: boom\n\tat test:2:7 in f\n\tat test:4:5 in test")
 
 	// a recovered error is a value: raised again, it starts where it is raised
-	expectError(t, defs+"e := func() r {\n\tdefer func() { r = recover() }()\n\t[1].map(f)\n}()\nraise(e)", nil,
+	expectError(t, defs+"e := func() any r {\n\tdefer func() { r = recover() }()\n\t[1].map(f)\n}()\nraise(e)", nil,
 		"Runtime Error: division_by_zero: division by zero\n\tat test:11:6 in test")
 	// an error a defer raises in place of the callback's has the deferred call's trace, not the callback's frames
 	expectError(t, defs+"h := func() {\n\tdefer func() { recover(); raise(\"other\") }()\n\t[1].map(f)\n}\nh()", nil,
@@ -12663,9 +12741,9 @@ func TestRuntimeError_TraceThroughDefers(t *testing.T) {
 		"Runtime Error: division_by_zero: division by zero\n\tat test:2:11 in inner\n\tat test:6:7 in f\n\tat test:8:2 in test")
 
 	// an error inside a deferred call, recovered by an outer recover(): a value; nothing of it stays behind
-	expectError(t, inner+"f := func() r {\n\tdefer func() { r = recover() }()\n\tdefer func() { inner() }()\n}\ne := f()\nfail := func() { return 1 / 0 }\nfail()", nil,
+	expectError(t, inner+"f := func() any r {\n\tdefer func() { r = recover() }()\n\tdefer func() { inner() }()\n}\ne := f()\nfail := func() { return 1 / 0 }\nfail()", nil,
 		"Runtime Error: division_by_zero: division by zero\n\tat test:9:27 in fail\n\tat test:10:5 in test")
-	expectRun(t, inner+"f := func() r {\n\tdefer func() { r = recover() }()\n\tdefer func() { inner() }()\n}\nout = f().kind()", nil, "division_by_zero")
+	expectRun(t, inner+"f := func() any r {\n\tdefer func() { r = recover() }()\n\tdefer func() { inner() }()\n}\nout = f().kind()", nil, "division_by_zero")
 }
 
 // RuntimeError.Trace carries the function and the deferred mark beside each position.
@@ -12757,7 +12835,7 @@ func TestLocatorMissRaises(t *testing.T) {
 	expectRun(t, `out = dict({a: 1}).index_if(k => k == "a")`, nil, "a")
 	// a miss is recoverable, with its kind
 	expectRun(t, `
-try := func(f) result { defer func(){ e := recover(); if e != undefined { result = e.kind() } }(); result = f() }
+try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e.kind() } }(); result = f() }
 out = [try(func() { return [1].index(2) }), try(func() { return "a".index_last_if(c => false) }), try(func() { return [1].index(1) })]`,
 		nil, ARR{"not_found", "not_found", 0})
 	// the structured answer of split_once_if marks its missing parts, never raising
@@ -12779,7 +12857,7 @@ func TestDecimalNaNRaises(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.src, func(t *testing.T) {
 			expectRun(t, `
-try := func(f) result { defer func(){ e := recover(); if e != undefined { result = e.kind() } }(); f(); result = "NO RAISE" }
+try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e.kind() } }(); f(); result = "NO RAISE" }
 out = try(func(){ return `+tc.src+` })
 `, Opts().Skip2ndPass(), tc.kind)
 		})
@@ -12868,7 +12946,7 @@ func TestErrorKindSeverityAndCategory(t *testing.T) {
 // The regexp expansion ceiling is argument-driven, so it is recoverable like every other declared limit.
 func TestDeclaredLimitsAreRecoverable(t *testing.T) {
 	expectRun(t, `
-try := func(f) result { defer func(){ e := recover(); if e != undefined { result = e.kind() } }(); result = f() }
+try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e.kind() } }(); result = f() }
 out = [
 	try(func(){ return "ab".repeat(1000000000000) }),
 	try(func(){ return "ab".pad_start(1000000000000) }),
@@ -12879,7 +12957,7 @@ out = [
 
 func TestHookErrorsAreKinded(t *testing.T) {
 	probe := `
-try := func(f) result { defer func(){ e := recover(); if e != undefined { result = ["RAISED", e.kind()] } }(); result = ["OK", f()] }
+try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = ["RAISED", e.kind()] } }(); result = ["OK", f()] }
 `
 	cases := []struct{ name, expr, kind string }{
 		// A member's format() used to hand the raw fspec error straight through: kind-less, therefore FATAL.
@@ -12916,19 +12994,19 @@ func TestRequire(t *testing.T) {
 
 	// A failed requirement raises a recoverable error of its own category.
 	expectRun(t, `
-try := func(f) result { defer func(){ e := recover(); if e != undefined { result = [e.kind(), e.value(), e.is_requirement(), e.is_user(), e.is_runtime()] } }(); result = ["OK", f()] }
+try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = [e.kind(), e.value(), e.is_requirement(), e.is_user(), e.is_runtime()] } }(); result = ["OK", f()] }
 out = try(func(){ require(false, "amount must be positive") })
 `, nil, ARR{"requirement", "amount must be positive", true, false, false})
 
 	// The payload passes through untouched, so a structured reason survives to the host.
 	expectRun(t, `
-try := func(f) result { defer func(){ e := recover(); if e != undefined { result = e.value() }}(); result = f() }
+try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e.value() }}(); result = f() }
 out = try(func(){ require(false, {field: "amount", reason: "negative"}) }).field
 `, nil, "amount")
 
 	// Truthiness is the same is_true() uses.
 	expectRun(t, `
-try := func(f) result { defer func(){ e := recover(); if e != undefined { result = e.kind() }}(); result = "no raise" }
+try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e.kind() }}(); result = "no raise" }
 out = [try(func(){ require([], "empty") }), try(func(){ require([1], "nonempty") })]
 `, nil, ARR{"no raise", "no raise"})
 
@@ -12983,7 +13061,7 @@ func TestErrorCategory_HostSide(t *testing.T) {
 
 func TestRecover_RaiseUserError(t *testing.T) {
 	expectRun(t, `
-		f := func() res {
+		f := func() any res {
 			defer func() {
 				e := recover()
 				if e != undefined {
@@ -12999,7 +13077,7 @@ func TestRecover_RaiseUserError(t *testing.T) {
 
 func TestRecover_RaisedUserError_IsNotRuntime(t *testing.T) {
 	expectRun(t, `
-		f := func() res {
+		f := func() any res {
 			defer func() {
 				e := recover()
 				if e != undefined {
@@ -13052,7 +13130,7 @@ func TestDefer_RunsBeforeUnrecoveredErrorEscapes(t *testing.T) {
 
 func TestRecover_NamedResultUpdatedByDefer(t *testing.T) {
 	expectRun(t, `
-		f := func() res {
+		f := func() any res {
 			defer func() {
 				if recover() != undefined {
 					res = "rescued"
@@ -13067,7 +13145,7 @@ func TestRecover_NamedResultUpdatedByDefer(t *testing.T) {
 
 func TestDefer_AccessAndModifyNamedResult(t *testing.T) {
 	expectRun(t, `
-		f := func(x) res {
+		f := func(x) any res {
 			defer func() {
 				res = res + 100
 			}()
@@ -13080,7 +13158,7 @@ func TestDefer_AccessAndModifyNamedResult(t *testing.T) {
 func TestDefer_LaterDeferStillRunsAfterRecover(t *testing.T) {
 	expectRun(t, `
 		log := []
-		f := func() res {
+		f := func() any res {
 			defer func() { log = log.push("outer") }()
 			defer func() {
 				if recover() != undefined {
@@ -13098,7 +13176,7 @@ func TestDefer_RaisedInsideDefer_CanBeRecoveredByEarlierDefer(t *testing.T) {
 	// defers run LIFO; an earlier-registered defer (= later to run) can recover an error raised by a later-registered
 	// defer (= run earlier).
 	expectRun(t, `
-		f := func() res {
+		f := func() any res {
 			defer func() {
 				if recover() != undefined {
 					res = "outer_caught"
@@ -13116,7 +13194,7 @@ func TestDefer_RaisedInsideDefer_CanBeRecoveredByEarlierDefer(t *testing.T) {
 // is_runtime() returns false for user errors and true for runtime ones.
 func TestRecover_IsRuntime_ForRuntimeError(t *testing.T) {
 	expectRun(t, `
-f := func() res {
+f := func() any res {
   defer func() {
     e := recover()
     if e != undefined {
@@ -13131,7 +13209,7 @@ out = f()
 
 func TestRecover_IsRuntime_ForUserError(t *testing.T) {
 	expectRun(t, `
-f := func() res {
+f := func() any res {
   defer func() {
     e := recover()
     if e != undefined {
@@ -13147,7 +13225,7 @@ out = f()
 // kind() reports specific runtime error kinds; new "not_iterable" tag should surface when iterating a non-iterable value.
 func TestRecover_NotIterable_Kind(t *testing.T) {
 	expectRun(t, `
-f := func() res {
+f := func() any res {
   defer func() {
     e := recover()
     if e != undefined {
@@ -13165,7 +13243,7 @@ out = f()
 // not_callable kind is exposed via recover().
 func TestRecover_NotCallable_Kind(t *testing.T) {
 	expectRun(t, `
-f := func() res {
+f := func() any res {
   defer func() {
     e := recover()
     if e != undefined {
@@ -13182,7 +13260,7 @@ out = f()
 // wrong_num_arguments is exposed via recover().
 func TestRecover_WrongNumArguments_Kind(t *testing.T) {
 	expectRun(t, `
-f := func() res {
+f := func() any res {
   defer func() {
     e := recover()
     if e != undefined {
@@ -13199,7 +13277,7 @@ out = f()
 // User-raised errors carry an empty kind (kind() returns "").
 func TestRecover_UserError_KindIsUser(t *testing.T) {
 	expectRun(t, `
-f := func() res {
+f := func() any res {
   defer func() {
     e := recover()
     if e != undefined {
@@ -13243,7 +13321,7 @@ func TestRecover_RecoverableErrorIsCaught(t *testing.T) {
 		})
 
 	expectRun(t, `
-f := func() res {
+f := func() any res {
   defer func() {
     e := recover()
     if e != undefined { res = e.kind() }
@@ -13304,7 +13382,7 @@ f()
 func TestRecover_RaiseFalseFlagDemotesToRecoverable(t *testing.T) {
 	expectRun(t, `
 e := error("boom", true)
-f := func() res {
+f := func() any res {
   defer func() {
     r := recover()
     if r != undefined { res = r.value() }
@@ -13327,7 +13405,7 @@ f()
 // Script-level error with explicit fatal=false is still recoverable (matches default).
 func TestRecover_ScriptExplicitNonFatalIsRecovered(t *testing.T) {
 	expectRun(t, `
-f := func() res {
+f := func() any res {
   defer func() {
     e := recover()
     if e != undefined { res = e.kind() }
@@ -13342,7 +13420,7 @@ out = f()
 // the returned value through the named result. Matches Go semantics.
 func TestReturnExpr_NamedResult_DeferMutates(t *testing.T) {
 	expectRun(t, `
-		f := func() r {
+		f := func() any r {
 			defer func() { r = r + 1 }()
 			return 41
 		}
@@ -13352,7 +13430,7 @@ func TestReturnExpr_NamedResult_DeferMutates(t *testing.T) {
 
 func TestReturnExpr_NamedResult_DeferOverrides(t *testing.T) {
 	expectRun(t, `
-		f := func() r {
+		f := func() any r {
 			defer func() { r = "deferred" }()
 			return "explicit"
 		}
@@ -13364,7 +13442,7 @@ func TestReturnExpr_NamedResult_NoDefer_UnaffectedByNamedSlot(t *testing.T) {
 	// Without defers, `return EXPR` should still produce EXPR — writing to the named-result slot is a no-op for
 	// the visible return value when there are no defers to observe it.
 	expectRun(t, `
-		f := func() r {
+		f := func() any r {
 			r = "init"
 			return "explicit"
 		}
@@ -13447,7 +13525,7 @@ f()
 // counter. Exercises allocated args slice and per-defer state cleanup at scale.
 func TestDefer_ManyDefers_AllRun(t *testing.T) {
 	expectRun(t, `
-		f := func() res {
+		f := func() any res {
 			counter := 0
 			defer func() { res = counter }()  // registered FIRST → runs LAST → sees final counter
 			for i := 0; i < 1000; i = i + 1 {
@@ -13464,7 +13542,7 @@ func TestDefer_ManyDefers_AllRun(t *testing.T) {
 // Selective recover: the error kind matches the protected one and is swallowed.
 func TestRecover_SelectiveReraise_MatchingKindSwallowed(t *testing.T) {
 	expectRun(t, `
-		safe_div := func(a, b) res {
+		safe_div := func(a, b) any res {
 			defer func() {
 				e := recover()
 				if e != undefined {
@@ -13485,7 +13563,7 @@ func TestRecover_SelectiveReraise_MatchingKindSwallowed(t *testing.T) {
 // caller observes the original error (kind preserved, message preserved).
 func TestRecover_SelectiveReraise_NonMatchingReraised(t *testing.T) {
 	expectError(t, `
-		safe_div := func(a, b) res {
+		safe_div := func(a, b) any res {
 			defer func() {
 				e := recover()
 				if e != undefined {
@@ -13507,7 +13585,7 @@ func TestRecover_SelectiveReraise_NonMatchingReraised(t *testing.T) {
 func TestRecover_SelectiveReraise_KindPreservedForOuterRecover(t *testing.T) {
 	expectRun(t, `
 		outer_kind := ""
-		safe_div := func(a, b) res {
+		safe_div := func(a, b) any res {
 			defer func() {
 				e := recover()
 				if e != undefined {
@@ -13537,7 +13615,7 @@ func TestRecover_SelectiveReraise_KindPreservedForOuterRecover(t *testing.T) {
 func TestRecover_SelectiveReraise_UserErrorByPayload(t *testing.T) {
 	// Code "expected" is swallowed; code "fatal" is re-raised with its original payload intact.
 	expectError(t, `
-		guarded := func(payload) res {
+		guarded := func(payload) any res {
 			defer func() {
 				e := recover()
 				if e != undefined {
@@ -13560,7 +13638,7 @@ func TestRecover_SelectiveReraise_UserErrorByPayload(t *testing.T) {
 // (which runs later). This mirrors the LIFO interaction already tested for fresh raises.
 func TestRecover_SelectiveReraise_CaughtByEarlierDefer(t *testing.T) {
 	expectRun(t, `
-		f := func() res {
+		f := func() any res {
 			defer func() {
 				// outermost — runs last; catches the re-raised error.
 				e := recover()
@@ -13803,7 +13881,7 @@ func TestSplice_StartBeyondLen(t *testing.T) {
 func TestSplice_NegativeCount_Recoverable(t *testing.T) {
 	// Bug fix: negative-count error is now Recoverable so deferred recover() can catch it.
 	expectRun(t, `
-		f := func() r {
+		f := func() any r {
 			defer func() { e := recover(); if e != undefined { r = "rescued" } }()
 			[1,2,3].splice(0, -1)
 			return "not_rescued"
@@ -13822,7 +13900,7 @@ func TestSplice_OnConstArray_Errors(t *testing.T) {
 
 func TestRange_StepZero_Recoverable(t *testing.T) {
 	expectRun(t, `
-		f := func() r {
+		f := func() any r {
 			defer func() { e := recover(); if e != undefined { r = "rescued" } }()
 			range(0, 5, 0)
 			return "not_rescued"
@@ -13833,7 +13911,7 @@ func TestRange_StepZero_Recoverable(t *testing.T) {
 
 func TestRange_NegativeStep_Recoverable(t *testing.T) {
 	expectRun(t, `
-		f := func() r {
+		f := func() any r {
 			defer func() { e := recover(); if e != undefined { r = "rescued" } }()
 			range(0, 5, -1)
 			return "not_rescued"
@@ -14050,7 +14128,7 @@ func TestError_FatalFlag(t *testing.T) {
 
 func TestError_RecoverableFlag(t *testing.T) {
 	expectRun(t, `
-		f := func() r {
+		f := func() any r {
 			defer func() { e := recover(); if e != undefined { r = "rescued" } }()
 			raise(error("boom", false))
 		}
@@ -14098,7 +14176,7 @@ func TestError_WrongArity(t *testing.T) {
 func TestRaise_PayloadGetsWrapped(t *testing.T) {
 	// raise of non-error wraps it.
 	expectRun(t, `
-		f := func() r {
+		f := func() any r {
 			defer func() {
 				e := recover()
 				if is_error(e) { r = "wrapped" }
@@ -14121,7 +14199,7 @@ func TestRaise_FatalFlag_BypassesRecover(t *testing.T) {
 
 func TestRaise_DemoteFatalFlagToRecoverable(t *testing.T) {
 	expectRun(t, `
-		f := func() r {
+		f := func() any r {
 			defer func() { e := recover(); if e != undefined { r = "rescued" } }()
 			raise(error("boom", true), false) // demote
 		}
@@ -14166,7 +14244,7 @@ func TestDefer_LaterDeferRunsAfterEarlierRaisedAndRecovered(t *testing.T) {
 	// First defer (LIFO last) raises. Earlier defer recovers it; the function returns normally.
 	expectRun(t, `
 		log := []
-		f := func() r {
+		f := func() any r {
 			defer func() {
 				log = log.push("defer1")
 				e := recover()
@@ -14258,7 +14336,7 @@ func TestClosure_DeferMutatesCapturedVariable(t *testing.T) {
 func TestClosure_NamedResultViaClosure(t *testing.T) {
 	// Defer mutates named result through closure capture.
 	expectRun(t, `
-		f := func() r {
+		f := func() any r {
 			r = 10
 			defer func() { r = r * 2 }()
 			return
@@ -14305,7 +14383,7 @@ func TestHostCallback_RecoveredByOuterScript(t *testing.T) {
 		})
 
 	expectRun(t, `
-		f := func() r {
+		f := func() any r {
 			defer func() {
 				e := recover()
 				if e != undefined { r = "rescued" }
@@ -14366,7 +14444,7 @@ func TestHostCallback_VarargsAndArity(t *testing.T) {
 // and the script function it calls back: each callback is its own call, so its defers and recover() see only its
 // own body, and an error it does not recover leaves the member as the member's error.
 func TestCallbackMember_Boundaries(t *testing.T) {
-	const try = "try := func(f) result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }\n"
+	const try = "try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }\n"
 
 	// fatalRun runs src and answers the error that left it, which must be fatal.
 	fatalRun := func(t *testing.T, src string) *kavun.RuntimeError {
@@ -14381,7 +14459,7 @@ func TestCallbackMember_Boundaries(t *testing.T) {
 	}
 
 	t.Run("callback recovers its own raise", func(t *testing.T) {
-		expectRun(t, try+`out = [1,2,3].map(func(e) result { defer func(){ r := recover(); if r != undefined { result = -1 } }(); if e == 2 { raise("x") }; return e })`,
+		expectRun(t, try+`out = [1,2,3].map(func(e) any result { defer func(){ r := recover(); if r != undefined { result = -1 } }(); if e == 2 { raise("x") }; return e })`,
 			nil, core.NewArrayValue([]core.Value{core.IntValue(1), core.IntValue(-1), core.IntValue(3)}, false))
 	})
 
@@ -14396,7 +14474,7 @@ func TestCallbackMember_Boundaries(t *testing.T) {
 	})
 
 	t.Run("nested members: outer callback recovers the inner raise", func(t *testing.T) {
-		expectRun(t, try+`out = [1].map(func(e) result { defer func(){ r := recover(); if r != undefined { result = "caught" } }(); return [2].map(func(x) { raise("in") }) })`,
+		expectRun(t, try+`out = [1].map(func(e) any result { defer func(){ r := recover(); if r != undefined { result = "caught" } }(); return [2].map(func(x) { raise("in") }) })`,
 			nil, core.NewArrayValue([]core.Value{core.NewStringValue("caught")}, false))
 	})
 
@@ -14417,7 +14495,7 @@ func TestCallbackMember_Boundaries(t *testing.T) {
 
 	t.Run("recover() in a callback run by a defer sees nothing", func(t *testing.T) {
 		expectRun(t, try+`seen := 0
-r := try(func() result { defer func(){ [1].for_each(func(e){ seen = recover() }) }(); raise("z") })
+r := try(func() any result { defer func(){ [1].for_each(func(e){ seen = recover() }) }(); raise("z") })
 out = [seen, is_error(r), r.value()]`,
 			nil, core.NewArrayValue([]core.Value{core.Undefined, core.True, core.NewStringValue("z")}, false))
 	})
@@ -14435,7 +14513,7 @@ out = [seen, is_error(r), r.value()]`,
 	})
 
 	t.Run("callback in a defer writes the named result", func(t *testing.T) {
-		expectRun(t, try+`out = try(func() result { defer func(){ [1,2].for_each(func(e){ result = e }) }(); return 0 })`, nil, 2)
+		expectRun(t, try+`out = try(func() any result { defer func(){ [1,2].for_each(func(e){ result = e }) }(); return 0 })`, nil, 2)
 	})
 
 	t.Run("raise from a callback in a defer", func(t *testing.T) {
@@ -14444,12 +14522,12 @@ out = [seen, is_error(r), r.value()]`,
 	})
 
 	t.Run("named-result callback", func(t *testing.T) {
-		expectRun(t, try+`out = [1,2].map(func(e) r { r = e * 10 })`,
+		expectRun(t, try+`out = [1,2].map(func(e) any r { r = e * 10 })`,
 			nil, core.NewArrayValue([]core.Value{core.IntValue(10), core.IntValue(20)}, false))
 	})
 
 	t.Run("callback re-raises a different error from its defer", func(t *testing.T) {
-		expectRun(t, try+`r := try(func() { return [1].map(func(e) result { defer func(){ x := recover(); if x != undefined { raise("second") } }(); raise("first") }) }); out = r.value()`,
+		expectRun(t, try+`r := try(func() { return [1].map(func(e) any result { defer func(){ x := recover(); if x != undefined { raise("second") } }(); raise("first") }) }); out = r.value()`,
 			nil, "second")
 	})
 
@@ -14503,7 +14581,7 @@ func TestIterator_OnNonIterable(t *testing.T) {
 func TestFormatDyn_BadSpec_Recoverable(t *testing.T) {
 	// f"{x:{spec}}" with an invalid dynamic spec must produce a recoverable error.
 	expectRun(t, `
-		f := func() r {
+		f := func() any r {
 			defer func() { e := recover(); if e != undefined { r = "rescued" } }()
 			x := 42; spec := "@"
 			_ = f"{x:{spec}}"
@@ -14541,21 +14619,21 @@ func TestBuiltinFormat_BytesAsTemplate(t *testing.T) {
 // recoverable so deferred recover() can catch them.
 func TestBuiltinFormat_ErrorsAreRecoverable(t *testing.T) {
 	expectRun(t, `
-		f := func() r {
+		f := func() any r {
 			defer func() { e := recover(); if e != undefined { r = "rescued" } }()
 			_ = format("{missing}", {a:1})
 		}
 		out = f()
 	`, nil, "rescued")
 	expectRun(t, `
-		f := func() r {
+		f := func() any r {
 			defer func() { e := recover(); if e != undefined { r = "rescued" } }()
 			_ = format("{0}", [])
 		}
 		out = f()
 	`, nil, "rescued")
 	expectRun(t, `
-		f := func() r {
+		f := func() any r {
 			defer func() { e := recover(); if e != undefined { r = "rescued" } }()
 			_ = format("{unterminated", {})
 		}
@@ -14565,14 +14643,14 @@ func TestBuiltinFormat_ErrorsAreRecoverable(t *testing.T) {
 
 func TestArrayChunk_NonPositiveSize_Recoverable(t *testing.T) {
 	expectRun(t, `
-		f := func() r {
+		f := func() any r {
 			defer func() { e := recover(); if e != undefined { r = "rescued" } }()
 			_ = [1,2,3].chunk(0)
 		}
 		out = f()
 	`, nil, "rescued")
 	expectRun(t, `
-		f := func() r {
+		f := func() any r {
 			defer func() { e := recover(); if e != undefined { r = "rescued" } }()
 			_ = [1,2,3].chunk(-5)
 		}
@@ -14605,7 +14683,7 @@ func TestArith_DivisionByZero_Int(t *testing.T) {
 
 func TestArith_DivisionByZero_Recoverable(t *testing.T) {
 	expectRun(t, `
-		f := func() r {
+		f := func() any r {
 			defer func() { if recover() != undefined { r = "rescued" } }()
 			_ = 1 / 0
 			return "no"
@@ -14629,7 +14707,7 @@ func TestArith_IntOverflowRaises(t *testing.T) {
 	expectRun(t, `min := -9223372036854775807 - 1; out = min % -1`, nil, 0)
 	// the raise is catchable, like every argument/value failure
 	expectRun(t, `
-		f := func() res {
+		f := func() any res {
 			defer func() { if recover() != undefined { res = "caught" } }()
 			return 9223372036854775807 + 1
 		}
@@ -15372,7 +15450,7 @@ func TestStringWalkerIndexes(t *testing.T) {
 // function forms sort_by / rsort_by / sort_with (+ _in_place), min_by / max_by, unique_by / dedup_by (+ _in_place),
 // group_by / count_by — their working cells and their raising ones.
 func TestOrderFamily(t *testing.T) {
-	const try = "try := func(f) result { defer func(){ e := recover(); if e != undefined { result = e.kind() } }(); result = f() }; "
+	const try = "try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e.kind() } }(); result = f() }; "
 
 	// sort is stable: equal-but-distinct elements keep their order; rsort is stable descending, not sort().reverse()
 	expectRun(t, `out = [1.0, 1, 1.0].sort()`, nil, ARR{1.0, 1, 1.0})
@@ -15584,7 +15662,7 @@ func TestOrderFamily(t *testing.T) {
 			expectErrorHint(t, `out = `+xs+`.`+m, nil, noValue, "undefined has no value: test for it with == / !=, or supply a fallback with ??")
 		}
 		for _, m := range []string{"sort_in_place()", "rsort_in_place()", "sort_by_in_place(x => x)", "rsort_by_in_place(x => x)"} {
-			expectRun(t, `try := func(f) result { defer func(){ result = recover().kind() }(); f() }; x := `+xs+`; k := try(func() { x.`+m+` }); out = [k, x == `+xs+`]`, nil, ARR{"invalid_binary_operator", true})
+			expectRun(t, `try := func(f) any result { defer func(){ result = recover().kind() }(); f() }; x := `+xs+`; k := try(func() { x.`+m+` }); out = [k, x == `+xs+`]`, nil, ARR{"invalid_binary_operator", true})
 		}
 	}
 	f := `f := x => if x == 0 then undefined else x; `
@@ -15665,7 +15743,7 @@ func TestReplaceCeiling(t *testing.T) {
 		expectRun(t, `x := `+c.x+`; out = x.replace_if((i, e) => i < 2, `+c.new+`).len()`, nil, 65534+2*65537)
 		expectRun(t, `x := `+c.x+`[:5]; out = x.replace(x[:2], `+c.new+`).len()`, nil, 1+2*65537)
 	}
-	const try = "try := func(f) result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }; "
+	const try = "try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }; "
 	for _, x := range []string{`runes("a").repeat(65536)`, `bytes("a").repeat(65536)`} {
 		expectRun(t, try+`x := `+x+`; r := try(() => x.replace_in_place('a', "b".repeat(65537))); out = [r.kind(), x.len(), x[0] == 'a']`, nil, ARR{"invalid_value", 65536, true})
 		expectRun(t, try+`x := `+x+`; r := try(() => x.replace_if_in_place(e => true, "b".repeat(65537))); out = [r.kind(), x.len(), x[0] == 'a']`, nil, ARR{"invalid_value", 65536, true})
@@ -15814,7 +15892,7 @@ func TestTrimIfFamily(t *testing.T) {
 		}
 	}
 	// a test that raises midway leaves an _in_place receiver untouched, as keep_if_in_place does
-	const try = `try := func(f) result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }
+	const try = `try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }
 `
 	for _, c := range []struct {
 		x, f string
@@ -15910,7 +15988,7 @@ func TestReplaceIf(t *testing.T) {
 	}
 	expectError(t, `"a".replace_if_in_place(e => true, 'b')`, nil, "invalid_method")
 	// a test that raises midway leaves the receiver untouched
-	const try = `try := func(f) result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }
+	const try = `try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }
 `
 	expectRun(t, try+`x := [1, 0]; e := try(func() { return x.replace_if_in_place(v => 1 / v > 0, 9) }); out = [is_error(e), x]`, nil, ARR{true, ARR{1, 0}})
 	expectRun(t, try+`x := runes("ab"); e := try(func() { return x.replace_if_in_place(c => c == 'a' || 1 / 0, 'z') }); out = [is_error(e), x]`, nil, ARR{true, []rune("ab")})
@@ -16605,7 +16683,7 @@ func TestCollectionCompoundAssign(t *testing.T) {
 		expectErrorHint(t, c, nil, "invalid_binary_operator: array + int", "+ joins two arrays; to add one element, use push")
 	}
 	// the target keeps its value after the raise
-	const try = `try := func(f) result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }
+	const try = `try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }
 `
 	expectRun(t, try+`a := [[1, 2]]; try(func() { a[0] -= [1] }); out = a`, nil, ARR{ARR{1, 2}})
 	expectRun(t, try+`r := {s: "ab"}; try(func() { r.s -= "a" }); out = r.s`, nil, "ab")
@@ -16621,7 +16699,7 @@ func TestCollectionCompoundAssign(t *testing.T) {
 // not_mutable before any argument is looked at; and the result of a pure join never shares a body with an
 // argument.
 func TestConcatAllOrNothing(t *testing.T) {
-	const try = `try := func(f) result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }
+	const try = `try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }
 `
 	for _, c := range []struct {
 		recv, good, bad string
@@ -16812,7 +16890,7 @@ func TestSequenceMemberParity(t *testing.T) {
 		{`['a', 'b', 'c', 'a', ' ', 'b']`, `['a', 'b']`},
 	}
 	const prelude = `
-try := func(f) result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }
+try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }
 norm := undefined
 norm = func(v) {
 	if is_error(v) { return "error:" + v.kind() }
@@ -17030,7 +17108,7 @@ func TestCountLimits(t *testing.T) {
 	}
 
 	expectRun(t, `f := func(`+names(255)+`) { return v254 }; out = f(`+args(255)+`)`, nil, 1)
-	expectRun(t, `f := func(`+names(255)+`) r { r = v254 }; out = f(`+args(255)+`)`, nil, 1)
+	expectRun(t, `f := func(`+names(255)+`) any r { r = v254 }; out = f(`+args(255)+`)`, nil, 1)
 	expectRun(t, `f := func(`+names(254)+`, ...r) { return r.len() }; out = f(`+args(255)+`)`, nil, 1)
 	expectError(t, `f := func(`+names(256)+`) {}`, nil, "too many function parameters: 256 (max: 255)")
 	expectError(t, `f := func(`+names(255)+`, ...r) {}`, nil, "too many function parameters: 256 (max: 255)")
@@ -17415,9 +17493,9 @@ func TestFunctionElementSearches(t *testing.T) {
 			expectError(t, pre+src, opts, "invalid_value: ("+name+") a function key cannot be compared: a function has no equality")
 		}
 		// all-or-nothing: an _in_place that raises leaves the receiver untouched
-		expectRun(t, pre+"a := [1, 1, f, 1]; e := func() r { defer func() { r = recover() }(); a.unique_in_place() }(); out = [a.len(), is_error(e)]", opts, ARR{4, true})
-		expectRun(t, pre+"a := [1, 1, 2, f]; e := func() r { defer func() { r = recover() }(); a.dedup_in_place() }(); out = [a.len(), is_error(e)]", opts, ARR{4, true})
-		expectRun(t, pre+"a := [1, 1, 2]; e := func() r { defer func() { r = recover() }(); a.dedup_by_in_place(x => if x == 2 then f else x) }(); out = [a.len(), is_error(e)]", opts, ARR{3, true})
+		expectRun(t, pre+"a := [1, 1, f, 1]; e := func() any r { defer func() { r = recover() }(); a.unique_in_place() }(); out = [a.len(), is_error(e)]", opts, ARR{4, true})
+		expectRun(t, pre+"a := [1, 1, 2, f]; e := func() any r { defer func() { r = recover() }(); a.dedup_in_place() }(); out = [a.len(), is_error(e)]", opts, ARR{4, true})
+		expectRun(t, pre+"a := [1, 1, 2]; e := func() any r { defer func() { r = recover() }(); a.dedup_by_in_place(x => if x == 2 then f else x) }(); out = [a.len(), is_error(e)]", opts, ARR{3, true})
 		// group_by / count_by: a function key has no text — raises as before (conversion); sort / min / max order with <
 		expectError(t, pre+"out = [1].group_by(x => f)", opts, "conversion")
 		expectError(t, pre+"out = [1].count_by(x => f)", opts, "conversion")
@@ -19172,8 +19250,10 @@ func TestMistakeCorpus(t *testing.T) {
 		{`tableC/C2/1`, `function f(x) { return x }`, mistakeParse, `write func(x) { … } or x => …`},
 		{`tableC/C2/2`, `f := lambda x: x`, mistakeParse, `write func(x) { … } or x => …`},
 		{`tableC/C2/3`, `sub f { }`, mistakeParse, `write func(x) { … } or x => …`},
-		{`tableC/C3/1`, `let x = 1`, mistakeParse, `write x := …`},
-		{`tableC/C3/2`, `my x = 1`, mistakeParse, `write x := …`},
+		// a word followed by a name reads as a declaration (`let x` is declared of the type `let`): the type is
+		// unknown, and the word's hint is the unknown type's
+		{`tableC/C3/1`, `let x = 1`, mistakeCompile, `write x := …`},
+		{`tableC/C3/2`, `my x = 1`, mistakeCompile, `write x := …`},
 		{`tableC/C4/1`, "x := 1\ny := x and 2", mistakeParse, `write && / || (a fallback for an absent value is ??)`},
 		{`tableC/C4/2`, "x := 1\ny := x or 2", mistakeParse, `write && / || (a fallback for an absent value is ??)`},
 		{`tableC/C5/1`, `if true { } elif false { }`, mistakeParse, `write else if`},
@@ -19201,9 +19281,9 @@ func TestMistakeCorpus(t *testing.T) {
 		{`tableC/C12/1`, `yield 1`, mistakeParse, `not in the language: a function answers one value`},
 		{`tableC/C12/2`, `async func() { }`, mistakeParse, `not in the language: a function answers one value`},
 		{`tableC/C13/1`, `from io import print`, mistakeParse, `write m := import("name")`},
-		{`tableC/C13/2`, `include io`, mistakeParse, `write m := import("name")`},
-		{`tableC/C14/1`, `nil x`, mistakeParse, `use undefined`},
-		{`tableC/C14/2`, "x := 1\nNone x", mistakeParse, `use undefined`},
+		{`tableC/C13/2`, `include io`, mistakeCompile, `write m := import("name")`},
+		{`tableC/C14/1`, `nil x`, mistakeCompile, `use undefined`},
+		{`tableC/C14/2`, "x := 1\nNone x", mistakeCompile, `use undefined`},
 		{`tableC/C14/not on the word`, `x := [1, 2 nil]`, mistakeParse, ""}, // a statement word: only where a statement begins
 		{`tableC/C15/1`, "x := 1\nif x is 1 { }", mistakeParse, `write == / !=`},
 		{`tableC/C15/2`, "x := 1\nif x isnt 1 { }", mistakeParse, `write == / !=`},
@@ -19383,7 +19463,7 @@ func TestMistakeCorpus(t *testing.T) {
 		{"dict call/forEach()", `x := dict({a: 1}).forEach(k => k)`, errs.KindInvalidMethod, "use for_each"},
 		// table C by position: the statement begins with the word, the parser gives up later in it
 		{"position/while (…) {", "i := 0\nwhile (i < 3) { i++ }", mistakeParse, "write for cond { … } (for { … } loops forever)"},
-		{"position/let x = 1", `let x = 1`, mistakeParse, "write x := …"},
+		{"position/let x = 1", `let x = 1`, mistakeCompile, "write x := …"}, // a declaration of the unknown type `let`
 		{"position/try … catch, first error", `try { x := 1 } catch (e) { }`, mistakeParse, "a failure raises: handle it with defer and recover()"},
 		{"position/} catch (e) {", "if true {\n\tx := 1\n} catch (e) {\n}", mistakeParse, "a failure raises: handle it with defer and recover()"},
 		{"position/} catch (e) { on one line", `if true { x := 1 } catch (e) { }`, mistakeParse, "a failure raises: handle it with defer and recover()"},
@@ -19392,7 +19472,7 @@ func TestMistakeCorpus(t *testing.T) {
 		{"position/f := function(x) {", `f := function(x) { return x }`, mistakeParse, "write func(x) { … } or x => …"},
 		{"position/def f(x):", `def f(x): return x`, mistakeParse, "write func(x) { … } or x => …"},
 		{"position/f := lambda x: x", `f := lambda x: x`, mistakeParse, "write func(x) { … } or x => …"},
-		{"position/a nested statement", "f := func() {\n\tlet y = 1\n}", mistakeParse, "write x := …"},
+		{"position/a nested statement", "f := func() {\n\tlet y = 1\n}", mistakeCompile, "write x := …"},
 		{"position/an inner statement without a word", "if true {\n\ty := 1 2\n}", mistakeParse, ""},
 		// infix words: only where the parser fails on the word
 		{"position/if a and b", "a := 1\nb := 2\nif a and b { }", mistakeParse, "write && / || (a fallback for an absent value is ??)"},
@@ -19408,7 +19488,7 @@ func TestMistakeCorpus(t *testing.T) {
 		{"position/a variable named end", "end := 5; z := end +* 2", mistakeParse, ""},
 		{"position/a variable named match", "match := [1]; w := match[0 1]", mistakeParse, ""},
 		{"position/a word as a callee", "type := x => x\ntype(1) 2", mistakeParse, ""},
-		{"position/an infix word in a parameter list", `f := func(a and) { }`, mistakeParse, ""},
+		{"position/an infix word in a parameter list", `f := func(a and) { }`, mistakeCompile, ""}, // `and` declared of the type `a`
 		{"position/nil not at a statement start", `x := [1, 2 nil]`, mistakeParse, ""},
 		// compile time: a module used without its import; the keywords that read as values
 		{"compile/io without the import", `io.print(1)`, mistakeCompile, `import it first: io := import("io")`},
@@ -20112,8 +20192,8 @@ var situationalMistakes = []struct {
 		"parenthesize: (if b then 1 else 2)"},
 	{"conditional/in a then branch, no outer else", "a := true; b := false\nx := if a then if b then 1 else 2", mistakeParse, ""},
 	{"conditional/near miss", "s := 650; c := true\nx := [if s > 700 then \"A\" else if s > 600 then \"B\" else \"C\", 1 + (if c then 2 else 3)]\nrequire(x == [\"B\", 3], x)", mistakeRuns, ""},
-	// a variable is declared only by := or var: any other assignment to a name no scope declares is refused, and the
-	// hint writes the declaration (a close declared name beside it: a new variable or a misspelled one)
+	// a variable is declared only by := or a type name: any other assignment to a name no scope declares is refused,
+	// and the hint writes the declaration (a close declared name beside it: a new variable or a misspelled one)
 	{"declare/top level", "total = 1", mistakeCompile, "declare it: total := …"},
 	{"declare/in a function", "f := func(xs) {\n\tsum = 0\n\treturn sum\n}", mistakeCompile, "declare it: sum := …"},
 	{"declare/in a block", "if true {\n\tn = 1\n}", mistakeCompile, "declare it: n := …"},
@@ -20125,6 +20205,49 @@ var situationalMistakes = []struct {
 	{"declare/a typo or a new name", "total := 0\ntotl = total + 1", mistakeCompile, "declare it: totl := …, or did you mean total?"},
 	{"declare/a typo, compound", "count := 1\ncoutn += 2", mistakeCompile, "declare it: coutn := …, or did you mean count?"},
 	{"declare/a name the host did not bind", "out = 1", mistakeCompile, "declare it: out := …"},
+	// there is no `var`: ':=' or a type name declares
+	{"declare/var", "var x\nx ?= 1\nrequire(x == 1, x)", mistakeParse, "write any x"},
+	{"declare/followed: any x", "any x\nx ?= 1\nrequire(x == 1, x)", mistakeRuns, ""},
+	{"declare/var with a value", "var x = 10\nrequire(x == 10, x)", mistakeParse, "write x := 10"},
+	{"declare/followed: x := 10", "x := 10\nrequire(x == 10, x)", mistakeRuns, ""},
+	{"declare/a bare var list", "var x, var y\nx ?= 1\nrequire(x == 1 && y == undefined, x)", mistakeParse, "write any x, any y"},
+	{"declare/var in a list", "var a, var b = [1, 2]\nrequire(a + b == 3, a)", mistakeParse, "write a, b := …"},
+	{"declare/var on the first name of a list", "var x, y = 1, 2\nrequire(x + y == 3, x)", mistakeParse, "write x, y := …"},
+	{"declare/var with := in a list", "var a, b := 1, 2\nrequire(a + b == 3, a)", mistakeParse, "write a, b := …"},
+	{"declare/followed: any a, any b", "any a, any b = [1, 2]\nrequire(a + b == 3, a)", mistakeRuns, ""},
+	{"declare/var in a for header", "n := 0\nfor var i = 0; i < 3; i++ { n += i }\nrequire(n == 3, n)", mistakeParse, "write i := 0"},
+	{"declare/followed: for i := 0", "n := 0\nfor i := 0; i < 3; i++ { n += i }\nrequire(n == 3, n)", mistakeRuns, ""},
+	{"declare/var in a for-in", "n := 0\nfor var x in [1, 2] { n += x }\nrequire(n == 3, n)", mistakeParse, "write for x in …"},
+	{"declare/var on a for-in key", "n := 0\nfor var k, v in {a: 1} { n += v }\nrequire(n == 1, n)", mistakeParse, "write for k, v in …"},
+	{"declare/var on a for-in value", "n := 0\nfor i, var x in [1, 2] { n += i + x }\nrequire(n == 4, n)", mistakeParse, "write for i, x in …"},
+	{"declare/followed: for any x in", "n := 0\nfor any x in [1, 2] { n += x }\nfor x in [1, 2] { n += x }\nrequire(n == 6, n)", mistakeRuns, ""},
+	{"declare/var as a parameter", "f := func(var x) { return x }\nrequire(f(1) == 1, f)", mistakeParse, "write any x"},
+	{"declare/followed: any parameter", "f := func(any x) { return x }\nrequire(f(1) == 1, f)", mistakeRuns, ""},
+	{"declare/var as a result", "f := func() var r { r = 1 }\nrequire(f() == 1, f)", mistakeParse, "write any r"},
+	// a named result is declared with its type: an identifier right after ')' is a type
+	{"declare/an untyped named result", "f := func(a, b) result { result = a + b }\nrequire(f(1, 2) == 3, f)", mistakeCompile, "write func(a, b) any result { … }"},
+	{"declare/a misspelled result type", "f := func(a) Int { return a }", mistakeCompile, "did you mean int?"},
+	{"declare/a result named _", "f := func(a) _ { }", mistakeCompile, ""},
+	{"declare/an old named result after a typed parameter", "f := func(int a) r { r = a }", mistakeCompile, "write func(int a) any r { … }"},
+	{"declare/too few positions for a declared list", "any a, any b = [1]", mistakeCompile, "mark an optional position any ?y, or collect the rest with any ...rest"},
+	{"declare/followed: any result", "f := func(a, b) any result { result = a + b }\nrequire(f(1, 2) == 3, f)", mistakeRuns, ""},
+	// the refusals of a type expression, for good
+	{"declare/any with another type", "any | int x = 1\nrequire(x == 1, x)", mistakeCompile, "write any x"},
+	{"declare/followed: any alone", "any x = 1\nrequire(x == 1, x)", mistakeRuns, ""},
+	{"declare/undefined listed", "int | undefined x = 1", mistakeCompile, "write int ?x"},
+	{"declare/undefined as a variable's type", "undefined x = 1\nrequire(x == 1, x)", mistakeCompile, "write any x"},
+	{"declare/undefined as a parameter's type", "f := func(undefined x) { return x }", mistakeCompile, "write any x"},
+	{"declare/undefined as a named result", "f := func() undefined r { r = 1 }", mistakeCompile, "write any r"},
+	{"declare/an unknown type", "itn x = 1", mistakeCompile, "did you mean int?"},
+	{"declare/an unknown dotted type", "fs.fle f = 1", mistakeCompile, "did you mean fs.file?"},
+	{"declare/an unknown type, no hint", "acme.thing t = 1", mistakeCompile, ""},
+	{"declare/any as a conversion", "x := any(1)", mistakeCompile, ""},
+	// declaring lists
+	{"declare/a list mixing declared and existing names", "int q, r = [1, 2]", mistakeParse, "declare every name: int q, any r = …"},
+	{"declare/a type with :=", "int q, int r := [1, 2]", mistakeParse, "write int q, int r = …"},
+	{"declare/followed: any with =", "any q, any r = [1, 2]\nrequire(q + r == 3, q)", mistakeRuns, ""},
+	{"declare/a type on _", "any a, any _ = [1, 2]", mistakeParse, ""},
+	{"declare/several types on a bare lambda parameter", "f := int | string x => x", mistakeParse, "write (int | string x) => …"},
 }
 
 // Every spelling a chain, '!' or '??' hint writes compiles (P-27, D-37): a generated set of expressions — 2 to 4
@@ -20236,7 +20359,7 @@ func mistakeOutcome(t *testing.T, src string, oc *compiler.OptimizationConfig) (
 // The hint is the error's hidden part: a script cannot read it, it takes no part in equality, the value codec does
 // not carry it, and copies keep it. The host reads it with RuntimeError.Hint(), which contains a panicking hint.
 func TestErrorHint(t *testing.T) {
-	caught := "e := func() r { defer func() { r = recover() }(); \"abc\".uper() }()\n"
+	caught := "e := func() any r { defer func() { r = recover() }(); \"abc\".uper() }()\n"
 
 	t.Run("NotReadableByScripts", func(t *testing.T) {
 		expectError(t, caught+`e.hint()`, nil, "invalid_method: type error has no method hint")
@@ -20546,13 +20669,20 @@ func TestHintTables(t *testing.T) {
 				require.Equal(t, mistakeParse, got, "%s: %s", r.ID, scripts[0])
 				require.Equal(t, "", h, "%s: %s", r.ID, scripts[0])
 			}
-			for _, script := range ws {
+			for i, script := range ws {
 				src := script
 				if strings.Contains(script, "%s") {
 					src = fmt.Sprintf(script, word)
 				}
 				got, h := mistakeOutcome(t, src, compiler.O0())
-				require.Equal(t, mistakeParse, got, "%s: %s", r.ID, src)
+				want := mistakeParse
+				if i == 0 && word != "then" && r.Position != hint.WordAtError {
+					want = mistakeCompile // `W y` declares y of the unknown type W: the unknown type's hint is the word's
+					if _, ok := core.LookupTypeName(word); ok {
+						continue // `function y` declares y of the type function
+					}
+				}
+				require.Equal(t, want, got, "%s: %s", r.ID, src)
 				require.Equal(t, r.Hint, h, "%s: %s", r.ID, src)
 			}
 		}
@@ -21391,6 +21521,42 @@ func TestSituationalHintAdvice(t *testing.T) {
 		"declare it: coutn := …, or did you mean count?": {
 			"count := 1\ncoutn := 0\ncoutn += 2\nrequire(coutn == 2, coutn)", "count := 1\ncount += 2\nrequire(count == 3, count)",
 		},
+		"write any x":         {"any x\nx ?= 1\nrequire(x == 1, x)", "any x = 1\nrequire(x == 1, x)", "f := func(any x) { return x }\nrequire(f(1) == 1, f)"},
+		"write x := 10":       {"x := 10\nrequire(x == 10, x)"},
+		"write a, b := …":     {"a, b := [1, 2]\nrequire(a + b == 3, a)", "a, b := 1, 2\nrequire(a + b == 3, a)"},
+		"write any x, any y":  {"any x, any y\nx ?= 1\nrequire(x == 1 && y == undefined, x)"},
+		"write x, y := …":     {"x, y := 1, 2\nrequire(x + y == 3, x)"},
+		"write for k, v in …": {"n := 0\nfor k, v in {a: 1} { n += v }\nrequire(n == 1, n)"},
+		"write for i, x in …": {"n := 0\nfor i, x in [1, 2] { n += i + x }\nrequire(n == 4, n)"},
+		"mark an optional position any ?y, or collect the rest with any ...rest": {
+			"any a, any ?b = [1]\nrequire(a == 1 && b == undefined, a)", "any a, any ...b = [1]\nrequire(a == 1 && b == [], a)",
+		},
+		"write i := 0":                      {"n := 0\nfor i := 0; i < 3; i++ { n += i }\nrequire(n == 3, n)"},
+		"write for x in …":                  {"n := 0\nfor x in [1, 2] { n += x }\nrequire(n == 3, n)"},
+		"write any r":                       {"f := func() any r { r = 1 }\nrequire(f() == 1, f)"},
+		"write func(a, b) any result { … }": {"f := func(a, b) any result { result = a + b }\nrequire(f(1, 2) == 3, f)"},
+	}
+	// the hints that write a typed declaration: the spelling they advise compiles to the one refusal of the forms not
+	// implemented yet (TestTypeDeclarationsNotImplemented), never to the error they were given for
+	typedAdvice := map[string][]string{
+		"write int ?x":                         {"int ?x = 1"},
+		"did you mean int?":                    {"int x = 1"},
+		"did you mean fs.file?":                {"fs.file f = 1"},
+		"declare every name: int q, any r = …": {"int q, any r = [1, 2]"},
+		"write int q, int r = …":               {"int q, int r = [1, 2]"},
+		"write (int | string x) => …":          {"f := (int | string x) => x"},
+		"write func(int a) any r { … }":        {"f := func(int a) any r { r = a }"},
+	}
+	for h, scripts := range typedAdvice {
+		for _, src := range scripts {
+			for _, oc := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O3()} {
+				s := kavun.NewScript([]byte(src))
+				s.SetOptimizationConfig(oc)
+				_, err := s.Compile()
+				var ce *compiler.CompilerError
+				require.True(t, errors.As(err, &ce) && ce.Err.Error() == "type declarations are not implemented yet", "%q: %s: %v", h, src, err)
+			}
+		}
 	}
 	// hints of other steps a situational row meets as a neighbour; their advice is TestHintAdvice's or their own test's
 	elsewhere := map[string]bool{
@@ -21404,6 +21570,9 @@ func TestSituationalHintAdvice(t *testing.T) {
 			continue
 		}
 		_, ok := advice[row.hint]
+		if _, typed := typedAdvice[row.hint]; typed {
+			ok = true
+		}
 		require.True(t, ok, "%s: the hint %q has no advice script", row.name, row.hint)
 		used[row.hint] = true
 	}

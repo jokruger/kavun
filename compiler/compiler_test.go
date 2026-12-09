@@ -789,7 +789,7 @@ func TestCompiler_Compile(t *testing.T) {
 				"ka",
 				"mi")))
 
-	expectCompile(t, `var a`,
+	expectCompile(t, `any a`,
 		bytecode(
 			bc.Instructions{
 				compiler.NewPushUndefined(),
@@ -798,7 +798,7 @@ func TestCompiler_Compile(t *testing.T) {
 			},
 			static()))
 
-	expectCompile(t, `var a = 1.0`,
+	expectCompile(t, `any a = 1.0`,
 		bytecode(
 			bc.Instructions{
 				compiler.NewLoadStaticPrimitive(0),
@@ -1557,7 +1557,7 @@ func() {
 				0.0,
 				10.0)))
 
-	expectCompile(t, `for var i = 0.0; i<10.0; i++ {}`,
+	expectCompile(t, `for any i = 0.0; i<10.0; i++ {}`,
 		bytecode(
 			bc.Instructions{
 				compiler.NewLoadStaticPrimitive(0),
@@ -1718,16 +1718,16 @@ func TestCompilerErrorReport(t *testing.T) {
 	expectCompileError(t, `a, b := 1, 2, 3`, "Compile Error: assignment mismatch: 2 name(s) on the left, 3 value(s) on the right\n\tat test:1:1")
 	expectCompileError(t, `a.b := 1`, "not allowed with selector")
 	expectCompileError(t, `a:=1; a:=3`, "Compile Error: 'a' redeclared in this block\n\tat test:1:7")
-	expectCompileError(t, `var a = 1; var a = 3`, "Compile Error: 'a' redeclared in this block\n\tat test:1:16")
+	expectCompileError(t, `any a = 1; any a = 3`, "Compile Error: 'a' redeclared in this block\n\tat test:1:16")
 	expectCompileError(t, `if a := 1; a { a := 2 }`, "Compile Error: 'a' redeclared in this block\n\tat test:1:16")
 	expectCompileError(t, `for i := 0; i < 1; i++ { i := 2 }`, "Compile Error: 'i' redeclared in this block\n\tat test:1:26")
 
 	// A header (function/lambda parameters and named result; if-init; for-init; for-in key/value) shares one scope with
-	// its own corresponding block(s) - see docs/language.md. Reusing the header's name with := or var directly in that
+	// its own corresponding block(s) - see docs/language.md. Reusing the header's name with := or a type name directly in that
 	// block is a redeclaration; only = reassigns.
 	expectCompileError(t, `func(x) { x := 1 }`, "'x' redeclared in this block")
-	expectCompileError(t, `func(x) { var x = 1 }`, "'x' redeclared in this block")
-	expectCompileError(t, `func(x) result { result := 1 }`, "'result' redeclared in this block")
+	expectCompileError(t, `func(x) { any x = 1 }`, "'x' redeclared in this block")
+	expectCompileError(t, `func(x) any result { result := 1 }`, "'result' redeclared in this block")
 	expectCompileError(t, `for k, v in [1, 2] { k := 1 }`, "'k' redeclared in this block")
 	expectCompileError(t, `for k, v in [1, 2] { v := 1 }`, "'v' redeclared in this block")
 	expectCompileError(t, `if a := 1; a { } else { a := 2 }`, "'a' redeclared in this block")
@@ -2171,7 +2171,7 @@ func TestCompilerUnpack(t *testing.T) {
 		`a, ?a := x`:                 "'a' used more than once in destructuring assignment",
 		`pi, ...r := import("math")`: "cannot destructure module 'math' with a rest target",
 		`2...a, pi := x`:             "a destructuring target is name, _, ?name or ...name",
-		`a, n..._ := x`:              "a destructuring target is name, _, ?name or ...name",
+		`a, n..._ := x`:              "'_' ignores a value: it takes no type", // `n ..._`: a declared rest
 		`a, b += x`:                  "expected 1 expression",
 	} {
 		_, _, err := traceCompile(src, map[string]core.Value{"x": core.Undefined})
@@ -2197,7 +2197,7 @@ func TestCompilerDeclaration(t *testing.T) {
 	}
 	// declared before, in this scope or an enclosing one: '=' assigns
 	for _, src := range []string{
-		`a := 0; a = 1`, `var a; a = 1`, `var a = 0; a ?= 1`, `a := 0; f := func() { a = 1; a += 1; a++ }`,
+		`a := 0; a = 1`, `any a; a = 1`, `any a = 0; a ?= 1`, `a := 0; f := func() { a = 1; a += 1; a++ }`,
 		`a := 0; if true { a = 1 }`, `a := 0; for a = 0; a < 1; a++ {}`, `a := 0; b := 0; a, b = b, a`,
 		`a := 0; b := 0; a, b = [1, 2]`,
 	} {
@@ -2422,7 +2422,7 @@ if a := 1.0; a {
 			3.0)))
 
 	expectCompile(t, `
-if var a = 1.0; a {
+if any a = 1.0; a {
     a = 2.0
 	b := a
 } else {
@@ -2575,7 +2575,7 @@ func TestFunctionInfo(t *testing.T) {
 		{`f := func(_, _) { return 1 }`, "(_, _)", 5},
 		{`f := func(_, b, ...c) { return b }`, "(_, b, ...c)", 5},
 		{`f := func(ключ, x2) { return x2 }`, "(ключ, x2)", 5},
-		{`f := func(a) r { r = a }`, "(a)", 5},
+		{`f := func(a) any r { r = a }`, "(a)", 5},
 		{`f := x => x`, "(x)", 5},
 		{`f := (a, b) => a`, "(a, b)", 5},
 		{`f := () => 1`, "()", 5},
@@ -2611,7 +2611,7 @@ func TestFunctionNames(t *testing.T) {
 		names []string
 	}{
 		{`f := func() {}`, []string{"f"}},
-		{`var f = func() {}`, []string{"f"}},
+		{`any f = func() {}`, []string{"f"}},
 		{`f := 0; f = func() {}`, []string{"f"}},
 		{`f := (func() {})`, []string{"f"}},
 		{`g := x => x`, []string{"g"}},

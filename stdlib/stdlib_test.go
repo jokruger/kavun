@@ -233,7 +233,7 @@ write_file := func(filename, data) {
 	file.write(bytes(data))
 }
 
-read_file := func(filename) res {
+read_file := func(filename) any res {
 	file := fs.open(filename)
 	defer file.close()
 	data := bytes(b'\x00', 100)
@@ -1060,7 +1060,7 @@ func TestMathResultCheck(t *testing.T) {
 
 	// the raise is recoverable from the script
 	expect(t, `m := import("math")
-try := func(f) result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }
+try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }
 e := try(func() { return m.acos(2.0) })
 out = [is_error(e), e.kind()]`, ARR{true, "invalid_value"})
 

@@ -160,11 +160,11 @@ func errorKind(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // error("boom").is_requirement()     // => false
 //
 // zero := 0
-// e := func() r { defer func() { r = recover() }(); 1 / zero }()   // a recovered 1/0 error
+// e := func() any r { defer func() { r = recover() }(); 1 / zero }()   // a recovered 1/0 error
 // e.kind()                            // => "division_by_zero"
 // e.is_runtime()                      // => true
 //
-// e = func() r { defer func() { r = recover() }(); require(false, {field: "amount"}) }()   // a recovered require
+// e = func() any r { defer func() { r = recover() }(); require(false, {field: "amount"}) }()   // a recovered require
 // e.kind()                            // => "requirement"
 // e.is_requirement()                  // => true
 // e.value()                           // => {"field": "amount"} — the payload, untouched

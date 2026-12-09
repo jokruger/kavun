@@ -70,12 +70,12 @@ func runReuseSwitching(t *testing.T, scripts []string, rounds int) []any {
 // Undefined every time, not whatever the previous run left on the stack.
 func TestVMReuse_NamedResult_DefaultUndefinedAcrossRuns(t *testing.T) {
 	src := `
-		seed := func(x) s { s = x }
+		seed := func(x) any s { s = x }
 		_ = seed(12345)
 		// probe declares a named result but never assigns it.
 		// On every run, its named-result slot must be Undefined,
 		// not 12345 from a previous slot occupant.
-		probe := func() r {
+		probe := func() any r {
 			// no assignment to r
 		}
 		out = is_undefined(probe())
@@ -91,11 +91,11 @@ func TestVMReuse_NamedResult_DefaultUndefinedAcrossRuns(t *testing.T) {
 // A's value when its own named result is read before assignment.
 func TestVMReuse_NamedResult_NoCrossScriptLeak(t *testing.T) {
 	scriptA := `
-		f := func() r { r = "from_A" }
+		f := func() any r { r = "from_A" }
 		out = f()
 	`
 	scriptB := `
-		g := func() r {
+		g := func() any r {
 			before := r       // read named result before any assignment
 			r = "from_B"
 			out = is_undefined(before)
@@ -114,7 +114,7 @@ func TestVMReuse_NamedResult_NoCrossScriptLeak(t *testing.T) {
 // call's "untaken branch" path.
 func TestVMReuse_NamedResult_ConditionalAcrossRuns(t *testing.T) {
 	src := `
-		maybe := func(yes) r {
+		maybe := func(yes) any r {
 			if yes { r = "set" }
 		}
 		_ = maybe(true)
@@ -172,14 +172,14 @@ func TestVMReuse_Defer_MultipleAcrossRuns(t *testing.T) {
 // script run) the in-flight-error slot must be clean, and across whole VM runs it must remain clean too.
 func TestVMReuse_Recover_NoStaleErrorAcrossRuns(t *testing.T) {
 	src := `
-		raised := func() res {
+		raised := func() any res {
 			defer func() {
 				e := recover()
 				if e != undefined { res = "caught" }
 			}()
 			raise(error("bang"))
 		}
-		clean := func() res {
+		clean := func() any res {
 			defer func() {
 				e := recover()
 				if e == undefined { res = "no_error" } else { res = "stale" }
@@ -200,7 +200,7 @@ func TestVMReuse_Recover_NoStaleErrorAcrossRuns(t *testing.T) {
 // script must never observe the previous script's in-flight error.
 func TestVMReuse_Recover_NoCrossScriptLeak(t *testing.T) {
 	scriptRaises := `
-		f := func() res {
+		f := func() any res {
 			defer func() {
 				e := recover()
 				if e != undefined { res = "caught" }
@@ -210,7 +210,7 @@ func TestVMReuse_Recover_NoCrossScriptLeak(t *testing.T) {
 		out = f()
 	`
 	scriptClean := `
-		check := func() res {
+		check := func() any res {
 			defer func() {
 				e := recover()
 				if e == undefined { res = "ok" } else { res = "leaked" }
@@ -232,7 +232,7 @@ func TestVMReuse_Recover_NoCrossScriptLeak(t *testing.T) {
 // same VM.
 func TestVMReuse_DeferRecover_StressRepeat(t *testing.T) {
 	src := `
-		safe_div := func(a, b) result {
+		safe_div := func(a, b) any result {
 			defer func() {
 				if recover() != undefined { result = -1 }
 			}()
@@ -256,7 +256,7 @@ func TestVMReuse_DeferRecover_StressRepeat(t *testing.T) {
 // across many tail-call re-entries AND across many whole VM runs.
 func TestVMReuse_NamedResult_WithTailCallAcrossRuns(t *testing.T) {
 	src := `
-		loop := func(n) r {
+		loop := func(n) any r {
 			if n == 0 { r = "done"; return }
 			return loop(n - 1)
 		}
@@ -273,7 +273,7 @@ func TestVMReuse_NamedResult_WithTailCallAcrossRuns(t *testing.T) {
 // its own correct output regardless of execution history.
 func TestVMReuse_Mixed_NamedDeferRecoverInterleaved(t *testing.T) {
 	scriptDeferRaise := `
-        f := func() res {
+        f := func() any res {
             defer func() {
                 if recover() != undefined { res = "rescued" }
             }()
@@ -283,7 +283,7 @@ func TestVMReuse_Mixed_NamedDeferRecoverInterleaved(t *testing.T) {
         out = f()
     `
 	scriptNamedOnly := `
-        g := func() r { /* never assigns r */ }
+        g := func() any r { /* never assigns r */ }
         out = is_undefined(g())
     `
 	scriptPlain := `

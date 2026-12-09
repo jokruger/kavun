@@ -56,7 +56,7 @@ Parse Error: expected ';', found i
 	at hello.kvn:2:7
 ```
 
-A variable is declared with `:=` or `var`; `=` assigns a declared one — `count = 1` on a name nothing declares:
+A variable is declared with `:=` or a type name (`any x`); `=` assigns a declared one — `count = 1` on a name nothing declares:
 
 ```text
 Compile Error: 'count' is not declared

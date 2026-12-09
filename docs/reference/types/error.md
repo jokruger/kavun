@@ -57,7 +57,7 @@ error(e).value()            // => "boom" — a string, not an error
 error(e, true)              // fatal; kind() and value() are still "user"/"boom"
 
 // a runtime error keeps its own diagnosis through the constructor
-c := func() r { defer func() { r = recover() }(); (1).nope() }()  // a caught invalid_method error
+c := func() any r { defer func() { r = recover() }(); (1).nope() }()  // a caught invalid_method error
 error(c).kind()             // => "invalid_method" — not relabelled to "user"
 error(c).is_runtime()       // => true — the category travels with the error too
 ```
@@ -83,7 +83,7 @@ and stops the unwinding; with nothing in flight it answers `undefined`.
 ```go
 io := import("io")
 
-safe_div := func(a, b) res {
+safe_div := func(a, b) any res {
     defer func() {
         e := recover()
         if e != undefined {
@@ -340,11 +340,11 @@ error("boom").is_runtime()         // => false
 error("boom").is_requirement()     // => false
 
 zero := 0
-e := func() r { defer func() { r = recover() }(); 1 / zero }()   // a recovered 1/0 error
+e := func() any r { defer func() { r = recover() }(); 1 / zero }()   // a recovered 1/0 error
 e.kind()                            // => "division_by_zero"
 e.is_runtime()                      // => true
 
-e = func() r { defer func() { r = recover() }(); require(false, {field: "amount"}) }()   // a recovered require
+e = func() any r { defer func() { r = recover() }(); require(false, {field: "amount"}) }()   // a recovered require
 e.kind()                            // => "requirement"
 e.is_requirement()                  // => true
 e.value()                           // => {"field": "amount"} — the payload, untouched

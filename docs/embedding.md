@@ -68,10 +68,10 @@ compiled, err := script.Compile()
 ```
 
 A binding is a global of the script that the host declares: the script reads it and assigns it (`out = …`, `?=`,
-`+=`, …) without declaring it. Every other variable the script declares itself, with `:=` or `var` — an assignment
-to a name neither the host nor the script declares is a compile error (`'total' is not declared`, hint `declare it:
-total := …`). A value the host reads back with `Get` is therefore a binding; a variable the script declares with
-`:=` is its own.
+`+=`, …) without declaring it. Every other variable the script declares itself, with `:=` or a type name
+(`any x`) — an assignment to a name neither the host nor the script declares is a compile error (`'total' is not
+declared`, hint `declare it: total := …`). A value the host reads back with `Get` is therefore a binding; a variable
+the script declares with `:=` is its own.
 
 A binding named like a builtin function (`min`, `len`, …; a `kavun.Eval`
 parameter included) is refused:

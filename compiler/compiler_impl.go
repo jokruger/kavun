@@ -46,6 +46,9 @@ type loop struct {
 
 // compileExpression compiles node; name is the static name path node is bound to ("" = none, see CompileNode).
 func (c *Compiler) compileExpression(node ast.Expression, name string) (err error) {
+	if declarationLeft(node) {
+		return c.errorf(node, "%s", typeDeclNotImplemented)
+	}
 	switch node := node.(type) {
 	case *scalar.Undefined:
 		_, err = c.emit(node, NewPushUndefined())
@@ -295,6 +298,9 @@ func (c *Compiler) compileExpression(node ast.Expression, name string) (err erro
 }
 
 func (c *Compiler) compileStatement(node ast.Statement) (err error) {
+	if declarationLeft(node) {
+		return c.errorf(node, "%s", typeDeclNotImplemented)
+	}
 	switch node := node.(type) {
 
 	case *statement.Expression:
@@ -713,8 +719,8 @@ func (c *Compiler) compileFunctionExpr(node *expression.Function, name string) (
 	// body, and is returned automatically by bare `return` and by exit-after-recover.
 	// Encoding: 0 means "no named result"; non-zero N means slot N-1.
 	var namedResult int
-	if node.Type.Result != nil {
-		rn := node.Type.Result.Name
+	if result := namedResultOf(node.Type); result != nil {
+		rn := result.Name
 		if rn == "_" {
 			return c.errorf(node, "named result cannot be '_'")
 		}
@@ -1320,13 +1326,16 @@ func (c *Compiler) compileReturnStmt(node *statement.Return) (err error) {
 		return c.errorf(node, "return not allowed outside function")
 	}
 
-	if node.Result == nil {
+	if len(node.Results) > 1 || node.Ellipsis.IsValid() {
+		return c.errorf(node, "%s", typeDeclNotImplemented) // lowerDeclarations refuses it first
+	}
+	if node.Result() == nil {
 		_, err = c.emit(node, NewReturn(false))
 		if err != nil {
 			return err
 		}
 	} else {
-		if err = c.CompileNode(node.Result); err != nil {
+		if err = c.CompileNode(node.Result()); err != nil {
 			return err
 		}
 		_, err = c.emit(node, NewReturn(true))
@@ -2103,7 +2112,11 @@ func (c *Compiler) compileUnpackStmt(node ast.Node, lhs, rhs []ast.Expression, o
 	if got, ok := literalPositions(rhs[0]); ok && c.checksLiterals() {
 		least, most, hasRest := core.UnpackBounds(targets)
 		if got < least || (!hasRest && got > most) {
-			return c.errorHint(rhs[0], core.UnpackCountHint, "%s", errs.NewUnpackCountError(core.UnpackExpected(least, most, hasRest), fmt.Sprintf("array of length %d", got)).Message)
+			h := core.UnpackCountHint
+			if a, ok := node.(*statement.Assign); ok && a.Declared {
+				h = declaredUnpackCountHint // `any a, any b = [1]`: the targets are written declared
+			}
+			return c.errorHint(rhs[0], h, "%s", errs.NewUnpackCountError(core.UnpackExpected(least, most, hasRest), fmt.Sprintf("array of length %d", got)).Message)
 		}
 	}
 
@@ -2273,6 +2286,9 @@ func (c *Compiler) compileModule(node ast.Node, modulePath, moduleName string, s
 		return cf, err
 	}
 	f, _ = desugarPlaceholders(f).(*ast.File)
+	if err := c.lowerDeclarations(f); err != nil {
+		return cf, err
+	}
 
 	if err := c.validatePreOptimization(modFile, modulePath, moduleName, f, c.moduleSymbolTable(), isFile); err != nil {
 		return cf, err
@@ -2457,6 +2473,9 @@ func (c *Compiler) errorf(node ast.Node, format string, args ...any) error {
 // that read as values (true, false, undefined), and an identifier row through one swapped pair. The placeholder `_`
 // gets none.
 func (c *Compiler) unresolvedError(node ast.Node, name string) error {
+	if name == "any" {
+		return c.errorf(node, "%s", anyValueMsg) // any(x): `any` exists in type position only
+	}
 	h := ""
 	if name != "_" {
 		free := func(target string) bool { return core.HintTarget(target, nil) }
@@ -2473,7 +2492,8 @@ func (c *Compiler) unresolvedError(node ast.Node, name string) error {
 }
 
 // undeclaredError is the compile error of an assignment — '=', '?=', a compound operator, '++' / '--' — to a plain
-// name no scope declares: a variable is declared only by ':=' or 'var' (a host binding is declared by the host).
+// name no scope declares: a variable is declared only by ':=' or a type name (a host binding is declared by the
+// host).
 // Its hint writes the declaration (declareHint); when a declared name is close (did-you-mean over the names visible
 // here) it offers that name too — a new variable or a misspelled one, the compiler cannot tell which. The
 // placeholder `_` gets none.

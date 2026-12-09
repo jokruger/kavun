@@ -108,7 +108,7 @@ func NewRuntimeErrorValue(kind string, category errs.Category, fatal bool, messa
 // error(e, true)              // fatal; kind() and value() are still "user"/"boom"
 //
 // // a runtime error keeps its own diagnosis through the constructor
-// c := func() r { defer func() { r = recover() }(); (1).nope() }()  // a caught invalid_method error
+// c := func() any r { defer func() { r = recover() }(); (1).nope() }()  // a caught invalid_method error
 // error(c).kind()             // => "invalid_method" — not relabelled to "user"
 // error(c).is_runtime()       // => true — the category travels with the error too
 // ```
@@ -135,7 +135,7 @@ func NewRuntimeErrorValue(kind string, category errs.Category, fatal bool, messa
 //
 //	io := import("io")
 //
-//	safe_div := func(a, b) res {
+//	safe_div := func(a, b) any res {
 //	    defer func() {
 //	        e := recover()
 //	        if e != undefined {

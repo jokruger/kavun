@@ -287,9 +287,11 @@ constant is shared, and anything constructed at run time is yours.
 
 A variable is declared by one of three forms, and only by them:
 
-- `var x` declares `x` in the current scope and initializes it to `undefined`.
-- `var x = expr` declares `x` in the current scope and assigns `expr`.
-- `x := expr` is shorthand for `var x = expr`.
+- `any x` declares `x` in the current scope and initializes it to `undefined`.
+- `any x = expr` declares `x` in the current scope and assigns `expr`.
+- `x := expr` is shorthand for `any x = expr`.
+
+`any` is a type name: written before a name, it declares a variable that holds any value. There is no `var`.
 
 Every other assignment — `x = expr`, `x ?= expr`, the compound operators (`+=`, `-=`, …) and `x++` / `x--` — writes
 a variable already declared, in the current scope or an enclosing one. On a name no scope declares it is a compile
@@ -330,14 +332,14 @@ part it is the same with the soft read, `d[k] = d[?k] ?? y`, `r.k = r.?k ?? y`. 
 a value is not written at all.
 
 ```go
-var x
+any x
 x ?= 10            // x is undefined: x = 10
 x ?= 20            // x is 10: nothing happens
 n := 0
 n ?= 5             // 0 is a value: n stays 0 (as "", false and [] do)
 port := undefined
 port ?= 8080       // 8080
-var opts
+any opts
 opts ?= f()        // f() is called only when opts is undefined
 limit ?= 10        // Compile Error: 'limit' is not declared
 
@@ -520,7 +522,7 @@ example, `x := 10` declares a new local variable `x` confined to the if block sc
 
 A *header* — a function/lambda's parameter list and named result, an `if`'s init clause, a `for`'s init clause, or a
 `for ... in` loop's key/value names — shares **one scope** with the block(s) it introduces. A name declared by a
-header cannot be redeclared with `:=` or `var` directly in that block; use `=` to reassign it instead:
+header cannot be redeclared with `:=` or a type name directly in that block; use `=` to reassign it instead:
 
 ```go
 if x := 10; x > 5 {
@@ -1441,19 +1443,20 @@ up()                                // "AB"
 
 ### Named return value
 
-A function can declare an optional named result between the parameter list and the body. The name is bound as a local
-variable initialized to `undefined`. A bare `return` (or falling off the end of the body) yields the current value of
-that variable; an explicit `return expr` overrides it.
+A function can declare an optional named result between the parameter list and the body, written with its type:
+`func(a) any r { … }` (an identifier right after `)` is a type, so `func(a) r { … }` is a compile error, unknown type
+`r`). The name is bound as a local variable initialized to `undefined`. A bare `return` (or falling off the end of
+the body) yields the current value of that variable; an explicit `return expr` overrides it.
 
 ```go
-counter := func() n {
+counter := func() any n {
     n = 0
     n = n + 1
     // implicit return n
 }
 counter()   // 1
 
-clamp := func(x, lo, hi) result {
+clamp := func(x, lo, hi) any result {
     if x < lo { result = lo; return }
     if x > hi { result = hi; return }
     result = x
@@ -1617,7 +1620,7 @@ Because `defer` works at the top level too, a whole script can carry one handler
 Combine `defer`, `recover()`, and a named result for Go-style error handling:
 
 ```go
-safe_div := func(a, b) result {
+safe_div := func(a, b) any result {
     defer func() {
         e := recover()
         if e != undefined {
@@ -1666,7 +1669,7 @@ For a function with a named result, `return EXPR` is sugar for `name = EXPR; ret
 the named result before defers run, so a deferred function can observe and mutate it by name:
 
 ```go
-inc := func(x) r {
+inc := func(x) any r {
     defer func() { r = r + 1 }()
     return x   // returns x + 1
 }

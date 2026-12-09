@@ -175,7 +175,10 @@ func emptyStmt(implicit bool, pos core.Pos) *statement.Empty {
 }
 
 func returnStmt(pos core.Pos, result ast.Expression) *statement.Return {
-	return &statement.Return{Result: result, ReturnPos: pos}
+	if result == nil {
+		return &statement.Return{ReturnPos: pos}
+	}
+	return &statement.Return{Results: []ast.Expression{result}, ReturnPos: pos}
 }
 
 func forStmt(
@@ -368,6 +371,25 @@ func softSelectorExpr(x, sel ast.Expression) *expression.Selector {
 	return &expression.Selector{Expr: x, Sel: sel, Soft: true}
 }
 
+// typeName is one name of a type expression at pos.
+func typeName(name string, pos core.Pos) ast.TypeName {
+	return ast.TypeName{Name: name, NamePos: pos, NameEnd: pos + core.Pos(len(name))}
+}
+
+func typeExpr(names ...ast.TypeName) *ast.TypeExpr {
+	return &ast.TypeExpr{Names: names}
+}
+
+// declTarget is a declared target: the type, then the form — "" (a plain name), "?" (soft) or "..." (rest, its
+// '...' at ellipsis) — then the name.
+func declTarget(te *ast.TypeExpr, form string, name *expression.Identifier, ellipsis ...core.Pos) *expression.UnpackTarget {
+	t := &expression.UnpackTarget{From: te.Pos(), Type: te, Name: name, Soft: form == "?" || form == "...?"}
+	if len(ellipsis) > 0 {
+		t.Ellipsis = ellipsis[0]
+	}
+	return t
+}
+
 func equalStmt(t *testing.T, expected, actual ast.Statement) {
 	if expected == nil || reflect.ValueOf(expected).IsNil() {
 		require.Nil(t, actual, "expected nil, but got not nil")
@@ -413,8 +435,11 @@ func equalStmt(t *testing.T, expected, actual ast.Statement) {
 		equalExpr(t, expected.Iterable, actual.(*statement.ForIn).Iterable)
 		equalStmt(t, expected.Body, actual.(*statement.ForIn).Body)
 		require.Equal(t, expected.ForPos, actual.(*statement.ForIn).ForPos)
+		equalForInDecl(t, expected.KeyDecl, actual.(*statement.ForIn).KeyDecl)
+		equalForInDecl(t, expected.ValueDecl, actual.(*statement.ForIn).ValueDecl)
 	case *statement.Return:
-		equalExpr(t, expected.Result, actual.(*statement.Return).Result)
+		equalExprs(t, expected.Results, actual.(*statement.Return).Results)
+		require.Equal(t, expected.Ellipsis, actual.(*statement.Return).Ellipsis)
 		require.Equal(t, expected.ReturnPos, actual.(*statement.Return).ReturnPos)
 	case *statement.Branch:
 		equalExpr(t, expected.Label, actual.(*statement.Branch).Label)
@@ -564,6 +589,7 @@ func equalExpr(t *testing.T, expected, actual ast.Expression) {
 		require.Equal(t, expected.From, a.From)
 		require.Equal(t, expected.Ellipsis, a.Ellipsis)
 		require.Equal(t, expected.Soft, a.Soft)
+		equalTypeExpr(t, expected.Type, a.Type)
 		equalExpr(t, expected.Name, a.Name)
 	default:
 		panic(fmt.Errorf("unknown type: %T", expected))
@@ -573,7 +599,46 @@ func equalExpr(t *testing.T, expected, actual ast.Expression) {
 func equalFuncType(t *testing.T, expected, actual *expression.FunctionType) {
 	require.Equal(t, expected.Params.LParen, actual.Params.LParen)
 	require.Equal(t, expected.Params.RParen, actual.Params.RParen)
+	require.Equal(t, expected.Params.VarArgs, actual.Params.VarArgs)
 	equalIdents(t, expected.Params.List, actual.Params.List)
+	require.Equal(t, len(expected.Params.Params), len(actual.Params.Params))
+	for i, d := range expected.Params.Params {
+		a := actual.Params.Params[i]
+		equalTypeExpr(t, d.Type, a.Type)
+		require.Equal(t, d.Soft, a.Soft)
+		equalExpr(t, d.Default, a.Default)
+	}
+	require.Equal(t, len(expected.Results), len(actual.Results))
+	for i, r := range expected.Results {
+		a := actual.Results[i]
+		equalTypeExpr(t, r.Type, a.Type)
+		require.Equal(t, r.Soft, a.Soft)
+		if r.Name == nil {
+			require.Nil(t, a.Name)
+		} else {
+			equalExpr(t, r.Name, a.Name)
+		}
+		equalExpr(t, r.Value, a.Value)
+	}
+}
+
+func equalForInDecl(t *testing.T, expected, actual *statement.ForInDecl) {
+	if expected == nil {
+		require.Nil(t, actual, "for-in declaration")
+		return
+	}
+	require.NotNil(t, actual, "for-in declaration")
+	equalTypeExpr(t, expected.Type, actual.Type)
+	require.Equal(t, expected.Soft, actual.Soft)
+}
+
+func equalTypeExpr(t *testing.T, expected, actual *ast.TypeExpr) {
+	if expected == nil {
+		require.Nil(t, actual, "type expression")
+		return
+	}
+	require.NotNil(t, actual, "type expression")
+	require.True(t, reflect.DeepEqual(expected.Names, actual.Names), "type expression %s, got %s", expected, actual)
 }
 
 func equalIdents(t *testing.T, expected, actual []*expression.Identifier) {
@@ -732,7 +797,6 @@ func TestScanner_Scan(t *testing.T) {
 		{tokens.Return, "return"},
 		{tokens.Export, "export"},
 		{tokens.NotKw, "not"},
-		{tokens.Var, "var"},
 	}
 
 	// combine
@@ -1079,22 +1143,22 @@ func TestParseAssignment(t *testing.T) {
 				p(1, 3)))
 	})
 
-	expectParse(t, "var a", func(p pfn) []ast.Statement {
+	expectParse(t, "any a", func(p pfn) []ast.Statement {
 		return stmts(
 			assignStmt(
-				exprs(ident("a", p(1, 5))),
-				exprs(undefinedLit(p(1, 1))),
-				tokens.Define,
-				p(1, 1)))
+				exprs(declTarget(typeExpr(typeName("any", p(1, 1))), "", ident("a", p(1, 5)))),
+				nil,
+				tokens.Assign,
+				core.NoPos))
 	})
 
-	expectParse(t, "var a = 5", func(p pfn) []ast.Statement {
+	expectParse(t, "any a = 5", func(p pfn) []ast.Statement {
 		return stmts(
 			assignStmt(
-				exprs(ident("a", p(1, 5))),
+				exprs(declTarget(typeExpr(typeName("any", p(1, 1))), "", ident("a", p(1, 5)))),
 				exprs(intLit(5, p(1, 9))),
-				tokens.Define,
-				p(1, 1)))
+				tokens.Assign,
+				p(1, 7)))
 	})
 
 	expectParse(t, "a, b = 5, 10", func(p pfn) []ast.Statement {
@@ -1569,7 +1633,10 @@ func TestParseConditional(t *testing.T) {
 		{`x := c ?[1] : [2]`, 8, "write if c then [1] else [2]"},
 		{`x := c ?a.?b : y`, 8, "write if c then a.?b else y"},
 		{`x := c ? a[?0] : b`, 8, "write if c then a[?0] else b"},
-		{`x := c ? f => f : g => -g`, 8, "write if c then f => f else g => -g"},
+		{`x := c ? (f) => f : g => -g`, 8, "write if c then (f) => f else g => -g"},
+		// `c ?f => f` reads as a lambda whose parameter is declared `c ?f` (an unparenthesized lambda parameter
+		// takes a type and '?'): no ternary is seen
+		{`x := c ? f => f : g => -g`, 0, ""},
 		{`x := a ? b : c ? d : e`, 8, "write if a then b else if c then d else e"},
 		{`x := a ? b ? c : d : e`, 8, "write if a then (if b then c else d) else e"},
 		{`x := (a ? b : c) ? d : e`, 9, "write if (if a then b else c) then d else e"},
@@ -1789,17 +1856,174 @@ func TestParseUnpackTargets(t *testing.T) {
 		// a target takes no size: an expression followed by '...' is refused wherever the list stands
 		`4...y, 2...m := s`: "a destructuring target is name, _, ?name or ...name ('...' comes before the rest target's name)",
 		`a, 2...b`:          "a destructuring target is name, _, ?name or ...name",
-		`n..._, a := v`:     "a destructuring target is name, _, ?name or ...name",
-		`n...?a, b = v`:     "a destructuring target is name, _, ?name or ...name",
+		// a type expression followed by a rest target is a declared rest: `n ..._`, `n ...?a`
+		`n..._, a := v`:     "'_' ignores a value: it takes no type",
+		`n...?a, b = v`:     "where one target of a list declares a type, every named target declares one",
 		`(n+1)...a, b := v`: "a destructuring target is name, _, ?name or ...name",
 		`f(x)...a, b := v`:  "a destructuring target is name, _, ?name or ...name",
 		`3...a := v`:        "a destructuring target is name, _, ?name or ...name",
 		`4....5 := v`:       "a destructuring target is name, _, ?name or ...name",
-		`for ?k, v in x {}`: "or a soft destructuring target (a, ?b := v), never a value",
+		`for ...k in x {}`:  "expected identifier",
 	} {
 		_, err := parseSource("test", []byte(src), nil)
 		require.Error(t, err, src)
 		require.True(t, strings.Contains(err.Error(), msg), "%s: %s", src, err.Error())
+	}
+}
+
+// TestParseDeclarations: every declaration form of a variable, a parameter, a result and a lambda parses and
+// renders as written; the forms that mix or misplace declarations are parse errors. Which names are types is the
+// compiler's business: a declaration is recognized by its shape alone.
+func TestParseDeclarations(t *testing.T) {
+	for _, src := range []string{
+		// variables
+		`x := 0`, `any x = 10`, `any x`, `int x = 10`, `int x`, `int ?x = f()`, `int ?x`, `int | string id = lookup(key)`,
+		`fs.file ?f`, `acme.account a = open()`, `undefined x`, `any | int x = 1`, `any a, any ?b`, `int a, string b`,
+		`for i, ?v in xs {}`, `for ?k, v in d {}`, `for ?v in xs {}`, `f := func(int _, any _) {}`,
+		// destructuring
+		`q, r := divmod(17, 5)`, `q, r = divmod(17, 5)`, `int q, int r = divmod(17, 5)`, `int q, any r = divmod(17, 5)`,
+		`int q, _ = divmod(17, 5)`, `string name, int age = person`, `int a, int ?b = v`, `int head, int ...tail = xs`,
+		`int head, any ...tail = xs`, `int a, _, ..._ = xs`,
+		// headers
+		`for i, string name in names {}`, `for int ?v in xs {}`, `for any k, any v in d {}`,
+		// parameters
+		`f := func(string s, int width, string | rune fill = ' ') string {}`, `f := func(a, ?b, c = 1, int ...rest) {}`,
+		`f := func(int x, int ?y, int z = 10, int ?w = 10) {}`, `f := func(?x, x2 = 10, ?y = 10) {}`,
+		`f := func(xs = []) {}`, `f := func(int ...xs) {}`, `f := func(fs.file f) {}`,
+		// results
+		`f := func(a) {}`, `f := func(a) any r {}`, `f := func(a) int {}`, `f := func(a) int r = 0 {}`,
+		`f := func(a) int | string r = "" {}`, `f := func(a) int r {}`, `f := func(a) int ?r {}`, `f := func(a) undefined {}`,
+		`f := func(int a, int b) int, int {}`, `f := func(int a, int b) int q = 0, int r = 0 {}`,
+		`f := func(xs) any lo, any hi {}`, `f := func(string s) int, any {}`, `f := func(xs) record r = {} {}`,
+		`f := func(a) r {}`,
+		// returns
+		`f := func() {return a, b}`, `f := func() {return xs...}`, `f := func() {return g()...}`,
+	} {
+		expectParseString(t, src, src)
+	}
+
+	// the lambda forms, as written
+	for src, want := range map[string]string{
+		`f := (int a, int b) => a + b`: `f := func(int a, int b) {return (a + b)}`,
+		`f := int x => x * 2`:          `f := func(int x) {return (x * 2)}`,
+		`f := (a, b = 1) => a + b`:     `f := func(a, b = 1) {return (a + b)}`,
+		`f := int ?x => x`:             `f := func(int ?x) {return x}`,
+		`f := ?x => x`:                 `f := func(?x) {return x}`,
+		`f := fs.file f => f`:          `f := func(fs.file f) {return f}`,
+		`f := (int | string x) => x`:   `f := func(int | string x) {return x}`,
+		`f := (a, b = [1, (2)]) => a`:  `f := func(a, b = [1, (2)]) {return a}`,
+		"int x\nany y = 2":             `int x; any y = 2`,
+		// headers
+		`for i = 0; i < 3; i++ {}`:          `for i = 0 ; (i < 3)  ; i++{}`,
+		`for i := 0; i < 3; i++ {}`:         `for i := 0 ; (i < 3)  ; i++{}`,
+		`for any i = 0; i < 3; i++ {}`:      `for any i = 0 ; (i < 3)  ; i++{}`,
+		`for int i = 0; i < 3; i++ {}`:      `for int i = 0 ; (i < 3)  ; i++{}`,
+		`if int x = f(); x {}`:              `if int x = f(); x {}`,
+		`f := func(a, b = a * 2) {}`:        `f := func(a, b = (a * 2)) {}`,
+		`f := func(int a) int r = a * 2 {}`: `f := func(int a) int r = (a * 2) {}`,
+	} {
+		expectParseString(t, src, want)
+	}
+
+	// the shapes
+	expectParse(t, "int | fs.file ?x = 1", func(p pfn) []ast.Statement {
+		return stmts(assignStmt(
+			exprs(declTarget(typeExpr(typeName("int", p(1, 1)), typeName("fs.file", p(1, 7))), "?", ident("x", p(1, 16)))),
+			exprs(intLit(1, p(1, 20))), tokens.Assign, p(1, 18)))
+	})
+	expectParse(t, "int a, any ...r = v", func(p pfn) []ast.Statement {
+		return stmts(assignStmt(
+			exprs(declTarget(typeExpr(typeName("int", p(1, 1))), "", ident("a", p(1, 5))),
+				declTarget(typeExpr(typeName("any", p(1, 8))), "...", ident("r", p(1, 15)), p(1, 12))),
+			exprs(ident("v", p(1, 19))), tokens.Assign, p(1, 17)))
+	})
+	expectParse(t, "for i, string ?s in xs {}", func(p pfn) []ast.Statement {
+		s := forInStmt(ident("i", p(1, 5)), ident("s", p(1, 16)), ident("xs", p(1, 21)), blockStmt(p(1, 24), p(1, 25)), p(1, 1))
+		s.ValueDecl = &statement.ForInDecl{Type: typeExpr(typeName("string", p(1, 8))), Soft: true}
+		return stmts(s)
+	})
+	expectParse(t, "func(int a, ?b = 1, ...c) int r = 0, any ?q {}", func(p pfn) []ast.Statement {
+		params := identList(p(1, 5), p(1, 25), true, ident("a", p(1, 10)), ident("b", p(1, 14)), ident("c", p(1, 24)))
+		params.Params = []expression.Param{
+			{Type: typeExpr(typeName("int", p(1, 6)))},
+			{Soft: true, Default: intLit(1, p(1, 18))},
+			{},
+		}
+		ft := funcType(params, p(1, 1))
+		ft.Results = []*expression.Result{
+			{Type: typeExpr(typeName("int", p(1, 27))), Name: ident("r", p(1, 31)), Value: intLit(0, p(1, 35))},
+			{Type: typeExpr(typeName("any", p(1, 38))), Soft: true, Name: ident("q", p(1, 43))},
+		}
+		return stmts(exprStmt(funcLit(ft, blockStmt(p(1, 45), p(1, 46)))))
+	})
+	expectParse(t, "func() { return a, b }", func(p pfn) []ast.Statement {
+		r := &statement.Return{ReturnPos: p(1, 10), Results: exprs(ident("a", p(1, 17)), ident("b", p(1, 20)))}
+		return stmts(exprStmt(funcLit(funcType(identList(p(1, 5), p(1, 6), false), p(1, 1)), blockStmt(p(1, 8), p(1, 22), r))))
+	})
+	expectParse(t, "func() { return xs... }", func(p pfn) []ast.Statement {
+		r := &statement.Return{ReturnPos: p(1, 10), Results: exprs(ident("xs", p(1, 17))), Ellipsis: p(1, 19)}
+		return stmts(exprStmt(funcLit(funcType(identList(p(1, 5), p(1, 6), false), p(1, 1)), blockStmt(p(1, 8), p(1, 23), r))))
+	})
+
+	// refused: the message, and the hint
+	for _, tc := range []struct{ src, msg, hint string }{
+		{`int q, r = v`, "where one target of a list declares a type, every named target declares one", "declare every name: int q, any r = …"},
+		{`q, int r = v`, "where one target of a list declares a type, every named target declares one", "declare every name: any q, int r = …"},
+		{`int q, ?r = v`, "where one target of a list declares a type, every named target declares one", "declare every name: int q, any ?r = …"},
+		{`int q, r := v`, "':=' declares untyped names; a declared type takes '='", "write int q, any r = …"},
+		{`int x := 1`, "':=' declares untyped names; a declared type takes '='", "write int x = …"},
+		{`int _ = v`, "'_' ignores a value: it takes no type", ""},
+		{`any a, any ...r`, "expected '='", ""},
+		{`var x, var y`, "there is no 'var'", "write any x, any y"},
+		{`int x += 1`, "expected '='", ""},
+		{`var x`, "there is no 'var'", "write any x"},
+		{`var x = f(1)`, "there is no 'var'", "write x := f(1)"},
+		{`var ?x = 1`, "there is no 'var'", "write any ?x = …"},
+		{`for var i = 0; i < 3; i++ {}`, "there is no 'var'", "write i := 0"},
+		{`for var k, v in d {}`, "there is no 'var'", "write for k, v in …"},
+		{`for i, var x in xs {}`, "there is no 'var'", "write for i, x in …"},
+		{`var x, y = 1, 2`, "there is no 'var'", "write x, y := …"},
+		{`var a, b := 1, 2`, "there is no 'var'", "write a, b := …"},
+		{`var x, int y = 1, 2`, "there is no 'var'", "write any x, int y = …"},
+		{`var ...r = xs`, "there is no 'var'", "write ...r := …"},
+		{`any ...r`, "expected '='", ""},
+		{`n...a := [1]`, "':=' declares untyped names; a declared type takes '='", ""},
+		{`f := func(var x) {}`, "there is no 'var'", "write any x"},
+		{`f := func() var r {}`, "there is no 'var'", "write any r"},
+		{`f := var x => x`, "there is no 'var'", "write any x"},
+		{`f := func(a, ?b, c) {}`, "optional parameters ('?name', 'name = value') come after the required ones and before the rest", ""},
+		{`f := func(a = 1, c) {}`, "optional parameters ('?name', 'name = value') come after the required ones and before the rest", ""},
+		{`f := func(...?a) {}`, "a rest parameter takes no '?'", ""},
+		{`f := func(int ...?a) {}`, "a rest parameter takes no '?'", ""},
+		{`f := func(...a = []) {}`, "a rest parameter takes no default value", ""},
+		{`f := func(a) int q, any {}`, "the results are all named or all unnamed", ""},
+		{`f := func(a) int, any r {}`, "the results are all named or all unnamed", ""},
+		{`f := int | string x => x`, "an unparenthesized lambda parameter takes one type name", "write (int | string x) => …"},
+		{`f := func() { return a, xs... }`, "a spread return takes one expression: return xs...", ""},
+		{`f := func(a) ?r {}`, "expected '{'", ""},
+		{`f := func(a) int = 0 {}`, "expected '{'", ""},
+		{`for int ...k in x {}`, "expected identifier", ""},
+	} {
+		_, err := parseSource("test", []byte(tc.src), nil)
+		var pe *parser.Error
+		require.True(t, errors.As(err, &pe), "%s: %v", tc.src, err)
+		require.True(t, strings.Contains(pe.Msg, tc.msg), "%s: %s", tc.src, pe.Msg)
+		require.Equal(t, tc.hint, pe.Hint, tc.src)
+	}
+}
+
+// TestParseDeclarationPrefixes parses every prefix of declaration sources: an incomplete declaration is a parse
+// error, never a panic.
+func TestParseDeclarationPrefixes(t *testing.T) {
+	for _, src := range []string{
+		`int | fs.file ?x = f(1)`, `int a, any ?b, any ...r = v`, `for i, string ?s in xs { }`,
+		`f := func(string s, int ?w = 1, string | rune ...fill) int q = 0, any ?r { return q, r }`,
+		`f := (int | string x, ?y, z = [1, (2)]) => x`, `f := int ?x => x`, `f := ?x => x`, `func() { return xs... }`,
+		`var a, var ?b = v`, `f := func(a) undefined { }`, `x := c ? f => f : g => -g`,
+	} {
+		for i := 0; i <= len(src); i++ {
+			_, _ = parseSource("test", []byte(src[:i]), nil)
+		}
 	}
 }
 
@@ -1938,13 +2162,13 @@ func TestParseFor(t *testing.T) {
 				p(1, 1)))
 	})
 
-	expectParse(t, "for var i = 0; i < 2; i++ {}", func(p pfn) []ast.Statement {
+	expectParse(t, "for any i = 0; i < 2; i++ {}", func(p pfn) []ast.Statement {
 		return stmts(
 			forStmt(
 				assignStmt(
-					exprs(ident("i", p(1, 9))),
+					exprs(declTarget(typeExpr(typeName("any", p(1, 5))), "", ident("i", p(1, 9)))),
 					exprs(intLit(0, p(1, 13))),
-					tokens.Define, p(1, 5)),
+					tokens.Assign, p(1, 11)),
 				binaryExpr(
 					ident("i", p(1, 16)),
 					intLit(2, p(1, 20)),
@@ -2145,14 +2369,14 @@ func TestParseIf(t *testing.T) {
 				p(1, 1)))
 	})
 
-	expectParse(t, "if var a = 5; a {}", func(p pfn) []ast.Statement {
+	expectParse(t, "if any a = 5; a {}", func(p pfn) []ast.Statement {
 		return stmts(
 			ifStmt(
 				assignStmt(
-					exprs(ident("a", p(1, 8))),
+					exprs(declTarget(typeExpr(typeName("any", p(1, 4))), "", ident("a", p(1, 8)))),
 					exprs(intLit(5, p(1, 12))),
-					tokens.Define,
-					p(1, 4)),
+					tokens.Assign,
+					p(1, 10)),
 				ident("a", p(1, 15)),
 				blockStmt(
 					p(1, 17), p(1, 18)),

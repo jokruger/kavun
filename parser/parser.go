@@ -29,7 +29,6 @@ var stmtStart = map[token.Token]bool{
 	tokens.If:       true,
 	tokens.Return:   true,
 	tokens.Export:   true,
-	tokens.Var:      true,
 }
 
 // Error represents a parser error.
@@ -1069,6 +1068,9 @@ func (p *Parser) parseOperand() ast.Expression {
 		return p.refuseConditional(conditionalOperandMsg)
 
 	case tokens.Question: // a '?' where an operand starts: `?1`, `f(?x)`, `[?1]`
+		if p.isLambdaHead() {
+			return p.parseLambda() // ?x => …
+		}
 		p.error(p.pos, softValueMsg)
 
 	case tokens.At: // an '@' where an operand starts: `@(0)`, a line that starts with `@(`
@@ -1277,16 +1279,15 @@ func (p *Parser) parseFuncType() *expression.FunctionType {
 
 	pos := p.expect(tokens.Func)
 	params := p.parseIdentList()
-	var result *expression.Identifier
-	if p.token == tokens.Ident {
-		// Optional named result: `func(args) name { ... }`.
-		// Disallow on a new line — the identifier must be on the same line as the closing paren of the parameter list.
-		result = p.parseIdent()
+	var results []*expression.Result
+	if p.isTypeStart() {
+		// the result declaration: an identifier right after ')' is a type (`func(a) int`, `func(a) any r`)
+		results = p.parseResults()
 	}
 	return &expression.FunctionType{
 		FuncPos: pos,
 		Params:  params,
-		Result:  result,
+		Results: results,
 	}
 }
 
@@ -1338,35 +1339,38 @@ func (p *Parser) parseIdentList() *expression.Identifiers {
 	}
 
 	var params []*expression.Identifier
+	var decls []expression.Param
 	lparen := p.expect(tokens.LParen)
 	inParams := p.inParams
 	p.inParams = true
 	defer func() { p.inParams = inParams }()
-	isVarArgs := false
+	isVarArgs, declared := false, false
 	if p.token != tokens.RParen {
-		if p.token == tokens.Ellipsis {
-			isVarArgs = true
-			p.next()
-		}
-
-		params = append(params, p.parseIdent())
-		for !isVarArgs && p.token == tokens.Comma {
-			p.next()
-			if p.token == tokens.Ellipsis {
-				isVarArgs = true
-				p.next()
+		for {
+			id, d, written, rest := p.parseParam()
+			params = append(params, id)
+			decls = append(decls, d)
+			declared = declared || written
+			isVarArgs = rest
+			if isVarArgs || p.token != tokens.Comma {
+				break
 			}
-			params = append(params, p.parseIdent())
+			p.next()
 		}
 	}
 
 	rparen := p.expect(tokens.RParen)
-	return &expression.Identifiers{
+	list := &expression.Identifiers{
 		LParen:  lparen,
 		RParen:  rparen,
 		VarArgs: isVarArgs,
 		List:    params,
 	}
+	if declared {
+		list.Params = decls
+		p.checkParamOrder(list)
+	}
+	return list
 }
 
 // parseStmt parses one statement, recording whether it begins with a word from another language (leadHint) for
@@ -1392,7 +1396,7 @@ func (p *Parser) parseStmtBody() (stmt ast.Statement) {
 		tokens.Func, tokens.Ident, tokens.Int,
 		tokens.Float, tokens.Decimal, tokens.Char, tokens.ByteChar, tokens.String, tokens.RunesString, tokens.BytesString,
 		tokens.TimeString, tokens.DateString, tokens.UUIDString, tokens.RawString, tokens.FString, tokens.True, tokens.False,
-		tokens.Undefined, tokens.Import, tokens.Var, tokens.LParen, tokens.LBrace,
+		tokens.Undefined, tokens.Import, tokens.LParen, tokens.LBrace,
 		tokens.LBrack, tokens.Add, tokens.Sub, tokens.Mul, tokens.And, tokens.Xor,
 		tokens.Not, tokens.Question, tokens.Ellipsis: // '?' and '...' start a destructuring target
 		s := p.parseSimpleStmt(false)
@@ -1662,14 +1666,24 @@ func (p *Parser) parseReturnStmt() ast.Statement {
 	pos := p.pos
 	p.expect(tokens.Return)
 
-	var x ast.Expression
+	var list []ast.Expression
+	var ellipsis core.Pos
 	if p.token != tokens.Semicolon && p.token != tokens.RBrace {
-		x = p.parseExpr()
+		list = p.parseExprList()
+		if p.token == tokens.Ellipsis {
+			// `return xs...`: the spread
+			ellipsis = p.pos
+			if len(list) > 1 {
+				p.error(ellipsis, spreadReturnMsg)
+			}
+			p.next()
+		}
 	}
 	p.expectSemi()
 	return &statement.Return{
 		ReturnPos: pos,
-		Result:    x,
+		Results:   list,
+		Ellipsis:  ellipsis,
 	}
 }
 
@@ -1705,35 +1719,9 @@ func (p *Parser) parseExportStmt() ast.Statement {
 	}
 }
 
-func (p *Parser) parseVarStmt() ast.Statement {
-	if p.trace {
-		defer untracep(tracep(p, "VarStmt"))
-	}
-
-	pos := p.expect(tokens.Var)
-	ident := p.parseIdent()
-
-	rhs := ast.Expression(&scalar.Undefined{TokenPos: pos})
-	if p.token == tokens.Assign {
-		p.next()
-		rhs = p.parseExpr()
-	}
-
-	return &statement.Assign{
-		LHS:      []ast.Expression{ident},
-		RHS:      []ast.Expression{rhs},
-		Token:    tokens.Define,
-		TokenPos: pos,
-	}
-}
-
 func (p *Parser) parseSimpleStmt(forIn bool) ast.Statement {
 	if p.trace {
 		defer untracep(tracep(p, "SimpleStmt"))
-	}
-
-	if p.token == tokens.Var {
-		return p.parseVarStmt()
 	}
 
 	prevForInLHS := p.forInLHS
@@ -1745,6 +1733,12 @@ func (p *Parser) parseSimpleStmt(forIn bool) ast.Statement {
 	p.forInLHS = prevForInLHS
 	if !p.forInLHS {
 		p.forInNest = 0
+	}
+	if isDeclList(x) {
+		return p.parseDeclStmt(x, forIn)
+	}
+	if forIn && p.token == tokens.In {
+		return p.parseForInTargets(x) // for k, v in xs, for i, ?v in xs
 	}
 	if p.token != tokens.Assign && p.token != tokens.Define {
 		p.refuseUnpackTargets(x)
@@ -1760,43 +1754,6 @@ func (p *Parser) parseSimpleStmt(forIn bool) ast.Statement {
 			RHS:      y,
 			Token:    tok,
 			TokenPos: pos,
-		}
-	case tokens.In:
-		if forIn {
-			p.next()
-			y := p.parseExpr()
-
-			var key, value *expression.Identifier
-			var ok bool
-			solo := false
-			switch len(x) {
-			case 1:
-				solo = true
-				key = &expression.Identifier{Name: "_", NamePos: x[0].Pos()}
-
-				value, ok = x[0].(*expression.Identifier)
-				if !ok {
-					p.errorExpected(x[0].Pos(), "identifier")
-					value = &expression.Identifier{Name: "_", NamePos: x[0].Pos()}
-				}
-			case 2:
-				key, ok = x[0].(*expression.Identifier)
-				if !ok {
-					p.errorExpected(x[0].Pos(), "identifier")
-					key = &expression.Identifier{Name: "_", NamePos: x[0].Pos()}
-				}
-				value, ok = x[1].(*expression.Identifier)
-				if !ok {
-					p.errorExpected(x[1].Pos(), "identifier")
-					value = &expression.Identifier{Name: "_", NamePos: x[1].Pos()}
-				}
-			}
-			return &statement.ForIn{
-				Key:      key,
-				Value:    value,
-				Iterable: y,
-				Solo:     solo,
-			}
 		}
 	}
 
@@ -1863,6 +1820,9 @@ func (p *Parser) parseTargetList() (list []ast.Expression) {
 
 // parseTargetItem reads one item of parseTargetList.
 func (p *Parser) parseTargetItem() ast.Expression {
+	if p.isDeclHead() {
+		return p.parseDeclTarget() // int x, any ?b, int ...tail
+	}
 	switch p.token {
 	case tokens.Question:
 		pos := p.pos
@@ -1996,8 +1956,10 @@ func (p *Parser) parseLambda() ast.Expression {
 	}
 
 	var params *expression.Identifiers
-	switch p.token {
-	case tokens.Ident: // x =>
+	switch {
+	case p.isTypedLambdaHead(): // int x =>, int ?x =>, ?x =>
+		params = p.parseLambdaParam()
+	case p.token == tokens.Ident: // x =>
 		fpos := p.pos
 		arg := p.parseIdent()
 		params = &expression.Identifiers{
@@ -2006,10 +1968,11 @@ func (p *Parser) parseLambda() ast.Expression {
 			List:    []*expression.Identifier{arg},
 			RParen:  p.pos,
 		}
-	case tokens.LParen: // () =>
+	case p.token == tokens.LParen: // () =>
 		params = p.parseIdentList()
 	default:
 		p.errorExpected(p.pos, "lambda parameter list")
+		params = &expression.Identifiers{LParen: p.pos, RParen: p.pos}
 	}
 
 	apos := p.expect(tokens.Arrow)
@@ -2030,7 +1993,7 @@ func (p *Parser) parseLambda() ast.Expression {
 			Stmts: []ast.Statement{
 				&statement.Return{
 					ReturnPos: apos,
-					Result:    expr,
+					Results:   []ast.Expression{expr},
 				},
 			},
 		}
@@ -2057,37 +2020,14 @@ func (p *Parser) isLambdaHead() bool {
 		p.scanner.Restore(bkp)
 	}
 
-	// () =>
+	// int x =>, int ?x =>, ?x =>
+	if p.isTypedLambdaHead() {
+		return true
+	}
+
+	// () =>, (a, b) =>, (int a, b = 1) =>
 	if p.token == tokens.LParen {
-		bkp := p.scanner.Backup()
-		t, _, _ := p.scanner.Scan()
-		arg := false
-		for {
-			switch {
-			case t == tokens.RParen:
-				t, _, _ = p.scanner.Scan()
-				if t == tokens.Arrow {
-					p.scanner.Restore(bkp)
-					return true
-				}
-				p.scanner.Restore(bkp)
-				return false
-
-			case t == tokens.Ident && !arg:
-				t, _, _ = p.scanner.Scan()
-				arg = true
-				continue
-
-			case t == tokens.Comma && arg:
-				t, _, _ = p.scanner.Scan()
-				arg = false
-				continue
-
-			default:
-				p.scanner.Restore(bkp)
-				return false
-			}
-		}
+		return p.isParenLambdaHead()
 	}
 
 	return false

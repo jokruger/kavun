@@ -113,7 +113,6 @@ var spellings = [...]string{
 	tokens.NotKw:     "not",
 	tokens.Undefined: "undefined",
 	tokens.Import:    "import",
-	tokens.Var:       "var",
 	tokens.Defer:     "defer",
 	keywordEnd:       "",
 }

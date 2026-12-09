@@ -920,7 +920,7 @@ func TestIndexAssignable(t *testing.T) {
 
 	// the multi-write: a type with AssignIndexMany (string-dict) is written all-or-nothing through it; one without
 	// (string-array, string-circle) refuses every multi-write before anything is written, while its single write works
-	try := "try := func(f) result { defer func(){ e := recover(); if e != undefined { result = e.kind() } }(); f(); result = \"ok\" }\n"
+	try := "try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e.kind() } }(); f(); result = \"ok\" }\n"
 	before := stringDictWriteManyCalls.Load()
 	expectRun(t, `d["a", "C"] = ["x", "y"]; out = [d["a"], d["c"], d["b"]]`, Opts().Symbol("d", dict()).Skip2ndPass(), ARR{"x", "y", "bar"})
 	expectRun(t, `d["Z",] = ["z"]; ks := ["a", "b"]; d[ks] = "pq"; d[[]] = []; out = [d["z"], d["a"], d["b"]]`, Opts().Symbol("d", dict()).Skip2ndPass(), ARR{"z", "p", "q"})
@@ -961,7 +961,7 @@ func TestIterable(t *testing.T) {
 func TestHostHookPanic_ContainedAsFatalInternalError(t *testing.T) {
 	// A panicking host hook must never cross Compiled.Run. It becomes a fatal internal error, so a script-level
 	// recover() does NOT see it, and the same VM stays usable for the next run.
-	src := `f := func() r { defer func(){ e := recover(); if e != undefined { r = "recovered" } }(); r = p.kaboom() }
+	src := `f := func() any r { defer func(){ e := recover(); if e != undefined { r = "recovered" } }(); r = p.kaboom() }
 			out = f()`
 
 	assertContained := func(t *testing.T, err error) {

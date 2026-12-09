@@ -1,14 +1,25 @@
 package statement
 
 import (
+	"strings"
+
 	"github.com/jokruger/kavun/ast"
 	"github.com/jokruger/kavun/core"
 )
 
-// Return represents a return statement.
+// Return represents a return statement: `return`, `return e`, `return a, b`, or the spread `return xs...`.
 type Return struct {
 	ReturnPos core.Pos
-	Result    ast.Expression
+	Results   []ast.Expression // empty for a bare return
+	Ellipsis  core.Pos         // the '...' of `return xs...`; NoPos otherwise
+}
+
+// Result answers the one expression of `return e`, nil for a bare return, a list or a spread.
+func (s *Return) Result() ast.Expression {
+	if len(s.Results) != 1 || s.Ellipsis.IsValid() {
+		return nil
+	}
+	return s.Results[0]
 }
 
 func (s *Return) StatementNode() {}
@@ -20,15 +31,26 @@ func (s *Return) Pos() core.Pos {
 
 // End returns the position of first character immediately after the node.
 func (s *Return) End() core.Pos {
-	if s.Result != nil {
-		return s.Result.End()
+	if s.Ellipsis.IsValid() {
+		return s.Ellipsis + 3
+	}
+	if n := len(s.Results); n > 0 {
+		return s.Results[n-1].End()
 	}
 	return s.ReturnPos + 6
 }
 
 func (s *Return) String() string {
-	if s.Result != nil {
-		return "return " + s.Result.String()
+	if len(s.Results) == 0 {
+		return "return"
 	}
-	return "return"
+	list := make([]string, len(s.Results))
+	for i, x := range s.Results {
+		list[i] = x.String()
+	}
+	r := "return " + strings.Join(list, ", ")
+	if s.Ellipsis.IsValid() {
+		r += "..."
+	}
+	return r
 }

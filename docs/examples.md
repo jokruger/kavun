@@ -282,7 +282,7 @@ catch a raised error (whether produced by the VM or via the `raise` builtin). Fa
 internal invariant, `raise(x, true)`) are not recoverable.
 
 ```go
-safe_div := func(a, b) result {
+safe_div := func(a, b) any result {
     defer func() {
         e := recover()
         if e != undefined {

@@ -163,6 +163,9 @@ func O3() *OptimizationConfig {
 // doc comment).
 func (c *Compiler) Optimize(node ast.Node) (ast.Node, error) {
 	node = desugarPlaceholders(node)
+	if err := c.lowerDeclarations(node); err != nil {
+		return nil, err
+	}
 
 	if c.oc == nil || c.oc.MaxPasses <= 0 {
 		return node, nil
@@ -572,7 +575,7 @@ func topLevelDeclarations(file *ast.File) map[string]int {
 	return out
 }
 
-// propagateConstants replaces reads of variables declared as `x := <literal>` (or `var x = <literal>`) with the literal
+// propagateConstants replaces reads of variables declared as `x := <literal>` (or `any x = <literal>`) with the literal
 // itself, but only in strictly safe cases:
 //   - The declaration is a single-LHS := with a literal RHS. A plain '=' never declares: at the top level it writes a
 //     host binding, whose reads before it see the host's value.

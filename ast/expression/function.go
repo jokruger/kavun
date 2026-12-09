@@ -24,7 +24,7 @@ func (e *Function) End() core.Pos {
 }
 
 func (e *Function) String() string {
-	return "func" + e.Type.Params.String() + " " + e.Body.String()
+	return e.Type.String() + " " + e.Body.String()
 }
 
 func (e *Function) IsUndefinedLiteral() bool {

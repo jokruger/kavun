@@ -98,7 +98,7 @@ func IntValue(i int64) Value {
 //
 //	io := import("io")
 //
-//	checked_add := func(a, b) res {
+//	checked_add := func(a, b) any res {
 //	    defer func() {
 //	        e := recover()
 //	        if e != undefined { res = undefined; io.print("overflow: ", string(e)) }

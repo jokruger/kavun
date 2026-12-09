@@ -1,19 +1,60 @@
 package expression
 
 import (
+	"strings"
+
+	"github.com/jokruger/kavun/ast"
 	"github.com/jokruger/kavun/core"
 )
 
-// FunctionType represents a function type definition.
+// FunctionType represents a function type definition: the parameter list and the result declaration after it.
 type FunctionType struct {
 	FuncPos core.Pos
 	Params  *Identifiers
 
-	// Result is the optional named return identifier:
-	//   func(a, b) name { ... }
-	// When non-nil, `name` is allocated as a local pre-initialized to undefined; bare `return` and exit-after-recover
-	// return its current value.
-	Result *Identifier
+	// Results is the result declaration written after the parameter list, one entry per result: empty when none is
+	// written (`func(a) { }`), one for `func(a) int { }` or `func(a) any r { }`, several for a result list
+	// (`func(a, b) int q = 0, int r = 0 { }`). A lambda has none.
+	Results []*Result
+}
+
+// Result is one result of a function's result declaration: a type expression, optionally a name ('?' marks it soft)
+// and the value the named result starts with.
+type Result struct {
+	Type    *ast.TypeExpr
+	Soft    bool           // ?name
+	Name    *Identifier    // nil: unnamed
+	Value   ast.Expression // nil: none
+	SoftPos core.Pos       // the '?' of a soft name; NoPos when none
+}
+
+func (r *Result) Pos() core.Pos {
+	return r.Type.Pos()
+}
+
+func (r *Result) End() core.Pos {
+	switch {
+	case r.Value != nil:
+		return r.Value.End()
+	case r.Name != nil:
+		return r.Name.End()
+	}
+	return r.Type.End()
+}
+
+func (r *Result) String() string {
+	s := r.Type.String()
+	if r.Name != nil {
+		s += " "
+		if r.Soft {
+			s += "?"
+		}
+		s += r.Name.Name
+	}
+	if r.Value != nil {
+		s += " = " + r.Value.String()
+	}
+	return s
 }
 
 func (e *FunctionType) Pos() core.Pos {
@@ -21,15 +62,27 @@ func (e *FunctionType) Pos() core.Pos {
 }
 
 func (e *FunctionType) End() core.Pos {
-	if e.Result != nil {
-		return e.Result.End()
+	if n := len(e.Results); n > 0 {
+		return e.Results[n-1].End()
 	}
 	return e.Params.End()
 }
 
+// ResultsString renders the result declaration as written, "" when there is none.
+func (e *FunctionType) ResultsString() string {
+	if len(e.Results) == 0 {
+		return ""
+	}
+	list := make([]string, len(e.Results))
+	for i, r := range e.Results {
+		list[i] = r.String()
+	}
+	return strings.Join(list, ", ")
+}
+
 func (e *FunctionType) String() string {
-	if e.Result != nil {
-		return "func" + e.Params.String() + " " + e.Result.Name
+	if r := e.ResultsString(); r != "" {
+		return "func" + e.Params.String() + " " + r
 	}
 	return "func" + e.Params.String()
 }

@@ -208,7 +208,7 @@ func bracketDepth(code string) int {
 const (
 	docGot = "__doc_got"
 	docErr = "__doc_err"
-	docTry = "__doc_try := func(f) r { defer func() { e := recover(); if e != undefined { r = [e] } }(); f() }"
+	docTry = "__doc_try := func(f) any r { defer func() { e := recover(); if e != undefined { r = [e] } }(); f() }"
 )
 
 // nonErrorRaise is the kind a Check reports for a raise of a value that is not an error.

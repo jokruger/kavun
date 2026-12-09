@@ -1,0 +1,661 @@
+package parser
+
+import (
+	"strings"
+
+	"github.com/jokruger/kavun/ast"
+	"github.com/jokruger/kavun/ast/expression"
+	"github.com/jokruger/kavun/ast/statement"
+	"github.com/jokruger/kavun/core"
+	"github.com/jokruger/kavun/core/token"
+	"github.com/jokruger/kavun/core/token/tokens"
+	"github.com/jokruger/kavun/internal/hint"
+)
+
+// Declarations. A type name creates a new variable, as ':=' does: `int x = 1`, `any x`, `int ?x`, `int q, any r =
+// v`, `for int i = 0; …`, `for i, string name in names`. A parameter is `T name`, `?name`, `name = default`,
+// `T ...rest`; a result declaration follows a function's parameter list (`func(a) int`, `func(a) any r`,
+// `func(a) int q = 0, int r = 0`).
+//
+// A declaration is recognized by its shape, never by what a name is: a type expression — names, plain or dotted,
+// joined by '|' — directly followed by a name (optionally '?' or '...' before it), which no expression is. Which
+// names are types is the compiler's business: type position has its own lookup.
+
+const (
+	// declMixMsg refuses a target list mixing declared and undeclared names (`int q, r = v`)
+	declMixMsg = "where one target of a list declares a type, every named target declares one"
+	// declDefineMsg refuses a declared type before ':=' (`int x := 1`, `int q, r := v`)
+	declDefineMsg = "':=' declares untyped names; a declared type takes '='"
+	// blankTypeMsg refuses a type on '_' (`int _ = v`, `int q, int _ = v`)
+	blankTypeMsg = "'_' ignores a value: it takes no type"
+	// restSoftParamMsg refuses `...?xs` / `T ...?xs` in a parameter list
+	restSoftParamMsg = "a rest parameter takes no '?'"
+	// restDefaultMsg refuses a default value on the rest parameter
+	restDefaultMsg = "a rest parameter takes no default value"
+	// optionalOrderMsg refuses a required parameter after an optional one
+	optionalOrderMsg = "optional parameters ('?name', 'name = value') come after the required ones and before the rest"
+	// resultNamesMsg refuses a result list mixing named and unnamed results
+	resultNamesMsg = "the results are all named or all unnamed"
+	// lambdaUnionMsg refuses several types on an unparenthesized lambda parameter (`int | string x => …`)
+	lambdaUnionMsg = "an unparenthesized lambda parameter takes one type name"
+	// varMsg refuses `var`: a type name or ':=' declares
+	varMsg = "there is no 'var': ':=' or a type name declares a variable ('any' for any value)"
+	// spreadReturnMsg refuses a spread return of several expressions (`return a, xs...`)
+	spreadReturnMsg = "a spread return takes one expression: return xs..."
+)
+
+// varWord is the declarer of other languages, refused where a type is written.
+const varWord = "var"
+
+// isTypeStart reports whether the current token may begin a type name: an identifier, or `undefined` (a type name
+// of a whole result declaration only — the compiler refuses it elsewhere).
+func (p *Parser) isTypeStart() bool {
+	return p.token == tokens.Ident || p.token == tokens.Undefined
+}
+
+// scanAhead runs scan over the tokens after the current one, with the scanner's error reporting muted, and
+// restores the scanner afterwards.
+func (p *Parser) scanAhead(scan func(next func() token.Token) bool) bool {
+	restore := p.lookahead()
+	defer restore()
+	return scan(func() token.Token {
+		t, _, _ := p.scanner.Scan()
+		return t
+	})
+}
+
+// skipTypeExpr reads the rest of a type expression whose first token (a type-name start) is behind it, answering
+// the token after the expression, or ILLEGAL when what follows a '.' or a '|' is no name.
+func skipTypeExpr(next func() token.Token) token.Token {
+	t := next()
+	for {
+		for t == tokens.Period {
+			if t = next(); t != tokens.Ident {
+				return tokens.Illegal
+			}
+			t = next()
+		}
+		if t != tokens.Or {
+			return t
+		}
+		if t = next(); t != tokens.Ident && t != tokens.Undefined {
+			return tokens.Illegal
+		}
+		t = next()
+	}
+}
+
+// declFollows reports whether t may follow a declared target of a statement: the end of the target list ('=',
+// ':=', an assignment operator, ',', `in`) or of the statement (a bare declaration).
+func declFollows(t token.Token) bool {
+	switch t {
+	case tokens.Assign, tokens.Define, tokens.Comma, tokens.In, tokens.Semicolon, tokens.RBrace, tokens.EOF,
+		tokens.AddAssign, tokens.SubAssign, tokens.MulAssign, tokens.QuoAssign, tokens.RemAssign, tokens.AndAssign,
+		tokens.OrAssign, tokens.XorAssign, tokens.ShlAssign, tokens.ShrAssign, tokens.AndNotAssign,
+		tokens.QuestionAssign, tokens.Inc, tokens.Dec:
+		return true
+	}
+	return false
+}
+
+// isDeclHead reports whether a declared target starts at the current token: a type expression, then a name —
+// `?` or `...` (and the refused `...?`) may come before it — then a token that ends a target (declFollows).
+func (p *Parser) isDeclHead() bool {
+	if !p.isTypeStart() {
+		return false
+	}
+	switch p.peekToken() {
+	case tokens.Ident, tokens.Period, tokens.Or, tokens.Question, tokens.Ellipsis:
+	default:
+		return false
+	}
+	return p.scanAhead(func(next func() token.Token) bool {
+		t := skipTypeExpr(next)
+		switch t {
+		case tokens.Question:
+			t = next()
+		case tokens.Ellipsis:
+			if t = next(); t == tokens.Question {
+				t = next()
+			}
+		}
+		return t == tokens.Ident && declFollows(next())
+	})
+}
+
+// parseTypeExpr parses a type expression: type names joined by '|'.
+func (p *Parser) parseTypeExpr() *ast.TypeExpr {
+	if p.trace {
+		defer untracep(tracep(p, "TypeExpr"))
+	}
+
+	te := &ast.TypeExpr{}
+	for {
+		te.Names = append(te.Names, p.parseTypeName())
+		if p.token != tokens.Or {
+			return te
+		}
+		p.next()
+	}
+}
+
+// parseTypeName parses one name of a type expression: `undefined`, or identifiers joined by '.'.
+func (p *Parser) parseTypeName() ast.TypeName {
+	pos := p.pos
+	if p.token == tokens.Undefined {
+		p.next()
+		return ast.TypeName{Name: "undefined", NamePos: pos, NameEnd: pos + core.Pos(len("undefined"))}
+	}
+	if p.token != tokens.Ident {
+		p.errorExpected(pos, "type name")
+		return ast.TypeName{Name: "_", NamePos: pos, NameEnd: pos}
+	}
+	var sb strings.Builder
+	sb.WriteString(p.tokenLit)
+	end := pos + core.Pos(len(p.tokenLit))
+	p.next()
+	for p.token == tokens.Period {
+		p.next()
+		if p.token != tokens.Ident {
+			p.errorExpected(p.pos, "type name")
+			break
+		}
+		sb.WriteString(".")
+		sb.WriteString(p.tokenLit)
+		end = p.pos + core.Pos(len(p.tokenLit))
+		p.next()
+	}
+	return ast.TypeName{Name: sb.String(), NamePos: pos, NameEnd: end}
+}
+
+// isVarType reports whether te is the word `var`, written where a type goes.
+func isVarType(te *ast.TypeExpr) bool {
+	return te != nil && len(te.Names) == 1 && te.Names[0].Name == varWord
+}
+
+// parseDeclTarget parses a declared target of a target list (isDeclHead): `T name`, `T ?name`, `T ...name`.
+func (p *Parser) parseDeclTarget() ast.Expression {
+	from := p.pos
+	t := &expression.UnpackTarget{From: from, Type: p.parseTypeExpr()}
+	switch p.token {
+	case tokens.Question:
+		t.Soft = true
+		p.next()
+	case tokens.Ellipsis:
+		t.Ellipsis = p.pos
+		p.next()
+		t.Soft = p.parseTargetSoftMark()
+	}
+	t.Name = p.parseIdent()
+	return t
+}
+
+// declaredTarget answers x as a declared target of a target list.
+func declaredTarget(x ast.Expression) (*expression.UnpackTarget, bool) {
+	t, ok := x.(*expression.UnpackTarget)
+	return t, ok && t.Type != nil
+}
+
+// isDeclList reports whether a target list declares: one of its targets carries a type.
+func isDeclList(list []ast.Expression) bool {
+	for _, x := range list {
+		if _, ok := declaredTarget(x); ok {
+			return true
+		}
+	}
+	return false
+}
+
+// isBlankTarget reports whether x is `_` or `..._`: a target that names nothing, so it takes no type.
+func isBlankTarget(x ast.Expression) bool {
+	switch t := x.(type) {
+	case *expression.Identifier:
+		return t.Name == "_"
+	case *expression.UnpackTarget:
+		return t.Type == nil && !t.Soft && t.Name.Name == "_"
+	}
+	return false
+}
+
+// declTargetsText renders a declaring target list for a hint: every named target declared, an undeclared one as
+// `any` (`int q, any r`).
+func declTargetsText(list []ast.Expression) string {
+	parts := make([]string, len(list))
+	for i, x := range list {
+		switch {
+		case isBlankTarget(x):
+			parts[i] = x.String()
+		default:
+			if _, ok := declaredTarget(x); ok {
+				parts[i] = x.String()
+			} else {
+				parts[i] = "any " + x.String()
+			}
+		}
+	}
+	return strings.Join(parts, ", ")
+}
+
+// parseDeclStmt finishes a simple statement whose target list declares (isDeclList), the list x read: `T name =
+// e`, a list `int q, any r = v`, a bare declaration `any x` / `int ?x` (one target), or — forIn — the names of a
+// for-in.
+func (p *Parser) parseDeclStmt(x []ast.Expression, forIn bool) ast.Statement {
+	if forIn && p.token == tokens.In {
+		return p.parseForInTargets(x)
+	}
+
+	// `var x`: refused, the hint written from the statement
+	varPos := core.NoPos
+	for _, e := range x {
+		if t, ok := declaredTarget(e); ok && isVarType(t.Type) {
+			varPos = t.From
+			break
+		}
+	}
+
+	// `int _`: '_' ignores a value
+	for _, e := range x {
+		if t, ok := declaredTarget(e); ok && t.Name.Name == "_" && !varPos.IsValid() {
+			p.error(t.From, blankTypeMsg)
+		}
+	}
+
+	// a hint writes the declaration with the types written — unless one is a word of another language's statement
+	// (`begin x := 1`): what was meant is no declaration, and the statement's word hint is given instead (leadHint)
+	// — and a ':=' after a declared rest (`n...a := v`) gets none: `n ...a` may well be no declaration at all
+	foreign, rest := false, false
+	for _, e := range x {
+		if t, ok := declaredTarget(e); ok {
+			if class, _ := hint.Word(t.Type.Names[0].Name); class == hint.WordAtStatement || class == hint.WordAtFunction {
+				foreign = true
+			}
+			if t.IsRest() {
+				rest = true
+			}
+		}
+	}
+	declHint := func(h string) string {
+		if foreign {
+			return ""
+		}
+		return hint.Fit(h)
+	}
+	if p.token == tokens.Define && !varPos.IsValid() {
+		// `int x := 1`: a type declares with '='
+		h := declHint("write " + declTargetsText(x) + " = …")
+		if rest {
+			h = ""
+		}
+		p.errorHint(p.pos, declDefineMsg, h)
+	} else if !varPos.IsValid() {
+		for _, e := range x {
+			if _, ok := declaredTarget(e); ok || isBlankTarget(e) {
+				continue
+			}
+			p.errorHint(e.Pos(), declMixMsg, declHint("declare every name: "+declTargetsText(x)+" = …"))
+			break
+		}
+	}
+
+	switch p.token {
+	case tokens.Assign, tokens.Define:
+		pos, tok := p.pos, p.token
+		p.next()
+		y := p.parseExprList()
+		if varPos.IsValid() {
+			p.refuseVar(varPos, x, y)
+		}
+		return &statement.Assign{LHS: x, RHS: y, Token: tok, TokenPos: pos}
+	}
+	if varPos.IsValid() {
+		p.refuseVar(varPos, x, nil)
+	}
+	if !declFollows(p.token) || p.token == tokens.Comma || p.token == tokens.In {
+		p.errorExpected(p.pos, "'='")
+		return &statement.Assign{LHS: x, Token: tokens.Assign}
+	}
+	// a bare declaration, of one name or a list (`any a, any ?b`): each name declared; a rest takes a value
+	for _, e := range x {
+		if t, ok := e.(*expression.UnpackTarget); ok && t.IsRest() {
+			p.errorExpected(p.pos, "'='") // `any ...r`
+			return &statement.Assign{LHS: x, Token: tokens.Assign}
+		}
+	}
+	switch p.token {
+	case tokens.Semicolon, tokens.RBrace, tokens.EOF:
+	default:
+		p.errorExpected(p.pos, "'='") // `int x += 1`: a declaration takes '='
+	}
+	return &statement.Assign{LHS: x, Token: tokens.Assign} // a bare declaration
+}
+
+// refuseVar reports `var` written as a declarer, at pos. The hint writes the statement with ':=' (`var x = 1` →
+// `x := 1`) when one name takes a value, otherwise with `any` (`var x` → `any x`).
+func (p *Parser) refuseVar(pos core.Pos, lhs, rhs []ast.Expression) {
+	h := ""
+	if len(lhs) == 1 && len(rhs) == 1 {
+		if t, ok := declaredTarget(lhs[0]); ok && !t.Soft && !t.IsRest() {
+			h = p.renderHint([]span{exprSpan(rhs[0])}, func(term func(int) string) string {
+				return "write " + t.Name.Name + " := " + term(0)
+			})
+		}
+	}
+	if h == "" {
+		// the targets without `var`: a ':=' list when nothing else declares (`var x, y = v` → `x, y := …`), else
+		// every named target declared, `var` and an undeclared name as `any` (`var x, int y = v` → `any x, int y = …`)
+		untyped, typed := make([]string, len(lhs)), make([]string, len(lhs))
+		declares := false
+		for i, e := range lhs {
+			t, ok := declaredTarget(e)
+			switch {
+			case ok && isVarType(t.Type):
+				c := *t
+				c.Type = nil
+				untyped[i] = c.String()
+				c.Type = &ast.TypeExpr{Names: []ast.TypeName{{Name: "any"}}}
+				typed[i] = c.String()
+			case ok:
+				declares = true
+				typed[i] = e.String()
+			case isBlankTarget(e):
+				untyped[i], typed[i] = e.String(), e.String()
+			default:
+				untyped[i], typed[i] = e.String(), "any "+e.String()
+			}
+		}
+		single := len(lhs) == 1
+		switch {
+		case len(rhs) == 0:
+			h = hint.Fit("write " + strings.Join(typed, ", ")) // `var x` → `any x`, `var x, var y` → `any x, any y`
+		case !declares && !(single && strings.HasPrefix(untyped[0], "?")):
+			h = hint.Fit("write " + strings.Join(untyped, ", ") + " := …")
+		default:
+			h = hint.Fit("write " + strings.Join(typed, ", ") + " = …")
+		}
+	}
+	p.errorHint(pos, varMsg, h)
+}
+
+// refuseVarType reports `var` written as the type of a parameter, a result or a lambda parameter: the declarer of
+// any value is `any`. name is the declared name, "" for an unnamed result.
+func (p *Parser) refuseVarType(te *ast.TypeExpr, name string) {
+	h := "write any"
+	if name != "" {
+		h += " " + name
+	}
+	p.errorHint(te.Pos(), varMsg, hint.Fit(h))
+}
+
+// parseForInTargets builds a for-in statement from its names x (each a name, `?name`, or a declared name, `?`
+// allowed on it), the current token its `in`.
+func (p *Parser) parseForInTargets(x []ast.Expression) ast.Statement {
+	p.next() // in
+	y := p.parseExpr()
+
+	// `for var k, v in d`: refused once, the hint writing the names without `var`
+	parts := make([]string, len(x))
+	varPos := core.NoPos
+	for i, e := range x {
+		if t, ok := declaredTarget(e); ok && isVarType(t.Type) {
+			parts[i] = t.Name.Name
+			if !varPos.IsValid() {
+				varPos = t.From
+			}
+		} else {
+			parts[i] = e.String()
+		}
+	}
+	if varPos.IsValid() {
+		p.errorHint(varPos, varMsg, hint.Fit("write for "+strings.Join(parts, ", ")+" in …"))
+	}
+
+	name := func(e ast.Expression) (*expression.Identifier, *statement.ForInDecl) {
+		switch t := e.(type) {
+		case *expression.Identifier:
+			return t, nil
+		case *expression.UnpackTarget:
+			if t.Type != nil && !t.IsRest() {
+				if isVarType(t.Type) {
+					// reported above
+				} else if t.Name.Name == "_" {
+					p.error(t.From, blankTypeMsg)
+				}
+				return t.Name, &statement.ForInDecl{Type: t.Type, Soft: t.Soft}
+			}
+			if t.Type == nil && t.Soft && !t.IsRest() {
+				return t.Name, &statement.ForInDecl{Soft: true} // `?v`: an undeclared name, '?' changes nothing
+			}
+		}
+		p.errorExpected(e.Pos(), "identifier")
+		return &expression.Identifier{Name: "_", NamePos: e.Pos()}, nil
+	}
+
+	s := &statement.ForIn{Iterable: y}
+	switch len(x) {
+	case 1:
+		s.Solo = true
+		s.Key = &expression.Identifier{Name: "_", NamePos: x[0].Pos()}
+		s.Value, s.ValueDecl = name(x[0])
+	case 2:
+		s.Key, s.KeyDecl = name(x[0])
+		s.Value, s.ValueDecl = name(x[1])
+	default:
+		p.errorExpected(x[0].Pos(), "1 or 2 names")
+		s.Key = &expression.Identifier{Name: "_", NamePos: x[0].Pos()}
+	}
+	return s
+}
+
+// isParamTypeStart reports whether the current token begins the type of a parameter: a type-name start followed
+// by a name, '?', '...', or the '.' or '|' of a type expression. A name alone is the parameter's name.
+func (p *Parser) isParamTypeStart() bool {
+	if p.token == tokens.Undefined {
+		return true
+	}
+	if p.token != tokens.Ident {
+		return false
+	}
+	switch p.peekToken() {
+	case tokens.Ident, tokens.Question, tokens.Ellipsis, tokens.Period, tokens.Or:
+		return true
+	}
+	return false
+}
+
+// parseParam parses one parameter of a parameter list — `[T] [...][?]name [= default]` — answering its name, its
+// declaration (whether one was written), and whether it is the rest.
+func (p *Parser) parseParam() (*expression.Identifier, expression.Param, bool, bool) {
+	var d expression.Param
+	declared, rest := false, false
+	if p.isParamTypeStart() {
+		d.Type = p.parseTypeExpr()
+		declared = true
+	}
+	if p.token == tokens.Ellipsis {
+		rest = true
+		p.next()
+	}
+	if p.token == tokens.Question {
+		if rest {
+			p.error(p.pos, restSoftParamMsg)
+		}
+		d.Soft, d.SoftPos = true, p.pos
+		declared = true
+		p.next()
+	}
+	id := p.parseIdent()
+	if isVarType(d.Type) {
+		p.refuseVarType(d.Type, id.Name)
+	}
+	if p.token == tokens.Assign {
+		pos := p.pos
+		p.next()
+		if rest {
+			p.error(pos, restDefaultMsg)
+		}
+		d.Default = p.parseExpr()
+		declared = true
+	}
+	return id, d, declared, rest
+}
+
+// checkParamOrder reports a required parameter written after an optional one ('?name' or a default value).
+func (p *Parser) checkParamOrder(params *expression.Identifiers) {
+	optional := false
+	for i, id := range params.List {
+		if params.VarArgs && i == len(params.List)-1 {
+			return
+		}
+		d := params.Param(i)
+		if d.Soft || d.Default != nil {
+			optional = true
+		} else if optional {
+			p.error(id.Pos(), optionalOrderMsg)
+			return
+		}
+	}
+}
+
+// parseResults parses the result declaration after a function's parameter list: one result or a list of them,
+// each `T`, `T name`, `T ?name`, `T name = value` (the value ends at the body's '{').
+func (p *Parser) parseResults() []*expression.Result {
+	if p.trace {
+		defer untracep(tracep(p, "Results"))
+	}
+
+	var results []*expression.Result
+	for {
+		r := &expression.Result{Type: p.parseTypeExpr()}
+		switch p.token {
+		case tokens.Question:
+			r.Soft, r.SoftPos = true, p.pos
+			p.next()
+			r.Name = p.parseIdent()
+		case tokens.Ident:
+			r.Name = p.parseIdent()
+		}
+		if isVarType(r.Type) {
+			name := ""
+			if r.Name != nil {
+				name = r.Name.Name
+			}
+			p.refuseVarType(r.Type, name)
+		}
+		if r.Name != nil && p.token == tokens.Assign {
+			p.next()
+			r.Value = p.parseExpr()
+		}
+		results = append(results, r)
+		if p.token != tokens.Comma {
+			break
+		}
+		p.next()
+	}
+	named := results[0].Name != nil
+	for _, r := range results[1:] {
+		if (r.Name != nil) != named {
+			p.error(r.Pos(), resultNamesMsg)
+			break
+		}
+	}
+	return results
+}
+
+// isTypedLambdaHead reports whether an unparenthesized lambda with a declared parameter starts at the current
+// token: `T x =>`, `T ?x =>` (a type expression of several names included, refused by parseLambda), or `?x =>`.
+func (p *Parser) isTypedLambdaHead() bool {
+	switch p.token {
+	case tokens.Question:
+		return p.scanAhead(func(next func() token.Token) bool {
+			return next() == tokens.Ident && next() == tokens.Arrow
+		})
+	case tokens.Ident:
+		switch p.peekToken() {
+		case tokens.Ident, tokens.Question, tokens.Period, tokens.Or:
+		default:
+			return false
+		}
+		return p.scanAhead(func(next func() token.Token) bool {
+			t := skipTypeExpr(next)
+			if t == tokens.Question {
+				t = next()
+			}
+			return t == tokens.Ident && next() == tokens.Arrow
+		})
+	}
+	return false
+}
+
+// isParenLambdaHead reports whether the parenthesized group at the current '(' is a lambda's parameter list:
+// names, type expressions, '?', '...', defaults (skipped up to the next ',' or ')' outside brackets), then ')'
+// and '=>'.
+func (p *Parser) isParenLambdaHead() bool {
+	const maxLookahead = 4096 // tokens of the group
+	return p.scanAhead(func(next func() token.Token) bool {
+		for n := 0; n < maxLookahead; n++ {
+			switch next() {
+			case tokens.RParen:
+				return next() == tokens.Arrow
+			case tokens.Ident, tokens.Undefined, tokens.Comma, tokens.Period, tokens.Or, tokens.Question,
+				tokens.Ellipsis:
+			case tokens.Assign:
+				// a default value: skip it
+				depth := 0
+				for ; n < maxLookahead; n++ {
+					t := next()
+					switch t {
+					case tokens.LParen, tokens.LBrack, tokens.LBrace:
+						depth++
+						continue
+					case tokens.RParen, tokens.RBrack, tokens.RBrace:
+						if depth > 0 {
+							depth--
+							continue
+						}
+					case tokens.EOF:
+						return false
+					}
+					if depth == 0 && t == tokens.Comma {
+						break
+					}
+					if depth == 0 && t == tokens.RParen {
+						return next() == tokens.Arrow
+					}
+				}
+			default:
+				return false
+			}
+		}
+		return false
+	})
+}
+
+// parseLambdaParam parses the unparenthesized declared parameter of a lambda (isTypedLambdaHead): `T x`, `T ?x`,
+// `?x`. Several types are refused: they take the parentheses.
+func (p *Parser) parseLambdaParam() *expression.Identifiers {
+	from := p.pos
+	var d expression.Param
+	if p.token != tokens.Question {
+		d.Type = p.parseTypeExpr()
+	}
+	if p.token == tokens.Question {
+		d.Soft, d.SoftPos = true, p.pos
+		p.next()
+	}
+	id := p.parseIdent()
+	switch {
+	case d.Type != nil && len(d.Type.Names) > 1:
+		h := p.renderHint([]span{{from, id.End()}}, func(term func(int) string) string {
+			return "write (" + term(0) + ") => …"
+		})
+		p.errorHint(d.Type.Names[1].NamePos, lambdaUnionMsg, h)
+	case isVarType(d.Type):
+		p.refuseVarType(d.Type, id.Name)
+	}
+	return &expression.Identifiers{
+		LParen: from,
+		List:   []*expression.Identifier{id},
+		Params: []expression.Param{d},
+		RParen: p.pos,
+	}
+}

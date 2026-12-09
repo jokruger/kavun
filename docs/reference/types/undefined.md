@@ -29,11 +29,11 @@ is_undefined(undefined)   // => true
 "abc".split_once("=")   // => ["abc", undefined, undefined] — an absent part of a structured answer
 {a: 1}.?b               // => undefined — a soft read
 
-f := func() { }      // no return value
-f()                  // => undefined
+f := func() { }          // no return value
+f()                      // => undefined
 
-g := func() out { }  // a named result starts as undefined
-g()                  // => undefined — until the body (or a deferred handler) assigns it
+g := func() any out { }  // a named result starts as undefined
+g()                      // => undefined — until the body (or a deferred handler) assigns it
 ```
 
 A selection that finds nothing is not absence: a locator miss (`[1, 2].index(9)`) and an aggregation on an empty

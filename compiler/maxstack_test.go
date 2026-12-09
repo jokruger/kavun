@@ -683,7 +683,7 @@ func TestComputeMaxStack_Compile_RunOK(t *testing.T) {
 		if f(1, 2, 3, 4, 5) != 15 { raise("fail") }`,
 
 		// Named result and bare return
-		`f := func() x { x = 7; return }
+		`f := func() any x { x = 7; return }
 		if f() != 7 { raise("fail") }`,
 
 		// For-in with break/continue
@@ -735,7 +735,7 @@ func TestComputeMaxStack_Compile_RunOK(t *testing.T) {
 		if s != "00042" { raise("fail") }`,
 
 		// Recover with non-trivial body
-		`safe := func() x {
+		`safe := func() any x {
 			defer func() {
 				if e := recover(); e != undefined {
 					x = -1

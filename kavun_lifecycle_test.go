@@ -267,7 +267,7 @@ func TestLifecycle_Defer_ManyDefersCapturedSeparately(t *testing.T) {
 
 func TestLifecycle_Recover_PayloadString(t *testing.T) {
 	expectRun(t, `
-		f := func() res {
+		f := func() any res {
 			defer func() {
 				e := recover()
 				if e != undefined {
@@ -284,7 +284,7 @@ func TestLifecycle_Recover_DeepUnwind(t *testing.T) {
 	expectRun(t, `
 		inner := func() { raise(error("deep_" + "boom")) }
 		mid := func() { inner() }
-		outer := func() res {
+		outer := func() any res {
 			defer func() {
 				e := recover()
 				if e != undefined { res = string(e) }
@@ -297,7 +297,7 @@ func TestLifecycle_Recover_DeepUnwind(t *testing.T) {
 
 func TestLifecycle_Recover_AllocationAfterRecover(t *testing.T) {
 	expectRun(t, `
-		f := func() res {
+		f := func() any res {
 			defer func() {
 				e := recover()
 				if e != undefined {
@@ -314,7 +314,7 @@ func TestLifecycle_Recover_AllocationAfterRecover(t *testing.T) {
 
 func TestLifecycle_NamedResult_DeferReadsAndMutates(t *testing.T) {
 	expectRun(t, `
-		f := func() res {
+		f := func() any res {
 			defer func() { res = res + "_deferred" }()
 			return "base_" + "value"
 		}
@@ -401,7 +401,7 @@ func TestLifecycle_Composite_StressMixedPaths(t *testing.T) {
 		log_info := make_logger("INFO")
 		log_warn := make_logger("WARN")
 
-		work := func(n) res {
+		work := func(n) any res {
 			defer log_info(f"done_{n}")
 			defer func() {
 				e := recover()

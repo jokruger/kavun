@@ -167,7 +167,7 @@ func wrapAsPlaceholderLambda(params []*expression.Identifier, body ast.Expressio
 			LBrace: pos,
 			RBrace: body.End(),
 			Stmts: []ast.Statement{
-				&statement.Return{ReturnPos: pos, Result: body},
+				&statement.Return{ReturnPos: pos, Results: []ast.Expression{body}},
 			},
 		},
 	}
