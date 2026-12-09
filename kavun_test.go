@@ -11032,30 +11032,6 @@ func TestInSyntax(t *testing.T) {
 	`, nil, 0)
 }
 
-// TestTypeDeclarationsNotImplemented pins the declaration forms that parse but are not compiled yet: each is refused
-// with one compile error. The forms move out of this list as they are implemented.
-func TestTypeDeclarationsNotImplemented(t *testing.T) {
-	for _, src := range []string{
-		// parameters: typed, optional or not
-		`f := func(int a) { }`, `f := func(int _) { }`, `f := func(int ?a) { }`, `f := func(a, int b = 1) { }`,
-		`f := func(a, int ?b = 2) { }`, `f := func(int ...xs) { }`, `f := int x => x`, `f := int ?x => x`,
-		`f := (int | string x) => x`, `f := (a, int b = 1) => a + b`, `f := func(int a) any r { }`,
-		// results
-		`f := func(a) int { }`, `f := func(a) undefined { }`, `f := func(a) int r = 0 { }`, `f := func(a) int r { }`,
-		`f := func(a) int ?r { }`, `f := func(a) int, int { }`, `f := func(a) any q, int r = 0 { }`,
-		`f := func(a) int, any { return 1, 2 }`,
-	} {
-		for _, oc := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O3()} {
-			s := kavun.NewScript([]byte(src))
-			s.SetOptimizationConfig(oc)
-			_, err := s.Compile()
-			var ce *compiler.CompilerError
-			require.True(t, errors.As(err, &ce), "%s: %v", src, err)
-			require.Equal(t, "type declarations are not implemented yet", ce.Err.Error(), src)
-		}
-	}
-}
-
 func TestAnyDeclaration(t *testing.T) {
 	// `any` declares a variable that holds any value, as ':=' does; bare, it holds undefined
 	expectRun(t, `any x; out = x`, nil, core.Undefined)
@@ -11180,7 +11156,7 @@ func TestTypedVariables(t *testing.T) {
 	// x ?= e: on a typed variable without '?' it can never assign
 	expectError(t, `int x = 1; x ?= 2`, nil, "Compile Error: cannot use '?=' with 'x': it is declared int, so it always holds a value\n\tat test:1:12")
 	expectRun(t, `int ?x; x ?= 2; x ?= 3; out = x`, nil, 2)
-	expectRun(t, `int ?x = 1; x ?= "a"; out = x`, nil, 1) // never refused at compile time: x is not undefined here
+	expectStoreRefused(t, `int ?x = 1; x ?= "a"`, "(x) expects type int, got string", "1:13") // would certainly fail if it ran
 	expectStoreRefused(t, `int ?x = 1; int y = "a"`, "(y) expects type int, got string", "1:17")
 	expectError(t, `int ?x; s := "a"; x ?= s`, nil, "invalid_type: (x) expects type int, got string")
 
@@ -11441,6 +11417,429 @@ out = format([f, d, s, r, b, x, fd, y, a, c]) + " " + format([f, d, s, r, b, x, 
 	expectRun(t, `xs := [1, 2, "x"]; int a, int b, any ...rest = xs; out = rest`, nil, ARR{"x"})
 	expectErrorHint(t, `xs := [1]; a, b := xs`, nil, "unpack_count", "mark an optional position ?y, or collect the rest with ...rest")
 	expectErrorHint(t, `int a = 0; int b = 0; xs := [1]; a, b = xs`, nil, "unpack_count", "mark an optional position ?y, or collect the rest with ...rest")
+}
+
+// TestTypedFunctions pins typed parameters and typed results: the four parameter rows with a type, a typed default
+// and a typed rest, the argument check at the call on every path that enters a script function (direct, spread, tail,
+// deferred, callback, the host's VM.Call), the result declarations — unnamed, named with a value, '?', lists,
+// `undefined` — with `return` checked at the return, the end of a function, and the compile errors of what the
+// compiler sees, the same at every optimization level.
+func TestTypedFunctions(t *testing.T) {
+	const try = "try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }\n"
+	msg := func(src string) string { return try + src }
+
+	for _, opts := range []*testOpts{Opts(), Opts().Optimize(compiler.O3())} {
+		// § 5 Parameters: the four rows with a type — not written, given undefined, given a value (converted)
+		expectError(t, `f := func(int x) { return x }; f()`, opts, "wrong_num_arguments: (f) expected (int x), got ()")
+		expectError(t, `f := func(int x) { return x }; f(undefined)`, opts,
+			"invalid_argument_type: (f) argument x expects type int, got undefined\n\tat test:1:33 in test")
+		expectRun(t, `f := func(int x) { return x }; out = [f(1), f(true), f(byte(7))]`, opts, ARR{1, 1, 7})
+		expectRun(t, `f := func(int ?x) { return x }; out = [f(), f(undefined), f(true)]`, opts, ARR{core.Undefined, core.Undefined, 1})
+		expectError(t, `f := func(int ?x) { return x }; f("a")`, opts, "invalid_argument_type: (f) argument x expects type int, got string")
+		expectRun(t, `f := func(int x = 10) { return x }; out = [f(), f(true)]`, opts, ARR{10, 1})
+		expectError(t, `f := func(int x = 10) { return x }; f(undefined)`, opts, "invalid_argument_type: (f) argument x expects type int, got undefined")
+		expectRun(t, `f := func(int ?x = 10) { return x }; out = [f(), f(undefined), f(true)]`, opts, ARR{10, 10, 1})
+		expectError(t, `f := func(int ?x = 10) { return x }; f(1.5)`, opts, "invalid_argument_type: (f) argument x expects type int, got float")
+
+		// § 2: what a parameter accepts, converted; the declared order of several types; a converted argument is a
+		// new value; every refusal names the function and the parameter, the first refused in parameter order
+		expectRun(t, `f := func(float x) { return x }; out = [f(1), type_name(f(1))]`, opts, ARR{1.0, "float"})
+		expectRun(t, `f := func(int | string x) { return x }; out = [f(true), f("a"), f(u"b")]`, opts, ARR{1, "a", "b"})
+		expectRun(t, `f := func(decimal | float x) { return type_name(x) }; out = f(3)`, opts, "decimal")
+		expectError(t, `f := func(byte b) { }; f(300)`, opts, "invalid_value: (f) argument b byte value out of range [0, 255]: 300")
+		expectRun(t, `f := func(runes r) { r[0] = 'z'; return r.string() }; b := bytes("ab"); out = [f(b), b.string()]`, opts, ARR{"zb", "ab"})
+		expectRun(t, `f := func(runes r) { r[0] = 'z' }; r := runes("ab"); f(r); out = r.string()`, opts, "zb") // exact: the same value
+		expectError(t, `f := func(int a, int b) { }; f("x", "y")`, opts, "invalid_argument_type: (f) argument a expects type int, got string")
+		expectError(t, `f := func(any a, string b) { }; f(1, 2)`, opts, "invalid_argument_type: (f) argument b expects type string, got int")
+		expectError(t, `f := func(int _) { }; f("x")`, opts, "invalid_argument_type: (f) argument _ expects type int, got string")
+		expectError(t, `f := func(int argument) { }; f("x")`, opts, "invalid_argument_type: (f) argument argument expects type int, got string")
+		expectError(t, `f := func(int arguments) { }; f("x")`, opts, "invalid_argument_type: (f) argument arguments expects type int, got string")
+		expectError(t, `f := func(function cb) { }; f(1)`, opts, "invalid_argument_type: (f) argument cb expects type function, got int")
+		expectRun(t, `f := func(function cb) { return cb(2) }; out = [f(string), f(x => x * 2), f("abc".get)]`, opts, ARR{"2", 4, "c"})
+		expectError(t, `f := func(int x) { }; f(b"x")`, opts, "got bytes") // the static name: a frozen bytes is bytes
+		expectError(t, `f := func(float x) { }; f(9007199254740993)`, opts, "invalid_value: (f) argument x is not exactly representable as a float, got 9007199254740993")
+
+		// a typed default is a checked store: converted, or refused at run time; defaults per call, reading the
+		// parameters before them
+		expectRun(t, `f := func(float x = 3) { return [x, type_name(x)] }; out = f()`, opts, ARR{3.0, "float"})
+		expectRun(t, `f := func(int x = true) { return x }; out = f()`, opts, 1)
+		expectError(t, `d := "s"; f := func(int x = d) { }; f()`, opts, "invalid_type: (x) expects type int, got string")
+		expectRun(t, `d := "s"; f := func(int x = d) { return x }; out = f(2)`, opts, 2) // passed: the default does not run
+		expectRun(t, `f := func(int a, int b = a * 2) { return b }; out = [f(3), f(true)]`, opts, ARR{6, 2})
+		expectRun(t, `f := func(array xs = []) { xs.push_in_place(1); return xs }; f(); out = f()`, opts, ARR{1})
+		expectRun(t, `f := func(int ?x = 1, string s = "a") { return [x, s] }; out = [f(), f(undefined, "b")]`, opts, ARR{ARR{1, "a"}, ARR{1, "b"}})
+
+		// a typed rest: each extra argument checked, the rest holds the converted values
+		expectRun(t, `f := func(int ...xs) { return xs }; out = [f(), f(1, true, byte(3))]`, opts, ARR{ARR{}, ARR{1, 1, 3}})
+		expectRun(t, `f := func(int ...xs) { return type_name(xs[0]) }; out = f(true)`, opts, "int")
+		expectError(t, `f := func(int ...xs) { }; f(1, 2, 3.5)`, opts, "invalid_argument_type: (f) argument xs expects type int, got float\n\tat test:1:28 in test")
+		expectRun(t, `f := func(string s, int ...xs) { return [s, xs] }; out = f("a", 1, 2)`, opts, ARR{"a", ARR{1, 2}})
+		expectError(t, `f := func(string s, int ...xs) { }; f(1)`, opts, "invalid_argument_type: (f) argument s expects type string, got int")
+		expectRun(t, `f := func(int a, int ?b, int ...xs) { return [a, b, xs] }; out = [f(1), f(1, 2, 3)]`, opts, ARR{ARR{1, core.Undefined, ARR{}}, ARR{1, 2, ARR{3}}})
+		expectError(t, `f := func(int ...xs) { xs = xs + ["s"]; return xs }; f(1)`, opts, "invalid_type: (xs) expects type int, got string\n\tat test:1:24 in f")
+
+		// a spread call: the elements are the arguments
+		expectRun(t, `f := func(int a, int b) { return a + b }; xs := [1, true]; out = f(xs...)`, opts, 2)
+		expectError(t, `f := func(int a, int b) { }; xs := [1, "b"]; f(xs...)`, opts, "invalid_argument_type: (f) argument b expects type int, got string\n\tat test:1:47 in test")
+		expectRun(t, `f := func(int ...xs) { return xs }; ys := [true, byte(2)]; out = [f(ys...), ys]`, opts, ARR{ARR{1, 2}, ARR{true, byte(2)}})
+		expectError(t, `f := func(int a, int ...xs) { }; f(1, ["x"]...)`, opts, "invalid_argument_type: (f) argument xs expects type int, got string")
+
+		// assigning a typed parameter in the body is a store into it
+		expectError(t, `f := func(int x) { s := "a"; x = s }; f(1)`, opts, "invalid_type: (x) expects type int, got string\n\tat test:1:30 in f")
+		expectError(t, `f := func(int x) { x += 1.5 }; f(1)`, opts, "invalid_type: (x) expects type int, got float")
+		expectRun(t, `f := func(int x) { x += 1; return x }; out = f(1)`, opts, 2)
+		expectRun(t, `f := func(int x) { g := func() { x = true }; g(); return x }; out = f(5)`, opts, 1) // from a closure
+		expectError(t, `f := func(int ?x) { s := "a"; x = s }; f()`, opts, "invalid_type: (x) expects type int, got string")
+		expectRun(t, `f := func(int ?x) { x = 2; x = undefined; return x }; out = f(1)`, opts, core.Undefined)
+
+		// lambdas take typed parameters, an unparenthesized one a single type name
+		expectRun(t, `g := int x => x * 2; out = [g(true), g(3)]`, opts, ARR{2, 6})
+		expectRun(t, `g := (int a, int b) => a + b; out = g(1, true)`, opts, 2)
+		expectRun(t, `g := int ?x => x ?? 0; out = [g(), g(4)]`, opts, ARR{0, 4})
+		expectRun(t, `g := (int | string x) => x; out = g(true)`, opts, 1)
+		expectError(t, `g := int x => x; g("a")`, opts, "invalid_argument_type: (g) argument x expects type int, got string")
+
+		// callbacks (D-33): each element is a store into the parameter, refused at the element, at the member call
+		expectRun(t, `out = [1, true, byte(3)].map(int x => x * 2)`, opts, ARR{2, 2, 6})
+		expectError(t, `out = [1, "a"].map(int x => x * 2)`, opts, "invalid_argument_type: (anonymous@test:1:20) argument x expects type int, got string\n\tat test:1:16 in test")
+		expectError(t, `out = [3, "x", 1].sort_with((int a, int b) => a < b)`, opts, "invalid_argument_type")
+		expectRun(t, `out = [1, 2].map(func(int x, int i = 0) { return x + i })`, opts, ARR{1, 2}) // an element callback
+		expectRun(t, `out = [1, 2, 3].reduce(0, (int acc, int x) => acc + x)`, opts, 6)
+		expectRun(t, msg(`e := try(func() { return [1, "a"].keep_if(int x => x > 0) }); out = e.kind()`), opts, "invalid_argument_type")
+		// a fin callback: the decimal x is the argument
+		expectError(t, `fin := import("fin"); fin.root(func(string x) { return 1d }, 2, "half_even")`, opts,
+			"invalid_argument_type: (anonymous@test:1:32) argument x expects type string, got decimal")
+		expectRun(t, `fin := import("fin"); out = fin.root(func(decimal x) decimal { return x - 2 }, 2, "half_even").string()`, opts, "2.00")
+
+		// deferred calls: the refusal is at the defer statement
+		expectError(t, "f := func(int x) { }\ng := func() {\n\tdefer f(\"a\")\n}\ng()", opts,
+			"invalid_argument_type: (f) argument x expects type int, got string\n\tat test:3:2 in g (deferred)\n\tat test:5:2 in test")
+		expectRun(t, `out = 0; f := func(int x) { out = x }; g := func() { defer f(true) }; g()`, opts, 1)
+		expectRun(t, `out = 0; f := func(int ...xs) { out = xs }; g := func() { defer f(1, true) }; g()`, opts, ARR{1, 1})
+
+		// recursion and tail calls: every call is checked, a tail call too
+		expectRun(t, `f := func(int n, int acc) { if n == 0 { return acc }; return f(n - 1, acc + n) }; out = f(1000, 0)`, opts, 500500)
+		expectError(t, `f := func(int n) { if n == 0 { return 0 }; return f(if n == 1 then "x" else n - 1) }; f(3)`, opts,
+			"invalid_argument_type: (f) argument n expects type int, got string\n\tat test:1:52 in f")
+		expectRun(t, `f := func(int n, int ?m = 7) { if n == 0 { return m }; return f(n - 1) }; out = f(3, 1)`, opts, 7)
+
+		// the template is the header as written, types and defaults included; the render keeps the pair
+		expectError(t, `pad := func(string s, int width, string | rune fill = ' ') { }; pad("a")`, opts,
+			"wrong_num_arguments: (pad) expected (string s, int width, string | rune fill = ' '), got (string)")
+		expectRun(t, `pad := func(string s, int width, string | rune fill = ' ') { }; out = format(pad)`, opts, "<compiled-function:pad/2+>")
+		expectRun(t, `f := func(int ?a, int ...b) { }; out = format(f)`, opts, "<compiled-function:f/0+>")
+
+		// § 5 Results: unnamed, named with a value, '?', several types — `return e` is a store, checked at the return
+		expectRun(t, `f := func(a) int { return a }; out = [f(true), type_name(f(byte(2)))]`, opts, ARR{1, "int"})
+		expectError(t, "f := func(a) int {\n\treturn a\n}\nf(\"x\")", opts, "invalid_type: (f) result expects type int, got string\n\tat test:2:2 in f\n\tat test:4:2 in test")
+		expectError(t, `f := func(a) int { return a }; f(undefined)`, opts, "invalid_type: (f) result expects type int, got undefined")
+		expectRun(t, `f := func(a) float { return a }; out = f(2)`, opts, 2.0)
+		expectRun(t, `f := func(a) int | string { return a }; out = [f(true), f("s")]`, opts, ARR{1, "s"})
+		expectRun(t, `f := func(int a) int r = a * 2 { }; out = f(3)`, opts, 6)
+		expectRun(t, `f := func(a) int r = 0 { r = a }; out = [f(true), f(byte(4))]`, opts, ARR{1, 4})
+		expectError(t, `f := func(a) int r = 0 { r = a }; f("x")`, opts, "invalid_type: (f) result r expects type int, got string\n\tat test:1:26 in f")
+		expectError(t, `f := func(a) int r = a { }; f("x")`, opts, "invalid_type: (f) result r expects type int, got string") // the value: a store
+		expectRun(t, `f := func() array r = [] { r.push_in_place(1) }; f(); out = f()`, opts, ARR{1})                         // the value per call
+		expectRun(t, `f := func(a) int | string r = "" { if a { r = true } }; out = [f(true), f(false)]`, opts, ARR{1, ""})
+		expectRun(t, `f := func(a) int ?r { if a { r = 1 } }; out = [f(true), f(false)]`, opts, ARR{1, core.Undefined})
+		expectRun(t, `f := func(a) int ?r { return a }; out = [f(undefined), f(2)]`, opts, ARR{core.Undefined, 2})
+		expectError(t, `f := func(a) int ?r { return a }; f("x")`, opts, "invalid_type: (f) result r expects type int, got string")
+		expectRun(t, `f := func(a) int r = 0 { return a }; out = f(true)`, opts, 1)
+		expectRun(t, `f := func() any r { return "x" }; out = f()`, opts, "x")
+		// `undefined`: no return value; reaching the end and a bare return answer undefined
+		expectRun(t, `f := func(a) undefined { if a { return } }; out = [f(true), f(false)]`, opts, ARR{core.Undefined, core.Undefined})
+		// the end of a typed unnamed result the compiler cannot see (a local raise hides the builtin) raises there
+		expectError(t, `f := func(a) int { raise := func(m) { }; if a { return 1 }; raise("x") }; f(false)`, opts,
+			"invalid_type: (f) result expects type int, got undefined\n\tat test:1:72 in f")
+		// several results: each value checked before any is stored; a spread's elements too
+		expectRun(t, `f := func(int a, int b) int, int { return a / b, a % b }; out = f(17, 5)`, opts, ARR{3, 2})
+		expectRun(t, `f := func(int a, int b) int q = 0, int r = 0 { q = a / b; r = a % b }; int q, int r = f(17, 5); out = [q, r]`, opts, ARR{3, 2})
+		expectRun(t, `f := func(a) int, float { return a, a }; out = f(true)`, opts, ARR{1, 1.0})
+		expectError(t, `f := func(a, b) int, string { return a, b }; f(1, 2)`, opts, "invalid_type: (f) result 2 expects type string, got int\n\tat test:1:31 in f")
+		// a refused value in a list of unnamed results names its 1-based position
+		expectError(t, `f := func(a, b) int, string { return a, b }; f("x", "y")`, opts, "invalid_type: (f) result 1 expects type int, got string")
+		expectError(t, `f := func(a, b) byte, byte { return a, b }; f(1, 300)`, opts, "invalid_value: (f) result 2 byte value out of range [0, 255]: 300")
+		expectError(t, `f := func(a, b) any, int, any { return a, b, a }; f(1, "x")`, opts, "invalid_type: (f) result 2 expects type int, got string")
+		expectError(t, `f := func(a, b) int q = 0, string r = "" { return a, b }; f(1, 2)`, opts, "invalid_type: (f) result r expects type string, got int")
+		expectError(t, `f := func(a, b) int q = 0, int r = 0 { q = b }; f(1, "x")`, opts, "invalid_type: (f) result q expects type int, got string")
+		expectRun(t, `f := func(xs) int, float { return xs... }; out = f([true, 2])`, opts, ARR{1, 2.0})
+		expectError(t, `f := func(xs) int, string { return xs... }; f([1, 2])`, opts, "invalid_type: (f) result 2 expects type string, got int")
+		expectError(t, `f := func(xs) int, string { return xs... }; f(["a", "b"])`, opts, "invalid_type: (f) result 1 expects type int, got string")
+		expectRun(t, msg(`f := func() int q = 0, int r = 0 { defer func() { recover() }(); s := "x"; return 5, s }; out = f()`), opts, ARR{0, 0}) // all or nothing
+		expectRun(t, `f := func(a) int, any { return a, a }; out = f(true)`, opts, ARR{1, true})
+
+		// recover(): a recovered exit is reaching the end — named results answer what they hold, the unnamed typed
+		// result refuses the undefined the end answers
+		expectRun(t, `f := func() int r = 0 { defer func() { recover(); r = 5 }(); raise("x") }; out = f()`, opts, 5)
+		expectRun(t, `f := func() int ?r { defer func() { recover() }(); raise("x") }; out = f()`, opts, core.Undefined)
+		expectRun(t, `f := func() undefined { defer func() { recover() }(); raise("x") }; out = f()`, opts, core.Undefined)
+		expectErrorHint(t, `f := func() int { defer func() { recover() }(); raise("x") }; f()`, opts,
+			"invalid_type: (f) result expects type int, got undefined\n\tat test:1:60 in f",
+			"name the result to set it in the deferred function: func() int r")
+		expectErrorHint(t, `f := func(a, b) int | string { defer func() { recover() }(); raise("x") }; f(1, 2)`, opts,
+			"invalid_type: (f) result expects type int | string, got undefined",
+			"name the result to set it in the deferred function: func(a, b) int | string r")
+		// the hint followed literally: the named result, set by the deferred function
+		expectRun(t, `f := func() int r { defer func() { recover(); r = 7 }(); raise("x") }; out = f()`, opts, 7)
+		expectRun(t, `f := func(a, b) int | string r { defer func() { recover(); r = a + b }(); raise("x") }; out = f(1, 2)`, opts, 3)
+		// several typed unnamed results: the hint writes their declared types; followed, the deferred function sets them
+		expectErrorHint(t, `f := func(a, b) int, string { defer func() { recover() }(); raise("x"); return 1, "" }; f(1, 2)`, opts,
+			"unpack_count: (f) expected 2 results, got undefined: a recovered raise ended the body",
+			"name the results to set them in the deferred function: func(a, b) int r1, string r2")
+		expectRun(t, `f := func(a, b) int r1, string r2 { defer func() { recover(); r1 = a; r2 = "b" }(); raise("x"); return 1, "" }; out = f(1, 2)`, opts, ARR{1, "b"})
+		// several typed unnamed results reaching the end raise at run time
+		expectError(t, `f := func(a) int, int { if a { return 1, 2 } }; f(false)`, opts,
+			"unpack_count: (f) expected 2 results, got undefined: the body ended without return")
+		// destructuring into an existing typed rest: by position (the rest) and by name
+		expectError(t, `id := func(x) { return x }; int a, int ...t = [0]; a, ...t = id([1, "x", 3])`, opts, "invalid_type: (t) expects type int, got string")
+		expectRun(t, `id := func(x) { return x }; int a, int ...t = [0]; a, ...t = id([1, true, 3]); out = t`, opts, ARR{1, 3})
+		expectError(t, `id := func(x) { return x }; int a, int ...xs = [0]; a, xs = id({a: 1, xs: 5})`, opts,
+			"invalid_type: (xs) a typed rest takes the elements of an array, got int")
+		expectRun(t, `int a, int ...xs = [0]; a, xs = {a: 1, xs: [true]}; out = xs`, opts, ARR{1})
+		// an end reached without a recovered raise has the end's hint
+		expectErrorHint(t, `f := func(a) int { raise := func(m) { }; if a { return 1 }; raise("x") }; f(false)`, opts,
+			"invalid_type: (f) result expects type int, got undefined", "return a value on every path, or give the result a value: int r = …")
+		expectRun(t, `f := func() int { defer func() { recover() }(); raise("x") }; g := func() any r { defer func() { r = recover().kind() }(); f() }; out = g()`, opts, "invalid_type")
+		expectError(t, `f := func() int r = 0 { defer func() { s := "x"; r = s }() }; f()`, opts, "invalid_type: (f) result r expects type int, got string")
+
+		// closures, nested functions and recursion keep their own declarations
+		expectRun(t, `f := func(int n) int { g := func(x) string { return x + "" }; return len(g("ab")) + n }; out = f(1)`, opts, 3)
+		expectRun(t, `fact := func(int n) int { if n < 2 { return 1 }; return n * fact(n - 1) }; out = fact(10)`, opts, 3628800)
+		expectRun(t, `mk := func(int k) { return int x => x * k }; out = mk(3)(true)`, opts, 3)
+	}
+
+	// a typed rest is a contract on its elements (F-46): every store into the variable — a parameter's or a
+	// destructured one's, the first and every later — is an array whose elements are each checked and converted; a
+	// part write and an in-place member are not checked (no element types)
+	for _, opts := range []*testOpts{Opts(), Opts().Optimize(compiler.O1()), Opts().Optimize(compiler.O2()), Opts().Optimize(compiler.O3())} {
+		for _, decl := range []struct{ head, tail string }{
+			{"int a, int ...t = [1, 2]; ", ""},        // destructured
+			{"f := func(int ...t) { ", " }; f(1, 2)"}, // a parameter
+		} {
+			run := func(body string, want any) {
+				expectRun(t, decl.head+body+"; out = t"+decl.tail, opts, want)
+			}
+			ok := func(body string) {
+				expectRun(t, decl.head+body+"; out = 1"+decl.tail, opts, 1)
+			}
+			fail := func(body, msg string) {
+				expectError(t, decl.head+body+decl.tail, opts, msg)
+			}
+			run(`t = [4, true]`, ARR{4, 1})
+			run(`t = [4]`, ARR{4})
+			run(`v := [true, byte(3)]; t = v`, ARR{1, 3})
+			ok(`t += [true]`)
+			fail(`v := ["x"]; t = v`, "invalid_type: (t) expects type int, got string")
+			fail(`v := 5; t = v`, "invalid_type: (t) a typed rest takes the elements of an array, got int")
+			fail(`t += ["x"]`, "invalid_type: (t) expects type int, got string")
+			run(`b := 0; b, t = [7, [true]]`, ARR{1})
+			fail(`b := 0; v := ["x"]; b, t = [7, v]`, "invalid_type: (t) expects type int, got string")
+			run(`b := 0; b, t = 7, [true]`, ARR{1})
+			fail(`b := 0; v := ["x"]; b, t = 7, v`, "invalid_type: (t) expects type int, got string")
+			run(`g := func() { t = [true] }; g()`, ARR{1})
+			fail(`g := func() { v := ["s"]; t = v }; g()`, "invalid_type: (t) expects type int, got string")
+			run(`g := func() { defer func() { t = [byte(9)] }() }; g()`, ARR{9})
+			fail(`g := func() { defer func() { v := ["s"]; t = v }() }; g()`, "invalid_type: (t) expects type int, got string")
+			// the limit: a part write and an in-place member are not checked
+			ok(`t = [1, 2]; t[0] = "x"; t.push_in_place("y")`)
+			// what holds an array: array and any take it as is, a typed array parameter too
+			ok(`array x = t; any y = t; h := func(array xs) { return xs }; t = h(x)`)
+		}
+	}
+	// the runs above whose answer depends on the form, pinned exactly
+	expectRun(t, `int a, int ...t = [1, 2]; t += [true]; out = t`, nil, ARR{2, 1})
+	expectRun(t, `f := func(int ...t) { t += [true]; return t }; out = f(1, 2)`, nil, ARR{1, 2, 1})
+	expectRun(t, `int a, int ...t = [1, 2]; t[0] = "x"; t.push_in_place("y"); out = t`, nil, ARR{"x", "y"})
+	expectRun(t, `int a, int ...t = [1, 2, 3]; array x = t; any y = t; out = [x, y]`, nil, ARR{ARR{2, 3}, ARR{2, 3}})
+	expectError(t, `int a, int ...t = [1, 2]; f := func(int x) { }; f(t)`, nil, "invalid_argument_type: (f) argument x expects type int, got array")
+	// at compile time: a value proved no array, an array literal holding a refused constant, the rest read as an array
+	for src, msg := range map[string]string{
+		`int a, int ...t = [1]; t = 5`:                        "(t) a typed rest takes the elements of an array, got int",
+		`int a, int ...t = [1]; t = ["x"]`:                    "(t) expects type int, got string",
+		`byte a, byte ...t = [1]; t = [300]`:                  "(t) byte value out of range [0, 255]: 300",
+		`int a, int ...t = [1]; t = {}`:                       "(t) a typed rest takes the elements of an array, got record",
+		`int a, int ...t = [1]; b := 0; b, t = 1, 2`:          "(t) a typed rest takes the elements of an array, got int",
+		`f := func(int ...xs) { xs = ["s"] }`:                 "(xs) expects type int, got string",
+		`f := func(int ...xs) { xs = 5 }`:                     "(xs) a typed rest takes the elements of an array, got int",
+		`int a, int ...t = [1]; int n = t`:                    "(n) expects type int, got array",
+		`int a, int ...t = [1]; int ?q = t`:                   "(q) expects type int, got array",
+		`int a, int ...t = [1]; f := func() int { return t }`: "(f) result expects type int, got array",
+		`int a, int ...t = [1]; f := func() int r = t { }`:    "(f) result r expects type int, got array",
+		`int a, int ...t = [1]; f := func(int x = t) { }`:     "(x) expects type int, got array",
+		`f := func(int ...xs) { int n = xs }`:                 "(n) expects type int, got array",
+		`int a, int ...t = [1]; t ?= [2]`:                     "cannot use '?=' with 't': it is declared int ...t, so it always holds a value",
+		`f := func(int ...xs) { xs ?= [2] }`:                  "cannot use '?=' with 'xs': it is declared int ...xs, so it always holds a value",
+	} {
+		expectStoreRefused(t, src, msg, "")
+	}
+
+	// a store that certainly fails — a typed default or result value, a returned value, a store in the body — is a
+	// compile error wherever it is written, the same at every level (the host's pipeline reports the source as written)
+	for src, msg := range map[string]string{
+		`f := func(int x = "a") { }`:                            "(x) expects type int, got string",
+		`f := func(byte b = 300) { }`:                           "(b) byte value out of range [0, 255]: 300",
+		`f := func() int r = "x" { }`:                           "(f) result r expects type int, got string",
+		`f := func(int x) { x = "s" }`:                          "(x) expects type int, got string",
+		`f := func() int { return "x" }`:                        "(f) result expects type int, got string",
+		`f := func(string s) int { return s }`:                  "(f) result expects type int, got string",
+		`f := func(int ?s) string { return s }`:                 "(f) result expects type string, got int | undefined",
+		`f := func() int q = 0, int r = 0 { q = "x" }`:          "(f) result q expects type int, got string",
+		`f := func() int, string { return 1, 2 }`:               "(f) result 2 expects type string, got int",
+		`f := func() int, string { return "a", "b" }`:           "(f) result 1 expects type int, got string",
+		`f := func() byte, byte { return 1, 300 }`:              "(f) result 2 byte value out of range [0, 255]: 300",
+		`g := func() int { return 1.5 }`:                        "(g) result expects type int, got float",
+		`f := func() { if false { int n = "x" } }`:              "(n) expects type int, got string",
+		`f := func() int { if false { return "x" }; return 1 }`: "(f) result expects type int, got string",
+	} {
+		expectStoreRefused(t, src, msg, "")
+	}
+	// the other compile errors: `undefined` takes no value; a bare return of a typed unnamed result; an empty body
+	// with unnamed results that refuse the undefined its end answers — the one end the compiler refuses
+	for src, msg := range map[string]string{
+		`f := func(a) undefined { return a }`:            "the function declares no return value (undefined): return takes no value, got 1",
+		`f := func(a) undefined { return a, a }`:         "the function declares no return value (undefined): return takes no value, got 2",
+		`f := func(a) undefined { return a... }`:         "the function declares no return value (undefined): return takes no value, not a spread",
+		`f := func(a) int { if a { return }; return 1 }`: "the function declares a result of type int: return takes one value, a bare return answers none",
+		`f := func(a) int { }`:                           "the function declares a result of type int: an empty body answers none\n\tat test:1:18",
+		`f := func(a) int | string { }`:                  "the function declares a result of type int | string: an empty body answers none",
+		`f := func(a) int { ; }`:                         "the function declares a result of type int: an empty body answers none",
+		`f := func(a) any, any { ;; }`:                   "the function declares 2 unnamed results: an empty body answers none",
+		`f := func(a) int, int { }`:                      "the function declares 2 unnamed results: an empty body answers none",
+	} {
+		for _, opts := range []*testOpts{nil, Opts().Optimize(compiler.O3())} {
+			expectError(t, src, opts, "Compile Error: "+msg)
+		}
+	}
+	// no path analysis (D-84): a result is checked when the function answers — any other body compiles, and an end
+	// that answers no value raises at the closing brace
+	for _, src := range []string{
+		`f := func(a) int { if a { return 1 } }`, `f := func(a) int { a++ }`, `f := func(a) int { for a < 3 { return a } }`,
+		`f := func(a) int { if true { return 1 } }`, `f := func(a) int, int { if a { return 1, 2 } }`,
+		`f := func(a) int r { }`, `f := func(a) int q = 0, string s { }`, `f := func(a) any { }`, `f := func(a) undefined { }`,
+		`f := func(a) int ?r { }`, `f := func(a) int r = 0 { }`, `f := func(a) int { if a { return 1 } else { return 2 } }`,
+	} {
+		for _, oc := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O3()} {
+			s := kavun.NewScript([]byte(src))
+			s.SetOptimizationConfig(oc)
+			_, err := s.Compile()
+			require.NoError(t, err, src)
+		}
+	}
+	for _, opts := range []*testOpts{Opts(), Opts().Optimize(compiler.O3())} {
+		// one unnamed typed result: the end answers undefined, refused, with the hint to return on every path or to
+		// name the result with a value — followed, it runs
+		expectRun(t, `f := func(a) int { if a { return 1 } }; out = f(true)`, opts, 1)
+		expectErrorHint(t, `f := func(a) int { if a { return 1 } }; f(false)`, opts,
+			"invalid_type: (f) result expects type int, got undefined\n\tat test:1:38 in f",
+			"return a value on every path, or give the result a value: int r = …")
+		expectErrorHint(t, `f := func(a) int | string { a++ }; f(1)`, opts, "invalid_type: (f) result expects type int | string, got undefined",
+			"return a value on every path, or give the result a value: int | string r = …")
+		expectRun(t, `f := func(a) int { if a { return 1 }; return 0 }; out = f(false)`, opts, 0)
+		expectRun(t, `f := func(a) int r = 0 { if a { return 1 } }; out = [f(true), f(false)]`, opts, ARR{1, 0})
+		expectRun(t, `f := func(a) int | string r = 0 { a++ }; out = f(1)`, opts, 0)
+		// a bare typed named result starts undefined and is checked when the function answers it: the end, a bare
+		// return, a recovered raise — never set, it raises, with the hint to set it or give it a value (followed: runs)
+		expectRun(t, `f := func(a) int r { if a { r = 1 } }; out = f(true)`, opts, 1)
+		expectErrorHint(t, `f := func(a) int r { if a { r = 1 } }; f(false)`, opts,
+			"invalid_type: (f) result r expects type int, got undefined\n\tat test:1:37 in f",
+			"set r on every path, or give it a value: int r = …")
+		expectErrorHint(t, `f := func(a) int r { if a { r = 1; return }; return }; f(false)`, opts,
+			"invalid_type: (f) result r expects type int, got undefined\n\tat test:1:46 in f",
+			"set r on every path, or give it a value: int r = …")
+		expectErrorHint(t, `f := func(a) int q, int r = 0 { if a { q = 1 } }; f(false)`, opts,
+			"invalid_type: (f) result q expects type int, got undefined", "set q on every path, or give it a value: int q = …")
+		expectRun(t, `f := func(a) int q = 0, int r = 0 { if a { q = 1 } }; out = f(false)`, opts, ARR{0, 0})
+		expectRun(t, `f := func(a) int r { if a { r = 1 } else { r = 2 } }; out = f(false)`, opts, 2)
+		expectErrorHint(t, `f := func(a) int r { defer func() { recover() }(); raise("x") }; f(1)`, opts,
+			"invalid_type: (f) result r expects type int, got undefined", "set r in the deferred function, or give it a value: int r = …")
+		expectRun(t, `f := func(a) int r { defer func() { recover(); r = 4 }(); raise("x") }; out = f(1)`, opts, 4)
+		expectRun(t, `f := func(a) int r = 5 { defer func() { recover() }(); raise("x") }; out = f(1)`, opts, 5)
+		expectRun(t, `f := func(n) int r { if n == 0 { r = 7; return }; return f(n - 1) }; out = f(50)`, opts, 7) // tail calls
+		expectRun(t, `f := func() int r { r ?= 3; r ?= 4 }; out = f()`, opts, 3)                                  // ?= assigns it while unset
+		expectError(t, `f := func() int r { int y = r; return y }; f()`, opts, "invalid_type: (y) expects type int, got undefined")
+		expectError(t, `f := func(a) int r { s := "x"; r = s }; f(1)`, opts, "invalid_type: (f) result r expects type int, got string")
+	}
+	expectStoreRefused(t, `f := func() int r { string s = r }`, "(s) expects type string, got int | undefined", "") // read as possibly unset
+	expectStoreRefused(t, `f := func() int r { r = "x" }`, "(f) result r expects type int, got string", "")
+	// x ?= e whose store would certainly fail if it ran is refused, as x = e is
+	expectStoreRefused(t, `int ?x; x ?= 2.0`, "(x) expects type int, got float", "1:9")
+	expectStoreRefused(t, `f := func() int r { r ?= 2.0 }`, "(f) result r expects type int, got float", "")
+	expectStoreRefused(t, `string s = "a"; int ?x; x ?= s`, "(x) expects type int, got string", "")
+	expectRun(t, `int ?x; x ?= true; out = x`, nil, 1)
+	// a bare return of one unnamed typed result: the hint writes the return of a value; followed, it runs
+	expectErrorHint(t, `f := func(a) int { if a { return }; return 1 }`, nil,
+		"Compile Error: the function declares a result of type int: return takes one value, a bare return answers none", "return a value: return …")
+	expectRun(t, `f := func(a) int { if a { return 0 }; return 1 }; out = f(true)`, nil, 0)
+
+	// the hints: a refused argument or result names the conversion
+	expectErrorHint(t, `f := func(int n) { return n }; f("5")`, nil, "invalid_argument_type: (f) argument n expects type int, got string", "convert explicitly: int(s)")
+	expectRun(t, `f := func(int n) { return n }; out = f(int("5"))`, nil, 5)
+	expectErrorHint(t, `f := func(a) string { return a }; f(1)`, nil, "invalid_type: (f) result expects type string, got int", "convert explicitly: string(x)")
+	expectRun(t, `f := func(a) string { return string(a) }; out = f(1)`, nil, "1")
+	expectErrorHint(t, `f := func(int n) { }; f("x")`, nil, "invalid_argument_type", "") // no conversion keeps "x"
+
+	// the descriptor: the result declaration as written, the template with types and defaults; the host's VM.Call
+	// checks the arguments, and leaves the VM usable after a refusal
+	src := `
+pad = func(string s, int width, string | rune fill = ' ') string { for len(s) < width { s = fill + s }; return s }
+divmod = func(int a, int b) int q = 0, int r = 0 { q = a / b; r = a % b }
+sum = func(int ...xs) int total = 0 { for x in xs { total += x } }
+`
+	for _, oc := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O3()} {
+		s := kavun.NewScript([]byte(src), "pad", "divmod", "sum")
+		s.SetOptimizationConfig(oc)
+		c, err := s.Compile()
+		require.NoError(t, err)
+		machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+		require.NoError(t, c.Run(machine))
+		pad, divmod, sum := c.MustGet("pad"), c.MustGet("divmod"), c.MustGet("sum")
+		info, ok := divmod.FuncInfo()
+		require.True(t, ok)
+		require.Equal(t, "int q = 0, int r = 0", info.Result)
+		require.Equal(t, "(int a, int b)", info.Sig.Template())
+		info, _ = pad.FuncInfo()
+		require.Equal(t, "string", info.Result)
+		require.Equal(t, "(string s, int width, string | rune fill = ' ')", info.Sig.Template())
+
+		res, err := machine.Call(pad, []core.Value{core.NewStringValue("ab"), core.BoolValue(true), core.NewStringValue("x")})
+		require.NoError(t, err)
+		require.Equal(t, `"ab"`, res.String())
+		args := []core.Value{core.NewStringValue("ab"), core.NewStringValue("4")}
+		_, err = machine.Call(pad, args)
+		require.True(t, err != nil && strings.Contains(err.Error(), "(pad) argument width expects type int, got string"), "%v", err)
+		require.Equal(t, core.NewStringValue("4"), args[1]) // the caller's arguments are never written
+		bools := []core.Value{core.BoolValue(true), core.BoolValue(true), core.IntValue(3)}
+		res, err = machine.Call(sum, bools)
+		require.NoError(t, err)
+		require.Equal(t, core.IntValue(5), res)
+		require.Equal(t, core.BoolValue(true), bools[0])
+		_, err = machine.Call(sum, []core.Value{core.IntValue(1), core.NewStringValue("x")})
+		require.True(t, err != nil && strings.Contains(err.Error(), "(sum) argument xs expects type int, got string"), "%v", err)
+		res, err = machine.Call(divmod, []core.Value{core.IntValue(17), core.IntValue(5)})
+		require.NoError(t, err)
+		require.Equal(t, "[3, 2]", res.String())
+	}
+
+	// results identical at every optimization level, through the host's pipeline
+	for _, oc := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O1(), compiler.O2(), compiler.O3()} {
+		for src, want := range map[string]any{
+			`f := func(int x = true) { return x }; out = f() + 1`:                              int64(2),
+			`f := func(float x) { return x / 2 }; out = f(1)`:                                  0.5,
+			`f := func(int ...xs) { return xs }; out = format(f(true, byte(2)))`:               "[1, 2]",
+			`f := func(a) int r = 1 + 2 { r += a }; out = f(true)`:                             int64(4),
+			`f := func() float { return 3 }; out = format([f()])`:                              "[3.0]",
+			`f := func(a) int, float { return a, a }; out = format(f(true))`:                   "[1, 1.0]",
+			`f := func(array xs = []) { xs.push_in_place(1); return len(xs) }; f(); out = f()`: int64(1),
+			`g := int x => x * 2; out = [1, true].map(g).sum()`:                                int64(4),
+		} {
+			s := kavun.NewScript([]byte(src), "out")
+			s.SetOptimizationConfig(oc)
+			c, err := s.Compile()
+			require.NoError(t, err, src)
+			require.NoError(t, c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)), src)
+			require.Equal(t, want, c.MustGet("out").Interface(), src)
+		}
+	}
 }
 
 // expectStoreRefused compiles src through kavun.Script — the pipeline a host runs, which reports what the source as
@@ -20848,6 +21247,15 @@ var situationalMistakes = []struct {
 	{"declare/followed: any with =", "any q, any r = [1, 2]\nrequire(q + r == 3, q)", mistakeRuns, ""},
 	{"declare/a type on _", "any a, any _ = [1, 2]", mistakeParse, ""},
 	{"declare/several types on a bare lambda parameter", "f := int | string x => x", mistakeParse, "write (int | string x) => …"},
+	// typed parameters and results
+	{"declare/a typed named result never set", "f := func(a) int r { if a { r = 1 } }\nf(false)", "invalid_type", "set r on every path, or give it a value: int r = …"},
+	{"declare/an argument of a refused type", "f := func(int n) { return n }\nf(\"5\")", "invalid_argument_type", "convert explicitly: int(s)"},
+	{"declare/an argument no conversion keeps", "f := func(int n) { return n }\nf(\"x\")", "invalid_argument_type", ""},
+	{"declare/a result of a refused type", "f := func(a) string { return a }\nf(1)", "invalid_type", "convert explicitly: string(x)"},
+	{"declare/a typed result's path without return", "f := func(a) int { if a { return 1 } }\nf(false)", "invalid_type", "return a value on every path, or give the result a value: int r = …"},
+	{"declare/an empty body with a typed result", "f := func(a) int { }", mistakeCompile, ""},
+	{"declare/a value returned with no return value declared", "f := func(a) undefined { return a }", mistakeCompile, ""},
+	{"declare/followed: a typed function", "f := func(int a, int b = 1) int { return a + b }\nrequire(f(true) == 2, f)", mistakeRuns, ""},
 }
 
 // Every spelling a chain, '!' or '??' hint writes compiles (P-27, D-37): a generated set of expressions — 2 to 4
@@ -22153,25 +22561,19 @@ func TestSituationalHintAdvice(t *testing.T) {
 		"did you mean fs.file?":                {"fs.file ?f\nrequire(f == undefined, f)"},
 		"declare every name: int q, any r = …": {"int q, any r = [1, 2]\nrequire(q + r == 3, q)"},
 		"write int q, int r = …":               {"int q, int r = [1, 2]\nrequire(q + r == 3, q)"},
+		// the hints that write a typed parameter or result
+		"write (int | string x) => …":   {"f := (int | string x) => x\nrequire(f(1) == 1 && f(\"a\") == \"a\", f)"},
+		"write func(int a) any r { … }": {"f := func(int a) any r { r = a }\nrequire(f(true) == 1, f)"},
+		"set r on every path, or give it a value: int r = …": {
+			"f := func(a) int r { if a { r = 1 } else { r = 0 } }\nrequire(f(false) == 0, f)", "f := func(a) int r = 0 { if a { r = 1 } }\nrequire(f(false) == 0, f)",
+		},
+		"return a value on every path, or give the result a value: int r = …": {
+			"f := func(a) int { if a { return 1 }; return 0 }\nrequire(f(false) == 0, f)", "f := func(a) int r = 0 { if a { return 1 } }\nrequire(f(false) == 0, f)",
+		},
 	}
-	// the hints that write a typed parameter or result: the spelling they advise compiles to the one refusal of the
-	// forms not implemented yet (TestTypeDeclarationsNotImplemented), never to the error they were given for
-	typedAdvice := map[string][]string{
-		"did you mean int?":             {"f := func(a) int { return a }"},
-		"write (int | string x) => …":   {"f := (int | string x) => x"},
-		"write func(int a) any r { … }": {"f := func(int a) any r { r = a }"},
-	}
-	for h, scripts := range typedAdvice {
-		for _, src := range scripts {
-			for _, oc := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O3()} {
-				s := kavun.NewScript([]byte(src))
-				s.SetOptimizationConfig(oc)
-				_, err := s.Compile()
-				var ce *compiler.CompilerError
-				require.True(t, errors.As(err, &ce) && ce.Err.Error() == "type declarations are not implemented yet", "%q: %s: %v", h, src, err)
-			}
-		}
-	}
+	advice["convert explicitly: string(x)"] = append(advice["convert explicitly: string(x)"], "f := func(a) string { return string(a) }\nrequire(f(1) == \"1\", f)")
+	advice["convert explicitly: int(s)"] = append(advice["convert explicitly: int(s)"], "f := func(int n) { return n }\nrequire(f(int(\"5\")) == 5, f)")
+	advice["did you mean int?"] = append(advice["did you mean int?"], "f := func(a) int { return a }\nrequire(f(2) == 2, f)")
 	// hints of other steps a situational row meets as a neighbour; their advice is TestHintAdvice's or their own test's
 	elsewhere := map[string]bool{
 		"+ joins two arrays; to add one element, use push": true, "did you mean upper?": true,
@@ -22184,9 +22586,6 @@ func TestSituationalHintAdvice(t *testing.T) {
 			continue
 		}
 		_, ok := advice[row.hint]
-		if _, typed := typedAdvice[row.hint]; typed {
-			ok = true
-		}
 		require.True(t, ok, "%s: the hint %q has no advice script", row.name, row.hint)
 		used[row.hint] = true
 	}

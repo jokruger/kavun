@@ -96,6 +96,15 @@ argument is an empty array), so the callee always starts with all its parameter 
 them — where `Return` writes the result — holds the count the call passed, as an int. A call that passes every
 argument leaves the callee there and stores nothing for the defaults.
 
+A function with a typed parameter also records `ParamChecks`: per parameter slot the `TypeChecks` index of its check
+(the rest's checks each extra argument), `-1` for an untyped one; a function with none has no list, so its calls pay
+one branch. Every path that enters the function checks the arguments the call passed against it — after the count is
+accepted and the rest rolled up, before the callee's frame is pushed — in parameter order, each replaced by what its
+parameter holds (converted: a new value) or refused (`invalid_argument_type`, `invalid_value` for a value out of
+range), so the refusal is positioned at the call (a deferred call's at its `defer` statement; a callback's
+`VM.Call` answers it to the member that called back). An omitted argument is not checked: its default is a store
+into the parameter, checked in the prologue like any store into a typed variable (`CheckType`).
+
 The defaults are code at the head of the callee, in parameter order. `JumpPassed` jumps to `Op3` when the call passed
 the argument of parameter `Op2` (the callee slot holds no int, or one above `Op2`); it pushes and pops nothing:
 
@@ -119,8 +128,19 @@ results, then returns bare.
 elements (`unpack_count` otherwise; `invalid_unpack_type` for a value that is not an array) and pushes the elements,
 the last on top; with `Op2` = `SpreadCopy` (a function that declares no result) it pushes a new array of the elements
 instead, whatever their count. `NoResults` raises the `unpack_count` error of a function declaring `Op1` unnamed
-results whose body ended without a return; the compiler places it at the end of such a body and keeps it there even
-where no statement reaches it, because a raise a deferred function recovers resumes the function at it.
+results whose body ended without a return; with `Op1` = 1 it is the end of one unnamed typed result (`func(a) int`)
+and raises the refusal of the `undefined` the end answers by the result's check, the `TypeChecks` entry `Op3`
+(`(f) result expects type int, got undefined`). The compiler places it at the end of such a body and keeps it there
+even where no statement reaches it, because a raise a deferred function recovers resumes the function at it; only an
+empty body is a compile error.
+
+A value `return` stores into a typed result is checked by `CheckType` (the result's site: `(f) result expects …`,
+`(f) result q expects …`, in a list of unnamed results `(f) result 2 expects …`) before `Return`, `MakeArray` or the stores into the named results; with several values,
+every check runs before the first store. A named result's own stores are checked as a typed variable's; a bare typed
+named result (`int r`, no value) starts `undefined`, so a bare `Return` and the end of the body answer it after
+`CheckResult`, which checks named result `Op1` (its local slot) against the `TypeChecks` entry `Op3` in place and
+raises on a refusal (`(f) result r expects type int, got undefined`). The end's `CheckResult`s stay where no
+statement reaches them, before the final `Return`: a recovered raise resumes the function there.
 
 ```text
 return a, b    (named q, r):   <a> <b> STORE_LOCAL(r) STORE_LOCAL(q) RETURN(0)
@@ -129,6 +149,10 @@ return xs...   (named q, r):   <xs> SPREAD_RESULTS(2) STORE_LOCAL(r) STORE_LOCAL
 return xs...   (unnamed):      <xs> SPREAD_RESULTS(2) MAKE_ARRAY(2) RETURN(1)
 return xs...   (none):         <xs> SPREAD_RESULTS(0, SpreadCopy) RETURN(1)
 end of body    (unnamed, 2):   NO_RESULTS(2)
+return e       (int):          <e> CHECK_TYPE(0, result) RETURN(1)
+return a, b    (int, string):  <a> <b> CHECK_TYPE(1, result) CHECK_TYPE(0, result) MAKE_ARRAY(2) RETURN(1)
+end of body    (int):          NO_RESULTS(1, result)
+end of body    (int r):        CHECK_RESULT(0, r) RETURN(0)
 ```
 
 ## Multi-reads
@@ -218,7 +242,7 @@ little-endian:
   meaning (an operand layout, a moved or reused id or slot, a new field of `Bytecode`/`core.CompiledFunction` — its
   `core.FunctionProto` and `core.FuncInfo` included — or a change to an existing field of any of them or of
   `core.Static`, the envelope or gob format). A behaviour fix bumps nothing.
-  This engine's core version is 6.1.
+  This engine's core version is 7.0.
 - **host version** — `core.SetHostVersion`, the embedder's, by the same two rules for its own types, modules and
   grant policy. `0.0` means unset, which is legal only while no embedder type or module is registered.
 
@@ -291,9 +315,10 @@ part, then reads each part — by position `AccessIndex` for one position and `S
 elements for a range), by name `AccessIndex` for a dict/record and `AccessNamedProperty` for a module. A strict part the
 value does not hold raises as the single read does (`core.MissError`); a soft one is `undefined`.
 
-`TypeChecks` holds the store checks of typed variables: one `core.TypeCheck` per variable — its declared type, a
-`core.TypeSet` (the members' type ids in declared order, `Soft` for a `?` name), and the site its refusal names (the
-variable). It backs `CheckType`, which the compiler emits before every store into a typed variable — `=`, a compound
+`TypeChecks` holds the store checks of typed slots: one `core.TypeCheck` per variable, parameter and result — its
+declared type, a `core.TypeSet` (the members' type ids in declared order, `Soft` for a `?` name), and the site its
+refusal names (the variable; the function and the parameter; the function and the result). It backs a function's
+`ParamChecks` (see Optional parameters) and `CheckType`, which the compiler emits before every store into a typed variable — `=`, a compound
 assignment (after the operator), `++` / `--`, a for-in step, a destructuring, a store from a closure or into a
 global — except where it proves the value stored as is (a literal of a declared type, a typed variable listing
 only declared types), and where the value is a constant the variable accepts converted: the compiler converts it

@@ -365,12 +365,27 @@ mm := func(xs) any lo = xs[0], any hi = xs[0] { … }     // named: the end answ
 pair := func(xs) any, any { return xs... }              // spread: length checked at run time
 pair2 := func() { return 1, 2 }                         // no declaration: [1, 2]; return xs... a new array
 // `return` takes exactly as many values as results (else compile error); one result is never wrapped;
-// unnamed results: a bare `return` is a compile error, ending the body without one raises unpack_count,
-// and so does a raise recovered by a deferred function (name the results to set them there)
+// unnamed results: a bare `return` is a compile error, and so is an empty body; ending the body without a
+// return raises unpack_count, and so does a raise recovered by a deferred function (name the results to set them)
+
+// typed parameters and results: each argument / returned value is a checked store
+pad := func(string s, int width, string | rune fill = ' ') string { … }
+pad("7", "3")             // invalid_argument_type: (pad) argument width expects type int, got string -- at the call
+f := func(int ?x = 10) { }  // int x: undefined refused; ?x: undefined accepted; = 10: when omitted
+sum := func(int ...xs) { }  // each extra argument checked; xs holds the converted values
+d := int x => x * 2         // a bare lambda parameter takes one type name: (int | string x) => …
+h := func(a) int { return a }  // h("x"): invalid_type: (h) result expects type int, got string -- at the return
+func(a) int { if a { return 1 } }    // f(false): invalid_type: (f) result expects type int, got undefined -- at the end
+func(a) int { }           // compile error: an empty body answers none
+func(a) int r { }         // starts undefined; never set, the end raises (f) result r expects type int, got undefined
+func(a) int r = 0 { }     // starts 0; int ?r may answer undefined
+func(a) int q = 0, int r = 0 { }      // several typed results
+func(a) undefined { }     // no return value: return x is a compile error
 ```
 
-Reaching the end of a body answers `undefined` — the named result(s) when declared, and with several unnamed
-results it raises `unpack_count` (language.md § Several results). A function is named by its static path — `f := func…` is `f`,
+Reaching the end of a body answers `undefined` — the named result(s) when declared; with one unnamed typed result
+or several unnamed results, reaching the end raises when it happens — only an empty body (and a bare `return` with
+one unnamed typed result) is a compile error (language.md § Results). A function is named by its static path — `f := func…` is `f`,
 `x := {a: {h: func…}}` is `x.a.h`, `obj.h = func…` is `obj.h`; an index, array element, call argument or a branch of
 `if … then … else` ends the path, none is `anonymous@q.kvn:3:9` — and shown by it: `format(f)` is `"<compiled-function:f/2>"`, a wrong
 count raises `(f) expected (x, y), got (int)` — the types of the arguments passed. Every callable is of type [`function`](reference/types/function.md).

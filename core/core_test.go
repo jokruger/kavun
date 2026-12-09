@@ -519,6 +519,23 @@ func TestCompiledFunctionCodec(t *testing.T) {
 	require.NoError(t, cf.DecodeBinary(data))
 	require.True(t, core.SignatureOf(0, true) == cf.Info.Sig, "%+v", cf.Info.Sig)
 
+	// the parameter checks are a field of their own: a round trip keeps them (-1: an untyped parameter), every
+	// truncation is refused, an index past MaxInt32 is refused, never a panic
+	typed := *proto
+	typed.ParamChecks = []int{-1, 0x5EED07, 2}
+	data, err = (&core.CompiledFunction{FunctionProto: &typed}).EncodeBinary()
+	require.NoError(t, err)
+	require.NoError(t, got.DecodeBinary(data))
+	require.True(t, reflect.DeepEqual(typed, *got.FunctionProto), "%+v", *got.FunctionProto)
+	for n := range len(data) {
+		var cf core.CompiledFunction
+		require.Error(t, cf.DecodeBinary(data[:n]), "truncated at %d", n)
+	}
+	mark := binary.AppendUint64(nil, 0x5EED07+1)
+	require.Equal(t, 1, bytes.Count(data, mark))
+	err = cf.DecodeBinary(bytes.Replace(data, mark, binary.AppendUint64(nil, 1<<63), 1))
+	require.True(t, err != nil && strings.Contains(err.Error(), "parameter check 1"), "%v", err)
+
 	// crafted layout and source map fields above MaxInt32 (a negative int once converted) are refused, never a
 	// panic: with an empty template a negative NumParameters would reach SignatureOf with a negative arity
 	marked := core.FunctionProto{

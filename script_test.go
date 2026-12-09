@@ -459,10 +459,10 @@ func TestCompiledEncodeResults(t *testing.T) {
 	src := `
 named := func(a) any q, any r = a { q = a * 2 }
 unnamed := func(xs) any, any { return xs... }
-ends := func(x) any, any { if x { return 1, 2 } }
+ends := func(x) any, any { defer func() { recover() }(); if x { raise("x") }; return 1, 2 }
 out = [named(3), unnamed([4, 5])]
 fn = named
-if strict { ends(false) }
+if strict { ends(true) }
 `
 	for _, level := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O3()} {
 		s := kavun.NewScript([]byte(src), "out", "strict", "fn")
@@ -535,6 +535,58 @@ if mode == 3 { xs := [1]; int p, int q = xs }
 			}
 			require.NoError(t, err)
 			require.Equal(t, "[1, 1.0, 1, [1, 3], byte(120)]", d.MustGet("out").String())
+		}
+	}
+}
+
+// Typed functions survive an Encode/DecodeCompiled round trip: the parameter checks of a function (its proto's
+// ParamChecks into the static type checks), the result checks, the end of a typed result, the descriptor — the
+// decoded copy converts and refuses as the original, at the call, the return and the end.
+func TestCompiledEncodeTypedFunctions(t *testing.T) {
+	src := `
+pad := func(string s, int width, string | rune fill = ' ') string { for len(s) < width { s = fill + s }; return s }
+divmod := func(int a, int b) int q = 0, int r = 0 { q = a / b; r = a % b }
+sum := func(int ...xs) int, float { t := 0; for x in xs { t += x }; return t, t }
+ends := func(a) int { defer func() { recover() }(); if a { raise("x") }; return 1 }
+out = [pad("ab", true + 3, "x"), divmod(17, 5), sum(1, true, byte(3)), [1, true].map(int x => x * 2), ends(false)]
+fn = pad
+if mode == 1 { pad("ab", "4") }
+if mode == 2 { sum(1, "x") }
+if mode == 3 { f := func(a) string { return a }; f(1) }
+if mode == 4 { ends(true) }
+if mode == 5 { [1, "a"].map(int x => x) }
+`
+	for _, level := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O3()} {
+		s := kavun.NewScript([]byte(src), "out", "mode", "fn")
+		s.SetOptimizationConfig(level)
+		c, err := s.Compile()
+		require.NoError(t, err)
+		var buf bytes.Buffer
+		require.NoError(t, c.Encode(&buf, nil))
+		data := buf.Bytes()
+
+		for mode, want := range []string{
+			"",
+			"invalid_argument_type: (pad) argument width expects type int, got string",
+			"invalid_argument_type: (sum) argument xs expects type int, got string",
+			"invalid_type: (f) result expects type string, got int",
+			"invalid_type: (ends) result expects type int, got undefined",
+			"invalid_argument_type: (anonymous@(main):12:29) argument x expects type int, got string",
+		} {
+			d, err := kavun.DecodeCompiled(bytes.NewReader(data), nil)
+			require.NoError(t, err)
+			require.NoError(t, d.Set("mode", core.IntValue(int64(mode))))
+			err = d.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize))
+			if want != "" {
+				require.True(t, err != nil && strings.Contains(err.Error(), want), "%v", err)
+				continue
+			}
+			require.NoError(t, err)
+			require.Equal(t, `["xxab", [3, 2], [5, 5.0], [2, 2], 1]`, d.MustGet("out").String())
+			info, ok := d.MustGet("fn").FuncInfo()
+			require.True(t, ok)
+			require.Equal(t, "string", info.Result)
+			require.Equal(t, "(string s, int width, string | rune fill = ' ')", info.Sig.Template())
 		}
 	}
 }

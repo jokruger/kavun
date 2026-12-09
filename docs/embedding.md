@@ -114,6 +114,12 @@ another script (`Compiled.Set`, a binding, a global) or calling it with another 
 strongly discouraged**: it reads the other bytecode's constants and globals in their place — a wrong value, a wrong
 global written, or a fatal `internal` error.
 
+`VM.Call` enters a script function as a script's call does: the count is checked, omitted optional arguments get
+their defaults, and a typed parameter (`func(int n)`) checks its argument — a refused one answers the
+`invalid_argument_type` error (`(f) argument n expects type int, got string`) without running the function, an
+accepted one is converted (the slice the host passed is never written). A typed result is checked by the function's
+`return`, so what `VM.Call` answers is of the declared type.
+
 ### Converting Go values
 
 `kavun.ValueOf(v)` converts a Go value into a `core.Value` (`kavun.MustValueOf` panics instead of returning the

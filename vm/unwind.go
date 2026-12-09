@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 
 	"github.com/jokruger/kavun/core"
+	bc "github.com/jokruger/kavun/core/bytecode"
 	"github.com/jokruger/kavun/core/bytecode/opcodes"
 	"github.com/jokruger/kavun/core/value"
 	"github.com/jokruger/kavun/errs"
@@ -100,7 +101,17 @@ func (v *VM) tryRecover(stopAt int) bool {
 // which the compiler keeps as its last instruction — or -1 when fn has none.
 func noResultsAt(fn *core.CompiledFunction) int {
 	if fn.HasNamedResult() {
-		return -1
+		// the checks of its bare typed named results (CheckResult), right before the final return: the end answers
+		// them through those checks
+		ins := fn.Instructions
+		i, at := len(ins)-1, -1
+		if i >= 0 && ins[i].Op == opcodes.Return {
+			i--
+		}
+		for ; i >= 0 && ins[i].Op == opcodes.CheckResult; i-- {
+			at = i
+		}
+		return at
 	}
 	for i := len(fn.Instructions) - 1; i >= 0 && i >= len(fn.Instructions)-2; i-- {
 		if fn.Instructions[i].Op == opcodes.NoResults {
@@ -128,26 +139,55 @@ func (v *VM) resumeAtEnd(frameIdx int, at int) {
 
 // noResultsError is the error of NoResults: a function declaring k unnamed results reached its end — through its
 // last statement, or (v.recoveredEnd) after a raise a deferred function recovered, whose hint names the results so
-// the deferred function can set them.
-func (v *VM) noResultsError(k int) error {
-	fn := v.curFrame.fn
+// the deferred function can set them. One unnamed typed result (k = 1) answers the refusal of the undefined the end
+// answers by the result's store check (the static TypeChecks entry Op3): `(f) result expects type int, got
+// undefined`.
+func (v *VM) noResultsError(ci bc.Instruction) error {
+	fn, k := v.curFrame.fn, int(ci.Op1)
+	if k == 1 {
+		recovered := v.recoveredEnd
+		v.recoveredEnd = false
+		tc := &v.static.TypeChecks[ci.Op3]
+		_, err := tc.Check(core.Undefined)
+		if err == nil {
+			return errs.NewInternalError(fmt.Sprintf("(%s) the end of the body answered no value", fn.Info.DisplayName()))
+		}
+		if e, ok := err.(*errs.Error); ok {
+			params, typ := fn.Info.Sig.Template(), tc.Set.String()
+			if recovered {
+				// a recovered raise ended the body: a named result is what the deferred function can set
+				e.Hint = func() string { return recoveredResultHint(params, typ) }
+			} else {
+				e.Hint = func() string { return endResultHint(typ) }
+			}
+		}
+		return err
+	}
 	if !v.recoveredEnd {
 		return errs.NewResultCountError(fn.Info.DisplayName(), k, "undefined: the body ended without return")
 	}
 	v.recoveredEnd = false
 	e := errs.NewResultCountError(fn.Info.DisplayName(), k, "undefined: a recovered raise ended the body")
 	params := fn.Info.Sig.Template()
-	e.Hint = func() string { return recoveredEndHint(params, k) }
+	types := fn.Info.Result
+	e.Hint = func() string { return recoveredEndHint(params, types, k) }
 	return e
 }
 
-// recoveredEndHint advises naming the k results of a function whose parameter list is params, so a deferred function
-// can set what a recovered exit answers: "name the results to set them in the deferred function: func(a) any r1,
-// any r2"; without the parameter list when the line would be too long.
-func recoveredEndHint(params string, k int) string {
+// recoveredEndHint advises naming the k results — of the types the declaration types writes ("int, string"; `any`
+// when it cannot be read) — of a function whose parameter list is params, so a deferred function can set what a
+// recovered exit answers: "name the results to set them in the deferred function: func(a) int r1, string r2";
+// without the parameter list when the line would be too long.
+func recoveredEndHint(params, types string, k int) string {
+	// the declared types, from the result declaration as written ("int, string"): a type expression holds no comma
+	declared := strings.Split(types, ", ")
 	names := make([]string, k)
 	for i := range names {
-		names[i] = fmt.Sprintf("any r%d", i+1)
+		typ := "any"
+		if len(declared) == k {
+			typ = declared[i]
+		}
+		names[i] = fmt.Sprintf("%s r%d", typ, i+1)
 	}
 	list := strings.Join(names, ", ")
 	const lead = "name the results to set them in the deferred function: "
@@ -157,6 +197,60 @@ func recoveredEndHint(params string, k int) string {
 		}
 	}
 	return hint.Fit(lead + list)
+}
+
+// endResultHint advises, for one unnamed result of type typ whose end was reached, a return on every path or a
+// named result with a value the end answers: "return a value on every path, or give the result a value: int r = …".
+func endResultHint(typ string) string {
+	return hint.Fit("return a value on every path, or give the result a value: " + typ + " r = …")
+}
+
+// checkResult is CheckResult: the bare typed named result Op1 (`int r`), checked against the static TypeChecks entry
+// Op3 when the function answers it — a bare return, the end of the body, or (v.recoveredEnd, cleared after the last
+// check) a raise a deferred function recovered. Only undefined is refused: every store into it was checked.
+//
+//go:noinline
+func (v *VM) checkResult(ci bc.Instruction) error {
+	recovered := v.recoveredEnd
+	if v.curInsts[v.ip+1].Op != opcodes.CheckResult {
+		v.recoveredEnd = false
+	}
+	f := v.curFrame
+	tc := &v.static.TypeChecks[ci.Op3]
+	_, err := tc.Check(derefLocal(v.stack[f.basePointer+f.fn.NamedResultSlot()+int(ci.Op1)]))
+	if err == nil {
+		return nil
+	}
+	v.recoveredEnd = false
+	if e, ok := err.(*errs.Error); ok {
+		name, typ := tc.Site.Name, tc.Set.String()
+		e.Hint = func() string { return namedEndHint(name, typ, recovered) }
+	}
+	return err
+}
+
+// namedEndHint advises setting the named result name (of type typ) the function answered undefined — on every path,
+// or in the deferred function after a recovered raise — or giving it a value in its declaration: "set r on every
+// path, or give it a value: int r = …".
+func namedEndHint(name, typ string, recovered bool) string {
+	where := " on every path"
+	if recovered {
+		where = " in the deferred function"
+	}
+	return hint.Fit("set " + name + where + ", or give it a value: " + typ + " " + name + " = …")
+}
+
+// recoveredResultHint advises naming the one typed result (of type typ) of a function whose parameter list is params,
+// so a recovered exit answers what the deferred function set: "name the result to set it in the deferred function:
+// func(a) int r"; without the parameter list when the line would be too long.
+func recoveredResultHint(params, typ string) string {
+	const lead = "name the result to set it in the deferred function: "
+	if params != "" {
+		if h := hint.Fit(lead + "func" + params + " " + typ + " r"); h != "" {
+			return h
+		}
+	}
+	return hint.Fit(lead + typ + " r")
 }
 
 // unwindToFrameAndReturn pops all frames above and including frameIdx, resetting their per-call state, and resumes
@@ -313,6 +407,19 @@ func (v *VM) runDeferred(ownerIdx int, d deferred) {
 		v.curInsts = savedCurInsts
 		v.curFrame = savedCurFrame
 		return
+	}
+	if cfn.ParamChecks != nil {
+		// typed parameters: a refusal is the deferred call's, at its defer statement (invokeDeferred)
+		if err := v.checkArgs(cfn, v.sp-numArgs, len(args)); err != nil {
+			clear(v.stack[savedSp:v.sp])
+			v.err = err
+			v.framesIndex = savedFramesIndex
+			v.sp = savedSp
+			v.ip = savedIp
+			v.curInsts = savedCurInsts
+			v.curFrame = savedCurFrame
+			return
+		}
 	}
 
 	// Push deferred function's frame, marking it as running on behalf of `owner` so recover() (VM.Recover) can find the in-flight

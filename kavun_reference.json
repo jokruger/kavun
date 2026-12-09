@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "origin": "github.com/jokruger/kavun",
-  "core_version": "6.1",
+  "core_version": "7.0",
   "docs": "https://github.com/jokruger/kavun/blob/main/docs",
   "types": [
     {

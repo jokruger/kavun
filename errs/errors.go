@@ -233,6 +233,16 @@ func NewInvalidArgumentTypeError(context string, name string, expected string, g
 	}
 }
 
+// NewParameterTypeError is the refusal of an argument by a script function's typed parameter named name:
+// "(pad) argument width expects type int, got string" — the name always written, even when it is "argument".
+func NewParameterTypeError(context string, name string, expected string, got string) *Error {
+	return &Error{
+		Kind:        KindInvalidArgumentType,
+		Recoverable: true,
+		Message:     fmt.Sprintf("(%s) argument %s expects type %s, got %s", context, name, expected, got),
+	}
+}
+
 // NewInvalidTypeError is the refusal of a store into a declared slot that is no parameter: a variable — slot "",
 // "(n) expects type int, got string" — or a function's result — slot "result", "(pad) result expects type string,
 // got int". context is the variable's or the function's name, expected the declared type as written, got the

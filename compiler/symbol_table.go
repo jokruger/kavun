@@ -31,6 +31,15 @@ type Symbol struct {
 	// Type is the declared type of a typed variable (`int x = 1`, `int ?x`): every store into it is checked (the
 	// CheckType instruction). nil for an undeclared variable — and for `any` — which is never checked.
 	Type *core.TypeSet
+	// Result is the function a named result belongs to (`func(a) int r = 0`): a refused store into it reads
+	// "(f) result r expects type int, …" rather than a variable's "(r) expects …". "" for any other variable.
+	Result string
+	// Rest marks a typed rest (`int ...t = v`, `func(int ...xs)`): Type is the type of each ELEMENT, and the
+	// variable holds an array — every store into it is an array whose elements are each checked (CheckElements).
+	Rest bool
+	// Unset marks a bare typed named result (`func(a) int r { }`): it starts undefined, so the compiler reads it as
+	// possibly undefined (as a '?' name) though its stores refuse undefined, and `r ?= v` may assign it.
+	Unset bool
 }
 
 // SymbolTable represents a symbol table.
@@ -246,7 +255,8 @@ func snapshotGlobals(t *SymbolTable) *SymbolTable {
 	}
 	for name, sym := range root.store {
 		if sym.Scope == ScopeGlobal {
-			snap.Define(name).Type = sym.Type
+			s := snap.Define(name)
+			s.Type, s.Rest = sym.Type, sym.Rest
 		}
 	}
 	return snap
@@ -300,10 +310,13 @@ func (t *SymbolTable) defineFree(original *Symbol) *Symbol {
 	// TODO: should we check duplicates?
 	t.freeSymbols = append(t.freeSymbols, original)
 	symbol := &Symbol{
-		Name:  original.Name,
-		Index: len(t.freeSymbols) - 1,
-		Scope: ScopeFree,
-		Type:  original.Type, // a store from the closure is checked as the variable's own
+		Name:   original.Name,
+		Index:  len(t.freeSymbols) - 1,
+		Scope:  ScopeFree,
+		Type:   original.Type, // a store from the closure is checked as the variable's own
+		Result: original.Result,
+		Rest:   original.Rest,
+		Unset:  original.Unset,
 	}
 	t.store[original.Name] = symbol
 	return symbol

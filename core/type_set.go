@@ -180,6 +180,7 @@ func (s TypeSet) Store(v Value, at StoreSite) (Value, error) {
 //	argument      (pad) argument width expects type int, got string   invalid_argument_type
 //	result        (pad) result expects type string, got int        invalid_type
 //	named result  (divmod) result q expects type int, got string    invalid_type
+//	list result   (f) result 2 expects type string, got int         invalid_type (an unnamed result's 1-based position)
 //
 // The declared type is rendered by TypeSet.String, the value's type by its static name — as a declaration writes it
 // (`bytes` for a frozen bytes, `function` for every kind of function); a type with none by the name its value reports.
@@ -187,25 +188,31 @@ func (s TypeSet) Store(v Value, at StoreSite) (Value, error) {
 // The hint is the explicit conversion into a declared type, as the parameter readers advise it (storeHint): given
 // only where the converted value stores.
 func NewStoreError(at StoreSite, s TypeSet, v Value) *errs.Error {
-	expected, got := s.String(), StaticTypeName(v.Type)
+	got := StaticTypeName(v.Type)
 	if got == "" {
 		got = v.TypeName()
 	}
-	var e *errs.Error
+	e := StoreTypeError(at, s, got)
+	e.Hint = storeHint(s, v)
+	return e
+}
+
+// StoreTypeError is the refusal, with no hint, of a value whose type is spelled got (as a declaration writes it —
+// `int | undefined` for a source that may have no value) by the slot declared s at the store at: NewStoreError's
+// message forms, for the compiler, which refuses a store by the types it knows without the value.
+func StoreTypeError(at StoreSite, s TypeSet, got string) *errs.Error {
+	expected := s.String()
 	switch at.Form {
 	case StoreArgument:
-		e = errs.NewInvalidArgumentTypeError(at.Func, at.Name, expected, got)
+		return errs.NewParameterTypeError(at.Func, at.Name, expected, got)
 	case StoreResult:
 		slot := "result"
 		if at.Name != "" {
 			slot += " " + at.Name
 		}
-		e = errs.NewInvalidTypeError(at.Func, slot, expected, got)
-	default:
-		e = errs.NewInvalidTypeError(at.Name, "", expected, got)
+		return errs.NewInvalidTypeError(at.Func, slot, expected, got)
 	}
-	e.Hint = storeHint(s, v)
-	return e
+	return errs.NewInvalidTypeError(at.Name, "", expected, got)
 }
 
 // storeHint is the hint of v refused by s: the explicit conversion the parameter reader of the first listed type

@@ -350,6 +350,39 @@ func (v *VM) pushOmitted(fn *core.CompiledFunction, spread []core.Value, total i
 	return true
 }
 
+// checkArgs checks the arguments of a call to fn — its parameter slots on the stack from base, of which the call
+// passed the first passed (an omitted one holds undefined for its default, which its prologue checks) — against
+// fn's typed parameters (ParamChecks): each is replaced by what its parameter holds (converted: a new value), or the
+// first refusal is answered, in parameter order, a rest's extra arguments in order. The rest's array is the call's
+// own (built for it), so its elements are replaced in place. Out of line: an untyped function never comes here.
+//
+//go:noinline
+func (v *VM) checkArgs(fn *core.CompiledFunction, base, passed int) error {
+	checks := fn.ParamChecks
+	nf := fn.NumFixed()
+	for i := range min(passed, nf) {
+		if ix := checks[i]; ix >= 0 {
+			s, err := v.static.TypeChecks[ix].Check(v.stack[base+i])
+			if err != nil {
+				return err
+			}
+			v.stack[base+i] = s
+		}
+	}
+	if fn.VarArgs && checks[nf] >= 0 {
+		tc := &v.static.TypeChecks[checks[nf]]
+		elems := (*core.Array)(v.stack[base+nf].Ptr).Elements
+		for j, e := range elems {
+			s, err := tc.Check(e)
+			if err != nil {
+				return err
+			}
+			elems[j] = s
+		}
+	}
+	return nil
+}
+
 // Call calls a compiled function with the given arguments and returns the result. The function runs against the
 // bytecode the VM holds — its static pool and globals, set by Reset (Compiled.Run): a VM that holds none (never
 // Reset, or Cleared since) answers a fatal host error and runs nothing.
@@ -443,6 +476,14 @@ func (v *VM) Call(cfv core.Value, args []core.Value) (core.Value, error) {
 	}
 	if omitted {
 		v.pushOmitted(fn, nil, passed) // the stack check above holds the parameter slots
+	}
+	if fn.ParamChecks != nil {
+		// typed parameters: a refusal is the call's — answered to the caller, the VM as it was
+		if err := v.checkArgs(fn, v.sp-numArgs, passed); err != nil {
+			clear(v.stack[savedSp:v.sp])
+			v.ip, v.sp, v.framesIndex, v.err = savedIp, savedSp, savedFramesIndex, savedErr
+			return core.Undefined, err
+		}
 	}
 
 	// Set up callback frame (similar to CallFunction for CompiledFunction)
@@ -942,7 +983,7 @@ func (v *VM) run() {
 			v.sp += copy(v.stack[v.sp:], elems) // MaxStack counts the k elements
 
 		case opcodes.NoResults:
-			v.err = v.noResultsError(int(v.curInsts[v.ip].Op1))
+			v.err = v.noResultsError(v.curInsts[v.ip])
 			return
 
 		case opcodes.JumpPassed:
@@ -1503,6 +1544,13 @@ func (v *VM) run() {
 					}
 					numArgs = callee.NumParameters
 				}
+				if callee.ParamChecks != nil {
+					// typed parameters: the arguments are checked here, so a refusal is the call's
+					if err := v.checkArgs(callee, v.sp-numArgs, total); err != nil {
+						v.err = err
+						return
+					}
+				}
 
 				// test if it's tail-call
 				// Note: tail-call optimization is unsafe when the current frame has registered defers, because reusing
@@ -1863,6 +1911,12 @@ func (v *VM) run() {
 		case opcodes.LoadStaticUUID:
 			v.stack[v.sp] = core.NewStaticUUIDValue(&v.static.UUIDs[v.curInsts[v.ip].Op3])
 			v.sp++
+
+		case opcodes.CheckResult:
+			if err := v.checkResult(v.curInsts[v.ip]); err != nil {
+				v.err = err
+				return
+			}
 
 		case opcodes.CheckType:
 			if err := v.checkType(v.curInsts[v.ip]); err != nil {

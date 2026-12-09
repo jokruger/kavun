@@ -226,8 +226,8 @@ func (b *StaticBuilder) AddTypeCheck(v core.TypeCheck) int {
 }
 
 func (b *StaticBuilder) AddCompiledFunction(v core.CompiledFunction) int {
-	s := fmt.Sprintf("%v %v %d %d %d %d %v %d %q %q %d %d %q %q", v.Instructions, v.SourceMap, v.NumLocals, v.MaxStack, v.NumParameters, v.NumOptional, v.VarArgs, v.NamedResults,
-		v.Info.Name, v.Info.Loc.File, v.Info.Loc.Line, v.Info.Loc.Column, v.Info.Sig.Template(), v.Info.Result)
+	s := fmt.Sprintf("%v %v %d %d %d %d %v %d %q %q %d %d %q %q %v", v.Instructions, v.SourceMap, v.NumLocals, v.MaxStack, v.NumParameters, v.NumOptional, v.VarArgs, v.NamedResults,
+		v.Info.Name, v.Info.Loc.File, v.Info.Loc.Line, v.Info.Loc.Column, v.Info.Sig.Template(), v.Info.Result, v.ParamChecks)
 	if i, ok := b.compiledFunctions[s]; ok {
 		return i
 	}

@@ -313,6 +313,18 @@ func NewNoResults(k int) bc.Instruction {
 	return bc.Instruction{Op: opcodes.NoResults, Op1: uint8(k)}
 }
 
+// NewNoResultsTyped raises the error of a function declaring one unnamed typed result whose body ended without a
+// return: the refusal of undefined by the result's static TypeChecks entry index.
+func NewNoResultsTyped(index int) bc.Instruction {
+	return bc.Instruction{Op: opcodes.NoResults, Op1: 1, Op3: uint32(index)}
+}
+
+// NewCheckResult checks named result j — its local slot — against the static TypeChecks entry index, when the
+// function answers it (a bare return, the end of the body, a recovered raise).
+func NewCheckResult(j int, index int) bc.Instruction {
+	return bc.Instruction{Op: opcodes.CheckResult, Op1: uint8(j), Op3: uint32(index)}
+}
+
 // NewCheckType checks the value depth slots below the top of the stack (0: the top) against the static TypeChecks
 // entry index, in place: a store into a typed variable. elements: a typed rest, each element of the array checked.
 func NewCheckType(depth int, index int, elements bool) bc.Instruction {

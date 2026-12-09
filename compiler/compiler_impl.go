@@ -47,7 +47,7 @@ type loop struct {
 // compileExpression compiles node; name is the static name path node is bound to ("" = none, see CompileNode).
 func (c *Compiler) compileExpression(node ast.Expression, name string) (err error) {
 	if declarationLeft(node) {
-		return c.errorf(node, "%s", typeDeclNotImplemented)
+		return c.errorf(node, "internal error: a declaration was not lowered")
 	}
 	switch node := node.(type) {
 	case *scalar.Undefined:
@@ -299,7 +299,7 @@ func (c *Compiler) compileExpression(node ast.Expression, name string) (err erro
 
 func (c *Compiler) compileStatement(node ast.Statement) (err error) {
 	if declarationLeft(node) {
-		return c.errorf(node, "%s", typeDeclNotImplemented)
+		return c.errorf(node, "internal error: a declaration was not lowered")
 	}
 	switch node := node.(type) {
 
@@ -697,7 +697,8 @@ func (c *Compiler) compileFunctionExpr(node *expression.Function, name string) (
 	savedCompilingInit, savedLaterParams, savedLaterResults, savedResultValue, savedResults :=
 		c.compilingInit, c.laterParams, c.laterResults, c.resultValue, c.results
 	c.compilingInit, c.laterParams, c.laterResults, c.resultValue = false, nil, nil, false
-	c.results = &funcResults{decl: node.Type.Results}
+	info := core.FuncInfo{Name: name, Loc: c.loc(node.Pos())}
+	c.results = &funcResults{decl: node.Type.Results, fname: info.DisplayName()}
 	defer func() {
 		c.compilingInit, c.laterParams, c.laterResults, c.resultValue, c.results =
 			savedCompilingInit, savedLaterParams, savedLaterResults, savedResultValue, savedResults
@@ -716,10 +717,35 @@ func (c *Compiler) compileFunctionExpr(node *expression.Function, name string) (
 	}
 
 	params := make([]*Symbol, len(node.Type.Params.List))
+	var paramChecks []int // nil: no parameter is typed
 	for i, p := range node.Type.Params.List {
 		s := c.symbolTable.Define(p.Name)
 		s.LocalAssigned = true // function arguments is not assigned directly.
 		params[i] = s
+
+		// a typed parameter: the VM checks the argument at the call (ParamChecks), and a store in the body or its
+		// default is checked as a variable's — a rest's checks each extra argument, its variable holds the array
+		d := node.Type.Params.Param(i)
+		if d.Type == nil || d.Type.IsAny() {
+			continue
+		}
+		ts, err := typeSetOf(d.Type, d.Soft)
+		if err != nil {
+			return c.errorf(d.Type, "%s", err.Error())
+		}
+		if node.Type.Params.VarArgs && i == len(node.Type.Params.List)-1 {
+			ts.Soft = false // a rest takes no '?': each extra argument is a value
+			s.Rest = true   // the variable: an array whose elements are each checked, at every store
+		}
+		s.Type = ts
+		if paramChecks == nil {
+			paramChecks = make([]int, len(node.Type.Params.List))
+			for j := range paramChecks {
+				paramChecks[j] = -1
+			}
+		}
+		site := core.StoreSite{Form: core.StoreArgument, Func: c.results.fname, Name: p.Name}
+		paramChecks[i] = c.sb.AddTypeCheck(core.TypeCheck{Set: *ts, Site: site})
 	}
 
 	// Named results: locals right after the parameters (FunctionProto.NamedResultSlot), in order. Each starts
@@ -751,6 +777,21 @@ func (c *Compiler) compileFunctionExpr(node *expression.Function, name string) (
 		}
 		s := c.symbolTable.Define(rn)
 		s.LocalAssigned = true
+		if !r.Type.IsAny() {
+			// a typed named result: every store into it is checked, as a result's ("(f) result r expects …")
+			ts, err := typeSetOf(r.Type, r.Soft)
+			if err != nil {
+				return c.errorf(r.Type, "%s", err.Error())
+			}
+			s.Type, s.Result = ts, c.results.fname
+			if r.Value == nil && !r.Soft {
+				// a bare typed named result starts undefined: what the function answers is checked then
+				s.Unset = true
+				site := core.StoreSite{Form: core.StoreResult, Func: c.results.fname, Name: rn}
+				idx := c.sb.AddTypeCheck(core.TypeCheck{Set: *ts, Site: site})
+				c.results.answers = append(c.results.answers, NewCheckResult(len(c.results.named), idx))
+			}
+		}
 		if s.Index != numParams+len(c.results.named) {
 			return c.errorf(node, "internal error: named result %q in local slot %d, expected %d", rn, s.Index,
 				numParams+len(c.results.named))
@@ -758,6 +799,9 @@ func (c *Compiler) compileFunctionExpr(node *expression.Function, name string) (
 		c.results.named = append(c.results.named, s)
 	}
 	params = append(params, c.results.named...) // a default may not read them either
+	if err := c.resultChecks(node.Type); err != nil {
+		return err
+	}
 
 	numOptional, err := c.compileDefaults(node.Type.Params, params)
 	if err != nil {
@@ -770,12 +814,8 @@ func (c *Compiler) compileFunctionExpr(node *expression.Function, name string) (
 	if err = c.CompileNode(node.Body); err != nil {
 		return err
 	}
-	if k := len(node.Type.Results); k > 1 && len(c.results.named) == 0 {
-		// several unnamed results: the end of the body answers none of them (an empty body as written is refused by
-		// lowerDeclarations)
-		if _, err = c.emitAt(node.Body, node.Body.RBrace, NewNoResults(k)); err != nil {
-			return err
-		}
+	if err = c.compileFunctionEnd(node); err != nil {
+		return err
 	}
 
 	// code optimization
@@ -869,7 +909,8 @@ func (c *Compiler) compileFunctionExpr(node *expression.Function, name string) (
 		NumOptional:   numOptional,
 		NamedResults:  len(c.results.named),
 		VarArgs:       node.Type.Params.VarArgs,
-		Info:          core.FuncInfo{Name: name, Loc: c.loc(node.Pos()), Sig: sig, Result: resultsText(node.Type)},
+		Info:          core.FuncInfo{Name: name, Loc: info.Loc, Sig: sig, Result: resultsText(node.Type)},
+		ParamChecks:   paramChecks,
 	}}
 	if len(freeSymbols) > maxFreeVars {
 		return c.errorf(node, "too many captured variables: %d (max: %d)", len(freeSymbols), maxFreeVars)
@@ -931,7 +972,7 @@ func (c *Compiler) compileDefaults(list *expression.Identifiers, params []*Symbo
 			return 0, err
 		}
 		c.laterParams, c.laterResults = params[i:], params[len(list.List):]
-		err = c.CompileNode(d.Default)
+		err = c.compileStoredValue(params[i], d.Default)
 		c.laterParams, c.laterResults = nil, nil
 		if err != nil {
 			return 0, err
@@ -983,11 +1024,166 @@ func (c *Compiler) laterParamError(node ast.Node, sym *Symbol) error {
 	return c.errorHint(node, h, "'%s' here is the %s, not the %s: %s", name, what, other, rule)
 }
 
-// funcResults is the result declaration of the function being compiled: the results as written and the symbols of
-// the named ones (none when they are unnamed).
+// funcResults is the result declaration of the function being compiled: the results as written, the symbols of
+// the named ones (none when they are unnamed), the function's display name (a refusal's), the store check of each
+// typed unnamed result, and whether it declares no return value (`func(a) undefined`).
 type funcResults struct {
-	decl  []*expression.Result
-	named []*Symbol
+	decl    []*expression.Result
+	named   []*Symbol
+	fname   string
+	checks  []*resultCheck // per result: nil for an untyped one (`any`) and for a named one (its symbol's)
+	noValue bool
+	answers []bc.Instruction // the CheckResult of each bare typed named result (`int r`), run when the function answers
+}
+
+// emitAnswerChecks emits the checks of the bare typed named results, before the function answers them at pos.
+func (c *Compiler) emitAnswerChecks(node ast.Node, pos core.Pos) error {
+	for _, in := range c.results.answers {
+		if _, err := c.emitAt(node, pos, in); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// resultCheck is the declared type of an unnamed result and its store check in the static pool.
+type resultCheck struct {
+	set   core.TypeSet
+	site  core.StoreSite
+	index int
+}
+
+// unnamedResultSite is the site a refused store into unnamed result i of k names: the function, and in a list
+// (k ≥ 2) the result's 1-based position — `(f) result 2 expects …`; one unnamed result is `(f) result expects …`.
+func unnamedResultSite(fname string, i, k int) core.StoreSite {
+	site := core.StoreSite{Form: core.StoreResult, Func: fname}
+	if k > 1 {
+		site.Name = strconv.Itoa(i + 1)
+	}
+	return site
+}
+
+// resultChecks fills c.results with the checks of ft's typed unnamed results — `func(a) int`, `func(a) int, any` —
+// and the no-return-value declaration `func(a) undefined`.
+func (c *Compiler) resultChecks(ft *expression.FunctionType) error {
+	c.results.checks = make([]*resultCheck, len(ft.Results))
+	for i, r := range ft.Results {
+		if r.Name != nil || r.Type.IsAny() {
+			continue
+		}
+		if len(r.Type.Names) == 1 && r.Type.Names[0].Name == "undefined" {
+			c.results.noValue = true
+			continue
+		}
+		ts, err := typeSetOf(r.Type, false)
+		if err != nil {
+			return c.errorf(r.Type, "%s", err.Error())
+		}
+		site := unnamedResultSite(c.results.fname, i, len(ft.Results))
+		c.results.checks[i] = &resultCheck{set: *ts, site: site, index: c.sb.AddTypeCheck(core.TypeCheck{Set: *ts, Site: site})}
+	}
+	return nil
+}
+
+// compileStoredValue compiles e — the value stored into the variable sym, a parameter's default or a named result's
+// value — and, for a typed sym, the store's check: a constant accepted converted is pushed converted, a store the
+// compiler proves refused is a compile error, one it proves exact needs no check (staticStore).
+func (c *Compiler) compileStoredValue(sym *Symbol, e ast.Expression) error {
+	if sym.Type == nil {
+		return c.CompileNode(e)
+	}
+	if done, err := c.compileConvertedConstant(*sym.Type, e); err != nil || done {
+		return err
+	}
+	if err := c.CompileNode(e); err != nil {
+		return err
+	}
+	exact, err := c.staticStore(*sym.Type, symbolSite(sym), e, e)
+	if err != nil || exact {
+		return err
+	}
+	return c.emitTypeCheck(e, sym, 0, false)
+}
+
+// compileResultValue compiles e — the value `return` (at) stores into result i — with the store's check when the
+// result is typed (compileStoredValue's rules, a refusal at the return); the check of a value that is not on top of the stack (`return a, b`: all are
+// evaluated first) is emitted later, at depth, by emitResultCheck. It answers whether a check is still needed.
+func (c *Compiler) compileResultValue(i int, e ast.Expression, at ast.Node) (check bool, err error) {
+	set, site, ok := c.resultType(i)
+	if !ok {
+		return false, c.CompileNode(e)
+	}
+	if done, err := c.compileConvertedConstant(set, e); err != nil || done {
+		return false, err
+	}
+	if err := c.CompileNode(e); err != nil {
+		return false, err
+	}
+	exact, err := c.staticStore(set, site, e, at)
+	return !exact, err
+}
+
+// resultType answers the declared type of result i and the site its refusal names; false for an untyped result.
+func (c *Compiler) resultType(i int) (core.TypeSet, core.StoreSite, bool) {
+	if c.results == nil || i >= len(c.results.decl) {
+		return core.TypeSet{}, core.StoreSite{}, false
+	}
+	if len(c.results.named) > 0 {
+		sym := c.results.named[i]
+		if sym.Type == nil {
+			return core.TypeSet{}, core.StoreSite{}, false
+		}
+		return *sym.Type, symbolSite(sym), true
+	}
+	if rc := c.results.checks[i]; rc != nil {
+		return rc.set, rc.site, true
+	}
+	return core.TypeSet{}, core.StoreSite{}, false
+}
+
+// emitResultCheck emits the check of the value stored into result i, depth slots below the top of the stack.
+func (c *Compiler) emitResultCheck(node ast.Node, i int, depth int) error {
+	if len(c.results.named) > 0 {
+		return c.emitTypeCheck(node, c.results.named[i], depth, false)
+	}
+	rc := c.results.checks[i]
+	if rc == nil {
+		return nil
+	}
+	_, err := c.emit(node, NewCheckType(depth, rc.index, false))
+	return err
+}
+
+// compileFunctionEnd compiles what reaching the end of node's body answers, when it is not a plain return of the
+// named results or undefined: bare typed named results are checked (CheckResult) before the return that answers
+// them; several unnamed results raise (NoResults); one unnamed typed result checks the undefined the end answers — a
+// certain refusal (NoResults with the result's check). The instructions stay where no statement reaches them: a raise
+// a deferred function recovers resumes the function there (VM.tryRecover). Only an empty body is refused at compile
+// time (checkEmptyBody); any other end is checked when the function answers.
+func (c *Compiler) compileFunctionEnd(node *expression.Function) error {
+	k := len(node.Type.Results)
+	if len(c.results.answers) > 0 {
+		// bare typed named results: checked when the end answers them (and where a recovered raise resumes)
+		if err := c.emitAnswerChecks(node.Body, node.Body.RBrace); err != nil {
+			return err
+		}
+		_, err := c.emitAt(node.Body, node.Body.RBrace, NewReturn(false))
+		return err
+	}
+	if k == 0 || len(c.results.named) > 0 {
+		return nil
+	}
+	var in bc.Instruction
+	switch {
+	case k > 1:
+		in = NewNoResults(k)
+	case c.results.checks[0] != nil:
+		in = NewNoResultsTyped(c.results.checks[0].index)
+	default:
+		return nil // `any`, `undefined`: the end answers undefined
+	}
+	_, err := c.emitAt(node.Body, node.Body.RBrace, in)
+	return err
 }
 
 // compileResultValues compiles the values of the named results that declare one (`any r = a * 2`), in order, after
@@ -999,7 +1195,7 @@ func (c *Compiler) compileResultValues(ft *expression.FunctionType) error {
 			continue
 		}
 		c.laterParams, c.laterResults, c.resultValue = c.results.named[i:], c.results.named[i:], true
-		err := c.CompileNode(r.Value)
+		err := c.compileStoredValue(c.results.named[i], r.Value)
 		c.laterParams, c.laterResults, c.resultValue = nil, nil, false
 		if err != nil {
 			return err
@@ -1537,7 +1733,12 @@ func (c *Compiler) compileBlockStmt(node *statement.Block) (err error) {
 //   - one result: `return e` answers e, never wrapped; a list or a spread is a compile error;
 //   - k ≥ 2 results: exactly k values, or one spread whose array must hold k elements (SpreadResults, at run time);
 //     named results take the values (all evaluated first, then stored) and a bare return answers them as an array;
-//     unnamed ones answer a new array of the values, and a bare return is a compile error.
+//     unnamed ones answer a new array of the values, and a bare return is a compile error;
+//   - `undefined` (no return value): any value is a compile error; a bare return answers undefined.
+//
+// A value stored into a typed result is checked, as any store (compileResultValue): all are evaluated, then every
+// check runs before the first is stored. A bare return of one typed unnamed result answers undefined, which it
+// refuses: a compile error. A named result's own stores are checked, so answering it needs no check.
 func (c *Compiler) compileReturnStmt(node *statement.Return) (err error) {
 	if c.symbolTable.Parent(true) == nil {
 		// outside the function
@@ -1552,6 +1753,12 @@ func (c *Compiler) compileReturnStmt(node *statement.Return) (err error) {
 	m := len(node.Results)
 	spread := node.Ellipsis.IsValid()
 	switch {
+	case c.results != nil && c.results.noValue && spread:
+		return c.errorf(node, noValueSpreadMsg)
+	case c.results != nil && c.results.noValue && m > 0:
+		return c.errorf(node, noValueReturnMsg, m)
+	case k == 1 && m == 0 && len(named) == 0 && c.results.checks[0] != nil:
+		return c.errorHint(node, "return a value: return …", bareTypedReturnMsg, c.results.checks[0].set.String())
 	case spread && k == 1:
 		return c.errorf(node, oneResultSpreadMsg)
 	case k == 1 && m > 1:
@@ -1563,12 +1770,29 @@ func (c *Compiler) compileReturnStmt(node *statement.Return) (err error) {
 	}
 
 	if m == 0 {
+		if c.results != nil {
+			if err = c.emitAnswerChecks(node, node.Pos()); err != nil {
+				return err
+			}
+		}
 		_, err = c.emit(node, NewReturn(false))
 		return err
 	}
-	for _, x := range node.Results {
-		if err = c.CompileNode(x); err != nil {
+	checks := make([]bool, m) // the values whose store into their result is still to be checked
+	for i, x := range node.Results {
+		if k == 0 || spread {
+			err = c.CompileNode(x)
+		} else {
+			checks[i], err = c.compileResultValue(i, x, node)
+		}
+		if err != nil {
 			return err
+		}
+	}
+	if spread && k > 1 {
+		checks = make([]bool, k)
+		for i := range checks {
+			_, _, checks[i] = c.resultType(i)
 		}
 	}
 	switch {
@@ -1585,8 +1809,22 @@ func (c *Compiler) compileReturnStmt(node *statement.Return) (err error) {
 		}
 		m = k
 	case k < 2 && m == 1:
+		if checks[0] {
+			if err = c.emitResultCheck(node, 0, 0); err != nil {
+				return err
+			}
+		}
 		_, err = c.emit(node, NewReturn(true))
 		return err
+	}
+	// the values are on the stack, the last on top: each typed result's is checked before any is stored
+	for i := range m {
+		if !checks[i] {
+			continue
+		}
+		if err = c.emitResultCheck(node, i, m-1-i); err != nil {
+			return err
+		}
 	}
 	if len(named) > 0 {
 		// the values are on the stack, the last on top: store them into the named results, then answer those
@@ -1774,9 +2012,11 @@ func (c *Compiler) compileAssignStmt(node ast.Node, opPos core.Pos, lhs, rhs []a
 		c.markCompoundRead(lhs[0])
 	}
 
-	// a constant the typed target accepts converted is stored as the converted constant (`float f = 3`: 3.0)
+	// a constant the typed target accepts converted is stored as the converted constant (`float f = 3`: 3.0); a typed
+	// rest holds an array, each element checked at run time
+	rest := op != tokens.Define && !hasSelector && symbol != nil && symbol.Rest
 	exact := false
-	if ts != nil && (op == tokens.Assign || op == tokens.Define) {
+	if ts != nil && !rest && (op == tokens.Assign || op == tokens.Define) {
 		if exact, err = c.compileConvertedConstant(*ts, rhs[0]); err != nil {
 			return err
 		}
@@ -1796,8 +2036,16 @@ func (c *Compiler) compileAssignStmt(node ast.Node, opPos core.Pos, lhs, rhs []a
 	}
 
 	// what the compiler knows of the stored value, read before the new name is defined (`int x = x` reads the outer x)
-	if ts != nil && !exact && (op == tokens.Assign || op == tokens.Define) {
-		if exact, err = c.staticStore(*ts, ident, rhs[0], lhs[0]); err != nil {
+	if rest && op == tokens.Assign {
+		if err = c.staticRestStore(symbol, rhs[0], lhs[0]); err != nil {
+			return err
+		}
+	} else if ts != nil && !exact && (op == tokens.Assign || op == tokens.Define) {
+		site := core.StoreSite{Form: core.StoreVariable, Name: ident}
+		if op == tokens.Assign && symbol != nil {
+			site = symbolSite(symbol) // a named result: "(f) result r expects …"
+		}
+		if exact, err = c.staticStore(*ts, site, rhs[0], lhs[0]); err != nil {
 			return err
 		}
 	}
@@ -2208,10 +2456,14 @@ func (c *Compiler) compileCondAssignStmt(node ast.Node, opPos core.Pos, target, 
 	var jump int
 	switch t := target.(type) {
 	case *expression.Identifier:
-		if symbol.Type != nil && !symbol.Type.Soft {
-			// a typed name without '?' always holds a value: '?=' would never assign
-			return c.errorf(node, "cannot use '?=' with '%s': it is declared %s, so it always holds a value", ident,
-				symbol.Type.String())
+		if symbol.Type != nil && !symbol.Type.Soft && !symbol.Unset {
+			// a typed name without '?' always holds a value: '?=' would never assign (a bare typed named result
+			// starts undefined)
+			decl := symbol.Type.String()
+			if symbol.Rest {
+				decl += " ..." + ident
+			}
+			return c.errorf(node, "cannot use '?=' with '%s': it is declared %s, so it always holds a value", ident, decl)
 		}
 		if err := c.CompileNode(t); err != nil {
 			return err
@@ -2232,8 +2484,12 @@ func (c *Compiler) compileCondAssignStmt(node ast.Node, opPos core.Pos, target, 
 			}
 		}
 		if symbol.Type != nil && !converted {
-			// never refused here: the store happens only while x is undefined, which the compiler cannot see
-			if exact := c.exactStore(*symbol.Type, rhs); !exact {
+			// a store that would certainly fail if it ran is refused (D-78), though it runs only while x is undefined
+			exact, err := c.staticStore(*symbol.Type, symbolSite(symbol), rhs, t)
+			if err != nil {
+				return err
+			}
+			if !exact {
 				if err := c.emitTypeCheck(t, symbol, 0, false); err != nil {
 					return err
 				}
@@ -2483,6 +2739,7 @@ func (c *Compiler) compileUnpackStmt(node ast.Node, lhs, rhs []ast.Expression, o
 		symbols[i] = c.defineAssignSymbolIfNeeded(targets[i].Name, op, false, symbols[i])
 		if op == tokens.Define {
 			symbols[i].Type = types[i]
+			symbols[i].Rest = types[i] != nil && targets[i].Kind == core.UnpackRest
 		}
 	}
 
@@ -2589,9 +2846,13 @@ func (c *Compiler) compileParallelAssignStmt(node ast.Node, lhs, rhs []ast.Expre
 		}
 	}
 
+	rest := make([]bool, len(names)) // an existing typed rest: an array, each element checked at run time
+	for i, name := range names {
+		rest[i] = name != "" && op != tokens.Define && symbols[i].Rest
+	}
 	converted := make([]bool, len(names)) // a constant the target accepts converted: stored as the converted constant
 	for i, expr := range rhs {
-		if ts := targetTypes[i]; ts != nil {
+		if ts := targetTypes[i]; ts != nil && !rest[i] {
 			done, err := c.compileConvertedConstant(*ts, expr)
 			if err != nil {
 				return err
@@ -2610,8 +2871,19 @@ func (c *Compiler) compileParallelAssignStmt(node ast.Node, lhs, rhs []ast.Expre
 	checks := make([]bool, len(names))
 	for i, name := range names {
 		ts := targetTypes[i]
+		if rest[i] {
+			if err := c.staticRestStore(symbols[i], rhs[i], nodes[i]); err != nil {
+				return err
+			}
+			checks[i] = true
+			continue
+		}
 		if ts != nil && !converted[i] {
-			exact, err := c.staticStore(*ts, name, rhs[i], nodes[i])
+			site := core.StoreSite{Form: core.StoreVariable, Name: name}
+			if op != tokens.Define {
+				site = symbolSite(symbols[i])
+			}
+			exact, err := c.staticStore(*ts, site, rhs[i], nodes[i])
 			if err != nil {
 				return err
 			}
@@ -3327,7 +3599,7 @@ func (c *Compiler) optimizeFunc(node ast.Node) (err error) {
 		switch {
 		case reachableDsts[pos]:
 			deadCode = false
-		case deadCode && ci.Op != opcodes.NoResults:
+		case deadCode && ci.Op != opcodes.NoResults && ci.Op != opcodes.CheckResult:
 			// kept when unreachable: the end a recovered raise resumes at (VM.tryRecover)
 			return true, nil
 		}

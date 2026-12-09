@@ -27,6 +27,11 @@ type FunctionProto struct {
 	// may omit them; the VM fills an omitted one with undefined and the callee's prologue applies its default. Last:
 	// the call path reads the fields above on every call, this one only when a call omits an argument.
 	NumOptional int
+	// ParamChecks holds, per parameter slot, the index of the parameter's store check in the static pool
+	// (core.Static.TypeChecks; the rest slot's checks each extra argument), -1 for an untyped parameter — and is nil
+	// when no parameter is typed, so the call path of an untyped function pays one branch. The VM checks the passed
+	// arguments against it before the callee's frame is pushed (an omitted one is not checked: its default is).
+	ParamChecks []int
 }
 
 // CompiledFunction is a script function value: its literal's shared FunctionProto (fields promoted, so fn.NumLocals
@@ -150,6 +155,11 @@ func (o *CompiledFunction) EncodeBinary() ([]byte, error) {
 	b = binary.AppendUint64(b, uint64(o.NumParameters))
 	b = binary.AppendUint64(b, uint64(o.NumOptional))
 	b = binary.AppendUint64(b, uint64(o.NamedResults))
+	// the parameter checks: their count (0: none typed), then each index + 1 (0: an untyped parameter)
+	b = binary.AppendUint64(b, uint64(len(o.ParamChecks)))
+	for _, ix := range o.ParamChecks {
+		b = binary.AppendUint64(b, uint64(ix+1))
+	}
 
 	if o.VarArgs {
 		b = append(b, 1)
@@ -256,6 +266,26 @@ func (o *CompiledFunction) DecodeBinary(data []byte) error {
 	namedResults, err := binary.ReadUint64(data, &offset, "compiled function named results")
 	if err != nil {
 		return err
+	}
+	numChecks, err := binary.ReadUint64(data, &offset, "compiled function parameter checks count")
+	if err != nil {
+		return err
+	}
+	if numChecks > uint64(len(data)-offset)/8 { // every entry is one 8-byte field
+		return fmt.Errorf("compiled function parameter checks count: %d exceeds remaining data %d", numChecks, len(data)-offset)
+	}
+	if numChecks > 0 {
+		p.ParamChecks = make([]int, int(numChecks))
+		for i := range p.ParamChecks {
+			ix, err := binary.ReadUint64(data, &offset, fmt.Sprintf("compiled function parameter check %d", i))
+			if err != nil {
+				return err
+			}
+			if ix > math.MaxInt32 {
+				return fmt.Errorf("compiled function parameter check %d: %d out of range", i, ix)
+			}
+			p.ParamChecks[i] = int(ix) - 1
+		}
 	}
 	if offset >= len(data) {
 		return fmt.Errorf("compiled function var args: expected 1 byte, got 0")

@@ -177,8 +177,8 @@ func analyzeOp(ci bc.Instruction) stackEffect {
 	case opcodes.NoResults:
 		e.net = 0
 
-	// Checks (and converts) a value in place: no stack effect
-	case opcodes.CheckType:
+	// Checks (and converts) a value in place, or a named result's slot: no stack effect
+	case opcodes.CheckType, opcodes.CheckResult:
 		e.net = 0
 
 	// Return, no or 1 output depending on 8-bit operand

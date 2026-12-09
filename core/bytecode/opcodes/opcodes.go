@@ -80,5 +80,6 @@ const (
 	SpreadResults              = 71 // Pop the array of a spread return (return xs...) and push its elements, the last on top; Op1 = the function's count of results, which the array must hold exactly; Op2 = bytecode.SpreadCopy (no result declared): push a new array of the elements instead
 	NoResults                  = 72 // Raise: the end of the body of a function that declares Op1 unnamed results was reached
 	CheckType                  = 73 // Check a value stored into a typed variable, in place, converting it or raising (no stack effect); Op1 = its depth below the top (0: the top), Op3 = static TypeChecks index; Op2 = bytecode.CheckElements: a typed rest, each element of the array checked
-	// 74...255 are reserved for future use; adding one bumps the core bytecode version (minor), renumbering it (major)
+	CheckResult                = 74 // Check the named result Op1 (its local slot, after the parameters) against static TypeChecks Op3 when the function answers it, raising if refused (no stack effect)
+	// 75...255 are reserved for future use; adding one bumps the core bytecode version (minor), renumbering it (major)
 )

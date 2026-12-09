@@ -353,8 +353,8 @@ A `for` header reads the same: `for i = 0; …` uses an existing variable, `for 
 new untyped one, `for int i = 0; …` a new typed one. `for … in` always creates its names, so a type is optional per
 name: `for i, string name in names`, `for int ?v in xs`; each step's value is checked as a store.
 
-Typed variables are checked; parameters and function results take no type yet: a typed parameter (`func(int a)`)
-or result (`func(a) int`) is the compile error "type declarations are not implemented yet".
+A parameter and a function's result take a type the same way ([§ Typed parameters](#typed-parameters),
+[§ Results](#results)).
 
 Every other assignment — `x = expr`, `x ?= expr`, the compound operators (`+=`, `-=`, …) and `x++` / `x--` — writes
 a variable already declared, in the current scope or an enclosing one. On a name no scope declares it is a compile
@@ -570,6 +570,15 @@ before the first store, so a refused part leaves every target as it was:
 
 A typed rest takes the elements of an array: the rest of a `string`, `bytes` or `runes` value (in its own type) or
 of a `dict` or `record` is refused with `invalid_type`.
+
+The type of a typed rest is a contract on its elements, kept by every later store into the variable too — `=`, a
+compound assignment, a destructuring or a parallel assignment, a store from a closure or a deferred function: the
+value must be an array, and each element is checked and converted (`tail = [4, true]` holds `[4, 1]`; `tail = ["x"]`
+raises `(tail) expects type int, got string`; `tail = 5` raises `(tail) a typed rest takes the elements of an array,
+got int`). The variable holds an array, so `array a = tail` takes it as is and `int n = tail` is refused. A write
+into a part (`tail[0] = "x"`) and an in-place member (`tail.push_in_place("x")`) are not checked: a declaration
+never looks inside a value, so only a store into the variable itself keeps the contract. A typed rest parameter
+(`func(int ...xs)`, § Typed parameters) is the same contract.
 
 ### Variable scope and shadowing in block initialization
 
@@ -1496,6 +1505,45 @@ f(1)                  // [1, 1, []]
 f(1, 2, 3)            // [1, 2, [3]]
 ```
 
+### Typed parameters
+
+A parameter may declare a type, as a variable does: `int width`, `string | rune fill = ' '`, `int ?n`; a rest's
+type is the type of each extra argument, `int ...xs`, and `xs` is the array of the accepted values — a contract on
+its elements every later store into `xs` keeps, as a destructured typed rest's
+([§ Destructuring](#destructuring-assignment)). A typed
+parameter is a contract with the caller: each argument the call passes is a store into its parameter, checked —
+accepted as is, accepted converted (a new value: a `runes` parameter given `bytes` works on its own copy), or
+refused with `invalid_argument_type` (`invalid_value` for a value out of range) **at the call**:
+`(pad) argument width expects type int, got string`. `undefined` means the caller has no value, and `?` and a default
+say what happens then:
+
+| parameter | accepts | `f()` | `f(undefined)` |
+| --- | --- | --- | --- |
+| `int x` | int-compatible | `wrong_num_arguments` | refused |
+| `int ?x` | int-compatible, `undefined` | `x` is `undefined` | `x` is `undefined` |
+| `int x = 10` | int-compatible | `x` is `10` | refused |
+| `int ?x = 10` | int-compatible, `undefined` | `x` is `10` | `x` is `10` |
+
+The default is a store too, checked and converted: `func(int n = "x")` is a compile error, `func(float f = 3)` holds
+`3.0`. A typed parameter is a typed variable of the function: assigning it in the body (or from a closure) is
+checked. Every way a function is called checks its arguments — a spread call, a recursive call in tail position, a
+deferred call (refused at its `defer` statement), a callback: `[1, "a"].map(int x => x * 2)` raises at the element
+`"a"`. An unparenthesized lambda parameter takes one type name (`int x => x * 2`); several types need the
+parentheses (`(int | string x) => …`). The template a count error and the reference show is the header as written,
+types and defaults included: `(pad) expected (string s, int width, string | rune fill = ' '), got (string)`.
+
+```go
+pad := func(string s, int width, string | rune fill = ' ') string {
+    for len(s) < width { s = fill + s }
+    return s
+}
+pad("7", 3, '0')      // "007"
+pad("7", byte(3))     // "  7": a byte is accepted by an int parameter, converted to the int 3
+pad("7", "3")         // invalid_argument_type: (pad) argument width expects type int, got string
+sum := func(int ...xs) int total = 0 { for x in xs { total += x } }
+sum(1, true, byte(3)) // 5
+```
+
 A name appears once per parameter list, the variadic rest included, and only `_` may repeat; any other repeated
 name is a compile error:
 
@@ -1540,9 +1588,10 @@ A function declares at most 255 parameters and a call passes at most 255 literal
 § Limits). A spread counts as one of them; the array's elements are not counted, so `f(xs...)` works for an
 array of any length.
 
-Reaching the end of a function's body answers `undefined` when it declares no result or one unnamed result; a named
-result answers itself (several named results, the array of them), and several unnamed results raise `unpack_count`
-there (§ Results and § Several results below).
+Reaching the end of a function's body answers `undefined` when it declares no result, one `any` result or
+`undefined`; a named result answers itself (several named results, the array of them), checked against its type;
+one unnamed typed result and several unnamed results have nothing to answer there, so reaching the end raises
+(§ Results and § Several results below).
 
 Arguments follow the same shared-body rule as any other assignment (see "Builtin types overview" above): passing
 a container to a function shares it with the caller, so mutating it through the parameter name is visible to the
@@ -1565,16 +1614,52 @@ is a type, so `func(a) r { … }` is a compile error, unknown type `r`):
 | written | result |
 | --- | --- |
 | `func(a) { }` | none declared: the function may return any value, or nothing |
-| `func(a) any { }` | one result, unnamed |
+| `func(a) any { }` | one result, unnamed, any value |
+| `func(a) int { }` | one result, unnamed, an int |
 | `func(a) any r { }` | one named result `r`; starts `undefined` |
 | `func(a) any r = a * 2 { }` | one named result `r`; starts with its value |
+| `func(a) int r = 0 { }` | one named result `r`, an int; starts `0` |
+| `func(a) int \| string r = "" { }` | one named result, several types |
+| `func(a) int r { }` | one named result `r`, an int; starts `undefined`, an int when the function answers it |
+| `func(a) int ?r { }` | one named result, an int or `undefined`; starts `undefined` |
 | `func(a) any, any { }` | several results, unnamed |
 | `func(a) any q, any r = 0 { }` | several named results |
+| `func(a) undefined { }` | no return value: `return x` is a compile error |
 
 A **named result** is a local variable of the function. Without a value it starts `undefined`; a value is evaluated
 at each call, after the parameters are bound, so it may use them and the results before it — reading its own result
 or a later one is a compile error. A bare `return`, or reaching the end of the body, answers the named result;
 `return expr` stores `expr` into it and answers it.
+
+A typed result is a contract with the caller. `return e` stores `e` into the result: checked and converted like
+any store, refused with `invalid_type` **at the `return`** — `(pad) result expects type string, got int`, or for a
+named result `(divmod) result q expects type int, got string`, for one in a list of unnamed results its 1-based
+position, `(f) result 2 expects type string, got int` — and at compile time where the compiler proves it
+(`func() int { return "x" }`). Every store into a typed named result is checked as a typed variable's, and what the
+function answers is checked too: the result's contract holds when the function answers, so `undefined` is refused
+unless the result is named and marked `?` (`int ?r`). A bare `return`, reaching the end of the body and a recovered
+raise answer the named result — `int r` never set raises `(f) result r expects type int, got undefined` there — or,
+for an unnamed result, `undefined`: one unnamed typed result raises `(f) result expects type int, got undefined` at
+the closing brace. A bare typed named result may be unset, so `r ?= e` assigns it while it is `undefined` (on a typed
+variable without `?`, `?=` is a compile error). The compiler does not trace which paths return; it refuses only what
+certainly fails: a bare `return` of an unnamed typed result, and an empty body declaring one unnamed typed result or
+several unnamed results:
+
+```go
+sign := func(int n) int {
+    if n < 0 { return -1 } else if n > 0 { return 1 } else { return 0 }
+}
+half := func(int a) float { return a / 2 }
+half(3)                 // 1 (a float): the int 1 converted
+label := func(id) string { return id }
+label(7)                // invalid_type: (label) result expects type string, got int
+first := func(xs) int { for x in xs { return x } }
+first([])               // invalid_type: (first) result expects type int, got undefined
+empty := func(a) int { }                             // compile error: an empty body answers none
+```
+
+A function declaring `undefined` returns no value: a bare `return` and the end of the body answer `undefined`, and
+`return x`, `return a, b` and `return xs...` are compile errors.
 
 ```go
 counter := func() any n = 0 {
@@ -1627,10 +1712,11 @@ both := func() any, any { return divmod(9, 2)... }
 both()                    // [4, 1]
 ```
 
-Named results take the values of `return a, b` — every value is evaluated first, then stored — and a bare `return`
-or the end of the body answers them as an array. Unnamed results have nothing to answer at the end: a bare `return`
-is a compile error, and so is an empty body; a body that ends without a `return` raises `unpack_count` at run time
-(`(f) expected 2 results, got undefined: the body ended without return`).
+Named results take the values of `return a, b` — every value is evaluated first, then each typed result's checked,
+then stored — and a bare `return` or the end of the body answers them as an array. Unnamed results have nothing to
+answer at the end: a bare `return` is a compile error, and so is an empty body; a body that ends without a `return`
+raises `unpack_count` at run time (`(f) expected 2 results, got undefined: the body ended without return`). Typed
+results check each value: `func(int a, int b) int, int { return a / b, a % b }`, `int q = 0, int r = 0`.
 
 One declared result is answered as is, never wrapped; `return a, b` and `return xs...` in such a function are
 compile errors. A function that declares no result may write `return a, b`, which answers `[a, b]`, and
@@ -1638,8 +1724,9 @@ compile errors. A function that declares no result may write `return a, b`, whic
 `invalid_unpack_type`).
 
 A raise that a deferred function recovers ends the function as reaching the end of its body does: it answers
-`undefined` when no result or one unnamed result is declared, the named results as the deferred functions left
-them, and several unnamed results raise `unpack_count` at the end of the body
+`undefined` when no result, one `any` result or `undefined` is declared, the named results as the deferred
+functions left them; one unnamed typed result refuses that `undefined` at the end of the body
+(`(f) result expects type int, got undefined`), and several unnamed results raise `unpack_count` there
 (`(f) expected 2 results, got undefined: a recovered raise ended the body`) — name the results so the deferred
 function can set them:
 

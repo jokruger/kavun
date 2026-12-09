@@ -26,14 +26,11 @@ import (
 // for-in name its ForInDecl — and the statement becomes the ':=' it stands for (statement.Assign.Declared); its
 // symbol carries the type set, and every store into it is checked (emitTypeCheck). A parameter list keeps its
 // declarations: an untyped or `any` parameter, optional (`?a`) or with a default (`a = 1`), is compiled as written
-// (compileFunctionExpr), and the template quotes it. So does a result declaration of `any` results — `func(a) any
-// { }`, `func(a) any r = a { }`, `func(a) any, any { }`, `func(a) any q, any ?r { }` — with `return a, b` and
-// `return xs...` against it (compileReturnStmt). A typed parameter or result is refused with
-// typeDeclNotImplemented.
-
-// typeDeclNotImplemented is the compile error of a declaration form the compiler does not support yet: a parameter
-// or a result of a type other than `any`.
-const typeDeclNotImplemented = "type declarations are not implemented yet"
+// (compileFunctionExpr), and the template quotes it; a typed one (`int a`, `int ?a = 1`, `int ...xs`) also gets a
+// type set — its symbol's, so a store in the body is checked, and the argument check the VM runs at the call
+// (FunctionProto.ParamChecks). So does a result declaration — `func(a) any { }`, `func(a) int { }`, `func(a) int r =
+// a { }`, `func(a) any, int { }`, `func(a) any q, int ?r { }`, `func(a) undefined { }` — with `return e`, `return a,
+// b` and `return xs...` against it (compileReturnStmt), each value checked against its result's type.
 
 // The refusals of a return against the function's result declaration, and of a body that cannot answer its results.
 const (
@@ -42,6 +39,10 @@ const (
 	resultCountMsg       = "the function declares %d results: return takes %d values or one spread xs..., got %d"
 	bareUnnamedReturnMsg = "the function declares %d unnamed results: return takes %d values, a bare return answers none"
 	noResultsAtEndMsg    = "the function declares %d unnamed results: an empty body answers none"
+	bareTypedReturnMsg   = "the function declares a result of type %s: return takes one value, a bare return answers none"
+	typedAtEndMsg        = "the function declares a result of type %s: an empty body answers none"
+	noValueReturnMsg     = "the function declares no return value (undefined): return takes no value, got %d"
+	noValueSpreadMsg     = "the function declares no return value (undefined): return takes no value, not a spread"
 )
 
 // The refusals of a type expression, for good.
@@ -116,16 +117,6 @@ func (c *Compiler) lowerDeclarations(node ast.Node) error {
 	return first
 }
 
-// checkEmptyBody refuses the empty body, as written, of a function declaring several unnamed results: its end is
-// certainly reached and answers none of them.
-func (c *Compiler) checkEmptyBody(f *expression.Function) error {
-	k := len(f.Type.Results)
-	if k > 1 && f.Type.Results[0].Name == nil && len(f.Body.Stmts) == 0 {
-		return c.errorf(f.Body, noResultsAtEndMsg, k)
-	}
-	return nil
-}
-
 // checkTypeExpr refuses for good what a type expression may never say in slot s: an unknown name, `any` with
 // another type, `undefined` listed with others or written where it is no whole result declaration. name is the
 // declared name, "" for an unnamed result.
@@ -195,11 +186,6 @@ func unknownTypeHint(name string) string {
 		return h
 	}
 	return hint.DidYouMean(name, append(core.TypeNames(), "any"))
-}
-
-// notImplemented is the temporary refusal of a declaration form the compiler does not support yet, at node.
-func (c *Compiler) notImplemented(node ast.Node) error {
-	return c.errorf(node, "%s", typeDeclNotImplemented)
 }
 
 // lowerDeclStmt checks a declaring statement (`any x = e`, `int q, any r = v`, `any ?x`) and rewrites it as the
@@ -351,18 +337,6 @@ func (c *Compiler) lowerFunctionType(ft *expression.FunctionType) error {
 			return err
 		}
 	}
-
-	for i := range params.List {
-		if d := params.Param(i); d.Type != nil && !d.Type.IsAny() {
-			return c.notImplemented(d.Type)
-		}
-	}
-
-	for _, r := range ft.Results {
-		if !r.Type.IsAny() {
-			return c.notImplemented(r.Type)
-		}
-	}
 	return nil
 }
 
@@ -382,25 +356,11 @@ func namedResultHint(ft *expression.FunctionType, name string) string {
 	return hint.Fit("write any " + name + " to name the result")
 }
 
-// declarationLeft reports a declaration the lowering left in place — a node the compiler cannot compile; it is
-// refused with typeDeclNotImplemented (a defect: lowerDeclarations runs before compilation).
+// declarationLeft reports a declaring statement the lowering left in place — a node the compiler cannot compile,
+// refused as an internal error (a defect: lowerDeclarations runs before compilation).
 func declarationLeft(node ast.Node) bool {
-	switch n := node.(type) {
-	case *statement.Assign:
-		return n.IsDeclaration() && !n.Declared
-	case *expression.Function:
-		for _, d := range n.Type.Params.Params {
-			if d.Type != nil && !d.Type.IsAny() {
-				return true
-			}
-		}
-		for _, r := range n.Type.Results {
-			if !r.Type.IsAny() {
-				return true
-			}
-		}
-	}
-	return false
+	n, ok := node.(*statement.Assign)
+	return ok && n.IsDeclaration() && !n.Declared
 }
 
 // declaredListType answers the type a declared destructuring list's count hint writes its targets with: the type
@@ -454,12 +414,20 @@ func (c *Compiler) emitTypeCheck(node ast.Node, sym *Symbol, depth int, elements
 	if depth > maxCount {
 		return c.errorf(node, "too many names in assignment: more than %d", maxCount+1)
 	}
-	i := c.sb.AddTypeCheck(core.TypeCheck{Set: *sym.Type, Site: core.StoreSite{Form: core.StoreVariable, Name: sym.Name}})
-	_, err := c.emit(node, NewCheckType(depth, i, elements))
+	i := c.sb.AddTypeCheck(core.TypeCheck{Set: *sym.Type, Site: symbolSite(sym)})
+	_, err := c.emit(node, NewCheckType(depth, i, elements || sym.Rest)) // a typed rest: each element of an array
 	return err
 }
 
-// staticStore is what the compiler knows of storing the value of e into a variable named name declared ts, at node
+// symbolSite answers the site a refused store into sym names: the variable, or the named result of its function.
+func symbolSite(sym *Symbol) core.StoreSite {
+	if sym.Result != "" {
+		return core.StoreSite{Form: core.StoreResult, Func: sym.Result, Name: sym.Name}
+	}
+	return core.StoreSite{Form: core.StoreVariable, Name: sym.Name}
+}
+
+// staticStore is what the compiler knows of storing the value of e into a slot declared ts — the store site, at node
 // (D-31): it refuses the store when the store certainly fails — a literal or a constant expression of a refused type
 // or out of range (`byte b = 300`), a literal array, record or function into a slot refusing that type, a variable
 // whose declared type the slot refuses (`string s = "a"; int n = s`) — with the message the run-time check would
@@ -468,8 +436,7 @@ func (c *Compiler) emitTypeCheck(node ast.Node, sym *Symbol, depth int, elements
 // wherever it is written — in a branch or a function that never runs too, as the literal count checks do — and never
 // one that could succeed. The refusal is reported only by a compile of the AST as written (checksLiterals), so it is
 // the same at every optimization level; the optimized compile still omits a check only where the value is exact.
-func (c *Compiler) staticStore(ts core.TypeSet, name string, e ast.Expression, node ast.Node) (exact bool, err error) {
-	site := core.StoreSite{Form: core.StoreVariable, Name: name}
+func (c *Compiler) staticStore(ts core.TypeSet, site core.StoreSite, e ast.Expression, node ast.Node) (exact bool, err error) {
 	if v, ok := c.constantValue(e); ok {
 		stored, serr := ts.Store(v, site)
 		if serr != nil {
@@ -505,33 +472,47 @@ func (c *Compiler) staticStore(ts core.TypeSet, name string, e ast.Expression, n
 			if soft {
 				srcName += " | undefined" // a '?' source: either may be what it holds
 			}
-			return false, c.errorf(node, "%s", errs.NewInvalidTypeError(name, "", ts.String(), srcName).Message)
+			return false, c.errorf(node, "%s", core.StoreTypeError(site, ts, srcName).Message)
 		}
 		return false, nil
 	}
 	return isExact && len(ids) > 0, nil
 }
 
-// exactStore reports whether the value of e certainly stores into ts as is (staticStore's exact), refusing nothing:
-// for a store that may not happen (`x ?= e`).
-func (c *Compiler) exactStore(ts core.TypeSet, e ast.Expression) bool {
-	if v, ok := c.constantValue(e); ok {
-		stored, err := ts.Store(v, core.StoreSite{Form: core.StoreVariable})
-		return err == nil && stored.Type == v.Type && stored.Data == v.Data && stored.Ptr == v.Ptr
+// staticRestStore is what the compiler knows of storing the value of e into the typed rest variable sym (its
+// elements' type is sym.Type): a value it proves is no array — a constant, a record or function literal, a typed
+// variable of no array type — is refused at node as the run-time check refuses it ("(t) a typed rest takes the
+// elements of an array, got int"), and so is an array literal holding a constant element the type refuses ("(t)
+// expects type int, got string"); reported only by a compile of the AST as written (checksLiterals). Any other value
+// is checked at run time, element by element, never proved exact.
+func (c *Compiler) staticRestStore(sym *Symbol, e ast.Expression, node ast.Node) error {
+	if !c.checksLiterals() {
+		return nil
 	}
-	src, soft, _, ok := c.staticTypes(e)
-	if !ok || src == (core.TypeIDSet{}) || ts.Any {
-		return ok && ts.Any
-	}
-	if soft && !ts.Soft {
-		return false
-	}
-	for _, t := range src.IDs() {
-		if !slices.ContainsFunc(ts.Members, func(m core.TypeMember) bool { return m.Has(t) }) {
-			return false
+	name := sym.Name
+	if arr, ok := e.(*composite.Array); ok {
+		for _, x := range arr.Elements {
+			if v, ok := c.constantValue(x); ok {
+				if _, err := sym.Type.Store(v, symbolSite(sym)); err != nil {
+					return c.storeError(node, err)
+				}
+			}
 		}
+		return nil
 	}
-	return true
+	got := ""
+	if v, ok := c.constantValue(e); ok {
+		got = core.StaticTypeName(v.Type)
+		if got == "" {
+			got = v.TypeName()
+		}
+	} else if src, soft, srcName, ok := c.staticTypes(e); ok && !soft && !src.Has(value.Array) && src != (core.TypeIDSet{}) {
+		got = srcName
+	}
+	if got == "" {
+		return nil
+	}
+	return c.errorf(node, "%s", errs.NewTypedRestError(name, got).Message)
 }
 
 // storeError is the compile error of a store the compiler proved refused: the run-time refusal's message and hint.
@@ -586,6 +567,9 @@ func (c *Compiler) staticTypes(e ast.Expression) (ids core.TypeIDSet, soft bool,
 		return core.TypeIDsOf(value.CompiledFunction), false, core.StaticTypeName(value.CompiledFunction), true
 	case *expression.Identifier:
 		sym, _, found := c.symbolTable.Resolve(n.Name, false)
+		if found && sym.Rest {
+			return core.TypeIDsOf(value.Array), false, core.StaticTypeName(value.Array), true // a typed rest holds an array
+		}
 		if !found || sym.Type == nil || sym.Type.Any {
 			return ids, false, "", false
 		}
@@ -597,7 +581,7 @@ func (c *Compiler) staticTypes(e ast.Expression) (ids core.TypeIDSet, soft bool,
 				ids.Add(t)
 			}
 		}
-		return ids, sym.Type.Soft, sym.Type.String(), true
+		return ids, sym.Type.Soft || sym.Unset, sym.Type.String(), true
 	}
 	return ids, false, "", false
 }
@@ -627,4 +611,33 @@ func (c *Compiler) compileConvertedConstant(ts core.TypeSet, e ast.Expression) (
 		return false, nil
 	}
 	return true, c.CompileNode(lit)
+}
+
+// checkEmptyBody refuses the empty body, as written, of a function whose end answers none of its results: several
+// unnamed results, or one unnamed typed result — which refuses the undefined the end answers (`any` and `undefined`
+// take it). Its end is certainly reached. It runs on the first lowering, which sees the AST before the optimizer
+// folds it, so the answer is the same at every optimization level. Any other body is checked when the function
+// answers: its end raises when it is reached (compileFunctionEnd).
+func (c *Compiler) checkEmptyBody(f *expression.Function) error {
+	results := f.Type.Results
+	k := len(results)
+	if k == 0 || results[0].Name != nil {
+		return nil
+	}
+	for _, st := range f.Body.Stmts {
+		if _, empty := st.(*statement.Empty); !empty {
+			return nil
+		}
+	}
+	if k > 1 {
+		return c.errorf(f.Body, noResultsAtEndMsg, k)
+	}
+	if results[0].Type.IsAny() || (len(results[0].Type.Names) == 1 && results[0].Type.Names[0].Name == "undefined") {
+		return nil
+	}
+	ts, err := typeSetOf(results[0].Type, false)
+	if err != nil {
+		return nil // an unknown type: checkTypeExpr reports it
+	}
+	return c.errorf(f.Body, typedAtEndMsg, ts.String())
 }

@@ -50,6 +50,7 @@ var opInfo = [...]OpDescr{
 	opcodes.JumpPassed:                 {"JUMP_PASSED", OpConditional},
 	opcodes.NoResults:                  {"NO_RESULTS", OpTerminating},
 	opcodes.CheckType:                  {"CHECK_TYPE", OpFallThrough},
+	opcodes.CheckResult:                {"CHECK_RESULT", OpFallThrough},
 	opcodes.SpreadResults:              {"SPREAD_RESULTS", OpFallThrough},
 	opcodes.Pop:                        {"POP", OpFallThrough},
 	opcodes.Unpack:                     {"UNPACK", OpFallThrough},
