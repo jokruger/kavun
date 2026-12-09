@@ -29,6 +29,18 @@ const JumpKeep uint16 = 1
 // of the elements, whatever their count, instead of pushing one per declared result.
 const SpreadCopy uint16 = 1
 
+// UnpackDeclared is the Op2 flag of Unpack for a list that declares its targets by type (`any a, any b = xs`): a
+// count refusal gets the hint written with declared targets (core.DeclaredUnpackCountHintFor). The bits above it
+// hold 1 + the static string index of the type the targets share (`int a, int b = xs`: "int"); 0: `any`.
+const UnpackDeclared uint16 = 1
+
+// UnpackTypeMax is the largest 1 + static string index Unpack's Op2 holds above UnpackDeclared.
+const UnpackTypeMax = 1<<15 - 1
+
+// CheckElements is the Op2 flag of CheckType for a typed rest target (`int ...tail = xs`): the value is the rest's
+// array, and each element is checked, the array holding the stored values.
+const CheckElements uint16 = 1
+
 // Op1 flags of the slices (Slice, SliceStep): the soft bounds of x[?lo:?hi], clamped instead of raising. The same
 // bits as core.SliceSoft, which the VM hands to the Slice hook.
 const (

@@ -2222,6 +2222,76 @@ func TestCompilerDeclaration(t *testing.T) {
 	expectCompileErrorHint(t, `f := func(count) { cnt += count }`, "'cnt' is not declared", "declare it: cnt := …")
 }
 
+// TestCompilerTypeCheck pins where a store into a typed variable is checked: a CheckType before every store whose
+// value the compiler cannot prove exact, none for an undeclared variable (its stores are what they always were), and
+// none where the value is of a declared type (a literal, a typed variable listing only declared types).
+func TestCompilerTypeCheck(t *testing.T) {
+	checks := func(src string) (int, *vm.Bytecode) {
+		b, trace, err := traceCompile(src, nil)
+		require.NoError(t, err, "%s\n%s", src, strings.Join(trace, "\n"))
+		n := countOpcode(b.MainFunction.Instructions, opcodes.CheckType)
+		for _, f := range b.Static.CompiledFunctions {
+			n += countOpcode(f.Instructions, opcodes.CheckType)
+		}
+		return n, b
+	}
+	for src, want := range map[string]int{
+		// undeclared: never checked
+		`x := 1; x = "a"; x += 1; x++; f := func() { x = 2 }; a, b := [1, 2]; a, b = 3, 4; for i, v in [1] {}`: 0,
+		`any x = 1; x = "a"; any a, any ?b = [1]`:                                                              0,
+		// exact: no check
+		`int x = 1; x = 2; int ?y; y = undefined; string s = "a"; s = s`:   0,
+		`int a = 1; int b = a; float | int c = b; function f = func() { }`: 0,
+		// converted or unknown: checked
+		`v := true; int x = v`: 1, `v := 1; int x = v`: 1, `int x = 1; x += 1`: 1, `int x = 1; x++`: 1,
+		`int ?x; v := 1; x ?= v`: 1, `int ?a; int b = 1; b = a`: 1, `int x = 1; f := func() { v := 2; x = v }`: 1,
+		`int q, int r = [1, 2]`: 2, `int q, any r = [1, 2]`: 1, `v := true; int a, int b = 1, v`: 1,
+		// a constant accepted converted: stored as the converted constant, no check (a mutable result keeps it)
+		`int x = true; float f = 3; decimal d = true; string s = 'a'; rune r = 97; byte b = 'A'; int ?y; y ?= true`: 0,
+		`float | decimal x = 1 + 2; int a, float b = true, 2; string s = 'a'; s = 'b'`:                              0,
+		`bytes b = "ab"`: 1, `runes r = "ab"`: 1,
+		`for i, int v in [1] { }`: 1, `for int k, string v in ["a"] { }`: 2, `for int i = 0; i < 2; i++ { }`: 1,
+		`int h, int ...t = [1, 2]`: 2,
+	} {
+		n, b := checks(src)
+		require.Equal(t, want, n, "%s\n%s", src, strings.Join(b.MustFormatInstructions(), "\n"))
+	}
+
+	// the operands: the depth of the value below the top, the static entry, a typed rest's elements flag
+	_, b := checks(`int q, string r, int ...t = [1, "a", 2]`)
+	var got []bc.Instruction
+	for _, in := range b.MainFunction.Instructions {
+		if in.Op == opcodes.CheckType {
+			got = append(got, in)
+		}
+	}
+	require.Equal(t, 3, len(got))
+	for k, in := range got {
+		require.Equal(t, uint8(k), in.Op1) // q on top, then r, then t
+		require.Equal(t, k == 2, in.Op2&bc.CheckElements != 0)
+	}
+	require.Equal(t, 3, len(b.Static.TypeChecks)) // one entry per variable: the site names it
+	for k, want := range []string{"q int", "r string", "t int"} {
+		tc := b.Static.TypeChecks[got[k].Op3]
+		require.Equal(t, want, tc.Site.Name+" "+tc.Set.String())
+		require.True(t, tc.Site.Form == core.StoreVariable, "%v", tc.Site.Form)
+	}
+	// the same variable stored twice shares its entry
+	_, b = checks(`v := true; int x = v; x = v`)
+	require.Equal(t, 1, len(b.Static.TypeChecks))
+
+	// `float f = 3` pushes the converted constant, a float 3.0, and stores it
+	n, b := checks(`float f = 3`)
+	require.Equal(t, 0, n)
+	insts := b.MainFunction.Instructions
+	require.True(t, insts[0].Op == opcodes.LoadStaticPrimitive, "%v", insts)
+	require.True(t, b.Static.Primitives[insts[0].Op3].Value() == core.FloatValue(3), "%v", b.Static.Primitives)
+	require.True(t, insts[1].Op == opcodes.StoreGlobal, "%v", insts)
+	n, b = checks(`int x = true`)
+	require.Equal(t, 0, n)
+	require.True(t, b.MainFunction.Instructions[0] == compiler.NewPushInt(1), "%v", b.MainFunction.Instructions)
+}
+
 func TestCompilerDeadCode(t *testing.T) {
 	expectCompile(t, `
 func() {

@@ -1293,9 +1293,20 @@ func (c *Compiler) compileForInStmt(stmt *statement.ForIn) error {
 	// enter loop
 	loop := c.enterLoop()
 
+	// the declared types of the names (`for i, string s in xs`): each step's store is checked
+	keyType, err := forInType(stmt.KeyDecl)
+	if err != nil {
+		return c.errorf(stmt.Key, "internal error: %v", err)
+	}
+	valueType, err := forInType(stmt.ValueDecl)
+	if err != nil {
+		return c.errorf(stmt.Value, "internal error: %v", err)
+	}
+
 	// assign key variable
 	if stmt.Key.String() != "_" {
 		keySymbol := c.symbolTable.Define(stmt.Key.String())
+		keySymbol.Type = keyType
 		if itSymbol.Scope == ScopeGlobal {
 			if _, err := c.emit(stmt, NewLoadGlobal(itSymbol.Index)); err != nil {
 				return err
@@ -1306,6 +1317,9 @@ func (c *Compiler) compileForInStmt(stmt *statement.ForIn) error {
 			}
 		}
 		if _, err := c.emit(stmt, NewIterKey()); err != nil {
+			return err
+		}
+		if err := c.emitTypeCheck(stmt.Key, keySymbol, 0, false); err != nil {
 			return err
 		}
 		if keySymbol.Scope == ScopeGlobal {
@@ -1323,6 +1337,7 @@ func (c *Compiler) compileForInStmt(stmt *statement.ForIn) error {
 	// assign value variable
 	if stmt.Value.String() != "_" {
 		valueSymbol := c.symbolTable.Define(stmt.Value.String())
+		valueSymbol.Type = valueType
 		if itSymbol.Scope == ScopeGlobal {
 			if _, err := c.emit(stmt, NewLoadGlobal(itSymbol.Index)); err != nil {
 				return err
@@ -1338,6 +1353,9 @@ func (c *Compiler) compileForInStmt(stmt *statement.ForIn) error {
 				return err
 			}
 		} else if _, err := c.emit(stmt, NewIterValue()); err != nil {
+			return err
+		}
+		if err := c.emitTypeCheck(stmt.Value, valueSymbol, 0, false); err != nil {
 			return err
 		}
 		if valueSymbol.Scope == ScopeGlobal {
@@ -1664,6 +1682,21 @@ func (c *Compiler) compileAssignStmt(node ast.Node, opPos core.Pos, lhs, rhs []a
 		}
 	}
 	numLHS, numRHS := len(lhs), len(rhs)
+	// a typed declaration of one name (`int x = e`, `int ?x`): the name, declared with its type
+	var declTS *core.TypeSet
+	if t, ok := lhs[0].(*expression.UnpackTarget); ok && numLHS == 1 && numRHS != 1 && t.Type != nil && !t.IsRest() {
+		return c.errorf(node, "assignment mismatch: %d name(s) on the left, %d value(s) on the right", numLHS, numRHS)
+	}
+	if t, ok := lhs[0].(*expression.UnpackTarget); ok && numLHS == 1 && numRHS == 1 && t.Type != nil && !t.IsRest() {
+		ts, err := declType(t)
+		if err != nil {
+			return c.errorf(t, "internal error: type %s: %v", t.Type.String(), err)
+		}
+		if ts != nil {
+			declTS = ts
+			lhs = []ast.Expression{t.Name}
+		}
+	}
 	if t, ok := lhs[0].(*expression.UnpackTarget); ok && numLHS == 1 {
 		if !t.IsRest() {
 			return c.errorf(t, "cannot assign to %s: '?' marks a soft target of a destructuring list (a, ?b := v); a single target is never soft", t.String())
@@ -1719,6 +1752,19 @@ func (c *Compiler) compileAssignStmt(node ast.Node, opPos core.Pos, lhs, rhs []a
 	if err != nil {
 		return err
 	}
+	if isFunc && declTS != nil {
+		symbol.Type = declTS // defined before its value, which may reach it (a recursive function)
+	}
+
+	// the declared type a store into the target is checked against: a typed variable's (never a part's)
+	var ts *core.TypeSet
+	switch {
+	case hasSelector:
+	case op == tokens.Define:
+		ts = declTS
+	case symbol != nil:
+		ts = symbol.Type
+	}
 
 	// +=, -=, *=, /=
 	if op != tokens.Assign && op != tokens.Define {
@@ -1728,8 +1774,19 @@ func (c *Compiler) compileAssignStmt(node ast.Node, opPos core.Pos, lhs, rhs []a
 		c.markCompoundRead(lhs[0])
 	}
 
+	// a constant the typed target accepts converted is stored as the converted constant (`float f = 3`: 3.0)
+	exact := false
+	if ts != nil && (op == tokens.Assign || op == tokens.Define) {
+		if exact, err = c.compileConvertedConstant(*ts, rhs[0]); err != nil {
+			return err
+		}
+	}
+
 	// compile RHSs; a plain assignment binds the value to the target's static name path
 	for _, expr := range rhs {
+		if exact {
+			break
+		}
 		if op == tokens.Assign || op == tokens.Define {
 			c.pendingName = targetNamePath(lhs[0])
 		}
@@ -1738,7 +1795,17 @@ func (c *Compiler) compileAssignStmt(node ast.Node, opPos core.Pos, lhs, rhs []a
 		}
 	}
 
+	// what the compiler knows of the stored value, read before the new name is defined (`int x = x` reads the outer x)
+	if ts != nil && !exact && (op == tokens.Assign || op == tokens.Define) {
+		if exact, err = c.staticStore(*ts, ident, rhs[0], lhs[0]); err != nil {
+			return err
+		}
+	}
+
 	symbol = c.defineAssignSymbolIfNeeded(ident, op, isFunc, symbol)
+	if declTS != nil {
+		symbol.Type = declTS
+	}
 
 	switch op {
 	case tokens.AddAssign:
@@ -1791,6 +1858,11 @@ func (c *Compiler) compileAssignStmt(node ast.Node, opPos core.Pos, lhs, rhs []a
 		}
 		_, err = c.emitAt(node, t.LBrack, in)
 		return err
+	}
+	if ts != nil && !exact {
+		if err := c.emitTypeCheck(lhs[0], symbol, 0, false); err != nil {
+			return err
+		}
 	}
 	return c.emitStoreForSymbol(node, symbol, op)
 }
@@ -2136,15 +2208,36 @@ func (c *Compiler) compileCondAssignStmt(node ast.Node, opPos core.Pos, target, 
 	var jump int
 	switch t := target.(type) {
 	case *expression.Identifier:
+		if symbol.Type != nil && !symbol.Type.Soft {
+			// a typed name without '?' always holds a value: '?=' would never assign
+			return c.errorf(node, "cannot use '?=' with '%s': it is declared %s, so it always holds a value", ident,
+				symbol.Type.String())
+		}
 		if err := c.CompileNode(t); err != nil {
 			return err
 		}
 		if jump, err = c.emitAt(node, opPos, NewJumpDefined(0, 0)); err != nil {
 			return err
 		}
-		c.pendingName = targetNamePath(target)
-		if err := c.CompileNode(rhs); err != nil {
-			return err
+		converted := false
+		if symbol.Type != nil {
+			if converted, err = c.compileConvertedConstant(*symbol.Type, rhs); err != nil {
+				return err
+			}
+		}
+		if !converted {
+			c.pendingName = targetNamePath(target)
+			if err := c.CompileNode(rhs); err != nil {
+				return err
+			}
+		}
+		if symbol.Type != nil && !converted {
+			// never refused here: the store happens only while x is undefined, which the compiler cannot see
+			if exact := c.exactStore(*symbol.Type, rhs); !exact {
+				if err := c.emitTypeCheck(t, symbol, 0, false); err != nil {
+					return err
+				}
+			}
 		}
 		if err := c.emitStoreForSymbol(node, symbol, tokens.Assign); err != nil {
 			return err
@@ -2297,6 +2390,7 @@ func (c *Compiler) compileUnpackStmt(node ast.Node, lhs, rhs []ast.Expression, o
 	}
 
 	targets := make([]core.UnpackTarget, len(lhs))
+	types := make([]*core.TypeSet, len(lhs)) // the declared type of a typed target (`int q, int ?r, int ...tail = v`)
 	seen := make(map[string]bool, len(lhs))
 	for i, l := range lhs {
 		var name string
@@ -2306,6 +2400,11 @@ func (c *Compiler) compileUnpackStmt(node ast.Node, lhs, rhs []ast.Expression, o
 		case *expression.UnpackTarget:
 			name = t.Name.Name
 			targets[i].Soft = t.Soft
+			ts, err := declType(t)
+			if err != nil {
+				return c.errorf(t, "internal error: type %s: %v", t.Type.String(), err)
+			}
+			types[i] = ts
 			if t.IsRest() {
 				if t.Soft {
 					return c.errorHint(l, "drop the '?': write ..."+name,
@@ -2354,7 +2453,7 @@ func (c *Compiler) compileUnpackStmt(node ast.Node, lhs, rhs []ast.Expression, o
 		if got < least || (!hasRest && got > most) {
 			h := core.UnpackCountHint
 			if a, ok := node.(*statement.Assign); ok && a.Declared {
-				h = declaredUnpackCountHint // `any a, any b = [1]`: the targets are written declared
+				h = core.DeclaredUnpackCountHintFor(declaredListType(lhs)) // `int a, int b = [1]`: written declared
 			}
 			return c.errorHint(rhs[0], h, "%s", errs.NewUnpackCountError(core.UnpackExpected(least, most, hasRest), fmt.Sprintf("array of length %d", got)).Message)
 		}
@@ -2382,14 +2481,41 @@ func (c *Compiler) compileUnpackStmt(node ast.Node, lhs, rhs []ast.Expression, o
 
 	for _, i := range named {
 		symbols[i] = c.defineAssignSymbolIfNeeded(targets[i].Name, op, false, symbols[i])
+		if op == tokens.Define {
+			symbols[i].Type = types[i]
+		}
 	}
 
 	poolIdx := c.sb.AddUnpack(targets)
-	if _, err := c.emit(node, NewUnpack(len(named), poolIdx)); err != nil {
+	unpack, at := NewUnpack(len(named), poolIdx), node.Pos()
+	if a, ok := node.(*statement.Assign); ok && a.Declared {
+		// `int a, int b = xs`: a count refusal's hint writes the targets declared, with their type when they share
+		// one; the refusal is at the first target as its untyped form spells it (its name, or the '...' of a rest)
+		typeIndex := -1
+		if lt := declaredListType(lhs); lt != "any" {
+			typeIndex = c.addStaticString(lt)
+		}
+		unpack = NewUnpackDeclared(len(named), poolIdx, typeIndex)
+		if t, ok := lhs[0].(*expression.UnpackTarget); ok {
+			at = t.Name.Pos()
+			if t.IsRest() {
+				at = t.Ellipsis
+			}
+		}
+	}
+	if _, err := c.emitAt(node, at, unpack); err != nil {
 		return err
 	}
 
-	// the parts come in target order, the first on top of the stack
+	// the parts come in target order, the first on top of the stack; every typed target's part is checked before
+	// the first store, so a refusal leaves every target as it was
+	for k, i := range named {
+		if symbols[i].Type != nil {
+			if err := c.emitTypeCheck(targetName(lhs[i]), symbols[i], k, targets[i].Kind == core.UnpackRest); err != nil {
+				return err
+			}
+		}
+	}
 	for _, i := range named {
 		if err := c.emitStoreForSymbol(node, symbols[i], op); err != nil {
 			return err
@@ -2411,12 +2537,24 @@ func (c *Compiler) compileParallelAssignStmt(node ast.Node, lhs, rhs []ast.Expre
 	}
 
 	names := make([]string, len(lhs))
+	types := make([]*core.TypeSet, len(lhs))  // the declared type of a typed target (`int a, int ?b = 1, 2`)
+	nodes := make([]ast.Expression, len(lhs)) // each target's name, for its store's position
 	seen := make(map[string]bool, len(lhs))
 	for i, l := range lhs {
+		if t, ok := l.(*expression.UnpackTarget); ok && t.Type != nil && !t.IsRest() {
+			ts, err := declType(t)
+			if err != nil {
+				return c.errorf(t, "internal error: type %s: %v", t.Type.String(), err)
+			}
+			if ts != nil {
+				types[i], l = ts, t.Name
+			}
+		}
 		id, ok := l.(*expression.Identifier)
 		if !ok {
 			return c.errorf(l, "assignment target must be a plain identifier")
 		}
+		nodes[i] = id
 		if id.Name == "_" {
 			continue
 		}
@@ -2439,16 +2577,67 @@ func (c *Compiler) compileParallelAssignStmt(node ast.Node, lhs, rhs []ast.Expre
 		}
 	}
 
+	// the declared type each value is stored into
+	targetTypes := make([]*core.TypeSet, len(names))
+	for i, name := range names {
+		switch {
+		case name == "":
+		case op == tokens.Define:
+			targetTypes[i] = types[i]
+		default:
+			targetTypes[i] = symbols[i].Type
+		}
+	}
+
+	converted := make([]bool, len(names)) // a constant the target accepts converted: stored as the converted constant
 	for i, expr := range rhs {
+		if ts := targetTypes[i]; ts != nil {
+			done, err := c.compileConvertedConstant(*ts, expr)
+			if err != nil {
+				return err
+			}
+			if converted[i] = done; done {
+				continue
+			}
+		}
 		c.pendingName = names[i] // positional: each value is bound to its own name ("" for '_')
 		if err := c.CompileNode(expr); err != nil {
 			return err
 		}
 	}
 
+	// what the compiler knows of each stored value, read before the new names are defined
+	checks := make([]bool, len(names))
+	for i, name := range names {
+		ts := targetTypes[i]
+		if ts != nil && !converted[i] {
+			exact, err := c.staticStore(*ts, name, rhs[i], nodes[i])
+			if err != nil {
+				return err
+			}
+			checks[i] = !exact
+		}
+	}
+
 	for i, name := range names {
 		if name != "" {
 			symbols[i] = c.defineAssignSymbolIfNeeded(name, op, false, symbols[i])
+			if op == tokens.Define {
+				symbols[i].Type = types[i]
+			}
+		}
+	}
+
+	// every typed target's value is checked before the first store, so a refusal leaves every target as it was;
+	// the values are in order, the last on top
+	for i := range names {
+		if checks[i] {
+			if len(names)-1-i > maxCount {
+				return c.errorf(node, "too many names in assignment: %d (max: %d)", len(names), maxCount+1)
+			}
+			if err := c.emitTypeCheck(nodes[i], symbols[i], len(names)-1-i, false); err != nil {
+				return err
+			}
 		}
 	}
 

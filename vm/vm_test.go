@@ -577,8 +577,10 @@ func TestBytecodeVersions(t *testing.T) {
 	for _, old := range []core.Version{{Major: 5}, {Major: 4, Minor: 5}, {Major: 4}} {
 		err = decodeBytecode(withVersions(old, core.Version{}), nil)
 		require.True(t, errors.Is(err, vm.ErrIncompatible), "%v", err)
-		require.Equal(t, "incompatible bytecode: core version "+old.String()+" (this engine: 6.0); recompile from source", err.Error())
+		require.Equal(t, "incompatible bytecode: core version "+old.String()+" (this engine: 6.1); recompile from source", err.Error())
 	}
+	// 6.0, before the CheckType instruction and the static type checks, is read by this engine
+	require.NoError(t, decodeBytecode(withVersions(core.Version{Major: 6}, core.Version{}), nil))
 	// Inspect reports what Decode refuses
 	info, err := vm.Inspect(bytes.NewReader(withVersions(core.Version{Major: core0.Major + 1}, core.Version{Major: 5, Minor: 1})), nil)
 	require.NoError(t, err)

@@ -215,9 +215,10 @@ little-endian:
 - **core version** — `vm.CoreVersion()`, the engine's. A *minor* bump is an addition to a frozen, append-only table
   (an opcode, a member id, a builtin-function slot, a type id, a static pool kind, an operand flag bit that bytecode
   without it reads as before); a *major* bump is a change of
-  meaning (an operand layout, a moved or reused id or slot, a `Bytecode`/`core.Static`/`core.CompiledFunction`
-  field — its `core.FunctionProto` and `core.FuncInfo` included — the envelope or gob format). A behaviour fix bumps nothing.
-  This engine's core version is 6.0.
+  meaning (an operand layout, a moved or reused id or slot, a new field of `Bytecode`/`core.CompiledFunction` — its
+  `core.FunctionProto` and `core.FuncInfo` included — or a change to an existing field of any of them or of
+  `core.Static`, the envelope or gob format). A behaviour fix bumps nothing.
+  This engine's core version is 6.1.
 - **host version** — `core.SetHostVersion`, the embedder's, by the same two rules for its own types, modules and
   grant policy. `0.0` means unset, which is legal only while no embedder type or module is registered.
 
@@ -280,6 +281,7 @@ It backs the `Unpack` opcode:
 | operand | meaning |
 | --- | --- |
 | `Op1` | N, the targets that bind a name (`_` binds none) |
+| `Op2` | `UnpackDeclared` (bit 0) when the list declares its targets by type (`any a, any b = v`): a count refusal's hint writes them declared; bits 1–15 hold 1 + the `Strings` index of the type the targets share (`int a, int b = v`: `"int"`, the hint's optional position `int ?y`), 0 for `any` |
 | `Op3` | the `Unpacks` index |
 
 The stack holds the value (the compiler emits the right-hand side). `Unpack` pops it and pushes N parts, the first
@@ -288,6 +290,32 @@ named target's part on top, so the stores that follow take them in target order;
 part, then reads each part — by position `AccessIndex` for one position and `Slice` for the rest part (an array of
 elements for a range), by name `AccessIndex` for a dict/record and `AccessNamedProperty` for a module. A strict part the
 value does not hold raises as the single read does (`core.MissError`); a soft one is `undefined`.
+
+`TypeChecks` holds the store checks of typed variables: one `core.TypeCheck` per variable — its declared type, a
+`core.TypeSet` (the members' type ids in declared order, `Soft` for a `?` name), and the site its refusal names (the
+variable). It backs `CheckType`, which the compiler emits before every store into a typed variable — `=`, a compound
+assignment (after the operator), `++` / `--`, a for-in step, a destructuring, a store from a closure or into a
+global — except where it proves the value stored as is (a literal of a declared type, a typed variable listing
+only declared types), and where the value is a constant the variable accepts converted: the compiler converts it
+and pushes the converted constant (`float f = 3` loads `3.0`), unless the result is of a mutable type (`bytes`,
+`runes`), which the check builds anew on each store. A store into an undeclared variable has none.
+
+| operand | meaning |
+| --- | --- |
+| `Op1` | the depth of the value below the top of the stack (0: the top) |
+| `Op2` | `CheckElements` (bit 0) for a typed rest (`int ...tail = xs`): the value is an array, each element checked |
+| `Op3` | the `TypeChecks` index |
+
+`CheckType` replaces the value in place with what the variable holds — the value itself, or its conversion
+(`core.TypeSet.Store`) — or raises (`invalid_type`, `invalid_value` for a value out of range); it pushes and pops
+nothing. A destructuring or a parallel assignment checks every typed target's value, each at its depth, before the
+first store, so a refusal leaves every target as it was:
+
+```text
+int x = e:              <e> CHECK_TYPE(0, x) STORE_GLOBAL(x)
+n += 1.5:               LOAD_GLOBAL(n) <1.5> BINARY_OP(+) CHECK_TYPE(0, n) STORE_GLOBAL(n)
+int q, int r = v:       <v> UNPACK(2) CHECK_TYPE(0, q) CHECK_TYPE(1, r) STORE_GLOBAL(q) STORE_GLOBAL(r)
+```
 
 `UUIDs` holds the 16 octets of each distinct uuid constant — a `uuid"…"` literal, or a `uuid(…)` the optimizer
 folded — once each, whatever spelling the source used. `LoadStaticUUID` pushes an immutable value pointing at the

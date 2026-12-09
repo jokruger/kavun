@@ -491,6 +491,54 @@ if strict { ends(false) }
 	}
 }
 
+// Typed variables survive an Encode/DecodeCompiled round trip: the CheckType instructions and the static type checks
+// they name — the decoded copy converts and refuses as the original, a typed rest's elements and a declared list's
+// count hint included.
+func TestCompiledEncodeTypedVariables(t *testing.T) {
+	src := `
+int n = true
+float f = n
+int h, int ...rest = [1, true, byte(3)]
+byte | string b = 'x'
+out = [n, f, h, rest, b]
+if mode == 1 { n += 1.5 }
+if mode == 2 { v := 300; byte c = v }
+if mode == 3 { xs := [1]; int p, int q = xs }
+`
+	for _, level := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O3()} {
+		s := kavun.NewScript([]byte(src), "out", "mode")
+		s.SetOptimizationConfig(level)
+		c, err := s.Compile()
+		require.NoError(t, err)
+		var buf bytes.Buffer
+		require.NoError(t, c.Encode(&buf, nil))
+		data := buf.Bytes()
+
+		for mode, want := range []string{
+			"",
+			"invalid_type: (n) expects type int, got float",
+			"invalid_value: (c) byte value out of range [0, 255]: 300",
+			"unpack_count: (unpack) expected 2 positions, got array of length 1",
+		} {
+			d, err := kavun.DecodeCompiled(bytes.NewReader(data), nil)
+			require.NoError(t, err)
+			require.NoError(t, d.Set("mode", core.IntValue(int64(mode))))
+			err = d.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize))
+			if want != "" {
+				require.True(t, err != nil && strings.Contains(err.Error(), want), "%v", err)
+				if mode == 3 {
+					var re *kavun.RuntimeError
+					require.True(t, errors.As(err, &re))
+					require.Equal(t, "mark an optional position int ?y, or collect the rest with any ...rest", re.Hint())
+				}
+				continue
+			}
+			require.NoError(t, err)
+			require.Equal(t, "[1, 1.0, 1, [1, 3], byte(120)]", d.MustGet("out").String())
+		}
+	}
+}
+
 // The operand flags of the reads survive an Encode/DecodeCompiled round trip: the soft index and selector (ReadSoft),
 // the conditional assignment's keeping read, JumpDefined and value-on-top write, and the soft slice bounds — the
 // decoded copy runs as the original, strict reads raising where they raise.

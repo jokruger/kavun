@@ -83,6 +83,7 @@ type Static struct {
 	Unpacks           [][]UnpackTarget // one target list per destructuring assignment (the Unpack instruction's Op3), or the names of a name form x.(a, ?b) (AccessPropertyN's Op3)
 	Ranges            []IntRange
 	UUIDs             []uuid.UUID
+	TypeChecks        []TypeCheck // one store check per typed variable and site (the CheckType instruction's Op3)
 }
 
 // BuildStringLens populates StringLens with the rune count of each static string. It must run at every point a

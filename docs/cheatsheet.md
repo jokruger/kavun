@@ -53,6 +53,14 @@ any x             // declares x = undefined
 any y = 1         // declares + assigns
 z := 1            // the same as any z = 1
 
+int n = 10        // typed: n only ever holds an int — every store is checked
+int t = true      // 1: a bool widens to an int (the variable holds the converted value)
+int | string id = 7
+int ?m            // '?': may have no value (undefined); `int k` alone is a compile error
+n += 1.5          // runtime error: invalid_type: (n) expects type int, got float
+string s = "a"; int k = s   // compile error: (k) expects type int, got string
+for i, string name in names { }  // a for-in name takes a type too; int q, int r = [1, 2] destructures typed
+
 z = 2             // assigns the declared z
 w = 1             // compile error: 'w' is not declared (hint: declare it: w := …)
 z += 1            // compound ops (+= -= *= /= %= &= |= ^= <<= >>= &^=) need a declared variable
@@ -773,6 +781,7 @@ x := 0; x ?= 5                  // x stays 0 -- ?= tests for undefined, not fals
 | Want to...                | Syntax |
 | -------------------------- | ------ |
 | Declare a variable         | `x := 1` / `any x = 1` (`x = 1` assigns a declared `x`) |
+| Declare a typed variable   | `int x = 1` / `int ?x` (may be `undefined`) / `int \| string id = v` |
 | Force a new local (shadow) | `if x := ...; ... { }` |
 | Swap two variables         | `a, b = b, a` |
 | Unpack an array            | `a, b := [1, 2]` / `a, ...rest := xs` / `a, ?b := xs` |

@@ -11036,11 +11036,6 @@ func TestInSyntax(t *testing.T) {
 // with one compile error. The forms move out of this list as they are implemented.
 func TestTypeDeclarationsNotImplemented(t *testing.T) {
 	for _, src := range []string{
-		// typed variables
-		`int x = 1`, `int x`, `int ?x`, `int ?x = 1`, `int | string x = 1`, `int | int x = 1`, `fs.file f = undefined`,
-		`int q, int r = [1, 2]`, `int q, any r = [1, 2]`, `any q, int ?r = [1]`, `int head, int ...tail = [1, 2]`,
-		`for int i = 0; i < 2; i++ { }`, `for i, string s in ["a"] { }`, `for int ?v in [1] { }`,
-		`if int x = 1; x > 0 { }`, `int a, any b`, `any a, int ?b`,
 		// parameters: typed, optional or not
 		`f := func(int a) { }`, `f := func(int _) { }`, `f := func(int ?a) { }`, `f := func(a, int b = 1) { }`,
 		`f := func(a, int ?b = 2) { }`, `f := func(int ...xs) { }`, `f := int x => x`, `f := int ?x => x`,
@@ -11145,6 +11140,330 @@ func TestAnyDeclaration(t *testing.T) {
 			out = x
 		}()
 	`, nil, 3)
+}
+
+// TestTypedVariables pins typed variables (docs/language.md § Declarations): a typed variable only ever holds a value
+// of its type — declared with one (`int ?x` may have none), every store checked: accepted as is, accepted converted
+// (the variable holds the converted value), or refused — at compile time where the source proves it, at run time
+// otherwise, with the same message at every optimization level.
+func TestTypedVariables(t *testing.T) {
+	const try = "try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }\n"
+	msg := func(src string) string { return try + src } // the probe harness, then the script
+
+	// the declarations of § 4
+	expectRun(t, `x := 0; out = x`, nil, 0)
+	expectRun(t, `any x = 10; out = x`, nil, 10)
+	expectRun(t, `any x; out = x`, nil, core.Undefined)
+	expectRun(t, `int x = 10; out = x`, nil, 10)
+	expectErrorHint(t, `int x`, nil, "Compile Error: 'int x' declares no value: a typed variable always holds a value of its type\n\tat test:1:1",
+		"give it a value, int x = …, or write int ?x if it may have none")
+	expectErrorHint(t, `int | string id`, nil, "'int | string id' declares no value",
+		"give it a value, int | string id = …, or write int | string ?id if it may have none")
+	expectError(t, `any a, int b`, nil, "'int b' declares no value")
+	expectRun(t, `f := func() { return 3 }; int ?x = f(); out = x`, nil, 3)
+	expectRun(t, `f := func() { }; int ?x = f(); out = x`, nil, core.Undefined)
+	expectRun(t, `int ?x; out = x`, nil, core.Undefined)
+	expectRun(t, `int ?x; x = 4; x = undefined; out = x`, nil, core.Undefined) // '?': undefined again at any time
+	expectRun(t, `int ?x, string ?s; out = [x, s]`, nil, ARR{core.Undefined, core.Undefined})
+	// a bare declaration makes the variable undefined each time it runs
+	expectRun(t, `out = []; for i := 0; i < 3; i++ { int ?x; out.push_in_place(x); x = i }`, nil, ARR{core.Undefined, core.Undefined, core.Undefined})
+	expectRun(t, `out = []; for i := 0; i < 2; i++ { int ?x; x ?= i; out.push_in_place(x) }`, nil, ARR{0, 1})
+
+	// undefined is refused by a typed variable without '?'
+	expectStoreRefused(t, `int x = undefined`, "(x) expects type int, got undefined", "1:5")
+	expectError(t, `d := {}; int x = d.?k`, nil, "invalid_type: (x) expects type int, got undefined")
+	expectRun(t, `d := {k: 2}; int x = d.?k; out = x`, nil, 2)
+	expectRun(t, `d := {}; int x = d.?k ?? 5; out = x`, nil, 5)
+	expectError(t, `int x = 1; u := undefined; x = u`, nil, "invalid_type: (x) expects type int, got undefined")
+	expectStoreRefused(t, `int x = 1; x = undefined`, "(x) expects type int, got undefined", "")
+
+	// x ?= e: on a typed variable without '?' it can never assign
+	expectError(t, `int x = 1; x ?= 2`, nil, "Compile Error: cannot use '?=' with 'x': it is declared int, so it always holds a value\n\tat test:1:12")
+	expectRun(t, `int ?x; x ?= 2; x ?= 3; out = x`, nil, 2)
+	expectRun(t, `int ?x = 1; x ?= "a"; out = x`, nil, 1) // never refused at compile time: x is not undefined here
+	expectStoreRefused(t, `int ?x = 1; int y = "a"`, "(y) expects type int, got string", "1:17")
+	expectError(t, `int ?x; s := "a"; x ?= s`, nil, "invalid_type: (x) expects type int, got string")
+
+	// § 2: what a declared type accepts, converted — the variable holds the converted value
+	for _, c := range []struct {
+		decl, value string
+		want        any
+	}{
+		{"int", "byte(7)", 7}, {"int", "true", 1}, {"int", "false", 0},
+		{"float", "3", 3.0}, {"float", "byte(2)", 2.0}, {"float", "true", 1.0},
+		{"string", `u"ab"`, "ab"}, {"string", `b"ab"`, "ab"}, {"string", "'x'", "x"}, {"string", "byte(97)", "a"},
+		{"byte", "65", byte(65)}, {"byte", "true", byte(1)}, {"byte", "'A'", byte(65)},
+		{"rune", "97", 'a'}, {"rune", "byte(98)", 'b'},
+		{"bool", "true", true}, {"any", `"s"`, "s"},
+		{"int | string", "true", 1}, {"float | int", "3", 3}, {"float | int", "3.0", 3.0},
+		{"float | decimal", "3", 3.0}, {"int | int", "2", 2},
+	} {
+		// from a literal (checked at compile time) and from an untyped variable (checked at run time)
+		expectRun(t, c.decl+" x = "+c.value+"; out = x", nil, c.want)
+		expectRun(t, "v := "+c.value+"; "+c.decl+" x = v; out = x", nil, c.want)
+		expectRun(t, "v := "+c.value+"; "+c.decl+" x = v; out = type_name(x)", nil, typeNameOf(c.want))
+	}
+	expectRun(t, `decimal x = 3; out = x == 3d && type_name(x) == "decimal"`, nil, true)
+	expectRun(t, `decimal | float x = 3; out = type_name(x)`, nil, "decimal")
+	expectRun(t, `v := 3; runes r = "ab"; bytes b = r; out = [type_name(r), type_name(b), b.string()]`, nil, ARR{"runes", "bytes", "ab"})
+
+	// refused: a type the declaration does not accept; a value of an accepted type out of range
+	for _, c := range []struct{ decl, value, got string }{
+		{"int", `"1"`, "string"}, {"int", "1.0", "float"}, {"int", "1d", "decimal"}, {"float", "1d", "decimal"},
+		{"decimal", "1.5", "float"}, {"bool", "1", "int"}, {"string", "1", "int"}, {"array", "{}", "record"},
+		{"int | string", "1.5", "float"}, {"int", "[1]", "array"}, {"function", "1", "int"}, {"bytes", "1", "int"},
+		{"int", `b"x"`, "bytes"}, // the static name: a frozen bytes is bytes
+	} {
+		want := "(x) expects type " + c.decl + ", got " + c.got
+		expectStoreRefused(t, c.decl+" x = "+c.value, want, "") // a literal: at compile time
+		expectError(t, "v := "+c.value+"; "+c.decl+" x = v", nil, "invalid_type: "+want)
+	}
+	for _, c := range []struct{ decl, value, msg string }{
+		{"byte", "300", "(x) byte value out of range [0, 255]: 300"},
+		{"byte", "-1", "(x) byte value out of range [0, 255]: -1"},
+		{"byte", "200 + 100", "(x) byte value out of range [0, 255]: 300"}, // a constant expression
+		{"byte", "'é'", "(x) cannot convert rune to byte: 'é' is neither ASCII nor an octet escape"},
+		{"rune", "-1", "(x) rune value out of range (not a code point): -1"},
+		{"float", "9007199254740993", "(x) is not exactly representable as a float, got 9007199254740993"},
+		{"byte | float", "300", "(x) byte value out of range [0, 255]: 300"}, // the member is chosen by type
+	} {
+		expectStoreRefused(t, c.decl+" x = "+c.value, c.msg, "")
+		expectError(t, "v := "+c.value+"; "+c.decl+" x = v", nil, "invalid_value: "+c.msg)
+	}
+
+	// a refused type's hint is the explicit conversion — given only where the converted value stores; following it
+	// (wrapping the stored value) runs
+	for _, c := range []struct{ value, decl, hint, conv string }{
+		{`"5"`, "int", "convert explicitly: int(s)", "int"},
+		{`u"5"`, "int", "convert explicitly: int(s)", "int"},
+		{"2.0", "int", "convert explicitly: int(f)", "int"},
+		{"2d", "int", "convert explicitly: int(n)", "int"},
+		{`"2.5"`, "float", "convert explicitly: float(s)", "float"},
+		{`"2.5"`, "decimal", "convert explicitly: decimal(s)", "decimal"},
+		{"3", "string", "convert explicitly: string(x)", "string"},
+		{"1.5", "runes", "convert explicitly: string(x)", "string"},
+		{"true", "bytes", "convert explicitly: string(x)", "string"},
+		{`"2026-01-01"`, "date", "convert explicitly: date(s)", "date"},
+		{"0", "time", "convert explicitly: time(n)", "time"},
+		{`d"2026-01-01"`, "time", "convert explicitly: time(d)", "time"},
+		{`"1.5"`, "int | float", "convert explicitly: float(s)", "float"},
+		{`"7"`, "bool | int", "convert explicitly: int(s)", "int"},
+	} {
+		expectErrorHint(t, "v := "+c.value+"; "+c.decl+" x = v", nil, "invalid_type: (x) expects type "+c.decl, c.hint)
+		expectRun(t, "v := "+c.value+"; "+c.decl+" x = "+c.conv+"(v); out = 1", nil, 1)
+		expectErrorHint(t, c.decl+" ?x; v := "+c.value+"; x = v", nil, "invalid_type: (x) expects type "+c.decl, c.hint)
+	}
+	expectErrorHint(t, `v := t"2026-01-01T00:00:00Z"; date d = v`, nil, "invalid_type: (d) expects type date, got time",
+		"convert a time with t.date() or t.date_in(zone)")
+	expectRun(t, `v := t"2026-01-01T00:00:00Z"; date d = v.date(); out = d.string()`, nil, "2026-01-01")
+	// none where the conversion would not keep the value, or none exists
+	for _, src := range []string{`v := "x"; int n = v`, `v := 2.5; int n = v`, `v := 1.5; decimal d = v`, `v := [1]; string s = v`,
+		`int n = 5; n += 1.5`, `u := undefined; int n = u`, `v := 1; bool b = v`, `v := 300; byte b = v`} {
+		got, h := mistakeOutcome(t, src, compiler.O0())
+		require.True(t, got != mistakeRuns && h == "", "%s: %s %q", src, got, h)
+	}
+	// at compile time, a literal gets the same hint; a typed source variable none (its value is unknown)
+	for _, oc := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O3()} {
+		s := kavun.NewScript([]byte(`int n = "5"`))
+		s.SetOptimizationConfig(oc)
+		_, err := s.Compile()
+		var ce *compiler.CompilerError
+		require.True(t, errors.As(err, &ce) && ce.Hint == "convert explicitly: int(s)", "%v", err)
+		s = kavun.NewScript([]byte(`string v = "5"; int n = v`))
+		s.SetOptimizationConfig(oc)
+		_, err = s.Compile()
+		require.True(t, errors.As(err, &ce) && ce.Hint == "", "%v", err)
+	}
+	expectRun(t, `int n = int("5"); out = n`, nil, 5)
+	// '?=' on a typed variable without '?' has none
+	expectErrorHint(t, `int x = 1; x ?= 2`, nil, "cannot use '?=' with 'x'", "")
+
+	// § 4 "Stores": every store is checked the same way
+	expectError(t, `int n = 5; n += 1.5`, nil, "invalid_type: (n) expects type int, got float\n\tat test:1:12 in test")
+	expectError(t, `byte b = 255; b += 1`, nil, "invalid_value: (b) byte value out of range [0, 255]: 256\n\tat test:1:15 in test")
+	expectRun(t, `byte b = 255; b += byte(1); out = b`, nil, byte(0))
+	expectError(t, `bool ok = true; ok += 1`, nil, "invalid_type: (ok) expects type bool, got int\n\tat test:1:17 in test")
+	expectRun(t, `int n = 5; n += 2; n -= 1; n *= 3; out = n`, nil, 18)
+	expectError(t, `int n = 5; n /= 2.0`, nil, "invalid_type: (n) expects type int, got float")
+	expectRun(t, `int n = 1; n++; n++; n--; out = n`, nil, 2)
+	expectError(t, `byte b = 255; b++`, nil, "invalid_value: (b) byte value out of range [0, 255]: 256")
+	expectRun(t, `float f = 1; f += 1; out = [f, type_name(f)]`, nil, ARR{2.0, "float"}) // int result, converted
+	expectRun(t, `string s = "a"; s += 'b'; out = s`, nil, "ab")
+	expectError(t, `string s = "a"; v := 1; s = v`, nil, "invalid_type: (s) expects type string, got int")
+	// the refusal leaves the variable as it was
+	expectRun(t, msg(`int n = 5; e := try(func() { n += 1.5 }); out = [n, e.kind()]`), nil, ARR{5, "invalid_type"})
+
+	// a converted value is a new value: a runes variable given bytes works on its own copy
+	expectRun(t, `b := bytes("ab"); runes r = b; r[0] = 'z'; out = [b.string(), r.string()]`, nil, ARR{"ab", "zb"})
+	expectRun(t, `r0 := runes("ab"); runes r = r0; r[0] = 'z'; out = r0.string()`, nil, "zb") // exact: the same value
+	expectRun(t, `s := "ab"; bytes b = s; b.push_in_place(99); out = [s, b.string()]`, nil, ARR{"ab", "abc"})
+
+	// a for header and for-in
+	expectRun(t, `out = 0; for int i = 0; i < 4; i++ { out += i }`, nil, 6)
+	expectError(t, `for byte i = 254; i < 300; i++ { }`, nil, "invalid_value: (i) byte value out of range [0, 255]: 256")
+	expectRun(t, `out = []; for i, string s in ["a", u"b", b"c", 'd'] { out.push_in_place(type_name(s)) }`, nil, ARR{"string", "string", "string", "string"})
+	expectRun(t, `out = []; for int k, v in ["x", "y"] { out.push_in_place(k) }`, nil, ARR{0, 1})
+	expectRun(t, `out = []; for float v in [1, 2] { out.push_in_place(v) }`, nil, ARR{1.0, 2.0})
+	expectError(t, `for i, int v in [1, "x"] { }`, nil, "invalid_type: (v) expects type int, got string\n\tat test:1:12 in test")
+	expectError(t, `for int v in [1, undefined] { }`, nil, "invalid_type: (v) expects type int, got undefined")
+	expectRun(t, `out = []; for int ?v in [1, undefined] { out.push_in_place(v) }`, nil, ARR{1, core.Undefined})
+	expectRun(t, `out = []; for string k, int v in {a: 1} { out = [k, v] }`, nil, ARR{"a", 1})
+	expectStoreRefused(t, `for i, int v in [1] { v = "x" }`, "(v) expects type int, got string", "")
+	expectRun(t, `if int x = true; x > 0 { out = x }`, nil, 1)
+
+	// destructuring: every target new and typed, or every target existing — typed ones checked
+	expectRun(t, `int q, int r = [17 / 5, 17 % 5]; out = [q, r]`, nil, ARR{3, 2})
+	expectRun(t, `int q, any r = [1, "x"]; out = [q, r]`, nil, ARR{1, "x"})
+	expectRun(t, `int q, _ = [1, "x"]; out = q`, nil, 1)
+	expectRun(t, `string name, int age = {name: "ann", age: true}; out = [name, age]`, nil, ARR{"ann", 1})
+	expectError(t, `int q, int r = [1, "x"]`, nil, "invalid_type: (r) expects type int, got string\n\tat test:1:12 in test")
+	expectRun(t, `int a, int ?b = [1]; out = [a, b]`, nil, ARR{1, core.Undefined})
+	expectRun(t, `int a, int ?b = [1, true]; out = [a, b]`, nil, ARR{1, 1})
+	expectError(t, `int a, int ?b = [1, "x"]`, nil, "invalid_type: (b) expects type int, got string")
+	expectRun(t, `int head, int ...tail = [1, true, byte(3)]; out = [head, tail, type_name(tail[1])]`, nil, ARR{1, ARR{1, 3}, "int"})
+	expectRun(t, `int head, int ...tail = [1]; out = tail`, nil, ARR{})
+	expectRun(t, `xs := [1, 2, 3]; int head, int ...tail = xs; tail[0] = 9; out = xs`, nil, ARR{1, 2, 3})
+	expectError(t, `int head, int ...tail = [1, 2, "x"]`, nil, "invalid_type: (tail) expects type int, got string")
+	expectRun(t, `int head, any ...tail = [1, "x"]; out = tail`, nil, ARR{"x"})
+	expectRun(t, `rune c, rune ...rest = 1..4; out = [c, rest]`, nil, ARR{rune(1), ARR{rune(2), rune(3)}})
+	expectError(t, `rune c, rune ...rest = "abc"`, nil, "invalid_type: (rest) a typed rest takes the elements of an array, got string")
+	expectError(t, `byte c, byte ...rest = bytes("abc")`, nil, "invalid_type: (rest) a typed rest takes the elements of an array, got bytes")
+	expectError(t, `int a, int ...rest = dict({a: 1, b: 2})`, nil, "invalid_type: (rest) a typed rest takes the elements of an array, got dict")
+	expectError(t, `int a, int ...rest = {a: 1, b: 2}`, nil, "invalid_type: (rest) a typed rest takes the elements of an array, got record")
+	expectRun(t, `int a, any ...rest = {a: 1, b: 2}; out = rest`, nil, MAP{"b": 1 + 1})
+	expectRun(t, `int q = 0; any r = 0; q, r = [7, "x"]; out = [q, r]`, nil, ARR{7, "x"})
+	expectError(t, `int q = 0; int r = 0; q, r = [7, "x"]`, nil, "invalid_type: (r) expects type int, got string")
+	// all-or-nothing: every check runs before the first store
+	expectRun(t, msg(`int q = 0; int r = 0; e := try(func() { q, r = [7, "x"] }); out = [q, r, e.kind()]`), nil, ARR{0, 0, "invalid_type"})
+	expectRun(t, msg(`int q = 0; int r = 0; e := try(func() { q, r = ["x", 7] }); out = [q, r, e.kind()]`), nil, ARR{0, 0, "invalid_type"})
+	expectRun(t, msg(`int a = 1; int b = 2; s := "x"; e := try(func() { a, b = 5, s }); out = [a, b, e.kind()]`), nil, ARR{1, 2, "invalid_type"})
+	expectRun(t, msg(`int a = 1; int b = 2; s := "x"; e := try(func() { a, b = s, 5 }); out = [a, b, e.kind()]`), nil, ARR{1, 2, "invalid_type"})
+	expectRun(t, `int a = 1; int b = 2; a, b = b, a; out = [a, b]`, nil, ARR{2, 1})
+	expectRun(t, `int a, string b = 1, 'x'; out = [a, b]`, nil, ARR{1, "x"})
+	expectStoreRefused(t, `int a = 1; string s = "x"; a, s = s, "y"`, "(a) expects type int, got string", "")
+
+	// a new untyped variable shadowing a typed one is untyped; `any` and `module` declare like any type
+	expectRun(t, `int x = 1; func() { x := "s"; out = x }()`, nil, "s")
+	expectRun(t, `int x = 1; if true { x := "s"; x = [1] }; out = x`, nil, 1)
+	expectRun(t, `module m = import("math"); out = type_name(m)`, nil, "module")
+	expectError(t, `v := 1; module m = v`, nil, "invalid_type: (m) expects type module, got int")
+	expectRun(t, `function f = len; out = f("ab")`, nil, 2)
+	expectRun(t, `array | dict c = dict({}); out = type_name(c)`, nil, "dict")
+	expectStoreRefused(t, `array | dict c = {}`, "(c) expects type array | dict, got record", "1:14") // a record literal
+
+	// a store from a closure is checked as the variable's own; a global's too
+	expectError(t, `int n = 1; s := "x"; f := func() { n = s }; f()`, nil, "invalid_type: (n) expects type int, got string")
+	expectRun(t, `int n = 1; f := func() { n += 1 }; f(); f(); out = n`, nil, 3)
+	expectRun(t, msg(`int n = 1; s := "x"; e := try(func() { n = s }); out = [n, e.kind()]`), nil, ARR{1, "invalid_type"})
+	expectRun(t, `f := func() { int n = 1; g := func() { n = true }; g(); return n }; out = f()`, nil, 1)
+	expectError(t, `f := func() { int n = 1; s := "x"; g := func() { n = s }; g() }; f()`, nil, "invalid_type: (n) expects type int, got string")
+	expectRun(t, `function f = func(n) { return if n == 0 then 0 else n + f(n - 1) }; out = f(3)`, nil, 6)
+	expectStoreRefused(t, `int n = 1; f := func() { n = "x" }`, "(n) expects type int, got string", "")
+
+	// a source variable whose declared type the slot refuses: at compile time; one that may hold an accepted value
+	// or undefined: at run time
+	expectStoreRefused(t, `string s = "a"; int n = s`, "(n) expects type int, got string", "1:21")
+	expectStoreRefused(t, `string | bytes s = "a"; int n = s`, "(n) expects type int, got string | bytes", "")
+	expectStoreRefused(t, `int ?s; string t = s`, "(t) expects type string, got int | undefined", "") // a '?' source names both
+	expectStoreRefused(t, `int | string ?s; bool t = s`, "(t) expects type bool, got int | string | undefined", "")
+	expectStoreRefused(t, `int | string s = 1; bool t = s`, "(t) expects type bool, got int | string", "")
+	expectRun(t, `int ?s; string ?t = s; out = t`, nil, core.Undefined) // undefined: both accept it
+	expectRun(t, `int a = 3; float f = a; out = f`, nil, 3.0)
+	expectError(t, `int ?a; int b = a`, nil, "invalid_type: (b) expects type int, got undefined")
+	expectRun(t, `byte b = 200; int n = b; byte c = n; out = c`, nil, byte(200))
+	expectError(t, `int n = 300; byte b = n`, nil, "invalid_value: (b) byte value out of range [0, 255]: 300")
+
+	// a refusal is the same at every level; a converted value is what the variable holds (the optimizer propagates
+	// what the slot holds); a store that raises is never optimized away
+	for _, oc := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O1(), compiler.O2(), compiler.O3()} {
+		// through kavun.Script, which lowers the declarations before the optimizer sees them
+		for src, want := range map[string]any{
+			`int x = true; y := x; out = y + 1`:                                         int64(2),
+			`int x = true; out = x`:                                                     int64(1),
+			`float f = 1; g := f; out = g / 2`:                                          0.5,
+			`int ?z; z ?= 3; out = z`:                                                   int64(3),
+			`out = 0; for int i = 0; i < 3; i++ { out += i }`:                           int64(3),
+			`int q, int r = [1, true]; out = q + r`:                                     int64(2),
+			`byte b = 255; b += byte(1); out = int(b)`:                                  int64(0),
+			`int n = 1; n += 1; n++; out = n`:                                           int64(3),
+			`string s = 'a'; t := s + "b"; out = t`:                                     "ab",
+			`out = []; for i, float v in [1, 2] { out.push_in_place(v) }; out = out[1]`: 2.0,
+			// a constant accepted converted is stored as the converted constant — the same value and type at every
+			// level; a conversion into a mutable type is a new value per evaluation
+			`float f = 3; decimal d = true; string s = 'a'; rune r = 97; byte b = 'A'; int x = true
+float | decimal fd = 1 + 2; int ?y; y ?= true; int a, float c = true, 2
+out = format([f, d, s, r, b, x, fd, y, a, c]) + " " + format([f, d, s, r, b, x, fd, y, a, c].map(type_name))`: `[3.0, 1d, "a", 'a', byte(65), 1, 3.0, 1, 1, 2.0] ["float", "decimal", "string", "rune", "byte", "int", "float", "int", "int", "float"]`,
+			`g := func() { bytes q = "ab"; q.push_in_place(99); return q.string() }; out = g() + g()`: "abcabc",
+			`g := func() { runes q = 'a'; q.push_in_place('b'); return q.string() }; out = g() + g()`: "abab",
+		} {
+			s := kavun.NewScript([]byte(src), "out")
+			s.SetOptimizationConfig(oc)
+			c, err := s.Compile()
+			require.NoError(t, err, src)
+			require.NoError(t, c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)), src)
+			require.Equal(t, want, c.MustGet("out").Interface(), src)
+		}
+		opts := Opts().Optimize(oc)
+		expectRun(t, `int x = true; out = x`, opts, 1)
+		expectRun(t, `int x = true; y := x; out = y + 1`, opts, 2)
+		expectRun(t, `float f = 1; out = f / 2`, opts, 0.5)
+		expectRun(t, `v := true; int x = v; out = x`, opts, 1)
+		expectStoreRefused(t, `byte b = 300`, "(b) byte value out of range [0, 255]: 300", "1:6")
+		expectStoreRefused(t, `byte b = 200 + 100`, "(b) byte value out of range [0, 255]: 300", "")
+		expectError(t, `v := 300; byte b = v`, opts, "invalid_value: (b) byte value out of range [0, 255]: 300\n\tat test:1:16 in test")
+		expectError(t, `s := "a"; int n = s`, opts, "invalid_type: (n) expects type int, got string\n\tat test:1:15 in test")
+		expectError(t, `s := "a"; int n = s; out = 1`, opts, "invalid_type: (n) expects type int, got string")
+		expectError(t, `int n = 5; n += 1.5`, opts, "invalid_type: (n) expects type int, got float")
+		expectStoreRefused(t, `string s = "a"; int n = s`, "(n) expects type int, got string", "")
+		expectStoreRefused(t, `if false { string s = "a"; int n = s }`, "(n) expects type int, got string", "")
+		expectError(t, `int x`, opts, "Compile Error: 'int x' declares no value")
+		expectError(t, `int x = 1; x ?= 2`, opts, "Compile Error: cannot use '?=' with 'x'")
+	}
+
+	// the hint of a count refusal writes the targets declared when they are
+	// — with the type the targets share for the optional position (the rest stays `any`: the extra parts' type is
+	// unknown) — at the first target's name, whatever its type
+	expectErrorHint(t, "xs := [1]\nint a, int b = xs", nil, "unpack_count: (unpack) expected 2 positions, got array of length 1\n\tat test:2:5 in test",
+		"mark an optional position int ?y, or collect the rest with any ...rest")
+	expectErrorHint(t, "xs := [1]\nany a, any b = xs", nil, "unpack_count: (unpack) expected 2 positions, got array of length 1\n\tat test:2:5 in test",
+		"mark an optional position any ?y, or collect the rest with any ...rest")
+	expectErrorHint(t, "xs := [1]\nint ?a, int b, int c = xs", nil, "at test:2:6 in test", "mark an optional position int ?y, or collect the rest with any ...rest")
+	expectErrorHint(t, "xs := [1]\nint | string a, int | string b = xs", nil, "unpack_count",
+		"mark an optional position int | string ?y, or collect the rest with any ...rest")
+	expectErrorHint(t, "xs := [1]\nint a, string b = xs", nil, "unpack_count", "mark an optional position any ?y, or collect the rest with any ...rest")
+	expectErrorHint(t, "xs := [1]\nint a, any b = xs", nil, "unpack_count", "mark an optional position any ?y, or collect the rest with any ...rest")
+	expectErrorHint(t, "xs := [1]\nint a, _ = xs", nil, "unpack_count", "mark an optional position any ?y, or collect the rest with any ...rest")
+	expectErrorHint(t, "xs := [1]\nint a, int b, int ...c = xs", nil, "unpack_count", "mark an optional position int ?y, or collect the rest with any ...rest")
+	expectErrorHint(t, "int a, int b = [1]", Opts().Optimize(compiler.O0()), "Compile Error: (unpack) expected 2 positions",
+		"mark an optional position int ?y, or collect the rest with any ...rest") // a literal: at compile time
+	// followed: the optional position written int, the rest any
+	expectRun(t, `xs := [1]; int a, int ?b = xs; out = [a, b]`, nil, ARR{1, core.Undefined})
+	expectRun(t, `xs := [1, 2, "x"]; int a, int b, any ...rest = xs; out = rest`, nil, ARR{"x"})
+	expectErrorHint(t, `xs := [1]; a, b := xs`, nil, "unpack_count", "mark an optional position ?y, or collect the rest with ...rest")
+	expectErrorHint(t, `int a = 0; int b = 0; xs := [1]; a, b = xs`, nil, "unpack_count", "mark an optional position ?y, or collect the rest with ...rest")
+}
+
+// expectStoreRefused compiles src through kavun.Script — the pipeline a host runs, which reports what the source as
+// written proves at every level — at O0 to O3, and requires the compile error msg, exactly, at pos ("line:col"; ""
+// not checked).
+func expectStoreRefused(t *testing.T, src, msg, pos string) {
+	t.Helper()
+	for _, oc := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O1(), compiler.O2(), compiler.O3()} {
+		s := kavun.NewScript([]byte(src))
+		s.SetOptimizationConfig(oc)
+		_, err := s.Compile()
+		var ce *compiler.CompilerError
+		require.True(t, errors.As(err, &ce), "%s: %v", src, err)
+		require.Equal(t, msg, ce.Err.Error(), src)
+		if pos != "" {
+			require.True(t, strings.HasSuffix(ce.Error(), ":"+pos), "%s: %s", src, ce.Error())
+		}
+	}
+}
+
+// typeNameOf answers the Kavun type name of a Go test value as the harness converts it.
+func typeNameOf(v any) string {
+	return kavun.MustValueOf(v).TypeName()
 }
 
 // TestOptionalParameters pins the untyped optional parameters: `?x` may be omitted (holds undefined), `x = d` takes
@@ -20498,6 +20817,19 @@ var situationalMistakes = []struct {
 	{"declare/a result named _", "f := func(a) _ { }", mistakeCompile, ""},
 	{"declare/an old named result after a typed parameter", "f := func(int a) r { r = a }", mistakeCompile, "write func(int a) any r { … }"},
 	{"declare/too few positions for a declared list", "any a, any b = [1]", mistakeCompile, "mark an optional position any ?y, or collect the rest with any ...rest"},
+	{"declare/too few positions for a declared list, at run time", "xs := [1]\nany a, any b = xs", "unpack_count", "mark an optional position any ?y, or collect the rest with any ...rest"},
+	{"declare/too few positions for a typed list, at run time", "xs := [1]\nint a, int b = xs", "unpack_count", "mark an optional position int ?y, or collect the rest with any ...rest"},
+	{"declare/too few positions for a typed list", "int a, int b = [1]", mistakeCompile, "mark an optional position int ?y, or collect the rest with any ...rest"},
+	{"declare/too few positions for a list, at run time", "xs := [1]\na, b := xs", "unpack_count", "mark an optional position ?y, or collect the rest with ...rest"},
+	// a typed variable always holds a value of its type
+	{"declare/a bare typed variable", "int x", mistakeCompile, "give it a value, int x = …, or write int ?x if it may have none"},
+	{"declare/a bare typed variable in a list", "int a, any b", mistakeCompile, "give it a value, int a, any b = …, or write int ?a if it may have none"},
+	{"declare/followed: a typed variable that may have no value", "int ?x\nx ?= 1\nrequire(x == 1, x)", mistakeRuns, ""},
+	{"declare/?= on a typed variable", "int x = 1\nx ?= 2", mistakeCompile, ""},
+	{"declare/a typed variable given another type", "s := \"a\"\nint n = s", "invalid_type", ""},
+	{"declare/a typed variable given another type, a literal", "int n = \"a\"", mistakeCompile, ""},
+	{"declare/a compound assignment leaving the type", "int n = 5\nn += 1.5", "invalid_type", ""},
+	{"declare/a byte out of range", "byte b = 255\nb += 1", "invalid_value", ""},
 	{"declare/followed: any result", "f := func(a, b) any result { result = a + b }\nrequire(f(1, 2) == 3, f)", mistakeRuns, ""},
 	// the refusals of a type expression, for good
 	{"declare/any with another type", "any | int x = 1\nrequire(x == 1, x)", mistakeCompile, "write any x"},
@@ -21803,6 +22135,9 @@ func TestSituationalHintAdvice(t *testing.T) {
 		"write x, y := …":     {"x, y := 1, 2\nrequire(x + y == 3, x)"},
 		"write for k, v in …": {"n := 0\nfor k, v in {a: 1} { n += v }\nrequire(n == 1, n)"},
 		"write for i, x in …": {"n := 0\nfor i, x in [1, 2] { n += i + x }\nrequire(n == 4, n)"},
+		"mark an optional position int ?y, or collect the rest with any ...rest": {
+			"int a, int ?b = [1]\nrequire(a == 1 && b == undefined, a)", "xs := [1, 2, \"x\"]\nint a, int b, any ...r = xs\nrequire(r == [\"x\"], r)",
+		},
 		"mark an optional position any ?y, or collect the rest with any ...rest": {
 			"any a, any ?b = [1]\nrequire(a == 1 && b == undefined, a)", "any a, any ...b = [1]\nrequire(a == 1 && b == [], a)",
 		},
@@ -21810,17 +22145,21 @@ func TestSituationalHintAdvice(t *testing.T) {
 		"write for x in …":                  {"n := 0\nfor x in [1, 2] { n += x }\nrequire(n == 3, n)"},
 		"write any r":                       {"f := func() any r { r = 1 }\nrequire(f() == 1, f)"},
 		"write func(a, b) any result { … }": {"f := func(a, b) any result { result = a + b }\nrequire(f(1, 2) == 3, f)"},
+		// the hints that write a typed variable
+		"write int ?x": {"int ?x = 1\nrequire(x == 1, x)", "int ?x\nrequire(x == undefined, x)"},
+		"give it a value, int x = …, or write int ?x if it may have none":        {"int x = 1\nrequire(x == 1, x)", "int ?x\nrequire(x == undefined, x)"},
+		"give it a value, int a, any b = …, or write int ?a if it may have none": {"int a, any b = 1, 2\nrequire(a == 1, a)", "int ?a, any b\nrequire(a == undefined, a)"},
+		"did you mean int?":                    {"int x = 1\nrequire(x == 1, x)"},
+		"did you mean fs.file?":                {"fs.file ?f\nrequire(f == undefined, f)"},
+		"declare every name: int q, any r = …": {"int q, any r = [1, 2]\nrequire(q + r == 3, q)"},
+		"write int q, int r = …":               {"int q, int r = [1, 2]\nrequire(q + r == 3, q)"},
 	}
-	// the hints that write a typed declaration: the spelling they advise compiles to the one refusal of the forms not
-	// implemented yet (TestTypeDeclarationsNotImplemented), never to the error they were given for
+	// the hints that write a typed parameter or result: the spelling they advise compiles to the one refusal of the
+	// forms not implemented yet (TestTypeDeclarationsNotImplemented), never to the error they were given for
 	typedAdvice := map[string][]string{
-		"write int ?x":                         {"int ?x = 1"},
-		"did you mean int?":                    {"int x = 1"},
-		"did you mean fs.file?":                {"fs.file f = 1"},
-		"declare every name: int q, any r = …": {"int q, any r = [1, 2]"},
-		"write int q, int r = …":               {"int q, int r = [1, 2]"},
-		"write (int | string x) => …":          {"f := (int | string x) => x"},
-		"write func(int a) any r { … }":        {"f := func(int a) any r { r = a }"},
+		"did you mean int?":             {"f := func(a) int { return a }"},
+		"write (int | string x) => …":   {"f := (int | string x) => x"},
+		"write func(int a) any r { … }": {"f := func(int a) any r { r = a }"},
 	}
 	for h, scripts := range typedAdvice {
 		for _, src := range scripts {

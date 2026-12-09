@@ -313,6 +313,16 @@ func NewNoResults(k int) bc.Instruction {
 	return bc.Instruction{Op: opcodes.NoResults, Op1: uint8(k)}
 }
 
+// NewCheckType checks the value depth slots below the top of the stack (0: the top) against the static TypeChecks
+// entry index, in place: a store into a typed variable. elements: a typed rest, each element of the array checked.
+func NewCheckType(depth int, index int, elements bool) bc.Instruction {
+	in := bc.Instruction{Op: opcodes.CheckType, Op1: uint8(depth), Op3: uint32(index)}
+	if elements {
+		in.Op2 = bc.CheckElements
+	}
+	return in
+}
+
 // NewJumpPassed jumps to target when the call passed the argument of parameter param: the skip over a default.
 func NewJumpPassed(param int, target int) bc.Instruction {
 	return bc.Instruction{Op: opcodes.JumpPassed, Op2: uint16(param), Op3: uint32(int32(target))}
@@ -396,4 +406,16 @@ func NewLoadStaticUUID(i int) bc.Instruction {
 // index targetsIndex.
 func NewUnpack(numNamed int, targetsIndex int) bc.Instruction {
 	return bc.Instruction{Op: opcodes.Unpack, Op1: uint8(numNamed), Op3: uint32(targetsIndex)}
+}
+
+// NewUnpackDeclared is NewUnpack for a list that declares its targets by type (`int q, int r = v`): a count refusal
+// carries the hint written with declared targets, of the type at static string typeIndex (-1, or an index past what
+// Op2 holds: `any`).
+func NewUnpackDeclared(numNamed int, targetsIndex int, typeIndex int) bc.Instruction {
+	in := NewUnpack(numNamed, targetsIndex)
+	in.Op2 = bc.UnpackDeclared
+	if typeIndex >= 0 && typeIndex+1 <= bc.UnpackTypeMax {
+		in.Op2 |= uint16(typeIndex+1) << 1
+	}
+	return in
 }

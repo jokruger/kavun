@@ -778,12 +778,41 @@ func (v *VM) unpack(in bc.Instruction) error {
 	}
 	parts = parts[:n]
 	if err := core.Unpack(v, v.stack[base], v.static.Unpacks[in.Op3], parts); err != nil {
+		if in.Op2&bc.UnpackDeclared != 0 {
+			typ := ""
+			if i := int(in.Op2 >> 1); i > 0 {
+				typ = v.static.Strings[i-1]
+			}
+			return core.DeclaredUnpackHint(err, typ)
+		}
 		return err
 	}
 	for i, p := range parts {
 		v.stack[base+n-1-i] = p
 	}
 	v.sp = base + n
+	return nil
+}
+
+// checkType is a store into a typed variable: the value Op1 slots below the top, checked against the static
+// TypeChecks entry Op3 and replaced by what the variable holds (converted) — or the refusal. With
+// bytecode.CheckElements the value is a typed rest's array, each element checked.
+//
+//go:noinline
+func (v *VM) checkType(ci bc.Instruction) error {
+	i := v.sp - 1 - int(ci.Op1)
+	tc := &v.static.TypeChecks[ci.Op3]
+	var s core.Value
+	var err error
+	if ci.Op2&bc.CheckElements != 0 {
+		s, err = tc.CheckElements(v.stack[i])
+	} else {
+		s, err = tc.Check(v.stack[i])
+	}
+	if err != nil {
+		return err
+	}
+	v.stack[i] = s
 	return nil
 }
 
@@ -1834,6 +1863,12 @@ func (v *VM) run() {
 		case opcodes.LoadStaticUUID:
 			v.stack[v.sp] = core.NewStaticUUIDValue(&v.static.UUIDs[v.curInsts[v.ip].Op3])
 			v.sp++
+
+		case opcodes.CheckType:
+			if err := v.checkType(v.curInsts[v.ip]); err != nil {
+				v.err = err
+				return
+			}
 
 		default:
 			v.err = errs.NewInternalError(fmt.Sprintf("unknown opcode: %d", v.curInsts[v.ip]))

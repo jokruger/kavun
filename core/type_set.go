@@ -183,23 +183,59 @@ func (s TypeSet) Store(v Value, at StoreSite) (Value, error) {
 //
 // The declared type is rendered by TypeSet.String, the value's type by its static name — as a declaration writes it
 // (`bytes` for a frozen bytes, `function` for every kind of function); a type with none by the name its value reports.
+//
+// The hint is the explicit conversion into a declared type, as the parameter readers advise it (storeHint): given
+// only where the converted value stores.
 func NewStoreError(at StoreSite, s TypeSet, v Value) *errs.Error {
 	expected, got := s.String(), StaticTypeName(v.Type)
 	if got == "" {
 		got = v.TypeName()
 	}
+	var e *errs.Error
 	switch at.Form {
 	case StoreArgument:
-		return errs.NewInvalidArgumentTypeError(at.Func, at.Name, expected, got)
+		e = errs.NewInvalidArgumentTypeError(at.Func, at.Name, expected, got)
 	case StoreResult:
 		slot := "result"
 		if at.Name != "" {
 			slot += " " + at.Name
 		}
-		return errs.NewInvalidTypeError(at.Func, slot, expected, got)
+		e = errs.NewInvalidTypeError(at.Func, slot, expected, got)
 	default:
-		return errs.NewInvalidTypeError(at.Name, "", expected, got)
+		e = errs.NewInvalidTypeError(at.Name, "", expected, got)
 	}
+	e.Hint = storeHint(s, v)
+	return e
+}
+
+// storeHint is the hint of v refused by s: the explicit conversion the parameter reader of the first listed type
+// that has one for v advises (intParamHint, floatParamHint, decimalParamHint, dateParamHint, timeParamHint,
+// textParamHint) — each given only where the conversion keeps v's value, so the converted value is of that type and
+// stores as is; nil when no listed type has one (undefined has none).
+//
+// PURE by contract.
+func storeHint(s TypeSet, v Value) func() string {
+	for _, m := range s.Members {
+		var h func() string
+		switch {
+		case m.IDs.Has(value.Int):
+			h = intParamHint(v)
+		case m.IDs.Has(value.Float):
+			h = floatParamHint(v)
+		case m.IDs.Has(value.Decimal):
+			h = decimalParamHint(v)
+		case m.IDs.Has(value.Date):
+			h = dateParamHint(v)
+		case m.IDs.Has(value.Time):
+			h = timeParamHint(v)
+		case m.IDs.Has(value.String), m.IDs.Has(value.Runes), m.IDs.Has(value.Bytes):
+			h = textParamHint(v.Type)
+		}
+		if h != nil {
+			return h
+		}
+	}
+	return nil
 }
 
 // storeRangeError is the refusal of a value of an accepted type whose value the declared type cannot hold
@@ -307,4 +343,56 @@ func widenValue(target uint8, v Value, at StoreSite) (Value, error) {
 // into a byte, worded as the conversion's.
 func runeOctetDetail(r Value) string {
 	return fmt.Sprintf("cannot convert rune to byte: %s is neither ASCII nor an octet escape", r.String())
+}
+
+// TypeCheck is a store check as the bytecode holds it (core.Static.TypeChecks, the CheckType instruction's Op3): the
+// declared type of a typed variable and the site its refusal names. The compiler emits one before every store into
+// a typed variable; an undeclared variable has none.
+type TypeCheck struct {
+	Set  TypeSet
+	Site StoreSite
+}
+
+// Check answers what the slot holds after storing v (TypeSet.Store). PURE by contract.
+func (c *TypeCheck) Check(v Value) (Value, error) {
+	return c.Set.Store(v, c.Site)
+}
+
+// CheckElements answers the array a typed rest holds: each element of xs stored into the set (TypeSet.Store), the
+// first refusal raised. xs itself when every element is stored as is, else a new array of the stored values. A part
+// that is no array is refused: a typed rest takes the elements of an array (restPartError). PURE by contract.
+func (c *TypeCheck) CheckElements(xs Value) (Value, error) {
+	if xs.Type != value.Array {
+		return Undefined, restPartError(c.Site, xs)
+	}
+	elems := (*Array)(xs.Ptr).Elements
+	var out []Value
+	for i, e := range elems {
+		s, err := c.Set.Store(e, c.Site)
+		if err != nil {
+			return Undefined, err
+		}
+		if out == nil && (s.Type != e.Type || s.Data != e.Data || s.Ptr != e.Ptr) {
+			out = make([]Value, len(elems))
+			copy(out, elems[:i])
+		}
+		if out != nil {
+			out[i] = s
+		}
+	}
+	if out == nil {
+		return xs, nil
+	}
+	return NewArrayValue(out, false), nil
+}
+
+// restPartError is the refusal of a typed rest whose part is no array — the rest of a string, bytes or runes value
+// (in its own type) or of a dict or a record (by name): `(tail) a typed rest takes the elements of an array, got
+// string`.
+func restPartError(at StoreSite, v Value) *errs.Error {
+	got := StaticTypeName(v.Type)
+	if got == "" {
+		got = v.TypeName()
+	}
+	return errs.NewTypedRestError(at.Name, got)
 }

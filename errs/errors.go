@@ -248,6 +248,16 @@ func NewInvalidTypeError(context string, slot string, expected string, got strin
 	}
 }
 
+// NewTypedRestError is the refusal of a typed rest target whose part is no array (invalid_type): "(tail) a typed
+// rest takes the elements of an array, got string".
+func NewTypedRestError(name string, got string) *Error {
+	return &Error{
+		Kind:        KindInvalidType,
+		Recoverable: true,
+		Message:     fmt.Sprintf("(%s) a typed rest takes the elements of an array, got %s", name, got),
+	}
+}
+
 func NewIndexOutOfBoundsError(context string, idx int, size int) *Error {
 	return &Error{
 		Kind:        KindIndexOutOfBounds,

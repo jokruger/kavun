@@ -30,12 +30,13 @@ const MaxTagLen = 1024
 // MEANS. Minor: an addition to a frozen, append-only table — an opcode (core/bytecode/opcodes), a member id
 // (core/member/members), a builtin-function slot, a type id (core/value), a static pool kind (core.Static), a flag
 // bit of an operand that bytecode without it reads as before (bytecode.ReadCompound). Major:
-// a change of meaning — an opcode's operand layout or semantics, a moved or reused id or slot, a field of
-// Bytecode/core.Static/core.CompiledFunction (its FunctionProto and FuncInfo included), the gob or envelope
-// format. A behavior fix bumps nothing.
+// a change of meaning — an opcode's operand layout or semantics, a moved or reused id or slot, a new field of
+// Bytecode/core.CompiledFunction (its FunctionProto and FuncInfo included), a change to an existing field of any of
+// them or of core.Static (a new core.Static field is a new static pool kind: minor), the gob or envelope format. A
+// behavior fix bumps nothing.
 const (
 	coreVersionMajor = 6
-	coreVersionMinor = 0
+	coreVersionMinor = 1
 )
 
 // CoreVersion answers the engine's bytecode version: Decode runs bytecode whose core version it Reads.
@@ -305,6 +306,10 @@ func (b *Bytecode) FormatStatics() (output []string, err error) {
 
 	for i, v := range b.Static.UUIDs {
 		output = append(output, fmt.Sprintf("[% 3d] %s (uuid)", i, v.String()))
+	}
+
+	for i, v := range b.Static.TypeChecks {
+		output = append(output, fmt.Sprintf("[% 3d] (%s) %s (type check)", i, v.Site.Name, v.Set.String()))
 	}
 
 	return

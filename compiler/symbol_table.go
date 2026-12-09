@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/jokruger/kavun/core"
 	"github.com/jokruger/kavun/errs"
 	"github.com/jokruger/kavun/internal/hint"
 	"github.com/jokruger/kavun/vm"
@@ -26,6 +27,10 @@ type Symbol struct {
 	Scope         SymbolScope
 	Index         int
 	LocalAssigned bool // if the local symbol is assigned at least once
+
+	// Type is the declared type of a typed variable (`int x = 1`, `int ?x`): every store into it is checked (the
+	// CheckType instruction). nil for an undeclared variable — and for `any` — which is never checked.
+	Type *core.TypeSet
 }
 
 // SymbolTable represents a symbol table.
@@ -241,7 +246,7 @@ func snapshotGlobals(t *SymbolTable) *SymbolTable {
 	}
 	for name, sym := range root.store {
 		if sym.Scope == ScopeGlobal {
-			snap.Define(name)
+			snap.Define(name).Type = sym.Type
 		}
 	}
 	return snap
@@ -298,6 +303,7 @@ func (t *SymbolTable) defineFree(original *Symbol) *Symbol {
 		Name:  original.Name,
 		Index: len(t.freeSymbols) - 1,
 		Scope: ScopeFree,
+		Type:  original.Type, // a store from the closure is checked as the variable's own
 	}
 	t.store[original.Name] = symbol
 	return symbol

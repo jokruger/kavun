@@ -285,13 +285,76 @@ constant is shared, and anything constructed at run time is yours.
 
 ## Variables and scope
 
-A variable is declared by one of three forms, and only by them:
+A variable is declared by `:=` or by a type name before it, and only by them:
 
-- `any x` declares `x` in the current scope and initializes it to `undefined`.
-- `any x = expr` declares `x` in the current scope and assigns `expr`.
-- `x := expr` is shorthand for `any x = expr`.
+| statement | the new variable |
+| --- | --- |
+| `x := 0` | any, holds `0` — short for `any x = 0` |
+| `any x = 10` | any, holds `10` |
+| `any x` | any, holds `undefined` |
+| `int x = 10` | int, holds `10` |
+| `int x` | compile error: a typed variable is declared with a value |
+| `int ?x = f()` | int or `undefined`, holds what `f()` answers |
+| `int ?x` | int or `undefined`, holds `undefined` |
 
-`any` is a type name: written before a name, it declares a variable that holds any value. There is no `var`.
+`any` declares a variable that holds any value and converts nothing. There is no `var`.
+
+### Typed variables
+
+A variable declared with a type only ever holds a value of that type. Its type is one type name (`int`, `string`,
+`fs.file`) or several joined by `|` (`int | string id = lookup(key)`). It is declared with a value, and every later
+store into it is checked, whatever writes it — `=`, a compound assignment (the operator's result is what is
+stored), `++` / `--`, a for-in step, a destructuring, a parallel assignment, an assignment made inside a closure. A
+store has three outcomes:
+
+- **accepted as is** — the value is of a declared type;
+- **accepted converted** — the value's type widens to a declared one; the variable holds the converted value, a
+  new value (`int n = true` holds `1`; a `runes` variable given `bytes` holds its own runes);
+- **refused** — a compile error where the source proves it (a literal or a constant expression, `byte b = 300`; a
+  literal array, record or function; a variable whose declared type the slot refuses), otherwise a run-time
+  error: `invalid_type` — `(n) expects type int, got string` — or `invalid_value` for a value of an accepted type
+  out of range — `(b) byte value out of range [0, 255]: 300`. The error is at the store. The compiler refuses a
+  store that would certainly fail if it ran, wherever it is written — in a branch or a function that never runs
+  too, as the [literal count checks](#destructuring-assignment) do. A source declared with `?` names both what it
+  may hold: `int ?s; string t = s` is `(t) expects type string, got int | undefined`.
+
+A constant the variable accepts converted is converted when the script compiles: `float f = 3` stores the
+constant `3.0`, as `x := 1 + 2` stores `3`. A conversion into `bytes` or `runes` (mutable types) builds a new value
+each time the store runs.
+
+| declared | also accepts (converted) |
+| --- | --- |
+| `int` | `byte`, `bool` |
+| `float` | `int` (past 2^53 raises), `byte`, `bool` |
+| `decimal` | `int`, `byte`, `bool` |
+| `string`, `runes`, `bytes` | each other, `rune`, `byte` |
+| `byte` | `int` in 0…255, `bool`, an ASCII `rune` or an octet escape U+DC80…U+DCFF |
+| `rune` | `int` in the rune range, `byte` (128…255 as its octet escape) |
+| `bool` and every other type | nothing |
+
+With several types, a value whose type is listed is stored as is; otherwise the first listed type that accepts the
+value's type takes it, converted (`int | string id = true` holds `1`; `float | int x = 3` holds `3`). The type is
+chosen by the value's type, never by the value: `300` into `byte | float` raises on byte's range.
+
+```go
+int n = 5;      n += 1.5       // invalid_type: the result is a float
+byte b = 255;   b += 1         // invalid_value: 256 is out of range;  b += byte(1) wraps to 0
+bool ok = true; ok += 1        // invalid_type: the result is an int
+string s = "a"; int m = s      // Compile Error: (m) expects type int, got string
+```
+
+`undefined` is refused by a typed variable (`int x = d.?k` raises when the key is missing; write
+`int x = d.?k ?? 0`). A variable that may have no value is marked `?` on its name: `int ?x` accepts `undefined` too,
+may be declared bare, and may be given `undefined` again at any time. A bare declaration makes the variable
+`undefined` each time it runs (in a loop, on every pass). `x ?= e` assigns a typed variable only when it is marked
+`?`; on one without `?` it is a compile error — it always holds a value.
+
+A `for` header reads the same: `for i = 0; …` uses an existing variable, `for i := 0; …` and `for any i = 0; …` a
+new untyped one, `for int i = 0; …` a new typed one. `for … in` always creates its names, so a type is optional per
+name: `for i, string name in names`, `for int ?v in xs`; each step's value is checked as a store.
+
+Typed variables are checked; parameters and function results take no type yet: a typed parameter (`func(int a)`)
+or result (`func(a) int`) is the compile error "type declarations are not implemented yet".
 
 Every other assignment — `x = expr`, `x ?= expr`, the compound operators (`+=`, `-=`, …) and `x++` / `x--` — writes
 a variable already declared, in the current scope or an enclosing one. On a name no scope declares it is a compile
@@ -486,6 +549,27 @@ a, c, c := [1, 2, 3]     // compile error: 'c' used more than once in destructur
 This is also why a plain `_ = expr` / `_ := expr` (a single discarded target, not destructuring at all) is a no-op:
 the right-hand side is still evaluated for any side effects, but nothing is stored, and `_` can never be read back
 afterward.
+
+**Declared targets.** Every target of a list is new, or every target is existing. A list declares with types the
+way one name does — the typed form of a target is its type followed by the untyped form unchanged — and its typed
+targets are [typed variables](#typed-variables); existing typed variables are checked the same way. The checks run
+before the first store, so a refused part leaves every target as it was:
+
+| statement | meaning |
+| --- | --- |
+| `q, r := divmod(17, 5)` | both new, untyped |
+| `q, r = divmod(17, 5)` | both existing; typed ones are checked |
+| `int q, int r = divmod(17, 5)` | both new, typed |
+| `int q, any r = divmod(17, 5)` | both new; `r` untyped |
+| `int q, _ = divmod(17, 5)` | `_` ignores the value at its position; it takes no type |
+| `string name, int age = person` | by name, from a dict or a record |
+| `int a, int ?b = v` | a soft target: a miss answers `undefined`, which `?` lets the slot hold; a value that is there is checked as an int |
+| `int head, int ...tail = xs` | a typed rest: each remaining element is checked; `tail` holds the converted values |
+| `int q, r = divmod(17, 5)` | parse error: where one target declares, every named target declares |
+| `int q, r := divmod(17, 5)` | parse error: `:=` declares untyped names |
+
+A typed rest takes the elements of an array: the rest of a `string`, `bytes` or `runes` value (in its own type) or
+of a `dict` or `record` is refused with `invalid_type`.
 
 ### Variable scope and shadowing in block initialization
 

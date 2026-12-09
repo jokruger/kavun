@@ -26,6 +26,7 @@ type StaticBuilder struct {
 	unpacks           map[string]int
 	ranges            map[core.IntRange]int
 	uuids             map[uuid.UUID]int
+	typeChecks        map[string]int
 }
 
 func NewStaticBuilder() *StaticBuilder {
@@ -56,6 +57,7 @@ func NewStaticBuilder() *StaticBuilder {
 		unpacks:           make(map[string]int),
 		ranges:            make(map[core.IntRange]int),
 		uuids:             make(map[uuid.UUID]int),
+		typeChecks:        make(map[string]int),
 	}
 }
 
@@ -72,6 +74,7 @@ func (b *StaticBuilder) Build() core.Static {
 		Unpacks:           slices.Clip(b.static.Unpacks),
 		Ranges:            slices.Clip(b.static.Ranges),
 		UUIDs:             slices.Clip(b.static.UUIDs),
+		TypeChecks:        slices.Clip(b.static.TypeChecks),
 	}
 	s.BuildStringLens()
 	return s
@@ -207,6 +210,18 @@ func (b *StaticBuilder) AddUUID(v uuid.UUID) int {
 	i := len(b.static.UUIDs)
 	b.uuids[v] = i
 	b.static.UUIDs = append(b.static.UUIDs, v)
+	return i
+}
+
+// AddTypeCheck adds the store check of a typed variable; equal checks share one entry.
+func (b *StaticBuilder) AddTypeCheck(v core.TypeCheck) int {
+	s := fmt.Sprintf("%v %t %t %d %q %q", v.Set.Members, v.Set.Soft, v.Set.Any, v.Site.Form, v.Site.Func, v.Site.Name)
+	if i, ok := b.typeChecks[s]; ok {
+		return i
+	}
+	i := len(b.static.TypeChecks)
+	b.typeChecks[s] = i
+	b.static.TypeChecks = append(b.static.TypeChecks, v)
 	return i
 }
 

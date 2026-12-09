@@ -1162,6 +1162,32 @@ const UnpackCountHint = "mark an optional position ?y, or collect the rest with 
 
 func unpackCountHint() string { return UnpackCountHint }
 
+// DeclaredUnpackCountHint is UnpackCountHint for a destructuring that declares its targets by type (`any a, any b =
+// xs`): the targets written declared.
+const DeclaredUnpackCountHint = "mark an optional position any ?y, or collect the rest with any ...rest"
+
+// DeclaredUnpackCountHintFor is DeclaredUnpackCountHint for targets that all declare typ (`int a, int b = xs`): the
+// optional position written with it; the rest stays `any`, the type of the extra parts being unknown.
+func DeclaredUnpackCountHintFor(typ string) string {
+	if typ == "" || typ == "any" {
+		return DeclaredUnpackCountHint
+	}
+	if h := hint.Fit("mark an optional position " + typ + " ?y, or collect the rest with any ...rest"); h != "" {
+		return h
+	}
+	return DeclaredUnpackCountHint
+}
+
+// DeclaredUnpackHint gives err — a destructuring's unpack_count refusal — the hint of a list that declares its targets
+// by type (DeclaredUnpackCountHintFor typ); any other error is answered as it is.
+func DeclaredUnpackHint(err error, typ string) error {
+	if e, ok := err.(*errs.Error); ok && e.Kind == errs.KindUnpackCount {
+		h := DeclaredUnpackCountHintFor(typ)
+		e.Hint = func() string { return h }
+	}
+	return err
+}
+
 // ModuleGrantHint is the hint of a world module imported without a grant: the host's grant call — the compiler's
 // half on the Script (compile), the VM's half on the VM (vm true).
 func ModuleGrantHint(name string, vm bool) func() string {
