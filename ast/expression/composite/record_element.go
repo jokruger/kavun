@@ -2,22 +2,22 @@ package composite
 
 import (
 	"github.com/jokruger/kavun/ast"
-	"github.com/jokruger/kavun/core"
+	"github.com/jokruger/kavun/internal/ast/pos"
 )
 
 // RecordElement represents a record element.
 type RecordElement struct {
 	Key      string
-	KeyPos   core.Pos
-	ColonPos core.Pos
+	KeyPos   pos.Pos
+	ColonPos pos.Pos
 	Value    ast.Expression
 }
 
-func (e *RecordElement) Pos() core.Pos {
+func (e *RecordElement) Pos() pos.Pos {
 	return e.KeyPos
 }
 
-func (e *RecordElement) End() core.Pos {
+func (e *RecordElement) End() pos.Pos {
 	return e.Value.End()
 }
 
@@ -39,8 +39,4 @@ func (e *RecordElement) IsCompositeLiteral() bool {
 
 func (e *RecordElement) IsCallExpression() bool {
 	return false
-}
-
-func (e *RecordElement) LiteralToValue() (core.Value, bool) {
-	return core.Undefined, false
 }

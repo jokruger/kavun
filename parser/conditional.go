@@ -6,9 +6,9 @@ import (
 
 	"github.com/jokruger/kavun/ast"
 	"github.com/jokruger/kavun/ast/expression"
-	"github.com/jokruger/kavun/core"
 	"github.com/jokruger/kavun/core/token"
 	"github.com/jokruger/kavun/core/token/tokens"
+	"github.com/jokruger/kavun/internal/ast/pos"
 	"github.com/jokruger/kavun/internal/hint"
 )
 
@@ -56,7 +56,7 @@ func (p *Parser) parseConditional() *expression.Conditional {
 // with `if` is refused (refuseConditional). stmt is whether the form is a statement (`if ok then save() else
 // log()`): there an assignment written as a branch, or a missing `else`, is the `if` statement written with `then`,
 // and the error's hint is table C's for `then` — write the blocks with { … }.
-func (p *Parser) parseConditionalRest(ifPos core.Pos, cond ast.Expression, stmt bool) *expression.Conditional {
+func (p *Parser) parseConditionalRest(ifPos pos.Pos, cond ast.Expression, stmt bool) *expression.Conditional {
 	p.atThen()
 	thenPos := p.pos
 	if p.isThen() {
@@ -138,20 +138,20 @@ func posBefore(a, b ast.SourceFilePos) bool {
 
 // braceEnd answers the position of the '}' that closes the '{' at the current token, or the end of the file. The
 // lookahead runs with the scanner's error reporting muted.
-func (p *Parser) braceEnd() core.Pos {
+func (p *Parser) braceEnd() pos.Pos {
 	restore := p.lookahead()
 	defer restore()
 	for depth := 1; ; {
-		tok, _, pos := p.scanner.Scan()
+		tok, _, at := p.scanner.Scan()
 		switch tok {
 		case tokens.LBrace:
 			depth++
 		case tokens.RBrace:
 			if depth--; depth == 0 {
-				return pos
+				return at
 			}
 		case tokens.EOF:
-			return pos
+			return at
 		}
 	}
 }
@@ -183,20 +183,20 @@ func (p *Parser) blockHint(cond ast.Expression) string {
 
 	var sb strings.Builder
 	sb.WriteString("if " + condText + " ")
-	tok, lit, pos := p.token, p.tokenLit, p.pos
+	tok, lit, at := p.token, p.tokenLit, p.pos
 	next := func() {
-		tok, lit, pos = p.scanner.Scan()
+		tok, lit, at = p.scanner.Scan()
 		if tok == tokens.Semicolon && lit == "\n" {
-			tok, lit, pos = p.scanner.Scan()
+			tok, lit, at = p.scanner.Scan()
 		}
 	}
 	for {
 		if tok != tokens.LBrace {
 			return ""
 		}
-		from := pos
+		from := at
 		for depth := 1; depth > 0; {
-			tok, _, pos = p.scanner.Scan()
+			tok, _, at = p.scanner.Scan()
 			switch tok {
 			case tokens.LBrace:
 				depth++
@@ -206,7 +206,7 @@ func (p *Parser) blockHint(cond ast.Expression) string {
 				return ""
 			}
 		}
-		block, ok := p.rawText(span{from, pos + 1})
+		block, ok := p.rawText(span{from, at + 1})
 		if !ok {
 			return ""
 		}
@@ -221,11 +221,11 @@ func (p *Parser) blockHint(cond ast.Expression) string {
 			continue
 		}
 		// else if c then { … }: the condition runs up to `then`
-		condFrom := core.NoPos
+		condFrom := pos.NoPos
 		for depth := 0; ; {
-			tok, lit, pos = p.scanner.Scan()
+			tok, lit, at = p.scanner.Scan()
 			if !condFrom.IsValid() {
-				condFrom = pos
+				condFrom = at
 			}
 			switch {
 			case tok == tokens.EOF:
@@ -239,7 +239,7 @@ func (p *Parser) blockHint(cond ast.Expression) string {
 				break
 			}
 		}
-		c, ok := p.rawText(span{condFrom, pos})
+		c, ok := p.rawText(span{condFrom, at})
 		if !ok || strings.TrimSpace(c) == "" {
 			return ""
 		}
@@ -318,8 +318,8 @@ func (p *Parser) conditionTernary(cond ast.Expression) {
 // taking the first `else`); elsewhere when its last `else` branch is no binary operator or range, which the
 // enclosing operator could have taken instead (`1 + if c then a else b * 2`, `if if a then b else c + 1 then …`).
 func (p *Parser) refuseConditional(msg string) *expression.Conditional {
-	pos := p.pos
-	e := p.pendingError(pos, msg)
+	at := p.pos
+	e := p.pendingError(at, msg)
 	reports := p.reports
 	x := p.parseConditional()
 	if e == nil || p.reports != reports {
@@ -520,11 +520,11 @@ func (p *Parser) rawText(s span) (string, bool) {
 	return string(src[from:to]), true
 }
 
-// pendingError reports a parse error at pos whose hint is set once the construct it refuses has been parsed, and
+// pendingError reports a parse error at `at` whose hint is set once the construct it refuses has been parsed, and
 // answers it — or nil when it was not recorded (an earlier error on its line stands).
-func (p *Parser) pendingError(pos core.Pos, msg string) *Error {
+func (p *Parser) pendingError(at pos.Pos, msg string) *Error {
 	n := len(p.errors)
-	p.error(pos, msg)
+	p.error(at, msg)
 	if len(p.errors) == n {
 		return nil
 	}

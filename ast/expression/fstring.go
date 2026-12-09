@@ -2,8 +2,8 @@ package expression
 
 import (
 	"github.com/jokruger/kavun/ast"
-	"github.com/jokruger/kavun/core"
 	"github.com/jokruger/kavun/fspec"
+	"github.com/jokruger/kavun/internal/ast/pos"
 )
 
 // FStringPart is a single segment of an f-string.
@@ -38,16 +38,16 @@ type FStringPart struct {
 // of its expression evaluations plus per-interpolation Format calls and string concatenation.
 type FString struct {
 	Parts    []FStringPart
-	ValuePos core.Pos
-	EndPos   core.Pos
+	ValuePos pos.Pos
+	EndPos   pos.Pos
 	Literal  string // original source text, including surrounding quotes
 }
 
-func (e *FString) Pos() core.Pos {
+func (e *FString) Pos() pos.Pos {
 	return e.ValuePos
 }
 
-func (e *FString) End() core.Pos {
+func (e *FString) End() pos.Pos {
 	return e.EndPos
 }
 
@@ -69,8 +69,4 @@ func (e *FString) IsCompositeLiteral() bool {
 
 func (e *FString) IsCallExpression() bool {
 	return false
-}
-
-func (e *FString) LiteralToValue() (core.Value, bool) {
-	return core.Undefined, false
 }

@@ -4,8 +4,8 @@ import (
 	"strings"
 
 	"github.com/jokruger/kavun/ast"
-	"github.com/jokruger/kavun/core"
 	"github.com/jokruger/kavun/core/token"
+	"github.com/jokruger/kavun/internal/ast/pos"
 )
 
 // Assign represents an assignment statement, or a declaration: a target list whose targets carry a type
@@ -15,7 +15,7 @@ type Assign struct {
 	LHS      []ast.Expression
 	RHS      []ast.Expression
 	Token    token.Token
-	TokenPos core.Pos
+	TokenPos pos.Pos
 
 	// Declared marks a ':=' the compiler rewrote from a declaration whose types are all `any` (`any a, any b = v`):
 	// an advice on its targets writes them declared.
@@ -25,12 +25,12 @@ type Assign struct {
 func (s *Assign) StatementNode() {}
 
 // Pos returns the position of first character belonging to the node.
-func (s *Assign) Pos() core.Pos {
+func (s *Assign) Pos() pos.Pos {
 	return s.LHS[0].Pos()
 }
 
 // End returns the position of first character immediately after the node.
-func (s *Assign) End() core.Pos {
+func (s *Assign) End() pos.Pos {
 	if len(s.RHS) == 0 {
 		return s.LHS[len(s.LHS)-1].End()
 	}

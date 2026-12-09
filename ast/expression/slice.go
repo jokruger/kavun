@@ -2,27 +2,27 @@ package expression
 
 import (
 	"github.com/jokruger/kavun/ast"
-	"github.com/jokruger/kavun/core"
+	"github.com/jokruger/kavun/internal/ast/pos"
 )
 
 // Slice represents a slice expression x[lo:hi] / x[lo:hi:step]; SoftLow and SoftHigh mark a soft bound, x[?lo:?hi]
 // — an out-of-range soft bound is clamped instead of raising.
 type Slice struct {
 	Expr     ast.Expression
-	LBrack   core.Pos
+	LBrack   pos.Pos
 	Low      ast.Expression
 	High     ast.Expression
 	Step     ast.Expression
-	RBrack   core.Pos
+	RBrack   pos.Pos
 	SoftLow  bool
 	SoftHigh bool
 }
 
-func (e *Slice) Pos() core.Pos {
+func (e *Slice) Pos() pos.Pos {
 	return e.Expr.Pos()
 }
 
-func (e *Slice) End() core.Pos {
+func (e *Slice) End() pos.Pos {
 	return e.RBrack + 1
 }
 
@@ -60,8 +60,4 @@ func (e *Slice) IsCompositeLiteral() bool {
 
 func (e *Slice) IsCallExpression() bool {
 	return false
-}
-
-func (e *Slice) LiteralToValue() (core.Value, bool) {
-	return core.Undefined, false
 }

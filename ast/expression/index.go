@@ -2,23 +2,23 @@ package expression
 
 import (
 	"github.com/jokruger/kavun/ast"
-	"github.com/jokruger/kavun/core"
+	"github.com/jokruger/kavun/internal/ast/pos"
 )
 
 // Index represents an index expression x[k]; Soft marks the slot x[?k] — a miss answers undefined.
 type Index struct {
 	Expr   ast.Expression
-	LBrack core.Pos
+	LBrack pos.Pos
 	Index  ast.Expression
-	RBrack core.Pos
+	RBrack pos.Pos
 	Soft   bool
 }
 
-func (e *Index) Pos() core.Pos {
+func (e *Index) Pos() pos.Pos {
 	return e.Expr.Pos()
 }
 
-func (e *Index) End() core.Pos {
+func (e *Index) End() pos.Pos {
 	return e.RBrack + 1
 }
 
@@ -47,8 +47,4 @@ func (e *Index) IsCompositeLiteral() bool {
 
 func (e *Index) IsCallExpression() bool {
 	return false
-}
-
-func (e *Index) LiteralToValue() (core.Value, bool) {
-	return core.Undefined, false
 }

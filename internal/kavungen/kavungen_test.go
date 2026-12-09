@@ -130,6 +130,28 @@ func TestGeneratedInSync(t *testing.T) {
 	}
 }
 
+// TestGeneratorDoesNotLinkCore pins the generator's independence from the runtime: neither the parser, the AST, the
+// generator (cmd/kavun-gen, internal/kavungen) nor the docs tool (cmd/kavun-docs) reaches package core, so a
+// kavun_gen.go of core naming a Go function that no longer exists cannot stop `go generate` from building its tools.
+// Leaf sub-packages of core (core/value, core/token, core/member, …) are allowed: none imports core.
+func TestGeneratorDoesNotLinkCore(t *testing.T) {
+	if testing.Short() {
+		t.Skip("-short: go list is not run")
+	}
+	const corePkg = "github.com/jokruger/kavun/core"
+	for _, pkg := range []string{"./parser", "./ast/...", "./internal/kavungen", "./cmd/kavun-gen", "./cmd/kavun-docs"} {
+		cmd := exec.Command("go", "list", "-deps", "-f", "{{.ImportPath}}", pkg)
+		cmd.Dir = repoRoot(t)
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("go list -deps %s: %v", pkg, err)
+		}
+		if slices.Contains(strings.Fields(string(out)), corePkg) {
+			t.Errorf("%s depends on %s", pkg, corePkg)
+		}
+	}
+}
+
 // genDirective is gen.go's kavun-gen line: TestGeneratedInSync checks with the flags `go generate` runs with.
 var genDirective = regexp.MustCompile(`(?m)^//go:generate go run \./cmd/kavun-gen (.*)$`)
 

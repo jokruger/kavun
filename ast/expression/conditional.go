@@ -2,25 +2,25 @@ package expression
 
 import (
 	"github.com/jokruger/kavun/ast"
-	"github.com/jokruger/kavun/core"
+	"github.com/jokruger/kavun/internal/ast/pos"
 )
 
 // Conditional is the conditional value `if Cond then Then else Else`: Then when Cond is true, else Else; only the
 // chosen one is evaluated.
 type Conditional struct {
-	IfPos   core.Pos
+	IfPos   pos.Pos
 	Cond    ast.Expression
-	ThenPos core.Pos
+	ThenPos pos.Pos
 	Then    ast.Expression
-	ElsePos core.Pos
+	ElsePos pos.Pos
 	Else    ast.Expression
 }
 
-func (e *Conditional) Pos() core.Pos {
+func (e *Conditional) Pos() pos.Pos {
 	return e.IfPos
 }
 
-func (e *Conditional) End() core.Pos {
+func (e *Conditional) End() pos.Pos {
 	return e.Else.End()
 }
 
@@ -42,8 +42,4 @@ func (e *Conditional) IsCompositeLiteral() bool {
 
 func (e *Conditional) IsCallExpression() bool {
 	return false
-}
-
-func (e *Conditional) LiteralToValue() (core.Value, bool) {
-	return core.Undefined, false
 }

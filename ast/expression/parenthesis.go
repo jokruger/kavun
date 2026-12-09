@@ -2,21 +2,21 @@ package expression
 
 import (
 	"github.com/jokruger/kavun/ast"
-	"github.com/jokruger/kavun/core"
+	"github.com/jokruger/kavun/internal/ast/pos"
 )
 
 // Parenthesis represents a parenthesis wrapped expression.
 type Parenthesis struct {
 	Expr   ast.Expression
-	LParen core.Pos
-	RParen core.Pos
+	LParen pos.Pos
+	RParen pos.Pos
 }
 
-func (e *Parenthesis) Pos() core.Pos {
+func (e *Parenthesis) Pos() pos.Pos {
 	return e.LParen
 }
 
-func (e *Parenthesis) End() core.Pos {
+func (e *Parenthesis) End() pos.Pos {
 	return e.RParen + 1
 }
 
@@ -38,8 +38,4 @@ func (e *Parenthesis) IsCompositeLiteral() bool {
 
 func (e *Parenthesis) IsCallExpression() bool {
 	return false
-}
-
-func (e *Parenthesis) LiteralToValue() (core.Value, bool) {
-	return core.Undefined, false
 }

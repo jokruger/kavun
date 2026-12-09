@@ -3,7 +3,7 @@ package ast
 import (
 	"strings"
 
-	"github.com/jokruger/kavun/core"
+	"github.com/jokruger/kavun/internal/ast/pos"
 )
 
 // File represents a file unit.
@@ -12,12 +12,12 @@ type File struct {
 	Stmts     []Statement
 }
 
-func (n *File) Pos() core.Pos {
-	return core.Pos(n.InputFile.Base)
+func (n *File) Pos() pos.Pos {
+	return pos.Pos(n.InputFile.Base)
 }
 
-func (n *File) End() core.Pos {
-	return core.Pos(n.InputFile.Base + n.InputFile.Size)
+func (n *File) End() pos.Pos {
+	return pos.Pos(n.InputFile.Base + n.InputFile.Size)
 }
 
 func (n *File) String() string {

@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	recordTypeName          = "record"
+	recordTypeName          = value.RecordName
 	immutableRecordTypeName = "immutable-record"
 )
 

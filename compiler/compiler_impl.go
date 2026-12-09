@@ -122,7 +122,7 @@ func (c *Compiler) compileExpression(node ast.Expression, name string) (err erro
 		}
 
 	case *scalar.Range:
-		i := c.addStaticRange(node.Value)
+		i := c.addStaticRange(core.IntRange{Start: node.Start, Stop: node.Stop, Step: node.Step})
 		_, err = c.emit(node, NewLoadStaticRange(i))
 		if err != nil {
 			return err

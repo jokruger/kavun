@@ -4,7 +4,7 @@ import (
 	"strings"
 
 	"github.com/jokruger/kavun/ast"
-	"github.com/jokruger/kavun/core"
+	"github.com/jokruger/kavun/internal/ast/pos"
 )
 
 // KeyItem is one item of a key list: an expression answering a key, or a list of keys (an array or a range), and
@@ -27,18 +27,18 @@ func (i KeyItem) String() string {
 // type. LBrack and RBrack hold the '(' and ')' of a subset access.
 type IndexList struct {
 	Expr   ast.Expression
-	At     core.Pos // the '@' of x@(…); valid only with Subset
+	At     pos.Pos // the '@' of x@(…); valid only with Subset
 	Subset bool
-	LBrack core.Pos
+	LBrack pos.Pos
 	Items  []KeyItem
-	RBrack core.Pos
+	RBrack pos.Pos
 }
 
-func (e *IndexList) Pos() core.Pos {
+func (e *IndexList) Pos() pos.Pos {
 	return e.Expr.Pos()
 }
 
-func (e *IndexList) End() core.Pos {
+func (e *IndexList) End() pos.Pos {
 	return e.RBrack + 1
 }
 
@@ -72,14 +72,10 @@ func (e *IndexList) IsCallExpression() bool {
 	return false
 }
 
-func (e *IndexList) LiteralToValue() (core.Value, bool) {
-	return core.Undefined, false
-}
-
 // NameItem is one name of the name form x.(a, ?b): the selector name and its soft mark.
 type NameItem struct {
 	Name    string
-	NamePos core.Pos
+	NamePos pos.Pos
 	Soft    bool
 }
 
@@ -94,16 +90,16 @@ func (i NameItem) String() string {
 // one name; one name or more.
 type NameList struct {
 	Expr   ast.Expression
-	LParen core.Pos
+	LParen pos.Pos
 	Names  []NameItem
-	RParen core.Pos
+	RParen pos.Pos
 }
 
-func (e *NameList) Pos() core.Pos {
+func (e *NameList) Pos() pos.Pos {
 	return e.Expr.Pos()
 }
 
-func (e *NameList) End() core.Pos {
+func (e *NameList) End() pos.Pos {
 	return e.RParen + 1
 }
 
@@ -129,8 +125,4 @@ func (e *NameList) IsCompositeLiteral() bool {
 
 func (e *NameList) IsCallExpression() bool {
 	return false
-}
-
-func (e *NameList) LiteralToValue() (core.Value, bool) {
-	return core.Undefined, false
 }

@@ -18,7 +18,7 @@ import (
 	"github.com/jokruger/kavun/internal/text"
 )
 
-const intRangeTypeName = "range"
+const intRangeTypeName = value.IntRangeName
 
 type IntRange struct {
 	Start int64

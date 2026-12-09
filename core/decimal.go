@@ -18,7 +18,7 @@ import (
 	"github.com/jokruger/kavun/internal/seq"
 )
 
-const decimalTypeName = "decimal"
+const decimalTypeName = value.DecimalName
 
 func NewStaticDecimalValue(d *dec128.Dec128) Value {
 	return Value{Type: value.Decimal, Immutable: true, Ptr: unsafe.Pointer(d)}

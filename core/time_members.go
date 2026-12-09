@@ -8,6 +8,7 @@ import (
 	"github.com/jokruger/kavun/core/member"
 	"github.com/jokruger/kavun/errs"
 	"github.com/jokruger/kavun/internal/text"
+	"github.com/jokruger/kavun/internal/timetext"
 )
 
 // time's members: one function per member, each declared by the //kavun:member directive in its doc comment. The table,
@@ -462,7 +463,7 @@ func timeDateIn(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 		return Undefined, err
 	}
 	y, m, dd := o.In(loc).Date()
-	d, err := newDate(y, int(m), dd)
+	d, err := timetext.NewDate(y, int(m), dd)
 	if err != nil {
 		return Undefined, errs.NewInvalidValueError(fmt.Sprintf("(%s) %s", name, err))
 	}

@@ -378,7 +378,7 @@ func (c *Compiler) foldLogicalShortCircuit(node ast.Node) (ast.Node, bool, error
 			return e, false
 		}
 		if be.Token == tokens.Fallback {
-			v, isConst := be.LHS.LiteralToValue()
+			v, isConst := literalValue(be.LHS)
 			if !isConst {
 				return e, false
 			}
@@ -420,7 +420,7 @@ func answersBool(e ast.Expression) bool {
 		}
 		e = p.Expr
 	}
-	if v, ok := e.LiteralToValue(); ok {
+	if v, ok := literalValue(e); ok {
 		return v.Type == value.Bool
 	}
 	switch n := e.(type) {
@@ -651,7 +651,7 @@ func (c *Compiler) propagateConstants(node ast.Node) (ast.Node, bool, error) {
 			return e, false
 		}
 		// Clone the literal so each use has its own position (safe since literals are immutable value carriers).
-		if v, ok := lit.LiteralToValue(); ok {
+		if v, ok := literalValue(lit); ok {
 			if cloned, ok := safeValueToLiteral(v, id.Pos()); ok {
 				changed = true
 				return cloned, true

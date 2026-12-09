@@ -21,7 +21,7 @@ import (
 )
 
 const (
-	bytesTypeName          = "bytes"
+	bytesTypeName          = value.BytesName
 	immutableBytesTypeName = "immutable-bytes"
 )
 

@@ -19,7 +19,7 @@ import (
 	"github.com/jokruger/kavun/internal/text"
 )
 
-const intTypeName = "int"
+const intTypeName = value.IntName
 
 func IntValue(i int64) Value {
 	return Value{

@@ -2,7 +2,7 @@ package expression
 
 import (
 	"github.com/jokruger/kavun/ast"
-	"github.com/jokruger/kavun/core"
+	"github.com/jokruger/kavun/internal/ast/pos"
 )
 
 // UnpackTarget is a target of an assignment's target list other than a plain name: `?name` (soft), `...name`
@@ -10,9 +10,9 @@ import (
 // Name may be `_`. It is never a value: the parser builds it only in the target list of an assignment or a
 // declaration.
 type UnpackTarget struct {
-	From     core.Pos      // the target's first position: the type, the '...' or the '?'
+	From     pos.Pos       // the target's first position: the type, the '...' or the '?'
 	Type     *ast.TypeExpr // the declared type; nil for an undeclared target
-	Ellipsis core.Pos      // the '...' of a rest target; NoPos otherwise
+	Ellipsis pos.Pos       // the '...' of a rest target; NoPos otherwise
 	Soft     bool          // ?name (and the refused ...?name)
 	Name     *Identifier
 }
@@ -27,11 +27,11 @@ func (e *UnpackTarget) IsRest() bool {
 	return e.Ellipsis.IsValid()
 }
 
-func (e *UnpackTarget) Pos() core.Pos {
+func (e *UnpackTarget) Pos() pos.Pos {
 	return e.From
 }
 
-func (e *UnpackTarget) End() core.Pos {
+func (e *UnpackTarget) End() pos.Pos {
 	return e.Name.End()
 }
 
@@ -63,8 +63,4 @@ func (e *UnpackTarget) IsCompositeLiteral() bool {
 
 func (e *UnpackTarget) IsCallExpression() bool {
 	return false
-}
-
-func (e *UnpackTarget) LiteralToValue() (core.Value, bool) {
-	return core.Undefined, false
 }

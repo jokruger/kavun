@@ -4,21 +4,21 @@ import (
 	"strings"
 
 	"github.com/jokruger/kavun/ast"
-	"github.com/jokruger/kavun/core"
+	"github.com/jokruger/kavun/internal/ast/pos"
 )
 
 // Array represents an array literal.
 type Array struct {
 	Elements []ast.Expression
-	LBrack   core.Pos
-	RBrack   core.Pos
+	LBrack   pos.Pos
+	RBrack   pos.Pos
 }
 
-func (e *Array) Pos() core.Pos {
+func (e *Array) Pos() pos.Pos {
 	return e.LBrack
 }
 
-func (e *Array) End() core.Pos {
+func (e *Array) End() pos.Pos {
 	return e.RBrack + 1
 }
 
@@ -44,8 +44,4 @@ func (e *Array) IsCompositeLiteral() bool {
 
 func (e *Array) IsCallExpression() bool {
 	return false
-}
-
-func (e *Array) LiteralToValue() (core.Value, bool) {
-	return core.Undefined, false
 }

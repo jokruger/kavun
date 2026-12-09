@@ -1,19 +1,19 @@
 package scalar
 
 import (
-	"github.com/jokruger/kavun/core"
+	"github.com/jokruger/kavun/internal/ast/pos"
 )
 
 // Undefined represents an undefined literal.
 type Undefined struct {
-	TokenPos core.Pos
+	TokenPos pos.Pos
 }
 
-func (e *Undefined) Pos() core.Pos {
+func (e *Undefined) Pos() pos.Pos {
 	return e.TokenPos
 }
 
-func (e *Undefined) End() core.Pos {
+func (e *Undefined) End() pos.Pos {
 	return e.TokenPos + 9 // len(undefined) == 9
 }
 
@@ -35,8 +35,4 @@ func (e *Undefined) IsCompositeLiteral() bool {
 
 func (e *Undefined) IsCallExpression() bool {
 	return false
-}
-
-func (e *Undefined) LiteralToValue() (core.Value, bool) {
-	return core.Undefined, true
 }

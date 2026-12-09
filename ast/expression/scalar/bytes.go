@@ -1,20 +1,20 @@
 package scalar
 
-import "github.com/jokruger/kavun/core"
+import "github.com/jokruger/kavun/internal/ast/pos"
 
 // Bytes represents a bytes string literal (b"...").
 type Bytes struct {
 	Value    []byte
-	ValuePos core.Pos
+	ValuePos pos.Pos
 	Literal  string
 }
 
-func (e *Bytes) Pos() core.Pos {
+func (e *Bytes) Pos() pos.Pos {
 	return e.ValuePos
 }
 
-func (e *Bytes) End() core.Pos {
-	return core.Pos(int(e.ValuePos) + len(e.Literal) + 1) // +1 for the 'b' prefix
+func (e *Bytes) End() pos.Pos {
+	return pos.Pos(int(e.ValuePos) + len(e.Literal) + 1) // +1 for the 'b' prefix
 }
 
 func (e *Bytes) String() string {
@@ -35,8 +35,4 @@ func (e *Bytes) IsCompositeLiteral() bool {
 
 func (e *Bytes) IsCallExpression() bool {
 	return false
-}
-
-func (e *Bytes) LiteralToValue() (core.Value, bool) {
-	return core.NewBytesValue(e.Value, true), true
 }

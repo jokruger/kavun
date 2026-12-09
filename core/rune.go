@@ -14,7 +14,7 @@ import (
 	"github.com/jokruger/kavun/internal/text"
 )
 
-const runeTypeName = "rune"
+const runeTypeName = value.RuneName
 
 func RuneValue(c rune) Value {
 	return Value{

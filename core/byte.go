@@ -13,7 +13,7 @@ import (
 	"github.com/jokruger/kavun/internal/text"
 )
 
-const byteTypeName = "byte"
+const byteTypeName = value.ByteName
 
 func ByteValue(v byte) Value {
 	return Value{

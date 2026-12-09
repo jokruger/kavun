@@ -22,7 +22,7 @@ import (
 	"github.com/jokruger/kavun/internal/text"
 )
 
-const stringTypeName = "string"
+const stringTypeName = value.StringName
 
 func NewStaticStringValue(s *string) Value {
 	return Value{Type: value.String, Immutable: true, Data: uint64(text.TextRuneCount(*s)), Ptr: unsafe.Pointer(s)}

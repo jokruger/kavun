@@ -10,7 +10,7 @@ import (
 	"github.com/jokruger/kavun/fspec"
 )
 
-const boolTypeName = "bool"
+const boolTypeName = value.BoolName
 
 func BoolValue(b bool) Value {
 	if b {

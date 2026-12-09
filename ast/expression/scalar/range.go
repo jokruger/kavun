@@ -3,30 +3,33 @@ package scalar
 import (
 	"fmt"
 
-	"github.com/jokruger/kavun/core"
+	"github.com/jokruger/kavun/internal/ast/pos"
 )
 
 // Range represents a folded constant range value. Unlike the other scalar literal nodes, it never comes from
 // source text — it only ever replaces an eligible *expression.Range or range(...) *expression.Call subtree during
-// constant folding (see compiler/optimizer_impl.go safeValueToLiteral), carrying the already-computed value.
+// constant folding (see compiler/optimizer_impl.go safeValueToLiteral), carrying the already-computed
+// bounds (the compiler builds the value from them).
 type Range struct {
-	Value    core.IntRange
-	ValuePos core.Pos
+	Start    int64
+	Stop     int64
+	Step     int64
+	ValuePos pos.Pos
 }
 
-func (e *Range) Pos() core.Pos {
+func (e *Range) Pos() pos.Pos {
 	return e.ValuePos
 }
 
-func (e *Range) End() core.Pos {
+func (e *Range) End() pos.Pos {
 	return e.ValuePos + 1
 }
 
 func (e *Range) String() string {
-	if e.Value.Step == 1 {
-		return fmt.Sprintf("range(%d, %d)", e.Value.Start, e.Value.Stop)
+	if e.Step == 1 {
+		return fmt.Sprintf("range(%d, %d)", e.Start, e.Stop)
 	}
-	return fmt.Sprintf("range(%d, %d, %d)", e.Value.Start, e.Value.Stop, e.Value.Step)
+	return fmt.Sprintf("range(%d, %d, %d)", e.Start, e.Stop, e.Step)
 }
 
 func (e *Range) IsUndefinedLiteral() bool {
@@ -43,8 +46,4 @@ func (e *Range) IsCompositeLiteral() bool {
 
 func (e *Range) IsCallExpression() bool {
 	return false
-}
-
-func (e *Range) LiteralToValue() (core.Value, bool) {
-	return core.NewIntRangeValue(e.Value.Start, e.Value.Stop, e.Value.Step), true
 }

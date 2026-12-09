@@ -1,18 +1,18 @@
 package expression
 
-import "github.com/jokruger/kavun/core"
+import "github.com/jokruger/kavun/internal/ast/pos"
 
 // Invalid represents invalid expression.
 type Invalid struct {
-	From core.Pos
-	To   core.Pos
+	From pos.Pos
+	To   pos.Pos
 }
 
-func (e *Invalid) Pos() core.Pos {
+func (e *Invalid) Pos() pos.Pos {
 	return e.From
 }
 
-func (e *Invalid) End() core.Pos {
+func (e *Invalid) End() pos.Pos {
 	return e.To
 }
 
@@ -34,8 +34,4 @@ func (e *Invalid) IsCompositeLiteral() bool {
 
 func (e *Invalid) IsCallExpression() bool {
 	return false
-}
-
-func (e *Invalid) LiteralToValue() (core.Value, bool) {
-	return core.Undefined, false
 }

@@ -1,24 +1,24 @@
 package expression
 
 import (
-	"github.com/jokruger/kavun/core"
 	"github.com/jokruger/kavun/core/token"
+	"github.com/jokruger/kavun/internal/ast/pos"
 )
 
 // Import represents an import expression
 type Import struct {
 	ModuleName string
 	Token      token.Token
-	TokenPos   core.Pos
+	TokenPos   pos.Pos
 }
 
-func (e *Import) Pos() core.Pos {
+func (e *Import) Pos() pos.Pos {
 	return e.TokenPos
 }
 
-func (e *Import) End() core.Pos {
+func (e *Import) End() pos.Pos {
 	// import("moduleName")
-	return core.Pos(int(e.TokenPos) + 10 + len(e.ModuleName))
+	return pos.Pos(int(e.TokenPos) + 10 + len(e.ModuleName))
 }
 
 func (e *Import) String() string {
@@ -39,8 +39,4 @@ func (e *Import) IsCompositeLiteral() bool {
 
 func (e *Import) IsCallExpression() bool {
 	return false
-}
-
-func (e *Import) LiteralToValue() (core.Value, bool) {
-	return core.Undefined, false
 }

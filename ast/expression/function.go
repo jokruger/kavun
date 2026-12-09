@@ -2,7 +2,7 @@ package expression
 
 import (
 	"github.com/jokruger/kavun/ast/statement"
-	"github.com/jokruger/kavun/core"
+	"github.com/jokruger/kavun/internal/ast/pos"
 )
 
 // Function represents a function literal.
@@ -15,11 +15,11 @@ type Function struct {
 	Placeholder bool
 }
 
-func (e *Function) Pos() core.Pos {
+func (e *Function) Pos() pos.Pos {
 	return e.Type.Pos()
 }
 
-func (e *Function) End() core.Pos {
+func (e *Function) End() pos.Pos {
 	return e.Body.End()
 }
 
@@ -41,8 +41,4 @@ func (e *Function) IsCompositeLiteral() bool {
 
 func (e *Function) IsCallExpression() bool {
 	return false
-}
-
-func (e *Function) LiteralToValue() (core.Value, bool) {
-	return core.Undefined, false
 }

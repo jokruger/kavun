@@ -6,9 +6,9 @@ import (
 	"github.com/jokruger/kavun/ast"
 	"github.com/jokruger/kavun/ast/expression"
 	"github.com/jokruger/kavun/ast/statement"
-	"github.com/jokruger/kavun/core"
 	"github.com/jokruger/kavun/core/token"
 	"github.com/jokruger/kavun/core/token/tokens"
+	"github.com/jokruger/kavun/internal/ast/pos"
 	"github.com/jokruger/kavun/internal/hint"
 )
 
@@ -141,18 +141,18 @@ func (p *Parser) parseTypeExpr() *ast.TypeExpr {
 
 // parseTypeName parses one name of a type expression: `undefined`, or identifiers joined by '.'.
 func (p *Parser) parseTypeName() ast.TypeName {
-	pos := p.pos
+	start := p.pos
 	if p.token == tokens.Undefined {
 		p.next()
-		return ast.TypeName{Name: "undefined", NamePos: pos, NameEnd: pos + core.Pos(len("undefined"))}
+		return ast.TypeName{Name: "undefined", NamePos: start, NameEnd: start + pos.Pos(len("undefined"))}
 	}
 	if p.token != tokens.Ident {
-		p.errorExpected(pos, "type name")
-		return ast.TypeName{Name: "_", NamePos: pos, NameEnd: pos}
+		p.errorExpected(start, "type name")
+		return ast.TypeName{Name: "_", NamePos: start, NameEnd: start}
 	}
 	var sb strings.Builder
 	sb.WriteString(p.tokenLit)
-	end := pos + core.Pos(len(p.tokenLit))
+	end := start + pos.Pos(len(p.tokenLit))
 	p.next()
 	for p.token == tokens.Period {
 		p.next()
@@ -162,10 +162,10 @@ func (p *Parser) parseTypeName() ast.TypeName {
 		}
 		sb.WriteString(".")
 		sb.WriteString(p.tokenLit)
-		end = p.pos + core.Pos(len(p.tokenLit))
+		end = p.pos + pos.Pos(len(p.tokenLit))
 		p.next()
 	}
-	return ast.TypeName{Name: sb.String(), NamePos: pos, NameEnd: end}
+	return ast.TypeName{Name: sb.String(), NamePos: start, NameEnd: end}
 }
 
 // ParseFuncHeader parses src as one function header and nothing else: `func`, the parameter list and the result
@@ -278,7 +278,7 @@ func (p *Parser) parseDeclStmt(x []ast.Expression, forIn bool) ast.Statement {
 	}
 
 	// `var x`: refused, the hint written from the statement
-	varPos := core.NoPos
+	varPos := pos.NoPos
 	for _, e := range x {
 		if t, ok := declaredTarget(e); ok && isVarType(t.Type) {
 			varPos = t.From
@@ -332,13 +332,13 @@ func (p *Parser) parseDeclStmt(x []ast.Expression, forIn bool) ast.Statement {
 
 	switch p.token {
 	case tokens.Assign, tokens.Define:
-		pos, tok := p.pos, p.token
+		at, tok := p.pos, p.token
 		p.next()
 		y := p.parseExprList()
 		if varPos.IsValid() {
 			p.refuseVar(varPos, x, y)
 		}
-		return &statement.Assign{LHS: x, RHS: y, Token: tok, TokenPos: pos}
+		return &statement.Assign{LHS: x, RHS: y, Token: tok, TokenPos: at}
 	}
 	if varPos.IsValid() {
 		p.refuseVar(varPos, x, nil)
@@ -362,9 +362,9 @@ func (p *Parser) parseDeclStmt(x []ast.Expression, forIn bool) ast.Statement {
 	return &statement.Assign{LHS: x, Token: tokens.Assign} // a bare declaration
 }
 
-// refuseVar reports `var` written as a declarer, at pos. The hint writes the statement with ':=' (`var x = 1` →
+// refuseVar reports `var` written as a declarer, at `at`. The hint writes the statement with ':=' (`var x = 1` →
 // `x := 1`) when one name takes a value, otherwise with `any` (`var x` → `any x`).
-func (p *Parser) refuseVar(pos core.Pos, lhs, rhs []ast.Expression) {
+func (p *Parser) refuseVar(at pos.Pos, lhs, rhs []ast.Expression) {
 	h := ""
 	if len(lhs) == 1 && len(rhs) == 1 {
 		if t, ok := declaredTarget(lhs[0]); ok && !t.Soft && !t.IsRest() {
@@ -406,7 +406,7 @@ func (p *Parser) refuseVar(pos core.Pos, lhs, rhs []ast.Expression) {
 			h = hint.Fit("write " + strings.Join(typed, ", ") + " = …")
 		}
 	}
-	p.errorHint(pos, varMsg, h)
+	p.errorHint(at, varMsg, h)
 }
 
 // refuseVarType reports `var` written as the type of a parameter, a result or a lambda parameter: the declarer of
@@ -427,7 +427,7 @@ func (p *Parser) parseForInTargets(x []ast.Expression) ast.Statement {
 
 	// `for var k, v in d`: refused once, the hint writing the names without `var`
 	parts := make([]string, len(x))
-	varPos := core.NoPos
+	varPos := pos.NoPos
 	for i, e := range x {
 		if t, ok := declaredTarget(e); ok && isVarType(t.Type) {
 			parts[i] = t.Name.Name
@@ -521,10 +521,10 @@ func (p *Parser) parseParam() (*expression.Identifier, expression.Param, bool, b
 		p.refuseVarType(d.Type, id.Name)
 	}
 	if p.token == tokens.Assign {
-		pos := p.pos
+		at := p.pos
 		p.next()
 		if rest {
-			p.error(pos, restDefaultMsg)
+			p.error(at, restDefaultMsg)
 		}
 		d.Default = p.parseExpr()
 		d.DefaultText = p.defaultText(d.Default)
@@ -548,7 +548,7 @@ func (p *Parser) defaultText(e ast.Expression) string {
 	var b strings.Builder
 	end, gap := 0, false
 	for {
-		tok, _, pos := sc.Scan()
+		tok, _, at := sc.Scan()
 		if tok == tokens.EOF || tok == tokens.Illegal {
 			break
 		}
@@ -556,7 +556,7 @@ func (p *Parser) defaultText(e ast.Expression) string {
 			gap = true
 			continue
 		}
-		start := int(pos) - file.Base
+		start := int(at) - file.Base
 		if b.Len() > 0 && (gap || start > end) {
 			b.WriteByte(' ')
 		}

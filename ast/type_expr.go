@@ -3,15 +3,15 @@ package ast
 import (
 	"strings"
 
-	"github.com/jokruger/kavun/core"
+	"github.com/jokruger/kavun/internal/ast/pos"
 )
 
 // TypeName is one name of a type expression, as written: a plain name (`int`, `any`, `undefined`) or a dotted one
 // (`fs.file`, `acme.account`), its parts joined by '.'.
 type TypeName struct {
 	Name    string
-	NamePos core.Pos
-	NameEnd core.Pos // the position right after the name's last character
+	NamePos pos.Pos
+	NameEnd pos.Pos // the position right after the name's last character
 }
 
 // TypeExpr is a type expression: one type name, or several joined by '|' (`int | string`). It is no value: the
@@ -21,16 +21,16 @@ type TypeExpr struct {
 	Names []TypeName
 }
 
-func (e *TypeExpr) Pos() core.Pos {
+func (e *TypeExpr) Pos() pos.Pos {
 	if e == nil || len(e.Names) == 0 {
-		return core.NoPos
+		return pos.NoPos
 	}
 	return e.Names[0].NamePos
 }
 
-func (e *TypeExpr) End() core.Pos {
+func (e *TypeExpr) End() pos.Pos {
 	if e == nil || len(e.Names) == 0 {
-		return core.NoPos
+		return pos.NoPos
 	}
 	return e.Names[len(e.Names)-1].NameEnd
 }

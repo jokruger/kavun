@@ -11,9 +11,9 @@ import (
 
 	"github.com/jokruger/kavun/ast"
 	"github.com/jokruger/kavun/ast/expression"
-	"github.com/jokruger/kavun/core"
 	"github.com/jokruger/kavun/core/token/tokens"
 	"github.com/jokruger/kavun/fspec"
+	"github.com/jokruger/kavun/internal/ast/pos"
 	"github.com/jokruger/kavun/internal/text"
 )
 
@@ -29,7 +29,7 @@ func (p *Parser) parseFStringLit() ast.Expression {
 	lit := p.tokenLit
 	if len(lit) < 2 || lit[0] != '"' || lit[len(lit)-1] != '"' {
 		p.error(startPos, "malformed f-string literal")
-		return &expression.Invalid{From: startPos, To: startPos + 1 + core.Pos(len(lit))}
+		return &expression.Invalid{From: startPos, To: startPos + 1 + pos.Pos(len(lit))}
 	}
 	body := lit[1 : len(lit)-1]
 	// position of the first character of the body: the token's position is its leading 'f', then the opening '"'
@@ -46,7 +46,7 @@ func (p *Parser) parseFStringLit() ast.Expression {
 		} else {
 			p.error(startPos, err.Error())
 		}
-		return &expression.Invalid{From: startPos, To: startPos + 1 + core.Pos(len(lit))}
+		return &expression.Invalid{From: startPos, To: startPos + 1 + pos.Pos(len(lit))}
 	}
 
 	return &expression.FString{
@@ -54,7 +54,7 @@ func (p *Parser) parseFStringLit() ast.Expression {
 		ValuePos: startPos,
 		// EndPos is one past the trailing '"': the token starts at its leading 'f' and lit is the quoted body, so
 		// the literal occupies [startPos, startPos+1+len(lit)).
-		EndPos:  startPos + 1 + core.Pos(len(lit)),
+		EndPos:  startPos + 1 + pos.Pos(len(lit)),
 		Literal: lit,
 	}
 }
@@ -66,7 +66,7 @@ func (p *Parser) parseFStringLit() ast.Expression {
 //
 // Sub-parsing of expression text uses p.file as the source file so error positions are reported within the original
 // file.
-func splitFString(body string, bodyOffset core.Pos, p *Parser) ([]expression.FStringPart, error) {
+func splitFString(body string, bodyOffset pos.Pos, p *Parser) ([]expression.FStringPart, error) {
 	var parts []expression.FStringPart
 	var litBuf bytes.Buffer
 	flushLiteral := func() error {
@@ -94,7 +94,7 @@ func splitFString(body string, bodyOffset core.Pos, p *Parser) ([]expression.FSt
 			// the scanner steps over every escape of an f-string; the literal text's are checked here, by the
 			// string rule, and reported at the escape
 			if off, msg, hint := checkStringEscape(body[i:]); msg != "" {
-				return nil, &fstringPosError{pos: bodyOffset + core.Pos(i+off), msg: msg, hint: hint}
+				return nil, &fstringPosError{pos: bodyOffset + pos.Pos(i+off), msg: msg, hint: hint}
 			}
 			// preserve escape sequences as-is in the buffer; strconv.Unquote handles them when we flush.
 			litBuf.WriteByte(ch)
@@ -127,7 +127,7 @@ func splitFString(body string, bodyOffset core.Pos, p *Parser) ([]expression.FSt
 			// (the f-string body is a "..." token): undo only that before the sub-parser sees it.
 			specOffset := i + 1 + len(exprText) + 1
 			exprText = unescapeFStringExpr(exprText)
-			expr, perr := p.parseFStringExpr(exprText, bodyOffset+core.Pos(i+1))
+			expr, perr := p.parseFStringExpr(exprText, bodyOffset+pos.Pos(i+1))
 			if perr != nil {
 				if h := p.fstringTernaryHint(perr, hasSpec, unescapeFStringExpr(inner)); h != "" {
 					return nil, &fstringHintError{msg: perr.Error(), hint: h}
@@ -204,7 +204,7 @@ func unescapeFStringExpr(s string) string {
 
 // fstringPosError is an f-string error reported at its own position rather than at the f-string's start.
 type fstringPosError struct {
-	pos  core.Pos
+	pos  pos.Pos
 	msg  string
 	hint string // "" for none
 }
@@ -424,7 +424,7 @@ func splitFStringPunct(inner string, i int, depth *int) (int, bool) {
 //
 // bodyOffset+specOffset is the absolute parser position of specText[0] in the original source file; it is used to make
 // any sub-parser error refer to the correct location.
-func splitDynamicSpec(specText string, bodyOffset core.Pos, specOffset int, p *Parser) (literals []string, exprs []ast.Expression, err error) {
+func splitDynamicSpec(specText string, bodyOffset pos.Pos, specOffset int, p *Parser) (literals []string, exprs []ast.Expression, err error) {
 	if !strings.ContainsRune(specText, '{') && !strings.ContainsRune(specText, '}') {
 		return nil, nil, nil
 	}
@@ -462,7 +462,7 @@ func splitDynamicSpec(specText string, bodyOffset core.Pos, specOffset int, p *P
 			}
 			// the same rule as the expression: only `\"` is undone before sub-parsing.
 			inner = unescapeFStringExpr(inner)
-			expr, perr := p.parseFStringExpr(inner, bodyOffset+core.Pos(specOffset+i+1))
+			expr, perr := p.parseFStringExpr(inner, bodyOffset+pos.Pos(specOffset+i+1))
 			if perr != nil {
 				return nil, nil, perr
 			}
@@ -507,7 +507,7 @@ func (p *Parser) fstringTernaryHint(err error, hasSpec bool, inner string) strin
 	return sub.errors[0].Hint
 }
 
-func (p *Parser) parseFStringExpr(exprText string, origin core.Pos) (ast.Expression, error) {
+func (p *Parser) parseFStringExpr(exprText string, origin pos.Pos) (ast.Expression, error) {
 	// Build a temporary SourceFile that shares the same FileSet so that positions reported by the sub-parser remain
 	// meaningful in error messages produced by the host parser. We use a brand-new file because we want the
 	// sub-parser's scanner to start at offset 0; that's fine because we report any errors with the host parser's

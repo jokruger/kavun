@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	dictTypeName          = "dict"
+	dictTypeName          = value.DictName
 	immutableDictTypeName = "immutable-dict"
 )
 

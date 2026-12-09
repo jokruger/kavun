@@ -1,0 +1,72 @@
+package value
+
+import "iter"
+
+// The builtin type names: the one static name each builtin type is declared under — what a type position writes,
+// what type_name answers for a value of the type. They live here, beside the ids, so a reader that must not link the
+// runtime (the generator checking the type names of a native declaration) reads the same table core's type-name
+// registry is built from.
+const (
+	UndefinedName = "undefined"
+	BoolName      = "bool"
+	ByteName      = "byte"
+	RuneName      = "rune"
+	IntName       = "int"
+	FloatName     = "float"
+	DecimalName   = "decimal"
+	DateName      = "date"
+	TimeName      = "time"
+	UUIDName      = "uuid"
+	StringName    = "string"
+	RunesName     = "runes"
+	BytesName     = "bytes"
+	ArrayName     = "array"
+	DictName      = "dict"
+	RecordName    = "record"
+	IntRangeName  = "range"
+	ErrorName     = "error"
+	FunctionName  = "function" // the four callable kinds
+	ModuleName    = "module"   // every module type
+)
+
+// builtinTypeNames maps each builtin type name to its ids: one id for most, the four callable kinds for `function`,
+// none for `module` (a module type joins it as it registers).
+var builtinTypeNames = map[string][]uint8{
+	UndefinedName: {Undefined},
+	BoolName:      {Bool},
+	IntName:       {Int},
+	FloatName:     {Float},
+	DecimalName:   {Decimal},
+	ByteName:      {Byte},
+	RuneName:      {Rune},
+	StringName:    {String},
+	RunesName:     {Runes},
+	BytesName:     {Bytes},
+	ArrayName:     {Array},
+	DictName:      {Dict},
+	RecordName:    {Record},
+	IntRangeName:  {IntRange},
+	DateName:      {Date},
+	TimeName:      {Time},
+	UUIDName:      {UUID},
+	ErrorName:     {Error},
+	FunctionName:  {CompiledFunction, BuiltinFunction, BuiltinClosure, BoundMember},
+	ModuleName:    nil,
+}
+
+// IsBuiltinTypeName reports whether name is a builtin type's name (`module` included).
+func IsBuiltinTypeName(name string) bool {
+	_, ok := builtinTypeNames[name]
+	return ok
+}
+
+// BuiltinTypeNames yields every builtin type name with a copy of its ids, in no particular order.
+func BuiltinTypeNames() iter.Seq2[string, []uint8] {
+	return func(yield func(string, []uint8) bool) {
+		for name, ids := range builtinTypeNames {
+			if !yield(name, append([]uint8(nil), ids...)) {
+				return
+			}
+		}
+	}
+}

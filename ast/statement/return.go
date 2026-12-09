@@ -4,14 +4,14 @@ import (
 	"strings"
 
 	"github.com/jokruger/kavun/ast"
-	"github.com/jokruger/kavun/core"
+	"github.com/jokruger/kavun/internal/ast/pos"
 )
 
 // Return represents a return statement: `return`, `return e`, `return a, b`, or the spread `return xs...`.
 type Return struct {
-	ReturnPos core.Pos
+	ReturnPos pos.Pos
 	Results   []ast.Expression // empty for a bare return
-	Ellipsis  core.Pos         // the '...' of `return xs...`; NoPos otherwise
+	Ellipsis  pos.Pos          // the '...' of `return xs...`; NoPos otherwise
 }
 
 // Result answers the one expression of `return e`, nil for a bare return, a list or a spread.
@@ -25,12 +25,12 @@ func (s *Return) Result() ast.Expression {
 func (s *Return) StatementNode() {}
 
 // Pos returns the position of first character belonging to the node.
-func (s *Return) Pos() core.Pos {
+func (s *Return) Pos() pos.Pos {
 	return s.ReturnPos
 }
 
 // End returns the position of first character immediately after the node.
-func (s *Return) End() core.Pos {
+func (s *Return) End() pos.Pos {
 	if s.Ellipsis.IsValid() {
 		return s.Ellipsis + 3
 	}

@@ -19,7 +19,7 @@ import (
 	"github.com/jokruger/kavun/internal/num"
 )
 
-const floatTypeName = "float"
+const floatTypeName = value.FloatName
 
 func FloatValue(f float64) Value {
 	return Value{

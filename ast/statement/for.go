@@ -2,12 +2,12 @@ package statement
 
 import (
 	"github.com/jokruger/kavun/ast"
-	"github.com/jokruger/kavun/core"
+	"github.com/jokruger/kavun/internal/ast/pos"
 )
 
 // For represents a for statement.
 type For struct {
-	ForPos core.Pos
+	ForPos pos.Pos
 	Init   ast.Statement
 	Cond   ast.Expression
 	Post   ast.Statement
@@ -17,12 +17,12 @@ type For struct {
 func (s *For) StatementNode() {}
 
 // Pos returns the position of first character belonging to the node.
-func (s *For) Pos() core.Pos {
+func (s *For) Pos() pos.Pos {
 	return s.ForPos
 }
 
 // End returns the position of first character immediately after the node.
-func (s *For) End() core.Pos {
+func (s *For) End() pos.Pos {
 	return s.Body.End()
 }
 

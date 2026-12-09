@@ -59,39 +59,16 @@ func (s TypeIDSet) first() (uint8, bool) {
 // The type-name registry: the one static name each type is declared under (a type position names a type by it),
 // distinct from the per-value Name hook, which renders a value (`immutable-array`, `<compiled-function:f/2>`).
 //
-// The builtin names are spelled as type_name answers them; `function` is the one builtin name shared by several ids
-// (its four kinds), and `module` stands for every registered module type (ModuleBuilder.Register adds each).
+// The builtin names and their ids are core/value's table (value.BuiltinTypeNames), spelled as type_name answers
+// them; `function` is the one builtin name shared by several ids (its four kinds), and `module` stands for every
+// registered module type (ModuleBuilder.Register adds each).
 // `undefined` is registered — the compiler decides its one legal use. `any` is no type: it is a word of the
 // compiler, and no type may take it. A module-owned type is registered under its full name (`fin.year_fraction`)
 // by ModuleBuilder.Type, a host type by SetValueType; each refuses an empty name, a builtin's name, a reserved
 // name and a name another type holds.
 
 // moduleTypeName is the type name of every module value.
-const moduleTypeName = "module"
-
-// builtinTypeNames are the builtin types a declaration names, with their ids.
-var builtinTypeNames = map[string][]uint8{
-	undefinedTypeName: {value.Undefined},
-	boolTypeName:      {value.Bool},
-	intTypeName:       {value.Int},
-	floatTypeName:     {value.Float},
-	decimalTypeName:   {value.Decimal},
-	byteTypeName:      {value.Byte},
-	runeTypeName:      {value.Rune},
-	stringTypeName:    {value.String},
-	runesTypeName:     {value.Runes},
-	bytesTypeName:     {value.Bytes},
-	arrayTypeName:     {value.Array},
-	dictTypeName:      {value.Dict},
-	recordTypeName:    {value.Record},
-	intRangeTypeName:  {value.IntRange},
-	dateTypeName:      {value.Date},
-	timeTypeName:      {value.Time},
-	uuidTypeName:      {value.UUID},
-	errorTypeName:     {value.Error},
-	"function":        {value.CompiledFunction, value.BuiltinFunction, value.BuiltinClosure, value.BoundMember},
-	moduleTypeName:    nil, // every module's type id, added as the module registers
-}
+const moduleTypeName = value.ModuleName
 
 // reservedTypeNames are names no type may register although none is a type name of a declaration: the compiler's
 // word `any`, the word `var` (the parser refuses it where a type is written: `var x` is no declaration), and the
@@ -117,9 +94,9 @@ var reservedTypeNames = map[string]bool{
 var typeNames, staticTypeNames = initTypeNames()
 
 func initTypeNames() (map[string]TypeIDSet, *[256]string) {
-	names := make(map[string]TypeIDSet, len(builtinTypeNames))
+	names := make(map[string]TypeIDSet)
 	var static [256]string
-	for name, ids := range builtinTypeNames {
+	for name, ids := range value.BuiltinTypeNames() {
 		names[name] = TypeIDsOf(ids...)
 		for _, t := range ids {
 			static[t] = name
@@ -152,7 +129,7 @@ func checkTypeName(t uint8, name string) error {
 	if name == "" {
 		return fmt.Errorf("a type needs a name")
 	}
-	if _, ok := builtinTypeNames[name]; ok {
+	if value.IsBuiltinTypeName(name) {
 		return fmt.Errorf("%q is a builtin type's name", name)
 	}
 	if reservedTypeNames[name] {

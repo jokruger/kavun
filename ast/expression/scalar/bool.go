@@ -1,20 +1,20 @@
 package scalar
 
-import "github.com/jokruger/kavun/core"
+import "github.com/jokruger/kavun/internal/ast/pos"
 
 // Bool represents a boolean literal.
 type Bool struct {
 	Value    bool
-	ValuePos core.Pos
+	ValuePos pos.Pos
 	Literal  string
 }
 
-func (e *Bool) Pos() core.Pos {
+func (e *Bool) Pos() pos.Pos {
 	return e.ValuePos
 }
 
-func (e *Bool) End() core.Pos {
-	return core.Pos(int(e.ValuePos) + len(e.Literal))
+func (e *Bool) End() pos.Pos {
+	return pos.Pos(int(e.ValuePos) + len(e.Literal))
 }
 
 func (e *Bool) String() string {
@@ -35,11 +35,4 @@ func (e *Bool) IsCompositeLiteral() bool {
 
 func (e *Bool) IsCallExpression() bool {
 	return false
-}
-
-func (e *Bool) LiteralToValue() (core.Value, bool) {
-	if e.Value {
-		return core.True, true
-	}
-	return core.False, true
 }

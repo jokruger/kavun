@@ -4,23 +4,23 @@ import (
 	"strings"
 
 	"github.com/jokruger/kavun/ast"
-	"github.com/jokruger/kavun/core"
+	"github.com/jokruger/kavun/internal/ast/pos"
 )
 
 // Call represents a function call expression.
 type Call struct {
 	Func     ast.Expression
-	LParen   core.Pos
+	LParen   pos.Pos
 	Args     []ast.Expression
-	Ellipsis core.Pos
-	RParen   core.Pos
+	Ellipsis pos.Pos
+	RParen   pos.Pos
 }
 
-func (e *Call) Pos() core.Pos {
+func (e *Call) Pos() pos.Pos {
 	return e.Func.Pos()
 }
 
-func (e *Call) End() core.Pos {
+func (e *Call) End() pos.Pos {
 	return e.RParen + 1
 }
 
@@ -49,8 +49,4 @@ func (e *Call) IsCompositeLiteral() bool {
 
 func (e *Call) IsCallExpression() bool {
 	return true
-}
-
-func (e *Call) LiteralToValue() (core.Value, bool) {
-	return core.Undefined, false
 }

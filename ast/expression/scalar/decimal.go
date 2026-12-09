@@ -2,22 +2,22 @@ package scalar
 
 import (
 	"github.com/jokruger/dec128"
-	"github.com/jokruger/kavun/core"
+	"github.com/jokruger/kavun/internal/ast/pos"
 )
 
 // Decimal represents a decimal literal.
 type Decimal struct {
 	Value    dec128.Dec128
-	ValuePos core.Pos
+	ValuePos pos.Pos
 	Literal  string
 }
 
-func (e *Decimal) Pos() core.Pos {
+func (e *Decimal) Pos() pos.Pos {
 	return e.ValuePos
 }
 
-func (e *Decimal) End() core.Pos {
-	return core.Pos(int(e.ValuePos) + len(e.Literal))
+func (e *Decimal) End() pos.Pos {
+	return pos.Pos(int(e.ValuePos) + len(e.Literal))
 }
 
 func (e *Decimal) String() string {
@@ -38,8 +38,4 @@ func (e *Decimal) IsCompositeLiteral() bool {
 
 func (e *Decimal) IsCallExpression() bool {
 	return false
-}
-
-func (e *Decimal) LiteralToValue() (core.Value, bool) {
-	return core.NewDecimalValue(e.Value), true
 }

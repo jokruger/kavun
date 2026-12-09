@@ -1,20 +1,20 @@
 package scalar
 
-import "github.com/jokruger/kavun/core"
+import "github.com/jokruger/kavun/internal/ast/pos"
 
 // Float represents a floating point literal.
 type Float struct {
 	Value    float64
-	ValuePos core.Pos
+	ValuePos pos.Pos
 	Literal  string
 }
 
-func (e *Float) Pos() core.Pos {
+func (e *Float) Pos() pos.Pos {
 	return e.ValuePos
 }
 
-func (e *Float) End() core.Pos {
-	return core.Pos(int(e.ValuePos) + len(e.Literal))
+func (e *Float) End() pos.Pos {
+	return pos.Pos(int(e.ValuePos) + len(e.Literal))
 }
 
 func (e *Float) String() string {
@@ -35,8 +35,4 @@ func (e *Float) IsCompositeLiteral() bool {
 
 func (e *Float) IsCallExpression() bool {
 	return false
-}
-
-func (e *Float) LiteralToValue() (core.Value, bool) {
-	return core.FloatValue(e.Value), true
 }

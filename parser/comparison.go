@@ -6,9 +6,9 @@ import (
 	"github.com/jokruger/kavun/ast"
 	"github.com/jokruger/kavun/ast/expression"
 	"github.com/jokruger/kavun/ast/statement"
-	"github.com/jokruger/kavun/core"
 	"github.com/jokruger/kavun/core/token"
 	"github.com/jokruger/kavun/core/token/tokens"
+	"github.com/jokruger/kavun/internal/ast/pos"
 	"github.com/jokruger/kavun/internal/hint"
 )
 
@@ -49,18 +49,18 @@ type comparisonChain struct {
 	last     ast.Expression   // the node of the last comparison joined
 	operands []ast.Expression // o0 … on
 	ops      []token.Token    // op1 … opn; notInOp stands for `not in`
-	pos      []core.Pos       // the operators' positions
+	pos      []pos.Pos        // the operators' positions
 }
 
 // join records the comparison lhs op rhs, whose node is node.
-func (c *comparisonChain) join(lhs, rhs ast.Expression, op token.Token, pos core.Pos, node ast.Expression) {
+func (c *comparisonChain) join(lhs, rhs ast.Expression, op token.Token, at pos.Pos, node ast.Expression) {
 	if c.last == nil || lhs != c.last {
 		c.operands = append(c.operands[:0], lhs)
 		c.ops, c.pos = c.ops[:0], c.pos[:0]
 	}
 	c.operands = append(c.operands, rhs)
 	c.ops = append(c.ops, op)
-	c.pos = append(c.pos, pos)
+	c.pos = append(c.pos, at)
 	c.last = node
 }
 
@@ -121,13 +121,13 @@ func opText(op token.Token) string {
 }
 
 // span is a piece of source text: an operand, or one side of the bitwise operator inside one.
-type span struct{ from, to core.Pos }
+type span struct{ from, to pos.Pos }
 
 func exprSpan(e ast.Expression) span { return span{exprStart(e), exprEnd(e)} }
 
 // exprEnd answers where e ends in the source. Unlike End, it is exact for an arrow lambda with an expression body
 // (`x => x + 1`), whose block's End is one past its expression, and for an operator or form that ends in one.
-func exprEnd(e ast.Expression) core.Pos {
+func exprEnd(e ast.Expression) pos.Pos {
 	switch x := e.(type) {
 	case *expression.Binary:
 		return exprEnd(x.RHS)
@@ -153,7 +153,7 @@ func exprEnd(e ast.Expression) core.Pos {
 // exprStart answers where e begins in the source. Unlike Pos, it counts a leading unary operator: Unary.Pos is its
 // operand's, and so is the Pos of a binary expression or a range whose left operand is unary. A `not in` (a '!'
 // directly on an `in`, its TokenPos the `not`) begins where its left operand does.
-func exprStart(e ast.Expression) core.Pos {
+func exprStart(e ast.Expression) pos.Pos {
 	for {
 		switch x := e.(type) {
 		case *expression.Unary:
@@ -352,7 +352,7 @@ func (p *Parser) bitwiseChainHint(c *comparisonChain, bits []*expression.Binary)
 		if n, ok := bareNot(b.RHS); ok && n.End() == o.to {
 			return ""
 		}
-		opEnd := b.TokenPos + core.Pos(len(b.Token.String()))
+		opEnd := b.TokenPos + pos.Pos(len(b.Token.String()))
 		terms = append(terms, span{o.from, b.TokenPos}, span{opEnd, o.to})
 	}
 	terms = append(terms, exprSpan(c.operands[len(c.operands)-1]))
@@ -474,17 +474,17 @@ func (p *Parser) checkFallbacks(x ast.Expression, nerr int) {
 	}
 	clean := len(found) == 1 && len(p.errors) == nerr
 	for _, m := range found {
-		pos := core.NoPos
+		at := pos.NoPos
 		if b, ok := bareFallback(m.lhs); ok {
-			pos = b.TokenPos
+			at = b.TokenPos
 		} else if b, ok := bareFallback(m.rhs); ok {
-			pos = b.TokenPos
+			at = b.TokenPos
 		}
 		h := ""
 		if clean {
 			h = p.fallbackHint(m)
 		}
-		p.errorHint(pos, fallbackMix, h)
+		p.errorHint(at, fallbackMix, h)
 	}
 }
 

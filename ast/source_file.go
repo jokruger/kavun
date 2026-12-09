@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/jokruger/kavun/core"
+	"github.com/jokruger/kavun/internal/ast/pos"
 )
 
 // SourceFilePos represents a position information in the file.
@@ -96,16 +96,16 @@ func (s *SourceFileSet) AddFile(filename string, base, size int) *SourceFile {
 
 // File returns the file that contains the position p. If no such file is
 // found (for instance for p == NoPos), the result is nil.
-func (s *SourceFileSet) File(p core.Pos) (f *SourceFile) {
-	if p != core.NoPos {
+func (s *SourceFileSet) File(p pos.Pos) (f *SourceFile) {
+	if p != pos.NoPos {
 		f = s.file(p)
 	}
 	return
 }
 
 // Position converts a SourcePos p in the file-set into a SourceFilePos value.
-func (s *SourceFileSet) Position(p core.Pos) (pos SourceFilePos) {
-	if p != core.NoPos {
+func (s *SourceFileSet) Position(p pos.Pos) (fpos SourceFilePos) {
+	if p.IsValid() {
 		if f := s.file(p); f != nil {
 			return f.position(p)
 		}
@@ -113,7 +113,7 @@ func (s *SourceFileSet) Position(p core.Pos) (pos SourceFilePos) {
 	return
 }
 
-func (s *SourceFileSet) file(p core.Pos) *SourceFile {
+func (s *SourceFileSet) file(p pos.Pos) *SourceFile {
 	// common case: p is in last file
 	f := s.LastFile
 	if f != nil && f.Base <= int(p) && int(p) <= f.Base+f.Size {
@@ -171,26 +171,26 @@ func (f *SourceFile) AddLine(offset int) {
 }
 
 // LineStart returns the position of the first character in the line.
-func (f *SourceFile) LineStart(line int) core.Pos {
+func (f *SourceFile) LineStart(line int) pos.Pos {
 	if line < 1 {
 		panic("illegal line number (line numbering starts at 1)")
 	}
 	if line > len(f.Lines) {
 		panic("illegal line number")
 	}
-	return core.Pos(f.Base + f.Lines[line-1])
+	return pos.Pos(f.Base + f.Lines[line-1])
 }
 
 // FileSetPos returns the position in the file set.
-func (f *SourceFile) FileSetPos(offset int) core.Pos {
+func (f *SourceFile) FileSetPos(offset int) pos.Pos {
 	if offset > f.Size {
 		panic("illegal file offset")
 	}
-	return core.Pos(f.Base + offset)
+	return pos.Pos(f.Base + offset)
 }
 
 // Offset translates the file set position into the file offset.
-func (f *SourceFile) Offset(p core.Pos) int {
+func (f *SourceFile) Offset(p pos.Pos) int {
 	if int(p) < f.Base || int(p) > f.Base+f.Size {
 		panic("illegal SourcePos value")
 	}
@@ -198,20 +198,20 @@ func (f *SourceFile) Offset(p core.Pos) int {
 }
 
 // Position translates the file set position into the file position.
-func (f *SourceFile) Position(p core.Pos) (pos SourceFilePos) {
-	if p != core.NoPos {
+func (f *SourceFile) Position(p pos.Pos) (fpos SourceFilePos) {
+	if p.IsValid() {
 		if int(p) < f.Base || int(p) > f.Base+f.Size {
 			panic("illegal SourcePos value")
 		}
-		pos = f.position(p)
+		fpos = f.position(p)
 	}
 	return
 }
 
-func (f *SourceFile) position(p core.Pos) (pos SourceFilePos) {
+func (f *SourceFile) position(p pos.Pos) (fpos SourceFilePos) {
 	offset := int(p) - f.Base
-	pos.Offset = offset
-	pos.Filename, pos.Line, pos.Column = f.unpack(offset)
+	fpos.Offset = offset
+	fpos.Filename, fpos.Line, fpos.Column = f.unpack(offset)
 	return
 }
 

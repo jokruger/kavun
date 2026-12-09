@@ -18,9 +18,9 @@ import (
 	"github.com/jokruger/kavun/ast/expression/composite"
 	"github.com/jokruger/kavun/ast/expression/scalar"
 	"github.com/jokruger/kavun/ast/statement"
-	"github.com/jokruger/kavun/core"
 	"github.com/jokruger/kavun/core/token"
 	"github.com/jokruger/kavun/core/token/tokens"
+	"github.com/jokruger/kavun/internal/ast/pos"
 	"github.com/jokruger/kavun/internal/hint"
 	"github.com/jokruger/kavun/internal/require"
 	"github.com/jokruger/kavun/parser"
@@ -46,9 +46,9 @@ func scanExpect(t *testing.T, input string, mode parser.ScanMode, expected ...sc
 	)
 
 	for idx, e := range expected {
-		tok, literal, pos := s.Scan()
+		tok, literal, at := s.Scan()
 
-		filePos := testFile.Position(pos)
+		filePos := testFile.Position(at)
 
 		require.Equal(t, e.Token, tok, "[%d] expected: %s, actual: %s", idx, e.Token.String(), tok.String())
 		require.Equal(t, e.Literal, literal)
@@ -74,8 +74,8 @@ func countLines(s string) int {
 	return n
 }
 
-type pfn func(int, int) core.Pos              // position conversion function
-type expectedFn func(pos pfn) []ast.Statement // callback function to return expected results
+type pfn func(int, int) pos.Pos              // position conversion function
+type expectedFn func(at pfn) []ast.Statement // callback function to return expected results
 
 type parseTracer struct {
 	out []string
@@ -108,8 +108,8 @@ func expectParse(t *testing.T, input string, fn expectedFn) {
 	actual, err := p.ParseFile()
 	require.NoError(t, err)
 
-	expected := fn(func(line, column int) core.Pos {
-		return core.Pos(int(testFile.LineStart(line)) + (column - 1))
+	expected := fn(func(line, column int) pos.Pos {
+		return pos.Pos(int(testFile.LineStart(line)) + (column - 1))
 	})
 	require.Equal(t, len(expected), len(actual.Stmts))
 
@@ -166,19 +166,19 @@ func exprStmt(x ast.Expression) *statement.Expression {
 	return &statement.Expression{Expr: x}
 }
 
-func assignStmt(lhs, rhs []ast.Expression, token token.Token, pos core.Pos) *statement.Assign {
-	return &statement.Assign{LHS: lhs, RHS: rhs, Token: token, TokenPos: pos}
+func assignStmt(lhs, rhs []ast.Expression, token token.Token, at pos.Pos) *statement.Assign {
+	return &statement.Assign{LHS: lhs, RHS: rhs, Token: token, TokenPos: at}
 }
 
-func emptyStmt(implicit bool, pos core.Pos) *statement.Empty {
-	return &statement.Empty{Implicit: implicit, Semicolon: pos}
+func emptyStmt(implicit bool, at pos.Pos) *statement.Empty {
+	return &statement.Empty{Implicit: implicit, Semicolon: at}
 }
 
-func returnStmt(pos core.Pos, result ast.Expression) *statement.Return {
+func returnStmt(at pos.Pos, result ast.Expression) *statement.Return {
 	if result == nil {
-		return &statement.Return{ReturnPos: pos}
+		return &statement.Return{ReturnPos: at}
 	}
-	return &statement.Return{Results: []ast.Expression{result}, ReturnPos: pos}
+	return &statement.Return{Results: []ast.Expression{result}, ReturnPos: at}
 }
 
 func forStmt(
@@ -186,10 +186,10 @@ func forStmt(
 	cond ast.Expression,
 	post ast.Statement,
 	body *statement.Block,
-	pos core.Pos,
+	at pos.Pos,
 ) *statement.For {
 	return &statement.For{
-		Cond: cond, Init: init, Post: post, Body: body, ForPos: pos,
+		Cond: cond, Init: init, Post: post, Body: body, ForPos: at,
 	}
 }
 
@@ -197,10 +197,10 @@ func forInStmt(
 	key, value *expression.Identifier,
 	seq ast.Expression,
 	body *statement.Block,
-	pos core.Pos,
+	at pos.Pos,
 ) *statement.ForIn {
 	return &statement.ForIn{
-		Key: key, Value: value, Iterable: seq, Body: body, ForPos: pos,
+		Key: key, Value: value, Iterable: seq, Body: body, ForPos: at,
 	}
 }
 
@@ -209,35 +209,35 @@ func ifStmt(
 	cond ast.Expression,
 	body *statement.Block,
 	elseStmt ast.Statement,
-	pos core.Pos,
+	at pos.Pos,
 ) *statement.If {
 	return &statement.If{
-		Init: init, Cond: cond, Body: body, Else: elseStmt, IfPos: pos,
+		Init: init, Cond: cond, Body: body, Else: elseStmt, IfPos: at,
 	}
 }
 
 func incDecStmt(
 	expr ast.Expression,
 	tok token.Token,
-	pos core.Pos,
+	at pos.Pos,
 ) *statement.IncDec {
-	return &statement.IncDec{Expr: expr, Token: tok, TokenPos: pos}
+	return &statement.IncDec{Expr: expr, Token: tok, TokenPos: at}
 }
 
-func funcType(params *expression.Identifiers, pos core.Pos) *expression.FunctionType {
-	return &expression.FunctionType{Params: params, FuncPos: pos}
+func funcType(params *expression.Identifiers, at pos.Pos) *expression.FunctionType {
+	return &expression.FunctionType{Params: params, FuncPos: at}
 }
 
-func blockStmt(lbrace, rbrace core.Pos, list ...ast.Statement) *statement.Block {
+func blockStmt(lbrace, rbrace pos.Pos, list ...ast.Statement) *statement.Block {
 	return &statement.Block{Stmts: list, LBrace: lbrace, RBrace: rbrace}
 }
 
-func ident(name string, pos core.Pos) *expression.Identifier {
-	return &expression.Identifier{Name: name, NamePos: pos}
+func ident(name string, at pos.Pos) *expression.Identifier {
+	return &expression.Identifier{Name: name, NamePos: at}
 }
 
 func identList(
-	opening, closing core.Pos,
+	opening, closing pos.Pos,
 	varArgs bool,
 	list ...*expression.Identifier,
 ) *expression.Identifiers {
@@ -249,27 +249,27 @@ func identList(
 func binaryExpr(
 	x, y ast.Expression,
 	op token.Token,
-	pos core.Pos,
+	at pos.Pos,
 ) *expression.Binary {
-	return &expression.Binary{LHS: x, RHS: y, Token: op, TokenPos: pos}
+	return &expression.Binary{LHS: x, RHS: y, Token: op, TokenPos: at}
 }
 
 func conditional(
 	cond, then, els ast.Expression,
-	ifPos, thenPos, elsePos core.Pos,
+	ifPos, thenPos, elsePos pos.Pos,
 ) *expression.Conditional {
 	return &expression.Conditional{
 		IfPos: ifPos, Cond: cond, ThenPos: thenPos, Then: then, ElsePos: elsePos, Else: els,
 	}
 }
 
-func unaryExpr(x ast.Expression, op token.Token, pos core.Pos) *expression.Unary {
-	return &expression.Unary{Expr: x, Token: op, TokenPos: pos}
+func unaryExpr(x ast.Expression, op token.Token, at pos.Pos) *expression.Unary {
+	return &expression.Unary{Expr: x, Token: op, TokenPos: at}
 }
 
-func importExpr(moduleName string, pos core.Pos) *expression.Import {
+func importExpr(moduleName string, at pos.Pos) *expression.Import {
 	return &expression.Import{
-		ModuleName: moduleName, Token: tokens.Import, TokenPos: pos,
+		ModuleName: moduleName, Token: tokens.Import, TokenPos: at,
 	}
 }
 
@@ -277,57 +277,57 @@ func exprs(list ...ast.Expression) []ast.Expression {
 	return list
 }
 
-func intLit(value int64, pos core.Pos) *scalar.Int {
-	return &scalar.Int{Value: value, ValuePos: pos}
+func intLit(value int64, at pos.Pos) *scalar.Int {
+	return &scalar.Int{Value: value, ValuePos: at}
 }
 
-func floatLit(value float64, pos core.Pos) *scalar.Float {
-	return &scalar.Float{Value: value, ValuePos: pos}
+func floatLit(value float64, at pos.Pos) *scalar.Float {
+	return &scalar.Float{Value: value, ValuePos: at}
 }
 
-func stringLit(value string, pos core.Pos) *scalar.String {
-	return &scalar.String{Value: value, ValuePos: pos}
+func stringLit(value string, at pos.Pos) *scalar.String {
+	return &scalar.String{Value: value, ValuePos: at}
 }
 
-func charLit(value rune, pos core.Pos) *scalar.Rune {
-	return &scalar.Rune{Value: value, ValuePos: pos, Literal: fmt.Sprintf("'%c'", value)}
+func charLit(value rune, at pos.Pos) *scalar.Rune {
+	return &scalar.Rune{Value: value, ValuePos: at, Literal: fmt.Sprintf("'%c'", value)}
 }
 
-func byteLit(value byte, pos core.Pos) *scalar.Byte {
-	return &scalar.Byte{Value: value, ValuePos: pos, Literal: fmt.Sprintf("'%c'", value)}
+func byteLit(value byte, at pos.Pos) *scalar.Byte {
+	return &scalar.Byte{Value: value, ValuePos: at, Literal: fmt.Sprintf("'%c'", value)}
 }
 
-func timeLit(value time.Time, pos core.Pos, literal string) *scalar.Time {
-	return &scalar.Time{Value: value, ValuePos: pos, Literal: literal}
+func timeLit(value time.Time, at pos.Pos, literal string) *scalar.Time {
+	return &scalar.Time{Value: value, ValuePos: at, Literal: literal}
 }
 
-func uuidLit(value uuid.UUID, pos core.Pos, literal string) *scalar.UUID {
-	return &scalar.UUID{Value: value, ValuePos: pos, Literal: literal}
+func uuidLit(value uuid.UUID, at pos.Pos, literal string) *scalar.UUID {
+	return &scalar.UUID{Value: value, ValuePos: at, Literal: literal}
 }
 
-func dateLit(value civil.Date, pos core.Pos, literal string) *scalar.Date {
-	return &scalar.Date{Value: value, ValuePos: pos, Literal: literal}
+func dateLit(value civil.Date, at pos.Pos, literal string) *scalar.Date {
+	return &scalar.Date{Value: value, ValuePos: at, Literal: literal}
 }
 
-func boolLit(value bool, pos core.Pos) *scalar.Bool {
-	return &scalar.Bool{Value: value, ValuePos: pos}
+func boolLit(value bool, at pos.Pos) *scalar.Bool {
+	return &scalar.Bool{Value: value, ValuePos: at}
 }
 
-func undefinedLit(pos core.Pos) *scalar.Undefined {
-	return &scalar.Undefined{TokenPos: pos}
+func undefinedLit(at pos.Pos) *scalar.Undefined {
+	return &scalar.Undefined{TokenPos: at}
 }
 
-func arrayLit(lbracket, rbracket core.Pos, list ...ast.Expression) *composite.Array {
+func arrayLit(lbracket, rbracket pos.Pos, list ...ast.Expression) *composite.Array {
 	return &composite.Array{LBrack: lbracket, RBrack: rbracket, Elements: list}
 }
 
-func dictElementLit(key string, keyPos core.Pos, colonPos core.Pos, value ast.Expression) *composite.RecordElement {
+func dictElementLit(key string, keyPos pos.Pos, colonPos pos.Pos, value ast.Expression) *composite.RecordElement {
 	return &composite.RecordElement{
 		Key: key, KeyPos: keyPos, ColonPos: colonPos, Value: value,
 	}
 }
 
-func dictLit(lbrace, rbrace core.Pos, list ...*composite.RecordElement) *composite.Record {
+func dictLit(lbrace, rbrace pos.Pos, list ...*composite.RecordElement) *composite.Record {
 	return &composite.Record{LBrace: lbrace, RBrace: rbrace, Elements: list}
 }
 
@@ -335,27 +335,27 @@ func funcLit(funcType *expression.FunctionType, body *statement.Block) *expressi
 	return &expression.Function{Type: funcType, Body: body}
 }
 
-func parenExpr(x ast.Expression, lparen, rparen core.Pos) *expression.Parenthesis {
+func parenExpr(x ast.Expression, lparen, rparen pos.Pos) *expression.Parenthesis {
 	return &expression.Parenthesis{Expr: x, LParen: lparen, RParen: rparen}
 }
 
-func callExpr(f ast.Expression, lparen, rparen, ellipsis core.Pos, args ...ast.Expression) *expression.Call {
+func callExpr(f ast.Expression, lparen, rparen, ellipsis pos.Pos, args ...ast.Expression) *expression.Call {
 	return &expression.Call{Func: f, LParen: lparen, RParen: rparen, Ellipsis: ellipsis, Args: args}
 }
 
-func methodCallExpr(obj ast.Expression, methodName string, methodPos core.Pos, lparen, rparen, ellipsis core.Pos, args ...ast.Expression) *expression.MethodCall {
+func methodCallExpr(obj ast.Expression, methodName string, methodPos pos.Pos, lparen, rparen, ellipsis pos.Pos, args ...ast.Expression) *expression.MethodCall {
 	return &expression.MethodCall{Object: obj, MethodName: methodName, MethodPos: methodPos, LParen: lparen, RParen: rparen, Ellipsis: ellipsis, Args: args}
 }
 
-func indexExpr(x, index ast.Expression, lbrack, rbrack core.Pos) *expression.Index {
+func indexExpr(x, index ast.Expression, lbrack, rbrack pos.Pos) *expression.Index {
 	return &expression.Index{Expr: x, Index: index, LBrack: lbrack, RBrack: rbrack}
 }
 
-func sliceExpr(x, low, high ast.Expression, lbrack, rbrack core.Pos) *expression.Slice {
+func sliceExpr(x, low, high ast.Expression, lbrack, rbrack pos.Pos) *expression.Slice {
 	return &expression.Slice{Expr: x, Low: low, High: high, LBrack: lbrack, RBrack: rbrack}
 }
 
-func sliceExprStep(x, low, high, step ast.Expression, lbrack, rbrack core.Pos) *expression.Slice {
+func sliceExprStep(x, low, high, step ast.Expression, lbrack, rbrack pos.Pos) *expression.Slice {
 	return &expression.Slice{Expr: x, Low: low, High: high, Step: step, LBrack: lbrack, RBrack: rbrack}
 }
 
@@ -363,7 +363,7 @@ func selectorExpr(x, sel ast.Expression) *expression.Selector {
 	return &expression.Selector{Expr: x, Sel: sel}
 }
 
-func softIndexExpr(x, index ast.Expression, lbrack, rbrack core.Pos) *expression.Index {
+func softIndexExpr(x, index ast.Expression, lbrack, rbrack pos.Pos) *expression.Index {
 	return &expression.Index{Expr: x, Index: index, LBrack: lbrack, RBrack: rbrack, Soft: true}
 }
 
@@ -371,9 +371,9 @@ func softSelectorExpr(x, sel ast.Expression) *expression.Selector {
 	return &expression.Selector{Expr: x, Sel: sel, Soft: true}
 }
 
-// typeName is one name of a type expression at pos.
-func typeName(name string, pos core.Pos) ast.TypeName {
-	return ast.TypeName{Name: name, NamePos: pos, NameEnd: pos + core.Pos(len(name))}
+// typeName is one name of a type expression, starting at `at`.
+func typeName(name string, at pos.Pos) ast.TypeName {
+	return ast.TypeName{Name: name, NamePos: at, NameEnd: at + pos.Pos(len(name))}
 }
 
 func typeExpr(names ...ast.TypeName) *ast.TypeExpr {
@@ -382,7 +382,7 @@ func typeExpr(names ...ast.TypeName) *ast.TypeExpr {
 
 // declTarget is a declared target: the type, then the form — "" (a plain name), "?" (soft) or "..." (rest, its
 // '...' at ellipsis) — then the name.
-func declTarget(te *ast.TypeExpr, form string, name *expression.Identifier, ellipsis ...core.Pos) *expression.UnpackTarget {
+func declTarget(te *ast.TypeExpr, form string, name *expression.Identifier, ellipsis ...pos.Pos) *expression.UnpackTarget {
 	t := &expression.UnpackTarget{From: te.Pos(), Type: te, Name: name, Soft: form == "?" || form == "...?"}
 	if len(ellipsis) > 0 {
 		t.Ellipsis = ellipsis[0]
@@ -1149,7 +1149,7 @@ func TestParseAssignment(t *testing.T) {
 				exprs(declTarget(typeExpr(typeName("any", p(1, 1))), "", ident("a", p(1, 5)))),
 				nil,
 				tokens.Assign,
-				core.NoPos))
+				pos.NoPos))
 	})
 
 	expectParse(t, "any a = 5", func(p pfn) []ast.Statement {
@@ -1320,7 +1320,7 @@ func TestParseCall(t *testing.T) {
 			exprStmt(
 				callExpr(
 					ident("add", p(1, 1)),
-					p(1, 4), p(1, 12), core.NoPos,
+					p(1, 4), p(1, 12), pos.NoPos,
 					intLit(1, p(1, 5)),
 					intLit(2, p(1, 8)),
 					intLit(3, p(1, 11)))))
@@ -1345,7 +1345,7 @@ func TestParseCall(t *testing.T) {
 				exprs(
 					callExpr(
 						ident("add", p(1, 5)),
-						p(1, 8), p(1, 16), core.NoPos,
+						p(1, 8), p(1, 16), pos.NoPos,
 						intLit(1, p(1, 9)),
 						intLit(2, p(1, 12)),
 						intLit(3, p(1, 15)))),
@@ -1362,7 +1362,7 @@ func TestParseCall(t *testing.T) {
 				exprs(
 					callExpr(
 						ident("add", p(1, 8)),
-						p(1, 11), p(1, 19), core.NoPos,
+						p(1, 11), p(1, 19), pos.NoPos,
 						intLit(1, p(1, 12)),
 						intLit(2, p(1, 15)),
 						intLit(3, p(1, 18)))),
@@ -1375,7 +1375,7 @@ func TestParseCall(t *testing.T) {
 			exprStmt(
 				callExpr(
 					ident("add", p(1, 1)),
-					p(1, 4), p(1, 26), core.NoPos,
+					p(1, 4), p(1, 26), pos.NoPos,
 					binaryExpr(
 						ident("a", p(1, 5)),
 						intLit(1, p(1, 9)),
@@ -1422,7 +1422,7 @@ func TestParseCall(t *testing.T) {
 									ident("b", p(1, 18)),
 									tokens.Add,
 									p(1, 16))))),
-					p(1, 21), p(1, 26), core.NoPos,
+					p(1, 21), p(1, 26), pos.NoPos,
 					intLit(1, p(1, 22)),
 					intLit(2, p(1, 25)))))
 	})
@@ -1434,7 +1434,7 @@ func TestParseCall(t *testing.T) {
 					ident("a", p(1, 1)),
 					"b",
 					p(1, 3),
-					p(1, 4), p(1, 5), core.NoPos)))
+					p(1, 4), p(1, 5), pos.NoPos)))
 	})
 
 	expectParse(t, `a.b.c()`, func(p pfn) []ast.Statement {
@@ -1446,7 +1446,7 @@ func TestParseCall(t *testing.T) {
 						stringLit("b", p(1, 3))),
 					"c",
 					p(1, 5),
-					p(1, 6), p(1, 7), core.NoPos)))
+					p(1, 6), p(1, 7), pos.NoPos)))
 	})
 
 	expectParse(t, `a["b"].c()`, func(p pfn) []ast.Statement {
@@ -1459,7 +1459,7 @@ func TestParseCall(t *testing.T) {
 						p(1, 2), p(1, 6)),
 					"c",
 					p(1, 8),
-					p(1, 9), p(1, 10), core.NoPos)))
+					p(1, 9), p(1, 10), pos.NoPos)))
 	})
 
 	expectParseError(t, `add(...a, 1)`)
@@ -1733,7 +1733,7 @@ func TestParseSoftSlot(t *testing.T) {
 		return stmts(exprStmt(selectorExpr(softSelectorExpr(ident("a", p(1, 1)), stringLit("b", p(1, 4))), stringLit("c", p(1, 6)))))
 	})
 	expectParse(t, `a.?b(1)`, func(p pfn) []ast.Statement {
-		mc := methodCallExpr(ident("a", p(1, 1)), "b", p(1, 4), p(1, 5), p(1, 7), core.NoPos, intLit(1, p(1, 6)))
+		mc := methodCallExpr(ident("a", p(1, 1)), "b", p(1, 4), p(1, 5), p(1, 7), pos.NoPos, intLit(1, p(1, 6)))
 		mc.Soft = true
 		return stmts(exprStmt(mc))
 	})
@@ -2576,7 +2576,7 @@ func TestParseImport(t *testing.T) {
 					importExpr("mod1", p(1, 1)),
 					"func1",
 					p(1, 16),
-					p(1, 21), p(1, 22), core.NoPos)))
+					p(1, 21), p(1, 22), pos.NoPos)))
 	})
 
 	expectParse(t, `for x, y in import("mod1") {}`, func(p pfn) []ast.Statement {
@@ -3547,7 +3547,7 @@ func TestParseFloat(t *testing.T) {
 // 1e+0, 0x2p10, 0x1.Fp+0 with a digit after the point), and 1._5 reads the member _5.
 func TestParseMemberOnIntLiteral(t *testing.T) {
 	expectParse(t, "30.seconds()", func(p pfn) []ast.Statement {
-		return stmts(exprStmt(methodCallExpr(intLit(30, p(1, 1)), "seconds", p(1, 4), p(1, 11), p(1, 12), core.NoPos)))
+		return stmts(exprStmt(methodCallExpr(intLit(30, p(1, 1)), "seconds", p(1, 4), p(1, 11), p(1, 12), pos.NoPos)))
 	})
 	for _, src := range []string{"1.e5", "0x2.p10", "1._5"} {
 		expectParse(t, src, func(p pfn) []ast.Statement {
@@ -3743,15 +3743,15 @@ func TestParseKeyList(t *testing.T) {
 	// the forms followed by a call: the call applies to what the form answers; x.f(a, b) stays a member call
 	expectParse(t, "a.(x)(1)", func(p pfn) []ast.Statement {
 		nl := &expression.NameList{Expr: ident("a", p(1, 1)), LParen: p(1, 3), Names: []expression.NameItem{{Name: "x", NamePos: p(1, 4)}}, RParen: p(1, 5)}
-		return stmts(exprStmt(callExpr(nl, p(1, 6), p(1, 8), core.NoPos, intLit(1, p(1, 7)))))
+		return stmts(exprStmt(callExpr(nl, p(1, 6), p(1, 8), pos.NoPos, intLit(1, p(1, 7)))))
 	})
 	expectParse(t, "a@(x)(1)", func(p pfn) []ast.Statement {
 		sub := &expression.IndexList{Expr: ident("a", p(1, 1)), At: p(1, 2), Subset: true, LBrack: p(1, 3),
 			Items: []expression.KeyItem{{Key: ident("x", p(1, 4))}}, RBrack: p(1, 5)}
-		return stmts(exprStmt(callExpr(sub, p(1, 6), p(1, 8), core.NoPos, intLit(1, p(1, 7)))))
+		return stmts(exprStmt(callExpr(sub, p(1, 6), p(1, 8), pos.NoPos, intLit(1, p(1, 7)))))
 	})
 	expectParse(t, "a.f(x, y)", func(p pfn) []ast.Statement {
-		return stmts(exprStmt(methodCallExpr(ident("a", p(1, 1)), "f", p(1, 3), p(1, 4), p(1, 9), core.NoPos, ident("x", p(1, 5)), ident("y", p(1, 8)))))
+		return stmts(exprStmt(methodCallExpr(ident("a", p(1, 1)), "f", p(1, 3), p(1, 4), p(1, 9), pos.NoPos, ident("x", p(1, 5)), ident("y", p(1, 8)))))
 	})
 
 	for src, want := range map[string]string{

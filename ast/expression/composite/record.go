@@ -3,21 +3,21 @@ package composite
 import (
 	"strings"
 
-	"github.com/jokruger/kavun/core"
+	"github.com/jokruger/kavun/internal/ast/pos"
 )
 
 // Record represents a record literal.
 type Record struct {
-	LBrace   core.Pos
+	LBrace   pos.Pos
 	Elements []*RecordElement
-	RBrace   core.Pos
+	RBrace   pos.Pos
 }
 
-func (e *Record) Pos() core.Pos {
+func (e *Record) Pos() pos.Pos {
 	return e.LBrace
 }
 
-func (e *Record) End() core.Pos {
+func (e *Record) End() pos.Pos {
 	return e.RBrace + 1
 }
 
@@ -43,8 +43,4 @@ func (e *Record) IsCompositeLiteral() bool {
 
 func (e *Record) IsCallExpression() bool {
 	return false
-}
-
-func (e *Record) LiteralToValue() (core.Value, bool) {
-	return core.Undefined, false
 }

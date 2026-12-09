@@ -7,7 +7,7 @@ import (
 	"github.com/jokruger/kavun/fspec"
 )
 
-const undefinedTypeName = "undefined"
+const undefinedTypeName = value.UndefinedName
 
 // The absence of a value.
 //

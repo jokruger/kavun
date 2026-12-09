@@ -3,22 +3,22 @@ package scalar
 import (
 	"uuid"
 
-	"github.com/jokruger/kavun/core"
+	"github.com/jokruger/kavun/internal/ast/pos"
 )
 
 // UUID represents a uuid literal (uuid"...").
 type UUID struct {
 	Value    uuid.UUID
-	ValuePos core.Pos
+	ValuePos pos.Pos
 	Literal  string
 }
 
-func (e *UUID) Pos() core.Pos {
+func (e *UUID) Pos() pos.Pos {
 	return e.ValuePos
 }
 
-func (e *UUID) End() core.Pos {
-	return core.Pos(int(e.ValuePos) + len(e.Literal) + 4) // +4 for the 'uuid' prefix
+func (e *UUID) End() pos.Pos {
+	return pos.Pos(int(e.ValuePos) + len(e.Literal) + 4) // +4 for the 'uuid' prefix
 }
 
 func (e *UUID) String() string {
@@ -39,8 +39,4 @@ func (e *UUID) IsCompositeLiteral() bool {
 
 func (e *UUID) IsCallExpression() bool {
 	return false
-}
-
-func (e *UUID) LiteralToValue() (core.Value, bool) {
-	return core.UUIDValue(e.Value), true
 }

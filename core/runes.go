@@ -23,7 +23,7 @@ import (
 )
 
 const (
-	runesTypeName          = "runes"
+	runesTypeName          = value.RunesName
 	immutableRunesTypeName = "immutable-runes"
 )
 

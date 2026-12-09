@@ -322,6 +322,12 @@ All of it is committed and never edited by hand; `TestGeneratedInSync` regenerat
 on any difference, and `just generate-check` does the same from the command line (a bare `go run ./cmd/kavun-gen
 -check ./...` lacks `gen.go`'s `-docs-url` and so reports the reference as different).
 
+Neither tool links package `core`: kavun-gen reads the sources, parses a declaration's header with the compiler's
+parser (which, like the AST, depends only on leaf packages) and checks a type name against the builtin type-name
+table of `core/value`. So a member function renamed or removed in its body leaves a `kavun_gen.go` of `core` that no
+longer compiles, and `go generate ./...` still runs and repairs it (`TestGeneratorDoesNotLinkCore` pins that neither
+tool links `core`).
+
 A module constant is a package-level `var` holding its value, its doc comment the same summary, body and directive
 (one `var`, one name; a Go `const` cannot hold a `core.Value` and is refused). Its name is a bound member name not
 taken by a function of the same module; `-> <type>` is free text for the page, like a result. The module's `init()`

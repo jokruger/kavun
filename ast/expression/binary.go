@@ -2,8 +2,8 @@ package expression
 
 import (
 	"github.com/jokruger/kavun/ast"
-	"github.com/jokruger/kavun/core"
 	"github.com/jokruger/kavun/core/token"
+	"github.com/jokruger/kavun/internal/ast/pos"
 )
 
 // Binary represents a binary operator expression.
@@ -11,14 +11,14 @@ type Binary struct {
 	LHS      ast.Expression
 	RHS      ast.Expression
 	Token    token.Token
-	TokenPos core.Pos
+	TokenPos pos.Pos
 }
 
-func (e *Binary) Pos() core.Pos {
+func (e *Binary) Pos() pos.Pos {
 	return e.LHS.Pos()
 }
 
-func (e *Binary) End() core.Pos {
+func (e *Binary) End() pos.Pos {
 	return e.RHS.End()
 }
 
@@ -40,8 +40,4 @@ func (e *Binary) IsCompositeLiteral() bool {
 
 func (e *Binary) IsCallExpression() bool {
 	return false
-}
-
-func (e *Binary) LiteralToValue() (core.Value, bool) {
-	return core.Undefined, false
 }

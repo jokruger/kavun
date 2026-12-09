@@ -1,20 +1,20 @@
 package scalar
 
-import "github.com/jokruger/kavun/core"
+import "github.com/jokruger/kavun/internal/ast/pos"
 
 // String represents a string literal.
 type String struct {
 	Value    string
-	ValuePos core.Pos
+	ValuePos pos.Pos
 	Literal  string
 }
 
-func (e *String) Pos() core.Pos {
+func (e *String) Pos() pos.Pos {
 	return e.ValuePos
 }
 
-func (e *String) End() core.Pos {
-	return core.Pos(int(e.ValuePos) + len(e.Literal))
+func (e *String) End() pos.Pos {
+	return pos.Pos(int(e.ValuePos) + len(e.Literal))
 }
 
 func (e *String) String() string {
@@ -35,8 +35,4 @@ func (e *String) IsCompositeLiteral() bool {
 
 func (e *String) IsCallExpression() bool {
 	return false
-}
-
-func (e *String) LiteralToValue() (core.Value, bool) {
-	return core.NewStringValue(e.Value), true
 }

@@ -2,12 +2,12 @@ package statement
 
 import (
 	"github.com/jokruger/kavun/ast"
-	"github.com/jokruger/kavun/core"
+	"github.com/jokruger/kavun/internal/ast/pos"
 )
 
 // If represents an if statement.
 type If struct {
-	IfPos core.Pos
+	IfPos pos.Pos
 	Init  ast.Statement
 	Cond  ast.Expression
 	Body  *Block
@@ -17,12 +17,12 @@ type If struct {
 func (s *If) StatementNode() {}
 
 // Pos returns the position of first character belonging to the node.
-func (s *If) Pos() core.Pos {
+func (s *If) Pos() pos.Pos {
 	return s.IfPos
 }
 
 // End returns the position of first character immediately after the node.
-func (s *If) End() core.Pos {
+func (s *If) End() pos.Pos {
 	if s.Else != nil {
 		return s.Else.End()
 	}

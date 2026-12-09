@@ -4,25 +4,25 @@ import (
 	"strings"
 
 	"github.com/jokruger/kavun/ast"
-	"github.com/jokruger/kavun/core"
+	"github.com/jokruger/kavun/internal/ast/pos"
 )
 
 // Block represents a block statement.
 type Block struct {
 	Stmts  []ast.Statement
-	LBrace core.Pos
-	RBrace core.Pos
+	LBrace pos.Pos
+	RBrace pos.Pos
 }
 
 func (s *Block) StatementNode() {}
 
 // Pos returns the position of first character belonging to the node.
-func (s *Block) Pos() core.Pos {
+func (s *Block) Pos() pos.Pos {
 	return s.LBrace
 }
 
 // End returns the position of first character immediately after the node.
-func (s *Block) End() core.Pos {
+func (s *Block) End() pos.Pos {
 	return s.RBrace + 1
 }
 

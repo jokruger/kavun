@@ -19,6 +19,7 @@ import (
 	"github.com/jokruger/kavun/core/value"
 	"github.com/jokruger/kavun/errs"
 	"github.com/jokruger/kavun/fspec"
+	"github.com/jokruger/kavun/internal/ast/pos"
 )
 
 // ErrAborted is what a native function answers when the run is aborted (VM.Abort, a RunContext deadline or
@@ -41,16 +42,14 @@ type VM interface {
 }
 
 type NativeFunc = func(VM, []Value) (Value, error)
-type Pos int
 
-func (p Pos) IsValid() bool {
-	return p != NoPos
-}
+// Pos is a source position (the parser's, the AST's and the compiler's; see internal/ast/pos).
+type Pos = pos.Pos
+
+// NoPos is no position.
+const NoPos = pos.NoPos
 
 const (
-	// Pos constants
-	NoPos Pos = 0
-
 	// Builtin function slots: a module's functions live at its type id × ModuleSlotSize + index
 	ModuleSlotSize = 128
 	GlobalSlotBase = 0 // the global builtins' slot base: not a module, no type

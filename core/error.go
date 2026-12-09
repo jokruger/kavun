@@ -12,7 +12,7 @@ import (
 	"github.com/jokruger/kavun/internal/binary"
 )
 
-const errorTypeName = "error"
+const errorTypeName = value.ErrorName
 const KindUser = "user"
 
 type Error struct {

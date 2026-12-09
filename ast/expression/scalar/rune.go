@@ -1,20 +1,20 @@
 package scalar
 
-import "github.com/jokruger/kavun/core"
+import "github.com/jokruger/kavun/internal/ast/pos"
 
 // Rune represents a character literal.
 type Rune struct {
 	Value    rune
-	ValuePos core.Pos
+	ValuePos pos.Pos
 	Literal  string
 }
 
-func (e *Rune) Pos() core.Pos {
+func (e *Rune) Pos() pos.Pos {
 	return e.ValuePos
 }
 
-func (e *Rune) End() core.Pos {
-	return core.Pos(int(e.ValuePos) + len(e.Literal))
+func (e *Rune) End() pos.Pos {
+	return pos.Pos(int(e.ValuePos) + len(e.Literal))
 }
 
 func (e *Rune) String() string {
@@ -35,8 +35,4 @@ func (e *Rune) IsCompositeLiteral() bool {
 
 func (e *Rune) IsCallExpression() bool {
 	return false
-}
-
-func (e *Rune) LiteralToValue() (core.Value, bool) {
-	return core.RuneValue(e.Value), true
 }

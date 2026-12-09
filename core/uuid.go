@@ -18,7 +18,7 @@ import (
 // standard library's, [16]byte), which parses, renders and orders it; the version, variant and timestamp reading
 // are Kavun code.
 
-const uuidTypeName = "uuid"
+const uuidTypeName = value.UUIDName
 
 // UUIDValue wraps a uuid; the value holds its own copy of the 16 octets.
 func UUIDValue(u uuid.UUID) Value {

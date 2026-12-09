@@ -6,9 +6,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/jokruger/kavun/ast"
-	"github.com/jokruger/kavun/core"
 	"github.com/jokruger/kavun/core/token"
 	"github.com/jokruger/kavun/core/token/tokens"
+	"github.com/jokruger/kavun/internal/ast/pos"
 	"github.com/jokruger/kavun/internal/text"
 )
 
@@ -25,20 +25,20 @@ const (
 )
 
 // ScannerErrorHandler is an error handler for the scanner.
-type ScannerErrorHandler func(pos ast.SourceFilePos, msg string)
+type ScannerErrorHandler func(at ast.SourceFilePos, msg string)
 
 // Scanner reads the Kavun source text.
 type Scanner struct {
-	file         *ast.SourceFile                               // source file handle
-	src          []byte                                        // source
-	ch           rune                                          // current character
-	offset       int                                           // character offset
-	readOffset   int                                           // reading offset (position after current character)
-	lineOffset   int                                           // current line offset
-	insertSemi   bool                                          // insert a semicolon before next newline
-	errorHandler ScannerErrorHandler                           // error reporting; or nil
-	hintHandler  func(pos ast.SourceFilePos, msg, hint string) // error reporting with a hint (the parser's); or nil
-	errorCount   int                                           // number of errors encountered
+	file         *ast.SourceFile                              // source file handle
+	src          []byte                                       // source
+	ch           rune                                         // current character
+	offset       int                                          // character offset
+	readOffset   int                                          // reading offset (position after current character)
+	lineOffset   int                                          // current line offset
+	insertSemi   bool                                         // insert a semicolon before next newline
+	errorHandler ScannerErrorHandler                          // error reporting; or nil
+	hintHandler  func(at ast.SourceFilePos, msg, hint string) // error reporting with a hint (the parser's); or nil
+	errorCount   int                                          // number of errors encountered
 	mode         ScanMode
 }
 
@@ -105,10 +105,10 @@ func (s *Scanner) ErrorCount() int {
 }
 
 // Scan returns a token, token literal and its position.
-func (s *Scanner) Scan() (tok token.Token, literal string, pos core.Pos) {
+func (s *Scanner) Scan() (tok token.Token, literal string, at pos.Pos) {
 	s.skipWhitespace()
 
-	pos = s.file.FileSetPos(s.offset)
+	at = s.file.FileSetPos(s.offset)
 
 	insertSemi := false
 
@@ -167,7 +167,7 @@ func (s *Scanner) Scan() (tok token.Token, literal string, pos core.Pos) {
 		case -1: // EOF
 			if s.insertSemi {
 				s.insertSemi = false // EOF consumed
-				return tokens.Semicolon, "\n", pos
+				return tokens.Semicolon, "\n", at
 			}
 			tok = tokens.EOF
 		case '\n':
@@ -178,7 +178,7 @@ func (s *Scanner) Scan() (tok token.Token, literal string, pos core.Pos) {
 				return s.Scan()
 			}
 			s.insertSemi = false // newline consumed
-			return tokens.Semicolon, "\n", pos
+			return tokens.Semicolon, "\n", at
 		case '"':
 			insertSemi = true
 			tok = tokens.String
@@ -252,10 +252,10 @@ func (s *Scanner) Scan() (tok token.Token, literal string, pos core.Pos) {
 				if s.insertSemi && s.findLineEnd() {
 					// reset position to the beginning of the comment
 					s.ch = '/'
-					s.offset = s.file.Offset(pos)
+					s.offset = s.file.Offset(at)
 					s.readOffset = s.offset + 1
 					s.insertSemi = false // newline consumed
-					return tokens.Semicolon, "\n", pos
+					return tokens.Semicolon, "\n", at
 				}
 				comment := s.scanComment()
 				if s.mode&ScanComments == 0 {
@@ -303,7 +303,7 @@ func (s *Scanner) Scan() (tok token.Token, literal string, pos core.Pos) {
 		default:
 			// next reports unexpected BOMs - don't repeat
 			if ch != bom {
-				s.error(s.file.Offset(pos),
+				s.error(s.file.Offset(at),
 					fmt.Sprintf("illegal character %#U", ch))
 			}
 			insertSemi = s.insertSemi // preserve insertSemi info

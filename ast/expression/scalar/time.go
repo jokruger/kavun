@@ -3,22 +3,22 @@ package scalar
 import (
 	"time"
 
-	"github.com/jokruger/kavun/core"
+	"github.com/jokruger/kavun/internal/ast/pos"
 )
 
 // Time represents a time literal (t"...").
 type Time struct {
 	Value    time.Time
-	ValuePos core.Pos
+	ValuePos pos.Pos
 	Literal  string
 }
 
-func (e *Time) Pos() core.Pos {
+func (e *Time) Pos() pos.Pos {
 	return e.ValuePos
 }
 
-func (e *Time) End() core.Pos {
-	return core.Pos(int(e.ValuePos) + len(e.Literal) + 1) // +1 for the 't' prefix
+func (e *Time) End() pos.Pos {
+	return pos.Pos(int(e.ValuePos) + len(e.Literal) + 1) // +1 for the 't' prefix
 }
 
 func (e *Time) String() string {
@@ -39,8 +39,4 @@ func (e *Time) IsCompositeLiteral() bool {
 
 func (e *Time) IsCallExpression() bool {
 	return false
-}
-
-func (e *Time) LiteralToValue() (core.Value, bool) {
-	return core.NewTimeValue(e.Value), true
 }

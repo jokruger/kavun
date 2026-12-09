@@ -2,7 +2,7 @@ package expression
 
 import (
 	"github.com/jokruger/kavun/ast"
-	"github.com/jokruger/kavun/core"
+	"github.com/jokruger/kavun/internal/ast/pos"
 )
 
 // Selector represents a selector expression x.name; Soft marks the slot x.?name — a miss answers undefined.
@@ -12,11 +12,11 @@ type Selector struct {
 	Soft bool
 }
 
-func (e *Selector) Pos() core.Pos {
+func (e *Selector) Pos() pos.Pos {
 	return e.Expr.Pos()
 }
 
-func (e *Selector) End() core.Pos {
+func (e *Selector) End() pos.Pos {
 	return e.Sel.End()
 }
 
@@ -41,8 +41,4 @@ func (e *Selector) IsCompositeLiteral() bool {
 
 func (e *Selector) IsCallExpression() bool {
 	return false
-}
-
-func (e *Selector) LiteralToValue() (core.Value, bool) {
-	return core.Undefined, false
 }

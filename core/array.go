@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	arrayTypeName          = "array"
+	arrayTypeName          = value.ArrayName
 	immutableArrayTypeName = "immutable-array"
 )
 

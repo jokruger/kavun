@@ -18,9 +18,10 @@ import (
 	"github.com/jokruger/kavun/core/value"
 	"github.com/jokruger/kavun/errs"
 	"github.com/jokruger/kavun/fspec"
+	"github.com/jokruger/kavun/internal/timetext"
 )
 
-const timeTypeName = "time"
+const timeTypeName = value.TimeName
 
 func NewStaticTimeValue(t *time.Time) Value {
 	return Value{Type: value.Time, Immutable: true, Ptr: unsafe.Pointer(t)}
@@ -364,12 +365,12 @@ func TimeFromComponents(m map[string]Value) (time.Time, error) {
 		}
 		loc = l
 	} else if offset != nil {
-		loc = fixedZone(*offset)
+		loc = timetext.FixedZone(*offset)
 	}
-	t, err := buildTime(parts[0], parts[1], parts[2], parts[3], parts[4], parts[5], parts[6], loc, offset)
+	t, err := timetext.BuildTime(parts[0], parts[1], parts[2], parts[3], parts[4], parts[5], parts[6], loc, offset)
 	if err != nil {
 		e := errs.NewInvalidValueError("(time) " + err.Error())
-		if _, overlap := err.(*timeOverlapError); overlap {
+		if _, overlap := err.(*timetext.OverlapError); overlap {
 			e.Hint = func() string { return "give zone_offset to pick one of the two instants" }
 		}
 		return time.Time{}, e

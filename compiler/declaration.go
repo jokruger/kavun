@@ -537,7 +537,7 @@ func (c *Compiler) constantValue(e ast.Expression) (core.Value, bool) {
 		}
 		e = p.Expr
 	}
-	if v, ok := e.LiteralToValue(); ok && e.IsScalarLiteral() {
+	if v, ok := literalValue(e); ok && e.IsScalarLiteral() {
 		return v, true
 	}
 	if !isFoldableArithmeticExpr(e) {

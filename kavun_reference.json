@@ -8574,7 +8574,7 @@
         {
           "kind": "example",
           "code": "d\"2026-01-31\"                       // literal: a compile-time constant; a bad literal is a compile error\ndate(\"2026-01-31\")                  // the canonical text\ndate(\"31/01/2026\", \"%d/%m/%Y\")      // a layout — the free form's second argument\n\"2026-01-31\".date()                 // member form on text: the canonical text, as date(s) reads it\n\"31/01/2026\".parse_date(\"%d/%m/%Y\") // member form under a layout: the layout is required\n\"bad\".parse_date(\"date\", undefined) // => undefined — the default comes after the layout\ndate({year: 2026, month: 1, day: 31})   // components (every key optional, defaulting to date()'s part)\n(20484).date()                      // epoch days: d\"2026-01-31\"\ndate(t\"2026-03-31T23:30:00Z\")       // a time's civil day, in the time's own zone\ndate()                              // => date(\"1970-01-01\") — the zero value\nundefined.date(d\"2026-01-01\")       // => date(\"2026-01-01\") — the maybe-missing form",
-          "line": 65
+          "line": 66
         },
         {
           "kind": "text",
@@ -8583,7 +8583,7 @@
         {
           "kind": "example",
           "code": "date(\"2026-1-31\")                   // Error: conversion: cannot convert string to date: expected a 2-digit month at offset 5\ndate(\"2026-02-30\")                  // Error: conversion: ...: day 30 out of range 1..28\ndate(\"2026-01-31T00:00:00Z\")        // Error: conversion: ...: unexpected text (a date has no clock or zone) at offset 10\ndate({year: 2026, month: 2, day: 29})   // Error: invalid_value: (date) day 29 out of range 1..28\ndate(3652059)                       // Error: conversion: cannot convert int to date — one day past 9999-12-31",
-          "line": 82
+          "line": 83
         },
         {
           "kind": "text",
@@ -8592,7 +8592,7 @@
         {
           "kind": "example",
           "code": "date(\"Saturday 31 January 2026\", \"%A %d %B %Y\")   // => date(\"2026-01-31\")\ndate(\"2026-031\", \"%Y-%j\")                         // => date(\"2026-01-31\") — day of year\n\"x\".parse_date(\"%H\", undefined)                   // Error: invalid_value: directive %H is not available on a date\n\"x\".parse_date(\"%d/%m/%Y\", undefined)             // => undefined — the data missed, the layout is fine",
-          "line": 96
+          "line": 97
         },
         {
           "kind": "text",
@@ -8601,7 +8601,7 @@
         {
           "kind": "example",
           "code": "d := d\"2026-01-31\"\nd + 1                       // => date(\"2026-02-01\")\nd - 31                      // => date(\"2025-12-31\")\nd + true                    // => date(\"2026-02-01\") — a bool is 0 / 1 days\nd\"2026-03-01\" - d\"2026-02-01\"   // => 28\nd < d\"2026-02-01\"           // => true\nd == 20484                  // => false — use d.int() == 20484\nd < 5                       // Error: invalid_binary_operator: date < int\nmin(d, d\"2026-02-01\")       // => date(\"2026-01-31\") — the global min/max work, the type has no min member",
-          "line": 117
+          "line": 118
         },
         {
           "kind": "text",
@@ -8610,7 +8610,7 @@
         {
           "kind": "example",
           "code": "t := t\"2026-03-31T23:30:00Z\"\nt.date()                       // => date(\"2026-03-31\") — the civil day in the time's own zone\nt.date_in(\"Europe/Kyiv\")       // => date(\"2026-04-01\") — the same instant is already April 1st in Kyiv\nt.in_zone(\"Europe/Kyiv\").date()  // => date(\"2026-04-01\") — the same thing\n\nd := d\"2026-01-31\"\nd.time()                       // => time(\"2026-01-31T00:00:00Z\") — midnight UTC; ≡ time(d)\nd.time_in(\"Europe/Kyiv\")       // => time(\"2026-01-31T00:00:00+02:00\") — the start of the day in Kyiv",
-          "line": 133
+          "line": 134
         },
         {
           "kind": "text",
@@ -8619,7 +8619,7 @@
         {
           "kind": "example",
           "code": "d\"2026-09-06\".time_in(\"America/Santiago\")   // => time(\"2026-09-06T01:00:00-03:00\") — Chile skips 00:00–01:00",
-          "line": 151
+          "line": 152
         },
         {
           "kind": "text",
@@ -8628,7 +8628,7 @@
       ],
       "pos": {
         "file": "core/date.go",
-        "line": 167
+        "line": 168
       },
       "members": [
         {
@@ -29685,7 +29685,7 @@
         {
           "kind": "example",
           "code": "t\"2026-08-29T15:04:05Z\"             // a literal: a compile-time constant\ntime(\"2026-08-29\")                  // => time(\"2026-08-29T00:00:00Z\")\ntime(\"2026-08-29 15:04:05\")         // => time(\"2026-08-29T15:04:05Z\") — the form #datetime writes\ntime(\"2026-08-29T15:04+03:00\")      // => time(\"2026-08-29T15:04:00+03:00\")\ntime(\"9999-12-31T23:59:59.9999999\") // the far sentinel many backends use reads fine",
-          "line": 75
+          "line": 76
         },
         {
           "kind": "text",
@@ -29694,7 +29694,7 @@
         {
           "kind": "example",
           "code": "time(\"12/01/2026\")                  // Error: conversion: cannot convert string to time: expected a 4-digit year at offset 0\ntime(\"2026-02-30\")                  // Error: conversion: ...: day 30 out of range 1..28",
-          "line": 88
+          "line": 89
         },
         {
           "kind": "text",
@@ -29703,7 +29703,7 @@
         {
           "kind": "example",
           "code": "time(\"29/08/2026\", \"%d/%m/%Y\")              // free form: the second argument is the layout\n\"29/08/2026\".parse_time(\"%d/%m/%Y\")         // member form: the layout is required\n\"bad\".parse_time(\"%d/%m/%Y\", undefined)     // => undefined — the default, after the layout\n\"2026-08-29\".parse_time(\"iso\")              // the canonical grammar, spelled explicitly\n\"2026-08-29\".time()                         // the canonical grammar: the conversion member\ntime(\"29/08/2026 03:04 PM\", \"%d/%m/%Y %I:%M %p\")   // => time(\"2026-08-29T15:04:00Z\")\ntime(\"1700000000\", \"unix\")                  // => time(\"2023-11-14T22:13:20Z\") — the layout names the unit",
-          "line": 99
+          "line": 100
         },
         {
           "kind": "text",
@@ -29712,7 +29712,7 @@
         {
           "kind": "example",
           "code": "\"x\".parse_time(\"%y\", undefined)           // Error: invalid_value — parse_time) directive %y cannot be parsed (ambiguous on input\n\"x\".parse_time(\"%d/%m/%Y\", undefined)     // => undefined — the data missed, the layout is fine",
-          "line": 125
+          "line": 126
         },
         {
           "kind": "text",
@@ -29721,7 +29721,7 @@
         {
           "kind": "example",
           "code": "time({year: 2026, month: 8, day: 29})                       // => time(\"2026-08-29T00:00:00Z\")\ntime({year: 2026, month: 3, day: 29, hour: 15, zone: \"Europe/Kyiv\"})   // => time(\"2026-03-29T15:00:00+03:00\")\ntime({year: 2026, hour: 1, zone_offset: 3600})              // => time(\"2026-01-01T01:00:00+01:00\") — a fixed offset\ntime({})                                                    // => time(\"1970-01-01T00:00:00Z\") — the zero time\ntime({yr: 2026})                                            // Error: invalid_value: (time) unknown component \"yr\"\ntime({year: 2026, month: 1, day: 32})                       // Error: invalid_value: (time) day 32 out of range 1..31",
-          "line": 135
+          "line": 136
         },
         {
           "kind": "text",
@@ -29730,7 +29730,7 @@
         {
           "kind": "example",
           "code": "time({year: 2026, month: 3, day: 29, hour: 3, minute: 30, zone: \"Europe/Kyiv\"})\n// Error: invalid_value: (time) 2026-03-29 03:30:00 does not exist in zone Europe/Kyiv (a daylight-saving gap)\ntime({year: 2026, month: 10, day: 25, hour: 3, minute: 30, zone: \"Europe/Kyiv\"})\n// Error: invalid_value: (time) ... occurs twice in zone Europe/Kyiv (a daylight-saving overlap)\ntime({year: 2026, month: 10, day: 25, hour: 3, minute: 30, zone: \"Europe/Kyiv\", zone_offset: 7200})\n// => time(\"2026-10-25T03:30:00+02:00\") — the second 03:30",
-          "line": 146
+          "line": 147
         },
         {
           "kind": "text",
@@ -29739,7 +29739,7 @@
         {
           "kind": "example",
           "code": "(0).time()                          // => time(\"1970-01-01T00:00:00Z\") — seconds\n(1700000000).time()                 // => time(\"2023-11-14T22:13:20Z\")\n(1700000000123).time_ms()           // => time(\"2023-11-14T22:13:20.123Z\") — milliseconds\n(1700000000123456).time_micro()     // microseconds\n(1700000000123456789).time_nano()   // nanoseconds",
-          "line": 161
+          "line": 162
         },
         {
           "kind": "text",
@@ -29748,7 +29748,7 @@
         {
           "kind": "example",
           "code": "(1700000000.5).time()               // => time(\"2023-11-14T22:13:20.5Z\")\ndecimal(\"1700000000.25\").time()     // => time(\"2023-11-14T22:13:20.25Z\")",
-          "line": 171
+          "line": 172
         },
         {
           "kind": "text",
@@ -29757,7 +29757,7 @@
         {
           "kind": "example",
           "code": "time()                     // => time(\"1970-01-01T00:00:00Z\") — the zero time, unix 0\ntime(1700000000)           // ≡ (1700000000).time()\ntime(\"2026-08-29\")         // the canonical grammar\ntime(\"29/08/2026\", \"%d/%m/%Y\") // a layout (the free form has no default slot; the member does)\nundefined.time(time())     // => time(\"1970-01-01T00:00:00Z\") — the maybe-missing form\n\nclock := import(\"clock\")\nclock.now()                                     // the current instant, in UTC (the clock module needs a grant)\n1700000000.time() + 500                         // => time(\"2023-11-14T22:13:20.0000005Z\") — seconds, then ns",
-          "line": 181
+          "line": 182
         },
         {
           "kind": "text",
@@ -29766,7 +29766,7 @@
         {
           "kind": "example",
           "code": "t := t\"2026-08-29T15:04:05.123456789Z\"\nt2 := t\"2026-08-29T16:04:05.123456789Z\"\n\nt + 1000000000            // => time(\"2026-08-29T15:04:06.123456789Z\") — one second later\nt - 1000000000            // => time(\"2026-08-29T15:04:04.123456789Z\")\nt + 30.seconds()          // readable duration spelling — the int's duration member\nt + true                  // => time(\"2026-08-29T15:04:05.12345679Z\") — one nanosecond\nt2 - t                    // => 3600000000000 — one hour, in nanoseconds\nt < t2                    // => true\nt == t                    // => true",
-          "line": 210
+          "line": 211
         },
         {
           "kind": "text",
@@ -29775,7 +29775,7 @@
         {
           "kind": "example",
           "code": "t := t\"2026-08-29T15:04:05.123456789Z\"\nt2 := t\"2026-08-29T16:04:05.123456789Z\"\nelapsed := t2 - t                  // => 3600000000000\nelapsed / 1.minutes()              // => 60 — int division\nelapsed.in_seconds()               // => 3600.0 — seconds, as a float\nelapsed.in_minutes()               // => 60.0\nelapsed.in_hours()                 // => 1.0\nelapsed.duration_string()          // => \"1h0m0s\"\n\"1h\".nanoseconds() == elapsed      // => true — the text form of the same reading",
-          "line": 230
+          "line": 231
         },
         {
           "kind": "text",
@@ -29784,7 +29784,7 @@
         {
           "kind": "example",
           "code": "t := t\"2026-08-29T15:04:05.123456789Z\"\nt < 1700000000            // Error: invalid_binary_operator: time < int\n1700000000 < t            // Error: invalid_binary_operator: int < time\nt == 1788015845           // => false — equality just answers \"not the same value\"",
-          "line": 247
+          "line": 248
         },
         {
           "kind": "text",
@@ -29793,7 +29793,7 @@
         {
           "kind": "example",
           "code": "t := t\"2026-08-29T15:04:05.123456789Z\"\nkyiv := t.in_zone(\"Europe/Kyiv\")\nkyiv == t                 // => true — same instant, different view",
-          "line": 256
+          "line": 257
         },
         {
           "kind": "text",
@@ -29802,7 +29802,7 @@
       ],
       "pos": {
         "file": "core/time.go",
-        "line": 277
+        "line": 278
       },
       "members": [
         {
@@ -29827,7 +29827,7 @@
           "doc": [],
           "pos": {
             "file": "core/time_members.go",
-            "line": 502
+            "line": 503
           }
         },
         {
@@ -29860,7 +29860,7 @@
             {
               "kind": "example",
               "code": "t\"2026-01-31T10:00:00Z\".add_months(1, \"clamp\")      // => time(\"2026-02-28T10:00:00Z\")\nt\"2026-04-30T10:00:00Z\".add_months(1, \"clamp\")      // => time(\"2026-05-30T10:00:00Z\")\nt\"2026-04-30T10:00:00Z\".add_months(1, \"last_day\")   // => time(\"2026-05-31T10:00:00Z\") — month end stays month end\nt\"2023-02-28T00:00:00Z\".add_years(1, \"last_day\")    // => time(\"2024-02-29T00:00:00Z\")\nt\"2026-12-31T23:59:59Z\".add_days(1)                 // => time(\"2027-01-01T23:59:59Z\")\nt\"2026-01-31T10:00:00Z\".add_months(1)               // Error: wrong_num_arguments — state the rule",
-              "line": 524
+              "line": 525
             },
             {
               "kind": "text",
@@ -29869,12 +29869,12 @@
             {
               "kind": "example",
               "code": "a := time({year: 2026, month: 3, day: 28, hour: 3, minute: 30, zone: \"Europe/Kyiv\"})\na.add_days(1)          // Error: invalid_value: 2026-03-29 03:30:00 does not exist in zone Europe/Kyiv (a daylight-saving gap)\na.add_days(2)          // => time(\"2026-03-30T03:30:00+03:00\")\na.utc().add_days(1)    // => time(\"2026-03-29T01:30:00Z\") — exactly 24h later, in UTC",
-              "line": 536
+              "line": 537
             }
           ],
           "pos": {
             "file": "core/time_members.go",
-            "line": 542
+            "line": 543
           }
         },
         {
@@ -29902,7 +29902,7 @@
           "doc": [],
           "pos": {
             "file": "core/time_members.go",
-            "line": 564
+            "line": 565
           }
         },
         {
@@ -29933,12 +29933,12 @@
             {
               "kind": "example",
               "code": "t\"2024-01-02T03:04:05Z\".array()   // => [time(\"2024-01-02T03:04:05Z\")]",
-              "line": 97
+              "line": 98
             }
           ],
           "pos": {
             "file": "core/time_members.go",
-            "line": 100
+            "line": 101
           }
         },
         {
@@ -29964,12 +29964,12 @@
             {
               "kind": "example",
               "code": "t := t\"2026-08-29T15:04:05.123456789Z\"\nkyiv := t.in_zone(\"Europe/Kyiv\")\nt.components()\n// {\"year\": 2026, \"month\": 8, \"day\": 29, \"hour\": 15, \"minute\": 4,\n//  \"second\": 5, \"nanosecond\": 123456789, \"zone_offset\": 0}   (key order not significant)\nkyiv.components().zone               // => \"Europe/Kyiv\"\n\ntime(t.components()) == t            // => true — the way back\ndict(kyiv.components()).time() == kyiv   // => true — the conversion spelling, zone included",
-              "line": 150
+              "line": 151
             }
           ],
           "pos": {
             "file": "core/time_members.go",
-            "line": 161
+            "line": 162
           }
         },
         {
@@ -29995,12 +29995,12 @@
             {
               "kind": "example",
               "code": "t := t\"2026-08-29T15:04:05.123456789Z\"\nt.copy() == t     // => true\nt.freeze() == t   // => true",
-              "line": 75
+              "line": 76
             }
           ],
           "pos": {
             "file": "core/time_members.go",
-            "line": 80
+            "line": 81
           }
         },
         {
@@ -30027,12 +30027,12 @@
             {
               "kind": "example",
               "code": "t := t\"2026-08-29T15:04:05.123456789Z\"\nt.date()                   // => date(\"2026-08-29\") — the civil day in t's zone (see \"To a date\")",
-              "line": 431
+              "line": 432
             }
           ],
           "pos": {
             "file": "core/time_members.go",
-            "line": 435
+            "line": 436
           }
         },
         {
@@ -30062,7 +30062,7 @@
             {
               "kind": "example",
               "code": "t := t\"2026-03-31T23:30:00Z\"\nt.date()                       // => date(\"2026-03-31\") — the civil day in the time's own zone; ≡ date(t)\nt.date_in(\"Europe/Kyiv\")       // => date(\"2026-04-01\") — the same instant is already April 1st in Kyiv",
-              "line": 447
+              "line": 448
             },
             {
               "kind": "text",
@@ -30071,7 +30071,7 @@
           ],
           "pos": {
             "file": "core/time_members.go",
-            "line": 455
+            "line": 456
           }
         },
         {
@@ -30093,12 +30093,12 @@
             {
               "kind": "example",
               "code": "t := t\"2026-08-29T15:04:05.123456789Z\"\nt.day()              // => 29",
-              "line": 257
+              "line": 258
             }
           ],
           "pos": {
             "file": "core/time_members.go",
-            "line": 261
+            "line": 262
           }
         },
         {
@@ -30120,12 +30120,12 @@
             {
               "kind": "example",
               "code": "t := t\"2026-08-29T15:04:05.123456789Z\"\nt.days_in_month()    // => 31",
-              "line": 616
+              "line": 617
             }
           ],
           "pos": {
             "file": "core/time_members.go",
-            "line": 620
+            "line": 621
           }
         },
         {
@@ -30147,12 +30147,12 @@
             {
               "kind": "example",
               "code": "t := t\"2026-08-29T15:04:05.123456789Z\"\nt.days_in_year()     // => 365",
-              "line": 603
+              "line": 604
             }
           ],
           "pos": {
             "file": "core/time_members.go",
-            "line": 607
+            "line": 608
           }
         },
         {
@@ -30179,12 +30179,12 @@
             {
               "kind": "example",
               "code": "t := t\"2026-08-29T15:04:05.123456789Z\"\nt.decimal()                // => 1788015845.123456789d — exact to the nanosecond",
-              "line": 188
+              "line": 189
             }
           ],
           "pos": {
             "file": "core/time_members.go",
-            "line": 192
+            "line": 193
           }
         },
         {
@@ -30211,12 +30211,12 @@
             {
               "kind": "example",
               "code": "t := t\"2026-08-29T15:04:05.123456789Z\"\nt.float()                  // => 1788015845.1234567 — fractional seconds, approximate (~100ns today)",
-              "line": 133
+              "line": 134
             }
           ],
           "pos": {
             "file": "core/time_members.go",
-            "line": 137
+            "line": 138
           }
         },
         {
@@ -30247,7 +30247,7 @@
             {
               "kind": "example",
               "code": "t := t\"2026-08-29T15:04:05.123456789Z\"\nt.format()                  // => \"2026-08-29T15:04:05.123456789Z\" — RFC3339, precision-preserving\nt.format(\"#iso\")            // => \"2026-08-29T15:04:05Z\" — the explicitly seconds-truncating spec\nt.format(\"#isonano\")        // => \"2026-08-29T15:04:05.123456789Z\"\nt.format(\"#date\")           // => \"2026-08-29\"\nt.format(\"#time\")           // => \"15:04:05\"\nt.format(\"#datetime\")       // => \"2026-08-29 15:04:05\"\nt.format(\"#unix\")           // => \"1788015845\" — #unixms, #unixmicro, #unixnano likewise\nt.format(\"#rfc822\")         // => \"29 Aug 26 15:04 UTC\"\nt.format(\"#%d.%m.%Y %H:%M\") // => \"29.08.2026 15:04\" — strftime directives\nt.format(\"#%A, %B %e\")      // => \"Saturday, August 29\"\nt.format(\"#%I:%M %p\")       // => \"03:04 PM\"",
-              "line": 24
+              "line": 25
             },
             {
               "kind": "text",
@@ -30256,7 +30256,7 @@
           ],
           "pos": {
             "file": "core/time_members.go",
-            "line": 42
+            "line": 43
           }
         },
         {
@@ -30277,7 +30277,7 @@
           "doc": [],
           "pos": {
             "file": "core/time_members.go",
-            "line": 87
+            "line": 88
           }
         },
         {
@@ -30299,12 +30299,12 @@
             {
               "kind": "example",
               "code": "t := t\"2026-08-29T15:04:05.123456789Z\"\nt.hour()             // => 15",
-              "line": 270
+              "line": 271
             }
           ],
           "pos": {
             "file": "core/time_members.go",
-            "line": 274
+            "line": 275
           }
         },
         {
@@ -30330,7 +30330,7 @@
             {
               "kind": "example",
               "code": "kyiv := t\"2026-08-29T12:04:05Z\".in_zone(\"Europe/Kyiv\")\n\nkyiv                  // => time(\"2026-08-29T15:04:05+03:00\") — same instant, viewed in Kyiv\nkyiv.zone_name()      // => \"EEST\"\nkyiv.zone_offset()    // => 10800 — seconds east of UTC\nkyiv.utc()            // => time(\"2026-08-29T12:04:05Z\") — same instant, viewed in UTC\nkyiv.utc().hour()     // => 12\nkyiv.in_zone(\"\")      // Error: invalid_value: (in_zone) a zone name is required",
-              "line": 475
+              "line": 476
             },
             {
               "kind": "text",
@@ -30339,7 +30339,7 @@
           ],
           "pos": {
             "file": "core/time_members.go",
-            "line": 488
+            "line": 489
           }
         },
         {
@@ -30366,12 +30366,12 @@
             {
               "kind": "example",
               "code": "t := t\"2026-08-29T15:04:05.123456789Z\"\nt.int()                    // => 1788015845 — ≡ t.unix(), floors",
-              "line": 120
+              "line": 121
             }
           ],
           "pos": {
             "file": "core/time_members.go",
-            "line": 124
+            "line": 125
           }
         },
         {
@@ -30393,12 +30393,12 @@
             {
               "kind": "example",
               "code": "t := t\"2026-08-29T15:04:05.123456789Z\"\nt.is_leap_year()     // => false",
-              "line": 590
+              "line": 591
             }
           ],
           "pos": {
             "file": "core/time_members.go",
-            "line": 594
+            "line": 595
           }
         },
         {
@@ -30424,12 +30424,12 @@
             {
               "kind": "example",
               "code": "time().is_true()                       // => false — the zero time\n(0).time().is_true()                   // => false — the same instant\nt\"0001-01-01T00:00:00Z\".is_true()      // => true — a real instant\n!time()                                // => true",
-              "line": 55
+              "line": 56
             }
           ],
           "pos": {
             "file": "core/time_members.go",
-            "line": 61
+            "line": 62
           }
         },
         {
@@ -30451,12 +30451,12 @@
             {
               "kind": "example",
               "code": "t := t\"2026-08-29T15:04:05.123456789Z\"\nt.minute()           // => 4",
-              "line": 283
+              "line": 284
             }
           ],
           "pos": {
             "file": "core/time_members.go",
-            "line": 287
+            "line": 288
           }
         },
         {
@@ -30478,12 +30478,12 @@
             {
               "kind": "example",
               "code": "t := t\"2026-08-29T15:04:05.123456789Z\"\nt.month()            // => 8 — January is 1",
-              "line": 244
+              "line": 245
             }
           ],
           "pos": {
             "file": "core/time_members.go",
-            "line": 248
+            "line": 249
           }
         },
         {
@@ -30505,12 +30505,12 @@
             {
               "kind": "example",
               "code": "t := t\"2026-08-29T15:04:05.123456789Z\"\nt.month_name()       // => \"August\"",
-              "line": 397
+              "line": 398
             }
           ],
           "pos": {
             "file": "core/time_members.go",
-            "line": 401
+            "line": 402
           }
         },
         {
@@ -30532,12 +30532,12 @@
             {
               "kind": "example",
               "code": "t := t\"2026-08-29T15:04:05.123456789Z\"\nt.nanosecond()       // => 123456789",
-              "line": 309
+              "line": 310
             }
           ],
           "pos": {
             "file": "core/time_members.go",
-            "line": 313
+            "line": 314
           }
         },
         {
@@ -30564,12 +30564,12 @@
             {
               "kind": "example",
               "code": "t := t\"2026-08-29T15:04:05.123456789Z\"\nt.runes()                  // => u\"2026-08-29T15:04:05.123456789Z\"",
-              "line": 218
+              "line": 219
             }
           ],
           "pos": {
             "file": "core/time_members.go",
-            "line": 222
+            "line": 223
           }
         },
         {
@@ -30591,12 +30591,12 @@
             {
               "kind": "example",
               "code": "t := t\"2026-08-29T15:04:05.123456789Z\"\nt.second()           // => 5",
-              "line": 296
+              "line": 297
             }
           ],
           "pos": {
             "file": "core/time_members.go",
-            "line": 300
+            "line": 301
           }
         },
         {
@@ -30623,7 +30623,7 @@
             {
               "kind": "example",
               "code": "t := t\"2026-08-29T15:04:05.123456789Z\"\nt.string()                 // => \"2026-08-29T15:04:05.123456789Z\" — the ONE text form, RFC3339Nano\ntime(t.string()) == t      // => true — the text form round-trips through the canonical grammar",
-              "line": 201
+              "line": 202
             },
             {
               "kind": "text",
@@ -30632,7 +30632,7 @@
           ],
           "pos": {
             "file": "core/time_members.go",
-            "line": 209
+            "line": 210
           }
         },
         {
@@ -30659,12 +30659,12 @@
             {
               "kind": "example",
               "code": "t := t\"2026-08-29T15:04:05.123456789Z\"\nt.time()                   // identity",
-              "line": 108
+              "line": 109
             }
           ],
           "pos": {
             "file": "core/time_members.go",
-            "line": 112
+            "line": 113
           }
         },
         {
@@ -30686,7 +30686,7 @@
             {
               "kind": "example",
               "code": "t := t\"2026-08-29T15:04:05.123456789Z\"\nt.unix()             // => 1788015845 — seconds since 1970-01-01T00:00:00Z\nt.unix_ms()          // => 1788015845123\nt.unix_micro()       // => 1788015845123456\nt.unix_nano()        // => 1788015845123456789",
-              "line": 322
+              "line": 323
             },
             {
               "kind": "text",
@@ -30695,12 +30695,12 @@
             {
               "kind": "example",
               "code": "tn := 0.time() - 500.milliseconds()   // 0.5s before the epoch\ntn.unix()                              // => -1\ntn.unix_ms()                           // => -500",
-              "line": 333
+              "line": 334
             }
           ],
           "pos": {
             "file": "core/time_members.go",
-            "line": 338
+            "line": 339
           }
         },
         {
@@ -30721,7 +30721,7 @@
           "doc": [],
           "pos": {
             "file": "core/time_members.go",
-            "line": 354
+            "line": 355
           }
         },
         {
@@ -30742,7 +30742,7 @@
           "doc": [],
           "pos": {
             "file": "core/time_members.go",
-            "line": 346
+            "line": 347
           }
         },
         {
@@ -30763,7 +30763,7 @@
           "doc": [],
           "pos": {
             "file": "core/time_members.go",
-            "line": 362
+            "line": 363
           }
         },
         {
@@ -30784,7 +30784,7 @@
           "doc": [],
           "pos": {
             "file": "core/time_members.go",
-            "line": 422
+            "line": 423
           }
         },
         {
@@ -30806,12 +30806,12 @@
             {
               "kind": "example",
               "code": "t := t\"2026-08-29T15:04:05.123456789Z\"\nt.week_day()         // => 6 — Sunday is 0 … Saturday is 6",
-              "line": 371
+              "line": 372
             }
           ],
           "pos": {
             "file": "core/time_members.go",
-            "line": 375
+            "line": 376
           }
         },
         {
@@ -30833,12 +30833,12 @@
             {
               "kind": "example",
               "code": "t := t\"2026-08-29T15:04:05.123456789Z\"\nt.week_day_name()    // => \"Saturday\"",
-              "line": 410
+              "line": 411
             }
           ],
           "pos": {
             "file": "core/time_members.go",
-            "line": 414
+            "line": 415
           }
         },
         {
@@ -30860,12 +30860,12 @@
             {
               "kind": "example",
               "code": "t := t\"2026-08-29T15:04:05.123456789Z\"\nt.year()             // => 2026",
-              "line": 231
+              "line": 232
             }
           ],
           "pos": {
             "file": "core/time_members.go",
-            "line": 235
+            "line": 236
           }
         },
         {
@@ -30887,12 +30887,12 @@
             {
               "kind": "example",
               "code": "t := t\"2026-08-29T15:04:05.123456789Z\"\nt.year_day()         // => 241 — 1-based day of the year",
-              "line": 384
+              "line": 385
             }
           ],
           "pos": {
             "file": "core/time_members.go",
-            "line": 388
+            "line": 389
           }
         },
         {
@@ -30913,7 +30913,7 @@
           "doc": [],
           "pos": {
             "file": "core/time_members.go",
-            "line": 637
+            "line": 638
           }
         },
         {
@@ -30934,7 +30934,7 @@
           "doc": [],
           "pos": {
             "file": "core/time_members.go",
-            "line": 628
+            "line": 629
           }
         }
       ]

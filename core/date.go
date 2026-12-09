@@ -16,13 +16,14 @@ import (
 	"github.com/jokruger/kavun/core/value"
 	"github.com/jokruger/kavun/errs"
 	"github.com/jokruger/kavun/fspec"
+	"github.com/jokruger/kavun/internal/timetext"
 )
 
 // date is a civil calendar day, 0001-01-01…9999-12-31, with no clock and no zone. It is a primitive: Data holds the
 // int32 count of days since 1970-01-01 (civil.Date.Days), so a date never allocates and a d"…" literal lives in the
 // static pool like an int. The Go side works through fin128's civil.Date, the type the fin module is shaped around.
 
-const dateTypeName = "date"
+const dateTypeName = value.DateName
 
 // ZeroDate is date's zero value, `date()`: 1970-01-01, the day whose int() is 0 and whose midnight is time().
 var ZeroDate, _ = civil.FromDays(0)
@@ -337,7 +338,7 @@ func dateTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Val
 // d.time_in(z).date_in(z) == d always holds.
 func dateStartIn(d civil.Date, loc *time.Location) time.Time {
 	y, m, dd := d.YMD()
-	if c := wallClockInstants(y, int(m), dd, 0, 0, 0, 0, loc); len(c) > 0 {
+	if c := timetext.WallClockInstants(y, int(m), dd, 0, 0, 0, 0, loc); len(c) > 0 {
 		return c[0]
 	}
 	// in a gap: Go normalizes the missing midnight to SOME instant beside the gap — the gap ends where the zone
@@ -360,44 +361,7 @@ func dateStartIn(d civil.Date, loc *time.Location) time.Time {
 
 // ParseDateText reads the canonical date text: exactly YYYY-MM-DD, every field fixed width, the day must exist.
 func ParseDateText(s string) (civil.Date, error) {
-	p := timeScanner{s: s}
-	y, ok := p.digits(4)
-	if !ok {
-		return civil.Date{}, p.fail("expected a 4-digit year")
-	}
-	if !p.lit('-') {
-		return civil.Date{}, p.fail("expected '-' after the year")
-	}
-	m, ok := p.digits(2)
-	if !ok {
-		return civil.Date{}, p.fail("expected a 2-digit month")
-	}
-	if !p.lit('-') {
-		return civil.Date{}, p.fail("expected '-' after the month")
-	}
-	d, ok := p.digits(2)
-	if !ok {
-		return civil.Date{}, p.fail("expected a 2-digit day")
-	}
-	if p.i != len(p.s) {
-		return civil.Date{}, p.fail("unexpected text (a date has no clock or zone)")
-	}
-	return newDate(y, m, d)
-}
-
-// newDate is the checked (y, m, d) constructor: every part in range, nothing normalizes.
-func newDate(y, m, d int) (civil.Date, error) {
-	if y < civil.MinYear || y > civil.MaxYear {
-		return civil.Date{}, fmt.Errorf("year %d out of range %d..%d", y, civil.MinYear, civil.MaxYear)
-	}
-	if m < 1 || m > 12 {
-		return civil.Date{}, fmt.Errorf("month %d out of range 1..12", m)
-	}
-	if dim := civil.DaysInMonth(y, civil.Month(m)); d < 1 || d > dim {
-		return civil.Date{}, fmt.Errorf("day %d out of range 1..%d", d, dim)
-	}
-	r, _ := civil.New(y, civil.Month(m), d)
-	return r, nil
+	return timetext.ParseDate(s)
 }
 
 // CheckDateLayout validates a date parse layout: the `date` alias, or a %-template of date directives only
@@ -439,7 +403,7 @@ func ParseDateLayout(s, layout string) (civil.Date, error) {
 		return civil.Date{}, err
 	}
 	y, m, d := t.Date()
-	return newDate(y, int(m), d)
+	return timetext.NewDate(y, int(m), d)
 }
 
 // textDateMember is the text receivers' `date([default])` conversion: the strict YYYY-MM-DD form (ParseDateText),
@@ -518,7 +482,7 @@ func DateFromComponents(m map[string]Value) (civil.Date, error) {
 	if err != nil {
 		return civil.Date{}, err
 	}
-	r, err := newDate(y, mo, d)
+	r, err := timetext.NewDate(y, mo, d)
 	if err != nil {
 		return civil.Date{}, errs.NewInvalidValueError("(date) " + err.Error())
 	}

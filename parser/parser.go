@@ -14,10 +14,11 @@ import (
 	"github.com/jokruger/kavun/ast/expression/composite"
 	"github.com/jokruger/kavun/ast/expression/scalar"
 	"github.com/jokruger/kavun/ast/statement"
-	"github.com/jokruger/kavun/core"
 	"github.com/jokruger/kavun/core/token"
 	"github.com/jokruger/kavun/core/token/tokens"
+	"github.com/jokruger/kavun/internal/ast/pos"
 	"github.com/jokruger/kavun/internal/hint"
+	"github.com/jokruger/kavun/internal/timetext"
 )
 
 type bailout struct{}
@@ -52,13 +53,13 @@ func (e Error) Error() string {
 type ErrorList []*Error
 
 // Add adds a new parser error to the collection.
-func (p *ErrorList) Add(pos ast.SourceFilePos, msg string) {
-	*p = append(*p, &Error{Pos: pos, Msg: msg})
+func (p *ErrorList) Add(at ast.SourceFilePos, msg string) {
+	*p = append(*p, &Error{Pos: at, Msg: msg})
 }
 
 // addHint adds a parser error with a hint.
-func (p *ErrorList) addHint(pos ast.SourceFilePos, msg, hint string) {
-	*p = append(*p, &Error{Pos: pos, Msg: msg, Hint: hint})
+func (p *ErrorList) addHint(at ast.SourceFilePos, msg, hint string) {
+	*p = append(*p, &Error{Pos: at, Msg: msg, Hint: hint})
 }
 
 // Len returns the number of elements in the collection.
@@ -123,19 +124,19 @@ type Parser struct {
 	file      *ast.SourceFile
 	errors    ErrorList
 	scanner   *Scanner
-	pos       core.Pos
+	pos       pos.Pos
 	token     token.Token
 	tokenLit  string
-	leadHint  string   // the table C hint of the innermost statement being parsed, when it begins with a word (wordHint)
-	opWord    string   // the last identifier operand, or the callee identifier of the last call of one (wordHint)
-	opNext    core.Pos // the position of the token right after opWord (after the call's ')' when opCall)
-	opCall    bool     // opWord is the callee of a call: opNext follows its )
-	inParams  bool     // parsing a parameter list: its names are no words from other languages
-	exprLevel int      // < 0: in control clause, >= 0: in expression
-	forInLHS  bool     // parsing potential for-in lhs; keep `in` for stmt parsing
-	forInNest int      // parentheses nesting while parsing potential for-in lhs
-	syncPos   core.Pos // last sync position
-	syncCount int      // number of advance calls without progress
+	leadHint  string  // the table C hint of the innermost statement being parsed, when it begins with a word (wordHint)
+	opWord    string  // the last identifier operand, or the callee identifier of the last call of one (wordHint)
+	opNext    pos.Pos // the position of the token right after opWord (after the call's ')' when opCall)
+	opCall    bool    // opWord is the callee of a call: opNext follows its )
+	inParams  bool    // parsing a parameter list: its names are no words from other languages
+	exprLevel int     // < 0: in control clause, >= 0: in expression
+	forInLHS  bool    // parsing potential for-in lhs; keep `in` for stmt parsing
+	forInNest int     // parentheses nesting while parsing potential for-in lhs
+	syncPos   pos.Pos // last sync position
+	syncCount int     // number of advance calls without progress
 	trace     bool
 	indent    int
 	traceOut  io.Writer
@@ -159,11 +160,11 @@ func NewParser(file *ast.SourceFile, src []byte, trace io.Writer) *Parser {
 		traceOut: trace,
 	}
 	p.scanner = NewScanner(p.file, src,
-		func(pos ast.SourceFilePos, msg string) {
-			p.errors.Add(pos, msg)
+		func(at ast.SourceFilePos, msg string) {
+			p.errors.Add(at, msg)
 		}, 0)
-	p.scanner.hintHandler = func(pos ast.SourceFilePos, msg, hint string) {
-		p.errors.addHint(pos, msg, hint)
+	p.scanner.hintHandler = func(at ast.SourceFilePos, msg, hint string) {
+		p.errors.addHint(at, msg, hint)
 	}
 	p.next()
 	return p
@@ -350,7 +351,7 @@ func (p *Parser) climbBinaryExpr(x ast.Expression, prec1 int) ast.Expression {
 			p.checkComparisons(&chain)
 		}
 
-		pos := p.expect(op)
+		at := p.expect(op)
 
 		y := p.parseBinaryExpr(prec + 1)
 
@@ -359,10 +360,10 @@ func (p *Parser) climbBinaryExpr(x ast.Expression, prec1 int) ast.Expression {
 			LHS:      x,
 			RHS:      y,
 			Token:    op,
-			TokenPos: pos,
+			TokenPos: at,
 		}
 		if isComparison(op) {
-			chain.join(lhs, y, op, pos, x)
+			chain.join(lhs, y, op, at, x)
 		}
 	}
 }
@@ -374,12 +375,12 @@ func (p *Parser) parseUnaryExpr() ast.Expression {
 
 	switch p.token {
 	case tokens.Add, tokens.Sub, tokens.Not, tokens.Xor:
-		pos, op := p.pos, p.token
+		at, op := p.pos, p.token
 		p.next()
 		x := p.parseUnaryExpr()
 		return &expression.Unary{
 			Token:    op,
-			TokenPos: pos,
+			TokenPos: at,
 			Expr:     x,
 		}
 	}
@@ -414,20 +415,20 @@ L:
 			case p.token == tokens.LParen && !soft:
 				x = p.parseNameList(x) // x.(a, ?b): the selector, pointwise
 			case p.token == tokens.LParen:
-				pos := p.pos
-				p.errorHint(pos, softNameListMsg, softNameListHint) // x.?(a)
+				at := p.pos
+				p.errorHint(at, softNameListMsg, softNameListHint) // x.?(a)
 				p.advance(stmtStart)
-				return &expression.Invalid{From: pos, To: p.pos}
+				return &expression.Invalid{From: at, To: p.pos}
 			case p.token == tokens.LBrack && !soft:
-				pos := p.pos
-				p.errorHint(pos, dotBrackMsg, dotBrackHint) // x.[a]
+				at := p.pos
+				p.errorHint(at, dotBrackMsg, dotBrackHint) // x.[a]
 				p.advance(stmtStart)
-				return &expression.Invalid{From: pos, To: p.pos}
+				return &expression.Invalid{From: at, To: p.pos}
 			default:
-				pos := p.pos
-				p.errorExpected(pos, "selector")
+				at := p.pos
+				p.errorExpected(at, "selector")
 				p.advance(stmtStart)
-				return &expression.Invalid{From: pos, To: p.pos}
+				return &expression.Invalid{From: at, To: p.pos}
 			}
 		case tokens.LBrack:
 			x = p.parseIndexOrSlice(x)
@@ -455,7 +456,7 @@ func (p *Parser) parseCall(x ast.Expression) ast.Expression {
 	p.exprLevel++
 
 	var list []ast.Expression
-	var ellipsis core.Pos
+	var ellipsis pos.Pos
 	for p.token != tokens.RParen && p.token != tokens.EOF && !ellipsis.IsValid() {
 		list = append(list, p.parseExpr())
 		if p.token == tokens.Ellipsis {
@@ -622,11 +623,11 @@ func (p *Parser) parseKeyItem() (ast.Expression, bool) {
 	if p.token != tokens.DotDot {
 		return x, false
 	}
-	pos := p.pos
+	at := p.pos
 	p.next()
 	switch p.token {
 	case tokens.RBrack, tokens.RParen, tokens.Comma, tokens.Colon, tokens.EOF:
-		p.errorHint(pos, rangeSliceMsg, rangeSliceHint) // x[lo..], x[lo..:step], x@(lo..)
+		p.errorHint(at, rangeSliceMsg, rangeSliceHint) // x[lo..], x[lo..:step], x@(lo..)
 		return x, false
 	case tokens.Question:
 		p.errorHint(p.pos, rangeSliceMsg, rangeSliceHint) // x[?lo..?hi]
@@ -641,7 +642,7 @@ func (p *Parser) parseKeyItem() (ast.Expression, bool) {
 // parseKeyList parses the rest of a key list x[k1, ?k2, …] after its first item: each item a key or a list of keys,
 // optionally marked '?'. A trailing comma and a newline before ']' are accepted, as in an array literal; after one
 // key the comma makes it a key list of one (x[k,] answers an array of one, x[k] the bare part).
-func (p *Parser) parseKeyList(x ast.Expression, lbrack core.Pos, first expression.KeyItem) ast.Expression {
+func (p *Parser) parseKeyList(x ast.Expression, lbrack pos.Pos, first expression.KeyItem) ast.Expression {
 	if first.Key == nil {
 		p.errorExpected(p.pos, "key") // x[, k], x[,]
 	}
@@ -858,11 +859,11 @@ func (p *Parser) parseSoftMark() bool {
 	if p.token != tokens.Question {
 		return false
 	}
-	pos := p.pos
+	at := p.pos
 	p.next()
 	switch p.token {
 	case tokens.RBrack, tokens.RParen, tokens.Colon, tokens.DotDot, tokens.Comma, tokens.EOF:
-		p.error(pos, softEmptyMsg)
+		p.error(at, softEmptyMsg)
 	}
 	return true
 }
@@ -1080,19 +1081,19 @@ func (p *Parser) parseOperand() ast.Expression {
 		p.errorExpected(p.pos, "operand")
 	}
 
-	pos := p.pos
+	at := p.pos
 	p.advance(stmtStart)
-	return &expression.Invalid{From: pos, To: p.pos}
+	return &expression.Invalid{From: at, To: p.pos}
 }
 
 func (p *Parser) parseImportExpr() ast.Expression {
-	pos := p.pos
+	at := p.pos
 	p.next()
 	p.expect(tokens.LParen)
 	if p.token != tokens.String {
 		p.errorExpected(p.pos, "module name")
 		p.advance(stmtStart)
-		return &expression.Invalid{From: pos, To: p.pos}
+		return &expression.Invalid{From: at, To: p.pos}
 	}
 
 	// module name
@@ -1100,7 +1101,7 @@ func (p *Parser) parseImportExpr() ast.Expression {
 	expr := &expression.Import{
 		ModuleName: moduleName,
 		Token:      tokens.Import,
-		TokenPos:   pos,
+		TokenPos:   at,
 	}
 
 	p.next()
@@ -1122,11 +1123,11 @@ func (p *Parser) parseCharLit() ast.Expression {
 		}
 	}
 
-	pos := p.pos
-	p.error(pos, "illegal char literal")
+	at := p.pos
+	p.error(at, "illegal char literal")
 	p.next()
 	return &expression.Invalid{
-		From: pos,
+		From: at,
 		To:   p.pos,
 	}
 }
@@ -1149,11 +1150,11 @@ func (p *Parser) parseByteLit() ast.Expression {
 		}
 	}
 
-	pos := p.pos
-	p.error(pos, msg)
+	at := p.pos
+	p.error(at, msg)
 	p.next()
 	return &expression.Invalid{
-		From: pos,
+		From: at,
 		To:   p.pos,
 	}
 }
@@ -1161,7 +1162,7 @@ func (p *Parser) parseByteLit() ast.Expression {
 func (p *Parser) parseTimeLit() ast.Expression {
 	v, err := strconv.Unquote(p.tokenLit)
 	if err == nil {
-		parsed, perr := core.ParseTimeText(v)
+		parsed, perr := timetext.ParseTime(v)
 		if perr == nil {
 			x := &scalar.Time{
 				Value:    parsed,
@@ -1173,16 +1174,16 @@ func (p *Parser) parseTimeLit() ast.Expression {
 		}
 	}
 
-	pos := p.pos
-	p.error(pos, "illegal time literal")
+	at := p.pos
+	p.error(at, "illegal time literal")
 	p.next()
-	return &expression.Invalid{From: pos, To: p.pos}
+	return &expression.Invalid{From: at, To: p.pos}
 }
 
 func (p *Parser) parseDateLit() ast.Expression {
 	v, err := strconv.Unquote(p.tokenLit)
 	if err == nil {
-		parsed, perr := core.ParseDateText(v)
+		parsed, perr := timetext.ParseDate(v)
 		if perr == nil {
 			x := &scalar.Date{
 				Value:    parsed,
@@ -1194,10 +1195,10 @@ func (p *Parser) parseDateLit() ast.Expression {
 		}
 	}
 
-	pos := p.pos
-	p.error(pos, "illegal date literal")
+	at := p.pos
+	p.error(at, "illegal date literal")
 	p.next()
-	return &expression.Invalid{From: pos, To: p.pos}
+	return &expression.Invalid{From: at, To: p.pos}
 }
 
 // parseUUIDLit reads uuid"…" in the spellings uuid(string) reads: canonical, {…}, urn:uuid:…, 32 hex digits.
@@ -1216,10 +1217,10 @@ func (p *Parser) parseUUIDLit() ast.Expression {
 		}
 	}
 
-	pos := p.pos
-	p.error(pos, "illegal uuid literal")
+	at := p.pos
+	p.error(at, "illegal uuid literal")
 	p.next()
-	return &expression.Invalid{From: pos, To: p.pos}
+	return &expression.Invalid{From: at, To: p.pos}
 }
 
 func (p *Parser) parseFuncLit() ast.Expression {
@@ -1277,7 +1278,7 @@ func (p *Parser) parseFuncType() *expression.FunctionType {
 		defer untracep(tracep(p, "FuncType"))
 	}
 
-	pos := p.expect(tokens.Func)
+	at := p.expect(tokens.Func)
 	params := p.parseIdentList()
 	var results []*expression.Result
 	if p.isTypeStart() {
@@ -1285,7 +1286,7 @@ func (p *Parser) parseFuncType() *expression.FunctionType {
 		results = p.parseResults()
 	}
 	return &expression.FunctionType{
-		FuncPos: pos,
+		FuncPos: at,
 		Params:  params,
 		Results: results,
 	}
@@ -1318,7 +1319,7 @@ func (p *Parser) parseStmtList() (list []ast.Statement) {
 }
 
 func (p *Parser) parseIdent() *expression.Identifier {
-	pos := p.pos
+	at := p.pos
 	name := "_"
 
 	if p.token == tokens.Ident {
@@ -1328,7 +1329,7 @@ func (p *Parser) parseIdent() *expression.Identifier {
 		p.expect(tokens.Ident)
 	}
 	return &expression.Identifier{
-		NamePos: pos,
+		NamePos: at,
 		Name:    name,
 	}
 }
@@ -1423,15 +1424,15 @@ func (p *Parser) parseStmtBody() (stmt ast.Statement) {
 		return &statement.Empty{Semicolon: p.pos, Implicit: true}
 	case tokens.At:
 		// a line that starts with '@(': the subset access never continues the line before it
-		pos := p.pos
-		p.error(pos, atMsg)
+		at := p.pos
+		p.error(at, atMsg)
 		p.advance(stmtStart)
-		return &statement.Invalid{From: pos, To: p.pos}
+		return &statement.Invalid{From: at, To: p.pos}
 	default:
-		pos := p.pos
-		p.errorExpected(pos, "statement")
+		at := p.pos
+		p.errorExpected(at, "statement")
 		p.advance(stmtStart)
-		return &statement.Invalid{From: pos, To: p.pos}
+		return &statement.Invalid{From: at, To: p.pos}
 	}
 }
 
@@ -1440,7 +1441,7 @@ func (p *Parser) parseForStmt() ast.Statement {
 		defer untracep(tracep(p, "ForStmt"))
 	}
 
-	pos := p.expect(tokens.For)
+	at := p.expect(tokens.For)
 
 	// for {}
 	if p.token == tokens.LBrace {
@@ -1448,7 +1449,7 @@ func (p *Parser) parseForStmt() ast.Statement {
 		p.expectSemi()
 
 		return &statement.For{
-			ForPos: pos,
+			ForPos: at,
 			Body:   body,
 		}
 	}
@@ -1467,7 +1468,7 @@ func (p *Parser) parseForStmt() ast.Statement {
 	// for value in seq {}        or
 	// for key, value in seq {}
 	if forInStmt, isForIn := s1.(*statement.ForIn); isForIn {
-		forInStmt.ForPos = pos
+		forInStmt.ForPos = at
 		p.exprLevel = prevLevel
 		forInStmt.Body = p.parseBlockStmt()
 		p.expectSemi()
@@ -1498,7 +1499,7 @@ func (p *Parser) parseForStmt() ast.Statement {
 	cond := p.makeExpr(s2, "condition expression")
 	p.conditionTernary(cond)
 	return &statement.For{
-		ForPos: pos,
+		ForPos: at,
 		Init:   s1,
 		Cond:   cond,
 		Post:   s3,
@@ -1511,7 +1512,7 @@ func (p *Parser) parseBranchStmt(tok token.Token) ast.Statement {
 		defer untracep(tracep(p, "BranchStmt"))
 	}
 
-	pos := p.expect(tok)
+	at := p.expect(tok)
 
 	var label *expression.Identifier
 	if p.token == tokens.Ident {
@@ -1520,7 +1521,7 @@ func (p *Parser) parseBranchStmt(tok token.Token) ast.Statement {
 	p.expectSemi()
 	return &statement.Branch{
 		Token:    tok,
-		TokenPos: pos,
+		TokenPos: at,
 		Label:    label,
 	}
 }
@@ -1532,14 +1533,14 @@ func (p *Parser) parseIfStmt(elseIf bool) ast.Statement {
 		defer untracep(tracep(p, "IfStmt"))
 	}
 
-	pos := p.expect(tokens.If)
+	at := p.expect(tokens.If)
 	init, cond, value := p.parseIfHeader()
 	if value && elseIf {
 		p.errorHint(p.pos, p.expectedMsg(p.pos, "'{'"), blocksHint()) // `} else if c then x else y`
 	}
 	if value {
 		// `if c then a else b` at a statement's start: the conditional value as an expression statement
-		x := p.parseConditionalRest(pos, cond, true)
+		x := p.parseConditionalRest(at, cond, true)
 		p.expectSemi()
 		return &statement.Expression{Expr: x}
 	}
@@ -1563,7 +1564,7 @@ func (p *Parser) parseIfStmt(elseIf bool) ast.Statement {
 		p.expectSemi()
 	}
 	return &statement.If{
-		IfPos: pos,
+		IfPos: at,
 		Init:  init,
 		Cond:  cond,
 		Body:  body,
@@ -1663,11 +1664,11 @@ func (p *Parser) parseReturnStmt() ast.Statement {
 		defer untracep(tracep(p, "ReturnStmt"))
 	}
 
-	pos := p.pos
+	retPos := p.pos
 	p.expect(tokens.Return)
 
 	var list []ast.Expression
-	var ellipsis core.Pos
+	var ellipsis pos.Pos
 	if p.token != tokens.Semicolon && p.token != tokens.RBrace {
 		list = p.parseExprList()
 		if p.token == tokens.Ellipsis {
@@ -1681,7 +1682,7 @@ func (p *Parser) parseReturnStmt() ast.Statement {
 	}
 	p.expectSemi()
 	return &statement.Return{
-		ReturnPos: pos,
+		ReturnPos: retPos,
 		Results:   list,
 		Ellipsis:  ellipsis,
 	}
@@ -1692,16 +1693,16 @@ func (p *Parser) parseDeferStmt() ast.Statement {
 		defer untracep(tracep(p, "DeferStmt"))
 	}
 
-	pos := p.expect(tokens.Defer)
+	at := p.expect(tokens.Defer)
 	x := p.parseExpr()
 	p.expectSemi()
 
 	switch x.(type) {
 	case *expression.Call, *expression.MethodCall:
-		return &statement.Defer{DeferPos: pos, Call: x}
+		return &statement.Defer{DeferPos: at, Call: x}
 	}
 	p.error(x.Pos(), "expression in defer must be a function or method call")
-	return &statement.Invalid{From: pos, To: p.safePos(x.End())}
+	return &statement.Invalid{From: at, To: p.safePos(x.End())}
 }
 
 func (p *Parser) parseExportStmt() ast.Statement {
@@ -1709,12 +1710,12 @@ func (p *Parser) parseExportStmt() ast.Statement {
 		defer untracep(tracep(p, "ExportStmt"))
 	}
 
-	pos := p.pos
+	at := p.pos
 	p.expect(tokens.Export)
 	x := p.parseExpr()
 	p.expectSemi()
 	return &statement.Export{
-		ExportPos: pos,
+		ExportPos: at,
 		Result:    x,
 	}
 }
@@ -1746,14 +1747,14 @@ func (p *Parser) parseSimpleStmt(forIn bool) ast.Statement {
 
 	switch p.token {
 	case tokens.Assign, tokens.Define: // assignment statement
-		pos, tok := p.pos, p.token
+		at, tok := p.pos, p.token
 		p.next()
 		y := p.parseExprList()
 		return &statement.Assign{
 			LHS:      x,
 			RHS:      y,
 			Token:    tok,
-			TokenPos: pos,
+			TokenPos: at,
 		}
 	}
 
@@ -1767,29 +1768,29 @@ func (p *Parser) parseSimpleStmt(forIn bool) ast.Statement {
 		tokens.AddAssign, tokens.SubAssign, tokens.MulAssign, tokens.QuoAssign,
 		tokens.RemAssign, tokens.AndAssign, tokens.OrAssign, tokens.XorAssign,
 		tokens.ShlAssign, tokens.ShrAssign, tokens.AndNotAssign, tokens.QuestionAssign:
-		pos, tok := p.pos, p.token
+		at, tok := p.pos, p.token
 		p.next()
 		y := p.parseExpr()
 		return &statement.Assign{
 			LHS:      []ast.Expression{x[0]},
 			RHS:      []ast.Expression{y},
 			Token:    tok,
-			TokenPos: pos,
+			TokenPos: at,
 		}
 	case tokens.FallbackAssign:
 		// `x ??= v` is spelled `x ?= v`: refused, the hint written from the source, and parsed on as `?=`
-		pos := p.pos
+		at := p.pos
 		p.next()
 		y := p.parseExpr()
 		h := p.renderHint([]span{exprSpan(x[0]), exprSpan(y)}, func(t func(int) string) string {
 			return "write " + t(0) + " ?= " + t(1)
 		})
-		p.errorHint(pos, fallbackAssignMsg, h)
+		p.errorHint(at, fallbackAssignMsg, h)
 		return &statement.Assign{
 			LHS:      []ast.Expression{x[0]},
 			RHS:      []ast.Expression{y},
 			Token:    tokens.QuestionAssign,
-			TokenPos: pos,
+			TokenPos: at,
 		}
 	case tokens.Inc, tokens.Dec:
 		// increment or decrement statement
@@ -1825,19 +1826,19 @@ func (p *Parser) parseTargetItem() ast.Expression {
 	}
 	switch p.token {
 	case tokens.Question:
-		pos := p.pos
+		at := p.pos
 		p.next()
 		if p.token != tokens.Ident {
-			p.error(pos, softValueMsg) // `?1`, `?(x)`: a '?' where a value starts
+			p.error(at, softValueMsg) // `?1`, `?(x)`: a '?' where a value starts
 			p.advance(stmtStart)
-			return &expression.Invalid{From: pos, To: p.pos}
+			return &expression.Invalid{From: at, To: p.pos}
 		}
-		return &expression.UnpackTarget{From: pos, Soft: true, Name: p.parseIdent()}
+		return &expression.UnpackTarget{From: at, Soft: true, Name: p.parseIdent()}
 	case tokens.Ellipsis:
-		pos := p.pos
+		at := p.pos
 		p.next()
 		soft := p.parseTargetSoftMark()
-		return &expression.UnpackTarget{From: pos, Ellipsis: pos, Soft: soft, Name: p.parseIdent()}
+		return &expression.UnpackTarget{From: at, Ellipsis: at, Soft: soft, Name: p.parseIdent()}
 	}
 	x := p.parseExpr()
 	if p.token != tokens.Ellipsis {
@@ -1892,7 +1893,7 @@ func (p *Parser) parseRecordElementLit() *composite.RecordElement {
 		defer untracep(tracep(p, "RecordElementLit"))
 	}
 
-	pos := p.pos
+	at := p.pos
 	name := "_"
 	switch p.token {
 	case tokens.Ident:
@@ -1901,7 +1902,7 @@ func (p *Parser) parseRecordElementLit() *composite.RecordElement {
 		v, _ := strconv.Unquote(p.tokenLit)
 		name = v
 	default:
-		p.errorExpected(pos, "record key")
+		p.errorExpected(at, "record key")
 	}
 
 	p.next()
@@ -1909,7 +1910,7 @@ func (p *Parser) parseRecordElementLit() *composite.RecordElement {
 	valueExpr := p.parseExpr()
 	return &composite.RecordElement{
 		Key:      name,
-		KeyPos:   pos,
+		KeyPos:   at,
 		ColonPos: colonPos,
 		Value:    valueExpr,
 	}
@@ -2033,14 +2034,14 @@ func (p *Parser) isLambdaHead() bool {
 	return false
 }
 
-func (p *Parser) expect(token token.Token) core.Pos {
-	pos := p.pos
+func (p *Parser) expect(token token.Token) pos.Pos {
+	at := p.pos
 
 	if p.token != token {
-		p.errorExpected(pos, "'"+token.String()+"'")
+		p.errorExpected(at, "'"+token.String()+"'")
 	}
 	p.next()
-	return pos
+	return at
 }
 
 func (p *Parser) expectSemi() {
@@ -2080,14 +2081,14 @@ func (p *Parser) advance(to map[token.Token]bool) {
 	}
 }
 
-func (p *Parser) error(pos core.Pos, msg string) {
-	p.errorHint(pos, msg, "")
+func (p *Parser) error(at pos.Pos, msg string) {
+	p.errorHint(at, msg, "")
 }
 
 // errorHint reports a parse error with a hint — what to write instead — or "" for none.
-func (p *Parser) errorHint(pos core.Pos, msg, hint string) {
+func (p *Parser) errorHint(at pos.Pos, msg, hint string) {
 	p.reports++
-	filePos := p.file.Position(pos)
+	filePos := p.file.Position(at)
 
 	n := len(p.errors)
 	if n > 0 && p.errors[n-1].Pos.Line == filePos.Line {
@@ -2099,15 +2100,15 @@ func (p *Parser) errorHint(pos core.Pos, msg, hint string) {
 		panic(bailout{})
 	}
 	if hint == "" {
-		hint = p.wordHint(pos, msg)
+		hint = p.wordHint(at, msg)
 	}
 	p.errors.addHint(filePos, msg, hint)
 }
 
-// wordHint is the hint of a parse error at pos that has none of its own, from the table of words from other
+// wordHint is the hint of a parse error at `at` that has none of its own, from the table of words from other
 // languages (internal/hint Words), by the word's POSITION (hint.Position), most specific first:
 //
-//   - the parser fails ON the word (the token at pos): a WordAtError word (`if a and b`), never inside a
+//   - the parser fails ON the word (the token at `at`): a WordAtError word (`if a and b`), never inside a
 //     parameter list; and `not`, a keyword of `not in` only, where an operand is expected → `write !x`;
 //   - the parser fails on the token right after a WordAtFunction word at an expression start: an identifier
 //     followed by `(`, `:`, `=>` or `{` (`lambda x: x`, `function f(x) {`), or a `{` right after a call of the
@@ -2117,8 +2118,8 @@ func (p *Parser) errorHint(pos core.Pos, msg, hint string) {
 //
 // A heuristic: a mistake that involves no such word keeps the plain message, and a word used as a name — a
 // variable, a parameter, a field, a selector — is never one (a Kavun keyword never reaches the table).
-func (p *Parser) wordHint(pos core.Pos, msg string) string {
-	if pos == p.pos {
+func (p *Parser) wordHint(at pos.Pos, msg string) string {
+	if at == p.pos {
 		switch p.token {
 		case tokens.NotKw:
 			if strings.HasPrefix(msg, "expected operand") {
@@ -2131,7 +2132,7 @@ func (p *Parser) wordHint(pos core.Pos, msg string) string {
 				return h
 			}
 		}
-		if pos == p.opNext {
+		if at == p.opNext {
 			if class, h := hint.Word(p.opWord); class == hint.WordAtFunction &&
 				((p.opCall && p.token == tokens.LBrace) || (!p.opCall && p.token == tokens.Ident && p.startsFunction())) {
 				return h
@@ -2200,15 +2201,15 @@ func (p *Parser) statementWordHint() string {
 	return ""
 }
 
-func (p *Parser) errorExpected(pos core.Pos, msg string) {
-	p.error(pos, p.expectedMsg(pos, msg))
+func (p *Parser) errorExpected(at pos.Pos, msg string) {
+	p.error(at, p.expectedMsg(at, msg))
 }
 
-// expectedMsg is the message of an error that expected msg at pos: "expected " + msg, and what was found when pos
-// is the current token's.
-func (p *Parser) expectedMsg(pos core.Pos, msg string) string {
+// expectedMsg is the message of an error that expected msg at `at`: "expected " + msg, and what was found when
+// `at` is the current token's.
+func (p *Parser) expectedMsg(at pos.Pos, msg string) string {
 	msg = "expected " + msg
-	if pos == p.pos {
+	if at == p.pos {
 		// error happened at the current position: provide more specific
 		switch {
 		case p.token == tokens.Semicolon && p.tokenLit == "\n":
@@ -2262,14 +2263,14 @@ func (p *Parser) printTrace(a ...any) {
 	_, _ = fmt.Fprintln(p.traceOut, a...)
 }
 
-func (p *Parser) safePos(pos core.Pos) core.Pos {
+func (p *Parser) safePos(at pos.Pos) pos.Pos {
 	fileBase := p.file.Base
 	fileSize := p.file.Size
 
-	if int(pos) < fileBase || int(pos) > fileBase+fileSize {
-		return core.Pos(fileBase + fileSize)
+	if int(at) < fileBase || int(at) > fileBase+fileSize {
+		return pos.Pos(fileBase + fileSize)
 	}
-	return pos
+	return at
 }
 
 func tracep(p *Parser, msg string) *Parser {

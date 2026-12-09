@@ -4,12 +4,12 @@ import (
 	"strings"
 
 	"github.com/jokruger/kavun/ast"
-	"github.com/jokruger/kavun/core"
+	"github.com/jokruger/kavun/internal/ast/pos"
 )
 
 // FunctionType represents a function type definition: the parameter list and the result declaration after it.
 type FunctionType struct {
-	FuncPos core.Pos
+	FuncPos pos.Pos
 	Params  *Identifiers
 
 	// Results is the result declaration written after the parameter list, one entry per result: empty when none is
@@ -25,18 +25,18 @@ type Result struct {
 	Soft    bool           // ?name
 	Name    *Identifier    // nil: unnamed
 	Value   ast.Expression // nil: none
-	SoftPos core.Pos       // the '?' of a soft name; NoPos when none
+	SoftPos pos.Pos        // the '?' of a soft name; NoPos when none
 
 	// ValueText is the value as the descriptor quotes it, read by the parser from the source as written (as
 	// Param.DefaultText); "" for a tree built without one.
 	ValueText string
 }
 
-func (r *Result) Pos() core.Pos {
+func (r *Result) Pos() pos.Pos {
 	return r.Type.Pos()
 }
 
-func (r *Result) End() core.Pos {
+func (r *Result) End() pos.Pos {
 	switch {
 	case r.Value != nil:
 		return r.Value.End()
@@ -76,11 +76,11 @@ func (r *Result) Text() string {
 	return r.declString() + " = " + r.ValueText
 }
 
-func (e *FunctionType) Pos() core.Pos {
+func (e *FunctionType) Pos() pos.Pos {
 	return e.FuncPos
 }
 
-func (e *FunctionType) End() core.Pos {
+func (e *FunctionType) End() pos.Pos {
 	if n := len(e.Results); n > 0 {
 		return e.Results[n-1].End()
 	}
@@ -120,8 +120,4 @@ func (e *FunctionType) IsCompositeLiteral() bool {
 
 func (e *FunctionType) IsCallExpression() bool {
 	return false
-}
-
-func (e *FunctionType) LiteralToValue() (core.Value, bool) {
-	return core.Undefined, false
 }

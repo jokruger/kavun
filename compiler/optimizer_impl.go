@@ -425,7 +425,7 @@ func safeValueToLiteral(v core.Value, pos core.Pos) (ast.Expression, bool) {
 
 	case value.IntRange:
 		if r, ok := v.AsIntRange(); ok {
-			return &scalar.Range{Value: r, ValuePos: pos}, true
+			return &scalar.Range{Start: r.Start, Stop: r.Stop, Step: r.Step, ValuePos: pos}, true
 		}
 	}
 
@@ -437,7 +437,7 @@ func safeValueToLiteral(v core.Value, pos core.Pos) (ast.Expression, bool) {
 // isTruthyLiteral returns (truthy, isConst). isConst==true iff e is a literal whose truthiness is known at
 // compile time. Falls back to Kavun's runtime truthiness table (see docs/language.md).
 func isTruthyLiteral(e ast.Expression) (bool, bool) {
-	v, ok := e.LiteralToValue()
+	v, ok := literalValue(e)
 	if !ok {
 		return false, false
 	}
@@ -583,7 +583,7 @@ func isFoldableExpr(e ast.Expression, shadowed map[string]bool) bool {
 		if !n.Object.IsScalarLiteral() {
 			return false
 		}
-		receiver, ok := n.Object.LiteralToValue()
+		receiver, ok := literalValue(n.Object)
 		if !ok || !core.MemberIsPure(receiver.Type, n.MethodName) {
 			return false
 		}

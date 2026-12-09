@@ -4,7 +4,7 @@ import (
 	"strings"
 
 	"github.com/jokruger/kavun/ast"
-	"github.com/jokruger/kavun/core"
+	"github.com/jokruger/kavun/internal/ast/pos"
 )
 
 // MethodCall represents a method call expression x.name(args). Soft marks x.?name(args): a soft read of x.?name
@@ -12,19 +12,19 @@ import (
 type MethodCall struct {
 	Object     ast.Expression
 	MethodName string
-	MethodPos  core.Pos
-	LParen     core.Pos
+	MethodPos  pos.Pos
+	LParen     pos.Pos
 	Args       []ast.Expression
-	Ellipsis   core.Pos
-	RParen     core.Pos
+	Ellipsis   pos.Pos
+	RParen     pos.Pos
 	Soft       bool
 }
 
-func (e *MethodCall) Pos() core.Pos {
+func (e *MethodCall) Pos() pos.Pos {
 	return e.Object.Pos()
 }
 
-func (e *MethodCall) End() core.Pos {
+func (e *MethodCall) End() pos.Pos {
 	return e.RParen + 1
 }
 
@@ -57,8 +57,4 @@ func (e *MethodCall) IsCompositeLiteral() bool {
 
 func (e *MethodCall) IsCallExpression() bool {
 	return true
-}
-
-func (e *MethodCall) LiteralToValue() (core.Value, bool) {
-	return core.Undefined, false
 }

@@ -2,7 +2,7 @@ package expression
 
 import (
 	"github.com/jokruger/kavun/ast"
-	"github.com/jokruger/kavun/core"
+	"github.com/jokruger/kavun/internal/ast/pos"
 )
 
 // Range represents a bare range literal: "low..high" or "low..high:step". Unlike Slice, it has no receiver — it is
@@ -15,11 +15,11 @@ type Range struct {
 	Step ast.Expression
 }
 
-func (e *Range) Pos() core.Pos {
+func (e *Range) Pos() pos.Pos {
 	return e.Low.Pos()
 }
 
-func (e *Range) End() core.Pos {
+func (e *Range) End() pos.Pos {
 	if e.Step != nil {
 		return e.Step.End()
 	}
@@ -48,8 +48,4 @@ func (e *Range) IsCompositeLiteral() bool {
 func (e *Range) IsCallExpression() bool {
 	// De-sugars to a call to the range() builtin.
 	return true
-}
-
-func (e *Range) LiteralToValue() (core.Value, bool) {
-	return core.Undefined, false
 }

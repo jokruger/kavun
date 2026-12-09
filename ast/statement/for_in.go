@@ -2,12 +2,12 @@ package statement
 
 import (
 	"github.com/jokruger/kavun/ast"
-	"github.com/jokruger/kavun/core"
+	"github.com/jokruger/kavun/internal/ast/pos"
 )
 
 // ForIn represents a for-in statement.
 type ForIn struct {
-	ForPos   core.Pos
+	ForPos   pos.Pos
 	Key      ast.Identifier
 	Value    ast.Identifier
 	Iterable ast.Expression
@@ -32,12 +32,12 @@ type ForInDecl struct {
 func (s *ForIn) StatementNode() {}
 
 // Pos returns the position of first character belonging to the node.
-func (s *ForIn) Pos() core.Pos {
+func (s *ForIn) Pos() pos.Pos {
 	return s.ForPos
 }
 
 // End returns the position of first character immediately after the node.
-func (s *ForIn) End() core.Pos {
+func (s *ForIn) End() pos.Pos {
 	return s.Body.End()
 }
 

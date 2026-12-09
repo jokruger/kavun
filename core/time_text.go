@@ -3,7 +3,6 @@ package core
 import (
 	"errors"
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -13,13 +12,15 @@ import (
 
 	"github.com/jokruger/kavun/core/value"
 	"github.com/jokruger/kavun/errs"
+	"github.com/jokruger/kavun/internal/timetext"
 )
 
 // This file is the time type's text and calendar codec: the canonical grammar (ParseTimeText), the layout
 // language in both directions (strftime renders, strptime reads — the two directive tables live side by side
-// here so they cannot drift apart), the zone loader, and the checked wall-clock builder every construction
-// and calendar-arithmetic path goes through. Nothing here normalizes: a part outside its range, a wall clock
-// a zone skips, or one it repeats is an error, never a silently different instant.
+// here so they cannot drift apart), the zone loader, and calendar arithmetic. The strict grammar itself, the
+// scanner and the checked wall-clock builder every construction and calendar-arithmetic path goes through live in
+// internal/timetext, which the parser reads time and date literals with too. Nothing here normalizes: a part
+// outside its range, a wall clock a zone skips, or one it repeats is an error, never a silently different instant.
 
 // ZeroTime is the time type's zero value, `time()`: the unix epoch in UTC. It is the instant whose `int()`
 // is 0, and the midnight of `date()`'s zero day, so the two zero values agree. Truthiness compares against
@@ -31,11 +32,6 @@ func isZeroTime(t time.Time) bool {
 	return t.Equal(ZeroTime)
 }
 
-const (
-	minTimeYear = 1
-	maxTimeYear = 9999
-)
-
 // ParseTimeText reads the canonical time text:
 //
 //	YYYY-MM-DD [ ('T' | ' ') HH:MM [ ':' SS [ '.' f{1,9} ] ] ] [ 'Z' | ±HH:MM | ±HHMM ]
@@ -44,143 +40,7 @@ const (
 // UTC; 'Z' and a zero offset are UTC; any other offset is a fixed zone. Anything else is an error that names
 // the byte offset where reading stopped.
 func ParseTimeText(s string) (time.Time, error) {
-	p := timeScanner{s: s}
-	y, ok := p.digits(4)
-	if !ok {
-		return time.Time{}, p.fail("expected a 4-digit year")
-	}
-	if !p.lit('-') {
-		return time.Time{}, p.fail("expected '-' after the year")
-	}
-	mo, ok := p.digits(2)
-	if !ok {
-		return time.Time{}, p.fail("expected a 2-digit month")
-	}
-	if !p.lit('-') {
-		return time.Time{}, p.fail("expected '-' after the month")
-	}
-	d, ok := p.digits(2)
-	if !ok {
-		return time.Time{}, p.fail("expected a 2-digit day")
-	}
-	var h, mi, sec, ns int
-	if p.lit('T') || p.lit(' ') {
-		if h, ok = p.digits(2); !ok {
-			return time.Time{}, p.fail("expected a 2-digit hour")
-		}
-		if !p.lit(':') {
-			return time.Time{}, p.fail("expected ':' after the hour")
-		}
-		if mi, ok = p.digits(2); !ok {
-			return time.Time{}, p.fail("expected 2-digit minutes")
-		}
-		if p.lit(':') {
-			if sec, ok = p.digits(2); !ok {
-				return time.Time{}, p.fail("expected 2-digit seconds")
-			}
-			if p.lit('.') {
-				start := p.i
-				for p.i < len(p.s) && p.i-start < 9 && isASCIIDigit(p.s[p.i]) {
-					p.i++
-				}
-				n := p.i - start
-				if n == 0 {
-					return time.Time{}, p.fail("expected 1 to 9 fraction digits")
-				}
-				if p.i < len(p.s) && isASCIIDigit(p.s[p.i]) {
-					return time.Time{}, p.fail("more than 9 fraction digits")
-				}
-				f, _ := strconv.Atoi(p.s[start:p.i])
-				for ; n < 9; n++ {
-					f *= 10
-				}
-				ns = f
-			}
-		}
-	}
-	loc := time.UTC
-	if p.lit('Z') {
-		// UTC
-	} else if p.i < len(p.s) && (p.s[p.i] == '+' || p.s[p.i] == '-') {
-		off, err := p.offset(true)
-		if err != nil {
-			return time.Time{}, err
-		}
-		loc = fixedZone(off)
-	}
-	if p.i != len(p.s) {
-		return time.Time{}, p.fail("unexpected text")
-	}
-	return buildTime(y, mo, d, h, mi, sec, ns, loc, nil)
-}
-
-// timeScanner is the cursor both parsers share. Errors carry the byte offset where reading stopped.
-type timeScanner struct {
-	s string
-	i int
-}
-
-func (p *timeScanner) fail(what string) error {
-	return fmt.Errorf("%s at offset %d", what, p.i)
-}
-
-func (p *timeScanner) lit(c byte) bool {
-	if p.i < len(p.s) && p.s[p.i] == c {
-		p.i++
-		return true
-	}
-	return false
-}
-
-// digits reads exactly n ASCII digits.
-func (p *timeScanner) digits(n int) (int, bool) {
-	if p.i+n > len(p.s) {
-		return 0, false
-	}
-	v := 0
-	for k := 0; k < n; k++ {
-		c := p.s[p.i+k]
-		if !isASCIIDigit(c) {
-			return 0, false
-		}
-		v = v*10 + int(c-'0')
-	}
-	p.i += n
-	return v, true
-}
-
-// offset reads ±HHMM, or also ±HH:MM when colon is allowed, and answers it in seconds east of UTC.
-func (p *timeScanner) offset(colon bool) (int, error) {
-	sign := 1
-	if p.s[p.i] == '-' {
-		sign = -1
-	}
-	p.i++
-	h, ok := p.digits(2)
-	if !ok {
-		return 0, p.fail("expected a 2-digit offset hour")
-	}
-	if colon {
-		p.lit(':')
-	}
-	m, ok := p.digits(2)
-	if !ok {
-		return 0, p.fail("expected 2-digit offset minutes")
-	}
-	if h > 23 || m > 59 {
-		return 0, p.fail("offset out of range")
-	}
-	return sign * (h*3600 + m*60), nil
-}
-
-func isASCIIDigit(c byte) bool { return c >= '0' && c <= '9' }
-
-// fixedZone answers the location for a fixed offset: UTC itself for zero, so `Z` and `+00:00` read alike.
-func fixedZone(off int) *time.Location {
-	if off == 0 {
-		return time.UTC
-	}
-	return time.FixedZone("", off)
+	return timetext.ParseTime(s)
 }
 
 var zoneCache sync.Map // name -> *time.Location
@@ -238,90 +98,11 @@ func TimeHasNamedZone(t time.Time) bool {
 	return zoneNameOf(t) != ""
 }
 
-// buildTime is the checked wall-clock builder: every part must be in range (no normalization), and the wall
-// clock must name exactly one instant in loc. A clock a DST gap skips raises; a clock a DST overlap repeats
-// raises unless offset (seconds east of UTC) picks one of the two. A non-nil offset that matches neither — or,
-// for a zone without the ambiguity, the one instant — raises too.
-func buildTime(y, mo, d, h, mi, s, ns int, loc *time.Location, offset *int) (time.Time, error) {
-	if y < minTimeYear || y > maxTimeYear {
-		return time.Time{}, fmt.Errorf("year %d out of range %d..%d", y, minTimeYear, maxTimeYear)
-	}
-	if mo < 1 || mo > 12 {
-		return time.Time{}, fmt.Errorf("month %d out of range 1..12", mo)
-	}
-	if dim := civil.DaysInMonth(y, civil.Month(mo)); d < 1 || d > dim {
-		return time.Time{}, fmt.Errorf("day %d out of range 1..%d", d, dim)
-	}
-	if h < 0 || h > 23 {
-		return time.Time{}, fmt.Errorf("hour %d out of range 0..23", h)
-	}
-	if mi < 0 || mi > 59 {
-		return time.Time{}, fmt.Errorf("minute %d out of range 0..59", mi)
-	}
-	if s < 0 || s > 59 {
-		return time.Time{}, fmt.Errorf("second %d out of range 0..59", s)
-	}
-	if ns < 0 || ns > 999_999_999 {
-		return time.Time{}, fmt.Errorf("nanosecond %d out of range 0..999999999", ns)
-	}
-
-	wall := time.Date(y, time.Month(mo), d, h, mi, s, ns, time.UTC)
-	found := wallClockInstants(y, mo, d, h, mi, s, ns, loc)
-	switch {
-	case len(found) == 0:
-		return time.Time{}, fmt.Errorf("%s does not exist in zone %s (a daylight-saving gap)", wall.Format("2006-01-02 15:04:05"), loc)
-	case offset != nil:
-		for _, u := range found {
-			if _, off := u.Zone(); off == *offset {
-				return u, nil
-			}
-		}
-		return time.Time{}, fmt.Errorf("zone_offset %d does not match zone %s at %s", *offset, loc, wall.Format("2006-01-02 15:04:05"))
-	case len(found) > 1:
-		return time.Time{}, &timeOverlapError{fmt.Sprintf("%s occurs twice in zone %s (a daylight-saving overlap)", wall.Format("2006-01-02 15:04:05"), loc)}
-	}
-	return found[0], nil
-}
-
-// timeOverlapError is buildTime's refusal of a wall clock a daylight-saving overlap repeats — the one refusal a
-// zone_offset settles, which the time({…}) constructor names in its hint.
-type timeOverlapError struct{ msg string }
-
-func (e *timeOverlapError) Error() string { return e.msg }
-
-// wallClockInstants answers the instants whose wall clock in loc reads (y..ns), earliest first: none in a DST
-// gap, two in an overlap, one otherwise. The parts must already be in range.
-func wallClockInstants(y, mo, d, h, mi, s, ns int, loc *time.Location) []time.Time {
-	wall := time.Date(y, time.Month(mo), d, h, mi, s, ns, time.UTC)
-	matches := func(u time.Time) bool {
-		uy, um, ud := u.Date()
-		uh, umi, us := u.Clock()
-		return uy == y && int(um) == mo && ud == d && uh == h && umi == mi && us == s
-	}
-	// wall shifted back by each offset loc uses around it; a zone changes offset at most once in any short span,
-	// so the offsets in force a day and a half either side are every candidate there is
-	var found []time.Time
-	seen := map[int]bool{}
-	for _, probe := range []time.Time{wall.Add(-36 * time.Hour), wall, wall.Add(36 * time.Hour)} {
-		_, off := probe.In(loc).Zone()
-		if seen[off] {
-			continue
-		}
-		seen[off] = true
-		u := wall.Add(-time.Duration(off) * time.Second).In(loc)
-		if matches(u) {
-			found = append(found, u)
-		}
-	}
-	slices.SortFunc(found, func(a, b time.Time) int { return a.Compare(b) })
-	return found
-}
-
 // rebuildWallClock rebuilds t's wall clock on a new calendar day (y, mo, d) in t's own zone, under the
 // wall-clock rule. It is how calendar arithmetic keeps the clock.
 func rebuildWallClock(t time.Time, y, mo, d int) (time.Time, error) {
 	h, mi, s := t.Clock()
-	return buildTime(y, mo, d, h, mi, s, t.Nanosecond(), t.Location(), nil)
+	return timetext.BuildTime(y, mo, d, h, mi, s, t.Nanosecond(), t.Location(), nil)
 }
 
 // timeShiftDays is t moved by n calendar days in its own zone, the wall clock kept.
@@ -405,7 +186,7 @@ func ParseTimeLayout(s, layout string) (time.Time, error) {
 			t = time.Unix(0, n)
 		}
 		t = t.UTC()
-		if t.Year() < minTimeYear || t.Year() > maxTimeYear {
+		if t.Year() < timetext.MinYear || t.Year() > timetext.MaxYear {
 			return time.Time{}, fmt.Errorf("result out of range")
 		}
 		return t, nil
@@ -523,7 +304,7 @@ func parseStrictInt(s string) (int64, error) {
 		return 0, fmt.Errorf("expected an integer")
 	}
 	for i := 0; i < len(body); i++ {
-		if !isASCIIDigit(body[i]) {
+		if !timetext.IsDigit(body[i]) {
 			return 0, fmt.Errorf("expected an integer at offset %d", i+len(s)-len(body))
 		}
 	}
@@ -552,7 +333,7 @@ var (
 // runs. Every other byte must match literally. Unset fields default to the zero value's
 // (1970-01-01T00:00:00Z); the result goes through the same checked builder as every construction.
 func strptime(s, layout string) (time.Time, error) {
-	p := timeScanner{s: s}
+	p := timetext.Scanner{S: s}
 	y, mo, d, h, mi, sec, ns := 1970, 1, 1, 0, 0, 0, 0
 	yday, h12, weekday := -1, -1, -1
 	pm := -1 // -1 unset, 0 AM, 1 PM
@@ -564,8 +345,8 @@ func strptime(s, layout string) (time.Time, error) {
 	for k := 0; k < len(layout); k++ {
 		c := layout[k]
 		if c != '%' {
-			if !p.lit(c) {
-				return time.Time{}, p.fail(fmt.Sprintf("expected %q", string(c)))
+			if !p.Lit(c) {
+				return time.Time{}, p.Fail(fmt.Sprintf("expected %q", string(c)))
 			}
 			continue
 		}
@@ -573,33 +354,33 @@ func strptime(s, layout string) (time.Time, error) {
 		var ok bool
 		switch dir := layout[k]; dir {
 		case 'Y':
-			y, ok = p.digits(4)
+			y, ok = p.Digits(4)
 		case 'm':
-			mo, ok = p.digits(2)
+			mo, ok = p.Digits(2)
 			hasMD = true
 		case 'd':
-			d, ok = p.digits(2)
+			d, ok = p.Digits(2)
 			hasMD = true
 		case 'e':
-			if p.lit(' ') {
-				d, ok = p.digits(1)
+			if p.Lit(' ') {
+				d, ok = p.Digits(1)
 			} else {
-				d, ok = p.digits(2)
+				d, ok = p.Digits(2)
 			}
 			hasMD = true
 		case 'j':
-			yday, ok = p.digits(3)
+			yday, ok = p.Digits(3)
 		case 'H':
-			h, ok = p.digits(2)
+			h, ok = p.Digits(2)
 		case 'I':
-			h12, ok = p.digits(2)
+			h12, ok = p.Digits(2)
 		case 'M':
-			mi, ok = p.digits(2)
+			mi, ok = p.Digits(2)
 		case 'S':
-			sec, ok = p.digits(2)
+			sec, ok = p.Digits(2)
 		case 'f':
 			var us int
-			us, ok = p.digits(6)
+			us, ok = p.Digits(6)
 			ns = us * 1000
 		case 'p', 'P':
 			am, pmText := "AM", "PM"
@@ -607,21 +388,21 @@ func strptime(s, layout string) (time.Time, error) {
 				am, pmText = "am", "pm"
 			}
 			switch {
-			case strings.HasPrefix(p.s[p.i:], am):
+			case strings.HasPrefix(p.S[p.I:], am):
 				pm, ok = 0, true
-				p.i += 2
-			case strings.HasPrefix(p.s[p.i:], pmText):
+				p.I += 2
+			case strings.HasPrefix(p.S[p.I:], pmText):
 				pm, ok = 1, true
-				p.i += 2
+				p.I += 2
 			}
 		case 'B', 'b':
 			for i, n := range monthNames {
 				if dir == 'b' {
 					n = n[:3]
 				}
-				if strings.HasPrefix(p.s[p.i:], n) {
+				if strings.HasPrefix(p.S[p.I:], n) {
 					mo, ok = i+1, true
-					p.i += len(n)
+					p.I += len(n)
 					break
 				}
 			}
@@ -631,48 +412,48 @@ func strptime(s, layout string) (time.Time, error) {
 				if dir == 'a' {
 					n = n[:3]
 				}
-				if strings.HasPrefix(p.s[p.i:], n) {
+				if strings.HasPrefix(p.S[p.I:], n) {
 					weekday, ok = i, true
-					p.i += len(n)
+					p.I += len(n)
 					break
 				}
 			}
 		case 'z':
-			if p.i < len(p.s) && (p.s[p.i] == '+' || p.s[p.i] == '-') {
-				off, err := p.offset(false)
+			if p.I < len(p.S) && (p.S[p.I] == '+' || p.S[p.I] == '-') {
+				off, err := p.Offset(false)
 				if err != nil {
 					return time.Time{}, err
 				}
 				offset, ok = &off, true
 			}
 		case 's':
-			start := p.i
-			if p.lit('-') {
+			start := p.I
+			if p.Lit('-') {
 				// sign
 			}
-			for p.i < len(p.s) && isASCIIDigit(p.s[p.i]) {
-				p.i++
+			for p.I < len(p.S) && timetext.IsDigit(p.S[p.I]) {
+				p.I++
 			}
-			n, err := parseStrictInt(p.s[start:p.i])
+			n, err := parseStrictInt(p.S[start:p.I])
 			if err != nil {
 				return time.Time{}, err
 			}
 			unix, ok, hasUnix = n, true, true
 		case 'n':
-			ok = p.lit('\n')
+			ok = p.Lit('\n')
 		case 't':
-			ok = p.lit('\t')
+			ok = p.Lit('\t')
 		case '%':
-			ok = p.lit('%')
+			ok = p.Lit('%')
 		default:
 			return time.Time{}, layoutErr("unknown directive %%%c", dir) // unreachable: CheckTimeLayout admitted it
 		}
 		if !ok {
-			return time.Time{}, p.fail(fmt.Sprintf("text does not match %%%c", layout[k]))
+			return time.Time{}, p.Fail(fmt.Sprintf("text does not match %%%c", layout[k]))
 		}
 	}
-	if p.i != len(p.s) {
-		return time.Time{}, p.fail("unexpected text")
+	if p.I != len(p.S) {
+		return time.Time{}, p.Fail("unexpected text")
 	}
 
 	if hasUnix {
@@ -700,9 +481,9 @@ func strptime(s, layout string) (time.Time, error) {
 	}
 	loc := time.UTC
 	if offset != nil {
-		loc = fixedZone(*offset)
+		loc = timetext.FixedZone(*offset)
 	}
-	t, err := buildTime(y, mo, d, h, mi, sec, ns, loc, nil)
+	t, err := timetext.BuildTime(y, mo, d, h, mi, sec, ns, loc, nil)
 	if err != nil {
 		return time.Time{}, err
 	}
