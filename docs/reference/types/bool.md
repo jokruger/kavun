@@ -186,20 +186,20 @@ truthiness, spelled `is_true`/`!!x`.
 
 ## Members
 
-- [`array([default]) -> array`](#array)
-- [`bool([default]) -> bool`](#bool)
-- [`copy() -> bool`](#copy)
-- [`decimal([default]) -> decimal`](#decimal)
-- [`float([default]) -> float`](#float)
-- [`format([spec]) -> string`](#format)
-- [`freeze() -> bool`](#freeze)
-- [`int([default]) -> int`](#int)
-- [`is_true() -> bool`](#is_true)
-- [`runes([default]) -> runes`](#runes)
-- [`string([default]) -> string`](#string)
+- [`array([any default]) array`](#array)
+- [`bool([any default]) bool`](#bool)
+- [`copy() bool`](#copy)
+- [`decimal([any default]) decimal`](#decimal)
+- [`float([any default]) float`](#float)
+- [`format([string spec]) string`](#format)
+- [`freeze() bool`](#freeze)
+- [`int([any default]) int`](#int)
+- [`is_true() bool`](#is_true)
+- [`runes([any default]) runes`](#runes)
+- [`string([any default]) string`](#string)
 
 <a id="array"></a>
-### `array([default]) -> array`
+### `array([any default]) array`
 
 Answer a new one-element `array` holding the receiver.
 
@@ -210,7 +210,7 @@ true.array()        // => [true]
 ```
 
 <a id="bool"></a>
-### `bool([default]) -> bool`
+### `bool([any default]) bool`
 
 Answer the receiver, the identity conversion.
 
@@ -219,7 +219,7 @@ true.bool()     // => true — identity
 ```
 
 <a id="copy"></a>
-### `copy() -> bool`
+### `copy() bool`
 
 Answer the receiver — a `bool` is always immutable.
 
@@ -231,7 +231,7 @@ true.freeze()   // => true
 ```
 
 <a id="decimal"></a>
-### `decimal([default]) -> decimal`
+### `decimal([any default]) decimal`
 
 Answer `1d` for `true` and `0d` for `false`.
 
@@ -241,7 +241,7 @@ decimal(false)  // => 0d
 ```
 
 <a id="float"></a>
-### `float([default]) -> float`
+### `float([any default]) float`
 
 Answer `1.0` for `true` and `0.0` for `false`.
 
@@ -252,7 +252,7 @@ float(false)    // => 0.0
 ```
 
 <a id="format"></a>
-### `format([spec]) -> string`
+### `format([string spec]) string`
 
 Render the value per the [format mini-language](../../format_mini_language.md).
 
@@ -264,12 +264,12 @@ false.format("d")     // => "0"
 ```
 
 <a id="freeze"></a>
-### `freeze() -> bool`
+### `freeze() bool`
 
 Answer the receiver — a `bool` is always immutable; see [`copy`](#copy).
 
 <a id="int"></a>
-### `int([default]) -> int`
+### `int([any default]) int`
 
 Answer `1` for `true` and `0` for `false`.
 
@@ -279,7 +279,7 @@ false.int()     // => 0
 ```
 
 <a id="is_true"></a>
-### `is_true() -> bool`
+### `is_true() bool`
 
 Report truthiness: `false` is falsy (`!!x` ⟺ `x != bool()`).
 
@@ -296,7 +296,7 @@ is_true(len)          // Error: invalid_value — a function has no truth value
 ```
 
 <a id="runes"></a>
-### `runes([default]) -> runes`
+### `runes([any default]) runes`
 
 Answer the bool's text as `runes`; see [`string`](#string).
 
@@ -308,7 +308,7 @@ The `default` is taken for interface uniformity — every conversion carries it 
 conversion is total.
 
 <a id="string"></a>
-### `string([default]) -> string`
+### `string([any default]) string`
 
 Answer the bool's text, `"true"` or `"false"`.
 

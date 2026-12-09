@@ -1,5 +1,5 @@
 {
-  "schema": 1,
+  "schema": 2,
   "origin": "example.com/fixture",
   "core_version": "0.0",
   "types": [
@@ -147,17 +147,19 @@
           "name": "pad_start",
           "pure": true,
           "signature": {
-            "template": "(n[, fill])",
+            "template": "(int n[, string | rune fill])",
             "arity": 1,
             "variadic": true,
             "readings": [
               {
                 "params": [
                   {
-                    "name": "n"
+                    "name": "n",
+                    "type": "int"
                   },
                   {
                     "name": "fill",
+                    "type": "string | rune",
                     "optional": 1
                   }
                 ]
@@ -165,6 +167,11 @@
             ]
           },
           "result": "widget",
+          "results": [
+            {
+              "type": "widget"
+            }
+          ],
           "summary": "Pad at the front until length `n`; see [`pad_end`](kavun:type/widget/pad_end).",
           "doc": [],
           "pos": {
@@ -201,7 +208,7 @@
           "name": "splice",
           "pure": true,
           "signature": {
-            "template": "([start[, delete_count]]) | (start, delete_count, ...items)",
+            "template": "([int start[, int delete_count]]) | (int start, int delete_count, any ...items)",
             "arity": 0,
             "variadic": true,
             "readings": [
@@ -209,10 +216,12 @@
                 "params": [
                   {
                     "name": "start",
+                    "type": "int",
                     "optional": 1
                   },
                   {
                     "name": "delete_count",
+                    "type": "int",
                     "optional": 2
                   }
                 ]
@@ -220,17 +229,25 @@
               {
                 "params": [
                   {
-                    "name": "start"
+                    "name": "start",
+                    "type": "int"
                   },
                   {
-                    "name": "delete_count"
+                    "name": "delete_count",
+                    "type": "int"
                   }
                 ],
-                "rest": "items"
+                "rest": "items",
+                "rest_type": "any"
               }
             ]
           },
           "result": "widget",
+          "results": [
+            {
+              "type": "widget"
+            }
+          ],
           "summary": "Remove `delete_count` parts at `start`, then insert the items there.",
           "doc": [],
           "pos": {

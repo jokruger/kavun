@@ -23,9 +23,11 @@ import (
 	"github.com/jokruger/kavun/signature"
 )
 
-// SchemaVersion is the schema this package reads and writes. It is bumped only by an incompatible change: a field
-// added is not one (a reader ignores the fields it does not know), so Read refuses only a greater schema.
-const SchemaVersion = 1
+// SchemaVersion is the schema this package reads and writes. It is bumped by a change a reader must know of to read
+// a callable right — schema 2: a callable declared by a function header (Callable.Results), its parameters' types
+// and defaults (signature.Param) — and Read refuses only a greater schema: a field added is ignored by a reader that
+// does not know it.
+const SchemaVersion = 2
 
 // FileName is the name of the reference file at a module's root.
 const FileName = "kavun_reference.json"
@@ -74,15 +76,81 @@ type Builtins struct {
 	Functions []Callable `json:"functions"`
 }
 
-// Callable is a member, a builtin function or a module function.
+// Callable is a member, a builtin function or a module function. It is declared by a function header —
+// `func(int n, string | rune fill = ' ') string`, several joined by " | " — or by a template and a result,
+// `(n[, fill]) -> array`. A header's parameters, with their types and defaults, are its signature's readings; its
+// result declaration is Result as written and Results entry by entry. The other form's Result is free text and its
+// Results is nil.
 type Callable struct {
 	Name      string    `json:"name"`
 	Pure      bool      `json:"pure"`
 	Signature Signature `json:"signature"`
-	Result    string    `json:"result"` // what it answers, free text as declared
+	Result    string    `json:"result"`            // what it answers: the result declaration as written, or free text
+	Results   []Result  `json:"results,omitempty"` // a header's results, in order; nil for the template form
 	Summary   string    `json:"summary"`
 	Doc       Doc       `json:"doc"`
 	Pos       Pos       `json:"pos"`
+}
+
+// Result is one result of a function header's result declaration: its type expression as written (`int`,
+// `string | runes`), and for a named result its name and whether it is marked `?` (it may be absent).
+type Result struct {
+	Name string `json:"name,omitempty"`
+	Type string `json:"type"`
+	Soft bool   `json:"soft,omitempty"`
+}
+
+// IsHeader reports whether the callable is declared by a function header.
+func (c Callable) IsHeader() bool {
+	return len(c.Results) > 0
+}
+
+// Declaration answers a header-declared callable's declaration as written: its headers joined by " | ", the result
+// after the last — `func(int n, string | rune fill = ' ') string`, `func() | func(int stop) range`; "" for the
+// template form.
+func (c Callable) Declaration() string {
+	if !c.IsHeader() {
+		return ""
+	}
+	var headers []string
+	for _, r := range c.Signature.ReadingTexts() {
+		headers = append(headers, "func"+r)
+	}
+	return strings.Join(headers, " | ") + " " + c.Result
+}
+
+// ReadingTexts answers the readings of the template, verbatim with their parentheses, in order: "(a) | (int b)" is
+// "(a)" and "(int b)". A reading ends at the ")" that closes its "(" — brackets nest, a quoted default is skipped —,
+// so a type union or a default holding " | " stays inside its reading.
+func (s Signature) ReadingTexts() []string {
+	template := s.Template
+	var out []string
+	depth, start := 0, 0
+	var quote byte
+	for i := 0; i < len(template); i++ {
+		c := template[i]
+		switch {
+		case quote != 0:
+			if c == '\\' && quote != '`' {
+				i++
+			} else if c == quote {
+				quote = 0
+			}
+		case c == '"' || c == '\'' || c == '`':
+			quote = c
+		case c == '(' || c == '[' || c == '{':
+			if depth == 0 {
+				start = i
+			}
+			depth++
+		case c == ')' || c == ']' || c == '}':
+			depth--
+			if depth == 0 {
+				out = append(out, template[start:i+1])
+			}
+		}
+	}
+	return out
 }
 
 // Constant is a module constant. Type is free text as declared.
@@ -257,9 +325,15 @@ func normalizeCallables(cs []Callable) []Callable {
 	for i := range cs {
 		c := &cs[i]
 		c.Doc = nonNil(c.Doc)
+		c.Results = slices.Clone(c.Results)                               // nil stays nil: the template form has none
 		c.Signature.Readings = slices.Clone(nonNil(c.Signature.Readings)) // a clone: Write must not touch the caller's
 		for j := range c.Signature.Readings {
-			c.Signature.Readings[j].Params = nonNil(c.Signature.Readings[j].Params)
+			params := slices.Clone(nonNil(c.Signature.Readings[j].Params))
+			for k := range params {
+				// not written: a marked parameter is one written with '?' or a default (signature.Param)
+				params[k].Marked = params[k].Soft || params[k].Default != ""
+			}
+			c.Signature.Readings[j].Params = params
 		}
 	}
 	return cs

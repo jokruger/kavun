@@ -1158,16 +1158,11 @@ func FormatWithSpec(v Value, id member.ID, args []Value) (Value, error) {
 	}
 	f := ""
 	if len(args) == 1 {
-		// the spec is text: string, runes or bytes — not anything that merely renders (format(5) raises)
-		switch a := args[0]; a.Type {
-		case value.String:
-			f = *(*string)(a.Ptr)
-		case value.Runes:
-			f = text.EncodeText((*Runes)(a.Ptr).Elements)
-		case value.Bytes:
-			f = string((*Bytes)(a.Ptr).Elements)
-		default:
-			return Undefined, errs.NewInvalidArgumentTypeError(name, "first", "string, runes or bytes", a.TypeName())
+		// the spec is a text parameter (TextArg): string, runes, bytes, rune or byte — not anything that merely
+		// renders (format(5) raises)
+		var err error
+		if f, err = TextArg(name, "spec", args[0]); err != nil {
+			return Undefined, err
 		}
 	}
 	sp, err := fspec.Parse(f)

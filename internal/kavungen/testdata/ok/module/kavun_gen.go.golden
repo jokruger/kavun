@@ -17,7 +17,8 @@ var segmentMethods = []core.Method{
 // init registers the path module declared by the //kavun:module, //kavun:fn and //kavun:const directives.
 func init() {
 	m := core.NewModule(value.ModulePath, "path", true)
-	m.PureFn(members.Join, 0, "(...parts)", pathJoin)
+	m.PureFn(members.Join, 0, "(string ...parts)", pathJoin)
+	m.Returns(members.Join, "string")
 	m.PureFn(members.Base, 1, "(p)", pathBase)
 	m.Const(members.PathListSeparator, constPathListSeparator)
 	m.Const(members.PathSeparator, constPathSeparator)

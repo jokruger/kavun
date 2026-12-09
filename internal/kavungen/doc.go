@@ -11,11 +11,11 @@
 // second sentence (". " and an upper-case letter) is refused — and the rest is a markdown body.
 //
 //	//kavun:type <name>                                                 free-standing, in <stem>.go
-//	//kavun:member <name> pure|impure <template> -> <result>            on the member body, in <stem>[_members].go
+//	//kavun:member <name> pure|impure func(<params>) <result>           on the member body, in <stem>[_members].go
 //	//kavun:builtins                                                    free-standing: opens the builtins
-//	//kavun:builtin <name> slot=<n> pure|impure <template> -> <result>  on the builtin body
+//	//kavun:builtin <name> slot=<n> pure|impure func(<params>) <result> on the builtin body
 //	//kavun:module <name> id=<go ident> pure|impure                     free-standing: the package's module
-//	//kavun:fn <name> slot=<n> pure|impure <template> -> <result>       on the module function body
+//	//kavun:fn <name> slot=<n> pure|impure func(<params>) <result>      on the module function body
 //	//kavun:const <name> -> <type>                                      on the package-level var holding the value
 //	//kavun:names                                                       on a package-level map[member.ID]string var
 //
@@ -24,11 +24,14 @@
 // allowed only in a package that declares a //kavun:module); its table is named after the root file's stem, as every
 // table is.
 //
-// A template is a signature template (signature.Parse), held to the native convention the grammar does not
-// enforce: every parameter name lowercase ASCII snake_case ([a-z_][a-z0-9_]*), each once per reading (the blank "_"
-// included; checkNativeParams). The result after ` -> ` is free text to the end of the line
-// — `-> array`, `-> [dir, file]`, `-> undefined`, `-> value` where the type depends on the input — and is documentation
-// only: it reaches the reference, never the table. Source order carries no meaning: entries may sit anywhere in their
+// A member, builtin or fn is declared by a function header, `func(int n, string | rune fill = ' ') string` (header.go:
+// parsed by the compiler's parser, several headers joined by " | ", the optional group "[, T name]"); its template —
+// the table's, the reference's, the count error's — is the header's parameter lists as written, joined by " | ". It
+// may also be declared by a signature template and a result, `(n[, fill]) -> array`: the template (signature.Parse)
+// held to the native convention the grammar does not enforce — every parameter name lowercase ASCII snake_case
+// ([a-z_][a-z0-9_]*), each once per reading (the blank "_" included), none typed or marked (checkNativeParams) —
+// and the result after ` -> ` free text to the end of the line (`-> array`, `-> [dir, file]`, `-> value`),
+// documentation only: it reaches the reference, never the table. Source order carries no meaning: entries may sit anywhere in their
 // files, and the reference lists them alphabetically. The generated kavun_gen.go holds, per package: `var <stem>Methods =
 // []Method{…}` for each type with a members file (its descriptor says `Methods: <stem>Methods,`; a type whose
 // <stem>_members.go does not exist — record — gets no table, and its descriptor is untouched; a members file

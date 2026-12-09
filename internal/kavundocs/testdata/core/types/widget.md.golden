@@ -28,9 +28,9 @@ w.len()   // 0
 - [`is_true() -> bool`](#is_true)
 - [`len() -> int`](#len)
 - [`pad_end(n[, fill]) -> widget`](#pad_end)
-- [`pad_start(n[, fill]) -> widget`](#pad_start)
+- [`pad_start(int n[, string | rune fill]) widget`](#pad_start)
 - [`shuffle(g) -> widget`](#shuffle)
-- [`splice([start[, delete_count]]) -> widget` / `splice(start, delete_count, ...items) -> widget`](#splice)
+- [`splice([int start[, int delete_count]]) widget` / `splice(int start, int delete_count, any ...items) widget`](#splice)
 
 <a id="is_true"></a>
 ### `is_true() -> bool`
@@ -73,7 +73,7 @@ w.each(func(x) {
 | below the length | unchanged |
 
 <a id="pad_start"></a>
-### `pad_start(n[, fill]) -> widget`
+### `pad_start(int n[, string | rune fill]) widget`
 
 Pad at the front until length `n`; see [`pad_end`](#pad_end).
 
@@ -83,6 +83,6 @@ Pad at the front until length `n`; see [`pad_end`](#pad_end).
 Shuffle the parts with the generator `g`.
 
 <a id="splice"></a>
-### `splice([start[, delete_count]]) -> widget` / `splice(start, delete_count, ...items) -> widget`
+### `splice([int start[, int delete_count]]) widget` / `splice(int start, int delete_count, any ...items) widget`
 
 Remove `delete_count` parts at `start`, then insert the items there.

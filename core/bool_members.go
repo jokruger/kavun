@@ -19,7 +19,7 @@ import (
 // false.format("d")     // => "0"
 // ```
 //
-//kavun:member format pure ([spec]) -> string
+//kavun:member format pure func([string spec]) string
 func boolFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return FormatWithSpec(v, id, args)
 }
@@ -38,7 +38,7 @@ func boolFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // is_true(len)          // Error: invalid_value — a function has no truth value
 // ```
 //
-//kavun:member is_true pure () -> bool
+//kavun:member is_true pure func() bool
 func boolIsTrue(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 	t, err := ValueTypes[v.Type].IsTrue(v)
 	if err != nil {
@@ -56,14 +56,14 @@ func boolIsTrue(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 // true.freeze()   // => true
 // ```
 //
-//kavun:member copy pure () -> bool
+//kavun:member copy pure func() bool
 func boolCopy(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 	return v, nil
 }
 
 // Answer the receiver — a `bool` is always immutable; see [`copy`](#copy).
 //
-//kavun:member freeze pure () -> bool
+//kavun:member freeze pure func() bool
 func boolFreeze(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 	return v, nil
 }
@@ -76,7 +76,7 @@ func boolFreeze(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 // true.array()        // => [true]
 // ```
 //
-//kavun:member array pure ([default]) -> array
+//kavun:member array pure func([any default]) array
 func boolArray(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return ConvMember(id.String(), boolTypeName, args, true, NewArrayValue([]Value{v}, false))
 }
@@ -90,7 +90,7 @@ func boolArray(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // The `default` is taken for interface uniformity — every conversion carries it — and is never used: the
 // conversion is total.
 //
-//kavun:member string pure ([default]) -> string
+//kavun:member string pure func([any default]) string
 func boolString(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	s, _ := boolTypeAsString(v)
 	return ConvMember(id.String(), boolTypeName, args, true, NewStringValue(s))
@@ -105,7 +105,7 @@ func boolString(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // The `default` is taken for interface uniformity — every conversion carries it — and is never used: the
 // conversion is total.
 //
-//kavun:member runes pure ([default]) -> runes
+//kavun:member runes pure func([any default]) runes
 func boolRunes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	s, ok := v.AsString()
 	return ConvMember(id.String(), boolTypeName, args, ok, NewRunesValue(text.DecodeText(s), false))
@@ -118,7 +118,7 @@ func boolRunes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // false.int()     // => 0
 // ```
 //
-//kavun:member int pure ([default]) -> int
+//kavun:member int pure func([any default]) int
 func boolInt(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	i, _ := boolTypeAsInt(v)
 	return ConvMember(id.String(), boolTypeName, args, true, IntValue(i))
@@ -132,7 +132,7 @@ func boolInt(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // [true, false, true].map(float).avg()   // => 0.6666666666666666 — a rate
 // ```
 //
-//kavun:member float pure ([default]) -> float
+//kavun:member float pure func([any default]) float
 func boolFloat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	i, _ := boolTypeAsInt(v)
 	return ConvMember(id.String(), boolTypeName, args, true, FloatValue(float64(i)))
@@ -145,7 +145,7 @@ func boolFloat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // decimal(false)  // => 0d
 // ```
 //
-//kavun:member decimal pure ([default]) -> decimal
+//kavun:member decimal pure func([any default]) decimal
 func boolDecimal(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	i, _ := boolTypeAsInt(v)
 	return ConvMember(id.String(), boolTypeName, args, true, NewDecimalValue(dec128.FromInt64(i)))
@@ -157,7 +157,7 @@ func boolDecimal(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // true.bool()     // => true — identity
 // ```
 //
-//kavun:member bool pure ([default]) -> bool
+//kavun:member bool pure func([any default]) bool
 func boolBool(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return ConvMember(id.String(), boolTypeName, args, true, v)
 }

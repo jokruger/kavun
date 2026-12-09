@@ -5,11 +5,11 @@ A gadget: the fixture for a type declared outside package core.
 
 ## Members
 
-- [`format([spec]) -> string`](#format)
+- [`format([string spec]) string`](#format)
 - [`len() -> int`](#len)
 
 <a id="format"></a>
-### `format([spec]) -> string`
+### `format([string spec]) string`
 
 Render the gadget.
 

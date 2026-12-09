@@ -11,7 +11,7 @@ import "github.com/jokruger/kavun/core"
 // - a string is parsed
 // - a float must be whole
 //
-//kavun:builtin int slot=6 pure (x[, default]) -> int
+//kavun:builtin int slot=6 pure func(any x[, any default]) int
 func builtinInt(vm core.VM, args []core.Value) (core.Value, error) { return core.Undefined, nil }
 
 // Answer the length.

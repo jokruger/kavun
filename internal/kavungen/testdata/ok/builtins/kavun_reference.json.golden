@@ -1,5 +1,5 @@
 {
-  "schema": 1,
+  "schema": 2,
   "origin": "example.com/fixture",
   "core_version": "0.0",
   "types": [],
@@ -19,17 +19,19 @@
         "name": "int",
         "pure": true,
         "signature": {
-          "template": "(x[, default])",
+          "template": "(any x[, any default])",
           "arity": 1,
           "variadic": true,
           "readings": [
             {
               "params": [
                 {
-                  "name": "x"
+                  "name": "x",
+                  "type": "any"
                 },
                 {
                   "name": "default",
+                  "type": "any",
                   "optional": 1
                 }
               ]
@@ -37,6 +39,11 @@
           ]
         },
         "result": "int",
+        "results": [
+          {
+            "type": "int"
+          }
+        ],
         "summary": "Convert to an int.",
         "doc": [
           {

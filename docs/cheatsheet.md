@@ -535,7 +535,7 @@ f"{b'\xff':q}"                   // "b'\xff'" -- byte q: a byte literal; byte c:
 
 format("hello {x} from {y}!", {x: "Kavun", y: "Kherson"})   // runtime template, same {…} syntax
 format("pi = {x:.3f}", {x: 3.14159})                         // "pi = 3.142"
-(42).format(">5")                // "   42" -- the spec is text: string, runes or bytes; (42).format(5) raises
+(42).format(">5")                // "   42" -- the spec is text: string, runes, bytes, rune or byte; (42).format(5) raises
 ```
 
 Text members (`string`, `runes`, `bytes`) — an argument is a symbol or a piece of text:

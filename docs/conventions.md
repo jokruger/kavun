@@ -70,8 +70,8 @@ question — "what exactly does `bytes.keep("ab")` do?" — should be answerable
   `id.String()` (so an error names the member that was called), but never branches on which member was called.
   `record` and embedder types without a table answer by name through `CallNamedMethod`, one `case` per name under
   the same rule. Nothing is answered centrally: even `is_true` is an entry each builtin type declares
-  (`//kavun:member is_true pure () -> bool` on `intIsTrue`, generated as `members.IsTrue: NewPureMethod("()",
-  intIsTrue)`), and a host type has it only if it declares it too.
+  (`//kavun:member is_true pure func() bool` on `boolIsTrue`, generated as `members.IsTrue: NewPureMethod("()",
+  boolIsTrue)`), and a host type has it only if it declares it too.
 - **Build every entry with a constructor, never a struct literal.** `NewPureMethod(template, fn)` claims the member
   pure (the optimizer may fold it — docs/purity.md); `NewMethod(template, fn)` is the safe default, so a forgotten
   claim costs speed, not correctness. `template` is the signature template — the parameter list a script author
@@ -239,7 +239,7 @@ is its declaration and its documentation**, in this order:
 // [1, 2].pad_start(5, 0)     // => [0, 0, 0, 1, 2]
 // ```
 //
-//kavun:member pad_start pure (n[, fill]) -> array
+//kavun:member pad_start pure func(int n[, any fill]) array
 func arrayPadStart(_ VM, v Value, id member.ID, args []Value) (Value, error) { … }
 ```
 
@@ -248,22 +248,66 @@ The directive kinds:
 | directive | where | declares |
 | --- | --- | --- |
 | `//kavun:type <name>` | free-standing, in `<stem>.go` | a type; its doc block is the head of the type's page (Overview, Literals, Operators, …) |
-| `//kavun:member <name> pure\|impure <template> -> <result>` | on the member body, in `<stem>_members.go` (or `<stem>.go`) | one `Methods` entry |
+| `//kavun:member <name> pure\|impure func(<params>) <result>` | on the member body, in `<stem>_members.go` (or `<stem>.go`) | one `Methods` entry |
 | `//kavun:builtins` | free-standing, in `vm/builtins.go` | the head of the builtins page |
-| `//kavun:builtin <name> slot=<n> pure\|impure <template> -> <result>` | on the builtin body | one free builtin function |
+| `//kavun:builtin <name> slot=<n> pure\|impure func(<params>) <result>` | on the builtin body | one free builtin function |
 | `//kavun:module <name> id=<go ident> pure\|impure` | free-standing, in the module package | the module, its type id and its default grant; its doc block heads the module page |
-| `//kavun:fn <name> slot=<n> pure\|impure <template> -> <result>` | on the module function body | one module function |
+| `//kavun:fn <name> slot=<n> pure\|impure func(<params>) <result>` | on the module function body | one module function |
 | `//kavun:const <name> -> <type>` | on the package-level `var` holding the value, in the module package | one module constant |
 | `//kavun:names` | on a package-level `var` holding a `map[member.ID]string{Key: "name", …}` literal | an embedder's member names |
 
-`<template>` is a signature template (package `signature`, grammar in its package doc — see [Arity and
-templates](#arity-and-templates)). The grammar takes any script identifier as a parameter name and lets the blank
-`_` repeat; `kavun-gen` holds native declarations to the convention: every parameter name lowercase ASCII
-snake_case (`[a-z_][a-z0-9_]*`), each one once per reading, the blank included, and no parameter typed or marked
-optional (`int n`, `?x`, `x = 1` are a script function's header; a native's optional parameters are a group).
+**A native function is declared with the header a script function has**, parsed by the compiler's parser
+(`parser.ParseFuncHeader`): `func`, the parameter list with each parameter's type, and the result declaration after
+it, written as a function literal writes them ([language.md](language.md)):
 
-`pure`/`impure` is the purity claim (the optimizer may fold a `pure` entry — [purity.md](purity.md)); `->
-<result>` is free text for the page only. `go generate ./...` runs two tools in turn (`gen.go`):
+```go
+//kavun:member pad_start pure func(int n, string | rune fill = ' ') string
+//kavun:member divmod pure func(int other) int quotient, int remainder
+//kavun:member for_each impure func(function fn) undefined
+//kavun:member int pure func([any default]) int
+//kavun:member get pure func(any key[, any default]) any
+//kavun:builtin range slot=30 pure func() | func(int stop) | func(int start, int stop, int step = 1) range
+```
+
+Two notations exist for native declarations only:
+
+| notation | meaning |
+| --- | --- |
+| `func(…) \| func(…) result` | several headers, joined by ` \| func(`; the argument count chooses one. The result is written once, after the last |
+| `[, T name]` | the parameters with and without these: optional, with no default value — the body knows whether they were written (`T ?name` reads "not written" and `undefined` alike: `get(k, undefined)` is not `get(k)`). Groups nest, `[T name]` opens an empty list (`func([any default])`) |
+
+`kavun-gen` holds every declaration to: a type on every parameter, the rest included (`any` for any value), a
+name in lowercase ASCII snake_case (`[a-z_][a-z0-9_]*`) once per header, the blank `_` included; type names that
+name a type — a builtin type, a type the module declares (`//kavun:type`: a module-owned or embedder type), a type
+of a loaded reference — or `any`, which is never combined with other types; `undefined` only as the whole result
+(`func(…) undefined`: no value; a part that may be absent is a named result marked `?`, `T ?name`); a result
+declaration after the last header; named results without a value (the names document the parts of what it
+answers — no variable exists). A partial run (part of a module) checks the type names it can see only. A directive
+takes single spaces between its fields, and its header is written in the one spelling the parser renders it in
+(`string | rune`, `int q, int r`, a default's tokens one space apart where the source has a space; nothing after the
+result, no comment). What the compiler refuses in a script function's header is refused here too, in its words: a
+named result declared twice, named like a parameter or `_`; a default that reads its own parameter, a later one or a
+named result (a record key and a selector name read no variable). Whether a default is a valid value of its
+parameter's type (`byte b = 300`, `int n = "x"`, a call) is not `kavun-gen`'s check: it belongs to the default
+probe, the test that holds a native called without an optional parameter to what it answers given the declared
+default.
+
+The callable's **template** — what a count error quotes and the reference records — is the parameter lists as
+written, joined by ` | `: `(int n, string | rune fill = ' ')`, `() | (int stop) | (int start, int stop, int step =
+1)`. It is a signature template (package `signature`, grammar in its package doc — see [Arity and
+templates](#arity-and-templates)), and `kavun-gen` checks that the counts `signature.Parse` derives from it are the
+counts the parsed headers accept. The result declaration as written is the callable's `FuncInfo.Result` (the
+generated tables set it: `NewPureMethod(…).WithResult("string")`, `NewBuiltinFunction(…).WithResult(…)`,
+`m.Returns(id, …)`); a callable declared in the untyped form declares none. The declaration states the contract; the
+**body enforces it**, through the
+parameter readers (`IntArg`, `TextArg`, …) — the engine does not check, convert or fill defaults for a native.
+
+A declaration may also be written as an untyped template and a result: `//kavun:member pad_start pure (n[,
+fill]) -> array`. The template takes names only (no type, no `?name`, no default: an optional parameter is a group)
+under the same name rules, and `-> <result>` is free text for the page.
+
+`pure`/`impure` is the purity claim (the optimizer may fold a `pure` entry — [purity.md](purity.md)).
+`go generate ./...` runs two tools in turn (`gen.go`):
 
 1. **`cmd/kavun-gen`** reads the directives and writes **one `kavun_gen.go` per body-owning package** — `core`
    (every type's table), `vm` (the builtin function table), each `stdlib/<module>` (the module's `init()`
@@ -331,7 +375,8 @@ members, `## Functions` on a module or the builtins, `## Constants` on a module 
 an indented line outside a fenced block, a `~~~` fence, a `go` fence with anything after the language but the
 `norun` marker, a members file that declares no member, a `pure` member named `_in_place`, and a member named after a conversion (`member.IsConversion`: `array`,
 `bool`, `byte`, `bytes`, `date`, `decimal`, `dict`, `float`, `int`, `record`, `rune`, `runes`, `string`, `time`)
-that is not `pure` with the template `([default])`; and on links (below): a relative link, a `kavun:` link that names
+that is not `pure` `func([any default]) T`, `T` its own name (or, untyped, the template `([default])`); in the
+header form, everything listed above it; and on links (below): a relative link, a `kavun:` link that names
 nothing the run declares, and a root-block heading whose anchor is an entry's name on the same page.
 
 Lists are single-level, and a list must be followed by a blank line: an unindented line right after a list item
@@ -628,8 +673,9 @@ exception table (name, types, reason) is the record of every deliberate divergen
 
 The free conversion builtins (`vm/builtins.go`) do not implement the conversions a second time: `T(x)` calls
 `x`'s `T` entry through the dispatcher whenever the type has one, so the two spellings cannot drift. **The name is
-the contract**: a member named after a conversion (`member.IsConversion`) is that conversion, so it is `pure` with
-the template `([default])` — `kavun-gen` refuses any other declaration of it with file:line, and type registration
+the contract**: a member named after a conversion (`member.IsConversion`) is that conversion, so it is `pure`
+`func([any default]) T` (the template `([any default])`, or `([default])` untyped) — `kavun-gen` refuses any other
+declaration of it with file:line, and type registration
 (`SetValueType`, a builtin or module-owned type's descriptor) refuses such a `Methods` entry
 ([purity.md](purity.md#method-purity)). A module's own functions are not held to it: they are never conversions. The
 free builtin keeps only what has no member: the zero value, the construction
@@ -649,15 +695,16 @@ Every callable — script function, builtin, module function, bound member, host
 
 A script function's rest is its last parameter, an immutable array (`[]` when nothing follows):
 `func(a, b, ...c)` has arity 2 and is variadic; so is a script function with an optional parameter (`?x`,
-`x = d`, which a call may leave out): `func(a, ?b, c = 1)` has arity 1. A native function declares its parameters with a **signature
-template** — the parameter list a script author would write for the same body, receiver excluded:
+`x = d`, which a call may leave out): `func(a, ?b, c = 1)` has arity 1. A native function's parameters are its
+**signature template** — the parameter lists of its declaration, receiver excluded:
 
 | grammar | example | pair |
 | --- | --- | --- |
-| names | `(width, fill)` | 2, fixed |
-| optional group `[, x]` | `(width[, fill])`, `([sep])` | 1 / 0, variadic |
-| rest `...name` | `(first, ...rest)` | 1, variadic |
-| readings ` \| ` | `() \| (components) \| (start, stop[, step])` | the fewest over the readings (0), variadic |
+| names, typed or not | `(int width, string fill)`, `(width, fill)` | 2, fixed |
+| optional group `[, T x]` | `(int width[, string fill])`, `([any default])` | 1 / 0, variadic |
+| marked optional `?x`, `x = d` | `(int n, string \| rune fill = ' ')` | 1, variadic |
+| rest `...name` | `(any first, any ...rest)` | 1, variadic |
+| readings ` \| ` | `() \| (int stop) \| (int start, int stop, int step = 1)` | the fewest over the readings (0), variadic |
 
 The arity is the fewest arguments the body accepts; variadic when it accepts more. Every reading must accept a
 count no other reading does — `(a) | (b)` or `([a]) | ()` is refused: one spelling per shape, and readings that
@@ -666,8 +713,8 @@ share a count but differ by role belong in prose.
 The dispatcher checks the floor from the template before the body runs (see [Implementing
 members](#implementing-members-methods-tables)); a body keeps only a bound or a gap on its rest and refuses with
 `core.ErrArgCount`. A wrong count raises `wrong_num_arguments` in one shape: a native callable quotes its
-template — `(join) expected ([sep]), got (string, string)`, `(range) expected () | (x) | (start, stop[,
-step]), got (int, int, int, int)`; a script function quotes its parameter list as written, under its name —
+template — `(int) expected ([any default]), got (int, int)`, `(join) expected ([sep]), got (string, string)`,
+`(range) expected () | (x) | (start, stop[, step]), got (int, int, int, int)`; a script function quotes its parameter list as written, under its name —
 `(f) expected (a, b), got (int)`, `(anonymous@q.kvn:3:9) expected (a, ...rest), got ()`, `(g) expected (any a,
 ?b, c = a * 2), got ()`; a callable without a template (a closure built with `core.SignatureOf`) states its pair —
 `(f) expected 2 arguments, got (int)`, `(f) expected 2 or more arguments, got ()`. The `got` part lists the types

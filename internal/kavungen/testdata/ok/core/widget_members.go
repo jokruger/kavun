@@ -34,13 +34,13 @@ func widgetPadEnd(_ VM, v Value, id member.ID, args []Value) (Value, error) { re
 
 // Pad at the front until length `n`; see [`pad_end`](#pad_end).
 //
-//kavun:member pad_start pure (n[, fill]) -> widget
+//kavun:member pad_start pure func(int n[, string | rune fill]) widget
 func widgetPadStart(_ VM, v Value, id member.ID, args []Value) (Value, error) { return v, nil }
 
 // Remove `delete_count` parts at `start`, then
 // insert the items there.
 //
-//kavun:member splice pure ([start[, delete_count]]) | (start, delete_count, ...items) -> widget
+//kavun:member splice pure func([int start[, int delete_count]]) | func(int start, int delete_count, any ...items) widget
 func widgetSplice(_ VM, v Value, id member.ID, args []Value) (Value, error) { return v, nil }
 
 // Answer the number of parts.

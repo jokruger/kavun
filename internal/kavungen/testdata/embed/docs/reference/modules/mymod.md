@@ -7,11 +7,22 @@ The embedder's own module, beside Kavun's: a [gadget](../types/gadget.md)'s comp
 
 ## Functions
 
-- [`double(n) -> int`](#double)
-- [`gadget(n) -> gadget`](#gadget)
+- [`abs(gadget g) int`](#abs)
+- [`double(int n) int`](#double)
+- [`gadget(int n) gadget`](#gadget)
+
+<a id="abs"></a>
+### `abs(gadget g) int`
+
+Answer the whole number a [gadget](../types/gadget.md) holds, made non-negative.
+
+```go
+m := import("mymod")
+m.abs(m.gadget(-3))   // => 3
+```
 
 <a id="double"></a>
-### `double(n) -> int`
+### `double(int n) int`
 
 Answer twice n.
 
@@ -22,7 +33,7 @@ m.double("x")   // Error: invalid_argument_type
 ```
 
 <a id="gadget"></a>
-### `gadget(n) -> gadget`
+### `gadget(int n) gadget`
 
 Answer a [gadget](../types/gadget.md) holding n.
 

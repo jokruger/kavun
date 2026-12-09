@@ -5,13 +5,18 @@ package mymod
 import (
 	"example.com/kavunembed/gadget"
 	"github.com/jokruger/kavun/core"
+	"github.com/jokruger/kavun/core/member/members"
 )
 
 // init registers the mymod module declared by the //kavun:module, //kavun:fn and //kavun:const directives.
 func init() {
 	m := core.NewModule(ModuleID, "mymod", true)
-	m.PureFn(gadget.MemberDouble, 0, "(n)", modDouble)
-	m.PureFn(gadget.MemberGadget, 1, "(n)", modGadget)
+	m.PureFn(gadget.MemberDouble, 0, "(int n)", modDouble)
+	m.Returns(gadget.MemberDouble, "int")
+	m.PureFn(gadget.MemberGadget, 1, "(int n)", modGadget)
+	m.Returns(gadget.MemberGadget, "gadget")
+	m.PureFn(members.Abs, 2, "(gadget g)", modAbs)
+	m.Returns(members.Abs, "int")
 	m.Const(gadget.MemberLabel, constLabel)
 	if err := m.Register(); err != nil {
 		panic(err)

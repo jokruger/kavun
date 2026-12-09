@@ -27,8 +27,10 @@ type Context struct {
 }
 
 // LoadContext parses core/member/builtin.go, core/value/value.go, core/types.go and vm/bytecode.go under kavunRoot, the root
-// directory of the github.com/jokruger/kavun module. It reads source, never imports package core, so the generator
-// still runs while core does not compile (a stale kavun_gen.go there is exactly what it is run to fix).
+// directory of the github.com/jokruger/kavun module. It reads source rather than the compiled values. The generator
+// itself links package core through the compiler's parser, which reads every header-form declaration (header.go):
+// it builds only while core compiles, so a kavun_gen.go of core naming a Go function that no longer exists is
+// repaired before the generator can run again.
 func LoadContext(kavunRoot string) (*Context, error) {
 	idents, err := parseMemberIdents(filepath.Join(kavunRoot, "core", "member", "builtin.go"))
 	if err != nil {

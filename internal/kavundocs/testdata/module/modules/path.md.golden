@@ -11,7 +11,7 @@ too: [`path_separator`](#path_separator) joins the parts.
 ## Functions
 
 - [`base(p) -> string`](#base)
-- [`join(...parts) -> string`](#join)
+- [`join(string ...parts) string`](#join)
 
 <a id="base"></a>
 ### `base(p) -> string`
@@ -19,7 +19,7 @@ too: [`path_separator`](#path_separator) joins the parts.
 Answer the last element.
 
 <a id="join"></a>
-### `join(...parts) -> string`
+### `join(string ...parts) string`
 
 Join the parts with the separator.
 

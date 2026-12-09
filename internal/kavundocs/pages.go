@@ -147,12 +147,22 @@ func renderConstant(c reference.Constant) string {
 	return "`" + c.Name + " -> " + c.Type + "`"
 }
 
-// renderSignature renders an entry's signature, every reading of its template with the result, joined by " / ":
+// renderSignature renders an entry's signature, every reading of its template with the result, joined by " / ". A
+// callable declared by a function header shows each header as written, its name in place of `func`, and the result
+// declaration after it; one declared by a template shows the template's readings and ` -> ` the result:
 //
+//	`pad_start(int n, string | rune fill = ' ') string`
+//	`range() range` / `range(int stop) range` / `range(int start, int stop, int step = 1) range`
 //	`splice([start[, delete_count]]) -> array` / `splice(start, delete_count, ...items) -> array`
 func renderSignature(c reference.Callable) string {
 	var readings []string
-	// a template joins its readings with exactly " | ", which no reading contains
+	if c.IsHeader() {
+		for _, reading := range c.Signature.ReadingTexts() {
+			readings = append(readings, "`"+c.Name+reading+" "+c.Result+"`")
+		}
+		return strings.Join(readings, " / ")
+	}
+	// a template of this form joins its readings with exactly " | ", which no reading contains
 	for _, reading := range strings.Split(c.Signature.Template, " | ") {
 		readings = append(readings, "`"+c.Name+reading+" -> "+c.Result+"`")
 	}

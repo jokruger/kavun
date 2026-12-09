@@ -5,12 +5,12 @@ The free builtin functions: the builtins root has no summary, its whole block is
 
 ## Functions
 
-- [`int(x[, default]) -> int`](#int)
+- [`int(any x[, any default]) int`](#int)
 - [`len(x) -> int`](#len)
 - [`recover() -> value`](#recover)
 
 <a id="int"></a>
-### `int(x[, default]) -> int`
+### `int(any x[, any default]) int`
 
 Convert to an int.
 

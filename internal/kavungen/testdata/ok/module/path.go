@@ -15,7 +15,7 @@ import "github.com/jokruger/kavun/core"
 // path.join("a", "b")   // "a/b"
 // ```
 //
-//kavun:fn join slot=0 pure (...parts) -> string
+//kavun:fn join slot=0 pure func(string ...parts) string
 func pathJoin(_ core.VM, args []core.Value) (core.Value, error) { return core.Undefined, nil }
 
 // Answer the last element.

@@ -39,7 +39,7 @@ func TestDocExamples(t *testing.T) {
 			}
 		}
 	}
-	if blocks != 4 || checks != 5 || skipped != 1 {
-		t.Errorf("doc examples: %d blocks run, %d checks, %d norun; want 4, 5, 1", blocks, checks, skipped)
+	if blocks != 5 || checks != 6 || skipped != 1 {
+		t.Errorf("doc examples: %d blocks run, %d checks, %d norun; want 5, 6, 1", blocks, checks, skipped)
 	}
 }

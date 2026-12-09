@@ -131,6 +131,24 @@ func (b *ModuleBuilder) PureFn(id member.ID, slot uint64, template string, fn Na
 	return b.fnTemplate(id, slot, template, fn, true)
 }
 
+// Returns sets the result declaration as written ("int", "int quotient, int remainder") of the function id declared
+// before it, which the function's FuncInfo answers as Result — as a builtin-function value and as a bound member of
+// the module. The generated registration calls it for a function declared by a function header. Naming no declared
+// function is the builder's refusal, reported by Register.
+func (b *ModuleBuilder) Returns(id member.ID, result string) *ModuleBuilder {
+	if b.err != nil {
+		return b
+	}
+	for _, f := range b.fns {
+		if f.Name == id.String() && int(id) < len(b.descr.Methods) && b.descr.Methods[id].Fn != nil {
+			f.Result = result
+			b.descr.Methods[id].result = result
+			return b
+		}
+	}
+	return b.fail(fmt.Errorf("Returns: %q is no function of the module", id.String()))
+}
+
 // fnTemplate parses template and declares the function; a malformed template is the builder's refusal, reported
 // by Register rather than panicking.
 func (b *ModuleBuilder) fnTemplate(id member.ID, slot uint64, template string, fn NativeFunc, pure bool) *ModuleBuilder {

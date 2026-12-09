@@ -221,6 +221,23 @@ type Method struct {
 	Sig Signature
 
 	name string // the name count errors report when set (a module function: "math.abs"); see countName
+
+	// result is the result declaration as written ("bool", "int quotient, int remainder"), FuncInfo.Result of a bound
+	// member; "" when none is declared. Set by WithResult.
+	result string
+}
+
+// WithResult answers the entry with its result declaration as written — what a function header declares after the
+// parameter list ("bool", "int quotient, int remainder") — which a bound member's FuncInfo answers as Result. The
+// generated tables set it for a member declared by a function header; "" declares none.
+func (m Method) WithResult(result string) Method {
+	m.result = result
+	return m
+}
+
+// Result answers the entry's result declaration as written, "" when none is declared (WithResult).
+func (m *Method) Result() string {
+	return m.result
 }
 
 // Call runs the entry for receiver v as member id: the count check against Sig, then the body, then the
@@ -378,8 +395,12 @@ var DefaultValueType = ValueTypeDescr{
 	AsIntRange: Const2Hook(IntRange{}, false),                              // PURE by contract
 }
 
-// conversionTemplate is the template of every conversion member: x.T([default]).
-const conversionTemplate = "([default])"
+// conversionTemplate is the template of every conversion member, x.T([any default]): `func([any default]) T` declared
+// by a function header; conversionTemplateUntyped is the same template written without the type.
+const (
+	conversionTemplate        = "([any default])"
+	conversionTemplateUntyped = "([default])"
+)
 
 // ValueTypes is the global registry of value type descriptors, indexed by type ID.
 var ValueTypes [256]ValueTypeDescr
@@ -520,8 +541,8 @@ func installValueType(t uint8, f ValueTypeDescr) {
 // validateTables checks a descriptor's Methods and Properties: within member.Max, every filled slot at a bound
 // member ID, no `_in_place` member declared pure (docs/conventions.md: `_in_place` mutates the receiver), and — on a
 // value type, not on a module's own type (module), whose function members are never conversions — every member named
-// after a conversion (member.IsConversion) pure with the template `([default])`: the free conversion `T(x)` calls
-// that entry, so the name is the contract.
+// after a conversion (member.IsConversion) pure with the template `([any default])` (or `([default])`, the same
+// without the type): the free conversion `T(x)` calls that entry, so the name is the contract.
 func validateTables(f *ValueTypeDescr, module bool) error {
 	if len(f.Methods) > int(member.Max) {
 		return fmt.Errorf("Methods table too long: %d (max: %d)", len(f.Methods), member.Max)
@@ -540,7 +561,7 @@ func validateTables(f *ValueTypeDescr, module bool) error {
 		if e.Pure && strings.HasSuffix(name, "_in_place") {
 			return fmt.Errorf("Methods[%d] (%s) is declared pure but an _in_place member mutates its receiver", i, name)
 		}
-		if !module && member.IsConversion(member.ID(i)) && (!e.Pure || e.Sig.Template() != conversionTemplate) {
+		if tpl := e.Sig.Template(); !module && member.IsConversion(member.ID(i)) && (!e.Pure || tpl != conversionTemplate && tpl != conversionTemplateUntyped) {
 			return fmt.Errorf("Methods[%d] (%s) is a conversion: it must be pure with the template %s", i, name, conversionTemplate)
 		}
 	}

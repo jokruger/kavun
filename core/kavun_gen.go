@@ -144,17 +144,17 @@ var arrayMethods = []Method{
 // boolMethods is the bool type's member table,
 // generated from the directives in bool_members.go.
 var boolMethods = []Method{
-	members.IsTrue:  NewPureMethod("()", boolIsTrue),
-	members.String:  NewPureMethod("([default])", boolString),
-	members.Format:  NewPureMethod("([spec])", boolFormat),
-	members.Copy:    NewPureMethod("()", boolCopy),
-	members.Freeze:  NewPureMethod("()", boolFreeze),
-	members.Runes:   NewPureMethod("([default])", boolRunes),
-	members.Int:     NewPureMethod("([default])", boolInt),
-	members.Bool:    NewPureMethod("([default])", boolBool),
-	members.Float:   NewPureMethod("([default])", boolFloat),
-	members.Decimal: NewPureMethod("([default])", boolDecimal),
-	members.Array:   NewPureMethod("([default])", boolArray),
+	members.IsTrue:  NewPureMethod("()", boolIsTrue).WithResult("bool"),
+	members.String:  NewPureMethod("([any default])", boolString).WithResult("string"),
+	members.Format:  NewPureMethod("([string spec])", boolFormat).WithResult("string"),
+	members.Copy:    NewPureMethod("()", boolCopy).WithResult("bool"),
+	members.Freeze:  NewPureMethod("()", boolFreeze).WithResult("bool"),
+	members.Runes:   NewPureMethod("([any default])", boolRunes).WithResult("runes"),
+	members.Int:     NewPureMethod("([any default])", boolInt).WithResult("int"),
+	members.Bool:    NewPureMethod("([any default])", boolBool).WithResult("bool"),
+	members.Float:   NewPureMethod("([any default])", boolFloat).WithResult("float"),
+	members.Decimal: NewPureMethod("([any default])", boolDecimal).WithResult("decimal"),
+	members.Array:   NewPureMethod("([any default])", boolArray).WithResult("array"),
 }
 
 // byteMethods is the byte type's member table,

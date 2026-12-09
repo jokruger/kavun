@@ -1,5 +1,5 @@
 {
-  "schema": 1,
+  "schema": 2,
   "origin": "example.com/kavunembed",
   "core_version": "7.0",
   "types": [
@@ -84,69 +84,118 @@
       "doc": [],
       "pos": {
         "file": "mymod/mymod.go",
-        "line": 15
+        "line": 16
       },
       "functions": [
         {
-          "name": "double",
+          "name": "abs",
           "pure": true,
           "signature": {
-            "template": "(n)",
+            "template": "(gadget g)",
             "arity": 1,
             "variadic": false,
             "readings": [
               {
                 "params": [
                   {
-                    "name": "n"
+                    "name": "g",
+                    "type": "gadget"
                   }
                 ]
               }
             ]
           },
           "result": "int",
-          "summary": "Answer twice n.",
+          "results": [
+            {
+              "type": "int"
+            }
+          ],
+          "summary": "Answer the whole number a [gadget](kavun:type/gadget) holds, made non-negative.",
           "doc": [
             {
               "kind": "example",
-              "code": "m := import(\"mymod\")\nm.double(4)   // => 8\nm.double(\"x\")   // Error: invalid_argument_type",
-              "line": 20
+              "code": "m := import(\"mymod\")\nm.abs(m.gadget(-3))   // => 3",
+              "line": 53
             }
           ],
           "pos": {
             "file": "mymod/mymod.go",
-            "line": 25
+            "line": 57
           }
         },
         {
-          "name": "gadget",
+          "name": "double",
           "pure": true,
           "signature": {
-            "template": "(n)",
+            "template": "(int n)",
             "arity": 1,
             "variadic": false,
             "readings": [
               {
                 "params": [
                   {
-                    "name": "n"
+                    "name": "n",
+                    "type": "int"
+                  }
+                ]
+              }
+            ]
+          },
+          "result": "int",
+          "results": [
+            {
+              "type": "int"
+            }
+          ],
+          "summary": "Answer twice n.",
+          "doc": [
+            {
+              "kind": "example",
+              "code": "m := import(\"mymod\")\nm.double(4)   // => 8\nm.double(\"x\")   // Error: invalid_argument_type",
+              "line": 21
+            }
+          ],
+          "pos": {
+            "file": "mymod/mymod.go",
+            "line": 26
+          }
+        },
+        {
+          "name": "gadget",
+          "pure": true,
+          "signature": {
+            "template": "(int n)",
+            "arity": 1,
+            "variadic": false,
+            "readings": [
+              {
+                "params": [
+                  {
+                    "name": "n",
+                    "type": "int"
                   }
                 ]
               }
             ]
           },
           "result": "gadget",
+          "results": [
+            {
+              "type": "gadget"
+            }
+          ],
           "summary": "Answer a [gadget](kavun:type/gadget) holding n.",
           "doc": [
             {
               "kind": "example",
               "code": "import(\"mymod\").gadget(3)   // => gadget(3)",
-              "line": 37
+              "line": 38
             }
           ],
           "pos": {
             "file": "mymod/mymod.go",
-            "line": 40
+            "line": 41
           }
         }
       ],
@@ -159,12 +208,12 @@
             {
               "kind": "example",
               "code": "import(\"mymod\").label   // => \"embedded\"",
-              "line": 52
+              "line": 72
             }
           ],
           "pos": {
             "file": "mymod/mymod.go",
-            "line": 55
+            "line": 75
           }
         }
       ]

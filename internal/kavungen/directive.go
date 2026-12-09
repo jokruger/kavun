@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/jokruger/kavun/reference"
 	"github.com/jokruger/kavun/signature"
 )
 
@@ -59,13 +60,23 @@ type Directive struct {
 
 	Name     string          // type, member, builtin, module, fn or const name
 	Pure     bool            // member, builtin, module, fn
-	Template string          // member, builtin, fn: the signature template verbatim
+	Template string          // member, builtin, fn: the signature template verbatim (the header form's parameter lists)
 	Sig      signature.Shape // parsed from Template
-	// Result is the free text after ` -> ` (documentation only): what a member, builtin or fn answers, a const's type.
+	// Header reports a member, builtin or fn declared in the header form (`func(int n) string`, header.go) rather
+	// than as `<template> -> <result>`.
+	Header bool
+	// Result is what a member, builtin or fn answers — in the header form its result declaration as written
+	// (`string`, `int quotient, int remainder`), otherwise the free text after ` -> ` (documentation only) — and a
+	// const's type.
 	Result string
-	Slot   int    // builtin, fn
-	GoFunc string // the Go function to call: the attached body
-	GoVar  string // const: the Go variable holding the value; names: the Go variable holding the map
+	// Results is the header form's result declaration, one entry per result; nil in the other form.
+	Results []reference.Result
+	// TypeNames are the type names the header form's declaration writes (but `any` and `undefined`), each once: they
+	// must name types the run or a loaded reference declares (checkTypeNames).
+	TypeNames []string
+	Slot      int    // builtin, fn
+	GoFunc    string // the Go function to call: the attached body
+	GoVar     string // const: the Go variable holding the value; names: the Go variable holding the map
 	// ModuleID is a module's type id, the Go expression of its id= field: an identifier of the package
 	// ("myModule") or a core/value constant ("value.ModuleMath").
 	ModuleID string
@@ -161,21 +172,21 @@ func parseDirective(text string) (Directive, error) {
 		d.Pure = pure
 
 	case KindMember:
-		// //kavun:member <name> pure|impure <template> -> <result>
+		// //kavun:member <name> pure|impure func(<params>) <result>   (or <template> -> <result>)
 		name, purity, tail, ok := cutWord2(rest)
 		if !ok {
-			return d, fmt.Errorf("malformed directive: want `//kavun:member <name> pure|impure <template> -> <result>`")
+			return d, fmt.Errorf("malformed directive: want `//kavun:member <name> pure|impure func(<params>) <result>`")
 		}
 		if err := d.setCommon(name, purity, tail); err != nil {
 			return d, err
 		}
 
 	case KindBuiltin, KindFn:
-		// //kavun:builtin <name> slot=<n> pure|impure <template> -> <result>   (fn: the same)
+		// //kavun:builtin <name> slot=<n> pure|impure func(<params>) <result>   (fn: the same; or <template> -> <result>)
 		name, slotText, tail, ok := cutWord2(rest)
 		purity, tail, ok2 := strings.Cut(tail, " ")
 		if !ok || !ok2 || !strings.HasPrefix(slotText, "slot=") {
-			return d, fmt.Errorf("malformed directive: want `//kavun:%s <name> slot=<n> pure|impure <template> -> <result>`", d.Kind)
+			return d, fmt.Errorf("malformed directive: want `//kavun:%s <name> slot=<n> pure|impure func(<params>) <result>`", d.Kind)
 		}
 		slot, err := strconv.Atoi(strings.TrimPrefix(slotText, "slot="))
 		if err != nil || slot < 0 {
@@ -216,7 +227,7 @@ const resultArrow = " -> "
 var keyPattern = regexp.MustCompile(`(^| )[a-z_]+=`)
 
 // setCommon fills and checks the name, purity, template and result every function-declaring kind carries; spec is
-// `<template> -> <result>`.
+// the declaration in the header form, `func(<params>) <result>` (setHeader), or `<template> -> <result>`.
 func (d *Directive) setCommon(name, purity, spec string) error {
 	if !namePattern.MatchString(name) {
 		return fmt.Errorf("malformed directive: %q is not a name ([a-z_][a-z0-9_]*)", name)
@@ -227,6 +238,12 @@ func (d *Directive) setCommon(name, purity, spec string) error {
 		return err
 	}
 	d.Pure = pure
+	if isHeaderForm(spec) {
+		if m := keyPattern.FindString(spec); m != "" {
+			return fmt.Errorf("malformed directive: unknown key %q (the declaration is the only field)", strings.TrimSpace(m))
+		}
+		return d.setHeader(spec)
+	}
 	tmpl, result, ok := strings.Cut(spec, resultArrow)
 	tmpl, result = strings.TrimSpace(tmpl), strings.TrimSpace(result)
 	if m := keyPattern.FindString(tmpl); m != "" {

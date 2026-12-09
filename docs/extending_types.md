@@ -969,8 +969,9 @@ except `record` (which has no members) declares the five universal members — `
 elements); `undefined` declares no `copy()`/`freeze()`. They let generic code call them without a type check; declare
 them on an embedder type as well. **A conversion's name is its contract**: a `Methods` entry named after a
 conversion (`array`, `bool`, `byte`, `bytes`, `date`, `decimal`, `dict`, `float`, `int`, `record`, `rune`, `runes`,
-`string`, `time` — `member.IsConversion`) must be pure with the template `([default])` (`int([default])`,
-`string([default])`, …), and `SetValueType` refuses the type with a `host` error otherwise — the free conversions
+`string`, `time` — `member.IsConversion`) must be pure with the template `([any default])` — the declaration
+`func([any default]) int` — or `([default])`, the same untyped (`int([any default])`, `string([any default])`, …), and
+`SetValueType` refuses the type with a `host` error otherwise — the free conversions
 are pure builtins and call that entry ([purity.md](purity.md#method-purity)), so a different operation cannot sit
 under a conversion's name; give it another name. The free spelling `int(x)` calls the entry when `x`'s type has it
 in its `Methods` table (a member answered only through the named `CallNamedMethod` hook is not seen), so the two

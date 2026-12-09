@@ -29,6 +29,14 @@ func NewBuiltinFunction(name string, template string, fn NativeFunc, pure bool) 
 	return &BuiltinFunction{FuncInfo: FuncInfo{Name: name, Sig: MustSignature(template)}, Func: fn, Pure: pure}
 }
 
+// WithResult sets the function's result declaration as written ("int", "int quotient, int remainder"), which its
+// FuncInfo answers as Result, and answers the function. The generated tables set it for a function declared by a
+// function header; "" declares none.
+func (f *BuiltinFunction) WithResult(result string) *BuiltinFunction {
+	f.Result = result
+	return f
+}
+
 // BuiltinFunctionValue creates new boxed builtin function value.
 func BuiltinFunctionValue(id uint64) Value {
 	return Value{

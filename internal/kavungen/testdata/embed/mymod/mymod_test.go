@@ -54,3 +54,23 @@ func TestDoubleRefusesNonInt(t *testing.T) {
 		t.Fatalf("got %v, want an %s error", err, errs.KindInvalidArgumentType)
 	}
 }
+
+// TestDeclaredResults: a function declared by a function header answers its result declaration through its
+// descriptor, as a builtin-function value and as a bound member of the module.
+func TestDeclaredResults(t *testing.T) {
+	c, err := kavun.NewScript([]byte(`m := import("mymod"); out = [m.gadget, m.abs]`), "out").Compile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)); err != nil {
+		t.Fatal(err)
+	}
+	out, _ := c.Get("out")
+	fns, _ := out.AsArray()
+	for i, want := range []string{"gadget", "int"} {
+		fi, ok := fns[i].FuncInfo()
+		if !ok || fi.Result != want || fi.Sig.Template() == "" {
+			t.Errorf("function %d: FuncInfo %+v, want the result %q", i, fi, want)
+		}
+	}
+}

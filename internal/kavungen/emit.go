@@ -93,9 +93,10 @@ func emitGo(ctx *Context, m *packageModel, importPaths map[string]string) ([]byt
 				ctor = "NewPureMethod"
 			}
 			id := ident(d.Name)
-			line := fmt.Sprintf("\t%s: %s%s(%s, %s),\n", id, q, ctor, strconv.Quote(d.Template), d.GoFunc)
+			result := withResult(d)
+			line := fmt.Sprintf("\t%s: %s%s(%s, %s)%s,\n", id, q, ctor, strconv.Quote(d.Template), d.GoFunc, result)
 			if tooLong(line) {
-				line = fmt.Sprintf("\t%s: %s%s(\n\t\t%s,\n\t\t%s,\n\t),\n", id, q, ctor, strconv.Quote(d.Template), d.GoFunc)
+				line = fmt.Sprintf("\t%s: %s%s(\n\t\t%s,\n\t\t%s,\n\t)%s,\n", id, q, ctor, strconv.Quote(d.Template), d.GoFunc, result)
 			}
 			body.WriteString(line)
 		}
@@ -110,7 +111,7 @@ func emitGo(ctx *Context, m *packageModel, importPaths map[string]string) ([]byt
 		body.WriteString("func init() {\n")
 		fmt.Fprintf(&body, "\tfns := map[uint64]*%sBuiltinFunction{\n", q)
 		for _, d := range m.builtinFuncs {
-			fmt.Fprintf(&body, "\t\t%d: %sNewBuiltinFunction(%s, %s, %s, %t),\n", d.Slot, q, strconv.Quote(d.Name), strconv.Quote(d.Template), d.GoFunc, d.Pure)
+			fmt.Fprintf(&body, "\t\t%d: %sNewBuiltinFunction(%s, %s, %s, %t)%s,\n", d.Slot, q, strconv.Quote(d.Name), strconv.Quote(d.Template), d.GoFunc, d.Pure, withResult(d))
 		}
 		body.WriteString("\t}\n\n")
 		fmt.Fprintf(&body, `	for i, fn := range fns {
@@ -154,6 +155,9 @@ func emitGo(ctx *Context, m *packageModel, importPaths map[string]string) ([]byt
 				line = fmt.Sprintf("\tm.%s(\n\t\t%s, %d,\n\t\t%s,\n\t\t%s,\n\t)\n", method, id, d.Slot, strconv.Quote(d.Template), d.GoFunc)
 			}
 			body.WriteString(line)
+			if d.Header {
+				fmt.Fprintf(&body, "\tm.Returns(%s, %s)\n", id, strconv.Quote(d.Result))
+			}
 		}
 		for _, d := range m.moduleConsts {
 			fmt.Fprintf(&body, "\tm.Const(%s, %s)\n", ident(d.Name), d.GoVar)
@@ -259,6 +263,15 @@ func memberSources(t *typeModel) string {
 const maxLine = 120
 
 // tooLong reports whether a generated line, gofmt's key alignment aside, would pass maxLine.
+// withResult answers the call that gives a header-declared entry its result declaration (FuncInfo.Result):
+// `.WithResult("bool")`; "" for one declared by a template and a result.
+func withResult(d Directive) string {
+	if !d.Header {
+		return ""
+	}
+	return ".WithResult(" + strconv.Quote(d.Result) + ")"
+}
+
 func tooLong(line string) bool {
 	return len(strings.ReplaceAll(strings.TrimSuffix(line, "\n"), "\t", "    "))+20 > maxLine
 }

@@ -168,6 +168,39 @@ func (p *Parser) parseTypeName() ast.TypeName {
 	return ast.TypeName{Name: sb.String(), NamePos: pos, NameEnd: end}
 }
 
+// ParseFuncHeader parses src as one function header and nothing else: `func`, the parameter list and the result
+// declaration after it (`func(int n, string | rune fill = ' ') string`), with no body. The header is parsed by the
+// rules a function literal's header is: cmd/kavun-gen reads every native declaration through it. A malformed header
+// answers the parser's errors (an ErrorList; positions are 1-based columns of src).
+func ParseFuncHeader(src string) (ft *expression.FunctionType, err error) {
+	file := ast.NewFileSet().AddFile("", -1, len(src))
+	p := NewParser(file, []byte(src), nil)
+	defer func() {
+		if e := recover(); e != nil {
+			if _, ok := e.(bailout); !ok {
+				panic(e)
+			}
+		}
+		p.errors.Sort()
+		if err = p.errors.Err(); err != nil {
+			ft = nil
+		}
+	}()
+	if p.errors.Len() > 0 {
+		return nil, nil // reported by the deferred function
+	}
+	if p.token != tokens.Func {
+		p.errorExpected(p.pos, "'func'")
+		return nil, nil
+	}
+	ft = p.parseFuncType()
+	if p.token == tokens.Semicolon && p.tokenLit == "\n" {
+		p.next() // the semicolon the scanner inserts at the end of the input
+	}
+	p.expect(tokens.EOF)
+	return ft, nil
+}
+
 // isVarType reports whether te is the word `var`, written where a type goes.
 func isVarType(te *ast.TypeExpr) bool {
 	return te != nil && len(te.Names) == 1 && te.Names[0].Name == varWord

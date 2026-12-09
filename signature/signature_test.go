@@ -84,6 +84,23 @@ func TestParseReadings(t *testing.T) {
 			dflt("f", "func(x) { return {a: x} }", 5))}},
 		{`(s = "q\"), ")`, []signature.Reading{rd(dflt("s", `"q\"), "`, 1))}},
 		{"(?a[, b])", []signature.Reading{rd(soft("a", 1), opt("b", 2))}},
+		// a native declaration's group: typed parameters, read as written
+		{"([any default])", []signature.Reading{rd(signature.Param{Name: "default", Type: "any", Optional: 1})}},
+		{"(any key[, any default])", []signature.Reading{rd(signature.Param{Name: "key", Type: "any"},
+			signature.Param{Name: "default", Type: "any", Optional: 1})}},
+		{"([string | runes | bytes spec])", []signature.Reading{rd(signature.Param{Name: "spec", Type: "string | runes | bytes", Optional: 1})}},
+		{"(int n[, string | rune fill[, fs.file f]])", []signature.Reading{rd(signature.Param{Name: "n", Type: "int"},
+			signature.Param{Name: "fill", Type: "string | rune", Optional: 1}, signature.Param{Name: "f", Type: "fs.file", Optional: 2})}},
+		{"(int n, string | rune fill = ' ')", []signature.Reading{rd(signature.Param{Name: "n", Type: "int"},
+			signature.Param{Name: "fill", Type: "string | rune", Optional: 1, Marked: true, Default: "' '"})}},
+		// several headers: readings joined by " | ", a type union inside a reading
+		{"() | (int stop) | (int start, int stop, int step = 1)", []signature.Reading{rd(),
+			rd(signature.Param{Name: "stop", Type: "int"}),
+			rd(signature.Param{Name: "start", Type: "int"}, signature.Param{Name: "stop", Type: "int"},
+				signature.Param{Name: "step", Type: "int", Optional: 1, Marked: true, Default: "1"})}},
+		{"(int | float x) | (int | float x, int | float y)", []signature.Reading{
+			rd(signature.Param{Name: "x", Type: "int | float"}),
+			rd(signature.Param{Name: "x", Type: "int | float"}, signature.Param{Name: "y", Type: "int | float"})}},
 	}
 	for _, tc := range cases {
 		s, err := signature.Parse(tc.template)
@@ -168,6 +185,10 @@ func TestShapeAcceptsAndMax(t *testing.T) {
 		{"(a) | (a, b)", 1, true, []int{1, 2}, 2, false},
 		{"(x, i = 0)", 1, true, []int{1, 2}, 2, false},
 		{"(a, ?b = 2, ...r)", 1, true, open(1), 1, true},
+		{"([any default])", 0, true, []int{0, 1}, 1, false},
+		{"(any key[, any default])", 1, true, []int{1, 2}, 2, false},
+		{"(int n, string | rune fill = ' ')", 1, true, []int{1, 2}, 2, false},
+		{"() | (int stop) | (int start, int stop, int step = 1)", 0, true, []int{0, 1, 2, 3}, 3, false},
 	}
 	for _, tc := range cases {
 		s, err := signature.Parse(tc.template)
@@ -270,7 +291,11 @@ func TestParseErrors(t *testing.T) {
 		{"rest with a default", "(...a = 1)", "a rest takes no default"},
 		{"soft rest", "(...?a)", "parameter name"},
 		{"marked inside a group", "(a[, ?b])", "inside an optional group"},
-		{"typed inside a group", "(a[, int b])", "inside an optional group"},
+		{"typed marked inside a group", "(a[, int ?b])", "inside an optional group"},
+		{"default inside a group", "(a[, int b = 1])", "a parameter with a default cannot sit inside an optional group"},
+		{"untyped default inside a group", "([b = 1])", "a parameter with a default cannot sit inside an optional group"},
+		{"typed rest inside a group", "(a[, int ...b])", "inside an optional group"},
+		{"union alone in a group", "([a | b])", "a parameter after its type"},
 		{"empty default", "(a = )", "a default value"},
 		{"default to the end", "(a = (1)", "runs to the end"},
 		{"unbalanced default", "(a = [1))", "unbalanced `)`"},
@@ -343,8 +368,19 @@ var multiForm = map[string][]signature.Reading{
 	},
 }
 
-// declaredTemplate extracts the template of a //kavun:member, //kavun:builtin or //kavun:fn directive.
-var declaredTemplate = regexp.MustCompile(`^//kavun:(?:member|builtin|fn) .*? (?:pure|impure) (\(.*\)) -> `)
+// declaredTemplate extracts the template of a //kavun:member, //kavun:builtin or //kavun:fn directive in the form
+// `<template> -> <result>`; declaredHeader the declaration of one in the form `func(…)[ | func(…)…] <result>`, whose
+// template is its parameter lists joined by " | " (headerTemplate).
+var (
+	declaredTemplate = regexp.MustCompile(`^//kavun:(?:member|builtin|fn) .*? (?:pure|impure) (\(.*\)) -> `)
+	declaredHeader   = regexp.MustCompile(`^//kavun:(?:member|builtin|fn) .*? (?:pure|impure) func(\(.*\)) `)
+)
+
+// headerTemplate answers the template of a declaration's headers, "(a) | func(b, c)" with its leading "func" cut:
+// "(a) | (b, c)".
+func headerTemplate(headers string) string {
+	return strings.ReplaceAll(headers, ") | func(", ") | (")
+}
 
 // declaredMultiForm answers every multi-form template declared under core, vm and stdlib, one entry per directive.
 func declaredMultiForm(t *testing.T) []string {
@@ -364,6 +400,9 @@ func declaredMultiForm(t *testing.T) []string {
 			for sc.Scan() {
 				if m := declaredTemplate.FindStringSubmatch(sc.Text()); m != nil && strings.Contains(m[1], ") | (") {
 					out = append(out, m[1])
+				}
+				if m := declaredHeader.FindStringSubmatch(sc.Text()); m != nil && strings.Contains(m[1], ") | func(") {
+					out = append(out, headerTemplate(m[1]))
 				}
 			}
 			return sc.Err()

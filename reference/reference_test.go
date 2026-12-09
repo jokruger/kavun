@@ -27,6 +27,15 @@ func callable(t *testing.T, name, template string, pure bool, doc ...reference.B
 	}
 }
 
+// header builds a callable declared by a function header, as the generator does: the template is the parameter
+// lists, the result declaration is Result as written and Results entry by entry.
+func header(t *testing.T, name, template, result string, results ...reference.Result) reference.Callable {
+	t.Helper()
+	c := callable(t, name, template, true)
+	c.Result, c.Results = result, results
+	return c
+}
+
 // sample answers a reference in normal form (sorted, no nil list) with every kind of entry and block.
 func sample(t *testing.T, origin string) *reference.Reference {
 	t.Helper()
@@ -40,13 +49,16 @@ func sample(t *testing.T, origin string) *reference.Reference {
 				Members: []reference.Callable{
 					callable(t, "map", "(f)", true),
 					callable(t, "map_in_place", "(f)", false),
+					header(t, "pad_start", "(int n, string | rune fill = ' ')", "array", reference.Result{Type: "array"}),
 					callable(t, "splice", "([start[, delete_count]]) | (start, delete_count, ...items)", true, text, ex, skip),
 				}},
 			{Name: "fs.file", Module: "fs", Summary: "A file.", Doc: reference.Doc{}, Pos: reference.Pos{File: "stdlib/fs/file.go", Line: 9},
 				Members: []reference.Callable{}},
 		},
 		Builtins: &reference.Builtins{Doc: reference.Doc{text}, Pos: reference.Pos{File: "vm/builtins.go", Line: 1},
-			Functions: []reference.Callable{callable(t, "len", "(x)", true), callable(t, "range", "(stop) | (start, stop[, step])", true)}},
+			Functions: []reference.Callable{header(t, "divmod", "(int a, int b)", "int quotient, int ?remainder",
+				reference.Result{Name: "quotient", Type: "int"}, reference.Result{Name: "remainder", Type: "int", Soft: true}),
+				callable(t, "len", "(x)", true), callable(t, "range", "(stop) | (start, stop[, step])", true)}},
 		Modules: []reference.Module{
 			{Name: "fs", Pure: false, Summary: "Files.", Doc: reference.Doc{}, Pos: reference.Pos{File: "stdlib/fs/fs.go", Line: 2},
 				Functions: []reference.Callable{callable(t, "close", "()", false), callable(t, "open", "(path)", false)},
@@ -108,7 +120,7 @@ func TestWriteForm(t *testing.T) {
 	}
 	s := string(data)
 	for _, want := range []string{
-		"{\n  \"schema\": 1,\n  \"origin\": \"example.com/a\",\n  \"core_version\": \"1.2\",\n  \"types\": [\n    {\n      \"name\": \"array\",",
+		"{\n  \"schema\": 2,\n  \"origin\": \"example.com/a\",\n  \"core_version\": \"1.2\",\n  \"types\": [\n    {\n      \"name\": \"array\",",
 		`"members": []`,
 		`"module": "fs"`,
 		`"pure": false`,
@@ -116,12 +128,28 @@ func TestWriteForm(t *testing.T) {
 		`"norun": true`,
 		`"reason": "a fragment"`,
 		`"params": []`,
+		// a header's parameters carry their types and defaults, its results their names and types
+		`"name": "fill",
+                    "type": "string | rune",
+                    "optional": 1,
+                    "default": "' '"`,
+		`"results": [
+          {
+            "name": "quotient",
+            "type": "int"
+          },
+          {
+            "name": "remainder",
+            "type": "int",
+            "soft": true
+          }
+        ]`,
 	} {
 		if !strings.Contains(s, want) {
 			t.Errorf("missing %q in\n%s", want, s)
 		}
 	}
-	for _, absent := range []string{`"docs"`, `\u003c`, `\u0026`, `"line": 0`, `"norun": false`, `"code": ""`, "\t"} {
+	for _, absent := range []string{`"docs"`, `\u003c`, `\u0026`, `"line": 0`, `"norun": false`, `"code": ""`, "\t", `"results": null`, `"marked"`} {
 		if strings.Contains(s, absent) {
 			t.Errorf("unexpected %q", absent)
 		}
@@ -164,7 +192,7 @@ func TestRead(t *testing.T) {
 		t.Fatalf("unexpected %+v", r)
 	}
 	for _, bad := range []string{
-		`{"schema": 2, "origin": "o"}`,
+		`{"schema": 3, "origin": "o"}`,
 		`{"origin": "o"}`,
 		`{"schema": 1,`,
 		`[]`,
@@ -173,8 +201,43 @@ func TestRead(t *testing.T) {
 			t.Errorf("Read(%s) succeeded", bad)
 		}
 	}
-	if _, err := reference.Read(strings.NewReader(`{"schema": 2, "origin": "o"}`)); err == nil || !strings.Contains(err.Error(), "schema 2 is newer") {
+	if _, err := reference.Read(strings.NewReader(`{"schema": 3, "origin": "o"}`)); err == nil || !strings.Contains(err.Error(), "schema 3 is newer") {
 		t.Errorf("unexpected error %v", err)
+	}
+	// an older schema reads: its callables are all of the template form
+	if r := read(t, []byte(`{"schema": 1, "origin": "o", "builtins": {"functions": [{"name": "len", "signature": {"template": "(x)"}, "result": "int"}]}}`)); r.Builtins.Functions[0].IsHeader() {
+		t.Error("a schema-1 callable reads as a header")
+	}
+}
+
+// TestDeclaration: a header-declared callable answers its declaration as written, its readings split at the
+// parentheses that close them (a type union and a default holding " | " or a parenthesis stay inside); the template
+// form answers none.
+func TestDeclaration(t *testing.T) {
+	cases := []struct {
+		template, result string
+		readings         []string
+		want             string
+	}{
+		{"()", "bool", []string{"()"}, "func() bool"},
+		{"(int n, string | rune fill = ' ')", "string", []string{"(int n, string | rune fill = ' ')"}, "func(int n, string | rune fill = ' ') string"},
+		{"() | (int stop) | (int start, int stop, int step = 1)", "range", []string{"()", "(int stop)", "(int start, int stop, int step = 1)"},
+			"func() | func(int stop) | func(int start, int stop, int step = 1) range"},
+		{"(any key[, any default])", "any", []string{"(any key[, any default])"}, "func(any key[, any default]) any"},
+		{`(string s = ") | (", any f = func(x) { return [x] })`, "int quotient, int remainder", []string{`(string s = ") | (", any f = func(x) { return [x] })`},
+			`func(string s = ") | (", any f = func(x) { return [x] }) int quotient, int remainder`},
+	}
+	for _, c := range cases {
+		h := header(t, "f", c.template, c.result, reference.Result{Type: c.result})
+		if got := h.Signature.ReadingTexts(); !slices.Equal(got, c.readings) {
+			t.Errorf("%s: readings %q", c.template, got)
+		}
+		if !h.IsHeader() || h.Declaration() != c.want {
+			t.Errorf("%s: declaration %q, want %q", c.template, h.Declaration(), c.want)
+		}
+	}
+	if c := callable(t, "f", "(a[, b])", true); c.IsHeader() || c.Declaration() != "" {
+		t.Errorf("the template form answers a declaration: %q", c.Declaration())
 	}
 }
 
@@ -306,7 +369,7 @@ func TestMerge(t *testing.T) {
 	if _, ok := s.Type("nope"); ok {
 		t.Fatal("Type: a missing type found")
 	}
-	if c, ok := s.Member("array", "splice"); !ok || c != &a.Types[0].Members[2] {
+	if c, ok := s.Member("array", "splice"); !ok || c != &a.Types[0].Members[3] {
 		t.Fatal("Member")
 	}
 	for _, miss := range [][2]string{{"array", "nope"}, {"nope", "splice"}} {
@@ -353,9 +416,9 @@ func TestMerge(t *testing.T) {
 		got = append(got, string(e.Kind)+" "+e.Owner+" "+e.Callable.Name+" "+e.Origin)
 	}
 	want := []string{
-		"type array map example.com/a", "type array map_in_place example.com/a", "type array splice example.com/a",
-		"type widget double example.com/b",
-		"builtins  len example.com/a", "builtins  range example.com/a",
+		"type array map example.com/a", "type array map_in_place example.com/a", "type array pad_start example.com/a",
+		"type array splice example.com/a", "type widget double example.com/b",
+		"builtins  divmod example.com/a", "builtins  len example.com/a", "builtins  range example.com/a",
 		"module ext run example.com/b", "module fs close example.com/a", "module fs open example.com/a",
 	}
 	if !slices.Equal(got, want) {

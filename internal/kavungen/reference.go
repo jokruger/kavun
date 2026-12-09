@@ -5,7 +5,10 @@ import (
 	"go/token"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
+
+	"github.com/jokruger/kavun/core"
 
 	"github.com/jokruger/kavun/reference"
 )
@@ -113,10 +116,51 @@ func buildReference(models []*packageModel, origin, coreVersion, docsURL string,
 		}
 	}
 	checkLoaded(origin, types, modules, builtinFuncs, loaded, &errs)
+	checkTypeNames(models, types, loaded, partial, &errs)
 	if len(errs) == 0 {
 		checkTargets(ref, loaded, links, partial, &errs)
 	}
 	return ref, errs
+}
+
+// checkTypeNames refuses a type name a header-form declaration writes (Directive.TypeNames) that names no type: a
+// name is a type when the core type-name registry holds it (the builtin types, core.LookupTypeName), the run declares
+// it (//kavun:type, a module-owned or embedder type included) or a loaded reference does. A partial run does not
+// see every type of its module, so there an unknown name is not checked, as a link whose target it may not see.
+func checkTypeNames(models []*packageModel, types map[string]Directive, loaded []*reference.Reference, partial bool, errs *errorList) {
+	if partial {
+		return
+	}
+	known := func(name string) bool {
+		if _, ok := core.LookupTypeName(name); ok {
+			return true
+		}
+		if _, ok := types[name]; ok {
+			return true
+		}
+		for _, r := range loaded {
+			if slices.ContainsFunc(r.Types, func(t reference.Type) bool { return t.Name == name }) {
+				return true
+			}
+		}
+		return false
+	}
+	check := func(ds []Directive) {
+		for _, d := range ds {
+			for _, name := range d.TypeNames {
+				if !known(name) {
+					errs.add(d.Pos, "//kavun:%s %s: unknown type %q: a type name is a builtin type's, `any`, or a type the module or a loaded reference declares (//kavun:type)", d.Kind, d.Name, name)
+				}
+			}
+		}
+	}
+	for _, m := range models {
+		for _, t := range m.types {
+			check(t.members)
+		}
+		check(m.builtinFuncs)
+		check(m.moduleFuncs)
+	}
 }
 
 // at renders a loaded declaration's position for a message: " (core/string.go:12)", "" when it has none.
@@ -166,6 +210,7 @@ func refCallables(m *packageModel, o *linkOwner, links *[]docLink) []reference.C
 			Pure:      d.Pure,
 			Signature: reference.SignatureOf(d.Sig),
 			Result:    d.Result,
+			Results:   d.Results,
 			Summary:   doc.Summary,
 			Doc:       docBlocks(doc),
 			Pos:       refPos(m, d.Pos),

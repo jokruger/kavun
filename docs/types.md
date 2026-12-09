@@ -440,7 +440,7 @@ Five members exist on (nearly) everything; `record` reaches them through the fre
 | --- | --- | --- |
 | `is_true()` | every type except `record` (`r.is_true()` calls a field; use `is_true(r)`) | truthiness (see the table below); raises on an error state (NaN) and on a function |
 | `copy()` / `freeze()` | every type except `undefined` | never type-errors in generic code; no-ops on scalars and callables, real deep operations on containers and `error` |
-| `format([spec])` | every type | the render — total, callables included; f-strings use the same path. `spec` is text (`string`, `runes` or `bytes`); any other type raises |
+| `format([spec])` | every type | the render — total, callables included; f-strings use the same path. `spec` is a text parameter (`string`, `runes`, `bytes`, `rune` or `byte`); any other type raises |
 | `array([default])` | every type except `record` (`r.array()` calls a field; use `array(r)`); `undefined` raises without a default | a conversion: a sequence decomposes into its elements, a map into its entries; any other value is one element — `5.array()` is `[5]`, a new mutable array (total there, so the default is never used) |
 | `copy_shallow()` / `freeze_shallow()` | `array` and `dict` only (+ `record` free forms) | one level deep — the only types whose elements can be containers |
 

@@ -1,5 +1,5 @@
 {
-  "schema": 1,
+  "schema": 2,
   "origin": "example.com/fixture",
   "core_version": "0.0",
   "types": [
@@ -87,17 +87,23 @@
           "name": "join",
           "pure": true,
           "signature": {
-            "template": "(...parts)",
+            "template": "(string ...parts)",
             "arity": 0,
             "variadic": true,
             "readings": [
               {
                 "params": [],
-                "rest": "parts"
+                "rest": "parts",
+                "rest_type": "string"
               }
             ]
           },
           "result": "string",
+          "results": [
+            {
+              "type": "string"
+            }
+          ],
           "summary": "Join the parts with the separator.",
           "doc": [
             {

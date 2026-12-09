@@ -228,8 +228,10 @@ func TestMemberTablesValidation(t *testing.T) {
 		{"pure _in_place member", core.ValueTypeDescr{Methods: []core.Method{tblWrite: core.NewPureMethod("()", noop)}}},
 		{"Methods longer than member.Max", core.ValueTypeDescr{Methods: make([]core.Method, int(member.Max)+1)}},
 		{"Properties longer than member.Max", core.ValueTypeDescr{Properties: make([]core.Property, int(member.Max)+1)}},
-		// a member named after a conversion is the conversion: pure, with the template ([default])
+		// a member named after a conversion is the conversion: pure, with the template ([any default]) or ([default])
 		{"impure conversion member", core.ValueTypeDescr{Methods: []core.Method{members.Int: core.NewMethod("([default])", noop)}}},
+		{"impure typed conversion member", core.ValueTypeDescr{Methods: []core.Method{members.Int: core.NewMethod("([any default])", noop)}}},
+		{"conversion member with another type", core.ValueTypeDescr{Methods: []core.Method{members.Int: core.NewPureMethod("([int default])", noop)}}},
 		{"conversion member with another template", core.ValueTypeDescr{Methods: []core.Method{members.Int: core.NewPureMethod("(x)", noop)}}},
 		{"conversion member with no template", core.ValueTypeDescr{Methods: []core.Method{members.String: {Fn: noop, Pure: true, Sig: core.SignatureOf(0, true)}}}},
 	}
@@ -244,7 +246,13 @@ func TestMemberTablesValidation(t *testing.T) {
 
 	err := core.SetValueType(201, "core_test.t201", core.ValueTypeDescr{Methods: []core.Method{members.Time: core.NewMethod("(zone)", noop)}})
 	require.Error(t, err)
-	require.Equal(t, "host: (SetValueType) type 201: Methods[109] (time) is a conversion: it must be pure with the template ([default])", err.Error())
+	require.Equal(t, "host: (SetValueType) type 201: Methods[109] (time) is a conversion: it must be pure with the template ([any default])", err.Error())
+
+	// both spellings of the conversion template register (type 207: 201 must stay unregistered for the cases above)
+	for _, tpl := range []string{"([any default])", "([default])"} {
+		require.NoError(t, core.SetValueType(207, "core_test.conversion", core.ValueTypeDescr{Methods: []core.Method{members.Int: core.NewPureMethod(tpl, noop)}}), tpl)
+		require.Equal(t, tpl, core.ValueTypes[207].Methods[members.Int].Sig.Template(), tpl)
+	}
 }
 
 // SetValueType refuses a descriptor whose hooks are incoherent — checked as given, before the defaults are

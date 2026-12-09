@@ -4,7 +4,7 @@ import "strconv"
 
 // FuncInfo is the one descriptor every callable answers (Value.FuncInfo): its name, where it is defined, what it
 // accepts and what it answers. An empty slot means unknown — no name is an anonymous function, a zero Loc a native
-// one, an empty Result no result declaration (a native's results are not declared yet) — never a sentinel string.
+// one, an empty Result no result declaration (a native declared without a function header) — never a sentinel string.
 //
 // Dispatch reads only Sig's pair (Arity, IsVariadic): the name, the template and the result are read on the error
 // and display paths, so carrying them adds no work to a successful call.
@@ -12,7 +12,7 @@ type FuncInfo struct {
 	Name   string    // the function's name; "" = anonymous
 	Loc    Loc       // where the function is defined; the zero Loc for a native function
 	Sig    Signature // template + arity + variadic; a callable with no template answers SignatureOf(arity, variadic)
-	Result string    // the result declaration as written ("any q, any r"); "" = none declared
+	Result string    // the result declaration as written ("any q, any r", a native's "int"); "" = none declared
 }
 
 // DisplayName answers the name a function is shown by — in a wrong-count error, in its render: Name, or for an

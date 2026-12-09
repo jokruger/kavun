@@ -6998,20 +6998,28 @@ func TestFormatting(t *testing.T) {
 
 	// dynamic-spec fast path is consistent across iterations (cache hit semantics)
 	expectRun(t, `w := 5; out = ""; for i in [1, 2, 3] { out += f"[{i:{w}d}]" }`, nil, "[    1][    2][    3]")
+	// a nested spec value is rendered into the spec text: a rune is its symbol
+	expectRun(t, `v := 'x'; out = f"{255:{v}}"`, nil, "0xff")
 
 	// runtime error when the dynamic spec resolves to invalid fspec text
 	expectError(t, `bad := "zzz"; out = f"{1:{bad}}"`, nil, `unsupported_format_spec: (f-string "zzz") trailing characters "zz" in "zzz"`)
 
-	// the format member's spec is text — string, runes or bytes — never a value that merely renders as text
+	// the format member's spec is a text parameter — string, runes, bytes, rune or byte — never a value that merely
+	// renders as text
 	expectRun(t, `out = (42).format(">5")`, nil, "   42")
 	expectRun(t, `out = (42).format(u">5")`, nil, "   42")
 	expectRun(t, `out = (42).format(b">5")`, nil, "   42")
 	expectRun(t, `out = true.format(runes("^7"))`, nil, " true  ")
-	expectError(t, `out = (42).format(5)`, nil, "invalid_argument_type: (format) argument first expects type string, runes or bytes, got int")
-	expectError(t, `out = true.format(5)`, nil, "invalid_argument_type: (format) argument first expects type string, runes or bytes, got int")
-	expectError(t, `out = "ab".format(5)`, nil, "invalid_argument_type: (format) argument first expects type string, runes or bytes, got int")
-	expectError(t, `out = (42).format('>')`, nil, "invalid_argument_type: (format) argument first expects type string, runes or bytes, got rune")
-	expectError(t, `out = (42).format([">5"])`, nil, "invalid_argument_type: (format) argument first expects type string, runes or bytes, got array")
+	expectRun(t, `out = true.format('d')`, nil, "1")
+	expectRun(t, `out = true.format(byte(100))`, nil, "1") // byte 100 is the text "d"
+	expectRun(t, `out = (255).format('x')`, nil, "0xff")
+	expectRun(t, `out = (255).format(byte(120))`, nil, "0xff") // byte 120 is the text "x"
+	expectRun(t, `out = (1.5).format('e')`, nil, "1.500000e+00")
+	expectError(t, `out = (42).format(5)`, nil, "invalid_argument_type: (format) argument spec expects type text (string, runes, bytes, rune or byte), got int")
+	expectError(t, `out = true.format(5)`, nil, "invalid_argument_type: (format) argument spec expects type text (string, runes, bytes, rune or byte), got int")
+	expectError(t, `out = "ab".format(5)`, nil, "invalid_argument_type: (format) argument spec expects type text (string, runes, bytes, rune or byte), got int")
+	expectError(t, `out = (42).format(true)`, nil, "invalid_argument_type: (format) argument spec expects type text (string, runes, bytes, rune or byte), got bool")
+	expectError(t, `out = (42).format([">5"])`, nil, "invalid_argument_type: (format) argument spec expects type text (string, runes, bytes, rune or byte), got array")
 
 	// a rejected spec is reported as the text it was written as
 	expectError(t, `out = (1.5d).format(".2!f")`, nil, `unsupported_format_spec: type decimal does not support format spec ".2!f"`)
@@ -7764,8 +7772,11 @@ func TestBuiltinFunctionFormat(t *testing.T) {
 	// --- spec-by-reference runtime errors ---
 	expectError(t, `format("{x:{fmt}}", {x: 1})`, nil, `invalid_value: format: missing spec ref key "fmt"`)
 	expectError(t, `format("{0:{1}}", [1])`, nil, "index_out_of_bounds: (format spec ref) 1 out of range [0, 1]")
-	expectError(t, `format("{x:{fmt}}", {x: 1, fmt: 2})`, nil, "invalid_argument_type: (format) argument spec ref expects type string, runes or bytes, got int")
-	expectError(t, `format("{x:{fmt}}", {x: 1, fmt: '>'})`, nil, "invalid_argument_type: (format) argument spec ref expects type string, runes or bytes, got rune")
+	expectError(t, `format("{x:{fmt}}", {x: 1, fmt: 2})`, nil, "invalid_argument_type: (format) argument spec ref expects type text (string, runes, bytes, rune or byte), got int")
+	expectError(t, `format("{x:{fmt}}", {x: 1, fmt: true})`, nil, "invalid_argument_type: (format) argument spec ref expects type text (string, runes, bytes, rune or byte), got bool")
+	// a spec ref is a text parameter, as the format member's spec: a rune or a byte is its one-symbol text
+	expectRun(t, `out = format("{x:{fmt}}", {x: 255, fmt: 'x'})`, nil, "0xff")
+	expectRun(t, `out = format("{0:{1}}", [255, byte(120)])`, nil, "0xff")
 	expectRun(t, `out = format("{x:{fmt}}", {x: 1, fmt: u">3"})`, nil, "  1")
 	expectRun(t, `out = format("{x:{fmt}}", {x: 1, fmt: b">3"})`, nil, "  1")
 	expectError(t, `format("{x:{fmt}}", {x: 1, fmt: "zzz"})`, nil, `unsupported_format_spec: (format) trailing characters "zz" in "zzz"`)
@@ -8026,6 +8037,10 @@ func TestSameTypeConversionConstructs(t *testing.T) {
 	expectError(t, `[1].array(1, 2)`, nil, "wrong_num_arguments: (array) expected ([default]), got (int, int)")
 	expectError(t, `dict({a: 1}).dict(1, 2)`, nil, "wrong_num_arguments: (dict) expected ([default]), got (int, int)")
 	expectError(t, `"ab".string(1, 2)`, nil, "wrong_num_arguments: (string) expected ([default]), got (int, int)")
+	// a native declared by a function header shows its parameter list as written
+	expectError(t, `true.int(1, 2)`, nil, "wrong_num_arguments: (int) expected ([any default]), got (int, int)")
+	expectError(t, `true.format("t", "d")`, nil, "wrong_num_arguments: (format) expected ([string spec]), got (string, string)")
+	expectError(t, `true.is_true(1)`, nil, "wrong_num_arguments: (is_true) expected (), got (int)")
 
 	// the free form takes no default slot at all, on its own type like any other argument
 	expectError(t, `array([1], 2, 3)`, nil, "wrong_num_arguments")
@@ -18925,6 +18940,11 @@ func TestArgCountSingleSource(t *testing.T) {
 // types; a module's own table holds its functions, not members, and is skipped). The exception table is the record
 // of every deliberate divergence: the listed types may differ from the rest, and an exception that no longer
 // diverges fails, so the table cannot go stale.
+//
+// A native is declared by a function header (typed: `([any default])`) or by a template without types
+// (`([default])`), both forms side by side, so two templates of one name are compared twice: by their parameters'
+// names and optional depths (templateParityKey: `([any default])` is `([default])`, `(int n, string fill = ' ')` is
+// `(n[, fill])`), whatever the form; and as written among the typed ones.
 func TestMemberTemplateParity(t *testing.T) {
 	const operation = "a pattern is an operation, not a sequence: its members take the subject text as their argument"
 	exceptions := map[string]struct {
@@ -18960,15 +18980,23 @@ func TestMemberTemplateParity(t *testing.T) {
 		}
 		exc, isException := exceptions[name]
 		rest, excepted := map[string][]uint8{}, map[string]bool{}
+		typed := map[string][]uint8{} // the typed templates of the types not excepted
 		for typ, tpl := range byType {
+			key := templateParityKey(t, tpl)
 			if slices.Contains(exc.types, typ) {
-				excepted[tpl] = true
+				excepted[key] = true
 				continue
 			}
-			rest[tpl] = append(rest[tpl], typ)
+			rest[key] = append(rest[key], typ)
+			if templateIsTyped(t, tpl) {
+				typed[tpl] = append(typed[tpl], typ)
+			}
 		}
 		if len(rest) > 1 {
 			t.Errorf("member %q has different templates on different types: %v (type ids)", name, rest)
+		}
+		if len(typed) > 1 {
+			t.Errorf("member %q is declared by different headers on different types: %v (type ids)", name, typed)
 		}
 		if isException {
 			diverges := len(excepted) > 1
@@ -18981,6 +19009,40 @@ func TestMemberTemplateParity(t *testing.T) {
 	for name := range exceptions {
 		require.True(t, len(templates[name]) >= 2, "exception %q names a member fewer than two types declare", name)
 	}
+}
+
+// templateParityKey answers what TestMemberTemplateParity compares of a template in either form: each reading's
+// parameter names with their optional depths and its rest — types, '?' and defaults left out — so a header and the
+// untyped template of the same parameters are one key: `([any default])` and `([default])` are `(default/1)`.
+func templateParityKey(t *testing.T, tpl string) string {
+	t.Helper()
+	sh, err := signature.Parse(tpl)
+	require.NoError(t, err, tpl)
+	readings := make([]string, len(sh.Readings))
+	for i, r := range sh.Readings {
+		var params []string
+		for _, p := range r.Params {
+			params = append(params, fmt.Sprintf("%s/%d", p.Name, p.Optional))
+		}
+		if r.Rest != "" {
+			params = append(params, "..."+r.Rest)
+		}
+		readings[i] = "(" + strings.Join(params, ", ") + ")"
+	}
+	return strings.Join(readings, " | ")
+}
+
+// templateIsTyped reports whether a template declares a type: a header's (every parameter of one is typed).
+func templateIsTyped(t *testing.T, tpl string) bool {
+	t.Helper()
+	sh, err := signature.Parse(tpl)
+	require.NoError(t, err, tpl)
+	for _, r := range sh.Readings {
+		if r.RestType != "" || slices.ContainsFunc(r.Params, func(p signature.Param) bool { return p.Type != "" }) {
+			return true
+		}
+	}
+	return false
 }
 
 // TestFreeConversionParity pins the conversion rule of docs/types.md: the free spelling T(x) is the conversion
@@ -19171,14 +19233,15 @@ func TestFreeConversionFollowsMember(t *testing.T) {
 
 // callableEntry is one callable of the runtime tables, as walkCallables finds it.
 type callableEntry struct {
-	label string              // the name TestMemberArity reports: type.member, module.member, a builtin's qualified name
-	key   string              // owner.name — the row key of TestMultiFormCoverage without its "/count"
-	owner string              // the type name, the module name, or "builtin" for a free builtin
-	kind  reference.OwnerKind // what owner is: a type, a module, or the builtins block
-	typ   uint8               // a type's member: the receiver's type id
-	sig   core.Signature      // what the dispatcher checks
-	pure  bool                // the entry's purity claim
-	world bool                // a world module's function (fs, exec, os, io, clock): its accepted counts must not run
+	label string               // the name TestMemberArity reports: type.member, module.member, a builtin's qualified name
+	key   string               // owner.name — the row key of TestMultiFormCoverage without its "/count"
+	owner string               // the type name, the module name, or "builtin" for a free builtin
+	kind  reference.OwnerKind  // what owner is: a type, a module, or the builtins block
+	typ   uint8                // a type's member: the receiver's type id
+	sig   core.Signature       // what the dispatcher checks
+	info  func() core.FuncInfo // the descriptor a script reads: of the bound member, the module function or the builtin
+	pure  bool                 // the entry's purity claim
+	world bool                 // a world module's function (fs, exec, os, io, clock): its accepted counts must not run
 	call  func(args []core.Value) error
 }
 
@@ -19243,6 +19306,10 @@ out = [undefined, true, byte(1), 'a', 1, 1.5, decimal("1.5"), time("2026-01-02T0
 			mid := member.ID(id)
 			label := recv.TypeName() + "." + mid.String()
 			entries = append(entries, callableEntry{label: label, key: label, owner: recv.TypeName(), kind: reference.OwnerType, typ: recv.Type, sig: e.Sig, pure: e.Pure,
+				info: func() core.FuncInfo {
+					fi, _ := core.NewBoundMemberValue(recv, mid, mid.String()).FuncInfo()
+					return fi
+				},
 				call: func(args []core.Value) error {
 					r, err := recv.Copy(true)
 					require.NoError(t, err)
@@ -19269,6 +19336,10 @@ out = [undefined, true, byte(1), 'a', 1, 1.5, decimal("1.5"), time("2026-01-02T0
 			mid := member.ID(id)
 			label := name + "." + mid.String()
 			entries = append(entries, callableEntry{label: label, key: label, owner: name, kind: reference.OwnerModule, sig: e.Sig, pure: e.Pure, world: worldModules[name],
+				info: func() core.FuncInfo {
+					fi, _ := core.NewBoundMemberValue(mod, mid, mid.String()).FuncInfo()
+					return fi
+				},
 				call: func(args []core.Value) error {
 					_, err := mod.CallMember(machine, mid, mid.String(), args)
 					return err
@@ -19288,6 +19359,10 @@ out = [undefined, true, byte(1), 'a', 1, 1.5, decimal("1.5"), time("2026-01-02T0
 		}
 		entries = append(entries, callableEntry{label: f.QualifiedName(), key: owner + "." + f.Name, owner: owner, kind: kind,
 			sig: f.Sig, pure: f.Pure, world: worldModules[f.Module],
+			info: func() core.FuncInfo {
+				fi, _ := fn.FuncInfo()
+				return fi
+			},
 			call: func(args []core.Value) error {
 				_, err := fn.Call(machine, args)
 				return err
@@ -19561,7 +19636,7 @@ func TestReferenceMatchesRuntime(t *testing.T) {
 	walked := map[string]bool{}             // kind:key of every runtime callable checked
 	seen := map[string]bool{}               // kind:owner.name of every reference entry a runtime callable matched
 	answers := map[string]map[string]bool{} // a function kind or a module → the members of its reference type it answers
-	checked := 0
+	checked, headerResults := 0, 0          // headerResults: header-declared entries whose descriptor answers their result
 	for _, c := range walkCallables(t) {
 		name := strings.TrimPrefix(c.key, c.owner+".")
 		kind, owner, table := c.kind, c.owner, ""
@@ -19586,11 +19661,19 @@ func TestReferenceMatchesRuntime(t *testing.T) {
 		}
 		checked++
 		r, ok := lookup(kind, owner, name)
+		if ok && r.IsHeader() && c.info().Result != "" {
+			headerResults++
+		}
 		switch {
 		case !ok:
 			t.Errorf("%s %s: registered at runtime, not in the reference (no //kavun: directive?)", c.kind, c.label)
 		case r.Signature.Template != c.sig.Template():
 			t.Errorf("%s %s: template %s at runtime, %s in the reference", c.kind, c.label, c.sig.Template(), r.Signature.Template)
+		case r.Signature.Arity != c.sig.Arity() || r.Signature.Variadic != c.sig.IsVariadic():
+			t.Errorf("%s %s: arity %d variadic %v at runtime, %d %v in the reference", c.kind, c.label, c.sig.Arity(), c.sig.IsVariadic(), r.Signature.Arity, r.Signature.Variadic)
+		case r.IsHeader() && c.info().Result != r.Result || !r.IsHeader() && c.info().Result != "":
+			// a function header's result declaration is the descriptor's Result; the template form declares none
+			t.Errorf("%s %s: FuncInfo.Result %q at runtime, the reference declares %q (header form: %v)", c.kind, c.label, c.info().Result, r.Result, r.IsHeader())
 		case r.Pure != c.pure:
 			t.Errorf("%s %s: pure=%v at runtime, pure=%v in the reference", c.kind, c.label, c.pure, r.Pure)
 		}
@@ -19731,6 +19814,7 @@ func TestReferenceMatchesRuntime(t *testing.T) {
 	}
 
 	t.Logf("%d runtime entries checked against %d reference entries", checked, refEntries)
+	require.True(t, headerResults >= 11, "only %d header-declared entries answer their result", headerResults)
 	require.True(t, refEntries >= 1000, "only %d reference entries", refEntries)
 }
 

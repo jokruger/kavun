@@ -278,13 +278,14 @@ func init() {
     member.Define(memberDouble, "double")
     member.Define(memberLabel, "label")
     err := core.NewModule(myModule, "mymod", true). // true: pure — granted by default
-        PureFn(memberDouble, 0, "(n)", func(_ core.VM, args []core.Value) (core.Value, error) {
+        PureFn(memberDouble, 0, "(int n)", func(_ core.VM, args []core.Value) (core.Value, error) {
             n, err := core.IntArg("mymod.double", "first", args[0]) // an int parameter, as Kavun's own read it
             if err != nil {
                 return core.Undefined, err
             }
             return core.IntValue(2 * n), nil
         }).
+        Returns(memberDouble, "int"). // the result declaration its FuncInfo answers
         Const(memberLabel, core.NewStringValue("mine")).
         Register()
     if err != nil {
@@ -294,7 +295,7 @@ func init() {
 ```
 
 The same registration can be generated: with `//kavun:module mymod id=myModule pure` beside the package's
-`myModule` constant, a `//kavun:fn double slot=0 pure (n) -> int` on the function and a `//kavun:const label ->
+`myModule` constant, a `//kavun:fn double slot=0 pure func(int n) int` on the function and a `//kavun:const label ->
 string` on a package-level `var` holding the value, `go run github.com/jokruger/kavun/cmd/kavun-gen ./...` writes an
 `init()` into `kavun_gen.go` that makes the `NewModule` … `Register` calls above. The embedder names `double` and
 `label` are declared once with `//kavun:names` on a `map[member.ID]string` literal keyed by the `member.ID`

@@ -863,17 +863,10 @@ func builtinFormat(vm core.VM, args []core.Value) (core.Value, error) {
 			if err != nil {
 				return core.Undefined, err
 			}
-			// the spec is text: string, runes or bytes, as for the format member
-			var specStr string
-			switch refVal.Type {
-			case value.String:
-				specStr = *(*string)(refVal.Ptr)
-			case value.Runes:
-				specStr = text.EncodeText((*core.Runes)(refVal.Ptr).Elements)
-			case value.Bytes:
-				specStr = string((*core.Bytes)(refVal.Ptr).Elements)
-			default:
-				return core.Undefined, errs.NewInvalidArgumentTypeError("format", "spec ref", "string, runes or bytes", refVal.TypeName())
+			// the spec is a text parameter (string, runes, bytes, rune or byte), as for the format member
+			specStr, err := core.TextArg("format", "spec ref", refVal)
+			if err != nil {
+				return core.Undefined, err
 			}
 			parsed, ferr := fspec.Parse(specStr)
 			if ferr != nil {

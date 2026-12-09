@@ -72,16 +72,17 @@ func boundMemberTypeArity(v Value) int {
 	return (*BoundMember)(v.Ptr).entry().Sig.Arity()
 }
 
-// boundMemberTypeFuncInfo answers the descriptor of the bound entry: its Sig, and the name its count errors report
-// (Method.countName: "pad_start" for a core type's member, "re.pattern.find" for a module-owned type's). A
-// name-path member (no table entry) answers its bare name and the zero pair, as its Arity and IsVariadic do.
+// boundMemberTypeFuncInfo answers the descriptor of the bound entry: its Sig, its result declaration (Method.Result),
+// and the name its count errors report (Method.countName: "pad_start" for a core type's member, "re.pattern.find"
+// for a module-owned type's). A name-path member (no table entry) answers its bare name and the zero pair, as its
+// Arity and IsVariadic do.
 func boundMemberTypeFuncInfo(v Value) (FuncInfo, bool) {
 	o := (*BoundMember)(v.Ptr)
 	e := o.entry()
 	if e.Fn == nil {
 		return FuncInfo{Name: o.Name, Sig: e.Sig}, true
 	}
-	return FuncInfo{Name: e.countName(o.Receiver, o.ID), Sig: e.Sig}, true
+	return FuncInfo{Name: e.countName(o.Receiver, o.ID), Sig: e.Sig, Result: e.result}, true
 }
 
 // CALLABLE-DEPENDENT: exactly the dispatch of x.name(args), so the call is as pure as the member. See docs/purity.md.

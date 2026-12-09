@@ -1126,7 +1126,7 @@ func TestEmbedderModuleConversionNames(t *testing.T) {
 		Type(232, "conv_owned.thing", core.ValueTypeDescr{Methods: []core.Method{members.Int: core.NewPureMethod("(lo, hi)", noop)}})
 	err := owned.Register()
 	require.Error(t, err)
-	require.True(t, strings.Contains(err.Error(), "(int) is a conversion: it must be pure with the template ([default])"), err.Error())
+	require.True(t, strings.Contains(err.Error(), "(int) is a conversion: it must be pure with the template ([any default])"), err.Error())
 	require.True(t, core.ModuleByType(231) == nil, "a refused module is not registered")
 }
 
@@ -1146,6 +1146,8 @@ func TestModuleBuilderRefusals(t *testing.T) {
 		{"slot out of range", core.NewModule(231, "m1", true).PureFn(memberScaled, 128, "()", noop), "out of range"},
 		{"language type id", core.NewModule(value.Array, "m1", true), "not a module type id"},
 		{"builtin name", core.NewModule(231, "math", true), "name already registered"},
+		{"result of no function", core.NewModule(231, "m1", true).PureFn(memberScaled, 0, "()", noop).Returns(memberLabel, "int"), `Returns: "label" is no function of the module`},
+		{"result of a constant", core.NewModule(231, "m1", true).Const(memberLabel, core.IntValue(1)).Returns(memberLabel, "int"), `Returns: "label" is no function of the module`},
 		{"builtin module id", core.NewModule(value.ModuleMath, "m1", true), "already module 'math'"},
 		// an owned type is checked as SetValueType checks one: its hooks must be coherent
 		{"owned positional without hooks", core.NewModule(231, "m1", true).Type(232, "m1.owned", core.ValueTypeDescr{Positional: true}), "(module m1) type 232: Positional requires Len"},

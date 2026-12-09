@@ -1,5 +1,6 @@
 // Package signature is the signature-template grammar: it parses a template — "(width[, fill])",
-// "() | (start, stop[, step])" — into its readings, their parameters and the argument counts they accept.
+// "(int n, string | rune fill = ' ')", "() | (int stop) | (int start, int stop, int step = 1)" — into its readings,
+// their parameters and the argument counts they accept.
 // package core builds core.Signature on it, cmd/kavun-gen validates declarations with it, and tools reading
 // templates (the reference, an editor) use it directly; it does not import core.
 //
@@ -11,14 +12,16 @@
 //	param    := [ type " " ] ( name | marked )
 //	marked   := "?" name [ " = " default ] | name " = " default
 //	rest     := [ type " " ] "..." name
-//	group    := "[" ( ", " if a name precedes it ) name { ", " name } [ group ] "]"
+//	group    := "[" ( ", " if a name precedes it ) gparam { ", " gparam } [ group ] "]"
+//	gparam   := [ type " " ] name
 //	type     := tname { " | " tname }
 //	tname    := name { "." name }
 //	name     := letter { letter | digit }
 //
 // A marked parameter — "?name", "name = default" — is optional on its own: a call may omit it, and every one after
 // it (a script function's header: "(a, ?b, c = a * 2)"). It follows the required parameters, comes before a rest,
-// and never sits inside a group. A default is the text of an expression, read only for where it ends: the first
+// and never sits inside a group. A group's parameter may be typed ("([any default])", "(any key[, any default])"):
+// the group is a native declaration's notation for "with and without these parameters". A default is the text of an expression, read only for where it ends: the first
 // ", " or ")" outside brackets and quotes. A type and a default are read for the counts only: Param keeps them, the
 // counts never depend on them.
 //
@@ -65,19 +68,21 @@ type Reading struct {
 	Params []Param `json:"params"`         // the named parameters in order; never nil: "()" is an empty list
 	Rest   string  `json:"rest,omitempty"` // the name after "..."; "" without a rest
 	// RestType is the type the rest was written with ("int ...xs"); "" when none. Read for the counts only.
-	RestType string `json:"-"`
+	RestType string `json:"rest_type,omitempty"`
 }
 
 // Param is one named parameter of a reading.
 type Param struct {
-	Name     string `json:"name"`
+	Name string `json:"name"`
+	// Type is the type expression the parameter was written with, verbatim ("string | rune"); "" when none.
+	Type     string `json:"type,omitempty"`
 	Optional int    `json:"optional,omitempty"` // optional-group nesting depth; 0 = required
-	// Marked reports an optional parameter written "?name" or "name = default" rather than in a group; Type,
-	// Soft and Default are what it was written with ("" / false when none). Read for the counts only.
+	// Soft and Default are what a marked parameter was written with: "?name", the default's text verbatim ("' '");
+	// false / "" when none. Marked reports an optional parameter written "?name" or "name = default" rather than
+	// in a group. Type, Soft and Default are read for the counts only.
+	Soft    bool   `json:"soft,omitempty"`
+	Default string `json:"default,omitempty"`
 	Marked  bool   `json:"-"`
-	Type    string `json:"-"`
-	Soft    bool   `json:"-"`
-	Default string `json:"-"`
 }
 
 // Parse parses a signature template (the grammar is in the package doc). A malformed template answers an error
@@ -316,9 +321,6 @@ func (p *signatureParser) list(depth int) (rest string, err error) {
 		if err != nil {
 			return "", err
 		}
-		if typ != "" && inGroup {
-			return "", p.fail(start, "a typed parameter cannot sit inside an optional group")
-		}
 		if strings.HasPrefix(p.src[p.pos:], "...") {
 			if inGroup {
 				return "", p.fail(p.pos, "a rest cannot sit inside an optional group")
@@ -346,6 +348,9 @@ func (p *signatureParser) list(depth int) (rest string, err error) {
 		at := p.pos
 		if prm.Name, err = p.name(); err != nil {
 			return "", err
+		}
+		if inGroup && strings.HasPrefix(p.src[p.pos:], " = ") {
+			return "", p.fail(start, "a parameter with a default cannot sit inside an optional group: a group's parameters have none")
 		}
 		if p.skip(" = ") {
 			if prm.Default, err = p.defaultText(); err != nil {

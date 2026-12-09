@@ -16,9 +16,12 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/jokruger/kavun/ast/expression"
 	"github.com/jokruger/kavun/internal/genfile"
 	"github.com/jokruger/kavun/internal/kavundocs"
+	kparser "github.com/jokruger/kavun/parser"
 	"github.com/jokruger/kavun/reference"
+	"github.com/jokruger/kavun/signature"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files under testdata/ok and the generated files of the embedder module testdata/embed")
@@ -420,6 +423,12 @@ const (
 	widgetMembersF = "widget_members.go"
 )
 
+// hdr is a builtins package declaring the builtin len by decl, a declaration in the header form: its directive is
+// fx/b.go:7.
+func hdr(decl string) []sourceFile {
+	return fixture("b.go", builtinsHead+"// S.\n//\n//kavun:builtin len slot=0 pure "+decl+"\nfunc bLen"+nativeFunc)
+}
+
 // TestStrictness: every rule that stops generation, each with the file:line it must name.
 func TestStrictness(t *testing.T) {
 	ctx := loadContext(t)
@@ -503,6 +512,78 @@ func TestStrictness(t *testing.T) {
 			"fx/b.go:7: malformed directive: //kavun:builtin len \"(int ...a)\": the rest \"a\" is typed"},
 		{"native blank repeated", fixture("b.go", builtinsHead+"// S.\n//\n//kavun:builtin len slot=0 pure (_, _) -> int\nfunc bLen"+nativeFunc),
 			"fx/b.go:7: malformed directive: //kavun:builtin len \"(_, _)\": parameter name \"_\" repeats"},
+
+		// the header form: a script function's header, parsed by the compiler's parser
+		{"header not snake_case", hdr("func(int fillChar) int"),
+			`fx/b.go:7: malformed directive: //kavun:builtin len "func(int fillChar) int": parameter name "fillChar" is not lowercase ASCII snake_case`},
+		{"header untyped parameter", hdr("func(n) int"),
+			`fx/b.go:7: malformed directive: //kavun:builtin len "func(n) int": parameter "n" has no type: a native parameter declares one (` + "`any n`" + ` for any value)`},
+		{"header untyped rest", hdr("func(...parts) int"),
+			`parameter "parts" has no type`},
+		{"header blank repeated", hdr("func(any _, any _) int"),
+			`parameter name "_" repeats in header 1`},
+		{"header named result with a value", hdr("func(int n) int r = 1"),
+			`fx/b.go:7: malformed directive: //kavun:builtin len "func(int n) int r = 1": result "r" has a value: a native's named result takes none (the name documents a part of what it answers): write int r`},
+		{"header undefined combined", hdr("func(int n) int | undefined"),
+			"result: `undefined` is a whole result only"},
+		{"header undefined named", hdr("func(int n) undefined r"),
+			"result: `undefined` is a whole result only"},
+		{"header undefined in a list", hdr("func(int n) undefined, int"),
+			"result: `undefined` is a whole result only"},
+		{"header undefined parameter", hdr("func(undefined x) int"),
+			"parameter \"x\": `undefined` is a whole result only"},
+		{"header any combined", hdr("func(any | int x) int"),
+			"parameter \"x\": `any` is no type to combine: any | int"},
+		{"header without result", hdr("func(int n)"),
+			"fx/b.go:7: malformed directive: //kavun:builtin len \"func(int n)\": no result: a native declares what it answers after the header"},
+		{"header result on an earlier header", hdr("func(int n) int | func(int a, int b) int"),
+			"the result is written once, after the last header"},
+		{"header unbalanced", hdr("func(int n int"),
+			"unbalanced `(` at offset 4"},
+		{"header refused by the parser", hdr("func(int a = 1, int b) int"),
+			`fx/b.go:7: signature "(int a = 1, int b)": a required parameter cannot follow an optional one`},
+		{"header the parser refuses", hdr("func(int n) int r s"),
+			`fx/b.go:7: malformed directive: //kavun:builtin len "func(int n) int r s": header "func(int n) int r s": expected 'EOF', found s at column 19`},
+		{"header two results unnamed and named", hdr("func(int n) int, int r"),
+			"the results are all named or all unnamed"},
+		{"header in another spelling than the parser's", hdr("func(int a, int b = a  *  2) int"),
+			"the parser reads (int a, int b = a  *  2) as (int a, int b = a * 2): write it in that spelling"},
+		{"header not canonical", hdr("func(int a,int b) int"),
+			`signature "(int a,int b)": parameters must be separated by ` + "`, `"},
+		{"header result repeated", hdr("func(int n) int q, int q"),
+			`fx/b.go:7: malformed directive: //kavun:builtin len "func(int n) int q, int q": named result "q" declared twice`},
+		{"header result named like a parameter", hdr("func(int n) int n"),
+			`named result "n" conflicts with parameter name`},
+		{"header result named like a parameter of another header", hdr("func() | func(int n) int n"),
+			`named result "n" conflicts with parameter name`},
+		{"header blank result", hdr("func(int n) int _"),
+			`named result cannot be '_'`},
+		{"header default reads a later parameter", hdr("func(int a = b, int b = 1) int"),
+			`a default may read only the parameters before it: 'b' here is the parameter b, declared after this default`},
+		{"header default reads itself", hdr("func(int a = a) int"),
+			`a default may read only the parameters before it: 'a' here is the parameter a itself`},
+		{"header default reads a named result", hdr("func(int a = r) int r"),
+			`a default may read only the parameters before it: 'r' here is the named result r, set only when the body runs`},
+		{"header result spelled without spaces", hdr("func(int n) int|string"),
+			`the parser reads the result int|string as int | string: write it in that spelling`},
+		{"header result with a comment", hdr("func(int n) int // the count"),
+			`the parser reads the result int // the count as int: write it in that spelling`},
+		{"header result list without space", hdr("func(int n) int quotient,int remainder"),
+			`the parser reads the result int quotient,int remainder as int quotient, int remainder: write it in that spelling`},
+		{"header separator without space", hdr("func(int a) |func(int a, int b) int"),
+			"headers are joined by ` | func(`"},
+		{"header default in a group", hdr("func(int a[, int b = 1]) int"),
+			`signature "(int a[, int b = 1])": a parameter with a default cannot sit inside an optional group`},
+		{"header key", hdr("func(int n) int with=x"),
+			`malformed directive: unknown key "with="`},
+		{"header conversion untyped default", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n//kavun:member int pure func([int default]) int\nfunc wInt"+memberFunc),
+			"fx/widget_members.go:7: //kavun:member int: a conversion member is the conversion int(x) calls: it must be pure `func([any default]) int`"},
+		{"header conversion result", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n//kavun:member int pure func([any default]) any\nfunc wInt"+memberFunc),
+			"it must be pure `func([any default]) int`"},
+		{"header conversion impure", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n//kavun:member int impure func([any default]) int\nfunc wInt"+memberFunc),
+			"it must be pure `func([any default]) int`"},
+		{"header conversion named result", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n//kavun:member int pure func([any default]) int n\nfunc wInt"+memberFunc),
+			"it must be pure `func([any default]) int`"},
 
 		// placement
 		{"member outside a type's files", fixture("widget.go", widgetRoot, "other.go", "package core\n\n"+lenMember),
@@ -812,6 +893,85 @@ func TestPartialRunTargets(t *testing.T) {
 	}
 }
 
+// TestHeaderTypeNames: a type name a header-form declaration writes names a builtin type (the core registry), a
+// type the run declares, or one a loaded reference declares; the whole-module run refuses any other at the
+// directive's line, and a partial run, which does not see every type of its module, lets it pass.
+func TestHeaderTypeNames(t *testing.T) {
+	ctx := loadContext(t)
+	dir := t.TempDir()
+	for name, src := range map[string]string{
+		"widget.go":    widgetRoot,
+		widgetMembersF: membersHead + "// Pad.\n//\n//kavun:member pad_start pure func(int n[, widget | rune | gizmo fill]) widget | gremlin\nfunc wPad" + memberFunc,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	whole := Options{Reference: filepath.Join(t.TempDir(), reference.FileName)}
+	_, err := Generate(ctx, []string{dir}, whole)
+	if err == nil || !strings.Contains(err.Error(), `widget_members.go:7: //kavun:member pad_start: unknown type "gizmo"`) ||
+		!strings.Contains(err.Error(), `widget_members.go:7: //kavun:member pad_start: unknown type "gremlin"`) {
+		t.Fatalf("the whole-module run (an unknown parameter type and an unknown result type): %v", err)
+	}
+	if strings.Contains(err.Error(), `"widget"`) || strings.Contains(err.Error(), `"rune"`) || strings.Contains(err.Error(), `"int"`) {
+		t.Fatalf("a known type refused: %v", err)
+	}
+	if _, err := Generate(ctx, []string{dir}, Options{}); err != nil {
+		t.Fatalf("a partial run refused a type it may not see: %v", err)
+	}
+	whole.Loaded = []*reference.Reference{{Schema: reference.SchemaVersion, Origin: "example.com/gizmos", Types: []reference.Type{{Name: "gizmo"}, {Name: "gremlin"}}}}
+	if _, err := Generate(ctx, []string{dir}, whole); err != nil {
+		t.Fatalf("a type of a loaded reference refused: %v", err)
+	}
+}
+
+// TestHeaderCounts: the counts the parsed headers accept are held to the template's (checkCounts) — every form of
+// every reading together, open-ended alike; a difference names both.
+func TestHeaderCounts(t *testing.T) {
+	parse := func(src string) *expression.FunctionType {
+		t.Helper()
+		ft, err := kparser.ParseFuncHeader(src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ft
+	}
+	shape := func(tmpl string) signature.Shape {
+		t.Helper()
+		sh, err := signature.Parse(tmpl)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sh
+	}
+	// the forms the generator parses for a template agree with it
+	for _, tmpl := range []string{"()", "(int n, string | rune fill = ' ')", "([any default])", "(any key[, any default])",
+		"([int start[, int delete_count]]) | (int start, int delete_count, any ...items)", "() | (int stop) | (int start, int stop, int step = 1)",
+		"(any ?x, int ...rest)"} {
+		sh := shape(tmpl)
+		var forms []*expression.FunctionType
+		for _, r := range sh.Readings {
+			for _, f := range readingForms(r) {
+				forms = append(forms, parse("func"+f+" int"))
+			}
+		}
+		if err := checkCounts(sh, forms); err != nil {
+			t.Errorf("%s: %v", tmpl, err)
+		}
+	}
+	// a header and a template that disagree
+	for _, c := range []struct{ tmpl, header, want string }{
+		{"(int a[, int b])", "func(int a) int", `the headers accept 1 arguments, the template "(int a[, int b])" 1, 2`},
+		{"(int a)", "func(int a, int ...r) int", `the headers accept 1 or more arguments, the template "(int a)" 1`},
+		{"(int ...r)", "func() int", `the headers accept 0 arguments, the template "(int ...r)" 0 or more`},
+	} {
+		err := checkCounts(shape(c.tmpl), []*expression.FunctionType{parse(c.header)})
+		if err == nil || err.Error() != c.want {
+			t.Errorf("%s against %s: %v, want %q", c.header, c.tmpl, err, c.want)
+		}
+	}
+}
+
 // TestOtherDirectivesAreIgnored: lines that look like directives but are not ours (another tool's, or `// kavun:`
 // with a space) neither count as a directive nor join a doc block.
 func TestOtherDirectivesAreIgnored(t *testing.T) {
@@ -868,6 +1028,22 @@ func TestParseDirective(t *testing.T) {
 		{"module mine id=myModule impure", Directive{Kind: KindModule, Name: "mine", ModuleID: "myModule"}},
 		{"names", Directive{Kind: KindNames}},
 		{"type array", Directive{Kind: KindType, Name: "array"}},
+		// the header form: the template is the parameter lists, the result the declaration after the last
+		{"member pad_start pure func(int n, string | rune fill = ' ') string", Directive{Kind: KindMember, Name: "pad_start", Pure: true,
+			Header: true, Template: "(int n, string | rune fill = ' ')", Result: "string", Results: []reference.Result{{Type: "string"}}}},
+		{"builtin range slot=3 pure func() | func(int stop) | func(int start, int stop, int step = 1) range", Directive{Kind: KindBuiltin,
+			Name: "range", Pure: true, Slot: 3, Header: true, Template: "() | (int stop) | (int start, int stop, int step = 1)", Result: "range",
+			Results: []reference.Result{{Type: "range"}}}},
+		{"fn divmod slot=0 pure func(int a, int b) int quotient, int ?remainder", Directive{Kind: KindFn, Name: "divmod", Pure: true,
+			Header: true, Template: "(int a, int b)", Result: "int quotient, int ?remainder",
+			Results: []reference.Result{{Name: "quotient", Type: "int"}, {Name: "remainder", Type: "int", Soft: true}}}},
+		{"member get pure func(any key[, any default]) any", Directive{Kind: KindMember, Name: "get", Pure: true,
+			Header: true, Template: "(any key[, any default])", Result: "any", Results: []reference.Result{{Type: "any"}}}},
+		// a default reads the parameters before it; a record key and a selector name no parameter
+		{"fn f slot=0 pure func(int a, int b = a * 2, any c = {b: a}.b) int", Directive{Kind: KindFn, Name: "f", Pure: true,
+			Header: true, Template: "(int a, int b = a * 2, any c = {b: a}.b)", Result: "int", Results: []reference.Result{{Type: "int"}}}},
+		{"member for_each impure func(function fn) undefined", Directive{Kind: KindMember, Name: "for_each",
+			Header: true, Template: "(function fn)", Result: "undefined", Results: []reference.Result{{Type: "undefined"}}}},
 		{"builtins", Directive{Kind: KindBuiltins}},
 	}
 	for _, c := range cases {
@@ -877,7 +1053,8 @@ func TestParseDirective(t *testing.T) {
 		}
 		got.Sig = c.want.Sig // compared through Template
 		if got.Kind != c.want.Kind || got.Name != c.want.Name || got.Pure != c.want.Pure || got.Template != c.want.Template ||
-			got.Slot != c.want.Slot || got.Result != c.want.Result || got.GoFunc != c.want.GoFunc || got.ModuleID != c.want.ModuleID {
+			got.Slot != c.want.Slot || got.Result != c.want.Result || got.GoFunc != c.want.GoFunc || got.ModuleID != c.want.ModuleID ||
+			got.Header != c.want.Header || !reflect.DeepEqual(got.Results, c.want.Results) {
 			t.Fatalf("%q: got %+v, want %+v", c.text, got, c.want)
 		}
 	}
@@ -1309,7 +1486,8 @@ func TestReferenceMatchesSource(t *testing.T) {
 			t.Errorf("%s: not in the reference", what)
 			return
 		}
-		if c.Pure != d.Pure || c.Result != d.Result || c.Signature.Template != d.Template || c.Signature.Arity != d.Sig.Arity || c.Signature.Variadic != d.Sig.Variadic || !reflect.DeepEqual(c.Signature.Readings, d.Sig.Readings) {
+		if c.Pure != d.Pure || c.Result != d.Result || !reflect.DeepEqual(c.Results, d.Results) || c.IsHeader() != d.Header ||
+			c.Signature.Template != d.Template || c.Signature.Arity != d.Sig.Arity || c.Signature.Variadic != d.Sig.Variadic || !reflect.DeepEqual(c.Signature.Readings, d.Sig.Readings) {
 			t.Errorf("%s: %+v does not match its directive", what, c)
 		}
 		check(what, o, d, c.Summary, c.Doc, c.Pos)

@@ -1,5 +1,5 @@
 {
-  "schema": 1,
+  "schema": 2,
   "origin": "example.com/fixture",
   "core_version": "0.0",
   "types": [
@@ -16,7 +16,7 @@
           "name": "format",
           "pure": true,
           "signature": {
-            "template": "([spec])",
+            "template": "([string spec])",
             "arity": 0,
             "variadic": true,
             "readings": [
@@ -24,6 +24,7 @@
                 "params": [
                   {
                     "name": "spec",
+                    "type": "string",
                     "optional": 1
                   }
                 ]
@@ -31,6 +32,11 @@
             ]
           },
           "result": "string",
+          "results": [
+            {
+              "type": "string"
+            }
+          ],
           "summary": "Render the gadget.",
           "doc": [],
           "pos": {
