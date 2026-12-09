@@ -298,6 +298,32 @@ func NewUnpackCountError(expected string, got string) *Error {
 	}
 }
 
+// NewResultCountError is the unpack_count error "(fn) expected <k> results, got <got>" of a function that declares k
+// unnamed or named results (k ≥ 2) and answered another count: a spread `return xs...` whose array holds more or fewer
+// elements ("array of length 3"), or the end of the body of a function whose results are unnamed. got is spelled by
+// the caller.
+func NewResultCountError(fn string, k int, got string) *Error {
+	return &Error{
+		Kind:        KindUnpackCount,
+		Recoverable: true,
+		Message:     fmt.Sprintf("(%s) expected %d results, got %s", fn, k, got),
+	}
+}
+
+// NewResultSpreadError is the invalid_unpack_type error of a spread `return xs...` whose value is not an array: the
+// spread of a return, as a call's, takes an array. k is the count of declared results, 0 when none is declared.
+func NewResultSpreadError(fn string, k int, gotType string) *Error {
+	msg := fmt.Sprintf("(%s) expected %d results, got %s: return xs... spreads an array", fn, k, gotType)
+	if k == 0 {
+		msg = fmt.Sprintf("(%s) return xs... spreads an array, got %s", fn, gotType)
+	}
+	return &Error{
+		Kind:        KindInvalidUnpackType,
+		Recoverable: true,
+		Message:     msg,
+	}
+}
+
 // NewMultiWriteCountError is the unpack_count error "(multi-write) expected <keys>, got <got>" of a multi-write
 // x[k1, …, kn] = v whose value holds more or fewer positions than the key list names parts: the count of a
 // multi-write is exact, as a destructuring's is. got is spelled by the caller ("array of length 3").

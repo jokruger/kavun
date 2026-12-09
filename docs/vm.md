@@ -14,7 +14,8 @@ Each bytecode instruction has fixed size: 8 bytes total.
   variadic `...rest` counts as one), the literal arguments of one call — plain or member, deferred or not
   (`f(a, b, …)`, `x.name(a, b, …)`, `defer f(…)`) — and the targets of one destructuring assignment
   (`a, b, … := x`, every target counted, `_` included), the items of one key list (`x[k1, k2, …]`, a list item
-  counted once) and the names of one name form (`x.(a, b, …)`), read or written. It fits `Op1`, the narrowest operand that carries
+  counted once), the names of one name form (`x.(a, b, …)`), read or written, and the results one function
+  declares (`func(a) any q, any r { … }`). It fits `Op1`, the narrowest operand that carries
   one of these counts. More is a compile error.
 - A spread argument (`f(xs...)`, `x.name(xs...)`) counts as one literal argument; its elements are not counted
   and are bounded only by memory. They are never expanded on the operand stack: a builtin, a member or a host
@@ -104,6 +105,32 @@ x = d:       JUMP_PASSED(i, end)  <d> STORE_LOCAL(i)  end:
 ?x:          (no code: an omitted argument is undefined)
 ```
 
+## Results
+
+A compiled function records how many named results it declares (`NamedResults`); they hold the local slots right
+after the parameters, in order, and start `undefined` on every call (a named result's value, `any r = a * 2`, is code
+after the defaults' prologue). A bare `Return`, the end of the body and a raise recovered by a deferred call answer
+them: one named result as is, several as a new array of their values, read after the deferred calls ran. A function
+with several named results never returns a value: `return a, b` evaluates every value, stores them into the named
+results, then returns bare.
+
+`return a, b` against unnamed results (or none declared) builds the array (`MakeArray`) and returns it.
+`SpreadResults` is `return xs...` against `Op1` declared results: it pops an array that must hold exactly `Op1`
+elements (`unpack_count` otherwise; `invalid_unpack_type` for a value that is not an array) and pushes the elements,
+the last on top; with `Op2` = `SpreadCopy` (a function that declares no result) it pushes a new array of the elements
+instead, whatever their count. `NoResults` raises the `unpack_count` error of a function declaring `Op1` unnamed
+results whose body ended without a return; the compiler places it at the end of such a body and keeps it there even
+where no statement reaches it, because a raise a deferred function recovers resumes the function at it.
+
+```text
+return a, b    (named q, r):   <a> <b> STORE_LOCAL(r) STORE_LOCAL(q) RETURN(0)
+return a, b    (unnamed):      <a> <b> MAKE_ARRAY(2) RETURN(1)
+return xs...   (named q, r):   <xs> SPREAD_RESULTS(2) STORE_LOCAL(r) STORE_LOCAL(q) RETURN(0)
+return xs...   (unnamed):      <xs> SPREAD_RESULTS(2) MAKE_ARRAY(2) RETURN(1)
+return xs...   (none):         <xs> SPREAD_RESULTS(0, SpreadCopy) RETURN(1)
+end of body    (unnamed, 2):   NO_RESULTS(2)
+```
+
 ## Multi-reads
 
 `AccessIndexN` is the key list `x[k1, ?k2, …]` (stack: receiver, item1 … itemN; it pushes one array):
@@ -190,7 +217,7 @@ little-endian:
   without it reads as before); a *major* bump is a change of
   meaning (an operand layout, a moved or reused id or slot, a `Bytecode`/`core.Static`/`core.CompiledFunction`
   field — its `core.FunctionProto` and `core.FuncInfo` included — the envelope or gob format). A behaviour fix bumps nothing.
-  This engine's core version is 5.0.
+  This engine's core version is 6.0.
 - **host version** — `core.SetHostVersion`, the embedder's, by the same two rules for its own types, modules and
   grant policy. `0.0` means unset, which is legal only while no embedder type or module is registered.
 
@@ -205,7 +232,10 @@ little-endian:
    minor is not above the engine's; a host version `0.0` is accepted everywhere, since such bytecode can reference
    only what the engine provides. Otherwise `vm.ErrIncompatible`, naming both versions — recompile from source.
    The pre-envelope format (`KVN002`) is refused the same way.
-4. **decode** — the gob stream (`vm.ErrNotBytecode` for a foreign, truncated or corrupt stream).
+4. **decode** — the gob stream (`vm.ErrNotBytecode` for a foreign, truncated or corrupt stream). Decoding refuses
+   only what it cannot decode without panicking — a truncated field, a count out of range for an `int`, a function
+   layout whose signature cannot be built (more optional parameters than fixed ones, a variadic function with no
+   parameter slot) — and never panics on any input.
 
 Nothing else is checked: a loaded bytecode is **trusted or refused**, and trusted bytecode is our compiler's output,
 valid by construction (the compiler's invariants — the static primitive pool holds only `undefined`, `bool`,

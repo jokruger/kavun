@@ -48,6 +48,8 @@ var opInfo = [...]OpDescr{
 	opcodes.OrJump:                     {"OR_JUMP", OpConditional},
 	opcodes.JumpDefined:                {"JUMP_DEFINED", OpConditional},
 	opcodes.JumpPassed:                 {"JUMP_PASSED", OpConditional},
+	opcodes.NoResults:                  {"NO_RESULTS", OpTerminating},
+	opcodes.SpreadResults:              {"SPREAD_RESULTS", OpFallThrough},
 	opcodes.Pop:                        {"POP", OpFallThrough},
 	opcodes.Unpack:                     {"UNPACK", OpFallThrough},
 	opcodes.Immutable:                  {"IMMUTABLE", OpFallThrough},

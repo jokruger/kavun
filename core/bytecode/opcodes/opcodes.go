@@ -77,5 +77,7 @@ const (
 	AssignPropertyN            = 68 // Multi-write by name x.(a, b) = value (stack: value, recv); Op3 = static Unpacks index of the names
 	UnaryPlus                  = 69 // Unary plus (+x): the numeric identity, raising on a non-numeric operand; no operands
 	JumpPassed                 = 70 // Jump when the call passed the argument of parameter Op2 (a default's prologue skip); Op3 = target ip
-	// 71...255 are reserved for future use; adding one bumps the core bytecode version (minor), renumbering it (major)
+	SpreadResults              = 71 // Pop the array of a spread return (return xs...) and push its elements, the last on top; Op1 = the function's count of results, which the array must hold exactly; Op2 = bytecode.SpreadCopy (no result declared): push a new array of the elements instead
+	NoResults                  = 72 // Raise: the end of the body of a function that declares Op1 unnamed results was reached
+	// 73...255 are reserved for future use; adding one bumps the core bytecode version (minor), renumbering it (major)
 )

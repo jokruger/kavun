@@ -9958,6 +9958,133 @@ func TestReturn(t *testing.T) {
 	expectRun(t, `f1 := func() { return 2 * 5; }; out = f1()`, nil, 10)
 }
 
+// TestSeveralResults pins the result declaration's untyped forms and `return` against them: a list answers one
+// array; `return` takes exactly as many values as results (compile error otherwise) or one spread whose length is
+// checked at run time; named results answer at a bare return, at the end and after a recovered raise; unnamed ones
+// raise at the end; one result is never wrapped; no declaration lets `return a, b` answer [a, b].
+func TestSeveralResults(t *testing.T) {
+	for _, opts := range []*testOpts{nil, Opts().Optimize(compiler.O3())} {
+		// unnamed: return a, b answers one array, destructured by the caller
+		expectRun(t, `f := func(a, b) any, any { return a / b, a % b }; out = f(17, 5)`, opts, ARR{3, 2})
+		expectRun(t, `f := func(a, b) any, any { return a / b, a % b }; q, r := f(17, 5); out = q * 10 + r`, opts, 32)
+		expectRun(t, `f := func(a, b) any, any { return a / b, a % b }; any q, any r = f(17, 5); out = [q, r]`, opts, ARR{3, 2})
+		expectRun(t, `f := func() any, any, any { return 1, "a", [2] }; out = f()`, opts, ARR{1, "a", ARR{2}})
+		// a new array per return
+		expectRun(t, `f := func() any, any { return 1, 2 }; a := f(); a.push_in_place(3); out = [a, f()]`, opts, ARR{ARR{1, 2, 3}, ARR{1, 2}})
+		// named: return a, b stores into the results (every value first), a bare return and the end answer them
+		expectRun(t, `f := func(a, b) any q, any r { q = a / b; r = a % b }; out = f(17, 5)`, opts, ARR{3, 2})
+		expectRun(t, `f := func(a, b) any q, any r { q = a / b; r = a % b; return }; out = f(17, 5)`, opts, ARR{3, 2})
+		expectRun(t, `f := func() any q = 1, any r = 2 { return r, q }; out = f()`, opts, ARR{2, 1})
+		expectRun(t, `f := func() any q, any ?r { q = 1 }; out = f()`, opts, ARR{1, core.Undefined})
+		expectRun(t, `f := func() any q, any r { }; out = f()`, opts, ARR{core.Undefined, core.Undefined})
+		// a result's value: per call, after the parameters, may read them and the results before it
+		expectRun(t, `f := func(a) any r = a * 2 { }; out = [f(1), f(4)]`, opts, ARR{2, 8})
+		expectRun(t, `f := func(a, b = a + 1) any p = b, any q = p * 10 { }; out = f(1)`, opts, ARR{2, 20})
+		expectRun(t, `f := func() any xs = [] { xs.push_in_place(1) }; out = [f(), f()]`, opts, ARR{ARR{1}, ARR{1}})
+		expectRun(t, `n := 0; f := func() any r = n { n++ }; out = [f(), f(), n]`, opts, ARR{0, 1, 2})
+		expectRun(t, `f := func(xs) any lo = xs[0], any hi = xs[0] { for x in xs { if x < lo { lo = x }; if x > hi { hi = x } } }; out = f([3, 1, 4])`, opts, ARR{1, 4})
+		// one result: answered as is, never wrapped
+		expectRun(t, `f := func() any { return [1, 2] }; out = f()`, opts, ARR{1, 2})
+		expectRun(t, `f := func() any { return 3 }; out = f()`, opts, 3)
+		expectRun(t, `f := func() any { }; out = f()`, opts, core.Undefined)
+		expectRun(t, `f := func() any r { return 3 }; out = f()`, opts, 3)
+		// no declaration: return a, b answers [a, b]; return xs... a new array of the elements
+		expectRun(t, `f := func() { return 1, 2 }; out = f()`, opts, ARR{1, 2})
+		expectRun(t, `f := func(xs) { return xs... }; out = [f([1, 2, 3]), f([])]`, opts, ARR{ARR{1, 2, 3}, ARR{}})
+		expectRun(t, `f := func(xs) { return xs... }; xs := [1]; r := f(xs); r.push_in_place(2); out = [xs, r]`, opts, ARR{ARR{1}, ARR{1, 2}})
+		expectRun(t, `g := func() any q = 1, any r = 2 { }; f := func() { return g()... }; out = f()`, opts, ARR{1, 2})
+		expectError(t, `f := func(xs) { return xs... }; f("ab")`, opts, "invalid_unpack_type: (f) return xs... spreads an array, got string\n\tat test:1:17 in f")
+		expectRun(t, `f := func(x) { if x { return x, x * 2 }; return x }; out = [f(2), f(0)]`, opts, ARR{ARR{2, 4}, 0})
+		expectRun(t, `f := (a, b) => { return b, a }; out = f(1, 2)`, opts, ARR{2, 1})
+		// a spread return: the array must hold exactly one element per result; the answer is a new array
+		expectRun(t, `f := func(xs) any, any { return xs... }; out = f([1, 2])`, opts, ARR{1, 2})
+		expectRun(t, `f := func(xs) any a, any b { return xs... }; out = f([3, 4])`, opts, ARR{3, 4})
+		expectRun(t, `f := func(xs) any, any { return xs... }; xs := [1, 2]; r := f(xs); r.push_in_place(3); out = xs`, opts, ARR{1, 2})
+		expectRun(t, `g := func() any, any { return 9, 2 }; f := func() any, any { return g()... }; out = f()`, opts, ARR{9, 2})
+		expectRun(t, `g := func() any q = 4, any r = 1 { }; f := func() any a, any b { return g()... }; out = f()`, opts, ARR{4, 1})
+		expectError(t, `f := func(xs) any, any { return xs... }; f([1])`, opts, "unpack_count: (f) expected 2 results, got array of length 1\n\tat test:1:26 in f")
+		expectError(t, `f := func(xs) any a, any b { return xs... }; f([1, 2, 3])`, opts, "unpack_count: (f) expected 2 results, got array of length 3")
+		expectError(t, `f := func(xs) any, any { return xs... }; f("ab")`, opts, "invalid_unpack_type: (f) expected 2 results, got string: return xs... spreads an array")
+		expectError(t, `f := func(xs) any, any { return xs... }; f(undefined)`, opts, "invalid_unpack_type: (f) expected 2 results, got undefined")
+		// unnamed results: the end of the body raises where it is reached
+		expectRun(t, `f := func(x) any, any { if x { return 1, 2 } }; out = f(true)`, opts, ARR{1, 2})
+		expectError(t, `f := func(x) any, any { if x { return 1, 2 } }; f(false)`, opts, "unpack_count: (f) expected 2 results, got undefined: the body ended without return\n\tat test:1:46 in f")
+		expectError(t, `f := func(x) any, any { x++ }; f(1)`, opts, "unpack_count: (f) expected 2 results, got undefined: the body ended without return")
+		// a body is empty as written, never once the optimizer folded it: it compiles, and its end raises
+		expectError(t, `f := func() any, any { if false { return 1, 2 } }; f()`, opts, "unpack_count: (f) expected 2 results, got undefined: the body ended without return")
+		// recover() catches the count errors
+		expectRun(t, `f := func(xs) any, any { return xs... }; g := func() any r { defer func() { r = recover().kind() }(); f([1]) }; out = g()`, opts, "unpack_count")
+		// defer and recover: a deferred function writing named results changes the answer
+		expectRun(t, `f := func() any q, any r { defer func() { r = "d" }(); return 1, 2 }; out = f()`, opts, ARR{1, "d"})
+		expectRun(t, `f := func(xs) any q, any r { defer func() { q = q * 10 }(); return xs... }; out = f([1, 2])`, opts, ARR{10, 2})
+		expectRun(t, `f := func() any q, any r = 5 { defer func() { recover(); q = "rec" }(); raise("x") }; out = f()`, opts, ARR{"rec", 5})
+		expectRun(t, `f := func() any q = 1, any r = 2 { defer func() { recover() }(); q = 3; raise("x") }; out = f()`, opts, ARR{3, 2})
+		// a recovered exit is reaching the end: one any answers undefined, unnamed results raise at the function's end
+		expectRun(t, `f := func() any { defer func() { recover() }(); raise("x") }; out = f()`, opts, core.Undefined)
+		expectRun(t, `f := func() { defer func() { recover() }(); raise("x"); return 1, 2 }; out = f()`, opts, core.Undefined)
+		expectRun(t, `f := func() any, any { defer func() { }(); return 1, 2 }; out = f()`, opts, ARR{1, 2}) // a defer without recover
+		expectRun(t, `f := func() any, any { defer func() { recover() }(); return 1, 2 }; out = f()`, opts, ARR{1, 2})
+		expectErrorHint(t, `f := func(a, b) any, any { defer func() { recover() }(); raise("x"); return 1, 2 }; f(1, 2)`, opts,
+			"unpack_count: (f) expected 2 results, got undefined: a recovered raise ended the body\n\tat test:1:82 in f\n\tat test:1:86 in test",
+			"name the results to set them in the deferred function: func(a, b) any r1, any r2")
+		expectErrorHint(t, `g := func() { raise("deep") }; f := func() any, any, any { defer func() { recover() }(); g() }; f()`, opts,
+			"unpack_count: (f) expected 3 results, got undefined: a recovered raise ended the body",
+			"name the results to set them in the deferred function: func() any r1, any r2, any r3")
+		// the hint followed: named results, set by the deferred function
+		expectRun(t, `f := func(a, b) any r1, any r2 { defer func() { recover(); r1 = a; r2 = b }(); raise("x"); return 1, 2 }; out = f(3, 4)`, opts, ARR{3, 4})
+		expectRun(t, `g := func() { raise("deep") }; f := func() any r1, any r2, any r3 { defer func() { recover(); r3 = 1 }(); g() }; out = f()`, opts, ARR{core.Undefined, core.Undefined, 1})
+		// the end's raise is itself recoverable by the caller, and a later normal call is unaffected
+		expectRun(t, `f := func(x) any, any { defer func() { recover() }(); if x { raise("x") }; return 1, 2 }; g := func() any r { defer func() { r = recover().kind() }(); f(true) }; out = [g(), f(false)]`, opts, ARR{"unpack_count", ARR{1, 2}})
+		// closures over named results
+		expectRun(t, `f := func() any q, any r { set := func(x) { q = x; r = x * 2 }; set(5) }; out = f()`, opts, ARR{5, 10})
+		expectRun(t, `f := func() any q, any r { g := func() { return q + r }; q = 1; r = 2; return g(), 0 }; out = f()`, opts, ARR{3, 0})
+		// nested functions keep their own declarations
+		expectRun(t, `f := func() any a, any b { g := func() { return 1, 2 }; h := func() any { return [3] }; return g(), h() }; out = f()`, opts, ARR{ARR{1, 2}, ARR{3}})
+		expectRun(t, `f := func() { g := func() any, any { return 1, 2 }; return g() }; out = f()`, opts, ARR{1, 2})
+		// tail calls: a recursive call in tail position, a named result starts undefined on every call
+		expectRun(t, `f := func(n, acc) { if n == 0 { return acc, n }; return f(n - 1, acc + n) }; out = f(100, 0)`, opts, ARR{5050, 0})
+		expectRun(t, `f := func(n) any r { if n == 0 { return }; r = n; return f(n - 1) }; out = f(3)`, opts, core.Undefined)
+		expectRun(t, `f := func(n) any a, any b = n { if n == 0 { return }; a = n; return f(n - 1)... }; out = f(3)`, opts, ARR{core.Undefined, 0})
+		expectRun(t, `f := func(n) any a, any b { if n == 0 { return 7, 8 }; return f(n - 1)... }; out = f(50)`, opts, ARR{7, 8})
+		// callbacks and deferred calls answer the same
+		expectRun(t, `out = [1, 2].map(func(x) any, any { return x, x * x })`, opts, ARR{ARR{1, 1}, ARR{2, 4}})
+		expectRun(t, `out = [1, 2].map(func(x) any a, any b = x { a = -x })`, opts, ARR{ARR{-1, 1}, ARR{-2, 2}})
+	}
+
+	// the compile errors: a miscounted return, a bare return or an empty body against unnamed results
+	for src, msg := range map[string]string{
+		`f := func() any, any { return 1 }`:                            "the function declares 2 results: return takes 2 values or one spread xs..., got 1",
+		`f := func() any, any { return 1, 2, 3 }`:                      "the function declares 2 results: return takes 2 values or one spread xs..., got 3",
+		`f := func() any q, any r { return 1 }`:                        "the function declares 2 results: return takes 2 values or one spread xs..., got 1",
+		`f := func() any, any { if true { return } }`:                  "the function declares 2 unnamed results: return takes 2 values, a bare return answers none",
+		`f := func() any, any { }`:                                     "the function declares 2 unnamed results: an empty body answers none",
+		`f := func() any { return 1, 2 }`:                              "the function declares one result: return takes one value, got 2",
+		`f := func() any r { return 1, 2 }`:                            "the function declares one result: return takes one value, got 2",
+		`f := func(xs) any { return xs... }`:                           "the function declares one result: return takes one value, not a spread",
+		`f := func(xs) any r { return xs... }`:                         "the function declares one result: return takes one value, not a spread",
+		`f := func() any q, any q { }`:                                 `named result "q" declared twice`,
+		`f := func(q) any p, any q { }`:                                `named result "q" conflicts with parameter name` + "\n\tat test:1:25",
+		`f := func() any _, any b { }`:                                 "named result cannot be '_'\n\tat test:1:17",
+		`f := func(x) any q, any r { if x { return 1 } }`:              "the function declares 2 results: return takes 2 values or one spread xs..., got 1",
+		`f := func() any q = r, any r { }`:                             "a result's value may read only the parameters and the results before it: 'r' here is the named result r, declared after this value",
+		`f := func() any q = q { }`:                                    "a result's value may read only the parameters and the results before it: 'q' here is the named result q itself",
+		`f := func(a = q) any p, any q { }`:                            "a default may read only the parameters before it: 'q' here is the named result q, set only when the body runs",
+		`f := func() any q, any r { g := func() any { return 1, 2 } }`: "the function declares one result: return takes one value, got 2",
+	} {
+		for _, opts := range []*testOpts{nil, Opts().Optimize(compiler.O3())} {
+			expectError(t, src, opts, "Compile Error: "+msg)
+		}
+	}
+	// a result's value reading an outer name its own or a later result shadows: the hint renames the result
+	expectErrorHint(t, `r := 1; f := func() any q = r, any r { }`, nil,
+		"'r' here is the named result r, declared after this value, not the outer r: a result's value may read only the parameters and the results before it",
+		"rename the result r to read the outer r here")
+	expectRun(t, `r := 1; f := func() any q = r, any r2 { }; out = f()`, nil, ARR{1, core.Undefined})
+
+	// the descriptor carries the result declaration as written; the render keeps the pair
+	expectRun(t, `f := func(a) any q, any r = a { }; out = format(f)`, nil, "<compiled-function:f/1>")
+}
+
 func TestVMScopes(t *testing.T) {
 	// shadowed global variable
 	expectRun(t, `
@@ -10919,11 +11046,9 @@ func TestTypeDeclarationsNotImplemented(t *testing.T) {
 		`f := func(a, int ?b = 2) { }`, `f := func(int ...xs) { }`, `f := int x => x`, `f := int ?x => x`,
 		`f := (int | string x) => x`, `f := (a, int b = 1) => a + b`, `f := func(int a) any r { }`,
 		// results
-		`f := func(a) int { }`, `f := func(a) any { }`, `f := func(a) undefined { }`, `f := func(a) int r = 0 { }`,
-		`f := func(a) int r { }`, `f := func(a) int ?r { }`, `f := func(a) any r = 0 { }`, `f := func(a) int, int { }`,
-		`f := func(a) any q, any r { }`,
-		// several results
-		`f := func() { return 1, 2 }`, `f := func(xs) { return xs... }`,
+		`f := func(a) int { }`, `f := func(a) undefined { }`, `f := func(a) int r = 0 { }`, `f := func(a) int r { }`,
+		`f := func(a) int ?r { }`, `f := func(a) int, int { }`, `f := func(a) any q, int r = 0 { }`,
+		`f := func(a) int, any { return 1, 2 }`,
 	} {
 		for _, oc := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O3()} {
 			s := kavun.NewScript([]byte(src))

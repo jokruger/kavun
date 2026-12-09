@@ -452,10 +452,10 @@ func TestCompiledFunctionCodec(t *testing.T) {
 	proto := &core.FunctionProto{
 		Instructions:  bc.Instructions{{Op: opcodes.Return, Op1: 0}},
 		SourceMap:     map[int]core.Pos{0: 7},
-		NumLocals:     3,
+		NumLocals:     5,
 		MaxStack:      2,
 		NumParameters: 3,
-		NamedResult:   3,
+		NamedResults:  2,
 		VarArgs:       true,
 		Info:          core.FuncInfo{Name: "x.h", Loc: core.Loc{File: "q.kvn", Line: 12, Column: 5}, Sig: core.MustSignature("(a, ...rest)"), Result: "int"},
 	}
@@ -526,14 +526,14 @@ func TestCompiledFunctionCodec(t *testing.T) {
 		SourceMap:     map[int]core.Pos{0x5EED0005: 0x5EED0006},
 		NumLocals:     0x5EED0001,
 		MaxStack:      0x5EED0002,
-		NumParameters: 0x5EED0003,
-		NamedResult:   0x5EED0004,
+		NumParameters: 0x2EED0003, // with NamedResults, within NumLocals: a real layout
+		NamedResults:  0x2EED0004,
 		VarArgs:       true,
 	}
 	data, err = (&core.CompiledFunction{FunctionProto: &marked}).EncodeBinary()
 	require.NoError(t, err)
 	require.NoError(t, cf.DecodeBinary(data))
-	for _, marker := range []uint64{0x5EED0001, 0x5EED0002, 0x5EED0003, 0x5EED0004, 0x5EED0005, 0x5EED0006} {
+	for _, marker := range []uint64{0x5EED0001, 0x5EED0002, 0x2EED0003, 0x2EED0004, 0x5EED0005, 0x5EED0006} {
 		for _, forged := range []uint64{1 << 63, 1<<64 - 1, 1 << 31} {
 			old := binary.AppendUint64(nil, marker)
 			require.Equal(t, 1, bytes.Count(data, old), "marker %#x", marker)

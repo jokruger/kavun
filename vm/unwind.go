@@ -7,8 +7,10 @@ import (
 	"sync/atomic"
 
 	"github.com/jokruger/kavun/core"
+	"github.com/jokruger/kavun/core/bytecode/opcodes"
 	"github.com/jokruger/kavun/core/value"
 	"github.com/jokruger/kavun/errs"
+	"github.com/jokruger/kavun/internal/hint"
 )
 
 // runUntilSuspend repeatedly drives v.run() and the cooperative unwinder. It returns when either v.err is nil
@@ -71,7 +73,13 @@ func (v *VM) tryRecover(stopAt int) bool {
 			}
 		}
 		if f.inFlightErr.Type == value.Undefined {
-			// Recovered. Simulate normal return from f, popping all frames between f and the (now-current) top.
+			// Recovered: a recovered exit is reaching the end. Several unnamed results have nothing to answer there:
+			// resume f at its end, which raises (NoResults).
+			if at := noResultsAt(f.fn); at >= 0 {
+				v.resumeAtEnd(idx, at)
+				return true
+			}
+			// Otherwise simulate normal return from f, popping all frames between f and the (now-current) top.
 			res := core.Undefined
 			if f.fn.HasNamedResult() {
 				res = v.readNamedResult(f)
@@ -86,6 +94,69 @@ func (v *VM) tryRecover(stopAt int) bool {
 
 	v.err = keepCalleeTrace(unwrapKavunError(errVal), errVal, from, callee)
 	return false
+}
+
+// noResultsAt answers the position of fn's NoResults — the end of a function declaring several unnamed results,
+// which the compiler keeps as its last instruction — or -1 when fn has none.
+func noResultsAt(fn *core.CompiledFunction) int {
+	if fn.HasNamedResult() {
+		return -1
+	}
+	for i := len(fn.Instructions) - 1; i >= 0 && i >= len(fn.Instructions)-2; i-- {
+		if fn.Instructions[i].Op == opcodes.NoResults {
+			return i
+		}
+	}
+	return -1
+}
+
+// resumeAtEnd pops the frames above frameIdx and resumes that frame at its NoResults instruction (at), with an empty
+// operand stack: the raise of the end its recovered exit reached, positioned and traced as the end is.
+func (v *VM) resumeAtEnd(frameIdx int, at int) {
+	for i := frameIdx + 1; i < v.framesIndex; i++ {
+		v.frames[i].defers = nil
+		v.frames[i].inFlightErr = core.Undefined
+		v.frames[i].deferredFor = nil
+	}
+	v.framesIndex = frameIdx + 1
+	v.curFrame = &v.frames[frameIdx]
+	v.curInsts = v.curFrame.fn.Instructions
+	v.ip = at - 1
+	v.sp = v.curFrame.basePointer + v.curFrame.fn.NumLocals
+	v.recoveredEnd = true
+}
+
+// noResultsError is the error of NoResults: a function declaring k unnamed results reached its end — through its
+// last statement, or (v.recoveredEnd) after a raise a deferred function recovered, whose hint names the results so
+// the deferred function can set them.
+func (v *VM) noResultsError(k int) error {
+	fn := v.curFrame.fn
+	if !v.recoveredEnd {
+		return errs.NewResultCountError(fn.Info.DisplayName(), k, "undefined: the body ended without return")
+	}
+	v.recoveredEnd = false
+	e := errs.NewResultCountError(fn.Info.DisplayName(), k, "undefined: a recovered raise ended the body")
+	params := fn.Info.Sig.Template()
+	e.Hint = func() string { return recoveredEndHint(params, k) }
+	return e
+}
+
+// recoveredEndHint advises naming the k results of a function whose parameter list is params, so a deferred function
+// can set what a recovered exit answers: "name the results to set them in the deferred function: func(a) any r1,
+// any r2"; without the parameter list when the line would be too long.
+func recoveredEndHint(params string, k int) string {
+	names := make([]string, k)
+	for i := range names {
+		names[i] = fmt.Sprintf("any r%d", i+1)
+	}
+	list := strings.Join(names, ", ")
+	const lead = "name the results to set them in the deferred function: "
+	if params != "" {
+		if h := hint.Fit(lead + "func" + params + " " + list); h != "" {
+			return h
+		}
+	}
+	return hint.Fit(lead + list)
 }
 
 // unwindToFrameAndReturn pops all frames above and including frameIdx, resetting their per-call state, and resumes
@@ -313,23 +384,38 @@ func (v *VM) runFrameDefers(idx int) (from core.Value, ct *calleeTraceError) {
 	return
 }
 
-// readNamedResult returns the named-result value of frame f, dereferencing the value-pointer indirection that
-// LoadLocalPtr installs when the slot is captured by a closure (e.g. when a deferred function assigns to res).
+// readNamedResult returns what frame f's named results answer — the one named result as is, several as a new array
+// of their values in order — dereferencing the value-pointer indirection that LoadLocalPtr installs when a slot is
+// captured by a closure (e.g. when a deferred function assigns to res).
 func (v *VM) readNamedResult(f *frame) core.Value {
-	if !f.fn.HasNamedResult() {
+	n := f.fn.NamedResults
+	if n == 0 {
 		return core.Undefined
 	}
-	val := v.stack[f.basePointer+f.fn.NamedResultSlot()]
+	base := f.basePointer + f.fn.NamedResultSlot()
+	if n == 1 {
+		return derefLocal(v.stack[base])
+	}
+	elems := make([]core.Value, n)
+	for i := range elems {
+		elems[i] = derefLocal(v.stack[base+i])
+	}
+	return core.NewArrayValue(elems, false)
+}
+
+// derefLocal answers the value a local slot holds, through the value pointer of a captured one.
+func derefLocal(val core.Value) core.Value {
 	if val.Type == value.ValuePtr {
 		return *(*core.Value)(val.Ptr)
 	}
 	return val
 }
 
-// writeNamedResult writes val into frame f's named-result slot, going through the value-pointer indirection if the
-// slot has been captured by a closure (so deferred functions observing the slot by name see the update).
+// writeNamedResult writes val into frame f's one named-result slot, going through the value-pointer indirection if
+// the slot has been captured by a closure (so deferred functions observing the slot by name see the update). A
+// function with several named results never returns a value (`return a, b` stores into them, then returns bare).
 func (v *VM) writeNamedResult(f *frame, val core.Value) {
-	if !f.fn.HasNamedResult() {
+	if f.fn.NamedResults != 1 {
 		return
 	}
 	sp := f.basePointer + f.fn.NamedResultSlot()

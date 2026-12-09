@@ -346,14 +346,23 @@ scale := (x, by = 2) => x * by               // a lambda takes the same list
 func(_, _) { }                               // '_' may repeat; any other repeated parameter
                                              // (or for-in name) is a compile error
 
-counter := func() any n {      // named result: a local variable, implicit `return` yields it
-    n = 0
-    n = n + 1
+counter := func() any n = 0 {  // named result: a local variable, its value set per call;
+    n = n + 1                  // a bare `return` / the end answers it
 }
 counter()   // 1
+
+divmod := func(a, b) any, any { return a / b, a % b }   // several results: one array
+q, r := divmod(17, 5)                                   // [3, 2] destructured
+mm := func(xs) any lo = xs[0], any hi = xs[0] { … }     // named: the end answers [lo, hi]
+pair := func(xs) any, any { return xs... }              // spread: length checked at run time
+pair2 := func() { return 1, 2 }                         // no declaration: [1, 2]; return xs... a new array
+// `return` takes exactly as many values as results (else compile error); one result is never wrapped;
+// unnamed results: a bare `return` is a compile error, ending the body without one raises unpack_count,
+// and so does a raise recovered by a deferred function (name the results to set them there)
 ```
 
-A function with no `return` returns `undefined`. A function is named by its static path — `f := func…` is `f`,
+Reaching the end of a body answers `undefined` — the named result(s) when declared, and with several unnamed
+results it raises `unpack_count` (language.md § Several results). A function is named by its static path — `f := func…` is `f`,
 `x := {a: {h: func…}}` is `x.a.h`, `obj.h = func…` is `obj.h`; an index, array element, call argument or a branch of
 `if … then … else` ends the path, none is `anonymous@q.kvn:3:9` — and shown by it: `format(f)` is `"<compiled-function:f/2>"`, a wrong
 count raises `(f) expected (x, y), got (int)` — the types of the arguments passed. Every callable is of type [`function`](reference/types/function.md).

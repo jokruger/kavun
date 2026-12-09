@@ -104,6 +104,7 @@ type VM struct {
 	fileSet      *ast.SourceFileSet // source positions for runtime stack traces
 	err          error              // last runtime error captured by run()
 	activeDefers []activeDefer      // the deferred calls being run, innermost last (invokeDeferred)
+	recoveredEnd bool               // tryRecover resumed a function at its NoResults: the end a recovered raise reached
 	contained    bool               // a panic backstop is in place: inside Run, or a host's VM.Call (hostCall)
 
 	// Host configuration, kept across Reset (vm/host.go)
@@ -169,6 +170,7 @@ func (v *VM) Reset(bytecode *Bytecode, globals []core.Value) {
 
 	v.fileSet = bytecode.FileSet
 	v.err = nil
+	v.recoveredEnd = false
 
 	if bytecode != v.granted {
 		v.loadErr = v.checkImports(bytecode)
@@ -455,11 +457,8 @@ func (v *VM) Call(cfv core.Value, args []core.Value) (core.Value, error) {
 	v.curInsts = fn.Instructions
 	v.ip = -1
 	v.framesIndex++
-	v.initFrameLocals(v.curFrame, numArgs)
+	v.initFrameLocals(v.curFrame, numArgs) // the named results start undefined
 	v.sp = v.sp - numArgs + fn.NumLocals
-	if fn.HasNamedResult() {
-		v.stack[v.curFrame.basePointer+fn.NamedResultSlot()] = core.Undefined
-	}
 
 	// Execute the callback by calling run()
 	// When callback returns (Return), it will return to trampoline frame.
@@ -887,6 +886,35 @@ func (v *VM) run() {
 				}
 				v.ip = int(ci.Op3) - 1
 			}
+
+		case opcodes.SpreadResults:
+			// return xs...: the array's elements, one per declared result, the last on top
+			ci := v.curInsts[v.ip]
+			k := int(ci.Op1)
+			xs := v.stack[v.sp-1]
+			if xs.Type != value.Array {
+				if ci.Op2&bc.SpreadCopy != 0 {
+					k = 0
+				}
+				v.err = errs.NewResultSpreadError(v.curFrame.fn.Info.DisplayName(), k, xs.TypeName())
+				return
+			}
+			elems := (*core.Array)(xs.Ptr).Elements
+			if ci.Op2&bc.SpreadCopy != 0 {
+				// no result declared: a new array of the elements, never xs itself
+				v.stack[v.sp-1] = core.NewArrayValue(append(make([]core.Value, 0, len(elems)), elems...), false)
+				break
+			}
+			if len(elems) != k {
+				v.err = errs.NewResultCountError(v.curFrame.fn.Info.DisplayName(), k, fmt.Sprintf("array of length %d", len(elems)))
+				return
+			}
+			v.sp--
+			v.sp += copy(v.stack[v.sp:], elems) // MaxStack counts the k elements
+
+		case opcodes.NoResults:
+			v.err = v.noResultsError(int(v.curInsts[v.ip].Op1))
+			return
 
 		case opcodes.JumpPassed:
 			// the callee slot below the frame holds the passed count when the call omitted an argument (pushOmitted)
@@ -1463,6 +1491,10 @@ func (v *VM) run() {
 							v.stack[v.curFrame.basePointer-1] = v.stack[v.sp-numArgs-1]
 						}
 						v.sp -= numArgs + 1
+						// a new call: its named results start undefined (the prologue sets those with a value)
+						for p := range callee.NamedResults {
+							v.stack[v.curFrame.basePointer+callee.NamedResultSlot()+p] = core.Undefined
+						}
 						v.ip = -1 // reset IP to beginning of the frame
 						continue
 					}
@@ -1488,11 +1520,8 @@ func (v *VM) run() {
 				v.curInsts = callee.Instructions
 				v.ip = -1
 				v.framesIndex++
-				v.initFrameLocals(v.curFrame, numArgs)
+				v.initFrameLocals(v.curFrame, numArgs) // the named results start undefined
 				v.sp = v.sp - numArgs + callee.NumLocals
-				if callee.HasNamedResult() {
-					v.stack[v.curFrame.basePointer+callee.NamedResultSlot()] = core.Undefined
-				}
 
 			case value.BuiltinFunction: // fast track for built-in functions
 				fn := core.BuiltinFunctions[val.Data]

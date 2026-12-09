@@ -2559,28 +2559,34 @@ func TestCompilerSetImportExt_extension_name_validation(t *testing.T) {
 
 // TestFunctionInfo pins the descriptor the compiler gives each function literal: the template spelled from the
 // parameter list as written, a pair that agrees with the layout dispatch reads (Arity, VarArgs), the literal's
-// resolved location, its name (TestFunctionNames has the rule) and no result. The main body is "()" at its file's
+// resolved location, its name (TestFunctionNames has the rule) and its result declaration as written ("" when none,
+// a value by its source text). The main body is "()" at its file's
 // start, named by the file's stem.
 func TestFunctionInfo(t *testing.T) {
 	for _, c := range []struct {
 		src      string
 		template string
-		at       int // the literal's offset in src
+		at       int    // the literal's offset in src
+		result   string // FuncInfo.Result
 	}{
-		{`f := func() {}`, "()", 5},
-		{`f := func(a) { return a }`, "(a)", 5},
-		{`f := func(a, b) { return a + b }`, "(a, b)", 5},
-		{`f := func(...rest) { return rest }`, "(...rest)", 5},
-		{`f := func(a, ...rest) { return rest }`, "(a, ...rest)", 5},
-		{`f := func(_, _) { return 1 }`, "(_, _)", 5},
-		{`f := func(_, b, ...c) { return b }`, "(_, b, ...c)", 5},
-		{`f := func(ключ, x2) { return x2 }`, "(ключ, x2)", 5},
-		{`f := func(a) any r { r = a }`, "(a)", 5},
-		{`f := x => x`, "(x)", 5},
-		{`f := (a, b) => a`, "(a, b)", 5},
-		{`f := () => 1`, "()", 5},
-		{`f := _ + 1`, "(_)", 5},
-		{`f := _ + _`, "(_, _)", 5},
+		{`f := func() {}`, "()", 5, ""},
+		{`f := func(a) { return a }`, "(a)", 5, ""},
+		{`f := func(a, b) { return a + b }`, "(a, b)", 5, ""},
+		{`f := func(...rest) { return rest }`, "(...rest)", 5, ""},
+		{`f := func(a, ...rest) { return rest }`, "(a, ...rest)", 5, ""},
+		{`f := func(_, _) { return 1 }`, "(_, _)", 5, ""},
+		{`f := func(_, b, ...c) { return b }`, "(_, b, ...c)", 5, ""},
+		{`f := func(ключ, x2) { return x2 }`, "(ключ, x2)", 5, ""},
+		{`f := func(a) any r { r = a }`, "(a)", 5, "any r"},
+		{`f := func(a) any { return a }`, "(a)", 5, "any"},
+		{`f := func(a) any ?r = a  *  2 { }`, "(a)", 5, "any ?r = a * 2"},
+		{`f := func(a) any q = 1 + 1, any r { }`, "(a)", 5, "any q = 1 + 1, any r"},
+		{`f := func(a) any, any { return a, a }`, "(a)", 5, "any, any"},
+		{`f := x => x`, "(x)", 5, ""},
+		{`f := (a, b) => a`, "(a, b)", 5, ""},
+		{`f := () => 1`, "()", 5, ""},
+		{`f := _ + 1`, "(_)", 5, ""},
+		{`f := _ + _`, "(_, _)", 5, ""},
 	} {
 		b := compileSrc(t, c.src)
 		require.Equal(t, 1, len(b.Static.CompiledFunctions), c.src)
@@ -2590,7 +2596,7 @@ func TestFunctionInfo(t *testing.T) {
 		require.Equal(t, fn.Arity(), info.Sig.Arity(), c.src)
 		require.Equal(t, fn.VarArgs, info.Sig.IsVariadic(), c.src)
 		require.Equal(t, "f", info.Name, c.src)
-		require.Equal(t, "", info.Result, c.src)
+		require.Equal(t, c.result, info.Result, c.src)
 		require.True(t, info.Loc == core.Loc{File: "test", Line: 1, Column: c.at + 1}, "%s: %+v", c.src, info.Loc)
 
 		main := b.MainFunction.Info

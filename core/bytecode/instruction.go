@@ -25,6 +25,10 @@ const KeyGather uint16 = 2
 // a ?? b: <a> JUMP_DEFINED(keep, end) <b> end:.
 const JumpKeep uint16 = 1
 
+// SpreadCopy is the Op2 flag of SpreadResults in a function that declares no result: return xs... answers a new array
+// of the elements, whatever their count, instead of pushing one per declared result.
+const SpreadCopy uint16 = 1
+
 // Op1 flags of the slices (Slice, SliceStep): the soft bounds of x[?lo:?hi], clamped instead of raising. The same
 // bits as core.SliceSoft, which the VM hands to the Slice hook.
 const (

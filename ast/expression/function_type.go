@@ -26,6 +26,10 @@ type Result struct {
 	Name    *Identifier    // nil: unnamed
 	Value   ast.Expression // nil: none
 	SoftPos core.Pos       // the '?' of a soft name; NoPos when none
+
+	// ValueText is the value as the descriptor quotes it, read by the parser from the source as written (as
+	// Param.DefaultText); "" for a tree built without one.
+	ValueText string
 }
 
 func (r *Result) Pos() core.Pos {
@@ -43,6 +47,15 @@ func (r *Result) End() core.Pos {
 }
 
 func (r *Result) String() string {
+	s := r.declString()
+	if r.Value != nil {
+		s += " = " + r.Value.String()
+	}
+	return s
+}
+
+// declString renders the result without its value: the type and the name.
+func (r *Result) declString() string {
 	s := r.Type.String()
 	if r.Name != nil {
 		s += " "
@@ -51,10 +64,16 @@ func (r *Result) String() string {
 		}
 		s += r.Name.Name
 	}
-	if r.Value != nil {
-		s += " = " + r.Value.String()
-	}
 	return s
+}
+
+// Text renders the result as the descriptor quotes it: as String, the value by its source text when the parser read
+// one.
+func (r *Result) Text() string {
+	if r.Value == nil || r.ValueText == "" {
+		return r.String()
+	}
+	return r.declString() + " = " + r.ValueText
 }
 
 func (e *FunctionType) Pos() core.Pos {

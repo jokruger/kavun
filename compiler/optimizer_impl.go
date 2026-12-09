@@ -141,6 +141,12 @@ func walkExprWithStmt(e ast.Expression, stmtFn stmtRewriteFn, fn exprRewriteFn) 
 				changed = changed || c
 			}
 		}
+		for _, r := range n.Type.Results {
+			if r.Value != nil {
+				r.Value, c = walkExprWithStmt(r.Value, stmtFn, fn)
+				changed = changed || c
+			}
+		}
 		newBody, bc := walkStmt(n.Body, stmtFn, fn)
 		if bc {
 			if bs, ok := newBody.(*statement.Block); ok {
@@ -918,6 +924,11 @@ func collectNameUsage(root ast.Node) map[string]*nameUsage {
 			for _, d := range n.Type.Params.Params {
 				if d.Default != nil {
 					walkE(d.Default, true)
+				}
+			}
+			for _, r := range n.Type.Results {
+				if r.Value != nil {
+					walkE(r.Value, true)
 				}
 			}
 			walkS(n.Body)

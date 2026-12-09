@@ -10,13 +10,15 @@ import (
 )
 
 // maxCount is the language's one count limit (docs/vm.md § Limits): the parameters a function declares, the
-// literal arguments of any call, plain or member, deferred or not, and the names of a destructuring assignment.
+// literal arguments of any call, plain or member, deferred or not, the names of a destructuring assignment and the
+// results a function declares.
 // It fits the narrowest operand that carries one of them (Op1), so no count can ever be silently truncated.
 const maxCount = math.MaxUint8
 
 // Count limits, checked before the instruction carrying the count is emitted.
 const (
 	maxParams      = maxCount       // CompiledFunction.NumParameters
+	maxResults     = maxCount       // SpreadResults, NoResults: Op1 (and CompiledFunction.NamedResults)
 	maxMemberArgs  = maxCount       // CallMember, CallMemberSpread, DeferMember: Op1
 	maxCallArgs    = maxCount       // CallFunction, Defer: Op2
 	maxUnpackNames = maxCount       // Unpack: Op1 (and the target list)
@@ -292,6 +294,23 @@ func NewAndJump(target int) bc.Instruction {
 
 func NewOrJump(target int) bc.Instruction {
 	return bc.Instruction{Op: opcodes.OrJump, Op3: uint32(int32(target))}
+}
+
+// NewSpreadResults replaces the array of a spread return (return xs...) on top by its k elements, raising unless it
+// holds exactly k: the count of results the function declares.
+func NewSpreadResults(k int) bc.Instruction {
+	return bc.Instruction{Op: opcodes.SpreadResults, Op1: uint8(k)}
+}
+
+// NewSpreadCopy replaces the array of a spread return (return xs...) in a function that declares no result by a new
+// array of its elements.
+func NewSpreadCopy() bc.Instruction {
+	return bc.Instruction{Op: opcodes.SpreadResults, Op2: bc.SpreadCopy}
+}
+
+// NewNoResults raises the error of a function declaring k unnamed results whose body ended without a return.
+func NewNoResults(k int) bc.Instruction {
+	return bc.Instruction{Op: opcodes.NoResults, Op1: uint8(k)}
 }
 
 // NewJumpPassed jumps to target when the call passed the argument of parameter param: the skip over a default.

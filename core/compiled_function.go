@@ -20,7 +20,7 @@ type FunctionProto struct {
 	NumLocals     int // number of local variables (including function parameters)
 	MaxStack      int // estimated maximum operand-stack depth which can be reached during execution
 	NumParameters int // parameter slots, the rest's included
-	NamedResult   int // local-slot index of function's named result: 0 = no named result, N > 0 means slot N-1
+	NamedResults  int // count of named results (`any r`, `any q, any r`); they hold the local slots right after the parameters
 	VarArgs       bool
 	Info          FuncInfo // name, definition location, signature (template from the parameter list), result
 	// NumOptional counts the optional parameters (`?x`, `x = d`): the last NumOptional slots before the rest. A call
@@ -82,13 +82,16 @@ func (o *FunctionProto) ArgCountError(args []Value) error {
 	return ArgCountError(sig, o.Info.DisplayName(), args)
 }
 
+// HasNamedResult reports whether the function names its results: then a bare return, the end of the body and a
+// recovered raise answer them (NamedResultSlot, NamedResults).
 func (o *FunctionProto) HasNamedResult() bool {
-	return o.NamedResult != 0
+	return o.NamedResults != 0
 }
 
-// NamedResultSlot returns the local-slot index of the named result. Caller should check HasNamedResult first.
+// NamedResultSlot returns the local-slot index of the first named result, the one after the parameters; the others
+// follow it. Caller should check HasNamedResult first.
 func (o *FunctionProto) NamedResultSlot() int {
-	return int(o.NamedResult) - 1
+	return o.NumParameters
 }
 
 func (o *CompiledFunction) Size() int64 {
@@ -146,7 +149,7 @@ func (o *CompiledFunction) EncodeBinary() ([]byte, error) {
 	b = binary.AppendUint64(b, uint64(o.MaxStack))
 	b = binary.AppendUint64(b, uint64(o.NumParameters))
 	b = binary.AppendUint64(b, uint64(o.NumOptional))
-	b = binary.AppendUint64(b, uint64(o.NamedResult))
+	b = binary.AppendUint64(b, uint64(o.NamedResults))
 
 	if o.VarArgs {
 		b = append(b, 1)
@@ -250,7 +253,7 @@ func (o *CompiledFunction) DecodeBinary(data []byte) error {
 	if err != nil {
 		return err
 	}
-	namedResult, err := binary.ReadUint64(data, &offset, "compiled function named result")
+	namedResults, err := binary.ReadUint64(data, &offset, "compiled function named results")
 	if err != nil {
 		return err
 	}
@@ -259,9 +262,13 @@ func (o *CompiledFunction) DecodeBinary(data []byte) error {
 	}
 	p.VarArgs = data[offset] != 0
 	offset++
-	if numLocals > math.MaxInt32 || maxStack > math.MaxInt32 || numParameters > math.MaxInt32 || namedResult > math.MaxInt32 {
-		return fmt.Errorf("compiled function layout: num locals %d, max stack %d, num parameters %d, named result %d out of range",
-			numLocals, maxStack, numParameters, namedResult)
+	// The decoder's own crash guards, not a verifier: they refuse only what it could not decode without panicking —
+	// a count that turns negative as an int, a layout from which the signature of an empty template cannot be built
+	// (SignatureOf panics on a negative arity). Nothing here checks that the code is valid: bytecode is trusted or
+	// refused by the signer (docs/vm.md § Bytecode format).
+	if numLocals > math.MaxInt32 || maxStack > math.MaxInt32 || numParameters > math.MaxInt32 || namedResults > math.MaxInt32 {
+		return fmt.Errorf("compiled function layout: num locals %d, max stack %d, num parameters %d, named results %d out of range",
+			numLocals, maxStack, numParameters, namedResults)
 	}
 	if p.VarArgs && numParameters == 0 {
 		return fmt.Errorf("compiled function: variadic with no parameter slot")
@@ -269,8 +276,8 @@ func (o *CompiledFunction) DecodeBinary(data []byte) error {
 	p.NumLocals = int(numLocals)
 	p.MaxStack = int(maxStack)
 	p.NumParameters = int(numParameters)
-	p.NamedResult = int(namedResult)
-	if numOptional > uint64(p.NumFixed()) {
+	p.NamedResults = int(namedResults)
+	if numOptional > uint64(p.NumFixed()) { // an arity below zero: a crash guard (above), not a check of the code
 		return fmt.Errorf("compiled function layout: num optional %d out of range: %d fixed parameters", numOptional, p.NumFixed())
 	}
 	p.NumOptional = int(numOptional)

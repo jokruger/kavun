@@ -385,7 +385,8 @@ undefined — `Set`, `Run`, `Get` as usual. It also reads a file the `kavun` CLI
 Underneath are `(*vm.Bytecode).Encode` / `Decode`, with the same arguments (the envelope and the order of the
 checks: `docs/vm.md` § Bytecode format).
 
-**A loaded bytecode is trusted or refused — there is no verifier.** Decode does not inspect the code: bytecode
+**A loaded bytecode is trusted or refused — there is no verifier.** Decode does not inspect the code — it refuses
+only what it cannot decode without panicking, and never panics on any input: bytecode
 our compiler produced is valid by construction. Bytecode anybody else produced or changed is not held to anything:
 it can import any registered module whatever the VM's grant, and malformed code can stop the run (Go stays
 memory-safe and `Run` contains the failure as a fatal `internal` error — the host survives, the script does not).

@@ -1456,7 +1456,9 @@ A function declares at most 255 parameters and a call passes at most 255 literal
 § Limits). A spread counts as one of them; the array's elements are not counted, so `f(xs...)` works for an
 array of any length.
 
-A function with no `return` statement returns `undefined`.
+Reaching the end of a function's body answers `undefined` when it declares no result or one unnamed result; a named
+result answers itself (several named results, the array of them), and several unnamed results raise `unpack_count`
+there (§ Results and § Several results below).
 
 Arguments follow the same shared-body rule as any other assignment (see "Builtin types overview" above): passing
 a container to a function shares it with the caller, so mutating it through the parameter name is visible to the
@@ -1471,32 +1473,103 @@ up()                                // "AB"
 ["a", "x"].map("abc".has_prefix)    // [true, false]
 ```
 
-### Named return value
+### Results
 
-A function can declare an optional named result between the parameter list and the body, written with its type:
-`func(a) any r { … }` (an identifier right after `)` is a type, so `func(a) r { … }` is a compile error, unknown type
-`r`). The name is bound as a local variable initialized to `undefined`. A bare `return` (or falling off the end of
-the body) yields the current value of that variable; an explicit `return expr` overrides it.
+After the parameter list a function may declare its result, written like a variable (an identifier right after `)`
+is a type, so `func(a) r { … }` is a compile error, unknown type `r`):
+
+| written | result |
+| --- | --- |
+| `func(a) { }` | none declared: the function may return any value, or nothing |
+| `func(a) any { }` | one result, unnamed |
+| `func(a) any r { }` | one named result `r`; starts `undefined` |
+| `func(a) any r = a * 2 { }` | one named result `r`; starts with its value |
+| `func(a) any, any { }` | several results, unnamed |
+| `func(a) any q, any r = 0 { }` | several named results |
+
+A **named result** is a local variable of the function. Without a value it starts `undefined`; a value is evaluated
+at each call, after the parameters are bound, so it may use them and the results before it — reading its own result
+or a later one is a compile error. A bare `return`, or reaching the end of the body, answers the named result;
+`return expr` stores `expr` into it and answers it.
 
 ```go
-counter := func() any n {
-    n = 0
+counter := func() any n = 0 {
     n = n + 1
-    // implicit return n
+    // reaching the end answers n
 }
 counter()   // 1
 
-clamp := func(x, lo, hi) any result {
+clamp := func(x, lo, hi) any result = x {
     if x < lo { result = lo; return }
-    if x > hi { result = hi; return }
-    result = x
+    if x > hi { result = hi }
 }
+clamp(15, 0, 10)   // 10
 ```
 
 Named results are most useful in combination with `defer` (see below): a deferred function can read or modify the
 named result before the caller sees it.
 
-The result name must not be `_` and must not collide with a parameter name.
+A result name must not be `_`, must not collide with a parameter name, and appears once in the list. A function
+declares at most 255 results.
+
+### Several results
+
+A function may declare several results, written as a list like the parameters; the results are all named or all
+unnamed. `return a, b` answers them as **one array**, `[a, b]`, which the caller destructures:
+
+```go
+divmod := func(a, b) any, any { return a / b, a % b }
+divmod(17, 5)             // [3, 2]
+q, r := divmod(17, 5)     // q is 3, r is 2
+
+minmax := func(xs) any lo = xs[0], any hi = xs[0] {
+    for x in xs {
+        if x < lo { lo = x }
+        if x > hi { hi = x }
+    }
+}
+minmax([3, 1, 4])         // [1, 4]
+```
+
+With several results declared, `return` takes exactly as many values as there are results — any other count is a
+compile error — or one spread array, `return xs...`, whose length is checked when it runs (`unpack_count` when it
+differs, `invalid_unpack_type` when the value is not an array). `return g()...` forwards another function's results:
+
+```go
+pair := func(xs) any, any { return xs... }
+pair([1, 2])              // [1, 2]
+pair([1, 2, 3])           // unpack_count: (pair) expected 2 results, got array of length 3
+both := func() any, any { return divmod(9, 2)... }
+both()                    // [4, 1]
+```
+
+Named results take the values of `return a, b` — every value is evaluated first, then stored — and a bare `return`
+or the end of the body answers them as an array. Unnamed results have nothing to answer at the end: a bare `return`
+is a compile error, and so is an empty body; a body that ends without a `return` raises `unpack_count` at run time
+(`(f) expected 2 results, got undefined: the body ended without return`).
+
+One declared result is answered as is, never wrapped; `return a, b` and `return xs...` in such a function are
+compile errors. A function that declares no result may write `return a, b`, which answers `[a, b]`, and
+`return xs...`, which answers a new array of the elements (never `xs` itself; a value that is not an array raises
+`invalid_unpack_type`).
+
+A raise that a deferred function recovers ends the function as reaching the end of its body does: it answers
+`undefined` when no result or one unnamed result is declared, the named results as the deferred functions left
+them, and several unnamed results raise `unpack_count` at the end of the body
+(`(f) expected 2 results, got undefined: a recovered raise ended the body`) — name the results so the deferred
+function can set them:
+
+```go
+parse := func(s) any value, any err {
+    defer func() {
+        e := recover()
+        if e != undefined { err = e.value() }
+    }()
+    value = int(s)
+}
+parse("12")    // [12, undefined]
+parse("x")     // [undefined, "cannot convert string to int"]
+```
 
 ## Deferred calls
 
@@ -1664,6 +1737,9 @@ r := safe_div(10, 0)
 if is_error(r) { io.print("failed:", r.value()) }
 ```
 
+What the function answers after a recovered raise is what reaching the end of its body answers (§ Several results):
+`undefined`, or its named results; with several unnamed results it raises `unpack_count`.
+
 Inside `recover()`'s returned error you can inspect:
 
 - `e.kind()` — stable string tag: `"division_by_zero"` for a runtime failure, `"requirement"` for a failed
@@ -1705,7 +1781,9 @@ inc := func(x) any r {
 }
 ```
 
-This matches Go. Functions without a named result return EXPR unchanged regardless of any defers.
+This matches Go. With several named results, `return a, b` (or `return xs...`) stores each value into its result the
+same way, and the caller receives the array of the results as the deferred functions left them. Functions without
+a named result return EXPR unchanged regardless of any defers.
 
 ### When the script must answer instead of fail
 

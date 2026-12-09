@@ -453,6 +453,44 @@ func TestCompiledEncode(t *testing.T) {
 	require.NoError(t, d.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
 }
 
+// A function's result declaration survives an Encode/DecodeCompiled round trip: the count of named results, the
+// spread return's and the end-of-body check's operands, the descriptor's result text.
+func TestCompiledEncodeResults(t *testing.T) {
+	src := `
+named := func(a) any q, any r = a { q = a * 2 }
+unnamed := func(xs) any, any { return xs... }
+ends := func(x) any, any { if x { return 1, 2 } }
+out = [named(3), unnamed([4, 5])]
+fn = named
+if strict { ends(false) }
+`
+	for _, level := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O3()} {
+		s := kavun.NewScript([]byte(src), "out", "strict", "fn")
+		s.SetOptimizationConfig(level)
+		c, err := s.Compile()
+		require.NoError(t, err)
+		var buf bytes.Buffer
+		require.NoError(t, c.Encode(&buf, nil))
+		data := buf.Bytes()
+
+		for _, strict := range []bool{false, true} {
+			d, err := kavun.DecodeCompiled(bytes.NewReader(data), nil)
+			require.NoError(t, err)
+			require.NoError(t, d.Set("strict", core.BoolValue(strict)))
+			err = d.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize))
+			if strict {
+				require.True(t, err != nil && strings.Contains(err.Error(), "unpack_count: (ends) expected 2 results, got undefined"), "%v", err)
+				continue
+			}
+			require.NoError(t, err)
+			require.Equal(t, "[[6, 3], [4, 5]]", d.MustGet("out").String())
+			info, ok := d.MustGet("fn").FuncInfo()
+			require.True(t, ok)
+			require.Equal(t, "any q, any r = a", info.Result)
+		}
+	}
+}
+
 // The operand flags of the reads survive an Encode/DecodeCompiled round trip: the soft index and selector (ReadSoft),
 // the conditional assignment's keeping read, JumpDefined and value-on-top write, and the soft slice bounds — the
 // decoded copy runs as the original, strict reads raising where they raise.

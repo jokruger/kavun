@@ -173,6 +173,10 @@ func analyzeOp(ci bc.Instruction) stackEffect {
 			e.takenNet = 0
 		}
 
+	// Raises: no stack effect
+	case opcodes.NoResults:
+		e.net = 0
+
 	// Return, no or 1 output depending on 8-bit operand
 	case opcodes.Return:
 		if ci.Op1 != 0 {
@@ -185,9 +189,16 @@ func analyzeOp(ci bc.Instruction) stackEffect {
 	case opcodes.MakeArray, opcodes.MakeRecord:
 		e.net = 1 - int(ci.Op3)
 
-	// 1 input (the value), N outputs (Op1); target-list index in Op3
+	// 1 input (the value), N outputs (Op1); target-list index in Op3 (Unpack)
 	case opcodes.Unpack:
 		e.net = int(ci.Op1) - 1
+
+	// 1 input (the array), Op1 outputs (its elements), or one (a new array: SpreadCopy)
+	case opcodes.SpreadResults:
+		e.net = int(ci.Op1) - 1
+		if ci.Op2&bc.SpreadCopy != 0 {
+			e.net = 0
+		}
 
 	// Call function: 1 + N inputs, 1 output; a spread argument is one of the N — the VM never expands it on the
 	// caller's stack

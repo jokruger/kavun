@@ -694,10 +694,13 @@ func (c *Compiler) compileFunctionExpr(node *expression.Function, name string) (
 	//    `if f := func() { x := 1; x := 2 }(); ...`
 	// Its own body is an unrelated scope, so compilingInit must not leak into it and suppress a genuine redeclaration
 	// there.
-	savedCompilingInit, savedLaterParams := c.compilingInit, c.laterParams
-	c.compilingInit, c.laterParams = false, nil
+	savedCompilingInit, savedLaterParams, savedLaterResults, savedResultValue, savedResults :=
+		c.compilingInit, c.laterParams, c.laterResults, c.resultValue, c.results
+	c.compilingInit, c.laterParams, c.laterResults, c.resultValue = false, nil, nil, false
+	c.results = &funcResults{decl: node.Type.Results}
 	defer func() {
-		c.compilingInit, c.laterParams = savedCompilingInit, savedLaterParams
+		c.compilingInit, c.laterParams, c.laterResults, c.resultValue, c.results =
+			savedCompilingInit, savedLaterParams, savedLaterResults, savedResultValue, savedResults
 	}()
 
 	// A name appears once per parameter list ('_' may repeat); a variadic rest counts as a parameter.
@@ -719,35 +722,60 @@ func (c *Compiler) compileFunctionExpr(node *expression.Function, name string) (
 		params[i] = s
 	}
 
-	// Optional named result: define a local right after parameters.
-	// It is pre-initialized to undefined (locals start as undefined), can be referenced and assigned by name in the
-	// body, and is returned automatically by bare `return` and by exit-after-recover.
-	// Encoding: 0 means "no named result"; non-zero N means slot N-1.
-	var namedResult int
-	if result := namedResultOf(node.Type); result != nil {
-		rn := result.Name
-		if rn == "_" {
-			return c.errorf(node, "named result cannot be '_'")
+	// Named results: locals right after the parameters (FunctionProto.NamedResultSlot), in order. Each starts
+	// undefined (locals start as undefined) or with its value (compileResultValues), can be referenced and assigned
+	// by name in the body, and is answered by a bare `return`, the end of the body and a recovered raise — one as
+	// is, several as an array.
+	if len(node.Type.Results) > maxResults {
+		return c.errorf(node, "too many function results: %d (max: %d)", len(node.Type.Results), maxResults)
+	}
+	numParams := len(params)
+	for _, r := range node.Type.Results {
+		if r.Name == nil {
+			continue
 		}
-		// Disallow shadowing parameters.
+		rn := r.Name.Name
+		if rn == "_" {
+			return c.errorf(r.Name, "named result cannot be '_'")
+		}
+		// Disallow shadowing parameters and another result.
 		for _, p := range node.Type.Params.List {
 			if p.Name == rn {
-				return c.errorf(node, "named result %q conflicts with parameter name", rn)
+				return c.errorf(r.Name, "named result %q conflicts with parameter name", rn)
+			}
+		}
+		for _, other := range c.results.named {
+			if other.Name == rn {
+				return c.errorf(r.Name, "named result %q declared twice", rn)
 			}
 		}
 		s := c.symbolTable.Define(rn)
 		s.LocalAssigned = true
-		namedResult = s.Index + 1
-		params = append(params, s) // a default may not read it either
+		if s.Index != numParams+len(c.results.named) {
+			return c.errorf(node, "internal error: named result %q in local slot %d, expected %d", rn, s.Index,
+				numParams+len(c.results.named))
+		}
+		c.results.named = append(c.results.named, s)
 	}
+	params = append(params, c.results.named...) // a default may not read them either
 
 	numOptional, err := c.compileDefaults(node.Type.Params, params)
 	if err != nil {
 		return err
 	}
+	if err = c.compileResultValues(node.Type); err != nil {
+		return err
+	}
 
 	if err = c.CompileNode(node.Body); err != nil {
 		return err
+	}
+	if k := len(node.Type.Results); k > 1 && len(c.results.named) == 0 {
+		// several unnamed results: the end of the body answers none of them (an empty body as written is refused by
+		// lowerDeclarations)
+		if _, err = c.emitAt(node.Body, node.Body.RBrace, NewNoResults(k)); err != nil {
+			return err
+		}
 	}
 
 	// code optimization
@@ -839,9 +867,9 @@ func (c *Compiler) compileFunctionExpr(node *expression.Function, name string) (
 		MaxStack:      ComputeMaxStack(instructions),
 		NumParameters: l,
 		NumOptional:   numOptional,
-		NamedResult:   namedResult,
+		NamedResults:  len(c.results.named),
 		VarArgs:       node.Type.Params.VarArgs,
-		Info:          core.FuncInfo{Name: name, Loc: c.loc(node.Pos()), Sig: sig},
+		Info:          core.FuncInfo{Name: name, Loc: c.loc(node.Pos()), Sig: sig, Result: resultsText(node.Type)},
 	}}
 	if len(freeSymbols) > maxFreeVars {
 		return c.errorf(node, "too many captured variables: %d (max: %d)", len(freeSymbols), maxFreeVars)
@@ -902,12 +930,9 @@ func (c *Compiler) compileDefaults(list *expression.Identifiers, params []*Symbo
 		if err != nil {
 			return 0, err
 		}
-		c.laterParams, c.laterResult = params[i:], nil
-		if len(params) > len(list.List) {
-			c.laterResult = params[len(params)-1]
-		}
+		c.laterParams, c.laterResults = params[i:], params[len(list.List):]
 		err = c.CompileNode(d.Default)
-		c.laterParams, c.laterResult = nil, nil
+		c.laterParams, c.laterResults = nil, nil
 		if err != nil {
 			return 0, err
 		}
@@ -921,18 +946,25 @@ func (c *Compiler) compileDefaults(list *expression.Identifiers, params []*Symbo
 	return numOptional, nil
 }
 
-// laterParamError refuses a default that reads sym — its own parameter (c.laterParams[0]), a later one or the named
-// result (the last of c.laterParams when the function has one, c.laterResult): its value is not set when the default
-// runs. The parameter list is one scope, so the name is that slot even where a variable outside the function has it
-// too; the message then says so, and the hint renames the slot, after which the default reads the outer variable.
+// laterParamError refuses a default that reads sym — its own parameter (c.laterParams[0]), a later one or a named
+// result (c.laterResults) — or a named result's value that reads its own result or a later one: its value is not set
+// when the default or the value runs. The parameter list is one scope, so the name is that slot even where a variable
+// outside the function has it too; the message then says so, and the hint renames the slot, after which the default
+// reads the outer variable.
 func (c *Compiler) laterParamError(node ast.Node, sym *Symbol) error {
-	const rule = "a default may read only the parameters before it"
+	rule := "a default may read only the parameters before it"
 	name := sym.Name
 	what := "parameter " + name + ", declared after this default"
 	switch {
+	case c.resultValue:
+		rule = "a result's value may read only the parameters and the results before it"
+		what = "named result " + name + ", declared after this value"
+		if sym == c.laterParams[0] {
+			what = "named result " + name + " itself"
+		}
 	case sym == c.laterParams[0]:
 		what = "parameter " + name + " itself"
-	case sym == c.laterResult:
+	case slices.Contains(c.laterResults, sym):
 		what = "named result " + name + ", set only when the body runs"
 	}
 	outer := c.symbolTable.DefinedOutside(name)
@@ -944,11 +976,52 @@ func (c *Compiler) laterParamError(node ast.Node, sym *Symbol) error {
 		other = "builtin " + name
 	}
 	slot := "parameter"
-	if sym == c.laterResult {
+	if slices.Contains(c.laterResults, sym) {
 		slot = "result"
 	}
 	h := hint.Fit("rename the " + slot + " " + name + " to read the " + other + " here")
 	return c.errorHint(node, h, "'%s' here is the %s, not the %s: %s", name, what, other, rule)
+}
+
+// funcResults is the result declaration of the function being compiled: the results as written and the symbols of
+// the named ones (none when they are unnamed).
+type funcResults struct {
+	decl  []*expression.Result
+	named []*Symbol
+}
+
+// compileResultValues compiles the values of the named results that declare one (`any r = a * 2`), in order, after
+// the parameters' prologue: evaluated at each call, each may read the parameters and the results before it; reading
+// its own result or a later one is a compile error, as a default's reading a later parameter is.
+func (c *Compiler) compileResultValues(ft *expression.FunctionType) error {
+	for i, r := range ft.Results {
+		if r.Value == nil {
+			continue
+		}
+		c.laterParams, c.laterResults, c.resultValue = c.results.named[i:], c.results.named[i:], true
+		err := c.CompileNode(r.Value)
+		c.laterParams, c.laterResults, c.resultValue = nil, nil, false
+		if err != nil {
+			return err
+		}
+		if _, err = c.emit(r.Value, NewStoreLocal(c.results.named[i].Index)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// resultsText answers a function's result declaration as its descriptor shows it (FuncInfo.Result): as written, a
+// value by the text the parser read ("any q, any r = a * 2"); "" when none is declared.
+func resultsText(ft *expression.FunctionType) string {
+	if len(ft.Results) == 0 {
+		return ""
+	}
+	list := make([]string, len(ft.Results))
+	for i, r := range ft.Results {
+		list[i] = r.Text()
+	}
+	return strings.Join(list, ", ")
 }
 
 // parameterSignature builds a function literal's signature from its parameter list, spelled as the script author
@@ -1438,31 +1511,80 @@ func (c *Compiler) compileBlockStmt(node *statement.Block) (err error) {
 	return nil
 }
 
+// compileReturnStmt compiles `return`, `return e`, `return a, b` and `return xs...` against the result declaration
+// of the function it is in (c.results):
+//
+//   - no result declared: `return a, b` answers the array [a, b], `return xs...` a new array of xs's elements;
+//     `return e` answers e;
+//   - one result: `return e` answers e, never wrapped; a list or a spread is a compile error;
+//   - k ≥ 2 results: exactly k values, or one spread whose array must hold k elements (SpreadResults, at run time);
+//     named results take the values (all evaluated first, then stored) and a bare return answers them as an array;
+//     unnamed ones answer a new array of the values, and a bare return is a compile error.
 func (c *Compiler) compileReturnStmt(node *statement.Return) (err error) {
 	if c.symbolTable.Parent(true) == nil {
 		// outside the function
 		return c.errorf(node, "return not allowed outside function")
 	}
 
-	if len(node.Results) > 1 || node.Ellipsis.IsValid() {
-		return c.errorf(node, "%s", typeDeclNotImplemented) // lowerDeclarations refuses it first
+	var k int
+	var named []*Symbol
+	if c.results != nil {
+		k, named = len(c.results.decl), c.results.named
 	}
-	if node.Result() == nil {
+	m := len(node.Results)
+	spread := node.Ellipsis.IsValid()
+	switch {
+	case spread && k == 1:
+		return c.errorf(node, oneResultSpreadMsg)
+	case k == 1 && m > 1:
+		return c.errorf(node, oneResultMsg, m)
+	case k > 1 && !spread && m == 0 && len(named) == 0:
+		return c.errorf(node, bareUnnamedReturnMsg, k, k)
+	case k > 1 && !spread && m > 0 && m != k:
+		return c.errorf(node, resultCountMsg, k, k, m)
+	}
+
+	if m == 0 {
 		_, err = c.emit(node, NewReturn(false))
-		if err != nil {
+		return err
+	}
+	for _, x := range node.Results {
+		if err = c.CompileNode(x); err != nil {
 			return err
 		}
-	} else {
-		if err = c.CompileNode(node.Result()); err != nil {
+	}
+	switch {
+	case spread && k == 0:
+		// no result declared: a new array of the elements
+		if _, err = c.emit(node, NewSpreadCopy()); err != nil {
 			return err
 		}
 		_, err = c.emit(node, NewReturn(true))
-		if err != nil {
+		return err
+	case spread:
+		if _, err = c.emit(node, NewSpreadResults(k)); err != nil {
 			return err
 		}
+		m = k
+	case k < 2 && m == 1:
+		_, err = c.emit(node, NewReturn(true))
+		return err
 	}
-
-	return nil
+	if len(named) > 0 {
+		// the values are on the stack, the last on top: store them into the named results, then answer those
+		for i := len(named) - 1; i >= 0; i-- {
+			if _, err = c.emit(node, NewStoreLocal(named[i].Index)); err != nil {
+				return err
+			}
+		}
+		_, err = c.emit(node, NewReturn(false))
+		return err
+	}
+	if _, err = c.emit(node, NewMakeArray(m)); err != nil {
+		return err
+	}
+	_, err = c.emit(node, NewReturn(true))
+	return err
 }
 
 func (c *Compiler) compileDeferStmt(node *statement.Defer) (err error) {
@@ -3016,7 +3138,8 @@ func (c *Compiler) optimizeFunc(node ast.Node) (err error) {
 		switch {
 		case reachableDsts[pos]:
 			deadCode = false
-		case deadCode:
+		case deadCode && ci.Op != opcodes.NoResults:
+			// kept when unreachable: the end a recovered raise resumes at (VM.tryRecover)
 			return true, nil
 		}
 
@@ -3066,7 +3189,7 @@ func (c *Compiler) optimizeFunc(node ast.Node) (err error) {
 	if err != nil {
 		return err
 	}
-	if li.Op != opcodes.Return {
+	if li.Op != opcodes.Return && li.Op != opcodes.NoResults {
 		appendReturn = true
 	}
 

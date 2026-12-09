@@ -578,6 +578,7 @@ func (p *Parser) parseResults() []*expression.Result {
 		if r.Name != nil && p.token == tokens.Assign {
 			p.next()
 			r.Value = p.parseExpr()
+			r.ValueText = p.defaultText(r.Value)
 		}
 		results = append(results, r)
 		if p.token != tokens.Comma {

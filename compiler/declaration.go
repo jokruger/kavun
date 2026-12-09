@@ -16,15 +16,25 @@ import (
 
 // Declarations by type. The parser accepts every declaration form; the compiler checks the type expressions
 // (lowerDeclarations) and compiles the untyped ones — `any x`, `any x = e`, `any ?x`, `for any i = 0; …`,
-// `for any k, any v in xs`, `any a, any ?b, any ...rest = v`, `func(a) any r { }` — as the forms they are spelled
-// as without a type: `x := e`, `a, ?b, ...rest := v`. A parameter list keeps its declarations: an untyped or `any`
-// parameter, optional (`?a`) or with a default (`a = 1`), is compiled as written (compileFunctionExpr), and the
-// template quotes it. Every other declaration that parses is refused with typeDeclNotImplemented.
+// `for any k, any v in xs`, `any a, any ?b, any ...rest = v` — as the forms they are spelled as without a type:
+// `x := e`, `a, ?b, ...rest := v`. A parameter list keeps its declarations: an untyped or `any` parameter, optional
+// (`?a`) or with a default (`a = 1`), is compiled as written (compileFunctionExpr), and the template quotes it. So
+// does a result declaration of `any` results — `func(a) any { }`, `func(a) any r = a { }`, `func(a) any, any { }`,
+// `func(a) any q, any ?r { }` — with `return a, b` and `return xs...` against it (compileReturnStmt). Every other
+// declaration that parses is refused with typeDeclNotImplemented.
 
 // typeDeclNotImplemented is the compile error of a declaration form the compiler does not support yet: a type other
-// than `any`, a result other than one named `any` result, a result value, several results, `return a, b` and
-// `return xs...`.
+// than `any`.
 const typeDeclNotImplemented = "type declarations are not implemented yet"
+
+// The refusals of a return against the function's result declaration, and of a body that cannot answer its results.
+const (
+	oneResultMsg         = "the function declares one result: return takes one value, got %d"
+	oneResultSpreadMsg   = "the function declares one result: return takes one value, not a spread"
+	resultCountMsg       = "the function declares %d results: return takes %d values or one spread xs..., got %d"
+	bareUnnamedReturnMsg = "the function declares %d unnamed results: return takes %d values, a bare return answers none"
+	noResultsAtEndMsg    = "the function declares %d unnamed results: an empty body answers none"
+)
 
 // The refusals of a type expression, for good.
 const (
@@ -54,15 +64,6 @@ func (s typeSlot) String() string {
 	return "variable"
 }
 
-// namedResultOf answers the name of a function's named result, nil when it has none. The compiler supports one
-// named untyped result (lowerDeclarations refuses the rest first).
-func namedResultOf(ft *expression.FunctionType) *expression.Identifier {
-	if len(ft.Results) == 1 {
-		return ft.Results[0].Name
-	}
-	return nil
-}
-
 // lowerDeclarations checks every declaration of node and rewrites the untyped ones as the forms the rest of the
 // compiler knows (see the comment above). It answers the first error in source order. A node it has lowered holds
 // no declaration any more, so a second run finds nothing to do.
@@ -86,21 +87,35 @@ func (c *Compiler) lowerDeclarations(node ast.Node) error {
 			}
 		case *statement.ForIn:
 			report(c.lowerForIn(n))
-		case *statement.Return:
-			if len(n.Results) > 1 || n.Ellipsis.IsValid() {
-				report(c.notImplemented(n))
-			}
 		}
 		return s, false
+	}
+	if c.lowered == nil {
+		c.lowered = make(map[*expression.Function]bool)
 	}
 	exprFn := func(e ast.Expression) (ast.Expression, bool) {
 		if f, ok := e.(*expression.Function); ok {
 			report(c.lowerFunctionType(f.Type))
+			if !c.lowered[f] {
+				// the body as written: the first lowering sees the AST before the optimizer folds it
+				c.lowered[f] = true
+				report(c.checkEmptyBody(f))
+			}
 		}
 		return e, false
 	}
 	walkFile(node, stmtFn, exprFn)
 	return first
+}
+
+// checkEmptyBody refuses the empty body, as written, of a function declaring several unnamed results: its end is
+// certainly reached and answers none of them.
+func (c *Compiler) checkEmptyBody(f *expression.Function) error {
+	k := len(f.Type.Results)
+	if k > 1 && f.Type.Results[0].Name == nil && len(f.Body.Stmts) == 0 {
+		return c.errorf(f.Body, noResultsAtEndMsg, k)
+	}
+	return nil
 }
 
 // checkTypeExpr refuses for good what a type expression may never say in slot s: an unknown name, `any` with
@@ -298,17 +313,9 @@ func (c *Compiler) lowerFunctionType(ft *expression.FunctionType) error {
 		}
 	}
 
-	switch {
-	case len(ft.Results) == 0:
-	case len(ft.Results) > 1:
-		return c.notImplemented(ft.Results[1].Type)
-	default:
-		r := ft.Results[0]
-		if r.Name == nil || !r.Type.IsAny() {
+	for _, r := range ft.Results {
+		if !r.Type.IsAny() {
 			return c.notImplemented(r.Type)
-		}
-		if r.Value != nil {
-			return c.notImplemented(r.Value)
 		}
 	}
 	return nil
@@ -345,11 +352,10 @@ func declarationLeft(node ast.Node) bool {
 			}
 		}
 		for _, r := range n.Type.Results {
-			if !r.Type.IsAny() || r.Value != nil || r.Name == nil {
+			if !r.Type.IsAny() {
 				return true
 			}
 		}
-		return len(n.Type.Results) > 1
 	}
 	return false
 }
