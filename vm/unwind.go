@@ -187,7 +187,9 @@ func (v *VM) runDeferred(ownerIdx int, d deferred) {
 		v.err = errs.NewStackOverflowError("deferred call frames")
 		return
 	}
-	if v.sp+1+max(numArgs, cfn.NumParameters) > len(v.stack) {
+	// the callee slot, then the passed arguments (more than the parameter slots before a rest is rolled up), and the
+	// callee's working stack — its locals (the parameters included) and its operand stack — as CallFunction checks it
+	if v.sp+1+max(numArgs, cfn.NumParameters, cfn.NumLocals+cfn.MaxStack) > len(v.stack) {
 		v.err = errs.NewStackOverflowError("deferred call operand stack")
 		return
 	}

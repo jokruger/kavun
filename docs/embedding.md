@@ -871,6 +871,11 @@ machine.Clear()
 
 Use `Clear()` when you prioritize releasing memory over peak throughput.
 
+`Clear()` also drops the bytecode the VM holds. A script function runs against the bytecode of the VM that calls
+it — its constants and its globals — so `VM.Call` on a VM that holds none (never `Reset`, i.e. no
+`Compiled.Run` on it yet, or `Clear`ed since) runs nothing and answers a fatal `host` error (`(VM.Call) the VM
+holds no bytecode: …`). Call a script function on the VM that ran its script, before any `Clear()`.
+
 ## Advanced Patterns
 
 ### One-Shot Execution

@@ -347,12 +347,19 @@ func (v *VM) pushOmitted(fn *core.CompiledFunction, spread []core.Value, total i
 	return true
 }
 
-// Call calls a compiled function with the given arguments and returns the result.
+// Call calls a compiled function with the given arguments and returns the result. The function runs against the
+// bytecode the VM holds — its static pool and globals, set by Reset (Compiled.Run): a VM that holds none (never
+// Reset, or Cleared since) answers a fatal host error and runs nothing.
 func (v *VM) Call(cfv core.Value, args []core.Value) (core.Value, error) {
 	if cfv.Type != value.CompiledFunction {
 		return core.Undefined, errs.NewInvalidArgumentTypeError("call", "function", "compiled function", cfv.TypeName())
 	}
 	fn := (*core.CompiledFunction)(cfv.Ptr)
+
+	// a script function's code indexes its bytecode's static pool and globals, which only Reset gives the VM
+	if v.static == nil {
+		return core.Undefined, errs.NewHostError("(VM.Call) the VM holds no bytecode: Reset it (Compiled.Run) before calling a script function")
+	}
 
 	// a callback member calls back once per element: polling here is what lets an abort stop it between elements
 	if atomic.LoadInt64(&v.abort) != 0 {
@@ -404,9 +411,7 @@ func (v *VM) Call(cfv core.Value, args []core.Value) (core.Value, error) {
 		return core.Undefined, v.err
 	}
 
-	if v.curFrame != nil { // nil only for a host call before any Reset
-		v.curFrame.ip = v.ip // a trace taken inside the callee reads the caller's line from its frame
-	}
+	v.curFrame.ip = v.ip // a trace taken inside the callee reads the caller's line from its frame
 
 	// Create a synthetic trampoline frame that returns into Suspend.
 	// The function object is immutable and shared; the per-call state lives in the frame.

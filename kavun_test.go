@@ -11124,10 +11124,10 @@ func TestOptionalParameters(t *testing.T) {
 	// the host's Call path (VM.Call) fills the omitted ones as well
 	c, err := kavun.NewScript([]byte(`f = func(a, b = 2, ...r) { return [a, b, r] }`), "f").Compile()
 	require.NoError(t, err)
-	require.NoError(t, c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	require.NoError(t, c.Run(machine))
 	f, err := c.Get("f")
 	require.NoError(t, err)
-	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
 	res, err := machine.Call(f, []core.Value{core.IntValue(1)})
 	require.NoError(t, err)
 	require.Equal(t, "[1, 2, []]", res.String())
@@ -11136,7 +11136,7 @@ func TestOptionalParameters(t *testing.T) {
 	// omitting an optional argument costs a callback no allocation: the fill is pushed on the stack
 	c, err = kavun.NewScript([]byte(`f = func(x, i = 0) { return x }; g = func(x) { return x }`), "f", "g").Compile()
 	require.NoError(t, err)
-	require.NoError(t, c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+	require.NoError(t, c.Run(machine))
 	allocs := func(name string) float64 {
 		fn, err := c.Get(name)
 		require.NoError(t, err)

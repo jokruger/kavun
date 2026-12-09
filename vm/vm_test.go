@@ -1090,7 +1090,10 @@ func TestVM_HostCall(t *testing.T) {
 add = func(a, b) { return a + b }
 rest = func(a, ...r) { return [a, r] }
 bound = "ab".has_prefix
-`, "add", "rest", "bound")
+member = func(b) { return [].get(b) }
+seed := 3
+global = func() { return seed }
+`, "add", "rest", "bound", "member", "global")
 
 	t.Run("fixed arity", func(t *testing.T) {
 		res, err := machine.Call(fns["add"], []core.Value{core.IntValue(2), core.IntValue(3)})
@@ -1124,11 +1127,32 @@ bound = "ab".has_prefix
 		require.True(t, strings.Contains(err.Error(), "compiled function"), "got %v", err)
 	})
 
-	t.Run("before any Reset", func(t *testing.T) {
+	// a script function runs against the bytecode the VM holds (its static pool and globals): a VM holding none —
+	// never Reset, or Cleared since — refuses the call with a host error, whatever the function reads
+	t.Run("on a VM holding no bytecode", func(t *testing.T) {
+		requireNoBytecode := func(err error) {
+			t.Helper()
+			var e *errs.Error
+			require.True(t, errors.As(err, &e), "got %v", err)
+			require.Equal(t, errs.KindHost, e.Kind)
+			require.True(t, strings.Contains(e.Message, "holds no bytecode"), "got %v", err)
+		}
 		fresh := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
-		res, err := fresh.Call(fns["add"], []core.Value{core.IntValue(4), core.IntValue(5)})
+		_, err := fresh.Call(fns["add"], []core.Value{core.IntValue(4), core.IntValue(5)})
+		requireNoBytecode(err)
+		// a member call reads its name from the static pool, a global read the globals
+		_, err = fresh.Call(fns["member"], []core.Value{core.IntValue(0)})
+		requireNoBytecode(err)
+		_, err = fresh.Call(fns["global"], nil)
+		requireNoBytecode(err)
+
+		other, fns2 := scriptValues(t, `member = func(b) { return [7].get(b) }`, "member")
+		res, err := other.Call(fns2["member"], []core.Value{core.IntValue(0)})
 		require.NoError(t, err)
-		require.Equal(t, core.IntValue(9), res)
+		require.Equal(t, core.IntValue(7), res)
+		other.Clear()
+		_, err = other.Call(fns2["member"], []core.Value{core.IntValue(0)})
+		requireNoBytecode(err)
 	})
 
 	// last: it leaves machine aborted
@@ -1138,6 +1162,44 @@ bound = "ab".has_prefix
 		require.Error(t, err)
 		require.Equal(t, "aborted", err.Error())
 	})
+}
+
+// A deferred call checks its callee's working stack (locals + operand stack) on entry, as a call does: recursion
+// that each level defers a function with many locals reaches the limit through a deferred call at some depth, and
+// that depth raises stack_overflow — never an overrun of the stack (a contained panic, kind internal).
+func TestVM_DeferredCallStackHeadroom(t *testing.T) {
+	var locals strings.Builder
+	for i := range 60 {
+		fmt.Fprintf(&locals, "\tv%d := n + %d\n", i, i)
+	}
+	var sum strings.Builder
+	for i := range 60 {
+		if i > 0 {
+			sum.WriteString(" + ")
+		}
+		fmt.Fprintf(&sum, "v%d", i)
+	}
+	const stackSize = 512
+	viaDefer := 0
+	for depth := 0; depth < stackSize; depth++ {
+		src := fmt.Sprintf("wide := func(n) {\n%s\treturn %s\n}\n"+
+			"f := func(n) {\n\tdefer wide(n)\n\tif n > 0 {\n\t\tf(n - 1)\n\t}\n}\nf(%d)\n", locals.String(), sum.String(), depth)
+		c, err := kavun.NewScript([]byte(src)).Compile()
+		require.NoError(t, err)
+		err = c.Run(vm.NewVM(vm.DefaultMaxFrames, stackSize))
+		if err == nil {
+			continue
+		}
+		var rt *vm.RuntimeError
+		require.True(t, errors.As(err, &rt), "depth %d: %v", depth, err)
+		require.Equal(t, errs.KindStackOverflow, rt.Kind, "depth %d: %v", depth, err)
+		if strings.Contains(rt.Message, "deferred call operand stack") {
+			viaDefer++
+			continue
+		}
+		break // the recursion itself reached the limit: deeper runs only repeat it
+	}
+	require.True(t, viaDefer > 0, "no depth reached the limit through a deferred call")
 }
 
 func TestBytecode_FormatStaticsQuotesText(t *testing.T) {

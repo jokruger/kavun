@@ -184,7 +184,7 @@ func (v *VM) deferredCallTrace(owner, ip int) []TraceFrame {
 	return v.appendTraceFrom(trace, owner-1)
 }
 
-// traceFrame is the trace line of fn at ip. With no file set (a host call before any Reset) the position is unknown.
+// traceFrame is the trace line of fn at ip. With no file set (a bytecode built without one) the position is unknown.
 func traceFrame(fs *ast.SourceFileSet, fn *core.CompiledFunction, ip int, deferred bool) TraceFrame {
 	f := TraceFrame{Function: fn.Info.DisplayName(), Deferred: deferred}
 	if fs != nil {
