@@ -97,16 +97,16 @@ func Test_builtinRemove(t *testing.T) {
 			wantedErr: "not_deletable: type string does not support delete"},
 
 		{name: "no-args",
-			wantedErr: "wrong_num_arguments: (remove) expected (obj, key), got 0 arguments"},
+			wantedErr: "wrong_num_arguments: (remove) expected (obj, key), got ()"},
 
 		{name: "empty-args", args: args{[]core.Value{}},
-			wantedErr: "wrong_num_arguments: (remove) expected (obj, key), got 0 arguments"},
+			wantedErr: "wrong_num_arguments: (remove) expected (obj, key), got ()"},
 
 		{name: "3-args", args: args{[]core.Value{core.NewRecordValue(nil, false), core.NewStringValue(""), core.NewStringValue("")}},
-			wantedErr: "wrong_num_arguments: (remove) expected (obj, key), got 3 arguments"},
+			wantedErr: "wrong_num_arguments: (remove) expected (obj, key), got (record, string, string)"},
 
 		{name: "nil-record-no-key", args: args{[]core.Value{core.NewRecordValue(nil, false)}},
-			wantedErr: "wrong_num_arguments: (remove) expected (obj, key), got 1 argument"},
+			wantedErr: "wrong_num_arguments: (remove) expected (obj, key), got (record)"},
 
 		{name: "record-missing-key",
 			args: args{
@@ -201,7 +201,7 @@ func Test_builtinRemoveInPlace(t *testing.T) {
 			wantedErr: "not_deletable: type string does not support delete"},
 
 		{name: "no-args",
-			wantedErr: "wrong_num_arguments: (remove_in_place) expected (obj, key), got 0 arguments"},
+			wantedErr: "wrong_num_arguments: (remove_in_place) expected (obj, key), got ()"},
 
 		{name: "record-emptied",
 			args: args{
@@ -285,7 +285,7 @@ func Test_builtinRange(t *testing.T) {
 			wantedErr: "invalid_argument_type: (range) argument x expects type range, dict or record, got int"},
 
 		{name: "4 args", args: []core.Value{core.IntValue(0), core.IntValue(1), core.IntValue(1), core.IntValue(1)},
-			wantedErr: "wrong_num_arguments: (range) expected () | (x) | (start, stop[, step]), got 4 arguments"},
+			wantedErr: "wrong_num_arguments: (range) expected () | (x) | (start, stop[, step]), got (int, int, int, int)"},
 
 		{name: "invalid start", args: []core.Value{core.NewStringValue(""), core.NewStringValue("")},
 			wantedErr: "invalid_argument_type: (range) argument start expects type int, got string"},
@@ -419,7 +419,7 @@ func Test_builtinFormat(t *testing.T) {
 		wantedErr string
 	}{
 		{name: "no args",
-			wantedErr: "wrong_num_arguments: (format) expected (x) | (template, args), got 0 arguments"},
+			wantedErr: "wrong_num_arguments: (format) expected (x) | (template, args), got ()"},
 		// format(x) renders any value — the 1-arg render form
 		{name: "one arg", args: []core.Value{S("hi")}, want: "hi"},
 		{name: "one arg int", args: []core.Value{I(5)}, want: "5"},
@@ -572,6 +572,12 @@ func TestBytecodeVersions(t *testing.T) {
 	require.Equal(t, fmt.Sprintf("incompatible bytecode: core version %d.0 (this engine: %s); recompile from source", core0.Major+1, core0), err.Error())
 	err = decodeBytecode(withVersions(core.Version{Major: core0.Major, Minor: core0.Minor + 1}, core.Version{}), nil)
 	require.True(t, errors.Is(err, vm.ErrIncompatible), "%v", err)
+	// a file of the previous major — 4.x, before the compiled function's optional-parameter field — is refused
+	for _, old := range []core.Version{{Major: 4, Minor: 5}, {Major: 4}} {
+		err = decodeBytecode(withVersions(old, core.Version{}), nil)
+		require.True(t, errors.Is(err, vm.ErrIncompatible), "%v", err)
+		require.Equal(t, "incompatible bytecode: core version "+old.String()+" (this engine: 5.0); recompile from source", err.Error())
+	}
 	// Inspect reports what Decode refuses
 	info, err := vm.Inspect(bytes.NewReader(withVersions(core.Version{Major: core0.Major + 1}, core.Version{Major: 5, Minor: 1})), nil)
 	require.NoError(t, err)

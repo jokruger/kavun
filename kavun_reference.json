@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "origin": "github.com/jokruger/kavun",
-  "core_version": "4.4",
+  "core_version": "5.0",
   "docs": "https://github.com/jokruger/kavun/blob/main/docs",
   "types": [
     {
@@ -13023,7 +13023,7 @@
       "doc": [
         {
           "kind": "text",
-          "markdown": "## Overview\n\nAn `error` is a value that carries a payload describing a failure. Errors reach a script two ways:\n\n- **constructed** — `error(payload)` wraps any value; the script raises it itself with `raise(...)`;\n- **raised by the runtime** — division by zero, a bad index, a failed conversion, … — and caught with\n`recover()` inside a deferred function.\n\nEvery error is **truthy** — an error without a payload is still an error, and there is no zero error\n(`error()` with no arguments is itself a runtime error: `(error) expected (payload[, fatal]), got 0 arguments`).\nEach error carries a machine-readable `kind()` tag, a `value()` payload, and a **category** saying where it came\nfrom, read with `is_runtime()` / `is_user()` / `is_requirement()`.\n\n### Categories\n\nEvery kind belongs to exactly one category — the error's origin, an axis independent of what went wrong:\n\n| category | predicate | raised by | reaches a script? |\n| --- | --- | --- | --- |\n| runtime | `is_runtime()` | a builtin, a member function or a stdlib module | yes |\n| user | `is_user()` | the script's own `error(...)` / `raise(...)` | yes |\n| requirement | `is_requirement()` | the script's own `require(cond, payload)` | yes |\n| system | — | the VM itself: stack overflow, an internal invariant, a host defect | **never** |\n\nA system error is always fatal, so it bypasses every `recover()` and only ever reaches the host — which is why\nthere is no `is_system()` to call. The host reads the category from `RuntimeError.Category` (see\n[embedding](kavun:doc/embedding#handling-errors)).\n\n## Construction\n"
+          "markdown": "## Overview\n\nAn `error` is a value that carries a payload describing a failure. Errors reach a script two ways:\n\n- **constructed** — `error(payload)` wraps any value; the script raises it itself with `raise(...)`;\n- **raised by the runtime** — division by zero, a bad index, a failed conversion, … — and caught with\n`recover()` inside a deferred function.\n\nEvery error is **truthy** — an error without a payload is still an error, and there is no zero error\n(`error()` with no arguments is itself a runtime error: `(error) expected (payload[, fatal]), got ()`).\nEach error carries a machine-readable `kind()` tag, a `value()` payload, and a **category** saying where it came\nfrom, read with `is_runtime()` / `is_user()` / `is_requirement()`.\n\n### Categories\n\nEvery kind belongs to exactly one category — the error's origin, an axis independent of what went wrong:\n\n| category | predicate | raised by | reaches a script? |\n| --- | --- | --- | --- |\n| runtime | `is_runtime()` | a builtin, a member function or a stdlib module | yes |\n| user | `is_user()` | the script's own `error(...)` / `raise(...)` | yes |\n| requirement | `is_requirement()` | the script's own `require(cond, payload)` | yes |\n| system | — | the VM itself: stack overflow, an internal invariant, a host defect | **never** |\n\nA system error is always fatal, so it bypasses every `recover()` and only ever reaches the host — which is why\nthere is no `is_system()` to call. The host reads the category from `RuntimeError.Category` (see\n[embedding](kavun:doc/embedding#handling-errors)).\n\n## Construction\n"
         },
         {
           "kind": "example",
@@ -17819,17 +17819,17 @@
         },
         {
           "kind": "example",
-          "code": "f := func(a, b) { return a + b }\ng := func(x, ...rest) { return x }\ntype_name(f)          // => \"function\"\nf(1, 2)               // => 3\nf                     // => <compiled-function:f/2>\ng                     // => <compiled-function:g/1+>\nlen                   // => <builtin-function:len/1>\nimport(\"math\").cbrt   // => <builtin-function:math.cbrt/1>\n\"ab\".upper            // => <bound-member:string.upper/0>\nf\"{f:T}\"              // => \"function\"",
+          "code": "f := func(a, b) { return a + b }\ng := func(x, ...rest) { return x }\nh := func(x, y = 0) { return x + y }\ntype_name(f)          // => \"function\"\nf(1, 2)               // => 3\nf                     // => <compiled-function:f/2>\ng                     // => <compiled-function:g/1+>\nh                     // => <compiled-function:h/1+>\nlen                   // => <builtin-function:len/1>\nimport(\"math\").cbrt   // => <builtin-function:math.cbrt/1>\n\"ab\".upper            // => <bound-member:string.upper/0>\nf\"{f:T}\"              // => \"function\"",
           "line": 28
         },
         {
           "kind": "text",
-          "markdown": "\nThe render names the function and its **pair**: the arity — the count of its fixed parameters — and a `+` when\nit is variadic (accepts more). A script function's rest parameter `...rest` is not counted, and its name is its\nstatic path, or `anonymous@file:line:col` (see [language.md § Functions and\nlambdas](kavun:doc/language#functions-and-lambdas)). A call with a count the function does not accept raises\n`wrong_num_arguments`, quoting its parameter list:\n"
+          "markdown": "\nThe render names the function and its **pair**: the arity — the count of its required parameters — and a `+`\nwhen it is variadic (accepts more). A script function's optional parameters (`?y`, `y = 0`) and its rest\nparameter `...rest` are not counted, and its name is its static path, or `anonymous@file:line:col` (see\n[language.md § Functions and lambdas](kavun:doc/language#functions-and-lambdas)). A call with a count the function\ndoes not accept raises `wrong_num_arguments`, quoting its parameter list as written and listing the types of the\narguments it was given — never their values:\n"
         },
         {
           "kind": "example",
-          "code": "f := func(a, b) { return a + b }\nf(1)                  // Error: wrong_num_arguments: (f) expected (a, b), got 1 argument",
-          "line": 47
+          "code": "f := func(a, b) { return a + b }\nf(1)                  // Error: wrong_num_arguments: (f) expected (a, b), got (int)",
+          "line": 50
         },
         {
           "kind": "text",
@@ -17838,7 +17838,7 @@
         {
           "kind": "example",
           "code": "f := func(x) { return x }\ng := func(x) { return x }\nf == g                // Error: invalid_binary_operator\nf == f                // Error: invalid_binary_operator\n\"ab\".upper == \"AB\"    // Error: invalid_binary_operator\nf == undefined        // => false\nf != undefined        // => true\nf.is_same(f)          // => true\n[1, f] == [1, g]      // => true\n{x: 1, area: f} == {x: 1, area: 3}  // => false\nerror(f) == error(g)  // => true\n!f                    // Error: invalid_value",
-          "line": 75
+          "line": 78
         },
         {
           "kind": "text",
@@ -17847,12 +17847,12 @@
         {
           "kind": "example",
           "code": "f := func(a, b) { return a + b }\nf != undefined        // => true\nf + 1                 // Error: invalid_binary_operator\nf[0]                  // Error: not_accessible\nstring(f)             // Error: conversion",
-          "line": 98
+          "line": 101
         }
       ],
       "pos": {
         "file": "core/function.go",
-        "line": 105
+        "line": 108
       },
       "members": [
         {

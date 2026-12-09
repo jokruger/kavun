@@ -7,10 +7,20 @@
 //
 //	template := reading { " | " reading }
 //	reading  := "(" [ list ] ")"
-//	list     := group | rest | name { ", " name } [ ", " rest | group ]
-//	rest     := "..." name
+//	list     := group | rest | param { ", " param } [ ", " rest | group ]
+//	param    := [ type " " ] ( name | marked )
+//	marked   := "?" name [ " = " default ] | name " = " default
+//	rest     := [ type " " ] "..." name
 //	group    := "[" ( ", " if a name precedes it ) name { ", " name } [ group ] "]"
+//	type     := tname { " | " tname }
+//	tname    := name { "." name }
 //	name     := letter { letter | digit }
+//
+// A marked parameter — "?name", "name = default" — is optional on its own: a call may omit it, and every one after
+// it (a script function's header: "(a, ?b, c = a * 2)"). It follows the required parameters, comes before a rest,
+// and never sits inside a group. A default is the text of an expression, read only for where it ends: the first
+// ", " or ")" outside brackets and quotes. A type and a default are read for the counts only: Param keeps them, the
+// counts never depend on them.
 //
 // A name is a Kavun script identifier: letter is an ASCII letter, "_" or a Unicode letter, digit an ASCII or
 // Unicode decimal digit — the scanner's rule (parser/scanner.go isLetter/isDigit), so the grammar accepts every
@@ -26,6 +36,7 @@
 //
 // Groups nest and never sit side by side, so the parameters of one nesting depth form one group and the
 // brackets are recoverable from Param.Optional exactly: "([start[, delete_count]])" is start 1, delete_count 2.
+// A marked parameter opens a depth of its own: "(a, ?b, c = 1)" is b 1, c 2 (Param.Marked tells it from a group).
 //
 // Arity is the fewest arguments any reading accepts; the template is variadic when it accepts any other count.
 package signature
@@ -53,12 +64,20 @@ type Shape struct {
 type Reading struct {
 	Params []Param `json:"params"`         // the named parameters in order; never nil: "()" is an empty list
 	Rest   string  `json:"rest,omitempty"` // the name after "..."; "" without a rest
+	// RestType is the type the rest was written with ("int ...xs"); "" when none. Read for the counts only.
+	RestType string `json:"-"`
 }
 
 // Param is one named parameter of a reading.
 type Param struct {
 	Name     string `json:"name"`
 	Optional int    `json:"optional,omitempty"` // optional-group nesting depth; 0 = required
+	// Marked reports an optional parameter written "?name" or "name = default" rather than in a group; Type,
+	// Soft and Default are what it was written with ("" / false when none). Read for the counts only.
+	Marked  bool   `json:"-"`
+	Type    string `json:"-"`
+	Soft    bool   `json:"-"`
+	Default string `json:"-"`
 }
 
 // Parse parses a signature template (the grammar is in the package doc). A malformed template answers an error
@@ -135,11 +154,18 @@ func (s Shape) Max() (n int, open bool) {
 }
 
 // Counts answers the argument counts this reading alone accepts: the finite ones, sorted and distinct, and with a
-// rest the count it opens at (the number of fixed parameters — every count >= restFrom is accepted). A rest
-// reading has no optional group, so its finite counts are empty: every count it accepts starts at restFrom.
+// rest the count it opens at (the number of required parameters — every count >= restFrom is accepted). A rest
+// reading has no optional group (its optional parameters are marked ones, before the rest), so its finite counts are
+// empty: every count it accepts starts at restFrom.
 func (r Reading) Counts() (counts []int, restFrom int, hasRest bool) {
 	if r.Rest != "" {
-		return nil, len(r.Params), true
+		required := 0
+		for _, prm := range r.Params {
+			if prm.Optional == 0 {
+				required++
+			}
+		}
+		return nil, required, true
 	}
 	// Groups nest and are last, so each depth closes a count: the parameters at that depth or shallower.
 	n := 0
@@ -222,9 +248,10 @@ func newShape(counts []int, restFrom int, hasRest bool) Shape {
 
 // signatureParser reads a template left to right; every method either consumes its construct or fails.
 type signatureParser struct {
-	src    string
-	pos    int
-	params []Param // the parameters of the current reading
+	src      string
+	pos      int
+	params   []Param // the parameters of the current reading
+	restType string  // the type of the current reading's rest
 }
 
 // fail builds the error for a problem found at offset at.
@@ -251,7 +278,7 @@ func (p *signatureParser) peek() byte {
 
 // reading parses one "(...)" into its parameters and rest.
 func (p *signatureParser) reading() (Reading, error) {
-	p.params = []Param{}
+	p.params, p.restType = []Param{}, ""
 	if !p.skip("(") {
 		return Reading{}, p.fail(p.pos, "a reading must be parenthesised")
 	}
@@ -265,7 +292,7 @@ func (p *signatureParser) reading() (Reading, error) {
 	if !p.skip(")") {
 		return Reading{}, p.unexpected("`)`")
 	}
-	return Reading{Params: p.params, Rest: rest}, nil
+	return Reading{Params: p.params, Rest: rest, RestType: p.restType}, nil
 }
 
 // list parses a non-empty parameter list at optional depth depth — the top of a reading (0) or inside an optional
@@ -282,7 +309,16 @@ func (p *signatureParser) list(depth int) (rest string, err error) {
 		return "", p.groupIsLast()
 	}
 
+	marked := depth // the depth of the last marked parameter: each one opens its own
 	for {
+		start := p.pos
+		typ, err := p.typeExpr()
+		if err != nil {
+			return "", err
+		}
+		if typ != "" && inGroup {
+			return "", p.fail(start, "a typed parameter cannot sit inside an optional group")
+		}
 		if strings.HasPrefix(p.src[p.pos:], "...") {
 			if inGroup {
 				return "", p.fail(p.pos, "a rest cannot sit inside an optional group")
@@ -295,14 +331,37 @@ func (p *signatureParser) list(depth int) (rest string, err error) {
 			if p.peek() == ',' || p.peek() == '[' {
 				return "", p.fail(p.pos, "a rest must be the last parameter")
 			}
+			if strings.HasPrefix(p.src[p.pos:], " = ") {
+				return "", p.fail(p.pos, "a rest takes no default")
+			}
+			p.restType = typ
 			return name, nil
 		}
 
-		name, err := p.name()
-		if err != nil {
+		prm := Param{Type: typ, Optional: depth}
+		if p.peek() == '?' {
+			prm.Soft = true
+			p.pos++
+		}
+		at := p.pos
+		if prm.Name, err = p.name(); err != nil {
 			return "", err
 		}
-		p.params = append(p.params, Param{Name: name, Optional: depth})
+		if p.skip(" = ") {
+			if prm.Default, err = p.defaultText(); err != nil {
+				return "", err
+			}
+		}
+		if prm.Soft || prm.Default != "" {
+			if inGroup {
+				return "", p.fail(start, "a marked optional parameter cannot sit inside an optional group")
+			}
+			marked++
+			prm.Marked, prm.Optional = true, marked
+		} else if marked > depth {
+			return "", p.fail(at, "a required parameter cannot follow an optional one")
+		}
+		p.params = append(p.params, prm)
 
 		switch {
 		case p.skip(", "):
@@ -310,7 +369,7 @@ func (p *signatureParser) list(depth int) (rest string, err error) {
 		case p.peek() == ',':
 			return "", p.fail(p.pos, "parameters must be separated by `, `")
 		case p.peek() == '[':
-			if err := p.group(false, depth+1); err != nil {
+			if err := p.group(false, marked+1); err != nil {
 				return "", err
 			}
 			return "", p.groupIsLast()
@@ -318,6 +377,131 @@ func (p *signatureParser) list(depth int) (rest string, err error) {
 			return "", nil
 		}
 	}
+}
+
+// typeExpr parses the type a parameter may begin with — names joined by " | ", each dot-separated — and answers it
+// verbatim; "" when the parameter begins with its name. A type is recognised by what follows it: " | ", or a space
+// and then the parameter ("name", "?name", "...name").
+func (p *signatureParser) typeExpr() (string, error) {
+	start := p.pos
+	for {
+		if _, ok := p.identAt(p.pos); !ok {
+			p.pos = start
+			return "", nil
+		}
+		for {
+			n, _ := p.identAt(p.pos)
+			p.pos += n
+			if p.peek() != '.' {
+				break
+			}
+			p.pos++
+			if _, ok := p.identAt(p.pos); !ok {
+				return "", p.unexpected("a type name after `.`")
+			}
+		}
+		if p.skip(" | ") {
+			continue
+		}
+		if p.peek() == ' ' {
+			if n := p.src[p.pos+1:]; strings.HasPrefix(n, "?") || strings.HasPrefix(n, "...") {
+				break
+			}
+			if _, ok := p.identAt(p.pos + 1); ok {
+				break
+			}
+		}
+		if strings.Contains(p.src[start:p.pos], " | ") || strings.Contains(p.src[start:p.pos], ".") {
+			return "", p.unexpected("a parameter after its type")
+		}
+		p.pos = start // a name alone: the parameter itself
+		return "", nil
+	}
+	t := p.src[start:p.pos]
+	p.pos++ // the space before the parameter
+	return t, nil
+}
+
+// identAt answers the byte length of the identifier starting at offset at, and whether there is one.
+func (p *signatureParser) identAt(at int) (int, bool) {
+	i := at
+	for i < len(p.src) {
+		r, size := utf8.DecodeRuneInString(p.src[i:])
+		if r == utf8.RuneError && size <= 1 {
+			break
+		}
+		if isIdentLetter(r) || (i > at && isIdentDigit(r)) {
+			i += size
+			continue
+		}
+		break
+	}
+	return i - at, i > at
+}
+
+// defaultText reads a default value's text up to the ", " or ")" that ends it outside brackets and quotes, and
+// answers it.
+func (p *signatureParser) defaultText() (string, error) {
+	start := p.pos
+	var open []byte // the closers the open brackets expect
+	for p.pos < len(p.src) {
+		c := p.src[p.pos]
+		switch c {
+		case '"', '\'', '`':
+			if err := p.skipQuoted(c); err != nil {
+				return "", err
+			}
+			continue
+		case '(', '[', '{':
+			open = append(open, map[byte]byte{'(': ')', '[': ']', '{': '}'}[c])
+		case ')', ']', '}':
+			if len(open) == 0 {
+				if c == ')' {
+					return p.defaultOf(start)
+				}
+				return "", p.fail(p.pos, "unbalanced `%c` in a default", c)
+			}
+			if open[len(open)-1] != c {
+				return "", p.fail(p.pos, "unbalanced `%c` in a default", c)
+			}
+			open = open[:len(open)-1]
+		case ',':
+			if len(open) == 0 {
+				return p.defaultOf(start)
+			}
+		}
+		p.pos++
+	}
+	return "", p.fail(start, "a default runs to the end of the template")
+}
+
+// defaultOf answers the default read from start to the current offset, refusing an empty one.
+func (p *signatureParser) defaultOf(start int) (string, error) {
+	if p.pos == start {
+		return "", p.unexpected("a default value after ` = `")
+	}
+	return p.src[start:p.pos], nil
+}
+
+// skipQuoted skips a quoted literal opening at the current offset with quote q: a backslash escapes the next byte,
+// except in a raw "`" literal.
+func (p *signatureParser) skipQuoted(q byte) error {
+	start := p.pos
+	p.pos++
+	for p.pos < len(p.src) {
+		c := p.src[p.pos]
+		switch {
+		case c == '\\' && q != '`':
+			p.pos += 2
+			continue
+		case c == q:
+			p.pos++
+			return nil
+		}
+		p.pos++
+	}
+	p.pos = start
+	return p.fail(start, "unterminated `%c` in a default", q)
 }
 
 // group parses an optional group — "[, names]", or "[names]" at the start of an empty list — whose parameters sit

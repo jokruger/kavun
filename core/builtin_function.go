@@ -113,7 +113,7 @@ func builtinFunctionTypeCall(vm VM, v Value, args []Value) (Value, error) {
 // CALLABLE-DEPENDENT by contract: purity is the function's (Pure).
 func (f *BuiltinFunction) Call(vm VM, args []Value) (Value, error) {
 	if !f.Sig.admitsFloor(len(args)) {
-		return builtinCountRefused(f, len(args))
+		return builtinCountRefused(f, args)
 	}
 	res, err := f.Func(vm, args)
 	if err != nil {
@@ -123,17 +123,17 @@ func (f *BuiltinFunction) Call(vm VM, args []Value) (Value, error) {
 }
 
 // builtinCountRefused and builtinResult are Call's error paths, out of line so Call stays small enough to inline.
-func builtinCountRefused(f *BuiltinFunction, n int) (Value, error) {
-	return Undefined, ArgCountError(f.Sig, f.QualifiedName(), n)
+func builtinCountRefused(f *BuiltinFunction, args []Value) (Value, error) {
+	return Undefined, ArgCountError(f.Sig, f.QualifiedName(), args)
 }
 
 // builtinResult translates a body's ErrArgCount; a free conversion given a default (int("x", 0)) gets the hint of
 // the member form (freeConversionCountHint) — the first argument's type is read here, the args never kept.
 func builtinResult(f *BuiltinFunction, args []Value, res Value, err error) (Value, error) {
 	if len(args) == 2 && f.Module == "" && errors.Is(err, ErrArgCount) {
-		return Undefined, withHint(ArgCountError(f.Sig, f.QualifiedName(), len(args)), freeConversionCountHint(f.Name, args[0].Type))
+		return Undefined, withHint(ArgCountError(f.Sig, f.QualifiedName(), args), freeConversionCountHint(f.Name, args[0].Type))
 	}
-	return countResult(f.Sig, f.QualifiedName(), len(args), res, err)
+	return countResult(f.Sig, f.QualifiedName(), args, res, err)
 }
 
 // QualifiedName answers the name a script calls the function by: "min" for a free builtin, "math.abs" for a module

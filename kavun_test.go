@@ -1833,7 +1833,7 @@ func TestByte(t *testing.T) {
 	expectRun(t, `out = "12".int().byte()`, nil, byte(12))
 	expectError(t, `out = byte(u"12")`, nil, "to byte: no conversion exists") // text parses into numerics only
 	expectRun(t, `out = byte(u"12".int())`, nil, byte(12))
-	expectError(t, `out = byte(300, byte(7))`, nil, "wrong_num_arguments: (byte) expected ([x]), got 2 arguments") // no free default form
+	expectError(t, `out = byte(300, byte(7))`, nil, "wrong_num_arguments: (byte) expected ([x]), got (int, byte)") // no free default form
 	expectRun(t, `out = (300).byte(byte(7))`, nil, byte(7))                                                        // the member default is the fallible-conversion spelling
 
 	// a byte literal spells exactly one octet, read as b"…" reads it: b'x' is b"x"[0]
@@ -2282,8 +2282,8 @@ func TestDecimal(t *testing.T) {
 	expectError(t, `out = (1d).round(2, "HALF_EVEN")`, nil, "unknown rounding mode")       // lowercase only
 	expectError(t, `out = (1d).round(2, "ROUND_HALF_EVEN")`, nil, "unknown rounding mode") // not Python's constant values
 	expectError(t, `out = (1d).round(2, 3)`, nil, "argument mode expects type string, got int")
-	expectError(t, `out = (1d).round(2)`, nil, "(round) expected (n, mode), got 1 argument")
-	expectError(t, `out = (1d).round_half_even()`, nil, "(round_half_even) expected (n), got 0 arguments")
+	expectError(t, `out = (1d).round(2)`, nil, "(round) expected (n, mode), got (int)")
+	expectError(t, `out = (1d).round_half_even()`, nil, "(round_half_even) expected (n), got ()")
 	expectError(t, `out = (1d).round(20, "up")`, nil, "places must be between -38 and 19")
 	expectError(t, `out = (1d).round(-39, "up")`, nil, "places must be between -38 and 19")
 	expectError(t, `out = (1d).rescale(20)`, nil, "scale must be between 0 and 19")
@@ -2356,9 +2356,9 @@ func TestDecimal(t *testing.T) {
 	expectError(t, `out = (4d).nth_root_round(16385, 2, "half_up")`, nil, "degree must be at most 16384, got 16385")
 	expectError(t, `out = (4d).pow_rational_round(1, 0, 2, "half_up")`, nil, "argument denominator must be positive, got 0")
 	expectError(t, `out = (1d).div_round(3.0, 2, "up")`, nil, "argument first expects type decimal or int, got float")
-	expectError(t, `out = (1d).div_round(3d, 2)`, nil, "(div_round) expected (y, n, mode), got 2 arguments")
-	expectError(t, `out = (1d).mul_div_round(3d, 2, 2)`, nil, "(mul_div_round) expected (b, c, n, mode), got 3 arguments")
-	expectError(t, `out = (1d).sqrt_round(2)`, nil, "(sqrt_round) expected (n, mode), got 1 argument")
+	expectError(t, `out = (1d).div_round(3d, 2)`, nil, "(div_round) expected (y, n, mode), got (decimal, int)")
+	expectError(t, `out = (1d).mul_div_round(3d, 2, 2)`, nil, "(mul_div_round) expected (b, c, n, mode), got (decimal, int, int)")
+	expectError(t, `out = (1d).sqrt_round(2)`, nil, "(sqrt_round) expected (n, mode), got (int)")
 	expectError(t, `out = (1d).div_round(3d, 20, "up")`, nil, "(div_round) scale must be between 0 and 19")
 	expectError(t, `out = (1d).div_round(3d, 2, "bank")`, nil, `(div_round) unknown rounding mode "bank"`)
 	expectError(t, `out = decimal("99999999999999999999999999999999999999").round(19, "half_even")`, nil, "overflow")
@@ -2479,7 +2479,7 @@ func TestDecimal(t *testing.T) {
 	expectError(t, `out = (10d).pow(39)`, nil, "overflow")
 	expectError(t, `out = (2d).pow(1000)`, nil, "overflow")
 	expectErrorHint(t, `out = (2d).pow(2.5)`, nil, "expects type int, got float", "")
-	expectError(t, `out = (2d).pow()`, nil, "(pow) expected (exponent), got 0 arguments")
+	expectError(t, `out = (2d).pow()`, nil, "(pow) expected (exponent), got ()")
 	expectError(t, `out = (2d).pow("x")`, nil, "expects type int, got string")
 }
 
@@ -2867,7 +2867,7 @@ func TestString(t *testing.T) {
 	expectRun(t, `out = "hello".index_if((i, x) => i == 3)`, nil, 3)
 	expectError(t, `out = "hello".index_if((i, x) => i > 100)`, nil, "not_found")
 	expectError(t, `out = "".index_if(x => true)`, nil, "not_found")
-	expectError(t, `"x".index()`, nil, "wrong_num_arguments: (index) expected (x[, default]), got 0 arguments")
+	expectError(t, `"x".index()`, nil, "wrong_num_arguments: (index) expected (x[, default]), got ()")
 	expectRun(t, `out = "  x".index_if(c => !c.is_space())`, nil, 2) // the explicit test
 	expectError(t, `out = " ".index_if(c => !c.is_space())`, nil, "not_found")
 	expectRun(t, `out = "x".index('x')`, nil, 0)      // element reading
@@ -3184,7 +3184,7 @@ func TestRunesMutability(t *testing.T) {
 }
 
 func TestError(t *testing.T) {
-	expectError(t, `out = error()`, nil, "wrong_num_arguments: (error) expected (payload[, fatal]), got 0 arguments")
+	expectError(t, `out = error()`, nil, "wrong_num_arguments: (error) expected (payload[, fatal]), got ()")
 	expectRun(t, `out = error(1)`, nil, errorObject(1))
 	expectRun(t, `out = error(1).value()`, nil, 1)
 	expectRun(t, `out = error("some error")`, nil, errorObject("some error"))
@@ -3231,7 +3231,7 @@ out = [error(c).kind(), error(c).is_runtime(), error(c, true).kind(), error(c, t
 		nil, ARR{true, false, false})
 	expectError(t, `out = error("x").is_fatal()`, nil, "invalid_method: type error has no method is_fatal")
 	expectError(t, `out = error("x").is_system()`, nil, "invalid_method: type error has no method is_system")
-	expectError(t, `out = error("x").is_user(1)`, nil, "wrong_num_arguments: (is_user) expected (), got 1 argument")
+	expectError(t, `out = error("x").is_user(1)`, nil, "wrong_num_arguments: (is_user) expected (), got (int)")
 
 	// error is unconditionally truthy (regardless of kind/payload/fatal), and .bool() mirrors that
 	// exactly, no divergence between implicit truthiness and the explicit conversion — supports the
@@ -3505,7 +3505,7 @@ func TestArray(t *testing.T) {
 	expectRun(t, `out = [1, 2, 3].keep_if(x => x == 2)`, nil, ARR{2})
 	expectRun(t, `out = [1, 2, 3].keep_if(x => x != 2)`, nil, ARR{1, 3})
 	expectRun(t, `out = [1, undefined, 2, undefined, 3].keep_if(is_true)`, nil, ARR{1, 2, 3})
-	expectError(t, `[].keep()`, nil, "wrong_num_arguments: (keep) expected (x, ...more), got 0 arguments")
+	expectError(t, `[].keep()`, nil, "wrong_num_arguments: (keep) expected (x, ...more), got ()")
 	expectRun(t, `out = [undefined, undefined].keep(undefined)`, nil, ARR{core.Undefined, core.Undefined})
 
 	expectRun(t, `out = [].all(x => x > 0)`, nil, true)
@@ -3532,9 +3532,9 @@ func TestArray(t *testing.T) {
 	expectRun(t, `a := [1, 2, 3]; c := a.chunk(2); c[0][0] = 9; out = a`, nil, ARR{1, 2, 3})
 	expectError(t, `a := [1, 2, 3]; c := a.chunk(2, false); c[0][0] = 9; out = a`, nil, "wrong_num_arguments")
 	expectError(t, `a := [1, 2, 3]; c := a.chunk(2, true); c[0][0] = 9; out = a`, nil, "wrong_num_arguments")
-	expectError(t, `out = [1, 2, 3].chunk()`, nil, "wrong_num_arguments: (chunk) expected (n), got 0 arguments")
+	expectError(t, `out = [1, 2, 3].chunk()`, nil, "wrong_num_arguments: (chunk) expected (n), got ()")
 	expectError(t, `out = [1, 2, 3].chunk("x")`, nil, "invalid_argument_type: (chunk) argument first expects type int, got string")
-	expectError(t, `out = [1, 2, 3].chunk(2, 1)`, nil, "wrong_num_arguments: (chunk) expected (n), got 2 arguments")
+	expectError(t, `out = [1, 2, 3].chunk(2, 1)`, nil, "wrong_num_arguments: (chunk) expected (n), got (int, int)")
 	expectError(t, `out = [1, 2, 3].chunk(0)`, nil, "invalid_value: chunk size must be positive")
 	expectError(t, `out = [1, 2, 3].chunk(-1)`, nil, "invalid_value: chunk size must be positive")
 
@@ -3559,7 +3559,7 @@ ignored := [10, 20, 30].for_each(func(i, v) {
 `, nil, 80)
 
 	expectRun(t, `out = [1].for_each(func(v) { return true }) == [1]`, nil, true) // returns the receiver
-	expectError(t, `out = [1].for_each()`, nil, "wrong_num_arguments: (for_each) expected (fn), got 0 arguments")
+	expectError(t, `out = [1].for_each()`, nil, "wrong_num_arguments: (for_each) expected (fn), got ()")
 	expectError(t, `out = [1].for_each(1)`, nil, "invalid_argument_type: (for_each) argument first expects type function, got int")
 	expectError(t, `out = [1].for_each(func() { return true })`, nil, "invalid_argument_type: (for_each) argument first expects type f/1 or f/2")
 
@@ -3986,7 +3986,7 @@ func TestTime(t *testing.T) {
 		expectRun(t, `out = "2026-02-30".time("fallback")`, nil, "fallback")
 		expectError(t, `"2026-02-30".time()`, nil, "conversion: cannot convert string to time: day 30 out of range 1..28")
 		expectError(t, `"29/08/2026".time()`, nil, "conversion: cannot convert string to time")
-		expectError(t, `"2026-08-29".time(1, 2)`, nil, "wrong_num_arguments: (time) expected ([default]), got 2 arguments")
+		expectError(t, `"2026-08-29".time(1, 2)`, nil, "wrong_num_arguments: (time) expected ([default]), got (int, int)")
 	})
 
 	t.Run("layouts", func(t *testing.T) {
@@ -4002,8 +4002,8 @@ func TestTime(t *testing.T) {
 		expectRun(t, `out = time("2026-08-29 15:04:05", "datetime").string()`, nil, "2026-08-29T15:04:05Z")
 		expectRun(t, `out = "bad".parse_time("%d/%m/%Y", "fallback")`, nil, "fallback")
 		expectRun(t, `out = "bad".parse_time("iso", undefined)`, nil, core.Undefined)
-		expectError(t, `"2026-08-29".parse_time()`, nil, "wrong_num_arguments: (parse_time) expected (layout[, default]), got 0 arguments")
-		expectError(t, `"2026-08-29".parse_time("iso", 1, 2)`, nil, "wrong_num_arguments: (parse_time) expected (layout[, default]), got 3 arguments")
+		expectError(t, `"2026-08-29".parse_time()`, nil, "wrong_num_arguments: (parse_time) expected (layout[, default]), got ()")
+		expectError(t, `"2026-08-29".parse_time("iso", 1, 2)`, nil, "wrong_num_arguments: (parse_time) expected (layout[, default]), got (string, int, int)")
 		expectError(t, `"2026-08-29".parse_time(t"2026-01-01T00:00:00Z")`, nil, "invalid_argument_type")
 		// a wrong LAYOUT is a script error, never a data miss: a default does not swallow it
 		expectError(t, `"x".parse_time("%y", "fallback")`, nil, "invalid_value: (parse_time) directive %y cannot be parsed")
@@ -4120,9 +4120,9 @@ func TestDate(t *testing.T) {
 		// the member conversion reads the strict form; a default is answered as-is on a miss
 		expectRun(t, `out = "31/01/2026".date(undefined)`, nil, core.Undefined)
 		expectError(t, `"31/01/2026".date()`, nil, "conversion: cannot convert string to date")
-		expectError(t, `"2026-01-31".date(1, 2)`, nil, "wrong_num_arguments: (date) expected ([default]), got 2 arguments")
+		expectError(t, `"2026-01-31".date(1, 2)`, nil, "wrong_num_arguments: (date) expected ([default]), got (int, int)")
 		// layouts: parse_date requires one, and a wrong layout raises even with a default
-		expectError(t, `"2026-01-31".parse_date()`, nil, "wrong_num_arguments: (parse_date) expected (layout[, default]), got 0 arguments")
+		expectError(t, `"2026-01-31".parse_date()`, nil, "wrong_num_arguments: (parse_date) expected (layout[, default]), got ()")
 		expectError(t, `"2026-01-31".parse_date(d"2026-01-01")`, nil, "invalid_argument_type")
 		expectRun(t, `out = "bad".parse_date("date", undefined)`, nil, core.Undefined)
 		expectError(t, `"x".parse_date("%H", undefined)`, nil, "directive %H is not available on a date")
@@ -4230,8 +4230,8 @@ func TestUUID(t *testing.T) {
 		// an octet escape in runes is text no uuid spells
 		expectError(t, `(u"\udcf8" + u"81d4fae-7dec-11d0-a765-00a0c91e6bf6").uuid()`, nil, "conversion: cannot convert runes to uuid")
 		// the trailing default is the member's alone
-		expectError(t, `uuid("bad", undefined)`, nil, "wrong_num_arguments: (uuid) expected ([x]), got 2 arguments")
-		expectError(t, `"x".uuid(1, 2)`, nil, "wrong_num_arguments: (uuid) expected ([default]), got 2 arguments")
+		expectError(t, `uuid("bad", undefined)`, nil, "wrong_num_arguments: (uuid) expected ([x]), got (string, undefined)")
+		expectError(t, `"x".uuid(1, 2)`, nil, "wrong_num_arguments: (uuid) expected ([default]), got (int, int)")
 		// no conversion from anything else
 		for _, src := range []string{`1`, `1.5`, `true`, `1d`, `d"2026-01-31"`, `time()`, `[1]`, `{}`, `byte(1)`, `'a'`, `error("x")`} {
 			expectError(t, `uuid(`+src+`)`, nil, "conversion")
@@ -4311,7 +4311,7 @@ func TestUUID(t *testing.T) {
 			"017f22e2-79b0-7cc3-c8c4-dc0c0c07398f": 7} { // the raw digit, whatever the variant
 			expectRun(t, `out = uuid("`+s+`").version()`, nil, v)
 		}
-		expectError(t, `uuid().version(1)`, nil, "wrong_num_arguments: (version) expected (), got 1 argument")
+		expectError(t, `uuid().version(1)`, nil, "wrong_num_arguments: (version) expected (), got (int)")
 	})
 
 	t.Run("format", func(t *testing.T) {
@@ -4457,7 +4457,7 @@ func TestUUIDModule(t *testing.T) {
 		expectRun(t, pre+bits+`out = bits(v8(namespace_dns, "x")).slice(0, 2)`, nil, ARR{8, 2})
 		expectError(t, pre+`v8("x", "y")`, nil, "invalid_argument_type: (uuid.v8) argument first expects type uuid, got string")
 		expectError(t, pre+`v8(namespace_dns, 1)`, nil, "invalid_argument_type: (uuid.v8) argument second expects type string, runes or bytes, got int")
-		expectError(t, pre+`v8(namespace_dns)`, nil, "wrong_num_arguments: (uuid.v8) expected (ns, name), got 1 argument")
+		expectError(t, pre+`v8(namespace_dns)`, nil, "wrong_num_arguments: (uuid.v8) expected (ns, name), got (uuid)")
 	})
 
 	t.Run("v4", func(t *testing.T) {
@@ -4468,7 +4468,7 @@ b[6] = byte((int(b[6]) & 0x0f) | 0x40); b[8] = byte((int(b[8]) & 0x3f) | 0x80)
 out = [u == uuid(b), u.version(), g1.draw_int() == g2.draw_int()]`, nil, ARR{true, 4, true})
 		expectRun(t, pre+bits+`g := rand.generator(1); out = [bits(v4(g)).slice(0, 2), v4(g) != v4(g)]`, nil, ARR{ARR{4, 2}, true})
 		expectError(t, pre+`v4(1)`, nil, "invalid_argument_type: (uuid.v4) argument first expects type rand.generator, got int")
-		expectError(t, pre+`v4()`, nil, "wrong_num_arguments: (uuid.v4) expected (g), got 0 arguments")
+		expectError(t, pre+`v4()`, nil, "wrong_num_arguments: (uuid.v4) expected (g), got ()")
 	})
 
 	t.Run("seeded determinism", func(t *testing.T) {
@@ -4517,7 +4517,7 @@ out = [a.string().slice(0, 18), time(a) == x, b.string().slice(0, 18)]`, nil, AR
 		expectError(t, pre+`v7(rand.generator(1), time(300000000000))`, nil, "invalid_value: (uuid.v7) time 11476-08-15T05:20:00Z is past the 48-bit millisecond field")
 		expectError(t, pre+`v7(1, t"2026-01-02T03:04:05Z")`, nil, "invalid_argument_type: (uuid.v7) argument first expects type rand.generator, got int")
 		expectError(t, pre+`v7(rand.generator(1), "bad")`, nil, "invalid_argument_type: (uuid.v7) argument second expects type time")
-		expectError(t, pre+`v7(rand.generator(1))`, nil, "wrong_num_arguments: (uuid.v7) expected (g, t), got 1 argument")
+		expectError(t, pre+`v7(rand.generator(1))`, nil, "wrong_num_arguments: (uuid.v7) expected (g, t), got (rand.generator)")
 	})
 
 	t.Run("v1", func(t *testing.T) {
@@ -4613,7 +4613,7 @@ func TestUUIDOsDefaults(t *testing.T) {
 	t.Run("v4", func(t *testing.T) {
 		expectRun(t, pre+`out = [type_name(uuid_v4()), uuid_v4().version(), bits(uuid_v4())]`, nil, ARR{"uuid", 4, ARR{4, 2}})
 		expectRun(t, pre+`seen := dict(); for i := 0; i < 1000; i++ { seen[uuid_v4().string()] = true }; out = seen.len()`, nil, 1000)
-		expectError(t, pre+`uuid_v4(1)`, nil, "wrong_num_arguments: (os.uuid_v4) expected (), got 1 argument")
+		expectError(t, pre+`uuid_v4(1)`, nil, "wrong_num_arguments: (os.uuid_v4) expected (), got (int)")
 	})
 
 	t.Run("v7", func(t *testing.T) {
@@ -4624,7 +4624,7 @@ for i := 0; i < 1000; i++ { u := uuid_v7(); if !(prev < u) { ok = false }; prev 
 out = ok`, nil, true)
 		// the timestamp is now, to the millisecond
 		expectRun(t, pre+`now := import("clock").now(); d := time(uuid_v7()) - now; out = d > -1000000000 && d < 1000000000`, nil, true)
-		expectError(t, pre+`uuid_v7(1)`, nil, "wrong_num_arguments: (os.uuid_v7) expected (), got 1 argument")
+		expectError(t, pre+`uuid_v7(1)`, nil, "wrong_num_arguments: (os.uuid_v7) expected (), got (int)")
 	})
 
 	t.Run("impure", func(t *testing.T) {
@@ -4722,7 +4722,7 @@ func TestFin(t *testing.T) {
 		{`fin.payment(0.05d, 12, 1000, 0, "Arrears", 2, h)`, `unknown timing "Arrears"`},
 		{`fin.payment(0.05d, 12, 1000, 0, "arrears", 2, "bank")`, `unknown rounding mode "bank"`},
 		{`fin.payment(0.05d, 12, 1000, 0, "arrears", 20, h)`, "scale must be between 0 and 19"},
-		{`fin.payment(0.05d, 12, 1000, 0, "arrears")`, "wrong_num_arguments: (fin.payment) expected (rate, n, pv, fv, timing, scale, mode), got 5 arguments"},
+		{`fin.payment(0.05d, 12, 1000, 0, "arrears")`, "wrong_num_arguments: (fin.payment) expected (rate, n, pv, fv, timing, scale, mode), got (decimal, int, int, int, string)"},
 		{`fin.per_year("Monthly")`, `unknown frequency "Monthly"`},
 		{`fin.rate(60, -483.32d, 25000, 0, "arrears", {guess: 0.1d}, 10, h)`, `unknown solver key "guess"`},
 		{`fin.rate(60, -483.32d, 25000, 0, "arrears", {hi: -2}, 10, h)`, "solver hi must be greater than lo"},
@@ -5182,7 +5182,7 @@ func TestFinTables(t *testing.T) {
 		fails(`tc.rate(1, "whole", 2, h)`, "invalid_method")                                                 // a fixed component is money, not a rate
 		fails(`tc.accrue(1, fin.year_fraction(1, 2), "whole", 2, h)`, "invalid_method")
 		fails(`fin.tiered_charges([{from: 0, rate: 1, fixed: 0}])`, "invalid_argument_type: (fin.tiered_charges) argument first (text) expects type string or runes, got array") // one argument is the text reading
-		fails(`fin.tiered_charges([{from: 0, rate: 1, fixed: 0}], 0)`, "wrong_num_arguments: (fin.tiered_charges) expected () | (text) | (bands, min, max), got 2 arguments")
+		fails(`fin.tiered_charges([{from: 0, rate: 1, fixed: 0}], 0)`, "wrong_num_arguments: (fin.tiered_charges) expected () | (text) | (bands, min, max), got (array, int)")
 		fails(`fin.tiered_charges([{from: 0, rate: 1}], 0, 0)`, `missing key "fixed"`)
 	})
 
@@ -7168,8 +7168,8 @@ func TestMemberFunctionSliceViewChunkView(t *testing.T) {
 	expectRun(t, `a := [1, 2, 3, 4]; c := a.chunk_view(2); c[0][0] = 9; out = a`, nil, ARR{9, 2, 3, 4})
 	expectRun(t, `out = [1, 2, 3, 4].chunk_view(2)`, nil, ARR{ARR{1, 2}, ARR{3, 4}})
 	expectRun(t, `out = is_view([1, 2, 3, 4].chunk_view(2)[0])`, nil, true)
-	expectError(t, `[1, 2, 3].chunk_view()`, nil, "wrong_num_arguments: (chunk_view) expected (n), got 0 arguments")
-	expectError(t, `[1, 2, 3].chunk_view(2, true)`, nil, "wrong_num_arguments: (chunk_view) expected (n), got 2 arguments")
+	expectError(t, `[1, 2, 3].chunk_view()`, nil, "wrong_num_arguments: (chunk_view) expected (n), got ()")
+	expectError(t, `[1, 2, 3].chunk_view(2, true)`, nil, "wrong_num_arguments: (chunk_view) expected (n), got (int, bool)")
 	expectError(t, `[1, 2, 3].chunk_view(0)`, nil, "invalid_value: chunk size must be positive")
 	expectRun(t, `out = bytes("hello").chunk_view(2)`, nil, ARR{[]byte("he"), []byte("ll"), []byte("o")})
 	expectRun(t, `out = u"hello".chunk_view(2)`, nil, ARR{[]rune("he"), []rune("ll"), []rune("o")})
@@ -7451,7 +7451,7 @@ func TestBuiltinFunctionInt(t *testing.T) {
 	expectRun(t, `out = int('8')`, nil, 56)
 	expectError(t, `out = int([1])`, nil, "conversion: cannot convert array to int: no conversion exists")
 	expectError(t, `out = int({a: 1})`, nil, "conversion: cannot convert record to int: no conversion exists")
-	expectError(t, `out = int([1], 0)`, nil, "wrong_num_arguments: (int) expected ([x]), got 2 arguments") // no free default form
+	expectError(t, `out = int([1], 0)`, nil, "wrong_num_arguments: (int) expected ([x]), got (array, int)") // no free default form
 	expectRun(t, `out = int(time(1))`, nil, 1)
 	expectError(t, `out = int(undefined)`, nil, "conversion: cannot convert undefined to int: value is missing")
 	expectError(t, `out = int("-522", 1)`, nil, "wrong_num_arguments") // no free default form
@@ -7631,10 +7631,10 @@ func TestBuiltinFunctionTypeName(t *testing.T) {
 	expectRun(t, `out = format(max)`, nil, "<builtin-function:max/1+>")
 	expectRun(t, `out = format(range)`, nil, "<builtin-function:range/0+>")
 	expectRun(t, `out = format(error)`, nil, "<builtin-function:error/1+>")
-	expectError(t, `out = min()`, nil, "(min) expected (xs) | (a, b, ...rest), got 0 arguments")
-	expectError(t, `out = max()`, nil, "(max) expected (xs) | (a, b, ...rest), got 0 arguments")
+	expectError(t, `out = min()`, nil, "(min) expected (xs) | (a, b, ...rest), got ()")
+	expectError(t, `out = max()`, nil, "(max) expected (xs) | (a, b, ...rest), got ()")
 	expectRun(t, `out = format(range())`, nil, "range(0, 0)")
-	expectError(t, `out = error()`, nil, "(error) expected (payload[, fatal]), got 0 arguments")
+	expectError(t, `out = error()`, nil, "(error) expected (payload[, fatal]), got ()")
 	expectRun(t, `g := func(a, b) { return a }; out = f"{g}"`, nil, "<compiled-function:g/2>")
 	expectRun(t, `g := func(a, b) { return a }; out = g.format()`, nil, "<compiled-function:g/2>")
 	// a variadic script function renders its fixed parameters and "+" ("N or more"): the rest slot is not counted
@@ -7670,7 +7670,7 @@ func TestScriptFunctionArity(t *testing.T) {
 
 func TestBuiltinFunctionFormat(t *testing.T) {
 	// --- argument validation ---
-	expectError(t, `format()`, nil, "wrong_num_arguments: (format) expected (x) | (template, args), got 0 arguments")
+	expectError(t, `format()`, nil, "wrong_num_arguments: (format) expected (x) | (template, args), got ()")
 	expectRun(t, `out = format("x")`, nil, "x") // format(x) renders any value — a template with nothing to fill is its own rendering
 	expectRun(t, `out = format(5)`, nil, "5")
 	expectRun(t, `s := b"a\xffb".string(); e := s[1]; out = f"{e:c}"`, nil, "\xff") // the c rendering of an escape is its octet
@@ -7686,7 +7686,7 @@ func TestBuiltinFunctionFormat(t *testing.T) {
 	expectRun(t, `out = format({a: 1})`, nil, `{"a": 1}`)
 	expectRun(t, `out = format(undefined)`, nil, "undefined")
 	expectRun(t, `out = [1, 2].map(format)`, nil, ARR{"1", "2"}) // the render's callable form
-	expectError(t, `format("x", [], [])`, nil, "wrong_num_arguments: (format) expected (x) | (template, args), got 3 arguments")
+	expectError(t, `format("x", [], [])`, nil, "wrong_num_arguments: (format) expected (x) | (template, args), got (string, array, array)")
 	expectError(t, `format(1, [])`, nil, "invalid_argument_type: (format) argument template expects type string, got int")
 	expectError(t, `format(1.0, [])`, nil, "invalid_argument_type: (format) argument template expects type string, got float")
 	expectError(t, `format(undefined, [])`, nil, "invalid_argument_type: (format) argument template expects type string, got undefined")
@@ -7780,10 +7780,10 @@ func TestBuiltinFunctionFormat(t *testing.T) {
 // effect on the caller's own variable, same as every other member/builtin in this language. See
 // TestBuiltinFunctionDeleteInPlace for the mutating twin.
 func TestBuiltinFunctionDelete(t *testing.T) {
-	expectError(t, `remove()`, nil, "wrong_num_arguments: (remove) expected (obj, key), got 0 arguments")
-	expectError(t, `remove(1)`, nil, "wrong_num_arguments: (remove) expected (obj, key), got 1 argument")
-	expectError(t, `remove(1, 2, 3)`, nil, "wrong_num_arguments: (remove) expected (obj, key), got 3 arguments")
-	expectError(t, `remove({}, "", 3)`, nil, "wrong_num_arguments: (remove) expected (obj, key), got 3 arguments")
+	expectError(t, `remove()`, nil, "wrong_num_arguments: (remove) expected (obj, key), got ()")
+	expectError(t, `remove(1)`, nil, "wrong_num_arguments: (remove) expected (obj, key), got (int)")
+	expectError(t, `remove(1, 2, 3)`, nil, "wrong_num_arguments: (remove) expected (obj, key), got (int, int, int)")
+	expectError(t, `remove({}, "", 3)`, nil, "wrong_num_arguments: (remove) expected (obj, key), got (record, string, int)")
 	expectError(t, `remove(1, 1)`, nil, `not_deletable: type int does not support delete`)
 	expectError(t, `remove(1.0, 1)`, nil, `not_deletable: type float does not support delete`)
 	expectError(t, `remove("str", 1)`, nil, `not_deletable: type string does not support delete`)
@@ -7816,7 +7816,7 @@ func TestBuiltinFunctionDelete(t *testing.T) {
 // remove(). Same arity/type-error surface as remove(), but mutates the
 // receiver directly and rejects an immutable receiver (unlike the pure form).
 func TestBuiltinFunctionDeleteInPlace(t *testing.T) {
-	expectError(t, `remove_in_place()`, nil, "wrong_num_arguments: (remove_in_place) expected (obj, key), got 0 arguments")
+	expectError(t, `remove_in_place()`, nil, "wrong_num_arguments: (remove_in_place) expected (obj, key), got ()")
 	expectError(t, `remove_in_place(1, 1)`, nil, `not_deletable: type int does not support delete`)
 	expectError(t, `remove_in_place([], "")`, nil, `not_deletable: type array does not support delete`)
 	expectError(t, `remove_in_place({}, undefined)`, nil, `invalid_index_type: (delete key) expected string, got undefined`)
@@ -7839,8 +7839,8 @@ func TestBuiltinFunctionDeleteInPlace(t *testing.T) {
 // clone immutable throughout, so the source and any pre-existing alias are unaffected. See
 // TestBuiltinFunctionFreezeShallow for its shallow, no-detach twin.
 func TestBuiltinFunctionFreeze(t *testing.T) {
-	expectError(t, `freeze()`, nil, "wrong_num_arguments: (freeze) expected (x), got 0 arguments")
-	expectError(t, `freeze(1, 2)`, nil, "wrong_num_arguments: (freeze) expected (x), got 2 arguments")
+	expectError(t, `freeze()`, nil, "wrong_num_arguments: (freeze) expected (x), got ()")
+	expectError(t, `freeze(1, 2)`, nil, "wrong_num_arguments: (freeze) expected (x), got (int, int)")
 
 	// the new capability: record can now be frozen, deeply, via the free function
 	expectRun(t, `out = is_immutable(freeze({a: 1}))`, nil, true)
@@ -7864,8 +7864,8 @@ func TestBuiltinFunctionFreeze(t *testing.T) {
 // pre-existing sibling alias that never gets reassigned stays independently mutable, and mutating through it
 // stays visible through the "frozen" variable too, since both still share the same body.
 func TestBuiltinFunctionFreezeShallow(t *testing.T) {
-	expectError(t, `freeze_shallow()`, nil, "wrong_num_arguments: (freeze_shallow) expected (x), got 0 arguments")
-	expectError(t, `freeze_shallow(1, 2)`, nil, "wrong_num_arguments: (freeze_shallow) expected (x), got 2 arguments")
+	expectError(t, `freeze_shallow()`, nil, "wrong_num_arguments: (freeze_shallow) expected (x), got ()")
+	expectError(t, `freeze_shallow(1, 2)`, nil, "wrong_num_arguments: (freeze_shallow) expected (x), got (int, int)")
 
 	// the new capability: record can now be frozen in place via the free function (requires reassignment,
 	// same as the member-call form on every other type)
@@ -7948,9 +7948,9 @@ func TestDictRecordConversionViews(t *testing.T) {
 	expectError(t, `record(1)`, nil, "conversion: cannot convert int to record: no conversion exists")
 	expectError(t, `record_view(1)`, nil, "invalid_argument_type: (record_view) argument first expects type dict or record, got int")
 	expectError(t, `dict_view(1)`, nil, "invalid_argument_type: (dict_view) argument first expects type dict or record, got int")
-	expectError(t, `record(1, 2)`, nil, "wrong_num_arguments: (record) expected ([x]), got 2 arguments") // no free default form
-	expectError(t, `record_view(1, 2)`, nil, "wrong_num_arguments: (record_view) expected ([x]), got 2 arguments")
-	expectError(t, `dict_view(1, 2)`, nil, "wrong_num_arguments: (dict_view) expected ([x]), got 2 arguments")
+	expectError(t, `record(1, 2)`, nil, "wrong_num_arguments: (record) expected ([x]), got (int, int)") // no free default form
+	expectError(t, `record_view(1, 2)`, nil, "wrong_num_arguments: (record_view) expected ([x]), got (int, int)")
+	expectError(t, `dict_view(1, 2)`, nil, "wrong_num_arguments: (dict_view) expected ([x]), got (int, int)")
 	expectError(t, `dict({}).record_view(1)`, nil, "wrong_num_arguments")
 }
 
@@ -8023,13 +8023,13 @@ func TestSameTypeConversionConstructs(t *testing.T) {
 	expectRun(t, `out = time().time(999) == time()`, nil, true)
 
 	// a second argument is still too many
-	expectError(t, `[1].array(1, 2)`, nil, "wrong_num_arguments: (array) expected ([default]), got 2 arguments")
-	expectError(t, `dict({a: 1}).dict(1, 2)`, nil, "wrong_num_arguments: (dict) expected ([default]), got 2 arguments")
-	expectError(t, `"ab".string(1, 2)`, nil, "wrong_num_arguments: (string) expected ([default]), got 2 arguments")
+	expectError(t, `[1].array(1, 2)`, nil, "wrong_num_arguments: (array) expected ([default]), got (int, int)")
+	expectError(t, `dict({a: 1}).dict(1, 2)`, nil, "wrong_num_arguments: (dict) expected ([default]), got (int, int)")
+	expectError(t, `"ab".string(1, 2)`, nil, "wrong_num_arguments: (string) expected ([default]), got (int, int)")
 
 	// the free form takes no default slot at all, on its own type like any other argument
 	expectError(t, `array([1], 2, 3)`, nil, "wrong_num_arguments")
-	expectError(t, `dict(dict({a: 1}), 2)`, nil, "wrong_num_arguments: (dict) expected ([x]), got 2 arguments")
+	expectError(t, `dict(dict({a: 1}), 2)`, nil, "wrong_num_arguments: (dict) expected ([x]), got (dict, int)")
 }
 
 // TestMemberFunctionSpliceInPlace checks array.splice_in_place() — the mutating twin of pure splice() (see
@@ -9332,13 +9332,13 @@ func TestFunction(t *testing.T) {
 	expectRun(t, `f := func(_, _) { return 1 }; out = f(8, 9)`, nil, 1)
 	expectRun(t, `f := func(a, _, _, ...x) { return [a, x] }; out = f(1, 2, 3, 4)`, nil, ARR{1, ARR{4}})
 
-	expectError(t, `f := func(a, b, ...x) { return [a, b, x]; }; f();`, nil, "Runtime Error: wrong_num_arguments: (f) expected (a, b, ...x), got 0 arguments\n\tat test:1:47 in test")
-	expectError(t, `f := func(a, b, ...x) { return [a, b, x]; }; f(1);`, nil, "Runtime Error: wrong_num_arguments: (f) expected (a, b, ...x), got 1 argument\n\tat test:1:47 in test")
-	expectError(t, `f := func(a) { return a }; f()`, nil, "wrong_num_arguments: (f) expected (a), got 0 arguments")
-	expectError(t, `f := func(a, b) { return a }; f(1)`, nil, "wrong_num_arguments: (f) expected (a, b), got 1 argument")
+	expectError(t, `f := func(a, b, ...x) { return [a, b, x]; }; f();`, nil, "Runtime Error: wrong_num_arguments: (f) expected (a, b, ...x), got ()\n\tat test:1:47 in test")
+	expectError(t, `f := func(a, b, ...x) { return [a, b, x]; }; f(1);`, nil, "Runtime Error: wrong_num_arguments: (f) expected (a, b, ...x), got (int)\n\tat test:1:47 in test")
+	expectError(t, `f := func(a) { return a }; f()`, nil, "wrong_num_arguments: (f) expected (a), got ()")
+	expectError(t, `f := func(a, b) { return a }; f(1)`, nil, "wrong_num_arguments: (f) expected (a, b), got (int)")
 	// a deferred script function reports the same pair: its floor never counts the rest slot
-	expectError(t, `f := func() { defer func(a, b, ...c) {}(1) }; f()`, nil, "wrong_num_arguments: (anonymous@test:1:21) expected (a, b, ...c), got 1 argument")
-	expectError(t, `f := func() { defer func(a) {}() }; f()`, nil, "wrong_num_arguments: (anonymous@test:1:21) expected (a), got 0 arguments")
+	expectError(t, `f := func() { defer func(a, b, ...c) {}(1) }; f()`, nil, "wrong_num_arguments: (anonymous@test:1:21) expected (a, b, ...c), got (int)")
+	expectError(t, `f := func() { defer func(a) {}() }; f()`, nil, "wrong_num_arguments: (anonymous@test:1:21) expected (a), got ()")
 
 	expectRun(t, `f := func(x) { return x; }; out = f(5);`, nil, 5)
 	expectRun(t, `f := func(x) { return x * 2; }; out = f(5);`, nil, 10)
@@ -10421,9 +10421,9 @@ func TestSpread(t *testing.T) {
 	out = f(1, freeze_shallow([2, 3])...)
 	`, nil, ARR{1, 2, 3, 2, 3, 4})
 
-	expectError(t, `func(a) {}([1, 2]...)`, nil, "Runtime Error: wrong_num_arguments: (anonymous@test:1:1) expected (a), got 2 arguments")
-	expectError(t, `func(a, b, c) {}([1, 2]...)`, nil, "Runtime Error: wrong_num_arguments: (anonymous@test:1:1) expected (a, b, c), got 2 arguments")
-	expectError(t, `func(a, b, ...c) {}(1, []...)`, nil, "Runtime Error: wrong_num_arguments: (anonymous@test:1:1) expected (a, b, ...c), got 1 argument")
+	expectError(t, `func(a) {}([1, 2]...)`, nil, "Runtime Error: wrong_num_arguments: (anonymous@test:1:1) expected (a), got (int, int)")
+	expectError(t, `func(a, b, c) {}([1, 2]...)`, nil, "Runtime Error: wrong_num_arguments: (anonymous@test:1:1) expected (a, b, c), got (int, int)")
+	expectError(t, `func(a, b, ...c) {}(1, []...)`, nil, "Runtime Error: wrong_num_arguments: (anonymous@test:1:1) expected (a, b, ...c), got (int)")
 
 	// the spread elements fill the fixed parameters left over by the literal arguments, the rest is the variadic tail
 	expectRun(t, `out = func(a, b, ...c) { return [a, b, c] }([1, 2, 3, 4]...)`, nil, ARR{1, 2, ARR{3, 4}})
@@ -10448,8 +10448,8 @@ func TestSpread(t *testing.T) {
 	expectRun(t, big+`d := func(n) { if n == 0 { return [].push(xs...).len() }; return d(n-1) }; out = d(200)`, nil, 5000)
 
 	// a spread that does not match the callee is the callee's recoverable argument error, never a stack overflow
-	expectError(t, big+`func(a) {}(xs...)`, nil, "Runtime Error: wrong_num_arguments: (anonymous@test:2:1) expected (a), got 5000 arguments")
-	expectError(t, big+`format(xs...)`, nil, "Runtime Error: wrong_num_arguments: (format) expected (x) | (template, args), got 5000 arguments")
+	expectError(t, big+`func(a) {}(xs...)`, nil, "Runtime Error: wrong_num_arguments: (anonymous@test:2:1) expected (a), got (int, int, int, int, int, int, int, int, …, 4992 more)")
+	expectError(t, big+`format(xs...)`, nil, "Runtime Error: wrong_num_arguments: (format) expected (x) | (template, args), got (int, int, int, int, int, int, int, int, …, 4992 more)")
 	expectRun(t, big+`out = func() any r { defer func() { r = recover().kind() }(); func(a) {}(xs...) }()`, nil, "wrong_num_arguments")
 	expectRun(t, big+`defer func() { out = recover().kind() }(); func(a) {}(xs...)`, Opts().Skip2ndPass(), "wrong_num_arguments")
 	expectError(t, `func(a) {}(1...)`, nil, "Runtime Error: invalid_argument_type: (...) argument spread expects type array, got int")
@@ -10914,10 +10914,10 @@ func TestTypeDeclarationsNotImplemented(t *testing.T) {
 		`int q, int r = [1, 2]`, `int q, any r = [1, 2]`, `any q, int ?r = [1]`, `int head, int ...tail = [1, 2]`,
 		`for int i = 0; i < 2; i++ { }`, `for i, string s in ["a"] { }`, `for int ?v in [1] { }`,
 		`if int x = 1; x > 0 { }`, `int a, any b`, `any a, int ?b`,
-		// parameters: typed, optional, defaults
-		`f := func(int a) { }`, `f := func(int _) { }`, `f := func(?a) { }`, `f := func(any ?a) { }`, `f := func(a = 1) { }`,
-		`f := func(a, ?b = 2) { }`, `f := func(int ...xs) { }`, `f := int x => x`, `f := ?x => x`,
-		`f := (int | string x) => x`, `f := (a, b = 1) => a + b`, `f := func(int a) any r { }`,
+		// parameters: typed, optional or not
+		`f := func(int a) { }`, `f := func(int _) { }`, `f := func(int ?a) { }`, `f := func(a, int b = 1) { }`,
+		`f := func(a, int ?b = 2) { }`, `f := func(int ...xs) { }`, `f := int x => x`, `f := int ?x => x`,
+		`f := (int | string x) => x`, `f := (a, int b = 1) => a + b`, `f := func(int a) any r { }`,
 		// results
 		`f := func(a) int { }`, `f := func(a) any { }`, `f := func(a) undefined { }`, `f := func(a) int r = 0 { }`,
 		`f := func(a) int r { }`, `f := func(a) int ?r { }`, `f := func(a) any r = 0 { }`, `f := func(a) int, int { }`,
@@ -10933,11 +10933,6 @@ func TestTypeDeclarationsNotImplemented(t *testing.T) {
 			require.True(t, errors.As(err, &ce), "%s: %v", src, err)
 			require.Equal(t, "type declarations are not implemented yet", ce.Err.Error(), src)
 		}
-	}
-	// an optional parameter is refused at its '?'
-	for src, at := range map[string]string{`f := func(?x) { }`: "(main):1:11", `f := func(a, any ?x) { }`: "(main):1:18"} {
-		_, err := kavun.NewScript([]byte(src)).Compile()
-		require.True(t, err != nil && strings.Contains(err.Error(), "at "+at), "%s: %v", src, err)
 	}
 }
 
@@ -11025,6 +11020,145 @@ func TestAnyDeclaration(t *testing.T) {
 			out = x
 		}()
 	`, nil, 3)
+}
+
+// TestOptionalParameters pins the untyped optional parameters: `?x` may be omitted (holds undefined), `x = d` takes
+// its default when omitted only, `?x = d` when omitted or passed undefined; defaults run per call, in parameter
+// order, at the head of the callee — on every path that enters a script function.
+func TestOptionalParameters(t *testing.T) {
+	for _, opts := range []*testOpts{Opts(), Opts().Optimize(compiler.O3())} {
+		// the four rows, untyped and `any`: not written, and given undefined
+		expectError(t, `f := func(x) { return x }; f()`, opts, "wrong_num_arguments: (f) expected (x), got ()")
+		expectRun(t, `f := func(x) { return x }; out = f(undefined)`, opts, core.Undefined)
+		for _, p := range []string{"?x", "any ?x"} {
+			expectRun(t, `f := func(`+p+`) { return x }; out = [f(), f(undefined), f(1)]`, opts, ARR{core.Undefined, core.Undefined, 1})
+		}
+		for _, p := range []string{"x = 10", "any x = 10"} {
+			expectRun(t, `f := func(`+p+`) { return x }; out = [f(), f(undefined), f(1)]`, opts, ARR{10, core.Undefined, 1})
+		}
+		for _, p := range []string{"?x = 10", "any ?x = 10"} {
+			expectRun(t, `f := func(`+p+`) { return x }; out = [f(), f(undefined), f(1)]`, opts, ARR{10, 10, 1})
+		}
+		// each optional parameter on its own, after the required ones
+		expectRun(t, `f := func(a, ?b, c = 3) { return [a, b, c] }; out = [f(1), f(1, 2), f(1, 2, 4)]`, opts,
+			ARR{ARR{1, core.Undefined, 3}, ARR{1, 2, 3}, ARR{1, 2, 4}})
+		// too many or too few raise; the template is the header as written, `any` included
+		expectError(t, `f := func(a, ?b) { }; f(1, "x", 2.5)`, opts, "wrong_num_arguments: (f) expected (a, ?b), got (int, string, float)")
+		expectError(t, `f := func(any a, b = a * 2) { }; f()`, opts, "wrong_num_arguments: (f) expected (any a, b = a * 2), got ()")
+		expectError(t, `f := (a, b = 1) => a + b; f(1, 2, 3)`, opts, "wrong_num_arguments: (f) expected (a, b = 1), got (int, int, int)")
+		expectError(t, `f := func(s = "a, b)", t = [1, 2]) { }; f(1, 2, 3)`, opts, `wrong_num_arguments: (f) expected (s = "a, b)", t = [1, 2]), got (int, int, int)`)
+		// a default is quoted as written, read before any optimization: a comment dropped, a line break one space,
+		// a "//" inside a string kept
+		expectError(t, "f := func(a, b = 1 + /* c */ 2, c = \"http://\" + \"x\", d = [1, // tail\n  2], e = a*2) { }\nf()", opts,
+			`wrong_num_arguments: (f) expected (a, b = 1 + 2, c = "http://" + "x", d = [1, 2], e = a*2), got ()`)
+		// the pair: arity = the required parameters, variadic with an optional one
+		expectRun(t, `f := func(a, ?b, c = 1) { }; out = format(f)`, opts, "<compiled-function:f/1+>")
+		expectRun(t, `f := func(?a = 1) { }; out = format(f)`, opts, "<compiled-function:f/0+>")
+		expectRun(t, `f := func(a, b = 1, ...r) { }; out = format(f)`, opts, "<compiled-function:f/1+>")
+		// a default may use the parameters before it; it runs in parameter order, at each call that needs it
+		expectRun(t, `f := func(a, b = a * 2) { return b }; out = [f(2), f(2, 5)]`, opts, ARR{4, 5})
+		expectRun(t, `log := []; n := func(s) { log.push_in_place(s); return s }
+			f := func(a = n("a"), ?b = n("b"), c = n("c")) { }
+			f(); f(1); f(1, 2); f(1, undefined); out = log`, opts, ARR{"a", "b", "c", "b", "c", "c", "b", "c"})
+		expectRun(t, `f := func(xs = []) { xs.push_in_place(1); return xs }; a := f(); b := f(); out = [a, b]`, opts, ARR{ARR{1}, ARR{1}})
+		expectRun(t, `f := func(r = {n: 0}) { r.n += 1; return r.n }; out = [f(), f(), f()]`, opts, ARR{1, 1, 1})
+		// a default that raises raises at the call that needs it, never at the definition
+		expectError(t, `f := func(a = 1 / 0) { return a }; f()`, opts, "division_by_zero")
+		expectRun(t, `f := func(a = 1 / 0) { return a }; out = f(2)`, opts, 2)
+		expectRun(t, `f := func(a = raise("no")) { return a }
+			out = func() any r { defer func() { r = recover().value() }(); f() }()`, opts, "no")
+		// a default is no snapshot: a closure captures the parameter, set or defaulted
+		expectRun(t, `f := func(a = 5) { return () => a }; out = [f()(), f(7)()]`, opts, ARR{5, 7})
+		expectRun(t, `f := func(a, g = () => a * 2) { a = 10; return g() }; out = f(1)`, opts, 20)
+		expectRun(t, `f := func(?g = () => b, b = 3) { return g() }; out = [f(), f(undefined, 4)]`, opts, ARR{3, 4}) // read when called
+		expectRun(t, `k := 3; f := func(a = k) { return a }; k = 4; out = f()`, opts, 4)
+		// spread calls: the spread elements first, then the defaults
+		expectRun(t, `f := func(a, ?b, c = 3) { return [a, b, c] }; out = [f([1]...), f([1, 2]...), f(1, [2, 4]...)]`, opts,
+			ARR{ARR{1, core.Undefined, 3}, ARR{1, 2, 3}, ARR{1, 2, 4}})
+		expectError(t, `f := func(a, ?b) { }; f([]...)`, opts, "wrong_num_arguments: (f) expected (a, ?b), got ()")
+		expectError(t, `f := func(a, ?b) { }; f([1, 2, 3]...)`, opts, "wrong_num_arguments: (f) expected (a, ?b), got (int, int, int)")
+		// with a rest: the optional ones fill before the rest, which is empty until they are all passed
+		expectRun(t, `f := func(a, b = 2, ...r) { return [a, b, r] }; out = [f(1), f(1, 5), f(1, 5, 6, 7), f([1]...), f([1, 5, 6]...)]`, opts,
+			ARR{ARR{1, 2, ARR{}}, ARR{1, 5, ARR{}}, ARR{1, 5, ARR{6, 7}}, ARR{1, 2, ARR{}}, ARR{1, 5, ARR{6}}})
+		expectError(t, `f := func(a, b = 2, ...r) { }; f()`, opts, "wrong_num_arguments: (f) expected (a, b = 2, ...r), got ()")
+		// callbacks are called in the fewest form the pair accepts: func(x, i = 0) is an element callback
+		expectRun(t, `out = [5, 6].map(func(x, i = 0) { return [x, i] })`, opts, ARR{ARR{5, 0}, ARR{6, 0}})
+		expectRun(t, `out = [5].map(func(x, ?y, ...r) { return [x, y, r] })`, opts, ARR{ARR{5, core.Undefined, ARR{}}})
+		expectRun(t, `out = [5, 6].reduce(0, func(acc, x, ?i = 100) { return acc + x + i })`, opts, 211)
+		expectRun(t, `out = [5].map((x, ?i) => [x, i])`, opts, ARR{ARR{5, core.Undefined}})
+		// deferred calls fill the omitted ones too; a default of a deferred function may call recover()
+		expectRun(t, `f := func() any r { defer func(x, y = 2, ?z) { r = [x, y, z] }(1) }; out = f()`, opts, ARR{1, 2, core.Undefined})
+		expectRun(t, `f := func() any r { defer func(e = recover()) { r = e.value() }(); raise("boom") }; out = f()`, opts, "boom")
+		expectError(t, `f := func() { defer func(a, ?b) {}() }; f()`, opts, "wrong_num_arguments: (anonymous@test:1:21) expected (a, ?b), got ()")
+		// a recursive call in tail position omits arguments like any call
+		expectRun(t, `f := func(n, ?flag) { if n == 0 { return flag }; return f(n - 1) }; out = f(3, "x")`, opts, core.Undefined)
+		expectRun(t, `f := func(n, acc = 100) { if n == 0 { return acc }; return f(n - 1) }; out = f(2, 5)`, opts, 100)
+		expectRun(t, `f := func(n, acc = 0) { if n == 0 { return acc }; return f(n - 1, acc + n) }; out = f(4)`, opts, 10)
+		// a lambda takes the same list
+		expectRun(t, `f := (a, b = 1) => a + b; out = [f(1), f(1, 5)]`, opts, ARR{2, 6})
+		expectRun(t, `f := ?x => x ?? "none"; out = [f(), f(1)]`, opts, ARR{"none", 1})
+		// a named result is no parameter: the defaults run first, then the body sees it
+		expectRun(t, `f := func(a = 2) any r { r = a * 3 }; out = [f(), f(4)]`, opts, ARR{6, 12})
+	}
+	// a default reads only the parameters before it: its own, a later one, the named result are not set yet
+	for src, msg := range map[string]string{
+		`f := func(a = a) { }`:          "a default may read only the parameters before it: 'a' here is the parameter a itself",
+		`f := func(a = b, b = 1) { }`:   "a default may read only the parameters before it: 'b' here is the parameter b, declared after this default",
+		`f := func(?a = b, ?b) { }`:     "a default may read only the parameters before it: 'b' here is the parameter b, declared after this default",
+		`f := func(x, a = r) any r { }`: "a default may read only the parameters before it: 'r' here is the named result r, set only when the body runs",
+		// a name outside the function too: the message says which one the default reads
+		`a := 1; f := func(a = a) { }`:          "'a' here is the parameter a itself, not the outer a: a default may read only the parameters before it",
+		`b := 1; f := func(a = b, b = 1) { }`:   "'b' here is the parameter b, declared after this default, not the outer b: a default may read only the parameters before it",
+		`r := 1; f := func(x, a = r) any r { }`: "'r' here is the named result r, set only when the body runs, not the outer r: a default may read only the parameters before it",
+		`f := func(a = len, len = 1) { }`:       "'len' here is the parameter len, declared after this default, not the builtin len: a default may read only the parameters before it",
+	} {
+		for _, oc := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O3()} {
+			s := kavun.NewScript([]byte(src))
+			s.SetOptimizationConfig(oc)
+			_, err := s.Compile()
+			var ce *compiler.CompilerError
+			require.True(t, errors.As(err, &ce), "%s: %v", src, err)
+			require.Equal(t, msg, ce.Err.Error(), src)
+		}
+	}
+	// the host's Call path (VM.Call) fills the omitted ones as well
+	c, err := kavun.NewScript([]byte(`f = func(a, b = 2, ...r) { return [a, b, r] }`), "f").Compile()
+	require.NoError(t, err)
+	require.NoError(t, c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+	f, err := c.Get("f")
+	require.NoError(t, err)
+	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	res, err := machine.Call(f, []core.Value{core.IntValue(1)})
+	require.NoError(t, err)
+	require.Equal(t, "[1, 2, []]", res.String())
+	_, err = machine.Call(f, nil)
+	require.True(t, err != nil && strings.Contains(err.Error(), "(f) expected (a, b = 2, ...r), got ()"), "%v", err)
+	// omitting an optional argument costs a callback no allocation: the fill is pushed on the stack
+	c, err = kavun.NewScript([]byte(`f = func(x, i = 0) { return x }; g = func(x) { return x }`), "f", "g").Compile()
+	require.NoError(t, err)
+	require.NoError(t, c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+	allocs := func(name string) float64 {
+		fn, err := c.Get(name)
+		require.NoError(t, err)
+		arg := []core.Value{core.IntValue(1)}
+		return testing.AllocsPerRun(200, func() {
+			if _, err := machine.Call(fn, arg); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+	require.Equal(t, allocs("g"), allocs("f"))
+
+	// the optional parameters travel in the bytecode
+	src := `f := func(a, ?b, c = a * 2) { return [a, b, c] }; out = [f(1), f(1, 2, 3), format(f)]`
+	c, err = kavun.NewScript([]byte(src), "out").Compile()
+	require.NoError(t, err)
+	var buf bytes.Buffer
+	require.NoError(t, c.Encode(&buf, nil))
+	d, err := kavun.DecodeCompiled(&buf, nil)
+	require.NoError(t, err)
+	require.NoError(t, d.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+	require.Equal(t, "[[1, undefined, 2], [1, 2, 3], \"<compiled-function:f/1+>\"]", d.MustGet("out").String())
 }
 
 func TestDivBy0(t *testing.T) {
@@ -11630,7 +11764,7 @@ func TestSplitOnce(t *testing.T) {
 
 	// the separator is required: no whitespace default (split() keeps its own)
 	for _, x := range []string{`"a b"`, `u"a b"`, `bytes("a b")`} {
-		expectError(t, `out = `+x+`.split_once()`, nil, "wrong_num_arguments: (split_once) expected (sep, ...more), got 0 arguments")
+		expectError(t, `out = `+x+`.split_once()`, nil, "wrong_num_arguments: (split_once) expected (sep, ...more), got ()")
 		expectErrorHint(t, `out = `+x+`.split_once([" "])`, nil, "got array", "to pass several, spread it: s.split_once(xs...)")
 		expectErrorHint(t, `out = `+x+`.split_once(func(c) { return true })`, nil, "invalid_argument_type: (split_once) argument expects type a value to match", "a function is a test: use split_once_if")
 		expectErrorHint(t, `out = `+x+`.split_once(" ", func(c) { return true })`, nil, "a value to match", "a function is a test: use split_once_if")
@@ -11706,8 +11840,8 @@ func TestSplitIf(t *testing.T) {
 			expectError(t, `out = `+x+`.`+m+`(",")`, nil, "invalid_argument_type: ("+m+") argument first expects type function, got string")
 			expectError(t, `out = `+x+`.`+m+`(func() { return true })`, nil, "invalid_argument_type: ("+m+") argument first expects type f/1 or f/2")
 			expectError(t, `out = `+x+`.`+m+`(func(a, b, c) { return true })`, nil, "invalid_argument_type: ("+m+") argument first expects type f/1 or f/2")
-			expectError(t, `out = `+x+`.`+m+`()`, nil, "wrong_num_arguments: ("+m+") expected (pred), got 0 arguments")
-			expectError(t, `out = `+x+`.`+m+`(c => true, c => true)`, nil, "wrong_num_arguments: ("+m+") expected (pred), got 2 arguments")
+			expectError(t, `out = `+x+`.`+m+`()`, nil, "wrong_num_arguments: ("+m+") expected (pred), got ()")
+			expectError(t, `out = `+x+`.`+m+`(c => true, c => true)`, nil, "wrong_num_arguments: ("+m+") expected (pred), got (function, function)")
 		}
 		expectErrorHint(t, `out = `+x+`.split(c => true)`, nil, "a value to match", "a function is a test: use split_if")
 	}
@@ -12709,11 +12843,11 @@ func TestRuntimeError_TraceThroughDefers(t *testing.T) {
 
 	// raised before the deferred call has a frame: a script function's wrong count, a native's, a member's
 	expectError(t, "f := func(a, b) { return a }\nh := func() { defer f(1) }\nh()", nil,
-		"Runtime Error: wrong_num_arguments: (f) expected (a, b), got 1 argument\n\tat test:2:15 in h (deferred)\n\tat test:3:2 in test")
+		"Runtime Error: wrong_num_arguments: (f) expected (a, b), got (int)\n\tat test:2:15 in h (deferred)\n\tat test:3:2 in test")
 	expectError(t, "defer len()\nx := 1", nil,
-		"Runtime Error: wrong_num_arguments: (len) expected (x), got 0 arguments\n\tat test:1:1 in test (deferred)")
+		"Runtime Error: wrong_num_arguments: (len) expected (x), got ()\n\tat test:1:1 in test (deferred)")
 	expectError(t, "h := func() {\n\tdefer \"a\".pad_start()\n}\nh()", nil,
-		"Runtime Error: wrong_num_arguments: (pad_start) expected (n[, fill]), got 0 arguments\n\tat test:2:2 in h (deferred)\n\tat test:4:2 in test")
+		"Runtime Error: wrong_num_arguments: (pad_start) expected (n[, fill]), got ()\n\tat test:2:2 in h (deferred)\n\tat test:4:2 in test")
 
 	// a callback raised inside a deferred closure, and inside a deferred member call
 	expectError(t, inner+"cb := func(x) { return inner() }\nh := func() {\n\tdefer func() { [1].map(cb) }()\n}\nh()", nil,
@@ -13784,7 +13918,7 @@ func TestBuiltinIsPredicates_WrongArity(t *testing.T) {
 		"is_error", "is_undefined", "is_function", "is_callable", "is_iterable",
 	} {
 		t.Run(name, func(t *testing.T) {
-			expectError(t, name+"()", nil, fmt.Sprintf("wrong_num_arguments: (%s) expected (x), got 0 arguments", name))
+			expectError(t, name+"()", nil, fmt.Sprintf("wrong_num_arguments: (%s) expected (x), got ()", name))
 		})
 	}
 }
@@ -13800,7 +13934,7 @@ func TestBuiltinTypeName(t *testing.T) {
 	expectRun(t, `out = type_name(error("x"))`, nil, "error")
 	expectRun(t, `out = type_name(func(){})`, nil, "function")
 	expectRun(t, `out = type_name(len)`, nil, "function")
-	expectError(t, `type_name()`, nil, "wrong_num_arguments: (type_name) expected (x), got 0 arguments")
+	expectError(t, `type_name()`, nil, "wrong_num_arguments: (type_name) expected (x), got ()")
 }
 
 func TestSpread_EmptyArray_OnVariadic(t *testing.T) {
@@ -13929,7 +14063,7 @@ func TestRange_WrongArity(t *testing.T) {
 		ARR{true, true, core.NewIntRangeValue(5, 1, 1)})
 	expectRun(t, `out = range(range()) == range()`, nil, true)
 	expectError(t, `range([1, 2])`, nil, "invalid_argument_type: (range) argument x expects type range, dict or record, got array")
-	expectError(t, `range(1,2,3,4)`, nil, "wrong_num_arguments: (range) expected () | (x) | (start, stop[, step]), got 4 arguments")
+	expectError(t, `range(1,2,3,4)`, nil, "wrong_num_arguments: (range) expected () | (x) | (start, stop[, step]), got (int, int, int, int)")
 }
 
 func TestRange_NonIntArgs(t *testing.T) {
@@ -14029,8 +14163,8 @@ func TestRange_DecodeBinaryValidates(t *testing.T) {
 func TestConstructorFallback_Defaults(t *testing.T) {
 	// there is no free default form — the fallible-conversion idiom is the MEMBER's, where the
 	// receiver opts into recovery
-	expectError(t, `out = int("nope", 42)`, nil, "wrong_num_arguments: (int) expected ([x]), got 2 arguments")
-	expectError(t, `out = float("nope", 1.5)`, nil, "wrong_num_arguments: (float) expected ([x]), got 2 arguments")
+	expectError(t, `out = int("nope", 42)`, nil, "wrong_num_arguments: (int) expected ([x]), got (string, int)")
+	expectError(t, `out = float("nope", 1.5)`, nil, "wrong_num_arguments: (float) expected ([x]), got (string, float)")
 	expectRun(t, `out = "nope".int(42)`, nil, 42)
 	expectRun(t, `out = "nope".float(1.5)`, nil, 1.5)
 }
@@ -14043,18 +14177,18 @@ func TestConstructorFallback_NoFallback_Raises(t *testing.T) {
 
 func TestConstructorWrongArity(t *testing.T) {
 	// scalar constructors are T() | T(x); the four buildable sequences add T(x, count)
-	expectError(t, `int(1, 2)`, nil, "wrong_num_arguments: (int) expected ([x]), got 2 arguments")
-	expectError(t, `float(1, 2)`, nil, "wrong_num_arguments: (float) expected ([x]), got 2 arguments")
-	expectError(t, `bool(1, 2)`, nil, "wrong_num_arguments: (bool) expected ([x]), got 2 arguments")
-	expectError(t, `byte(1, 2)`, nil, "wrong_num_arguments: (byte) expected ([x]), got 2 arguments")
-	expectError(t, `rune(1, 2)`, nil, "wrong_num_arguments: (rune) expected ([x]), got 2 arguments")
-	expectError(t, `decimal(1, 2)`, nil, "wrong_num_arguments: (decimal) expected ([x]), got 2 arguments")
+	expectError(t, `int(1, 2)`, nil, "wrong_num_arguments: (int) expected ([x]), got (int, int)")
+	expectError(t, `float(1, 2)`, nil, "wrong_num_arguments: (float) expected ([x]), got (int, int)")
+	expectError(t, `bool(1, 2)`, nil, "wrong_num_arguments: (bool) expected ([x]), got (int, int)")
+	expectError(t, `byte(1, 2)`, nil, "wrong_num_arguments: (byte) expected ([x]), got (int, int)")
+	expectError(t, `rune(1, 2)`, nil, "wrong_num_arguments: (rune) expected ([x]), got (int, int)")
+	expectError(t, `decimal(1, 2)`, nil, "wrong_num_arguments: (decimal) expected ([x]), got (int, int)")
 	expectError(t, `time(1, 2)`, nil, "invalid_argument_type: (time) argument first (text) expects type string or runes, got int")
-	expectError(t, `time("a", "b", "c")`, nil, "wrong_num_arguments: (time) expected ([x]) | (text, layout), got 3 arguments")
-	expectError(t, `dict(1, 2)`, nil, "wrong_num_arguments: (dict) expected ([x]), got 2 arguments")
-	expectError(t, `string(1, 2, 3)`, nil, "wrong_num_arguments: (string) expected ([x[, count]]), got 3 arguments")
-	expectError(t, `runes(1, 2, 3)`, nil, "wrong_num_arguments: (runes) expected ([x[, count]]), got 3 arguments")
-	expectError(t, `bytes(1, 2, 3)`, nil, "wrong_num_arguments: (bytes) expected ([x[, count]]), got 3 arguments")
+	expectError(t, `time("a", "b", "c")`, nil, "wrong_num_arguments: (time) expected ([x]) | (text, layout), got (string, string, string)")
+	expectError(t, `dict(1, 2)`, nil, "wrong_num_arguments: (dict) expected ([x]), got (int, int)")
+	expectError(t, `string(1, 2, 3)`, nil, "wrong_num_arguments: (string) expected ([x[, count]]), got (int, int, int)")
+	expectError(t, `runes(1, 2, 3)`, nil, "wrong_num_arguments: (runes) expected ([x[, count]]), got (int, int, int)")
+	expectError(t, `bytes(1, 2, 3)`, nil, "wrong_num_arguments: (bytes) expected ([x[, count]]), got (int, int, int)")
 	expectError(t, `array(1, 2, 3)`, nil, "wrong_num_arguments")
 }
 
@@ -14169,8 +14303,8 @@ func TestError_NonStringPayload(t *testing.T) {
 }
 
 func TestError_WrongArity(t *testing.T) {
-	expectError(t, `error()`, nil, "wrong_num_arguments: (error) expected (payload[, fatal]), got 0 arguments")
-	expectError(t, `error("a", true, "extra")`, nil, "wrong_num_arguments: (error) expected (payload[, fatal]), got 3 arguments")
+	expectError(t, `error()`, nil, "wrong_num_arguments: (error) expected (payload[, fatal]), got ()")
+	expectError(t, `error("a", true, "extra")`, nil, "wrong_num_arguments: (error) expected (payload[, fatal]), got (string, bool, string)")
 }
 
 func TestRaise_PayloadGetsWrapped(t *testing.T) {
@@ -14208,8 +14342,8 @@ func TestRaise_DemoteFatalFlagToRecoverable(t *testing.T) {
 }
 
 func TestRaise_WrongArity(t *testing.T) {
-	expectError(t, `raise()`, nil, "wrong_num_arguments: (raise) expected (err[, fatal]), got 0 arguments")
-	expectError(t, `raise("x", true, "extra")`, nil, "wrong_num_arguments: (raise) expected (err[, fatal]), got 3 arguments")
+	expectError(t, `raise()`, nil, "wrong_num_arguments: (raise) expected (err[, fatal]), got ()")
+	expectError(t, `raise("x", true, "extra")`, nil, "wrong_num_arguments: (raise) expected (err[, fatal]), got (string, bool, string)")
 }
 
 func TestRaise_WrongFlagType(t *testing.T) {
@@ -14217,7 +14351,7 @@ func TestRaise_WrongFlagType(t *testing.T) {
 }
 
 func TestRecover_WrongArity(t *testing.T) {
-	expectError(t, `func() { defer func() { recover(1) }(); raise("x") }()`, nil, "wrong_num_arguments: (recover) expected (), got 1 argument")
+	expectError(t, `func() { defer func() { recover(1) }(); raise("x") }()`, nil, "wrong_num_arguments: (recover) expected (), got (int)")
 }
 
 func TestDefer_DeepRecursionWithDefers(t *testing.T) {
@@ -14437,7 +14571,7 @@ func TestHostCallback_VarargsAndArity(t *testing.T) {
 			return v.Call(fnVal, nil)
 		})
 
-	expectError(t, `f := func(a) { return a }; invoke(f)`, Opts().Symbol("invoke", wrong).Skip2ndPass(), "wrong_num_arguments: (f) expected (a), got 0 arguments")
+	expectError(t, `f := func(a) { return a }; invoke(f)`, Opts().Symbol("invoke", wrong).Skip2ndPass(), "wrong_num_arguments: (f) expected (a), got ()")
 }
 
 // TestCallbackMember_Boundaries pins how errors, defer and recover() cross the boundary between a callback member
@@ -14669,7 +14803,7 @@ func TestBuiltinFormat_NonStringTemplate(t *testing.T) {
 
 func TestBuiltinFormat_OneArg_Renders(t *testing.T) {
 	expectRun(t, `out = format("x")`, nil, "x")
-	expectError(t, `format()`, nil, "wrong_num_arguments: (format) expected (x) | (template, args), got 0 arguments")
+	expectError(t, `format()`, nil, "wrong_num_arguments: (format) expected (x) | (template, args), got ()")
 }
 
 func TestRecordLiteral_StringKey_OK(t *testing.T) {
@@ -15194,9 +15328,9 @@ func TestMatchTestForms(t *testing.T) {
 		expectRun(t, `out = [`+x+`.contains_if(v => true), `+x+`.contains_only_if(v => false)]`, nil, ARR{false, true})
 		// the quantifiers take exactly one test
 		for _, m := range []string{"any", "all", "none"} {
-			expectError(t, `out = `+x+`.`+m+`()`, nil, "wrong_num_arguments: ("+m+") expected (pred), got 0 arguments")
+			expectError(t, `out = `+x+`.`+m+`()`, nil, "wrong_num_arguments: ("+m+") expected (pred), got ()")
 			expectError(t, `out = `+x+`.`+m+`(2)`, nil, "invalid_argument_type: ("+m+") argument first expects type function, got int")
-			expectError(t, `out = `+x+`.`+m+`(v => true, v => true)`, nil, "wrong_num_arguments: ("+m+") expected (pred), got 2 arguments")
+			expectError(t, `out = `+x+`.`+m+`(v => true, v => true)`, nil, "wrong_num_arguments: ("+m+") expected (pred), got (function, function)")
 		}
 	}
 
@@ -15238,7 +15372,7 @@ func TestMatchTestForms(t *testing.T) {
 	expectRun(t, `out = dict({a: 1, b: 2}).contains_only("a")`, nil, false)
 	expectRun(t, `out = dict().contains_only("a")`, nil, true)
 	for _, x := range []string{`[1]`, `"a"`, `u"a"`, `bytes("a")`, `range(1, 2)`, `dict({a: 1})`} {
-		expectError(t, `out = `+x+`.contains_only()`, nil, "wrong_num_arguments: (contains_only) expected (x, ...more), got 0 arguments")
+		expectError(t, `out = `+x+`.contains_only()`, nil, "wrong_num_arguments: (contains_only) expected (x, ...more), got ()")
 	}
 
 	// a function to a value form raises at the argument — before the receiver is read, so an empty receiver
@@ -15309,8 +15443,8 @@ func TestMatchTestForms(t *testing.T) {
 		}
 	}
 	expectError(t, `out = [1].map(3)`, nil, "invalid_argument_type: (map) argument first expects type function, got int")
-	expectError(t, `out = [1].keep_if(v => true, v => true)`, nil, "wrong_num_arguments: (keep_if) expected (pred), got 2 arguments")
-	expectError(t, `out = [1].index_if(v => true, 0, 1)`, nil, "wrong_num_arguments: (index_if) expected (pred[, default]), got 3 arguments")
+	expectError(t, `out = [1].keep_if(v => true, v => true)`, nil, "wrong_num_arguments: (keep_if) expected (pred), got (function, function)")
+	expectError(t, `out = [1].index_if(v => true, 0, 1)`, nil, "wrong_num_arguments: (index_if) expected (pred[, default]), got (function, int, int)")
 
 	// keep_if / remove_if (+ _in_place), count_if, index_if / index_last_if on every type that has them
 	expectRun(t, `out = [1, 2, 3, 4].keep_if(v => v % 2 == 0)`, nil, ARR{2, 4})
@@ -15477,7 +15611,7 @@ func TestOrderFamily(t *testing.T) {
 	expectError(t, `m := -9223372036854775807 - 1; out = range(m, m + 3).rsort()`, nil, "invalid_value: (rsort)")
 	for _, x := range []string{`u"ba"`, `bytes("ba")`, `[2, 1]`} {
 		expectError(t, `x := `+x+`.freeze(); x.rsort_in_place()`, nil, "not_mutable: (rsort_in_place)")
-		expectError(t, `x := `+x+`; x.rsort(1)`, nil, "wrong_num_arguments: (rsort) expected (), got 1 argument")
+		expectError(t, `x := `+x+`; x.rsort(1)`, nil, "wrong_num_arguments: (rsort) expected (), got (int)")
 	}
 	for _, x := range []string{`"ba"`, `range(0, 2)`} {
 		expectError(t, `x := `+x+`; x.rsort_in_place()`, nil, "invalid_method")
@@ -15501,7 +15635,7 @@ func TestOrderFamily(t *testing.T) {
 	expectRun(t, `n := 0; range(0, 50).array().rsort_by(x => { n++; return x % 7 }); out = n`, nil, 50)
 	// raising cells: arguments are checked before the receiver is read
 	for _, m := range []string{"sort_by", "rsort_by", "sort_by_in_place", "rsort_by_in_place"} {
-		expectError(t, `x := [1]; x.`+m+`()`, nil, "wrong_num_arguments: ("+m+") expected (fn, ...more), got 0 arguments")
+		expectError(t, `x := [1]; x.`+m+`()`, nil, "wrong_num_arguments: ("+m+") expected (fn, ...more), got ()")
 		expectError(t, `x := [1]; x.`+m+`(3)`, nil, "invalid_argument_type: ("+m+") argument first expects type function, got int")
 		expectError(t, `x := []; x.`+m+`(3)`, nil, "invalid_argument_type: ("+m+") argument first expects type function, got int")
 		expectError(t, `x := [1]; x.`+m+`(x => x, "a")`, nil, "invalid_argument_type: ("+m+") argument second expects type function, got string")
@@ -15536,8 +15670,8 @@ func TestOrderFamily(t *testing.T) {
 	expectError(t, `out = [1, 2].sort_with((a, b) => undefined)`, nil, "invalid_argument_type: (sort_with) argument before's result expects type bool, got undefined")
 	expectError(t, `out = [1, 2].sort_with((a, b) => int("cmp"))`, nil, "conversion")
 	for _, m := range []string{"sort_with", "sort_with_in_place"} {
-		expectError(t, `x := [1]; x.`+m+`()`, nil, "wrong_num_arguments: ("+m+") expected (before), got 0 arguments")
-		expectError(t, `x := [1]; x.`+m+`(1, 2)`, nil, "wrong_num_arguments: ("+m+") expected (before), got 2 arguments")
+		expectError(t, `x := [1]; x.`+m+`()`, nil, "wrong_num_arguments: ("+m+") expected (before), got ()")
+		expectError(t, `x := [1]; x.`+m+`(1, 2)`, nil, "wrong_num_arguments: ("+m+") expected (before), got (int, int)")
 		expectError(t, `x := [1]; x.`+m+`(3)`, nil, "invalid_argument_type: ("+m+") argument first expects type function, got int")
 		expectError(t, `x := []; x.`+m+`(a => true)`, nil, "invalid_argument_type: ("+m+") argument first expects type f/2")
 		expectError(t, `x := [1]; x.`+m+`((a, b, c) => true)`, nil, "invalid_argument_type: ("+m+") argument first expects type f/2")
@@ -15561,8 +15695,8 @@ func TestOrderFamily(t *testing.T) {
 	for _, m := range []string{"min_by", "max_by"} {
 		expectError(t, `out = [].`+m+`(x => x)`, nil, "not_found: ("+m+") empty sequence")
 		expectError(t, `out = [].`+m+`(3)`, nil, "invalid_argument_type: ("+m+") argument first expects type function, got int")
-		expectError(t, `out = [1].`+m+`()`, nil, "wrong_num_arguments: ("+m+") expected (fn[, default]), got 0 arguments")
-		expectError(t, `out = [1].`+m+`(x => x, 1, 2)`, nil, "wrong_num_arguments: ("+m+") expected (fn[, default]), got 3 arguments")
+		expectError(t, `out = [1].`+m+`()`, nil, "wrong_num_arguments: ("+m+") expected (fn[, default]), got ()")
+		expectError(t, `out = [1].`+m+`(x => x, 1, 2)`, nil, "wrong_num_arguments: ("+m+") expected (fn[, default]), got (function, int, int)")
 		expectError(t, `out = [1].`+m+`((a, b, c) => 1)`, nil, "invalid_argument_type: ("+m+") argument first expects type f/1 or f/2")
 		expectError(t, `out = [1, "a"].`+m+`(x => x)`, nil, "invalid_binary_operator")
 	}
@@ -15576,7 +15710,7 @@ func TestOrderFamily(t *testing.T) {
 	expectRun(t, `out = [[].unique_by(x => x), [].dedup_by(x => x), [7].unique_by(x => x), [7].dedup_by(x => x)]`, nil, ARR{ARR{}, ARR{}, ARR{7}, ARR{7}})
 	expectRun(t, `x := [1, 1, 2, 1]; x.dedup_by_in_place(v => v); y := [1, 1, 2, 1]; y.unique_by_in_place(v => v); out = [x, y]`, nil, ARR{ARR{1, 2, 1}, ARR{1, 2}})
 	for _, m := range []string{"unique_by", "dedup_by", "unique_by_in_place", "dedup_by_in_place", "group_by", "count_by"} {
-		expectError(t, `x := [1]; x.`+m+`()`, nil, "wrong_num_arguments: ("+m+") expected (fn), got 0 arguments")
+		expectError(t, `x := [1]; x.`+m+`()`, nil, "wrong_num_arguments: ("+m+") expected (fn), got ()")
 		expectError(t, `x := [1]; x.`+m+`(3)`, nil, "invalid_argument_type: ("+m+") argument first expects type function, got int")
 		expectError(t, `x := []; x.`+m+`(() => 1)`, nil, "invalid_argument_type: ("+m+") argument first expects type f/1 or f/2")
 		expectError(t, `x := [1]; x.`+m+`((a, b, c) => 1)`, nil, "invalid_argument_type: ("+m+") argument first expects type f/1 or f/2")
@@ -15803,8 +15937,8 @@ func TestFirstLastIf(t *testing.T) {
 			expectError(t, `out = `+x+`.`+m+`(2, 0)`, nil, "invalid_argument_type: ("+m+") argument first expects type function, got int")
 			expectError(t, `out = `+x+`.`+m+`(func() { return true })`, nil, "invalid_argument_type: ("+m+") argument first expects type f/1 or f/2")
 			expectError(t, `out = `+x+`.`+m+`(func(a, b, c) { return true })`, nil, "invalid_argument_type: ("+m+") argument first expects type f/1 or f/2")
-			expectError(t, `out = `+x+`.`+m+`()`, nil, "wrong_num_arguments: ("+m+") expected (pred[, default]), got 0 arguments")
-			expectError(t, `out = `+x+`.`+m+`(e => true, 0, 1)`, nil, "wrong_num_arguments: ("+m+") expected (pred[, default]), got 3 arguments")
+			expectError(t, `out = `+x+`.`+m+`()`, nil, "wrong_num_arguments: ("+m+") expected (pred[, default]), got ()")
+			expectError(t, `out = `+x+`.`+m+`(e => true, 0, 1)`, nil, "wrong_num_arguments: ("+m+") expected (pred[, default]), got (function, int, int)")
 		}
 	}
 	// the miss is first()'s kind on an empty receiver
@@ -15920,8 +16054,8 @@ func TestTrimIfFamily(t *testing.T) {
 			expectError(t, `out = `+x+`.`+m+`('a')`, nil, "invalid_argument_type: ("+m+") argument first expects type function, got rune")
 			expectError(t, `out = `+x+`.`+m+`(func() { return true })`, nil, "invalid_argument_type: ("+m+") argument first expects type f/1 or f/2")
 			expectError(t, `out = `+x+`.`+m+`(func(a, b, c) { return true })`, nil, "invalid_argument_type: ("+m+") argument first expects type f/1 or f/2")
-			expectError(t, `out = `+x+`.`+m+`()`, nil, "wrong_num_arguments: ("+m+") expected (pred), got 0 arguments")
-			expectError(t, `out = `+x+`.`+m+`(e => true, e => true)`, nil, "wrong_num_arguments: ("+m+") expected (pred), got 2 arguments")
+			expectError(t, `out = `+x+`.`+m+`()`, nil, "wrong_num_arguments: ("+m+") expected (pred), got ()")
+			expectError(t, `out = `+x+`.`+m+`(e => true, e => true)`, nil, "wrong_num_arguments: ("+m+") expected (pred), got (function, function)")
 		}
 		// the value forms refuse a function at the argument, naming the test form — an empty receiver too
 		valueForms := map[string]string{"trim": "trim_if", "trim_start": "trim_start_if", "trim_end": "trim_end_if"}
@@ -16004,9 +16138,9 @@ func TestReplaceIf(t *testing.T) {
 			expectError(t, `out = `+x+`.`+m+`(3, 'a')`, nil, "invalid_argument_type: ("+m+") argument first expects type function, got int")
 			expectError(t, `out = `+x+`.`+m+`(func() { return true }, 'a')`, nil, "f/1 or f/2")
 			expectError(t, `out = `+x+`.`+m+`(func(a, b, c) { return true }, 'a')`, nil, "f/1 or f/2")
-			expectError(t, `out = `+x+`.`+m+`(e => true)`, nil, "wrong_num_arguments: ("+m+") expected (pred, new), got 1 argument")
+			expectError(t, `out = `+x+`.`+m+`(e => true)`, nil, "wrong_num_arguments: ("+m+") expected (pred, new), got (function)")
 			expectError(t, `out = `+x+`.`+m+`()`, nil, "wrong_num_arguments")
-			expectError(t, `out = `+x+`.`+m+`(e => true, 'a', 'b')`, nil, "wrong_num_arguments: ("+m+") expected (pred, new), got 3 arguments")
+			expectError(t, `out = `+x+`.`+m+`(e => true, 'a', 'b')`, nil, "wrong_num_arguments: ("+m+") expected (pred, new), got (function, rune, rune)")
 			if x[0] != '[' {
 				// new on text is text content: an array is one value too many, a function no text
 				expectErrorHint(t, `out = `+x+`.`+m+`(e => true, ['a'])`, nil, "got array", "a member never unpacks an array: pass one value")
@@ -16077,13 +16211,13 @@ func TestSeparate(t *testing.T) {
 
 	// the raising cells — on an empty receiver too
 	for _, x := range []string{`[1]`, `[]`, `"a"`, `""`, `u"a"`, `u""`, `bytes("a")`, `bytes("")`} {
-		expectError(t, `out = `+x+`.separate()`, nil, "wrong_num_arguments: (separate) expected (x, ...more), got 0 arguments")
+		expectError(t, `out = `+x+`.separate()`, nil, "wrong_num_arguments: (separate) expected (x, ...more), got ()")
 		expectErrorHint(t, `f := e => true; out = `+x+`.separate(f)`, nil, "invalid_argument_type: (separate) argument expects type a value to match, got <compiled-function:f/1>", "a function is a test: use separate_if")
 		expectErrorHint(t, `f := e => true; out = `+x+`.separate('a', f)`, nil, "a value to match", "a function is a test: use separate_if")
 		expectError(t, `out = `+x+`.separate_if(3)`, nil, "invalid_argument_type: (separate_if) argument first expects type function, got int")
 		expectError(t, `out = `+x+`.separate_if(func() { return true })`, nil, "f/1 or f/2")
 		expectError(t, `out = `+x+`.separate_if(func(a, b, c) { return true })`, nil, "f/1 or f/2")
-		expectError(t, `out = `+x+`.separate_if()`, nil, "wrong_num_arguments: (separate_if) expected (pred), got 0 arguments")
+		expectError(t, `out = `+x+`.separate_if()`, nil, "wrong_num_arguments: (separate_if) expected (pred), got ()")
 		expectError(t, `out = `+x+`.separate_if(e => true, e => true)`, nil, "wrong_num_arguments")
 		if x[0] != '[' {
 			// on text an array is spread at the call, as for keep; a mixed set raises
@@ -16121,7 +16255,7 @@ func TestContextualDefaults(t *testing.T) {
 			if m == "index" || m == "index_last" {
 				tpl = "(x[, default])"
 			}
-			expectError(t, `out = `+x+`.`+m+`()`, nil, "wrong_num_arguments: ("+m+") expected "+tpl+", got 0 arguments")
+			expectError(t, `out = `+x+`.`+m+`()`, nil, "wrong_num_arguments: ("+m+") expected "+tpl+", got ()")
 			// on an empty receiver too, and through a bound member
 			expectError(t, `f := `+x+`.`+m+`; out = f()`, nil, "wrong_num_arguments")
 		}
@@ -16131,7 +16265,7 @@ func TestContextualDefaults(t *testing.T) {
 		expectError(t, `out = `+x+`.contains()`, nil, "wrong_num_arguments")
 	}
 	for _, m := range []string{"index", "index_last"} {
-		expectError(t, `out = [1].`+m+`(1, 2, 3)`, nil, "wrong_num_arguments: ("+m+") expected (x[, default]), got 3 arguments")
+		expectError(t, `out = [1].`+m+`(1, 2, 3)`, nil, "wrong_num_arguments: ("+m+") expected (x[, default]), got (int, int, int)")
 	}
 	// a test is spelled explicitly, with the _if form
 	expectRun(t, `out = [1, 0, undefined, "", [], false, 2].keep_if(is_true)`, nil, ARR{1, 2})
@@ -16188,7 +16322,7 @@ func TestIsSpace(t *testing.T) {
 	for _, c := range []string{`byte(0)`, `b'a'`, `byte(0x85)`, `byte(0xa0)`, `byte(0xff)`} {
 		expectRun(t, `out = `+c+`.is_space()`, nil, false)
 	}
-	expectError(t, `' '.is_space(1)`, nil, "wrong_num_arguments: (is_space) expected (), got 1 argument")
+	expectError(t, `' '.is_space(1)`, nil, "wrong_num_arguments: (is_space) expected (), got (int)")
 	expectError(t, `b' '.is_space(1)`, nil, "wrong_num_arguments")
 	for _, x := range []string{`" "`, `u" "`, `bytes(" ")`, `[' ']`} {
 		expectError(t, `out = `+x+`.is_space()`, nil, "invalid_method")
@@ -17062,10 +17196,10 @@ func TestInPlaceTwinErrors(t *testing.T) {
 		{`[3, 1]`, "array"}, {`bytes([3, 1])`, "bytes"}, {`runes("ba")`, "runes"},
 	} {
 		for _, m := range []string{"sort_in_place", "rsort_in_place", "dedup_in_place", "unique_in_place", "reverse_in_place"} {
-			expectError(t, `x := `+r.x+`; x.`+m+`(1)`, nil, "wrong_num_arguments: ("+m+") expected (), got 1 argument")
+			expectError(t, `x := `+r.x+`; x.`+m+`(1)`, nil, "wrong_num_arguments: ("+m+") expected (), got (int)")
 			expectError(t, `x := `+r.x+`.freeze(); x.`+m+`()`, nil, "not_mutable: ("+m+") type immutable-"+r.typ+" is immutable")
 			// the dispatcher checks the count before the body runs, so a wrong count outranks the frozen receiver
-			expectError(t, `x := `+r.x+`.freeze(); x.`+m+`(1)`, nil, "wrong_num_arguments: ("+m+") expected (), got 1 argument")
+			expectError(t, `x := `+r.x+`.freeze(); x.`+m+`(1)`, nil, "wrong_num_arguments: ("+m+") expected (), got (int)")
 		}
 		expectError(t, `x := `+r.x+`; x.splice_in_place("s")`, nil,
 			"invalid_argument_type: (splice_in_place) argument first expects type int, got string")
@@ -17675,12 +17809,12 @@ func TestFreeMinMaxSequenceReading(t *testing.T) {
 	expectRun(t, `xs := []; out = [xs.min(0), xs.max(0)]`, nil, ARR{0, 0})
 
 	// a spread: its elements are the arguments
-	expectErrorHint(t, `f := min; xs := []; out = f(xs...)`, nil, "wrong_num_arguments: (min) expected (xs) | (a, b, ...rest), got 0 arguments",
+	expectErrorHint(t, `f := min; xs := []; out = f(xs...)`, nil, "wrong_num_arguments: (min) expected (xs) | (a, b, ...rest), got ()",
 		"for a collection use xs.min(default)")
-	expectErrorHint(t, `f := max; xs := []; out = f(xs...)`, nil, "wrong_num_arguments: (max) expected (xs) | (a, b, ...rest), got 0 arguments",
+	expectErrorHint(t, `f := max; xs := []; out = f(xs...)`, nil, "wrong_num_arguments: (max) expected (xs) | (a, b, ...rest), got ()",
 		"for a collection use xs.max(default)")
-	expectErrorHint(t, `out = min()`, nil, "wrong_num_arguments: (min) expected (xs) | (a, b, ...rest), got 0 arguments", "") // no spread: no advice
-	expectErrorHint(t, `f := len; xs := []; out = f(xs...)`, nil, "wrong_num_arguments", "")                                  // another callee: no advice
+	expectErrorHint(t, `out = min()`, nil, "wrong_num_arguments: (min) expected (xs) | (a, b, ...rest), got ()", "") // no spread: no advice
+	expectErrorHint(t, `f := len; xs := []; out = f(xs...)`, nil, "wrong_num_arguments", "")                         // another callee: no advice
 	// a call that spreads always compares values: one value is that value, never read as a sequence
 	for _, c := range []struct {
 		src  string
@@ -17702,7 +17836,7 @@ func TestFreeMinMaxSequenceReading(t *testing.T) {
 		expectRun(t, c.src, nil, c.want)
 		expectRun(t, c.src, Opts().Optimize(compiler.O3()), c.want)
 	}
-	expectErrorHint(t, `xs := []; out = min(xs...)`, nil, "wrong_num_arguments: (min) expected (xs) | (a, b, ...rest), got 0 arguments",
+	expectErrorHint(t, `xs := []; out = min(xs...)`, nil, "wrong_num_arguments: (min) expected (xs) | (a, b, ...rest), got ()",
 		"for a collection use xs.min(default)")
 	expectErrorHint(t, `xs := []; out = max(xs...)`, Opts().Optimize(compiler.O3()), "wrong_num_arguments", "for a collection use xs.max(default)")
 	// callbacks are called with a plain argument list: one argument is a sequence, two are values
@@ -17714,7 +17848,7 @@ func TestFreeMinMaxSequenceReading(t *testing.T) {
 	expectRun(t, `min := func(...a) { return a }; xs := [[3, 1]]; out = min(xs...)`, nil, ARR{ARR{3, 1}})
 	expectRun(t, `f := func() { min := func(...a) { return len(a) }; xs := []; return min(xs...) }; out = f()`, nil, 0)
 	expectRun(t, `f := func(max, xs) { return max(xs...) }; out = f(func(...a) { return a }, [1, 2])`, nil, ARR{1, 2})
-	expectErrorHint(t, `min := func(a) { return a }; xs := []; out = min(xs...)`, nil, "wrong_num_arguments: (min) expected (a), got 0 arguments", "")
+	expectErrorHint(t, `min := func(a) { return a }; xs := []; out = min(xs...)`, nil, "wrong_num_arguments: (min) expected (a), got ()", "")
 
 	// an embedder binding named like a free builtin is refused before anything compiles, through every path: a
 	// script defines the name itself where its reader sees it
@@ -17859,12 +17993,12 @@ func TestEveryBuiltinMemberNameIsAnswered(t *testing.T) {
 // "<type>.<member>" of a module-owned type (its type name carries the module prefix), the module-qualified name of a
 // module function — on the call path and on the function value alike.
 func TestArgCountErrorNames(t *testing.T) {
-	expectError(t, `"ab".upper(1)`, nil, "wrong_num_arguments: (upper) expected (), got 1 argument")
-	expectError(t, `import("re").pattern("a").find()`, nil, "wrong_num_arguments: (re.pattern.find) expected (s[, count]), got 0 arguments")
-	expectError(t, `import("rand").generator(1).draw_int(1, 2, 3)`, nil, "wrong_num_arguments: (rand.generator.draw_int) expected () | (hi) | (lo, hi), got 3 arguments")
-	expectError(t, `import("math").cbrt()`, nil, "wrong_num_arguments: (math.cbrt) expected (x), got 0 arguments")
-	expectError(t, `f := import("math").cbrt; f(1, 2)`, nil, "wrong_num_arguments: (math.cbrt) expected (x), got 2 arguments")
-	expectError(t, `f := "ab".upper; f(1)`, nil, "wrong_num_arguments: (upper) expected (), got 1 argument")
+	expectError(t, `"ab".upper(1)`, nil, "wrong_num_arguments: (upper) expected (), got (int)")
+	expectError(t, `import("re").pattern("a").find()`, nil, "wrong_num_arguments: (re.pattern.find) expected (s[, count]), got ()")
+	expectError(t, `import("rand").generator(1).draw_int(1, 2, 3)`, nil, "wrong_num_arguments: (rand.generator.draw_int) expected () | (hi) | (lo, hi), got (int, int, int)")
+	expectError(t, `import("math").cbrt()`, nil, "wrong_num_arguments: (math.cbrt) expected (x), got ()")
+	expectError(t, `f := import("math").cbrt; f(1, 2)`, nil, "wrong_num_arguments: (math.cbrt) expected (x), got (int, int)")
+	expectError(t, `f := "ab".upper; f(1)`, nil, "wrong_num_arguments: (upper) expected (), got (int)")
 }
 
 // TestArgCountSingleSource pins that a wrong_num_arguments error has one source only — core.ArgCountError (the
@@ -18888,12 +19022,12 @@ func TestFunctionDisplayName(t *testing.T) {
 	expectRun(t, `out = format([func(a) {}][0])`, Opts().Skip2ndPass(), "<compiled-function:anonymous@test:1:15/1>")
 	expectRun(t, `out = format(x => x)`, Opts().Skip2ndPass(), "<compiled-function:anonymous@test:1:14/1>")
 
-	expectError(t, `f := func(a, b) { return a }; f(1)`, nil, "Runtime Error: wrong_num_arguments: (f) expected (a, b), got 1 argument")
-	expectError(t, `f := func(a, b) { return a }; g := f; g(1)`, nil, "wrong_num_arguments: (f) expected (a, b), got 1 argument")
-	expectError(t, `x := {}; x.h = func(a, ...rest) {}; x.h()`, nil, "wrong_num_arguments: (x.h) expected (a, ...rest), got 0 arguments")
-	expectError(t, `func(a) {}()`, nil, "wrong_num_arguments: (anonymous@test:1:1) expected (a), got 0 arguments")
-	expectError(t, `f := func(a) {}; h := func() { defer f() }; h()`, nil, "wrong_num_arguments: (f) expected (a), got 0 arguments")
-	expectError(t, `f := _ + 1; f(1, 2)`, nil, "wrong_num_arguments: (f) expected (_), got 2 arguments")
+	expectError(t, `f := func(a, b) { return a }; f(1)`, nil, "Runtime Error: wrong_num_arguments: (f) expected (a, b), got (int)")
+	expectError(t, `f := func(a, b) { return a }; g := f; g(1)`, nil, "wrong_num_arguments: (f) expected (a, b), got (int)")
+	expectError(t, `x := {}; x.h = func(a, ...rest) {}; x.h()`, nil, "wrong_num_arguments: (x.h) expected (a, ...rest), got ()")
+	expectError(t, `func(a) {}()`, nil, "wrong_num_arguments: (anonymous@test:1:1) expected (a), got ()")
+	expectError(t, `f := func(a) {}; h := func() { defer f() }; h()`, nil, "wrong_num_arguments: (f) expected (a), got ()")
+	expectError(t, `f := _ + 1; f(1, 2)`, nil, "wrong_num_arguments: (f) expected (_), got (int, int)")
 	expectError(t, `out = [1].map(func(a, b, c) {})`, nil, "invalid_argument_type: (map) argument first expects type f/1 or f/2, got <compiled-function:anonymous@test:1:15/3>")
 
 	mods := Opts().
@@ -18901,8 +19035,8 @@ func TestFunctionDisplayName(t *testing.T) {
 		Module("double", `export func(x) { return x * 2 }`)
 	expectRun(t, `out = format(import("mu").square)`, mods, "<compiled-function:mu.square/1>")
 	expectRun(t, `out = format(import("double"))`, mods, "<compiled-function:double/1>")
-	expectError(t, `import("mu").square()`, mods, "wrong_num_arguments: (mu.square) expected (x), got 0 arguments")
-	expectError(t, `import("double")(1, 2)`, mods, "wrong_num_arguments: (double) expected (x), got 2 arguments")
+	expectError(t, `import("mu").square()`, mods, "wrong_num_arguments: (mu.square) expected (x), got ()")
+	expectError(t, `import("double")(1, 2)`, mods, "wrong_num_arguments: (double) expected (x), got (int, int)")
 }
 
 // The outcomes a TestMistakeCorpus row can want besides a runtime error kind.
@@ -20205,6 +20339,15 @@ var situationalMistakes = []struct {
 	{"declare/a typo or a new name", "total := 0\ntotl = total + 1", mistakeCompile, "declare it: totl := …, or did you mean total?"},
 	{"declare/a typo, compound", "count := 1\ncoutn += 2", mistakeCompile, "declare it: coutn := …, or did you mean count?"},
 	{"declare/a name the host did not bind", "out = 1", mistakeCompile, "declare it: out := …"},
+	// a default reads only the parameters before it: the parameter list is one scope, so a later parameter (or the
+	// default's own, or the named result) is that slot even where an outer variable has the name — renaming the slot
+	// lets the default read the outer one
+	{"default/a later parameter, no outer name", "f := func(a = b, b = 1) { return a }", mistakeCompile, ""},
+	{"default/a later parameter shadows an outer name", "b := 5\nf := func(a = b, b = 1) { return a + b }\nrequire(f() == 6, f())", mistakeCompile, "rename the parameter b to read the outer b here"},
+	{"default/its own parameter shadows an outer name", "a := 1\nf := func(a = a) { return a }\nrequire(f() == 1, f())", mistakeCompile, "rename the parameter a to read the outer a here"},
+	{"default/the named result shadows an outer name", "r := 2\nf := func(x, a = r) any r { r = x + a }\nrequire(f(1) == 3, f(1))", mistakeCompile, "rename the result r to read the outer r here"},
+	{"default/a later parameter shadows a builtin", "f := func(xs, n = len(xs), len = 0) { return n + len }\nrequire(f([1, 2]) == 2, f([1, 2]))", mistakeCompile, "rename the parameter len to read the builtin len here"},
+	{"default/a later parameter shadows an outer local", "g := func() { b := 5; return func(a = b, b = 1) { return a } }\nrequire(g()() == 5, g()())", mistakeCompile, "rename the parameter b to read the outer b here"},
 	// there is no `var`: ':=' or a type name declares
 	{"declare/var", "var x\nx ?= 1\nrequire(x == 1, x)", mistakeParse, "write any x"},
 	{"declare/followed: any x", "any x\nx ?= 1\nrequire(x == 1, x)", mistakeRuns, ""},
@@ -21521,6 +21664,13 @@ func TestSituationalHintAdvice(t *testing.T) {
 		"declare it: coutn := …, or did you mean count?": {
 			"count := 1\ncoutn := 0\ncoutn += 2\nrequire(coutn == 2, coutn)", "count := 1\ncount += 2\nrequire(count == 3, count)",
 		},
+		"rename the parameter b to read the outer b here": {
+			"b := 5\nf := func(a = b, c = 1) { return a + c }\nrequire(f() == 6, f())",
+			"g := func() { b := 5; return func(a = b, c = 1) { return a } }\nrequire(g()() == 5, g()())",
+		},
+		"rename the parameter a to read the outer a here":       {"a := 1\nf := func(x = a) { return x }\nrequire(f() == 1, f())"},
+		"rename the result r to read the outer r here":          {"r := 2\nf := func(x, a = r) any s { s = x + a }\nrequire(f(1) == 3, f(1))"},
+		"rename the parameter len to read the builtin len here": {"f := func(xs, n = len(xs), size = 0) { return n + size }\nrequire(f([1, 2]) == 2, f([1, 2]))"},
 		"write any x":         {"any x\nx ?= 1\nrequire(x == 1, x)", "any x = 1\nrequire(x == 1, x)", "f := func(any x) { return x }\nrequire(f(1) == 1, f)"},
 		"write x := 10":       {"x := 10\nrequire(x == 10, x)"},
 		"write a, b := …":     {"a, b := [1, 2]\nrequire(a + b == 3, a)", "a, b := 1, 2\nrequire(a + b == 3, a)"},

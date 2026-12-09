@@ -339,6 +339,10 @@ f = func(a, b, ...rest) { return rest }     // variadic -> immutable array
 f(1, 2, 3, 4)                                // rest == [3, 4]
 args := [3, 4]
 f(1, 2, args...)                             // spread into a call
+g := func(a, ?b, c = a * 2) { }              // optional: g(1), g(1, 2), g(1, 2, 3); arity 1, /1+
+                                             // ?b: omitted -> undefined; c = d: d when omitted only;
+                                             // ?c = d: d when omitted or undefined; defaults run per call
+scale := (x, by = 2) => x * by               // a lambda takes the same list
 func(_, _) { }                               // '_' may repeat; any other repeated parameter
                                              // (or for-in name) is a compile error
 
@@ -352,7 +356,7 @@ counter()   // 1
 A function with no `return` returns `undefined`. A function is named by its static path — `f := func…` is `f`,
 `x := {a: {h: func…}}` is `x.a.h`, `obj.h = func…` is `obj.h`; an index, array element, call argument or a branch of
 `if … then … else` ends the path, none is `anonymous@q.kvn:3:9` — and shown by it: `format(f)` is `"<compiled-function:f/2>"`, a wrong
-count raises `(f) expected (x, y), got 1 argument`. Every callable is of type [`function`](reference/types/function.md).
+count raises `(f) expected (x, y), got (int)` — the types of the arguments passed. Every callable is of type [`function`](reference/types/function.md).
 
 ## Placeholder syntax (`_`)
 

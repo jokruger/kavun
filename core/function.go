@@ -27,25 +27,28 @@ import (
 // ```go
 // f := func(a, b) { return a + b }
 // g := func(x, ...rest) { return x }
+// h := func(x, y = 0) { return x + y }
 // type_name(f)          // => "function"
 // f(1, 2)               // => 3
 // f                     // => <compiled-function:f/2>
 // g                     // => <compiled-function:g/1+>
+// h                     // => <compiled-function:h/1+>
 // len                   // => <builtin-function:len/1>
 // import("math").cbrt   // => <builtin-function:math.cbrt/1>
 // "ab".upper            // => <bound-member:string.upper/0>
 // f"{f:T}"              // => "function"
 // ```
 //
-// The render names the function and its **pair**: the arity — the count of its fixed parameters — and a `+` when
-// it is variadic (accepts more). A script function's rest parameter `...rest` is not counted, and its name is its
-// static path, or `anonymous@file:line:col` (see [language.md § Functions and
-// lambdas](kavun:doc/language#functions-and-lambdas)). A call with a count the function does not accept raises
-// `wrong_num_arguments`, quoting its parameter list:
+// The render names the function and its **pair**: the arity — the count of its required parameters — and a `+`
+// when it is variadic (accepts more). A script function's optional parameters (`?y`, `y = 0`) and its rest
+// parameter `...rest` are not counted, and its name is its static path, or `anonymous@file:line:col` (see
+// [language.md § Functions and lambdas](kavun:doc/language#functions-and-lambdas)). A call with a count the function
+// does not accept raises `wrong_num_arguments`, quoting its parameter list as written and listing the types of the
+// arguments it was given — never their values:
 //
 // ```go
 // f := func(a, b) { return a + b }
-// f(1)                  // Error: wrong_num_arguments: (f) expected (a, b), got 1 argument
+// f(1)                  // Error: wrong_num_arguments: (f) expected (a, b), got (int)
 // ```
 //
 // A function is immutable and has no content: it is not indexable, not sliceable, not iterable and has no

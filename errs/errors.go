@@ -332,8 +332,8 @@ func NewMultiWriteValueError(gotType string, keyed bool) *Error {
 
 // NewWrongNumArgumentsError is the wrong_num_arguments error "(context) expected <expected>, got <got>": both
 // halves are spelled by the caller, which is core.ArgCountError only — every native callable ("(join) expected
-// ([sep]), got 2 arguments") and the VM's script-function paths ("(f) expected (a, b, ...rest), got 1
-// argument").
+// ([sep]), got (string, string)") and the VM's script-function paths ("(f) expected (a, b, ...rest), got
+// (int)").
 // TestArgCountSingleSource pins that nothing else calls it.
 func NewWrongNumArgumentsError(context string, expected string, got string) *Error {
 	return &Error{

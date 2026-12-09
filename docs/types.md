@@ -152,9 +152,9 @@ positions or keys except `record` and `module`. See
 Functions, closures, builtins and bound members carry the universal set — `copy`, `freeze`, `format`, `is_true`,
 `array` — and `is_same`, nothing else. `is_true` raises (a function has no truth value, see below);
 `copy`/`freeze` are provable no-ops kept so generic code never type-errors; `format()`
-renders the detail form, which states the callable's name, its **arity** — the count of its fixed parameters — and
-a `+` when it is **variadic** (accepts more: "N or more"). A script function's rest parameter `...r` is not
-counted; its name is its static path, or `anonymous@file:line:col` ([language.md § Functions and
+renders the detail form, which states the callable's name, its **arity** — the count of its required parameters —
+and a `+` when it is **variadic** (accepts more: "N or more"). A script function's optional parameters (`?x`,
+`x = 1`) and its rest parameter `...r` are not counted; its name is its static path, or `anonymous@file:line:col` ([language.md § Functions and
 lambdas](language.md#functions-and-lambdas)):
 
 ```go
@@ -168,8 +168,9 @@ type_name(func() { return 1 })           // "function" — uniformly for all fou
 ```
 
 A call with a count the callable does not accept raises `wrong_num_arguments`: a builtin or member quotes its
-parameter list (`(join) expected ([sep]), got 2 arguments`), and so does a script function, by its name
-(`(f) expected (a, b), got 1 argument`, `(g) expected (a, ...rest), got 0 arguments`).
+parameter list (`(join) expected ([sep]), got (string, string)`), and so does a script function, by its name and
+as its header is written (`(f) expected (a, b), got (int)`, `(g) expected (a, ...rest), got ()`). The `got` part
+lists the types of the arguments passed, never their values.
 
 A function is not data, so it has **no equality and no truth value**. As an operand of `==` / `!=` it raises
 `invalid_binary_operator` — except beside `undefined`, the presence test — and a function literal written as such
@@ -647,7 +648,7 @@ matters — only its pair:
 | --- | --- | --- |
 | `func(x)` | 1, no | the element |
 | `func(i, x)` | 2, no | `(index, element)` |
-| `func(x, ...rest)`, `min`, `"ab".has_prefix`, `"ab".contains` | 1, yes | the element |
+| `func(x, ...rest)`, `func(x, i = 0)`, `min`, `"ab".has_prefix`, `"ab".contains` | 1, yes | the element |
 | `func(...args)`, `int`, `[].push` | 0, yes | the element |
 | `func()`, `"ab".upper` | 0, no | refused |
 

@@ -294,6 +294,11 @@ func NewOrJump(target int) bc.Instruction {
 	return bc.Instruction{Op: opcodes.OrJump, Op3: uint32(int32(target))}
 }
 
+// NewJumpPassed jumps to target when the call passed the argument of parameter param: the skip over a default.
+func NewJumpPassed(param int, target int) bc.Instruction {
+	return bc.Instruction{Op: opcodes.JumpPassed, Op2: uint16(param), Op3: uint32(int32(target))}
+}
+
 // NewJumpDefined pops the top and, when it is not undefined, pops drop more and jumps to target.
 func NewJumpDefined(drop int, target int) bc.Instruction {
 	return bc.Instruction{Op: opcodes.JumpDefined, Op1: uint8(drop), Op3: uint32(int32(target))}

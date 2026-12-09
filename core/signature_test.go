@@ -87,19 +87,19 @@ func TestArgCountError(t *testing.T) {
 	cases := []struct {
 		sig  core.Signature
 		name string
-		n    int
+		args []core.Value
 		want string
 	}{
-		{core.MustSignature("([sep])"), "join", 2, "wrong_num_arguments: (join) expected ([sep]), got 2 arguments"},
-		{core.MustSignature("() | (components) | (start, stop[, step])"), "range", 4, "wrong_num_arguments: (range) expected () | (components) | (start, stop[, step]), got 4 arguments"},
-		{core.MustSignature("(x)"), "len", 0, "wrong_num_arguments: (len) expected (x), got 0 arguments"},
-		{core.MustSignature("()"), "upper", 1, "wrong_num_arguments: (upper) expected (), got 1 argument"},
-		{core.SignatureOf(2, false), "f", 1, "wrong_num_arguments: (f) expected 2 arguments, got 1 argument"},
-		{core.SignatureOf(1, false), "f", 0, "wrong_num_arguments: (f) expected 1 argument, got 0 arguments"},
-		{core.SignatureOf(2, true), "f", 1, "wrong_num_arguments: (f) expected 2 or more arguments, got 1 argument"},
+		{core.MustSignature("([sep])"), "join", []core.Value{core.NewStringValue(","), core.IntValue(1)}, "wrong_num_arguments: (join) expected ([sep]), got (string, int)"},
+		{core.MustSignature("() | (components) | (start, stop[, step])"), "range", []core.Value{core.IntValue(1), core.IntValue(2), core.IntValue(3), core.Undefined}, "wrong_num_arguments: (range) expected () | (components) | (start, stop[, step]), got (int, int, int, undefined)"},
+		{core.MustSignature("(x)"), "len", nil, "wrong_num_arguments: (len) expected (x), got ()"},
+		{core.MustSignature("()"), "upper", []core.Value{core.NewArrayValue(nil, true)}, "wrong_num_arguments: (upper) expected (), got (array)"},
+		{core.SignatureOf(2, false), "f", []core.Value{core.True}, "wrong_num_arguments: (f) expected 2 arguments, got (bool)"},
+		{core.SignatureOf(1, false), "f", []core.Value{}, "wrong_num_arguments: (f) expected 1 argument, got ()"},
+		{core.SignatureOf(2, true), "f", []core.Value{core.FloatValue(1)}, "wrong_num_arguments: (f) expected 2 or more arguments, got (float)"},
 	}
 	for _, tc := range cases {
-		require.Equal(t, tc.want, core.ArgCountError(tc.sig, tc.name, tc.n).Error())
+		require.Equal(t, tc.want, core.ArgCountError(tc.sig, tc.name, tc.args).Error())
 	}
 	// the dispatcher's floor check: exact for a fixed signature, at least the arity for a variadic one; the rest is
 	// the body's to bound

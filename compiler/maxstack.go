@@ -153,8 +153,8 @@ func analyzeOp(ci bc.Instruction) stackEffect {
 	case opcodes.SliceStep:
 		e.net = -3
 
-	// Jump unconditional, no stack effect, target in Op3
-	case opcodes.Jump:
+	// Jump unconditional, or on the passed arguments (JumpPassed): no stack effect, target in Op3
+	case opcodes.Jump, opcodes.JumpPassed:
 		e.net = 0
 		e.target = int(ci.Op3)
 

@@ -248,7 +248,7 @@ func methodCountError(m *Method, v Value, id member.ID, args []Value) (Value, er
 	if h == nil {
 		h = reverseSortHint(v.Type, name, oneTrue(args))
 	}
-	return Undefined, withHint(ArgCountError(m.Sig, m.countName(v, id), len(args)), h)
+	return Undefined, withHint(ArgCountError(m.Sig, m.countName(v, id), args), h)
 }
 
 // methodResult is Call's handling of a body's error (out of line): ErrArgCount becomes the entry's

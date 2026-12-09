@@ -24,6 +24,14 @@ import (
 func req(name string) signature.Param        { return signature.Param{Name: name} }
 func opt(name string, d int) signature.Param { return signature.Param{Name: name, Optional: d} }
 
+// soft and dflt build a marked optional Param at depth d: `?name`, `name = text`.
+func soft(name string, d int) signature.Param {
+	return signature.Param{Name: name, Optional: d, Marked: true, Soft: true}
+}
+func dflt(name, text string, d int) signature.Param {
+	return signature.Param{Name: name, Optional: d, Marked: true, Default: text}
+}
+
 // rd builds a Reading without a rest; rdRest one with.
 func rd(params ...signature.Param) signature.Reading {
 	return signature.Reading{Params: append([]signature.Param{}, params...)}
@@ -63,6 +71,19 @@ func TestParseReadings(t *testing.T) {
 		{"(_, _)", []signature.Reading{rd(req("_"), req("_"))}},
 		{"(a, _[, _])", []signature.Reading{rd(req("a"), req("_"), opt("_", 1))}},
 		{"(_, ..._)", []signature.Reading{rdRest("_", req("_"))}},
+		// a script function's header: marked optional parameters, each at a depth of its own; types and defaults
+		// read as written
+		{"(a, ?b)", []signature.Reading{rd(req("a"), soft("b", 1))}},
+		{"(a, ?b, c = a * 2)", []signature.Reading{rd(req("a"), soft("b", 1), dflt("c", "a * 2", 2))}},
+		{"(?a = 1, ...rest)", []signature.Reading{rdRest("rest", signature.Param{Name: "a", Optional: 1, Marked: true, Soft: true, Default: "1"})}},
+		{"(any a, any ?b, any ...r)", []signature.Reading{{Rest: "r", RestType: "any", Params: []signature.Param{
+			{Name: "a", Type: "any"}, {Name: "b", Type: "any", Optional: 1, Marked: true, Soft: true}}}}},
+		{"(int | fs.file x)", []signature.Reading{rd(signature.Param{Name: "x", Type: "int | fs.file"})}},
+		{`(xs = [1, 2], s = "a, b)", r = ')', t = ` + "`x)`" + `, f = func(x) { return {a: x} })`, []signature.Reading{rd(
+			dflt("xs", "[1, 2]", 1), dflt("s", `"a, b)"`, 2), dflt("r", `')'`, 3), dflt("t", "`x)`", 4),
+			dflt("f", "func(x) { return {a: x} }", 5))}},
+		{`(s = "q\"), ")`, []signature.Reading{rd(dflt("s", `"q\"), "`, 1))}},
+		{"(?a[, b])", []signature.Reading{rd(soft("a", 1), opt("b", 2))}},
 	}
 	for _, tc := range cases {
 		s, err := signature.Parse(tc.template)
@@ -95,6 +116,9 @@ func TestReadingCounts(t *testing.T) {
 		{"(...args)", nil, 0, true},
 		{"(first, ...rest)", nil, 1, true},
 		{"(a, b, c, ...rest)", nil, 3, true},
+		{"(a, ?b, c = 1)", []int{1, 2, 3}, 0, false},
+		{"(?a)", []int{0, 1}, 0, false},
+		{"(a, ?b, ...rest)", nil, 1, true},
 	}
 	for _, tc := range cases {
 		s, err := signature.Parse(tc.template)
@@ -142,6 +166,8 @@ func TestShapeAcceptsAndMax(t *testing.T) {
 		{"(x_1, _y)", 2, false, []int{2}, 2, false},
 		{"(a, a_[, b]) | (b)", 1, true, []int{1, 2, 3}, 3, false},
 		{"(a) | (a, b)", 1, true, []int{1, 2}, 2, false},
+		{"(x, i = 0)", 1, true, []int{1, 2}, 2, false},
+		{"(a, ?b = 2, ...r)", 1, true, open(1), 1, true},
 	}
 	for _, tc := range cases {
 		s, err := signature.Parse(tc.template)
@@ -239,6 +265,19 @@ func TestParseErrors(t *testing.T) {
 		{"extra closing parenthesis", "(a))", "` | `"},
 		{"reading not parenthesised", "(a) | b", "parenthesised"},
 		{"bare names", "a", "parenthesised"},
+		{"required after a marked one", "(?a, b)", "a required parameter cannot follow an optional one"},
+		{"required after a default", "(a = 1, b)", "a required parameter cannot follow an optional one"},
+		{"rest with a default", "(...a = 1)", "a rest takes no default"},
+		{"soft rest", "(...?a)", "parameter name"},
+		{"marked inside a group", "(a[, ?b])", "inside an optional group"},
+		{"typed inside a group", "(a[, int b])", "inside an optional group"},
+		{"empty default", "(a = )", "a default value"},
+		{"default to the end", "(a = (1)", "runs to the end"},
+		{"unbalanced default", "(a = [1))", "unbalanced `)`"},
+		{"unterminated quote", "(a = 'x)", "unterminated"},
+		{"dotted name alone", "(a.b)", "a parameter after its type"},
+		{"union alone", "(a | b)", "a parameter after its type"},
+		{"equals without spaces", "(a=1)", "expected `)`"},
 	}
 	for _, tc := range cases {
 		_, err := signature.Parse(tc.template)
@@ -392,7 +431,12 @@ func TestNameRuleMatchesScanner(t *testing.T) {
 			continue
 		}
 		c := string(r)
-		require.Equal(t, scansAsIdent(c+"x"), parses("("+c+"x)"), "%U starts a name", r)
+		if r != '?' { // "(?x)" is the optional parameter x
+			require.Equal(t, scansAsIdent(c+"x"), parses("("+c+"x)"), "%U starts a name", r)
+		}
+		if r == ' ' {
+			continue // "(x x)" is the parameter x typed x
+		}
 		require.Equal(t, scansAsIdent("x"+c+"x"), parses("(x"+c+"x)"), "%U continues a name", r)
 	}
 }

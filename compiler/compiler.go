@@ -53,6 +53,8 @@ type Compiler struct {
 	loops           []*loop
 	loopIndex       int
 	compilingInit   bool
+	laterParams     []*Symbol                       // while a default compiles: its own parameter, the later ones, the named result (compileDefaults)
+	laterResult     *Symbol                         // while a default compiles: the named result, nil when none
 	pendingName     string                          // the static name path the next compiled node is bound to (see CompileNode); "" = none
 	moduleName      string                          // the name a source module's compiler roots its export at and names its body by
 	funcNames       map[*expression.Function]string // the names the pre-optimization compile gave the literals (see compileFunctionExpr)

@@ -487,6 +487,38 @@ func TestCompiledFunctionCodec(t *testing.T) {
 	require.NoError(t, cf.DecodeBinary(data))
 	require.True(t, core.SignatureOf(2, true) == cf.Info.Sig, "%+v", cf.Info.Sig)
 
+	// the optional parameters are a field of their own: a round trip keeps them, every truncation is refused, more
+	// optional than fixed parameters is refused, and an empty template is the pair they make
+	opt := *proto
+	opt.NumOptional = 1
+	opt.Info.Sig = core.MustSignature("(a, ?b, ...rest)")
+	data, err = (&core.CompiledFunction{FunctionProto: &opt}).EncodeBinary()
+	require.NoError(t, err)
+	require.NoError(t, got.DecodeBinary(data))
+	require.True(t, reflect.DeepEqual(opt, *got.FunctionProto), "%+v", *got.FunctionProto)
+	for n := range len(data) {
+		var cf core.CompiledFunction
+		require.Error(t, cf.DecodeBinary(data[:n]), "truncated at %d", n)
+	}
+	field := slices.Concat(binary.AppendUint64(nil, 3), binary.AppendUint64(nil, 1)) // the slots, then the optional ones
+	require.Equal(t, 1, bytes.Count(data, field))
+	forged := slices.Concat(binary.AppendUint64(nil, 3), binary.AppendUint64(nil, 3))
+	err = cf.DecodeBinary(bytes.Replace(data, field, forged, 1))
+	require.True(t, err != nil && strings.Contains(err.Error(), "num optional 3 out of range"), "%v", err)
+	forged = slices.Concat(binary.AppendUint64(nil, 3), binary.AppendUint64(nil, 1<<63))
+	err = cf.DecodeBinary(bytes.Replace(data, field, forged, 1))
+	require.True(t, err != nil && strings.Contains(err.Error(), "out of range"), "%v", err)
+	opt.Info = core.FuncInfo{}
+	data, err = (&core.CompiledFunction{FunctionProto: &opt}).EncodeBinary()
+	require.NoError(t, err)
+	require.NoError(t, cf.DecodeBinary(data))
+	require.True(t, core.SignatureOf(1, true) == cf.Info.Sig, "%+v", cf.Info.Sig)
+	opt.VarArgs, opt.NumOptional = false, 3 // all optional: the pair is 0+
+	data, err = (&core.CompiledFunction{FunctionProto: &opt}).EncodeBinary()
+	require.NoError(t, err)
+	require.NoError(t, cf.DecodeBinary(data))
+	require.True(t, core.SignatureOf(0, true) == cf.Info.Sig, "%+v", cf.Info.Sig)
+
 	// crafted layout and source map fields above MaxInt32 (a negative int once converted) are refused, never a
 	// panic: with an empty template a negative NumParameters would reach SignatureOf with a negative arity
 	marked := core.FunctionProto{
@@ -607,12 +639,33 @@ func TestFuncInfoDisplayName(t *testing.T) {
 	proto := &core.FunctionProto{NumParameters: 2, Info: core.FuncInfo{Loc: loc, Sig: core.MustSignature("(a, b)")}}
 	v := core.NewCompiledFunctionValue(proto, nil)
 	require.Equal(t, "<compiled-function:anonymous@q.kvn:12:5/2>", v.TypeName())
-	require.Equal(t, "wrong_num_arguments: (anonymous@q.kvn:12:5) expected (a, b), got 1 argument", proto.ArgCountError(1).Error())
+	one := []core.Value{core.IntValue(1)}
+	require.Equal(t, "wrong_num_arguments: (anonymous@q.kvn:12:5) expected (a, b), got (int)", proto.ArgCountError(one).Error())
 	proto.Info.Name = "x.h"
 	require.Equal(t, "<compiled-function:x.h/2>", v.TypeName())
-	require.Equal(t, "wrong_num_arguments: (x.h) expected (a, b), got 3 arguments", proto.ArgCountError(3).Error())
+	three := []core.Value{core.NewStringValue("s"), core.Undefined, core.NewBytesValue([]byte("b"), true)}
+	require.Equal(t, "wrong_num_arguments: (x.h) expected (a, b), got (string, undefined, bytes)", proto.ArgCountError(three).Error())
 	bare := &core.FunctionProto{NumParameters: 2, VarArgs: true, Info: core.FuncInfo{Name: "f"}} // no template: the pair
-	require.Equal(t, "wrong_num_arguments: (f) expected 1 or more arguments, got 0 arguments", bare.ArgCountError(0).Error())
+	require.Equal(t, "wrong_num_arguments: (f) expected 1 or more arguments, got ()", bare.ArgCountError(nil).Error())
+	// optional parameters: the arity counts the required ones, the pair is variadic, the render shows it
+	opt := &core.FunctionProto{NumParameters: 3, NumOptional: 2, Info: core.FuncInfo{Name: "g"}}
+	require.Equal(t, 1, opt.Arity())
+	require.True(t, opt.IsVariadic())
+	require.Equal(t, "<compiled-function:g/1+>", core.NewCompiledFunctionValue(opt, nil).TypeName())
+	require.Equal(t, "wrong_num_arguments: (g) expected 1 or more arguments, got ()", opt.ArgCountError(nil).Error())
+	// past 8 types the count error counts the others; the args are read, never changed
+	many := make([]core.Value, 500)
+	for i := range many {
+		many[i] = core.IntValue(int64(i))
+	}
+	require.Equal(t, "wrong_num_arguments: (x.h) expected (a, b), got (int, int, int, int, int, int, int, int, …, 492 more)",
+		proto.ArgCountError(many).Error())
+	nine := many[:9]
+	require.Equal(t, "wrong_num_arguments: (x.h) expected (a, b), got (int, int, int, int, int, int, int, int, …, 1 more)",
+		proto.ArgCountError(nine).Error())
+	require.Equal(t, "wrong_num_arguments: (x.h) expected (a, b), got (int, int, int, int, int, int, int, int)",
+		proto.ArgCountError(many[:8]).Error())
+	require.True(t, many[0].Type == value.Int && many[499].Data == 499)
 }
 
 // The single-read hooks answer three outcomes — the part, a miss (found false, nil error), or an error for what is

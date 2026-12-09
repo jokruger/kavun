@@ -307,6 +307,46 @@ func (v *VM) callArgs(numArgs int, spread []core.Value, hasSpread bool) []core.V
 	return slices.Concat(v.stack[v.sp-numArgs:v.sp], spread)
 }
 
+// callOmitting completes a call to fn that passed total arguments — numArgs literal ones on the stack, then spread —
+// fewer than its parameter slots or more than it accepts: it pushes the omitted optional ones (pushOmitted) and
+// answers true, or sets v.err (wrong_num_arguments, or a stack overflow) and answers false. Out of line, so the
+// common call that passes every parameter carries none of it.
+//
+//go:noinline
+func (v *VM) callOmitting(fn *core.CompiledFunction, numArgs int, spread []core.Value, total int) bool {
+	if total >= fn.Arity() && total < fn.NumFixed() {
+		return v.pushOmitted(fn, spread, total)
+	}
+	v.err = fn.ArgCountError(v.callArgs(numArgs, spread, spread != nil))
+	return false
+}
+
+// pushOmitted completes a call that passed total arguments — the literal ones on the stack, then spread — but omitted
+// optional parameters of fn: it pushes the spread elements, undefined for each omitted parameter and, with a rest,
+// the empty rest array, so the callee's parameter slots are all on the stack (its prologue applies the defaults). It
+// sets v.err and answers false when the stack cannot hold them. Out of line: only a call omitting an argument takes it.
+//
+// The callee slot below the parameters — where Return writes the result, unread until then — is given the passed
+// count as an int: JumpPassed reads it there, and a slot holding anything else (the callee itself) means every
+// argument was passed. So a call that passes them all stores nothing for the prologue.
+func (v *VM) pushOmitted(fn *core.CompiledFunction, spread []core.Value, total int) bool {
+	if v.sp+len(spread)+fn.NumParameters-total > len(v.stack) {
+		v.err = errs.NewStackOverflowError("operand stack")
+		return false
+	}
+	v.sp += copy(v.stack[v.sp:], spread)
+	for i := total; i < fn.NumFixed(); i++ {
+		v.stack[v.sp] = core.Undefined
+		v.sp++
+	}
+	if fn.VarArgs {
+		v.stack[v.sp] = core.NewArrayValue([]core.Value{}, true)
+		v.sp++
+	}
+	v.stack[v.sp-fn.NumParameters-1] = core.IntValue(int64(total))
+	return true
+}
+
 // Call calls a compiled function with the given arguments and returns the result.
 func (v *VM) Call(cfv core.Value, args []core.Value) (core.Value, error) {
 	if cfv.Type != value.CompiledFunction {
@@ -319,25 +359,24 @@ func (v *VM) Call(cfv core.Value, args []core.Value) (core.Value, error) {
 		return core.Undefined, errAborted
 	}
 
-	// Check argument count and roll up variadic args if needed
+	// Check argument count, fill the omitted optional arguments and roll up variadic args if needed
 	numArgs := len(args)
-	if fn.VarArgs {
-		if numArgs < int(fn.NumParameters)-1 {
-			return core.Undefined, fn.ArgCountError(numArgs)
+	passed, omitted := numArgs, false
+	if fn.VarArgs && numArgs >= fn.NumParameters-1 {
+		realArgs := fn.NumParameters - 1
+		// the rest array is a value the callee keeps, so it gets its own elements: args is the caller's
+		// buffer (a callback member reuses one for every element)
+		newArgs := make([]core.Value, realArgs+1)
+		copy(newArgs, args[:realArgs])
+		newArgs[realArgs] = core.NewArrayValue(slices.Clone(args[realArgs:]), true)
+		args = newArgs
+		numArgs = realArgs + 1
+	} else if fn.VarArgs || numArgs != fn.NumParameters { // a rest below its fixed count, or not the slot count
+		if numArgs < fn.Arity() || numArgs >= fn.NumFixed() {
+			return core.Undefined, fn.ArgCountError(args)
 		}
-		realArgs := int(fn.NumParameters) - 1
-		varArgs := numArgs - realArgs
-		if varArgs >= 0 {
-			// the rest array is a value the callee keeps, so it gets its own elements: args is the caller's
-			// buffer (a callback member reuses one for every element)
-			newArgs := make([]core.Value, realArgs+1)
-			copy(newArgs, args[:realArgs])
-			newArgs[realArgs] = core.NewArrayValue(slices.Clone(args[realArgs:]), true)
-			args = newArgs
-			numArgs = realArgs + 1
-		}
-	} else if numArgs != int(fn.NumParameters) {
-		return core.Undefined, fn.ArgCountError(numArgs)
+		omitted = true // filled on the stack below, after args: no copy of args
+		numArgs = fn.NumParameters
 	}
 
 	// Save current VM state
@@ -382,10 +421,14 @@ func (v *VM) Call(cfv core.Value, args []core.Value) (core.Value, error) {
 	v.stack[v.sp] = cfv
 	v.sp++
 
-	// Push arguments onto stack.
+	// Push arguments onto stack, then undefined for each omitted optional one (and the empty rest). The stack check
+	// above holds them: the parameter slots are locals.
 	for _, arg := range args {
 		v.stack[v.sp] = arg
 		v.sp++
+	}
+	if omitted {
+		v.pushOmitted(fn, nil, passed) // the stack check above holds the parameter slots
 	}
 
 	// Set up callback frame (similar to CallFunction for CompiledFunction)
@@ -799,6 +842,13 @@ func (v *VM) run() {
 				} else {
 					v.sp -= int(ci.Op1)
 				}
+				v.ip = int(ci.Op3) - 1
+			}
+
+		case opcodes.JumpPassed:
+			// the callee slot below the frame holds the passed count when the call omitted an argument (pushOmitted)
+			ci := v.curInsts[v.ip]
+			if s := v.stack[v.curFrame.basePointer-1]; s.Type != value.Int || int(s.Data) > int(ci.Op2) {
 				v.ip = int(ci.Op3) - 1
 			}
 
@@ -1348,8 +1398,10 @@ func (v *VM) run() {
 					v.sp += copy(v.stack[v.sp:], spread)
 					numArgs = total
 				} else {
-					v.err = callee.ArgCountError(total)
-					return
+					if !v.callOmitting(callee, numArgs, spread, total) {
+						return
+					}
+					numArgs = callee.NumParameters
 				}
 
 				// test if it's tail-call
@@ -1362,6 +1414,10 @@ func (v *VM) run() {
 						// Move new args into the first numArgs local slots (ownership transfer).
 						for p := 0; p < numArgs; p++ {
 							v.stack[v.curFrame.basePointer+p] = v.stack[v.sp-numArgs+p]
+						}
+						if callee.NumOptional != 0 {
+							// the passed count the new call's slot holds, or the callee (all passed): see pushOmitted
+							v.stack[v.curFrame.basePointer-1] = v.stack[v.sp-numArgs-1]
 						}
 						v.sp -= numArgs + 1
 						v.ip = -1 // reset IP to beginning of the frame

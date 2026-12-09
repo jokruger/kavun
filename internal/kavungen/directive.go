@@ -255,14 +255,21 @@ func (d *Directive) setCommon(name, purity, spec string) error {
 
 // checkNativeParams holds a native template to the convention the grammar no longer enforces: the grammar takes any
 // script identifier and lets the blank "_" repeat, a native declaration names every parameter in lowercase ASCII
-// snake_case ([a-z_][a-z0-9_]*) and each one once per reading.
+// snake_case ([a-z_][a-z0-9_]*) and each one once per reading. A native's optional parameters are a group
+// ("[, fill]"): the grammar's typed and marked parameters ("int n", "?x", "x = 1") are a script function's header.
 func (d *Directive) checkNativeParams(tmpl string, sig signature.Shape) error {
 	for _, r := range sig.Readings {
 		names := make([]string, 0, len(r.Params)+1)
 		for _, prm := range r.Params {
+			if prm.Type != "" || prm.Marked {
+				return fmt.Errorf("malformed directive: //kavun:%s %s %q: parameter %q is typed or marked optional, which a native template is not: write an optional group [, %s]", d.Kind, d.Name, tmpl, prm.Name, prm.Name)
+			}
 			names = append(names, prm.Name)
 		}
 		if r.Rest != "" {
+			if r.RestType != "" {
+				return fmt.Errorf("malformed directive: //kavun:%s %s %q: the rest %q is typed, which a native template is not", d.Kind, d.Name, tmpl, r.Rest)
+			}
 			names = append(names, r.Rest)
 		}
 		seen := make(map[string]bool, len(names))

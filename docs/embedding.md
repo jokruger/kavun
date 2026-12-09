@@ -153,7 +153,7 @@ clamp := core.NewBuiltinClosureValue("clamp", clampSig, func(_ core.VM, args []c
     }
     return core.IntValue(min(max(n[0], n[1]), n[2])), nil
 })
-// clamp(1) in a script raises: wrong_num_arguments: (clamp) expected (x, lo, hi), got 1 argument
+// clamp(1) in a script raises: wrong_num_arguments: (clamp) expected (x, lo, hi), got (int)
 // clamp(true, 0, 9) answers 1: a bool is the int 0 / 1
 // clamp(2.0, 0, 9) raises: invalid_argument_type: (clamp) argument first expects type int, got float
 ```
@@ -168,8 +168,8 @@ builtin ones do, with the same hints.
 A template is the parameter list a script author would write: names, an optional group `[, x]`, a rest `...xs`, and
 readings joined by ` | ` (see [conventions.md § Arity and templates](conventions.md#arity-and-templates)).
 `core.ParseSignature(template)` returns the error instead of panicking; `core.SignatureOf(arity, variadic)` builds
-the bare pair when only the count is known at run time (the error then states it: `(f) expected 2 arguments, got 1
-argument`). A `core.Signature` keeps what the call check needs — the template, the arity and whether it is variadic;
+the bare pair when only the count is known at run time (the error then states it: `(f) expected 2 arguments, got
+(int)` — a count error lists the types of the arguments passed, never their values). A `core.Signature` keeps what the call check needs — the template, the arity and whether it is variadic;
 the exact count set and the readings are package `signature`'s (`signature.Parse(sig.Template())`, then
 `Accepts`/`Max`/`Readings`). A body whose template names an upper bound (`"(x[, y])"`) refuses more by returning
 `core.ErrArgCount`.
@@ -293,7 +293,7 @@ type's `SetValueType`, say) or in `main` before the first script is compiled. Th
 ([conventions.md § Declaring native functions](conventions.md#declaring-native-functions-directives-and-kavun-gen)).
 
 `PureFn` claims a function pure (the optimizer may fold its calls), `Fn` does not. The template is the count
-check: a call is checked against it before the function runs (`(mymod.double) expected (n), got 0 arguments`), so
+check: a call is checked against it before the function runs (`(mymod.double) expected (n), got ()`), so
 `args[0]` above is guaranteed; a function with an optional tail bounds it itself and refuses with
 `core.ErrArgCount`. `New(f)` makes `import` answer a
 fresh value per import instead of one singleton, `Type(typeID, name, descr)` registers a type the module owns (a handle or
@@ -561,7 +561,7 @@ if err := compiled.Run(machine); err != nil {
 
 `Error()` renders `Runtime Error: <kind>: <message>` plus one `\n\tat file:line:col in <function>` line per frame,
 innermost first — for a script function called with too few arguments, `Runtime Error: wrong_num_arguments: (f)
-expected (a, b), got 1 argument` (`Kind` `wrong_num_arguments`, `Message` the part after it). A script function is
+expected (a, b), got (int)` (`Kind` `wrong_num_arguments`, `Message` the part after it). A script function is
 named by its static path (`f`, `rules.check`, `math_utils.square` for a module's export), an anonymous one by where it
 is defined (`anonymous@q.kvn:3:9`) — [language.md § Functions and lambdas](language.md#functions-and-lambdas); the
 script's main body by its file stem (`q` for `q.kvn`, `(main)` for a `Script` or `Eval` source). The `at
@@ -574,7 +574,7 @@ count raised before the deferred call starts included (`defer len()`). For `h :=
 with `f := func(a, b) { … }`:
 
 ```text
-Runtime Error: wrong_num_arguments: (f) expected (a, b), got 1 argument
+Runtime Error: wrong_num_arguments: (f) expected (a, b), got (int)
 	at q.kvn:2:15 in h (deferred)
 	at q.kvn:3:2 in q
 ```

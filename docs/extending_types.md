@@ -901,7 +901,7 @@ the `Unpack` instruction calls.
 property: `core.Value.AccessProperty` checks the type's `Properties[id]` first, then `Methods[id]`, and only then
 calls `AccessNamedProperty`. A type with a `Methods` table therefore gets bound members for free; give each entry
 its signature template — the parameter list a script author would write, `"(n)"` or `"(x[, default])"` — because a
-bound member reports the pair derived from it: the **arity** (the count of fixed parameters) and whether it is
+bound member reports the pair derived from it: the **arity** (the count of required parameters) and whether it is
 **variadic** (accepts more). A callback-taking member (`map`, `keep`, `reduce`, …) calls a callable in the fewest form
 that pair accepts — `core.CallbackForm(fn, fewest, most)`, e.g. `(1, 2)` for an element callback: the element when it
 accepts one argument, else `(index, element)` — so `x.scaled` below is called with each element.
@@ -915,14 +915,15 @@ Methods: []core.Method{
 
 The template is also the **count check**: every call through the table checks the argument count against it before
 the function runs — exactly the arity for a fixed template, at least the arity for a variadic one — and raises
-`wrong_num_arguments` quoting it (`(scaled) expected (n), got 2 arguments`). The function indexes its fixed
+`wrong_num_arguments` quoting it (`(scaled) expected (n), got (int, int)`). The function indexes its fixed
 arguments unguarded; one whose template names an optional tail (`"(n[, mode])"`) or a gap bounds it itself and
 refuses with `return core.Undefined, core.ErrArgCount`, which the dispatcher reports the same way. So
 `Method.Fn`, `BuiltinFunction.Func` and `BuiltinClosure.Func` assume the dispatcher's floor check: Go code invoking an
 entry calls `Value.CallMember`, `Method.Call`, `BuiltinFunction.Call` or `BuiltinClosure.Call`, never the body
 directly — a body called with fewer arguments indexes past them. A hook with no
 declaration — a `CallNamedMethod` name, a host type's `Call` — reports a wrong count through
-`core.ArgCountError(core.SignatureOf(1, false), "mytype.raw", len(args))`.
+`core.ArgCountError(core.SignatureOf(1, false), "mytype.raw", args)` (it reads the arguments' types, never
+changes them).
 
 A member answered by name (`CallNamedMethod`) has no table entry, so the type binds it itself from its own
 `AccessNamedProperty`; the bound member then calls through the name path, and reports arity 0, fixed — so a
@@ -938,10 +939,10 @@ AccessNamedProperty: func(_ core.VM, v core.Value, name string) (core.Value, boo
 ```
 
 A **host callable type** (one whose `Call` hook answers) declares its pair through the `Arity` and `IsVariadic`
-hooks, with the same meaning: `Arity` is the count of fixed parameters, `IsVariadic` that it accepts more. They are
+hooks, with the same meaning: `Arity` is the count of required parameters, `IsVariadic` that it accepts more. They are
 what its render should state (`/N`, `/N+`), what a callback-taking member reads to pick the form, and what its
 `Call` hook checks — reporting a wrong count through `core.ArgCountError(core.SignatureOf(arity, variadic), name,
-len(args))`, the one wrong-count text every callable shares (`(name) expected 2 arguments, got 1 argument`).
+args)`, the one wrong-count text every callable shares (`(name) expected 2 arguments, got (int)`).
 Its descriptor (`Value.FuncInfo()`: name, definition location, signature, result) needs no code: the default
 `FuncInfo` hook answers a callable's pair with no name and no template. A type that knows more — a name, a
 signature template — sets the `FuncInfo` hook itself, keeping its `Sig` pair equal to what `Arity` and

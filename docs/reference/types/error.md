@@ -12,7 +12,7 @@ An `error` is a value that carries a payload describing a failure. Errors reach 
 `recover()` inside a deferred function.
 
 Every error is **truthy** — an error without a payload is still an error, and there is no zero error
-(`error()` with no arguments is itself a runtime error: `(error) expected (payload[, fatal]), got 0 arguments`).
+(`error()` with no arguments is itself a runtime error: `(error) expected (payload[, fatal]), got ()`).
 Each error carries a machine-readable `kind()` tag, a `value()` payload, and a **category** saying where it came
 from, read with `is_runtime()` / `is_user()` / `is_requirement()`.
 

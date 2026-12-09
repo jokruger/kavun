@@ -498,7 +498,7 @@ func TestObject_Value(t *testing.T) {
 	// the exported Go constructor never leaks core.ErrArgCount: a Go caller has no dispatcher to translate it
 	_, err = fin.NewTieredChargesFrom("fin.tiered_charges", []core.Value{core.IntValue(1), core.IntValue(2)})
 	require.False(t, errors.Is(err, core.ErrArgCount))
-	require.Equal(t, "wrong_num_arguments: (fin.tiered_charges) expected (text) | (bands, min, max), got 2 arguments", err.Error())
+	require.Equal(t, "wrong_num_arguments: (fin.tiered_charges) expected (text) | (bands, min, max), got (int, int)", err.Error())
 
 	// the fin tables: the binary form is the text form, re-validated through the constructor on decode
 	for _, tc := range []struct {

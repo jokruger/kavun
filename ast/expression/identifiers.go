@@ -26,6 +26,9 @@ type Param struct {
 	Soft    bool           // ?name
 	SoftPos core.Pos       // the '?' of a soft name; NoPos when none
 	Default ast.Expression // nil: none
+	// DefaultText is the default as a callable's template quotes it, read by the parser from the source as written
+	// (comments dropped, the space between tokens one space): the same at every optimization level.
+	DefaultText string
 }
 
 // Param answers the declaration of parameter i: the zero Param for a bare name.

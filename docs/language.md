@@ -1383,6 +1383,35 @@ f(1, 2)         // []
 format(f)       // "<compiled-function:f/2+>"
 ```
 
+A parameter marked `?` or given a default value is **optional**: a call may leave it out. Optional parameters come
+after the required ones and before a rest:
+
+| parameter | `f()` | `f(undefined)` |
+| --- | --- | --- |
+| `x` | `wrong_num_arguments` | `x` is `undefined` |
+| `?x` | `x` is `undefined` | `x` is `undefined` |
+| `x = 10` | `x` is `10` | `x` is `undefined` |
+| `?x = 10` | `x` is `10` | `x` is `10` |
+
+`?` says the caller may have no value — not written, or `undefined`, the same thing; the default is what the
+parameter holds then. Without `?`, the default is for an argument not written, and an explicit `undefined` is a
+value the parameter holds. A default is evaluated at each call that needs it, in parameter order, so `xs = []` is a
+new array per call; it may use the parameters before it (`func(a, b = a * 2)`) — reading its own parameter or a
+later one is a compile error, also when a variable outside the function has that name: the parameter list is one
+scope, so the name is the parameter (rename the parameter to read the outer variable). A default that raises raises at that call. A lambda takes the same list:
+
+```go
+pad := func(s, width, fill = ' ') { return s.pad_start(width, fill) }
+pad("7", 3)           // "  7"
+pad("7", 3, '0')      // "007"
+scale := (x, ?by = 2) => x * by
+scale(5)              // 10
+scale(5, undefined)   // 10
+f := func(a, b = 1, ...rest) { return [a, b, rest] }
+f(1)                  // [1, 1, []]
+f(1, 2, 3)            // [1, 2, [3]]
+```
+
 A name appears once per parameter list, the variadic rest included, and only `_` may repeat; any other repeated
 name is a compile error:
 
@@ -1392,10 +1421,11 @@ g := func(a, a) { return a }       // compile error: 'a' used more than once in 
 h := (a, ...a) => a                // compile error: 'a' used more than once in parameters
 ```
 
-A function's **arity** is the count of its fixed parameters, and a variadic one accepts that many **or more**:
-`func(a, b, ...rest)` has arity 2 and renders `/2+`. Every callable — builtins and bound members included —
-answers the same pair, and a member that takes a callback calls it in the fewest form it accepts
-([types.md § Lambda callbacks](types.md#lambda-callbacks)).
+A function's **arity** is the count of its required parameters, and one with an optional parameter or a rest is
+variadic: it accepts that many **or more**. `func(a, b, ...rest)` has arity 2 and renders `/2+`, `func(x, i = 0)`
+arity 1, `/1+`. Every callable — builtins and bound members included — answers the same pair, and a member that
+takes a callback calls it in the fewest form it accepts ([types.md § Lambda callbacks](types.md#lambda-callbacks)):
+`xs.map(func(x, i = 0) { … })` is called with the element alone.
 
 A function value's **name** — shown in its render and in its wrong-count errors — is the **static path** it is
 defined at: walking outward from the literal, each step that is a static name adds a segment (the variable it is
@@ -1792,12 +1822,15 @@ frame is shown, at the call that entered the next one — a deferred call's at i
 `(deferred)` ([Deferred calls](#deferred-calls)). Common runtime errors:
 
 - `invalid_binary_operator: T op T` - operator not supported for the given types
-- `wrong_num_arguments: (f) expected (a, b), got 1 argument` - a script function called with the wrong count,
-  named by its name (`(anonymous@q.kvn:3:9)` for an anonymous one) and quoting its parameter list, the same
-  message for a direct, deferred or callback call
-- `wrong_num_arguments: (join) expected ([sep]), got 2 arguments` - a builtin, module function or member called
-  with a count its signature template does not accept; the template is quoted verbatim, several readings joined
-  with ` | ` (`(range) expected () | (x) | (start, stop[, step]), got 4 arguments`)
+- `wrong_num_arguments: (f) expected (a, b), got (int)` - a script function called with the wrong count,
+  named by its name (`(anonymous@q.kvn:3:9)` for an anonymous one) and quoting its parameter list as written,
+  the same message for a direct, deferred or callback call
+- `wrong_num_arguments: (join) expected ([sep]), got (string, string)` - a builtin, module function or member
+  called with a count its signature template does not accept; the template is quoted verbatim, several readings
+  joined with ` | ` (`(range) expected () | (x) | (start, stop[, step]), got (int, int, int, int)`)
+
+  The `got` part lists the types of the arguments passed, never their values: `got ()` for none, and past eight
+  the count of the others (`got (int, int, int, int, int, int, int, int, …, 492 more)`).
 - `not_callable: type T is not callable` - tried to call a non-function value
 - `unresolved reference 'x'` - variable not declared
 - `'x' is not declared` - `=`, `?=`, a compound assignment or `++`/`--` on a name no scope declares (a compile

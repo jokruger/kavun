@@ -16,13 +16,14 @@ import (
 
 // Declarations by type. The parser accepts every declaration form; the compiler checks the type expressions
 // (lowerDeclarations) and compiles the untyped ones — `any x`, `any x = e`, `any ?x`, `for any i = 0; …`,
-// `for any k, any v in xs`, `any a, any ?b, any ...rest = v`, `func(any a, any ...rest)`, `func(a) any r { }` — as
-// the forms they are spelled as without a type: `x := e`, `a, ?b, ...rest := v`, `func(a, ...rest)`. Every other
-// declaration that parses is refused with typeDeclNotImplemented.
+// `for any k, any v in xs`, `any a, any ?b, any ...rest = v`, `func(a) any r { }` — as the forms they are spelled
+// as without a type: `x := e`, `a, ?b, ...rest := v`. A parameter list keeps its declarations: an untyped or `any`
+// parameter, optional (`?a`) or with a default (`a = 1`), is compiled as written (compileFunctionExpr), and the
+// template quotes it. Every other declaration that parses is refused with typeDeclNotImplemented.
 
 // typeDeclNotImplemented is the compile error of a declaration form the compiler does not support yet: a type other
-// than `any`, an optional parameter or a default value, a result other than one named `any` result, a result value,
-// several results, `return a, b` and `return xs...`.
+// than `any`, a result other than one named `any` result, a result value, several results, `return a, b` and
+// `return xs...`.
 const typeDeclNotImplemented = "type declarations are not implemented yet"
 
 // The refusals of a type expression, for good.
@@ -131,13 +132,6 @@ func (c *Compiler) checkTypeExpr(te *ast.TypeExpr, s typeSlot, name string) erro
 	}
 	return nil
 }
-
-// posNode is a position of the source as an error's node: the '?' of an optional parameter.
-type posNode core.Pos
-
-func (n posNode) Pos() core.Pos  { return core.Pos(n) }
-func (n posNode) End() core.Pos  { return core.Pos(n) + 1 }
-func (n posNode) String() string { return "?" }
 
 // declaredUnpackCountHint is the hint of a destructuring declared with `any` whose literal value has more or fewer
 // positions than its targets: core.UnpackCountHint, the targets written declared.
@@ -262,7 +256,8 @@ func (c *Compiler) lowerForIn(n *statement.ForIn) error {
 	return nil
 }
 
-// lowerFunctionType checks a function's parameter and result declarations, and drops the `any` of its parameters.
+// lowerFunctionType checks a function's parameter and result declarations. The parameters keep theirs: an `any`
+// parameter is compiled as an untyped one, and the template quotes the list as written.
 func (c *Compiler) lowerFunctionType(ft *expression.FunctionType) error {
 	// the refusals for good first, over the parameters and the results: `func(int a) r { }` is "unknown type 'r'"
 	params := ft.Params
@@ -297,18 +292,11 @@ func (c *Compiler) lowerFunctionType(ft *expression.FunctionType) error {
 		}
 	}
 
-	for i, id := range params.List {
-		d := params.Param(i)
-		switch {
-		case d.Type != nil && !d.Type.IsAny():
+	for i := range params.List {
+		if d := params.Param(i); d.Type != nil && !d.Type.IsAny() {
 			return c.notImplemented(d.Type)
-		case d.Soft:
-			return c.notImplemented(posNode(d.SoftPos)) // an optional parameter, at its '?'
-		case d.Default != nil:
-			return c.notImplemented(id) // an optional parameter
 		}
 	}
-	params.Params = nil
 
 	switch {
 	case len(ft.Results) == 0:
@@ -351,8 +339,10 @@ func declarationLeft(node ast.Node) bool {
 	case *statement.ForIn:
 		return n.KeyDecl != nil || n.ValueDecl != nil
 	case *expression.Function:
-		if n.Type.Params.Params != nil {
-			return true
+		for _, d := range n.Type.Params.Params {
+			if d.Type != nil && !d.Type.IsAny() {
+				return true
+			}
 		}
 		for _, r := range n.Type.Results {
 			if !r.Type.IsAny() || r.Value != nil || r.Name == nil {

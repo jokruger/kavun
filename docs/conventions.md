@@ -86,7 +86,7 @@ question — "what exactly does `bytes.keep("ab")` do?" — should be answerable
   when variadic. A fixed body indexes `args[N-1]` unguarded. A body whose template names an upper bound
   (`([sep])`) or a gap (`(a[, b, c])`, `() | (text) | (bands, min, max)`) keeps that one check and refuses by
   `return Undefined, ErrArgCount`; the dispatcher turns the sentinel into the `wrong_num_arguments` error quoting
-  the template (`(join) expected ([sep]), got 2 arguments`), so a body never spells its own template. A count the
+  the template (`(join) expected ([sep]), got (string, string)`), so a body never spells its own template. A count the
   template accepts is never a count error: an argument of the wrong type for the reading that count selects is
   `invalid_argument_type`. `errs.NewWrongNumArgumentsError` is called only by `core.ArgCountError` — the VM's
   script-function paths reach it through `CompiledFunction.ArgCountError` (`TestArgCountSingleSource`); a host hook with no declaration (`CallNamedMethod`, a host
@@ -259,7 +259,8 @@ The directive kinds:
 `<template>` is a signature template (package `signature`, grammar in its package doc — see [Arity and
 templates](#arity-and-templates)). The grammar takes any script identifier as a parameter name and lets the blank
 `_` repeat; `kavun-gen` holds native declarations to the convention: every parameter name lowercase ASCII
-snake_case (`[a-z_][a-z0-9_]*`), each one once per reading, the blank included.
+snake_case (`[a-z_][a-z0-9_]*`), each one once per reading, the blank included, and no parameter typed or marked
+optional (`int n`, `?x`, `x = 1` are a script function's header; a native's optional parameters are a group).
 
 `pure`/`impure` is the purity claim (the optimizer may fold a `pure` entry — [purity.md](purity.md)); `->
 <result>` is free text for the page only. `go generate ./...` runs two tools in turn (`gen.go`):
@@ -641,13 +642,14 @@ Every callable — script function, builtin, module function, bound member, host
 
 | term | meaning |
 | --- | --- |
-| **arity** `N` | the count of fixed parameters |
+| **arity** `N` | the count of required parameters |
 | **variadic** | the callable also accepts more; the tail is its **rest** |
 | accepts `k` | `k == N`, or variadic and `k > N` |
 | render | the name, then `/N` fixed, `/N+` variadic ("N or more"): `<compiled-function:f/2+>`, `<builtin-function:min/1+>` |
 
 A script function's rest is its last parameter, an immutable array (`[]` when nothing follows):
-`func(a, b, ...c)` has arity 2 and is variadic. A native function declares its parameters with a **signature
+`func(a, b, ...c)` has arity 2 and is variadic; so is a script function with an optional parameter (`?x`,
+`x = d`, which a call may leave out): `func(a, ?b, c = 1)` has arity 1. A native function declares its parameters with a **signature
 template** — the parameter list a script author would write for the same body, receiver excluded:
 
 | grammar | example | pair |
@@ -664,11 +666,14 @@ share a count but differ by role belong in prose.
 The dispatcher checks the floor from the template before the body runs (see [Implementing
 members](#implementing-members-methods-tables)); a body keeps only a bound or a gap on its rest and refuses with
 `core.ErrArgCount`. A wrong count raises `wrong_num_arguments` in one shape: a native callable quotes its
-template — `(join) expected ([sep]), got 2 arguments`, `(range) expected () | (x) | (start, stop[,
-step]), got 4 arguments`; a script function quotes the template the compiler spells from its parameter list,
-under its name — `(f) expected (a, b), got 1 argument`, `(anonymous@q.kvn:3:9) expected (a, ...rest), got 0
-arguments`; a callable without a template (a closure built with `core.SignatureOf`) states its pair — `(f)
-expected 2 arguments, got 1 argument`, `(f) expected 2 or more arguments, got 0 arguments`.
+template — `(join) expected ([sep]), got (string, string)`, `(range) expected () | (x) | (start, stop[,
+step]), got (int, int, int, int)`; a script function quotes its parameter list as written, under its name —
+`(f) expected (a, b), got (int)`, `(anonymous@q.kvn:3:9) expected (a, ...rest), got ()`, `(g) expected (any a,
+?b, c = a * 2), got ()`; a callable without a template (a closure built with `core.SignatureOf`) states its pair —
+`(f) expected 2 arguments, got (int)`, `(f) expected 2 or more arguments, got ()`. The `got` part lists the types
+of the arguments passed (`core.StaticTypeName`), never their values; past eight it counts the others
+(`got (int, int, int, int, int, int, int, int, …, 492 more)`). `core.ArgCountError` takes the arguments and only
+reads them.
 
 ### Callbacks
 

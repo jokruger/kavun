@@ -567,6 +567,9 @@ func (c *Compiler) compileIdentifier(node *expression.Identifier) (err error) {
 	if !ok {
 		return c.unresolvedError(node, node.Name)
 	}
+	if c.laterParams != nil && slices.Contains(c.laterParams, symbol) {
+		return c.laterParamError(node, symbol)
+	}
 
 	switch symbol.Scope {
 	case ScopeGlobal:
@@ -691,10 +694,10 @@ func (c *Compiler) compileFunctionExpr(node *expression.Function, name string) (
 	//    `if f := func() { x := 1; x := 2 }(); ...`
 	// Its own body is an unrelated scope, so compilingInit must not leak into it and suppress a genuine redeclaration
 	// there.
-	savedCompilingInit := c.compilingInit
-	c.compilingInit = false
+	savedCompilingInit, savedLaterParams := c.compilingInit, c.laterParams
+	c.compilingInit, c.laterParams = false, nil
 	defer func() {
-		c.compilingInit = savedCompilingInit
+		c.compilingInit, c.laterParams = savedCompilingInit, savedLaterParams
 	}()
 
 	// A name appears once per parameter list ('_' may repeat); a variadic rest counts as a parameter.
@@ -709,9 +712,11 @@ func (c *Compiler) compileFunctionExpr(node *expression.Function, name string) (
 		seen[p.Name] = true
 	}
 
-	for _, p := range node.Type.Params.List {
+	params := make([]*Symbol, len(node.Type.Params.List))
+	for i, p := range node.Type.Params.List {
 		s := c.symbolTable.Define(p.Name)
 		s.LocalAssigned = true // function arguments is not assigned directly.
+		params[i] = s
 	}
 
 	// Optional named result: define a local right after parameters.
@@ -733,6 +738,12 @@ func (c *Compiler) compileFunctionExpr(node *expression.Function, name string) (
 		s := c.symbolTable.Define(rn)
 		s.LocalAssigned = true
 		namedResult = s.Index + 1
+		params = append(params, s) // a default may not read it either
+	}
+
+	numOptional, err := c.compileDefaults(node.Type.Params, params)
+	if err != nil {
+		return err
 	}
 
 	if err = c.CompileNode(node.Body); err != nil {
@@ -827,6 +838,7 @@ func (c *Compiler) compileFunctionExpr(node *expression.Function, name string) (
 		NumLocals:     numLocals,
 		MaxStack:      ComputeMaxStack(instructions),
 		NumParameters: l,
+		NumOptional:   numOptional,
 		NamedResult:   namedResult,
 		VarArgs:       node.Type.Params.VarArgs,
 		Info:          core.FuncInfo{Name: name, Loc: c.loc(node.Pos()), Sig: sig},
@@ -854,10 +866,95 @@ func (c *Compiler) compileFunctionExpr(node *expression.Function, name string) (
 // bodySignature is the signature of a body the VM calls with no arguments: the main script and a module's body.
 var bodySignature = core.MustSignature("()")
 
+// compileDefaults compiles the prologue of a function whose parameters are params (their symbols, in order; the
+// named result's last when there is one) and answers the count of its optional parameters. An omitted argument
+// reaches the callee as undefined (the VM fills it); then, in parameter order:
+//
+//   - `x = d` stores d when the call omitted the argument (JumpPassed skips it otherwise), so an explicit undefined
+//     is what x holds;
+//   - `?x = d` stores d when x is undefined — omitted or passed undefined alike (JumpDefined);
+//   - `?x` holds what was passed, undefined when omitted: no code.
+//
+// A default is evaluated at each call that needs it and may read the parameters before it; reading its own or a
+// later one (or the named result) is a compile error — its value is not set yet.
+func (c *Compiler) compileDefaults(list *expression.Identifiers, params []*Symbol) (numOptional int, err error) {
+	for i := range list.List {
+		if list.VarArgs && i == len(list.List)-1 {
+			break // the rest is never optional
+		}
+		d := list.Param(i)
+		if !d.Soft && d.Default == nil {
+			continue
+		}
+		numOptional++
+		if d.Default == nil {
+			continue
+		}
+		var skip int
+		if d.Soft {
+			if _, err = c.emit(d.Default, NewLoadLocal(params[i].Index)); err != nil {
+				return 0, err
+			}
+			skip, err = c.emit(d.Default, NewJumpDefined(0, 0))
+		} else {
+			skip, err = c.emit(d.Default, NewJumpPassed(i, 0))
+		}
+		if err != nil {
+			return 0, err
+		}
+		c.laterParams, c.laterResult = params[i:], nil
+		if len(params) > len(list.List) {
+			c.laterResult = params[len(params)-1]
+		}
+		err = c.CompileNode(d.Default)
+		c.laterParams, c.laterResult = nil, nil
+		if err != nil {
+			return 0, err
+		}
+		if _, err = c.emit(d.Default, NewStoreLocal(params[i].Index)); err != nil {
+			return 0, err
+		}
+		if err = c.changeJumpAddr(skip, len(c.currentInstructions())); err != nil {
+			return 0, err
+		}
+	}
+	return numOptional, nil
+}
+
+// laterParamError refuses a default that reads sym — its own parameter (c.laterParams[0]), a later one or the named
+// result (the last of c.laterParams when the function has one, c.laterResult): its value is not set when the default
+// runs. The parameter list is one scope, so the name is that slot even where a variable outside the function has it
+// too; the message then says so, and the hint renames the slot, after which the default reads the outer variable.
+func (c *Compiler) laterParamError(node ast.Node, sym *Symbol) error {
+	const rule = "a default may read only the parameters before it"
+	name := sym.Name
+	what := "parameter " + name + ", declared after this default"
+	switch {
+	case sym == c.laterParams[0]:
+		what = "parameter " + name + " itself"
+	case sym == c.laterResult:
+		what = "named result " + name + ", set only when the body runs"
+	}
+	outer := c.symbolTable.DefinedOutside(name)
+	if outer == nil {
+		return c.errorf(node, "%s: '%s' here is the %s", rule, name, what)
+	}
+	other := "outer " + name
+	if outer.Scope == ScopeBuiltin {
+		other = "builtin " + name
+	}
+	slot := "parameter"
+	if sym == c.laterResult {
+		slot = "result"
+	}
+	h := hint.Fit("rename the " + slot + " " + name + " to read the " + other + " here")
+	return c.errorHint(node, h, "'%s' here is the %s, not the %s: %s", name, what, other, rule)
+}
+
 // parameterSignature builds a function literal's signature from its parameter list, spelled as the script author
-// wrote it: "()", "(a, b)", "(a, ...rest)", "(_, _)". A bare-placeholder lambda (`_ + 1`) is spelled with the
-// blanks the author wrote, not the parameter names the desugaring generated. The template goes through
-// core.ParseSignature, so a parameter list it refuses is a compiler defect, answered as an error.
+// wrote it: "()", "(a, b)", "(a, ...rest)", "(_, _)", "(any a, ?b, c = a * 2)". A bare-placeholder lambda (`_ + 1`)
+// is spelled with the blanks the author wrote, not the parameter names the desugaring generated. The template goes
+// through core.ParseSignature, so a parameter list it refuses is a compiler defect, answered as an error.
 func parameterSignature(params *expression.Identifiers) (core.Signature, error) {
 	var b strings.Builder
 	b.WriteByte('(')
@@ -865,17 +962,38 @@ func parameterSignature(params *expression.Identifiers) (core.Signature, error) 
 		if i > 0 {
 			b.WriteString(", ")
 		}
+		d := params.Param(i)
+		if d.Type != nil {
+			b.WriteString(d.Type.String())
+			b.WriteByte(' ')
+		}
 		if params.VarArgs && i == len(params.List)-1 {
 			b.WriteString("...")
+		}
+		if d.Soft {
+			b.WriteByte('?')
 		}
 		if isPlaceholderParam(p.Name) {
 			b.WriteByte('_')
 		} else {
 			b.WriteString(p.Name)
 		}
+		if d.Default != nil {
+			b.WriteString(" = ")
+			b.WriteString(defaultText(d))
+		}
 	}
 	b.WriteByte(')')
 	return core.ParseSignature(b.String())
+}
+
+// defaultText answers a default as the template quotes it: the text the parser read from the source as written
+// (expression.Param.DefaultText), the rendering only for a tree built without one.
+func defaultText(d expression.Param) string {
+	if d.DefaultText == "" {
+		return d.Default.String()
+	}
+	return d.DefaultText
 }
 
 // moduleAllowed is the compile-time grant: every module after AllowAllModules, the named ones when a set was
@@ -2906,7 +3024,7 @@ func (c *Compiler) optimizeFunc(node ast.Node) (err error) {
 		newInsts = append(newInsts, ci)
 
 		switch ci.Op {
-		case opcodes.Jump, opcodes.JumpFalsy, opcodes.AndJump, opcodes.OrJump, opcodes.JumpDefined:
+		case opcodes.Jump, opcodes.JumpFalsy, opcodes.AndJump, opcodes.OrJump, opcodes.JumpDefined, opcodes.JumpPassed:
 			reachableDsts[int(ci.Op3)] = true
 		case opcodes.Return:
 			deadCode = true
@@ -2926,7 +3044,7 @@ func (c *Compiler) optimizeFunc(node ast.Node) (err error) {
 
 	err = iterateInstructions(newInsts, func(pos int, ci bc.Instruction) (bool, error) {
 		switch ci.Op {
-		case opcodes.Jump, opcodes.JumpFalsy, opcodes.AndJump, opcodes.OrJump, opcodes.JumpDefined:
+		case opcodes.Jump, opcodes.JumpFalsy, opcodes.AndJump, opcodes.OrJump, opcodes.JumpDefined, opcodes.JumpPassed:
 			newDst, ok := posMap[int(ci.Op3)]
 			if ok {
 				t := ci

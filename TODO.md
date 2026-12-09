@@ -32,6 +32,9 @@ A model (or a newcomer) does not know Kavun; what counts is how fast a wrong att
   from decoded data, whose field names are data), so `r.nmae` on `{name: 1}` gets only the `r.?nmae` advice. A way
   to tell a record built from a literal in the script from one built from data would bring did-you-mean back for the
   former.
+- **T194** · A declaration word from another language — `let x = 1` (also `const`, `val`, `local`, `my`) reads as a
+  declaration of the unknown type `let` (compile error "unknown type 'let'", table C's `write x := …`). The writer
+  most likely meant to declare a variable: give the hint `write any x = 1` (or `x := 1`) written from the source.
 
 ## 2. Loud mistakes: language rulings to design
 

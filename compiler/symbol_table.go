@@ -152,6 +152,18 @@ func (t *SymbolTable) Resolve(
 	return symbol, depth, true
 }
 
+// DefinedOutside answers the symbol a scope enclosing this one — an outer block or function, the globals, the
+// builtins — defines for name, the innermost; nil when none does. It defines nothing (unlike Resolve, it never
+// records a free variable).
+func (t *SymbolTable) DefinedOutside(name string) *Symbol {
+	for s := t.parent; s != nil; s = s.parent {
+		if sym, ok := s.store[name]; ok {
+			return sym
+		}
+	}
+	return nil
+}
+
 // Fork creates a new symbol table for a new scope.
 func (t *SymbolTable) Fork(block bool) *SymbolTable {
 	return &SymbolTable{

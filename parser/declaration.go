@@ -494,9 +494,43 @@ func (p *Parser) parseParam() (*expression.Identifier, expression.Param, bool, b
 			p.error(pos, restDefaultMsg)
 		}
 		d.Default = p.parseExpr()
+		d.DefaultText = p.defaultText(d.Default)
 		declared = true
 	}
 	return id, d, declared, rest
+}
+
+// defaultText answers a parameter's default as a callable's template quotes it: its tokens as written, read from
+// the source before anything rewrites the tree — a comment dropped, and whatever stands between two tokens (spaces,
+// a line break, a comment) one space, so the text is one line however the default was written. A default whose
+// source cannot be read is its rendering.
+func (p *Parser) defaultText(e ast.Expression) string {
+	text, ok := p.sourceText(exprSpan(e))
+	if !ok {
+		return e.String()
+	}
+	src := []byte(text)
+	file := ast.NewFileSet().AddFile("", -1, len(src))
+	sc := NewScanner(file, src, nil, ScanComments|DoNotInsertSemis)
+	var b strings.Builder
+	end, gap := 0, false
+	for {
+		tok, _, pos := sc.Scan()
+		if tok == tokens.EOF || tok == tokens.Illegal {
+			break
+		}
+		if tok == tokens.Comment {
+			gap = true
+			continue
+		}
+		start := int(pos) - file.Base
+		if b.Len() > 0 && (gap || start > end) {
+			b.WriteByte(' ')
+		}
+		b.Write(src[start:sc.offset])
+		end, gap = sc.offset, false
+	}
+	return b.String()
 }
 
 // checkParamOrder reports a required parameter written after an optional one ('?name' or a default value).

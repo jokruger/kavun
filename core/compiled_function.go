@@ -19,10 +19,14 @@ type FunctionProto struct {
 	SourceMap     map[int]Pos
 	NumLocals     int // number of local variables (including function parameters)
 	MaxStack      int // estimated maximum operand-stack depth which can be reached during execution
-	NumParameters int
+	NumParameters int // parameter slots, the rest's included
 	NamedResult   int // local-slot index of function's named result: 0 = no named result, N > 0 means slot N-1
 	VarArgs       bool
 	Info          FuncInfo // name, definition location, signature (template from the parameter list), result
+	// NumOptional counts the optional parameters (`?x`, `x = d`): the last NumOptional slots before the rest. A call
+	// may omit them; the VM fills an omitted one with undefined and the callee's prologue applies its default. Last:
+	// the call path reads the fields above on every call, this one only when a call omits an argument.
+	NumOptional int
 }
 
 // CompiledFunction is a script function value: its literal's shared FunctionProto (fields promoted, so fn.NumLocals
@@ -43,27 +47,39 @@ func NewCompiledFunctionValue(proto *FunctionProto, free []*Value) Value {
 	return Value{Type: value.CompiledFunction, Immutable: true, Ptr: unsafe.Pointer(o)}
 }
 
-// Arity answers the count of FIXED parameters: NumParameters is the slot count, which includes the rest slot of a
-// variadic function, so `func(a, b, ...c)` has NumParameters 3 and arity 2 (variadic: accepts 2 or more).
+// NumFixed answers the count of parameters before the rest: NumParameters is the slot count, which includes the
+// rest slot of a variadic function, so `func(a, b = 1, ...c)` has NumParameters 3 and 2 fixed parameters.
 // A VarArgs function with NumParameters 0 cannot be compiled; a forged one is out of contract (bytecode is trusted
 // or refused, never partially checked).
-func (o *FunctionProto) Arity() int {
+func (o *FunctionProto) NumFixed() int {
 	if o.VarArgs {
 		return o.NumParameters - 1
 	}
 	return o.NumParameters
 }
 
-// ArgCountError is the wrong_num_arguments error of a call that passed n arguments to this function — direct,
-// deferred or as a callback alike: the function by its display name and its template, as a native's —
-// "(f) expected (a, b), got 1 argument", "(anonymous@q.kvn:3:6) expected (a, ...rest), got 0 arguments".
-// A proto with no template (one built by hand) states its pair instead, never counting the rest slot.
-func (o *FunctionProto) ArgCountError(n int) error {
+// Arity answers the count of REQUIRED parameters, the fewest arguments a call passes: the fixed parameters but the
+// optional ones, never the rest slot — `func(a, b, ...c)` has arity 2, `func(a, ?b, c = 1)` arity 1.
+func (o *FunctionProto) Arity() int {
+	return o.NumFixed() - o.NumOptional
+}
+
+// IsVariadic reports whether the function accepts a count other than its arity: it has a rest or an optional
+// parameter. The pair (Arity, IsVariadic) is what a callable answers; the exact range is the template's.
+func (o *FunctionProto) IsVariadic() bool {
+	return o.VarArgs || o.NumOptional > 0
+}
+
+// ArgCountError is the wrong_num_arguments error of a call that passed args to this function — direct, deferred or
+// as a callback alike: the function by its display name and its template, as a native's — "(f) expected (a, b),
+// got (int)", "(anonymous@q.kvn:3:6) expected (a, ...rest), got ()". A proto with no template (one built by hand)
+// states its pair instead, never counting the rest slot. args is read, never kept or mutated.
+func (o *FunctionProto) ArgCountError(args []Value) error {
 	sig := o.Info.Sig
 	if sig.Template() == "" {
-		sig = SignatureOf(o.Arity(), o.VarArgs)
+		sig = SignatureOf(o.Arity(), o.IsVariadic())
 	}
-	return ArgCountError(sig, o.Info.DisplayName(), n)
+	return ArgCountError(sig, o.Info.DisplayName(), args)
 }
 
 func (o *FunctionProto) HasNamedResult() bool {
@@ -129,6 +145,7 @@ func (o *CompiledFunction) EncodeBinary() ([]byte, error) {
 	b = binary.AppendUint64(b, uint64(o.NumLocals))
 	b = binary.AppendUint64(b, uint64(o.MaxStack))
 	b = binary.AppendUint64(b, uint64(o.NumParameters))
+	b = binary.AppendUint64(b, uint64(o.NumOptional))
 	b = binary.AppendUint64(b, uint64(o.NamedResult))
 
 	if o.VarArgs {
@@ -229,6 +246,10 @@ func (o *CompiledFunction) DecodeBinary(data []byte) error {
 	if err != nil {
 		return err
 	}
+	numOptional, err := binary.ReadUint64(data, &offset, "compiled function num optional")
+	if err != nil {
+		return err
+	}
 	namedResult, err := binary.ReadUint64(data, &offset, "compiled function named result")
 	if err != nil {
 		return err
@@ -249,6 +270,10 @@ func (o *CompiledFunction) DecodeBinary(data []byte) error {
 	p.MaxStack = int(maxStack)
 	p.NumParameters = int(numParameters)
 	p.NamedResult = int(namedResult)
+	if numOptional > uint64(p.NumFixed()) {
+		return fmt.Errorf("compiled function layout: num optional %d out of range: %d fixed parameters", numOptional, p.NumFixed())
+	}
+	p.NumOptional = int(numOptional)
 
 	if err := p.decodeInfo(data, &offset); err != nil {
 		return err
@@ -295,7 +320,7 @@ func (p *FunctionProto) decodeInfo(data []byte, offset *int) error {
 
 	var sig Signature
 	if len(template) == 0 {
-		sig = SignatureOf(p.Arity(), p.VarArgs)
+		sig = SignatureOf(p.Arity(), p.IsVariadic())
 	} else if sig, err = ParseSignature(string(template)); err != nil {
 		return fmt.Errorf("compiled function signature: %w", err)
 	}
@@ -337,7 +362,7 @@ func compiledFunctionTypeName(v Value) string {
 	if o == nil { // a value whose decoding failed is named in the decode error
 		return "<compiled-function>"
 	}
-	if o.VarArgs {
+	if o.IsVariadic() {
 		return fmt.Sprintf("<compiled-function:%s/%d+>", o.Info.DisplayName(), o.Arity())
 	}
 	return fmt.Sprintf("<compiled-function:%s/%d>", o.Info.DisplayName(), o.Arity())
@@ -361,7 +386,7 @@ func callableFormat(v Value, sp fspec.FormatSpec) (string, error) {
 }
 
 func compiledFunctionTypeIsVariadic(v Value) bool {
-	return (*CompiledFunction)(v.Ptr).VarArgs
+	return (*CompiledFunction)(v.Ptr).IsVariadic()
 }
 
 // compiledFunctionTypeFuncInfo answers the literal's descriptor, shared by all its closures.
@@ -369,7 +394,8 @@ func compiledFunctionTypeFuncInfo(v Value) (FuncInfo, bool) {
 	return (*CompiledFunction)(v.Ptr).Info, true
 }
 
-// compiledFunctionTypeArity answers the fixed-parameter count, never the rest slot (see CompiledFunction.Arity).
+// compiledFunctionTypeArity answers the required-parameter count, never an optional one or the rest slot (see
+// FunctionProto.Arity).
 func compiledFunctionTypeArity(v Value) int {
 	return (*CompiledFunction)(v.Ptr).Arity()
 }

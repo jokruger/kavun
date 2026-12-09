@@ -84,6 +84,26 @@ a ?? b:      <a> JUMP_DEFINED(JumpKeep, end)  <b>  end:
 `x.?name(args)` is not a member call (`CallMember`): it is the soft `AccessProperty` and a `CallFunction` of what it
 read — a bound member, a field's function, or `undefined`, whose call raises `not_callable`.
 
+## Optional parameters
+
+A compiled function records its parameter slots (`NumParameters`, the rest's included), whether the last is a rest
+(`VarArgs`) and how many of the slots before the rest are optional (`NumOptional`: `?x`, `x = d`). Every path that
+enters it — a call (spread or not, a recursive call in tail position included), a callback through `VM.Call`, a
+deferred call — accepts a count from the required parameters up to the slots (any count above with a rest), and
+otherwise raises `wrong_num_arguments`. An omitted optional argument is filled with `undefined` (and a rest with no
+argument is an empty array), so the callee always starts with all its parameter slots, and the callee slot below
+them — where `Return` writes the result — holds the count the call passed, as an int. A call that passes every
+argument leaves the callee there and stores nothing for the defaults.
+
+The defaults are code at the head of the callee, in parameter order. `JumpPassed` jumps to `Op3` when the call passed
+the argument of parameter `Op2` (the callee slot holds no int, or one above `Op2`); it pushes and pops nothing:
+
+```text
+x = d:       JUMP_PASSED(i, end)  <d> STORE_LOCAL(i)  end:
+?x = d:      LOAD_LOCAL(i) JUMP_DEFINED(0, end)  <d> STORE_LOCAL(i)  end:
+?x:          (no code: an omitted argument is undefined)
+```
+
 ## Multi-reads
 
 `AccessIndexN` is the key list `x[k1, ?k2, …]` (stack: receiver, item1 … itemN; it pushes one array):
@@ -170,7 +190,7 @@ little-endian:
   without it reads as before); a *major* bump is a change of
   meaning (an operand layout, a moved or reused id or slot, a `Bytecode`/`core.Static`/`core.CompiledFunction`
   field — its `core.FunctionProto` and `core.FuncInfo` included — the envelope or gob format). A behaviour fix bumps nothing.
-  This engine's core version is 4.4.
+  This engine's core version is 5.0.
 - **host version** — `core.SetHostVersion`, the embedder's, by the same two rules for its own types, modules and
   grant policy. `0.0` means unset, which is legal only while no embedder type or module is registered.
 

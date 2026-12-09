@@ -211,7 +211,7 @@ func (b *StaticBuilder) AddUUID(v uuid.UUID) int {
 }
 
 func (b *StaticBuilder) AddCompiledFunction(v core.CompiledFunction) int {
-	s := fmt.Sprintf("%v %v %d %d %d %v %d %q %q %d %d %q %q", v.Instructions, v.SourceMap, v.NumLocals, v.MaxStack, v.NumParameters, v.VarArgs, v.NamedResult,
+	s := fmt.Sprintf("%v %v %d %d %d %d %v %d %q %q %d %d %q %q", v.Instructions, v.SourceMap, v.NumLocals, v.MaxStack, v.NumParameters, v.NumOptional, v.VarArgs, v.NamedResult,
 		v.Info.Name, v.Info.Loc.File, v.Info.Loc.Line, v.Info.Loc.Column, v.Info.Sig.Template(), v.Info.Result)
 	if i, ok := b.compiledFunctions[s]; ok {
 		return i

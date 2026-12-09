@@ -94,7 +94,7 @@ func TestSignedCompile(t *testing.T) {
 		require.NoError(t, PrintInfo(&out, bytes.NewReader(data), signer))
 		return out.String()
 	}
-	core := "core version:  4.4 (this engine: 4.4)\nhost version:  0.0 (this process: 0.0)\n"
+	core := "core version:  5.0 (this engine: 5.0)\nhost version:  0.0 (this process: 0.0)\n"
 	rest := "imports:       math\nbindings:      (none)\n"
 	require.Equal(t, core+"signed:        yes (not checked: no key)\n"+rest, info(signedData, nil))
 	require.Equal(t, core+"signed:        yes, signature valid\n"+rest, info(signedData, key))

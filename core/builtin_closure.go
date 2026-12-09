@@ -78,20 +78,20 @@ func builtinClosureTypeCall(vm VM, v Value, args []Value) (Value, error) {
 // CALLABLE-DEPENDENT by contract.
 func (f *BuiltinClosure) Call(vm VM, args []Value) (Value, error) {
 	if !f.Sig.admitsFloor(len(args)) {
-		return closureCountRefused(f, len(args))
+		return closureCountRefused(f, args)
 	}
 	res, err := f.Func(vm, args)
 	if err != nil {
-		return closureResult(f, len(args), res, err)
+		return closureResult(f, args, res, err)
 	}
 	return res, nil
 }
 
 // closureCountRefused and closureResult are Call's error paths, out of line so Call stays small enough to inline.
-func closureCountRefused(f *BuiltinClosure, n int) (Value, error) {
-	return Undefined, ArgCountError(f.Sig, f.Name, n)
+func closureCountRefused(f *BuiltinClosure, args []Value) (Value, error) {
+	return Undefined, ArgCountError(f.Sig, f.Name, args)
 }
 
-func closureResult(f *BuiltinClosure, n int, res Value, err error) (Value, error) {
-	return countResult(f.Sig, f.Name, n, res, err)
+func closureResult(f *BuiltinClosure, args []Value, res Value, err error) (Value, error) {
+	return countResult(f.Sig, f.Name, args, res, err)
 }

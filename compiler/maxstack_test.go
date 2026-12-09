@@ -324,6 +324,26 @@ func TestComputeMaxStack_Compile_Exact(t *testing.T) {
 			nil,
 		},
 
+		// --- Defaults: the prologue at the head of the callee ---
+		{
+			"default skipped when passed: JumpPassed moves nothing",
+			`f := func(a, b = 1) { return a }`,
+			1,
+			[]int{1},
+		},
+		{
+			"default on undefined: the tested parameter, then the value",
+			`f := func(?a = 1) { }`,
+			1,
+			[]int{1},
+		},
+		{
+			"default reading earlier parameters",
+			`f := func(a, b, c = a + b * 2) { return c }`,
+			1,
+			[]int{3},
+		},
+
 		// --- Lambdas ---
 		{
 			"lambda no params, returns literal",
@@ -587,6 +607,11 @@ func TestComputeMaxStack_Compile_RunOK(t *testing.T) {
 		`d := dict(); r := {}; a := [undefined]; x := undefined
 		for i in range(0, 5) { d["k"] ?= i; r.k ?= i; a[0] ?= i; x ?= i }
 		if d["k"] != 0 || r.k != 0 || a[0] != 0 || x != 0 { raise("fail") }`,
+
+		// Defaults in a loop: JumpPassed and the JumpDefined of `?x = d` leave the stack balanced on both branches
+		`f := func(a, ?b = a + 1, c = [a, b]) { return c[1] }; s := 0
+		for i in range(0, 5) { s += f(i) + f(i, 1) + f(i, undefined, [0, 2]) }
+		if s != 30 { raise("fail") }`,
 
 		// The absence fallback in a loop: JumpDefined with JumpKeep leaves one value on both branches
 		`d := {a: 1}; s := 0; u := undefined

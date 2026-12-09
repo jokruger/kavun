@@ -429,7 +429,7 @@ func init() {
 		Call: func(vm core.VM, v core.Value, args []core.Value) (core.Value, error) {
 			if len(args) != 1 {
 				// a host Call hook has no declaration for the dispatcher to check: it reports through the checker
-				return core.Undefined, core.ArgCountError(core.SignatureOf(1, false), "StringArray.Call", len(args))
+				return core.Undefined, core.ArgCountError(core.SignatureOf(1, false), "StringArray.Call", args)
 			}
 			s1, ok := args[0].AsString()
 			if !ok {

@@ -43,7 +43,7 @@ func NewTieredChargesFrom(ctx string, args []core.Value) (core.Value, error) {
 	r, err := tieredChargesFrom(ctx, args)
 	if errors.Is(err, core.ErrArgCount) {
 		// the sentinel is the dispatcher's to translate; a Go caller has no dispatcher, so it is answered here
-		return core.Undefined, core.ArgCountError(tieredChargesFromSig, ctx, len(args))
+		return core.Undefined, core.ArgCountError(tieredChargesFromSig, ctx, args)
 	}
 	return r, err
 }

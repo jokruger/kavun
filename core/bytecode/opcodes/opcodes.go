@@ -76,5 +76,6 @@ const (
 	AssignIndexN               = 67 // Multi-write x[k1, …, kN] = value (stack: value, recv, item1 … itemN); Op1 = N
 	AssignPropertyN            = 68 // Multi-write by name x.(a, b) = value (stack: value, recv); Op3 = static Unpacks index of the names
 	UnaryPlus                  = 69 // Unary plus (+x): the numeric identity, raising on a non-numeric operand; no operands
-	// 70...255 are reserved for future use; adding one bumps the core bytecode version (minor), renumbering it (major)
+	JumpPassed                 = 70 // Jump when the call passed the argument of parameter Op2 (a default's prologue skip); Op3 = target ip
+	// 71...255 are reserved for future use; adding one bumps the core bytecode version (minor), renumbering it (major)
 )

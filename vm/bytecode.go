@@ -34,8 +34,8 @@ const MaxTagLen = 1024
 // Bytecode/core.Static/core.CompiledFunction (its FunctionProto and FuncInfo included), the gob or envelope
 // format. A behavior fix bumps nothing.
 const (
-	coreVersionMajor = 4
-	coreVersionMinor = 4
+	coreVersionMajor = 5
+	coreVersionMinor = 0
 )
 
 // CoreVersion answers the engine's bytecode version: Decode runs bytecode whose core version it Reads.

@@ -187,7 +187,7 @@ func (v *VM) runDeferred(ownerIdx int, d deferred) {
 		v.err = errs.NewStackOverflowError("deferred call frames")
 		return
 	}
-	if v.sp+1+numArgs > len(v.stack) {
+	if v.sp+1+max(numArgs, cfn.NumParameters) > len(v.stack) {
 		v.err = errs.NewStackOverflowError("deferred call operand stack")
 		return
 	}
@@ -214,8 +214,11 @@ func (v *VM) runDeferred(ownerIdx int, d deferred) {
 		v.sp++
 	}
 
-	// Roll up variadic params if needed.
-	if cfn.VarArgs {
+	// Fill the omitted optional arguments, or roll up variadic params, if needed.
+	if numArgs >= cfn.Arity() && numArgs < cfn.NumFixed() {
+		v.pushOmitted(cfn, nil, numArgs) // the arguments are pushed; the capacity check above holds the other slots
+		numArgs = cfn.NumParameters
+	} else if cfn.VarArgs {
 		realArgs := int(cfn.NumParameters) - 1
 		varArgsLen := numArgs - realArgs
 		if varArgsLen >= 0 {
@@ -230,7 +233,7 @@ func (v *VM) runDeferred(ownerIdx int, d deferred) {
 		}
 	}
 	if numArgs != int(cfn.NumParameters) {
-		v.err = cfn.ArgCountError(len(args))
+		v.err = cfn.ArgCountError(args)
 		v.framesIndex = savedFramesIndex
 		v.sp = savedSp
 		v.ip = savedIp
