@@ -2493,7 +2493,7 @@ func shuffleWith(vm VM, id member.ID, g Value, elems []Value) error {
 //
 //kavun:member get pure func(int | array | range key[, any default]) any
 func arrayGet(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	return memberGet(v, args)
+	return memberGet(v, args, nil)
 }
 
 // Narrow the array to the elements at the keys — a new array — with a default filling each miss instead of raising.
@@ -2516,5 +2516,5 @@ func arrayGet(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 //
 //kavun:member pick pure func(int | array | range keys[, any default]) array
 func arrayPick(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	return memberPick("pick", v, args, pickValueFill(args))
+	return memberPick("pick", v, args, pickValueFill)
 }

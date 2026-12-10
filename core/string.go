@@ -116,25 +116,30 @@ func stringASCIIFastPath(_ Value, s string) bool {
 // `split_once_if`, `separate`, `separate_if`, `split_lines`, `chunk`, `cut`) return an `array` of strings.
 //
 // The edge members `first([d])`, `last([d])`, `min([d])` and `max([d])` answer a `rune`; an empty string has no edge
-// to give, so without the optional trailing default they raise `not_found`:
+// to give, so without the optional trailing default they raise `not_found`. The default is what is answered in place
+// of the edge: a `rune` (an `int` code point and a `byte` convert, as a declared `rune` takes them) or `undefined`;
+// another type raises `invalid_argument_type`, whether the string is empty or not:
 //
 // ```go
 // "abc".first()        // => 'a'
 // "".first()           // Error: not_found: (first) empty sequence
 // "".first('?')        // => '?'
+// "".first(undefined)  // => undefined
 // "banana".min()       // => 'a'
 // "banana".max()       // => 'n'
-// "ab".first(len)      // Error: invalid_argument_type — the default is a value, never a function
+// "".first("?")        // Error: invalid_argument_type — the default is a rune, not text
+// "ab".first(len)      // Error: invalid_argument_type — the default is a rune, never a function
 // ```
 //
 // A function given as the default raises at the argument, on a non-empty string too: a test is
 // [`first_if`](#first_if) / [`last_if`](#last_if); to compare by a function, `s.array().min_by(fn)`.
 //
 // The parsing conversions (`int`, `float`, `decimal`, `bool`, `time`, `date`, `nanoseconds`) follow the uniform
-// failure policy: a valid result or a catchable raise, and with the optional trailing default, the default when the
-// text does not parse. A malformed `time`/`date` layout is the caller's error, not the data's, and raises even with a
-// default. The re-representations `runes()`, `bytes()` and `array()` are total — they cannot fail — so they take no
-// default.
+// failure policy: a valid result or a catchable raise, and with the optional trailing default — a value of the
+// conversion's type, or `undefined` (`"x".int(0)`, `"x".int(undefined)`; `"x".int("0")` raises
+// `invalid_argument_type`) — the default when the text does not parse. A malformed `time`/`date` layout is the
+// caller's error, not the data's, and raises even with a default. The re-representations `runes()`, `bytes()` and
+// `array()` are total — they cannot fail — so their default, of the same rule, is never used.
 //
 // ## Literals
 //
@@ -256,9 +261,24 @@ func stringASCIIFastPath(_ Value, s string) bool {
 // - **`string`/`runes`/`bytes`** — a contiguous run;
 // - **`rune`/`byte`** — one element (a byte is its octet: ASCII as its symbol, above it its
 // [escape](#undecodable-octets)); an `int` raises — not every int is a code point, so `rune(n)` is written;
-// - **variadic** — a homogeneous set: all elements or all runs. Mixing the two classes raises.
+// - **variadic** — a set: any of the arguments matches. A symbol is a run of one, so a set mixes symbols and runs
+// freely; runs match leftmost-longest.
 // - **`array`** — raises: one argument is one thing, and a member never unpacks a collection. A set held in an
 // array is spread at the call (`s.contains(xs...)`), and the message says so.
+//
+// The members declare this menu: a parameter that is a piece of the text (`contains`' `x`, the `trim` set, the pad
+// fill, `replace`'s `old` and `new`, the separators, …) is declared `string`, which takes text, a `rune` and a `byte`
+// and refuses every other type with `invalid_argument_type` naming the parameter; one that is exactly one symbol
+// (the `trim` set, the pad fill, `contains_only`'s arguments, `pick`'s default) also takes text of one symbol, and
+// raises `invalid_value` on text of another length. `push`, `push_first` and `insert` add elements, declared
+// `rune` (a `rune`, an `int` code point, a `byte`); `splice`'s items are text or a symbol, `string | rune`.
+//
+// ```go
+// "abc".trim("a", u"c")   // => "b" — text of one symbol is the symbol
+// "abc".trim("ab")        // Error: invalid_value — one symbol per argument
+// "abc".contains(97)      // Error: invalid_argument_type: (contains) argument x expects type string, got int
+// "ab".push("c")          // Error: invalid_argument_type — push adds one element: a rune
+// ```
 //
 // A function is never a value to match: `contains`, `contains_only`, `count`, `index`, `index_last`, `keep`,
 // `remove`, `separate`, `trim` / `trim_start` / `trim_end`, `replace` (its `old`), `split` and `split_once` raise on
@@ -272,7 +292,7 @@ func stringASCIIFastPath(_ Value, s string) bool {
 // "abc".contains('x', 'b')                       // => true — element set
 // "abc".count_if(func(i, c) { return i > 0 })    // => 2 — accepts two, not one: gets (index, element)
 // "abcd".remove("ab", "abc")                     // => "d" — run set; at a tie the longest run wins
-// "banana".remove("na", 'b')                     // Error: invalid_argument_type: mixed element and run classes
+// "banana".remove("na", 'b')                     // => "a" — a symbol is a run of one: a set mixes them
 // "abc".remove("a", func(c) { return true })     // Error: invalid_argument_type: a function is a test — remove_if
 // "abc".remove(["a", "b"])                       // Error: invalid_argument_type: to pass several, spread it
 // "abc".remove(["a", "b"]...)                    // => "c"

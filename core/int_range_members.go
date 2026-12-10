@@ -1009,11 +1009,7 @@ func intRangeChunk(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 //
 //kavun:member get pure func(int | array | range key[, int ?default]) int | array ?value
 func intRangeGet(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	args, err := withDefault(args, 1, intDefault(v.Type, "get"), func() error { return memberKeyCheck(memberGet(v, args[:1])) })
-	if err != nil {
-		return Undefined, err
-	}
-	return memberGet(v, args)
+	return memberGet(v, args, intDefault(v.Type, "get"))
 }
 
 // Narrow the range to the ints at the keys — a new `array` of the ints (a range holds no subset of its own) — with a
@@ -1036,9 +1032,5 @@ func intRangeGet(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 //
 //kavun:member pick pure func(int | array | range keys[, int ?default]) array
 func intRangePick(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	args, err := withDefault(args, 1, intDefault(v.Type, "pick"), func() error { return memberKeyCheck(memberPick("pick", v, args[:1], nil)) })
-	if err != nil {
-		return Undefined, err
-	}
-	return memberPick("pick", v, args, pickValueFill(args))
+	return memberPick("pick", v, args, pickIntFill(v.Type, "pick"))
 }

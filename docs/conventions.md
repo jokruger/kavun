@@ -282,7 +282,8 @@ narrowed to its declaration; a rare context-dependent exception is a probe excep
 `default`** — the value answered when there is no answer — is of the result's type or `undefined`: declared
 `[T ?default]`, the result `T ?name` (`index(any x[, int ?default]) int ?index`, range `first([int ?default]) int
 ?first`, the conversion `int([int ?default]) int ?value`); where the result is any value (an array's element) the
-default is `any`. The body reads it first, through `withDefault` and the declared type's reader (`intDefault`,
+default is `any`. The body reads it before the operation runs, after the parameters before it, through
+`withDefault` and the declared type's reader (`intDefault`,
 `textDefault`, `convDefault`), so another type raises `invalid_argument_type` naming `default` whether a miss
 happens or not.
 
@@ -440,7 +441,8 @@ A body that accepts more or less than its declared type is the defect, unless it
 difference as deliberate. That case, and a native that cannot be probed generically, is an entry of
 `nativeProbeExceptions` (`kavun_test.go`), keyed by the entry (`bool.format`, `fin.irr`), with its reason and what
 the probes do instead: skip it (and nothing else), call it with given valid arguments for a count (`args`, a Kavun
-array literal; the call must answer), expect the documented outcome for one parameter and type (`cells`:
+array literal; the call must answer), call a member on another receiver of its type than the sample (`recv`, a Kavun
+expression: `"2026-01-02"` for `parse_time`, which reads no layout on the sample), expect the documented outcome for one parameter and type (`cells`:
 `accepts`, `invalid_argument_type`, `invalid_value`, `not_implemented` for a reading the page reserves, or
 `invalid_index_type` for a key list whose keys the index refuses), expect every refusal of one parameter to raise
 another documented kind with the declared slot's message (`refusedAs`: `invalid_index_type`, for `get` and `pick`,
@@ -449,6 +451,45 @@ hold one parameter's default (`noDefault`). An entry
 without a reason, or one, a cell, an argument list or a `noDefault` name that no longer applies, fails the probes,
 so the table cannot go stale; `TestNativeProbesCatchWrongDeclarations` pins that a declaration its body does not
 keep — a parameter type, a result type, a default — is reported.
+
+#### Reviewing declarations against the principles
+
+The probes hold a body to its declaration; whether the declaration itself is right is a design rule, held by
+review. This is the brief of every such review — the validator of a change that adds or rewrites `//kavun:`
+directives, and a periodic cold read of the whole surface. Read [design_principles.md](design_principles.md) first,
+then each changed directive beside its body and its type's page, and check:
+
+1. **P-28, the real contract.** Is every parameter's type the set of values that make sense for that call — `any`
+   only where every value does, `?` only where `undefined` is meant, a text parameter `string`, a callback
+   `function`, a count or position `int`? Does a parameter that means an element, a key or a piece of the receiver
+   take the receiver's type — on a text, by its role (a piece, a stored element `rune`, one matched or fill symbol)?
+   Is the result flat and real (several results a named list)?
+2. **P-28, one name across types.** Does a name shared with another type keep its meaning, its parameter names,
+   readings and depths ([P-5](design_principles.md#p-5-one-name-one-template))?
+3. **P-29, the trailing default.** Is a `default` declared `[T ?default]` with the result `T ?name` (`any` where the
+   result is any value), a conversion `func([T ?default]) T ?value`?
+4. **P-6 / P-24 and the naming rules** for anything the change named or renamed.
+5. **The exception lists.** Every design-reason entry of `nativeProbeExceptions` (`kavun_test.go`) — a `cells`,
+   `refusedAs` or `noDefault` part, a body doing by design what its declaration does not say — has a matching bullet
+   in the Exception list of P-28 or P-29, and every such bullet has its entries; the entries that only help the
+   probes build a call (`args`, `recv`, `skip`) need none.
+6. **The type page.** Its prose and its examples say what the header declares: the types a parameter takes, the
+   default's type, the result — a page still describing a reading the header no longer has is a finding.
+
+Report each finding as one of three kinds, never mixed:
+
+- **a violation** — the declaration breaks a principle and nothing documents why: name the native
+  (`string.pad_start`), the principle, what is declared, what the rule asks for, and the behaviour change fixing it
+  would make (what is accepted or refused after it);
+- **an unlisted exception** — the declaration deviates on purpose (the type page documents it, or the body cannot
+  do otherwise), but the principle's **Exception** list does not name it: name the native, the deviation and the
+  documented reason, so the list can gain the entry or the behaviour can change;
+- **a principle defect** — the rule as written contradicts another principle or the accepted design (a decision, a
+  documented contract), so following it would be wrong: name the two statements, quote both, and what each would
+  have the declaration be.
+
+A finding is a statement for the author to decide, never a silent fix; where the code and a type page disagree,
+say which and quote both.
 
 #### Links
 
@@ -733,14 +774,16 @@ call it without a type check: every conversion is `x.T([default])`, including th
 never used) and the same-type copies; every locator is `index(x[, default])`, every test locator
 `index_if(pred[, default])`. A type may **lack** a member it cannot give meaning to — `dict` has no `index` (a key's
 locator would be the key itself), only `index_if` — but never silently accept a narrower or different template. A different meaning under a shared name is a naming defect, not a
-licence for a second template. `TestMemberTemplateParity` walks every `Methods` table and pins the rule; its
-exception table (name, types, reason) is the record of every deliberate divergence. Two headers of one name are
-written the same — names, readings, depths, types, `?` and defaults — except the type (and `?`) of a parameter that
-means a part of the receiver, which takes the receiver's type: an element or a set of them (`x`, `more`, `set`,
-`items`, `old`, `new`, `fill`), a key or a key list (`key`, `keys`), and the trailing `default`, of the result's
-type — any value on an array, an `int` on a range, a key (`string`) on a dict: `contains(any x, any ...more)` on an
-array is `contains(int x, int ...more)` on a range, `first([any default])` is `first([int ?default])`. Those names
-are one list in the test (`receiverParams`); any other difference fails.
+licence for a second template. `TestMemberTemplateParity` walks every `Methods` table and pins the mechanical
+part — the same parameter names in the same readings and the same accepted counts on every type; its exception
+table (name, types, reason) is the record of every documented divergence. The rest is a design rule held by
+review ([P-28](design_principles.md#p-28-a-declaration-is-the-real-contract),
+[P-29](design_principles.md#p-29-a-trailing-default-is-the-results-type-or-undefined)): two headers of one name
+mean the same thing and are written alike, except the type of a parameter that means a part of the receiver,
+which takes the receiver's type — any value on an array, an `int` on a range, a key (`string`) on a dict, on a text
+by its role: a piece `string` / `runes`, a stored element `rune` (`push`), one symbol matched or used as a fill a
+one-symbol `string` / `runes`: `contains(any x, any ...more)` on an array is `contains(int x, int ...more)` on a
+range — and the trailing `default`, of the result's type: `first([any default])` is `first([int ?default])`.
 
 - **A different form of input is a qualifier in the name**, never an overload of the template: `_between` takes
   the period as `start, end, convention` (`fin.dated_rates.accrue_between`, beside `fin.year_fraction_between`),
@@ -839,8 +882,8 @@ Two argument devices exist, and a member may use **one or the other, never both*
 
 - **The optional trailing `[default]`** — for members that can *miss*: `first(d)`, `min(d)`, `index(x, d)`, and
   every conversion `x.T(d)`. A miss answers the default instead of raising — a value of the answer's type or
-  `undefined` where the member is declared `[T ?default]` (array, dict, range, bool), any value answered as given on
-  the other types.
+  `undefined` where the member is declared `[T ?default]` (array, dict, range, bool, string, runes), any value
+  answered as given on the other types.
 - **The variadic set** — for members whose arguments are peers: `push(...items)`, `concat(...xs)`,
   `contains(x, ...more)`, `trim(...set)`, `split(...seps)`.
 

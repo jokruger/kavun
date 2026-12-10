@@ -1,7 +1,6 @@
 package core
 
 import (
-	"fmt"
 	"math"
 	"slices"
 
@@ -457,11 +456,20 @@ func keptMap(keys []Value, vals []Value, kept []bool) map[string]Value {
 }
 
 // memberGet is the body of every get(key[, default]): x[key] for a plain key, x[ks] (an array) for a list of keys,
-// with the default answered (as-is) at a miss instead of raising — at each miss of a list.
+// with the default answered at a miss instead of raising — at each miss of a list. read is the default's reader, of
+// the declared type (convDefault, intDefault), nil where the default is any value: the keys are read first — a refused
+// key raises before the default is looked at, as a script function's parameters are checked in order —, then the
+// default (undefined as it is), whether a miss happens or not, then the answer. One read of the keys.
 // PURE by contract
-func memberGet(v Value, args []Value) (Value, error) {
+func memberGet(v Value, args []Value, read func(Value) (Value, error)) (Value, error) {
 	if len(args) > 2 {
 		return Undefined, ErrArgCount
+	}
+	dflt := func() (Value, error) {
+		if read == nil || args[1].Type == value.Undefined {
+			return args[1], nil
+		}
+		return read(args[1])
 	}
 	key := args[0]
 	if IsKeyList(key) {
@@ -474,9 +482,13 @@ func memberGet(v Value, args []Value) (Value, error) {
 		if err != nil {
 			return Undefined, memberKeyHint("get", v, args, err)
 		}
+		d, err := dflt()
+		if err != nil {
+			return Undefined, err
+		}
 		for i, kept := range g.kept {
 			if !kept {
-				vals[i] = args[1]
+				vals[i] = d
 			}
 		}
 		return NewArrayValue(vals, false), nil
@@ -485,20 +497,29 @@ func memberGet(v Value, args []Value) (Value, error) {
 	if err != nil {
 		return Undefined, memberKeyHint("get", v, args, err)
 	}
-	if !found {
-		if len(args) == 1 {
+	if len(args) == 1 {
+		if !found {
 			return Undefined, MissError(v, key, false)
 		}
-		return args[1], nil
+		return r, nil
+	}
+	d, err := dflt()
+	if err != nil {
+		return Undefined, err
+	}
+	if !found {
+		return d, nil
 	}
 	return r, nil
 }
 
 // memberPick is the body of every pick(keys[, default]): x@(keys) — keys one key or a list of keys — with each miss
-// filled by the parts of fill (the default, already read as the receiver's parts by the type's member) instead of
-// raising. fill is nil without a default.
+// filled by the parts of the default instead of raising. fill reads the default (args[1]) as the receiver's parts —
+// pickValueFill where it is any value, the type's own reader otherwise — after the keys are read and before any miss
+// is filled (a refused key raises first, as a script function's parameters are checked in order; the default is read
+// whether a miss happens or not). One read of the keys.
 // PURE by contract
-func memberPick(name string, v Value, args []Value, fill []Value) (Value, error) {
+func memberPick(name string, v Value, args []Value, fill func(Value) ([]Value, error)) (Value, error) {
 	if len(args) > 2 {
 		return Undefined, ErrArgCount
 	}
@@ -511,26 +532,30 @@ func memberPick(name string, v Value, args []Value, fill []Value) (Value, error)
 	if err != nil {
 		return Undefined, memberKeyHint(name, v, args, err)
 	}
+	parts, err := fill(args[1])
+	if err != nil {
+		return Undefined, err
+	}
 	missed := len(g.kept) - keptCount(g.kept)
 	if missed == 0 {
 		return ValueTypes[v.Type].Gather(v, g.keys, vals, g.kept)
 	}
-	total := int64(len(g.kept)-missed) + int64(missed)*int64(len(fill))
+	total := int64(len(g.kept)-missed) + int64(missed)*int64(len(parts))
 	n, err := seq.AllocLen(name, total)
 	if err != nil {
 		return Undefined, err
 	}
-	keys, parts, kept := make([]Value, 0, n), make([]Value, 0, n), make([]bool, 0, n)
+	keys, out, kept := make([]Value, 0, n), make([]Value, 0, n), make([]bool, 0, n)
 	for i, k := range g.keys {
 		if g.kept[i] {
-			keys, parts, kept = append(keys, k), append(parts, vals[i]), append(kept, true)
+			keys, out, kept = append(keys, k), append(out, vals[i]), append(kept, true)
 			continue
 		}
-		for _, f := range fill {
-			keys, parts, kept = append(keys, k), append(parts, f), append(kept, true)
+		for _, f := range parts {
+			keys, out, kept = append(keys, k), append(out, f), append(kept, true)
 		}
 	}
-	return ValueTypes[v.Type].Gather(v, keys, parts, kept)
+	return ValueTypes[v.Type].Gather(v, keys, out, kept)
 }
 
 // memberKeyHint answers err, raised while the member name (get, pick) read the keys args[0] of v, with the member's
@@ -590,18 +615,6 @@ func memberKeyHint(name string, v Value, args []Value, err error) error {
 	return replaceHint(err, func() string { return h })
 }
 
-// memberKeyCheck answers the error of a get / pick read of the keys alone (the call without its default) that is a
-// refusal of a key — a miss (index_out_of_bounds, key_not_found) is no refusal: the default answers it. It lets a
-// member check its keys before it reads its default.
-//
-// PURE by contract.
-func memberKeyCheck(_ Value, err error) error {
-	if e := errs.AsError(err); e != nil && (e.Kind == errs.KindIndexOutOfBounds || e.Kind == errs.KindKeyNotFound) {
-		return nil
-	}
-	return err
-}
-
 // memberKeyRefusal is the message of get's / pick's (name) refusal of the one key k of v: `(get) argument key expects
 // type int | array | range, got string` — the declared type a positional receiver's key or a keyed receiver's
 // (`string | array | range`), and k's static type name.
@@ -643,30 +656,38 @@ func memberKeyConv(positional bool, k Value) (string, bool) {
 	return "", false
 }
 
-// pickTextFill reads the default of a text receiver's pick (string, runes): exactly one symbol — a rune, or text of
-// exactly one symbol — as a rune value. An empty or a longer text raises invalid_value.
-func pickTextFill(name string, args []Value) ([]Value, error) {
-	if len(args) != 2 {
-		return nil, nil // no default; a count above it is the caller's to refuse
-	}
-	d := args[1]
-	switch d.Type {
-	case value.Rune:
-		return []Value{d}, nil
-	case value.String, value.Runes:
-		rs, _ := d.AsRunes()
-		if len(rs) != 1 {
-			return nil, errs.NewInvalidValueError(fmt.Sprintf("(%s) default must be exactly one symbol, got %s of %d symbols", name, d.TypeName(), len(rs)))
+// pickTextFill answers memberPick's reader of the default of a text receiver's pick (string, runes), declared
+// `[typ default]` (typ the receiver's type): exactly one symbol — text of one symbol, a rune, a byte (oneSymbol) —,
+// filling each miss as one symbol of the result. No `?`: a text has no undefined symbol to fill a miss with, so
+// undefined is refused as any other type is (textParam).
+func pickTextFill(name, typ string) func(Value) ([]Value, error) {
+	return func(d Value) ([]Value, error) {
+		r, err := oneSymbol(name, "default", typ, "", "", d, nil)
+		if err != nil {
+			return nil, err
 		}
-		return []Value{RuneValue(rs[0])}, nil
+		return []Value{RuneValue(r)}, nil
 	}
-	return nil, errs.NewInvalidArgumentTypeError(name, "default", "one symbol (a rune, or text of exactly one symbol)", d.TypeName())
 }
 
-// pickValueFill reads the default of a pick whose result holds any value (array, dict, range): the default itself.
-func pickValueFill(args []Value) []Value {
-	if len(args) < 2 {
-		return nil
+// pickIntFill answers memberPick's reader of a range's `int ?default`: an int (intDefault's conversion and refusal)
+// or undefined, each filling a miss as one element.
+func pickIntFill(t uint8, name string) func(Value) ([]Value, error) {
+	read := intDefault(t, name)
+	return func(d Value) ([]Value, error) {
+		if d.Type == value.Undefined {
+			return []Value{d}, nil
+		}
+		n, err := read(d)
+		if err != nil {
+			return nil, err
+		}
+		return []Value{n}, nil
 	}
-	return args[1:2]
+}
+
+// pickValueFill is memberPick's reader of the default of a pick whose result holds any value (array, dict): the
+// default itself, filling a miss as one part.
+func pickValueFill(d Value) ([]Value, error) {
+	return []Value{d}, nil
 }

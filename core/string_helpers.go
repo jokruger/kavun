@@ -27,37 +27,22 @@ type stringMatch struct {
 }
 
 // stringReadMatchArgs reads contains's and count's arguments — runesReadMatchArgs's run reading, answered as text
-// (the symbol-set reading is contains_only's, which stays on runesReadMatchArgs); test names the test form, for
-// the refusal of a function.
+// (the symbol-set reading is contains_only's, which stays on runesReadMatchArgs): a symbol is a run of one, so a set
+// may mix symbols and runs; test names the test form, for the refusal of a function.
 // PURE by contract.
 func stringReadMatchArgs(name, test string, args []Value) (stringMatch, error) {
-	for _, a := range args {
-		if IsFunctionValue(a) {
-			return stringMatch{}, seq.ErrFunctionAsValue(name, test, a.TypeName())
-		}
-	}
-	if err := refuseArrayArgs(name, textArgKind, "s", args); err != nil {
+	if err := textParams(name, stringTypeName, test, "s", args, "x", "more"); err != nil {
 		return stringMatch{}, err
 	}
-
 	runs := make([]string, 0, len(args))
-	sawSymbol, sawText := false, false
 	for _, a := range args {
-		run, isSymbol, matchable, err := textMatchArg(name, a)
+		run, _, matchable, err := textMatchArg(name, a)
 		if err != nil {
 			return stringMatch{}, err
-		}
-		if isSymbol {
-			sawSymbol = true
-		} else {
-			sawText = true
 		}
 		if matchable { // a run that can never occur in a string matches nothing; runs stays non-nil
 			runs = append(runs, run)
 		}
-	}
-	if sawSymbol && sawText {
-		return stringMatch{}, seq.ErrMixedSet(name)
 	}
 	return stringMatch{runs: runs}, nil
 }
@@ -79,10 +64,7 @@ func stringLocate(name, test string, v Value, args []Value, last bool) (Value, e
 	if len(args) > 2 {
 		return Undefined, ErrArgCount
 	}
-	if IsFunctionValue(args[0]) {
-		return Undefined, seq.ErrFunctionAsValue(name, test, args[0].TypeName())
-	}
-	if err := refuseArrayArgs(name, textArgKind, "", args[:1]); err != nil {
+	if err := textParam(name, "x", stringTypeName, test, "", args[0]); err != nil {
 		return Undefined, err
 	}
 	s := *(*string)(v.Ptr)
@@ -441,77 +423,20 @@ func textMatchArg(name string, a Value) (txt string, isElement bool, matchable b
 // Every argument is text content (runesEncodeMatchArg); none of them takes a test (the test forms are above).
 //   - trim*            a set of single symbols, stripped repeat-while; no argument = whitespace ∪ NUL (text.IsBlankRune);
 //                      a function raises, naming the test form (trim_if, …)
-//   - *_prefix/suffix  a homogeneous set of runs; the longest anchored run wins; remove_* removes it once
+//   - *_prefix/suffix  a set of runs (a symbol a run of one); the longest anchored run wins; remove_* removes it once
 //   - replace(old, new) every occurrence of the run old, leftmost and non-overlapping; an empty old matches nothing
 //   - pad_*(n[, fill]) n counts symbols; the fill is exactly one symbol, the space by default
 // ---------------------------------------------------------------------------
-
-// stringReadElementSet reads a set of single symbols (the trim family's set, the pads' fill): each argument must be
-// one symbol. A text-typed argument or a function raises with refuse, the member's own statement of what it
-// takes.
-func stringReadElementSet(name string, args []Value, refuse, hint string) ([]rune, error) {
-	set := make([]rune, 0, len(args))
-	for _, a := range args {
-		if IsFunctionValue(a) { // the hint is about sequences: none for a function
-			return nil, elementRefusal(name, refuse, "", a.TypeName())
-		}
-		enc, isElement, err := runesMatchArg(name, a)
-		if err != nil {
-			return nil, err
-		}
-		if !isElement {
-			return nil, elementRefusal(name, refuse, hint, a.TypeName())
-		}
-		if len(enc) != 1 {
-			return nil, seq.ErrNotOneElement(name)
-		}
-		set = append(set, enc[0])
-	}
-	return set, nil
-}
-
-// stringReadRunSet reads a homogeneous set of runs (the anchored pair, split, split_once): an element-typed argument
-// is a run of its encoding, but one call may not mix element-typed and text-typed arguments. A function raises
-// with onFunction, the member's own statement of what it takes.
-func stringReadRunSet(name string, args []Value, onFunction, hint string) ([][]rune, error) {
-	if err := refuseArrayArgs(name, textArgKind, "s", args); err != nil {
-		return nil, err
-	}
-	runs := make([][]rune, 0, len(args))
-	sawElement, sawText := false, false
-	for _, a := range args {
-		if IsFunctionValue(a) {
-			return nil, elementRefusal(name, onFunction, hint, a.TypeName())
-		}
-		run, isElement, err := runesMatchArg(name, a)
-		if err != nil {
-			return nil, err
-		}
-		if isElement {
-			sawElement = true
-		} else {
-			sawText = true
-		}
-		runs = append(runs, run)
-	}
-	if sawElement && sawText {
-		return nil, seq.ErrMixedSet(name)
-	}
-	return runs, nil
-}
 
 // stringTrimmed answers the receiver without its leading (start) and/or trailing (end) symbols that belong to the
 // set — a substring, with the symbol count carried over; the receiver itself when nothing is stripped. The ends
 // are read one symbol at a time (text.TextFirst/TextLast), so the cost is the symbols removed, never the
 // receiver's length; an undecodable octet is its escape here too, so a stray octet can be trimmed by passing it
 // as the set (s.trim(s[0])). The name is the member called and test its test form, for the errors
-// (refuseTextSetArgs).
+// (textSymbolSet).
 // PURE by contract.
 func stringTrimmed(name, test string, v Value, args []Value, start, end bool) (Value, error) {
-	if err := refuseTextSetArgs(name, test, symbolSetKind, "symbol", "'x'", args); err != nil {
-		return Undefined, err
-	}
-	set, err := stringReadElementSet(name, args, symbolSetKind, "")
+	set, err := textSymbolSet(name, stringTypeName, test, args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -549,30 +474,22 @@ func stringTrimmed(name, test string, v Value, args []Value, start, end bool) (V
 
 // stringAnchored answers the longest run of the argument set anchored at the start (or, with suffix, the end) of
 // the receiver — its width in octets and in symbols — or octets -1 when none is. The empty run is anchored
-// everywhere. The set is read as stringReadRunSet reads it (a function raises with onFunction; mixing elements
-// and runs raises after every argument was read), but argument by argument, matching as it goes: nothing is
+// everywhere. The arguments are checked first (anchoredParams: a function raises with the hint to test the element
+// at the member's end); then the set — a symbol being a run of one — is read argument by argument, matching as it
+// goes: nothing is
 // materialized and a miss costs the argument's length, not the receiver's. The name is the member called, for
 // the errors.
 // PURE by contract.
 func stringAnchored(name string, v Value, args []Value, suffix bool) (octets, symbols int, err error) {
-	if err := refuseArrayArgs(name, textArgKind, "s", args); err != nil {
+	if err := anchoredParams(name, stringTypeName, args, suffix); err != nil {
 		return 0, 0, err
 	}
 	s := *(*string)(v.Ptr)
 	octets = -1
-	sawElement, sawText := false, false
 	for _, a := range args {
-		if IsFunctionValue(a) {
-			return 0, 0, elementRefusal(name, "an element or a run (no predicate reading)", anchoredFunctionHint(suffix), a.TypeName())
-		}
-		p, isElement, matchable, err := textMatchArg(name, a)
+		p, _, matchable, err := textMatchArg(name, a)
 		if err != nil {
 			return 0, 0, err
-		}
-		if isElement {
-			sawElement = true
-		} else {
-			sawText = true
 		}
 		if !matchable {
 			continue // a run that can never occur in a string matches nothing
@@ -587,9 +504,6 @@ func stringAnchored(name string, v Value, args []Value, suffix bool) (octets, sy
 		if ok && o > octets {
 			octets, symbols = o, n
 		}
-	}
-	if sawElement && sawText {
-		return 0, 0, seq.ErrMixedSet(name)
 	}
 	return octets, symbols, nil
 }
@@ -622,10 +536,7 @@ func stringWithoutAnchored(name string, v Value, args []Value, suffix bool) (Val
 // stringReadReplacement. The name is the member called, for the errors.
 // PURE by contract.
 func stringReplaced(name string, v Value, args []Value) (Value, error) {
-	if IsFunctionValue(args[0]) {
-		return Undefined, seq.ErrFunctionAsValue(name, "replace_if", args[0].TypeName())
-	}
-	if err := refuseArrayArgs(name, textArgKind, "", args[:1]); err != nil {
+	if err := textParam(name, "old", stringTypeName, "replace_if", "", args[0]); err != nil {
 		return Undefined, err
 	}
 	old, _, matchable, err := textMatchArg(name, args[0])
@@ -681,10 +592,10 @@ func stringReplaced(name string, v Value, args []Value) (Value, error) {
 }
 
 // stringReadReplacement reads the new of replace and replace_if as text (textMatchArg), appended as is — building
-// joins octets; an array raises (one value), and so does anything that is not text content, a function included.
+// joins octets; anything that is not text — an array (one value), a function — is refused (textParam).
 func stringReadReplacement(name string, a Value) (string, error) {
-	if a.Type == value.Array {
-		return "", seq.ErrArrayArgument(name, textArgKind, "")
+	if err := textParam(name, "new", stringTypeName, "", "", a); err != nil {
+		return "", err
 	}
 	repl, _, _, err := textMatchArg(name, a)
 	return repl, err
@@ -701,20 +612,15 @@ func stringPadded(name string, v Value, args []Value, start bool) (Value, error)
 	if len(args) > 2 {
 		return Undefined, ErrArgCount
 	}
-	n, err := IntArg(name, "first", args[0])
+	n, err := IntArg(name, "n", args[0])
 	if err != nil {
 		return Undefined, err
 	}
 	fill := ' '
 	if len(args) == 2 {
-		if err := refuseArrayArgs(name, symbolSetKind, "", args[1:]); err != nil {
+		if fill, err = oneSymbol(name, "fill", stringTypeName, "", "", args[1], func() string { return fillRunHint }); err != nil {
 			return Undefined, err
 		}
-		set, err := stringReadElementSet(name, args[1:], "one fill element", fillRunHint)
-		if err != nil {
-			return Undefined, err
-		}
-		fill = set[0]
 	}
 	count := int64(v.Data)
 	if n <= count {
@@ -744,8 +650,8 @@ func stringPadded(name string, v Value, args []Value, start bool) (Value, error)
 }
 
 // ---------------------------------------------------------------------------
-// split(...seps) and split_once(sep, ...more): a separator is a run (an element being a run of one) or a homogeneous
-// set of runs; split's no-argument form is whitespace ∪ NUL (text.IsBlankRune). Runs match leftmost-longest and never
+// split(...seps) and split_once(sep, ...more): a separator is a run (an element being a run of one) or a set of
+// runs; split's no-argument form is whitespace ∪ NUL (text.IsBlankRune). Runs match leftmost-longest and never
 // overlap; an empty run matches nothing. A function raises, naming the test form (stringReadSeparators): split_if /
 // split_once_if cut at every / the first symbol that passes, walking the text in place.
 // ---------------------------------------------------------------------------
@@ -755,15 +661,14 @@ func stringPiece(elems []rune) Value {
 	return NewStringValue(text.EncodeText(elems))
 }
 
-// stringReadSeparators reads the separators of split / split_once: a function anywhere raises first, naming the
-// test form test; then a homogeneous set of runs (stringReadRunSet).
-func stringReadSeparators(name, test string, args []Value) ([][]rune, error) {
-	for _, a := range args {
-		if IsFunctionValue(a) {
-			return nil, seq.ErrFunctionAsValue(name, test, a.TypeName())
-		}
+// stringReadSeparators reads the separators of split / split_once, bound to params (split's `seps`, split_once's
+// `sep`, `more`): the text parameters checked in order — a function names the test form test —, then a set of runs,
+// a symbol being a run of one (textRunSet).
+func stringReadSeparators(name, test string, args []Value, params ...string) ([][]rune, error) {
+	if err := textParams(name, stringTypeName, test, "s", args, params...); err != nil {
+		return nil, err
 	}
-	return stringReadRunSet(name, args, textArgKind, "")
+	return textRunSet(name, args)
 }
 
 // ---------------------------------------------------------------------------
@@ -780,10 +685,10 @@ func stringReadSeparators(name, test string, args []Value) ([][]rune, error) {
 // ---------------------------------------------------------------------------
 
 // stringConcatItems reads concat/concat_first's operands: each is what the + operator accepts
-// (refuseTextConcatArgs), joined in argument order — x.concat("ab", 'c') is x + "ab" + 'c'. push is the element
+// (textConcatParams), joined in argument order — x.concat("ab", 'c') is x + "ab" + 'c'. push is the element
 // verb a refusal names.
 func stringConcatItems(name, push string, args []Value) ([]rune, error) {
-	if err := refuseTextConcatArgs(name, push, args); err != nil {
+	if err := textConcatParams(name, stringTypeName, push, args); err != nil {
 		return nil, err
 	}
 	return stringAddItems(name, args)
@@ -801,20 +706,6 @@ func stringAddItems(name string, args []Value) ([]rune, error) {
 		items = append(items, enc...)
 	}
 	return items, nil
-}
-
-// stringPushItems reads push/push_first/insert's elements: each argument must be exactly one symbol — a text
-// argument raises even at length 1, which is the member's purpose (concat/concat_first take text); an array
-// raises with the hint to spread it. An int is the symbol of its code point (an element store, intsAsRunes).
-func stringPushItems(name string, args []Value) ([]rune, error) {
-	if err := refuseArrayArgs(name, symbolArgKind, "s", args); err != nil {
-		return nil, err
-	}
-	items, err := intsAsRunes(name, args)
-	if err != nil {
-		return nil, err
-	}
-	return stringReadElementSet(name, items, "one element", pushTextHint(name))
 }
 
 // runeSpanToByteSpan translates the rune-offset span [si, ei) into the byte-offset span of str that contains

@@ -331,6 +331,14 @@ var multiForm = map[string][]signature.Reading{
 		rd(signature.Param{Name: "start", Type: "int", Optional: 1, Marked: true, Default: "0"}),
 		{Rest: "items", RestType: "any", Params: []signature.Param{{Name: "start", Type: "int"}, {Name: "delete_count", Type: "int"}}},
 	},
+	"(int start = 0) | (int start, int delete_count, string | rune ...items)": {
+		rd(signature.Param{Name: "start", Type: "int", Optional: 1, Marked: true, Default: "0"}),
+		{Rest: "items", RestType: "string | rune", Params: []signature.Param{{Name: "start", Type: "int"}, {Name: "delete_count", Type: "int"}}},
+	},
+	"(int start = 0) | (int start, int delete_count, runes | rune ...items)": {
+		rd(signature.Param{Name: "start", Type: "int", Optional: 1, Marked: true, Default: "0"}),
+		{Rest: "items", RestType: "runes | rune", Params: []signature.Param{{Name: "start", Type: "int"}, {Name: "delete_count", Type: "int"}}},
+	},
 	"() | (x) | (start, stop[, step])": {
 		rd(), rd(req("x")), rd(req("start"), req("stop"), opt("step", 1)),
 	},

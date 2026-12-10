@@ -305,6 +305,34 @@ func readElemCallback(vm VM, name, param string, args []Value) (*ElemCallback, e
 	return newElemCallback(vm, name, param, fn, shapeElement)
 }
 
+// callbackCheck is readElemCallback's check of the test pred (args[0]) of the member name alone, for a member that
+// checks its parameters in order before it reads its trailing default (withDefault's earlier).
+func callbackCheck(vm VM, name string, args []Value) error {
+	_, err := readElemCallback(vm, name, "pred", args)
+	return err
+}
+
+// textLayoutArgs reads parse_time's / parse_date's parameters on a text receiver, declared
+// `string layout[, T ?default]` (T the type parsed, time or date): the layout through TextArg — text, a rune or a
+// byte, as its string —, then the default (convDefault). It answers the arguments with the layout as a string and
+// the default read: a new slice, args is never mutated.
+func textLayoutArgs(name, t string, args []Value) ([]Value, error) {
+	if len(args) > 2 {
+		return nil, ErrArgCount // the default is the last parameter
+	}
+	layout, err := TextArg(name, "layout", args[0])
+	if err != nil {
+		return nil, err
+	}
+	args, err = withDefault(args, 1, convDefault(name, t), nil)
+	if err != nil {
+		return nil, err
+	}
+	out := slices.Clone(args)
+	out[0] = NewStringValue(layout)
+	return out, nil
+}
+
 // readEntryCallback is readElemCallback for a dict's per-entry members: the callback gets the key, or (key, value)
 // when it does not accept one argument — the same forms, named for a dict in the refusals' hints.
 func readEntryCallback(vm VM, name, param string, args []Value) (*ElemCallback, error) {
@@ -503,12 +531,10 @@ func (c *ElemCallback) TestEntry(k Value, val Value) (bool, error) {
 // What one argument of a match member is on a receiver that is not an array — the expected type of
 // refuseArrayArgs's refusal.
 const (
-	textArgKind   = "text content (symbols, octets, or text)"                        // string, runes
+	textArgKind   = "text content (symbols, octets, or text)"                        // string, runes: the in operator
 	octetArgKind  = "text content (octets, symbols, or text)"                        // bytes
 	rangeArgKind  = "int (the element type)"                                         // range
 	keyArgKind    = "a key (text, rune or byte)"                                     // dict
-	symbolArgKind = "one symbol (a rune, a byte, or an int code point)"              // string, runes: push, push_first, insert
-	symbolSetKind = "one symbol (a rune or a byte)"                                  // string, runes: the trim set, the pad fill
 	octetElemKind = "one octet (a byte, an int in [0, 255], or a rune of one octet)" // bytes: push, insert, the trim set, the pad fill
 	// textConcatArgKind is one argument of concat / concat_first on text: what the + operator accepts
 	textConcatArgKind = "text or a symbol (a string, runes, bytes, a rune, or a byte)"
@@ -575,11 +601,10 @@ func functionAsValueError(name, param, expected, test string, a Value) *errs.Err
 	return e
 }
 
-// refuseTextSetArgs is the argument check of the trim set on a text receiver, where every argument is ONE symbol
-// (one octet on bytes): a function raises first, anywhere in the set, naming the test form test (a function is
+// refuseTextSetArgs is the argument check of the trim set on bytes, where every argument is ONE octet: a function raises first, anywhere in the set, naming the test form test (a function is
 // never an element of the set); then an array raises with the hint to spread it, and a piece of text with the
 // spelling of one symbol — unit ("symbol", "octet") and spell ("'x'", "b'x'") say what one argument is, in the
-// words of expected (symbolArgKind, octetElemKind). nil when no argument is refused here; the element reader
+// words of expected (octetElemKind). nil when no argument is refused here; the element reader
 // checks the rest.
 func refuseTextSetArgs(name, test, expected, unit, spell string, args []Value) error {
 	for _, a := range args {
@@ -732,6 +757,250 @@ func elementRefusal(name, expected, hint, got string) error {
 	return e
 }
 
+// isTextValue reports whether a is what a text parameter (declared `string` or `runes`) takes: text — a string,
+// runes, bytes — or a symbol — a rune, a byte (docs/language.md § typed variables: each converts to the other).
+func isTextValue(a Value) bool {
+	switch a.Type {
+	case value.String, value.Runes, value.Bytes, value.Rune, value.Byte:
+		return true
+	}
+	return false
+}
+
+// textParam is the type check of the text parameter param of name, declared typ (`string`, or `runes` on a runes
+// receiver, whose pieces it reads): nil for text (isTextValue), else the refusal worded as the declared slot's
+// (paramTypeError), with the hint that follows the value: a function names the test form test (none when ""), an
+// array the call that spreads it on the receiver recv (`s` → s.contains(xs...); "" for a slot that takes one value:
+// pass one value), an int that is a code point its rune (`rune(n)`). Nothing is built unless a is refused.
+func textParam(name, param, typ, test, recv string, a Value) error {
+	if isTextValue(a) {
+		return nil
+	}
+	e := paramTypeError(name, param, typ, a)
+	switch {
+	case a.Type == value.Array:
+		spread := ""
+		if recv != "" {
+			spread = recv + "." + name
+		}
+		e.Hint = errs.AsError(seq.ErrArrayArgument(name, typ, spread)).Hint
+	case a.Type == value.Int:
+		if _, ok := a.AsRune(); ok {
+			e.Hint = func() string { return "convert the code point: rune(n)" }
+		}
+	case IsFunctionValue(a) && test != "":
+		e.Hint = func() string { return "a function is a test: use " + test }
+	}
+	return e
+}
+
+// textParams is textParam over args, the arguments that bind params in order (a rest binding every argument past
+// the named ones: seq.ArgName); the first refusal wins, as a script function's parameters are checked in order.
+func textParams(name, typ, test, recv string, args []Value, params ...string) error {
+	for i, a := range args {
+		if err := textParam(name, seq.ArgName(i, params...), typ, test, recv, a); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// textSymbols answers the symbols of a, an argument textParam accepted: a rune itself, a byte its octet's symbol
+// (text.OctetRune), text decoded — runes as they are, a string or bytes symbol by symbol, an undecodable octet its
+// escape. On every text receiver alike: runes whose escapes would spell a symbol as text stay that many symbols, as
+// the match members read them (textMatchArg), so string and runes answer one way.
+func textSymbols(a Value) []rune {
+	switch a.Type {
+	case value.Rune:
+		return []rune{rune(a.Data)}
+	case value.Byte:
+		return []rune{text.OctetRune(byte(a.Data))}
+	case value.Runes:
+		return (*Runes)(a.Ptr).Elements
+	case value.Bytes:
+		return text.DecodeOctets((*Bytes)(a.Ptr).Elements)
+	}
+	rs, _ := a.AsRunes()
+	return rs
+}
+
+// oneSymbol reads the text parameter param of name, declared typ, that takes exactly one symbol (a pad's fill, a
+// trim set's member, contains_only's set, pick's default): the type checked by textParam (test and recv as there),
+// then the value — text of one symbol, a rune, a byte —; text of another length raises invalid_value, with hint where
+// it is not nil.
+func oneSymbol(name, param, typ, test, recv string, a Value, hint func() string) (rune, error) {
+	if err := textParam(name, param, typ, test, recv, a); err != nil {
+		return 0, err
+	}
+	rs := textSymbols(a)
+	if len(rs) != 1 {
+		e := errs.NewInvalidValueError(fmt.Sprintf("(%s) argument %s expects one symbol, got %s of %d symbols", name, param, DeclaredTypeName(a), len(rs)))
+		e.Hint = hint
+		return 0, e
+	}
+	return rs[0], nil
+}
+
+// oneSymbolHint is the hint of a text of several symbols where every argument is one symbol (the trim set).
+func oneSymbolHint() string { return "one argument is one symbol: write the symbol as 'x'" }
+
+// textSymbolSet reads the trim family's set on a text receiver (string, runes: typ), declared `typ ...set`: every
+// argument one symbol (oneSymbol; a function names the test form test, a longer text gets the hint to write one
+// symbol per argument).
+func textSymbolSet(name, typ, test string, args []Value) ([]rune, error) {
+	set := make([]rune, 0, len(args))
+	for i, a := range args {
+		r, err := oneSymbol(name, seq.ArgName(i, "set"), typ, test, "s", a, oneSymbolHint)
+		if err != nil {
+			return nil, err
+		}
+		set = append(set, r)
+	}
+	return set, nil
+}
+
+// anchoredParams is the parameter check of the anchored members on a text receiver (has_prefix, has_suffix,
+// remove_prefix, remove_suffix, + _in_place), declared `typ x, typ ...more`: textParams, except that a function —
+// there is no test form — gets the hint to test the element at the member's own end (anchoredFunctionHint).
+func anchoredParams(name, typ string, args []Value, suffix bool) error {
+	for i, a := range args {
+		param := seq.ArgName(i, "x", "more")
+		if IsFunctionValue(a) {
+			e := paramTypeError(name, param, typ, a)
+			e.Hint = func() string { return anchoredFunctionHint(suffix) }
+			return e
+		}
+		if err := textParam(name, param, typ, "", "s", a); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// textRunSet reads a set of runs from arguments textParams accepted (the match members, split, split_once, the
+// anchored pair on runes): a symbol (a rune, a byte) is a run of one, a text its symbols, so one set may mix them.
+func textRunSet(name string, args []Value) ([][]rune, error) {
+	runs := make([][]rune, 0, len(args))
+	for _, a := range args {
+		run, _, err := runesMatchArg(name, a)
+		if err != nil {
+			return nil, err
+		}
+		runs = append(runs, run)
+	}
+	return runs, nil
+}
+
+// textConcatParams is the parameter check of concat / concat_first (+ _in_place) on a text receiver (string, runes:
+// typ), declared `typ ...xs`: an argument is what the + operator accepts — text or a symbol (isTextValue); a refused
+// one is worded as the declared slot's, an array with the hint to spread it, an int — a number to +, never text —
+// with the hint to write the symbol as a rune or add it by code point with push (the element verb of the member
+// called).
+func textConcatParams(name, typ, push string, args []Value) error {
+	for i, a := range args {
+		if isTextValue(a) {
+			continue
+		}
+		e := paramTypeError(name, seq.ArgName(i, "xs"), typ, a)
+		switch a.Type {
+		case value.Array:
+			e.Hint = errs.AsError(seq.ErrArrayArgument(name, typ, "s."+name)).Hint
+		case value.Int:
+			e.Hint = errs.AsError(seq.ErrConcatInt(name, typ, push)).Hint
+		}
+		return e
+	}
+	return nil
+}
+
+// codePointRangeError is the refusal of an int given to the parameter param of name that reads it as one symbol (a
+// rune slot: push's, insert's, splice's items) where it is no code point: invalid_value, naming the parameter.
+func codePointRangeError(name, param string, n Value) error {
+	return errs.NewInvalidValueError(fmt.Sprintf("(%s) argument %s reads an int as one symbol and it must be a valid code point, got %d", name, param, int64(n.Data)))
+}
+
+// runeItems reads the items of push, push_first and insert (+ _in_place) on a text receiver, declared
+// `rune ...items`: each argument exactly one symbol, as a declared rune slot stores it — a rune; an int that is a
+// code point (else invalid_value); a byte as text (its octet's symbol). Any other type is refused, worded as the
+// slot's: a piece of text with the hint naming the member that adds text (pushTextHint), an array with the call that
+// spreads it — s.name(xs...), or with call (`(i, xs...)`, insert's) the whole parameter list. A bool is no symbol: a
+// rune slot takes none.
+func runeItems(name string, args []Value, call string) ([]rune, error) {
+	items := make([]rune, len(args))
+	for i, a := range args {
+		switch a.Type {
+		case value.Rune:
+			items[i] = rune(a.Data)
+			continue
+		case value.Byte:
+			items[i] = text.OctetRune(byte(a.Data))
+			continue
+		case value.Int:
+			r, ok := a.AsRune()
+			if !ok {
+				return nil, codePointRangeError(name, seq.ArgName(i, "items"), a)
+			}
+			items[i] = r
+			continue
+		}
+		e := paramTypeError(name, seq.ArgName(i, "items"), "rune", a)
+		switch a.Type {
+		case value.Array:
+			if call == "" {
+				e.Hint = errs.AsError(seq.ErrArrayArgument(name, "rune", "s."+name)).Hint
+			} else {
+				e.Hint = errs.AsError(seq.ErrArrayArgumentCall(name, "rune", "s", call)).Hint
+			}
+		case value.String, value.Runes, value.Bytes:
+			if h := pushTextHint(name); h != "" {
+				e.Hint = func() string { return h }
+			}
+		}
+		return nil, e
+	}
+	return items, nil
+}
+
+// textItems is the parameter check of splice's (+ _in_place) items on a text receiver, declared
+// `typ | rune ...items`: text or a symbol — a rune, a byte, an int that is a code point (else invalid_value); any
+// other type is refused, worded as the slot's, an array with the hint to spread it into the call.
+func textItems(name, typ string, args []Value) error {
+	for i, a := range args {
+		if isTextValue(a) {
+			continue
+		}
+		if a.Type == value.Int {
+			if _, ok := a.AsRune(); !ok {
+				return codePointRangeError(name, seq.ArgName(i, "items"), a)
+			}
+			continue
+		}
+		e := paramTypeError(name, seq.ArgName(i, "items"), typ+" | rune", a)
+		if a.Type == value.Array {
+			e.Hint = errs.AsError(seq.ErrArrayArgumentCall(name, typ, "s", "(start, n, xs...)")).Hint
+		}
+		return e
+	}
+	return nil
+}
+
+// endDefault is withDefault's reader of the `typ ?default` of the member name on type t (first, last, min, max, …
+// of a text: a rune): convDefault's, a function refused with the hint of an end member's function default
+// (endDefaultError) where it has one.
+func endDefault(t uint8, name, typ string) func(Value) (Value, error) {
+	read := convDefault(name, typ)
+	return func(a Value) (Value, error) {
+		d, err := read(a)
+		if err != nil {
+			if e := errs.AsError(err); e != nil && IsFunctionValue(a) {
+				e.Hint = errs.AsError(endDefaultError(t, name, a)).Hint
+			}
+			return Undefined, err
+		}
+		return d, nil
+	}
+}
+
 // withDefault reads the trailing default of a member declared `[, T ?default]` at position at of args, when given:
 // undefined as it is, any other value through read — the declared type's reader, which refuses another type
 // (invalid_argument_type naming `default`) and answers an accepted value converted. The parameters are read in order,
@@ -775,9 +1044,9 @@ func intDefault(t uint8, name string) func(Value) (Value, error) {
 	}
 }
 
-// convDefault is withDefault's reader of the default of a conversion member name to the type t, declared
-// `[t ?default]`: a t, stored as a declared slot stores it — an accepted type converted (an int to a float, a rune to a
-// string), any other refused (invalid_argument_type naming `default`).
+// convDefault is withDefault's reader of the default of the member name declared `[t ?default]` (a conversion to t,
+// a text's first answering a rune, …): a t, stored as a declared slot stores it — an accepted type converted (an int
+// to a float, a rune to a string), any other refused (invalid_argument_type naming `default`).
 func convDefault(name, t string) func(Value) (Value, error) {
 	return func(a Value) (Value, error) {
 		ts, err := NewTypeSet(false, t)
@@ -879,33 +1148,6 @@ func SeqRepeatOperand(v, other Value) (int, bool, error) {
 		return 0, true, errs.NewInvalidValueError(fmt.Sprintf("(*) repeat count must be non-negative, got %d", n))
 	}
 	return int(n), true, nil
-}
-
-// intsAsRunes answers args with every int read as the rune of its code point — args itself when it holds no int,
-// else a new slice (args is never written to): for the adding members of a text receiver (push, push_first,
-// insert), which store an element and so read an int by its code point, range-checked (an int that is no code point
-// raises invalid_value), where a text-match parameter refuses it (runesMatchArg).
-//
-// PURE by contract.
-func intsAsRunes(name string, args []Value) ([]Value, error) {
-	var out []Value
-	for i, a := range args {
-		if a.Type != value.Int {
-			continue
-		}
-		r, ok := a.AsRune()
-		if !ok {
-			return nil, text.ErrIntNotSymbol(name, int64(a.Data))
-		}
-		if out == nil {
-			out = slices.Clone(args)
-		}
-		out[i] = RuneValue(r)
-	}
-	if out == nil {
-		return args, nil
-	}
-	return out, nil
 }
 
 // boolsAsInts answers args with every bool read as the int 0 / 1 — args itself when it holds no bool, else a new

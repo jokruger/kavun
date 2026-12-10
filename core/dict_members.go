@@ -814,7 +814,7 @@ func dictIndexIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 //
 //kavun:member get pure func(string | array | range key[, any default]) any
 func dictGet(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	return memberGet(v, args)
+	return memberGet(v, args, nil)
 }
 
 // Narrow the dict to the values at the keys — a new dict (a repeated key is held once) — with a default filling each
@@ -837,5 +837,5 @@ func dictGet(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 //
 //kavun:member pick pure func(string | array | range keys[, any default]) dict
 func dictPick(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	return memberPick("pick", v, args, pickValueFill(args))
+	return memberPick("pick", v, args, pickValueFill)
 }

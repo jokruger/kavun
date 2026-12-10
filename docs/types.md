@@ -308,9 +308,10 @@ the hint names the `_if` form. The reverse is refused as well — a test form gi
 does. Nor is a function the trailing default of `first`, `last`, `min`, `max`, `sum` or `avg`: it raises at the
 argument, the hint naming the function form for a function of one argument (`first_if`, `last_if`, `min_by`,
 `max_by`, `map(fn).sum()`) — a function that needs two arguments gets no hint, since those forms would call it with
-`(index, element)`. On `array`, `dict`, `range` and `bool` another default slot takes a value of what the member
-answers — any value where that is an array's element, an `int` or `undefined` where it is a position or a range's
-element; on the other types it takes any value, a function included. A host value whose type is callable is not a function
+`(index, element)`. On `array`, `dict`, `range`, `bool`, `string` and `runes` another default slot takes a value of
+what the member answers — any value where that is an array's element, an `int` or `undefined` where it is a position
+or a range's element, a `rune` or `undefined` where it is a text's symbol; on the other types it takes any value, a
+function included. A host value whose type is callable is not a function
 here: it is taken as any other value.
 
 ```go
@@ -377,12 +378,15 @@ rows.contains([1, 2])                 // true  — an array is one element
 ```
 
 On text, pieces match **leftmost-longest, non-overlapping** — in a set where one piece prefixes another, the
-longest wins, so the set is order-independent. A text set is homogeneous — all symbols or all pieces; mixing raises
-and names the mixture:
+longest wins, so the set is order-independent. On a `string` and `runes` a symbol is a piece of one, so a set mixes
+symbols and pieces freely; a `bytes` set is homogeneous — all octets or all pieces —, and mixing raises, naming the
+mixture:
 
 ```go
 "abcd".remove("ab", "abc")            // "d"
-"banana".remove("na", 'b')            // raises invalid_argument_type: … got mixed
+"banana".remove("na", 'b')            // "a" — a symbol is a piece of one
+"banana".count('a', "an")             // 3 — leftmost-longest: "an", "an", 'a'
+bytes("banana").remove("na", 'b')     // raises invalid_argument_type: … got mixed
 ```
 
 On the **add** side several arguments are operands in order — mixing is the point there:
@@ -465,9 +469,10 @@ construction parameter like that (or the sequences' count), never a default.
 One failure mode everywhere — a valid `T` or a catchable raise, never a silent zero, `undefined`, or `false`;
 the explicit default converts the miss into a value. The same holds for every **selection** — a member that answers
 one part of the receiver or one value derived from it (`first`, `min`, `index`, `first_if`, `sum`): a miss raises
-`not_found` unless the trailing `[default]` is given, which is answered instead — on `array`, `dict`, `range` and
-`bool` a value of the answer's type or `undefined` (`[1, 2].index(9, -1)` is `-1`; `[1, 2].index(9, "none")` raises
-`invalid_argument_type`), on the other types any value, answered as given (`"ab".index('z', "none")` is `"none"`). Transformations
+`not_found` unless the trailing `[default]` is given, which is answered instead — on `array`, `dict`, `range`,
+`bool`, `string` and `runes` a value of the answer's type or `undefined` (`[1, 2].index(9, -1)` is `-1`;
+`[1, 2].index(9, "none")` and `"ab".index('z', "none")` raise `invalid_argument_type`), on the other types any value,
+answered as given (`bytes("ab").index('z', "none")` is `"none"`). Transformations
 (`remove`, `replace` of an absent thing), predicates (`contains`), counts and plural answers (`keep_if`, `split`) are
 total and never miss; a structured answer marks an absent part `undefined` (`"ab".split_once("=")` is
 `["ab", undefined, undefined]`). A conversion:
@@ -497,8 +502,8 @@ constructors'](container_semantics.md#views) job and only theirs, and `is_view()
 
 A same-type conversion cannot fail, so its trailing default is unreachable; it is still **accepted** on every
 type, so generic `x.T(fallback)` code does not break on the one receiver that already has type `T` — on `array`,
-`dict`, `range` and `bool` it is a `T` or `undefined`, as every conversion's default there is (`[1].array(999)`
-raises `invalid_argument_type`); on the other types any value:
+`dict`, `range`, `bool`, `string` and `runes` it is a `T` or `undefined`, as every conversion's default there is
+(`[1].array(999)` and `"ab".string(999)` raise `invalid_argument_type`); on the other types any value:
 
 ```go
 a := [1, 2]

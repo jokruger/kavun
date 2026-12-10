@@ -1242,7 +1242,8 @@ func TestMatrix_MemberOperatorParity(t *testing.T) {
 			require.Error(t, memberErr)
 			// a header-declared receiver names the parameter and its declared type (any on an array: a value to match)
 			want := map[uint8]string{value.Array: "(contains) argument x expects a value to match, got function",
-				value.IntRange: "(contains) argument x expects type int, got function", value.Dict: "(contains) argument x expects type string, got function"}[recv.Type]
+				value.IntRange: "(contains) argument x expects type int, got function", value.Dict: "(contains) argument x expects type string, got function",
+				value.String: "(contains) argument x expects type string, got function", value.Runes: "(contains) argument x expects type runes, got function"}[recv.Type]
 			if want == "" {
 				want = "(contains) argument expects type a value to match, got "
 			}
@@ -1286,7 +1287,8 @@ func TestMatrix_MemberOperatorParity(t *testing.T) {
 			_, memberErr := core.ValueTypes[c.recv.Type].CallNamedMethod(nil, c.recv, "contains", []core.Value{core.NewArrayValue([]core.Value{core.IntValue(1)}, false)})
 			require.Error(t, memberErr)
 			require.Equal(t, errs.KindInvalidArgumentType, kindOfErr(memberErr))
-			want := map[uint8]string{value.IntRange: "(contains) argument x expects type int", value.Dict: "(contains) argument x expects type string"}[c.recv.Type]
+			want := map[uint8]string{value.IntRange: "(contains) argument x expects type int", value.Dict: "(contains) argument x expects type string",
+				value.String: "(contains) argument x expects type string", value.Runes: "(contains) argument x expects type runes"}[c.recv.Type]
 			if want == "" {
 				want = "(contains) argument expects type"
 			}

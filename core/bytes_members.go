@@ -2054,7 +2054,7 @@ func bytesPadEndInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 //
 //kavun:member get pure (key[, default]) -> value
 func bytesGet(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	return memberGet(v, args)
+	return memberGet(v, args, nil)
 }
 
 // Narrow the bytes to the bytes at the keys — a new bytes — with a default filling each miss instead of raising.
@@ -2085,5 +2085,5 @@ func bytesPick(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if err != nil {
 		return Undefined, err
 	}
-	return memberPick("pick", v, args, fill)
+	return memberPick("pick", v, args, func(Value) ([]Value, error) { return fill, nil }) // read before the keys, as bytes' declarations are not converted yet
 }

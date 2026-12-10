@@ -28,15 +28,17 @@ u"e\u0301".len()    // => 2 — e + combining acute: two code points, one on-scr
 ```
 
 The edge members `first([d])`, `last([d])`, `min([d])` and `max([d])` take the optional trailing default; an
-empty receiver has no answer to give, so without one they raise `not_found`. `min`/`max` compare by code point.
-There is no `sum`/`avg`.
+empty receiver has no answer to give, so without one they raise `not_found`. The default is what is answered in
+place of the edge: a `rune` (an `int` code point and a `byte` convert) or `undefined`; another type raises
+`invalid_argument_type`. `min`/`max` compare by code point. There is no `sum`/`avg`.
 
 ```go
 u"abc".first()      // => 'a'
 u"bca".min()        // => 'a'
 u"".first('?')      // => '?'
 u"".first()         // Error: not_found: (first) empty sequence
-u"ab".first(len)    // Error: invalid_argument_type — the default is a value, never a function
+u"".first("?")      // Error: invalid_argument_type — the default is a rune, not text
+u"ab".first(len)    // Error: invalid_argument_type — the default is a rune, never a function
 ```
 
 A function given as the default raises at the argument, on a non-empty `runes` too: a test is
@@ -236,16 +238,24 @@ Every member that matches or adds content reads its arguments from one menu:
 | `string` / `runes` / `bytes` | a **run** — a contiguous subsequence (bytes decode totally; see [escapes](string.md#undecodable-octets)) |
 | `rune` / `byte` | one **element** (a byte is its octet's symbol: ASCII as itself, above it its escape) |
 | `int` | raises on the match side (`r.contains(97)`, `97 in r`: not every int is a code point — write `rune(n)`); the adding members `push`, `push_first`, `insert` and `splice` store it as one element iff a valid code point |
-| several arguments (match side) | a **set** — "∈ the set" instead of "== the argument"; the set is homogeneous: all elements or all runs, mixing raises |
+| several arguments (match side) | a **set** — "∈ the set" instead of "== the argument"; a symbol is a run of one, so a set mixes symbols and runs freely |
 | `array` (match side) | raises — one argument is one thing, and a member never unpacks a collection: a set held in an array is spread at the call (`s.contains(xs...)`) |
 | several arguments (add side: `concat`/`concat_first`) | operands in order, each what `+` takes (never an `int`; one symbol by code point is `push`) — mixing freely is the point |
+
+The members declare this menu: a parameter that is a piece of the receiver (`contains`' `x`, the `trim` set, the
+pad fill, `replace`'s `old` and `new`, the separators, …) is declared `runes`, which takes text, a `rune` and a
+`byte` and refuses every other type with `invalid_argument_type` naming the parameter; one that is exactly one
+symbol (the `trim` set, the pad fill, `contains_only`'s arguments, `pick`'s default) also takes text of one symbol,
+and raises `invalid_value` on text of another length. `push`, `push_first` and `insert` add elements, declared
+`rune` (a `rune`, an `int` code point, a `byte`);
+`splice`'s items are text or a symbol, `runes | rune`.
 
 Run matching is leftmost and non-overlapping; in a variadic run set where one run is a prefix of another,
 the longest wins:
 
 ```go
 u"abcd".remove("ab", "abc")     // => u"d" — the longer "abc" wins at the tie
-u"abc".contains('x', "bc")      // Error: invalid_argument_type — mixed element + run set
+u"abc".contains('x', "bc")      // => true — a symbol is a run of one: a set mixes them
 ```
 
 ## Undecodable octets
@@ -337,140 +347,140 @@ rest                            // => u"bc"
 
 ## Members
 
-- [`all(pred) -> bool`](#all)
-- [`any(pred) -> bool`](#any)
-- [`array([default]) -> array`](#array)
-- [`bool([default]) -> bool`](#bool)
-- [`bytes([default]) -> bytes`](#bytes)
-- [`camel_case() -> runes`](#camel_case)
-- [`case_fold() -> runes`](#case_fold)
-- [`chunk(n) -> array`](#chunk)
-- [`chunk_view(n) -> array`](#chunk_view)
-- [`concat(...xs) -> runes`](#concat)
-- [`concat_first(...xs) -> runes`](#concat_first)
-- [`concat_first_in_place(...xs) -> runes`](#concat_first_in_place)
-- [`concat_in_place(...xs) -> runes`](#concat_in_place)
-- [`contains(x, ...more) -> bool`](#contains)
-- [`contains_if(pred) -> bool`](#contains_if)
-- [`contains_only(x, ...more) -> bool`](#contains_only)
-- [`contains_only_if(pred) -> bool`](#contains_only_if)
-- [`copy() -> runes`](#copy)
-- [`count(x, ...more) -> int`](#count)
-- [`count_if(pred) -> int`](#count_if)
-- [`cut(...widths) -> array`](#cut)
-- [`cut_exact(...widths) -> array`](#cut_exact)
-- [`date([default]) -> date`](#date)
-- [`decimal([default]) -> decimal`](#decimal)
-- [`dedup() -> runes`](#dedup)
-- [`dedup_in_place() -> runes`](#dedup_in_place)
-- [`drop_while(pred) -> runes`](#drop_while)
-- [`first([default]) -> rune`](#first)
-- [`first_if(pred[, default]) -> rune`](#first_if)
-- [`flat_map(fn) -> runes`](#flat_map)
-- [`float([default]) -> float`](#float)
-- [`for_each(fn) -> runes`](#for_each)
-- [`format([spec]) -> string`](#format)
-- [`freeze() -> runes`](#freeze)
-- [`get(key[, default]) -> value`](#get)
-- [`has_prefix(x, ...more) -> bool`](#has_prefix)
-- [`has_suffix(x, ...more) -> bool`](#has_suffix)
-- [`index(x[, default]) -> int`](#index)
-- [`index_if(pred[, default]) -> int`](#index_if)
-- [`index_last(x[, default]) -> int`](#index_last)
-- [`index_last_if(pred[, default]) -> int`](#index_last_if)
-- [`insert(i, ...items) -> runes`](#insert)
-- [`insert_in_place(i, ...items) -> runes`](#insert_in_place)
-- [`int([default]) -> int`](#int)
-- [`is_ascii() -> bool`](#is_ascii)
-- [`is_empty() -> bool`](#is_empty)
-- [`is_true() -> bool`](#is_true)
-- [`is_utf8() -> bool`](#is_utf8)
-- [`kebab_case() -> runes`](#kebab_case)
-- [`keep(x, ...more) -> runes`](#keep)
-- [`keep_if(pred) -> runes`](#keep_if)
-- [`keep_if_in_place(pred) -> runes`](#keep_if_in_place)
-- [`keep_in_place(x, ...more) -> runes`](#keep_in_place)
-- [`last([default]) -> rune`](#last)
-- [`last_if(pred[, default]) -> rune`](#last_if)
-- [`len() -> int`](#len)
-- [`lower() -> runes`](#lower)
-- [`map(fn) -> runes`](#map)
-- [`max([default]) -> rune`](#max)
-- [`min([default]) -> rune`](#min)
-- [`none(pred) -> bool`](#none)
-- [`pad_end(n[, fill]) -> runes`](#pad_end)
-- [`pad_end_in_place(n[, fill]) -> runes`](#pad_end_in_place)
-- [`pad_start(n[, fill]) -> runes`](#pad_start)
-- [`pad_start_in_place(n[, fill]) -> runes`](#pad_start_in_place)
-- [`parse_date(layout[, default]) -> date`](#parse_date)
-- [`parse_time(layout[, default]) -> time`](#parse_time)
-- [`pascal_case() -> runes`](#pascal_case)
-- [`pick(keys[, default]) -> runes`](#pick)
-- [`push(...items) -> runes`](#push)
-- [`push_first(...items) -> runes`](#push_first)
-- [`push_first_in_place(...items) -> runes`](#push_first_in_place)
-- [`push_in_place(...items) -> runes`](#push_in_place)
-- [`reduce(init, fn) -> value`](#reduce)
-- [`remove(x, ...more) -> runes`](#remove)
-- [`remove_if(pred) -> runes`](#remove_if)
-- [`remove_if_in_place(pred) -> runes`](#remove_if_in_place)
-- [`remove_in_place(x, ...more) -> runes`](#remove_in_place)
-- [`remove_prefix(x, ...more) -> runes`](#remove_prefix)
-- [`remove_prefix_in_place(x, ...more) -> runes`](#remove_prefix_in_place)
-- [`remove_suffix(x, ...more) -> runes`](#remove_suffix)
-- [`remove_suffix_in_place(x, ...more) -> runes`](#remove_suffix_in_place)
-- [`repeat(n) -> runes`](#repeat)
-- [`replace(old, new) -> runes`](#replace)
-- [`replace_if(pred, new) -> runes`](#replace_if)
-- [`replace_if_in_place(pred, new) -> runes`](#replace_if_in_place)
-- [`replace_in_place(old, new) -> runes`](#replace_in_place)
-- [`reverse() -> runes`](#reverse)
-- [`reverse_in_place() -> runes`](#reverse_in_place)
-- [`rsort() -> runes`](#rsort)
-- [`rsort_in_place() -> runes`](#rsort_in_place)
-- [`runes([default]) -> runes`](#runes)
-- [`separate(x, ...more) -> array`](#separate)
-- [`separate_if(pred) -> array`](#separate_if)
+- [`all(function pred) bool`](#all)
+- [`any(function pred) bool`](#any)
+- [`array([array ?default]) array ?value`](#array)
+- [`bool([bool ?default]) bool ?value`](#bool)
+- [`bytes([bytes ?default]) bytes ?value`](#bytes)
+- [`camel_case() runes`](#camel_case)
+- [`case_fold() runes`](#case_fold)
+- [`chunk(int n) array`](#chunk)
+- [`chunk_view(int n) array`](#chunk_view)
+- [`concat(runes ...xs) runes`](#concat)
+- [`concat_first(runes ...xs) runes`](#concat_first)
+- [`concat_first_in_place(runes ...xs) runes`](#concat_first_in_place)
+- [`concat_in_place(runes ...xs) runes`](#concat_in_place)
+- [`contains(runes x, runes ...more) bool`](#contains)
+- [`contains_if(function pred) bool`](#contains_if)
+- [`contains_only(runes x, runes ...more) bool`](#contains_only)
+- [`contains_only_if(function pred) bool`](#contains_only_if)
+- [`copy() runes`](#copy)
+- [`count(runes x, runes ...more) int`](#count)
+- [`count_if(function pred) int`](#count_if)
+- [`cut(int | array | range ...widths) array`](#cut)
+- [`cut_exact(int | array | range ...widths) array`](#cut_exact)
+- [`date([date ?default]) date ?value`](#date)
+- [`decimal([decimal ?default]) decimal ?value`](#decimal)
+- [`dedup() runes`](#dedup)
+- [`dedup_in_place() runes`](#dedup_in_place)
+- [`drop_while(function pred) runes`](#drop_while)
+- [`first([rune ?default]) rune ?first`](#first)
+- [`first_if(function pred[, rune ?default]) rune ?first`](#first_if)
+- [`flat_map(function fn) runes`](#flat_map)
+- [`float([float ?default]) float ?value`](#float)
+- [`for_each(function fn) runes`](#for_each)
+- [`format([string spec]) string`](#format)
+- [`freeze() runes`](#freeze)
+- [`get(int | array | range key[, rune ?default]) rune | array ?value`](#get)
+- [`has_prefix(runes x, runes ...more) bool`](#has_prefix)
+- [`has_suffix(runes x, runes ...more) bool`](#has_suffix)
+- [`index(runes x[, int ?default]) int ?index`](#index)
+- [`index_if(function pred[, int ?default]) int ?index`](#index_if)
+- [`index_last(runes x[, int ?default]) int ?index`](#index_last)
+- [`index_last_if(function pred[, int ?default]) int ?index`](#index_last_if)
+- [`insert(int i, rune ...items) runes`](#insert)
+- [`insert_in_place(int i, rune ...items) runes`](#insert_in_place)
+- [`int([int ?default]) int ?value`](#int)
+- [`is_ascii() bool`](#is_ascii)
+- [`is_empty() bool`](#is_empty)
+- [`is_true() bool`](#is_true)
+- [`is_utf8() bool`](#is_utf8)
+- [`kebab_case() runes`](#kebab_case)
+- [`keep(runes x, runes ...more) runes`](#keep)
+- [`keep_if(function pred) runes`](#keep_if)
+- [`keep_if_in_place(function pred) runes`](#keep_if_in_place)
+- [`keep_in_place(runes x, runes ...more) runes`](#keep_in_place)
+- [`last([rune ?default]) rune ?last`](#last)
+- [`last_if(function pred[, rune ?default]) rune ?last`](#last_if)
+- [`len() int`](#len)
+- [`lower() runes`](#lower)
+- [`map(function fn) runes`](#map)
+- [`max([rune ?default]) rune ?max`](#max)
+- [`min([rune ?default]) rune ?min`](#min)
+- [`none(function pred) bool`](#none)
+- [`pad_end(int n, runes fill = ' ') runes`](#pad_end)
+- [`pad_end_in_place(int n, runes fill = ' ') runes`](#pad_end_in_place)
+- [`pad_start(int n, runes fill = ' ') runes`](#pad_start)
+- [`pad_start_in_place(int n, runes fill = ' ') runes`](#pad_start_in_place)
+- [`parse_date(string layout[, date ?default]) date ?value`](#parse_date)
+- [`parse_time(string layout[, time ?default]) time ?value`](#parse_time)
+- [`pascal_case() runes`](#pascal_case)
+- [`pick(int | array | range keys[, runes default]) runes`](#pick)
+- [`push(rune ...items) runes`](#push)
+- [`push_first(rune ...items) runes`](#push_first)
+- [`push_first_in_place(rune ...items) runes`](#push_first_in_place)
+- [`push_in_place(rune ...items) runes`](#push_in_place)
+- [`reduce(any init, function fn) any`](#reduce)
+- [`remove(runes x, runes ...more) runes`](#remove)
+- [`remove_if(function pred) runes`](#remove_if)
+- [`remove_if_in_place(function pred) runes`](#remove_if_in_place)
+- [`remove_in_place(runes x, runes ...more) runes`](#remove_in_place)
+- [`remove_prefix(runes x, runes ...more) runes`](#remove_prefix)
+- [`remove_prefix_in_place(runes x, runes ...more) runes`](#remove_prefix_in_place)
+- [`remove_suffix(runes x, runes ...more) runes`](#remove_suffix)
+- [`remove_suffix_in_place(runes x, runes ...more) runes`](#remove_suffix_in_place)
+- [`repeat(int n) runes`](#repeat)
+- [`replace(runes old, runes new) runes`](#replace)
+- [`replace_if(function pred, runes new) runes`](#replace_if)
+- [`replace_if_in_place(function pred, runes new) runes`](#replace_if_in_place)
+- [`replace_in_place(runes old, runes new) runes`](#replace_in_place)
+- [`reverse() runes`](#reverse)
+- [`reverse_in_place() runes`](#reverse_in_place)
+- [`rsort() runes`](#rsort)
+- [`rsort_in_place() runes`](#rsort_in_place)
+- [`runes([runes ?default]) runes ?value`](#runes)
+- [`separate(runes x, runes ...more) runes kept, runes rest`](#separate)
+- [`separate_if(function pred) runes kept, runes rest`](#separate_if)
 - [`slice(int ?start, int ?end) runes`](#slice)
 - [`slice_view(int ?start, int ?end) runes`](#slice_view)
-- [`snake_case() -> runes`](#snake_case)
-- [`sort() -> runes`](#sort)
-- [`sort_in_place() -> runes`](#sort_in_place)
-- [`splice([start]) -> runes` / `splice(start, delete_count, ...items) -> runes`](#splice)
-- [`splice_in_place([start]) -> runes` / `splice_in_place(start, delete_count, ...items) -> runes`](#splice_in_place)
-- [`split(...seps) -> array`](#split)
-- [`split_if(pred) -> array`](#split_if)
-- [`split_lines() -> array`](#split_lines)
-- [`split_once(sep, ...more) -> array`](#split_once)
-- [`split_once_if(pred) -> array`](#split_once_if)
-- [`string([default]) -> string`](#string)
-- [`take_while(pred) -> runes`](#take_while)
-- [`time([default]) -> time`](#time)
-- [`title_case() -> runes`](#title_case)
-- [`trim(...set) -> runes`](#trim)
-- [`trim_end(...set) -> runes`](#trim_end)
-- [`trim_end_if(pred) -> runes`](#trim_end_if)
-- [`trim_end_if_in_place(pred) -> runes`](#trim_end_if_in_place)
-- [`trim_end_in_place(...set) -> runes`](#trim_end_in_place)
-- [`trim_if(pred) -> runes`](#trim_if)
-- [`trim_if_in_place(pred) -> runes`](#trim_if_in_place)
-- [`trim_in_place(...set) -> runes`](#trim_in_place)
-- [`trim_start(...set) -> runes`](#trim_start)
-- [`trim_start_if(pred) -> runes`](#trim_start_if)
-- [`trim_start_if_in_place(pred) -> runes`](#trim_start_if_in_place)
-- [`trim_start_in_place(...set) -> runes`](#trim_start_in_place)
-- [`unique() -> runes`](#unique)
-- [`unique_in_place() -> runes`](#unique_in_place)
-- [`upper() -> runes`](#upper)
-- [`uuid([default]) -> uuid`](#uuid)
+- [`snake_case() runes`](#snake_case)
+- [`sort() runes`](#sort)
+- [`sort_in_place() runes`](#sort_in_place)
+- [`splice(int start = 0) runes` / `splice(int start, int delete_count, runes | rune ...items) runes`](#splice)
+- [`splice_in_place(int start = 0) runes` / `splice_in_place(int start, int delete_count, runes | rune ...items) runes`](#splice_in_place)
+- [`split(runes ...seps) array`](#split)
+- [`split_if(function pred) array`](#split_if)
+- [`split_lines() array`](#split_lines)
+- [`split_once(runes sep, runes ...more) runes head, runes ?separator, runes ?tail`](#split_once)
+- [`split_once_if(function pred) runes head, runes ?symbol, runes ?tail`](#split_once_if)
+- [`string([string ?default]) string ?value`](#string)
+- [`take_while(function pred) runes`](#take_while)
+- [`time([time ?default]) time ?value`](#time)
+- [`title_case() runes`](#title_case)
+- [`trim(runes ...set) runes`](#trim)
+- [`trim_end(runes ...set) runes`](#trim_end)
+- [`trim_end_if(function pred) runes`](#trim_end_if)
+- [`trim_end_if_in_place(function pred) runes`](#trim_end_if_in_place)
+- [`trim_end_in_place(runes ...set) runes`](#trim_end_in_place)
+- [`trim_if(function pred) runes`](#trim_if)
+- [`trim_if_in_place(function pred) runes`](#trim_if_in_place)
+- [`trim_in_place(runes ...set) runes`](#trim_in_place)
+- [`trim_start(runes ...set) runes`](#trim_start)
+- [`trim_start_if(function pred) runes`](#trim_start_if)
+- [`trim_start_if_in_place(function pred) runes`](#trim_start_if_in_place)
+- [`trim_start_in_place(runes ...set) runes`](#trim_start_in_place)
+- [`unique() runes`](#unique)
+- [`unique_in_place() runes`](#unique_in_place)
+- [`upper() runes`](#upper)
+- [`uuid([uuid ?default]) uuid ?value`](#uuid)
 
 <a id="all"></a>
-### `all(pred) -> bool`
+### `all(function pred) bool`
 
 Report whether every symbol passes the test; `true` on empty runes; see [`any`](#any).
 
 <a id="any"></a>
-### `any(pred) -> bool`
+### `any(function pred) bool`
 
 Report whether some symbol passes the test; `false` on empty runes.
 
@@ -486,7 +496,7 @@ u"abc".any('c')                                 // Error: invalid_argument_type 
 ```
 
 <a id="array"></a>
-### `array([default]) -> array`
+### `array([array ?default]) array ?value`
 
 Re-represent the text as an array of its symbols, each a `rune`.
 
@@ -494,11 +504,11 @@ Re-represent the text as an array of its symbols, each a `rune`.
 u"ab".array()           // => ['a', 'b'] — an array of runes, not decoded further
 ```
 
-The `default` is taken for interface uniformity — every conversion carries it — and is never used: the
-conversion is total.
+The `default` — a value of the conversion's type, or `undefined` — is taken for interface uniformity (every
+conversion carries it) and is never used: the conversion is total.
 
 <a id="bool"></a>
-### `bool([default]) -> bool`
+### `bool([bool ?default]) bool ?value`
 
 Parse the text as a `bool`: `true`/`false`, `1`/`0`, `t`/`f`, `yes`/`no`, case-insensitive.
 
@@ -507,7 +517,7 @@ u"yes".bool()           // => true — accepts true/false, 1/0, t/f, yes/no, cas
 ```
 
 <a id="bytes"></a>
-### `bytes([default]) -> bytes`
+### `bytes([bytes ?default]) bytes ?value`
 
 Encode the symbols as their UTF-8 octets; total.
 
@@ -515,16 +525,16 @@ Encode the symbols as their UTF-8 octets; total.
 u"hé".bytes()           // => bytes([104, 195, 169]) — UTF-8 encode — total
 ```
 
-The `default` is taken for interface uniformity — every conversion carries it — and is never used: the
-conversion is total.
+The `default` — a value of the conversion's type, or `undefined` — is taken for interface uniformity (every
+conversion carries it) and is never used: the conversion is total.
 
 <a id="camel_case"></a>
-### `camel_case() -> runes`
+### `camel_case() runes`
 
 Render the text as a `camelCase` identifier; see [`snake_case`](#snake_case).
 
 <a id="case_fold"></a>
-### `case_fold() -> runes`
+### `case_fold() runes`
 
 Answer the canonical case fold, so that `a.case_fold() == b.case_fold()` is exact case-insensitive equality.
 
@@ -540,7 +550,7 @@ u"ΣΊΣΥΦΟΣ".case_fold()          // => u"ςίςυφος" — ς is the orb
 ```
 
 <a id="chunk"></a>
-### `chunk(n) -> array`
+### `chunk(int n) array`
 
 Split into `runes` of up to `n` symbols, each a copy.
 
@@ -551,12 +561,12 @@ u"abcde".chunk(2)               // => [u"ab", u"cd", u"e"]
 ```
 
 <a id="chunk_view"></a>
-### `chunk_view(n) -> array`
+### `chunk_view(int n) array`
 
 Split into `runes` of up to `n` symbols sharing the receiver's storage, each marked as a view; see [`chunk`](#chunk).
 
 <a id="concat"></a>
-### `concat(...xs) -> runes`
+### `concat(runes ...xs) runes`
 
 Join the arguments at the back, in argument order: each is what `+` takes — text (a `string`, `runes`, `bytes`) or a symbol (a `rune`, a `byte`).
 
@@ -571,26 +581,26 @@ u"ab".concat(99)                        // Error: invalid_argument_type — an i
 ```
 
 <a id="concat_first"></a>
-### `concat_first(...xs) -> runes`
+### `concat_first(runes ...xs) runes`
 
 Join the arguments at the front, in argument order; see [`concat`](#concat).
 
 <a id="concat_first_in_place"></a>
-### `concat_first_in_place(...xs) -> runes`
+### `concat_first_in_place(runes ...xs) runes`
 
 In-place twin of `concat_first`.
 
 <a id="concat_in_place"></a>
-### `concat_in_place(...xs) -> runes`
+### `concat_in_place(runes ...xs) runes`
 
 In-place twin of `concat`.
 
 <a id="contains"></a>
-### `contains(x, ...more) -> bool`
+### `contains(runes x, runes ...more) bool`
 
 Report whether an element, a run or a member of a set occurs.
 
-`contains` takes element, run or homogeneous variadic set; the argument is required. A member never unpacks a
+`contains` takes element, run or variadic set (symbols and runs mix); the argument is required. A member never unpacks a
 collection: an `array` argument raises, and a set held in an array is spread at the call. A function is a test,
 not a value: it raises, and [`contains_if`](#contains_if) ≡ [`any`](#any) takes it.
 
@@ -605,7 +615,7 @@ u"".contains(func(r) { return r > 'b' })        // Error: invalid_argument_type 
 ```
 
 <a id="contains_if"></a>
-### `contains_if(pred) -> bool`
+### `contains_if(function pred) bool`
 
 Report whether some symbol passes the test; the same operation as [`any`](#any).
 
@@ -614,23 +624,23 @@ u"abc".contains_if(func(r) { return r > 'b' })     // => true
 ```
 
 <a id="contains_only"></a>
-### `contains_only(x, ...more) -> bool`
+### `contains_only(runes x, runes ...more) bool`
 
 Report whether every symbol is one of the arguments; `true` on empty runes.
 
 Every argument is exactly one symbol — a `rune`, a `byte`, or a text of one symbol (an `int` raises: `rune(n)`); there is
-no run reading (a text of several symbols raises). A function raises:
+no run reading (a text of another length raises `invalid_value`). A function raises:
 [`contains_only_if`](#contains_only_if) ≡ [`all`](#all) takes it.
 
 ```go
 u"abba".contains_only('a', 'b')     // => true
 u"abc".contains_only('a', "b")      // => false
 u"".contains_only('a')              // => true
-u"2024".contains_only("0123456789") // Error: invalid_argument_type — one symbol per argument
+u"2024".contains_only("0123456789") // Error: invalid_value — one symbol per argument
 ```
 
 <a id="contains_only_if"></a>
-### `contains_only_if(pred) -> bool`
+### `contains_only_if(function pred) bool`
 
 Report whether every symbol passes the test; the same operation as [`all`](#all).
 
@@ -639,12 +649,12 @@ u"abc".contains_only_if(func(r) { return r >= 'a' })   // => true
 ```
 
 <a id="copy"></a>
-### `copy() -> runes`
+### `copy() runes`
 
 Answer an independent, mutable copy.
 
 <a id="count"></a>
-### `count(x, ...more) -> int`
+### `count(runes x, runes ...more) int`
 
 Count the matches of an element, a run (non-overlapping occurrences) or a set.
 
@@ -659,7 +669,7 @@ u"banana".count()                               // Error: wrong_num_arguments
 ```
 
 <a id="count_if"></a>
-### `count_if(pred) -> int`
+### `count_if(function pred) int`
 
 Count the symbols that pass the test.
 
@@ -670,7 +680,7 @@ u"banana".count_if(func(r) { return r != 'a' })   // => 3
 ```
 
 <a id="cut"></a>
-### `cut(...widths) -> array`
+### `cut(int | array | range ...widths) array`
 
 Cut into pieces of the given widths, then what remains: `k` widths answer `k + 1` `runes`.
 
@@ -693,7 +703,7 @@ u"ab".cut(3)                     // Error: index_out_of_bounds
 ```
 
 <a id="cut_exact"></a>
-### `cut_exact(...widths) -> array`
+### `cut_exact(int | array | range ...widths) array`
 
 Cut into exactly the pieces of the given widths, which must cover the value: `k` widths answer `k` `runes`.
 
@@ -707,14 +717,14 @@ u"abc".cut_exact(1, 1)           // Error: invalid_value
 ```
 
 <a id="date"></a>
-### `date([default]) -> date`
+### `date([date ?default]) date ?value`
 
 Parse the text as a `date` in the strict `YYYY-MM-DD` form, as `date(text)` reads it; bad text raises unless a default is given.
 
 Any other spelling names its layout: see [`parse_date`](#parse_date).
 
 <a id="decimal"></a>
-### `decimal([default]) -> decimal`
+### `decimal([decimal ?default]) decimal ?value`
 
 Parse the text as a `decimal`; bad text raises unless a default is given.
 
@@ -723,7 +733,7 @@ u"1.5".decimal()        // => 1.5d
 ```
 
 <a id="dedup"></a>
-### `dedup() -> runes`
+### `dedup() runes`
 
 Collapse each run of equal neighbors to one element.
 
@@ -732,22 +742,22 @@ u"aabbaa".dedup()               // => u"aba"
 ```
 
 <a id="dedup_in_place"></a>
-### `dedup_in_place() -> runes`
+### `dedup_in_place() runes`
 
 In-place twin of `dedup`.
 
 <a id="drop_while"></a>
-### `drop_while(pred) -> runes`
+### `drop_while(function pred) runes`
 
 Answer the symbols after the leading run that passes the test; the same operation as [`trim_start_if`](#trim_start_if); see [`take_while`](#take_while).
 
 <a id="first"></a>
-### `first([default]) -> rune`
+### `first([rune ?default]) rune ?first`
 
 Answer the first element; an empty `runes` raises unless a default is given.
 
-The default is a value, never a function: a function raises `invalid_argument_type` at the argument, whatever
-the receiver holds — [`first_if`](#first_if) is the test form.
+The default is a `rune` (an `int` code point and a `byte` convert) or `undefined`; another type — a function too —
+raises `invalid_argument_type` at the argument, whatever the receiver holds — [`first_if`](#first_if) is the test form.
 
 ```go
 u"ab".first(c => c > 'a')     // Error: invalid_argument_type
@@ -755,13 +765,13 @@ u"ab".first_if(c => c > 'a')  // => 'b'
 ```
 
 <a id="first_if"></a>
-### `first_if(pred[, default]) -> rune`
+### `first_if(function pred[, rune ?default]) rune ?first`
 
 Answer the first symbol that passes the test; a miss raises unless a default is given.
 
 The test gets the symbol, or `(index, symbol)` when it does not accept one argument ([callbacks](#callbacks));
 the answer is the symbol either way. A miss — nothing passes, or the receiver is empty — raises `not_found`,
-as [`first`](#first) does on empty runes, unless the trailing `default` is given.
+as [`first`](#first) does on empty runes, unless the trailing `default` — a `rune` or `undefined` — is given.
 
 ```go
 u"ab1c2".first_if(func(r) { return r >= '0' && r <= '9' })   // => '1'
@@ -771,7 +781,7 @@ u"abc".first_if(func(r) { return r == 'z' })                 // Error: not_found
 ```
 
 <a id="flat_map"></a>
-### `flat_map(fn) -> runes`
+### `flat_map(function fn) runes`
 
 Map each element through the callback, then concatenate: a run result splices in, `undefined` is dropped.
 
@@ -783,7 +793,7 @@ u"a-b".flat_map(func(r) { return if r == '-' then undefined else r })  // => u"a
 ```
 
 <a id="float"></a>
-### `float([default]) -> float`
+### `float([float ?default]) float ?value`
 
 Parse the text as a `float`; bad text raises unless a default is given.
 
@@ -792,7 +802,7 @@ u"1.5".float()          // => 1.5
 ```
 
 <a id="for_each"></a>
-### `for_each(fn) -> runes`
+### `for_each(function fn) runes`
 
 Call the callback on every element — always a **full pass**, its return value ignored — and return the receiver.
 
@@ -801,7 +811,7 @@ The callback gets the element, or `(index, element)` when it does not accept one
 Early exit is `break`'s job in a `for` statement; returning the receiver lets it chain.
 
 <a id="format"></a>
-### `format([spec]) -> string`
+### `format([string spec]) string`
 
 Render the value per the [format mini-language](../../format_mini_language.md).
 
@@ -810,20 +820,20 @@ u"hi".format("v")   // => "u\"hi\""
 ```
 
 <a id="freeze"></a>
-### `freeze() -> runes`
+### `freeze() runes`
 
 Answer a deep-immutable *copy*; the source and its aliases are untouched.
 
 The copy's type name is `immutable-runes`.
 
 <a id="get"></a>
-### `get(key[, default]) -> value`
+### `get(int | array | range key[, rune ?default]) rune | array ?value`
 
 Read one symbol, or several, as the index reads them — with a default at a miss instead of raising.
 
 `x.get(k)` is `x[k]`, and `x.get(ks)` with a list of indexes (an `array` or a `range`) is the key list `x[ks]`, an
-array of the symbols. Without a default a miss raises exactly what the index raises; with one, a miss answers the
-default as-is — at each miss of a list. An index of the wrong type is no miss and raises either way. The member twin
+array of the symbols. Without a default a miss raises exactly what the index raises; with one — a `rune` (an `int`
+code point and a `byte` convert) or `undefined` — a miss answers the default, at each miss of a list. An index of the wrong type is no miss and raises either way. The member twin
 of the index, see [Key lists](../../language.md#key-lists-xk1-k2).
 
 ```go
@@ -835,7 +845,7 @@ r.get(9)               // Error: index_out_of_bounds
 ```
 
 <a id="has_prefix"></a>
-### `has_prefix(x, ...more) -> bool`
+### `has_prefix(runes x, runes ...more) bool`
 
 Report whether the `runes` value starts with the element or run, or with any of a set of them.
 
@@ -849,17 +859,17 @@ u"foobar".has_prefix("bar", "foo")      // => true — set
 ```
 
 <a id="has_suffix"></a>
-### `has_suffix(x, ...more) -> bool`
+### `has_suffix(runes x, runes ...more) bool`
 
 Report whether the `runes` value ends with the element or run, or with any of a set of them; see [`has_prefix`](#has_prefix).
 
 <a id="index"></a>
-### `index(x[, default]) -> int`
+### `index(runes x[, int ?default]) int ?index`
 
 Answer the first position of a match of an element or a run; a miss raises `not_found` unless the `default` is given.
 
-Element or run, required; a miss raises — never `-1` — unless the optional trailing default is given, which is
-answered as-is; to ask only whether the match is there, test membership with `x in r`.
+Element or run, required; a miss raises — never `-1` — unless the optional trailing default — a position (an
+`int`) or `undefined` — is given, answered instead; to ask only whether the match is there, test membership with `x in r`.
 Deliberately singular: `index` can miss, so its second argument is the default, and there is no variadic set
 form. A function raises: the test forms are [`index_if`](#index_if) and [`index_last_if`](#index_last_if).
 
@@ -873,7 +883,7 @@ u"héllo".index()                // Error: wrong_num_arguments
 ```
 
 <a id="index_if"></a>
-### `index_if(pred[, default]) -> int`
+### `index_if(function pred[, int ?default]) int ?index`
 
 Answer the first position of a symbol that passes the test; a miss raises `not_found` unless the `default` is given.
 
@@ -887,17 +897,17 @@ u"abc".index_if(func(r) { return r > 'z' }, -1)    // => -1
 ```
 
 <a id="index_last"></a>
-### `index_last(x[, default]) -> int`
+### `index_last(runes x[, int ?default]) int ?index`
 
 Answer the last position of a match; a miss raises `not_found` unless the `default` is given; see [`index`](#index).
 
 <a id="index_last_if"></a>
-### `index_last_if(pred[, default]) -> int`
+### `index_last_if(function pred[, int ?default]) int ?index`
 
 Answer the last position of a symbol that passes the test; a miss raises `not_found` unless the `default` is given; see [`index_if`](#index_if).
 
 <a id="insert"></a>
-### `insert(i, ...items) -> runes`
+### `insert(int i, rune ...items) runes`
 
 Insert each argument as one element at position `i`.
 
@@ -910,12 +920,12 @@ u"ab".insert(3, 'x')                    // Error: index_out_of_bounds: (insert) 
 ```
 
 <a id="insert_in_place"></a>
-### `insert_in_place(i, ...items) -> runes`
+### `insert_in_place(int i, rune ...items) runes`
 
 In-place twin of `insert`.
 
 <a id="int"></a>
-### `int([default]) -> int`
+### `int([int ?default]) int ?value`
 
 Parse the text as an `int`; bad text raises unless a default is given.
 
@@ -926,12 +936,12 @@ u"4x".int(0)            // => 0
 ```
 
 <a id="is_ascii"></a>
-### `is_ascii() -> bool`
+### `is_ascii() bool`
 
 Report whether every element is below `U+0080`.
 
 <a id="is_empty"></a>
-### `is_empty() -> bool`
+### `is_empty() bool`
 
 Report whether the `runes` value has no elements.
 
@@ -940,12 +950,12 @@ u"".is_empty()      // => true
 ```
 
 <a id="is_true"></a>
-### `is_true() -> bool`
+### `is_true() bool`
 
 Report truthiness, which is non-emptiness: `!!x` ⟺ `x != runes()`.
 
 <a id="is_utf8"></a>
-### `is_utf8() -> bool`
+### `is_utf8() bool`
 
 Report whether the runes encode as well-formed UTF-8: every element a real symbol, with no [octet escapes](string.md#undecodable-octets) — so every conversion of them is valid text too.
 
@@ -955,19 +965,19 @@ bytes([97, 255]).runes().is_utf8()   // => false
 ```
 
 <a id="kebab_case"></a>
-### `kebab_case() -> runes`
+### `kebab_case() runes`
 
 Render the text as a `kebab-case` identifier; see [`snake_case`](#snake_case).
 
 <a id="keep"></a>
-### `keep(x, ...more) -> runes`
+### `keep(runes x, runes ...more) runes`
 
 Keep only the matches of an element, a run or a set; see [`remove`](#remove).
 
 A function raises: the test form is [`keep_if`](#keep_if).
 
 <a id="keep_if"></a>
-### `keep_if(pred) -> runes`
+### `keep_if(function pred) runes`
 
 Keep only the symbols that pass the test; see [`remove_if`](#remove_if).
 
@@ -976,22 +986,22 @@ u"abcdef".keep_if(func(i, r) { return i % 2 == 0 })   // => u"ace" — two-param
 ```
 
 <a id="keep_if_in_place"></a>
-### `keep_if_in_place(pred) -> runes`
+### `keep_if_in_place(function pred) runes`
 
 In-place twin of `keep_if`.
 
 <a id="keep_in_place"></a>
-### `keep_in_place(x, ...more) -> runes`
+### `keep_in_place(runes x, runes ...more) runes`
 
 In-place twin of `keep`.
 
 <a id="last"></a>
-### `last([default]) -> rune`
+### `last([rune ?default]) rune ?last`
 
 Answer the last element; an empty `runes` raises unless a default is given.
 
-The default is a value, never a function: a function raises `invalid_argument_type` at the argument, whatever
-the receiver holds — [`last_if`](#last_if) is the test form.
+The default is a `rune` (an `int` code point and a `byte` convert) or `undefined`; another type — a function too —
+raises `invalid_argument_type` at the argument, whatever the receiver holds — [`last_if`](#last_if) is the test form.
 
 ```go
 u"ab".last(c => c < 'b')     // Error: invalid_argument_type
@@ -999,12 +1009,12 @@ u"ab".last_if(c => c < 'b')  // => 'a'
 ```
 
 <a id="last_if"></a>
-### `last_if(pred[, default]) -> rune`
+### `last_if(function pred[, rune ?default]) rune ?last`
 
 Answer the last symbol that passes the test; a miss raises unless a default is given; see [`first_if`](#first_if).
 
 <a id="len"></a>
-### `len() -> int`
+### `len() int`
 
 Answer the number of elements — symbols, not octets.
 
@@ -1013,7 +1023,7 @@ u"abc".len()        // => 3
 ```
 
 <a id="lower"></a>
-### `lower() -> runes`
+### `lower() runes`
 
 Map every symbol to lowercase.
 
@@ -1023,7 +1033,7 @@ u"HÉLLO".lower()                // => u"héllo"
 ```
 
 <a id="map"></a>
-### `map(fn) -> runes`
+### `map(function fn) runes`
 
 Answer `runes` of the callback's results, strictly 1:1: each result must be exactly one symbol.
 
@@ -1041,12 +1051,12 @@ u"abc".map(func(r) { return undefined })                 // Error: invalid_value
 ```
 
 <a id="max"></a>
-### `max([default]) -> rune`
+### `max([rune ?default]) rune ?max`
 
 Answer the largest element; an empty `runes` raises unless a default is given.
 
-The default is a value, never a function: a function raises `invalid_argument_type` at the argument, whatever
-the receiver holds — to compare by a function, use [`max_by`](array.md#max_by) on `array()`.
+The default is a `rune` (an `int` code point and a `byte` convert) or `undefined`; another type — a function too —
+raises `invalid_argument_type` at the argument, whatever the receiver holds — to compare by a function, use [`max_by`](array.md#max_by) on `array()`.
 
 ```go
 u"ab".max(c => -c.int())             // Error: invalid_argument_type
@@ -1054,12 +1064,12 @@ u"ab".array().max_by(c => -c.int())  // => 'a'
 ```
 
 <a id="min"></a>
-### `min([default]) -> rune`
+### `min([rune ?default]) rune ?min`
 
 Answer the smallest element; an empty `runes` raises unless a default is given.
 
-The default is a value, never a function: a function raises `invalid_argument_type` at the argument, whatever
-the receiver holds — to compare by a function, use [`min_by`](array.md#min_by) on `array()`.
+The default is a `rune` (an `int` code point and a `byte` convert) or `undefined`; another type — a function too —
+raises `invalid_argument_type` at the argument, whatever the receiver holds — to compare by a function, use [`min_by`](array.md#min_by) on `array()`.
 
 ```go
 u"ab".min(c => -c.int())             // Error: invalid_argument_type
@@ -1067,27 +1077,27 @@ u"ab".array().min_by(c => -c.int())  // => 'b'
 ```
 
 <a id="none"></a>
-### `none(pred) -> bool`
+### `none(function pred) bool`
 
 Report whether no symbol passes the test; `true` on empty runes; see [`any`](#any).
 
 <a id="pad_end"></a>
-### `pad_end(n[, fill]) -> runes`
+### `pad_end(int n, runes fill = ' ') runes`
 
 Pad at the back with the fill element until length `n`; see [`pad_start`](#pad_start).
 
 <a id="pad_end_in_place"></a>
-### `pad_end_in_place(n[, fill]) -> runes`
+### `pad_end_in_place(int n, runes fill = ' ') runes`
 
 In-place twin of `pad_end`.
 
 <a id="pad_start"></a>
-### `pad_start(n[, fill]) -> runes`
+### `pad_start(int n, runes fill = ' ') runes`
 
 Pad at the front with the fill element until length `n`.
 
-Width in **symbols**; the fill is exactly **one element** (a run fill would hide a truncation rule — build the
-run and concat it instead). Default fill is the space. A width at or below the length is a no-op; one past
+Width in **symbols**; the fill is exactly **one element** — a symbol, or a text of one symbol (a longer fill would
+hide a truncation rule, `invalid_value` — build the run and concat it instead). Default fill is the space. A width at or below the length is a no-op; one past
 `4294967296` symbols raises rather than exhausting the host.
 
 ```go
@@ -1095,47 +1105,48 @@ u"42".pad_start(5)              // => u"   42"
 u"42".pad_start(5, '0')         // => u"00042"
 u"ab".pad_end(4, '.')           // => u"ab.."
 u"abcdef".pad_start(3)          // => u"abcdef" — no-op
-u"ab".pad_start(5, "ab")        // Error: invalid_argument_type — fill is one element
+u"ab".pad_start(5, "ab")        // Error: invalid_value — fill is one element
 ```
 
 <a id="pad_start_in_place"></a>
-### `pad_start_in_place(n[, fill]) -> runes`
+### `pad_start_in_place(int n, runes fill = ' ') runes`
 
 In-place twin of `pad_start`.
 
 <a id="parse_date"></a>
-### `parse_date(layout[, default]) -> date`
+### `parse_date(string layout[, date ?default]) date ?value`
 
 Parse the text as a `date` under a layout; text the layout does not read raises unless a default is given.
 
 `"date"` reads the strict `YYYY-MM-DD` form, any other layout is read as for [`parse_time`](#parse_time) (see
-[date](date.md)); the default comes after the layout.
+[date](date.md)); the default — a `date`, or `undefined` — comes after the layout.
 
 <a id="parse_time"></a>
-### `parse_time(layout[, default]) -> time`
+### `parse_time(string layout[, time ?default]) time ?value`
 
 Parse the text as a `time` under a [layout](time.md#text-layouts); text the layout does not read raises unless a default is given.
 
-A malformed layout always raises (`invalid_value`). The default comes after the layout.
+A malformed layout always raises (`invalid_value`). The default — a `time`, or `undefined` — comes after the
+layout; the layout is text (a `string`, `runes`, `bytes`, a symbol).
 
 ```go
 u"2024-01-02T03:04:05Z".parse_time("iso")   // => time("2024-01-02T03:04:05Z") — the canonical grammar
 ```
 
 <a id="pascal_case"></a>
-### `pascal_case() -> runes`
+### `pascal_case() runes`
 
 Render the text as a `PascalCase` identifier; see [`snake_case`](#snake_case).
 
 <a id="pick"></a>
-### `pick(keys[, default]) -> runes`
+### `pick(int | array | range keys[, runes default]) runes`
 
 Narrow the runes to the symbols at the keys — a new runes — with a default filling each miss instead of raising.
 
 `x.pick(ks)` is the subset access `x@(ks)`: `ks` an index, or a list of indexes (an `array` or a `range`), each read
 as the index reads it, and the symbols come in key order, a repeated index repeated. Without a default a miss raises
-exactly what the index raises; with one, the default fills each miss — it must be exactly one symbol, a rune or text
-of one symbol (another type raises `invalid_argument_type`, an empty or a longer text `invalid_value`), where the
+exactly what the index raises; with one, the default fills each miss — it must be exactly one symbol, a rune, a byte
+or text of one symbol (another type raises `invalid_argument_type`, an empty or a longer text `invalid_value`), where the
 syntax form's soft key `x@(?k)` leaves the miss out. The result is new and mutable. See
 [Subset access](../../language.md#subset-access-xk1-k2).
 
@@ -1152,7 +1163,7 @@ r.pick([0, 9], "ab")   // Error: invalid_value
 ```
 
 <a id="push"></a>
-### `push(...items) -> runes`
+### `push(rune ...items) runes`
 
 Add each argument at the back as exactly **one element**; a sequence argument raises, even at length 1.
 
@@ -1163,28 +1174,28 @@ length 1 — the refusal is the member's purpose (no silent flattening).
 u"ab".push('c')                         // => u"abc"
 u"ab".push("c")                         // Error: invalid_argument_type — a sequence never reads as one element here
 u"ab".push(98)                          // => u"abb" — an int is a code point on the member side
-u"ab".push(true) == runes([97, 98, 1])  // => true — a bool is the code point 0 / 1
+u"ab".push(true)                       // Error: invalid_argument_type — a bool is no symbol
 u"ab".push(55296)                       // Error: invalid_value — a surrogate is not a valid code point
 u"ab".push(b'\xff')                     // => u"ab\udcff" — a high octet is its escape
 ```
 
 <a id="push_first"></a>
-### `push_first(...items) -> runes`
+### `push_first(rune ...items) runes`
 
 Add each argument at the front as exactly one element, in argument order; see [`push`](#push).
 
 <a id="push_first_in_place"></a>
-### `push_first_in_place(...items) -> runes`
+### `push_first_in_place(rune ...items) runes`
 
 In-place twin of `push_first`.
 
 <a id="push_in_place"></a>
-### `push_in_place(...items) -> runes`
+### `push_in_place(rune ...items) runes`
 
 In-place twin of `push`.
 
 <a id="reduce"></a>
-### `reduce(init, fn) -> value`
+### `reduce(any init, function fn) any`
 
 Fold the elements left to right into an accumulator that starts at `init`.
 
@@ -1197,7 +1208,7 @@ u"ab".reduce(u"".copy(), func(acc, r) { return acc.concat(r, r) })  // => u"aabb
 ```
 
 <a id="remove"></a>
-### `remove(x, ...more) -> runes`
+### `remove(runes x, runes ...more) runes`
 
 Remove every match of an element, a run or a set.
 
@@ -1214,7 +1225,7 @@ u" a b ".remove()                               // Error: wrong_num_arguments
 ```
 
 <a id="remove_if"></a>
-### `remove_if(pred) -> runes`
+### `remove_if(function pred) runes`
 
 Remove every symbol that passes the test.
 
@@ -1227,17 +1238,17 @@ u"ab".remove_if('a')                                         // Error: invalid_a
 ```
 
 <a id="remove_if_in_place"></a>
-### `remove_if_in_place(pred) -> runes`
+### `remove_if_in_place(function pred) runes`
 
 In-place twin of `remove_if`.
 
 <a id="remove_in_place"></a>
-### `remove_in_place(x, ...more) -> runes`
+### `remove_in_place(runes x, runes ...more) runes`
 
 In-place twin of `remove`.
 
 <a id="remove_prefix"></a>
-### `remove_prefix(x, ...more) -> runes`
+### `remove_prefix(runes x, runes ...more) runes`
 
 Remove the element or run — or the longest of a set of them — once, anchored at the front; absent → unchanged.
 
@@ -1252,22 +1263,22 @@ u"abcd".remove_prefix("ab", "abc")      // => u"d" — longest run wins the tie
 ```
 
 <a id="remove_prefix_in_place"></a>
-### `remove_prefix_in_place(x, ...more) -> runes`
+### `remove_prefix_in_place(runes x, runes ...more) runes`
 
 In-place twin of `remove_prefix`.
 
 <a id="remove_suffix"></a>
-### `remove_suffix(x, ...more) -> runes`
+### `remove_suffix(runes x, runes ...more) runes`
 
 Remove the element or run — or the longest of a set of them — once, anchored at the back; absent → unchanged; see [`remove_prefix`](#remove_prefix).
 
 <a id="remove_suffix_in_place"></a>
-### `remove_suffix_in_place(x, ...more) -> runes`
+### `remove_suffix_in_place(runes x, runes ...more) runes`
 
 In-place twin of `remove_suffix`.
 
 <a id="repeat"></a>
-### `repeat(n) -> runes`
+### `repeat(int n) runes`
 
 Concatenate the receiver with itself `n` times; `u * n` is the operator form.
 
@@ -1280,7 +1291,7 @@ u"ab".repeat(1.5)               // Error: invalid_argument_type — never silent
 ```
 
 <a id="replace"></a>
-### `replace(old, new) -> runes`
+### `replace(runes old, runes new) runes`
 
 Replace every occurrence of `old`, an element or a run, with `new`.
 
@@ -1294,7 +1305,7 @@ u"".replace(func(r) { return true }, '+')   // Error: invalid_argument_type — 
 ```
 
 <a id="replace_if"></a>
-### `replace_if(pred, new) -> runes`
+### `replace_if(function pred, runes new) runes`
 
 Replace every symbol that passes the test with `new`.
 
@@ -1308,17 +1319,17 @@ u"ab".replace_if(func(r) { return true }, ["x"])                   // Error: inv
 ```
 
 <a id="replace_if_in_place"></a>
-### `replace_if_in_place(pred, new) -> runes`
+### `replace_if_in_place(function pred, runes new) runes`
 
 In-place twin of `replace_if`.
 
 <a id="replace_in_place"></a>
-### `replace_in_place(old, new) -> runes`
+### `replace_in_place(runes old, runes new) runes`
 
 In-place twin of `replace`.
 
 <a id="reverse"></a>
-### `reverse() -> runes`
+### `reverse() runes`
 
 Reverse the order of the elements.
 
@@ -1327,12 +1338,12 @@ u"abc".reverse()                // => u"cba"
 ```
 
 <a id="reverse_in_place"></a>
-### `reverse_in_place() -> runes`
+### `reverse_in_place() runes`
 
 In-place twin of `reverse`.
 
 <a id="rsort"></a>
-### `rsort() -> runes`
+### `rsort() runes`
 
 Sort the symbols by code point, descending; see [`sort`](#sort).
 
@@ -1341,12 +1352,12 @@ u"acb".rsort()                  // => u"cba"
 ```
 
 <a id="rsort_in_place"></a>
-### `rsort_in_place() -> runes`
+### `rsort_in_place() runes`
 
 In-place twin of `rsort`.
 
 <a id="runes"></a>
-### `runes([default]) -> runes`
+### `runes([runes ?default]) runes ?value`
 
 Answer a new, independent, mutable copy, exactly `runes(r)` / `r.copy()`.
 
@@ -1354,15 +1365,15 @@ Answer a new, independent, mutable copy, exactly `runes(r)` / `r.copy()`.
 u"ab".runes()           // a NEW, independent, mutable copy — same as runes(r), not the receiver
 ```
 
-The `default` is taken for interface uniformity — every conversion carries it — and is never used: the
-conversion is total.
+The `default` — a value of the conversion's type, or `undefined` — is taken for interface uniformity (every
+conversion carries it) and is never used: the conversion is total.
 
 <a id="separate"></a>
-### `separate(x, ...more) -> array`
+### `separate(runes x, runes ...more) runes kept, runes rest`
 
 Sort the symbols into two piles in one pass: `[the matches of the arguments, the rest]`.
 
-The arguments are read as [`keep`](#keep) reads them — a symbol or a piece of text, several a homogeneous set —,
+The arguments are read as [`keep`](#keep) reads them — a symbol or a piece of text, several a set —,
 so `x.separate(a, b)` is `[x.keep(a, b), x.remove(a, b)]`: a piece matches as a run. Each pile is `runes`, in the
 original order. A function raises: the test form is [`separate_if`](#separate_if).
 
@@ -1373,7 +1384,7 @@ u"ab".separate(['a'])           // Error: invalid_argument_type — hint: to pas
 ```
 
 <a id="separate_if"></a>
-### `separate_if(pred) -> array`
+### `separate_if(function pred) runes kept, runes rest`
 
 Sort the symbols into two piles in one pass: `[passing the test, the rest]`.
 
@@ -1414,7 +1425,7 @@ v[0] = 'X'                      // sv is now u"aXcdef"
 ```
 
 <a id="snake_case"></a>
-### `snake_case() -> runes`
+### `snake_case() runes`
 
 Render the text as a `snake_case` identifier.
 
@@ -1433,7 +1444,7 @@ u"utf8 codec v2".snake_case()       // => u"utf8_codec_v2" — digits stay insid
 ```
 
 <a id="sort"></a>
-### `sort() -> runes`
+### `sort() runes`
 
 Sort the symbols by code point, ascending; there is no comparator.
 
@@ -1445,12 +1456,12 @@ u"cba".sort()                   // => u"abc"
 ```
 
 <a id="sort_in_place"></a>
-### `sort_in_place() -> runes`
+### `sort_in_place() runes`
 
 In-place twin of `sort`.
 
 <a id="splice"></a>
-### `splice([start]) -> runes` / `splice(start, delete_count, ...items) -> runes`
+### `splice(int start = 0) runes` / `splice(int start, int delete_count, runes | rune ...items) runes`
 
 Removes `delete_count` elements at `start`, then inserts the items there.
 
@@ -1466,16 +1477,16 @@ u"abcd".splice(1)               // => u"a" — no count: delete to the end
 ```
 
 <a id="splice_in_place"></a>
-### `splice_in_place([start]) -> runes` / `splice_in_place(start, delete_count, ...items) -> runes`
+### `splice_in_place(int start = 0) runes` / `splice_in_place(int start, int delete_count, runes | rune ...items) runes`
 
 In-place twin of `splice`.
 
 <a id="split"></a>
-### `split(...seps) -> array`
+### `split(runes ...seps) array`
 
 Split the text into an array of the pieces between the separators.
 
-A separator is an element or a run; several are a homogeneous variadic set; with no argument the separators are
+A separator is an element or a run; several are a variadic set (symbols and runs mix); with no argument the separators are
 the runs of whitespace ∪ NUL. **Explicit separators keep empty pieces** — n hits produce n+1 pieces; the no-arg
 form separates on runs of whitespace and drops empties. An empty-run separator matches nothing. There is
 **no limit argument** (one cut is [`split_once`](#split_once)). A function raises: the test form is
@@ -1485,14 +1496,14 @@ form separates on runs of whitespace and drops empties. An empty-run separator m
 u"a,,b".split(',')              // => [u"a", u"", u"b"] — empties kept
 u"a::b::c".split("::")          // => [u"a", u"b", u"c"]
 u"a,b;c".split(',', ';')        // => [u"a", u"b", u"c"] — element set
-u"a,b;c".split(',', "::")       // Error: invalid_argument_type — mixed element + run set
+u"a,b;c".split(',', "::")       // => [u"a", u"b;c"] — a symbol and a run in one set
 u"  a b \t c ".split()          // => [u"a", u"b", u"c"] — whitespace separators, empties dropped
 u"ab".split("")                 // => [u"ab"] — an empty run matches nothing
 u"a1b".split(func(r) { return r == '1' })   // Error: invalid_argument_type — the test form is split_if
 ```
 
 <a id="split_if"></a>
-### `split_if(pred) -> array`
+### `split_if(function pred) array`
 
 Split the text at every symbol that passes the test; the passing symbols are dropped.
 
@@ -1507,7 +1518,7 @@ u"".split_if(func(r) { return true })                        // => [u""]
 ```
 
 <a id="split_lines"></a>
-### `split_lines() -> array`
+### `split_lines() array`
 
 Split the text into an array of its lines at `\n`, `\r\n` or `\r`; a trailing line break adds no empty last line.
 
@@ -1517,11 +1528,11 @@ u"a\n\nb".split_lines()         // => [u"a", u"", u"b"] — interior empty lines
 ```
 
 <a id="split_once"></a>
-### `split_once(sep, ...more) -> array`
+### `split_once(runes sep, runes ...more) runes head, runes ?separator, runes ?tail`
 
 Split around the first match of a separator into three parts, `[head, separator, tail]`.
 
-The separators are read as [`split`](#split) reads them — an element or a run, several a homogeneous set — and
+The separators are read as [`split`](#split) reads them — an element or a run, several a set — and
 the first position where one matches is the cut, the longest separator there winning. The answer is always three
 parts, each `runes`: a head or a tail with nothing in it is empty, and only a **miss** answers `undefined` — the
 receiver whole, then `undefined` twice —, so a destructuring always binds and `v ?= x` supplies a default.
@@ -1536,7 +1547,7 @@ u"kv".split_once()              // Error: wrong_num_arguments
 ```
 
 <a id="split_once_if"></a>
-### `split_once_if(pred) -> array`
+### `split_once_if(function pred) runes head, runes ?symbol, runes ?tail`
 
 Split around the first symbol that passes the test into three parts, `[head, symbol, tail]`.
 
@@ -1550,7 +1561,7 @@ u"abcd".split_once_if(func(r) { return r >= '0' && r <= '9' })    // => [u"abcd"
 ```
 
 <a id="string"></a>
-### `string([default]) -> string`
+### `string([string ?default]) string ?value`
 
 Re-encode the symbols as a `string`; total.
 
@@ -1558,11 +1569,11 @@ Re-encode the symbols as a `string`; total.
 u"héllo".string()       // => "héllo" — re-encode — total
 ```
 
-The `default` is taken for interface uniformity — every conversion carries it — and is never used: the
-conversion is total.
+The `default` — a value of the conversion's type, or `undefined` — is taken for interface uniformity (every
+conversion carries it) and is never used: the conversion is total.
 
 <a id="take_while"></a>
-### `take_while(pred) -> runes`
+### `take_while(function pred) runes`
 
 Answer the leading run of symbols that pass the test.
 
@@ -1575,7 +1586,7 @@ u"123ab".drop_while(func(r) { return r >= '0' && r <= '9' })   // => u"ab"
 ```
 
 <a id="time"></a>
-### `time([default]) -> time`
+### `time([time ?default]) time ?value`
 
 Parse the text as a `time` in the canonical grammar, as `time(text)` reads it; bad text raises unless a default is given.
 
@@ -1586,7 +1597,7 @@ u"2024-01-02T03:04:05Z".time()   // => time("2024-01-02T03:04:05Z")
 ```
 
 <a id="title_case"></a>
-### `title_case() -> runes`
+### `title_case() runes`
 
 Render the text as a label: each word's first symbol uppercased, the interior preserved.
 
@@ -1602,45 +1613,46 @@ u"per_diem rate".title_case()   // => u"Per Diem Rate"
 ```
 
 <a id="trim"></a>
-### `trim(...set) -> runes`
+### `trim(runes ...set) runes`
 
 Repeatedly drop the elements at both ends while they belong to the set (whitespace ∪ NUL with no argument).
 
 The trim family takes a **set of elements** — every argument one symbol — and strips while members of the set
-repeat at the edge. A run argument raises — the anchored run form is `remove_prefix`/`remove_suffix`. No
+repeat at the edge; a text of one symbol is that symbol. A text of several symbols raises `invalid_value` — the
+anchored run form is `remove_prefix`/`remove_suffix`. No
 arguments = whitespace ∪ NUL. A function is a test, not a symbol: it raises, and [`trim_if`](#trim_if) takes it.
 
 ```go
 u"xxhixx".trim('x')             // => u"hi"
 u"xyhixy".trim('x', 'y')        // => u"hi"
-u"xyhixy".trim("xy")            // Error: invalid_argument_type — hint: one argument is one symbol: write the symbol as 'x'
+u"xyhixy".trim("xy")            // Error: invalid_value — hint: one argument is one symbol: write the symbol as 'x'
 u"".trim(func(r) { return true })   // Error: invalid_argument_type — the test form is trim_if
 u"  hi  ".trim_start()          // => u"hi  "
 u"  hi  ".trim_end()            // => u"  hi"
 ```
 
 <a id="trim_end"></a>
-### `trim_end(...set) -> runes`
+### `trim_end(runes ...set) runes`
 
 Drop the trailing elements that belong to the set (whitespace ∪ NUL with no argument); see [`trim`](#trim).
 
 <a id="trim_end_if"></a>
-### `trim_end_if(pred) -> runes`
+### `trim_end_if(function pred) runes`
 
 Drop the trailing run of symbols that pass the test; see [`trim_if`](#trim_if).
 
 <a id="trim_end_if_in_place"></a>
-### `trim_end_if_in_place(pred) -> runes`
+### `trim_end_if_in_place(function pred) runes`
 
 In-place twin of `trim_end_if`.
 
 <a id="trim_end_in_place"></a>
-### `trim_end_in_place(...set) -> runes`
+### `trim_end_in_place(runes ...set) runes`
 
 In-place twin of `trim_end`.
 
 <a id="trim_if"></a>
-### `trim_if(pred) -> runes`
+### `trim_if(function pred) runes`
 
 Drop the leading and the trailing run of symbols that pass the test.
 
@@ -1657,41 +1669,41 @@ u"ab".trim_if('a')                                               // Error: inval
 ```
 
 <a id="trim_if_in_place"></a>
-### `trim_if_in_place(pred) -> runes`
+### `trim_if_in_place(function pred) runes`
 
 In-place twin of `trim_if`.
 
 The receiver changes only once every test has answered: a test that raises leaves it untouched.
 
 <a id="trim_in_place"></a>
-### `trim_in_place(...set) -> runes`
+### `trim_in_place(runes ...set) runes`
 
 In-place twin of `trim`.
 
 <a id="trim_start"></a>
-### `trim_start(...set) -> runes`
+### `trim_start(runes ...set) runes`
 
 Drop the leading elements that belong to the set (whitespace ∪ NUL with no argument); see [`trim`](#trim).
 
 <a id="trim_start_if"></a>
-### `trim_start_if(pred) -> runes`
+### `trim_start_if(function pred) runes`
 
 Drop the leading run of symbols that pass the test; see [`trim_if`](#trim_if).
 
 The same operation as [`drop_while`](#drop_while).
 
 <a id="trim_start_if_in_place"></a>
-### `trim_start_if_in_place(pred) -> runes`
+### `trim_start_if_in_place(function pred) runes`
 
 In-place twin of `trim_start_if`.
 
 <a id="trim_start_in_place"></a>
-### `trim_start_in_place(...set) -> runes`
+### `trim_start_in_place(runes ...set) runes`
 
 In-place twin of `trim_start`.
 
 <a id="unique"></a>
-### `unique() -> runes`
+### `unique() runes`
 
 Drop repeats, keeping each element at its first occurrence.
 
@@ -1700,17 +1712,17 @@ u"aabbaa".unique()              // => u"ab"
 ```
 
 <a id="unique_in_place"></a>
-### `unique_in_place() -> runes`
+### `unique_in_place() runes`
 
 In-place twin of `unique`.
 
 <a id="upper"></a>
-### `upper() -> runes`
+### `upper() runes`
 
 Map every symbol to uppercase; see [`lower`](#lower).
 
 <a id="uuid"></a>
-### `uuid([default]) -> uuid`
+### `uuid([uuid ?default]) uuid ?value`
 
 Parse the text as a `uuid`, as `uuid(text)` reads it; bad text raises `conversion` unless a default is given.
 

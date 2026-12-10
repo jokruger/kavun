@@ -21,7 +21,7 @@ import (
 
 // Report truthiness, which is non-emptiness: `!!x` ⟺ `x != string()`.
 //
-//kavun:member is_true pure () -> bool
+//kavun:member is_true pure func() bool
 func stringIsTrue(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 	t, err := ValueTypes[v.Type].IsTrue(v)
 	if err != nil {
@@ -36,7 +36,7 @@ func stringIsTrue(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 // "hi".format("q")     // => "\"hi\"" — quoted render
 // ```
 //
-//kavun:member format pure ([spec]) -> string
+//kavun:member format pure func([string spec]) string
 func stringFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return FormatWithSpec(v, id, args)
 }
@@ -45,7 +45,7 @@ func stringFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 //
 // On an immutable value `copy`/`freeze` are cheap identity-like operations kept for generic code.
 //
-//kavun:member copy pure () -> string
+//kavun:member copy pure func() string
 func stringCopy(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 	return v, nil
 }
@@ -56,7 +56,7 @@ func stringCopy(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 // is_immutable("abc")  // => true — free predicate — always, for string
 // ```
 //
-//kavun:member freeze pure () -> string
+//kavun:member freeze pure func() string
 func stringFreeze(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 	return v, nil
 }
@@ -87,11 +87,15 @@ func stringSlice(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 //
 // The mutable-bodied types copy instead: see [`array()`](kavun:type/array/array).
 //
-//kavun:member string pure ([default]) -> string
+//kavun:member string pure func([string ?default]) string ?value
 func stringString(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	// immutable and identity-less, so there is nothing to construct: the receiver IS the
 	// independent value. It still takes the trailing default like every other conversion
 	// cell, so generic x.string(fallback) code works on a string receiver too.
+	args, err := withDefault(args, 0, convDefault("string", stringTypeName), nil)
+	if err != nil {
+		return Undefined, err
+	}
 	return ConvMember(id.String(), stringTypeName, args, true, v)
 }
 
@@ -101,11 +105,15 @@ func stringString(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // "héllo".bytes().len()  // => 6 — octets — the UTF-8 encoding
 // ```
 //
-// The `default` is taken for interface uniformity — every conversion carries it — and is never used: the
-// conversion is total.
+// The `default` — a value of the conversion's type, or `undefined` — is taken for interface uniformity (every
+// conversion carries it) and is never used: the conversion is total.
 //
-//kavun:member bytes pure ([default]) -> bytes
+//kavun:member bytes pure func([bytes ?default]) bytes ?value
 func stringBytes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault("bytes", "bytes"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	o := (*string)(v.Ptr)
 	return ConvMember(id.String(), stringTypeName, args, true, NewBytesValue([]byte(*o), false))
 }
@@ -116,11 +124,15 @@ func stringBytes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // "abc".runes()        // => u"abc" — the O(1)-indexing form
 // ```
 //
-// The `default` is taken for interface uniformity — every conversion carries it — and is never used: the
-// conversion is total.
+// The `default` — a value of the conversion's type, or `undefined` — is taken for interface uniformity (every
+// conversion carries it) and is never used: the conversion is total.
 //
-//kavun:member runes pure ([default]) -> runes
+//kavun:member runes pure func([runes ?default]) runes ?value
 func stringRunes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault("runes", "runes"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	o := (*string)(v.Ptr)
 	return ConvMember(id.String(), stringTypeName, args, true, NewRunesValue(text.DecodeText(*o), false))
 }
@@ -131,11 +143,15 @@ func stringRunes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // "abé".array()        // => ['a', 'b', 'é'] — an array of runes
 // ```
 //
-// The `default` is taken for interface uniformity — every conversion carries it — and is never used: the
-// conversion is total.
+// The `default` — a value of the conversion's type, or `undefined` — is taken for interface uniformity (every
+// conversion carries it) and is never used: the conversion is total.
 //
-//kavun:member array pure ([default]) -> array
+//kavun:member array pure func([array ?default]) array ?value
 func stringArray(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault("array", "array"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	t, _ := stringTypeAsArray(v)
 	return ConvMember(id.String(), stringTypeName, args, true, NewArrayValue(t, false))
 }
@@ -147,8 +163,12 @@ func stringArray(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // "maybe".bool()       // Error: conversion
 // ```
 //
-//kavun:member bool pure ([default]) -> bool
+//kavun:member bool pure func([bool ?default]) bool ?value
 func stringBool(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault("bool", "bool"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	b, ok := conv.ParseBool(*(*string)(v.Ptr))
 	return ConvMember(id.String(), stringTypeName, args, ok, BoolValue(b))
 }
@@ -159,8 +179,12 @@ func stringBool(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // "1.5".float()        // => 1.5
 // ```
 //
-//kavun:member float pure ([default]) -> float
+//kavun:member float pure func([float ?default]) float ?value
 func stringFloat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault("float", "float"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	f, ok := stringTypeAsFloat(v)
 	return ConvMember(id.String(), stringTypeName, args, ok, FloatValue(f))
 }
@@ -173,16 +197,24 @@ func stringFloat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // "12a".int(0)         // => 0
 // ```
 //
-//kavun:member int pure ([default]) -> int
+//kavun:member int pure func([int ?default]) int ?value
 func stringInt(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault("int", "int"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	i, ok := stringTypeAsInt(v)
 	return ConvMember(id.String(), stringTypeName, args, ok, IntValue(i))
 }
 
 // Parse the text as a `decimal`; bad text raises unless a default is given.
 //
-//kavun:member decimal pure ([default]) -> decimal
+//kavun:member decimal pure func([decimal ?default]) decimal ?value
 func stringDecimal(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault("decimal", "decimal"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	d, ok := stringTypeAsDecimal(v)
 	return ConvMember(id.String(), stringTypeName, args, ok, NewDecimalValue(d))
 }
@@ -197,8 +229,12 @@ func stringDecimal(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // "nope".time(time())                    // => time("1970-01-01T00:00:00Z") — the default
 // ```
 //
-//kavun:member time pure ([default]) -> time
+//kavun:member time pure func([time ?default]) time ?value
 func stringTime(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault("time", "time"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	return textTimeMember(id.String(), stringTypeName, *(*string)(v.Ptr), args)
 }
 
@@ -211,8 +247,12 @@ func stringTime(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // "2026-08-29".date().day()   // => 29
 // ```
 //
-//kavun:member date pure ([default]) -> date
+//kavun:member date pure func([date ?default]) date ?value
 func stringDate(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault("date", "date"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	return textDateMember(id.String(), stringTypeName, *(*string)(v.Ptr), args)
 }
 
@@ -227,16 +267,20 @@ func stringDate(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // "nope".uuid(uuid())                             // => uuid("00000000-0000-0000-0000-000000000000") — the default
 // ```
 //
-//kavun:member uuid pure ([default]) -> uuid
+//kavun:member uuid pure func([uuid ?default]) uuid ?value
 func stringUUID(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault("uuid", "uuid"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	return textUUIDMember(id.String(), stringTypeName, *(*string)(v.Ptr), args)
 }
 
 // Parse the text as a `time` under a [layout](kavun:type/time#text-layouts); text the layout does not read raises unless a
 // default is given.
 //
-// A malformed layout always raises (`invalid_value`): it is the script's mistake, not the data's. The default
-// comes after the layout.
+// A malformed layout always raises (`invalid_value`): it is the script's mistake, not the data's. The default — a
+// `time`, or `undefined` — comes after the layout; the layout is text (a `string`, `runes`, `bytes`, a symbol).
 //
 // ```go
 // "2026-08-29T00:00:00Z".parse_time("iso").year()   // => 2026 — the canonical grammar
@@ -244,22 +288,30 @@ func stringUUID(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // "nope".parse_time("iso", time())                   // => time("1970-01-01T00:00:00Z") — the default, after the layout
 // ```
 //
-//kavun:member parse_time pure (layout[, default]) -> time
+//kavun:member parse_time pure func(string layout[, time ?default]) time ?value
 func stringParseTime(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, err := textLayoutArgs(id.String(), "time", args)
+	if err != nil {
+		return Undefined, err
+	}
 	return textParseTimeMember(id.String(), stringTypeName, *(*string)(v.Ptr), args)
 }
 
 // Parse the text as a `date` under a layout; text the layout does not read raises unless a default is given.
 //
 // `"date"` reads the strict `YYYY-MM-DD` form, any other layout is read as for [`parse_time`](#parse_time) (see
-// [date](kavun:type/date)); the default comes after the layout.
+// [date](kavun:type/date)); the default — a `date`, or `undefined` — comes after the layout.
 //
 // ```go
 // "29/08/2026".parse_date("%d/%m/%Y").month()   // => 8
 // ```
 //
-//kavun:member parse_date pure (layout[, default]) -> date
+//kavun:member parse_date pure func(string layout[, date ?default]) date ?value
 func stringParseDate(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, err := textLayoutArgs(id.String(), "date", args)
+	if err != nil {
+		return Undefined, err
+	}
 	return textParseDateMember(id.String(), stringTypeName, *(*string)(v.Ptr), args)
 }
 
@@ -273,7 +325,7 @@ func stringParseDate(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // bytes([97, 255]).string().is_utf8()  // => false
 // ```
 //
-//kavun:member is_utf8 pure () -> bool
+//kavun:member is_utf8 pure func() bool
 func stringIsUTF8(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*string)(v.Ptr)
 	// no escapes anywhere: the text is well-formed UTF-8 end to end
@@ -287,7 +339,7 @@ func stringIsUTF8(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // "abé".is_ascii()                      // => false
 // ```
 //
-//kavun:member is_ascii pure () -> bool
+//kavun:member is_ascii pure func() bool
 func stringIsASCII(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*string)(v.Ptr)
 	return BoolValue(text.IsASCIIText(*o)), nil
@@ -295,7 +347,7 @@ func stringIsASCII(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Report whether the string has no elements.
 //
-//kavun:member is_empty pure () -> bool
+//kavun:member is_empty pure func() bool
 func stringIsEmpty(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*string)(v.Ptr)
 	return BoolValue(len(*o) == 0), nil
@@ -303,7 +355,7 @@ func stringIsEmpty(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Answer the number of elements — symbols, not octets.
 //
-//kavun:member len pure () -> int
+//kavun:member len pure func() int
 func stringLen(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return IntValue(int64(v.Data)), nil // symbols, not bytes
 }
@@ -315,7 +367,7 @@ func stringLen(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // "HÉLLO".lower()      // => "héllo"
 // ```
 //
-//kavun:member lower pure () -> string
+//kavun:member lower pure func() string
 func stringLower(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*string)(v.Ptr)
 	return NewStringValue(text.EncodeText(text.MapRunesCase(text.DecodeText(*o), unicode.ToLower))), nil
@@ -323,7 +375,7 @@ func stringLower(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Map every symbol to uppercase; see [`lower`](#lower).
 //
-//kavun:member upper pure () -> string
+//kavun:member upper pure func() string
 func stringUpper(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*string)(v.Ptr)
 	return NewStringValue(text.EncodeText(text.MapRunesCase(text.DecodeText(*o), unicode.ToUpper))), nil
@@ -346,7 +398,7 @@ func stringUpper(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // "".contains(func(c) { return c == 'a' })   // Error: invalid_argument_type — the test form is contains_if
 // ```
 //
-//kavun:member contains pure (x, ...more) -> bool
+//kavun:member contains pure func(string x, string ...more) bool
 func stringContains(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	// The empty run is contained everywhere, the same answer `in` gives.
 	m, err := stringReadMatchArgs("contains", "contains_if or any", args)
@@ -379,7 +431,7 @@ func stringContains(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // "banana".contains_if(func(c) { return c == 'n' })   // => true
 // ```
 //
-//kavun:member contains_if pure (pred) -> bool
+//kavun:member contains_if pure func(function pred) bool
 func stringContainsIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	hit, err := runesSomeIf(vm, id.String(), text.DecodeText(*(*string)(v.Ptr)), args)
 	if err != nil {
@@ -391,18 +443,18 @@ func stringContainsIf(vm VM, v Value, id member.ID, args []Value) (Value, error)
 // Report whether every symbol is one of the arguments; `true` on the empty string.
 //
 // Every argument is exactly one symbol — a `rune`, a `byte`, or a text of one symbol (an `int` raises: `rune(n)`); there is
-// no run reading (a text of several symbols raises: spell the set as separate arguments). A function raises: [`contains_only_if`](#contains_only_if) ≡ [`all`](#all) takes it.
+// no run reading (a text of another length raises `invalid_value`: spell the set as separate arguments). A function raises: [`contains_only_if`](#contains_only_if) ≡ [`all`](#all) takes it.
 //
 // ```go
 // "2024".contains_only('0', '2', '4')    // => true
 // "2025".contains_only('0', '2', '4')    // => false
 // "".contains_only('a')                  // => true
-// "2024".contains_only("0123456789")     // Error: invalid_argument_type — one symbol per argument
+// "2024".contains_only("0123456789")     // Error: invalid_value — one symbol per argument
 // ```
 //
-//kavun:member contains_only pure (x, ...more) -> bool
+//kavun:member contains_only pure func(string x, string ...more) bool
 func stringContainsOnly(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	m, err := runesReadMatchArgs("contains_only", "contains_only_if or all", args, true)
+	m, err := runesReadMatchArgs("contains_only", "contains_only_if or all", stringTypeName, args, true)
 	if err != nil {
 		return Undefined, err
 	}
@@ -423,7 +475,7 @@ func stringContainsOnly(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 // "abc".contains_only_if(func(c) { return c >= 'a' })   // => true
 // ```
 //
-//kavun:member contains_only_if pure (pred) -> bool
+//kavun:member contains_only_if pure func(function pred) bool
 func stringContainsOnlyIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	hit, err := runesEveryIf(vm, id.String(), text.DecodeText(*(*string)(v.Ptr)), args)
 	if err != nil {
@@ -443,7 +495,7 @@ func stringContainsOnlyIf(vm VM, v Value, id member.ID, args []Value) (Value, er
 // "ab".count()                 // Error: wrong_num_arguments
 // ```
 //
-//kavun:member count pure (x, ...more) -> int
+//kavun:member count pure func(string x, string ...more) int
 func stringCount(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	m, err := stringReadMatchArgs("count", "count_if", args)
 	if err != nil {
@@ -475,7 +527,7 @@ func stringCount(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // "banana".count_if(func(c) { return c != 'a' })   // => 3
 // ```
 //
-//kavun:member count_if pure (pred) -> int
+//kavun:member count_if pure func(function pred) int
 func stringCountIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	return stringCountPassing(vm, id.String(), v, args)
 }
@@ -484,9 +536,9 @@ func stringCountIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 //
 // A function raises: the test form is [`keep_if`](#keep_if).
 //
-//kavun:member keep pure (x, ...more) -> string
+//kavun:member keep pure func(string x, string ...more) string
 func stringKeep(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	m, err := runesReadMatchArgs("keep", "keep_if", args, false)
+	m, err := runesReadMatchArgs("keep", "keep_if", stringTypeName, args, false)
 	if err != nil {
 		return Undefined, err
 	}
@@ -518,9 +570,9 @@ func stringKeep(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // " a b ".remove()             // Error: wrong_num_arguments
 // ```
 //
-//kavun:member remove pure (x, ...more) -> string
+//kavun:member remove pure func(string x, string ...more) string
 func stringRemove(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	m, err := runesReadMatchArgs("remove", "remove_if", args, false)
+	m, err := runesReadMatchArgs("remove", "remove_if", stringTypeName, args, false)
 	if err != nil {
 		return Undefined, err
 	}
@@ -544,7 +596,7 @@ func stringRemove(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // "a1b2".keep_if(func(c) { return c >= '0' && c <= '9' })   // => "12"
 // ```
 //
-//kavun:member keep_if pure (pred) -> string
+//kavun:member keep_if pure func(function pred) string
 func stringKeepIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	out, err := runesFilteredIf(vm, id.String(), text.DecodeText(*(*string)(v.Ptr)), args, true)
 	if err != nil {
@@ -563,7 +615,7 @@ func stringKeepIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 // "ab".remove_if("a")                               // Error: invalid_argument_type — a test is a function
 // ```
 //
-//kavun:member remove_if pure (pred) -> string
+//kavun:member remove_if pure func(function pred) string
 func stringRemoveIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	out, err := runesFilteredIf(vm, id.String(), text.DecodeText(*(*string)(v.Ptr)), args, false)
 	if err != nil {
@@ -574,7 +626,7 @@ func stringRemoveIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Sort the symbols into two piles in one pass: `[the matches of the arguments, the rest]`.
 //
-// The arguments are read as [`keep`](#keep) reads them — a symbol or a piece of text, several a homogeneous set —,
+// The arguments are read as [`keep`](#keep) reads them — a symbol or a piece of text, several a set —,
 // so `x.separate(a, b)` is `[x.keep(a, b), x.remove(a, b)]`: a piece matches as a run. Each pile is a `string`, in
 // the original order. A function raises: the test form is [`separate_if`](#separate_if).
 //
@@ -586,9 +638,9 @@ func stringRemoveIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 // "".separate(func(c) { return true })   // Error: invalid_argument_type — the test form is separate_if
 // ```
 //
-//kavun:member separate pure (x, ...more) -> array
+//kavun:member separate pure func(string x, string ...more) string kept, string rest
 func stringSeparate(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	m, err := runesReadMatchArgs(id.String(), "separate_if", args, false)
+	m, err := runesReadMatchArgs(id.String(), "separate_if", stringTypeName, args, false)
 	if err != nil {
 		return Undefined, err
 	}
@@ -609,7 +661,7 @@ func stringSeparate(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // rest                                                         // => "xy"
 // ```
 //
-//kavun:member separate_if pure (pred) -> array
+//kavun:member separate_if pure func(function pred) string kept, string rest
 func stringSeparateIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	return stringSeparatedIf(vm, id.String(), v, args)
 }
@@ -627,7 +679,7 @@ func stringSeparateIf(vm VM, v Value, id member.ID, args []Value) (Value, error)
 // "abc".any("ab")              // Error: invalid_argument_type — a test is a function; the value form is contains
 // ```
 //
-//kavun:member any pure (pred) -> bool
+//kavun:member any pure func(function pred) bool
 func stringAny(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	hit, err := runesSomeIf(vm, id.String(), text.DecodeText(*(*string)(v.Ptr)), args)
 	if err != nil {
@@ -638,7 +690,7 @@ func stringAny(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Report whether every symbol passes the test; `true` on the empty string; see [`any`](#any).
 //
-//kavun:member all pure (pred) -> bool
+//kavun:member all pure func(function pred) bool
 func stringAll(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	hit, err := runesEveryIf(vm, id.String(), text.DecodeText(*(*string)(v.Ptr)), args)
 	if err != nil {
@@ -649,7 +701,7 @@ func stringAll(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Report whether no symbol passes the test; `true` on the empty string; see [`any`](#any).
 //
-//kavun:member none pure (pred) -> bool
+//kavun:member none pure func(function pred) bool
 func stringNone(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	hit, err := runesSomeIf(vm, id.String(), text.DecodeText(*(*string)(v.Ptr)), args)
 	if err != nil {
@@ -673,7 +725,7 @@ func stringNone(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 // "ab".concat(["c"])           // Error: invalid_argument_type — hint: to pass several, spread it: s.concat(xs...)
 // ```
 //
-//kavun:member concat pure (...xs) -> string
+//kavun:member concat pure func(string ...xs) string
 func stringConcat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	items, err := stringConcatItems(id.String(), "push", args)
 	if err != nil {
@@ -684,7 +736,7 @@ func stringConcat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Join the arguments at the front, in argument order; see [`concat`](#concat).
 //
-//kavun:member concat_first pure (...xs) -> string
+//kavun:member concat_first pure func(string ...xs) string
 func stringConcatFirst(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	items, err := stringConcatItems(id.String(), "push_first", args)
 	if err != nil {
@@ -702,9 +754,9 @@ func stringConcatFirst(_ VM, v Value, id member.ID, args []Value) (Value, error)
 // "ab".push("c")               // Error: invalid_argument_type: push takes one element, never a sequence
 // ```
 //
-//kavun:member push pure (...items) -> string
+//kavun:member push pure func(rune ...items) string
 func stringPush(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	items, err := stringPushItems("push", args)
+	items, err := runeItems("push", args, "")
 	if err != nil {
 		return Undefined, err
 	}
@@ -713,9 +765,9 @@ func stringPush(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 
 // Add each argument at the front as exactly one element, in argument order; see [`push`](#push).
 //
-//kavun:member push_first pure (...items) -> string
+//kavun:member push_first pure func(rune ...items) string
 func stringPushFirst(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	items, err := stringPushItems("push_first", args)
+	items, err := runeItems("push_first", args, "")
 	if err != nil {
 		return Undefined, err
 	}
@@ -724,32 +776,33 @@ func stringPushFirst(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 
 // Repeatedly drop the elements at both ends while they belong to the set (whitespace ∪ NUL with no argument).
 //
-// Strip **a set of elements** — every argument one symbol —, repeating while they match. A run argument raises —
+// Strip **a set of elements** — every argument one symbol, a text of one symbol included —, repeating while they
+// match. A text of several symbols raises `invalid_value` —
 // the anchored-run form is `remove_prefix`/`remove_suffix`. No argument trims whitespace ∪ NUL, the [contextual default](#contextual-defaults). A
 // function is a test, not a symbol: it raises, and [`trim_if`](#trim_if) takes it.
 //
 // ```go
 // "  hi  ".trim()                     // => "hi"
 // "xxhixy".trim('x', 'y')             // => "hi"
-// "abhiab".trim("ab")                 // Error: invalid_argument_type — hint: one argument is one symbol: write the symbol as 'x'
+// "abhiab".trim("ab")                 // Error: invalid_value — hint: one argument is one symbol: write the symbol as 'x'
 // "".trim(func(c) { return true })    // Error: invalid_argument_type — the test form is trim_if
 // ```
 //
-//kavun:member trim pure (...set) -> string
+//kavun:member trim pure func(string ...set) string
 func stringTrim(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	return stringTrimmed("trim", "trim_if", v, args, true, true)
 }
 
 // Drop the leading elements that belong to the set (whitespace ∪ NUL with no argument); see [`trim`](#trim).
 //
-//kavun:member trim_start pure (...set) -> string
+//kavun:member trim_start pure func(string ...set) string
 func stringTrimStart(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	return stringTrimmed("trim_start", "trim_start_if", v, args, true, false)
 }
 
 // Drop the trailing elements that belong to the set (whitespace ∪ NUL with no argument); see [`trim`](#trim).
 //
-//kavun:member trim_end pure (...set) -> string
+//kavun:member trim_end pure func(string ...set) string
 func stringTrimEnd(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	return stringTrimmed("trim_end", "trim_end_if", v, args, false, true)
 }
@@ -769,7 +822,7 @@ func stringTrimEnd(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // "ab".trim_if('a')                                               // Error: invalid_argument_type — a test is a function
 // ```
 //
-//kavun:member trim_if pure (pred) -> string
+//kavun:member trim_if pure func(function pred) string
 func stringTrimIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	lo, hi, front, back, err := stringPassingEnds(vm, id.String(), v, args, true, true)
 	if err != nil {
@@ -782,7 +835,7 @@ func stringTrimIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 //
 // The same operation as [`drop_while`](#drop_while).
 //
-//kavun:member trim_start_if pure (pred) -> string
+//kavun:member trim_start_if pure func(function pred) string
 func stringTrimStartIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	lo, hi, front, _, err := stringPassingEnds(vm, id.String(), v, args, true, false)
 	if err != nil {
@@ -793,7 +846,7 @@ func stringTrimStartIf(vm VM, v Value, id member.ID, args []Value) (Value, error
 
 // Drop the trailing run of symbols that pass the test; see [`trim_if`](#trim_if).
 //
-//kavun:member trim_end_if pure (pred) -> string
+//kavun:member trim_end_if pure func(function pred) string
 func stringTrimEndIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	lo, hi, _, back, err := stringPassingEnds(vm, id.String(), v, args, false, true)
 	if err != nil {
@@ -813,7 +866,7 @@ func stringTrimEndIf(vm VM, v Value, id member.ID, args []Value) (Value, error) 
 // "ab".take_while(func(c) { return c == 'x' })                  // => ""
 // ```
 //
-//kavun:member take_while pure (pred) -> string
+//kavun:member take_while pure func(function pred) string
 func stringTakeWhile(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	lo, _, front, _, err := stringPassingEnds(vm, id.String(), v, args, true, false)
 	if err != nil {
@@ -825,7 +878,7 @@ func stringTakeWhile(vm VM, v Value, id member.ID, args []Value) (Value, error) 
 // Answer the symbols after the leading run that passes the test; the same operation as
 // [`trim_start_if`](#trim_start_if); see [`take_while`](#take_while).
 //
-//kavun:member drop_while pure (pred) -> string
+//kavun:member drop_while pure func(function pred) string
 func stringDropWhile(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	lo, hi, front, _, err := stringPassingEnds(vm, id.String(), v, args, true, false)
 	if err != nil {
@@ -843,7 +896,7 @@ func stringDropWhile(vm VM, v Value, id member.ID, args []Value) (Value, error) 
 // "foobar".has_prefix("x", "fo")      // => true — run set
 // ```
 //
-//kavun:member has_prefix pure (x, ...more) -> bool
+//kavun:member has_prefix pure func(string x, string ...more) bool
 func stringHasPrefix(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	octets, _, err := stringAnchored("has_prefix", v, args, false)
 	if err != nil {
@@ -855,7 +908,7 @@ func stringHasPrefix(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // Report whether the string ends with the element or run, or with any of a set of them; see
 // [`has_prefix`](#has_prefix).
 //
-//kavun:member has_suffix pure (x, ...more) -> bool
+//kavun:member has_suffix pure func(string x, string ...more) bool
 func stringHasSuffix(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	octets, _, err := stringAnchored("has_suffix", v, args, true)
 	if err != nil {
@@ -874,7 +927,7 @@ func stringHasSuffix(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // "file.txt".remove_suffix(".txt", ".md")  // => "file"
 // ```
 //
-//kavun:member remove_prefix pure (x, ...more) -> string
+//kavun:member remove_prefix pure func(string x, string ...more) string
 func stringRemovePrefix(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	// The longest matching prefix is removed, once.
 	return stringWithoutAnchored("remove_prefix", v, args, false)
@@ -883,7 +936,7 @@ func stringRemovePrefix(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 // Remove the element or run — or the longest of a set of them — once, anchored at the back; absent → unchanged;
 // see [`remove_prefix`](#remove_prefix).
 //
-//kavun:member remove_suffix pure (x, ...more) -> string
+//kavun:member remove_suffix pure func(string x, string ...more) string
 func stringRemoveSuffix(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	// The longest matching suffix is removed, once.
 	return stringWithoutAnchored("remove_suffix", v, args, true)
@@ -900,7 +953,7 @@ func stringRemoveSuffix(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 // "".replace(func(c) { return true }, "x")   // Error: invalid_argument_type — the test form is replace_if
 // ```
 //
-//kavun:member replace pure (old, new) -> string
+//kavun:member replace pure func(string old, string new) string
 func stringReplace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	return stringReplaced("replace", v, args)
 }
@@ -918,31 +971,32 @@ func stringReplace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // "ab".replace_if(func(c) { return true }, ["x"])                   // Error: invalid_argument_type — pass one value
 // ```
 //
-//kavun:member replace_if pure (pred, new) -> string
+//kavun:member replace_if pure func(function pred, string new) string
 func stringReplaceIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	return stringReplacedIf(vm, id.String(), v, args)
 }
 
 // Pad at the front with the fill element until length `n`.
 //
-// Pad to symbol width `n` with one fill element (default: the space, the [contextual default](#contextual-defaults)). A run fill
-// raises; a width at or below `len()` is a no-op, and one past `4294967296` symbols raises rather than exhausting
-// the host.
+// Pad to symbol width `n` with one fill element (default: the space, the [contextual default](#contextual-defaults)): a
+// symbol, or a text of one symbol; a text of another length raises `invalid_value`. A width at or below `len()` is a
+// no-op, and one past `4294967296` symbols raises rather than exhausting the host.
 //
 // ```go
 // "7".pad_start(3)                    // => "  7"
 // "7".pad_start(3, '0')               // => "007"
-// "7".pad_start(3, "ab")              // Error: invalid_argument_type: one fill element, not a run
+// "7".pad_start(3, "0")               // => "007" — a text of one symbol
+// "7".pad_start(3, "ab")              // Error: invalid_value: one fill symbol, not a run
 // ```
 //
-//kavun:member pad_start pure (n[, fill]) -> string
+//kavun:member pad_start pure func(int n, string fill = ' ') string
 func stringPadStart(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	return stringPadded("pad_start", v, args, true)
 }
 
 // Pad at the back with the fill element until length `n`; see [`pad_start`](#pad_start).
 //
-//kavun:member pad_end pure (n[, fill]) -> string
+//kavun:member pad_end pure func(int n, string fill = ' ') string
 func stringPadEnd(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	return stringPadded("pad_end", v, args, false)
 }
@@ -953,7 +1007,7 @@ func stringPadEnd(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // "abc".reverse()              // => "cba"
 // ```
 //
-//kavun:member reverse pure () -> string
+//kavun:member reverse pure func() string
 func stringReverse(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*string)(v.Ptr)
 	rs := text.DecodeText(*o)
@@ -963,22 +1017,20 @@ func stringReverse(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Answer the first element; an empty string raises unless a default is given.
 //
-// The default is a value, never a function: a function raises `invalid_argument_type` at the argument, whatever
-// the receiver holds — [`first_if`](#first_if) is the test form.
+// The default is a `rune` (an `int` code point and a `byte` convert) or `undefined`; another type — a function too —
+// raises `invalid_argument_type` at the argument, whatever the receiver holds — [`first_if`](#first_if) is the test form.
 //
 // ```go
 // "ab".first(c => c > 'a')     // Error: invalid_argument_type
 // "ab".first_if(c => c > 'a')  // => 'b'
 // ```
 //
-//kavun:member first pure ([default]) -> rune
+//kavun:member first pure func([rune ?default]) rune ?first
 func stringFirst(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	s := *(*string)(v.Ptr)
-	if len(args) > 1 {
-		return Undefined, ErrArgCount
-	}
-	if err := checkEndDefault(v, "first", args); err != nil {
+	args, err := withDefault(args, 0, endDefault(v.Type, name, "rune"), nil)
+	if err != nil {
 		return Undefined, err
 	}
 	if len(s) == 0 {
@@ -990,22 +1042,20 @@ func stringFirst(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Answer the last element; an empty string raises unless a default is given.
 //
-// The default is a value, never a function: a function raises `invalid_argument_type` at the argument, whatever
-// the receiver holds — [`last_if`](#last_if) is the test form.
+// The default is a `rune` (an `int` code point and a `byte` convert) or `undefined`; another type — a function too —
+// raises `invalid_argument_type` at the argument, whatever the receiver holds — [`last_if`](#last_if) is the test form.
 //
 // ```go
 // "ab".last(c => c < 'b')     // Error: invalid_argument_type
 // "ab".last_if(c => c < 'b')  // => 'a'
 // ```
 //
-//kavun:member last pure ([default]) -> rune
+//kavun:member last pure func([rune ?default]) rune ?last
 func stringLast(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	s := *(*string)(v.Ptr)
-	if len(args) > 1 {
-		return Undefined, ErrArgCount
-	}
-	if err := checkEndDefault(v, "last", args); err != nil {
+	args, err := withDefault(args, 0, endDefault(v.Type, name, "rune"), nil)
+	if err != nil {
 		return Undefined, err
 	}
 	if len(s) == 0 {
@@ -1019,7 +1069,8 @@ func stringLast(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 //
 // The test gets the symbol, or `(index, symbol)` when it does not accept one argument ([callbacks](#callbacks));
 // the answer is the symbol either way. A miss — nothing passes, or the string is empty — raises `not_found`, as
-// [`first`](#first) does on an empty string, unless the trailing `default` is given. The text is read in place, from
+// [`first`](#first) does on an empty string, unless the trailing `default` — a `rune` or `undefined` — is given. The
+// text is read in place, from
 // the front (or the back, for `last_if`).
 //
 // ```go
@@ -1031,37 +1082,43 @@ func stringLast(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // "".last_if(func(c) { return true })                         // Error: not_found
 // ```
 //
-//kavun:member first_if pure (pred[, default]) -> rune
+//kavun:member first_if pure func(function pred[, rune ?default]) rune ?first
 func stringFirstIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, err := withDefault(args, 1, convDefault(id.String(), "rune"), func() error { return callbackCheck(vm, id.String(), args) })
+	if err != nil {
+		return Undefined, err
+	}
 	return stringFindIf(vm, id.String(), v, args, false)
 }
 
 // Answer the last symbol that passes the test; a miss raises unless a default is given; see
 // [`first_if`](#first_if).
 //
-//kavun:member last_if pure (pred[, default]) -> rune
+//kavun:member last_if pure func(function pred[, rune ?default]) rune ?last
 func stringLastIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, err := withDefault(args, 1, convDefault(id.String(), "rune"), func() error { return callbackCheck(vm, id.String(), args) })
+	if err != nil {
+		return Undefined, err
+	}
 	return stringFindIf(vm, id.String(), v, args, true)
 }
 
 // Answer the smallest element; an empty string raises unless a default is given.
 //
-// The default is a value, never a function: a function raises `invalid_argument_type` at the argument, whatever
-// the receiver holds — to compare by a function, use [`min_by`](kavun:type/array/min_by) on `array()`.
+// The default is a `rune` (an `int` code point and a `byte` convert) or `undefined`; another type — a function too —
+// raises `invalid_argument_type` at the argument, whatever the receiver holds — to compare by a function, use [`min_by`](kavun:type/array/min_by) on `array()`.
 //
 // ```go
 // "ab".min(c => -c.int())             // Error: invalid_argument_type
 // "ab".array().min_by(c => -c.int())  // => 'b'
 // ```
 //
-//kavun:member min pure ([default]) -> rune
+//kavun:member min pure func([rune ?default]) rune ?min
 func stringMin(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*string)(v.Ptr)
-	if len(args) > 1 {
-		return Undefined, ErrArgCount
-	}
-	if err := checkEndDefault(v, "min", args); err != nil {
+	args, err := withDefault(args, 0, endDefault(v.Type, name, "rune"), nil)
+	if err != nil {
 		return Undefined, err
 	}
 	rs := text.DecodeText(*o)
@@ -1073,22 +1130,20 @@ func stringMin(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Answer the largest element; an empty string raises unless a default is given.
 //
-// The default is a value, never a function: a function raises `invalid_argument_type` at the argument, whatever
-// the receiver holds — to compare by a function, use [`max_by`](kavun:type/array/max_by) on `array()`.
+// The default is a `rune` (an `int` code point and a `byte` convert) or `undefined`; another type — a function too —
+// raises `invalid_argument_type` at the argument, whatever the receiver holds — to compare by a function, use [`max_by`](kavun:type/array/max_by) on `array()`.
 //
 // ```go
 // "ab".max(c => -c.int())             // Error: invalid_argument_type
 // "ab".array().max_by(c => -c.int())  // => 'a'
 // ```
 //
-//kavun:member max pure ([default]) -> rune
+//kavun:member max pure func([rune ?default]) rune ?max
 func stringMax(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*string)(v.Ptr)
-	if len(args) > 1 {
-		return Undefined, ErrArgCount
-	}
-	if err := checkEndDefault(v, "max", args); err != nil {
+	args, err := withDefault(args, 0, endDefault(v.Type, name, "rune"), nil)
+	if err != nil {
 		return Undefined, err
 	}
 	rs := text.DecodeText(*o)
@@ -1107,7 +1162,7 @@ func stringMax(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // "banana".sort()              // => "aaabnn"
 // ```
 //
-//kavun:member sort pure () -> string
+//kavun:member sort pure func() string
 func stringSort(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*string)(v.Ptr)
 	rs := text.DecodeText(*o)
@@ -1121,7 +1176,7 @@ func stringSort(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // "banana".rsort()             // => "nnbaaa"
 // ```
 //
-//kavun:member rsort pure () -> string
+//kavun:member rsort pure func() string
 func stringRsort(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*string)(v.Ptr)
 	rs := text.DecodeText(*o)
@@ -1135,7 +1190,7 @@ func stringRsort(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // "aabbaa".dedup()             // => "aba"
 // ```
 //
-//kavun:member dedup pure () -> string
+//kavun:member dedup pure func() string
 func stringDedup(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*string)(v.Ptr)
 	rs := text.DecodeText(*o)
@@ -1154,7 +1209,7 @@ func stringDedup(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // "aabbaa".unique()            // => "ab"
 // ```
 //
-//kavun:member unique pure () -> string
+//kavun:member unique pure func() string
 func stringUnique(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*string)(v.Ptr)
 	rs := text.DecodeText(*o)
@@ -1196,7 +1251,7 @@ func stringUnique(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // "abc".cut(-1)                    // Error: invalid_value
 // ```
 //
-//kavun:member cut pure (...widths) -> array
+//kavun:member cut pure func(int | array | range ...widths) array
 func stringCut(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	ends, err := readCutWidths(id.String(), args, int(v.Data), false)
 	if err != nil {
@@ -1221,7 +1276,7 @@ func stringCut(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // "2026120".cut_exact(4, 2, 2)     // Error: index_out_of_bounds
 // ```
 //
-//kavun:member cut_exact pure (...widths) -> array
+//kavun:member cut_exact pure func(int | array | range ...widths) array
 func stringCutExact(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	ends, err := readCutWidths(id.String(), args, int(v.Data), true)
 	if err != nil {
@@ -1236,7 +1291,7 @@ func stringCutExact(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // "abcde".chunk(2)             // => ["ab", "cd", "e"]
 // ```
 //
-//kavun:member chunk pure (n) -> array
+//kavun:member chunk pure func(int n) array
 func stringChunk(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	// The last chunk may be shorter.
 	size, err := readChunkSize("chunk", args)
@@ -1265,7 +1320,7 @@ func stringChunk(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // "ab".insert(3, 'c')          // Error: index_out_of_bounds: 3 out of range [0, 2]
 // ```
 //
-//kavun:member insert pure (i, ...items) -> string
+//kavun:member insert pure func(int i, rune ...items) string
 func stringInsert(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "insert"
 	elems := text.DecodeText(*(*string)(v.Ptr))
@@ -1273,10 +1328,7 @@ func stringInsert(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if err != nil {
 		return Undefined, err
 	}
-	if err := refuseArrayItems(name, symbolArgKind, "(i, xs...)", args[1:]); err != nil {
-		return Undefined, err
-	}
-	items, err := stringPushItems(name, args[1:])
+	items, err := runeItems(name, args[1:], "(i, xs...)")
 	if err != nil {
 		return Undefined, err
 	}
@@ -1294,7 +1346,7 @@ func stringInsert(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // "ab".splice(5, 1)            // Error: index_out_of_bounds: 5 out of range [0, 2]
 // ```
 //
-//kavun:member splice pure ([start]) | (start, delete_count, ...items) -> string
+//kavun:member splice pure func(int start = 0) | func(int start, int delete_count, string | rune ...items) string
 func stringSplice(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	elems := text.DecodeText(*(*string)(v.Ptr))
 	start, end, err := readSpliceRange("splice", args, len(elems))
@@ -1303,7 +1355,7 @@ func stringSplice(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	}
 	var items []rune
 	if len(args) > 2 {
-		if err = refuseArrayItems("splice", textArgKind, "(start, n, xs...)", args[2:]); err != nil {
+		if err = textItems("splice", stringTypeName, args[2:]); err != nil {
 			return Undefined, err
 		}
 		if items, err = stringAddItems("splice", args[2:]); err != nil {
@@ -1329,7 +1381,7 @@ func stringSplice(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // "abc".map(func(c) { return "xx" })   // Error: invalid_value: (map) the callback answered a sequence (map is 1:1) — hint: to concatenate the sequences, use flat_map
 // ```
 //
-//kavun:member map pure (fn) -> string
+//kavun:member map pure func(function fn) string
 func stringMap(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	// A callback result is one symbol when it is an in-range int, a byte or a rune.
 	const name = "map"
@@ -1371,7 +1423,7 @@ func stringMap(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 // "a-b".flat_map(func(c) { return if c == '-' then undefined else c })  // => "ab" — undefined dropped
 // ```
 //
-//kavun:member flat_map pure (fn) -> string
+//kavun:member flat_map pure func(function fn) string
 func stringFlatMap(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	// Each callback result is appended as a run, a single element being a run of one.
 	const name = "flat_map"
@@ -1407,7 +1459,7 @@ func stringFlatMap(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 // "abc".reduce(0, func(acc, c) { return acc + c.int() })   // => 294
 // ```
 //
-//kavun:member reduce pure (init, fn) -> value
+//kavun:member reduce pure func(any init, function fn) any
 func stringReduce(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	acc, cb, err := readReduceArgs(vm, args)
 	if err != nil {
@@ -1435,7 +1487,7 @@ func stringReduce(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 // "İstanbul".case_fold() == "istanbul".case_fold()      // => false — İ keeps its own identity, distinct from i
 // ```
 //
-//kavun:member case_fold pure () -> string
+//kavun:member case_fold pure func() string
 func stringCaseFold(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*string)(v.Ptr)
 	rs := text.DecodeText(*o)
@@ -1457,7 +1509,7 @@ func stringCaseFold(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // "atm_fee-total".title_case()     // => "Atm Fee Total"
 // ```
 //
-//kavun:member title_case pure () -> string
+//kavun:member title_case pure func() string
 func stringTitleCase(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*string)(v.Ptr)
 	// the label rendering segments on WRITTEN boundaries only (case transitions stay inside words);
@@ -1480,7 +1532,7 @@ func stringTitleCase(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // "don't stop".snake_case()        // => "don't_stop" — the apostrophe is not a boundary
 // ```
 //
-//kavun:member snake_case pure () -> string
+//kavun:member snake_case pure func() string
 func stringSnakeCase(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*string)(v.Ptr)
 	return NewStringValue(text.EncodeText(text.CaseJoinLower(text.CaseSegmentWords(text.DecodeText(*o)), '_'))), nil
@@ -1488,7 +1540,7 @@ func stringSnakeCase(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Render the text as a `kebab-case` identifier; see [`snake_case`](#snake_case).
 //
-//kavun:member kebab_case pure () -> string
+//kavun:member kebab_case pure func() string
 func stringKebabCase(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*string)(v.Ptr)
 	return NewStringValue(text.EncodeText(text.CaseJoinLower(text.CaseSegmentWords(text.DecodeText(*o)), '-'))), nil
@@ -1496,7 +1548,7 @@ func stringKebabCase(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Render the text as a `camelCase` identifier; see [`snake_case`](#snake_case).
 //
-//kavun:member camel_case pure () -> string
+//kavun:member camel_case pure func() string
 func stringCamelCase(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*string)(v.Ptr)
 	return NewStringValue(text.EncodeText(text.CaseJoinCapitalized(text.CaseSegmentWords(text.DecodeText(*o)), true))), nil
@@ -1504,7 +1556,7 @@ func stringCamelCase(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Render the text as a `PascalCase` identifier; see [`snake_case`](#snake_case).
 //
-//kavun:member pascal_case pure () -> string
+//kavun:member pascal_case pure func() string
 func stringPascalCase(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*string)(v.Ptr)
 	return NewStringValue(text.EncodeText(text.CaseJoinCapitalized(text.CaseSegmentWords(text.DecodeText(*o)), false))), nil
@@ -1521,7 +1573,7 @@ func stringPascalCase(_ VM, v Value, id member.ID, args []Value) (Value, error) 
 // "abc".for_each(func(c) { io.print(c) })               // prints each symbol, returns "abc"
 // ```
 //
-//kavun:member for_each pure (fn) -> string
+//kavun:member for_each pure func(function fn) string
 func stringForEach(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	cb, err := readElemCallback(vm, "for_each", "fn", args)
 	if err != nil {
@@ -1541,7 +1593,8 @@ func stringForEach(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 // `index` and [`index_last`](#index_last) locate a value; [`index_if`](#index_if) and
 // [`index_last_if`](#index_last_if) locate a symbol passing a test. A function raises here.
 //
-// A locator miss raises — never `-1` — unless the trailing default is given, which is answered as-is; to ask only
+// A locator miss raises — never `-1` — unless the trailing default — a position (an `int`) or `undefined` — is
+// given, answered instead; to ask only
 // whether the match is there, test membership with `x in s`. The position is a symbol offset, usable with `s[i]`.
 //
 // ```go
@@ -1556,8 +1609,12 @@ func stringForEach(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 // "".index(func(c) { return c == 'b' })   // Error: invalid_argument_type — the test form is index_if
 // ```
 //
-//kavun:member index pure (x[, default]) -> int
+//kavun:member index pure func(string x[, int ?default]) int ?index
 func stringIndex(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+	args, err := withDefault(args, 1, intDefault(v.Type, "index"), func() error { return textParam("index", "x", stringTypeName, "index_if", "", args[0]) })
+	if err != nil {
+		return Undefined, err
+	}
 	return stringLocate("index", "index_if", v, args, false)
 }
 
@@ -1574,24 +1631,36 @@ func stringIndex(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // "abc".index_if(func(c) { return c == 'z' }, -1)      // => -1
 // ```
 //
-//kavun:member index_if pure (pred[, default]) -> int
+//kavun:member index_if pure func(function pred[, int ?default]) int ?index
 func stringIndexIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, err := withDefault(args, 1, intDefault(v.Type, id.String()), func() error { return callbackCheck(vm, id.String(), args) })
+	if err != nil {
+		return Undefined, err
+	}
 	return stringLocateIf(vm, id.String(), v, args, false)
 }
 
 // Answer the last position of a symbol that passes the test; a miss raises `not_found` unless the `default` is
 // given; see [`index_if`](#index_if).
 //
-//kavun:member index_last_if pure (pred[, default]) -> int
+//kavun:member index_last_if pure func(function pred[, int ?default]) int ?index
 func stringIndexLastIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, err := withDefault(args, 1, intDefault(v.Type, id.String()), func() error { return callbackCheck(vm, id.String(), args) })
+	if err != nil {
+		return Undefined, err
+	}
 	return stringLocateIf(vm, id.String(), v, args, true)
 }
 
 // Answer the last position of a match; a miss raises `not_found` unless the `default` is given; see
 // [`index`](#index).
 //
-//kavun:member index_last pure (x[, default]) -> int
+//kavun:member index_last pure func(string x[, int ?default]) int ?index
 func stringIndexLast(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
+	args, err := withDefault(args, 1, intDefault(v.Type, "index_last"), func() error { return textParam("index_last", "x", stringTypeName, "index_last_if", "", args[0]) })
+	if err != nil {
+		return Undefined, err
+	}
 	return stringLocate("index_last", "index_last_if", v, args, true)
 }
 
@@ -1615,7 +1684,7 @@ func stringIndexLast(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 // "ab".repeat(true)            // => "ab"
 // ```
 //
-//kavun:member repeat pure (n) -> string
+//kavun:member repeat pure func(int n) string
 func stringRepeat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*string)(v.Ptr)
@@ -1631,7 +1700,7 @@ func stringRepeat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Split the text into an array of the pieces between the separators.
 //
-// A separator is an element or a run; several are a homogeneous set; with no argument the separators are the runs
+// A separator is an element or a run; several are a set (symbols and runs mix); with no argument the separators are the runs
 // of whitespace ∪ NUL, the [contextual default](#contextual-defaults). **`split` has no limit argument** — one cut is [`split_once`](#split_once). A
 // function raises: the test form is [`split_if`](#split_if).
 //
@@ -1652,7 +1721,7 @@ func stringRepeat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // "a1b".split(func(c) { return c == '1' })   // Error: invalid_argument_type — the test form is split_if
 // ```
 //
-//kavun:member split pure (...seps) -> array
+//kavun:member split pure func(string ...seps) array
 func stringSplit(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	if len(args) == 0 {
@@ -1675,7 +1744,7 @@ func stringSplit(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 		return NewArrayValue(pieces, false), nil
 	}
 
-	runs, err := stringReadSeparators(name, "split_if", args)
+	runs, err := stringReadSeparators(name, "split_if", args, "seps")
 	if err != nil {
 		return Undefined, err
 	}
@@ -1708,14 +1777,14 @@ func stringSplit(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // "".split_if(func(c) { return true })                        // => [""]
 // ```
 //
-//kavun:member split_if pure (pred) -> array
+//kavun:member split_if pure func(function pred) array
 func stringSplitIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	return stringSplitPieces(vm, id.String(), v, args)
 }
 
 // Split around the first match of a separator into three parts, `[head, separator, tail]`.
 //
-// The separators are read as [`split`](#split) reads them — an element or a run, several a homogeneous set — and
+// The separators are read as [`split`](#split) reads them — an element or a run, several a set — and
 // the first position where one matches is the cut, the longest separator there winning. The answer is always three
 // parts, each a `string`: a head or a tail with nothing in it is `""`, and only a **miss** answers `undefined` — the
 // receiver whole, then `undefined` twice —, so a destructuring always binds and `v ?= x` supplies a default. At
@@ -1733,9 +1802,9 @@ func stringSplitIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 // "kv".split_once()              // Error: wrong_num_arguments
 // ```
 //
-//kavun:member split_once pure (sep, ...more) -> array
+//kavun:member split_once pure func(string sep, string ...more) string head, string ?separator, string ?tail
 func stringSplitOnce(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	runs, err := stringReadSeparators(id.String(), "split_once_if", args)
+	runs, err := stringReadSeparators(id.String(), "split_once_if", args, "sep", "more")
 	if err != nil {
 		return Undefined, err
 	}
@@ -1758,7 +1827,7 @@ func stringSplitOnce(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // "abcd".split_once_if(func(c) { return c >= '0' && c <= '9' })    // => ["abcd", undefined, undefined]
 // ```
 //
-//kavun:member split_once_if pure (pred) -> array
+//kavun:member split_once_if pure func(function pred) string head, string ?symbol, string ?tail
 func stringSplitOnceIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	return stringCutAtPassing(vm, id.String(), v, args)
 }
@@ -1769,7 +1838,7 @@ func stringSplitOnceIf(vm VM, v Value, id member.ID, args []Value) (Value, error
 // "a\nb\r\nc\n".split_lines()  // => ["a", "b", "c"]
 // ```
 //
-//kavun:member split_lines pure () -> array
+//kavun:member split_lines pure func() array
 func stringSplitLines(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "split_lines"
 	o := (*string)(v.Ptr)
@@ -1788,8 +1857,12 @@ func stringSplitLines(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // "later".nanoseconds(0)   // => 0
 // ```
 //
-//kavun:member nanoseconds pure ([default]) -> int
+//kavun:member nanoseconds pure func([int ?default]) int ?value
 func stringNanoseconds(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault("nanoseconds", "int"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	d, err := time.ParseDuration(*(*string)(v.Ptr))
 	return ConvMember(id.String(), stringTypeName, args, err == nil, IntValue(int64(d)))
 }
@@ -1797,8 +1870,8 @@ func stringNanoseconds(_ VM, v Value, id member.ID, args []Value) (Value, error)
 // Read one symbol, or several, as the index reads them — with a default at a miss instead of raising.
 //
 // `x.get(k)` is `x[k]`, and `x.get(ks)` with a list of indexes (an `array` or a `range`) is the key list `x[ks]`, an
-// array of the symbols. Without a default a miss raises exactly what the index raises; with one, a miss answers the
-// default as-is — at each miss of a list. An index of the wrong type is no miss and raises either way. The member twin
+// array of the symbols. Without a default a miss raises exactly what the index raises; with one — a `rune` (an `int`
+// code point and a `byte` convert) or `undefined` — a miss answers the default, at each miss of a list. An index of the wrong type is no miss and raises either way. The member twin
 // of the index, see [Key lists](kavun:doc/language#key-lists-xk1-k2).
 //
 // ```go
@@ -1810,17 +1883,17 @@ func stringNanoseconds(_ VM, v Value, id member.ID, args []Value) (Value, error)
 // s.get(9)               // Error: index_out_of_bounds
 // ```
 //
-//kavun:member get pure (key[, default]) -> value
+//kavun:member get pure func(int | array | range key[, rune ?default]) rune | array ?value
 func stringGet(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	return memberGet(v, args)
+	return memberGet(v, args, convDefault("get", "rune"))
 }
 
 // Narrow the string to the symbols at the keys — a new string — with a default filling each miss instead of raising.
 //
 // `x.pick(ks)` is the subset access `x@(ks)`: `ks` an index, or a list of indexes (an `array` or a `range`), each read
 // as the index reads it, and the symbols come in key order, a repeated index repeated. Without a default a miss raises
-// exactly what the index raises; with one, the default fills each miss — it must be exactly one symbol, a rune or text
-// of one symbol (another type raises `invalid_argument_type`, an empty or a longer text `invalid_value`), where the
+// exactly what the index raises; with one, the default fills each miss — it must be exactly one symbol, a rune, a byte
+// or text of one symbol (another type raises `invalid_argument_type`, an empty or a longer text `invalid_value`), where the
 // syntax form's soft key `x@(?k)` leaves the miss out. The result is a new string, immutable like every string. See
 // [Subset access](kavun:doc/language#subset-access-xk1-k2).
 //
@@ -1838,11 +1911,7 @@ func stringGet(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // s.pick([0, 9], "")     // Error: invalid_value
 // ```
 //
-//kavun:member pick pure (keys[, default]) -> string
+//kavun:member pick pure func(int | array | range keys[, string default]) string
 func stringPick(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	fill, err := pickTextFill("pick", args)
-	if err != nil {
-		return Undefined, err
-	}
-	return memberPick("pick", v, args, fill)
+	return memberPick("pick", v, args, pickTextFill("pick", stringTypeName))
 }

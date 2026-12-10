@@ -20,8 +20,9 @@ value); transformations, predicates, counts and plural answers are total. A miss
 in the receiver, in a table, or in a searched range given as an argument; a calculation whose arguments admit no
 answer is `invalid_value`. A miss raises (`not_found`; a positional
 or key read `index_out_of_bounds` / `key_not_found`, a conversion `conversion`) unless the member form's trailing
-`[default]` is given, answered instead — on `array`, `dict`, `range` and `bool` a value of the answer's type or
-`undefined` (another type raises `invalid_argument_type`), on the other types any value, answered as given; the free
+`[default]` is given, answered instead — on `array`, `dict`, `range`, `bool`, `string` and `runes` a value of the
+answer's type or `undefined` (another type raises `invalid_argument_type`; P-29), on the other types any value,
+answered as given; the free
 form takes no default. `undefined` answers only a `?` slot (P-3) and
 the absent parts of a structured answer, which stay loud through P-21.
 
@@ -122,17 +123,19 @@ name is a second operation hiding behind it.
 "ab".index('b')      // 1
 ```
 
-**Pinned by.** `TestMemberTemplateParity`, `TestFreeConversionParity`.
+**Pinned by.** `TestMemberTemplateParity` (the same parameter names and accepted counts), `TestFreeConversionParity`;
+that the parameters mean the same and are typed alike, by review (P-28).
 
 ## P-6 One argument role per name
 
 **Rule.** What a name's argument is never depends on the argument's type. A function argument gets a suffix exactly
 when it replaces a criterion the plain name has — `_if` replaces "equals this value", `_by` "the element itself", `_with` the
 ordering; a function that is the operation's own subject keeps the plain name (`map`, `reduce`, `any`, `take_while`).
-A function is never the default of `first`, `last`, `min`, `max`, `sum`, `avg`. On `array`, `dict`, `range` and
-`bool` another default slot takes what the answer can be — any value where the answer is an element of an array
-(`get`, `first_if`, `min_by`), an `int` or `undefined` where it is a position (`index`, `index_if`) or a range's
-element; on the other types it takes any value ([types.md](types.md#one-name-one-argument-role)).
+A function is never the default of `first`, `last`, `min`, `max`, `sum`, `avg`. On `array`, `dict`, `range`, `bool`,
+`string` and `runes` another default slot takes what the answer can be — any value where the answer is an element of
+an array (`get`, `first_if`, `min_by`), an `int` or `undefined` where it is a position (`index`, `index_if`) or a
+range's element, a `rune` or `undefined` where it is a text's symbol (`first_if`, `get`); on the other types it takes
+any value ([types.md](types.md#one-name-one-argument-role)).
 
 **Check.** Does the call make sense with the function taken away? If yes (`keep(3)`, `sort()`), the function form
 takes a suffix; if no (`map()`), the name is plain.
@@ -645,3 +648,94 @@ and hints), `TestParsePrecedence` (the forms that parse), `TestChainHintsCompile
 `TestCompilerDeclaration` (`=`, `?=`, the compound operators and `++` / `--` on an undeclared name, in
 every scope), `TestMistakeCorpus` (the `chain/`, `not/`, `fallback/`, `conditional/` and `declare/` rows),
 `TestSituationalHintAdvice` (every spelling a hint writes runs).
+
+## P-28 A declaration is the real contract
+
+**Rule.** A native function — a member, a builtin, a module function — declares, per parameter and result, the types
+that make sense for that call: `any` only where every value does (an array's element, `reduce`'s accumulator), `?`
+only where `undefined` is meant, a callback `function`, a count or a position `int`, a text parameter `string` (it
+takes runes, bytes, a rune and a byte; a one-symbol restriction is a value check, `invalid_value`). A body that
+accepts more is narrowed to its declaration; the result is flat and real, several results a named list. A member name
+shared by several types keeps one meaning, the same parameter names, readings and depths on each, and a parameter
+that means an element, a key or a piece of the receiver takes the receiver's type: any value on an array, an `int`
+on a range, a key (`string`) on a dict. A text has three roles: a **piece** of it — matched, searched, replaced,
+joined — is `string` on a string and `runes` on runes; a **stored element** is a `rune` (an `int` code point
+accepted, text refused even of length 1: `push` adds symbols, `concat` joins text — `splice`'s items, which may be
+either, are `string | rune`); **one symbol that is matched or used as a fill** (the `trim` set, the pad fill,
+`contains_only`'s arguments, `pick`'s default) is a one-symbol `string` / `runes`, another length `invalid_value`.
+
+**Check.** For each parameter: is every value its type accepts a meaningful argument, and is every meaningful argument
+accepted? Does the same name on another type read the same parameters?
+
+**Why.** The declaration is what a reader, the reference and the count errors show; a body that accepts more than it
+says — an int code point where text is meant, any value where a position is — makes the declaration a guess, and a
+shared name whose parameters differ by type is a second operation hiding behind it.
+
+```go
+"ab".contains('a')         // true — a rune is text: a string parameter takes it
+"ab".contains(97)          // raises invalid_argument_type: (contains) argument x expects type string, got int
+[1, 2].contains(2)         // true — an array's element is any value
+(0..5).contains("1")       // raises invalid_argument_type: (contains) argument x expects type int, got string
+"7".pad_start(3, "0")      // "007" — the fill is one symbol: text of one symbol is that symbol
+"7".pad_start(3, "ab")     // raises invalid_value — a one-symbol restriction is a value check
+"ab".push(99)              // "abc" — a stored element is a rune: an int code point is one
+"ab".push("c")             // raises invalid_argument_type — push adds symbols; concat joins text
+```
+
+**Exception.** Each with its reason in `nativeProbeExceptions` (`kavun_test.go`), the table the native probes read:
+
+- an array's value forms (`contains`, `count`, `keep`, `remove`, `separate`, `index`, the `trim` set, `replace`'s
+  `old`, …) refuse a function although their element parameter is `any`: a function is a test, which the `_if` form
+  takes (P-6); so does the trailing default of `first` / `last` / `min` / `max` / `sum` / `avg`, naming the test or
+  `_by` form;
+- `join`'s separator on an array or a range is declared `string | runes | bytes`, but a rune separator answers runes
+  and a byte bytes: the result follows the separator, so the body takes them as themselves;
+- `get` / `pick`, the member twins of the index, refuse a key of the wrong type with the index's kind,
+  `invalid_index_type`;
+- a dict or record anywhere in a dict's key set, a range in a range's set: the reserved submap and piece readings
+  (`not_implemented`).
+
+**Pinned by.** Review: the validator of a change to a declaration and a periodic cold read, with the brief of
+[conventions.md § Reviewing declarations against the principles](conventions.md#reviewing-declarations-against-the-principles).
+That each body keeps its declaration: the native probes (`TestNativeTypeProbe`, `TestNativeDefaultProbe`, the result
+probe of `TestDocExamples`); the shared names and counts: `TestMemberTemplateParity`.
+
+## P-29 A trailing default is the result's type, or `undefined`
+
+**Rule.** A member's trailing `default` — the value answered when there is no answer — is a value of the result's
+type, or `undefined` to tell "not found": declared `[T ?default]`, the result `T ?name`
+(`index(any x[, int ?default]) int ?index`); where the result is any value (an array's element) the default is
+`any`. A conversion is one: `x.T([T ?default]) T ?value` answers exactly a `T`; the relaxed side of a conversion is
+its input (the free `T(x)` takes `any`). The body reads the default before the operation runs, after the
+parameters before it (in order, as a script function's are checked), through the declared type's reader, so another
+type raises `invalid_argument_type` naming `default` whether a miss happens or not, and an accepted type is
+answered converted. Declared so on `array`, `dict`, `range`, `bool`, `string` and `runes`; the other types answer any
+default as given.
+
+**Check.** Is the default of the type the member answers, or `undefined`? Would a caller be surprised to get it back
+in place of an answer?
+
+**Why.** The default is answered in place of a result: a value of another type travels as if it were one —
+`xs.index(v, "none")` puts text where every caller expects a position — and the fault surfaces later, away from the
+call that passed it.
+
+```go
+[1, 2].index(9, -1)        // -1
+[1, 2].index(9, "none")    // raises invalid_argument_type: (index) argument default expects type int, got string
+"".first('?')              // '?'
+"".first("?")              // raises invalid_argument_type — the answer is a rune, so is the default
+"12x".int(undefined)       // undefined — undefined tells "not found"
+[].first("none")           // "none" — an array's element is any value
+```
+
+**Exception.**
+
+- `pick` — the default fills each miss of a key list: it is an element of the result, not the result (an array's
+  `any`, a range's `int`, a string's or a runes' one symbol, declared `[string default]` / `[runes default]`
+  without `?`: a text has no undefined symbol);
+- a range's, a string's and a runes' `get` — one key answers an element, a key list an array of them: the default is
+  the element's type either way (`int | array ?value`, `rune | array ?value`).
+
+**Pinned by.** Review (as P-28). That each body reads its default as declared: the native probes, which give every
+default every probe value; the conversions: `TestFreeConversionParity`; the misses: `TestLocatorMissRaises`,
+`TestEmptySequenceAggregatesRaise`.

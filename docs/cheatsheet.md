@@ -659,7 +659,7 @@ a.array()            // a NEW array   -- ... and so does the member spelling; NO
 5.array()            // [5]           -- array() is universal: a value without elements is one element
 'є'.bytes()          // bytes([209, 148]) -- a rune's UTF-8 octets (an escape rune: its one octet); b'A'.bytes() is bytes([65])
 bytes(b"ab")         // bytes([97,98]) -- so this is how a constant literal becomes a writable buffer
-(5).int(0)           // 5             -- a same-type default is unreachable but accepted (on array, dict, range, bool: a T or undefined)
+(5).int(0)           // 5             -- a same-type default is unreachable but accepted (on array, dict, range, bool, string, runes: a T or undefined)
 "2026-08-29".time()  // the canonical grammar, = time(s); every conversion member is x.T([default])
 "29/08/2026".parse_date("%d/%m/%Y")   // a layout is its own member: parse_time / parse_date(layout[, default])
 d.record_view()      // shares d's map -- the `_view` family is the ONLY shared storage (is_view(x) tells)
