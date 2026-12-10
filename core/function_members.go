@@ -2,7 +2,7 @@ package core
 
 import (
 	"github.com/jokruger/kavun/core/member"
-	"github.com/jokruger/kavun/errs"
+	"github.com/jokruger/kavun/core/value"
 )
 
 // function's members: one function per member, each declared by the //kavun:member directive in its doc comment. The
@@ -26,7 +26,7 @@ import (
 // cb != undefined       // => true
 // ```
 //
-//kavun:member is_true pure () -> bool
+//kavun:member is_true pure func() bool
 func functionIsTrue(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 	t, err := ValueTypes[v.Type].IsTrue(v)
 	if err != nil {
@@ -58,10 +58,10 @@ func functionIsTrue(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 // f.is_same(1)                     // Error: invalid_argument_type
 // ```
 //
-//kavun:member is_same pure (other) -> bool
+//kavun:member is_same pure func(function other) bool
 func functionIsSame(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	if !IsFunctionValue(args[0]) {
-		return Undefined, errs.NewInvalidArgumentTypeError(id.String(), "first", "function", args[0].TypeName())
+		return Undefined, paramTypeError(id.String(), "other", value.FunctionName, args[0])
 	}
 	return BoolValue(SameFunction(v, args[0])), nil
 }
@@ -76,7 +76,7 @@ func functionIsSame(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // f.format("T")         // => "function"
 // ```
 //
-//kavun:member format pure ([spec]) -> string
+//kavun:member format pure func([string spec]) string
 func functionFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return FormatWithSpec(v, id, args)
 }
@@ -91,30 +91,31 @@ func functionFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // f.freeze().is_same(f)  // => true
 // ```
 //
-//kavun:member copy pure () -> function
+//kavun:member copy pure func() function
 func functionCopy(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 	return v, nil
 }
 
 // Answer the receiver — a function is always immutable; see [`copy`](#copy).
 //
-//kavun:member freeze pure () -> function
+//kavun:member freeze pure func() function
 func functionFreeze(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 	return v, nil
 }
 
 // Answer a new one-element `array` holding the receiver.
 //
-// Total, so the default is never used.
+// Total, so the default — an `array`, or `undefined` — is never used.
 //
 // ```go
 // len.array()           // => [<builtin-function:len/1>]
 // ```
 //
-//kavun:member array pure ([default]) -> array
-func functionArray(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	if len(args) > 1 {
-		return Undefined, ErrArgCount
+//kavun:member array pure func([array ?default]) array ?value
+func functionArray(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "array"), nil)
+	if derr != nil {
+		return Undefined, derr
 	}
-	return NewArrayValue([]Value{v}, false), nil
+	return ConvMember(id.String(), value.FunctionName, args, true, NewArrayValue([]Value{v}, false))
 }

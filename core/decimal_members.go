@@ -185,8 +185,7 @@ func decimalBool(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // decimal("1.50").string()       // => "1.50" — every rendering carries the scale
 // ```
 //
-// The `default` is taken for interface uniformity — every conversion carries it — and is never used: the
-// conversion is total.
+// The conversion is total, so the `default` is never used.
 //
 //kavun:member string pure ([default]) -> string
 func decimalString(_ VM, v Value, id member.ID, args []Value) (Value, error) {

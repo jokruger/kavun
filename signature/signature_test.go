@@ -323,10 +323,6 @@ func TestParseErrors(t *testing.T) {
 // the readings it must parse to. TestMultiFormTemplates walks the sources both ways: a declared template missing
 // here fails, and so does a row no declaration uses any more.
 var multiForm = map[string][]signature.Reading{
-	"([start]) | (start, delete_count, ...items)": {
-		rd(opt("start", 1)),
-		rdRest("items", req("start"), req("delete_count")),
-	},
 	"(int start = 0) | (int start, int delete_count, any ...items)": {
 		rd(signature.Param{Name: "start", Type: "int", Optional: 1, Marked: true, Default: "0"}),
 		{Rest: "items", RestType: "any", Params: []signature.Param{{Name: "start", Type: "int"}, {Name: "delete_count", Type: "int"}}},
@@ -338,6 +334,10 @@ var multiForm = map[string][]signature.Reading{
 	"(int start = 0) | (int start, int delete_count, runes | rune ...items)": {
 		rd(signature.Param{Name: "start", Type: "int", Optional: 1, Marked: true, Default: "0"}),
 		{Rest: "items", RestType: "runes | rune", Params: []signature.Param{{Name: "start", Type: "int"}, {Name: "delete_count", Type: "int"}}},
+	},
+	"(int start = 0) | (int start, int delete_count, bytes | byte ...items)": {
+		rd(signature.Param{Name: "start", Type: "int", Optional: 1, Marked: true, Default: "0"}),
+		{Rest: "items", RestType: "bytes | byte", Params: []signature.Param{{Name: "start", Type: "int"}, {Name: "delete_count", Type: "int"}}},
 	},
 	"() | (x) | (start, stop[, step])": {
 		rd(), rd(req("x")), rd(req("start"), req("stop"), opt("step", 1)),

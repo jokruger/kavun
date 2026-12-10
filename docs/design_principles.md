@@ -20,9 +20,9 @@ value); transformations, predicates, counts and plural answers are total. A miss
 in the receiver, in a table, or in a searched range given as an argument; a calculation whose arguments admit no
 answer is `invalid_value`. A miss raises (`not_found`; a positional
 or key read `index_out_of_bounds` / `key_not_found`, a conversion `conversion`) unless the member form's trailing
-`[default]` is given, answered instead — on `array`, `dict`, `range`, `bool`, `string` and `runes` a value of the
-answer's type or `undefined` (another type raises `invalid_argument_type`; P-29), on the other types any value,
-answered as given; the free
+`[default]` is given, answered instead — a value of the answer's type or `undefined` (another type raises
+`invalid_argument_type`; P-29), except on `int`, `float`, `decimal`, `time`, `date`, the module-owned types and the
+builtin modules' functions, which answer any value as given; the free
 form takes no default. `undefined` answers only a `?` slot (P-3) and
 the absent parts of a structured answer, which stay loud through P-21.
 
@@ -566,8 +566,12 @@ guessing: the answer is the element itself, and the next operator applied to it 
 ## P-26 Implicit conversion is decided per type
 
 **Rule.** An operator or syntax form converts an operand implicitly only when every value of the source type has
-exactly one counterpart in the target type: `bool` → `int` / `float` / `decimal`, `byte` → `int`, `int` →
-`decimal`, within the text family; `int` → `float` is the one named exception (float is approximate by nature).
+exactly one counterpart in the target type: `bool` → `int` / `float` / `decimal` / `byte` (a byte is a number),
+`byte` → `int`, `int` → `decimal`, within the text family; `int` → `float` is the one named exception (float is
+approximate by nature). Never `bool` → `rune`: a rune is a unit of text. Widening and conversion agree: where a type
+widens to `T`, the explicit conversion `T(x)` / `x.T()` accepts it too and gives the value the `T` slot stores
+(pinned by `TestWideningMatchesConversion`); an explicit conversion without a widening exists only where its
+context gives it a meaning (parsing text, a rune's code point `int('A')`), stated on its type's page.
 Never between text and a number (not every text parses; a number's text depends on the format), never `float` →
 `int`. Comparison across number types compares exact values. The per-value checks, named: a store into a `bytes` /
 `runes` element accepts an int and checks its range; a float parameter checks an int's 2^53 range. Both raise, never
@@ -663,6 +667,10 @@ joined — is `string` on a string and `runes` on runes; a **stored element** is
 accepted, text refused even of length 1: `push` adds symbols, `concat` joins text — `splice`'s items, which may be
 either, are `string | rune`); **one symbol that is matched or used as a fill** (the `trim` set, the pad fill,
 `contains_only`'s arguments, `pick`'s default) is a one-symbol `string` / `runes`, another length `invalid_value`.
+`bytes` has the same three roles over octets: a piece is `bytes`, a stored element a `byte` (an `int` in 0–255 and a
+`bool` accepted, as a declared `byte` takes them; `splice`'s items `bytes | byte`), one octet matched or used as a
+fill a one-octet `bytes`. A symbol given to a piece is the run of its octets, so a set mixes symbols and pieces on
+every text type.
 
 **Check.** For each parameter: is every value its type accepts a meaningful argument, and is every meaningful argument
 accepted? Does the same name on another type read the same parameters?
@@ -674,6 +682,8 @@ shared name whose parameters differ by type is a second operation hiding behind 
 ```go
 "ab".contains('a')         // true — a rune is text: a string parameter takes it
 "ab".contains(97)          // raises invalid_argument_type: (contains) argument x expects type string, got int
+b"ab".contains(97)         // raises invalid_argument_type — an int is no text on bytes either: byte(97)
+b"ab".push(99)             // b"abc" — a stored element is a byte: an int in 0–255 is one
 [1, 2].contains(2)         // true — an array's element is any value
 (0..5).contains("1")       // raises invalid_argument_type: (contains) argument x expects type int, got string
 "7".pad_start(3, "0")      // "007" — the fill is one symbol: text of one symbol is that symbol
@@ -709,8 +719,8 @@ type, or `undefined` to tell "not found": declared `[T ?default]`, the result `T
 its input (the free `T(x)` takes `any`). The body reads the default before the operation runs, after the
 parameters before it (in order, as a script function's are checked), through the declared type's reader, so another
 type raises `invalid_argument_type` naming `default` whether a miss happens or not, and an accepted type is
-answered converted. Declared so on `array`, `dict`, `range`, `bool`, `string` and `runes`; the other types answer any
-default as given.
+answered converted. Declared so on every builtin type but `int`, `float`, `decimal`, `time` and `date`; those, the
+module-owned types and the builtin modules' functions (`os.get_env`) answer any default as given.
 
 **Check.** Is the default of the type the member answers, or `undefined`? Would a caller be surprised to get it back
 in place of an answer?
@@ -731,10 +741,10 @@ call that passed it.
 **Exception.**
 
 - `pick` — the default fills each miss of a key list: it is an element of the result, not the result (an array's
-  `any`, a range's `int`, a string's or a runes' one symbol, declared `[string default]` / `[runes default]`
-  without `?`: a text has no undefined symbol);
-- a range's, a string's and a runes' `get` — one key answers an element, a key list an array of them: the default is
-  the element's type either way (`int | array ?value`, `rune | array ?value`).
+  `any`, a range's `int`, a string's or a runes' one symbol, a bytes' one octet, declared `[string default]` /
+  `[runes default]` / `[bytes default]` without `?`: a text has no undefined symbol);
+- a range's, a string's, a runes' and a bytes' `get` — one key answers an element, a key list an array of them: the
+  default is the element's type either way (`int | array ?value`, `rune | array ?value`, `byte | array ?value`).
 
 **Pinned by.** Review (as P-28). That each body reads its default as declared: the native probes, which give every
 default every probe value; the conversions: `TestFreeConversionParity`; the misses: `TestLocatorMissRaises`,

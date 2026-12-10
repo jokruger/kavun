@@ -125,8 +125,8 @@ func dictDict(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // r.b                    // => 2 — the view sees the write
 // ```
 //
-// The `default` — a value of the conversion's type, or `undefined` — is taken for interface uniformity (every
-// conversion carries it) and is never used: the conversion is total.
+// The conversion is total, so the `default` is never used; like every conversion's, it is a value of the
+// conversion's type or `undefined` (`[T ?default]`), and another type raises `invalid_argument_type`.
 //
 //kavun:member record pure func([record ?default]) record ?value
 func dictRecord(_ VM, v Value, id member.ID, args []Value) (Value, error) {

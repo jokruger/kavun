@@ -702,12 +702,18 @@ func TestHostCallableKeepsEqualityAndTruth(t *testing.T) {
 					expectError(t, `out = `+recv+`.`+mem+`(a)`, opts(), "invalid_argument_type: ("+mem+") argument default expects type rune, got string_array")
 					continue
 				}
+				if recv == `bytes("")` { // bytes' default is a byte, as its answer is
+					expectError(t, `out = `+recv+`.`+mem+`(n)`, opts(), "invalid_argument_type: ("+mem+") argument default expects type byte, got counter")
+					expectError(t, `out = `+recv+`.`+mem+`(a)`, opts(), "invalid_argument_type: ("+mem+") argument default expects type byte, got string_array")
+					continue
+				}
 				expectRun(t, `out = `+recv+`.`+mem+`(n) == m`, opts(), true)
 				expectRun(t, `out = `+recv+`.`+mem+`(a) == b`, opts(), true)
 			}
 		}
-		expectRun(t, `out = [[3, 1].first(n), [3, 1].last(n), [3, 1].min(n), [3, 1].max(n), [3, 1].sum(n), [3, 1].avg(n), bytes("ab").first(n), range(1, 3).sum()]`, opts(), ARR{3, 1, 1, 3, 4, 2, "a", 3})
+		expectRun(t, `out = [[3, 1].first(n), [3, 1].last(n), [3, 1].min(n), [3, 1].max(n), [3, 1].sum(n), [3, 1].avg(n), range(1, 3).sum()]`, opts(), ARR{3, 1, 1, 3, 4, 2, 3})
 		expectError(t, `out = "ab".first(n)`, opts(), "invalid_argument_type: (first) argument default expects type rune, got counter") // read whether a miss happens or not
+		expectError(t, `out = bytes("ab").first(n)`, opts(), "invalid_argument_type: (first) argument default expects type byte, got counter")
 		expectError(t, `out = range(1, 3).sum(a)`, opts(), "invalid_argument_type: (sum) argument default expects type int, got string_array")
 		// as a plain host value (box) is answered in the same places
 		expectRun(t, `out = [[q, 1].contains(q), q in [1, q], [1, q].index(q), [q, 1].keep(q).len(), [q, 1].replace(q, 2) == [2, 1], [].first(q) == q, [1].max(q)]`, opts(), ARR{true, true, 1, 1, true, true, 1})
@@ -722,21 +728,19 @@ func TestHostCallableKeepsEqualityAndTruth(t *testing.T) {
 		}{
 			{`"ab"`, "string", textForms},
 			{`runes("ab")`, "runes", textForms},
-			{`bytes("ab")`, "text content (octets, symbols, or text)", textForms},
+			{`bytes("ab")`, "bytes", textForms},
 			{`range(0, 3)`, "int", []string{`contains(%s)`, `contains_only(%s)`, `count(%s)`, `index(%s)`, `index_last(%s)`}},
 		} {
 			for _, form := range recv.forms {
 				name := form[:strings.Index(form, "(")]
 				for v, tn := range map[string]string{"q": "box", "n": "counter", "a": "string-array"} {
 					src := "out = " + recv.src + "." + fmt.Sprintf(form, v)
-					arg, got := "argument", tn // a header-declared receiver names the parameter and the static type name
-					if !strings.HasPrefix(recv.src, "bytes(") {
-						param := map[string]string{"trim": "set", "trim_start": "set", "replace": "old", "split": "seps"}[name]
-						if param == "" {
-							param = "x"
-						}
-						arg, got = "argument "+param, strings.ReplaceAll(tn, "-", "_")
+					// a header-declared receiver names the parameter and the static type name
+					param := map[string]string{"trim": "set", "trim_start": "set", "replace": "old", "split": "seps"}[name]
+					if param == "" {
+						param = "x"
 					}
+					arg, got := "argument "+param, strings.ReplaceAll(tn, "-", "_")
 					expectErrorHint(t, src, opts(), "invalid_argument_type: ("+name+") "+arg+" expects type "+recv.expects+", got "+got, "")
 				}
 			}

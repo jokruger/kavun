@@ -822,6 +822,18 @@ func intInTextError() error {
 	return e
 }
 
+// intInBytesError is the refusal of an int tested with `in` against bytes: an int is no text (contains takes none),
+// so the octet it stands for is written — the hint names byte(n) where n is an octet (0…255).
+//
+// PURE by contract.
+func intInBytesError(n Value) error {
+	e := errs.NewInvalidArgumentTypeError("in", "argument", octetArgKind, intTypeName)
+	if k := int64(n.Data); k >= 0 && k <= 255 {
+		e.Hint = func() string { return "convert the octet: byte(n) in s" }
+	}
+	return e
+}
+
 // conversionDefault is the trailing default a conversion's hint shows: a literal of the target type where one is
 // short, else the word default.
 func conversionDefault(name string) string {

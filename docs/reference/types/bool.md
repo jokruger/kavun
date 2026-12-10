@@ -147,9 +147,11 @@ So does a function — it has no truth value (most often it is a member not call
 
 Every conversion is `x.T([default])`: a valid `T`, or a catchable raise, or the default if one is given.
 
-`int()`, `float()` and `decimal()` answer 1 / 0 in that type (`float(true)` is `1.0`, `decimal(true)` is `1d`).
-There is no `byte()` or `rune()` member — `int` is the gateway (`true.int().byte()`) — and no `time()` / container
-targets exist.
+`int()`, `float()`, `decimal()` and `byte()` answer 1 / 0 in that type (`float(true)` is `1.0`, `decimal(true)` is
+`1d`, `byte(true)` is `byte(1)`): a `bool` widens to each of those numbers, and the conversion gives the value a
+declared slot of the type stores. There is no `rune()` member — a rune is a unit of text, not a number, so
+`rune(true)` raises, and so do the text list conversions holding a bool (`runes([true])`, `[true].string()`) —
+and no `time()` / container targets exist.
 
 ## The free `bool(x)` conversion — zero test or parse
 
@@ -188,6 +190,7 @@ truthiness, spelled `is_true`/`!!x`.
 
 - [`array([array ?default]) array ?value`](#array)
 - [`bool([bool ?default]) bool ?value`](#bool)
+- [`byte([byte ?default]) byte ?value`](#byte)
 - [`copy() bool`](#copy)
 - [`decimal([decimal ?default]) decimal ?value`](#decimal)
 - [`float([float ?default]) float ?value`](#float)
@@ -216,6 +219,20 @@ Answer the receiver, the identity conversion.
 
 ```go
 true.bool()     // => true — identity
+```
+
+<a id="byte"></a>
+### `byte([byte ?default]) byte ?value`
+
+Answer `byte(1)` for `true` and `byte(0)` for `false`.
+
+A `byte` is a number, so a `bool` is the octet 0 / 1 wherever a `byte` is expected — a declared `byte`, an
+element of `bytes` — and the conversion gives the same value.
+
+```go
+true.byte()     // => byte(1)
+byte(false)     // => byte(0)
+bytes([true, false])   // => bytes([1, 0])
 ```
 
 <a id="copy"></a>
@@ -304,8 +321,8 @@ Answer the bool's text as `runes`; see [`string`](#string).
 true.runes()    // => u"true"
 ```
 
-The `default` — a value of the conversion's type, or `undefined` — is taken for interface uniformity (every
-conversion carries it) and is never used: the conversion is total.
+The conversion is total, so the `default` is never used; like every conversion's, it is a value of the
+conversion's type or `undefined` (`[T ?default]`), and another type raises `invalid_argument_type`.
 
 <a id="string"></a>
 ### `string([string ?default]) string ?value`
@@ -316,5 +333,5 @@ Answer the bool's text, `"true"` or `"false"`.
 true.string()   // => "true"
 ```
 
-The `default` — a value of the conversion's type, or `undefined` — is taken for interface uniformity (every
-conversion carries it) and is never used: the conversion is total.
+The conversion is total, so the `default` is never used; like every conversion's, it is a value of the
+conversion's type or `undefined` (`[T ?default]`), and another type raises `invalid_argument_type`.

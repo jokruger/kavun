@@ -201,7 +201,7 @@ statement's start `if ok then save() else log()` is the form used as a statement
 [2, 3] in [1, 2, 3]     // false          -- the operand is ONE element; [1, 2] in [[1, 2]] is true
 "a" in {a: 1}           // key check      -> true
 1.5 in "abc"            // Runtime Error -- an unacceptable operand raises, never a silent false
-97 in "abc"             // Runtime Error -- an int is no text: rune(97) in "abc"; 98 in b"abc" is true (an octet)
+97 in "abc"             // Runtime Error -- an int is no text: rune(97) in "abc"; on bytes too: byte(98) in b"abc"
 1 in dict({"1": 2})     // Runtime Error -- a key is text (a rune / byte widens): string(1) in d
 "value: " + 42          // Runtime Error -- no implicit stringification; use f"value: {42}"
 [1, 2] + [3]            // [1, 2, 3]     -- + is concat: array + ARRAY only

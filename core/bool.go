@@ -165,9 +165,11 @@ func BoolValue(b bool) Value {
 //
 // Every conversion is `x.T([default])`: a valid `T`, or a catchable raise, or the default if one is given.
 //
-// `int()`, `float()` and `decimal()` answer 1 / 0 in that type (`float(true)` is `1.0`, `decimal(true)` is `1d`).
-// There is no `byte()` or `rune()` member — `int` is the gateway (`true.int().byte()`) — and no `time()` / container
-// targets exist.
+// `int()`, `float()`, `decimal()` and `byte()` answer 1 / 0 in that type (`float(true)` is `1.0`, `decimal(true)` is
+// `1d`, `byte(true)` is `byte(1)`): a `bool` widens to each of those numbers, and the conversion gives the value a
+// declared slot of the type stores. There is no `rune()` member — a rune is a unit of text, not a number, so
+// `rune(true)` raises, and so do the text list conversions holding a bool (`runes([true])`, `[true].string()`) —
+// and no `time()` / container targets exist.
 //
 // ## The free `bool(x)` conversion — zero test or parse
 //

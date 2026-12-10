@@ -100,8 +100,8 @@ func NewRunesValue(r []rune, immutable bool) Value {
 // uniform failure policy: `x.T()` raises on failure, `x.T(d)` answers `d`; `time` and `date` read the canonical
 // grammar. Reading under a [layout](kavun:type/time#text-layouts) is `r.parse_time(layout[, default])` /
 // `r.parse_date(layout[, default])`, and a malformed layout is the caller's error, which raises even with a default.
-// The re-representations `string()`, `bytes()` and `array()` are total: they take the default for interface
-// uniformity and never use it.
+// The re-representations `string()`, `bytes()` and `array()` are total: their default — a value of the
+// conversion's type or `undefined` — is never used.
 //
 // There is no `.byte()` or `.rune()` on `runes`: text parses into the numeric domain only — write
 // `u"65".int().byte()`.
@@ -227,7 +227,7 @@ func NewRunesValue(r []rune, immutable bool) Value {
 // | `r@(i, j, …)` | the subset access: new **runes** of the symbols at the keys, in key order — the key list of `r[…]`, a soft miss left out; [`pick`](#pick) is its member twin. See [language § Subset access](kavun:doc/language#subset-access-xk1-k2) |
 // | `r[i:j]` | new **runes** from `i` up to `j`, as [`slice`](#slice) reads them; a bound outside `-len … len` raises `index_out_of_bounds`. See [language § Slices](kavun:doc/language#slices) |
 // | `r[?i:?j]` | the slice with soft bounds: a `?` bound out of range is clamped, and reversed bounds answer an empty value |
-// | `r[i] = x` | replaces the symbol at `i`, a position that must exist (`index_out_of_bounds`); `x` is a `rune`, an `int` or a `bool` (0 / 1) by value — a value that is no code point raises `invalid_value`, never wraps — or a byte's symbol; anything else raises `invalid_index_type`; a frozen value raises `not_assignable` |
+// | `r[i] = x` | replaces the symbol at `i`, a position that must exist (`index_out_of_bounds`); `x` is stored as into a declared `rune`: a `rune`, or an `int` by value — a value that is no code point raises `invalid_value`, never wraps — or a byte's symbol; any other type, a `bool` included, raises `invalid_type`; a frozen value raises `not_assignable` |
 // | `r[i, j, …] = x` | the multi-write: `x` must have positions, one per key, each written as `r[i] = x` writes it, all or nothing. See [language § Multi-write](kavun:doc/language#multi-write-xk1-k2--v) |
 //
 // Operand acceptance — every accepted operand is text content, decoded into symbols:
@@ -775,27 +775,24 @@ func runesTypeAssignIndex(v Value, index Value, r Value) error {
 	return nil
 }
 
-// runesStoreValue reads the value stored into a runes element (r[i] = x, a multi-write's parts): a rune as itself;
-// an int, or a bool as 0 / 1, by value — a code point stores, anything outside the rune domain raises invalid_value,
-// never wraps; anything else through its rune conversion (a byte's symbol), else invalid_index_type.
+// runeSlot is the declared type of a runes element: a store into one is a store into a `rune` slot.
+var runeSlot = TypeSet{Members: []TypeMember{{IDs: TypeIDsOf(value.Rune)}}}
+
+// runesStoreValue reads the value stored into a runes element (r[i] = x, a multi-write's parts) as a declared rune
+// slot stores it (TypeSet.Store): a rune as itself; an int by value — a code point stores, anything outside the
+// rune domain raises invalid_value, never wraps; a byte as its symbol; any other type — a bool too: a rune slot
+// takes none — invalid_type.
 //
 // PURE by contract.
 func runesStoreValue(r Value) (rune, error) {
-	switch r.Type {
-	case value.Rune:
+	if r.Type == value.Rune {
 		return rune(r.Data), nil
-	case value.Int, value.Bool:
-		i := int64(r.Data)
-		if !text.IntInRuneDomain(i) {
-			return 0, runeRangeError("index assign", i)
-		}
-		return rune(i), nil
 	}
-	c, ok := r.AsRune()
-	if !ok {
-		return 0, errs.NewInvalidIndexTypeError("index assign value", runeTypeName, r.TypeName())
+	c, err := runeSlot.Store(r, elementStoreSite)
+	if err != nil {
+		return 0, err
 	}
-	return c, nil
+	return rune(c.Data), nil
 }
 
 // IMPURE by contract — x[k1, …, kn] = v: every index and every value (a rune, as the single write reads it) checked

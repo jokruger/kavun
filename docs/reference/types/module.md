@@ -119,25 +119,25 @@ pi2, ...rest := m               // Error: invalid_unpack_type
 
 ## Members
 
-- [`array([default]) -> array`](#array)
-- [`copy() -> module`](#copy)
-- [`format([spec]) -> string`](#format)
-- [`freeze() -> module`](#freeze)
-- [`is_true() -> bool`](#is_true)
+- [`array([array ?default]) array ?value`](#array)
+- [`copy() module`](#copy)
+- [`format([string spec]) string`](#format)
+- [`freeze() module`](#freeze)
+- [`is_true() bool`](#is_true)
 
 <a id="array"></a>
-### `array([default]) -> array`
+### `array([array ?default]) array ?value`
 
 Answer a new one-element `array` holding the receiver.
 
-Total, so the default is never used.
+Total, so the default — an `array`, or `undefined` — is never used.
 
 ```go
 import("math").array()     // => [import("math")]
 ```
 
 <a id="copy"></a>
-### `copy() -> module`
+### `copy() module`
 
 Answer the receiver — a module is immutable, so a copy of any depth is the module itself.
 
@@ -148,7 +148,7 @@ math.freeze() == math      // => true
 ```
 
 <a id="format"></a>
-### `format([spec]) -> string`
+### `format([string spec]) string`
 
 Render the module per the [format mini-language](../../format_mini_language.md).
 
@@ -162,12 +162,12 @@ math.format(">20")         // => "      import(\"math\")"
 ```
 
 <a id="freeze"></a>
-### `freeze() -> module`
+### `freeze() module`
 
 Answer the receiver — a module is immutable already; see [`copy`](#copy).
 
 <a id="is_true"></a>
-### `is_true() -> bool`
+### `is_true() bool`
 
 Report truthiness: a module is always truthy.
 

@@ -510,8 +510,8 @@ Re-represent the text as an array of its symbols, each a `rune`.
 "abé".array()        // => ['a', 'b', 'é'] — an array of runes
 ```
 
-The `default` — a value of the conversion's type, or `undefined` — is taken for interface uniformity (every
-conversion carries it) and is never used: the conversion is total.
+The conversion is total, so the `default` is never used; like every conversion's, it is a value of the
+conversion's type or `undefined` (`[T ?default]`), and another type raises `invalid_argument_type`.
 
 <a id="bool"></a>
 ### `bool([bool ?default]) bool ?value`
@@ -532,8 +532,8 @@ Re-represent the text as its octets, the UTF-8 encoding.
 "héllo".bytes().len()  // => 6 — octets — the UTF-8 encoding
 ```
 
-The `default` — a value of the conversion's type, or `undefined` — is taken for interface uniformity (every
-conversion carries it) and is never used: the conversion is total.
+The conversion is total, so the `default` is never used; like every conversion's, it is a value of the
+conversion's type or `undefined` (`[T ?default]`), and another type raises `invalid_argument_type`.
 
 <a id="camel_case"></a>
 ### `camel_case() string`
@@ -1323,8 +1323,8 @@ Re-represent the text as `runes`, the O(1)-indexing form.
 "abc".runes()        // => u"abc" — the O(1)-indexing form
 ```
 
-The `default` — a value of the conversion's type, or `undefined` — is taken for interface uniformity (every
-conversion carries it) and is never used: the conversion is total.
+The conversion is total, so the `default` is never used; like every conversion's, it is a value of the
+conversion's type or `undefined` (`[T ?default]`), and another type raises `invalid_argument_type`.
 
 <a id="separate"></a>
 ### `separate(string x, string ...more) string kept, string rest`

@@ -164,34 +164,34 @@ Text never parses into `rune` — `"65".rune()` raises; write
 
 ## Members
 
-- [`array([default]) -> array`](#array)
-- [`byte([default]) -> byte`](#byte)
-- [`bytes([default]) -> bytes`](#bytes)
-- [`copy() -> rune`](#copy)
-- [`format([spec]) -> string`](#format)
-- [`freeze() -> rune`](#freeze)
-- [`int([default]) -> int`](#int)
-- [`is_ascii() -> bool`](#is_ascii)
-- [`is_space() -> bool`](#is_space)
-- [`is_true() -> bool`](#is_true)
-- [`is_utf8() -> bool`](#is_utf8)
-- [`rune([default]) -> rune`](#rune)
-- [`runes([default]) -> runes`](#runes)
-- [`string([default]) -> string`](#string)
+- [`array([array ?default]) array ?value`](#array)
+- [`byte([byte ?default]) byte ?value`](#byte)
+- [`bytes([bytes ?default]) bytes ?value`](#bytes)
+- [`copy() rune`](#copy)
+- [`format([string spec]) string`](#format)
+- [`freeze() rune`](#freeze)
+- [`int([int ?default]) int ?value`](#int)
+- [`is_ascii() bool`](#is_ascii)
+- [`is_space() bool`](#is_space)
+- [`is_true() bool`](#is_true)
+- [`is_utf8() bool`](#is_utf8)
+- [`rune([rune ?default]) rune ?value`](#rune)
+- [`runes([runes ?default]) runes ?value`](#runes)
+- [`string([string ?default]) string ?value`](#string)
 
 <a id="array"></a>
-### `array([default]) -> array`
+### `array([array ?default]) array ?value`
 
 Answer a new one-element `array` holding the receiver.
 
-Total, so the default is never used.
+Total, so the default — an `array`, or `undefined` — is never used.
 
 ```go
 'A'.array()         // => ['A']
 ```
 
 <a id="byte"></a>
-### `byte([default]) -> byte`
+### `byte([byte ?default]) byte ?value`
 
 Convert to the same symbol as one octet; a rune that is neither ASCII nor an escape raises unless a default is given.
 
@@ -202,11 +202,11 @@ Convert to the same symbol as one octet; a rune that is neither ASCII nor an esc
 ```
 
 <a id="bytes"></a>
-### `bytes([default]) -> bytes`
+### `bytes([bytes ?default]) bytes ?value`
 
 Answer the symbol's octets: its UTF-8 encoding; an escape answers its one octet.
 
-Total, so the default is never used.
+Total, so the default — a `bytes`, or `undefined` — is never used.
 
 ```go
 'A'.bytes()        // => bytes([65])
@@ -215,7 +215,7 @@ Total, so the default is never used.
 ```
 
 <a id="copy"></a>
-### `copy() -> rune`
+### `copy() rune`
 
 Answer the receiver — a `rune` is always immutable.
 
@@ -227,7 +227,7 @@ Identity no-ops on an immutable scalar — kept so generic code never type-error
 ```
 
 <a id="format"></a>
-### `format([spec]) -> string`
+### `format([string spec]) string`
 
 Render the value per the [format mini-language](../../format_mini_language.md).
 
@@ -243,12 +243,12 @@ Total on every rune; the default verb is the symbol itself:
 ```
 
 <a id="freeze"></a>
-### `freeze() -> rune`
+### `freeze() rune`
 
 Answer the receiver — a `rune` is always immutable; see [`copy`](#copy).
 
 <a id="int"></a>
-### `int([default]) -> int`
+### `int([int ?default]) int ?value`
 
 Answer the code point's value.
 
@@ -258,12 +258,12 @@ Answer the code point's value.
 ```
 
 <a id="is_ascii"></a>
-### `is_ascii() -> bool`
+### `is_ascii() bool`
 
 Report whether the code point is below `U+0080`.
 
 <a id="is_space"></a>
-### `is_space() -> bool`
+### `is_space() bool`
 
 Report whether the rune is whitespace: the Unicode `White_Space` property.
 
@@ -282,7 +282,7 @@ not.
 ```
 
 <a id="is_true"></a>
-### `is_true() -> bool`
+### `is_true() bool`
 
 Report truthiness: NUL is falsy (`!!x` ⟺ `x != rune()`).
 
@@ -292,7 +292,7 @@ Report truthiness: NUL is falsy (`!!x` ⟺ `x != rune()`).
 ```
 
 <a id="is_utf8"></a>
-### `is_utf8() -> bool`
+### `is_utf8() bool`
 
 Report whether the rune encodes as well-formed UTF-8: a real symbol rather than an [octet escape](string.md#undecodable-octets).
 
@@ -302,12 +302,12 @@ Report whether the rune encodes as well-formed UTF-8: a real symbol rather than 
 ```
 
 <a id="rune"></a>
-### `rune([default]) -> rune`
+### `rune([rune ?default]) rune ?value`
 
 Answer the receiver, the identity conversion.
 
 <a id="runes"></a>
-### `runes([default]) -> runes`
+### `runes([runes ?default]) runes ?value`
 
 Answer the symbol as `runes`; see [`string`](#string).
 
@@ -316,7 +316,7 @@ Answer the symbol as `runes`; see [`string`](#string).
 ```
 
 <a id="string"></a>
-### `string([default]) -> string`
+### `string([string ?default]) string ?value`
 
 Answer the symbol as text; an escape answers its octet.
 

@@ -237,33 +237,33 @@ not on the message text. See [embedding](../../embedding.md#handling-errors).
 
 ## Members
 
-- [`array([default]) -> array`](#array)
-- [`bool([default]) -> bool`](#bool)
-- [`copy() -> error`](#copy)
-- [`format([spec]) -> string`](#format)
-- [`freeze() -> error`](#freeze)
-- [`is_requirement() -> bool`](#is_requirement)
-- [`is_runtime() -> bool`](#is_runtime)
-- [`is_true() -> bool`](#is_true)
-- [`is_user() -> bool`](#is_user)
-- [`kind() -> string`](#kind)
-- [`runes([default]) -> runes`](#runes)
-- [`string([default]) -> string`](#string)
-- [`value() -> value`](#value)
+- [`array([array ?default]) array ?value`](#array)
+- [`bool([bool ?default]) bool ?value`](#bool)
+- [`copy() error`](#copy)
+- [`format([string spec]) string`](#format)
+- [`freeze() error`](#freeze)
+- [`is_requirement() bool`](#is_requirement)
+- [`is_runtime() bool`](#is_runtime)
+- [`is_true() bool`](#is_true)
+- [`is_user() bool`](#is_user)
+- [`kind() string`](#kind)
+- [`runes([runes ?default]) runes ?value`](#runes)
+- [`string([string ?default]) string ?value`](#string)
+- [`value() any`](#value)
 
 <a id="array"></a>
-### `array([default]) -> array`
+### `array([array ?default]) array ?value`
 
 Answer a new one-element `array` holding the receiver.
 
-Total, so the default is never used.
+Total, so the default — an `array`, or `undefined` — is never used.
 
 ```go
 error(1).array()    // => [error(1)]
 ```
 
 <a id="bool"></a>
-### `bool([default]) -> bool`
+### `bool([bool ?default]) bool ?value`
 
 Answer `true`: every error is truthy, whatever its payload.
 
@@ -277,11 +277,11 @@ error("false").bool()     // => true — not a payload parse
 error(undefined).is_true() // => true
 ```
 
-The `default` is taken for interface uniformity — every conversion carries it — and is never used: the
-conversion is total.
+The conversion is total, so the `default` is never used; like every conversion's, it is a value of the
+conversion's type or `undefined` (`[T ?default]`), and another type raises `invalid_argument_type`.
 
 <a id="copy"></a>
-### `copy() -> error`
+### `copy() error`
 
 Answer an error with a deep copy of the payload.
 
@@ -301,7 +301,7 @@ is_immutable(e.value())        // => false
 ```
 
 <a id="format"></a>
-### `format([spec]) -> string`
+### `format([string spec]) string`
 
 Render the value per the [format mini-language](../../format_mini_language.md).
 
@@ -317,17 +317,17 @@ error("boom").format("v")   // => "error(\"boom\")"
 ```
 
 <a id="freeze"></a>
-### `freeze() -> error`
+### `freeze() error`
 
 Answer an error whose payload is deep-frozen, leaving the receiver unchanged; see [`copy`](#copy).
 
 <a id="is_requirement"></a>
-### `is_requirement() -> bool`
+### `is_requirement() bool`
 
 Report whether the script raised the error with `require(cond, payload)`; see [`is_runtime`](#is_runtime).
 
 <a id="is_runtime"></a>
-### `is_runtime() -> bool`
+### `is_runtime() bool`
 
 Report whether the runtime raised the error — a builtin, a member function or a stdlib module.
 
@@ -356,17 +356,17 @@ either — the fatal flag's only reader is the host (`RuntimeError.Fatal`). A sc
 is recoverable by construction.
 
 <a id="is_true"></a>
-### `is_true() -> bool`
+### `is_true() bool`
 
 Report truthiness, which is always `true` for an error; see [`bool`](#bool).
 
 <a id="is_user"></a>
-### `is_user() -> bool`
+### `is_user() bool`
 
 Report whether the script built the error with `error(...)` / `raise(...)`; see [`is_runtime`](#is_runtime).
 
 <a id="kind"></a>
-### `kind() -> string`
+### `kind() string`
 
 Answer the machine-readable tag, a `string`.
 
@@ -379,14 +379,14 @@ error("boom", true).kind()    // => "user" — the fatal flag is not a kind
 ```
 
 <a id="runes"></a>
-### `runes([default]) -> runes`
+### `runes([runes ?default]) runes ?value`
 
 Render the payload as `runes`; see [`string`](#string).
 
 As for [`string`](#string), the `default` is answered only when the payload has no rendering.
 
 <a id="string"></a>
-### `string([default]) -> string`
+### `string([string ?default]) string ?value`
 
 Render the payload as a `string`, the same path `format()` uses.
 
@@ -405,7 +405,7 @@ A payload with no rendering (a host value without a `format`) raises, or answers
 given.
 
 <a id="value"></a>
-### `value() -> value`
+### `value() any`
 
 Answer the payload, exactly as wrapped.
 

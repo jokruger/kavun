@@ -757,8 +757,8 @@ d["b"] = 2
 r.b                    // => 2 — the view sees the write
 ```
 
-The `default` — a value of the conversion's type, or `undefined` — is taken for interface uniformity (every
-conversion carries it) and is never used: the conversion is total.
+The conversion is total, so the `default` is never used; like every conversion's, it is a value of the
+conversion's type or `undefined` (`[T ?default]`), and another type raises `invalid_argument_type`.
 
 <a id="record_view"></a>
 ### `record_view() record`

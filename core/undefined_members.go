@@ -18,7 +18,7 @@ import (
 // undefined.format("v")   // => "undefined"
 // ```
 //
-//kavun:member format pure ([spec]) -> string
+//kavun:member format pure func([string spec]) string
 func undefinedFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return FormatWithSpec(v, id, args)
 }
@@ -31,7 +31,7 @@ func undefinedFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // undefined.is_true()   // => false
 // ```
 //
-//kavun:member is_true pure () -> bool
+//kavun:member is_true pure func() bool
 func undefinedIsTrue(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 	t, err := ValueTypes[v.Type].IsTrue(v)
 	if err != nil {
@@ -43,125 +43,133 @@ func undefinedIsTrue(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 // Answer the default — `undefined` has nothing to convert, so without one it raises.
 //
 // Every conversion member exists on `undefined`, each demanding a default — the full set is `bool` `byte`
-// `rune` `int` `float` `decimal` `time` `date` `uuid` `string` `runes` `bytes` `array` `dict` `record`. See
-// [Absence and defaults](#absence-and-defaults) above.
+// `rune` `int` `float` `decimal` `time` `date` `uuid` `string` `runes` `bytes` `array` `dict` `record`. The
+// default is a value of the conversion's type (an accepted type converted) or `undefined`; another type raises
+// `invalid_argument_type`. See [Absence and defaults](#absence-and-defaults) above.
 //
 // ```go
 // undefined.int(0)        // => 0
 // undefined.string("-")   // => "-"
 // undefined.array([])     // => []
+// undefined.int(true)     // => 1 — a bool is the int 0 / 1
+// undefined.int("0")      // Error: invalid_argument_type
 // undefined.int()         // Error: conversion: cannot convert undefined to int: value is missing
 // ```
 //
-//kavun:member int pure ([default]) -> value
+//kavun:member int pure func([int ?default]) int ?value
 func undefinedInt(_ VM, _ Value, id member.ID, args []Value) (Value, error) {
 	return undefinedConvert(id.String(), args)
 }
 
 // Answer the default — `undefined` has nothing to convert, so without one it raises; see [`int`](#int).
 //
-//kavun:member bool pure ([default]) -> value
+//kavun:member bool pure func([bool ?default]) bool ?value
 func undefinedBool(_ VM, _ Value, id member.ID, args []Value) (Value, error) {
 	return undefinedConvert(id.String(), args)
 }
 
 // Answer the default — `undefined` has nothing to convert, so without one it raises; see [`int`](#int).
 //
-//kavun:member byte pure ([default]) -> value
+//kavun:member byte pure func([byte ?default]) byte ?value
 func undefinedByte(_ VM, _ Value, id member.ID, args []Value) (Value, error) {
 	return undefinedConvert(id.String(), args)
 }
 
 // Answer the default — `undefined` has nothing to convert, so without one it raises; see [`int`](#int).
 //
-//kavun:member rune pure ([default]) -> value
+//kavun:member rune pure func([rune ?default]) rune ?value
 func undefinedRune(_ VM, _ Value, id member.ID, args []Value) (Value, error) {
 	return undefinedConvert(id.String(), args)
 }
 
 // Answer the default — `undefined` has nothing to convert, so without one it raises; see [`int`](#int).
 //
-//kavun:member float pure ([default]) -> value
+//kavun:member float pure func([float ?default]) float ?value
 func undefinedFloat(_ VM, _ Value, id member.ID, args []Value) (Value, error) {
 	return undefinedConvert(id.String(), args)
 }
 
 // Answer the default — `undefined` has nothing to convert, so without one it raises; see [`int`](#int).
 //
-//kavun:member decimal pure ([default]) -> value
+//kavun:member decimal pure func([decimal ?default]) decimal ?value
 func undefinedDecimal(_ VM, _ Value, id member.ID, args []Value) (Value, error) {
 	return undefinedConvert(id.String(), args)
 }
 
 // Answer the default — `undefined` has nothing to convert, so without one it raises; see [`int`](#int).
 //
-//kavun:member time pure ([default]) -> value
+//kavun:member time pure func([time ?default]) time ?value
 func undefinedTime(_ VM, _ Value, id member.ID, args []Value) (Value, error) {
 	return undefinedConvert(id.String(), args)
 }
 
 // Answer the default — `undefined` has nothing to convert, so without one it raises; see [`int`](#int).
 //
-//kavun:member date pure ([default]) -> value
+//kavun:member date pure func([date ?default]) date ?value
 func undefinedDate(_ VM, _ Value, id member.ID, args []Value) (Value, error) {
 	return undefinedConvert(id.String(), args)
 }
 
 // Answer the default — `undefined` has nothing to convert, so without one it raises; see [`int`](#int).
 //
-//kavun:member uuid pure ([default]) -> value
+//kavun:member uuid pure func([uuid ?default]) uuid ?value
 func undefinedUUID(_ VM, _ Value, id member.ID, args []Value) (Value, error) {
 	return undefinedConvert(id.String(), args)
 }
 
 // Answer the default — `undefined` has nothing to convert, so without one it raises; see [`int`](#int).
 //
-//kavun:member string pure ([default]) -> value
+//kavun:member string pure func([string ?default]) string ?value
 func undefinedString(_ VM, _ Value, id member.ID, args []Value) (Value, error) {
 	return undefinedConvert(id.String(), args)
 }
 
 // Answer the default — `undefined` has nothing to convert, so without one it raises; see [`int`](#int).
 //
-//kavun:member runes pure ([default]) -> value
+//kavun:member runes pure func([runes ?default]) runes ?value
 func undefinedRunes(_ VM, _ Value, id member.ID, args []Value) (Value, error) {
 	return undefinedConvert(id.String(), args)
 }
 
 // Answer the default — `undefined` has nothing to convert, so without one it raises; see [`int`](#int).
 //
-//kavun:member bytes pure ([default]) -> value
+//kavun:member bytes pure func([bytes ?default]) bytes ?value
 func undefinedBytes(_ VM, _ Value, id member.ID, args []Value) (Value, error) {
 	return undefinedConvert(id.String(), args)
 }
 
 // Answer the default — `undefined` has nothing to convert, so without one it raises; see [`int`](#int).
 //
-//kavun:member array pure ([default]) -> value
+//kavun:member array pure func([array ?default]) array ?value
 func undefinedArray(_ VM, _ Value, id member.ID, args []Value) (Value, error) {
 	return undefinedConvert(id.String(), args)
 }
 
 // Answer the default — `undefined` has nothing to convert, so without one it raises; see [`int`](#int).
 //
-//kavun:member dict pure ([default]) -> value
+//kavun:member dict pure func([dict ?default]) dict ?value
 func undefinedDict(_ VM, _ Value, id member.ID, args []Value) (Value, error) {
 	return undefinedConvert(id.String(), args)
 }
 
 // Answer the default — `undefined` has nothing to convert, so without one it raises; see [`int`](#int).
 //
-//kavun:member record pure ([default]) -> value
+//kavun:member record pure func([record ?default]) record ?value
 func undefinedRecord(_ VM, _ Value, id member.ID, args []Value) (Value, error) {
 	return undefinedConvert(id.String(), args)
 }
 
 // undefinedConvert is the body of undefined's conversion members, which call it from one-line wrappers; name is the
-// member called, for the error.
+// member called — the conversion to the type of that name, whose `[T ?default]` it reads (withDefault: a value of
+// another type raises invalid_argument_type naming `default`, an accepted one is answered converted).
 func undefinedConvert(name string, args []Value) (Value, error) {
 	// the maybe-missing rescue: the conversion members exist on undefined with a MANDATORY default,
 	// so an absent value can materialize with a typed fallback — d[?"missing"].int(0) → 0.
 	// Absence converts to nothing, so with no default the conversion raises like every T(undefined).
+	args, err := withDefault(args, 0, convDefault(name, name), nil)
+	if err != nil {
+		return Undefined, err
+	}
 	switch len(args) {
 	case 1:
 		return args[0], nil

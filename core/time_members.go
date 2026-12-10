@@ -204,8 +204,7 @@ func timeDecimal(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // time(t.string()) == t      // => true — the text form round-trips through the canonical grammar
 // ```
 //
-// The `default` is taken for interface uniformity — every conversion carries it — and is never used: the
-// conversion is total.
+// The conversion is total, so the `default` is never used.
 //
 //kavun:member string pure ([default]) -> string
 func timeString(_ VM, v Value, id member.ID, args []Value) (Value, error) {

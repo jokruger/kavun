@@ -308,10 +308,11 @@ the hint names the `_if` form. The reverse is refused as well — a test form gi
 does. Nor is a function the trailing default of `first`, `last`, `min`, `max`, `sum` or `avg`: it raises at the
 argument, the hint naming the function form for a function of one argument (`first_if`, `last_if`, `min_by`,
 `max_by`, `map(fn).sum()`) — a function that needs two arguments gets no hint, since those forms would call it with
-`(index, element)`. On `array`, `dict`, `range`, `bool`, `string` and `runes` another default slot takes a value of
-what the member answers — any value where that is an array's element, an `int` or `undefined` where it is a position
-or a range's element, a `rune` or `undefined` where it is a text's symbol; on the other types it takes any value, a
-function included. A host value whose type is callable is not a function
+`(index, element)`. Another default slot takes a value of what the member answers — any value where that is an
+array's element, an `int` or `undefined` where it is a position or a range's element, a `rune` or `undefined` where
+it is a text's symbol, a `byte` or `undefined` where it is an octet of `bytes`; the conversions of `int`, `float`,
+`decimal`, `time` and `date` (and of the module-owned types) take any value, a function included. A host value
+whose type is callable is not a function
 here: it is taken as any other value.
 
 ```go
@@ -378,15 +379,14 @@ rows.contains([1, 2])                 // true  — an array is one element
 ```
 
 On text, pieces match **leftmost-longest, non-overlapping** — in a set where one piece prefixes another, the
-longest wins, so the set is order-independent. On a `string` and `runes` a symbol is a piece of one, so a set mixes
-symbols and pieces freely; a `bytes` set is homogeneous — all octets or all pieces —, and mixing raises, naming the
-mixture:
+longest wins, so the set is order-independent. A symbol is a piece of one (on `bytes`, the run of its octets), so a
+set mixes symbols and pieces freely:
 
 ```go
 "abcd".remove("ab", "abc")            // "d"
 "banana".remove("na", 'b')            // "a" — a symbol is a piece of one
 "banana".count('a', "an")             // 3 — leftmost-longest: "an", "an", 'a'
-bytes("banana").remove("na", 'b')     // raises invalid_argument_type: … got mixed
+bytes("banana").remove("na", 'b')     // bytes([97]) — on bytes as on text
 ```
 
 On the **add** side several arguments are operands in order — mixing is the point there:
@@ -466,13 +466,20 @@ default and never uses it. Text → `time` / `date` reads the canonical grammar 
 `s.parse_date(layout[, default])`, beside the free form's `time(s, layout)` (see
 [reference/types/time.md](reference/types/time.md#text-layouts)). A free constructor's second argument is always a
 construction parameter like that (or the sequences' count), never a default.
+**Widening and conversion agree**: where a type widens to `T` (a declared `T` accepts it — `bool` and `byte` to the
+numbers, `int` to `byte` / `rune`, `byte` ↔ `rune`, the text family among itself; `bool` → `byte` included,
+`byte(true)` is `byte(1)`), the conversion `T(x)` / `x.T()` accepts it too and answers the value the slot stores.
+There is no widening from `bool` to `rune` — a rune is a unit of text — so `rune(true)` raises, and so does every
+text list conversion holding a bool (`runes([true])`, `[true].string()`); `bytes([true])` is `bytes([1])`, as
+`byte(true)` is. An explicit conversion without a widening exists where its context gives it a meaning — parsing text
+(`"12".int()`), a rune's code point (`'A'.int()`), a float's truncation — and its type's page says so.
 One failure mode everywhere — a valid `T` or a catchable raise, never a silent zero, `undefined`, or `false`;
 the explicit default converts the miss into a value. The same holds for every **selection** — a member that answers
 one part of the receiver or one value derived from it (`first`, `min`, `index`, `first_if`, `sum`): a miss raises
-`not_found` unless the trailing `[default]` is given, which is answered instead — on `array`, `dict`, `range`,
-`bool`, `string` and `runes` a value of the answer's type or `undefined` (`[1, 2].index(9, -1)` is `-1`;
-`[1, 2].index(9, "none")` and `"ab".index('z', "none")` raise `invalid_argument_type`), on the other types any value,
-answered as given (`bytes("ab").index('z', "none")` is `"none"`). Transformations
+`not_found` unless the trailing `[default]` is given, which is answered instead — a value of the answer's type or
+`undefined` (`[1, 2].index(9, -1)` is `-1`; `[1, 2].index(9, "none")` and `bytes("ab").index('z', "none")` raise
+`invalid_argument_type`); a builtin module's function answers any value as given
+(`os.get_env("UNSET", 0)` is `0`). Transformations
 (`remove`, `replace` of an absent thing), predicates (`contains`), counts and plural answers (`keep_if`, `split`) are
 total and never miss; a structured answer marks an absent part `undefined` (`"ab".split_once("=")` is
 `["ab", undefined, undefined]`). A conversion:
@@ -500,10 +507,10 @@ constructors'](container_semantics.md#views) job and only theirs, and `is_view()
 `string` and the scalars are immutable and have no identity, so the same question cannot be asked of them —
 `"ab".string()` is the receiver.
 
-A same-type conversion cannot fail, so its trailing default is unreachable; it is still **accepted** on every
-type, so generic `x.T(fallback)` code does not break on the one receiver that already has type `T` — on `array`,
-`dict`, `range`, `bool`, `string` and `runes` it is a `T` or `undefined`, as every conversion's default there is
-(`[1].array(999)` and `"ab".string(999)` raise `invalid_argument_type`); on the other types any value:
+A same-type conversion cannot fail, so its trailing default is unreachable; it is declared all the same, as every
+conversion's is — `x.T([T ?default]) T ?value`, a `T` or `undefined` —, and a default of another type raises even
+where it would never be used (`[1].array(999)`, `"ab".string(999)` and `b'A'.byte("x")` raise
+`invalid_argument_type`), except on `int`, `float`, `decimal`, `time` and `date`, which take any value:
 
 ```go
 a := [1, 2]

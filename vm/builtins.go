@@ -51,7 +51,10 @@ var BuiltinFunctionNames []string
 // nothing), `record`, which has no members (`array(r)`, `dict(r)`, `record(r)`, and the components forms
 // `time(r)` / `date(r)`), and an embedder's own type, whose hooks answer when it declares no member.
 // - **The explicit fallback is the member form's**: `x.T(default)` answers the default instead of raising on a
-// failed conversion. The fallback is the *opt-out*, so it is not type-checked, and it is answered **as-is** —
+// failed conversion. The fallback is the *opt-out*: on every builtin type but `int`, `float`, `decimal`, `time`
+// and `date` (and the module-owned types) the member declares it `[T ?default]` — a `T` or `undefined`, an
+// accepted type converted and another raising `invalid_argument_type` —; on those it is taken as given. A default
+// of the conversion's own type is answered **as-is** —
 // a container default is **not** copied, unlike a converted value: nothing was converted, so nothing was
 // built. `undefined.array(def)` answers `def` itself; `array(def)` answers a new array. The free form takes
 // no fallback — `int("bad", 0)` raises `wrong_num_arguments`.

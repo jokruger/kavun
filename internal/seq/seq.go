@@ -168,25 +168,6 @@ func IndexRun[T comparable](elems []T, run []T, last bool) int {
 	return idx
 }
 
-// ErrPredicateAmongMany: a function was passed together with other arguments to a member that reads a single
-// function as a predicate.
-func ErrPredicateAmongMany(name string) error {
-	return errs.NewInvalidArgumentTypeError(name, "arguments", "a single predicate (a function among several arguments has no reading)", "mixed")
-}
-
-// ErrFunctionAsValue: a function was passed as the value to match of a value form (keep, contains, index, …). A
-// function is never a value to match: the hint names the test form, test, that takes it.
-func ErrFunctionAsValue(name, test, got string) error {
-	e := errs.NewInvalidArgumentTypeError(name, "argument", "a value to match", got)
-	e.Hint = func() string { return "a function is a test: use " + test }
-	return e
-}
-
-// ErrMixedSet: a variadic set mixed elements and runs (symbols and text, ints and ranges).
-func ErrMixedSet(name string) error {
-	return errs.NewInvalidArgumentTypeError(name, "arguments", "a HOMOGENEOUS set — every argument in one call must have the same reading (all elements, or all runs)", "mixed")
-}
-
 // ErrArrayArgument: an array argument where the member's argument is one thing an array is not (a symbol or a
 // piece of text, an int, a key). A member never unpacks a collection — the caller spreads it — so the hint shows
 // the spread call: spread is the member's spelling on a receiver ("s.contains"), or "" for a slot that takes
@@ -217,15 +198,6 @@ func ErrConcatInt(name, expected, push string) error {
 	e.Hint = func() string {
 		return "an int is a number, not text: write a symbol as a rune ('b'), or use " + push + "(98)"
 	}
-	return e
-}
-
-// ErrTextNotOne: a member whose every argument is ONE symbol (one octet on bytes) of text — the trim set — was given
-// a piece of text. unit names what one argument is ("symbol", "octet") and spell its literal ("'x'", "b'x'"), for
-// the hint: several symbols are several arguments.
-func ErrTextNotOne(name, expected, got, unit, spell string) error {
-	e := errs.NewInvalidArgumentTypeError(name, "argument", expected, got)
-	e.Hint = func() string { return "one argument is one " + unit + ": write the " + unit + " as " + spell }
 	return e
 }
 

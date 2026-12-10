@@ -617,8 +617,8 @@ It is equal to the receiver but is not the receiver
 (`a.array() == a` is `true`; a write through the result never reaches `a`). Shared storage is
 [`slice_view`/`chunk_view`](../../container_semantics.md#views), never a conversion.
 
-The `default` — a value of the conversion's type, or `undefined` — is taken for interface uniformity (every
-conversion carries it) and is never used: the conversion is total.
+The conversion is total, so the `default` is never used; like every conversion's, it is a value of the
+conversion's type or `undefined` (`[T ?default]`), and another type raises `invalid_argument_type`.
 
 <a id="avg"></a>
 ### `avg([any default]) any`

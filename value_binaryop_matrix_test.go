@@ -618,7 +618,9 @@ func TestMatrix_TextEquality(t *testing.T) {
 	in("'a' in [97] -> true", arr(core.IntValue(97)), core.RuneValue('a'), true, "")
 	in("97 in \"abc\" -> vm error", str("abc"), core.IntValue(97), false, errs.KindInvalidArgumentType)
 	in("98 in runes -> vm error", run("abc"), core.IntValue(98), false, errs.KindInvalidArgumentType)
-	in("98 in bytes -> true (an octet)", byt("abc"), core.IntValue(98), true, "")
+	in("98 in bytes -> vm error", byt("abc"), core.IntValue(98), false, errs.KindInvalidArgumentType)
+	in("true in bytes -> vm error", byt("a\x01"), core.True, false, errs.KindInvalidArgumentType)
+	in("byte(98) in bytes -> true", byt("abc"), core.ByteValue(98), true, "")
 	in("'a' in \"abc\" -> true", str("abc"), core.RuneValue('a'), true, "")
 	in("byte(97) in \"abc\" -> true", str("abc"), core.ByteValue(97), true, "")
 	in("byte(98) in runes -> true", run("abc"), core.ByteValue(98), true, "")
@@ -632,6 +634,8 @@ func TestMatrix_TextEquality(t *testing.T) {
 	t.Run("in refusals carry the hint", func(t *testing.T) {
 		_, err := str("abc").Contains(core.IntValue(97))
 		require.Equal(t, "convert the code point: rune(n) in s", hintOfErr(err))
+		_, err = byt("abc").Contains(core.IntValue(98))
+		require.Equal(t, "convert the octet: byte(n) in s", hintOfErr(err))
 		_, err = d.Contains(core.IntValue(1))
 		require.Equal(t, "convert the key: string(k) in d", hintOfErr(err))
 	})
@@ -1243,10 +1247,8 @@ func TestMatrix_MemberOperatorParity(t *testing.T) {
 			// a header-declared receiver names the parameter and its declared type (any on an array: a value to match)
 			want := map[uint8]string{value.Array: "(contains) argument x expects a value to match, got function",
 				value.IntRange: "(contains) argument x expects type int, got function", value.Dict: "(contains) argument x expects type string, got function",
-				value.String: "(contains) argument x expects type string, got function", value.Runes: "(contains) argument x expects type runes, got function"}[recv.Type]
-			if want == "" {
-				want = "(contains) argument expects type a value to match, got "
-			}
+				value.String: "(contains) argument x expects type string, got function", value.Runes: "(contains) argument x expects type runes, got function",
+				value.Bytes: "(contains) argument x expects type bytes, got function"}[recv.Type]
 			require.True(t, strings.Contains(memberErr.Error(), want), memberErr.Error())
 			require.Equal(t, "a function is a test: use contains_if or any", hintOfErr(memberErr))
 		})
@@ -1288,10 +1290,8 @@ func TestMatrix_MemberOperatorParity(t *testing.T) {
 			require.Error(t, memberErr)
 			require.Equal(t, errs.KindInvalidArgumentType, kindOfErr(memberErr))
 			want := map[uint8]string{value.IntRange: "(contains) argument x expects type int", value.Dict: "(contains) argument x expects type string",
-				value.String: "(contains) argument x expects type string", value.Runes: "(contains) argument x expects type runes"}[c.recv.Type]
-			if want == "" {
-				want = "(contains) argument expects type"
-			}
+				value.String: "(contains) argument x expects type string", value.Runes: "(contains) argument x expects type runes",
+				value.Bytes: "(contains) argument x expects type bytes"}[c.recv.Type]
 			require.True(t, strings.Contains(memberErr.Error(), want), memberErr.Error())
 			require.True(t, strings.HasSuffix(memberErr.Error(), ", got array"), memberErr.Error())
 			require.Equal(t, "to pass several, spread it: "+c.hint, hintOfErr(memberErr))

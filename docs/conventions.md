@@ -882,8 +882,8 @@ Two argument devices exist, and a member may use **one or the other, never both*
 
 - **The optional trailing `[default]`** — for members that can *miss*: `first(d)`, `min(d)`, `index(x, d)`, and
   every conversion `x.T(d)`. A miss answers the default instead of raising — a value of the answer's type or
-  `undefined` where the member is declared `[T ?default]` (array, dict, range, bool, string, runes), any value
-  answered as given on the other types.
+  `undefined` where the member is declared `[T ?default]` (every builtin type but int, float, decimal, time and
+  date), any value answered as given on those, the module-owned types and the builtin modules' functions.
 - **The variadic set** — for members whose arguments are peers: `push(...items)`, `concat(...xs)`,
   `contains(x, ...more)`, `trim(...set)`, `split(...seps)`.
 

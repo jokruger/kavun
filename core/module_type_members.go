@@ -16,7 +16,7 @@ import (
 // import("math").is_true()   // => true
 // ```
 //
-//kavun:member is_true pure () -> bool
+//kavun:member is_true pure func() bool
 func moduleIsTrue(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 	t, err := ValueTypes[v.Type].IsTrue(v)
 	if err != nil {
@@ -36,7 +36,7 @@ func moduleIsTrue(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 // math.format(">20")         // => "      import(\"math\")"
 // ```
 //
-//kavun:member format pure ([spec]) -> string
+//kavun:member format pure func([string spec]) string
 func moduleFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return FormatWithSpec(v, id, args)
 }
@@ -49,30 +49,31 @@ func moduleFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // math.freeze() == math      // => true
 // ```
 //
-//kavun:member copy pure () -> module
+//kavun:member copy pure func() module
 func moduleCopy(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 	return v, nil
 }
 
 // Answer the receiver — a module is immutable already; see [`copy`](#copy).
 //
-//kavun:member freeze pure () -> module
+//kavun:member freeze pure func() module
 func moduleFreeze(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 	return v, nil
 }
 
 // Answer a new one-element `array` holding the receiver.
 //
-// Total, so the default is never used.
+// Total, so the default — an `array`, or `undefined` — is never used.
 //
 // ```go
 // import("math").array()     // => [import("math")]
 // ```
 //
-//kavun:member array pure ([default]) -> array
-func moduleArray(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	if len(args) > 1 {
-		return Undefined, ErrArgCount
+//kavun:member array pure func([array ?default]) array ?value
+func moduleArray(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "array"), nil)
+	if derr != nil {
+		return Undefined, derr
 	}
-	return NewArrayValue([]Value{v}, false), nil
+	return ConvMember(id.String(), moduleTypeName, args, true, NewArrayValue([]Value{v}, false))
 }

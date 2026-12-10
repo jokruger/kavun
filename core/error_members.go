@@ -24,14 +24,14 @@ import (
 // error("boom").format("v")   // => "error(\"boom\")"
 // ```
 //
-//kavun:member format pure ([spec]) -> string
+//kavun:member format pure func([string spec]) string
 func errorFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return FormatWithSpec(v, id, args)
 }
 
 // Report truthiness, which is always `true` for an error; see [`bool`](#bool).
 //
-//kavun:member is_true pure () -> bool
+//kavun:member is_true pure func() bool
 func errorIsTrue(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 	t, err := ValueTypes[v.Type].IsTrue(v)
 	if err != nil {
@@ -52,11 +52,15 @@ func errorIsTrue(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 // error(undefined).is_true() // => true
 // ```
 //
-// The `default` is taken for interface uniformity — every conversion carries it — and is never used: the
-// conversion is total.
+// The conversion is total, so the `default` is never used; like every conversion's, it is a value of the
+// conversion's type or `undefined` (`[T ?default]`), and another type raises `invalid_argument_type`.
 //
-//kavun:member bool pure ([default]) -> bool
+//kavun:member bool pure func([bool ?default]) bool ?value
 func errorBool(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "bool"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	b, _ := v.AsBool()
 	return ConvMember(id.String(), errorTypeName, args, true, BoolValue(b))
 }
@@ -78,28 +82,32 @@ func errorBool(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // is_immutable(e.value())        // => false
 // ```
 //
-//kavun:member copy pure () -> error
+//kavun:member copy pure func() error
 func errorCopy(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return errorTypeCopy(v, true)
 }
 
 // Answer an error whose payload is deep-frozen, leaving the receiver unchanged; see [`copy`](#copy).
 //
-//kavun:member freeze pure () -> error
+//kavun:member freeze pure func() error
 func errorFreeze(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return v.Freeze()
 }
 
 // Answer a new one-element `array` holding the receiver.
 //
-// Total, so the default is never used.
+// Total, so the default — an `array`, or `undefined` — is never used.
 //
 // ```go
 // error(1).array()    // => [error(1)]
 // ```
 //
-//kavun:member array pure ([default]) -> array
+//kavun:member array pure func([array ?default]) array ?value
 func errorArray(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "array"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	return ConvMember(id.String(), errorTypeName, args, true, NewArrayValue([]Value{v}, false))
 }
 
@@ -127,7 +135,7 @@ func errorArray(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // // host: re.Payload is that record, not a sentence to re-parse
 // ```
 //
-//kavun:member value pure () -> value
+//kavun:member value pure func() any
 func errorValue(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*Error)(v.Ptr)
 	return o.Payload, nil
@@ -143,7 +151,7 @@ func errorValue(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // error("boom", true).kind()    // => "user" — the fatal flag is not a kind
 // ```
 //
-//kavun:member kind pure () -> string
+//kavun:member kind pure func() string
 func errorKind(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*Error)(v.Ptr)
 	return NewStringValue(o.Kind), nil
@@ -175,7 +183,7 @@ func errorKind(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // `error(x, true)` or `raise(x, true)`, and can never read it back off a caught error, because a caught error
 // is recoverable by construction.
 //
-//kavun:member is_runtime pure () -> bool
+//kavun:member is_runtime pure func() bool
 func errorIsRuntime(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*Error)(v.Ptr)
 	return BoolValue(o.Category == errs.CategoryRuntime), nil
@@ -183,7 +191,7 @@ func errorIsRuntime(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Report whether the script built the error with `error(...)` / `raise(...)`; see [`is_runtime`](#is_runtime).
 //
-//kavun:member is_user pure () -> bool
+//kavun:member is_user pure func() bool
 func errorIsUser(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*Error)(v.Ptr)
 	return BoolValue(o.Category == errs.CategoryUser), nil
@@ -191,7 +199,7 @@ func errorIsUser(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Report whether the script raised the error with `require(cond, payload)`; see [`is_runtime`](#is_runtime).
 //
-//kavun:member is_requirement pure () -> bool
+//kavun:member is_requirement pure func() bool
 func errorIsRequirement(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*Error)(v.Ptr)
 	return BoolValue(o.Category == errs.CategoryRequirement), nil
@@ -213,10 +221,11 @@ func errorIsRequirement(_ VM, v Value, id member.ID, args []Value) (Value, error
 // A payload with no rendering (a host value without a `format`) raises, or answers the `default` when one is
 // given.
 //
-//kavun:member string pure ([default]) -> string
+//kavun:member string pure func([string ?default]) string ?value
 func errorString(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	if len(args) > 1 {
-		return Undefined, ErrArgCount
+	args, derr := withDefault(args, 0, convDefault(id.String(), "string"), nil)
+	if derr != nil {
+		return Undefined, derr
 	}
 	s, err := (*Error)(v.Ptr).Payload.Format(fspec.FormatSpec{})
 	if err != nil {
@@ -232,10 +241,11 @@ func errorString(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 //
 // As for [`string`](#string), the `default` is answered only when the payload has no rendering.
 //
-//kavun:member runes pure ([default]) -> runes
+//kavun:member runes pure func([runes ?default]) runes ?value
 func errorRunes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	if len(args) > 1 {
-		return Undefined, ErrArgCount
+	args, derr := withDefault(args, 0, convDefault(id.String(), "runes"), nil)
+	if derr != nil {
+		return Undefined, derr
 	}
 	s, err := (*Error)(v.Ptr).Payload.Format(fspec.FormatSpec{})
 	if err != nil {

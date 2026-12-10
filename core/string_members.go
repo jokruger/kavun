@@ -105,8 +105,8 @@ func stringString(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // "héllo".bytes().len()  // => 6 — octets — the UTF-8 encoding
 // ```
 //
-// The `default` — a value of the conversion's type, or `undefined` — is taken for interface uniformity (every
-// conversion carries it) and is never used: the conversion is total.
+// The conversion is total, so the `default` is never used; like every conversion's, it is a value of the
+// conversion's type or `undefined` (`[T ?default]`), and another type raises `invalid_argument_type`.
 //
 //kavun:member bytes pure func([bytes ?default]) bytes ?value
 func stringBytes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
@@ -124,8 +124,8 @@ func stringBytes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // "abc".runes()        // => u"abc" — the O(1)-indexing form
 // ```
 //
-// The `default` — a value of the conversion's type, or `undefined` — is taken for interface uniformity (every
-// conversion carries it) and is never used: the conversion is total.
+// The conversion is total, so the `default` is never used; like every conversion's, it is a value of the
+// conversion's type or `undefined` (`[T ?default]`), and another type raises `invalid_argument_type`.
 //
 //kavun:member runes pure func([runes ?default]) runes ?value
 func stringRunes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
@@ -143,8 +143,8 @@ func stringRunes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // "abé".array()        // => ['a', 'b', 'é'] — an array of runes
 // ```
 //
-// The `default` — a value of the conversion's type, or `undefined` — is taken for interface uniformity (every
-// conversion carries it) and is never used: the conversion is total.
+// The conversion is total, so the `default` is never used; like every conversion's, it is a value of the
+// conversion's type or `undefined` (`[T ?default]`), and another type raises `invalid_argument_type`.
 //
 //kavun:member array pure func([array ?default]) array ?value
 func stringArray(_ VM, v Value, id member.ID, args []Value) (Value, error) {

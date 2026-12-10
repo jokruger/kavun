@@ -99,26 +99,26 @@ string(f)             // Error: conversion
 
 ## Members
 
-- [`array([default]) -> array`](#array)
-- [`copy() -> function`](#copy)
-- [`format([spec]) -> string`](#format)
-- [`freeze() -> function`](#freeze)
-- [`is_same(other) -> bool`](#is_same)
-- [`is_true() -> bool`](#is_true)
+- [`array([array ?default]) array ?value`](#array)
+- [`copy() function`](#copy)
+- [`format([string spec]) string`](#format)
+- [`freeze() function`](#freeze)
+- [`is_same(function other) bool`](#is_same)
+- [`is_true() bool`](#is_true)
 
 <a id="array"></a>
-### `array([default]) -> array`
+### `array([array ?default]) array ?value`
 
 Answer a new one-element `array` holding the receiver.
 
-Total, so the default is never used.
+Total, so the default — an `array`, or `undefined` — is never used.
 
 ```go
 len.array()           // => [<builtin-function:len/1>]
 ```
 
 <a id="copy"></a>
-### `copy() -> function`
+### `copy() function`
 
 Answer the receiver — a function is always immutable, so a copy of any depth is the function itself.
 
@@ -131,7 +131,7 @@ f.freeze().is_same(f)  // => true
 ```
 
 <a id="format"></a>
-### `format([spec]) -> string`
+### `format([string spec]) string`
 
 Render the function per the [format mini-language](../../format_mini_language.md).
 
@@ -144,12 +144,12 @@ f.format("T")         // => "function"
 ```
 
 <a id="freeze"></a>
-### `freeze() -> function`
+### `freeze() function`
 
 Answer the receiver — a function is always immutable; see [`copy`](#copy).
 
 <a id="is_same"></a>
-### `is_same(other) -> bool`
+### `is_same(function other) bool`
 
 Report whether `other` is the same function as the receiver — identity, since a function has no equality (`f == g` raises, see the [Operators](#operators)).
 
@@ -174,7 +174,7 @@ f.is_same(1)                     // Error: invalid_argument_type
 ```
 
 <a id="is_true"></a>
-### `is_true() -> bool`
+### `is_true() bool`
 
 Raise: a function has no truth value.
 

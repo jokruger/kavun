@@ -71,12 +71,13 @@ decimal` — the role's declared type (`int`, `float`, `decimal`, `date`, `time`
 `byte` for an octet element) and the argument's type as a declaration writes it (`got runes` for a frozen runes,
 `got function` for any function).
 
-A `bytes` receiver reads an `int` as one octet and a `bool` as the octet 0 / 1: its match members and `in` compare
-by equality (`b"abc".index(98)` is `1`, as `byte(98) == 98`; `true in b"\x01"`, as `true == byte(1)`). A range's
-match members and `in` take an `int`, a `byte` or a `bool` the same way (`byte(3) in (0..5)`, `(0..5).index(true)`
-is `1`). The adding members of `string` and `runes` (`push`, `push_first`, `insert`, `splice`) store an element,
-and read an `int` as its code point, range-checked, as an element store does; so do the element lists of the
-conversions `bytes([…])`, `runes([…])` and `[…].string()` — a `bool` stores 0 / 1, an `int` out of range raises
+A `bytes` receiver's match members and `in` take text or a symbol, as `string`'s and `runes`' do: an `int` and a
+`bool` are no text there (`b"abc".index(98)` raises; `b"abc".index(byte(98))` is `1`). A range's match members and
+`in` take an `int`, a `byte` or a `bool`, by equality (`byte(3) in (0..5)`, `(0..5).index(true)` is `1`). The
+adding members (`push`, `push_first`, `insert`, `splice`) store an element: on `string` and `runes` a `rune`, an
+`int` read as its code point, range-checked, as an element store does (a `bool` is no rune); on `bytes` a `byte`, an
+`int` in 0–255 or a `bool` as 0 / 1, as a declared `byte` takes them. The element lists of the conversions
+`bytes([…])`, `runes([…])` and `[…].string()` are read by value — a `bool` stores 0 / 1, an `int` out of range raises
 `invalid_value` (`bytes([1, 300])`), never wraps.
 
 The numeric fields of a components map (`time({...})`, `date({...})`, `range({...})`), the arguments of

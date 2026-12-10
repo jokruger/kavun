@@ -531,34 +531,11 @@ func (c *ElemCallback) TestEntry(k Value, val Value) (bool, error) {
 // What one argument of a match member is on a receiver that is not an array — the expected type of
 // refuseArrayArgs's refusal.
 const (
-	textArgKind   = "text content (symbols, octets, or text)"                        // string, runes: the in operator
-	octetArgKind  = "text content (octets, symbols, or text)"                        // bytes
-	rangeArgKind  = "int (the element type)"                                         // range
-	keyArgKind    = "a key (text, rune or byte)"                                     // dict
-	octetElemKind = "one octet (a byte, an int in [0, 255], or a rune of one octet)" // bytes: push, insert, the trim set, the pad fill
-	// textConcatArgKind is one argument of concat / concat_first on text: what the + operator accepts
-	textConcatArgKind = "text or a symbol (a string, runes, bytes, a rune, or a byte)"
+	textArgKind  = "text content (symbols, octets, or text)" // string, runes: the in operator
+	octetArgKind = "text content (octets, symbols, or text)" // bytes: the in operator
+	rangeArgKind = "int (the element type)"                  // range
+	keyArgKind   = "a key (text, rune or byte)"              // dict
 )
-
-// refuseTextConcatArgs is the argument check of concat / concat_first (+ _in_place) on a text receiver: an
-// argument is exactly what the + operator accepts (textOperandString) — text or a symbol. An array raises with the
-// hint to spread it; an int — a number to +, never text — with the hint to write the symbol as a rune or add it by
-// code point with push (push names the element verb of the member called); anything else as not text. nil when
-// every argument is accepted.
-func refuseTextConcatArgs(name, push string, args []Value) error {
-	for _, a := range args {
-		switch a.Type {
-		case value.String, value.Runes, value.Bytes, value.Rune, value.Byte:
-			continue
-		case value.Array:
-			return seq.ErrArrayArgument(name, textConcatArgKind, "s."+name)
-		case value.Int:
-			return seq.ErrConcatInt(name, textConcatArgKind, push)
-		}
-		return errs.NewInvalidArgumentTypeError(name, "argument", textConcatArgKind, a.TypeName())
-	}
-	return nil
-}
 
 // refuseArrayArgs is the refusal of an array argument on a receiver whose argument is one thing an array is not
 // (text, a range, a dict): a member never unpacks a collection, so the first array among args raises with the
@@ -599,41 +576,6 @@ func functionAsValueError(name, param, expected, test string, a Value) *errs.Err
 	}
 	e.Hint = func() string { return "a function is a test: use " + test }
 	return e
-}
-
-// refuseTextSetArgs is the argument check of the trim set on bytes, where every argument is ONE octet: a function raises first, anywhere in the set, naming the test form test (a function is
-// never an element of the set); then an array raises with the hint to spread it, and a piece of text with the
-// spelling of one symbol — unit ("symbol", "octet") and spell ("'x'", "b'x'") say what one argument is, in the
-// words of expected (octetElemKind). nil when no argument is refused here; the element reader
-// checks the rest.
-func refuseTextSetArgs(name, test, expected, unit, spell string, args []Value) error {
-	for _, a := range args {
-		if IsFunctionValue(a) {
-			return seq.ErrFunctionAsValue(name, test, a.TypeName())
-		}
-	}
-	if err := refuseArrayArgs(name, expected, "s", args); err != nil {
-		return err
-	}
-	for _, a := range args {
-		switch a.Type {
-		case value.String, value.Runes, value.Bytes:
-			return seq.ErrTextNotOne(name, expected, a.TypeName(), unit, spell)
-		}
-	}
-	return nil
-}
-
-// refuseArrayItems is refuseArrayArgs for the items of a member whose items follow other parameters (insert,
-// splice): params is the parameter list of the suggested call, its spread included ("(i, xs...)" →
-// s.insert(i, xs...)).
-func refuseArrayItems(name, expected, params string, args []Value) error {
-	for _, a := range args {
-		if a.Type == value.Array {
-			return seq.ErrArrayArgumentCall(name, expected, "s", params)
-		}
-	}
-	return nil
 }
 
 // operatorRefusal is the invalid_binary_operator of an operator a type declines for this operand (`array - int`);
@@ -716,7 +658,7 @@ func textJSONRefusal(typeName string) error {
 	return e
 }
 
-// fillRunHint is the hint of a run given as the fill of pad_start / pad_end (elementRefusal).
+// fillRunHint is the hint of a run given as the fill of pad_start / pad_end (oneSymbol, oneOctet).
 const fillRunHint = "a run fill hides a truncation rule: build the run and concat it"
 
 // anchoredFunctionHint is the hint of a function given to an anchored member (has_prefix, remove_suffix, …): the
@@ -747,17 +689,7 @@ func pushTextHint(name string) string {
 	return ""
 }
 
-// elementRefusal is the invalid_argument_type of an element or run reader: expected is the member's statement of
-// what one argument is, hint — when not "" — what to write instead.
-func elementRefusal(name, expected, hint, got string) error {
-	e := errs.NewInvalidArgumentTypeError(name, "argument", expected, got)
-	if hint != "" {
-		e.Hint = func() string { return hint }
-	}
-	return e
-}
-
-// isTextValue reports whether a is what a text parameter (declared `string` or `runes`) takes: text — a string,
+// isTextValue reports whether a is what a text parameter (declared `string`, `runes` or `bytes`) takes: text — a string,
 // runes, bytes — or a symbol — a rune, a byte (docs/language.md § typed variables: each converts to the other).
 func isTextValue(a Value) bool {
 	switch a.Type {
@@ -771,7 +703,8 @@ func isTextValue(a Value) bool {
 // receiver, whose pieces it reads): nil for text (isTextValue), else the refusal worded as the declared slot's
 // (paramTypeError), with the hint that follows the value: a function names the test form test (none when ""), an
 // array the call that spreads it on the receiver recv (`s` → s.contains(xs...); "" for a slot that takes one value:
-// pass one value), an int that is a code point its rune (`rune(n)`). Nothing is built unless a is refused.
+// pass one value), an int that is a code point its rune (`rune(n)`) — on bytes (typ `bytes`), an int that is an
+// octet its byte (`byte(n)`). Nothing is built unless a is refused.
 func textParam(name, param, typ, test, recv string, a Value) error {
 	if isTextValue(a) {
 		return nil
@@ -784,6 +717,10 @@ func textParam(name, param, typ, test, recv string, a Value) error {
 			spread = recv + "." + name
 		}
 		e.Hint = errs.AsError(seq.ErrArrayArgument(name, typ, spread)).Hint
+	case a.Type == value.Int && typ == bytesTypeName:
+		if n := int64(a.Data); n >= 0 && n <= 255 {
+			e.Hint = func() string { return "convert the octet: byte(n)" }
+		}
 	case a.Type == value.Int:
 		if _, ok := a.AsRune(); ok {
 			e.Hint = func() string { return "convert the code point: rune(n)" }
@@ -1150,25 +1087,6 @@ func SeqRepeatOperand(v, other Value) (int, bool, error) {
 	return int(n), true, nil
 }
 
-// boolsAsInts answers args with every bool read as the int 0 / 1 — args itself when it holds no bool, else a new
-// slice (args is never written to): for the element stores of bytes and runes, which read a bool by its number.
-//
-// PURE by contract.
-func boolsAsInts(args []Value) []Value {
-	for i, a := range args {
-		if a.Type == value.Bool {
-			out := slices.Clone(args)
-			for j := i; j < len(out); j++ {
-				if out[j].Type == value.Bool {
-					out[j] = boolIntValue(out[j])
-				}
-			}
-			return out
-		}
-	}
-	return args
-}
-
 // parseRepeatCount validates and extracts the count argument for a `repeat` method.
 // Its one int argument is guaranteed by the dispatcher; a negative count raises.
 func parseRepeatCount(name string, args []Value) (int, error) {
@@ -1199,18 +1117,18 @@ func MapToSortedEntries(m map[string]Value) []Value {
 }
 
 // ElementsToRunes converts an element container's content to symbols for the conversion name (string, runes): each
-// element is stored as an element of a runes is (runesStoreValue's reading) — a rune as itself; an int, or a bool as
-// 0 / 1, by value, a code point stored and anything outside the rune domain raising invalid_value naming the range,
-// never wrapped; any other element through its own rune conversion (a byte's symbol). All-or-nothing: an element
-// with no rune conversion fails the whole conversion (a conversion error), with no partial result and no
-// substituted placeholder.
+// element is converted as the scalar conversion rune(e) converts it — a rune as itself; an int by value, a code
+// point stored and anything outside the rune domain raising invalid_value naming the range, never wrapped; any other
+// element through its own rune conversion (a byte's symbol). A bool has none (a rune is a unit of text, not a
+// number), so it fails the conversion as rune(true) does. All-or-nothing: an element with no rune conversion fails
+// the whole conversion (a conversion error), with no partial result and no substituted placeholder.
 //
 // PURE by contract.
 func ElementsToRunes(name string, elems []Value) ([]rune, error) {
 	rs := make([]rune, len(elems))
 	for i, e := range elems {
 		switch e.Type {
-		case value.Int, value.Bool:
+		case value.Int:
 			n, _ := e.AsInt()
 			if !text.IntInRuneDomain(n) {
 				return nil, runeRangeError(name, n)
@@ -1345,8 +1263,10 @@ func ElementsToEntries(name string, elems []Value) (map[string]Value, error) {
 // ConvMember implements the uniform conversion-member shape x.T([default]): zero or one argument; a failed
 // conversion answers the default when one is supplied and raises otherwise. Every conversion member carries the
 // slot — including identities and total conversions, where it can never fire — so generic code never has to
-// special-case the receiver's type. The default is deliberately not type-checked: it is an explicit opt-out,
-// the caller's responsibility. A second argument is refused with ErrArgCount, for the dispatcher to report.
+// special-case the receiver's type. ConvMember answers the default as it is given: a member declared
+// `[T ?default]` reads it first (withDefault with convDefault — a T or undefined, an accepted type converted),
+// and only the conversions not yet declared so (int, float, decimal, time, date, the module-owned types) pass it
+// unchecked. A second argument is refused with ErrArgCount, for the dispatcher to report.
 func ConvMember(name string, from string, args []Value, ok bool, res Value) (Value, error) {
 	if len(args) > 1 {
 		return Undefined, ErrArgCount

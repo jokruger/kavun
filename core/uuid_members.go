@@ -37,7 +37,7 @@ import (
 // u.format("x")           // Error: unsupported_format_spec
 // ```
 //
-//kavun:member format pure ([spec]) -> string
+//kavun:member format pure func([string spec]) string
 func uuidFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return FormatWithSpec(v, id, args)
 }
@@ -49,7 +49,7 @@ func uuidFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // uuid"00000000-0000-0000-0000-000000000001".is_true()   // => true
 // ```
 //
-//kavun:member is_true pure () -> bool
+//kavun:member is_true pure func() bool
 func uuidIsTrue(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 	t, err := ValueTypes[v.Type].IsTrue(v)
 	if err != nil {
@@ -62,35 +62,43 @@ func uuidIsTrue(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 //
 // Identity no-ops on an immutable scalar, kept so generic code never type-errors.
 //
-//kavun:member copy pure () -> uuid
+//kavun:member copy pure func() uuid
 func uuidCopy(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 	return v, nil
 }
 
 // Answer the receiver — a `uuid` is always immutable; see [`copy`](#copy).
 //
-//kavun:member freeze pure () -> uuid
+//kavun:member freeze pure func() uuid
 func uuidFreeze(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 	return v, nil
 }
 
 // Answer a new one-element `array` holding the receiver.
 //
-// Total, so the default is never used.
+// Total, so the default — an `array`, or `undefined` — is never used.
 //
 // ```go
 // uuid().array()   // => [uuid("00000000-0000-0000-0000-000000000000")]
 // ```
 //
-//kavun:member array pure ([default]) -> array
+//kavun:member array pure func([array ?default]) array ?value
 func uuidArray(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "array"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	return ConvMember(id.String(), uuidTypeName, args, true, NewArrayValue([]Value{v}, false))
 }
 
 // Answer the receiver, the identity conversion.
 //
-//kavun:member uuid pure ([default]) -> uuid
+//kavun:member uuid pure func([uuid ?default]) uuid ?value
 func uuidUUID(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "uuid"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	return ConvMember(id.String(), uuidTypeName, args, true, v)
 }
 
@@ -100,8 +108,12 @@ func uuidUUID(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // uuid"{F81D4FAE-7DEC-11D0-A765-00A0C91E6BF6}".string()   // => "f81d4fae-7dec-11d0-a765-00a0c91e6bf6"
 // ```
 //
-//kavun:member string pure ([default]) -> string
+//kavun:member string pure func([string ?default]) string ?value
 func uuidString(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "string"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	return ConvMember(id.String(), uuidTypeName, args, true, NewStringValue(UUIDOf(v).String()))
 }
 
@@ -111,8 +123,12 @@ func uuidString(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // uuid().runes()   // => u"00000000-0000-0000-0000-000000000000"
 // ```
 //
-//kavun:member runes pure ([default]) -> runes
+//kavun:member runes pure func([runes ?default]) runes ?value
 func uuidRunes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "runes"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	return ConvMember(id.String(), uuidTypeName, args, true, NewRunesValue(text.DecodeText(UUIDOf(v).String()), false))
 }
 
@@ -128,8 +144,12 @@ func uuidRunes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // u.bytes() != u.string().bytes()       // => true
 // ```
 //
-//kavun:member bytes pure ([default]) -> bytes
+//kavun:member bytes pure func([bytes ?default]) bytes ?value
 func uuidBytes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "bytes"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	u := UUIDOf(v)
 	return ConvMember(id.String(), uuidTypeName, args, true, NewBytesValue(u[:], false))
 }
@@ -150,10 +170,11 @@ func uuidBytes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // uuid"919108f7-52d1-4320-9bac-f847db4148a8".time(undefined)   // => undefined
 // ```
 //
-//kavun:member time pure ([default]) -> time
+//kavun:member time pure func([time ?default]) time ?value
 func uuidTime(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	if len(args) > 1 {
-		return Undefined, ErrArgCount
+	args, derr := withDefault(args, 0, convDefault(id.String(), "time"), nil)
+	if derr != nil {
+		return Undefined, derr
 	}
 	t, err := uuidTimestamp(UUIDOf(v))
 	if err == nil {
@@ -177,7 +198,7 @@ func uuidTime(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // uuid"ffffffff-ffff-ffff-ffff-ffffffffffff".version()   // => 15 — Max
 // ```
 //
-//kavun:member version pure () -> int
+//kavun:member version pure func() int
 func uuidVersion(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 	return IntValue(int64(UUIDOf(v)[6] >> 4)), nil
 }

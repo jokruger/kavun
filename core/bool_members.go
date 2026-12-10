@@ -91,8 +91,8 @@ func boolArray(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // true.string()   // => "true"
 // ```
 //
-// The `default` — a value of the conversion's type, or `undefined` — is taken for interface uniformity (every
-// conversion carries it) and is never used: the conversion is total.
+// The conversion is total, so the `default` is never used; like every conversion's, it is a value of the
+// conversion's type or `undefined` (`[T ?default]`), and another type raises `invalid_argument_type`.
 //
 //kavun:member string pure func([string ?default]) string ?value
 func boolString(_ VM, v Value, id member.ID, args []Value) (Value, error) {
@@ -110,8 +110,8 @@ func boolString(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // true.runes()    // => u"true"
 // ```
 //
-// The `default` — a value of the conversion's type, or `undefined` — is taken for interface uniformity (every
-// conversion carries it) and is never used: the conversion is total.
+// The conversion is total, so the `default` is never used; like every conversion's, it is a value of the
+// conversion's type or `undefined` (`[T ?default]`), and another type raises `invalid_argument_type`.
 //
 //kavun:member runes pure func([runes ?default]) runes ?value
 func boolRunes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
@@ -138,6 +138,27 @@ func boolInt(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	}
 	i, _ := boolTypeAsInt(v)
 	return ConvMember(id.String(), boolTypeName, args, true, IntValue(i))
+}
+
+// Answer `byte(1)` for `true` and `byte(0)` for `false`.
+//
+// A `byte` is a number, so a `bool` is the octet 0 / 1 wherever a `byte` is expected — a declared `byte`, an
+// element of `bytes` — and the conversion gives the same value.
+//
+// ```go
+// true.byte()     // => byte(1)
+// byte(false)     // => byte(0)
+// bytes([true, false])   // => bytes([1, 0])
+// ```
+//
+//kavun:member byte pure func([byte ?default]) byte ?value
+func boolByte(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault("byte", "byte"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
+	i, _ := boolTypeAsInt(v)
+	return ConvMember(id.String(), boolTypeName, args, true, ByteValue(byte(i)))
 }
 
 // Answer `1.0` for `true` and `0.0` for `false`.

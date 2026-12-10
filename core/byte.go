@@ -198,12 +198,14 @@ func ByteValue(v byte) Value {
 //
 // ## Conversions
 //
-// Every conversion is `x.T([default])`: a valid `T`, or a catchable raise, or the default if one is given
-// (the default is not type-checked).
+// Every conversion is `x.T([default])`: a valid `T`, or a catchable raise, or the default if one is given — a `T`
+// or `undefined` (`x.T([T ?default]) T ?value`; an accepted type is converted, another raises
+// `invalid_argument_type`).
 //
 // | member | result | partial? |
 // | --- | --- | --- |
 // | `int()` | the octet's value, 0–255 | total |
+// | `float()` / `decimal()` | the octet's value, 0–255, in that type | total |
 // | `byte()` | identity | total |
 // | `rune()` | the symbol its one-octet text reads as | **total** — ASCII as itself, above `0x7F` the octet's escape |
 // | `string()` / `runes()` | the one-octet text holding it | **total** — above `0x7F` the text holds the octet |
@@ -212,9 +214,10 @@ func ByteValue(v byte) Value {
 //
 // Every conversion is total. `rune()` answers the symbol the one-octet text holding the byte reads as — the
 // ASCII symbol itself, or above `0x7F` the octet's [escape](kavun:type/string#undecodable-octets) `U+DC80`–`U+DCFF` — so
-// it is the exact inverse of `rune.byte()`; the Latin-1 reading is `.int().rune()`. There is deliberately no `bool()`, `float()`
-// or `decimal()` member: `int` is the sole gateway to the numeric and boolean domains (`b.int().float()`,
-// `b'0'.int().bool()`).
+// it is the exact inverse of `rune.byte()`; the Latin-1 reading is `.int().rune()`. A `byte` widens to `int`, `float`
+// and `decimal`, so each of those conversions gives the value a declared slot of the type stores. There is
+// deliberately no `bool()` member: a byte does not widen to a `bool`, and the zero test is spelled through `int`
+// (`b'0'.int().bool()`).
 // Text never parses directly into `byte` either — `"65".byte()` raises; write `"65".int().byte()`.
 //
 //kavun:type byte

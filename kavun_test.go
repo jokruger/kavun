@@ -1122,7 +1122,7 @@ m := import("math")
 	// a default the receiver cannot hold names the parameter, on every text receiver
 	expectError(t, `x := "s"; x.pick([0, 9], 1)`, nil, "invalid_argument_type: (pick) argument default expects type string, got int")
 	expectError(t, `x := u"s"; x.pick([0, 9], 1.5)`, nil, "invalid_argument_type: (pick) argument default expects type runes, got float")
-	expectError(t, `x := b"s"; x.pick([0, 9], "?")`, nil, "invalid_argument_type: (pick) argument default expects type one element (a byte, an int in [0, 255], or a rune of one octet), got string")
+	expectError(t, `x := b"s"; x.pick([0, 9], 63)`, nil, "invalid_argument_type: (pick) argument default expects type bytes, got int")
 	// a subset of soft keys keeps only what it found (a long all-soft list over a short receiver)
 	expectRun(t, `out = [1, 2]@(?0..10000000)`, nil, ARR{1, 2})
 	expectRun(t, `out = "ab"@(?-1000000..1000000, 0)`, nil, "ababa")
@@ -1151,7 +1151,8 @@ d := dict({x: 1, y: 2})
 		{`a.get("1")`, `!invalid_index_type`}, {`a.get(1.0, 0)`, `!invalid_index_type`}, {`a.get(true)`, `int 20`},
 		{`s.get(1)`, `rune é`}, {`s.get(9, '?')`, `rune ?`}, {`s.get([0, 9], '?')`, `array ['h', '?']`}, {`s.get(9)`, `!index_out_of_bounds`},
 		{`u.get(2)`, `rune c`}, {`u.get(3, 65)`, `rune A`}, {`u.get(3, "x")`, `!invalid_argument_type`}, {`u.get(3, undefined)`, `undefined undefined`}, {`u.get(3)`, `!index_out_of_bounds`},
-		{`b.get(0)`, `byte 97`}, {`b.get([0, 5], 0)`, `array [byte(97), 0]`}, {`b.get(5)`, `!index_out_of_bounds`},
+		{`b.get(0)`, `byte 97`}, {`b.get([0, 5], 0)`, `array [byte(97), byte(0)]`}, {`b.get(5)`, `!index_out_of_bounds`},
+		{`b.get(5, 'z')`, `byte 122`}, {`b.get(5, "z")`, `!invalid_argument_type`}, {`b.get(5, 256)`, `!invalid_value`}, {`b.get(5, undefined)`, `undefined undefined`},
 		{`g.get(1)`, `int 11`}, {`g.get(99, -1)`, `int -1`}, {`g.get(1..3)`, `array [11, 12]`}, {`g.get(99)`, `!index_out_of_bounds`},
 		{`d.get("x")`, `int 1`}, {`d.get("zz", 0)`, `int 0`}, {`d.get(["y", "zz"], 0)`, `array [2, 0]`}, {`d.get("zz")`, `!key_not_found`},
 		{`d.get({})`, `!invalid_index_type`}, {`d.get("zz", undefined)`, `undefined undefined`},
@@ -1167,9 +1168,10 @@ d := dict({x: 1, y: 2})
 		{`u.pick([0, 9], "ab")`, `!invalid_value`}, {`u.pick([0, 9], u"")`, `!invalid_value`},
 		{`s.pick([0, 9], 1)`, `!invalid_argument_type`}, {`s.pick([0, 9], b'a')`, `string ha`}, {`s.pick([0], 1)`, `!invalid_argument_type`},
 		{`u.pick([2, 0])`, `runes ca`}, {`u.pick([0, 9], '?')`, `runes a?`}, {`u.pick([0, 9], 1.5)`, `!invalid_argument_type`},
-		{`b.pick([2, 0])`, `bytes ca`}, {`b.pick([0, 9], 0).array()`, `array [byte(97), byte(0)]`}, {`b.pick([0, 9], b'z')`, `bytes az`},
-		{`b.pick([0, 9], 'z')`, `bytes az`}, {`b.pick([0, 9], 256)`, `!invalid_value`}, {`b.pick([0, 9], -1)`, `!invalid_value`},
-		{`b.pick([0, 9], 'é')`, `!invalid_value`}, {`b.pick([0, 9], "z")`, `!invalid_argument_type`}, {`b.pick([0, 9])`, `!index_out_of_bounds`},
+		{`b.pick([2, 0])`, `bytes ca`}, {`b.pick([0, 9], b'\x00').array()`, `array [byte(97), byte(0)]`}, {`b.pick([0, 9], b'z')`, `bytes az`},
+		{`b.pick([0, 9], 'z')`, `bytes az`}, {`b.pick([0, 9], 0)`, `!invalid_argument_type`}, {`b.pick([0, 9], 256)`, `!invalid_argument_type`},
+		{`b.pick([0, 9], 'é')`, `!invalid_value`}, {`b.pick([0, 9], "z")`, `bytes az`}, {`b.pick([0, 9], "zz")`, `!invalid_value`},
+		{`b.pick([0, 9], u"")`, `!invalid_value`}, {`b.pick([0, 9])`, `!index_out_of_bounds`},
 		{`b.pick([0, 9], 1.5)`, `!invalid_argument_type`},
 		{`g.pick([2, 0])`, `array [12, 10]`}, {`g.pick([0, 99], 0)`, `array [10, 0]`}, {`g.pick(99)`, `!index_out_of_bounds`},
 		{`d.pick(["y", "x"])`, `dict dict({"x": 1, "y": 2})`}, {`d.pick("x")`, `dict dict({"x": 1})`},
@@ -1397,8 +1399,8 @@ try := func(f) any result { defer func(){ e := recover(); if e != undefined { re
 		{`x := [1, 2, 3]`, `x[0, [1, [2]]] = [7, 8, 9]`, `!invalid_index_type [1, 2, 3]`},
 		{`x := bytes("abc")`, `x[0, 1] = [1, 256]`, `!invalid_value abc`},
 		{`x := runes("abc")`, `x[0, 1] = [98, -1]`, `!invalid_value abc`},
-		{`x := bytes("abc")`, `x[0, 1] = "aé"`, `!invalid_index_type abc`},
-		{`x := runes("abc")`, `x[0, 1] = ['z', 1.5]`, `!invalid_index_type abc`},
+		{`x := bytes("abc")`, `x[0, 1] = "aé"`, `!invalid_value abc`},      // 'é' is no octet: as a declared byte refuses it
+		{`x := runes("abc")`, `x[0, 1] = ['z', 1.5]`, `!invalid_type abc`}, // a float is no rune
 		{`x := dict({a: 1})`, `x["b", 2, {}] = [7, 8, 9]`, `!invalid_index_type dict({"a": 1})`},
 		{`x := dict({a: 1})`, `x["b", 2] = [7, 8]`, `!invalid_index_type dict({"a": 1})`},
 		{`x := {a: 1}`, `x["b", true] = [7, 8]`, `!invalid_index_type {"a": 1}`},
@@ -1823,7 +1825,10 @@ out = func() {
 
 	expectRun(t, `out = true.bool()`, nil, true)
 	expectRun(t, `out = false.bool()`, nil, false)
-	expectError(t, `out = true.byte()`, nil, "invalid_method: type bool has no method byte") // int is the gateway
+	expectRun(t, `out = true.byte()`, nil, byte(1)) // a byte is a number: bool widens to it, and converts alike
+	expectRun(t, `out = false.byte()`, nil, byte(0))
+	expectError(t, `out = true.byte("x")`, nil, "invalid_argument_type: (byte) argument default expects type byte, got string")
+	expectError(t, `out = true.rune()`, nil, "invalid_method: type bool has no method rune") // a rune is text, not a number
 	expectRun(t, `out = true.int().byte()`, nil, byte(1))
 	expectRun(t, `out = false.int().byte()`, nil, byte(0))
 	expectRun(t, `out = true.int()`, nil, 1)
@@ -1838,8 +1843,10 @@ func TestByte(t *testing.T) {
 	var v core.Value
 
 	expectRun(t, `out = byte(5)`, nil, byte(5))
-	expectError(t, `out = byte(true)`, nil, "conversion: cannot convert bool to byte: no conversion exists")
-	expectRun(t, `out = byte(true.int())`, nil, byte(1)) // int is the gateway
+	expectRun(t, `out = [byte(true), byte(false)]`, nil, ARR{byte(1), byte(0)}) // a bool widens to a byte: 0 / 1
+	expectRun(t, `out = [b'A'.float(), float(byte(200)), b'A'.decimal() == 65d, decimal(byte(200)) == 200d]`, nil, ARR{65.0, 200.0, true, true})
+	expectError(t, `out = rune(true)`, nil, "conversion: cannot convert bool to rune: no conversion exists") // a rune is text
+	expectRun(t, `out = byte(true.int())`, nil, byte(1))
 	expectRun(t, `out = byte('A')`, nil, byte(65))
 	expectError(t, `out = byte("12")`, nil, "conversion: cannot convert string to byte") // text parses into numerics only
 	expectRun(t, `out = "12".int().byte()`, nil, byte(12))
@@ -2037,7 +2044,7 @@ func TestByte(t *testing.T) {
 	expectError(t, `out = byte(0).bool()`, nil, "invalid_method: type byte has no method bool") // int is the gateway
 	expectRun(t, `out = byte(10).int().bool()`, nil, true)
 	expectRun(t, `out = byte(48).rune()`, nil, '0')
-	expectError(t, `out = byte(48).float()`, nil, "invalid_method: type byte has no method float") // int is the gateway
+	expectRun(t, `out = byte(48).float()`, nil, 48.0) // a byte widens to a float, and converts alike
 	expectRun(t, `out = byte(48).int().float()`, nil, 48.0)
 	// .string() is the byte's TEXT CONTENT (its ASCII symbol); the render keeps
 	// the digits — the one scalar where the two deliberately disagree
@@ -3194,7 +3201,9 @@ func TestRunesMutability(t *testing.T) {
 	expectRun(t, `r := freeze(runes("ab")); r2 := r.concat('c'); out = type_name(r2)`, nil, "runes")
 
 	// invalid assignment values
-	expectError(t, `r := runes("abc"); r[0] = "xy"`, nil, "invalid_index_type: (index assign value) expected rune, got string")
+	expectError(t, `r := runes("abc"); r[0] = "xy"`, nil, "invalid_type: (index assign) expects type rune, got string")
+	expectError(t, `r := runes("abc"); r[0] = 1.5`, nil, "invalid_type: (index assign) expects type rune, got float")
+	expectError(t, `r := runes("abc"); r["0"] = 'x'`, nil, "invalid_index_type") // a wrong key stays the index's refusal
 	expectError(t, `r := runes("abc"); r[10] = 'X'`, nil, "index_out_of_bounds: (index assign) 10 out of range [0, 3]")
 }
 
@@ -4259,7 +4268,8 @@ func TestUUID(t *testing.T) {
 		expectError(t, `undefined.uuid()`, nil, "value is missing")
 		expectRun(t, `out = undefined.uuid(uuid()) == uuid()`, nil, true)
 		// a uuid converts to itself
-		expectRun(t, `u := uuid("`+canon+`"); out = uuid(u) == u && u.uuid() == u && u.uuid(1) == u`, nil, true)
+		expectRun(t, `u := uuid("`+canon+`"); out = uuid(u) == u && u.uuid() == u && u.uuid(undefined) == u`, nil, true)
+		expectError(t, `uuid().uuid(1)`, nil, "invalid_argument_type: (uuid) argument default expects type uuid, got int") // the default is a uuid
 	})
 
 	t.Run("bytes", func(t *testing.T) {
@@ -4286,7 +4296,8 @@ func TestUUID(t *testing.T) {
 		expectRun(t, `out = uuid("`+canon+`").runes()`, nil, []rune(canon))
 		expectRun(t, `out = string(uuid("`+canon+`"))`, nil, canon)
 		expectRun(t, `out = uuid("`+canon+`").array() == [uuid("`+canon+`")]`, nil, true)
-		expectRun(t, `out = uuid().string(1)`, nil, "00000000-0000-0000-0000-000000000000") // total: the default is never used
+		expectRun(t, `out = uuid().string("-")`, nil, "00000000-0000-0000-0000-000000000000") // total: the default is never used
+		expectError(t, `uuid().string(1)`, nil, "invalid_argument_type: (string) argument default expects type string, got int")
 		for _, conv := range []string{"int", "float", "decimal", "bool", "date", "byte", "rune", "dict", "record"} {
 			expectError(t, conv+`(uuid())`, nil, "conversion: cannot convert uuid to "+conv+": no conversion exists")
 		}
@@ -4318,8 +4329,9 @@ func TestUUID(t *testing.T) {
 			"c232ab00-9414-11ec-e3c8-9f6bdeced846", "1ec9414c-232a-6b00-03c8-9f6bdeced846"} {
 			expectError(t, `uuid("`+s+`").time()`, nil, "conversion: cannot convert uuid to time: not an RFC 9562 uuid")
 			expectError(t, `time(uuid("`+s+`"))`, nil, "conversion: cannot convert uuid to time: not an RFC 9562 uuid")
-			expectRun(t, `out = uuid("`+s+`").time(0)`, nil, 0)
+			expectRun(t, `out = uuid("`+s+`").time(time(0))`, nil, time.Unix(0, 0))
 		}
+		expectError(t, `uuid().time(0)`, nil, "invalid_argument_type: (time) argument default expects type time, got int") // the default is a time
 		expectError(t, `uuid().time(1, 2)`, nil, "wrong_num_arguments")
 	})
 
@@ -4868,15 +4880,38 @@ func TestParameterRoles(t *testing.T) {
 			expectError(t, `s := `+recv+`; s.insert(0, 'a', -1)`, nil, "invalid_value: (insert) argument items reads an int as one symbol and it must be a valid code point, got -1")
 			expectError(t, `s := `+recv+`; s.splice(0, 0, 1114112)`, nil, "invalid_value: (splice) argument items reads an int as one symbol and it must be a valid code point, got 1114112")
 		}
-		// a bytes receiver reads an int as one octet: membership and search are equality there (byte(98) == 98)
-		expectRun(t, `b := bytes("abc"); out = [b.contains(98), b.index(98), b.count(97), 98 in b]`, nil, ARR{true, 1, 1, true})
-		// … and a bool as the octet 0 / 1, as true == byte(1)
-		expectRun(t, `b := b"\x00\x01\x01"; out = [true in b"\x01", false in b"\x01", b.contains(true), b.index(true), b.index_last(true), b.count(true), b.count(false)]`, nil,
-			ARR{true, false, true, 1, 2, 2, 1})
-		expectRun(t, `out = [b"abc".index(true, -1), b"\x01ab\x01".trim(true), b"a\x00".replace(false, b"z"), b"\x01\x00".contains_only(true, false)]`, nil,
-			ARR{-1, []byte("ab"), []byte("az"), true})
-		expectError(t, `b"abc".index(true)`, nil, "not_found")
-		expectError(t, `b"abc".contains(1.0)`, nil, "invalid_argument_type: (contains) argument expects type text content (octets, symbols, or text), got float")
+		// a bytes receiver's match parameters are declared bytes: text or a symbol, read as its octets; an int and a
+		// bool are no text — the octet is written byte(n), as with `in` — while the adding members (push, insert,
+		// splice) store an octet and read an int in [0, 255] and a bool (0 / 1) as one
+		expectRun(t, `b := bytes("abc"); out = [b.contains(byte(98)), b.index(byte(98)), b.count(b'a'), byte(98) in b, b.contains('b'), b.index("bc")]`, nil, ARR{true, 1, 1, true, true, 1})
+		for _, f := range []string{`contains(97)`, `count(97)`, `index(98)`, `index_last(98)`, `contains_only(97)`, `has_prefix(97)`, `remove_prefix(97)`,
+			`trim(97)`, `trim_start(97)`, `split(98)`, `split_once(98)`, `replace(97, "x")`, `replace("a", 120)`, `replace_if(c => true, 120)`, `pad_start(5, 48)`} {
+			name := f[:strings.Index(f, "(")]
+			param := map[string]string{"trim": "set", "trim_start": "set", "split": "seps", "split_once": "sep", "replace": "old", "replace_if": "new", "pad_start": "fill"}[name]
+			if param == "" || f == `replace("a", 120)` {
+				param = map[bool]string{true: "new", false: "x"}[f == `replace("a", 120)`]
+			}
+			expectErrorHint(t, `s := bytes("abc"); s.`+f, nil, "invalid_argument_type: ("+name+") argument "+param+" expects type bytes, got int", "convert the octet: byte(n)")
+		}
+		// no hint where byte(n) raises: an int outside [0, 255] is no octet
+		expectErrorHint(t, `b"abc".index(256)`, nil, "invalid_argument_type: (index) argument x expects type bytes, got int", "")
+		expectErrorHint(t, `b"abc".contains(-1)`, nil, "invalid_argument_type: (contains) argument x expects type bytes, got int", "")
+		expectErrorHint(t, `98 in b"abc"`, nil, "invalid_argument_type: (in) argument expects type text content (octets, symbols, or text), got int", "convert the octet: byte(n) in s")
+		expectErrorHint(t, `300 in b"abc"`, nil, "invalid_argument_type: (in) argument expects type text content (octets, symbols, or text), got int", "")
+		for _, f := range []string{`contains(true)`, `index(true)`, `count(false)`, `trim(true)`, `replace(false, b"z")`, `contains_only(true)`} {
+			name := f[:strings.Index(f, "(")]
+			param := map[string]string{"trim": "set", "replace": "old"}[name]
+			if param == "" {
+				param = "x"
+			}
+			expectError(t, `b"\x00\x01".`+f, nil, "invalid_argument_type: ("+name+") argument "+param+" expects type bytes, got bool")
+		}
+		expectError(t, `true in b"\x01"`, nil, "invalid_argument_type: (in) argument expects type text content (octets, symbols, or text), got bool")
+		expectRun(t, `b := b"ab"; out = [b.push(100), b.push_first(true), b.insert(1, 120), b.splice(0, 0, 122, false)]`, nil,
+			ARR{[]byte("abd"), []byte("\x01ab"), []byte("axb"), []byte("z\x00ab")})
+		expectError(t, `b"ab".push(256)`, nil, "invalid_value: (push) argument items byte value out of range [0, 255]: 256")
+		expectError(t, `b"ab".splice(0, 0, -1)`, nil, "invalid_value: (splice) argument items byte value out of range [0, 255]: -1")
+		expectError(t, `b"abc".contains(1.0)`, nil, "invalid_argument_type: (contains) argument x expects type bytes, got float")
 		expectError(t, `1d in b"abc"`, nil, "invalid_argument_type: (in) argument expects type text content (octets, symbols, or text), got decimal")
 		// a range's elements are ints: in and the match members take an int, a byte (its value) or a bool (0 / 1) —
 		// equality, as byte(3) == 3 and true == 1; a rune is no int parameter (rune(n) / int(r) are written)
@@ -5498,10 +5533,12 @@ func TestBytes(t *testing.T) {
 	expectRun(t, `out = bytes("abc").format()`, nil, "abc")
 	expectRun(t, `out = bytes("abc").format("v")`, nil, "bytes([97, 98, 99])")
 
-	expectRun(t, `out = 98 in bytes("abc")`, nil, true)
-	expectRun(t, `out = bytes("abc").contains(98)`, nil, true)
-	expectRun(t, `out = 255 in bytes("abc")`, nil, false)
-	expectRun(t, `out = bytes("abc").contains(255)`, nil, false)
+	expectRun(t, `out = byte(98) in bytes("abc")`, nil, true)
+	expectRun(t, `out = bytes("abc").contains(byte(98))`, nil, true)
+	expectRun(t, `out = byte(255) in bytes("abc")`, nil, false)
+	expectRun(t, `out = bytes("abc").contains(byte(255))`, nil, false)
+	expectError(t, `out = 98 in bytes("abc")`, nil, "invalid_argument_type")        // an int is no text: byte(n)
+	expectError(t, `out = bytes("abc").contains(98)`, nil, "invalid_argument_type") // … on the member as on the operator
 	expectRun(t, `out = bytes("bc") in bytes("abc")`, nil, true)
 	expectRun(t, `out = bytes("abc").contains(bytes("bc"))`, nil, true)
 	expectRun(t, `out = bytes("bd") in bytes("abc")`, nil, false)
@@ -5631,7 +5668,11 @@ func TestBytesMutability(t *testing.T) {
 
 	// invalid assignment values
 	expectError(t, `b := bytes("abc"); b[0] = "xy"`, nil,
-		"invalid_index_type: (index assign value) expected byte, got string")
+		"invalid_type: (index assign) expects type byte, got string")
+	expectError(t, `b := bytes("abc"); b[0] = 'é'`, nil,
+		"invalid_value: (index assign) cannot convert rune to byte: 'é' is neither ASCII nor an octet escape")
+	expectRun(t, `b := bytes("abc"); b[0] = '\udcff'; out = b`, nil, []byte{0xff, 'b', 'c'}) // an octet escape is its octet
+	expectError(t, `b := bytes("abc"); b["0"] = b'x'`, nil, "invalid_index_type")            // a wrong key stays the index's refusal
 	expectError(t, `b := bytes("abc"); b[0] = 256`, nil,
 		"invalid_value: (index assign) byte value out of range [0, 255]: 256")
 	expectError(t, `b := bytes("abc"); b[0] = -1`, nil,
@@ -5655,9 +5696,11 @@ func TestBytesMutability(t *testing.T) {
 	expectError(t, `r := runes("abc"); r[0] = -1`, nil, "invalid_value: (index assign) rune value out of range (not a code point): -1")
 	expectError(t, `r := runes("abc"); r[0] = 1114112`, nil, "invalid_value: (index assign) rune value out of range (not a code point): 1114112")
 	expectError(t, `r := runes("abc"); r[0, 1] = [98, 1114112]`, nil, "invalid_value: (index assign) rune value out of range (not a code point): 1114112")
-	expectRun(t, `r := runes("abc"); r[0] = true; r[1, 2] = [false, 'z']; out = r`, nil, []rune{1, 0, 'z'})
-	// the element store above still reads a bool as 0 / 1 (runes' store is converted with bytes); the members that add
-	// an element are declared `rune ...items`, and a rune slot takes no bool
+	// a runes element store is a rune slot, which takes no bool (a bytes element is a byte slot, which does); nor
+	// do the members that add an element, declared `rune ...items`
+	expectError(t, `r := runes("abc"); r[0] = true`, nil, "invalid_type: (index assign) expects type rune, got bool")
+	expectError(t, `r := runes("abc"); r[1, 2] = ['y', false]`, nil, "invalid_type: (index assign) expects type rune, got bool")
+	expectRun(t, `r := runes("abc"); r[1, 2] = ['y', 122]; out = r`, nil, []rune("ayz"))
 	for _, c := range []string{`push(true)`, `push_first(false)`, `insert(0, true)`, `copy().push_in_place(true)`, `copy().push_first_in_place(true)`, `copy().insert_in_place(0, true)`} {
 		m := c[:strings.Index(c, "(")]
 		if strings.HasPrefix(c, "copy().") {
@@ -5666,12 +5709,14 @@ func TestBytesMutability(t *testing.T) {
 		}
 		expectError(t, `runes("a").`+c, nil, "invalid_argument_type: ("+m+") argument items expects type rune, got bool")
 	}
-	// the constructors' element lists are element stores: a bool stores 0 / 1, an int out of range raises
-	// invalid_value naming the range (no conversion hint: the message says what happened); the member's trailing
-	// default answers it
-	expectRun(t, `out = [bytes([1, true, false]), runes([97, true]), [97, true].string()]`, nil,
-		ARR{[]byte{1, 1, 0}, []rune{'a', 1}, "a\x01"})
-	expectRun(t, `out = [[1, true].bytes(), [97, false].runes()]`, nil, ARR{[]byte{1, 1}, []rune{'a', 0}})
+	// the constructors' element lists convert each element as the scalar conversion does: a bool is the octet 0 / 1
+	// (byte(true)) and no rune (rune(true) raises), an int out of range raises invalid_value naming the range (no
+	// conversion hint: the message says what happened); the member's trailing default answers it
+	expectRun(t, `out = [bytes([1, true, false]), [1, true].bytes()]`, nil, ARR{[]byte{1, 1, 0}, []byte{1, 1}})
+	for _, src := range []string{`runes([97, true])`, `[97, true].string()`, `[97, false].runes()`, `string([true])`} {
+		expectError(t, src, nil, "conversion")
+	}
+	expectRun(t, `out = [97, true].runes(undefined)`, nil, core.Undefined)
 	expectErrorHint(t, `bytes([1, 300])`, nil, "invalid_value: (bytes) byte value out of range [0, 255]: 300", "")
 	expectErrorHint(t, `x := [1, 300].bytes()`, nil, "invalid_value: (bytes) byte value out of range [0, 255]: 300", "")
 	expectError(t, `bytes([-1])`, nil, "invalid_value: (bytes) byte value out of range [0, 255]: -1")
@@ -7501,8 +7546,9 @@ func TestBuiltinFunctionInt(t *testing.T) {
 	expectError(t, `out = int("-522", 1)`, nil, "wrong_num_arguments") // no free default form
 	expectRun(t, `out = "-522".int(1)`, nil, -522)                     // the member default is the fallible-conversion spelling
 	expectRun(t, `out = "nope".int(1)`, nil, 1)
-	expectRun(t, `out = undefined.int(1)`, nil, 1)     // the undefined rescue member
-	expectRun(t, `out = undefined.int(1.8)`, nil, 1.8) // the default is an explicit opt-out, not type-checked
+	expectRun(t, `out = undefined.int(1)`, nil, 1)                                                                               // the undefined rescue member
+	expectError(t, `out = undefined.int(1.8)`, nil, "invalid_argument_type: (int) argument default expects type int, got float") // the default is an int, or undefined
+	expectRun(t, `out = undefined.int(true)`, nil, 1)                                                                            // an accepted type, converted
 	expectRun(t, `out = undefined.int(undefined)`, nil, core.Undefined)
 }
 
@@ -7547,8 +7593,9 @@ func TestBuiltinFunctionFloat(t *testing.T) {
 	expectError(t, `out = float(undefined)`, nil, "value is missing")
 	expectError(t, `out = float("-52.2", 1.8)`, nil, "wrong_num_arguments") // no free default form
 	expectRun(t, `out = "-52.2".float(1.8)`, nil, -52.2)
-	expectRun(t, `out = undefined.float(1.8)`, nil, 1.8)         // the undefined rescue member
-	expectRun(t, `out = undefined.float("-52.2")`, nil, "-52.2") // the default is an explicit opt-out, not type-checked
+	expectRun(t, `out = undefined.float(1.8)`, nil, 1.8)                                                                                    // the undefined rescue member
+	expectError(t, `out = undefined.float("-52.2")`, nil, "invalid_argument_type: (float) argument default expects type float, got string") // the default is a float, or undefined
+	expectRun(t, `out = undefined.float(2)`, nil, 2.0)                                                                                      // an accepted type, converted
 	expectRun(t, `out = undefined.float(undefined)`, nil, core.Undefined)
 }
 
@@ -7564,7 +7611,8 @@ func TestBuiltinFunctionRune(t *testing.T) {
 	expectError(t, `out = rune(56, 'a')`, nil, "wrong_num_arguments") // no free default form
 	expectRun(t, `out = (56).rune('a')`, nil, '8')
 	expectRun(t, `out = undefined.rune('8')`, nil, '8') // the undefined rescue member
-	expectRun(t, `out = undefined.rune(56)`, nil, 56)
+	expectRun(t, `out = undefined.rune(56)`, nil, '8')  // a code point is a rune: converted
+	expectError(t, `out = undefined.rune(true)`, nil, "invalid_argument_type: (rune) argument default expects type rune, got bool")
 	expectRun(t, `out = undefined.rune(undefined)`, nil, core.Undefined)
 }
 
@@ -8061,7 +8109,8 @@ func TestSameTypeConversionConstructs(t *testing.T) {
 	expectRun(t, `out = dict({a: 1}).dict(undefined)`, nil, MAP{"a": 1})
 	expectError(t, `out = [1].array(999)`, nil, "invalid_argument_type: (array) argument default expects type array, got int")
 	expectError(t, `out = dict({a: 1}).dict(999)`, nil, "invalid_argument_type: (dict) argument default expects type dict, got int")
-	expectRun(t, `out = bytes("ab").bytes(999)`, nil, []byte("ab"))
+	expectRun(t, `out = bytes("ab").bytes(b"x")`, nil, []byte("ab"))
+	expectError(t, `bytes("ab").bytes(999)`, nil, "invalid_argument_type: (bytes) argument default expects type bytes, got int")
 	expectRun(t, `out = runes("ab").runes(u"x")`, nil, []rune("ab"))
 	expectError(t, `runes("ab").runes(999)`, nil, "invalid_argument_type: (runes) argument default expects type runes, got int")
 	expectRun(t, `out = "ab".string("x")`, nil, "ab")
@@ -8070,8 +8119,11 @@ func TestSameTypeConversionConstructs(t *testing.T) {
 	expectRun(t, `out = (1.5).float(999)`, nil, 1.5)
 	expectRun(t, `out = true.bool(false)`, nil, true)
 	expectError(t, `out = true.bool(999)`, nil, "invalid_argument_type: (bool) argument default expects type bool, got int")
-	expectRun(t, `out = b'A'.byte(999)`, nil, byte('A'))
+	expectRun(t, `out = b'A'.byte(99)`, nil, byte('A'))
+	expectError(t, `out = b'A'.byte(999)`, nil, "invalid_value: (byte) argument default byte value out of range [0, 255]: 999") // a byte's default is a byte
+	expectError(t, `out = b'A'.byte("x")`, nil, "invalid_argument_type: (byte) argument default expects type byte, got string")
 	expectRun(t, `out = 'A'.rune(999)`, nil, 'A')
+	expectError(t, `out = 'A'.rune(true)`, nil, "invalid_argument_type: (rune) argument default expects type rune, got bool") // a rune slot takes no bool
 	expectRun(t, `out = (0..5).range(0..1).array()`, nil, ARR{0, 1, 2, 3, 4})
 	expectRun(t, `out = time().time(999) == time()`, nil, true)
 
@@ -8494,7 +8546,7 @@ func TestMemberFunctionTextStructural(t *testing.T) {
 	expectRun(t, `out = "abc".has_prefix("")`, nil, true) // the empty run is anchored everywhere
 	expectError(t, `"abc".has_prefix()`, nil, "wrong_num_arguments")
 	expectErrorHint(t, `"abc".has_prefix(x => true)`, nil, "invalid_argument_type: (has_prefix) argument x expects type string, got function", "to test the first element, write f(xs.first())")
-	expectErrorHint(t, `bytes("abc").has_suffix(x => true)`, nil, "invalid_argument_type: (has_suffix) argument expects type an element or a run (no predicate reading)", "to test the last element, write f(xs.last())")
+	expectErrorHint(t, `bytes("abc").has_suffix(x => true)`, nil, "invalid_argument_type: (has_suffix) argument x expects type bytes, got function", "to test the last element, write f(xs.last())")
 	expectErrorHint(t, `runes("abc").remove_suffix_in_place(x => true)`, nil, "invalid_argument_type: (remove_suffix_in_place) argument x expects type runes, got function", "to test the last element, write f(xs.last())")
 	expectRun(t, `f := c => c == 'c'; xs := "abc"; out = [f(xs.first()), f(xs.last())]`, nil, ARR{false, true}) // the hints' spellings run
 
@@ -12672,11 +12724,8 @@ func TestSplitOnce(t *testing.T) {
 
 	// the separator is required: no whitespace default (split() keeps its own)
 	for _, x := range []string{`"a b"`, `u"a b"`, `bytes("a b")`} {
-		typ := map[byte]string{'"': "string", 'u': "runes"}[x[0]]
-		tpl, fn := "(sep, ...more)", "argument expects type a value to match"
-		if typ != "" {
-			tpl, fn = "("+typ+" sep, "+typ+" ...more)", "argument sep expects type "+typ+", got function"
-		}
+		typ := textRecvType(x)
+		tpl, fn := "("+typ+" sep, "+typ+" ...more)", "argument sep expects type "+typ+", got function"
 		expectError(t, `out = `+x+`.split_once()`, nil, "wrong_num_arguments: (split_once) expected "+tpl+", got ()")
 		expectErrorHint(t, `out = `+x+`.split_once([" "])`, nil, "got array", "to pass several, spread it: s.split_once(xs...)")
 		expectErrorHint(t, `out = `+x+`.split_once(func(c) { return true })`, nil, "invalid_argument_type: (split_once) "+fn, "a function is a test: use split_once_if")
@@ -12753,10 +12802,10 @@ func TestSplitIf(t *testing.T) {
 			expectError(t, `out = `+x+`.`+m+`(",")`, nil, "invalid_argument_type: ("+m+") argument pred expects type function, got string")
 			expectError(t, `out = `+x+`.`+m+`(func() { return true })`, nil, "invalid_value: ("+m+") argument pred expects type f/1 or f/2")
 			expectError(t, `out = `+x+`.`+m+`(func(a, b, c) { return true })`, nil, "invalid_value: ("+m+") argument pred expects type f/1 or f/2")
-			expectError(t, `out = `+x+`.`+m+`()`, nil, "wrong_num_arguments: ("+m+") expected "+recvTemplate(x, "(function pred)", "(pred)")+", got ()")
-			expectError(t, `out = `+x+`.`+m+`(c => true, c => true)`, nil, "wrong_num_arguments: ("+m+") expected "+recvTemplate(x, "(function pred)", "(pred)")+", got (function, function)")
+			expectError(t, `out = `+x+`.`+m+`()`, nil, "wrong_num_arguments: ("+m+") expected "+recvTemplate(x, "(function pred)")+", got ()")
+			expectError(t, `out = `+x+`.`+m+`(c => true, c => true)`, nil, "wrong_num_arguments: ("+m+") expected "+recvTemplate(x, "(function pred)")+", got (function, function)")
 		}
-		expectErrorHint(t, `out = `+x+`.split(c => true)`, nil, map[bool]string{true: "a value to match", false: "argument seps expects type"}[strings.HasPrefix(x, "bytes")], "a function is a test: use split_if")
+		expectErrorHint(t, `out = `+x+`.split(c => true)`, nil, "argument seps expects type "+textRecvType(x)+", got function", "a function is a test: use split_if")
 	}
 	// a raising test stops the call
 	expectError(t, `out = "ab".split_if(c => c.int() / 0)`, nil, "division_by_zero")
@@ -13577,7 +13626,7 @@ func TestRecover_CatchesCoreErrors(t *testing.T) {
 	expectRun(t, catch(`[1, 2, 3].repeat(-1)`), nil, "caught: (repeat) repeat count must be non-negative, got -1")
 	expectRun(t, catch(`"a,b".trim("ab")`), nil,
 		"caught: (trim) argument set expects one symbol, got string of 2 symbols")
-	expectRun(t, catch(`bytes("ab").push('é')`), nil, "caught: (push) the value does not fit a single element of the receiver")
+	expectRun(t, catch(`bytes("ab").push('é')`), nil, "caught: (push) argument items cannot convert rune to byte: 'é' is neither ASCII nor an octet escape")
 	expectRun(t, catch(`decimal("1.5").rescale(99)`), nil, "caught: (rescale) scale must be between 0 and 19")
 	// conversion failure
 	expectRun(t, catch(`decimal("99999999999999999999999999999999999.9").int()`), nil,
@@ -13838,6 +13887,12 @@ func TestEmptySequenceAggregatesRaise(t *testing.T) {
 				if recv == "string" || recv == "runes" { // a text's default is a rune, as its answer is: an int converts by code point
 					expectRun(t, "out = "+expr+"."+m+"(65)", nil, 'A')
 					expectRun(t, "out = "+expr+"."+m+"(undefined)", nil, core.Undefined)
+					return
+				}
+				if recv == "bytes" { // bytes' default is a byte, as its answer is: an int in [0, 255] converts
+					expectRun(t, "out = "+expr+"."+m+"(7)", nil, byte(7))
+					expectError(t, "out = "+expr+"."+m+"(256)", nil, "invalid_value")
+					expectError(t, "out = "+expr+"."+m+`("7")`, nil, "invalid_argument_type: ("+m+") argument default expects type byte, got string")
 					return
 				}
 				expectRun(t, "out = "+expr+"."+m+"(7)", nil, 7)
@@ -16246,7 +16301,7 @@ func TestMatchTestForms(t *testing.T) {
 		expectRun(t, `out = [`+x+`.contains_if(v => true), `+x+`.contains_only_if(v => false)]`, nil, ARR{false, true})
 		// the quantifiers take exactly one test
 		for _, m := range []string{"any", "all", "none"} {
-			tpl := recvTemplate(x, "(function pred)", "(pred)")
+			tpl := recvTemplate(x, "(function pred)")
 			expectError(t, `out = `+x+`.`+m+`()`, nil, "wrong_num_arguments: ("+m+") expected "+tpl+", got ()")
 			expectError(t, `out = `+x+`.`+m+`(2)`, nil, "invalid_argument_type: ("+m+") argument pred expects type function, got int")
 			expectError(t, `out = `+x+`.`+m+`(v => true, v => true)`, nil, "wrong_num_arguments: ("+m+") expected "+tpl+", got (function, function)")
@@ -16280,10 +16335,12 @@ func TestMatchTestForms(t *testing.T) {
 	for _, x := range []string{`"2024"`, `u"2024"`, `""`} { // text of one symbol is the symbol; another length is the wrong value
 		expectError(t, `out = `+x+`.contains_only("0123456789")`, nil, "invalid_value: (contains_only) argument x expects one symbol, got string of 10 symbols")
 	}
-	expectError(t, `out = bytes("2024").contains_only("0123456789")`, nil, "invalid_argument_type: (contains_only) argument expects type one ")
+	expectError(t, `out = bytes("2024").contains_only("0123456789")`, nil, "invalid_value: (contains_only) argument x expects one octet, got string of 10 octets")
 	expectError(t, `out = "2024".contains_only('0', "12")`, nil, "invalid_value: (contains_only) argument more expects one symbol, got string of 2 symbols")
 	expectError(t, `out = u"2024".contains_only("")`, nil, "invalid_value: (contains_only) argument x expects one symbol, got string of 0 symbols")
-	expectError(t, `out = bytes("é").contains_only('é')`, nil, "invalid_argument_type: (contains_only) argument expects type one octet (this member declares no run reading), got rune of 2 octets")
+	expectError(t, `out = bytes("é").contains_only('é')`, nil, "invalid_value: (contains_only) argument x expects one octet, got rune of 2 octets")
+	expectErrorHint(t, `out = bytes("abba").contains_only(b'a', 98)`, nil, "invalid_argument_type: (contains_only) argument more expects type bytes, got int", "convert the octet: byte(n)")
+	expectRun(t, `out = bytes("abba").contains_only(b'a', u"b", bytes("b"))`, nil, true)
 	expectRun(t, `out = range(1, 3).contains_only(1, 2)`, nil, true)
 	expectRun(t, `out = range(1, 4).contains_only(1, 2)`, nil, false)
 	expectRun(t, `out = range(0, 0).contains_only(5)`, nil, true)
@@ -16298,7 +16355,7 @@ func TestMatchTestForms(t *testing.T) {
 	expectRun(t, `out = dict({a: 1, b: 2}).contains_only("a")`, nil, false)
 	expectRun(t, `out = dict().contains_only("a")`, nil, true)
 	for x, tpl := range map[string]string{`[1]`: "(any x, any ...more)", `"a"`: "(string x, string ...more)", `u"a"`: "(runes x, runes ...more)",
-		`bytes("a")`: "(x, ...more)", `range(1, 2)`: "(int x, int ...more)", `dict({a: 1})`: "(string x, string ...more)"} {
+		`bytes("a")`: "(bytes x, bytes ...more)", `range(1, 2)`: "(int x, int ...more)", `dict({a: 1})`: "(string x, string ...more)"} {
 		expectError(t, `out = `+x+`.contains_only()`, nil, "wrong_num_arguments: (contains_only) expected "+tpl+", got ()")
 	}
 
@@ -16345,7 +16402,7 @@ func TestMatchTestForms(t *testing.T) {
 				case strings.HasPrefix(x, `u"`):
 					return "invalid_argument_type: (" + m + ") argument " + param + " expects type runes, got function"
 				}
-				return "invalid_argument_type: (" + m + ") argument expects type a value to match, got <compiled-function:"
+				return "invalid_argument_type: (" + m + ") argument " + param + " expects type bytes, got function"
 			}
 			hint := "a function is a test: use " + testForm(m)
 			expectErrorHint(t, `f := v => true; out = `+x+`.`+m+`(f)`, nil, want("x"), hint)
@@ -16434,12 +16491,9 @@ func TestMatchTestForms(t *testing.T) {
 	}
 	for _, x := range []string{`[1]`, `"a"`, `u"a"`, `bytes("a")`, `range(1, 2)`} {
 		expectError(t, `out = `+x+`.index_last_if(v => false)`, nil, "not_found")
-		if x[0] != 'b' { // a position's default is an int or undefined
-			expectRun(t, `out = `+x+`.index_last_if(v => false, -1)`, nil, -1)
-			expectError(t, `out = `+x+`.index_last_if(v => false, "none")`, nil, "invalid_argument_type: (index_last_if) argument default expects type int, got string")
-			continue
-		}
-		expectRun(t, `out = `+x+`.index_last_if(v => false, "none")`, nil, "none")
+		// a position's default is an int or undefined
+		expectRun(t, `out = `+x+`.index_last_if(v => false, -1)`, nil, -1)
+		expectError(t, `out = `+x+`.index_last_if(v => false, "none")`, nil, "invalid_argument_type: (index_last_if) argument default expects type int, got string")
 	}
 	expectError(t, `out = dict({a: 1}).index_last_if(v => true)`, nil, "invalid_method")
 	expectError(t, `out = range(1, 3).keep_if(v => true)`, nil, "invalid_method")
@@ -16477,15 +16531,11 @@ func TestTestFormEdges(t *testing.T) {
 	}
 
 	// the second slot of index / index_last is the miss default, never a value to match: an int (a position) or
-	// undefined on an array, a range, a string and runes, so a function is refused there; answered as-is on bytes
-	for _, c := range []struct{ x, miss string }{{`[1]`, `2`}, {`"a"`, `'z'`}, {`u"a"`, `'z'`}, {`bytes("a")`, `2`}, {`range(1, 2)`, `2`}} {
+	// undefined, so a function is refused there
+	for _, c := range []struct{ x, miss string }{{`[1]`, `2`}, {`"a"`, `'z'`}, {`u"a"`, `'z'`}, {`bytes("a")`, `b'z'`}, {`range(1, 2)`, `2`}} {
 		for _, m := range []string{"index", "index_last"} {
-			if c.x[0] != 'b' {
-				expectError(t, `f := v => true; out = `+c.x+`.`+m+`(`+c.miss+`, f)`, nil, "invalid_argument_type: ("+m+") argument default expects type int, got function")
-				expectRun(t, `out = `+c.x+`.`+m+`(`+c.miss+`, undefined)`, nil, core.Undefined)
-				continue
-			}
-			expectRun(t, `f := v => true; out = format(`+c.x+`.`+m+`(`+c.miss+`, f))`, nil, "<compiled-function:f/1>")
+			expectError(t, `f := v => true; out = `+c.x+`.`+m+`(`+c.miss+`, f)`, nil, "invalid_argument_type: ("+m+") argument default expects type int, got function")
+			expectRun(t, `out = `+c.x+`.`+m+`(`+c.miss+`, undefined)`, nil, core.Undefined)
 		}
 	}
 
@@ -16891,6 +16941,9 @@ func TestFirstLastIf(t *testing.T) {
 			} else if strings.HasPrefix(x, `"`) || strings.HasPrefix(x, `u"`) { // a text's default is a rune, as its answer is
 				expectRun(t, `out = `+x+`.`+m+`(e => false, '?')`, nil, '?')
 				expectError(t, `out = `+x+`.`+m+`(e => false, "none")`, nil, "invalid_argument_type: ("+m+") argument default expects type rune, got string")
+			} else if strings.HasPrefix(x, "bytes(") { // bytes' default is a byte, as its answer is
+				expectRun(t, `out = `+x+`.`+m+`(e => false, 63)`, nil, byte('?'))
+				expectError(t, `out = `+x+`.`+m+`(e => false, "none")`, nil, "invalid_argument_type: ("+m+") argument default expects type byte, got string")
 			} else {
 				expectRun(t, `out = `+x+`.`+m+`(e => false, "none")`, nil, "none")
 				expectRun(t, `out = `+x+`.`+m+`(e => false, [9])`, nil, ARR{9}) // as-is, whatever its type
@@ -16900,7 +16953,7 @@ func TestFirstLastIf(t *testing.T) {
 			expectError(t, `out = `+x+`.`+m+`(2, 0)`, nil, "invalid_argument_type: ("+m+") argument pred expects type function, got int")
 			expectError(t, `out = `+x+`.`+m+`(func() { return true })`, nil, "invalid_value: ("+m+") argument pred expects type f/1 or f/2")
 			expectError(t, `out = `+x+`.`+m+`(func(a, b, c) { return true })`, nil, "invalid_value: ("+m+") argument pred expects type f/1 or f/2")
-			tpl := recvTemplate(x, "(function pred[, any default])", "(pred[, default])")
+			tpl := recvTemplate(x, "(function pred[, any default])")
 			if strings.HasPrefix(x, "range(") {
 				tpl = "(function pred[, int ?default])"
 			}
@@ -17021,7 +17074,7 @@ func TestTrimIfFamily(t *testing.T) {
 			expectError(t, `out = `+x+`.`+m+`('a')`, nil, "invalid_argument_type: ("+m+") argument pred expects type function, got rune")
 			expectError(t, `out = `+x+`.`+m+`(func() { return true })`, nil, "invalid_value: ("+m+") argument pred expects type f/1 or f/2")
 			expectError(t, `out = `+x+`.`+m+`(func(a, b, c) { return true })`, nil, "invalid_value: ("+m+") argument pred expects type f/1 or f/2")
-			tpl := recvTemplate(x, "(function pred)", "(pred)")
+			tpl := recvTemplate(x, "(function pred)")
 			expectError(t, `out = `+x+`.`+m+`()`, nil, "wrong_num_arguments: ("+m+") expected "+tpl+", got ()")
 			expectError(t, `out = `+x+`.`+m+`(e => true, e => true)`, nil, "wrong_num_arguments: ("+m+") expected "+tpl+", got (function, function)")
 		}
@@ -17105,7 +17158,7 @@ func TestReplaceIf(t *testing.T) {
 			expectError(t, `out = `+x+`.`+m+`(3, 'a')`, nil, "invalid_argument_type: ("+m+") argument pred expects type function, got int")
 			expectError(t, `out = `+x+`.`+m+`(func() { return true }, 'a')`, nil, "f/1 or f/2")
 			expectError(t, `out = `+x+`.`+m+`(func(a, b, c) { return true }, 'a')`, nil, "f/1 or f/2")
-			tpl := recvTemplate(x, "(function pred, any new)", "(pred, new)")
+			tpl := recvTemplate(x, "(function pred, any new)")
 			expectError(t, `out = `+x+`.`+m+`(e => true)`, nil, "wrong_num_arguments: ("+m+") expected "+tpl+", got (function)")
 			expectError(t, `out = `+x+`.`+m+`()`, nil, "wrong_num_arguments")
 			expectError(t, `out = `+x+`.`+m+`(e => true, 'a', 'b')`, nil, "wrong_num_arguments: ("+m+") expected "+tpl+", got (function, rune, rune)")
@@ -17171,7 +17224,7 @@ func TestSeparate(t *testing.T) {
 		{`[1, 2, 1, [1], 3]`, `1`}, {`[1, 2, 1, [1], 3]`, `1, [1]`}, {`[1, 2]`, `9`}, {`[]`, `1`}, {`["a", "ab"]`, `"ab"`},
 		{`"banana"`, `'a'`}, {`"banana"`, `"an"`}, {`"banana"`, `"na", "b"`}, {`"héllo"`, `'é'`}, {`""`, `'a'`}, {`"a\xffb"`, `b'\xff'`},
 		{`u"banana"`, `"an"`}, {`u"banana"`, `'a', 'b'`}, {`u"héllo"`, `"él"`},
-		{`bytes("banana")`, `"an"`}, {`bytes("banana")`, `b'a', 98`}, {`bytes("héllo")`, `'é'`},
+		{`bytes("banana")`, `"an"`}, {`bytes("banana")`, `b'a', b'b'`}, {`bytes("banana")`, `"na", 'b'`}, {`bytes("héllo")`, `'é'`},
 	} {
 		expectRun(t, `x := `+c.x+`; out = x.separate(`+c.args+`) == [x.keep(`+c.args+`), x.remove(`+c.args+`)]`, nil, true)
 	}
@@ -17183,23 +17236,19 @@ func TestSeparate(t *testing.T) {
 
 	// the raising cells — on an empty receiver too
 	for _, x := range []string{`[1]`, `[]`, `"a"`, `""`, `u"a"`, `u""`, `bytes("a")`, `bytes("")`} {
-		expectError(t, `out = `+x+`.separate()`, nil, "wrong_num_arguments: (separate) expected "+recvTemplate(x, "(any x, any ...more)", "(x, ...more)")+", got ()")
+		expectError(t, `out = `+x+`.separate()`, nil, "wrong_num_arguments: (separate) expected "+recvTemplate(x, "(any x, any ...more)")+", got ()")
 		expectErrorHint(t, `f := e => true; out = `+x+`.separate(f)`, nil, valueFormRefusal(x, "separate", "x"), "a function is a test: use separate_if")
 		expectErrorHint(t, `f := e => true; out = `+x+`.separate('a', f)`, nil, valueFormRefusal(x, "separate", "more"), "a function is a test: use separate_if")
 		expectError(t, `out = `+x+`.separate_if(3)`, nil, "invalid_argument_type: (separate_if) argument pred expects type function, got int")
 		expectError(t, `out = `+x+`.separate_if(func() { return true })`, nil, "f/1 or f/2")
 		expectError(t, `out = `+x+`.separate_if(func(a, b, c) { return true })`, nil, "f/1 or f/2")
-		expectError(t, `out = `+x+`.separate_if()`, nil, "wrong_num_arguments: (separate_if) expected "+recvTemplate(x, "(function pred)", "(pred)")+", got ()")
+		expectError(t, `out = `+x+`.separate_if()`, nil, "wrong_num_arguments: (separate_if) expected "+recvTemplate(x, "(function pred)")+", got ()")
 		expectError(t, `out = `+x+`.separate_if(e => true, e => true)`, nil, "wrong_num_arguments")
 		if x[0] != '[' {
-			// on text an array is spread at the call, as for keep; a set mixing symbols and runs reads on string and
-			// runes (a symbol is a run of one) and raises on bytes
+			// on text an array is spread at the call, as for keep; a set mixing symbols and runs reads (a symbol is a
+			// run of one)
 			expectErrorHint(t, `out = `+x+`.separate(['a'])`, nil, "got array", "to pass several, spread it: s.separate(xs...)")
-			if textRecvType(x) != "" {
-				expectRun(t, `x := `+x+`; out = x.separate('a', "bc") == x.separate("a", "bc")`, nil, true)
-			} else {
-				expectError(t, `out = `+x+`.separate('a', "bc")`, nil, "HOMOGENEOUS")
-			}
+			expectRun(t, `x := `+x+`; out = x.separate('a', "bc") == x.separate("a", "bc")`, nil, true)
 		}
 	}
 	expectRun(t, `out = "ab".separate(['a', 'b']...)`, nil, ARR{"ab", ""})
@@ -17343,8 +17392,8 @@ func TestInOperatorReadings(t *testing.T) {
 	expectRun(t, `out = [] in [1, 2]`, nil, false)                     // the empty array is one element
 	expectRun(t, `out = undefined in [1, undefined]`, nil, true)       // an array can hold undefined
 	expectRun(t, `out = "bc" in "abc"`, nil, true)
-	expectRun(t, `out = b'a' in "abc"`, nil, true)     // an ASCII octet is a symbol
-	expectRun(t, `out = 98 in bytes("ab")`, nil, true) // an in-range int is one octet
+	expectRun(t, `out = b'a' in "abc"`, nil, true) // an ASCII octet is a symbol
+	expectRun(t, `out = b'b' in bytes("ab")`, nil, true)
 	expectRun(t, `out = u"bc" in bytes("abc")`, nil, true)
 	expectRun(t, `out = 2 in range(1, 4)`, nil, true) // closed form, nothing materialized
 	expectRun(t, `out = "a" in dict({a: 1})`, nil, true)
@@ -17352,14 +17401,16 @@ func TestInOperatorReadings(t *testing.T) {
 
 	// unacceptable operands raise — the silent false is gone
 	expectError(t, `1.5 in "abc"`, nil, "invalid_argument_type") // no fractional symbol
-	// an int is no text: not every int is a code point, so `in` refuses it on text (bytes reads an in-range int as
-	// one octet — equality with its byte); the member forms are parameters
+	// an int is no text: not every int is a code point, so `in` refuses it on text — on bytes too, where the octet
+	// is written byte(n); the member forms are parameters
 	expectErrorHint(t, `97 in "abc"`, nil, "invalid_argument_type: (in) argument expects type text content (symbols, octets, or text), got int", "convert the code point: rune(n) in s")
 	expectErrorHint(t, `98 in u"abc"`, nil, "invalid_argument_type: (in) argument expects type text content (symbols, octets, or text), got int", "convert the code point: rune(n) in s")
 	expectRun(t, `out = [rune(97) in "abc", rune(98) in u"abc", 'a' in "abc", byte(97) in "abc", byte(98) in u"abc"]`, nil, ARR{true, true, true, true, true})
-	expectError(t, `300 in bytes("ab")`, nil, "invalid_value") // out of the octet range
-	expectRun(t, `out = byte(200) in "abc"`, nil, false)       // a high octet is its escape: absent here
-	expectRun(t, `out = byte(200) in "ab\xc8"`, nil, true)     // and present here, as bytes([200]) is
+	expectErrorHint(t, `98 in bytes("ab")`, nil, "invalid_argument_type: (in) argument expects type text content (octets, symbols, or text), got int", "convert the octet: byte(n) in s")
+	expectErrorHint(t, `300 in bytes("ab")`, nil, "invalid_argument_type: (in) argument expects type text content (octets, symbols, or text), got int", "") // no octet: no hint
+	expectRun(t, `out = [byte(98) in bytes("ab"), 'b' in bytes("ab"), 'é' in bytes("héllo")]`, nil, ARR{true, true, true})
+	expectRun(t, `out = byte(200) in "abc"`, nil, false)   // a high octet is its escape: absent here
+	expectRun(t, `out = byte(200) in "ab\xc8"`, nil, true) // and present here, as bytes([200]) is
 	expectErrorHint(t, `[1, 2] in range(0, 9)`, nil, "invalid_argument_type: (in) argument expects type int (the element type), got array", "to pass several, spread it: r.contains(xs...)")
 	expectError(t, `(1..2) in range(0, 9)`, nil, "not_implemented: (in) the piece reading on a range is deferred") // the docs' word
 	expectError(t, `range(0, 9).contains(1..2)`, nil, "not_implemented: (contains) the piece reading on a range is deferred")
@@ -17574,20 +17625,10 @@ func TestArgumentRoles(t *testing.T) {
 		}
 	}
 	// the one-symbol verbs on text (the trim set, push, push_first, insert's items, the pad fill): an array raises
-	// naming what one argument is — one symbol (one octet on bytes) — so the spread they advise works with
-	// symbols; splice's items are text content and its spread keeps the position and the count
-	symbol := map[string]string{
-		`"abc"`:        "one symbol (a rune, a byte, or an int code point)",
-		`runes("abc")`: "one symbol (a rune, a byte, or an int code point)",
-		`bytes("abc")`: "one octet (a byte, an int in [0, 255], or a rune of one octet)",
-	}
-	// the trim set and the pad fill of text take no int code point
-	symbolSet := map[string]string{
-		`"abc"`:        "one symbol (a rune or a byte)",
-		`runes("abc")`: "one symbol (a rune or a byte)",
-		`bytes("abc")`: "one octet (a byte, an int in [0, 255], or a rune of one octet)",
-	}
-	for recv, kind := range symbol {
+	// naming the declared parameter — the receiver's type (the trim set, the fill) or its element (rune; byte on
+	// bytes) — so the spread they advise works with symbols; splice's items are text content and its spread keeps
+	// the position and the count
+	for _, recv := range []string{`"abc"`, `runes("abc")`, `bytes("abc")`} {
 		ms := []string{"trim", "trim_start", "trim_end", "push", "push_first"}
 		if recv != `"abc"` {
 			ms = append(ms, "trim_in_place", "trim_start_in_place", "trim_end_in_place", "push_in_place", "push_first_in_place")
@@ -17596,17 +17637,12 @@ func TestArgumentRoles(t *testing.T) {
 		if recv != `"abc"` {
 			x = recv + ".copy()"
 		}
-		typ := textRecvType(recv) // string and runes declare the parameters: the refusal names one and its type
+		typ := textRecvType(recv) // the declared parameters: the refusal names one and its type
+		elem := map[bool]string{true: "byte", false: "rune"}[typ == "bytes"]
 		for _, m := range ms {
-			k, arg := kind, "argument"
+			k, arg := elem, "argument items"
 			if strings.HasPrefix(m, "trim") {
-				k = symbolSet[recv]
-			}
-			if typ != "" {
-				k, arg = "rune", "argument items"
-				if strings.HasPrefix(m, "trim") {
-					k, arg = typ, "argument set"
-				}
+				k, arg = typ, "argument set"
 			}
 			for _, args := range []string{`['a']`, `[]`, `['a'], 'b'`, `'b', ['a']`} {
 				expectErrorHint(t, `x := `+x+`; x.`+m+`(`+args+`)`, nil,
@@ -17619,10 +17655,7 @@ func TestArgumentRoles(t *testing.T) {
 		}
 		for _, m := range ins {
 			for _, args := range []string{`0, ['a']`, `1, 'b', []`} {
-				want := "invalid_argument_type: (" + m + ") argument expects type " + kind + ", got array"
-				if typ != "" {
-					want = "invalid_argument_type: (" + m + ") argument items expects type rune, got array"
-				}
+				want := "invalid_argument_type: (" + m + ") argument items expects type " + elem + ", got array"
 				expectErrorHint(t, `x := `+x+`; x.`+m+`(`+args+`)`, nil, want, "to pass several, spread it: s."+m+"(i, xs...)")
 			}
 		}
@@ -17632,10 +17665,7 @@ func TestArgumentRoles(t *testing.T) {
 		}
 		for _, m := range spl {
 			for _, args := range []string{`0, 1, ['a']`, `1, 0, 'b', []`} {
-				want := "invalid_argument_type: (" + m + ") argument expects type " + kinds[recv].kind + ", got array"
-				if typ != "" {
-					want = "invalid_argument_type: (" + m + ") argument items expects type " + typ + " | rune, got array"
-				}
+				want := "invalid_argument_type: (" + m + ") argument items expects type " + typ + " | " + elem + ", got array"
 				expectErrorHint(t, `x := `+x+`; x.`+m+`(`+args+`)`, nil, want, "to pass several, spread it: s."+m+"(start, n, xs...)")
 			}
 		}
@@ -17645,10 +17675,7 @@ func TestArgumentRoles(t *testing.T) {
 		}
 		for _, m := range pads {
 			for _, args := range []string{`5, ['a']`, `5, []`} {
-				want := "invalid_argument_type: (" + m + ") argument expects type " + symbolSet[recv] + ", got array"
-				if typ != "" {
-					want = "invalid_argument_type: (" + m + ") argument fill expects type " + typ + ", got array"
-				}
+				want := "invalid_argument_type: (" + m + ") argument fill expects type " + typ + ", got array"
 				expectErrorHint(t, `x := `+x+`; x.`+m+`(`+args+`)`, nil, want, "a member never unpacks an array: pass one value")
 			}
 		}
@@ -17658,7 +17685,9 @@ func TestArgumentRoles(t *testing.T) {
 	expectErrorHint(t, `"xyabyx".trim(["xy"]...)`, nil, "invalid_value: (trim) argument set expects one symbol, got string of 2 symbols", "one argument is one symbol: write the symbol as 'x'")
 	expectRun(t, `out = "xyabyx".trim(["x", "y"]...)`, nil, "ab") // a text of one symbol is the symbol
 	expectRun(t, `out = u"xyabyx".trim_start("x")`, nil, []rune("yabyx"))
-	expectErrorHint(t, `bytes("xyabyx").trim_end_in_place(bytes("x"))`, nil, "invalid_argument_type: (trim_end_in_place) argument expects type one octet (a byte, an int in [0, 255], or a rune of one octet), got bytes", "one argument is one octet: write the octet as b'x'")
+	expectErrorHint(t, `bytes("xyabyx").trim_end_in_place(bytes("xy"))`, nil, "invalid_value: (trim_end_in_place) argument set expects one octet, got bytes of 2 octets", "one argument is one octet: write the octet as b'x'")
+	expectRun(t, `out = bytes("xyabyx").trim_end_in_place(bytes("x"), b'y')`, nil, []byte("xyab")) // a text of one octet is the octet
+	expectRun(t, `out = bytes("xyabyx").trim("xy".bytes().array()...)`, nil, []byte("ab"))         // the advice: one octet per argument
 	expectRun(t, `out = "ab".push(['c', 'd']...)`, nil, "abcd")
 	expectRun(t, `out = "ad".insert(1, ['b', 'c']...)`, nil, "abcd")
 	expectRun(t, `out = "ad".splice(1, 0, ["b", "c"]...)`, nil, "abcd")
@@ -17668,9 +17697,9 @@ func TestArgumentRoles(t *testing.T) {
 	expectRun(t, `out = "abc".contains(["x", "b"]...)`, nil, true)
 	expectRun(t, `out = "abcab".remove(["a", "b"]...)`, nil, "c")
 
-	// on string and runes a symbol is a run of one, so a set mixes symbols and runs (leftmost-longest), answering what
-	// the same set written as text answers; bytes still refuses the mixture until its declarations are converted
-	for _, recv := range []string{`"banana"`, `u"banana"`} {
+	// on text a symbol is a run of one (an octet on bytes), so a set mixes symbols and runs (leftmost-longest),
+	// answering what the same set written as text answers
+	for _, recv := range []string{`"banana"`, `u"banana"`, `bytes("banana")`} {
 		for _, c := range []struct{ mixed, text, want string }{
 			{`contains('x', "an")`, `contains("x", "an")`, `true`},
 			{`count('a', "an")`, `count("a", "an")`, `3`},
@@ -17685,7 +17714,7 @@ func TestArgumentRoles(t *testing.T) {
 			expectRun(t, `x := "banana"; out = format(x.`+c.mixed+`)`, nil, c.want)
 		}
 	}
-	expectError(t, `bytes("banana").count('a', "an")`, nil, "invalid_argument_type: (count) arguments expects type a HOMOGENEOUS set")
+	expectRun(t, `out = bytes("banana").count('a', "an")`, nil, 3)
 	expectRun(t, `out = "a,b;c".split([",", ";"]...)`, nil, ARR{"a", "b", "c"})
 	expectRun(t, `out = "xyabyx".trim(['x', 'y']...)`, nil, "ab")
 	expectRun(t, `out = "ab.txt".has_suffix([".md", ".txt"]...)`, nil, true)
@@ -17789,13 +17818,13 @@ func TestLossyCountRaises(t *testing.T) {
 // cannot read as an element RAISES — exactly as it does on contains/count — instead of scanning to a
 // silent miss.
 func TestLocatorNeedleAcceptance(t *testing.T) {
-	expectError(t, `"abc".index(55296)`, nil, "invalid_argument_type")                                            // an int is no symbol
-	expectError(t, `"abc".index(1.5)`, nil, "invalid_argument_type")                                              // no fractional symbol
-	expectError(t, `bytes("ab").index(300)`, nil, "invalid_value: (index) byte value out of range [0, 255]: 300") // out of the octet range
-	// an element store and an element argument word the range alike
-	expectError(t, `bs := bytes("ab"); bs.push(300)`, nil, "invalid_value: (push) byte value out of range [0, 255]: 300")
+	expectError(t, `"abc".index(55296)`, nil, "invalid_argument_type")                                                    // an int is no symbol
+	expectError(t, `"abc".index(1.5)`, nil, "invalid_argument_type")                                                      // no fractional symbol
+	expectError(t, `bytes("ab").index(98)`, nil, "invalid_argument_type: (index) argument x expects type bytes, got int") // an int is no text
+	// an element store and an element argument word the range alike, the argument naming its parameter
+	expectError(t, `bs := bytes("ab"); bs.push(300)`, nil, "invalid_value: (push) argument items byte value out of range [0, 255]: 300")
 	expectError(t, `bs := bytes("ab"); bs[0] = 300`, nil, "invalid_value: (index assign) byte value out of range [0, 255]: 300")
-	expectError(t, `bs := bytes("ab"); bs.insert(0, -1)`, nil, "invalid_value: (insert) byte value out of range [0, 255]: -1")
+	expectError(t, `bs := bytes("ab"); bs.insert(0, -1)`, nil, "invalid_value: (insert) argument items byte value out of range [0, 255]: -1")
 	expectRun(t, `out = u"ab\udcc8".index_last(byte(200))`, nil, 2) // a high octet is its escape
 	expectError(t, `range(0, 5).index("x")`, nil, "invalid_argument_type")
 	expectRun(t, `out = "abc".index(rune(98))`, nil, 1) // the code point's symbol is the element
@@ -18058,68 +18087,46 @@ func TestFloatRoundingMatchesDecimal(t *testing.T) {
 	require.True(t, compared > 2000, "only %d values were in decimal's range", compared)
 }
 
-// textRecvType answers the type of a text receiver written as Kavun source whose members are declared by function
-// headers — "string" or "runes" —, or "" for any other receiver.
+// textRecvType answers the type of a text receiver written as Kavun source — "string", "runes" or "bytes" —, or ""
+// for any other receiver.
 func textRecvType(recv string) string {
 	switch {
 	case strings.HasPrefix(recv, `"`):
 		return "string"
 	case strings.HasPrefix(recv, `u"`), strings.HasPrefix(recv, "runes("):
 		return "runes"
+	case strings.HasPrefix(recv, `b"`), strings.HasPrefix(recv, "bytes("):
+		return "bytes"
 	}
 	return ""
 }
 
 // valueFormRefusal is the refusal of a function given to the parameter param of a value form m (keep, trim, …) on
 // the receiver recv written as Kavun source: a function is a test, never a value to match — worded as an array's
-// element parameter (any) refuses it, as a text's declared slot (string, runes) does, or, on bytes, whose
-// declarations are still in the template form, as the role.
+// element parameter (any) refuses it, or as a text's declared slot (string, runes, bytes) does.
 func valueFormRefusal(recv, m, param string) string {
 	if typ := textRecvType(recv); typ != "" {
 		return "invalid_argument_type: (" + m + ") argument " + param + " expects type " + typ + ", got function"
 	}
-	if strings.HasPrefix(recv, "[") {
-		return "invalid_argument_type: (" + m + ") argument " + param + " expects a value to match, got function"
-	}
-	return "invalid_argument_type: (" + m + ") argument expects type a value to match, got <compiled-function:"
+	return "invalid_argument_type: (" + m + ") argument " + param + " expects a value to match, got function"
 }
 
 // textConcatRefusal is the refusal of an argument of type got by concat / concat_first (m) on the text receiver recv
-// written as Kavun source: worded as the declared slot's (xs) on a string or runes, as the role on bytes, whose
-// declarations are still in the template form.
+// written as Kavun source: worded as the declared slot's (xs).
 func textConcatRefusal(recv, m, got string) string {
-	switch {
-	case strings.HasPrefix(recv, `"`):
-		return "invalid_argument_type: (" + m + ") argument xs expects type string, got " + got
-	case strings.HasPrefix(recv, `u"`), strings.HasPrefix(recv, "runes("):
-		return "invalid_argument_type: (" + m + ") argument xs expects type runes, got " + got
-	}
-	return "invalid_argument_type: (" + m + ") argument expects type text or a symbol (a string, runes, bytes, a rune, or a byte), got " + got
+	return "invalid_argument_type: (" + m + ") argument xs expects type " + textRecvType(recv) + ", got " + got
 }
 
-// recvTemplate answers the template a count error quotes for a member of the receiver written as Kavun source:
-// typed on a type whose members are declared by a function header (an array, a range, a dict, a string, runes) — typed
-// is the array's, whose element parameters (x, more, new: any) take a text receiver's own type and whose default
-// (any) a text's rune —, untyped on bytes, whose declarations are still in the template form. Transitional: it goes
-// once bytes is declared by function headers.
-func recvTemplate(recv, typed, untyped string) string {
-	text := ""
-	switch {
-	case strings.HasPrefix(recv, `"`):
-		text = "string"
-	case strings.HasPrefix(recv, `u"`), strings.HasPrefix(recv, "runes("):
-		text = "runes"
-	}
-	if text != "" {
+// recvTemplate answers the template a count error quotes for a member of the receiver written as Kavun source, given
+// typed, the array's: its element parameters (x, more, new: any) take a text receiver's own type and its default
+// (any) a text's element type (a string's and runes' rune, bytes' byte).
+func recvTemplate(recv, typed string) string {
+	if text := textRecvType(recv); text != "" {
+		elem := map[bool]string{true: "byte", false: "rune"}[text == "bytes"]
 		return strings.NewReplacer("any x", text+" x", "any ...more", text+" ...more", "any new", text+" new",
-			"any default", "rune ?default").Replace(typed)
+			"any default", elem+" ?default").Replace(typed)
 	}
-	for _, p := range []string{"[", "range(", "dict(", "(0..", "0.."} {
-		if strings.HasPrefix(recv, p) {
-			return typed
-		}
-	}
-	return untyped
+	return typed
 }
 
 // TestSequenceMemberParity pins the members array, runes, bytes and string share to ONE behaviour. Each type
@@ -18208,7 +18215,7 @@ norm = func(v) {
 		`X.concat(R, R)`, `X.concat_first(R, R)`, `X.concat()`, `X + R`,
 		`X.repeat(2)`, `X.map(func(e) { return e })`, `X.reduce(0, func(acc, e) { return acc + 1 })`,
 		`X.for_each(func(e) { return e }) == X`,
-		`X.get(1)`, `X.get(9)`, `X.get(9, 'q')`, `X.get([0, 9], undefined)`, `X.get(0..2).map(int)`, `X.get("x")`,
+		`X.get(1)`, `X.get(9)`, `X.get(9, 'q')`, `X.get([0, 9], undefined)`, `X.get([0, 9], 'q').map(int)`, `X.get(0..2).map(int)`, `X.get("x")`,
 		`X.pick([4, 0])`, `X.pick(1)`, `X.pick([0, 9], 'q')`, `X.pick([0, 9])`, `X.pick(0..3)`,
 		`X@(4, 0, 0)`, `X@(0, ?9)`, `X@(1..3)`, `X@(0, 9)`,
 		`X.cut(2, 1)`, `X.cut()`, `X.cut(6)`, `X.cut(0, [1, 1], 0..2)`, `X.cut(1.0, "2")`, `X.cut([])`,
@@ -18249,16 +18256,9 @@ norm = func(v) {
 		`X.split_once(' ')`, `X.split_once(R)`, `X.split_once('z')`, `X.split_once()`, `X.split_once(func(e) { return true })`,
 		`X.split_once_if(func(e) { return e == 'c' })`, `X.split_once_if(func(e) { return e == 'z' })`, `X.split_once_if()`,
 	}
-	// a text of several symbols where one symbol is declared (contains_only, the trim set) is a value refusal on string
-	// and runes, declared by function headers (invalid_value), a type refusal still on bytes (invalid_argument_type);
-	// a set mixing a symbol and a run reads on string and runes and raises on bytes — until bytes' declarations are
-	// converted, the two compared alone there
-	oneSymbol := map[string]bool{`X.contains_only(R)`: true, `X.trim(R)`: true, `X.count('a', R)`: true, `X.separate('a', R)`: true}
+	// a text of several symbols where one symbol is declared (contains_only, the trim set) is a value refusal
+	// (invalid_value) on every text type, and a set mixing a symbol and a run reads on every one
 	for _, c := range textCalls {
-		if oneSymbol[c] {
-			check(all[:2], `out = norm(try(func() { return `+c+` }))`)
-			continue
-		}
 		check(all[:3], `out = norm(try(func() { return `+c+` }))`)
 	}
 
@@ -18303,9 +18303,7 @@ norm = func(v) {
 		check(mutable, `x := X; r := try(func() { return x.`+c+` }); out = [norm(r), norm(x)]`)
 		check(mutable, `x := X.freeze(); out = norm(try(func() { return x.`+c+` }))`)
 	}
-	// (trim_in_place(R), a text of several symbols in the set, is a value refusal on runes and a type refusal still on
-	// bytes until its declarations are converted: not compared)
-	for _, c := range []string{`remove_in_place(R)`, `keep_in_place(R)`, `remove_suffix_in_place('b')`, `replace_in_place(R, 'z')`,
+	for _, c := range []string{`remove_in_place(R)`, `keep_in_place(R)`, `remove_suffix_in_place('b')`, `replace_in_place(R, 'z')`, `trim_in_place(R)`,
 		`replace_if_in_place(func(e) { return true }, ['z'])`, `replace_if_in_place(func(e) { return e == 'a' }, R)`} {
 		check(mutable[:2], `x := X; r := try(func() { return x.`+c+` }); out = [norm(r), norm(x)]`)
 	}
@@ -18332,11 +18330,7 @@ func TestInPlaceTwinErrors(t *testing.T) {
 		for _, m := range []string{"concat_in_place", "concat_first_in_place"} {
 			expectError(t, `x := `+r.x+`.freeze(); x.`+m+`({})`, nil,
 				"not_mutable: ("+m+") type immutable-"+r.typ+" is immutable")
-			arg := "argument" // a header-declared receiver names the parameter
-			if r.typ == "array" || r.typ == "runes" {
-				arg = "argument xs"
-			}
-			expectError(t, `x := `+r.x+`; x.`+m+`({})`, nil, "invalid_argument_type: ("+m+") "+arg+" expects type")
+			expectError(t, `x := `+r.x+`; x.`+m+`({})`, nil, "invalid_argument_type: ("+m+") argument xs expects type") // the declared parameter
 		}
 	}
 	expectError(t, `bytes([1]).splice_in_place(0, 0, {})`, nil, "invalid_argument_type: (splice_in_place)")
@@ -18700,7 +18694,7 @@ func TestFunctionIsSame(t *testing.T) {
 		expectRun(t, `f := func(x) { return x }; out = [f.is_same(len), len.is_same(f), "a".upper.is_same(len), clamp.is_same(len)]`, opts, ARR{false, false, false, false})
 		// other must be a function: any other value raises
 		for _, o := range []string{"1", "undefined", `"f"`, "[len]", "{a: len}", `import("math")`} {
-			expectError(t, `f := len; out = f.is_same(`+o+`)`, opts, "invalid_argument_type: (is_same) argument first expects type function")
+			expectError(t, `f := len; out = f.is_same(`+o+`)`, opts, "invalid_argument_type: (is_same) argument other expects type function")
 		}
 		expectError(t, `out = len.is_same()`, opts, "wrong_num_arguments")
 		expectError(t, `out = len.is_same(len, len)`, opts, "wrong_num_arguments")
@@ -18838,7 +18832,8 @@ func TestFunctionTruth(t *testing.T) {
 			var args string
 			switch {
 			case strings.HasPrefix(tmpl, "(pred, new"), strings.HasPrefix(tmpl, "(function pred, any new"),
-				strings.HasPrefix(tmpl, "(function pred, string new"), strings.HasPrefix(tmpl, "(function pred, runes new"):
+				strings.HasPrefix(tmpl, "(function pred, string new"), strings.HasPrefix(tmpl, "(function pred, runes new"),
+				strings.HasPrefix(tmpl, "(function pred, bytes new"):
 				args = "c => len, r"
 			case strings.HasPrefix(tmpl, "(pred"), strings.HasPrefix(tmpl, "(function pred"):
 				args = "c => len"
@@ -19295,6 +19290,65 @@ func templateParityKey(t *testing.T, tpl string) string {
 		counts += fmt.Sprintf(" %d+", sh.RestFrom)
 	}
 	return strings.Join(readings, " | ") + " accepts " + counts
+}
+
+// TestWideningMatchesConversion pins that widening and conversion agree: for every cell of the widening table (the
+// one source, core.WideningCells), the explicit conversion T(v) — and the member v.T() where the source type has
+// it — accepts the type and answers exactly the value a declared T slot stores (type and value), for every sample
+// value the slot accepts; a value the slot refuses by its range is refused by the conversion too.
+func TestWideningMatchesConversion(t *testing.T) {
+	samples := map[uint8][]core.Value{
+		value.Int: {core.IntValue(0), core.IntValue(1), core.IntValue(65), core.IntValue(200), core.IntValue(255), core.IntValue(256),
+			core.IntValue(-1), core.IntValue(0x10FFFF), core.IntValue(0x110000), core.IntValue(0xD800), core.IntValue(1 << 53),
+			core.IntValue(1<<53 + 1), core.IntValue(-(1<<53 + 1))},
+		value.Byte:   {core.ByteValue(0), core.ByteValue(65), core.ByteValue(200), core.ByteValue(255)},
+		value.Bool:   {core.True, core.False},
+		value.Rune:   {core.RuneValue('a'), core.RuneValue('é'), core.RuneValue(0xDCC8), core.RuneValue(0x10FFFF)},
+		value.String: {core.NewStringValue(""), core.NewStringValue("ab"), core.NewStringValue("é"), core.NewStringValue("a\xffb")},
+		value.Runes:  {core.NewRunesValue([]rune("ab"), false), core.NewRunesValue([]rune{'a', 0xDCFF}, false)},
+		value.Bytes:  {core.NewBytesValue([]byte("ab"), false), core.NewBytesValue([]byte{0xC3, 0xA9, 0xFF}, false)},
+	}
+	// the one deviation, an explicit conversion that answers where the slot refuses: float(int) past 2^53 rounds
+	// (the float slot raises); the int type's declarations are converted with S12d
+	lossy := func(c core.WideningCell, v core.Value) bool {
+		return c.To == value.Float && c.From == value.Int
+	}
+	cells := core.WideningCells()
+	require.True(t, len(cells) >= 20, "widening cells: %d", len(cells))
+	checked := 0
+	for _, c := range cells {
+		to := core.StaticTypeName(c.To)
+		vals := samples[c.From]
+		require.True(t, len(vals) > 0, "no sample values of %s", core.StaticTypeName(c.From))
+		set, err := core.NewTypeSet(false, to)
+		require.NoError(t, err)
+		id := member.Lookup(to)
+		ms := core.ValueTypes[c.From].Methods
+		hasMember := int(id) < len(ms) && ms[id].Fn != nil
+		for _, v := range vals {
+			cell := core.StaticTypeName(c.From) + " " + v.String() + " → " + to
+			stored, serr := set.Store(v, core.StoreSite{Form: core.StoreVariable, Name: "x"})
+			forms := []string{to + "(v)"}
+			if hasMember {
+				forms = append(forms, "v."+to+"()")
+			}
+			for _, form := range forms {
+				got, cerr := probeEval(form, []string{"v"}, []core.Value{v})
+				if serr != nil {
+					if lossy(c, v) {
+						continue
+					}
+					require.Error(t, cerr, "%s: %s answers %v where the slot refuses (%v)", cell, form, got, serr)
+					continue
+				}
+				require.NoError(t, cerr, "%s: %s", cell, form)
+				require.True(t, got.Type == stored.Type && got.Equal(stored), "%s: %s answers %s %s, the slot stores %s %s",
+					cell, form, got.TypeName(), got.String(), stored.TypeName(), stored.String())
+				checked++
+			}
+		}
+	}
+	t.Logf("%d widening cells, %d conversions compared", len(cells), checked)
 }
 
 // TestFreeConversionParity pins the conversion rule of docs/types.md: the free spelling T(x) is the conversion
@@ -19953,17 +20007,20 @@ var nativeProbeExceptions = func() map[string]nativeProbeException {
 		m["range."+n] = nativeProbeException{reason: reserved, cells: probeCells(errs.KindNotImplemented, []string{"x"}, "range")}
 	}
 
-	// string and runes
+	// string, runes and bytes
 	const (
 		layout = "the sample receiver \"ab\" parses under no layout, so no call with a layout alone answers a value: a date's text is the receiver"
 	)
-	for _, typ := range []string{"string", "runes"} {
+	for _, typ := range []string{"string", "runes", "bytes"} {
 		m[typ+".get"] = nativeProbeException{reason: key, refusedAs: map[string]string{"key": errs.KindInvalidIndexType}}
 		m[typ+".pick"] = nativeProbeException{reason: key, refusedAs: map[string]string{"keys": errs.KindInvalidIndexType}}
+		m[typ+".cut_exact"] = nativeProbeException{reason: "the widths must cover the sample text exactly, which no single probe width does", args: map[int]string{1: `[2]`}}
+		if typ == "bytes" {
+			continue // no text layout: bytes has no parse_time / parse_date
+		}
 		text := map[string]string{"string": `"2026-01-02"`, "runes": `u"2026-01-02"`}[typ]
 		m[typ+".parse_time"] = nativeProbeException{reason: layout, recv: text}
 		m[typ+".parse_date"] = nativeProbeException{reason: layout, recv: text}
-		m[typ+".cut_exact"] = nativeProbeException{reason: "the widths must cover the sample text exactly, which no single probe width does", args: map[int]string{1: `[2]`}}
 	}
 	e := m["runes.pick"]
 	e.reason += "; the default is one symbol, which the probe runes u\"ab\" is not"
@@ -19976,6 +20033,17 @@ var nativeProbeExceptions = func() map[string]nativeProbeException {
 	}
 	for _, n := range []string{"pad_start", "pad_end", "pad_start_in_place", "pad_end_in_place"} {
 		m["runes."+n] = nativeProbeException{reason: "the fill is one symbol, which the probe runes u\"ab\" is not", args: map[int]string{2: `[3, u"x"]`}}
+	}
+	e = m["bytes.pick"]
+	e.reason += "; the default is one octet, which the probe bytes bytes(\"ab\") is not"
+	e.args = map[int]string{2: `[0, b"x"]`}
+	m["bytes.pick"] = e
+	m["bytes.contains_only"] = nativeProbeException{reason: "every argument is one octet, which the probe bytes bytes(\"ab\") is not", args: map[int]string{1: `[b"a"]`, 2: `[b"a", b"b"]`}}
+	for _, n := range []string{"trim", "trim_start", "trim_end", "trim_in_place", "trim_start_in_place", "trim_end_in_place"} {
+		m["bytes."+n] = nativeProbeException{reason: "every argument is one octet, which the probe bytes bytes(\"ab\") is not", args: map[int]string{1: `[b"a"]`}}
+	}
+	for _, n := range []string{"pad_start", "pad_end", "pad_start_in_place", "pad_end_in_place"} {
+		m["bytes."+n] = nativeProbeException{reason: "the fill is one octet, which the probe bytes bytes(\"ab\") is not", args: map[int]string{2: `[3, b"x"]`}}
 	}
 	return m
 }()
@@ -21964,7 +22032,7 @@ func TestMistakeCorpus(t *testing.T) {
 		{"advice/concat an int on text", `x := "ab".concat(98)`, errs.KindInvalidArgumentType, "an int is a number, not text: write a symbol as a rune ('b'), or use push(98)"},
 		{"advice/concat_first an int on text", `x := bytes("ab").concat_first(98)`, errs.KindInvalidArgumentType, "an int is a number, not text: write a symbol as a rune ('b'), or use push_first(98)"},
 		{"advice/text in a symbol set", `x := "ab".trim("ab")`, errs.KindInvalidValue, "one argument is one symbol: write the symbol as 'x'"},
-		{"advice/text in an octet set", `x := bytes("ab").trim("ab")`, errs.KindInvalidArgumentType, "one argument is one octet: write the octet as b'x'"},
+		{"advice/text in an octet set", `x := bytes("ab").trim("ab")`, errs.KindInvalidValue, "one argument is one octet: write the octet as b'x'"},
 		{"advice/sequence verb given an element", `x := [1, 2].has_prefix(1)`, errs.KindInvalidArgumentType, "to match one element, wrap it: [x]"},
 		{"advice/anchored verb given a function", `x := "ab".has_prefix(c => true)`, errs.KindInvalidArgumentType, "to test the first element, write f(xs.first())"},
 		{"advice/anchored verb given a function, array", `x := [1].remove_suffix(c => true)`, errs.KindInvalidArgumentType, "to test the last element, write f(xs.last())"},
@@ -22154,7 +22222,11 @@ var situationalMistakes = []struct {
 	// an int is no text: `in` on text takes the code point's symbol
 	{"situational/int in text", `x := 97 in "abc"`, errs.KindInvalidArgumentType, "convert the code point: rune(n) in s"},
 	{"situational/int in runes", `x := 98 in u"abc"`, errs.KindInvalidArgumentType, "convert the code point: rune(n) in s"},
-	{"situational/int in bytes runs", "x := 98 in b\"abc\"\nrequire(x, x)", mistakeRuns, ""},
+	{"situational/int in bytes", `x := 98 in b"abc"`, errs.KindInvalidArgumentType, "convert the octet: byte(n) in s"},
+	{"situational/bytes match, an int", `x := b"abc".contains(97)`, errs.KindInvalidArgumentType, "convert the octet: byte(n)"},
+	{"situational/bytes match, an int index", `x := b"abc".index(98)`, errs.KindInvalidArgumentType, "convert the octet: byte(n)"},
+	{"situational/bytes match, no octet has none", `x := b"abc".index(256)`, errs.KindInvalidArgumentType, ""},
+	{"situational/bytes add, an int runs", "x := b\"ab\".push(99)\nrequire(x == b\"abc\", x)", mistakeRuns, ""},
 	// a native parameter converts per type only: the conversion is written, the hint names it where it keeps the value
 	{"situational/int parameter, text", `x := "ab".repeat("2")`, errs.KindInvalidArgumentType, "convert explicitly: int(s)"},
 	{"situational/int parameter, runes", `x := [0].pad_start(u"3")`, errs.KindInvalidArgumentType, "convert explicitly: int(s)"},
@@ -23492,6 +23564,8 @@ func TestEndDefaultIsNeverAFunction(t *testing.T) {
 						msg = "invalid_argument_type: (" + m + ") argument default expects type int, got function"
 					case `""`, `runes("")`:
 						msg = "invalid_argument_type: (" + m + ") argument default expects type rune, got function"
+					case `bytes("")`:
+						msg = "invalid_argument_type: (" + m + ") argument default expects type byte, got function"
 					}
 					expectErrorHint(t, src, nil, msg, want)
 				}
@@ -23503,6 +23577,8 @@ func TestEndDefaultIsNeverAFunction(t *testing.T) {
 				dflt, render = `-1`, -1
 			case `""`, `runes("")`:
 				dflt, render = `'?'`, '?'
+			case `bytes("")`:
+				dflt, render = `b'?'`, byte('?')
 			}
 			expectRun(t, "out = "+ty.empty+"."+m+"("+dflt+")", nil, render)
 			expectRun(t, "out = "+ty.empty+"."+m+"(undefined)", nil, core.Undefined)
@@ -23515,11 +23591,13 @@ func TestEndDefaultIsNeverAFunction(t *testing.T) {
 	expectErrorHint(t, `out = min([3, 1], x => -x)`, nil, "invalid_binary_operator", "")
 	expectErrorHint(t, `out = max([3, 1], len)`, nil, "invalid_binary_operator: <builtin-function:len/1> > array", "")
 	// the other default slots keep taking any value, a function included
-	expectRun(t, `out = [float("nan").int(len).is_same(len), bytes("x").index('z', len).is_same(len), dict({}).get("k", len).is_same(len), [].min_by(x => x, len).is_same(len),
-		[].max_by(x => x, len).is_same(len), [].first_if(x => x, len).is_same(len), [1].last_if(x => false, len).is_same(len), bytes("x").index_if(x => false, len).is_same(len),
-		[1].pick([5], len)[0].is_same(len)]`, nil, ARR{true, true, true, true, true, true, true, true, true})
+	expectRun(t, `out = [float("nan").int(len).is_same(len), dict({}).get("k", len).is_same(len), [].min_by(x => x, len).is_same(len),
+		[].max_by(x => x, len).is_same(len), [].first_if(x => x, len).is_same(len), [1].last_if(x => false, len).is_same(len),
+		[1].pick([5], len)[0].is_same(len)]`, nil, ARR{true, true, true, true, true, true, true})
 	// a position's default is an int or undefined
 	expectError(t, `out = [1].index(9, len)`, nil, "invalid_argument_type: (index) argument default expects type int, got function")
+	expectError(t, `out = bytes("x").index('z', len)`, nil, "invalid_argument_type: (index) argument default expects type int, got function")
+	expectError(t, `out = bytes("x").index_if(x => false, len)`, nil, "invalid_argument_type: (index_if) argument default expects type int, got function")
 	// the parameters are checked in order, the default after the ones before it — as a script function's arguments
 	// are checked at the call, before the body runs: so a refused default wins over an error the test raises once it
 	// runs (`x > 1` on a dict's text key)
@@ -23603,6 +23681,10 @@ func TestSituationalHintAdvice(t *testing.T) {
 		},
 		"convert the code point: rune(n) in s": {
 			`x := rune(97) in "abc"; require(x, x)`, `x := rune(98) in u"abc"; require(x, x)`,
+		},
+		"convert the octet: byte(n) in s": {`x := byte(98) in b"abc"; require(x, x)`},
+		"convert the octet: byte(n)": {
+			`x := b"abc".contains(byte(97)); require(x, x)`, `x := b"abc".index(byte(98)); require(x == 1, x)`,
 		},
 		"convert explicitly: int(s)": {
 			`x := "ab".repeat(int("2")); require(x == "abab", x)`, `x := [0].pad_start(int(u"3")); require(x.len() == 3, x)`,

@@ -630,9 +630,9 @@ so a value of it behaves as any other host value.
   `byte` (the `d[k]` rule), so a host value is no key even when it has a string conversion — the same errors as for
   a non-callable host value, with no function hint. As
   the default of `first` / `last` / `min` / `max` / `sum` / `avg` it is answered as-is on an empty receiver and
-  unused on a non-empty one where the default is any value (an array's, a bytes'); a range, a string and runes
-  declare the default of their answer's type (an `int`, a `rune`) and refuse it there as any other value of another
-  type. Only a value of the builtin `function` type is refused in every one of those places.
+  unused on a non-empty one where the default is any value (an array's); a range, a string, runes and bytes
+  declare the default of their answer's type (an `int`, a `rune`, a `byte`) and refuse it there as any other value
+  of another type. Only a value of the builtin `function` type is refused in every one of those places.
 - `is_same` is a member of the builtin `function` type; a host callable type has it only if its own `Methods` table
   declares it.
 

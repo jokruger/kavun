@@ -176,12 +176,14 @@ Display renders — `format()`, f-strings — are a different question and stay 
 
 ## Conversions
 
-Every conversion is `x.T([default])`: a valid `T`, or a catchable raise, or the default if one is given
-(the default is not type-checked).
+Every conversion is `x.T([default])`: a valid `T`, or a catchable raise, or the default if one is given — a `T`
+or `undefined` (`x.T([T ?default]) T ?value`; an accepted type is converted, another raises
+`invalid_argument_type`).
 
 | member | result | partial? |
 | --- | --- | --- |
 | `int()` | the octet's value, 0–255 | total |
+| `float()` / `decimal()` | the octet's value, 0–255, in that type | total |
 | `byte()` | identity | total |
 | `rune()` | the symbol its one-octet text reads as | **total** — ASCII as itself, above `0x7F` the octet's escape |
 | `string()` / `runes()` | the one-octet text holding it | **total** — above `0x7F` the text holds the octet |
@@ -190,49 +192,52 @@ Every conversion is `x.T([default])`: a valid `T`, or a catchable raise, or the 
 
 Every conversion is total. `rune()` answers the symbol the one-octet text holding the byte reads as — the
 ASCII symbol itself, or above `0x7F` the octet's [escape](string.md#undecodable-octets) `U+DC80`–`U+DCFF` — so
-it is the exact inverse of `rune.byte()`; the Latin-1 reading is `.int().rune()`. There is deliberately no `bool()`, `float()`
-or `decimal()` member: `int` is the sole gateway to the numeric and boolean domains (`b.int().float()`,
-`b'0'.int().bool()`).
+it is the exact inverse of `rune.byte()`; the Latin-1 reading is `.int().rune()`. A `byte` widens to `int`, `float`
+and `decimal`, so each of those conversions gives the value a declared slot of the type stores. There is
+deliberately no `bool()` member: a byte does not widen to a `bool`, and the zero test is spelled through `int`
+(`b'0'.int().bool()`).
 Text never parses directly into `byte` either — `"65".byte()` raises; write `"65".int().byte()`.
 
 ## Members
 
-- [`array([default]) -> array`](#array)
-- [`byte([default]) -> byte`](#byte)
-- [`bytes([default]) -> bytes`](#bytes)
-- [`copy() -> byte`](#copy)
-- [`format([spec]) -> string`](#format)
-- [`freeze() -> byte`](#freeze)
-- [`int([default]) -> int`](#int)
-- [`is_ascii() -> bool`](#is_ascii)
-- [`is_space() -> bool`](#is_space)
-- [`is_true() -> bool`](#is_true)
-- [`rune([default]) -> rune`](#rune)
-- [`runes([default]) -> runes`](#runes)
-- [`string([default]) -> string`](#string)
+- [`array([array ?default]) array ?value`](#array)
+- [`byte([byte ?default]) byte ?value`](#byte)
+- [`bytes([bytes ?default]) bytes ?value`](#bytes)
+- [`copy() byte`](#copy)
+- [`decimal([decimal ?default]) decimal ?value`](#decimal)
+- [`float([float ?default]) float ?value`](#float)
+- [`format([string spec]) string`](#format)
+- [`freeze() byte`](#freeze)
+- [`int([int ?default]) int ?value`](#int)
+- [`is_ascii() bool`](#is_ascii)
+- [`is_space() bool`](#is_space)
+- [`is_true() bool`](#is_true)
+- [`rune([rune ?default]) rune ?value`](#rune)
+- [`runes([runes ?default]) runes ?value`](#runes)
+- [`string([string ?default]) string ?value`](#string)
 
 <a id="array"></a>
-### `array([default]) -> array`
+### `array([array ?default]) array ?value`
 
 Answer a new one-element `array` holding the receiver.
 
-Total, so the default is never used.
+Total, so the default — an `array`, or `undefined` — is never used.
 
 ```go
 b'A'.array()        // => [byte(65)]
 ```
 
 <a id="byte"></a>
-### `byte([default]) -> byte`
+### `byte([byte ?default]) byte ?value`
 
 Answer the receiver, the identity conversion.
 
 <a id="bytes"></a>
-### `bytes([default]) -> bytes`
+### `bytes([bytes ?default]) bytes ?value`
 
 Answer the one-octet `bytes` holding the byte.
 
-Total, so the default is never used.
+Total, so the default — a `bytes`, or `undefined` — is never used.
 
 ```go
 b'A'.bytes()           // => bytes([65])
@@ -240,7 +245,7 @@ byte(200).bytes()      // => bytes([200])
 ```
 
 <a id="copy"></a>
-### `copy() -> byte`
+### `copy() byte`
 
 Answer the receiver — a `byte` is always immutable.
 
@@ -251,8 +256,32 @@ b'A'.copy()     // => byte(65)
 b'A'.freeze()   // => byte(65)
 ```
 
+<a id="decimal"></a>
+### `decimal([decimal ?default]) decimal ?value`
+
+Answer the octet's value as a `decimal`, exactly.
+
+A `byte` is a number: a declared `decimal` takes it, and the conversion gives the same value.
+
+```go
+b'A'.decimal()         // => 65d
+decimal(byte(200))     // => 200d
+```
+
+<a id="float"></a>
+### `float([float ?default]) float ?value`
+
+Answer the octet's value as a `float`, 0.0–255.0.
+
+A `byte` is a number: a declared `float` takes it, and the conversion gives the same value.
+
+```go
+b'A'.float()           // => 65.0
+float(byte(200))       // => 200.0
+```
+
 <a id="format"></a>
-### `format([spec]) -> string`
+### `format([string spec]) string`
 
 Render the value per the [format mini-language](../../format_mini_language.md).
 
@@ -278,12 +307,12 @@ b'A'.format("b")    // => "0b1000001"
 value" (the number). Both exist because they are different questions.
 
 <a id="freeze"></a>
-### `freeze() -> byte`
+### `freeze() byte`
 
 Answer the receiver — a `byte` is always immutable; see [`copy`](#copy).
 
 <a id="int"></a>
-### `int([default]) -> int`
+### `int([int ?default]) int ?value`
 
 Answer the octet's value, 0–255.
 
@@ -293,12 +322,12 @@ byte(200).int()        // => 200 — total, the numeric reading always exists
 ```
 
 <a id="is_ascii"></a>
-### `is_ascii() -> bool`
+### `is_ascii() bool`
 
 Report whether the octet is a symbol on its own (`0x00`–`0x7F`).
 
 <a id="is_space"></a>
-### `is_space() -> bool`
+### `is_space() bool`
 
 Report whether the octet is ASCII whitespace: space, `\t`, `\n`, `\v`, `\f` or `\r`.
 
@@ -316,7 +345,7 @@ bytes(" a b ").remove_if(func(b) { return b.is_space() })   // => bytes([97, 98]
 ```
 
 <a id="is_true"></a>
-### `is_true() -> bool`
+### `is_true() bool`
 
 Report truthiness: the zero octet is falsy (`!!x` ⟺ `x != byte()`).
 
@@ -327,7 +356,7 @@ b'A'.is_true()      // => true
 ```
 
 <a id="rune"></a>
-### `rune([default]) -> rune`
+### `rune([rune ?default]) rune ?value`
 
 Convert to the symbol the one-octet text holding the byte reads as.
 
@@ -343,7 +372,7 @@ byte(200).int().rune() // => 'È' — the Latin-1 reading, asked for explicitly
 ```
 
 <a id="runes"></a>
-### `runes([default]) -> runes`
+### `runes([runes ?default]) runes ?value`
 
 Answer the one-octet text holding the byte, as `runes`; see [`string`](#string).
 
@@ -352,7 +381,7 @@ b'A'.runes()           // => u"A"
 ```
 
 <a id="string"></a>
-### `string([default]) -> string`
+### `string([string ?default]) string ?value`
 
 Answer the one-octet text holding the byte: its symbol in ASCII, the octet's escape above.
 

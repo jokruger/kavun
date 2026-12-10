@@ -147,7 +147,7 @@ const undefinedTypeName = value.UndefinedName
 //
 // `undefined` converts to nothing on its own: `int(undefined)` raises (`cannot convert undefined to int: value
 // is missing`). But `undefined` carries **every conversion member** — `bool`, `byte`, `rune`, `int`, `float`,
-// `decimal`, `time`, `date`, `string`, `runes`, `bytes`, `array`, `dict`, `record` — with a **mandatory default**, and
+// `decimal`, `time`, `date`, `uuid`, `string`, `runes`, `bytes`, `array`, `dict`, `record` — with a **mandatory default**, and
 // the member answers the default. It materializes the absence with a fallback, and it replaces the
 // test-for-undefined dance:
 //
@@ -157,8 +157,10 @@ const undefinedTypeName = value.UndefinedName
 // {a: 1}.?a.int(-1)           // => 1 — on a present value the member is the ordinary conversion
 // ```
 //
-// The default is answered **as-is** — an explicit opt-out, not a type-checked replacement value
-// (`undefined.int("n/a")` answers `"n/a"`). *As-is* includes identity: the default is **not copied**, so a
+// The default is a value of the conversion's type, or `undefined`: a type the declared slot accepts is answered
+// converted (`undefined.float(1)` answers `1.0`), any other raises `invalid_argument_type` naming `default`
+// (`undefined.int("n/a")`). A default of the conversion's own type is answered **as-is**, and *as-is* includes
+// identity: the default is **not copied**, so a
 // container you pass as a default comes back as the very value you handed in, not a new one. This is the one
 // place a conversion member does not construct, and deliberately — the default is a value you supplied, like
 // the other branch of a conditional; nothing was converted, so nothing was built:
@@ -169,6 +171,9 @@ const undefinedTypeName = value.UndefinedName
 // got[0] = 9                      // def is [9, 2]
 // array(def)                      // ... whereas the CONVERSION always builds a new array
 // undefined.array(def.copy())     // say so explicitly when the default must be private
+// undefined.float(1)              // => 1.0 — an accepted type, converted
+// undefined.int("n/a")            // Error: invalid_argument_type — the default is an int, or undefined
+// undefined.int(undefined)        // => undefined
 // ```
 //
 // And the default is not optional here: with nothing to convert and no fallback there is nothing to answer, so

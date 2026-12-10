@@ -114,31 +114,31 @@ type), so a config reads it back with `uuid(cfg.id)`. The binary codec is the 16
 
 ## Members
 
-- [`array([default]) -> array`](#array)
-- [`bytes([default]) -> bytes`](#bytes)
-- [`copy() -> uuid`](#copy)
-- [`format([spec]) -> string`](#format)
-- [`freeze() -> uuid`](#freeze)
-- [`is_true() -> bool`](#is_true)
-- [`runes([default]) -> runes`](#runes)
-- [`string([default]) -> string`](#string)
-- [`time([default]) -> time`](#time)
-- [`uuid([default]) -> uuid`](#uuid)
-- [`version() -> int`](#version)
+- [`array([array ?default]) array ?value`](#array)
+- [`bytes([bytes ?default]) bytes ?value`](#bytes)
+- [`copy() uuid`](#copy)
+- [`format([string spec]) string`](#format)
+- [`freeze() uuid`](#freeze)
+- [`is_true() bool`](#is_true)
+- [`runes([runes ?default]) runes ?value`](#runes)
+- [`string([string ?default]) string ?value`](#string)
+- [`time([time ?default]) time ?value`](#time)
+- [`uuid([uuid ?default]) uuid ?value`](#uuid)
+- [`version() int`](#version)
 
 <a id="array"></a>
-### `array([default]) -> array`
+### `array([array ?default]) array ?value`
 
 Answer a new one-element `array` holding the receiver.
 
-Total, so the default is never used.
+Total, so the default — an `array`, or `undefined` — is never used.
 
 ```go
 uuid().array()   // => [uuid("00000000-0000-0000-0000-000000000000")]
 ```
 
 <a id="bytes"></a>
-### `bytes([default]) -> bytes`
+### `bytes([bytes ?default]) bytes ?value`
 
 Answer the 16 raw octets, in network order — not the text.
 
@@ -153,14 +153,14 @@ u.bytes() != u.string().bytes()       // => true
 ```
 
 <a id="copy"></a>
-### `copy() -> uuid`
+### `copy() uuid`
 
 Answer the receiver — a `uuid` is always immutable.
 
 Identity no-ops on an immutable scalar, kept so generic code never type-errors.
 
 <a id="format"></a>
-### `format([spec]) -> string`
+### `format([string spec]) string`
 
 Render the value per the [format mini-language](../../format_mini_language.md).
 
@@ -190,12 +190,12 @@ u.format("x")           // Error: unsupported_format_spec
 ```
 
 <a id="freeze"></a>
-### `freeze() -> uuid`
+### `freeze() uuid`
 
 Answer the receiver — a `uuid` is always immutable; see [`copy`](#copy).
 
 <a id="is_true"></a>
-### `is_true() -> bool`
+### `is_true() bool`
 
 Report truthiness: `uuid()`, the Nil uuid, is falsy (`!!x` ⟺ `x != uuid()`).
 
@@ -205,7 +205,7 @@ uuid"00000000-0000-0000-0000-000000000001".is_true()   // => true
 ```
 
 <a id="runes"></a>
-### `runes([default]) -> runes`
+### `runes([runes ?default]) runes ?value`
 
 Answer the canonical text as `runes`; see [`string`](#string).
 
@@ -214,7 +214,7 @@ uuid().runes()   // => u"00000000-0000-0000-0000-000000000000"
 ```
 
 <a id="string"></a>
-### `string([default]) -> string`
+### `string([string ?default]) string ?value`
 
 Answer the canonical text, lowercase `8-4-4-4-12`.
 
@@ -223,7 +223,7 @@ uuid"{F81D4FAE-7DEC-11D0-A765-00A0C91E6BF6}".string()   // => "f81d4fae-7dec-11d
 ```
 
 <a id="time"></a>
-### `time([default]) -> time`
+### `time([time ?default]) time ?value`
 
 Answer the timestamp a version 1, 6 or 7 uuid carries, as a UTC `time`; any other raises `conversion` unless a default is given.
 
@@ -241,12 +241,12 @@ uuid"919108f7-52d1-4320-9bac-f847db4148a8".time(undefined)   // => undefined
 ```
 
 <a id="uuid"></a>
-### `uuid([default]) -> uuid`
+### `uuid([uuid ?default]) uuid ?value`
 
 Answer the receiver, the identity conversion.
 
 <a id="version"></a>
-### `version() -> int`
+### `version() int`
 
 Answer the version digit, `0`–`15`: the top four bits of octet 6.
 

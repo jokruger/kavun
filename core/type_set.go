@@ -277,6 +277,23 @@ var storeWidenings = [...]struct {
 	{value.Rune, TypeIDsOf(value.Int, value.Byte)},
 }
 
+// WideningCell is one cell of the widening table: a declared type To accepts a value of type From, converted.
+type WideningCell struct{ To, From uint8 }
+
+// WideningCells answers every cell of the widening table, in table order, for the readings held to it by tests (the
+// parameter readers; the explicit conversions T(x) / x.T(), which give the value the T slot stores).
+func WideningCells() []WideningCell {
+	var cells []WideningCell
+	for _, w := range storeWidenings {
+		for t := 0; t < 256; t++ {
+			if w.from.Has(uint8(t)) {
+				cells = append(cells, WideningCell{To: w.target, From: uint8(t)})
+			}
+		}
+	}
+	return cells
+}
+
 // memberWidening answers the type of member m that accepts a value of type t through the widening table.
 func memberWidening(m TypeMember, t uint8) (uint8, bool) {
 	for _, w := range storeWidenings {

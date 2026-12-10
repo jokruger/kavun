@@ -1,6 +1,7 @@
 package core
 
 import (
+	"github.com/jokruger/dec128"
 	"github.com/jokruger/kavun/core/member"
 	"github.com/jokruger/kavun/internal/text"
 )
@@ -32,7 +33,7 @@ import (
 // `.string()` answers "what text is this?" (the symbol, or the octet's escape); `format()` answers "render this
 // value" (the number). Both exist because they are different questions.
 //
-//kavun:member format pure ([spec]) -> string
+//kavun:member format pure func([string spec]) string
 func byteFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return FormatWithSpec(v, id, args)
 }
@@ -45,7 +46,7 @@ func byteFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // !!b'\x00'           // => false
 // ```
 //
-//kavun:member is_true pure () -> bool
+//kavun:member is_true pure func() bool
 func byteIsTrue(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 	t, err := ValueTypes[v.Type].IsTrue(v)
 	if err != nil {
@@ -63,35 +64,43 @@ func byteIsTrue(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 // b'A'.freeze()   // => byte(65)
 // ```
 //
-//kavun:member copy pure () -> byte
+//kavun:member copy pure func() byte
 func byteCopy(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 	return v, nil
 }
 
 // Answer the receiver — a `byte` is always immutable; see [`copy`](#copy).
 //
-//kavun:member freeze pure () -> byte
+//kavun:member freeze pure func() byte
 func byteFreeze(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 	return v, nil
 }
 
 // Answer a new one-element `array` holding the receiver.
 //
-// Total, so the default is never used.
+// Total, so the default — an `array`, or `undefined` — is never used.
 //
 // ```go
 // b'A'.array()        // => [byte(65)]
 // ```
 //
-//kavun:member array pure ([default]) -> array
+//kavun:member array pure func([array ?default]) array ?value
 func byteArray(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "array"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	return ConvMember(id.String(), byteTypeName, args, true, NewArrayValue([]Value{v}, false))
 }
 
 // Answer the receiver, the identity conversion.
 //
-//kavun:member byte pure ([default]) -> byte
+//kavun:member byte pure func([byte ?default]) byte ?value
 func byteByte(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "byte"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	return ConvMember(id.String(), byteTypeName, args, true, v)
 }
 
@@ -102,10 +111,50 @@ func byteByte(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // byte(200).int()        // => 200 — total, the numeric reading always exists
 // ```
 //
-//kavun:member int pure ([default]) -> int
+//kavun:member int pure func([int ?default]) int ?value
 func byteInt(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "int"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	i, ok := v.AsInt()
 	return ConvMember(id.String(), byteTypeName, args, ok, IntValue(i))
+}
+
+// Answer the octet's value as a `float`, 0.0–255.0.
+//
+// A `byte` is a number: a declared `float` takes it, and the conversion gives the same value.
+//
+// ```go
+// b'A'.float()           // => 65.0
+// float(byte(200))       // => 200.0
+// ```
+//
+//kavun:member float pure func([float ?default]) float ?value
+func byteFloat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "float"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
+	return ConvMember(id.String(), byteTypeName, args, true, FloatValue(float64(byte(v.Data))))
+}
+
+// Answer the octet's value as a `decimal`, exactly.
+//
+// A `byte` is a number: a declared `decimal` takes it, and the conversion gives the same value.
+//
+// ```go
+// b'A'.decimal()         // => 65d
+// decimal(byte(200))     // => 200d
+// ```
+//
+//kavun:member decimal pure func([decimal ?default]) decimal ?value
+func byteDecimal(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "decimal"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
+	return ConvMember(id.String(), byteTypeName, args, true, NewDecimalValue(dec128.FromInt64(int64(byte(v.Data)))))
 }
 
 // Convert to the symbol the one-octet text holding the byte reads as.
@@ -121,8 +170,12 @@ func byteInt(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // byte(200).int().rune() // => 'È' — the Latin-1 reading, asked for explicitly
 // ```
 //
-//kavun:member rune pure ([default]) -> rune
+//kavun:member rune pure func([rune ?default]) rune ?value
 func byteRune(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "rune"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	c, ok := v.AsRune()
 	return ConvMember(id.String(), byteTypeName, args, ok, RuneValue(c))
 }
@@ -135,8 +188,12 @@ func byteRune(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // byte(200).string("?")  // => "\xc8" — total, so the default is never used
 // ```
 //
-//kavun:member string pure ([default]) -> string
+//kavun:member string pure func([string ?default]) string ?value
 func byteString(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "string"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	// TOTAL: a byte always has text content — its ASCII symbol below 0x80, and above it the
 	// one-octet text that decodes to this octet's escape. The render is unmoved: b'A'.format() -> "65"
 	return ConvMember(id.String(), byteTypeName, args, true, NewStringValue(string([]byte{byte(v.Data)})))
@@ -148,28 +205,36 @@ func byteString(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // b'A'.runes()           // => u"A"
 // ```
 //
-//kavun:member runes pure ([default]) -> runes
+//kavun:member runes pure func([runes ?default]) runes ?value
 func byteRunes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "runes"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	return ConvMember(id.String(), byteTypeName, args, true, NewRunesValue(text.DecodeOctets([]byte{byte(v.Data)}), false))
 }
 
 // Answer the one-octet `bytes` holding the byte.
 //
-// Total, so the default is never used.
+// Total, so the default — a `bytes`, or `undefined` — is never used.
 //
 // ```go
 // b'A'.bytes()           // => bytes([65])
 // byte(200).bytes()      // => bytes([200])
 // ```
 //
-//kavun:member bytes pure ([default]) -> bytes
+//kavun:member bytes pure func([bytes ?default]) bytes ?value
 func byteBytes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "bytes"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	return ConvMember(id.String(), byteTypeName, args, true, NewBytesValue([]byte{byte(v.Data)}, false))
 }
 
 // Report whether the octet is a symbol on its own (`0x00`–`0x7F`).
 //
-//kavun:member is_ascii pure () -> bool
+//kavun:member is_ascii pure func() bool
 func byteIsASCII(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return BoolValue(byte(v.Data) < 0x80), nil
 }
@@ -189,7 +254,7 @@ func byteIsASCII(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // bytes(" a b ").remove_if(func(b) { return b.is_space() })   // => bytes([97, 98])
 // ```
 //
-//kavun:member is_space pure () -> bool
+//kavun:member is_space pure func() bool
 func byteIsSpace(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return BoolValue(text.IsSpaceByte(byte(v.Data))), nil
 }

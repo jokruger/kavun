@@ -22,7 +22,7 @@ import (
 // '\udcff'.format("q")  // => "'\\udcff'" — an octet escape in its own spelling
 // ```
 //
-//kavun:member format pure ([spec]) -> string
+//kavun:member format pure func([string spec]) string
 func runeFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return FormatWithSpec(v, id, args)
 }
@@ -34,7 +34,7 @@ func runeFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // 'a'.is_true()      // => true
 // ```
 //
-//kavun:member is_true pure () -> bool
+//kavun:member is_true pure func() bool
 func runeIsTrue(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 	t, err := ValueTypes[v.Type].IsTrue(v)
 	if err != nil {
@@ -52,35 +52,43 @@ func runeIsTrue(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 // 'a'.freeze()   // => 'a'
 // ```
 //
-//kavun:member copy pure () -> rune
+//kavun:member copy pure func() rune
 func runeCopy(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 	return v, nil
 }
 
 // Answer the receiver — a `rune` is always immutable; see [`copy`](#copy).
 //
-//kavun:member freeze pure () -> rune
+//kavun:member freeze pure func() rune
 func runeFreeze(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 	return v, nil
 }
 
 // Answer a new one-element `array` holding the receiver.
 //
-// Total, so the default is never used.
+// Total, so the default — an `array`, or `undefined` — is never used.
 //
 // ```go
 // 'A'.array()         // => ['A']
 // ```
 //
-//kavun:member array pure ([default]) -> array
+//kavun:member array pure func([array ?default]) array ?value
 func runeArray(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "array"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	return ConvMember(id.String(), runeTypeName, args, true, NewArrayValue([]Value{v}, false))
 }
 
 // Answer the receiver, the identity conversion.
 //
-//kavun:member rune pure ([default]) -> rune
+//kavun:member rune pure func([rune ?default]) rune ?value
 func runeRune(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "rune"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	return ConvMember(id.String(), runeTypeName, args, true, v)
 }
 
@@ -91,8 +99,12 @@ func runeRune(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // 'є'.int()          // => 1108
 // ```
 //
-//kavun:member int pure ([default]) -> int
+//kavun:member int pure func([int ?default]) int ?value
 func runeInt(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "int"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	return ConvMember(id.String(), runeTypeName, args, true, IntValue(int64(v.Data)))
 }
 
@@ -104,8 +116,12 @@ func runeInt(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // 'є'.byte(b'?')     // => byte(63) — the default covers the partial edge
 // ```
 //
-//kavun:member byte pure ([default]) -> byte
+//kavun:member byte pure func([byte ?default]) byte ?value
 func runeByte(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "byte"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	b, ok := v.AsByte()
 	return ConvMember(id.String(), runeTypeName, args, ok, ByteValue(b))
 }
@@ -117,8 +133,12 @@ func runeByte(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // 'є'.string()       // => "є" — every code point has a text form
 // ```
 //
-//kavun:member string pure ([default]) -> string
+//kavun:member string pure func([string ?default]) string ?value
 func runeString(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "string"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	// total — the default slot never fires, but every conversion carries it. An escape rune
 	// answers the single octet it stands for, so it round-trips back to the data it came from
 	return ConvMember(id.String(), runeTypeName, args, true, NewStringValue(text.EncodeRuneText(rune(v.Data))))
@@ -130,14 +150,18 @@ func runeString(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // 'є'.runes()        // => u"є" — the text targets compose through string
 // ```
 //
-//kavun:member runes pure ([default]) -> runes
+//kavun:member runes pure func([runes ?default]) runes ?value
 func runeRunes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "runes"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	return ConvMember(id.String(), runeTypeName, args, true, NewRunesValue([]rune{rune(v.Data)}, false))
 }
 
 // Answer the symbol's octets: its UTF-8 encoding; an escape answers its one octet.
 //
-// Total, so the default is never used.
+// Total, so the default — a `bytes`, or `undefined` — is never used.
 //
 // ```go
 // 'A'.bytes()        // => bytes([65])
@@ -145,8 +169,12 @@ func runeRunes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // '\udce9'.bytes()   // => bytes([233]) — the octet the escape stands for
 // ```
 //
-//kavun:member bytes pure ([default]) -> bytes
+//kavun:member bytes pure func([bytes ?default]) bytes ?value
 func runeBytes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "bytes"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	return ConvMember(id.String(), runeTypeName, args, true, NewBytesValue([]byte(text.EncodeRuneText(rune(v.Data))), false))
 }
 
@@ -157,14 +185,14 @@ func runeBytes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // '\udce9'.is_utf8()  // => false — the escape of the octet 0xE9
 // ```
 //
-//kavun:member is_utf8 pure () -> bool
+//kavun:member is_utf8 pure func() bool
 func runeIsUTF8(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return BoolValue(text.RuneIsValid(rune(v.Data))), nil
 }
 
 // Report whether the code point is below `U+0080`.
 //
-//kavun:member is_ascii pure () -> bool
+//kavun:member is_ascii pure func() bool
 func runeIsASCII(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return BoolValue(rune(v.Data) < 0x80), nil
 }
@@ -185,7 +213,7 @@ func runeIsASCII(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // " a\tb ".remove_if(func(c) { return c.is_space() })   // => "ab"
 // ```
 //
-//kavun:member is_space pure () -> bool
+//kavun:member is_space pure func() bool
 func runeIsSpace(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return BoolValue(text.IsSpaceRune(rune(v.Data))), nil
 }

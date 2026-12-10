@@ -688,8 +688,7 @@ Render the value as its shortest round-trip text, a `string`.
 (1.5).string()            // => "1.5"
 ```
 
-The `default` is taken for interface uniformity — every conversion carries it — and is never used: the
-conversion is total.
+The conversion is total, so the `default` is never used.
 
 <a id="time"></a>
 ### `time([default]) -> time`

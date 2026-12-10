@@ -137,7 +137,7 @@ And since nothing is there to mutate, `is_immutable(undefined)` answers `true`.
 
 `undefined` converts to nothing on its own: `int(undefined)` raises (`cannot convert undefined to int: value
 is missing`). But `undefined` carries **every conversion member** — `bool`, `byte`, `rune`, `int`, `float`,
-`decimal`, `time`, `date`, `string`, `runes`, `bytes`, `array`, `dict`, `record` — with a **mandatory default**, and
+`decimal`, `time`, `date`, `uuid`, `string`, `runes`, `bytes`, `array`, `dict`, `record` — with a **mandatory default**, and
 the member answers the default. It materializes the absence with a fallback, and it replaces the
 test-for-undefined dance:
 
@@ -147,8 +147,10 @@ test-for-undefined dance:
 {a: 1}.?a.int(-1)           // => 1 — on a present value the member is the ordinary conversion
 ```
 
-The default is answered **as-is** — an explicit opt-out, not a type-checked replacement value
-(`undefined.int("n/a")` answers `"n/a"`). *As-is* includes identity: the default is **not copied**, so a
+The default is a value of the conversion's type, or `undefined`: a type the declared slot accepts is answered
+converted (`undefined.float(1)` answers `1.0`), any other raises `invalid_argument_type` naming `default`
+(`undefined.int("n/a")`). A default of the conversion's own type is answered **as-is**, and *as-is* includes
+identity: the default is **not copied**, so a
 container you pass as a default comes back as the very value you handed in, not a new one. This is the one
 place a conversion member does not construct, and deliberately — the default is a value you supplied, like
 the other branch of a conditional; nothing was converted, so nothing was built:
@@ -159,6 +161,9 @@ got := undefined.array(def)     // got IS def — the rescue answers your value
 got[0] = 9                      // def is [9, 2]
 array(def)                      // ... whereas the CONVERSION always builds a new array
 undefined.array(def.copy())     // say so explicitly when the default must be private
+undefined.float(1)              // => 1.0 — an accepted type, converted
+undefined.int("n/a")            // Error: invalid_argument_type — the default is an int, or undefined
+undefined.int(undefined)        // => undefined
 ```
 
 And the default is not optional here: with nothing to convert and no fallback there is nothing to answer, so
@@ -173,66 +178,66 @@ There is no free spelling of the rescue — constructors take one value, so `int
 
 ## Members
 
-- [`array([default]) -> value`](#array)
-- [`bool([default]) -> value`](#bool)
-- [`byte([default]) -> value`](#byte)
-- [`bytes([default]) -> value`](#bytes)
-- [`date([default]) -> value`](#date)
-- [`decimal([default]) -> value`](#decimal)
-- [`dict([default]) -> value`](#dict)
-- [`float([default]) -> value`](#float)
-- [`format([spec]) -> string`](#format)
-- [`int([default]) -> value`](#int)
-- [`is_true() -> bool`](#is_true)
-- [`record([default]) -> value`](#record)
-- [`rune([default]) -> value`](#rune)
-- [`runes([default]) -> value`](#runes)
-- [`string([default]) -> value`](#string)
-- [`time([default]) -> value`](#time)
-- [`uuid([default]) -> value`](#uuid)
+- [`array([array ?default]) array ?value`](#array)
+- [`bool([bool ?default]) bool ?value`](#bool)
+- [`byte([byte ?default]) byte ?value`](#byte)
+- [`bytes([bytes ?default]) bytes ?value`](#bytes)
+- [`date([date ?default]) date ?value`](#date)
+- [`decimal([decimal ?default]) decimal ?value`](#decimal)
+- [`dict([dict ?default]) dict ?value`](#dict)
+- [`float([float ?default]) float ?value`](#float)
+- [`format([string spec]) string`](#format)
+- [`int([int ?default]) int ?value`](#int)
+- [`is_true() bool`](#is_true)
+- [`record([record ?default]) record ?value`](#record)
+- [`rune([rune ?default]) rune ?value`](#rune)
+- [`runes([runes ?default]) runes ?value`](#runes)
+- [`string([string ?default]) string ?value`](#string)
+- [`time([time ?default]) time ?value`](#time)
+- [`uuid([uuid ?default]) uuid ?value`](#uuid)
 
 <a id="array"></a>
-### `array([default]) -> value`
+### `array([array ?default]) array ?value`
 
 Answer the default — `undefined` has nothing to convert, so without one it raises; see [`int`](#int).
 
 <a id="bool"></a>
-### `bool([default]) -> value`
+### `bool([bool ?default]) bool ?value`
 
 Answer the default — `undefined` has nothing to convert, so without one it raises; see [`int`](#int).
 
 <a id="byte"></a>
-### `byte([default]) -> value`
+### `byte([byte ?default]) byte ?value`
 
 Answer the default — `undefined` has nothing to convert, so without one it raises; see [`int`](#int).
 
 <a id="bytes"></a>
-### `bytes([default]) -> value`
+### `bytes([bytes ?default]) bytes ?value`
 
 Answer the default — `undefined` has nothing to convert, so without one it raises; see [`int`](#int).
 
 <a id="date"></a>
-### `date([default]) -> value`
+### `date([date ?default]) date ?value`
 
 Answer the default — `undefined` has nothing to convert, so without one it raises; see [`int`](#int).
 
 <a id="decimal"></a>
-### `decimal([default]) -> value`
+### `decimal([decimal ?default]) decimal ?value`
 
 Answer the default — `undefined` has nothing to convert, so without one it raises; see [`int`](#int).
 
 <a id="dict"></a>
-### `dict([default]) -> value`
+### `dict([dict ?default]) dict ?value`
 
 Answer the default — `undefined` has nothing to convert, so without one it raises; see [`int`](#int).
 
 <a id="float"></a>
-### `float([default]) -> value`
+### `float([float ?default]) float ?value`
 
 Answer the default — `undefined` has nothing to convert, so without one it raises; see [`int`](#int).
 
 <a id="format"></a>
-### `format([spec]) -> string`
+### `format([string spec]) string`
 
 Render the value per the [format mini-language](../../format_mini_language.md).
 
@@ -244,23 +249,26 @@ undefined.format("v")   // => "undefined"
 ```
 
 <a id="int"></a>
-### `int([default]) -> value`
+### `int([int ?default]) int ?value`
 
 Answer the default — `undefined` has nothing to convert, so without one it raises.
 
 Every conversion member exists on `undefined`, each demanding a default — the full set is `bool` `byte`
-`rune` `int` `float` `decimal` `time` `date` `uuid` `string` `runes` `bytes` `array` `dict` `record`. See
-[Absence and defaults](#absence-and-defaults) above.
+`rune` `int` `float` `decimal` `time` `date` `uuid` `string` `runes` `bytes` `array` `dict` `record`. The
+default is a value of the conversion's type (an accepted type converted) or `undefined`; another type raises
+`invalid_argument_type`. See [Absence and defaults](#absence-and-defaults) above.
 
 ```go
 undefined.int(0)        // => 0
 undefined.string("-")   // => "-"
 undefined.array([])     // => []
+undefined.int(true)     // => 1 — a bool is the int 0 / 1
+undefined.int("0")      // Error: invalid_argument_type
 undefined.int()         // Error: conversion: cannot convert undefined to int: value is missing
 ```
 
 <a id="is_true"></a>
-### `is_true() -> bool`
+### `is_true() bool`
 
 Report truthiness, which is always `false` for `undefined`.
 
@@ -271,31 +279,31 @@ undefined.is_true()   // => false
 ```
 
 <a id="record"></a>
-### `record([default]) -> value`
+### `record([record ?default]) record ?value`
 
 Answer the default — `undefined` has nothing to convert, so without one it raises; see [`int`](#int).
 
 <a id="rune"></a>
-### `rune([default]) -> value`
+### `rune([rune ?default]) rune ?value`
 
 Answer the default — `undefined` has nothing to convert, so without one it raises; see [`int`](#int).
 
 <a id="runes"></a>
-### `runes([default]) -> value`
+### `runes([runes ?default]) runes ?value`
 
 Answer the default — `undefined` has nothing to convert, so without one it raises; see [`int`](#int).
 
 <a id="string"></a>
-### `string([default]) -> value`
+### `string([string ?default]) string ?value`
 
 Answer the default — `undefined` has nothing to convert, so without one it raises; see [`int`](#int).
 
 <a id="time"></a>
-### `time([default]) -> value`
+### `time([time ?default]) time ?value`
 
 Answer the default — `undefined` has nothing to convert, so without one it raises; see [`int`](#int).
 
 <a id="uuid"></a>
-### `uuid([default]) -> value`
+### `uuid([uuid ?default]) uuid ?value`
 
 Answer the default — `undefined` has nothing to convert, so without one it raises; see [`int`](#int).

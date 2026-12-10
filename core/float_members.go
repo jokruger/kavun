@@ -160,8 +160,7 @@ func floatTime(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // (1.5).string()            // => "1.5"
 // ```
 //
-// The `default` is taken for interface uniformity — every conversion carries it — and is never used: the
-// conversion is total.
+// The conversion is total, so the `default` is never used.
 //
 //kavun:member string pure ([default]) -> string
 func floatString(_ VM, v Value, id member.ID, args []Value) (Value, error) {

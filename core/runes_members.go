@@ -82,8 +82,8 @@ func runesFreeze(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // u"ab".runes()           // a NEW, independent, mutable copy — same as runes(r), not the receiver
 // ```
 //
-// The `default` — a value of the conversion's type, or `undefined` — is taken for interface uniformity (every
-// conversion carries it) and is never used: the conversion is total.
+// The conversion is total, so the `default` is never used; like every conversion's, it is a value of the
+// conversion's type or `undefined` (`[T ?default]`), and another type raises `invalid_argument_type`.
 //
 //kavun:member runes pure func([runes ?default]) runes ?value
 func runesRunes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
@@ -104,8 +104,8 @@ func runesRunes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // u"héllo".string()       // => "héllo" — re-encode — total
 // ```
 //
-// The `default` — a value of the conversion's type, or `undefined` — is taken for interface uniformity (every
-// conversion carries it) and is never used: the conversion is total.
+// The conversion is total, so the `default` is never used; like every conversion's, it is a value of the
+// conversion's type or `undefined` (`[T ?default]`), and another type raises `invalid_argument_type`.
 //
 //kavun:member string pure func([string ?default]) string ?value
 func runesString(_ VM, v Value, id member.ID, args []Value) (Value, error) {
@@ -123,8 +123,8 @@ func runesString(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // u"ab".array()           // => ['a', 'b'] — an array of runes, not decoded further
 // ```
 //
-// The `default` — a value of the conversion's type, or `undefined` — is taken for interface uniformity (every
-// conversion carries it) and is never used: the conversion is total.
+// The conversion is total, so the `default` is never used; like every conversion's, it is a value of the
+// conversion's type or `undefined` (`[T ?default]`), and another type raises `invalid_argument_type`.
 //
 //kavun:member array pure func([array ?default]) array ?value
 func runesArray(_ VM, v Value, id member.ID, args []Value) (Value, error) {
@@ -158,8 +158,8 @@ func runesBool(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // u"hé".bytes()           // => bytes([104, 195, 169]) — UTF-8 encode — total
 // ```
 //
-// The `default` — a value of the conversion's type, or `undefined` — is taken for interface uniformity (every
-// conversion carries it) and is never used: the conversion is total.
+// The conversion is total, so the `default` is never used; like every conversion's, it is a value of the
+// conversion's type or `undefined` (`[T ?default]`), and another type raises `invalid_argument_type`.
 //
 //kavun:member bytes pure func([bytes ?default]) bytes ?value
 func runesBytes(_ VM, v Value, id member.ID, args []Value) (Value, error) {

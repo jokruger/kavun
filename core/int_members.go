@@ -316,7 +316,8 @@ func intAbs(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Answer this many nanoseconds as an `int` duration in nanoseconds; see [Durations](#durations).
 //
-// The `default` is taken for interface uniformity (`"1h".nanoseconds([default])` parses) and is never used.
+// The conversion is total, so the `default` is never used (the member exists with it because `"1h".nanoseconds([default])`
+// parses).
 //
 //kavun:member nanoseconds pure ([default]) -> int
 func intNanoseconds(_ VM, v Value, id member.ID, args []Value) (Value, error) {

@@ -427,8 +427,7 @@ d := d"2026-01-31"
 d.time()                    // midnight UTC
 ```
 
-The `default` is taken for interface uniformity — every conversion carries it — and is never used: the
-conversion is total.
+The conversion is total, so the `default` is never used.
 
 <a id="time_in"></a>
 ### `time_in(zone) -> time`

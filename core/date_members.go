@@ -130,8 +130,7 @@ func dateRunes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // d.time()                    // midnight UTC
 // ```
 //
-// The `default` is taken for interface uniformity — every conversion carries it — and is never used: the
-// conversion is total.
+// The conversion is total, so the `default` is never used.
 //
 //kavun:member time pure ([default]) -> time
 func dateTime(_ VM, v Value, id member.ID, args []Value) (Value, error) {

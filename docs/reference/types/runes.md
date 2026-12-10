@@ -51,8 +51,8 @@ The parsing conversions (`int`, `float`, `decimal`, `bool`, `time`, `date`) **pa
 uniform failure policy: `x.T()` raises on failure, `x.T(d)` answers `d`; `time` and `date` read the canonical
 grammar. Reading under a [layout](time.md#text-layouts) is `r.parse_time(layout[, default])` /
 `r.parse_date(layout[, default])`, and a malformed layout is the caller's error, which raises even with a default.
-The re-representations `string()`, `bytes()` and `array()` are total: they take the default for interface
-uniformity and never use it.
+The re-representations `string()`, `bytes()` and `array()` are total: their default — a value of the
+conversion's type or `undefined` — is never used.
 
 There is no `.byte()` or `.rune()` on `runes`: text parses into the numeric domain only — write
 `u"65".int().byte()`.
@@ -178,7 +178,7 @@ s                       // => u"é!x"
 | `r@(i, j, …)` | the subset access: new **runes** of the symbols at the keys, in key order — the key list of `r[…]`, a soft miss left out; [`pick`](#pick) is its member twin. See [language § Subset access](../../language.md#subset-access-xk1-k2) |
 | `r[i:j]` | new **runes** from `i` up to `j`, as [`slice`](#slice) reads them; a bound outside `-len … len` raises `index_out_of_bounds`. See [language § Slices](../../language.md#slices) |
 | `r[?i:?j]` | the slice with soft bounds: a `?` bound out of range is clamped, and reversed bounds answer an empty value |
-| `r[i] = x` | replaces the symbol at `i`, a position that must exist (`index_out_of_bounds`); `x` is a `rune`, an `int` or a `bool` (0 / 1) by value — a value that is no code point raises `invalid_value`, never wraps — or a byte's symbol; anything else raises `invalid_index_type`; a frozen value raises `not_assignable` |
+| `r[i] = x` | replaces the symbol at `i`, a position that must exist (`index_out_of_bounds`); `x` is stored as into a declared `rune`: a `rune`, or an `int` by value — a value that is no code point raises `invalid_value`, never wraps — or a byte's symbol; any other type, a `bool` included, raises `invalid_type`; a frozen value raises `not_assignable` |
 | `r[i, j, …] = x` | the multi-write: `x` must have positions, one per key, each written as `r[i] = x` writes it, all or nothing. See [language § Multi-write](../../language.md#multi-write-xk1-k2--v) |
 
 Operand acceptance — every accepted operand is text content, decoded into symbols:
@@ -504,8 +504,8 @@ Re-represent the text as an array of its symbols, each a `rune`.
 u"ab".array()           // => ['a', 'b'] — an array of runes, not decoded further
 ```
 
-The `default` — a value of the conversion's type, or `undefined` — is taken for interface uniformity (every
-conversion carries it) and is never used: the conversion is total.
+The conversion is total, so the `default` is never used; like every conversion's, it is a value of the
+conversion's type or `undefined` (`[T ?default]`), and another type raises `invalid_argument_type`.
 
 <a id="bool"></a>
 ### `bool([bool ?default]) bool ?value`
@@ -525,8 +525,8 @@ Encode the symbols as their UTF-8 octets; total.
 u"hé".bytes()           // => bytes([104, 195, 169]) — UTF-8 encode — total
 ```
 
-The `default` — a value of the conversion's type, or `undefined` — is taken for interface uniformity (every
-conversion carries it) and is never used: the conversion is total.
+The conversion is total, so the `default` is never used; like every conversion's, it is a value of the
+conversion's type or `undefined` (`[T ?default]`), and another type raises `invalid_argument_type`.
 
 <a id="camel_case"></a>
 ### `camel_case() runes`
@@ -1365,8 +1365,8 @@ Answer a new, independent, mutable copy, exactly `runes(r)` / `r.copy()`.
 u"ab".runes()           // a NEW, independent, mutable copy — same as runes(r), not the receiver
 ```
 
-The `default` — a value of the conversion's type, or `undefined` — is taken for interface uniformity (every
-conversion carries it) and is never used: the conversion is total.
+The conversion is total, so the `default` is never used; like every conversion's, it is a value of the
+conversion's type or `undefined` (`[T ?default]`), and another type raises `invalid_argument_type`.
 
 <a id="separate"></a>
 ### `separate(runes x, runes ...more) runes kept, runes rest`
@@ -1569,8 +1569,8 @@ Re-encode the symbols as a `string`; total.
 u"héllo".string()       // => "héllo" — re-encode — total
 ```
 
-The `default` — a value of the conversion's type, or `undefined` — is taken for interface uniformity (every
-conversion carries it) and is never used: the conversion is total.
+The conversion is total, so the `default` is never used; like every conversion's, it is a value of the
+conversion's type or `undefined` (`[T ?default]`), and another type raises `invalid_argument_type`.
 
 <a id="take_while"></a>
 ### `take_while(function pred) runes`

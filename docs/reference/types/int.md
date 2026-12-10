@@ -492,7 +492,8 @@ Answer this many minutes as an `int` duration in nanoseconds; see [Durations](#d
 
 Answer this many nanoseconds as an `int` duration in nanoseconds; see [Durations](#durations).
 
-The `default` is taken for interface uniformity (`"1h".nanoseconds([default])` parses) and is never used.
+The conversion is total, so the `default` is never used (the member exists with it because `"1h".nanoseconds([default])`
+parses).
 
 <a id="rune"></a>
 ### `rune([default]) -> rune`

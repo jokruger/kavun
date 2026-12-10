@@ -194,14 +194,14 @@ func NewBytesValue(b []byte, immutable bool) Value {
 // | `*` | `repeat(n)`: the right operand is a **count**, not content — an `int`, a `byte`, or a `bool` (0 / 1); a negative count raises `invalid_value`; text, a `float`, a `decimal` (whatever their value) and any other type raise `invalid_binary_operator`. No reflected direction — `n * b` raises |
 // | `==` `!=` | content-based, octet by octet — equal across `string`/`runes`/`bytes` by text content, and to a `rune` or a `byte` by its one-symbol text; never equal to a number or a `bool` (`bytes("5") == 5` is `false`) |
 // | `<` `<=` `>` `>=` | content-based, octet by octet, across `string`/`runes`/`bytes` |
-// | `in` | membership: `x in b` uses `contains`' value readings (element or run) — an in-range `int` is one octet (`byte(n) == n`), a `bool` the octet 0 / 1 (`true == byte(1)`); raises on an unacceptable operand — never a silent `false` |
+// | `in` | membership: `x in b` is `contains(x)` narrowed to one operand — text or a symbol, matched as the run of its octets (a `rune` its UTF-8 octets); an `int` and a `bool` are no text and raise (`byte(n) in b` tests the octet n), as any other unacceptable operand does — never a silent `false` |
 // | `b[i]` | the octet at position `i`, as a `byte` (an `int`, a `byte` or a `bool`, negative counting from the end; text, a `float` or a `decimal` raises `invalid_index_type`); a position outside raises `index_out_of_bounds`; [`get`](#get) is its member twin |
 // | `b[?i]` | the soft read: a position outside answers `undefined`. See [language § Soft reads](kavun:doc/language#soft-reads-xk-and-xname) |
 // | `b[i, j, …]`, `b[i,]` | the key list (one key and a comma: a key list of one): an **array** of the octets, each read as `b[i]`; an `array` or a `range` key is a list of positions; `b.get([i, j])` is its member twin. See [language § Key lists](kavun:doc/language#key-lists-xk1-k2) |
 // | `b@(i, j, …)` | the subset access: new **bytes** of the octets at the keys, in key order — the key list of `b[…]`, a soft miss left out; [`pick`](#pick) is its member twin. See [language § Subset access](kavun:doc/language#subset-access-xk1-k2) |
 // | `b[i:j]` | new **bytes** from `i` up to `j`, as [`slice`](#slice) reads them; a bound outside `-len … len` raises `index_out_of_bounds`. See [language § Slices](kavun:doc/language#slices) |
 // | `b[?i:?j]` | the slice with soft bounds: a `?` bound out of range is clamped, and reversed bounds answer an empty value |
-// | `b[i] = x` | replaces the octet at `i`, a position that must exist (`index_out_of_bounds`); `x` is a `byte`, an `int` or a `bool` (0 / 1) by value — out of `[0, 255]` raises `invalid_value`, never wraps — or a rune of one octet; anything else raises `invalid_index_type`; a frozen value raises `not_assignable` |
+// | `b[i] = x` | replaces the octet at `i`, a position that must exist (`index_out_of_bounds`); `x` is stored as into a declared `byte`: a `byte`, an `int` or a `bool` (0 / 1) by value — out of `[0, 255]` raises `invalid_value`, never wraps — or an ASCII rune or an octet escape (another rune raises `invalid_value`); any other type raises `invalid_type`; a frozen value raises `not_assignable` |
 // | `b[i, j, …] = x` | the multi-write: `x` must have positions, one per key, each written as `b[i] = x` writes it, all or nothing. See [language § Multi-write](kavun:doc/language#multi-write-xk1-k2--v) |
 //
 // Operand acceptance — every accepted operand is text content, encoded into octets. Encoding is total, so
@@ -247,8 +247,8 @@ func NewBytesValue(b []byte, immutable bool) Value {
 // b'a' in bytes("ab")         // => true — element
 // "bc" in bytes("abc")        // => true — run of octets
 // 'é' in bytes("héllo")       // => true — the rune's 2-octet run
-// 97 in bytes("abc")          // => true — an in-range int reads as one octet
-// 300 in bytes("abc")         // Error: invalid_value — not an octet — never a silent false
+// 97 in bytes("abc")          // Error: invalid_argument_type — an int is no text — hint: convert the octet: byte(n) in s
+// byte(97) in bytes("abc")    // => true
 // ```
 //
 // A callable on the right of `in` raises: an operator operand is always a value — a test is spelled
@@ -263,14 +263,15 @@ func NewBytesValue(b []byte, immutable bool) Value {
 // | absent | `trim` and `split` only: ASCII whitespace ∪ NUL, the [contextual default](#contextual-defaults); every other member requires its argument |
 // | function | raises on the value forms (`contains`, `count`, `index`, `keep`, `remove`, `separate`, the `trim` set, `replace`'s `old`, `split`, `split_once`, …), naming the test form (`contains_if`, `count_if`, `index_if`, `keep_if`, `remove_if`, `separate_if`, `trim_if`, `replace_if`, `split_if`, `split_once_if`, …) that takes it — a test gets the octet, or `(index, octet)` when it does not accept one argument ([callbacks](#callbacks)) |
 // | `string` / `runes` / `bytes` | a **run** — a contiguous octet subsequence (text contributes its UTF-8 octets) |
-// | `rune` / `byte` / `int` / `bool` | one **element** where it fits: a byte always; an int in `0`–`255` and a bool as `0` / `1` (members and `in` — `+` refuses both); a rune only if its encoding is one octet (ASCII) |
-// | several arguments (match side) | a **set** — "∈ the set"; homogeneous: all elements or all runs, mixing raises |
+// | `byte` / `rune` | a run of its octets: a byte one octet, a rune its 1–4 UTF-8 octets (an escape its one octet) — so a byte, and a rune of one octet, is a run of one |
+// | `int` / `bool` | raises on the match side and in `concat` / `+` — no text (`byte(n)` is the octet); one **element** in the element slots: `push`, `insert`, `splice`'s items (an `int` in `0`–`255`, a `bool` as `0` / `1`) |
+// | several arguments (match side) | a **set** — "∈ the set"; octets and pieces mix freely |
 // | `array` (match side) | raises — one argument is one thing, and a member never unpacks a collection: a set held in an array is spread at the call (`s.contains(xs...)`) |
 // | several arguments (add side: `concat`/`concat_first`) | operands in order, each what `+` takes (never an `int`; one octet by value is `push`) — mixing freely is the point |
 //
 // A multi-octet rune is still fine wherever a **run** is accepted (`concat`, `contains`, `replace`, ...) — it
-// reads as its 1–4 octets; only the strictly one-element slots (`push`, `insert` items, pad fills, `map`
-// results) refuse it.
+// reads as its 1–4 octets; only the strictly one-octet slots (`push`, `insert` items, the `trim` set,
+// `contains_only`'s arguments, pad fills, `pick`'s default, `map` results) refuse it.
 //
 // Run matching is leftmost and non-overlapping; in a variadic run set, the longest wins at a tie.
 //
@@ -748,27 +749,28 @@ func bytesTypeAssignIndex(v Value, index Value, r Value) error {
 	return nil
 }
 
-// bytesStoreValue reads the value stored into a bytes element (b[i] = x, a multi-write's parts): a byte as itself;
-// an int, or a bool as 0 / 1, by value — in [0, 255] it stores, out of range it raises invalid_value, never wraps;
-// anything else through its byte conversion (a rune of one octet), else invalid_index_type.
+// byteSlot is the declared type of a bytes element: a store into one is a store into a `byte` slot.
+var byteSlot = TypeSet{Members: []TypeMember{{IDs: TypeIDsOf(value.Byte)}}}
+
+// elementStoreSite names an element store (x[i] = v, a multi-write's parts) for the refusal of its value: worded as
+// a typed variable's store, `(index assign) expects type byte, got string`.
+var elementStoreSite = StoreSite{Form: StoreVariable, Name: "index assign"}
+
+// bytesStoreValue reads the value stored into a bytes element (b[i] = x, a multi-write's parts) as a declared byte
+// slot stores it (TypeSet.Store): a byte as itself; an int in [0, 255], a bool as 0 / 1, an ASCII rune or an octet
+// escape converted; an int out of range or another rune raises invalid_value, never wraps; any other type
+// invalid_type.
 //
 // PURE by contract.
 func bytesStoreValue(r Value) (byte, error) {
-	switch r.Type {
-	case value.Byte:
+	if r.Type == value.Byte {
 		return byte(r.Data), nil
-	case value.Int, value.Bool:
-		i := int64(r.Data)
-		if i < 0 || i > 255 {
-			return 0, byteRangeError("index assign", i)
-		}
-		return byte(i), nil
 	}
-	c, ok := r.AsByte()
-	if !ok {
-		return 0, errs.NewInvalidIndexTypeError("index assign value", byteTypeName, r.TypeName())
+	c, err := byteSlot.Store(r, elementStoreSite)
+	if err != nil {
+		return 0, err
 	}
-	return c, nil
+	return byte(c.Data), nil
 }
 
 // IMPURE by contract — x[k1, …, kn] = v: every index and every value (an octet, as the single write reads it)
@@ -858,11 +860,12 @@ func bytesTypeAsArray(v Value) ([]Value, bool) {
 	return arr, true
 }
 
-// bytesEncodeMatchArg: acceptance on a bytes receiver — every accepted argument
-// is text content as OCTETS. byte/rune/in-range int/bool are the element class (a
-// rune contributes its UTF-8 octets, 1-4 of them; a bool is the octet 0 / 1, as
-// true == byte(1)); string/runes/bytes are the run class; everything else has no
-// reading here and raises. Range failures name the range, not the type.
+// bytesEncodeMatchArg is the add side's reading on a bytes receiver (splice's items once checked, map's and
+// flat_map's results): text content as OCTETS. byte/rune/in-range int/bool are the element class (a rune
+// contributes its UTF-8 octets, 1-4 of them; a bool is the octet 0 / 1, as a byte slot stores it);
+// string/runes/bytes are the run class; everything else has no reading here and raises. Range failures name the
+// range, not the type. A parameter that reads a piece of the receiver is declared `bytes` and reads through
+// textParam and bytesOctets instead, which take no int and no bool.
 //
 // PURE by contract.
 func bytesEncodeMatchArg(name string, a Value) ([]byte, bool, error) {
@@ -893,15 +896,14 @@ func bytesEncodeMatchArg(name string, a Value) ([]byte, bool, error) {
 // ---------------------------------------------------------------------------
 // The match members, value form: contains / contains_only / count / keep / remove (+ _in_place).
 //
-// On a text receiver every accepted argument is TEXT CONTENT (bytesEncodeMatchArg), matched as a run of octets —
-// a single octet is just a run of one, and a multi-octet rune is a run:
-//   - text content     a run; several arguments form a set of runs
+// Every argument is declared `bytes`: text or a symbol (textParam), read as its octets (bytesOctets) and matched as
+// a run of octets — a byte is a run of one, a rune the run of its UTF-8 octets:
+//   - text content     a run; several arguments form a set of runs, octets and pieces mixed freely
 // Every member takes at least one argument (the dispatcher refuses none).
 //
-// contains_only asks about single octets, so every argument must be exactly one octet — never a run. A set may not
-// mix element-typed arguments (byte/rune/int) with text-typed ones (string/runes/bytes) where it reads runs. A
-// function is never a value to match: it raises at the argument, naming the test form. Runs match leftmost-longest
-// and never overlap.
+// contains_only asks about single octets, so every argument must be exactly one octet — never a run (oneOctet:
+// another length raises invalid_value). A function is never a value to match: it raises at the argument, naming
+// the test form. Runs match leftmost-longest and never overlap.
 // ---------------------------------------------------------------------------
 
 // bytesMatch is a match member's argument list after reading; exactly one reading is set (elems for
@@ -911,48 +913,25 @@ type bytesMatch struct {
 	runs  [][]byte // contains/count/keep/remove: a set of runs
 }
 
-// bytesReadMatchArgs reads a value form's arguments; test names its test form, for the refusal of a function.
-// octets is true for contains_only, which reads each argument as exactly one octet instead of a run.
+// bytesReadMatchArgs reads a value form's arguments, declared `bytes x, bytes ...more`; test names its test form,
+// for the refusal of a function. octets is true for contains_only, which reads each argument as exactly one octet
+// instead of a run (oneOctet: another length raises invalid_value).
 func bytesReadMatchArgs(name, test string, args []Value, octets bool) (bytesMatch, error) {
-	for _, a := range args {
-		if IsFunctionValue(a) {
-			return bytesMatch{}, seq.ErrFunctionAsValue(name, test, a.TypeName())
-		}
-	}
-	if err := refuseArrayArgs(name, octetArgKind, "s", args); err != nil {
-		return bytesMatch{}, err
-	}
-
-	runs := make([][]byte, 0, len(args))
-	sawSymbol, sawText := false, false
-	for _, a := range args {
-		run, isSymbol, err := bytesEncodeMatchArg(name, a)
-		if err != nil {
-			return bytesMatch{}, err
-		}
-		if isSymbol {
-			sawSymbol = true
-		} else {
-			sawText = true
-		}
-		runs = append(runs, run)
-	}
-
 	if octets {
-		elems := make([]byte, 0, len(runs))
-		for i, r := range runs {
-			if len(r) != 1 {
-				got := fmt.Sprintf("%s of %d octets", args[i].TypeName(), len(r))
-				return bytesMatch{}, errs.NewInvalidArgumentTypeError(name, "argument", "one octet (this member declares no run reading)", got)
+		elems := make([]byte, 0, len(args))
+		for i, a := range args {
+			b, err := oneOctet(name, seq.ArgName(i, "x", "more"), test, "s", a, nil)
+			if err != nil {
+				return bytesMatch{}, err
 			}
-			elems = append(elems, r[0])
+			elems = append(elems, b)
 		}
 		return bytesMatch{elems: elems}, nil
 	}
-	if sawSymbol && sawText {
-		return bytesMatch{}, seq.ErrMixedSet(name)
+	if err := textParams(name, bytesTypeName, test, "s", args, "x", "more"); err != nil {
+		return bytesMatch{}, err
 	}
-	return bytesMatch{runs: runs}, nil
+	return bytesMatch{runs: bytesRunSet(args)}, nil
 }
 
 // matches reports whether octet r matches an element-wise reading (anything but runs).
@@ -1261,53 +1240,20 @@ func bytesSplitPieces(vm VM, name string, v Value, args []Value) (Value, error) 
 
 // ---------------------------------------------------------------------------
 // The locators: index(x[, default]) / index_last(x[, default]) — the position of the first / last match,
-// counted in octets. The argument's type selects the reading:
-//   - text content     a contiguous run (string, runes or bytes)
-//   - anything else    one octet, compared with ==; a value that is not one octet raises
-// A function raises (the test form is index_if / index_last_if). A miss raises not_found unless the trailing
-// default is given. Never variadic: the second slot is the default.
+// counted in octets. x is declared `bytes`: text or a symbol, read as its octets and found as a contiguous run (a
+// byte a run of one, a rune the run of its UTF-8 octets). A function raises (the test form is index_if /
+// index_last_if). A miss raises not_found unless the trailing default is given. Never variadic: the second slot is
+// the default.
 // ---------------------------------------------------------------------------
 
-// bytesLocate is the body of index and index_last; name is the member called and test its test form, for the
-// errors.
-func bytesLocate(name, test string, v Value, args []Value, last bool) (Value, error) {
+// bytesLocate is the body of index and index_last, its parameters read (withDefault, textParam); name is the
+// member called, for the errors.
+func bytesLocate(name string, v Value, args []Value, last bool) (Value, error) {
 	if len(args) > 2 {
 		return Undefined, ErrArgCount
 	}
-	if IsFunctionValue(args[0]) {
-		return Undefined, seq.ErrFunctionAsValue(name, test, args[0].TypeName())
-	}
-	if err := refuseArrayArgs(name, octetArgKind, "", args[:1]); err != nil {
-		return Undefined, err
-	}
 	elems := (*Bytes)(v.Ptr).Elements
-	needle, dflt := args[0], args[1:]
-
-	if needle.Type == value.String || needle.Type == value.Runes || needle.Type == value.Bytes {
-		run, ok := needle.AsBytes()
-		if !ok {
-			return Undefined, errs.NewInvalidArgumentTypeError(name, "first", "text content", needle.TypeName())
-		}
-		return locatorAnswer(name, bytesIndexRun(elems, run, last), dflt)
-	}
-
-	enc, isElement, err := bytesEncodeMatchArg(name, needle)
-	if err != nil {
-		return Undefined, err
-	}
-	if !isElement || len(enc) != 1 {
-		return Undefined, seq.ErrNotOneElement(name)
-	}
-	idx := -1
-	for i, e := range elems {
-		if ByteValue(e).Equal(needle) {
-			idx = i
-			if !last {
-				break
-			}
-		}
-	}
-	return locatorAnswer(name, idx, dflt)
+	return locatorAnswer(name, bytesIndexRun(elems, bytesOctets(args[0]), last), args[1:])
 }
 
 // bytesIndexRun is seq.IndexRun on octets, through the standard library's searcher.
@@ -1323,75 +1269,77 @@ func bytesIndexRun(elems, run []byte, last bool) int {
 
 // ---------------------------------------------------------------------------
 // The structural members: the trim family, the anchored pair (has_/remove_ prefix/suffix), replace, and the pads.
-// Every argument is text content (bytesEncodeMatchArg); none of them takes a test (the test forms are above).
+// Every argument is declared `bytes` (textParam), read as its octets (bytesOctets); none of them takes a test (the
+// test forms are above).
 //   - trim*            a set of single octets, stripped repeat-while; no argument = ASCII whitespace ∪ NUL (text.IsBlankByte);
 //                      a function raises, naming the test form (trim_if, …)
-//   - *_prefix/suffix  a homogeneous set of runs; the longest anchored run wins; remove_* removes it once
+//   - *_prefix/suffix  a set of runs (an octet a run of one); the longest anchored run wins; remove_* removes it once
 //   - replace(old, new) every occurrence of the run old, leftmost and non-overlapping; an empty old matches nothing
 //   - pad_*(n[, fill]) n counts octets; the fill is exactly one octet, the space by default
 // ---------------------------------------------------------------------------
 
-// bytesReadElementSet reads a set of single octets (the trim family's set, the pads' fill): each argument must be
-// one octet. A text-typed argument or a function raises with refuse, the member's own statement of what it
-// takes.
-func bytesReadElementSet(name string, args []Value, refuse, hint string) ([]byte, error) {
+// bytesOctets answers the octets of a, an argument textParam accepted for a `bytes` parameter, as a declared bytes
+// slot converts it: a byte its octet, a rune its UTF-8 octets (an escape its one octet), text its octets.
+func bytesOctets(a Value) []byte {
+	switch a.Type {
+	case value.Byte:
+		return []byte{byte(a.Data)}
+	case value.Rune:
+		return []byte(text.EncodeRuneText(rune(a.Data)))
+	case value.Bytes:
+		return (*Bytes)(a.Ptr).Elements
+	}
+	b, _ := a.AsBytes()
+	return b
+}
+
+// bytesRunSet answers the runs of arguments textParams accepted (the match members, split, split_once, the anchored
+// pair): each argument its octets (bytesOctets), so one set may mix octets and pieces.
+func bytesRunSet(args []Value) [][]byte {
+	runs := make([][]byte, len(args))
+	for i, a := range args {
+		runs[i] = bytesOctets(a)
+	}
+	return runs
+}
+
+// oneOctet reads the parameter param of name, declared `bytes`, that takes exactly one octet (the trim set's member,
+// contains_only's set, a pad's fill, pick's default): the type checked by textParam (test and recv as there), then
+// the value — its octets (bytesOctets) one —; another length raises invalid_value, with hint where it is not nil.
+func oneOctet(name, param, test, recv string, a Value, hint func() string) (byte, error) {
+	if err := textParam(name, param, bytesTypeName, test, recv, a); err != nil {
+		return 0, err
+	}
+	bs := bytesOctets(a)
+	if len(bs) != 1 {
+		e := errs.NewInvalidValueError(fmt.Sprintf("(%s) argument %s expects one octet, got %s of %d octets", name, param, DeclaredTypeName(a), len(bs)))
+		e.Hint = hint
+		return 0, e
+	}
+	return bs[0], nil
+}
+
+// oneOctetHint is the hint of a text of several octets where every argument is one octet (the trim set).
+func oneOctetHint() string { return "one argument is one octet: write the octet as b'x'" }
+
+// bytesOctetSet reads the trim family's set on bytes, declared `bytes ...set`: every argument one octet (oneOctet;
+// a function names the test form test, a longer text gets the hint to write one octet per argument).
+func bytesOctetSet(name, test string, args []Value) ([]byte, error) {
 	set := make([]byte, 0, len(args))
-	for _, a := range args {
-		if IsFunctionValue(a) { // the hint is about sequences: none for a function
-			return nil, elementRefusal(name, refuse, "", a.TypeName())
-		}
-		enc, isElement, err := bytesEncodeMatchArg(name, a)
+	for i, a := range args {
+		b, err := oneOctet(name, seq.ArgName(i, "set"), test, "s", a, oneOctetHint)
 		if err != nil {
 			return nil, err
 		}
-		if !isElement {
-			return nil, elementRefusal(name, refuse, hint, a.TypeName())
-		}
-		if len(enc) != 1 {
-			return nil, seq.ErrNotOneElement(name)
-		}
-		set = append(set, enc[0])
+		set = append(set, b)
 	}
 	return set, nil
 }
 
-// bytesReadRunSet reads a homogeneous set of runs (the anchored pair, split, split_once): an element-typed argument
-// is a run of its encoding, but one call may not mix element-typed and text-typed arguments. A function raises
-// with onFunction, the member's own statement of what it takes.
-func bytesReadRunSet(name string, args []Value, onFunction, hint string) ([][]byte, error) {
-	if err := refuseArrayArgs(name, octetArgKind, "s", args); err != nil {
-		return nil, err
-	}
-	runs := make([][]byte, 0, len(args))
-	sawElement, sawText := false, false
-	for _, a := range args {
-		if IsFunctionValue(a) {
-			return nil, elementRefusal(name, onFunction, hint, a.TypeName())
-		}
-		run, isElement, err := bytesEncodeMatchArg(name, a)
-		if err != nil {
-			return nil, err
-		}
-		if isElement {
-			sawElement = true
-		} else {
-			sawText = true
-		}
-		runs = append(runs, run)
-	}
-	if sawElement && sawText {
-		return nil, seq.ErrMixedSet(name)
-	}
-	return runs, nil
-}
-
 // bytesTrimmed answers the receiver without its leading (start) and/or trailing (end) octets that belong to the
-// set. The name is the member called and test its test form, for the errors (refuseTextSetArgs).
+// set. The name is the member called and test its test form, for the errors (bytesOctetSet).
 func bytesTrimmed(name, test string, v Value, args []Value, start, end bool) ([]byte, error) {
-	if err := refuseTextSetArgs(name, test, octetElemKind, "octet", "b'x'", args); err != nil {
-		return nil, err
-	}
-	set, err := bytesReadElementSet(name, args, octetElemKind, "")
+	set, err := bytesOctetSet(name, test, args)
 	if err != nil {
 		return nil, err
 	}
@@ -1420,10 +1368,10 @@ func bytesTrimmed(name, test string, v Value, args []Value, start, end bool) ([]
 // the end) of the receiver, or -1 when none is. The empty run is anchored everywhere. The name is the member
 // called, for the errors.
 func bytesAnchoredRun(name string, v Value, args []Value, suffix bool) (int, error) {
-	runs, err := bytesReadRunSet(name, args, "an element or a run (no predicate reading)", anchoredFunctionHint(suffix))
-	if err != nil {
+	if err := anchoredParams(name, bytesTypeName, args, suffix); err != nil {
 		return 0, err
 	}
+	runs := bytesRunSet(args)
 	elems := (*Bytes)(v.Ptr).Elements
 	best := -1
 	for _, r := range runs {
@@ -1460,19 +1408,13 @@ func bytesWithoutAnchored(name string, v Value, args []Value, suffix bool) ([]by
 }
 
 // bytesReplaced answers the receiver with every occurrence of the run old (args[0]) replaced by new (args[1]); each
-// argument is read on its own, an element being a run of one. A function as old raises, naming the test form test;
+// argument is read on its own, an octet being a run of one. A function as old raises, naming the test form test;
 // new is read by bytesReadReplacement. The name is the member called, for the errors.
 func bytesReplaced(name, test string, v Value, args []Value) ([]byte, error) {
-	if IsFunctionValue(args[0]) {
-		return nil, seq.ErrFunctionAsValue(name, test, args[0].TypeName())
-	}
-	if err := refuseArrayArgs(name, octetArgKind, "", args[:1]); err != nil {
+	if err := textParam(name, "old", bytesTypeName, test, "", args[0]); err != nil {
 		return nil, err
 	}
-	old, _, err := bytesEncodeMatchArg(name, args[0])
-	if err != nil {
-		return nil, err
-	}
+	old := bytesOctets(args[0])
 	repl, err := bytesReadReplacement(name, args[1])
 	if err != nil {
 		return nil, err
@@ -1506,14 +1448,13 @@ func bytesReplaced(name, test string, v Value, args []Value) ([]byte, error) {
 	return out, nil
 }
 
-// bytesReadReplacement reads the new of replace and replace_if: text content as octets, an element being a run of
-// one; an array raises (one value), and so does anything that is not text content, a function included.
+// bytesReadReplacement reads the new of replace and replace_if, declared `bytes new`: text or a symbol as its
+// octets; anything else — an array (one value), a function — is refused (textParam).
 func bytesReadReplacement(name string, a Value) ([]byte, error) {
-	if a.Type == value.Array {
-		return nil, seq.ErrArrayArgument(name, octetArgKind, "")
+	if err := textParam(name, "new", bytesTypeName, "", "", a); err != nil {
+		return nil, err
 	}
-	repl, _, err := bytesEncodeMatchArg(name, a)
-	return repl, err
+	return bytesOctets(a), nil
 }
 
 // bytesPadded answers the receiver filled at the front (start) or the end up to n octets; a width at or below the
@@ -1522,20 +1463,15 @@ func bytesPadded(name string, v Value, args []Value, start bool) ([]byte, error)
 	if len(args) > 2 {
 		return nil, ErrArgCount
 	}
-	n, err := IntArg(name, "first", args[0])
+	n, err := IntArg(name, "n", args[0])
 	if err != nil {
 		return nil, err
 	}
 	fill := byte(' ')
 	if len(args) == 2 {
-		if err := refuseArrayArgs(name, octetElemKind, "", args[1:]); err != nil {
+		if fill, err = oneOctet(name, "fill", "", "", args[1], func() string { return fillRunHint }); err != nil {
 			return nil, err
 		}
-		set, err := bytesReadElementSet(name, args[1:], "one fill element", fillRunHint)
-		if err != nil {
-			return nil, err
-		}
-		fill = set[0]
 	}
 	elems := (*Bytes)(v.Ptr).Elements
 	if n <= int64(len(elems)) {
@@ -1553,8 +1489,8 @@ func bytesPadded(name string, v Value, args []Value, start bool) ([]byte, error)
 }
 
 // ---------------------------------------------------------------------------
-// split(...seps) and split_once(sep, ...more): a separator is a run (an element being a run of one) or a homogeneous
-// set of runs; split's no-argument form is ASCII whitespace ∪ NUL (text.IsBlankByte). Runs match leftmost-longest and never
+// split(...seps) and split_once(sep, ...more): a separator is a run (an octet being a run of one) or a set of runs;
+// split's no-argument form is ASCII whitespace ∪ NUL (text.IsBlankByte). Runs match leftmost-longest and never
 // overlap; an empty run matches nothing. A function raises, naming the test form: split_if(pred) /
 // split_once_if(pred) split at every / the first octet that passes.
 // ---------------------------------------------------------------------------
@@ -1564,15 +1500,14 @@ func bytesPiece(elems []byte) Value {
 	return NewBytesValue(slices.Clone(elems), false)
 }
 
-// bytesReadSeparators reads the separators of split / split_once: a function anywhere raises first, naming the test
-// form test; then a homogeneous set of runs (bytesReadRunSet).
-func bytesReadSeparators(name, test string, args []Value) ([][]byte, error) {
-	for _, a := range args {
-		if IsFunctionValue(a) {
-			return nil, seq.ErrFunctionAsValue(name, test, a.TypeName())
-		}
+// bytesReadSeparators reads the separators of split / split_once, bound to params (split's `seps`, split_once's
+// `sep`, `more`): the bytes parameters checked in order — a function names the test form test —, then a set of
+// runs, an octet being a run of one (bytesRunSet).
+func bytesReadSeparators(name, test string, args []Value, params ...string) ([][]byte, error) {
+	if err := textParams(name, bytesTypeName, test, "s", args, params...); err != nil {
+		return nil, err
 	}
-	return bytesReadRunSet(name, args, octetArgKind, "")
+	return bytesRunSet(args), nil
 }
 
 // bytesSplitOnceAnswer is split_once's / split_once_if's answer over the octets elems cut at [at, at+n): always
@@ -1593,21 +1528,24 @@ func bytesSplitOnceAnswer(elems []byte, at, n int) Value {
 // ---------------------------------------------------------------------------
 // The add and edit members: chunk, slice_view, splice, insert, concat, concat_first, push, push_first (slice is
 // the Slice hook's member spelling). concat/concat_first take what + takes — text or a symbol, joined in argument
-// order; splice's inserts are text content (a run, or an element — an int octet included); push/push_first/insert
-// take exactly one octet per argument. An array argument raises everywhere: the caller spreads it.
+// order (`bytes ...xs`); splice's inserts are `bytes | byte` (a run, or one octet — an int octet and a bool
+// included); push/push_first/insert take exactly one octet per argument (`byte ...items`). An array argument raises
+// everywhere: the caller spreads it.
 // ---------------------------------------------------------------------------
 
-// bytesConcatItems reads concat/concat_first's operands: each is what the + operator accepts (refuseTextConcatArgs),
-// joined in argument order — x.concat("ab", 'c') is x + "ab" + 'c'. push is the element verb a refusal names.
+// bytesConcatItems reads concat/concat_first's operands, declared `bytes ...xs`: each is what the + operator
+// accepts (textConcatParams), joined in argument order — x.concat("ab", 'c') is x + "ab" + 'c'. push is the element
+// verb a refusal names.
 func bytesConcatItems(name, push string, args []Value) ([]byte, error) {
-	if err := refuseTextConcatArgs(name, push, args); err != nil {
+	if err := textConcatParams(name, bytesTypeName, push, args); err != nil {
 		return nil, err
 	}
 	return bytesAddItems(name, args)
 }
 
-// bytesAddItems reads text content in argument order (concat's operands once checked, splice's inserts): a run
-// joins its octets, an element — a byte, a rune (its UTF-8 octets), an int octet — is its octets.
+// bytesAddItems reads text content in argument order (concat's operands once checked, splice's inserts once
+// checked by bytesItems): a run joins its octets, an element — a byte, a rune (its UTF-8 octets), an int octet, a
+// bool's 0 / 1 — is its octets.
 func bytesAddItems(name string, args []Value) ([]byte, error) {
 	items := make([]byte, 0, len(args))
 	for _, a := range args {
@@ -1620,32 +1558,93 @@ func bytesAddItems(name string, args []Value) ([]byte, error) {
 	return items, nil
 }
 
-// bytesPushItems reads push/push_first/insert's elements: each argument must be exactly one octet — a text
-// argument raises even at length 1, which is the member's purpose (concat/concat_first take text); an array
-// raises with the hint to spread it. A bool is the element 0 / 1, as an element store reads it.
-func bytesPushItems(name string, args []Value) ([]byte, error) {
-	if err := refuseArrayArgs(name, octetElemKind, "s", args); err != nil {
-		return nil, err
-	}
-	return bytesReadElementSet(name, boolsAsInts(args), "one element", pushTextHint(name))
+// octetRangeError is the refusal of an int given to the parameter param of name that stores it as one octet (a
+// byte slot: push's, insert's, splice's items) outside [0, 255]: invalid_value naming the parameter, worded as the
+// declared byte slot's store.
+func octetRangeError(name, param string, n int64) error {
+	return errs.NewInvalidValueError(fmt.Sprintf("(%s) argument %s %s", name, param, byteRangeDetail(n)))
 }
 
-// bytesPickFill reads the default of bytes' pick: exactly one element, read by push's element reader
-// (bytesPushItems), so the default takes what push takes and raises the kind push raises; a value that is no
-// element is refused naming the default.
-func bytesPickFill(name string, args []Value) ([]Value, error) {
-	if len(args) != 2 {
-		return nil, nil // no default; a count above it is the caller's to refuse
+// byteItems reads the items of push, push_first and insert (+ _in_place) on bytes, declared `byte ...items`: each
+// argument exactly one octet, as a declared byte slot stores it — a byte; an int in [0, 255] or a bool (0 / 1) (an
+// int outside it raises invalid_value); a rune that is ASCII or an octet escape (another rune raises invalid_value:
+// its octets are several). Any other type is refused, worded as the slot's: a piece of text with the hint naming
+// the member that adds text (pushTextHint), an array with the call that spreads it — s.name(xs...), or with call
+// (`(i, xs...)`, insert's) the whole parameter list.
+func byteItems(name string, args []Value, call string) ([]byte, error) {
+	items := make([]byte, len(args))
+	for i, a := range args {
+		param := seq.ArgName(i, "items")
+		switch a.Type {
+		case value.Byte:
+			items[i] = byte(a.Data)
+			continue
+		case value.Int, value.Bool:
+			n := int64(a.Data)
+			if n < 0 || n > 255 {
+				return nil, octetRangeError(name, param, n)
+			}
+			items[i] = byte(n)
+			continue
+		case value.Rune:
+			b, ok := a.AsByte()
+			if !ok {
+				return nil, errs.NewInvalidValueError(fmt.Sprintf("(%s) argument %s %s", name, param, runeOctetDetail(a)))
+			}
+			items[i] = b
+			continue
+		}
+		e := paramTypeError(name, param, byteTypeName, a)
+		switch a.Type {
+		case value.Array:
+			if call == "" {
+				e.Hint = errs.AsError(seq.ErrArrayArgument(name, byteTypeName, "s."+name)).Hint
+			} else {
+				e.Hint = errs.AsError(seq.ErrArrayArgumentCall(name, byteTypeName, "s", call)).Hint
+			}
+		case value.String, value.Runes, value.Bytes:
+			if h := pushTextHint(name); h != "" {
+				e.Hint = func() string { return h }
+			}
+		}
+		return nil, e
 	}
-	switch args[1].Type {
-	case value.Byte, value.Int, value.Rune:
-		set, err := bytesPushItems(name, args[1:2])
+	return items, nil
+}
+
+// bytesItems is the parameter check of splice's (+ _in_place) items on bytes, declared `bytes | byte ...items`: text
+// or a symbol (isTextValue: a rune its UTF-8 octets), or one octet — an int in [0, 255] (else invalid_value), a bool
+// (0 / 1); any other type is refused, worded as the slot's, an array with the hint to spread it into the call.
+func bytesItems(name string, args []Value) error {
+	for i, a := range args {
+		if isTextValue(a) || a.Type == value.Bool {
+			continue
+		}
+		if a.Type == value.Int {
+			if n := int64(a.Data); n < 0 || n > 255 {
+				return octetRangeError(name, seq.ArgName(i, "items"), n)
+			}
+			continue
+		}
+		e := paramTypeError(name, seq.ArgName(i, "items"), bytesTypeName+" | "+byteTypeName, a)
+		if a.Type == value.Array {
+			e.Hint = errs.AsError(seq.ErrArrayArgumentCall(name, bytesTypeName, "s", "(start, n, xs...)")).Hint
+		}
+		return e
+	}
+	return nil
+}
+
+// pickOctetFill is memberPick's reader of bytes' `bytes default`: exactly one octet (oneOctet), filling a miss as
+// one byte.
+func pickOctetFill(name string) func(Value) ([]Value, error) {
+	return func(d Value) ([]Value, error) {
+		b, err := oneOctet(name, "default", "", "", d, nil)
 		if err != nil {
 			return nil, err
 		}
-		return []Value{ByteValue(set[0])}, nil
+		return []Value{ByteValue(b)}, nil
 	}
-	return nil, errs.NewInvalidArgumentTypeError(name, "default", "one element (a byte, an int in [0, 255], or a rune of one octet)", args[1].TypeName())
 }
 
 // bytesDeduped answers the elements with each run of equal neighbors collapsed to one.
@@ -1672,9 +1671,9 @@ func bytesUniqueElements(elems []byte) []byte {
 	return out
 }
 
-// bytesTypeContains is the `in` operator: every accepted operand is text content as OCTETS, matched
-// as a run (the member's own acceptance — an out-of-range int now raises, never a silent false); a
-// function raises.
+// bytesTypeContains is the `in` operator: contains narrowed to one operand — text or a symbol, as its OCTETS,
+// matched as a run; an int and a bool are no text (an int names the octet's spelling, byte(n), where it is one);
+// a function raises.
 func bytesTypeContains(v Value, e Value) (bool, error) {
 	if IsFunctionValue(e) {
 		return false, inTestRefusal(true)
@@ -1682,9 +1681,11 @@ func bytesTypeContains(v Value, e Value) (bool, error) {
 	if e.Type == value.Array {
 		return false, seq.ErrArrayArgument("in", octetArgKind, "s.contains")
 	}
-	run, _, err := bytesEncodeMatchArg("in", e)
-	if err != nil {
-		return false, err
+	if e.Type == value.Int {
+		return false, intInBytesError(e)
 	}
-	return bytes.Contains((*Bytes)(v.Ptr).Elements, run), nil
+	if !isTextValue(e) {
+		return false, errs.NewInvalidArgumentTypeError("in", "argument", octetArgKind, e.TypeName())
+	}
+	return bytes.Contains((*Bytes)(v.Ptr).Elements, bytesOctets(e)), nil
 }
