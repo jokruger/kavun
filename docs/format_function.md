@@ -21,8 +21,9 @@ io.print(format("n = {x:{fmt}}", {x: 42, fmt: "05d"})) // n = 00042
 format(template: string, args: array | dict | record) -> string
 ```
 
-- `template` must be a `string`, `runes` or `bytes`.
-- `args` must be either an `array` (for indexed placeholders) or a `dict` / `record` (for named placeholders).
+- `template` is a text parameter: a `string`, `runes` or `bytes`, or a `rune` or `byte` as its one-symbol text.
+- `args` must be either an `array` (for indexed placeholders) or a `dict` / `record` (for named placeholders); the
+  other container for the template's mode raises `invalid_value` — the type is right, the template wants the other.
 
 The template's _mode_ (named vs. indexed) is locked by its first placeholder and every subsequent placeholder must use
 the same mode. Mixing the two in a single template is an error.
@@ -74,8 +75,8 @@ These restrictions are intentional — they keep the template parser small, fast
 | `args` is not an array, dict, or record                   | invalid argument type        |
 | Mixing named and indexed placeholders in one template     | logic error (template parse) |
 | Template syntax error (bare `}`, empty `{}`, etc.)        | logic error (template parse) |
-| Template uses indexed placeholders but `args` isn't array | logic error                  |
-| Template uses named placeholders but `args` is array      | logic error                  |
+| Template uses indexed placeholders but `args` isn't array | invalid value                |
+| Template uses named placeholders but `args` is array      | invalid value                |
 | Index out of range                                        | logic error                  |
 | Missing key                                               | logic error                  |
 | Spec reference is not text (string, runes, bytes, rune, byte) | invalid argument type    |

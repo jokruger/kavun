@@ -1087,6 +1087,17 @@ func TestEmbedderFreeConversions(t *testing.T) {
 	expectRun(t, `out = array(x)[0] == x`, empty, true)
 }
 
+// A builtin that works through a type hook serves a host type implementing it (P-28), though its header names the
+// builtin types only: len through Len, copy_shallow through Copy, freeze_shallow through the header; a host type
+// without the hook keeps the hook's own refusal (remove: no Delete hook, not_deletable).
+func TestBuiltinsServeHostTypeHooks(t *testing.T) {
+	xs := Opts().Symbol("x", NewStringArrayValue([]string{"a", "b", "c"})).Skip2ndPass()
+	expectRun(t, `out = len(x)`, xs, 3)
+	expectRun(t, `out = copy_shallow(x) == x`, xs, true)
+	expectRun(t, `out = is_immutable(freeze_shallow(x))`, xs, true)
+	expectError(t, `remove(x, "a")`, xs, "not_deletable")
+}
+
 // An embedder module is a type in the embedder range: it can answer a fresh value per import through New and amend
 // its descriptor before Register; UnregisterModule removes it again.
 func TestEmbedderModule(t *testing.T) {

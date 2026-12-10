@@ -51,10 +51,9 @@ var BuiltinFunctionNames []string
 // nothing), `record`, which has no members (`array(r)`, `dict(r)`, `record(r)`, and the components forms
 // `time(r)` / `date(r)`), and an embedder's own type, whose hooks answer when it declares no member.
 // - **The explicit fallback is the member form's**: `x.T(default)` answers the default instead of raising on a
-// failed conversion. The fallback is the *opt-out*: on every builtin type but `int`, `float`, `decimal`, `time`
-// and `date` (and the module-owned types) the member declares it `[T ?default]` — a `T` or `undefined`, an
-// accepted type converted and another raising `invalid_argument_type` —; on those it is taken as given. A default
-// of the conversion's own type is answered **as-is** —
+// failed conversion. The fallback is the *opt-out*: on every builtin type the member declares it `[T ?default]` —
+// a `T` or `undefined`, an accepted type converted and another raising `invalid_argument_type` —; on the
+// module-owned types it is taken as given. A default of the conversion's own type is answered **as-is** —
 // a container default is **not** copied, unlike a converted value: nothing was converted, so nothing was
 // built. `undefined.array(def)` answers `def` itself; `array(def)` answers a new array. The free form takes
 // no fallback — `int("bad", 0)` raises `wrong_num_arguments`.
@@ -155,7 +154,7 @@ var BuiltinFunctionNames []string
 // type_name({})      // => "record"
 // ```
 //
-//kavun:builtin type_name slot=28 pure (x) -> string
+//kavun:builtin type_name slot=28 pure func(any x) string
 func builtinTypeName(vm core.VM, args []core.Value) (core.Value, error) {
 	// classification names types: scripts branch on bare lowercase names, so the
 	// four function kinds answer "function" uniformly and the kind/arity detail
@@ -169,7 +168,7 @@ func builtinTypeName(vm core.VM, args []core.Value) (core.Value, error) {
 
 // Report whether `x` is exactly a `string`, with no coercion.
 //
-//kavun:builtin is_string slot=14 pure (x) -> bool
+//kavun:builtin is_string slot=14 pure func(any x) bool
 func builtinIsString(vm core.VM, args []core.Value) (core.Value, error) {
 	if args[0].Type == value.String {
 		return core.True, nil
@@ -179,7 +178,7 @@ func builtinIsString(vm core.VM, args []core.Value) (core.Value, error) {
 
 // Report whether `x` is exactly a `runes`, with no coercion.
 //
-//kavun:builtin is_runes slot=37 pure (x) -> bool
+//kavun:builtin is_runes slot=37 pure func(any x) bool
 func builtinIsRunes(vm core.VM, args []core.Value) (core.Value, error) {
 	if args[0].Type == value.Runes {
 		return core.True, nil
@@ -189,7 +188,7 @@ func builtinIsRunes(vm core.VM, args []core.Value) (core.Value, error) {
 
 // Report whether `x` is exactly an `int`, with no coercion.
 //
-//kavun:builtin is_int slot=12 pure (x) -> bool
+//kavun:builtin is_int slot=12 pure func(any x) bool
 func builtinIsInt(vm core.VM, args []core.Value) (core.Value, error) {
 	if args[0].Type == value.Int {
 		return core.True, nil
@@ -199,7 +198,7 @@ func builtinIsInt(vm core.VM, args []core.Value) (core.Value, error) {
 
 // Report whether `x` is exactly a `float`, with no coercion.
 //
-//kavun:builtin is_float slot=13 pure (x) -> bool
+//kavun:builtin is_float slot=13 pure func(any x) bool
 func builtinIsFloat(vm core.VM, args []core.Value) (core.Value, error) {
 	if args[0].Type == value.Float {
 		return core.True, nil
@@ -209,7 +208,7 @@ func builtinIsFloat(vm core.VM, args []core.Value) (core.Value, error) {
 
 // Report whether `x` is exactly a `decimal`, with no coercion.
 //
-//kavun:builtin is_decimal slot=35 pure (x) -> bool
+//kavun:builtin is_decimal slot=35 pure func(any x) bool
 func builtinIsDecimal(vm core.VM, args []core.Value) (core.Value, error) {
 	if args[0].Type == value.Decimal {
 		return core.True, nil
@@ -219,7 +218,7 @@ func builtinIsDecimal(vm core.VM, args []core.Value) (core.Value, error) {
 
 // Report whether `x` is exactly a `bool`, with no coercion.
 //
-//kavun:builtin is_bool slot=15 pure (x) -> bool
+//kavun:builtin is_bool slot=15 pure func(any x) bool
 func builtinIsBool(vm core.VM, args []core.Value) (core.Value, error) {
 	if args[0].Type == value.Bool {
 		return core.True, nil
@@ -229,7 +228,7 @@ func builtinIsBool(vm core.VM, args []core.Value) (core.Value, error) {
 
 // Report whether `x` is exactly a `byte`, with no coercion.
 //
-//kavun:builtin is_byte slot=39 pure (x) -> bool
+//kavun:builtin is_byte slot=39 pure func(any x) bool
 func builtinIsByte(vm core.VM, args []core.Value) (core.Value, error) {
 	if args[0].Type == value.Byte {
 		return core.True, nil
@@ -239,7 +238,7 @@ func builtinIsByte(vm core.VM, args []core.Value) (core.Value, error) {
 
 // Report whether `x` is exactly a `rune`, with no coercion.
 //
-//kavun:builtin is_rune slot=16 pure (x) -> bool
+//kavun:builtin is_rune slot=16 pure func(any x) bool
 func builtinIsRune(vm core.VM, args []core.Value) (core.Value, error) {
 	if args[0].Type == value.Rune {
 		return core.True, nil
@@ -249,7 +248,7 @@ func builtinIsRune(vm core.VM, args []core.Value) (core.Value, error) {
 
 // Report whether `x` is exactly a `bytes`, with no coercion.
 //
-//kavun:builtin is_bytes slot=17 pure (x) -> bool
+//kavun:builtin is_bytes slot=17 pure func(any x) bool
 func builtinIsBytes(vm core.VM, args []core.Value) (core.Value, error) {
 	if args[0].Type == value.Bytes {
 		return core.True, nil
@@ -263,7 +262,7 @@ func builtinIsBytes(vm core.VM, args []core.Value) (core.Value, error) {
 // is_array([1, 2])   // => true
 // ```
 //
-//kavun:builtin is_array slot=18 pure (x) -> bool
+//kavun:builtin is_array slot=18 pure func(any x) bool
 func builtinIsArray(vm core.VM, args []core.Value) (core.Value, error) {
 	if args[0].Type == value.Array {
 		return core.True, nil
@@ -273,7 +272,7 @@ func builtinIsArray(vm core.VM, args []core.Value) (core.Value, error) {
 
 // Report whether `x` is exactly a `record`, with no coercion.
 //
-//kavun:builtin is_record slot=20 pure (x) -> bool
+//kavun:builtin is_record slot=20 pure func(any x) bool
 func builtinIsRecord(vm core.VM, args []core.Value) (core.Value, error) {
 	if args[0].Type == value.Record {
 		return core.True, nil
@@ -283,7 +282,7 @@ func builtinIsRecord(vm core.VM, args []core.Value) (core.Value, error) {
 
 // Report whether `x` is exactly a `dict`, with no coercion.
 //
-//kavun:builtin is_dict slot=31 pure (x) -> bool
+//kavun:builtin is_dict slot=31 pure func(any x) bool
 func builtinIsDict(vm core.VM, args []core.Value) (core.Value, error) {
 	if args[0].Type == value.Dict {
 		return core.True, nil
@@ -293,7 +292,7 @@ func builtinIsDict(vm core.VM, args []core.Value) (core.Value, error) {
 
 // Report whether `x` is exactly a `range`, with no coercion.
 //
-//kavun:builtin is_range slot=32 pure (x) -> bool
+//kavun:builtin is_range slot=32 pure func(any x) bool
 func builtinIsRange(vm core.VM, args []core.Value) (core.Value, error) {
 	if args[0].Type == value.IntRange {
 		return core.True, nil
@@ -309,7 +308,7 @@ func builtinIsRange(vm core.VM, args []core.Value) (core.Value, error) {
 // `freeze_shallow`ed sibling) refuses *your* writes while the other holder's writes remain visible through it —
 // see [container semantics: views](kavun:doc/container_semantics#views).
 //
-//kavun:builtin is_immutable slot=19 pure (x) -> bool
+//kavun:builtin is_immutable slot=19 pure func(any x) bool
 func builtinIsImmutable(vm core.VM, args []core.Value) (core.Value, error) {
 	// true unless the value can be mutated — exception-less; undefined cannot be, so it answers true
 	// even though the constant's header does not carry the flag
@@ -318,21 +317,21 @@ func builtinIsImmutable(vm core.VM, args []core.Value) (core.Value, error) {
 
 // Report whether `x` is exactly a `date`, with no coercion.
 //
-//kavun:builtin is_date slot=54 pure (x) -> bool
+//kavun:builtin is_date slot=54 pure func(any x) bool
 func builtinIsDate(vm core.VM, args []core.Value) (core.Value, error) {
 	return core.BoolValue(args[0].Type == value.Date), nil
 }
 
 // Report whether `x` is exactly a `uuid`, with no coercion.
 //
-//kavun:builtin is_uuid slot=56 pure (x) -> bool
+//kavun:builtin is_uuid slot=56 pure func(any x) bool
 func builtinIsUUID(vm core.VM, args []core.Value) (core.Value, error) {
 	return core.BoolValue(args[0].Type == value.UUID), nil
 }
 
 // Report whether `x` is exactly a `time`, with no coercion.
 //
-//kavun:builtin is_time slot=23 pure (x) -> bool
+//kavun:builtin is_time slot=23 pure func(any x) bool
 func builtinIsTime(vm core.VM, args []core.Value) (core.Value, error) {
 	if args[0].Type == value.Time {
 		return core.True, nil
@@ -342,7 +341,7 @@ func builtinIsTime(vm core.VM, args []core.Value) (core.Value, error) {
 
 // Report whether `x` is exactly an `error`, with no coercion.
 //
-//kavun:builtin is_error slot=24 pure (x) -> bool
+//kavun:builtin is_error slot=24 pure func(any x) bool
 func builtinIsError(vm core.VM, args []core.Value) (core.Value, error) {
 	if args[0].Type == value.Error {
 		return core.True, nil
@@ -352,7 +351,7 @@ func builtinIsError(vm core.VM, args []core.Value) (core.Value, error) {
 
 // Report whether `x` is `undefined`.
 //
-//kavun:builtin is_undefined slot=25 pure (x) -> bool
+//kavun:builtin is_undefined slot=25 pure func(any x) bool
 func builtinIsUndefined(vm core.VM, args []core.Value) (core.Value, error) {
 	if args[0].Type == value.Undefined {
 		return core.True, nil
@@ -370,7 +369,7 @@ func builtinIsUndefined(vm core.VM, args []core.Value) (core.Value, error) {
 // so one that names itself `"function"` breaks it — see [types.md § Member functions are
 // values](kavun:doc/types#member-functions-are-values).
 //
-//kavun:builtin is_function slot=26 pure (x) -> bool
+//kavun:builtin is_function slot=26 pure func(any x) bool
 func builtinIsFunction(vm core.VM, args []core.Value) (core.Value, error) {
 	return core.BoolValue(core.IsFunctionKind(args[0].Type)), nil
 }
@@ -381,14 +380,14 @@ func builtinIsFunction(vm core.VM, args []core.Value) (core.Value, error) {
 // is_callable(len)   // => true
 // ```
 //
-//kavun:builtin is_callable slot=27 pure (x) -> bool
+//kavun:builtin is_callable slot=27 pure func(any x) bool
 func builtinIsCallable(vm core.VM, args []core.Value) (core.Value, error) {
 	return core.BoolValue(args[0].IsCallable()), nil
 }
 
 // Report whether `x` can be iterated with `for … in`.
 //
-//kavun:builtin is_iterable slot=22 pure (x) -> bool
+//kavun:builtin is_iterable slot=22 pure func(any x) bool
 func builtinIsIterable(vm core.VM, args []core.Value) (core.Value, error) {
 	return core.BoolValue(args[0].IsIterable()), nil
 }
@@ -406,7 +405,7 @@ func builtinIsIterable(vm core.VM, args []core.Value) (core.Value, error) {
 // body shared" test — plain assignment (`e := d`) and `freeze_shallow` also share a body without producing a
 // view.
 //
-//kavun:builtin is_view slot=51 pure (x) -> bool
+//kavun:builtin is_view slot=51 pure func(any x) bool
 func builtinIsView(vm core.VM, args []core.Value) (core.Value, error) {
 	// Free-only with universal domain (is_view(5) is false, not an error): predicates ABOUT a value — type,
 	// capability, storage — read the header and must answer honestly on every value, record views included,
@@ -434,7 +433,7 @@ func builtinIsView(vm core.VM, args []core.Value) (core.Value, error) {
 // is_true(x)                                   // truthiness (the free spelling of x.is_true())
 // ```
 //
-//kavun:builtin is_true slot=50 pure (x) -> bool
+//kavun:builtin is_true slot=50 pure func(any x) bool
 func builtinIsTrue(vm core.VM, args []core.Value) (core.Value, error) {
 	// NOT equality with `true`: is_true([1]) is true while [1] == true is false. Raises on an error-state
 	// value (NaN).
@@ -451,22 +450,36 @@ func builtinIsTrue(vm core.VM, args []core.Value) (core.Value, error) {
 // len(x)                                       // length of a collection/text/range; raises on types with no length
 // ```
 //
-// `len(x)` raises on a type with no length — it never answers a made-up number.
+// `len(x)` raises on a type with no length — it never answers a made-up number. A rune and a byte are one-symbol
+// text, as a `string` parameter takes them: their length is 1.
 //
-//kavun:builtin len slot=0 pure (x) -> int
+// ```go
+// len("héllo")       // => 5
+// len(5)             // Error: invalid_argument_type
+// len('a')           // => 1
+// ```
+//
+//kavun:builtin len slot=0 pure func(string | runes | bytes | array | dict | record | range | module x) int
 func builtinLen(vm core.VM, args []core.Value) (core.Value, error) {
 	// the free form and the member are one operation with one domain: the types
 	// that have a length. len(5) answering 1 was total and nonsensical — record
 	// is why the free form exists at all (it can never have members)
-	switch args[0].Type {
+	x := args[0]
+	switch x.Type {
 	case value.String, value.Runes, value.Bytes, value.Array, value.Dict, value.Record, value.IntRange:
-		return core.IntValue(args[0].Len()), nil
+		return core.IntValue(x.Len()), nil
+	case value.Rune, value.Byte: // a string parameter takes a symbol as its one-symbol text
+		s, _ := x.AsString()
+		return core.IntValue(core.NewStringValue(s).Len()), nil
 	}
-	if core.IsExtensionType(args[0].Type) || core.ModuleByType(args[0].Type) != nil { // a module: its member count
-		return core.IntValue(args[0].Len()), nil
+	if core.ModuleByType(x.Type) != nil || x.IsUserDefined() { // a module: its member count; a host type: its Len hook
+		return core.IntValue(x.Len()), nil
 	}
-	return core.Undefined, errs.NewInvalidArgumentTypeError("len", "first", "a value with a length", args[0].TypeName())
+	return core.Undefined, errs.NewParameterTypeError("len", "x", lenTypes, core.DeclaredTypeName(x))
 }
+
+// lenTypes is the declared type of len's x.
+const lenTypes = "string | runes | bytes | array | dict | record | range | module"
 
 // Answer the smallest element of one sequence, or the smallest of two or more arguments.
 //
@@ -478,8 +491,10 @@ func builtinLen(vm core.VM, args []core.Value) (core.Value, error) {
 // One argument is read as a sequence and answered by its member — `min(xs)` is `xs.min()` — so `min` is a callback
 // that answers each row's smallest element (`rows.map(min)`). Two or more arguments are compared with `<`, and a
 // `reduce` callback is called with two, `(acc, element)`. The free form takes no default: an empty sequence raises
-// `not_found`, and the member form `xs.min(default)` answers one instead. One argument without a `min` member (a
-// number) raises: there is nothing to select among. A call that spreads always compares values: `min(xs...)` with one
+// `not_found`, and the member form `xs.min(default)` answers one instead. One argument that is no sequence (a number)
+// raises: there is nothing to select among. A rune or a byte is one-symbol text, as a `string` parameter takes it:
+// `min('a')` and `min(b'a')` answer the rune `'a'`, the smallest symbol of that text. Two values that do not order raise the operator's
+// `invalid_binary_operator`. A call that spreads always compares values: `min(xs...)` with one
 // element answers that element, and with none raises `wrong_num_arguments`. Reading one argument as a sequence is the
 // documented exception to
 // [one argument is one thing](kavun:doc/design_principles#p-11-one-argument-is-one-thing-a-member-never-unpacks-a-collection).
@@ -497,7 +512,7 @@ func builtinLen(vm core.VM, args []core.Value) (core.Value, error) {
 // min()                    // Error: wrong_num_arguments
 // ```
 //
-//kavun:builtin min slot=43 pure (xs) | (a, b, ...rest) -> value
+//kavun:builtin min slot=43 pure func(string | runes | bytes | array | range xs) | func(any a, any b, any ...rest) any
 func builtinMin(vm core.VM, args []core.Value) (core.Value, error) {
 	if len(args) == 1 {
 		return minMaxOfSequence(vm, members.Min, args[0])
@@ -514,13 +529,16 @@ func builtinMin(vm core.VM, args []core.Value) (core.Value, error) {
 // max([])                  // Error: not_found
 // ```
 //
-//kavun:builtin max slot=44 pure (xs) | (a, b, ...rest) -> value
+//kavun:builtin max slot=44 pure func(string | runes | bytes | array | range xs) | func(any a, any b, any ...rest) any
 func builtinMax(vm core.VM, args []core.Value) (core.Value, error) {
 	if len(args) == 1 {
 		return minMaxOfSequence(vm, members.Max, args[0])
 	}
 	return minMaxReduce(args, tokens.Greater)
 }
+
+// minMaxTypes is the declared type of min's and max's one sequence xs.
+const minMaxTypes = "string | runes | bytes | array | range"
 
 // slotMin and slotMax are the frozen builtin slots of min and max (their //kavun:builtin directives).
 const slotMin, slotMax = 43, 44
@@ -533,16 +551,23 @@ func isFreeMinMax(fn *core.BuiltinFunction) bool {
 }
 
 // minMaxOfSequence answers the one-argument reading of min / max: the receiver's own member (id, through the
-// member dispatch), so the free form and xs.min() cannot drift. Only a pure table entry of a non-module type is
-// called — the builtin is pure, and a record's or a module's name path could reach any function. A value without the
-// member raises; the advice to pass two values or call the member is given only for a value that orders (xs < xs
+// member dispatch), so the free form and xs.min() cannot drift. xs is declared `string | runes | bytes | array |
+// range`, a rune or a byte read as its one-symbol text (a string); a host type is called when its pure table entry exists — the
+// builtin is pure, and a record's or a module's name path could reach any function. Any other value raises; the advice to pass two values or call the member is given only for a value that orders (xs < xs
 // answers), where min(a, b) works — a dict, record, module, function or undefined gets none. An empty sequence's not_found keeps its kind,
 // with the hint naming the member form's default, which the free form does not take.
 func minMaxOfSequence(vm core.VM, id member.ID, xs core.Value) (core.Value, error) {
 	name := id.String()
+	switch xs.Type {
+	case value.Rune, value.Byte: // a string parameter takes a symbol as its one-symbol text
+		s, _ := xs.AsString()
+		xs = core.NewStringValue(s)
+	}
 	ms := core.ValueTypes[xs.Type].Methods
-	if core.ModuleByType(xs.Type) != nil || int(id) >= len(ms) || ms[id].Fn == nil || !ms[id].Pure {
-		e := errs.NewInvalidArgumentTypeError(name, "xs", "a sequence", xs.TypeName())
+	sequence := xs.Type == value.String || xs.Type == value.Runes || xs.Type == value.Bytes || xs.Type == value.Array ||
+		xs.Type == value.IntRange || xs.IsUserDefined()
+	if !sequence || int(id) >= len(ms) || ms[id].Fn == nil || !ms[id].Pure {
+		e := errs.NewParameterTypeError(name, "xs", minMaxTypes, core.DeclaredTypeName(xs))
 		if _, oerr := xs.BinaryOp(tokens.Less, xs); oerr == nil {
 			e.Hint = core.FreeMinMaxOneHint(name) // a value that orders: min(a, b) is what was meant
 		}
@@ -586,7 +611,7 @@ func minMaxReduce(args []core.Value, op token.Token) (core.Value, error) {
 // `error(...)` requires at least one argument (an error without a payload carries no information — and note every
 // error value is truthy).
 //
-//kavun:builtin error slot=33 pure (payload[, fatal]) -> error
+//kavun:builtin error slot=33 pure func(any payload[, bool fatal]) error
 func builtinError(vm core.VM, args []core.Value) (core.Value, error) {
 	switch len(args) {
 	case 1:
@@ -595,10 +620,10 @@ func builtinError(vm core.VM, args []core.Value) (core.Value, error) {
 		}
 		return core.NewErrorValue(args[0], core.KindUser, errs.CategoryUser, false), nil
 	case 2:
-		fatal, ok := args[1].AsBool()
-		if !ok {
-			return core.Undefined, errs.NewInvalidArgumentTypeError("error", "second", "bool", args[1].TypeName())
+		if args[1].Type != value.Bool {
+			return core.Undefined, errs.NewParameterTypeError("error", "fatal", "bool", core.DeclaredTypeName(args[1]))
 		}
+		fatal, _ := args[1].AsBool()
 		if args[0].Type == value.Error {
 			o := (*core.Error)(args[0].Ptr)
 			if o.Fatal == fatal {
@@ -618,7 +643,7 @@ func builtinError(vm core.VM, args []core.Value) (core.Value, error) {
 // raise(err)                                   // raise an error so a deferred recover() can catch it
 // ```
 //
-//kavun:builtin raise slot=40 impure (err[, fatal]) -> undefined
+//kavun:builtin raise slot=40 impure func(any err[, bool fatal]) undefined
 func builtinRaise(vm core.VM, args []core.Value) (core.Value, error) {
 	var val core.Value
 	switch len(args) {
@@ -628,10 +653,10 @@ func builtinRaise(vm core.VM, args []core.Value) (core.Value, error) {
 			val = core.NewErrorValue(val, core.KindUser, errs.CategoryUser, false)
 		}
 	case 2:
-		fatal, ok := args[1].AsBool()
-		if !ok {
-			return core.Undefined, errs.NewInvalidArgumentTypeError("raise", "second", "bool", args[1].TypeName())
+		if args[1].Type != value.Bool {
+			return core.Undefined, errs.NewParameterTypeError("raise", "fatal", "bool", core.DeclaredTypeName(args[1]))
 		}
+		fatal, _ := args[1].AsBool()
 		if args[0].Type == value.Error {
 			val = (*core.Error)(args[0].Ptr).WithFatal(fatal)
 		} else if fatal {
@@ -652,7 +677,7 @@ func builtinRaise(vm core.VM, args []core.Value) (core.Value, error) {
 // require(cond, payload)                       // input check: undefined if cond is true, else raise kind "requirement"
 // ```
 //
-//kavun:builtin require slot=52 impure (cond, payload) -> undefined
+//kavun:builtin require slot=52 impure func(any cond, any payload) undefined
 func builtinRequire(vm core.VM, args []core.Value) (core.Value, error) {
 	// Not pure: whether it raises depends on runtime state, so the optimizer must never fold it away.
 	ok, err := args[0].IsTrue()
@@ -674,7 +699,7 @@ func builtinRequire(vm core.VM, args []core.Value) (core.Value, error) {
 //
 // It must be called directly inside the deferred function — any indirection answers `undefined`.
 //
-//kavun:builtin recover slot=41 impure () -> value
+//kavun:builtin recover slot=41 impure func() any
 func builtinRecover(vm core.VM, args []core.Value) (core.Value, error) {
 	return vm.Recover(), nil
 }
@@ -705,7 +730,7 @@ func builtinRecover(vm core.VM, args []core.Value) (core.Value, error) {
 // 0.."2"                       // Error: invalid_argument_type
 // ```
 //
-//kavun:builtin range slot=30 pure () | (x) | (start, stop[, step]) -> range
+//kavun:builtin range slot=30 pure func() | func(range | dict | record x) | func(int start, int stop, int step = 1) range
 func builtinRange(vm core.VM, args []core.Value) (core.Value, error) {
 	numArgs := len(args)
 	switch numArgs {
@@ -725,7 +750,7 @@ func builtinRange(vm core.VM, args []core.Value) (core.Value, error) {
 		case value.Record:
 			m = (*core.Record)(args[0].Ptr).Elements
 		default:
-			return core.Undefined, errs.NewInvalidArgumentTypeError("range", "x", "range, dict or record", args[0].TypeName())
+			return core.Undefined, errs.NewParameterTypeError("range", "x", "range | dict | record", core.DeclaredTypeName(args[0]))
 		}
 		return core.RangeFromComponents(m)
 	case 2, 3:
@@ -773,7 +798,7 @@ func builtinRange(vm core.VM, args []core.Value) (core.Value, error) {
 // in one template, and expressions are not allowed inside `{...}`. See [`format`](kavun:doc/format_function) for the full
 // reference.
 //
-//kavun:builtin format slot=29 pure (x) | (template, args) -> string
+//kavun:builtin format slot=29 pure func(any x) | func(string template, array | dict | record args) string
 func builtinFormat(vm core.VM, args []core.Value) (core.Value, error) {
 	// one operation graded by arity: format(x) renders any value (a template
 	// with nothing to fill is its own rendering) — the render's callable form,
@@ -788,10 +813,10 @@ func builtinFormat(vm core.VM, args []core.Value) (core.Value, error) {
 		}
 		return core.NewStringValue(out), nil
 	}
-	if args[0].Type != value.String && args[0].Type != value.Runes && args[0].Type != value.Bytes {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("format", "template", "string", args[0].TypeName())
+	tmplStr, err := core.TextArg("format", "template", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
-	tmplStr, _ := args[0].AsString()
 
 	var arr []core.Value
 	var dict map[string]core.Value
@@ -803,7 +828,7 @@ func builtinFormat(vm core.VM, args []core.Value) (core.Value, error) {
 	case value.Record:
 		dict = (*core.Record)(args[1].Ptr).Elements
 	default:
-		return core.Undefined, errs.NewInvalidArgumentTypeError("format", "args", "array, dict, or record", args[1].TypeName())
+		return core.Undefined, errs.NewParameterTypeError("format", "args", "array | dict | record", core.DeclaredTypeName(args[1]))
 	}
 
 	tmpl, err := fspec.ParseTemplate(tmplStr)
@@ -814,11 +839,11 @@ func builtinFormat(vm core.VM, args []core.Value) (core.Value, error) {
 	switch tmpl.Mode {
 	case fspec.TemplateModeIndexed:
 		if args[1].Type != value.Array {
-			return core.Undefined, errs.NewInvalidArgumentTypeError("format", "args", "array", args[1].TypeName())
+			return core.Undefined, errs.NewInvalidValueError(fmt.Sprintf("(format) an indexed template takes args as an array, got %s", core.DeclaredTypeName(args[1])))
 		}
 	case fspec.TemplateModeNamed:
 		if args[1].Type == value.Array {
-			return core.Undefined, errs.NewInvalidArgumentTypeError("format", "args", "dict or record", args[1].TypeName())
+			return core.Undefined, errs.NewInvalidValueError(fmt.Sprintf("(format) a named template takes args as a dict or a record, got %s", core.DeclaredTypeName(args[1])))
 		}
 	}
 
@@ -867,7 +892,11 @@ func builtinFormat(vm core.VM, args []core.Value) (core.Value, error) {
 				return core.Undefined, err
 			}
 			// the spec is a text parameter (string, runes, bytes, rune or byte), as for the format member
-			specStr, err := core.TextArg("format", "spec ref", refVal)
+			ref := fmt.Sprintf("args element %q", seg.SpecRefName) // a spec ref is an element of args
+			if tmpl.Mode == fspec.TemplateModeIndexed {
+				ref = fmt.Sprintf("args element %d", seg.SpecRefIndex)
+			}
+			specStr, err := core.TextArg("format", ref, refVal)
 			if err != nil {
 				return core.Undefined, err
 			}
@@ -894,13 +923,21 @@ func builtinFormat(vm core.VM, args []core.Value) (core.Value, error) {
 //
 // `copy`/`freeze` work on every type except `undefined` (absence has no identity to copy).
 //
-//kavun:builtin copy slot=1 pure (x) -> value
+//kavun:builtin copy slot=1 pure func(any x) any
 func builtinCopy(vm core.VM, args []core.Value) (core.Value, error) {
 	// absence has no identity to copy; handle missing data explicitly (is_undefined)
 	if args[0].Type == value.Undefined {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("copy", "first", "a value", "undefined")
+		return core.Undefined, absentArgError("copy")
 	}
 	return args[0].Copy(true)
+}
+
+// absentArgError is copy's and freeze's (name) refusal of undefined: x is declared any, but absence has no identity
+// to copy or freeze — invalid_argument_type, worded as the exception it is (no declared type to name).
+func absentArgError(name string) error {
+	e := errs.NewParameterTypeError(name, "x", "", "undefined")
+	e.Message = fmt.Sprintf("(%s) argument x expects a value, got undefined", name)
+	return e
 }
 
 // Answer a shallow, mutable copy of an `array`, `dict` or `record`.
@@ -909,7 +946,7 @@ func builtinCopy(vm core.VM, args []core.Value) (core.Value, error) {
 // copy_shallow(x)                              // shallow mutable copy (array/dict/record only — elsewhere unobservable)
 // ```
 //
-//kavun:builtin copy_shallow slot=2 pure (x) -> value
+//kavun:builtin copy_shallow slot=2 pure func(array | dict | record x) array | dict | record
 func builtinCopyShallow(vm core.VM, args []core.Value) (core.Value, error) {
 	// the twin exists only where the distinction is observable: the types whose
 	// elements can themselves be containers
@@ -917,10 +954,10 @@ func builtinCopyShallow(vm core.VM, args []core.Value) (core.Value, error) {
 	case value.Array, value.Dict, value.Record:
 		return args[0].Copy(false)
 	}
-	if core.IsExtensionType(args[0].Type) {
+	if args[0].IsUserDefined() { // a host type: its Copy hook
 		return args[0].Copy(false)
 	}
-	return core.Undefined, errs.NewInvalidArgumentTypeError("copy_shallow", "first", "array, dict, or record", args[0].TypeName())
+	return core.Undefined, errs.NewParameterTypeError("copy_shallow", "x", "array | dict | record", core.DeclaredTypeName(args[0]))
 }
 
 // Answer a deep-immutable copy of `x`, leaving the source untouched.
@@ -934,11 +971,11 @@ func builtinCopyShallow(vm core.VM, args []core.Value) (core.Value, error) {
 // `freeze_shallow(x)` returns `x` with its own header flagged — the caller must reassign
 // (`x = freeze_shallow(x)`), and a sibling binding that still points at the same body stays mutable.
 //
-//kavun:builtin freeze slot=48 pure (x) -> value
+//kavun:builtin freeze slot=48 pure func(any x) any
 func builtinFreeze(vm core.VM, args []core.Value) (core.Value, error) {
 	// absence has no mutability; freezing it was a header-flag artifact
 	if args[0].Type == value.Undefined {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("freeze", "first", "a value", "undefined")
+		return core.Undefined, absentArgError("freeze")
 	}
 	return args[0].Freeze()
 }
@@ -949,16 +986,16 @@ func builtinFreeze(vm core.VM, args []core.Value) (core.Value, error) {
 // freeze_shallow(x)                            // x, header marked immutable; needs `x = freeze_shallow(x)` to stick
 // ```
 //
-//kavun:builtin freeze_shallow slot=49 pure (x) -> value
+//kavun:builtin freeze_shallow slot=49 pure func(array | dict | record x) array | dict | record
 func builtinFreezeShallow(vm core.VM, args []core.Value) (core.Value, error) {
 	switch args[0].Type {
 	case value.Array, value.Dict, value.Record:
 		return args[0].ToImmutable()
 	}
-	if core.IsExtensionType(args[0].Type) {
+	if args[0].IsUserDefined() { // a host type: its header
 		return args[0].ToImmutable()
 	}
-	return core.Undefined, errs.NewInvalidArgumentTypeError("freeze_shallow", "first", "array, dict, or record", args[0].TypeName())
+	return core.Undefined, errs.NewParameterTypeError("freeze_shallow", "x", "array | dict | record", core.DeclaredTypeName(args[0]))
 }
 
 // Convert `x` to a `string`, or build `count` copies of it; with no argument, `""`.
@@ -969,7 +1006,7 @@ func builtinFreezeShallow(vm core.VM, args []core.Value) (core.Value, error) {
 // string(undefined)     // Error: conversion — absence has no textual form
 // ```
 //
-//kavun:builtin string slot=5 pure ([x[, count]]) -> string
+//kavun:builtin string slot=5 pure func([any x[, int count]]) string
 func builtinString(vm core.VM, args []core.Value) (core.Value, error) {
 	// .string() is a CONVERSION — the receiver's text content — not the render:
 	// dict/record/callables have no text content and raise; format(x) renders.
@@ -979,7 +1016,7 @@ func builtinString(vm core.VM, args []core.Value) (core.Value, error) {
 		if err != nil {
 			return core.Undefined, err
 		}
-		return ctorRepeat(vm, r, args[1])
+		return ctorRepeat(vm, "string", r, args[1])
 	}
 	return convertBuiltin(vm, members.String, args, core.EmptyString, nil, func(src core.Value) (core.Value, bool) {
 		s, ok := src.AsString()
@@ -993,7 +1030,7 @@ func builtinString(vm core.VM, args []core.Value) (core.Value, error) {
 // runes("abc")          // => u"abc"
 // ```
 //
-//kavun:builtin runes slot=36 pure ([x[, count]]) -> runes
+//kavun:builtin runes slot=36 pure func([any x[, int count]]) runes
 func builtinRunes(vm core.VM, args []core.Value) (core.Value, error) {
 	// mirrors .string() as symbols on every receiver that has text content —
 	// note runes(65) is the CONVERSION runes("65"), never sizing; runes(x, n)
@@ -1003,7 +1040,7 @@ func builtinRunes(vm core.VM, args []core.Value) (core.Value, error) {
 		if err != nil {
 			return core.Undefined, err
 		}
-		return ctorRepeat(vm, r, args[1])
+		return ctorRepeat(vm, "runes", r, args[1])
 	}
 	return convertBuiltin(vm, members.Runes, args, core.NewRunesValue(nil, false), nil, func(src core.Value) (core.Value, bool) {
 		s, ok := src.AsString()
@@ -1017,7 +1054,7 @@ func builtinRunes(vm core.VM, args []core.Value) (core.Value, error) {
 // bytes(b"ab")          // => bytes([97, 98]) — mutable; the literal itself stays an immutable constant
 // ```
 //
-//kavun:builtin bytes slot=10 pure ([x[, count]]) -> bytes
+//kavun:builtin bytes slot=10 pure func([any x[, int count]]) bytes
 func builtinBytes(vm core.VM, args []core.Value) (core.Value, error) {
 	// bytes(x) is the CONVERSION — x's content as octets; a byte is one octet, a rune its UTF-8
 	// encoding. bytes(int) RAISES: bytes plays a double role (ASCII text vs memory chunk), so an
@@ -1029,7 +1066,7 @@ func builtinBytes(vm core.VM, args []core.Value) (core.Value, error) {
 		if err != nil {
 			return core.Undefined, err
 		}
-		return ctorRepeat(vm, r, args[1])
+		return ctorRepeat(vm, "bytes", r, args[1])
 	}
 	return convertBuiltin(vm, members.Bytes, args, core.NewBytesValue(nil, false), nil, func(src core.Value) (core.Value, bool) {
 		b, ok := src.AsBytes()
@@ -1043,7 +1080,7 @@ func builtinBytes(vm core.VM, args []core.Value) (core.Value, error) {
 // array([1, 2])         // => [1, 2] — a NEW array: writing into it never touches the argument
 // ```
 //
-//kavun:builtin array slot=42 pure ([x[, count]]) -> array
+//kavun:builtin array slot=42 pure func([any x[, int count]]) array
 func builtinArray(vm core.VM, args []core.Value) (core.Value, error) {
 	// Two arities, two operations. array(x) is "represent x as a sequence": a convertible
 	// (text, range, map entries) DECOMPOSES into its elements, anything else is one element —
@@ -1054,7 +1091,7 @@ func builtinArray(vm core.VM, args []core.Value) (core.Value, error) {
 	// array("ab").repeat(2).
 	if len(args) == 2 {
 		wrapped := core.NewArrayValue([]core.Value{args[0]}, false)
-		return ctorRepeat(vm, wrapped, args[1])
+		return ctorRepeat(vm, "array", wrapped, args[1])
 	}
 	return convertBuiltin(vm, members.Array, args, core.NewArrayValue(nil, false), isRecordType, func(src core.Value) (core.Value, bool) {
 		if src.Type == value.Record {
@@ -1077,7 +1114,7 @@ func isRecordType(t uint8) bool {
 
 // Convert `x` to a `dict`; with no argument, the empty dict; see [the outliers](#dictrecord-are-outliers).
 //
-//kavun:builtin dict slot=21 pure ([x]) -> dict
+//kavun:builtin dict slot=21 pure func([any x]) dict
 func builtinDict(vm core.VM, args []core.Value) (core.Value, error) {
 	return convertBuiltin(vm, members.Dict, args, core.NewDictValue(nil, false), isRecordType, func(src core.Value) (core.Value, bool) {
 		if src.Type == value.Record {
@@ -1089,7 +1126,7 @@ func builtinDict(vm core.VM, args []core.Value) (core.Value, error) {
 
 // Convert `x` to a `record`; with no argument, the empty record; see [the outliers](#dictrecord-are-outliers).
 //
-//kavun:builtin record slot=46 pure ([x]) -> record
+//kavun:builtin record slot=46 pure func([any x]) record
 func builtinRecord(vm core.VM, args []core.Value) (core.Value, error) {
 	return convertBuiltin(vm, members.Record, args, core.NewRecordValue(nil, false), isRecordType, func(src core.Value) (core.Value, bool) {
 		if src.Type == value.Record {
@@ -1106,17 +1143,16 @@ func builtinRecord(vm core.VM, args []core.Value) (core.Value, error) {
 // time("01/02/2024", "%d/%m/%Y")  // time value -- the second argument is the layout
 // ```
 //
-//kavun:builtin time slot=11 pure ([x]) | (text, layout) -> time
+//kavun:builtin time slot=11 pure func([any x]) | func(string text, string layout) time
 func builtinTime(vm core.VM, args []core.Value) (core.Value, error) {
 	if err := checkTextLayoutReading("time", args); err != nil {
 		return core.Undefined, err
 	}
 	if len(args) == 2 {
-		if args[1].Type != value.String {
-			return core.Undefined, errs.NewInvalidArgumentTypeError("time", "second (layout)", "string", args[1].TypeName())
+		text, layout, err := textLayoutArgs("time", args)
+		if err != nil {
+			return core.Undefined, err
 		}
-		text, _ := args[0].AsString()
-		layout, _ := args[1].AsString()
 		t, err := core.ParseTimeLayout(text, layout)
 		if err != nil {
 			var le *core.LayoutError
@@ -1144,17 +1180,16 @@ func builtinTime(vm core.VM, args []core.Value) (core.Value, error) {
 
 // Convert `x` to a `date`, or read `text` under a `layout`; with no argument, `1970-01-01`.
 //
-//kavun:builtin date slot=53 pure ([x]) | (text, layout) -> date
+//kavun:builtin date slot=53 pure func([any x]) | func(string text, string layout) date
 func builtinDate(vm core.VM, args []core.Value) (core.Value, error) {
 	if err := checkTextLayoutReading("date", args); err != nil {
 		return core.Undefined, err
 	}
 	if len(args) == 2 {
-		if args[1].Type != value.String {
-			return core.Undefined, errs.NewInvalidArgumentTypeError("date", "second (layout)", "string", args[1].TypeName())
+		text, layout, err := textLayoutArgs("date", args)
+		if err != nil {
+			return core.Undefined, err
 		}
-		text, _ := args[0].AsString()
-		layout, _ := args[1].AsString()
 		d, err := core.ParseDateLayout(text, layout)
 		if err != nil {
 			var le *core.LayoutError
@@ -1191,7 +1226,7 @@ func builtinDate(vm core.VM, args []core.Value) (core.Value, error) {
 // uuid(1)                                        // Error: conversion
 // ```
 //
-//kavun:builtin uuid slot=55 pure ([x]) -> uuid
+//kavun:builtin uuid slot=55 pure func([any x]) uuid
 func builtinUUID(vm core.VM, args []core.Value) (core.Value, error) {
 	// no host-type fallback: no As* hook reads a uuid, so a type without the member has no conversion
 	return convertBuiltin(vm, members.Uuid, args, core.UUIDValue(uuid.Nil()), nil, func(core.Value) (core.Value, bool) {
@@ -1199,17 +1234,27 @@ func builtinUUID(vm core.VM, args []core.Value) (core.Value, error) {
 	})
 }
 
-// checkTextLayoutReading bounds the `([x]) | (text, layout)` template of time and date: three or more arguments
-// are refused by count, and two are the layout reading, whose first argument must be text — a two-argument call
-// on anything else is a type error, never a count error (the template accepts two).
+// checkTextLayoutReading bounds the `func([any x]) | func(string text, string layout)` headers of time and date:
+// three or more arguments are refused by count; two are the layout reading (textLayoutArgs).
 func checkTextLayoutReading(name string, args []core.Value) error {
-	switch {
-	case len(args) > 2:
+	if len(args) > 2 {
 		return core.ErrArgCount
-	case len(args) == 2 && args[0].Type != value.String && args[0].Type != value.Runes:
-		return errs.NewInvalidArgumentTypeError(name, "first (text)", "string or runes", args[0].TypeName())
 	}
 	return nil
+}
+
+// textLayoutArgs reads the layout reading of time and date (name), `string text, string layout`: both text
+// parameters, in order (TextArg: text, a rune or a byte).
+func textLayoutArgs(name string, args []core.Value) (string, string, error) {
+	text, err := core.TextArg(name, "text", args[0])
+	if err != nil {
+		return "", "", err
+	}
+	layout, err := core.TextArg(name, "layout", args[1])
+	if err != nil {
+		return "", "", core.WithoutHint(err) // a number's text is no layout
+	}
+	return text, layout, nil
 }
 
 // convertBuiltin implements the uniform free-constructor shape T([x]).
@@ -1281,10 +1326,14 @@ func ctorSameType(src core.Value) (core.Value, bool) {
 // ctorRepeat implements the sequence constructors' count form: T(x, n) is n copies of x-as-element.
 // For the text types the element reading degenerates to content repetition (their elements are scalars
 // only), so it is exactly T(x).repeat(n); array never spreads, so it is exactly [x].repeat(n). Both are
-// implemented AS that member call, so validation (an int parameter, non-negative) and semantics can
-// never drift from repeat's.
-func ctorRepeat(vm core.VM, seq core.Value, count core.Value) (core.Value, error) {
-	return seq.CallMember(vm, members.Repeat, member.ID(members.Repeat).String(), []core.Value{count})
+// implemented AS that member call, so the semantics and the non-negative check can never drift from repeat's;
+// the count is read first, as the constructor name's int parameter count.
+func ctorRepeat(vm core.VM, name string, seq core.Value, count core.Value) (core.Value, error) {
+	n, err := core.IntArg(name, "count", count)
+	if err != nil {
+		return core.Undefined, err
+	}
+	return seq.CallMember(vm, members.Repeat, member.ID(members.Repeat).String(), []core.Value{core.IntValue(n)})
 }
 
 // Convert `x` to an `int`; with no argument, `0`.
@@ -1295,7 +1344,7 @@ func ctorRepeat(vm core.VM, seq core.Value, count core.Value) (core.Value, error
 // "bad".int(0)          // => 0 — explicit fallback: the member form's trailing default
 // ```
 //
-//kavun:builtin int slot=6 pure ([x]) -> int
+//kavun:builtin int slot=6 pure func([any x]) int
 func builtinInt(vm core.VM, args []core.Value) (core.Value, error) {
 	return convertBuiltin(vm, members.Int, args, core.IntValue(0), nil, func(src core.Value) (core.Value, bool) {
 		i, ok := src.AsInt()
@@ -1309,7 +1358,7 @@ func builtinInt(vm core.VM, args []core.Value) (core.Value, error) {
 // float("3.14")         // => 3.14
 // ```
 //
-//kavun:builtin float slot=8 pure ([x]) -> float
+//kavun:builtin float slot=8 pure func([any x]) float
 func builtinFloat(vm core.VM, args []core.Value) (core.Value, error) {
 	return convertBuiltin(vm, members.Float, args, core.FloatValue(0), nil, func(src core.Value) (core.Value, bool) {
 		f, ok := src.AsFloat()
@@ -1323,7 +1372,7 @@ func builtinFloat(vm core.VM, args []core.Value) (core.Value, error) {
 // decimal("bad")        // Error: conversion — parse always raises on invalid input
 // ```
 //
-//kavun:builtin decimal slot=34 pure ([x]) -> decimal
+//kavun:builtin decimal slot=34 pure func([any x]) decimal
 func builtinDecimal(vm core.VM, args []core.Value) (core.Value, error) {
 	return convertBuiltin(vm, members.Decimal, args, core.NewDecimalValue(dec128.Decimal0), nil, func(src core.Value) (core.Value, bool) {
 		d, ok := src.AsDecimal()
@@ -1342,7 +1391,7 @@ func builtinDecimal(vm core.VM, args []core.Value) (core.Value, error) {
 // bool("false")         // => false — parses; distinct from is_true("false"), which is true (non-empty)
 // ```
 //
-//kavun:builtin bool slot=7 pure ([x]) -> bool
+//kavun:builtin bool slot=7 pure func([any x]) bool
 func builtinBool(vm core.VM, args []core.Value) (core.Value, error) {
 	// the conversion, not truthiness — the receiver's bool member answers it (a text parse, a numeric zero
 	// test, ...); a type without the member raises. Truthiness is is_true(x) / !!x.
@@ -1358,7 +1407,7 @@ func builtinBool(vm core.VM, args []core.Value) (core.Value, error) {
 // byte(999)             // Error: conversion — out of the octet range
 // ```
 //
-//kavun:builtin byte slot=38 pure ([x]) -> byte
+//kavun:builtin byte slot=38 pure func([any x]) byte
 func builtinByte(vm core.VM, args []core.Value) (core.Value, error) {
 	// the conversion is the receiver's byte member (int, rune, byte); a type without the member raises
 	return convertBuiltin(vm, members.Byte, args, core.ByteValue(0), nil, func(src core.Value) (core.Value, bool) {
@@ -1380,7 +1429,7 @@ func builtinByte(vm core.VM, args []core.Value) (core.Value, error) {
 // rune(55296)          // Error: conversion
 // ```
 //
-//kavun:builtin rune slot=9 pure ([x]) -> rune
+//kavun:builtin rune slot=9 pure func([any x]) rune
 func builtinRune(vm core.VM, args []core.Value) (core.Value, error) {
 	return convertBuiltin(vm, members.Rune, args, core.RuneValue(0), nil, func(src core.Value) (core.Value, bool) {
 		c, ok := src.AsRune()
@@ -1390,7 +1439,7 @@ func builtinRune(vm core.VM, args []core.Value) (core.Value, error) {
 
 // Answer a `dict` sharing a record's storage; see [the outliers](#dictrecord-are-outliers).
 //
-//kavun:builtin dict_view slot=45 pure ([x]) -> dict
+//kavun:builtin dict_view slot=45 pure func([dict | record x]) dict
 func builtinDictView(vm core.VM, args []core.Value) (core.Value, error) {
 	l := len(args)
 	if l == 0 {
@@ -1408,13 +1457,13 @@ func builtinDictView(vm core.VM, args []core.Value) (core.Value, error) {
 		return core.RecordToDict(args[0], true), nil
 
 	default:
-		return core.Undefined, errs.NewInvalidArgumentTypeError("dict_view", "first", "dict or record", args[0].TypeName())
+		return core.Undefined, errs.NewParameterTypeError("dict_view", "x", "dict | record", core.DeclaredTypeName(args[0]))
 	}
 }
 
 // Answer a `record` sharing a dict's storage; see [the outliers](#dictrecord-are-outliers).
 //
-//kavun:builtin record_view slot=47 pure ([x]) -> record
+//kavun:builtin record_view slot=47 pure func([dict | record x]) record
 func builtinRecordView(vm core.VM, args []core.Value) (core.Value, error) {
 	l := len(args)
 	if l == 0 {
@@ -1432,7 +1481,7 @@ func builtinRecordView(vm core.VM, args []core.Value) (core.Value, error) {
 		return core.DictToRecord(args[0], true), nil
 
 	default:
-		return core.Undefined, errs.NewInvalidArgumentTypeError("record_view", "first", "dict or record", args[0].TypeName())
+		return core.Undefined, errs.NewParameterTypeError("record_view", "x", "dict | record", core.DeclaredTypeName(args[0]))
 	}
 }
 
@@ -1442,9 +1491,9 @@ func builtinRecordView(vm core.VM, args []core.Value) (core.Value, error) {
 // remove(obj, "key")                           // returns obj without "key"; does not mutate obj
 // ```
 //
-//kavun:builtin remove slot=3 pure (obj, key) -> value
+//kavun:builtin remove slot=3 pure func(dict | record obj, string key) dict | record
 func builtinRemove(vm core.VM, args []core.Value) (core.Value, error) {
-	return args[0].Delete(args[1], false)
+	return removeKey("remove", args, false)
 }
 
 // Remove `key` from a `dict` or `record` in place; see [`remove`](#remove).
@@ -1453,7 +1502,24 @@ func builtinRemove(vm core.VM, args []core.Value) (core.Value, error) {
 // remove_in_place(obj, "key")                  // mutates a record/dict in place
 // ```
 //
-//kavun:builtin remove_in_place slot=4 impure (obj, key) -> value
+//kavun:builtin remove_in_place slot=4 impure func(dict | record obj, string key) dict | record
 func builtinRemoveInPlace(vm core.VM, args []core.Value) (core.Value, error) {
-	return args[0].Delete(args[1], true)
+	return removeKey("remove_in_place", args, true)
+}
+
+// removeKey is remove / remove_in_place (name): obj a dict or a record, key text, a rune or a byte (a string
+// parameter), both read before the removal. A host type's Delete hook reads its own key.
+func removeKey(name string, args []core.Value, mutate bool) (core.Value, error) {
+	obj := args[0]
+	if obj.IsUserDefined() {
+		return obj.Delete(args[1], mutate)
+	}
+	if obj.Type != value.Dict && obj.Type != value.Record {
+		return core.Undefined, errs.NewParameterTypeError(name, "obj", "dict | record", core.DeclaredTypeName(obj))
+	}
+	key, err := core.KeyArg(name, "key", args[1])
+	if err != nil {
+		return core.Undefined, err
+	}
+	return obj.Delete(core.NewStringValue(key), mutate)
 }

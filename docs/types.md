@@ -510,7 +510,7 @@ constructors'](container_semantics.md#views) job and only theirs, and `is_view()
 A same-type conversion cannot fail, so its trailing default is unreachable; it is declared all the same, as every
 conversion's is — `x.T([T ?default]) T ?value`, a `T` or `undefined` —, and a default of another type raises even
 where it would never be used (`[1].array(999)`, `"ab".string(999)` and `b'A'.byte("x")` raise
-`invalid_argument_type`), except on `int`, `float`, `decimal`, `time` and `date`, which take any value:
+`invalid_argument_type`), except on the module-owned types, which take any value:
 
 ```go
 a := [1, 2]

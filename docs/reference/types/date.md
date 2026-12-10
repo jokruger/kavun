@@ -118,7 +118,8 @@ d"2026-09-06".time_in("America/Santiago")   // => time("2026-09-06T01:00:00-03:0
 
 ## Conversions out
 
-Every conversion is `x.T([default])`; each has its own entry.
+Every conversion is `x.T([default])`, the default a `T` or `undefined` (`x.T([T ?default]) T ?value`; an accepted
+type is converted, another raises `invalid_argument_type`); each has its own entry.
 
 `json.encode(d)` is `"2026-01-31"`; `json.decode` never produces a date (JSON has no date type), so a config
 reads it back with `date(cfg.due)`. The binary codec is 4 bytes and re-validates the range on decode.
@@ -129,38 +130,38 @@ reads it back with `date(cfg.due)`. The binary codec is 4 bytes and re-validates
 
 ## Members
 
-- [`add_days(n) -> date`](#add_days)
-- [`add_months(n, rule) -> date`](#add_months)
-- [`add_years(n, rule) -> date`](#add_years)
-- [`array([default]) -> array`](#array)
-- [`components() -> record`](#components)
-- [`copy() -> date`](#copy)
-- [`date([default]) -> date`](#date)
-- [`day() -> int`](#day)
-- [`days_in_month() -> int`](#days_in_month)
-- [`days_in_year() -> int`](#days_in_year)
-- [`end_of_month() -> date`](#end_of_month)
-- [`format([spec]) -> string`](#format)
-- [`freeze() -> date`](#freeze)
-- [`int([default]) -> int`](#int)
-- [`is_end_of_month() -> bool`](#is_end_of_month)
-- [`is_leap_year() -> bool`](#is_leap_year)
-- [`is_true() -> bool`](#is_true)
-- [`month() -> int`](#month)
-- [`month_name() -> string`](#month_name)
-- [`months_since(other, rule) -> [months, days]`](#months_since)
-- [`runes([default]) -> runes`](#runes)
-- [`start_of_month() -> date`](#start_of_month)
-- [`string([default]) -> string`](#string)
-- [`time([default]) -> time`](#time)
-- [`time_in(zone) -> time`](#time_in)
-- [`week_day() -> int`](#week_day)
-- [`week_day_name() -> string`](#week_day_name)
-- [`year() -> int`](#year)
-- [`year_day() -> int`](#year_day)
+- [`add_days(int n) date`](#add_days)
+- [`add_months(int n, string rule) date`](#add_months)
+- [`add_years(int n, string rule) date`](#add_years)
+- [`array([array ?default]) array ?value`](#array)
+- [`components() record`](#components)
+- [`copy() date`](#copy)
+- [`date([date ?default]) date ?value`](#date)
+- [`day() int`](#day)
+- [`days_in_month() int`](#days_in_month)
+- [`days_in_year() int`](#days_in_year)
+- [`end_of_month() date`](#end_of_month)
+- [`format([string spec]) string`](#format)
+- [`freeze() date`](#freeze)
+- [`int([int ?default]) int ?value`](#int)
+- [`is_end_of_month() bool`](#is_end_of_month)
+- [`is_leap_year() bool`](#is_leap_year)
+- [`is_true() bool`](#is_true)
+- [`month() int`](#month)
+- [`month_name() string`](#month_name)
+- [`months_since(date other, string rule) int months, int days`](#months_since)
+- [`runes([runes ?default]) runes ?value`](#runes)
+- [`start_of_month() date`](#start_of_month)
+- [`string([string ?default]) string ?value`](#string)
+- [`time([time ?default]) time ?value`](#time)
+- [`time_in(string zone) time`](#time_in)
+- [`week_day() int`](#week_day)
+- [`week_day_name() string`](#week_day_name)
+- [`year() int`](#year)
+- [`year_day() int`](#year_day)
 
 <a id="add_days"></a>
-### `add_days(n) -> date`
+### `add_days(int n) date`
 
 Move by `n` days; for an int `n` the result is the same as `d + n`.
 
@@ -176,7 +177,7 @@ d"2026-01-30" + "3"          // Error: invalid_binary_operator
 ```
 
 <a id="add_months"></a>
-### `add_months(n, rule) -> date`
+### `add_months(int n, string rule) date`
 
 Move by `n` calendar months with the end-of-month `rule`.
 
@@ -198,12 +199,12 @@ d"2026-01-31".add_months(1)               // Error: wrong_num_arguments — stat
 ```
 
 <a id="add_years"></a>
-### `add_years(n, rule) -> date`
+### `add_years(int n, string rule) date`
 
 Move by `n` calendar years with the end-of-month `rule`; see [`add_months`](#add_months).
 
 <a id="array"></a>
-### `array([default]) -> array`
+### `array([array ?default]) array ?value`
 
 Answer a new one-element `array` holding the receiver.
 
@@ -214,7 +215,7 @@ d"2024-01-02".array()   // => [date("2024-01-02")]
 ```
 
 <a id="components"></a>
-### `components() -> record`
+### `components() record`
 
 Answer the record `{year, month, day}`, the way back through `date(rec)`.
 
@@ -225,19 +226,19 @@ date(d.components()) == d   // => true
 ```
 
 <a id="copy"></a>
-### `copy() -> date`
+### `copy() date`
 
 Answer the receiver — a `date` is always immutable.
 
 Identity no-ops on an immutable scalar, kept so generic code never type-errors.
 
 <a id="date"></a>
-### `date([default]) -> date`
+### `date([date ?default]) date ?value`
 
 Answer the receiver, the identity conversion.
 
 <a id="day"></a>
-### `day() -> int`
+### `day() int`
 
 Answer the day of the month.
 
@@ -247,7 +248,7 @@ d.day()              // => 31
 ```
 
 <a id="days_in_month"></a>
-### `days_in_month() -> int`
+### `days_in_month() int`
 
 Answer the number of days in the month.
 
@@ -259,7 +260,7 @@ f.days_in_month()    // => 29
 For plain numbers — "how long is February 2027?" — ask a date in it: `d"2027-02-01".days_in_month()`.
 
 <a id="days_in_year"></a>
-### `days_in_year() -> int`
+### `days_in_year() int`
 
 Answer the number of days in the year.
 
@@ -269,7 +270,7 @@ f.days_in_year()     // => 366
 ```
 
 <a id="end_of_month"></a>
-### `end_of_month() -> date`
+### `end_of_month() date`
 
 Answer the last day of the month.
 
@@ -279,7 +280,7 @@ f.end_of_month()     // => date("2028-02-29")
 ```
 
 <a id="format"></a>
-### `format([spec]) -> string`
+### `format([string spec]) string`
 
 Render the value per the [format mini-language](../../format_mini_language.md).
 
@@ -297,12 +298,12 @@ d.format("#%H")             // Error: formatting: directive %H is not available 
 ```
 
 <a id="freeze"></a>
-### `freeze() -> date`
+### `freeze() date`
 
 Answer the receiver — a `date` is always immutable; see [`copy`](#copy).
 
 <a id="int"></a>
-### `int([default]) -> int`
+### `int([int ?default]) int ?value`
 
 Answer the epoch days, the count since `1970-01-01`.
 
@@ -312,7 +313,7 @@ d.int()                     // => 20484 — epoch days; (20484).date() is the wa
 ```
 
 <a id="is_end_of_month"></a>
-### `is_end_of_month() -> bool`
+### `is_end_of_month() bool`
 
 Report whether the day is the last of its month.
 
@@ -322,7 +323,7 @@ f.is_end_of_month()  // => false
 ```
 
 <a id="is_leap_year"></a>
-### `is_leap_year() -> bool`
+### `is_leap_year() bool`
 
 Report whether the year is a leap year.
 
@@ -332,7 +333,7 @@ f.is_leap_year()     // => true
 ```
 
 <a id="is_true"></a>
-### `is_true() -> bool`
+### `is_true() bool`
 
 Report truthiness: `date()`, `1970-01-01`, is falsy (`!!x` ⟺ `x != date()`).
 
@@ -341,7 +342,7 @@ and `9999-12-31`, the sentinels other systems use for "unset" and "no end". A ho
 should map it to `undefined`.
 
 <a id="month"></a>
-### `month() -> int`
+### `month() int`
 
 Answer the month, 1–12 (January is 1).
 
@@ -351,7 +352,7 @@ d.month()            // => 1 — January is 1
 ```
 
 <a id="month_name"></a>
-### `month_name() -> string`
+### `month_name() string`
 
 Answer the month's English name.
 
@@ -361,7 +362,7 @@ d.month_name()       // => "January"
 ```
 
 <a id="months_since"></a>
-### `months_since(other, rule) -> [months, days]`
+### `months_since(date other, string rule) int months, int days`
 
 Answer the whole months and the leftover days from `other` to the receiver, the inverse of `add_months`.
 
@@ -388,7 +389,7 @@ d"2026-05-31".months_since(time("2026-01-31T00:00:00Z"), "clamp")  // Error: inv
 ```
 
 <a id="runes"></a>
-### `runes([default]) -> runes`
+### `runes([runes ?default]) runes ?value`
 
 Answer the canonical text as `runes`; see [`string`](#string).
 
@@ -398,7 +399,7 @@ d.runes()                   // => u"2026-01-31"
 ```
 
 <a id="start_of_month"></a>
-### `start_of_month() -> date`
+### `start_of_month() date`
 
 Answer the first day of the month.
 
@@ -408,7 +409,7 @@ f.start_of_month()   // => date("2028-02-01")
 ```
 
 <a id="string"></a>
-### `string([default]) -> string`
+### `string([string ?default]) string ?value`
 
 Answer the canonical text, `YYYY-MM-DD`.
 
@@ -418,7 +419,7 @@ d.string()                  // => "2026-01-31"
 ```
 
 <a id="time"></a>
-### `time([default]) -> time`
+### `time([time ?default]) time ?value`
 
 Answer midnight UTC of the day; see [the time bridge](#the-time-bridge).
 
@@ -430,12 +431,12 @@ d.time()                    // midnight UTC
 The conversion is total, so the `default` is never used.
 
 <a id="time_in"></a>
-### `time_in(zone) -> time`
+### `time_in(string zone) time`
 
 Answer the first instant of the day in the named zone; see [the time bridge](#the-time-bridge).
 
 <a id="week_day"></a>
-### `week_day() -> int`
+### `week_day() int`
 
 Answer the day of the week, 0 (Sunday) … 6 (Saturday).
 
@@ -445,7 +446,7 @@ d.week_day()         // => 6 — Sunday is 0 … Saturday is 6 (as time)
 ```
 
 <a id="week_day_name"></a>
-### `week_day_name() -> string`
+### `week_day_name() string`
 
 Answer the English name of the day of the week.
 
@@ -455,7 +456,7 @@ d.week_day_name()    // => "Saturday"
 ```
 
 <a id="year"></a>
-### `year() -> int`
+### `year() int`
 
 Answer the year.
 
@@ -465,7 +466,7 @@ d.year()             // => 2026
 ```
 
 <a id="year_day"></a>
-### `year_day() -> int`
+### `year_day() int`
 
 Answer the 1-based day of the year.
 

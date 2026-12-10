@@ -25,7 +25,7 @@ const ModuleID = value.FirstUserDefinedType + 9
 //
 //kavun:fn double slot=0 pure func(int n) int
 func modDouble(_ core.VM, args []core.Value) (core.Value, error) {
-	n, err := core.IntArg("mymod.double", "first", args[0])
+	n, err := core.IntArg("mymod.double", "n", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -40,7 +40,7 @@ func modDouble(_ core.VM, args []core.Value) (core.Value, error) {
 //
 //kavun:fn gadget slot=1 pure func(int n) gadget
 func modGadget(_ core.VM, args []core.Value) (core.Value, error) {
-	n, err := core.IntArg("mymod.gadget", "first", args[0])
+	n, err := core.IntArg("mymod.gadget", "n", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -57,7 +57,7 @@ func modGadget(_ core.VM, args []core.Value) (core.Value, error) {
 //kavun:fn abs slot=2 pure func(gadget g) int
 func modAbs(_ core.VM, args []core.Value) (core.Value, error) {
 	if args[0].Type != gadget.TypeGadget {
-		return core.Undefined, errs.NewInvalidArgumentTypeError("mymod.abs", "first", "gadget", args[0].TypeName())
+		return core.Undefined, errs.NewParameterTypeError("mymod.abs", "g", "gadget", core.DeclaredTypeName(args[0]))
 	}
 	n := int64(args[0].Data)
 	if n < 0 {

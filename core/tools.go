@@ -1265,8 +1265,8 @@ func ElementsToEntries(name string, elems []Value) (map[string]Value, error) {
 // slot — including identities and total conversions, where it can never fire — so generic code never has to
 // special-case the receiver's type. ConvMember answers the default as it is given: a member declared
 // `[T ?default]` reads it first (withDefault with convDefault — a T or undefined, an accepted type converted),
-// and only the conversions not yet declared so (int, float, decimal, time, date, the module-owned types) pass it
-// unchecked. A second argument is refused with ErrArgCount, for the dispatcher to report.
+// and only the conversions not yet declared so (the module-owned types') pass it unchecked. A second argument is
+// refused with ErrArgCount, for the dispatcher to report.
 func ConvMember(name string, from string, args []Value, ok bool, res Value) (Value, error) {
 	if len(args) > 1 {
 		return Undefined, ErrArgCount
@@ -1756,10 +1756,10 @@ func (m roundingMode) roundsUp(negative, odd bool, half int) bool {
 //
 // PURE by contract.
 func roundingModeArg(name, pos string, a Value) (roundingMode, error) {
-	if a.Type != value.String {
-		return 0, errs.NewInvalidArgumentTypeError(name, pos, "string", a.TypeName())
+	s, err := TextArg(name, pos, a)
+	if err != nil {
+		return 0, withoutHint(err) // a number's text is no mode
 	}
-	s, _ := a.AsString()
 	mode, ok := roundingModes[s]
 	if !ok {
 		return 0, errs.NewInvalidValueError(fmt.Sprintf("(%s) unknown rounding mode %q, expected one of: %s", name, s, roundingModeNames))

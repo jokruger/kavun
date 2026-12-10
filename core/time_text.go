@@ -137,10 +137,10 @@ func timeShiftMonths(t time.Time, n int64, rule civil.EOMRule) (time.Time, error
 
 // EOMRuleArg reads an end-of-month rule argument: exactly "clamp" or "last_day". There is no default.
 func EOMRuleArg(name, pos string, a Value) (civil.EOMRule, error) {
-	if a.Type != value.String {
-		return 0, errs.NewInvalidArgumentTypeError(name, pos, "string", a.TypeName())
+	s, err := TextArg(name, pos, a)
+	if err != nil {
+		return 0, withoutHint(err) // a number's text is no rule
 	}
-	s, _ := a.AsString()
 	switch s {
 	case "clamp":
 		return civil.EOMClamp, nil
@@ -280,7 +280,7 @@ func textParseTimeMember(name, from, text string, args []Value) (Value, error) {
 		return Undefined, ErrArgCount
 	}
 	if args[0].Type != value.String {
-		return Undefined, errs.NewInvalidArgumentTypeError(name, "first (layout)", "string", args[0].TypeName())
+		return Undefined, paramTypeError(name, "layout", "string", args[0])
 	}
 	layout, _ := args[0].AsString()
 	t, err := ParseTimeLayout(text, layout)

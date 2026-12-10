@@ -174,14 +174,15 @@ bytes(b'a', 3)    // => bytes([97, 97, 97])
 ## Conversions
 
 Every conversion follows one contract: `x.T()` answers a valid `T` or raises a catchable error (kind
-`conversion`); `x.T(default)` answers the default instead of raising. The free form `T(x)` is the same
-conversion — the default slot is the member's only; `undefined.T(d)` → `d` is the standard maybe-missing
-spelling.
+`conversion`); `x.T(default)` answers the default instead of raising — a `T` or `undefined`
+(`x.T([T ?default]) T ?value`; an accepted type is converted, another raises `invalid_argument_type`). The free
+form `T(x)` is the same conversion — the default slot is the member's only; `undefined.T(d)` → `d` is the
+standard maybe-missing spelling.
 
 | target | behavior |
 | --- | --- |
 | `int` | identity — the same value |
-| `float` | the nearest float64; exact up to 2⁵³, silently approximate above (in-range resolution loss) |
+| `float` | the nearest float64: exact up to 2⁵³, rounded past it — the explicit way to ask for the rounding, which a declared `float` refuses (`invalid_value`) |
 | `decimal` | exact |
 | `bool` | `false` for 0, `true` otherwise |
 | `string` / `runes` | the decimal rendering (total — the default is never used) |
@@ -233,47 +234,47 @@ The default rescues *data*, never a program error — a wrong argument type rais
 
 ## Members
 
-- [`abs() -> int`](#abs)
-- [`array([default]) -> array`](#array)
-- [`bool([default]) -> bool`](#bool)
-- [`byte([default]) -> byte`](#byte)
-- [`copy() -> int`](#copy)
-- [`date([default]) -> date`](#date)
-- [`days() -> int`](#days)
-- [`decimal([default]) -> decimal`](#decimal)
-- [`duration_string() -> string`](#duration_string)
-- [`float([default]) -> float`](#float)
-- [`format([spec]) -> string`](#format)
-- [`freeze() -> int`](#freeze)
-- [`hours() -> int`](#hours)
-- [`in_days() -> float`](#in_days)
-- [`in_hours() -> float`](#in_hours)
-- [`in_microseconds() -> float`](#in_microseconds)
-- [`in_milliseconds() -> float`](#in_milliseconds)
-- [`in_minutes() -> float`](#in_minutes)
-- [`in_seconds() -> float`](#in_seconds)
-- [`in_weeks() -> float`](#in_weeks)
-- [`int([default]) -> int`](#int)
-- [`is_inf() -> bool`](#is_inf)
-- [`is_nan() -> bool`](#is_nan)
-- [`is_true() -> bool`](#is_true)
-- [`microseconds() -> int`](#microseconds)
-- [`milliseconds() -> int`](#milliseconds)
-- [`minutes() -> int`](#minutes)
-- [`nanoseconds([default]) -> int`](#nanoseconds)
-- [`rune([default]) -> rune`](#rune)
-- [`runes([default]) -> runes`](#runes)
-- [`seconds() -> int`](#seconds)
-- [`sign() -> int`](#sign)
-- [`string([default]) -> string`](#string)
-- [`time([default]) -> time`](#time)
-- [`time_micro([default]) -> time`](#time_micro)
-- [`time_ms([default]) -> time`](#time_ms)
-- [`time_nano([default]) -> time`](#time_nano)
-- [`weeks() -> int`](#weeks)
+- [`abs() int`](#abs)
+- [`array([array ?default]) array ?value`](#array)
+- [`bool([bool ?default]) bool ?value`](#bool)
+- [`byte([byte ?default]) byte ?value`](#byte)
+- [`copy() int`](#copy)
+- [`date([date ?default]) date ?value`](#date)
+- [`days() int`](#days)
+- [`decimal([decimal ?default]) decimal ?value`](#decimal)
+- [`duration_string() string`](#duration_string)
+- [`float([float ?default]) float ?value`](#float)
+- [`format([string spec]) string`](#format)
+- [`freeze() int`](#freeze)
+- [`hours() int`](#hours)
+- [`in_days() float`](#in_days)
+- [`in_hours() float`](#in_hours)
+- [`in_microseconds() float`](#in_microseconds)
+- [`in_milliseconds() float`](#in_milliseconds)
+- [`in_minutes() float`](#in_minutes)
+- [`in_seconds() float`](#in_seconds)
+- [`in_weeks() float`](#in_weeks)
+- [`int([int ?default]) int ?value`](#int)
+- [`is_inf() bool`](#is_inf)
+- [`is_nan() bool`](#is_nan)
+- [`is_true() bool`](#is_true)
+- [`microseconds() int`](#microseconds)
+- [`milliseconds() int`](#milliseconds)
+- [`minutes() int`](#minutes)
+- [`nanoseconds([int ?default]) int ?value`](#nanoseconds)
+- [`rune([rune ?default]) rune ?value`](#rune)
+- [`runes([runes ?default]) runes ?value`](#runes)
+- [`seconds() int`](#seconds)
+- [`sign() int`](#sign)
+- [`string([string ?default]) string ?value`](#string)
+- [`time([time ?default]) time ?value`](#time)
+- [`time_micro([time ?default]) time ?value`](#time_micro)
+- [`time_ms([time ?default]) time ?value`](#time_ms)
+- [`time_nano([time ?default]) time ?value`](#time_nano)
+- [`weeks() int`](#weeks)
 
 <a id="abs"></a>
-### `abs() -> int`
+### `abs() int`
 
 Answer the absolute value.
 
@@ -285,7 +286,7 @@ Answer the absolute value.
 `math.min_int.abs()` raises `int overflow`: the true absolute value does not fit in 64 bits.
 
 <a id="array"></a>
-### `array([default]) -> array`
+### `array([array ?default]) array ?value`
 
 Answer a new one-element `array` holding the receiver.
 
@@ -296,7 +297,7 @@ Total, so the default is never used.
 ```
 
 <a id="bool"></a>
-### `bool([default]) -> bool`
+### `bool([bool ?default]) bool ?value`
 
 Answer `false` for zero and `true` otherwise.
 
@@ -305,7 +306,7 @@ Answer `false` for zero and `true` otherwise.
 ```
 
 <a id="byte"></a>
-### `byte([default]) -> byte`
+### `byte([byte ?default]) byte ?value`
 
 Convert to a `byte`; a value outside 0–255 raises unless a default is given.
 
@@ -316,7 +317,7 @@ Convert to a `byte`; a value outside 0–255 raises unless a default is given.
 ```
 
 <a id="copy"></a>
-### `copy() -> int`
+### `copy() int`
 
 Answer the receiver — an `int` is always immutable.
 
@@ -329,17 +330,17 @@ error:
 ```
 
 <a id="date"></a>
-### `date([default]) -> date`
+### `date([date ?default]) date ?value`
 
 Read the value as a day count since 1970-01-01, the inverse of `d.int()`.
 
 <a id="days"></a>
-### `days() -> int`
+### `days() int`
 
 Answer this many days as an `int` duration in nanoseconds; see [Durations](#durations).
 
 <a id="decimal"></a>
-### `decimal([default]) -> decimal`
+### `decimal([decimal ?default]) decimal ?value`
 
 Convert to a `decimal`, exactly.
 
@@ -348,21 +349,25 @@ Convert to a `decimal`, exactly.
 ```
 
 <a id="duration_string"></a>
-### `duration_string() -> string`
+### `duration_string() string`
 
 Render this duration in nanoseconds as Go writes it, e.g. `"1h30m0s"`; see [Durations](#durations).
 
 <a id="float"></a>
-### `float([default]) -> float`
+### `float([float ?default]) float ?value`
 
-Convert to the nearest `float`, exact up to 2⁵³ and silently approximate above.
+Convert to the nearest `float`: exact up to 2⁵³, rounded past it.
+
+The conversion is the explicit way to ask for the rounding: a declared `float` takes an int only up to 2⁵³ and
+refuses a larger one with `invalid_value` (see [float](float.md#conversions)).
 
 ```go
-(65).float()        // => 65.0
+(65).float()                 // => 65.0
+((1 << 53) + 1).float()      // => 9007199254740992.0 — rounded, asked for explicitly
 ```
 
 <a id="format"></a>
-### `format([spec]) -> string`
+### `format([string spec]) string`
 
 Render the value per the [format mini-language](../../format_mini_language.md).
 
@@ -387,57 +392,57 @@ Grouping (`,` for decimal, `_` for the other bases), sign, and zero-padding comp
 ```
 
 <a id="freeze"></a>
-### `freeze() -> int`
+### `freeze() int`
 
 Answer the receiver — an `int` is always immutable; see [`copy`](#copy).
 
 <a id="hours"></a>
-### `hours() -> int`
+### `hours() int`
 
 Answer this many hours as an `int` duration in nanoseconds; see [Durations](#durations).
 
 <a id="in_days"></a>
-### `in_days() -> float`
+### `in_days() float`
 
 Read this duration in nanoseconds as days, a `float`; see [Durations](#durations).
 
 <a id="in_hours"></a>
-### `in_hours() -> float`
+### `in_hours() float`
 
 Read this duration in nanoseconds as hours, a `float`; see [Durations](#durations).
 
 <a id="in_microseconds"></a>
-### `in_microseconds() -> float`
+### `in_microseconds() float`
 
 Read this duration in nanoseconds as microseconds, a `float`; see [Durations](#durations).
 
 <a id="in_milliseconds"></a>
-### `in_milliseconds() -> float`
+### `in_milliseconds() float`
 
 Read this duration in nanoseconds as milliseconds, a `float`; see [Durations](#durations).
 
 <a id="in_minutes"></a>
-### `in_minutes() -> float`
+### `in_minutes() float`
 
 Read this duration in nanoseconds as minutes, a `float`; see [Durations](#durations).
 
 <a id="in_seconds"></a>
-### `in_seconds() -> float`
+### `in_seconds() float`
 
 Read this duration in nanoseconds as seconds, a `float`; see [Durations](#durations).
 
 <a id="in_weeks"></a>
-### `in_weeks() -> float`
+### `in_weeks() float`
 
 Read this duration in nanoseconds as weeks, a `float`; see [Durations](#durations).
 
 <a id="int"></a>
-### `int([default]) -> int`
+### `int([int ?default]) int ?value`
 
 Answer the receiver, the identity conversion.
 
 <a id="is_inf"></a>
-### `is_inf() -> bool`
+### `is_inf() bool`
 
 Report whether the value is infinite — always `false` on an `int`; see [`is_nan`](#is_nan).
 
@@ -446,7 +451,7 @@ Report whether the value is infinite — always `false` on an `int`; see [`is_na
 ```
 
 <a id="is_nan"></a>
-### `is_nan() -> bool`
+### `is_nan() bool`
 
 Report whether the value is NaN — always `false` on an `int`.
 
@@ -458,7 +463,7 @@ number:
 ```
 
 <a id="is_true"></a>
-### `is_true() -> bool`
+### `is_true() bool`
 
 Report truthiness, which is inequality with zero: `!!x` ⟺ `x != 0`.
 
@@ -473,22 +478,22 @@ is_true(-3)      // => true
 ```
 
 <a id="microseconds"></a>
-### `microseconds() -> int`
+### `microseconds() int`
 
 Answer this many microseconds as an `int` duration in nanoseconds; see [Durations](#durations).
 
 <a id="milliseconds"></a>
-### `milliseconds() -> int`
+### `milliseconds() int`
 
 Answer this many milliseconds as an `int` duration in nanoseconds; see [Durations](#durations).
 
 <a id="minutes"></a>
-### `minutes() -> int`
+### `minutes() int`
 
 Answer this many minutes as an `int` duration in nanoseconds; see [Durations](#durations).
 
 <a id="nanoseconds"></a>
-### `nanoseconds([default]) -> int`
+### `nanoseconds([int ?default]) int ?value`
 
 Answer this many nanoseconds as an `int` duration in nanoseconds; see [Durations](#durations).
 
@@ -496,7 +501,7 @@ The conversion is total, so the `default` is never used (the member exists with 
 parses).
 
 <a id="rune"></a>
-### `rune([default]) -> rune`
+### `rune([rune ?default]) rune ?value`
 
 Convert to a `rune`; a value that is not a Unicode code point (0–0x10FFFF, surrogates excluded) raises unless a default is given.
 
@@ -508,7 +513,7 @@ Convert to a `rune`; a value that is not a Unicode code point (0–0x10FFFF, sur
 ```
 
 <a id="runes"></a>
-### `runes([default]) -> runes`
+### `runes([runes ?default]) runes ?value`
 
 Render the value as its decimal text, as `runes`; see [`string`](#string).
 
@@ -517,12 +522,12 @@ Render the value as its decimal text, as `runes`; see [`string`](#string).
 ```
 
 <a id="seconds"></a>
-### `seconds() -> int`
+### `seconds() int`
 
 Answer this many seconds as an `int` duration in nanoseconds; see [Durations](#durations).
 
 <a id="sign"></a>
-### `sign() -> int`
+### `sign() int`
 
 Answer the sign as an `int`: `-1`, `0` or `1`.
 
@@ -533,7 +538,7 @@ Answer the sign as an `int`: `-1`, `0` or `1`.
 ```
 
 <a id="string"></a>
-### `string([default]) -> string`
+### `string([string ?default]) string ?value`
 
 Render the value as its decimal text, a `string`.
 
@@ -542,7 +547,7 @@ Render the value as its decimal text, a `string`.
 ```
 
 <a id="time"></a>
-### `time([default]) -> time`
+### `time([time ?default]) time ?value`
 
 Read the value as a unix timestamp in seconds.
 
@@ -560,21 +565,21 @@ encoding it reads and inverts the `time` accessor with the matching suffix (`tim
 ```
 
 <a id="time_micro"></a>
-### `time_micro([default]) -> time`
+### `time_micro([time ?default]) time ?value`
 
 Read the value as a unix timestamp in microseconds; see [`time`](#time).
 
 <a id="time_ms"></a>
-### `time_ms([default]) -> time`
+### `time_ms([time ?default]) time ?value`
 
 Read the value as a unix timestamp in milliseconds; see [`time`](#time).
 
 <a id="time_nano"></a>
-### `time_nano([default]) -> time`
+### `time_nano([time ?default]) time ?value`
 
 Read the value as a unix timestamp in nanoseconds; see [`time`](#time).
 
 <a id="weeks"></a>
-### `weeks() -> int`
+### `weeks() int`
 
 Answer this many weeks as an `int` duration in nanoseconds; see [Durations](#durations).

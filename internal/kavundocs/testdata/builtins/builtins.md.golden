@@ -7,6 +7,7 @@ The free builtin functions: the builtins root has no summary, its whole block is
 
 - [`int(any x[, any default]) int`](#int)
 - [`len(x) -> int`](#len)
+- [`min(string | runes | bytes | array | range xs) any` / `min(any a, any b, any ...rest) any`](#min)
 - [`recover() -> value`](#recover)
 
 <a id="int"></a>
@@ -27,6 +28,11 @@ Answer the length.
 | type | length |
 | --- | --- |
 | array | elements |
+
+<a id="min"></a>
+### `min(string | runes | bytes | array | range xs) any` / `min(any a, any b, any ...rest) any`
+
+Answer the smallest of one sequence or of two or more values.
 
 <a id="recover"></a>
 ### `recover() -> value`

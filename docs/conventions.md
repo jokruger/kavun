@@ -465,14 +465,17 @@ then each changed directive beside its body and its type's page, and check:
    take the receiver's type — on a text, by its role (a piece, a stored element `rune`, one matched or fill symbol)?
    Is the result flat and real (several results a named list)?
 2. **P-28, one name across types.** Does a name shared with another type keep its meaning, its parameter names,
-   readings and depths ([P-5](design_principles.md#p-5-one-name-one-template))?
+   readings and depths ([P-5](design_principles.md#p-5-one-name-one-template))? A parameter's type may differ only
+   where the type's specifics require it, with the same meaning (`decimal.pow(int exponent)`: an exact power needs an
+   integer exponent).
 3. **P-29, the trailing default.** Is a `default` declared `[T ?default]` with the result `T ?name` (`any` where the
    result is any value), a conversion `func([T ?default]) T ?value`?
 4. **P-6 / P-24 and the naming rules** for anything the change named or renamed.
 5. **The exception lists.** Every design-reason entry of `nativeProbeExceptions` (`kavun_test.go`) — a `cells`,
    `refusedAs` or `noDefault` part, a body doing by design what its declaration does not say — has a matching bullet
    in the Exception list of P-28 or P-29, and every such bullet has its entries; the entries that only help the
-   probes build a call (`args`, `recv`, `skip`) need none.
+   probes build a call (`args`, `recv`, `skip`) need none. A builtin serving a host type through a type hook (P-28's
+   rule) has no entry: the probes hold no host type, and the header names the builtin types only.
 6. **The type page.** Its prose and its examples say what the header declares: the types a parameter takes, the
    default's type, the result — a page still describing a reading the header no longer has is a finding.
 
@@ -840,7 +843,7 @@ The dispatcher checks the floor from the template before the body runs (see [Imp
 members](#implementing-members-methods-tables)); a body keeps only a bound or a gap on its rest and refuses with
 `core.ErrArgCount`. A wrong count raises `wrong_num_arguments` in one shape: a native callable quotes its
 template — `(int) expected ([int ?default]), got (int, int)`, `(join) expected ([sep]), got (string, string)`,
-`(range) expected () | (x) | (start, stop[, step]), got (int, int, int, int)`; a script function quotes its parameter list as written, under its name —
+`(range) expected () | (range | dict | record x) | (int start, int stop, int step = 1), got (int, int, int, int)`; a script function quotes its parameter list as written, under its name —
 `(f) expected (a, b), got (int)`, `(anonymous@q.kvn:3:9) expected (a, ...rest), got ()`, `(g) expected (any a,
 ?b, c = a * 2), got ()`; a callable without a template (a closure built with `core.SignatureOf`) states its pair —
 `(f) expected 2 arguments, got (int)`, `(f) expected 2 or more arguments, got ()`. The `got` part lists the types
@@ -882,8 +885,8 @@ Two argument devices exist, and a member may use **one or the other, never both*
 
 - **The optional trailing `[default]`** — for members that can *miss*: `first(d)`, `min(d)`, `index(x, d)`, and
   every conversion `x.T(d)`. A miss answers the default instead of raising — a value of the answer's type or
-  `undefined` where the member is declared `[T ?default]` (every builtin type but int, float, decimal, time and
-  date), any value answered as given on those, the module-owned types and the builtin modules' functions.
+  `undefined` where the member is declared `[T ?default]` (every builtin type), any value answered as given on the
+  module-owned types and the builtin modules' functions.
 - **The variadic set** — for members whose arguments are peers: `push(...items)`, `concat(...xs)`,
   `contains(x, ...more)`, `trim(...set)`, `split(...seps)`.
 

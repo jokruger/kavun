@@ -334,7 +334,7 @@ func NewDecimalValue(d dec128.Dec128) Value {
 // (0d).ln_round(4, "half_even")                // Error: invalid_value: (ln_round) argument outside the domain of the function
 // (-4d).nth_root_round(2, 2, "half_up")        // Error: invalid_value: (nth_root_round) argument outside the domain of the function
 // (4d).nth_root_round(16385, 2, "half_up")     // Error: invalid_value: (nth_root_round) degree must be at most 16384, got 16385
-// (1d).div_round(3.0, 2, "up")                 // Error: invalid_argument_type: (div_round) argument first expects type decimal, got float
+// (1d).div_round(3.0, 2, "up")                 // Error: invalid_argument_type: (div_round) argument y expects type decimal, got float
 // (1d).div_round(3d, 20, "up")                 // Error: invalid_value: (div_round) scale must be between 0 and 19
 // ```
 //
@@ -374,7 +374,7 @@ func NewDecimalValue(d dec128.Dec128) Value {
 // ```go
 // (1.005d).allocate_equal(3, 2)                      // Error: invalid_value: (allocate_equal) scale 2 is below the amount's own scale 3
 // (1.005d).round(2, "half_even").allocate_equal(3, 2) // => [0.34d, 0.33d, 0.33d]
-// (1d).allocate_equal(0, 2)                          // Error: invalid_value: (allocate_equal) argument count must be positive, got 0
+// (1d).allocate_equal(0, 2)                          // Error: invalid_value: (allocate_equal) argument k must be positive, got 0
 // (1000.00d).allocate_equal_residual(7, 2, 7, "half_up") // Error: index_out_of_bounds: (allocate_equal_residual) 7 out of range [0, 6]
 // (100d).allocate([1, -1], 2)                        // Error: invalid_value: (allocate) ratio at index 1 is negative
 // (100d).allocate([0, 0], 2)                         // Error: invalid_value: (allocate) ratios must not all be zero
@@ -391,8 +391,9 @@ func NewDecimalValue(d dec128.Dec128) Value {
 //
 // ## Conversions
 //
-// `x.T()` answers a valid `T` or raises (kind `conversion`); `x.T(default)` answers the default instead;
-// `undefined.T(d)` → `d` covers maybe-missing data.
+// `x.T()` answers a valid `T` or raises (kind `conversion`); `x.T(default)` answers the default instead — a `T` or
+// `undefined` (`x.T([T ?default]) T ?value`; an accepted type is converted, another raises
+// `invalid_argument_type`); `undefined.T(d)` → `d` covers maybe-missing data.
 //
 // | target | behavior |
 // | --- | --- |
@@ -1010,7 +1011,7 @@ const decimalMaxRootDegree = 16384
 //
 // PURE by contract.
 func decimalScaleModeArgs(name string, args []Value, i int) (uint8, dec128.RoundingMode, error) {
-	scale, err := decimalScaleArg(name, "scale", args[i])
+	scale, err := decimalScaleArg(name, "n", args[i])
 	if err != nil {
 		return 0, 0, err
 	}
@@ -1027,7 +1028,7 @@ func decimalScaleModeArgs(name string, args []Value, i int) (uint8, dec128.Round
 // PURE by contract.
 func decimalRatiosArg(name string, a Value) ([]dec128.Dec128, error) {
 	if a.Type != value.Array {
-		return nil, errs.NewInvalidArgumentTypeError(name, "ratios", "array", a.TypeName())
+		return nil, paramTypeError(name, "ratios", "array", a)
 	}
 	elems := (*Array)(a.Ptr).Elements
 	if len(elems) == 0 {
@@ -1039,7 +1040,7 @@ func decimalRatiosArg(name string, a Value) ([]dec128.Dec128, error) {
 	ratios := make([]dec128.Dec128, len(elems))
 	allZero := true
 	for i, e := range elems {
-		r, err := DecimalArg(name, "ratios", e)
+		r, err := DecimalArg(name, fmt.Sprintf("ratios element %d", i), e)
 		if err != nil {
 			return nil, err
 		}
@@ -1062,7 +1063,7 @@ func decimalRatiosArg(name string, a Value) ([]dec128.Dec128, error) {
 //
 // PURE by contract.
 func decimalSharesCountArg(name string, a Value) (int, error) {
-	n, err := decimalCountArg(name, "count", a)
+	n, err := decimalCountArg(name, "k", a)
 	if err != nil {
 		return 0, err
 	}

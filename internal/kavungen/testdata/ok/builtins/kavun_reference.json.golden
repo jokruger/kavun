@@ -87,6 +87,51 @@
         }
       },
       {
+        "name": "min",
+        "pure": true,
+        "signature": {
+          "template": "(string | runes | bytes | array | range xs) | (any a, any b, any ...rest)",
+          "arity": 1,
+          "variadic": true,
+          "readings": [
+            {
+              "params": [
+                {
+                  "name": "xs",
+                  "type": "string | runes | bytes | array | range"
+                }
+              ]
+            },
+            {
+              "params": [
+                {
+                  "name": "a",
+                  "type": "any"
+                },
+                {
+                  "name": "b",
+                  "type": "any"
+                }
+              ],
+              "rest": "rest",
+              "rest_type": "any"
+            }
+          ]
+        },
+        "result": "any",
+        "results": [
+          {
+            "type": "any"
+          }
+        ],
+        "summary": "Answer the smallest of one sequence or of two or more values.",
+        "doc": [],
+        "pos": {
+          "file": "builtins.go",
+          "line": 30
+        }
+      },
+      {
         "name": "recover",
         "pure": false,
         "signature": {
@@ -104,7 +149,7 @@
         "doc": [],
         "pos": {
           "file": "builtins.go",
-          "line": 30
+          "line": 35
         }
       }
     ]

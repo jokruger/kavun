@@ -21,8 +21,8 @@ in the receiver, in a table, or in a searched range given as an argument; a calc
 answer is `invalid_value`. A miss raises (`not_found`; a positional
 or key read `index_out_of_bounds` / `key_not_found`, a conversion `conversion`) unless the member form's trailing
 `[default]` is given, answered instead — a value of the answer's type or `undefined` (another type raises
-`invalid_argument_type`; P-29), except on `int`, `float`, `decimal`, `time`, `date`, the module-owned types and the
-builtin modules' functions, which answer any value as given; the free
+`invalid_argument_type`; P-29), except on the module-owned types and the builtin modules' functions, which answer any
+value as given; the free
 form takes no default. `undefined` answers only a `?` slot (P-3) and
 the absent parts of a structured answer, which stay loud through P-21.
 
@@ -575,7 +575,8 @@ context gives it a meaning (parsing text, a rune's code point `int('A')`), state
 Never between text and a number (not every text parses; a number's text depends on the format), never `float` →
 `int`. Comparison across number types compares exact values. The per-value checks, named: a store into a `bytes` /
 `runes` element accepts an int and checks its range; a float parameter checks an int's 2^53 range. Both raise, never
-round or wrap. The explicit spellings are the type-named conversions and the parse members.
+round or wrap. The explicit spellings are the type-named conversions and the parse members; the explicit `float(n)` /
+`n.float()` of an int past 2^53 rounds — it is the way to ask for the rounding the float slot refuses.
 
 The rule holds wherever the argument's type is known — every operator and syntax form (deduced) and every native
 parameter (declared); an any-typed parameter converts nothing:
@@ -670,10 +671,15 @@ either, are `string | rune`); **one symbol that is matched or used as a fill** (
 `bytes` has the same three roles over octets: a piece is `bytes`, a stored element a `byte` (an `int` in 0–255 and a
 `bool` accepted, as a declared `byte` takes them; `splice`'s items `bytes | byte`), one octet matched or used as a
 fill a one-octet `bytes`. A symbol given to a piece is the run of its octets, so a set mixes symbols and pieces on
-every text type.
+every text type. A shared member's argument may differ by type where the type's specifics require it, with the
+same meaning: `decimal.pow(int exponent)` takes an integer exponent where `float.pow(float exponent)` takes a float —
+an exact power needs an integer one. A builtin that works through a type hook (`len`, `copy_shallow`,
+`freeze_shallow`, `remove`, `min` / `max`) also serves a host type implementing that hook; its header names the
+builtin types only.
 
 **Check.** For each parameter: is every value its type accepts a meaningful argument, and is every meaningful argument
-accepted? Does the same name on another type read the same parameters?
+accepted? Does the same name on another type read the same parameters, or differ only where that type's specifics
+require it?
 
 **Why.** The declaration is what a reader, the reference and the count errors show; a body that accepts more than it
 says — an int code point where text is meant, any value where a position is — makes the declaration a guess, and a
@@ -703,7 +709,12 @@ b"ab".push(99)             // b"abc" — a stored element is a byte: an int in 0
 - `get` / `pick`, the member twins of the index, refuse a key of the wrong type with the index's kind,
   `invalid_index_type`;
 - a dict or record anywhere in a dict's key set, a range in a range's set: the reserved submap and piece readings
-  (`not_implemented`).
+  (`not_implemented`);
+- the free `min` and `max` of two or more values take `any` and compare them with `<` / `>`: a pair that does not
+  order raises the operator's `invalid_binary_operator` — whether two values order depends on both, which no type
+  says;
+- the free `copy` and `freeze` take `any` but refuse `undefined` (`invalid_argument_type`): absence has no identity
+  to copy or freeze.
 
 **Pinned by.** Review: the validator of a change to a declaration and a periodic cold read, with the brief of
 [conventions.md § Reviewing declarations against the principles](conventions.md#reviewing-declarations-against-the-principles).
@@ -719,8 +730,8 @@ type, or `undefined` to tell "not found": declared `[T ?default]`, the result `T
 its input (the free `T(x)` takes `any`). The body reads the default before the operation runs, after the
 parameters before it (in order, as a script function's are checked), through the declared type's reader, so another
 type raises `invalid_argument_type` naming `default` whether a miss happens or not, and an accepted type is
-answered converted. Declared so on every builtin type but `int`, `float`, `decimal`, `time` and `date`; those, the
-module-owned types and the builtin modules' functions (`os.get_env`) answer any default as given.
+answered converted. Declared so on every builtin type; the module-owned types and the builtin modules' functions
+(`os.get_env`) answer any default as given.
 
 **Check.** Is the default of the type the member answers, or `undefined`? Would a caller be surprised to get it back
 in place of an answer?

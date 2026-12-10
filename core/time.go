@@ -261,7 +261,8 @@ func NewTimeValue(t time.Time) Value {
 //
 // ## Conversions out
 //
-// Every conversion is `x.T([default])`. An instant **as a number is its unix timestamp** — `int()` is a
+// Every conversion is `x.T([default])`, the default a `T` or `undefined` (`x.T([T ?default]) T ?value`; an accepted
+// type is converted, another raises `invalid_argument_type`). An instant **as a number is its unix timestamp** — `int()` is a
 // deliberate synonym of `unix()` (the type name answers "as a number", the unit name "in which unit"). Each
 // conversion's own entry shows it.
 //
@@ -586,12 +587,13 @@ func parseTimeText(s string) (time.Time, bool) {
 	return t, err == nil
 }
 
-// zoneArg reads a zone-name argument through LoadZone: a string naming an IANA zone or "UTC".
+// zoneArg reads a zone-name argument, a string parameter (TextArg: text, a rune or a byte), through LoadZone: an IANA
+// zone or "UTC".
 func zoneArg(name, pos string, a Value) (*time.Location, error) {
-	if a.Type != value.String {
-		return nil, errs.NewInvalidArgumentTypeError(name, pos, "string", a.TypeName())
+	z, err := TextArg(name, pos, a)
+	if err != nil {
+		return nil, withoutHint(err) // a number's text is no zone name
 	}
-	z, _ := a.AsString()
 	loc, err := LoadZone(z)
 	if err != nil {
 		return nil, zoneError(name, err)

@@ -20,7 +20,7 @@ import (
 // following it keeps the value. One per-value check is named: a float parameter given an int past 2^53 raises (a
 // range check, never a rounding).
 //
-// name is the member's name or the module-qualified function name ("fin.pmt"); pos names the argument ("first",
+// name is the member's name or the module-qualified function name ("fin.pmt"); pos names the declared parameter ("n",
 // "exponent"). A refused type raises invalid_argument_type, worded as a script function's typed parameter refuses
 // (paramTypeError: `(f) argument x expects type int, got string`, the declared type and the static type name); an
 // accepted type whose value does not fit raises invalid_value. Each reader checks its common types first and
@@ -236,4 +236,16 @@ func OctetsArg(name, pos string, a Value) ([]byte, error) {
 		return b, nil
 	}
 	return nil, paramTypeError(name, pos, "bytes", a)
+}
+
+// KeyArg reads a key parameter of a dict or a record (the remove builtins), declared `string`: text, a rune or a
+// byte as its text (keyText, as d[k] reads a key). Every other type is refused worded as the typed parameter's, a
+// number or a bool with the hint string(k) (keyArgError).
+//
+// PURE by contract.
+func KeyArg(name, pos string, a Value) (string, error) {
+	if s, ok := keyText(a); ok {
+		return s, nil
+	}
+	return "", keyArgError(name, pos, a)
 }

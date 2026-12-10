@@ -192,9 +192,19 @@ Scalars have no `len()`, no elements, and no `repeat`:
 
 ## Conversions
 
-`x.T()` answers a valid `T` or raises (kind `conversion`); `x.T(default)` answers the default instead. The free
-form `T(x)` is the same conversion — the default slot is the member's only; `undefined.T(d)` → `d` covers
-maybe-missing data.
+`x.T()` answers a valid `T` or raises (kind `conversion`); `x.T(default)` answers the default instead — a `T` or
+`undefined` (`x.T([T ?default]) T ?value`; an accepted type is converted, another raises
+`invalid_argument_type`). The free form `T(x)` is the same conversion — the default slot is the member's only;
+`undefined.T(d)` → `d` covers maybe-missing data.
+
+From an `int` the conversion is exact up to 2⁵³ and rounds past it: `float(n)` / `n.float()` is the explicit way to
+ask for the rounding, which a declared `float` (a variable, a parameter) refuses with `invalid_value`:
+
+```go
+n := (1 << 53) + 1
+float(n)                // => 9007199254740992.0 — rounded, asked for explicitly
+float x = n             // Error: invalid_value
+```
 
 | target | behavior |
 | --- | --- |
@@ -238,59 +248,59 @@ the ordinal scalars (`x.int().byte()`).
 
 ## Members
 
-- [`abs() -> float`](#abs)
-- [`array([default]) -> array`](#array)
-- [`bool([default]) -> bool`](#bool)
-- [`clamp(lo, hi) -> float`](#clamp)
-- [`copy() -> float`](#copy)
-- [`copy_sign(y) -> float`](#copy_sign)
-- [`days() -> int`](#days)
-- [`decimal([default]) -> decimal`](#decimal)
-- [`exp() -> float`](#exp)
-- [`float([default]) -> float`](#float)
-- [`format([spec]) -> string`](#format)
-- [`freeze() -> float`](#freeze)
-- [`hours() -> int`](#hours)
-- [`int([default]) -> int`](#int)
-- [`is_inf() -> bool`](#is_inf)
-- [`is_integer() -> bool`](#is_integer)
-- [`is_nan() -> bool`](#is_nan)
-- [`is_negative() -> bool`](#is_negative)
-- [`is_positive() -> bool`](#is_positive)
-- [`is_true() -> bool`](#is_true)
-- [`is_zero() -> bool`](#is_zero)
-- [`ln() -> float`](#ln)
-- [`log10() -> float`](#log10)
-- [`log2() -> float`](#log2)
-- [`microseconds() -> int`](#microseconds)
-- [`milliseconds() -> int`](#milliseconds)
-- [`minutes() -> int`](#minutes)
-- [`nanoseconds([default]) -> int`](#nanoseconds)
-- [`negate() -> float`](#negate)
-- [`next_down() -> float`](#next_down)
-- [`next_up() -> float`](#next_up)
-- [`pow(exponent) -> float`](#pow)
-- [`quo_rem(y) -> [quotient, remainder]`](#quo_rem)
-- [`round(n, mode) -> float`](#round)
-- [`round_ceiling(n) -> float`](#round_ceiling)
-- [`round_down(n) -> float`](#round_down)
-- [`round_floor(n) -> float`](#round_floor)
-- [`round_half_down(n) -> float`](#round_half_down)
-- [`round_half_even(n) -> float`](#round_half_even)
-- [`round_half_up(n) -> float`](#round_half_up)
-- [`round_significant(k, mode) -> float`](#round_significant)
-- [`round_to_multiple(m, mode) -> float`](#round_to_multiple)
-- [`round_up(n) -> float`](#round_up)
-- [`runes([default]) -> runes`](#runes)
-- [`seconds() -> int`](#seconds)
-- [`sign() -> int`](#sign)
-- [`sqrt() -> float`](#sqrt)
-- [`string([default]) -> string`](#string)
-- [`time([default]) -> time`](#time)
-- [`weeks() -> int`](#weeks)
+- [`abs() float`](#abs)
+- [`array([array ?default]) array ?value`](#array)
+- [`bool([bool ?default]) bool ?value`](#bool)
+- [`clamp(float lo, float hi) float`](#clamp)
+- [`copy() float`](#copy)
+- [`copy_sign(float y) float`](#copy_sign)
+- [`days() int`](#days)
+- [`decimal([decimal ?default]) decimal ?value`](#decimal)
+- [`exp() float`](#exp)
+- [`float([float ?default]) float ?value`](#float)
+- [`format([string spec]) string`](#format)
+- [`freeze() float`](#freeze)
+- [`hours() int`](#hours)
+- [`int([int ?default]) int ?value`](#int)
+- [`is_inf() bool`](#is_inf)
+- [`is_integer() bool`](#is_integer)
+- [`is_nan() bool`](#is_nan)
+- [`is_negative() bool`](#is_negative)
+- [`is_positive() bool`](#is_positive)
+- [`is_true() bool`](#is_true)
+- [`is_zero() bool`](#is_zero)
+- [`ln() float`](#ln)
+- [`log10() float`](#log10)
+- [`log2() float`](#log2)
+- [`microseconds() int`](#microseconds)
+- [`milliseconds() int`](#milliseconds)
+- [`minutes() int`](#minutes)
+- [`nanoseconds([int ?default]) int ?value`](#nanoseconds)
+- [`negate() float`](#negate)
+- [`next_down() float`](#next_down)
+- [`next_up() float`](#next_up)
+- [`pow(float exponent) float`](#pow)
+- [`quo_rem(float y) float quotient, float remainder`](#quo_rem)
+- [`round(int n, string mode) float`](#round)
+- [`round_ceiling(int n) float`](#round_ceiling)
+- [`round_down(int n) float`](#round_down)
+- [`round_floor(int n) float`](#round_floor)
+- [`round_half_down(int n) float`](#round_half_down)
+- [`round_half_even(int n) float`](#round_half_even)
+- [`round_half_up(int n) float`](#round_half_up)
+- [`round_significant(int k, string mode) float`](#round_significant)
+- [`round_to_multiple(float m, string mode) float`](#round_to_multiple)
+- [`round_up(int n) float`](#round_up)
+- [`runes([runes ?default]) runes ?value`](#runes)
+- [`seconds() int`](#seconds)
+- [`sign() int`](#sign)
+- [`sqrt() float`](#sqrt)
+- [`string([string ?default]) string ?value`](#string)
+- [`time([time ?default]) time ?value`](#time)
+- [`weeks() int`](#weeks)
 
 <a id="abs"></a>
-### `abs() -> float`
+### `abs() float`
 
 Answer the absolute value.
 
@@ -302,7 +312,7 @@ float("-inf").abs()     // Error: invalid_value
 ```
 
 <a id="array"></a>
-### `array([default]) -> array`
+### `array([array ?default]) array ?value`
 
 Answer a new one-element `array` holding the receiver.
 
@@ -313,7 +323,7 @@ Total, so the default is never used.
 ```
 
 <a id="bool"></a>
-### `bool([default]) -> bool`
+### `bool([bool ?default]) bool ?value`
 
 Answer `false` for zero and `true` otherwise; NaN raises unless a default is given.
 
@@ -322,7 +332,7 @@ Answer `false` for zero and `true` otherwise; NaN raises unless a default is giv
 ```
 
 <a id="clamp"></a>
-### `clamp(lo, hi) -> float`
+### `clamp(float lo, float hi) float`
 
 Clamp the value into `[lo, hi]`.
 
@@ -331,14 +341,14 @@ Clamp the value into `[lo, hi]`.
 ```
 
 <a id="copy"></a>
-### `copy() -> float`
+### `copy() float`
 
 Answer the receiver — a `float` is always immutable.
 
 Identity no-ops (a `float` is always immutable), kept for generic code: `(1.5).copy()` → `1.5`.
 
 <a id="copy_sign"></a>
-### `copy_sign(y) -> float`
+### `copy_sign(float y) float`
 
 Answer the magnitude of the receiver with the sign of `y`.
 
@@ -347,12 +357,12 @@ Answer the magnitude of the receiver with the sign of `y`.
 ```
 
 <a id="days"></a>
-### `days() -> int`
+### `days() int`
 
 Answer this many days as an `int` duration in nanoseconds, rounded to the nearest nanosecond; see [Durations](#durations).
 
 <a id="decimal"></a>
-### `decimal([default]) -> decimal`
+### `decimal([decimal ?default]) decimal ?value`
 
 Convert to a `decimal` through the shortest decimal reading; NaN and ±Inf raise unless a default is given.
 
@@ -362,7 +372,7 @@ float("inf").decimal()    // Error: conversion: cannot convert float to decimal
 ```
 
 <a id="exp"></a>
-### `exp() -> float`
+### `exp() float`
 
 Answer *e* raised to the value.
 
@@ -378,12 +388,12 @@ scale and a mode (`exp_round(n, mode)`, …).
 ```
 
 <a id="float"></a>
-### `float([default]) -> float`
+### `float([float ?default]) float ?value`
 
 Answer the receiver, the identity conversion.
 
 <a id="format"></a>
-### `format([spec]) -> string`
+### `format([string spec]) string`
 
 Render the value per the [format mini-language](../../format_mini_language.md).
 
@@ -401,17 +411,17 @@ float("inf").format("f")      // => "Inf"
 ```
 
 <a id="freeze"></a>
-### `freeze() -> float`
+### `freeze() float`
 
 Answer the receiver — a `float` is always immutable; see [`copy`](#copy).
 
 <a id="hours"></a>
-### `hours() -> int`
+### `hours() int`
 
 Answer this many hours as an `int` duration in nanoseconds, rounded to the nearest nanosecond; see [Durations](#durations).
 
 <a id="int"></a>
-### `int([default]) -> int`
+### `int([int ?default]) int ?value`
 
 Truncate toward zero to an `int`; NaN, ±Inf and out-of-range values raise unless a default is given.
 
@@ -424,12 +434,12 @@ float("nan").int(0)       // => 0
 ```
 
 <a id="is_inf"></a>
-### `is_inf() -> bool`
+### `is_inf() bool`
 
 Report whether the value is infinite; see [`is_nan`](#is_nan).
 
 <a id="is_integer"></a>
-### `is_integer() -> bool`
+### `is_integer() bool`
 
 Report whether the value has no fractional part.
 
@@ -438,7 +448,7 @@ Report whether the value has no fractional part.
 ```
 
 <a id="is_nan"></a>
-### `is_nan() -> bool`
+### `is_nan() bool`
 
 Report whether the value is NaN.
 
@@ -446,7 +456,7 @@ Report whether the value is NaN.
 answers them (constantly `false` on `int` and for `is_inf` on `decimal`), so generic code never type-switches.
 
 <a id="is_negative"></a>
-### `is_negative() -> bool`
+### `is_negative() bool`
 
 Report whether the value is less than zero.
 
@@ -455,7 +465,7 @@ Report whether the value is less than zero.
 ```
 
 <a id="is_positive"></a>
-### `is_positive() -> bool`
+### `is_positive() bool`
 
 Report whether the value is greater than zero.
 
@@ -464,12 +474,12 @@ Report whether the value is greater than zero.
 ```
 
 <a id="is_true"></a>
-### `is_true() -> bool`
+### `is_true() bool`
 
 Report truthiness, which is inequality with zero: `!!x` ⟺ `x != 0.0`; NaN raises (see [Truthiness](#truthiness)).
 
 <a id="is_zero"></a>
-### `is_zero() -> bool`
+### `is_zero() bool`
 
 Report whether the value is zero.
 
@@ -486,37 +496,37 @@ Negative zero compares equal to zero and reads as zero everywhere:
 ```
 
 <a id="ln"></a>
-### `ln() -> float`
+### `ln() float`
 
 Answer the natural logarithm; see [`exp`](#exp).
 
 <a id="log10"></a>
-### `log10() -> float`
+### `log10() float`
 
 Answer the base-10 logarithm; see [`exp`](#exp).
 
 <a id="log2"></a>
-### `log2() -> float`
+### `log2() float`
 
 Answer the base-2 logarithm; see [`exp`](#exp).
 
 <a id="microseconds"></a>
-### `microseconds() -> int`
+### `microseconds() int`
 
 Answer this many microseconds as an `int` duration in nanoseconds, rounded to the nearest nanosecond; see [Durations](#durations).
 
 <a id="milliseconds"></a>
-### `milliseconds() -> int`
+### `milliseconds() int`
 
 Answer this many milliseconds as an `int` duration in nanoseconds, rounded to the nearest nanosecond; see [Durations](#durations).
 
 <a id="minutes"></a>
-### `minutes() -> int`
+### `minutes() int`
 
 Answer this many minutes as an `int` duration in nanoseconds, rounded to the nearest nanosecond; see [Durations](#durations).
 
 <a id="nanoseconds"></a>
-### `nanoseconds([default]) -> int`
+### `nanoseconds([int ?default]) int ?value`
 
 Answer this many nanoseconds as an `int` duration in nanoseconds, rounded to the nearest nanosecond; see [Durations](#durations).
 
@@ -524,7 +534,7 @@ NaN, ±Inf and a result past `int`'s range raise, or answer the `default` when o
 interface as `"1h".nanoseconds([default])`).
 
 <a id="negate"></a>
-### `negate() -> float`
+### `negate() float`
 
 Answer the value with its sign flipped.
 
@@ -533,12 +543,12 @@ Answer the value with its sign flipped.
 ```
 
 <a id="next_down"></a>
-### `next_down() -> float`
+### `next_down() float`
 
 Answer the next representable float below the value; see [`next_up`](#next_up).
 
 <a id="next_up"></a>
-### `next_up() -> float`
+### `next_up() float`
 
 Answer the next representable float above the value.
 
@@ -547,7 +557,7 @@ Answer the next representable float above the value.
 ```
 
 <a id="pow"></a>
-### `pow(exponent) -> float`
+### `pow(float exponent) float`
 
 Raise the value to `exponent`.
 
@@ -562,7 +572,7 @@ Raise the value to `exponent`.
 ```
 
 <a id="quo_rem"></a>
-### `quo_rem(y) -> [quotient, remainder]`
+### `quo_rem(float y) float quotient, float remainder`
 
 Answer `[quotient, remainder]` of division by `y`, the quotient truncated toward zero.
 
@@ -572,7 +582,7 @@ Answer `[quotient, remainder]` of division by `y`, the quotient truncated toward
 ```
 
 <a id="round"></a>
-### `round(n, mode) -> float`
+### `round(int n, string mode) float`
 
 Round to `n` fractional places with the rounding `mode`.
 
@@ -600,52 +610,52 @@ exactly the same answer), so no magnitude is out of range: `1e-30.round(2, "half
 (`1.7976931348623157e308.round(-308, "up")` would be `2e308`); NaN and ±Inf have no digits to round and raise too.
 
 <a id="round_ceiling"></a>
-### `round_ceiling(n) -> float`
+### `round_ceiling(int n) float`
 
 Round to `n` fractional places, toward +∞; see [`round`](#round).
 
 <a id="round_down"></a>
-### `round_down(n) -> float`
+### `round_down(int n) float`
 
 Round to `n` fractional places, toward zero; see [`round`](#round).
 
 <a id="round_floor"></a>
-### `round_floor(n) -> float`
+### `round_floor(int n) float`
 
 Round to `n` fractional places, toward −∞; see [`round`](#round).
 
 <a id="round_half_down"></a>
-### `round_half_down(n) -> float`
+### `round_half_down(int n) float`
 
 Round to `n` fractional places, ties toward zero; see [`round`](#round).
 
 <a id="round_half_even"></a>
-### `round_half_even(n) -> float`
+### `round_half_even(int n) float`
 
 Round to `n` fractional places, ties to even; see [`round`](#round).
 
 <a id="round_half_up"></a>
-### `round_half_up(n) -> float`
+### `round_half_up(int n) float`
 
 Round to `n` fractional places, ties away from zero; see [`round`](#round).
 
 <a id="round_significant"></a>
-### `round_significant(k, mode) -> float`
+### `round_significant(int k, string mode) float`
 
 Round to at most `k` significant digits with the rounding `mode`; see [`round`](#round).
 
 <a id="round_to_multiple"></a>
-### `round_to_multiple(m, mode) -> float`
+### `round_to_multiple(float m, string mode) float`
 
 Round to a multiple of `m` with the rounding `mode`; see [`round`](#round).
 
 <a id="round_up"></a>
-### `round_up(n) -> float`
+### `round_up(int n) float`
 
 Round to `n` fractional places, away from zero; see [`round`](#round).
 
 <a id="runes"></a>
-### `runes([default]) -> runes`
+### `runes([runes ?default]) runes ?value`
 
 Render the value as its shortest round-trip text, as `runes`; see [`string`](#string).
 
@@ -654,12 +664,12 @@ Render the value as its shortest round-trip text, as `runes`; see [`string`](#st
 ```
 
 <a id="seconds"></a>
-### `seconds() -> int`
+### `seconds() int`
 
 Answer this many seconds as an `int` duration in nanoseconds, rounded to the nearest nanosecond; see [Durations](#durations).
 
 <a id="sign"></a>
-### `sign() -> int`
+### `sign() int`
 
 Answer the sign as an `int`: `-1`, `0` or `1`.
 
@@ -670,7 +680,7 @@ float("nan").sign()     // => 0
 ```
 
 <a id="sqrt"></a>
-### `sqrt() -> float`
+### `sqrt() float`
 
 Answer the square root.
 
@@ -680,7 +690,7 @@ Answer the square root.
 ```
 
 <a id="string"></a>
-### `string([default]) -> string`
+### `string([string ?default]) string ?value`
 
 Render the value as its shortest round-trip text, a `string`.
 
@@ -691,7 +701,7 @@ Render the value as its shortest round-trip text, a `string`.
 The conversion is total, so the `default` is never used.
 
 <a id="time"></a>
-### `time([default]) -> time`
+### `time([time ?default]) time ?value`
 
 Read the value as a unix timestamp in seconds, the fraction included.
 
@@ -706,6 +716,6 @@ about a microsecond for present-day timestamps:
 Use `decimal` (exact to the nanosecond) or `int` `.time_nano()` when the sub-second part must be right.
 
 <a id="weeks"></a>
-### `weeks() -> int`
+### `weeks() int`
 
 Answer this many weeks as an `int` duration in nanoseconds, rounded to the nearest nanosecond; see [Durations](#durations).

@@ -339,14 +339,18 @@ var multiForm = map[string][]signature.Reading{
 		rd(signature.Param{Name: "start", Type: "int", Optional: 1, Marked: true, Default: "0"}),
 		{Rest: "items", RestType: "bytes | byte", Params: []signature.Param{{Name: "start", Type: "int"}, {Name: "delete_count", Type: "int"}}},
 	},
-	"() | (x) | (start, stop[, step])": {
-		rd(), rd(req("x")), rd(req("start"), req("stop"), opt("step", 1)),
+	"() | (range | dict | record x) | (int start, int stop, int step = 1)": {
+		rd(), rd(signature.Param{Name: "x", Type: "range | dict | record"}),
+		rd(signature.Param{Name: "start", Type: "int"}, signature.Param{Name: "stop", Type: "int"},
+			signature.Param{Name: "step", Type: "int", Optional: 1, Marked: true, Default: "1"}),
 	},
-	"(x) | (template, args)": {
-		rd(req("x")), rd(req("template"), req("args")),
+	"(any x) | (string template, array | dict | record args)": {
+		rd(signature.Param{Name: "x", Type: "any"}),
+		rd(signature.Param{Name: "template", Type: "string"}, signature.Param{Name: "args", Type: "array | dict | record"}),
 	},
-	"([x]) | (text, layout)": {
-		rd(opt("x", 1)), rd(req("text"), req("layout")),
+	"([any x]) | (string text, string layout)": {
+		rd(signature.Param{Name: "x", Type: "any", Optional: 1}),
+		rd(signature.Param{Name: "text", Type: "string"}, signature.Param{Name: "layout", Type: "string"}),
 	},
 	"(amount, on, scale, mode) | (amount, on, fallback, scale, mode)": {
 		rd(req("amount"), req("on"), req("scale"), req("mode")),
@@ -377,8 +381,9 @@ var multiForm = map[string][]signature.Reading{
 	"() | (hi) | (lo, hi)": {
 		rd(), rd(req("hi")), rd(req("lo"), req("hi")),
 	},
-	"(xs) | (a, b, ...rest)": {
-		rd(req("xs")), rdRest("rest", req("a"), req("b")),
+	"(string | runes | bytes | array | range xs) | (any a, any b, any ...rest)": {
+		rd(signature.Param{Name: "xs", Type: "string | runes | bytes | array | range"}),
+		{Rest: "rest", RestType: "any", Params: []signature.Param{{Name: "a", Type: "any"}, {Name: "b", Type: "any"}}},
 	},
 }
 

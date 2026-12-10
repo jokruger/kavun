@@ -2076,7 +2076,7 @@ frame is shown, at the call that entered the next one — a deferred call's at i
   the same message for a direct, deferred or callback call
 - `wrong_num_arguments: (join) expected ([sep]), got (string, string)` - a builtin, module function or member
   called with a count its signature template does not accept; the template is quoted verbatim, several readings
-  joined with ` | ` (`(range) expected () | (x) | (start, stop[, step]), got (int, int, int, int)`)
+  joined with ` | ` (`(range) expected () | (range | dict | record x) | (int start, int stop, int step = 1), got (int, int, int, int)`)
 
   The `got` part lists the types of the arguments passed, never their values: `got ()` for none, and past eight
   the count of the others (`got (int, int, int, int, int, int, int, int, …, 492 more)`).

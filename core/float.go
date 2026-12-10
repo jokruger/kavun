@@ -221,9 +221,19 @@ func FloatValue(f float64) Value {
 //
 // ## Conversions
 //
-// `x.T()` answers a valid `T` or raises (kind `conversion`); `x.T(default)` answers the default instead. The free
-// form `T(x)` is the same conversion — the default slot is the member's only; `undefined.T(d)` → `d` covers
-// maybe-missing data.
+// `x.T()` answers a valid `T` or raises (kind `conversion`); `x.T(default)` answers the default instead — a `T` or
+// `undefined` (`x.T([T ?default]) T ?value`; an accepted type is converted, another raises
+// `invalid_argument_type`). The free form `T(x)` is the same conversion — the default slot is the member's only;
+// `undefined.T(d)` → `d` covers maybe-missing data.
+//
+// From an `int` the conversion is exact up to 2⁵³ and rounds past it: `float(n)` / `n.float()` is the explicit way to
+// ask for the rounding, which a declared `float` (a variable, a parameter) refuses with `invalid_value`:
+//
+// ```go
+// n := (1 << 53) + 1
+// float(n)                // => 9007199254740992.0 — rounded, asked for explicitly
+// float x = n             // Error: invalid_value
+// ```
 //
 // | target | behavior |
 // | --- | --- |

@@ -20,7 +20,7 @@ import (
 
 // Report truthiness, which is inequality with zero: `!!x` ⟺ `x != 0.0`; NaN raises (see [Truthiness](#truthiness)).
 //
-//kavun:member is_true pure () -> bool
+//kavun:member is_true pure func() bool
 func floatIsTrue(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 	t, err := ValueTypes[v.Type].IsTrue(v)
 	if err != nil {
@@ -44,7 +44,7 @@ func floatIsTrue(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 // float("inf").format("f")      // => "Inf"
 // ```
 //
-//kavun:member format pure ([spec]) -> string
+//kavun:member format pure func([string spec]) string
 func floatFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return FormatWithSpec(v, id, args)
 }
@@ -53,14 +53,14 @@ func floatFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 //
 // Identity no-ops (a `float` is always immutable), kept for generic code: `(1.5).copy()` → `1.5`.
 //
-//kavun:member copy pure () -> float
+//kavun:member copy pure func() float
 func floatCopy(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 	return v, nil
 }
 
 // Answer the receiver — a `float` is always immutable; see [`copy`](#copy).
 //
-//kavun:member freeze pure () -> float
+//kavun:member freeze pure func() float
 func floatFreeze(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 	return v, nil
 }
@@ -73,15 +73,23 @@ func floatFreeze(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 // 1.5.array()         // => [1.5]
 // ```
 //
-//kavun:member array pure ([default]) -> array
+//kavun:member array pure func([array ?default]) array ?value
 func floatArray(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "array"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	return ConvMember(id.String(), floatTypeName, args, true, NewArrayValue([]Value{v}, false))
 }
 
 // Answer the receiver, the identity conversion.
 //
-//kavun:member float pure ([default]) -> float
+//kavun:member float pure func([float ?default]) float ?value
 func floatFloat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "float"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	return ConvMember(id.String(), floatTypeName, args, true, v)
 }
 
@@ -92,8 +100,12 @@ func floatFloat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // float("inf").decimal()    // Error: conversion: cannot convert float to decimal
 // ```
 //
-//kavun:member decimal pure ([default]) -> decimal
+//kavun:member decimal pure func([decimal ?default]) decimal ?value
 func floatDecimal(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "decimal"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	f := math.Float64frombits(v.Data)
 	// a NaN decimal is an error state, never a produced value: NaN/Inf decline, and so does a finite float
 	// too large for dec128's 128-bit coefficient — FromFloat64 signals that overflow as NaN too
@@ -118,8 +130,12 @@ func floatDecimal(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // (1e300).int()             // Error: conversion: cannot convert float to int — out of range
 // ```
 //
-//kavun:member int pure ([default]) -> int
+//kavun:member int pure func([int ?default]) int ?value
 func floatInt(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "int"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	i, ok := v.AsInt()
 	return ConvMember(id.String(), floatTypeName, args, ok, IntValue(i))
 }
@@ -130,8 +146,12 @@ func floatInt(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // (0.5).bool()              // => true
 // ```
 //
-//kavun:member bool pure ([default]) -> bool
+//kavun:member bool pure func([bool ?default]) bool ?value
 func floatBool(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "bool"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	b, ok := v.AsBool()
 	return ConvMember(id.String(), floatTypeName, args, ok, BoolValue(b))
 }
@@ -148,8 +168,12 @@ func floatBool(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 //
 // Use `decimal` (exact to the nanosecond) or `int` `.time_nano()` when the sub-second part must be right.
 //
-//kavun:member time pure ([default]) -> time
+//kavun:member time pure func([time ?default]) time ?value
 func floatTime(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "time"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	t, ok := v.AsTime()
 	return ConvMember(id.String(), floatTypeName, args, ok, NewTimeValue(t))
 }
@@ -162,8 +186,12 @@ func floatTime(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 //
 // The conversion is total, so the `default` is never used.
 //
-//kavun:member string pure ([default]) -> string
+//kavun:member string pure func([string ?default]) string ?value
 func floatString(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "string"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	s, _ := v.AsString()
 	return ConvMember(id.String(), floatTypeName, args, true, NewStringValue(s))
 }
@@ -174,8 +202,12 @@ func floatString(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // (1.5).runes()             // => u"1.5"
 // ```
 //
-//kavun:member runes pure ([default]) -> runes
+//kavun:member runes pure func([runes ?default]) runes ?value
 func floatRunes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "runes"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	s, ok := v.AsString()
 	return ConvMember(id.String(), floatTypeName, args, ok, NewRunesValue(text.DecodeText(s), false))
 }
@@ -185,14 +217,14 @@ func floatRunes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // `is_nan()` / `is_inf()` are the safe way to interrogate a value that arithmetic would refuse; every numeric type
 // answers them (constantly `false` on `int` and for `is_inf` on `decimal`), so generic code never type-switches.
 //
-//kavun:member is_nan pure () -> bool
+//kavun:member is_nan pure func() bool
 func floatIsNaN(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return BoolValue(math.IsNaN(math.Float64frombits(v.Data))), nil
 }
 
 // Report whether the value is infinite; see [`is_nan`](#is_nan).
 //
-//kavun:member is_inf pure () -> bool
+//kavun:member is_inf pure func() bool
 func floatIsInf(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	// no sign argument: -Inf is x.is_inf() && x.sign() < 0
 	return BoolValue(math.IsInf(math.Float64frombits(v.Data), 0)), nil
@@ -212,7 +244,7 @@ func floatIsInf(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // (-0.0).sign()           // => 0
 // ```
 //
-//kavun:member is_zero pure () -> bool
+//kavun:member is_zero pure func() bool
 func floatIsZero(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return BoolValue(math.Float64frombits(v.Data) == 0), nil
 }
@@ -223,7 +255,7 @@ func floatIsZero(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // (-2.5).is_negative()    // => true
 // ```
 //
-//kavun:member is_negative pure () -> bool
+//kavun:member is_negative pure func() bool
 func floatIsNegative(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return BoolValue(math.Float64frombits(v.Data) < 0), nil
 }
@@ -234,7 +266,7 @@ func floatIsNegative(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // (2.5).is_positive()     // => true
 // ```
 //
-//kavun:member is_positive pure () -> bool
+//kavun:member is_positive pure func() bool
 func floatIsPositive(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return BoolValue(math.Float64frombits(v.Data) > 0), nil
 }
@@ -248,7 +280,7 @@ func floatIsPositive(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // float("-inf").abs()     // Error: invalid_value
 // ```
 //
-//kavun:member abs pure () -> float
+//kavun:member abs pure func() float
 func floatAbs(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return FloatResult(id.String(), math.Abs(math.Float64frombits(v.Data)))
 }
@@ -261,7 +293,7 @@ func floatAbs(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // float("nan").sign()     // => 0
 // ```
 //
-//kavun:member sign pure () -> int
+//kavun:member sign pure func() int
 func floatSign(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	f := math.Float64frombits(v.Data)
 	if math.IsNaN(f) {
@@ -287,14 +319,14 @@ func floatSign(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // 5.0.clamp(0, 2)           // => 2.0 — clamp(lo, hi) needs lo <= hi
 // ```
 //
-//kavun:member clamp pure (lo, hi) -> float
+//kavun:member clamp pure func(float lo, float hi) float
 func floatClamp(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
-	lo, err := FloatArg(name, "first", args[0])
+	lo, err := FloatArg(name, "lo", args[0])
 	if err != nil {
 		return Undefined, err
 	}
-	hi, err := FloatArg(name, "second", args[1])
+	hi, err := FloatArg(name, "hi", args[1])
 	if err != nil {
 		return Undefined, err
 	}
@@ -311,7 +343,7 @@ func floatClamp(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // (-1.0).sqrt()             // Error: invalid_value: (sqrt) the result is not a number
 // ```
 //
-//kavun:member sqrt pure () -> float
+//kavun:member sqrt pure func() float
 func floatSqrt(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	return FloatResult(name, math.Sqrt(math.Float64frombits(v.Data)))
@@ -329,7 +361,7 @@ func floatSqrt(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // 0.0.pow(-1)               // Error: division_by_zero: division by zero
 // ```
 //
-//kavun:member pow pure (exponent) -> float
+//kavun:member pow pure func(float exponent) float
 func floatPow(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	x := math.Float64frombits(v.Data)
@@ -349,10 +381,10 @@ func floatPow(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // 1.5.copy_sign(-2)         // => -1.5
 // ```
 //
-//kavun:member copy_sign pure (y) -> float
+//kavun:member copy_sign pure func(float y) float
 func floatCopySign(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
-	sign, err := FloatArg(name, "first", args[0])
+	sign, err := FloatArg(name, "y", args[0])
 	if err != nil {
 		return Undefined, err
 	}
@@ -384,10 +416,10 @@ func floatCopySign(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // `1e300.round(2, "half_up")` is `1e300` unchanged. Only a result past float's own range raises
 // (`1.7976931348623157e308.round(-308, "up")` would be `2e308`); NaN and ±Inf have no digits to round and raise too.
 //
-//kavun:member round pure (n, mode) -> float
+//kavun:member round pure func(int n, string mode) float
 func floatRound(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
-	places, err := floatPlacesArg(name, "places", args[0])
+	places, err := floatPlacesArg(name, "n", args[0])
 	if err != nil {
 		return Undefined, err
 	}
@@ -400,56 +432,56 @@ func floatRound(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Answer the natural logarithm; see [`exp`](#exp).
 //
-//kavun:member ln pure () -> float
+//kavun:member ln pure func() float
 func floatLn(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return floatUnaryMath(v, id, args, math.Log)
 }
 
 // Round to `n` fractional places, ties to even; see [`round`](#round).
 //
-//kavun:member round_half_even pure (n) -> float
+//kavun:member round_half_even pure func(int n) float
 func floatRoundHalfEven(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return floatRoundFixed(v, id, args, "half_even")
 }
 
 // Round to `n` fractional places, ties away from zero; see [`round`](#round).
 //
-//kavun:member round_half_up pure (n) -> float
+//kavun:member round_half_up pure func(int n) float
 func floatRoundHalfUp(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return floatRoundFixed(v, id, args, "half_up")
 }
 
 // Round to `n` fractional places, ties toward zero; see [`round`](#round).
 //
-//kavun:member round_half_down pure (n) -> float
+//kavun:member round_half_down pure func(int n) float
 func floatRoundHalfDown(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return floatRoundFixed(v, id, args, "half_down")
 }
 
 // Round to `n` fractional places, away from zero; see [`round`](#round).
 //
-//kavun:member round_up pure (n) -> float
+//kavun:member round_up pure func(int n) float
 func floatRoundUp(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return floatRoundFixed(v, id, args, "up")
 }
 
 // Round to `n` fractional places, toward zero; see [`round`](#round).
 //
-//kavun:member round_down pure (n) -> float
+//kavun:member round_down pure func(int n) float
 func floatRoundDown(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return floatRoundFixed(v, id, args, "down")
 }
 
 // Round to `n` fractional places, toward +∞; see [`round`](#round).
 //
-//kavun:member round_ceiling pure (n) -> float
+//kavun:member round_ceiling pure func(int n) float
 func floatRoundCeiling(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return floatRoundFixed(v, id, args, "ceiling")
 }
 
 // Round to `n` fractional places, toward −∞; see [`round`](#round).
 //
-//kavun:member round_floor pure (n) -> float
+//kavun:member round_floor pure func(int n) float
 func floatRoundFloor(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return floatRoundFixed(v, id, args, "floor")
 }
@@ -457,7 +489,7 @@ func floatRoundFloor(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // floatRoundFixed is round_<mode>(places): round(places, mode) with the mode fixed by the member.
 func floatRoundFixed(v Value, id member.ID, args []Value, mode string) (Value, error) {
 	name := id.String()
-	places, err := floatPlacesArg(name, "places", args[0])
+	places, err := floatPlacesArg(name, "n", args[0])
 	if err != nil {
 		return Undefined, err
 	}
@@ -466,11 +498,11 @@ func floatRoundFixed(v Value, id member.ID, args []Value, mode string) (Value, e
 
 // Round to at most `k` significant digits with the rounding `mode`; see [`round`](#round).
 //
-//kavun:member round_significant pure (k, mode) -> float
+//kavun:member round_significant pure func(int k, string mode) float
 func floatRoundSignificant(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	// at most k significant digits; a shorter value is answered unchanged
-	digits, err := decimalCountArg(name, "digits", args[0])
+	digits, err := decimalCountArg(name, "k", args[0])
 	if err != nil {
 		return Undefined, err
 	}
@@ -487,7 +519,7 @@ func floatRoundSignificant(_ VM, v Value, id member.ID, args []Value) (Value, er
 
 // Round to a multiple of `m` with the rounding `mode`; see [`round`](#round).
 //
-//kavun:member round_to_multiple pure (m, mode) -> float
+//kavun:member round_to_multiple pure func(float m, string mode) float
 func floatRoundToMultiple(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	// the nearest multiple of m: 0.05 cash rounding, "the next whole 10" — exact, over the shortest texts of the
@@ -496,7 +528,7 @@ func floatRoundToMultiple(_ VM, v Value, id member.ID, args []Value) (Value, err
 	if err != nil {
 		return Undefined, err
 	}
-	m, err := FloatArg(name, "first", args[0])
+	m, err := FloatArg(name, "m", args[0])
 	if err != nil {
 		return Undefined, err
 	}
@@ -519,7 +551,7 @@ func floatRoundToMultiple(_ VM, v Value, id member.ID, args []Value) (Value, err
 // 2.0.is_integer()          // => true — NaN and ±Inf are not integers
 // ```
 //
-//kavun:member is_integer pure () -> bool
+//kavun:member is_integer pure func() bool
 func floatIsInteger(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	f := math.Float64frombits(v.Data)
 	return BoolValue(!math.IsInf(f, 0) && f == math.Trunc(f)), nil // NaN fails the comparison: not an integer
@@ -531,7 +563,7 @@ func floatIsInteger(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // 2.5.negate()              // => -2.5
 // ```
 //
-//kavun:member negate pure () -> float
+//kavun:member negate pure func() float
 func floatNegate(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	return FloatResult(name, -math.Float64frombits(v.Data))
@@ -543,7 +575,7 @@ func floatNegate(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // 1.0.next_up() > 1.0       // => true — the next representable float
 // ```
 //
-//kavun:member next_up pure () -> float
+//kavun:member next_up pure func() float
 func floatNextUp(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	return FloatResult(name, math.Nextafter(math.Float64frombits(v.Data), math.Inf(1)))
@@ -551,7 +583,7 @@ func floatNextUp(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Answer the next representable float below the value; see [`next_up`](#next_up).
 //
-//kavun:member next_down pure () -> float
+//kavun:member next_down pure func() float
 func floatNextDown(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	return FloatResult(name, math.Nextafter(math.Float64frombits(v.Data), math.Inf(-1)))
@@ -564,13 +596,13 @@ func floatNextDown(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // 1.0.quo_rem(0)            // Error: division_by_zero: division by zero
 // ```
 //
-//kavun:member quo_rem pure (y) -> [quotient, remainder]
+//kavun:member quo_rem pure func(float y) float quotient, float remainder
 func floatQuoRem(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	// [quotient, remainder]: the quotient truncated toward zero, the remainder with the receiver's sign — decimal's
 	// reading; q*y + r == x up to float rounding of the quotient
 	x := math.Float64frombits(v.Data)
-	y, err := FloatArg(name, "first", args[0])
+	y, err := FloatArg(name, "y", args[0])
 	if err != nil {
 		return Undefined, err
 	}
@@ -602,21 +634,21 @@ func floatQuoRem(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // 0.0.ln()                  // Error: invalid_value: (ln) the result is infinite
 // ```
 //
-//kavun:member exp pure () -> float
+//kavun:member exp pure func() float
 func floatExp(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return floatUnaryMath(v, id, args, math.Exp)
 }
 
 // Answer the base-10 logarithm; see [`exp`](#exp).
 //
-//kavun:member log10 pure () -> float
+//kavun:member log10 pure func() float
 func floatLog10(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return floatUnaryMath(v, id, args, math.Log10)
 }
 
 // Answer the base-2 logarithm; see [`exp`](#exp).
 //
-//kavun:member log2 pure () -> float
+//kavun:member log2 pure func() float
 func floatLog2(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return floatUnaryMath(v, id, args, math.Log2)
 }
@@ -634,10 +666,11 @@ func floatUnaryMath(v Value, id member.ID, args []Value, f func(float64) float64
 // NaN, ±Inf and a result past `int`'s range raise, or answer the `default` when one is given (the same
 // interface as `"1h".nanoseconds([default])`).
 //
-//kavun:member nanoseconds pure ([default]) -> int
+//kavun:member nanoseconds pure func([int ?default]) int ?value
 func floatNanoseconds(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	if len(args) > 1 {
-		return Undefined, ErrArgCount
+	args, derr := withDefault(args, 0, convDefault(id.String(), "int"), nil)
+	if derr != nil {
+		return Undefined, derr
 	}
 	r, err := durationFromFloat(id, math.Float64frombits(v.Data), time.Nanosecond)
 	if err != nil && len(args) == 1 {
@@ -649,7 +682,7 @@ func floatNanoseconds(_ VM, v Value, id member.ID, args []Value) (Value, error) 
 // Answer this many microseconds as an `int` duration in nanoseconds, rounded to the nearest nanosecond; see
 // [Durations](#durations).
 //
-//kavun:member microseconds pure () -> int
+//kavun:member microseconds pure func() int
 func floatMicroseconds(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return durationFromFloat(id, math.Float64frombits(v.Data), time.Microsecond)
 }
@@ -657,7 +690,7 @@ func floatMicroseconds(_ VM, v Value, id member.ID, args []Value) (Value, error)
 // Answer this many milliseconds as an `int` duration in nanoseconds, rounded to the nearest nanosecond; see
 // [Durations](#durations).
 //
-//kavun:member milliseconds pure () -> int
+//kavun:member milliseconds pure func() int
 func floatMilliseconds(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return durationFromFloat(id, math.Float64frombits(v.Data), time.Millisecond)
 }
@@ -665,7 +698,7 @@ func floatMilliseconds(_ VM, v Value, id member.ID, args []Value) (Value, error)
 // Answer this many seconds as an `int` duration in nanoseconds, rounded to the nearest nanosecond; see
 // [Durations](#durations).
 //
-//kavun:member seconds pure () -> int
+//kavun:member seconds pure func() int
 func floatSeconds(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return durationFromFloat(id, math.Float64frombits(v.Data), time.Second)
 }
@@ -673,7 +706,7 @@ func floatSeconds(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // Answer this many minutes as an `int` duration in nanoseconds, rounded to the nearest nanosecond; see
 // [Durations](#durations).
 //
-//kavun:member minutes pure () -> int
+//kavun:member minutes pure func() int
 func floatMinutes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return durationFromFloat(id, math.Float64frombits(v.Data), time.Minute)
 }
@@ -681,7 +714,7 @@ func floatMinutes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // Answer this many hours as an `int` duration in nanoseconds, rounded to the nearest nanosecond; see
 // [Durations](#durations).
 //
-//kavun:member hours pure () -> int
+//kavun:member hours pure func() int
 func floatHours(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return durationFromFloat(id, math.Float64frombits(v.Data), time.Hour)
 }
@@ -689,7 +722,7 @@ func floatHours(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // Answer this many days as an `int` duration in nanoseconds, rounded to the nearest nanosecond; see
 // [Durations](#durations).
 //
-//kavun:member days pure () -> int
+//kavun:member days pure func() int
 func floatDays(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return durationFromFloat(id, math.Float64frombits(v.Data), day)
 }
@@ -697,7 +730,7 @@ func floatDays(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // Answer this many weeks as an `int` duration in nanoseconds, rounded to the nearest nanosecond; see
 // [Durations](#durations).
 //
-//kavun:member weeks pure () -> int
+//kavun:member weeks pure func() int
 func floatWeeks(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return durationFromFloat(id, math.Float64frombits(v.Data), week)
 }

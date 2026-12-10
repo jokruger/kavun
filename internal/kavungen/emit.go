@@ -111,7 +111,11 @@ func emitGo(ctx *Context, m *packageModel, importPaths map[string]string) ([]byt
 		body.WriteString("func init() {\n")
 		fmt.Fprintf(&body, "\tfns := map[uint64]*%sBuiltinFunction{\n", q)
 		for _, d := range m.builtinFuncs {
-			fmt.Fprintf(&body, "\t\t%d: %sNewBuiltinFunction(%s, %s, %s, %t)%s,\n", d.Slot, q, strconv.Quote(d.Name), strconv.Quote(d.Template), d.GoFunc, d.Pure, withResult(d))
+			line := fmt.Sprintf("\t\t%d: %sNewBuiltinFunction(%s, %s, %s, %t)%s,\n", d.Slot, q, strconv.Quote(d.Name), strconv.Quote(d.Template), d.GoFunc, d.Pure, withResult(d))
+			if tooLong(line) {
+				line = fmt.Sprintf("\t\t%d: %sNewBuiltinFunction(\n\t\t\t%s,\n\t\t\t%s,\n\t\t\t%s,\n\t\t\t%t,\n\t\t)%s,\n", d.Slot, q, strconv.Quote(d.Name), strconv.Quote(d.Template), d.GoFunc, d.Pure, withResult(d))
+			}
+			body.WriteString(line)
 		}
 		body.WriteString("\t}\n\n")
 		fmt.Fprintf(&body, `	for i, fn := range fns {

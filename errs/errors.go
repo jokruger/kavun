@@ -220,7 +220,7 @@ func NewHostError(context string) *Error {
 }
 
 func NewInvalidArgumentTypeError(context string, name string, expected string, got string) *Error {
-	// the position slot names a specific argument ("first", "count"); a caller that has no specific
+	// the position slot names a specific argument ("n", "count"); a caller that has no specific
 	// position passes "argument"/"arguments", which must not double the word in the rendered message
 	pos := "argument " + name
 	if name == "argument" || name == "arguments" {

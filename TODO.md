@@ -7,7 +7,7 @@ one is never reused. Markers: **DECIDED** / **RULED** = a ruling already made (d
 *(agent)* = from the 2026-12-03 LLM / AI-agent author probes, *(derived)* = proposed while reorganising,
 not yet reviewed.
 
-Next free ID: **T187**
+Next free ID: **T196**
 
 ## 1. Diagnostics and hints
 
@@ -289,6 +289,11 @@ The claim is made (`docs/cheatsheet.md`) and a probe held; missing are the scope
 - **T189** · *(type declarations)* Host types declaring their own widenings — a host type's slot accepts only
   that type; a descriptor hook could let `money` accept `decimal` / `int`. Held to P-26: a source type is accepted
   only when every one of its values has exactly one counterpart.
+- **T195** · *(type declarations)* A type named by its hook — a builtin that works through a type hook (`len`
+  through `Len`, `copy_shallow` through `Copy`, `freeze_shallow`, `remove` through `Delete`, `min` / `max` through
+  the member) also serves a host type implementing it, but its header names the builtin types only: no type
+  expression says "a type with this hook". Find one (a hook-named type set, an interface-like name) so a host type
+  can appear in a builtin's header and the probes can hold it.
 - **T190** · *(type declarations)* Typed host bindings — the variables a host passes in (`NewScript(src, names…)`,
   `SetBindings`) are untyped; let the host declare a type per binding so a `Set` is checked like any store.
 - **T191** · *(type declarations)* A result declaration on a lambda — `(int a) int => a * 2`. Left out so the

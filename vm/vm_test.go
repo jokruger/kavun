@@ -94,19 +94,19 @@ func Test_builtinRemove(t *testing.T) {
 		target    core.Value
 	}{
 		{name: "invalid-arg", args: args{[]core.Value{core.NewStringValue(""), core.NewStringValue("")}},
-			wantedErr: "not_deletable: type string does not support delete"},
+			wantedErr: "invalid_argument_type: (remove) argument obj expects type dict | record, got string"},
 
 		{name: "no-args",
-			wantedErr: "wrong_num_arguments: (remove) expected (obj, key), got ()"},
+			wantedErr: "wrong_num_arguments: (remove) expected (dict | record obj, string key), got ()"},
 
 		{name: "empty-args", args: args{[]core.Value{}},
-			wantedErr: "wrong_num_arguments: (remove) expected (obj, key), got ()"},
+			wantedErr: "wrong_num_arguments: (remove) expected (dict | record obj, string key), got ()"},
 
 		{name: "3-args", args: args{[]core.Value{core.NewRecordValue(nil, false), core.NewStringValue(""), core.NewStringValue("")}},
-			wantedErr: "wrong_num_arguments: (remove) expected (obj, key), got (record, string, string)"},
+			wantedErr: "wrong_num_arguments: (remove) expected (dict | record obj, string key), got (record, string, string)"},
 
 		{name: "nil-record-no-key", args: args{[]core.Value{core.NewRecordValue(nil, false)}},
-			wantedErr: "wrong_num_arguments: (remove) expected (obj, key), got (record)"},
+			wantedErr: "wrong_num_arguments: (remove) expected (dict | record obj, string key), got (record)"},
 
 		{name: "record-missing-key",
 			args: args{
@@ -198,10 +198,10 @@ func Test_builtinRemoveInPlace(t *testing.T) {
 		target    core.Value
 	}{
 		{name: "invalid-arg", args: args{[]core.Value{core.NewStringValue(""), core.NewStringValue("")}},
-			wantedErr: "not_deletable: type string does not support delete"},
+			wantedErr: "invalid_argument_type: (remove_in_place) argument obj expects type dict | record, got string"},
 
 		{name: "no-args",
-			wantedErr: "wrong_num_arguments: (remove_in_place) expected (obj, key), got ()"},
+			wantedErr: "wrong_num_arguments: (remove_in_place) expected (dict | record obj, string key), got ()"},
 
 		{name: "record-emptied",
 			args: args{
@@ -282,10 +282,10 @@ func Test_builtinRange(t *testing.T) {
 			wantedErr: "invalid_value: (range) component start is required"},
 
 		{name: "single int arg", args: []core.Value{core.IntValue(1)},
-			wantedErr: "invalid_argument_type: (range) argument x expects type range, dict or record, got int"},
+			wantedErr: "invalid_argument_type: (range) argument x expects type range | dict | record, got int"},
 
 		{name: "4 args", args: []core.Value{core.IntValue(0), core.IntValue(1), core.IntValue(1), core.IntValue(1)},
-			wantedErr: "wrong_num_arguments: (range) expected () | (x) | (start, stop[, step]), got (int, int, int, int)"},
+			wantedErr: "wrong_num_arguments: (range) expected () | (range | dict | record x) | (int start, int stop, int step = 1), got (int, int, int, int)"},
 
 		{name: "invalid start", args: []core.Value{core.NewStringValue(""), core.NewStringValue("")},
 			wantedErr: "invalid_argument_type: (range) argument start expects type int, got string"},
@@ -419,7 +419,7 @@ func Test_builtinFormat(t *testing.T) {
 		wantedErr string
 	}{
 		{name: "no args",
-			wantedErr: "wrong_num_arguments: (format) expected (x) | (template, args), got ()"},
+			wantedErr: "wrong_num_arguments: (format) expected (any x) | (string template, array | dict | record args), got ()"},
 		// format(x) renders any value — the 1-arg render form
 		{name: "one arg", args: []core.Value{S("hi")}, want: "hi"},
 		{name: "one arg int", args: []core.Value{I(5)}, want: "5"},
@@ -428,7 +428,7 @@ func Test_builtinFormat(t *testing.T) {
 			wantedErr: "invalid_argument_type: (format) argument template expects type string, got int"},
 		{name: "bad args type",
 			args:      []core.Value{S("hi"), I(1)},
-			wantedErr: "invalid_argument_type: (format) argument args expects type array, dict, or record, got int"},
+			wantedErr: "invalid_argument_type: (format) argument args expects type array | dict | record, got int"},
 
 		{name: "empty template indexed args",
 			args: []core.Value{S(""), arr()}, want: ""},
@@ -476,13 +476,13 @@ func Test_builtinFormat(t *testing.T) {
 			wantedErr: "index_out_of_bounds: (format) 2 out of range [0, 2]"},
 		{name: "mode mismatch named template, array args",
 			args:      []core.Value{S("{x}"), arr(S("a"))},
-			wantedErr: "invalid_argument_type: (format) argument args expects type dict or record, got array"},
+			wantedErr: "invalid_value: (format) a named template takes args as a dict or a record, got array"},
 		{name: "mode mismatch indexed template, record args",
 			args:      []core.Value{S("{0}"), rec(map[string]core.Value{"0": S("a")})},
-			wantedErr: "invalid_argument_type: (format) argument args expects type array, got record"},
+			wantedErr: "invalid_value: (format) an indexed template takes args as an array, got record"},
 		{name: "ref spec wrong type",
 			args:      []core.Value{S("{x:{fmt}}"), rec(map[string]core.Value{"x": I(1), "fmt": I(2)})},
-			wantedErr: "invalid_argument_type: (format) argument spec ref expects type string, got int"},
+			wantedErr: "invalid_argument_type: (format) argument args element \"fmt\" expects type string, got int"},
 		{name: "ref spec parse error",
 			args:      []core.Value{S("{x:{fmt}}"), rec(map[string]core.Value{"x": I(1), "fmt": S("zzz")})},
 			wantedErr: "unsupported_format_spec: (format) trailing characters \"zz\" in \"zzz\""},

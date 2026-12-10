@@ -204,14 +204,15 @@ func IntValue(i int64) Value {
 // ## Conversions
 //
 // Every conversion follows one contract: `x.T()` answers a valid `T` or raises a catchable error (kind
-// `conversion`); `x.T(default)` answers the default instead of raising. The free form `T(x)` is the same
-// conversion — the default slot is the member's only; `undefined.T(d)` → `d` is the standard maybe-missing
-// spelling.
+// `conversion`); `x.T(default)` answers the default instead of raising — a `T` or `undefined`
+// (`x.T([T ?default]) T ?value`; an accepted type is converted, another raises `invalid_argument_type`). The free
+// form `T(x)` is the same conversion — the default slot is the member's only; `undefined.T(d)` → `d` is the
+// standard maybe-missing spelling.
 //
 // | target | behavior |
 // | --- | --- |
 // | `int` | identity — the same value |
-// | `float` | the nearest float64; exact up to 2⁵³, silently approximate above (in-range resolution loss) |
+// | `float` | the nearest float64: exact up to 2⁵³, rounded past it — the explicit way to ask for the rounding, which a declared `float` refuses (`invalid_value`) |
 // | `decimal` | exact |
 // | `bool` | `false` for 0, `true` otherwise |
 // | `string` / `runes` | the decimal rendering (total — the default is never used) |

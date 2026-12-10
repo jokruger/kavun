@@ -40,7 +40,7 @@ import (
 // %Z %z %n %t %%` — an unknown directive raises. The same names read back as layouts (see
 // [Text: layouts](#text-layouts) for which do).
 //
-//kavun:member format pure ([spec]) -> string
+//kavun:member format pure func([string spec]) string
 func timeFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return FormatWithSpec(v, id, args)
 }
@@ -59,7 +59,7 @@ func timeFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // !time()                                // => true
 // ```
 //
-//kavun:member is_true pure () -> bool
+//kavun:member is_true pure func() bool
 func timeIsTrue(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 	t, err := ValueTypes[v.Type].IsTrue(v)
 	if err != nil {
@@ -78,14 +78,14 @@ func timeIsTrue(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 // t.freeze() == t   // => true
 // ```
 //
-//kavun:member copy pure () -> time
+//kavun:member copy pure func() time
 func timeCopy(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 	return v, nil
 }
 
 // Answer the receiver — a `time` is always immutable; see [`copy`](#copy).
 //
-//kavun:member freeze pure () -> time
+//kavun:member freeze pure func() time
 func timeFreeze(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 	return v, nil
 }
@@ -98,8 +98,12 @@ func timeFreeze(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 // t"2024-01-02T03:04:05Z".array()   // => [time("2024-01-02T03:04:05Z")]
 // ```
 //
-//kavun:member array pure ([default]) -> array
+//kavun:member array pure func([array ?default]) array ?value
 func timeArray(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "array"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	return ConvMember(id.String(), timeTypeName, args, true, NewArrayValue([]Value{v}, false))
 }
 
@@ -110,8 +114,12 @@ func timeArray(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // t.time()                   // identity
 // ```
 //
-//kavun:member time pure ([default]) -> time
+//kavun:member time pure func([time ?default]) time ?value
 func timeTime(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "time"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	return ConvMember(id.String(), timeTypeName, args, true, v)
 }
 
@@ -122,8 +130,12 @@ func timeTime(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // t.int()                    // => 1788015845 — ≡ t.unix(), floors
 // ```
 //
-//kavun:member int pure ([default]) -> int
+//kavun:member int pure func([int ?default]) int ?value
 func timeInt(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "int"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	o := (*time.Time)(v.Ptr)
 	return ConvMember(id.String(), timeTypeName, args, true, IntValue(o.Unix()))
 }
@@ -135,8 +147,12 @@ func timeInt(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // t.float()                  // => 1788015845.1234567 — fractional seconds, approximate (~100ns today)
 // ```
 //
-//kavun:member float pure ([default]) -> float
+//kavun:member float pure func([float ?default]) float ?value
 func timeFloat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "float"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	f, ok := timeTypeAsFloat(v)
 	return ConvMember(id.String(), timeTypeName, args, ok, FloatValue(f))
 }
@@ -159,7 +175,7 @@ func timeFloat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // dict(kyiv.components()).time() == kyiv   // => true — the conversion spelling, zone included
 // ```
 //
-//kavun:member components pure () -> record
+//kavun:member components pure func() record
 func timeComponents(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*time.Time)(v.Ptr)
 	// the constitutive parts only — the minimal set the instant can be rebuilt
@@ -190,8 +206,12 @@ func timeComponents(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // t.decimal()                // => 1788015845.123456789d — exact to the nanosecond
 // ```
 //
-//kavun:member decimal pure ([default]) -> decimal
+//kavun:member decimal pure func([decimal ?default]) decimal ?value
 func timeDecimal(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "decimal"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	d, ok := timeTypeAsDecimal(v)
 	return ConvMember(id.String(), timeTypeName, args, ok, NewDecimalValue(d))
 }
@@ -206,8 +226,12 @@ func timeDecimal(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 //
 // The conversion is total, so the `default` is never used.
 //
-//kavun:member string pure ([default]) -> string
+//kavun:member string pure func([string ?default]) string ?value
 func timeString(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "string"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	s, ok := v.AsString()
 	return ConvMember(id.String(), timeTypeName, args, ok, NewStringValue(s))
 }
@@ -219,8 +243,12 @@ func timeString(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // t.runes()                  // => u"2026-08-29T15:04:05.123456789Z"
 // ```
 //
-//kavun:member runes pure ([default]) -> runes
+//kavun:member runes pure func([runes ?default]) runes ?value
 func timeRunes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "runes"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	s, ok := v.AsString()
 	return ConvMember(id.String(), timeTypeName, args, ok, NewRunesValue(text.DecodeText(s), false))
 }
@@ -232,7 +260,7 @@ func timeRunes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // t.year()             // => 2026
 // ```
 //
-//kavun:member year pure () -> int
+//kavun:member year pure func() int
 func timeYear(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*time.Time)(v.Ptr)
 	return IntValue(int64(o.Year())), nil
@@ -245,7 +273,7 @@ func timeYear(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // t.month()            // => 8 — January is 1
 // ```
 //
-//kavun:member month pure () -> int
+//kavun:member month pure func() int
 func timeMonth(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*time.Time)(v.Ptr)
 	return IntValue(int64(o.Month())), nil
@@ -258,7 +286,7 @@ func timeMonth(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // t.day()              // => 29
 // ```
 //
-//kavun:member day pure () -> int
+//kavun:member day pure func() int
 func timeDay(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*time.Time)(v.Ptr)
 	return IntValue(int64(o.Day())), nil
@@ -271,7 +299,7 @@ func timeDay(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // t.hour()             // => 15
 // ```
 //
-//kavun:member hour pure () -> int
+//kavun:member hour pure func() int
 func timeHour(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*time.Time)(v.Ptr)
 	return IntValue(int64(o.Hour())), nil
@@ -284,7 +312,7 @@ func timeHour(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // t.minute()           // => 4
 // ```
 //
-//kavun:member minute pure () -> int
+//kavun:member minute pure func() int
 func timeMinute(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*time.Time)(v.Ptr)
 	return IntValue(int64(o.Minute())), nil
@@ -297,7 +325,7 @@ func timeMinute(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // t.second()           // => 5
 // ```
 //
-//kavun:member second pure () -> int
+//kavun:member second pure func() int
 func timeSecond(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*time.Time)(v.Ptr)
 	return IntValue(int64(o.Second())), nil
@@ -310,7 +338,7 @@ func timeSecond(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // t.nanosecond()       // => 123456789
 // ```
 //
-//kavun:member nanosecond pure () -> int
+//kavun:member nanosecond pure func() int
 func timeNanosecond(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*time.Time)(v.Ptr)
 	return IntValue(int64(o.Nanosecond())), nil
@@ -335,7 +363,7 @@ func timeNanosecond(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // tn.unix_ms()                           // => -500
 // ```
 //
-//kavun:member unix pure () -> int
+//kavun:member unix pure func() int
 func timeUnix(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*time.Time)(v.Ptr)
 	return IntValue(o.Unix()), nil
@@ -343,7 +371,7 @@ func timeUnix(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Answer the milliseconds since 1970-01-01T00:00:00Z, floored; see [`unix`](#unix).
 //
-//kavun:member unix_ms pure () -> int
+//kavun:member unix_ms pure func() int
 func timeUnixMs(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*time.Time)(v.Ptr)
 	return IntValue(o.UnixMilli()), nil
@@ -351,7 +379,7 @@ func timeUnixMs(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Answer the microseconds since 1970-01-01T00:00:00Z, floored; see [`unix`](#unix).
 //
-//kavun:member unix_micro pure () -> int
+//kavun:member unix_micro pure func() int
 func timeUnixMicro(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*time.Time)(v.Ptr)
 	return IntValue(o.UnixMicro()), nil
@@ -359,7 +387,7 @@ func timeUnixMicro(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Answer the nanoseconds since 1970-01-01T00:00:00Z, floored; see [`unix`](#unix).
 //
-//kavun:member unix_nano pure () -> int
+//kavun:member unix_nano pure func() int
 func timeUnixNano(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*time.Time)(v.Ptr)
 	return IntValue(o.UnixNano()), nil
@@ -372,7 +400,7 @@ func timeUnixNano(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // t.week_day()         // => 6 — Sunday is 0 … Saturday is 6
 // ```
 //
-//kavun:member week_day pure () -> int
+//kavun:member week_day pure func() int
 func timeWeekDay(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*time.Time)(v.Ptr)
 	return IntValue(int64(o.Weekday())), nil
@@ -385,7 +413,7 @@ func timeWeekDay(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // t.year_day()         // => 241 — 1-based day of the year
 // ```
 //
-//kavun:member year_day pure () -> int
+//kavun:member year_day pure func() int
 func timeYearDay(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*time.Time)(v.Ptr)
 	return IntValue(int64(o.YearDay())), nil
@@ -398,7 +426,7 @@ func timeYearDay(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // t.month_name()       // => "August"
 // ```
 //
-//kavun:member month_name pure () -> string
+//kavun:member month_name pure func() string
 func timeMonthName(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*time.Time)(v.Ptr)
 	return NewStringValue(o.Month().String()), nil
@@ -411,7 +439,7 @@ func timeMonthName(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // t.week_day_name()    // => "Saturday"
 // ```
 //
-//kavun:member week_day_name pure () -> string
+//kavun:member week_day_name pure func() string
 func timeWeekDayName(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*time.Time)(v.Ptr)
 	return NewStringValue(o.Weekday().String()), nil
@@ -419,7 +447,7 @@ func timeWeekDayName(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Answer the same instant viewed in UTC; see [`in_zone`](#in_zone).
 //
-//kavun:member utc pure () -> time
+//kavun:member utc pure func() time
 func timeUTC(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*time.Time)(v.Ptr)
 	return NewTimeValue(o.UTC()), nil
@@ -432,8 +460,12 @@ func timeUTC(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // t.date()                   // => date("2026-08-29") — the civil day in t's zone (see "To a date")
 // ```
 //
-//kavun:member date pure ([default]) -> date
+//kavun:member date pure func([date ?default]) date ?value
 func timeDate(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "date"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	d, ok := timeTypeAsDate(v)
 	return ConvMember(id.String(), timeTypeName, args, ok, DateValue(d))
 }
@@ -452,12 +484,12 @@ func timeDate(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // Near midnight the UTC day and the local day differ — name the zone the business day belongs to. The way back
 // is `d.time()` (midnight UTC) or `d.time_in(zone)` (the first instant of the day there).
 //
-//kavun:member date_in pure (zone) -> date
+//kavun:member date_in pure func(string zone) date
 func timeDateIn(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*time.Time)(v.Ptr)
 	// the civil day in a named zone: ≡ t.in_zone(z).date()
-	loc, err := zoneArg(name, "first", args[0])
+	loc, err := zoneArg(name, "zone", args[0])
 	if err != nil {
 		return Undefined, err
 	}
@@ -482,15 +514,15 @@ func timeDateIn(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // kyiv.in_zone("")      // Error: invalid_value: (in_zone) a zone name is required
 // ```
 //
-// `in_zone(name)`/`utc()` move the *view*, never the instant. Zone survives arithmetic: `(kyiv + n)` and
+// `in_zone(zone)`/`utc()` move the *view*, never the instant. Zone survives arithmetic: `(kyiv + n)` and
 // `kyiv.add_days(n)` keep the Kyiv view.
 //
-//kavun:member in_zone pure (name) -> time
+//kavun:member in_zone pure func(string zone) time
 func timeInZone(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*time.Time)(v.Ptr)
 	// the same instant, viewed in a named zone
-	loc, err := zoneArg(name, "first", args[0])
+	loc, err := zoneArg(name, "zone", args[0])
 	if err != nil {
 		return Undefined, err
 	}
@@ -499,11 +531,11 @@ func timeInZone(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Move by `n` calendar days in the value's own zone, keeping the wall clock; see [`add_months`](#add_months).
 //
-//kavun:member add_days pure (n) -> time
+//kavun:member add_days pure func(int n) time
 func timeAddDays(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*time.Time)(v.Ptr)
-	n, err := IntArg(name, "first", args[0])
+	n, err := IntArg(name, "n", args[0])
 	if err != nil {
 		return Undefined, err
 	}
@@ -539,15 +571,15 @@ func timeAddDays(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // a.utc().add_days(1)    // => time("2026-03-29T01:30:00Z") — exactly 24h later, in UTC
 // ```
 //
-//kavun:member add_months pure (n, rule) -> time
+//kavun:member add_months pure func(int n, string rule) time
 func timeAddMonths(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*time.Time)(v.Ptr)
-	n, err := IntArg(name, "first", args[0])
+	n, err := IntArg(name, "n", args[0])
 	if err != nil {
 		return Undefined, err
 	}
-	rule, err := EOMRuleArg(name, "second", args[1])
+	rule, err := EOMRuleArg(name, "rule", args[1])
 	if err != nil {
 		return Undefined, err
 	}
@@ -561,16 +593,16 @@ func timeAddMonths(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // Move by `n` calendar years in the value's own zone, keeping the wall clock, with the end-of-month `rule`; see
 // [`add_months`](#add_months).
 //
-//kavun:member add_years pure (n, rule) -> time
+//kavun:member add_years pure func(int n, string rule) time
 func timeAddYears(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*time.Time)(v.Ptr)
 	// n years is 12n months — checked first, so the multiplication cannot overflow
-	n, err := IntArg(name, "first", args[0])
+	n, err := IntArg(name, "n", args[0])
 	if err != nil {
 		return Undefined, err
 	}
-	rule, err := EOMRuleArg(name, "second", args[1])
+	rule, err := EOMRuleArg(name, "rule", args[1])
 	if err != nil {
 		return Undefined, err
 	}
@@ -591,7 +623,7 @@ func timeAddYears(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // t.is_leap_year()     // => false
 // ```
 //
-//kavun:member is_leap_year pure () -> bool
+//kavun:member is_leap_year pure func() bool
 func timeIsLeapYear(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*time.Time)(v.Ptr)
 	return BoolValue(civil.IsLeapYear(o.Year())), nil
@@ -604,7 +636,7 @@ func timeIsLeapYear(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // t.days_in_year()     // => 365
 // ```
 //
-//kavun:member days_in_year pure () -> int
+//kavun:member days_in_year pure func() int
 func timeDaysInYear(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*time.Time)(v.Ptr)
 	return IntValue(int64(civil.DaysInYear(o.Year()))), nil
@@ -617,7 +649,7 @@ func timeDaysInYear(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // t.days_in_month()    // => 31
 // ```
 //
-//kavun:member days_in_month pure () -> int
+//kavun:member days_in_month pure func() int
 func timeDaysInMonth(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*time.Time)(v.Ptr)
 	return IntValue(int64(civil.DaysInMonth(o.Year(), civil.Month(o.Month())))), nil
@@ -625,7 +657,7 @@ func timeDaysInMonth(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Answer the zone's offset in seconds east of UTC; see [`in_zone`](#in_zone).
 //
-//kavun:member zone_offset pure () -> int
+//kavun:member zone_offset pure func() int
 func timeZoneOffset(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*time.Time)(v.Ptr)
 	_, offset := o.Zone()
@@ -634,7 +666,7 @@ func timeZoneOffset(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Answer the zone's abbreviation, such as `"EEST"`; see [`in_zone`](#in_zone).
 //
-//kavun:member zone_name pure () -> string
+//kavun:member zone_name pure func() string
 func timeZoneName(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*time.Time)(v.Ptr)
 	zone, _ := o.Zone()

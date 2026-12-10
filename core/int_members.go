@@ -25,7 +25,7 @@ import (
 // !!0              // => false
 // ```
 //
-//kavun:member is_true pure () -> bool
+//kavun:member is_true pure func() bool
 func intIsTrue(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 	t, err := ValueTypes[v.Type].IsTrue(v)
 	if err != nil {
@@ -56,7 +56,7 @@ func intIsTrue(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 // (0xD800).format("q")       // Error: unsupported_format_spec
 // ```
 //
-//kavun:member format pure ([spec]) -> string
+//kavun:member format pure func([string spec]) string
 func intFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return FormatWithSpec(v, id, args)
 }
@@ -71,14 +71,14 @@ func intFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // (5).freeze()    // => 5
 // ```
 //
-//kavun:member copy pure () -> int
+//kavun:member copy pure func() int
 func intCopy(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 	return v, nil
 }
 
 // Answer the receiver — an `int` is always immutable; see [`copy`](#copy).
 //
-//kavun:member freeze pure () -> int
+//kavun:member freeze pure func() int
 func intFreeze(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 	return v, nil
 }
@@ -91,26 +91,42 @@ func intFreeze(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 // 5.array()           // => [5]
 // ```
 //
-//kavun:member array pure ([default]) -> array
+//kavun:member array pure func([array ?default]) array ?value
 func intArray(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "array"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	return ConvMember(id.String(), intTypeName, args, true, NewArrayValue([]Value{v}, false))
 }
 
 // Answer the receiver, the identity conversion.
 //
-//kavun:member int pure ([default]) -> int
+//kavun:member int pure func([int ?default]) int ?value
 func intInt(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "int"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	return ConvMember(id.String(), intTypeName, args, true, v)
 }
 
-// Convert to the nearest `float`, exact up to 2⁵³ and silently approximate above.
+// Convert to the nearest `float`: exact up to 2⁵³, rounded past it.
+//
+// The conversion is the explicit way to ask for the rounding: a declared `float` takes an int only up to 2⁵³ and
+// refuses a larger one with `invalid_value` (see [float](kavun:type/float#conversions)).
 //
 // ```go
-// (65).float()        // => 65.0
+// (65).float()                 // => 65.0
+// ((1 << 53) + 1).float()      // => 9007199254740992.0 — rounded, asked for explicitly
 // ```
 //
-//kavun:member float pure ([default]) -> float
+//kavun:member float pure func([float ?default]) float ?value
 func intFloat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "float"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	f, ok := v.AsFloat()
 	return ConvMember(id.String(), intTypeName, args, ok, FloatValue(f))
 }
@@ -121,8 +137,12 @@ func intFloat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // (65).decimal()      // => 65d
 // ```
 //
-//kavun:member decimal pure ([default]) -> decimal
+//kavun:member decimal pure func([decimal ?default]) decimal ?value
 func intDecimal(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "decimal"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	d, ok := v.AsDecimal()
 	return ConvMember(id.String(), intTypeName, args, ok, NewDecimalValue(d))
 }
@@ -133,8 +153,12 @@ func intDecimal(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // (2).bool()          // => true
 // ```
 //
-//kavun:member bool pure ([default]) -> bool
+//kavun:member bool pure func([bool ?default]) bool ?value
 func intBool(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "bool"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	b, ok := v.AsBool()
 	return ConvMember(id.String(), intTypeName, args, ok, BoolValue(b))
 }
@@ -149,8 +173,12 @@ func intBool(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // (1114112).rune()    // Error: conversion: cannot convert int to rune — past 0x10FFFF
 // ```
 //
-//kavun:member rune pure ([default]) -> rune
+//kavun:member rune pure func([rune ?default]) rune ?value
 func intRune(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "rune"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	c, ok := v.AsRune()
 	return ConvMember(id.String(), intTypeName, args, ok, RuneValue(c))
 }
@@ -163,8 +191,12 @@ func intRune(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // (300).byte(b'0')    // => byte(48) — the default answers instead
 // ```
 //
-//kavun:member byte pure ([default]) -> byte
+//kavun:member byte pure func([byte ?default]) byte ?value
 func intByte(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "byte"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	b, ok := v.AsByte()
 	return ConvMember(id.String(), intTypeName, args, ok, ByteValue(b))
 }
@@ -175,8 +207,12 @@ func intByte(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // (65).string()       // => "65"
 // ```
 //
-//kavun:member string pure ([default]) -> string
+//kavun:member string pure func([string ?default]) string ?value
 func intString(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "string"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	// total — the default slot never fires, but every conversion carries it
 	s, _ := v.AsString()
 	return ConvMember(id.String(), intTypeName, args, true, NewStringValue(s))
@@ -188,8 +224,12 @@ func intString(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // (65).runes()        // => u"65"
 // ```
 //
-//kavun:member runes pure ([default]) -> runes
+//kavun:member runes pure func([runes ?default]) runes ?value
 func intRunes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "runes"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	s, ok := v.AsString()
 	return ConvMember(id.String(), intTypeName, args, ok, NewRunesValue(text.DecodeText(s), false))
 }
@@ -209,16 +249,24 @@ func intRunes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // (1704067200123456789).time_nano()       // => time("2024-01-01T00:00:00.123456789Z")
 // ```
 //
-//kavun:member time pure ([default]) -> time
+//kavun:member time pure func([time ?default]) time ?value
 func intTime(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "time"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	t, _ := v.AsTime()
 	return ConvMember(id.String(), intTypeName, args, true, NewTimeValue(t))
 }
 
 // Read the value as a day count since 1970-01-01, the inverse of `d.int()`.
 //
-//kavun:member date pure ([default]) -> date
+//kavun:member date pure func([date ?default]) date ?value
 func intDate(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "date"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	// in conversion context an int is a day count since 1970-01-01 — the inverse of d.int(); in operator
 	// context (d + n) it is a number of days
 	dd, ok := intTypeAsDate(v)
@@ -227,22 +275,34 @@ func intDate(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Read the value as a unix timestamp in milliseconds; see [`time`](#time).
 //
-//kavun:member time_ms pure ([default]) -> time
+//kavun:member time_ms pure func([time ?default]) time ?value
 func intTimeMs(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "time"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	return ConvMember(id.String(), intTypeName, args, true, NewTimeValue(time.UnixMilli(int64(v.Data)).UTC()))
 }
 
 // Read the value as a unix timestamp in microseconds; see [`time`](#time).
 //
-//kavun:member time_micro pure ([default]) -> time
+//kavun:member time_micro pure func([time ?default]) time ?value
 func intTimeMicro(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "time"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	return ConvMember(id.String(), intTypeName, args, true, NewTimeValue(time.UnixMicro(int64(v.Data)).UTC()))
 }
 
 // Read the value as a unix timestamp in nanoseconds; see [`time`](#time).
 //
-//kavun:member time_nano pure ([default]) -> time
+//kavun:member time_nano pure func([time ?default]) time ?value
 func intTimeNano(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "time"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	return ConvMember(id.String(), intTypeName, args, true, NewTimeValue(time.Unix(0, int64(v.Data)).UTC()))
 }
 
@@ -255,7 +315,7 @@ func intTimeNano(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // (5).is_nan()    // => false — always
 // ```
 //
-//kavun:member is_nan pure () -> bool
+//kavun:member is_nan pure func() bool
 func intIsNaN(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return False, nil
 }
@@ -266,7 +326,7 @@ func intIsNaN(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // (5).is_inf()    // => false — always
 // ```
 //
-//kavun:member is_inf pure () -> bool
+//kavun:member is_inf pure func() bool
 func intIsInf(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return False, nil
 }
@@ -279,7 +339,7 @@ func intIsInf(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // (5).sign()      // => 1
 // ```
 //
-//kavun:member sign pure () -> int
+//kavun:member sign pure func() int
 func intSign(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	if v.Data == 0 {
 		return IntValue(0), nil
@@ -299,7 +359,7 @@ func intSign(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 //
 // `math.min_int.abs()` raises `int overflow`: the true absolute value does not fit in 64 bits.
 //
-//kavun:member abs pure () -> int
+//kavun:member abs pure func() int
 func intAbs(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	i := int64(v.Data)
 	if i == math.MinInt64 {
@@ -319,113 +379,117 @@ func intAbs(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // The conversion is total, so the `default` is never used (the member exists with it because `"1h".nanoseconds([default])`
 // parses).
 //
-//kavun:member nanoseconds pure ([default]) -> int
+//kavun:member nanoseconds pure func([int ?default]) int ?value
 func intNanoseconds(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "int"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	// total — n nanoseconds is n; the default slot never fires, but this conversion carries it as text's does
 	return ConvMember(id.String(), intTypeName, args, true, IntValue(int64(v.Data)))
 }
 
 // Answer this many microseconds as an `int` duration in nanoseconds; see [Durations](#durations).
 //
-//kavun:member microseconds pure () -> int
+//kavun:member microseconds pure func() int
 func intMicroseconds(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return durationFromInt(id, int64(v.Data), time.Microsecond)
 }
 
 // Answer this many milliseconds as an `int` duration in nanoseconds; see [Durations](#durations).
 //
-//kavun:member milliseconds pure () -> int
+//kavun:member milliseconds pure func() int
 func intMilliseconds(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return durationFromInt(id, int64(v.Data), time.Millisecond)
 }
 
 // Answer this many seconds as an `int` duration in nanoseconds; see [Durations](#durations).
 //
-//kavun:member seconds pure () -> int
+//kavun:member seconds pure func() int
 func intSeconds(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return durationFromInt(id, int64(v.Data), time.Second)
 }
 
 // Answer this many minutes as an `int` duration in nanoseconds; see [Durations](#durations).
 //
-//kavun:member minutes pure () -> int
+//kavun:member minutes pure func() int
 func intMinutes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return durationFromInt(id, int64(v.Data), time.Minute)
 }
 
 // Answer this many hours as an `int` duration in nanoseconds; see [Durations](#durations).
 //
-//kavun:member hours pure () -> int
+//kavun:member hours pure func() int
 func intHours(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return durationFromInt(id, int64(v.Data), time.Hour)
 }
 
 // Answer this many days as an `int` duration in nanoseconds; see [Durations](#durations).
 //
-//kavun:member days pure () -> int
+//kavun:member days pure func() int
 func intDays(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return durationFromInt(id, int64(v.Data), day)
 }
 
 // Answer this many weeks as an `int` duration in nanoseconds; see [Durations](#durations).
 //
-//kavun:member weeks pure () -> int
+//kavun:member weeks pure func() int
 func intWeeks(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return durationFromInt(id, int64(v.Data), week)
 }
 
 // Read this duration in nanoseconds as microseconds, a `float`; see [Durations](#durations).
 //
-//kavun:member in_microseconds pure () -> float
+//kavun:member in_microseconds pure func() float
 func intInMicroseconds(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return durationIn(id, int64(v.Data), time.Microsecond)
 }
 
 // Read this duration in nanoseconds as milliseconds, a `float`; see [Durations](#durations).
 //
-//kavun:member in_milliseconds pure () -> float
+//kavun:member in_milliseconds pure func() float
 func intInMilliseconds(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return durationIn(id, int64(v.Data), time.Millisecond)
 }
 
 // Read this duration in nanoseconds as seconds, a `float`; see [Durations](#durations).
 //
-//kavun:member in_seconds pure () -> float
+//kavun:member in_seconds pure func() float
 func intInSeconds(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return durationIn(id, int64(v.Data), time.Second)
 }
 
 // Read this duration in nanoseconds as minutes, a `float`; see [Durations](#durations).
 //
-//kavun:member in_minutes pure () -> float
+//kavun:member in_minutes pure func() float
 func intInMinutes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return durationIn(id, int64(v.Data), time.Minute)
 }
 
 // Read this duration in nanoseconds as hours, a `float`; see [Durations](#durations).
 //
-//kavun:member in_hours pure () -> float
+//kavun:member in_hours pure func() float
 func intInHours(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return durationIn(id, int64(v.Data), time.Hour)
 }
 
 // Read this duration in nanoseconds as days, a `float`; see [Durations](#durations).
 //
-//kavun:member in_days pure () -> float
+//kavun:member in_days pure func() float
 func intInDays(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return durationIn(id, int64(v.Data), day)
 }
 
 // Read this duration in nanoseconds as weeks, a `float`; see [Durations](#durations).
 //
-//kavun:member in_weeks pure () -> float
+//kavun:member in_weeks pure func() float
 func intInWeeks(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return durationIn(id, int64(v.Data), week)
 }
 
 // Render this duration in nanoseconds as Go writes it, e.g. `"1h30m0s"`; see [Durations](#durations).
 //
-//kavun:member duration_string pure () -> string
+//kavun:member duration_string pure func() string
 func intDurationString(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return NewStringValue(time.Duration(int64(v.Data)).String()), nil
 }

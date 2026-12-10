@@ -231,7 +231,8 @@ kyiv == t                 // => true — same instant, different view
 
 ## Conversions out
 
-Every conversion is `x.T([default])`. An instant **as a number is its unix timestamp** — `int()` is a
+Every conversion is `x.T([default])`, the default a `T` or `undefined` (`x.T([T ?default]) T ?value`; an accepted
+type is converted, another raises `invalid_argument_type`). An instant **as a number is its unix timestamp** — `int()` is a
 deliberate synonym of `unix()` (the type name answers "as a number", the unit name "in which unit"). Each
 conversion's own entry shows it.
 
@@ -247,53 +248,53 @@ See [embedding](../../embedding.md#time-zone-data) for pinning tzdata and replay
 
 ## Members
 
-- [`add_days(n) -> time`](#add_days)
-- [`add_months(n, rule) -> time`](#add_months)
-- [`add_years(n, rule) -> time`](#add_years)
-- [`array([default]) -> array`](#array)
-- [`components() -> record`](#components)
-- [`copy() -> time`](#copy)
-- [`date([default]) -> date`](#date)
-- [`date_in(zone) -> date`](#date_in)
-- [`day() -> int`](#day)
-- [`days_in_month() -> int`](#days_in_month)
-- [`days_in_year() -> int`](#days_in_year)
-- [`decimal([default]) -> decimal`](#decimal)
-- [`float([default]) -> float`](#float)
-- [`format([spec]) -> string`](#format)
-- [`freeze() -> time`](#freeze)
-- [`hour() -> int`](#hour)
-- [`in_zone(name) -> time`](#in_zone)
-- [`int([default]) -> int`](#int)
-- [`is_leap_year() -> bool`](#is_leap_year)
-- [`is_true() -> bool`](#is_true)
-- [`minute() -> int`](#minute)
-- [`month() -> int`](#month)
-- [`month_name() -> string`](#month_name)
-- [`nanosecond() -> int`](#nanosecond)
-- [`runes([default]) -> runes`](#runes)
-- [`second() -> int`](#second)
-- [`string([default]) -> string`](#string)
-- [`time([default]) -> time`](#time)
-- [`unix() -> int`](#unix)
-- [`unix_micro() -> int`](#unix_micro)
-- [`unix_ms() -> int`](#unix_ms)
-- [`unix_nano() -> int`](#unix_nano)
-- [`utc() -> time`](#utc)
-- [`week_day() -> int`](#week_day)
-- [`week_day_name() -> string`](#week_day_name)
-- [`year() -> int`](#year)
-- [`year_day() -> int`](#year_day)
-- [`zone_name() -> string`](#zone_name)
-- [`zone_offset() -> int`](#zone_offset)
+- [`add_days(int n) time`](#add_days)
+- [`add_months(int n, string rule) time`](#add_months)
+- [`add_years(int n, string rule) time`](#add_years)
+- [`array([array ?default]) array ?value`](#array)
+- [`components() record`](#components)
+- [`copy() time`](#copy)
+- [`date([date ?default]) date ?value`](#date)
+- [`date_in(string zone) date`](#date_in)
+- [`day() int`](#day)
+- [`days_in_month() int`](#days_in_month)
+- [`days_in_year() int`](#days_in_year)
+- [`decimal([decimal ?default]) decimal ?value`](#decimal)
+- [`float([float ?default]) float ?value`](#float)
+- [`format([string spec]) string`](#format)
+- [`freeze() time`](#freeze)
+- [`hour() int`](#hour)
+- [`in_zone(string zone) time`](#in_zone)
+- [`int([int ?default]) int ?value`](#int)
+- [`is_leap_year() bool`](#is_leap_year)
+- [`is_true() bool`](#is_true)
+- [`minute() int`](#minute)
+- [`month() int`](#month)
+- [`month_name() string`](#month_name)
+- [`nanosecond() int`](#nanosecond)
+- [`runes([runes ?default]) runes ?value`](#runes)
+- [`second() int`](#second)
+- [`string([string ?default]) string ?value`](#string)
+- [`time([time ?default]) time ?value`](#time)
+- [`unix() int`](#unix)
+- [`unix_micro() int`](#unix_micro)
+- [`unix_ms() int`](#unix_ms)
+- [`unix_nano() int`](#unix_nano)
+- [`utc() time`](#utc)
+- [`week_day() int`](#week_day)
+- [`week_day_name() string`](#week_day_name)
+- [`year() int`](#year)
+- [`year_day() int`](#year_day)
+- [`zone_name() string`](#zone_name)
+- [`zone_offset() int`](#zone_offset)
 
 <a id="add_days"></a>
-### `add_days(n) -> time`
+### `add_days(int n) time`
 
 Move by `n` calendar days in the value's own zone, keeping the wall clock; see [`add_months`](#add_months).
 
 <a id="add_months"></a>
-### `add_months(n, rule) -> time`
+### `add_months(int n, string rule) time`
 
 Move by `n` calendar months in the value's own zone, keeping the wall clock, with the end-of-month `rule`.
 
@@ -321,12 +322,12 @@ a.utc().add_days(1)    // => time("2026-03-29T01:30:00Z") — exactly 24h later,
 ```
 
 <a id="add_years"></a>
-### `add_years(n, rule) -> time`
+### `add_years(int n, string rule) time`
 
 Move by `n` calendar years in the value's own zone, keeping the wall clock, with the end-of-month `rule`; see [`add_months`](#add_months).
 
 <a id="array"></a>
-### `array([default]) -> array`
+### `array([array ?default]) array ?value`
 
 Answer a new one-element `array` holding the receiver.
 
@@ -337,7 +338,7 @@ t"2024-01-02T03:04:05Z".array()   // => [time("2024-01-02T03:04:05Z")]
 ```
 
 <a id="components"></a>
-### `components() -> record`
+### `components() record`
 
 Answer a record of the parts the instant can be rebuilt from.
 
@@ -358,7 +359,7 @@ dict(kyiv.components()).time() == kyiv   // => true — the conversion spelling,
 ```
 
 <a id="copy"></a>
-### `copy() -> time`
+### `copy() time`
 
 Answer the receiver — a `time` is always immutable.
 
@@ -371,7 +372,7 @@ t.freeze() == t   // => true
 ```
 
 <a id="date"></a>
-### `date([default]) -> date`
+### `date([date ?default]) date ?value`
 
 Answer the civil day in the value's own zone; see [`date_in`](#date_in).
 
@@ -381,7 +382,7 @@ t.date()                   // => date("2026-08-29") — the civil day in t's zon
 ```
 
 <a id="date_in"></a>
-### `date_in(zone) -> date`
+### `date_in(string zone) date`
 
 Answer the civil day the instant falls on in the named zone.
 
@@ -398,7 +399,7 @@ Near midnight the UTC day and the local day differ — name the zone the busines
 is `d.time()` (midnight UTC) or `d.time_in(zone)` (the first instant of the day there).
 
 <a id="day"></a>
-### `day() -> int`
+### `day() int`
 
 Answer the day of the month.
 
@@ -408,7 +409,7 @@ t.day()              // => 29
 ```
 
 <a id="days_in_month"></a>
-### `days_in_month() -> int`
+### `days_in_month() int`
 
 Answer the number of days in the month.
 
@@ -418,7 +419,7 @@ t.days_in_month()    // => 31
 ```
 
 <a id="days_in_year"></a>
-### `days_in_year() -> int`
+### `days_in_year() int`
 
 Answer the number of days in the year.
 
@@ -428,7 +429,7 @@ t.days_in_year()     // => 365
 ```
 
 <a id="decimal"></a>
-### `decimal([default]) -> decimal`
+### `decimal([decimal ?default]) decimal ?value`
 
 Answer the unix timestamp in fractional seconds, exact to the nanosecond.
 
@@ -438,7 +439,7 @@ t.decimal()                // => 1788015845.123456789d — exact to the nanoseco
 ```
 
 <a id="float"></a>
-### `float([default]) -> float`
+### `float([float ?default]) float ?value`
 
 Answer the unix timestamp in fractional seconds, approximate.
 
@@ -448,7 +449,7 @@ t.float()                  // => 1788015845.1234567 — fractional seconds, appr
 ```
 
 <a id="format"></a>
-### `format([spec]) -> string`
+### `format([string spec]) string`
 
 Render the value per the [format mini-language](../../format_mini_language.md).
 
@@ -476,12 +477,12 @@ Supported strftime directives: `%Y %y %C %m %d %e %H %I %M %S %p %P %B %b %A %a 
 [Text: layouts](#text-layouts) for which do).
 
 <a id="freeze"></a>
-### `freeze() -> time`
+### `freeze() time`
 
 Answer the receiver — a `time` is always immutable; see [`copy`](#copy).
 
 <a id="hour"></a>
-### `hour() -> int`
+### `hour() int`
 
 Answer the hour, 0–23.
 
@@ -491,7 +492,7 @@ t.hour()             // => 15
 ```
 
 <a id="in_zone"></a>
-### `in_zone(name) -> time`
+### `in_zone(string zone) time`
 
 Answer the same instant viewed in the named zone.
 
@@ -506,11 +507,11 @@ kyiv.utc().hour()     // => 12
 kyiv.in_zone("")      // Error: invalid_value: (in_zone) a zone name is required
 ```
 
-`in_zone(name)`/`utc()` move the *view*, never the instant. Zone survives arithmetic: `(kyiv + n)` and
+`in_zone(zone)`/`utc()` move the *view*, never the instant. Zone survives arithmetic: `(kyiv + n)` and
 `kyiv.add_days(n)` keep the Kyiv view.
 
 <a id="int"></a>
-### `int([default]) -> int`
+### `int([int ?default]) int ?value`
 
 Answer the unix timestamp in seconds, floored — a synonym of `unix()`.
 
@@ -520,7 +521,7 @@ t.int()                    // => 1788015845 — ≡ t.unix(), floors
 ```
 
 <a id="is_leap_year"></a>
-### `is_leap_year() -> bool`
+### `is_leap_year() bool`
 
 Report whether the year is a leap year.
 
@@ -530,7 +531,7 @@ t.is_leap_year()     // => false
 ```
 
 <a id="is_true"></a>
-### `is_true() -> bool`
+### `is_true() bool`
 
 Report truthiness: the zero time, the unix epoch, is falsy (`!!x` ⟺ `x != time()`).
 
@@ -547,7 +548,7 @@ t"0001-01-01T00:00:00Z".is_true()      // => true — a real instant
 ```
 
 <a id="minute"></a>
-### `minute() -> int`
+### `minute() int`
 
 Answer the minute, 0–59.
 
@@ -557,7 +558,7 @@ t.minute()           // => 4
 ```
 
 <a id="month"></a>
-### `month() -> int`
+### `month() int`
 
 Answer the month, 1–12 (January is 1).
 
@@ -567,7 +568,7 @@ t.month()            // => 8 — January is 1
 ```
 
 <a id="month_name"></a>
-### `month_name() -> string`
+### `month_name() string`
 
 Answer the month's English name.
 
@@ -577,7 +578,7 @@ t.month_name()       // => "August"
 ```
 
 <a id="nanosecond"></a>
-### `nanosecond() -> int`
+### `nanosecond() int`
 
 Answer the nanosecond within the second.
 
@@ -587,7 +588,7 @@ t.nanosecond()       // => 123456789
 ```
 
 <a id="runes"></a>
-### `runes([default]) -> runes`
+### `runes([runes ?default]) runes ?value`
 
 Answer the one text form as `runes`; see [`string`](#string).
 
@@ -597,7 +598,7 @@ t.runes()                  // => u"2026-08-29T15:04:05.123456789Z"
 ```
 
 <a id="second"></a>
-### `second() -> int`
+### `second() int`
 
 Answer the second, 0–59.
 
@@ -607,7 +608,7 @@ t.second()           // => 5
 ```
 
 <a id="string"></a>
-### `string([default]) -> string`
+### `string([string ?default]) string ?value`
 
 Answer the one text form, RFC3339 with the fraction the instant carries.
 
@@ -620,7 +621,7 @@ time(t.string()) == t      // => true — the text form round-trips through the 
 The conversion is total, so the `default` is never used.
 
 <a id="time"></a>
-### `time([default]) -> time`
+### `time([time ?default]) time ?value`
 
 Answer the receiver, the identity conversion.
 
@@ -630,7 +631,7 @@ t.time()                   // identity
 ```
 
 <a id="unix"></a>
-### `unix() -> int`
+### `unix() int`
 
 Answer the seconds since 1970-01-01T00:00:00Z, floored.
 
@@ -652,27 +653,27 @@ tn.unix_ms()                           // => -500
 ```
 
 <a id="unix_micro"></a>
-### `unix_micro() -> int`
+### `unix_micro() int`
 
 Answer the microseconds since 1970-01-01T00:00:00Z, floored; see [`unix`](#unix).
 
 <a id="unix_ms"></a>
-### `unix_ms() -> int`
+### `unix_ms() int`
 
 Answer the milliseconds since 1970-01-01T00:00:00Z, floored; see [`unix`](#unix).
 
 <a id="unix_nano"></a>
-### `unix_nano() -> int`
+### `unix_nano() int`
 
 Answer the nanoseconds since 1970-01-01T00:00:00Z, floored; see [`unix`](#unix).
 
 <a id="utc"></a>
-### `utc() -> time`
+### `utc() time`
 
 Answer the same instant viewed in UTC; see [`in_zone`](#in_zone).
 
 <a id="week_day"></a>
-### `week_day() -> int`
+### `week_day() int`
 
 Answer the day of the week, 0 (Sunday) … 6 (Saturday).
 
@@ -682,7 +683,7 @@ t.week_day()         // => 6 — Sunday is 0 … Saturday is 6
 ```
 
 <a id="week_day_name"></a>
-### `week_day_name() -> string`
+### `week_day_name() string`
 
 Answer the English name of the day of the week.
 
@@ -692,7 +693,7 @@ t.week_day_name()    // => "Saturday"
 ```
 
 <a id="year"></a>
-### `year() -> int`
+### `year() int`
 
 Answer the year.
 
@@ -702,7 +703,7 @@ t.year()             // => 2026
 ```
 
 <a id="year_day"></a>
-### `year_day() -> int`
+### `year_day() int`
 
 Answer the 1-based day of the year.
 
@@ -712,11 +713,11 @@ t.year_day()         // => 241 — 1-based day of the year
 ```
 
 <a id="zone_name"></a>
-### `zone_name() -> string`
+### `zone_name() string`
 
 Answer the zone's abbreviation, such as `"EEST"`; see [`in_zone`](#in_zone).
 
 <a id="zone_offset"></a>
-### `zone_offset() -> int`
+### `zone_offset() int`
 
 Answer the zone's offset in seconds east of UTC; see [`in_zone`](#in_zone).

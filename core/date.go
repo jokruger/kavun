@@ -156,7 +156,8 @@ func DateOf(v Value) civil.Date {
 //
 // ## Conversions out
 //
-// Every conversion is `x.T([default])`; each has its own entry.
+// Every conversion is `x.T([default])`, the default a `T` or `undefined` (`x.T([T ?default]) T ?value`; an accepted
+// type is converted, another raises `invalid_argument_type`); each has its own entry.
 //
 // `json.encode(d)` is `"2026-01-31"`; `json.decode` never produces a date (JSON has no date type), so a config
 // reads it back with `date(cfg.due)`. The binary codec is 4 bytes and re-validates the range on decode.
@@ -429,7 +430,7 @@ func textParseDateMember(name, from, text string, args []Value) (Value, error) {
 		return Undefined, ErrArgCount
 	}
 	if args[0].Type != value.String {
-		return Undefined, errs.NewInvalidArgumentTypeError(name, "first (layout)", "string", args[0].TypeName())
+		return Undefined, paramTypeError(name, "layout", "string", args[0])
 	}
 	layout, _ := args[0].AsString()
 	d, err := ParseDateLayout(text, layout)

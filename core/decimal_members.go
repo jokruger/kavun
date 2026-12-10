@@ -24,7 +24,7 @@ import (
 // 1d / 0d             // Error: division_by_zero — there is no decimal NaN to ask about
 // ```
 //
-//kavun:member is_true pure () -> bool
+//kavun:member is_true pure func() bool
 func decimalIsTrue(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 	t, err := ValueTypes[v.Type].IsTrue(v)
 	if err != nil {
@@ -82,7 +82,7 @@ func decimalIsTrue(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 // the value, before formatting — `f"{total.round(2, rule):,.2f}"` — so the stored number and the printed one agree
 // whatever the rule is.
 //
-//kavun:member format pure ([spec]) -> string
+//kavun:member format pure func([string spec]) string
 func decimalFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return FormatWithSpec(v, id, args)
 }
@@ -91,14 +91,14 @@ func decimalFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 //
 // Identity no-ops (a `decimal` is always immutable), kept for generic code: `(1.5d).copy()` → `1.5d`.
 //
-//kavun:member copy pure () -> decimal
+//kavun:member copy pure func() decimal
 func decimalCopy(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 	return v, nil
 }
 
 // Answer the receiver — a `decimal` is always immutable; see [`copy`](#copy).
 //
-//kavun:member freeze pure () -> decimal
+//kavun:member freeze pure func() decimal
 func decimalFreeze(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 	return v, nil
 }
@@ -111,15 +111,23 @@ func decimalFreeze(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 // 1.5d.array()        // => [1.5d]
 // ```
 //
-//kavun:member array pure ([default]) -> array
+//kavun:member array pure func([array ?default]) array ?value
 func decimalArray(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "array"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	return ConvMember(id.String(), decimalTypeName, args, true, NewArrayValue([]Value{v}, false))
 }
 
 // Answer the receiver, the identity conversion.
 //
-//kavun:member decimal pure ([default]) -> decimal
+//kavun:member decimal pure func([decimal ?default]) decimal ?value
 func decimalDecimal(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "decimal"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	return ConvMember(id.String(), decimalTypeName, args, true, v)
 }
 
@@ -129,8 +137,12 @@ func decimalDecimal(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // (1.5d).float()    // => 1.5
 // ```
 //
-//kavun:member float pure ([default]) -> float
+//kavun:member float pure func([float ?default]) float ?value
 func decimalFloat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "float"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	f, ok := v.AsFloat()
 	return ConvMember(id.String(), decimalTypeName, args, ok, FloatValue(f))
 }
@@ -144,8 +156,12 @@ func decimalFloat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // decimal("100000000000000000000").int(0)    // => 0
 // ```
 //
-//kavun:member int pure ([default]) -> int
+//kavun:member int pure func([int ?default]) int ?value
 func decimalInt(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "int"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	i, ok := v.AsInt()
 	return ConvMember(id.String(), decimalTypeName, args, ok, IntValue(i))
 }
@@ -159,8 +175,12 @@ func decimalInt(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // decimal("1704067200.123456789").time()    // => time("2024-01-01T00:00:00.123456789Z")
 // ```
 //
-//kavun:member time pure ([default]) -> time
+//kavun:member time pure func([time ?default]) time ?value
 func decimalTime(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "time"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	t, ok := v.AsTime()
 	return ConvMember(id.String(), decimalTypeName, args, ok, NewTimeValue(t))
 }
@@ -171,8 +191,12 @@ func decimalTime(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // (2d).bool()       // => true
 // ```
 //
-//kavun:member bool pure ([default]) -> bool
+//kavun:member bool pure func([bool ?default]) bool ?value
 func decimalBool(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "bool"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	b, ok := v.AsBool()
 	return ConvMember(id.String(), decimalTypeName, args, ok, BoolValue(b))
 }
@@ -187,8 +211,12 @@ func decimalBool(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 //
 // The conversion is total, so the `default` is never used.
 //
-//kavun:member string pure ([default]) -> string
+//kavun:member string pure func([string ?default]) string ?value
 func decimalString(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "string"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	o := (*dec128.Dec128)(v.Ptr)
 	return ConvMember(id.String(), decimalTypeName, args, true, NewStringValue(o.StringFixed()))
 }
@@ -199,8 +227,12 @@ func decimalString(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // (1.5d).runes()    // => u"1.5"
 // ```
 //
-//kavun:member runes pure ([default]) -> runes
+//kavun:member runes pure func([runes ?default]) runes ?value
 func decimalRunes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "runes"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	s, ok := v.AsString()
 	return ConvMember(id.String(), decimalTypeName, args, ok, NewRunesValue(text.DecodeText(s), false))
 }
@@ -211,7 +243,7 @@ func decimalRunes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // (0d).is_zero()           // => true — scale-blind: 0.00d is zero too
 // ```
 //
-//kavun:member is_zero pure () -> bool
+//kavun:member is_zero pure func() bool
 func decimalIsZero(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*dec128.Dec128)(v.Ptr)
 	return BoolValue(o.IsZero()), nil
@@ -223,7 +255,7 @@ func decimalIsZero(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // (-1.5d).is_negative()    // => true
 // ```
 //
-//kavun:member is_negative pure () -> bool
+//kavun:member is_negative pure func() bool
 func decimalIsNegative(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*dec128.Dec128)(v.Ptr)
 	return BoolValue(o.IsNegative()), nil
@@ -235,7 +267,7 @@ func decimalIsNegative(_ VM, v Value, id member.ID, args []Value) (Value, error)
 // (1.5d).is_positive()     // => true
 // ```
 //
-//kavun:member is_positive pure () -> bool
+//kavun:member is_positive pure func() bool
 func decimalIsPositive(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*dec128.Dec128)(v.Ptr)
 	return BoolValue(o.IsPositive()), nil
@@ -250,7 +282,7 @@ func decimalIsPositive(_ VM, v Value, id member.ID, args []Value) (Value, error)
 // `is_nan()` / `is_inf()` exist on every numeric type so generic code never type-switches; on `decimal`, `is_inf()`
 // is the constant-`false` end of that contract.
 //
-//kavun:member is_inf pure () -> bool
+//kavun:member is_inf pure func() bool
 func decimalIsInf(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return False, nil
 }
@@ -261,7 +293,7 @@ func decimalIsInf(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // (1.5d).is_nan()          // => false
 // ```
 //
-//kavun:member is_nan pure () -> bool
+//kavun:member is_nan pure func() bool
 func decimalIsNaN(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*dec128.Dec128)(v.Ptr)
 	return BoolValue(o.IsNaN()), nil
@@ -270,7 +302,7 @@ func decimalIsNaN(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // Answer why a host-supplied NaN exists, or `undefined` for any other value; see [NaN as an error
 // state](#nan-as-an-error-state).
 //
-//kavun:member error_details pure () -> error | undefined
+//kavun:member error_details pure func() error ?details
 func decimalErrorDetails(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*dec128.Dec128)(v.Ptr)
 	// a valid decimal has no error details; ErrorDetails() is nil then and must not be dereferenced
@@ -289,7 +321,7 @@ func decimalErrorDetails(_ VM, v Value, id member.ID, args []Value) (Value, erro
 // (-2.5d).sign()      // => -1 — an int; 0 for zero, 1 for positive
 // ```
 //
-//kavun:member sign pure () -> int
+//kavun:member sign pure func() int
 func decimalSign(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*dec128.Dec128)(v.Ptr)
 	return IntValue(int64(o.Sign())), nil
@@ -301,7 +333,7 @@ func decimalSign(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // decimal("1.50").scale()        // => 2 — stored fractional digits
 // ```
 //
-//kavun:member scale pure () -> int
+//kavun:member scale pure func() int
 func decimalScale(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*dec128.Dec128)(v.Ptr)
 	return IntValue(int64(o.Scale())), nil
@@ -320,11 +352,11 @@ func decimalScale(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // (1.5d).rescale(40)                // Error: invalid_value: (rescale) scale must be between 0 and 19
 // ```
 //
-//kavun:member rescale pure (n) -> decimal
+//kavun:member rescale pure func(int n) decimal
 func decimalRescale(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
-	scale, err := decimalScaleArg(name, "scale", args[0])
+	scale, err := decimalScaleArg(name, "n", args[0])
 	if err != nil {
 		return Undefined, err
 	}
@@ -343,7 +375,7 @@ func decimalRescale(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // (1.500d).canonical()           // => 1.5d — scale 1 — the minimal equal representation
 // ```
 //
-//kavun:member canonical pure () -> decimal
+//kavun:member canonical pure func() decimal
 func decimalCanonical(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
@@ -357,7 +389,7 @@ func decimalCanonical(_ VM, v Value, id member.ID, args []Value) (Value, error) 
 // decimal("1.50").next_up()      // => 1.51d — …so the step depends on scale
 // ```
 //
-//kavun:member next_up pure () -> decimal
+//kavun:member next_up pure func() decimal
 func decimalNextUp(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
@@ -370,7 +402,7 @@ func decimalNextUp(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // decimal("1.50").next_down()    // => 1.49d
 // ```
 //
-//kavun:member next_down pure () -> decimal
+//kavun:member next_down pure func() decimal
 func decimalNextDown(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
@@ -383,7 +415,7 @@ func decimalNextDown(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // (-2.5d).abs()       // => 2.5d
 // ```
 //
-//kavun:member abs pure () -> decimal
+//kavun:member abs pure func() decimal
 func decimalAbs(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
@@ -396,7 +428,7 @@ func decimalAbs(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // (2.5d).negate()     // => -2.5d — the member spelling of unary minus
 // ```
 //
-//kavun:member negate pure () -> decimal
+//kavun:member negate pure func() decimal
 func decimalNegate(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
@@ -410,7 +442,7 @@ func decimalNegate(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // (-1d).sqrt()        // Error: invalid_value: (sqrt) square root of negative number
 // ```
 //
-//kavun:member sqrt pure () -> decimal
+//kavun:member sqrt pure func() decimal
 func decimalSqrt(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
@@ -438,7 +470,7 @@ func decimalSqrt(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // (1d + rate).pow_round(360, 10, "half_even")         // => 4.4677496531d — guard digits, one rounding
 // ```
 //
-//kavun:member pow pure (exponent) -> decimal
+//kavun:member pow pure func(int exponent) decimal
 func decimalPow(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
@@ -481,11 +513,11 @@ func decimalPow(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // There is **no plain `round()` with a default mode, no `floor()`, `ceil()` or `trunc()`**: every rounding states
 // its mode. Floor is `round_floor(0)`, ceiling `round_ceiling(0)`, truncation `round_down(n)`.
 //
-//kavun:member round pure (n, mode) -> decimal
+//kavun:member round pure func(int n, string mode) decimal
 func decimalRound(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
-	places, err := decimalPlacesArg(name, "places", args[0])
+	places, err := decimalPlacesArg(name, "n", args[0])
 	if err != nil {
 		return Undefined, err
 	}
@@ -501,49 +533,49 @@ func decimalRound(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Round to `n` fractional places, toward +∞; see [`round`](#round).
 //
-//kavun:member round_ceiling pure (n) -> decimal
+//kavun:member round_ceiling pure func(int n) decimal
 func decimalRoundCeiling(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return decimalRoundFixed(v, id, args, "ceiling")
 }
 
 // Round to `n` fractional places, toward −∞; see [`round`](#round).
 //
-//kavun:member round_floor pure (n) -> decimal
+//kavun:member round_floor pure func(int n) decimal
 func decimalRoundFloor(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return decimalRoundFixed(v, id, args, "floor")
 }
 
 // Round to `n` fractional places, toward zero; see [`round`](#round).
 //
-//kavun:member round_down pure (n) -> decimal
+//kavun:member round_down pure func(int n) decimal
 func decimalRoundDown(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return decimalRoundFixed(v, id, args, "down")
 }
 
 // Round to `n` fractional places, away from zero; see [`round`](#round).
 //
-//kavun:member round_up pure (n) -> decimal
+//kavun:member round_up pure func(int n) decimal
 func decimalRoundUp(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return decimalRoundFixed(v, id, args, "up")
 }
 
 // Round to `n` fractional places, ties toward zero; see [`round`](#round).
 //
-//kavun:member round_half_down pure (n) -> decimal
+//kavun:member round_half_down pure func(int n) decimal
 func decimalRoundHalfDown(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return decimalRoundFixed(v, id, args, "half_down")
 }
 
 // Round to `n` fractional places, ties away from zero; see [`round`](#round).
 //
-//kavun:member round_half_up pure (n) -> decimal
+//kavun:member round_half_up pure func(int n) decimal
 func decimalRoundHalfUp(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return decimalRoundFixed(v, id, args, "half_up")
 }
 
 // Round to `n` fractional places, ties to even; see [`round`](#round).
 //
-//kavun:member round_half_even pure (n) -> decimal
+//kavun:member round_half_even pure func(int n) decimal
 func decimalRoundHalfEven(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return decimalRoundFixed(v, id, args, "half_even")
 }
@@ -552,7 +584,7 @@ func decimalRoundHalfEven(_ VM, v Value, id member.ID, args []Value) (Value, err
 func decimalRoundFixed(v Value, id member.ID, args []Value, mode string) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
-	places, err := decimalPlacesArg(name, "places", args[0])
+	places, err := decimalPlacesArg(name, "n", args[0])
 	if err != nil {
 		return Undefined, err
 	}
@@ -567,11 +599,11 @@ func decimalRoundFixed(v Value, id member.ID, args []Value, mode string) (Value,
 // (2.37d).round_to_multiple(0, "half_up")        // Error: invalid_value: (round_to_multiple) the multiple must be positive, got 0
 // ```
 //
-//kavun:member round_to_multiple pure (m, mode) -> decimal
+//kavun:member round_to_multiple pure func(decimal m, string mode) decimal
 func decimalRoundToMultiple(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
-	m, err := DecimalArg(name, "first", args[0])
+	m, err := DecimalArg(name, "m", args[0])
 	if err != nil {
 		return Undefined, err
 	}
@@ -592,11 +624,11 @@ func decimalRoundToMultiple(_ VM, v Value, id member.ID, args []Value) (Value, e
 // (9.99d).round_significant(2, "half_up")        // => 10.0d — the carry adds a digit no scale can drop
 // ```
 //
-//kavun:member round_significant pure (k, mode) -> decimal
+//kavun:member round_significant pure func(int k, string mode) decimal
 func decimalRoundSignificant(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
-	digits, err := decimalCountArg(name, "digits", args[0])
+	digits, err := decimalCountArg(name, "k", args[0])
 	if err != nil {
 		return Undefined, err
 	}
@@ -610,11 +642,11 @@ func decimalRoundSignificant(_ VM, v Value, id member.ID, args []Value) (Value, 
 // Divide by `y`, rounding once to scale `n` with `mode`; see [the `*_round`
 // members](#arithmetic-straight-to-a-scale--the-_round-members).
 //
-//kavun:member div_round pure (y, n, mode) -> decimal
+//kavun:member div_round pure func(decimal y, int n, string mode) decimal
 func decimalDivRound(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
-	other, err := DecimalArg(name, "first", args[0])
+	other, err := DecimalArg(name, "y", args[0])
 	if err != nil {
 		return Undefined, err
 	}
@@ -628,11 +660,11 @@ func decimalDivRound(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // Multiply by `y`, rounding once to scale `n` with `mode`; see [the `*_round`
 // members](#arithmetic-straight-to-a-scale--the-_round-members).
 //
-//kavun:member mul_round pure (y, n, mode) -> decimal
+//kavun:member mul_round pure func(decimal y, int n, string mode) decimal
 func decimalMulRound(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
-	other, err := DecimalArg(name, "first", args[0])
+	other, err := DecimalArg(name, "y", args[0])
 	if err != nil {
 		return Undefined, err
 	}
@@ -646,11 +678,11 @@ func decimalMulRound(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // Answer `x * r / 100`, rounding once to scale `n` with `mode`; see [the `*_round`
 // members](#arithmetic-straight-to-a-scale--the-_round-members).
 //
-//kavun:member mul_percent_round pure (r, n, mode) -> decimal
+//kavun:member mul_percent_round pure func(decimal r, int n, string mode) decimal
 func decimalMulPercentRound(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
-	other, err := DecimalArg(name, "first", args[0])
+	other, err := DecimalArg(name, "r", args[0])
 	if err != nil {
 		return Undefined, err
 	}
@@ -664,15 +696,15 @@ func decimalMulPercentRound(_ VM, v Value, id member.ID, args []Value) (Value, e
 // Answer `x * b + c`, rounding once to scale `n` with `mode`; see [the `*_round`
 // members](#arithmetic-straight-to-a-scale--the-_round-members).
 //
-//kavun:member mul_add_round pure (b, c, n, mode) -> decimal
+//kavun:member mul_add_round pure func(decimal b, decimal c, int n, string mode) decimal
 func decimalMulAddRound(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
-	b, err := DecimalArg(name, "first", args[0])
+	b, err := DecimalArg(name, "b", args[0])
 	if err != nil {
 		return Undefined, err
 	}
-	c, err := DecimalArg(name, "second", args[1])
+	c, err := DecimalArg(name, "c", args[1])
 	if err != nil {
 		return Undefined, err
 	}
@@ -686,15 +718,15 @@ func decimalMulAddRound(_ VM, v Value, id member.ID, args []Value) (Value, error
 // Answer `x * b / c`, rounding once to scale `n` with `mode`; see [the `*_round`
 // members](#arithmetic-straight-to-a-scale--the-_round-members).
 //
-//kavun:member mul_div_round pure (b, c, n, mode) -> decimal
+//kavun:member mul_div_round pure func(decimal b, decimal c, int n, string mode) decimal
 func decimalMulDivRound(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
-	b, err := DecimalArg(name, "first", args[0])
+	b, err := DecimalArg(name, "b", args[0])
 	if err != nil {
 		return Undefined, err
 	}
-	c, err := DecimalArg(name, "second", args[1])
+	c, err := DecimalArg(name, "c", args[1])
 	if err != nil {
 		return Undefined, err
 	}
@@ -708,7 +740,7 @@ func decimalMulDivRound(_ VM, v Value, id member.ID, args []Value) (Value, error
 // Answer the square root, rounding once to scale `n` with `mode`; see [the `*_round`
 // members](#arithmetic-straight-to-a-scale--the-_round-members).
 //
-//kavun:member sqrt_round pure (n, mode) -> decimal
+//kavun:member sqrt_round pure func(int n, string mode) decimal
 func decimalSqrtRound(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
@@ -722,7 +754,7 @@ func decimalSqrtRound(_ VM, v Value, id member.ID, args []Value) (Value, error) 
 // Answer *e* raised to the value, rounding once to scale `n` with `mode`; see [the `*_round`
 // members](#arithmetic-straight-to-a-scale--the-_round-members).
 //
-//kavun:member exp_round pure (n, mode) -> decimal
+//kavun:member exp_round pure func(int n, string mode) decimal
 func decimalExpRound(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
@@ -739,7 +771,7 @@ func decimalExpRound(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // Answer the natural logarithm, rounding once to scale `n` with `mode`; see [the `*_round`
 // members](#arithmetic-straight-to-a-scale--the-_round-members).
 //
-//kavun:member ln_round pure (n, mode) -> decimal
+//kavun:member ln_round pure func(int n, string mode) decimal
 func decimalLnRound(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
@@ -753,7 +785,7 @@ func decimalLnRound(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // Answer the base-10 logarithm, rounding once to scale `n` with `mode`; see [the `*_round`
 // members](#arithmetic-straight-to-a-scale--the-_round-members).
 //
-//kavun:member log10_round pure (n, mode) -> decimal
+//kavun:member log10_round pure func(int n, string mode) decimal
 func decimalLog10Round(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
@@ -767,7 +799,7 @@ func decimalLog10Round(_ VM, v Value, id member.ID, args []Value) (Value, error)
 // Answer the base-2 logarithm, rounding once to scale `n` with `mode`; see [the `*_round`
 // members](#arithmetic-straight-to-a-scale--the-_round-members).
 //
-//kavun:member log2_round pure (n, mode) -> decimal
+//kavun:member log2_round pure func(int n, string mode) decimal
 func decimalLog2Round(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
@@ -781,11 +813,11 @@ func decimalLog2Round(_ VM, v Value, id member.ID, args []Value) (Value, error) 
 // Raise the value to the integer `k`, rounding once to scale `n` with `mode`; see [the `*_round`
 // members](#arithmetic-straight-to-a-scale--the-_round-members).
 //
-//kavun:member pow_round pure (k, n, mode) -> decimal
+//kavun:member pow_round pure func(int k, int n, string mode) decimal
 func decimalPowRound(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
-	exp, err := IntArg(name, "exponent", args[0])
+	exp, err := IntArg(name, "k", args[0])
 	if err != nil {
 		return Undefined, err
 	}
@@ -799,11 +831,11 @@ func decimalPowRound(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // Answer the `k`-th root, rounding once to scale `n` with `mode`; see [the `*_round`
 // members](#arithmetic-straight-to-a-scale--the-_round-members).
 //
-//kavun:member nth_root_round pure (k, n, mode) -> decimal
+//kavun:member nth_root_round pure func(int k, int n, string mode) decimal
 func decimalNthRootRound(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
-	degree, err := decimalCountArg(name, "degree", args[0])
+	degree, err := decimalCountArg(name, "k", args[0])
 	if err != nil {
 		return Undefined, err
 	}
@@ -820,15 +852,15 @@ func decimalNthRootRound(_ VM, v Value, id member.ID, args []Value) (Value, erro
 // Raise the value to `p/q`, rounding once to scale `n` with `mode`; see [the `*_round`
 // members](#arithmetic-straight-to-a-scale--the-_round-members).
 //
-//kavun:member pow_rational_round pure (p, q, n, mode) -> decimal
+//kavun:member pow_rational_round pure func(int p, int q, int n, string mode) decimal
 func decimalPowRationalRound(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
-	p, err := IntArg(name, "numerator", args[0])
+	p, err := IntArg(name, "p", args[0])
 	if err != nil {
 		return Undefined, err
 	}
-	q, err := decimalCountArg(name, "denominator", args[1])
+	q, err := decimalCountArg(name, "q", args[1])
 	if err != nil {
 		return Undefined, err
 	}
@@ -847,11 +879,11 @@ func decimalPowRationalRound(_ VM, v Value, id member.ID, args []Value) (Value, 
 // (1d).quo_rem(0)                  // Error: division_by_zero
 // ```
 //
-//kavun:member quo_rem pure (y) -> [quotient, remainder]
+//kavun:member quo_rem pure func(decimal y) decimal quotient, decimal remainder
 func decimalQuoRem(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
-	other, err := DecimalArg(name, "first", args[0])
+	other, err := DecimalArg(name, "y", args[0])
 	if err != nil {
 		return Undefined, err
 	}
@@ -875,11 +907,11 @@ func decimalQuoRem(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // (1d).scale_by_pow10(60)          // Error: invalid_value: (scale_by_pow10) overflow
 // ```
 //
-//kavun:member scale_by_pow10 pure (n) -> decimal
+//kavun:member scale_by_pow10 pure func(int n) decimal
 func decimalScaleByPow10(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
-	k, err := IntArg(name, "exponent", args[0])
+	k, err := IntArg(name, "n", args[0])
 	if err != nil {
 		return Undefined, err
 	}
@@ -892,11 +924,11 @@ func decimalScaleByPow10(_ VM, v Value, id member.ID, args []Value) (Value, erro
 // (1.5d).copy_sign(-2)             // => -1.5d — the magnitude of x, the sign of y
 // ```
 //
-//kavun:member copy_sign pure (y) -> decimal
+//kavun:member copy_sign pure func(decimal y) decimal
 func decimalCopySign(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
-	other, err := DecimalArg(name, "first", args[0])
+	other, err := DecimalArg(name, "y", args[0])
 	if err != nil {
 		return Undefined, err
 	}
@@ -918,15 +950,15 @@ func decimalCopySign(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // (1d).clamp(2, 0)                 // Error: invalid_value: (clamp) lower bound 2 is above upper bound 0
 // ```
 //
-//kavun:member clamp pure (lo, hi) -> decimal
+//kavun:member clamp pure func(decimal lo, decimal hi) decimal
 func decimalClamp(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
-	lo, err := DecimalArg(name, "first", args[0])
+	lo, err := DecimalArg(name, "lo", args[0])
 	if err != nil {
 		return Undefined, err
 	}
-	hi, err := DecimalArg(name, "second", args[1])
+	hi, err := DecimalArg(name, "hi", args[1])
 	if err != nil {
 		return Undefined, err
 	}
@@ -943,7 +975,7 @@ func decimalClamp(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // (1.5d).is_integer()               // => false
 // ```
 //
-//kavun:member is_integer pure () -> bool
+//kavun:member is_integer pure func() bool
 func decimalIsInteger(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*dec128.Dec128)(v.Ptr)
 	return BoolValue(o.IsInteger()), nil
@@ -955,7 +987,7 @@ func decimalIsInteger(_ VM, v Value, id member.ID, args []Value) (Value, error) 
 // (1.50d).significant_digits()      // => 3 — trailing zeros are digits of the representation
 // ```
 //
-//kavun:member significant_digits pure () -> int
+//kavun:member significant_digits pure func() int
 func decimalSignificantDigits(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*dec128.Dec128)(v.Ptr)
 	return IntValue(int64(o.SignificantDigits())), nil
@@ -968,7 +1000,7 @@ func decimalSignificantDigits(_ VM, v Value, id member.ID, args []Value) (Value,
 // (0.99d).integer_digits()          // => 0
 // ```
 //
-//kavun:member integer_digits pure () -> int
+//kavun:member integer_digits pure func() int
 func decimalIntegerDigits(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*dec128.Dec128)(v.Ptr)
 	return IntValue(int64(o.IntegerDigits())), nil
@@ -984,7 +1016,7 @@ func decimalIntegerDigits(_ VM, v Value, id member.ID, args []Value) (Value, err
 // (1d).can_fit(2, 3)                // Error: invalid_value: (can_fit) scale must be between 0 and the precision 2
 // ```
 //
-//kavun:member can_fit pure (precision, scale) -> bool
+//kavun:member can_fit pure func(int precision, int scale) bool
 func decimalCanFit(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
@@ -1008,7 +1040,7 @@ func decimalCanFit(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // Allocate into `k` equal shares at scale `n` that sum to exactly the amount; see [Allocating an
 // amount](#allocating-an-amount).
 //
-//kavun:member allocate_equal pure (k, n) -> array
+//kavun:member allocate_equal pure func(int k, int n) array
 func decimalAllocateEqual(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
@@ -1016,7 +1048,7 @@ func decimalAllocateEqual(_ VM, v Value, id member.ID, args []Value) (Value, err
 	if err != nil {
 		return Undefined, err
 	}
-	scale, err := decimalScaleArg(name, "scale", args[1])
+	scale, err := decimalScaleArg(name, "n", args[1])
 	if err != nil {
 		return Undefined, err
 	}
@@ -1027,7 +1059,7 @@ func decimalAllocateEqual(_ VM, v Value, id member.ID, args []Value) (Value, err
 // Allocate into `k` equal shares rounded with `mode`, the share at `index` taking what is left; see [Allocating an
 // amount](#allocating-an-amount).
 //
-//kavun:member allocate_equal_residual pure (k, n, index, mode) -> array
+//kavun:member allocate_equal_residual pure func(int k, int n, int index, string mode) array
 func decimalAllocateEqualResidual(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
@@ -1035,7 +1067,7 @@ func decimalAllocateEqualResidual(_ VM, v Value, id member.ID, args []Value) (Va
 	if err != nil {
 		return Undefined, err
 	}
-	scale, err := decimalScaleArg(name, "scale", args[1])
+	scale, err := decimalScaleArg(name, "n", args[1])
 	if err != nil {
 		return Undefined, err
 	}
@@ -1054,7 +1086,7 @@ func decimalAllocateEqualResidual(_ VM, v Value, id member.ID, args []Value) (Va
 // Allocate into shares at scale `n`, proportional to `ratios`, that sum to exactly the amount; see [Allocating an
 // amount](#allocating-an-amount).
 //
-//kavun:member allocate pure (ratios, n) -> array
+//kavun:member allocate pure func(array ratios, int n) array
 func decimalAllocate(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
@@ -1062,7 +1094,7 @@ func decimalAllocate(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	if err != nil {
 		return Undefined, err
 	}
-	scale, err := decimalScaleArg(name, "scale", args[1])
+	scale, err := decimalScaleArg(name, "n", args[1])
 	if err != nil {
 		return Undefined, err
 	}
@@ -1073,7 +1105,7 @@ func decimalAllocate(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // Allocate proportionally to `ratios`, each share rounded with `mode` and the one at `index` taking what is left; see
 // [Allocating an amount](#allocating-an-amount).
 //
-//kavun:member allocate_residual pure (ratios, n, index, mode) -> array
+//kavun:member allocate_residual pure func(array ratios, int n, int index, string mode) array
 func decimalAllocateResidual(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
@@ -1081,7 +1113,7 @@ func decimalAllocateResidual(_ VM, v Value, id member.ID, args []Value) (Value, 
 	if err != nil {
 		return Undefined, err
 	}
-	scale, err := decimalScaleArg(name, "scale", args[1])
+	scale, err := decimalScaleArg(name, "n", args[1])
 	if err != nil {
 		return Undefined, err
 	}

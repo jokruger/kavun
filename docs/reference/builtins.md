@@ -30,10 +30,9 @@ member — a module-owned type as much as a builtin one — has no conversion to
 nothing), `record`, which has no members (`array(r)`, `dict(r)`, `record(r)`, and the components forms
 `time(r)` / `date(r)`), and an embedder's own type, whose hooks answer when it declares no member.
 - **The explicit fallback is the member form's**: `x.T(default)` answers the default instead of raising on a
-failed conversion. The fallback is the *opt-out*: on every builtin type but `int`, `float`, `decimal`, `time`
-and `date` (and the module-owned types) the member declares it `[T ?default]` — a `T` or `undefined`, an
-accepted type converted and another raising `invalid_argument_type` —; on those it is taken as given. A default
-of the conversion's own type is answered **as-is** —
+failed conversion. The fallback is the *opt-out*: on every builtin type the member declares it `[T ?default]` —
+a `T` or `undefined`, an accepted type converted and another raising `invalid_argument_type` —; on the
+module-owned types it is taken as given. A default of the conversion's own type is answered **as-is** —
 a container default is **not** copied, unlike a converted value: nothing was converted, so nothing was
 built. `undefined.array(def)` answers `def` itself; `array(def)` answers a new array. The free form takes
 no fallback — `int("bad", 0)` raises `wrong_num_arguments`.
@@ -128,66 +127,66 @@ runtime type — no coercion, and no "is-a" relationship between related types (
 
 ## Functions
 
-- [`array([x[, count]]) -> array`](#array)
-- [`bool([x]) -> bool`](#bool)
-- [`byte([x]) -> byte`](#byte)
-- [`bytes([x[, count]]) -> bytes`](#bytes)
-- [`copy(x) -> value`](#copy)
-- [`copy_shallow(x) -> value`](#copy_shallow)
-- [`date([x]) -> date` / `date(text, layout) -> date`](#date)
-- [`decimal([x]) -> decimal`](#decimal)
-- [`dict([x]) -> dict`](#dict)
-- [`dict_view([x]) -> dict`](#dict_view)
-- [`error(payload[, fatal]) -> error`](#error)
-- [`float([x]) -> float`](#float)
-- [`format(x) -> string` / `format(template, args) -> string`](#format)
-- [`freeze(x) -> value`](#freeze)
-- [`freeze_shallow(x) -> value`](#freeze_shallow)
-- [`int([x]) -> int`](#int)
-- [`is_array(x) -> bool`](#is_array)
-- [`is_bool(x) -> bool`](#is_bool)
-- [`is_byte(x) -> bool`](#is_byte)
-- [`is_bytes(x) -> bool`](#is_bytes)
-- [`is_callable(x) -> bool`](#is_callable)
-- [`is_date(x) -> bool`](#is_date)
-- [`is_decimal(x) -> bool`](#is_decimal)
-- [`is_dict(x) -> bool`](#is_dict)
-- [`is_error(x) -> bool`](#is_error)
-- [`is_float(x) -> bool`](#is_float)
-- [`is_function(x) -> bool`](#is_function)
-- [`is_immutable(x) -> bool`](#is_immutable)
-- [`is_int(x) -> bool`](#is_int)
-- [`is_iterable(x) -> bool`](#is_iterable)
-- [`is_range(x) -> bool`](#is_range)
-- [`is_record(x) -> bool`](#is_record)
-- [`is_rune(x) -> bool`](#is_rune)
-- [`is_runes(x) -> bool`](#is_runes)
-- [`is_string(x) -> bool`](#is_string)
-- [`is_time(x) -> bool`](#is_time)
-- [`is_true(x) -> bool`](#is_true)
-- [`is_undefined(x) -> bool`](#is_undefined)
-- [`is_uuid(x) -> bool`](#is_uuid)
-- [`is_view(x) -> bool`](#is_view)
-- [`len(x) -> int`](#len)
-- [`max(xs) -> value` / `max(a, b, ...rest) -> value`](#max)
-- [`min(xs) -> value` / `min(a, b, ...rest) -> value`](#min)
-- [`raise(err[, fatal]) -> undefined`](#raise)
-- [`range() -> range` / `range(x) -> range` / `range(start, stop[, step]) -> range`](#range)
-- [`record([x]) -> record`](#record)
-- [`record_view([x]) -> record`](#record_view)
-- [`recover() -> value`](#recover)
-- [`remove(obj, key) -> value`](#remove)
-- [`remove_in_place(obj, key) -> value`](#remove_in_place)
-- [`require(cond, payload) -> undefined`](#require)
-- [`rune([x]) -> rune`](#rune)
-- [`runes([x[, count]]) -> runes`](#runes)
-- [`string([x[, count]]) -> string`](#string)
-- [`time([x]) -> time` / `time(text, layout) -> time`](#time)
-- [`type_name(x) -> string`](#type_name)
-- [`uuid([x]) -> uuid`](#uuid)
+- [`array([any x[, int count]]) array`](#array)
+- [`bool([any x]) bool`](#bool)
+- [`byte([any x]) byte`](#byte)
+- [`bytes([any x[, int count]]) bytes`](#bytes)
+- [`copy(any x) any`](#copy)
+- [`copy_shallow(array | dict | record x) array | dict | record`](#copy_shallow)
+- [`date([any x]) date` / `date(string text, string layout) date`](#date)
+- [`decimal([any x]) decimal`](#decimal)
+- [`dict([any x]) dict`](#dict)
+- [`dict_view([dict | record x]) dict`](#dict_view)
+- [`error(any payload[, bool fatal]) error`](#error)
+- [`float([any x]) float`](#float)
+- [`format(any x) string` / `format(string template, array | dict | record args) string`](#format)
+- [`freeze(any x) any`](#freeze)
+- [`freeze_shallow(array | dict | record x) array | dict | record`](#freeze_shallow)
+- [`int([any x]) int`](#int)
+- [`is_array(any x) bool`](#is_array)
+- [`is_bool(any x) bool`](#is_bool)
+- [`is_byte(any x) bool`](#is_byte)
+- [`is_bytes(any x) bool`](#is_bytes)
+- [`is_callable(any x) bool`](#is_callable)
+- [`is_date(any x) bool`](#is_date)
+- [`is_decimal(any x) bool`](#is_decimal)
+- [`is_dict(any x) bool`](#is_dict)
+- [`is_error(any x) bool`](#is_error)
+- [`is_float(any x) bool`](#is_float)
+- [`is_function(any x) bool`](#is_function)
+- [`is_immutable(any x) bool`](#is_immutable)
+- [`is_int(any x) bool`](#is_int)
+- [`is_iterable(any x) bool`](#is_iterable)
+- [`is_range(any x) bool`](#is_range)
+- [`is_record(any x) bool`](#is_record)
+- [`is_rune(any x) bool`](#is_rune)
+- [`is_runes(any x) bool`](#is_runes)
+- [`is_string(any x) bool`](#is_string)
+- [`is_time(any x) bool`](#is_time)
+- [`is_true(any x) bool`](#is_true)
+- [`is_undefined(any x) bool`](#is_undefined)
+- [`is_uuid(any x) bool`](#is_uuid)
+- [`is_view(any x) bool`](#is_view)
+- [`len(string | runes | bytes | array | dict | record | range | module x) int`](#len)
+- [`max(string | runes | bytes | array | range xs) any` / `max(any a, any b, any ...rest) any`](#max)
+- [`min(string | runes | bytes | array | range xs) any` / `min(any a, any b, any ...rest) any`](#min)
+- [`raise(any err[, bool fatal]) undefined`](#raise)
+- [`range() range` / `range(range | dict | record x) range` / `range(int start, int stop, int step = 1) range`](#range)
+- [`record([any x]) record`](#record)
+- [`record_view([dict | record x]) record`](#record_view)
+- [`recover() any`](#recover)
+- [`remove(dict | record obj, string key) dict | record`](#remove)
+- [`remove_in_place(dict | record obj, string key) dict | record`](#remove_in_place)
+- [`require(any cond, any payload) undefined`](#require)
+- [`rune([any x]) rune`](#rune)
+- [`runes([any x[, int count]]) runes`](#runes)
+- [`string([any x[, int count]]) string`](#string)
+- [`time([any x]) time` / `time(string text, string layout) time`](#time)
+- [`type_name(any x) string`](#type_name)
+- [`uuid([any x]) uuid`](#uuid)
 
 <a id="array"></a>
-### `array([x[, count]]) -> array`
+### `array([any x[, int count]]) array`
 
 Convert `x` to an `array`, or build `count` copies of it as elements; with no argument, `[]`.
 
@@ -196,7 +195,7 @@ array([1, 2])         // => [1, 2] — a NEW array: writing into it never touche
 ```
 
 <a id="bool"></a>
-### `bool([x]) -> bool`
+### `bool([any x]) bool`
 
 Convert `x` to a `bool` — exactly `x.bool()`; with no argument, `false`.
 
@@ -206,7 +205,7 @@ bool("false")         // => false — parses; distinct from is_true("false"), wh
 ```
 
 <a id="byte"></a>
-### `byte([x]) -> byte`
+### `byte([any x]) byte`
 
 Convert `x` to a `byte` — exactly `x.byte()`; with no argument, `byte(0)`.
 
@@ -215,7 +214,7 @@ byte(999)             // Error: conversion — out of the octet range
 ```
 
 <a id="bytes"></a>
-### `bytes([x[, count]]) -> bytes`
+### `bytes([any x[, int count]]) bytes`
 
 Convert `x` to `bytes`, or build `count` copies of it; with no argument, empty `bytes`.
 
@@ -224,7 +223,7 @@ bytes(b"ab")          // => bytes([97, 98]) — mutable; the literal itself stay
 ```
 
 <a id="copy"></a>
-### `copy(x) -> value`
+### `copy(any x) any`
 
 Answer a deep, mutable copy of `x`.
 
@@ -235,7 +234,7 @@ copy(x)                                      // deep mutable copy
 `copy`/`freeze` work on every type except `undefined` (absence has no identity to copy).
 
 <a id="copy_shallow"></a>
-### `copy_shallow(x) -> value`
+### `copy_shallow(array | dict | record x) array | dict | record`
 
 Answer a shallow, mutable copy of an `array`, `dict` or `record`.
 
@@ -244,12 +243,12 @@ copy_shallow(x)                              // shallow mutable copy (array/dict
 ```
 
 <a id="date"></a>
-### `date([x]) -> date` / `date(text, layout) -> date`
+### `date([any x]) date` / `date(string text, string layout) date`
 
 Convert `x` to a `date`, or read `text` under a `layout`; with no argument, `1970-01-01`.
 
 <a id="decimal"></a>
-### `decimal([x]) -> decimal`
+### `decimal([any x]) decimal`
 
 Convert `x` to a `decimal`; with no argument, `0d`.
 
@@ -258,17 +257,17 @@ decimal("bad")        // Error: conversion — parse always raises on invalid in
 ```
 
 <a id="dict"></a>
-### `dict([x]) -> dict`
+### `dict([any x]) dict`
 
 Convert `x` to a `dict`; with no argument, the empty dict; see [the outliers](#dictrecord-are-outliers).
 
 <a id="dict_view"></a>
-### `dict_view([x]) -> dict`
+### `dict_view([dict | record x]) dict`
 
 Answer a `dict` sharing a record's storage; see [the outliers](#dictrecord-are-outliers).
 
 <a id="error"></a>
-### `error(payload[, fatal]) -> error`
+### `error(any payload[, bool fatal]) error`
 
 Wrap `payload` as an error value; with `fatal` true, raising it bypasses every `recover()`.
 
@@ -281,7 +280,7 @@ error({code: 42})                            // error value with a structured pa
 error value is truthy).
 
 <a id="float"></a>
-### `float([x]) -> float`
+### `float([any x]) float`
 
 Convert `x` to a `float`; with no argument, `0.0`.
 
@@ -290,7 +289,7 @@ float("3.14")         // => 3.14
 ```
 
 <a id="format"></a>
-### `format(x) -> string` / `format(template, args) -> string`
+### `format(any x) string` / `format(string template, array | dict | record args) string`
 
 Render one value, or fill a template's placeholders from `args`.
 
@@ -312,7 +311,7 @@ in one template, and expressions are not allowed inside `{...}`. See [`format`](
 reference.
 
 <a id="freeze"></a>
-### `freeze(x) -> value`
+### `freeze(any x) any`
 
 Answer a deep-immutable copy of `x`, leaving the source untouched.
 
@@ -326,7 +325,7 @@ freeze(x)                                    // deep copy, then deep-immutable; 
 (`x = freeze_shallow(x)`), and a sibling binding that still points at the same body stays mutable.
 
 <a id="freeze_shallow"></a>
-### `freeze_shallow(x) -> value`
+### `freeze_shallow(array | dict | record x) array | dict | record`
 
 Answer `x` with its own header marked immutable; see [`freeze`](#freeze).
 
@@ -335,7 +334,7 @@ freeze_shallow(x)                            // x, header marked immutable; need
 ```
 
 <a id="int"></a>
-### `int([x]) -> int`
+### `int([any x]) int`
 
 Convert `x` to an `int`; with no argument, `0`.
 
@@ -346,7 +345,7 @@ int("bad")            // Error: conversion: cannot convert string to int
 ```
 
 <a id="is_array"></a>
-### `is_array(x) -> bool`
+### `is_array(any x) bool`
 
 Report whether `x` is exactly an `array`, with no coercion.
 
@@ -355,22 +354,22 @@ is_array([1, 2])   // => true
 ```
 
 <a id="is_bool"></a>
-### `is_bool(x) -> bool`
+### `is_bool(any x) bool`
 
 Report whether `x` is exactly a `bool`, with no coercion.
 
 <a id="is_byte"></a>
-### `is_byte(x) -> bool`
+### `is_byte(any x) bool`
 
 Report whether `x` is exactly a `byte`, with no coercion.
 
 <a id="is_bytes"></a>
-### `is_bytes(x) -> bool`
+### `is_bytes(any x) bool`
 
 Report whether `x` is exactly a `bytes`, with no coercion.
 
 <a id="is_callable"></a>
-### `is_callable(x) -> bool`
+### `is_callable(any x) bool`
 
 Report whether `x` can be called, host-defined callable types included; see [`is_function`](#is_function).
 
@@ -379,32 +378,32 @@ is_callable(len)   // => true
 ```
 
 <a id="is_date"></a>
-### `is_date(x) -> bool`
+### `is_date(any x) bool`
 
 Report whether `x` is exactly a `date`, with no coercion.
 
 <a id="is_decimal"></a>
-### `is_decimal(x) -> bool`
+### `is_decimal(any x) bool`
 
 Report whether `x` is exactly a `decimal`, with no coercion.
 
 <a id="is_dict"></a>
-### `is_dict(x) -> bool`
+### `is_dict(any x) bool`
 
 Report whether `x` is exactly a `dict`, with no coercion.
 
 <a id="is_error"></a>
-### `is_error(x) -> bool`
+### `is_error(any x) bool`
 
 Report whether `x` is exactly an `error`, with no coercion.
 
 <a id="is_float"></a>
-### `is_float(x) -> bool`
+### `is_float(any x) bool`
 
 Report whether `x` is exactly a `float`, with no coercion.
 
 <a id="is_function"></a>
-### `is_function(x) -> bool`
+### `is_function(any x) bool`
 
 Report whether `x` is a function: `type_name(x) == "function"`.
 
@@ -417,7 +416,7 @@ so one that names itself `"function"` breaks it — see [types.md § Member func
 values](../types.md#member-functions-are-values).
 
 <a id="is_immutable"></a>
-### `is_immutable(x) -> bool`
+### `is_immutable(any x) bool`
 
 Report whether `x` cannot be mutated through this reference.
 
@@ -428,47 +427,47 @@ cannot change: a frozen header over a body something else still owns (a frozen v
 see [container semantics: views](../container_semantics.md#views).
 
 <a id="is_int"></a>
-### `is_int(x) -> bool`
+### `is_int(any x) bool`
 
 Report whether `x` is exactly an `int`, with no coercion.
 
 <a id="is_iterable"></a>
-### `is_iterable(x) -> bool`
+### `is_iterable(any x) bool`
 
 Report whether `x` can be iterated with `for … in`.
 
 <a id="is_range"></a>
-### `is_range(x) -> bool`
+### `is_range(any x) bool`
 
 Report whether `x` is exactly a `range`, with no coercion.
 
 <a id="is_record"></a>
-### `is_record(x) -> bool`
+### `is_record(any x) bool`
 
 Report whether `x` is exactly a `record`, with no coercion.
 
 <a id="is_rune"></a>
-### `is_rune(x) -> bool`
+### `is_rune(any x) bool`
 
 Report whether `x` is exactly a `rune`, with no coercion.
 
 <a id="is_runes"></a>
-### `is_runes(x) -> bool`
+### `is_runes(any x) bool`
 
 Report whether `x` is exactly a `runes`, with no coercion.
 
 <a id="is_string"></a>
-### `is_string(x) -> bool`
+### `is_string(any x) bool`
 
 Report whether `x` is exactly a `string`, with no coercion.
 
 <a id="is_time"></a>
-### `is_time(x) -> bool`
+### `is_time(any x) bool`
 
 Report whether `x` is exactly a `time`, with no coercion.
 
 <a id="is_true"></a>
-### `is_true(x) -> bool`
+### `is_true(any x) bool`
 
 Report the truthiness of `x`, the free spelling of `x.is_true()`.
 
@@ -479,17 +478,17 @@ is_true(x)                                   // truthiness (the free spelling of
 ```
 
 <a id="is_undefined"></a>
-### `is_undefined(x) -> bool`
+### `is_undefined(any x) bool`
 
 Report whether `x` is `undefined`.
 
 <a id="is_uuid"></a>
-### `is_uuid(x) -> bool`
+### `is_uuid(any x) bool`
 
 Report whether `x` is exactly a `uuid`, with no coercion.
 
 <a id="is_view"></a>
-### `is_view(x) -> bool`
+### `is_view(any x) bool`
 
 Report whether `x` is a borrowing header — a `_view` result.
 
@@ -505,7 +504,7 @@ body shared" test — plain assignment (`e := d`) and `freeze_shallow` also shar
 view.
 
 <a id="len"></a>
-### `len(x) -> int`
+### `len(string | runes | bytes | array | dict | record | range | module x) int`
 
 Answer the length of a collection, text or range.
 
@@ -513,10 +512,17 @@ Answer the length of a collection, text or range.
 len(x)                                       // length of a collection/text/range; raises on types with no length
 ```
 
-`len(x)` raises on a type with no length — it never answers a made-up number.
+`len(x)` raises on a type with no length — it never answers a made-up number. A rune and a byte are one-symbol
+text, as a `string` parameter takes them: their length is 1.
+
+```go
+len("héllo")       // => 5
+len(5)             // Error: invalid_argument_type
+len('a')           // => 1
+```
 
 <a id="max"></a>
-### `max(xs) -> value` / `max(a, b, ...rest) -> value`
+### `max(string | runes | bytes | array | range xs) any` / `max(any a, any b, any ...rest) any`
 
 Answer the largest element of one sequence, or the largest of two or more arguments; see [`min`](#min).
 
@@ -528,7 +534,7 @@ max([])                  // Error: not_found
 ```
 
 <a id="min"></a>
-### `min(xs) -> value` / `min(a, b, ...rest) -> value`
+### `min(string | runes | bytes | array | range xs) any` / `min(any a, any b, any ...rest) any`
 
 Answer the smallest element of one sequence, or the smallest of two or more arguments.
 
@@ -540,8 +546,10 @@ min(a, b, ...); max(a, b, ...)   // the smallest/largest ARGUMENT
 One argument is read as a sequence and answered by its member — `min(xs)` is `xs.min()` — so `min` is a callback
 that answers each row's smallest element (`rows.map(min)`). Two or more arguments are compared with `<`, and a
 `reduce` callback is called with two, `(acc, element)`. The free form takes no default: an empty sequence raises
-`not_found`, and the member form `xs.min(default)` answers one instead. One argument without a `min` member (a
-number) raises: there is nothing to select among. A call that spreads always compares values: `min(xs...)` with one
+`not_found`, and the member form `xs.min(default)` answers one instead. One argument that is no sequence (a number)
+raises: there is nothing to select among. A rune or a byte is one-symbol text, as a `string` parameter takes it:
+`min('a')` and `min(b'a')` answer the rune `'a'`, the smallest symbol of that text. Two values that do not order raise the operator's
+`invalid_binary_operator`. A call that spreads always compares values: `min(xs...)` with one
 element answers that element, and with none raises `wrong_num_arguments`. Reading one argument as a sequence is the
 documented exception to
 [one argument is one thing](../design_principles.md#p-11-one-argument-is-one-thing-a-member-never-unpacks-a-collection).
@@ -560,7 +568,7 @@ min()                    // Error: wrong_num_arguments
 ```
 
 <a id="raise"></a>
-### `raise(err[, fatal]) -> undefined`
+### `raise(any err[, bool fatal]) undefined`
 
 Raise `err` — wrapped as an error first if it is not one — so a deferred `recover()` can catch it.
 
@@ -569,7 +577,7 @@ raise(err)                                   // raise an error so a deferred rec
 ```
 
 <a id="range"></a>
-### `range() -> range` / `range(x) -> range` / `range(start, stop[, step]) -> range`
+### `range() range` / `range(range | dict | record x) range` / `range(int start, int stop, int step = 1) range`
 
 Build a `range`: empty with no argument, from a range or a components record, or from `start`, `stop` and an optional `step`.
 
@@ -597,17 +605,17 @@ range({start: 1.5, stop: 4}) // Error: invalid_argument_type
 ```
 
 <a id="record"></a>
-### `record([x]) -> record`
+### `record([any x]) record`
 
 Convert `x` to a `record`; with no argument, the empty record; see [the outliers](#dictrecord-are-outliers).
 
 <a id="record_view"></a>
-### `record_view([x]) -> record`
+### `record_view([dict | record x]) record`
 
 Answer a `record` sharing a dict's storage; see [the outliers](#dictrecord-are-outliers).
 
 <a id="recover"></a>
-### `recover() -> value`
+### `recover() any`
 
 Inside a deferred function, answer the in-flight error and stop the unwinding; otherwise `undefined`.
 
@@ -618,7 +626,7 @@ recover()                                    // inside a deferred function, retu
 It must be called directly inside the deferred function — any indirection answers `undefined`.
 
 <a id="remove"></a>
-### `remove(obj, key) -> value`
+### `remove(dict | record obj, string key) dict | record`
 
 Answer a `dict` or `record` without `key`, leaving `obj` untouched.
 
@@ -627,7 +635,7 @@ remove(obj, "key")                           // returns obj without "key"; does 
 ```
 
 <a id="remove_in_place"></a>
-### `remove_in_place(obj, key) -> value`
+### `remove_in_place(dict | record obj, string key) dict | record`
 
 Remove `key` from a `dict` or `record` in place; see [`remove`](#remove).
 
@@ -636,7 +644,7 @@ remove_in_place(obj, "key")                  // mutates a record/dict in place
 ```
 
 <a id="require"></a>
-### `require(cond, payload) -> undefined`
+### `require(any cond, any payload) undefined`
 
 Answer `undefined` when `cond` is true; otherwise raise a recoverable error of kind `requirement` carrying `payload` untouched.
 
@@ -645,7 +653,7 @@ require(cond, payload)                       // input check: undefined if cond i
 ```
 
 <a id="rune"></a>
-### `rune([x]) -> rune`
+### `rune([any x]) rune`
 
 Convert `x` to a `rune`; with no argument, NUL.
 
@@ -661,7 +669,7 @@ rune(55296)          // Error: conversion
 ```
 
 <a id="runes"></a>
-### `runes([x[, count]]) -> runes`
+### `runes([any x[, int count]]) runes`
 
 Convert `x` to `runes`, or build `count` copies of it; with no argument, empty `runes`.
 
@@ -670,7 +678,7 @@ runes("abc")          // => u"abc"
 ```
 
 <a id="string"></a>
-### `string([x[, count]]) -> string`
+### `string([any x[, int count]]) string`
 
 Convert `x` to a `string`, or build `count` copies of it; with no argument, `""`.
 
@@ -681,7 +689,7 @@ string(undefined)     // Error: conversion — absence has no textual form
 ```
 
 <a id="time"></a>
-### `time([x]) -> time` / `time(text, layout) -> time`
+### `time([any x]) time` / `time(string text, string layout) time`
 
 Convert `x` to a `time`, or read `text` under a `layout`; with no argument, the zero time (unix 0, UTC).
 
@@ -691,7 +699,7 @@ time("01/02/2024", "%d/%m/%Y")  // time value -- the second argument is the layo
 ```
 
 <a id="type_name"></a>
-### `type_name(x) -> string`
+### `type_name(any x) string`
 
 Answer the runtime type name of `x` (`"function"` for every callable).
 
@@ -700,7 +708,7 @@ type_name({})      // => "record"
 ```
 
 <a id="uuid"></a>
-### `uuid([x]) -> uuid`
+### `uuid([any x]) uuid`
 
 Convert `x` to a `uuid`; with no argument, the Nil uuid.
 

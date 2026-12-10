@@ -305,7 +305,7 @@ All of them raise rather than answering a sentinel:
 (0d).ln_round(4, "half_even")                // Error: invalid_value: (ln_round) argument outside the domain of the function
 (-4d).nth_root_round(2, 2, "half_up")        // Error: invalid_value: (nth_root_round) argument outside the domain of the function
 (4d).nth_root_round(16385, 2, "half_up")     // Error: invalid_value: (nth_root_round) degree must be at most 16384, got 16385
-(1d).div_round(3.0, 2, "up")                 // Error: invalid_argument_type: (div_round) argument first expects type decimal, got float
+(1d).div_round(3.0, 2, "up")                 // Error: invalid_argument_type: (div_round) argument y expects type decimal, got float
 (1d).div_round(3d, 20, "up")                 // Error: invalid_value: (div_round) scale must be between 0 and 19
 ```
 
@@ -345,7 +345,7 @@ the allocation refuses to do that silently.
 ```go
 (1.005d).allocate_equal(3, 2)                      // Error: invalid_value: (allocate_equal) scale 2 is below the amount's own scale 3
 (1.005d).round(2, "half_even").allocate_equal(3, 2) // => [0.34d, 0.33d, 0.33d]
-(1d).allocate_equal(0, 2)                          // Error: invalid_value: (allocate_equal) argument count must be positive, got 0
+(1d).allocate_equal(0, 2)                          // Error: invalid_value: (allocate_equal) argument k must be positive, got 0
 (1000.00d).allocate_equal_residual(7, 2, 7, "half_up") // Error: index_out_of_bounds: (allocate_equal_residual) 7 out of range [0, 6]
 (100d).allocate([1, -1], 2)                        // Error: invalid_value: (allocate) ratio at index 1 is negative
 (100d).allocate([0, 0], 2)                         // Error: invalid_value: (allocate) ratios must not all be zero
@@ -362,8 +362,9 @@ Scalars have no `len()`, no elements, and no `repeat`:
 
 ## Conversions
 
-`x.T()` answers a valid `T` or raises (kind `conversion`); `x.T(default)` answers the default instead;
-`undefined.T(d)` → `d` covers maybe-missing data.
+`x.T()` answers a valid `T` or raises (kind `conversion`); `x.T(default)` answers the default instead — a `T` or
+`undefined` (`x.T([T ?default]) T ?value`; an accepted type is converted, another raises
+`invalid_argument_type`); `undefined.T(d)` → `d` covers maybe-missing data.
 
 | target | behavior |
 | --- | --- |
@@ -379,72 +380,72 @@ There is no `byte()` or `rune()` conversion — `int` is the sole gateway to the
 
 ## Members
 
-- [`abs() -> decimal`](#abs)
-- [`allocate(ratios, n) -> array`](#allocate)
-- [`allocate_equal(k, n) -> array`](#allocate_equal)
-- [`allocate_equal_residual(k, n, index, mode) -> array`](#allocate_equal_residual)
-- [`allocate_residual(ratios, n, index, mode) -> array`](#allocate_residual)
-- [`array([default]) -> array`](#array)
-- [`bool([default]) -> bool`](#bool)
-- [`can_fit(precision, scale) -> bool`](#can_fit)
-- [`canonical() -> decimal`](#canonical)
-- [`clamp(lo, hi) -> decimal`](#clamp)
-- [`copy() -> decimal`](#copy)
-- [`copy_sign(y) -> decimal`](#copy_sign)
-- [`decimal([default]) -> decimal`](#decimal)
-- [`div_round(y, n, mode) -> decimal`](#div_round)
-- [`error_details() -> error | undefined`](#error_details)
-- [`exp_round(n, mode) -> decimal`](#exp_round)
-- [`float([default]) -> float`](#float)
-- [`format([spec]) -> string`](#format)
-- [`freeze() -> decimal`](#freeze)
-- [`int([default]) -> int`](#int)
-- [`integer_digits() -> int`](#integer_digits)
-- [`is_inf() -> bool`](#is_inf)
-- [`is_integer() -> bool`](#is_integer)
-- [`is_nan() -> bool`](#is_nan)
-- [`is_negative() -> bool`](#is_negative)
-- [`is_positive() -> bool`](#is_positive)
-- [`is_true() -> bool`](#is_true)
-- [`is_zero() -> bool`](#is_zero)
-- [`ln_round(n, mode) -> decimal`](#ln_round)
-- [`log10_round(n, mode) -> decimal`](#log10_round)
-- [`log2_round(n, mode) -> decimal`](#log2_round)
-- [`mul_add_round(b, c, n, mode) -> decimal`](#mul_add_round)
-- [`mul_div_round(b, c, n, mode) -> decimal`](#mul_div_round)
-- [`mul_percent_round(r, n, mode) -> decimal`](#mul_percent_round)
-- [`mul_round(y, n, mode) -> decimal`](#mul_round)
-- [`negate() -> decimal`](#negate)
-- [`next_down() -> decimal`](#next_down)
-- [`next_up() -> decimal`](#next_up)
-- [`nth_root_round(k, n, mode) -> decimal`](#nth_root_round)
-- [`pow(exponent) -> decimal`](#pow)
-- [`pow_rational_round(p, q, n, mode) -> decimal`](#pow_rational_round)
-- [`pow_round(k, n, mode) -> decimal`](#pow_round)
-- [`quo_rem(y) -> [quotient, remainder]`](#quo_rem)
-- [`rescale(n) -> decimal`](#rescale)
-- [`round(n, mode) -> decimal`](#round)
-- [`round_ceiling(n) -> decimal`](#round_ceiling)
-- [`round_down(n) -> decimal`](#round_down)
-- [`round_floor(n) -> decimal`](#round_floor)
-- [`round_half_down(n) -> decimal`](#round_half_down)
-- [`round_half_even(n) -> decimal`](#round_half_even)
-- [`round_half_up(n) -> decimal`](#round_half_up)
-- [`round_significant(k, mode) -> decimal`](#round_significant)
-- [`round_to_multiple(m, mode) -> decimal`](#round_to_multiple)
-- [`round_up(n) -> decimal`](#round_up)
-- [`runes([default]) -> runes`](#runes)
-- [`scale() -> int`](#scale)
-- [`scale_by_pow10(n) -> decimal`](#scale_by_pow10)
-- [`sign() -> int`](#sign)
-- [`significant_digits() -> int`](#significant_digits)
-- [`sqrt() -> decimal`](#sqrt)
-- [`sqrt_round(n, mode) -> decimal`](#sqrt_round)
-- [`string([default]) -> string`](#string)
-- [`time([default]) -> time`](#time)
+- [`abs() decimal`](#abs)
+- [`allocate(array ratios, int n) array`](#allocate)
+- [`allocate_equal(int k, int n) array`](#allocate_equal)
+- [`allocate_equal_residual(int k, int n, int index, string mode) array`](#allocate_equal_residual)
+- [`allocate_residual(array ratios, int n, int index, string mode) array`](#allocate_residual)
+- [`array([array ?default]) array ?value`](#array)
+- [`bool([bool ?default]) bool ?value`](#bool)
+- [`can_fit(int precision, int scale) bool`](#can_fit)
+- [`canonical() decimal`](#canonical)
+- [`clamp(decimal lo, decimal hi) decimal`](#clamp)
+- [`copy() decimal`](#copy)
+- [`copy_sign(decimal y) decimal`](#copy_sign)
+- [`decimal([decimal ?default]) decimal ?value`](#decimal)
+- [`div_round(decimal y, int n, string mode) decimal`](#div_round)
+- [`error_details() error ?details`](#error_details)
+- [`exp_round(int n, string mode) decimal`](#exp_round)
+- [`float([float ?default]) float ?value`](#float)
+- [`format([string spec]) string`](#format)
+- [`freeze() decimal`](#freeze)
+- [`int([int ?default]) int ?value`](#int)
+- [`integer_digits() int`](#integer_digits)
+- [`is_inf() bool`](#is_inf)
+- [`is_integer() bool`](#is_integer)
+- [`is_nan() bool`](#is_nan)
+- [`is_negative() bool`](#is_negative)
+- [`is_positive() bool`](#is_positive)
+- [`is_true() bool`](#is_true)
+- [`is_zero() bool`](#is_zero)
+- [`ln_round(int n, string mode) decimal`](#ln_round)
+- [`log10_round(int n, string mode) decimal`](#log10_round)
+- [`log2_round(int n, string mode) decimal`](#log2_round)
+- [`mul_add_round(decimal b, decimal c, int n, string mode) decimal`](#mul_add_round)
+- [`mul_div_round(decimal b, decimal c, int n, string mode) decimal`](#mul_div_round)
+- [`mul_percent_round(decimal r, int n, string mode) decimal`](#mul_percent_round)
+- [`mul_round(decimal y, int n, string mode) decimal`](#mul_round)
+- [`negate() decimal`](#negate)
+- [`next_down() decimal`](#next_down)
+- [`next_up() decimal`](#next_up)
+- [`nth_root_round(int k, int n, string mode) decimal`](#nth_root_round)
+- [`pow(int exponent) decimal`](#pow)
+- [`pow_rational_round(int p, int q, int n, string mode) decimal`](#pow_rational_round)
+- [`pow_round(int k, int n, string mode) decimal`](#pow_round)
+- [`quo_rem(decimal y) decimal quotient, decimal remainder`](#quo_rem)
+- [`rescale(int n) decimal`](#rescale)
+- [`round(int n, string mode) decimal`](#round)
+- [`round_ceiling(int n) decimal`](#round_ceiling)
+- [`round_down(int n) decimal`](#round_down)
+- [`round_floor(int n) decimal`](#round_floor)
+- [`round_half_down(int n) decimal`](#round_half_down)
+- [`round_half_even(int n) decimal`](#round_half_even)
+- [`round_half_up(int n) decimal`](#round_half_up)
+- [`round_significant(int k, string mode) decimal`](#round_significant)
+- [`round_to_multiple(decimal m, string mode) decimal`](#round_to_multiple)
+- [`round_up(int n) decimal`](#round_up)
+- [`runes([runes ?default]) runes ?value`](#runes)
+- [`scale() int`](#scale)
+- [`scale_by_pow10(int n) decimal`](#scale_by_pow10)
+- [`sign() int`](#sign)
+- [`significant_digits() int`](#significant_digits)
+- [`sqrt() decimal`](#sqrt)
+- [`sqrt_round(int n, string mode) decimal`](#sqrt_round)
+- [`string([string ?default]) string ?value`](#string)
+- [`time([time ?default]) time ?value`](#time)
 
 <a id="abs"></a>
-### `abs() -> decimal`
+### `abs() decimal`
 
 Answer the absolute value.
 
@@ -453,27 +454,27 @@ Answer the absolute value.
 ```
 
 <a id="allocate"></a>
-### `allocate(ratios, n) -> array`
+### `allocate(array ratios, int n) array`
 
 Allocate into shares at scale `n`, proportional to `ratios`, that sum to exactly the amount; see [Allocating an amount](#allocating-an-amount).
 
 <a id="allocate_equal"></a>
-### `allocate_equal(k, n) -> array`
+### `allocate_equal(int k, int n) array`
 
 Allocate into `k` equal shares at scale `n` that sum to exactly the amount; see [Allocating an amount](#allocating-an-amount).
 
 <a id="allocate_equal_residual"></a>
-### `allocate_equal_residual(k, n, index, mode) -> array`
+### `allocate_equal_residual(int k, int n, int index, string mode) array`
 
 Allocate into `k` equal shares rounded with `mode`, the share at `index` taking what is left; see [Allocating an amount](#allocating-an-amount).
 
 <a id="allocate_residual"></a>
-### `allocate_residual(ratios, n, index, mode) -> array`
+### `allocate_residual(array ratios, int n, int index, string mode) array`
 
 Allocate proportionally to `ratios`, each share rounded with `mode` and the one at `index` taking what is left; see [Allocating an amount](#allocating-an-amount).
 
 <a id="array"></a>
-### `array([default]) -> array`
+### `array([array ?default]) array ?value`
 
 Answer a new one-element `array` holding the receiver.
 
@@ -484,7 +485,7 @@ Total, so the default is never used.
 ```
 
 <a id="bool"></a>
-### `bool([default]) -> bool`
+### `bool([bool ?default]) bool ?value`
 
 Answer `false` for zero and `true` otherwise; NaN raises unless a default is given.
 
@@ -493,7 +494,7 @@ Answer `false` for zero and `true` otherwise; NaN raises unless a default is giv
 ```
 
 <a id="can_fit"></a>
-### `can_fit(precision, scale) -> bool`
+### `can_fit(int precision, int scale) bool`
 
 Report whether a `NUMERIC(precision, scale)` column holds the value exactly.
 
@@ -506,7 +507,7 @@ For checking a value against the column it has to live in, where it is computed 
 ```
 
 <a id="canonical"></a>
-### `canonical() -> decimal`
+### `canonical() decimal`
 
 Answer the minimal equal representation, trailing zeros dropped.
 
@@ -515,7 +516,7 @@ Answer the minimal equal representation, trailing zeros dropped.
 ```
 
 <a id="clamp"></a>
-### `clamp(lo, hi) -> decimal`
+### `clamp(decimal lo, decimal hi) decimal`
 
 Clamp the value into `[lo, hi]`.
 
@@ -533,14 +534,14 @@ whatever their value (write `decimal(s)`).
 ```
 
 <a id="copy"></a>
-### `copy() -> decimal`
+### `copy() decimal`
 
 Answer the receiver — a `decimal` is always immutable.
 
 Identity no-ops (a `decimal` is always immutable), kept for generic code: `(1.5d).copy()` → `1.5d`.
 
 <a id="copy_sign"></a>
-### `copy_sign(y) -> decimal`
+### `copy_sign(decimal y) decimal`
 
 Answer the magnitude of the receiver with the sign of `y`.
 
@@ -549,27 +550,27 @@ Answer the magnitude of the receiver with the sign of `y`.
 ```
 
 <a id="decimal"></a>
-### `decimal([default]) -> decimal`
+### `decimal([decimal ?default]) decimal ?value`
 
 Answer the receiver, the identity conversion.
 
 <a id="div_round"></a>
-### `div_round(y, n, mode) -> decimal`
+### `div_round(decimal y, int n, string mode) decimal`
 
 Divide by `y`, rounding once to scale `n` with `mode`; see [the `*_round` members](#arithmetic-straight-to-a-scale--the-_round-members).
 
 <a id="error_details"></a>
-### `error_details() -> error | undefined`
+### `error_details() error ?details`
 
 Answer why a host-supplied NaN exists, or `undefined` for any other value; see [NaN as an error state](#nan-as-an-error-state).
 
 <a id="exp_round"></a>
-### `exp_round(n, mode) -> decimal`
+### `exp_round(int n, string mode) decimal`
 
 Answer *e* raised to the value, rounding once to scale `n` with `mode`; see [the `*_round` members](#arithmetic-straight-to-a-scale--the-_round-members).
 
 <a id="float"></a>
-### `float([default]) -> float`
+### `float([float ?default]) float ?value`
 
 Convert to the nearest `float`.
 
@@ -578,7 +579,7 @@ Convert to the nearest `float`.
 ```
 
 <a id="format"></a>
-### `format([spec]) -> string`
+### `format([string spec]) string`
 
 Render the value per the [format mini-language](../../format_mini_language.md).
 
@@ -628,12 +629,12 @@ the value, before formatting — `f"{total.round(2, rule):,.2f}"` — so the sto
 whatever the rule is.
 
 <a id="freeze"></a>
-### `freeze() -> decimal`
+### `freeze() decimal`
 
 Answer the receiver — a `decimal` is always immutable; see [`copy`](#copy).
 
 <a id="int"></a>
-### `int([default]) -> int`
+### `int([int ?default]) int ?value`
 
 Truncate toward zero to an `int`; out-of-range values and NaN raise unless a default is given.
 
@@ -645,7 +646,7 @@ decimal("100000000000000000000").int(0)    // => 0
 ```
 
 <a id="integer_digits"></a>
-### `integer_digits() -> int`
+### `integer_digits() int`
 
 Answer the number of digits before the point.
 
@@ -655,7 +656,7 @@ Answer the number of digits before the point.
 ```
 
 <a id="is_inf"></a>
-### `is_inf() -> bool`
+### `is_inf() bool`
 
 Report whether the value is infinite — always `false` on a `decimal`.
 
@@ -667,7 +668,7 @@ Report whether the value is infinite — always `false` on a `decimal`.
 is the constant-`false` end of that contract.
 
 <a id="is_integer"></a>
-### `is_integer() -> bool`
+### `is_integer() bool`
 
 Report whether the value has no fractional part.
 
@@ -677,7 +678,7 @@ Report whether the value has no fractional part.
 ```
 
 <a id="is_nan"></a>
-### `is_nan() -> bool`
+### `is_nan() bool`
 
 Report whether the value is NaN, which only a host can supply; see [NaN as an error state](#nan-as-an-error-state).
 
@@ -686,7 +687,7 @@ Report whether the value is NaN, which only a host can supply; see [NaN as an er
 ```
 
 <a id="is_negative"></a>
-### `is_negative() -> bool`
+### `is_negative() bool`
 
 Report whether the value is less than zero.
 
@@ -695,7 +696,7 @@ Report whether the value is less than zero.
 ```
 
 <a id="is_positive"></a>
-### `is_positive() -> bool`
+### `is_positive() bool`
 
 Report whether the value is greater than zero.
 
@@ -704,7 +705,7 @@ Report whether the value is greater than zero.
 ```
 
 <a id="is_true"></a>
-### `is_true() -> bool`
+### `is_true() bool`
 
 Report truthiness, which is inequality with zero: `!!x` ⟺ `x != 0d`; NaN raises.
 
@@ -718,7 +719,7 @@ is_true(0d)         // => false
 ```
 
 <a id="is_zero"></a>
-### `is_zero() -> bool`
+### `is_zero() bool`
 
 Report whether the value is zero.
 
@@ -727,42 +728,42 @@ Report whether the value is zero.
 ```
 
 <a id="ln_round"></a>
-### `ln_round(n, mode) -> decimal`
+### `ln_round(int n, string mode) decimal`
 
 Answer the natural logarithm, rounding once to scale `n` with `mode`; see [the `*_round` members](#arithmetic-straight-to-a-scale--the-_round-members).
 
 <a id="log10_round"></a>
-### `log10_round(n, mode) -> decimal`
+### `log10_round(int n, string mode) decimal`
 
 Answer the base-10 logarithm, rounding once to scale `n` with `mode`; see [the `*_round` members](#arithmetic-straight-to-a-scale--the-_round-members).
 
 <a id="log2_round"></a>
-### `log2_round(n, mode) -> decimal`
+### `log2_round(int n, string mode) decimal`
 
 Answer the base-2 logarithm, rounding once to scale `n` with `mode`; see [the `*_round` members](#arithmetic-straight-to-a-scale--the-_round-members).
 
 <a id="mul_add_round"></a>
-### `mul_add_round(b, c, n, mode) -> decimal`
+### `mul_add_round(decimal b, decimal c, int n, string mode) decimal`
 
 Answer `x * b + c`, rounding once to scale `n` with `mode`; see [the `*_round` members](#arithmetic-straight-to-a-scale--the-_round-members).
 
 <a id="mul_div_round"></a>
-### `mul_div_round(b, c, n, mode) -> decimal`
+### `mul_div_round(decimal b, decimal c, int n, string mode) decimal`
 
 Answer `x * b / c`, rounding once to scale `n` with `mode`; see [the `*_round` members](#arithmetic-straight-to-a-scale--the-_round-members).
 
 <a id="mul_percent_round"></a>
-### `mul_percent_round(r, n, mode) -> decimal`
+### `mul_percent_round(decimal r, int n, string mode) decimal`
 
 Answer `x * r / 100`, rounding once to scale `n` with `mode`; see [the `*_round` members](#arithmetic-straight-to-a-scale--the-_round-members).
 
 <a id="mul_round"></a>
-### `mul_round(y, n, mode) -> decimal`
+### `mul_round(decimal y, int n, string mode) decimal`
 
 Multiply by `y`, rounding once to scale `n` with `mode`; see [the `*_round` members](#arithmetic-straight-to-a-scale--the-_round-members).
 
 <a id="negate"></a>
-### `negate() -> decimal`
+### `negate() decimal`
 
 Answer the value with its sign flipped.
 
@@ -771,7 +772,7 @@ Answer the value with its sign flipped.
 ```
 
 <a id="next_down"></a>
-### `next_down() -> decimal`
+### `next_down() decimal`
 
 Answer the value one unit in the last place of its current scale down; see [`next_up`](#next_up).
 
@@ -780,7 +781,7 @@ decimal("1.50").next_down()    // => 1.49d
 ```
 
 <a id="next_up"></a>
-### `next_up() -> decimal`
+### `next_up() decimal`
 
 Answer the value one unit in the last place of its current scale up.
 
@@ -790,12 +791,12 @@ decimal("1.50").next_up()      // => 1.51d — …so the step depends on scale
 ```
 
 <a id="nth_root_round"></a>
-### `nth_root_round(k, n, mode) -> decimal`
+### `nth_root_round(int k, int n, string mode) decimal`
 
 Answer the `k`-th root, rounding once to scale `n` with `mode`; see [the `*_round` members](#arithmetic-straight-to-a-scale--the-_round-members).
 
 <a id="pow"></a>
-### `pow(exponent) -> decimal`
+### `pow(int exponent) decimal`
 
 Raise the value to the integer `exponent`.
 
@@ -819,17 +820,17 @@ rate := 0.00416667d                                 // 5% APR, monthly
 ```
 
 <a id="pow_rational_round"></a>
-### `pow_rational_round(p, q, n, mode) -> decimal`
+### `pow_rational_round(int p, int q, int n, string mode) decimal`
 
 Raise the value to `p/q`, rounding once to scale `n` with `mode`; see [the `*_round` members](#arithmetic-straight-to-a-scale--the-_round-members).
 
 <a id="pow_round"></a>
-### `pow_round(k, n, mode) -> decimal`
+### `pow_round(int k, int n, string mode) decimal`
 
 Raise the value to the integer `k`, rounding once to scale `n` with `mode`; see [the `*_round` members](#arithmetic-straight-to-a-scale--the-_round-members).
 
 <a id="quo_rem"></a>
-### `quo_rem(y) -> [quotient, remainder]`
+### `quo_rem(decimal y) decimal quotient, decimal remainder`
 
 Answer `[quotient, remainder]` of division by `y`, the quotient truncated toward zero.
 
@@ -840,7 +841,7 @@ q, r := (17d).quo_rem(5)         // q = 3d, r = 2d; q * y + r == x exactly
 ```
 
 <a id="rescale"></a>
-### `rescale(n) -> decimal`
+### `rescale(int n) decimal`
 
 Change the scale to `n` without changing the value; a value that would change raises.
 
@@ -856,7 +857,7 @@ names how. That makes `rescale(n)` the check that a value is already on a grid:
 ```
 
 <a id="round"></a>
-### `round(n, mode) -> decimal`
+### `round(int n, string mode) decimal`
 
 Round to `n` fractional places with the rounding `mode`.
 
@@ -886,37 +887,37 @@ There is **no plain `round()` with a default mode, no `floor()`, `ceil()` or `tr
 its mode. Floor is `round_floor(0)`, ceiling `round_ceiling(0)`, truncation `round_down(n)`.
 
 <a id="round_ceiling"></a>
-### `round_ceiling(n) -> decimal`
+### `round_ceiling(int n) decimal`
 
 Round to `n` fractional places, toward +∞; see [`round`](#round).
 
 <a id="round_down"></a>
-### `round_down(n) -> decimal`
+### `round_down(int n) decimal`
 
 Round to `n` fractional places, toward zero; see [`round`](#round).
 
 <a id="round_floor"></a>
-### `round_floor(n) -> decimal`
+### `round_floor(int n) decimal`
 
 Round to `n` fractional places, toward −∞; see [`round`](#round).
 
 <a id="round_half_down"></a>
-### `round_half_down(n) -> decimal`
+### `round_half_down(int n) decimal`
 
 Round to `n` fractional places, ties toward zero; see [`round`](#round).
 
 <a id="round_half_even"></a>
-### `round_half_even(n) -> decimal`
+### `round_half_even(int n) decimal`
 
 Round to `n` fractional places, ties to even; see [`round`](#round).
 
 <a id="round_half_up"></a>
-### `round_half_up(n) -> decimal`
+### `round_half_up(int n) decimal`
 
 Round to `n` fractional places, ties away from zero; see [`round`](#round).
 
 <a id="round_significant"></a>
-### `round_significant(k, mode) -> decimal`
+### `round_significant(int k, string mode) decimal`
 
 Round to at most `k` significant digits with the rounding `mode`.
 
@@ -926,7 +927,7 @@ Round to at most `k` significant digits with the rounding `mode`.
 ```
 
 <a id="round_to_multiple"></a>
-### `round_to_multiple(m, mode) -> decimal`
+### `round_to_multiple(decimal m, string mode) decimal`
 
 Round to a multiple of `m` with the rounding `mode`.
 
@@ -937,12 +938,12 @@ Round to a multiple of `m` with the rounding `mode`.
 ```
 
 <a id="round_up"></a>
-### `round_up(n) -> decimal`
+### `round_up(int n) decimal`
 
 Round to `n` fractional places, away from zero; see [`round`](#round).
 
 <a id="runes"></a>
-### `runes([default]) -> runes`
+### `runes([runes ?default]) runes ?value`
 
 Render the value at its own scale as `runes`; see [`string`](#string).
 
@@ -951,7 +952,7 @@ Render the value at its own scale as `runes`; see [`string`](#string).
 ```
 
 <a id="scale"></a>
-### `scale() -> int`
+### `scale() int`
 
 Answer the scale, the number of stored fractional digits.
 
@@ -960,7 +961,7 @@ decimal("1.50").scale()        // => 2 — stored fractional digits
 ```
 
 <a id="scale_by_pow10"></a>
-### `scale_by_pow10(n) -> decimal`
+### `scale_by_pow10(int n) decimal`
 
 Multiply by 10ⁿ as a move of the point, never rounded.
 
@@ -971,7 +972,7 @@ Multiply by 10ⁿ as a move of the point, never rounded.
 ```
 
 <a id="sign"></a>
-### `sign() -> int`
+### `sign() int`
 
 Answer the sign as an `int`: `-1`, `0` or `1`.
 
@@ -980,7 +981,7 @@ Answer the sign as an `int`: `-1`, `0` or `1`.
 ```
 
 <a id="significant_digits"></a>
-### `significant_digits() -> int`
+### `significant_digits() int`
 
 Answer the number of significant digits, trailing zeros included.
 
@@ -989,7 +990,7 @@ Answer the number of significant digits, trailing zeros included.
 ```
 
 <a id="sqrt"></a>
-### `sqrt() -> decimal`
+### `sqrt() decimal`
 
 Answer the square root.
 
@@ -999,12 +1000,12 @@ Answer the square root.
 ```
 
 <a id="sqrt_round"></a>
-### `sqrt_round(n, mode) -> decimal`
+### `sqrt_round(int n, string mode) decimal`
 
 Answer the square root, rounding once to scale `n` with `mode`; see [the `*_round` members](#arithmetic-straight-to-a-scale--the-_round-members).
 
 <a id="string"></a>
-### `string([default]) -> string`
+### `string([string ?default]) string ?value`
 
 Render the value at its own scale, without the `d` suffix, as a `string`.
 
@@ -1017,7 +1018,7 @@ decimal("1.50").string()       // => "1.50" — every rendering carries the scal
 The conversion is total, so the `default` is never used.
 
 <a id="time"></a>
-### `time([default]) -> time`
+### `time([time ?default]) time ?value`
 
 Read the value as a unix timestamp in seconds, exact to the nanosecond.
 

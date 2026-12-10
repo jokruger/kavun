@@ -28,7 +28,7 @@ import (
 // d.format("#%H")             // Error: formatting: directive %H is not available on a date
 // ```
 //
-//kavun:member format pure ([spec]) -> string
+//kavun:member format pure func([string spec]) string
 func dateFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return FormatWithSpec(v, id, args)
 }
@@ -39,7 +39,7 @@ func dateFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // and `9999-12-31`, the sentinels other systems use for "unset" and "no end". A host that means "missing" by one
 // should map it to `undefined`.
 //
-//kavun:member is_true pure () -> bool
+//kavun:member is_true pure func() bool
 func dateIsTrue(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 	t, err := ValueTypes[v.Type].IsTrue(v)
 	if err != nil {
@@ -52,14 +52,14 @@ func dateIsTrue(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 //
 // Identity no-ops on an immutable scalar, kept so generic code never type-errors.
 //
-//kavun:member copy pure () -> date
+//kavun:member copy pure func() date
 func dateCopy(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 	return v, nil
 }
 
 // Answer the receiver — a `date` is always immutable; see [`copy`](#copy).
 //
-//kavun:member freeze pure () -> date
+//kavun:member freeze pure func() date
 func dateFreeze(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 	return v, nil
 }
@@ -72,15 +72,23 @@ func dateFreeze(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 // d"2024-01-02".array()   // => [date("2024-01-02")]
 // ```
 //
-//kavun:member array pure ([default]) -> array
+//kavun:member array pure func([array ?default]) array ?value
 func dateArray(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "array"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	return ConvMember(id.String(), dateTypeName, args, true, NewArrayValue([]Value{v}, false))
 }
 
 // Answer the receiver, the identity conversion.
 //
-//kavun:member date pure ([default]) -> date
+//kavun:member date pure func([date ?default]) date ?value
 func dateDate(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "date"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	return ConvMember(id.String(), dateTypeName, args, true, v)
 }
 
@@ -91,8 +99,12 @@ func dateDate(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // d.int()                     // => 20484 — epoch days; (20484).date() is the way back
 // ```
 //
-//kavun:member int pure ([default]) -> int
+//kavun:member int pure func([int ?default]) int ?value
 func dateInt(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "int"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	d := DateOf(v)
 	return ConvMember(id.String(), dateTypeName, args, true, IntValue(int64(d.Days())))
 }
@@ -104,8 +116,12 @@ func dateInt(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // d.string()                  // => "2026-01-31"
 // ```
 //
-//kavun:member string pure ([default]) -> string
+//kavun:member string pure func([string ?default]) string ?value
 func dateString(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "string"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	d := DateOf(v)
 	return ConvMember(id.String(), dateTypeName, args, true, NewStringValue(d.String()))
 }
@@ -117,8 +133,12 @@ func dateString(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // d.runes()                   // => u"2026-01-31"
 // ```
 //
-//kavun:member runes pure ([default]) -> runes
+//kavun:member runes pure func([runes ?default]) runes ?value
 func dateRunes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "runes"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	d := DateOf(v)
 	return ConvMember(id.String(), dateTypeName, args, true, NewRunesValue(text.DecodeText(d.String()), false))
 }
@@ -132,8 +152,12 @@ func dateRunes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 //
 // The conversion is total, so the `default` is never used.
 //
-//kavun:member time pure ([default]) -> time
+//kavun:member time pure func([time ?default]) time ?value
 func dateTime(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "time"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	d := DateOf(v)
 	// midnight UTC — the date's own reading; time_in(zone) is the start of the day elsewhere
 	return ConvMember(id.String(), dateTypeName, args, true, NewTimeValue(dateMidnightUTC(d)))
@@ -147,7 +171,7 @@ func dateTime(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // date(d.components()) == d   // => true
 // ```
 //
-//kavun:member components pure () -> record
+//kavun:member components pure func() record
 func dateComponents(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	d := DateOf(v)
 	y, m, dd := d.YMD()
@@ -165,7 +189,7 @@ func dateComponents(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // d.year()             // => 2026
 // ```
 //
-//kavun:member year pure () -> int
+//kavun:member year pure func() int
 func dateYear(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	d := DateOf(v)
 	return IntValue(int64(d.Year())), nil
@@ -178,7 +202,7 @@ func dateYear(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // d.month()            // => 1 — January is 1
 // ```
 //
-//kavun:member month pure () -> int
+//kavun:member month pure func() int
 func dateMonth(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	d := DateOf(v)
 	return IntValue(int64(d.Month())), nil
@@ -191,7 +215,7 @@ func dateMonth(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // d.day()              // => 31
 // ```
 //
-//kavun:member day pure () -> int
+//kavun:member day pure func() int
 func dateDay(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	d := DateOf(v)
 	return IntValue(int64(d.Day())), nil
@@ -204,7 +228,7 @@ func dateDay(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // d.week_day()         // => 6 — Sunday is 0 … Saturday is 6 (as time)
 // ```
 //
-//kavun:member week_day pure () -> int
+//kavun:member week_day pure func() int
 func dateWeekDay(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	d := DateOf(v)
 	return IntValue(int64(d.Weekday())), nil
@@ -217,7 +241,7 @@ func dateWeekDay(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // d.year_day()         // => 31 — 1-based day of the year
 // ```
 //
-//kavun:member year_day pure () -> int
+//kavun:member year_day pure func() int
 func dateYearDay(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	d := DateOf(v)
 	return IntValue(int64(d.DayOfYear())), nil
@@ -230,7 +254,7 @@ func dateYearDay(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // d.month_name()       // => "January"
 // ```
 //
-//kavun:member month_name pure () -> string
+//kavun:member month_name pure func() string
 func dateMonthName(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	d := DateOf(v)
 	return NewStringValue(monthNames[d.Month()-1]), nil
@@ -243,7 +267,7 @@ func dateMonthName(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // d.week_day_name()    // => "Saturday"
 // ```
 //
-//kavun:member week_day_name pure () -> string
+//kavun:member week_day_name pure func() string
 func dateWeekDayName(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	d := DateOf(v)
 	return NewStringValue(weekdayNames[d.Weekday()]), nil
@@ -258,7 +282,7 @@ func dateWeekDayName(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // f.start_of_month()   // => date("2028-02-01")
 // ```
 //
-//kavun:member start_of_month pure () -> date
+//kavun:member start_of_month pure func() date
 func dateStartOfMonth(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	d := DateOf(v)
 	return DateValue(d.StartOfMonth()), nil
@@ -271,7 +295,7 @@ func dateStartOfMonth(_ VM, v Value, id member.ID, args []Value) (Value, error) 
 // f.end_of_month()     // => date("2028-02-29")
 // ```
 //
-//kavun:member end_of_month pure () -> date
+//kavun:member end_of_month pure func() date
 func dateEndOfMonth(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	d := DateOf(v)
 	return DateValue(d.EndOfMonth()), nil
@@ -284,7 +308,7 @@ func dateEndOfMonth(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // f.is_end_of_month()  // => false
 // ```
 //
-//kavun:member is_end_of_month pure () -> bool
+//kavun:member is_end_of_month pure func() bool
 func dateIsEndOfMonth(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	d := DateOf(v)
 	return BoolValue(d.IsEndOfMonth()), nil
@@ -297,7 +321,7 @@ func dateIsEndOfMonth(_ VM, v Value, id member.ID, args []Value) (Value, error) 
 // f.is_leap_year()     // => true
 // ```
 //
-//kavun:member is_leap_year pure () -> bool
+//kavun:member is_leap_year pure func() bool
 func dateIsLeapYear(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	d := DateOf(v)
 	return BoolValue(civil.IsLeapYear(d.Year())), nil
@@ -310,7 +334,7 @@ func dateIsLeapYear(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // f.days_in_year()     // => 366
 // ```
 //
-//kavun:member days_in_year pure () -> int
+//kavun:member days_in_year pure func() int
 func dateDaysInYear(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	d := DateOf(v)
 	return IntValue(int64(civil.DaysInYear(d.Year()))), nil
@@ -325,7 +349,7 @@ func dateDaysInYear(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 //
 // For plain numbers — "how long is February 2027?" — ask a date in it: `d"2027-02-01".days_in_month()`.
 //
-//kavun:member days_in_month pure () -> int
+//kavun:member days_in_month pure func() int
 func dateDaysInMonth(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	d := DateOf(v)
 	return IntValue(int64(civil.DaysInMonth(d.Year(), d.Month()))), nil
@@ -346,11 +370,11 @@ func dateDaysInMonth(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // d"2026-01-30" + "3"          // Error: invalid_binary_operator
 // ```
 //
-//kavun:member add_days pure (n) -> date
+//kavun:member add_days pure func(int n) date
 func dateAddDays(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	d := DateOf(v)
-	n, err := IntArg(name, "first", args[0])
+	n, err := IntArg(name, "n", args[0])
 	if err != nil {
 		return Undefined, err
 	}
@@ -376,15 +400,15 @@ func dateAddDays(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // d"2026-01-31".add_months(1)               // Error: wrong_num_arguments — state the rule
 // ```
 //
-//kavun:member add_months pure (n, rule) -> date
+//kavun:member add_months pure func(int n, string rule) date
 func dateAddMonths(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	d := DateOf(v)
-	n, err := IntArg(name, "first", args[0])
+	n, err := IntArg(name, "n", args[0])
 	if err != nil {
 		return Undefined, err
 	}
-	rule, err := EOMRuleArg(name, "second", args[1])
+	rule, err := EOMRuleArg(name, "rule", args[1])
 	if err != nil {
 		return Undefined, err
 	}
@@ -400,15 +424,15 @@ func dateAddMonths(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Move by `n` calendar years with the end-of-month `rule`; see [`add_months`](#add_months).
 //
-//kavun:member add_years pure (n, rule) -> date
+//kavun:member add_years pure func(int n, string rule) date
 func dateAddYears(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	d := DateOf(v)
-	n, err := IntArg(name, "first", args[0])
+	n, err := IntArg(name, "n", args[0])
 	if err != nil {
 		return Undefined, err
 	}
-	rule, err := EOMRuleArg(name, "second", args[1])
+	rule, err := EOMRuleArg(name, "rule", args[1])
 	if err != nil {
 		return Undefined, err
 	}
@@ -446,17 +470,17 @@ func dateAddYears(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // d"2026-05-31".months_since(time("2026-01-31T00:00:00Z"), "clamp")  // Error: invalid_argument_type
 // ```
 //
-//kavun:member months_since pure (other, rule) -> [months, days]
+//kavun:member months_since pure func(date other, string rule) int months, int days
 func dateMonthsSince(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	d := DateOf(v)
 	// [months, days]: whole months from other to d, and the days left over, so that
 	// other.add_months(months, rule) + days == d
-	other, err := DateArg(name, "first", args[0])
+	other, err := DateArg(name, "other", args[0])
 	if err != nil {
 		return Undefined, err
 	}
-	rule, err := EOMRuleArg(name, "second", args[1])
+	rule, err := EOMRuleArg(name, "rule", args[1])
 	if err != nil {
 		return Undefined, err
 	}
@@ -471,11 +495,11 @@ func dateMonthsSince(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Answer the first instant of the day in the named zone; see [the time bridge](#the-time-bridge).
 //
-//kavun:member time_in pure (zone) -> time
+//kavun:member time_in pure func(string zone) time
 func dateTimeIn(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	d := DateOf(v)
-	loc, err := zoneArg(name, "first", args[0])
+	loc, err := zoneArg(name, "zone", args[0])
 	if err != nil {
 		return Undefined, err
 	}
