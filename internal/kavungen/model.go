@@ -183,7 +183,7 @@ func buildModel(ctx *Context, p *scannedPackage, names runNames) (*packageModel,
 				}
 				if member.IsConversion(member.Lookup(d.Name)) && !isConversionDecl(d) {
 					if d.Header {
-						errs.add(d.Pos, "//kavun:%s %s: a conversion member is the conversion %s(x) calls: it must be pure `func%s %s`", d.Kind, d.Name, d.Name, conversionHeaderTemplate, d.Name)
+						errs.add(d.Pos, "//kavun:%s %s: a conversion member is the conversion %s(x) calls: it must be pure `%s`", d.Kind, d.Name, d.Name, conversionHeader(d.Name))
 					} else {
 						errs.add(d.Pos, "//kavun:%s %s: a conversion member is the conversion %s(x) calls: it must be pure with the template %s", d.Kind, d.Name, d.Name, conversionTemplate)
 					}

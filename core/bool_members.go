@@ -76,8 +76,12 @@ func boolFreeze(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 // true.array()        // => [true]
 // ```
 //
-//kavun:member array pure func([any default]) array
+//kavun:member array pure func([array ?default]) array ?value
 func boolArray(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault("array", "array"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	return ConvMember(id.String(), boolTypeName, args, true, NewArrayValue([]Value{v}, false))
 }
 
@@ -87,11 +91,15 @@ func boolArray(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // true.string()   // => "true"
 // ```
 //
-// The `default` is taken for interface uniformity — every conversion carries it — and is never used: the
-// conversion is total.
+// The `default` — a value of the conversion's type, or `undefined` — is taken for interface uniformity (every
+// conversion carries it) and is never used: the conversion is total.
 //
-//kavun:member string pure func([any default]) string
+//kavun:member string pure func([string ?default]) string ?value
 func boolString(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault("string", "string"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	s, _ := boolTypeAsString(v)
 	return ConvMember(id.String(), boolTypeName, args, true, NewStringValue(s))
 }
@@ -102,11 +110,15 @@ func boolString(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // true.runes()    // => u"true"
 // ```
 //
-// The `default` is taken for interface uniformity — every conversion carries it — and is never used: the
-// conversion is total.
+// The `default` — a value of the conversion's type, or `undefined` — is taken for interface uniformity (every
+// conversion carries it) and is never used: the conversion is total.
 //
-//kavun:member runes pure func([any default]) runes
+//kavun:member runes pure func([runes ?default]) runes ?value
 func boolRunes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault("runes", "runes"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	s, ok := v.AsString()
 	return ConvMember(id.String(), boolTypeName, args, ok, NewRunesValue(text.DecodeText(s), false))
 }
@@ -118,8 +130,12 @@ func boolRunes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // false.int()     // => 0
 // ```
 //
-//kavun:member int pure func([any default]) int
+//kavun:member int pure func([int ?default]) int ?value
 func boolInt(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault("int", "int"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	i, _ := boolTypeAsInt(v)
 	return ConvMember(id.String(), boolTypeName, args, true, IntValue(i))
 }
@@ -132,8 +148,12 @@ func boolInt(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // [true, false, true].map(float).avg()   // => 0.6666666666666666 — a rate
 // ```
 //
-//kavun:member float pure func([any default]) float
+//kavun:member float pure func([float ?default]) float ?value
 func boolFloat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault("float", "float"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	i, _ := boolTypeAsInt(v)
 	return ConvMember(id.String(), boolTypeName, args, true, FloatValue(float64(i)))
 }
@@ -145,8 +165,12 @@ func boolFloat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // decimal(false)  // => 0d
 // ```
 //
-//kavun:member decimal pure func([any default]) decimal
+//kavun:member decimal pure func([decimal ?default]) decimal ?value
 func boolDecimal(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault("decimal", "decimal"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	i, _ := boolTypeAsInt(v)
 	return ConvMember(id.String(), boolTypeName, args, true, NewDecimalValue(dec128.FromInt64(i)))
 }
@@ -157,7 +181,11 @@ func boolDecimal(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // true.bool()     // => true — identity
 // ```
 //
-//kavun:member bool pure func([any default]) bool
+//kavun:member bool pure func([bool ?default]) bool ?value
 func boolBool(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault("bool", "bool"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	return ConvMember(id.String(), boolTypeName, args, true, v)
 }

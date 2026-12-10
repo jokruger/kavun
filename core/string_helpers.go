@@ -134,7 +134,7 @@ func stringLocate(name, test string, v Value, args []Value, last bool) (Value, e
 // stringCountPassing counts the symbols of v that pass the test: the body of count_if.
 // PURE by contract.
 func stringCountPassing(vm VM, name string, v Value, args []Value) (Value, error) {
-	cb, err := readElemCallback(vm, name, args)
+	cb, err := readElemCallback(vm, name, "pred", args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -161,7 +161,7 @@ func stringLocateIf(vm VM, name string, v Value, args []Value, last bool) (Value
 	if len(args) > 2 {
 		return Undefined, ErrArgCount
 	}
-	cb, err := readElemCallback(vm, name, args)
+	cb, err := readElemCallback(vm, name, "pred", args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -192,7 +192,7 @@ func stringFindIf(vm VM, name string, v Value, args []Value, last bool) (Value, 
 	if len(args) > 2 {
 		return Undefined, ErrArgCount
 	}
-	cb, err := readElemCallback(vm, name, args)
+	cb, err := readElemCallback(vm, name, "pred", args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -231,7 +231,7 @@ func stringFindIf(vm VM, name string, v Value, args []Value, last bool) (Value, 
 // (the trailing run's counted down from the cached symbol count); the trailing run stops at the leading one.
 // PURE by contract.
 func stringPassingEnds(vm VM, name string, v Value, args []Value, start, end bool) (lo, hi, front, back int, err error) {
-	cb, err := readElemCallback(vm, name, args)
+	cb, err := readElemCallback(vm, name, "pred", args)
 	if err != nil {
 		return 0, 0, 0, 0, err
 	}
@@ -280,7 +280,7 @@ func stringSub(v Value, lo, hi, symbols int) Value {
 // order — their octets joined as keep_if's and remove_if's symbols are —, walked in place, one call per symbol.
 // PURE by contract.
 func stringSeparatedIf(vm VM, name string, v Value, args []Value) (Value, error) {
-	cb, err := readElemCallback(vm, name, args)
+	cb, err := readElemCallback(vm, name, "pred", args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -307,7 +307,7 @@ func stringSeparatedIf(vm VM, name string, v Value, args []Value) (Value, error)
 // the build; building joins octets, so the result is recounted.
 // PURE by contract.
 func stringReplacedIf(vm VM, name string, v Value, args []Value) (Value, error) {
-	cb, err := readElemCallback(vm, name, args)
+	cb, err := readElemCallback(vm, name, "pred", args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -354,7 +354,7 @@ func stringReplacedIf(vm VM, name string, v Value, args []Value) (Value, error) 
 // n passing symbols make n+1 pieces, empty ones included —, each a substring with its symbol count, walked in place.
 // PURE by contract.
 func stringSplitPieces(vm VM, name string, v Value, args []Value) (Value, error) {
-	cb, err := readElemCallback(vm, name, args)
+	cb, err := readElemCallback(vm, name, "pred", args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -381,7 +381,7 @@ func stringSplitPieces(vm VM, name string, v Value, args []Value) (Value, error)
 // place — always three parts, each a substring; on a miss the receiver whole, then undefined twice.
 // PURE by contract.
 func stringCutAtPassing(vm VM, name string, v Value, args []Value) (Value, error) {
-	cb, err := readElemCallback(vm, name, args)
+	cb, err := readElemCallback(vm, name, "pred", args)
 	if err != nil {
 		return Undefined, err
 	}

@@ -1034,7 +1034,7 @@ func bytesSeparated(name string, v Value, args []Value) (Value, error) {
 // bytesFilteredIf answers the octets whose test result is want, in order: keep_if's (want true) and remove_if's
 // (want false), shared with their _in_place twins; name is the member called, for the errors.
 func bytesFilteredIf(vm VM, name string, v Value, args []Value, want bool) ([]byte, error) {
-	cb, err := readElemCallback(vm, name, args)
+	cb, err := readElemCallback(vm, name, "pred", args)
 	if err != nil {
 		return nil, err
 	}
@@ -1054,7 +1054,7 @@ func bytesFilteredIf(vm VM, name string, v Value, args []Value, want bool) ([]by
 
 // bytesSomeIf reports whether some octet passes the test: the body of any, contains_if and (negated) none.
 func bytesSomeIf(vm VM, name string, v Value, args []Value) (bool, error) {
-	cb, err := readElemCallback(vm, name, args)
+	cb, err := readElemCallback(vm, name, "pred", args)
 	if err != nil {
 		return false, err
 	}
@@ -1070,7 +1070,7 @@ func bytesSomeIf(vm VM, name string, v Value, args []Value) (bool, error) {
 // bytesEveryIf reports whether every octet passes the test (true on empty bytes): the body of all and
 // contains_only_if.
 func bytesEveryIf(vm VM, name string, v Value, args []Value) (bool, error) {
-	cb, err := readElemCallback(vm, name, args)
+	cb, err := readElemCallback(vm, name, "pred", args)
 	if err != nil {
 		return false, err
 	}
@@ -1089,7 +1089,7 @@ func bytesLocateIf(vm VM, name string, v Value, args []Value, last bool) (Value,
 	if len(args) > 2 {
 		return Undefined, ErrArgCount
 	}
-	cb, err := readElemCallback(vm, name, args)
+	cb, err := readElemCallback(vm, name, "pred", args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -1115,7 +1115,7 @@ func bytesFindIf(vm VM, name string, v Value, args []Value, last bool) (Value, e
 	if len(args) > 2 {
 		return Undefined, ErrArgCount
 	}
-	cb, err := readElemCallback(vm, name, args)
+	cb, err := readElemCallback(vm, name, "pred", args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -1141,7 +1141,7 @@ func bytesFindIf(vm VM, name string, v Value, args []Value, last bool) (Value, e
 // drop_while. The test gets each octet's position in the receiver; the trailing run is read from the end and stops
 // at the leading one.
 func bytesPassingEnds(vm VM, name string, v Value, args []Value, start, end bool) ([]byte, int, int, error) {
-	cb, err := readElemCallback(vm, name, args)
+	cb, err := readElemCallback(vm, name, "pred", args)
 	if err != nil {
 		return nil, 0, 0, err
 	}
@@ -1177,7 +1177,7 @@ func bytesPassingEnds(vm VM, name string, v Value, args []Value, start, end bool
 // bytesSeparatedIf answers the two piles of separate_if: the octets that pass the test and the rest, each in order,
 // one call per octet.
 func bytesSeparatedIf(vm VM, name string, v Value, args []Value) (Value, error) {
-	cb, err := readElemCallback(vm, name, args)
+	cb, err := readElemCallback(vm, name, "pred", args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -1200,7 +1200,7 @@ func bytesSeparatedIf(vm VM, name string, v Value, args []Value) (Value, error) 
 // bytesReplacedIf answers the receiver with every octet that passes the test (args[0]) replaced by new (args[1]),
 // read as replace reads it (bytesReadReplacement): the body of replace_if and replace_if_in_place.
 func bytesReplacedIf(vm VM, name string, v Value, args []Value) ([]byte, error) {
-	cb, err := readElemCallback(vm, name, args)
+	cb, err := readElemCallback(vm, name, "pred", args)
 	if err != nil {
 		return nil, err
 	}
@@ -1238,7 +1238,7 @@ func bytesReplacedIf(vm VM, name string, v Value, args []Value) ([]byte, error) 
 // bytesSplitPieces answers split_if's pieces: a cut at every octet that passes the test, the octet itself dropped —
 // n passing octets make n+1 pieces, empty ones included.
 func bytesSplitPieces(vm VM, name string, v Value, args []Value) (Value, error) {
-	cb, err := readElemCallback(vm, name, args)
+	cb, err := readElemCallback(vm, name, "pred", args)
 	if err != nil {
 		return Undefined, err
 	}

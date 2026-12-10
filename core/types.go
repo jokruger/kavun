@@ -394,12 +394,9 @@ var DefaultValueType = ValueTypeDescr{
 	AsIntRange: Const2Hook(IntRange{}, false),                              // PURE by contract
 }
 
-// conversionTemplate is the template of every conversion member, x.T([any default]): `func([any default]) T` declared
-// by a function header; conversionTemplateUntyped is the same template written without the type.
-const (
-	conversionTemplate        = "([any default])"
-	conversionTemplateUntyped = "([default])"
-)
+// conversionTemplateUntyped is the untyped template of a conversion member, x.T([default]), accepted beside
+// x.T([T ?default]) until every declaration is converted.
+const conversionTemplateUntyped = "([default])"
 
 // ValueTypes is the global registry of value type descriptors, indexed by type ID.
 var ValueTypes [256]ValueTypeDescr
@@ -540,8 +537,9 @@ func installValueType(t uint8, f ValueTypeDescr) {
 // validateTables checks a descriptor's Methods and Properties: within member.Max, every filled slot at a bound
 // member ID, no `_in_place` member declared pure (docs/conventions.md: `_in_place` mutates the receiver), and — on a
 // value type, not on a module's own type (module), whose function members are never conversions — every member named
-// after a conversion (member.IsConversion) pure with the template `([any default])` (or `([default])`, the same
-// without the type): the free conversion `T(x)` calls that entry, so the name is the contract.
+// after a conversion (member.IsConversion) T pure with the template `([T ?default])` — its default a T or undefined —
+// (or, until every declaration is converted, the untyped `([default])`): the free conversion `T(x)` calls that entry,
+// so the name is the contract.
 func validateTables(f *ValueTypeDescr, module bool) error {
 	if len(f.Methods) > int(member.Max) {
 		return fmt.Errorf("Methods table too long: %d (max: %d)", len(f.Methods), member.Max)
@@ -560,8 +558,8 @@ func validateTables(f *ValueTypeDescr, module bool) error {
 		if e.Pure && strings.HasSuffix(name, "_in_place") {
 			return fmt.Errorf("Methods[%d] (%s) is declared pure but an _in_place member mutates its receiver", i, name)
 		}
-		if tpl := e.Sig.Template(); !module && member.IsConversion(member.ID(i)) && (!e.Pure || tpl != conversionTemplate && tpl != conversionTemplateUntyped) {
-			return fmt.Errorf("Methods[%d] (%s) is a conversion: it must be pure with the template %s", i, name, conversionTemplate)
+		if tpl := e.Sig.Template(); !module && member.IsConversion(member.ID(i)) && (!e.Pure || tpl != "(["+name+" ?default])" && tpl != conversionTemplateUntyped) {
+			return fmt.Errorf("Methods[%d] (%s) is a conversion: it must be pure with the template ([%s ?default])", i, name, name)
 		}
 	}
 	for i, e := range f.Properties {

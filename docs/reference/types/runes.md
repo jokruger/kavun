@@ -431,13 +431,13 @@ rest                            // => u"bc"
 - [`runes([default]) -> runes`](#runes)
 - [`separate(x, ...more) -> array`](#separate)
 - [`separate_if(pred) -> array`](#separate_if)
-- [`slice([start[, end]]) -> runes`](#slice)
-- [`slice_view([start[, end]]) -> runes`](#slice_view)
+- [`slice(int ?start, int ?end) runes`](#slice)
+- [`slice_view(int ?start, int ?end) runes`](#slice_view)
 - [`snake_case() -> runes`](#snake_case)
 - [`sort() -> runes`](#sort)
 - [`sort_in_place() -> runes`](#sort_in_place)
-- [`splice([start[, delete_count]]) -> runes` / `splice(start, delete_count, ...items) -> runes`](#splice)
-- [`splice_in_place([start[, delete_count]]) -> runes` / `splice_in_place(start, delete_count, ...items) -> runes`](#splice_in_place)
+- [`splice([start]) -> runes` / `splice(start, delete_count, ...items) -> runes`](#splice)
+- [`splice_in_place([start]) -> runes` / `splice_in_place(start, delete_count, ...items) -> runes`](#splice_in_place)
 - [`split(...seps) -> array`](#split)
 - [`split_if(pred) -> array`](#split_if)
 - [`split_lines() -> array`](#split_lines)
@@ -1386,7 +1386,7 @@ u"a1b2".separate_if(func(r) { return r >= '0' && r <= '9' })   // => [u"12", u"a
 ```
 
 <a id="slice"></a>
-### `slice([start[, end]]) -> runes`
+### `slice(int ?start, int ?end) runes`
 
 Answer a copy of the elements from `start` to `end`; negative indices count from the end, and a bound out of range raises.
 
@@ -1401,7 +1401,7 @@ u"abc"[1:?99]                   // => u"bc" — a soft bound clamps
 ```
 
 <a id="slice_view"></a>
-### `slice_view([start[, end]]) -> runes`
+### `slice_view(int ?start, int ?end) runes`
 
 Answer the elements from `start` to `end` as a view sharing the receiver's storage, so mutation flows both ways.
 
@@ -1450,7 +1450,7 @@ u"cba".sort()                   // => u"abc"
 In-place twin of `sort`.
 
 <a id="splice"></a>
-### `splice([start[, delete_count]]) -> runes` / `splice(start, delete_count, ...items) -> runes`
+### `splice([start]) -> runes` / `splice(start, delete_count, ...items) -> runes`
 
 Removes `delete_count` elements at `start`, then inserts the items there.
 
@@ -1466,7 +1466,7 @@ u"abcd".splice(1)               // => u"a" — no count: delete to the end
 ```
 
 <a id="splice_in_place"></a>
-### `splice_in_place([start[, delete_count]]) -> runes` / `splice_in_place(start, delete_count, ...items) -> runes`
+### `splice_in_place([start]) -> runes` / `splice_in_place(start, delete_count, ...items) -> runes`
 
 In-place twin of `splice`.
 

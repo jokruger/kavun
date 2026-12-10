@@ -298,59 +298,59 @@ rest                            // => [1, 2, 3]
 
 ## Members
 
-- [`all(pred) -> bool`](#all)
-- [`any(pred) -> bool`](#any)
-- [`array([default]) -> array`](#array)
-- [`avg([default]) -> int`](#avg)
-- [`bytes([default]) -> bytes`](#bytes)
-- [`chunk(n) -> array`](#chunk)
-- [`components() -> record`](#components)
-- [`contains(x, ...more) -> bool`](#contains)
-- [`contains_if(pred) -> bool`](#contains_if)
-- [`contains_only(x, ...more) -> bool`](#contains_only)
-- [`contains_only_if(pred) -> bool`](#contains_only_if)
-- [`copy() -> range`](#copy)
-- [`count(x, ...more) -> int`](#count)
-- [`count_if(pred) -> int`](#count_if)
-- [`dedup() -> range`](#dedup)
-- [`first([default]) -> int`](#first)
-- [`first_if(pred[, default]) -> int`](#first_if)
-- [`for_each(fn) -> range`](#for_each)
-- [`format([spec]) -> string`](#format)
-- [`freeze() -> range`](#freeze)
-- [`get(key[, default]) -> value`](#get)
-- [`index(x[, default]) -> int`](#index)
-- [`index_if(pred[, default]) -> int`](#index_if)
-- [`index_last(x[, default]) -> int`](#index_last)
-- [`index_last_if(pred[, default]) -> int`](#index_last_if)
-- [`is_empty() -> bool`](#is_empty)
-- [`is_true() -> bool`](#is_true)
-- [`join([sep]) -> string | bytes | runes`](#join)
-- [`last([default]) -> int`](#last)
-- [`last_if(pred[, default]) -> int`](#last_if)
-- [`len() -> int`](#len)
-- [`max([default]) -> int`](#max)
-- [`min([default]) -> int`](#min)
-- [`none(pred) -> bool`](#none)
-- [`pick(keys[, default]) -> array`](#pick)
-- [`range([default]) -> range`](#range)
-- [`reduce(init, fn) -> value`](#reduce)
-- [`reverse() -> range`](#reverse)
-- [`rsort() -> range`](#rsort)
-- [`runes([default]) -> runes`](#runes)
-- [`slice([start[, end]]) -> range`](#slice)
-- [`sort() -> range`](#sort)
-- [`string([default]) -> string`](#string)
-- [`sum([default]) -> int`](#sum)
-- [`unique() -> range`](#unique)
+- [`all(function pred) bool`](#all)
+- [`any(function pred) bool`](#any)
+- [`array([array ?default]) array ?value`](#array)
+- [`avg([int ?default]) int ?avg`](#avg)
+- [`bytes([bytes ?default]) bytes ?value`](#bytes)
+- [`chunk(int n) array`](#chunk)
+- [`components() record`](#components)
+- [`contains(int x, int ...more) bool`](#contains)
+- [`contains_if(function pred) bool`](#contains_if)
+- [`contains_only(int x, int ...more) bool`](#contains_only)
+- [`contains_only_if(function pred) bool`](#contains_only_if)
+- [`copy() range`](#copy)
+- [`count(int x, int ...more) int`](#count)
+- [`count_if(function pred) int`](#count_if)
+- [`dedup() range`](#dedup)
+- [`first([int ?default]) int ?first`](#first)
+- [`first_if(function pred[, int ?default]) int ?first`](#first_if)
+- [`for_each(function fn) range`](#for_each)
+- [`format([string spec]) string`](#format)
+- [`freeze() range`](#freeze)
+- [`get(int | array | range key[, int ?default]) int | array ?value`](#get)
+- [`index(int x[, int ?default]) int ?index`](#index)
+- [`index_if(function pred[, int ?default]) int ?index`](#index_if)
+- [`index_last(int x[, int ?default]) int ?index`](#index_last)
+- [`index_last_if(function pred[, int ?default]) int ?index`](#index_last_if)
+- [`is_empty() bool`](#is_empty)
+- [`is_true() bool`](#is_true)
+- [`join(string | runes | bytes sep = "") string | runes | bytes`](#join)
+- [`last([int ?default]) int ?last`](#last)
+- [`last_if(function pred[, int ?default]) int ?last`](#last_if)
+- [`len() int`](#len)
+- [`max([int ?default]) int ?max`](#max)
+- [`min([int ?default]) int ?min`](#min)
+- [`none(function pred) bool`](#none)
+- [`pick(int | array | range keys[, int ?default]) array`](#pick)
+- [`range([range ?default]) range ?value`](#range)
+- [`reduce(any init, function fn) any`](#reduce)
+- [`reverse() range`](#reverse)
+- [`rsort() range`](#rsort)
+- [`runes([runes ?default]) runes ?value`](#runes)
+- [`slice(int ?start, int ?end) range`](#slice)
+- [`sort() range`](#sort)
+- [`string([string ?default]) string ?value`](#string)
+- [`sum([int ?default]) int ?sum`](#sum)
+- [`unique() range`](#unique)
 
 <a id="all"></a>
-### `all(pred) -> bool`
+### `all(function pred) bool`
 
 Report whether every element passes the test; `true` on an empty range; see [`any`](#any).
 
 <a id="any"></a>
-### `any(pred) -> bool`
+### `any(function pred) bool`
 
 Report whether some element passes the test; `false` on an empty range.
 
@@ -367,7 +367,7 @@ range(1, 10).all(2)                           // Error: invalid_argument_type �
 ```
 
 <a id="array"></a>
-### `array([default]) -> array`
+### `array([array ?default]) array ?value`
 
 Materialize the elements, in order, as a new array.
 
@@ -382,7 +382,7 @@ range(1, 4).array().map(func(x) { return x * x })   // => [1, 4, 9]
 A range too large to materialize raises, or answers the `default` when one is given.
 
 <a id="avg"></a>
-### `avg([default]) -> int`
+### `avg([int ?default]) int ?avg`
 
 Answer the mean of the elements; an empty range raises unless a default is given; see [`sum`](#sum).
 
@@ -395,12 +395,12 @@ range(1, 4).array().map(x => x * 2).avg()  // => 4
 ```
 
 <a id="bytes"></a>
-### `bytes([default]) -> bytes`
+### `bytes([bytes ?default]) bytes ?value`
 
 Read each element as an octet and answer `bytes`; see [`string`](#string).
 
 <a id="chunk"></a>
-### `chunk(n) -> array`
+### `chunk(int n) array`
 
 Split into consecutive ranges of up to `n` elements, answered as an array.
 
@@ -414,7 +414,7 @@ range(1, 10).chunk(0)            // Error: invalid_value: chunk size must be pos
 ```
 
 <a id="components"></a>
-### `components() -> record`
+### `components() record`
 
 Answer the record `{start, stop, step}` — the exact definition, ready to feed back to `range(rec)`.
 
@@ -423,7 +423,7 @@ format(range(1, 10, 2).components())   // => "{\"start\": 1, \"step\": 2, \"stop
 ```
 
 <a id="contains"></a>
-### `contains(x, ...more) -> bool`
+### `contains(int x, int ...more) bool`
 
 Report whether an element or a member of a set occurs.
 
@@ -443,7 +443,7 @@ range(0, 0).contains(func(x) { return x > 0 })   // Error: invalid_argument_type
 ```
 
 <a id="contains_if"></a>
-### `contains_if(pred) -> bool`
+### `contains_if(function pred) bool`
 
 Report whether some element passes the test; the same operation as [`any`](#any).
 
@@ -452,7 +452,7 @@ range(1, 10, 2).contains_if(func(x) { return x % 2 == 0 })   // => false — no 
 ```
 
 <a id="contains_only"></a>
-### `contains_only(x, ...more) -> bool`
+### `contains_only(int x, int ...more) bool`
 
 Report whether every element is one of the arguments; `true` on an empty range.
 
@@ -467,7 +467,7 @@ range(1, 3).contains_only(1..3)     // Error: invalid_argument_type — no run r
 ```
 
 <a id="contains_only_if"></a>
-### `contains_only_if(pred) -> bool`
+### `contains_only_if(function pred) bool`
 
 Report whether every element passes the test; the same operation as [`all`](#all).
 
@@ -476,7 +476,7 @@ range(1, 4).contains_only_if(func(x) { return x > 0 })   // => true
 ```
 
 <a id="copy"></a>
-### `copy() -> range`
+### `copy() range`
 
 Answer the receiver — a range is always immutable.
 
@@ -490,7 +490,7 @@ is_immutable(r)      // => true
 ```
 
 <a id="count"></a>
-### `count(x, ...more) -> int`
+### `count(int x, int ...more) int`
 
 Count the elements that match an element or a set.
 
@@ -505,7 +505,7 @@ range(0, 5).count()                              // Error: wrong_num_arguments
 ```
 
 <a id="count_if"></a>
-### `count_if(pred) -> int`
+### `count_if(function pred) int`
 
 Count the elements that pass the test.
 
@@ -517,7 +517,7 @@ range(1, 10).count_if(func(x) { return x > 6 })     // => 3
 ```
 
 <a id="dedup"></a>
-### `dedup() -> range`
+### `dedup() range`
 
 Answer the receiver, since an arithmetic progression never repeats an element.
 
@@ -530,9 +530,12 @@ range(1, 4).unique()   // => range(1, 4)
 ```
 
 <a id="first"></a>
-### `first([default]) -> int`
+### `first([int ?default]) int ?first`
 
 Answer the first element; an empty range raises unless a default is given.
+
+The answer is an `int`, or — on an empty range — the trailing default, an `int` or `undefined` (any other type
+raises `invalid_argument_type`); the same holds for `last`, `min`, `max`, `sum` and `avg`.
 
 ```go
 range(2, 8).first()      // => 2
@@ -552,13 +555,14 @@ range(1, 4).first_if(x => x > 1)  // => 2
 ```
 
 <a id="first_if"></a>
-### `first_if(pred[, default]) -> int`
+### `first_if(function pred[, int ?default]) int ?first`
 
 Answer the first element that passes the test; a miss raises unless a default is given.
 
 The test gets the element, or `(index, element)` when it does not accept one argument
 ([callbacks](#callbacks)); the answer is the element either way. A miss — nothing passes, or the range is empty —
-raises `not_found`, as [`first`](#first) does on an empty range, unless the trailing `default` is given.
+raises `not_found`, as [`first`](#first) does on an empty range, unless the trailing `default` — an `int` or
+`undefined` — is given, which is answered instead.
 
 ```go
 range(1, 10).first_if(func(x) { return x % 4 == 0 })   // => 4
@@ -569,7 +573,7 @@ range(1, 4).first_if(func(x) { return x > 9 })        // Error: not_found
 ```
 
 <a id="for_each"></a>
-### `for_each(fn) -> range`
+### `for_each(function fn) range`
 
 Call the callback on every element — always a **full pass**, its return value ignored — and return the receiver.
 
@@ -586,7 +590,7 @@ range(5, 8).for_each(func(i, x) { acc = acc + [[i, x]] })
 ```
 
 <a id="format"></a>
-### `format([spec]) -> string`
+### `format([string spec]) string`
 
 Render the value per the [format mini-language](../../format_mini_language.md).
 
@@ -595,18 +599,18 @@ range(1, 10, 2).format("v")   // => "range(1, 10, 2)"
 ```
 
 <a id="freeze"></a>
-### `freeze() -> range`
+### `freeze() range`
 
 Answer the receiver — a range is always immutable; see [`copy`](#copy).
 
 <a id="get"></a>
-### `get(key[, default]) -> value`
+### `get(int | array | range key[, int ?default]) int | array ?value`
 
 Read one int, or several, as the index reads them — with a default at a miss instead of raising.
 
 `x.get(k)` is `x[k]`, and `x.get(ks)` with a list of indexes (an `array` or a `range`) is the key list `x[ks]`, an
-array of the ints. Without a default a miss raises exactly what the index raises; with one, a miss answers the
-default as-is — at each miss of a list. An index of the wrong type is no miss and raises either way. The member twin
+array of the ints. Without a default a miss raises exactly what the index raises; with one — an `int` or
+`undefined` — a miss answers the default — at each miss of a list. An index of the wrong type is no miss and raises either way. The member twin
 of the index, see [Key lists](../../language.md#key-lists-xk1-k2).
 
 ```go
@@ -619,12 +623,12 @@ r.get(99)              // Error: index_out_of_bounds
 ```
 
 <a id="index"></a>
-### `index(x[, default]) -> int`
+### `index(int x[, int ?default]) int ?index`
 
 Answer the first position of a match of an element; a miss raises `not_found` unless the `default` is given.
 
-Position of the first/last match. A miss raises — never `-1` — unless the trailing `default` is given, which is
-answered as-is; to ask only whether the element is there, test membership with `x in r`. The value to locate is required: an `int` element. A sequence argument raises as deferred. A function
+Position of the first/last match. A miss raises — never `-1` — unless the trailing `default` (an `int` or
+`undefined`) is given, which is answered instead; to ask only whether the element is there, test membership with `x in r`. The value to locate is required: an `int` element. A sequence argument raises as deferred. A function
 raises: the test forms are [`index_if`](#index_if) and [`index_last_if`](#index_last_if).
 
 ```go
@@ -636,7 +640,7 @@ range(0, 3).index()                              // Error: wrong_num_arguments
 ```
 
 <a id="index_if"></a>
-### `index_if(pred[, default]) -> int`
+### `index_if(function pred[, int ?default]) int ?index`
 
 Answer the first position of an element that passes the test; a miss raises `not_found` unless the `default` is given.
 
@@ -651,22 +655,22 @@ range(1, 4).index_if(func(x) { return x > 9 }, -1)   // => -1
 ```
 
 <a id="index_last"></a>
-### `index_last(x[, default]) -> int`
+### `index_last(int x[, int ?default]) int ?index`
 
 Answer the last position of a match; a miss raises `not_found` unless the `default` is given; see [`index`](#index).
 
 <a id="index_last_if"></a>
-### `index_last_if(pred[, default]) -> int`
+### `index_last_if(function pred[, int ?default]) int ?index`
 
 Answer the last position of an element that passes the test; a miss raises `not_found` unless the `default` is given; see [`index_if`](#index_if).
 
 <a id="is_empty"></a>
-### `is_empty() -> bool`
+### `is_empty() bool`
 
 Report whether the range has no elements; see [`len`](#len).
 
 <a id="is_true"></a>
-### `is_true() -> bool`
+### `is_true() bool`
 
 Report truthiness, which is non-emptiness: `!!x` ⟺ `x != range()`.
 
@@ -676,7 +680,7 @@ range().is_true()       // => false
 ```
 
 <a id="join"></a>
-### `join([sep]) -> string | bytes | runes`
+### `join(string | runes | bytes sep = "") string | runes | bytes`
 
 Join the rendered elements into text, with the optional separator between them.
 
@@ -690,7 +694,7 @@ range(1, 4).join('-')    // => u"1-2-3" — a rune separator answers runes
 ```
 
 <a id="last"></a>
-### `last([default]) -> int`
+### `last([int ?default]) int ?last`
 
 Answer the last element; an empty range raises unless a default is given; see [`first`](#first).
 
@@ -703,12 +707,12 @@ range(1, 4).last_if(x => x < 3)  // => 2
 ```
 
 <a id="last_if"></a>
-### `last_if(pred[, default]) -> int`
+### `last_if(function pred[, int ?default]) int ?last`
 
 Answer the last element that passes the test; a miss raises unless a default is given; see [`first_if`](#first_if).
 
 <a id="len"></a>
-### `len() -> int`
+### `len() int`
 
 Answer the number of elements, an O(1) closed form.
 
@@ -721,7 +725,7 @@ range().is_empty()      // => true
 ```
 
 <a id="max"></a>
-### `max([default]) -> int`
+### `max([int ?default]) int ?max`
 
 Answer the largest element; an empty range raises unless a default is given; see [`first`](#first).
 
@@ -734,7 +738,7 @@ range(1, 4).array().max_by(x => -x)  // => 1
 ```
 
 <a id="min"></a>
-### `min([default]) -> int`
+### `min([int ?default]) int ?min`
 
 Answer the smallest element; an empty range raises unless a default is given; see [`first`](#first).
 
@@ -747,18 +751,18 @@ range(1, 4).array().min_by(x => -x)  // => 3
 ```
 
 <a id="none"></a>
-### `none(pred) -> bool`
+### `none(function pred) bool`
 
 Report whether no element passes the test; `true` on an empty range; see [`any`](#any).
 
 <a id="pick"></a>
-### `pick(keys[, default]) -> array`
+### `pick(int | array | range keys[, int ?default]) array`
 
 Narrow the range to the ints at the keys — a new `array` of the ints (a range holds no subset of its own) — with a default filling each miss instead of raising.
 
 `x.pick(ks)` is the subset access `x@(ks)`: `ks` an index, or a list of indexes (an `array` or a `range`), each read
 as the index reads it, and the ints come in key order, a repeated index repeated. Without a default a miss raises
-exactly what the index raises; with one, the default — any value — fills each miss, where the syntax form's soft key
+exactly what the index raises; with one, the default — an `int` or `undefined` — fills each miss, where the syntax form's soft key
 `x@(?k)` leaves the miss out. The result is new and mutable, its parts shared as `x[k]` answers them. See
 [Subset access](../../language.md#subset-access-xk1-k2).
 
@@ -772,7 +776,7 @@ r.pick([0, 99])        // Error: index_out_of_bounds
 ```
 
 <a id="range"></a>
-### `range([default]) -> range`
+### `range([range ?default]) range ?value`
 
 Answer the receiver, the identity self-conversion.
 
@@ -782,7 +786,7 @@ r.range() == r    // => true
 ```
 
 <a id="reduce"></a>
-### `reduce(init, fn) -> value`
+### `reduce(any init, function fn) any`
 
 Fold the elements left to right into an accumulator that starts at `init`.
 
@@ -794,7 +798,7 @@ range(1, 5).reduce(0, func(acc, x) { return acc + x })   // => 10
 ```
 
 <a id="reverse"></a>
-### `reverse() -> range`
+### `reverse() range`
 
 Answer the same elements in the opposite direction, as a range.
 
@@ -808,7 +812,7 @@ bound (`-9223372036854775808` ascending, `9223372036854775807` descending) has n
 it raises `invalid_value`. `sort()` of a descending range is its `reverse()` and raises alike.
 
 <a id="rsort"></a>
-### `rsort() -> range`
+### `rsort() range`
 
 Answer the elements in descending order, as a range.
 
@@ -821,12 +825,12 @@ range(10, 0, 3).rsort()          // => range(10, 0, 3)
 ```
 
 <a id="runes"></a>
-### `runes([default]) -> runes`
+### `runes([runes ?default]) runes ?value`
 
 Read each element as a `rune` and answer `runes`; see [`string`](#string).
 
 <a id="slice"></a>
-### `slice([start[, end]]) -> range`
+### `slice(int ?start, int ?end) range`
 
 Answer the elements from `start` to `end` as a range, keeping the receiver's direction; negative indices count from the end, and a bound out of range raises.
 
@@ -841,7 +845,7 @@ range(1, 10).slice(2, 100)            // Error: index_out_of_bounds
 ```
 
 <a id="sort"></a>
-### `sort() -> range`
+### `sort() range`
 
 Answer the elements in ascending order, as a range.
 
@@ -854,7 +858,7 @@ range(10, 0, 3).sort().array()   // => [1, 4, 7, 10]
 ```
 
 <a id="string"></a>
-### `string([default]) -> string`
+### `string([string ?default]) string ?value`
 
 Read each element as a `rune` and answer the text as a `string`.
 
@@ -873,7 +877,7 @@ range(0xD800, 0xD802).string()           // Error: invalid_value — a surrogate
 ```
 
 <a id="sum"></a>
-### `sum([default]) -> int`
+### `sum([int ?default]) int ?sum`
 
 Answer the sum of the elements; an empty range raises unless a default is given.
 
@@ -899,6 +903,6 @@ range(1, 4).array().map(x => x * 2).sum()  // => 12
 ```
 
 <a id="unique"></a>
-### `unique() -> range`
+### `unique() range`
 
 Answer the receiver, since an arithmetic progression never repeats an element; see [`dedup`](#dedup).

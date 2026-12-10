@@ -17,7 +17,7 @@ import (
 // range(1, 10, 2).format("v")   // => "range(1, 10, 2)"
 // ```
 //
-//kavun:member format pure ([spec]) -> string
+//kavun:member format pure func([string spec]) string
 func intRangeFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return FormatWithSpec(v, id, args)
 }
@@ -33,14 +33,14 @@ func intRangeFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // is_immutable(r)      // => true
 // ```
 //
-//kavun:member copy pure () -> range
+//kavun:member copy pure func() range
 func intRangeCopy(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 	return v, nil
 }
 
 // Answer the receiver — a range is always immutable; see [`copy`](#copy).
 //
-//kavun:member freeze pure () -> range
+//kavun:member freeze pure func() range
 func intRangeFreeze(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 	return v, nil
 }
@@ -52,7 +52,7 @@ func intRangeFreeze(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 // range().is_true()       // => false
 // ```
 //
-//kavun:member is_true pure () -> bool
+//kavun:member is_true pure func() bool
 func intRangeIsTrue(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 	t, err := ValueTypes[v.Type].IsTrue(v)
 	if err != nil {
@@ -63,7 +63,7 @@ func intRangeIsTrue(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 
 // Answer the receiver, since an arithmetic progression never repeats an element; see [`dedup`](#dedup).
 //
-//kavun:member unique pure () -> range
+//kavun:member unique pure func() range
 func intRangeUnique(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 	return v, nil
 }
@@ -80,8 +80,12 @@ func intRangeUnique(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 //
 // A range too large to materialize raises, or answers the `default` when one is given.
 //
-//kavun:member array pure ([default]) -> array
+//kavun:member array pure func([array ?default]) array ?value
 func intRangeArray(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault("array", "array"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	if len(args) > 1 {
 		return Undefined, ErrArgCount
 	}
@@ -97,8 +101,12 @@ func intRangeArray(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Read each element as an octet and answer `bytes`; see [`string`](#string).
 //
-//kavun:member bytes pure ([default]) -> bytes
+//kavun:member bytes pure func([bytes ?default]) bytes ?value
 func intRangeBytes(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault("bytes", "bytes"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	elems, err := intRangeMaterialize("bytes", v)
 	if err != nil {
 		return Undefined, err
@@ -120,8 +128,12 @@ func intRangeBytes(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // r.range() == r    // => true
 // ```
 //
-//kavun:member range pure ([default]) -> range
+//kavun:member range pure func([range ?default]) range ?value
 func intRangeRange(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault("range", "range"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	return ConvMember(id.String(), intRangeTypeName, args, true, v)
 }
 
@@ -131,7 +143,7 @@ func intRangeRange(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // format(range(1, 10, 2).components())   // => "{\"start\": 1, \"step\": 2, \"stop\": 10}" — a map renders key-sorted
 // ```
 //
-//kavun:member components pure () -> record
+//kavun:member components pure func() record
 func intRangeComponents(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*IntRange)(v.Ptr)
 	return NewRecordValue(map[string]Value{
@@ -157,8 +169,12 @@ func intRangeComponents(_ VM, v Value, id member.ID, args []Value) (Value, error
 // range(0xD800, 0xD802).string()           // Error: invalid_value — a surrogate outside the escape range is not a rune
 // ```
 //
-//kavun:member string pure ([default]) -> string
+//kavun:member string pure func([string ?default]) string ?value
 func intRangeString(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault("string", "string"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	name := id.String()
 	rs, bad, err := intRangeCodePoints(name, v)
 	if err != nil {
@@ -169,8 +185,12 @@ func intRangeString(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Read each element as a `rune` and answer `runes`; see [`string`](#string).
 //
-//kavun:member runes pure ([default]) -> runes
+//kavun:member runes pure func([runes ?default]) runes ?value
 func intRangeRunes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault("runes", "runes"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	name := id.String()
 	rs, bad, err := intRangeCodePoints(name, v)
 	if err != nil {
@@ -181,7 +201,7 @@ func intRangeRunes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Report whether the range has no elements; see [`len`](#len).
 //
-//kavun:member is_empty pure () -> bool
+//kavun:member is_empty pure func() bool
 func intRangeIsEmpty(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*IntRange)(v.Ptr)
 	return BoolValue(o.Start == o.Stop), nil
@@ -197,7 +217,7 @@ func intRangeIsEmpty(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // range().is_empty()      // => true
 // ```
 //
-//kavun:member len pure () -> int
+//kavun:member len pure func() int
 func intRangeLen(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*IntRange)(v.Ptr)
 	return IntValue(o.Len()), nil
@@ -220,7 +240,7 @@ func intRangeLen(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // range(0, 0).contains(func(x) { return x > 0 })   // Error: invalid_argument_type — the test form is contains_if
 // ```
 //
-//kavun:member contains pure (x, ...more) -> bool
+//kavun:member contains pure func(int x, int ...more) bool
 func intRangeContains(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	m, err := intRangeReadMatchArgs("contains", "contains_if or any", args, true)
 	if err != nil {
@@ -249,7 +269,7 @@ func intRangeContains(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // range(1, 10, 2).contains_if(func(x) { return x % 2 == 0 })   // => false — no even element
 // ```
 //
-//kavun:member contains_if pure (pred) -> bool
+//kavun:member contains_if pure func(function pred) bool
 func intRangeContainsIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	hit, err := intRangeSomeIf(vm, id.String(), v, args)
 	if err != nil {
@@ -270,7 +290,7 @@ func intRangeContainsIf(vm VM, v Value, id member.ID, args []Value) (Value, erro
 // range(1, 3).contains_only(1..3)     // Error: invalid_argument_type — no run reading
 // ```
 //
-//kavun:member contains_only pure (x, ...more) -> bool
+//kavun:member contains_only pure func(int x, int ...more) bool
 func intRangeContainsOnly(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	m, err := intRangeReadMatchArgs("contains_only", "contains_only_if or all", args, false)
 	if err != nil {
@@ -294,7 +314,7 @@ func intRangeContainsOnly(_ VM, v Value, _ member.ID, args []Value) (Value, erro
 // range(1, 4).contains_only_if(func(x) { return x > 0 })   // => true
 // ```
 //
-//kavun:member contains_only_if pure (pred) -> bool
+//kavun:member contains_only_if pure func(function pred) bool
 func intRangeContainsOnlyIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	hit, err := intRangeEveryIf(vm, id.String(), v, args)
 	if err != nil {
@@ -315,7 +335,7 @@ func intRangeContainsOnlyIf(vm VM, v Value, id member.ID, args []Value) (Value, 
 // range(0, 5).count()                              // Error: wrong_num_arguments
 // ```
 //
-//kavun:member count pure (x, ...more) -> int
+//kavun:member count pure func(int x, int ...more) int
 func intRangeCount(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	m, err := intRangeReadMatchArgs("count", "count_if", args, true)
 	if err != nil {
@@ -343,10 +363,10 @@ func intRangeCount(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // range(1, 10).count_if(func(x) { return x > 6 })     // => 3
 // ```
 //
-//kavun:member count_if pure (pred) -> int
+//kavun:member count_if pure func(function pred) int
 func intRangeCountIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
-	cb, err := readElemCallback(vm, name, args)
+	cb, err := readElemCallback(vm, name, "pred", args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -381,7 +401,7 @@ func intRangeCountIf(vm VM, v Value, id member.ID, args []Value) (Value, error) 
 // range(1, 10).all(2)                           // Error: invalid_argument_type — the value form is contains_only
 // ```
 //
-//kavun:member any pure (pred) -> bool
+//kavun:member any pure func(function pred) bool
 func intRangeAny(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	hit, err := intRangeSomeIf(vm, id.String(), v, args)
 	if err != nil {
@@ -392,7 +412,7 @@ func intRangeAny(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Report whether every element passes the test; `true` on an empty range; see [`any`](#any).
 //
-//kavun:member all pure (pred) -> bool
+//kavun:member all pure func(function pred) bool
 func intRangeAll(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	hit, err := intRangeEveryIf(vm, id.String(), v, args)
 	if err != nil {
@@ -403,7 +423,7 @@ func intRangeAll(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Report whether no element passes the test; `true` on an empty range; see [`any`](#any).
 //
-//kavun:member none pure (pred) -> bool
+//kavun:member none pure func(function pred) bool
 func intRangeNone(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	hit, err := intRangeSomeIf(vm, id.String(), v, args)
 	if err != nil {
@@ -426,9 +446,9 @@ func intRangeNone(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 // // acc == [[0, 5], [1, 6], [2, 7]]
 // ```
 //
-//kavun:member for_each pure (fn) -> range
+//kavun:member for_each pure func(function fn) range
 func intRangeForEach(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
-	cb, err := readElemCallback(vm, "for_each", args)
+	cb, err := readElemCallback(vm, "for_each", "fn", args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -446,8 +466,8 @@ func intRangeForEach(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 
 // Answer the first position of a match of an element; a miss raises `not_found` unless the `default` is given.
 //
-// Position of the first/last match. A miss raises — never `-1` — unless the trailing `default` is given, which is
-// answered as-is; to ask only whether the element is there, test membership with `x in r`. The value to locate is required: an `int` element. A sequence argument raises as deferred. A function
+// Position of the first/last match. A miss raises — never `-1` — unless the trailing `default` (an `int` or
+// `undefined`) is given, which is answered instead; to ask only whether the element is there, test membership with `x in r`. The value to locate is required: an `int` element. A sequence argument raises as deferred. A function
 // raises: the test forms are [`index_if`](#index_if) and [`index_last_if`](#index_last_if).
 //
 // ```go
@@ -458,16 +478,24 @@ func intRangeForEach(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 // range(0, 3).index()                              // Error: wrong_num_arguments
 // ```
 //
-//kavun:member index pure (x[, default]) -> int
+//kavun:member index pure func(int x[, int ?default]) int ?index
 func intRangeIndex(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+	args, err := withDefault(args, 1, intDefault(v.Type, "index"), func() error { return intRangeNeedle("index", "index_if", args[0]) })
+	if err != nil {
+		return Undefined, err
+	}
 	return intRangeLocate("index", "index_if", v, args, false)
 }
 
 // Answer the last position of a match; a miss raises `not_found` unless the `default` is given; see
 // [`index`](#index).
 //
-//kavun:member index_last pure (x[, default]) -> int
+//kavun:member index_last pure func(int x[, int ?default]) int ?index
 func intRangeIndexLast(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+	args, err := withDefault(args, 1, intDefault(v.Type, "index_last"), func() error { return intRangeNeedle("index_last", "index_last_if", args[0]) })
+	if err != nil {
+		return Undefined, err
+	}
 	return intRangeLocate("index_last", "index_last_if", v, args, true)
 }
 
@@ -484,16 +512,30 @@ func intRangeIndexLast(_ VM, v Value, _ member.ID, args []Value) (Value, error) 
 // range(1, 4).index_if(func(x) { return x > 9 }, -1)   // => -1
 // ```
 //
-//kavun:member index_if pure (pred[, default]) -> int
+//kavun:member index_if pure func(function pred[, int ?default]) int ?index
 func intRangeIndexIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, err := withDefault(args, 1, intDefault(v.Type, id.String()), func() error {
+		_, err := readElemCallback(vm, id.String(), "pred", args)
+		return err
+	})
+	if err != nil {
+		return Undefined, err
+	}
 	return intRangeLocateIf(vm, id.String(), v, args, false)
 }
 
 // Answer the last position of an element that passes the test; a miss raises `not_found` unless the `default` is
 // given; see [`index_if`](#index_if).
 //
-//kavun:member index_last_if pure (pred[, default]) -> int
+//kavun:member index_last_if pure func(function pred[, int ?default]) int ?index
 func intRangeIndexLastIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, err := withDefault(args, 1, intDefault(v.Type, id.String()), func() error {
+		_, err := readElemCallback(vm, id.String(), "pred", args)
+		return err
+	})
+	if err != nil {
+		return Undefined, err
+	}
 	return intRangeLocateIf(vm, id.String(), v, args, true)
 }
 
@@ -501,7 +543,8 @@ func intRangeIndexLastIf(vm VM, v Value, id member.ID, args []Value) (Value, err
 //
 // The test gets the element, or `(index, element)` when it does not accept one argument
 // ([callbacks](#callbacks)); the answer is the element either way. A miss — nothing passes, or the range is empty —
-// raises `not_found`, as [`first`](#first) does on an empty range, unless the trailing `default` is given.
+// raises `not_found`, as [`first`](#first) does on an empty range, unless the trailing `default` — an `int` or
+// `undefined` — is given, which is answered instead.
 //
 // ```go
 // range(1, 10).first_if(func(x) { return x % 4 == 0 })   // => 4
@@ -511,16 +554,30 @@ func intRangeIndexLastIf(vm VM, v Value, id member.ID, args []Value) (Value, err
 // range(1, 4).first_if(func(x) { return x > 9 })        // Error: not_found
 // ```
 //
-//kavun:member first_if pure (pred[, default]) -> int
+//kavun:member first_if pure func(function pred[, int ?default]) int ?first
 func intRangeFirstIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, err := withDefault(args, 1, intDefault(v.Type, id.String()), func() error {
+		_, err := readElemCallback(vm, id.String(), "pred", args)
+		return err
+	})
+	if err != nil {
+		return Undefined, err
+	}
 	return intRangeFindIf(vm, id.String(), v, args, false)
 }
 
 // Answer the last element that passes the test; a miss raises unless a default is given; see
 // [`first_if`](#first_if).
 //
-//kavun:member last_if pure (pred[, default]) -> int
+//kavun:member last_if pure func(function pred[, int ?default]) int ?last
 func intRangeLastIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, err := withDefault(args, 1, intDefault(v.Type, id.String()), func() error {
+		_, err := readElemCallback(vm, id.String(), "pred", args)
+		return err
+	})
+	if err != nil {
+		return Undefined, err
+	}
 	return intRangeFindIf(vm, id.String(), v, args, true)
 }
 
@@ -535,7 +592,7 @@ func intRangeLastIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 // range(1, 4).join('-')    // => u"1-2-3" — a rune separator answers runes
 // ```
 //
-//kavun:member join pure ([sep]) -> string | bytes | runes
+//kavun:member join pure func(string | runes | bytes sep = "") string | runes | bytes
 func intRangeJoin(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	if len(args) > 1 {
@@ -557,6 +614,9 @@ func intRangeJoin(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Answer the first element; an empty range raises unless a default is given.
 //
+// The answer is an `int`, or — on an empty range — the trailing default, an `int` or `undefined` (any other type
+// raises `invalid_argument_type`); the same holds for `last`, `min`, `max`, `sum` and `avg`.
+//
 // ```go
 // range(2, 8).first()      // => 2
 // range(2, 8).last()       // => 7 — stop is exclusive
@@ -574,13 +634,14 @@ func intRangeJoin(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // range(1, 4).first_if(x => x > 1)  // => 2
 // ```
 //
-//kavun:member first pure ([default]) -> int
+//kavun:member first pure func([int ?default]) int ?first
 func intRangeFirst(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "first"
 	if len(args) > 1 {
 		return Undefined, ErrArgCount
 	}
-	if err := checkEndDefault(v, "first", args); err != nil {
+	args, err := withDefault(args, 0, intDefault(v.Type, name), nil)
+	if err != nil {
 		return Undefined, err
 	}
 	o := (*IntRange)(v.Ptr)
@@ -602,13 +663,14 @@ func intRangeFirst(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // range(1, 4).last_if(x => x < 3)  // => 2
 // ```
 //
-//kavun:member last pure ([default]) -> int
+//kavun:member last pure func([int ?default]) int ?last
 func intRangeLast(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "last"
 	if len(args) > 1 {
 		return Undefined, ErrArgCount
 	}
-	if err := checkEndDefault(v, "last", args); err != nil {
+	args, err := withDefault(args, 0, intDefault(v.Type, name), nil)
+	if err != nil {
 		return Undefined, err
 	}
 	o := (*IntRange)(v.Ptr)
@@ -630,13 +692,14 @@ func intRangeLast(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // range(1, 4).array().min_by(x => -x)  // => 3
 // ```
 //
-//kavun:member min pure ([default]) -> int
+//kavun:member min pure func([int ?default]) int ?min
 func intRangeMin(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "min"
 	if len(args) > 1 {
 		return Undefined, ErrArgCount
 	}
-	if err := checkEndDefault(v, "min", args); err != nil {
+	args, err := withDefault(args, 0, intDefault(v.Type, name), nil)
+	if err != nil {
 		return Undefined, err
 	}
 	o := (*IntRange)(v.Ptr)
@@ -658,13 +721,14 @@ func intRangeMin(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // range(1, 4).array().max_by(x => -x)  // => 1
 // ```
 //
-//kavun:member max pure ([default]) -> int
+//kavun:member max pure func([int ?default]) int ?max
 func intRangeMax(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "max"
 	if len(args) > 1 {
 		return Undefined, ErrArgCount
 	}
-	if err := checkEndDefault(v, "max", args); err != nil {
+	args, err := withDefault(args, 0, intDefault(v.Type, name), nil)
+	if err != nil {
 		return Undefined, err
 	}
 	o := (*IntRange)(v.Ptr)
@@ -699,13 +763,14 @@ func intRangeMax(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // range(1, 4).array().map(x => x * 2).sum()  // => 12
 // ```
 //
-//kavun:member sum pure ([default]) -> int
+//kavun:member sum pure func([int ?default]) int ?sum
 func intRangeSum(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "sum"
 	if len(args) > 1 {
 		return Undefined, ErrArgCount
 	}
-	if err := checkEndDefault(v, "sum", args); err != nil {
+	args, err := withDefault(args, 0, intDefault(v.Type, name), nil)
+	if err != nil {
 		return Undefined, err
 	}
 	o := (*IntRange)(v.Ptr)
@@ -731,13 +796,14 @@ func intRangeSum(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // range(1, 4).array().map(x => x * 2).avg()  // => 4
 // ```
 //
-//kavun:member avg pure ([default]) -> int
+//kavun:member avg pure func([int ?default]) int ?avg
 func intRangeAvg(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "avg"
 	if len(args) > 1 {
 		return Undefined, ErrArgCount
 	}
-	if err := checkEndDefault(v, "avg", args); err != nil {
+	args, err := withDefault(args, 0, intDefault(v.Type, name), nil)
+	if err != nil {
 		return Undefined, err
 	}
 	o := (*IntRange)(v.Ptr)
@@ -762,7 +828,7 @@ func intRangeAvg(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // range(1, 5).reduce(0, func(acc, x) { return acc + x })   // => 10
 // ```
 //
-//kavun:member reduce pure (init, fn) -> value
+//kavun:member reduce pure func(any init, function fn) any
 func intRangeReduce(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	elems, err := intRangeMaterialize("reduce", v)
 	if err != nil {
@@ -792,7 +858,7 @@ func intRangeReduce(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 // bound (`-9223372036854775808` ascending, `9223372036854775807` descending) has no reverse that can be encoded:
 // it raises `invalid_value`. `sort()` of a descending range is its `reverse()` and raises alike.
 //
-//kavun:member reverse pure () -> range
+//kavun:member reverse pure func() range
 func intRangeReverse(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "reverse"
 	o := (*IntRange)(v.Ptr)
@@ -813,7 +879,7 @@ func intRangeReverse(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // range(10, 0, 3).sort().array()   // => [1, 4, 7, 10]
 // ```
 //
-//kavun:member sort pure () -> range
+//kavun:member sort pure func() range
 func intRangeSort(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	// The receiver itself when it already ascends.
 	const name = "sort"
@@ -835,7 +901,7 @@ func intRangeSort(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // range(10, 0, 3).rsort()          // => range(10, 0, 3)
 // ```
 //
-//kavun:member rsort pure () -> range
+//kavun:member rsort pure func() range
 func intRangeRsort(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	// The receiver itself when it already descends.
 	o := (*IntRange)(v.Ptr)
@@ -856,7 +922,7 @@ func intRangeRsort(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // range(1, 4).unique()   // => range(1, 4)
 // ```
 //
-//kavun:member dedup pure () -> range
+//kavun:member dedup pure func() range
 func intRangeDedup(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return v, nil
 }
@@ -874,7 +940,7 @@ func intRangeDedup(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // range(1, 10).slice(2, 100)            // Error: index_out_of_bounds
 // ```
 //
-//kavun:member slice pure ([start[, end]]) -> range
+//kavun:member slice pure func(int ?start, int ?end) range
 func intRangeSlice(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	s, e, err := readSliceArgs(name, args)
@@ -900,7 +966,7 @@ func intRangeSlice(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // range(1, 10).chunk(0)            // Error: invalid_value: chunk size must be positive
 // ```
 //
-//kavun:member chunk pure (n) -> array
+//kavun:member chunk pure func(int n) array
 func intRangeChunk(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	// array of ranges: the outer array holds no int elements, so nothing materialises
@@ -928,8 +994,8 @@ func intRangeChunk(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // Read one int, or several, as the index reads them — with a default at a miss instead of raising.
 //
 // `x.get(k)` is `x[k]`, and `x.get(ks)` with a list of indexes (an `array` or a `range`) is the key list `x[ks]`, an
-// array of the ints. Without a default a miss raises exactly what the index raises; with one, a miss answers the
-// default as-is — at each miss of a list. An index of the wrong type is no miss and raises either way. The member twin
+// array of the ints. Without a default a miss raises exactly what the index raises; with one — an `int` or
+// `undefined` — a miss answers the default — at each miss of a list. An index of the wrong type is no miss and raises either way. The member twin
 // of the index, see [Key lists](kavun:doc/language#key-lists-xk1-k2).
 //
 // ```go
@@ -941,8 +1007,12 @@ func intRangeChunk(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // r.get(99)              // Error: index_out_of_bounds
 // ```
 //
-//kavun:member get pure (key[, default]) -> value
+//kavun:member get pure func(int | array | range key[, int ?default]) int | array ?value
 func intRangeGet(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+	args, err := withDefault(args, 1, intDefault(v.Type, "get"), func() error { return memberKeyCheck(memberGet(v, args[:1])) })
+	if err != nil {
+		return Undefined, err
+	}
 	return memberGet(v, args)
 }
 
@@ -951,7 +1021,7 @@ func intRangeGet(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 //
 // `x.pick(ks)` is the subset access `x@(ks)`: `ks` an index, or a list of indexes (an `array` or a `range`), each read
 // as the index reads it, and the ints come in key order, a repeated index repeated. Without a default a miss raises
-// exactly what the index raises; with one, the default — any value — fills each miss, where the syntax form's soft key
+// exactly what the index raises; with one, the default — an `int` or `undefined` — fills each miss, where the syntax form's soft key
 // `x@(?k)` leaves the miss out. The result is new and mutable, its parts shared as `x[k]` answers them. See
 // [Subset access](kavun:doc/language#subset-access-xk1-k2).
 //
@@ -964,7 +1034,11 @@ func intRangeGet(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // r.pick([0, 99])        // Error: index_out_of_bounds
 // ```
 //
-//kavun:member pick pure (keys[, default]) -> array
+//kavun:member pick pure func(int | array | range keys[, int ?default]) array
 func intRangePick(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+	args, err := withDefault(args, 1, intDefault(v.Type, "pick"), func() error { return memberKeyCheck(memberPick("pick", v, args[:1], nil)) })
+	if err != nil {
+		return Undefined, err
+	}
 	return memberPick("pick", v, args, pickValueFill(args))
 }

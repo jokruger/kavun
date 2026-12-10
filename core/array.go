@@ -863,11 +863,12 @@ func arrayTypeSliceStep(v Value, s Value, e Value, step Value, soft SliceSoft) (
 // ---------------------------------------------------------------------------
 
 // arrayReadElements reads a value form's arguments as a set of elements; test names its test form, for the
-// refusal of a function.
-func arrayReadElements(name, test string, args []Value) ([]Value, error) {
-	for _, a := range args {
+// refusal of a function, and params the declared parameters the arguments bind (seq.ArgName: x, more; set), which
+// the refusal names.
+func arrayReadElements(name, test string, args []Value, params ...string) ([]Value, error) {
+	for i, a := range args {
 		if IsFunctionValue(a) {
-			return nil, seq.ErrFunctionAsValue(name, test, a.TypeName())
+			return nil, functionAsValueError(name, seq.ArgName(i, params...), matchValueKind, test, a)
 		}
 	}
 	return args, nil
@@ -887,7 +888,7 @@ func arrayInSet(e Value, set []Value) bool {
 // order. Shared by keep, remove and their _in_place twins; name is the member called and test its test form, for
 // the errors.
 func arrayFiltered(name, test string, v Value, args []Value, want bool) ([]Value, error) {
-	set, err := arrayReadElements(name, test, args)
+	set, err := arrayReadElements(name, test, args, "x", "more")
 	if err != nil {
 		return nil, err
 	}
@@ -911,7 +912,7 @@ func arrayFiltered(name, test string, v Value, args []Value, want bool) ([]Value
 // arrayFilteredIf answers the elements whose test result is want, in order: keep_if's (want true) and
 // remove_if's (want false), shared with their _in_place twins; name is the member called, for the errors.
 func arrayFilteredIf(vm VM, name string, v Value, args []Value, want bool) ([]Value, error) {
-	cb, err := readElemCallback(vm, name, args)
+	cb, err := readElemCallback(vm, name, "pred", args)
 	if err != nil {
 		return nil, err
 	}
@@ -931,7 +932,7 @@ func arrayFilteredIf(vm VM, name string, v Value, args []Value, want bool) ([]Va
 
 // arraySomeIf reports whether some element passes the test: the body of any, contains_if and (negated) none.
 func arraySomeIf(vm VM, name string, v Value, args []Value) (bool, error) {
-	cb, err := readElemCallback(vm, name, args)
+	cb, err := readElemCallback(vm, name, "pred", args)
 	if err != nil {
 		return false, err
 	}
@@ -947,7 +948,7 @@ func arraySomeIf(vm VM, name string, v Value, args []Value) (bool, error) {
 // arrayEveryIf reports whether every element passes the test (true on an empty array): the body of all and
 // contains_only_if.
 func arrayEveryIf(vm VM, name string, v Value, args []Value) (bool, error) {
-	cb, err := readElemCallback(vm, name, args)
+	cb, err := readElemCallback(vm, name, "pred", args)
 	if err != nil {
 		return false, err
 	}
@@ -966,7 +967,7 @@ func arrayLocateIf(vm VM, name string, v Value, args []Value, last bool) (Value,
 	if len(args) > 2 {
 		return Undefined, ErrArgCount
 	}
-	cb, err := readElemCallback(vm, name, args)
+	cb, err := readElemCallback(vm, name, "pred", args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -992,7 +993,7 @@ func arrayFindIf(vm VM, name string, v Value, args []Value, last bool) (Value, e
 	if len(args) > 2 {
 		return Undefined, ErrArgCount
 	}
-	cb, err := readElemCallback(vm, name, args)
+	cb, err := readElemCallback(vm, name, "pred", args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -1018,7 +1019,7 @@ func arrayFindIf(vm VM, name string, v Value, args []Value, last bool) (Value, e
 // (elements[:lo]) and drop_while (elements[lo:]). The test gets each element's position in the receiver, the
 // trailing run's included; the trailing run is read from the end and stops at the leading one.
 func arrayPassingEnds(vm VM, name string, v Value, args []Value, start, end bool) ([]Value, int, int, error) {
-	cb, err := readElemCallback(vm, name, args)
+	cb, err := readElemCallback(vm, name, "pred", args)
 	if err != nil {
 		return nil, 0, 0, err
 	}
@@ -1054,7 +1055,7 @@ func arrayPassingEnds(vm VM, name string, v Value, args []Value, start, end bool
 // arraySeparated answers the two piles of separate: the elements equal to one of the arguments, and the rest, each
 // in order — exactly keep's and remove's answers, in one pass. name is the member called, for the errors.
 func arraySeparated(name string, v Value, args []Value) (Value, error) {
-	set, err := arrayReadElements(name, "separate_if", args)
+	set, err := arrayReadElements(name, "separate_if", args, "x", "more")
 	if err != nil {
 		return Undefined, err
 	}
@@ -1073,7 +1074,7 @@ func arraySeparated(name string, v Value, args []Value) (Value, error) {
 // arraySeparatedIf answers the two piles of separate_if: the elements that pass the test, and the rest, each in
 // order — exactly keep_if's and remove_if's answers, in one pass with one call per element.
 func arraySeparatedIf(vm VM, name string, v Value, args []Value) (Value, error) {
-	cb, err := readElemCallback(vm, name, args)
+	cb, err := readElemCallback(vm, name, "pred", args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -1096,7 +1097,7 @@ func arraySeparatedIf(vm VM, name string, v Value, args []Value) (Value, error) 
 // arrayReplacedIf answers the receiver with every element that passes the test (args[0]) replaced by new
 // (args[1]), one element whatever its type; the body of replace_if and replace_if_in_place.
 func arrayReplacedIf(vm VM, name string, v Value, args []Value) ([]Value, error) {
-	cb, err := readElemCallback(vm, name, args)
+	cb, err := readElemCallback(vm, name, "pred", args)
 	if err != nil {
 		return nil, err
 	}
@@ -1124,14 +1125,23 @@ func arrayReplacedIf(vm VM, name string, v Value, args []Value) ([]Value, error)
 // second slot is the default.
 // ---------------------------------------------------------------------------
 
+// arrayNeedle checks the value index / index_last (name) locates: one element, never a function — that is a test, and
+// test names its form.
+func arrayNeedle(name, test string, x Value) error {
+	if IsFunctionValue(x) {
+		return functionAsValueError(name, "x", matchValueKind, test, x)
+	}
+	return nil
+}
+
 // arrayLocate is the body of index and index_last; name is the member called and test its test form, for the
 // errors.
 func arrayLocate(name, test string, v Value, args []Value, last bool) (Value, error) {
 	if len(args) > 2 {
 		return Undefined, ErrArgCount
 	}
-	if IsFunctionValue(args[0]) {
-		return Undefined, seq.ErrFunctionAsValue(name, test, args[0].TypeName())
+	if err := arrayNeedle(name, test, args[0]); err != nil {
+		return Undefined, err
 	}
 	needle, dflt := args[0], args[1:]
 	idx := -1
@@ -1158,16 +1168,19 @@ func arrayLocate(name, test string, v Value, args []Value, last bool) (Value, er
 //   - pad_*(n[, fill]) n counts elements; the fill is any one value, undefined by default
 // ---------------------------------------------------------------------------
 
-// arrayReadRunSet reads the anchored pair's set of runs: every argument must be an array. A function raises with
-// onFunction; any other value raises with the hint to wrap it.
-func arrayReadRunSet(name string, args []Value, onFunction, hint string) ([][]Value, error) {
+// arrayReadRunSet reads the anchored pair's set of runs: every argument must be an array, the declared type of x
+// and more. A function raises with the hint hint; any other value with the hint to wrap it.
+func arrayReadRunSet(name string, args []Value, hint string) ([][]Value, error) {
 	runs := make([][]Value, 0, len(args))
-	for _, a := range args {
-		switch {
-		case IsFunctionValue(a):
-			return nil, elementRefusal(name, onFunction, hint, a.TypeName())
-		case a.Type != value.Array:
-			return nil, seq.ErrNotASequence(name, a.TypeName())
+	for i, a := range args {
+		if a.Type != value.Array {
+			e := paramTypeError(name, seq.ArgName(i, "x", "more"), "array", a)
+			if IsFunctionValue(a) {
+				e.Hint = func() string { return hint }
+			} else {
+				e.Hint = func() string { return "to match one element, wrap it: [x]" }
+			}
+			return nil, e
 		}
 		runs = append(runs, (*Array)(a.Ptr).Elements)
 	}
@@ -1191,7 +1204,7 @@ func arrayEqualRun(a, b []Value) bool {
 // set. The name is the member called and test its test form, for the errors: a function is never an element of the
 // set, it raises naming the test form.
 func arrayTrimmed(name, test string, v Value, args []Value, start, end bool) ([]Value, error) {
-	if _, err := arrayReadElements(name, test, args); err != nil {
+	if _, err := arrayReadElements(name, test, args, "set"); err != nil {
 		return nil, err
 	}
 	inSet := func(e Value) bool {
@@ -1219,7 +1232,7 @@ func arrayTrimmed(name, test string, v Value, args []Value, start, end bool) ([]
 // the end) of the receiver, or -1 when none is. The empty run is anchored everywhere. The name is the member
 // called, for the errors.
 func arrayAnchoredRun(name string, v Value, args []Value, suffix bool) (int, error) {
-	runs, err := arrayReadRunSet(name, args, "an array, a run of elements (no predicate reading)", anchoredFunctionHint(suffix))
+	runs, err := arrayReadRunSet(name, args, anchoredFunctionHint(suffix))
 	if err != nil {
 		return 0, err
 	}
@@ -1264,7 +1277,7 @@ func arrayWithoutAnchored(name string, v Value, args []Value, suffix bool) ([]Va
 func arrayReplaced(name, test string, v Value, args []Value) ([]Value, error) {
 	old, repl := args[0], args[1]
 	if IsFunctionValue(old) {
-		return nil, seq.ErrFunctionAsValue(name, test, old.TypeName())
+		return nil, functionAsValueError(name, "old", matchValueKind, test, old)
 	}
 	elems := (*Array)(v.Ptr).Elements
 	out := make([]Value, len(elems))
@@ -1284,7 +1297,7 @@ func arrayPadded(name string, v Value, args []Value, start bool) ([]Value, error
 	if len(args) > 2 {
 		return nil, ErrArgCount
 	}
-	n, err := IntArg(name, "first", args[0])
+	n, err := IntArg(name, "n", args[0])
 	if err != nil {
 		return nil, err
 	}
@@ -1399,7 +1412,9 @@ func arrayConcatItems(name, push string, args []Value) ([]Value, error) {
 	n := 0
 	for _, a := range args {
 		if a.Type != value.Array {
-			return nil, seq.ErrConcatElement(name, "array (a sequence to join)", a.TypeName(), push)
+			e := paramTypeError(name, "xs", "array", a)
+			e.Hint = func() string { return "concat joins sequences; to add one element, use " + push }
+			return nil, e
 		}
 		n += len((*Array)(a.Ptr).Elements)
 	}
@@ -1603,10 +1618,10 @@ func arraySortedWith(vm VM, name string, v Value, args []Value, mutate bool) (Va
 	}
 	fn := args[0]
 	if !fn.IsCallable() {
-		return Undefined, callbackTypeError(name, "first", fn, shapePair)
+		return Undefined, callbackTypeError(name, "before", fn, shapePair)
 	}
 	if _, ok := CallbackForm(fn, 2, 2); !ok {
-		return Undefined, callbackFormError(name, "first", "f/2", fn, shapePair)
+		return Undefined, callbackFormError(name, "before", "f/2", fn, shapePair)
 	}
 	elems := (*Array)(v.Ptr).Elements
 	var buf [2]Value // the callee never retains or mutates its arguments
@@ -1634,7 +1649,7 @@ func arrayExtremeBy(vm VM, name string, v Value, args []Value, largest bool) (Va
 	if len(args) > 2 {
 		return Undefined, ErrArgCount
 	}
-	cb, err := readElemCallback(vm, name, args)
+	cb, err := readElemCallback(vm, name, "fn", args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -1674,7 +1689,7 @@ func arrayExtremeBy(vm VM, name string, v Value, args []Value, largest bool) (Va
 // arrayUniqueBy answers the elements of unique_by (+ _in_place): the first element for each distinct key, in
 // original order — keys compared as unique compares elements; a function key raises (arrayNoFunctionKey).
 func arrayUniqueBy(vm VM, name string, v Value, args []Value) ([]Value, error) {
-	cb, err := readElemCallback(vm, name, args)
+	cb, err := readElemCallback(vm, name, "fn", args)
 	if err != nil {
 		return nil, err
 	}
@@ -1701,7 +1716,7 @@ func arrayUniqueBy(vm VM, name string, v Value, args []Value) ([]Value, error) {
 // whose keys are equal — compared with the key of the element last kept, as dedup compares elements
 // (a function key raises: arrayNoFunctionKey).
 func arrayDedupBy(vm VM, name string, v Value, args []Value) ([]Value, error) {
-	cb, err := readElemCallback(vm, name, args)
+	cb, err := readElemCallback(vm, name, "fn", args)
 	if err != nil {
 		return nil, err
 	}
@@ -1781,7 +1796,7 @@ func joinSeqWithSep(elems []Value, sep Value, name string) (Value, error) {
 		return NewBytesValue([]byte(s), false), nil
 
 	default:
-		return Undefined, errs.NewInvalidArgumentTypeError(name, "first", "string, runes, bytes, byte, or rune", sep.TypeName())
+		return Undefined, paramTypeError(name, "sep", "string | runes | bytes", sep)
 	}
 }
 

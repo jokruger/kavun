@@ -56,16 +56,16 @@ func readCutWidths(name string, args []Value, length int, exact bool) ([]int, er
 		return nil
 	}
 	for i, a := range args {
-		pos := seq.ArgOrdinal(i)
 		switch a.Type {
 		case value.Array:
 			for j, e := range (*Array)(a.Ptr).Elements {
+				pos := fmt.Sprintf("widths[%d][%d]", i, j) // element j of the argument i of the rest widths
 				if IsKeyList(e) {
-					err := errs.NewInvalidArgumentTypeError(name, fmt.Sprintf("%s[%d]", pos, j), "int", e.TypeName())
+					err := paramTypeError(name, pos, "int", e)
 					err.Message += ": a list of widths cannot hold a list"
 					return nil, err
 				}
-				w, err := IntArg(name, fmt.Sprintf("%s[%d]", pos, j), e)
+				w, err := IntArg(name, pos, e)
 				if err != nil {
 					return nil, err
 				}
@@ -81,14 +81,18 @@ func readCutWidths(name string, args []Value, length int, exact bool) ([]int, er
 					return nil, err
 				}
 			}
-		default:
-			w, err := IntArg(name, pos, a)
+		case value.Int, value.Byte, value.Bool:
+			w, err := IntArg(name, "widths", a)
 			if err != nil {
 				return nil, err
 			}
 			if err := width(w); err != nil {
 				return nil, err
 			}
+		default:
+			e := paramTypeError(name, "widths", "int | array | range", a)
+			e.Hint = intParamHint(a)
+			return nil, e
 		}
 	}
 	if !exact {
@@ -103,7 +107,7 @@ func readCutWidths(name string, args []Value, length int, exact bool) ([]int, er
 // readChunkSize reads chunk's / chunk_view's single argument (the dispatcher guarantees it): an int-valued size of
 // at least 1.
 func readChunkSize(name string, args []Value) (int64, error) {
-	size, err := IntArg(name, "first", args[0])
+	size, err := IntArg(name, "n", args[0])
 	if err != nil {
 		return 0, err
 	}
@@ -122,14 +126,14 @@ func readSliceArgs(name string, args []Value) (Value, Value, error) {
 	}
 	s, e := Undefined, Undefined
 	if len(args) > 0 && args[0].Type != value.Undefined {
-		i, err := IntArg(name, "first", args[0])
+		i, err := IntArg(name, "start", args[0])
 		if err != nil {
 			return Undefined, Undefined, err
 		}
 		s = IntValue(i)
 	}
 	if len(args) > 1 && args[1].Type != value.Undefined {
-		i, err := IntArg(name, "second", args[1])
+		i, err := IntArg(name, "end", args[1])
 		if err != nil {
 			return Undefined, Undefined, err
 		}
@@ -241,7 +245,7 @@ func resolveIndex(name string, index Value, length int) (int, error) {
 // the end, and out of [0, length] raises. The dispatcher
 // guarantees the slot (the template's first parameter).
 func readEditPos(name string, args []Value, length int) (int, error) {
-	i, err := IntArg(name, "first", args[0])
+	i, err := IntArg(name, "i", args[0])
 	if err != nil {
 		return 0, err
 	}
@@ -261,7 +265,7 @@ func readEditPos(name string, args []Value, length int) (int, error) {
 func readSpliceRange(name string, args []Value, length int) (int, int, error) {
 	start := 0
 	if len(args) > 0 {
-		arg, err := IntArg(name, "first", args[0])
+		arg, err := IntArg(name, "start", args[0])
 		if err != nil {
 			return 0, 0, err
 		}
@@ -275,7 +279,7 @@ func readSpliceRange(name string, args []Value, length int) (int, int, error) {
 	}
 	count := length - start
 	if len(args) > 1 {
-		arg, err := IntArg(name, "second", args[1])
+		arg, err := IntArg(name, "delete_count", args[1])
 		if err != nil {
 			return 0, 0, err
 		}
@@ -291,32 +295,33 @@ func readSpliceRange(name string, args []Value, length int) (int, int, error) {
 
 // readElemCallback reads the single callback argument of a per-element member (map, flat_map, for_each): one
 // function called with the element (f/1) or, when it does not accept one argument, the (index, element) pair
-// (f/2) — the fewest form wins (CallbackForm). The dispatcher guarantees the one argument.
-func readElemCallback(vm VM, name string, args []Value) (*ElemCallback, error) {
+// (f/2) — the fewest form wins (CallbackForm). param is the declared parameter's name (fn, pred), which a refusal
+// names. The dispatcher guarantees the one argument.
+func readElemCallback(vm VM, name, param string, args []Value) (*ElemCallback, error) {
 	fn := args[0]
 	if !fn.IsCallable() {
-		return nil, callbackTypeError(name, "first", fn, shapeElement)
+		return nil, callbackTypeError(name, param, fn, shapeElement)
 	}
-	return newElemCallback(vm, name, fn, shapeElement)
+	return newElemCallback(vm, name, param, fn, shapeElement)
 }
 
 // readEntryCallback is readElemCallback for a dict's per-entry members: the callback gets the key, or (key, value)
 // when it does not accept one argument — the same forms, named for a dict in the refusals' hints.
-func readEntryCallback(vm VM, name string, args []Value) (*ElemCallback, error) {
+func readEntryCallback(vm VM, name, param string, args []Value) (*ElemCallback, error) {
 	fn := args[0]
 	if !fn.IsCallable() {
-		return nil, callbackTypeError(name, "first", fn, shapeEntry)
+		return nil, callbackTypeError(name, param, fn, shapeEntry)
 	}
-	return newElemCallback(vm, name, fn, shapeEntry)
+	return newElemCallback(vm, name, param, fn, shapeEntry)
 }
 
 // readElemCallbacks reads the functions of sort_by / rsort_by, every argument one element callback (CallbackForm
 // (1, 2): the element, else (index, element)); a non-function or a function of neither form raises at its own
-// position, before the receiver is read. The dispatcher guarantees at least one.
+// position (fn, then more), before the receiver is read. The dispatcher guarantees at least one.
 func readElemCallbacks(vm VM, name string, args []Value) ([]*ElemCallback, error) {
 	cbs := make([]*ElemCallback, len(args))
 	for i, fn := range args {
-		pos := seq.ArgOrdinal(i)
+		pos := seq.ArgName(i, "fn", "more")
 		if !fn.IsCallable() {
 			return nil, callbackTypeError(name, pos, fn, shapeElement)
 		}
@@ -346,11 +351,11 @@ func readEntryReduceArgs(vm VM, args []Value) (Value, *ReduceCallback, error) {
 func readReduceArgsOf(vm VM, args []Value, s callbackShape) (Value, *ReduceCallback, error) {
 	acc, fn := args[0], args[1]
 	if !fn.IsCallable() {
-		return Undefined, nil, callbackTypeError("reduce", "second", fn, s)
+		return Undefined, nil, callbackTypeError("reduce", "fn", fn, s)
 	}
 	arity, ok := CallbackForm(fn, 2, 3)
 	if !ok {
-		return Undefined, nil, callbackFormError("reduce", "second", "f/2 or f/3", fn, s)
+		return Undefined, nil, callbackFormError("reduce", "fn", "f/2 or f/3", fn, s)
 	}
 	return acc, &ReduceCallback{vm: vm, fn: fn, arity: arity}, nil
 }
@@ -448,10 +453,10 @@ type ElemCallback struct {
 // newElemCallback validates a per-element callback argument fn, already known to be callable: it is called with
 // the element (f/1) when it accepts one argument, else with the (index, element) pair (f/2) when it accepts two,
 // and refused otherwise (CallbackForm).
-func newElemCallback(vm VM, name string, fn Value, s callbackShape) (*ElemCallback, error) {
+func newElemCallback(vm VM, name, param string, fn Value, s callbackShape) (*ElemCallback, error) {
 	arity, ok := CallbackForm(fn, 1, 2)
 	if !ok {
-		return nil, callbackFormError(name, "first", "f/1 or f/2", fn, s)
+		return nil, callbackFormError(name, param, "f/1 or f/2", fn, s)
 	}
 	return &ElemCallback{vm: vm, fn: fn, arity: arity}, nil
 }
@@ -533,18 +538,41 @@ func refuseTextConcatArgs(name, push string, args []Value) error {
 // (text, a range, a dict): a member never unpacks a collection, so the first array among args raises with the
 // hint to spread it (seq.ErrArrayArgument). recv names the receiver in the suggested call ("s" → s.contains(xs...));
 // "" for a slot that takes exactly one value (index's x, replace's old and new), where there is nothing to spread
-// into. name is the member called; expected one of the kinds above.
-func refuseArrayArgs(name, expected, recv string, args []Value) error {
-	for _, a := range args {
+// into. name is the member called; expected one of the kinds above — or, for a member declared by a function
+// header, the declared type (`string`, `int`), with params the declared parameters the arguments bind
+// (seq.ArgName): the refusal is then worded as a typed parameter's and names the parameter.
+func refuseArrayArgs(name, expected, recv string, args []Value, params ...string) error {
+	for i, a := range args {
 		if a.Type == value.Array {
 			spread := ""
 			if recv != "" {
 				spread = recv + "." + name
 			}
-			return seq.ErrArrayArgument(name, expected, spread)
+			if len(params) == 0 {
+				return seq.ErrArrayArgument(name, expected, spread)
+			}
+			e := paramTypeError(name, seq.ArgName(i, params...), expected, a)
+			e.Hint = errs.AsError(seq.ErrArrayArgument(name, expected, spread)).Hint
+			return e
 		}
 	}
 	return nil
+}
+
+// matchValueKind is what an element argument of an array's value form is: any value but a function, which is a
+// test and goes to the _if form (functionAsValueError).
+const matchValueKind = "a value to match"
+
+// functionAsValueError is the refusal of a function given to a value form's parameter param — a function is a test,
+// never a value to match — with the hint naming the test form test. expected is the parameter's declared type
+// (`string` on a dict, `int` on a range), or matchValueKind where the declared type is `any` (an array's element).
+func functionAsValueError(name, param, expected, test string, a Value) *errs.Error {
+	e := paramTypeError(name, param, expected, a)
+	if expected == matchValueKind { // a role, not a declared type
+		e.Message = fmt.Sprintf("(%s) argument %s expects %s, got %s", name, param, expected, DeclaredTypeName(a))
+	}
+	e.Hint = func() string { return "a function is a test: use " + test }
+	return e
 }
 
 // refuseTextSetArgs is the argument check of the trim set on a text receiver, where every argument is ONE symbol
@@ -704,6 +732,74 @@ func elementRefusal(name, expected, hint, got string) error {
 	return e
 }
 
+// withDefault reads the trailing default of a member declared `[, T ?default]` at position at of args, when given:
+// undefined as it is, any other value through read — the declared type's reader, which refuses another type
+// (invalid_argument_type naming `default`) and answers an accepted value converted. The parameters are read in order,
+// as a script function's are checked at the call: earlier (nil when the default is the only parameter) checks the
+// parameters before the default — a refusal of one of them wins —, then the default is read, whether a miss happens
+// or not, before the member does its work. The answer is the arguments with the read default in place: a new slice,
+// args is never mutated.
+func withDefault(args []Value, at int, read func(Value) (Value, error), earlier func() error) ([]Value, error) {
+	if len(args) > at+1 {
+		return nil, ErrArgCount // the default is the last parameter
+	}
+	if earlier != nil {
+		if err := earlier(); err != nil {
+			return nil, err
+		}
+	}
+	if len(args) <= at || args[at].Type == value.Undefined {
+		return args, nil
+	}
+	d, err := read(args[at])
+	if err != nil {
+		return nil, err
+	}
+	out := slices.Clone(args)
+	out[at] = d
+	return out, nil
+}
+
+// intDefault is withDefault's reader of an `int ?default` of the member name: an int (a byte, a bool converted), with
+// the hint of a function given to an end member (endDefaultError) where it has one.
+func intDefault(t uint8, name string) func(Value) (Value, error) {
+	return func(a Value) (Value, error) {
+		n, err := IntArg(name, "default", a)
+		if err != nil {
+			if e := errs.AsError(err); e != nil && IsFunctionValue(a) {
+				e.Hint = errs.AsError(endDefaultError(t, name, a)).Hint
+			}
+			return Undefined, err
+		}
+		return IntValue(n), nil
+	}
+}
+
+// convDefault is withDefault's reader of the default of a conversion member name to the type t, declared
+// `[t ?default]`: a t, stored as a declared slot stores it — an accepted type converted (an int to a float, a rune to a
+// string), any other refused (invalid_argument_type naming `default`).
+func convDefault(name, t string) func(Value) (Value, error) {
+	return func(a Value) (Value, error) {
+		ts, err := NewTypeSet(false, t)
+		if err != nil {
+			return Undefined, err
+		}
+		return ts.Store(a, StoreSite{Form: StoreArgument, Func: name, Name: "default"})
+	}
+}
+
+// textDefault is withDefault's reader of a `string ?default` of the member name: text (runes, bytes, a rune, a byte
+// converted to a string).
+func textDefault(name string) func(Value) (Value, error) {
+	return func(a Value) (Value, error) {
+		s, err := TextArg(name, "default", a)
+		if err != nil {
+			return Undefined, err
+		}
+		return NewStringValue(s), nil
+	}
+}
+
 // locatorAnswer is the uniform answer of the locators (index / index_last / index_if / index_last_if): a position
 // answers itself; a miss (idx < 0) raises not_found unless the caller supplied the trailing default, which is
 // answered as-is — never an in-band sentinel like -1, which negative indexing would silently accept. name is the
@@ -834,7 +930,7 @@ func boolsAsInts(args []Value) []Value {
 // parseRepeatCount validates and extracts the count argument for a `repeat` method.
 // Its one int argument is guaranteed by the dispatcher; a negative count raises.
 func parseRepeatCount(name string, args []Value) (int, error) {
-	n, err := IntArg(name, "first", args[0])
+	n, err := IntArg(name, "n", args[0])
 	if err != nil {
 		return 0, err
 	}

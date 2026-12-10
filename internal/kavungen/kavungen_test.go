@@ -599,13 +599,19 @@ func TestStrictness(t *testing.T) {
 		{"header key", hdr("func(int n) int with=x"),
 			`malformed directive: unknown key "with="`},
 		{"header conversion untyped default", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n//kavun:member int pure func([int default]) int\nfunc wInt"+memberFunc),
-			"fx/widget_members.go:7: //kavun:member int: a conversion member is the conversion int(x) calls: it must be pure `func([any default]) int`"},
+			"fx/widget_members.go:7: //kavun:member int: a conversion member is the conversion int(x) calls: it must be pure `func([int ?default]) int ?value`"},
 		{"header conversion result", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n//kavun:member int pure func([any default]) any\nfunc wInt"+memberFunc),
-			"it must be pure `func([any default]) int`"},
+			"it must be pure `func([int ?default]) int ?value`"},
 		{"header conversion impure", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n//kavun:member int impure func([any default]) int\nfunc wInt"+memberFunc),
-			"it must be pure `func([any default]) int`"},
+			"it must be pure `func([int ?default]) int ?value`"},
 		{"header conversion named result", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n//kavun:member int pure func([any default]) int n\nfunc wInt"+memberFunc),
-			"it must be pure `func([any default]) int`"},
+			"it must be pure `func([int ?default]) int ?value`"},
+		{"header conversion result name", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n//kavun:member int pure func([int ?default]) int ?v\nfunc wInt"+memberFunc),
+			"it must be pure `func([int ?default]) int ?value`"},
+		{"header conversion result not soft", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n//kavun:member int pure func([int ?default]) int\nfunc wInt"+memberFunc),
+			"it must be pure `func([int ?default]) int ?value`"},
+		{"header conversion default of another type", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n//kavun:member int pure func([string ?default]) int ?value\nfunc wInt"+memberFunc),
+			"it must be pure `func([int ?default]) int ?value`"},
 
 		// placement
 		{"member outside a type's files", fixture("widget.go", widgetRoot, "other.go", "package core\n\n"+lenMember),
@@ -947,6 +953,24 @@ func TestHeaderTypeNames(t *testing.T) {
 	}
 }
 
+// TestHeaderConversionForm: a conversion member declared in the header form `func([T ?default]) T ?value` — T its
+// own name — is accepted (TestStrictness holds every other spelling to it).
+func TestHeaderConversionForm(t *testing.T) {
+	ctx := loadContext(t)
+	dir := t.TempDir()
+	for name, src := range map[string]string{
+		"widget.go":    widgetRoot,
+		widgetMembersF: membersHead + "// Int.\n//\n//kavun:member int pure func([int ?default]) int ?value\nfunc wInt" + memberFunc,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := Generate(ctx, []string{dir}, Options{}); err != nil {
+		t.Fatalf("the conversion form refused: %v", err)
+	}
+}
+
 // TestHeaderCounts: the counts the parsed headers accept are held to the template's (checkCounts) — every form of
 // every reading together, open-ended alike; a difference names both.
 func TestHeaderCounts(t *testing.T) {
@@ -969,7 +993,7 @@ func TestHeaderCounts(t *testing.T) {
 	// the forms the generator parses for a template agree with it
 	for _, tmpl := range []string{"()", "(int n, string | rune fill = ' ')", "([any default])", "(any key[, any default])",
 		"([int start[, int delete_count]]) | (int start, int delete_count, any ...items)", "() | (int stop) | (int start, int stop, int step = 1)",
-		"(any ?x, int ...rest)"} {
+		"(any ?x, int ...rest)", "([int ?default])", "(any x[, int ?default])"} {
 		sh := shape(tmpl)
 		var forms []*expression.FunctionType
 		for _, r := range sh.Readings {

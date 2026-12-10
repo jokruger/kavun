@@ -327,11 +327,16 @@ func normalizeCallables(cs []Callable) []Callable {
 		c.Doc = nonNil(c.Doc)
 		c.Results = slices.Clone(c.Results)                               // nil stays nil: the template form has none
 		c.Signature.Readings = slices.Clone(nonNil(c.Signature.Readings)) // a clone: Write must not touch the caller's
+		// not written: a marked parameter is one written with '?' or a default outside a group (signature.Param) —
+		// read from the template, which says which ("[, int ?default]" is a group's, not marked)
+		parsed, perr := signature.Parse(c.Signature.Template)
 		for j := range c.Signature.Readings {
 			params := slices.Clone(nonNil(c.Signature.Readings[j].Params))
 			for k := range params {
-				// not written: a marked parameter is one written with '?' or a default (signature.Param)
 				params[k].Marked = params[k].Soft || params[k].Default != ""
+				if perr == nil && j < len(parsed.Readings) && k < len(parsed.Readings[j].Params) {
+					params[k].Marked = parsed.Readings[j].Params[k].Marked
+				}
 			}
 			c.Signature.Readings[j].Params = params
 		}

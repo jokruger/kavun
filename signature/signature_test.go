@@ -88,6 +88,10 @@ func TestParseReadings(t *testing.T) {
 		{"([any default])", []signature.Reading{rd(signature.Param{Name: "default", Type: "any", Optional: 1})}},
 		{"(any key[, any default])", []signature.Reading{rd(signature.Param{Name: "key", Type: "any"},
 			signature.Param{Name: "default", Type: "any", Optional: 1})}},
+		// a group's parameter may take undefined too ("[, T ?name]"): still the group's, not marked
+		{"(any x[, int ?default])", []signature.Reading{rd(signature.Param{Name: "x", Type: "any"},
+			signature.Param{Name: "default", Type: "int", Optional: 1, Soft: true})}},
+		{"(a[, ?b])", []signature.Reading{rd(req("a"), signature.Param{Name: "b", Optional: 1, Soft: true})}},
 		{"([string | runes | bytes spec])", []signature.Reading{rd(signature.Param{Name: "spec", Type: "string | runes | bytes", Optional: 1})}},
 		{"(int n[, string | rune fill[, fs.file f]])", []signature.Reading{rd(signature.Param{Name: "n", Type: "int"},
 			signature.Param{Name: "fill", Type: "string | rune", Optional: 1}, signature.Param{Name: "f", Type: "fs.file", Optional: 2})}},
@@ -290,8 +294,6 @@ func TestParseErrors(t *testing.T) {
 		{"required after a default", "(a = 1, b)", "a required parameter cannot follow an optional one"},
 		{"rest with a default", "(...a = 1)", "a rest takes no default"},
 		{"soft rest", "(...?a)", "parameter name"},
-		{"marked inside a group", "(a[, ?b])", "inside an optional group"},
-		{"typed marked inside a group", "(a[, int ?b])", "inside an optional group"},
 		{"default inside a group", "(a[, int b = 1])", "a parameter with a default cannot sit inside an optional group"},
 		{"untyped default inside a group", "([b = 1])", "a parameter with a default cannot sit inside an optional group"},
 		{"typed rest inside a group", "(a[, int ...b])", "inside an optional group"},
@@ -321,9 +323,13 @@ func TestParseErrors(t *testing.T) {
 // the readings it must parse to. TestMultiFormTemplates walks the sources both ways: a declared template missing
 // here fails, and so does a row no declaration uses any more.
 var multiForm = map[string][]signature.Reading{
-	"([start[, delete_count]]) | (start, delete_count, ...items)": {
-		rd(opt("start", 1), opt("delete_count", 2)),
+	"([start]) | (start, delete_count, ...items)": {
+		rd(opt("start", 1)),
 		rdRest("items", req("start"), req("delete_count")),
+	},
+	"(int start = 0) | (int start, int delete_count, any ...items)": {
+		rd(signature.Param{Name: "start", Type: "int", Optional: 1, Marked: true, Default: "0"}),
+		{Rest: "items", RestType: "any", Params: []signature.Param{{Name: "start", Type: "int"}, {Name: "delete_count", Type: "int"}}},
 	},
 	"() | (x) | (start, stop[, step])": {
 		rd(), rd(req("x")), rd(req("start"), req("stop"), opt("step", 1)),

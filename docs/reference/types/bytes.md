@@ -425,12 +425,12 @@ body                            // => bytes([100, 97, 116, 97])
 - [`runes([default]) -> runes`](#runes)
 - [`separate(x, ...more) -> array`](#separate)
 - [`separate_if(pred) -> array`](#separate_if)
-- [`slice([start[, end]]) -> bytes`](#slice)
-- [`slice_view([start[, end]]) -> bytes`](#slice_view)
+- [`slice(int ?start, int ?end) bytes`](#slice)
+- [`slice_view(int ?start, int ?end) bytes`](#slice_view)
 - [`sort() -> bytes`](#sort)
 - [`sort_in_place() -> bytes`](#sort_in_place)
-- [`splice([start[, delete_count]]) -> bytes` / `splice(start, delete_count, ...items) -> bytes`](#splice)
-- [`splice_in_place([start[, delete_count]]) -> bytes` / `splice_in_place(start, delete_count, ...items) -> bytes`](#splice_in_place)
+- [`splice([start]) -> bytes` / `splice(start, delete_count, ...items) -> bytes`](#splice)
+- [`splice_in_place([start]) -> bytes` / `splice_in_place(start, delete_count, ...items) -> bytes`](#splice_in_place)
 - [`split(...seps) -> array`](#split)
 - [`split_if(pred) -> array`](#split_if)
 - [`split_lines() -> array`](#split_lines)
@@ -1265,7 +1265,7 @@ bytes("a1b2").separate_if(func(b) { return b >= b'0' && b <= b'9' })   // => [by
 ```
 
 <a id="slice"></a>
-### `slice([start[, end]]) -> bytes`
+### `slice(int ?start, int ?end) bytes`
 
 Answer a copy of the elements from `start` to `end`; negative indices count from the end, and a bound out of range raises.
 
@@ -1279,7 +1279,7 @@ bytes("abc")[1:?99]             // => bytes([98, 99]) — a soft bound clamps
 ```
 
 <a id="slice_view"></a>
-### `slice_view([start[, end]]) -> bytes`
+### `slice_view(int ?start, int ?end) bytes`
 
 Answer the elements from `start` to `end` as a view sharing the receiver's storage, so mutation flows both ways.
 
@@ -1309,7 +1309,7 @@ bytes("cba").sort()             // => bytes([97, 98, 99])
 In-place twin of `sort`.
 
 <a id="splice"></a>
-### `splice([start[, delete_count]]) -> bytes` / `splice(start, delete_count, ...items) -> bytes`
+### `splice([start]) -> bytes` / `splice(start, delete_count, ...items) -> bytes`
 
 Removes `delete_count` elements at `start`, then inserts the items there.
 
@@ -1322,7 +1322,7 @@ bytes("ab").splice(3, 0)        // Error: index_out_of_bounds: (splice, start in
 ```
 
 <a id="splice_in_place"></a>
-### `splice_in_place([start[, delete_count]]) -> bytes` / `splice_in_place(start, delete_count, ...items) -> bytes`
+### `splice_in_place([start]) -> bytes` / `splice_in_place(start, delete_count, ...items) -> bytes`
 
 In-place twin of `splice`.
 

@@ -26,6 +26,7 @@ import (
 	"github.com/jokruger/kavun/core"
 	"github.com/jokruger/kavun/core/token"
 	"github.com/jokruger/kavun/core/token/tokens"
+	"github.com/jokruger/kavun/core/value"
 	"github.com/jokruger/kavun/errs"
 	"github.com/jokruger/kavun/internal/require"
 	"github.com/jokruger/kavun/stdlib/fin"
@@ -1239,7 +1240,13 @@ func TestMatrix_MemberOperatorParity(t *testing.T) {
 			require.Equal(t, "to test the elements, use contains_if(f) or any(f)", hintOfErr(opErr))
 			_, memberErr := core.ValueTypes[recv.Type].CallNamedMethod(nil, recv, "contains", []core.Value{fn})
 			require.Error(t, memberErr)
-			require.True(t, strings.Contains(memberErr.Error(), "(contains) argument expects type a value to match, got "), memberErr.Error())
+			// a header-declared receiver names the parameter and its declared type (any on an array: a value to match)
+			want := map[uint8]string{value.Array: "(contains) argument x expects a value to match, got function",
+				value.IntRange: "(contains) argument x expects type int, got function", value.Dict: "(contains) argument x expects type string, got function"}[recv.Type]
+			if want == "" {
+				want = "(contains) argument expects type a value to match, got "
+			}
+			require.True(t, strings.Contains(memberErr.Error(), want), memberErr.Error())
 			require.Equal(t, "a function is a test: use contains_if or any", hintOfErr(memberErr))
 		})
 	}
@@ -1279,7 +1286,11 @@ func TestMatrix_MemberOperatorParity(t *testing.T) {
 			_, memberErr := core.ValueTypes[c.recv.Type].CallNamedMethod(nil, c.recv, "contains", []core.Value{core.NewArrayValue([]core.Value{core.IntValue(1)}, false)})
 			require.Error(t, memberErr)
 			require.Equal(t, errs.KindInvalidArgumentType, kindOfErr(memberErr))
-			require.True(t, strings.Contains(memberErr.Error(), "(contains) argument expects type"), memberErr.Error())
+			want := map[uint8]string{value.IntRange: "(contains) argument x expects type int", value.Dict: "(contains) argument x expects type string"}[c.recv.Type]
+			if want == "" {
+				want = "(contains) argument expects type"
+			}
+			require.True(t, strings.Contains(memberErr.Error(), want), memberErr.Error())
 			require.True(t, strings.HasSuffix(memberErr.Error(), ", got array"), memberErr.Error())
 			require.Equal(t, "to pass several, spread it: "+c.hint, hintOfErr(memberErr))
 		})

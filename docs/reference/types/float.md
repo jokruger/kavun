@@ -211,7 +211,7 @@ the conversion is written:
 
 ```go
 "ab".repeat(int(2.0))  // => "abab"
-"ab".repeat(2.0)    // Error: invalid_argument_type: (repeat) argument first expects type int, got float
+"ab".repeat(2.0)    // Error: invalid_argument_type: (repeat) argument n expects type int, got float
 ```
 
 ## Durations

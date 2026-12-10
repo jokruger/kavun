@@ -437,10 +437,10 @@ y, m, d := "20261201".cut_exact(4, 2, 2)
 - [`runes([default]) -> runes`](#runes)
 - [`separate(x, ...more) -> array`](#separate)
 - [`separate_if(pred) -> array`](#separate_if)
-- [`slice([start[, end]]) -> string`](#slice)
+- [`slice(int ?start, int ?end) string`](#slice)
 - [`snake_case() -> string`](#snake_case)
 - [`sort() -> string`](#sort)
-- [`splice([start[, delete_count]]) -> string` / `splice(start, delete_count, ...items) -> string`](#splice)
+- [`splice([start]) -> string` / `splice(start, delete_count, ...items) -> string`](#splice)
 - [`split(...seps) -> array`](#split)
 - [`split_if(pred) -> array`](#split_if)
 - [`split_lines() -> array`](#split_lines)
@@ -1337,7 +1337,7 @@ rest                                                         // => "xy"
 ```
 
 <a id="slice"></a>
-### `slice([start[, end]]) -> string`
+### `slice(int ?start, int ?end) string`
 
 Answer the symbols from `start` to `end`; negative indices count from the end, and a bound out of range raises.
 
@@ -1383,7 +1383,7 @@ Stable, as every sort is — equal symbols are identical, so nothing distinguish
 ```
 
 <a id="splice"></a>
-### `splice([start[, delete_count]]) -> string` / `splice(start, delete_count, ...items) -> string`
+### `splice([start]) -> string` / `splice(start, delete_count, ...items) -> string`
 
 Removes `delete_count` elements at `start`, then inserts the items there.
 

@@ -1062,7 +1062,7 @@ func runesSplitByRuns(elems []rune, runs [][]rune) ([]rune, []rune) {
 // runesFilteredIf answers the symbols of elems whose test result is want, in order: keep_if's (want true) and
 // remove_if's (want false); name is the member called, for the errors.
 func runesFilteredIf(vm VM, name string, elems []rune, args []Value, want bool) ([]rune, error) {
-	cb, err := readElemCallback(vm, name, args)
+	cb, err := readElemCallback(vm, name, "pred", args)
 	if err != nil {
 		return nil, err
 	}
@@ -1082,7 +1082,7 @@ func runesFilteredIf(vm VM, name string, elems []rune, args []Value, want bool) 
 // runesSomeIf reports whether some symbol of elems passes the test: the body of any, contains_if and (negated)
 // none.
 func runesSomeIf(vm VM, name string, elems []rune, args []Value) (bool, error) {
-	cb, err := readElemCallback(vm, name, args)
+	cb, err := readElemCallback(vm, name, "pred", args)
 	if err != nil {
 		return false, err
 	}
@@ -1098,7 +1098,7 @@ func runesSomeIf(vm VM, name string, elems []rune, args []Value) (bool, error) {
 // runesEveryIf reports whether every symbol of elems passes the test (true when there is none): the body of all
 // and contains_only_if.
 func runesEveryIf(vm VM, name string, elems []rune, args []Value) (bool, error) {
-	cb, err := readElemCallback(vm, name, args)
+	cb, err := readElemCallback(vm, name, "pred", args)
 	if err != nil {
 		return false, err
 	}
@@ -1113,7 +1113,7 @@ func runesEveryIf(vm VM, name string, elems []rune, args []Value) (bool, error) 
 
 // runesCountPassing counts the symbols of elems that pass the test: the body of count_if.
 func runesCountPassing(vm VM, name string, elems []rune, args []Value) (Value, error) {
-	cb, err := readElemCallback(vm, name, args)
+	cb, err := readElemCallback(vm, name, "pred", args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -1136,7 +1136,7 @@ func runesLocateIf(vm VM, name string, elems []rune, args []Value, last bool) (V
 	if len(args) > 2 {
 		return Undefined, ErrArgCount
 	}
-	cb, err := readElemCallback(vm, name, args)
+	cb, err := readElemCallback(vm, name, "pred", args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -1162,7 +1162,7 @@ func runesFindIf(vm VM, name string, elems []rune, args []Value, last bool) (Val
 	if len(args) > 2 {
 		return Undefined, ErrArgCount
 	}
-	cb, err := readElemCallback(vm, name, args)
+	cb, err := readElemCallback(vm, name, "pred", args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -1187,7 +1187,7 @@ func runesFindIf(vm VM, name string, elems []rune, args []Value, last bool) (Val
 // take_while and drop_while. The test gets each symbol's position in the receiver; the trailing run is read from the
 // end and stops at the leading one.
 func runesPassingEnds(vm VM, name string, elems []rune, args []Value, start, end bool) (int, int, error) {
-	cb, err := readElemCallback(vm, name, args)
+	cb, err := readElemCallback(vm, name, "pred", args)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -1222,7 +1222,7 @@ func runesPassingEnds(vm VM, name string, elems []rune, args []Value, start, end
 // runesSeparatedIf answers the two piles of separate_if over the symbols elems: the symbols that pass the test, and
 // the rest, each in order, one call per symbol.
 func runesSeparatedIf(vm VM, name string, elems []rune, args []Value) ([]rune, []rune, error) {
-	cb, err := readElemCallback(vm, name, args)
+	cb, err := readElemCallback(vm, name, "pred", args)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1244,7 +1244,7 @@ func runesSeparatedIf(vm VM, name string, elems []rune, args []Value) ([]rune, [
 // runesReplacedIf answers the receiver with every symbol that passes the test (args[0]) replaced by new (args[1]),
 // read as replace reads it (runesReadReplacement): the body of replace_if and replace_if_in_place.
 func runesReplacedIf(vm VM, name string, v Value, args []Value) ([]rune, error) {
-	cb, err := readElemCallback(vm, name, args)
+	cb, err := readElemCallback(vm, name, "pred", args)
 	if err != nil {
 		return nil, err
 	}
@@ -1282,7 +1282,7 @@ func runesReplacedIf(vm VM, name string, v Value, args []Value) ([]rune, error) 
 // runesSplitPieces answers split_if's pieces over the symbols elems: a cut at every symbol that passes the test, the
 // symbol itself dropped — n passing symbols make n+1 pieces, empty ones included.
 func runesSplitPieces(vm VM, name string, elems []rune, args []Value) ([]Value, error) {
-	cb, err := readElemCallback(vm, name, args)
+	cb, err := readElemCallback(vm, name, "pred", args)
 	if err != nil {
 		return nil, err
 	}

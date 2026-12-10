@@ -692,11 +692,17 @@ func TestHostCallableKeepsEqualityAndTruth(t *testing.T) {
 				members = append(members, "sum", "avg")
 			}
 			for _, mem := range members {
+				if recv == `range(0, 0)` { // a range's default is an int, as its answer is
+					expectError(t, `out = `+recv+`.`+mem+`(n)`, opts(), "invalid_argument_type: ("+mem+") argument default expects type int, got counter")
+					expectError(t, `out = `+recv+`.`+mem+`(a)`, opts(), "invalid_argument_type: ("+mem+") argument default expects type int, got string_array")
+					continue
+				}
 				expectRun(t, `out = `+recv+`.`+mem+`(n) == m`, opts(), true)
 				expectRun(t, `out = `+recv+`.`+mem+`(a) == b`, opts(), true)
 			}
 		}
-		expectRun(t, `out = [[3, 1].first(n), [3, 1].last(n), [3, 1].min(n), [3, 1].max(n), [3, 1].sum(n), [3, 1].avg(n), "ab".first(n), range(1, 3).sum(a)]`, opts(), ARR{3, 1, 1, 3, 4, 2, "a", 3})
+		expectRun(t, `out = [[3, 1].first(n), [3, 1].last(n), [3, 1].min(n), [3, 1].max(n), [3, 1].sum(n), [3, 1].avg(n), "ab".first(n), range(1, 3).sum()]`, opts(), ARR{3, 1, 1, 3, 4, 2, "a", 3})
+		expectError(t, `out = range(1, 3).sum(a)`, opts(), "invalid_argument_type: (sum) argument default expects type int, got string_array")
 		// as a plain host value (box) is answered in the same places
 		expectRun(t, `out = [[q, 1].contains(q), q in [1, q], [1, q].index(q), [q, 1].keep(q).len(), [q, 1].replace(q, 2) == [2, 1], [].first(q) == q, [1].max(q)]`, opts(), ARR{true, true, 1, 1, true, true, 1})
 		// … and a text, range or dict receiver refuses it as it refuses a plain host value (box): the same error,
@@ -711,19 +717,24 @@ func TestHostCallableKeepsEqualityAndTruth(t *testing.T) {
 			{`"ab"`, "text content (symbols, octets, or text)", textForms},
 			{`runes("ab")`, "text content (symbols, octets, or text)", textForms},
 			{`bytes("ab")`, "text content (octets, symbols, or text)", textForms},
-			{`range(0, 3)`, "int (the element type)", []string{`contains(%s)`, `contains_only(%s)`, `count(%s)`, `index(%s)`, `index_last(%s)`}},
+			{`range(0, 3)`, "int", []string{`contains(%s)`, `contains_only(%s)`, `count(%s)`, `index(%s)`, `index_last(%s)`}},
 		} {
 			for _, form := range recv.forms {
 				name := form[:strings.Index(form, "(")]
 				for v, tn := range map[string]string{"q": "box", "n": "counter", "a": "string-array"} {
 					src := "out = " + recv.src + "." + fmt.Sprintf(form, v)
-					expectErrorHint(t, src, opts(), "invalid_argument_type: ("+name+") argument expects type "+recv.expects+", got "+tn, "")
+					arg, got := "argument", tn // a header-declared receiver names the parameter and the static type name
+					if strings.HasPrefix(recv.src, "range(") {
+						arg, got = "argument x", strings.ReplaceAll(tn, "-", "_")
+					}
+					expectErrorHint(t, src, opts(), "invalid_argument_type: ("+name+") "+arg+" expects type "+recv.expects+", got "+got, "")
 				}
 			}
 		}
 		for v, tn := range map[string]string{"q": "box", "n": "counter", "a": "string-array"} {
-			expectErrorHint(t, `out = dict({a: 1}).contains(`+v+`)`, opts(), "invalid_argument_type: (contains) argument expects type a key (text, rune or byte), got "+tn, "")
-			expectErrorHint(t, `out = dict({a: 1}).count(`+v+`)`, opts(), "invalid_argument_type: (count) argument expects type a key (text, rune or byte), got "+tn, "")
+			static := strings.ReplaceAll(tn, "-", "_") // a typed parameter's refusal names the static type name
+			expectErrorHint(t, `out = dict({a: 1}).contains(`+v+`)`, opts(), "invalid_argument_type: (contains) argument x expects type string, got "+static, "")
+			expectErrorHint(t, `out = dict({a: 1}).count(`+v+`)`, opts(), "invalid_argument_type: (count) argument x expects type string, got "+static, "")
 			expectErrorHint(t, `out = `+v+` in "ab"`, opts(), "invalid_argument_type: (in) argument expects type text content (symbols, octets, or text), got "+tn, "")
 		}
 		expectErrorHint(t, `out = n in dict({"Counter(3)": 1})`, opts(), "invalid_argument_type: (in) argument operand expects type a key (text, rune or byte), got counter", "")
@@ -731,7 +742,7 @@ func TestHostCallableKeepsEqualityAndTruth(t *testing.T) {
 		// the index, a key write and get refuse it as they refuse a date
 		expectErrorHint(t, `out = dict({"Counter(3)": 1})[n]`, opts(), "invalid_index_type: (key access) expected string, got counter", "")
 		expectErrorHint(t, `d := dict({}); d[n] = 1`, opts(), "invalid_index_type: (key assign) expected string, got counter", "")
-		expectErrorHint(t, `out = dict({"Counter(3)": 1}).get(n, 0)`, opts(), "invalid_index_type: (key access) expected string, got counter", "")
+		expectErrorHint(t, `out = dict({"Counter(3)": 1}).get(n, 0)`, opts(), "invalid_index_type: (get) argument key expects type string | array | range, got counter", "")
 		expectErrorHint(t, `out = {"Counter(3)": 1}[n]`, opts(), "invalid_index_type: (key access) expected string, got counter", "")
 		expectErrorHint(t, `out = dict({"2026-01-01": 1})[d"2026-01-01"]`, opts(), "invalid_index_type: (key access) expected string, got date", "")
 		expectErrorHint(t, `out = n in "ab"`, opts(), "invalid_argument_type: (in) argument expects type text content (symbols, octets, or text), got counter", "")
@@ -1126,7 +1137,7 @@ func TestEmbedderModuleConversionNames(t *testing.T) {
 		Type(232, "conv_owned.thing", core.ValueTypeDescr{Methods: []core.Method{members.Int: core.NewPureMethod("(lo, hi)", noop)}})
 	err := owned.Register()
 	require.Error(t, err)
-	require.True(t, strings.Contains(err.Error(), "(int) is a conversion: it must be pure with the template ([any default])"), err.Error())
+	require.True(t, strings.Contains(err.Error(), "(int) is a conversion: it must be pure with the template ([int ?default])"), err.Error())
 	require.True(t, core.ModuleByType(231) == nil, "a refused module is not registered")
 }
 

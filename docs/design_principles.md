@@ -20,7 +20,9 @@ value); transformations, predicates, counts and plural answers are total. A miss
 in the receiver, in a table, or in a searched range given as an argument; a calculation whose arguments admit no
 answer is `invalid_value`. A miss raises (`not_found`; a positional
 or key read `index_out_of_bounds` / `key_not_found`, a conversion `conversion`) unless the member form's trailing
-`[default]` is given, answered as-is; the free form takes no default. `undefined` answers only a `?` slot (P-3) and
+`[default]` is given, answered instead — on `array`, `dict`, `range` and `bool` a value of the answer's type or
+`undefined` (another type raises `invalid_argument_type`), on the other types any value, answered as given; the free
+form takes no default. `undefined` answers only a `?` slot (P-3) and
 the absent parts of a structured answer, which stay loud through P-21.
 
 **Check.** Can this call, on bad input, answer something a script could mistake for a result? Is the failure misuse
@@ -127,8 +129,10 @@ name is a second operation hiding behind it.
 **Rule.** What a name's argument is never depends on the argument's type. A function argument gets a suffix exactly
 when it replaces a criterion the plain name has — `_if` replaces "equals this value", `_by` "the element itself", `_with` the
 ordering; a function that is the operation's own subject keeps the plain name (`map`, `reduce`, `any`, `take_while`).
-A function is never the default of `first`, `last`, `min`, `max`, `sum`, `avg`; other default slots take any value
-([types.md](types.md#one-name-one-argument-role)).
+A function is never the default of `first`, `last`, `min`, `max`, `sum`, `avg`. On `array`, `dict`, `range` and
+`bool` another default slot takes what the answer can be — any value where the answer is an element of an array
+(`get`, `first_if`, `min_by`), an `int` or `undefined` where it is a position (`index`, `index_if`) or a range's
+element; on the other types it takes any value ([types.md](types.md#one-name-one-argument-role)).
 
 **Check.** Does the call make sense with the function taken away? If yes (`keep(3)`, `sort()`), the function form
 takes a suffix; if no (`map()`), the name is plain.

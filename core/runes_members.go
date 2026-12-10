@@ -51,7 +51,7 @@ func runesFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // u"abc"[1:?99]                   // => u"bc" — a soft bound clamps
 // ```
 //
-//kavun:member slice pure ([start[, end]]) -> runes
+//kavun:member slice pure func(int ?start, int ?end) runes
 func runesSlice(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	s, e, err := readSliceArgs(id.String(), args)
 	if err != nil {
@@ -958,7 +958,7 @@ func runesReverseInPlace(_ VM, v Value, id member.ID, args []Value) (Value, erro
 //
 //kavun:member for_each pure (fn) -> runes
 func runesForEach(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
-	cb, err := readElemCallback(vm, "for_each", args)
+	cb, err := readElemCallback(vm, "for_each", "fn", args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -1135,7 +1135,7 @@ func runesChunkView(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // v[0] = 'X'                      // sv is now u"aXcdef"
 // ```
 //
-//kavun:member slice_view pure ([start[, end]]) -> runes
+//kavun:member slice_view pure func(int ?start, int ?end) runes
 func runesSliceView(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "slice_view"
 	s, e, err := readSliceArgs(name, args)
@@ -1351,7 +1351,7 @@ func runesInsertInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 // u"abcd".splice(1)               // => u"a" — no count: delete to the end
 // ```
 //
-//kavun:member splice pure ([start[, delete_count]]) | (start, delete_count, ...items) -> runes
+//kavun:member splice pure ([start]) | (start, delete_count, ...items) -> runes
 func runesSplice(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	elems := (*Runes)(v.Ptr).Elements
 	start, end, err := readSpliceRange("splice", args, len(elems))
@@ -1376,7 +1376,7 @@ func runesSplice(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 
 // In-place twin of `splice`.
 //
-//kavun:member splice_in_place impure ([start[, delete_count]]) | (start, delete_count, ...items) -> runes
+//kavun:member splice_in_place impure ([start]) | (start, delete_count, ...items) -> runes
 func runesSpliceInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "splice_in_place"
 	if v.Immutable {
@@ -1418,7 +1418,7 @@ func runesSpliceInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 //kavun:member map pure (fn) -> runes
 func runesMap(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "map"
-	cb, err := readElemCallback(vm, name, args)
+	cb, err := readElemCallback(vm, name, "fn", args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -1460,7 +1460,7 @@ func runesMap(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 func runesFlatMap(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	// Each callback result is appended as a run, a single element being a run of one.
 	const name = "flat_map"
-	cb, err := readElemCallback(vm, name, args)
+	cb, err := readElemCallback(vm, name, "fn", args)
 	if err != nil {
 		return Undefined, err
 	}

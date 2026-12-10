@@ -74,7 +74,7 @@ func stringFreeze(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 // "hello"[3:?99]               // => "lo" — a soft bound clamps
 // ```
 //
-//kavun:member slice pure ([start[, end]]) -> string
+//kavun:member slice pure func(int ?start, int ?end) string
 func stringSlice(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	s, e, err := readSliceArgs(id.String(), args)
 	if err != nil {
@@ -1294,7 +1294,7 @@ func stringInsert(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // "ab".splice(5, 1)            // Error: index_out_of_bounds: 5 out of range [0, 2]
 // ```
 //
-//kavun:member splice pure ([start[, delete_count]]) | (start, delete_count, ...items) -> string
+//kavun:member splice pure ([start]) | (start, delete_count, ...items) -> string
 func stringSplice(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	elems := text.DecodeText(*(*string)(v.Ptr))
 	start, end, err := readSpliceRange("splice", args, len(elems))
@@ -1333,7 +1333,7 @@ func stringSplice(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 func stringMap(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	// A callback result is one symbol when it is an in-range int, a byte or a rune.
 	const name = "map"
-	cb, err := readElemCallback(vm, name, args)
+	cb, err := readElemCallback(vm, name, "fn", args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -1375,7 +1375,7 @@ func stringMap(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 func stringFlatMap(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	// Each callback result is appended as a run, a single element being a run of one.
 	const name = "flat_map"
-	cb, err := readElemCallback(vm, name, args)
+	cb, err := readElemCallback(vm, name, "fn", args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -1523,7 +1523,7 @@ func stringPascalCase(_ VM, v Value, id member.ID, args []Value) (Value, error) 
 //
 //kavun:member for_each pure (fn) -> string
 func stringForEach(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
-	cb, err := readElemCallback(vm, "for_each", args)
+	cb, err := readElemCallback(vm, "for_each", "fn", args)
 	if err != nil {
 		return Undefined, err
 	}

@@ -7,7 +7,6 @@ import (
 	"github.com/jokruger/kavun/core/member/members"
 	"github.com/jokruger/kavun/core/token/tokens"
 	"github.com/jokruger/kavun/core/value"
-	"github.com/jokruger/kavun/errs"
 	"github.com/jokruger/kavun/internal/seq"
 	"github.com/jokruger/kavun/internal/text"
 )
@@ -34,14 +33,14 @@ import (
 // `concat_first` is O(n) — it rebuilds the array. When building front-first in a loop, accumulate with
 // `concat`/`push` and `reverse()` once at the end.
 //
-//kavun:member concat pure (...xs) -> array
+//kavun:member concat pure func(array ...xs) array
 func arrayConcat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return arrayTypeConcat(v, id.String(), "push", args, false)
 }
 
 // Join the argument arrays at the front, in argument order; see [`concat`](#concat).
 //
-//kavun:member concat_first pure (...xs) -> array
+//kavun:member concat_first pure func(array ...xs) array
 func arrayConcatFirst(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	items, err := arrayConcatItems(id.String(), "push_first", args)
 	if err != nil {
@@ -63,7 +62,7 @@ func arrayConcatFirst(_ VM, v Value, id member.ID, args []Value) (Value, error) 
 // [2].push_first(0, 1)         // => [0, 1, 2]
 // ```
 //
-//kavun:member push pure (...items) -> array
+//kavun:member push pure func(any ...items) array
 func arrayPush(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	elems := (*Array)(v.Ptr).Elements
 	out := make([]Value, 0, len(elems)+len(args))
@@ -74,7 +73,7 @@ func arrayPush(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 
 // Add each argument at the front as exactly one element, in argument order; see [`push`](#push).
 //
-//kavun:member push_first pure (...items) -> array
+//kavun:member push_first pure func(any ...items) array
 func arrayPushFirst(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	elems := (*Array)(v.Ptr).Elements
 	out := make([]Value, 0, len(args)+len(elems))
@@ -94,7 +93,7 @@ func arrayPushFirst(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // [1, 2].insert(3, 9)          // Error: index_out_of_bounds: (insert) 3 out of range [0, 2]
 // ```
 //
-//kavun:member insert pure (i, ...items) -> array
+//kavun:member insert pure func(int i, any ...items) array
 func arrayInsert(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	elems := (*Array)(v.Ptr).Elements
 	at, err := readEditPos("insert", args, len(elems))
@@ -118,7 +117,7 @@ func arrayInsert(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // [1, 2].splice(5)                   // Error: index_out_of_bounds: (splice, start index) 5 out of range [0, 2]
 // ```
 //
-//kavun:member splice pure ([start[, delete_count]]) | (start, delete_count, ...items) -> array
+//kavun:member splice pure func(int start = 0) | func(int start, int delete_count, any ...items) array
 func arraySplice(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	elems := (*Array)(v.Ptr).Elements
 	start, end, err := readSpliceRange("splice", args, len(elems))
@@ -155,7 +154,7 @@ func arraySplice(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // [].remove(func(x) { return x > 1 })        // Error: invalid_argument_type — the test form is remove_if
 // ```
 //
-//kavun:member remove pure (x, ...more) -> array
+//kavun:member remove pure func(any x, any ...more) array
 func arrayRemove(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	out, err := arrayFiltered("remove", "remove_if", v, args, false)
 	if err != nil {
@@ -175,7 +174,7 @@ func arrayRemove(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // [1, 2].keep()                // Error: wrong_num_arguments
 // ```
 //
-//kavun:member keep pure (x, ...more) -> array
+//kavun:member keep pure func(any x, any ...more) array
 func arrayKeep(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	out, err := arrayFiltered("keep", "keep_if", v, args, true)
 	if err != nil {
@@ -195,7 +194,7 @@ func arrayKeep(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // [1, 2].remove_if(2)                                     // Error: invalid_argument_type — a test is a function
 // ```
 //
-//kavun:member remove_if pure (pred) -> array
+//kavun:member remove_if pure func(function pred) array
 func arrayRemoveIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	out, err := arrayFilteredIf(vm, id.String(), v, args, false)
 	if err != nil {
@@ -211,7 +210,7 @@ func arrayRemoveIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 // [0, 1, "", "a"].keep_if(is_true)                     // => [1, "a"]
 // ```
 //
-//kavun:member keep_if pure (pred) -> array
+//kavun:member keep_if pure func(function pred) array
 func arrayKeepIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	out, err := arrayFilteredIf(vm, id.String(), v, args, true)
 	if err != nil {
@@ -235,7 +234,7 @@ func arrayKeepIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 // [1].separate(func(x) { return x > 0 })      // Error: invalid_argument_type — the test form is separate_if
 // ```
 //
-//kavun:member separate pure (x, ...more) -> array
+//kavun:member separate pure func(any x, any ...more) array kept, array rest
 func arraySeparate(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return arraySeparated(id.String(), v, args)
 }
@@ -253,7 +252,7 @@ func arraySeparate(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // odds                                                      // => [6]
 // ```
 //
-//kavun:member separate_if pure (pred) -> array
+//kavun:member separate_if pure func(function pred) array kept, array rest
 func arraySeparateIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	return arraySeparatedIf(vm, id.String(), v, args)
 }
@@ -276,9 +275,9 @@ func arraySeparateIf(vm VM, v Value, id member.ID, args []Value) (Value, error) 
 // [].contains(func(x) { return x })  // Error: invalid_argument_type — the test form is contains_if
 // ```
 //
-//kavun:member contains pure (x, ...more) -> bool
+//kavun:member contains pure func(any x, any ...more) bool
 func arrayContains(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	set, err := arrayReadElements("contains", "contains_if or any", args)
+	set, err := arrayReadElements("contains", "contains_if or any", args, "x", "more")
 	if err != nil {
 		return Undefined, err
 	}
@@ -297,7 +296,7 @@ func arrayContains(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // [].contains_if(func(x) { return true })           // => false
 // ```
 //
-//kavun:member contains_if pure (pred) -> bool
+//kavun:member contains_if pure func(function pred) bool
 func arrayContainsIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	hit, err := arraySomeIf(vm, id.String(), v, args)
 	if err != nil {
@@ -321,9 +320,9 @@ func arrayContainsIf(vm VM, v Value, id member.ID, args []Value) (Value, error) 
 // [1, 2].contains_only(xs...)       // => true
 // ```
 //
-//kavun:member contains_only pure (x, ...more) -> bool
+//kavun:member contains_only pure func(any x, any ...more) bool
 func arrayContainsOnly(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	set, err := arrayReadElements("contains_only", "contains_only_if or all", args)
+	set, err := arrayReadElements("contains_only", "contains_only_if or all", args, "x", "more")
 	if err != nil {
 		return Undefined, err
 	}
@@ -341,7 +340,7 @@ func arrayContainsOnly(_ VM, v Value, _ member.ID, args []Value) (Value, error) 
 // [2, 4].contains_only_if(func(x) { return x % 2 == 0 })   // => true
 // ```
 //
-//kavun:member contains_only_if pure (pred) -> bool
+//kavun:member contains_only_if pure func(function pred) bool
 func arrayContainsOnlyIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	hit, err := arrayEveryIf(vm, id.String(), v, args)
 	if err != nil {
@@ -363,9 +362,9 @@ func arrayContainsOnlyIf(vm VM, v Value, id member.ID, args []Value) (Value, err
 // [1, 2].count()                     // Error: wrong_num_arguments
 // ```
 //
-//kavun:member count pure (x, ...more) -> int
+//kavun:member count pure func(any x, any ...more) int
 func arrayCount(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	set, err := arrayReadElements("count", "count_if", args)
+	set, err := arrayReadElements("count", "count_if", args, "x", "more")
 	if err != nil {
 		return Undefined, err
 	}
@@ -388,9 +387,9 @@ func arrayCount(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // [1, 0, undefined, "", 2].count_if(is_true)       // => 2
 // ```
 //
-//kavun:member count_if pure (pred) -> int
+//kavun:member count_if pure func(function pred) int
 func arrayCountIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
-	cb, err := readElemCallback(vm, id.String(), args)
+	cb, err := readElemCallback(vm, id.String(), "pred", args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -423,7 +422,7 @@ func arrayCountIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 // [1, 2].any()                                // Error: wrong_num_arguments
 // ```
 //
-//kavun:member any pure (pred) -> bool
+//kavun:member any pure func(function pred) bool
 func arrayAny(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	hit, err := arraySomeIf(vm, id.String(), v, args)
 	if err != nil {
@@ -434,7 +433,7 @@ func arrayAny(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Report whether every element passes the test; `true` on an empty array; see [`any`](#any).
 //
-//kavun:member all pure (pred) -> bool
+//kavun:member all pure func(function pred) bool
 func arrayAll(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	hit, err := arrayEveryIf(vm, id.String(), v, args)
 	if err != nil {
@@ -445,7 +444,7 @@ func arrayAll(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Report whether no element passes the test; `true` on an empty array; see [`any`](#any).
 //
-//kavun:member none pure (pred) -> bool
+//kavun:member none pure func(function pred) bool
 func arrayNone(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	hit, err := arraySomeIf(vm, id.String(), v, args)
 	if err != nil {
@@ -461,8 +460,8 @@ func arrayNone(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 // `index` and [`index_last`](#index_last) locate a value; [`index_if`](#index_if) and
 // [`index_last_if`](#index_last_if) locate an element passing a test. A function raises here.
 //
-// Never variadic — the optional trailing argument is always the miss default, never a second value to match; it
-// is answered as-is, `undefined` included. The value to locate is required. To ask only whether the element is
+// Never variadic — the optional trailing argument is always the miss default, never a second value to match: a
+// position (an `int`) or `undefined`, answered on a miss; any other type raises `invalid_argument_type`. The value to locate is required. To ask only whether the element is
 // there, test membership with `x in xs`.
 //
 // ```go
@@ -478,16 +477,24 @@ func arrayNone(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 // [].index(func(x) { return x > 1 })   // Error: invalid_argument_type — the test form is index_if
 // ```
 //
-//kavun:member index pure (x[, default]) -> int
+//kavun:member index pure func(any x[, int ?default]) int ?index
 func arrayIndex(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+	args, err := withDefault(args, 1, intDefault(v.Type, "index"), func() error { return arrayNeedle("index", "index_if", args[0]) })
+	if err != nil {
+		return Undefined, err
+	}
 	return arrayLocate("index", "index_if", v, args, false)
 }
 
 // Answer the last position of an element equal to `x`; a miss raises `not_found` unless the `default` is given;
 // see [`index`](#index).
 //
-//kavun:member index_last pure (x[, default]) -> int
+//kavun:member index_last pure func(any x[, int ?default]) int ?index
 func arrayIndexLast(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+	args, err := withDefault(args, 1, intDefault(v.Type, "index_last"), func() error { return arrayNeedle("index_last", "index_last_if", args[0]) })
+	if err != nil {
+		return Undefined, err
+	}
 	return arrayLocate("index_last", "index_last_if", v, args, true)
 }
 
@@ -505,16 +512,30 @@ func arrayIndexLast(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // [1, 2].contains_if(func(x) { return x > 5 })       // => false — the membership test
 // ```
 //
-//kavun:member index_if pure (pred[, default]) -> int
+//kavun:member index_if pure func(function pred[, int ?default]) int ?index
 func arrayIndexIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, err := withDefault(args, 1, intDefault(v.Type, id.String()), func() error {
+		_, err := readElemCallback(vm, id.String(), "pred", args)
+		return err
+	})
+	if err != nil {
+		return Undefined, err
+	}
 	return arrayLocateIf(vm, id.String(), v, args, false)
 }
 
 // Answer the last position of an element that passes the test; a miss raises `not_found` unless the `default` is
 // given; see [`index_if`](#index_if).
 //
-//kavun:member index_last_if pure (pred[, default]) -> int
+//kavun:member index_last_if pure func(function pred[, int ?default]) int ?index
 func arrayIndexLastIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, err := withDefault(args, 1, intDefault(v.Type, id.String()), func() error {
+		_, err := readElemCallback(vm, id.String(), "pred", args)
+		return err
+	})
+	if err != nil {
+		return Undefined, err
+	}
 	return arrayLocateIf(vm, id.String(), v, args, true)
 }
 
@@ -536,7 +557,7 @@ func arrayIndexLastIf(vm VM, v Value, id member.ID, args []Value) (Value, error)
 // [].trim(func(x) { return x == 0 })   // Error: invalid_argument_type — the test form is trim_if
 // ```
 //
-//kavun:member trim pure (...set) -> array
+//kavun:member trim pure func(any ...set) array
 func arrayTrim(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	out, err := arrayTrimmed("trim", "trim_if", v, args, true, true)
 	if err != nil {
@@ -547,7 +568,7 @@ func arrayTrim(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 
 // Drop the leading elements that belong to the set (`undefined` with no argument); see [`trim`](#trim).
 //
-//kavun:member trim_start pure (...set) -> array
+//kavun:member trim_start pure func(any ...set) array
 func arrayTrimStart(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	out, err := arrayTrimmed("trim_start", "trim_start_if", v, args, true, false)
 	if err != nil {
@@ -558,7 +579,7 @@ func arrayTrimStart(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 
 // Drop the trailing elements that belong to the set (`undefined` with no argument); see [`trim`](#trim).
 //
-//kavun:member trim_end pure (...set) -> array
+//kavun:member trim_end pure func(any ...set) array
 func arrayTrimEnd(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	out, err := arrayTrimmed("trim_end", "trim_end_if", v, args, false, true)
 	if err != nil {
@@ -582,7 +603,7 @@ func arrayTrimEnd(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // [1].trim_if(0)                                             // Error: invalid_argument_type — a test is a function
 // ```
 //
-//kavun:member trim_if pure (pred) -> array
+//kavun:member trim_if pure func(function pred) array
 func arrayTrimIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	elems, lo, hi, err := arrayPassingEnds(vm, id.String(), v, args, true, true)
 	if err != nil {
@@ -595,7 +616,7 @@ func arrayTrimIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 //
 // The same operation as [`drop_while`](#drop_while).
 //
-//kavun:member trim_start_if pure (pred) -> array
+//kavun:member trim_start_if pure func(function pred) array
 func arrayTrimStartIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	elems, lo, _, err := arrayPassingEnds(vm, id.String(), v, args, true, false)
 	if err != nil {
@@ -606,7 +627,7 @@ func arrayTrimStartIf(vm VM, v Value, id member.ID, args []Value) (Value, error)
 
 // Drop the trailing run of elements that pass the test; see [`trim_if`](#trim_if).
 //
-//kavun:member trim_end_if pure (pred) -> array
+//kavun:member trim_end_if pure func(function pred) array
 func arrayTrimEndIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	elems, _, hi, err := arrayPassingEnds(vm, id.String(), v, args, false, true)
 	if err != nil {
@@ -628,7 +649,7 @@ func arrayTrimEndIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 // [].drop_while(func(x) { return true })              // => []
 // ```
 //
-//kavun:member take_while pure (pred) -> array
+//kavun:member take_while pure func(function pred) array
 func arrayTakeWhile(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	elems, lo, _, err := arrayPassingEnds(vm, id.String(), v, args, true, false)
 	if err != nil {
@@ -640,7 +661,7 @@ func arrayTakeWhile(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 // Answer the elements after the leading run that passes the test; the same operation as
 // [`trim_start_if`](#trim_start_if); see [`take_while`](#take_while).
 //
-//kavun:member drop_while pure (pred) -> array
+//kavun:member drop_while pure func(function pred) array
 func arrayDropWhile(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	elems, lo, _, err := arrayPassingEnds(vm, id.String(), v, args, true, false)
 	if err != nil {
@@ -662,7 +683,7 @@ func arrayDropWhile(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 // [1, 2].remove_prefix(1)                 // Error: invalid_argument_type — wrap one element: [1]
 // ```
 //
-//kavun:member remove_prefix pure (x, ...more) -> array
+//kavun:member remove_prefix pure func(array x, array ...more) array
 func arrayRemovePrefix(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	out, err := arrayWithoutAnchored("remove_prefix", v, args, false)
 	if err != nil {
@@ -674,7 +695,7 @@ func arrayRemovePrefix(_ VM, v Value, _ member.ID, args []Value) (Value, error) 
 // Remove the run — or the longest of a set of runs — once, anchored at the back; absent → unchanged; see
 // [`remove_prefix`](#remove_prefix).
 //
-//kavun:member remove_suffix pure (x, ...more) -> array
+//kavun:member remove_suffix pure func(array x, array ...more) array
 func arrayRemoveSuffix(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	out, err := arrayWithoutAnchored("remove_suffix", v, args, true)
 	if err != nil {
@@ -696,7 +717,7 @@ func arrayRemoveSuffix(_ VM, v Value, _ member.ID, args []Value) (Value, error) 
 // [1, 2, 3].has_prefix(1)            // Error: invalid_argument_type — wrap one element: [1]
 // ```
 //
-//kavun:member has_prefix pure (x, ...more) -> bool
+//kavun:member has_prefix pure func(array x, array ...more) bool
 func arrayHasPrefix(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	best, err := arrayAnchoredRun("has_prefix", v, args, false)
 	if err != nil {
@@ -707,7 +728,7 @@ func arrayHasPrefix(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 
 // Report whether the array ends with the run, or with any of a set of runs; see [`has_prefix`](#has_prefix).
 //
-//kavun:member has_suffix pure (x, ...more) -> bool
+//kavun:member has_suffix pure func(array x, array ...more) bool
 func arrayHasSuffix(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	best, err := arrayAnchoredRun("has_suffix", v, args, true)
 	if err != nil {
@@ -730,7 +751,7 @@ func arrayHasSuffix(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // [1, 2].replace(func(x) { return x > 1 }, 0)   // Error: invalid_argument_type — the test form is replace_if
 // ```
 //
-//kavun:member replace pure (old, new) -> array
+//kavun:member replace pure func(any old, any new) array
 func arrayReplace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	out, err := arrayReplaced("replace", "replace_if", v, args)
 	if err != nil {
@@ -751,7 +772,7 @@ func arrayReplace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // [1, 2].replace_if(1, 0)                                    // Error: invalid_argument_type — a test is a function
 // ```
 //
-//kavun:member replace_if pure (pred, new) -> array
+//kavun:member replace_if pure func(function pred, any new) array
 func arrayReplaceIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	out, err := arrayReplacedIf(vm, id.String(), v, args)
 	if err != nil {
@@ -773,7 +794,7 @@ func arrayReplaceIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 // [1, 2].pad_start(1, 0)     // => [1, 2] — width below length: no-op
 // ```
 //
-//kavun:member pad_start pure (n[, fill]) -> array
+//kavun:member pad_start pure func(int n, any ?fill) array
 func arrayPadStart(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	out, err := arrayPadded("pad_start", v, args, true)
 	if err != nil {
@@ -784,7 +805,7 @@ func arrayPadStart(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 
 // Pad at the back with the fill element until length `n`; see [`pad_start`](#pad_start).
 //
-//kavun:member pad_end pure (n[, fill]) -> array
+//kavun:member pad_end pure func(int n, any ?fill) array
 func arrayPadEnd(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	out, err := arrayPadded("pad_end", v, args, false)
 	if err != nil {
@@ -806,9 +827,9 @@ func arrayPadEnd(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // [1, undefined, 2].map(func(x) { return x })    // => [1, undefined, 2]
 // ```
 //
-//kavun:member map pure (fn) -> array
+//kavun:member map pure func(function fn) array
 func arrayMap(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
-	cb, err := readElemCallback(vm, "map", args)
+	cb, err := readElemCallback(vm, "map", "fn", args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -834,9 +855,9 @@ func arrayMap(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 // [1, 2, 3].flat_map(func(x) { if x == 2 { return undefined }; return x })   // => [1, 3]
 // ```
 //
-//kavun:member flat_map pure (fn) -> array
+//kavun:member flat_map pure func(function fn) array
 func arrayFlatMap(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
-	cb, err := readElemCallback(vm, "flat_map", args)
+	cb, err := readElemCallback(vm, "flat_map", "fn", args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -868,7 +889,7 @@ func arrayFlatMap(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 // [1, 2, 3].reduce(0, func(acc, i, v) { return acc + i * v })   // => 8
 // ```
 //
-//kavun:member reduce pure (init, fn) -> value
+//kavun:member reduce pure func(any init, function fn) any
 func arrayReduce(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	acc, cb, err := readReduceArgs(vm, args)
 	if err != nil {
@@ -896,9 +917,9 @@ func arrayReduce(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 // r      // => [1, 2, 3] — the receiver
 // ```
 //
-//kavun:member for_each pure (fn) -> array
+//kavun:member for_each pure func(function fn) array
 func arrayForEach(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
-	cb, err := readElemCallback(vm, "for_each", args)
+	cb, err := readElemCallback(vm, "for_each", "fn", args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -928,7 +949,7 @@ func arrayForEach(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 // [2, undefined, 1].sort()     // Error: invalid_binary_operator — undefined has no order
 // ```
 //
-//kavun:member sort pure () -> array
+//kavun:member sort pure func() array
 func arraySort(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return arrayFnSort(id.String(), v, false, false)
 }
@@ -944,7 +965,7 @@ func arraySort(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // [1.0, 1, 2].sort().reverse() // => [2, 1, 1.0] — ties reversed
 // ```
 //
-//kavun:member rsort pure () -> array
+//kavun:member rsort pure func() array
 func arrayRsort(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return arrayFnSort(id.String(), v, false, true)
 }
@@ -969,7 +990,7 @@ func arrayRsort(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // [1, "a"].sort_by(x => x)                                    // Error: invalid_binary_operator
 // ```
 //
-//kavun:member sort_by pure (fn, ...more) -> array
+//kavun:member sort_by pure func(function fn, function ...more) array
 func arraySortBy(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	return arraySortedBy(vm, id.String(), v, args, false, false)
 }
@@ -985,7 +1006,7 @@ func arraySortBy(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 // ["bb", "a", "cc"].rsort_by(s => s.len(), s => s)            // => ["cc", "bb", "a"]
 // ```
 //
-//kavun:member rsort_by pure (fn, ...more) -> array
+//kavun:member rsort_by pure func(function fn, function ...more) array
 func arrayRsortBy(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	return arraySortedBy(vm, id.String(), v, args, false, true)
 }
@@ -1005,7 +1026,7 @@ func arrayRsortBy(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 // [1, 2].sort_with(a => true)                                             // Error: invalid_value — f/2 only
 // ```
 //
-//kavun:member sort_with pure (before) -> array
+//kavun:member sort_with pure func(function before) array
 func arraySortWith(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	return arraySortedWith(vm, id.String(), v, args, false)
 }
@@ -1028,7 +1049,7 @@ func arraySortWith(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 // [].min_by(x => x)                  // Error: not_found
 // ```
 //
-//kavun:member min_by pure (fn[, default]) -> value
+//kavun:member min_by pure func(function fn[, any default]) any
 func arrayMinBy(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	return arrayExtremeBy(vm, id.String(), v, args, false)
 }
@@ -1036,7 +1057,7 @@ func arrayMinBy(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 // Answer the element whose `fn` result is largest; an empty array raises unless a default is given; see
 // [`min_by`](#min_by).
 //
-//kavun:member max_by pure (fn[, default]) -> value
+//kavun:member max_by pure func(function fn[, any default]) any
 func arrayMaxBy(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	return arrayExtremeBy(vm, id.String(), v, args, true)
 }
@@ -1053,7 +1074,7 @@ func arrayMaxBy(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 // ["a", "b"].unique_by(s => s.upper)                                          // Error: invalid_value
 // ```
 //
-//kavun:member unique_by pure (fn) -> array
+//kavun:member unique_by pure func(function fn) array
 func arrayUniqueByMember(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	out, err := arrayUniqueBy(vm, id.String(), v, args)
 	if err != nil {
@@ -1074,7 +1095,7 @@ func arrayUniqueByMember(vm VM, v Value, id member.ID, args []Value) (Value, err
 // ["a", "b"].dedup_by(s => s.lower)               // Error: invalid_value
 // ```
 //
-//kavun:member dedup_by pure (fn) -> array
+//kavun:member dedup_by pure func(function fn) array
 func arrayDedupByMember(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	out, err := arrayDedupBy(vm, id.String(), v, args)
 	if err != nil {
@@ -1100,10 +1121,10 @@ func arrayDedupByMember(vm VM, v Value, id member.ID, args []Value) (Value, erro
 // [1, 2].group_by(x => [x])                  // Error: conversion
 // ```
 //
-//kavun:member group_by pure (fn) -> dict
+//kavun:member group_by pure func(function fn) dict
 func arrayGroupBy(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
-	cb, err := readElemCallback(vm, name, args)
+	cb, err := readElemCallback(vm, name, "fn", args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -1139,10 +1160,10 @@ func arrayGroupBy(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 // ["x", "y", "x"].count_by(x => x)                         // => dict({"x": 2, "y": 1})
 // ```
 //
-//kavun:member count_by pure (fn) -> dict
+//kavun:member count_by pure func(function fn) dict
 func arrayCountBy(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
-	cb, err := readElemCallback(vm, name, args)
+	cb, err := readElemCallback(vm, name, "fn", args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -1167,7 +1188,7 @@ func arrayCountBy(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Reverse the order of the elements; see [`sort`](#sort).
 //
-//kavun:member reverse pure () -> array
+//kavun:member reverse pure func() array
 func arrayReverse(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*Array)(v.Ptr)
 	n := len(o.Elements)
@@ -1193,7 +1214,7 @@ func arrayReverse(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // [f].dedup()                  // Error: invalid_value
 // ```
 //
-//kavun:member dedup pure () -> array
+//kavun:member dedup pure func() array
 func arrayDedup(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	out, err := arrayDeduped(id.String(), (*Array)(v.Ptr).Elements)
 	if err != nil {
@@ -1216,7 +1237,7 @@ func arrayDedup(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // [f].unique()                 // Error: invalid_value
 // ```
 //
-//kavun:member unique pure () -> array
+//kavun:member unique pure func() array
 func arrayUnique(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	out, err := arrayUniqueElements(id.String(), (*Array)(v.Ptr).Elements)
 	if err != nil {
@@ -1236,7 +1257,7 @@ func arrayUnique(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // [range(0, 2), [1]].flatten()     // => [range(0, 2), 1] — only arrays unwrap
 // ```
 //
-//kavun:member flatten pure ([depth]) -> array
+//kavun:member flatten pure func(int depth = 1) array
 func arrayFlatten(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "flatten"
 	if len(args) > 1 {
@@ -1244,7 +1265,7 @@ func arrayFlatten(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	}
 	depth := 1
 	if len(args) == 1 {
-		d, err := IntArg(name, "first", args[0])
+		d, err := IntArg(name, "depth", args[0])
 		if err != nil {
 			return Undefined, err
 		}
@@ -1273,10 +1294,10 @@ func arrayFlatten(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // [1, 2, 3, 4, 5].shuffle(g)        // => [3, 5, 4, 1, 2]
 // a := [1, 2, 3]
 // a.shuffle_in_place(import("rand").generator(3))   // a is [2, 3, 1]
-// [1, 2].shuffle(5)                 // Error: invalid_argument_type: (shuffle) argument first expects type rand.generator, got int
+// [1, 2].shuffle(5)                 // Error: invalid_argument_type: (shuffle) argument g expects type rand.generator, got int
 // ```
 //
-//kavun:member shuffle impure (g) -> array
+//kavun:member shuffle impure func(rand.generator g) array
 func arrayShuffle(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	out := slices.Clone((*Array)(v.Ptr).Elements)
 	if err := shuffleWith(vm, id, args[0], out); err != nil {
@@ -1295,7 +1316,7 @@ func arrayShuffle(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 // [3, 1].first_if(x => x > 1)  // => 3
 // ```
 //
-//kavun:member first pure ([default]) -> value
+//kavun:member first pure func([any default]) any
 func arrayFirst(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*Array)(v.Ptr)
@@ -1321,7 +1342,7 @@ func arrayFirst(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // [3, 1].last_if(x => x > 1)  // => 3
 // ```
 //
-//kavun:member last pure ([default]) -> value
+//kavun:member last pure func([any default]) any
 func arrayLast(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*Array)(v.Ptr)
@@ -1353,7 +1374,7 @@ func arrayLast(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // [].last_if(func(x) { return true })                 // Error: not_found
 // ```
 //
-//kavun:member first_if pure (pred[, default]) -> value
+//kavun:member first_if pure func(function pred[, any default]) any
 func arrayFirstIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	return arrayFindIf(vm, id.String(), v, args, false)
 }
@@ -1361,7 +1382,7 @@ func arrayFirstIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 // Answer the last element that passes the test; a miss raises unless a default is given; see
 // [`first_if`](#first_if).
 //
-//kavun:member last_if pure (pred[, default]) -> value
+//kavun:member last_if pure func(function pred[, any default]) any
 func arrayLastIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	return arrayFindIf(vm, id.String(), v, args, true)
 }
@@ -1376,7 +1397,7 @@ func arrayLastIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 // [3, 1].min_by(x => -x)  // => 3
 // ```
 //
-//kavun:member min pure ([default]) -> value
+//kavun:member min pure func([any default]) any
 func arrayMin(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if len(args) > 1 {
 		return Undefined, ErrArgCount
@@ -1418,7 +1439,7 @@ func arrayMin(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // [3, 1].max_by(x => -x)  // => 1
 // ```
 //
-//kavun:member max pure ([default]) -> value
+//kavun:member max pure func([any default]) any
 func arrayMax(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if len(args) > 1 {
 		return Undefined, ErrArgCount
@@ -1460,7 +1481,7 @@ func arrayMax(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // [{n: 1}, {n: 2}].map(o => o.n).sum()  // => 3
 // ```
 //
-//kavun:member sum pure ([default]) -> value
+//kavun:member sum pure func([any default]) any
 func arraySum(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if len(args) > 1 {
 		return Undefined, ErrArgCount
@@ -1496,7 +1517,7 @@ func arraySum(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // [{n: 1}, {n: 3}].map(o => o.n).avg()  // => 2
 // ```
 //
-//kavun:member avg pure ([default]) -> value
+//kavun:member avg pure func([any default]) any
 func arrayAvg(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if len(args) > 1 {
 		return Undefined, ErrArgCount
@@ -1530,7 +1551,7 @@ func arrayAvg(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 
 // Answer the number of elements.
 //
-//kavun:member len pure () -> int
+//kavun:member len pure func() int
 func arrayLen(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*Array)(v.Ptr)
 	return IntValue(int64(len(o.Elements))), nil
@@ -1538,7 +1559,7 @@ func arrayLen(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Report whether the array has no elements.
 //
-//kavun:member is_empty pure () -> bool
+//kavun:member is_empty pure func() bool
 func arrayIsEmpty(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*Array)(v.Ptr)
 	return BoolValue(len(o.Elements) == 0), nil
@@ -1560,7 +1581,7 @@ func arrayIsEmpty(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // a[1:?99]           // => [2, 3] — a soft bound clamps
 // ```
 //
-//kavun:member slice pure ([start[, end]]) -> array
+//kavun:member slice pure func(int ?start, int ?end) array
 func arraySlice(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	s, e, err := readSliceArgs(id.String(), args)
 	if err != nil {
@@ -1583,7 +1604,7 @@ func arraySlice(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // is_view(b)     // => true
 // ```
 //
-//kavun:member slice_view pure ([start[, end]]) -> array
+//kavun:member slice_view pure func(int ?start, int ?end) array
 func arraySliceView(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "slice_view"
 	s, e, err := readSliceArgs(name, args)
@@ -1625,7 +1646,7 @@ func arraySliceView(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // [1, 2].cut(-1)                   // Error: invalid_value
 // ```
 //
-//kavun:member cut pure (...widths) -> array
+//kavun:member cut pure func(int | array | range ...widths) array
 func arrayCut(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	elems := (*Array)(v.Ptr).Elements
 	ends, err := readCutWidths(id.String(), args, len(elems), false)
@@ -1651,7 +1672,7 @@ func arrayCut(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // [1, 2, 3].cut_exact(2, 2)        // Error: index_out_of_bounds
 // ```
 //
-//kavun:member cut_exact pure (...widths) -> array
+//kavun:member cut_exact pure func(int | array | range ...widths) array
 func arrayCutExact(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	elems := (*Array)(v.Ptr).Elements
 	ends, err := readCutWidths(id.String(), args, len(elems), true)
@@ -1673,7 +1694,7 @@ func arrayCutExact(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // a                              // => [9, 2, 3, 4]
 // ```
 //
-//kavun:member chunk pure (n) -> array
+//kavun:member chunk pure func(int n) array
 func arrayChunk(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	size, err := readChunkSize("chunk", args)
 	if err != nil {
@@ -1693,7 +1714,7 @@ func arrayChunk(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 
 // Split into arrays of up to `n` elements sharing the receiver's storage, each marked as a view; see [`chunk`](#chunk).
 //
-//kavun:member chunk_view pure (n) -> array
+//kavun:member chunk_view pure func(int n) array
 func arrayChunkView(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	size, err := readChunkSize("chunk_view", args)
 	if err != nil {
@@ -1729,7 +1750,7 @@ func arrayChunkView(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // [1, [2, 3]].join(",")      // Error: conversion: ... a nested collection is not renderable in join
 // ```
 //
-//kavun:member join pure ([sep]) -> string | bytes | runes
+//kavun:member join pure func(string | runes | bytes sep = "") string | runes | bytes
 func arrayJoin(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if len(args) > 1 {
 		return Undefined, ErrArgCount
@@ -1755,10 +1776,10 @@ func arrayJoin(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // [1, 2].repeat(3)       // => [1, 2, 1, 2, 1, 2]
 // [1, 2] * 3             // => [1, 2, 1, 2, 1, 2] — the operator form
 // [1, 2].repeat(int(2.0))  // => [1, 2, 1, 2]
-// [1, 2].repeat(2.0)     // Error: invalid_argument_type: (repeat) argument first expects type int, got float
+// [1, 2].repeat(2.0)     // Error: invalid_argument_type: (repeat) argument n expects type int, got float
 // ```
 //
-//kavun:member repeat pure (n) -> array
+//kavun:member repeat pure func(int n) array
 func arrayRepeat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*Array)(v.Ptr)
@@ -1798,8 +1819,12 @@ func arrayRepeat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // [1, "a"].string()        // Error: conversion: cannot convert array to string
 // ```
 //
-//kavun:member string pure ([default]) -> string
+//kavun:member string pure func([string ?default]) string ?value
 func arrayString(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault("string", "string"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	o := (*Array)(v.Ptr)
 	// the element step is the rune conversion (string and runes are one text),
 	// so ["a","b"].string() raises — join() is the concatenative spelling
@@ -1809,8 +1834,12 @@ func arrayString(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Convert each element to one symbol of a `runes`; see [`string`](#string).
 //
-//kavun:member runes pure ([default]) -> runes
+//kavun:member runes pure func([runes ?default]) runes ?value
 func arrayRunes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault("runes", "runes"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	o := (*Array)(v.Ptr)
 	rs, err := ElementsToRunes(id.String(), o.Elements)
 	return elementsConvResult(args, err, func() Value { return NewRunesValue(rs, false) })
@@ -1818,8 +1847,12 @@ func arrayRunes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Convert each element to one octet of a `bytes`; see [`string`](#string).
 //
-//kavun:member bytes pure ([default]) -> bytes
+//kavun:member bytes pure func([bytes ?default]) bytes ?value
 func arrayBytes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault("bytes", "bytes"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	o := (*Array)(v.Ptr)
 	bs, err := ElementsToBytes(id.String(), o.Elements)
 	return elementsConvResult(args, err, func() Value { return NewBytesValue(bs, false) })
@@ -1842,8 +1875,12 @@ func arrayBytes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // [["a", 1]].record()                  // => {"a": 1}
 // ```
 //
-//kavun:member dict pure ([default]) -> dict
+//kavun:member dict pure func([dict ?default]) dict ?value
 func arrayDict(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault("dict", "dict"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	o := (*Array)(v.Ptr)
 	m, err := ElementsToEntries(id.String(), o.Elements)
 	return elementsConvResult(args, err, func() Value { return NewDictValue(m, false) })
@@ -1851,8 +1888,12 @@ func arrayDict(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Read the elements as `[key, value]` entries of a `record`; see [`dict`](#dict).
 //
-//kavun:member record pure ([default]) -> record
+//kavun:member record pure func([record ?default]) record ?value
 func arrayRecord(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault("record", "record"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	o := (*Array)(v.Ptr)
 	m, err := ElementsToEntries(id.String(), o.Elements)
 	return elementsConvResult(args, err, func() Value { return NewRecordValue(m, false) })
@@ -1866,11 +1907,15 @@ func arrayRecord(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // (`a.array() == a` is `true`; a write through the result never reaches `a`). Shared storage is
 // [`slice_view`/`chunk_view`](kavun:doc/container_semantics#views), never a conversion.
 //
-// The `default` is taken for interface uniformity — every conversion carries it — and is never used: the
-// conversion is total.
+// The `default` — a value of the conversion's type, or `undefined` — is taken for interface uniformity (every
+// conversion carries it) and is never used: the conversion is total.
 //
-//kavun:member array pure ([default]) -> array
+//kavun:member array pure func([array ?default]) array ?value
 func arrayArray(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault("array", "array"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	// Never the receiver itself: a conversion does not borrow (is_view() would not report it); sharing is
 	// slice_view's job.
 	c, err := arrayTypeCopy(v, false)
@@ -1882,42 +1927,42 @@ func arrayArray(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Answer an independent deep copy.
 //
-//kavun:member copy pure () -> array
+//kavun:member copy pure func() array
 func arrayCopy(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return arrayTypeCopy(v, true)
 }
 
 // Answer a copy with a fresh top level, nested values still shared.
 //
-//kavun:member copy_shallow pure () -> array
+//kavun:member copy_shallow pure func() array
 func arrayCopyShallow(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return arrayTypeCopy(v, false)
 }
 
 // Answer a deep-immutable *copy*; the source and its aliases are untouched.
 //
-//kavun:member freeze pure () -> array
+//kavun:member freeze pure func() array
 func arrayFreeze(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return v.Freeze()
 }
 
 // Mark the header you hold immutable without detaching; reassign to see it (`a = a.freeze_shallow()`).
 //
-//kavun:member freeze_shallow pure () -> array
+//kavun:member freeze_shallow pure func() array
 func arrayFreezeShallow(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return v.ToImmutable()
 }
 
 // Render the value per the [format mini-language](kavun:doc/format_mini_language).
 //
-//kavun:member format pure ([spec]) -> string
+//kavun:member format pure func([string spec]) string
 func arrayFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return FormatWithSpec(v, id, args)
 }
 
 // Report truthiness, which is non-emptiness: `!!x` ⟺ `x != array()`.
 //
-//kavun:member is_true pure () -> bool
+//kavun:member is_true pure func() bool
 func arrayIsTrue(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 	t, err := ValueTypes[v.Type].IsTrue(v)
 	if err != nil {
@@ -1928,14 +1973,14 @@ func arrayIsTrue(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 
 // In-place twin of `concat`.
 //
-//kavun:member concat_in_place impure (...xs) -> array
+//kavun:member concat_in_place impure func(array ...xs) array
 func arrayConcatInPlace(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return arrayTypeConcat(v, id.String(), "push", args, true)
 }
 
 // In-place twin of `concat_first`.
 //
-//kavun:member concat_first_in_place impure (...xs) -> array
+//kavun:member concat_first_in_place impure func(array ...xs) array
 func arrayConcatFirstInPlace(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	if v.Immutable {
@@ -1952,7 +1997,7 @@ func arrayConcatFirstInPlace(_ VM, v Value, id member.ID, args []Value) (Value, 
 
 // In-place twin of `push`.
 //
-//kavun:member push_in_place impure (...items) -> array
+//kavun:member push_in_place impure func(any ...items) array
 func arrayPushInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if v.Immutable {
 		return Undefined, notMutableError("push_in_place", v)
@@ -1964,7 +2009,7 @@ func arrayPushInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 
 // In-place twin of `push_first`.
 //
-//kavun:member push_first_in_place impure (...items) -> array
+//kavun:member push_first_in_place impure func(any ...items) array
 func arrayPushFirstInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if v.Immutable {
 		return Undefined, notMutableError("push_first_in_place", v)
@@ -1976,7 +2021,7 @@ func arrayPushFirstInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, err
 
 // In-place twin of `insert`.
 //
-//kavun:member insert_in_place impure (i, ...items) -> array
+//kavun:member insert_in_place impure func(int i, any ...items) array
 func arrayInsertInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "insert_in_place"
 	if v.Immutable {
@@ -1993,7 +2038,7 @@ func arrayInsertInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 
 // In-place twin of `splice`.
 //
-//kavun:member splice_in_place impure ([start[, delete_count]]) | (start, delete_count, ...items) -> array
+//kavun:member splice_in_place impure func(int start = 0) | func(int start, int delete_count, any ...items) array
 func arraySpliceInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "splice_in_place"
 	if v.Immutable {
@@ -2015,7 +2060,7 @@ func arraySpliceInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 
 // In-place twin of `remove`.
 //
-//kavun:member remove_in_place impure (x, ...more) -> array
+//kavun:member remove_in_place impure func(any x, any ...more) array
 func arrayRemoveInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "remove_in_place"
 	if v.Immutable {
@@ -2031,7 +2076,7 @@ func arrayRemoveInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 
 // In-place twin of `keep`.
 //
-//kavun:member keep_in_place impure (x, ...more) -> array
+//kavun:member keep_in_place impure func(any x, any ...more) array
 func arrayKeepInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "keep_in_place"
 	if v.Immutable {
@@ -2047,7 +2092,7 @@ func arrayKeepInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 
 // In-place twin of `remove_if`.
 //
-//kavun:member remove_if_in_place impure (pred) -> array
+//kavun:member remove_if_in_place impure func(function pred) array
 func arrayRemoveIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	if v.Immutable {
@@ -2063,7 +2108,7 @@ func arrayRemoveIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, er
 
 // In-place twin of `keep_if`.
 //
-//kavun:member keep_if_in_place impure (pred) -> array
+//kavun:member keep_if_in_place impure func(function pred) array
 func arrayKeepIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	if v.Immutable {
@@ -2079,14 +2124,14 @@ func arrayKeepIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, erro
 
 // In-place twin of `sort`.
 //
-//kavun:member sort_in_place impure () -> array
+//kavun:member sort_in_place impure func() array
 func arraySortInPlace(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return arrayFnSort(id.String(), v, true, false)
 }
 
 // In-place twin of `rsort`.
 //
-//kavun:member rsort_in_place impure () -> array
+//kavun:member rsort_in_place impure func() array
 func arrayRsortInPlace(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return arrayFnSort(id.String(), v, true, true)
 }
@@ -2094,14 +2139,14 @@ func arrayRsortInPlace(_ VM, v Value, id member.ID, args []Value) (Value, error)
 // In-place twin of `sort_by`; all-or-nothing: a function that raises, or results that cannot be compared, leave
 // the receiver untouched.
 //
-//kavun:member sort_by_in_place impure (fn, ...more) -> array
+//kavun:member sort_by_in_place impure func(function fn, function ...more) array
 func arraySortByInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	return arraySortedBy(vm, id.String(), v, args, true, false)
 }
 
 // In-place twin of `rsort_by`; all-or-nothing, as [`sort_by_in_place`](#sort_by_in_place).
 //
-//kavun:member rsort_by_in_place impure (fn, ...more) -> array
+//kavun:member rsort_by_in_place impure func(function fn, function ...more) array
 func arrayRsortByInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	return arraySortedBy(vm, id.String(), v, args, true, true)
 }
@@ -2109,7 +2154,7 @@ func arrayRsortByInPlace(vm VM, v Value, id member.ID, args []Value) (Value, err
 // In-place twin of `sort_with`; all-or-nothing: a comparator that raises or answers a non-bool leaves the receiver
 // untouched.
 //
-//kavun:member sort_with_in_place impure (before) -> array
+//kavun:member sort_with_in_place impure func(function before) array
 func arraySortWithInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	return arraySortedWith(vm, id.String(), v, args, true)
 }
@@ -2117,7 +2162,7 @@ func arraySortWithInPlace(vm VM, v Value, id member.ID, args []Value) (Value, er
 // In-place twin of `unique_by`; all-or-nothing: a function that raises, or a key that is a function, leaves the
 // receiver untouched.
 //
-//kavun:member unique_by_in_place impure (fn) -> array
+//kavun:member unique_by_in_place impure func(function fn) array
 func arrayUniqueByInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	if v.Immutable {
@@ -2134,7 +2179,7 @@ func arrayUniqueByInPlace(vm VM, v Value, id member.ID, args []Value) (Value, er
 // In-place twin of `dedup_by`; all-or-nothing: a function that raises, or a key that is a function, leaves the
 // receiver untouched.
 //
-//kavun:member dedup_by_in_place impure (fn) -> array
+//kavun:member dedup_by_in_place impure func(function fn) array
 func arrayDedupByInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	if v.Immutable {
@@ -2150,7 +2195,7 @@ func arrayDedupByInPlace(vm VM, v Value, id member.ID, args []Value) (Value, err
 
 // In-place twin of `reverse`.
 //
-//kavun:member reverse_in_place impure () -> array
+//kavun:member reverse_in_place impure func() array
 func arrayReverseInPlace(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	if v.Immutable {
@@ -2163,7 +2208,7 @@ func arrayReverseInPlace(_ VM, v Value, id member.ID, args []Value) (Value, erro
 
 // In-place twin of `dedup`; a function element raises before anything changes.
 //
-//kavun:member dedup_in_place impure () -> array
+//kavun:member dedup_in_place impure func() array
 func arrayDedupInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "dedup_in_place"
 	if v.Immutable {
@@ -2180,7 +2225,7 @@ func arrayDedupInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) 
 
 // In-place twin of `unique`; a function element raises before anything changes.
 //
-//kavun:member unique_in_place impure () -> array
+//kavun:member unique_in_place impure func() array
 func arrayUniqueInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "unique_in_place"
 	if v.Immutable {
@@ -2197,7 +2242,7 @@ func arrayUniqueInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 
 // In-place twin of `trim`.
 //
-//kavun:member trim_in_place impure (...set) -> array
+//kavun:member trim_in_place impure func(any ...set) array
 func arrayTrimInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "trim_in_place"
 	if v.Immutable {
@@ -2213,7 +2258,7 @@ func arrayTrimInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 
 // In-place twin of `trim_start`.
 //
-//kavun:member trim_start_in_place impure (...set) -> array
+//kavun:member trim_start_in_place impure func(any ...set) array
 func arrayTrimStartInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "trim_start_in_place"
 	if v.Immutable {
@@ -2229,7 +2274,7 @@ func arrayTrimStartInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, err
 
 // In-place twin of `trim_end`.
 //
-//kavun:member trim_end_in_place impure (...set) -> array
+//kavun:member trim_end_in_place impure func(any ...set) array
 func arrayTrimEndInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "trim_end_in_place"
 	if v.Immutable {
@@ -2254,7 +2299,7 @@ func arrayTrimEndInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error
 // b                                               // => [1] — the shared body
 // ```
 //
-//kavun:member trim_if_in_place impure (pred) -> array
+//kavun:member trim_if_in_place impure func(function pred) array
 func arrayTrimIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	if v.Immutable {
@@ -2270,7 +2315,7 @@ func arrayTrimIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, erro
 
 // In-place twin of `trim_start_if`.
 //
-//kavun:member trim_start_if_in_place impure (pred) -> array
+//kavun:member trim_start_if_in_place impure func(function pred) array
 func arrayTrimStartIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	if v.Immutable {
@@ -2286,7 +2331,7 @@ func arrayTrimStartIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value,
 
 // In-place twin of `trim_end_if`.
 //
-//kavun:member trim_end_if_in_place impure (pred) -> array
+//kavun:member trim_end_if_in_place impure func(function pred) array
 func arrayTrimEndIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	if v.Immutable {
@@ -2302,7 +2347,7 @@ func arrayTrimEndIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, e
 
 // In-place twin of `remove_prefix`.
 //
-//kavun:member remove_prefix_in_place impure (x, ...more) -> array
+//kavun:member remove_prefix_in_place impure func(array x, array ...more) array
 func arrayRemovePrefixInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "remove_prefix_in_place"
 	if v.Immutable {
@@ -2318,7 +2363,7 @@ func arrayRemovePrefixInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, 
 
 // In-place twin of `remove_suffix`.
 //
-//kavun:member remove_suffix_in_place impure (x, ...more) -> array
+//kavun:member remove_suffix_in_place impure func(array x, array ...more) array
 func arrayRemoveSuffixInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "remove_suffix_in_place"
 	if v.Immutable {
@@ -2334,7 +2379,7 @@ func arrayRemoveSuffixInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, 
 
 // In-place twin of `replace`.
 //
-//kavun:member replace_in_place impure (old, new) -> array
+//kavun:member replace_in_place impure func(any old, any new) array
 func arrayReplaceInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "replace_in_place"
 	if v.Immutable {
@@ -2350,7 +2395,7 @@ func arrayReplaceInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error
 
 // In-place twin of `replace_if`.
 //
-//kavun:member replace_if_in_place impure (pred, new) -> array
+//kavun:member replace_if_in_place impure func(function pred, any new) array
 func arrayReplaceIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	if v.Immutable {
@@ -2366,7 +2411,7 @@ func arrayReplaceIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, e
 
 // In-place twin of `pad_start`.
 //
-//kavun:member pad_start_in_place impure (n[, fill]) -> array
+//kavun:member pad_start_in_place impure func(int n, any ?fill) array
 func arrayPadStartInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "pad_start_in_place"
 	if v.Immutable {
@@ -2382,7 +2427,7 @@ func arrayPadStartInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, erro
 
 // In-place twin of `pad_end`.
 //
-//kavun:member pad_end_in_place impure (n[, fill]) -> array
+//kavun:member pad_end_in_place impure func(int n, any ?fill) array
 func arrayPadEndInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "pad_end_in_place"
 	if v.Immutable {
@@ -2398,7 +2443,7 @@ func arrayPadEndInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 
 // In-place twin of `shuffle`.
 //
-//kavun:member shuffle_in_place impure (g) -> array
+//kavun:member shuffle_in_place impure func(rand.generator g) array
 func arrayShuffleInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	if v.Immutable {
@@ -2415,7 +2460,7 @@ func arrayShuffleInPlace(vm VM, v Value, id member.ID, args []Value) (Value, err
 // member, so core never names the rand module.
 func shuffleWith(vm VM, id member.ID, g Value, elems []Value) error {
 	if g.Type != value.RandGenerator {
-		return errs.NewInvalidArgumentTypeError(id.String(), "first", "rand.generator", g.TypeName())
+		return paramTypeError(id.String(), "g", "rand.generator", g)
 	}
 	for i := len(elems) - 1; i > 0; i-- {
 		r, err := g.CallMember(vm, members.DrawInt, "draw_int", []Value{IntValue(int64(i + 1))})
@@ -2446,7 +2491,7 @@ func shuffleWith(vm VM, id member.ID, g Value, elems []Value) error {
 // a.get("x", 0)          // Error: invalid_index_type — a key of the wrong type is no miss
 // ```
 //
-//kavun:member get pure (key[, default]) -> value
+//kavun:member get pure func(int | array | range key[, any default]) any
 func arrayGet(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	return memberGet(v, args)
 }
@@ -2469,7 +2514,7 @@ func arrayGet(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // a.pick([0, 9])         // Error: index_out_of_bounds
 // ```
 //
-//kavun:member pick pure (keys[, default]) -> array
+//kavun:member pick pure func(int | array | range keys[, any default]) array
 func arrayPick(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	return memberPick("pick", v, args, pickValueFill(args))
 }

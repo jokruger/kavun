@@ -298,56 +298,56 @@ host, user := d                 // Error: key_not_found
 
 ## Members
 
-- [`all(pred) -> bool`](#all)
-- [`any(pred) -> bool`](#any)
-- [`array([default]) -> array`](#array)
-- [`contains(x, ...more) -> bool`](#contains)
-- [`contains_if(pred) -> bool`](#contains_if)
-- [`contains_only(x, ...more) -> bool`](#contains_only)
-- [`contains_only_if(pred) -> bool`](#contains_only_if)
-- [`copy() -> dict`](#copy)
-- [`copy_shallow() -> dict`](#copy_shallow)
-- [`count(x, ...more) -> int`](#count)
-- [`count_if(pred) -> int`](#count_if)
-- [`date([default]) -> date`](#date)
-- [`dict([default]) -> dict`](#dict)
-- [`for_each(fn) -> dict`](#for_each)
-- [`format([spec]) -> string`](#format)
-- [`freeze() -> dict`](#freeze)
-- [`freeze_shallow() -> dict`](#freeze_shallow)
-- [`get(key[, default]) -> value`](#get)
-- [`index_if(pred[, default]) -> string`](#index_if)
-- [`is_empty() -> bool`](#is_empty)
-- [`is_true() -> bool`](#is_true)
-- [`keep(x, ...more) -> dict`](#keep)
-- [`keep_if(pred) -> dict`](#keep_if)
-- [`keep_if_in_place(pred) -> dict`](#keep_if_in_place)
-- [`keep_in_place(x, ...more) -> dict`](#keep_in_place)
-- [`keys() -> array`](#keys)
-- [`len() -> int`](#len)
-- [`map(fn) -> dict`](#map)
-- [`merge(...maps) -> dict`](#merge)
-- [`merge_in_place(...maps) -> dict`](#merge_in_place)
-- [`none(pred) -> bool`](#none)
-- [`pick(keys[, default]) -> dict`](#pick)
-- [`range([default]) -> range`](#range)
-- [`record([default]) -> record`](#record)
-- [`record_view() -> record`](#record_view)
-- [`reduce(init, fn) -> value`](#reduce)
-- [`remove(x, ...more) -> dict`](#remove)
-- [`remove_if(pred) -> dict`](#remove_if)
-- [`remove_if_in_place(pred) -> dict`](#remove_if_in_place)
-- [`remove_in_place(x, ...more) -> dict`](#remove_in_place)
-- [`time([default]) -> time`](#time)
-- [`values() -> array`](#values)
+- [`all(function pred) bool`](#all)
+- [`any(function pred) bool`](#any)
+- [`array([array ?default]) array ?value`](#array)
+- [`contains(string x, string ...more) bool`](#contains)
+- [`contains_if(function pred) bool`](#contains_if)
+- [`contains_only(string x, string ...more) bool`](#contains_only)
+- [`contains_only_if(function pred) bool`](#contains_only_if)
+- [`copy() dict`](#copy)
+- [`copy_shallow() dict`](#copy_shallow)
+- [`count(string x, string ...more) int`](#count)
+- [`count_if(function pred) int`](#count_if)
+- [`date([date ?default]) date ?value`](#date)
+- [`dict([dict ?default]) dict ?value`](#dict)
+- [`for_each(function fn) dict`](#for_each)
+- [`format([string spec]) string`](#format)
+- [`freeze() dict`](#freeze)
+- [`freeze_shallow() dict`](#freeze_shallow)
+- [`get(string | array | range key[, any default]) any`](#get)
+- [`index_if(function pred[, string ?default]) string ?key`](#index_if)
+- [`is_empty() bool`](#is_empty)
+- [`is_true() bool`](#is_true)
+- [`keep(string x, string ...more) dict`](#keep)
+- [`keep_if(function pred) dict`](#keep_if)
+- [`keep_if_in_place(function pred) dict`](#keep_if_in_place)
+- [`keep_in_place(string x, string ...more) dict`](#keep_in_place)
+- [`keys() array`](#keys)
+- [`len() int`](#len)
+- [`map(function fn) dict`](#map)
+- [`merge(dict | record ...maps) dict`](#merge)
+- [`merge_in_place(dict | record ...maps) dict`](#merge_in_place)
+- [`none(function pred) bool`](#none)
+- [`pick(string | array | range keys[, any default]) dict`](#pick)
+- [`range([range ?default]) range ?value`](#range)
+- [`record([record ?default]) record ?value`](#record)
+- [`record_view() record`](#record_view)
+- [`reduce(any init, function fn) any`](#reduce)
+- [`remove(string x, string ...more) dict`](#remove)
+- [`remove_if(function pred) dict`](#remove_if)
+- [`remove_if_in_place(function pred) dict`](#remove_if_in_place)
+- [`remove_in_place(string x, string ...more) dict`](#remove_in_place)
+- [`time([time ?default]) time ?value`](#time)
+- [`values() array`](#values)
 
 <a id="all"></a>
-### `all(pred) -> bool`
+### `all(function pred) bool`
 
 Report whether every entry passes the test; `true` on an empty dict; see [`any`](#any).
 
 <a id="any"></a>
-### `any(pred) -> bool`
+### `any(function pred) bool`
 
 Report whether some entry passes the test; `false` on an empty dict.
 
@@ -364,7 +364,7 @@ d.any("a")                                   // Error: invalid_argument_type —
 ```
 
 <a id="array"></a>
-### `array([default]) -> array`
+### `array([array ?default]) array ?value`
 
 Answer the entries as a new array of `[key, value]` pairs, key-sorted.
 
@@ -378,7 +378,7 @@ d.array().dict() == d                  // => true
 ```
 
 <a id="contains"></a>
-### `contains(x, ...more) -> bool`
+### `contains(string x, string ...more) bool`
 
 Report whether some key matches a key or a member of a set of keys.
 
@@ -403,7 +403,7 @@ dict().contains(func(k) { return true })     // Error: invalid_argument_type —
 ```
 
 <a id="contains_if"></a>
-### `contains_if(pred) -> bool`
+### `contains_if(function pred) bool`
 
 Report whether some entry passes the test; the same operation as [`any`](#any).
 
@@ -412,7 +412,7 @@ dict({a: 1, bb: 2}).contains_if(func(k) { return k.len() > 1 })   // => true
 ```
 
 <a id="contains_only"></a>
-### `contains_only(x, ...more) -> bool`
+### `contains_only(string x, string ...more) bool`
 
 Report whether every key is one of the arguments; `true` on an empty dict.
 
@@ -425,7 +425,7 @@ dict().contains_only("a")                         // => true
 ```
 
 <a id="contains_only_if"></a>
-### `contains_only_if(pred) -> bool`
+### `contains_only_if(function pred) bool`
 
 Report whether every entry passes the test; the same operation as [`all`](#all).
 
@@ -434,7 +434,7 @@ dict({a: 1, b: 2}).contains_only_if(func(k, v) { return v > 0 })   // => true
 ```
 
 <a id="copy"></a>
-### `copy() -> dict`
+### `copy() dict`
 
 Answer an independent deep copy.
 
@@ -444,7 +444,7 @@ c := d.copy()                  // deep: c["a"] is an independent array
 ```
 
 <a id="copy_shallow"></a>
-### `copy_shallow() -> dict`
+### `copy_shallow() dict`
 
 Answer a copy with a fresh top level, nested values still shared.
 
@@ -454,7 +454,7 @@ s := d.copy_shallow()          // one level: s is a new map, s["a"] is d's array
 ```
 
 <a id="count"></a>
-### `count(x, ...more) -> int`
+### `count(string x, string ...more) int`
 
 Count the keys that match a key or a set of keys.
 
@@ -466,7 +466,7 @@ d.count("a", "b", "z")                       // => 2
 ```
 
 <a id="count_if"></a>
-### `count_if(pred) -> int`
+### `count_if(function pred) int`
 
 Count the entries that pass the test.
 
@@ -477,12 +477,12 @@ dict({a: 1, b: 2}).count_if(func(k, v) { return v > 1 })   // => 1
 ```
 
 <a id="date"></a>
-### `date([default]) -> date`
+### `date([date ?default]) date ?value`
 
 Build a `date` from the named components `year`, `month` and `day`; an unknown key raises; see [`time`](#time).
 
 <a id="dict"></a>
-### `dict([default]) -> dict`
+### `dict([dict ?default]) dict ?value`
 
 Answer a new, independent, mutable **shallow** copy, exactly `dict(d)` / `d.copy_shallow()`.
 
@@ -500,7 +500,7 @@ d                      // => dict({"a": 1}) — untouched
 ```
 
 <a id="for_each"></a>
-### `for_each(fn) -> dict`
+### `for_each(function fn) dict`
 
 Call the callback on every entry, in sorted key order — always a **full pass**, its return value ignored — and return the receiver.
 
@@ -520,7 +520,7 @@ o                                  // => ["apple", "zebra"]
 ```
 
 <a id="format"></a>
-### `format([spec]) -> string`
+### `format([string spec]) string`
 
 Render the value per the [format mini-language](../../format_mini_language.md).
 
@@ -529,7 +529,7 @@ dict({a: 1}).format()          // the render: dict({"a": 1})
 ```
 
 <a id="freeze"></a>
-### `freeze() -> dict`
+### `freeze() dict`
 
 Answer a deep-immutable *copy*; the source and its aliases are untouched.
 
@@ -539,7 +539,7 @@ f["a"].push_in_place(2)        // Error: not_mutable — the inner array froze t
 ```
 
 <a id="freeze_shallow"></a>
-### `freeze_shallow() -> dict`
+### `freeze_shallow() dict`
 
 Mark the header you hold immutable without detaching; reassign to see it (`d = d.freeze_shallow()`).
 
@@ -550,7 +550,7 @@ g["a"].push_in_place(2)        // fine — one level only, the inner array staye
 ```
 
 <a id="get"></a>
-### `get(key[, default]) -> value`
+### `get(string | array | range key[, any default]) any`
 
 Read one value, or several, as the index reads them — with a default at a miss instead of raising.
 
@@ -565,16 +565,18 @@ d.get("port")                 // => 80
 d.get("tls", false)           // => false
 d.get(["host", "tls"], false) // => ["x", false]
 d.get("tls")                  // Error: key_not_found
+d.get(80)                     // Error: invalid_index_type — a key of the wrong type is no miss
 ```
 
 <a id="index_if"></a>
-### `index_if(pred[, default]) -> string`
+### `index_if(function pred[, string ?default]) string ?key`
 
 Answer the first key, in sorted order, whose entry passes the test; a miss raises `not_found` unless the `default` is given.
 
 The test gets the key, or `(key, value)` when it does not accept one argument ([callbacks](#callbacks)).
 `index_if` answers a **key** — the map's locator is its element, not a position. It visits keys in sorted order,
-so its answer is deterministic; a miss raises unless the trailing default is given, which is answered as-is. There is no value form
+so its answer is deterministic; a miss raises unless the trailing default — a key (text) or `undefined` — is given,
+which is answered instead. There is no value form
 `index(key)` (it could only answer the key itself: `d.contains(key)` asks the question) and no `index_last_if`.
 
 ```go
@@ -586,7 +588,7 @@ dict({a: 1}).index("a")                                            // Error: inv
 ```
 
 <a id="is_empty"></a>
-### `is_empty() -> bool`
+### `is_empty() bool`
 
 Report whether the dict has no entries.
 
@@ -596,7 +598,7 @@ d.is_empty()     // => false
 ```
 
 <a id="is_true"></a>
-### `is_true() -> bool`
+### `is_true() bool`
 
 Report truthiness, which is non-emptiness: `!!x` ⟺ `x != dict()`.
 
@@ -607,12 +609,12 @@ dict().is_true()               // => false
 ```
 
 <a id="keep"></a>
-### `keep(x, ...more) -> dict`
+### `keep(string x, string ...more) dict`
 
 Keep only the entries whose key is in the key set; see [`remove`](#remove).
 
 <a id="keep_if"></a>
-### `keep_if(pred) -> dict`
+### `keep_if(function pred) dict`
 
 Keep only the entries that pass the test; see [`remove_if`](#remove_if).
 
@@ -621,17 +623,17 @@ dict({a: 1, b: 2}).keep_if(func(k, v) { return v > 1 })         // => dict({"b":
 ```
 
 <a id="keep_if_in_place"></a>
-### `keep_if_in_place(pred) -> dict`
+### `keep_if_in_place(function pred) dict`
 
 In-place twin of `keep_if`.
 
 <a id="keep_in_place"></a>
-### `keep_in_place(x, ...more) -> dict`
+### `keep_in_place(string x, string ...more) dict`
 
 In-place twin of `keep`.
 
 <a id="keys"></a>
-### `keys() -> array`
+### `keys() array`
 
 Answer the keys as a new array, sorted.
 
@@ -650,7 +652,7 @@ dict({a: 1}).values().contains(1)        // => true — "does any entry hold thi
 ```
 
 <a id="len"></a>
-### `len() -> int`
+### `len() int`
 
 Answer the number of entries.
 
@@ -660,7 +662,7 @@ d.len()          // => 3
 ```
 
 <a id="map"></a>
-### `map(fn) -> dict`
+### `map(function fn) dict`
 
 Answer a new dict with the same keys, each value replaced by the callback's result.
 
@@ -677,7 +679,7 @@ dict({a: 1, b: 2}).map(func(k) { return k + "!" })     // => dict({"a": "a!", "b
 There is no `map_in_place` — `map`'s result is a new dict by contract.
 
 <a id="merge"></a>
-### `merge(...maps) -> dict`
+### `merge(dict | record ...maps) dict`
 
 Merge the entries of the `dict` and `record` arguments into a new dict, in argument order, last one winning.
 
@@ -706,17 +708,17 @@ d.merge(dict([[k, v]]))      // non-mutating, via the entries constructor
 ```
 
 <a id="merge_in_place"></a>
-### `merge_in_place(...maps) -> dict`
+### `merge_in_place(dict | record ...maps) dict`
 
 In-place twin of `merge`.
 
 <a id="none"></a>
-### `none(pred) -> bool`
+### `none(function pred) bool`
 
 Report whether no entry passes the test; `true` on an empty dict; see [`any`](#any).
 
 <a id="pick"></a>
-### `pick(keys[, default]) -> dict`
+### `pick(string | array | range keys[, any default]) dict`
 
 Narrow the dict to the values at the keys — a new dict (a repeated key is held once) — with a default filling each miss instead of raising.
 
@@ -736,12 +738,12 @@ d.pick(["host", "user"])          // Error: key_not_found
 ```
 
 <a id="range"></a>
-### `range([default]) -> range`
+### `range([range ?default]) range ?value`
 
 Build a `range` from the named components `start`, `stop` and `step`; an unknown key raises; see [`time`](#time).
 
 <a id="record"></a>
-### `record([default]) -> record`
+### `record([record ?default]) record ?value`
 
 Answer an independent record with the same entries.
 
@@ -755,16 +757,16 @@ d["b"] = 2
 r.b                    // => 2 — the view sees the write
 ```
 
-The `default` is taken for interface uniformity — every conversion carries it — and is never used: the
-conversion is total.
+The `default` — a value of the conversion's type, or `undefined` — is taken for interface uniformity (every
+conversion carries it) and is never used: the conversion is total.
 
 <a id="record_view"></a>
-### `record_view() -> record`
+### `record_view() record`
 
 Answer a record sharing the dict's map; see [`record`](#record).
 
 <a id="reduce"></a>
-### `reduce(init, fn) -> value`
+### `reduce(any init, function fn) any`
 
 Fold the entries, in sorted key order, into an accumulator that starts at `init`.
 
@@ -777,7 +779,7 @@ dict({b: 2, a: 1, c: 3}).reduce(0, func(acc, k, v) { return acc*10 + v })   // =
 ```
 
 <a id="remove"></a>
-### `remove(x, ...more) -> dict`
+### `remove(string x, string ...more) dict`
 
 Remove the entries whose key is in the key set.
 
@@ -799,7 +801,7 @@ dict({a: 1}).remove()      // Error: wrong_num_arguments
 The `_in_place` twins mutate the receiver and return it; on a frozen dict they raise `not_mutable`.
 
 <a id="remove_if"></a>
-### `remove_if(pred) -> dict`
+### `remove_if(function pred) dict`
 
 Remove the entries that pass the test.
 
@@ -812,17 +814,17 @@ dict({a: 1}).remove_if("a")                                       // Error: inva
 ```
 
 <a id="remove_if_in_place"></a>
-### `remove_if_in_place(pred) -> dict`
+### `remove_if_in_place(function pred) dict`
 
 In-place twin of `remove_if`.
 
 <a id="remove_in_place"></a>
-### `remove_in_place(x, ...more) -> dict`
+### `remove_in_place(string x, string ...more) dict`
 
 In-place twin of `remove`.
 
 <a id="time"></a>
-### `time([default]) -> time`
+### `time([time ?default]) time ?value`
 
 Build a `time` from the named components; an unknown key raises.
 
@@ -836,7 +838,7 @@ dict({start: 1, xx: 5}).range()                // Error: invalid_value — unkno
 ```
 
 <a id="values"></a>
-### `values() -> array`
+### `values() array`
 
 Answer the values as a new array, in `keys()` order; see [`keys`](#keys).
 

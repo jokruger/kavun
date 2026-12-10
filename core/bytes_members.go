@@ -51,7 +51,7 @@ func bytesFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // bytes("abc")[1:?99]             // => bytes([98, 99]) — a soft bound clamps
 // ```
 //
-//kavun:member slice pure ([start[, end]]) -> bytes
+//kavun:member slice pure func(int ?start, int ?end) bytes
 func bytesSlice(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	s, e, err := readSliceArgs(id.String(), args)
 	if err != nil {
@@ -483,7 +483,7 @@ func bytesCount(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 //
 //kavun:member count_if pure (pred) -> int
 func bytesCountIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
-	cb, err := readElemCallback(vm, id.String(), args)
+	cb, err := readElemCallback(vm, id.String(), "pred", args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -844,7 +844,7 @@ func bytesReverseInPlace(_ VM, v Value, id member.ID, args []Value) (Value, erro
 //
 //kavun:member for_each pure (fn) -> bytes
 func bytesForEach(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
-	cb, err := readElemCallback(vm, "for_each", args)
+	cb, err := readElemCallback(vm, "for_each", "fn", args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -1028,7 +1028,7 @@ func bytesChunkView(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // v[0] = b'X'                     // sv is now bytes([97, 88, 99, 100, 101, 102])
 // ```
 //
-//kavun:member slice_view pure ([start[, end]]) -> bytes
+//kavun:member slice_view pure func(int ?start, int ?end) bytes
 func bytesSliceView(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "slice_view"
 	s, e, err := readSliceArgs(name, args)
@@ -1244,7 +1244,7 @@ func bytesInsertInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 // bytes("ab").splice(3, 0)        // Error: index_out_of_bounds: (splice, start index) 3 out of range [0, 2]
 // ```
 //
-//kavun:member splice pure ([start[, delete_count]]) | (start, delete_count, ...items) -> bytes
+//kavun:member splice pure ([start]) | (start, delete_count, ...items) -> bytes
 func bytesSplice(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	elems := (*Bytes)(v.Ptr).Elements
 	start, end, err := readSpliceRange("splice", args, len(elems))
@@ -1269,7 +1269,7 @@ func bytesSplice(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 
 // In-place twin of `splice`.
 //
-//kavun:member splice_in_place impure ([start[, delete_count]]) | (start, delete_count, ...items) -> bytes
+//kavun:member splice_in_place impure ([start]) | (start, delete_count, ...items) -> bytes
 func bytesSpliceInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "splice_in_place"
 	if v.Immutable {
@@ -1311,7 +1311,7 @@ func bytesSpliceInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 //kavun:member map pure (fn) -> bytes
 func bytesMap(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "map"
-	cb, err := readElemCallback(vm, name, args)
+	cb, err := readElemCallback(vm, name, "fn", args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -1352,7 +1352,7 @@ func bytesMap(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 func bytesFlatMap(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	// Each callback result is appended as a run, a single element being a run of one.
 	const name = "flat_map"
-	cb, err := readElemCallback(vm, name, args)
+	cb, err := readElemCallback(vm, name, "fn", args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -1570,7 +1570,7 @@ func bytesSplitOnce(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 //
 //kavun:member split_once_if pure (pred) -> array
 func bytesSplitOnceIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
-	cb, err := readElemCallback(vm, id.String(), args)
+	cb, err := readElemCallback(vm, id.String(), "pred", args)
 	if err != nil {
 		return Undefined, err
 	}

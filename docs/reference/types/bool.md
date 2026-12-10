@@ -186,20 +186,20 @@ truthiness, spelled `is_true`/`!!x`.
 
 ## Members
 
-- [`array([any default]) array`](#array)
-- [`bool([any default]) bool`](#bool)
+- [`array([array ?default]) array ?value`](#array)
+- [`bool([bool ?default]) bool ?value`](#bool)
 - [`copy() bool`](#copy)
-- [`decimal([any default]) decimal`](#decimal)
-- [`float([any default]) float`](#float)
+- [`decimal([decimal ?default]) decimal ?value`](#decimal)
+- [`float([float ?default]) float ?value`](#float)
 - [`format([string spec]) string`](#format)
 - [`freeze() bool`](#freeze)
-- [`int([any default]) int`](#int)
+- [`int([int ?default]) int ?value`](#int)
 - [`is_true() bool`](#is_true)
-- [`runes([any default]) runes`](#runes)
-- [`string([any default]) string`](#string)
+- [`runes([runes ?default]) runes ?value`](#runes)
+- [`string([string ?default]) string ?value`](#string)
 
 <a id="array"></a>
-### `array([any default]) array`
+### `array([array ?default]) array ?value`
 
 Answer a new one-element `array` holding the receiver.
 
@@ -210,7 +210,7 @@ true.array()        // => [true]
 ```
 
 <a id="bool"></a>
-### `bool([any default]) bool`
+### `bool([bool ?default]) bool ?value`
 
 Answer the receiver, the identity conversion.
 
@@ -231,7 +231,7 @@ true.freeze()   // => true
 ```
 
 <a id="decimal"></a>
-### `decimal([any default]) decimal`
+### `decimal([decimal ?default]) decimal ?value`
 
 Answer `1d` for `true` and `0d` for `false`.
 
@@ -241,7 +241,7 @@ decimal(false)  // => 0d
 ```
 
 <a id="float"></a>
-### `float([any default]) float`
+### `float([float ?default]) float ?value`
 
 Answer `1.0` for `true` and `0.0` for `false`.
 
@@ -269,7 +269,7 @@ false.format("d")     // => "0"
 Answer the receiver — a `bool` is always immutable; see [`copy`](#copy).
 
 <a id="int"></a>
-### `int([any default]) int`
+### `int([int ?default]) int ?value`
 
 Answer `1` for `true` and `0` for `false`.
 
@@ -296,7 +296,7 @@ is_true(len)          // Error: invalid_value — a function has no truth value
 ```
 
 <a id="runes"></a>
-### `runes([any default]) runes`
+### `runes([runes ?default]) runes ?value`
 
 Answer the bool's text as `runes`; see [`string`](#string).
 
@@ -304,11 +304,11 @@ Answer the bool's text as `runes`; see [`string`](#string).
 true.runes()    // => u"true"
 ```
 
-The `default` is taken for interface uniformity — every conversion carries it — and is never used: the
-conversion is total.
+The `default` — a value of the conversion's type, or `undefined` — is taken for interface uniformity (every
+conversion carries it) and is never used: the conversion is total.
 
 <a id="string"></a>
-### `string([any default]) string`
+### `string([string ?default]) string ?value`
 
 Answer the bool's text, `"true"` or `"false"`.
 
@@ -316,5 +316,5 @@ Answer the bool's text, `"true"` or `"false"`.
 true.string()   // => "true"
 ```
 
-The `default` is taken for interface uniformity — every conversion carries it — and is never used: the
-conversion is total.
+The `default` — a value of the conversion's type, or `undefined` — is taken for interface uniformity (every
+conversion carries it) and is never used: the conversion is total.

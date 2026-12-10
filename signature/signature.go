@@ -20,8 +20,9 @@
 //
 // A marked parameter — "?name", "name = default" — is optional on its own: a call may omit it, and every one after
 // it (a script function's header: "(a, ?b, c = a * 2)"). It follows the required parameters, comes before a rest,
-// and never sits inside a group. A group's parameter may be typed ("([any default])", "(any key[, any default])"):
-// the group is a native declaration's notation for "with and without these parameters". A default is the text of an expression, read only for where it ends: the first
+// and never sits inside a group. A group's parameter may be typed ("([any default])", "(any key[, any default])")
+// and soft ("(any x[, int ?default])": it also takes undefined) but takes no default: the group is a native
+// declaration's notation for "with and without these parameters". A default is the text of an expression, read only for where it ends: the first
 // ", " or ")" outside brackets and quotes. A type and a default are read for the counts only: Param keeps them, the
 // counts never depend on them.
 //
@@ -357,10 +358,9 @@ func (p *signatureParser) list(depth int) (rest string, err error) {
 				return "", err
 			}
 		}
-		if prm.Soft || prm.Default != "" {
-			if inGroup {
-				return "", p.fail(start, "a marked optional parameter cannot sit inside an optional group")
-			}
+		if inGroup && prm.Soft {
+			// "[, T ?name]": a group's parameter that also takes undefined — still the group's, not marked
+		} else if prm.Soft || prm.Default != "" {
 			marked++
 			prm.Marked, prm.Optional = true, marked
 		} else if marked > depth {

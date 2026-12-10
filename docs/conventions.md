@@ -137,8 +137,8 @@ question — "what exactly does `bytes.keep("ab")` do?" — should be answerable
 ### Writing hints
 
 An error has two parts with two jobs ([design_principles.md](design_principles.md) P-22). The **message** says what
-happened: who refused, what was expected, what was given — `(keep) argument expects type a value to match, got
-<compiled-function:f/1>`. The **hint** says what to do instead — `a function is a test: use keep_if`. The check
+happened: who refused, what was expected, what was given — `(keep) argument x expects type a value to match, got
+function`. The **hint** says what to do instead — `a function is a test: use keep_if`. The check
 that sorts a sentence into one or the other: *would the sentence change if a better alternative were added to the
 language?* If yes, it is advice, and it is a hint. A host reads the hint with `RuntimeError.Hint()`, a compile or
 parse error's `Hint` field, or on the CLI's `hint:` line ([embedding.md § Hints](embedding.md#hints)); a script never
@@ -264,8 +264,8 @@ it, written as a function literal writes them ([language.md](language.md)):
 //kavun:member pad_start pure func(int n, string | rune fill = ' ') string
 //kavun:member divmod pure func(int other) int quotient, int remainder
 //kavun:member for_each impure func(function fn) undefined
-//kavun:member int pure func([any default]) int
-//kavun:member get pure func(any key[, any default]) any
+//kavun:member int pure func([int ?default]) int ?value
+//kavun:member index pure func(any x[, int ?default]) int ?index
 //kavun:builtin range slot=30 pure func() | func(int stop) | func(int start, int stop, int step = 1) range
 ```
 
@@ -274,7 +274,17 @@ Two notations exist for native declarations only:
 | notation | meaning |
 | --- | --- |
 | `func(…) \| func(…) result` | several headers, joined by ` \| func(`; the argument count chooses one. The result is written once, after the last |
-| `[, T name]` | the parameters with and without these: optional, with no default value — the body knows whether they were written (`T ?name` reads "not written" and `undefined` alike: `get(k, undefined)` is not `get(k)`). Groups nest, `[T name]` opens an empty list (`func([any default])`) |
+| `[, T name]` | the parameters with and without these: optional, with no default value — the body knows whether they were written (`T ?name` reads "not written" and `undefined` alike: `get(k, undefined)` is not `get(k)`). Groups nest, `[T name]` opens an empty list (`func([int ?default])`); a group's parameter may be soft, `[, T ?name]` (it also takes `undefined`), never with a default |
+
+**A native declares its real contract**: per parameter and result, the types that make sense for that call — `any`
+only where every value does (an array's element), `?` only where `undefined` is meant. A body that accepts more is
+narrowed to its declaration; a rare context-dependent exception is a probe exception with its reason. **A trailing
+`default`** — the value answered when there is no answer — is of the result's type or `undefined`: declared
+`[T ?default]`, the result `T ?name` (`index(any x[, int ?default]) int ?index`, range `first([int ?default]) int
+?first`, the conversion `int([int ?default]) int ?value`); where the result is any value (an array's element) the
+default is `any`. The body reads it first, through `withDefault` and the declared type's reader (`intDefault`,
+`textDefault`, `convDefault`), so another type raises `invalid_argument_type` naming `default` whether a miss
+happens or not.
 
 `kavun-gen` holds every declaration to: a type on every parameter, the rest included (`any` for any value), a
 name in lowercase ASCII snake_case (`[a-z_][a-z0-9_]*`) once per header, the blank `_` included; type names that
@@ -381,7 +391,7 @@ members, `## Functions` on a module or the builtins, `## Constants` on a module 
 an indented line outside a fenced block, a `~~~` fence, a `go` fence with anything after the language but the
 `norun` marker, a members file that declares no member, a `pure` member named `_in_place`, and a member named after a conversion (`member.IsConversion`: `array`,
 `bool`, `byte`, `bytes`, `date`, `decimal`, `dict`, `float`, `int`, `record`, `rune`, `runes`, `string`, `time`)
-that is not `pure` `func([any default]) T`, `T` its own name (or, untyped, the template `([default])`); in the
+that is not `pure` `func([T ?default]) T ?value`, `T` its own name (or, untyped, the template `([default])`); in the
 header form, everything listed above it; and on links (below): a relative link, a `kavun:` link that names
 nothing the run declares, and a root-block heading whose anchor is an entry's name on the same page.
 
@@ -431,7 +441,11 @@ difference as deliberate. That case, and a native that cannot be probed generica
 `nativeProbeExceptions` (`kavun_test.go`), keyed by the entry (`bool.format`, `fin.irr`), with its reason and what
 the probes do instead: skip it (and nothing else), call it with given valid arguments for a count (`args`, a Kavun
 array literal; the call must answer), expect the documented outcome for one parameter and type (`cells`:
-`accepts`, `invalid_argument_type` or `invalid_value`), or not hold one parameter's default (`noDefault`). An entry
+`accepts`, `invalid_argument_type`, `invalid_value`, `not_implemented` for a reading the page reserves, or
+`invalid_index_type` for a key list whose keys the index refuses), expect every refusal of one parameter to raise
+another documented kind with the declared slot's message (`refusedAs`: `invalid_index_type`, for `get` and `pick`,
+the index's member twins), or not
+hold one parameter's default (`noDefault`). An entry
 without a reason, or one, a cell, an argument list or a `noDefault` name that no longer applies, fails the probes,
 so the table cannot go stale; `TestNativeProbesCatchWrongDeclarations` pins that a declaration its body does not
 keep — a parameter type, a result type, a default — is reported.
@@ -720,7 +734,13 @@ never used) and the same-type copies; every locator is `index(x[, default])`, ev
 `index_if(pred[, default])`. A type may **lack** a member it cannot give meaning to — `dict` has no `index` (a key's
 locator would be the key itself), only `index_if` — but never silently accept a narrower or different template. A different meaning under a shared name is a naming defect, not a
 licence for a second template. `TestMemberTemplateParity` walks every `Methods` table and pins the rule; its
-exception table (name, types, reason) is the record of every deliberate divergence.
+exception table (name, types, reason) is the record of every deliberate divergence. Two headers of one name are
+written the same — names, readings, depths, types, `?` and defaults — except the type (and `?`) of a parameter that
+means a part of the receiver, which takes the receiver's type: an element or a set of them (`x`, `more`, `set`,
+`items`, `old`, `new`, `fill`), a key or a key list (`key`, `keys`), and the trailing `default`, of the result's
+type — any value on an array, an `int` on a range, a key (`string`) on a dict: `contains(any x, any ...more)` on an
+array is `contains(int x, int ...more)` on a range, `first([any default])` is `first([int ?default])`. Those names
+are one list in the test (`receiverParams`); any other difference fails.
 
 - **A different form of input is a qualifier in the name**, never an overload of the template: `_between` takes
   the period as `start, end, convention` (`fin.dated_rates.accrue_between`, beside `fin.year_fraction_between`),
@@ -736,7 +756,8 @@ exception table (name, types, reason) is the record of every deliberate divergen
 The free conversion builtins (`vm/builtins.go`) do not implement the conversions a second time: `T(x)` calls
 `x`'s `T` entry through the dispatcher whenever the type has one, so the two spellings cannot drift. **The name is
 the contract**: a member named after a conversion (`member.IsConversion`) is that conversion, so it is `pure`
-`func([any default]) T` (the template `([any default])`, or `([default])` untyped) — `kavun-gen` refuses any other
+`func([T ?default]) T ?value` — it answers exactly a `T`, and its default is a `T` or `undefined` (the untyped
+`([default])`, which takes any default, is accepted too until every declaration is converted) — `kavun-gen` refuses any other
 declaration of it with file:line, and type registration
 (`SetValueType`, a builtin or module-owned type's descriptor) refuses such a `Methods` entry
 ([purity.md](purity.md#method-purity)). A module's own functions are not held to it: they are never conversions. The
@@ -775,7 +796,7 @@ share a count but differ by role belong in prose.
 The dispatcher checks the floor from the template before the body runs (see [Implementing
 members](#implementing-members-methods-tables)); a body keeps only a bound or a gap on its rest and refuses with
 `core.ErrArgCount`. A wrong count raises `wrong_num_arguments` in one shape: a native callable quotes its
-template — `(int) expected ([any default]), got (int, int)`, `(join) expected ([sep]), got (string, string)`,
+template — `(int) expected ([int ?default]), got (int, int)`, `(join) expected ([sep]), got (string, string)`,
 `(range) expected () | (x) | (start, stop[, step]), got (int, int, int, int)`; a script function quotes its parameter list as written, under its name —
 `(f) expected (a, b), got (int)`, `(anonymous@q.kvn:3:9) expected (a, ...rest), got ()`, `(g) expected (any a,
 ?b, c = a * 2), got ()`; a callable without a template (a closure built with `core.SignatureOf`) states its pair —
@@ -817,7 +838,9 @@ no adapter builtin and no per-callable dispatch rule.
 Two argument devices exist, and a member may use **one or the other, never both**:
 
 - **The optional trailing `[default]`** — for members that can *miss*: `first(d)`, `min(d)`, `index(x, d)`, and
-  every conversion `x.T(d)`. A miss answers the default, as-is, instead of raising.
+  every conversion `x.T(d)`. A miss answers the default instead of raising — a value of the answer's type or
+  `undefined` where the member is declared `[T ?default]` (array, dict, range, bool), any value answered as given on
+  the other types.
 - **The variadic set** — for members whose arguments are peers: `push(...items)`, `concat(...xs)`,
   `contains(x, ...more)`, `trim(...set)`, `split(...seps)`.
 

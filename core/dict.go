@@ -661,22 +661,22 @@ func dictFnValues(v Value) (Value, error) {
 // dictReadMatchArgs reads a value form's arguments as a set of keys; test names its test form, for the refusal of
 // a function.
 func dictReadMatchArgs(name, test string, args []Value) (map[string]struct{}, error) {
-	for _, a := range args {
+	for i, a := range args {
 		if IsFunctionValue(a) {
-			return nil, seq.ErrFunctionAsValue(name, test, a.TypeName())
+			return nil, functionAsValueError(name, seq.ArgName(i, "x", "more"), "string", test, a)
 		}
 	}
-	if err := refuseArrayArgs(name, keyArgKind, "d", args); err != nil {
+	if err := refuseArrayArgs(name, "string", "d", args, "x", "more"); err != nil {
 		return nil, err
 	}
 	keys := make(map[string]struct{}, len(args))
-	for _, a := range args {
+	for i, a := range args {
 		if a.Type == value.Dict || a.Type == value.Record {
 			return nil, submapDeferred(name)
 		}
 		k, ok := keyText(a) // a key parameter converts per type only, as d[k] does
 		if !ok {
-			return nil, keyArgError(name, "argument", a)
+			return nil, keyArgError(name, seq.ArgName(i, "x", "more"), a)
 		}
 		keys[k] = struct{}{}
 	}
@@ -711,7 +711,7 @@ func dictFiltered(name, test string, v Value, args []Value, want bool) (map[stri
 // dictFilteredIf answers the entries whose test result is want: keep_if's (want true) and remove_if's (want
 // false), shared with their _in_place twins; name is the member called, for the errors.
 func dictFilteredIf(vm VM, name string, v Value, args []Value, want bool) (map[string]Value, error) {
-	cb, err := readEntryCallback(vm, name, args)
+	cb, err := readEntryCallback(vm, name, "pred", args)
 	if err != nil {
 		return nil, err
 	}
@@ -732,7 +732,7 @@ func dictFilteredIf(vm VM, name string, v Value, args []Value, want bool) (map[s
 // dictFirstIf answers the first key, in sorted order, whose entry passes the test (found false when none does):
 // the body of any, contains_if, index_if and (negated) none.
 func dictFirstIf(vm VM, name string, v Value, args []Value) (string, bool, error) {
-	cb, err := readEntryCallback(vm, name, args)
+	cb, err := readEntryCallback(vm, name, "pred", args)
 	if err != nil {
 		return "", false, err
 	}
@@ -749,7 +749,7 @@ func dictFirstIf(vm VM, name string, v Value, args []Value) (string, bool, error
 // dictEveryIf reports whether every entry passes the test (true on an empty dict): the body of all and
 // contains_only_if.
 func dictEveryIf(vm VM, name string, v Value, args []Value) (bool, error) {
-	cb, err := readEntryCallback(vm, name, args)
+	cb, err := readEntryCallback(vm, name, "pred", args)
 	if err != nil {
 		return false, err
 	}
@@ -846,7 +846,7 @@ func dictTypeMerge(v Value, args []Value, mutate bool) (Value, error) {
 	for i, a := range args {
 		m, ok := a.AsDict()
 		if !ok {
-			return Undefined, errs.NewInvalidArgumentTypeError(name, seq.ArgOrdinal(i), "dict or record", a.TypeName())
+			return Undefined, paramTypeError(name, seq.ArgName(i, "maps"), "dict | record", a)
 		}
 		maps = append(maps, m)
 	}

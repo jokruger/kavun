@@ -455,140 +455,140 @@ x, y := v                       // Error: unpack_count
 
 ## Members
 
-- [`all(pred) -> bool`](#all)
-- [`any(pred) -> bool`](#any)
-- [`array([default]) -> array`](#array)
-- [`avg([default]) -> value`](#avg)
-- [`bytes([default]) -> bytes`](#bytes)
-- [`chunk(n) -> array`](#chunk)
-- [`chunk_view(n) -> array`](#chunk_view)
-- [`concat(...xs) -> array`](#concat)
-- [`concat_first(...xs) -> array`](#concat_first)
-- [`concat_first_in_place(...xs) -> array`](#concat_first_in_place)
-- [`concat_in_place(...xs) -> array`](#concat_in_place)
-- [`contains(x, ...more) -> bool`](#contains)
-- [`contains_if(pred) -> bool`](#contains_if)
-- [`contains_only(x, ...more) -> bool`](#contains_only)
-- [`contains_only_if(pred) -> bool`](#contains_only_if)
-- [`copy() -> array`](#copy)
-- [`copy_shallow() -> array`](#copy_shallow)
-- [`count(x, ...more) -> int`](#count)
-- [`count_by(fn) -> dict`](#count_by)
-- [`count_if(pred) -> int`](#count_if)
-- [`cut(...widths) -> array`](#cut)
-- [`cut_exact(...widths) -> array`](#cut_exact)
-- [`dedup() -> array`](#dedup)
-- [`dedup_by(fn) -> array`](#dedup_by)
-- [`dedup_by_in_place(fn) -> array`](#dedup_by_in_place)
-- [`dedup_in_place() -> array`](#dedup_in_place)
-- [`dict([default]) -> dict`](#dict)
-- [`drop_while(pred) -> array`](#drop_while)
-- [`first([default]) -> value`](#first)
-- [`first_if(pred[, default]) -> value`](#first_if)
-- [`flat_map(fn) -> array`](#flat_map)
-- [`flatten([depth]) -> array`](#flatten)
-- [`for_each(fn) -> array`](#for_each)
-- [`format([spec]) -> string`](#format)
-- [`freeze() -> array`](#freeze)
-- [`freeze_shallow() -> array`](#freeze_shallow)
-- [`get(key[, default]) -> value`](#get)
-- [`group_by(fn) -> dict`](#group_by)
-- [`has_prefix(x, ...more) -> bool`](#has_prefix)
-- [`has_suffix(x, ...more) -> bool`](#has_suffix)
-- [`index(x[, default]) -> int`](#index)
-- [`index_if(pred[, default]) -> int`](#index_if)
-- [`index_last(x[, default]) -> int`](#index_last)
-- [`index_last_if(pred[, default]) -> int`](#index_last_if)
-- [`insert(i, ...items) -> array`](#insert)
-- [`insert_in_place(i, ...items) -> array`](#insert_in_place)
-- [`is_empty() -> bool`](#is_empty)
-- [`is_true() -> bool`](#is_true)
-- [`join([sep]) -> string | bytes | runes`](#join)
-- [`keep(x, ...more) -> array`](#keep)
-- [`keep_if(pred) -> array`](#keep_if)
-- [`keep_if_in_place(pred) -> array`](#keep_if_in_place)
-- [`keep_in_place(x, ...more) -> array`](#keep_in_place)
-- [`last([default]) -> value`](#last)
-- [`last_if(pred[, default]) -> value`](#last_if)
-- [`len() -> int`](#len)
-- [`map(fn) -> array`](#map)
-- [`max([default]) -> value`](#max)
-- [`max_by(fn[, default]) -> value`](#max_by)
-- [`min([default]) -> value`](#min)
-- [`min_by(fn[, default]) -> value`](#min_by)
-- [`none(pred) -> bool`](#none)
-- [`pad_end(n[, fill]) -> array`](#pad_end)
-- [`pad_end_in_place(n[, fill]) -> array`](#pad_end_in_place)
-- [`pad_start(n[, fill]) -> array`](#pad_start)
-- [`pad_start_in_place(n[, fill]) -> array`](#pad_start_in_place)
-- [`pick(keys[, default]) -> array`](#pick)
-- [`push(...items) -> array`](#push)
-- [`push_first(...items) -> array`](#push_first)
-- [`push_first_in_place(...items) -> array`](#push_first_in_place)
-- [`push_in_place(...items) -> array`](#push_in_place)
-- [`record([default]) -> record`](#record)
-- [`reduce(init, fn) -> value`](#reduce)
-- [`remove(x, ...more) -> array`](#remove)
-- [`remove_if(pred) -> array`](#remove_if)
-- [`remove_if_in_place(pred) -> array`](#remove_if_in_place)
-- [`remove_in_place(x, ...more) -> array`](#remove_in_place)
-- [`remove_prefix(x, ...more) -> array`](#remove_prefix)
-- [`remove_prefix_in_place(x, ...more) -> array`](#remove_prefix_in_place)
-- [`remove_suffix(x, ...more) -> array`](#remove_suffix)
-- [`remove_suffix_in_place(x, ...more) -> array`](#remove_suffix_in_place)
-- [`repeat(n) -> array`](#repeat)
-- [`replace(old, new) -> array`](#replace)
-- [`replace_if(pred, new) -> array`](#replace_if)
-- [`replace_if_in_place(pred, new) -> array`](#replace_if_in_place)
-- [`replace_in_place(old, new) -> array`](#replace_in_place)
-- [`reverse() -> array`](#reverse)
-- [`reverse_in_place() -> array`](#reverse_in_place)
-- [`rsort() -> array`](#rsort)
-- [`rsort_by(fn, ...more) -> array`](#rsort_by)
-- [`rsort_by_in_place(fn, ...more) -> array`](#rsort_by_in_place)
-- [`rsort_in_place() -> array`](#rsort_in_place)
-- [`runes([default]) -> runes`](#runes)
-- [`separate(x, ...more) -> array`](#separate)
-- [`separate_if(pred) -> array`](#separate_if)
-- [`shuffle(g) -> array`](#shuffle)
-- [`shuffle_in_place(g) -> array`](#shuffle_in_place)
-- [`slice([start[, end]]) -> array`](#slice)
-- [`slice_view([start[, end]]) -> array`](#slice_view)
-- [`sort() -> array`](#sort)
-- [`sort_by(fn, ...more) -> array`](#sort_by)
-- [`sort_by_in_place(fn, ...more) -> array`](#sort_by_in_place)
-- [`sort_in_place() -> array`](#sort_in_place)
-- [`sort_with(before) -> array`](#sort_with)
-- [`sort_with_in_place(before) -> array`](#sort_with_in_place)
-- [`splice([start[, delete_count]]) -> array` / `splice(start, delete_count, ...items) -> array`](#splice)
-- [`splice_in_place([start[, delete_count]]) -> array` / `splice_in_place(start, delete_count, ...items) -> array`](#splice_in_place)
-- [`string([default]) -> string`](#string)
-- [`sum([default]) -> value`](#sum)
-- [`take_while(pred) -> array`](#take_while)
-- [`trim(...set) -> array`](#trim)
-- [`trim_end(...set) -> array`](#trim_end)
-- [`trim_end_if(pred) -> array`](#trim_end_if)
-- [`trim_end_if_in_place(pred) -> array`](#trim_end_if_in_place)
-- [`trim_end_in_place(...set) -> array`](#trim_end_in_place)
-- [`trim_if(pred) -> array`](#trim_if)
-- [`trim_if_in_place(pred) -> array`](#trim_if_in_place)
-- [`trim_in_place(...set) -> array`](#trim_in_place)
-- [`trim_start(...set) -> array`](#trim_start)
-- [`trim_start_if(pred) -> array`](#trim_start_if)
-- [`trim_start_if_in_place(pred) -> array`](#trim_start_if_in_place)
-- [`trim_start_in_place(...set) -> array`](#trim_start_in_place)
-- [`unique() -> array`](#unique)
-- [`unique_by(fn) -> array`](#unique_by)
-- [`unique_by_in_place(fn) -> array`](#unique_by_in_place)
-- [`unique_in_place() -> array`](#unique_in_place)
+- [`all(function pred) bool`](#all)
+- [`any(function pred) bool`](#any)
+- [`array([array ?default]) array ?value`](#array)
+- [`avg([any default]) any`](#avg)
+- [`bytes([bytes ?default]) bytes ?value`](#bytes)
+- [`chunk(int n) array`](#chunk)
+- [`chunk_view(int n) array`](#chunk_view)
+- [`concat(array ...xs) array`](#concat)
+- [`concat_first(array ...xs) array`](#concat_first)
+- [`concat_first_in_place(array ...xs) array`](#concat_first_in_place)
+- [`concat_in_place(array ...xs) array`](#concat_in_place)
+- [`contains(any x, any ...more) bool`](#contains)
+- [`contains_if(function pred) bool`](#contains_if)
+- [`contains_only(any x, any ...more) bool`](#contains_only)
+- [`contains_only_if(function pred) bool`](#contains_only_if)
+- [`copy() array`](#copy)
+- [`copy_shallow() array`](#copy_shallow)
+- [`count(any x, any ...more) int`](#count)
+- [`count_by(function fn) dict`](#count_by)
+- [`count_if(function pred) int`](#count_if)
+- [`cut(int | array | range ...widths) array`](#cut)
+- [`cut_exact(int | array | range ...widths) array`](#cut_exact)
+- [`dedup() array`](#dedup)
+- [`dedup_by(function fn) array`](#dedup_by)
+- [`dedup_by_in_place(function fn) array`](#dedup_by_in_place)
+- [`dedup_in_place() array`](#dedup_in_place)
+- [`dict([dict ?default]) dict ?value`](#dict)
+- [`drop_while(function pred) array`](#drop_while)
+- [`first([any default]) any`](#first)
+- [`first_if(function pred[, any default]) any`](#first_if)
+- [`flat_map(function fn) array`](#flat_map)
+- [`flatten(int depth = 1) array`](#flatten)
+- [`for_each(function fn) array`](#for_each)
+- [`format([string spec]) string`](#format)
+- [`freeze() array`](#freeze)
+- [`freeze_shallow() array`](#freeze_shallow)
+- [`get(int | array | range key[, any default]) any`](#get)
+- [`group_by(function fn) dict`](#group_by)
+- [`has_prefix(array x, array ...more) bool`](#has_prefix)
+- [`has_suffix(array x, array ...more) bool`](#has_suffix)
+- [`index(any x[, int ?default]) int ?index`](#index)
+- [`index_if(function pred[, int ?default]) int ?index`](#index_if)
+- [`index_last(any x[, int ?default]) int ?index`](#index_last)
+- [`index_last_if(function pred[, int ?default]) int ?index`](#index_last_if)
+- [`insert(int i, any ...items) array`](#insert)
+- [`insert_in_place(int i, any ...items) array`](#insert_in_place)
+- [`is_empty() bool`](#is_empty)
+- [`is_true() bool`](#is_true)
+- [`join(string | runes | bytes sep = "") string | runes | bytes`](#join)
+- [`keep(any x, any ...more) array`](#keep)
+- [`keep_if(function pred) array`](#keep_if)
+- [`keep_if_in_place(function pred) array`](#keep_if_in_place)
+- [`keep_in_place(any x, any ...more) array`](#keep_in_place)
+- [`last([any default]) any`](#last)
+- [`last_if(function pred[, any default]) any`](#last_if)
+- [`len() int`](#len)
+- [`map(function fn) array`](#map)
+- [`max([any default]) any`](#max)
+- [`max_by(function fn[, any default]) any`](#max_by)
+- [`min([any default]) any`](#min)
+- [`min_by(function fn[, any default]) any`](#min_by)
+- [`none(function pred) bool`](#none)
+- [`pad_end(int n, any ?fill) array`](#pad_end)
+- [`pad_end_in_place(int n, any ?fill) array`](#pad_end_in_place)
+- [`pad_start(int n, any ?fill) array`](#pad_start)
+- [`pad_start_in_place(int n, any ?fill) array`](#pad_start_in_place)
+- [`pick(int | array | range keys[, any default]) array`](#pick)
+- [`push(any ...items) array`](#push)
+- [`push_first(any ...items) array`](#push_first)
+- [`push_first_in_place(any ...items) array`](#push_first_in_place)
+- [`push_in_place(any ...items) array`](#push_in_place)
+- [`record([record ?default]) record ?value`](#record)
+- [`reduce(any init, function fn) any`](#reduce)
+- [`remove(any x, any ...more) array`](#remove)
+- [`remove_if(function pred) array`](#remove_if)
+- [`remove_if_in_place(function pred) array`](#remove_if_in_place)
+- [`remove_in_place(any x, any ...more) array`](#remove_in_place)
+- [`remove_prefix(array x, array ...more) array`](#remove_prefix)
+- [`remove_prefix_in_place(array x, array ...more) array`](#remove_prefix_in_place)
+- [`remove_suffix(array x, array ...more) array`](#remove_suffix)
+- [`remove_suffix_in_place(array x, array ...more) array`](#remove_suffix_in_place)
+- [`repeat(int n) array`](#repeat)
+- [`replace(any old, any new) array`](#replace)
+- [`replace_if(function pred, any new) array`](#replace_if)
+- [`replace_if_in_place(function pred, any new) array`](#replace_if_in_place)
+- [`replace_in_place(any old, any new) array`](#replace_in_place)
+- [`reverse() array`](#reverse)
+- [`reverse_in_place() array`](#reverse_in_place)
+- [`rsort() array`](#rsort)
+- [`rsort_by(function fn, function ...more) array`](#rsort_by)
+- [`rsort_by_in_place(function fn, function ...more) array`](#rsort_by_in_place)
+- [`rsort_in_place() array`](#rsort_in_place)
+- [`runes([runes ?default]) runes ?value`](#runes)
+- [`separate(any x, any ...more) array kept, array rest`](#separate)
+- [`separate_if(function pred) array kept, array rest`](#separate_if)
+- [`shuffle(rand.generator g) array`](#shuffle)
+- [`shuffle_in_place(rand.generator g) array`](#shuffle_in_place)
+- [`slice(int ?start, int ?end) array`](#slice)
+- [`slice_view(int ?start, int ?end) array`](#slice_view)
+- [`sort() array`](#sort)
+- [`sort_by(function fn, function ...more) array`](#sort_by)
+- [`sort_by_in_place(function fn, function ...more) array`](#sort_by_in_place)
+- [`sort_in_place() array`](#sort_in_place)
+- [`sort_with(function before) array`](#sort_with)
+- [`sort_with_in_place(function before) array`](#sort_with_in_place)
+- [`splice(int start = 0) array` / `splice(int start, int delete_count, any ...items) array`](#splice)
+- [`splice_in_place(int start = 0) array` / `splice_in_place(int start, int delete_count, any ...items) array`](#splice_in_place)
+- [`string([string ?default]) string ?value`](#string)
+- [`sum([any default]) any`](#sum)
+- [`take_while(function pred) array`](#take_while)
+- [`trim(any ...set) array`](#trim)
+- [`trim_end(any ...set) array`](#trim_end)
+- [`trim_end_if(function pred) array`](#trim_end_if)
+- [`trim_end_if_in_place(function pred) array`](#trim_end_if_in_place)
+- [`trim_end_in_place(any ...set) array`](#trim_end_in_place)
+- [`trim_if(function pred) array`](#trim_if)
+- [`trim_if_in_place(function pred) array`](#trim_if_in_place)
+- [`trim_in_place(any ...set) array`](#trim_in_place)
+- [`trim_start(any ...set) array`](#trim_start)
+- [`trim_start_if(function pred) array`](#trim_start_if)
+- [`trim_start_if_in_place(function pred) array`](#trim_start_if_in_place)
+- [`trim_start_in_place(any ...set) array`](#trim_start_in_place)
+- [`unique() array`](#unique)
+- [`unique_by(function fn) array`](#unique_by)
+- [`unique_by_in_place(function fn) array`](#unique_by_in_place)
+- [`unique_in_place() array`](#unique_in_place)
 
 <a id="all"></a>
-### `all(pred) -> bool`
+### `all(function pred) bool`
 
 Report whether every element passes the test; `true` on an empty array; see [`any`](#any).
 
 <a id="any"></a>
-### `any(pred) -> bool`
+### `any(function pred) bool`
 
 Report whether some element passes the test; `false` on an empty array.
 
@@ -607,7 +607,7 @@ questions are [`contains`](#contains) and [`contains_only`](#contains_only).
 ```
 
 <a id="array"></a>
-### `array([default]) -> array`
+### `array([array ?default]) array ?value`
 
 Answer a new, independent, mutable **shallow** copy, exactly `array(a)` / `a.copy_shallow()`.
 
@@ -617,11 +617,11 @@ It is equal to the receiver but is not the receiver
 (`a.array() == a` is `true`; a write through the result never reaches `a`). Shared storage is
 [`slice_view`/`chunk_view`](../../container_semantics.md#views), never a conversion.
 
-The `default` is taken for interface uniformity — every conversion carries it — and is never used: the
-conversion is total.
+The `default` — a value of the conversion's type, or `undefined` — is taken for interface uniformity (every
+conversion carries it) and is never used: the conversion is total.
 
 <a id="avg"></a>
-### `avg([default]) -> value`
+### `avg([any default]) any`
 
 Answer the mean of the elements; an empty array raises unless a default is given.
 
@@ -634,12 +634,12 @@ the receiver holds — map the elements first, `xs.map(fn).avg()`.
 ```
 
 <a id="bytes"></a>
-### `bytes([default]) -> bytes`
+### `bytes([bytes ?default]) bytes ?value`
 
 Convert each element to one octet of a `bytes`; see [`string`](#string).
 
 <a id="chunk"></a>
-### `chunk(n) -> array`
+### `chunk(int n) array`
 
 Split into arrays of up to `n` elements, each a copy.
 
@@ -654,12 +654,12 @@ a                              // => [9, 2, 3, 4]
 ```
 
 <a id="chunk_view"></a>
-### `chunk_view(n) -> array`
+### `chunk_view(int n) array`
 
 Split into arrays of up to `n` elements sharing the receiver's storage, each marked as a view; see [`chunk`](#chunk).
 
 <a id="concat"></a>
-### `concat(...xs) -> array`
+### `concat(array ...xs) array`
 
 Join the argument arrays at the back, in argument order: every argument is a **sequence** — an `array`, whose elements are added — and anything else raises; one element is added with [`push`](#push).
 
@@ -679,22 +679,22 @@ Join the argument arrays at the back, in argument order: every argument is a **s
 `concat`/`push` and `reverse()` once at the end.
 
 <a id="concat_first"></a>
-### `concat_first(...xs) -> array`
+### `concat_first(array ...xs) array`
 
 Join the argument arrays at the front, in argument order; see [`concat`](#concat).
 
 <a id="concat_first_in_place"></a>
-### `concat_first_in_place(...xs) -> array`
+### `concat_first_in_place(array ...xs) array`
 
 In-place twin of `concat_first`.
 
 <a id="concat_in_place"></a>
-### `concat_in_place(...xs) -> array`
+### `concat_in_place(array ...xs) array`
 
 In-place twin of `concat`.
 
 <a id="contains"></a>
-### `contains(x, ...more) -> bool`
+### `contains(any x, any ...more) bool`
 
 Report whether some element equals one of the arguments.
 
@@ -715,7 +715,7 @@ test, not a value: it raises, and [`contains_if`](#contains_if) ≡ [`any`](#any
 ```
 
 <a id="contains_if"></a>
-### `contains_if(pred) -> bool`
+### `contains_if(function pred) bool`
 
 Report whether some element passes the test; the same operation as [`any`](#any).
 
@@ -725,7 +725,7 @@ Report whether some element passes the test; the same operation as [`any`](#any)
 ```
 
 <a id="contains_only"></a>
-### `contains_only(x, ...more) -> bool`
+### `contains_only(any x, any ...more) bool`
 
 Report whether every element is one of the arguments; `true` on an empty array.
 
@@ -743,7 +743,7 @@ xs := [1, 2]
 ```
 
 <a id="contains_only_if"></a>
-### `contains_only_if(pred) -> bool`
+### `contains_only_if(function pred) bool`
 
 Report whether every element passes the test; the same operation as [`all`](#all).
 
@@ -752,17 +752,17 @@ Report whether every element passes the test; the same operation as [`all`](#all
 ```
 
 <a id="copy"></a>
-### `copy() -> array`
+### `copy() array`
 
 Answer an independent deep copy.
 
 <a id="copy_shallow"></a>
-### `copy_shallow() -> array`
+### `copy_shallow() array`
 
 Answer a copy with a fresh top level, nested values still shared.
 
 <a id="count"></a>
-### `count(x, ...more) -> int`
+### `count(any x, any ...more) int`
 
 Count the elements equal to one of the arguments.
 
@@ -778,7 +778,7 @@ the length is [`len`](#len). A function raises: the test form is [`count_if`](#c
 ```
 
 <a id="count_by"></a>
-### `count_by(fn) -> dict`
+### `count_by(function fn) dict`
 
 Count the elements by what `fn` answers for each: a `dict` from each result to its count.
 
@@ -794,7 +794,7 @@ elements with that key.
 ```
 
 <a id="count_if"></a>
-### `count_if(pred) -> int`
+### `count_if(function pred) int`
 
 Count the elements that pass the test.
 
@@ -807,7 +807,7 @@ The test gets the element, or `(index, element)` when it does not accept one arg
 ```
 
 <a id="cut"></a>
-### `cut(...widths) -> array`
+### `cut(int | array | range ...widths) array`
 
 Cut into pieces of the given widths, then what remains: `k` widths answer `k + 1` arrays.
 
@@ -835,7 +835,7 @@ rest                             // => [2, 3]
 ```
 
 <a id="cut_exact"></a>
-### `cut_exact(...widths) -> array`
+### `cut_exact(int | array | range ...widths) array`
 
 Cut into exactly the pieces of the given widths, which must cover the array: `k` widths answer `k` arrays.
 
@@ -854,7 +854,7 @@ value                            // => ["v"]
 ```
 
 <a id="dedup"></a>
-### `dedup() -> array`
+### `dedup() array`
 
 Collapse each run of equal neighbors to one element; see [`sort`](#sort).
 
@@ -872,7 +872,7 @@ f := func() { return 1 }
 ```
 
 <a id="dedup_by"></a>
-### `dedup_by(fn) -> array`
+### `dedup_by(function fn) array`
 
 Collapse each run of neighbors with equal `fn` results to its first element.
 
@@ -887,17 +887,17 @@ raises `invalid_value`.
 ```
 
 <a id="dedup_by_in_place"></a>
-### `dedup_by_in_place(fn) -> array`
+### `dedup_by_in_place(function fn) array`
 
 In-place twin of `dedup_by`; all-or-nothing: a function that raises, or a key that is a function, leaves the receiver untouched.
 
 <a id="dedup_in_place"></a>
-### `dedup_in_place() -> array`
+### `dedup_in_place() array`
 
 In-place twin of `dedup`; a function element raises before anything changes.
 
 <a id="dict"></a>
-### `dict([default]) -> dict`
+### `dict([dict ?default]) dict ?value`
 
 Convert the elements, each exactly a 2-element array `[key, value]`, to the entries of a `dict`.
 
@@ -917,12 +917,12 @@ an entry raises `conversion` too; the trailing `default` is answered instead of 
 ```
 
 <a id="drop_while"></a>
-### `drop_while(pred) -> array`
+### `drop_while(function pred) array`
 
 Answer the elements after the leading run that passes the test; the same operation as [`trim_start_if`](#trim_start_if); see [`take_while`](#take_while).
 
 <a id="first"></a>
-### `first([default]) -> value`
+### `first([any default]) any`
 
 Answer the first element; an empty array raises unless a default is given.
 
@@ -935,7 +935,7 @@ the receiver holds — [`first_if`](#first_if) is the test form.
 ```
 
 <a id="first_if"></a>
-### `first_if(pred[, default]) -> value`
+### `first_if(function pred[, any default]) any`
 
 Answer the first element that passes the test; a miss raises unless a default is given.
 
@@ -954,7 +954,7 @@ answered as-is. The position is [`index_if`](#index_if).
 ```
 
 <a id="flat_map"></a>
-### `flat_map(fn) -> array`
+### `flat_map(function fn) array`
 
 Map each element through the callback, then concatenate: an `array` result spreads as a run, `undefined` contributes nothing, anything else is one element.
 
@@ -967,7 +967,7 @@ The callback gets the element, or `(index, element)` when it does not accept one
 ```
 
 <a id="flatten"></a>
-### `flatten([depth]) -> array`
+### `flatten(int depth = 1) array`
 
 Unwrap nested `array` elements, one level by default.
 
@@ -981,7 +981,7 @@ Only array elements are unwrapped; every other element type stays intact. `flat_
 ```
 
 <a id="for_each"></a>
-### `for_each(fn) -> array`
+### `for_each(function fn) array`
 
 Call the callback on every element — always a **full pass**, its return value ignored — and return the receiver.
 
@@ -997,22 +997,22 @@ r      // => [1, 2, 3] — the receiver
 ```
 
 <a id="format"></a>
-### `format([spec]) -> string`
+### `format([string spec]) string`
 
 Render the value per the [format mini-language](../../format_mini_language.md).
 
 <a id="freeze"></a>
-### `freeze() -> array`
+### `freeze() array`
 
 Answer a deep-immutable *copy*; the source and its aliases are untouched.
 
 <a id="freeze_shallow"></a>
-### `freeze_shallow() -> array`
+### `freeze_shallow() array`
 
 Mark the header you hold immutable without detaching; reassign to see it (`a = a.freeze_shallow()`).
 
 <a id="get"></a>
-### `get(key[, default]) -> value`
+### `get(int | array | range key[, any default]) any`
 
 Read one element, or several, as the index reads them — with a default at a miss instead of raising.
 
@@ -1033,7 +1033,7 @@ a.get("x", 0)          // Error: invalid_index_type — a key of the wrong type 
 ```
 
 <a id="group_by"></a>
-### `group_by(fn) -> dict`
+### `group_by(function fn) dict`
 
 Group the elements by what `fn` answers for each: a `dict` from each result to the array of its elements.
 
@@ -1053,7 +1053,7 @@ words.group_by(w => w.len())               // Error: conversion
 ```
 
 <a id="has_prefix"></a>
-### `has_prefix(x, ...more) -> bool`
+### `has_prefix(array x, array ...more) bool`
 
 Report whether the array starts with the run, or with any of a set of runs.
 
@@ -1069,12 +1069,12 @@ value raises. No predicate ("the first element satisfies `f`" is `f(xs.first())`
 ```
 
 <a id="has_suffix"></a>
-### `has_suffix(x, ...more) -> bool`
+### `has_suffix(array x, array ...more) bool`
 
 Report whether the array ends with the run, or with any of a set of runs; see [`has_prefix`](#has_prefix).
 
 <a id="index"></a>
-### `index(x[, default]) -> int`
+### `index(any x[, int ?default]) int ?index`
 
 Answer the first position of an element equal to `x`; a miss raises `not_found` unless the `default` is given.
 
@@ -1083,8 +1083,8 @@ Answer the first position of an element equal to `x`; a miss raises `not_found` 
 `index` and [`index_last`](#index_last) locate a value; [`index_if`](#index_if) and
 [`index_last_if`](#index_last_if) locate an element passing a test. A function raises here.
 
-Never variadic — the optional trailing argument is always the miss default, never a second value to match; it
-is answered as-is, `undefined` included. The value to locate is required. To ask only whether the element is
+Never variadic — the optional trailing argument is always the miss default, never a second value to match: a
+position (an `int`) or `undefined`, answered on a miss; any other type raises `invalid_argument_type`. The value to locate is required. To ask only whether the element is
 there, test membership with `x in xs`.
 
 ```go
@@ -1101,7 +1101,7 @@ there, test membership with `x in xs`.
 ```
 
 <a id="index_if"></a>
-### `index_if(pred[, default]) -> int`
+### `index_if(function pred[, int ?default]) int ?index`
 
 Answer the first position of an element that passes the test; a miss raises `not_found` unless the `default` is given.
 
@@ -1117,17 +1117,17 @@ The test gets the element, or `(index, element)` when it does not accept one arg
 ```
 
 <a id="index_last"></a>
-### `index_last(x[, default]) -> int`
+### `index_last(any x[, int ?default]) int ?index`
 
 Answer the last position of an element equal to `x`; a miss raises `not_found` unless the `default` is given; see [`index`](#index).
 
 <a id="index_last_if"></a>
-### `index_last_if(pred[, default]) -> int`
+### `index_last_if(function pred[, int ?default]) int ?index`
 
 Answer the last position of an element that passes the test; a miss raises `not_found` unless the `default` is given; see [`index_if`](#index_if).
 
 <a id="insert"></a>
-### `insert(i, ...items) -> array`
+### `insert(int i, any ...items) array`
 
 Insert each argument as one element (never spread) at position `i`.
 
@@ -1141,22 +1141,22 @@ Insert each argument as one element (never spread) at position `i`.
 ```
 
 <a id="insert_in_place"></a>
-### `insert_in_place(i, ...items) -> array`
+### `insert_in_place(int i, any ...items) array`
 
 In-place twin of `insert`.
 
 <a id="is_empty"></a>
-### `is_empty() -> bool`
+### `is_empty() bool`
 
 Report whether the array has no elements.
 
 <a id="is_true"></a>
-### `is_true() -> bool`
+### `is_true() bool`
 
 Report truthiness, which is non-emptiness: `!!x` ⟺ `x != array()`.
 
 <a id="join"></a>
-### `join([sep]) -> string | bytes | runes`
+### `join(string | runes | bytes sep = "") string | runes | bytes`
 
 Join the rendered elements into text, with the optional separator between them.
 
@@ -1175,7 +1175,7 @@ a nested collection is not renderable — and so do `undefined` and callables.
 ```
 
 <a id="keep"></a>
-### `keep(x, ...more) -> array`
+### `keep(any x, any ...more) array`
 
 Keep only the elements equal to one of the arguments; see [`remove`](#remove).
 
@@ -1189,7 +1189,7 @@ A function raises: the test form is [`keep_if`](#keep_if).
 ```
 
 <a id="keep_if"></a>
-### `keep_if(pred) -> array`
+### `keep_if(function pred) array`
 
 Keep only the elements that pass the test; see [`remove_if`](#remove_if).
 
@@ -1199,17 +1199,17 @@ Keep only the elements that pass the test; see [`remove_if`](#remove_if).
 ```
 
 <a id="keep_if_in_place"></a>
-### `keep_if_in_place(pred) -> array`
+### `keep_if_in_place(function pred) array`
 
 In-place twin of `keep_if`.
 
 <a id="keep_in_place"></a>
-### `keep_in_place(x, ...more) -> array`
+### `keep_in_place(any x, any ...more) array`
 
 In-place twin of `keep`.
 
 <a id="last"></a>
-### `last([default]) -> value`
+### `last([any default]) any`
 
 Answer the last element; an empty array raises unless a default is given.
 
@@ -1222,17 +1222,17 @@ the receiver holds — [`last_if`](#last_if) is the test form.
 ```
 
 <a id="last_if"></a>
-### `last_if(pred[, default]) -> value`
+### `last_if(function pred[, any default]) any`
 
 Answer the last element that passes the test; a miss raises unless a default is given; see [`first_if`](#first_if).
 
 <a id="len"></a>
-### `len() -> int`
+### `len() int`
 
 Answer the number of elements.
 
 <a id="map"></a>
-### `map(fn) -> array`
+### `map(function fn) array`
 
 Answer the callback's result for each element, strictly 1:1.
 
@@ -1248,7 +1248,7 @@ A nested result nests; `undefined` stays:
 ```
 
 <a id="max"></a>
-### `max([default]) -> value`
+### `max([any default]) any`
 
 Answer the largest element; an empty array raises unless a default is given.
 
@@ -1261,12 +1261,12 @@ the receiver holds — [`max_by`](#max_by) compares by a function.
 ```
 
 <a id="max_by"></a>
-### `max_by(fn[, default]) -> value`
+### `max_by(function fn[, any default]) any`
 
 Answer the element whose `fn` result is largest; an empty array raises unless a default is given; see [`min_by`](#min_by).
 
 <a id="min"></a>
-### `min([default]) -> value`
+### `min([any default]) any`
 
 Answer the smallest element; an empty array raises unless a default is given.
 
@@ -1279,7 +1279,7 @@ the receiver holds — [`min_by`](#min_by) compares by a function.
 ```
 
 <a id="min_by"></a>
-### `min_by(fn[, default]) -> value`
+### `min_by(function fn[, any default]) any`
 
 Answer the element whose `fn` result is smallest; an empty array raises unless a default is given.
 
@@ -1300,22 +1300,22 @@ people.max_by(p => p.age).name     // => "Ann"
 ```
 
 <a id="none"></a>
-### `none(pred) -> bool`
+### `none(function pred) bool`
 
 Report whether no element passes the test; `true` on an empty array; see [`any`](#any).
 
 <a id="pad_end"></a>
-### `pad_end(n[, fill]) -> array`
+### `pad_end(int n, any ?fill) array`
 
 Pad at the back with the fill element until length `n`; see [`pad_start`](#pad_start).
 
 <a id="pad_end_in_place"></a>
-### `pad_end_in_place(n[, fill]) -> array`
+### `pad_end_in_place(int n, any ?fill) array`
 
 In-place twin of `pad_end`.
 
 <a id="pad_start"></a>
-### `pad_start(n[, fill]) -> array`
+### `pad_start(int n, any ?fill) array`
 
 Pad at the front with the fill element until length `n`.
 
@@ -1331,12 +1331,12 @@ elements raises rather than exhausting the host.
 ```
 
 <a id="pad_start_in_place"></a>
-### `pad_start_in_place(n[, fill]) -> array`
+### `pad_start_in_place(int n, any ?fill) array`
 
 In-place twin of `pad_start`.
 
 <a id="pick"></a>
-### `pick(keys[, default]) -> array`
+### `pick(int | array | range keys[, any default]) array`
 
 Narrow the array to the elements at the keys — a new array — with a default filling each miss instead of raising.
 
@@ -1357,7 +1357,7 @@ a.pick([0, 9])         // Error: index_out_of_bounds
 ```
 
 <a id="push"></a>
-### `push(...items) -> array`
+### `push(any ...items) array`
 
 Add each argument at the back as exactly **one element**, whatever its type; an array never spreads.
 
@@ -1369,27 +1369,27 @@ Postcondition: `a.push(x).last() == x`.
 ```
 
 <a id="push_first"></a>
-### `push_first(...items) -> array`
+### `push_first(any ...items) array`
 
 Add each argument at the front as exactly one element, in argument order; see [`push`](#push).
 
 <a id="push_first_in_place"></a>
-### `push_first_in_place(...items) -> array`
+### `push_first_in_place(any ...items) array`
 
 In-place twin of `push_first`.
 
 <a id="push_in_place"></a>
-### `push_in_place(...items) -> array`
+### `push_in_place(any ...items) array`
 
 In-place twin of `push`.
 
 <a id="record"></a>
-### `record([default]) -> record`
+### `record([record ?default]) record ?value`
 
 Read the elements as `[key, value]` entries of a `record`; see [`dict`](#dict).
 
 <a id="reduce"></a>
-### `reduce(init, fn) -> value`
+### `reduce(any init, function fn) any`
 
 Fold the elements left to right into an accumulator that starts at `init`.
 
@@ -1402,7 +1402,7 @@ The callback gets `(acc, element)`, or `(acc, index, element)` when it does not 
 ```
 
 <a id="remove"></a>
-### `remove(x, ...more) -> array`
+### `remove(any x, any ...more) array`
 
 Remove every element equal to one of the arguments.
 
@@ -1424,7 +1424,7 @@ xs := [2, 3]
 ```
 
 <a id="remove_if"></a>
-### `remove_if(pred) -> array`
+### `remove_if(function pred) array`
 
 Remove every element that passes the test.
 
@@ -1438,17 +1438,17 @@ The test gets the element, or `(index, element)` when it does not accept one arg
 ```
 
 <a id="remove_if_in_place"></a>
-### `remove_if_in_place(pred) -> array`
+### `remove_if_in_place(function pred) array`
 
 In-place twin of `remove_if`.
 
 <a id="remove_in_place"></a>
-### `remove_in_place(x, ...more) -> array`
+### `remove_in_place(any x, any ...more) array`
 
 In-place twin of `remove`.
 
 <a id="remove_prefix"></a>
-### `remove_prefix(x, ...more) -> array`
+### `remove_prefix(array x, array ...more) array`
 
 Remove the run — or the longest of a set of runs — once, anchored at the front; absent → unchanged.
 
@@ -1464,22 +1464,22 @@ value raises.
 ```
 
 <a id="remove_prefix_in_place"></a>
-### `remove_prefix_in_place(x, ...more) -> array`
+### `remove_prefix_in_place(array x, array ...more) array`
 
 In-place twin of `remove_prefix`.
 
 <a id="remove_suffix"></a>
-### `remove_suffix(x, ...more) -> array`
+### `remove_suffix(array x, array ...more) array`
 
 Remove the run — or the longest of a set of runs — once, anchored at the back; absent → unchanged; see [`remove_prefix`](#remove_prefix).
 
 <a id="remove_suffix_in_place"></a>
-### `remove_suffix_in_place(x, ...more) -> array`
+### `remove_suffix_in_place(array x, array ...more) array`
 
 In-place twin of `remove_suffix`.
 
 <a id="repeat"></a>
-### `repeat(n) -> array`
+### `repeat(int n) array`
 
 Concatenate the array with itself `n` times; `a * n` is the operator form.
 
@@ -1491,11 +1491,11 @@ exhausting the host.
 [1, 2].repeat(3)       // => [1, 2, 1, 2, 1, 2]
 [1, 2] * 3             // => [1, 2, 1, 2, 1, 2] — the operator form
 [1, 2].repeat(int(2.0))  // => [1, 2, 1, 2]
-[1, 2].repeat(2.0)     // Error: invalid_argument_type: (repeat) argument first expects type int, got float
+[1, 2].repeat(2.0)     // Error: invalid_argument_type: (repeat) argument n expects type int, got float
 ```
 
 <a id="replace"></a>
-### `replace(old, new) -> array`
+### `replace(any old, any new) array`
 
 Replace every element equal to `old` with `new`.
 
@@ -1512,7 +1512,7 @@ value.
 ```
 
 <a id="replace_if"></a>
-### `replace_if(pred, new) -> array`
+### `replace_if(function pred, any new) array`
 
 Replace every element that passes the test with `new`.
 
@@ -1527,27 +1527,27 @@ The test gets the element, or `(index, element)` when it does not accept one arg
 ```
 
 <a id="replace_if_in_place"></a>
-### `replace_if_in_place(pred, new) -> array`
+### `replace_if_in_place(function pred, any new) array`
 
 In-place twin of `replace_if`.
 
 <a id="replace_in_place"></a>
-### `replace_in_place(old, new) -> array`
+### `replace_in_place(any old, any new) array`
 
 In-place twin of `replace`.
 
 <a id="reverse"></a>
-### `reverse() -> array`
+### `reverse() array`
 
 Reverse the order of the elements; see [`sort`](#sort).
 
 <a id="reverse_in_place"></a>
-### `reverse_in_place() -> array`
+### `reverse_in_place() array`
 
 In-place twin of `reverse`.
 
 <a id="rsort"></a>
-### `rsort() -> array`
+### `rsort() array`
 
 Sort the elements in descending order; they must be mutually comparable.
 
@@ -1561,7 +1561,7 @@ reverse them too. Same comparability rule and errors as [`sort`](#sort), an `und
 ```
 
 <a id="rsort_by"></a>
-### `rsort_by(fn, ...more) -> array`
+### `rsort_by(function fn, function ...more) array`
 
 Sort the elements by what `fn` answers for each, descending; later functions break ties.
 
@@ -1575,22 +1575,22 @@ scores.rsort_by(s => s.pts).map(s => s.name)                // => ["Bob", "Ann",
 ```
 
 <a id="rsort_by_in_place"></a>
-### `rsort_by_in_place(fn, ...more) -> array`
+### `rsort_by_in_place(function fn, function ...more) array`
 
 In-place twin of `rsort_by`; all-or-nothing, as [`sort_by_in_place`](#sort_by_in_place).
 
 <a id="rsort_in_place"></a>
-### `rsort_in_place() -> array`
+### `rsort_in_place() array`
 
 In-place twin of `rsort`.
 
 <a id="runes"></a>
-### `runes([default]) -> runes`
+### `runes([runes ?default]) runes ?value`
 
 Convert each element to one symbol of a `runes`; see [`string`](#string).
 
 <a id="separate"></a>
-### `separate(x, ...more) -> array`
+### `separate(any x, any ...more) array kept, array rest`
 
 Sort the elements into two piles in one pass: `[equal to one of the arguments, the rest]`.
 
@@ -1608,7 +1608,7 @@ raises: the test form is [`separate_if`](#separate_if).
 ```
 
 <a id="separate_if"></a>
-### `separate_if(pred) -> array`
+### `separate_if(function pred) array kept, array rest`
 
 Sort the elements into two piles in one pass: `[passing the test, the rest]`.
 
@@ -1624,7 +1624,7 @@ odds                                                      // => [6]
 ```
 
 <a id="shuffle"></a>
-### `shuffle(g) -> array`
+### `shuffle(rand.generator g) array`
 
 Reorder the elements randomly, drawing from a [`rand.generator`](rand_generator.md) — required, because a member cannot read the world on its own.
 
@@ -1636,16 +1636,16 @@ g := import("rand").generator(7)
 [1, 2, 3, 4, 5].shuffle(g)        // => [3, 5, 4, 1, 2]
 a := [1, 2, 3]
 a.shuffle_in_place(import("rand").generator(3))   // a is [2, 3, 1]
-[1, 2].shuffle(5)                 // Error: invalid_argument_type: (shuffle) argument first expects type rand.generator, got int
+[1, 2].shuffle(5)                 // Error: invalid_argument_type: (shuffle) argument g expects type rand.generator, got int
 ```
 
 <a id="shuffle_in_place"></a>
-### `shuffle_in_place(g) -> array`
+### `shuffle_in_place(rand.generator g) array`
 
 In-place twin of `shuffle`.
 
 <a id="slice"></a>
-### `slice([start[, end]]) -> array`
+### `slice(int ?start, int ?end) array`
 
 Answer a copy of the elements from `start` to `end`; negative indices count from the end, and a bound out of range raises.
 
@@ -1663,7 +1663,7 @@ a[1:?99]           // => [2, 3] — a soft bound clamps
 ```
 
 <a id="slice_view"></a>
-### `slice_view([start[, end]]) -> array`
+### `slice_view(int ?start, int ?end) array`
 
 Answer the elements from `start` to `end` as a view sharing the receiver's storage, so mutation flows both ways.
 
@@ -1680,7 +1680,7 @@ is_view(b)     // => true
 ```
 
 <a id="sort"></a>
-### `sort() -> array`
+### `sort() array`
 
 Sort the elements in ascending order; they must be mutually comparable.
 
@@ -1701,7 +1701,7 @@ computed from each element, [`sort_by`](#sort_by); by a comparator of your own, 
 ```
 
 <a id="sort_by"></a>
-### `sort_by(fn, ...more) -> array`
+### `sort_by(function fn, function ...more) array`
 
 Sort the elements by what `fn` answers for each; later functions break ties.
 
@@ -1724,17 +1724,17 @@ people.sort_by(p => -p.age, p => p.name).map(p => p.name)   // => ["Ann", "Cy", 
 ```
 
 <a id="sort_by_in_place"></a>
-### `sort_by_in_place(fn, ...more) -> array`
+### `sort_by_in_place(function fn, function ...more) array`
 
 In-place twin of `sort_by`; all-or-nothing: a function that raises, or results that cannot be compared, leave the receiver untouched.
 
 <a id="sort_in_place"></a>
-### `sort_in_place() -> array`
+### `sort_in_place() array`
 
 In-place twin of `sort`.
 
 <a id="sort_with"></a>
-### `sort_with(before) -> array`
+### `sort_with(function before) array`
 
 Sort the elements by a comparator: `before(a, b)` answers `true` when `a` goes ahead of `b`.
 
@@ -1752,12 +1752,12 @@ rows.sort_with((x, y) => x[0] < y[0] || (x[0] == y[0] && x[1] > y[1]))   // => [
 ```
 
 <a id="sort_with_in_place"></a>
-### `sort_with_in_place(before) -> array`
+### `sort_with_in_place(function before) array`
 
 In-place twin of `sort_with`; all-or-nothing: a comparator that raises or answers a non-bool leaves the receiver untouched.
 
 <a id="splice"></a>
-### `splice([start[, delete_count]]) -> array` / `splice(start, delete_count, ...items) -> array`
+### `splice(int start = 0) array` / `splice(int start, int delete_count, any ...items) array`
 
 Removes `delete_count` elements at `start`, then inserts the items there.
 
@@ -1774,12 +1774,12 @@ xs := [7, 8]
 ```
 
 <a id="splice_in_place"></a>
-### `splice_in_place([start[, delete_count]]) -> array` / `splice_in_place(start, delete_count, ...items) -> array`
+### `splice_in_place(int start = 0) array` / `splice_in_place(int start, int delete_count, any ...items) array`
 
 In-place twin of `splice`.
 
 <a id="string"></a>
-### `string([default]) -> string`
+### `string([string ?default]) string ?value`
 
 Convert each element to one symbol of a `string`: ints are read as code points, runes and bytes as themselves.
 
@@ -1799,7 +1799,7 @@ not convert, a value out of range included.
 ```
 
 <a id="sum"></a>
-### `sum([default]) -> value`
+### `sum([any default]) any`
 
 Answer the sum of the elements; an empty array raises unless a default is given.
 
@@ -1812,7 +1812,7 @@ the receiver holds — map the elements first, `xs.map(fn).sum()`.
 ```
 
 <a id="take_while"></a>
-### `take_while(pred) -> array`
+### `take_while(function pred) array`
 
 Answer the leading run of elements that pass the test.
 
@@ -1828,7 +1828,7 @@ is `x`.
 ```
 
 <a id="trim"></a>
-### `trim(...set) -> array`
+### `trim(any ...set) array`
 
 Repeatedly drop the elements at both ends while they belong to the set (`undefined` with no argument).
 
@@ -1849,27 +1849,27 @@ are data, trimmed only when named.
 ```
 
 <a id="trim_end"></a>
-### `trim_end(...set) -> array`
+### `trim_end(any ...set) array`
 
 Drop the trailing elements that belong to the set (`undefined` with no argument); see [`trim`](#trim).
 
 <a id="trim_end_if"></a>
-### `trim_end_if(pred) -> array`
+### `trim_end_if(function pred) array`
 
 Drop the trailing run of elements that pass the test; see [`trim_if`](#trim_if).
 
 <a id="trim_end_if_in_place"></a>
-### `trim_end_if_in_place(pred) -> array`
+### `trim_end_if_in_place(function pred) array`
 
 In-place twin of `trim_end_if`.
 
 <a id="trim_end_in_place"></a>
-### `trim_end_in_place(...set) -> array`
+### `trim_end_in_place(any ...set) array`
 
 In-place twin of `trim_end`.
 
 <a id="trim_if"></a>
-### `trim_if(pred) -> array`
+### `trim_if(function pred) array`
 
 Drop the leading and the trailing run of elements that pass the test.
 
@@ -1887,7 +1887,7 @@ a set of elements, is [`trim`](#trim).
 ```
 
 <a id="trim_if_in_place"></a>
-### `trim_if_in_place(pred) -> array`
+### `trim_if_in_place(function pred) array`
 
 In-place twin of `trim_if`.
 
@@ -1901,34 +1901,34 @@ b                                               // => [1] — the shared body
 ```
 
 <a id="trim_in_place"></a>
-### `trim_in_place(...set) -> array`
+### `trim_in_place(any ...set) array`
 
 In-place twin of `trim`.
 
 <a id="trim_start"></a>
-### `trim_start(...set) -> array`
+### `trim_start(any ...set) array`
 
 Drop the leading elements that belong to the set (`undefined` with no argument); see [`trim`](#trim).
 
 <a id="trim_start_if"></a>
-### `trim_start_if(pred) -> array`
+### `trim_start_if(function pred) array`
 
 Drop the leading run of elements that pass the test; see [`trim_if`](#trim_if).
 
 The same operation as [`drop_while`](#drop_while).
 
 <a id="trim_start_if_in_place"></a>
-### `trim_start_if_in_place(pred) -> array`
+### `trim_start_if_in_place(function pred) array`
 
 In-place twin of `trim_start_if`.
 
 <a id="trim_start_in_place"></a>
-### `trim_start_in_place(...set) -> array`
+### `trim_start_in_place(any ...set) array`
 
 In-place twin of `trim_start`.
 
 <a id="unique"></a>
-### `unique() -> array`
+### `unique() array`
 
 Drop repeats, keeping each element at its first occurrence; see [`sort`](#sort).
 
@@ -1945,7 +1945,7 @@ f := func() { return 1 }
 ```
 
 <a id="unique_by"></a>
-### `unique_by(fn) -> array`
+### `unique_by(function fn) array`
 
 Keep the first element for each distinct `fn` result, in original order.
 
@@ -1960,11 +1960,11 @@ raises `invalid_value`.
 ```
 
 <a id="unique_by_in_place"></a>
-### `unique_by_in_place(fn) -> array`
+### `unique_by_in_place(function fn) array`
 
 In-place twin of `unique_by`; all-or-nothing: a function that raises, or a key that is a function, leaves the receiver untouched.
 
 <a id="unique_in_place"></a>
-### `unique_in_place() -> array`
+### `unique_in_place() array`
 
 In-place twin of `unique`; a function element raises before anything changes.

@@ -531,12 +531,12 @@ type intRangeMatch struct {
 // allowRuns is false for contains_only, which never has a piece reading; for contains/count the piece reading exists
 // but is not implemented yet.
 func intRangeReadMatchArgs(name, test string, args []Value, allowRuns bool) (intRangeMatch, error) {
-	for _, a := range args {
+	for i, a := range args {
 		if IsFunctionValue(a) {
-			return intRangeMatch{}, seq.ErrFunctionAsValue(name, test, a.TypeName())
+			return intRangeMatch{}, functionAsValueError(name, seq.ArgName(i, "x", "more"), "int", test, a)
 		}
 	}
-	if err := refuseArrayArgs(name, rangeArgKind, "r", args); err != nil {
+	if err := refuseArrayArgs(name, "int", "r", args, "x", "more"); err != nil {
 		return intRangeMatch{}, err
 	}
 
@@ -551,21 +551,19 @@ func intRangeReadMatchArgs(name, test string, args []Value, allowRuns bool) (int
 		default:
 			e, ok := intRangeElementArg(a)
 			if !ok {
-				return intRangeMatch{}, errs.NewInvalidArgumentTypeError(name, "argument", "int (the element type)", a.TypeName())
+				return intRangeMatch{}, paramTypeError(name, seq.ArgName(i, "x", "more"), "int", a)
 			}
 			m.elems = append(m.elems, e)
 		}
 	}
-	if firstRun >= 0 && m.elems != nil {
-		return intRangeMatch{}, seq.ErrMixedSet(name)
+	switch {
+	case firstRun < 0:
+		return m, nil
+	case !allowRuns: // a range is no int, and the member declares no run reading
+		return intRangeMatch{}, paramTypeError(name, seq.ArgName(firstRun, "x", "more"), "int", args[firstRun])
 	}
-	if firstRun >= 0 {
-		if !allowRuns {
-			return intRangeMatch{}, errs.NewInvalidArgumentTypeError(name, "argument", "an element (this member declares no run reading)", args[firstRun].TypeName())
-		}
-		return intRangeMatch{}, errs.NewNotImplementedError("(" + name + ") the piece reading on a range is deferred until the vectorized integer sequence type exists")
-	}
-	return m, nil
+	// a range anywhere in the set asks for the piece reading, reserved
+	return intRangeMatch{}, errs.NewNotImplementedError("(" + name + ") the piece reading on a range is deferred until the vectorized integer sequence type exists")
 }
 
 // intRangeElementArg reads an element argument of a range's match members and `in`: an int, and the types that
@@ -598,7 +596,7 @@ func (m *intRangeMatch) matches(e int64) bool {
 
 // intRangeSomeIf reports whether some element passes the test: the body of any, contains_if and (negated) none.
 func intRangeSomeIf(vm VM, name string, v Value, args []Value) (bool, error) {
-	cb, err := readElemCallback(vm, name, args)
+	cb, err := readElemCallback(vm, name, "pred", args)
 	if err != nil {
 		return false, err
 	}
@@ -618,7 +616,7 @@ func intRangeSomeIf(vm VM, name string, v Value, args []Value) (bool, error) {
 // intRangeEveryIf reports whether every element passes the test (true on an empty range): the body of all and
 // contains_only_if.
 func intRangeEveryIf(vm VM, name string, v Value, args []Value) (bool, error) {
-	cb, err := readElemCallback(vm, name, args)
+	cb, err := readElemCallback(vm, name, "pred", args)
 	if err != nil {
 		return false, err
 	}
@@ -642,7 +640,7 @@ func intRangeLocateIf(vm VM, name string, v Value, args []Value, last bool) (Val
 	if len(args) > 2 {
 		return Undefined, ErrArgCount
 	}
-	cb, err := readElemCallback(vm, name, args)
+	cb, err := readElemCallback(vm, name, "pred", args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -672,7 +670,7 @@ func intRangeFindIf(vm VM, name string, v Value, args []Value, last bool) (Value
 	if len(args) > 2 {
 		return Undefined, ErrArgCount
 	}
-	cb, err := readElemCallback(vm, name, args)
+	cb, err := readElemCallback(vm, name, "pred", args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -707,6 +705,24 @@ func intRangeFindIf(vm VM, name string, v Value, args []Value, last bool) (Value
 // default is given.
 // ---------------------------------------------------------------------------
 
+// intRangeNeedle checks the value index / index_last (name) locates on a range: an int element — a function is a test
+// (test names its form), an array is spread by the caller, a range asks for the reserved piece reading.
+func intRangeNeedle(name, test string, needle Value) error {
+	if IsFunctionValue(needle) {
+		return functionAsValueError(name, "x", "int", test, needle)
+	}
+	if err := refuseArrayArgs(name, "int", "", []Value{needle}, "x"); err != nil {
+		return err
+	}
+	if needle.Type == value.IntRange {
+		return errs.NewNotImplementedError("(" + name + ") the piece reading on a range is deferred until the vectorized integer sequence type exists")
+	}
+	if _, ok := intRangeElementArg(needle); !ok {
+		return paramTypeError(name, "x", "int", needle)
+	}
+	return nil
+}
+
 // intRangeLocate is the body of index and index_last; name is the member called and test its test form, for the
 // errors.
 func intRangeLocate(name, test string, v Value, args []Value, last bool) (Value, error) {
@@ -714,17 +730,8 @@ func intRangeLocate(name, test string, v Value, args []Value, last bool) (Value,
 		return Undefined, ErrArgCount
 	}
 	needle, dflt := args[0], args[1:]
-	if IsFunctionValue(needle) {
-		return Undefined, seq.ErrFunctionAsValue(name, test, needle.TypeName())
-	}
-	if err := refuseArrayArgs(name, rangeArgKind, "", args[:1]); err != nil {
+	if err := intRangeNeedle(name, test, needle); err != nil {
 		return Undefined, err
-	}
-	if needle.Type == value.IntRange {
-		return Undefined, errs.NewNotImplementedError("(" + name + ") the piece reading on a range is deferred until the vectorized integer sequence type exists")
-	}
-	if _, ok := intRangeElementArg(needle); !ok {
-		return Undefined, errs.NewInvalidArgumentTypeError(name, "argument", "int (the element type)", needle.TypeName())
 	}
 
 	elems, err := intRangeMaterialize(name, v)

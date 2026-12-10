@@ -641,12 +641,13 @@ func codePointArgError(name string, n Value) error {
 	return e
 }
 
-// keyArgError is the refusal of a key parameter of a dict or record member or builtin (contains, remove, …) given k:
-// the keys are text, so a number or a bool converts by string(k) — the hint names it; none for any other type.
+// keyArgError is the refusal of a key parameter param of a dict member (contains, remove, …) given k, worded as a
+// typed parameter declared `string` refuses it: the keys are text — a rune or a byte is its one-symbol text —, so a
+// number or a bool converts by string(k) — the hint names it; none for any other type.
 //
 // PURE by contract.
-func keyArgError(name, pos string, k Value) error {
-	e := errs.NewInvalidArgumentTypeError(name, pos, "a key (text, rune or byte)", k.TypeName())
+func keyArgError(name, param string, k Value) error {
+	e := paramTypeError(name, param, "string", k)
 	e.Hint = keyParamHint(k.Type)
 	return e
 }
@@ -999,9 +1000,9 @@ const (
 )
 
 // callbackTypeError is the refusal of a callback slot given a non-function, with the hint of a function literal of
-// the slot's form.
+// the slot's form. pos is the declared parameter's name; the refusal is worded as a typed parameter's.
 func callbackTypeError(name, pos string, got Value, s callbackShape) error {
-	e := errs.NewInvalidArgumentTypeError(name, pos, "function", got.TypeName())
+	e := paramTypeError(name, pos, "function", got)
 	example := "x => …"
 	switch s {
 	case shapeReduce, shapeEntryReduce:
@@ -1070,7 +1071,8 @@ func notMutableError(name string, v Value) error {
 // map(fn) before sum / avg, through array() where the type has no map. Any other function gets no hint: those forms
 // call a two-argument function with (index, element), which would answer silently wrong.
 func endDefaultError(t uint8, name string, got Value) error {
-	e := errs.NewInvalidArgumentTypeError(name, "default", "a default value (not a function)", got.TypeName())
+	e := paramTypeError(name, "default", "", got)
+	e.Message = "(" + name + ") argument default expects a default value (not a function), got " + DeclaredTypeName(got) // a role, not a declared type
 	if functionArgOf(got) != elementFunction {
 		return e
 	}

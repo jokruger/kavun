@@ -1355,7 +1355,7 @@ out = [b, a == b, a.sort() == [1, 2, 3, 4, 5]]`, []any{[]any{3, 5, 4, 1, 2}, tru
 		{`import("rand").generator(1).norm_float()`, "invalid_method"},
 		{`import("rand").generator(1).exp_float()`, "invalid_method"},
 		{`[1, 2].shuffle()`, "wrong_num_arguments"},
-		{`[1, 2].shuffle(5)`, "(shuffle) argument first expects type rand.generator, got int"},
+		{`[1, 2].shuffle(5)`, "(shuffle) argument g expects type rand.generator, got int"},
 		{`[1].freeze().shuffle_in_place(import("rand").generator(1))`, "(shuffle_in_place) type immutable-array is immutable"},
 	} {
 		c2, err := compileGranted(c.src)

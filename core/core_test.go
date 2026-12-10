@@ -246,13 +246,17 @@ func TestMemberTablesValidation(t *testing.T) {
 
 	err := core.SetValueType(201, "core_test.t201", core.ValueTypeDescr{Methods: []core.Method{members.Time: core.NewMethod("(zone)", noop)}})
 	require.Error(t, err)
-	require.Equal(t, "host: (SetValueType) type 201: Methods[109] (time) is a conversion: it must be pure with the template ([any default])", err.Error())
+	require.Equal(t, "host: (SetValueType) type 201: Methods[109] (time) is a conversion: it must be pure with the template ([time ?default])", err.Error())
 
-	// both spellings of the conversion template register (type 207: 201 must stay unregistered for the cases above)
-	for _, tpl := range []string{"([any default])", "([default])"} {
+	// both spellings of the conversion template register (type 207: 201 must stay unregistered for the cases above);
+	// the earlier `([any default])` is refused
+	for _, tpl := range []string{"([int ?default])", "([default])"} {
 		require.NoError(t, core.SetValueType(207, "core_test.conversion", core.ValueTypeDescr{Methods: []core.Method{members.Int: core.NewPureMethod(tpl, noop)}}), tpl)
 		require.Equal(t, tpl, core.ValueTypes[207].Methods[members.Int].Sig.Template(), tpl)
 	}
+	err = core.SetValueType(207, "core_test.conversion", core.ValueTypeDescr{Methods: []core.Method{members.Int: core.NewPureMethod("([any default])", noop)}})
+	require.Error(t, err)
+	require.True(t, strings.Contains(err.Error(), "(int) is a conversion: it must be pure with the template ([int ?default])"), err.Error())
 }
 
 // SetValueType refuses a descriptor whose hooks are incoherent — checked as given, before the defaults are

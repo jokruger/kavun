@@ -36,13 +36,15 @@ func isHeaderForm(decl string) bool {
 	return strings.HasPrefix(decl, headerKeyword+"(")
 }
 
-// conversionHeaderTemplate is the template of a conversion member (member.IsConversion) declared in the header form,
-// whose result is the member's own name: `func([any default]) int`.
-const conversionHeaderTemplate = "([any default])"
+// conversionHeader is the declaration of a conversion member (member.IsConversion) T in the header form: it answers
+// exactly a T, and its trailing default — answered when the receiver does not convert — is a T or undefined:
+// `func([int ?default]) int ?value`.
+func conversionHeader(t string) string {
+	return "func([" + t + " ?default]) " + t + " ?value"
+}
 
 // isConversionDecl reports whether a member directive is declared as a conversion member (member.IsConversion) must
-// be: pure, `func([any default]) T` in the header form — T the member's own name, one unnamed result — or
-// `([default]) -> …` in the other.
+// be: pure, conversionHeader(T) in the header form — T the member's own name —, or `([default]) -> …` in the other.
 func isConversionDecl(d Directive) bool {
 	if !d.Pure {
 		return false
@@ -50,7 +52,7 @@ func isConversionDecl(d Directive) bool {
 	if !d.Header {
 		return d.Template == conversionTemplate
 	}
-	return d.Template == conversionHeaderTemplate && len(d.Results) == 1 && d.Results[0] == reference.Result{Type: d.Name}
+	return d.Template == "(["+d.Name+" ?default])" && len(d.Results) == 1 && d.Results[0] == reference.Result{Name: "value", Type: d.Name, Soft: true}
 }
 
 // setHeader fills the template, signature, result and results of a directive declared in the header form; decl is

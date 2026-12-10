@@ -543,7 +543,18 @@ func memberPick(name string, v Value, args []Value, fill []Value) (Value, error)
 // PURE by contract.
 func memberKeyHint(name string, v Value, args []Value, err error) error {
 	e, ok := err.(*errs.Error)
-	if !ok || e == nil || e.Kind != errs.KindInvalidIndexType || e.Hint == nil {
+	if !ok || e == nil || e.Kind != errs.KindInvalidIndexType {
+		return err
+	}
+	if !IsKeyList(args[0]) {
+		// one key of a type the receiver refuses: the kind stays the index's, the message names the member's
+		// parameter and its declared type, as a typed parameter's refusal does
+		c := *e
+		c.Message = memberKeyRefusal(name, v, args[0])
+		e = &c
+		err = e
+	}
+	if e.Hint == nil {
 		return err
 	}
 	positional := ValueTypes[v.Type].Positional
@@ -577,6 +588,34 @@ func memberKeyHint(name string, v Value, args []Value, err error) error {
 		h = "convert the " + what + ": " + recv + "." + name + "(" + conv + dflt + ")"
 	}
 	return replaceHint(err, func() string { return h })
+}
+
+// memberKeyCheck answers the error of a get / pick read of the keys alone (the call without its default) that is a
+// refusal of a key — a miss (index_out_of_bounds, key_not_found) is no refusal: the default answers it. It lets a
+// member check its keys before it reads its default.
+//
+// PURE by contract.
+func memberKeyCheck(_ Value, err error) error {
+	if e := errs.AsError(err); e != nil && (e.Kind == errs.KindIndexOutOfBounds || e.Kind == errs.KindKeyNotFound) {
+		return nil
+	}
+	return err
+}
+
+// memberKeyRefusal is the message of get's / pick's (name) refusal of the one key k of v: `(get) argument key expects
+// type int | array | range, got string` — the declared type a positional receiver's key or a keyed receiver's
+// (`string | array | range`), and k's static type name.
+//
+// PURE by contract.
+func memberKeyRefusal(name string, v Value, k Value) string {
+	param, declared := "keys", "string | array | range"
+	if name == "get" {
+		param = "key"
+	}
+	if ValueTypes[v.Type].Positional {
+		declared = "int | array | range"
+	}
+	return errs.NewParameterTypeError(name, param, declared, DeclaredTypeName(k)).Message
 }
 
 // memberKeyConv answers the conversion that makes k a key of a receiver — a position (int(s), int(f), int(n), where

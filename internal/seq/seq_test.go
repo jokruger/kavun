@@ -50,3 +50,24 @@ func TestReplaceTotal(t *testing.T) {
 		}
 	}
 }
+
+// TestArgName pins how a refusal names an argument: by the declared parameter it binds — the parameters in order,
+// every argument past them the last one, the rest — and "argument" when the caller names none.
+func TestArgName(t *testing.T) {
+	for _, c := range []struct {
+		i     int
+		names []string
+		want  string
+	}{
+		{0, []string{"x", "more"}, "x"},
+		{1, []string{"x", "more"}, "more"},
+		{7, []string{"x", "more"}, "more"},
+		{0, []string{"set"}, "set"},
+		{3, []string{"set"}, "set"},
+		{0, nil, "argument"},
+	} {
+		if got := ArgName(c.i, c.names...); got != c.want {
+			t.Errorf("ArgName(%d, %v) = %q; want %q", c.i, c.names, got, c.want)
+		}
+	}
+}

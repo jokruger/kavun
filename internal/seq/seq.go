@@ -120,27 +120,18 @@ func clampSliceBound(b, length, lowest, highest int64) int64 {
 	return min(max(b, lowest), highest)
 }
 
-// ArgOrdinal names the argument at zero-based position i the way every argument error does ("first",
-// "second", …); past the tenth, where a variadic member can still be, it falls back to "11th", "22nd", ….
+// ArgName names the argument at zero-based position i by the declared parameter it binds: names are the
+// parameters in order, the last one the rest, which every argument past them binds (ArgName(3, "x", "more") is
+// "more"). A refusal names the parameter, never a position.
 // PURE by contract.
-func ArgOrdinal(i int) string {
-	words := [...]string{"first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"}
-	if i >= 0 && i < len(words) {
-		return words[i]
+func ArgName(i int, names ...string) string {
+	switch {
+	case len(names) == 0:
+		return "argument"
+	case i < len(names):
+		return names[i]
 	}
-	n := i + 1
-	suffix := "th"
-	if n%100 < 11 || n%100 > 13 {
-		switch n % 10 {
-		case 1:
-			suffix = "st"
-		case 2:
-			suffix = "nd"
-		case 3:
-			suffix = "rd"
-		}
-	}
-	return fmt.Sprintf("%d%s", n, suffix)
+	return names[len(names)-1]
 }
 
 // RunLengthAt reports the length of the longest non-empty run in runs that matches elems at position i (0 when
@@ -219,15 +210,6 @@ func ErrArrayArgumentCall(name, expected, recv, params string) error {
 	return e
 }
 
-// ErrConcatElement: concat / concat_first was given a value that is not a sequence the receiver joins (on an array
-// anything but an array; on text an int, which is no text). The verb joins sequences; the hint names the element
-// verb push (push_first at the front) that adds one element.
-func ErrConcatElement(name, expected, got, push string) error {
-	e := errs.NewInvalidArgumentTypeError(name, "argument", expected, got)
-	e.Hint = func() string { return "concat joins sequences; to add one element, use " + push }
-	return e
-}
-
 // ErrConcatInt: concat / concat_first on text was given an int — a number to +, never text. The hint spells a
 // symbol as a rune ('b'), or one symbol by its code point with the element verb push, named by push.
 func ErrConcatInt(name, expected, push string) error {
@@ -244,14 +226,6 @@ func ErrConcatInt(name, expected, push string) error {
 func ErrTextNotOne(name, expected, got, unit, spell string) error {
 	e := errs.NewInvalidArgumentTypeError(name, "argument", expected, got)
 	e.Hint = func() string { return "one argument is one " + unit + ": write the " + unit + " as " + spell }
-	return e
-}
-
-// ErrNotASequence: a sequence verb (has_prefix, remove_suffix, …) on an array was given a value that is not an
-// array. The verb fixes the role: the hint spells one element as a run of one.
-func ErrNotASequence(name, got string) error {
-	e := errs.NewInvalidArgumentTypeError(name, "argument", "array (a run of elements)", got)
-	e.Hint = func() string { return "to match one element, wrap it: [x]" }
 	return e
 }
 

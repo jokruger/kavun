@@ -14,7 +14,7 @@ import (
 // dict({a: 1}).format()          // the render: dict({"a": 1})
 // ```
 //
-//kavun:member format pure ([spec]) -> string
+//kavun:member format pure func([string spec]) string
 func dictFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return FormatWithSpec(v, id, args)
 }
@@ -27,7 +27,7 @@ func dictFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // !!dict()                       // => false — same test
 // ```
 //
-//kavun:member is_true pure () -> bool
+//kavun:member is_true pure func() bool
 func dictIsTrue(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 	t, err := ValueTypes[v.Type].IsTrue(v)
 	if err != nil {
@@ -43,7 +43,7 @@ func dictIsTrue(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 // c := d.copy()                  // deep: c["a"] is an independent array
 // ```
 //
-//kavun:member copy pure () -> dict
+//kavun:member copy pure func() dict
 func dictCopy(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return dictTypeCopy(v, true)
 }
@@ -55,7 +55,7 @@ func dictCopy(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // s := d.copy_shallow()          // one level: s is a new map, s["a"] is d's array
 // ```
 //
-//kavun:member copy_shallow pure () -> dict
+//kavun:member copy_shallow pure func() dict
 func dictCopyShallow(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return dictTypeCopy(v, false)
 }
@@ -68,7 +68,7 @@ func dictCopyShallow(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // g["a"].push_in_place(2)        // fine — one level only, the inner array stayed mutable
 // ```
 //
-//kavun:member freeze_shallow pure () -> dict
+//kavun:member freeze_shallow pure func() dict
 func dictFreezeShallow(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return v.ToImmutable()
 }
@@ -80,7 +80,7 @@ func dictFreezeShallow(_ VM, v Value, id member.ID, args []Value) (Value, error)
 // f["a"].push_in_place(2)        // Error: not_mutable — the inner array froze too
 // ```
 //
-//kavun:member freeze pure () -> dict
+//kavun:member freeze pure func() dict
 func dictFreeze(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return v.Freeze()
 }
@@ -100,8 +100,12 @@ func dictFreeze(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // d                      // => dict({"a": 1}) — untouched
 // ```
 //
-//kavun:member dict pure ([default]) -> dict
+//kavun:member dict pure func([dict ?default]) dict ?value
 func dictDict(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault("dict", "dict"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	c, err := dictTypeCopy(v, false)
 	if err != nil {
 		return Undefined, err
@@ -121,17 +125,21 @@ func dictDict(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // r.b                    // => 2 — the view sees the write
 // ```
 //
-// The `default` is taken for interface uniformity — every conversion carries it — and is never used: the
-// conversion is total.
+// The `default` — a value of the conversion's type, or `undefined` — is taken for interface uniformity (every
+// conversion carries it) and is never used: the conversion is total.
 //
-//kavun:member record pure ([default]) -> record
+//kavun:member record pure func([record ?default]) record ?value
 func dictRecord(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault("record", "record"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	return ConvMember(id.String(), dictTypeName, args, true, DictToRecord(v, false))
 }
 
 // Answer a record sharing the dict's map; see [`record`](#record).
 //
-//kavun:member record_view pure () -> record
+//kavun:member record_view pure func() record
 func dictRecordView(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return DictToRecord(v, true), nil
 }
@@ -147,8 +155,12 @@ func dictRecordView(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // d.array().dict() == d                  // => true
 // ```
 //
-//kavun:member array pure ([default]) -> array
+//kavun:member array pure func([array ?default]) array ?value
 func dictArray(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault("array", "array"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	o := (*Dict)(v.Ptr)
 	return ConvMember(id.String(), dictTypeName, args, true, NewArrayValue(MapToSortedEntries(o.Elements), false))
 }
@@ -164,8 +176,12 @@ func dictArray(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // dict({start: 1, xx: 5}).range()                // Error: invalid_value — unknown component "xx"
 // ```
 //
-//kavun:member time pure ([default]) -> time
+//kavun:member time pure func([time ?default]) time ?value
 func dictTime(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault("time", "time"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	// a components map is a conversion (it has a receiver), unlike the
 	// positional construction forms; time(d.components-shaped dict) agrees
 	o := (*Dict)(v.Ptr)
@@ -184,8 +200,12 @@ func dictTime(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Build a `date` from the named components `year`, `month` and `day`; an unknown key raises; see [`time`](#time).
 //
-//kavun:member date pure ([default]) -> date
+//kavun:member date pure func([date ?default]) date ?value
 func dictDate(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault("date", "date"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	o := (*Dict)(v.Ptr)
 	if len(args) > 1 {
 		return Undefined, ErrArgCount
@@ -202,8 +222,12 @@ func dictDate(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Build a `range` from the named components `start`, `stop` and `step`; an unknown key raises; see [`time`](#time).
 //
-//kavun:member range pure ([default]) -> range
+//kavun:member range pure func([range ?default]) range ?value
 func dictRange(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault("range", "range"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
 	o := (*Dict)(v.Ptr)
 	if len(args) > 1 {
 		return Undefined, ErrArgCount
@@ -240,7 +264,7 @@ func dictRange(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // dict().contains(func(k) { return true })     // Error: invalid_argument_type — the test form is contains_if
 // ```
 //
-//kavun:member contains pure (x, ...more) -> bool
+//kavun:member contains pure func(string x, string ...more) bool
 func dictContains(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	keys, err := dictReadMatchArgs("contains", "contains_if or any", args)
 	if err != nil {
@@ -261,7 +285,7 @@ func dictContains(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // dict({a: 1, bb: 2}).contains_if(func(k) { return k.len() > 1 })   // => true
 // ```
 //
-//kavun:member contains_if pure (pred) -> bool
+//kavun:member contains_if pure func(function pred) bool
 func dictContainsIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	_, hit, err := dictFirstIf(vm, id.String(), v, args)
 	if err != nil {
@@ -280,7 +304,7 @@ func dictContainsIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 // dict().contains_only("a")                         // => true
 // ```
 //
-//kavun:member contains_only pure (x, ...more) -> bool
+//kavun:member contains_only pure func(string x, string ...more) bool
 func dictContainsOnly(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	keys, err := dictReadMatchArgs("contains_only", "contains_only_if or all", args)
 	if err != nil {
@@ -300,7 +324,7 @@ func dictContainsOnly(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // dict({a: 1, b: 2}).contains_only_if(func(k, v) { return v > 0 })   // => true
 // ```
 //
-//kavun:member contains_only_if pure (pred) -> bool
+//kavun:member contains_only_if pure func(function pred) bool
 func dictContainsOnlyIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	hit, err := dictEveryIf(vm, id.String(), v, args)
 	if err != nil {
@@ -318,7 +342,7 @@ func dictContainsOnlyIf(vm VM, v Value, id member.ID, args []Value) (Value, erro
 // d.count("a", "b", "z")                       // => 2
 // ```
 //
-//kavun:member count pure (x, ...more) -> int
+//kavun:member count pure func(string x, string ...more) int
 func dictCount(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	keys, err := dictReadMatchArgs("count", "count_if", args)
 	if err != nil {
@@ -342,9 +366,9 @@ func dictCount(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // dict({a: 1, b: 2}).count_if(func(k, v) { return v > 1 })   // => 1
 // ```
 //
-//kavun:member count_if pure (pred) -> int
+//kavun:member count_if pure func(function pred) int
 func dictCountIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
-	cb, err := readEntryCallback(vm, id.String(), args)
+	cb, err := readEntryCallback(vm, id.String(), "pred", args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -364,7 +388,7 @@ func dictCountIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Keep only the entries whose key is in the key set; see [`remove`](#remove).
 //
-//kavun:member keep pure (x, ...more) -> dict
+//kavun:member keep pure func(string x, string ...more) dict
 func dictKeep(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	out, err := dictFiltered("keep", "keep_if", v, args, true)
 	if err != nil {
@@ -375,7 +399,7 @@ func dictKeep(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 
 // In-place twin of `keep`.
 //
-//kavun:member keep_in_place impure (x, ...more) -> dict
+//kavun:member keep_in_place impure func(string x, string ...more) dict
 func dictKeepInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "keep_in_place"
 	if v.Immutable {
@@ -408,7 +432,7 @@ func dictKeepInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 //
 // The `_in_place` twins mutate the receiver and return it; on a frozen dict they raise `not_mutable`.
 //
-//kavun:member remove pure (x, ...more) -> dict
+//kavun:member remove pure func(string x, string ...more) dict
 func dictRemove(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	out, err := dictFiltered("remove", "remove_if", v, args, false)
 	if err != nil {
@@ -419,7 +443,7 @@ func dictRemove(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 
 // In-place twin of `remove`.
 //
-//kavun:member remove_in_place impure (x, ...more) -> dict
+//kavun:member remove_in_place impure func(string x, string ...more) dict
 func dictRemoveInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "remove_in_place"
 	if v.Immutable {
@@ -439,7 +463,7 @@ func dictRemoveInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) 
 // dict({a: 1, b: 2}).keep_if(func(k, v) { return v > 1 })         // => dict({"b": 2})
 // ```
 //
-//kavun:member keep_if pure (pred) -> dict
+//kavun:member keep_if pure func(function pred) dict
 func dictKeepIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	out, err := dictFilteredIf(vm, id.String(), v, args, true)
 	if err != nil {
@@ -450,7 +474,7 @@ func dictKeepIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // In-place twin of `keep_if`.
 //
-//kavun:member keep_if_in_place impure (pred) -> dict
+//kavun:member keep_if_in_place impure func(function pred) dict
 func dictKeepIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	if v.Immutable {
@@ -474,7 +498,7 @@ func dictKeepIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error
 // dict({a: 1}).remove_if("a")                                       // Error: invalid_argument_type — a test is a function
 // ```
 //
-//kavun:member remove_if pure (pred) -> dict
+//kavun:member remove_if pure func(function pred) dict
 func dictRemoveIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	out, err := dictFilteredIf(vm, id.String(), v, args, false)
 	if err != nil {
@@ -485,7 +509,7 @@ func dictRemoveIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // In-place twin of `remove_if`.
 //
-//kavun:member remove_if_in_place impure (pred) -> dict
+//kavun:member remove_if_in_place impure func(function pred) dict
 func dictRemoveIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	if v.Immutable {
@@ -513,7 +537,7 @@ func dictRemoveIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, err
 // d.any("a")                                   // Error: invalid_argument_type — the value form is contains
 // ```
 //
-//kavun:member any pure (pred) -> bool
+//kavun:member any pure func(function pred) bool
 func dictAny(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	_, hit, err := dictFirstIf(vm, id.String(), v, args)
 	if err != nil {
@@ -524,7 +548,7 @@ func dictAny(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Report whether every entry passes the test; `true` on an empty dict; see [`any`](#any).
 //
-//kavun:member all pure (pred) -> bool
+//kavun:member all pure func(function pred) bool
 func dictAll(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	hit, err := dictEveryIf(vm, id.String(), v, args)
 	if err != nil {
@@ -535,7 +559,7 @@ func dictAll(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Report whether no entry passes the test; `true` on an empty dict; see [`any`](#any).
 //
-//kavun:member none pure (pred) -> bool
+//kavun:member none pure func(function pred) bool
 func dictNone(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	_, hit, err := dictFirstIf(vm, id.String(), v, args)
 	if err != nil {
@@ -558,10 +582,10 @@ func dictNone(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 //
 // There is no `map_in_place` — `map`'s result is a new dict by contract.
 //
-//kavun:member map pure (fn) -> dict
+//kavun:member map pure func(function fn) dict
 func dictMap(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*Dict)(v.Ptr)
-	cb, err := readEntryCallback(vm, id.String(), args)
+	cb, err := readEntryCallback(vm, id.String(), "fn", args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -586,7 +610,7 @@ func dictMap(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 // dict({b: 2, a: 1, c: 3}).reduce(0, func(acc, k, v) { return acc*10 + v })   // => 123
 // ```
 //
-//kavun:member reduce pure (init, fn) -> value
+//kavun:member reduce pure func(any init, function fn) any
 func dictReduce(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	o := (*Dict)(v.Ptr)
 	acc, cb, err := readEntryReduceArgs(vm, args)
@@ -628,14 +652,14 @@ func dictReduce(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 // d.merge(dict([[k, v]]))      // non-mutating, via the entries constructor
 // ```
 //
-//kavun:member merge pure (...maps) -> dict
+//kavun:member merge pure func(dict | record ...maps) dict
 func dictMerge(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return dictTypeMerge(v, args, false)
 }
 
 // In-place twin of `merge`.
 //
-//kavun:member merge_in_place impure (...maps) -> dict
+//kavun:member merge_in_place impure func(dict | record ...maps) dict
 func dictMergeInPlace(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return dictTypeMerge(v, args, true)
 }
@@ -647,7 +671,7 @@ func dictMergeInPlace(_ VM, v Value, id member.ID, args []Value) (Value, error) 
 // d.is_empty()     // => false
 // ```
 //
-//kavun:member is_empty pure () -> bool
+//kavun:member is_empty pure func() bool
 func dictIsEmpty(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*Dict)(v.Ptr)
 	return BoolValue(len(o.Elements) == 0), nil
@@ -660,7 +684,7 @@ func dictIsEmpty(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // d.len()          // => 3
 // ```
 //
-//kavun:member len pure () -> int
+//kavun:member len pure func() int
 func dictLen(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*Dict)(v.Ptr)
 	return IntValue(int64(len(o.Elements))), nil
@@ -682,7 +706,7 @@ func dictLen(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // dict({a: 1}).values().contains(1)        // => true — "does any entry hold this value?"
 // ```
 //
-//kavun:member keys pure () -> array
+//kavun:member keys pure func() array
 func dictKeys(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return dictFnKeys(v)
 }
@@ -694,7 +718,7 @@ func dictKeys(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // d.values()       // => [1, 2, 3] — a fresh array, in keys() order
 // ```
 //
-//kavun:member values pure () -> array
+//kavun:member values pure func() array
 func dictValues(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return dictFnValues(v)
 }
@@ -717,9 +741,9 @@ func dictValues(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // o                                  // => ["apple", "zebra"]
 // ```
 //
-//kavun:member for_each pure (fn) -> dict
+//kavun:member for_each pure func(function fn) dict
 func dictForEach(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
-	cb, err := readEntryCallback(vm, "for_each", args)
+	cb, err := readEntryCallback(vm, "for_each", "fn", args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -738,7 +762,8 @@ func dictForEach(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 //
 // The test gets the key, or `(key, value)` when it does not accept one argument ([callbacks](#callbacks)).
 // `index_if` answers a **key** — the map's locator is its element, not a position. It visits keys in sorted order,
-// so its answer is deterministic; a miss raises unless the trailing default is given, which is answered as-is. There is no value form
+// so its answer is deterministic; a miss raises unless the trailing default — a key (text) or `undefined` — is given,
+// which is answered instead. There is no value form
 // `index(key)` (it could only answer the key itself: `d.contains(key)` asks the question) and no `index_last_if`.
 //
 // ```go
@@ -749,10 +774,17 @@ func dictForEach(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 // dict({a: 1}).index("a")                                            // Error: invalid_method — no value form on a dict
 // ```
 //
-//kavun:member index_if pure (pred[, default]) -> string
+//kavun:member index_if pure func(function pred[, string ?default]) string ?key
 func dictIndexIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	if len(args) > 2 {
 		return Undefined, ErrArgCount
+	}
+	args, err := withDefault(args, 1, textDefault(id.String()), func() error {
+		_, err := readEntryCallback(vm, id.String(), "pred", args)
+		return err
+	})
+	if err != nil {
+		return Undefined, err
 	}
 	k, hit, err := dictFirstIf(vm, id.String(), v, args[:1])
 	if err != nil {
@@ -777,9 +809,10 @@ func dictIndexIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 // d.get("tls", false)           // => false
 // d.get(["host", "tls"], false) // => ["x", false]
 // d.get("tls")                  // Error: key_not_found
+// d.get(80)                     // Error: invalid_index_type — a key of the wrong type is no miss
 // ```
 //
-//kavun:member get pure (key[, default]) -> value
+//kavun:member get pure func(string | array | range key[, any default]) any
 func dictGet(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	return memberGet(v, args)
 }
@@ -802,7 +835,7 @@ func dictGet(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // d.pick(["host", "user"])          // Error: key_not_found
 // ```
 //
-//kavun:member pick pure (keys[, default]) -> dict
+//kavun:member pick pure func(string | array | range keys[, any default]) dict
 func dictPick(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	return memberPick("pick", v, args, pickValueFill(args))
 }
