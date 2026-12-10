@@ -1014,9 +1014,10 @@ func callbackTypeError(name, pos string, got Value, s callbackShape) error {
 }
 
 // callbackFormError is the refusal of a callback slot given a function of neither accepted form (expected spells
-// the forms, "f/1 or f/2"), with the hint naming the arguments the callback takes.
+// the forms, "f/1 or f/2"), with the hint naming the arguments the callback takes. A function is of the parameter's
+// type whatever its shape, so the refusal is of the value: invalid_value.
 func callbackFormError(name, pos, expected string, got Value, s callbackShape) error {
-	e := errs.NewInvalidArgumentTypeError(name, pos, expected, got.TypeName())
+	e := errs.NewInvalidValueError("(" + name + ") argument " + pos + " expects type " + expected + ", got " + got.TypeName())
 	var forms string
 	switch s {
 	case shapeElement:

@@ -46,7 +46,7 @@ import (
 // **The argument contract**, shared by every function:
 //
 // - Money, rates and factors are `decimal` parameters: a `decimal`, an `int`, a `byte` or a `bool`. A `float`
-// **raises** (`argument rate expects type decimal or int, got float`) — binary floating point cannot spell most
+// **raises** (`argument rate expects type decimal, got float`) — binary floating point cannot spell most
 // decimal rates, and an approximate rate is a wrong posting — and so does text: `decimal("0.005")` converts it,
 // scale kept. Counts (`n`, `period`, `life`, `m`, `num`, `den`) are `int` parameters: an `int`, a `byte` or a
 // `bool`; a `float` and text raise whatever their value (`int(f)`, `int(s)`). See [the parameter decides the
@@ -1336,7 +1336,8 @@ func newFinCallback(vm core.VM, ctx string, fn core.Value) (*finCallback, error)
 		if fn.IsVariadic() {
 			got = fmt.Sprintf("function of %d or more arguments", fn.Arity())
 		}
-		return nil, errs.NewInvalidArgumentTypeError(ctx, "f", "function of one argument", got)
+		// a function is of the parameter's type whatever its shape: the refusal is of the value
+		return nil, errs.NewInvalidValueError(fmt.Sprintf("(%s) argument f expects type function of one argument, got %s", ctx, got))
 	}
 	return &finCallback{vm: vm, ctx: ctx, fn: fn, nan: dec128.NaN(state.DomainError)}, nil
 }

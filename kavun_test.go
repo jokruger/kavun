@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/jokruger/dec128"
+	"github.com/jokruger/fin128/daycount"
 	"github.com/jokruger/kavun"
 	"github.com/jokruger/kavun/ast"
 	"github.com/jokruger/kavun/compiler"
@@ -2355,7 +2356,7 @@ func TestDecimal(t *testing.T) {
 	expectError(t, `out = (4d).nth_root_round(0, 2, "half_up")`, nil, "argument degree must be positive, got 0")
 	expectError(t, `out = (4d).nth_root_round(16385, 2, "half_up")`, nil, "degree must be at most 16384, got 16385")
 	expectError(t, `out = (4d).pow_rational_round(1, 0, 2, "half_up")`, nil, "argument denominator must be positive, got 0")
-	expectError(t, `out = (1d).div_round(3.0, 2, "up")`, nil, "argument first expects type decimal or int, got float")
+	expectError(t, `out = (1d).div_round(3.0, 2, "up")`, nil, "argument first expects type decimal, got float")
 	expectError(t, `out = (1d).div_round(3d, 2)`, nil, "(div_round) expected (y, n, mode), got (decimal, int)")
 	expectError(t, `out = (1d).mul_div_round(3d, 2, 2)`, nil, "(mul_div_round) expected (b, c, n, mode), got (decimal, int, int)")
 	expectError(t, `out = (1d).sqrt_round(2)`, nil, "(sqrt_round) expected (n, mode), got (int)")
@@ -2421,7 +2422,7 @@ func TestDecimal(t *testing.T) {
 	expectError(t, `out = (100d).allocate([1, -1], 2)`, nil, "(allocate) ratio at index 1 is negative")
 	expectError(t, `out = (100d).allocate([0, 0], 2)`, nil, "(allocate) ratios must not all be zero")
 	expectError(t, `out = (100d).allocate([], 2)`, nil, "(allocate) ratios must not be empty")
-	expectError(t, `out = (100d).allocate([1.5], 2)`, nil, "argument ratios expects type decimal or int, got float")
+	expectError(t, `out = (100d).allocate([1.5], 2)`, nil, "argument ratios expects type decimal, got float")
 	expectError(t, `out = (100d).allocate(3, 2)`, nil, "argument ratios expects type array, got int")
 	expectError(t, `out = (100d).allocate_residual([1, 1], 2, 2, "up")`, nil, "(allocate_residual) 2 out of range [0, 1]")
 
@@ -2873,7 +2874,7 @@ func TestString(t *testing.T) {
 	expectRun(t, `out = "x".index('x')`, nil, 0)      // element reading
 	expectRun(t, `out = "hello".index("ll")`, nil, 2) // run reading, symbol offsets
 	expectRun(t, `out = "hello".index_last('l')`, nil, 3)
-	expectError(t, `out = "x".index_if(func() { return true })`, nil, "invalid_argument_type: (index_if) argument first expects type f/1 or f/2")
+	expectError(t, `out = "x".index_if(func() { return true })`, nil, "invalid_value: (index_if) argument first expects type f/1 or f/2")
 	expectRun(t, `
 out = ""
 ignored := "hello".for_each(func(r) {
@@ -3108,7 +3109,7 @@ func TestRunes(t *testing.T) {
 	expectError(t, `u"x".index()`, nil, "wrong_num_arguments")
 	expectRun(t, `out = u"héllo".index(u"ll")`, nil, 2) // run reading, rune offsets
 	expectRun(t, `out = u"héllo".index('é')`, nil, 1)   // element reading
-	expectError(t, `out = u"x".index_if(func() { return true })`, nil, "invalid_argument_type: (index_if) argument first expects type f/1 or f/2")
+	expectError(t, `out = u"x".index_if(func() { return true })`, nil, "invalid_value: (index_if) argument first expects type f/1 or f/2")
 	expectRun(t, `out = u"hello".min()`, nil, 'e')
 	expectRun(t, `out = u"hello".max()`, nil, 'o')
 	expectRun(t, `
@@ -3561,7 +3562,7 @@ ignored := [10, 20, 30].for_each(func(i, v) {
 	expectRun(t, `out = [1].for_each(func(v) { return true }) == [1]`, nil, true) // returns the receiver
 	expectError(t, `out = [1].for_each()`, nil, "wrong_num_arguments: (for_each) expected (fn), got ()")
 	expectError(t, `out = [1].for_each(1)`, nil, "invalid_argument_type: (for_each) argument first expects type function, got int")
-	expectError(t, `out = [1].for_each(func() { return true })`, nil, "invalid_argument_type: (for_each) argument first expects type f/1 or f/2")
+	expectError(t, `out = [1].for_each(func() { return true })`, nil, "invalid_value: (for_each) argument first expects type f/1 or f/2")
 
 	expectRun(t, `out = [10, 20, 30].index_if(x => x == 20)`, nil, 1)
 	expectError(t, `out = [10, 20, 30].index_if(x => x == 99)`, nil, "not_found")
@@ -3576,7 +3577,7 @@ ignored := [10, 20, 30].for_each(func(i, v) {
 	expectRun(t, `out = [[1, 2], [3, 4], [1, 2]].index([1, 2])`, nil, 0) // an array is one element
 	expectRun(t, `out = [[1, 2], [3, 4], [1, 2]].index_last([1, 2])`, nil, 2)
 	expectRun(t, `out = [1, 2].index(9, "-")`, nil, "-") // miss -> the optional default
-	expectError(t, `out = [1].index_if(func() { return true })`, nil, "invalid_argument_type: (index_if) argument first expects type f/1 or f/2")
+	expectError(t, `out = [1].index_if(func() { return true })`, nil, "invalid_value: (index_if) argument first expects type f/1 or f/2")
 
 	expectRun(t, `out = [].reduce(0, (a, v) => a + v)`, nil, 0)
 	expectRun(t, `out = [1, 2, 3].reduce(0, (a, v) => a + v)`, nil, 6)
@@ -3839,7 +3840,7 @@ out = items.sort()
 	expectError(t, `dict({a: 1}).index_if()`, nil, "wrong_num_arguments")
 	expectError(t, `out = dict({a: 1}).index("a")`, nil, "invalid_method") // no value form: contains asks the question
 	expectRun(t, `out = dict({a: 1}).index_if(k => k == "z", "-")`, nil, "-")
-	expectError(t, `dict({a: 1}).index_if(func() { return true })`, nil, "invalid_argument_type: (index_if) argument first expects type f/1 or f/2")
+	expectError(t, `dict({a: 1}).index_if(func() { return true })`, nil, "invalid_value: (index_if) argument first expects type f/1 or f/2")
 
 	expectRun(t, `out = "a" in dict({a: 1, b: 2, c: 3})`, nil, true)
 	expectRun(t, `out = dict({a: 1, b: 2, c: 3}).contains("a")`, nil, true)
@@ -4711,13 +4712,13 @@ func TestFin(t *testing.T) {
 		{`fin.npv(0.1d, [], 2, h)`, "invalid_value: (fin.npv) the cashflow stream is empty"},
 		{`fin.irr([-100, -50, -25], 10, h)`, "not_found: (fin.irr) the bracket does not contain a root"},
 		// the module's argument contract
-		{`fin.payment(0.05, 12, 1000, 0, "arrears", 2, h)`, "invalid_argument_type: (fin.payment) argument rate expects type decimal or int, got float"},
+		{`fin.payment(0.05, 12, 1000, 0, "arrears", 2, h)`, "invalid_argument_type: (fin.payment) argument rate expects type decimal, got float"},
 		{`fin.payment(0.05d, 12.0, 1000, 0, "arrears", 2, h)`, "invalid_argument_type: (fin.payment) argument n expects type int, got float"},
-		{`fin.payment("0.05", 12, 1000, 0, "arrears", 2, h)`, "invalid_argument_type: (fin.payment) argument rate expects type decimal or int, got string"},
+		{`fin.payment("0.05", 12, 1000, 0, "arrears", 2, h)`, "invalid_argument_type: (fin.payment) argument rate expects type decimal, got string"},
 		{`fin.payment(0.05d, "12", 1000, 0, "arrears", 2, h)`, "invalid_argument_type: (fin.payment) argument n expects type int, got string"},
 		{`fin.rate(60, -483.32d, 25000, 0, "arrears", {max_iter: 10.0}, 10, h)`, "argument solver.max_iter expects type int, got float"},
 		{`fin.payment(0.05d, 'x', 1000, 0, "arrears", 2, h)`, "argument n expects type int, got rune"},
-		{`fin.npv(0.1d, [1, 2.5], 2, h)`, "argument cf[1] expects type decimal or int, got float"},
+		{`fin.npv(0.1d, [1, 2.5], 2, h)`, "argument cf[1] expects type decimal, got float"},
 		{`fin.payment(0.05d, 12, 1000, 0, "end", 2, h)`, `unknown timing "end", expected one of: arrears, advance`},
 		{`fin.payment(0.05d, 12, 1000, 0, "Arrears", 2, h)`, `unknown timing "Arrears"`},
 		{`fin.payment(0.05d, 12, 1000, 0, "arrears", 2, "bank")`, `unknown rounding mode "bank"`},
@@ -4727,7 +4728,7 @@ func TestFin(t *testing.T) {
 		{`fin.rate(60, -483.32d, 25000, 0, "arrears", {guess: 0.1d}, 10, h)`, `unknown solver key "guess"`},
 		{`fin.rate(60, -483.32d, 25000, 0, "arrears", {hi: -2}, 10, h)`, "solver hi must be greater than lo"},
 		{`fin.rate(60, -483.32d, 25000, 0, "arrears", {max_iter: 0}, 10, h)`, "solver max_iter must be positive"},
-		{`fin.rate(60, -483.32d, 25000, 0, "arrears", {lo: 0.0}, 10, h)`, "argument solver.lo expects type decimal or int, got float"},
+		{`fin.rate(60, -483.32d, 25000, 0, "arrears", {lo: 0.0}, 10, h)`, "argument solver.lo expects type decimal, got float"},
 		{`fin.irr([-1000, 300], "x", 10, h)`, "argument solver expects type record or dict, got string"},
 	} {
 		expectError(t, `fin := import("fin"); h := "half_even"; `+c.src, nil, c.want)
@@ -4750,7 +4751,7 @@ func TestParameterRoles(t *testing.T) {
 	expectRun(t, `out = ["abc".insert(true, 'x'), "abc".slice(byte(1))]`, nil, ARR{"axbc", "bc"})
 	for _, c := range []struct{ src, want, hint string }{
 		{`"ab".repeat("2")`, "invalid_argument_type: (repeat) argument first expects type int, got string", "convert explicitly: int(s)"},
-		{`[1].repeat(u"2")`, "invalid_argument_type: (repeat) argument first expects type int, got immutable-runes", "convert explicitly: int(s)"},
+		{`[1].repeat(u"2")`, "invalid_argument_type: (repeat) argument first expects type int, got runes", "convert explicitly: int(s)"},
 		{`"ab".repeat(2.0)`, "invalid_argument_type: (repeat) argument first expects type int, got float", "convert explicitly: int(f)"},
 		{`"ab".repeat(2d)`, "invalid_argument_type: (repeat) argument first expects type int, got decimal", "convert explicitly: int(n)"},
 		{`"ab".repeat(2.5)`, "invalid_argument_type: (repeat) argument first expects type int, got float", ""},
@@ -4758,7 +4759,7 @@ func TestParameterRoles(t *testing.T) {
 		{`"ab".repeat("2.0")`, "invalid_argument_type: (repeat) argument first expects type int, got string", ""},
 		{`"ab".repeat("x")`, "invalid_argument_type: (repeat) argument first expects type int, got string", ""},
 		{`"ab".repeat('2')`, "invalid_argument_type: (repeat) argument first expects type int, got rune", ""},
-		{`"ab".repeat(b"2")`, "expects type int, got immutable-bytes", ""},
+		{`"ab".repeat(b"2")`, "expects type int, got bytes", ""},
 		{`"ab".pad_start(3.0)`, "invalid_argument_type: (pad_start) argument first expects type int, got float", "convert explicitly: int(f)"},
 		{`"ab".pad_start("4", '*')`, "invalid_argument_type: (pad_start) argument first expects type int, got string", "convert explicitly: int(s)"},
 		{`d"2026-01-01".add_days("1")`, "invalid_argument_type: (add_days) argument first expects type int, got string", "convert explicitly: int(s)"},
@@ -4776,12 +4777,12 @@ func TestParameterRoles(t *testing.T) {
 	// float: a float member's operand — float, int (exact), byte, bool; the 2^53 range check stays
 	expectRun(t, `out = [(2.0).pow(3), (2.0).pow(b'\x02'), (5.0).clamp(0, 2), (2.0).copy_sign(-1), (2.0).pow(true), (1.0).pow(1 << 53) == 1.0]`, nil, ARR{8.0, 4.0, 2.0, -2.0, 2.0, true})
 	for _, c := range []struct{ src, want, hint string }{
-		{`(2.0).pow(1d)`, "invalid_argument_type: (pow) argument exponent expects type float or int, got decimal", ""},
+		{`(2.0).pow(1d)`, "invalid_argument_type: (pow) argument exponent expects type float, got decimal", ""},
 		{`(2.0).pow((1 << 53) + 1)`, "invalid_value: (pow) argument exponent is not exactly representable as a float", ""},
-		{`(2.0).pow("3")`, "invalid_argument_type: (pow) argument exponent expects type float or int, got string", "convert explicitly: float(s)"},
-		{`(5.0).clamp(0, "2.5")`, "invalid_argument_type: (clamp) argument second expects type float or int, got string", "convert explicitly: float(s)"},
-		{`(2.0).clamp(0, "inf")`, "invalid_argument_type: (clamp) argument second expects type float or int, got string", ""},
-		{`(2.0).quo_rem('x')`, "(quo_rem) argument first expects type float or int, got rune", ""},
+		{`(2.0).pow("3")`, "invalid_argument_type: (pow) argument exponent expects type float, got string", "convert explicitly: float(s)"},
+		{`(5.0).clamp(0, "2.5")`, "invalid_argument_type: (clamp) argument second expects type float, got string", "convert explicitly: float(s)"},
+		{`(2.0).clamp(0, "inf")`, "invalid_argument_type: (clamp) argument second expects type float, got string", ""},
+		{`(2.0).quo_rem('x')`, "(quo_rem) argument first expects type float, got rune", ""},
 	} {
 		expectErrorHint(t, c.src, nil, c.want, c.hint)
 	}
@@ -4789,11 +4790,11 @@ func TestParameterRoles(t *testing.T) {
 	// decimal: an operand, money, a rate — decimal, int, byte, bool
 	expectRun(t, `out = [(10d).clamp(1, 5).string(), (0d).clamp(b'\x01', 5).string(), (1d).mul_round(2.50d, 2, "half_even").string(), (1d).copy_sign(-0.5d).string(), (0d).clamp(true, 5).string()]`, nil, ARR{"5", "1", "2.50", "-1", "1"})
 	for _, c := range []struct{ src, want, hint string }{
-		{`(10d).clamp(1, 5.0)`, "invalid_argument_type: (clamp) argument second expects type decimal or int, got float", ""},
-		{`(10d).clamp(1, "5")`, "invalid_argument_type: (clamp) argument second expects type decimal or int, got string", "convert explicitly: decimal(s)"},
-		{`(1d).mul_round(u"2.50", 2, "half_even")`, "(mul_round) argument first expects type decimal or int, got immutable-runes", "convert explicitly: decimal(s)"},
-		{`(10d).clamp(1, "5x")`, "(clamp) argument second expects type decimal or int, got string", ""},
-		{`(10d).div_round(b"2", 2, "up")`, "(div_round) argument first expects type decimal or int, got immutable-bytes", ""},
+		{`(10d).clamp(1, 5.0)`, "invalid_argument_type: (clamp) argument second expects type decimal, got float", ""},
+		{`(10d).clamp(1, "5")`, "invalid_argument_type: (clamp) argument second expects type decimal, got string", "convert explicitly: decimal(s)"},
+		{`(1d).mul_round(u"2.50", 2, "half_even")`, "(mul_round) argument first expects type decimal, got runes", "convert explicitly: decimal(s)"},
+		{`(10d).clamp(1, "5x")`, "(clamp) argument second expects type decimal, got string", ""},
+		{`(10d).div_round(b"2", 2, "up")`, "(div_round) argument first expects type decimal, got bytes", ""},
 	} {
 		expectErrorHint(t, c.src, nil, c.want, c.hint)
 	}
@@ -4803,7 +4804,7 @@ func TestParameterRoles(t *testing.T) {
 		ARR{ARR{4, 0}, ARR{4, 0}, ARR{4, 0}})
 	for _, c := range []struct{ src, want, hint string }{
 		{`d"2026-05-31".months_since("2026-01-31", "clamp")`, "invalid_argument_type: (months_since) argument first expects type date, got string", "convert explicitly: date(s)"},
-		{`d"2026-05-31".months_since(u"2026-01-31", "clamp")`, "(months_since) argument first expects type date, got immutable-runes", "convert explicitly: date(s)"},
+		{`d"2026-05-31".months_since(u"2026-01-31", "clamp")`, "(months_since) argument first expects type date, got runes", "convert explicitly: date(s)"},
 		{`d"2026-05-31".months_since(d"2026-01-31".int(), "clamp")`, "(months_since) argument first expects type date, got int", "convert explicitly: date(n)"},
 		{`d"2026-05-31".months_since(time("2026-01-31T00:00:00Z"), "clamp")`, "invalid_argument_type: (months_since) argument first expects type date, got time", "convert a time with t.date() or t.date_in(zone)"},
 		{`d"2026-05-31".months_since("2026-1-31", "clamp")`, "(months_since) argument first expects type date, got string", ""},
@@ -4912,7 +4913,8 @@ func TestParameterRoles(t *testing.T) {
 				{`"1"`, "string", "int(s)"}, {`u"1"`, "immutable-runes", "int(s)"}, {`1.0`, "float", "int(f)"}, {`1d`, "decimal", "int(n)"},
 			} {
 				expectErrorHint(t, `x := `+recv+`; x[`+c.i+`]`, nil, "invalid_index_type: (index access) expected int, got "+c.got, "convert the position: x["+c.conv+"]")
-				expectErrorHint(t, `x := `+recv+`; x.slice(`+c.i+`)`, nil, "invalid_argument_type: (slice) argument first expects type int, got "+c.got, "convert explicitly: "+c.conv)
+				// a parameter's refusal names the static type (runes), the index operator's the value's (immutable-runes)
+				expectErrorHint(t, `x := `+recv+`; x.slice(`+c.i+`)`, nil, "invalid_argument_type: (slice) argument first expects type int, got "+strings.TrimPrefix(c.got, "immutable-"), "convert explicitly: "+c.conv)
 				if recv != `range(10, 50, 10)` {
 					// the slice hint writes every part the slice has, each refused one converted
 					expectErrorHint(t, `x := `+recv+`; x[`+c.i+`:]`, nil, "invalid_index_type: (slice) expected int, got "+c.got, "convert the bound: x[int(lo):]")
@@ -5098,14 +5100,14 @@ func TestFinDayCount(t *testing.T) {
 		run(`out = fin.days_between(t"2026-01-01T23:00:00Z".date(), d"2026-03-01", "ACT/360")`, 59)
 		failsHint(`fin.days_between(t"2026-01-01T00:00:00Z", d"2026-03-01", "ACT/360")`, "got time", "convert a time with t.date() or t.date_in(zone)")
 		failsHint(`fin.days_between("2026-01-01", d"2026-03-01", "ACT/360")`, "invalid_argument_type: (fin.days_between) argument start expects type date, got string", "convert explicitly: date(s)")
-		failsHint(`fin.days_between(d"2026-01-01", u"2026-03-01", "ACT/360")`, "invalid_argument_type: (fin.days_between) argument end expects type date, got immutable-runes", "convert explicitly: date(s)")
+		failsHint(`fin.days_between(d"2026-01-01", u"2026-03-01", "ACT/360")`, "invalid_argument_type: (fin.days_between) argument end expects type date, got runes", "convert explicitly: date(s)")
 		failsHint(`fin.days_between(20454, d"2026-03-01", "ACT/360")`, "invalid_argument_type: (fin.days_between) argument start expects type date, got int", "convert explicitly: date(n)")
 		failsHint(`fin.days_in_year("2028-03-01", "ACT/ACT")`, "invalid_argument_type: (fin.days_in_year) argument on expects type date, got string", "convert explicitly: date(s)")
 		failsHint(`fin.days_between("2026-13-01", d"2026-03-01", "ACT/360")`, "invalid_argument_type: (fin.days_between) argument start expects type date, got string", "")
 		failsHint(`fin.days_between("2026-1-1", d"2026-03-01", "ACT/360")`, "got string", "")
-		failsHint(`fin.days_between(u"Jan 1", d"2026-03-01", "ACT/360")`, "got immutable-runes", "")
+		failsHint(`fin.days_between(u"Jan 1", d"2026-03-01", "ACT/360")`, "got runes", "")
 		failsHint(`fin.days_between(3000000, d"2026-03-01", "ACT/360")`, "invalid_argument_type: (fin.days_between) argument start expects type date, got int", "")
-		fails(`fin.days_between(b"2026-01-01", d"2026-03-01", "ACT/360")`, "invalid_argument_type: (fin.days_between) argument start expects type date, got immutable-bytes")
+		fails(`fin.days_between(b"2026-01-01", d"2026-03-01", "ACT/360")`, "invalid_argument_type: (fin.days_between) argument start expects type date, got bytes")
 		fails(`fin.days_between(20454.0, d"2026-03-01", "ACT/360")`, "got float")
 		fails(`fin.days_between(20454d, d"2026-03-01", "ACT/360")`, "got decimal")
 	})
@@ -5139,8 +5141,8 @@ func TestFinDayCount(t *testing.T) {
 		failsHint(cf+`fin.xnpv(0.09d, cf.map(func(c) { return {date: c.date.int(), amount: c.amount} }), "ACT/365F", 2, h)`, "argument flows[0].date expects type date, got int", "convert explicitly: date(n)")
 		failsHint(`fin.xnpv(0.09d, [{date: "2026-02-30", amount: 1}], "ACT/365F", 2, h)`, "argument flows[0].date expects type date, got string", "")
 		failsHint(`fin.xnpv(0.09d, [{date: -1000000, amount: 1}], "ACT/365F", 2, h)`, "invalid_argument_type: (fin.xnpv) argument flows[0].date expects type date, got int", "")
-		fails(`fin.xnpv(0.09d, [{date: b"2026-01-01", amount: 1}], "ACT/365F", 2, h)`, "argument flows[0].date expects type date, got immutable-bytes")
-		fails(`fin.xnpv(0.09d, [{date: d"2026-01-01", amount: 1.5}], "ACT/365F", 2, h)`, "argument flows[0].amount expects type decimal or int, got float")
+		fails(`fin.xnpv(0.09d, [{date: b"2026-01-01", amount: 1}], "ACT/365F", 2, h)`, "argument flows[0].date expects type date, got bytes")
+		fails(`fin.xnpv(0.09d, [{date: d"2026-01-01", amount: 1.5}], "ACT/365F", 2, h)`, "argument flows[0].amount expects type decimal, got float")
 		fails(`fin.xirr([{date: d"2026-01-01", amount: -1}, {date: d"2027-01-01", amount: -1}], "ACT/365F", 10, h)`, "the bracket does not contain a root")
 	})
 }
@@ -5167,7 +5169,7 @@ func TestFinTables(t *testing.T) {
 		run(`out = fin.tiered_rates(tr.bands()) == tr`, true)
 		run(`out = fin.tiered_rates([{from: 0, rate: 0.005d}, {from: 1000, rate: 0.007d}]).string()`, "0:0.005, 1000:0.007")
 		fails(`tr.charge(1, "Whole", 2, h)`, `unknown rule "Whole", expected one of: whole, marginal`)
-		fails(`tr.charge(1.5, "whole", 2, h)`, "argument amount expects type decimal or int, got float")
+		fails(`tr.charge(1.5, "whole", 2, h)`, "argument amount expects type decimal, got float")
 		fails(`tr.accrue(1, 0.5d, "whole", 2, h)`, "argument f expects type fin.year_fraction")
 		fails(`tr.charge(1, "whole")`, "wrong_num_arguments")
 	})
@@ -5197,7 +5199,7 @@ func TestFinTables(t *testing.T) {
 		fails(`dr.at(d"2025-12-31")`, "not_found: (at) no band covers the argument")
 		fails(`dr.accrue_between(10000, d"2025-01-01", d"2027-01-01", "ACT/365F", 2, h)`, "table does not cover the whole period")
 		fails(`dr.accrue_between(10000, d"2026-01-01", d"2027-01-01", "ACT/999", 2, h)`, "unknown day-count convention")
-		fails(`dr.at(d"2025-12-31", "x")`, "invalid_argument_type: (at) argument fallback expects type decimal or int, got string")
+		fails(`dr.at(d"2025-12-31", "x")`, "invalid_argument_type: (at) argument fallback expects type decimal, got string")
 		fails(`dr.accrue(10000, d"2026-01-01", d"2027-01-01", "ACT/365F", 2, h)`, "invalid_method") // the period as dates: accrue_between
 		fails(`dr.accrue_parts(10000, d"2026-01-01", d"2027-01-01", "ACT/365F", 2, h)`, "invalid_method")
 		failsHint(`dr.at(t"2026-08-01T00:00:00Z")`, "invalid_argument_type: (at) argument on expects type date, got time", "convert a time with t.date() or t.date_in(zone)")
@@ -5212,11 +5214,11 @@ out = fin.dated_rates(bands.map(b => b + {from: date(b.from), rate: decimal(b.ra
 		failsHint(`fin.dated_rates(import("json").decode("[{\"from\": \"2026-01-01\", \"rate\": 1}]"))`, "argument bands[0].from expects type date, got string", "convert explicitly: date(s)")
 		failsHint(`dr.at("2026-08-01")`, "invalid_argument_type: (at) argument on expects type date, got string", "convert explicitly: date(s)")
 		failsHint(`dr.at(d"2026-08-01".int())`, "invalid_argument_type: (at) argument on expects type date, got int", "convert explicitly: date(n)")
-		failsHint(`dr.apply(1000, u"2026-02-01", 2, h)`, "invalid_argument_type: (apply) argument on expects type date, got immutable-runes", "convert explicitly: date(s)")
+		failsHint(`dr.apply(1000, u"2026-02-01", 2, h)`, "invalid_argument_type: (apply) argument on expects type date, got runes", "convert explicitly: date(s)")
 		failsHint(`fin.dated_rates([{from: d"2026-01-01".int(), rate: 0.04d}])`, "argument bands[0].from expects type date, got int", "convert explicitly: date(n)")
 		failsHint(`dr.at("2026-08-32")`, "invalid_argument_type: (at) argument on expects type date, got string", "")
 		failsHint(`dr.at(3000000)`, "invalid_argument_type: (at) argument on expects type date, got int", "")
-		fails(`dr.at(b"2026-08-01")`, "invalid_argument_type: (at) argument on expects type date, got immutable-bytes")
+		fails(`dr.at(b"2026-08-01")`, "invalid_argument_type: (at) argument on expects type date, got bytes")
 		failsHint(`fin.dated_rates([{from: t"2026-01-01T00:00:00Z", rate: 1}])`, "argument bands[0].from expects type date, got time", "convert a time with t.date() or t.date_in(zone)")
 		failsHint(`fin.dated_rates([{from: "2026", rate: 1}])`, "argument bands[0].from expects type date, got string", "")
 		failsHint(`dc.at(t"2025-06-01T00:00:00Z")`, "got time", "convert a time with t.date() or t.date_in(zone)")
@@ -5235,7 +5237,7 @@ out = fin.dated_rates(bands.map(b => b + {from: date(b.from), rate: decimal(b.ra
 		run(`out = dc.at(d"2025-06-01", 20).string()`, "30.00")
 		run(`out = dc.at(d"2024-01-01", 20).string()`, "25.00") // a band's own date is covered
 		fails(`dc.at(d"2023-12-31")`, "not_found: (at) no band covers the argument")
-		fails(`dc.at(d"2023-12-31", "x")`, "invalid_argument_type: (at) argument fallback expects type decimal or int, got string")
+		fails(`dc.at(d"2023-12-31", "x")`, "invalid_argument_type: (at) argument fallback expects type decimal, got string")
 		fails(`dc.at(d"2025-06-01", "x")`, "invalid_argument_type") // checked whether or not it would have been used
 		fails(`dc.at(d"2025-06-01", 1, 2)`, "wrong_num_arguments")
 	})
@@ -5257,7 +5259,7 @@ out = fin.dated_rates(bands.map(b => b + {from: date(b.from), rate: decimal(b.ra
 		fails(`fin.tiered_rates("0:0.01, x")`, "conversion: cannot convert string to fin.tiered_rates: malformed table text at byte 8")
 		fails(`fin.tiered_rates("0:0.01, 0:0.02")`, "entries must be in ascending order")
 		fails(`fin.tiered_charges("0:0.01; min=10, max=5")`, "the maximum must not be below the minimum")
-		fails(`fin.tiered_rates([{from: 0, rate: 0.5}])`, "argument bands[0].rate expects type decimal or int, got float")
+		fails(`fin.tiered_rates([{from: 0, rate: 0.5}])`, "argument bands[0].rate expects type decimal, got float")
 		fails(`fin.tiered_rates([{from: 0, rate: 1, x: 1}])`, `unknown key "x"`)
 		fails(`fin.tiered_rates(5)`, "invalid_argument_type")
 		// a table is a value, not a container
@@ -5301,7 +5303,7 @@ func TestFinRoot(t *testing.T) {
 	fails(`fin.root(x => 0.5, 10, h)`, "argument f's result expects type decimal or int, got float")
 	fails(`fin.root(x => (x - 2).string(), 10, h)`, "argument f's result expects type decimal or int, got string") // a result, not a parameter
 	fails(`fin.root(x => "a", 10, h)`, "argument f's result expects type decimal or int, got string")
-	fails(`fin.root((x, y) => x, 10, h)`, "expects type function of one argument, got function of 2 arguments")
+	fails(`fin.root((x, y) => x, 10, h)`, "invalid_value: (fin.root) argument f expects type function of one argument, got function of 2 arguments")
 	fails(`fin.root(() => 0, 10, h)`, "expects type function of one argument, got function of 0 arguments")
 	fails(`fin.root(func(x, y, ...z) { return 0 }, 10, h)`, "expects type function of one argument, got function of 2 or more arguments")
 	// any callable that accepts one argument is called with it (core.CallbackForm): a variadic function, a builtin,
@@ -5519,7 +5521,7 @@ func TestBytes(t *testing.T) {
 	expectRun(t, `out = bytes("hello").index(bytes("ll"))`, nil, 2) // run reading, octet offsets
 	expectRun(t, `out = bytes("hello").index("ll")`, nil, 2)        // text encodes into the receiver's representation
 	expectRun(t, `out = bytes("hello").index_last(b'l')`, nil, 3)   // element reading
-	expectError(t, `out = bytes("x").index_if(func() { return true })`, nil, "invalid_argument_type: (index_if) argument first expects type f/1 or f/2")
+	expectError(t, `out = bytes("x").index_if(func() { return true })`, nil, "invalid_value: (index_if) argument first expects type f/1 or f/2")
 	expectRun(t, `out = bytes("hello").min()`, nil, byte('e'))
 	expectRun(t, `out = bytes("hello").max()`, nil, byte('o'))
 	// int + byte widens to int (the richer type wins): out stays an int
@@ -5976,7 +5978,7 @@ ignored := range(10, 13, 1).for_each(func(i, v) {
 	// is never a piece — one argument is one int
 	expectError(t, `range(0, 5, 1).index(1..3)`, nil, "not_implemented")
 	expectErrorHint(t, `range(0, 5, 1).index([1, 2])`, nil, "invalid_argument_type: (index) argument expects type int (the element type), got array", "a member never unpacks an array: pass one value")
-	expectError(t, `out = range(0, 5, 1).index_if(func() { return true })`, nil, "invalid_argument_type: (index_if) argument first expects type f/1 or f/2")
+	expectError(t, `out = range(0, 5, 1).index_if(func() { return true })`, nil, "invalid_value: (index_if) argument first expects type f/1 or f/2")
 
 	expectRun(t, `r := range(0, 10, 1); out = r.len()`, nil, 10)
 	expectRun(t, `r := range(0, 10, 2); out = r.len()`, nil, 5)
@@ -7015,11 +7017,11 @@ func TestFormatting(t *testing.T) {
 	expectRun(t, `out = (255).format('x')`, nil, "0xff")
 	expectRun(t, `out = (255).format(byte(120))`, nil, "0xff") // byte 120 is the text "x"
 	expectRun(t, `out = (1.5).format('e')`, nil, "1.500000e+00")
-	expectError(t, `out = (42).format(5)`, nil, "invalid_argument_type: (format) argument spec expects type text (string, runes, bytes, rune or byte), got int")
-	expectError(t, `out = true.format(5)`, nil, "invalid_argument_type: (format) argument spec expects type text (string, runes, bytes, rune or byte), got int")
-	expectError(t, `out = "ab".format(5)`, nil, "invalid_argument_type: (format) argument spec expects type text (string, runes, bytes, rune or byte), got int")
-	expectError(t, `out = (42).format(true)`, nil, "invalid_argument_type: (format) argument spec expects type text (string, runes, bytes, rune or byte), got bool")
-	expectError(t, `out = (42).format([">5"])`, nil, "invalid_argument_type: (format) argument spec expects type text (string, runes, bytes, rune or byte), got array")
+	expectError(t, `out = (42).format(5)`, nil, "invalid_argument_type: (format) argument spec expects type string, got int")
+	expectError(t, `out = true.format(5)`, nil, "invalid_argument_type: (format) argument spec expects type string, got int")
+	expectError(t, `out = "ab".format(5)`, nil, "invalid_argument_type: (format) argument spec expects type string, got int")
+	expectError(t, `out = (42).format(true)`, nil, "invalid_argument_type: (format) argument spec expects type string, got bool")
+	expectError(t, `out = (42).format([">5"])`, nil, "invalid_argument_type: (format) argument spec expects type string, got array")
 
 	// a rejected spec is reported as the text it was written as
 	expectError(t, `out = (1.5d).format(".2!f")`, nil, `unsupported_format_spec: type decimal does not support format spec ".2!f"`)
@@ -7772,8 +7774,8 @@ func TestBuiltinFunctionFormat(t *testing.T) {
 	// --- spec-by-reference runtime errors ---
 	expectError(t, `format("{x:{fmt}}", {x: 1})`, nil, `invalid_value: format: missing spec ref key "fmt"`)
 	expectError(t, `format("{0:{1}}", [1])`, nil, "index_out_of_bounds: (format spec ref) 1 out of range [0, 1]")
-	expectError(t, `format("{x:{fmt}}", {x: 1, fmt: 2})`, nil, "invalid_argument_type: (format) argument spec ref expects type text (string, runes, bytes, rune or byte), got int")
-	expectError(t, `format("{x:{fmt}}", {x: 1, fmt: true})`, nil, "invalid_argument_type: (format) argument spec ref expects type text (string, runes, bytes, rune or byte), got bool")
+	expectError(t, `format("{x:{fmt}}", {x: 1, fmt: 2})`, nil, "invalid_argument_type: (format) argument spec ref expects type string, got int")
+	expectError(t, `format("{x:{fmt}}", {x: 1, fmt: true})`, nil, "invalid_argument_type: (format) argument spec ref expects type string, got bool")
 	// a spec ref is a text parameter, as the format member's spec: a rune or a byte is its one-symbol text
 	expectRun(t, `out = format("{x:{fmt}}", {x: 255, fmt: 'x'})`, nil, "0xff")
 	expectRun(t, `out = format("{0:{1}}", [255, byte(120)])`, nil, "0xff")
@@ -8057,16 +8059,16 @@ func TestMemberFunctionSpliceInPlace(t *testing.T) {
 	expectError(t, `[].splice_in_place(undefined)`, nil, `invalid_argument_type: (splice_in_place) argument first expects type int, got undefined`)
 	expectError(t, `[].splice_in_place([])`, nil, `invalid_argument_type: (splice_in_place) argument first expects type int, got array`)
 	expectError(t, `[].splice_in_place({})`, nil, `invalid_argument_type: (splice_in_place) argument first expects type int, got record`)
-	expectError(t, `[].splice_in_place(freeze_shallow([]))`, nil, `invalid_argument_type: (splice_in_place) argument first expects type int, got immutable-array`)
-	expectError(t, `[].splice_in_place(freeze_shallow({}))`, nil, `invalid_argument_type: (splice_in_place) argument first expects type int, got immutable-record`)
+	expectError(t, `[].splice_in_place(freeze_shallow([]))`, nil, `invalid_argument_type: (splice_in_place) argument first expects type int, got array`)
+	expectError(t, `[].splice_in_place(freeze_shallow({}))`, nil, `invalid_argument_type: (splice_in_place) argument first expects type int, got record`)
 	expectError(t, `[].splice_in_place(0, "string")`, nil, `invalid_argument_type: (splice_in_place) argument second expects type int, got string`)
 	expectError(t, `[].splice_in_place(0, bytes("string"))`, nil, `invalid_argument_type: (splice_in_place) argument second expects type int, got bytes`)
 	expectError(t, `[].splice_in_place(0, error("string"))`, nil, `invalid_argument_type: (splice_in_place) argument second expects type int, got error`)
 	expectError(t, `[].splice_in_place(0, undefined)`, nil, `invalid_argument_type: (splice_in_place) argument second expects type int, got undefined`)
 	expectError(t, `[].splice_in_place(0, [])`, nil, `invalid_argument_type: (splice_in_place) argument second expects type int, got array`)
 	expectError(t, `[].splice_in_place(0, {})`, nil, `invalid_argument_type: (splice_in_place) argument second expects type int, got record`)
-	expectError(t, `[].splice_in_place(0, freeze_shallow([]))`, nil, `invalid_argument_type: (splice_in_place) argument second expects type int, got immutable-array`)
-	expectError(t, `[].splice_in_place(0, freeze_shallow({}))`, nil, `invalid_argument_type: (splice_in_place) argument second expects type int, got immutable-record`)
+	expectError(t, `[].splice_in_place(0, freeze_shallow([]))`, nil, `invalid_argument_type: (splice_in_place) argument second expects type int, got array`)
+	expectError(t, `[].splice_in_place(0, freeze_shallow({}))`, nil, `invalid_argument_type: (splice_in_place) argument second expects type int, got record`)
 	expectError(t, `[].splice_in_place(1)`, nil, "index_out_of_bounds")
 	expectError(t, `[1, 2, 3].splice_in_place(0, -1)`, nil, "invalid_value: (splice_in_place) delete count must be non-negative")
 	expectError(t, `[1, 2, 3].splice_in_place(99, 0, "a", "b")`, nil, "index_out_of_bounds")
@@ -12696,8 +12698,8 @@ func TestSplitIf(t *testing.T) {
 		for _, m := range []string{"split_if", "split_once_if"} {
 			expectError(t, `out = `+x+`.`+m+`(',')`, nil, "invalid_argument_type: ("+m+") argument first expects type function, got rune")
 			expectError(t, `out = `+x+`.`+m+`(",")`, nil, "invalid_argument_type: ("+m+") argument first expects type function, got string")
-			expectError(t, `out = `+x+`.`+m+`(func() { return true })`, nil, "invalid_argument_type: ("+m+") argument first expects type f/1 or f/2")
-			expectError(t, `out = `+x+`.`+m+`(func(a, b, c) { return true })`, nil, "invalid_argument_type: ("+m+") argument first expects type f/1 or f/2")
+			expectError(t, `out = `+x+`.`+m+`(func() { return true })`, nil, "invalid_value: ("+m+") argument first expects type f/1 or f/2")
+			expectError(t, `out = `+x+`.`+m+`(func(a, b, c) { return true })`, nil, "invalid_value: ("+m+") argument first expects type f/1 or f/2")
 			expectError(t, `out = `+x+`.`+m+`()`, nil, "wrong_num_arguments: ("+m+") expected (pred), got ()")
 			expectError(t, `out = `+x+`.`+m+`(c => true, c => true)`, nil, "wrong_num_arguments: ("+m+") expected (pred), got (function, function)")
 		}
@@ -16297,7 +16299,7 @@ func TestMatchTestForms(t *testing.T) {
 			expectError(t, `out = `+x+`.`+m+`(3)`, nil, "invalid_argument_type: ("+m+") argument first expects type function, got int")
 			expectError(t, `out = `+x+`.`+m+`("a")`, nil, "invalid_argument_type: ("+m+") argument first expects type function, got string")
 			expectError(t, `out = `+x+`.`+m+`()`, nil, "wrong_num_arguments: ("+m+")")
-			expectError(t, `out = `+x+`.`+m+`(func() { return true })`, nil, "invalid_argument_type: ("+m+") argument first expects type f/1 or f/2")
+			expectError(t, `out = `+x+`.`+m+`(func() { return true })`, nil, "invalid_value: ("+m+") argument first expects type f/1 or f/2")
 		}
 	}
 	expectError(t, `out = [1].map(3)`, nil, "invalid_argument_type: (map) argument first expects type function, got int")
@@ -16497,8 +16499,8 @@ func TestOrderFamily(t *testing.T) {
 		expectError(t, `x := [1]; x.`+m+`(3)`, nil, "invalid_argument_type: ("+m+") argument first expects type function, got int")
 		expectError(t, `x := []; x.`+m+`(3)`, nil, "invalid_argument_type: ("+m+") argument first expects type function, got int")
 		expectError(t, `x := [1]; x.`+m+`(x => x, "a")`, nil, "invalid_argument_type: ("+m+") argument second expects type function, got string")
-		expectError(t, `x := [1]; x.`+m+`(() => 1)`, nil, "invalid_argument_type: ("+m+") argument first expects type f/1 or f/2")
-		expectError(t, `x := [1]; x.`+m+`(x => x, (a, b, c) => 1)`, nil, "invalid_argument_type: ("+m+") argument second expects type f/1 or f/2")
+		expectError(t, `x := [1]; x.`+m+`(() => 1)`, nil, "invalid_value: ("+m+") argument first expects type f/1 or f/2")
+		expectError(t, `x := [1]; x.`+m+`(x => x, (a, b, c) => 1)`, nil, "invalid_value: ("+m+") argument second expects type f/1 or f/2")
 		expectError(t, `x := [1, "a"]; x.`+m+`(x => x)`, nil, "invalid_binary_operator")
 		expectError(t, `x := [1, 2]; x.`+m+`(x => 0, x => if x == 1 then [] else 0)`, nil, "invalid_binary_operator")
 		expectError(t, `x := [1, 2]; x.`+m+`(x => int("boom"))`, nil, "conversion")
@@ -16531,8 +16533,8 @@ func TestOrderFamily(t *testing.T) {
 		expectError(t, `x := [1]; x.`+m+`()`, nil, "wrong_num_arguments: ("+m+") expected (before), got ()")
 		expectError(t, `x := [1]; x.`+m+`(1, 2)`, nil, "wrong_num_arguments: ("+m+") expected (before), got (int, int)")
 		expectError(t, `x := [1]; x.`+m+`(3)`, nil, "invalid_argument_type: ("+m+") argument first expects type function, got int")
-		expectError(t, `x := []; x.`+m+`(a => true)`, nil, "invalid_argument_type: ("+m+") argument first expects type f/2")
-		expectError(t, `x := [1]; x.`+m+`((a, b, c) => true)`, nil, "invalid_argument_type: ("+m+") argument first expects type f/2")
+		expectError(t, `x := []; x.`+m+`(a => true)`, nil, "invalid_value: ("+m+") argument first expects type f/2")
+		expectError(t, `x := [1]; x.`+m+`((a, b, c) => true)`, nil, "invalid_value: ("+m+") argument first expects type f/2")
 		expectError(t, `x := [1, 2]; x.`+m+`(min)`, nil, "invalid_argument_type: ("+m+") argument before's result expects type bool, got int") // min accepts two
 	}
 	expectRun(t, `x := [1, 3, 2]; x.sort_with_in_place((a, b) => a > b); out = x`, nil, ARR{3, 2, 1})
@@ -16555,7 +16557,7 @@ func TestOrderFamily(t *testing.T) {
 		expectError(t, `out = [].`+m+`(3)`, nil, "invalid_argument_type: ("+m+") argument first expects type function, got int")
 		expectError(t, `out = [1].`+m+`()`, nil, "wrong_num_arguments: ("+m+") expected (fn[, default]), got ()")
 		expectError(t, `out = [1].`+m+`(x => x, 1, 2)`, nil, "wrong_num_arguments: ("+m+") expected (fn[, default]), got (function, int, int)")
-		expectError(t, `out = [1].`+m+`((a, b, c) => 1)`, nil, "invalid_argument_type: ("+m+") argument first expects type f/1 or f/2")
+		expectError(t, `out = [1].`+m+`((a, b, c) => 1)`, nil, "invalid_value: ("+m+") argument first expects type f/1 or f/2")
 		expectError(t, `out = [1, "a"].`+m+`(x => x)`, nil, "invalid_binary_operator")
 	}
 
@@ -16570,8 +16572,8 @@ func TestOrderFamily(t *testing.T) {
 	for _, m := range []string{"unique_by", "dedup_by", "unique_by_in_place", "dedup_by_in_place", "group_by", "count_by"} {
 		expectError(t, `x := [1]; x.`+m+`()`, nil, "wrong_num_arguments: ("+m+") expected (fn), got ()")
 		expectError(t, `x := [1]; x.`+m+`(3)`, nil, "invalid_argument_type: ("+m+") argument first expects type function, got int")
-		expectError(t, `x := []; x.`+m+`(() => 1)`, nil, "invalid_argument_type: ("+m+") argument first expects type f/1 or f/2")
-		expectError(t, `x := [1]; x.`+m+`((a, b, c) => 1)`, nil, "invalid_argument_type: ("+m+") argument first expects type f/1 or f/2")
+		expectError(t, `x := []; x.`+m+`(() => 1)`, nil, "invalid_value: ("+m+") argument first expects type f/1 or f/2")
+		expectError(t, `x := [1]; x.`+m+`((a, b, c) => 1)`, nil, "invalid_value: ("+m+") argument first expects type f/1 or f/2")
 		expectError(t, `x := [1, 2]; x.`+m+`(x => if x == 2 then int("late") else x)`, nil, "conversion")
 	}
 	for _, m := range []string{"unique_by_in_place", "dedup_by_in_place"} {
@@ -16793,8 +16795,8 @@ func TestFirstLastIf(t *testing.T) {
 			// the raising cells: a non-function, the wrong form, the wrong count — before the receiver is read
 			expectError(t, `out = `+x+`.`+m+`(2)`, nil, "invalid_argument_type: ("+m+") argument first expects type function, got int")
 			expectError(t, `out = `+x+`.`+m+`(2, 0)`, nil, "invalid_argument_type: ("+m+") argument first expects type function, got int")
-			expectError(t, `out = `+x+`.`+m+`(func() { return true })`, nil, "invalid_argument_type: ("+m+") argument first expects type f/1 or f/2")
-			expectError(t, `out = `+x+`.`+m+`(func(a, b, c) { return true })`, nil, "invalid_argument_type: ("+m+") argument first expects type f/1 or f/2")
+			expectError(t, `out = `+x+`.`+m+`(func() { return true })`, nil, "invalid_value: ("+m+") argument first expects type f/1 or f/2")
+			expectError(t, `out = `+x+`.`+m+`(func(a, b, c) { return true })`, nil, "invalid_value: ("+m+") argument first expects type f/1 or f/2")
 			expectError(t, `out = `+x+`.`+m+`()`, nil, "wrong_num_arguments: ("+m+") expected (pred[, default]), got ()")
 			expectError(t, `out = `+x+`.`+m+`(e => true, 0, 1)`, nil, "wrong_num_arguments: ("+m+") expected (pred[, default]), got (function, int, int)")
 		}
@@ -16910,8 +16912,8 @@ func TestTrimIfFamily(t *testing.T) {
 		for _, m := range ms {
 			expectError(t, `out = `+x+`.`+m+`(3)`, nil, "invalid_argument_type: ("+m+") argument first expects type function, got int")
 			expectError(t, `out = `+x+`.`+m+`('a')`, nil, "invalid_argument_type: ("+m+") argument first expects type function, got rune")
-			expectError(t, `out = `+x+`.`+m+`(func() { return true })`, nil, "invalid_argument_type: ("+m+") argument first expects type f/1 or f/2")
-			expectError(t, `out = `+x+`.`+m+`(func(a, b, c) { return true })`, nil, "invalid_argument_type: ("+m+") argument first expects type f/1 or f/2")
+			expectError(t, `out = `+x+`.`+m+`(func() { return true })`, nil, "invalid_value: ("+m+") argument first expects type f/1 or f/2")
+			expectError(t, `out = `+x+`.`+m+`(func(a, b, c) { return true })`, nil, "invalid_value: ("+m+") argument first expects type f/1 or f/2")
 			expectError(t, `out = `+x+`.`+m+`()`, nil, "wrong_num_arguments: ("+m+") expected (pred), got ()")
 			expectError(t, `out = `+x+`.`+m+`(e => true, e => true)`, nil, "wrong_num_arguments: ("+m+") expected (pred), got (function, function)")
 		}
@@ -18596,15 +18598,15 @@ func TestCallbackForm(t *testing.T) {
 	expectRun(t, `out = [5, 6].map(func(x, ...a) { return [x, a] })`, nil, ARR{ARR{5, ARR{}}, ARR{6, ARR{}}})             // (1, yes): f/1
 	expectRun(t, `out = [5, 6].map(func(...a) { return a })`, nil, ARR{ARR{5}, ARR{6}})                                   // (0, yes): f/1
 	expectRun(t, `out = [5, 6].map(func(i, x, ...a) { return [i, x, a] })`, nil, ARR{ARR{0, 5, ARR{}}, ARR{1, 6, ARR{}}}) // (2, yes): f/2
-	expectError(t, `out = [5].map(func() { return 0 })`, nil, "invalid_argument_type: (map) argument first expects type f/1 or f/2, got <compiled-function:anonymous@test:1:15/0>")
-	expectError(t, `out = [5].map(func(a, b, c) { return 0 })`, nil, "invalid_argument_type: (map) argument first expects type f/1 or f/2, got <compiled-function:anonymous@test:1:15/3>")
+	expectError(t, `out = [5].map(func() { return 0 })`, nil, "invalid_value: (map) argument first expects type f/1 or f/2, got <compiled-function:anonymous@test:1:15/0>")
+	expectError(t, `out = [5].map(func(a, b, c) { return 0 })`, nil, "invalid_value: (map) argument first expects type f/1 or f/2, got <compiled-function:anonymous@test:1:15/3>")
 	// natives are read by the same rule: min (1, yes), int (0, yes), contains (1, yes), has_prefix (1, yes), push (0, yes)
 	expectRun(t, `out = [[3, 1], [2]].map(min)`, nil, ARR{1, 2})
 	expectRun(t, `out = ["1", "2"].map(int)`, nil, ARR{1, 2})
 	expectRun(t, `s := "abc"; out = ["a", "z"].keep_if(s.contains)`, nil, ARR{"a"})
 	expectRun(t, `out = ["a", "x"].map("ab".has_prefix)`, nil, ARR{true, false})
 	expectRun(t, `out = [5, 6].map([].push)`, nil, ARR{ARR{5}, ARR{6}})
-	expectError(t, `out = ["a"].map("ab".upper)`, nil, "invalid_argument_type: (map) argument first expects type f/1 or f/2, got <bound-member:string.upper/0>")
+	expectError(t, `out = ["a"].map("ab".upper)`, nil, "invalid_value: (map) argument first expects type f/1 or f/2, got <bound-member:string.upper/0>")
 	// the other element-callback members and a dict (its element is the key; f/2 receives (key, value))
 	expectRun(t, `out = [[5, 6].any(func(x, ...a) { return x == 6 }), [5, 6].all(func(...a) { return a[0] > 4 })]`, nil, ARR{true, true})
 	expectRun(t, `out = [[5, 6].index_if(func(x, ...a) { return x == 6 }), [5, 6, 7].count_if(func(...a) { return a[0] > 5 })]`, nil, ARR{1, 2})
@@ -18621,8 +18623,8 @@ func TestCallbackForm(t *testing.T) {
 	expectRun(t, `out = [5, 6].reduce(0, func(acc, x, ...r) { return acc + x })`, nil, 11)   // (2, yes): f/2
 	expectRun(t, `out = [5, 6].reduce(0, func(acc, i, x, ...r) { return acc + i })`, nil, 1) // (3, yes): f/3
 	expectRun(t, `out = [1, 5, 2].reduce(0, max)`, nil, 5)                                   // (1, yes): f/2
-	expectError(t, `out = [1].reduce(0, func(acc) { return acc })`, nil, "invalid_argument_type: (reduce) argument second expects type f/2 or f/3, got <compiled-function:anonymous@test:1:21/1>")
-	expectError(t, `out = [1].reduce(0, "ab".upper)`, nil, "invalid_argument_type: (reduce) argument second expects type f/2 or f/3, got <bound-member:string.upper/0>")
+	expectError(t, `out = [1].reduce(0, func(acc) { return acc })`, nil, "invalid_value: (reduce) argument second expects type f/2 or f/3, got <compiled-function:anonymous@test:1:21/1>")
+	expectError(t, `out = [1].reduce(0, "ab".upper)`, nil, "invalid_value: (reduce) argument second expects type f/2 or f/3, got <bound-member:string.upper/0>")
 }
 
 // TestFreeMinMaxSequenceReading pins the exception to P-11 (docs/design_principles.md): the free min / max read ONE
@@ -19234,15 +19236,18 @@ func TestFreeConversionFollowsMember(t *testing.T) {
 // callableEntry is one callable of the runtime tables, as walkCallables finds it.
 type callableEntry struct {
 	label string               // the name TestMemberArity reports: type.member, module.member, a builtin's qualified name
+	name  string               // the member's or the function's own name
 	key   string               // owner.name — the row key of TestMultiFormCoverage without its "/count"
 	owner string               // the type name, the module name, or "builtin" for a free builtin
 	kind  reference.OwnerKind  // what owner is: a type, a module, or the builtins block
-	typ   uint8                // a type's member: the receiver's type id
+	typ   uint8                // a type's member: the receiver's type id; a module's table entry: the module's type id
 	sig   core.Signature       // what the dispatcher checks
 	info  func() core.FuncInfo // the descriptor a script reads: of the bound member, the module function or the builtin
 	pure  bool                 // the entry's purity claim
 	world bool                 // a world module's function (fs, exec, os, io, clock): its accepted counts must not run
-	call  func(args []core.Value) error
+	// invoke calls the entry through the dispatcher and answers its result; call is invoke without the result
+	invoke func(args []core.Value) (core.Value, error)
+	call   func(args []core.Value) error
 }
 
 // shapeOf answers the count set a callable's Signature declares: its template parsed by package signature, or — for an
@@ -19265,6 +19270,14 @@ func shapeOf(t *testing.T, sig core.Signature) signature.Shape {
 // receivers include the world-handle types, built so that calling any member with probe arguments is harmless; a type
 // with a Methods table and no sample fails the walk.
 func walkCallables(t *testing.T) []callableEntry {
+	entries, _ := walkCallablesAndValues(t)
+	return entries
+}
+
+// walkCallablesAndValues is walkCallables with the native probes' values (nativeProbeValues): built by the same
+// script on the same VM as the entries' calls, so a script function among them is called on the VM that holds its
+// code.
+func walkCallablesAndValues(t *testing.T) ([]callableEntry, []core.Value) {
 	src := `
 fin := import("fin")
 out = [undefined, true, byte(1), 'a', 1, 1.5, decimal("1.5"), time("2026-01-02T03:04:05Z"), d"2026-01-02", error("x"),
@@ -19273,13 +19286,21 @@ out = [undefined, true, byte(1), 'a', 1, 1.5, decimal("1.5"), time("2026-01-02T0
 	fin.tiered_charges([{from: 0, rate: 0.01d, fixed: 2}], 0, 0), fin.dated_rates("2026-01-01:0.04, 2026-07-01:0.02"),
 	fin.dated_charges("2024-01-01:25.00, 2025-01-01:30.00"), len, func(x) { return x }, "a".upper,
 	import("re").pattern("a"), import("rand").generator(1)]
+probe = [1.5, decimal("1.5"), time("2026-01-02T03:04:05Z"), d"2026-01-02", error("x"), "ab", "", "é", runes("ab"),
+	bytes("ab"), [1, 2], range(0, 3), dict({a: 1}), {a: 1}, uuid("c232ab00-9414-11ec-b3c8-9f6bdeced846"),
+	fin.year_fraction(31, 365), fin.tiered_rates("0:0.005, 1000:0.007"),
+	fin.tiered_charges([{from: 0, rate: 0.01d, fixed: 2}], 0, 0), fin.dated_rates("2026-01-01:0.04, 2026-07-01:0.02"),
+	fin.dated_charges("2024-01-01:25.00, 2025-01-01:30.00"), func(x) { return x }, func(x) { return true },
+	func(a, b) { return true }, len, "a".upper, import("re").pattern("a"), import("rand").generator(1), import("math")]
 `
-	c, err := kavun.NewScript([]byte(src), "out").Compile()
+	c, err := kavun.NewScript([]byte(src), "out", "probe").Compile()
 	require.NoError(t, err)
 	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
 	require.NoError(t, c.Run(machine))
 	out, _ := c.Get("out")
 	samples, _ := out.AsArray()
+	probe, _ := c.Get("probe")
+	probeBuilt, _ := probe.AsArray()
 	samples = append(samples, core.NewBuiltinClosureValue("f", core.SignatureOf(0, false), func(core.VM, []core.Value) (core.Value, error) { return core.Undefined, nil }))
 	// the world-handle types: a regular temp file (chdir into it fails), a command for a program that does not exist
 	// (run fails), a RELEASED process (kill and signal answer "already released" instead of reaching a real pid)
@@ -19305,17 +19326,16 @@ out = [undefined, true, byte(1), 'a', 1, 1.5, decimal("1.5"), time("2026-01-02T0
 			}
 			mid := member.ID(id)
 			label := recv.TypeName() + "." + mid.String()
-			entries = append(entries, callableEntry{label: label, key: label, owner: recv.TypeName(), kind: reference.OwnerType, typ: recv.Type, sig: e.Sig, pure: e.Pure,
+			entries = append(entries, callableEntry{label: label, name: mid.String(), key: label, owner: recv.TypeName(), kind: reference.OwnerType, typ: recv.Type, sig: e.Sig, pure: e.Pure,
 				info: func() core.FuncInfo {
 					fi, _ := core.NewBoundMemberValue(recv, mid, mid.String()).FuncInfo()
 					return fi
 				},
-				call: func(args []core.Value) error {
+				invoke: func(args []core.Value) (core.Value, error) {
 					r, err := recv.Copy(true)
 					require.NoError(t, err)
 					r.Immutable = false
-					_, err = r.CallMember(machine, mid, mid.String(), args)
-					return err
+					return r.CallMember(machine, mid, mid.String(), args)
 				}})
 		}
 	}
@@ -19335,14 +19355,13 @@ out = [undefined, true, byte(1), 'a', 1, 1.5, decimal("1.5"), time("2026-01-02T0
 			}
 			mid := member.ID(id)
 			label := name + "." + mid.String()
-			entries = append(entries, callableEntry{label: label, key: label, owner: name, kind: reference.OwnerModule, sig: e.Sig, pure: e.Pure, world: worldModules[name],
+			entries = append(entries, callableEntry{label: label, name: mid.String(), key: label, owner: name, kind: reference.OwnerModule, typ: def.Type, sig: e.Sig, pure: e.Pure, world: worldModules[name],
 				info: func() core.FuncInfo {
 					fi, _ := core.NewBoundMemberValue(mod, mid, mid.String()).FuncInfo()
 					return fi
 				},
-				call: func(args []core.Value) error {
-					_, err := mod.CallMember(machine, mid, mid.String(), args)
-					return err
+				invoke: func(args []core.Value) (core.Value, error) {
+					return mod.CallMember(machine, mid, mid.String(), args)
 				}})
 		}
 	}
@@ -19357,18 +19376,24 @@ out = [undefined, true, byte(1), 'a', 1, 1.5, decimal("1.5"), time("2026-01-02T0
 		if owner == "" {
 			owner, kind = "builtin", reference.OwnerBuiltins
 		}
-		entries = append(entries, callableEntry{label: f.QualifiedName(), key: owner + "." + f.Name, owner: owner, kind: kind,
+		entries = append(entries, callableEntry{label: f.QualifiedName(), name: f.Name, key: owner + "." + f.Name, owner: owner, kind: kind,
 			sig: f.Sig, pure: f.Pure, world: worldModules[f.Module],
 			info: func() core.FuncInfo {
 				fi, _ := fn.FuncInfo()
 				return fi
 			},
-			call: func(args []core.Value) error {
-				_, err := fn.Call(machine, args)
-				return err
+			invoke: func(args []core.Value) (core.Value, error) {
+				return fn.Call(machine, args)
 			}})
 	}
-	return entries
+	for i := range entries {
+		invoke := entries[i].invoke
+		entries[i].call = func(args []core.Value) error {
+			_, err := invoke(args)
+			return err
+		}
+	}
+	return entries, nativeProbeValues(probeBuilt)
 }
 
 // TestMemberArity is the count probe — the dispatcher checks the floor, bodies keep bounds and gaps: every callable
@@ -19582,6 +19607,935 @@ func TestMultiFormCoverage(t *testing.T) {
 			t.Errorf("row %s: `%s`\n\texpected: %s\n\tactual:   %s", r.key, r.src, r.want, render)
 		}
 	}
+}
+
+// The native probes hold every native declared by a function header — a member, a builtin, a module function — to
+// its declaration, as the engine holds a script function to its header (docs/conventions.md § "Native declarations
+// are probed"): the type probe (TestNativeTypeProbe, which also checks every result it gets), the default probe
+// (TestNativeDefaultProbe) and the result probe of the doc examples (the LineResultType checks of reference/examples'
+// Runner, which TestDocExamples runs). A native declared by the template form (`(n[, fill]) -> array`; its
+// FuncInfo.Result is "") carries no types and is not probed.
+//
+// Both probes call the entries walkCallables finds through the dispatcher, with arguments built from the declaration:
+// at the parameter under test, the value the probe gives; at every other one, a probe value its declared type holds
+// as is, searched (probeBase) until the call answers a value; for a member, the walk's sample receiver, a fresh copy
+// per call. A call passes the fewest arguments that reach the parameter and that only its own reading accepts. A
+// native with an effect on the world is skipped by name (probeWorldEffects). A native that cannot be probed so is an
+// entry of nativeProbeExceptions. Both probes run in a temporary working directory.
+
+// nativeProbeException says why a native cannot be probed generically and what the probes do instead. An entry, or a
+// part of one, that no longer applies fails the probes, so the table cannot go stale.
+type nativeProbeException struct {
+	reason    string
+	skip      bool              // not probed at all: no call can be built for it generically (nothing else may be set)
+	args      map[int]string    // argument count → a Kavun array literal of valid arguments for a call with that many (the call must answer), in place of the searched ones
+	cells     map[string]string // "param:type" → what the body does by design instead of what the declaration says, as documented on its page: one of probeCellOutcomes
+	noDefault []string          // parameters whose default the default probe does not hold the body to (the page documents why)
+}
+
+// probeCellOutcomes are the outcomes an exception cell may name.
+var probeCellOutcomes = []string{"accepts", errs.KindInvalidArgumentType, errs.KindInvalidValue}
+
+// nativeProbeExceptions is keyed by the entry's label (`bool.format`, `fin.irr`).
+var nativeProbeExceptions = map[string]nativeProbeException{}
+
+// probeWorldEffects are the natives the probes do not call, by label: a call they would accept reaches the world —
+// it ends the process, changes its environment or working directory, waits, reads or writes a stream or the file
+// system, starts or signals a process. Everything else of the world modules (an environment read, the clock, a path
+// lookup) and the members of their owned types that only read the handle are probed.
+var probeWorldEffects = map[string]string{
+	"os.exit":                      "ends the process",
+	"os.set_env":                   "changes the environment",
+	"os.unset_env":                 "changes the environment",
+	"os.clear_env":                 "changes the environment",
+	"os.chdir":                     "changes the working directory",
+	"clock.sleep":                  "waits",
+	"io.print":                     "writes the standard output",
+	"io.write":                     "writes the standard output",
+	"io.read_line":                 "reads the standard input",
+	"io.read":                      "reads the standard input",
+	"fs.open":                      "opens a file",
+	"fs.open_file":                 "opens a file",
+	"fs.create":                    "creates a file",
+	"fs.read_file":                 "reads a file",
+	"fs.stat":                      "reads the file system",
+	"fs.mkdir":                     "creates a directory",
+	"fs.mkdir_all":                 "creates directories",
+	"fs.remove":                    "removes a file",
+	"fs.remove_all":                "removes files",
+	"fs.rename":                    "renames a file",
+	"fs.truncate":                  "changes a file",
+	"fs.chmod":                     "changes a file",
+	"fs.chown":                     "changes a file",
+	"fs.lchown":                    "changes a file",
+	"fs.link":                      "creates a link",
+	"fs.symlink":                   "creates a link",
+	"fs.read_link":                 "reads the file system",
+	"exec.exec":                    "runs a program",
+	"exec.start_process":           "starts a process",
+	"exec.get_process":             "takes a process handle",
+	"fs.file.read":                 "reads the file",
+	"fs.file.write":                "writes the file",
+	"fs.file.write_string":         "writes the file",
+	"fs.file.close":                "closes the file",
+	"fs.file.sync":                 "syncs the file",
+	"fs.file.seek":                 "moves the file offset",
+	"fs.file.chmod":                "changes the file",
+	"fs.file.chown":                "changes the file",
+	"fs.file.chdir":                "changes the working directory",
+	"fs.file.read_dir_names":       "reads the file system",
+	"exec.command.run":             "runs a program",
+	"exec.command.start":           "starts a process",
+	"exec.command.wait":            "waits",
+	"exec.command.output":          "runs a program",
+	"exec.command.combined_output": "runs a program",
+	"exec.command.process":         "takes a process handle",
+	"exec.process.kill":            "signals a process",
+	"exec.process.signal":          "signals a process",
+	"exec.process.wait":            "waits",
+	"exec.process.release":         "releases a process",
+}
+
+// probeValueReasons are the error kinds a body raises for a reason of the VALUE it was given — its type is taken, the
+// value is not — so a call that raises one counts as accepting the argument's type. Every other kind on a cell the
+// declaration accepts is a failure: a type refusal by another name (invalid_index_type, invalid_type, an operator's
+// refusal, not_callable, …), a count refusal, a fatal error.
+var probeValueReasons = map[string]string{
+	errs.KindInvalidValue:          "a value outside what the operation takes (a negative width, an empty sequence), or out of a range",
+	errs.KindConversion:            "text that does not parse as the number, date or time asked for",
+	errs.KindUnsupportedFormatSpec: "a format spec that does not parse or does not apply",
+	errs.KindIndexOutOfBounds:      "a position outside the sequence",
+	errs.KindKeyNotFound:           "a key the receiver does not hold",
+	errs.KindNotFound:              "an item the receiver does not hold",
+	errs.KindDivisionByZero:        "a zero divisor",
+	errs.KindNotMutable:            "a frozen value where the operation writes it",
+	errs.KindJSONDecoding:          "text that is not the JSON asked for",
+	errs.KindJSONEncoding:          "a value JSON cannot hold (octet escapes, NaN)",
+	errs.KindBinaryEncoding:        "bytes that are not an encoded value",
+	errs.KindUnpackCount:           "a value with another number of parts than asked for",
+	errs.KindRequirement:           "a requirement that does not hold (require's condition)",
+	errs.KindIO:                    "the world refused the value (a path that does not exist)",
+}
+
+// probeNative is one native a probe holds to its declaration.
+type probeNative struct {
+	label  string
+	names  []string // the names its refusals may carry: `(format)` for a member, `(fin.irr)` for a module function
+	shape  signature.Shape
+	result *reference.Callable // its reference entry: the declared result
+	invoke func(args []core.Value) (core.Value, error)
+	exc    nativeProbeException
+}
+
+// probeNatives answers the natives the probes hold — every header-declared entry walkCallables finds that has no
+// effect on the world —, the probe values, and how many were skipped as world effects.
+func probeNatives(t *testing.T) (natives []probeNative, values []core.Value, skipped int) {
+	_, self, _, ok := runtime.Caller(0)
+	require.True(t, ok, "locating kavun_test.go")
+	ref, err := reference.ReadFile(filepath.Join(filepath.Dir(self), reference.FileName))
+	require.NoError(t, err)
+	decls := map[string]*reference.Callable{} // "type:T.name", "module:M.name", "builtin:name"
+	for i := range ref.Types {
+		for j := range ref.Types[i].Members {
+			decls["type:"+ref.Types[i].Name+"."+ref.Types[i].Members[j].Name] = &ref.Types[i].Members[j]
+		}
+	}
+	for i := range ref.Modules {
+		for j := range ref.Modules[i].Functions {
+			decls["module:"+ref.Modules[i].Name+"."+ref.Modules[i].Functions[j].Name] = &ref.Modules[i].Functions[j]
+		}
+	}
+	if ref.Builtins != nil {
+		for i := range ref.Builtins.Functions {
+			decls["builtin:"+ref.Builtins.Functions[i].Name] = &ref.Builtins.Functions[i]
+		}
+	}
+
+	entries, values := walkCallablesAndValues(t)
+	for _, c := range entries {
+		if c.sig.Template() == "" || c.info().Result == "" {
+			continue
+		}
+		if _, world := probeWorldEffects[c.label]; world {
+			skipped++
+			continue
+		}
+		var decl *reference.Callable
+		switch {
+		case c.kind == reference.OwnerType:
+			decl = decls["type:"+core.StaticTypeName(c.typ)+"."+c.name]
+		case c.kind == reference.OwnerBuiltins:
+			decl = decls["builtin:"+c.name]
+		default:
+			if decl = decls["module:"+c.owner+"."+c.name]; decl == nil {
+				decl = decls["type:module."+c.name] // a universal member of every module
+			}
+		}
+		require.True(t, decl != nil, "%s: no reference entry", c.label)
+		natives = append(natives, probeNative{label: c.label, names: []string{c.name, c.owner + "." + c.name},
+			shape: shapeOf(t, c.sig), result: decl, invoke: c.invoke, exc: nativeProbeExceptions[c.label]})
+	}
+	return natives, values, skipped
+}
+
+// nativeProbeValues are the values a parameter is probed with: the script-built ones (built answers them: one of every
+// builtin type that has no literal edge here, of every module-owned type walkCallables has a sample of, a module,
+// three lambdas — `func(x) { return x }`, `func(x) { return true }`, `func(a, b) { return true }` — and the other
+// kinds of function), the edges of the widening table — byte 0 / 65 / 200 / 255, rune ASCII / non-ASCII / an octet
+// escape / the last rune, int 1 / 0 / -1 / 255 / 256 / a surrogate / the last rune / past it / 2^53 / ±(2^53 + 1) —,
+// a builtin closure, and a frozen copy of every mutable container.
+func nativeProbeValues(built []core.Value) []core.Value {
+	vals := []core.Value{core.Undefined, core.BoolValue(true), core.BoolValue(false),
+		core.ByteValue(0), core.ByteValue(65), core.ByteValue(200), core.ByteValue(255),
+		core.RuneValue('a'), core.RuneValue('é'), core.RuneValue(0xDC80), core.RuneValue(0x10FFFF),
+		core.IntValue(1), core.IntValue(0), core.IntValue(-1), core.IntValue(255), core.IntValue(256),
+		core.IntValue(0xD800), core.IntValue(0x10FFFF), core.IntValue(0x110000),
+		core.IntValue(1 << 53), core.IntValue(1<<53 + 1), core.IntValue(-(1<<53 + 1))}
+	vals = append(vals, built...)
+	vals = append(vals, core.NewBuiltinClosureValue("f", core.SignatureOf(0, true), func(core.VM, []core.Value) (core.Value, error) { return core.Undefined, nil }))
+	for _, v := range built {
+		switch v.Type {
+		case value.Runes, value.Bytes, value.Array, value.Dict, value.Record:
+			f := probeFresh(v)
+			f.Immutable = true
+			vals = append(vals, f)
+		}
+	}
+	return vals
+}
+
+// probeFresh answers a value to pass: a mutable container deep-copied (keeping its frozen flag), so no call sees
+// what an earlier one did to it; any other value as is.
+func probeFresh(v core.Value) core.Value {
+	switch v.Type {
+	case value.Runes, value.Bytes, value.Array, value.Dict, value.Record:
+		c, err := v.Copy(true)
+		if err != nil {
+			panic(err)
+		}
+		c.Immutable = v.Immutable
+		return c
+	}
+	return v
+}
+
+// probeValueName names a value in a failure: its type as a declaration writes it, frozen or not, and its render.
+func probeValueName(v core.Value) string {
+	name := core.StaticTypeName(v.Type)
+	if name == "" {
+		name = v.TypeName()
+	}
+	if v.Immutable {
+		switch v.Type {
+		case value.Runes, value.Bytes, value.Array, value.Dict, value.Record:
+			name = "frozen " + name
+		}
+	}
+	r := v.String()
+	if len(r) > 40 {
+		r = r[:40] + "…"
+	}
+	return name + " " + r
+}
+
+// probeTypeSet answers a parameter's declared type as a store checks it; an untyped parameter is `any`.
+func probeTypeSet(typ string, soft bool) (core.TypeSet, error) {
+	if typ == "" {
+		typ = "any"
+	}
+	return core.NewTypeSet(soft, strings.Split(typ, " | ")...)
+}
+
+// probeIsFunctionSlot reports whether a declared type lists `function` and v is a function: a callback, whose
+// shape is no type — whatever such a call raises, the argument's type was taken.
+func probeIsFunctionSlot(ts core.TypeSet, v core.Value) bool {
+	fn, _ := core.LookupTypeName("function")
+	return fn.Has(v.Type) && slices.ContainsFunc(ts.Members, func(m core.TypeMember) bool { return m.Has(v.Type) })
+}
+
+// probeReadingAccepts reports whether reading r accepts k arguments.
+func probeReadingAccepts(r signature.Reading, k int) bool {
+	counts, restFrom, hasRest := r.Counts()
+	return slices.Contains(counts, k) || hasRest && k >= restFrom
+}
+
+// probeCount answers the fewest arguments, at least least, that reading ri accepts and no other reading does — the
+// count that reaches a parameter of ri and is answered by ri only.
+func probeCount(sh signature.Shape, ri, least int) (int, bool) {
+	r := sh.Readings[ri]
+	for k := least; k <= len(r.Params)+2; k++ {
+		if probeCountIsOwn(sh, ri, k) {
+			return k, true
+		}
+	}
+	return 0, false
+}
+
+// probeCountIsOwn reports whether k arguments are accepted by reading ri and by no other.
+func probeCountIsOwn(sh signature.Shape, ri, k int) bool {
+	if !probeReadingAccepts(sh.Readings[ri], k) {
+		return false
+	}
+	for j, o := range sh.Readings {
+		if j != ri && probeReadingAccepts(o, k) {
+			return false
+		}
+	}
+	return true
+}
+
+// probeParamAt answers the declaration of argument i of reading r: its parameter's, or the rest's past them.
+func probeParamAt(r signature.Reading, i int) (name, typ string, soft bool) {
+	if i < len(r.Params) {
+		return r.Params[i].Name, r.Params[i].Type, r.Params[i].Soft
+	}
+	return r.Rest, r.RestType, false
+}
+
+// probeCall calls n with args; a Go panic is answered as an error naming it (no panic may escape into the host).
+func probeCall(n probeNative, args []core.Value) (res core.Value, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("Go panic: %v", r)
+		}
+	}()
+	return n.invoke(args)
+}
+
+// probeOutcomeText renders a call's outcome for a failure and for the comparisons: the result's type and render, or
+// the raise's kind and message.
+func probeOutcomeText(v core.Value, err error) string {
+	if err != nil {
+		if e := errs.AsError(err); e != nil {
+			return "raises " + e.Kind + ": " + e.Message
+		}
+		return "fails: " + err.Error()
+	}
+	return probeValueName(v)
+}
+
+// probeOutcomeKey is what the differential check compares: the result's type and render, or the raise's kind.
+func probeOutcomeKey(v core.Value, err error) string {
+	if err != nil {
+		if e := errs.AsError(err); e != nil {
+			return "raises " + e.Kind
+		}
+		return "fails: " + err.Error()
+	}
+	return probeValueName(v)
+}
+
+// ownRefusal reports whether err is n's refusal of parameter name: invalid_argument_type whose message is
+// `(<native>) argument <name> …` — not a refusal raised inside a callback, which names another function.
+func (n probeNative) ownRefusal(err error, name string) bool {
+	e := errs.AsError(err)
+	if e == nil || e.Kind != errs.KindInvalidArgumentType {
+		return false
+	}
+	for _, nm := range n.names {
+		if strings.HasPrefix(e.Message, "("+nm+") argument "+name+" ") {
+			return true
+		}
+	}
+	return false
+}
+
+// nativeProber builds and makes the probes' calls.
+type nativeProber struct {
+	values []core.Value
+	bases  map[string][]core.Value // label/reading/count → the searched valid arguments
+	vocab  []core.Value            // the base candidates of a text parameter beyond the probe values (probeBaseVocabulary, harvested words)
+	known  map[string]bool         // vocab's words
+}
+
+// newNativeProber answers a prober over the probe values and the base vocabulary.
+func newNativeProber(t *testing.T, values []core.Value) *nativeProber {
+	p := &nativeProber{values: values, bases: map[string][]core.Value{}, known: map[string]bool{}}
+	for _, v := range probeBaseVocabulary(t) {
+		w, _ := v.AsString()
+		if !p.known[w] {
+			p.known[w] = true
+			p.vocab = append(p.vocab, v)
+		}
+	}
+	return p
+}
+
+// eval answers the value of a Kavun expression — a default's text, an argument list — evaluated as the body of
+// func(<names>) called with vals, so a default may read the parameters before it.
+func probeEval(src string, names []string, vals []core.Value) (core.Value, error) {
+	params := make([]string, len(names))
+	args := make([]string, len(names))
+	bindings := []string{"out"}
+	for i, nm := range names {
+		params[i] = nm
+		if nm == "_" {
+			params[i] = fmt.Sprintf("__blank%d", i)
+		}
+		args[i] = fmt.Sprintf("__p%d", i)
+		bindings = append(bindings, args[i])
+	}
+	s := kavun.NewScript([]byte(fmt.Sprintf("out = func(%s) { return (%s) }(%s)",
+		strings.Join(params, ", "), src, strings.Join(args, ", "))), bindings...)
+	s.AllowAllModules()
+	c, err := s.Compile()
+	if err != nil {
+		return core.Undefined, err
+	}
+	for i, v := range vals {
+		if err := c.Set(args[i], v); err != nil {
+			return core.Undefined, err
+		}
+	}
+	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine.AllowAllModules()
+	if err := c.Run(machine); err != nil {
+		return core.Undefined, err
+	}
+	v, _ := c.Get("out")
+	return v, nil
+}
+
+// candidates answers the base candidates of a declared type: the probe values it holds as is, in order (`any`: the
+// int 1 first, then every probe value), then — for a type that holds a string — the vocabulary words
+// (probeBaseVocabulary and the harvested ones).
+func (p *nativeProber) candidates(ts core.TypeSet) []core.Value {
+	var out []core.Value
+	text := ts.Any
+	if ts.Any {
+		out = append([]core.Value{core.IntValue(1)}, p.values...)
+	}
+	for _, m := range ts.Members {
+		text = text || m.Has(value.String)
+		for _, v := range p.values {
+			if m.Has(v.Type) {
+				out = append(out, v)
+			}
+		}
+	}
+	if text {
+		out = append(out, p.vocab...)
+	}
+	return out
+}
+
+// probeBaseVocabulary is the one place of the closed vocabularies the bodies read — offered as BASE candidates only
+// (a string parameter's searched valid values, so a native whose parameter takes a name from a fixed set needs no
+// exception), never as type-probe cells: a cell asks about a type, and these are all strings. Each list comes from
+// the code's own table where one exists, so it cannot drift:
+//
+//   - the rounding modes — core's table, read from the refusal of an unknown mode by core.ScaleModeArgs, which lists it;
+//   - the day-count conventions — fin128's daycount.Names(), the table fin.ConventionArg reads;
+//   - the other "one of" vocabularies (fin's timing, frequency and banding rule, the end-of-month rule, …) are written
+//     inline in their readers; they are harvested during the base search instead: a refusal worded
+//     `expected one of: a, b, c` (the one wording every such reader uses) adds its words (nativeProber.harvest);
+//   - layouts, texts and zone names are open grammars with no table: a date layout, a time layout, a date, a time and
+//     a number as text, and the zone "UTC", written here.
+func probeBaseVocabulary(t *testing.T) []core.Value {
+	_, _, err := core.ScaleModeArgs("probe", []core.Value{core.IntValue(0), core.NewStringValue("?")}, 0)
+	modes := probeOneOf(err)
+	require.True(t, len(modes) >= 7, "the rounding modes are not listed by an unknown mode's refusal: %v", err)
+	words := append(modes, daycount.Names()...)
+	words = append(words, "%Y-%m-%d", "%Y-%m-%d %H:%M:%S", "2026-01-02", "2026-01-02T03:04:05Z", "1.5", "UTC")
+	out := make([]core.Value, len(words))
+	for i, w := range words {
+		out[i] = core.NewStringValue(w)
+	}
+	return out
+}
+
+// probeOneOf answers the words of a refusal worded `… expected one of: a, b, c[ (note)]`, or nil.
+func probeOneOf(err error) []string {
+	e := errs.AsError(err)
+	if e == nil || e.Kind != errs.KindInvalidValue {
+		return nil
+	}
+	_, list, found := strings.Cut(e.Message, "expected one of: ")
+	if !found {
+		return nil
+	}
+	list, _, _ = strings.Cut(list, " (")
+	return strings.Split(list, ", ")
+}
+
+// harvest adds the words of a `one of` refusal (probeOneOf) to the vocabulary; it reports whether any was new.
+func (p *nativeProber) harvest(err error) bool {
+	added := false
+	for _, w := range probeOneOf(err) {
+		if w != "" && !p.known[w] {
+			p.known[w] = true
+			p.vocab = append(p.vocab, core.NewStringValue(w))
+			added = true
+		}
+	}
+	return added
+}
+
+// base answers k valid arguments for reading ri of n — arguments with which the call ANSWERS a value: the
+// exception's list for k when it has one, else searched among the candidates of each parameter's declared type (the
+// vocabulary words included, and the words a refusal of the search names: up to two more rounds). The
+// search starts from every parameter's first candidate and tries, parameter by parameter, each candidate in turn,
+// keeping the first with which the call answers; where none does, it keeps the first that the native does not refuse
+// as that parameter (nor quotes as a refused value — `unknown timing "ab"`), so the next parameter is reached, and it
+// makes a second pass. When nothing answers, the error says so beside the best pick (once: a later call answers the
+// pick alone). usedArgs collects the exception counts used.
+func (p *nativeProber) base(n probeNative, ri, k int, usedArgs map[int]bool) ([]core.Value, error) {
+	key := fmt.Sprintf("%s/%d/%d", n.label, ri, k)
+	if b, ok := p.bases[key]; ok {
+		if _, exc := n.exc.args[k]; exc {
+			usedArgs[k] = true
+		}
+		return b, nil
+	}
+	r := n.shape.Readings[ri]
+	if src, ok := n.exc.args[k]; ok {
+		usedArgs[k] = true
+		v, err := probeEval(src, nil, nil)
+		if err != nil {
+			return nil, fmt.Errorf("the exception's arguments for %d do not evaluate: %v", k, err)
+		}
+		xs, ok := v.AsArray()
+		if !ok || len(xs) != k {
+			return nil, fmt.Errorf("the exception's arguments for %d are not an array of %d values: %s", k, k, v.String())
+		}
+		if res, err := probeCall(n, probeFreshAll(xs)); err != nil {
+			return nil, fmt.Errorf("the exception's arguments for %d do not answer: %s", k, probeOutcomeText(res, err))
+		}
+		p.bases[key] = xs
+		return xs, nil
+	}
+	cands := make([][]core.Value, k)
+	sets := make([]core.TypeSet, k)
+	names := make([]string, k)
+	for i := range k {
+		name, typ, _ := probeParamAt(r, i)
+		ts, err := probeTypeSet(typ, false)
+		if err != nil {
+			return nil, fmt.Errorf("parameter %s: %v", name, err)
+		}
+		if cands[i] = p.candidates(ts); len(cands[i]) == 0 {
+			return nil, fmt.Errorf("parameter %s: no probe value of type %s", name, typ)
+		}
+		sets[i], names[i] = ts, name
+	}
+	pick := make([]core.Value, k)
+	for i := range k {
+		pick[i] = cands[i][0]
+	}
+	harvested := false // a refusal named a vocabulary the candidates lacked
+	answers := func(args []core.Value) (bool, error) {
+		_, err := probeCall(n, probeFreshAll(args))
+		harvested = p.harvest(err) || harvested
+		return err == nil, err
+	}
+	ok, lastErr := answers(pick)
+	for round := 0; round < 3 && !ok; round++ {
+		if round > 0 {
+			if !harvested {
+				break
+			}
+			for i := range k { // the harvested words join the text parameters' candidates
+				cands[i] = p.candidates(sets[i])
+			}
+		}
+		harvested = false
+		for pass := 0; pass < 2 && !ok; pass++ {
+			for i := 0; i < k && !ok; i++ {
+				keep := pick[i]
+				kept := false
+				for _, c := range cands[i] {
+					pick[i] = c
+					var err error
+					if ok, err = answers(pick); ok {
+						break
+					}
+					lastErr = err
+					if !kept && !n.ownRefusal(err, names[i]) && !probeQuotes(err, c) {
+						keep, kept = c, true
+					}
+				}
+				if !ok {
+					pick[i] = keep
+				}
+			}
+		}
+	}
+	p.bases[key] = pick
+	if !ok {
+		// the best pick is still answered, so the cells of a parameter the native refuses wrongly are probed
+		return pick, fmt.Errorf("no probe values make a call with %d arguments answer (last: %s); give valid ones in nativeProbeExceptions", k, probeOutcomeText(core.Undefined, lastErr))
+	}
+	return pick, nil
+}
+
+// probeQuotes reports whether a raise quotes the text candidate c in its message (`unknown rule "ab"`): a refusal of
+// that value, so the search does not keep it.
+func probeQuotes(err error, c core.Value) bool {
+	e := errs.AsError(err)
+	if e == nil || c.Type != value.String {
+		return false
+	}
+	t, _ := c.AsString()
+	return strings.Contains(e.Message, strconv.Quote(t))
+}
+
+// probeFreshAll answers fresh copies of values to pass (probeFresh).
+func probeFreshAll(xs []core.Value) []core.Value {
+	out := make([]core.Value, len(xs))
+	for i, x := range xs {
+		out[i] = probeFresh(x)
+	}
+	return out
+}
+
+// checkResult answers a failure when an answered call's value is not of n's declared result (examples.ResultHolds:
+// the doc examples' rule), "" otherwise.
+func (n probeNative) checkResult(v core.Value, call string) string {
+	holds, err := examples.ResultHolds(n.result, v)
+	switch {
+	case err != nil:
+		return fmt.Sprintf("the declared result %s: %v", n.result.Result, err)
+	case !holds:
+		return fmt.Sprintf("%s answers %s, not of the declared result %s", call, probeValueName(v), n.result.Result)
+	}
+	return ""
+}
+
+// typeProbe is the type probe of one native: every parameter of every reading (a rest by its first element), given
+// every probe value, must have the outcome its declared type says (TypeSet.Store, the one rule of a declared slot):
+//
+//   - stored (as is or converted) — ACCEPTED: the call answers, or raises a kind of probeValueReasons (a reason of the
+//     value, not of its type); a function given to a `function` parameter is accepted whatever the call raises (a
+//     callback's shape is no type); any other kind fails;
+//   - stored converted — the call given the value also answers what the call given the converted value answers (type
+//     and render, or the raise's kind): the body converts as the declaration does;
+//   - refused — invalid_argument_type raised by the native for that parameter: `(<native>) argument <param> …`;
+//   - out of range for an accepted type — invalid_value.
+//
+// Every call that answers a value must answer one of the declared result. A cell of the native's exception overrides
+// the declared outcome for one parameter and type. It answers the failures and the exception parts it used.
+func (p *nativeProber) typeProbe(n probeNative) (failures []string, usedCells map[string]bool, usedArgs map[int]bool) {
+	usedCells, usedArgs = map[string]bool{}, map[int]bool{}
+	fail := func(format string, a ...any) { failures = append(failures, n.label+": "+fmt.Sprintf(format, a...)) }
+	result := func(v core.Value, err error, call string) {
+		if err == nil {
+			if f := n.checkResult(v, call); f != "" {
+				fail("%s", f)
+			}
+		}
+	}
+	for ri, r := range n.shape.Readings {
+		positions := len(r.Params)
+		if r.Rest != "" {
+			positions++ // the rest, by its first element
+		}
+		for pi := range positions {
+			name, typ, soft := probeParamAt(r, pi)
+			ts, err := probeTypeSet(typ, soft)
+			if err != nil {
+				fail("parameter %s: %v", name, err)
+				continue
+			}
+			k, ok := probeCount(n.shape, ri, pi+1)
+			if !ok {
+				fail("parameter %s: no argument count reaches it that only its reading %d accepts", name, ri+1)
+				continue
+			}
+			base, err := p.base(n, ri, k, usedArgs)
+			if err != nil {
+				fail("parameter %s: %v", name, err)
+				if base == nil {
+					continue
+				}
+			}
+			for _, v := range p.values {
+				site := core.StoreSite{Form: core.StoreArgument, Func: n.names[0], Name: name}
+				want := "accepts"
+				stored, serr := ts.Store(v, site)
+				if serr != nil {
+					want = errs.AsError(serr).Kind
+				}
+				typeName := core.StaticTypeName(v.Type)
+				cell, excepted := n.exc.cells[name+":"+typeName]
+				if excepted {
+					want = cell
+					usedCells[name+":"+typeName] = true
+				}
+				args := probeFreshAll(base)
+				args[pi] = probeFresh(v)
+				res, err := probeCall(n, args)
+				e := errs.AsError(err)
+				given := fmt.Sprintf("parameter %s (declared %s) given %s", name, ts, probeValueName(v))
+				switch {
+				case err != nil && e == nil:
+					fail("%s: %s", given, probeOutcomeText(res, err))
+				case want == "accepts":
+					if e != nil && probeValueReasons[e.Kind] == "" && !probeIsFunctionSlot(ts, v) {
+						fail("%s:\n\texpected: accepted (a result, or a raise of a value reason)\n\tactual:   %s", given, probeOutcomeText(res, err))
+						continue
+					}
+					result(res, err, given)
+					if serr == nil && !excepted && (stored.Type != v.Type) {
+						conv := probeFreshAll(base)
+						conv[pi] = probeFresh(stored)
+						cres, cerr := probeCall(n, conv)
+						if got, wantConv := probeOutcomeKey(res, err), probeOutcomeKey(cres, cerr); got != wantConv {
+							fail("%s, which the declaration converts to %s:\n\texpected: %s (as given the converted value)\n\tactual:   %s", given, probeValueName(stored), wantConv, got)
+						}
+					}
+				case want == errs.KindInvalidArgumentType:
+					// the refusal reads as the declared slot's (TypeSet.Store): one wording with a script function's
+					// typed parameter, under either name the native's refusals carry
+					var wantMsgs []string
+					if se := errs.AsError(serr); se != nil && se.Kind == errs.KindInvalidArgumentType {
+						for _, nm := range n.names {
+							_, ne := ts.Store(v, core.StoreSite{Form: core.StoreArgument, Func: nm, Name: name})
+							wantMsgs = append(wantMsgs, errs.AsError(ne).Message)
+						}
+					}
+					if !n.ownRefusal(err, name) || len(wantMsgs) > 0 && !slices.Contains(wantMsgs, e.Message) {
+						expected := fmt.Sprintf("`(%s) argument %s …`", n.names[0], name)
+						if len(wantMsgs) > 0 {
+							expected = wantMsgs[0]
+						}
+						fail("%s:\n\texpected: raises invalid_argument_type: %s\n\tactual:   %s", given, expected, probeOutcomeText(res, err))
+					}
+				case want == errs.KindInvalidValue:
+					if e == nil || e.Kind != want {
+						fail("%s:\n\texpected: raises invalid_value (out of range)\n\tactual:   %s", given, probeOutcomeText(res, err))
+					}
+				}
+			}
+		}
+	}
+	return failures, usedCells, usedArgs
+}
+
+// defaultProbe is the default probe of one native: a call without an optional parameter written with a default
+// (`x = d`, `?x = d`) answers what the call given the default answers — the default's text evaluated as the body of
+// a function of the parameters before it, called with the values passed for them —; a `?x` without one, what the
+// call given undefined answers; a `?x = d` given undefined, what it answers given d. The call given the default must
+// answer a value. The calls pass the parameters before it (valid ones, as the type probe searches them) and omit
+// those after it; the outcomes compare by type and render, a raise by kind and message. A group parameter
+// (`[, T name]`) has no default and is not probed; neither is a parameter the native's exception lists in noDefault.
+func (p *nativeProber) defaultProbe(n probeNative) (failures []string, checked int, usedNoDefault map[string]bool, usedArgs map[int]bool) {
+	usedNoDefault, usedArgs = map[string]bool{}, map[int]bool{}
+	fail := func(format string, a ...any) { failures = append(failures, n.label+": "+fmt.Sprintf(format, a...)) }
+	for ri, r := range n.shape.Readings {
+		for pi, prm := range r.Params {
+			if !prm.Marked {
+				continue
+			}
+			if slices.Contains(n.exc.noDefault, prm.Name) {
+				usedNoDefault[prm.Name] = true
+				continue
+			}
+			if !probeCountIsOwn(n.shape, ri, pi) || !probeCountIsOwn(n.shape, ri, pi+1) {
+				fail("parameter %s: %d and %d arguments are not both answered by its reading %d only", prm.Name, pi, pi+1, ri+1)
+				continue
+			}
+			given, err := p.base(n, ri, pi+1, usedArgs)
+			if err != nil {
+				fail("parameter %s: %v", prm.Name, err)
+				continue
+			}
+			given = probeFreshAll(given)
+			d := core.Undefined
+			text := "undefined"
+			if prm.Default != "" {
+				text = prm.Default
+				names := make([]string, pi)
+				for i := range pi {
+					names[i] = r.Params[i].Name
+				}
+				if d, err = probeEval(prm.Default, names, probeFreshAll(given[:pi])); err != nil {
+					fail("parameter %s: its default `%s` does not evaluate: %v", prm.Name, prm.Default, err)
+					continue
+				}
+			}
+			given[pi] = probeFresh(d)
+			omitted := probeOutcomeText(probeCall(n, probeFreshAll(given[:pi])))
+			res, err := probeCall(n, probeFreshAll(given))
+			if err != nil {
+				fail("parameter %s given its default `%s` does not answer: %s", prm.Name, text, probeOutcomeText(res, err))
+				continue
+			}
+			if withDefault := probeOutcomeText(res, err); omitted != withDefault {
+				fail("parameter %s omitted answers what it answers given its default `%s`:\n\texpected: %s\n\tactual:   %s", prm.Name, text, withDefault, omitted)
+			}
+			checked++
+			if prm.Soft && prm.Default != "" {
+				given[pi] = core.Undefined
+				if withUndefined := probeOutcomeText(probeCall(n, probeFreshAll(given))); omitted != withUndefined {
+					fail("parameter ?%s given undefined answers what it answers omitted (its default `%s`):\n\texpected: %s\n\tactual:   %s", prm.Name, text, omitted, withUndefined)
+				}
+				checked++
+			}
+		}
+	}
+	return failures, checked, usedNoDefault, usedArgs
+}
+
+// checkProbeExceptions reports what is wrong with the exception table itself: an entry without a reason, naming no
+// probed native, skipping and setting anything else, naming an outcome that is none, or listing in noDefault a
+// parameter without a default.
+func checkProbeExceptions(t *testing.T, natives []probeNative) {
+	probed := map[string]probeNative{}
+	for _, n := range natives {
+		probed[n.label] = n
+	}
+	for label, exc := range nativeProbeExceptions {
+		n, ok := probed[label]
+		switch {
+		case exc.reason == "":
+			t.Errorf("exception %s: no reason", label)
+		case !ok:
+			t.Errorf("exception %s names no probed header-declared native: drop it", label)
+		case exc.skip && (exc.args != nil || exc.cells != nil || exc.noDefault != nil):
+			t.Errorf("exception %s: skip excludes args, cells and noDefault", label)
+		}
+		for cell, outcome := range exc.cells {
+			if !slices.Contains(probeCellOutcomes, outcome) {
+				t.Errorf("exception %s: cell %q names %q, not one of %v", label, cell, outcome, probeCellOutcomes)
+			}
+		}
+		for _, prm := range exc.noDefault {
+			marked := false
+			for _, r := range n.shape.Readings {
+				for _, x := range r.Params {
+					marked = marked || x.Name == prm && x.Marked
+				}
+			}
+			if !marked {
+				t.Errorf("exception %s: noDefault %q is no parameter with a default", label, prm)
+			}
+		}
+	}
+}
+
+// TestNativeTypeProbe is the type probe (nativeProber.typeProbe) over every header-declared native that has no
+// effect on the world; see the probes' comment above nativeProbeException.
+func TestNativeTypeProbe(t *testing.T) {
+	t.Chdir(t.TempDir())
+	natives, values, skipped := probeNatives(t)
+	checkProbeExceptions(t, natives)
+	p := newNativeProber(t, values)
+	cells := 0
+	for _, n := range natives {
+		if n.exc.skip {
+			continue
+		}
+		failures, usedCells, usedArgs := p.typeProbe(n)
+		for _, f := range failures {
+			t.Error(f)
+		}
+		for cell := range n.exc.cells {
+			if !usedCells[cell] {
+				t.Errorf("%s: exception cell %q matches no probed parameter and type: drop it", n.label, cell)
+			}
+		}
+		for k := range n.exc.args {
+			if !usedArgs[k] {
+				t.Errorf("%s: exception arguments for %d are used by no call: drop them", n.label, k)
+			}
+		}
+		cells += len(n.exc.cells)
+	}
+	labels := map[string]bool{}
+	for _, c := range walkCallables(t) {
+		labels[c.label] = true
+	}
+	for label := range probeWorldEffects {
+		if !labels[label] {
+			t.Errorf("probeWorldEffects names %s, which is no callable: drop it", label)
+		}
+	}
+	t.Logf("type probe: %d natives × %d probe values, %d world-effect natives skipped, %d exceptions (%d cells)",
+		len(natives), len(p.values), skipped, len(nativeProbeExceptions), cells)
+}
+
+// TestNativeDefaultProbe is the default probe (nativeProber.defaultProbe) over every header-declared native that has
+// no effect on the world; see the probes' comment above nativeProbeException.
+func TestNativeDefaultProbe(t *testing.T) {
+	t.Chdir(t.TempDir())
+	natives, values, _ := probeNatives(t)
+	p := newNativeProber(t, values)
+	checked := 0
+	for _, n := range natives {
+		if n.exc.skip {
+			continue
+		}
+		failures, k, usedNoDefault, _ := p.defaultProbe(n)
+		checked += k
+		for _, f := range failures {
+			t.Error(f)
+		}
+		for _, prm := range n.exc.noDefault {
+			if !usedNoDefault[prm] {
+				t.Errorf("%s: exception noDefault %q matches no probed parameter: drop it", n.label, prm)
+			}
+		}
+	}
+	t.Logf("default probe: %d natives, %d defaults checked", len(natives), checked)
+}
+
+// TestNativeProbesCatchWrongDeclarations pins that the probes see a declaration the body does not keep: bool.format's
+// body (which reads its spec as text, has no default and answers a string) declared with an int spec fails the type
+// probe on both sides (an int it refuses, a string it takes), declared `string | runes` fails on its refusal's
+// wording, declared with an int result fails the result check, and
+// declared with a default spec "d" fails the default probe (omitted, it renders "true"; given "d", "1"), while
+// declared as it is, or with the default "" it has, it passes; a default reads the parameters before it.
+func TestNativeProbesCatchWrongDeclarations(t *testing.T) {
+	t.Chdir(t.TempDir())
+	var format probeNative
+	natives, values, _ := probeNatives(t)
+	for _, n := range natives {
+		if n.label == "bool.format" {
+			format = n
+		}
+	}
+	require.True(t, format.invoke != nil, "bool.format is not header-declared")
+	p := newNativeProber(t, values)
+	declared := func(template, result string) probeNative {
+		n := format
+		n.label += " (" + template + " " + result + ")" // its own base cache
+		n.shape = shapeOf(t, core.MustSignature(template))
+		n.result = &reference.Callable{Name: "format", Result: result, Results: []reference.Result{{Type: result}}}
+		return n
+	}
+
+	failures, _, _ := p.typeProbe(declared("([int spec])", "string"))
+	joined := strings.Join(failures, "\n")
+	t.Logf("type probe, bool.format declared func([int spec]) string:\n%s", joined)
+	require.True(t, strings.Contains(joined, "given int 1:\n\texpected: accepted (a result, or a raise of a value reason)\n\tactual:   raises invalid_argument_type"), "the int the body refuses is not reported")
+	require.True(t, strings.Contains(joined, "given string \"\":\n\texpected: raises invalid_argument_type: (format) argument spec expects type int, got string"), "the string the body takes is not reported")
+
+	// the refusal is held to the declared slot's wording, word for word
+	failures, _, _ = p.typeProbe(declared("([string | runes spec])", "string"))
+	joined = strings.Join(failures, "\n")
+	t.Logf("type probe, bool.format declared func([string | runes spec]) string:\n%s", joined)
+	require.True(t, strings.Contains(joined, "given int 1:\n\texpected: raises invalid_argument_type: (format) argument spec expects type string | runes, got int\n\tactual:   raises invalid_argument_type: (format) argument spec expects type string, got int"), "a refusal worded otherwise is not reported")
+
+	failures, _, _ = p.typeProbe(declared("([string spec])", "int"))
+	joined = strings.Join(failures, "\n")
+	t.Logf("type probe, bool.format declared func([string spec]) int:\n%s", joined)
+	require.True(t, strings.Contains(joined, "answers string \"true\", not of the declared result int"), "the result the declaration does not hold is not reported")
+
+	failures, _, _, _ = p.defaultProbe(declared(`(string spec = "d")`, "string"))
+	joined = strings.Join(failures, "\n")
+	t.Logf("default probe, bool.format declared func(string spec = \"d\") string:\n%s", joined)
+	require.True(t, strings.Contains(joined, "parameter spec omitted answers what it answers given its default `\"d\"`"), "the default the body does not have is not reported")
+
+	// a default reads the parameters before it
+	d, err := probeEval("n * 2 + len(s)", []string{"n", "s"}, []core.Value{core.IntValue(3), core.NewStringValue("ab")})
+	require.NoError(t, err)
+	require.True(t, d.Type == value.Int && d.Data == 8, "default `n * 2 + len(s)` with n = 3, s = \"ab\": %s", d.String())
+
+	// the declarations the body keeps pass
+	failures, _, _ = p.typeProbe(declared("([string spec])", "string"))
+	require.True(t, len(failures) == 0, "bool.format declared func([string spec]) string: %v", failures)
+	failures, checked, _, _ := p.defaultProbe(declared(`(string spec = "")`, "string"))
+	require.True(t, len(failures) == 0 && checked == 1, "bool.format declared func(string spec = \"\") string: %d checked, %v", checked, failures)
 }
 
 // docs/reference/function_matrix.md needs no test of its own: kavun-docs renders it from kavun_reference.json,
@@ -19840,6 +20794,9 @@ const refMatchFunctionType = "function"
 // every module granted (as the CLI does), checked through its `// =>` and `// Error:` comments
 // (docs/conventions.md § "Examples are tests"). A block fenced ```go norun is skipped. The working directory is a
 // temporary one, so the fs and exec examples touch nothing else. Every problem names the example's file:line.
+//
+// It is also the result probe: a `// =>` line that calls the header-declared native its block documents is checked
+// against the declared result type (examples.LineResultType).
 func TestDocExamples(t *testing.T) {
 	_, self, _, ok := runtime.Caller(0)
 	require.True(t, ok, "locating kavun_test.go")
@@ -19848,7 +20805,7 @@ func TestDocExamples(t *testing.T) {
 
 	t.Chdir(t.TempDir()) // a world-module example touches only a scratch directory
 
-	var blocks, skipped, checks int
+	var blocks, skipped, checks, resultTypes int
 	for _, ex := range examples.All(ref) {
 		if ex.Block.NoRun {
 			skipped++
@@ -19861,12 +20818,15 @@ func TestDocExamples(t *testing.T) {
 			t.Error(p)
 		}
 		for _, c := range res.Checks {
+			if c.Kind == examples.LineResultType {
+				resultTypes++
+			}
 			if !c.OK {
 				t.Error(c)
 			}
 		}
 	}
-	t.Logf("doc examples: %d blocks run, %d checks, %d norun", blocks, checks, skipped)
+	t.Logf("doc examples: %d blocks run, %d checks (%d of them result types: the result probe), %d norun", blocks, checks, resultTypes, skipped)
 	// a guard against the reference silently carrying nothing
 	require.True(t, blocks >= 500, "only %d doc example blocks ran", blocks)
 	require.True(t, checks >= 500, "only %d doc example checks ran", checks)
@@ -19955,7 +20915,7 @@ func TestFunctionDisplayName(t *testing.T) {
 	expectError(t, `func(a) {}()`, nil, "wrong_num_arguments: (anonymous@test:1:1) expected (a), got ()")
 	expectError(t, `f := func(a) {}; h := func() { defer f() }; h()`, nil, "wrong_num_arguments: (f) expected (a), got ()")
 	expectError(t, `f := _ + 1; f(1, 2)`, nil, "wrong_num_arguments: (f) expected (_), got (int, int)")
-	expectError(t, `out = [1].map(func(a, b, c) {})`, nil, "invalid_argument_type: (map) argument first expects type f/1 or f/2, got <compiled-function:anonymous@test:1:15/3>")
+	expectError(t, `out = [1].map(func(a, b, c) {})`, nil, "invalid_value: (map) argument first expects type f/1 or f/2, got <compiled-function:anonymous@test:1:15/3>")
 
 	mods := Opts().
 		Module("mu", `helper := func(x) { return x }; export {square: func(x) { return helper(x) * x }}`).
@@ -21040,13 +22000,13 @@ var situationalMistakes = []struct {
 	{"situational/callback not a function, sort_by", `x := [1].sort_by(5)`, errs.KindInvalidArgumentType, "pass a function, for example x => …"},
 	{"situational/callback not a function, reduce", `x := [1].reduce(0, 5)`, errs.KindInvalidArgumentType, "pass a function, for example (acc, x) => …"},
 	{"situational/callback not a function, sort_with", `x := [1].sort_with(5)`, errs.KindInvalidArgumentType, "pass a function, for example (a, b) => …"},
-	{"situational/callback form", `x := [1].map(func() { return 1 })`, errs.KindInvalidArgumentType, "write the callback as x => …, or (i, x) => …"},
-	{"situational/callback form, bytes", `x := bytes("a").for_each(func(a, b, c) { return 1 })`, errs.KindInvalidArgumentType, "write the callback as x => …, or (i, x) => …"},
-	{"situational/callback form, sort_by", `x := [1].sort_by(func() { return 1 })`, errs.KindInvalidArgumentType, "write the callback as x => …, or (i, x) => …"},
-	{"situational/callback form, dict", `x := dict({a: 1}).keep_if(func() { return 1 })`, errs.KindInvalidArgumentType, "write the callback as k => …, or (k, v) => …"},
-	{"situational/callback form, reduce", `x := [1].reduce(0, x => x)`, errs.KindInvalidArgumentType, "write the callback as (acc, x) => …, or (acc, i, x) => …"},
-	{"situational/callback form, dict reduce", `x := dict({a: 1}).reduce(0, x => x)`, errs.KindInvalidArgumentType, "write the callback as (acc, k) => …, or (acc, k, v) => …"},
-	{"situational/callback form, sort_with", `x := [1].sort_with(x => x)`, errs.KindInvalidArgumentType, "write the callback as (a, b) => …"},
+	{"situational/callback form", `x := [1].map(func() { return 1 })`, errs.KindInvalidValue, "write the callback as x => …, or (i, x) => …"},
+	{"situational/callback form, bytes", `x := bytes("a").for_each(func(a, b, c) { return 1 })`, errs.KindInvalidValue, "write the callback as x => …, or (i, x) => …"},
+	{"situational/callback form, sort_by", `x := [1].sort_by(func() { return 1 })`, errs.KindInvalidValue, "write the callback as x => …, or (i, x) => …"},
+	{"situational/callback form, dict", `x := dict({a: 1}).keep_if(func() { return 1 })`, errs.KindInvalidValue, "write the callback as k => …, or (k, v) => …"},
+	{"situational/callback form, reduce", `x := [1].reduce(0, x => x)`, errs.KindInvalidValue, "write the callback as (acc, x) => …, or (acc, i, x) => …"},
+	{"situational/callback form, dict reduce", `x := dict({a: 1}).reduce(0, x => x)`, errs.KindInvalidValue, "write the callback as (acc, k) => …, or (acc, k, v) => …"},
+	{"situational/callback form, sort_with", `x := [1].sort_with(x => x)`, errs.KindInvalidValue, "write the callback as (a, b) => …"},
 
 	// a value with parts called: read a part
 	{"situational/array called", `x := [1, 2](1)`, errs.KindNotCallable, "to read a part, write x[i]"},

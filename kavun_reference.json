@@ -3383,7 +3383,7 @@
             },
             {
               "kind": "example",
-              "code": "rows := [[\"b\", 1], [\"a\", 1], [\"a\", 2]]\nrows.sort_with((x, y) => x[0] < y[0] || (x[0] == y[0] && x[1] > y[1]))   // => [[\"a\", 2], [\"a\", 1], [\"b\", 1]] — names up, numbers down\n[3, 1, 2].sort_with((a, b) => a > b)                                    // => [3, 2, 1]\n[1, 2].sort_with((a, b) => 1)                                           // Error: invalid_argument_type — not a bool\n[1, 2].sort_with(a => true)                                             // Error: invalid_argument_type — f/2 only",
+              "code": "rows := [[\"b\", 1], [\"a\", 1], [\"a\", 2]]\nrows.sort_with((x, y) => x[0] < y[0] || (x[0] == y[0] && x[1] > y[1]))   // => [[\"a\", 2], [\"a\", 1], [\"b\", 1]] — names up, numbers down\n[3, 1, 2].sort_with((a, b) => a > b)                                    // => [3, 2, 1]\n[1, 2].sort_with((a, b) => 1)                                           // Error: invalid_argument_type — not a bool\n[1, 2].sort_with(a => true)                                             // Error: invalid_value — f/2 only",
               "line": 1001
             }
           ],
@@ -9647,7 +9647,7 @@
         },
         {
           "kind": "example",
-          "code": "(1d).div_round(0d, 2, \"up\")                  // Error: division_by_zero\n(1d).mul_div_round(1, 0, 2, \"up\")            // Error: division_by_zero\n(0d).pow_round(-1, 4, \"half_up\")             // Error: division_by_zero\n(-2d).sqrt_round(2, \"half_even\")             // Error: invalid_value: (sqrt_round) square root of negative number\n(0d).ln_round(4, \"half_even\")                // Error: invalid_value: (ln_round) argument outside the domain of the function\n(-4d).nth_root_round(2, 2, \"half_up\")        // Error: invalid_value: (nth_root_round) argument outside the domain of the function\n(4d).nth_root_round(16385, 2, \"half_up\")     // Error: invalid_value: (nth_root_round) degree must be at most 16384, got 16385\n(1d).div_round(3.0, 2, \"up\")                 // Error: invalid_argument_type: (div_round) argument first expects type decimal or int, got float\n(1d).div_round(3d, 20, \"up\")                 // Error: invalid_value: (div_round) scale must be between 0 and 19",
+          "code": "(1d).div_round(0d, 2, \"up\")                  // Error: division_by_zero\n(1d).mul_div_round(1, 0, 2, \"up\")            // Error: division_by_zero\n(0d).pow_round(-1, 4, \"half_up\")             // Error: division_by_zero\n(-2d).sqrt_round(2, \"half_even\")             // Error: invalid_value: (sqrt_round) square root of negative number\n(0d).ln_round(4, \"half_even\")                // Error: invalid_value: (ln_round) argument outside the domain of the function\n(-4d).nth_root_round(2, 2, \"half_up\")        // Error: invalid_value: (nth_root_round) argument outside the domain of the function\n(4d).nth_root_round(16385, 2, \"half_up\")     // Error: invalid_value: (nth_root_round) degree must be at most 16384, got 16385\n(1d).div_round(3.0, 2, \"up\")                 // Error: invalid_argument_type: (div_round) argument first expects type decimal, got float\n(1d).div_round(3d, 20, \"up\")                 // Error: invalid_value: (div_round) scale must be between 0 and 19",
           "line": 330
         },
         {
@@ -34388,7 +34388,7 @@
         },
         {
           "kind": "text",
-          "markdown": "\n**The argument contract**, shared by every function:\n\n- Money, rates and factors are `decimal` parameters: a `decimal`, an `int`, a `byte` or a `bool`. A `float`\n**raises** (`argument rate expects type decimal or int, got float`) — binary floating point cannot spell most\ndecimal rates, and an approximate rate is a wrong posting — and so does text: `decimal(\"0.005\")` converts it,\nscale kept. Counts (`n`, `period`, `life`, `m`, `num`, `den`) are `int` parameters: an `int`, a `byte` or a\n`bool`; a `float` and text raise whatever their value (`int(f)`, `int(s)`). See [the parameter decides the\nrole](kavun:doc/stdlib#the-parameter-decides-the-role).\n- Dates (`start`, `end`, `on`, a flow's `date`, a band's `from`) are `date` parameters: a `date` only. Date text\nand epoch days raise — `date(s)` and `date(n)` convert them — and so does a `time`: its date drops the time of\nday and depends on the zone, so write `t.date()` or `t.date_in(zone)`.\n"
+          "markdown": "\n**The argument contract**, shared by every function:\n\n- Money, rates and factors are `decimal` parameters: a `decimal`, an `int`, a `byte` or a `bool`. A `float`\n**raises** (`argument rate expects type decimal, got float`) — binary floating point cannot spell most\ndecimal rates, and an approximate rate is a wrong posting — and so does text: `decimal(\"0.005\")` converts it,\nscale kept. Counts (`n`, `period`, `life`, `m`, `num`, `den`) are `int` parameters: an `int`, a `byte` or a\n`bool`; a `float` and text raise whatever their value (`int(f)`, `int(s)`). See [the parameter decides the\nrole](kavun:doc/stdlib#the-parameter-decides-the-role).\n- Dates (`start`, `end`, `on`, a flow's `date`, a band's `from`) are `date` parameters: a `date` only. Date text\nand epoch days raise — `date(s)` and `date(n)` convert them — and so does a `time`: its date drops the time of\nday and depends on the zone, so write `t.date()` or `t.date_in(zone)`.\n"
         },
         {
           "kind": "example",
@@ -34700,7 +34700,7 @@
           ],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1404
+            "line": 1405
           }
         },
         {
@@ -36120,7 +36120,7 @@
           ],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1370
+            "line": 1371
           }
         },
         {

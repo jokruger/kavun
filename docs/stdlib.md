@@ -66,6 +66,11 @@ the refusal's hint names the one to write wherever following it keeps the value.
 | text (a path, a name, a command argument, an environment entry, a pattern, encoded text: `fs`, `os`, `exec`, `path`, `re`, `hex` / `base64` decoding, `json.indent`'s prefix and indent) | text (`string`, `runes`, `bytes`), `rune`, `byte` | `invalid_argument_type` for a number or a `bool` (`string(x)`, except where a number's text is no reading of the argument: encoded text, an indent) and every other type |
 | octets (data: `hex` / `base64` encoding, `json.decode` / `indent` / `html_escape`, `fs.file`'s `write` and `read` buffer) | `bytes`, `string`, `runes` (the octets of the text), an `array` whose elements store as `bytes` elements do — an `int` in [0, 255], a `byte`, a `bool` (0 / 1) | `invalid_argument_type` for an array element that is text or any other type (the message names the element), a number, a `bool` and every other type; `invalid_value` for an `int` element out of range (`hex.encode([256])`) |
 
+A refusal reads as a script function's typed parameter refuses: `(math.sin) argument first expects type float, got
+decimal` — the role's declared type (`int`, `float`, `decimal`, `date`, `time`, `string` for text, `bytes` for octets,
+`byte` for an octet element) and the argument's type as a declaration writes it (`got runes` for a frozen runes,
+`got function` for any function).
+
 A `bytes` receiver reads an `int` as one octet and a `bool` as the octet 0 / 1: its match members and `in` compare
 by equality (`b"abc".index(98)` is `1`, as `byte(98) == 98`; `true in b"\x01"`, as `true == byte(1)`). A range's
 match members and `in` take an `int`, a `byte` or a `bool` the same way (`byte(3) in (0..5)`, `(0..5).index(true)`

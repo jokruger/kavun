@@ -641,7 +641,8 @@ is variadic, and "accepts `k` arguments" means `k` equals the arity, or the call
 | `fin.root` / `fin.brackets` | `x` | one argument |
 
 No member defines a form of its own, and the result never depends on the form (`first_if((i, x) => …)` answers the
-element). Anything else raises (`expects type f/1 or f/2, got <compiled-function:anonymous@q.kvn:3:12/0>`). The kind of callable never
+element). Anything else raises `invalid_value` — the function is of the parameter's type, its shape is the value's fault
+(`expects type f/1 or f/2, got <compiled-function:anonymous@q.kvn:3:12/0>`). The kind of callable never
 matters — only its pair:
 
 | callable | arity, variadic | element callback gets |

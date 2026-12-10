@@ -20,6 +20,7 @@ import (
 	"github.com/jokruger/kavun/core/token/tokens"
 	"github.com/jokruger/kavun/core/value"
 	"github.com/jokruger/kavun/parser"
+	"github.com/jokruger/kavun/reference"
 	"github.com/jokruger/kavun/vm"
 )
 
@@ -69,7 +70,10 @@ func (r Result) Failed() bool {
 // Check is the verdict of one `// =>` or `// Error:` line. Pos is the check comment's line, Code the statement's
 // last line without its comment. For LineResult, Want is the expected render and Got the value's render. For
 // LineError, Want is the expected error kind, Got the kind raised ("" when the statement did not raise;
-// "(a raise of a non-error value)" for a raise of anything but an error) and Error the raised value's render.
+// "(a raise of a non-error value)" for a raise of anything but an error) and Error the raised value's render. For
+// LineResultType — a `// =>` line that calls the documented declaration also gets this second verdict — Want is the
+// declared result as written (`string`, `int quotient, int remainder`) and Got the value's type (for several
+// results, of the array and of each element: `array [int, string]`).
 type Check struct {
 	Pos   gotoken.Position
 	Kind  LineKind
@@ -86,12 +90,16 @@ func (c Check) String() string {
 	switch {
 	case c.OK && c.Kind == LineError:
 		return head + " raises " + c.Want
+	case c.OK && c.Kind == LineResultType:
+		return head + " is of the declared result " + c.Want
 	case c.OK:
 		return head + " => " + c.Want
 	case c.Kind == LineError && c.Got == "":
 		return fmt.Sprintf("%s\n\texpected: raises %s\n\tactual:   does not raise", head, c.Want)
 	case c.Kind == LineError:
 		return fmt.Sprintf("%s\n\texpected: raises %s\n\tactual:   raises %s: %s", head, c.Want, c.Got, c.Error)
+	case c.Kind == LineResultType:
+		return fmt.Sprintf("%s\n\texpected: a value of the declared result %s\n\tactual:   %s", head, c.Want, c.Got)
 	}
 	return fmt.Sprintf("%s\n\texpected: %s\n\tactual:   %s", head, c.Want, c.Got)
 }
@@ -205,10 +213,19 @@ func bracketDepth(code string) int {
 // statements, keyed by statement index, and the harness that catches an expected raise (answering the error
 // wrapped in a one-element array, undefined when nothing raised). A render is taken when its line runs, as
 // format([x]) — the spelling of x as an element, which is Value.String — so a later mutation cannot change it.
+//
+// A `// =>` statement that calls the documented declaration (resultCall) is recorded through __doc_keep, which keeps
+// its value in __doc_val besides its render; a member's receiver passes through __doc_rcv, which keeps it in
+// __doc_recv, so the result check knows whether the call was of the member's type. Both are defined (on the harness
+// line) only in an example that has such a statement.
 const (
-	docGot = "__doc_got"
-	docErr = "__doc_err"
-	docTry = "__doc_try := func(f) any r { defer func() { e := recover(); if e != undefined { r = [e] } }(); f() }"
+	docGot  = "__doc_got"
+	docErr  = "__doc_err"
+	docVal  = "__doc_val"
+	docRecv = "__doc_recv"
+	docTry  = "__doc_try := func(f) any r { defer func() { e := recover(); if e != undefined { r = [e] } }(); f() }"
+	docKeep = "; __doc_keep := func(k, x) { __doc_val[k] = x; return format([x]) }; " +
+		"__doc_rcv := func(k, x) { __doc_recv[k] = x; return x }"
 )
 
 // nonErrorRaise is the kind a Check reports for a raise of a value that is not an error.
@@ -220,6 +237,9 @@ const nonErrorRaise = "(a raise of a non-error value)"
 // harness line on top), so a compile or run error maps back to the example's file:line. The block keeps the
 // semantics of one script: its statements are compiled and run together, in order, so variables, functions and
 // `defer` behave as written; a multi-line statement is the run of lines up to the one that balances its brackets.
+//
+// A `// =>` statement that calls the declaration the block documents, when that declaration is a function header,
+// gets a second Check, of kind LineResultType: its value is of the declared result type (ResultHolds).
 func (r Runner) Run(ex Example) Result {
 	var res Result
 	if ex.Block.NoRun {
@@ -233,6 +253,7 @@ func (r Runner) Run(ex Example) Result {
 
 	src := []string{docTry}
 	srcPos := []gotoken.Position{ex.pos(ex.Block.Line)}
+	typed := map[int]bool{} // the `// =>` statements that call the documented declaration
 	for k, s := range stmts {
 		codes := slices.Clone(s.codes)
 		last := len(codes) - 1
@@ -244,10 +265,20 @@ func (r Runner) Run(ex Example) Result {
 				res.Problems = append(res.Problems, Problem{s.lines[last].pos, fmt.Sprintf("`%s // => …`: %v", s.check.Code, err)})
 				continue
 			}
-			if isExpr {
+			switch recv, ok := ex.resultCall(strings.Join(codes, "\n")); {
+			case isExpr && ok:
+				typed[k] = true
+				if recv[1] > 0 {
+					joined := strings.Join(codes, "\n")
+					joined = joined[:recv[0]] + "__doc_rcv(" + key + ", " + joined[recv[0]:recv[1]] + ")" + joined[recv[1]:]
+					codes = strings.Split(joined, "\n")
+				}
+				codes[0] = docGot + "[" + key + "] = __doc_keep(" + key + ", (" + codes[0]
+				codes[last] += "))"
+			case isExpr:
 				codes[0] = docGot + "[" + key + "] = format([(" + codes[0]
 				codes[last] += ")])"
-			} else {
+			default:
 				codes[last] += "; " + docGot + "[" + key + "] = format([" + lhs + "])"
 			}
 		case LineError:
@@ -262,6 +293,9 @@ func (r Runner) Run(ex Example) Result {
 	if len(res.Problems) > 0 {
 		return res
 	}
+	if len(typed) > 0 {
+		src[0] += docKeep // on the harness line, so every example line keeps its place
+	}
 
 	// at maps a line of the instrumented script back to the example line
 	at := func(n int) gotoken.Position {
@@ -271,7 +305,7 @@ func (r Runner) Run(ex Example) Result {
 		return ex.pos(ex.Block.Line)
 	}
 
-	script := kavun.NewScript([]byte(strings.Join(src, "\n")), docGot, docErr)
+	script := kavun.NewScript([]byte(strings.Join(src, "\n")), docGot, docErr, docVal, docRecv)
 	if r.Script != nil {
 		r.Script(script)
 	} else {
@@ -283,10 +317,11 @@ func (r Runner) Run(ex Example) Result {
 		return res
 	}
 	got, errsGot := core.NewDictValue(map[string]core.Value{}, false), core.NewDictValue(map[string]core.Value{}, false)
+	vals, recvs := core.NewDictValue(map[string]core.Value{}, false), core.NewDictValue(map[string]core.Value{}, false)
 	for _, b := range []struct {
 		name string
 		v    core.Value
-	}{{docGot, got}, {docErr, errsGot}} {
+	}{{docGot, got}, {docErr, errsGot}, {docVal, vals}, {docRecv, recvs}} {
 		if err := compiled.Set(b.name, b.v); err != nil {
 			res.Problems = append(res.Problems, Problem{at(0), fmt.Sprintf("the harness cannot bind %s (a Script hook must not change the bindings): %v", b.name, err)})
 			return res
@@ -336,6 +371,20 @@ func (r Runner) Run(ex Example) Result {
 			render = strings.TrimSuffix(strings.TrimPrefix(render, "["), "]")
 			res.Checks = append(res.Checks, Check{Pos: s.checkPos, Kind: LineResult, Code: s.check.Code,
 				Want: s.check.Render, Got: render, OK: render == s.check.Render})
+			if !typed[k] {
+				continue
+			}
+			if !ex.isOwnReceiver((*core.Dict)(recvs.Ptr).Elements[key]) {
+				continue // a call of a same-named member of another type, or of another module's function
+			}
+			val := (*core.Dict)(vals.Ptr).Elements[key]
+			holds, err := ResultHolds(ex.Callable, val)
+			if err != nil {
+				res.Problems = append(res.Problems, Problem{s.checkPos, fmt.Sprintf("the declared result %s: %v", ex.Callable.Result, err)})
+				continue
+			}
+			res.Checks = append(res.Checks, Check{Pos: s.checkPos, Kind: LineResultType, Code: s.check.Code,
+				Want: ex.Callable.Result, Got: resultTypeText(ex.Callable, val), OK: holds})
 		case LineError:
 			v, ok := errMap[key]
 			if !ok {
@@ -420,4 +469,112 @@ var mainPos = regexp.MustCompile(`\(main\):(\d+)`)
 // where renders an example line's position as file:line.
 func where(pos gotoken.Position) string {
 	return fmt.Sprintf("%s:%d", pos.Filename, pos.Line)
+}
+
+// resultCall reports whether a `// =>` statement is a call the result check holds to the declaration the example
+// documents — the statement is one expression, a call of the declaration's name: `x.name(…)` for a member and a
+// module function, `name(…)` for a builtin — and, for a member and a module function, answers the byte offsets of the
+// receiver expression in code (recv[1] is 0 for a builtin). A declaration not declared by a function header has no
+// result type to check.
+func (ex Example) resultCall(code string) (recv [2]int, ok bool) {
+	c := ex.Callable
+	if c == nil || !c.IsHeader() {
+		return recv, false
+	}
+	fset := ast.NewFileSet()
+	file := fset.AddFile("(stmt)", -1, len(code))
+	p := parser.NewParser(file, []byte(code), nil)
+	parsed, err := p.ParseFile()
+	if err != nil || len(parsed.Stmts) != 1 {
+		return recv, false
+	}
+	s, isExpr := parsed.Stmts[0].(*statement.Expression)
+	if !isExpr {
+		return recv, false
+	}
+	switch e := s.Expr.(type) {
+	case *expression.MethodCall:
+		if ex.Type == "" && ex.Module == "" || e.MethodName != c.Name || e.Soft {
+			return recv, false
+		}
+		return [2]int{file.Offset(e.Object.Pos()), file.Offset(e.Object.End())}, true
+	case *expression.Call:
+		id, isIdent := e.Func.(*expression.Identifier)
+		return recv, isIdent && ex.Type == "" && ex.Module == "" && id.Name == c.Name
+	}
+	return recv, false
+}
+
+// isOwnReceiver reports whether a recorded receiver makes the call one of the documented declaration: for a member, a
+// value of the member's type; for a module function, the module; a builtin has none.
+func (ex Example) isOwnReceiver(recv core.Value) bool {
+	switch {
+	case ex.Type != "":
+		s, err := core.NewTypeSet(false, ex.Type)
+		return err == nil && slices.ContainsFunc(s.Members, func(m core.TypeMember) bool { return m.Has(recv.Type) })
+	case ex.Module != "":
+		def := core.ModuleByType(recv.Type)
+		return def != nil && def.Name == ex.Module
+	}
+	return true
+}
+
+// ResultHolds reports whether v is of the result c declares — its value is of a listed type, as is (a result is
+// never converted): one result is the value itself (`undefined` declares that there is none; a `?` result may be
+// undefined; `any` holds every value); several are an array of as many elements, each of its result's type. An
+// unknown type name is an error: the reference names a type this program has not registered. It is the rule of the
+// LineResultType check, for a test that checks a native's results itself (Kavun's type probe does). A declaration
+// of the template form (no Results) holds every value.
+func ResultHolds(c *reference.Callable, v core.Value) (bool, error) {
+	if len(c.Results) == 0 {
+		return true, nil
+	}
+	if len(c.Results) == 1 {
+		return valueHolds(c.Results[0], v)
+	}
+	xs, ok := v.AsArray()
+	if v.Type != value.Array || !ok || len(xs) != len(c.Results) {
+		return false, nil
+	}
+	for i, r := range c.Results {
+		if ok, err := valueHolds(r, xs[i]); !ok || err != nil {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+// valueHolds reports whether v is of one declared result's type.
+func valueHolds(r reference.Result, v core.Value) (bool, error) {
+	if r.Type == "undefined" {
+		return v.Type == value.Undefined, nil
+	}
+	s, err := core.NewTypeSet(r.Soft, strings.Split(r.Type, " | ")...)
+	if err != nil {
+		return false, err
+	}
+	if s.Any || s.Soft && v.Type == value.Undefined {
+		return true, nil
+	}
+	return slices.ContainsFunc(s.Members, func(m core.TypeMember) bool { return m.Has(v.Type) }), nil
+}
+
+// resultTypeText names v's type as a declaration writes it, for a failing result check; for several results the
+// array's elements too (`array [int, string]`).
+func resultTypeText(c *reference.Callable, v core.Value) string {
+	name := func(v core.Value) string {
+		if n := core.StaticTypeName(v.Type); n != "" {
+			return n
+		}
+		return v.TypeName()
+	}
+	if len(c.Results) == 1 || v.Type != value.Array {
+		return name(v)
+	}
+	xs, _ := v.AsArray()
+	names := make([]string, len(xs))
+	for i, x := range xs {
+		names[i] = name(x)
+	}
+	return name(v) + " [" + strings.Join(names, ", ") + "]"
 }

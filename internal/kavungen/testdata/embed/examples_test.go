@@ -12,8 +12,9 @@ import (
 
 // TestDocExamples runs the examples of the fixture's own kavun_reference.json, as an embedder checks its doc
 // examples: its types and modules registered by the blank imports above, every example that is not norun run with
-// the default Runner, every problem and failing check reported. The counts are pinned, so an example that stops
-// being read is noticed.
+// the default Runner, every problem and failing check reported — the result-type checks of its header-declared
+// module functions (mymod.double, gadget, abs) included, which resolve the embedder's own type gadget. The counts
+// are pinned, so an example that stops being read is noticed.
 func TestDocExamples(t *testing.T) {
 	ref, err := reference.ReadFile(reference.FileName)
 	if err != nil {
@@ -21,7 +22,7 @@ func TestDocExamples(t *testing.T) {
 	}
 	t.Chdir(t.TempDir()) // a world-module example would touch only a scratch directory
 
-	var blocks, skipped, checks int
+	var blocks, skipped, checks, resultTypes int
 	for _, ex := range examples.All(ref) {
 		if ex.Block.NoRun {
 			skipped++
@@ -34,12 +35,15 @@ func TestDocExamples(t *testing.T) {
 			t.Error(p)
 		}
 		for _, c := range res.Checks {
+			if c.Kind == examples.LineResultType {
+				resultTypes++
+			}
 			if !c.OK {
 				t.Error(c)
 			}
 		}
 	}
-	if blocks != 5 || checks != 6 || skipped != 1 {
-		t.Errorf("doc examples: %d blocks run, %d checks, %d norun; want 5, 6, 1", blocks, checks, skipped)
+	if blocks != 5 || checks != 9 || resultTypes != 3 || skipped != 1 {
+		t.Errorf("doc examples: %d blocks run, %d checks (%d result types), %d norun; want 5, 9 (3), 1", blocks, checks, resultTypes, skipped)
 	}
 }

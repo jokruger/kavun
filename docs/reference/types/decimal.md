@@ -305,7 +305,7 @@ All of them raise rather than answering a sentinel:
 (0d).ln_round(4, "half_even")                // Error: invalid_value: (ln_round) argument outside the domain of the function
 (-4d).nth_root_round(2, 2, "half_up")        // Error: invalid_value: (nth_root_round) argument outside the domain of the function
 (4d).nth_root_round(16385, 2, "half_up")     // Error: invalid_value: (nth_root_round) degree must be at most 16384, got 16385
-(1d).div_round(3.0, 2, "up")                 // Error: invalid_argument_type: (div_round) argument first expects type decimal or int, got float
+(1d).div_round(3.0, 2, "up")                 // Error: invalid_argument_type: (div_round) argument first expects type decimal, got float
 (1d).div_round(3d, 20, "up")                 // Error: invalid_value: (div_round) scale must be between 0 and 19
 ```
 

@@ -21,8 +21,17 @@ import (
 // range check, never a rounding).
 //
 // name is the member's name or the module-qualified function name ("fin.pmt"); pos names the argument ("first",
-// "exponent"). A refused type raises invalid_argument_type; an accepted type whose value does not fit raises
-// invalid_value. Each reader checks its common types first and allocates nothing for them.
+// "exponent"). A refused type raises invalid_argument_type, worded as a script function's typed parameter refuses
+// (paramTypeError: `(f) argument x expects type int, got string`, the declared type and the static type name); an
+// accepted type whose value does not fit raises invalid_value. Each reader checks its common types first and
+// allocates nothing for them.
+
+// paramTypeError is a reader's refusal of a's type for the parameter pos of name, declared expected — one wording
+// with a script function's typed parameter (errs.NewParameterTypeError, as core.StoreTypeError builds it):
+// `(f) argument x expects type int, got string`, the "got" side a's DeclaredTypeName.
+func paramTypeError(name, pos, expected string, a Value) *errs.Error {
+	return errs.NewParameterTypeError(name, pos, expected, DeclaredTypeName(a))
+}
 
 // maxExactFloatInt is 2^53: every int of at most this magnitude is exactly a float.
 const maxExactFloatInt = 1 << 53
@@ -41,7 +50,7 @@ func IntArg(name, pos string, a Value) (int64, error) {
 		i, _ := boolTypeAsInt(a)
 		return i, nil
 	}
-	e := errs.NewInvalidArgumentTypeError(name, pos, "int", a.TypeName())
+	e := paramTypeError(name, pos, "int", a)
 	e.Hint = intParamHint(a)
 	return 0, e
 }
@@ -119,7 +128,7 @@ func FloatArg(name, pos string, a Value) (float64, error) {
 		i, _ := boolTypeAsInt(a)
 		return float64(i), nil
 	}
-	e := errs.NewInvalidArgumentTypeError(name, pos, "float or int", a.TypeName())
+	e := paramTypeError(name, pos, "float", a)
 	e.Hint = floatParamHint(a)
 	return 0, e
 }
@@ -140,7 +149,7 @@ func DecimalArg(name, pos string, a Value) (dec128.Dec128, error) {
 		i, _ := boolTypeAsInt(a)
 		return dec128.FromInt64(i), nil
 	}
-	e := errs.NewInvalidArgumentTypeError(name, pos, "decimal or int", a.TypeName())
+	e := paramTypeError(name, pos, "decimal", a)
 	e.Hint = decimalParamHint(a)
 	return dec128.Dec128{}, e
 }
@@ -155,7 +164,7 @@ func DateArg(name, pos string, a Value) (civil.Date, error) {
 	if a.Type == value.Date {
 		return DateOf(a), nil
 	}
-	e := errs.NewInvalidArgumentTypeError(name, pos, "date", a.TypeName())
+	e := paramTypeError(name, pos, "date", a)
 	e.Hint = dateParamHint(a)
 	return civil.Date{}, e
 }
@@ -170,7 +179,7 @@ func TimeArg(name, pos string, a Value) (time.Time, error) {
 	if a.Type == value.Time {
 		return *(*time.Time)(a.Ptr), nil
 	}
-	e := errs.NewInvalidArgumentTypeError(name, pos, "time", a.TypeName())
+	e := paramTypeError(name, pos, "time", a)
 	e.Hint = timeParamHint(a)
 	return time.Time{}, e
 }
@@ -191,7 +200,7 @@ func TextArg(name, pos string, a Value) (string, error) {
 		s, _ := a.AsString()
 		return s, nil
 	}
-	e := errs.NewInvalidArgumentTypeError(name, pos, "text (string, runes, bytes, rune or byte)", a.TypeName())
+	e := paramTypeError(name, pos, "string", a)
 	e.Hint = textParamHint(a.Type)
 	return "", e
 }
@@ -217,7 +226,7 @@ func OctetsArg(name, pos string, a Value) ([]byte, error) {
 				return nil, err
 			}
 			if !ok {
-				return nil, errs.NewInvalidArgumentTypeError(name, fmt.Sprintf("%s[%d]", pos, i), "octet (int in [0, 255], byte or bool)", e.TypeName())
+				return nil, paramTypeError(name, fmt.Sprintf("%s[%d]", pos, i), "byte", e)
 			}
 			bs[i] = b
 		}
@@ -226,5 +235,5 @@ func OctetsArg(name, pos string, a Value) ([]byte, error) {
 	if b, ok := a.AsBytes(); ok {
 		return b, nil
 	}
-	return nil, errs.NewInvalidArgumentTypeError(name, pos, "bytes (bytes, string, runes or an array of octets)", a.TypeName())
+	return nil, paramTypeError(name, pos, "bytes", a)
 }

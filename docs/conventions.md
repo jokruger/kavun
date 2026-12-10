@@ -388,6 +388,54 @@ nothing the run declares, and a root-block heading whose anchor is an entry's na
 Lists are single-level, and a list must be followed by a blank line: an unindented line right after a list item
 continues that item (CommonMark lazy continuation), which the generator cannot tell from intent and does not refuse.
 
+#### Native declarations are probed
+
+The engine checks a script function's arguments and results against its header; a native's body enforces its own,
+through the parameter readers. Three tests hold every native declared by a function header — every `Methods` entry,
+builtin and module function the runtime tables hold — to its declaration:
+
+| probe | holds |
+| --- | --- |
+| type probe (`TestNativeTypeProbe`) | every parameter (a rest by its first element), given a probe value of every type, has the outcome its declared type gives that value when stored (`core.TypeSet.Store`, the rule of [typed variables](language.md#typed-variables)): **accepted** — the call answers, or raises a kind that is a reason of the value, not of its type (`probeValueReasons`: `invalid_value`, `conversion`, `unsupported_format_spec`, `index_out_of_bounds`, `key_not_found`, `not_found`, `division_by_zero`, `not_mutable`, the JSON and binary codec kinds, `unpack_count`, `requirement`, `io`); any other kind fails (`invalid_index_type` on a key declared `any` is a type refusal by another name); a function given to a `function` parameter is accepted whatever the call raises (a callback's shape is no type); **accepted converted** — besides, the call answers what the call given the converted value answers (type and render, or the raise's kind); **refused** — the native raises `invalid_argument_type` for that parameter with the message the declared slot's store would raise, word for word (`(format) argument spec expects type string, got int`, under the member's name or the module-qualified one; one raised inside a callback names another function and is no refusal); **out of range** for an accepted type — `invalid_value`. Every call that answers a value answers one of the declared result type |
+| default probe (`TestNativeDefaultProbe`) | a call without an optional parameter written with a default (`x = d`, `?x = d`) answers what the call given the default answers, and that call answers a value; the default's text is evaluated as the body of a function of the parameters before it, called with the values passed for them. A `?x` without a default answers what it answers given `undefined`; a `?x = d` given `undefined`, what it answers given `d`. The outcomes compare by type and render, a raise by kind and message. A group parameter (`[, T name]`) has no default and is not probed |
+| result probe (`TestDocExamples`) | a `// =>` line of a doc example that calls the native its block documents answers a value of the declared result type ([Examples are tests](#examples-are-tests)) |
+
+The probe values are one of every builtin type and of every module-owned type, a module, three lambdas
+(`func(x) { return x }`, `func(x) { return true }`, `func(a, b) { return true }`) and the other kinds of function,
+the edges of the widening table (byte 0 / 65 / 200 / 255, an ASCII, a non-ASCII and an octet-escape rune, ints
+outside the byte and the rune ranges, a surrogate, ±(2^53 + 1)) and a frozen copy of every container. The probes
+call through the dispatcher, as `TestMemberArity` does; a member is called on a sample receiver of its type, a fresh
+copy per call. A call passes the fewest arguments that reach the parameter and that only its own reading accepts;
+every other argument is a probe value its declared type holds as is, searched until the call **answers a value**
+(each parameter's values in turn, keeping the first with which the call answers) — so a native whose parameters take
+only particular values (a rounding mode, a layout) needs given arguments. Both probes run in a temporary working
+directory.
+
+A native with an effect on the world is not called, by name (`probeWorldEffects`, `kavun_test.go`): one that ends
+the process, changes its environment or working directory, waits, reads or writes a stream or the file system, runs,
+starts or signals a process — every `fs` and `io` function, `os.exit`, `os.chdir`, `os.set_env` / `unset_env` /
+`clear_env`, `clock.sleep`, `exec.exec` / `start_process` / `get_process`, and those members of `fs.file`,
+`exec.command` and `exec.process`. The rest of the world modules (an environment read, the clock, a path lookup)
+and the members that only read a handle are probed. A name in the list that is no callable fails. A native declared
+in the untyped form carries no types and is not probed.
+
+Converting a native to a header follows two rules besides the probes': every parameter reader is given the
+parameter's NAME as its position (`TextArg("format", "spec", …)`, never an ordinal such as `"first"`), so a refusal
+names the parameter as the header does; and a text parameter read by `TextArg` — which takes text, a rune and a
+byte — is declared `string` (§ 2's widening makes `string` accept `runes`, `bytes`, `rune` and `byte`), as the
+readers' refusals say (`expects type string`). The readers word every refusal as a script function's typed
+parameter does (`core.DeclaredTypeName` on the "got" side).
+
+A body that accepts more or less than its declared type is the defect, unless its type page documents the
+difference as deliberate. That case, and a native that cannot be probed generically, is an entry of
+`nativeProbeExceptions` (`kavun_test.go`), keyed by the entry (`bool.format`, `fin.irr`), with its reason and what
+the probes do instead: skip it (and nothing else), call it with given valid arguments for a count (`args`, a Kavun
+array literal; the call must answer), expect the documented outcome for one parameter and type (`cells`:
+`accepts`, `invalid_argument_type` or `invalid_value`), or not hold one parameter's default (`noDefault`). An entry
+without a reason, or one, a cell, an argument list or a `noDefault` name that no longer applies, fails the probes,
+so the table cannot go stale; `TestNativeProbesCatchWrongDeclarations` pins that a declaration its body does not
+keep — a parameter type, a result type, a default — is reported.
+
 #### Links
 
 A doc block links by **what** it names, never by a page path — the pages are laid out by the docs tool, and an
@@ -444,6 +492,14 @@ until then), runs each block that is not `norun` as one script — every module 
 input, output discarded, a temporary working directory — and fails, naming the example's file:line, on a block that
 does not compile, a line that raises unexpectedly, a render that differs, and an `Error:` line that does not raise
 that kind. The render is the binary's truth: a page that spells a value differently is the page to fix.
+
+A `// =>` line whose expression is a call of the native the block documents — `x.name(…)` on a receiver of the
+member's type, `m.name(…)` on the module for a module function, `name(…)` for a builtin — is also checked against the native's
+declared result when it is declared by a function header: its value must be of a declared type, as is (`any` holds
+every value, a `?` result `undefined` too, `undefined` declares no value; several results are an array of as many
+values, each of its result's type). This is the result probe ([Native declarations are
+probed](#native-declarations-are-probed)); a line that calls something else (`x := true.format()`, a same-named
+member of another type, a free conversion in a member's block) is not checked so.
 
 ## Kavun Language Conventions
 
@@ -748,7 +804,9 @@ kind of callable it is (`core.CallbackForm`):
 No member defines a form of its own, and the result never depends on the form the callback took
 (`first_if((i, x) => …)` answers the element).
 
-Anything else raises `invalid_argument_type` (`expects type f/1 or f/2, got <compiled-function:anonymous@q.kvn:3:12/0>`). So
+Anything else raises `invalid_value` — a function is of the parameter's type whatever its shape, so the shape is a
+reason of the value (`expects type f/1 or f/2, got <compiled-function:anonymous@q.kvn:3:12/0>`). A callback's
+result of the wrong type (a test answering no bool) keeps its own kind. So
 `func(x, ...rest)` and `func(...args)` get the element, and `min`, `int`, `"abc".contains`, `"abc".has_prefix` are
 element callbacks like any lambda. **A lambda is the one way to call a callable in another form** — to choose the
 form, reorder, fix or drop arguments: `xs.map((i, x) => f(x, i))`, `[2, 3].map(n => "7".pad_start(n, '0'))`. There is

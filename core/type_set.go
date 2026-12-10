@@ -188,11 +188,7 @@ func (s TypeSet) Store(v Value, at StoreSite) (Value, error) {
 // The hint is the explicit conversion into a declared type, as the parameter readers advise it (storeHint): given
 // only where the converted value stores.
 func NewStoreError(at StoreSite, s TypeSet, v Value) *errs.Error {
-	got := StaticTypeName(v.Type)
-	if got == "" {
-		got = v.TypeName()
-	}
-	e := StoreTypeError(at, s, got)
+	e := StoreTypeError(at, s, DeclaredTypeName(v))
 	e.Hint = storeHint(s, v)
 	return e
 }
@@ -397,9 +393,15 @@ func (c *TypeCheck) CheckElements(xs Value) (Value, error) {
 // (in its own type) or of a dict or a record (by name): `(tail) a typed rest takes the elements of an array, got
 // string`.
 func restPartError(at StoreSite, v Value) *errs.Error {
-	got := StaticTypeName(v.Type)
-	if got == "" {
-		got = v.TypeName()
+	return errs.NewTypedRestError(at.Name, DeclaredTypeName(v))
+}
+
+// DeclaredTypeName is v's type as a declaration writes it — the "got" side of every refusal of a declared slot and
+// of a parameter reader: the static name (`bytes` for a frozen bytes, `function` for every kind of function), or,
+// for a type with none, the name its value reports.
+func DeclaredTypeName(v Value) string {
+	if got := StaticTypeName(v.Type); got != "" {
+		return got
 	}
-	return errs.NewTypedRestError(at.Name, got)
+	return v.TypeName()
 }

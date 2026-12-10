@@ -10,6 +10,11 @@
 //	stmt   // Error: <kind>[: …] the statement raises an error of that kind
 //	…      // anything else     prose, not checked
 //
+// A `// =>` line whose expression is a call of the declaration the block documents — `x.name(…)` on a receiver of
+// the member's type, `m.name(…)` on the module for a module function, `name(…)` for a builtin — is also checked against that
+// declaration's result type when it is declared by a function header (Example.Callable): the value must be of a
+// declared type (LineResultType).
+//
 // A render may be followed by a note after " — " (`[1, 2] — spreads`), which is prose. A block that is not a
 // runnable script (a fragment, pseudo-code, placeholders) is fenced ```go norun, optionally followed by the reason;
 // the reference marks it (reference.Block.NoRun) and Runner.Run does not run it. The convention is
@@ -28,10 +33,17 @@ import (
 // Example is one example block of a reference with the declaration it belongs to: Owner names it for messages
 // ("member array.pad_start", "fn fin.irr"), File is its source file relative to the module root (the declaration's
 // reference.Pos), and Block the block itself, whose Line is the line of its first code line.
+//
+// Callable is the member, builtin or module function whose doc holds the block — nil for the doc of a type, a
+// module, the builtins block and a constant —, with Type the member's type and Module the module function's module
+// ("" otherwise; both "" for a builtin). The result check reads them.
 type Example struct {
-	Owner string
-	File  string
-	Block reference.Block
+	Owner    string
+	File     string
+	Block    reference.Block
+	Callable *reference.Callable
+	Type     string
+	Module   string
 }
 
 // String renders an example's place for messages: file:line (owner), the line its code starts on.
@@ -44,30 +56,35 @@ func (e Example) String() string {
 // and functions, each module's root block, functions and constants, in that order.
 func All(ref *reference.Reference) []Example {
 	var out []Example
-	add := func(owner string, pos reference.Pos, doc reference.Doc) {
+	add := func(owner string, pos reference.Pos, doc reference.Doc, of Example) {
 		for _, b := range doc.Examples() {
-			out = append(out, Example{Owner: owner, File: pos.File, Block: b})
+			ex := of
+			ex.Owner, ex.File, ex.Block = owner, pos.File, b
+			out = append(out, ex)
 		}
 	}
 	for _, typ := range ref.Types {
-		add("type "+typ.Name, typ.Pos, typ.Doc)
-		for _, m := range typ.Members {
-			add("member "+typ.Name+"."+m.Name, m.Pos, m.Doc)
+		add("type "+typ.Name, typ.Pos, typ.Doc, Example{})
+		for i := range typ.Members {
+			m := &typ.Members[i]
+			add("member "+typ.Name+"."+m.Name, m.Pos, m.Doc, Example{Callable: m, Type: typ.Name})
 		}
 	}
 	if b := ref.Builtins; b != nil {
-		add("builtins", b.Pos, b.Doc)
-		for _, f := range b.Functions {
-			add("builtin "+f.Name, f.Pos, f.Doc)
+		add("builtins", b.Pos, b.Doc, Example{})
+		for i := range b.Functions {
+			f := &b.Functions[i]
+			add("builtin "+f.Name, f.Pos, f.Doc, Example{Callable: f})
 		}
 	}
 	for _, mod := range ref.Modules {
-		add("module "+mod.Name, mod.Pos, mod.Doc)
-		for _, f := range mod.Functions {
-			add("fn "+mod.Name+"."+f.Name, f.Pos, f.Doc)
+		add("module "+mod.Name, mod.Pos, mod.Doc, Example{})
+		for i := range mod.Functions {
+			f := &mod.Functions[i]
+			add("fn "+mod.Name+"."+f.Name, f.Pos, f.Doc, Example{Callable: f, Module: mod.Name})
 		}
 		for _, c := range mod.Constants {
-			add("const "+mod.Name+"."+c.Name, c.Pos, c.Doc)
+			add("const "+mod.Name+"."+c.Name, c.Pos, c.Doc, Example{})
 		}
 	}
 	return out

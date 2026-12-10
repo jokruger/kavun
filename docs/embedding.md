@@ -328,6 +328,16 @@ and answers a `Result`: one `Check` per `// =>` / `// Error:` line evaluated (`O
 `Problem` that is not a check's verdict (a compile error, an unexpected raise, a misplaced check comment), each at
 the example's file:line. `Run` answers an empty `Result` for a `norun` block.
 
+A function declared by a function header (`//kavun:fn double slot=0 pure func(int n) int`) also has its result
+type checked: a `// =>` line whose expression calls the documented function — `m.double(4)` on the module for a
+module function, `x.name(…)` on a receiver of the member's type for a member — gets a second `Check`, of kind
+`examples.LineResultType`, whose value must be of the declared result type (`Want` is the declaration as written,
+`Got` the value's type). Your own type names resolve through the registry your packages fill when they register
+their types, so the test must import them; a name the program has not registered is a `Problem`.
+`Example.Callable` is the declaration a block documents (with `Example.Type` a member's type and `Example.Module`
+a module function's module), nil for the doc of a type, a module or a constant. `examples.ResultHolds(callable,
+value)` is the rule itself, for a test that checks your natives' results beyond their examples.
+
 A `Runner`'s zero value runs each example as the `kavun` CLI would: every module granted, an empty standard input,
 the output discarded, a 10-second timeout. Its hooks run the examples the way your program runs scripts:
 `Script func(*kavun.Script)` configures the script (a grant, an optimization level; it replaces the default

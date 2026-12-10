@@ -1748,7 +1748,7 @@ rows := [["b", 1], ["a", 1], ["a", 2]]
 rows.sort_with((x, y) => x[0] < y[0] || (x[0] == y[0] && x[1] > y[1]))   // => [["a", 2], ["a", 1], ["b", 1]] — names up, numbers down
 [3, 1, 2].sort_with((a, b) => a > b)                                    // => [3, 2, 1]
 [1, 2].sort_with((a, b) => 1)                                           // Error: invalid_argument_type — not a bool
-[1, 2].sort_with(a => true)                                             // Error: invalid_argument_type — f/2 only
+[1, 2].sort_with(a => true)                                             // Error: invalid_value — f/2 only
 ```
 
 <a id="sort_with_in_place"></a>

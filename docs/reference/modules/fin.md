@@ -16,7 +16,7 @@ fin.payment(0.005d, 60, 25000, 0, "arrears", 2, "half_even")   // => -483.32d �
 **The argument contract**, shared by every function:
 
 - Money, rates and factors are `decimal` parameters: a `decimal`, an `int`, a `byte` or a `bool`. A `float`
-**raises** (`argument rate expects type decimal or int, got float`) — binary floating point cannot spell most
+**raises** (`argument rate expects type decimal, got float`) — binary floating point cannot spell most
 decimal rates, and an approximate rate is a wrong posting — and so does text: `decimal("0.005")` converts it,
 scale kept. Counts (`n`, `period`, `life`, `m`, `num`, `den`) are `int` parameters: an `int`, a `byte` or a
 `bool`; a `float` and text raise whatever their value (`int(f)`, `int(s)`). See [the parameter decides the

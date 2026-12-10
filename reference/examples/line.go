@@ -12,15 +12,20 @@ const (
 	LineResult
 	// LineError is `stmt // Error: <kind>…`: the statement raises an error of kind ErrKind.
 	LineError
+	// LineResultType is the result-type check of a LineResult line that calls the declaration its example documents:
+	// the value is of the declared result type. A kind of Check only — ClassifyLine never answers it.
+	LineResultType
 )
 
-// String names the kind: "code", "result" or "error".
+// String names the kind: "code", "result", "error" or "result type".
 func (k LineKind) String() string {
 	switch k {
 	case LineResult:
 		return "result"
 	case LineError:
 		return "error"
+	case LineResultType:
+		return "result type"
 	}
 	return "code"
 }
