@@ -18,6 +18,7 @@ import (
 	"github.com/jokruger/fin128/daycount"
 	"github.com/jokruger/kavun"
 	"github.com/jokruger/kavun/core"
+	"github.com/jokruger/kavun/core/member/members"
 	"github.com/jokruger/kavun/core/token"
 	"github.com/jokruger/kavun/core/token/tokens"
 	"github.com/jokruger/kavun/core/value"
@@ -498,7 +499,15 @@ func TestObject_Value(t *testing.T) {
 	// the exported Go constructor never leaks core.ErrArgCount: a Go caller has no dispatcher to translate it
 	_, err = fin.NewTieredChargesFrom("fin.tiered_charges", []core.Value{core.IntValue(1), core.IntValue(2)})
 	require.False(t, errors.Is(err, core.ErrArgCount))
-	require.Equal(t, "wrong_num_arguments: (fin.tiered_charges) expected (text) | (bands, min, max), got (int, int)", err.Error())
+	require.Equal(t, "wrong_num_arguments: (fin.tiered_charges) expected () | (string text) | (array bands, decimal min, decimal max), got (int, int)", err.Error())
+	// … quoting the module function's declared template, and accepting what the function accepts: no argument is the
+	// zero table
+	def, ok := core.LookupModule("fin")
+	require.True(t, ok)
+	require.True(t, strings.Contains(err.Error(), "expected "+core.ValueTypes[def.Type].Methods[members.TieredCharges].Sig.Template()+", got"), err.Error())
+	zero, err := fin.NewTieredChargesFrom("fin.tiered_charges", nil)
+	require.NoError(t, err)
+	require.True(t, zero.Equal(fin.NewTieredChargesValue(fin.TieredChargesDefault)), zero.String())
 
 	// the fin tables: the binary form is the text form, re-validated through the constructor on decode
 	for _, tc := range []struct {

@@ -9,9 +9,9 @@ The page file is `types/path_segment.md`: the dot of the Kavun name becomes an u
 
 ## Members
 
-- [`len() -> int`](#len)
+- [`len() int`](#len)
 
 <a id="len"></a>
-### `len() -> int`
+### `len() int`
 
 Answer the number of octets in the segment.

@@ -124,7 +124,7 @@ func (p *page) entries(heading string, cs []reference.Callable) {
 }
 
 // constants adds a module's constants under ConstantsHeading, in the form of entries: an index linking to each, then
-// one `###` entry each, alphabetical, anchored by name, headed by the name and the type (`pi -> float`).
+// one `###` entry each, alphabetical, anchored by name, headed by its declaration (`float pi`).
 func (p *page) constants(cs []reference.Constant) {
 	cs = slices.Clone(cs)
 	slices.SortFunc(cs, func(a, b reference.Constant) int { return strings.Compare(a.Name, b.Name) })
@@ -142,29 +142,20 @@ func (p *page) constants(cs []reference.Constant) {
 	}
 }
 
-// renderConstant renders a constant's heading: `pi -> float`.
+// renderConstant renders a constant's heading, its declaration as written: `float pi`.
 func renderConstant(c reference.Constant) string {
-	return "`" + c.Name + " -> " + c.Type + "`"
+	return "`" + c.Type + " " + c.Name + "`"
 }
 
-// renderSignature renders an entry's signature, every reading of its template with the result, joined by " / ". A
-// callable declared by a function header shows each header as written, its name in place of `func`, and the result
-// declaration after it; one declared by a template shows the template's readings and ` -> ` the result:
+// renderSignature renders an entry's signature: each header of its declaration as written, its name in place of
+// `func`, and the result declaration after it, joined by " / ":
 //
 //	`pad_start(int n, string | rune fill = ' ') string`
 //	`range() range` / `range(int stop) range` / `range(int start, int stop, int step = 1) range`
-//	`splice([start[, delete_count]]) -> array` / `splice(start, delete_count, ...items) -> array`
 func renderSignature(c reference.Callable) string {
 	var readings []string
-	if c.IsHeader() {
-		for _, reading := range c.Signature.ReadingTexts() {
-			readings = append(readings, "`"+c.Name+reading+" "+c.Result+"`")
-		}
-		return strings.Join(readings, " / ")
-	}
-	// a template of this form joins its readings with exactly " | ", which no reading contains
-	for _, reading := range strings.Split(c.Signature.Template, " | ") {
-		readings = append(readings, "`"+c.Name+reading+" -> "+c.Result+"`")
+	for _, reading := range c.Signature.ReadingTexts() {
+		readings = append(readings, "`"+c.Name+reading+" "+c.Result+"`")
 	}
 	return strings.Join(readings, " / ")
 }

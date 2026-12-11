@@ -70,127 +70,127 @@ import (
 
 // The ratio of a circle's circumference to its diameter.
 //
-//kavun:const pi -> float
+//kavun:const float pi
 var constPi = core.FloatValue(math.Pi)
 
 // Euler's number, the base of the natural logarithm.
 //
-//kavun:const e -> float
+//kavun:const float e
 var constE = core.FloatValue(math.E)
 
 // The golden ratio, (1 + √5) / 2.
 //
-//kavun:const phi -> float
+//kavun:const float phi
 var constPhi = core.FloatValue(math.Phi)
 
 // The square root of 2.
 //
-//kavun:const sqrt2 -> float
+//kavun:const float sqrt2
 var constSqrt2 = core.FloatValue(math.Sqrt2)
 
 // The square root of [`e`](#e).
 //
-//kavun:const sqrt_e -> float
+//kavun:const float sqrt_e
 var constSqrtE = core.FloatValue(math.SqrtE)
 
 // The square root of [`pi`](#pi).
 //
-//kavun:const sqrt_pi -> float
+//kavun:const float sqrt_pi
 var constSqrtPi = core.FloatValue(math.SqrtPi)
 
 // The square root of [`phi`](#phi).
 //
-//kavun:const sqrt_phi -> float
+//kavun:const float sqrt_phi
 var constSqrtPhi = core.FloatValue(math.SqrtPhi)
 
 // The natural logarithm of 2.
 //
-//kavun:const ln2 -> float
+//kavun:const float ln2
 var constLn2 = core.FloatValue(math.Ln2)
 
 // The base-2 logarithm of [`e`](#e), 1 / [`ln2`](#ln2).
 //
-//kavun:const log2e -> float
+//kavun:const float log2e
 var constLog2e = core.FloatValue(math.Log2E)
 
 // The natural logarithm of 10.
 //
-//kavun:const ln10 -> float
+//kavun:const float ln10
 var constLn10 = core.FloatValue(math.Ln10)
 
 // The base-10 logarithm of [`e`](#e), 1 / [`ln10`](#ln10).
 //
-//kavun:const log10e -> float
+//kavun:const float log10e
 var constLog10e = core.FloatValue(math.Log10E)
 
 // The largest integer of the host's word size: [`max_int64`](#max_int64) on a 64-bit platform.
 //
-//kavun:const max_int -> int
+//kavun:const int max_int
 var constMaxInt = core.IntValue(math.MaxInt)
 
 // The smallest integer of the host's word size: [`min_int64`](#min_int64) on a 64-bit platform.
 //
-//kavun:const min_int -> int
+//kavun:const int min_int
 var constMinInt = core.IntValue(math.MinInt)
 
 // The largest 8-bit signed integer, 127.
 //
-//kavun:const max_int8 -> int
+//kavun:const int max_int8
 var constMaxInt8 = core.IntValue(math.MaxInt8)
 
 // The smallest 8-bit signed integer, -128.
 //
-//kavun:const min_int8 -> int
+//kavun:const int min_int8
 var constMinInt8 = core.IntValue(math.MinInt8)
 
 // The largest 16-bit signed integer, 32767.
 //
-//kavun:const max_int16 -> int
+//kavun:const int max_int16
 var constMaxInt16 = core.IntValue(math.MaxInt16)
 
 // The smallest 16-bit signed integer, -32768.
 //
-//kavun:const min_int16 -> int
+//kavun:const int min_int16
 var constMinInt16 = core.IntValue(math.MinInt16)
 
 // The largest 32-bit signed integer, 2147483647.
 //
-//kavun:const max_int32 -> int
+//kavun:const int max_int32
 var constMaxInt32 = core.IntValue(math.MaxInt32)
 
 // The smallest 32-bit signed integer, -2147483648.
 //
-//kavun:const min_int32 -> int
+//kavun:const int min_int32
 var constMinInt32 = core.IntValue(math.MinInt32)
 
 // The largest 64-bit signed integer, 9223372036854775807: the largest `int`.
 //
-//kavun:const max_int64 -> int
+//kavun:const int max_int64
 var constMaxInt64 = core.IntValue(math.MaxInt64)
 
 // The smallest 64-bit signed integer, -9223372036854775808: the smallest `int`.
 //
-//kavun:const min_int64 -> int
+//kavun:const int min_int64
 var constMinInt64 = core.IntValue(math.MinInt64)
 
 // The largest finite 32-bit float, about 3.4e38.
 //
-//kavun:const max_float32 -> float
+//kavun:const float max_float32
 var constMaxFloat32 = core.FloatValue(math.MaxFloat32)
 
 // The smallest positive 32-bit float, about 1.4e-45 (a subnormal).
 //
-//kavun:const smallest_nonzero_float32 -> float
+//kavun:const float smallest_nonzero_float32
 var constSmallestNonzeroFloat32 = core.FloatValue(math.SmallestNonzeroFloat32)
 
 // The largest finite `float`, about 1.8e308.
 //
-//kavun:const max_float64 -> float
+//kavun:const float max_float64
 var constMaxFloat64 = core.FloatValue(math.MaxFloat64)
 
 // The smallest positive `float`, about 4.9e-324 (a subnormal).
 //
-//kavun:const smallest_nonzero_float64 -> float
+//kavun:const float smallest_nonzero_float64
 var constSmallestNonzeroFloat64 = core.FloatValue(math.SmallestNonzeroFloat64)
 
 // Answer `frac * 2**exp`.

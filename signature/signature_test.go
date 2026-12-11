@@ -393,13 +393,9 @@ var multiForm = map[string][]signature.Reading{
 	},
 }
 
-// declaredTemplate extracts the template of a //kavun:member, //kavun:builtin or //kavun:fn directive in the form
-// `<template> -> <result>`; declaredHeader the declaration of one in the form `func(…)[ | func(…)…] <result>`, whose
-// template is its parameter lists joined by " | " (headerTemplate).
-var (
-	declaredTemplate = regexp.MustCompile(`^//kavun:(?:member|builtin|fn) .*? (?:pure|impure) (\(.*\)) -> `)
-	declaredHeader   = regexp.MustCompile(`^//kavun:(?:member|builtin|fn) .*? (?:pure|impure) func(\(.*\)) `)
-)
+// declaredHeader extracts the declaration of a //kavun:member, //kavun:builtin or //kavun:fn directive,
+// `func(…)[ | func(…)…] <result>`, whose template is its parameter lists joined by " | " (headerTemplate).
+var declaredHeader = regexp.MustCompile(`^//kavun:(?:member|builtin|fn) .*? (?:pure|impure) func(\(.*\)) `)
 
 // headerTemplate answers the template of a declaration's headers, "(a) | func(b, c)" with its leading "func" cut:
 // "(a) | (b, c)".
@@ -423,9 +419,6 @@ func declaredMultiForm(t *testing.T) []string {
 			defer f.Close()
 			sc := bufio.NewScanner(f)
 			for sc.Scan() {
-				if m := declaredTemplate.FindStringSubmatch(sc.Text()); m != nil && strings.Contains(m[1], ") | (") {
-					out = append(out, m[1])
-				}
 				if m := declaredHeader.FindStringSubmatch(sc.Text()); m != nil && strings.Contains(m[1], ") | func(") {
 					out = append(out, headerTemplate(m[1]))
 				}

@@ -224,33 +224,33 @@ a < b                   // => true
 
 ## Constants
 
-- [`arch -> string`](#arch)
-- [`dev_null -> string`](#dev_null)
-- [`path_list_separator -> rune`](#path_list_separator)
-- [`path_separator -> rune`](#path_separator)
-- [`platform -> string`](#platform)
+- [`string arch`](#arch)
+- [`string dev_null`](#dev_null)
+- [`rune path_list_separator`](#path_list_separator)
+- [`rune path_separator`](#path_separator)
+- [`string platform`](#platform)
 
 <a id="arch"></a>
-### `arch -> string`
+### `string arch`
 
 The processor architecture the host runs on, as Go names it: `"amd64"`, `"arm64"`, ….
 
 <a id="dev_null"></a>
-### `dev_null -> string`
+### `string dev_null`
 
 The name of the platform's null device: `"/dev/null"`, or `"NUL"` on Windows.
 
 <a id="path_list_separator"></a>
-### `path_list_separator -> rune`
+### `rune path_list_separator`
 
 The platform's separator of the paths in a list such as `PATH`: `':'`, or `';'` on Windows.
 
 <a id="path_separator"></a>
-### `path_separator -> rune`
+### `rune path_separator`
 
 The platform's separator of path elements: `'/'`, or `'\\'` on Windows.
 
 <a id="platform"></a>
-### `platform -> string`
+### `string platform`
 
 The operating system the host runs on, as Go names it: `"linux"`, `"darwin"`, `"windows"`, ….

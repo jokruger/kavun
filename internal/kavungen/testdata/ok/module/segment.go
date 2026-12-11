@@ -20,7 +20,7 @@ var TypeSegment = core.ValueTypeDescr{
 
 // Answer the number of octets in the segment.
 //
-//kavun:member len pure () -> int
+//kavun:member len pure func() int
 func segmentLen(_ core.VM, v core.Value, _ member.ID, args []core.Value) (core.Value, error) {
 	return core.Undefined, nil
 }

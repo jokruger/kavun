@@ -25,8 +25,8 @@ import (
 
 // SchemaVersion is the schema this package reads and writes. It is bumped by a change a reader must know of to read
 // a callable right — schema 2: a callable declared by a function header (Callable.Results), its parameters' types
-// and defaults (signature.Param) — and Read refuses only a greater schema: a field added is ignored by a reader that
-// does not know it.
+// and defaults (signature.Param) — and Read refuses a greater schema: a field added is ignored by a reader that does
+// not know it. Read also refuses a callable with no Results: a function header declares at least one.
 const SchemaVersion = 2
 
 // FileName is the name of the reference file at a module's root.
@@ -77,16 +77,15 @@ type Builtins struct {
 }
 
 // Callable is a member, a builtin function or a module function. It is declared by a function header —
-// `func(int n, string | rune fill = ' ') string`, several joined by " | " — or by a template and a result,
-// `(n[, fill]) -> array`. A header's parameters, with their types and defaults, are its signature's readings; its
-// result declaration is Result as written and Results entry by entry. The other form's Result is free text and its
-// Results is nil.
+// `func(int n, string | rune fill = ' ') string`, several joined by " | ". The header's parameters, with their types
+// and defaults, are its signature's readings; its result declaration is Result as written and Results entry by entry
+// (at least one: `undefined` declares that it answers no value).
 type Callable struct {
 	Name      string    `json:"name"`
 	Pure      bool      `json:"pure"`
 	Signature Signature `json:"signature"`
-	Result    string    `json:"result"`            // what it answers: the result declaration as written, or free text
-	Results   []Result  `json:"results,omitempty"` // a header's results, in order; nil for the template form
+	Result    string    `json:"result"`  // what it answers: the result declaration as written
+	Results   []Result  `json:"results"` // the results, in order
 	Summary   string    `json:"summary"`
 	Doc       Doc       `json:"doc"`
 	Pos       Pos       `json:"pos"`
@@ -100,18 +99,9 @@ type Result struct {
 	Soft bool   `json:"soft,omitempty"`
 }
 
-// IsHeader reports whether the callable is declared by a function header.
-func (c Callable) IsHeader() bool {
-	return len(c.Results) > 0
-}
-
-// Declaration answers a header-declared callable's declaration as written: its headers joined by " | ", the result
-// after the last — `func(int n, string | rune fill = ' ') string`, `func() | func(int stop) range`; "" for the
-// template form.
+// Declaration answers the callable's declaration as written: its headers joined by " | ", the result after the
+// last — `func(int n, string | rune fill = ' ') string`, `func() | func(int stop) range`.
 func (c Callable) Declaration() string {
-	if !c.IsHeader() {
-		return ""
-	}
 	var headers []string
 	for _, r := range c.Signature.ReadingTexts() {
 		headers = append(headers, "func"+r)
@@ -153,7 +143,7 @@ func (s Signature) ReadingTexts() []string {
 	return out
 }
 
-// Constant is a module constant. Type is free text as declared.
+// Constant is a module constant. Type is its type expression as declared (`float` of `float pi`).
 type Constant struct {
 	Name    string `json:"name"`
 	Type    string `json:"type"`
@@ -246,8 +236,40 @@ func Read(r io.Reader) (*Reference, error) {
 	case ref.Schema < 1:
 		return nil, fmt.Errorf("reference %s: no schema version: not a kavun_reference.json", ref.Origin)
 	}
+	if err := ref.checkResults(); err != nil {
+		return nil, err
+	}
 	ref.normalize()
 	return &ref, nil
+}
+
+// checkResults refuses a callable that declares no result: every callable is declared by a function header, whose
+// result declaration is required.
+func (r *Reference) checkResults() error {
+	check := func(owner string, cs []Callable) error {
+		for _, c := range cs {
+			if len(c.Results) == 0 {
+				return fmt.Errorf("reference %s: %s%s declares no results: it is declared by a function header (`func(…) <result>`); regenerate the reference with kavun-gen", r.Origin, owner, c.Name)
+			}
+		}
+		return nil
+	}
+	for _, t := range r.Types {
+		if err := check("type "+t.Name+" member ", t.Members); err != nil {
+			return err
+		}
+	}
+	if r.Builtins != nil {
+		if err := check("builtin ", r.Builtins.Functions); err != nil {
+			return err
+		}
+	}
+	for _, m := range r.Modules {
+		if err := check("module "+m.Name+" function ", m.Functions); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ReadFile reads the reference file at path.
@@ -325,7 +347,7 @@ func normalizeCallables(cs []Callable) []Callable {
 	for i := range cs {
 		c := &cs[i]
 		c.Doc = nonNil(c.Doc)
-		c.Results = slices.Clone(c.Results)                               // nil stays nil: the template form has none
+		c.Results = slices.Clone(nonNil(c.Results))
 		c.Signature.Readings = slices.Clone(nonNil(c.Signature.Readings)) // a clone: Write must not touch the caller's
 		// not written: a marked parameter is one written with '?' or a default outside a group (signature.Param) —
 		// read from the template, which says which ("[, int ?default]" is a group's, not marked)

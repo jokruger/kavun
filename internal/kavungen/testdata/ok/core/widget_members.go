@@ -29,7 +29,7 @@ import "github.com/jokruger/kavun/core/member"
 // | --- | --- |
 // | below the length | unchanged |
 //
-//kavun:member pad_end pure (n[, fill]) -> widget
+//kavun:member pad_end pure func(int n[, string | rune fill]) widget
 func widgetPadEnd(_ VM, v Value, id member.ID, args []Value) (Value, error) { return v, nil }
 
 // Pad at the front until length `n`; see [`pad_end`](#pad_end).
@@ -46,19 +46,19 @@ func widgetSplice(_ VM, v Value, id member.ID, args []Value) (Value, error) { re
 // Answer the number of parts.
 //
 //go:noinline
-//kavun:member len pure () -> int
+//kavun:member len pure func() int
 func widgetLen(_ VM, v Value, id member.ID, args []Value) (Value, error) { return v, nil }
 
 // Report truthiness.
 //
 // A wrapper's doc block is rendered like any other.
 //
-//kavun:member is_true pure () -> bool
+//kavun:member is_true pure func() bool
 func widgetIsTrue(_ VM, v Value, id member.ID, args []Value) (Value, error) { return v, nil }
 
 // Shuffle the parts with the generator `g`.
 //
-//kavun:member shuffle impure (g) -> widget
+//kavun:member shuffle impure func(any g) widget
 func widgetShuffle(_ VM, v Value, id member.ID, args []Value) (Value, error) { return v, nil }
 
 // A helper with no directive is not a member.

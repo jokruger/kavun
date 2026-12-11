@@ -17972,7 +17972,7 @@
       ],
       "pos": {
         "file": "stdlib/fin/tiered_charges.go",
-        "line": 143
+        "line": 146
       },
       "members": [
         {
@@ -41976,7 +41976,7 @@
           ],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1408
+            "line": 1405
           }
         },
         {
@@ -42179,7 +42179,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1260
+            "line": 1257
           }
         },
         {
@@ -42211,7 +42211,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1246
+            "line": 1243
           }
         },
         {
@@ -43005,7 +43005,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1307
+            "line": 1304
           }
         },
         {
@@ -43036,7 +43036,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1298
+            "line": 1295
           }
         },
         {
@@ -43067,7 +43067,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1289
+            "line": 1286
           }
         },
         {
@@ -43098,7 +43098,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1280
+            "line": 1277
           }
         },
         {
@@ -43762,7 +43762,7 @@
           ],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1374
+            "line": 1371
           }
         },
         {

@@ -14,7 +14,7 @@ import (
 	"github.com/jokruger/kavun/signature"
 )
 
-// callable builds a callable from a template, as the generator does.
+// callable builds a callable from a template and the result `any`, as the generator does.
 func callable(t *testing.T, name, template string, pure bool, doc ...reference.Block) reference.Callable {
 	t.Helper()
 	sh, err := signature.Parse(template)
@@ -22,7 +22,7 @@ func callable(t *testing.T, name, template string, pure bool, doc ...reference.B
 		t.Fatal(err)
 	}
 	return reference.Callable{
-		Name: name, Pure: pure, Signature: reference.SignatureOf(sh), Result: "value",
+		Name: name, Pure: pure, Signature: reference.SignatureOf(sh), Result: "any", Results: []reference.Result{{Type: "any"}},
 		Summary: "Does " + name + ".", Doc: append(reference.Doc{}, doc...), Pos: reference.Pos{File: "x/" + name + ".go", Line: 7},
 	}
 }
@@ -204,15 +204,20 @@ func TestRead(t *testing.T) {
 	if _, err := reference.Read(strings.NewReader(`{"schema": 3, "origin": "o"}`)); err == nil || !strings.Contains(err.Error(), "schema 3 is newer") {
 		t.Errorf("unexpected error %v", err)
 	}
-	// an older schema reads: its callables are all of the template form
-	if r := read(t, []byte(`{"schema": 1, "origin": "o", "builtins": {"functions": [{"name": "len", "signature": {"template": "(x)"}, "result": "int"}]}}`)); r.Builtins.Functions[0].IsHeader() {
-		t.Error("a schema-1 callable reads as a header")
+	// a callable without results (a template and a free-text result) is refused, wherever it is
+	for _, bad := range []string{
+		`{"schema": 1, "origin": "o", "builtins": {"functions": [{"name": "len", "signature": {"template": "(x)"}, "result": "int"}]}}`,
+		`{"schema": 2, "origin": "o", "types": [{"name": "w", "members": [{"name": "len", "signature": {"template": "()"}, "result": "int", "results": []}]}]}`,
+		`{"schema": 2, "origin": "o", "modules": [{"name": "m", "functions": [{"name": "f", "signature": {"template": "()"}, "result": "int"}]}]}`,
+	} {
+		if _, err := reference.Read(strings.NewReader(bad)); err == nil || !strings.Contains(err.Error(), "declares no results: it is declared by a function header") {
+			t.Errorf("Read(%s): %v", bad, err)
+		}
 	}
 }
 
-// TestDeclaration: a header-declared callable answers its declaration as written, its readings split at the
-// parentheses that close them (a type union and a default holding " | " or a parenthesis stay inside); the template
-// form answers none.
+// TestDeclaration: a callable answers its declaration as written, its readings split at the parentheses that close
+// them (a type union and a default holding " | " or a parenthesis stay inside).
 func TestDeclaration(t *testing.T) {
 	cases := []struct {
 		template, result string
@@ -232,12 +237,9 @@ func TestDeclaration(t *testing.T) {
 		if got := h.Signature.ReadingTexts(); !slices.Equal(got, c.readings) {
 			t.Errorf("%s: readings %q", c.template, got)
 		}
-		if !h.IsHeader() || h.Declaration() != c.want {
+		if h.Declaration() != c.want {
 			t.Errorf("%s: declaration %q, want %q", c.template, h.Declaration(), c.want)
 		}
-	}
-	if c := callable(t, "f", "(a[, b])", true); c.IsHeader() || c.Declaration() != "" {
-		t.Errorf("the template form answers a declaration: %q", c.Declaration())
 	}
 }
 

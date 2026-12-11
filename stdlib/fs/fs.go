@@ -40,127 +40,127 @@ func moduleExtras(m *core.ModuleBuilder) {
 
 // The [`open_file`](#open_file) flag that opens the file read-only.
 //
-//kavun:const o_rd -> int
+//kavun:const int o_rd
 var constORd = core.IntValue(int64(os.O_RDONLY))
 
 // The [`open_file`](#open_file) flag that opens the file write-only.
 //
-//kavun:const o_wr -> int
+//kavun:const int o_wr
 var constOWr = core.IntValue(int64(os.O_WRONLY))
 
 // The [`open_file`](#open_file) flag that opens the file for reading and writing.
 //
-//kavun:const o_rdwr -> int
+//kavun:const int o_rdwr
 var constORdwr = core.IntValue(int64(os.O_RDWR))
 
 // The [`open_file`](#open_file) flag that makes every write append to the end of the file.
 //
-//kavun:const o_append -> int
+//kavun:const int o_append
 var constOAppend = core.IntValue(int64(os.O_APPEND))
 
 // The [`open_file`](#open_file) flag that creates the file when it does not exist.
 //
-//kavun:const o_create -> int
+//kavun:const int o_create
 var constOCreate = core.IntValue(int64(os.O_CREATE))
 
 // The [`open_file`](#open_file) flag that, with [`o_create`](#o_create), refuses a file that already exists.
 //
-//kavun:const o_excl -> int
+//kavun:const int o_excl
 var constOExcl = core.IntValue(int64(os.O_EXCL))
 
 // The [`open_file`](#open_file) flag that opens the file for synchronous I/O.
 //
-//kavun:const o_sync -> int
+//kavun:const int o_sync
 var constOSync = core.IntValue(int64(os.O_SYNC))
 
 // The [`open_file`](#open_file) flag that truncates a regular writable file to zero length on opening.
 //
-//kavun:const o_trunc -> int
+//kavun:const int o_trunc
 var constOTrunc = core.IntValue(int64(os.O_TRUNC))
 
 // The [`fs.file.seek`](kavun:type/fs.file/seek) whence that counts the offset from the start of the file.
 //
-//kavun:const seek_set -> int
+//kavun:const int seek_set
 var constSeekSet = core.IntValue(int64(io.SeekStart))
 
 // The [`fs.file.seek`](kavun:type/fs.file/seek) whence that counts the offset from the current position.
 //
-//kavun:const seek_cur -> int
+//kavun:const int seek_cur
 var constSeekCur = core.IntValue(int64(io.SeekCurrent))
 
 // The [`fs.file.seek`](kavun:type/fs.file/seek) whence that counts the offset from the end of the file.
 //
-//kavun:const seek_end -> int
+//kavun:const int seek_end
 var constSeekEnd = core.IntValue(int64(io.SeekEnd))
 
 // The file mode bit of a directory.
 //
-//kavun:const mode_dir -> int
+//kavun:const int mode_dir
 var constModeDir = core.IntValue(int64(os.ModeDir))
 
 // The file mode bit of an append-only file.
 //
-//kavun:const mode_append -> int
+//kavun:const int mode_append
 var constModeAppend = core.IntValue(int64(os.ModeAppend))
 
 // The file mode bit of an exclusive-use file.
 //
-//kavun:const mode_exclusive -> int
+//kavun:const int mode_exclusive
 var constModeExclusive = core.IntValue(int64(os.ModeExclusive))
 
 // The file mode bit of a temporary file (Plan 9 only).
 //
-//kavun:const mode_temporary -> int
+//kavun:const int mode_temporary
 var constModeTemporary = core.IntValue(int64(os.ModeTemporary))
 
 // The file mode bit of a symbolic link.
 //
-//kavun:const mode_symlink -> int
+//kavun:const int mode_symlink
 var constModeSymlink = core.IntValue(int64(os.ModeSymlink))
 
 // The file mode bit of a device file.
 //
-//kavun:const mode_device -> int
+//kavun:const int mode_device
 var constModeDevice = core.IntValue(int64(os.ModeDevice))
 
 // The file mode bit of a named pipe (FIFO).
 //
-//kavun:const mode_named_pipe -> int
+//kavun:const int mode_named_pipe
 var constModeNamedPipe = core.IntValue(int64(os.ModeNamedPipe))
 
 // The file mode bit of a Unix domain socket.
 //
-//kavun:const mode_socket -> int
+//kavun:const int mode_socket
 var constModeSocket = core.IntValue(int64(os.ModeSocket))
 
 // The set-user-ID file mode bit.
 //
-//kavun:const mode_set_uid -> int
+//kavun:const int mode_set_uid
 var constModeSetUID = core.IntValue(int64(os.ModeSetuid))
 
 // The set-group-ID file mode bit.
 //
-//kavun:const mode_set_gid -> int
+//kavun:const int mode_set_gid
 var constModeSetGID = core.IntValue(int64(os.ModeSetgid))
 
 // The file mode bit of a Unix character device, set together with [`mode_device`](#mode_device).
 //
-//kavun:const mode_char_device -> int
+//kavun:const int mode_char_device
 var constModeCharDevice = core.IntValue(int64(os.ModeCharDevice))
 
 // The sticky file mode bit.
 //
-//kavun:const mode_sticky -> int
+//kavun:const int mode_sticky
 var constModeSticky = core.IntValue(int64(os.ModeSticky))
 
 // The mask of a file mode's type bits: `mode & fs.mode_type` is 0 for a regular file.
 //
-//kavun:const mode_type -> int
+//kavun:const int mode_type
 var constModeType = core.IntValue(int64(os.ModeType))
 
 // The mask of a file mode's Unix permission bits, octal 777.
 //
-//kavun:const mode_perm -> int
+//kavun:const int mode_perm
 var constModePerm = core.IntValue(int64(os.ModePerm))
 
 // Open a file for reading.

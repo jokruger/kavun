@@ -95,5 +95,5 @@ func modClamp(_ core.VM, args []core.Value) (core.Value, error) {
 // import("mymod").label   // => "embedded"
 // ```
 //
-//kavun:const label -> string
+//kavun:const string label
 var constLabel = core.NewStringValue("embedded")

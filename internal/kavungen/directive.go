@@ -4,9 +4,12 @@ import (
 	"fmt"
 	"go/token"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/jokruger/kavun/ast"
+	kparser "github.com/jokruger/kavun/parser"
 	"github.com/jokruger/kavun/reference"
 	"github.com/jokruger/kavun/signature"
 )
@@ -60,19 +63,15 @@ type Directive struct {
 
 	Name     string          // type, member, builtin, module, fn or const name
 	Pure     bool            // member, builtin, module, fn
-	Template string          // member, builtin, fn: the signature template verbatim (the header form's parameter lists)
+	Template string          // member, builtin, fn: the signature template verbatim (the header's parameter lists)
 	Sig      signature.Shape // parsed from Template
-	// Header reports a member, builtin or fn declared in the header form (`func(int n) string`, header.go) rather
-	// than as `<template> -> <result>`.
-	Header bool
-	// Result is what a member, builtin or fn answers — in the header form its result declaration as written
-	// (`string`, `int quotient, int remainder`), otherwise the free text after ` -> ` (documentation only) — and a
-	// const's type.
+	// Result is what a member, builtin or fn answers — its header's result declaration as written (`string`,
+	// `int quotient, int remainder`) — and a const's type expression as written (`float`).
 	Result string
-	// Results is the header form's result declaration, one entry per result; nil in the other form.
+	// Results is a member's, builtin's or fn's result declaration, one entry per result; nil for the other kinds.
 	Results []reference.Result
-	// TypeNames are the type names the header form's declaration writes (but `any` and `undefined`), each once: they
-	// must name types the run or a loaded reference declares (checkTypeNames).
+	// TypeNames are the type names a member's, builtin's or fn's header, or a const's type, writes (but `any` and
+	// `undefined`), each once: they must name types the run or a loaded reference declares (checkTypeNames).
 	TypeNames []string
 	Slot      int    // builtin, fn
 	GoFunc    string // the Go function to call: the attached body
@@ -172,7 +171,7 @@ func parseDirective(text string) (Directive, error) {
 		d.Pure = pure
 
 	case KindMember:
-		// //kavun:member <name> pure|impure func(<params>) <result>   (or <template> -> <result>)
+		// //kavun:member <name> pure|impure func(<params>) <result>
 		name, purity, tail, ok := cutWord2(rest)
 		if !ok {
 			return d, fmt.Errorf("malformed directive: want `//kavun:member <name> pure|impure func(<params>) <result>`")
@@ -182,7 +181,7 @@ func parseDirective(text string) (Directive, error) {
 		}
 
 	case KindBuiltin, KindFn:
-		// //kavun:builtin <name> slot=<n> pure|impure func(<params>) <result>   (fn: the same; or <template> -> <result>)
+		// //kavun:builtin <name> slot=<n> pure|impure func(<params>) <result>   (fn: the same)
 		name, slotText, tail, ok := cutWord2(rest)
 		purity, tail, ok2 := strings.Cut(tail, " ")
 		if !ok || !ok2 || !strings.HasPrefix(slotText, "slot=") {
@@ -198,16 +197,10 @@ func parseDirective(text string) (Directive, error) {
 		}
 
 	case KindConst:
-		// //kavun:const <name> -> <type>
-		name, typ, ok := strings.Cut(rest, resultArrow)
-		name, typ = strings.TrimSpace(name), strings.TrimSpace(typ)
-		if !ok || !isSingleWord(name) || typ == "" {
-			return d, fmt.Errorf("malformed directive: want `//kavun:const <name> -> <type>`")
+		// //kavun:const <type> <name>
+		if err := d.setConst(rest); err != nil {
+			return d, err
 		}
-		if !namePattern.MatchString(name) {
-			return d, fmt.Errorf("malformed directive: %q is not a name ([a-z_][a-z0-9_]*)", name)
-		}
-		d.Name, d.Result = name, typ
 
 	case "":
 		return d, fmt.Errorf("malformed directive: missing kind after `//kavun:`")
@@ -217,17 +210,50 @@ func parseDirective(text string) (Directive, error) {
 	return d, nil
 }
 
-// conversionTemplate is the template of every member named after a conversion (member.IsConversion): x.T([default]).
-const conversionTemplate = "([default])"
-
-// resultArrow separates a function-declaring directive's template from its result.
-const resultArrow = " -> "
+// setConst fills and checks a const directive's name and type from decl, the declaration as written: a typed name
+// as a declaration writes a typed variable, `float pi`, parsed by the compiler's parser (parser.ParseTypedName). The
+// type follows a header's rules (checkTypeExpr: `undefined` refused, `any` never combined; its names checked once the
+// run's types are known, checkTypeNames), and is written in the spelling the parser renders it in.
+func (d *Directive) setConst(decl string) error {
+	const want = "want `//kavun:const <type> <name>`, as a typed variable is declared (`//kavun:const float pi`)"
+	if name, typ, ok := strings.Cut(decl, " -> "); ok {
+		// the old spelling: the swapped one is advised only when it is accepted, in the parser's rendering
+		if te, id, err := kparser.ParseTypedName(strings.TrimSpace(typ) + " " + strings.TrimSpace(name)); err == nil {
+			fix := te.String() + " " + id.Name
+			if (&Directive{Kind: KindConst}).setConst(fix) == nil {
+				return fmt.Errorf("malformed directive: //kavun:const %q: %s: write `//kavun:const %s`", decl, want, fix)
+			}
+		}
+		return fmt.Errorf("malformed directive: //kavun:const %q: %s", decl, want)
+	}
+	te, id, err := kparser.ParseTypedName(decl)
+	if err != nil {
+		return fmt.Errorf("malformed directive: //kavun:const %q: %s: %s", decl, want, parseMessage(err))
+	}
+	if !namePattern.MatchString(id.Name) {
+		return fmt.Errorf("malformed directive: %q is not a name ([a-z_][a-z0-9_]*)", id.Name)
+	}
+	d.Name = id.Name
+	if slices.ContainsFunc(te.Names, func(n ast.TypeName) bool { return n.Name == "undefined" }) {
+		return fmt.Errorf("malformed directive: //kavun:const %s %q: a constant holds a value: `undefined` is no constant's type", d.Name, decl)
+	}
+	if err := checkTypeExpr(te, false); err != nil {
+		return fmt.Errorf("malformed directive: //kavun:const %s %q: %v", d.Name, decl, err)
+	}
+	if spelled := te.String() + " " + id.Name; decl != spelled {
+		return fmt.Errorf("malformed directive: //kavun:const %s %q: the parser reads it as %s: write it in that spelling", d.Name, decl, spelled)
+	}
+	d.Result = te.String()
+	d.TypeNames = appendTypeNames(nil, te)
+	return nil
+}
 
 // keyPattern matches a `key=value` word, which no function-declaring directive takes.
 var keyPattern = regexp.MustCompile(`(^| )[a-z_]+=`)
 
 // setCommon fills and checks the name, purity, template and result every function-declaring kind carries; spec is
-// the declaration in the header form, `func(<params>) <result>` (setHeader), or `<template> -> <result>`.
+// the declaration, a function header `func(<params>) <result>` (setHeader). A declaration that is no header — the
+// template-and-result form `(n[, fill]) -> array` included — is refused, naming the header to write.
 func (d *Directive) setCommon(name, purity, spec string) error {
 	if !namePattern.MatchString(name) {
 		return fmt.Errorf("malformed directive: %q is not a name ([a-z_][a-z0-9_]*)", name)
@@ -238,69 +264,13 @@ func (d *Directive) setCommon(name, purity, spec string) error {
 		return err
 	}
 	d.Pure = pure
-	if isHeaderForm(spec) {
-		if m := keyPattern.FindString(spec); m != "" {
-			return fmt.Errorf("malformed directive: unknown key %q (the declaration is the only field)", strings.TrimSpace(m))
-		}
-		return d.setHeader(spec)
+	if !isHeaderForm(spec) {
+		return fmt.Errorf("malformed directive: //kavun:%s %s %q: the declaration is a function header, every parameter typed and the result after it: `func(<params>) <result>` (`func(int n[, string | rune fill]) array`, `func() undefined`)", d.Kind, d.Name, spec)
 	}
-	tmpl, result, ok := strings.Cut(spec, resultArrow)
-	tmpl, result = strings.TrimSpace(tmpl), strings.TrimSpace(result)
-	if m := keyPattern.FindString(tmpl); m != "" {
-		return fmt.Errorf("malformed directive: unknown key %q (the template and ` -> <result>` are the only fields)", strings.TrimSpace(m))
+	if m := keyPattern.FindString(spec); m != "" {
+		return fmt.Errorf("malformed directive: unknown key %q (the declaration is the only field)", strings.TrimSpace(m))
 	}
-	if tmpl == "" {
-		return fmt.Errorf("malformed directive: missing signature template")
-	}
-	if m := keyPattern.FindString(result); strings.TrimSpace(m) == "with=" {
-		return fmt.Errorf("malformed directive: unknown key \"with=\" (every member is its own entry)")
-	}
-	if !ok || result == "" {
-		return fmt.Errorf("malformed directive: missing ` -> <result>` after the template (what it answers: `-> array`, `-> [dir, file]`, `-> undefined`)")
-	}
-	d.Result = result
-	sig, err := signature.Parse(tmpl)
-	if err != nil {
-		return err
-	}
-	if err := d.checkNativeParams(tmpl, sig); err != nil {
-		return err
-	}
-	d.Template, d.Sig = tmpl, sig
-	return nil
-}
-
-// checkNativeParams holds a native template to the convention the grammar no longer enforces: the grammar takes any
-// script identifier and lets the blank "_" repeat, a native declaration names every parameter in lowercase ASCII
-// snake_case ([a-z_][a-z0-9_]*) and each one once per reading. A native's optional parameters are a group
-// ("[, fill]"): the grammar's typed and marked parameters ("int n", "?x", "x = 1") are a script function's header.
-func (d *Directive) checkNativeParams(tmpl string, sig signature.Shape) error {
-	for _, r := range sig.Readings {
-		names := make([]string, 0, len(r.Params)+1)
-		for _, prm := range r.Params {
-			if prm.Type != "" || prm.Marked {
-				return fmt.Errorf("malformed directive: //kavun:%s %s %q: parameter %q is typed or marked optional, which a native template is not: write an optional group [, %s]", d.Kind, d.Name, tmpl, prm.Name, prm.Name)
-			}
-			names = append(names, prm.Name)
-		}
-		if r.Rest != "" {
-			if r.RestType != "" {
-				return fmt.Errorf("malformed directive: //kavun:%s %s %q: the rest %q is typed, which a native template is not", d.Kind, d.Name, tmpl, r.Rest)
-			}
-			names = append(names, r.Rest)
-		}
-		seen := make(map[string]bool, len(names))
-		for _, n := range names {
-			if !namePattern.MatchString(n) {
-				return fmt.Errorf("malformed directive: //kavun:%s %s %q: parameter name %q is not lowercase ASCII snake_case ([a-z_][a-z0-9_]*), which every native parameter name is", d.Kind, d.Name, tmpl, n)
-			}
-			if seen[n] {
-				return fmt.Errorf("malformed directive: //kavun:%s %s %q: parameter name %q repeats, and a native declaration names each parameter once", d.Kind, d.Name, tmpl, n)
-			}
-			seen[n] = true
-		}
-	}
-	return nil
+	return d.setHeader(spec)
 }
 
 func parsePurity(word string) (bool, error) {

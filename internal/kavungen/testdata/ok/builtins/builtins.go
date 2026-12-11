@@ -22,7 +22,7 @@ func builtinInt(vm core.VM, args []core.Value) (core.Value, error) { return core
 // | --- | --- |
 // | array | elements |
 //
-//kavun:builtin len slot=0 pure (x) -> int
+//kavun:builtin len slot=0 pure func(any x) int
 func builtinLen(vm core.VM, args []core.Value) (core.Value, error) { return core.Undefined, nil }
 
 // Answer the smallest of one sequence or of two or more values.
@@ -32,5 +32,5 @@ func builtinMin(vm core.VM, args []core.Value) (core.Value, error) { return core
 
 // Recover a raised error.
 //
-//kavun:builtin recover slot=41 impure () -> value
+//kavun:builtin recover slot=41 impure func() any
 func builtinRecover(vm core.VM, args []core.Value) (core.Value, error) { return core.Undefined, nil }

@@ -159,9 +159,7 @@ func emitGo(ctx *Context, m *packageModel, importPaths map[string]string) ([]byt
 				line = fmt.Sprintf("\tm.%s(\n\t\t%s, %d,\n\t\t%s,\n\t\t%s,\n\t)\n", method, id, d.Slot, quoteWrapped(d.Template, "\t\t"), d.GoFunc)
 			}
 			body.WriteString(line)
-			if d.Header {
-				fmt.Fprintf(&body, "\tm.Returns(%s, %s)\n", id, strconv.Quote(d.Result))
-			}
+			fmt.Fprintf(&body, "\tm.Returns(%s, %s)\n", id, strconv.Quote(d.Result))
 		}
 		for _, d := range m.moduleConsts {
 			fmt.Fprintf(&body, "\tm.Const(%s, %s)\n", ident(d.Name), d.GoVar)
@@ -266,12 +264,8 @@ func memberSources(t *typeModel) string {
 // (a long template), which gofmt keeps.
 const maxLine = 120
 
-// withResult answers the call that gives a header-declared entry its result declaration (FuncInfo.Result):
-// `.WithResult("bool")`; "" for one declared by a template and a result.
+// withResult answers the call that gives an entry its result declaration (FuncInfo.Result): `.WithResult("bool")`.
 func withResult(d Directive) string {
-	if !d.Header {
-		return ""
-	}
 	return ".WithResult(" + strconv.Quote(d.Result) + ")"
 }
 

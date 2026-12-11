@@ -6,9 +6,9 @@ The free builtin functions: the builtins root has no summary, its whole block is
 ## Functions
 
 - [`int(any x[, any default]) int`](#int)
-- [`len(x) -> int`](#len)
+- [`len(any x) int`](#len)
 - [`min(string | runes | bytes | array | range xs) any` / `min(any a, any b, any ...rest) any`](#min)
-- [`recover() -> value`](#recover)
+- [`recover() any`](#recover)
 
 <a id="int"></a>
 ### `int(any x[, any default]) int`
@@ -19,7 +19,7 @@ Convert to an int.
 - a float must be whole
 
 <a id="len"></a>
-### `len(x) -> int`
+### `len(any x) int`
 
 Answer the length.
 
@@ -35,6 +35,6 @@ Answer the length.
 Answer the smallest of one sequence or of two or more values.
 
 <a id="recover"></a>
-### `recover() -> value`
+### `recover() any`
 
 Recover a raised error.

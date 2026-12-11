@@ -545,8 +545,8 @@ var builtinNames = [...]string{
 
 // IsConversion reports whether id names a conversion: a member the free conversion `T(x)` of the same name calls
 // (`x.T()`). The name is the contract — every type's entry under one of these ids must be pure with the template
-// `([any default])` (declared `func([any default]) T`; `([default])` untyped), which type registration and the
-// generator both check (docs/conventions.md).
+// `([T ?default])` (declared `func([T ?default]) T ?value`), which type registration and the generator both check;
+// registration also accepts the untyped `([default])` in a table built by hand (docs/conventions.md).
 func IsConversion(id ID) bool {
 	switch id {
 	case members.Array, members.Bool, members.Byte, members.Bytes, members.Date, members.Decimal, members.Dict,

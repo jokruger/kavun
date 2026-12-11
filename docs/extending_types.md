@@ -971,12 +971,12 @@ except `record` (which has no members) declares the five universal members — `
 elements); `undefined` declares no `copy()`/`freeze()`. They let generic code call them without a type check; declare
 them on an embedder type as well. **A conversion's name is its contract**: a `Methods` entry named after a
 conversion (`array`, `bool`, `byte`, `bytes`, `date`, `decimal`, `dict`, `float`, `int`, `record`, `rune`, `runes`,
-`string`, `time` — `member.IsConversion`) must be pure with the template `([any default])` — the declaration
-`func([any default]) int` — or `([default])`, the same untyped (`int([any default])`, `string([any default])`, …), and
-`SetValueType` refuses the type with a `host` error otherwise — the free conversions
-are pure builtins and call that entry ([purity.md](purity.md#method-purity)), so a different operation cannot sit
-under a conversion's name; give it another name. The free spelling `int(x)` calls the entry when `x`'s type has it
-in its `Methods` table (a member answered only through the named `CallNamedMethod` hook is not seen), so the two
+`string`, `time` — `member.IsConversion`) `T` must be pure with the template `([T ?default])` — the declaration
+`func([T ?default]) T ?value`, its default a `T` or `undefined` (`int([int ?default])`, `string([string ?default])`,
+…) — or the untyped `([default])`, and `SetValueType` refuses the type with a `host` error otherwise — the free
+conversions are pure builtins and call that entry ([purity.md](purity.md#method-purity)), so a different operation
+cannot sit under a conversion's name; give it another name. The free spelling `int(x)` calls the entry when `x`'s type
+has it in its `Methods` table (a member answered only through the named `CallNamedMethod` hook is not seen), so the two
 answer the same. An embedder type (type id 192 and up) without the entry reaches the free form through
 its hooks instead (`AsInt`, `AsString`, `AsBytes`, `AsArray`, `AsTime`, … — `array(x)`
 wraps the value when `AsArray` declines); `dict(x)` and `record(x)` have no hook fallback. A module-owned type has

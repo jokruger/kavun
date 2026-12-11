@@ -735,7 +735,7 @@ func TestHostCallableKeepsEqualityAndTruth(t *testing.T) {
 				name := form[:strings.Index(form, "(")]
 				for v, tn := range map[string]string{"q": "box", "n": "counter", "a": "string-array"} {
 					src := "out = " + recv.src + "." + fmt.Sprintf(form, v)
-					// a header-declared receiver names the parameter and the static type name
+					// the refusal names the parameter and the static type name
 					param := map[string]string{"trim": "set", "trim_start": "set", "replace": "old", "split": "seps"}[name]
 					if param == "" {
 						param = "x"

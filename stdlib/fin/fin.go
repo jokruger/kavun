@@ -1234,10 +1234,7 @@ func finTieredRates(_ core.VM, args []core.Value) (core.Value, error) {
 //
 //kavun:fn tiered_charges slot=49 pure func() | func(string text) | func(array bands, decimal min, decimal max) fin.tiered_charges
 func finTieredCharges(_ core.VM, args []core.Value) (core.Value, error) {
-	if len(args) == 0 {
-		return NewTieredChargesValue(TieredChargesDefault), nil
-	}
-	return tieredChargesFrom("fin.tiered_charges", args)
+	return NewTieredChargesFrom("fin.tiered_charges", args)
 }
 
 // Build a [`fin.dated_rates`](kavun:type/fin.dated_rates) from its text form or band records; with no argument, the

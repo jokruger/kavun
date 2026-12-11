@@ -7,9 +7,9 @@ import "github.com/jokruger/kavun/core/member/members"
 // widgetMethods is the widget type's member table,
 // generated from the directives in widget_members.go.
 var widgetMethods = []Method{
-	members.IsTrue:  NewPureMethod("()", widgetIsTrue),
-	members.Len:     NewPureMethod("()", widgetLen),
-	members.Shuffle: NewMethod("(g)", widgetShuffle),
+	members.IsTrue:  NewPureMethod("()", widgetIsTrue).WithResult("bool"),
+	members.Len:     NewPureMethod("()", widgetLen).WithResult("int"),
+	members.Shuffle: NewMethod("(any g)", widgetShuffle).WithResult("widget"),
 	members.Splice: NewPureMethod(
 		"([int start[, int delete_count]]) | (int start, int delete_count, any ...items)",
 		widgetSplice,
@@ -18,5 +18,8 @@ var widgetMethods = []Method{
 		"(int n[, string | rune fill])",
 		widgetPadStart,
 	).WithResult("widget"),
-	members.PadEnd: NewPureMethod("(n[, fill])", widgetPadEnd),
+	members.PadEnd: NewPureMethod(
+		"(int n[, string | rune fill])",
+		widgetPadEnd,
+	).WithResult("widget"),
 }

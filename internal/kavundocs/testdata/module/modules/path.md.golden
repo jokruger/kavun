@@ -10,11 +10,11 @@ too: [`path_separator`](#path_separator) joins the parts.
 
 ## Functions
 
-- [`base(p) -> string`](#base)
+- [`base(string p) string`](#base)
 - [`join(string ...parts) string`](#join)
 
 <a id="base"></a>
-### `base(p) -> string`
+### `base(string p) string`
 
 Answer the last element.
 
@@ -29,16 +29,16 @@ path.join("a", "b")   // "a/b"
 
 ## Constants
 
-- [`path_list_separator -> rune`](#path_list_separator)
-- [`path_separator -> rune`](#path_separator)
+- [`rune path_list_separator`](#path_list_separator)
+- [`rune path_separator`](#path_separator)
 
 <a id="path_list_separator"></a>
-### `path_list_separator -> rune`
+### `rune path_list_separator`
 
 The separator of the paths in a list.
 
 <a id="path_separator"></a>
-### `path_separator -> rune`
+### `rune path_separator`
 
 The separator of path elements, written by [`join`](#join).
 

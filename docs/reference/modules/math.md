@@ -379,153 +379,153 @@ math.yn(1 << 17, 1.0)   // Error: invalid_value
 
 ## Constants
 
-- [`e -> float`](#e)
-- [`ln10 -> float`](#ln10)
-- [`ln2 -> float`](#ln2)
-- [`log10e -> float`](#log10e)
-- [`log2e -> float`](#log2e)
-- [`max_float32 -> float`](#max_float32)
-- [`max_float64 -> float`](#max_float64)
-- [`max_int -> int`](#max_int)
-- [`max_int16 -> int`](#max_int16)
-- [`max_int32 -> int`](#max_int32)
-- [`max_int64 -> int`](#max_int64)
-- [`max_int8 -> int`](#max_int8)
-- [`min_int -> int`](#min_int)
-- [`min_int16 -> int`](#min_int16)
-- [`min_int32 -> int`](#min_int32)
-- [`min_int64 -> int`](#min_int64)
-- [`min_int8 -> int`](#min_int8)
-- [`phi -> float`](#phi)
-- [`pi -> float`](#pi)
-- [`smallest_nonzero_float32 -> float`](#smallest_nonzero_float32)
-- [`smallest_nonzero_float64 -> float`](#smallest_nonzero_float64)
-- [`sqrt2 -> float`](#sqrt2)
-- [`sqrt_e -> float`](#sqrt_e)
-- [`sqrt_phi -> float`](#sqrt_phi)
-- [`sqrt_pi -> float`](#sqrt_pi)
+- [`float e`](#e)
+- [`float ln10`](#ln10)
+- [`float ln2`](#ln2)
+- [`float log10e`](#log10e)
+- [`float log2e`](#log2e)
+- [`float max_float32`](#max_float32)
+- [`float max_float64`](#max_float64)
+- [`int max_int`](#max_int)
+- [`int max_int16`](#max_int16)
+- [`int max_int32`](#max_int32)
+- [`int max_int64`](#max_int64)
+- [`int max_int8`](#max_int8)
+- [`int min_int`](#min_int)
+- [`int min_int16`](#min_int16)
+- [`int min_int32`](#min_int32)
+- [`int min_int64`](#min_int64)
+- [`int min_int8`](#min_int8)
+- [`float phi`](#phi)
+- [`float pi`](#pi)
+- [`float smallest_nonzero_float32`](#smallest_nonzero_float32)
+- [`float smallest_nonzero_float64`](#smallest_nonzero_float64)
+- [`float sqrt2`](#sqrt2)
+- [`float sqrt_e`](#sqrt_e)
+- [`float sqrt_phi`](#sqrt_phi)
+- [`float sqrt_pi`](#sqrt_pi)
 
 <a id="e"></a>
-### `e -> float`
+### `float e`
 
 Euler's number, the base of the natural logarithm.
 
 <a id="ln10"></a>
-### `ln10 -> float`
+### `float ln10`
 
 The natural logarithm of 10.
 
 <a id="ln2"></a>
-### `ln2 -> float`
+### `float ln2`
 
 The natural logarithm of 2.
 
 <a id="log10e"></a>
-### `log10e -> float`
+### `float log10e`
 
 The base-10 logarithm of [`e`](#e), 1 / [`ln10`](#ln10).
 
 <a id="log2e"></a>
-### `log2e -> float`
+### `float log2e`
 
 The base-2 logarithm of [`e`](#e), 1 / [`ln2`](#ln2).
 
 <a id="max_float32"></a>
-### `max_float32 -> float`
+### `float max_float32`
 
 The largest finite 32-bit float, about 3.4e38.
 
 <a id="max_float64"></a>
-### `max_float64 -> float`
+### `float max_float64`
 
 The largest finite `float`, about 1.8e308.
 
 <a id="max_int"></a>
-### `max_int -> int`
+### `int max_int`
 
 The largest integer of the host's word size: [`max_int64`](#max_int64) on a 64-bit platform.
 
 <a id="max_int16"></a>
-### `max_int16 -> int`
+### `int max_int16`
 
 The largest 16-bit signed integer, 32767.
 
 <a id="max_int32"></a>
-### `max_int32 -> int`
+### `int max_int32`
 
 The largest 32-bit signed integer, 2147483647.
 
 <a id="max_int64"></a>
-### `max_int64 -> int`
+### `int max_int64`
 
 The largest 64-bit signed integer, 9223372036854775807: the largest `int`.
 
 <a id="max_int8"></a>
-### `max_int8 -> int`
+### `int max_int8`
 
 The largest 8-bit signed integer, 127.
 
 <a id="min_int"></a>
-### `min_int -> int`
+### `int min_int`
 
 The smallest integer of the host's word size: [`min_int64`](#min_int64) on a 64-bit platform.
 
 <a id="min_int16"></a>
-### `min_int16 -> int`
+### `int min_int16`
 
 The smallest 16-bit signed integer, -32768.
 
 <a id="min_int32"></a>
-### `min_int32 -> int`
+### `int min_int32`
 
 The smallest 32-bit signed integer, -2147483648.
 
 <a id="min_int64"></a>
-### `min_int64 -> int`
+### `int min_int64`
 
 The smallest 64-bit signed integer, -9223372036854775808: the smallest `int`.
 
 <a id="min_int8"></a>
-### `min_int8 -> int`
+### `int min_int8`
 
 The smallest 8-bit signed integer, -128.
 
 <a id="phi"></a>
-### `phi -> float`
+### `float phi`
 
 The golden ratio, (1 + √5) / 2.
 
 <a id="pi"></a>
-### `pi -> float`
+### `float pi`
 
 The ratio of a circle's circumference to its diameter.
 
 <a id="smallest_nonzero_float32"></a>
-### `smallest_nonzero_float32 -> float`
+### `float smallest_nonzero_float32`
 
 The smallest positive 32-bit float, about 1.4e-45 (a subnormal).
 
 <a id="smallest_nonzero_float64"></a>
-### `smallest_nonzero_float64 -> float`
+### `float smallest_nonzero_float64`
 
 The smallest positive `float`, about 4.9e-324 (a subnormal).
 
 <a id="sqrt2"></a>
-### `sqrt2 -> float`
+### `float sqrt2`
 
 The square root of 2.
 
 <a id="sqrt_e"></a>
-### `sqrt_e -> float`
+### `float sqrt_e`
 
 The square root of [`e`](#e).
 
 <a id="sqrt_phi"></a>
-### `sqrt_phi -> float`
+### `float sqrt_phi`
 
 The square root of [`phi`](#phi).
 
 <a id="sqrt_pi"></a>
-### `sqrt_pi -> float`
+### `float sqrt_pi`
 
 The square root of [`pi`](#pi).

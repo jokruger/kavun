@@ -253,7 +253,7 @@ The directive kinds:
 | `//kavun:builtin <name> slot=<n> pure\|impure func(<params>) <result>` | on the builtin body | one free builtin function |
 | `//kavun:module <name> id=<go ident> pure\|impure` | free-standing, in the module package | the module, its type id and its default grant; its doc block heads the module page |
 | `//kavun:fn <name> slot=<n> pure\|impure func(<params>) <result>` | on the module function body | one module function |
-| `//kavun:const <name> -> <type>` | on the package-level `var` holding the value, in the module package | one module constant |
+| `//kavun:const <type> <name>` | on the package-level `var` holding the value, in the module package | one module constant |
 | `//kavun:names` | on a package-level `var` holding a `map[member.ID]string{Key: "name", …}` literal | an embedder's member names |
 
 **A native function is declared with the header a script function has**, parsed by the compiler's parser
@@ -309,13 +309,11 @@ written, joined by ` | `: `(int n, string | rune fill = ' ')`, `() | (int stop) 
 templates](#arity-and-templates)), and `kavun-gen` checks that the counts `signature.Parse` derives from it are the
 counts the parsed headers accept. The result declaration as written is the callable's `FuncInfo.Result` (the
 generated tables set it: `NewPureMethod(…).WithResult("string")`, `NewBuiltinFunction(…).WithResult(…)`,
-`m.Returns(id, …)`); a callable declared in the untyped form declares none. The declaration states the contract; the
-**body enforces it**, through the
+`m.Returns(id, …)`). The declaration states the contract; the **body enforces it**, through the
 parameter readers (`IntArg`, `TextArg`, …) — the engine does not check, convert or fill defaults for a native.
 
-A declaration may also be written as an untyped template and a result: `//kavun:member pad_start pure (n[,
-fill]) -> array`. The template takes names only (no type, no `?name`, no default: an optional parameter is a group)
-under the same name rules, and `-> <result>` is free text for the page.
+A declaration that is no function header — a bare template and a result, `(n[, fill]) -> array` — is refused, and
+the error names the header to write.
 
 `pure`/`impure` is the purity claim (the optimizer may fold a `pure` entry — [purity.md](purity.md)).
 `go generate ./...` runs two tools in turn (`gen.go`):
@@ -341,14 +339,17 @@ tool links `core`).
 
 A module constant is a package-level `var` holding its value, its doc comment the same summary, body and directive
 (one `var`, one name; a Go `const` cannot hold a `core.Value` and is refused). Its name is a bound member name not
-taken by a function of the same module; `-> <type>` is free text for the page, like a result. The module's `init()`
-calls `m.Const(members.<Name>, <var>)` for each; the module page lists them under `## Constants`, after the
-functions.
+taken by a function of the same module. It is declared as a typed variable is, a type expression and the name
+(`float pi`, `string | rune sep`), parsed by the compiler's parser (`parser.ParseTypedName`) and written in the
+spelling it renders; its type names are checked as a header's are, `undefined` is refused, and no `?`, `...` or value
+follows the name. `TestReferenceMatchesRuntime` holds each constant's value to its declared type, by the rule of a
+declared result (`examples.ResultHolds`). The module's `init()` calls `m.Const(members.<Name>, <var>)` for each; the
+module page lists them under `## Constants`, each headed by its declaration (`float pi`), after the functions.
 
 ```go
 // The ratio of a circle's circumference to its diameter.
 //
-//kavun:const pi -> float
+//kavun:const float pi
 var constPi = core.FloatValue(math.Pi)
 ```
 
@@ -385,15 +386,16 @@ without `id=` or whose bare `id=` the package does not declare, a member, `fn` o
 builtin member name nor declared by a `//kavun:names` of the run (nor, from another package, under an exported key),
 a `//kavun:names` that is not a `map[member.ID]string` literal of constant keys and string-literal member names, or
 that declares a builtin member name or a name or key twice, a duplicate member, slot or constant, a constant named
-like a function of its module, a `//kavun:const` that is not on a package-level `var` of one name in a module
-package, a missing or two-sentence summary, a `#`/`##` heading outside a type, module or builtins block, a root
+like a function of its module, a `//kavun:const` that is not a type expression and a name (`<name> -> <type>`
+included: the error writes `<type> <name>`) or not on a package-level `var` of one name in a module package, a
+missing or two-sentence summary, a `#`/`##` heading outside a type, module or builtins block, a root
 block's `##` heading named like the entry list the docs tool adds to that page (`## Members` on a type with
 members, `## Functions` on a module or the builtins, `## Constants` on a module with constants; any letter case),
 an indented line outside a fenced block, a `~~~` fence, a `go` fence with anything after the language but the
 `norun` marker, a members file that declares no member, a `pure` member named `_in_place`, and a member named after a conversion (`member.IsConversion`: `array`,
 `bool`, `byte`, `bytes`, `date`, `decimal`, `dict`, `float`, `int`, `record`, `rune`, `runes`, `string`, `time`)
-that is not `pure` `func([T ?default]) T ?value`, `T` its own name (or, untyped, the template `([default])`); in the
-header form, everything listed above it; and on links (below): a relative link, a `kavun:` link that names
+that is not `pure` `func([T ?default]) T ?value`, `T` its own name; a declaration that is no function header, and in
+a header everything listed above it; and on links (below): a relative link, a `kavun:` link that names
 nothing the run declares, and a root-block heading whose anchor is an entry's name on the same page.
 
 Lists are single-level, and a list must be followed by a blank line: an unindented line right after a list item
@@ -402,8 +404,8 @@ continues that item (CommonMark lazy continuation), which the generator cannot t
 #### Native declarations are probed
 
 The engine checks a script function's arguments and results against its header; a native's body enforces its own,
-through the parameter readers. Three tests hold every native declared by a function header — every `Methods` entry,
-builtin and module function the runtime tables hold — to its declaration:
+through the parameter readers. Three tests hold every native — every `Methods` entry, builtin and module function the
+runtime tables hold, each declared by a function header — to its declaration:
 
 | probe | holds |
 | --- | --- |
@@ -427,8 +429,7 @@ the process, changes its environment or working directory, waits, reads or write
 starts or signals a process — every `fs` and `io` function, `os.exit`, `os.chdir`, `os.set_env` / `unset_env` /
 `clear_env`, `clock.sleep`, `exec.exec` / `start_process` / `get_process`, and those members of `fs.file`,
 `exec.command` and `exec.process`. The rest of the world modules (an environment read, the clock, a path lookup)
-and the members that only read a handle are probed. A name in the list that is no callable fails. A native declared
-in the untyped form carries no types and is not probed.
+and the members that only read a handle are probed. A name in the list that is no callable fails.
 
 Converting a native to a header follows two rules besides the probes': every parameter reader is given the
 parameter's NAME as its position (`TextArg("format", "spec", …)`, never an ordinal such as `"first"`), so a refusal
@@ -553,7 +554,7 @@ that kind. The render is the binary's truth: a page that spells a value differen
 
 A `// =>` line whose expression is a call of the native the block documents — `x.name(…)` on a receiver of the
 member's type, `m.name(…)` on the module for a module function, `name(…)` for a builtin — is also checked against the native's
-declared result when it is declared by a function header: its value must be of a declared type, as is (`any` holds
+declared result: its value must be of a declared type, as is (`any` holds
 every value, a `?` result `undefined` too, `undefined` declares no value; several results are an array of as many
 values, each of its result's type). This is the result probe ([Native declarations are
 probed](#native-declarations-are-probed)); a line that calls something else (`x := true.format()`, a same-named
@@ -802,10 +803,10 @@ range — and the trailing `default`, of the result's type: `first([any default]
 The free conversion builtins (`vm/builtins.go`) do not implement the conversions a second time: `T(x)` calls
 `x`'s `T` entry through the dispatcher whenever the type has one, so the two spellings cannot drift. **The name is
 the contract**: a member named after a conversion (`member.IsConversion`) is that conversion, so it is `pure`
-`func([T ?default]) T ?value` — it answers exactly a `T`, and its default is a `T` or `undefined` (the untyped
-`([default])`, which takes any default, is accepted too until every declaration is converted) — `kavun-gen` refuses any other
-declaration of it with file:line, and type registration
-(`SetValueType`, a builtin or module-owned type's descriptor) refuses such a `Methods` entry
+`func([T ?default]) T ?value` — it answers exactly a `T`, and its default is a `T` or `undefined` — `kavun-gen`
+refuses any other declaration of it with file:line, and type registration (`SetValueType`, a builtin or
+module-owned type's descriptor) refuses such a `Methods` entry unless it is pure with the template `([T ?default])`
+or, in a table built by hand, the untyped `([default])`
 ([purity.md](purity.md#method-purity)). A module's own functions are not held to it: they are never conversions. The
 free builtin keeps only what has no member: the zero value, the construction
 parameters of its second argument, `undefined`, `record`, and an embedder type's hook fallback.

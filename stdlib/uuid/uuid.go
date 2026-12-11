@@ -51,27 +51,27 @@ import (
 
 // The name space for fully-qualified domain names, `6ba7b810-9dad-11d1-80b4-00c04fd430c8` (RFC 9562 §6.6).
 //
-//kavun:const namespace_dns -> uuid
+//kavun:const uuid namespace_dns
 var constNamespaceDNS = core.UUIDValue(gouuid.MustParse("6ba7b810-9dad-11d1-80b4-00c04fd430c8"))
 
 // The name space for URLs, `6ba7b811-9dad-11d1-80b4-00c04fd430c8` (RFC 9562 §6.6).
 //
-//kavun:const namespace_url -> uuid
+//kavun:const uuid namespace_url
 var constNamespaceURL = core.UUIDValue(gouuid.MustParse("6ba7b811-9dad-11d1-80b4-00c04fd430c8"))
 
 // The name space for ISO OIDs, `6ba7b812-9dad-11d1-80b4-00c04fd430c8` (RFC 9562 §6.6).
 //
-//kavun:const namespace_oid -> uuid
+//kavun:const uuid namespace_oid
 var constNamespaceOID = core.UUIDValue(gouuid.MustParse("6ba7b812-9dad-11d1-80b4-00c04fd430c8"))
 
 // The name space for X.500 distinguished names, `6ba7b814-9dad-11d1-80b4-00c04fd430c8` (RFC 9562 §6.6).
 //
-//kavun:const namespace_x500 -> uuid
+//kavun:const uuid namespace_x500
 var constNamespaceX500 = core.UUIDValue(gouuid.MustParse("6ba7b814-9dad-11d1-80b4-00c04fd430c8"))
 
 // The Max UUID, `ffffffff-ffff-ffff-ffff-ffffffffffff` (RFC 9562 §5.10); the Nil UUID is `uuid()`.
 //
-//kavun:const max_uuid -> uuid
+//kavun:const uuid max_uuid
 var constMaxUUID = core.UUIDValue(gouuid.Max())
 
 // generatorArg reads the generator parameter g of the generating functions, declared `rand.generator`.

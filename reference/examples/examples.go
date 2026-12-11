@@ -12,8 +12,7 @@
 //
 // A `// =>` line whose expression is a call of the declaration the block documents — `x.name(…)` on a receiver of
 // the member's type, `m.name(…)` on the module for a module function, `name(…)` for a builtin — is also checked against that
-// declaration's result type when it is declared by a function header (Example.Callable): the value must be of a
-// declared type (LineResultType).
+// declaration's result type (Example.Callable): the value must be of a declared type (LineResultType).
 //
 // A render may be followed by a note after " — " (`[1, 2] — spreads`), which is prose. A block that is not a
 // runnable script (a fragment, pseudo-code, placeholders) is fenced ```go norun, optionally followed by the reason;

@@ -15,7 +15,7 @@ import (
 	"github.com/jokruger/kavun/signature"
 )
 
-// The header form of a function-declaring directive: the declaration is a script function's header,
+// The declaration of a function-declaring directive is a script function's header,
 //
 //	//kavun:member pad_start pure func(int n, string | rune fill = ' ') string
 //	//kavun:builtin range slot=3 pure func() | func(int stop) | func(int start, int stop, int step = 1) range
@@ -28,15 +28,15 @@ import (
 // template's readings (signature.Parse), which reads both. The template is the parameter lists as written, joined by
 // " | ": "(int n, string | rune fill = ' ')", the callable's template in count errors and in the reference.
 
-// headerKeyword starts a declaration in the header form.
+// headerKeyword starts a declaration.
 const headerKeyword = "func"
 
-// isHeaderForm reports whether a function-declaring directive's declaration is in the header form.
+// isHeaderForm reports whether a function-declaring directive's declaration starts as a function header.
 func isHeaderForm(decl string) bool {
 	return strings.HasPrefix(decl, headerKeyword+"(")
 }
 
-// conversionHeader is the declaration of a conversion member (member.IsConversion) T in the header form: it answers
+// conversionHeader is the declaration of a conversion member (member.IsConversion) T: it answers
 // exactly a T, and its trailing default — answered when the receiver does not convert — is a T or undefined:
 // `func([int ?default]) int ?value`.
 func conversionHeader(t string) string {
@@ -44,18 +44,12 @@ func conversionHeader(t string) string {
 }
 
 // isConversionDecl reports whether a member directive is declared as a conversion member (member.IsConversion) must
-// be: pure, conversionHeader(T) in the header form — T the member's own name —, or `([default]) -> …` in the other.
+// be: pure, conversionHeader(T) — T the member's own name.
 func isConversionDecl(d Directive) bool {
-	if !d.Pure {
-		return false
-	}
-	if !d.Header {
-		return d.Template == conversionTemplate
-	}
-	return d.Template == "(["+d.Name+" ?default])" && len(d.Results) == 1 && d.Results[0] == reference.Result{Name: "value", Type: d.Name, Soft: true}
+	return d.Pure && d.Template == "(["+d.Name+" ?default])" && len(d.Results) == 1 && d.Results[0] == reference.Result{Name: "value", Type: d.Name, Soft: true}
 }
 
-// setHeader fills the template, signature, result and results of a directive declared in the header form; decl is
+// setHeader fills the template, signature, result and results of a function-declaring directive; decl is
 // the declaration as written. It refuses what a native declaration may not write: an untyped parameter, a name
 // that is not lowercase ASCII snake_case or repeats, `undefined` but as a whole result, `any` combined with other
 // types, a named result with a value, a missing result, a result spelled otherwise than the parser renders it — and
@@ -163,14 +157,13 @@ func (d *Directive) setHeader(decl string) error {
 		}
 	}
 
-	d.Header = true
 	d.Template, d.Sig = tmpl, sig
 	d.Result, d.Results = results, out
 	d.TypeNames = typeNames
 	return nil
 }
 
-// splitHeaders splits a declaration in the header form into the parameter list of each header, verbatim with its
+// splitHeaders splits a declaration into the parameter list of each header, verbatim with its
 // parentheses, and the result declaration written after the last one.
 func splitHeaders(decl string) (lists []string, results string, err error) {
 	rest := decl

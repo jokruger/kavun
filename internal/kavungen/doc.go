@@ -16,7 +16,7 @@
 //	//kavun:builtin <name> slot=<n> pure|impure func(<params>) <result> on the builtin body
 //	//kavun:module <name> id=<go ident> pure|impure                     free-standing: the package's module
 //	//kavun:fn <name> slot=<n> pure|impure func(<params>) <result>      on the module function body
-//	//kavun:const <name> -> <type>                                      on the package-level var holding the value
+//	//kavun:const <type> <name>                                         on the package-level var holding the value
 //	//kavun:names                                                       on a package-level map[member.ID]string var
 //
 // A type's members live in <stem>_members.go, or in the root file <stem>.go itself (a module-owned type keeps its
@@ -26,15 +26,14 @@
 //
 // A member, builtin or fn is declared by a function header, `func(int n, string | rune fill = ' ') string` (header.go:
 // parsed by the compiler's parser, several headers joined by " | ", the optional group "[, T name]"); its template —
-// the table's, the reference's, the count error's — is the header's parameter lists as written, joined by " | ". It
-// may also be declared by a signature template and a result, `(n[, fill]) -> array`: the template (signature.Parse)
-// held to the native convention the grammar does not enforce — every parameter name lowercase ASCII snake_case
-// ([a-z_][a-z0-9_]*), each once per reading (the blank "_" included), none typed or marked (checkNativeParams) —
-// and the result after ` -> ` free text to the end of the line (`-> array`, `-> [dir, file]`, `-> value`),
-// documentation only: it reaches the reference, never the table. Source order carries no meaning: entries may sit anywhere in their
-// files, and the reference lists them alphabetically. The generated kavun_gen.go holds, per package: `var <stem>Methods =
-// []Method{…}` for each type with a members file (its descriptor says `Methods: <stem>Methods,`; a type whose
-// <stem>_members.go does not exist — record — gets no table, and its descriptor is untouched; a members file
+// the table's, the reference's, the count error's — is the header's parameter lists as written, joined by " | ". Every
+// parameter is typed (`any x` for any value) and named in lowercase ASCII snake_case ([a-z_][a-z0-9_]*), each once per
+// header; the result declaration is required (`undefined` when it answers no value) and reaches the table
+// (FuncInfo.Result) and the reference. A declaration that is no header — a bare template and a result,
+// `(n[, fill]) -> array` — is refused. Source order carries no meaning: entries may sit anywhere in their files, and the reference
+// lists them alphabetically. The generated kavun_gen.go holds, per package: `var <stem>Methods = []Method{…}` for each
+// type with a members file (its descriptor says `Methods: <stem>Methods,`; a type whose <stem>_members.go does not
+// exist — record — gets no table, and its descriptor is untouched; a members file
 // that exists must declare at least one member), an init that fills the builtin function table, and an init that
 // declares and registers the module.
 //
@@ -59,11 +58,13 @@
 //
 // A module constant is a package-level var holding its core.Value, in a module package, the directive in the var's
 // doc comment (no blank line between them): one var, one name — a Go const cannot hold a core.Value and is refused.
-// Its name is a member name (below), unique in the module (a function of the same name is refused); `-> <type>` is
-// free text, documentation only; its doc block is an entry's, summary required. The module's init calls
-// `m.Const(<id>, <var>)` for each (members.<Name>, or a //kavun:names key), by name, after the functions. A module package that needs more (owned
-// types) declares `func moduleExtras(m *core.ModuleBuilder)`; the generated init calls it last, before Register. A
-// constant added there by hand works but is not in the reference.
+// Its name is a member name (below), unique in the module (a function of the same name is refused). It is declared as a
+// typed variable is, `float pi`: parsed by the compiler's parser (parser.ParseTypedName), the type held to a header's
+// rules (its names checked, `undefined` refused) and written in the parser's spelling; its doc block is an entry's,
+// summary required. The module's init calls `m.Const(<id>, <var>)` for each (members.<Name>, or a //kavun:names key),
+// by name, after the functions. A module package that needs more (owned types) declares
+// `func moduleExtras(m *core.ModuleBuilder)`; the generated init calls it last, before Register. A constant added there
+// by hand works but is not in the reference.
 //
 // A root block (type, module, builtins) may have its own `##` sections, but not one named like the entry list
 // kavun-docs adds to its page (`## Members`, `## Functions`, `## Constants` on a module with constants), nor any heading whose slug (reference.Slug) is the name

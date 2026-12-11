@@ -52,10 +52,10 @@ import("mymod").gadget(3)   // => gadget(3)
 
 ## Constants
 
-- [`label -> string`](#label)
+- [`string label`](#label)
 
 <a id="label"></a>
-### `label -> string`
+### `string label`
 
 The module's label, a [`string`](https://github.com/jokruger/kavun/blob/main/docs/reference/types/string.md).
 

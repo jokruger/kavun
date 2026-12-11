@@ -21,6 +21,6 @@ var _ = func() bool {
 // gadgetMethods is the gadget type's member table,
 // generated from the directives in gadget_members.go.
 var gadgetMethods = []core.Method{
-	members.Len:  core.NewPureMethod("()", gadgetLen),
-	MemberDouble: core.NewPureMethod("()", gadgetDouble),
+	members.Len:  core.NewPureMethod("()", gadgetLen).WithResult("int"),
+	MemberDouble: core.NewPureMethod("()", gadgetDouble).WithResult("int"),
 }

@@ -6,7 +6,7 @@ A gadget: the fixture for a type declared outside package core.
 ## Members
 
 - [`format([string spec]) string`](#format)
-- [`len() -> int`](#len)
+- [`len() int`](#len)
 
 <a id="format"></a>
 ### `format([string spec]) string`
@@ -14,6 +14,6 @@ A gadget: the fixture for a type declared outside package core.
 Render the gadget.
 
 <a id="len"></a>
-### `len() -> int`
+### `len() int`
 
 Answer the number of parts.

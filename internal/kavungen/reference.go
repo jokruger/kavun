@@ -122,11 +122,11 @@ func buildReference(models []*packageModel, origin, coreVersion, docsURL string,
 	return ref, errs
 }
 
-// checkTypeNames refuses a type name a header-form declaration writes (Directive.TypeNames) that names no type: a
-// name is a type when it is a builtin type's (value.IsBuiltinTypeName: the table core's type-name registry is built
-// from), the run declares it (//kavun:type, a module-owned or embedder type included) or a loaded reference does. A
-// partial run does not see every type of its module, so there an unknown name is not checked, as a link whose
-// target it may not see.
+// checkTypeNames refuses a type name a function-declaring or const directive writes (Directive.TypeNames) that names no
+// type: a name is a type when it is a builtin type's (value.IsBuiltinTypeName: the table core's type-name registry is
+// built from), the run declares it (//kavun:type, a module-owned or embedder type included) or a loaded reference does.
+// A partial run does not see every type of its module, so there an unknown name is not checked, as a link whose target
+// it may not see.
 func checkTypeNames(models []*packageModel, types map[string]Directive, loaded []*reference.Reference, partial bool, errs *errorList) {
 	if partial {
 		return
@@ -160,6 +160,7 @@ func checkTypeNames(models []*packageModel, types map[string]Directive, loaded [
 		}
 		check(m.builtinFuncs)
 		check(m.moduleFuncs)
+		check(m.moduleConsts)
 	}
 }
 

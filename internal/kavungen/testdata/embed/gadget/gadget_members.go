@@ -12,7 +12,7 @@ import (
 // g.double()   // => 42
 // ```
 //
-//kavun:member double pure () -> int
+//kavun:member double pure func() int
 func gadgetDouble(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (core.Value, error) {
 	return core.IntValue(2 * int64(v.Data)), nil
 }
@@ -23,7 +23,7 @@ func gadgetDouble(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (core.Va
 // g.len()
 // ```
 //
-//kavun:member len pure () -> int
+//kavun:member len pure func() int
 func gadgetLen(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (core.Value, error) {
 	return core.IntValue(int64(v.Data)), nil
 }

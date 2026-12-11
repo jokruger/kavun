@@ -33,27 +33,27 @@ import (
 
 // The operating system the host runs on, as Go names it: `"linux"`, `"darwin"`, `"windows"`, ….
 //
-//kavun:const platform -> string
+//kavun:const string platform
 var constPlatform = core.NewStringValue(runtime.GOOS)
 
 // The processor architecture the host runs on, as Go names it: `"amd64"`, `"arm64"`, ….
 //
-//kavun:const arch -> string
+//kavun:const string arch
 var constArch = core.NewStringValue(runtime.GOARCH)
 
 // The platform's separator of path elements: `'/'`, or `'\\'` on Windows.
 //
-//kavun:const path_separator -> rune
+//kavun:const rune path_separator
 var constPathSeparator = core.RuneValue(os.PathSeparator)
 
 // The platform's separator of the paths in a list such as `PATH`: `':'`, or `';'` on Windows.
 //
-//kavun:const path_list_separator -> rune
+//kavun:const rune path_list_separator
 var constPathListSeparator = core.RuneValue(os.PathListSeparator)
 
 // The name of the platform's null device: `"/dev/null"`, or `"NUL"` on Windows.
 //
-//kavun:const dev_null -> string
+//kavun:const string dev_null
 var constDevNull = core.NewStringValue(os.DevNull)
 
 // Answer the command-line arguments, an array of `string`s.

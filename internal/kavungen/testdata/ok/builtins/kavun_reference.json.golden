@@ -60,20 +60,26 @@
         "name": "len",
         "pure": true,
         "signature": {
-          "template": "(x)",
+          "template": "(any x)",
           "arity": 1,
           "variadic": false,
           "readings": [
             {
               "params": [
                 {
-                  "name": "x"
+                  "name": "x",
+                  "type": "any"
                 }
               ]
             }
           ]
         },
         "result": "int",
+        "results": [
+          {
+            "type": "int"
+          }
+        ],
         "summary": "Answer the length.",
         "doc": [
           {
@@ -144,7 +150,12 @@
             }
           ]
         },
-        "result": "value",
+        "result": "any",
+        "results": [
+          {
+            "type": "any"
+          }
+        ],
         "summary": "Recover a raised error.",
         "doc": [],
         "pos": {

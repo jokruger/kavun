@@ -25,27 +25,27 @@ w.len()   // 0
 
 ## Members
 
-- [`is_true() -> bool`](#is_true)
-- [`len() -> int`](#len)
-- [`pad_end(n[, fill]) -> widget`](#pad_end)
+- [`is_true() bool`](#is_true)
+- [`len() int`](#len)
+- [`pad_end(int n[, string | rune fill]) widget`](#pad_end)
 - [`pad_start(int n[, string | rune fill]) widget`](#pad_start)
-- [`shuffle(g) -> widget`](#shuffle)
+- [`shuffle(any g) widget`](#shuffle)
 - [`splice([int start[, int delete_count]]) widget` / `splice(int start, int delete_count, any ...items) widget`](#splice)
 
 <a id="is_true"></a>
-### `is_true() -> bool`
+### `is_true() bool`
 
 Report truthiness.
 
 A wrapper's doc block is rendered like any other.
 
 <a id="len"></a>
-### `len() -> int`
+### `len() int`
 
 Answer the number of parts.
 
 <a id="pad_end"></a>
-### `pad_end(n[, fill]) -> widget`
+### `pad_end(int n[, string | rune fill]) widget`
 
 Pad at the back until length `n`.
 
@@ -78,7 +78,7 @@ w.each(func(x) {
 Pad at the front until length `n`; see [`pad_end`](#pad_end).
 
 <a id="shuffle"></a>
-### `shuffle(g) -> widget`
+### `shuffle(any g) widget`
 
 Shuffle the parts with the generator `g`.
 

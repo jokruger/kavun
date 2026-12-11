@@ -7,7 +7,7 @@ import (
 
 // Answer the number of parts.
 //
-//kavun:member len pure () -> int
+//kavun:member len pure func() int
 func gadgetLen(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	return v, nil
 }

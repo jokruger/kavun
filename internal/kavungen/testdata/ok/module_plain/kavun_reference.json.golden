@@ -18,20 +18,26 @@
           "name": "get_env",
           "pure": false,
           "signature": {
-            "template": "(name)",
+            "template": "(string name)",
             "arity": 1,
             "variadic": false,
             "readings": [
               {
                 "params": [
                   {
-                    "name": "name"
+                    "name": "name",
+                    "type": "string"
                   }
                 ]
               }
             ]
           },
           "result": "string",
+          "results": [
+            {
+              "type": "string"
+            }
+          ],
           "summary": "Answer an environment variable.",
           "doc": [],
           "pos": {

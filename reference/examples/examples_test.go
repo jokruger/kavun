@@ -187,14 +187,14 @@ func TestRunCheckFields(t *testing.T) {
 	}
 }
 
-// TestRunResultType: the result check — a `// =>` line that calls the header-declared declaration its example
-// documents (on a receiver of the member's type, of a module function, of a builtin) gets a second check, that its
-// value is of the declared result type; any other line, and a declaration of the template form, gets none.
+// TestRunResultType: the result check — a `// =>` line that calls the declaration its example documents (on a
+// receiver of the member's type, of a module function, of a builtin) gets a second check, that its value is of the
+// declared result type; any other line gets none. A declaration without results is a problem.
 func TestRunResultType(t *testing.T) {
 	results := func(rs ...reference.Result) *reference.Callable {
 		c := &reference.Callable{Name: "f", Results: rs}
 		if len(rs) == 0 {
-			c.Result = "free text" // the template form
+			c.Result = "free text" // no results: what reference.Read refuses
 		}
 		for i, r := range rs {
 			if i > 0 {
@@ -248,8 +248,8 @@ func TestRunResultType(t *testing.T) {
 			"x.go:11: `f()` => 1\nx.go:11: `f()` is of the declared result any"},
 		{"an unknown type name", named("f", results(reference.Result{Type: "nope"})), "", "", "f := func() { return 1 }\nf()   // => 1", 1, true,
 			"x.go:11: the declared result nope: unknown type name \"nope\"\nx.go:11: `f()` => 1"},
-		{"the template form", named("format", results()), "bool", "", `true.format()   // => "true"`, 1, false,
-			"x.go:10: `true.format()` => \"true\""},
+		{"no results (reference.Read refuses it)", named("format", results()), "bool", "", `true.format()   // => "true"`, 1, true,
+			"x.go:10: the declared result free text: format declares no results\nx.go:10: `true.format()` => \"true\""},
 		{"no call of the declaration", named("format", results(i)), "bool", "", "x := true.format()   // => \"true\"\n(true.format)()   // => \"true\"\n[true].map(format)   // => [\"true\"]", 3, false,
 			"x.go:10: `x := true.format()` => \"true\"\nx.go:11: `(true.format)()` => \"true\"\nx.go:12: `[true].map(format)` => [\"true\"]"},
 	}

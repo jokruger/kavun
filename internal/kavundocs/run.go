@@ -12,10 +12,10 @@
 // function_matrix.md. A type, module or builtins page is its title, the root block (summary — for a module, then
 // its grant line — then the body), then `## Members` (`## Functions`): an index with one linked line per entry, then
 // one entry each in alphabetical (byte) order — an explicit anchor <a id="name"></a>, a `###` heading holding the
-// signature in code (every reading of the template as name(reading) -> result, joined by " / "), then the summary
-// and the body. A type with no members has no `## Members`. A module with constants has `## Constants` after its
-// functions, in the same form, each heading holding the name and the type in code (`pi -> float`). The matrix has one column per type with members
-// (builtin types, then module-owned types) and one row per member name.
+// signature in code (every header of the declaration as name(params) result, joined by " / "), then the summary and the
+// body. A type with no members has no `## Members`. A module with constants has `## Constants` after its functions, in
+// the same form, each heading holding the declaration in code (`float pi`). The matrix has one column per type with
+// members (builtin types, then module-owned types) and one row per member name.
 //
 // A doc block's links name what they link to (kavun: links, see package reference); each page renders them as
 // paths (links.go): into a rendered origin relative to the page ("#splice" on the same page, "array.md#splice",

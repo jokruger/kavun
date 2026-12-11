@@ -182,11 +182,7 @@ func buildModel(ctx *Context, p *scannedPackage, names runNames) (*packageModel,
 					continue
 				}
 				if member.IsConversion(member.Lookup(d.Name)) && !isConversionDecl(d) {
-					if d.Header {
-						errs.add(d.Pos, "//kavun:%s %s: a conversion member is the conversion %s(x) calls: it must be pure `%s`", d.Kind, d.Name, d.Name, conversionHeader(d.Name))
-					} else {
-						errs.add(d.Pos, "//kavun:%s %s: a conversion member is the conversion %s(x) calls: it must be pure with the template %s", d.Kind, d.Name, d.Name, conversionTemplate)
-					}
+					errs.add(d.Pos, "//kavun:%s %s: a conversion member is the conversion %s(x) calls: it must be pure `%s`", d.Kind, d.Name, d.Name, conversionHeader(d.Name))
 					continue
 				}
 				if j := slices.IndexFunc(owner.members, func(o Directive) bool { return o.Name == d.Name }); j >= 0 {

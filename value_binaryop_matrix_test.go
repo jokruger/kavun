@@ -1244,7 +1244,7 @@ func TestMatrix_MemberOperatorParity(t *testing.T) {
 			require.Equal(t, "to test the elements, use contains_if(f) or any(f)", hintOfErr(opErr))
 			_, memberErr := core.ValueTypes[recv.Type].CallNamedMethod(nil, recv, "contains", []core.Value{fn})
 			require.Error(t, memberErr)
-			// a header-declared receiver names the parameter and its declared type (any on an array: a value to match)
+			// the refusal names the parameter and its declared type (any on an array: a value to match)
 			want := map[uint8]string{value.Array: "(contains) argument x expects a value to match, got function",
 				value.IntRange: "(contains) argument x expects type int, got function", value.Dict: "(contains) argument x expects type string, got function",
 				value.String: "(contains) argument x expects type string, got function", value.Runes: "(contains) argument x expects type runes, got function",

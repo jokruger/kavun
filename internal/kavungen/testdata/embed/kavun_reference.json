@@ -31,6 +31,11 @@
             ]
           },
           "result": "int",
+          "results": [
+            {
+              "type": "int"
+            }
+          ],
           "summary": "Answer twice the gadget's number.",
           "doc": [
             {
@@ -58,6 +63,11 @@
             ]
           },
           "result": "int",
+          "results": [
+            {
+              "type": "int"
+            }
+          ],
           "summary": "Answer the gadget's number.",
           "doc": [
             {

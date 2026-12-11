@@ -238,8 +238,8 @@ const nonErrorRaise = "(a raise of a non-error value)"
 // semantics of one script: its statements are compiled and run together, in order, so variables, functions and
 // `defer` behave as written; a multi-line statement is the run of lines up to the one that balances its brackets.
 //
-// A `// =>` statement that calls the declaration the block documents, when that declaration is a function header,
-// gets a second Check, of kind LineResultType: its value is of the declared result type (ResultHolds).
+// A `// =>` statement that calls the declaration the block documents gets a second Check, of kind LineResultType:
+// its value is of the declared result type (ResultHolds).
 func (r Runner) Run(ex Example) Result {
 	var res Result
 	if ex.Block.NoRun {
@@ -474,11 +474,11 @@ func where(pos gotoken.Position) string {
 // resultCall reports whether a `// =>` statement is a call the result check holds to the declaration the example
 // documents — the statement is one expression, a call of the declaration's name: `x.name(…)` for a member and a
 // module function, `name(…)` for a builtin — and, for a member and a module function, answers the byte offsets of the
-// receiver expression in code (recv[1] is 0 for a builtin). A declaration not declared by a function header has no
-// result type to check.
+// receiver expression in code (recv[1] is 0 for a builtin). The doc of a type, a module or the builtins block
+// documents no declaration (Callable nil): nothing to check.
 func (ex Example) resultCall(code string) (recv [2]int, ok bool) {
 	c := ex.Callable
-	if c == nil || !c.IsHeader() {
+	if c == nil {
 		return recv, false
 	}
 	fset := ast.NewFileSet()
@@ -524,10 +524,10 @@ func (ex Example) isOwnReceiver(recv core.Value) bool {
 // undefined; `any` holds every value); several are an array of as many elements, each of its result's type. An
 // unknown type name is an error: the reference names a type this program has not registered. It is the rule of the
 // LineResultType check, for a test that checks a native's results itself (Kavun's type probe does). A declaration
-// of the template form (no Results) holds every value.
+// with no Results (which reference.Read refuses) is an error.
 func ResultHolds(c *reference.Callable, v core.Value) (bool, error) {
 	if len(c.Results) == 0 {
-		return true, nil
+		return false, fmt.Errorf("%s declares no results", c.Name)
 	}
 	if len(c.Results) == 1 {
 		return valueHolds(c.Results[0], v)

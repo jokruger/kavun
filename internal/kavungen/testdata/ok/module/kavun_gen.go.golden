@@ -11,7 +11,7 @@ import (
 // segmentMethods is the path.segment type's member table,
 // generated from the directives in segment.go.
 var segmentMethods = []core.Method{
-	members.Len: core.NewPureMethod("()", segmentLen),
+	members.Len: core.NewPureMethod("()", segmentLen).WithResult("int"),
 }
 
 // init registers the path module declared by the //kavun:module, //kavun:fn and //kavun:const directives.
@@ -19,7 +19,8 @@ func init() {
 	m := core.NewModule(value.ModulePath, "path", true)
 	m.PureFn(members.Join, 0, "(string ...parts)", pathJoin)
 	m.Returns(members.Join, "string")
-	m.PureFn(members.Base, 1, "(p)", pathBase)
+	m.PureFn(members.Base, 1, "(string p)", pathBase)
+	m.Returns(members.Base, "string")
 	m.Const(members.PathListSeparator, constPathListSeparator)
 	m.Const(members.PathSeparator, constPathSeparator)
 	moduleExtras(m)

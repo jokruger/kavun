@@ -295,8 +295,8 @@ func init() {
 ```
 
 The same registration can be generated: with `//kavun:module mymod id=myModule pure` beside the package's
-`myModule` constant, a `//kavun:fn double slot=0 pure func(int n) int` on the function and a `//kavun:const label ->
-string` on a package-level `var` holding the value, `go run github.com/jokruger/kavun/cmd/kavun-gen ./...` writes an
+`myModule` constant, a `//kavun:fn double slot=0 pure func(int n) int` on the function and a `//kavun:const string
+label` on a package-level `var` holding the value, `go run github.com/jokruger/kavun/cmd/kavun-gen ./...` writes an
 `init()` into `kavun_gen.go` that makes the `NewModule` … `Register` calls above. The embedder names `double` and
 `label` are declared once with `//kavun:names` on a `map[member.ID]string` literal keyed by the `member.ID`
 constants (they must be constants, as above: a generated table is indexed by them); the generated file binds them
@@ -328,9 +328,9 @@ and answers a `Result`: one `Check` per `// =>` / `// Error:` line evaluated (`O
 `Problem` that is not a check's verdict (a compile error, an unexpected raise, a misplaced check comment), each at
 the example's file:line. `Run` answers an empty `Result` for a `norun` block.
 
-A function declared by a function header (`//kavun:fn double slot=0 pure func(int n) int`) also has its result
-type checked: a `// =>` line whose expression calls the documented function — `m.double(4)` on the module for a
-module function, `x.name(…)` on a receiver of the member's type for a member — gets a second `Check`, of kind
+A declared function (`//kavun:fn double slot=0 pure func(int n) int`) also has its result type checked: a `// =>`
+line whose expression calls the documented function — `m.double(4)` on the module for a module function,
+`x.name(…)` on a receiver of the member's type for a member — gets a second `Check`, of kind
 `examples.LineResultType`, whose value must be of the declared result type (`Want` is the declaration as written,
 `Got` the value's type). Your own type names resolve through the registry your packages fill when they register
 their types, so the test must import them; a name the program has not registered is a `Problem`.

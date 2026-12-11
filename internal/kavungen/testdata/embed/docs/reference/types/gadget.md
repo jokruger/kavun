@@ -7,11 +7,11 @@ Its members are the embedder's own names beside the builtin ones: see [`double`]
 
 ## Members
 
-- [`double() -> int`](#double)
-- [`len() -> int`](#len)
+- [`double() int`](#double)
+- [`len() int`](#len)
 
 <a id="double"></a>
-### `double() -> int`
+### `double() int`
 
 Answer twice the gadget's number.
 
@@ -21,7 +21,7 @@ g.double()   // => 42
 ```
 
 <a id="len"></a>
-### `len() -> int`
+### `len() int`
 
 Answer the gadget's number.
 

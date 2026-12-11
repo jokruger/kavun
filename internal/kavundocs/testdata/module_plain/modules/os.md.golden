@@ -7,9 +7,9 @@ The operating system: a world module.
 
 ## Functions
 
-- [`get_env(name) -> string`](#get_env)
+- [`get_env(string name) string`](#get_env)
 
 <a id="get_env"></a>
-### `get_env(name) -> string`
+### `get_env(string name) string`
 
 Answer an environment variable.

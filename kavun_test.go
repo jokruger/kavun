@@ -16410,7 +16410,7 @@ func TestMatchTestForms(t *testing.T) {
 	}
 	for x, ms := range valueForms {
 		for _, m := range ms {
-			// a header-declared receiver names the parameter and its declared type (any on an array: a value to match)
+			// the refusal names the parameter and its declared type (any on an array: a value to match)
 			want := func(param string) string {
 				switch {
 				case strings.HasPrefix(x, "["):
@@ -17297,20 +17297,15 @@ func TestContextualDefaults(t *testing.T) {
 	}
 	for x, ms := range required {
 		for _, m := range ms {
-			tpl := "(x, ...more)"
-			if m == "index" || m == "index_last" {
-				tpl = "(x[, default])"
-			}
-			// a header-declared receiver quotes its header: the element type, any on an array
+			// the count error quotes the header: the element type, any on an array
 			elem := map[byte]string{'[': "any", 'r': "int", 'd': "string", '"': "string"}[x[0]]
 			if typ := textRecvType(x); typ != "" {
 				elem = typ
 			}
-			if elem != "" {
-				tpl = "(" + elem + " x, " + elem + " ...more)"
-				if m == "index" || m == "index_last" {
-					tpl = "(" + elem + " x[, int ?default])"
-				}
+			require.True(t, elem != "", "%s: no element type", x)
+			tpl := "(" + elem + " x, " + elem + " ...more)"
+			if m == "index" || m == "index_last" {
+				tpl = "(" + elem + " x[, int ?default])"
 			}
 			expectError(t, `out = `+x+`.`+m+`()`, nil, "wrong_num_arguments: ("+m+") expected "+tpl+", got ()")
 			// on an empty receiver too, and through a bound member
@@ -17598,7 +17593,7 @@ func TestArgumentRoles(t *testing.T) {
 				if recv == `range(0, 3)` || recv == `dict({a: 1})` {
 					args = strings.ReplaceAll(args, `"b"`, `"a"`)
 				}
-				arg, kind := "argument", k.kind // a header-declared receiver names the parameter and its declared type
+				arg, kind := "argument", k.kind // the refusal names the parameter and its declared type
 				if recv == `range(0, 3)` || recv == `dict({a: 1})` {
 					arg = "argument x"
 				}
@@ -17618,7 +17613,7 @@ func TestArgumentRoles(t *testing.T) {
 		`"abc"`: {"index", "index_last"}, `runes("abc")`: {"index", "index_last"}, `bytes("abc")`: {"index", "index_last"}, `range(0, 3)`: {"index", "index_last"},
 	} {
 		for _, m := range ms {
-			arg, kind := "argument", kinds[recv].kind // a header-declared receiver names the parameter and its declared type
+			arg, kind := "argument", kinds[recv].kind // the refusal names the parameter and its declared type
 			if recv == `range(0, 3)` {
 				arg = "argument x"
 			}
@@ -20007,8 +20002,7 @@ func TestMultiFormCoverage(t *testing.T) {
 // its declaration, as the engine holds a script function to its header (docs/conventions.md § "Native declarations
 // are probed"): the type probe (TestNativeTypeProbe, which also checks every result it gets), the default probe
 // (TestNativeDefaultProbe) and the result probe of the doc examples (the LineResultType checks of reference/examples'
-// Runner, which TestDocExamples runs). A native declared by the template form (`(n[, fill]) -> array`; its
-// FuncInfo.Result is "") carries no types and is not probed.
+// Runner, which TestDocExamples runs).
 //
 // Both probes call the entries walkCallables finds through the dispatcher, with arguments built from the declaration:
 // at the parameter under test, the value the probe gives; at every other one, a probe value its declared type holds
@@ -20290,8 +20284,9 @@ type probeNative struct {
 	exc    nativeProbeException
 }
 
-// probeNatives answers the natives the probes hold — every header-declared entry walkCallables finds that has no
-// effect on the world —, the probe values, and how many were skipped as world effects.
+// probeNatives answers the natives the probes hold — every entry walkCallables finds that has no effect on the
+// world —, the probe values, and how many were skipped as world effects. Every native is declared by a function
+// header: an entry with no template or no result declaration fails the test.
 func probeNatives(t *testing.T) (natives []probeNative, values []core.Value, skipped int) {
 	_, self, _, ok := runtime.Caller(0)
 	require.True(t, ok, "locating kavun_test.go")
@@ -20316,9 +20311,7 @@ func probeNatives(t *testing.T) (natives []probeNative, values []core.Value, ski
 
 	entries, values := walkCallablesAndValues(t)
 	for _, c := range entries {
-		if c.sig.Template() == "" || c.info().Result == "" {
-			continue
-		}
+		require.True(t, c.sig.Template() != "" && c.info().Result != "", "%s: no function header (template %q, result %q)", c.label, c.sig.Template(), c.info().Result)
 		if _, world := probeWorldEffects[c.label]; world {
 			skipped++
 			continue
@@ -21004,7 +20997,7 @@ func checkProbeExceptions(t *testing.T, natives []probeNative) {
 		case exc.reason == "":
 			t.Errorf("exception %s: no reason", label)
 		case !ok:
-			t.Errorf("exception %s names no probed header-declared native: drop it", label)
+			t.Errorf("exception %s names no probed native: drop it", label)
 		case exc.skip && (exc.args != nil || exc.cells != nil || exc.refusedAs != nil || exc.noDefault != nil || exc.recv != "" || exc.operands != nil):
 			t.Errorf("exception %s: skip excludes args, cells, refusedAs, noDefault, recv and operands", label)
 		}
@@ -21057,7 +21050,7 @@ func checkProbeExceptions(t *testing.T, natives []probeNative) {
 	}
 }
 
-// TestNativeTypeProbe is the type probe (nativeProber.typeProbe) over every header-declared native that has no
+// TestNativeTypeProbe is the type probe (nativeProber.typeProbe) over every native that has no
 // effect on the world; see the probes' comment above nativeProbeException.
 func TestNativeTypeProbe(t *testing.T) {
 	t.Chdir(t.TempDir())
@@ -21103,7 +21096,7 @@ func TestNativeTypeProbe(t *testing.T) {
 		len(natives), len(p.values), skipped, len(nativeProbeExceptions), cells)
 }
 
-// TestNativeDefaultProbe is the default probe (nativeProber.defaultProbe) over every header-declared native that has
+// TestNativeDefaultProbe is the default probe (nativeProber.defaultProbe) over every native that has
 // no effect on the world; see the probes' comment above nativeProbeException.
 func TestNativeDefaultProbe(t *testing.T) {
 	t.Chdir(t.TempDir())
@@ -21143,7 +21136,7 @@ func TestNativeProbesCatchWrongDeclarations(t *testing.T) {
 			format = n
 		}
 	}
-	require.True(t, format.invoke != nil, "bool.format is not header-declared")
+	require.True(t, format.invoke != nil, "bool.format is not probed")
 	p := newNativeProber(t, values)
 	declared := func(template, result string) probeNative {
 		n := format
@@ -21239,7 +21232,7 @@ func TestReferenceMatchesRuntime(t *testing.T) {
 	walked := map[string]bool{}             // kind:key of every runtime callable checked
 	seen := map[string]bool{}               // kind:owner.name of every reference entry a runtime callable matched
 	answers := map[string]map[string]bool{} // a function kind or a module → the members of its reference type it answers
-	checked, headerResults := 0, 0          // headerResults: header-declared entries whose descriptor answers their result
+	checked := 0
 	for _, c := range walkCallables(t) {
 		name := strings.TrimPrefix(c.key, c.owner+".")
 		kind, owner, table := c.kind, c.owner, ""
@@ -21264,9 +21257,6 @@ func TestReferenceMatchesRuntime(t *testing.T) {
 		}
 		checked++
 		r, ok := lookup(kind, owner, name)
-		if ok && r.IsHeader() && c.info().Result != "" {
-			headerResults++
-		}
 		switch {
 		case !ok:
 			t.Errorf("%s %s: registered at runtime, not in the reference (no //kavun: directive?)", c.kind, c.label)
@@ -21274,9 +21264,12 @@ func TestReferenceMatchesRuntime(t *testing.T) {
 			t.Errorf("%s %s: template %s at runtime, %s in the reference", c.kind, c.label, c.sig.Template(), r.Signature.Template)
 		case r.Signature.Arity != c.sig.Arity() || r.Signature.Variadic != c.sig.IsVariadic():
 			t.Errorf("%s %s: arity %d variadic %v at runtime, %d %v in the reference", c.kind, c.label, c.sig.Arity(), c.sig.IsVariadic(), r.Signature.Arity, r.Signature.Variadic)
-		case r.IsHeader() && c.info().Result != r.Result || !r.IsHeader() && c.info().Result != "":
-			// a function header's result declaration is the descriptor's Result; the template form declares none
-			t.Errorf("%s %s: FuncInfo.Result %q at runtime, the reference declares %q (header form: %v)", c.kind, c.label, c.info().Result, r.Result, r.IsHeader())
+		case c.info().Result == "":
+			// every native is declared by a function header, whose result declaration is required
+			t.Errorf("%s %s: FuncInfo.Result is empty at runtime, the reference declares %q", c.kind, c.label, r.Result)
+		case c.info().Result != r.Result:
+			// a function header's result declaration is the descriptor's Result
+			t.Errorf("%s %s: FuncInfo.Result %q at runtime, the reference declares %q", c.kind, c.label, c.info().Result, r.Result)
 		case r.Pure != c.pure:
 			t.Errorf("%s %s: pure=%v at runtime, pure=%v in the reference", c.kind, c.label, c.pure, r.Pure)
 		}
@@ -21301,14 +21294,24 @@ func TestReferenceMatchesRuntime(t *testing.T) {
 			constants[key] = v
 			checked++
 			r, ok := set.Constant(modName, mid.String())
-			switch {
-			case !ok:
+			if !ok {
 				t.Errorf("constant %s: registered at runtime, not in the reference (no //kavun:const directive?)", key)
-			case r.Type != v.TypeName():
-				t.Errorf("constant %s: a %s at runtime, declared %s in the reference", key, v.TypeName(), r.Type)
+				continue
+			}
+			if holds, err := constantHolds(*r, v); err != nil || !holds {
+				t.Errorf("constant %s: a %s at runtime, declared %s in the reference (%v)", key, v.TypeName(), r.Type, err)
 			}
 		}
 	}
+	// the constant check refuses a value its declared type does not hold, and an unknown type name
+	pi := core.FloatValue(3.14)
+	for typ, want := range map[string]bool{"float": true, "int | float": true, "any": true, "int": false, "string | rune": false} {
+		holds, err := constantHolds(reference.Constant{Name: "pi", Type: typ}, pi)
+		require.NoError(t, err, typ)
+		require.Equal(t, want, holds, typ)
+	}
+	_, err = constantHolds(reference.Constant{Name: "pi", Type: "nope"}, pi)
+	require.True(t, err != nil, "an unknown type name")
 
 	// reference → runtime
 	for table, names := range answers {
@@ -21417,8 +21420,13 @@ func TestReferenceMatchesRuntime(t *testing.T) {
 	}
 
 	t.Logf("%d runtime entries checked against %d reference entries", checked, refEntries)
-	require.True(t, headerResults >= 11, "only %d header-declared entries answer their result", headerResults)
 	require.True(t, refEntries >= 1000, "only %d reference entries", refEntries)
+}
+
+// constantHolds reports whether a module constant's value is of its declared type, by the rule a declared result
+// is checked by (examples.ResultHolds): a value of a listed type, as is.
+func constantHolds(c reference.Constant, v core.Value) (bool, error) {
+	return examples.ResultHolds(&reference.Callable{Name: c.Name, Result: c.Type, Results: []reference.Result{{Type: c.Type}}}, v)
 }
 
 // The runtime types TestReferenceMatchesRuntime reads differently from one table per reference type.
@@ -21444,7 +21452,7 @@ const refMatchFunctionType = "function"
 // (docs/conventions.md § "Examples are tests"). A block fenced ```go norun is skipped. The working directory is a
 // temporary one, so the fs and exec examples touch nothing else. Every problem names the example's file:line.
 //
-// It is also the result probe: a `// =>` line that calls the header-declared native its block documents is checked
+// It is also the result probe: a `// =>` line that calls the native its block documents is checked
 // against the declared result type (examples.LineResultType).
 func TestDocExamples(t *testing.T) {
 	_, self, _, ok := runtime.Caller(0)
@@ -21531,12 +21539,12 @@ find = import("re").pattern("a").find
 		require.Equal(t, k.arity, k.v.Arity(), k.what) // the descriptor's pair is the one dispatch reads
 		require.Equal(t, k.variadic, k.v.IsVariadic(), k.what)
 		require.True(t, k.loc == info.Loc, "%s: %+v", k.what, info.Loc)
-		result := "" // none declared: the template form, a script function without a result declaration, a host callable
+		result := "" // none declared: a script function without a result declaration, a host callable
 		switch k.what {
 		case "bound member":
-			result = "string" // string's pad_start is declared by a function header
+			result = "string" // string's pad_start
 		case "builtin":
-			result = "int" // so is len
+			result = "int" // len
 		case "module function":
 			result = "int" // math.ilogb, and every native of the builtin modules
 		case "module-owned type's bound member":

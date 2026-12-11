@@ -2,7 +2,7 @@ package core
 
 import "github.com/jokruger/kavun/core/member"
 
-//kavun:member pad_end pure (n[, fill]) -> widget
+//kavun:member pad_end pure func(int n[, string | rune fill]) widget
 // Pad at the back
 // until length `n`.
 //
@@ -33,5 +33,5 @@ import "github.com/jokruger/kavun/core/member"
 func widgetPadEnd(_ VM, v Value, id member.ID, args []Value) (Value, error) { return v, nil }
 
 // Pad at the front until length `n`.
-//kavun:member pad_start pure (n[, fill]) -> widget
+//kavun:member pad_start pure func(int n[, string | rune fill]) widget
 func widgetPadStart(_ VM, v Value, id member.ID, args []Value) (Value, error) { return v, nil }

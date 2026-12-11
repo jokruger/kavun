@@ -165,33 +165,33 @@ v8(namespace_dns, u"www.example.com")   // => uuid("5c146b14-3c52-8afd-938a-375d
 
 ## Constants
 
-- [`max_uuid -> uuid`](#max_uuid)
-- [`namespace_dns -> uuid`](#namespace_dns)
-- [`namespace_oid -> uuid`](#namespace_oid)
-- [`namespace_url -> uuid`](#namespace_url)
-- [`namespace_x500 -> uuid`](#namespace_x500)
+- [`uuid max_uuid`](#max_uuid)
+- [`uuid namespace_dns`](#namespace_dns)
+- [`uuid namespace_oid`](#namespace_oid)
+- [`uuid namespace_url`](#namespace_url)
+- [`uuid namespace_x500`](#namespace_x500)
 
 <a id="max_uuid"></a>
-### `max_uuid -> uuid`
+### `uuid max_uuid`
 
 The Max UUID, `ffffffff-ffff-ffff-ffff-ffffffffffff` (RFC 9562 §5.10); the Nil UUID is `uuid()`.
 
 <a id="namespace_dns"></a>
-### `namespace_dns -> uuid`
+### `uuid namespace_dns`
 
 The name space for fully-qualified domain names, `6ba7b810-9dad-11d1-80b4-00c04fd430c8` (RFC 9562 §6.6).
 
 <a id="namespace_oid"></a>
-### `namespace_oid -> uuid`
+### `uuid namespace_oid`
 
 The name space for ISO OIDs, `6ba7b812-9dad-11d1-80b4-00c04fd430c8` (RFC 9562 §6.6).
 
 <a id="namespace_url"></a>
-### `namespace_url -> uuid`
+### `uuid namespace_url`
 
 The name space for URLs, `6ba7b811-9dad-11d1-80b4-00c04fd430c8` (RFC 9562 §6.6).
 
 <a id="namespace_x500"></a>
-### `namespace_x500 -> uuid`
+### `uuid namespace_x500`
 
 The name space for X.500 distinguished names, `6ba7b814-9dad-11d1-80b4-00c04fd430c8` (RFC 9562 §6.6).

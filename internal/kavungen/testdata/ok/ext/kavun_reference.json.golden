@@ -58,6 +58,11 @@
             ]
           },
           "result": "int",
+          "results": [
+            {
+              "type": "int"
+            }
+          ],
           "summary": "Answer the number of parts.",
           "doc": [],
           "pos": {

@@ -20,7 +20,7 @@ func pathJoin(_ core.VM, args []core.Value) (core.Value, error) { return core.Un
 
 // Answer the last element.
 //
-//kavun:fn base slot=1 pure (p) -> string
+//kavun:fn base slot=1 pure func(string p) string
 func pathBase(_ core.VM, args []core.Value) (core.Value, error) { return core.Undefined, nil }
 
 // moduleExtras adds what the directives do not declare.
@@ -34,12 +34,12 @@ func moduleExtras(m *core.ModuleBuilder) {}
 // path.path_separator   // => '/'
 // ```
 //
-//kavun:const path_separator -> rune
+//kavun:const rune path_separator
 var constPathSeparator = core.RuneValue('/')
 
 var (
 	// The separator of the paths in a list.
 	//
-	//kavun:const path_list_separator -> rune
+	//kavun:const rune path_list_separator
 	constPathListSeparator = core.RuneValue(':')
 )

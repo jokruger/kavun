@@ -8,5 +8,5 @@ import "github.com/jokruger/kavun/core"
 
 // Answer an environment variable.
 //
-//kavun:fn get_env slot=3 impure (name) -> string
+//kavun:fn get_env slot=3 impure func(string name) string
 func osGetenv(_ core.VM, args []core.Value) (core.Value, error) { return core.Undefined, nil }

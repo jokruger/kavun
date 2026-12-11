@@ -138,7 +138,7 @@ decides whether *this particular call* is safe given what was actually passed to
 and otherwise the type's `ValueTypeDescr.IsNamedMethodPure(name string) bool`. Both report whether calling the named
 member on this type is safe for the optimizer to fold. A table entry's `Pure` is the optimizer's claim — on the call
 path nothing reads it — and `SetValueType` refuses a `Pure` entry whose name ends in `_in_place`, and an entry named
-after a conversion that is not `Pure` with the template `([any default])` or `([default])` (below).
+after a conversion `T` that is not `Pure` with the template `([T ?default])` or `([default])` (below).
 The contract for `IsNamedMethodPure`: it answers `true` only for a name the type actually answers on the name path;
 an unknown name is `false`.
 
@@ -167,8 +167,8 @@ an unknown name is `false`.
   is never a folding candidate either.
 - **The free conversions rely on the claim being enforced at registration.** The conversion builtins (`int`,
   `string`, `array`, …) are declared pure, and `T(x)` answers by calling `x`'s `T` entry. A member named after a
-  conversion is that conversion, so it must be `Pure` with the template `([any default])` (or `([default])`, the same
-  untyped): type registration refuses
+  conversion `T` is that conversion, so it must be `Pure` with the template `([T ?default])` (or the untyped
+  `([default])`): type registration refuses
   any other entry under the name (`SetValueType` and `ModuleBuilder.Register` — for a module-owned type — answer a
   `host` error; a builtin type panics at init, and so does a builtin module, whose generated init panics on the
   error), and `kavun-gen` refuses the directive. A pure builtin therefore never runs an impure body. A module's own

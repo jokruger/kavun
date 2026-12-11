@@ -32,6 +32,11 @@
             ]
           },
           "result": "int",
+          "results": [
+            {
+              "type": "int"
+            }
+          ],
           "summary": "Answer the number of octets in the segment.",
           "doc": [],
           "pos": {
@@ -62,20 +67,26 @@
           "name": "base",
           "pure": true,
           "signature": {
-            "template": "(p)",
+            "template": "(string p)",
             "arity": 1,
             "variadic": false,
             "readings": [
               {
                 "params": [
                   {
-                    "name": "p"
+                    "name": "p",
+                    "type": "string"
                   }
                 ]
               }
             ]
           },
           "result": "string",
+          "results": [
+            {
+              "type": "string"
+            }
+          ],
           "summary": "Answer the last element.",
           "doc": [],
           "pos": {

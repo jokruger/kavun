@@ -11,5 +11,5 @@ import (
 // generated from the directives in gadget_members.go.
 var gadgetMethods = []core.Method{
 	members.Format: core.NewPureMethod("([string spec])", gadgetFormat).WithResult("string"),
-	members.Len:    core.NewPureMethod("()", gadgetLen),
+	members.Len:    core.NewPureMethod("()", gadgetLen).WithResult("int"),
 }

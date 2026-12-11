@@ -58,6 +58,11 @@
             ]
           },
           "result": "bool",
+          "results": [
+            {
+              "type": "bool"
+            }
+          ],
           "summary": "Report truthiness.",
           "doc": [
             {
@@ -84,6 +89,11 @@
             ]
           },
           "result": "int",
+          "results": [
+            {
+              "type": "int"
+            }
+          ],
           "summary": "Answer the number of parts.",
           "doc": [],
           "pos": {
@@ -95,17 +105,19 @@
           "name": "pad_end",
           "pure": true,
           "signature": {
-            "template": "(n[, fill])",
+            "template": "(int n[, string | rune fill])",
             "arity": 1,
             "variadic": true,
             "readings": [
               {
                 "params": [
                   {
-                    "name": "n"
+                    "name": "n",
+                    "type": "int"
                   },
                   {
                     "name": "fill",
+                    "type": "string | rune",
                     "optional": 1
                   }
                 ]
@@ -113,6 +125,11 @@
             ]
           },
           "result": "widget",
+          "results": [
+            {
+              "type": "widget"
+            }
+          ],
           "summary": "Pad at the back until length `n`.",
           "doc": [
             {
@@ -183,20 +200,26 @@
           "name": "shuffle",
           "pure": false,
           "signature": {
-            "template": "(g)",
+            "template": "(any g)",
             "arity": 1,
             "variadic": false,
             "readings": [
               {
                 "params": [
                   {
-                    "name": "g"
+                    "name": "g",
+                    "type": "any"
                   }
                 ]
               }
             ]
           },
           "result": "widget",
+          "results": [
+            {
+              "type": "widget"
+            }
+          ],
           "summary": "Shuffle the parts with the generator `g`.",
           "doc": [],
           "pos": {

@@ -395,7 +395,7 @@ var DefaultValueType = ValueTypeDescr{
 }
 
 // conversionTemplateUntyped is the untyped template of a conversion member, x.T([default]), accepted beside
-// x.T([T ?default]) until every declaration is converted.
+// x.T([T ?default]) in a table built by hand (a host type's); kavun-gen declares the typed one only.
 const conversionTemplateUntyped = "([default])"
 
 // ValueTypes is the global registry of value type descriptors, indexed by type ID.
@@ -538,7 +538,7 @@ func installValueType(t uint8, f ValueTypeDescr) {
 // member ID, no `_in_place` member declared pure (docs/conventions.md: `_in_place` mutates the receiver), and — on a
 // value type, not on a module's own type (module), whose function members are never conversions — every member named
 // after a conversion (member.IsConversion) T pure with the template `([T ?default])` — its default a T or undefined —
-// (or, until every declaration is converted, the untyped `([default])`): the free conversion `T(x)` calls that entry,
+// (or, in a table built by hand, the untyped `([default])`): the free conversion `T(x)` calls that entry,
 // so the name is the contract.
 func validateTables(f *ValueTypeDescr, module bool) error {
 	if len(f.Methods) > int(member.Max) {

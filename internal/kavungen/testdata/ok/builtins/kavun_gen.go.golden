@@ -7,14 +7,14 @@ import "github.com/jokruger/kavun/core"
 // init registers the free builtin functions declared by the //kavun:builtin directives.
 func init() {
 	fns := map[uint64]*core.BuiltinFunction{
-		0: core.NewBuiltinFunction("len", "(x)", builtinLen, true),
+		0: core.NewBuiltinFunction("len", "(any x)", builtinLen, true).WithResult("int"),
 		6: core.NewBuiltinFunction(
 			"int",
 			"(any x[, any default])",
 			builtinInt,
 			true,
 		).WithResult("int"),
-		41: core.NewBuiltinFunction("recover", "()", builtinRecover, false),
+		41: core.NewBuiltinFunction("recover", "()", builtinRecover, false).WithResult("any"),
 		43: core.NewBuiltinFunction(
 			"min",
 			"(string | runes | bytes | array | range xs) | (any a, any b, any ...rest)",

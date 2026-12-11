@@ -173,6 +173,39 @@ func (p *Parser) parseTypeName() ast.TypeName {
 // rules a function literal's header is: cmd/kavun-gen reads every native declaration through it. A malformed header
 // answers the parser's errors (an ErrorList; positions are 1-based columns of src).
 func ParseFuncHeader(src string) (ft *expression.FunctionType, err error) {
+	err = parseWhole(src, func(p *Parser) bool {
+		if p.token != tokens.Func {
+			p.errorExpected(p.pos, "'func'")
+			return false
+		}
+		ft = p.parseFuncType()
+		return true
+	})
+	if err != nil {
+		return nil, err
+	}
+	return ft, nil
+}
+
+// ParseTypedName parses src as one typed name and nothing else: a type expression and the name after it
+// (`float pi`, `string | rune sep`), as a declaration writes a typed variable — without `?`, `...` or a value.
+// cmd/kavun-gen reads every module constant's declaration through it. A malformed one answers the parser's errors
+// (an ErrorList; positions are 1-based columns of src).
+func ParseTypedName(src string) (te *ast.TypeExpr, name *expression.Identifier, err error) {
+	err = parseWhole(src, func(p *Parser) bool {
+		te = p.parseTypeExpr()
+		name = p.parseIdent()
+		return true
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return te, name, nil
+}
+
+// parseWhole parses src with parse, which must consume all of it unless it answers false (it reported why), and
+// answers the parser's errors.
+func parseWhole(src string, parse func(p *Parser) bool) (err error) {
 	file := ast.NewFileSet().AddFile("", -1, len(src))
 	p := NewParser(file, []byte(src), nil)
 	defer func() {
@@ -182,23 +215,19 @@ func ParseFuncHeader(src string) (ft *expression.FunctionType, err error) {
 			}
 		}
 		p.errors.Sort()
-		if err = p.errors.Err(); err != nil {
-			ft = nil
-		}
+		err = p.errors.Err()
 	}()
 	if p.errors.Len() > 0 {
-		return nil, nil // reported by the deferred function
+		return nil // reported by the deferred function
 	}
-	if p.token != tokens.Func {
-		p.errorExpected(p.pos, "'func'")
-		return nil, nil
+	if !parse(p) {
+		return nil
 	}
-	ft = p.parseFuncType()
 	if p.token == tokens.Semicolon && p.tokenLit == "\n" {
 		p.next() // the semicolon the scanner inserts at the end of the input
 	}
 	p.expect(tokens.EOF)
-	return ft, nil
+	return nil
 }
 
 // isVarType reports whether te is the word `var`, written where a type goes.

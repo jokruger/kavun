@@ -8,6 +8,7 @@ import (
 	"github.com/jokruger/fin128"
 
 	"github.com/jokruger/kavun/core"
+	"github.com/jokruger/kavun/core/member/members"
 	"github.com/jokruger/kavun/core/value"
 	"github.com/jokruger/kavun/fspec"
 )
@@ -33,16 +34,18 @@ func TieredChargesOf(v core.Value) fin128.TieredCharges {
 	return *(*fin128.TieredCharges)(v.Ptr)
 }
 
-// tieredChargesFromSig is what NewTieredChargesFrom accepts: the text form, or band records with the bounds.
-var tieredChargesFromSig = core.MustSignature("(text) | (bands, min, max)")
-
-// NewTieredChargesFrom builds the table from its text form (bounds included: "…; min=25, max=500"), or from an
-// array of {from, rate, fixed} records plus the bounds. Any other count raises wrong_num_arguments named ctx.
+// NewTieredChargesFrom is fin.tiered_charges for a Go caller: the table from its text form (bounds included:
+// "…; min=25, max=500"), from an array of {from, rate, fixed} records plus the bounds, or with no argument the zero
+// table. Any other count raises wrong_num_arguments named ctx, quoting the function's declared template (its entry in
+// the module's table, so the two cannot drift).
 func NewTieredChargesFrom(ctx string, args []core.Value) (core.Value, error) {
+	if len(args) == 0 {
+		return NewTieredChargesValue(TieredChargesDefault), nil
+	}
 	r, err := tieredChargesFrom(ctx, args)
 	if errors.Is(err, core.ErrArgCount) {
 		// the sentinel is the dispatcher's to translate; a Go caller has no dispatcher, so it is answered here
-		return core.Undefined, core.ArgCountError(tieredChargesFromSig, ctx, args)
+		return core.Undefined, core.ArgCountError(core.ValueTypes[value.ModuleFin].Methods[members.TieredCharges].Sig, ctx, args)
 	}
 	return r, err
 }

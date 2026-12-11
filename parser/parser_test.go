@@ -4101,3 +4101,28 @@ func TestParseFStringLiteralEscapeErrors(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, int(s.End()-s.Pos())+1, int(x.End()-x.Pos())) // one longer than the plain string: the f
 }
+
+// TestParseTypedName: a typed name is a type expression and a name, nothing else — the declaration of a module
+// constant (cmd/kavun-gen).
+func TestParseTypedName(t *testing.T) {
+	for src, want := range map[string][2]string{
+		"float pi":             {"float", "pi"},
+		"string | rune sep":    {"string | rune", "sep"},
+		"fin.year_fraction yf": {"fin.year_fraction", "yf"},
+	} {
+		te, name, err := parser.ParseTypedName(src)
+		require.NoError(t, err, src)
+		require.Equal(t, want[0], te.String(), src)
+		require.Equal(t, want[1], name.Name, src)
+	}
+	for src, want := range map[string]string{
+		"pi -> float":  "expected 'IDENT', found '-'",
+		"float":        "expected 'IDENT'",
+		"float ?pi":    "expected 'IDENT'",
+		"float pi = 1": "expected 'EOF'",
+		"float pi e":   "expected 'EOF'",
+	} {
+		_, _, err := parser.ParseTypedName(src)
+		require.True(t, err != nil && strings.Contains(err.Error(), want), "%s: %v", src, err)
+	}
+}

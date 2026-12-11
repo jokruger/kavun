@@ -228,7 +228,7 @@ func TestMemberTablesValidation(t *testing.T) {
 		{"pure _in_place member", core.ValueTypeDescr{Methods: []core.Method{tblWrite: core.NewPureMethod("()", noop)}}},
 		{"Methods longer than member.Max", core.ValueTypeDescr{Methods: make([]core.Method, int(member.Max)+1)}},
 		{"Properties longer than member.Max", core.ValueTypeDescr{Properties: make([]core.Property, int(member.Max)+1)}},
-		// a member named after a conversion is the conversion: pure, with the template ([any default]) or ([default])
+		// a member named after a conversion T is the conversion: pure, with the template ([T ?default]) or ([default])
 		{"impure conversion member", core.ValueTypeDescr{Methods: []core.Method{members.Int: core.NewMethod("([default])", noop)}}},
 		{"impure typed conversion member", core.ValueTypeDescr{Methods: []core.Method{members.Int: core.NewMethod("([any default])", noop)}}},
 		{"conversion member with another type", core.ValueTypeDescr{Methods: []core.Method{members.Int: core.NewPureMethod("([int default])", noop)}}},

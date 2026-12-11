@@ -170,153 +170,153 @@ Truncate a file to `size` bytes.
 
 ## Constants
 
-- [`mode_append -> int`](#mode_append)
-- [`mode_char_device -> int`](#mode_char_device)
-- [`mode_device -> int`](#mode_device)
-- [`mode_dir -> int`](#mode_dir)
-- [`mode_exclusive -> int`](#mode_exclusive)
-- [`mode_named_pipe -> int`](#mode_named_pipe)
-- [`mode_perm -> int`](#mode_perm)
-- [`mode_set_gid -> int`](#mode_set_gid)
-- [`mode_set_uid -> int`](#mode_set_uid)
-- [`mode_socket -> int`](#mode_socket)
-- [`mode_sticky -> int`](#mode_sticky)
-- [`mode_symlink -> int`](#mode_symlink)
-- [`mode_temporary -> int`](#mode_temporary)
-- [`mode_type -> int`](#mode_type)
-- [`o_append -> int`](#o_append)
-- [`o_create -> int`](#o_create)
-- [`o_excl -> int`](#o_excl)
-- [`o_rd -> int`](#o_rd)
-- [`o_rdwr -> int`](#o_rdwr)
-- [`o_sync -> int`](#o_sync)
-- [`o_trunc -> int`](#o_trunc)
-- [`o_wr -> int`](#o_wr)
-- [`seek_cur -> int`](#seek_cur)
-- [`seek_end -> int`](#seek_end)
-- [`seek_set -> int`](#seek_set)
+- [`int mode_append`](#mode_append)
+- [`int mode_char_device`](#mode_char_device)
+- [`int mode_device`](#mode_device)
+- [`int mode_dir`](#mode_dir)
+- [`int mode_exclusive`](#mode_exclusive)
+- [`int mode_named_pipe`](#mode_named_pipe)
+- [`int mode_perm`](#mode_perm)
+- [`int mode_set_gid`](#mode_set_gid)
+- [`int mode_set_uid`](#mode_set_uid)
+- [`int mode_socket`](#mode_socket)
+- [`int mode_sticky`](#mode_sticky)
+- [`int mode_symlink`](#mode_symlink)
+- [`int mode_temporary`](#mode_temporary)
+- [`int mode_type`](#mode_type)
+- [`int o_append`](#o_append)
+- [`int o_create`](#o_create)
+- [`int o_excl`](#o_excl)
+- [`int o_rd`](#o_rd)
+- [`int o_rdwr`](#o_rdwr)
+- [`int o_sync`](#o_sync)
+- [`int o_trunc`](#o_trunc)
+- [`int o_wr`](#o_wr)
+- [`int seek_cur`](#seek_cur)
+- [`int seek_end`](#seek_end)
+- [`int seek_set`](#seek_set)
 
 <a id="mode_append"></a>
-### `mode_append -> int`
+### `int mode_append`
 
 The file mode bit of an append-only file.
 
 <a id="mode_char_device"></a>
-### `mode_char_device -> int`
+### `int mode_char_device`
 
 The file mode bit of a Unix character device, set together with [`mode_device`](#mode_device).
 
 <a id="mode_device"></a>
-### `mode_device -> int`
+### `int mode_device`
 
 The file mode bit of a device file.
 
 <a id="mode_dir"></a>
-### `mode_dir -> int`
+### `int mode_dir`
 
 The file mode bit of a directory.
 
 <a id="mode_exclusive"></a>
-### `mode_exclusive -> int`
+### `int mode_exclusive`
 
 The file mode bit of an exclusive-use file.
 
 <a id="mode_named_pipe"></a>
-### `mode_named_pipe -> int`
+### `int mode_named_pipe`
 
 The file mode bit of a named pipe (FIFO).
 
 <a id="mode_perm"></a>
-### `mode_perm -> int`
+### `int mode_perm`
 
 The mask of a file mode's Unix permission bits, octal 777.
 
 <a id="mode_set_gid"></a>
-### `mode_set_gid -> int`
+### `int mode_set_gid`
 
 The set-group-ID file mode bit.
 
 <a id="mode_set_uid"></a>
-### `mode_set_uid -> int`
+### `int mode_set_uid`
 
 The set-user-ID file mode bit.
 
 <a id="mode_socket"></a>
-### `mode_socket -> int`
+### `int mode_socket`
 
 The file mode bit of a Unix domain socket.
 
 <a id="mode_sticky"></a>
-### `mode_sticky -> int`
+### `int mode_sticky`
 
 The sticky file mode bit.
 
 <a id="mode_symlink"></a>
-### `mode_symlink -> int`
+### `int mode_symlink`
 
 The file mode bit of a symbolic link.
 
 <a id="mode_temporary"></a>
-### `mode_temporary -> int`
+### `int mode_temporary`
 
 The file mode bit of a temporary file (Plan 9 only).
 
 <a id="mode_type"></a>
-### `mode_type -> int`
+### `int mode_type`
 
 The mask of a file mode's type bits: `mode & fs.mode_type` is 0 for a regular file.
 
 <a id="o_append"></a>
-### `o_append -> int`
+### `int o_append`
 
 The [`open_file`](#open_file) flag that makes every write append to the end of the file.
 
 <a id="o_create"></a>
-### `o_create -> int`
+### `int o_create`
 
 The [`open_file`](#open_file) flag that creates the file when it does not exist.
 
 <a id="o_excl"></a>
-### `o_excl -> int`
+### `int o_excl`
 
 The [`open_file`](#open_file) flag that, with [`o_create`](#o_create), refuses a file that already exists.
 
 <a id="o_rd"></a>
-### `o_rd -> int`
+### `int o_rd`
 
 The [`open_file`](#open_file) flag that opens the file read-only.
 
 <a id="o_rdwr"></a>
-### `o_rdwr -> int`
+### `int o_rdwr`
 
 The [`open_file`](#open_file) flag that opens the file for reading and writing.
 
 <a id="o_sync"></a>
-### `o_sync -> int`
+### `int o_sync`
 
 The [`open_file`](#open_file) flag that opens the file for synchronous I/O.
 
 <a id="o_trunc"></a>
-### `o_trunc -> int`
+### `int o_trunc`
 
 The [`open_file`](#open_file) flag that truncates a regular writable file to zero length on opening.
 
 <a id="o_wr"></a>
-### `o_wr -> int`
+### `int o_wr`
 
 The [`open_file`](#open_file) flag that opens the file write-only.
 
 <a id="seek_cur"></a>
-### `seek_cur -> int`
+### `int seek_cur`
 
 The [`fs.file.seek`](../types/fs_file.md#seek) whence that counts the offset from the current position.
 
 <a id="seek_end"></a>
-### `seek_end -> int`
+### `int seek_end`
 
 The [`fs.file.seek`](../types/fs_file.md#seek) whence that counts the offset from the end of the file.
 
 <a id="seek_set"></a>
-### `seek_set -> int`
+### `int seek_set`
 
 The [`fs.file.seek`](../types/fs_file.md#seek) whence that counts the offset from the start of the file.

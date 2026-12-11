@@ -437,15 +437,15 @@ const (
 	widgetRoot     = "package core\n\n// A widget.\n//\n//kavun:type widget\n"
 	membersHead    = "package core\n\n// The widget's members.\n\n"
 	memberFunc     = "(_ VM, v Value, id member.ID, args []Value) (Value, error) { return v, nil }\n"
-	lenMember      = "// Answer the length.\n//\n//kavun:member len pure () -> int\nfunc wLen" + memberFunc
+	lenMember      = "// Answer the length.\n//\n//kavun:member len pure func() int\nfunc wLen" + memberFunc
 	builtinsHead   = "package vm\n\n//kavun:builtins\n\n"
 	nativeFunc     = "(vm core.VM, args []core.Value) (core.Value, error) { return core.Undefined, nil }\n"
 	moduleHead     = "package path\n\n// Paths.\n//\n//kavun:module path id=value.ModulePath pure\n\n"
-	joinFn         = "// Join.\n//\n//kavun:fn join slot=0 pure (...parts) -> int\nfunc pathJoin" + nativeFunc
+	joinFn         = "// Join.\n//\n//kavun:fn join slot=0 pure func(any ...parts) int\nfunc pathJoin" + nativeFunc
 	widgetMembersF = "widget_members.go"
 )
 
-// hdr is a builtins package declaring the builtin len by decl, a declaration in the header form: its directive is
+// hdr is a builtins package declaring the builtin len by decl, its declaration: its directive is
 // fx/b.go:7.
 func hdr(decl string) []sourceFile {
 	return fixture("b.go", builtinsHead+"// S.\n//\n//kavun:builtin len slot=0 pure "+decl+"\nfunc bLen"+nativeFunc)
@@ -470,9 +470,9 @@ func TestStrictness(t *testing.T) {
 			"fx/widget_members.go:7: malformed directive: want `pure` or `impure`"},
 		{"malformed type line", fixture("widget.go", "package core\n\n// W.\n//\n//kavun:type widget extra\n"),
 			"fx/widget.go:5: malformed directive: want `//kavun:type <name>`"},
-		{"malformed builtin slot", fixture("b.go", builtinsHead+"// S.\n//\n//kavun:builtin len slot=x pure (x)\nfunc bLen"+nativeFunc),
+		{"malformed builtin slot", fixture("b.go", builtinsHead+"// S.\n//\n//kavun:builtin len slot=x pure func(any x) int\nfunc bLen"+nativeFunc),
 			"fx/b.go:7: malformed directive: slot \"x\""},
-		{"malformed builtin without slot", fixture("b.go", builtinsHead+"// S.\n//\n//kavun:builtin len pure (x) -> int\nfunc bLen"+nativeFunc),
+		{"malformed builtin without slot", fixture("b.go", builtinsHead+"// S.\n//\n//kavun:builtin len pure func(any x) int\nfunc bLen"+nativeFunc),
 			"fx/b.go:7: malformed directive: want `//kavun:builtin"},
 		{"malformed module line", fixture("p.go", "package path\n\n// P.\n//\n//kavun:module path\n"),
 			"fx/p.go:5: malformed directive: want `//kavun:module"},
@@ -484,58 +484,54 @@ func TestStrictness(t *testing.T) {
 		// removed kinds and keys; the result
 		{"section is not a kind", fixture("a.go", "package x\n\n//kavun:section Size\n"),
 			"fx/a.go:3: unknown directive kind \"section\""},
-		{"shared is not a kind", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n//kavun:shared is_true MemberIsTrue pure () -> bool\n"),
+		{"shared is not a kind", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n//kavun:shared is_true MemberIsTrue pure func() bool\n"),
 			"fx/widget_members.go:7: unknown directive kind \"shared\""},
-		{"with= is not a key", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n//kavun:member len pure () with=is_empty -> int\nfunc wLen"+memberFunc),
+		{"with= is not a key", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n//kavun:member len pure func() with=is_empty int\nfunc wLen"+memberFunc),
 			"fx/widget_members.go:7: malformed directive: unknown key \"with=\""},
-		{"with= after the result", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n//kavun:member len pure () -> int with=is_empty\nfunc wLen"+memberFunc),
+		{"with= after the result", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n//kavun:member len pure func() int with=is_empty\nfunc wLen"+memberFunc),
 			"fx/widget_members.go:7: malformed directive: unknown key \"with=\""},
-		{"missing result", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n//kavun:member len pure ()\nfunc wLen"+memberFunc),
-			"fx/widget_members.go:7: malformed directive: missing ` -> <result>` after the template"},
-		{"empty result", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n//kavun:member len pure () ->  \nfunc wLen"+memberFunc),
-			"fx/widget_members.go:7: malformed directive: missing ` -> <result>`"},
-		{"builtin without result", fixture("b.go", builtinsHead+"// S.\n//\n//kavun:builtin len slot=0 pure (x)\nfunc bLen"+nativeFunc),
-			"fx/b.go:7: malformed directive: missing ` -> <result>`"},
-		{"fn without result", fixture("p.go", moduleHead+"// J.\n//\n//kavun:fn join slot=0 pure (...parts)\nfunc pathJoin"+nativeFunc),
-			"fx/p.go:9: malformed directive: missing ` -> <result>`"},
+
+		// a declaration that is no function header: the template-and-result form, a bare template, nothing
+		{"member template and result", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n//kavun:member len pure () -> int\nfunc wLen"+memberFunc),
+			"fx/widget_members.go:7: malformed directive: //kavun:member len \"() -> int\": the declaration is a function header, every parameter typed and the result after it: `func(<params>) <result>`"},
+		{"builtin template and result", fixture("b.go", builtinsHead+"// S.\n//\n//kavun:builtin len slot=0 pure (x) -> int\nfunc bLen"+nativeFunc),
+			"fx/b.go:7: malformed directive: //kavun:builtin len \"(x) -> int\": the declaration is a function header"},
+		{"fn template and result", fixture("p.go", moduleHead+"// J.\n//\n//kavun:fn join slot=0 pure (...parts) -> string\nfunc pathJoin"+nativeFunc),
+			"fx/p.go:9: malformed directive: //kavun:fn join \"(...parts) -> string\": the declaration is a function header"},
+		{"typed template and result", hdr("(int n[, string fill]) -> string"),
+			"fx/b.go:7: malformed directive: //kavun:builtin len \"(int n[, string fill]) -> string\": the declaration is a function header"},
+		{"bare template", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n//kavun:member len pure ()\nfunc wLen"+memberFunc),
+			"fx/widget_members.go:7: malformed directive: //kavun:member len \"()\": the declaration is a function header"},
+		{"template and empty result", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n//kavun:member len pure () ->  \nfunc wLen"+memberFunc),
+			"fx/widget_members.go:7: malformed directive: //kavun:member len \"() ->\": the declaration is a function header"},
+		{"header without its keyword", hdr("(int n) int"),
+			"fx/b.go:7: malformed directive: //kavun:builtin len \"(int n) int\": the declaration is a function header"},
 
 		// the doc block
-		{"missing summary", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"//kavun:member len pure () -> int\nfunc wLen"+memberFunc),
+		{"missing summary", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"//kavun:member len pure func() int\nfunc wLen"+memberFunc),
 			"fx/widget_members.go:5: //kavun:member needs a doc block opening with a one-sentence summary"},
 		{"missing type summary", fixture("widget.go", "package core\n\n//kavun:type widget\n"),
 			"fx/widget.go:3: //kavun:type needs a doc block"},
-		{"summary without a period", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// Answer the length\n//\n//kavun:member len pure () -> int\nfunc wLen"+memberFunc),
+		{"summary without a period", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// Answer the length\n//\n//kavun:member len pure func() int\nfunc wLen"+memberFunc),
 			"fx/widget_members.go:5: summary \"Answer the length\" must be one sentence ending in a period"},
-		{"summary paragraph without a final period", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// Answer the\n// length\n//\n//kavun:member len pure () -> int\nfunc wLen"+memberFunc),
+		{"summary paragraph without a final period", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// Answer the\n// length\n//\n//kavun:member len pure func() int\nfunc wLen"+memberFunc),
 			"fx/widget_members.go:5: summary \"Answer the length\" must be one sentence ending in a period"},
-		{"summary of two sentences", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// Answer the length.\n// More follows.\n//\n//kavun:member len pure () -> int\nfunc wLen"+memberFunc),
+		{"summary of two sentences", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// Answer the length.\n// More follows.\n//\n//kavun:member len pure func() int\nfunc wLen"+memberFunc),
 			"fx/widget_members.go:5: summary \"Answer the length. More follows.\" must be one sentence: a second one starts at \"More follows.\""},
 
-		// templates
-		{"template fails ParseSignature", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n//kavun:member len pure (a,b) -> int\nfunc wLen"+memberFunc),
-			"fx/widget_members.go:7: signature \"(a,b)\": parameters must be separated by `, `"},
-		{"redundant reading", fixture("b.go", builtinsHead+"// S.\n//\n//kavun:builtin len slot=0 pure (a) | (b) -> int\nfunc bLen"+nativeFunc),
-			"fx/b.go:7: signature \"(a) | (b)\": redundant reading"},
+		// templates: the header's parameter lists
+		{"redundant reading", hdr("func(any a) | func(any b) int"),
+			"fx/b.go:7: signature \"(any a) | (any b)\": redundant reading"},
 		{"missing template", fixture("p.go", moduleHead+"// J.\n//\n//kavun:fn join slot=0 pure\nfunc pathJoin"+nativeFunc),
 			"fx/p.go:9: malformed directive: want `//kavun:fn"},
-		{"member parameter not snake_case", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n//kavun:member len pure (n[, fillChar]) -> int\nfunc wLen"+memberFunc),
-			"fx/widget_members.go:7: malformed directive: //kavun:member len \"(n[, fillChar])\": parameter name \"fillChar\" is not lowercase ASCII snake_case ([a-z_][a-z0-9_]*)"},
-		{"builtin parameter not ASCII", fixture("b.go", builtinsHead+"// S.\n//\n//kavun:builtin len slot=0 pure (β) -> int\nfunc bLen"+nativeFunc),
-			"fx/b.go:7: malformed directive: //kavun:builtin len \"(β)\": parameter name \"β\" is not lowercase ASCII snake_case"},
-		{"fn rest not snake_case", fixture("p.go", moduleHead+"// J.\n//\n//kavun:fn join slot=0 pure (...Parts) -> string\nfunc pathJoin"+nativeFunc),
-			"fx/p.go:9: malformed directive: //kavun:fn join \"(...Parts)\": parameter name \"Parts\" is not lowercase ASCII snake_case"},
-		{"native marked parameter", fixture("b.go", builtinsHead+"// S.\n//\n//kavun:builtin len slot=0 pure (a, ?b) -> int\nfunc bLen"+nativeFunc),
-			"fx/b.go:7: malformed directive: //kavun:builtin len \"(a, ?b)\": parameter \"b\" is typed or marked optional, which a native template is not: write an optional group [, b]"},
-		{"native default", fixture("b.go", builtinsHead+"// S.\n//\n//kavun:builtin len slot=0 pure (a, b = 1) -> int\nfunc bLen"+nativeFunc),
-			"fx/b.go:7: malformed directive: //kavun:builtin len \"(a, b = 1)\": parameter \"b\" is typed or marked optional"},
-		{"native typed parameter", fixture("b.go", builtinsHead+"// S.\n//\n//kavun:builtin len slot=0 pure (int a) -> int\nfunc bLen"+nativeFunc),
-			"fx/b.go:7: malformed directive: //kavun:builtin len \"(int a)\": parameter \"a\" is typed or marked optional"},
-		{"native typed rest", fixture("b.go", builtinsHead+"// S.\n//\n//kavun:builtin len slot=0 pure (int ...a) -> int\nfunc bLen"+nativeFunc),
-			"fx/b.go:7: malformed directive: //kavun:builtin len \"(int ...a)\": the rest \"a\" is typed"},
-		{"native blank repeated", fixture("b.go", builtinsHead+"// S.\n//\n//kavun:builtin len slot=0 pure (_, _) -> int\nfunc bLen"+nativeFunc),
-			"fx/b.go:7: malformed directive: //kavun:builtin len \"(_, _)\": parameter name \"_\" repeats"},
+		{"member parameter not snake_case", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n//kavun:member len pure func(int n[, string fillChar]) int\nfunc wLen"+memberFunc),
+			"fx/widget_members.go:7: malformed directive: //kavun:member len \"func(int n[, string fillChar]) int\": parameter name \"fillChar\" is not lowercase ASCII snake_case ([a-z_][a-z0-9_]*)"},
+		{"builtin parameter not ASCII", hdr("func(any β) int"),
+			"fx/b.go:7: malformed directive: //kavun:builtin len \"func(any β) int\": parameter name \"β\" is not lowercase ASCII snake_case"},
+		{"fn rest not snake_case", fixture("p.go", moduleHead+"// J.\n//\n//kavun:fn join slot=0 pure func(any ...Parts) string\nfunc pathJoin"+nativeFunc),
+			"fx/p.go:9: malformed directive: //kavun:fn join \"func(any ...Parts) string\": parameter name \"Parts\" is not lowercase ASCII snake_case"},
 
-		// the header form: a script function's header, parsed by the compiler's parser
+		// the header: a script function's header, parsed by the compiler's parser
 		{"header not snake_case", hdr("func(int fillChar) int"),
 			`fx/b.go:7: malformed directive: //kavun:builtin len "func(int fillChar) int": parameter name "fillChar" is not lowercase ASCII snake_case`},
 		{"header untyped parameter", hdr("func(n) int"),
@@ -620,9 +616,9 @@ func TestStrictness(t *testing.T) {
 			"fx/segment.go:5: type \"fs.segment\": a module-owned type's prefix is its module's name, \"path\" here"},
 		{"dotted type name outside a module package", fixture("widget.go", "package core\n\n// A widget.\n//\n//kavun:type fs.widget\n"),
 			"fx/widget.go:5: type \"fs.widget\": a dotted name belongs to a module-owned type"},
-		{"builtin name not a plain name", fixture("b.go", builtinsHead+"// N.\n//\n//kavun:builtin Len slot=0 pure (x) -> int\nfunc bLen"+nativeFunc),
+		{"builtin name not a plain name", fixture("b.go", builtinsHead+"// N.\n//\n//kavun:builtin Len slot=0 pure func(any x) int\nfunc bLen"+nativeFunc),
 			"fx/b.go:7: malformed directive: \"Len\" is not a name"},
-		{"duplicate builtin slot", fixture("b.go", builtinsHead+"// N.\n//\n//kavun:builtin len slot=0 pure (x) -> int\nfunc bLen"+nativeFunc+"\n// M.\n//\n//kavun:builtin cap slot=0 pure (x) -> int\nfunc bCap"+nativeFunc),
+		{"duplicate builtin slot", fixture("b.go", builtinsHead+"// N.\n//\n//kavun:builtin len slot=0 pure func(any x) int\nfunc bLen"+nativeFunc+"\n// M.\n//\n//kavun:builtin cap slot=0 pure func(any x) int\nfunc bCap"+nativeFunc),
 			"fx/b.go:12: slot 0 is used twice in the builtins"},
 		{"members file without its type", fixture(widgetMembersF, membersHead+lenMember),
 			"fx/widget_members.go:7: //kavun:member len: widget_members.go pairs with widget.go, which declares no //kavun:type"},
@@ -638,15 +634,15 @@ func TestStrictness(t *testing.T) {
 			"fx/b.go:3: a `## Functions` heading in the //kavun:builtins block"},
 		{"members file without members", fixture("widget.go", widgetRoot, widgetMembersF, membersHead),
 			"fx/widget.go:5: type \"widget\": members file widget_members.go declares no //kavun:member"},
-		{"member not attached to a func", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n//kavun:member len pure () -> int\n\nfunc wLen"+memberFunc),
+		{"member not attached to a func", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n//kavun:member len pure func() int\n\nfunc wLen"+memberFunc),
 			"fx/widget_members.go:7: //kavun:member must be in the doc comment of the Go function it declares"},
-		{"member attached to a method", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n//kavun:member len pure () -> int\nfunc (w W) wLen"+memberFunc),
+		{"member attached to a method", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n//kavun:member len pure func() int\nfunc (w W) wLen"+memberFunc),
 			"fx/widget_members.go:7: //kavun:member must be in the doc comment of the Go function it declares"},
-		{"member attached to the wrong shape", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n//kavun:member len pure () -> int\nfunc wLen"+nativeFunc),
+		{"member attached to the wrong shape", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n//kavun:member len pure func() int\nfunc wLen"+nativeFunc),
 			"fx/widget_members.go:7: //kavun:member len: wLen must have the shape func(vm VM, v Value, id member.ID, args []Value) (Value, error)"},
-		{"builtin attached to the wrong shape", fixture("b.go", builtinsHead+"// S.\n//\n//kavun:builtin len slot=0 pure (x) -> int\nfunc bLen"+memberFunc),
+		{"builtin attached to the wrong shape", fixture("b.go", builtinsHead+"// S.\n//\n//kavun:builtin len slot=0 pure func(any x) int\nfunc bLen"+memberFunc),
 			"fx/b.go:7: //kavun:builtin len: bLen must have the shape func(vm core.VM, args []core.Value) (core.Value, error)"},
-		{"fn not attached", fixture("p.go", moduleHead+"// J.\n//\n//kavun:fn join slot=0 pure (...parts) -> int\n"),
+		{"fn not attached", fixture("p.go", moduleHead+"// J.\n//\n//kavun:fn join slot=0 pure func(any ...parts) int\n"),
 			"fx/p.go:9: //kavun:fn must be in the doc comment of the Go function it declares"},
 		{"free-standing kind attached to a declaration", fixture("widget.go", "package core\n\n// W.\n//\n//kavun:type widget\nvar TypeWidget = 1\n"),
 			"fx/widget.go:5: //kavun:type must be free-standing"},
@@ -654,29 +650,27 @@ func TestStrictness(t *testing.T) {
 			"fx/a.go:5: //kavun:builtins inside a function body"},
 
 		// names
-		{"unknown member name", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n//kavun:member no_such_member pure () -> int\nfunc wX"+memberFunc),
+		{"unknown member name", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n//kavun:member no_such_member pure func() int\nfunc wX"+memberFunc),
 			"fx/widget_members.go:7: \"no_such_member\" is neither a builtin member name"},
-		{"unknown fn name", fixture("p.go", moduleHead+"// J.\n//\n//kavun:fn no_such_member slot=0 pure () -> int\nfunc pathJoin"+nativeFunc),
+		{"unknown fn name", fixture("p.go", moduleHead+"// J.\n//\n//kavun:fn no_such_member slot=0 pure func() int\nfunc pathJoin"+nativeFunc),
 			"fx/p.go:9: \"no_such_member\" is neither a builtin member name"},
-		{"duplicate member", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+lenMember+"\n// Again.\n//\n//kavun:member len pure () -> int\nfunc wLen2"+memberFunc),
+		{"duplicate member", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+lenMember+"\n// Again.\n//\n//kavun:member len pure func() int\nfunc wLen2"+memberFunc),
 			"fx/widget_members.go:12: member \"len\" is declared twice for type \"widget\" (first at fx/widget_members.go:7)"},
-		{"pure _in_place member", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n//kavun:member sort_in_place pure () -> int\nfunc wSort"+memberFunc),
+		{"pure _in_place member", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n//kavun:member sort_in_place pure func() int\nfunc wSort"+memberFunc),
 			"fx/widget_members.go:7: //kavun:member sort_in_place: an _in_place member mutates its receiver and must be impure"},
-		{"impure conversion member", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n//kavun:member int impure ([default]) -> int\nfunc wInt"+memberFunc),
-			"fx/widget_members.go:7: //kavun:member int: a conversion member is the conversion int(x) calls: it must be pure with the template ([default])"},
-		{"conversion member with another template", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n//kavun:member time pure (zone) -> time\nfunc wTime"+memberFunc),
-			"fx/widget_members.go:7: //kavun:member time: a conversion member is the conversion time(x) calls: it must be pure with the template ([default])"},
+		{"conversion member with another template", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n//kavun:member time pure func(string zone) time\nfunc wTime"+memberFunc),
+			"fx/widget_members.go:7: //kavun:member time: a conversion member is the conversion time(x) calls: it must be pure `func([time ?default]) time ?value`"},
 
 		// builtins and modules
-		{"builtin without builtins", fixture("b.go", "package vm\n\n// S.\n//\n//kavun:builtin len slot=0 pure (x) -> int\nfunc bLen"+nativeFunc),
+		{"builtin without builtins", fixture("b.go", "package vm\n\n// S.\n//\n//kavun:builtin len slot=0 pure func(any x) int\nfunc bLen"+nativeFunc),
 			"fx/b.go:5: //kavun:builtin len: the package has no //kavun:builtins"},
 		{"second builtins", fixture("b.go", builtinsHead+"//kavun:builtins\n"),
 			"fx/b.go:5: a second //kavun:builtins (the first is at fx/b.go:3)"},
-		{"duplicate builtin slot", fixture("b.go", builtinsHead+"// S.\n//\n//kavun:builtin len slot=0 pure (x) -> int\nfunc bLen"+nativeFunc+"\n// T.\n//\n//kavun:builtin copy slot=0 pure (x) -> int\nfunc bCopy"+nativeFunc),
+		{"duplicate builtin slot", fixture("b.go", builtinsHead+"// S.\n//\n//kavun:builtin len slot=0 pure func(any x) int\nfunc bLen"+nativeFunc+"\n// T.\n//\n//kavun:builtin copy slot=0 pure func(any x) int\nfunc bCopy"+nativeFunc),
 			"fx/b.go:12: slot 0 is used twice in the builtins (first by len at fx/b.go:7)"},
-		{"duplicate builtin name", fixture("b.go", builtinsHead+"// S.\n//\n//kavun:builtin len slot=0 pure (x) -> int\nfunc bLen"+nativeFunc+"\n// T.\n//\n//kavun:builtin len slot=1 pure (x) -> int\nfunc bLen2"+nativeFunc),
+		{"duplicate builtin name", fixture("b.go", builtinsHead+"// S.\n//\n//kavun:builtin len slot=0 pure func(any x) int\nfunc bLen"+nativeFunc+"\n// T.\n//\n//kavun:builtin len slot=1 pure func(any x) int\nfunc bLen2"+nativeFunc),
 			"fx/b.go:12: \"len\" is declared twice in the builtins"},
-		{"builtin slot out of range", fixture("b.go", builtinsHead+"// S.\n//\n//kavun:builtin len slot=128 pure (x) -> int\nfunc bLen"+nativeFunc),
+		{"builtin slot out of range", fixture("b.go", builtinsHead+"// S.\n//\n//kavun:builtin len slot=128 pure func(any x) int\nfunc bLen"+nativeFunc),
 			"fx/b.go:7: slot 128 is out of range (0–127)"},
 		{"fn without module", fixture("p.go", "package path\n\n"+joinFn),
 			"fx/p.go:5: //kavun:fn join: the package has no //kavun:module"},
@@ -718,93 +712,113 @@ func TestStrictness(t *testing.T) {
 			"fx/n.go:8: //kavun:names: the key MemberA names \"double\" and \"twice\" (first at fx/n.go:7)"},
 		{"a second names", fixture("n.go", "package ext\n\nconst (\n\tMemberA member.ID = 2100\n\tMemberB member.ID = 2101\n)\n\n//kavun:names\nvar memberNames = map[member.ID]string{MemberA: \"double\"}\n\n//kavun:names\nvar moreNames = map[member.ID]string{MemberB: \"twice\"}\n"),
 			"fx/n.go:11: a second //kavun:names (the first is at fx/n.go:8): one per package"},
-		{"member with an undeclared name", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n//kavun:member triple pure () -> int\nfunc wTriple"+memberFunc),
+		{"member with an undeclared name", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n//kavun:member triple pure func() int\nfunc wTriple"+memberFunc),
 			"fx/widget_members.go:7: \"triple\" is neither a builtin member name (core/member/builtin.go) nor declared by a //kavun:names of the run"},
-		{"duplicate fn slot", fixture("p.go", moduleHead+joinFn+"\n// B.\n//\n//kavun:fn base slot=0 pure (p) -> int\nfunc pathBase"+nativeFunc),
+		{"duplicate fn slot", fixture("p.go", moduleHead+joinFn+"\n// B.\n//\n//kavun:fn base slot=0 pure func(any p) int\nfunc pathBase"+nativeFunc),
 			"fx/p.go:14: slot 0 is used twice in module path (first by join at fx/p.go:9)"},
 		{"module extras of the wrong shape", fixture("p.go", moduleHead+joinFn+"\nfunc moduleExtras() {}\n"),
 			"fx/p.go:12: func moduleExtras must be `func moduleExtras(m *core.ModuleBuilder)`"},
 
 		// module constants
+		{"const name and -> type", fixture("p.go", moduleHead+"// S.\n//\n//kavun:const pi -> float\nvar constPi = 1\n"),
+			"fx/p.go:9: malformed directive: //kavun:const \"pi -> float\": want `//kavun:const <type> <name>`, as a typed variable is declared (`//kavun:const float pi`): write `//kavun:const float pi`"},
+		{"const name and -> type union", fixture("p.go", moduleHead+"// S.\n//\n//kavun:const sep -> string | rune\nvar constSep = 1\n"),
+			"write `//kavun:const string | rune sep`"},
+		{"const name and -> type union in another spelling", fixture("p.go", moduleHead+"// S.\n//\n//kavun:const sep -> string|rune\nvar constSep = 1\n"),
+			"write `//kavun:const string | rune sep`"},
+		{"const name and -> undefined", fixture("p.go", moduleHead+"// S.\n//\n//kavun:const pi -> undefined\nvar constPi = 1\n"),
+			"fx/p.go:9: malformed directive: //kavun:const \"pi -> undefined\": want `//kavun:const <type> <name>`, as a typed variable is declared (`//kavun:const float pi`)"},
+		{"const capitalized name and -> type", fixture("p.go", moduleHead+"// S.\n//\n//kavun:const Pi -> float\nvar constPi = 1\n"),
+			"fx/p.go:9: malformed directive: //kavun:const \"Pi -> float\": want `//kavun:const <type> <name>`, as a typed variable is declared (`//kavun:const float pi`)"},
+		{"const name and -> no type", fixture("p.go", moduleHead+"// S.\n//\n//kavun:const pi -> [a, b]\nvar constPi = 1\n"),
+			"fx/p.go:9: malformed directive: //kavun:const \"pi -> [a, b]\": want `//kavun:const <type> <name>`, as a typed variable is declared (`//kavun:const float pi`)"},
 		{"malformed const without a type", fixture("p.go", moduleHead+"// S.\n//\n//kavun:const pi\nvar constPi = 1\n"),
-			"fx/p.go:9: malformed directive: want `//kavun:const <name> -> <type>`"},
-		{"malformed const with a bare type", fixture("p.go", moduleHead+"// S.\n//\n//kavun:const pi float\nvar constPi = 1\n"),
-			"fx/p.go:9: malformed directive: want `//kavun:const <name> -> <type>`"},
-		{"const name not a plain name", fixture("p.go", moduleHead+"// S.\n//\n//kavun:const Pi -> float\nvar constPi = 1\n"),
+			"fx/p.go:9: malformed directive: //kavun:const \"pi\": want `//kavun:const <type> <name>`, as a typed variable is declared (`//kavun:const float pi`): expected 'IDENT', found newline at column 3"},
+		{"const marked soft", fixture("p.go", moduleHead+"// S.\n//\n//kavun:const float ?pi\nvar constPi = 1\n"),
+			"fx/p.go:9: malformed directive: //kavun:const \"float ?pi\": want `//kavun:const <type> <name>`"},
+		{"const with a value", fixture("p.go", moduleHead+"// S.\n//\n//kavun:const float pi = 3\nvar constPi = 1\n"),
+			"fx/p.go:9: malformed directive: //kavun:const \"float pi = 3\": want `//kavun:const <type> <name>`"},
+		{"const of type undefined", fixture("p.go", moduleHead+"// S.\n//\n//kavun:const undefined pi\nvar constPi = 1\n"),
+			"fx/p.go:9: malformed directive: //kavun:const pi \"undefined pi\": a constant holds a value: `undefined` is no constant's type"},
+		{"const of any combined", fixture("p.go", moduleHead+"// S.\n//\n//kavun:const any | int pi\nvar constPi = 1\n"),
+			"fx/p.go:9: malformed directive: //kavun:const pi \"any | int pi\": `any` is no type to combine: any | int"},
+		{"const type in another spelling", fixture("p.go", moduleHead+"// S.\n//\n//kavun:const string|rune sep\nvar constSep = 1\n"),
+			"fx/p.go:9: malformed directive: //kavun:const sep \"string|rune sep\": the parser reads it as string | rune sep: write it in that spelling"},
+		{"const name not a plain name", fixture("p.go", moduleHead+"// S.\n//\n//kavun:const float Pi\nvar constPi = 1\n"),
 			"fx/p.go:9: malformed directive: \"Pi\" is not a name"},
-		{"const without module", fixture("p.go", "package path\n\n// S.\n//\n//kavun:const pi -> float\nvar constPi = 1\n"),
+		{"const without module", fixture("p.go", "package path\n\n// S.\n//\n//kavun:const float pi\nvar constPi = 1\n"),
 			"fx/p.go:5: //kavun:const pi: the package has no //kavun:module"},
-		{"const on a func", fixture("p.go", moduleHead+"// S.\n//\n//kavun:const pi -> float\nfunc constPi() {}\n"),
+		{"const on a func", fixture("p.go", moduleHead+"// S.\n//\n//kavun:const float pi\nfunc constPi() {}\n"),
 			"fx/p.go:9: //kavun:const pi must be in the doc comment of the package-level var holding its value"},
-		{"free-standing const", fixture("p.go", moduleHead+"// S.\n//\n//kavun:const pi -> float\n\nvar constPi = 1\n"),
+		{"free-standing const", fixture("p.go", moduleHead+"// S.\n//\n//kavun:const float pi\n\nvar constPi = 1\n"),
 			"fx/p.go:9: //kavun:const pi must be in the doc comment of the package-level var holding its value"},
-		{"const on a Go const", fixture("p.go", moduleHead+"// S.\n//\n//kavun:const pi -> float\nconst constPi = 1\n"),
+		{"const on a Go const", fixture("p.go", moduleHead+"// S.\n//\n//kavun:const float pi\nconst constPi = 1\n"),
 			"fx/p.go:9: //kavun:const pi is on a Go const: the value is a core.Value, which a Go const cannot hold; declare it with var"},
-		{"const on a var of two names", fixture("p.go", moduleHead+"// S.\n//\n//kavun:const pi -> float\nvar constPi, constE = 1, 2\n"),
+		{"const on a var of two names", fixture("p.go", moduleHead+"// S.\n//\n//kavun:const float pi\nvar constPi, constE = 1, 2\n"),
 			"fx/p.go:9: //kavun:const pi is on a var declaring 2 names (constPi, constE): one var, one name"},
-		{"const on a var group", fixture("p.go", moduleHead+"// S.\n//\n//kavun:const pi -> float\nvar (\n\tconstPi = 1\n\tconstE  = 2\n)\n"),
+		{"const on a var group", fixture("p.go", moduleHead+"// S.\n//\n//kavun:const float pi\nvar (\n\tconstPi = 1\n\tconstE  = 2\n)\n"),
 			"fx/p.go:9: //kavun:const pi is on a var declaring 2 names (constPi, constE)"},
-		{"const on the blank var", fixture("p.go", moduleHead+"// S.\n//\n//kavun:const pi -> float\nvar _ = 1\n"),
+		{"const on the blank var", fixture("p.go", moduleHead+"// S.\n//\n//kavun:const float pi\nvar _ = 1\n"),
 			"fx/p.go:9: //kavun:const pi is on the blank var `_`"},
-		{"const inside a function body", fixture("p.go", moduleHead+"func f() {\n\t// S.\n\t//\n\t//kavun:const pi -> float\n\tvar x = 1\n\t_ = x\n}\n"),
+		{"const inside a function body", fixture("p.go", moduleHead+"func f() {\n\t// S.\n\t//\n\t//kavun:const float pi\n\tvar x = 1\n\t_ = x\n}\n"),
 			"fx/p.go:10: //kavun:const inside a function body"},
-		{"unknown const name", fixture("p.go", moduleHead+"// S.\n//\n//kavun:const no_such_member -> int\nvar constX = 1\n"),
+		{"unknown const name", fixture("p.go", moduleHead+"// S.\n//\n//kavun:const int no_such_member\nvar constX = 1\n"),
 			"fx/p.go:9: \"no_such_member\" is neither a builtin member name"},
-		{"const without summary", fixture("p.go", moduleHead+"//kavun:const pi -> float\nvar constPi = 1\n"),
+		{"const without summary", fixture("p.go", moduleHead+"//kavun:const float pi\nvar constPi = 1\n"),
 			"fx/p.go:7: //kavun:const needs a doc block opening with a one-sentence summary"},
-		{"## heading in a const body", fixture("p.go", moduleHead+"// S.\n//\n// ## Sub\n//\n//kavun:const pi -> float\nvar constPi = 1\n"),
+		{"## heading in a const body", fixture("p.go", moduleHead+"// S.\n//\n// ## Sub\n//\n//kavun:const float pi\nvar constPi = 1\n"),
 			"fx/p.go:9: a `#` or `##` heading belongs to the page's structure"},
-		{"duplicate const", fixture("p.go", moduleHead+"// S.\n//\n//kavun:const pi -> float\nvar constPi = 1\n\n// T.\n//\n//kavun:const pi -> float\nvar constPi2 = 1\n"),
+		{"duplicate const", fixture("p.go", moduleHead+"// S.\n//\n//kavun:const float pi\nvar constPi = 1\n\n// T.\n//\n//kavun:const float pi\nvar constPi2 = 1\n"),
 			"fx/p.go:14: constant \"pi\" is declared twice in module path (first at fx/p.go:9)"},
-		{"const named like a function", fixture("p.go", moduleHead+joinFn+"\n// S.\n//\n//kavun:const join -> int\nvar constJoin = 1\n"),
+		{"const named like a function", fixture("p.go", moduleHead+joinFn+"\n// S.\n//\n//kavun:const int join\nvar constJoin = 1\n"),
 			"fx/p.go:14: constant \"join\" has the name of a function of module path (at fx/p.go:9)"},
-		{"a root `## Constants` on a module with constants", fixture("p.go", "package path\n\n// Paths.\n//\n// ## Constants\n//\n//kavun:module path id=value.ModulePath pure\n\n// S.\n//\n//kavun:const pi -> float\nvar constPi = 1\n"),
+		{"a root `## Constants` on a module with constants", fixture("p.go", "package path\n\n// Paths.\n//\n// ## Constants\n//\n//kavun:module path id=value.ModulePath pure\n\n// S.\n//\n//kavun:const float pi\nvar constPi = 1\n"),
 			"fx/p.go:5: a `## Constants` heading in the //kavun:module block: kavun-docs adds that section"},
-		{"module root heading with a constant's anchor", fixture("p.go", "package path\n\n// Paths.\n//\n// ## Pi\n//\n//kavun:module path id=value.ModulePath pure\n\n// S.\n//\n//kavun:const pi -> float\nvar constPi = 1\n"),
+		{"module root heading with a constant's anchor", fixture("p.go", "package path\n\n// Paths.\n//\n// ## Pi\n//\n//kavun:module path id=value.ModulePath pure\n\n// S.\n//\n//kavun:const float pi\nvar constPi = 1\n"),
 			`fx/p.go:5: the heading "Pi" of the //kavun:module block has the anchor #pi, which is the entry pi's on the same page`},
-		{"shorthand naming nothing in a const", fixture("p.go", moduleHead+"// S; see [x](#nope).\n//\n//kavun:const pi -> float\nvar constPi = 1\n"),
+		{"shorthand naming nothing in a const", fixture("p.go", moduleHead+"// S; see [x](#nope).\n//\n//kavun:const float pi\nvar constPi = 1\n"),
 			"fx/p.go:7: link #nope: module path has no entry nope"},
 
 		// Markdown in doc blocks (S2a-2)
-		{"indented line outside a fence (spaces)", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n// - item\n//   continued\n//\n//kavun:member len pure () -> int\nfunc wLen"+memberFunc),
+		{"indented line outside a fence (spaces)", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n// - item\n//   continued\n//\n//kavun:member len pure func() int\nfunc wLen"+memberFunc),
 			"fx/widget_members.go:8: doc line is indented outside a fenced block"},
 		{"indented line outside a fence (tab)", fixture("widget.go", "package core\n\n// W.\n//\n//\tcode\n//\n//kavun:type widget\n"),
 			"fx/widget.go:5: doc line is indented outside a fenced block"},
-		{"unclosed fence", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n// ```go\n// w.len()\n//\n//kavun:member len pure () -> int\nfunc wLen"+memberFunc),
+		{"unclosed fence", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n// ```go\n// w.len()\n//\n//kavun:member len pure func() int\nfunc wLen"+memberFunc),
 			"fx/widget_members.go:7: unclosed fenced block"},
-		{"space-indented line inside a fence", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n// ```go\n// f(func() {\n//     g()\n// })\n// ```\n//\n//kavun:member len pure () -> int\nfunc wLen"+memberFunc),
+		{"space-indented line inside a fence", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n// ```go\n// f(func() {\n//     g()\n// })\n// ```\n//\n//kavun:member len pure func() int\nfunc wLen"+memberFunc),
 			"fx/widget_members.go:9: doc line inside a fenced block is indented with spaces"},
-		{"fence mixing tab and unindented lines", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n// ```go\n// f(func() {\n//\tg()\n// })\n// ```\n//\n//kavun:member len pure () -> int\nfunc wLen"+memberFunc),
+		{"fence mixing tab and unindented lines", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n// ```go\n// f(func() {\n//\tg()\n// })\n// ```\n//\n//kavun:member len pure func() int\nfunc wLen"+memberFunc),
 			"fx/widget_members.go:9: a fenced block mixes tab-indented and unindented lines"},
-		{"tab fence indented past its tab throughout", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n// ```go\n//\t  g()\n// ```\n//\n//kavun:member len pure () -> int\nfunc wLen"+memberFunc),
+		{"tab fence indented past its tab throughout", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n// ```go\n//\t  g()\n// ```\n//\n//kavun:member len pure func() int\nfunc wLen"+memberFunc),
 			"fx/widget_members.go:8: every line of a tab-indented fenced block is indented past its tab"},
-		{"# heading in a member body", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n// # Title\n//\n//kavun:member len pure () -> int\nfunc wLen"+memberFunc),
+		{"# heading in a member body", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n// # Title\n//\n//kavun:member len pure func() int\nfunc wLen"+memberFunc),
 			"fx/widget_members.go:7: a `#` or `##` heading belongs to the page's structure"},
-		{"## heading in a member body", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n// ## Sub\n//\n//kavun:member len pure () -> int\nfunc wLen"+memberFunc),
+		{"## heading in a member body", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n// ## Sub\n//\n//kavun:member len pure func() int\nfunc wLen"+memberFunc),
 			"fx/widget_members.go:7: a `#` or `##` heading belongs to the page's structure"},
-		{"## heading in a builtin body", fixture("b.go", builtinsHead+"// S.\n//\n// ## Sub\n//\n//kavun:builtin len slot=0 pure (x) -> int\nfunc bLen"+nativeFunc),
+		{"## heading in a builtin body", fixture("b.go", builtinsHead+"// S.\n//\n// ## Sub\n//\n//kavun:builtin len slot=0 pure func(any x) int\nfunc bLen"+nativeFunc),
 			"fx/b.go:7: a `#` or `##` heading belongs to the page's structure"},
-		{"~~~ fence", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n// ~~~go\n// w.len()\n// ~~~\n//\n//kavun:member len pure () -> int\nfunc wLen"+memberFunc),
+		{"~~~ fence", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n// ~~~go\n// w.len()\n// ~~~\n//\n//kavun:member len pure func() int\nfunc wLen"+memberFunc),
 			"fx/widget_members.go:7: a `~~~` fence: only backtick fences are recognised"},
-		{"go fence with an unknown word", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n// ```go nofmt\n// w.len()\n// ```\n//\n//kavun:member len pure () -> int\nfunc wLen"+memberFunc),
+		{"go fence with an unknown word", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n// ```go nofmt\n// w.len()\n// ```\n//\n//kavun:member len pure func() int\nfunc wLen"+memberFunc),
 			"fx/widget_members.go:7: a `go` fence takes nothing after the language but the `norun` marker"},
-		{"fence closed only by as many backticks", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n// ````md\n// ```go\n// x\n// ```\n//\n//kavun:member len pure () -> int\nfunc wLen"+memberFunc),
+		{"fence closed only by as many backticks", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n// ````md\n// ```go\n// x\n// ```\n//\n//kavun:member len pure func() int\nfunc wLen"+memberFunc),
 			"fx/widget_members.go:7: unclosed fenced block: the doc block ends before a closing line of at least 4 backticks"},
 
 		// links (per package: the form, the shorthand, the heading/entry clash)
-		{"relative link in a body", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n// See [string](string.md#x).\n//\n//kavun:member len pure () -> int\nfunc wLen"+memberFunc),
+		{"relative link in a body", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n// See [string](string.md#x).\n//\n//kavun:member len pure func() int\nfunc wLen"+memberFunc),
 			"fx/widget_members.go:7: link string.md#x: a relative link names a page of one layout; name the target with a kavun: link"},
-		{"relative link in a summary", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// Answer the length; see [guide](../../x.md).\n//\n//kavun:member len pure () -> int\nfunc wLen"+memberFunc),
+		{"relative link in a summary", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// Answer the length; see [guide](../../x.md).\n//\n//kavun:member len pure func() int\nfunc wLen"+memberFunc),
 			"fx/widget_members.go:5: link ../../x.md: a relative link"},
 		{"relative link definition in a root block", fixture("widget.go", "package core\n\n// A widget.\n//\n// [def]: other.md\n//\n//kavun:type widget\n"),
 			"fx/widget.go:5: link other.md: a relative link"},
-		{"relative link on a summary's second line", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// Answer the length;\n// see [guide](x.md).\n//\n//kavun:member len pure () -> int\nfunc wLen"+memberFunc),
+		{"relative link on a summary's second line", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// Answer the length;\n// see [guide](x.md).\n//\n//kavun:member len pure func() int\nfunc wLen"+memberFunc),
 			"fx/widget_members.go:6: link x.md: a relative link"},
-		{"malformed kavun: link", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n// See [x](kavun:member/array.splice).\n//\n//kavun:member len pure () -> int\nfunc wLen"+memberFunc),
+		{"malformed kavun: link", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n// See [x](kavun:member/array.splice).\n//\n//kavun:member len pure func() int\nfunc wLen"+memberFunc),
 			`fx/widget_members.go:7: link kavun:member/array.splice: unknown kind "member"`},
-		{"shorthand naming nothing", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n// See [x](#nope).\n//\n//kavun:member len pure () -> int\nfunc wLen"+memberFunc),
+		{"shorthand naming nothing", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n// See [x](#nope).\n//\n//kavun:member len pure func() int\nfunc wLen"+memberFunc),
 			"fx/widget_members.go:7: link #nope: type widget has no entry nope and its block no heading with that slug"},
-		{"shorthand to another page's heading", fixture("b.go", builtinsHead+"// S; see [x](#durations).\n//\n//kavun:builtin len slot=0 pure (x) -> int\nfunc bLen"+nativeFunc),
+		{"shorthand to another page's heading", fixture("b.go", builtinsHead+"// S; see [x](#durations).\n//\n//kavun:builtin len slot=0 pure func(any x) int\nfunc bLen"+nativeFunc),
 			"fx/b.go:5: link #durations: the builtins has no entry durations"},
 		{"root heading with an entry's anchor", fixture("widget.go", "package core\n\n// A widget.\n//\n// ### Len\n//\n//kavun:type widget\n", widgetMembersF, membersHead+lenMember),
 			`fx/widget.go:5: the heading "Len" of the //kavun:type block has the anchor #len, which is the entry len's on the same page: rename the heading`},
@@ -838,8 +852,8 @@ func TestLinkTargets(t *testing.T) {
 		var models []*packageModel
 		for _, pkg := range [][]sourceFile{
 			fixture("widget.go", "package core\n\n// A widget; see [`len`](#len).\n//\n// ## Notes\n//\n// [Back](#notes).\n//\n//kavun:type widget\n",
-				widgetMembersF, membersHead+"// Answer the length; see [the notes](#notes).\n//\n"+memberDoc+"//kavun:member len pure () -> int\nfunc wLen"+memberFunc),
-			fixture("b.go", "package vm\n\n// ## Intro\n//\n//kavun:builtins\n\n// S.\n//\n//kavun:builtin len slot=0 pure (x) -> int\nfunc bLen"+nativeFunc),
+				widgetMembersF, membersHead+"// Answer the length; see [the notes](#notes).\n//\n"+memberDoc+"//kavun:member len pure func() int\nfunc wLen"+memberFunc),
+			fixture("b.go", "package vm\n\n// ## Intro\n//\n//kavun:builtins\n\n// S.\n//\n//kavun:builtin len slot=0 pure func(any x) int\nfunc bLen"+nativeFunc),
 			fixture("p.go", moduleHead+joinFn),
 		} {
 			_, m, errs := generateSources(ctx, "fx", pkg)
@@ -894,7 +908,7 @@ func TestPartialRunTargets(t *testing.T) {
 		dir := t.TempDir()
 		for name, src := range map[string]string{
 			"widget.go":    widgetRoot,
-			widgetMembersF: membersHead + memberDoc + "//kavun:member len pure () -> int\nfunc wLen" + memberFunc,
+			widgetMembersF: membersHead + memberDoc + "//kavun:member len pure func() int\nfunc wLen" + memberFunc,
 		} {
 			if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o644); err != nil {
 				t.Fatal(err)
@@ -921,7 +935,7 @@ func TestPartialRunTargets(t *testing.T) {
 	}
 }
 
-// TestHeaderTypeNames: a type name a header-form declaration writes names a builtin type (the core registry), a
+// TestHeaderTypeNames: a type name a header or a constant's declaration writes names a builtin type (the core registry), a
 // type the run declares, or one a loaded reference declares; the whole-module run refuses any other at the
 // directive's line, and a partial run, which does not see every type of its module, lets it pass.
 func TestHeaderTypeNames(t *testing.T) {
@@ -951,9 +965,23 @@ func TestHeaderTypeNames(t *testing.T) {
 	if _, err := Generate(ctx, []string{dir}, whole); err != nil {
 		t.Fatalf("a type of a loaded reference refused: %v", err)
 	}
+
+	// a constant's type is checked the same way
+	mod := t.TempDir()
+	if err := os.WriteFile(filepath.Join(mod, "p.go"), []byte(moduleHead+joinFn+"\n// S.\n//\n//kavun:const float | gizmo pi\nvar constPi = 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	whole.Loaded = nil
+	_, err = Generate(ctx, []string{mod}, whole)
+	if err == nil || !strings.Contains(err.Error(), `p.go:14: //kavun:const pi: unknown type "gizmo"`) || strings.Contains(err.Error(), `"float"`) {
+		t.Fatalf("the whole-module run (a constant of an unknown type): %v", err)
+	}
+	if _, err := Generate(ctx, []string{mod}, Options{}); err != nil {
+		t.Fatalf("a partial run refused a constant's type it may not see: %v", err)
+	}
 }
 
-// TestHeaderConversionForm: a conversion member declared in the header form `func([T ?default]) T ?value` — T its
+// TestHeaderConversionForm: a conversion member declared `func([T ?default]) T ?value` — T its
 // own name — is accepted (TestStrictness holds every other spelling to it).
 func TestHeaderConversionForm(t *testing.T) {
 	ctx := loadContext(t)
@@ -1022,7 +1050,7 @@ func TestHeaderCounts(t *testing.T) {
 // with a space) neither count as a directive nor join a doc block.
 func TestOtherDirectivesAreIgnored(t *testing.T) {
 	ctx := loadContext(t)
-	src := membersHead + "// Answer the length.\n//\n//nolint:revive\n//go:noinline\n//kavun:member len pure () -> int\nfunc wLen" + memberFunc +
+	src := membersHead + "// Answer the length.\n//\n//nolint:revive\n//go:noinline\n//kavun:member len pure func() int\nfunc wLen" + memberFunc +
 		"\n// kavun:member is_empty pure () — prose, not a directive\nfunc wIsEmpty" + memberFunc
 	scanned, errs := scanPackage("fx", fixture("widget.go", widgetRoot, widgetMembersF, src))
 	if len(errs) > 0 {
@@ -1046,7 +1074,7 @@ func TestOtherDirectivesAreIgnored(t *testing.T) {
 // TestDocBlock: the summary is the first line, the body keeps its markdown verbatim, and a directive written first
 // in its group (accepted, though gofmt moves it last in a doc comment) still takes the other lines as its doc block.
 func TestDocBlock(t *testing.T) {
-	src := membersHead + "//kavun:member len pure () -> int\n// Answer the length.\n//\n// It counts **elements**.\n//\n// ```go\n// [1].len()   // 1\n// ```\nfunc wLen" + memberFunc
+	src := membersHead + "//kavun:member len pure func() int\n// Answer the length.\n//\n// It counts **elements**.\n//\n// ```go\n// [1].len()   // 1\n// ```\nfunc wLen" + memberFunc
 	scanned, errs := scanPackage("fx", fixture(widgetMembersF, src))
 	if len(errs) > 0 {
 		t.Fatal(errs.err())
@@ -1066,30 +1094,32 @@ func TestParseDirective(t *testing.T) {
 		text string
 		want Directive
 	}{
-		{"member pad_start pure (n[, fill]) -> array", Directive{Kind: KindMember, Name: "pad_start", Pure: true, Template: "(n[, fill])", Result: "array"}},
-		{"member splice impure ([start[, n]]) | (start, n, ...items) -> array", Directive{Kind: KindMember, Name: "splice", Template: "([start[, n]]) | (start, n, ...items)", Result: "array"}},
-		{"builtin int slot=6 pure (x[, default]) -> int", Directive{Kind: KindBuiltin, Name: "int", Pure: true, Template: "(x[, default])", Slot: 6, Result: "int"}},
-		{"fn split slot=0 impure (p)  ->  [dir, file] ", Directive{Kind: KindFn, Name: "split", Template: "(p)", Result: "[dir, file]"}},
+		{"member splice impure func([int start[, int n]]) | func(int start, int n, any ...items) array", Directive{Kind: KindMember, Name: "splice",
+			Template: "([int start[, int n]]) | (int start, int n, any ...items)", Result: "array", Results: []reference.Result{{Type: "array"}}}},
+		{"builtin int slot=6 pure func(any x[, int ?default]) int", Directive{Kind: KindBuiltin, Name: "int", Pure: true, Template: "(any x[, int ?default])", Slot: 6,
+			Result: "int", Results: []reference.Result{{Type: "int"}}}},
+		{"fn split slot=0 impure func(string p) string dir, string file", Directive{Kind: KindFn, Name: "split", Template: "(string p)",
+			Result: "string dir, string file", Results: []reference.Result{{Name: "dir", Type: "string"}, {Name: "file", Type: "string"}}}},
 		{"module path id=value.ModulePath pure", Directive{Kind: KindModule, Name: "path", ModuleID: "value.ModulePath", Pure: true}},
 		{"module mine id=myModule impure", Directive{Kind: KindModule, Name: "mine", ModuleID: "myModule"}},
 		{"names", Directive{Kind: KindNames}},
 		{"type array", Directive{Kind: KindType, Name: "array"}},
-		// the header form: the template is the parameter lists, the result the declaration after the last
+		// the template is the parameter lists, the result the declaration after the last
 		{"member pad_start pure func(int n, string | rune fill = ' ') string", Directive{Kind: KindMember, Name: "pad_start", Pure: true,
-			Header: true, Template: "(int n, string | rune fill = ' ')", Result: "string", Results: []reference.Result{{Type: "string"}}}},
+			Template: "(int n, string | rune fill = ' ')", Result: "string", Results: []reference.Result{{Type: "string"}}}},
 		{"builtin range slot=3 pure func() | func(int stop) | func(int start, int stop, int step = 1) range", Directive{Kind: KindBuiltin,
-			Name: "range", Pure: true, Slot: 3, Header: true, Template: "() | (int stop) | (int start, int stop, int step = 1)", Result: "range",
+			Name: "range", Pure: true, Slot: 3, Template: "() | (int stop) | (int start, int stop, int step = 1)", Result: "range",
 			Results: []reference.Result{{Type: "range"}}}},
 		{"fn divmod slot=0 pure func(int a, int b) int quotient, int ?remainder", Directive{Kind: KindFn, Name: "divmod", Pure: true,
-			Header: true, Template: "(int a, int b)", Result: "int quotient, int ?remainder",
+			Template: "(int a, int b)", Result: "int quotient, int ?remainder",
 			Results: []reference.Result{{Name: "quotient", Type: "int"}, {Name: "remainder", Type: "int", Soft: true}}}},
 		{"member get pure func(any key[, any default]) any", Directive{Kind: KindMember, Name: "get", Pure: true,
-			Header: true, Template: "(any key[, any default])", Result: "any", Results: []reference.Result{{Type: "any"}}}},
+			Template: "(any key[, any default])", Result: "any", Results: []reference.Result{{Type: "any"}}}},
 		// a default reads the parameters before it; a record key and a selector name no parameter
 		{"fn f slot=0 pure func(int a, int b = a * 2, any c = {b: a}.b) int", Directive{Kind: KindFn, Name: "f", Pure: true,
-			Header: true, Template: "(int a, int b = a * 2, any c = {b: a}.b)", Result: "int", Results: []reference.Result{{Type: "int"}}}},
+			Template: "(int a, int b = a * 2, any c = {b: a}.b)", Result: "int", Results: []reference.Result{{Type: "int"}}}},
 		{"member for_each impure func(function fn) undefined", Directive{Kind: KindMember, Name: "for_each",
-			Header: true, Template: "(function fn)", Result: "undefined", Results: []reference.Result{{Type: "undefined"}}}},
+			Template: "(function fn)", Result: "undefined", Results: []reference.Result{{Type: "undefined"}}}},
 		{"builtins", Directive{Kind: KindBuiltins}},
 	}
 	for _, c := range cases {
@@ -1100,8 +1130,30 @@ func TestParseDirective(t *testing.T) {
 		got.Sig = c.want.Sig // compared through Template
 		if got.Kind != c.want.Kind || got.Name != c.want.Name || got.Pure != c.want.Pure || got.Template != c.want.Template ||
 			got.Slot != c.want.Slot || got.Result != c.want.Result || got.GoFunc != c.want.GoFunc || got.ModuleID != c.want.ModuleID ||
-			got.Header != c.want.Header || !reflect.DeepEqual(got.Results, c.want.Results) {
+			!reflect.DeepEqual(got.Results, c.want.Results) {
 			t.Fatalf("%q: got %+v, want %+v", c.text, got, c.want)
+		}
+	}
+}
+
+// TestConstOldFormAdvice: the refusal of `//kavun:const <name> -> <type>` writes the new spelling only when that
+// spelling is accepted, in the parser's rendering; otherwise it says only what is wanted.
+func TestConstOldFormAdvice(t *testing.T) {
+	const want = "malformed directive: //kavun:const %q: want `//kavun:const <type> <name>`, as a typed variable is declared (`//kavun:const float pi`)"
+	for decl, fix := range map[string]string{
+		"pi -> float":        "float pi",
+		"sep -> string|rune": "string | rune sep",
+		"pi -> undefined":    "",
+		"Pi -> float":        "",
+		"pi -> [a, b]":       "",
+	} {
+		_, err := parseDirective("const " + decl)
+		msg := strings.Replace(want, "%q", `"`+decl+`"`, 1)
+		if fix != "" {
+			msg += ": write `//kavun:const " + fix + "`"
+		}
+		if err == nil || err.Error() != msg {
+			t.Errorf("%s: %v\nwant %s", decl, err, msg)
 		}
 	}
 }
@@ -1218,9 +1270,9 @@ func TestGofmtFixtureRendering(t *testing.T) {
 	_, md := generateInMemory(t, ctx, "testdata/gofmt", files)
 	page := md["types/widget.md"]
 	for _, want := range []string{
-		"<a id=\"pad_end\"></a>\n### `pad_end(n[, fill]) -> widget`\n\nPad at the back until length `n`.\n\n- a list item\nwith an unindented continuation line\n",
-		"- [`pad_end(n[, fill]) -> widget`](#pad_end)\n- [`pad_start(n[, fill]) -> widget`](#pad_start)\n",
-		"### `pad_start(n[, fill]) -> widget`\n\nPad at the front until length `n`.",
+		"<a id=\"pad_end\"></a>\n### `pad_end(int n[, string | rune fill]) widget`\n\nPad at the back until length `n`.\n\n- a list item\nwith an unindented continuation line\n",
+		"- [`pad_end(int n[, string | rune fill]) widget`](#pad_end)\n- [`pad_start(int n[, string | rune fill]) widget`](#pad_start)\n",
+		"### `pad_start(int n[, string | rune fill]) widget`\n\nPad at the front until length `n`.",
 		"```go\nw.each(func(x) {\n    print(x)\n\n})\n```",
 		"```go\nw.pad_end(3)\n\nw.pad_end(3, 0)\n```",
 		"| width | result |\n| --- | --- |\n",
@@ -1259,7 +1311,7 @@ func TestTypeFromTwoPackages(t *testing.T) {
 // with no members) are not reported on top of it.
 func TestNoCascade(t *testing.T) {
 	ctx := loadContext(t)
-	_, _, errs := generateSources(ctx, "fx", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// Answer the length\n//\n//kavun:member len pure () -> int\nfunc wLen"+memberFunc))
+	_, _, errs := generateSources(ctx, "fx", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// Answer the length\n//\n//kavun:member len pure func() int\nfunc wLen"+memberFunc))
 	if len(errs) != 1 || !strings.Contains(errs[0], "fx/widget_members.go:5: summary") {
 		t.Fatalf("expected the one doc-block error, got:\n%v", errs.err())
 	}
@@ -1532,7 +1584,7 @@ func TestReferenceMatchesSource(t *testing.T) {
 			t.Errorf("%s: not in the reference", what)
 			return
 		}
-		if c.Pure != d.Pure || c.Result != d.Result || !reflect.DeepEqual(c.Results, d.Results) || c.IsHeader() != d.Header ||
+		if c.Pure != d.Pure || c.Result != d.Result || !reflect.DeepEqual(c.Results, d.Results) ||
 			c.Signature.Template != d.Template || c.Signature.Arity != d.Sig.Arity || c.Signature.Variadic != d.Sig.Variadic || !reflect.DeepEqual(c.Signature.Readings, d.Sig.Readings) {
 			t.Errorf("%s: %+v does not match its directive", what, c)
 		}
@@ -1816,7 +1868,7 @@ func TestNamesAcrossPackages(t *testing.T) {
 	user := func(name string) string {
 		return write(map[string]string{
 			"widget.go":         widgetRoot,
-			"widget_members.go": membersHead + "// S.\n//\n//kavun:member " + name + " pure () -> int\nfunc wX" + memberFunc,
+			"widget_members.go": membersHead + "// S.\n//\n//kavun:member " + name + " pure func() int\nfunc wX" + memberFunc,
 		})
 	}
 	// the user package sorts first: the names are still known
@@ -1847,15 +1899,15 @@ func TestNoFollowOn(t *testing.T) {
 		files []sourceFile
 		want  string
 	}{
-		"module id": {fixture("p.go", "package path\n\n// Paths.\n//\n//kavun:module path id=value.ModuleNope pure\n\n"+joinFn+"\n// S.\n//\n//kavun:const pi -> float\nvar constPi = 1\n"),
+		"module id": {fixture("p.go", "package path\n\n// Paths.\n//\n//kavun:module path id=value.ModuleNope pure\n\n"+joinFn+"\n// S.\n//\n//kavun:const float pi\nvar constPi = 1\n"),
 			`fx/p.go:5: module "path": id=value.ModuleNope is not a constant of core/value`},
 		"malformed module": {fixture("p.go", "package path\n\n// Paths.\n//\n//kavun:module path pure\n\n"+joinFn),
 			"fx/p.go:5: malformed directive: want `//kavun:module <name> id=<go ident> pure|impure`"},
 		"names key": {fixture("n.go", "package core\n\nvar MemberTriple = member.ID(2048)\n\n//kavun:names\nvar memberNames = map[member.ID]string{\n\tMemberTriple: \"triple\",\n}\n",
-			"widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n//kavun:member triple pure () -> int\nfunc wTriple"+memberFunc),
+			"widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n//kavun:member triple pure func() int\nfunc wTriple"+memberFunc),
 			`fx/n.go:7: //kavun:names: the key MemberTriple of "triple" is not a constant of the package`},
 		"names entry": {fixture("n.go", "package core\n\nconst MemberTriple member.ID = 2048\n\n//kavun:names\nvar memberNames = map[member.ID]string{\n\tMemberTriple: \"triple\",\n\tMemberTriple + 1: \"quad\",\n}\n",
-			"widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n//kavun:member triple pure () -> int\nfunc wTriple"+memberFunc),
+			"widget.go", widgetRoot, widgetMembersF, membersHead+"// S.\n//\n//kavun:member triple pure func() int\nfunc wTriple"+memberFunc),
 			"fx/n.go:8: //kavun:names memberNames: the key MemberTriple + 1 is not an identifier of the package"},
 	} {
 		_, _, errs := generateSources(ctx, "fx", c.files)
@@ -1877,7 +1929,7 @@ func TestNamesCycle(t *testing.T) {
 		files := map[string]string{
 			"names.go":          "package " + name + "\n\nconst " + key + " member.ID = 2048\n\n//kavun:names\nvar memberNames = map[member.ID]string{\n\t" + key + ": \"" + member + "\",\n}\n",
 			"widget.go":         "package " + name + "\n\n// A " + name + ".\n//\n//kavun:type " + name + "\n",
-			"widget_members.go": "package " + name + "\n\n// S.\n//\n//kavun:member " + uses + " pure () -> int\nfunc wX" + memberFunc,
+			"widget_members.go": "package " + name + "\n\n// S.\n//\n//kavun:member " + uses + " pure func() int\nfunc wX" + memberFunc,
 		}
 		for f, src := range files {
 			if err := os.WriteFile(filepath.Join(dir, f), []byte(src), 0o644); err != nil {
