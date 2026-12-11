@@ -2747,8 +2747,102 @@ func TestParseRange(t *testing.T) {
 					&expression.Range{Low: intLit(1, p(1, 11)), High: intLit(3, p(1, 14))},
 					p(1, 10), p(1, 15))))
 	})
-	expectParseString(t, "a[?1..n+1]", "a[?1..(n + 1)]")
+	expectParseString(t, "a[?1..(n+1)]", "a[?1..((n + 1))]")
 	expectParseString(t, "a[(1..4:2)]", "a[(1..4:2)]")
+
+	// '..' binds tighter than '??', the comparisons, `in` / `not in`, '&&' and '||', looser than a unary operator;
+	// a bound is an operand, a unary expression, a call, a selector, an index or anything parenthesized
+	for _, tc := range []struct{ src, want string }{
+		{`3 in 0..5`, `(3 in 0..5)`},
+		{`3 not in 0..5`, `(!(3 in 0..5))`},
+		{`x == 0..5`, `(x == 0..5)`},
+		{`x < 0..5`, `(x < 0..5)`},
+		{`0..5 == r`, `(0..5 == r)`},
+		{`a && 0..5 == r`, `(a && (0..5 == r))`},
+		{`a || x in 0..n`, `(a || (x in 0..n))`},
+		{`-n..n`, `(-n)..n`},
+		{`!b..5`, `(!b)..5`},
+		{`^m..k`, `(^m)..k`},
+		{`f(x)..xs.len()`, `f(x)..xs.len()`},
+		{`(a+1)..(b-1)`, `((a + 1))..((b - 1))`},
+		{`0..n:2`, `0..n:2`},
+		{`0..n:-2`, `0..n:(-2)`},
+		{`r.lo..xs[0]:d.step`, `r.lo..xs[0]:d.step`},
+		{`(0..5)..7`, `(0..5)..7`},
+		{`x in 0..5 && y`, `((x in 0..5) && y)`},
+		// the range of keys binds the same way inside brackets and the subset access
+		{`xs[1 == 0..2]`, `xs[(1 == 0..2)]`},
+		{`xs[-n..n, 0]`, `xs[(-n)..n, 0]`},
+		{`xs@(0..n)`, `xs@(0..n)`},
+		{`xs[f(0..5:2)]`, `xs[f(0..5:2)]`},
+	} {
+		expectParseString(t, tc.src, tc.want)
+	}
+
+	// an operation as a bound or step, and '??' next to '..', take parentheses (P-27): the error stands at the
+	// operator, and the hint writes the range alone with that part parenthesized, from the source; with two mistakes
+	// in the expression there is no hint
+	const boundMsg = "an operation as a range bound takes parentheses"
+	const fallbackMsg = "'??' next to '&&', '||', a comparison or '..' takes parentheses"
+	for _, tc := range []struct {
+		src  string
+		msg  string
+		col  int
+		hint string
+	}{
+		{`1..n+1`, boundMsg, 5, "parenthesize: 1..(n+1)"},
+		{`1 + 1..4`, boundMsg, 3, "parenthesize: (1 + 1)..4"},
+		{`0..n:k*2`, boundMsg, 7, "parenthesize: 0..n:(k*2)"},
+		{`a * 2..b`, boundMsg, 3, "parenthesize: (a * 2)..b"},
+		{`0..n | m`, boundMsg, 6, "parenthesize: 0..(n | m)"},
+		{`0..n << 1`, boundMsg, 6, "parenthesize: 0..(n << 1)"},
+		{`x in 0..n-1`, boundMsg, 10, "parenthesize: 0..(n-1)"},
+		{`for i in 0..len(xs)-1 {}`, boundMsg, 20, "parenthesize: 0..(len(xs)-1)"},
+		{`xs[0..1+1]`, boundMsg, 8, "parenthesize: 0..(1+1)"},
+		{`xs[1+1..3, 0]`, boundMsg, 5, "parenthesize: (1+1)..3"},
+		{`xs@(0..n+1)`, boundMsg, 9, "parenthesize: 0..(n+1)"},
+		{`0..d.?n ?? 10`, fallbackMsg, 9, "parenthesize: 0..(d.?n ?? 10)"},
+		{`d.?lo ?? 0..5`, fallbackMsg, 7, "parenthesize: (d.?lo ?? 0)..5"},
+		{`1..n ?? 9`, fallbackMsg, 6, "parenthesize: 1..(n ?? 9)"},
+		{`0..n ?? a ?? b`, fallbackMsg, 11, "parenthesize: 0..(n ?? a ?? b)"},
+		{`0..n:k ?? 2`, fallbackMsg, 8, "parenthesize: 0..n:(k ?? 2)"},
+		{`a ?? 0..5 ?? 7`, fallbackMsg, 3, "parenthesize: (a ?? 0)..(5 ?? 7)"},
+		{`x == a ?? 0..5`, fallbackMsg, 8, "parenthesize: (a ?? 0)..5"},
+		{`xs[a ?? 0..2]`, fallbackMsg, 6, "parenthesize: (a ?? 0)..2"},
+		// two mistakes: no hint
+		{`a+1..b+1`, boundMsg, 2, ""},
+		{`0..n+1 ?? 5`, boundMsg, 5, ""},
+		{`3 in 0..5 ?? x`, fallbackMsg, 11, ""},
+		{`a ?? 0..n+1`, fallbackMsg, 3, ""},
+	} {
+		_, err := parseSource("test", []byte(tc.src), nil)
+		require.Error(t, err, tc.src)
+		var pe *parser.Error
+		require.True(t, errors.As(err, &pe), tc.src)
+		require.Equal(t, tc.msg, pe.Msg, tc.src)
+		require.Equal(t, tc.col, pe.Pos.Column, tc.src)
+		require.Equal(t, tc.hint, pe.Hint, tc.src)
+		if tc.hint != "" {
+			require.NoError(t, hint.CheckStyle(tc.hint), tc.src)
+			// the spelling parses, in place of the range it rewrites
+			spelling := strings.TrimPrefix(tc.hint, "parenthesize: ")
+			_, err := parseSource("test", []byte(spelling), nil)
+			require.NoError(t, err, spelling)
+		}
+	}
+
+	// no chaining: a second '..' is left to the enclosing form; a conditional value as a bound keeps its refusal
+	for _, tc := range []struct{ src, msg string }{
+		{`x := 0..5..7`, "expected ';', found '..'"},
+		{`x := 3 in 0..5..7`, "expected ';', found '..'"},
+		{`f(0..5..7)`, "expected ')', found '..'"},
+		{`x := 0..if c then 5 else 6`, "a conditional value inside another expression takes parentheses"},
+	} {
+		_, err := parseSource("test", []byte(tc.src), nil)
+		var pe *parser.Error
+		require.True(t, errors.As(err, &pe), tc.src)
+		require.Equal(t, tc.msg, pe.Msg, tc.src)
+	}
 
 	// the slice is spelled with ':' only: '..' as a separator, an omitted range bound or a range step is refused
 	for _, src := range []string{"a[1..3:2]", "a[..3]", "a[1..]", "a[?1..?3]", "a[0:1..3]", "a[1..:2]"} {
@@ -3068,11 +3162,10 @@ func TestParseFallback(t *testing.T) {
 	expectParseString(t, `(a ?? 0) > 5`, `(((a ?? 0)) > 5)`)
 	expectParseString(t, `a == (b ?? c)`, `(a == ((b ?? c)))`)
 	expectParseString(t, `x := if a ?? b then c else d`, `x := (if (a ?? b) then c else d)`)
-	expectParseString(t, `1..n ?? m`, `(1..n ?? m)`)
 	expectParseString(t, `f(a ?? b, c ?? d)`, `f((a ?? b), (c ?? d))`)
 	expectParseString(t, `[a ?? b, (c || d) ?? e]`, `[(a ?? b), (((c || d)) ?? e)]`)
 
-	const msg = "'??' next to '&&', '||' or a comparison takes parentheses"
+	const msg = "'??' next to '&&', '||', a comparison or '..' takes parentheses"
 	for _, tc := range []struct {
 		src  string
 		col  int

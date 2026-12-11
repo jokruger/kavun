@@ -652,7 +652,9 @@ slots: `TestTypeSetStoreCells`, `TestTypeSetStoreRanges`.
 `a < b < c` reads as `a < b && b < c` in mathematics and as `(a < b) < c` by evaluation order; a chained comparison
 is a compile error whose hint writes the intended form. An unparenthesized `!` operand of a comparison is refused
 the same way: `!x > 0` reads `!(x > 0)` in Python and R, `(!x) > 0` in C and JavaScript; so is `??` next to `&&`,
-`||` or a comparison (`a ?? b || c`: `(a ?? b) || c` or `a ?? (b || c)`), and a conditional value inside another
+`||`, a comparison or `..` (`a ?? b || c`: `(a ?? b) || c` or `a ?? (b || c)`), an arithmetic or bitwise operation as
+a range bound or step (`1 + 1..4`: `(1 + 1)..4` or `1 + (1..4)`; `1..n+1`: `1..(n+1)` or `(1..n)+1`), and a
+conditional value inside another
 expression, as a condition or directly in a `then` branch (`1 + if c then a else b * 2`: is `* 2` in the `else`
 branch?). A
 statement too: `x = 1`
@@ -671,15 +673,18 @@ a < b < c          // parse error; hint: compare each pair: a < b && b < c
 x > 0 & y > 0      // parse error (x > (0 & y) > 0); hint: parenthesize each comparison: (x > 0) & (y > 0)
 !x > 0             // parse error; hint: write !(x > 0), or (!x) > 0 to compare the negation
 a ?? b || c        // parse error; hint: parenthesize: (a ?? b) || c
+1..n+1             // parse error; hint: parenthesize: 1..(n+1)
+0..d.?n ?? 10      // parse error; hint: parenthesize: 0..(d.?n ?? 10)
+3 in 0..5          // 3 in (0..5) — '..' binds tighter than the comparisons, one reading
 1 + if c then a else b   // parse error; hint: parenthesize: (if c then a else b)
 flags & 4 == 0     // (flags & 4) == 0 — one comparison, one reading
 totl = total + 1   // compile error: 'totl' is not declared; hint: declare it: totl := …, or did you mean total?
 ```
 
-**Pinned by.** `TestParseComparisonChain`, `TestParseFallback` and `TestParseConditional` (the refusals, positions
-and hints), `TestParsePrecedence` (the forms that parse), `TestChainHintsCompile` (every spelling a hint writes compiles),
+**Pinned by.** `TestParseComparisonChain`, `TestParseFallback`, `TestParseRange` and `TestParseConditional` (the
+refusals, positions and hints), `TestParsePrecedence` (the forms that parse), `TestChainHintsCompile` (every spelling a hint writes compiles),
 `TestCompilerDeclaration` (`=`, `?=`, the compound operators and `++` / `--` on an undeclared name, in
-every scope), `TestMistakeCorpus` (the `chain/`, `not/`, `fallback/`, `conditional/` and `declare/` rows),
+every scope), `TestMistakeCorpus` (the `chain/`, `not/`, `fallback/`, `range/`, `conditional/` and `declare/` rows),
 `TestSituationalHintAdvice` (every spelling a hint writes runs).
 
 ## P-28 A declaration is the real contract

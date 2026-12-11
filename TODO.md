@@ -238,10 +238,6 @@ The claim is made (`docs/cheatsheet.md`) and a probe held; missing are the scope
 - **T162** · A syntax for in-place calls — in place of the `_in_place` suffix (precedent, not verified here: Ruby / Julia
   `xs.sort!`), which would halve the member tables and keep the twin rule in one place. An idea, not designed:
   the syntax, how it reads after `_if` / `_by`, and the optimizer's purity derivation from the name.
-- **T183** · `in` binds tighter than the range literal — `3 in 0..5` parses `(3 in 0)..5` and raises
-  (`int in int`): the low bound of `..` is the whole binary expression before it, a comparison included, while its
-  high bound is arithmetic only. Loud, but every reader means `3 in (0..5)`. Decide: give `..` a level above the
-  comparisons on both sides, or refuse an unparenthesized comparison as a range bound (P-27).
 - **T185** · `byte * byte`, `byte / byte`, `byte % byte` raise — though a byte with a byte is modular for `+`,
   `-`, the bitwise operators and the shifts, and `byte * int` answers an int. Decide: modular `* / %` (P-20), or
   keep refusing and state why on the byte page.

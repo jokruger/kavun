@@ -16,8 +16,9 @@ import (
 // into one. `a < b < c` reads `a < b && b < c` in mathematics and `(a < b) < c` by evaluation order; `x > 0 & y > 0`
 // parses `x > (0 & y) > 0`; `!x > 0` reads `!(x > 0)` in Python and R and `(!x) > 0` in C. Each is a parse error
 // whose hint writes the intended forms from the source text of the operands. A parenthesized operand is one
-// reading, so `(a < b) == c` and `(!x) > 0` parse. The absence fallback `??` next to `&&`, `||` or a comparison takes
-// parentheses too: `a ?? b || c` reads `(a ?? b) || c` or `a ?? (b || c)` (checkFallbacks).
+// reading, so `(a < b) == c` and `(!x) > 0` parse. The absence fallback `??` next to `&&`, `||`, a comparison or
+// `..` takes parentheses too: `a ?? b || c` reads `(a ?? b) || c` or `a ?? (b || c)`; and so does an arithmetic or
+// bitwise operation as a range bound: `1..n+1` reads `1..(n+1)` or `(1..n)+1` (checkMixes).
 
 const (
 	// notInOp stands for `not in` in a comparisonChain: the parser desugars it to !(a in b), so the chain records
@@ -26,7 +27,10 @@ const (
 
 	chainMsg    = "comparisons do not chain"
 	notOperand  = "a '!' operand of a comparison takes parentheses"
-	fallbackMix = "'??' next to '&&', '||' or a comparison takes parentheses"
+	fallbackMix = "'??' next to '&&', '||', a comparison or '..' takes parentheses"
+	// rangeBoundMsg refuses an arithmetic or bitwise operation as a bound or step of a range: `1..n+1` reads
+	// `1..(n+1)` or `(1..n)+1`, `1 + 1..4` reads `(1 + 1)..4` or `1 + (1..4)`
+	rangeBoundMsg = "an operation as a range bound takes parentheses"
 
 	// fallbackAssignMsg refuses `x ??= v`: the conditional assignment is `x ?= v` (x = x ?? v)
 	fallbackAssignMsg = "there is no '??=' operator"
@@ -74,11 +78,11 @@ func (p *Parser) checkComparisons(c *comparisonChain) {
 	defer func() {
 		c.last, c.operands, c.ops, c.pos = nil, c.operands[:0], c.ops[:0], c.pos[:0]
 	}()
-	// an operand that is an unparenthesized '??' is refused on its own (checkFallbacks): a hint written from it would
-	// mix '??' with a comparison again, so there is none
+	// an operand that is an unparenthesized '??', or holds a range refused on its own (checkMixes): a hint written
+	// from it would mix '??' with a comparison again, or keep the range's mistake, so there is none
 	fallback := false
 	for _, o := range c.operands {
-		if _, ok := bareFallback(o); ok {
+		if _, ok := bareFallback(o); ok || len(p.mixes(o)) > 0 {
 			fallback = true
 		}
 	}
@@ -442,25 +446,74 @@ type fallbackMixNode struct {
 	op       token.Token
 }
 
-// checkFallbacks reports each '??' of the expression x that is an unparenthesized operand of `&&`, `||` or a
-// comparison (P-27): `a ?? b || c` reads `(a ?? b) || c` or `a ?? (b || c)`, `d.?n ?? 0 > 5` reads `(d.?n ?? 0) > 5`
-// or `d.?n ?? (0 > 5)`. x is a whole expression, the result of the climb at the lowest precedence; nerr is the
-// count of errors when its climb began. The walk follows the binary operators only: a parenthesized expression, a
-// call, an index or a range bound is an expression of its own, checked by its own climb. The error stands at the
-// '??'; the hint writes the '??' parenthesized (fallbackHint) when the expression has that one mistake and nothing
-// else was reported while it was parsed.
-func (p *Parser) checkFallbacks(x ast.Expression, nerr int) {
-	var found []fallbackMixNode
+// mixError is one mistake checkMixes found: where it is reported, its message, and the hint it gets when it is the
+// expression's one mistake.
+type mixError struct {
+	at   pos.Pos
+	msg  string
+	hint func() string
+}
+
+// checkMixes reports the operators of the expression x that take parentheses next to each other (P-27):
+//
+//   - a '??' that is an unparenthesized operand of `&&`, `||` or a comparison: `a ?? b || c` reads `(a ?? b) || c`
+//     or `a ?? (b || c)`, `d.?n ?? 0 > 5` reads `(d.?n ?? 0) > 5` or `d.?n ?? (0 > 5)`;
+//   - a '??' next to '..': `d.?lo ?? 0..5` reads `(d.?lo ?? 0)..5` or `d.?lo ?? (0..5)`, `0..d.?n ?? 10` reads
+//     `0..(d.?n ?? 10)` or `(0..d.?n) ?? 10` (rangeMixes);
+//   - a range bound or step that is an arithmetic or bitwise operation: `1..n+1` reads `1..(n+1)` or `(1..n)+1`,
+//     `1 + 1..4` reads `(1 + 1)..4` or `1 + (1..4)` (rangeMixes).
+//
+// x is a whole expression, the result of the climb at the lowest precedence; nerr is the count of errors when its
+// climb began. The walk follows the binary operators and the ranges only: a parenthesized expression, a call or an
+// index is an expression of its own, checked by its own climb. The error stands at the '??', or at the operator of
+// the bound; the hint writes the parentheses (fallbackHint, rangeHint) when the expression has that one mistake and
+// nothing else was reported while it was parsed.
+func (p *Parser) checkMixes(x ast.Expression, nerr int) {
+	found := p.mixes(x)
+	if len(found) == 0 {
+		return
+	}
+	clean := len(found) == 1 && len(p.errors) == nerr
+	for _, m := range found {
+		h := ""
+		if clean {
+			h = m.hint()
+		}
+		p.errorHint(m.at, m.msg, h)
+	}
+}
+
+// mixes answers the mistakes checkMixes reports in x, in the order it reports them.
+func (p *Parser) mixes(x ast.Expression) []mixError {
+	var found []mixError
 	var walk func(e ast.Expression)
 	walk = func(e ast.Expression) {
 		if lhs, rhs, op, ok := fallbackMixer(e); ok {
-			_, l := bareFallback(lhs)
-			_, r := bareFallback(rhs)
+			lb, l := bareFallback(lhs)
+			rb, r := bareFallback(rhs)
 			if l || r {
-				found = append(found, fallbackMixNode{lhs: lhs, rhs: rhs, op: op})
+				m := fallbackMixNode{lhs: lhs, rhs: rhs, op: op}
+				at := lb
+				if !l {
+					at = rb
+				}
+				found = append(found, mixError{at: at.TokenPos, msg: fallbackMix, hint: func() string { return p.fallbackHint(m) }})
 			}
 			walk(lhs)
 			walk(rhs)
+			return
+		}
+		if r, tail, ok := rangeOf(e); ok {
+			found = append(found, p.rangeMixes(r, tail)...)
+			walk(r.Low)
+			for b := tail; b != nil; {
+				walk(b.RHS) // the '??' operands after the range
+				next, ok := b.LHS.(*expression.Binary)
+				if !ok {
+					break
+				}
+				b = next
+			}
 			return
 		}
 		if b, ok := e.(*expression.Binary); ok {
@@ -469,23 +522,95 @@ func (p *Parser) checkFallbacks(x ast.Expression, nerr int) {
 		}
 	}
 	walk(x)
-	if len(found) == 0 {
-		return
+	return found
+}
+
+// rangeOf answers e as an unparenthesized range, with tail nil, or as a '??' chain whose leftmost operand is an
+// unparenthesized range (`0..n ?? 10`, `0..n ?? a ?? b`), tail its top '??'.
+func rangeOf(e ast.Expression) (r *expression.Range, tail *expression.Binary, ok bool) {
+	if r, ok := e.(*expression.Range); ok {
+		return r, nil, true
 	}
-	clean := len(found) == 1 && len(p.errors) == nerr
-	for _, m := range found {
-		at := pos.NoPos
-		if b, ok := bareFallback(m.lhs); ok {
-			at = b.TokenPos
-		} else if b, ok := bareFallback(m.rhs); ok {
-			at = b.TokenPos
-		}
-		h := ""
-		if clean {
-			h = p.fallbackHint(m)
-		}
-		p.errorHint(at, fallbackMix, h)
+	top, ok := bareFallback(e)
+	if !ok {
+		return nil, nil, false
 	}
+	for b := top; ; {
+		switch l := b.LHS.(type) {
+		case *expression.Range:
+			return l, top, true
+		case *expression.Binary:
+			if l.Token != tokens.Fallback {
+				return nil, nil, false
+			}
+			b = l
+		default:
+			return nil, nil, false
+		}
+	}
+}
+
+// rangeMixes answers the mistakes of the range r — tail, when not nil, the '??' chain r is the left operand of — in
+// source order: a low bound that is an unparenthesized '??' (fallbackMix, at its '??') or operation (rangeBoundMsg,
+// at its operator), a high bound or step that is an unparenthesized operation, and the '??' after the range. Each
+// one's hint is the range written with every part in parentheses that takes them (rangeHint).
+func (p *Parser) rangeMixes(r *expression.Range, tail *expression.Binary) []mixError {
+	h := func() string { return p.rangeHint(r, tail) }
+	var found []mixError
+	lowFallback := false
+	if b, ok := r.Low.(*expression.Binary); ok {
+		msg := rangeBoundMsg
+		if b.Token == tokens.Fallback {
+			msg, lowFallback = fallbackMix, true
+		}
+		found = append(found, mixError{at: b.TokenPos, msg: msg, hint: h})
+	}
+	for _, bound := range []ast.Expression{r.High, r.Step} {
+		if b, ok := bound.(*expression.Binary); ok {
+			found = append(found, mixError{at: b.TokenPos, msg: rangeBoundMsg, hint: h})
+		}
+	}
+	if tail != nil && !lowFallback {
+		// a '??' on both sides is one mistake, as `a ?? b && c ?? d` is: (a ?? b)..(c ?? d)
+		found = append(found, mixError{at: tail.TokenPos, msg: fallbackMix, hint: h})
+	}
+	return found
+}
+
+// rangeHint is the hint of a range with a part that takes parentheses: the range written from the source with that
+// part in parentheses — an operation as a bound or step (`parenthesize: 1..(n+1)`, `parenthesize: (1 + 1)..4`,
+// `parenthesize: 0..n:(k*2)`), a '??' low bound (`parenthesize: (d.?lo ?? 0)..5`), and a '??' after the range
+// (tail) taken into its last bound or step (`parenthesize: 0..(d.?n ?? 10)`). That is the one reading offered: the
+// other one makes the range an operand of the arithmetic, which raises, or of '??', which a range never needs. The
+// range alone is written, so the hint holds inside a larger expression and inside brackets (x[0..(n+1)]).
+func (p *Parser) rangeHint(r *expression.Range, tail *expression.Binary) string {
+	parts := []ast.Expression{r.Low, r.High}
+	if r.Step != nil {
+		parts = append(parts, r.Step)
+	}
+	terms := make([]span, len(parts))
+	wrap := make([]bool, len(parts))
+	for i, e := range parts {
+		terms[i] = exprSpan(e)
+		_, wrap[i] = e.(*expression.Binary)
+	}
+	if last := len(parts) - 1; tail != nil {
+		terms[last] = span{exprStart(parts[last]), exprEnd(tail)}
+		wrap[last] = true
+	}
+	return p.renderHint(terms, func(t func(int) string) string {
+		text := func(i int) string {
+			if wrap[i] {
+				return "(" + t(i) + ")"
+			}
+			return t(i)
+		}
+		s := "parenthesize: " + text(0) + ".." + text(1)
+		if len(parts) == 3 {
+			s += ":" + text(2)
+		}
+		return s
+	})
 }
 
 // fallbackHint is the hint of `a ?? b op c`, `c op a ?? b` or `a ?? b op c ?? d` (op `&&`, `||` or a comparison):

@@ -24018,12 +24018,12 @@
         },
         {
           "kind": "text",
-          "markdown": "\nThe bounds and the step can be any expression (`1..n+2`, `a..b:s`); `..` binds looser than `+`. The literal is\nthe constructor call itself, so the step follows the same rule — greater than zero — and a descending sequence is\nstill spelled with `start > stop`: `10..1:3` is `10, 7, 4`. See [language.md](kavun:doc/language) for the grammar.\n\n### From a components record\n\n`range(rec)` rebuilds a range from a record with keys `start`, `stop`, and optionally `step`, each an `int`.\nThe record is the conversion's input: an unknown key, a missing `start` or `stop` and a part that is no int raise\n`conversion`, naming the part (`r.start`). `components()` is the reverse direction. A `dict` with the same keys is\naccepted too (its parts named `d[\"start\"]`).\n"
+          "markdown": "\nA bound or the step is an operand, a unary expression or anything parenthesized (`a..b:s`, `-n..n`, `f(x)..len`,\n`1..(n+2)`); one that is an arithmetic or bitwise operation, or a `??`, is written in parentheses — `1..n+2` is a\nparse error, since it reads `1..(n+2)` or `(1..n)+2`. `..` binds tighter than the comparisons and `in`, so\n`x == 1..4` compares `x` with the range. The literal is the constructor call itself, so the step follows the same\nrule — greater than zero — and a descending sequence is still spelled with `start > stop`: `10..1:3` is\n`10, 7, 4`. See [language.md](kavun:doc/language) for the grammar.\n\n### From a components record\n\n`range(rec)` rebuilds a range from a record with keys `start`, `stop`, and optionally `step`, each an `int`.\nThe record is the conversion's input: an unknown key, a missing `start` or `stop` and a part that is no int raise\n`conversion`, naming the part (`r.start`). `components()` is the reverse direction. A `dict` with the same keys is\naccepted too (its parts named `d[\"start\"]`).\n"
         },
         {
           "kind": "example",
           "code": "range({start: 1, stop: 10, step: 2})        // => range(1, 10, 2)\nrange({start: 1, stop: 5})                  // => range(1, 5) — step defaults to 1\nrange({start: 1, stop: 5, bogus: 1})        // Error: conversion: cannot convert record to range: unknown component \"bogus\"\nrange({start: 1})                           // Error: conversion: component stop is required\nrange({start: 1.0, stop: 5})                // Error: conversion: r.start is float, not an int\n\nr := range(1, 10, 2)\nformat(r.components())                      // => \"{\\\"start\\\": 1, \\\"step\\\": 2, \\\"stop\\\": 10}\"\nrange(r.components()) == r                  // => true — the round trip",
-          "line": 205
+          "line": 208
         },
         {
           "kind": "text",
@@ -24032,7 +24032,7 @@
         {
           "kind": "example",
           "code": "acc := []\nfor x in range(10, 0, 3) {\n    acc = acc.push(x)\n}\n// acc == [10, 7, 4, 1]",
-          "line": 225
+          "line": 228
         },
         {
           "kind": "text",
@@ -24041,7 +24041,7 @@
         {
           "kind": "example",
           "code": "r := range(1, 10)\nr[2]                 // => 3\nr[-1]                // => 9\nr[99]                // Error: index_out_of_bounds\nr[?99]               // => undefined — the soft read answers a miss with undefined\nr[true]              // => 2 — an index is an int position: an int, a byte, a bool\nr[\"2\"]               // Error: invalid_index_type — text is no position: write r[int(s)]\nr[1.0]               // Error: invalid_index_type — nor is a float, whole or not",
-          "line": 236
+          "line": 239
         },
         {
           "kind": "text",
@@ -24050,7 +24050,7 @@
         {
           "kind": "example",
           "code": "r := range(1, 10)\nr[0, -1]             // => [1, 9]\nr[2..4]              // => [3, 4]\nr[?[0, 99]]          // => [1, undefined]\nr[0, 99]             // Error: index_out_of_bounds",
-          "line": 255
+          "line": 258
         },
         {
           "kind": "text",
@@ -24059,7 +24059,7 @@
         {
           "kind": "example",
           "code": "r := range(1, 10)\nr@(0, -1)            // => [1, 9]\nr@(?[0, 99])         // => [1]\nr.pick([0, 99], 0)   // => [1, 0] — the member twin, with a default",
-          "line": 266
+          "line": 269
         },
         {
           "kind": "text",
@@ -24068,16 +24068,16 @@
         {
           "kind": "example",
           "code": "range(1, 4) == range(1, 4)          // => true\nrange(1, 4) == range(1, 4, 1)       // => true — step 1 is the default, same definition\nrange(1, 4) != range(1, 5)          // => true\nrange(1, 11, 3) == range(1, 12, 3)  // => false — both generate 1, 4, 7, 10, but the definitions differ\nrange(1, 4) == [1, 2, 3]            // => false — never equal to another type",
-          "line": 291
+          "line": 294
         },
         {
           "kind": "text",
-          "markdown": "\nOrdering (`<`, `<=`, …) is not defined between ranges and raises.\n\n### The operators a range does not have\n\n`+`, `-` and `*` are **not defined** on a range and raise (`range + int`, `range - int`, `range * int`) — a\nrange is a read-only formula, so there is nothing to add to, remove from, or repeat. Nor does a range join\nanother sequence: it is **one element**, like any other non-`array` value (`[9].push(1..4)` →\n`[9, range(1, 4)]`; `[9] + (1..4)` raises). Materialize it first when you want the elements —\n`[9] + (1..4).array()` → `[9, 1, 2, 3]`. The members mirror this exactly: a range has `contains`, and no\n`concat`/`remove`/`repeat`.\n\n### Membership: `x in r`\n\nAn `int` operand is a closed-form membership test — arithmetic on the components, no materialization. A `byte`\nor a `bool` is read as the int it equals (`byte(3) == 3`, `true == 1`); text, a `float`, a `decimal` and a\n`rune` raise `invalid_argument_type`, whatever their value. `in` binds tighter than `..`, so a range literal\noperand is parenthesized:\n"
+          "markdown": "\nOrdering (`<`, `<=`, …) is not defined between ranges and raises.\n\n### The operators a range does not have\n\n`+`, `-` and `*` are **not defined** on a range and raise (`range + int`, `range - int`, `range * int`) — a\nrange is a read-only formula, so there is nothing to add to, remove from, or repeat. Nor does a range join\nanother sequence: it is **one element**, like any other non-`array` value (`[9].push(1..4)` →\n`[9, range(1, 4)]`; `[9] + (1..4)` raises). Materialize it first when you want the elements —\n`[9] + (1..4).array()` → `[9, 1, 2, 3]`. The members mirror this exactly: a range has `contains`, and no\n`concat`/`remove`/`repeat`.\n\n### Membership: `x in r`\n\nAn `int` operand is a closed-form membership test — arithmetic on the components, no materialization. A `byte`\nor a `bool` is read as the int it equals (`byte(3) == 3`, `true == 1`); text, a `float`, a `decimal` and a\n`rune` raise `invalid_argument_type`, whatever their value. `..` binds tighter than `in`, so a range literal is\nthe operand as written:\n"
         },
         {
           "kind": "example",
-          "code": "3 in range(1, 10, 2)     // => true\n4 in range(1, 10, 2)     // => false\nbyte(3) in (0..5)        // => true\ntrue in (0..5)           // => true\n\"3\" in (0..5)            // Error: invalid_argument_type",
-          "line": 317
+          "code": "3 in range(1, 10, 2)     // => true\n4 in range(1, 10, 2)     // => false\n3 in 0..5                // => true\nbyte(3) in 0..5          // => true\ntrue in 0..5             // => true\n\"3\" in 0..5              // Error: invalid_argument_type",
+          "line": 320
         },
         {
           "kind": "text",
@@ -24086,7 +24086,7 @@
         {
           "kind": "example",
           "code": "[2, 3] in range(1, 10)                    // Error: invalid_argument_type — hint: to pass several, spread it: r.contains(xs...)\n(2..4) in range(1, 10)                    // Error: not_implemented — deferred\nfunc(x) { return x > 2 } in range(1, 10)  // Error: invalid_value — write r.any(fn)",
-          "line": 330
+          "line": 334
         },
         {
           "kind": "text",
@@ -24095,7 +24095,7 @@
         {
           "kind": "example",
           "code": "[9].push(range(1, 4))              // => [9, range(1, 4)] — one element\n[9] + range(1, 4)                  // Error: invalid_binary_operator: array + range — not an array\n[9] + range(1, 4).array()          // => [9, 1, 2, 3] — spelled\n[1, 2, 3].remove(range(2, 4))      // => [1, 2, 3] — no element equals the range\n[1, 2, 3].remove(range(2, 4).array()...)   // => [1] — spread: each int is one argument",
-          "line": 342
+          "line": 346
         },
         {
           "kind": "text",
@@ -24104,7 +24104,7 @@
         {
           "kind": "example",
           "code": "range(1, 4) + 5             // Error: invalid_binary_operator: range + int\nrange(1, 4) + range(4, 7)   // Error: invalid_binary_operator: range + range",
-          "line": 356
+          "line": 360
         },
         {
           "kind": "text",
@@ -24113,7 +24113,7 @@
         {
           "kind": "example",
           "code": "range(1, 4) + [1]           // Error: invalid_binary_operator: range + array\n[1].push_first(range(1, 4)) // => [range(1, 4), 1]",
-          "line": 364
+          "line": 368
         },
         {
           "kind": "text",
@@ -24122,7 +24122,7 @@
         {
           "kind": "example",
           "code": "range(0, 6).count_if(func(i, x) { return i % 2 == 0 })     // => 3 — accepts two, not one\nrange(0, 10).index_if(func(x, ...rest) { return x > 6 })   // => 7 — accepts one: the element\nrange(1, 5).reduce(0, max)                              // => 4",
-          "line": 397
+          "line": 401
         },
         {
           "kind": "text",
@@ -24131,12 +24131,12 @@
         {
           "kind": "example",
           "code": "lo, hi := 0..2\nhi                              // => 1\nfirst, ...rest := 0..4\nrest                            // => [1, 2, 3]",
-          "line": 408
+          "line": 412
         }
       ],
       "pos": {
         "file": "core/int_range.go",
-        "line": 414
+        "line": 418
       },
       "members": [
         {

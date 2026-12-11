@@ -150,6 +150,9 @@ type Parser struct {
 	// parse ended
 	ternaryReports int
 	ternaries      []*expression.Conditional
+
+	// rangeMode: what a '..' in the expression being climbed is (parseExpr, parseBracketExpr)
+	rangeMode rangeMode
 }
 
 // NewParser creates a Parser.
@@ -216,18 +219,10 @@ func (p *Parser) parseExpr() ast.Expression {
 	}
 
 	reports := p.reports - p.ternaryReports
+	mode := p.rangeMode
+	p.rangeMode = rangeExpr // a whole expression: "low..high[:step]" is the range literal (climbBinaryExpr)
 	expr := p.parseBinaryExpr(token.LowestPrec + 1)
-
-	// range literal: "low..high" or "low..high:step", sugar for range(low, high[, step]). Kept out of the
-	// binary-operator precedence table (see token.Precedence) so plain parseBinaryExpr/parseExprNoRange never
-	// consume it — that's what lets parseIndexOrSlice take "x[low..high]" as a key list without a step, and refuse
-	// '..' where a slice bound is expected. Building the range here rather than in parseBinaryExpr's own loop, then
-	// feeding the result back into continueBinaryExpr, lets looser operators that follow attach normally, e.g.
-	// "1..5 == range(1,5)" parses as "(1..5) == range(1,5)", not a dangling '==' after the range.
-	if p.token == tokens.DotDot {
-		expr = p.parseRangeExpr(expr)
-		expr = p.continueBinaryExpr(expr, token.LowestPrec+1)
-	}
+	p.rangeMode = mode
 
 	// `c ? a : b`: there is no ternary
 	if p.token == tokens.Question {
@@ -236,40 +231,68 @@ func (p *Parser) parseExpr() ast.Expression {
 	return expr
 }
 
-// parseExprNoRange parses a full expression except for the trailing "..high[:step]" range suffix (a conditional
-// value's last branch is a full expression). It is used by
-// parseExpr (which adds the range suffix back on) and by parseIndexOrSlice, which must see an unconsumed DotDot
-// token itself: a key's range takes no step there, and a slice bound takes no range (see parseKeyItem).
-func (p *Parser) parseExprNoRange() ast.Expression {
+// rangeMode is what a '..' is in the expression being climbed: the range literal "low..high[:step]" of a whole
+// expression (parseExpr), the range of keys "lo..hi" of a key, which takes no step — inside brackets ':' is the
+// slice's — or nothing, in a slice bound (parseBracketExpr), which leaves the '..' to parseIndexOrSlice to refuse.
+type rangeMode int
+
+const (
+	rangeExpr rangeMode = iota // the range literal, a step after ':'
+	rangeKey                   // the range of keys x[lo..hi], x@(lo..hi): no step
+	rangeNone                  // a slice bound: '..' ends the expression
+)
+
+// parseBracketExpr parses an expression inside the brackets of an index or a slice, or the parentheses of a subset
+// access: a key (mode rangeKey) or a slice bound (rangeNone). A conditional value is taken bare there: a key or a
+// bound ends where the conditional value ends (its last branch is a whole expression).
+func (p *Parser) parseBracketExpr(mode rangeMode) ast.Expression {
 	if p.token == tokens.If {
-		return p.parseConditional() // a key or slice bound ends where the conditional value ends: it takes it bare
+		return p.parseConditional()
 	}
-	return p.parseBinaryExpr(token.LowestPrec + 1)
+	saved := p.rangeMode
+	p.rangeMode = mode
+	x := p.parseBinaryExpr(token.LowestPrec + 1)
+	p.rangeMode = saved
+	return x
 }
 
-// rangeHighPrec is the minimum precedence used when parsing the "high" (and "step") operand of a bare range
-// literal. It is the additive operators' precedence (see token.Precedence) — above the comparisons and '??' — so that
-// e.g. "for x in 1..n < len(arr)" parses as "(1..n) < len(arr)" rather than swallowing "n < len(arr)" into the
-// range's high bound, and "1..n ?? m" as "(1..n) ?? m".
-const rangeHighPrec = 5
+const (
+	// rangePrec is the precedence level of '..' in the climb: above '||', '&&', the comparisons and `in`, so that
+	// `3 in 0..5` is `3 in (0..5)` and `x == 0..5` is `x == (0..5)`; below the arithmetic and bitwise operators,
+	// which take no part in a bound without parentheses (checkMixes: `1..n+1` has two readings). It shares level 4
+	// with '??' — the two never meet without parentheses (checkMixes) — and does not chain: `0..5..7` is refused.
+	rangePrec = 4
+	// rangeBoundPrec is the precedence a range's high bound and step are climbed at: the arithmetic and bitwise
+	// operators, taken so a bound written with one is refused as a whole (checkMixes), never '??' or a comparison,
+	// which the range's own climb takes after it
+	rangeBoundPrec = 5
+)
 
-// parseRangeExpr parses the "..high[:step]" suffix of a bare range literal, given the already-parsed low operand,
-// producing an *expression.Range — a distinct node type from *expression.Slice, since a bare range is a
-// value-producing expression (sugar for range(low, high[, step])), not an operation on a receiver. Only used outside
-// of index/slice brackets (see parseExpr); inside them parseKeyItem builds the range of x[low..high], a list of
-// keys, without a step.
-func (p *Parser) parseRangeExpr(low ast.Expression) ast.Expression {
+// parseRange parses the "..high[:step]" of a range given its low bound, producing an *expression.Range — sugar for
+// range(low, high[, step]) as a value (rangeExpr), a list of keys inside brackets (rangeKey: no step, and a missing
+// or soft high bound is refused as a slice spelled with '..'; answers low then, the '..' skipped).
+func (p *Parser) parseRange(low ast.Expression) ast.Expression {
 	if p.trace {
 		defer untracep(tracep(p, "RangeExpression"))
 	}
 
-	p.expect(tokens.DotDot)
-	high := p.parseBinaryExpr(rangeHighPrec)
+	at := p.expect(tokens.DotDot)
+	if p.rangeMode == rangeKey {
+		switch p.token {
+		case tokens.RBrack, tokens.RParen, tokens.Comma, tokens.Colon, tokens.EOF:
+			p.errorHint(at, rangeSliceMsg, rangeSliceHint) // x[lo..], x[lo..:step], x@(lo..)
+			return low
+		case tokens.Question:
+			p.errorHint(p.pos, rangeSliceMsg, rangeSliceHint) // x[?lo..?hi]
+			p.next()
+		}
+	}
+	high := p.parseBinaryExpr(rangeBoundPrec)
 
 	var step ast.Expression
-	if p.token == tokens.Colon {
+	if p.rangeMode == rangeExpr && p.token == tokens.Colon {
 		p.next()
-		step = p.parseBinaryExpr(rangeHighPrec)
+		step = p.parseBinaryExpr(rangeBoundPrec)
 	}
 
 	return &expression.Range{
@@ -287,32 +310,44 @@ func (p *Parser) parseBinaryExpr(prec1 int) ast.Expression {
 	return p.continueBinaryExpr(p.parseUnaryExpr(), prec1)
 }
 
-// continueBinaryExpr runs the binary-operator precedence climb starting from an already-parsed operand x, rather
-// than parsing x itself via parseUnaryExpr. Factored out of parseBinaryExpr so parseExpr can build a range literal
-// out-of-band (see parseRangeExpr) and then resume the climb with the range as the new left operand, letting looser
-// trailing operators (comparison, logical) attach to it normally.
+// continueBinaryExpr runs the binary-operator precedence climb starting from an already-parsed operand x.
 //
 // The comparisons the climb joins are collected (comparisonChain) and checked when the run of them ends: a comparison
 // whose operand is an unparenthesized comparison, or an unparenthesized '!', is a parse error (checkComparisons).
-// The climb of a whole expression (prec1 is the lowest) is then checked for '??' next to '&&', '||' or a comparison
-// without parentheses (checkFallbacks).
+// The climb of a whole expression (prec1 is the lowest) is then checked for '??' next to '&&', '||', a comparison or
+// '..', and for a range bound that is an operation, without parentheses (checkMixes).
 func (p *Parser) continueBinaryExpr(x ast.Expression, prec1 int) ast.Expression {
 	nerr := len(p.errors)
 	x = p.climbBinaryExpr(x, prec1)
 	if prec1 == token.LowestPrec+1 {
-		p.checkFallbacks(x, nerr)
+		p.checkMixes(x, nerr)
 	}
 	return x
 }
 
-// climbBinaryExpr is the precedence climb of continueBinaryExpr.
+// climbBinaryExpr is the precedence climb of continueBinaryExpr. A '..' is joined at rangePrec (parseRange) when
+// the climb's rangeMode takes one; it does not chain: after a range, or after an operator looser than '..' whose
+// right operand's climb left the '..' (that operand ends in a range), the climb ends at the '..', which the
+// enclosing form then refuses (`0..5..7`, `3 in 0..5..7`: expected ';').
 func (p *Parser) climbBinaryExpr(x ast.Expression, prec1 int) ast.Expression {
 	var chain comparisonChain
+	joined := 0 // the precedence of the last operator this climb joined; 0: none yet
 	for {
 		op, prec := p.token, p.token.Precedence()
 		if p.forInLHS && p.forInNest == 0 && op == tokens.In {
 			p.checkComparisons(&chain)
 			return x
+		}
+		if op == tokens.DotDot {
+			_, chained := x.(*expression.Range)
+			if p.rangeMode == rangeNone || rangePrec < prec1 || chained || (joined != 0 && joined < rangePrec) {
+				p.checkComparisons(&chain)
+				return x
+			}
+			p.checkComparisons(&chain)
+			x = p.parseRange(x)
+			joined = rangePrec
+			continue
 		}
 		if op == tokens.NotKw && p.peekToken() == tokens.In {
 			if p.forInLHS && p.forInNest == 0 {
@@ -341,6 +376,7 @@ func (p *Parser) climbBinaryExpr(x ast.Expression, prec1 int) ast.Expression {
 				},
 			}
 			chain.join(lhs, y, notInOp, notPos, x) // the marker: `not in` desugars to !(in)
+			joined = notInPrec
 			continue
 		}
 		if prec < prec1 {
@@ -365,6 +401,7 @@ func (p *Parser) climbBinaryExpr(x ast.Expression, prec1 int) ast.Expression {
 		if isComparison(op) {
 			chain.join(lhs, y, op, at, x)
 		}
+		joined = prec
 	}
 }
 
@@ -559,7 +596,7 @@ func (p *Parser) parseIndexOrSlice(x ast.Expression) ast.Expression {
 		if p.token != tokens.RBrack && p.token != tokens.EOF {
 			softHigh = p.parseSoftMark()
 			if p.token != tokens.Colon && !(softHigh && p.token == tokens.RBrack) {
-				index[1] = p.parseExprNoRange()
+				index[1] = p.parseBracketExpr(rangeNone)
 			}
 		}
 	}
@@ -572,14 +609,14 @@ func (p *Parser) parseIndexOrSlice(x ast.Expression) ast.Expression {
 				p.error(p.pos, softStepMsg)
 				p.next()
 			}
-			index[2] = p.parseExprNoRange()
+			index[2] = p.parseBracketExpr(rangeNone)
 		}
 	}
 	if numSeps > 0 && p.token == tokens.DotDot {
 		p.errorHint(p.pos, rangeSliceMsg, rangeSliceHint) // x[lo:hi..]
 		p.next()
 		if p.token != tokens.RBrack && p.token != tokens.EOF {
-			p.parseExprNoRange()
+			p.parseBracketExpr(rangeNone)
 		}
 	}
 	if numSeps > 0 && p.token == tokens.Comma {
@@ -616,27 +653,12 @@ func (p *Parser) parseIndexOrSlice(x ast.Expression) ast.Expression {
 }
 
 // parseKeyItem parses one key of an index slot or a key list: an expression, where "lo..hi" is the range expression
-// (a list of keys). It answers whether the item is a bare range, whose ':' is refused — the slice is spelled
-// x[lo:hi], never x[lo..hi:step].
+// (a list of keys), binding as the range literal does, without a step (parseRange). It answers whether the item is a
+// bare range, whose ':' is refused — the slice is spelled x[lo:hi], never x[lo..hi:step].
 func (p *Parser) parseKeyItem() (ast.Expression, bool) {
-	x := p.parseExprNoRange()
-	if p.token != tokens.DotDot {
-		return x, false
-	}
-	at := p.pos
-	p.next()
-	switch p.token {
-	case tokens.RBrack, tokens.RParen, tokens.Comma, tokens.Colon, tokens.EOF:
-		p.errorHint(at, rangeSliceMsg, rangeSliceHint) // x[lo..], x[lo..:step], x@(lo..)
-		return x, false
-	case tokens.Question:
-		p.errorHint(p.pos, rangeSliceMsg, rangeSliceHint) // x[?lo..?hi]
-		p.next()
-	}
-	high := p.parseBinaryExpr(rangeHighPrec)
-	r := p.continueBinaryExpr(&expression.Range{Low: x, High: high}, token.LowestPrec+1)
-	_, bare := r.(*expression.Range)
-	return r, bare
+	x := p.parseBracketExpr(rangeKey)
+	_, bare := x.(*expression.Range)
+	return x, bare
 }
 
 // parseKeyList parses the rest of a key list x[k1, ?k2, …] after its first item: each item a key or a list of keys,
@@ -698,7 +720,7 @@ func (p *Parser) refuseSliceItem() {
 		switch p.token {
 		case tokens.RBrack, tokens.RParen, tokens.Comma, tokens.Colon, tokens.EOF:
 		default:
-			p.parseExprNoRange()
+			p.parseBracketExpr(rangeNone)
 		}
 	}
 }

@@ -13,7 +13,7 @@ import (
 )
 
 // The conditional value `if c then a else b` answers a when c is true, else b; only the chosen one is evaluated. An
-// `if` where an expression begins starts it (parseExpr, parseExprNoRange); at a statement's start, an `if` whose
+// `if` where an expression begins starts it (parseExpr, parseBracketExpr); at a statement's start, an `if` whose
 // condition is followed by `then` is the form used as an expression statement (parseIfStmt), any other is the `if`
 // statement. `then` is a contextual keyword: an identifier spelled "then" right after the condition, so no name
 // breaks. `else` is required, and `else if` chains. A line may break before or after `then` and `else`, so a chain is

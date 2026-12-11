@@ -190,9 +190,12 @@ func NewStaticIntRangeValue(o *IntRange) Value {
 // (1..4).array()       // => [1, 2, 3] — parenthesize before calling a member
 // ```
 //
-// The bounds and the step can be any expression (`1..n+2`, `a..b:s`); `..` binds looser than `+`. The literal is
-// the constructor call itself, so the step follows the same rule — greater than zero — and a descending sequence is
-// still spelled with `start > stop`: `10..1:3` is `10, 7, 4`. See [language.md](kavun:doc/language) for the grammar.
+// A bound or the step is an operand, a unary expression or anything parenthesized (`a..b:s`, `-n..n`, `f(x)..len`,
+// `1..(n+2)`); one that is an arithmetic or bitwise operation, or a `??`, is written in parentheses — `1..n+2` is a
+// parse error, since it reads `1..(n+2)` or `(1..n)+2`. `..` binds tighter than the comparisons and `in`, so
+// `x == 1..4` compares `x` with the range. The literal is the constructor call itself, so the step follows the same
+// rule — greater than zero — and a descending sequence is still spelled with `start > stop`: `10..1:3` is
+// `10, 7, 4`. See [language.md](kavun:doc/language) for the grammar.
 //
 // ### From a components record
 //
@@ -310,15 +313,16 @@ func NewStaticIntRangeValue(o *IntRange) Value {
 //
 // An `int` operand is a closed-form membership test — arithmetic on the components, no materialization. A `byte`
 // or a `bool` is read as the int it equals (`byte(3) == 3`, `true == 1`); text, a `float`, a `decimal` and a
-// `rune` raise `invalid_argument_type`, whatever their value. `in` binds tighter than `..`, so a range literal
-// operand is parenthesized:
+// `rune` raise `invalid_argument_type`, whatever their value. `..` binds tighter than `in`, so a range literal is
+// the operand as written:
 //
 // ```go
 // 3 in range(1, 10, 2)     // => true
 // 4 in range(1, 10, 2)     // => false
-// byte(3) in (0..5)        // => true
-// true in (0..5)           // => true
-// "3" in (0..5)            // Error: invalid_argument_type
+// 3 in 0..5                // => true
+// byte(3) in 0..5          // => true
+// true in 0..5             // => true
+// "3" in 0..5              // Error: invalid_argument_type
 // ```
 //
 // A `range` operand asks for the *piece* reading, which is deferred and raises saying so (`the piece reading on a

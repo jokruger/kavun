@@ -189,12 +189,14 @@ if c then a else b               // conditional value: a when c is true, else b 
 
 Precedence (low -> high): `||`  →  `&&`  →  `== != < <= > >= in not in`  →  `??`  →  `..` (range)
 →  `+ - | ^`  →  `* / % << >> & &^`.
-`..` takes the whole expression before it as its low bound: `3 in 0..5` is `(3 in 0)..5` and raises; write `3 in (0..5)`.
+`..` binds tighter than `??`, the comparisons, `in`, `&&` and `||`: `3 in 0..5` is `3 in (0..5)`. A bound or step that
+is an operation takes parentheses: `1..n+1` → `1..(n+1)`, `1 + 1..4` → `(1 + 1)..4`; `..` does not chain.
 
 Comparisons do not chain, and `!` does not bind into one — each has two readings, so both are parse errors whose
 hint writes the forms: `a < b < c` → `a < b && b < c`; `x > 0 & y > 0` (parses `x > (0 & y) > 0`)
 → `(x > 0) & (y > 0)`; `!x > 0` → `!(x > 0)` or `(!x) > 0`. `flags & 4 == 0` is one comparison: `(flags & 4) == 0`.
-`??` next to `&&`, `||` or a comparison takes parentheses: `a ?? b || c` → `(a ?? b) || c`; `??=` is refused →
+`??` next to `&&`, `||`, a comparison or `..` takes parentheses: `a ?? b || c` → `(a ?? b) || c`,
+`0..d.?n ?? 10` → `0..(d.?n ?? 10)`; `??=` is refused →
 `x ?= v`. A conditional value extends as far as it can, so as an operand, as a condition, or directly in a `then`
 branch it takes parentheses: `1 + (if c then a else b)`, `if (if a then b else c) { }`; a key, an argument, an
 element and else-if chains take it bare. A line may break before or after `then` / `else` (one arm per line). At a

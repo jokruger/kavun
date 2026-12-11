@@ -795,18 +795,20 @@ From lowest to highest:
 
 Unary operators: `-`, `+` (the numeric identity: answers on the types `-` answers on — `int`, `float`, `decimal`, `byte` — and raises `invalid_unary_operator` on any other), `!`, `^` (bitwise complement). The conditional value
 `if c then a else b` is not in the table: it extends as far as it can ([Conditional value](#conditional-value-if--then--else)). The
-range literal `..` is not in the binary climb: its high bound is an arithmetic expression, so `1..n+1` means
-`1..(n+1)` and `1..n < 5` means `(1..n) < 5` (a runtime error, since a range isn't comparable with `<` — wrap the
-range in `.array()` or similar first if you need that); its low bound is the whole binary expression before it, a
-comparison included, so `3 in 0..5` parses `(3 in 0)..5` and raises — write `3 in (0..5)`.
+range literal `..` binds tighter than `??`, the comparisons, `in` / `not in`, `&&` and `||`, so the range is their
+operand: `3 in 0..5` is `3 in (0..5)`, `x == 0..5` compares `x` with the range, and `n < 1..5` is `n < (1..5)` (a
+runtime error, since a range isn't comparable with `<`). A bound or step is an operand, a unary expression (`-n..n`)
+or anything parenthesized — an arithmetic or bitwise operation next to `..` takes parentheses (`1..(n+1)`,
+`(a * 2)..b`), and so does `??` (below). `..` does not chain: `0..5..7` is a parse error.
 
 **An expression has one reading.** An operand of a comparison is never itself a comparison written without
 parentheses: `a < b < c`, `a == b == c`, `a in xs == true` are parse errors, because each has two readings —
 `a < b && b < c` in mathematics, `(a < b) < c` by evaluation order. So is `x > 0 & y > 0`, which by the levels above
 parses `x > (0 & y) > 0`. An unparenthesized `!` operand of a comparison is refused the same way: `!x > 0` reads
 `!(x > 0)` in some languages and `(!x) > 0` in others. Unary `-` is unaffected (`-x > 0`). `??` written without
-parentheses next to `&&`, `||` or a comparison is refused too: `a ?? b || c` reads `(a ?? b) || c` or
-`a ?? (b || c)`. A conditional value inside another expression or as a condition takes parentheses too
+parentheses next to `&&`, `||`, a comparison or `..` is refused too: `a ?? b || c` reads `(a ?? b) || c` or
+`a ?? (b || c)`, `0..d.?n ?? 10` reads `0..(d.?n ?? 10)` or `(0..d.?n) ?? 10`. So is an operation as a range bound:
+`1..n+1` reads `1..(n+1)` or `(1..n)+1`, `1 + 1..4` reads `(1 + 1)..4` or `1 + (1..4)`. A conditional value inside another expression or as a condition takes parentheses too
 (`1 + if c then a else b * 2` reads two ways). Parentheses make one reading, and `&&` / `||` join comparisons; the error's hint writes the forms
 from your operands:
 
@@ -818,9 +820,14 @@ a < b && b < c       // each pair
 (!x) > 0             // the negation compared
 flags & 4 == 0       // (flags & 4) == 0 -- one comparison, one reading
 (d.?n ?? 0) > 5      // the fallback compared
+1..(n+1)             // the sum as the high bound
+0..(d.?n ?? 10)      // the fallback as the high bound
+3 in 0..5            // 3 in (0..5) -- the range is the operand, one reading
 a < b < c            // Parse Error: comparisons do not chain
 !x > 0               // Parse Error: a '!' operand of a comparison takes parentheses
-a ?? b || c          // Parse Error: '??' next to '&&', '||' or a comparison takes parentheses
+a ?? b || c          // Parse Error: '??' next to '&&', '||', a comparison or '..' takes parentheses
+0..d.?n ?? 10        // Parse Error: '??' next to '&&', '||', a comparison or '..' takes parentheses
+1..n+1               // Parse Error: an operation as a range bound takes parentheses
 1 + (if c then a else b)  // the conditional value as an operand
 1 + if c then a else b    // Parse Error: a conditional value inside another expression takes parentheses
 ```
@@ -843,8 +850,8 @@ limit := d.?limit ?? f()      // f() is called only when d has no limit
 d.host ?? "localhost"         // runtime error: key_not_found -- a strict read raises before ?? sees it
 ```
 
-`??` binds looser than arithmetic (`a ?? b + 1` is `a ?? (b + 1)`); next to `&&`, `||` or a comparison it takes
-parentheses (`(d.?n ?? 0) > 5`), and the error's hint writes them around the `??`. There is no `??=` (a parse
+`??` binds looser than arithmetic (`a ?? b + 1` is `a ?? (b + 1)`); next to `&&`, `||`, a comparison or `..` it
+takes parentheses (`(d.?n ?? 0) > 5`, `0..(d.?n ?? 10)`), and the error's hint writes them around the `??`. There is no `??=` (a parse
 error whose hint writes `x ?= v`): `x ?= v` is `x = x ?? v` for a variable, and `d[k] = d[?k] ?? v` /
 `r.k = r.?k ?? v` for a part, with the soft read ([Conditional assignment](#conditional-assignment-)).
 
@@ -1315,22 +1322,27 @@ a['1']     // runtime error: invalid_index_type
 
 `low..high` and `low..high:step` are syntax sugar for `range(low, high)` / `range(low, high, step)` (see
 [`range`](reference/builtins.md#range)) — `step` defaults to whatever the builtin itself defaults to (currently
-`1`), not something the syntax hardcodes. `low` and `high` can be any expression, not just literals, and the range
-is exclusive of `high`, matching `range()`, Python's `range()`, and Go slice semantics — see
+`1`), not something the syntax hardcodes. `low` and `high` are not only literals — an operand, a call, a unary
+expression or anything parenthesized — and the range is exclusive of `high`, matching `range()`, Python's `range()`, and Go slice semantics — see
 [Range/Slice Bounds](conventions.md#rangeslice-bounds-inclusive-start-exclusive-stop) for why this was a deliberate
-choice rather than an inherited default:
+choice rather than an inherited default. A bound or step that is an arithmetic or bitwise operation, or a `??`,
+is written in parentheses ([Operator precedence](#operator-precedence)):
 
 ```go
 1..5           // range(1, 5)      -> 1, 2, 3, 4
 5..1           // range(5, 1)      -> 5, 4, 3, 2 (direction is auto-detected)
 1..5:2         // range(1, 5, 2)   -> 1, 3
 n := 3
-1..n+2         // range(1, 5)      -> '..' binds looser than '+', so this is 1..(n+2), not (1..n)+2
+1..(n+2)       // range(1, 5)
+-n..n          // range(-3, 3)     -> a unary operand needs no parentheses
+1..n+2         // Parse Error: an operation as a range bound takes parentheses (hint: parenthesize: 1..(n+2))
+2 in 1..n      // true             -> '..' binds tighter than `in` and the comparisons
 ```
 
 Inside index brackets, `low..high` is the same range — a list of keys (see [Key lists](#key-lists-xk1-k2)), never
 a slice: `a[1..3]` is `a[1, 2]`, an array whatever the receiver. A slice is spelled with `:` only; `a[..3]`,
-`a[1..]`, `a[1..4:2]` and `a[?1..?3]` are parse errors. A range with a step is written in parentheses there. A
+`a[1..]`, `a[1..4:2]` and `a[?1..?3]` are parse errors. A range with a step is written in parentheses there. Its
+bounds take parentheses as the range literal's do (`a[0..(n-1)]`; `a[0..n-1]` is a parse error). A
 placeholder cannot stand inside a range (`a[_..3]` is a compile error; the slice placeholder is `a[_:3]`):
 
 ```go

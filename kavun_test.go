@@ -879,7 +879,7 @@ m := import("math")
 		{`f"{r.(x, ?b)}"`, `[1, undefined]`}, {`a[(if true then 1 else 2), 3]`, `[20, 40]`}, {`(if true then a else b)[0, 1]`, `[10, 20]`},
 		// the result length is guarded before anything is allocated
 		{`a[?0..1000000000000]`, `!invalid_value`}, {`a[0..1000000000000]`, `!invalid_value`},
-		{`a[0..1000000000]`, `!index_out_of_bounds`}, {`undefined[(0..1 << 62), (0..1 << 62)]`, `!invalid_value`},
+		{`a[0..1000000000]`, `!index_out_of_bounds`}, {`undefined[(0..(1 << 62)), (0..(1 << 62))]`, `!invalid_value`},
 	}
 	for _, level := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O3()} {
 		for _, tc := range cases {
@@ -1042,7 +1042,7 @@ m := import("math")
 		{`"hello"@(4, 0) + "!"`, `string oh!`}, {`len("hello"@(0, 1, 2))`, `int 3`}, {`"hello"@(9)`, `!index_out_of_bounds`},
 		// the result length is guarded before anything is allocated
 		{`a@(?0..1000000000000)`, `!invalid_value`}, {`s@(0..1000000000000)`, `!invalid_value`},
-		{`undefined@((0..1 << 62), (0..1 << 62))`, `!invalid_value`},
+		{`undefined@((0..(1 << 62)), (0..(1 << 62)))`, `!invalid_value`},
 	}
 	for _, level := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O3()} {
 		for _, tc := range cases {
@@ -3333,7 +3333,7 @@ func TestArray(t *testing.T) {
 	expectRun(t, `out = [9] + range(1, 4).array()`, nil, ARR{9, 1, 2, 3})             // a range joins once the array is spelled
 	expectRun(t, `a := [1]; b := a + [2]; out = [a, b]`, nil, ARR{ARR{1}, ARR{1, 2}}) // a new array
 	// a non-array right operand raises, naming push — the element verb
-	for _, operand := range []string{`3`, `"ab"`, `u"ab"`, `bytes("ab")`, `range(1, 4)`, `1..4`, `'x'`, `b'x'`, `1.5`,
+	for _, operand := range []string{`3`, `"ab"`, `u"ab"`, `bytes("ab")`, `range(1, 4)`, `(1..4)`, `'x'`, `b'x'`, `1.5`,
 		`true`, `dict({a: 1})`, `{a: 1}`, `func(x) { return x }`, `date("2024-01-01")`} {
 		expectError(t, `out = [1, 2] + `+operand, nil, "invalid_binary_operator: array + ")
 		expectErrorHint(t, `out = [1, 2] + `+operand, nil, "invalid_binary_operator: ", "+ joins two arrays; to add one element, use push")
@@ -6346,15 +6346,34 @@ for x in 1..5:2 { out += x }
 	expectRun(t, `out = (1..5:2) == range(1, 5, 2)`, nil, true)
 
 	// expression operands, not just literals
-	expectRun(t, `n := 3; out = (1..n+2).array()`, nil, ARR{1, 2, 3, 4})
+	expectRun(t, `n := 3; out = (1..(n+2)).array()`, nil, ARR{1, 2, 3, 4})
 	expectRun(t, `a := 1; b := 5; s := 2; out = (a..b:s).array()`, nil, ARR{1, 3})
 	expectRun(t, `f := func(x) { return x }; out = (f(1)..f(4)).array()`, nil, ARR{1, 2, 3})
+	expectRun(t, `n := 2; out = (-n..n).array()`, nil, ARR{-2, -1, 0, 1})
+	expectRun(t, `b := false; out = (!b..3).array()`, nil, ARR{1, 2})
 
-	// precedence: comparison/equality wrap the whole range rather than being swallowed into the high bound. '<'
-	// isn't defined for a range value, so "(1..n) < 5" is a runtime type error — which itself proves the range was
-	// built as a whole (1..10) first rather than swallowing "n < 5" into the high bound.
-	expectError(t, `n := 10; out = (1..n < 5)`, nil, "invalid_binary_operator: range < int")
-	expectRun(t, `out = 1..2+3 == range(1, 5)`, nil, true) // additive binds tighter than range: 1..(2+3)
+	// precedence: '..' binds tighter than the comparisons, `in` / `not in`, '??', '&&' and '||', so the range is the
+	// operand: `3 in 0..5` is `3 in (0..5)`, `2 == 0..5` compares with the range
+	expectRun(t, `out = 3 in 0..5`, nil, true)
+	expectRun(t, `out = 6 in 0..5`, nil, false)
+	expectRun(t, `out = 3 not in 0..5`, nil, false)
+	expectRun(t, `out = 2 == 0..5`, nil, false)
+	expectRun(t, `out = 0..5 == range(0, 5)`, nil, true)
+	expectRun(t, `x := 3; out = x > 0 && x in 0..5`, nil, true)
+	expectRun(t, `out = [1, 2, 3][1 == 0..2]`, nil, 1) // inside brackets too: 1 == (0..2) is false, the key 0
+	// '<' isn't defined for a range value: "n < 1..5" compares with the range and raises
+	expectError(t, `n := 10; out = n < 1..5`, nil, "invalid_binary_operator: int < range")
+	// an operation as a bound or step, and '??' next to '..', take parentheses (P-27); TestParseRange holds the hints
+	for _, src := range []string{`n := 3; x := 1..n+1`, `x := 1 + 1..4`, `k := 1; x := 0..5:k*2`, `xs := [1, 2, 3]; x := xs[0..1+1]`} {
+		_, err := kavun.NewScript([]byte(src)).Compile()
+		require.Error(t, err, src)
+		require.True(t, strings.Contains(err.Error(), "Parse Error: an operation as a range bound takes parentheses"), "%s: %s", src, err.Error())
+	}
+	for _, src := range []string{`d := {}; x := 0..d.?n ?? 10`, `d := {}; x := d.?lo ?? 0..5`, `n := 1; x := 1..n ?? 9`} {
+		_, err := kavun.NewScript([]byte(src)).Compile()
+		require.Error(t, err, src)
+		require.True(t, strings.Contains(err.Error(), "Parse Error: '??' next to '&&', '||', a comparison or '..' takes parentheses"), "%s: %s", src, err.Error())
+	}
 
 	// "1..5" is a language construct, not a reference to the identifier "range" — like a b"..." bytes literal never
 	// referencing "byte", it is immune to a local `range := ...` reassignment and always calls the true builtin.
@@ -22976,6 +22995,22 @@ var situationalMistakes = []struct {
 	// '??' tests undefined only: a strict read on its left still raises on a miss
 	{"fallback/a strict read", "d := {}\nx := d.n ?? 1", errs.KindKeyNotFound, "write r.?n if the field may be absent"},
 	{"fallback/near miss, the soft read", "d := {}\nx := d.?n ?? 1\nrequire(x == 1, x)", mistakeRuns, ""},
+	// '..' binds tighter than the comparisons, `in` and '??': the range is the operand. An operation as a bound or
+	// step, or '??' next to '..', takes parentheses (P-27); the hint writes the range with them
+	// (TestSituationalHintAdvice runs each spelling)
+	{"range/in a range", "x := 3 in 0..5\nrequire(x, x)", mistakeRuns, ""},
+	{"range/not in a range", "x := 7 not in 0..5\nrequire(x, x)", mistakeRuns, ""},
+	{"range/equal to a range", "x := 2 == 0..5\nrequire(!x, x)", mistakeRuns, ""},
+	{"range/near miss, unary bounds", "n := 2; b := false\nx := [-n..n, !b..3]\nrequire(x == [range(-2, 2), range(1, 3)], x)", mistakeRuns, ""},
+	{"range/an operation as the high bound", "n := 3\nx := 1..n+1", mistakeParse, "parenthesize: 1..(n+1)"},
+	{"range/an operation as the low bound", "x := 1 + 1..4", mistakeParse, "parenthesize: (1 + 1)..4"},
+	{"range/an operation as the step", "n := 9; k := 2\nx := 0..n:k*2", mistakeParse, "parenthesize: 0..n:(k*2)"},
+	{"range/a range of keys", "xs := [1, 2, 3]\nx := xs[0..1+1]", mistakeParse, "parenthesize: 0..(1+1)"},
+	{"range/a loop", "xs := [5, 6]; s := 0\nfor i in 0..len(xs)-1 { s += i }", mistakeParse, "parenthesize: 0..(len(xs)-1)"},
+	{"range/?? after the range", "d := {}\nx := 0..d.?n ?? 10", mistakeParse, "parenthesize: 0..(d.?n ?? 10)"},
+	{"range/?? before the range", "d := {}\nx := d.?lo ?? 0..5", mistakeParse, "parenthesize: (d.?lo ?? 0)..5"},
+	{"range/?? on both sides", "a := undefined; b := undefined\nx := a ?? 0..b ?? 5", mistakeParse, "parenthesize: (a ?? 0)..(b ?? 5)"},
+	{"range/two mistakes", "n := 1\nx := n+1..n+2", mistakeParse, ""},
 	// there is no ternary: the conditional value is if c then a else b, the hint written from the source
 	{"conditional/a ternary", "c := true\nx := c ? 1 : 2", mistakeParse, "write if c then 1 else 2"},
 	{"conditional/a ternary chain", "s := 650\nx := s > 700 ? \"A\" : s > 600 ? \"B\" : \"C\"", mistakeParse,
@@ -23103,15 +23138,16 @@ var situationalMistakes = []struct {
 	{"declare/followed: a typed function", "f := func(int a, int b = 1) int { return a + b }\nrequire(f(true) == 2, f)", mistakeRuns, ""},
 }
 
-// Every spelling a chain, '!' or '??' hint writes compiles (P-27, D-37): a generated set of expressions — 2 to 4
-// operators among the comparisons (`in` and `not in` included), `& | ^`, `+`, `&&` and `??`, operands including a
-// '!', a call, a sum and a parenthesized comparison — is compiled; each one refused for a chain, a '!' operand or a
-// '??' beside `&&` / `||` / a comparison that gets a hint has every spelling of that hint compiled in the same
-// scope, and none may fail.
+// Every spelling a chain, '!', '??' or range hint writes compiles (P-27, D-37): a generated set of expressions — 2
+// to 4 operators among the comparisons (`in` and `not in` included), `& | ^`, `+`, `&&`, `??` and `..`, operands
+// including a '!', a call, a sum and a parenthesized comparison — is compiled; each one refused for a chain, a '!'
+// operand, a '??' beside `&&` / `||` / a comparison / `..` or an operation as a range bound that gets a hint has
+// every spelling of that hint compiled in the same scope, and none may fail. A second `..` (no chaining) is left
+// to the statement, which refuses it.
 func TestChainHintsCompile(t *testing.T) {
 	const prelude = "x := 1; y := 2; xs := [1]; ys := [2]; f := func(v) { return v }\nz := "
 	operands := []string{"x", "y", "0", "1", "!y", "xs", "ys", "-x", "f(x)", "x + 1", "(x > 0)", "true", "!f(y)"}
-	ops := []string{"<", "<=", ">", ">=", "==", "!=", "in", "not in", "&", "|", "^", "+", "&&", "??"}
+	ops := []string{"<", "<=", ">", ">=", "==", "!=", "in", "not in", "&", "|", "^", "+", "&&", "??", ".."}
 	compile := func(src string) error {
 		s := kavun.NewScript([]byte(src))
 		_, err := s.Compile()
@@ -23130,7 +23166,7 @@ func TestChainHintsCompile(t *testing.T) {
 
 	rng := rand.New(rand.NewSource(37))
 	seen := map[string]bool{}
-	refused, hints, fallbackHints := 0, 0, 0
+	refused, hints, fallbackHints, rangeHints := 0, 0, 0, 0
 	for len(seen) < 20000 {
 		n := 2 + rng.Intn(3)
 		var sb strings.Builder
@@ -23145,11 +23181,12 @@ func TestChainHintsCompile(t *testing.T) {
 		seen[expr] = true
 		err := compile(prelude + expr)
 		var pe *parser.Error
-		if !errors.As(err, &pe) {
+		if !errors.As(err, &pe) || pe.Msg == "expected ';', found '..'" {
 			continue
 		}
 		require.True(t, pe.Msg == "comparisons do not chain" || pe.Msg == "a '!' operand of a comparison takes parentheses" ||
-			pe.Msg == "'??' next to '&&', '||' or a comparison takes parentheses", "%s: %s", expr, pe.Msg)
+			pe.Msg == "'??' next to '&&', '||', a comparison or '..' takes parentheses" ||
+			pe.Msg == "an operation as a range bound takes parentheses", "%s: %s", expr, pe.Msg)
 		refused++
 		if pe.Hint == "" {
 			continue
@@ -23158,15 +23195,19 @@ func TestChainHintsCompile(t *testing.T) {
 		if strings.Contains(pe.Msg, "??") {
 			fallbackHints++
 		}
+		if strings.Contains(pe.Hint, "..") {
+			rangeHints++
+		}
 		require.NoError(t, hint.CheckStyle(pe.Hint), expr)
 		for _, sp := range spellings(pe.Hint) {
 			require.NoError(t, compile(prelude+sp), fmt.Sprintf("%s → hint %q: spelling %s", expr, pe.Hint, sp))
 		}
 	}
-	t.Logf("%d expressions, %d refused for a chain, a '!' or a '??' operand, %d hints given (%d for '??'), all compile",
-		len(seen), refused, hints, fallbackHints)
+	t.Logf("%d expressions, %d refused for a chain, a '!', a '??' operand or a range bound, %d hints given (%d for '??', %d for '..'), all compile",
+		len(seen), refused, hints, fallbackHints, rangeHints)
 	require.True(t, hints > 1000, hints)                // the generator reaches the hint forms
 	require.True(t, fallbackHints > 100, fallbackHints) // … the '??' ones included
+	require.True(t, rangeHints > 100, rangeHints)       // … and the range ones
 }
 
 // mistakeOutcome runs src through the public embedding API at oc and answers what happened — mistakeRuns, a
@@ -24361,10 +24402,23 @@ func TestSituationalHintAdvice(t *testing.T) {
 			"a := undefined; b := undefined; c := 1\nx := (a ?? b ?? c) > 0\nrequire(x, x)",
 		},
 		"parenthesize: (a ?? b) && (a ?? b)": {"a := undefined; b := 1\nx := (a ?? b) && (a ?? b)\nrequire(x == 1, x)"},
-		"write x ?= 1":                       {"x := undefined\nx ?= 1\nrequire(x == 1, x)"},
-		"write d.k ?= 1":                     {"d := {}\nd.k ?= 1\nrequire(d.k == 1, d)"},
-		"write d[k] ?= 1":                    {"d := dict(); k := \"a\"\nd[k] ?= 1\nrequire(d[k] == 1, d)"},
-		"write if c then 1 else 2":           {"c := true\nx := if c then 1 else 2\nrequire(x == 1, x)"},
+		// the hints that parenthesize a range's bound, step or '??'
+		"parenthesize: 1..(n+1)":       {"n := 3\nx := 1..(n+1)\nrequire(x == range(1, 4), x)"},
+		"parenthesize: (1 + 1)..4":     {"x := (1 + 1)..4\nrequire(x == range(2, 4), x)"},
+		"parenthesize: 0..n:(k*2)":     {"n := 9; k := 2\nx := 0..n:(k*2)\nrequire(x == range(0, 9, 4), x)"},
+		"parenthesize: 0..(1+1)":       {"xs := [1, 2, 3]\nx := xs[0..(1+1)]\nrequire(x == [1, 2], x)"},
+		"parenthesize: 0..(len(xs)-1)": {"xs := [5, 6]; s := 0\nfor i in 0..(len(xs)-1) { s += i }\nrequire(s == 0, s)"},
+		"parenthesize: 0..(d.?n ?? 10)": {
+			"d := {}\nx := 0..(d.?n ?? 10)\nrequire(x == range(0, 10), x)", "d := {n: 3}\nx := 0..(d.?n ?? 10)\nrequire(x == range(0, 3), x)",
+		},
+		"parenthesize: (d.?lo ?? 0)..5": {
+			"d := {}\nx := (d.?lo ?? 0)..5\nrequire(x == range(0, 5), x)", "d := {lo: 2}\nx := (d.?lo ?? 0)..5\nrequire(x == range(2, 5), x)",
+		},
+		"parenthesize: (a ?? 0)..(b ?? 5)": {"a := undefined; b := undefined\nx := (a ?? 0)..(b ?? 5)\nrequire(x == range(0, 5), x)"},
+		"write x ?= 1":                     {"x := undefined\nx ?= 1\nrequire(x == 1, x)"},
+		"write d.k ?= 1":                   {"d := {}\nd.k ?= 1\nrequire(d.k == 1, d)"},
+		"write d[k] ?= 1":                  {"d := dict(); k := \"a\"\nd[k] ?= 1\nrequire(d[k] == 1, d)"},
+		"write if c then 1 else 2":         {"c := true\nx := if c then 1 else 2\nrequire(x == 1, x)"},
 		`write if s > 700 then "A" else if s > 600 then "B" else "C"`: {
 			"s := 650\nx := if s > 700 then \"A\" else if s > 600 then \"B\" else \"C\"\nrequire(x == \"B\", x)",
 		},
