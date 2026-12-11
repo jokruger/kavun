@@ -486,8 +486,9 @@ Common runtime error kinds (from `e.kind()` / error messages, full list in [lang
 | `requirement` | a `require(cond, payload)` whose condition was falsy |
 | `division_by_zero` | `/` or `%` with a zero divisor |
 
-Errors come with a hint — what to write instead — on the line after the error (CLI; `-no-hints` turns it off; the
-host reads `RuntimeError.Hint()`, a script never sees it):
+Errors come with a hint — what to write instead — on the line after the error (CLI; `-no-hints` turns it off; in
+colour on a terminal, `-color=never` or `NO_COLOR` for plain text; the host reads `RuntimeError.Hint()`, a script
+never sees it):
 
 ```text
 Runtime Error: invalid_method: type string has no method uper

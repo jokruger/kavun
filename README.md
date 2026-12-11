@@ -104,7 +104,8 @@ Runtime Error: invalid_argument_type: (discount) argument total expects type dec
 ```
 
 When a script fails, the error line says what happened and a `hint:` line says what to write instead (`-no-hints`
-turns it off) — for `high := scores.filter(s => s > 5)` in `app.kvn`:
+turns it off; on a terminal the error is in colour, which `-color=never` or `NO_COLOR` turns off) — for
+`high := scores.filter(s => s > 5)` in `app.kvn`:
 
 ```text
 Runtime Error: invalid_method: type array has no method filter

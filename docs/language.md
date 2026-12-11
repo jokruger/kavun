@@ -2165,7 +2165,8 @@ Runtime Error: invalid_argument_type: (max) argument default expects type a defa
 A hint is advice for the author, given only where following it works. It is not part of the message, and a script
 cannot read it: `recover()` answers the error with its kind and message, and an error raised again keeps its hint
 for the host. The host reads it with `RuntimeError.Hint()` (compile and parse errors carry a `Hint` field), and the
-CLI prints it unless run with `-no-hints` — [embedding.md § Hints](embedding.md#hints). How hints are written:
+CLI prints it, in colour on a terminal (`-color=never` or `NO_COLOR` prints plain text), unless run with
+`-no-hints` — [embedding.md § Hints](embedding.md#hints). How hints are written:
 [conventions.md § Writing hints](conventions.md#writing-hints).
 
 The `error(payload)` built-in creates an error value that can be returned from functions and inspected. The payload

@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	// The CLI links Go's embedded IANA timezone database so zone names resolve on hosts that ship none
 	// (minimal containers). It is only a fallback: ZONEINFO and the system tzdata are read first. A library
@@ -38,6 +39,8 @@ var (
 	showVersion   bool
 	resolvePath   bool
 	noHints       bool
+	colorMode     string
+	colorErrors   bool
 	o0            bool
 	o1            bool
 	o2            bool
@@ -56,6 +59,7 @@ func init() {
 	flag.BoolVar(&showVersion, "version", false, "Show version")
 	flag.BoolVar(&resolvePath, "resolve", false, "Resolve relative import paths")
 	flag.BoolVar(&noHints, "no-hints", false, "Do not print the hint line after an error")
+	flag.StringVar(&colorMode, "color", "auto", "Colour errors: auto, always or never")
 	flag.BoolVar(&o0, "O0", false, "Optimization level 0")
 	flag.BoolVar(&o1, "O1", false, "Optimization level 1")
 	flag.BoolVar(&o2, "O2", false, "Optimization level 2")
@@ -64,6 +68,11 @@ func init() {
 
 func main() {
 	flag.Parse()
+	var err error
+	if colorErrors, err = useColor(colorMode, isTerminal(os.Stderr), os.Getenv, runtime.GOOS); err != nil {
+		fmt.Fprintln(os.Stderr, err.Error())
+		os.Exit(2)
+	}
 	if showHelp {
 		doHelp()
 		os.Exit(2)
@@ -146,20 +155,30 @@ func main() {
 	if compileOutput != "" {
 		err := CompileOnly(inputData, inputFile, compileOutput, oc, signer)
 		if err != nil {
-			_, _ = fmt.Fprintln(os.Stderr, ErrorText(err, !noHints))
+			printError(err)
 			os.Exit(1)
 		}
 	} else if filepath.Ext(inputFile) == sourceFileExt {
 		err := CompileAndRun(inputData, inputFile, oc)
 		if err != nil {
-			_, _ = fmt.Fprintln(os.Stderr, ErrorText(err, !noHints))
+			printError(err)
 			os.Exit(1)
 		}
 	} else {
 		if err := RunCompiled(inputData, signer); err != nil {
-			_, _ = fmt.Fprintln(os.Stderr, ErrorText(err, !noHints))
+			printError(err)
 			os.Exit(1)
 		}
+	}
+}
+
+// printError prints err to stderr as the CLI shows an error: coloured when -color decided so, with its hint unless
+// -no-hints.
+func printError(err error) {
+	if colorErrors {
+		_, _ = fmt.Fprintln(os.Stderr, ColorErrorText(err, !noHints))
+	} else {
+		_, _ = fmt.Fprintln(os.Stderr, ErrorText(err, !noHints))
 	}
 }
 
@@ -380,6 +399,7 @@ func doHelp() {
 	fmt.Println("	-genkey   generate a key file (-o), never overwriting one")
 	fmt.Println("	-info     print a compiled file's versions, signature, imports and bindings")
 	fmt.Println("	-no-hints do not print the hint line after an error")
+	fmt.Println("	-color    colour errors: auto (a terminal, NO_COLOR unset), always or never")
 	fmt.Println("	-version  show version")
 	fmt.Println("   -OX       optimization level (X = 0, 1, 2, 3)")
 	fmt.Println()

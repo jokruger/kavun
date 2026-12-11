@@ -29,6 +29,8 @@ kavun hello.kvn
 - `-info <file>`: print a compiled file's versions, signature status, imports and bindings
 - `-version`: print the CLI version
 - `-no-hints`: do not print the `hint:` line that follows an error with a hint
+- `-color <mode>`: colour errors: `auto` (the default: when stderr is a terminal, `NO_COLOR` is unset or empty,
+  `TERM` is not `dumb` and the system is not Windows), `always` or `never`
 
 An error with a hint is printed with the hint on its own line, before the trace. The error line says what
 happened; the `hint:` line says what to write instead. For `io.print(name.uper())`:
@@ -64,8 +66,9 @@ Compile Error: 'count' is not declared
 	at hello.kvn:2:1
 ```
 
-With `-no-hints` the same error is printed without its `hint:` line. A hint is advice for the person reading the
-error, never part of the error text a program matches ([embedding.md § Hints](embedding.md#hints)).
+With `-no-hints` the same error is printed without its `hint:` line. On a terminal the error is printed in colour;
+`-color=never` or `NO_COLOR` prints it plain. A hint is advice for the person reading the error, never part of the
+error text a program matches ([embedding.md § Hints](embedding.md#hints)).
 
 ### Compiled files and signing
 

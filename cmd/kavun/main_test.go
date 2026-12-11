@@ -3,8 +3,10 @@ package main
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -142,4 +144,171 @@ func TestErrorTextHint(t *testing.T) {
 
 	// a single-line error
 	require.Equal(t, "boom", ErrorText(errors.New("boom"), true))
+}
+
+// ansiSGR matches the SGR sequences the coloured renderer writes.
+var ansiSGR = regexp.MustCompile("\x1b\\[[0-9;]*m")
+
+// stripANSI removes the SGR sequences from s.
+func stripANSI(s string) string { return ansiSGR.ReplaceAllString(s, "") }
+
+// colorErrorCases answers one error of each structured kind ColorErrorText colours, each with its name.
+func colorErrorCases(t *testing.T) []struct {
+	name string
+	err  error
+} {
+	t.Helper()
+	in := filepath.Join(t.TempDir(), "q.kvn")
+	run := func(src string) error {
+		err := CompileAndRun([]byte(src), in, compiler.O0())
+		require.Error(t, err)
+		return err
+	}
+	compileErr := func(hint string) error {
+		_, err := compileSrc([]byte("x := nope_var\n"), in, compiler.O0())
+		var ce *compiler.CompilerError
+		require.True(t, errors.As(err, &ce), "%T %v", err, err)
+		ce.Hint = hint
+		return err
+	}
+	_, parseErr := compileSrc([]byte("x := \n"), in, compiler.O0())
+	require.Error(t, parseErr)
+
+	deferred := run("f := func() { defer func() { raise(\"x\") }() }\nf()\n")
+	require.True(t, strings.Contains(deferred.Error(), "(deferred)"), "%v", deferred)
+
+	return []struct {
+		name string
+		err  error
+	}{
+		{"runtime with hint", run("f := func(s) {\n\treturn s.uper()\n}\nf(\"a\")\n")},
+		{"runtime without hint", run("x := \"abc\".zzzzzz()\n")},
+		{"runtime deferred", deferred},
+		{"runtime raise string", run("raise(\"x\")\n")},
+		{"runtime raise record", run("raise({a: 1})\n")},
+		{"parse list", parser.ErrorList{
+			{Pos: ast.SourceFilePos{Filename: "q.kvn", Line: 1, Column: 6}, Msg: "expected operand", Hint: "write x := 1"},
+			{Msg: "second"},
+		}},
+		{"parse list of one", parser.ErrorList{{Pos: ast.SourceFilePos{Filename: "q.kvn", Line: 2}, Msg: "one"}}},
+		{"parse error without position", &parser.Error{Msg: "m"}},
+		{"parse error from the parser", parseErr},
+		{"compile error", compileErr("")},
+		{"compile error with hint", compileErr("use y")},
+		{"message with a newline", &parser.Error{Pos: ast.SourceFilePos{Filename: "q.kvn", Line: 3}, Msg: "a\nb", Hint: "h"}},
+	}
+}
+
+// The coloured text is the plain text with escape codes around its parts: stripped of them, it is ErrorText's.
+func TestColorErrorTextParity(t *testing.T) {
+	for _, c := range colorErrorCases(t) {
+		for _, hints := range []bool{true, false} {
+			colored := ColorErrorText(c.err, hints)
+			require.Equal(t, ErrorText(c.err, hints), stripANSI(colored), "%s, hints %v", c.name, hints)
+			require.True(t, strings.Contains(colored, "\x1b["), "%s: %q", c.name, colored)
+		}
+	}
+}
+
+// The palette: labels and the runtime kind bold red, the message uncoloured, the hint label bold green and its text
+// green, the trace's words dim and its positions cyan; the tab and newline outside every code. A raise() error has no
+// kind prefix in its text, so its whole cause is the uncoloured message.
+func TestColorErrorTextPalette(t *testing.T) {
+	cases := colorErrorCases(t)
+	require.Equal(t,
+		"\x1b[1;31mRuntime Error:\x1b[0m \x1b[1;31minvalid_method:\x1b[0m \x1b[31mtype string has no method uper\x1b[0m\n"+
+			"\t\x1b[1;34mhint:\x1b[0m \x1b[34mdid you mean upper?\x1b[0m\n"+
+			"\t\x1b[2mat\x1b[0m \x1b[36mq.kvn:2:11\x1b[0m\x1b[2m in f\x1b[0m\n"+
+			"\t\x1b[2mat\x1b[0m \x1b[36mq.kvn:4:2\x1b[0m\x1b[2m in q\x1b[0m",
+		ColorErrorText(cases[0].err, true))
+
+	var re *vm.RuntimeError
+	require.True(t, errors.As(cases[3].err, &re))
+	require.Equal(t, "user", re.Kind)
+	require.False(t, strings.HasPrefix(re.Unwrap().Error(), re.Kind+": "))
+	require.Equal(t, "\x1b[1;31mRuntime Error:\x1b[0m \x1b[31mx\x1b[0m\n\t\x1b[2mat\x1b[0m \x1b[36mq.kvn:1:6\x1b[0m\x1b[2m in q\x1b[0m",
+		ColorErrorText(cases[3].err, true))
+
+	require.True(t, strings.Contains(ColorErrorText(cases[2].err, false), "\x1b[2m (deferred)\x1b[0m"))
+	require.Equal(t,
+		"\x1b[1;31mParse Error:\x1b[0m \x1b[31mexpected operand\x1b[0m\n"+
+			"\t\x1b[1;34mhint:\x1b[0m \x1b[34mwrite x := 1\x1b[0m\n"+
+			"\t\x1b[2mat\x1b[0m \x1b[36mq.kvn:1:6\x1b[0m\x1b[2m (and 1 more errors)\x1b[0m",
+		ColorErrorText(cases[5].err, true))
+	require.Equal(t, "\x1b[1;31mParse Error:\x1b[0m \x1b[31mm\x1b[0m", ColorErrorText(cases[7].err, true))
+
+	_, err := compileSrc([]byte("x := nope_var\n"), filepath.Join(t.TempDir(), "q.kvn"), compiler.O0())
+	var ce *compiler.CompilerError
+	require.True(t, errors.As(err, &ce), "%T %v", err, err)
+	ce.Hint = "use y"
+	require.Equal(t,
+		"\x1b[1;31mCompile Error:\x1b[0m \x1b[31munresolved reference 'nope_var'\x1b[0m\n"+
+			"\t\x1b[1;34mhint:\x1b[0m \x1b[34muse y\x1b[0m\n"+
+			"\t\x1b[2mat\x1b[0m \x1b[36mq.kvn:1:6\x1b[0m",
+		ColorErrorText(err, true))
+}
+
+// An error of another kind, or a structured one wrapped in a text of its own, prints exactly as ErrorText, uncoloured.
+func TestColorErrorTextFallback(t *testing.T) {
+	require.Equal(t, "boom", ColorErrorText(errors.New("boom"), true))
+	for _, c := range colorErrorCases(t) {
+		wrapped := fmt.Errorf("run: %w", c.err)
+		for _, hints := range []bool{true, false} {
+			require.Equal(t, ErrorText(wrapped, hints), ColorErrorText(wrapped, hints), "%s, hints %v", c.name, hints)
+			require.False(t, strings.Contains(ColorErrorText(wrapped, hints), "\x1b"), c.name)
+		}
+	}
+}
+
+// Coloured output drops terminal control characters from the message, the hint and function names; plain output
+// keeps the text as it is.
+func TestColorErrorTextControl(t *testing.T) {
+	in := filepath.Join(t.TempDir(), "q.kvn")
+	err := CompileAndRun([]byte("raise(\"a\\u001b[31mb\\u0007c\")\n"), in, compiler.O0())
+	require.Error(t, err)
+	require.True(t, strings.Contains(ErrorText(err, true), "a\x1b[31mb\x07c"))
+	out := stripANSI(ColorErrorText(err, true))
+	require.False(t, strings.Contains(out, "\x1b"), "%q", out)
+	require.False(t, strings.Contains(out, "\x07"), "%q", out)
+	require.True(t, strings.Contains(out, "a[31mbc"), "%q", out)
+
+	// a position's file name too
+	pe := &parser.Error{Pos: ast.SourceFilePos{Filename: "q\x1b[2J.kvn", Line: 1, Column: 2}, Msg: "m"}
+	require.Equal(t, "\x1b[1;31mParse Error:\x1b[0m \x1b[31mm\x1b[0m\n\t\x1b[2mat\x1b[0m \x1b[36mq[2J.kvn:1:2\x1b[0m", ColorErrorText(pe, true))
+
+	require.Equal(t, "a\tb\nc", stripControl("a\x1b\x9b\tb\nc\x7f"))
+	require.Equal(t, "é\xff ok", stripControl("é\u009b\xff\r ok\u0000"))
+}
+
+// -color decides colour from the mode; auto colours only a terminal, with NO_COLOR unset or empty, TERM not dumb,
+// and not on Windows.
+func TestUseColor(t *testing.T) {
+	cases := []struct {
+		mode    string
+		isTTY   bool
+		noColor string
+		term    string
+		goos    string
+		want    bool
+	}{
+		{"auto", true, "", "xterm", "darwin", true},
+		{"auto", false, "", "xterm", "darwin", false},
+		{"auto", true, "1", "xterm", "darwin", false},
+		{"auto", true, "", "dumb", "linux", false},
+		{"auto", true, "", "xterm", "windows", false},
+		{"always", false, "1", "dumb", "windows", true},
+		{"never", true, "", "xterm", "darwin", false},
+	}
+	for _, c := range cases {
+		env := map[string]string{"NO_COLOR": c.noColor, "TERM": c.term}
+		got, err := useColor(c.mode, c.isTTY, func(k string) string { return env[k] }, c.goos)
+		require.NoError(t, err, "%+v", c)
+		require.Equal(t, c.want, got, "%+v", c)
+	}
+
+	env := map[string]string{"TERM": "xterm"}
+	_, err := useColor("sometimes", true, func(k string) string { return env[k] }, "darwin")
+	require.Error(t, err)
+	require.True(t, strings.Contains(err.Error(), "-color"), "%v", err)
+	require.True(t, strings.Contains(err.Error(), "auto, always, never"), "%v", err)
 }
