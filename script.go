@@ -3,7 +3,6 @@ package kavun
 import (
 	"fmt"
 	"path/filepath"
-	"slices"
 
 	"github.com/jokruger/kavun/ast"
 	"github.com/jokruger/kavun/compiler"
@@ -24,10 +23,17 @@ type Script struct {
 	enableFileImport bool
 }
 
-// NewScript creates a Script instance with the given source code and bound variable names (optional). The script is
-// initialized with default settings: file import disabled and only the pure builtin modules allowed
-// (core.PureModuleNames). A binding is a variable the host declares: the script assigns it with '=' and reads it
-// without declaring it; every other variable the script declares itself, with ':=' or 'var'.
+// NewScript creates a Script instance with the given source code and bindings (optional). The script is initialized
+// with default settings: file import disabled and only the pure builtin modules allowed (core.PureModuleNames).
+//
+// A binding is a variable the host declares: the script assigns it with '=' and reads it without declaring it; every
+// other variable the script declares itself, with ':=' or a type name. Each binding is written as a script declares
+// a variable, without a value: a bare name (`rows`) or `any rows` is untyped; a typed one (`int limit`,
+// `string | rune sep`) is checked as a typed variable is — every store the script makes into it, Compiled.Set, and
+// the value it holds when a run starts or the host calls a script function (vm.VM.Call); an unset one is refused:
+// `(limit) expects type int, got undefined`. With '?' on the name (`int ?limit`) it may be unset. Compile refuses a binding that is neither a name nor such a
+// declaration (`my-var`, `?limit`, `int ...xs`, `int limit = 1`, an unknown type), one named twice and one named
+// like a builtin function.
 func NewScript(source []byte, bindings ...string) *Script {
 	return &Script{
 		oc:       compiler.O3(),
@@ -46,12 +52,14 @@ func (s *Script) SetSource(source []byte) {
 	s.source = source
 }
 
-// SetBindings sets the bound variable names for the script.
+// SetBindings sets the script's bindings: names or typed declarations (`int limit`, `int ?limit`), as NewScript
+// takes them.
 func (s *Script) SetBindings(bindings ...string) {
 	s.bindings = bindings
 }
 
-// AddBindings adds new bound variable names to the script.
+// AddBindings adds bindings to the script: names or typed declarations (`int limit`, `int ?limit`), as NewScript
+// takes them.
 func (s *Script) AddBindings(bindings ...string) {
 	s.bindings = append(s.bindings, bindings...)
 }
@@ -103,11 +111,17 @@ func (s *Script) Compile() (*Compiled, error) {
 	}
 
 	globals := make([]core.Value, vm.GlobalsSize)
-	for idx, name := range s.bindings {
-		symbol, err := symbolTable.DefineBinding(name)
+	names := make([]string, len(s.bindings))
+	for idx, decl := range s.bindings {
+		name, ts, err := compiler.ParseBinding(decl)
 		if err != nil {
 			return nil, err
 		}
+		symbol, err := symbolTable.DefineBinding(name, ts)
+		if err != nil {
+			return nil, err
+		}
+		names[idx] = name
 		if symbol.Index != idx {
 			panic(fmt.Errorf("wrong symbol index: %d != %d", idx, symbol.Index))
 		}
@@ -131,16 +145,15 @@ func (s *Script) Compile() (*Compiled, error) {
 	globals = globals[:symbolTable.MaxSymbols()+1]
 
 	// bindings
-	bindings := make(map[string]int, len(s.bindings))
-	for _, name := range s.bindings {
+	bindings := make(map[string]int, len(names))
+	for _, name := range names {
 		symbol, _, _ := symbolTable.Resolve(name, false)
 		if symbol.Scope == compiler.ScopeGlobal {
 			bindings[name] = symbol.Index
 		}
 	}
 
-	bytecode := c.Bytecode()
-	bytecode.Bindings = slices.Clone(s.bindings) // slot i is s.bindings[i] (checked above)
+	bytecode := c.Bytecode() // its Bindings and BindingChecks: slot i is names[i] (checked above)
 	return &Compiled{
 		bytecode: bytecode,
 		bindings: bindings,

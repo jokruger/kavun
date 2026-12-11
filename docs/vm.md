@@ -242,7 +242,7 @@ little-endian:
   meaning (an operand layout, a moved or reused id or slot, a new field of `Bytecode`/`core.CompiledFunction` — its
   `core.FunctionProto` and `core.FuncInfo` included — or a change to an existing field of any of them or of
   `core.Static`, the envelope or gob format). A behaviour fix bumps nothing.
-  This engine's core version is 7.0.
+  This engine's core version is 8.0.
 - **host version** — `core.SetHostVersion`, the embedder's, by the same two rules for its own types, modules and
   grant policy. `0.0` means unset, which is legal only while no embedder type or module is registered.
 
@@ -269,7 +269,15 @@ hands you source, not bytecode. Code is serialized only here: the static pool ho
 codec (`Value.EncodeBinary`) refuses every function and module value. The module grant is not part of the
 envelope: `Bytecode.Imports` lists the builtin modules the code can import, and the VM checks it against its own
 grant (`VM.SetAllowedModules`) at `Reset`, once per bytecode; `Run` answers a refusal before the first
-instruction, so no import is checked while a script runs.
+instruction, so no import is checked while a script runs. `Bytecode.Bindings` names the host's bindings
+(`kavun.NewScript`) in global-slot order, and `Bytecode.BindingChecks` gives each typed one (`int limit`) its
+`Static.TypeChecks` entry — `-1` for an untyped binding, `nil` when none is typed. The compiler reads a typed binding
+as holding its type, so the VM checks the value each typed binding's global holds at the host's two entries into the
+code: at the start of every `Run` (after the grant, before the first instruction) and on every host `VM.Call` (one
+made outside a run, before the callee's frame is pushed). It stores the value converted (the store rule of a typed
+variable) and answers a refusal (`invalid_type`, `(limit) expects type int, got undefined`) there: `Run` stops, the
+`Call` answers the error. A callback inside a run is not checked again; the script's own stores into a binding are
+checked by its compiled code, and `Compiled.Set` checks before it stores.
 
 ## Defaults
 

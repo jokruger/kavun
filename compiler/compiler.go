@@ -201,6 +201,7 @@ func (c *Compiler) CompileNode(node ast.Node) (err error) {
 // Bytecode returns a compiled bytecode.
 func (c *Compiler) Bytecode() *vm.Bytecode {
 	mainInsts := append(c.currentInstructions(), NewSuspend())
+	bindings, bindingChecks := c.bindingList()
 	return &vm.Bytecode{
 		FileSet: c.file.Set(),
 		MainFunction: &core.CompiledFunction{FunctionProto: &core.FunctionProto{
@@ -212,7 +213,30 @@ func (c *Compiler) Bytecode() *vm.Bytecode {
 		Static:     c.sb.Build(),
 		Imports:    c.importList(),
 		NumGlobals: c.symbolTable.MaxSymbols() + 1,
+
+		Bindings:      bindings,
+		BindingChecks: bindingChecks,
 	}
+}
+
+// bindingList answers the host's bindings (SymbolTable.DefineBinding) by slot: their names, and the static TypeChecks
+// entry of each — -1 for an untyped one; nil when none is typed.
+func (c *Compiler) bindingList() (names []string, checks []int) {
+	syms := c.symbolTable.Bindings()
+	for i, sym := range syms {
+		names = append(names, sym.Name)
+		if sym.Type == nil {
+			continue
+		}
+		if checks == nil {
+			checks = make([]int, len(syms))
+			for j := range checks {
+				checks[j] = -1
+			}
+		}
+		checks[i] = c.sb.AddTypeCheck(core.TypeCheck{Set: *sym.Type, Site: symbolSite(sym)})
+	}
+	return names, checks
 }
 
 // importList answers the builtin modules the unit imports, by type id, ascending.

@@ -4195,6 +4195,50 @@ func TestParseFStringLiteralEscapeErrors(t *testing.T) {
 	require.Equal(t, int(s.End()-s.Pos())+1, int(x.End()-x.Pos())) // one longer than the plain string: the f
 }
 
+// TestParseBinding: a host binding is a bare name or a typed name ('?' allowed); `?name`, a rest and a value are
+// refused by name, anything else as neither.
+func TestParseBinding(t *testing.T) {
+	for src, want := range map[string][3]string{
+		"limit":                {"", "limit", ""},
+		"  limit ":             {"", "limit", ""},
+		"int limit":            {"int", "limit", ""},
+		"int ?limit":           {"int", "limit", "?"},
+		"string | rune sep":    {"string | rune", "sep", ""},
+		"fin.year_fraction yf": {"fin.year_fraction", "yf", ""},
+		"any x":                {"any", "x", ""},
+		"nosuchtype ?x":        {"nosuchtype", "x", "?"}, // which names are types is the caller's business
+		"undefined x":          {"undefined", "x", ""},
+	} {
+		te, name, soft, err := parser.ParseBinding(src)
+		require.NoError(t, err, src)
+		if want[0] == "" {
+			require.True(t, te == nil, src)
+		} else {
+			require.Equal(t, want[0], te.String(), src)
+		}
+		require.Equal(t, want[1], name.Name, src)
+		require.Equal(t, want[2] == "?", soft, src)
+	}
+	for src, want := range map[string][2]string{
+		"my-var":         {"neither a name nor a typed declaration (int limit)", ""},
+		"a.b":            {"neither a name nor a typed declaration (int limit)", ""},
+		"undefined":      {"neither a name nor a typed declaration (int limit)", ""},
+		"":               {"neither a name nor a typed declaration (int limit)", ""},
+		"int a b":        {"neither a name nor a typed declaration (int limit)", ""},
+		"func":           {"neither a name nor a typed declaration (int limit)", ""},
+		"?limit":         {"'?' marks a typed binding that may be unset: it needs a type", "write limit for a binding of any value"},
+		"int ...xs":      {"a binding holds one value: it takes no '...'", "write array xs"},
+		"int limit = 1":  {"a binding declares no value: the host sets it", "write int limit"},
+		"int ?limit = 1": {"a binding declares no value: the host sets it", "write int ?limit"},
+	} {
+		_, _, _, err := parser.ParseBinding(src)
+		var list parser.ErrorList
+		require.True(t, errors.As(err, &list) && len(list) == 1, "%q: %v", src, err)
+		require.Equal(t, want[0], list[0].Msg, src)
+		require.Equal(t, want[1], list[0].Hint, src)
+	}
+}
+
 // TestParseTypedName: a typed name is a type expression and a name, nothing else — the declaration of a module
 // constant (cmd/kavun-gen).
 func TestParseTypedName(t *testing.T) {

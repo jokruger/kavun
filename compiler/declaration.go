@@ -121,30 +121,39 @@ func (c *Compiler) lowerDeclarations(node ast.Node) error {
 // another type, `undefined` listed with others or written where it is no whole result declaration. name is the
 // declared name, "" for an unnamed result.
 func (c *Compiler) checkTypeExpr(te *ast.TypeExpr, s typeSlot, name string) error {
+	if node, h, msg := typeExprRefusal(te, s, name); msg != "" {
+		return c.errorHint(node, h, "%s", msg)
+	}
+	return nil
+}
+
+// typeExprRefusal answers checkTypeExpr's refusal of te in slot s — the node it is about, its hint and its message
+// — or an empty message for none.
+func typeExprRefusal(te *ast.TypeExpr, s typeSlot, name string) (node ast.Node, h, msg string) {
 	for _, n := range te.Names {
 		switch n.Name {
 		case "any":
 			if len(te.Names) > 1 {
-				return c.errorHint(te, anyHint(name), "%s", anyMixMsg)
+				return te, anyHint(name), anyMixMsg
 			}
 		case "undefined":
 			if len(te.Names) > 1 {
-				return c.errorHint(te, undefinedListHint(te, name), "%s", undefinedListMsg)
+				return te, undefinedListHint(te, name), undefinedListMsg
 			}
 			switch s {
 			case slotWholeResult:
 			case slotResult:
-				return c.errorHint(te, anyHint(name), "%s", undefinedResultMsg)
+				return te, anyHint(name), undefinedResultMsg
 			default:
-				return c.errorHint(te, anyHint(name), undefinedSlotMsg, s)
+				return te, anyHint(name), fmt.Sprintf(undefinedSlotMsg, s)
 			}
 		default:
 			if _, ok := core.LookupTypeName(n.Name); !ok {
-				return c.errorHint(typeNameNode{n}, unknownTypeHint(n.Name), unknownTypeMsg, n.Name)
+				return typeNameNode{n}, unknownTypeHint(n.Name), fmt.Sprintf(unknownTypeMsg, n.Name)
 			}
 		}
 	}
-	return nil
+	return nil, "", ""
 }
 
 // typeNameNode is one name of a type expression as an error's node.

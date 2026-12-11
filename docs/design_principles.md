@@ -823,7 +823,9 @@ included (so on a native's `any ?x` the `?` marks only that the argument may be 
 does not parse). A typed variable is declared with a value (`int x` alone is a compile error). The compiler refuses a
 store that would certainly fail; every other store is checked when it runs, and the refusal is at the store — an
 argument's at the call, a result's at the `return`. A native function declares the same contract with the same
-header, and its body is held to it (P-28).
+header, and its body is held to it (P-28). A host binding declared with a type (`kavun.NewScript(src, "int limit")`)
+is such a variable: the host's `Set` and the start of every run are stores into it, so an unset `limit` refuses the
+run (`int ?limit` may be unset).
 
 **Check.** Can the slot be observed holding a value its declaration does not name? Does any store path skip the
 check, or any marker change what the check accepts?
@@ -848,4 +850,4 @@ int | undefined u = 1           // compile error; hint: write int ?u
 **Pinned by.** `TestTypedVariables` (every store path, the compile-time refusals), `TestTypedFunctions` (parameters,
 defaults, results, every call path), `TestOptionalParameters`, `TestSeveralResults`, `TestTypeSetStoreCells`,
 `TestTypeSetStoreSeveral`, `TestTypeSetStoreAbsence`, `TestTypeSetStoreMessages` (the one check), the native probes
-(P-28), `TestMistakeCorpus` (the declaration hints).
+(P-28), `TestMistakeCorpus` (the declaration hints), `TestTypedBindings` (the host's bindings).

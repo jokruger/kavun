@@ -5,12 +5,15 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/jokruger/kavun/compiler"
 	"github.com/jokruger/kavun/vm"
 )
 
 // Eval compiles and executes given expr with params, and returns an evaluated value.
 // Argument `expr` must be an expression. Otherwise it will fail to compile.
 // Expression must not use or define variable "__res__" as it's reserved for the internal usage.
+// Each key of params is the NAME of an untyped binding (a typed declaration, `int limit`, is refused: compile a
+// Script for typed bindings).
 func Eval(ctx context.Context, expr string, params map[string]any) (any, error) {
 	expr = strings.TrimSpace(expr)
 	if expr == "" {
@@ -19,6 +22,11 @@ func Eval(ctx context.Context, expr string, params map[string]any) (any, error) 
 
 	script := NewScript([]byte(fmt.Sprintf("__res__ = (%s)", expr)), "__res__")
 	for pk := range params {
+		if name, ts, err := compiler.ParseBinding(pk); err != nil {
+			return nil, fmt.Errorf("script compile: %w", err)
+		} else if name != pk || ts != nil {
+			return nil, fmt.Errorf("script compile: param %q is no name: Eval binds names only", pk)
+		}
 		script.AddBindings(pk)
 	}
 

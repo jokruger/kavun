@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"math/rand"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -16,6 +17,7 @@ import (
 	bc "github.com/jokruger/kavun/core/bytecode"
 	"github.com/jokruger/kavun/core/bytecode/opcodes"
 	"github.com/jokruger/kavun/core/value"
+	"github.com/jokruger/kavun/errs"
 	"github.com/jokruger/kavun/internal/require"
 	"github.com/jokruger/kavun/vm"
 )
@@ -278,6 +280,218 @@ func TestScript_Declaration(t *testing.T) {
 			require.True(t, strings.Contains(err.Error(), "'x' redeclared in this block"), err.Error())
 		}
 	}
+}
+
+// A binding is a bare name (untyped) or a typed declaration as a script writes one, without a value: `int limit`,
+// `string | rune sep`, `int ?limit` (may be unset). A typed binding is checked as a typed variable is — by Set, by
+// every store the script makes into it, and by Run for the value it holds when the run starts.
+func TestTypedBindings(t *testing.T) {
+	newVM := func() *vm.VM { return vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize) }
+	compileWith := func(src string, oc *compiler.OptimizationConfig, bindings ...string) *kavun.Compiled {
+		t.Helper()
+		s := kavun.NewScript([]byte(src), bindings...)
+		s.SetOptimizationConfig(oc)
+		c, err := s.Compile()
+		require.NoError(t, err, src)
+		return c
+	}
+	invalidType := func(err error, msg string) {
+		t.Helper()
+		require.Error(t, err)
+		var re *vm.RuntimeError
+		if errors.As(err, &re) {
+			require.Equal(t, errs.KindInvalidType, re.Kind, err.Error())
+			require.Equal(t, msg, re.Message, err.Error())
+			return
+		}
+		var ee *errs.Error
+		require.True(t, errors.As(err, &ee), "%T %v", err, err)
+		require.Equal(t, errs.KindInvalidType, ee.Kind, err.Error())
+		require.Equal(t, msg, ee.Message, err.Error())
+	}
+	levels := []*compiler.OptimizationConfig{compiler.O0(), compiler.O1(), compiler.O2(), compiler.O3()}
+
+	for level, oc := range levels {
+		at := " at O" + strconv.Itoa(level)
+
+		// bare name and `any x`: untyped, as before — any value, undefined included
+		c := compileWith(`out = [a, x]`, oc, "a", "any x", "out")
+		require.NoError(t, c.Set("a", core.NewStringValue("s")), at)
+		require.NoError(t, c.Run(newVM()), at)
+		require.Equal(t, "any", c.BindingType("a"))
+		require.Equal(t, "any", c.BindingType("x"))
+
+		// typed: an exact value is stored as is, a widened one converted (int into float), the wrong type refused and
+		// not stored
+		c = compileWith(`out = rate * 2; s := sep`, oc, "float rate", "string | rune sep", "out")
+		require.NoError(t, c.Set("rate", core.IntValue(3)), at)
+		require.Equal(t, core.FloatValue(3), c.MustGet("rate"), at)
+		require.NoError(t, c.Set("sep", core.RuneValue(',')), at)
+		invalidType(c.Set("rate", core.NewStringValue("x")), "(rate) expects type float, got string")
+		require.Equal(t, core.FloatValue(3), c.MustGet("rate"), at) // the refused value is not stored
+		invalidType(c.Set("sep", core.FloatValue(1.5)), "(sep) expects type string | rune, got float")
+		require.NoError(t, c.Run(newVM()), at)
+		require.Equal(t, core.FloatValue(6), c.MustGet("out"), at)
+		require.Equal(t, "float", c.BindingType("rate"))
+		require.Equal(t, "string | rune", c.BindingType("sep"))
+		require.Equal(t, "any", c.BindingType("out"))
+		require.Equal(t, "", c.BindingType("s")) // a script's own global is no binding
+		require.Equal(t, "", c.BindingType("nope"))
+		require.True(t, c.Set("nope", core.IntValue(1)) != nil, at)
+		func() {
+			defer func() { require.True(t, recover() != nil, "MustSet panics on a refusal") }()
+			c.MustSet("rate", core.NewStringValue("x"))
+		}()
+
+		// a required binding left unset: the run is refused before the first instruction
+		c = compileWith(`out = limit + 1`, oc, "int limit", "out")
+		invalidType(c.Set("limit", core.Undefined), "(limit) expects type int, got undefined")
+		invalidType(c.Run(newVM()), "(limit) expects type int, got undefined")
+		require.Equal(t, core.Undefined, c.MustGet("out"), at)
+		c.MustSet("limit", core.IntValue(4))
+		require.NoError(t, c.Run(newVM()), at)
+		require.Equal(t, core.IntValue(5), c.MustGet("out"), at)
+		require.Equal(t, "int", c.BindingType("limit"))
+
+		// a soft binding may be unset, and `?=` assigns it
+		c = compileWith(`limit ?= 10; out = limit`, oc, "int ?limit", "out")
+		require.Equal(t, "int | undefined", c.BindingType("limit"))
+		require.NoError(t, c.Run(newVM()), at)
+		require.Equal(t, core.IntValue(10), c.MustGet("out"), at)
+		require.NoError(t, c.Set("limit", core.IntValue(3)), at)
+		require.NoError(t, c.Set("limit", core.Undefined), at)
+		invalidType(c.Set("limit", core.NewStringValue("3")), "(limit) expects type int, got string")
+
+		// the script's stores are checked: a value known only at run time raises there, converted where it widens
+		c = compileWith(`limit = v`, oc, "int limit", "any v")
+		c.MustSet("limit", core.IntValue(1))
+		c.MustSet("v", core.NewStringValue("a"))
+		invalidType(c.Run(newVM()), "(limit) expects type int, got string")
+		c = compileWith(`rate = v`, oc, "float rate", "any v")
+		c.MustSet("rate", core.FloatValue(1))
+		c.MustSet("v", core.IntValue(2))
+		require.NoError(t, c.Run(newVM()), at)
+		require.Equal(t, core.FloatValue(2), c.MustGet("rate"), at)
+
+		// a typed binding read inside a function and a closure
+		c = compileWith(`f := func() { return limit * 2 }; g := func(k) { return func() { return limit + k } }; out = [f(), g(1)()]`, oc, "int limit", "out")
+		c.MustSet("limit", core.IntValue(5))
+		require.NoError(t, c.Run(newVM()), at)
+		require.Equal(t, "[10, 6]", c.MustGet("out").String(), at)
+	}
+
+	// compile errors: a constant of the wrong type stored into a typed binding, a typed binding into a typed variable
+	// of another type, `?=` on a binding that is never unset
+	for _, tc := range []struct{ src, decl, want string }{
+		{`limit = "a"`, "int limit", "(limit) expects type int, got string"},
+		{`string s = limit`, "int limit", "(s) expects type string, got int"},
+		{`limit ?= 1`, "int limit", "cannot use '?=' with 'limit': it is declared int, so it always holds a value"},
+	} {
+		_, err := kavun.NewScript([]byte(tc.src), tc.decl).Compile()
+		require.Error(t, err, tc.src)
+		var ce *compiler.CompilerError
+		require.True(t, errors.As(err, &ce), "%s: %T %v", tc.src, err, err)
+		require.True(t, strings.Contains(err.Error(), tc.want), "%s: %v", tc.src, err)
+	}
+
+	// refused declarations: host errors before anything compiles
+	for _, tc := range []struct {
+		bindings []string
+		msg      string
+		hint     string
+	}{
+		{[]string{"my-var"}, `binding "my-var": neither a name nor a typed declaration (int limit)`, ""},
+		{[]string{"a.b"}, `binding "a.b": neither a name nor a typed declaration (int limit)`, ""},
+		{[]string{""}, `binding "": neither a name nor a typed declaration (int limit)`, ""},
+		{[]string{"int"}, `binding "int" is the name of a builtin function`, "choose another name"}, // a name, not a type
+		{[]string{"intt limit"}, `binding "intt limit": unknown type 'intt'`, "did you mean int?"},
+		{[]string{"?limit"}, `binding "?limit": '?' marks a typed binding that may be unset: it needs a type`, "write limit for a binding of any value"},
+		{[]string{"int ...xs"}, `binding "int ...xs": a binding holds one value: it takes no '...'`, "write array xs"},
+		{[]string{"int limit = 1"}, `binding "int limit = 1": a binding declares no value: the host sets it`, "write int limit"},
+		{[]string{"int ?limit = 1"}, `binding "int ?limit = 1": a binding declares no value: the host sets it`, "write int ?limit"},
+		{[]string{"any | int x"}, `binding "any | int x": 'any' takes no other type: it accepts every value`, "write any x"},
+		{[]string{"undefined x"}, `binding "undefined x": 'undefined' is no type of a variable: it declares a function that returns no value, func(a) undefined { … }`, "write any x"},
+		{[]string{"int limit", "limit"}, `binding "limit" is declared twice`, ""},
+		{[]string{"limit", "string limit"}, `binding "limit" is declared twice`, ""},
+		{[]string{"int min"}, `binding "min" is the name of a builtin function`, "choose another name"},
+	} {
+		_, err := kavun.NewScript([]byte(`x := 1`), tc.bindings...).Compile()
+		var ee *errs.Error
+		require.True(t, errors.As(err, &ee), "%v: %T %v", tc.bindings, err, err)
+		require.Equal(t, errs.KindHost, ee.Kind)
+		require.Equal(t, tc.msg, ee.Message)
+		h := ""
+		if ee.Hint != nil {
+			h = ee.Hint()
+		}
+		require.Equal(t, tc.hint, h, tc.msg)
+	}
+
+	// following each refusal's hint compiles: the advised binding is accepted
+	for _, advised := range []string{"array xs", "int limit", "int ?limit", "any x", "limit"} {
+		_, err := kavun.NewScript([]byte(`x0 := 1`), advised).Compile()
+		require.NoError(t, err, advised)
+	}
+
+	// Encode → DecodeCompiled keeps the types: Set and Run check as before the round trip
+	c := compileWith(`out = limit + rate`, compiler.O3(), "int limit", "float rate", "string ?tag", "out")
+	var buf bytes.Buffer
+	require.NoError(t, c.Encode(&buf, nil))
+	encoded := slices.Clone(buf.Bytes())
+	d, err := kavun.DecodeCompiled(&buf, nil)
+	require.NoError(t, err)
+	require.Equal(t, "int", d.BindingType("limit"))
+	require.Equal(t, "string | undefined", d.BindingType("tag"))
+	require.Equal(t, "any", d.BindingType("out"))
+	invalidType(d.Set("limit", core.NewStringValue("1")), "(limit) expects type int, got string")
+	d.MustSet("rate", core.IntValue(2))
+	require.Equal(t, core.FloatValue(2), d.MustGet("rate"))
+	invalidType(d.Run(newVM()), "(limit) expects type int, got undefined")
+	d.MustSet("limit", core.IntValue(1))
+	require.NoError(t, d.Run(newVM()))
+	require.Equal(t, core.FloatValue(3), d.MustGet("out"))
+
+	// a host driving the VM directly, bypassing Set: Run checks the value each typed binding holds, and converts it
+	b := &vm.Bytecode{}
+	require.NoError(t, b.Decode(bytes.NewReader(encoded), nil))
+	globals := make([]core.Value, vm.GlobalsSize)
+	globals[0] = core.NewStringValue("1") // limit
+	globals[1] = core.IntValue(2)         // rate
+	machine := newVM()
+	machine.Reset(b, globals)
+	invalidType(machine.Run(), "(limit) expects type int, got string")
+	globals[0] = core.IntValue(1)
+	machine.Reset(b, globals)
+	require.NoError(t, machine.Run())
+	require.Equal(t, core.FloatValue(2), globals[1])
+	require.Equal(t, core.FloatValue(3), globals[3])
+
+	// a host VM.Call enters the code outside Run: it checks the typed bindings too — after a run whose global the
+	// host changed, and after a Reset with no run
+	c = compileWith(`out = func() { int n = limit; return n }`, compiler.O3(), "int limit", "out")
+	buf.Reset()
+	require.NoError(t, c.Encode(&buf, nil))
+	b = &vm.Bytecode{}
+	require.NoError(t, b.Decode(&buf, nil))
+	globals = make([]core.Value, vm.GlobalsSize)
+	globals[0] = core.IntValue(1)
+	machine = newVM()
+	machine.Reset(b, globals)
+	require.NoError(t, machine.Run())
+	fn := globals[1]
+	res, err := machine.Call(fn, nil)
+	require.NoError(t, err)
+	require.Equal(t, core.IntValue(1), res)
+	globals[0] = core.NewStringValue("x")
+	_, err = machine.Call(fn, nil)
+	invalidType(err, "(limit) expects type int, got string")
+	machine.Reset(b, globals)
+	_, err = machine.Call(fn, nil)
+	invalidType(err, "(limit) expects type int, got string")
+	globals[0] = core.IntValue(2)
+	res, err = machine.Call(fn, nil)
+	require.NoError(t, err)
+	require.Equal(t, core.IntValue(2), res)
 }
 
 func TestScript_BuiltinModules(t *testing.T) {

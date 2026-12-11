@@ -357,7 +357,11 @@ func PrintInfo(w io.Writer, r io.Reader, signer vm.Signer) error {
 		}
 	}
 	fmt.Fprintf(w, "imports:       %s\n", listOrNone(imports))
-	fmt.Fprintf(w, "bindings:      %s\n", listOrNone(info.Bytecode.Bindings))
+	bindings := make([]string, len(info.Bytecode.Bindings))
+	for i := range bindings {
+		bindings[i] = info.Bytecode.BindingDecl(i)
+	}
+	fmt.Fprintf(w, "bindings:      %s\n", listOrNone(bindings))
 	return nil
 }
 

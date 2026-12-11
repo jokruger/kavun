@@ -125,7 +125,7 @@ func traceCompileRun(
 
 	symTable := compiler.NewSymbolTable()
 	for name, value := range symbols {
-		sym, err := symTable.DefineBinding(name) // the embedder's bindings, refused as kavun.Script refuses them
+		sym, err := symTable.DefineBinding(name, nil) // the embedder's bindings, refused as kavun.Script refuses them
 		if err != nil {
 			return nil, nil, err
 		}

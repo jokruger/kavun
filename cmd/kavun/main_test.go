@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jokruger/kavun"
 	"github.com/jokruger/kavun/ast"
 	"github.com/jokruger/kavun/compiler"
 	"github.com/jokruger/kavun/internal/require"
@@ -96,7 +97,7 @@ func TestSignedCompile(t *testing.T) {
 		require.NoError(t, PrintInfo(&out, bytes.NewReader(data), signer))
 		return out.String()
 	}
-	core := "core version:  7.0 (this engine: 7.0)\nhost version:  0.0 (this process: 0.0)\n"
+	core := "core version:  8.0 (this engine: 8.0)\nhost version:  0.0 (this process: 0.0)\n"
 	rest := "imports:       math\nbindings:      (none)\n"
 	require.Equal(t, core+"signed:        yes (not checked: no key)\n"+rest, info(signedData, nil))
 	require.Equal(t, core+"signed:        yes, signature valid\n"+rest, info(signedData, key))
@@ -106,6 +107,17 @@ func TestSignedCompile(t *testing.T) {
 
 	err = PrintInfo(&bytes.Buffer{}, bytes.NewReader(src), nil)
 	require.True(t, errors.Is(err, vm.ErrNotBytecode), "%v", err)
+}
+
+// -info prints each binding as its declaration: a typed one with its type ('?' kept), an untyped one by its name.
+func TestInfoBindings(t *testing.T) {
+	c, err := kavun.NewScript([]byte(`out := limit`), "int limit", "string | rune ?region", "any x", "rows").Compile()
+	require.NoError(t, err)
+	var enc bytes.Buffer
+	require.NoError(t, c.Encode(&enc, nil))
+	var out bytes.Buffer
+	require.NoError(t, PrintInfo(&out, bytes.NewReader(enc.Bytes()), nil))
+	require.True(t, strings.HasSuffix(out.String(), "bindings:      int limit, string | rune ?region, x, rows\n"), out.String())
 }
 
 // An error with a hint prints it on its own line right after the error's first line, ahead of the trace; -no-hints

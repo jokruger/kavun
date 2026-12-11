@@ -287,8 +287,6 @@ The claim is made (`docs/cheatsheet.md`) and a probe held; missing are the scope
   the member) also serves a host type implementing it, but its header names the builtin types only: no type
   expression says "a type with this hook". Find one (a hook-named type set, an interface-like name) so a host type
   can appear in a builtin's header and the probes can hold it.
-- **T190** · *(type declarations)* Typed host bindings — the variables a host passes in (`NewScript(src, names…)`,
-  `SetBindings`) are untyped; let the host declare a type per binding so a `Set` is checked like any store.
 - **T191** · *(type declarations)* A result declaration on a lambda — `(int a) int => a * 2`. Left out so the
   short form stays short (a contract on the result is written with `func`); additive.
 - **T192** · *(type declarations)* A tuple type — an immutable fixed-size value that remembers its shape

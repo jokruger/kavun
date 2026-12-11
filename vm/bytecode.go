@@ -35,7 +35,7 @@ const MaxTagLen = 1024
 // them or of core.Static (a new core.Static field is a new static pool kind: minor), the gob or envelope format. A
 // behavior fix bumps nothing.
 const (
-	coreVersionMajor = 7
+	coreVersionMajor = 8
 	coreVersionMinor = 0
 )
 
@@ -60,6 +60,24 @@ type Bytecode struct {
 	Imports      []uint8  // the builtin modules (type ids) the code imports, ascending; checked against the grant at Reset
 	NumGlobals   int      // the global slots the code uses
 	Bindings     []string // the host's binding names (kavun.NewScript), in global-slot order: Bindings[i] is slot i
+	// BindingChecks holds, per binding slot, the Static.TypeChecks entry of a typed binding (`int limit`), -1 for an
+	// untyped one; nil when no binding is typed. Run checks every typed binding before the first instruction.
+	BindingChecks []int
+}
+
+// BindingDecl answers binding i as its declaration writes it: `int limit`, `string ?region` (a binding that may be
+// unset), the bare name of an untyped one (and of one whose check the bytecode does not hold: kavun -info shows
+// files it does not trust).
+func (b *Bytecode) BindingDecl(i int) string {
+	name := b.Bindings[i]
+	if i >= len(b.BindingChecks) || b.BindingChecks[i] < 0 || b.BindingChecks[i] >= len(b.Static.TypeChecks) {
+		return name
+	}
+	set := b.Static.TypeChecks[b.BindingChecks[i]].Set
+	if set.Soft {
+		return set.String() + " ?" + name
+	}
+	return set.String() + " " + name
 }
 
 // Encode writes the bytecode envelope to w, tagged by signer (nil: unsigned). With embedder types or modules

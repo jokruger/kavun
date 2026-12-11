@@ -93,6 +93,7 @@ type VM struct {
 	// Runtime state
 	static      *core.Static // static data from bytecode
 	globals     []core.Value // global variable storage used by global load/store/select opcodes
+	bindChecks  []int        // the bytecode's BindingChecks: the typed bindings Run checks before the first instruction
 	frames      []frame      // call frame stack
 	stack       []core.Value // operand stack
 	framesIndex int          // number of active frames; updated on calls, returns, and synthetic callback frames
@@ -152,6 +153,7 @@ func (v *VM) Reset(bytecode *Bytecode, globals []core.Value) {
 	v.sp = 0
 	v.newRun()
 	v.static = &bytecode.Static
+	v.bindChecks = bytecode.BindingChecks
 	// hand-built bytecode may lack the derived rune counts LoadStaticString relies on;
 	// a compiled or decoded bytecode already has them, making this a length check only
 	v.static.BuildStringLens()
@@ -183,6 +185,7 @@ func (v *VM) Reset(bytecode *Bytecode, globals []core.Value) {
 // references between runs to reduce live-heap pressure.
 func (v *VM) Clear() {
 	v.static = nil
+	v.bindChecks = nil
 	v.globals = nil
 	v.granted = nil
 	v.loadErr = nil
@@ -560,7 +563,31 @@ func (v *VM) hostCall(cfv core.Value, args []core.Value) (res core.Value, err er
 		v.ip, v.sp, v.curInsts, v.curFrame = savedIp, savedSp, savedCurInsts, savedCurFrame
 		v.framesIndex, v.err = savedFramesIndex, savedErr
 	}()
+	if err := v.checkBindings(); err != nil {
+		return core.Undefined, err
+	}
 	return v.Call(cfv, args)
+}
+
+// checkBindings checks the value each typed binding's global holds (Bytecode.BindingChecks) and stores it converted
+// (`float rate` holds 3.0 for 3) — written back only when the check changed it — or answers the first refusal. The
+// compiler reads a typed binding as holding its declared type, so the host's entries into the code — Run and a host
+// VM.Call — check it, whatever set it (Compiled.Set checks too); the script's own stores are checked by its code.
+func (v *VM) checkBindings() error {
+	for slot, ix := range v.bindChecks {
+		if ix < 0 {
+			continue
+		}
+		g := v.globals[slot]
+		s, err := v.static.TypeChecks[ix].Check(g)
+		if err != nil {
+			return err
+		}
+		if s.Type != g.Type || s.Data != g.Data || s.Ptr != g.Ptr {
+			v.globals[slot] = s
+		}
+	}
+	return nil
 }
 
 // panicError answers a Go panic p caught by a backstop (Run, hostCall) as a fatal internal error, set in v.err and
@@ -605,6 +632,11 @@ func (v *VM) Run() (err error) {
 	// The grant was checked against the bytecode's imports at Reset: a refusal stops the run before any instruction.
 	if v.loadErr != nil {
 		v.err = v.loadErr
+		return v.runError()
+	}
+
+	if err := v.checkBindings(); err != nil {
+		v.err = err
 		return v.runError()
 	}
 

@@ -71,11 +71,11 @@ A binding is a global of the script that the host declares: the script reads it 
 `+=`, …) without declaring it. Every other variable the script declares itself, with `:=` or a type name
 (`any x`) — an assignment to a name neither the host nor the script declares is a compile error (`'total' is not
 declared`, hint `declare it: total := …`). A value the host reads back with `Get` is therefore a binding; a variable
-the script declares with `:=` is its own. A binding is untyped: it holds whatever the host or the script stores. A
-script declares a typed variable, parameter or result of a builtin type, a module-owned type or a type the host
-registered, by its registered name (`money price = cost(order)`); the name is resolved when the script compiles, so
-register your types before `Compile` ([extending_types.md § Extensibility for embedder
-types](extending_types.md#extensibility-for-embedder-types)).
+the script declares with `:=` is its own. A script declares a typed variable, parameter or result of a builtin type,
+a module-owned type or a type the host registered, by its registered name (`money price = cost(order)`); the name is
+resolved when the script compiles, so register your types before `Compile` ([extending_types.md § Extensibility for
+embedder types](extending_types.md#extensibility-for-embedder-types)); so may the host declare a binding's type
+([Typed bindings](#typed-bindings)).
 
 A binding named like a builtin function (`min`, `len`, …; a `kavun.Eval`
 parameter included) is refused:
@@ -123,6 +123,38 @@ their defaults, and a typed parameter (`func(int n)`) checks its argument — a 
 `invalid_argument_type` error (`(f) argument n expects type int, got string`) without running the function, an
 accepted one is converted (the slice the host passed is never written). A typed result is checked by the function's
 `return`, so what `VM.Call` answers is of the declared type.
+
+### Typed bindings
+
+Each binding is written as a script declares a variable, without a value:
+
+```go
+script := kavun.NewScript(src, "int limit", "string | rune sep", "string ?region", "rows", "out")
+```
+
+- A bare name (`rows`) or `any rows` is **untyped**: it holds whatever the host or the script stores.
+- A typed binding (`int limit`, `string | rune sep`, a registered host type) is checked as a typed variable is —
+  by the same store rule: a value of a listed type is stored as is, one a listed type widens is stored converted
+  (an int set into `float rate` holds `3.0`), anything else is refused with kind `invalid_type`,
+  `(limit) expects type int, got string`. The script's own stores into it are checked the same way (a constant of
+  the wrong type is a compile error, as is `string s = limit`), and the script reads it as holding its type.
+- A typed binding is **required**: a run whose `limit` is unset is refused before the first instruction,
+  `(limit) expects type int, got undefined`. With `?` on the name (`string ?region`) it may be unset, and the
+  script may assign it with `?=`.
+
+A typed binding is checked in exactly these places: by `Compiled.Set` (a refused value is answered as the
+`*errs.Error`, kind `invalid_type`, and nothing is stored; an accepted one is stored converted), at the start of every
+`Run`, and on every host `VM.Call` (one made outside a run) — the last two check the value the global holds, so a host
+that drives the VM itself (`vm.VM.Reset(bytecode, globals)`, a global changed between calls) gets the same guarantee.
+The script's own stores into it are checked by its compiled code.
+`Compiled.BindingType(name)` answers the declared type as a message writes it: `int`, `string | rune`,
+`string | undefined` for `string ?region`, `any` for an untyped binding, `""` for a name that is not a binding.
+
+`Compile` refuses, as a `host` error before anything compiles, a binding that is neither a name nor such a
+declaration (`binding "my-var": neither a name nor a typed declaration (int limit)`), an unknown type name
+(`binding "intt limit": unknown type 'intt'`, hint `did you mean int?`), `?` with no type, a rest (`int ...xs`), a
+value (`int limit = 1`, hint `write int limit`) and a name bound twice (`binding "limit" is declared twice`).
+`kavun.Eval` binds names only: each key of its parameters is the name of an untyped binding.
 
 ### Converting Go values
 
@@ -400,9 +432,9 @@ export {add: func(a, b) { return a + b }}
 
 ## Bytecode: persisting, signing, compatibility
 
-A compiled script can be stored and run later: `compiled.Encode(w, signer)` writes its code and its binding names
-(not the values bound to them), and `kavun.DecodeCompiled(r, signer)` answers a `*Compiled` whose bindings start
-undefined — `Set`, `Run`, `Get` as usual. It also reads a file the `kavun` CLI compiled (which has no bindings).
+A compiled script can be stored and run later: `compiled.Encode(w, signer)` writes its code and its bindings — names
+and declared types — (not the values bound to them), and `kavun.DecodeCompiled(r, signer)` answers a `*Compiled` whose
+bindings start undefined — `Set`, `Run`, `Get` as usual, a typed binding checked as before the round trip. It also reads a file the `kavun` CLI compiled (which has no bindings).
 Underneath are `(*vm.Bytecode).Encode` / `Decode`, with the same arguments (the envelope and the order of the
 checks: `docs/vm.md` § Bytecode format).
 

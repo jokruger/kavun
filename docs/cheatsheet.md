@@ -46,7 +46,8 @@ obj
 
 A variable is declared by `:=` or by a type name before it (`any` for any value), and only by them. `=` — and `?=`,
 the compound operators, `++` / `--` — assigns a declared variable: on a name no scope declares it is a compile error,
-whose hint writes the declaration. A host binding is declared by the host, so the script assigns it with `=`.
+whose hint writes the declaration. A host binding is declared by the host, so the script assigns it with `=`; one the
+host declares with a type (`int limit`) is checked as a typed variable is.
 
 ```go
 any x             // declares x = undefined

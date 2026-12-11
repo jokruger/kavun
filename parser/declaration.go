@@ -203,6 +203,79 @@ func ParseTypedName(src string) (te *ast.TypeExpr, name *expression.Identifier, 
 	return te, name, nil
 }
 
+// The refusals of ParseBinding: each is the one error of its ErrorList.
+const (
+	bindingNotDeclMsg = "neither a name nor a typed declaration (int limit)"
+	bindingSoftMsg    = "'?' marks a typed binding that may be unset: it needs a type"
+	bindingRestMsg    = "a binding holds one value: it takes no '...'"
+	bindingValueMsg   = "a binding declares no value: the host sets it"
+)
+
+// ParseBinding parses src as the declaration of a host binding (kavun.NewScript): a bare name (`limit`), answered
+// with te nil, or a typed name as a declaration writes one — a type expression, '?' when the binding may be unset,
+// and the name (`int limit`, `string | rune sep`, `int ?limit`). Which names are types is the caller's business
+// (`any limit` parses as any typed name). Anything else answers an ErrorList of one error saying what the binding
+// may not be — `?limit` with no type, a rest (`int ...xs`), a value (`int limit = 1`) — with a hint where one helps,
+// or that src is neither a name nor a typed declaration (`my-var`).
+func ParseBinding(src string) (te *ast.TypeExpr, name *expression.Identifier, soft bool, err error) {
+	reported := false // a refusal of our own: kept as it is
+	err = parseWhole(src, func(p *Parser) bool {
+		if p.token == tokens.Question {
+			at := p.pos
+			p.next()
+			h := ""
+			if p.token == tokens.Ident {
+				h = hint.Fit("write " + p.tokenLit + " for a binding of any value")
+			}
+			p.errorHint(at, bindingSoftMsg, h)
+			reported = true
+			return false
+		}
+		te = p.parseTypeExpr()
+		if (p.token == tokens.EOF || p.token == tokens.Semicolon && p.tokenLit == "\n") && len(te.Names) == 1 {
+			// a bare name — one identifier, which a type expression of one plain name is
+			if n := te.Names[0]; n.Name != "undefined" && !strings.Contains(n.Name, ".") {
+				name = &expression.Identifier{Name: n.Name, NamePos: n.NamePos}
+				te = nil
+				return true
+			}
+		}
+		switch p.token {
+		case tokens.Question:
+			soft = true
+			p.next()
+		case tokens.Ellipsis:
+			h := ""
+			at := p.pos
+			p.next()
+			if p.token == tokens.Ident {
+				h = hint.Fit("write array " + p.tokenLit)
+			}
+			p.errorHint(at, bindingRestMsg, h)
+			reported = true
+			return false
+		}
+		name = p.parseIdent()
+		if p.token == tokens.Assign && p.errors.Len() == 0 {
+			decl := te.String() + " " + name.Name
+			if soft {
+				decl = te.String() + " ?" + name.Name
+			}
+			p.errorHint(p.pos, bindingValueMsg, hint.Fit("write "+decl))
+			reported = true
+			return false
+		}
+		return true
+	})
+	if err != nil {
+		if !reported {
+			err = ErrorList{&Error{Msg: bindingNotDeclMsg}}
+		}
+		return nil, nil, false, err
+	}
+	return te, name, soft, nil
+}
+
 // parseWhole parses src with parse, which must consume all of it unless it answers false (it reported why), and
 // answers the parser's errors.
 func parseWhole(src string, parse func(p *Parser) bool) (err error) {

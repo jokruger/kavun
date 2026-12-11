@@ -47,6 +47,16 @@ func TestEval(t *testing.T) {
 		"7 is seven",
 	)
 
+	// a key is the name of an untyped binding: a typed declaration and a string that is no name are refused
+	for key, want := range map[string]string{
+		"int p":  `script compile: param "int p" is no name: Eval binds names only`,
+		"any p":  `script compile: param "any p" is no name: Eval binds names only`,
+		"my-var": `script compile: host: binding "my-var": neither a name nor a typed declaration (int limit)`,
+	} {
+		_, err := kavun.Eval(context.Background(), `1`, map[string]any{key: 7})
+		require.True(t, err != nil && err.Error() == want, "%s: %v", key, err)
+	}
+
 	eval(
 		`if a then "success" else "fail"`,
 		map[string]any{

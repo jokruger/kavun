@@ -1,12 +1,14 @@
 package compiler
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 
 	"github.com/jokruger/kavun/core"
 	"github.com/jokruger/kavun/errs"
 	"github.com/jokruger/kavun/internal/hint"
+	"github.com/jokruger/kavun/parser"
 	"github.com/jokruger/kavun/vm"
 )
 
@@ -51,6 +53,7 @@ type SymbolTable struct {
 	maxDefinition  int
 	freeSymbols    []*Symbol
 	builtinSymbols []*Symbol
+	bindings       []*Symbol // the host's bindings, in definition order (root table only)
 }
 
 // NewSymbolTable creates a SymbolTable.
@@ -86,17 +89,81 @@ func (t *SymbolTable) Define(name string) *Symbol {
 	return symbol
 }
 
-// DefineBinding defines name as an embedder's binding: a global the host sets and reads (kavun.Script's bindings).
-// A binding named like a free builtin function is refused — a host error, raised before anything compiles: the host
-// would otherwise replace a builtin for every script it runs, unseen by their authors. A script may still define the
-// name itself (min := …), where the reader sees it.
-func (t *SymbolTable) DefineBinding(name string) (*Symbol, error) {
+// DefineBinding defines name as an embedder's binding: a global the host sets and reads (kavun.Script's bindings),
+// declared ts — every store into it is checked as a typed variable's — or untyped for nil (ParseBinding answers
+// both). The bindings are defined before any other global, so the n-th binding defined is global slot n (the
+// bytecode's Bindings and BindingChecks). A binding named like a free builtin function is refused — a host error,
+// raised before anything compiles: the host would otherwise replace a builtin for every script it runs, unseen by
+// their authors. A script may still define the name itself (min := …), where the reader sees it. A name already
+// bound is refused too.
+func (t *SymbolTable) DefineBinding(name string, ts *core.TypeSet) (*Symbol, error) {
 	if _, ok := vm.BuiltinFunctions[name]; ok {
 		e := errs.NewHostError(fmt.Sprintf("binding %q is the name of a builtin function", name))
 		e.Hint = func() string { return hint.Fit("choose another name") }
 		return nil, e
 	}
-	return t.Define(name), nil
+	root := t
+	for root.parent != nil {
+		root = root.parent
+	}
+	for _, b := range root.bindings {
+		if b.Name == name {
+			return nil, errs.NewHostError(fmt.Sprintf("binding %q is declared twice", name))
+		}
+	}
+	symbol := t.Define(name)
+	symbol.Type = ts
+	root.bindings = append(root.bindings, symbol)
+	return symbol, nil
+}
+
+// ParseBinding reads the declaration of a host binding (kavun.NewScript): a bare name (`limit`) or a typed one as a
+// declaration writes it (`int limit`, `string | rune sep`, `int ?limit`), answering the name and its declared type —
+// nil for a bare name and for `any` (an untyped binding). A declaration that is neither, a type a variable may not
+// declare (an unknown name, `any` or `undefined` with others, `undefined` alone), `?` with no type, a rest and a
+// value are refused, each a host error raised before anything compiles: `binding "my-var": neither a name nor a
+// typed declaration (int limit)`, with a hint where one helps.
+func ParseBinding(decl string) (name string, ts *core.TypeSet, err error) {
+	te, id, soft, perr := parser.ParseBinding(decl)
+	if perr != nil {
+		msg, h := perr.Error(), ""
+		var pe *parser.Error
+		if errors.As(perr, &pe) {
+			msg, h = pe.Msg, pe.Hint
+		}
+		return "", nil, bindingError(decl, msg, h)
+	}
+	if te == nil {
+		return id.Name, nil, nil
+	}
+	if _, h, msg := typeExprRefusal(te, slotVariable, id.Name); msg != "" {
+		return "", nil, bindingError(decl, msg, h)
+	}
+	if te.IsAny() {
+		return id.Name, nil, nil
+	}
+	ts, err = typeSetOf(te, soft)
+	if err != nil {
+		return "", nil, bindingError(decl, err.Error(), "")
+	}
+	return id.Name, ts, nil
+}
+
+// bindingError is ParseBinding's refusal of decl: a host error, `binding "decl": msg`, hinted h ("" for none).
+func bindingError(decl, msg, h string) error {
+	e := errs.NewHostError(fmt.Sprintf("binding %q: %s", decl, msg))
+	if h != "" {
+		e.Hint = func() string { return h }
+	}
+	return e
+}
+
+// Bindings answers the bindings defined (DefineBinding), in definition order: binding i is global slot i.
+func (t *SymbolTable) Bindings() []*Symbol {
+	for t.parent != nil {
+		t = t.parent
+	}
+	return t.bindings
 }
 
 // DefineBuiltin adds a symbol for builtin function. A builtin never displaces a name already defined in the root

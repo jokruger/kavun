@@ -38,14 +38,16 @@ func (c *Compiled) Clone() (*Compiled, error) {
 	return clone, nil
 }
 
-// Encode writes the compiled script — its code and its binding names, not the values bound to them — as a bytecode
-// envelope, tagged by signer (nil: unsigned). DecodeCompiled reads it back. See docs/embedding.md § Bytecode.
+// Encode writes the compiled script — its code and its bindings (names and types), not the values bound to them — as
+// a bytecode envelope, tagged by signer (nil: unsigned). DecodeCompiled reads it back. See docs/embedding.md §
+// Bytecode.
 func (c *Compiled) Encode(w io.Writer, signer vm.Signer) error {
 	return c.bytecode.Encode(w, signer)
 }
 
 // DecodeCompiled reads a script written by Compiled.Encode (or compiled by the kavun CLI, which has no bindings),
-// refusing it as vm.Bytecode.Decode does: untrusted, incompatible, not bytecode. Every binding starts undefined.
+// refusing it as vm.Bytecode.Decode does: untrusted, incompatible, not bytecode. Every binding starts undefined, and
+// keeps its declared type: Set and Run check a typed binding as they do before the round trip.
 func DecodeCompiled(r io.Reader, signer vm.Signer) (*Compiled, error) {
 	b := &vm.Bytecode{}
 	if err := b.Decode(r, signer); err != nil {
@@ -69,17 +71,56 @@ func (c *Compiled) Reset() {
 	}
 }
 
-// Set sets bound variable.
+// Set sets bound variable. A typed binding (`int limit`) is checked as a store into a typed variable is: a value of
+// its type is stored as is, one its type widens is stored converted (an int into `float rate` stores 3.0), and any
+// other value — undefined included, unless the binding may be unset (`int ?limit`) — is refused with the *errs.Error
+// a script's store raises (invalid_type, `(limit) expects type int, got string`), storing nothing.
 func (c *Compiled) Set(name string, val core.Value) error {
 	i, ok := c.bindings[name]
 	if !ok {
 		return fmt.Errorf("binding for variable '%s' not found", name)
 	}
+	if tc := c.bindingCheck(i); tc != nil {
+		s, err := tc.Check(val)
+		if err != nil {
+			return err
+		}
+		val = s
+	}
 	c.globals[i] = val
 	return nil
 }
 
-// MustSet sets bound variable. It panics if binding is not found.
+// bindingCheck answers the store check of the binding in global slot i, nil for an untyped one — and, as
+// vm.Bytecode.BindingDecl reads it, for one whose check the bytecode does not hold (no compiler writes that; Run
+// on such bytecode answers a contained internal error).
+func (c *Compiled) bindingCheck(i int) *core.TypeCheck {
+	b := c.bytecode
+	if i >= len(b.BindingChecks) || b.BindingChecks[i] < 0 || b.BindingChecks[i] >= len(b.Static.TypeChecks) {
+		return nil
+	}
+	return &b.Static.TypeChecks[b.BindingChecks[i]]
+}
+
+// BindingType answers the declared type of binding name as an error message writes it: `int`, `string | rune`, with
+// " | undefined" appended for a binding that may be unset (`int ?limit` answers `int | undefined`), `any` for an
+// untyped binding, and "" for a name that is not a binding.
+func (c *Compiled) BindingType(name string) string {
+	i, ok := c.bindings[name]
+	if !ok {
+		return ""
+	}
+	tc := c.bindingCheck(i)
+	if tc == nil {
+		return "any"
+	}
+	if tc.Set.Soft {
+		return tc.Set.String() + " | undefined"
+	}
+	return tc.Set.String()
+}
+
+// MustSet sets bound variable. It panics if binding is not found or refuses the value.
 func (c *Compiled) MustSet(name string, val core.Value) {
 	if err := c.Set(name, val); err != nil {
 		panic(err)
