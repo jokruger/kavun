@@ -175,7 +175,19 @@ func floatTime(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 		return Undefined, derr
 	}
 	t, ok := v.AsTime()
-	return ConvMember(id.String(), floatTypeName, args, ok, NewTimeValue(t))
+	detail := ""
+	if !ok {
+		f := math.Float64frombits(v.Data)
+		switch {
+		case math.IsNaN(f):
+			detail = "NaN has no time"
+		case math.IsInf(f, 0) || math.Abs(f) >= 9.223372036854776e18:
+			detail = "past int's range of seconds"
+		default:
+			detail = timeRangeDetail(t)
+		}
+	}
+	return convMemberDetail(id.String(), floatTypeName, args, detail, NewTimeValue(t))
 }
 
 // Render the value as its shortest round-trip text, a `string`.
@@ -663,8 +675,18 @@ func floatUnaryMath(v Value, id member.ID, args []Value, f func(float64) float64
 // Answer this many nanoseconds as an `int` duration in nanoseconds, rounded to the nearest nanosecond; see
 // [Durations](#durations).
 //
-// NaN, ±Inf and a result past `int`'s range raise, or answer the `default` when one is given (the same
-// interface as `"1h".nanoseconds([default])`).
+// It is a conversion, unlike the other unit members: it is the float twin of the text parse `"1h".nanoseconds()` and
+// shares that member's name and template, `nanoseconds([int ?default])` (one name, one meaning and shape: P-28).
+// So NaN, ±Inf and a count past `int`'s range have no counterpart and raise `conversion`, naming why (as
+// `(1e300).int()` does), or answer the `default` when one is given. The other unit members (`seconds`, `hours`, …)
+// build a duration from a number — arithmetic, with no text twin — so they take no default and raise
+// `invalid_value` when the duration overflows an `int`.
+//
+// ```go
+// (1.5).nanoseconds()          // => 2
+// (1e300).nanoseconds()        // Error: conversion
+// (1e300).nanoseconds(0)       // => 0
+// ```
 //
 //kavun:member nanoseconds pure func([int ?default]) int ?value
 func floatNanoseconds(_ VM, v Value, id member.ID, args []Value) (Value, error) {
@@ -673,10 +695,19 @@ func floatNanoseconds(_ VM, v Value, id member.ID, args []Value) (Value, error) 
 		return Undefined, derr
 	}
 	r, err := durationFromFloat(id, math.Float64frombits(v.Data), time.Nanosecond)
-	if err != nil && len(args) == 1 {
-		return args[0], nil
+	if err != nil {
+		if len(args) == 1 {
+			return args[0], nil
+		}
+		// the member converts: a float with no nanosecond count is the conversion's refusal, naming why
+		f := math.Float64frombits(v.Data)
+		detail := "past int's range"
+		if math.IsNaN(f) {
+			detail = "NaN has no count"
+		}
+		return Undefined, errs.NewConversionError(floatTypeName, id.String(), detail)
 	}
-	return r, err
+	return r, nil
 }
 
 // Answer this many microseconds as an `int` duration in nanoseconds, rounded to the nearest nanosecond; see

@@ -32,7 +32,7 @@ child started — `output` and `combined_output` stop reading the pipe it may st
 ## Functions
 
 - [`exec(string name, string ...args) exec.command`](#exec)
-- [`exec_look_path(string file) string`](#exec_look_path)
+- [`exec_look_path(string file[, string ?default]) string ?path`](#exec_look_path)
 - [`get_process(int pid[, exec.process ?default]) exec.process ?process`](#get_process)
 - [`start_process(string name, array argv, string dir, array env) exec.process`](#start_process)
 
@@ -44,11 +44,21 @@ Prepare a command; configure it, then run it once.
 `name` and every argument are `string`s.
 
 <a id="exec_look_path"></a>
-### `exec_look_path(string file) string`
+### `exec_look_path(string file[, string ?default]) string ?path`
 
 Search `PATH` for an executable named `file`.
 
-`file` is a `string`.
+`file` is a `string`: a name searched in each `PATH` directory, or a path (one holding a `/`) checked as it is. A
+search that finds nothing — no such name in `PATH`, no file at the path — is a miss: it raises `not_found`, or
+answers the `default` — a path, or `undefined` — when one is given. A failure of the search itself (a file found
+but not executable, a directory that cannot be read) raises `io`, default or not.
+
+```go
+exec := import("exec")
+exec.exec_look_path("sh")                        // "/bin/sh"
+exec.exec_look_path("no-such-tool", undefined)   // undefined
+exec.exec_look_path("no-such-tool")              // Error: not_found
+```
 
 <a id="get_process"></a>
 ### `get_process(int pid[, exec.process ?default]) exec.process ?process`

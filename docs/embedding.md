@@ -71,7 +71,11 @@ A binding is a global of the script that the host declares: the script reads it 
 `+=`, …) without declaring it. Every other variable the script declares itself, with `:=` or a type name
 (`any x`) — an assignment to a name neither the host nor the script declares is a compile error (`'total' is not
 declared`, hint `declare it: total := …`). A value the host reads back with `Get` is therefore a binding; a variable
-the script declares with `:=` is its own.
+the script declares with `:=` is its own. A binding is untyped: it holds whatever the host or the script stores. A
+script declares a typed variable, parameter or result of a builtin type, a module-owned type or a type the host
+registered, by its registered name (`money price = cost(order)`); the name is resolved when the script compiles, so
+register your types before `Compile` ([extending_types.md § Extensibility for embedder
+types](extending_types.md#extensibility-for-embedder-types)).
 
 A binding named like a builtin function (`min`, `len`, …; a `kavun.Eval`
 parameter included) is refused:

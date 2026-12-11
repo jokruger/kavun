@@ -367,8 +367,8 @@ rest                            // => u"bc"
 - [`copy() runes`](#copy)
 - [`count(runes x, runes ...more) int`](#count)
 - [`count_if(function pred) int`](#count_if)
-- [`cut(int | array | range ...widths) array`](#cut)
-- [`cut_exact(int | array | range ...widths) array`](#cut_exact)
+- [`cut(int ...widths) array`](#cut)
+- [`cut_exact(int ...widths) array`](#cut_exact)
 - [`date([date ?default]) date ?value`](#date)
 - [`decimal([decimal ?default]) decimal ?value`](#decimal)
 - [`dedup() runes`](#dedup)
@@ -680,12 +680,12 @@ u"banana".count_if(func(r) { return r != 'a' })   // => 3
 ```
 
 <a id="cut"></a>
-### `cut(int | array | range ...widths) array`
+### `cut(int ...widths) array`
 
 Cut into pieces of the given widths, then what remains: `k` widths answer `k + 1` `runes`.
 
-Each width is a count of symbols, an int; an array or a range argument is a list of widths and contributes its
-elements (a list inside a list raises `invalid_value`). The pieces are taken in order, and the last one
+Each width is a count of symbols, an int, one per argument; a list of widths is spread into the call
+(`r.cut(layout...)`) — an array or a range argument raises `invalid_argument_type`. The pieces are taken in order, and the last one
 holds what remains after the last width — possibly empty — so the result always has one piece more than there are
 widths and nothing is dropped; `r.cut()` answers `[r.slice()]`. A width of `0` is an empty piece, a width of `1` a
 one-symbol `runes`. A negative width raises `invalid_value`, and a width past what remains raises
@@ -699,11 +699,13 @@ the widths to cover the value exactly. Both pair with an ordinary
 ```go
 u"2026-12".cut(4, 1)             // => [u"2026", u"-", u"12"]
 u"héllo".cut(2)                  // => [u"hé", u"llo"]
+layout := [4, 1]
+u"2026-12".cut(layout...)        // => [u"2026", u"-", u"12"]
 u"ab".cut(3)                     // Error: index_out_of_bounds
 ```
 
 <a id="cut_exact"></a>
-### `cut_exact(int | array | range ...widths) array`
+### `cut_exact(int ...widths) array`
 
 Cut into exactly the pieces of the given widths, which must cover the value: `k` widths answer `k` `runes`.
 

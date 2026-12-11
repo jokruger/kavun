@@ -279,7 +279,8 @@ Two notations exist for native declarations only:
 **A native declares its real contract**: per parameter and result, the types that make sense for that call — `any`
 only where every value does (an array's element), `?` only where `undefined` is meant. A body that accepts more is
 narrowed to its declaration; a rare context-dependent exception is a probe exception with its reason. **A trailing
-`default`** — the value answered when there is no answer — is of the result's type or `undefined`: declared
+`default`** — the value answered when there is no answer — is of the result's type or `undefined`
+([P-29](design_principles.md#p-29-a-trailing-default-is-the-results-type-or-undefined)): declared
 `[T ?default]`, the result `T ?name` (`index(any x[, int ?default]) int ?index`, range `first([int ?default]) int
 ?first`, the conversion `int([int ?default]) int ?value`); where the result is any value (an array's element) the
 default is `any`. The body reads it before the operation runs, after the parameters before it, through
@@ -470,14 +471,25 @@ then each changed directive beside its body and its type's page, and check:
    where the type's specifics require it, with the same meaning (`decimal.pow(int exponent)`: an exact power needs an
    integer exponent).
 3. **P-29, the trailing default.** Is a `default` declared `[T ?default]` with the result `T ?name` (`any` where the
-   result is any value), a conversion `func([T ?default]) T ?value`?
-4. **P-6 / P-24 and the naming rules** for anything the change named or renamed.
-5. **The exception lists.** Every design-reason entry of `nativeProbeExceptions` (`kavun_test.go`) — a `cells`,
+   result is any value), a conversion `func([T ?default]) T ?value`? Does the default answer only a miss — never
+   rescue a misuse (a refused argument, a wrong type of key, a raise of the operation itself)?
+4. **Conversions** ([P-26](design_principles.md#p-26-implicit-conversion-is-decided-per-type)). Does a free
+   conversion take `any` and refuse an input with no counterpart with `conversion` (out of range included), and
+   does a conversion-shaped member raise `conversion` for a value it cannot convert?
+5. **P-6 / P-24 and the naming rules** for anything the change named or renamed. Does a lookup that can miss have a
+   trailing default or a test to ask first (P-24)? Does any member unpack a collection given as one argument
+   (P-11 — the caller spreads)?
+6. **Purity.** Does the `pure` / `impure` word say what the body does ([purity.md](purity.md)): pure only where the
+   answer depends on the arguments alone and nothing outside is read or written; an `_in_place` member or one that
+   advances a stateful value `impure`?
+7. **Constants.** Is a `//kavun:const` declared with the type its value holds, and named as a value (P-4)?
+8. **The exception lists.** Every design-reason entry of `nativeProbeExceptions` (`kavun_test.go`) — a `cells`,
    `refusedAs` or `noDefault` part, a body doing by design what its declaration does not say — has a matching bullet
    in the Exception list of P-28 or P-29, and every such bullet has its entries; the entries that only help the
-   probes build a call (`args`, `recv`, `skip`) need none. A builtin serving a host type through a type hook (P-28's
+   probes build a call (`args`, `recv`, `skip`) need none, and neither does a deviation the header itself declares
+   (P-29's `pick`, `get` and `fin.dated_rates.at` / `fin.dated_charges.at`: the probes read the header as written). A builtin serving a host type through a type hook (P-28's
    rule) has no entry: the probes hold no host type, and the header names the builtin types only.
-6. **The type page.** Its prose and its examples say what the header declares: the types a parameter takes, the
+9. **The type page.** Its prose and its examples say what the header declares: the types a parameter takes, the
    default's type, the result — a page still describing a reading the header no longer has is a finding.
 
 Report each finding as one of three kinds, never mixed:
@@ -774,8 +786,8 @@ way a `b"..."` bytes literal is immune to reassigning `byte` — see
 
 A member name shared by two or more types means the same thing on each, so it has the **same signature template
 on every type** — the same count set and the same parameter names — and code holding a value of unknown type can
-call it without a type check: every conversion is `x.T([default])`, including the total ones (the default is then
-never used) and the same-type copies; every locator is `index(x[, default])`, every test locator
+call it without a type check: every conversion is `x.T([T ?default])`, including the total ones (the default is
+then never used; its type is [P-29](design_principles.md#p-29-a-trailing-default-is-the-results-type-or-undefined)'s) and the same-type copies; every locator is `index(x[, default])`, every test locator
 `index_if(pred[, default])`. A type may **lack** a member it cannot give meaning to — `dict` has no `index` (a key's
 locator would be the key itself), only `index_if` — but never silently accept a narrower or different template. A different meaning under a shared name is a naming defect, not a
 licence for a second template. `TestMemberTemplateParity` walks every `Methods` table and pins the mechanical
@@ -806,8 +818,8 @@ the contract**: a member named after a conversion (`member.IsConversion`) is tha
 `func([T ?default]) T ?value` — it answers exactly a `T`, and its default is a `T` or `undefined` — `kavun-gen`
 refuses any other declaration of it with file:line, and type registration (`SetValueType`, a builtin or
 module-owned type's descriptor) refuses such a `Methods` entry unless it is pure with the template `([T ?default])`
-or, in a table built by hand, the untyped `([default])`
-([purity.md](purity.md#method-purity)). A module's own functions are not held to it: they are never conversions. The
+or, in a table built by hand, the untyped `([default])` — the embedder decides: the design rules shape Kavun's own
+declarations and are not enforced on an embedder's tables ([purity.md](purity.md#method-purity)). A module's own functions are not held to it: they are never conversions. The
 free builtin keeps only what has no member: the zero value, the construction
 parameters of its second argument, `undefined`, `record`, and an embedder type's hook fallback.
 `TestFreeConversionParity` pins it.
@@ -844,7 +856,7 @@ The dispatcher checks the floor from the template before the body runs (see [Imp
 members](#implementing-members-methods-tables)); a body keeps only a bound or a gap on its rest and refuses with
 `core.ErrArgCount`. A wrong count raises `wrong_num_arguments` in one shape: a native callable quotes its
 template — `(int) expected ([int ?default]), got (int, int)`, `(join) expected ([sep]), got (string, string)`,
-`(range) expected () | (range | dict | record x) | (int start, int stop, int step = 1), got (int, int, int, int)`; a script function quotes its parameter list as written, under its name —
+`(range) expected () | (any x) | (int start, int stop, int step = 1), got (int, int, int, int)`; a script function quotes its parameter list as written, under its name —
 `(f) expected (a, b), got (int)`, `(anonymous@q.kvn:3:9) expected (a, ...rest), got ()`, `(g) expected (any a,
 ?b, c = a * 2), got ()`; a callable without a template (a closure built with `core.SignatureOf`) states its pair —
 `(f) expected 2 arguments, got (int)`, `(f) expected 2 or more arguments, got ()`. The `got` part lists the types

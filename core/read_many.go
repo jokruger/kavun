@@ -472,6 +472,9 @@ func memberGet(v Value, args []Value, read func(Value) (Value, error)) (Value, e
 		return read(args[1])
 	}
 	key := args[0]
+	if err := keyedRangeRefusal("get", v, key); err != nil {
+		return Undefined, err
+	}
 	if IsKeyList(key) {
 		if len(args) == 1 {
 			r, err := readManyArray("get", v, args[:1], KeyMask{}, nil)
@@ -522,6 +525,9 @@ func memberGet(v Value, args []Value, read func(Value) (Value, error)) (Value, e
 func memberPick(name string, v Value, args []Value, fill func(Value) ([]Value, error)) (Value, error) {
 	if len(args) > 2 {
 		return Undefined, ErrArgCount
+	}
+	if err := keyedRangeRefusal(name, v, args[0]); err != nil {
+		return Undefined, err
 	}
 	if len(args) == 1 {
 		r, err := readSubset(name, v, args[:1], KeyMask{}, nil)
@@ -615,13 +621,27 @@ func memberKeyHint(name string, v Value, args []Value, err error) error {
 	return replaceHint(err, func() string { return h })
 }
 
+// keyedRangeRefusal answers get's / pick's (name) refusal of a range k given a keyed receiver v (a dict): a range is
+// a list of int keys, which a key text never is, so the declared keys are `string | array` and a range is refused
+// as a type, with the index's kind (invalid_index_type) and the parameter's message; nil otherwise.
+//
+// PURE by contract.
+func keyedRangeRefusal(name string, v Value, k Value) error {
+	if k.Type != value.IntRange || ValueTypes[v.Type].Positional {
+		return nil
+	}
+	e := errs.NewInvalidIndexTypeError(name, "", "")
+	e.Message = memberKeyRefusal(name, v, k)
+	return e
+}
+
 // memberKeyRefusal is the message of get's / pick's (name) refusal of the one key k of v: `(get) argument key expects
-// type int | array | range, got string` — the declared type a positional receiver's key or a keyed receiver's
-// (`string | array | range`), and k's static type name.
+// type int | array | range, got string` — the declared type a positional receiver's key (`int | array | range`) or a
+// keyed receiver's (`string | array`), and k's static type name.
 //
 // PURE by contract.
 func memberKeyRefusal(name string, v Value, k Value) string {
-	param, declared := "keys", "string | array | range"
+	param, declared := "keys", "string | array"
 	if name == "get" {
 		param = "key"
 	}

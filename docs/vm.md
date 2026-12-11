@@ -347,9 +347,19 @@ folded — once each, whatever spelling the source used. `LoadStaticUUID` pushes
 entry itself, allocating nothing; `Times` and `LoadStaticTime` work the same way for `t"…"`.
 
 `CompiledFunctions` holds one entry per function literal (and per imported source module's body): a
-`core.CompiledFunction` whose `*core.FunctionProto` carries everything static — instructions, source map, local
-and stack sizes, parameter count, named-result slot, the variadic flag and the `core.FuncInfo` descriptor (name,
-definition location, the signature template spelled from the parameter list, result type) — with a nil `Free`.
+`core.CompiledFunction` whose `*core.FunctionProto` carries everything static — with a nil `Free`:
+
+| field | holds |
+| --- | --- |
+| `Instructions`, `SourceMap` | the code and the source position of each instruction |
+| `NumLocals`, `MaxStack` | the local slots (parameters and named results included) and the operand-stack depth |
+| `NumParameters` | the parameter slots, the rest's included |
+| `NumOptional` | the optional slots before the rest (`?x`, `x = d`) |
+| `VarArgs` | the last slot is a rest |
+| `NamedResults` | the named results, in the local slots right after the parameters |
+| `ParamChecks` | per parameter slot its `TypeChecks` index, `-1` untyped; nil when no parameter is typed |
+| `Info` | the `core.FuncInfo` descriptor: name, definition location, the signature template spelled from the parameter list, the result declaration as written |
+
 `LoadStaticCompiledFunction` pushes a value pointing at the entry itself, allocating nothing; `MakeClosure` builds
 a new `CompiledFunction` sharing the entry's proto and holding only the captured variables. In the encoded pool
 each entry is the proto's fields followed by its descriptor: the name, the location (file as trace lines spell it, line, column), the template (empty: the bare

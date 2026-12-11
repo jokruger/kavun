@@ -106,17 +106,39 @@ func tieredChargesBounds(_ core.VM, v core.Value, id member.ID, args []core.Valu
 
 // Answer the band `amount` falls in, as `{from, rate, fixed}`.
 //
-//kavun:member band pure func(decimal amount) record
+// The bands start at zero, so a negative amount falls in none: that miss raises `not_found`, or answers the
+// `default` — a band record, or `undefined` — when one is given.
+//
+// ```go
+// fin := import("fin")
+// tc := fin.tiered_charges("0:0.015+2.00, 1000:0.01")
+// tc.band(1500).from                // => 1000d
+// tc.band(-1)                       // Error: not_found
+// tc.band(-1, undefined)            // => undefined
+// ```
+//
+//kavun:member band pure func(decimal amount[, record ?default]) record ?band
 func tieredChargesBand(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	name := id.String()
 	t := TieredChargesOf(v)
+	if len(args) > 2 {
+		return core.Undefined, core.ErrArgCount
+	}
 	amount, err := core.DecimalArg(name, "amount", args[0])
+	if err != nil {
+		return core.Undefined, err
+	}
+	args, err = core.WithDefault(args, 1, core.ConvDefault(name, "record"), nil)
 	if err != nil {
 		return core.Undefined, err
 	}
 	b, err := t.At(amount)
 	if err != nil {
-		return core.Undefined, Error(name, err)
+		// no band covers the amount: the miss of a selection (not_found), which the default answers
+		if isNoBand(err) && len(args) == 2 {
+			return args[1], nil
+		}
+		return core.Undefined, bandMiss(name, err)
 	}
 	return chargeBandValue(b), nil
 }

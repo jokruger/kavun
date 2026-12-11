@@ -171,7 +171,7 @@ runtime type — no coercion, and no "is-a" relationship between related types (
 - [`max(string | runes | bytes | array | range xs) any` / `max(any a, any b, any ...rest) any`](#max)
 - [`min(string | runes | bytes | array | range xs) any` / `min(any a, any b, any ...rest) any`](#min)
 - [`raise(any err[, bool fatal]) undefined`](#raise)
-- [`range() range` / `range(range | dict | record x) range` / `range(int start, int stop, int step = 1) range`](#range)
+- [`range() range` / `range(any x) range` / `range(int start, int stop, int step = 1) range`](#range)
 - [`record([any x]) record`](#record)
 - [`record_view([dict | record x]) record`](#record_view)
 - [`recover() any`](#recover)
@@ -577,7 +577,7 @@ raise(err)                                   // raise an error so a deferred rec
 ```
 
 <a id="range"></a>
-### `range() range` / `range(range | dict | record x) range` / `range(int start, int stop, int step = 1) range`
+### `range() range` / `range(any x) range` / `range(int start, int stop, int step = 1) range`
 
 Build a `range`: empty with no argument, from a range or a components record, or from `start`, `stop` and an optional `step`.
 
@@ -593,15 +593,18 @@ range(0, 10)                                 // range(start, stop[, step]) — s
 `start`, `stop` and `step` are int parameters: an `int`, a `byte` or a `bool` (0 / 1); a `float`, a `decimal` and
 text raise whatever their value (`int(f)`, `int(s)` convert). The range literal `a..b` reads its bounds the same
 way. The fields of a components record are read the same way, but the record is the conversion's input: a field
-of another type raises `conversion`, naming it (`r.start`).
+of another type or a step that is not positive raises `conversion`, naming the field (`r.start`, `r.step`), and
+so does a range an int cannot count, naming the range.
 
 ```go
 range(byte(1), 3)            // => range(1, 3)
 range(0, true)               // => range(0, 1)
 range(int("1"), 3)           // => range(1, 3)
+range(5)                     // Error: conversion: cannot convert int to range — one int is no count: range(0, 5)
 range(1.0, 3)                // Error: invalid_argument_type
 range("1", 3)                // Error: invalid_argument_type
 range({start: 1.5, stop: 4}) // Error: conversion: r.start is float, not an int
+range({start: 0, stop: 4, step: 0}) // Error: conversion: r.step must be greater than 0, got 0
 0.."2"                       // Error: invalid_argument_type
 ```
 

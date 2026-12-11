@@ -1232,7 +1232,7 @@ func finTieredRates(_ core.VM, args []core.Value) (core.Value, error) {
 // Build a [`fin.tiered_charges`](kavun:type/fin.tiered_charges) from its text form, or from band records with `min`
 // and `max`; with no argument, the zero table.
 //
-//kavun:fn tiered_charges slot=49 pure func() | func(string text) | func(array bands, decimal min, decimal max) fin.tiered_charges
+//kavun:fn tiered_charges slot=49 pure func() | func(string table) | func(array bands, decimal min, decimal max) fin.tiered_charges
 func finTieredCharges(_ core.VM, args []core.Value) (core.Value, error) {
 	return NewTieredChargesFrom("fin.tiered_charges", args)
 }
@@ -1366,9 +1366,10 @@ func (c *finCallback) eval(x dec128.Dec128) dec128.Dec128 {
 
 // Answer the `x` where the function `f` crosses zero; see [The solver](#the-solver-root-and-brackets).
 //
-// `f` is any callable that accepts one argument: it gets the `decimal` `x`.
+// `f` is any callable that accepts one argument: it gets the `decimal` `x`. Pure as `map` is: the call is as pure as
+// `f` (callable-dependent).
 //
-//kavun:fn root slot=56 impure func(function f, int scale, string mode) | func(function f, record | dict solver, int scale, string mode) decimal
+//kavun:fn root slot=56 pure func(function f, int scale, string mode) | func(function f, record | dict solver, int scale, string mode) decimal
 func finRoot(vm core.VM, args []core.Value) (core.Value, error) {
 	a := newFinArgs("root", args, 3, 4)
 	if a.err != nil {
@@ -1400,9 +1401,10 @@ func finRoot(vm core.VM, args []core.Value) (core.Value, error) {
 
 // Report whether `f` changes sign across the solver bracket; see [The solver](#the-solver-root-and-brackets).
 //
-// `f` is any callable that accepts one argument: it gets the `decimal` `x`.
+// `f` is any callable that accepts one argument: it gets the `decimal` `x`. Pure as `map` is: the call is as pure
+// as `f` (callable-dependent).
 //
-//kavun:fn brackets slot=57 impure func(function f[, record | dict solver]) bool
+//kavun:fn brackets slot=57 pure func(function f[, record | dict solver]) bool
 func finBrackets(vm core.VM, args []core.Value) (core.Value, error) {
 	a := newFinArgs("brackets", args, 1, 2)
 	if a.err != nil {

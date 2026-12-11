@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"math"
 	"os"
 	"os/exec"
@@ -76,17 +77,41 @@ func execExec(vm core.VM, args []core.Value) (core.Value, error) {
 
 // Search `PATH` for an executable named `file`.
 //
-// `file` is a `string`.
+// `file` is a `string`: a name searched in each `PATH` directory, or a path (one holding a `/`) checked as it is. A
+// search that finds nothing — no such name in `PATH`, no file at the path — is a miss: it raises `not_found`, or
+// answers the `default` — a path, or `undefined` — when one is given. A failure of the search itself (a file found
+// but not executable, a directory that cannot be read) raises `io`, default or not.
 //
-//kavun:fn exec_look_path slot=1 impure func(string file) string
+// ```go norun — a world effect
+// exec := import("exec")
+// exec.exec_look_path("sh")                        // "/bin/sh"
+// exec.exec_look_path("no-such-tool", undefined)   // undefined
+// exec.exec_look_path("no-such-tool")              // Error: not_found
+// ```
+//
+//kavun:fn exec_look_path slot=1 impure func(string file[, string ?default]) string ?path
 func execLookPath(vm core.VM, args []core.Value) (core.Value, error) {
-	s1, err := core.TextArg("exec.exec_look_path", "file", args[0])
+	const name = "exec.exec_look_path"
+	if len(args) > 2 {
+		return core.Undefined, core.ErrArgCount
+	}
+	s1, err := core.TextArg(name, "file", args[0])
+	if err != nil {
+		return core.Undefined, err
+	}
+	args, err = core.WithDefault(args, 1, core.ConvDefault(name, "string"), nil)
 	if err != nil {
 		return core.Undefined, err
 	}
 	res, err := exec.LookPath(s1)
 	if err != nil {
-		return modkit.RaiseIO("exec.exec_look_path", err)
+		if errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist) {
+			if len(args) == 2 {
+				return args[1], nil
+			}
+			return core.Undefined, errs.NewNotFoundError(name, err.Error())
+		}
+		return modkit.RaiseIO(name, err)
 	}
 	return core.NewStringValue(res), nil
 }

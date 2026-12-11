@@ -958,8 +958,8 @@ func bytesIndexLastIf(vm VM, v Value, id member.ID, args []Value) (Value, error)
 
 // Cut into pieces of the given widths, then what remains: `k` widths answer `k + 1` `bytes`.
 //
-// Each width is a count of octets, an int; an array or a range argument is a list of widths and contributes its
-// elements (a list inside a list raises `invalid_value`). The pieces are taken in order, and the last one
+// Each width is a count of octets, an int, one per argument; a list of widths is spread into the call
+// (`b.cut(layout...)`) — an array or a range argument raises `invalid_argument_type`. The pieces are taken in order, and the last one
 // holds what remains after the last width — possibly empty — so the result always has one piece more than there are
 // widths and nothing is dropped; `b.cut()` answers `[b.slice()]`. A width of `0` is an empty piece, a width of `1` a
 // one-octet `bytes`. A negative width raises `invalid_value`, and a width past what remains raises
@@ -976,10 +976,12 @@ func bytesIndexLastIf(vm VM, v Value, id member.ID, args []Value) (Value, error)
 // magic                            // => bytes([75, 86, 78])
 // ver                              // => bytes([2])
 // payload.string()                 // => "payload"
+// header := [3, 1, 1]
+// data.cut(header...).len()        // => 4
 // b"ab".cut(3)                     // Error: index_out_of_bounds
 // ```
 //
-//kavun:member cut pure func(int | array | range ...widths) array
+//kavun:member cut pure func(int ...widths) array
 func bytesCut(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	elems := (*Bytes)(v.Ptr).Elements
 	ends, err := readCutWidths(id.String(), args, len(elems), false)
@@ -1003,7 +1005,7 @@ func bytesCut(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // b"abc".cut_exact(1)              // Error: invalid_value
 // ```
 //
-//kavun:member cut_exact pure func(int | array | range ...widths) array
+//kavun:member cut_exact pure func(int ...widths) array
 func bytesCutExact(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	elems := (*Bytes)(v.Ptr).Elements
 	ends, err := readCutWidths(id.String(), args, len(elems), true)

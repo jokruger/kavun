@@ -249,7 +249,7 @@ string back for `fin.tiered_rates(cfg.rates)`. (JSON numbers decode as `float`, 
 - [`root(function f, int scale, string mode) decimal` / `root(function f, record | dict solver, int scale, string mode) decimal`](#root)
 - [`straight_line(decimal cost, decimal salvage, int life, int scale, string mode) decimal`](#straight_line)
 - [`sum_of_digits(decimal cost, decimal salvage, int life, int period, int scale, string mode) decimal`](#sum_of_digits)
-- [`tiered_charges() fin.tiered_charges` / `tiered_charges(string text) fin.tiered_charges` / `tiered_charges(array bands, decimal min, decimal max) fin.tiered_charges`](#tiered_charges)
+- [`tiered_charges() fin.tiered_charges` / `tiered_charges(string table) fin.tiered_charges` / `tiered_charges(array bands, decimal min, decimal max) fin.tiered_charges`](#tiered_charges)
 - [`tiered_rates([string | array table]) fin.tiered_rates`](#tiered_rates)
 - [`to_basis_points(decimal v) decimal`](#to_basis_points)
 - [`to_percent(decimal v) decimal`](#to_percent)
@@ -299,7 +299,8 @@ fin.balance(0.005d, 12, 60, 25000, 0, "arrears", 2, "half_even")         // => 2
 
 Report whether `f` changes sign across the solver bracket; see [The solver](#the-solver-root-and-brackets).
 
-`f` is any callable that accepts one argument: it gets the `decimal` `x`.
+`f` is any callable that accepts one argument: it gets the `decimal` `x`. Pure as `map` is: the call is as pure
+as `f` (callable-dependent).
 
 <a id="charge_part"></a>
 ### `charge_part(decimal rate, int period, int n, decimal pv, decimal fv, string timing, int scale, string mode) decimal`
@@ -534,7 +535,8 @@ fin.rate(60, -483.32d, 25000, 0, "arrears", {hi: 1}, 10, "half_even")    // a na
 
 Answer the `x` where the function `f` crosses zero; see [The solver](#the-solver-root-and-brackets).
 
-`f` is any callable that accepts one argument: it gets the `decimal` `x`.
+`f` is any callable that accepts one argument: it gets the `decimal` `x`. Pure as `map` is: the call is as pure as
+`f` (callable-dependent).
 
 <a id="straight_line"></a>
 ### `straight_line(decimal cost, decimal salvage, int life, int scale, string mode) decimal`
@@ -552,7 +554,7 @@ fin.straight_line(10000, 1000, 9, 2, "half_even")                        // => 1
 Answer the sum-of-years'-digits depreciation of `period` (`SYD`).
 
 <a id="tiered_charges"></a>
-### `tiered_charges() fin.tiered_charges` / `tiered_charges(string text) fin.tiered_charges` / `tiered_charges(array bands, decimal min, decimal max) fin.tiered_charges`
+### `tiered_charges() fin.tiered_charges` / `tiered_charges(string table) fin.tiered_charges` / `tiered_charges(array bands, decimal min, decimal max) fin.tiered_charges`
 
 Build a [`fin.tiered_charges`](../types/fin_tiered_charges.md) from its text form, or from band records with `min` and `max`; with no argument, the zero table.
 

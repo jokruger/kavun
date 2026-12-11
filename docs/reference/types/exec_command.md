@@ -41,7 +41,7 @@ c.process().wait().success            // => false
 - [`output() bytes`](#output)
 - [`process() exec.process`](#process)
 - [`run() undefined`](#run)
-- [`set_dir(string d) undefined`](#set_dir)
+- [`set_dir(string dir) undefined`](#set_dir)
 - [`set_env(array env) undefined`](#set_env)
 - [`set_path(string p) undefined`](#set_path)
 - [`start() undefined`](#start)
@@ -107,7 +107,7 @@ Run the command and wait for it; raises `io` if it cannot start or ends with a f
 An abort of the run while it waits kills the child and ends the run; an abort before it starts runs nothing.
 
 <a id="set_dir"></a>
-### `set_dir(string d) undefined`
+### `set_dir(string dir) undefined`
 
 Set the working directory; configure before running.
 

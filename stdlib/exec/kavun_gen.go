@@ -26,7 +26,7 @@ var commandMethods = []core.Method{
 	members.Output:         core.NewMethod("()", commandOutput).WithResult("bytes"),
 	members.CombinedOutput: core.NewMethod("()", commandCombinedOutput).WithResult("bytes"),
 	members.Process:        core.NewMethod("()", commandProcess).WithResult("exec.process"),
-	members.SetDir:         core.NewMethod("(string d)", commandSetDir).WithResult("undefined"),
+	members.SetDir:         core.NewMethod("(string dir)", commandSetDir).WithResult("undefined"),
 	members.SetPath:        core.NewMethod("(string p)", commandSetPath).WithResult("undefined"),
 }
 
@@ -53,8 +53,8 @@ func init() {
 	m := core.NewModule(value.ModuleExec, "exec", false)
 	m.Fn(members.Exec, 0, "(string name, string ...args)", execExec)
 	m.Returns(members.Exec, "exec.command")
-	m.Fn(members.ExecLookPath, 1, "(string file)", execLookPath)
-	m.Returns(members.ExecLookPath, "string")
+	m.Fn(members.ExecLookPath, 1, "(string file[, string ?default])", execLookPath)
+	m.Returns(members.ExecLookPath, "string ?path")
 	m.Fn(
 		members.StartProcess, 2,
 		"(string name, array argv, string dir, array env)",

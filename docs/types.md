@@ -308,12 +308,10 @@ the hint names the `_if` form. The reverse is refused as well — a test form gi
 does. Nor is a function the trailing default of `first`, `last`, `min`, `max`, `sum` or `avg`: it raises at the
 argument, the hint naming the function form for a function of one argument (`first_if`, `last_if`, `min_by`,
 `max_by`, `map(fn).sum()`) — a function that needs two arguments gets no hint, since those forms would call it with
-`(index, element)`. Another default slot takes a value of what the member answers — any value where that is an
-array's element, an `int` or `undefined` where it is a position or a range's element, a `rune` or `undefined` where
-it is a text's symbol, a `byte` or `undefined` where it is an octet of `bytes`; the conversions of `int`, `float`,
-`decimal`, `time` and `date` (and of the module-owned types) take any value, a function included. A host value
-whose type is callable is not a function
-here: it is taken as any other value.
+`(index, element)`. Every other trailing default is a value of what the member answers, or `undefined`
+([P-29](design_principles.md#p-29-a-trailing-default-is-the-results-type-or-undefined)) — so a function is a
+default only where the answer is any value (an array's element). A host value whose type is callable is not a
+function here: it is taken as any other value.
 
 ```go
 "banana".remove('a')                  // "bnn"   — a symbol
@@ -438,6 +436,62 @@ raise `wrong_num_arguments`; a test is spelled with the `_if` form (`xs.count_if
 [1, 2].count()                           // raises wrong_num_arguments
 ```
 
+## Implicit conversion: the widening table
+
+One table says which values a type accepts besides its own, converted. It governs every place where a type is
+known: the operands of every operator and syntax form (an index, a count, an offset — the type deduced), every
+native parameter (declared in its header), and every typed variable, parameter and result of a script
+([language.md § Typed variables](language.md#typed-variables)). A slot with no declared type accepts any value and
+converts nothing.
+
+| declared | also accepts (converted) |
+| --- | --- |
+| `int` | `byte`, `bool` (0 / 1) |
+| `float` | `int` (a declared slot raises past 2^53; an operator rounds it), `byte`, `bool` |
+| `decimal` | `int`, `byte`, `bool` |
+| `string`, `runes`, `bytes` | each other, `rune`, `byte` |
+| `byte` | `int` in 0…255 (else raises), `bool`, a `rune` as text: an ASCII rune or an octet escape U+DC80…U+DCFF (else raises) |
+| `rune` | `int` in the rune range (else raises), `byte` as text: ASCII as is, 128…255 as its octet escape |
+| `bool` | nothing |
+| `any` | every value, `undefined` included; nothing is converted |
+| every other type | nothing |
+
+A converted value is a new value: a `runes` parameter given `bytes` works on its own copy. Never between text and a
+number, never `float` → `int`, never `bool` → `rune` (the reasons are
+[P-26](design_principles.md#p-26-implicit-conversion-is-decided-per-type)). An operator applies the table to its
+operands: arithmetic between two numbers answers in the type that accepts the other (`1 + 1.5` is a float,
+`true + 1` an int, `1 + 1d` a decimal), and raises where neither does (`1.5 + 1d`); an int past 2^53 met with a
+float is rounded there (`0.5 + 9007199254740993` is `9007199254740992.0`: `int` → `float` is the one named lossy
+conversion), where a declared `float` slot refuses it; text operators keep the
+receiver's type (§ [string, runes, bytes](#string-runes-bytes--the-text-role-model)).
+
+**Widening and conversion agree.** Where a type widens to `T`, the explicit conversion `T(x)` / `x.T()` accepts it
+too and answers the value the `T` slot stores; where it does not, nothing converts implicitly. An explicit conversion
+without a widening exists only where its context gives it a meaning — parsing text (`"12".int()`), a rune's code point
+(`'A'.int()`), a float's truncation, `float(n)` of an int past 2^53 (it rounds: the way to ask for the rounding a
+`float` slot refuses) — and its type's page says so. A list conversion converts each element as the scalar
+conversion does (`bytes([65, true])` is `bytes([65, 1])`; `runes([true])` raises, as `rune(true)` does).
+
+**The kind follows who refuses.** A conversion raises `conversion` whenever its input has no counterpart in `T`,
+a value out of range included; a slot raises `invalid_type` (an argument `invalid_argument_type`) for a type it does
+not accept and `invalid_value` for a value of an accepted type out of range. Calendar validity — month 13, day 32, a
+clock a daylight-saving gap skips, a `zone_offset` or a clock part out of range — is the calendar's own check: a
+components record and the calendar builders raise `invalid_value` (`date({month: 13})`), while text that names no
+valid date or time fails to parse and raises `conversion` (`date("2024-13-01")`). A year outside 1…9999 and a zone
+that does not exist have no counterpart in `date` / `time`, so a conversion refuses them with `conversion`
+(`time(253402300800)`, `date({year: 10000})`, `time({zone: "Mars/Base"})`, text naming an instant outside the range
+in UTC); time arithmetic or a zone change whose result leaves the range raises `invalid_value`, and so does an
+elapsed time or a nanosecond reading an `int` cannot hold, as all arithmetic raises rather than wraps.
+
+```go
+byte(300)                 // raises conversion — the conversion refuses
+bytes([1, 300])           // raises conversion: cannot convert array to bytes: element 1: byte value out of range [0, 255]: 300
+byte b = 300              // compile error: (b) byte value out of range [0, 255]: 300 — the slot refuses
+xs := bytes([0]); xs[0] = 300 // raises invalid_value — an element store is a slot
+date({month: 13})         // raises invalid_value — calendar validity
+range({start: 0, stop: 3, step: 0})   // raises conversion — the record has no range
+```
+
 ## The universal surface
 
 Five members exist on (nearly) everything; `record` reaches them through the free forms.
@@ -466,18 +520,15 @@ default and never uses it. Text → `time` / `date` reads the canonical grammar 
 `s.parse_date(layout[, default])`, beside the free form's `time(s, layout)` (see
 [reference/types/time.md](reference/types/time.md#text-layouts)). A free constructor's second argument is always a
 construction parameter like that (or the sequences' count), never a default.
-**Widening and conversion agree**: where a type widens to `T` (a declared `T` accepts it — `bool` and `byte` to the
-numbers, `int` to `byte` / `rune`, `byte` ↔ `rune`, the text family among itself; `bool` → `byte` included,
-`byte(true)` is `byte(1)`), the conversion `T(x)` / `x.T()` accepts it too and answers the value the slot stores.
-There is no widening from `bool` to `rune` — a rune is a unit of text — so `rune(true)` raises, and so does every
-text list conversion holding a bool (`runes([true])`, `[true].string()`); `bytes([true])` is `bytes([1])`, as
-`byte(true)` is. An explicit conversion without a widening exists where its context gives it a meaning — parsing text
-(`"12".int()`), a rune's code point (`'A'.int()`), a float's truncation — and its type's page says so.
+**Widening and conversion agree** (§ [Implicit conversion](#implicit-conversion-the-widening-table)): where a type
+widens to `T`, the conversion `T(x)` / `x.T()` accepts it too and answers the value the slot stores (`byte(true)` is
+`byte(1)`; `rune(true)` raises, and so does `runes([true])`), and a conversion's refusal is of kind `conversion`, an
+out-of-range value included.
 One failure mode everywhere — a valid `T` or a catchable raise, never a silent zero, `undefined`, or `false`;
 the explicit default converts the miss into a value. The same holds for every **selection** — a member that answers
 one part of the receiver or one value derived from it (`first`, `min`, `index`, `first_if`, `sum`): a miss raises
 `not_found` unless the trailing `[default]` is given, which is answered instead — a value of the answer's type or
-`undefined` (`[1, 2].index(9, -1)` is `-1`; `[1, 2].index(9, "none")` and `bytes("ab").index('z', "none")` raise
+`undefined` ([P-29](design_principles.md#p-29-a-trailing-default-is-the-results-type-or-undefined); `[1, 2].index(9, -1)` is `-1`; `[1, 2].index(9, "none")` and `bytes("ab").index('z', "none")` raise
 `invalid_argument_type`); so does a builtin module's function (`os.get_env("UNSET", "")` is `""`,
 `os.get_env("UNSET", 0)` raises). Transformations
 (`remove`, `replace` of an absent thing), predicates (`contains`), counts and plural answers (`keep_if`, `split`) are
@@ -508,9 +559,10 @@ constructors'](container_semantics.md#views) job and only theirs, and `is_view()
 `"ab".string()` is the receiver.
 
 A same-type conversion cannot fail, so its trailing default is unreachable; it is declared all the same, as every
-conversion's is — `x.T([T ?default]) T ?value`, a `T` or `undefined` —, and a default of another type raises even
-where it would never be used (`[1].array(999)`, `"ab".string(999)` and `b'A'.byte("x")` raise
-`invalid_argument_type`), except on the module-owned types, which take any value:
+conversion's is — `x.T([T ?default]) T ?value`, a `T` or `undefined`
+([P-29](design_principles.md#p-29-a-trailing-default-is-the-results-type-or-undefined)) —, and a default of another
+type raises even where it would never be used (`[1].array(999)`, `"ab".string(999)` and `b'A'.byte("x")` raise
+`invalid_argument_type`), on every type, module-owned ones included:
 
 ```go
 a := [1, 2]

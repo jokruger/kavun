@@ -5,6 +5,7 @@ import (
 	"encoding/gob"
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 	"strconv"
 	"time"
@@ -56,7 +57,10 @@ func NewTimeValue(t time.Time) Value {
 // the fraction the instant carries (RFC3339Nano), used by `.string()`, f-strings, and the default
 // `format()`.
 //
-// `time` values are immutable. The range is years 1…9999.
+// `time` values are immutable. The range is years 1…9999, read both in the value's own zone and in UTC, so every
+// view of a time (`utc()`, `components()`, `date()`, `unix()`) stays in it. Every way to make one checks: text or a
+// number naming an instant outside raises `conversion` (a `t"…"` literal does not parse), arithmetic and a zone
+// change whose result leaves it raise `invalid_value`.
 //
 // The calendar accessors are all zero-argument, answered in the value's own zone.
 //
@@ -131,8 +135,10 @@ func NewTimeValue(t time.Time) Value {
 //
 // A `dict` or `record` converts through the **components** reading — the same shape `components()` answers.
 // Every key is optional and defaults to the zero value's part; nothing normalizes. The record is the conversion's
-// input, so an unknown key and a part of the wrong type raise `conversion`, naming the part (`r.month`): every part
-// is an `int` (a `byte` or a `bool` taken as one), `zone` is text (a string, runes, bytes, a rune or a byte):
+// input, so an unknown key, a part of the wrong type, a year outside 1…9999 and a zone that does not exist raise
+// `conversion`, naming the part (`r.month`): every part is an `int` (a `byte` or a `bool` taken as one), `zone` is
+// text (a string, runes, bytes, a rune or a byte). A month, a day or a clock part the calendar refuses, a clock a
+// daylight-saving gap skips and a `zone_offset` out of range are the calendar's own checks, `invalid_value`:
 //
 // ```go
 // time({year: 2026, month: 8, day: 29})                       // => time("2026-08-29T00:00:00Z")
@@ -144,6 +150,8 @@ func NewTimeValue(t time.Time) Value {
 // time({year: 2026, zone: u"Europe/Kyiv"})                    // => time("2026-01-01T00:00:00+02:00") — a runes zone
 // time({year: 2026, zone: 2})                                 // Error: conversion: r.zone is int, not text
 // time({year: 2026, month: 1, day: 32})                       // Error: invalid_value: (time) day 32 out of range 1..31
+// time({year: 10000})                                         // Error: conversion: r.year 10000 out of range 1..9999
+// time({year: 2026, zone: "Mars/Base"})                       // Error: conversion: r.zone: unknown time zone Mars/Base
 // ```
 //
 // `zone` makes the parts a wall clock in that zone, and the **one-instant rule** applies:
@@ -157,7 +165,7 @@ func NewTimeValue(t time.Time) Value {
 // // => time("2026-10-25T03:30:00+02:00") — the second 03:30
 // ```
 //
-// `zone` and `zone_offset` together must agree; `"Local"`, `""` and unknown names raise.
+// `zone` and `zone_offset` together must agree; `"Local"`, `""` and unknown names raise `conversion`.
 //
 // ### Numbers
 //
@@ -179,7 +187,14 @@ func NewTimeValue(t time.Time) Value {
 // ```
 //
 // Every numeric conversion answers in **UTC** — an integer timestamp is host-independent, so its wall-clock
-// reading must be too.
+// reading must be too. A timestamp outside the range (years 1…9999) has no time and raises `conversion`, or answers
+// the member's default:
+//
+// ```go
+// time(253402300800)                  // Error: conversion: cannot convert int to time — one second past 9999
+// (253402300800).time(undefined)      // => undefined
+// time(1e12)                          // Error: conversion: cannot convert float to time
+// ```
 //
 // ### The free constructor and the clock
 //
@@ -203,9 +218,9 @@ func NewTimeValue(t time.Time) Value {
 //
 // | expression | result | meaning |
 // | --- | --- | --- |
-// | `t + n` / `n + t` | `time` | `n` is a duration in **nanoseconds**; a `bool` is 0 / 1 of them |
-// | `t - n` | `time` | back by `n` nanoseconds |
-// | `t2 - t1` | `int` | the elapsed nanoseconds |
+// | `t + n` / `n + t` | `time` | `n` is a duration in **nanoseconds**; a `bool` is 0 / 1 of them; a result outside years 1…9999 raises `invalid_value` |
+// | `t - n` | `time` | back by `n` nanoseconds; a result outside the range raises `invalid_value` |
+// | `t2 - t1` | `int` | the elapsed nanoseconds; a distance past an `int` (about ±292 years) raises `invalid_value` |
 // | `t1 < t2` (`<=` `>` `>=`) | `bool` | ordering of instants |
 // | `t == x` / `t != x` | `bool` | instant equality; `false`/`true` against any non-time |
 // | `n - t` | raises | an int minus an instant has no meaning |
@@ -223,6 +238,7 @@ func NewTimeValue(t time.Time) Value {
 // t2 - t                    // => 3600000000000 — one hour, in nanoseconds
 // t < t2                    // => true
 // t == t                    // => true
+// t"9999-12-31T23:59:59Z" + 1000000000   // Error: invalid_value — arithmetic raises rather than wraps
 // ```
 //
 // A duration is exact elapsed time; to move by **calendar** days or months, use the arithmetic members below.
@@ -311,8 +327,9 @@ var TypeTime = ValueTypeDescr{
 // TimeFromComponents rebuilds an instant from its constitutive parts, the map of a record or a dict (from, its type
 // name) converted to a time. Every key is optional and defaults to the zero time's part (1970-01-01T00:00:00 UTC),
 // so an empty map is the zero time; an UNKNOWN key raises, so a typo is an error rather than a silent default. The
-// way back from t.components(). The map is the conversion's input: an unknown key or a part of the wrong type raises
-// conversion (componentsError) — the parts are ints, `zone` text (a string, runes, bytes, a rune or a byte).
+// way back from t.components(). The map is the conversion's input: an unknown key, a part of the wrong type, a year
+// outside 1…9999 or a zone that does not exist raises conversion (componentsError) — the parts are ints, `zone` text
+// (a string, runes, bytes, a rune or a byte).
 //
 // `zone` names an IANA zone and makes the parts a wall clock in it; `zone_offset` alone is a fixed offset; with
 // both, the offset picks between the two instants of a daylight-saving overlap and must match the zone. The
@@ -336,10 +353,18 @@ func TimeFromComponents(from string, m map[string]Value) (time.Time, error) {
 		}
 	}
 	var parts [7]int
+	y, err := componentYear(from, "time", m)
+	if err != nil {
+		return time.Time{}, err
+	}
+	parts[0] = y
 	for i, kd := range []struct {
 		key  string
 		dflt int64
 	}{{"year", 1970}, {"month", 1}, {"day", 1}, {"hour", 0}, {"minute", 0}, {"second", 0}, {"nanosecond", 0}} {
+		if i == 0 {
+			continue // the year, read above
+		}
 		n, err := get(kd.key, kd.dflt)
 		if err != nil {
 			return time.Time{}, err
@@ -369,13 +394,22 @@ func TimeFromComponents(from string, m map[string]Value) (time.Time, error) {
 		}
 		l, err := LoadZone(z)
 		if err != nil {
-			return time.Time{}, zoneError("time", err)
+			// a zone that does not exist has no instant: the record's conversion refuses it
+			e := componentsError(from, "time", fmt.Sprintf("%s: %s", componentPart(from, "zone"), err))
+			if ze := zoneError("time", err); ze.Hint != nil {
+				e.Hint = ze.Hint
+			}
+			return time.Time{}, e
 		}
 		loc = l
 	} else if offset != nil {
 		loc = timetext.FixedZone(*offset)
 	}
 	t, err := timetext.BuildTime(parts[0], parts[1], parts[2], parts[3], parts[4], parts[5], parts[6], loc, offset)
+	if _, outside := err.(*timetext.InstantRangeError); outside {
+		// a valid clock whose instant lies outside the range: no time has it, the conversion refuses it
+		return time.Time{}, componentsError(from, "time", err.Error())
+	}
 	if err != nil {
 		e := errs.NewInvalidValueError("(time) " + err.Error())
 		if _, overlap := err.(*timetext.OverlapError); overlap {
@@ -424,6 +458,9 @@ func timeTypeDecodeBinary(v *Value, data []byte) error {
 	var t time.Time
 	if err := dec.Decode(&t); err != nil {
 		return fmt.Errorf("time: %w", err)
+	}
+	if !TimeInRange(t) { // data from outside: every time a script holds is in range
+		return fmt.Errorf("time: %s is outside years %d..%d", t.Format(time.RFC3339Nano), timetext.MinYear, timetext.MaxYear)
 	}
 	*v = NewTimeValue(t)
 	return nil
@@ -520,9 +557,7 @@ func timeTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Val
 		case value.Int, value.Byte: // n + t: nanoseconds, as t + n (a byte widens to int)
 			switch op {
 			case tokens.Add:
-				l := int64(other.Data)
-				r := (*time.Time)(v.Ptr)
-				return NewTimeValue(r.Add(time.Duration(l))), nil
+				return timeAddNanos(*(*time.Time)(v.Ptr), int64(other.Data), false)
 			}
 		}
 		return Undefined, errs.NewInvalidBinaryOperatorError(op.String(), other.TypeName(), v.TypeName())
@@ -534,7 +569,13 @@ func timeTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Val
 		r := *(*time.Time)(other.Ptr)
 		switch op {
 		case tokens.Sub:
-			return IntValue(int64(l.Sub(r))), nil
+			// the elapsed nanoseconds: a distance past an int (about ±292 years) raises rather than saturates
+			d := l.Sub(r)
+			if (d == math.MaxInt64 || d == math.MinInt64) && !r.Add(d).Equal(l) {
+				return Undefined, errs.NewInvalidValueError(fmt.Sprintf("(-) the duration from %s to %s does not fit an int",
+					r.Format(time.RFC3339Nano), l.Format(time.RFC3339Nano)))
+			}
+			return IntValue(int64(d)), nil
 		case tokens.Less:
 			return BoolValue(l.Before(r)), nil
 		case tokens.Greater:
@@ -549,17 +590,60 @@ func timeTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Val
 		// nanoseconds; a bool is 0 / 1 of them, a byte widens to int
 		switch op {
 		case tokens.Add:
-			l := (*time.Time)(v.Ptr)
-			r := int64(other.Data)
-			return NewTimeValue(l.Add(time.Duration(r))), nil
+			return timeAddNanos(*(*time.Time)(v.Ptr), int64(other.Data), false)
 		case tokens.Sub:
-			l := (*time.Time)(v.Ptr)
-			r := int64(other.Data)
-			return NewTimeValue(l.Add(time.Duration(-r))), nil
+			return timeAddNanos(*(*time.Time)(v.Ptr), int64(other.Data), true)
 		}
 	}
 
 	return ValueTypes[other.Type].BinaryOp(other, v, op, true)
+}
+
+// timeAddNanos answers t moved by n nanoseconds (back by n when sub) — the operator form of a duration, `t + n` /
+// `t - n`. Arithmetic raises rather than wraps: a result outside the time range (years 1…9999) raises
+// invalid_value, as the add_* members' does.
+//
+// PURE by contract.
+func timeAddNanos(t time.Time, n int64, sub bool) (Value, error) {
+	var r time.Time
+	switch {
+	case !sub:
+		r = t.Add(time.Duration(n))
+	case n == math.MinInt64: // -n does not fit an int64
+		r = t.Add(time.Duration(math.MaxInt64)).Add(1)
+	default:
+		r = t.Add(time.Duration(-n))
+	}
+	if !TimeInRange(r) {
+		sign := "+"
+		if sub {
+			sign = "-"
+		}
+		return Undefined, errs.NewInvalidValueError(fmt.Sprintf("time out of range: %s %s %dns", t.Format(time.RFC3339Nano), sign, n))
+	}
+	return NewTimeValue(r), nil
+}
+
+// timeResult answers t, a time a member made by moving the view or the clock (in_zone, time_in) — or the refusal
+// invalid_value when it leaves the range (TimeInRange): the member computed a value outside it, as arithmetic does.
+func timeResult(name string, t time.Time) (Value, error) {
+	if !TimeInRange(t) {
+		return Undefined, errs.NewInvalidValueError(fmt.Sprintf("(%s) result %s out of range: years %d..%d", name, t.Format(time.RFC3339Nano), timetext.MinYear, timetext.MaxYear))
+	}
+	return NewTimeValue(t), nil
+}
+
+// minNanoTime and maxNanoTime bound the times whose unix nanoseconds fit an int.
+var (
+	minNanoTime = time.Unix(0, math.MinInt64).UTC()
+	maxNanoTime = time.Unix(0, math.MaxInt64).UTC()
+)
+
+// TimeInRange reports whether t is a time a script can hold: its year in 1…9999 both in its own zone and in UTC
+// (timetext.InRange). Every time a script holds is, because every way to make one checks: a conversion and text
+// raise conversion outside it, arithmetic and a zone change invalid_value; decoded data refuses it.
+func TimeInRange(t time.Time) bool {
+	return timetext.InRange(t)
 }
 
 // PURE by contract

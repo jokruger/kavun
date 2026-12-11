@@ -7,7 +7,7 @@ one is never reused. Markers: **DECIDED** / **RULED** = a ruling already made (d
 *(agent)* = from the 2026-12-03 LLM / AI-agent author probes, *(derived)* = proposed while reorganising,
 not yet reviewed.
 
-Next free ID: **T196**
+Next free ID: **T202**
 
 ## 1. Diagnostics and hints
 
@@ -82,6 +82,13 @@ Places where a mistaken script silently lands in another valid reading instead o
   (`severity, kind, message, file, line, col, end_col, hint` — the hint from the compile / parse error's `Hint`
   field, never part of `message`). Go twin `Script.Check()` returning the same
   structs. Consumers: agents, hosts, CI, the LSP — design the struct once.
+- **T196** · NOTE, not a task: a linter warning for a `??` that can never fall back — `!a ?? b`, `(a == b) ?? c`,
+  `(a || b) ?? c`: the left side is a bool, never `undefined`. Accepted by the language on purpose (a possible
+  logical error, not a technical one: refusing `!a ?? b` would oblige refusing `(a == b) ?? c` too); a warning for
+  `kavun check` (T017).
+- **T197** · NOTE, not a task: a linter warning for an untyped `?v` in a for-in — `for i, ?v in xs` is accepted
+  (the typed form is the untyped one plus a type, and `?` on an untyped name changes nothing), so it is likely a
+  typo for `int ?v`; a warning for `kavun check` (T017).
 - **T018** · Check warnings for name typos — "assigned but never read", "declared output binding never
   assigned": the typo classes explicit declaration does not catch (`=` on an undeclared name is already a compile
   error).
@@ -90,7 +97,8 @@ Places where a mistaken script silently lands in another valid reading instead o
   `math.pii`. Rule for all tiers: diagnose only when CERTAIN, never a false positive.
 - **T020** · Compile-time member checks B: flow-insensitive local inference — a local is "known type T" iff
   every assignment is a literal or constructor; catches `a := [1,2,3]; a.lenght()`. Build A+B once inside
-  `compiler` as the shared analysis engine for the checker, the hints and the LSP. (Tier C = T089.)
+  `compiler` as the shared analysis engine for the checker, the hints and the LSP. (Tier C: a typed variable's
+  declared type, `int n = …`, is known by declaration.)
 - **T021** · Single-file AI reference (`docs/llms.txt`) *(agent)* — generated from `kavun_reference.json` by the
   docs tool (cannot go stale), plus a "habits from Go / Tengo / Python / JS that are wrong here" section fed by
   the SAME tables the hints use (`internal/hint`: `Members`, `Names`, `Words`) (no `try`, no `x, err :=`, no
@@ -210,16 +218,14 @@ The claim is made (`docs/cheatsheet.md`) and a probe held; missing are the scope
 
 - **T066** · Pipe operator `x |> f(_) |> g(y, _)` — `_` marks where the piped value lands; members already chain,
   user functions still nest.
-- **T067** · Absence fallback — `x ?? default` (substitutes only on `undefined`, unlike a truthy fallback),
-  and / or the member `.or(fallback)`, and / or `coalesce(...)` (first non-`undefined` argument). Liked, not
-  required: `x[?k].int(0)` and `get(k, default)` cover the typed cases.
 - **T068** · `?op` soft-operator family — needs ONE reading that holds for every operator before any is added
   (what would `a ?+ b` mean, given that `undefined + 1` raises?).
-- **T069** · More `?` slots, same reading ("absent is acceptable here") — optional parameter `func(a, ?b)`,
-  optional field in a match pattern, `?int` in a type hint. Keep the prefix `?` free.
-- **T070** · Go-style `switch` — multi-value cases, default.
+- **T069** · More `?` slots, same reading ("absent is acceptable here") — an optional field in a match pattern
+  (with T071). Keep the prefix `?` free.
+- **T070** · Go-style `switch` — multi-value cases, default; arms spelled with `then`, as the conditional value
+  `if c then a else b` spells its branches.
 - **T071** · Pattern-matching `match` with destructuring — T070 extended to shape: `[a, b]` vs `[a, ...rest]`,
-  a record by field presence; builds on the existing destructuring.
+  a record by field presence; builds on the existing destructuring; arms spelled with `then`.
 - **T072** · Key-list forms left out on purpose — a keyed right-hand side for the multi-write
   (`d["a", "b"] = other` by name); the conditional multi-write `x[i, j] ?= v`; a slice as an item of a key list
   (`a[0, 2:4]`).
@@ -270,15 +276,6 @@ The claim is made (`docs/cheatsheet.md`) and a probe held; missing are the scope
 
 ## 10. Static types and contracts
 
-- **T088** · Formalize the result-type language — the `-> T` of `//kavun:` directives is already an informal
-  type language (`int`, `fin.year_fraction`, `value`, `[T]`, `A | B`, `[a, b]`); give it a grammar and parser,
-  together with optional type hints for script parameters / results, then fill `FuncInfo.Result`. Hints are
-  documentation and tooling data first; run-time checking is a separate ruling. A declared argument type means
-  T-ish by default — per-type widening only, as a native parameter's role (P-26) — with a marker for strict T; an
-  undeclared one is `any` (no conversion).
-- **T089** · Optional static types (member-check tier C) — annotated variables refuse reassignment to another
-  type, calls are checked; the only route to complete compile-time member checks.
-- **T090** · Function contracts — guarantees on inputs / outputs (types, checks).
 - **T188** · Type aliases — `type number = int | float | decimal`, then `number x = 1`, `func scale(number x) number`.
   An ALIAS of a type expression (no new run-time type, `type_name` unchanged), `type` a keyword only in
   `type name = …`, scoped like a variable in the namespace of variables and builtins, not a value (`number(x)` is
@@ -303,11 +300,23 @@ The claim is made (`docs/cheatsheet.md`) and a probe held; missing are the scope
   list today (`func f() int, int`), which answers a plain array; a tuple would sit on top of it and reopens
   nested type expressions.
 - **T193** · *(type declarations)* Several signatures for a script function — natives may declare several
-  headers chosen by argument count (`func() | func(int stop) | func(int start, int stop, int step = 1) range`)
-  and the short form `[, T name]` for an optional parameter WITHOUT a default (the body knows whether it was
-  written: `get(key[, default])`). A script function has one header and optional parameters only by default
-  value, so it cannot write `get`-like functions. The syntax exists in the native declarations; a script form
-  needs a way for the body to ask "was it written".
+  headers chosen by argument count (`func() | func(any x) | func(int start, int stop, int step =
+  1) range`), each reading its own parameters. A script function has one header (an optional parameter, `?x` or
+  `x = d`, covers the plain optional case), so a function whose readings differ by count is one body testing its
+  arguments. The syntax exists in the native declarations; a script form needs the routing (pairs with T073).
+- **T198** · NOTE, not a task: a type list is order-sensitive — `float | int` and `int | float` store an unlisted
+  type differently (a `byte` becomes a float in the first, an int in the second: the first listed type that
+  accepts it). Unions are commutative in Python and TypeScript; here the order is the rule a reader states ("list
+  first what you prefer"). Revisit if it surprises in practice.
+- **T199** · NOTE, not a task: two notations exist for natives only — several headers joined by `|`
+  (`func() | func(int stop) range`) and the optional group `[, T name]` (optional with no default: the body knows
+  whether it was written). The reference shows them, a script cannot write them (T193).
+- **T200** · NOTE, not a task: a widened mutable argument is a copy — a `runes` parameter given `bytes` (or a
+  `bytes` one given a `string`) holds a new value, so an `_in_place` member on it does not touch the caller's
+  value, while an argument of the declared type itself is the caller's value. Stated in the docs; a linter could
+  flag an `_in_place` call on a parameter that may have been converted.
+- **T201** · NOTE, not a task: a union may repeat a type — `int | int x` is accepted everywhere (counted once, at
+  its first place). Harmless today; refuse it, or let a type alias (T188) expand into a list that repeats.
 - **T091** · Compiler-enforced `_in_place` contract — a script function may mutate an argument's shared body
   only if its own name ends in `_in_place`. Needs sound alias tracing (interprocedural, callbacks unprovable
   by default); a host-configurable compile check defaulting to on, unprovable = compile error.

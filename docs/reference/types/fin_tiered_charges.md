@@ -19,7 +19,7 @@ rate). A tiered charge has no `rate` member: a fixed charge is money, not a rate
 ## Members
 
 - [`array([array ?default]) array ?value`](#array)
-- [`band(decimal amount) record`](#band)
+- [`band(decimal amount[, record ?default]) record ?band`](#band)
 - [`bands() array`](#bands)
 - [`bounds() record`](#bounds)
 - [`charge(decimal amount, string rule, int scale, string mode) decimal`](#charge)
@@ -43,9 +43,20 @@ import("fin").tiered_charges().array()   // => [fin.tiered_charges("0:0")]
 ```
 
 <a id="band"></a>
-### `band(decimal amount) record`
+### `band(decimal amount[, record ?default]) record ?band`
 
 Answer the band `amount` falls in, as `{from, rate, fixed}`.
+
+The bands start at zero, so a negative amount falls in none: that miss raises `not_found`, or answers the
+`default` — a band record, or `undefined` — when one is given.
+
+```go
+fin := import("fin")
+tc := fin.tiered_charges("0:0.015+2.00, 1000:0.01")
+tc.band(1500).from                // => 1000d
+tc.band(-1)                       // Error: not_found
+tc.band(-1, undefined)            // => undefined
+```
 
 <a id="bands"></a>
 ### `bands() array`

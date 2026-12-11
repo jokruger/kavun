@@ -190,7 +190,7 @@ func fileStat(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Va
 	if err != nil {
 		return core.Undefined, errs.NewIOError(fileContext(id), err)
 	}
-	return NewStatValue(fi), nil
+	return NewStatValue(fileContext(id), fi)
 }
 
 // Set the file's permission bits.

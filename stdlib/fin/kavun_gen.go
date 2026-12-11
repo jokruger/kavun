@@ -102,7 +102,10 @@ var tieredChargesMethods = []core.Method{
 		tieredChargesChargeParts,
 	).WithResult("array"),
 	members.Bounds: core.NewPureMethod("()", tieredChargesBounds).WithResult("record"),
-	members.Band:   core.NewPureMethod("(decimal amount)", tieredChargesBand).WithResult("record"),
+	members.Band: core.NewPureMethod(
+		"(decimal amount[, record ?default])",
+		tieredChargesBand,
+	).WithResult("record ?band"),
 }
 
 // tieredRatesMethods is the fin.tiered_rates type's member table,
@@ -141,7 +144,10 @@ var tieredRatesMethods = []core.Method{
 		"(decimal principal, fin.year_fraction f, string rule, int scale, string mode)",
 		tieredRatesAccrue,
 	).WithResult("decimal"),
-	members.Band: core.NewPureMethod("(decimal amount)", tieredRatesBand).WithResult("record"),
+	members.Band: core.NewPureMethod(
+		"(decimal amount[, record ?default])",
+		tieredRatesBand,
+	).WithResult("record ?band"),
 }
 
 // yearFractionMethods is the fin.year_fraction type's member table,
@@ -418,7 +424,7 @@ func init() {
 	m.Returns(members.TieredRates, "fin.tiered_rates")
 	m.PureFn(
 		members.TieredCharges, 49,
-		"() | (string text) | (array bands, decimal min, decimal max)",
+		"() | (string table) | (array bands, decimal min, decimal max)",
 		finTieredCharges,
 	)
 	m.Returns(members.TieredCharges, "fin.tiered_charges")
@@ -434,13 +440,13 @@ func init() {
 	m.Returns(members.IsDatedRates, "bool")
 	m.PureFn(members.IsDatedCharges, 55, "(any x)", finIsDatedCharges)
 	m.Returns(members.IsDatedCharges, "bool")
-	m.Fn(
+	m.PureFn(
 		members.Root, 56,
 		"(function f, int scale, string mode) | (function f, record | dict solver, int scale, string mode)",
 		finRoot,
 	)
 	m.Returns(members.Root, "decimal")
-	m.Fn(members.Brackets, 57, "(function f[, record | dict solver])", finBrackets)
+	m.PureFn(members.Brackets, 57, "(function f[, record | dict solver])", finBrackets)
 	m.Returns(members.Brackets, "bool")
 	moduleExtras(m)
 	if err := m.Register(); err != nil {

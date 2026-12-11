@@ -239,7 +239,8 @@ func intRunes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // In conversion context an int is a **unix timestamp** (the duration reading belongs to operator context — `t + n` adds
 // nanoseconds; see [time](kavun:type/time) — and to the [Durations](#durations) members). Each member names the
 // encoding it reads and inverts the `time` accessor with the matching suffix (`time_ms` ↔ `unix_ms`, and the unsuffixed
-// `time()` ↔ `unix()` / `int()`). All produce UTC:
+// `time()` ↔ `unix()` / `int()`). All produce UTC; a timestamp outside the time range (years 1…9999) has no time and
+// raises `conversion`, or answers the `default`:
 //
 // ```go
 // (0).time()                              // => time("1970-01-01T00:00:00Z")
@@ -247,6 +248,8 @@ func intRunes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // (1704067200123).time_ms()               // => time("2024-01-01T00:00:00.123Z")
 // (1704067200123456).time_micro()         // => time("2024-01-01T00:00:00.123456Z")
 // (1704067200123456789).time_nano()       // => time("2024-01-01T00:00:00.123456789Z")
+// (253402300800).time()                   // Error: conversion — year 10000
+// (253402300800).time(undefined)          // => undefined
 // ```
 //
 //kavun:member time pure func([time ?default]) time ?value
@@ -255,8 +258,12 @@ func intTime(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	if derr != nil {
 		return Undefined, derr
 	}
-	t, _ := v.AsTime()
-	return ConvMember(id.String(), intTypeName, args, true, NewTimeValue(t))
+	t, ok := v.AsTime()
+	detail := ""
+	if !ok {
+		detail = timeRangeDetail(t)
+	}
+	return convMemberDetail(id.String(), intTypeName, args, detail, NewTimeValue(t))
 }
 
 // Read the value as a day count since 1970-01-01, the inverse of `d.int()`.
@@ -281,7 +288,12 @@ func intTimeMs(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	if derr != nil {
 		return Undefined, derr
 	}
-	return ConvMember(id.String(), intTypeName, args, true, NewTimeValue(time.UnixMilli(int64(v.Data)).UTC()))
+	t := time.UnixMilli(int64(v.Data)).UTC()
+	detail := ""
+	if !TimeInRange(t) {
+		detail = timeRangeDetail(t)
+	}
+	return convMemberDetail(id.String(), intTypeName, args, detail, NewTimeValue(t))
 }
 
 // Read the value as a unix timestamp in microseconds; see [`time`](#time).
@@ -292,7 +304,12 @@ func intTimeMicro(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	if derr != nil {
 		return Undefined, derr
 	}
-	return ConvMember(id.String(), intTypeName, args, true, NewTimeValue(time.UnixMicro(int64(v.Data)).UTC()))
+	t := time.UnixMicro(int64(v.Data)).UTC()
+	detail := ""
+	if !TimeInRange(t) {
+		detail = timeRangeDetail(t)
+	}
+	return convMemberDetail(id.String(), intTypeName, args, detail, NewTimeValue(t))
 }
 
 // Read the value as a unix timestamp in nanoseconds; see [`time`](#time).

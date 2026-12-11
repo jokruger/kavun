@@ -153,9 +153,9 @@ func commandSetPath(_ core.VM, v core.Value, id member.ID, args []core.Value) (c
 
 // Set the working directory; configure before running.
 //
-//kavun:member set_dir impure func(string d) undefined
+//kavun:member set_dir impure func(string dir) undefined
 func commandSetDir(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
-	s, err := core.TextArg(commandContext(id), "d", args[0])
+	s, err := core.TextArg(commandContext(id), "dir", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}

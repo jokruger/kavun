@@ -81,7 +81,7 @@ m = bytes("abc")            // or build it from a string
 bytes("héllo")          // => bytes([104, 195, 169, 108, 108, 111]) — UTF-8 octets of the text
 bytes([104, 105])       // => bytes([104, 105]) — an array of in-range ints or bytes, element-wise
 bytes([b'h', b'i'])     // => bytes([104, 105])
-bytes([300])            // Error: invalid_value — not an octet: an element store's range check
+bytes([300])            // Error: conversion — not an octet: the conversion refuses it, as byte(300)
 bytes(b'\x07')          // => bytes([7]) — a byte is one octet — any octet
 bytes('8')              // => bytes([56]) — a rune contributes its UTF-8 octets — not the digit 8
 bytes(5)                // Error: conversion: cannot convert int to bytes: no conversion exists
@@ -361,8 +361,8 @@ body                            // => bytes([100, 97, 116, 97])
 - [`copy() bytes`](#copy)
 - [`count(bytes x, bytes ...more) int`](#count)
 - [`count_if(function pred) int`](#count_if)
-- [`cut(int | array | range ...widths) array`](#cut)
-- [`cut_exact(int | array | range ...widths) array`](#cut_exact)
+- [`cut(int ...widths) array`](#cut)
+- [`cut_exact(int ...widths) array`](#cut_exact)
 - [`dedup() bytes`](#dedup)
 - [`dedup_in_place() bytes`](#dedup_in_place)
 - [`drop_while(function pred) bytes`](#drop_while)
@@ -637,12 +637,12 @@ bytes("banana").count_if(func(x) { return x != b'a' })   // => 3
 ```
 
 <a id="cut"></a>
-### `cut(int | array | range ...widths) array`
+### `cut(int ...widths) array`
 
 Cut into pieces of the given widths, then what remains: `k` widths answer `k + 1` `bytes`.
 
-Each width is a count of octets, an int; an array or a range argument is a list of widths and contributes its
-elements (a list inside a list raises `invalid_value`). The pieces are taken in order, and the last one
+Each width is a count of octets, an int, one per argument; a list of widths is spread into the call
+(`b.cut(layout...)`) — an array or a range argument raises `invalid_argument_type`. The pieces are taken in order, and the last one
 holds what remains after the last width — possibly empty — so the result always has one piece more than there are
 widths and nothing is dropped; `b.cut()` answers `[b.slice()]`. A width of `0` is an empty piece, a width of `1` a
 one-octet `bytes`. A negative width raises `invalid_value`, and a width past what remains raises
@@ -659,11 +659,13 @@ magic, ver, flags, payload := data.cut(3, 1, 1)
 magic                            // => bytes([75, 86, 78])
 ver                              // => bytes([2])
 payload.string()                 // => "payload"
+header := [3, 1, 1]
+data.cut(header...).len()        // => 4
 b"ab".cut(3)                     // Error: index_out_of_bounds
 ```
 
 <a id="cut_exact"></a>
-### `cut_exact(int | array | range ...widths) array`
+### `cut_exact(int ...widths) array`
 
 Cut into exactly the pieces of the given widths, which must cover the value: `k` widths answer `k` `bytes`.
 

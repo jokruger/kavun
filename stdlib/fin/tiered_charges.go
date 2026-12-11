@@ -67,7 +67,7 @@ func tieredChargesFrom(ctx string, args []core.Value) (core.Value, error) {
 	switch len(args) {
 	case 1:
 		// the text reading: anything but text is the wrong type for it, never the wrong count
-		return core.Undefined, core.ParamTypeError(ctx, "text", "string", args[0])
+		return core.Undefined, core.ParamTypeError(ctx, "table", "string", args[0])
 	case 3:
 	default:
 		return core.Undefined, core.ErrArgCount

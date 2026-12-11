@@ -57,6 +57,23 @@ func atMiss(ctx, self string, err error) error {
 	return e
 }
 
+// isNoBand reports whether err is a tiered table's miss: no band covers the amount (fin128.ErrNoBand).
+func isNoBand(err error) bool {
+	return errors.Is(err, fin128.ErrNoBand)
+}
+
+// bandMiss is Error for a tiered table's band(amount) without a default: an amount no band covers (a negative one —
+// the bands start at zero) is the miss of a selection, not_found, its hint naming the default; any other error is
+// Error's.
+func bandMiss(ctx string, err error) error {
+	if !isNoBand(err) {
+		return Error(ctx, err)
+	}
+	e := errs.NewNotFoundError(ctx, strings.TrimPrefix(err.Error(), "fin128: "))
+	e.Hint = func() string { return hint.Fit("pass a default: t.band(amount, undefined)") }
+	return e
+}
+
 // decimal answers a fin128 (value, error) pair as a Kavun decimal or the translated error.
 func decimal(ctx string, d dec128.Dec128, err error) (core.Value, error) {
 	if err != nil {

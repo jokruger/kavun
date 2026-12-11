@@ -388,6 +388,68 @@ for s in ["7", "12", "0", "abc", "-3"] {
 io.print(is_undefined(type_name))   // false; outer scope intact
 ```
 
+## Typed declarations
+
+A variable, a parameter or a result may declare a type; it then only ever holds a value of that type, and every
+store into it is checked — a `byte` widens to an `int`, an `int` to a `decimal`, while text given to a number is
+refused at the store. `?` on a name lets the slot have no value (`undefined`), a parameter's default is what it holds
+then, and `??` gives a typed variable its value from a part that may be missing. An untyped name (`x := …`) is
+never checked. This one is in [`docs/examples/typed.kvn`](examples/typed.kvn).
+
+```go
+io := import("io")
+
+// a typed parameter is a contract with the caller: a byte widens to an int, text is refused at the call;
+// `?` lets the caller have no value, the default is what the parameter holds then
+fee := func(decimal amount, int ?tier = 1) decimal {
+  rate := if tier >= 3 then 0.005d else if tier == 2 then 0.01d else 0.015d
+  return (amount * rate).round(2, "half_even")
+}
+
+// several results, named and typed: the end of the body answers [count, total]
+summarize := func(array lines) int count = 0, decimal total = 0 {
+  for decimal line in lines {
+    count++
+    total += line
+  }
+}
+
+orders := [
+  {id: "A-1", amount: 120.50d, tier: 2},
+  {id: "B-7", amount: 980d,    tier: 3},
+  {id: "C-3", amount: 45d},                // no tier: the soft read answers undefined
+]
+
+decimal ?largest
+array fees = []
+for order in orders {
+  decimal f = fee(order.amount, order.?tier)   // undefined: the parameter takes its default
+  int tier = order.?tier ?? 1                  // a typed variable takes the fallback for a missing part
+  fees.push_in_place(f)
+  largest = if largest == undefined || order.amount > largest then order.amount else largest
+  io.print(f"{order.id}  tier {tier}  fee {f:>6}")
+}
+
+int n, decimal sum = summarize(fees)
+io.print(f"{n} fees, total {sum}, largest order {largest}")
+
+// a store the slot refuses raises at the store, catchable like any error
+try := func(f) any result { defer func() { e := recover(); if e != undefined { result = e } }(); result = f() }
+io.print(try(func() { return fee("12.50") }))
+io.print(try(func() { int count = 1; count += 0.5; return count }))
+```
+
+It prints:
+
+```text
+A-1  tier 2  fee   1.20
+B-7  tier 3  fee   4.90
+C-3  tier 1  fee   0.68
+3 fees, total 6.78, largest order 980
+(fee) argument amount expects type decimal, got string
+(count) expects type int, got float
+```
+
 ## A loan schedule with `fin`
 
 The `fin` module answers exact decimals at a stated rounding. Each result is rounded once, on its own — so a

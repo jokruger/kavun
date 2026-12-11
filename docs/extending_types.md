@@ -510,6 +510,15 @@ breaks that rule, a builtin type's name (`int`, `function`, `module`, …), a re
 an iterator's), a name another type holds, and — through `SetValueType` — an id that is a module's type or a type
 a module owns. The descriptor's `Name` hook still renders each value.
 
+The registered name is also the type's name **in a declaration**: a script declares a variable, a parameter or a
+result of your type with it (`money price = cost(order)`, `func(acme.list ?xs) money { … }`). The compiler resolves
+it against the registry when the script compiles, so register the type before compiling; the bytecode carries the
+id. A slot of a host type accepts that type only — the widening table
+([types.md](types.md#implicit-conversion-the-widening-table)) has no row for it — and refuses any other value with
+the same errors as a builtin type's slot (`(price) expects type money, got int`). The builtin functions' headers name
+builtin types only; a builtin that works through a type hook (`len`, `copy_shallow`, `freeze_shallow`, `remove`,
+`min` / `max`) serves your type too when it implements that hook.
+
 An embedder using `SetValueType` (type IDs 192–255, one space shared with embedder modules — `docs/embedding.md`
 § Your own builtin module) participates in this exact dispatch model with no
 special casing — but **rule 3 is not automatic**: no central dispatcher retries the other operand
@@ -973,7 +982,8 @@ them on an embedder type as well. **A conversion's name is its contract**: a `Me
 conversion (`array`, `bool`, `byte`, `bytes`, `date`, `decimal`, `dict`, `float`, `int`, `record`, `rune`, `runes`,
 `string`, `time` — `member.IsConversion`) `T` must be pure with the template `([T ?default])` — the declaration
 `func([T ?default]) T ?value`, its default a `T` or `undefined` (`int([int ?default])`, `string([string ?default])`,
-…) — or the untyped `([default])`, and `SetValueType` refuses the type with a `host` error otherwise — the free
+…) — or the untyped `([default])`, which a hand-built table may keep (the language's design rules shape Kavun's
+own declarations; an embedder decides its own), and `SetValueType` refuses the type with a `host` error otherwise — the free
 conversions are pure builtins and call that entry ([purity.md](purity.md#method-purity)), so a different operation
 cannot sit under a conversion's name; give it another name. The free spelling `int(x)` calls the entry when `x`'s type
 has it in its `Methods` table (a member answered only through the named `CallNamedMethod` hook is not seen), so the two

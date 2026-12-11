@@ -119,7 +119,7 @@ func init() {
 		).WithResult("string"),
 		30: core.NewBuiltinFunction(
 			"range",
-			"() | (range | dict | record x) | (int start, int stop, int step = 1)",
+			"() | (any x) | (int start, int stop, int step = 1)",
 			builtinRange,
 			true,
 		).WithResult("range"),

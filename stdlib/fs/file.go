@@ -3,10 +3,12 @@ package fs
 import (
 	"fmt"
 	"os"
+	"time"
 	"unsafe"
 
 	"github.com/jokruger/kavun/core"
 	"github.com/jokruger/kavun/core/value"
+	"github.com/jokruger/kavun/errs"
 )
 
 // fs.file is an open file. It is owned by the fs module — answered by fs.open, fs.open_file and fs.create — and
@@ -70,13 +72,17 @@ func fileTypeString(v core.Value) string {
 	return fmt.Sprintf("<%s:%s>", fileTypeName, FileOf(v).Name())
 }
 
-// NewStatValue is the frozen record fs.stat and file.stat() answer: facts about a file at one moment.
-func NewStatValue(fi os.FileInfo) core.Value {
+// NewStatValue is the frozen record fs.stat and file.stat() (ctx) answer: facts about a file at one moment. A
+// modification time outside years 1…9999 — the file system's data, which no time can hold — raises io.
+func NewStatValue(ctx string, fi os.FileInfo) (core.Value, error) {
+	if !core.TimeInRange(fi.ModTime()) {
+		return core.Undefined, errs.NewIOError(ctx, fmt.Errorf("modification time %s is outside years 1..9999", fi.ModTime().UTC().Format(time.RFC3339Nano)))
+	}
 	return core.NewRecordValue(map[string]core.Value{
 		"name":      core.NewStringValue(fi.Name()),
 		"mtime":     core.NewTimeValue(fi.ModTime()),
 		"size":      core.IntValue(fi.Size()),
 		"mode":      core.IntValue(int64(fi.Mode())),
 		"directory": core.BoolValue(fi.IsDir()),
-	}, true)
+	}, true), nil
 }

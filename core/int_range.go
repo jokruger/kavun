@@ -153,15 +153,18 @@ func NewStaticIntRangeValue(o *IntRange) Value {
 // ```
 //
 // - There is **no one-argument count form**: one argument is a range or a components record, so `range(5)`
-// raises `invalid_argument_type` (`argument x expects type range, dict or record, got int`). Write `range(0, 5)`.
+// raises `conversion` (`cannot convert int to range: no conversion exists`), as every free conversion of a value
+// with no counterpart does. Write `range(0, 5)`.
 // - `range(r)` on a range answers `r`: a constructor on its own type answers a copy, and a range is immutable,
 // so it is its own copy (`range(1..4)` is `range(1, 4)`).
 // - `step` must be greater than zero; `range(1, 10, 0)` and `range(1, 10, -2)` raise `invalid_value`
 // (`range step must be greater than 0`). Descending sequences come from `start > stop`, never from a
-// negative step.
+// negative step. A components record with such a step is the conversion's input, so `range({start: 1, stop: 10,
+// step: 0})` raises `conversion`.
 // - The element count must fit an `int`: a range is an int sequence, so its `len()` is an int.
 // `range(-9223372036854775807, 9223372036854775807)` holds 2⁶⁴−2 elements and raises `invalid_value`
-// (`… holds more elements than an int can count`) — in every spelling (`a..b`, `range(rec)` too). With a step of
+// (`… holds more elements than an int can count`) — in every spelling (`a..b` too; from a components record the
+// conversion refuses it, `conversion`). With a step of
 // 2 or more the same bounds are fine: `range(-9223372036854775807, 9223372036854775807, 2).len()` is
 // `9223372036854775807`. Every closed form on a range that constructed is exact up to the int64 edges.
 //
@@ -831,9 +834,10 @@ func intRangeProgressionSum(n, first, last int64) (int64, error) {
 }
 
 // intRangeCodePoints reads the elements as code points for string()/runes(): element-wise and all-or-nothing, each
-// must be in the rune domain (a scalar value or an octet escape), read as an element store reads an int — the
+// must be in the rune domain (a scalar value or an octet escape), converted as rune(n) converts an int — the
 // array's element list shares the rule (ElementsToRunes). An element outside fails the whole conversion with bad,
-// the range's invalid_value (never a silent U+FFFD); err is a range too long to materialize.
+// a conversion error naming the element and the range (never a silent U+FFFD); err is a range too long to
+// materialize.
 //
 // PURE by contract.
 func intRangeCodePoints(name string, v Value) (rs []rune, bad error, err error) {
@@ -844,7 +848,7 @@ func intRangeCodePoints(name string, v Value) (rs []rune, bad error, err error) 
 	rs = make([]rune, len(elems))
 	for i, t := range elems {
 		if !text.IntInRuneDomain(t) {
-			return nil, runeRangeError(name, t), nil
+			return nil, elementRangeConvError(intRangeTypeName, name, i, runeRangeDetail(t)), nil
 		}
 		rs[i] = rune(t)
 	}
@@ -879,8 +883,8 @@ func intRangeTypeIterator(v Value) (Value, error) {
 
 // RangeFromComponents rebuilds a range from {start, stop[, step]}, the map of a record or a dict (from, its type
 // name) converted to a range: start and stop are required, step defaults to 1. The way back from r.components().
-// The map is the conversion's input: an unknown key, a missing required one or a part that is no int raises
-// conversion (componentsError).
+// The map is the conversion's input: an unknown key, a missing required one, a part that is no int, a step that is
+// not positive or a range an int cannot count raises conversion (componentsError).
 func RangeFromComponents(from string, m map[string]Value) (Value, error) {
 	// sorted, so several unknown keys always name the same one (see TimeFromComponents)
 	for _, k := range slices.Sorted(maps.Keys(m)) {
@@ -922,7 +926,16 @@ func RangeFromComponents(from string, m map[string]Value) (Value, error) {
 	if !ok {
 		step = 1
 	}
-	return NewIntRange(start, stop, step)
+	// the conversion refuses a record with no range counterpart, so the kind is the conversion's (as range(0, 3, 0)
+	// is the builtin's parameter check, invalid_value)
+	if step <= 0 {
+		return Undefined, componentsError(from, "range", fmt.Sprintf("%s must be greater than 0, got %d", componentPart(from, "step"), step))
+	}
+	if intRangeSize(start, stop, step) > math.MaxInt64 {
+		return Undefined, componentsError(from, "range", fmt.Sprintf("%s holds more elements than an int can count",
+			intRangeSource(start, stop, step)))
+	}
+	return NewIntRangeValue(start, stop, step), nil
 }
 
 // intRangeMaterialize expands the range's elements for members that need positional scans, holding the count to

@@ -756,7 +756,7 @@ func TestHostCallableKeepsEqualityAndTruth(t *testing.T) {
 		// the index, a key write and get refuse it as they refuse a date
 		expectErrorHint(t, `out = dict({"Counter(3)": 1})[n]`, opts(), "invalid_index_type: (key access) expected string, got counter", "")
 		expectErrorHint(t, `d := dict({}); d[n] = 1`, opts(), "invalid_index_type: (key assign) expected string, got counter", "")
-		expectErrorHint(t, `out = dict({"Counter(3)": 1}).get(n, 0)`, opts(), "invalid_index_type: (get) argument key expects type string | array | range, got counter", "")
+		expectErrorHint(t, `out = dict({"Counter(3)": 1}).get(n, 0)`, opts(), "invalid_index_type: (get) argument key expects type string | array, got counter", "")
 		expectErrorHint(t, `out = {"Counter(3)": 1}[n]`, opts(), "invalid_index_type: (key access) expected string, got counter", "")
 		expectErrorHint(t, `out = dict({"2026-01-01": 1})[d"2026-01-01"]`, opts(), "invalid_index_type: (key access) expected string, got date", "")
 		expectErrorHint(t, `out = n in "ab"`, opts(), "invalid_argument_type: (in) argument expects type text content (symbols, octets, or text), got counter", "")

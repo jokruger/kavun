@@ -1226,9 +1226,9 @@ func stringUnique(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Cut into pieces of the given widths, then what remains: `k` widths answer `k + 1` strings.
 //
-// Each width is a count of symbols, an int; an array or a range argument is a list of widths and contributes its
-// elements (`s.cut([4, 2])`, `s.cut(layout)`, `s.cut(4, [2, 2])`; a list inside a list raises
-// `invalid_value`). The pieces are taken in order, and the last one holds what remains after the last width
+// Each width is a count of symbols, an int, one per argument; a list of widths is spread into the call
+// (`s.cut(layout...)`, `s.cut(4, rest...)`) — an array or a range argument raises `invalid_argument_type`, with the
+// hint to spread it: a member never unpacks a collection. The pieces are taken in order, and the last one holds what remains after the last width
 // — possibly empty — so the result always has one piece more than there are widths and nothing is dropped;
 // `s.cut()` answers `[s]`. A width of `0` is an empty piece, a width of `1` a one-symbol string. A negative width
 // raises `invalid_value`, and a width past what remains raises `index_out_of_bounds`, as a strict
@@ -1244,14 +1244,15 @@ func stringUnique(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // y, m, d := "20261201".cut(4, 2)
 // m                                // => "12"
 // layout := [4, 2]
-// "20261201T10".cut(layout)        // => ["2026", "12", "01T10"]
+// "20261201T10".cut(layout...)     // => ["2026", "12", "01T10"]
+// "20261201T10".cut(layout)        // Error: invalid_argument_type — hint: spread it: x.cut(xs...)
 // "2026".cut(4)                    // => ["2026", ""]
 // "héllo".cut(2)                   // => ["hé", "llo"]
 // "abc".cut(2, 2)                  // Error: index_out_of_bounds
 // "abc".cut(-1)                    // Error: invalid_value
 // ```
 //
-//kavun:member cut pure func(int | array | range ...widths) array
+//kavun:member cut pure func(int ...widths) array
 func stringCut(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	ends, err := readCutWidths(id.String(), args, int(v.Data), false)
 	if err != nil {
@@ -1269,14 +1270,15 @@ func stringCut(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 //
 // ```go
 // "20261201".cut_exact(4, 2, 2)    // => ["2026", "12", "01"]
-// y, m, d := "20261201".cut_exact(4, [2, 2])
+// rest := [2, 2]
+// y, m, d := "20261201".cut_exact(4, rest...)
 // d                                // => "01"
 // "".cut_exact()                   // => []
 // "20261201".cut_exact(4, 2)       // Error: invalid_value
 // "2026120".cut_exact(4, 2, 2)     // Error: index_out_of_bounds
 // ```
 //
-//kavun:member cut_exact pure func(int | array | range ...widths) array
+//kavun:member cut_exact pure func(int ...widths) array
 func stringCutExact(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	ends, err := readCutWidths(id.String(), args, int(v.Data), true)
 	if err != nil {

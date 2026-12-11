@@ -26,7 +26,10 @@ an overlap repeats — whether it is constructed or computed. Nothing normalizes
 the fraction the instant carries (RFC3339Nano), used by `.string()`, f-strings, and the default
 `format()`.
 
-`time` values are immutable. The range is years 1…9999.
+`time` values are immutable. The range is years 1…9999, read both in the value's own zone and in UTC, so every
+view of a time (`utc()`, `components()`, `date()`, `unix()`) stays in it. Every way to make one checks: text or a
+number naming an instant outside raises `conversion` (a `t"…"` literal does not parse), arithmetic and a zone
+change whose result leaves it raise `invalid_value`.
 
 The calendar accessors are all zero-argument, answered in the value's own zone.
 
@@ -101,8 +104,10 @@ default is given:
 
 A `dict` or `record` converts through the **components** reading — the same shape `components()` answers.
 Every key is optional and defaults to the zero value's part; nothing normalizes. The record is the conversion's
-input, so an unknown key and a part of the wrong type raise `conversion`, naming the part (`r.month`): every part
-is an `int` (a `byte` or a `bool` taken as one), `zone` is text (a string, runes, bytes, a rune or a byte):
+input, so an unknown key, a part of the wrong type, a year outside 1…9999 and a zone that does not exist raise
+`conversion`, naming the part (`r.month`): every part is an `int` (a `byte` or a `bool` taken as one), `zone` is
+text (a string, runes, bytes, a rune or a byte). A month, a day or a clock part the calendar refuses, a clock a
+daylight-saving gap skips and a `zone_offset` out of range are the calendar's own checks, `invalid_value`:
 
 ```go
 time({year: 2026, month: 8, day: 29})                       // => time("2026-08-29T00:00:00Z")
@@ -114,6 +119,8 @@ time({year: 2026, month: 2.0})                              // Error: conversion
 time({year: 2026, zone: u"Europe/Kyiv"})                    // => time("2026-01-01T00:00:00+02:00") — a runes zone
 time({year: 2026, zone: 2})                                 // Error: conversion: r.zone is int, not text
 time({year: 2026, month: 1, day: 32})                       // Error: invalid_value: (time) day 32 out of range 1..31
+time({year: 10000})                                         // Error: conversion: r.year 10000 out of range 1..9999
+time({year: 2026, zone: "Mars/Base"})                       // Error: conversion: r.zone: unknown time zone Mars/Base
 ```
 
 `zone` makes the parts a wall clock in that zone, and the **one-instant rule** applies:
@@ -127,7 +134,7 @@ time({year: 2026, month: 10, day: 25, hour: 3, minute: 30, zone: "Europe/Kyiv", 
 // => time("2026-10-25T03:30:00+02:00") — the second 03:30
 ```
 
-`zone` and `zone_offset` together must agree; `"Local"`, `""` and unknown names raise.
+`zone` and `zone_offset` together must agree; `"Local"`, `""` and unknown names raise `conversion`.
 
 ### Numbers
 
@@ -149,7 +156,14 @@ decimal("1700000000.25").time()     // => time("2023-11-14T22:13:20.25Z")
 ```
 
 Every numeric conversion answers in **UTC** — an integer timestamp is host-independent, so its wall-clock
-reading must be too.
+reading must be too. A timestamp outside the range (years 1…9999) has no time and raises `conversion`, or answers
+the member's default:
+
+```go
+time(253402300800)                  // Error: conversion: cannot convert int to time — one second past 9999
+(253402300800).time(undefined)      // => undefined
+time(1e12)                          // Error: conversion: cannot convert float to time
+```
 
 ### The free constructor and the clock
 
@@ -173,9 +187,9 @@ is the only world read: it comes from the [`clock`](../modules/clock.md) module 
 
 | expression | result | meaning |
 | --- | --- | --- |
-| `t + n` / `n + t` | `time` | `n` is a duration in **nanoseconds**; a `bool` is 0 / 1 of them |
-| `t - n` | `time` | back by `n` nanoseconds |
-| `t2 - t1` | `int` | the elapsed nanoseconds |
+| `t + n` / `n + t` | `time` | `n` is a duration in **nanoseconds**; a `bool` is 0 / 1 of them; a result outside years 1…9999 raises `invalid_value` |
+| `t - n` | `time` | back by `n` nanoseconds; a result outside the range raises `invalid_value` |
+| `t2 - t1` | `int` | the elapsed nanoseconds; a distance past an `int` (about ±292 years) raises `invalid_value` |
 | `t1 < t2` (`<=` `>` `>=`) | `bool` | ordering of instants |
 | `t == x` / `t != x` | `bool` | instant equality; `false`/`true` against any non-time |
 | `n - t` | raises | an int minus an instant has no meaning |
@@ -193,6 +207,7 @@ t + true                  // => time("2026-08-29T15:04:05.12345679Z") — one na
 t2 - t                    // => 3600000000000 — one hour, in nanoseconds
 t < t2                    // => true
 t == t                    // => true
+t"9999-12-31T23:59:59Z" + 1000000000   // Error: invalid_value — arithmetic raises rather than wraps
 ```
 
 A duration is exact elapsed time; to move by **calendar** days or months, use the arithmetic members below.
@@ -513,7 +528,8 @@ kyiv.in_zone("")      // Error: invalid_value: (in_zone) a zone name is required
 ```
 
 `in_zone(zone)`/`utc()` move the *view*, never the instant. Zone survives arithmetic: `(kyiv + n)` and
-`kyiv.add_days(n)` keep the Kyiv view.
+`kyiv.add_days(n)` keep the Kyiv view. A view whose year leaves 1…9999 raises `invalid_value`
+(`t"9999-12-31T23:00:00Z".in_zone("Pacific/Kiritimati")` reads year 10000); `utc()` never does.
 
 <a id="int"></a>
 ### `int([int ?default]) int ?value`
@@ -671,6 +687,13 @@ Answer the milliseconds since 1970-01-01T00:00:00Z, floored; see [`unix`](#unix)
 ### `unix_nano() int`
 
 Answer the nanoseconds since 1970-01-01T00:00:00Z, floored; see [`unix`](#unix).
+
+An `int` of nanoseconds reaches 1677-09-21 … 2262-04-11: a time outside raises `invalid_value`, never wraps.
+
+```go
+t"2026-01-01T00:00:00Z".unix_nano()   // => 1767225600000000000
+t"9999-12-31T00:00:00Z".unix_nano()   // Error: invalid_value
+```
 
 <a id="utc"></a>
 ### `utc() time`

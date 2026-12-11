@@ -19,6 +19,7 @@ import (
 	"github.com/jokruger/kavun/fspec"
 	"github.com/jokruger/kavun/internal/seq"
 	"github.com/jokruger/kavun/internal/text"
+	"github.com/jokruger/kavun/internal/timetext"
 )
 
 // MutabilityNameHook answers a container's type name by its mutability: name for a mutable value, immutableName
@@ -34,68 +35,31 @@ func MutabilityNameHook(name, immutableName string) func(Value) string {
 
 // readCutWidths reads the widths of cut / cut_exact against a receiver of length positions and answers where each
 // piece ends: one end per width, in order, then — for cut (exact false) — length itself, the piece that holds what
-// remains. Each argument is a width, an int parameter (IntArg), or an array or range of widths contributing its
-// elements (an element that is no width — a list inside a list, text — raises invalid_value naming it, PartError:
-// the array is accepted, its parts must be ints). A negative width raises invalid_value; a width past
-// what remains raises index_out_of_bounds, as a strict slice bound does; for cut_exact, positions left over after
-// the last width raise invalid_value. The widths are read one at a time and every width but 0 advances the position,
-// so nothing proportional to a huge range is read or allocated before a width runs past the end.
+// remains. Each argument is one width, an int parameter (IntArg); a member never unpacks a collection (P-11), so an
+// array or a range of widths raises invalid_argument_type with the hint to spread it (cutListHint). A negative width
+// raises invalid_value; a width past what remains raises index_out_of_bounds, as a strict slice bound does; for
+// cut_exact, positions left over after the last width raise invalid_value.
 func readCutWidths(name string, args []Value, length int, exact bool) ([]int, error) {
 	ends := make([]int, 0, len(args)+1)
 	at := 0
-	width := func(w int64) error {
+	for _, a := range args {
+		w, err := IntArg(name, "widths", a)
+		if err != nil {
+			if a.Type == value.Array || a.Type == value.IntRange {
+				e := paramTypeError(name, "widths", "int", a)
+				e.Hint = cutListHint(name, a)
+				return nil, e
+			}
+			return nil, err
+		}
 		switch {
 		case w < 0:
-			return errs.NewInvalidValueError(fmt.Sprintf("(%s) width %d at position %d is negative", name, w, at))
+			return nil, errs.NewInvalidValueError(fmt.Sprintf("(%s) width %d at position %d is negative", name, w, at))
 		case w > int64(length-at):
-			return errs.NewSliceBoundError(name, fmt.Sprintf("width %d at position %d out of range: %d remain of length %d", w, at, length-at, length))
-		}
-		if _, err := seq.AllocLen(name, int64(len(ends))+2); err != nil {
-			return err
+			return nil, errs.NewSliceBoundError(name, fmt.Sprintf("width %d at position %d out of range: %d remain of length %d", w, at, length-at, length))
 		}
 		at += int(w)
 		ends = append(ends, at)
-		return nil
-	}
-	for i, a := range args {
-		switch a.Type {
-		case value.Array:
-			for j, e := range (*Array)(a.Ptr).Elements {
-				pos := fmt.Sprintf("widths[%d][%d]", i, j) // element j of the argument i of the rest widths
-				if IsKeyList(e) {
-					err := paramTypeError(name, pos, "int", e)
-					err.Message += ": a list of widths cannot hold a list"
-					return nil, PartError(err)
-				}
-				w, err := IntArg(name, pos, e)
-				if err != nil {
-					return nil, PartError(err)
-				}
-				if err := width(w); err != nil {
-					return nil, err
-				}
-			}
-		case value.IntRange:
-			r := (*IntRange)(a.Ptr)
-			for j := range r.Len() {
-				w, _ := r.Get(j)
-				if err := width(w); err != nil {
-					return nil, err
-				}
-			}
-		case value.Int, value.Byte, value.Bool:
-			w, err := IntArg(name, "widths", a)
-			if err != nil {
-				return nil, err
-			}
-			if err := width(w); err != nil {
-				return nil, err
-			}
-		default:
-			e := paramTypeError(name, "widths", "int | array | range", a)
-			e.Hint = intParamHint(a)
-			return nil, e
-		}
 	}
 	if !exact {
 		return append(ends, length), nil
@@ -1001,6 +965,24 @@ func componentInt(from, to, key string, v Value) (int64, error) {
 	return n, nil
 }
 
+// componentYear reads the year of a components input of type from converted to (date, time): an int, 1970 when
+// absent; a year outside 1…9999 is no year of a date or a time, so the conversion refuses it (conversion), where a
+// month or a day the calendar refuses is the calendar's check (invalid_value).
+func componentYear(from, to string, m map[string]Value) (int, error) {
+	v, ok := m["year"]
+	if !ok {
+		return 1970, nil
+	}
+	n, err := componentInt(from, to, "year", v)
+	if err != nil {
+		return 0, err
+	}
+	if n < timetext.MinYear || n > timetext.MaxYear {
+		return 0, componentsError(from, to, fmt.Sprintf("%s %d out of range %d..%d", componentPart(from, "year"), n, timetext.MinYear, timetext.MaxYear))
+	}
+	return int(n), nil
+}
+
 // WithDefault is withDefault for the natives outside core — the builtin modules' functions and the members of their
 // owned types — so a trailing default is read one way everywhere.
 func WithDefault(args []Value, at int, read func(Value) (Value, error), earlier func() error) ([]Value, error) {
@@ -1165,7 +1147,8 @@ func MapToSortedEntries(m map[string]Value) []Value {
 
 // ElementsToRunes converts an element container's content to symbols for the conversion name (string, runes): each
 // element is converted as the scalar conversion rune(e) converts it — a rune as itself; an int by value, a code
-// point stored and anything outside the rune domain raising invalid_value naming the range, never wrapped; any other
+// point stored and anything outside the rune domain raising conversion naming the element and the range, never
+// wrapped (the conversion refuses, so the kind is the conversion's — as rune(n)'s); any other
 // element through its own rune conversion (a byte's symbol). A bool has none (a rune is a unit of text, not a
 // number), so it fails the conversion as rune(true) does. All-or-nothing: an element with no rune conversion fails
 // the whole conversion (a conversion error), with no partial result and no substituted placeholder.
@@ -1178,7 +1161,7 @@ func ElementsToRunes(name string, elems []Value) ([]rune, error) {
 		case value.Int:
 			n, _ := e.AsInt()
 			if !text.IntInRuneDomain(n) {
-				return nil, runeRangeError(name, n)
+				return nil, elementRangeConvError(arrayTypeName, name, i, runeRangeDetail(n))
 			}
 			rs[i] = rune(n)
 			continue
@@ -1193,16 +1176,16 @@ func ElementsToRunes(name string, elems []Value) ([]rune, error) {
 }
 
 // ElementsToBytes is ElementsToRunes' octet twin (bytesStoreValue's reading, octetElement): an int, or a bool as
-// 0 / 1, stores in [0, 255] and raises invalid_value naming the range outside it; an element with no octet fails
-// the whole conversion (a conversion error naming the element).
+// 0 / 1, stores in [0, 255] and raises conversion naming the element and the range outside it; an element with no
+// octet fails the whole conversion (a conversion error naming the element).
 //
 // PURE by contract.
 func ElementsToBytes(name string, elems []Value) ([]byte, error) {
 	bs := make([]byte, len(elems))
 	for i, e := range elems {
-		b, ok, err := octetElement(name, e)
-		if err != nil {
-			return nil, err
+		b, ok, n, outside := octetElement(e)
+		if outside {
+			return nil, elementRangeConvError(arrayTypeName, name, i, byteRangeDetail(n))
 		}
 		if !ok {
 			return nil, errs.NewConversionError(arrayTypeName, name, fmt.Sprintf("element %d is %s, not an octet", i, e.TypeName()))
@@ -1212,23 +1195,34 @@ func ElementsToBytes(name string, elems []Value) ([]byte, error) {
 	return bs, nil
 }
 
-// octetElement reads one element of an array read as octets — by the conversion bytes(xs), name; OctetsArg reads
-// no array, it only asks here whether bytes(xs) would answer, for its hint — as a store into a bytes element reads it (bytesStoreValue): an int, or a bool as 0 / 1, in [0, 255] — outside it
-// raises invalid_value naming the range, never wraps; any other element through its own byte conversion (a byte,
-// an ASCII rune or an escape) — false when it has none (text, a float, …).
+// octetElement reads one element of an array read as octets — by the conversion bytes(xs); OctetsArg reads no
+// array, it only asks here whether bytes(xs) would answer, for its hint — as a store into a bytes element reads it
+// (bytesStoreValue): an int, or a bool as 0 / 1, in [0, 255] — outside it outside is true and n the int, never
+// wrapped; any other element through its own byte conversion (a byte, an ASCII rune or an escape) — ok false when
+// it has none (text, a float, …).
 //
 // PURE by contract.
-func octetElement(name string, e Value) (byte, bool, error) {
+func octetElement(e Value) (b byte, ok bool, n int64, outside bool) {
 	switch e.Type {
 	case value.Int, value.Bool:
-		n, _ := e.AsInt()
+		n, _ = e.AsInt()
 		if n < 0 || n > 255 {
-			return 0, false, byteRangeError(name, n)
+			return 0, false, n, true
 		}
-		return byte(n), true, nil
+		return byte(n), true, n, false
 	}
-	b, ok := e.AsByte()
-	return b, ok, nil
+	b, ok = e.AsByte()
+	return b, ok, 0, false
+}
+
+// elementRangeConvError is the refusal of the list conversion to (bytes, runes, string) of a from (array, range)
+// whose element i is an int with no counterpart in to's element type (detail, byteRangeDetail / runeRangeDetail):
+// conversion, naming the element and the range — the conversion refuses, so the kind is the conversion's, as
+// byte(300)'s is; a store into an element slot raises invalid_value instead (byteRangeError).
+//
+// PURE by contract.
+func elementRangeConvError(from, to string, i int, detail string) error {
+	return errs.NewConversionError(from, to, fmt.Sprintf("element %d: %s", i, detail))
 }
 
 // byteRangeError is the refusal of an int n outside [0, 255] stored into a bytes element or read as one octet by
@@ -1261,8 +1255,7 @@ func runeRangeDetail(n int64) string {
 // elementsConvResult answers an array's element-list conversion name (string, runes, bytes, dict, record) given the
 // reading's error (ElementsToRunes / ElementsToBytes / ElementsToEntries) and its result: an element that does not
 // convert answers the trailing
-// default when one is given — a value out of range included — and raises otherwise (a conversion error, or the
-// range's invalid_value).
+// default when one is given — a value out of range included — and raises otherwise (a conversion error).
 //
 // PURE by contract.
 func elementsConvResult(args []Value, err error, res func() Value) (Value, error) {
@@ -1325,6 +1318,26 @@ func ConvMember(name string, from string, args []Value, ok bool, res Value) (Val
 		return args[0], nil
 	}
 	return Undefined, errs.NewConversionError(from, name, "")
+}
+
+// convMemberDetail is ConvMember for a conversion that names why it refuses: detail is "" when the conversion
+// answers res, else the reason, kept in the conversion error's message (P-22) — the default, when given, answers it.
+func convMemberDetail(name string, from string, args []Value, detail string, res Value) (Value, error) {
+	if len(args) > 1 {
+		return Undefined, ErrArgCount
+	}
+	if detail == "" {
+		return res, nil
+	}
+	if len(args) == 1 {
+		return args[0], nil
+	}
+	return Undefined, errs.NewConversionError(from, name, detail)
+}
+
+// timeRangeDetail is the reason a timestamp converted to t has no time: its year, outside 1…9999.
+func timeRangeDetail(t time.Time) string {
+	return fmt.Sprintf("year %d out of range %d..%d", t.UTC().Year(), timetext.MinYear, timetext.MaxYear)
 }
 
 // joinElementsToString stringifies each element via AsString (the same coercion used by the `+` operator) and joins

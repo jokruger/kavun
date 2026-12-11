@@ -277,7 +277,7 @@ const uuidGregorianOffset = 122192928000000000
 
 // uuidTimestamp is the instant a uuid's timestamp field holds: only the RFC 9562 variant (octet 8 is 10xxxxxx) defines
 // the version field, and only versions 1 and 6 (60-bit count of 100 ns since 1582-10-15) and 7 (48-bit unix
-// milliseconds) carry a timestamp. The time is UTC.
+// milliseconds) carry a timestamp. The time is UTC; a version 7 timestamp past year 9999 has no time.
 func uuidTimestamp(u uuid.UUID) (time.Time, error) {
 	if u[8]>>6 != 2 {
 		return time.Time{}, fmt.Errorf("not an RFC 9562 uuid (variant bits %02b), so it has no timestamp", u[8]>>6)
@@ -292,7 +292,11 @@ func uuidTimestamp(u uuid.UUID) (time.Time, error) {
 			int64(u[4])<<20 | int64(u[5])<<12 | int64(u[6]&0x0f)<<8 | int64(u[7])
 	case 7: // unix_ts_ms(48); rand_a is not read: another generator may hold anything there
 		ms := int64(u[0])<<40 | int64(u[1])<<32 | int64(u[2])<<24 | int64(u[3])<<16 | int64(u[4])<<8 | int64(u[5])
-		return time.UnixMilli(ms).UTC(), nil
+		t := time.UnixMilli(ms).UTC()
+		if !TimeInRange(t) { // the 48-bit field reaches year 10889
+			return time.Time{}, fmt.Errorf("its timestamp is in year %d, outside years 1..9999", t.Year())
+		}
+		return t, nil
 	default:
 		return time.Time{}, fmt.Errorf("version %d has no timestamp (only 1, 6 and 7 do)", ver)
 	}

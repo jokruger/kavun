@@ -282,10 +282,10 @@ func Test_builtinRange(t *testing.T) {
 			wantedErr: "conversion: cannot convert record to range: component start is required"},
 
 		{name: "single int arg", args: []core.Value{core.IntValue(1)},
-			wantedErr: "invalid_argument_type: (range) argument x expects type range | dict | record, got int"},
+			wantedErr: "conversion: cannot convert int to range: no conversion exists"},
 
 		{name: "4 args", args: []core.Value{core.IntValue(0), core.IntValue(1), core.IntValue(1), core.IntValue(1)},
-			wantedErr: "wrong_num_arguments: (range) expected () | (range | dict | record x) | (int start, int stop, int step = 1), got (int, int, int, int)"},
+			wantedErr: "wrong_num_arguments: (range) expected () | (any x) | (int start, int stop, int step = 1), got (int, int, int, int)"},
 
 		{name: "invalid start", args: []core.Value{core.NewStringValue(""), core.NewStringValue("")},
 			wantedErr: "invalid_argument_type: (range) argument start expects type int, got string"},

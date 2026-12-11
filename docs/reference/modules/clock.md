@@ -91,5 +91,5 @@ A distance that does not fit an `int` duration (about ±292 years) raises `inval
 clock := import("clock")
 clock.until(time(0)) < 0                        // => true — the epoch is in the past
 clock.until("2000-01-01T00:00:00Z".time()) < 0  // => true
-clock.until(time(9223372036854775807))          // Error: invalid_value
+clock.until(t"9999-12-31T00:00:00Z")            // Error: invalid_value
 ```

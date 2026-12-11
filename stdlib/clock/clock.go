@@ -77,7 +77,7 @@ func clockSince(_ core.VM, args []core.Value) (core.Value, error) {
 // clock := import("clock")
 // clock.until(time(0)) < 0                        // => true — the epoch is in the past
 // clock.until("2000-01-01T00:00:00Z".time()) < 0  // => true
-// clock.until(time(9223372036854775807))          // Error: invalid_value
+// clock.until(t"9999-12-31T00:00:00Z")            // Error: invalid_value
 // ```
 //
 //kavun:fn until slot=2 impure func(time t) int

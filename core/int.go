@@ -283,7 +283,7 @@ var TypeInt = ValueTypeDescr{
 	AsDecimal:    func(v Value) (dec128.Dec128, bool) { return dec128.FromInt64(int64(v.Data)), true }, // PURE by contract
 	AsBool:       func(v Value) (bool, bool) { return v.Data != 0, true },                              // PURE by contract
 	AsRune:       intTypeAsRune,                                                                        // PURE by contract
-	AsTime:       func(v Value) (time.Time, bool) { return time.Unix(int64(v.Data), 0).UTC(), true },   // PURE by contract
+	AsTime:       intTypeAsTime,                                                                        // PURE by contract
 	AsDate:       intTypeAsDate,                                                                        // PURE by contract
 	AsByte:       intTypeAsByte,                                                                        // PURE by contract
 
@@ -656,6 +656,15 @@ func intTypeUnaryOp(v Value, op token.Token) (Value, error) {
 	}
 
 	return Undefined, errs.NewInvalidUnaryOperatorError(op.String(), v.TypeName())
+}
+
+// intTypeAsTime reads the int as unix seconds, UTC; a year outside the time range (1…9999) has no time and declines,
+// which the conversion raises as conversion.
+//
+// PURE by contract
+func intTypeAsTime(v Value) (time.Time, bool) {
+	t := time.Unix(int64(v.Data), 0).UTC()
+	return t, TimeInRange(t)
 }
 
 // intTypeAsDate reads an int as epoch days (civil.FromDays), failing outside 0001-01-01…9999-12-31.

@@ -557,8 +557,8 @@ func floatTypeAsBool(v Value) (bool, bool) {
 // LOSSY, unavoidably: float64 has ~15-16 significant digits and a present-day timestamp already
 // spends 10 on the seconds, so the fraction survives to roughly microsecond precision and not
 // exactly -- 1704067200.123 lands on 1704067200.122999906. Use decimal (exact to nanoseconds) or
-// int.time_nano() when the sub-second part has to be right. NaN/Inf and out-of-int64-range values
-// decline, which surfaces as time(x) -> undefined or the time(x, fallback) default.
+// int.time_nano() when the sub-second part has to be right. NaN/Inf and a year outside the time range (1…9999)
+// decline, which the conversion raises as conversion (or answers the member's default).
 func floatTypeAsTime(v Value) (time.Time, bool) {
 	f := math.Float64frombits(v.Data)
 	if math.IsNaN(f) || math.IsInf(f, 0) {
@@ -569,7 +569,8 @@ func floatTypeAsTime(v Value) (time.Time, bool) {
 		return time.Time{}, false
 	}
 	nsec := math.Round((f - sec) * 1e9)
-	return time.Unix(int64(sec), int64(nsec)).UTC(), true
+	t := time.Unix(int64(sec), int64(nsec)).UTC()
+	return t, TimeInRange(t)
 }
 
 func floatTypeAsString(v Value) (string, bool) {

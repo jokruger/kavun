@@ -342,8 +342,8 @@ var multiForm = map[string][]signature.Reading{
 		rd(signature.Param{Name: "start", Type: "int", Optional: 1, Marked: true, Default: "0"}),
 		{Rest: "items", RestType: "bytes | byte", Params: []signature.Param{{Name: "start", Type: "int"}, {Name: "delete_count", Type: "int"}}},
 	},
-	"() | (range | dict | record x) | (int start, int stop, int step = 1)": {
-		rd(), rd(signature.Param{Name: "x", Type: "range | dict | record"}),
+	"() | (any x) | (int start, int stop, int step = 1)": {
+		rd(), rd(signature.Param{Name: "x", Type: "any"}),
 		rd(signature.Param{Name: "start", Type: "int"}, signature.Param{Name: "stop", Type: "int"},
 			signature.Param{Name: "step", Type: "int", Optional: 1, Marked: true, Default: "1"}),
 	},
@@ -374,8 +374,8 @@ var multiForm = map[string][]signature.Reading{
 		rd(typed("flows", "array"), typed("convention", "string"), typed("scale", "int"), typed("mode", "string")),
 		rd(typed("flows", "array"), typed("convention", "string"), typed("solver", "record | dict"), typed("scale", "int"), typed("mode", "string")),
 	},
-	"() | (string text) | (array bands, decimal min, decimal max)": {
-		rd(), rd(typed("text", "string")), rd(typed("bands", "array"), typed("min", "decimal"), typed("max", "decimal")),
+	"() | (string table) | (array bands, decimal min, decimal max)": {
+		rd(), rd(typed("table", "string")), rd(typed("bands", "array"), typed("min", "decimal"), typed("max", "decimal")),
 	},
 	"(function f, int scale, string mode) | (function f, record | dict solver, int scale, string mode)": {
 		rd(typed("f", "function"), typed("scale", "int"), typed("mode", "string")),

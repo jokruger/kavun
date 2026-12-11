@@ -640,6 +640,10 @@ func TestUndefinedOperand(t *testing.T) {
 		expectRun(t, `x := undefined; out = x != undefined && x < 3`, opts, false)
 		expectRun(t, `r := {a: 1}; out = r.?age != undefined && r.?age >= 18`, opts, false)
 		expectRun(t, `out = dict({a: 1}).get("k", 0) + 1`, opts, 1)
+		// a range is a list of int keys, which a dict never holds: get / pick declare string | array and refuse a
+		// range as a type, with the index's kind and no advice
+		expectErrorHint(t, `dict({a: 1}).get(0..2)`, opts, "invalid_index_type: (get) argument key expects type string | array, got range", "")
+		expectErrorHint(t, `dict({a: 1}).pick(0..2, 0)`, opts, "invalid_index_type: (pick) argument keys expects type string | array, got range", "")
 		expectRun(t, `out = {a: 1}.?k.int(0) + 1`, opts, 1)
 		expectRun(t, `x := undefined; x ?= 0; x += 1; out = x`, opts, 1)
 		expectRun(t, `xs := [3, undefined, 4]; out = xs.remove(undefined).sum()`, opts, 7)
@@ -1198,7 +1202,8 @@ d := dict({x: 1, y: 2})
 // The member twins agree with the syntax they mirror, message for message: x[k] ≡ x.get(k), x[ks] ≡ x.get(ks),
 // x@(ks) ≡ x.pick(ks) on every receiver that has the members — except one key of a type the receiver refuses: both
 // raise invalid_index_type, the member's message naming its parameter and declared type (`(get) argument key expects
-// type int | array | range, got string`), the syntax's the operation.
+// type int | array | range, got string`), the syntax's the operation; and a range given to a dict's member, which
+// declares `string | array` (a range is a list of int keys a dict never holds): refused the same way.
 func TestIndexMemberParity(t *testing.T) {
 	probe := `
 try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = "!" + e.kind() + ": " + string(e.value()) } }(); r := f(); result = type_name(r) + " " + format(r) }
@@ -1220,7 +1225,8 @@ try := func(f) any result { defer func(){ e := recover(); if e != undefined { re
 				a, _ := outs[0].AsString()
 				b, _ := outs[1].AsString()
 				const refused = "!invalid_index_type: "
-				if list := k[0] == '[' || strings.Contains(k, ".."); !list && strings.HasPrefix(a, refused) {
+				keyedRange := strings.HasPrefix(x, "dict(") && strings.Contains(k, "..")
+				if list := k[0] == '[' || strings.Contains(k, ".."); (!list || keyedRange) && strings.HasPrefix(a, refused) {
 					name, param := "get", "key"
 					if p[1] == `v.pick(k)` {
 						name, param = "pick", "keys"
@@ -1243,9 +1249,26 @@ try := func(f) any result { defer func(){ e := recover(); if e != undefined { re
 func TestCut(t *testing.T) {
 	expectRun(t, `out = "20261201".cut(4, 2)`, nil, ARR{"2026", "12", "01"})
 	expectRun(t, `y, m, d := "20261201".cut_exact(4, 2, 2); out = [y, m, d]`, nil, ARR{"2026", "12", "01"})
-	expectRun(t, `layout := [4, 2]; out = "20261201".cut(layout)`, nil, ARR{"2026", "12", "01"})
-	expectRun(t, `out = "20261201".cut(4, [2, 2])`, nil, ARR{"2026", "12", "01", ""})
-	expectRun(t, `out = "20261201".cut_exact(4, 1..3, 1)`, nil, ARR{"2026", "1", "20", "1"})
+	// one width per argument: a list of widths is spread into the call, a member never unpacks a collection
+	expectRun(t, `layout := [4, 2]; out = "20261201".cut(layout...)`, nil, ARR{"2026", "12", "01"})
+	expectRun(t, `rest := [2, 2]; out = "20261201".cut(4, rest...)`, nil, ARR{"2026", "12", "01", ""})
+	expectRun(t, `w := [4] + (1..3).array() + [1]; out = "20261201".cut_exact(w...)`, nil, ARR{"2026", "1", "20", "1"})
+	for _, recv := range []string{`"abcd"`, `u"abcd"`, `bytes("abcd")`, `[1, 2, 3, 4]`} {
+		for _, m := range []string{"cut", "cut_exact"} {
+			expectErrorHint(t, `layout := [2, 2]; x := `+recv+`.`+m+`(layout)`, nil,
+				"invalid_argument_type: ("+m+") argument widths expects type int, got array", "spread it: x."+m+"(xs...)")
+			expectErrorHint(t, `x := `+recv+`.`+m+`(0..2)`, nil,
+				"invalid_argument_type: ("+m+") argument widths expects type int, got range", "spread it: x."+m+"(r.array()...)")
+			expectErrorHint(t, `x := `+recv+`.`+m+`([1, "a"])`, nil,
+				"invalid_argument_type: ("+m+") argument widths expects type int, got array", "")
+		}
+	}
+	// the hints, followed, run
+	expectRun(t, `layout := [2, 2]; x := "abcd"; out = x.cut_exact(layout...)`, nil, ARR{"ab", "cd"})
+	expectRun(t, `r := 0..2; x := "abcd"; out = x.cut(r.array()...)`, nil, ARR{"", "a", "bcd"})
+	// no hint where following it would raise on an element: a negative width
+	expectErrorHint(t, `x := "abcd".cut([1, -1])`, nil, "invalid_argument_type: (cut) argument widths expects type int, got array", "")
+	expectErrorHint(t, `x := "abcd".cut(-2..0)`, nil, "invalid_argument_type: (cut) argument widths expects type int, got range", "")
 	expectRun(t, `out = "abc".cut()`, nil, ARR{"abc"})
 	expectRun(t, `out = "".cut_exact()`, nil, ARR{})
 	expectRun(t, `out = "héllo".cut(2, 0)`, nil, ARR{"hé", "", "llo"})
@@ -1256,8 +1279,8 @@ func TestCut(t *testing.T) {
 	expectRun(t, `out = [1, 2, 3].cut(1, 0)`, nil, ARR{ARR{1}, ARR{}, ARR{2, 3}})
 	expectRun(t, `out = [1, 2].cut_exact(1, 1)`, nil, ARR{ARR{1}, ARR{2}})
 	expectRun(t, `out = [1, 2].cut(byte(1), true)`, nil, ARR{ARR{1}, ARR{2}, ARR{}}) // int parameters: a byte, a bool
-	expectErrorHint(t, `[1, 2].cut(1.0)`, nil, "invalid_argument_type: (cut) argument widths expects type int | array | range, got float", "convert explicitly: int(f)")
-	expectErrorHint(t, `[1, 2].cut("1")`, nil, "invalid_argument_type: (cut) argument widths expects type int | array | range, got string", "convert explicitly: int(s)")
+	expectErrorHint(t, `[1, 2].cut(1.0)`, nil, "invalid_argument_type: (cut) argument widths expects type int, got float", "convert explicitly: int(f)")
+	expectErrorHint(t, `[1, 2].cut("1")`, nil, "invalid_argument_type: (cut) argument widths expects type int, got string", "convert explicitly: int(s)")
 	// each piece is the strict slice: a new, mutable value, its elements shared shallowly
 	expectRun(t, `a := freeze([[1], 2]); c := a.cut(1); c[0].push_in_place(3); out = [is_immutable(c[0]), a.len(), c[0].len()]`, nil, ARR{false, 2, 2})
 	expectRun(t, `a := [[1], 2]; c := a.cut(1); c[0][0][0] = 9; out = a[0]`, nil, ARR{9})
@@ -1268,12 +1291,9 @@ func TestCut(t *testing.T) {
 	expectError(t, `"20261201".cut_exact(4, 2)`, nil, "invalid_value: (cut_exact) the widths cover 6 of 8 positions: 2 left over")
 	expectError(t, `"ab".cut_exact()`, nil, "invalid_value: (cut_exact) the widths cover 0 of 2 positions: 2 left over")
 	expectError(t, `[1].cut(-1)`, nil, "invalid_value: (cut) width -1 at position 0 is negative")
-	expectError(t, `[1].cut([0, [1]])`, nil, "invalid_value: (cut) argument widths[0][1] expects type int, got array: a list of widths cannot hold a list")
-	expectErrorHint(t, `[1].cut(0, 1.5)`, nil, "invalid_argument_type: (cut) argument widths expects type int | array | range, got float", "")
+	expectErrorHint(t, `[1].cut([0, [1]])`, nil, "invalid_argument_type: (cut) argument widths expects type int, got array", "")
+	expectErrorHint(t, `[1].cut(0, 1.5)`, nil, "invalid_argument_type: (cut) argument widths expects type int, got float", "")
 	expectError(t, `bytes("ab").cut("x")`, nil, "invalid_argument_type")
-	// a huge range of widths runs past the end long before anything proportional to it is read
-	expectError(t, `"abc".cut(0..1000000000000)`, nil, "index_out_of_bounds: (cut) width 3 at position 3 out of range: 0 remain of length 3")
-	expectError(t, `u"abc".cut_exact(1..1000000000000)`, nil, "index_out_of_bounds: (cut_exact) width 3 at position 3 out of range: 0 remain of length 3")
 }
 
 func TestMultiWrite(t *testing.T) {
@@ -3610,8 +3630,8 @@ ignored := [10, 20, 30].for_each(func(i, v) {
 	expectRun(t, `out = [1, 2].reduce(0, (a, v) => a + [10, 20].reduce(0, (b, w) => b + w) + v)`, nil, 63)
 
 	expectRun(t, `out = [1, 2, 3].array()`, nil, ARR{1, 2, 3})
-	// element-wise, all-or-nothing: -1 is not an octet — an element store's range check, never a wrap
-	expectError(t, `out = [48, 49, -1].bytes()`, nil, "invalid_value: (bytes) byte value out of range [0, 255]: -1")
+	// element-wise, all-or-nothing: -1 is not an octet — the conversion refuses it (conversion, as byte(-1)), never a wrap
+	expectError(t, `out = [48, 49, -1].bytes()`, nil, "conversion: cannot convert array to bytes: element 2: byte value out of range [0, 255]: -1")
 	expectRun(t, `out = [48, 49].bytes()`, nil, core.NewBytesValue([]byte{48, 49}, false))
 	// the ENTRIES reading: an entry is exactly a 2-element array
 	expectRun(t, `out = [["a", 1], ["b", 2]].dict()`, nil, MAP{"a": 1, "b": 2})
@@ -4549,7 +4569,9 @@ out = v7(g1, t"2026-01-02T03:04:05Z").bytes().slice(8, 16) == b`, nil, true)
 		expectRun(t, pre+`g := rand.generator(1); x := t"1970-01-01T00:00:00Z"; a := v7(g, x); b := v7(g, x)
 out = [a.string().slice(0, 18), time(a) == x, b.string().slice(0, 18)]`, nil, ARR{"00000000-0000-7000", true, "00000000-0000-7001"})
 		expectError(t, pre+`v7(rand.generator(1), t"1969-12-31T23:59:59.999Z")`, nil, "invalid_value: (uuid.v7) time 1969-12-31T23:59:59.999Z is before 1970-01-01T00:00:00Z")
-		expectError(t, pre+`v7(rand.generator(1), time(300000000000))`, nil, "invalid_value: (uuid.v7) time 11476-08-15T05:20:00Z is past the 48-bit millisecond field")
+		// a time past the 48-bit millisecond field (year 10889) is past the time range: no time can reach it
+		expectError(t, pre+`v7(rand.generator(1), time(300000000000))`, nil, "conversion: cannot convert int to time")
+		expectRun(t, pre+`out = v7(rand.generator(1), t"9999-12-31T23:59:59.999Z").string().slice(0, 13)`, nil, "e677d21f-dbff")
 		expectError(t, pre+`v7(1, t"2026-01-02T03:04:05Z")`, nil, "invalid_argument_type: (uuid.v7) argument g expects type rand.generator, got int")
 		expectError(t, pre+`v7(rand.generator(1), "bad")`, nil, "invalid_argument_type: (uuid.v7) argument t expects type time")
 		expectError(t, pre+`v7(rand.generator(1))`, nil, "wrong_num_arguments: (uuid.v7) expected (rand.generator g, time t), got (rand.generator)")
@@ -4941,14 +4963,14 @@ func TestParameterRoles(t *testing.T) {
 		expectErrorHint(t, `d := dict({"1": 2}); d.contains(d"2026-01-01")`, nil, "got date", "")
 		// get / pick read their keys as the index does — the index's kind, the message naming the member's parameter
 		// for one key — and advise in their own form, the default kept
-		expectErrorHint(t, `d := dict({"1": 2}); d.get(1)`, nil, "invalid_index_type: (get) argument key expects type string | array | range, got int", "convert the key: d.get(string(k))")
-		expectErrorHint(t, `d := dict({"1": 2}); d.get(1, 0)`, nil, "invalid_index_type: (get) argument key expects type string | array | range, got int", "convert the key: d.get(string(k), default)")
+		expectErrorHint(t, `d := dict({"1": 2}); d.get(1)`, nil, "invalid_index_type: (get) argument key expects type string | array, got int", "convert the key: d.get(string(k))")
+		expectErrorHint(t, `d := dict({"1": 2}); d.get(1, 0)`, nil, "invalid_index_type: (get) argument key expects type string | array, got int", "convert the key: d.get(string(k), default)")
 		expectErrorHint(t, `d := dict({"1": 2}); d.get(true, 0)`, nil, "got bool", "convert the key: d.get(string(k), default)")
-		expectErrorHint(t, `d := dict({"1": 2}); d.pick(1)`, nil, "invalid_index_type: (pick) argument keys expects type string | array | range, got int", "convert the key: d.pick(string(k))")
+		expectErrorHint(t, `d := dict({"1": 2}); d.pick(1)`, nil, "invalid_index_type: (pick) argument keys expects type string | array, got int", "convert the key: d.pick(string(k))")
 		expectErrorHint(t, `d := dict({"1": 2}); d.pick(1.5, 0)`, nil, "got float", "convert the key: d.pick(string(k), default)")
 		expectErrorHint(t, `d := dict({"1": 2}); d.pick([1])`, nil, "invalid_index_type: (key access) expected string, got int", "convert the key: string(k)")
 		expectErrorHint(t, `d := dict({"1": 2}); d.pick(["1", 2], 0)`, nil, "got int", "convert the key: string(k)")
-		expectErrorHint(t, `d := dict({"1": 2}); d.pick(0..2)`, nil, "got int", "convert the key: string(k)")
+		expectErrorHint(t, `d := dict({"1": 2}); d.pick(0..2)`, nil, "invalid_index_type: (pick) argument keys expects type string | array, got range", "")
 		expectErrorHint(t, `d := dict({"1": 2}); d.get(["a", 1], 0)`, nil, "got int", "convert the key: string(k)")
 		expectErrorHint(t, `d := dict({"1": 2}); d.get(d"2026-01-01")`, nil, "got date", "")
 		expectErrorHint(t, `x := [1, 2].get("1")`, nil, "invalid_index_type: (get) argument key expects type int | array | range, got string", "convert the position: x.get(int(s))")
@@ -5096,12 +5118,76 @@ func TestParameterRoles(t *testing.T) {
 		} {
 			expectErrorHint(t, c.src, nil, c.want, c.hint)
 		}
-		expectError(t, `date({year: 1 << 40})`, nil, "invalid_value: (date) year 1099511627776 out of range")
+		// a year outside 1…9999 is no year of a date or a time: the record's conversion refuses it; a month, a day,
+		// a clock part or zone_offset is the calendar's check (invalid_value), a non-year part past int32 too
+		expectError(t, `date({year: 1 << 40})`, nil, "conversion: cannot convert record to date: r.year 1099511627776 out of range 1..9999")
+		expectError(t, `date({year: 0})`, nil, "conversion: cannot convert record to date: r.year 0 out of range 1..9999")
+		expectError(t, `time({year: 10000})`, nil, "conversion: cannot convert record to time: r.year 10000 out of range 1..9999")
+		expectError(t, `time(dict({year: 10000}))`, nil, `conversion: cannot convert dict to time: d["year"] 10000 out of range 1..9999`)
+		expectError(t, `time({zone: "Mars/Base"})`, nil, "conversion: cannot convert record to time: r.zone: unknown time zone Mars/Base")
+		expectError(t, `time({day: 32})`, nil, "invalid_value")
+		expectError(t, `time({hour: 1 << 40})`, nil, "invalid_value: (time) hour 1099511627776 out of range")
+		expectError(t, `time({zone_offset: 100000})`, nil, "invalid_value: (time) zone_offset 100000 out of range")
+		expectError(t, `time({year: 2026, month: 3, day: 29, hour: 3, minute: 30, zone: "Europe/Kyiv"})`, nil, "invalid_value")
+		// a timestamp outside the time range has no time: conversion, the member's default answering it
+		expectError(t, `time(253402300800)`, nil, "conversion: cannot convert int to time")
+		expectError(t, `(253402300800).time()`, nil, "conversion: cannot convert int to time")
+		expectError(t, `time(1e12)`, nil, "conversion: cannot convert float to time")
+		expectError(t, `time(253402300800d)`, nil, "conversion: cannot convert decimal to time")
+		expectError(t, `time(-62135596801)`, nil, "conversion: cannot convert int to time")
+		expectError(t, `(253402300800000).time_ms()`, nil, "conversion: cannot convert int to time_ms")
+		expectError(t, `(253402300800000000).time_micro()`, nil, "conversion: cannot convert int to time_micro")
+		expectRun(t, `out = [(253402300800).time(undefined), (253402300799).time(), time(-62135596800)]`, nil,
+			ARR{core.Undefined, core.NewTimeValue(time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC)), core.NewTimeValue(time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC))})
+		// arithmetic raises rather than wraps: a result outside the range is invalid_value, as add_days' is
+		expectError(t, `t"9999-12-31T23:59:59Z" + 1000000000`, nil, "invalid_value: time out of range: 9999-12-31T23:59:59Z + 1000000000ns")
+		expectError(t, `1000000000 + t"9999-12-31T23:59:59Z"`, nil, "invalid_value: time out of range")
+		expectError(t, `t"0001-01-01T00:00:00Z" - 1`, nil, "invalid_value: time out of range: 0001-01-01T00:00:00Z - 1ns")
+		expectError(t, `t"9999-12-31T00:00:00Z".add_days(1)`, nil, "invalid_value: (add_days) result out of range")
+		expectRun(t, `out = t"9999-12-31T23:59:58Z" + 1000000000`, nil, core.NewTimeValue(time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC)))
+		// a conversion's refusal says why
+		expectError(t, `time(253402300800)`, nil, "conversion: cannot convert int to time: year 10000 out of range 1..9999")
+		expectError(t, `(253402300800000).time_ms()`, nil, "conversion: cannot convert int to time_ms: year 10000 out of range 1..9999")
+		expectError(t, `time(1e12)`, nil, "conversion: cannot convert float to time: year 33658 out of range 1..9999")
+		expectError(t, `time(float("nan"))`, nil, "conversion: cannot convert float to time: NaN has no time")
+		expectError(t, `time(1e300)`, nil, "conversion: cannot convert float to time: past int's range of seconds")
+		expectError(t, `decimal("253402300800").time()`, nil, "conversion: cannot convert decimal to time: year 10000 out of range 1..9999")
+		// every time a script holds is in range in its own zone AND in UTC: text naming an instant outside raises
+		// conversion, a literal is a parse error, a record conversion refuses it, a zone change raises invalid_value
+		expectError(t, `time("9999-12-31T23:00:00-10:00")`, nil, "conversion: cannot convert string to time: 9999-12-31 23:00:00 is the instant 10000-01-01T09:00:00Z, outside years 1..9999")
+		expectError(t, `time("0001-01-01T00:00:00+14:00")`, nil, "conversion: cannot convert string to time: 0001-01-01 00:00:00 is the instant 0000-12-31T10:00:00Z, outside years 1..9999")
+		expectError(t, `"0001-01-01 00:00 +1400".parse_time("%Y-%m-%d %H:%M %z")`, nil, "conversion: cannot convert string to parse_time: 0001-01-01 00:00:00 is the instant 0000-12-31T10:00:00Z")
+		expectError(t, `time({year: 1, zone_offset: 50000})`, nil, "conversion: cannot convert record to time: 0001-01-01 00:00:00 is the instant 0000-12-31T10:06:40Z")
+		expectError(t, `t"9999-12-31T23:00:00Z".in_zone("Pacific/Kiritimati")`, nil, "invalid_value: (in_zone) result 10000-01-01T13:00:00+14:00 out of range: years 1..9999")
+		expectError(t, `t"0001-01-01T00:00:00Z".in_zone("Etc/GMT+12")`, nil, "invalid_value: (in_zone) result")
+		expectError(t, `d"0001-01-01".time_in("Etc/GMT-14")`, nil, "invalid_value: (time_in) result")
+		expectRun(t, `out = t"9999-12-31T13:00:00-10:00".utc() == t"9999-12-31T23:00:00Z"`, nil, true)
+		// a literal naming an instant outside the range does not parse, as any bad literal
+		for _, src := range []string{`x := t"0001-01-01T00:00:00+14:00"`, `x := t"9999-12-31T23:00:00-10:00"`} {
+			_, err := kavun.NewScript([]byte(src)).Compile()
+			require.True(t, err != nil && strings.Contains(err.Error(), "illegal time literal"), "%s: %v", src, err)
+		}
+		// an elapsed time or a nanosecond reading an int cannot hold raises rather than saturating or wrapping
+		expectError(t, `t"9999-12-31T00:00:00Z" - t"0001-01-01T00:00:00Z"`, nil, "invalid_value: (-) the duration from 0001-01-01T00:00:00Z to 9999-12-31T00:00:00Z does not fit an int")
+		expectError(t, `t"0001-01-01T00:00:00Z" - t"9999-12-31T00:00:00Z"`, nil, "invalid_value: (-) the duration")
+		expectError(t, `t"9999-12-31T00:00:00Z".unix_nano()`, nil, "invalid_value: (unix_nano) 9999-12-31T00:00:00Z does not fit an int of nanoseconds")
+		expectError(t, `t"1600-01-01T00:00:00Z".unix_nano()`, nil, "invalid_value: (unix_nano)")
+		expectRun(t, `out = [t"2262-04-11T23:47:16Z".unix_nano(), t"9999-12-31T00:00:00Z".unix_micro(), (t"2026-01-01T00:00:00Z" - t"1900-01-01T00:00:00Z") > 0]`, nil,
+			ARR{int64(9223372036000000000), int64(253402214400000000), true})
+		// a version-7 uuid's 48-bit timestamp reaches past 9999: no time has it
+		expectError(t, `uuid"ffffffff-ffff-7fff-bfff-ffffffffffff".time()`, nil, "conversion: cannot convert uuid to time: its timestamp is in year 10889, outside years 1..9999")
+		expectRun(t, `out = uuid"ffffffff-ffff-7fff-bfff-ffffffffffff".time(undefined)`, nil, core.Undefined)
 		expectRun(t, `out = [range({start: true, stop: byte(4)}), range({start: 1, stop: 9, step: 2})]`, nil,
 			ARR{core.NewIntRangeValue(1, 4, 1), core.NewIntRangeValue(1, 9, 2)})
 		expectRun(t, `out = [range(true, 3), range(b'\x01', 3), range(0, 6, byte(2)), 0..true, false..byte(2)]`, nil,
 			ARR{core.NewIntRangeValue(1, 3, 1), core.NewIntRangeValue(1, 3, 1), core.NewIntRangeValue(0, 6, 2), core.NewIntRangeValue(0, 1, 1), core.NewIntRangeValue(0, 2, 1)})
 		expectError(t, `range(0, 3, false)`, nil, "invalid_value: range step must be greater than 0, got 0") // the range's own check, after the read
+		// a components record with no range counterpart: the conversion refuses it, so the kind is the conversion's;
+		// a calendar part out of range stays the date's / time's own check (invalid_value, above)
+		expectError(t, `range({start: 0, stop: 3, step: 0})`, nil, "conversion: cannot convert record to range: r.step must be greater than 0, got 0")
+		expectError(t, `range(dict({start: 0, stop: 3, step: -1}))`, nil, `conversion: cannot convert dict to range: d["step"] must be greater than 0, got -1`)
+		expectError(t, `time({hour: 25})`, nil, "invalid_value: (time) hour 25 out of range 0..23")
+		expectError(t, `date({month: 13})`, nil, "invalid_value: (date) month 13 out of range 1..12")
 	})
 }
 
@@ -5236,6 +5322,13 @@ func TestFinTables(t *testing.T) {
 	t.Run("tiered_rates", func(t *testing.T) {
 		run(`out = [type_name(tr), fin.is_tiered_rates(tr), fin.is_tiered_rates(tc), tr.string(), f"{tr:v}"]`, ARR{"fin.tiered_rates", true, false, "0:0.005, 1000:0.007, 10000:0.009", `fin.tiered_rates("0:0.005, 1000:0.007, 10000:0.009")`})
 		run(`out = format(tr.band(5000))`, `{"from": 1000d, "rate": 0.007d}`)
+		// a negative amount falls in no band: the miss of a selection, which the typed default answers; the hint,
+		// followed, runs
+		failsHint(`tr.band(-1)`, "not_found: (band) no band covers the argument", "pass a default: t.band(amount, undefined)")
+		run(`out = [tr.band(-1, undefined), format(tr.band(-1, {from: 0d, rate: 0d})), format(tr.band(5000, undefined))]`,
+			ARR{core.Undefined, `{"from": 0d, "rate": 0d}`, `{"from": 1000d, "rate": 0.007d}`})
+		fails(`tr.band(-1, 0)`, "invalid_argument_type: (band) argument default expects type record, got int")
+		fails(`tr.band(5000, 0)`, "invalid_argument_type: (band) argument default expects type record, got int")
 		fails(`tr.at(5000)`, "invalid_method") // a tiered table is keyed by an amount: band(amount)
 		run(`out = [tr.charge(15000, "whole", 2, h).string(), tr.charge(15000, "marginal", 2, h).string(), tr.rate(15000, "marginal", 6, h).string()]`, ARR{"135.00", "113.00", "0.007533"})
 		run(`out = tr.charge_parts(15000, "marginal", 2, h).map(p => p.amount.string())`, ARR{"5.00", "63.00", "45.00"})
@@ -5253,13 +5346,16 @@ func TestFinTables(t *testing.T) {
 		run(`out = [tc.charge(500, "whole", 2, h).string(), tc.charge(100000, "whole", 2, h).string(), tc.charge(3000, "marginal", 2, h).string()]`, ARR{"25.00", "500.00", "37.00"}) // min and max clamp
 		run(`out = format(tc.bounds())`, `{"max": 500d, "min": 25d}`)
 		run(`out = format(tc.band(2000))`, `{"fixed": 0d, "from": 1000d, "rate": 0.01d}`)
+		failsHint(`tc.band(-1)`, "not_found: (band) no band covers the argument", "pass a default: t.band(amount, undefined)")
+		run(`out = tc.band(-1, undefined)`, core.Undefined)
+		fails(`tc.band(-1, "x")`, "invalid_argument_type: (band) argument default expects type record, got string")
 		fails(`tc.at(2000)`, "invalid_method")
 		run(`out = fin.tiered_charges(tc.bands(), 25, 500) == tc`, true)
 		run(`out = fin.tiered_charges([{from: 0, rate: 0.01d, fixed: 2}], 0, 0).bounds().max.string()`, "0") // 0 = no cap
 		fails(`tc.rate(1, "whole", 2, h)`, "invalid_method")                                                 // a fixed component is money, not a rate
 		fails(`tc.accrue(1, fin.year_fraction(1, 2), "whole", 2, h)`, "invalid_method")
-		fails(`fin.tiered_charges([{from: 0, rate: 1, fixed: 0}])`, "invalid_argument_type: (fin.tiered_charges) argument text expects type string, got array") // one argument is the text reading
-		fails(`fin.tiered_charges([{from: 0, rate: 1, fixed: 0}], 0)`, "wrong_num_arguments: (fin.tiered_charges) expected () | (string text) | (array bands, decimal min, decimal max), got (array, int)")
+		fails(`fin.tiered_charges([{from: 0, rate: 1, fixed: 0}])`, "invalid_argument_type: (fin.tiered_charges) argument table expects type string, got array") // one argument is the text reading
+		fails(`fin.tiered_charges([{from: 0, rate: 1, fixed: 0}], 0)`, "wrong_num_arguments: (fin.tiered_charges) expected () | (string table) | (array bands, decimal min, decimal max), got (array, int)")
 		fails(`fin.tiered_charges([{from: 0, rate: 1}], 0, 0)`, `missing key "fixed"`)
 	})
 
@@ -5731,11 +5827,16 @@ func TestBytesMutability(t *testing.T) {
 		expectError(t, src, nil, "conversion")
 	}
 	expectRun(t, `out = [97, true].runes(undefined)`, nil, core.Undefined)
-	expectErrorHint(t, `bytes([1, 300])`, nil, "invalid_value: (bytes) byte value out of range [0, 255]: 300", "")
-	expectErrorHint(t, `x := [1, 300].bytes()`, nil, "invalid_value: (bytes) byte value out of range [0, 255]: 300", "")
-	expectError(t, `bytes([-1])`, nil, "invalid_value: (bytes) byte value out of range [0, 255]: -1")
-	expectError(t, `runes([97, -1])`, nil, "invalid_value: (runes) rune value out of range (not a code point): -1")
-	expectError(t, `[1114112].string()`, nil, "invalid_value: (string) rune value out of range (not a code point): 1114112")
+	// an element out of range: the conversion refuses it, so the kind is the conversion's (as byte(300) / rune(-1));
+	// a store into an element slot (b[0] = 300) raises invalid_value instead
+	expectErrorHint(t, `bytes([1, 300])`, nil, "conversion: cannot convert array to bytes: element 1: byte value out of range [0, 255]: 300", "the member form takes a default: x.bytes(default)")
+	expectErrorHint(t, `x := [1, 300].bytes()`, nil, "conversion: cannot convert array to bytes: element 1: byte value out of range [0, 255]: 300", "the member form takes a default: x.bytes(default)")
+	expectError(t, `bytes([-1])`, nil, "conversion: cannot convert array to bytes: element 0: byte value out of range [0, 255]: -1")
+	expectError(t, `runes([97, -1])`, nil, "conversion: cannot convert array to runes: element 1: rune value out of range (not a code point): -1")
+	expectError(t, `[1114112].string()`, nil, "conversion: cannot convert array to string: element 0: rune value out of range (not a code point): 1114112")
+	expectError(t, `[1, 1114112].runes()`, nil, "conversion: cannot convert array to runes: element 1: rune value out of range (not a code point): 1114112")
+	expectError(t, `byte(300)`, nil, "conversion")
+	expectError(t, `rune(-1)`, nil, "conversion")
 	expectRun(t, `out = [[300].bytes(b"x"), [-1].runes("d")]`, nil, ARR{[]byte("x"), "d"})
 	expectErrorHint(t, `bytes([1, "a"])`, nil, "conversion: cannot convert array to bytes: element 1 is string, not an octet", "the member form takes a default: x.bytes(default)")
 	expectError(t, `bytes(["1"])`, nil, "conversion: cannot convert array to bytes: element 0 is string, not an octet") // text is no octet, whatever it spells
@@ -6018,18 +6119,19 @@ func TestRange(t *testing.T) {
 	expectRun(t, `out = range(103, 97, 1).string()`, nil, "gfedcb")
 	expectRun(t, `out = range(97, 100).runes().string()`, nil, "abc")
 	// string()/runes() are all-or-nothing over code points, each element read as an element store reads an int (out
-	// of the rune domain: invalid_value naming the range, no hint); each names itself and honours its trailing default
-	expectErrorHint(t, `out = range(-2, 0).string()`, nil, "invalid_value: (string) rune value out of range (not a code point): -2", "")
-	expectError(t, `out = range(-2, 0).runes()`, nil, "invalid_value: (runes) rune value out of range (not a code point): -2")
-	expectError(t, `out = range(0xD800, 0xD802).runes()`, nil, "invalid_value: (runes) rune value out of range (not a code point): 55296")
+	// of the rune domain: the conversion's refusal, conversion naming the element and the range, with the conversion's
+	// hint); each names itself and honours its trailing default
+	expectErrorHint(t, `out = range(-2, 0).string()`, nil, "conversion: cannot convert range to string: element 0: rune value out of range (not a code point): -2", "the member form takes a default: x.string(default)")
+	expectError(t, `out = range(-2, 0).runes()`, nil, "conversion: cannot convert range to runes: element 0: rune value out of range (not a code point): -2")
+	expectError(t, `out = range(0xD800, 0xD802).runes()`, nil, "conversion: cannot convert range to runes: element 0: rune value out of range (not a code point): 55296")
 	// the domain is the rune domain, shared with array: an octet escape (U+DC80–U+DCFF) is an element, the rest of the
 	// surrogate block is not
 	expectRun(t, `out = range(0xDCFE, 0xDD00).string().bytes()`, nil, []byte{0xFE, 0xFF})
 	expectRun(t, `out = range(0xDCFE, 0xDD00).runes()`, nil, []rune{0xDCFE, 0xDCFF})
 	expectRun(t, `out = range(0xDCC3, 0xDCA8, 0x1A).string()`, nil, "é") // escapes join as octets: C3 A9
-	expectError(t, `out = range(0xDC7F, 0xDC81).string()`, nil, "invalid_value: (string) rune value out of range (not a code point): 56447")
-	expectError(t, `out = range(0xDCFF, 0xDD01).runes()`, nil, "invalid_value: (runes) rune value out of range (not a code point): 56576")
-	expectError(t, `out = range(254, 257).bytes()`, nil, "invalid_value: (bytes) byte value out of range [0, 255]: 256")
+	expectError(t, `out = range(0xDC7F, 0xDC81).string()`, nil, "conversion: cannot convert range to string: element 0: rune value out of range (not a code point): 56447")
+	expectError(t, `out = range(0xDCFF, 0xDD01).runes()`, nil, "conversion: cannot convert range to runes: element 1: rune value out of range (not a code point): 56576")
+	expectError(t, `out = range(254, 257).bytes()`, nil, "conversion: cannot convert range to bytes: element 2: byte value out of range [0, 255]: 256")
 	expectRun(t, `out = [range(254, 257).bytes(b"d"), range(254, 256).bytes()]`, nil, ARR{[]byte("d"), []byte{254, 255}})
 	for _, src := range []string{`range(0xDCFE, 0xDD00)`, `range(0xDC7F, 0xDC81)`, `range(0xDCFF, 0xDD01)`, `range(0xD7FE, 0xD800)`} {
 		expectRun(t, `try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e.kind() } }(); result = f() }
@@ -15050,13 +15152,17 @@ func TestRange_NegativeStep_Recoverable(t *testing.T) {
 func TestRange_WrongArity(t *testing.T) {
 	// range() is valid — the type's zero form (the empty range)
 	expectRun(t, `out = range() == range(0, 0)`, nil, true)
-	expectError(t, `range(1)`, nil, "invalid_argument_type: (range) argument x expects type range | dict | record, got int")
+	// one argument is the conversion: it takes any value and refuses one with no range with conversion — one int is
+	// no count form
+	expectError(t, `range(1)`, nil, "conversion: cannot convert int to range: no conversion exists")
+	expectError(t, `range("x")`, nil, "conversion: cannot convert string to range: no conversion exists")
+	expectError(t, `range(undefined)`, nil, "conversion: cannot convert undefined to range: value is missing")
 	// a range answers itself: a constructor on its own type copies, and an immutable range is its own copy
 	expectRun(t, `r := range(1, 10, 3); out = [range(r) == r, range(r).components() == r.components(), range(5..1)]`, nil,
 		ARR{true, true, core.NewIntRangeValue(5, 1, 1)})
 	expectRun(t, `out = range(range()) == range()`, nil, true)
-	expectError(t, `range([1, 2])`, nil, "invalid_argument_type: (range) argument x expects type range | dict | record, got array")
-	expectError(t, `range(1,2,3,4)`, nil, "wrong_num_arguments: (range) expected () | (range | dict | record x) | (int start, int stop, int step = 1), got (int, int, int, int)")
+	expectError(t, `range([1, 2])`, nil, "conversion: cannot convert array to range: no conversion exists")
+	expectError(t, `range(1,2,3,4)`, nil, "wrong_num_arguments: (range) expected () | (any x) | (int start, int stop, int step = 1), got (int, int, int, int)")
 }
 
 func TestRange_NonIntArgs(t *testing.T) {
@@ -15079,7 +15185,7 @@ func TestRange_Int64Bounds(t *testing.T) {
 		// construction: a count past int64 raises, in every spelling
 		{name: "ctor", src: `range(-big, big)`, err: "invalid_value: (range) range(-9223372036854775807, 9223372036854775807) holds more elements than an int can count"},
 		{name: "ctor_syntax", src: `-big..big`, err: "holds more elements than an int can count"},
-		{name: "ctor_components", src: `range({start: -big - 1, stop: 0})`, err: "holds more elements than an int can count"},
+		{name: "ctor_components", src: `range({start: -big - 1, stop: 0})`, err: "conversion: cannot convert record to range: range(-9223372036854775808, 0) holds more elements than an int can count"},
 		{name: "len_max", src: `out = range(-big, big, 2).len()`, want: int64(9223372036854775807)},
 		{name: "len_round_up", src: `out = range(0, big, big).len()`, want: int64(1)},
 		{name: "array_descending", src: `out = range(big, -big, big).array()`, want: ARR{int64(9223372036854775807), int64(0)}},
@@ -18226,6 +18332,7 @@ norm = func(v) {
 		`X.slice(1, 99)`, `X.slice(4, 2)`, `X.slice(-9)`, `X[1:99]`, `X[1:?99]`, `X[?-99:2]`, `X[4:2]`, `X[4:?2]`,
 		`X[::-1]`, `X[4:1:-1]`, `X[1:4:-1]`, `X[1:?4:-1]`, `X[?99::-2]`, `X[:?-99:-1]`, `X[3:3]`,
 		`X.splice(1, 2, 'q')`, `X.splice(1, 2)`, `X.splice(9)`,
+		`X.cut(2, 1)`, `X.cut_exact(2, 4)`, `X.cut([2, 4]...)`, `X.cut([2, 4])`, `X.cut(0..2)`, `X.cut_exact(2)`, `X.cut(9)`,
 		`X.insert(1, 'q')`, `X.insert(9, 'q')`, `X.push('q')`, `X.push_first('q', 'r')`, `X.concat_first(R)`, `X.concat(R)`,
 		`X.concat(R, R)`, `X.concat_first(R, R)`, `X.concat()`, `X + R`,
 		`X.repeat(2)`, `X.map(func(e) { return e })`, `X.reduce(0, func(acc, e) { return acc + 1 })`,
@@ -19096,6 +19203,12 @@ func TestDurationMembers(t *testing.T) {
 	expectRun(t, `t := time("2026-01-02T03:04:05Z"); out = [(t + 30.seconds()).string(), (t + 1.days()) - t == 1.days()]`, nil, ARR{"2026-01-02T03:04:35Z", true})
 
 	expectError(t, `out = "bad".nanoseconds()`, nil, "conversion: cannot convert string to nanoseconds")
+	// float's nanoseconds reads a count: a float with none (NaN, ±Inf, past int) is the conversion's refusal, which
+	// the default answers; the unit builders raise invalid_value on an overflow
+	expectError(t, `out = (1e300).nanoseconds()`, nil, "conversion: cannot convert float to nanoseconds")
+	expectError(t, `out = float("nan").nanoseconds()`, nil, "conversion: cannot convert float to nanoseconds")
+	expectRun(t, `out = (1e300).nanoseconds(-1)`, nil, -1)
+	expectError(t, `out = (1e300).seconds()`, nil, "invalid_value: (seconds) the duration overflows int")
 	expectError(t, `out = 9223372037.seconds()`, nil, "invalid_value: (seconds) the duration overflows int")
 	expectError(t, `out = 1e300.hours()`, nil, "invalid_value: (hours) the duration overflows int")
 	expectError(t, `out = float("nan").seconds()`, nil, "invalid_value: (seconds) the duration is not a number")
@@ -19323,7 +19436,8 @@ func TestWideningMatchesConversion(t *testing.T) {
 		value.Runes:  {core.NewRunesValue([]rune("ab"), false), core.NewRunesValue([]rune{'a', 0xDCFF}, false)},
 		value.Bytes:  {core.NewBytesValue([]byte("ab"), false), core.NewBytesValue([]byte{0xC3, 0xA9, 0xFF}, false)},
 	}
-	// the one conversion that answers where the slot refuses, by the documented rule (P-26, float.md § Conversions):
+	// where the slot refuses, the conversion refuses too, with its own kind (conversion); the one conversion that
+	// answers where the slot refuses, by the documented rule (P-26, float.md § Conversions):
 	// float(n) / n.float() of an int past 2^53 rounds — the explicit way to ask for the rounding the float slot
 	// refuses with invalid_value
 	lossy := func(c core.WideningCell, v core.Value) bool {
@@ -19358,12 +19472,29 @@ func TestWideningMatchesConversion(t *testing.T) {
 						continue
 					}
 					require.Error(t, cerr, "%s: %s answers %v where the slot refuses (%v)", cell, form, got, serr)
+					// the kind follows who refuses: the conversion raises conversion (out of range included), the
+					// slot invalid_type / invalid_value
+					require.True(t, strings.Contains(cerr.Error(), "conversion:"), "%s: %s raises %v, not conversion", cell, form, cerr)
+					require.True(t, strings.HasPrefix(serr.Error(), "invalid_value:") || strings.HasPrefix(serr.Error(), "invalid_type:"),
+						"%s: the slot raises %v, not invalid_value / invalid_type", cell, serr)
 					continue
 				}
 				require.NoError(t, cerr, "%s: %s", cell, form)
 				require.True(t, got.Type == stored.Type && got.Equal(stored), "%s: %s answers %s %s, the slot stores %s %s",
 					cell, form, got.TypeName(), got.String(), stored.TypeName(), stored.String())
 				checked++
+			}
+			// a list conversion converts each element as the scalar conversion does, with the same kind
+			if list := map[uint8]string{value.Byte: "bytes([v])", value.Rune: "runes([v])"}[c.To]; list != "" {
+				got, cerr := probeEval(list, []string{"v"}, []core.Value{v})
+				if serr != nil {
+					require.True(t, cerr != nil && strings.Contains(cerr.Error(), "conversion:"), "%s: %s answers %v / %v where the slot refuses (%v)", cell, list, got, cerr, serr)
+				} else {
+					require.NoError(t, cerr, "%s: %s", cell, list)
+					el, _, _ := got.AccessIndex(core.IntValue(0))
+					require.True(t, got.Len() == 1 && el.Equal(stored), "%s: %s answers %s, the slot stores %s", cell, list, got.String(), stored.String())
+					checked++
+				}
 			}
 		}
 	}
@@ -19421,7 +19552,7 @@ func TestNumberTimeDateAndBuiltinContracts(t *testing.T) {
 		{`string(1, 1.0)`, "invalid_argument_type: (string) argument count expects type int, got float"},
 		{`array(1, "2")`, "invalid_argument_type: (array) argument count expects type int, got string"},
 		{`string(1, -1)`, "invalid_value"},
-		{`range(5)`, "invalid_argument_type: (range) argument x expects type range | dict | record, got int"},
+		{`range(5)`, "conversion: cannot convert int to range: no conversion exists"},
 		{`format("{0}", 5)`, "invalid_argument_type: (format) argument args expects type array | dict | record, got int"},
 		{`dict_view(1)`, "invalid_argument_type: (dict_view) argument x expects type dict | record, got int"},
 		{`copy(undefined)`, "invalid_argument_type: (copy) argument x expects a value, got undefined"},
@@ -20038,8 +20169,8 @@ var nativeProbeExceptions = func() map[string]nativeProbeException {
 		"array.group_by":  {reason: "the function's result is a key (text), which no probe callback answers on the sample array", args: map[int]string{1: `[func(x) { return "k" }]`}},
 		"array.count_by":  {reason: "the function's result is a key (text), which no probe callback answers on the sample array", args: map[int]string{1: `[func(x) { return "k" }]`}},
 		"array.cut_exact": {reason: "the widths must cover the sample array exactly, which no single probe width does", args: map[int]string{1: `[2]`}},
-		"dict.get":        {reason: "a key the sample dict holds; a probe array or range is a key list of ints, each refused by the index", args: map[int]string{1: `["a"]`, 2: `["a", 0]`}, refusedAs: map[string]string{"key": errs.KindInvalidIndexType}, cells: probeCells(errs.KindInvalidIndexType, []string{"key"}, "array", "range")},
-		"dict.pick":       {reason: "a key the sample dict holds; a probe array or range is a key list of ints, each refused by the index", args: map[int]string{1: `["a"]`, 2: `["a", 0]`}, refusedAs: map[string]string{"keys": errs.KindInvalidIndexType}, cells: probeCells(errs.KindInvalidIndexType, []string{"keys"}, "array", "range")},
+		"dict.get":        {reason: "a key the sample dict holds; a probe array is a key list of ints, each refused by the index; a range is refused as no key", args: map[int]string{1: `["a"]`, 2: `["a", 0]`}, refusedAs: map[string]string{"key": errs.KindInvalidIndexType}, cells: probeCells(errs.KindInvalidIndexType, []string{"key"}, "array")},
+		"dict.pick":       {reason: "a key the sample dict holds; a probe array is a key list of ints, each refused by the index; a range is refused as no key", args: map[int]string{1: `["a"]`, 2: `["a", 0]`}, refusedAs: map[string]string{"keys": errs.KindInvalidIndexType}, cells: probeCells(errs.KindInvalidIndexType, []string{"keys"}, "array")},
 		"array.join":      {cells: probeCells("accepts", []string{"sep"}, "rune", "byte")},
 		"range.join":      {cells: probeCells("accepts", []string{"sep"}, "rune", "byte")},
 	}
@@ -22262,7 +22393,7 @@ func TestMistakeCorpus(t *testing.T) {
 		{"advice/json of octets, nested", `x := import("json").encode({a: [u"a" + b"\xff".string()]})`, errs.KindJSONEncoding, "encode its octets as bytes: json.encode(s.bytes())"},
 		{"advice/followed: json of octets", `json := import("json"); s := b"\xff".string(); x := [json.encode(s.bytes()), json.encode(runes(s).bytes())]`, mistakeRuns, ""},
 		{"advice/allocate below the scale", `x := (1.005d).allocate(dict({a: 1}).values(), 1)`, errs.KindInvalidValue, "round the amount first: x.round(1, mode), for example x.round_half_even(1)"},
-		{"advice/Local zone", `x := time({year: 2026, month: 1, day: 1, zone: "Local"})`, errs.KindInvalidValue, `name the zone explicitly: "UTC", or an IANA name such as "Europe/Kyiv"`},
+		{"advice/Local zone", `x := time({year: 2026, month: 1, day: 1, zone: "Local"})`, errs.KindConversion, `name the zone explicitly: "UTC", or an IANA name such as "Europe/Kyiv"`},
 		{"advice/Local zone, member", `x := t"2026-01-01T00:00:00Z".in_zone("Local")`, errs.KindInvalidValue, `name the zone explicitly: "UTC", or an IANA name such as "Europe/Kyiv"`},
 		{"advice/followed: zone", `x := [time({year: 2026, month: 1, day: 1, zone: "UTC"}), t"2026-01-01T00:00:00Z".in_zone("Europe/Kyiv")]`, mistakeRuns, ""},
 		{"advice/rescale past the digits", `x := (1.55d).rescale(1)`, errs.KindInvalidValue, "to round it, use round(n, mode)"},

@@ -475,8 +475,8 @@ x, y := v                       // Error: unpack_count
 - [`count(any x, any ...more) int`](#count)
 - [`count_by(function fn) dict`](#count_by)
 - [`count_if(function pred) int`](#count_if)
-- [`cut(int | array | range ...widths) array`](#cut)
-- [`cut_exact(int | array | range ...widths) array`](#cut_exact)
+- [`cut(int ...widths) array`](#cut)
+- [`cut_exact(int ...widths) array`](#cut_exact)
 - [`dedup() array`](#dedup)
 - [`dedup_by(function fn) array`](#dedup_by)
 - [`dedup_by_in_place(function fn) array`](#dedup_by_in_place)
@@ -807,12 +807,13 @@ The test gets the element, or `(index, element)` when it does not accept one arg
 ```
 
 <a id="cut"></a>
-### `cut(int | array | range ...widths) array`
+### `cut(int ...widths) array`
 
 Cut into pieces of the given widths, then what remains: `k` widths answer `k + 1` arrays.
 
-Each width is a count of elements, an int; an array or a range argument is a list of widths and contributes its
-elements (`a.cut([2, 1])`, `a.cut(2, layout)`; a list inside a list raises `invalid_value`). The pieces
+Each width is a count of elements, an int, one per argument; a list of widths is spread into the call
+(`a.cut(layout...)`) — an array or a range argument raises `invalid_argument_type`, a member never unpacks a
+collection. The pieces
 are taken in order, and the last one holds what remains after the last width — possibly empty — so the result
 always has one piece more than there are widths and nothing is dropped; `a.cut()` answers `[a.slice()]`. A width
 of `0` is an empty piece. A negative width raises `invalid_value`, and a width past what remains raises
@@ -826,7 +827,9 @@ the widths to cover the array exactly. Both pair with an ordinary
 ```go
 [1, 2, 3, 4, 5].cut(2, 1)        // => [[1, 2], [3], [4, 5]]
 [1, 2, 3].cut(3)                 // => [[1, 2, 3], []]
-[1, 2, 3].cut(0, [1, 1])         // => [[], [1], [2], [3]]
+layout := [1, 1]
+[1, 2, 3].cut(0, layout...)      // => [[], [1], [2], [3]]
+[1, 2, 3].cut(layout)            // Error: invalid_argument_type — hint: spread it: x.cut(xs...)
 [1, 2].cut()                     // => [[1, 2]]
 head, rest := [1, 2, 3].cut(1)
 rest                             // => [2, 3]
@@ -835,7 +838,7 @@ rest                             // => [2, 3]
 ```
 
 <a id="cut_exact"></a>
-### `cut_exact(int | array | range ...widths) array`
+### `cut_exact(int ...widths) array`
 
 Cut into exactly the pieces of the given widths, which must cover the array: `k` widths answer `k` arrays.
 
@@ -1783,17 +1786,17 @@ In-place twin of `splice`.
 
 Convert each element to one symbol of a `string`: ints are read as code points, runes and bytes as themselves.
 
-Each element becomes one symbol/octet, read as a store into an element of a `runes` / `bytes` reads it: an int —
-or a bool, as 0 / 1 — by value, as a code point (for `bytes`, an octet 0–255); a value out of that range raises
-`invalid_value`, never wraps. Runes and bytes are themselves. The trailing default answers an element that does
-not convert, a value out of range included.
+Each element becomes one symbol/octet, converted as `rune(e)` / `byte(e)` converts it: an int by value, as a code
+point (for `bytes`, an octet 0–255, and a bool as 0 / 1); a value out of that range raises `conversion` naming
+the element, never wraps. Runes and bytes are themselves. The trailing default answers an element that does not
+convert, a value out of range included.
 
 ```go
 [72, 105].string()       // => "Hi"
 [72, 105].runes()        // => u"Hi"
 [72, 105].bytes()        // => bytes([72, 105])
 [72, true].bytes()       // => bytes([72, 1])
-[72, 300].bytes()        // Error: invalid_value
+[72, 300].bytes()        // Error: conversion: cannot convert array to bytes: element 1: byte value out of range [0, 255]: 300
 [72, 300].bytes(b"")     // => bytes([])
 [1, "a"].string()        // Error: conversion: cannot convert array to string
 ```

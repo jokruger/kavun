@@ -128,7 +128,7 @@ func NewBytesValue(b []byte, immutable bool) Value {
 // bytes("héllo")          // => bytes([104, 195, 169, 108, 108, 111]) — UTF-8 octets of the text
 // bytes([104, 105])       // => bytes([104, 105]) — an array of in-range ints or bytes, element-wise
 // bytes([b'h', b'i'])     // => bytes([104, 105])
-// bytes([300])            // Error: invalid_value — not an octet: an element store's range check
+// bytes([300])            // Error: conversion — not an octet: the conversion refuses it, as byte(300)
 // bytes(b'\x07')          // => bytes([7]) — a byte is one octet — any octet
 // bytes('8')              // => bytes([56]) — a rune contributes its UTF-8 octets — not the digit 8
 // bytes(5)                // Error: conversion: cannot convert int to bytes: no conversion exists

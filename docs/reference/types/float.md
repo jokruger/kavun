@@ -530,8 +530,18 @@ Answer this many minutes as an `int` duration in nanoseconds, rounded to the nea
 
 Answer this many nanoseconds as an `int` duration in nanoseconds, rounded to the nearest nanosecond; see [Durations](#durations).
 
-NaN, ±Inf and a result past `int`'s range raise, or answer the `default` when one is given (the same
-interface as `"1h".nanoseconds([default])`).
+It is a conversion, unlike the other unit members: it is the float twin of the text parse `"1h".nanoseconds()` and
+shares that member's name and template, `nanoseconds([int ?default])` (one name, one meaning and shape: P-28).
+So NaN, ±Inf and a count past `int`'s range have no counterpart and raise `conversion`, naming why (as
+`(1e300).int()` does), or answer the `default` when one is given. The other unit members (`seconds`, `hours`, …)
+build a duration from a number — arithmetic, with no text twin — so they take no default and raise
+`invalid_value` when the duration overflows an `int`.
+
+```go
+(1.5).nanoseconds()          // => 2
+(1e300).nanoseconds()        // Error: conversion
+(1e300).nanoseconds(0)       // => 0
+```
 
 <a id="negate"></a>
 ### `negate() float`

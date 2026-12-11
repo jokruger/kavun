@@ -503,5 +503,5 @@ func dateTimeIn(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	if err != nil {
 		return Undefined, err
 	}
-	return NewTimeValue(dateStartIn(d, loc)), nil
+	return timeResult(name, dateStartIn(d, loc))
 }

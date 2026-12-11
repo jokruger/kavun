@@ -114,7 +114,7 @@ func intRangeBytes(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	bs := make([]byte, len(elems))
 	for i, t := range elems {
 		if t < 0 || t > 255 {
-			return elementsConvResult(args, byteRangeError("bytes", t), nil)
+			return elementsConvResult(args, elementRangeConvError(intRangeTypeName, "bytes", i, byteRangeDetail(t)), nil)
 		}
 		bs[i] = byte(t)
 	}
@@ -158,15 +158,15 @@ func intRangeComponents(_ VM, v Value, id member.ID, args []Value) (Value, error
 // Read the elements as text content: `string()`/`runes()` take each element as a [`rune`](kavun:type/rune) — a
 // Unicode code point or an [octet escape](kavun:type/string#undecodable-octets), exactly as `rune(n)` does — and `bytes()`
 // takes each element as an octet (0–255). All or nothing: one element outside the target's domain raises
-// `invalid_value` naming the range, as an element store does (or answers the trailing default), and the result is
-// the same as going through `array()` first.
+// `conversion` naming the element and the range, as `rune(n)` / `byte(n)` do (or answers the trailing default), and
+// the result is the same as going through `array()` first.
 //
 // ```go
 // range(65, 68).string()                   // => "ABC"
 // range(65, 68).runes()                    // => u"ABC"
 // range(65, 68).bytes()                    // => bytes([65, 66, 67])
 // range(0xDCFE, 0xDD00).string().bytes()   // => bytes([254, 255]) — escapes are their octets
-// range(0xD800, 0xD802).string()           // Error: invalid_value — a surrogate outside the escape range is not a rune
+// range(0xD800, 0xD802).string()           // Error: conversion — a surrogate outside the escape range is not a rune
 // ```
 //
 //kavun:member string pure func([string ?default]) string ?value

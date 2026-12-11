@@ -315,7 +315,7 @@ host, user := d                 // Error: key_not_found
 - [`format([string spec]) string`](#format)
 - [`freeze() dict`](#freeze)
 - [`freeze_shallow() dict`](#freeze_shallow)
-- [`get(string | array | range key[, any default]) any`](#get)
+- [`get(string | array key[, any default]) any`](#get)
 - [`index_if(function pred[, string ?default]) string ?key`](#index_if)
 - [`is_empty() bool`](#is_empty)
 - [`is_true() bool`](#is_true)
@@ -329,7 +329,7 @@ host, user := d                 // Error: key_not_found
 - [`merge(dict | record ...maps) dict`](#merge)
 - [`merge_in_place(dict | record ...maps) dict`](#merge_in_place)
 - [`none(function pred) bool`](#none)
-- [`pick(string | array | range keys[, any default]) dict`](#pick)
+- [`pick(string | array keys[, any default]) dict`](#pick)
 - [`range([range ?default]) range ?value`](#range)
 - [`record([record ?default]) record ?value`](#record)
 - [`record_view() record`](#record_view)
@@ -550,12 +550,12 @@ g["a"].push_in_place(2)        // fine — one level only, the inner array staye
 ```
 
 <a id="get"></a>
-### `get(string | array | range key[, any default]) any`
+### `get(string | array key[, any default]) any`
 
 Read one value, or several, as the index reads them — with a default at a miss instead of raising.
 
-`x.get(k)` is `x[k]`, and `x.get(ks)` with a list of keys (an `array` or a `range`) is the key list `x[ks]`, an
-array of the values. Without a default a miss raises exactly what the index raises; with one, a miss answers the
+`x.get(k)` is `x[k]`, and `x.get(ks)` with a list of keys (an `array`; a `range` is a list of ints, which a dict
+never holds) is the key list `x[ks]`, an array of the values. Without a default a miss raises exactly what the index raises; with one, a miss answers the
 default as-is — at each miss of a list. A key of the wrong type is no miss and raises either way. The member twin of the index, see
 [Key lists](../../language.md#key-lists-xk1-k2).
 
@@ -718,12 +718,12 @@ In-place twin of `merge`.
 Report whether no entry passes the test; `true` on an empty dict; see [`any`](#any).
 
 <a id="pick"></a>
-### `pick(string | array | range keys[, any default]) dict`
+### `pick(string | array keys[, any default]) dict`
 
 Narrow the dict to the values at the keys — a new dict (a repeated key is held once) — with a default filling each miss instead of raising.
 
-`x.pick(ks)` is the subset access `x@(ks)`: `ks` a key, or a list of keys (an `array` or a `range`), each read as
-the index reads it; the result is ordered by key, like every dict, and a repeated key is held once. Without a
+`x.pick(ks)` is the subset access `x@(ks)`: `ks` a key, or a list of keys (an `array`), each read as the index
+reads it; the result is ordered by key, like every dict, and a repeated key is held once. Without a
 default a miss raises exactly what the index raises; with one, the default — any value — fills each miss, where the
 syntax form's soft key `x@(?k)` leaves the miss out. The result is new and mutable, its values shared as `x[k]`
 answers them. See [Subset access](../../language.md#subset-access-xk1-k2).

@@ -47,15 +47,18 @@ range(1, 10, 2)      // start, stop, step
 ```
 
 - There is **no one-argument count form**: one argument is a range or a components record, so `range(5)`
-raises `invalid_argument_type` (`argument x expects type range, dict or record, got int`). Write `range(0, 5)`.
+raises `conversion` (`cannot convert int to range: no conversion exists`), as every free conversion of a value
+with no counterpart does. Write `range(0, 5)`.
 - `range(r)` on a range answers `r`: a constructor on its own type answers a copy, and a range is immutable,
 so it is its own copy (`range(1..4)` is `range(1, 4)`).
 - `step` must be greater than zero; `range(1, 10, 0)` and `range(1, 10, -2)` raise `invalid_value`
 (`range step must be greater than 0`). Descending sequences come from `start > stop`, never from a
-negative step.
+negative step. A components record with such a step is the conversion's input, so `range({start: 1, stop: 10,
+step: 0})` raises `conversion`.
 - The element count must fit an `int`: a range is an int sequence, so its `len()` is an int.
 `range(-9223372036854775807, 9223372036854775807)` holds 2⁶⁴−2 elements and raises `invalid_value`
-(`… holds more elements than an int can count`) — in every spelling (`a..b`, `range(rec)` too). With a step of
+(`… holds more elements than an int can count`) — in every spelling (`a..b` too; from a components record the
+conversion refuses it, `conversion`). With a step of
 2 or more the same bounds are fine: `range(-9223372036854775807, 9223372036854775807, 2).len()` is
 `9223372036854775807`. Every closed form on a range that constructed is exact up to the int64 edges.
 
@@ -869,15 +872,15 @@ Read each element as a `rune` and answer the text as a `string`.
 Read the elements as text content: `string()`/`runes()` take each element as a [`rune`](rune.md) — a
 Unicode code point or an [octet escape](string.md#undecodable-octets), exactly as `rune(n)` does — and `bytes()`
 takes each element as an octet (0–255). All or nothing: one element outside the target's domain raises
-`invalid_value` naming the range, as an element store does (or answers the trailing default), and the result is
-the same as going through `array()` first.
+`conversion` naming the element and the range, as `rune(n)` / `byte(n)` do (or answers the trailing default), and
+the result is the same as going through `array()` first.
 
 ```go
 range(65, 68).string()                   // => "ABC"
 range(65, 68).runes()                    // => u"ABC"
 range(65, 68).bytes()                    // => bytes([65, 66, 67])
 range(0xDCFE, 0xDD00).string().bytes()   // => bytes([254, 255]) — escapes are their octets
-range(0xD800, 0xD802).string()           // Error: invalid_value — a surrogate outside the escape range is not a rune
+range(0xD800, 0xD802).string()           // Error: conversion — a surrogate outside the escape range is not a rune
 ```
 
 <a id="sum"></a>

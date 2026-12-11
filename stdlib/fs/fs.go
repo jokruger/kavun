@@ -256,7 +256,7 @@ func fsStat(vm core.VM, args []core.Value) (ret core.Value, err error) {
 		return modkit.RaiseIO("fs.stat", err)
 	}
 
-	return NewStatValue(stat), nil
+	return NewStatValue("fs.stat", stat)
 }
 
 // Create a directory.

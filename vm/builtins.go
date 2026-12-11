@@ -719,19 +719,22 @@ func builtinRecover(vm core.VM, args []core.Value) (core.Value, error) {
 // `start`, `stop` and `step` are int parameters: an `int`, a `byte` or a `bool` (0 / 1); a `float`, a `decimal` and
 // text raise whatever their value (`int(f)`, `int(s)` convert). The range literal `a..b` reads its bounds the same
 // way. The fields of a components record are read the same way, but the record is the conversion's input: a field
-// of another type raises `conversion`, naming it (`r.start`).
+// of another type or a step that is not positive raises `conversion`, naming the field (`r.start`, `r.step`), and
+// so does a range an int cannot count, naming the range.
 //
 // ```go
 // range(byte(1), 3)            // => range(1, 3)
 // range(0, true)               // => range(0, 1)
 // range(int("1"), 3)           // => range(1, 3)
+// range(5)                     // Error: conversion: cannot convert int to range — one int is no count: range(0, 5)
 // range(1.0, 3)                // Error: invalid_argument_type
 // range("1", 3)                // Error: invalid_argument_type
 // range({start: 1.5, stop: 4}) // Error: conversion: r.start is float, not an int
+// range({start: 0, stop: 4, step: 0}) // Error: conversion: r.step must be greater than 0, got 0
 // 0.."2"                       // Error: invalid_argument_type
 // ```
 //
-//kavun:builtin range slot=30 pure func() | func(range | dict | record x) | func(int start, int stop, int step = 1) range
+//kavun:builtin range slot=30 pure func() | func(any x) | func(int start, int stop, int step = 1) range
 func builtinRange(vm core.VM, args []core.Value) (core.Value, error) {
 	numArgs := len(args)
 	switch numArgs {
@@ -740,8 +743,10 @@ func builtinRange(vm core.VM, args []core.Value) (core.Value, error) {
 		// spell "the zero value of range" the way it can for every other type
 		return core.NewIntRangeValue(0, 0, 1), nil
 	case 1:
-		// a range answers itself (a constructor on its own type copies, and an immutable
-		// value is its own copy); a components MAP rebuilds the range: {start, stop[, step]}, strict keys
+		// one argument is the conversion, which takes any value: a range answers itself (a constructor on its own
+		// type copies, and an immutable value is its own copy); a components MAP rebuilds the range: {start,
+		// stop[, step]}, strict keys; anything else has no range — one int is no count form (range(0, n) is) —
+		// and raises conversion, as every free conversion does
 		var m map[string]core.Value
 		switch args[0].Type {
 		case value.IntRange:
@@ -750,8 +755,10 @@ func builtinRange(vm core.VM, args []core.Value) (core.Value, error) {
 			m = (*core.Dict)(args[0].Ptr).Elements
 		case value.Record:
 			m = (*core.Record)(args[0].Ptr).Elements
+		case value.Undefined:
+			return core.Undefined, errs.NewConversionError(args[0].TypeName(), "range", "value is missing")
 		default:
-			return core.Undefined, errs.NewParameterTypeError("range", "x", "range | dict | record", core.DeclaredTypeName(args[0]))
+			return core.Undefined, errs.NewConversionError(core.DeclaredTypeName(args[0]), "range", "no conversion exists")
 		}
 		return core.RangeFromComponents(core.StaticTypeName(args[0].Type), m) // "dict" / "record"
 	case 2, 3:

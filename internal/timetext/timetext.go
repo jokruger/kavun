@@ -208,6 +208,10 @@ func BuildTime(y, mo, d, h, mi, s, ns int, loc *time.Location, offset *int) (tim
 	case offset != nil:
 		for _, u := range found {
 			if _, off := u.Zone(); off == *offset {
+				if !InRange(u) {
+					return time.Time{}, &InstantRangeError{fmt.Sprintf("%s is the instant %s, outside years %d..%d",
+						wall.Format("2006-01-02 15:04:05"), u.UTC().Format(time.RFC3339Nano), MinYear, MaxYear)}
+				}
 				return u, nil
 			}
 		}
@@ -215,8 +219,27 @@ func BuildTime(y, mo, d, h, mi, s, ns int, loc *time.Location, offset *int) (tim
 	case len(found) > 1:
 		return time.Time{}, &OverlapError{fmt.Sprintf("%s occurs twice in zone %s (a daylight-saving overlap)", wall.Format("2006-01-02 15:04:05"), loc)}
 	}
+	if !InRange(found[0]) {
+		return time.Time{}, &InstantRangeError{fmt.Sprintf("%s is the instant %s, outside years %d..%d",
+			wall.Format("2006-01-02 15:04:05"), found[0].UTC().Format(time.RFC3339Nano), MinYear, MaxYear)}
+	}
 	return found[0], nil
 }
+
+// InRange reports whether t is a time a script can hold: its year is in MinYear…MaxYear both in its own zone and
+// in UTC, so every view of it (utc(), components(), date(), the unix readings) stays in the range.
+func InRange(t time.Time) bool {
+	y, uy := t.Year(), t.UTC().Year()
+	return y >= MinYear && y <= MaxYear && uy >= MinYear && uy <= MaxYear
+}
+
+// InstantRangeError is BuildTime's refusal of a wall clock whose instant lies outside the range in UTC (a year-1
+// clock at +14:00, a year-9999 clock at -10:00): the clock is valid, the instant has no time — a conversion refuses
+// it as having no counterpart.
+type InstantRangeError struct{ msg string }
+
+// Error answers the refusal's message.
+func (e *InstantRangeError) Error() string { return e.msg }
 
 // OverlapError is BuildTime's refusal of a wall clock a daylight-saving overlap repeats — the one refusal a
 // zone_offset settles, which the time({…}) constructor names in its hint.

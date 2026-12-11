@@ -288,7 +288,7 @@ func TestModuleTextParameters(t *testing.T) {
 		{"exec.exec arg", `e := import("exec"); e.exec("echo", "a", 2)`, "(exec.exec) argument args expects type string", "convert explicitly: string(x)"},
 		{"exec.exec_look_path", `e := import("exec"); e.exec_look_path(true)`, "(exec.exec_look_path) argument file expects type string", "convert explicitly: string(x)"},
 		{"exec.start_process dir", `e := import("exec"); e.start_process("x", [], 1, [])`, "(exec.start_process) argument dir expects type string", "convert explicitly: string(x)"},
-		{"exec.command.set_dir", `e := import("exec"); e.exec("echo").set_dir(1)`, "(exec.command.set_dir) argument d expects type string", "convert explicitly: string(x)"},
+		{"exec.command.set_dir", `e := import("exec"); e.exec("echo").set_dir(1)`, "(exec.command.set_dir) argument dir expects type string", "convert explicitly: string(x)"},
 		{"exec.command.set_path", `e := import("exec"); e.exec("echo").set_path(1.5)`, "(exec.command.set_path) argument p expects type string", "convert explicitly: string(x)"},
 		{"os.get_env", `os := import("os"); os.get_env(1)`, "(os.get_env) argument key expects type string", "convert explicitly: string(x)"},
 		{"os.set_env value", `os := import("os"); os.set_env("KAVUN_TEXT_ARG_TEST", 5)`, "(os.set_env) argument value expects type string", "convert explicitly: string(x)"},
@@ -940,8 +940,8 @@ func TestClock(t *testing.T) {
 		{`c.sleep(0d)`, "invalid_argument_type", "(clock.sleep) argument d expects type int, got decimal"},
 		{`c.sleep("0")`, "invalid_argument_type", "(clock.sleep) argument d expects type int, got string"},
 		{`c.sleep(b"1")`, "invalid_argument_type", "got bytes"},
-		{`c.until(time(m.max_int64))`, "invalid_value", "(clock.until) the duration does not fit an int"},
-		{`c.until(time(m.min_int64))`, "invalid_value", "(clock.until) the duration does not fit an int"},
+		{`c.until(time(m.max_int64))`, "conversion", "cannot convert int to time"},
+		{`c.until(time(m.min_int64))`, "conversion", "cannot convert int to time"},
 		{`c.until(t"9999-12-31T00:00:00Z")`, "invalid_value", "(clock.until) the duration does not fit an int"},
 		{`c.since(time(d"0001-01-01"))`, "invalid_value", "(clock.since) the duration does not fit an int"},
 		{`c.since(time("9999-12-31"))`, "invalid_value", "(clock.since) the duration does not fit an int"},
@@ -1291,6 +1291,19 @@ out = [before, type_name(p), p == c.process(), st.exited, st.success, st.status,
 	err = c.Run(newGrantedVM())
 	require.Error(t, err)
 	require.True(t, strings.Contains(err.Error(), "(exec.command.process) the command has not been started"), err.Error())
+}
+
+// exec_look_path: a PATH search that finds nothing is a miss — not_found, the typed default answering it; the hint
+// of a wrong default type names the parameter.
+func TestExecLookPath(t *testing.T) {
+	expect(t, `e := import("exec"); out = [e.exec_look_path("sh").has_suffix("/sh"), e.exec_look_path("kavun-no-such-tool-zz", undefined), e.exec_look_path("kavun-no-such-tool-zz", "none")]`,
+		[]any{true, core.Undefined, "none"})
+	requireRaise(t, `e := import("exec"); e.exec_look_path("kavun-no-such-tool-zz")`, "not_found", "(exec.exec_look_path)")
+	requireRaise(t, `e := import("exec"); e.exec_look_path("sh", 0)`, "invalid_argument_type", "(exec.exec_look_path) argument default expects type string, got int")
+	// a path that does not exist is a miss too; a file found that cannot run is a failure of the search, io either way
+	expect(t, `e := import("exec"); out = e.exec_look_path("/kavun-nonexistent/x", undefined)`, core.Undefined)
+	requireRaise(t, `e := import("exec"); e.exec_look_path("/kavun-nonexistent/x")`, "not_found", "(exec.exec_look_path)")
+	requireRaise(t, `e := import("exec"); e.exec_look_path("/etc/hosts", undefined)`, "io", "(exec.exec_look_path)")
 }
 
 // get_process answers a running process: a pid that names none raises io unless a default is given; a pid out of

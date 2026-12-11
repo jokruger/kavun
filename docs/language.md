@@ -322,15 +322,12 @@ A constant the variable accepts converted is converted when the script compiles:
 constant `3.0`, as `x := 1 + 2` stores `3`. A conversion into `bytes` or `runes` (mutable types) builds a new value
 each time the store runs.
 
-| declared | also accepts (converted) |
-| --- | --- |
-| `int` | `byte`, `bool` |
-| `float` | `int` (past 2^53 raises), `byte`, `bool` |
-| `decimal` | `int`, `byte`, `bool` |
-| `string`, `runes`, `bytes` | each other, `rune`, `byte` |
-| `byte` | `int` in 0…255, `bool`, an ASCII `rune` or an octet escape U+DC80…U+DCFF |
-| `rune` | `int` in the rune range, `byte` (128…255 as its octet escape) |
-| `bool` and every other type | nothing |
+What a type accepts converted is the one widening table of
+[types.md § Implicit conversion](types.md#implicit-conversion-the-widening-table), the same for operators, native
+parameters and declarations: `int` takes a `byte` and a `bool`; `float` an `int` (past 2^53 a declared slot raises, an operator rounds), a `byte` and a
+`bool`; `decimal` an `int`, a `byte` and a `bool`; the text types each other, a `rune` and a `byte`; `byte` an `int`
+in 0…255, a `bool` and an ASCII rune or octet escape; `rune` an `int` in the rune range and a `byte`; `bool` and
+every other type nothing.
 
 With several types, a value whose type is listed is stored as is; otherwise the first listed type that accepts the
 value's type takes it, converted (`int | string id = true` holds `1`; `float | int x = 3` holds `3`). The type is
@@ -383,6 +380,61 @@ inc := counter()
 inc() // 1
 inc() // 2
 ```
+
+### Type expressions
+
+What a declaration writes before a name — a variable's, a parameter's, a result's — is a **type expression**: one
+type name, or several joined by `|`. It names the types a slot holds and never describes the inside of a value:
+there are no element types, no shapes, no function signatures. An array is declared `array`, a callable
+`function`.
+
+| name | what it is |
+| --- | --- |
+| `bool int float decimal byte rune string runes bytes array dict record range date time uuid error function module` | the builtin types, spelled as `type_name` answers them |
+| `fs.file`, `re.pattern`, `fin.year_fraction`, … | a type a builtin module owns, by its full name — whether or not the script imports the module, and whatever name it imports it under |
+| a host type's name | a type the embedding host registered, under its one name ([extending_types.md](extending_types.md)) |
+| `any` | no contract: any value, `undefined` included; nothing is converted. It takes no other type (`any \| int` is a compile error) |
+| `undefined` | only as a function's whole result declaration: it returns no value ([§ Results](#results)). Never listed with other types, never the type of a variable or a parameter |
+
+There are no family names (`number`, `text`): several types are written out. A name that is no type is a compile
+error (`unknown type 'strng'`, hint `did you mean string?`). Type position has its own lookup — the registered
+type names and `any` — so a variable never shadows a type, and `any` is a type name only (`any(x)` is a compile
+error).
+
+**Several types.** A store into a slot listing several types picks the type in two steps: a value whose type is
+listed is stored as is; otherwise the first listed type that accepts the value's type takes it, converted. The type
+is chosen by the value's type, never by the particular value: `300` into `byte | float` picks `byte` and raises on
+its range. To prefer another type, list it first; to keep a type as it is, list it.
+
+| declared | stored | holds |
+| --- | --- | --- |
+| `float \| int` | `3` | `3` (int is listed) |
+| `float \| int` | `3.0` | `3.0` |
+| `int \| string` | `true` | `1` (the first that accepts a bool) |
+| `float \| decimal` | `3` | `3.0` (the first that accepts an int) |
+| `decimal \| float` | `3` | `3d` |
+
+**Absence and `?`.** A declared type is a contract about a value that is there: an `int` slot given `undefined`
+refuses it. A slot that may have no value marks its NAME with `?` — `int ?x`, `func(int ?n)`, `func(a) int ?r`,
+`int a, int ?b = v`, `for i, int ?v in xs` — and then accepts `undefined` too. `?` goes on any declared name except
+a rest; on an `any` name it changes nothing. It belongs to the name, never to the type: there is no `?int`, and
+`undefined` is never listed among the types (`int | undefined x` is a compile error whose hint writes `int ?x`).
+`?` has one meaning throughout the language — there may be no value here: `x[?k]`, `x.?name` and a soft slice bound
+or destructuring target answer `undefined` on a miss, `int ?x` may hold it, `a ?? b` and `x ?= v` act on it.
+
+```go
+d := {port: 8080}
+int | string id = 7             // 7
+float | int ratio = 3           // 3, an int: int is listed
+int ?limit = d.?limit           // undefined when d has no limit
+int limit2 = d.?limit ?? 100    // a typed variable takes a fallback for a part that may be missing
+number n = 1                    // Compile Error: unknown type 'number'
+any | int a = 1                 // Compile Error: 'any' takes no other type
+int | undefined u = 1           // Compile Error: hint: write int ?u
+```
+
+A refused store names the value's type as a declaration writes it (`got bytes` for a frozen bytes too), and a
+source declared with `?` names both what it may hold (`got int | undefined`).
 
 ### Conditional assignment (`?=`)
 
@@ -468,11 +520,14 @@ absent, only empty). `?` marks a target only in a target list: a lone `?x = v` i
 value is the soft-slot error. A target takes no size: an expression before `...` (`4...y`) is a parse error.
 Fixed-width fields are cut by the sequence members `cut` and `cut_exact` (on `string`, `bytes`, `runes`, `array`)
 and then unpacked: `cut(w1, …, wk)` answers the k pieces of those widths and what remains, `cut_exact` exactly the k
-pieces and raises unless they cover the value:
+pieces and raises unless they cover the value. Each width is one argument; a layout held in an array is spread into
+the call:
 
 ```go
 y, m, d := "20261201".cut_exact(4, 2, 2)        // "2026", "12", "01"
 magic, ver, flags, payload := data.cut(4, 1, 2)  // three header fields, then the rest of the bytes
+layout := [4, 2, 2]
+y, m, d = "20261201".cut_exact(layout...)       // the same, spread
 ```
 
 **Which reading.** The value decides, when the statement runs: a value whose type has positions (`array`,
@@ -2076,7 +2131,7 @@ frame is shown, at the call that entered the next one — a deferred call's at i
   the same message for a direct, deferred or callback call
 - `wrong_num_arguments: (join) expected ([sep]), got (string, string)` - a builtin, module function or member
   called with a count its signature template does not accept; the template is quoted verbatim, several readings
-  joined with ` | ` (`(range) expected () | (range | dict | record x) | (int start, int stop, int step = 1), got (int, int, int, int)`)
+  joined with ` | ` (`(range) expected () | (any x) | (int start, int stop, int step = 1), got (int, int, int, int)`)
 
   The `got` part lists the types of the arguments passed, never their values: `got ()` for none, and past eight
   the count of the others (`got (int, int, int, int, int, int, int, int, …, 492 more)`).

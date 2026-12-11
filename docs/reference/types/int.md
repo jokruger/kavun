@@ -554,7 +554,8 @@ Read the value as a unix timestamp in seconds.
 In conversion context an int is a **unix timestamp** (the duration reading belongs to operator context — `t + n` adds
 nanoseconds; see [time](time.md) — and to the [Durations](#durations) members). Each member names the
 encoding it reads and inverts the `time` accessor with the matching suffix (`time_ms` ↔ `unix_ms`, and the unsuffixed
-`time()` ↔ `unix()` / `int()`). All produce UTC:
+`time()` ↔ `unix()` / `int()`). All produce UTC; a timestamp outside the time range (years 1…9999) has no time and
+raises `conversion`, or answers the `default`:
 
 ```go
 (0).time()                              // => time("1970-01-01T00:00:00Z")
@@ -562,6 +563,8 @@ encoding it reads and inverts the `time` accessor with the matching suffix (`tim
 (1704067200123).time_ms()               // => time("2024-01-01T00:00:00.123Z")
 (1704067200123456).time_micro()         // => time("2024-01-01T00:00:00.123456Z")
 (1704067200123456789).time_nano()       // => time("2024-01-01T00:00:00.123456789Z")
+(253402300800).time()                   // Error: conversion — year 10000
+(253402300800).time(undefined)          // => undefined
 ```
 
 <a id="time_micro"></a>

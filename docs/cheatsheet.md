@@ -56,7 +56,13 @@ z := 1            // the same as any z = 1
 int n = 10        // typed: n only ever holds an int — every store is checked
 int t = true      // 1: a bool widens to an int (the variable holds the converted value)
 int | string id = 7
+float | int r = 3 // 3: a listed type is kept as is; else the first listed type that accepts it converts
+re.pattern ?p     // a module-owned type by its full name; a host type by the name the host registered
 int ?m            // '?': may have no value (undefined); `int k` alone is a compile error
+// int | undefined u, any | int a, number x: compile errors -- '?' goes on the name, any takes no other type,
+// there are no family names. Widening (types.md, the one table for operators, parameters and declarations):
+// int <- byte, bool; float <- int, byte, bool; decimal <- int, byte, bool; string/runes/bytes <- each other,
+// rune, byte; byte <- int 0..255, bool, an ASCII rune; rune <- int (a code point), byte. Nothing else converts.
 n += 1.5          // runtime error: invalid_type: (n) expects type int, got float
 string s = "a"; int k = s   // compile error: (k) expects type int, got string
 for i, string name in names { }  // a for-in name takes a type too; int q, int r = [1, 2] destructures typed
@@ -575,7 +581,7 @@ min(a...); min(x, a...)     // a call that spreads always compares values: min([
 
 // array
 a := [3, 1, 2]
-a.sort(); a.sort_in_place()        // pure member vs mutating twin (twin returns the receiver); every sort is STABLE
+a.sort()                           // [1, 2, 3]; a.sort_in_place() is the mutating twin (answers the receiver); every sort is STABLE
 a.rsort()                          // [3, 2, 1] -- descending, stable (not sort().reverse())
 a.map(x => x * 2)                  // [6, 2, 4] (1:1); a.flat_map(x => [x, x]) concatenates
 a.reduce(0, (acc, v) => acc + v)   // 6
@@ -685,6 +691,7 @@ time(1704067200)      // conversion position: unix SECONDS
 (1704067200123).time_ms()          // ... milliseconds (JS Date.now(), Java currentTimeMillis())
 time(1704067200.5)                 // ... sec.frac -- float is lossy sub-second
 time(1704067200.123456789d)        // ... sec.frac -- decimal is exact to nanoseconds
+time(253402300800)                 // Runtime Error: conversion -- years 1..9999 only; t + n past them: invalid_value
 t.unix() / t.unix_ms() / t.unix_micro() / t.unix_nano()   // out, same four encodings
 t.unix_nano().time_nano() == t     // true -- the only pair that round-trips sub-second exactly
 t < 1704067200        // Runtime Error: invalid_binary_operator -- which role would the int be?

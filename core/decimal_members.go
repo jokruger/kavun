@@ -182,7 +182,18 @@ func decimalTime(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 		return Undefined, derr
 	}
 	t, ok := v.AsTime()
-	return ConvMember(id.String(), decimalTypeName, args, ok, NewTimeValue(t))
+	detail := ""
+	if !ok {
+		d := *(*dec128.Dec128)(v.Ptr)
+		if d.IsNaN() {
+			detail = "NaN has no time"
+		} else if _, err := d.Trunc(0).Int64(); err != nil {
+			detail = "past int's range of seconds"
+		} else {
+			detail = timeRangeDetail(t)
+		}
+	}
+	return convMemberDetail(id.String(), decimalTypeName, args, detail, NewTimeValue(t))
 }
 
 // Answer `false` for zero and `true` otherwise; NaN raises unless a default is given.

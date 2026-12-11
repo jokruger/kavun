@@ -732,9 +732,9 @@ func decimalFixedString(d dec128.Dec128, prec int) string {
 //
 // This is the EXACT sec.frac path -- dec128 is base-10, so decimal("1704067200.123456789") converts
 // with every digit intact, where the float64 spelling of the same number cannot. Anything finer than
-// nanoseconds truncates (that is the resolution of a time value, not of the decimal). NaN and
-// out-of-int64-range values decline, surfacing as time(x) -> undefined or the time(x, fallback)
-// default.
+// nanoseconds truncates (that is the resolution of a time value, not of the decimal). NaN and a year
+// outside the time range (1…9999) decline, which the conversion raises as conversion (or answers the
+// member's default).
 func decimalTypeAsTime(v Value) (time.Time, bool) {
 	d := *(*dec128.Dec128)(v.Ptr)
 	if d.IsNaN() {
@@ -749,7 +749,8 @@ func decimalTypeAsTime(v Value) (time.Time, bool) {
 	if err != nil {
 		return time.Time{}, false
 	}
-	return time.Unix(sec, nsec).UTC(), true
+	t := time.Unix(sec, nsec).UTC()
+	return t, TimeInRange(t)
 }
 
 func decimalTypeAsInt(v Value) (int64, bool) {

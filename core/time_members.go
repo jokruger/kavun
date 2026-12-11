@@ -387,9 +387,20 @@ func timeUnixMicro(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Answer the nanoseconds since 1970-01-01T00:00:00Z, floored; see [`unix`](#unix).
 //
+// An `int` of nanoseconds reaches 1677-09-21 … 2262-04-11: a time outside raises `invalid_value`, never wraps.
+//
+// ```go
+// t"2026-01-01T00:00:00Z".unix_nano()   // => 1767225600000000000
+// t"9999-12-31T00:00:00Z".unix_nano()   // Error: invalid_value
+// ```
+//
 //kavun:member unix_nano pure func() int
 func timeUnixNano(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*time.Time)(v.Ptr)
+	// an int of nanoseconds reaches about ±292 years from 1970: past them the reading would wrap, so it raises
+	if o.Before(minNanoTime) || o.After(maxNanoTime) {
+		return Undefined, errs.NewInvalidValueError(fmt.Sprintf("(%s) %s does not fit an int of nanoseconds (1677-09-21 … 2262-04-11)", id.String(), o.Format(time.RFC3339Nano)))
+	}
 	return IntValue(o.UnixNano()), nil
 }
 
@@ -515,7 +526,8 @@ func timeDateIn(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 // `in_zone(zone)`/`utc()` move the *view*, never the instant. Zone survives arithmetic: `(kyiv + n)` and
-// `kyiv.add_days(n)` keep the Kyiv view.
+// `kyiv.add_days(n)` keep the Kyiv view. A view whose year leaves 1…9999 raises `invalid_value`
+// (`t"9999-12-31T23:00:00Z".in_zone("Pacific/Kiritimati")` reads year 10000); `utc()` never does.
 //
 //kavun:member in_zone pure func(string zone) time
 func timeInZone(_ VM, v Value, id member.ID, args []Value) (Value, error) {
@@ -526,7 +538,7 @@ func timeInZone(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	if err != nil {
 		return Undefined, err
 	}
-	return NewTimeValue(o.In(loc)), nil
+	return timeResult(name, o.In(loc))
 }
 
 // Move by `n` calendar days in the value's own zone, keeping the wall clock; see [`add_months`](#add_months).

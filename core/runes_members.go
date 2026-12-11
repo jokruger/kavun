@@ -1096,8 +1096,8 @@ func runesIndexLastIf(vm VM, v Value, id member.ID, args []Value) (Value, error)
 
 // Cut into pieces of the given widths, then what remains: `k` widths answer `k + 1` `runes`.
 //
-// Each width is a count of symbols, an int; an array or a range argument is a list of widths and contributes its
-// elements (a list inside a list raises `invalid_value`). The pieces are taken in order, and the last one
+// Each width is a count of symbols, an int, one per argument; a list of widths is spread into the call
+// (`r.cut(layout...)`) — an array or a range argument raises `invalid_argument_type`. The pieces are taken in order, and the last one
 // holds what remains after the last width — possibly empty — so the result always has one piece more than there are
 // widths and nothing is dropped; `r.cut()` answers `[r.slice()]`. A width of `0` is an empty piece, a width of `1` a
 // one-symbol `runes`. A negative width raises `invalid_value`, and a width past what remains raises
@@ -1111,10 +1111,12 @@ func runesIndexLastIf(vm VM, v Value, id member.ID, args []Value) (Value, error)
 // ```go
 // u"2026-12".cut(4, 1)             // => [u"2026", u"-", u"12"]
 // u"héllo".cut(2)                  // => [u"hé", u"llo"]
+// layout := [4, 1]
+// u"2026-12".cut(layout...)        // => [u"2026", u"-", u"12"]
 // u"ab".cut(3)                     // Error: index_out_of_bounds
 // ```
 //
-//kavun:member cut pure func(int | array | range ...widths) array
+//kavun:member cut pure func(int ...widths) array
 func runesCut(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	elems := (*Runes)(v.Ptr).Elements
 	ends, err := readCutWidths(id.String(), args, len(elems), false)
@@ -1135,7 +1137,7 @@ func runesCut(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // u"abc".cut_exact(1, 1)           // Error: invalid_value
 // ```
 //
-//kavun:member cut_exact pure func(int | array | range ...widths) array
+//kavun:member cut_exact pure func(int ...widths) array
 func runesCutExact(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	elems := (*Runes)(v.Ptr).Elements
 	ends, err := readCutWidths(id.String(), args, len(elems), true)

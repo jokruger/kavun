@@ -84,6 +84,7 @@ func DateOf(v Value) civil.Date {
 // date("2026-02-30")                  // Error: conversion: ...: day 30 out of range 1..28
 // date("2026-01-31T00:00:00Z")        // Error: conversion: ...: unexpected text (a date has no clock or zone) at offset 10
 // date({year: 2026, month: 2, day: 29})   // Error: invalid_value: (date) day 29 out of range 1..28
+// date({year: 10000})                     // Error: conversion: r.year 10000 out of range 1..9999 — no date has it
 // date({year: 2026, mon: 2})             // Error: conversion: cannot convert record to date: unknown component "mon"
 // date({year: 2026, month: "2"})          // Error: conversion: r.month is string, not an int — hint: int(s)
 // date(3652059)                       // Error: conversion: cannot convert int to date — one day past 9999-12-31
@@ -451,8 +452,9 @@ func textParseDateMember(name, from, text string, args []Value) (Value, error) {
 
 // DateFromComponents rebuilds a date from {year, month, day}, the map of a record or a dict (from, its type name)
 // converted to a date: every key optional (defaulting to date()'s part), nothing normalizes. The way back from
-// d.components(). The map is the conversion's input: an unknown key or a part that is no int raises conversion
-// (componentsError).
+// d.components(). The map is the conversion's input: an unknown key, a part that is no int or a year outside
+// 1…9999 (no date has it) raises conversion (componentsError); a month or day the calendar refuses raises
+// invalid_value.
 func DateFromComponents(from string, m map[string]Value) (civil.Date, error) {
 	for _, k := range slices.Sorted(maps.Keys(m)) {
 		switch k {
@@ -475,7 +477,7 @@ func DateFromComponents(from string, m map[string]Value) (civil.Date, error) {
 		}
 		return int(n), nil
 	}
-	y, err := part("year", 1970)
+	y, err := componentYear(from, "date", m)
 	if err != nil {
 		return civil.Date{}, err
 	}

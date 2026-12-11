@@ -20,7 +20,7 @@ rate).
 
 - [`accrue(decimal principal, fin.year_fraction f, string rule, int scale, string mode) decimal`](#accrue)
 - [`array([array ?default]) array ?value`](#array)
-- [`band(decimal amount) record`](#band)
+- [`band(decimal amount[, record ?default]) record ?band`](#band)
 - [`bands() array`](#bands)
 - [`charge(decimal amount, string rule, int scale, string mode) decimal`](#charge)
 - [`charge_parts(decimal amount, string rule, int scale, string mode) array`](#charge_parts)
@@ -49,9 +49,20 @@ import("fin").tiered_rates().array()   // => [fin.tiered_rates("0:0")]
 ```
 
 <a id="band"></a>
-### `band(decimal amount) record`
+### `band(decimal amount[, record ?default]) record ?band`
 
 Answer the band `amount` falls in, as `{from, rate}`.
+
+The bands start at zero, so a negative amount falls in none: that miss raises `not_found`, or answers the
+`default` — a band record, or `undefined` — when one is given.
+
+```go
+fin := import("fin")
+tc := fin.tiered_rates("0:0.005, 1000:0.007")
+tc.band(1500).from                // => 1000d
+tc.band(-1)                       // Error: not_found
+tc.band(-1, undefined)            // => undefined
+```
 
 <a id="bands"></a>
 ### `bands() array`

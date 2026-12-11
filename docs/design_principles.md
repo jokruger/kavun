@@ -38,6 +38,10 @@ the fallback at the call site, where a reader sees it.
 "abc".split_once("=")   // ["abc", undefined, undefined] — a structured answer marks its absent parts
 ```
 
+**Exception.** `decimal.error_details() error ?details` answers an `error` value: the error is the member's subject,
+not its failure — a host-supplied NaN carries why it exists, and reading that reason is the member's answer
+(`undefined` for any other value).
+
 **Pinned by.** `TestEmptySequenceAggregatesRaise`, `TestLocatorMissRaises`, `TestConstructorFallback_NoFallback_Raises`,
 `TestJSONFailuresRaise`, `TestModuleFailuresRaise`, `TestModuleStatementLikeAnswerUndefined`.
 
@@ -135,11 +139,9 @@ that the parameters mean the same and are typed alike, by review (P-28).
 **Rule.** What a name's argument is never depends on the argument's type. A function argument gets a suffix exactly
 when it replaces a criterion the plain name has — `_if` replaces "equals this value", `_by` "the element itself", `_with` the
 ordering; a function that is the operation's own subject keeps the plain name (`map`, `reduce`, `any`, `take_while`).
-A function is never the default of `first`, `last`, `min`, `max`, `sum`, `avg`. On `array`, `dict`, `range`, `bool`,
-`string` and `runes` another default slot takes what the answer can be — any value where the answer is an element of
-an array (`get`, `first_if`, `min_by`), an `int` or `undefined` where it is a position (`index`, `index_if`) or a
-range's element, a `rune` or `undefined` where it is a text's symbol (`first_if`, `get`); on the other types it takes
-any value ([types.md](types.md#one-name-one-argument-role)).
+A function is never the default of `first`, `last`, `min`, `max`, `sum`, `avg`. Every other trailing default
+follows [P-29](#p-29-a-trailing-default-is-the-results-type-or-undefined): a value of the answer's type, or
+`undefined`.
 
 **Check.** Does the call make sense with the function taken away? If yes (`keep(3)`, `sort()`), the function form
 takes a suffix; if no (`map()`), the name is plain.
@@ -569,35 +571,56 @@ guessing: the answer is the element itself, and the next operator applied to it 
 
 ## P-26 Implicit conversion is decided per type
 
-**Rule.** An operator or syntax form converts an operand implicitly only when every value of the source type has
-exactly one counterpart in the target type: `bool` → `int` / `float` / `decimal` / `byte` (a byte is a number),
-`byte` → `int`, `int` → `decimal`, within the text family; `int` → `float` is the one named exception (float is
-approximate by nature). Never `bool` → `rune`: a rune is a unit of text. Widening and conversion agree: where a type
-widens to `T`, the explicit conversion `T(x)` / `x.T()` accepts it too and gives the value the `T` slot stores
-(pinned by `TestWideningMatchesConversion`); an explicit conversion without a widening exists only where its
-context gives it a meaning (parsing text, a rune's code point `int('A')`), stated on its type's page.
-Never between text and a number (not every text parses; a number's text depends on the format), never `float` →
-`int`. Comparison across number types compares exact values. The per-value checks, named: a store into a `bytes` /
-`runes` element accepts an int and checks its range; a float parameter checks an int's 2^53 range. Both raise, never
-round or wrap. The explicit spellings are the type-named conversions and the parse members; the explicit `float(n)` /
-`n.float()` of an int past 2^53 rounds — it is the way to ask for the rounding the float slot refuses.
+**Rule.** An operator, a syntax form or a declared slot converts a value implicitly only when every value of the
+source type has exactly one counterpart in the target type, or when the target names the range it checks: the one
+list is the widening table of [types.md § Implicit conversion](types.md#implicit-conversion-the-widening-table), and
+nothing outside it converts implicitly. The named range checks are part of it: `int` → `byte` (0…255), `int` →
+`rune` (the rune range) and `rune` → `byte` (an ASCII rune or an octet escape) hold on every declared slot — a typed
+variable, parameter or result, a native's parameter, a store into a `bytes` / `runes` element — and a value outside
+raises, never wraps; a `float` slot (typed variable, parameter, result) refuses an int past 2^53. `int` → `float` is
+the one named lossy conversion (float is approximate by nature): an operator rounds an int past 2^53
+(`0.5 + 9007199254740993` is `9007199254740992.0`), a declared `float` slot raises instead. Never `bool` → `rune`: a
+rune is a unit of text. Never between text and a number (not every text parses; a number's text depends on the
+format), never `float` → `int`. Comparison across number types compares exact values.
 
-The rule holds wherever the argument's type is known — every operator and syntax form (deduced) and every native
-parameter (declared); an any-typed parameter converts nothing:
+Widening and conversion agree: where a type widens to `T`, the explicit conversion `T(x)` / `x.T()` accepts it too
+and gives the value the `T` slot stores (pinned by `TestWideningMatchesConversion`); an explicit conversion without
+a widening exists only where its context gives it a meaning (parsing text, a rune's code point `int('A')`), stated on
+its type's page. The explicit spellings are the type-named conversions and the parse members; the explicit
+`float(n)` / `n.float()` of an int past 2^53 rounds — it is the way to ask for the rounding a `float` slot refuses.
+
+The kind of a refusal follows who refuses. A conversion raises `conversion` whenever its input has no counterpart in
+`T`, a value out of range included (`byte(300)`, `bytes([300])`, `[-1].string()`, a components record with no
+`range`); a slot or a parameter raises `invalid_type` (`invalid_argument_type` for an argument) for a type it does
+not accept and `invalid_value` for a value of an accepted type out of range (`byte b = 300`). Calendar validity —
+month 13, day 32, a clock a DST gap skips, a `zone_offset` or a clock part out of range — is the calendar's own
+check: a components record and the calendar builders raise `invalid_value` (`date({month: 13})`); text that names no
+valid date fails to parse, `conversion` (`date("2024-13-01")`). A year outside 1…9999 and a zone that does not exist
+have no counterpart at all, so a conversion refuses them with `conversion` (`time(253402300800)`,
+`date({year: 10000})`, `time({zone: "Mars/Base"})`, text naming an instant outside it in UTC); time arithmetic or a
+zone change whose result leaves the range raises `invalid_value`, and so does an elapsed time or a nanosecond reading
+an `int` cannot hold — arithmetic raises rather than wraps or saturates (P-20).
+
+The rule holds wherever the argument's type is known — every operator and syntax form (deduced) and every declared
+slot, a script's or a native's; one table says what each type accepts
+([types.md § Implicit conversion](types.md#implicit-conversion-the-widening-table)). An undeclared slot converts
+nothing:
 
 | declared as | conversion | where |
 | --- | --- | --- |
-| any | none; the body converts by value if that is its job | script-function parameters; `int(x)`, `date(s)`, `bool(x)` |
-| T-ish (the type is known) | per-type widening only | every operator and syntax form (deduced); every native parameter with a role (declared) |
-| strict T | none | once argument type declarations exist |
+| any (undeclared) | none; the body converts by value if that is its job | an untyped variable, parameter or result; `int(x)`, `date(s)`, `bool(x)` |
+| T (the type is known) | per-type widening only | every operator and syntax form (deduced); every typed variable, parameter and result, a script's and a native's (declared) |
+
+There is no stricter mode: the widening is the strictest contract a declaration has.
 
 **Check.** Does every value of the source type convert, one way, with nothing lost?
 
 **Why.** `1 + 1.5` and `(a > 0) * 10` mean the same in every language that allows them; a conversion that works
 for some values (`xs["1"]`, `"2" * "3"`, `1 == "1"`) hides a data error until the value that does not convert
 arrives. Accepted costs, stated: `total + is_valid` answers; a bool from `&&` / `||` meets arithmetic
-(`100 * (x > 0 || 0.2)` → `100`, never `20`: `||` answers a bool, the fallback is `??`); `f += 1` / `f++` turn a
-bool variable into an int; `[true].sum()` is a `bool` while `[true, true].sum()` is `2`; `t + flag` adds 1 ns;
+(`100 * (x > 0 || 0.2)` → `100`, never `20`: `||` answers a bool, the fallback is `??`); an operator rounds an int
+past 2^53 met with a float; `f += 1` / `f++` turn an
+untyped bool variable into an int (a variable declared `bool` refuses the int); `[true].sum()` is a `bool` while `[true, true].sum()` is `2`; `t + flag` adds 1 ns;
 `[1, true].unique()` → `[1]` (a bool equals its number, as in Python); equality through a rune or byte is not
 transitive.
 
@@ -620,7 +643,8 @@ xs["1"]; "ab" * 2.0; d[1]         // raise — no text or float position or coun
 
 **Pinned by.** `TestMatrix_Bool`, `TestMatrix_Ordinal`, `TestMatrix_NumericArithmetic`, `TestMatrix_Comparisons`,
 `TestMatrix_TextEquality`, `TestBoolean`, `TestByte`, `TestBytes`, `TestEquality`, `TestDictKeyRule`,
-`TestRepeatOperator`.
+`TestRepeatOperator`; the table against the conversions and their kinds: `TestWideningMatchesConversion`; the
+slots: `TestTypeSetStoreCells`, `TestTypeSetStoreRanges`.
 
 ## P-27 An expression has one reading
 
@@ -643,11 +667,11 @@ wrong answer — `x > 0 & y > 0` parses `x > (0 & y) > 0` and answers. Refusing 
 the hint writes them.
 
 ```go
-a < b < c          // compile error; hint: compare each pair: a < b && b < c
-x > 0 & y > 0      // compile error (x > (0 & y) > 0); hint: parenthesize each comparison: (x > 0) & (y > 0)
-!x > 0             // compile error; hint: write !(x > 0), or (!x) > 0 to compare the negation
-a ?? b || c        // compile error; hint: parenthesize: (a ?? b) || c
-1 + if c then a else b   // compile error; hint: parenthesize: (if c then a else b)
+a < b < c          // parse error; hint: compare each pair: a < b && b < c
+x > 0 & y > 0      // parse error (x > (0 & y) > 0); hint: parenthesize each comparison: (x > 0) & (y > 0)
+!x > 0             // parse error; hint: write !(x > 0), or (!x) > 0 to compare the negation
+a ?? b || c        // parse error; hint: parenthesize: (a ?? b) || c
+1 + if c then a else b   // parse error; hint: parenthesize: (if c then a else b)
 flags & 4 == 0     // (flags & 4) == 0 — one comparison, one reading
 totl = total + 1   // compile error: 'totl' is not declared; hint: declare it: totl := …, or did you mean total?
 ```
@@ -670,15 +694,15 @@ that means an element, a key or a piece of the receiver takes the receiver's typ
 on a range, a key (`string`) on a dict. A text has three roles: a **piece** of it — matched, searched, replaced,
 joined — is `string` on a string and `runes` on runes; a **stored element** is a `rune` (an `int` code point
 accepted, text refused even of length 1: `push` adds symbols, `concat` joins text — `splice`'s items, which may be
-either, are `string | rune`); **one symbol that is matched or used as a fill** (the `trim` set, the pad fill,
-`contains_only`'s arguments, `pick`'s default) is a one-symbol `string` / `runes`, another length `invalid_value`.
+either, are `string | rune`); **one symbol that is matched or used as a fill** (each argument of the `trim`
+family and of `contains_only`, the pad fill, `pick`'s default) is a one-symbol `string` / `runes`, another length `invalid_value`.
 An array or a record whose parts must be of declared types (`exec`'s argv, `fin`'s cash flows, a
 solver record) is declared `array` / `record | dict`; a part of another type is a restriction within it, a value
 check: `invalid_value` naming the part (`argument cf[2] expects type decimal, got string`). `bytes` has the same
 three roles over octets: a piece is `bytes`, a stored element a `byte` (an `int` in 0–255 and a
 `bool` accepted, as a declared `byte` takes them; `splice`'s items `bytes | byte`), one octet matched or used as a
-fill a one-octet `bytes`. A symbol given to a piece is the run of its octets, so a set mixes symbols and pieces on
-every text type. A shared member's argument may differ by type where the type's specifics require it, with the
+fill a one-octet `bytes`. A symbol given to a piece is the run of its octets, so the arguments of a match member
+(`contains`, `count`, `keep`, `remove`, `separate`, …) may mix symbols and pieces on every text type. A shared member's argument may differ by type where the type's specifics require it, with the
 same meaning: `decimal.pow(int exponent)` takes an integer exponent where `float.pow(float exponent)` takes a float —
 an exact power needs an integer one. A builtin that works through a type hook (`len`, `copy_shallow`,
 `freeze_shallow`, `remove`, `min` / `max`) also serves a host type implementing that hook; its header names the
@@ -708,10 +732,9 @@ b"ab".push(99)             // b"abc" — a stored element is a byte: an int in 0
 **Exception.** Each with its reason in the table of the test that would otherwise refuse it (`kavun_test.go`):
 `nativeProbeExceptions`, the table the native probes read, unless the bullet names another:
 
-- an array's value forms (`contains`, `count`, `keep`, `remove`, `separate`, `index`, the `trim` set, `replace`'s
-  `old`, …) refuse a function although their element parameter is `any`: a function is a test, which the `_if` form
-  takes (P-6); so does the trailing default of `first` / `last` / `min` / `max` / `sum` / `avg`, naming the test or
-  `_by` form;
+- an array's value forms (`contains`, `count`, `keep`, `remove`, `separate`, `index`, the arguments of the `trim`
+  family, `replace`'s `old`, …) refuse a function although their element parameter is `any`: a function is a test,
+  which the `_if` form takes (P-6);
 - `join`'s separator on an array or a range is declared `string | runes | bytes`, but a rune separator answers runes
   and a byte bytes: the result follows the separator, so the body takes them as themselves;
 - `get` / `pick`, the member twins of the index, refuse a key of the wrong type with the index's kind,
@@ -765,6 +788,9 @@ call that passed it.
 
 **Exception.**
 
+- the trailing default of `first` / `last` / `min` / `max` / `sum` / `avg` on an array is `any` (the answer is an
+  element) but refuses a function, naming the test or `_by` form (P-6): a function there is a key or a test written
+  in the wrong place, never a default meant (in `nativeProbeExceptions`);
 - `pick` — the default fills each miss of a key list: it is an element of the result, not the result (an array's
   `any`, a range's `int`, a string's or a runes' one symbol, a bytes' one octet, declared `[string default]` /
   `[runes default]` / `[bytes default]` without `?`: a text has no undefined symbol);
@@ -778,3 +804,43 @@ call that passed it.
 **Pinned by.** Review (as P-28). That each body reads its default as declared: the native probes, which give every
 default every probe value; the conversions: `TestFreeConversionParity`; the misses: `TestLocatorMissRaises`,
 `TestEmptySequenceAggregatesRaise`.
+
+## P-30 A declared slot only ever holds a value of its type
+
+**Rule.** A variable, a parameter or a result either declares a type or declares none. Undeclared, it holds any
+value and converts nothing. Declared, it only ever holds a value of its type: every store into it — a declaration,
+`=`, a compound assignment, `++` / `--`, a for-in step, a destructuring, a multi-write, an argument, a default, a
+`return`, the end of the body — goes through one check, which accepts the value as is, accepts it converted by the
+widening table (P-26), or refuses it. There is one mode: no marker makes a declaration stricter or looser, and
+nothing is deduced — a type is there only where it is written. `undefined` is no value of a type: a declared slot
+refuses it unless its name is marked `?` (`int ?x`) — except `any`, which holds every value, `undefined`
+included (so on a native's `any ?x` the `?` marks only that the argument may be omitted) — and `?` is never a type (`int | undefined` is refused, `?int`
+does not parse). A typed variable is declared with a value (`int x` alone is a compile error). The compiler refuses a
+store that would certainly fail; every other store is checked when it runs, and the refusal is at the store — an
+argument's at the call, a result's at the `return`. A native function declares the same contract with the same
+header, and its body is held to it (P-28).
+
+**Check.** Can the slot be observed holding a value its declaration does not name? Does any store path skip the
+check, or any marker change what the check accepts?
+
+**Why.** A declaration a reader cannot rely on is worse than none: it tells the reader what the slot holds, so a
+store that slips past it (a compound assignment, a destructuring, a default, a closure) makes the code lie where it
+is most trusted. One check for every store, with no modes, is a rule the reader can state; `?` on the name keeps
+absence visible at the declaration instead of hidden in a type.
+
+```go
+int n = 5;      n += 1.5        // raises invalid_type: (n) expects type int, got float
+byte b = 255;   b += 1          // raises invalid_value: 256 is out of range; b += byte(1) wraps
+float f = 3                     // 3.0 — converted by the widening table
+d := {}
+int x = d.?k                    // raises invalid_type: the key is missing — write int ?x, or d.?k ?? 0
+pad := func(string s, int width) string { return s.pad_start(width) }
+pad("7", "3")                   // raises invalid_argument_type: (pad) argument width expects type int, got string
+int k                           // compile error: a typed variable is declared with a value
+int | undefined u = 1           // compile error; hint: write int ?u
+```
+
+**Pinned by.** `TestTypedVariables` (every store path, the compile-time refusals), `TestTypedFunctions` (parameters,
+defaults, results, every call path), `TestOptionalParameters`, `TestSeveralResults`, `TestTypeSetStoreCells`,
+`TestTypeSetStoreSeveral`, `TestTypeSetStoreAbsence`, `TestTypeSetStoreMessages` (the one check), the native probes
+(P-28), `TestMistakeCorpus` (the declaration hints).

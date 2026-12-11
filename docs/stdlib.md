@@ -52,7 +52,9 @@ argument **per type only**, exactly as the operators do: it accepts its own type
 has one counterpart in it, with nothing lost, and refuses every other type **whatever the value**. Text does not
 always read as a number, a float is not always whole, a number is not a date: those conversions depend on the value,
 so the caller writes them — `int(s)`, `int(f)`, `decimal(s)`, `date(s)`, `time(n)`, `rune(n)`, `string(k)` — and
-the refusal's hint names the one to write wherever following it keeps the value.
+the refusal's hint names the one to write wherever following it keeps the value. What each role accepts is the
+widening table of [types.md § Implicit conversion](types.md#implicit-conversion-the-widening-table), the one table
+for operators, parameters and declarations; the table below adds the refusals and the conversion each hint names.
 
 | Parameter | Accepts | Raises |
 |---|---|---|
@@ -82,8 +84,9 @@ A `bytes` receiver's match members and `in` take text or a symbol, as `string`'s
 adding members (`push`, `push_first`, `insert`, `splice`) store an element: on `string` and `runes` a `rune`, an
 `int` read as its code point, range-checked, as an element store does (a `bool` is no rune); on `bytes` a `byte`, an
 `int` in 0–255 or a `bool` as 0 / 1, as a declared `byte` takes them. The element lists of the conversions
-`bytes([…])`, `runes([…])` and `[…].string()` are read by value — a `bool` stores 0 / 1, an `int` out of range raises
-`invalid_value` (`bytes([1, 300])`), never wraps.
+`bytes([…])`, `runes([…])` and `[…].string()` convert each element as the scalar conversion does: an `int` out of
+range raises `conversion` (`bytes([1, 300])`, as `byte(300)` does), never wraps; a `bool` is 0 / 1 in `bytes([…])`
+only — `runes([true])` and `[true].string()` raise, as `rune(true)` does.
 
 The numeric fields of a components map (`time({...})`, `date({...})`, `range({...})`), the arguments of
 `range(start, stop[, step])` and the bounds of the range literal `a..b` are `int` parameters; a date read from data

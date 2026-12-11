@@ -522,6 +522,36 @@ func explicitHint(conv string) func() string {
 	return func() string { return h }
 }
 
+// cutListHint is the hint of cut's / cut_exact's (name) widths given a list of widths a: spread it into the call —
+// `x.cut(xs...)` for an array of non-negative ints (a byte or a bool is one too), `x.cut(r.array()...)` for a range
+// of them, which is not spread as it is; none for a list holding anything else (a negative int, a non-int), where
+// the spread call would raise on an element. A sum past the receiver stays the data's own error.
+//
+// PURE by contract.
+func cutListHint(name string, a Value) func() string {
+	if a.Type == value.IntRange {
+		r := (*IntRange)(a.Ptr)
+		if r.Start < 0 || r.Stop < -1 {
+			return nil
+		}
+		h := hint.Fit("spread it: x." + name + "(r.array()...)")
+		return func() string { return h }
+	}
+	for _, e := range (*Array)(a.Ptr).Elements {
+		switch e.Type {
+		case value.Int:
+			if int64(e.Data) < 0 {
+				return nil
+			}
+		case value.Byte, value.Bool:
+		default:
+			return nil
+		}
+	}
+	h := hint.Fit("spread it: x." + name + "(xs...)")
+	return func() string { return h }
+}
+
 // octetsArrayHint is the hint of a bytes parameter given the array xs (OctetsArg): the explicit conversion bytes(xs)
 // where every element is an octet the conversion takes (octetElement: an int in [0, 255], a byte, a bool), none
 // otherwise — following it would raise.
@@ -529,7 +559,7 @@ func explicitHint(conv string) func() string {
 // PURE by contract.
 func octetsArrayHint(xs Value) func() string {
 	for _, e := range (*Array)(xs.Ptr).Elements {
-		if _, ok, err := octetElement("bytes", e); !ok || err != nil {
+		if _, ok, _, _ := octetElement(e); !ok {
 			return nil
 		}
 	}
