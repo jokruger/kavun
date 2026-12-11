@@ -38,6 +38,10 @@ const (
 	resultNamesMsg = "the results are all named or all unnamed"
 	// lambdaUnionMsg refuses several types on an unparenthesized lambda parameter (`int | string x => …`)
 	lambdaUnionMsg = "an unparenthesized lambda parameter takes one type name"
+	// lambdaResultMsg refuses a result declaration on a lambda (`(int a) int => a * 2`): a result is declared by func
+	lambdaResultMsg = "a lambda takes no result declaration"
+	// funcArrowMsg refuses '=>' after a func header (`func(a) int => a`): a func body is a block
+	funcArrowMsg = "a 'func' body is a block in '{ }': '=>' begins a lambda's body"
 	// varMsg refuses `var`: a type name or ':=' declares
 	varMsg = "there is no 'var': ':=' or a type name declares a variable ('any' for any value)"
 	// spreadReturnMsg refuses a spread return of several expressions (`return a, xs...`)
@@ -758,46 +762,62 @@ func (p *Parser) isTypedLambdaHead() bool {
 
 // isParenLambdaHead reports whether the parenthesized group at the current '(' is a lambda's parameter list:
 // names, type expressions, '?', '...', defaults (skipped up to the next ',' or ')' outside brackets), then ')'
-// and '=>'.
+// and '=>' — or ')', a type expression and '=>' (`(int a) int => …`), a result declaration parseLambda refuses.
 func (p *Parser) isParenLambdaHead() bool {
-	const maxLookahead = 4096 // tokens of the group
 	return p.scanAhead(func(next func() token.Token) bool {
-		for n := 0; n < maxLookahead; n++ {
-			switch next() {
-			case tokens.RParen:
-				return next() == tokens.Arrow
-			case tokens.Ident, tokens.Undefined, tokens.Comma, tokens.Period, tokens.Or, tokens.Question,
-				tokens.Ellipsis:
-			case tokens.Assign:
-				// a default value: skip it
-				depth := 0
-				for ; n < maxLookahead; n++ {
-					t := next()
-					switch t {
-					case tokens.LParen, tokens.LBrack, tokens.LBrace:
-						depth++
-						continue
-					case tokens.RParen, tokens.RBrack, tokens.RBrace:
-						if depth > 0 {
-							depth--
-							continue
-						}
-					case tokens.EOF:
-						return false
-					}
-					if depth == 0 && t == tokens.Comma {
-						break
-					}
-					if depth == 0 && t == tokens.RParen {
-						return next() == tokens.Arrow
-					}
-				}
-			default:
-				return false
-			}
+		if !skipParenParams(next) {
+			return false
+		}
+		switch next() {
+		case tokens.Arrow:
+			return true
+		case tokens.Ident, tokens.Undefined:
+			return skipTypeExpr(next) == tokens.Arrow
 		}
 		return false
 	})
+}
+
+// skipParenParams reads the rest of a parenthesized group whose '(' is behind it, up to and including its ')',
+// answering whether every token of it may be part of a lambda's parameter list: names, type expressions, '?',
+// '...', defaults (skipped up to the next ',' or ')' outside brackets).
+func skipParenParams(next func() token.Token) bool {
+	const maxLookahead = 4096 // tokens of the group
+	for n := 0; n < maxLookahead; n++ {
+		switch next() {
+		case tokens.RParen:
+			return true
+		case tokens.Ident, tokens.Undefined, tokens.Comma, tokens.Period, tokens.Or, tokens.Question,
+			tokens.Ellipsis:
+		case tokens.Assign:
+			// a default value: skip it
+			depth := 0
+			for ; n < maxLookahead; n++ {
+				t := next()
+				switch t {
+				case tokens.LParen, tokens.LBrack, tokens.LBrace:
+					depth++
+					continue
+				case tokens.RParen, tokens.RBrack, tokens.RBrace:
+					if depth > 0 {
+						depth--
+						continue
+					}
+				case tokens.EOF:
+					return false
+				}
+				if depth == 0 && t == tokens.Comma {
+					break
+				}
+				if depth == 0 && t == tokens.RParen {
+					return true
+				}
+			}
+		default:
+			return false
+		}
+	}
+	return false
 }
 
 // parseLambdaParam parses the unparenthesized declared parameter of a lambda (isTypedLambdaHead): `T x`, `T ?x`,

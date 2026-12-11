@@ -1965,6 +1965,16 @@ func TestParseDeclarations(t *testing.T) {
 		return stmts(exprStmt(funcLit(funcType(identList(p(1, 5), p(1, 6), false), p(1, 1)), blockStmt(p(1, 8), p(1, 23), r))))
 	})
 
+	// a parenthesized group followed by a name is a lambda with a result declaration (refused below) only when '=>'
+	// follows the type expression
+	expectParseString(t, `f := (a) => a`, `f := func(a) {return a}`)
+	expectParseString(t, `f := (int a) => a`, `f := func(int a) {return a}`)
+	expectParseString(t, `f := (a, b = 1) => a`, `f := func(a, b = 1) {return a}`)
+	expectParseString(t, `f := func(a) int { return a }`, `f := func(a) int {return a}`)
+	expectParseString(t, `x := (y) == z`, `x := ((y) == z)`)
+	expectParseString(t, `g((a), (b))`, `g((a), (b))`)
+	expectParseString(t, `x := if (c) then a else b`, `x := (if (c) then a else b)`)
+
 	// refused: the message, and the hint
 	for _, tc := range []struct{ src, msg, hint string }{
 		{`int q, r = v`, "where one target of a list declares a type, every named target declares one", "declare every name: int q, any r = …"},
@@ -1999,6 +2009,28 @@ func TestParseDeclarations(t *testing.T) {
 		{`f := func(a) int q, any {}`, "the results are all named or all unnamed", ""},
 		{`f := func(a) int, any r {}`, "the results are all named or all unnamed", ""},
 		{`f := int | string x => x`, "an unparenthesized lambda parameter takes one type name", "write (int | string x) => …"},
+		// a lambda takes no result declaration; a func body is a block: the hint writes the func form
+		{`f := (int a) int => a * 2`, "a lambda takes no result declaration", "write func(int a) int { return a * 2 }"},
+		{`xs.map((x) string => x)`, "a lambda takes no result declaration", "write func(x) string { return x }"},
+		{`f := (a) int => { return a }`, "a lambda takes no result declaration", "write func(a) int { return a }"},
+		{`f := () undefined => g()`, "a lambda takes no result declaration", ""}, // `return g()` refused by undefined
+		{`f := () undefined => { g() }`, "a lambda takes no result declaration", "write func() undefined { g() }"},
+		{`f := (int a, b = [1, (2)]) int | fs.file => -a`, "a lambda takes no result declaration",
+			"write func(int a, b = [1, (2)]) int | fs.file { return -a }"},
+		{"f := (a) int => {\n\treturn a\n}", "a lambda takes no result declaration", ""}, // the block is no one-line hint
+		{`f := (a) int => a +`, "a lambda takes no result declaration", ""},              // a broken body gives no advice
+		{`f := (aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb) int => aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa + bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb`,
+			"a lambda takes no result declaration", ""}, // too long for a hint
+		{`f := func(a) int => a`, "a 'func' body is a block in '{ }': '=>' begins a lambda's body", "write func(a) int { return a }"},
+		{`f := func(a) => a`, "a 'func' body is a block in '{ }': '=>' begins a lambda's body", "write func(a) { return a }"},
+		{`f := func(a) int => { return a }`, "a 'func' body is a block in '{ }': '=>' begins a lambda's body", "write func(a) int { return a }"},
+		{`f := func(a) int q = 0 => a`, "a 'func' body is a block in '{ }': '=>' begins a lambda's body", "write func(a) int q = 0 { return a }"},
+		{`f := func(a) int => a +`, "a 'func' body is a block in '{ }': '=>' begins a lambda's body", ""},
+		{`f := func() undefined => g()`, "a 'func' body is a block in '{ }': '=>' begins a lambda's body", ""},
+		{`f := func(a) int, int => a`, "a 'func' body is a block in '{ }': '=>' begins a lambda's body", ""},
+		{`f := func(a) int q, int r => a`, "a 'func' body is a block in '{ }': '=>' begins a lambda's body", ""},
+		{`f := func(a) int, int => { return a, a }`, "a 'func' body is a block in '{ }': '=>' begins a lambda's body",
+			"write func(a) int, int { return a, a }"},
 		{`f := func() { return a, xs... }`, "a spread return takes one expression: return xs...", ""},
 		{`f := func(a) ?r {}`, "expected '{'", ""},
 		{`f := func(a) int = 0 {}`, "expected '{'", ""},
@@ -2020,6 +2052,7 @@ func TestParseDeclarationPrefixes(t *testing.T) {
 		`f := func(string s, int ?w = 1, string | rune ...fill) int q = 0, any ?r { return q, r }`,
 		`f := (int | string x, ?y, z = [1, (2)]) => x`, `f := int ?x => x`, `f := ?x => x`, `func() { return xs... }`,
 		`var a, var ?b = v`, `f := func(a) undefined { }`, `x := c ? f => f : g => -g`,
+		`f := (int a, b = [1]) int | fs.file => { return a }`, `f := func(a) int => a * 2`,
 	} {
 		for i := 0; i <= len(src); i++ {
 			_, _ = parseSource("test", []byte(src[:i]), nil)

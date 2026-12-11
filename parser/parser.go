@@ -1251,6 +1251,20 @@ func (p *Parser) parseFuncLit() ast.Expression {
 	}
 
 	typ := p.parseFuncType()
+	if p.token == tokens.Arrow {
+		// `func(a) int => a`: the body after '=>' is parsed as a lambda's, and the error advises the block
+		hint := p.errorLater(p.pos, funcArrowMsg)
+		apos := p.pos
+		p.next()
+		body, expr := p.parseArrowBody(apos)
+		if expr != nil && (len(typ.Results) > 1 || len(typ.Results) == 1 && isUndefinedType(typ.Results[0].Type)) {
+			hint("") // `return expr` answers one value: no advice for several results or none
+		} else {
+			header := span{typ.FuncPos, typ.End()}
+			hint(p.funcFormHint([]span{header}, func(term func(int) string) string { return term(0) }, expr, body))
+		}
+		return &expression.Function{Type: typ, Body: body}
+	}
 	p.exprLevel++
 	body := p.parseBody()
 	p.exprLevel--
@@ -1998,28 +2012,23 @@ func (p *Parser) parseLambda() ast.Expression {
 		params = &expression.Identifiers{LParen: p.pos, RParen: p.pos}
 	}
 
-	apos := p.expect(tokens.Arrow)
+	// `(int a) int => …` (isParenLambdaHead): a lambda takes no result declaration — the error advises func
+	var hint func(string)
+	var result *ast.TypeExpr
+	if p.token != tokens.Arrow && p.isTypeStart() {
+		result = p.parseTypeExpr()
+		hint = p.errorLater(result.Pos(), lambdaResultMsg)
+	}
 
-	var body *statement.Block
-	bkp := p.scanner.Backup()
-	if p.token == tokens.LBrace {
-		// => { ... }
-		p.scanner.Restore(bkp)
-		body = p.parseBody()
-	} else {
-		// => expr
-		p.scanner.Restore(bkp)
-		expr := p.parseExpr()
-		body = &statement.Block{
-			LBrace: apos,
-			RBrace: expr.End(),
-			Stmts: []ast.Statement{
-				&statement.Return{
-					ReturnPos: apos,
-					Results:   []ast.Expression{expr},
-				},
-			},
-		}
+	apos := p.expect(tokens.Arrow)
+	body, expr := p.parseArrowBody(apos)
+	if hint != nil && expr != nil && isUndefinedType(result) {
+		hint("") // `return expr` answers a value: no advice for a result declared undefined
+	} else if hint != nil {
+		terms := []span{{params.LParen, params.End()}, {result.Pos(), result.End()}}
+		hint(p.funcFormHint(terms, func(term func(int) string) string {
+			return "func" + term(0) + " " + term(1)
+		}, expr, body))
 	}
 
 	return &expression.Function{
@@ -2028,6 +2037,67 @@ func (p *Parser) parseLambda() ast.Expression {
 			Params:  params,
 		},
 		Body: body,
+	}
+}
+
+// parseArrowBody parses the body after a lambda's '=>' (at apos, behind it): a block, or an expression — the
+// function's one result, expr, held in a block of the parser's whose LBrace is the '=>'.
+func (p *Parser) parseArrowBody(apos pos.Pos) (body *statement.Block, expr ast.Expression) {
+	if p.token == tokens.LBrace {
+		return p.parseBody(), nil // => { ... }
+	}
+	expr = p.parseExpr() // => expr
+	return &statement.Block{
+		LBrace: apos,
+		RBrace: expr.End(),
+		Stmts: []ast.Statement{
+			&statement.Return{
+				ReturnPos: apos,
+				Results:   []ast.Expression{expr},
+			},
+		},
+	}, expr
+}
+
+// isUndefinedType reports whether te is exactly `undefined`, the result declaration of no return value.
+func isUndefinedType(te *ast.TypeExpr) bool {
+	return te != nil && len(te.Names) == 1 && te.Names[0].Name == "undefined"
+}
+
+// funcFormHint is the hint of a body written after '=>' where a func is meant: `write <head> { return <expr> }`, or
+// `write <head> <block as written>` for `=> { … }`. head writes the func's header from terms, its source pieces.
+// No hint when a piece cannot be read or the advice does not fit one line (renderHint).
+func (p *Parser) funcFormHint(terms []span, head func(term func(int) string) string, expr ast.Expression,
+	body *statement.Block) string {
+	all := append(terms[:len(terms):len(terms)], span{body.LBrace, body.End()})
+	if expr != nil {
+		all[len(all)-1] = exprSpan(expr)
+	}
+	b := len(all) - 1
+	return p.renderHint(all, func(term func(int) string) string {
+		text := term(b)
+		if expr != nil {
+			text = "{ return " + text + " }"
+		}
+		return "write " + head(term) + " " + text
+	})
+}
+
+// errorLater reports a parse error whose hint is known only once more of the source is parsed (a body after the
+// error): the answer, called then, gives the error that hint — "" when the source parsed since reported errors of
+// its own, since advice built from a broken piece would not compile.
+func (p *Parser) errorLater(at pos.Pos, msg string) func(hint string) {
+	n := len(p.errors)
+	p.errorHint(at, msg, "")
+	if len(p.errors) == n {
+		return func(string) {} // discarded: another error on the line
+	}
+	e, reports := p.errors[n], p.reports
+	return func(hint string) {
+		if p.reports != reports {
+			hint = ""
+		}
+		e.Hint = hint
 	}
 }
 
@@ -2048,7 +2118,7 @@ func (p *Parser) isLambdaHead() bool {
 		return true
 	}
 
-	// () =>, (a, b) =>, (int a, b = 1) =>
+	// () =>, (a, b) =>, (int a, b = 1) =>; (int a) int => (refused by parseLambda)
 	if p.token == tokens.LParen {
 		return p.isParenLambdaHead()
 	}

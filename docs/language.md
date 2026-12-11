@@ -668,9 +668,10 @@ example, `x := 10` declares a new local variable `x` confined to the if block sc
 
 #### Headers share scope with their own block
 
-A *header* — a function/lambda's parameter list and named result, an `if`'s init clause, a `for`'s init clause, or a
-`for ... in` loop's key/value names — shares **one scope** with the block(s) it introduces. A name declared by a
-header cannot be redeclared with `:=` or a type name directly in that block; use `=` to reassign it instead:
+A *header* — a function's or lambda's parameter list and a function's named result, an `if`'s init clause, a `for`'s
+init clause, or a `for ... in` loop's key/value names — shares **one scope** with the block(s) it introduces. A name
+declared by a header cannot be redeclared with `:=` or a type name directly in that block; use `=` to reassign it
+instead:
 
 ```go
 if x := 10; x > 5 {
@@ -1596,8 +1597,11 @@ The default is a store too, checked and converted: `func(int n = "x")` is a comp
 checked. Every way a function is called checks its arguments — a spread call, a recursive call in tail position, a
 deferred call (refused at its `defer` statement), a callback: `[1, "a"].map(int x => x * 2)` raises at the element
 `"a"`. An unparenthesized lambda parameter takes one type name (`int x => x * 2`); several types need the
-parentheses (`(int | string x) => …`). The template a count error and the reference show is the header as written,
-types and defaults included: `(pad) expected (string s, int width, string | rune fill = ' '), got (string)`.
+parentheses (`(int | string x) => …`). A lambda takes no result declaration: `(int a) int => a * 2` is a parse
+error. Where the result is a contract — a long body, a documented function — write `func`:
+`func(int a) int { return a * 2 }`; a `func` body is always a block, never written after `=>`. The template a count
+error and the reference show is the header as written, types and defaults included:
+`(pad) expected (string s, int width, string | rune fill = ' '), got (string)`.
 
 ```go
 pad := func(string s, int width, string | rune fill = ' ') string {

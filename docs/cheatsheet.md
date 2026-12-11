@@ -383,6 +383,7 @@ pad("7", "3")             // invalid_argument_type: (pad) argument width expects
 f := func(int ?x = 10) { }  // int x: undefined refused; ?x: undefined accepted; = 10: when omitted
 sum := func(int ...xs) { }  // each extra argument checked; xs holds the converted values
 d := int x => x * 2         // a bare lambda parameter takes one type name: (int | string x) => …
+(int a) int => a * 2        // parse error: a lambda takes no result declaration -- func(int a) int { return a * 2 }
 h := func(a) int { return a }  // h("x"): invalid_type: (h) result expects type int, got string -- at the return
 func(a) int { if a { return 1 } }    // f(false): invalid_type: (f) result expects type int, got undefined -- at the end
 func(a) int { }           // compile error: an empty body answers none

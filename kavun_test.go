@@ -23127,6 +23127,14 @@ var situationalMistakes = []struct {
 	{"declare/followed: any with =", "any q, any r = [1, 2]\nrequire(q + r == 3, q)", mistakeRuns, ""},
 	{"declare/a type on _", "any a, any _ = [1, 2]", mistakeParse, ""},
 	{"declare/several types on a bare lambda parameter", "f := int | string x => x", mistakeParse, "write (int | string x) => …"},
+	// a lambda takes no result declaration, a func body is a block: the hint writes the func
+	{"declare/a result on a lambda", "f := (int a) int => a * 2", mistakeParse, "write func(int a) int { return a * 2 }"},
+	{"declare/a result on a lambda argument", "ys := [\"a\"].map((x) string => x)", mistakeParse, "write func(x) string { return x }"},
+	{"declare/a result on a lambda with a block", "f := (a) int => { return a }", mistakeParse, "write func(a) int { return a }"},
+	{"declare/a result on a lambda with a long block", "f := (a) int => {\n\treturn a\n}", mistakeParse, ""},
+	{"declare/a func with '=>'", "f := func(a) int => a", mistakeParse, "write func(a) int { return a }"},
+	{"declare/a func with '=>' and a block", "f := func(a) int => { return a }", mistakeParse, "write func(a) int { return a }"},
+	{"declare/a func with '=>', no result", "f := func(a) => a", mistakeParse, "write func(a) { return a }"},
 	// typed parameters and results
 	{"declare/a typed named result never set", "f := func(a) int r { if a { r = 1 } }\nf(false)", "invalid_type", "set r on every path, or give it a value: int r = …"},
 	{"declare/an argument of a refused type", "f := func(int n) { return n }\nf(\"5\")", "invalid_argument_type", "convert explicitly: int(s)"},
@@ -24500,8 +24508,12 @@ func TestSituationalHintAdvice(t *testing.T) {
 		"declare every name: int q, any r = …": {"int q, any r = [1, 2]\nrequire(q + r == 3, q)"},
 		"write int q, int r = …":               {"int q, int r = [1, 2]\nrequire(q + r == 3, q)"},
 		// the hints that write a typed parameter or result
-		"write (int | string x) => …":   {"f := (int | string x) => x\nrequire(f(1) == 1 && f(\"a\") == \"a\", f)"},
-		"write func(int a) any r { … }": {"f := func(int a) any r { r = a }\nrequire(f(true) == 1, f)"},
+		"write (int | string x) => …":            {"f := (int | string x) => x\nrequire(f(1) == 1 && f(\"a\") == \"a\", f)"},
+		"write func(int a) int { return a * 2 }": {"f := func(int a) int { return a * 2 }\nrequire(f(3) == 6, f)"},
+		"write func(x) string { return x }":      {"ys := [\"a\"].map(func(x) string { return x })\nrequire(ys == [\"a\"], ys)"},
+		"write func(a) int { return a }":         {"f := func(a) int { return a }\nrequire(f(2) == 2, f)"},
+		"write func(a) { return a }":             {"f := func(a) { return a }\nrequire(f(2) == 2, f)"},
+		"write func(int a) any r { … }":          {"f := func(int a) any r { r = a }\nrequire(f(true) == 1, f)"},
 		"set r on every path, or give it a value: int r = …": {
 			"f := func(a) int r { if a { r = 1 } else { r = 0 } }\nrequire(f(false) == 0, f)", "f := func(a) int r = 0 { if a { r = 1 } }\nrequire(f(false) == 0, f)",
 		},
