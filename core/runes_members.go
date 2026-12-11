@@ -1097,7 +1097,7 @@ func runesIndexLastIf(vm VM, v Value, id member.ID, args []Value) (Value, error)
 // Cut into pieces of the given widths, then what remains: `k` widths answer `k + 1` `runes`.
 //
 // Each width is a count of symbols, an int; an array or a range argument is a list of widths and contributes its
-// elements (a list inside a list raises `invalid_argument_type`). The pieces are taken in order, and the last one
+// elements (a list inside a list raises `invalid_value`). The pieces are taken in order, and the last one
 // holds what remains after the last width — possibly empty — so the result always has one piece more than there are
 // widths and nothing is dropped; `r.cut()` answers `[r.slice()]`. A width of `0` is an empty piece, a width of `1` a
 // one-symbol `runes`. A negative width raises `invalid_value`, and a width past what remains raises

@@ -33,6 +33,26 @@ func paramTypeError(name, pos, expected string, a Value) *errs.Error {
 	return errs.NewParameterTypeError(name, pos, expected, DeclaredTypeName(a))
 }
 
+// ParamTypeError is paramTypeError for the natives outside core: the refusal of a parameter declared a type no
+// reader reads (a module-owned type, a uuid, a record), worded as a script function's typed parameter's.
+func ParamTypeError(name, pos, expected string, a Value) *errs.Error {
+	return paramTypeError(name, pos, expected, a)
+}
+
+// PartError turns a reader's refusal of one PART of an array or record parameter — an element (core.TextArg given
+// xs[i], with pos "xs[i]") or a field ("solver.lo") — into invalid_value, its message and hint kept: the array or
+// record is the declared type and is accepted; that its parts must be of declared types is a restriction within it —
+// a value check, as a one-symbol restriction is (P-28). A non-refusal (nil, or another kind) is answered as it is.
+func PartError(err error) error {
+	e := errs.AsError(err)
+	if e == nil || e.Kind != errs.KindInvalidArgumentType {
+		return err
+	}
+	v := errs.NewInvalidValueError(e.Message)
+	v.Hint = e.Hint
+	return v
+}
+
 // maxExactFloatInt is 2^53: every int of at most this magnitude is exactly a float.
 const maxExactFloatInt = 1 << 53
 
@@ -205,12 +225,12 @@ func TextArg(name, pos string, a Value) (string, error) {
 	return "", e
 }
 
-// OctetsArg reads a bytes-compatible parameter (data to encode, to decode as JSON, to write): bytes as its octets,
-// a string or runes as the octets of its text, an array as the octets its elements store as a bytes element does
-// (octetElement: an int in [0, 255], a byte, a bool as 0 / 1). An array element with no octet — text, a float, any
-// other type — is refused naming the element (invalid_argument_type); an int outside [0, 255] raises invalid_value
-// naming the range, never wraps. A host type answers its own AsBytes; every other type is refused
-// (invalid_argument_type). No hint: a number's text is no reading of data.
+// OctetsArg reads a bytes parameter (data to encode, to decode as JSON, to write), declared `bytes`: bytes as its
+// octets, a string, runes, a rune or a byte as the octets of its text (as a declared bytes slot stores them). An
+// array is refused (no widening makes an array bytes) with the hint bytes(xs) where every element is an octet, so
+// following it works; every other type — a host type too, whatever its AsBytes hook answers — is refused
+// (invalid_argument_type).
+// No hint for a number: a number's text is no reading of data.
 //
 // PURE by contract.
 func OctetsArg(name, pos string, a Value) ([]byte, error) {
@@ -218,22 +238,15 @@ func OctetsArg(name, pos string, a Value) ([]byte, error) {
 	case value.Bytes:
 		return (*Bytes)(a.Ptr).Elements, nil
 	case value.Array:
-		elems := (*Array)(a.Ptr).Elements
-		bs := make([]byte, len(elems))
-		for i, e := range elems {
-			b, ok, err := octetElement(name, e)
-			if err != nil {
-				return nil, err
-			}
-			if !ok {
-				return nil, paramTypeError(name, fmt.Sprintf("%s[%d]", pos, i), "byte", e)
-			}
-			bs[i] = b
-		}
-		return bs, nil
-	}
-	if b, ok := a.AsBytes(); ok {
+		e := paramTypeError(name, pos, "bytes", a)
+		e.Hint = octetsArrayHint(a)
+		return nil, e
+	case value.String, value.Runes:
+		b, _ := a.AsBytes() // the octets of its text
 		return b, nil
+	case value.Rune, value.Byte:
+		s, _ := a.AsString() // its one symbol's text, as a bytes slot stores it
+		return []byte(s), nil
 	}
 	return nil, paramTypeError(name, pos, "bytes", a)
 }

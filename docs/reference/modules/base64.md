@@ -17,79 +17,75 @@ illegal base64 data at input byte 0`.
 
 ## Functions
 
-- [`decode(s) -> bytes`](#decode)
-- [`encode(data) -> string`](#encode)
-- [`raw_decode(s) -> bytes`](#raw_decode)
-- [`raw_encode(data) -> string`](#raw_encode)
-- [`raw_url_decode(s) -> bytes`](#raw_url_decode)
-- [`raw_url_encode(data) -> string`](#raw_url_encode)
-- [`url_decode(s) -> bytes`](#url_decode)
-- [`url_encode(data) -> string`](#url_encode)
+- [`decode(string s) bytes`](#decode)
+- [`encode(bytes data) string`](#encode)
+- [`raw_decode(string s) bytes`](#raw_decode)
+- [`raw_encode(bytes data) string`](#raw_encode)
+- [`raw_url_decode(string s) bytes`](#raw_url_decode)
+- [`raw_url_encode(bytes data) string`](#raw_url_encode)
+- [`url_decode(string s) bytes`](#url_decode)
+- [`url_encode(bytes data) string`](#url_encode)
 
 <a id="decode"></a>
-### `decode(s) -> bytes`
+### `decode(string s) bytes`
 
 Decode standard Base64 text.
 
 `s` is a `string`.
 
 <a id="encode"></a>
-### `encode(data) -> string`
+### `encode(bytes data) string`
 
 Encode `data` as standard Base64.
 
-`data` is [bytes-compatible](../../stdlib.md#the-parameter-decides-the-role): `bytes`, a `string` or `runes` (the
-octets of its text), or an array whose elements store as `bytes` elements do — each an `int` in [0, 255], a `byte`
-or a `bool` (0 / 1); text or any other element raises `invalid_argument_type`, an `int` out of range
-`invalid_value`.
+`data` is a [`bytes` parameter](../../stdlib.md#the-parameter-decides-the-role): `bytes`, or text — a `string`,
+`runes`, a `rune` or a `byte` — as the octets of its text. An array raises `invalid_argument_type`: `bytes(xs)`
+converts an array of octets.
 
 <a id="raw_decode"></a>
-### `raw_decode(s) -> bytes`
+### `raw_decode(string s) bytes`
 
 Decode standard Base64 text written without padding.
 
 `s` is a `string`.
 
 <a id="raw_encode"></a>
-### `raw_encode(data) -> string`
+### `raw_encode(bytes data) string`
 
 Encode `data` as standard Base64 without padding.
 
-`data` is [bytes-compatible](../../stdlib.md#the-parameter-decides-the-role): `bytes`, a `string` or `runes` (the
-octets of its text), or an array whose elements store as `bytes` elements do — each an `int` in [0, 255], a `byte`
-or a `bool` (0 / 1); text or any other element raises `invalid_argument_type`, an `int` out of range
-`invalid_value`.
+`data` is a [`bytes` parameter](../../stdlib.md#the-parameter-decides-the-role): `bytes`, or text — a `string`,
+`runes`, a `rune` or a `byte` — as the octets of its text. An array raises `invalid_argument_type`: `bytes(xs)`
+converts an array of octets.
 
 <a id="raw_url_decode"></a>
-### `raw_url_decode(s) -> bytes`
+### `raw_url_decode(string s) bytes`
 
 Decode URL-safe Base64 text written without padding.
 
 `s` is a `string`.
 
 <a id="raw_url_encode"></a>
-### `raw_url_encode(data) -> string`
+### `raw_url_encode(bytes data) string`
 
 Encode `data` as URL-safe Base64 without padding.
 
-`data` is [bytes-compatible](../../stdlib.md#the-parameter-decides-the-role): `bytes`, a `string` or `runes` (the
-octets of its text), or an array whose elements store as `bytes` elements do — each an `int` in [0, 255], a `byte`
-or a `bool` (0 / 1); text or any other element raises `invalid_argument_type`, an `int` out of range
-`invalid_value`.
+`data` is a [`bytes` parameter](../../stdlib.md#the-parameter-decides-the-role): `bytes`, or text — a `string`,
+`runes`, a `rune` or a `byte` — as the octets of its text. An array raises `invalid_argument_type`: `bytes(xs)`
+converts an array of octets.
 
 <a id="url_decode"></a>
-### `url_decode(s) -> bytes`
+### `url_decode(string s) bytes`
 
 Decode URL-safe Base64 text.
 
 `s` is a `string`.
 
 <a id="url_encode"></a>
-### `url_encode(data) -> string`
+### `url_encode(bytes data) string`
 
 Encode `data` as URL-safe Base64.
 
-`data` is [bytes-compatible](../../stdlib.md#the-parameter-decides-the-role): `bytes`, a `string` or `runes` (the
-octets of its text), or an array whose elements store as `bytes` elements do — each an `int` in [0, 255], a `byte`
-or a `bool` (0 / 1); text or any other element raises `invalid_argument_type`, an `int` out of range
-`invalid_value`.
+`data` is a [`bytes` parameter](../../stdlib.md#the-parameter-decides-the-role): `bytes`, or text — a `string`,
+`runes`, a `rune` or a `byte` — as the octets of its text. An array raises `invalid_argument_type`: `bytes(xs)`
+converts an array of octets.

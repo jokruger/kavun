@@ -6,6 +6,7 @@ import (
 	"math"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -34,7 +35,8 @@ func MutabilityNameHook(name, immutableName string) func(Value) string {
 // readCutWidths reads the widths of cut / cut_exact against a receiver of length positions and answers where each
 // piece ends: one end per width, in order, then — for cut (exact false) — length itself, the piece that holds what
 // remains. Each argument is a width, an int parameter (IntArg), or an array or range of widths contributing its
-// elements (a list inside a list raises invalid_argument_type). A negative width raises invalid_value; a width past
+// elements (an element that is no width — a list inside a list, text — raises invalid_value naming it, PartError:
+// the array is accepted, its parts must be ints). A negative width raises invalid_value; a width past
 // what remains raises index_out_of_bounds, as a strict slice bound does; for cut_exact, positions left over after
 // the last width raise invalid_value. The widths are read one at a time and every width but 0 advances the position,
 // so nothing proportional to a huge range is read or allocated before a width runs past the end.
@@ -63,11 +65,11 @@ func readCutWidths(name string, args []Value, length int, exact bool) ([]int, er
 				if IsKeyList(e) {
 					err := paramTypeError(name, pos, "int", e)
 					err.Message += ": a list of widths cannot hold a list"
-					return nil, err
+					return nil, PartError(err)
 				}
 				w, err := IntArg(name, pos, e)
 				if err != nil {
-					return nil, err
+					return nil, PartError(err)
 				}
 				if err := width(w); err != nil {
 					return nil, err
@@ -966,6 +968,51 @@ func withDefault(args []Value, at int, read func(Value) (Value, error), earlier 
 	return out, nil
 }
 
+// componentsError is the one refusal of a components input — a record or a dict (from, its type name) converted to
+// a time, a date or a range (to: time(r), date(r), range(r) and the dict's time() / date() / range()): the map is the
+// conversion's input, so an unknown key, a missing required one and a part of the wrong type raise kind conversion,
+// worded as bytes(xs) / dict(pairs) word an element they cannot read (`cannot convert record to time: r.month is
+// float, not an int`).
+func componentsError(from, to, detail string) *errs.Error {
+	return errs.NewConversionError(from, to, detail)
+}
+
+// componentPart names the part key of a components input of type from as a script reads it: `r.key` for a record,
+// `d["key"]` for a dict.
+func componentPart(from, key string) string {
+	if from == recordTypeName {
+		return "r." + key
+	}
+	return "d[" + strconv.Quote(key) + "]"
+}
+
+// componentInt reads the int part key of a components input (componentsError): an int, a byte or a bool, as an int
+// parameter reads them (IntArg); another type raises conversion, with IntArg's hint where following it keeps the
+// value (int(f) of a whole float, int(s) of int text).
+func componentInt(from, to, key string, v Value) (int64, error) {
+	n, err := IntArg(to, key, v)
+	if err != nil {
+		e := componentsError(from, to, fmt.Sprintf("%s is %s, not an int", componentPart(from, key), DeclaredTypeName(v)))
+		if ae := errs.AsError(err); ae != nil {
+			e.Hint = ae.Hint
+		}
+		return 0, e
+	}
+	return n, nil
+}
+
+// WithDefault is withDefault for the natives outside core — the builtin modules' functions and the members of their
+// owned types — so a trailing default is read one way everywhere.
+func WithDefault(args []Value, at int, read func(Value) (Value, error), earlier func() error) ([]Value, error) {
+	return withDefault(args, at, read, earlier)
+}
+
+// ConvDefault is convDefault for the natives outside core: the reader of a default declared `[t ?default]`, t a
+// type name core's registry knows (a builtin or a module-owned type).
+func ConvDefault(name, t string) func(Value) (Value, error) {
+	return convDefault(name, t)
+}
+
 // intDefault is withDefault's reader of an `int ?default` of the member name: an int (a byte, a bool converted), with
 // the hint of a function given to an end member (endDefaultError) where it has one.
 func intDefault(t uint8, name string) func(Value) (Value, error) {
@@ -1165,8 +1212,8 @@ func ElementsToBytes(name string, elems []Value) ([]byte, error) {
 	return bs, nil
 }
 
-// octetElement reads one element of an array read as octets (the conversion name, a bytes-compatible parameter) as
-// a store into a bytes element reads it (bytesStoreValue): an int, or a bool as 0 / 1, in [0, 255] — outside it
+// octetElement reads one element of an array read as octets — by the conversion bytes(xs), name; OctetsArg reads
+// no array, it only asks here whether bytes(xs) would answer, for its hint — as a store into a bytes element reads it (bytesStoreValue): an int, or a bool as 0 / 1, in [0, 255] — outside it
 // raises invalid_value naming the range, never wraps; any other element through its own byte conversion (a byte,
 // an ASCII rune or an escape) — false when it has none (text, a float, …).
 //

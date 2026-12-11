@@ -167,9 +167,9 @@ var constModePerm = core.IntValue(int64(os.ModePerm))
 //
 // `path` is a `string`.
 //
-//kavun:fn open slot=0 impure (path) -> fs.file
+//kavun:fn open slot=0 impure func(string path) fs.file
 func fsOpen(vm core.VM, args []core.Value) (core.Value, error) {
-	s1, err := core.TextArg("fs.open", "first", args[0])
+	s1, err := core.TextArg("fs.open", "path", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -184,17 +184,17 @@ func fsOpen(vm core.VM, args []core.Value) (core.Value, error) {
 //
 // `path` is a `string` and `flag` and `perm` are `int`s.
 //
-//kavun:fn open_file slot=1 impure (path, flag, perm) -> fs.file
+//kavun:fn open_file slot=1 impure func(string path, int flag, int perm) fs.file
 func fsOpenFile(vm core.VM, args []core.Value) (core.Value, error) {
-	s1, err := core.TextArg("fs.open_file", "first", args[0])
+	s1, err := core.TextArg("fs.open_file", "path", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
-	i2, err := core.IntArg("fs.open_file", "second", args[1])
+	i2, err := core.IntArg("fs.open_file", "flag", args[1])
 	if err != nil {
 		return core.Undefined, err
 	}
-	i3, err := core.IntArg("fs.open_file", "third", args[2])
+	i3, err := core.IntArg("fs.open_file", "perm", args[2])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -209,9 +209,9 @@ func fsOpenFile(vm core.VM, args []core.Value) (core.Value, error) {
 //
 // `path` is a `string`.
 //
-//kavun:fn create slot=2 impure (path) -> fs.file
+//kavun:fn create slot=2 impure func(string path) fs.file
 func fsCreate(vm core.VM, args []core.Value) (core.Value, error) {
-	s1, err := core.TextArg("fs.create", "first", args[0])
+	s1, err := core.TextArg("fs.create", "path", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -226,9 +226,9 @@ func fsCreate(vm core.VM, args []core.Value) (core.Value, error) {
 //
 // `path` is a `string`.
 //
-//kavun:fn read_file slot=3 impure (path) -> bytes
+//kavun:fn read_file slot=3 impure func(string path) bytes
 func fsReadFile(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	fname, err := core.TextArg("fs.read_file", "first", args[0])
+	fname, err := core.TextArg("fs.read_file", "path", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -243,10 +243,10 @@ func fsReadFile(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 // `path` is a `string`.
 //
-//kavun:fn stat slot=4 impure (path) -> record
+//kavun:fn stat slot=4 impure func(string path) record
 func fsStat(vm core.VM, args []core.Value) (ret core.Value, err error) {
 
-	fname, err := core.TextArg("fs.stat", "first", args[0])
+	fname, err := core.TextArg("fs.stat", "path", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -263,13 +263,13 @@ func fsStat(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 // `path` is a `string` and `perm` is an `int`.
 //
-//kavun:fn mkdir slot=5 impure (path, perm) -> undefined
+//kavun:fn mkdir slot=5 impure func(string path, int perm) undefined
 func fsMkdir(vm core.VM, args []core.Value) (core.Value, error) {
-	s1, err := core.TextArg("fs.mkdir", "first", args[0])
+	s1, err := core.TextArg("fs.mkdir", "path", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
-	i2, err := core.IntArg("fs.mkdir", "second", args[1])
+	i2, err := core.IntArg("fs.mkdir", "perm", args[1])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -280,13 +280,13 @@ func fsMkdir(vm core.VM, args []core.Value) (core.Value, error) {
 //
 // `path` is a `string` and `perm` is an `int`.
 //
-//kavun:fn mkdir_all slot=6 impure (path, perm) -> undefined
+//kavun:fn mkdir_all slot=6 impure func(string path, int perm) undefined
 func fsMkdirAll(vm core.VM, args []core.Value) (core.Value, error) {
-	s1, err := core.TextArg("fs.mkdir_all", "first", args[0])
+	s1, err := core.TextArg("fs.mkdir_all", "path", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
-	i2, err := core.IntArg("fs.mkdir_all", "second", args[1])
+	i2, err := core.IntArg("fs.mkdir_all", "perm", args[1])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -297,9 +297,9 @@ func fsMkdirAll(vm core.VM, args []core.Value) (core.Value, error) {
 //
 // `path` is a `string`.
 //
-//kavun:fn remove slot=7 impure (path) -> undefined
+//kavun:fn remove slot=7 impure func(string path) undefined
 func fsRemove(vm core.VM, args []core.Value) (core.Value, error) {
-	s1, err := core.TextArg("fs.remove", "first", args[0])
+	s1, err := core.TextArg("fs.remove", "path", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -310,9 +310,9 @@ func fsRemove(vm core.VM, args []core.Value) (core.Value, error) {
 //
 // `path` is a `string`.
 //
-//kavun:fn remove_all slot=8 impure (path) -> undefined
+//kavun:fn remove_all slot=8 impure func(string path) undefined
 func fsRemoveAll(vm core.VM, args []core.Value) (core.Value, error) {
-	s1, err := core.TextArg("fs.remove_all", "first", args[0])
+	s1, err := core.TextArg("fs.remove_all", "path", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -323,13 +323,13 @@ func fsRemoveAll(vm core.VM, args []core.Value) (core.Value, error) {
 //
 // `old_path` and `new_path` are `string`s.
 //
-//kavun:fn rename slot=9 impure (old_path, new_path) -> undefined
+//kavun:fn rename slot=9 impure func(string old_path, string new_path) undefined
 func fsRename(vm core.VM, args []core.Value) (core.Value, error) {
-	s1, err := core.TextArg("fs.rename", "first", args[0])
+	s1, err := core.TextArg("fs.rename", "old_path", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
-	s2, err := core.TextArg("fs.rename", "second", args[1])
+	s2, err := core.TextArg("fs.rename", "new_path", args[1])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -340,13 +340,13 @@ func fsRename(vm core.VM, args []core.Value) (core.Value, error) {
 //
 // `path` is a `string` and `size` is an `int`.
 //
-//kavun:fn truncate slot=10 impure (path, size) -> undefined
+//kavun:fn truncate slot=10 impure func(string path, int size) undefined
 func fsTruncate(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	s1, err := core.TextArg("fs.truncate", "first", args[0])
+	s1, err := core.TextArg("fs.truncate", "path", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
-	i2, err := core.IntArg("fs.truncate", "second", args[1])
+	i2, err := core.IntArg("fs.truncate", "size", args[1])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -357,13 +357,13 @@ func fsTruncate(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 // `path` is a `string` and `mode` is an `int`.
 //
-//kavun:fn chmod slot=11 impure (path, mode) -> undefined
+//kavun:fn chmod slot=11 impure func(string path, int mode) undefined
 func fsChmod(vm core.VM, args []core.Value) (core.Value, error) {
-	s1, err := core.TextArg("fs.chmod", "first", args[0])
+	s1, err := core.TextArg("fs.chmod", "path", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
-	i2, err := core.IntArg("fs.chmod", "second", args[1])
+	i2, err := core.IntArg("fs.chmod", "mode", args[1])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -374,17 +374,17 @@ func fsChmod(vm core.VM, args []core.Value) (core.Value, error) {
 //
 // `path` is a `string` and `uid` and `gid` are `int`s.
 //
-//kavun:fn chown slot=12 impure (path, uid, gid) -> undefined
+//kavun:fn chown slot=12 impure func(string path, int uid, int gid) undefined
 func fsChown(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	s1, err := core.TextArg("fs.chown", "first", args[0])
+	s1, err := core.TextArg("fs.chown", "path", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
-	i2, err := core.IntArg("fs.chown", "second", args[1])
+	i2, err := core.IntArg("fs.chown", "uid", args[1])
 	if err != nil {
 		return core.Undefined, err
 	}
-	i3, err := core.IntArg("fs.chown", "third", args[2])
+	i3, err := core.IntArg("fs.chown", "gid", args[2])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -395,17 +395,17 @@ func fsChown(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 // `path` is a `string` and `uid` and `gid` are `int`s.
 //
-//kavun:fn lchown slot=13 impure (path, uid, gid) -> undefined
+//kavun:fn lchown slot=13 impure func(string path, int uid, int gid) undefined
 func fsLchown(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	s1, err := core.TextArg("fs.lchown", "first", args[0])
+	s1, err := core.TextArg("fs.lchown", "path", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
-	i2, err := core.IntArg("fs.lchown", "second", args[1])
+	i2, err := core.IntArg("fs.lchown", "uid", args[1])
 	if err != nil {
 		return core.Undefined, err
 	}
-	i3, err := core.IntArg("fs.lchown", "third", args[2])
+	i3, err := core.IntArg("fs.lchown", "gid", args[2])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -416,13 +416,13 @@ func fsLchown(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 // `old_path` and `new_path` are `string`s.
 //
-//kavun:fn link slot=14 impure (old_path, new_path) -> undefined
+//kavun:fn link slot=14 impure func(string old_path, string new_path) undefined
 func fsLink(vm core.VM, args []core.Value) (core.Value, error) {
-	s1, err := core.TextArg("fs.link", "first", args[0])
+	s1, err := core.TextArg("fs.link", "old_path", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
-	s2, err := core.TextArg("fs.link", "second", args[1])
+	s2, err := core.TextArg("fs.link", "new_path", args[1])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -433,13 +433,13 @@ func fsLink(vm core.VM, args []core.Value) (core.Value, error) {
 //
 // `old_path` and `new_path` are `string`s.
 //
-//kavun:fn symlink slot=15 impure (old_path, new_path) -> undefined
+//kavun:fn symlink slot=15 impure func(string old_path, string new_path) undefined
 func fsSymlink(vm core.VM, args []core.Value) (core.Value, error) {
-	s1, err := core.TextArg("fs.symlink", "first", args[0])
+	s1, err := core.TextArg("fs.symlink", "old_path", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
-	s2, err := core.TextArg("fs.symlink", "second", args[1])
+	s2, err := core.TextArg("fs.symlink", "new_path", args[1])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -450,9 +450,9 @@ func fsSymlink(vm core.VM, args []core.Value) (core.Value, error) {
 //
 // `path` is a `string`.
 //
-//kavun:fn read_link slot=16 impure (path) -> string
+//kavun:fn read_link slot=16 impure func(string path) string
 func fsReadlink(vm core.VM, args []core.Value) (core.Value, error) {
-	s1, err := core.TextArg("fs.read_link", "first", args[0])
+	s1, err := core.TextArg("fs.read_link", "path", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -465,7 +465,7 @@ func fsReadlink(vm core.VM, args []core.Value) (core.Value, error) {
 
 // Answer the system temporary directory.
 //
-//kavun:fn temp_dir slot=17 impure () -> string
+//kavun:fn temp_dir slot=17 impure func() string
 func fsTempDir(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	s := os.TempDir()
 	return core.NewStringValue(s), nil

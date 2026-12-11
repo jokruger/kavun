@@ -19,129 +19,132 @@ os.platform              // "linux", "darwin", …
 
 ## Functions
 
-- [`args() -> [string]`](#args)
-- [`chdir(dir) -> undefined`](#chdir)
-- [`clear_env() -> undefined`](#clear_env)
-- [`environ() -> [string]`](#environ)
-- [`exit(code) -> undefined`](#exit)
-- [`expand_env(s) -> string`](#expand_env)
-- [`get_egid() -> int`](#get_egid)
-- [`get_env(key[, default]) -> string`](#get_env)
-- [`get_euid() -> int`](#get_euid)
-- [`get_gid() -> int`](#get_gid)
-- [`get_groups() -> [int]`](#get_groups)
-- [`get_page_size() -> int`](#get_page_size)
-- [`get_pid() -> int`](#get_pid)
-- [`get_ppid() -> int`](#get_ppid)
-- [`get_uid() -> int`](#get_uid)
-- [`get_wd() -> string`](#get_wd)
-- [`has_env(key) -> bool`](#has_env)
-- [`hostname() -> string`](#hostname)
-- [`rand_generator() -> rand.generator`](#rand_generator)
-- [`set_env(key, value) -> undefined`](#set_env)
-- [`unset_env(key) -> undefined`](#unset_env)
-- [`uuid_v4() -> uuid`](#uuid_v4)
-- [`uuid_v7() -> uuid`](#uuid_v7)
+- [`args() array`](#args)
+- [`chdir(string dir) undefined`](#chdir)
+- [`clear_env() undefined`](#clear_env)
+- [`environ() array`](#environ)
+- [`exit(int code) undefined`](#exit)
+- [`expand_env(string s) string`](#expand_env)
+- [`get_egid() int`](#get_egid)
+- [`get_env(string key[, string ?default]) string ?value`](#get_env)
+- [`get_euid() int`](#get_euid)
+- [`get_gid() int`](#get_gid)
+- [`get_groups() array`](#get_groups)
+- [`get_page_size() int`](#get_page_size)
+- [`get_pid() int`](#get_pid)
+- [`get_ppid() int`](#get_ppid)
+- [`get_uid() int`](#get_uid)
+- [`get_wd() string`](#get_wd)
+- [`has_env(string key) bool`](#has_env)
+- [`hostname() string`](#hostname)
+- [`rand_generator() rand.generator`](#rand_generator)
+- [`set_env(string key, string value) undefined`](#set_env)
+- [`unset_env(string key) undefined`](#unset_env)
+- [`uuid_v4() uuid`](#uuid_v4)
+- [`uuid_v7() uuid`](#uuid_v7)
 
 <a id="args"></a>
-### `args() -> [string]`
+### `args() array`
 
-Answer the command-line arguments.
+Answer the command-line arguments, an array of `string`s.
 
 <a id="chdir"></a>
-### `chdir(dir) -> undefined`
+### `chdir(string dir) undefined`
 
 Change the current working directory.
 
 `dir` is a `string`.
 
 <a id="clear_env"></a>
-### `clear_env() -> undefined`
+### `clear_env() undefined`
 
 Clear every environment variable.
 
 <a id="environ"></a>
-### `environ() -> [string]`
+### `environ() array`
 
-Answer the environment as `KEY=VALUE` strings.
+Answer the environment, an array of `KEY=VALUE` `string`s.
 
 <a id="exit"></a>
-### `exit(code) -> undefined`
+### `exit(int code) undefined`
 
 Exit the process with `code`.
 
 `code` is an `int`.
 
 <a id="expand_env"></a>
-### `expand_env(s) -> string`
+### `expand_env(string s) string`
 
 Expand the `$VAR` references in `s`.
 
 `s` is a `string`.
 
 <a id="get_egid"></a>
-### `get_egid() -> int`
+### `get_egid() int`
 
 Answer the effective group id; see [`get_uid`](#get_uid).
 
 <a id="get_env"></a>
-### `get_env(key[, default]) -> string`
+### `get_env(string key[, string ?default]) string ?value`
 
 Answer an environment variable's value.
 
 `key` is a `string`. A variable set to the empty string answers `""`. A missing variable raises `key_not_found`
-(`(os.get_env) variable "KEY" not found in the environment`), unless a default is given — then the default is answered
-as-is. To ask only whether a variable is set, use [`has_env`](#has_env).
+(`(os.get_env) variable "KEY" not found in the environment`), unless a default is given — then the default is
+answered: a `string` (text, a rune or a byte, as its text), or `undefined` to tell "not set". Another type raises
+`invalid_argument_type` whether the variable is set or not. To ask only whether a variable is set, use
+[`has_env`](#has_env).
 
 ```go
 os := import("os")
 os.get_env("KAVUN_SURELY_UNSET_VARIABLE", "fallback")   // => "fallback"
 os.get_env("KAVUN_SURELY_UNSET_VARIABLE", undefined)    // => undefined
 os.get_env("KAVUN_SURELY_UNSET_VARIABLE")               // Error: key_not_found
+os.get_env("KAVUN_SURELY_UNSET_VARIABLE", 0)            // Error: invalid_argument_type
 ```
 
 <a id="get_euid"></a>
-### `get_euid() -> int`
+### `get_euid() int`
 
 Answer the effective user id; see [`get_uid`](#get_uid).
 
 <a id="get_gid"></a>
-### `get_gid() -> int`
+### `get_gid() int`
 
 Answer the real group id; see [`get_uid`](#get_uid).
 
 <a id="get_groups"></a>
-### `get_groups() -> [int]`
+### `get_groups() array`
 
-Answer the supplementary group ids.
+Answer the supplementary group ids, an array of `int`s.
 
 <a id="get_page_size"></a>
-### `get_page_size() -> int`
+### `get_page_size() int`
 
 Answer the memory page size.
 
 <a id="get_pid"></a>
-### `get_pid() -> int`
+### `get_pid() int`
 
 Answer the current process id.
 
 <a id="get_ppid"></a>
-### `get_ppid() -> int`
+### `get_ppid() int`
 
 Answer the parent process id; see [`get_pid`](#get_pid).
 
 <a id="get_uid"></a>
-### `get_uid() -> int`
+### `get_uid() int`
 
 Answer the real user id.
 
 <a id="get_wd"></a>
-### `get_wd() -> string`
+### `get_wd() string`
 
 Answer the current working directory.
 
 <a id="has_env"></a>
-### `has_env(key) -> bool`
+### `has_env(string key) bool`
 
 Answer whether an environment variable is set.
 
@@ -154,12 +157,12 @@ os.has_env("KAVUN_SURELY_UNSET_VARIABLE")   // => false
 ```
 
 <a id="hostname"></a>
-### `hostname() -> string`
+### `hostname() string`
 
 Answer the host name.
 
 <a id="rand_generator"></a>
-### `rand_generator() -> rand.generator`
+### `rand_generator() rand.generator`
 
 Answer a [`rand.generator`](../types/rand_generator.md) over `crypto/rand` — the one entropy source.
 
@@ -169,21 +172,21 @@ It is a world read, so it lives here and not in the pure `rand` module; a reprod
 instead.
 
 <a id="set_env"></a>
-### `set_env(key, value) -> undefined`
+### `set_env(string key, string value) undefined`
 
 Set an environment variable.
 
 `key` and `value` are `string`s.
 
 <a id="unset_env"></a>
-### `unset_env(key) -> undefined`
+### `unset_env(string key) undefined`
 
 Unset an environment variable.
 
 `key` is a `string`.
 
 <a id="uuid_v4"></a>
-### `uuid_v4() -> uuid`
+### `uuid_v4() uuid`
 
 Answer a version 4 [`uuid`](../types/uuid.md): 122 random bits from `crypto/rand` (RFC 9562 §5.4).
 
@@ -199,7 +202,7 @@ u == os.uuid_v4()       // => false
 ```
 
 <a id="uuid_v7"></a>
-### `uuid_v7() -> uuid`
+### `uuid_v7() uuid`
 
 Answer a version 7 [`uuid`](../types/uuid.md) for the current time: unix milliseconds, a sub-millisecond fraction, then random bits from `crypto/rand` (RFC 9562 §5.7).
 

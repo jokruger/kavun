@@ -167,13 +167,15 @@ func dictArray(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Build a `time` from the named components; an unknown key raises.
 //
-// `d.time()` and `d.range()` are the component-form constructors: the dict supplies named components, and an
-// unknown key raises (`invalid_value`) rather than being ignored:
+// `d.time()` and `d.range()` are the component-form constructors: the dict supplies named components — the
+// conversion's input, as [`time(r)`](kavun:type/time#component-records) reads a record — so an unknown key and a
+// part of the wrong type raise `conversion` (naming the part, `d["month"]`) rather than being ignored:
 //
 // ```go
 // dict({year: 2026, month: 8, day: 29}).time()   // => time("2026-08-29T00:00:00Z")
 // dict({start: 1, stop: 5}).range()              // => range(1, 5)
-// dict({start: 1, xx: 5}).range()                // Error: invalid_value — unknown component "xx"
+// dict({start: 1, xx: 5}).range()                // Error: conversion — unknown component "xx"
+// dict({start: "1", stop: 5}).range()            // Error: conversion — d["start"] is string, not an int
 // ```
 //
 //kavun:member time pure func([time ?default]) time ?value
@@ -188,7 +190,7 @@ func dictTime(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	if len(args) > 1 {
 		return Undefined, ErrArgCount
 	}
-	t, err := TimeFromComponents(o.Elements)
+	t, err := TimeFromComponents(dictTypeName, o.Elements)
 	if err != nil {
 		if len(args) == 1 {
 			return args[0], nil
@@ -210,7 +212,7 @@ func dictDate(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	if len(args) > 1 {
 		return Undefined, ErrArgCount
 	}
-	d, err := DateFromComponents(o.Elements)
+	d, err := DateFromComponents(dictTypeName, o.Elements)
 	if err != nil {
 		if len(args) == 1 {
 			return args[0], nil
@@ -232,7 +234,7 @@ func dictRange(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	if len(args) > 1 {
 		return Undefined, ErrArgCount
 	}
-	r, err := RangeFromComponents(o.Elements)
+	r, err := RangeFromComponents(dictTypeName, o.Elements)
 	if err != nil {
 		if len(args) == 1 {
 			return args[0], nil

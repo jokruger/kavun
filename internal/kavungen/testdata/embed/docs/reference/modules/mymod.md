@@ -8,6 +8,7 @@ The embedder's own module, beside Kavun's: a [gadget](../types/gadget.md)'s comp
 ## Functions
 
 - [`abs(gadget g) int`](#abs)
+- [`clamp(int value_to_hold, int lower_bound_inclusive) int` / `clamp(int value_to_hold, int lower_bound_inclusive, int upper_bound_inclusive) int`](#clamp)
 - [`double(int n) int`](#double)
 - [`gadget(int n) gadget`](#gadget)
 
@@ -20,6 +21,14 @@ Answer the whole number a [gadget](../types/gadget.md) holds, made non-negative.
 m := import("mymod")
 m.abs(m.gadget(-3))   // => 3
 ```
+
+<a id="clamp"></a>
+### `clamp(int value_to_hold, int lower_bound_inclusive) int` / `clamp(int value_to_hold, int lower_bound_inclusive, int upper_bound_inclusive) int`
+
+Answer `value_to_hold` held within [`lower_bound_inclusive`, `upper_bound_inclusive`]; without the upper bound, held at or above `lower_bound_inclusive`.
+
+Its two readings make a template too long for one generated line: kavun-gen writes it over several (the wrapped
+form this fixture pins).
 
 <a id="double"></a>
 ### `double(int n) int`

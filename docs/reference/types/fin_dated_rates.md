@@ -18,21 +18,21 @@ a `time` raise (see [the argument contract](../modules/fin.md)).
 
 ## Members
 
-- [`accrue_between(principal, start, end, convention, scale, mode) -> decimal`](#accrue_between)
-- [`accrue_parts_between(principal, start, end, convention, scale, mode) -> array`](#accrue_parts_between)
-- [`apply(amount, on, scale, mode) -> decimal` / `apply(amount, on, fallback, scale, mode) -> decimal`](#apply)
-- [`array([default]) -> array`](#array)
-- [`at(on[, fallback]) -> decimal`](#at)
-- [`bands() -> array`](#bands)
-- [`copy() -> fin.dated_rates`](#copy)
-- [`format([spec]) -> string`](#format)
-- [`freeze() -> fin.dated_rates`](#freeze)
-- [`is_true() -> bool`](#is_true)
-- [`runes([default]) -> runes`](#runes)
-- [`string([default]) -> string`](#string)
+- [`accrue_between(decimal principal, date start, date end, string convention, int scale, string mode) decimal`](#accrue_between)
+- [`accrue_parts_between(decimal principal, date start, date end, string convention, int scale, string mode) array`](#accrue_parts_between)
+- [`apply(decimal amount, date on, int scale, string mode) decimal` / `apply(decimal amount, date on, decimal fallback, int scale, string mode) decimal`](#apply)
+- [`array([array ?default]) array ?value`](#array)
+- [`at(date on[, decimal fallback]) decimal`](#at)
+- [`bands() array`](#bands)
+- [`copy() fin.dated_rates`](#copy)
+- [`format([string spec]) string`](#format)
+- [`freeze() fin.dated_rates`](#freeze)
+- [`is_true() bool`](#is_true)
+- [`runes([runes ?default]) runes ?value`](#runes)
+- [`string([string ?default]) string ?value`](#string)
 
 <a id="accrue_between"></a>
-### `accrue_between(principal, start, end, convention, scale, mode) -> decimal`
+### `accrue_between(decimal principal, date start, date end, string convention, int scale, string mode) decimal`
 
 Answer the interest on `principal` from `start` to `end`, the rate changing at band dates.
 
@@ -43,71 +43,72 @@ dr.accrue_between(10000, d"2026-01-01", d"2027-01-01", "ACT/365F", 2, "half_even
 ```
 
 <a id="accrue_parts_between"></a>
-### `accrue_parts_between(principal, start, end, convention, scale, mode) -> array`
+### `accrue_parts_between(decimal principal, date start, date end, string convention, int scale, string mode) array`
 
 Answer each stretch of the accrual, as `[{start, end, rate, amount}]`; see [`accrue_between`](#accrue_between).
 
 <a id="apply"></a>
-### `apply(amount, on, scale, mode) -> decimal` / `apply(amount, on, fallback, scale, mode) -> decimal`
+### `apply(decimal amount, date on, int scale, string mode) decimal` / `apply(decimal amount, date on, decimal fallback, int scale, string mode) decimal`
 
 Answer `amount` × the rate in force on `on`, rounded once.
 
 <a id="array"></a>
-### `array([default]) -> array`
+### `array([array ?default]) array ?value`
 
 Answer a new one-element `array` holding the receiver.
 
-Total, so the default is never used.
+Total, so the default — an `array`, or `undefined` — is never used.
 
 ```go
 import("fin").dated_rates().array()   // => [fin.dated_rates("0001-01-01:0")]
 ```
 
 <a id="at"></a>
-### `at(on[, fallback]) -> decimal`
+### `at(date on[, decimal fallback]) decimal`
 
 Answer the rate in force on the date `on`; `fallback` answers **only** a date before the first band.
 
-A date before the first band is a miss: without the `fallback` it raises `not_found`. The fallback is a
-`decimal` rate, not a value of any type — the answer feeds decimal calculations, so another type would only fail
-later, away from where it was passed.
+A date before the first band is a miss: without the `fallback` it raises `not_found`. The fallback is a rate — a
+`decimal`, not a trailing default: `at` always answers a rate, which feeds decimal calculations, so neither
+`undefined` nor another type is one (each raises `invalid_argument_type`).
 
 ```go
 fin := import("fin")
 dr := fin.dated_rates("2026-01-01:0.04, 2026-07-01:0.02")
 dr.at(d"2025-12-31")                            // Error: not_found: (at) no band covers the argument
 dr.at(d"2025-12-31", 0.05d)                     // => 0.05d — the fallback, before the first band only
+dr.at(d"2025-12-31", undefined)                 // Error: invalid_argument_type — the fallback is a rate
 dr.at(date("2026-08-01"))                       // => 0.02d — date text, converted
 dr.at("2026-08-01")                             // Error: invalid_argument_type — a date parameter takes a date
 ```
 
 <a id="bands"></a>
-### `bands() -> array`
+### `bands() array`
 
 Answer the bands as records in constructor shape, so the table rebuilds from them: `fin.dated_rates(t.bands()) == t`.
 
 <a id="copy"></a>
-### `copy() -> fin.dated_rates`
+### `copy() fin.dated_rates`
 
 Answer the table itself — it is immutable.
 
 <a id="format"></a>
-### `format([spec]) -> string`
+### `format([string spec]) string`
 
 Render the table per the [format mini-language](../../format_mini_language.md).
 
 <a id="freeze"></a>
-### `freeze() -> fin.dated_rates`
+### `freeze() fin.dated_rates`
 
 Answer the table itself; see [`copy`](#copy).
 
 <a id="is_true"></a>
-### `is_true() -> bool`
+### `is_true() bool`
 
 Report truthiness: the zero-rate table is falsy.
 
 <a id="runes"></a>
-### `runes([default]) -> runes`
+### `runes([runes ?default]) runes ?value`
 
 Answer the text form as `runes`; see [`string`](#string).
 
@@ -116,6 +117,6 @@ import("fin").dated_rates().runes()   // => u"0001-01-01:0"
 ```
 
 <a id="string"></a>
-### `string([default]) -> string`
+### `string([string ?default]) string ?value`
 
 Answer the text form.

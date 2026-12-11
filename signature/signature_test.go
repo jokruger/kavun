@@ -24,6 +24,9 @@ import (
 func req(name string) signature.Param        { return signature.Param{Name: name} }
 func opt(name string, d int) signature.Param { return signature.Param{Name: name, Optional: d} }
 
+// typed builds a required Param declared typ: `typ name`.
+func typed(name, typ string) signature.Param { return signature.Param{Name: name, Type: typ} }
+
 // soft and dflt build a marked optional Param at depth d: `?name`, `name = text`.
 func soft(name string, d int) signature.Param {
 	return signature.Param{Name: name, Optional: d, Marked: true, Soft: true}
@@ -352,34 +355,37 @@ var multiForm = map[string][]signature.Reading{
 		rd(signature.Param{Name: "x", Type: "any", Optional: 1}),
 		rd(signature.Param{Name: "text", Type: "string"}, signature.Param{Name: "layout", Type: "string"}),
 	},
-	"(amount, on, scale, mode) | (amount, on, fallback, scale, mode)": {
-		rd(req("amount"), req("on"), req("scale"), req("mode")),
-		rd(req("amount"), req("on"), req("fallback"), req("scale"), req("mode")),
+	"(decimal amount, date on, int scale, string mode) | (decimal amount, date on, decimal fallback, int scale, string mode)": {
+		rd(typed("amount", "decimal"), typed("on", "date"), typed("scale", "int"), typed("mode", "string")),
+		rd(typed("amount", "decimal"), typed("on", "date"), typed("fallback", "decimal"), typed("scale", "int"), typed("mode", "string")),
 	},
-	"(n, pmt, pv, fv, timing, scale, mode) | (n, pmt, pv, fv, timing, solver, scale, mode)": {
-		rd(req("n"), req("pmt"), req("pv"), req("fv"), req("timing"), req("scale"), req("mode")),
-		rd(req("n"), req("pmt"), req("pv"), req("fv"), req("timing"), req("solver"), req("scale"), req("mode")),
+	"(int n, decimal pmt, decimal pv, decimal fv, string timing, int scale, string mode) | (int n, decimal pmt, decimal pv, decimal fv, string timing, record | dict solver, int scale, string mode)": {
+		rd(typed("n", "int"), typed("pmt", "decimal"), typed("pv", "decimal"), typed("fv", "decimal"), typed("timing", "string"), typed("scale", "int"), typed("mode", "string")),
+		rd(typed("n", "int"), typed("pmt", "decimal"), typed("pv", "decimal"), typed("fv", "decimal"), typed("timing", "string"), typed("solver", "record | dict"), typed("scale", "int"), typed("mode", "string")),
 	},
-	"(cf, scale, mode) | (cf, solver, scale, mode)": {
-		rd(req("cf"), req("scale"), req("mode")),
-		rd(req("cf"), req("solver"), req("scale"), req("mode")),
+	"(array cf, int scale, string mode) | (array cf, record | dict solver, int scale, string mode)": {
+		rd(typed("cf", "array"), typed("scale", "int"), typed("mode", "string")),
+		rd(typed("cf", "array"), typed("solver", "record | dict"), typed("scale", "int"), typed("mode", "string")),
 	},
-	"() | (n1, d1[, n2, d2])": {
-		rd(), rd(req("n1"), req("d1"), opt("n2", 1), opt("d2", 1)),
+	"() | (int n1, int d1[, int n2, int d2])": {
+		rd(), rd(typed("n1", "int"), typed("d1", "int"), signature.Param{Name: "n2", Type: "int", Optional: 1}, signature.Param{Name: "d2", Type: "int", Optional: 1}),
 	},
-	"(flows, convention, scale, mode) | (flows, convention, solver, scale, mode)": {
-		rd(req("flows"), req("convention"), req("scale"), req("mode")),
-		rd(req("flows"), req("convention"), req("solver"), req("scale"), req("mode")),
+	"(array flows, string convention, int scale, string mode) | (array flows, string convention, record | dict solver, int scale, string mode)": {
+		rd(typed("flows", "array"), typed("convention", "string"), typed("scale", "int"), typed("mode", "string")),
+		rd(typed("flows", "array"), typed("convention", "string"), typed("solver", "record | dict"), typed("scale", "int"), typed("mode", "string")),
 	},
-	"() | (text) | (bands, min, max)": {
-		rd(), rd(req("text")), rd(req("bands"), req("min"), req("max")),
+	"() | (string text) | (array bands, decimal min, decimal max)": {
+		rd(), rd(typed("text", "string")), rd(typed("bands", "array"), typed("min", "decimal"), typed("max", "decimal")),
 	},
-	"(f, scale, mode) | (f, solver, scale, mode)": {
-		rd(req("f"), req("scale"), req("mode")),
-		rd(req("f"), req("solver"), req("scale"), req("mode")),
+	"(function f, int scale, string mode) | (function f, record | dict solver, int scale, string mode)": {
+		rd(typed("f", "function"), typed("scale", "int"), typed("mode", "string")),
+		rd(typed("f", "function"), typed("solver", "record | dict"), typed("scale", "int"), typed("mode", "string")),
 	},
-	"() | (hi) | (lo, hi)": {
-		rd(), rd(req("hi")), rd(req("lo"), req("hi")),
+	"() | (int hi) | (int lo, int hi)": {
+		rd(), rd(typed("hi", "int")), rd(typed("lo", "int"), typed("hi", "int")),
+	},
+	"() | (float hi) | (float lo, float hi)": {
+		rd(), rd(typed("hi", "float")), rd(typed("lo", "float"), typed("hi", "float")),
 	},
 	"(string | runes | bytes | array | range xs) | (any a, any b, any ...rest)": {
 		rd(signature.Param{Name: "xs", Type: "string | runes | bytes | array | range"}),

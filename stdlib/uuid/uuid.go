@@ -10,7 +10,6 @@ import (
 	"github.com/jokruger/kavun/core"
 	"github.com/jokruger/kavun/core/value"
 	"github.com/jokruger/kavun/errs"
-	"github.com/jokruger/kavun/internal/text"
 	"github.com/jokruger/kavun/stdlib/rand"
 )
 
@@ -75,10 +74,10 @@ var constNamespaceX500 = core.UUIDValue(gouuid.MustParse("6ba7b814-9dad-11d1-80b
 //kavun:const max_uuid -> uuid
 var constMaxUUID = core.UUIDValue(gouuid.Max())
 
-// generatorArg reads the generator parameter of the generating functions.
+// generatorArg reads the generator parameter g of the generating functions, declared `rand.generator`.
 func generatorArg(name string, a core.Value) (*rand.Generator, error) {
 	if a.Type != value.RandGenerator {
-		return nil, errs.NewInvalidArgumentTypeError(name, "first", "rand.generator", a.TypeName())
+		return nil, core.ParamTypeError(name, "g", "rand.generator", a)
 	}
 	return rand.GeneratorOf(a), nil
 }
@@ -111,7 +110,7 @@ func setVersion(u *gouuid.UUID, ver byte) {
 // u.version()           // => 4
 // ```
 //
-//kavun:fn v4 slot=1 impure (g) -> uuid
+//kavun:fn v4 slot=1 impure func(rand.generator g) uuid
 func uuidV4(_ core.VM, args []core.Value) (core.Value, error) {
 	g, err := generatorArg("uuid.v4", args[0])
 	if err != nil {
@@ -215,14 +214,14 @@ func nextTS(name string, t time.Time, ts uint64, init bool, lastIn, lastOut uint
 // v7(g, t"1969-12-31T23:59:59Z")   // Error: invalid_value
 // ```
 //
-//kavun:fn v7 slot=3 impure (g, t) -> uuid
+//kavun:fn v7 slot=3 impure func(rand.generator g, time t) uuid
 func uuidV7(_ core.VM, args []core.Value) (core.Value, error) {
 	const name = "uuid.v7"
 	g, err := generatorArg(name, args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
-	t, err := core.TimeArg(name, "second", args[1])
+	t, err := core.TimeArg(name, "t", args[1])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -293,14 +292,14 @@ func putClockSeqNode(u *gouuid.UUID, clockSeq uint16, node [6]byte) {
 // time(a)               // => time("2026-01-02T03:04:05Z")
 // ```
 //
-//kavun:fn v1 slot=0 impure (g, t) -> uuid
+//kavun:fn v1 slot=0 impure func(rand.generator g, time t) uuid
 func uuidV1(_ core.VM, args []core.Value) (core.Value, error) {
 	const name = "uuid.v1"
 	g, err := generatorArg(name, args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
-	t, err := core.TimeArg(name, "second", args[1])
+	t, err := core.TimeArg(name, "t", args[1])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -350,14 +349,14 @@ func uuidV1(_ core.VM, args []core.Value) (core.Value, error) {
 // time(a)               // => time("2026-01-02T03:04:05Z")
 // ```
 //
-//kavun:fn v6 slot=2 impure (g, t) -> uuid
+//kavun:fn v6 slot=2 impure func(rand.generator g, time t) uuid
 func uuidV6(_ core.VM, args []core.Value) (core.Value, error) {
 	const name = "uuid.v6"
 	g, err := generatorArg(name, args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
-	t, err := core.TimeArg(name, "second", args[1])
+	t, err := core.TimeArg(name, "t", args[1])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -377,10 +376,10 @@ func uuidV6(_ core.VM, args []core.Value) (core.Value, error) {
 
 // Answer a version 8 name-based UUID over SHA-256 (RFC 9562 §5.8, Appendix B.2).
 //
-// `ns` is a `uuid` — a name space such as [`namespace_dns`](#namespace_dns) — and `name` a `string`, `runes` or
-// `bytes`. The UUID is the first 16 octets of SHA-256(the 16 octets of `ns` ‖ the octets of `name`), with the version
-// (`8`) and the variant (`10`) set over them. A `runes` name is hashed as its text's octets, so `"x"` and `u"x"` name
-// the same UUID. Deterministic: the same `ns` and `name` answer the same UUID everywhere.
+// `ns` is a `uuid` — a name space such as [`namespace_dns`](#namespace_dns) — and `name` a `string` (text, a rune or
+// a byte, as its text). The UUID is the first 16 octets of SHA-256(the 16 octets of `ns` ‖ the octets of `name`),
+// with the version (`8`) and the variant (`10`) set over them. A `runes` name is hashed as its text's octets, so
+// `"x"` and `u"x"` name the same UUID. Deterministic: the same `ns` and `name` answer the same UUID everywhere.
 //
 // ```go
 // v8, namespace_dns := import("uuid")
@@ -388,23 +387,17 @@ func uuidV6(_ core.VM, args []core.Value) (core.Value, error) {
 // v8(namespace_dns, u"www.example.com")   // => uuid("5c146b14-3c52-8afd-938a-375d0df1fbf6")
 // ```
 //
-//kavun:fn v8 slot=4 pure (ns, name) -> uuid
+//kavun:fn v8 slot=4 pure func(uuid ns, string name) uuid
 func uuidV8(_ core.VM, args []core.Value) (core.Value, error) {
 	const name = "uuid.v8"
 	if args[0].Type != value.UUID {
-		return core.Undefined, errs.NewInvalidArgumentTypeError(name, "first", "uuid", args[0].TypeName())
+		return core.Undefined, core.ParamTypeError(name, "ns", "uuid", args[0])
 	}
-	var octets []byte
-	switch a := args[1]; a.Type {
-	case value.String:
-		octets = []byte(*(*string)(a.Ptr))
-	case value.Runes:
-		octets = text.EncodeOctets((*core.Runes)(a.Ptr).Elements)
-	case value.Bytes:
-		octets = (*core.Bytes)(a.Ptr).Elements
-	default:
-		return core.Undefined, errs.NewInvalidArgumentTypeError(name, "second", "string, runes or bytes", a.TypeName())
+	s, err := core.TextArg(name, "name", args[1])
+	if err != nil {
+		return core.Undefined, err
 	}
+	octets := []byte(s)
 	ns := core.UUIDOf(args[0])
 	h := sha256.New()
 	h.Write(ns[:])

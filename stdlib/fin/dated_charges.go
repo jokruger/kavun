@@ -32,8 +32,7 @@ func DatedChargesOf(v core.Value) fin128.DatedCharges {
 
 // NewDatedChargesFrom builds the table from its text form or an array of {from: date, amount} records.
 func NewDatedChargesFrom(ctx string, src core.Value) (core.Value, error) {
-	switch src.Type {
-	case value.String, value.Runes:
+	if isTableText(src) {
 		text, err := tableText(ctx, src)
 		if err != nil {
 			return core.Undefined, err
@@ -45,7 +44,7 @@ func NewDatedChargesFrom(ctx string, src core.Value) (core.Value, error) {
 		return NewDatedChargesValue(t), nil
 	}
 	var bands []fin128.DatedAmountBand
-	err := bandArray(ctx, src, func(at string, e core.Value) error {
+	err := bandArray(ctx, "table", "string | array", src, func(at string, e core.Value) error {
 		m, err := recordFields(ctx, at, e, "from", "amount")
 		if err != nil {
 			return err

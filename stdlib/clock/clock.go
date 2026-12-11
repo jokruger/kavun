@@ -39,7 +39,7 @@ import (
 
 // Answer the current instant, in UTC.
 //
-//kavun:fn now slot=0 impure () -> time
+//kavun:fn now slot=0 impure func() time
 func clockNow(_ core.VM, args []core.Value) (core.Value, error) {
 	return core.NewTimeValue(time.Now().UTC()), nil
 }
@@ -59,9 +59,9 @@ func clockNow(_ core.VM, args []core.Value) (core.Value, error) {
 // clock.since(time(d"0001-01-01"))                // Error: invalid_value
 // ```
 //
-//kavun:fn since slot=1 impure (t) -> int
+//kavun:fn since slot=1 impure func(time t) int
 func clockSince(_ core.VM, args []core.Value) (core.Value, error) {
-	t, err := core.TimeArg("clock.since", "first", args[0])
+	t, err := core.TimeArg("clock.since", "t", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -80,9 +80,9 @@ func clockSince(_ core.VM, args []core.Value) (core.Value, error) {
 // clock.until(time(9223372036854775807))          // Error: invalid_value
 // ```
 //
-//kavun:fn until slot=2 impure (t) -> int
+//kavun:fn until slot=2 impure func(time t) int
 func clockUntil(_ core.VM, args []core.Value) (core.Value, error) {
-	t, err := core.TimeArg("clock.until", "first", args[0])
+	t, err := core.TimeArg("clock.until", "t", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -119,9 +119,9 @@ func distance(name string, from, to time.Time) (core.Value, error) {
 // clock.sleep("0")                                // Error: invalid_argument_type
 // ```
 //
-//kavun:fn sleep slot=3 impure (d) -> undefined
+//kavun:fn sleep slot=3 impure func(int d) undefined
 func clockSleep(vm core.VM, args []core.Value) (core.Value, error) {
-	d, err := core.IntArg("clock.sleep", "first", args[0])
+	d, err := core.IntArg("clock.sleep", "d", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}

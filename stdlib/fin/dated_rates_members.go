@@ -1,6 +1,7 @@
 package fin
 
 import (
+	"github.com/jokruger/dec128"
 	"github.com/jokruger/kavun/core"
 	"github.com/jokruger/kavun/core/member"
 )
@@ -12,7 +13,7 @@ import (
 
 // Report truthiness: the zero-rate table is falsy.
 //
-//kavun:member is_true pure () -> bool
+//kavun:member is_true pure func() bool
 func datedRatesIsTrue(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (core.Value, error) {
 	t, err := core.ValueTypes[v.Type].IsTrue(v)
 	if err != nil {
@@ -23,41 +24,45 @@ func datedRatesIsTrue(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (cor
 
 // Render the table per the [format mini-language](kavun:doc/format_mini_language).
 //
-//kavun:member format pure ([spec]) -> string
+//kavun:member format pure func([string spec]) string
 func datedRatesFormat(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	return core.FormatWithSpec(v, id, args)
 }
 
 // Answer the table itself — it is immutable.
 //
-//kavun:member copy pure () -> fin.dated_rates
+//kavun:member copy pure func() fin.dated_rates
 func datedRatesCopy(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (core.Value, error) {
 	return v, nil
 }
 
 // Answer the table itself; see [`copy`](#copy).
 //
-//kavun:member freeze pure () -> fin.dated_rates
+//kavun:member freeze pure func() fin.dated_rates
 func datedRatesFreeze(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (core.Value, error) {
 	return v, nil
 }
 
 // Answer a new one-element `array` holding the receiver.
 //
-// Total, so the default is never used.
+// Total, so the default — an `array`, or `undefined` — is never used.
 //
 // ```go
 // import("fin").dated_rates().array()   // => [fin.dated_rates("0001-01-01:0")]
 // ```
 //
-//kavun:member array pure ([default]) -> array
+//kavun:member array pure func([array ?default]) array ?value
 func datedRatesArray(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+	args, derr := core.WithDefault(args, 0, core.ConvDefault(id.String(), "array"), nil)
+	if derr != nil {
+		return core.Undefined, derr
+	}
 	return core.ConvMember(id.String(), datedRatesTypeName, args, true, core.NewArrayValue([]core.Value{v}, false))
 }
 
 // Answer the text form.
 //
-//kavun:member string pure ([default]) -> string
+//kavun:member string pure func([string ?default]) string ?value
 func datedRatesString(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	t := DatedRatesOf(v)
 	return tableString(v, t.String(), args)
@@ -69,7 +74,7 @@ func datedRatesString(_ core.VM, v core.Value, id member.ID, args []core.Value) 
 // import("fin").dated_rates().runes()   // => u"0001-01-01:0"
 // ```
 //
-//kavun:member runes pure ([default]) -> runes
+//kavun:member runes pure func([runes ?default]) runes ?value
 func datedRatesRunes(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	t := DatedRatesOf(v)
 	return tableRunes(v, t.String(), args)
@@ -77,7 +82,7 @@ func datedRatesRunes(_ core.VM, v core.Value, id member.ID, args []core.Value) (
 
 // Answer the bands as records in constructor shape, so the table rebuilds from them: `fin.dated_rates(t.bands()) == t`.
 //
-//kavun:member bands pure () -> array
+//kavun:member bands pure func() array
 func datedRatesBands(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	t := DatedRatesOf(v)
 	bs := t.Bands()
@@ -90,20 +95,21 @@ func datedRatesBands(_ core.VM, v core.Value, id member.ID, args []core.Value) (
 
 // Answer the rate in force on the date `on`; `fallback` answers **only** a date before the first band.
 //
-// A date before the first band is a miss: without the `fallback` it raises `not_found`. The fallback is a
-// `decimal` rate, not a value of any type — the answer feeds decimal calculations, so another type would only fail
-// later, away from where it was passed.
+// A date before the first band is a miss: without the `fallback` it raises `not_found`. The fallback is a rate — a
+// `decimal`, not a trailing default: `at` always answers a rate, which feeds decimal calculations, so neither
+// `undefined` nor another type is one (each raises `invalid_argument_type`).
 //
 // ```go
 // fin := import("fin")
 // dr := fin.dated_rates("2026-01-01:0.04, 2026-07-01:0.02")
 // dr.at(d"2025-12-31")                            // Error: not_found: (at) no band covers the argument
 // dr.at(d"2025-12-31", 0.05d)                     // => 0.05d — the fallback, before the first band only
+// dr.at(d"2025-12-31", undefined)                 // Error: invalid_argument_type — the fallback is a rate
 // dr.at(date("2026-08-01"))                       // => 0.02d — date text, converted
 // dr.at("2026-08-01")                             // Error: invalid_argument_type — a date parameter takes a date
 // ```
 //
-//kavun:member at pure (on[, fallback]) -> decimal
+//kavun:member at pure func(date on[, decimal fallback]) decimal
 func datedRatesAt(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	name := id.String()
 	t := DatedRatesOf(v)
@@ -132,7 +138,7 @@ func datedRatesAt(_ core.VM, v core.Value, id member.ID, args []core.Value) (cor
 
 // Answer `amount` × the rate in force on `on`, rounded once.
 //
-//kavun:member apply pure (amount, on, scale, mode) | (amount, on, fallback, scale, mode) -> decimal
+//kavun:member apply pure func(decimal amount, date on, int scale, string mode) | func(decimal amount, date on, decimal fallback, int scale, string mode) decimal
 func datedRatesApply(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	name := id.String()
 	t := DatedRatesOf(v)
@@ -148,6 +154,12 @@ func datedRatesApply(_ core.VM, v core.Value, id member.ID, args []core.Value) (
 	if err != nil {
 		return core.Undefined, err
 	}
+	var fallback dec128.Dec128
+	if len(args) == 5 { // read in order: the fallback before the (scale, mode) pair
+		if fallback, err = core.DecimalArg(name, "fallback", args[2]); err != nil {
+			return core.Undefined, err
+		}
+	}
 	out, err := roundingArgs(name, args, len(args)-2)
 	if err != nil {
 		return core.Undefined, err
@@ -155,10 +167,6 @@ func datedRatesApply(_ core.VM, v core.Value, id member.ID, args []core.Value) (
 	if len(args) == 4 {
 		d, err := t.Apply(amount, on, out)
 		return decimal(name, d, err)
-	}
-	fallback, err := core.DecimalArg(name, "fallback", args[2])
-	if err != nil {
-		return core.Undefined, err
 	}
 	d, err := t.ApplyOr(amount, on, fallback, out)
 	return decimal(name, d, err)
@@ -172,7 +180,7 @@ func datedRatesApply(_ core.VM, v core.Value, id member.ID, args []core.Value) (
 // dr.accrue_between(10000, d"2026-01-01", d"2027-01-01", "ACT/365F", 2, "half_even")   // => 299.18d — 198.36 + 100.82
 // ```
 //
-//kavun:member accrue_between pure (principal, start, end, convention, scale, mode) -> decimal
+//kavun:member accrue_between pure func(decimal principal, date start, date end, string convention, int scale, string mode) decimal
 func datedRatesAccrueBetween(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	name := id.String()
 	t := DatedRatesOf(v)
@@ -186,7 +194,7 @@ func datedRatesAccrueBetween(_ core.VM, v core.Value, id member.ID, args []core.
 
 // Answer each stretch of the accrual, as `[{start, end, rate, amount}]`; see [`accrue_between`](#accrue_between).
 //
-//kavun:member accrue_parts_between pure (principal, start, end, convention, scale, mode) -> array
+//kavun:member accrue_parts_between pure func(decimal principal, date start, date end, string convention, int scale, string mode) array
 func datedRatesAccruePartsBetween(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	name := id.String()
 	t := DatedRatesOf(v)

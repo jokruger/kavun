@@ -18,49 +18,49 @@ rate). A tiered charge has no `rate` member: a fixed charge is money, not a rate
 
 ## Members
 
-- [`array([default]) -> array`](#array)
-- [`band(amount) -> record`](#band)
-- [`bands() -> array`](#bands)
-- [`bounds() -> record`](#bounds)
-- [`charge(amount, rule, scale, mode) -> decimal`](#charge)
-- [`charge_parts(amount, rule, scale, mode) -> array`](#charge_parts)
-- [`copy() -> fin.tiered_charges`](#copy)
-- [`format([spec]) -> string`](#format)
-- [`freeze() -> fin.tiered_charges`](#freeze)
-- [`is_true() -> bool`](#is_true)
-- [`runes([default]) -> runes`](#runes)
-- [`string([default]) -> string`](#string)
+- [`array([array ?default]) array ?value`](#array)
+- [`band(decimal amount) record`](#band)
+- [`bands() array`](#bands)
+- [`bounds() record`](#bounds)
+- [`charge(decimal amount, string rule, int scale, string mode) decimal`](#charge)
+- [`charge_parts(decimal amount, string rule, int scale, string mode) array`](#charge_parts)
+- [`copy() fin.tiered_charges`](#copy)
+- [`format([string spec]) string`](#format)
+- [`freeze() fin.tiered_charges`](#freeze)
+- [`is_true() bool`](#is_true)
+- [`runes([runes ?default]) runes ?value`](#runes)
+- [`string([string ?default]) string ?value`](#string)
 
 <a id="array"></a>
-### `array([default]) -> array`
+### `array([array ?default]) array ?value`
 
 Answer a new one-element `array` holding the receiver.
 
-Total, so the default is never used.
+Total, so the default — an `array`, or `undefined` — is never used.
 
 ```go
 import("fin").tiered_charges().array()   // => [fin.tiered_charges("0:0")]
 ```
 
 <a id="band"></a>
-### `band(amount) -> record`
+### `band(decimal amount) record`
 
 Answer the band `amount` falls in, as `{from, rate, fixed}`.
 
 <a id="bands"></a>
-### `bands() -> array`
+### `bands() array`
 
 Answer the bands as records in constructor shape, so the table rebuilds from them with its bounds.
 
 `b := t.bounds(); fin.tiered_charges(t.bands(), b.min, b.max) == t`.
 
 <a id="bounds"></a>
-### `bounds() -> record`
+### `bounds() record`
 
 Answer the clamp, `{min, max}`.
 
 <a id="charge"></a>
-### `charge(amount, rule, scale, mode) -> decimal`
+### `charge(decimal amount, string rule, int scale, string mode) decimal`
 
 Answer the charge on `amount` under `rule`, clamped to the bounds and rounded once.
 
@@ -71,32 +71,32 @@ tc.charge(500, "whole", 2, "half_even")         // => 25.00d — the minimum
 ```
 
 <a id="charge_parts"></a>
-### `charge_parts(amount, rule, scale, mode) -> array`
+### `charge_parts(decimal amount, string rule, int scale, string mode) array`
 
 Answer each band's slice of the charge; see [`charge`](#charge).
 
 <a id="copy"></a>
-### `copy() -> fin.tiered_charges`
+### `copy() fin.tiered_charges`
 
 Answer the table itself — it is immutable.
 
 <a id="format"></a>
-### `format([spec]) -> string`
+### `format([string spec]) string`
 
 Render the table per the [format mini-language](../../format_mini_language.md).
 
 <a id="freeze"></a>
-### `freeze() -> fin.tiered_charges`
+### `freeze() fin.tiered_charges`
 
 Answer the table itself; see [`copy`](#copy).
 
 <a id="is_true"></a>
-### `is_true() -> bool`
+### `is_true() bool`
 
 Report truthiness: the zero table is falsy.
 
 <a id="runes"></a>
-### `runes([default]) -> runes`
+### `runes([runes ?default]) runes ?value`
 
 Answer the text form as `runes`; see [`string`](#string).
 
@@ -105,6 +105,6 @@ import("fin").tiered_charges().runes()   // => u"0:0"
 ```
 
 <a id="string"></a>
-### `string([default]) -> string`
+### `string([string ?default]) string ?value`
 
 Answer the text form.

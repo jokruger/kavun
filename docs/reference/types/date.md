@@ -46,6 +46,8 @@ date("2026-1-31")                   // Error: conversion: cannot convert string 
 date("2026-02-30")                  // Error: conversion: ...: day 30 out of range 1..28
 date("2026-01-31T00:00:00Z")        // Error: conversion: ...: unexpected text (a date has no clock or zone) at offset 10
 date({year: 2026, month: 2, day: 29})   // Error: invalid_value: (date) day 29 out of range 1..28
+date({year: 2026, mon: 2})             // Error: conversion: cannot convert record to date: unknown component "mon"
+date({year: 2026, month: "2"})          // Error: conversion: r.month is string, not an int — hint: int(s)
 date(3652059)                       // Error: conversion: cannot convert int to date — one day past 9999-12-31
 ```
 

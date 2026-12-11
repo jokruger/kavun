@@ -31,33 +31,34 @@ child started — `output` and `combined_output` stop reading the pipe it may st
 
 ## Functions
 
-- [`exec(name, ...args) -> exec.command`](#exec)
-- [`exec_look_path(file) -> string`](#exec_look_path)
-- [`get_process(pid[, default]) -> exec.process`](#get_process)
-- [`start_process(name, argv, dir, env) -> exec.process`](#start_process)
+- [`exec(string name, string ...args) exec.command`](#exec)
+- [`exec_look_path(string file) string`](#exec_look_path)
+- [`get_process(int pid[, exec.process ?default]) exec.process ?process`](#get_process)
+- [`start_process(string name, array argv, string dir, array env) exec.process`](#start_process)
 
 <a id="exec"></a>
-### `exec(name, ...args) -> exec.command`
+### `exec(string name, string ...args) exec.command`
 
 Prepare a command; configure it, then run it once.
 
-`name` is a `string`.
+`name` and every argument are `string`s.
 
 <a id="exec_look_path"></a>
-### `exec_look_path(file) -> string`
+### `exec_look_path(string file) string`
 
 Search `PATH` for an executable named `file`.
 
 `file` is a `string`.
 
 <a id="get_process"></a>
-### `get_process(pid[, default]) -> exec.process`
+### `get_process(int pid[, exec.process ?default]) exec.process ?process`
 
 Answer the running process with that pid.
 
-`pid` is an `int`; a `pid` outside `1 … 2147483647` raises `invalid_value`, with or without a default. A pid that names no
-process raises `key_not_found` (`(exec.get_process) pid 12345 not found in the running processes`), unless a default is given — then the default
-is answered as-is. On Unix a process that exists but belongs to another user is found; what it lets you do with
+`pid` is an `int`; a `pid` outside `1 … 2147483647` raises `invalid_value`, with or without a default. A pid that
+names no process raises `key_not_found` (`(exec.get_process) pid 12345 not found in the running processes`), unless
+a default is given — then the default is answered: an `exec.process`, or `undefined` to tell "no such process"
+(another type raises `invalid_argument_type`, found or not). On Unix a process that exists but belongs to another user is found; what it lets you do with
 it (`signal`, `kill`) is the operating system's decision. On Windows finding a process opens it, so one you may not
 open raises `io` even with a default; so does every call on a platform that cannot tell a running process from a
 missing one (`js`, `wasip1`, `plan9`).
@@ -74,7 +75,7 @@ exec.get_process(0, undefined)         // Error: invalid_value
 ```
 
 <a id="start_process"></a>
-### `start_process(name, argv, dir, env) -> exec.process`
+### `start_process(string name, array argv, string dir, array env) exec.process`
 
 Start a process.
 

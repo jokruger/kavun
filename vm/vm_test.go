@@ -279,7 +279,7 @@ func Test_builtinRange(t *testing.T) {
 
 		// a record/dict first argument is the components form
 		{name: "components missing start", args: []core.Value{core.NewRecordValue(nil, false)},
-			wantedErr: "invalid_value: (range) component start is required"},
+			wantedErr: "conversion: cannot convert record to range: component start is required"},
 
 		{name: "single int arg", args: []core.Value{core.IntValue(1)},
 			wantedErr: "invalid_argument_type: (range) argument x expects type range | dict | record, got int"},
@@ -482,7 +482,7 @@ func Test_builtinFormat(t *testing.T) {
 			wantedErr: "invalid_value: (format) an indexed template takes args as an array, got record"},
 		{name: "ref spec wrong type",
 			args:      []core.Value{S("{x:{fmt}}"), rec(map[string]core.Value{"x": I(1), "fmt": I(2)})},
-			wantedErr: "invalid_argument_type: (format) argument args element \"fmt\" expects type string, got int"},
+			wantedErr: "invalid_value: (format) argument args.fmt expects type string, got int"},
 		{name: "ref spec parse error",
 			args:      []core.Value{S("{x:{fmt}}"), rec(map[string]core.Value{"x": I(1), "fmt": S("zzz")})},
 			wantedErr: "unsupported_format_spec: (format) trailing characters \"zz\" in \"zzz\""},

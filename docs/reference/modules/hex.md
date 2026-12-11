@@ -16,31 +16,29 @@ hex.encode(bytes("ok"))
 
 ## Functions
 
-- [`decode(s) -> bytes`](#decode)
-- [`encode(data) -> string`](#encode)
+- [`decode(string s) bytes`](#decode)
+- [`encode(bytes data) string`](#encode)
 
 <a id="decode"></a>
-### `decode(s) -> bytes`
+### `decode(string s) bytes`
 
 Decode hexadecimal text.
 
 `s` is a `string`.
 
 <a id="encode"></a>
-### `encode(data) -> string`
+### `encode(bytes data) string`
 
 Encode `data` as hexadecimal text.
 
-`data` is [bytes-compatible](../../stdlib.md#the-parameter-decides-the-role): `bytes`, a `string` or `runes` (the
-octets of its text), or an array whose elements store as `bytes` elements do — each an `int` in [0, 255], a `byte`
-or a `bool` (0 / 1); text or any other element raises `invalid_argument_type`, an `int` out of range
-`invalid_value`.
+`data` is a [`bytes` parameter](../../stdlib.md#the-parameter-decides-the-role): `bytes`, or text — a `string`,
+`runes`, a `rune` or a `byte` — as the octets of its text. An array raises `invalid_argument_type`: `bytes(xs)`
+converts an array of octets.
 
 ```go
 hex := import("hex")
 hex.encode(b"ok")          // => "6f6b"
-hex.encode([111, 107])     // => "6f6b"
-hex.encode([1, true])      // => "0101"
-hex.encode(["1"])          // Error: invalid_argument_type
-hex.encode([256])          // Error: invalid_value
+hex.encode("ok")           // => "6f6b"
+hex.encode([111, 107])     // Error: invalid_argument_type — hint: convert explicitly: bytes(xs)
+hex.encode(bytes([111, 107]))   // => "6f6b"
 ```

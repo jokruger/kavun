@@ -56,9 +56,9 @@ var constPathListSeparator = core.RuneValue(os.PathListSeparator)
 //kavun:const dev_null -> string
 var constDevNull = core.NewStringValue(os.DevNull)
 
-// Answer the command-line arguments.
+// Answer the command-line arguments, an array of `string`s.
 //
-//kavun:fn args slot=0 impure () -> [string]
+//kavun:fn args slot=0 impure func() array
 func osArgs(vm core.VM, args []core.Value) (core.Value, error) {
 	arr := make([]core.Value, 0, len(os.Args))
 	for _, osArg := range os.Args {
@@ -71,9 +71,9 @@ func osArgs(vm core.VM, args []core.Value) (core.Value, error) {
 //
 // `code` is an `int`.
 //
-//kavun:fn exit slot=1 impure (code) -> undefined
+//kavun:fn exit slot=1 impure func(int code) undefined
 func osExit(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	i1, err := core.IntArg("os.exit", "first", args[0])
+	i1, err := core.IntArg("os.exit", "code", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -81,9 +81,9 @@ func osExit(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	return core.Undefined, nil
 }
 
-// Answer the environment as `KEY=VALUE` strings.
+// Answer the environment, an array of `KEY=VALUE` `string`s.
 //
-//kavun:fn environ slot=2 impure () -> [string]
+//kavun:fn environ slot=2 impure func() array
 func osEnviron(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	env := os.Environ()
 	arr := make([]core.Value, 0, len(env))
@@ -96,22 +96,26 @@ func osEnviron(vm core.VM, args []core.Value) (ret core.Value, err error) {
 // Answer an environment variable's value.
 //
 // `key` is a `string`. A variable set to the empty string answers `""`. A missing variable raises `key_not_found`
-// (`(os.get_env) variable "KEY" not found in the environment`), unless a default is given — then the default is answered
-// as-is. To ask only whether a variable is set, use [`has_env`](#has_env).
+// (`(os.get_env) variable "KEY" not found in the environment`), unless a default is given — then the default is
+// answered: a `string` (text, a rune or a byte, as its text), or `undefined` to tell "not set". Another type raises
+// `invalid_argument_type` whether the variable is set or not. To ask only whether a variable is set, use
+// [`has_env`](#has_env).
 //
 // ```go
 // os := import("os")
 // os.get_env("KAVUN_SURELY_UNSET_VARIABLE", "fallback")   // => "fallback"
 // os.get_env("KAVUN_SURELY_UNSET_VARIABLE", undefined)    // => undefined
 // os.get_env("KAVUN_SURELY_UNSET_VARIABLE")               // Error: key_not_found
+// os.get_env("KAVUN_SURELY_UNSET_VARIABLE", 0)            // Error: invalid_argument_type
 // ```
 //
-//kavun:fn get_env slot=3 impure (key[, default]) -> string
+//kavun:fn get_env slot=3 impure func(string key[, string ?default]) string ?value
 func osGetenv(vm core.VM, args []core.Value) (core.Value, error) {
-	if len(args) > 2 {
-		return core.Undefined, core.ErrArgCount
-	}
-	s1, err := core.TextArg("os.get_env", "first", args[0])
+	var s1 string
+	args, err := core.WithDefault(args, 1, core.ConvDefault("os.get_env", "string"), func() (err error) {
+		s1, err = core.TextArg("os.get_env", "key", args[0])
+		return err
+	})
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -136,13 +140,13 @@ func osGetenv(vm core.VM, args []core.Value) (core.Value, error) {
 //
 // `key` and `value` are `string`s.
 //
-//kavun:fn set_env slot=4 impure (key, value) -> undefined
+//kavun:fn set_env slot=4 impure func(string key, string value) undefined
 func osSetenv(vm core.VM, args []core.Value) (core.Value, error) {
-	s1, err := core.TextArg("os.set_env", "first", args[0])
+	s1, err := core.TextArg("os.set_env", "key", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
-	s2, err := core.TextArg("os.set_env", "second", args[1])
+	s2, err := core.TextArg("os.set_env", "value", args[1])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -153,9 +157,9 @@ func osSetenv(vm core.VM, args []core.Value) (core.Value, error) {
 //
 // `key` is a `string`.
 //
-//kavun:fn unset_env slot=5 impure (key) -> undefined
+//kavun:fn unset_env slot=5 impure func(string key) undefined
 func osUnsetenv(vm core.VM, args []core.Value) (core.Value, error) {
-	s1, err := core.TextArg("os.unset_env", "first", args[0])
+	s1, err := core.TextArg("os.unset_env", "key", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -172,9 +176,9 @@ func osUnsetenv(vm core.VM, args []core.Value) (core.Value, error) {
 // os.has_env("KAVUN_SURELY_UNSET_VARIABLE")   // => false
 // ```
 //
-//kavun:fn has_env slot=21 impure (key) -> bool
+//kavun:fn has_env slot=21 impure func(string key) bool
 func osHasEnv(vm core.VM, args []core.Value) (core.Value, error) {
-	s1, err := core.TextArg("os.has_env", "first", args[0])
+	s1, err := core.TextArg("os.has_env", "key", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -186,9 +190,9 @@ func osHasEnv(vm core.VM, args []core.Value) (core.Value, error) {
 //
 // `s` is a `string`.
 //
-//kavun:fn expand_env slot=7 impure (s) -> string
+//kavun:fn expand_env slot=7 impure func(string s) string
 func osExpandEnv(vm core.VM, args []core.Value) (core.Value, error) {
-	s1, err := core.TextArg("os.expand_env", "first", args[0])
+	s1, err := core.TextArg("os.expand_env", "s", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -200,7 +204,7 @@ func osExpandEnv(vm core.VM, args []core.Value) (core.Value, error) {
 
 // Clear every environment variable.
 //
-//kavun:fn clear_env slot=8 impure () -> undefined
+//kavun:fn clear_env slot=8 impure func() undefined
 func osClearenv(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	os.Clearenv()
 	return core.Undefined, nil
@@ -208,7 +212,7 @@ func osClearenv(vm core.VM, args []core.Value) (ret core.Value, err error) {
 
 // Answer the host name.
 //
-//kavun:fn hostname slot=9 impure () -> string
+//kavun:fn hostname slot=9 impure func() string
 func osHostname(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	res, err := os.Hostname()
 	if err != nil {
@@ -219,7 +223,7 @@ func osHostname(vm core.VM, args []core.Value) (ret core.Value, err error) {
 
 // Answer the current working directory.
 //
-//kavun:fn get_wd slot=10 impure () -> string
+//kavun:fn get_wd slot=10 impure func() string
 func osGetwd(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	res, err := os.Getwd()
 	if err != nil {
@@ -232,9 +236,9 @@ func osGetwd(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 // `dir` is a `string`.
 //
-//kavun:fn chdir slot=11 impure (dir) -> undefined
+//kavun:fn chdir slot=11 impure func(string dir) undefined
 func osChdir(vm core.VM, args []core.Value) (core.Value, error) {
-	s1, err := core.TextArg("os.chdir", "first", args[0])
+	s1, err := core.TextArg("os.chdir", "dir", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -243,49 +247,49 @@ func osChdir(vm core.VM, args []core.Value) (core.Value, error) {
 
 // Answer the current process id.
 //
-//kavun:fn get_pid slot=12 impure () -> int
+//kavun:fn get_pid slot=12 impure func() int
 func osGetpid(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	return core.IntValue(int64(os.Getpid())), nil
 }
 
 // Answer the parent process id; see [`get_pid`](#get_pid).
 //
-//kavun:fn get_ppid slot=13 impure () -> int
+//kavun:fn get_ppid slot=13 impure func() int
 func osGetppid(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	return core.IntValue(int64(os.Getppid())), nil
 }
 
 // Answer the real user id.
 //
-//kavun:fn get_uid slot=14 impure () -> int
+//kavun:fn get_uid slot=14 impure func() int
 func osGetuid(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	return core.IntValue(int64(os.Getuid())), nil
 }
 
 // Answer the effective user id; see [`get_uid`](#get_uid).
 //
-//kavun:fn get_euid slot=15 impure () -> int
+//kavun:fn get_euid slot=15 impure func() int
 func osGeteuid(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	return core.IntValue(int64(os.Geteuid())), nil
 }
 
 // Answer the real group id; see [`get_uid`](#get_uid).
 //
-//kavun:fn get_gid slot=16 impure () -> int
+//kavun:fn get_gid slot=16 impure func() int
 func osGetgid(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	return core.IntValue(int64(os.Getgid())), nil
 }
 
 // Answer the effective group id; see [`get_uid`](#get_uid).
 //
-//kavun:fn get_egid slot=17 impure () -> int
+//kavun:fn get_egid slot=17 impure func() int
 func osGetegid(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	return core.IntValue(int64(os.Getegid())), nil
 }
 
-// Answer the supplementary group ids.
+// Answer the supplementary group ids, an array of `int`s.
 //
-//kavun:fn get_groups slot=18 impure () -> [int]
+//kavun:fn get_groups slot=18 impure func() array
 func osGetgroups(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	res, err := os.Getgroups()
 	if err != nil {
@@ -300,7 +304,7 @@ func osGetgroups(vm core.VM, args []core.Value) (ret core.Value, err error) {
 
 // Answer the memory page size.
 //
-//kavun:fn get_page_size slot=19 impure () -> int
+//kavun:fn get_page_size slot=19 impure func() int
 func osGetpagesize(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	return core.IntValue(int64(os.Getpagesize())), nil
 }
@@ -312,7 +316,7 @@ func osGetpagesize(vm core.VM, args []core.Value) (ret core.Value, err error) {
 // It is a world read, so it lives here and not in the pure `rand` module; a reproducible run seeds `rand.generator(…)`
 // instead.
 //
-//kavun:fn rand_generator slot=20 impure () -> rand.generator
+//kavun:fn rand_generator slot=20 impure func() rand.generator
 func osRandGenerator(_ core.VM, args []core.Value) (core.Value, error) {
 	return rand.NewEntropyValue(), nil
 }
@@ -330,7 +334,7 @@ func osRandGenerator(_ core.VM, args []core.Value) (core.Value, error) {
 // u == os.uuid_v4()       // => false
 // ```
 //
-//kavun:fn uuid_v4 slot=22 impure () -> uuid
+//kavun:fn uuid_v4 slot=22 impure func() uuid
 func osUUIDV4(_ core.VM, args []core.Value) (core.Value, error) {
 	return core.UUIDValue(uuid.NewV4()), nil
 }
@@ -354,7 +358,7 @@ func osUUIDV4(_ core.VM, args []core.Value) (core.Value, error) {
 // a < b                   // => true
 // ```
 //
-//kavun:fn uuid_v7 slot=23 impure () -> uuid
+//kavun:fn uuid_v7 slot=23 impure func() uuid
 func osUUIDV7(_ core.VM, args []core.Value) (core.Value, error) {
 	return core.UUIDValue(uuid.NewV7()), nil
 }

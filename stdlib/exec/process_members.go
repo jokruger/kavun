@@ -16,7 +16,7 @@ import (
 
 // Report truthiness: a process is always truthy.
 //
-//kavun:member is_true pure () -> bool
+//kavun:member is_true pure func() bool
 func processIsTrue(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (core.Value, error) {
 	t, err := core.ValueTypes[v.Type].IsTrue(v)
 	if err != nil {
@@ -27,28 +27,28 @@ func processIsTrue(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (core.V
 
 // Render the process per the [format mini-language](kavun:doc/format_mini_language).
 //
-//kavun:member format pure ([spec]) -> string
+//kavun:member format pure func([string spec]) string
 func processFormat(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	return core.FormatWithSpec(v, id, args)
 }
 
 // Answer the process itself.
 //
-//kavun:member copy pure () -> exec.process
+//kavun:member copy pure func() exec.process
 func processCopy(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (core.Value, error) {
 	return v, nil
 }
 
 // Answer the process itself; see [`copy`](#copy).
 //
-//kavun:member freeze pure () -> exec.process
+//kavun:member freeze pure func() exec.process
 func processFreeze(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (core.Value, error) {
 	return v, nil
 }
 
 // Answer a new one-element `array` holding the receiver.
 //
-// Total, so the default is never used.
+// Total, so the default — an `array`, or `undefined` — is never used.
 //
 // ```go
 // c := import("exec").exec("echo")
@@ -57,8 +57,12 @@ func processFreeze(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (core.V
 // c.wait()
 // ```
 //
-//kavun:member array pure ([default]) -> array
+//kavun:member array pure func([array ?default]) array ?value
 func processArray(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+	args, derr := core.WithDefault(args, 0, core.ConvDefault(id.String(), "array"), nil)
+	if derr != nil {
+		return core.Undefined, derr
+	}
 	return core.ConvMember(id.String(), processTypeName, args, true, core.NewArrayValue([]core.Value{v}, false))
 }
 
@@ -68,14 +72,14 @@ func processContext(id member.ID) string {
 
 // Answer the process id.
 //
-//kavun:member pid impure () -> int
+//kavun:member pid impure func() int
 func processPid(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	return core.IntValue(int64(ProcessOf(v).Pid)), nil
 }
 
 // Kill the process.
 //
-//kavun:member kill impure () -> undefined
+//kavun:member kill impure func() undefined
 func processKill(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	if err := ProcessOf(v).Kill(); err != nil {
 		return core.Undefined, errs.NewIOError(processContext(id), err)
@@ -85,9 +89,9 @@ func processKill(_ core.VM, v core.Value, id member.ID, args []core.Value) (core
 
 // Send the signal `sig` to the process.
 //
-//kavun:member signal impure (sig) -> undefined
+//kavun:member signal impure func(int sig) undefined
 func processSignal(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
-	sig, err := core.IntArg(processContext(id), "first", args[0])
+	sig, err := core.IntArg(processContext(id), "sig", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -103,7 +107,7 @@ func processSignal(_ core.VM, v core.Value, id member.ID, args []core.Value) (co
 //
 // An abort of the run while it waits kills the process and ends the run.
 //
-//kavun:member wait impure () -> record
+//kavun:member wait impure func() record
 func processWait(vm core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	p := ProcessOf(v)
 	var state *os.ProcessState
@@ -122,7 +126,7 @@ func processWait(vm core.VM, v core.Value, id member.ID, args []core.Value) (cor
 
 // Release the resources held for the process.
 //
-//kavun:member release impure () -> undefined
+//kavun:member release impure func() undefined
 func processRelease(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	if err := ProcessOf(v).Release(); err != nil {
 		return core.Undefined, errs.NewIOError(processContext(id), err)

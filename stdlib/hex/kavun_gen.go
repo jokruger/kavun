@@ -11,8 +11,10 @@ import (
 // init registers the hex module declared by the //kavun:module and //kavun:fn directives.
 func init() {
 	m := core.NewModule(value.ModuleHex, "hex", true)
-	m.PureFn(members.Encode, 0, "(data)", hexEncodeToString)
-	m.PureFn(members.Decode, 1, "(s)", hexDecodeString)
+	m.PureFn(members.Encode, 0, "(bytes data)", hexEncodeToString)
+	m.Returns(members.Encode, "string")
+	m.PureFn(members.Decode, 1, "(string s)", hexDecodeString)
+	m.Returns(members.Decode, "bytes")
 	if err := m.Register(); err != nil {
 		panic(err)
 	}

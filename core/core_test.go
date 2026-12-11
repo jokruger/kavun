@@ -1362,9 +1362,9 @@ func TestTypeSetStoreMessages(t *testing.T) {
 // declared float slot's argument store answer one message.
 func TestFloatRangeOneWording(t *testing.T) {
 	n := core.IntValue(1<<53 + 1)
-	_, readErr := core.FloatArg("f", "first", n)
-	_, storeErr := mustTypeSet(t, false, "float").Store(n, core.StoreSite{Form: core.StoreArgument, Func: "f", Name: "first"})
-	require.Equal(t, "invalid_value: (f) argument first is not exactly representable as a float, got 9007199254740993", readErr.Error())
+	_, readErr := core.FloatArg("f", "x", n)
+	_, storeErr := mustTypeSet(t, false, "float").Store(n, core.StoreSite{Form: core.StoreArgument, Func: "f", Name: "x"})
+	require.Equal(t, "invalid_value: (f) argument x is not exactly representable as a float, got 9007199254740993", readErr.Error())
 	require.Equal(t, readErr.Error(), storeErr.Error())
 }
 

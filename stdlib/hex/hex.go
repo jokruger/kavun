@@ -25,9 +25,9 @@ import (
 //
 // `s` is a `string`.
 //
-//kavun:fn decode slot=1 pure (s) -> bytes
+//kavun:fn decode slot=1 pure func(string s) bytes
 func hexDecodeString(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	s1, err := core.TextArg("hex.decode", "first", args[0])
+	s1, err := core.TextArg("hex.decode", "s", args[0])
 	if err != nil {
 		return core.Undefined, core.WithoutHint(err) // encoded text: a number's text is no reading of it
 	}
@@ -40,23 +40,21 @@ func hexDecodeString(vm core.VM, args []core.Value) (ret core.Value, err error) 
 
 // Encode `data` as hexadecimal text.
 //
-// `data` is [bytes-compatible](kavun:doc/stdlib#the-parameter-decides-the-role): `bytes`, a `string` or `runes` (the
-// octets of its text), or an array whose elements store as `bytes` elements do — each an `int` in [0, 255], a `byte`
-// or a `bool` (0 / 1); text or any other element raises `invalid_argument_type`, an `int` out of range
-// `invalid_value`.
+// `data` is a [`bytes` parameter](kavun:doc/stdlib#the-parameter-decides-the-role): `bytes`, or text — a `string`,
+// `runes`, a `rune` or a `byte` — as the octets of its text. An array raises `invalid_argument_type`: `bytes(xs)`
+// converts an array of octets.
 //
 // ```go
 // hex := import("hex")
 // hex.encode(b"ok")          // => "6f6b"
-// hex.encode([111, 107])     // => "6f6b"
-// hex.encode([1, true])      // => "0101"
-// hex.encode(["1"])          // Error: invalid_argument_type
-// hex.encode([256])          // Error: invalid_value
+// hex.encode("ok")           // => "6f6b"
+// hex.encode([111, 107])     // Error: invalid_argument_type — hint: convert explicitly: bytes(xs)
+// hex.encode(bytes([111, 107]))   // => "6f6b"
 // ```
 //
-//kavun:fn encode slot=0 pure (data) -> string
+//kavun:fn encode slot=0 pure func(bytes data) string
 func hexEncodeToString(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	y1, err := core.OctetsArg("hex.encode", "first", args[0])
+	y1, err := core.OctetsArg("hex.encode", "data", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}

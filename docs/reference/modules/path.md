@@ -21,65 +21,65 @@ Failures: `invalid_value` (`rel`, `match`), `invalid_argument_type` (a parameter
 
 ## Functions
 
-- [`base(p) -> string`](#base)
-- [`clean(p) -> string`](#clean)
-- [`dir(p) -> string`](#dir)
-- [`ext(p) -> string`](#ext)
-- [`is_abs(p) -> bool`](#is_abs)
-- [`join(...parts) -> string`](#join)
-- [`match(pattern, name) -> bool`](#match)
-- [`rel(base, target) -> string`](#rel)
-- [`split(p) -> [dir, file]`](#split)
+- [`base(string p) string`](#base)
+- [`clean(string p) string`](#clean)
+- [`dir(string p) string`](#dir)
+- [`ext(string p) string`](#ext)
+- [`is_abs(string p) bool`](#is_abs)
+- [`join(string ...parts) string`](#join)
+- [`match(string pattern, string name) bool`](#match)
+- [`rel(string base, string target) string`](#rel)
+- [`split(string p) string dir, string file`](#split)
 
 <a id="base"></a>
-### `base(p) -> string`
+### `base(string p) string`
 
 Answer the last element (`"."` for `""`).
 
 A root answers the separator itself.
 
 <a id="clean"></a>
-### `clean(p) -> string`
+### `clean(string p) string`
 
 Answer the shortest equivalent path.
 
 The result has no `.` or `..` elements and no doubled separators.
 
 <a id="dir"></a>
-### `dir(p) -> string`
+### `dir(string p) string`
 
 Answer everything but the last element, cleaned.
 
 <a id="ext"></a>
-### `ext(p) -> string`
+### `ext(string p) string`
 
 Answer the extension of the last element, dot included (`""` when none).
 
 <a id="is_abs"></a>
-### `is_abs(p) -> bool`
+### `is_abs(string p) bool`
 
 Report whether `p` is absolute.
 
 <a id="join"></a>
-### `join(...parts) -> string`
+### `join(string ...parts) string`
 
 Join the parts with the separator and clean the result; `""` for no parts.
 
 <a id="match"></a>
-### `match(pattern, name) -> bool`
+### `match(string pattern, string name) bool`
 
 Report whether `name` matches the shell `pattern` (`*`, `?`, `[...]`).
 
 A malformed pattern raises `invalid_value`.
 
 <a id="rel"></a>
-### `rel(base, target) -> string`
+### `rel(string base, string target) string`
 
 Answer `target` relative to `base`; raises `invalid_value` when there is none.
 
 There is no such path when one of `base` and `target` is absolute and the other is not.
 
 <a id="split"></a>
-### `split(p) -> [dir, file]`
+### `split(string p) string dir, string file`
 
 Split `p` into directory and file, `dir` keeping its trailing separator so `dir + file == p`.

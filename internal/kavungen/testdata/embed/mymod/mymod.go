@@ -66,6 +66,29 @@ func modAbs(_ core.VM, args []core.Value) (core.Value, error) {
 	return core.IntValue(n), nil
 }
 
+// Answer `value_to_hold` held within [`lower_bound_inclusive`, `upper_bound_inclusive`]; without the upper bound,
+// held at or above `lower_bound_inclusive`.
+//
+// Its two readings make a template too long for one generated line: kavun-gen writes it over several (the wrapped
+// form this fixture pins).
+//
+//kavun:fn clamp slot=3 pure func(int value_to_hold, int lower_bound_inclusive) | func(int value_to_hold, int lower_bound_inclusive, int upper_bound_inclusive) int
+func modClamp(_ core.VM, args []core.Value) (core.Value, error) {
+	var b [3]int64
+	for i, pos := range []string{"value_to_hold", "lower_bound_inclusive", "upper_bound_inclusive"}[:len(args)] {
+		n, err := core.IntArg("mymod.clamp", pos, args[i])
+		if err != nil {
+			return core.Undefined, err
+		}
+		b[i] = n
+	}
+	n := max(b[0], b[1])
+	if len(args) == 3 {
+		n = min(n, b[2])
+	}
+	return core.IntValue(n), nil
+}
+
 // The module's label, a [`string`](kavun:type/string).
 //
 // ```go

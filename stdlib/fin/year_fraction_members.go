@@ -16,7 +16,7 @@ import (
 
 // Report truthiness: `0/1` is falsy, every other fraction truthy.
 //
-//kavun:member is_true pure () -> bool
+//kavun:member is_true pure func() bool
 func yearFractionIsTrue(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (core.Value, error) {
 	t, err := core.ValueTypes[v.Type].IsTrue(v)
 	if err != nil {
@@ -27,41 +27,45 @@ func yearFractionIsTrue(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (c
 
 // Render the year fraction per the [format mini-language](kavun:doc/format_mini_language).
 //
-//kavun:member format pure ([spec]) -> string
+//kavun:member format pure func([string spec]) string
 func yearFractionFormat(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	return core.FormatWithSpec(v, id, args)
 }
 
 // Answer the year fraction itself — it is immutable.
 //
-//kavun:member copy pure () -> fin.year_fraction
+//kavun:member copy pure func() fin.year_fraction
 func yearFractionCopy(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (core.Value, error) {
 	return v, nil
 }
 
 // Answer the year fraction itself; see [`copy`](#copy).
 //
-//kavun:member freeze pure () -> fin.year_fraction
+//kavun:member freeze pure func() fin.year_fraction
 func yearFractionFreeze(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (core.Value, error) {
 	return v, nil
 }
 
 // Answer a new one-element `array` holding the receiver.
 //
-// Total, so the default is never used.
+// Total, so the default — an `array`, or `undefined` — is never used.
 //
 // ```go
 // import("fin").year_fraction(1, 2).array()   // => [fin.year_fraction(1, 2)]
 // ```
 //
-//kavun:member array pure ([default]) -> array
+//kavun:member array pure func([array ?default]) array ?value
 func yearFractionArray(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+	args, derr := core.WithDefault(args, 0, core.ConvDefault(id.String(), "array"), nil)
+	if derr != nil {
+		return core.Undefined, derr
+	}
 	return core.ConvMember(id.String(), yearFractionTypeName, args, true, core.NewArrayValue([]core.Value{v}, false))
 }
 
 // Answer `[n1, d1]` or `[n1, d1, n2, d2]`; `fin.year_fraction(f.terms()...) == f` always holds.
 //
-//kavun:member terms pure () -> array
+//kavun:member terms pure func() array
 func yearFractionTerms(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	f := YearFractionOf(v)
 	t := yearFractionTermsOf(f)
@@ -77,12 +81,12 @@ func yearFractionTerms(_ core.VM, v core.Value, id member.ID, args []core.Value)
 // Rounding is how a value leaves an exact type: the result is a `decimal`, since the fraction cannot hold a rounded
 // value.
 //
-//kavun:member round pure (n, mode) -> decimal
+//kavun:member round pure func(int n, string mode) decimal
 func yearFractionRound(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	name := id.String()
 	f := YearFractionOf(v)
 	// the decimal reading, rounded to n places — the only bridge to decimal
-	scale, mode, err := core.ScaleModeArgs(name, args, 0)
+	scale, mode, err := core.ScaleModeArgs(name, "n", args, 0)
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -95,8 +99,12 @@ func yearFractionRound(_ core.VM, v core.Value, id member.ID, args []core.Value)
 
 // Answer the terms as text: `"31/365"`, `"184/365+182/366"` — also what `f"{f}"` renders.
 //
-//kavun:member string pure ([default]) -> string
+//kavun:member string pure func([string ?default]) string ?value
 func yearFractionString(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+	args, derr := core.WithDefault(args, 0, core.ConvDefault(id.String(), "string"), nil)
+	if derr != nil {
+		return core.Undefined, derr
+	}
 	f := YearFractionOf(v)
 	return core.ConvMember(id.String(), yearFractionTypeName, args, true, core.NewStringValue(f.String()))
 }
@@ -107,15 +115,19 @@ func yearFractionString(_ core.VM, v core.Value, id member.ID, args []core.Value
 // import("fin").year_fraction(1, 2).runes()   // => u"1/2"
 // ```
 //
-//kavun:member runes pure ([default]) -> runes
+//kavun:member runes pure func([runes ?default]) runes ?value
 func yearFractionRunes(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+	args, derr := core.WithDefault(args, 0, core.ConvDefault(id.String(), "runes"), nil)
+	if derr != nil {
+		return core.Undefined, derr
+	}
 	f := YearFractionOf(v)
 	return core.ConvMember(id.String(), yearFractionTypeName, args, true, core.NewRunesValue(text.DecodeText(f.String()), false))
 }
 
 // Report whether the fraction is zero.
 //
-//kavun:member is_zero pure () -> bool
+//kavun:member is_zero pure func() bool
 func yearFractionIsZero(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	f := YearFractionOf(v)
 	n, _ := f.Rational()
@@ -124,7 +136,7 @@ func yearFractionIsZero(_ core.VM, v core.Value, id member.ID, args []core.Value
 
 // Report whether the fraction is negative — a period running backwards; see [`is_zero`](#is_zero).
 //
-//kavun:member is_negative pure () -> bool
+//kavun:member is_negative pure func() bool
 func yearFractionIsNegative(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	f := YearFractionOf(v)
 	n, _ := f.Rational()
@@ -133,7 +145,7 @@ func yearFractionIsNegative(_ core.VM, v core.Value, id member.ID, args []core.V
 
 // Report whether the fraction is positive; see [`is_zero`](#is_zero).
 //
-//kavun:member is_positive pure () -> bool
+//kavun:member is_positive pure func() bool
 func yearFractionIsPositive(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	f := YearFractionOf(v)
 	n, _ := f.Rational()

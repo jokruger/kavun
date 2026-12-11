@@ -45,9 +45,9 @@ func moduleExtras(m *core.ModuleBuilder) {
 //
 // The seed is required: a pure module cannot pick one itself.
 //
-//kavun:fn generator slot=0 pure (seed) -> rand.generator
+//kavun:fn generator slot=0 pure func(int seed) rand.generator
 func randGenerator(_ core.VM, args []core.Value) (core.Value, error) {
-	seed, err := core.IntArg("rand.generator", "first", args[0])
+	seed, err := core.IntArg("rand.generator", "seed", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}

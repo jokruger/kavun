@@ -1,7 +1,6 @@
 package path
 
 import (
-	"fmt"
 	"path/filepath"
 
 	"github.com/jokruger/kavun/core"
@@ -28,11 +27,11 @@ import (
 //kavun:module path id=value.ModulePath pure
 
 // pathArgs reads the text arguments of a fixed-count path function (one or two: the dispatcher has checked the
-// count against the template), each through the text parameter reader (core.TextArg).
-func pathArgs(name string, args []core.Value) ([]string, error) {
+// count against the template), each through the text parameter reader (core.TextArg) under its declared name.
+func pathArgs(name string, args []core.Value, params ...string) ([]string, error) {
 	out := make([]string, len(args))
 	for i, a := range args {
-		s, err := core.TextArg(name, ordinal(i), a)
+		s, err := core.TextArg(name, params[i], a)
 		if err != nil {
 			return nil, err
 		}
@@ -41,17 +40,13 @@ func pathArgs(name string, args []core.Value) ([]string, error) {
 	return out, nil
 }
 
-func ordinal(i int) string {
-	return [...]string{"first", "second"}[i]
-}
-
 // Join the parts with the separator and clean the result; `""` for no parts.
 //
-//kavun:fn join slot=0 pure (...parts) -> string
+//kavun:fn join slot=0 pure func(string ...parts) string
 func pathJoin(_ core.VM, args []core.Value) (core.Value, error) {
 	parts := make([]string, len(args))
 	for i, a := range args {
-		s, err := core.TextArg("path.join", fmt.Sprintf("parts[%d]", i), a)
+		s, err := core.TextArg("path.join", "parts", a)
 		if err != nil {
 			return core.Undefined, err
 		}
@@ -64,9 +59,9 @@ func pathJoin(_ core.VM, args []core.Value) (core.Value, error) {
 //
 // A root answers the separator itself.
 //
-//kavun:fn base slot=1 pure (p) -> string
+//kavun:fn base slot=1 pure func(string p) string
 func pathBase(_ core.VM, args []core.Value) (core.Value, error) {
-	p, err := pathArgs("path.base", args)
+	p, err := pathArgs("path.base", args, "p")
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -75,9 +70,9 @@ func pathBase(_ core.VM, args []core.Value) (core.Value, error) {
 
 // Answer everything but the last element, cleaned.
 //
-//kavun:fn dir slot=2 pure (p) -> string
+//kavun:fn dir slot=2 pure func(string p) string
 func pathDir(_ core.VM, args []core.Value) (core.Value, error) {
-	p, err := pathArgs("path.dir", args)
+	p, err := pathArgs("path.dir", args, "p")
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -86,9 +81,9 @@ func pathDir(_ core.VM, args []core.Value) (core.Value, error) {
 
 // Answer the extension of the last element, dot included (`""` when none).
 //
-//kavun:fn ext slot=3 pure (p) -> string
+//kavun:fn ext slot=3 pure func(string p) string
 func pathExt(_ core.VM, args []core.Value) (core.Value, error) {
-	p, err := pathArgs("path.ext", args)
+	p, err := pathArgs("path.ext", args, "p")
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -99,9 +94,9 @@ func pathExt(_ core.VM, args []core.Value) (core.Value, error) {
 //
 // The result has no `.` or `..` elements and no doubled separators.
 //
-//kavun:fn clean slot=4 pure (p) -> string
+//kavun:fn clean slot=4 pure func(string p) string
 func pathClean(_ core.VM, args []core.Value) (core.Value, error) {
-	p, err := pathArgs("path.clean", args)
+	p, err := pathArgs("path.clean", args, "p")
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -110,9 +105,9 @@ func pathClean(_ core.VM, args []core.Value) (core.Value, error) {
 
 // Split `p` into directory and file, `dir` keeping its trailing separator so `dir + file == p`.
 //
-//kavun:fn split slot=5 pure (p) -> [dir, file]
+//kavun:fn split slot=5 pure func(string p) string dir, string file
 func pathSplit(_ core.VM, args []core.Value) (core.Value, error) {
-	p, err := pathArgs("path.split", args)
+	p, err := pathArgs("path.split", args, "p")
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -124,9 +119,9 @@ func pathSplit(_ core.VM, args []core.Value) (core.Value, error) {
 //
 // There is no such path when one of `base` and `target` is absolute and the other is not.
 //
-//kavun:fn rel slot=6 pure (base, target) -> string
+//kavun:fn rel slot=6 pure func(string base, string target) string
 func pathRel(_ core.VM, args []core.Value) (core.Value, error) {
-	p, err := pathArgs("path.rel", args)
+	p, err := pathArgs("path.rel", args, "base", "target")
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -139,9 +134,9 @@ func pathRel(_ core.VM, args []core.Value) (core.Value, error) {
 
 // Report whether `p` is absolute.
 //
-//kavun:fn is_abs slot=7 pure (p) -> bool
+//kavun:fn is_abs slot=7 pure func(string p) bool
 func pathIsAbs(_ core.VM, args []core.Value) (core.Value, error) {
-	p, err := pathArgs("path.is_abs", args)
+	p, err := pathArgs("path.is_abs", args, "p")
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -152,9 +147,9 @@ func pathIsAbs(_ core.VM, args []core.Value) (core.Value, error) {
 //
 // A malformed pattern raises `invalid_value`.
 //
-//kavun:fn match slot=8 pure (pattern, name) -> bool
+//kavun:fn match slot=8 pure func(string pattern, string name) bool
 func pathMatch(_ core.VM, args []core.Value) (core.Value, error) {
-	p, err := pathArgs("path.match", args)
+	p, err := pathArgs("path.match", args, "pattern", "name")
 	if err != nil {
 		return core.Undefined, err
 	}

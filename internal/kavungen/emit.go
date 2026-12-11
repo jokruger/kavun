@@ -96,7 +96,7 @@ func emitGo(ctx *Context, m *packageModel, importPaths map[string]string) ([]byt
 			result := withResult(d)
 			line := fmt.Sprintf("\t%s: %s%s(%s, %s)%s,\n", id, q, ctor, strconv.Quote(d.Template), d.GoFunc, result)
 			if tooLong(line) {
-				line = fmt.Sprintf("\t%s: %s%s(\n\t\t%s,\n\t\t%s,\n\t)%s,\n", id, q, ctor, strconv.Quote(d.Template), d.GoFunc, result)
+				line = fmt.Sprintf("\t%s: %s%s(\n\t\t%s,\n\t\t%s,\n\t)%s,\n", id, q, ctor, quoteWrapped(d.Template, "\t\t"), d.GoFunc, result)
 			}
 			body.WriteString(line)
 		}
@@ -113,7 +113,7 @@ func emitGo(ctx *Context, m *packageModel, importPaths map[string]string) ([]byt
 		for _, d := range m.builtinFuncs {
 			line := fmt.Sprintf("\t\t%d: %sNewBuiltinFunction(%s, %s, %s, %t)%s,\n", d.Slot, q, strconv.Quote(d.Name), strconv.Quote(d.Template), d.GoFunc, d.Pure, withResult(d))
 			if tooLong(line) {
-				line = fmt.Sprintf("\t\t%d: %sNewBuiltinFunction(\n\t\t\t%s,\n\t\t\t%s,\n\t\t\t%s,\n\t\t\t%t,\n\t\t)%s,\n", d.Slot, q, strconv.Quote(d.Name), strconv.Quote(d.Template), d.GoFunc, d.Pure, withResult(d))
+				line = fmt.Sprintf("\t\t%d: %sNewBuiltinFunction(\n\t\t\t%s,\n\t\t\t%s,\n\t\t\t%s,\n\t\t\t%t,\n\t\t)%s,\n", d.Slot, q, strconv.Quote(d.Name), quoteWrapped(d.Template, "\t\t\t"), d.GoFunc, d.Pure, withResult(d))
 			}
 			body.WriteString(line)
 		}
@@ -156,7 +156,7 @@ func emitGo(ctx *Context, m *packageModel, importPaths map[string]string) ([]byt
 			id := ident(d.Name)
 			line := fmt.Sprintf("\tm.%s(%s, %d, %s, %s)\n", method, id, d.Slot, strconv.Quote(d.Template), d.GoFunc)
 			if tooLong(line) {
-				line = fmt.Sprintf("\tm.%s(\n\t\t%s, %d,\n\t\t%s,\n\t\t%s,\n\t)\n", method, id, d.Slot, strconv.Quote(d.Template), d.GoFunc)
+				line = fmt.Sprintf("\tm.%s(\n\t\t%s, %d,\n\t\t%s,\n\t\t%s,\n\t)\n", method, id, d.Slot, quoteWrapped(d.Template, "\t\t"), d.GoFunc)
 			}
 			body.WriteString(line)
 			if d.Header {
@@ -266,7 +266,6 @@ func memberSources(t *typeModel) string {
 // (a long template), which gofmt keeps.
 const maxLine = 120
 
-// tooLong reports whether a generated line, gofmt's key alignment aside, would pass maxLine.
 // withResult answers the call that gives a header-declared entry its result declaration (FuncInfo.Result):
 // `.WithResult("bool")`; "" for one declared by a template and a result.
 func withResult(d Directive) string {
@@ -276,6 +275,37 @@ func withResult(d Directive) string {
 	return ".WithResult(" + strconv.Quote(d.Result) + ")"
 }
 
+// quoteWrapped answers the template t as a Go string literal for a line indented by indent: one literal when it fits
+// maxLine, else literals joined by `+` over several lines, each cut after a `) | ` between readings (or, for a reading
+// still too long, after a `, ` between parameters) — the same string, which gofmt keeps.
+func quoteWrapped(t, indent string) string {
+	width := maxLine - len(strings.ReplaceAll(indent, "\t", "    ")) - len(` +`)
+	if len(strconv.Quote(t)) <= width {
+		return strconv.Quote(t)
+	}
+	var parts []string
+	for _, r := range strings.SplitAfter(t, ") | ") {
+		if len(strconv.Quote(r)) <= width {
+			parts = append(parts, r)
+			continue
+		}
+		cur := ""
+		for _, p := range strings.SplitAfter(r, ", ") {
+			if cur != "" && len(strconv.Quote(cur+p)) > width {
+				parts = append(parts, cur)
+				cur = ""
+			}
+			cur += p
+		}
+		parts = append(parts, cur)
+	}
+	for i, p := range parts {
+		parts[i] = strconv.Quote(p)
+	}
+	return strings.Join(parts, " +\n"+indent)
+}
+
+// tooLong reports whether a generated line, gofmt's key alignment aside, would pass maxLine.
 func tooLong(line string) bool {
 	return len(strings.ReplaceAll(strings.TrimSuffix(line, "\n"), "\t", "    "))+20 > maxLine
 }

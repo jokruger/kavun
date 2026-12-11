@@ -17,7 +17,7 @@ import (
 
 // Report truthiness: a pattern is always truthy.
 //
-//kavun:member is_true pure () -> bool
+//kavun:member is_true pure func() bool
 func patternIsTrue(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (core.Value, error) {
 	t, err := core.ValueTypes[v.Type].IsTrue(v)
 	if err != nil {
@@ -28,35 +28,39 @@ func patternIsTrue(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (core.V
 
 // Render the pattern per the [format mini-language](kavun:doc/format_mini_language).
 //
-//kavun:member format pure ([spec]) -> string
+//kavun:member format pure func([string spec]) string
 func patternFormat(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	return core.FormatWithSpec(v, id, args)
 }
 
 // Answer the pattern itself.
 //
-//kavun:member copy pure () -> re.pattern
+//kavun:member copy pure func() re.pattern
 func patternCopy(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (core.Value, error) {
 	return v, nil
 }
 
 // Answer the pattern itself; see [`copy`](#copy).
 //
-//kavun:member freeze pure () -> re.pattern
+//kavun:member freeze pure func() re.pattern
 func patternFreeze(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (core.Value, error) {
 	return v, nil
 }
 
 // Answer a new one-element `array` holding the receiver.
 //
-// Total, so the default is never used.
+// Total, so the default — an `array`, or `undefined` — is never used.
 //
 // ```go
 // import("re").pattern("a").array()   // => [re.pattern("a")]
 // ```
 //
-//kavun:member array pure ([default]) -> array
+//kavun:member array pure func([array ?default]) array ?value
 func patternArray(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+	args, derr := core.WithDefault(args, 0, core.ConvDefault(id.String(), "array"), nil)
+	if derr != nil {
+		return core.Undefined, derr
+	}
 	return core.ConvMember(id.String(), patternTypeName, args, true, core.NewArrayValue([]core.Value{v}, false))
 }
 
@@ -75,8 +79,12 @@ func textArg(id member.ID, pos string, a core.Value) (string, error) {
 
 // Answer the source text.
 //
-//kavun:member string pure ([default]) -> string
+//kavun:member string pure func([string ?default]) string ?value
 func patternString(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+	args, derr := core.WithDefault(args, 0, core.ConvDefault(id.String(), "string"), nil)
+	if derr != nil {
+		return core.Undefined, derr
+	}
 	return core.ConvMember(id.String(), patternTypeName, args, true, core.NewStringValue(PatternOf(v).String()))
 }
 
@@ -86,24 +94,28 @@ func patternString(_ core.VM, v core.Value, id member.ID, args []core.Value) (co
 // import("re").pattern("a+").runes()   // => u"a+"
 // ```
 //
-//kavun:member runes pure ([default]) -> runes
+//kavun:member runes pure func([runes ?default]) runes ?value
 func patternRunes(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+	args, derr := core.WithDefault(args, 0, core.ConvDefault(id.String(), "runes"), nil)
+	if derr != nil {
+		return core.Undefined, derr
+	}
 	return core.ConvMember(id.String(), patternTypeName, args, true, core.NewRunesValue(text.DecodeText(PatternOf(v).String()), false))
 }
 
 // Report whether the expression matches anywhere in `s`.
 //
-//kavun:member match pure (s) -> bool
+//kavun:member match pure func(string s) bool
 func patternMatch(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
-	s, err := textArg(id, "first", args[0])
+	s, err := textArg(id, "s", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
 	return core.BoolValue(PatternOf(v).MatchString(s)), nil
 }
 
-// Answer the first match, or up to `count` (`-1`: all); each match is an array of frozen `{text, begin, end}` group
-// records, group 0 first; `[]` when nothing matches.
+// Answer the first match, or up to `count` (`-1`: all), as an array of matches; each match is an array of frozen
+// `{text, begin, end}` group records, group 0 first; `[]` when nothing matches.
 //
 // ```go
 // p := import("re").pattern("([a-z]+)([0-9]+)")
@@ -112,18 +124,18 @@ func patternMatch(_ core.VM, v core.Value, id member.ID, args []core.Value) (cor
 // p.find("!!")                 // => []
 // ```
 //
-//kavun:member find pure (s[, count]) -> [match]
+//kavun:member find pure func(string s, int count = 1) array
 func patternFind(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	if len(args) > 2 {
 		return core.Undefined, core.ErrArgCount
 	}
-	s, err := textArg(id, "first", args[0])
+	s, err := textArg(id, "s", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
 	count := 1
 	if len(args) == 2 {
-		n, err := core.IntArg(patternContext(id), "second", args[1])
+		n, err := core.IntArg(patternContext(id), "count", args[1])
 		if err != nil {
 			return core.Undefined, err
 		}
@@ -151,13 +163,13 @@ func patternFind(_ core.VM, v core.Value, id member.ID, args []core.Value) (core
 //
 // A result past the sequence ceiling raises `invalid_value`.
 //
-//kavun:member replace pure (s, repl) -> string
+//kavun:member replace pure func(string s, string repl) string
 func patternReplace(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
-	s, err := textArg(id, "first", args[0])
+	s, err := textArg(id, "s", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
-	repl, err := textArg(id, "second", args[1])
+	repl, err := textArg(id, "repl", args[1])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -168,25 +180,25 @@ func patternReplace(_ core.VM, v core.Value, id member.ID, args []core.Value) (c
 	return core.NewStringValue(out), nil
 }
 
-// Cut `s` at the matches (`count` limits the pieces; `-1` or absent: all).
+// Cut `s` at the matches, an array of `string`s (`count` limits the pieces; `-1`, the default: all).
 //
 // ```go
 // re := import("re")
 // re.pattern(",").split("a,b,c", 2)    // => ["a", "b,c"]
 // ```
 //
-//kavun:member split pure (s[, count]) -> [string]
+//kavun:member split pure func(string s, int count = -1) array
 func patternSplit(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	if len(args) > 2 {
 		return core.Undefined, core.ErrArgCount
 	}
-	s, err := textArg(id, "first", args[0])
+	s, err := textArg(id, "s", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
 	count := -1
 	if len(args) == 2 {
-		n, err := core.IntArg(patternContext(id), "second", args[1])
+		n, err := core.IntArg(patternContext(id), "count", args[1])
 		if err != nil {
 			return core.Undefined, err
 		}

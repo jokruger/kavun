@@ -478,8 +478,8 @@ the explicit default converts the miss into a value. The same holds for every **
 one part of the receiver or one value derived from it (`first`, `min`, `index`, `first_if`, `sum`): a miss raises
 `not_found` unless the trailing `[default]` is given, which is answered instead — a value of the answer's type or
 `undefined` (`[1, 2].index(9, -1)` is `-1`; `[1, 2].index(9, "none")` and `bytes("ab").index('z', "none")` raise
-`invalid_argument_type`); a builtin module's function answers any value as given
-(`os.get_env("UNSET", 0)` is `0`). Transformations
+`invalid_argument_type`); so does a builtin module's function (`os.get_env("UNSET", "")` is `""`,
+`os.get_env("UNSET", 0)` raises). Transformations
 (`remove`, `replace` of an absent thing), predicates (`contains`), counts and plural answers (`keep_if`, `split`) are
 total and never miss; a structured answer marks an absent part `undefined` (`"ab".split_once("=")` is
 `["ab", undefined, undefined]`). A conversion:

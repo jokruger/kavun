@@ -100,14 +100,19 @@ default is given:
 ### Component records
 
 A `dict` or `record` converts through the **components** reading — the same shape `components()` answers.
-Every key is optional and defaults to the zero value's part; an unknown key raises; nothing normalizes:
+Every key is optional and defaults to the zero value's part; nothing normalizes. The record is the conversion's
+input, so an unknown key and a part of the wrong type raise `conversion`, naming the part (`r.month`): every part
+is an `int` (a `byte` or a `bool` taken as one), `zone` is text (a string, runes, bytes, a rune or a byte):
 
 ```go
 time({year: 2026, month: 8, day: 29})                       // => time("2026-08-29T00:00:00Z")
 time({year: 2026, month: 3, day: 29, hour: 15, zone: "Europe/Kyiv"})   // => time("2026-03-29T15:00:00+03:00")
 time({year: 2026, hour: 1, zone_offset: 3600})              // => time("2026-01-01T01:00:00+01:00") — a fixed offset
 time({})                                                    // => time("1970-01-01T00:00:00Z") — the zero time
-time({yr: 2026})                                            // Error: invalid_value: (time) unknown component "yr"
+time({yr: 2026})                                            // Error: conversion: cannot convert record to time: unknown component "yr"
+time({year: 2026, month: 2.0})                              // Error: conversion: r.month is float, not an int — hint: int(f)
+time({year: 2026, zone: u"Europe/Kyiv"})                    // => time("2026-01-01T00:00:00+02:00") — a runes zone
+time({year: 2026, zone: 2})                                 // Error: conversion: r.zone is int, not text
 time({year: 2026, month: 1, day: 32})                       // Error: invalid_value: (time) day 32 out of range 1..31
 ```
 

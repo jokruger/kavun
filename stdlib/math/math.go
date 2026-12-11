@@ -197,13 +197,13 @@ var constSmallestNonzeroFloat64 = core.FloatValue(math.SmallestNonzeroFloat64)
 //
 // `frac` is a `float` and `exp` is an `int`.
 //
-//kavun:fn ldexp slot=11 pure (frac, exp) -> float
+//kavun:fn ldexp slot=11 pure func(float frac, int exp) float
 func mathLdexp(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, err := core.FloatArg("math.ldexp", "first", args[0])
+	f1, err := core.FloatArg("math.ldexp", "frac", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
-	i2, err := core.IntArg("math.ldexp", "second", args[1])
+	i2, err := core.IntArg("math.ldexp", "exp", args[1])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -215,7 +215,7 @@ const maxBesselOrder = 1 << 16
 
 // besselOrder reads jn/yn's order, refusing |n| above maxBesselOrder.
 func besselOrder(name string, a core.Value) (int, error) {
-	n, err := core.IntArg(name, "first", a)
+	n, err := core.IntArg(name, "n", a)
 	if err != nil {
 		return 0, err
 	}
@@ -234,13 +234,13 @@ func besselOrder(name string, a core.Value) (int, error) {
 // math.yn(1 << 17, 1.0)   // Error: invalid_value
 // ```
 //
-//kavun:fn yn slot=35 pure (n, x) -> float
+//kavun:fn yn slot=35 pure func(int n, float x) float
 func mathYn(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	n, err := besselOrder("math.yn", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
-	f2, err := core.FloatArg("math.yn", "second", args[1])
+	f2, err := core.FloatArg("math.yn", "x", args[1])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -257,13 +257,13 @@ func mathYn(vm core.VM, args []core.Value) (ret core.Value, err error) {
 // math.jn(-(1 << 17), 1.0) // Error: invalid_value
 // ```
 //
-//kavun:fn jn slot=32 pure (n, x) -> float
+//kavun:fn jn slot=32 pure func(int n, float x) float
 func mathJn(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	n, err := besselOrder("math.jn", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
-	f2, err := core.FloatArg("math.jn", "second", args[1])
+	f2, err := core.FloatArg("math.jn", "x", args[1])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -280,9 +280,9 @@ func mathJn(vm core.VM, args []core.Value) (ret core.Value, err error) {
 // math.ilogb(0.0)    // Error: invalid_value
 // ```
 //
-//kavun:fn ilogb slot=13 pure (x) -> int
+//kavun:fn ilogb slot=13 pure func(float x) int
 func mathIlogb(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, err := core.FloatArg("math.ilogb", "first", args[0])
+	f1, err := core.FloatArg("math.ilogb", "x", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -298,9 +298,9 @@ func mathIlogb(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 // `n` is an `int`.
 //
-//kavun:fn pow10 slot=6 pure (n) -> float
+//kavun:fn pow10 slot=6 pure func(int n) float
 func mathPow10(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	i1, err := core.IntArg("math.pow10", "first", args[0])
+	i1, err := core.IntArg("math.pow10", "n", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -312,9 +312,9 @@ func mathPow10(vm core.VM, args []core.Value) (ret core.Value, err error) {
 // `sign` is an `int`. It constructs the sentinel on purpose, like `float("inf")` — it is not a computation, so the
 // NaN/±Inf result check does not apply.
 //
-//kavun:fn inf slot=0 pure (sign) -> float
+//kavun:fn inf slot=0 pure func(int sign) float
 func mathInf(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	i1, err := core.IntArg("math.inf", "first", args[0])
+	i1, err := core.IntArg("math.inf", "sign", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -331,9 +331,9 @@ func mathInf(vm core.VM, args []core.Value) (ret core.Value, err error) {
 // math.acos(2.0)    // Error: invalid_value
 // ```
 //
-//kavun:fn acos slot=18 pure (x) -> float
+//kavun:fn acos slot=18 pure func(float x) float
 func mathAcos(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, err := core.FloatArg("math.acos", "first", args[0])
+	f1, err := core.FloatArg("math.acos", "x", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -344,9 +344,9 @@ func mathAcos(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 // `x` is a `float`.
 //
-//kavun:fn acosh slot=25 pure (x) -> float
+//kavun:fn acosh slot=25 pure func(float x) float
 func mathAcosh(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, err := core.FloatArg("math.acosh", "first", args[0])
+	f1, err := core.FloatArg("math.acosh", "x", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -357,9 +357,9 @@ func mathAcosh(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 // `x` is a `float`.
 //
-//kavun:fn asin slot=17 pure (x) -> float
+//kavun:fn asin slot=17 pure func(float x) float
 func mathAsin(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, err := core.FloatArg("math.asin", "first", args[0])
+	f1, err := core.FloatArg("math.asin", "x", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -370,9 +370,9 @@ func mathAsin(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 // `x` is a `float`.
 //
-//kavun:fn asinh slot=24 pure (x) -> float
+//kavun:fn asinh slot=24 pure func(float x) float
 func mathAsinh(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, err := core.FloatArg("math.asinh", "first", args[0])
+	f1, err := core.FloatArg("math.asinh", "x", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -383,9 +383,9 @@ func mathAsinh(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 // `x` is a `float`.
 //
-//kavun:fn atan slot=19 pure (x) -> float
+//kavun:fn atan slot=19 pure func(float x) float
 func mathAtan(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, err := core.FloatArg("math.atan", "first", args[0])
+	f1, err := core.FloatArg("math.atan", "x", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -396,9 +396,9 @@ func mathAtan(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 // `x` is a `float`.
 //
-//kavun:fn atanh slot=26 pure (x) -> float
+//kavun:fn atanh slot=26 pure func(float x) float
 func mathAtanh(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, err := core.FloatArg("math.atanh", "first", args[0])
+	f1, err := core.FloatArg("math.atanh", "x", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -409,9 +409,9 @@ func mathAtanh(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 // `x` is a `float`.
 //
-//kavun:fn cbrt slot=2 pure (x) -> float
+//kavun:fn cbrt slot=2 pure func(float x) float
 func mathCbrt(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, err := core.FloatArg("math.cbrt", "first", args[0])
+	f1, err := core.FloatArg("math.cbrt", "x", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -422,9 +422,9 @@ func mathCbrt(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 // `x` is a `float`.
 //
-//kavun:fn cos slot=15 pure (x) -> float
+//kavun:fn cos slot=15 pure func(float x) float
 func mathCos(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, err := core.FloatArg("math.cos", "first", args[0])
+	f1, err := core.FloatArg("math.cos", "x", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -435,9 +435,9 @@ func mathCos(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 // `x` is a `float`.
 //
-//kavun:fn cosh slot=22 pure (x) -> float
+//kavun:fn cosh slot=22 pure func(float x) float
 func mathCosh(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, err := core.FloatArg("math.cosh", "first", args[0])
+	f1, err := core.FloatArg("math.cosh", "x", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -448,9 +448,9 @@ func mathCosh(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 // `x` is a `float`.
 //
-//kavun:fn erf slot=27 pure (x) -> float
+//kavun:fn erf slot=27 pure func(float x) float
 func mathErf(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, err := core.FloatArg("math.erf", "first", args[0])
+	f1, err := core.FloatArg("math.erf", "x", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -461,9 +461,9 @@ func mathErf(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 // `x` is a `float`.
 //
-//kavun:fn erfc slot=28 pure (x) -> float
+//kavun:fn erfc slot=28 pure func(float x) float
 func mathErfc(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, err := core.FloatArg("math.erfc", "first", args[0])
+	f1, err := core.FloatArg("math.erfc", "x", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -474,9 +474,9 @@ func mathErfc(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 // `x` is a `float`.
 //
-//kavun:fn exp2 slot=3 pure (x) -> float
+//kavun:fn exp2 slot=3 pure func(float x) float
 func mathExp2(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, err := core.FloatArg("math.exp2", "first", args[0])
+	f1, err := core.FloatArg("math.exp2", "x", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -487,9 +487,9 @@ func mathExp2(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 // `x` is a `float`.
 //
-//kavun:fn expm1 slot=4 pure (x) -> float
+//kavun:fn expm1 slot=4 pure func(float x) float
 func mathExpm1(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, err := core.FloatArg("math.expm1", "first", args[0])
+	f1, err := core.FloatArg("math.expm1", "x", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -500,9 +500,9 @@ func mathExpm1(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 // `x` is a `float`.
 //
-//kavun:fn gamma slot=29 pure (x) -> float
+//kavun:fn gamma slot=29 pure func(float x) float
 func mathGamma(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, err := core.FloatArg("math.gamma", "first", args[0])
+	f1, err := core.FloatArg("math.gamma", "x", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -513,9 +513,9 @@ func mathGamma(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 // `x` is a `float`.
 //
-//kavun:fn j0 slot=30 pure (x) -> float
+//kavun:fn j0 slot=30 pure func(float x) float
 func mathJ0(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, err := core.FloatArg("math.j0", "first", args[0])
+	f1, err := core.FloatArg("math.j0", "x", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -526,9 +526,9 @@ func mathJ0(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 // `x` is a `float`.
 //
-//kavun:fn j1 slot=31 pure (x) -> float
+//kavun:fn j1 slot=31 pure func(float x) float
 func mathJ1(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, err := core.FloatArg("math.j1", "first", args[0])
+	f1, err := core.FloatArg("math.j1", "x", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -539,9 +539,9 @@ func mathJ1(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 // `x` is a `float`.
 //
-//kavun:fn log1p slot=5 pure (x) -> float
+//kavun:fn log1p slot=5 pure func(float x) float
 func mathLog1p(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, err := core.FloatArg("math.log1p", "first", args[0])
+	f1, err := core.FloatArg("math.log1p", "x", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -552,9 +552,9 @@ func mathLog1p(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 // `x` is a `float`.
 //
-//kavun:fn logb slot=12 pure (x) -> float
+//kavun:fn logb slot=12 pure func(float x) float
 func mathLogb(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, err := core.FloatArg("math.logb", "first", args[0])
+	f1, err := core.FloatArg("math.logb", "x", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -565,9 +565,9 @@ func mathLogb(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 // `x` is a `float`.
 //
-//kavun:fn sin slot=14 pure (x) -> float
+//kavun:fn sin slot=14 pure func(float x) float
 func mathSin(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, err := core.FloatArg("math.sin", "first", args[0])
+	f1, err := core.FloatArg("math.sin", "x", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -578,9 +578,9 @@ func mathSin(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 // `x` is a `float`.
 //
-//kavun:fn sinh slot=21 pure (x) -> float
+//kavun:fn sinh slot=21 pure func(float x) float
 func mathSinh(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, err := core.FloatArg("math.sinh", "first", args[0])
+	f1, err := core.FloatArg("math.sinh", "x", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -591,9 +591,9 @@ func mathSinh(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 // `x` is a `float`.
 //
-//kavun:fn tan slot=16 pure (x) -> float
+//kavun:fn tan slot=16 pure func(float x) float
 func mathTan(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, err := core.FloatArg("math.tan", "first", args[0])
+	f1, err := core.FloatArg("math.tan", "x", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -604,9 +604,9 @@ func mathTan(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 // `x` is a `float`.
 //
-//kavun:fn tanh slot=23 pure (x) -> float
+//kavun:fn tanh slot=23 pure func(float x) float
 func mathTanh(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, err := core.FloatArg("math.tanh", "first", args[0])
+	f1, err := core.FloatArg("math.tanh", "x", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -617,9 +617,9 @@ func mathTanh(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 // `x` is a `float`.
 //
-//kavun:fn y0 slot=33 pure (x) -> float
+//kavun:fn y0 slot=33 pure func(float x) float
 func mathY0(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, err := core.FloatArg("math.y0", "first", args[0])
+	f1, err := core.FloatArg("math.y0", "x", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -630,9 +630,9 @@ func mathY0(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 // `x` is a `float`.
 //
-//kavun:fn y1 slot=34 pure (x) -> float
+//kavun:fn y1 slot=34 pure func(float x) float
 func mathY1(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, err := core.FloatArg("math.y1", "first", args[0])
+	f1, err := core.FloatArg("math.y1", "x", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -643,13 +643,13 @@ func mathY1(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 // `y` and `x` are `float`s.
 //
-//kavun:fn atan2 slot=20 pure (y, x) -> float
+//kavun:fn atan2 slot=20 pure func(float y, float x) float
 func mathAtan2(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, err := core.FloatArg("math.atan2", "first", args[0])
+	f1, err := core.FloatArg("math.atan2", "y", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
-	f2, err := core.FloatArg("math.atan2", "second", args[1])
+	f2, err := core.FloatArg("math.atan2", "x", args[1])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -660,13 +660,13 @@ func mathAtan2(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 // `x` and `y` are `float`s.
 //
-//kavun:fn dim slot=8 pure (x, y) -> float
+//kavun:fn dim slot=8 pure func(float x, float y) float
 func mathDim(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, err := core.FloatArg("math.dim", "first", args[0])
+	f1, err := core.FloatArg("math.dim", "x", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
-	f2, err := core.FloatArg("math.dim", "second", args[1])
+	f2, err := core.FloatArg("math.dim", "y", args[1])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -677,13 +677,13 @@ func mathDim(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 // `p` and `q` are `float`s.
 //
-//kavun:fn hypot slot=7 pure (p, q) -> float
+//kavun:fn hypot slot=7 pure func(float p, float q) float
 func mathHypot(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, err := core.FloatArg("math.hypot", "first", args[0])
+	f1, err := core.FloatArg("math.hypot", "p", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
-	f2, err := core.FloatArg("math.hypot", "second", args[1])
+	f2, err := core.FloatArg("math.hypot", "q", args[1])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -694,13 +694,13 @@ func mathHypot(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 // `x` and `y` are `float`s.
 //
-//kavun:fn next_after slot=10 pure (x, y) -> float
+//kavun:fn next_after slot=10 pure func(float x, float y) float
 func mathNextafter(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, err := core.FloatArg("math.next_after", "first", args[0])
+	f1, err := core.FloatArg("math.next_after", "x", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
-	f2, err := core.FloatArg("math.next_after", "second", args[1])
+	f2, err := core.FloatArg("math.next_after", "y", args[1])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -711,13 +711,13 @@ func mathNextafter(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //
 // `x` and `y` are `float`s.
 //
-//kavun:fn remainder slot=9 pure (x, y) -> float
+//kavun:fn remainder slot=9 pure func(float x, float y) float
 func mathRemainder(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, err := core.FloatArg("math.remainder", "first", args[0])
+	f1, err := core.FloatArg("math.remainder", "x", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
-	f2, err := core.FloatArg("math.remainder", "second", args[1])
+	f2, err := core.FloatArg("math.remainder", "y", args[1])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -729,7 +729,7 @@ func mathRemainder(vm core.VM, args []core.Value) (ret core.Value, err error) {
 // It constructs the sentinel on purpose, like `float("nan")` — it is not a computation, so the NaN/±Inf result check
 // does not apply.
 //
-//kavun:fn nan slot=1 pure () -> float
+//kavun:fn nan slot=1 pure func() float
 func mathNaN(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	return core.FloatValue(math.NaN()), nil
 }

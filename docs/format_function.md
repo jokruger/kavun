@@ -58,8 +58,9 @@ Restrictions:
 
 - The reference must occupy the entire spec body — `"{x:>{w}}"` is not accepted (use a precomputed spec string instead).
 - The referenced value is a text parameter — a `string`, `runes` or `bytes`, or a `rune` or `byte` as its one-symbol
-  text (`{x: 255, fmt: 'x'}` is the spec `x`); any other type raises `invalid_argument_type` (a number is not read as
-  a width).
+  text (`{x: 255, fmt: 'x'}` is the spec `x`); any other type raises `invalid_value` naming the part (`argument
+  args.fmt expects type string, got int`): `args` is accepted, one of its parts is not a spec (a number is not read
+  as a width).
 - Only one level of nesting is allowed: the inner `{...}` may not itself contain `{...}`.
 
 These restrictions are intentional — they keep the template parser small, fast, and unambiguous.

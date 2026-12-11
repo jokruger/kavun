@@ -11,195 +11,437 @@ import (
 // datedChargesMethods is the fin.dated_charges type's member table,
 // generated from the directives in dated_charges_members.go.
 var datedChargesMethods = []core.Method{
-	members.IsTrue: core.NewPureMethod("()", datedChargesIsTrue),
-	members.String: core.NewPureMethod("([default])", datedChargesString),
-	members.Format: core.NewPureMethod("([spec])", datedChargesFormat),
-	members.Copy:   core.NewPureMethod("()", datedChargesCopy),
-	members.Freeze: core.NewPureMethod("()", datedChargesFreeze),
-	members.Runes:  core.NewPureMethod("([default])", datedChargesRunes),
-	members.Array:  core.NewPureMethod("([default])", datedChargesArray),
-	members.At:     core.NewPureMethod("(on[, fallback])", datedChargesAt),
-	members.Bands:  core.NewPureMethod("()", datedChargesBands),
+	members.IsTrue: core.NewPureMethod("()", datedChargesIsTrue).WithResult("bool"),
+	members.String: core.NewPureMethod(
+		"([string ?default])",
+		datedChargesString,
+	).WithResult("string ?value"),
+	members.Format: core.NewPureMethod("([string spec])", datedChargesFormat).WithResult("string"),
+	members.Copy:   core.NewPureMethod("()", datedChargesCopy).WithResult("fin.dated_charges"),
+	members.Freeze: core.NewPureMethod("()", datedChargesFreeze).WithResult("fin.dated_charges"),
+	members.Runes: core.NewPureMethod(
+		"([runes ?default])",
+		datedChargesRunes,
+	).WithResult("runes ?value"),
+	members.Array: core.NewPureMethod(
+		"([array ?default])",
+		datedChargesArray,
+	).WithResult("array ?value"),
+	members.At: core.NewPureMethod(
+		"(date on[, decimal fallback])",
+		datedChargesAt,
+	).WithResult("decimal"),
+	members.Bands: core.NewPureMethod("()", datedChargesBands).WithResult("array"),
 }
 
 // datedRatesMethods is the fin.dated_rates type's member table,
 // generated from the directives in dated_rates_members.go.
 var datedRatesMethods = []core.Method{
-	members.IsTrue: core.NewPureMethod("()", datedRatesIsTrue),
-	members.String: core.NewPureMethod("([default])", datedRatesString),
-	members.Format: core.NewPureMethod("([spec])", datedRatesFormat),
-	members.Copy:   core.NewPureMethod("()", datedRatesCopy),
-	members.Freeze: core.NewPureMethod("()", datedRatesFreeze),
-	members.Runes:  core.NewPureMethod("([default])", datedRatesRunes),
-	members.Array:  core.NewPureMethod("([default])", datedRatesArray),
-	members.At:     core.NewPureMethod("(on[, fallback])", datedRatesAt),
-	members.Bands:  core.NewPureMethod("()", datedRatesBands),
+	members.IsTrue: core.NewPureMethod("()", datedRatesIsTrue).WithResult("bool"),
+	members.String: core.NewPureMethod(
+		"([string ?default])",
+		datedRatesString,
+	).WithResult("string ?value"),
+	members.Format: core.NewPureMethod("([string spec])", datedRatesFormat).WithResult("string"),
+	members.Copy:   core.NewPureMethod("()", datedRatesCopy).WithResult("fin.dated_rates"),
+	members.Freeze: core.NewPureMethod("()", datedRatesFreeze).WithResult("fin.dated_rates"),
+	members.Runes: core.NewPureMethod(
+		"([runes ?default])",
+		datedRatesRunes,
+	).WithResult("runes ?value"),
+	members.Array: core.NewPureMethod(
+		"([array ?default])",
+		datedRatesArray,
+	).WithResult("array ?value"),
+	members.At: core.NewPureMethod(
+		"(date on[, decimal fallback])",
+		datedRatesAt,
+	).WithResult("decimal"),
+	members.Bands: core.NewPureMethod("()", datedRatesBands).WithResult("array"),
 	members.Apply: core.NewPureMethod(
-		"(amount, on, scale, mode) | (amount, on, fallback, scale, mode)",
+		"(decimal amount, date on, int scale, string mode) | "+
+			"(decimal amount, date on, decimal fallback, int scale, string mode)",
 		datedRatesApply,
-	),
+	).WithResult("decimal"),
 	members.AccrueBetween: core.NewPureMethod(
-		"(principal, start, end, convention, scale, mode)",
+		"(decimal principal, date start, date end, string convention, int scale, string mode)",
 		datedRatesAccrueBetween,
-	),
+	).WithResult("decimal"),
 	members.AccruePartsBetween: core.NewPureMethod(
-		"(principal, start, end, convention, scale, mode)",
+		"(decimal principal, date start, date end, string convention, int scale, string mode)",
 		datedRatesAccruePartsBetween,
-	),
+	).WithResult("array"),
 }
 
 // tieredChargesMethods is the fin.tiered_charges type's member table,
 // generated from the directives in tiered_charges_members.go.
 var tieredChargesMethods = []core.Method{
-	members.IsTrue: core.NewPureMethod("()", tieredChargesIsTrue),
-	members.String: core.NewPureMethod("([default])", tieredChargesString),
-	members.Format: core.NewPureMethod("([spec])", tieredChargesFormat),
-	members.Copy:   core.NewPureMethod("()", tieredChargesCopy),
-	members.Freeze: core.NewPureMethod("()", tieredChargesFreeze),
-	members.Runes:  core.NewPureMethod("([default])", tieredChargesRunes),
-	members.Array:  core.NewPureMethod("([default])", tieredChargesArray),
-	members.Bands:  core.NewPureMethod("()", tieredChargesBands),
-	members.Charge: core.NewPureMethod("(amount, rule, scale, mode)", tieredChargesCharge),
+	members.IsTrue: core.NewPureMethod("()", tieredChargesIsTrue).WithResult("bool"),
+	members.String: core.NewPureMethod(
+		"([string ?default])",
+		tieredChargesString,
+	).WithResult("string ?value"),
+	members.Format: core.NewPureMethod("([string spec])", tieredChargesFormat).WithResult("string"),
+	members.Copy:   core.NewPureMethod("()", tieredChargesCopy).WithResult("fin.tiered_charges"),
+	members.Freeze: core.NewPureMethod("()", tieredChargesFreeze).WithResult("fin.tiered_charges"),
+	members.Runes: core.NewPureMethod(
+		"([runes ?default])",
+		tieredChargesRunes,
+	).WithResult("runes ?value"),
+	members.Array: core.NewPureMethod(
+		"([array ?default])",
+		tieredChargesArray,
+	).WithResult("array ?value"),
+	members.Bands: core.NewPureMethod("()", tieredChargesBands).WithResult("array"),
+	members.Charge: core.NewPureMethod(
+		"(decimal amount, string rule, int scale, string mode)",
+		tieredChargesCharge,
+	).WithResult("decimal"),
 	members.ChargeParts: core.NewPureMethod(
-		"(amount, rule, scale, mode)",
+		"(decimal amount, string rule, int scale, string mode)",
 		tieredChargesChargeParts,
-	),
-	members.Bounds: core.NewPureMethod("()", tieredChargesBounds),
-	members.Band:   core.NewPureMethod("(amount)", tieredChargesBand),
+	).WithResult("array"),
+	members.Bounds: core.NewPureMethod("()", tieredChargesBounds).WithResult("record"),
+	members.Band:   core.NewPureMethod("(decimal amount)", tieredChargesBand).WithResult("record"),
 }
 
 // tieredRatesMethods is the fin.tiered_rates type's member table,
 // generated from the directives in tiered_rates_members.go.
 var tieredRatesMethods = []core.Method{
-	members.IsTrue:      core.NewPureMethod("()", tieredRatesIsTrue),
-	members.String:      core.NewPureMethod("([default])", tieredRatesString),
-	members.Format:      core.NewPureMethod("([spec])", tieredRatesFormat),
-	members.Copy:        core.NewPureMethod("()", tieredRatesCopy),
-	members.Freeze:      core.NewPureMethod("()", tieredRatesFreeze),
-	members.Runes:       core.NewPureMethod("([default])", tieredRatesRunes),
-	members.Array:       core.NewPureMethod("([default])", tieredRatesArray),
-	members.Bands:       core.NewPureMethod("()", tieredRatesBands),
-	members.Rate:        core.NewPureMethod("(amount, rule, scale, mode)", tieredRatesRate),
-	members.Charge:      core.NewPureMethod("(amount, rule, scale, mode)", tieredRatesCharge),
-	members.ChargeParts: core.NewPureMethod("(amount, rule, scale, mode)", tieredRatesChargeParts),
-	members.Accrue:      core.NewPureMethod("(principal, f, rule, scale, mode)", tieredRatesAccrue),
-	members.Band:        core.NewPureMethod("(amount)", tieredRatesBand),
+	members.IsTrue: core.NewPureMethod("()", tieredRatesIsTrue).WithResult("bool"),
+	members.String: core.NewPureMethod(
+		"([string ?default])",
+		tieredRatesString,
+	).WithResult("string ?value"),
+	members.Format: core.NewPureMethod("([string spec])", tieredRatesFormat).WithResult("string"),
+	members.Copy:   core.NewPureMethod("()", tieredRatesCopy).WithResult("fin.tiered_rates"),
+	members.Freeze: core.NewPureMethod("()", tieredRatesFreeze).WithResult("fin.tiered_rates"),
+	members.Runes: core.NewPureMethod(
+		"([runes ?default])",
+		tieredRatesRunes,
+	).WithResult("runes ?value"),
+	members.Array: core.NewPureMethod(
+		"([array ?default])",
+		tieredRatesArray,
+	).WithResult("array ?value"),
+	members.Bands: core.NewPureMethod("()", tieredRatesBands).WithResult("array"),
+	members.Rate: core.NewPureMethod(
+		"(decimal amount, string rule, int scale, string mode)",
+		tieredRatesRate,
+	).WithResult("decimal"),
+	members.Charge: core.NewPureMethod(
+		"(decimal amount, string rule, int scale, string mode)",
+		tieredRatesCharge,
+	).WithResult("decimal"),
+	members.ChargeParts: core.NewPureMethod(
+		"(decimal amount, string rule, int scale, string mode)",
+		tieredRatesChargeParts,
+	).WithResult("array"),
+	members.Accrue: core.NewPureMethod(
+		"(decimal principal, fin.year_fraction f, string rule, int scale, string mode)",
+		tieredRatesAccrue,
+	).WithResult("decimal"),
+	members.Band: core.NewPureMethod("(decimal amount)", tieredRatesBand).WithResult("record"),
 }
 
 // yearFractionMethods is the fin.year_fraction type's member table,
 // generated from the directives in year_fraction_members.go.
 var yearFractionMethods = []core.Method{
-	members.IsTrue:     core.NewPureMethod("()", yearFractionIsTrue),
-	members.String:     core.NewPureMethod("([default])", yearFractionString),
-	members.Format:     core.NewPureMethod("([spec])", yearFractionFormat),
-	members.Copy:       core.NewPureMethod("()", yearFractionCopy),
-	members.Freeze:     core.NewPureMethod("()", yearFractionFreeze),
-	members.Runes:      core.NewPureMethod("([default])", yearFractionRunes),
-	members.Array:      core.NewPureMethod("([default])", yearFractionArray),
-	members.IsZero:     core.NewPureMethod("()", yearFractionIsZero),
-	members.IsPositive: core.NewPureMethod("()", yearFractionIsPositive),
-	members.IsNegative: core.NewPureMethod("()", yearFractionIsNegative),
-	members.Round:      core.NewPureMethod("(n, mode)", yearFractionRound),
-	members.Terms:      core.NewPureMethod("()", yearFractionTerms),
+	members.IsTrue: core.NewPureMethod("()", yearFractionIsTrue).WithResult("bool"),
+	members.String: core.NewPureMethod(
+		"([string ?default])",
+		yearFractionString,
+	).WithResult("string ?value"),
+	members.Format: core.NewPureMethod("([string spec])", yearFractionFormat).WithResult("string"),
+	members.Copy:   core.NewPureMethod("()", yearFractionCopy).WithResult("fin.year_fraction"),
+	members.Freeze: core.NewPureMethod("()", yearFractionFreeze).WithResult("fin.year_fraction"),
+	members.Runes: core.NewPureMethod(
+		"([runes ?default])",
+		yearFractionRunes,
+	).WithResult("runes ?value"),
+	members.Array: core.NewPureMethod(
+		"([array ?default])",
+		yearFractionArray,
+	).WithResult("array ?value"),
+	members.IsZero:     core.NewPureMethod("()", yearFractionIsZero).WithResult("bool"),
+	members.IsPositive: core.NewPureMethod("()", yearFractionIsPositive).WithResult("bool"),
+	members.IsNegative: core.NewPureMethod("()", yearFractionIsNegative).WithResult("bool"),
+	members.Round: core.NewPureMethod(
+		"(int n, string mode)",
+		yearFractionRound,
+	).WithResult("decimal"),
+	members.Terms: core.NewPureMethod("()", yearFractionTerms).WithResult("array"),
 }
 
 // init registers the fin module declared by the //kavun:module and //kavun:fn directives.
 func init() {
 	m := core.NewModule(value.ModuleFin, "fin", true)
-	m.PureFn(members.ToPercent, 0, "(v)", finToPercent)
-	m.PureFn(members.FromPercent, 1, "(v)", finFromPercent)
-	m.PureFn(members.ToBasisPoints, 2, "(v)", finToBasisPoints)
-	m.PureFn(members.FromBasisPoints, 3, "(v)", finFromBasisPoints)
-	m.PureFn(members.ApplyRate, 4, "(amount, rate, scale, mode)", finApplyRate)
-	m.PureFn(members.ExactProduct, 5, "(a, b)", finExactProduct)
-	m.PureFn(members.MulDivRound, 6, "(a, b, num, den, scale, mode)", finMulDivRound)
-	m.PureFn(members.NominalToEffective, 7, "(nominal, m, scale, mode)", finNominalToEffective)
-	m.PureFn(members.EffectiveToNominal, 8, "(effective, m, scale, mode)", finEffectiveToNominal)
-	m.PureFn(members.PerYear, 9, "(frequency)", finPerYear)
-	m.PureFn(members.CompoundFactor, 10, "(rate, n, scale, mode)", finCompoundFactor)
-	m.PureFn(members.DiscountFactor, 11, "(rate, n, scale, mode)", finDiscountFactor)
-	m.PureFn(members.AnnuityFactorFv, 12, "(rate, n, timing, scale, mode)", finAnnuityFactorFV)
-	m.PureFn(members.AnnuityFactorPv, 13, "(rate, n, timing, scale, mode)", finAnnuityFactorPV)
-	m.PureFn(members.Payment, 14, "(rate, n, pv, fv, timing, scale, mode)", finPayment)
-	m.PureFn(members.PresentValue, 15, "(rate, n, pmt, fv, timing, scale, mode)", finPresentValue)
-	m.PureFn(members.FutureValue, 16, "(rate, n, pmt, pv, timing, scale, mode)", finFutureValue)
-	m.PureFn(members.Periods, 17, "(rate, pmt, pv, fv, timing, scale, mode)", finPeriods)
+	m.PureFn(members.ToPercent, 0, "(decimal v)", finToPercent)
+	m.Returns(members.ToPercent, "decimal")
+	m.PureFn(members.FromPercent, 1, "(decimal v)", finFromPercent)
+	m.Returns(members.FromPercent, "decimal")
+	m.PureFn(members.ToBasisPoints, 2, "(decimal v)", finToBasisPoints)
+	m.Returns(members.ToBasisPoints, "decimal")
+	m.PureFn(members.FromBasisPoints, 3, "(decimal v)", finFromBasisPoints)
+	m.Returns(members.FromBasisPoints, "decimal")
+	m.PureFn(
+		members.ApplyRate, 4,
+		"(decimal amount, decimal rate, int scale, string mode)",
+		finApplyRate,
+	)
+	m.Returns(members.ApplyRate, "decimal")
+	m.PureFn(members.ExactProduct, 5, "(decimal a, decimal b)", finExactProduct)
+	m.Returns(members.ExactProduct, "decimal")
+	m.PureFn(
+		members.MulDivRound, 6,
+		"(decimal a, decimal b, int num, int den, int scale, string mode)",
+		finMulDivRound,
+	)
+	m.Returns(members.MulDivRound, "decimal")
+	m.PureFn(
+		members.NominalToEffective, 7,
+		"(decimal nominal, int m, int scale, string mode)",
+		finNominalToEffective,
+	)
+	m.Returns(members.NominalToEffective, "decimal")
+	m.PureFn(
+		members.EffectiveToNominal, 8,
+		"(decimal effective, int m, int scale, string mode)",
+		finEffectiveToNominal,
+	)
+	m.Returns(members.EffectiveToNominal, "decimal")
+	m.PureFn(members.PerYear, 9, "(string frequency)", finPerYear)
+	m.Returns(members.PerYear, "int")
+	m.PureFn(
+		members.CompoundFactor, 10,
+		"(decimal rate, int n, int scale, string mode)",
+		finCompoundFactor,
+	)
+	m.Returns(members.CompoundFactor, "decimal")
+	m.PureFn(
+		members.DiscountFactor, 11,
+		"(decimal rate, int n, int scale, string mode)",
+		finDiscountFactor,
+	)
+	m.Returns(members.DiscountFactor, "decimal")
+	m.PureFn(
+		members.AnnuityFactorFv, 12,
+		"(decimal rate, int n, string timing, int scale, string mode)",
+		finAnnuityFactorFV,
+	)
+	m.Returns(members.AnnuityFactorFv, "decimal")
+	m.PureFn(
+		members.AnnuityFactorPv, 13,
+		"(decimal rate, int n, string timing, int scale, string mode)",
+		finAnnuityFactorPV,
+	)
+	m.Returns(members.AnnuityFactorPv, "decimal")
+	m.PureFn(
+		members.Payment, 14,
+		"(decimal rate, int n, decimal pv, decimal fv, string timing, int scale, string mode)",
+		finPayment,
+	)
+	m.Returns(members.Payment, "decimal")
+	m.PureFn(
+		members.PresentValue, 15,
+		"(decimal rate, int n, decimal pmt, decimal fv, string timing, int scale, string mode)",
+		finPresentValue,
+	)
+	m.Returns(members.PresentValue, "decimal")
+	m.PureFn(
+		members.FutureValue, 16,
+		"(decimal rate, int n, decimal pmt, decimal pv, string timing, int scale, string mode)",
+		finFutureValue,
+	)
+	m.Returns(members.FutureValue, "decimal")
+	m.PureFn(
+		members.Periods, 17,
+		"(decimal rate, decimal pmt, decimal pv, decimal fv, string timing, int scale, string mode)",
+		finPeriods,
+	)
+	m.Returns(members.Periods, "int whole, decimal remainder")
 	m.PureFn(
 		members.Rate, 18,
-		"(n, pmt, pv, fv, timing, scale, mode) | (n, pmt, pv, fv, timing, solver, scale, mode)",
+		"(int n, decimal pmt, decimal pv, decimal fv, string timing, int scale, string mode) | "+
+			"(int n, decimal pmt, decimal pv, decimal fv, string timing, record | dict solver, int scale, string mode)",
 		finRate,
 	)
-	m.PureFn(members.Balance, 19, "(rate, period, n, pv, fv, timing, scale, mode)", finBalance)
+	m.Returns(members.Rate, "decimal")
+	m.PureFn(
+		members.Balance, 19,
+		"(decimal rate, int period, int n, decimal pv, decimal fv, string timing, int scale, string mode)",
+		finBalance,
+	)
+	m.Returns(members.Balance, "decimal")
 	m.PureFn(
 		members.ChargePart, 20,
-		"(rate, period, n, pv, fv, timing, scale, mode)",
+		"(decimal rate, int period, int n, decimal pv, decimal fv, string timing, int scale, string mode)",
 		finChargePart,
 	)
+	m.Returns(members.ChargePart, "decimal")
 	m.PureFn(
 		members.PrincipalPart, 21,
-		"(rate, period, n, pv, fv, timing, scale, mode)",
+		"(decimal rate, int period, int n, decimal pv, decimal fv, string timing, int scale, string mode)",
 		finPrincipalPart,
 	)
-	m.PureFn(members.Npv, 22, "(rate, cf, scale, mode)", finNPV)
-	m.PureFn(members.Irr, 23, "(cf, scale, mode) | (cf, solver, scale, mode)", finIRR)
-	m.PureFn(members.Mirr, 24, "(cf, finance_rate, reinvest_rate, scale, mode)", finMIRR)
-	m.PureFn(members.StraightLine, 25, "(cost, salvage, life, scale, mode)", finStraightLine)
-	m.PureFn(members.SumOfDigits, 26, "(cost, salvage, life, period, scale, mode)", finSumOfDigits)
+	m.Returns(members.PrincipalPart, "decimal")
+	m.PureFn(members.Npv, 22, "(decimal rate, array cf, int scale, string mode)", finNPV)
+	m.Returns(members.Npv, "decimal")
+	m.PureFn(
+		members.Irr, 23,
+		"(array cf, int scale, string mode) | (array cf, record | dict solver, int scale, string mode)",
+		finIRR,
+	)
+	m.Returns(members.Irr, "decimal")
+	m.PureFn(
+		members.Mirr, 24,
+		"(array cf, decimal finance_rate, decimal reinvest_rate, int scale, string mode)",
+		finMIRR,
+	)
+	m.Returns(members.Mirr, "decimal")
+	m.PureFn(
+		members.StraightLine, 25,
+		"(decimal cost, decimal salvage, int life, int scale, string mode)",
+		finStraightLine,
+	)
+	m.Returns(members.StraightLine, "decimal")
+	m.PureFn(
+		members.SumOfDigits, 26,
+		"(decimal cost, decimal salvage, int life, int period, int scale, string mode)",
+		finSumOfDigits,
+	)
+	m.Returns(members.SumOfDigits, "decimal")
 	m.PureFn(
 		members.DecliningBalance, 27,
-		"(book, salvage, rate, scale, mode)",
+		"(decimal book, decimal salvage, decimal rate, int scale, string mode)",
 		finDecliningBalance,
 	)
+	m.Returns(members.DecliningBalance, "decimal")
 	m.PureFn(
 		members.DecliningRateFromFactor, 28,
-		"(factor, life, scale, mode)",
+		"(decimal factor, int life, int scale, string mode)",
 		finDecliningRateFromFactor,
 	)
+	m.Returns(members.DecliningRateFromFactor, "decimal")
 	m.PureFn(
 		members.DecliningRateFromSalvage, 29,
-		"(cost, salvage, life, scale, mode)",
+		"(decimal cost, decimal salvage, int life, int scale, string mode)",
 		finDecliningRateFromSalvage,
 	)
+	m.Returns(members.DecliningRateFromSalvage, "decimal")
 	m.PureFn(members.DefaultSolver, 30, "()", finDefaultSolver)
-	m.PureFn(members.YearFraction, 31, "() | (n1, d1[, n2, d2])", finYearFraction)
-	m.PureFn(members.IsYearFraction, 32, "(x)", finIsYearFraction)
-	m.PureFn(members.YearFractionBetween, 33, "(start, end, convention)", finYearFractionBetween)
+	m.Returns(members.DefaultSolver, "record")
+	m.PureFn(members.YearFraction, 31, "() | (int n1, int d1[, int n2, int d2])", finYearFraction)
+	m.Returns(members.YearFraction, "fin.year_fraction")
+	m.PureFn(members.IsYearFraction, 32, "(any x)", finIsYearFraction)
+	m.Returns(members.IsYearFraction, "bool")
+	m.PureFn(
+		members.YearFractionBetween, 33,
+		"(date start, date end, string convention)",
+		finYearFractionBetween,
+	)
+	m.Returns(members.YearFractionBetween, "fin.year_fraction")
 	m.PureFn(
 		members.YearFractionBetweenFinal, 34,
-		"(start, end, convention)",
+		"(date start, date end, string convention)",
 		finYearFractionBetweenFinal,
 	)
-	m.PureFn(members.DaysBetween, 35, "(start, end, convention)", finDaysBetween)
-	m.PureFn(members.DaysBetweenFinal, 36, "(start, end, convention)", finDaysBetweenFinal)
-	m.PureFn(members.DaysInYear, 37, "(on, convention)", finDaysInYear)
+	m.Returns(members.YearFractionBetweenFinal, "fin.year_fraction")
+	m.PureFn(members.DaysBetween, 35, "(date start, date end, string convention)", finDaysBetween)
+	m.Returns(members.DaysBetween, "int")
+	m.PureFn(
+		members.DaysBetweenFinal, 36,
+		"(date start, date end, string convention)",
+		finDaysBetweenFinal,
+	)
+	m.Returns(members.DaysBetweenFinal, "int")
+	m.PureFn(members.DaysInYear, 37, "(date on, string convention)", finDaysInYear)
+	m.Returns(members.DaysInYear, "int")
 	m.PureFn(members.Conventions, 38, "()", finConventions)
-	m.PureFn(members.CompoundFactorFor, 39, "(rate, f, scale, mode)", finCompoundFactorFor)
-	m.PureFn(members.DiscountFactorFor, 40, "(rate, f, scale, mode)", finDiscountFactorFor)
-	m.PureFn(members.AccrueSimple, 41, "(principal, rate, f, scale, mode)", finAccrueSimple)
+	m.Returns(members.Conventions, "array")
+	m.PureFn(
+		members.CompoundFactorFor, 39,
+		"(decimal rate, fin.year_fraction f, int scale, string mode)",
+		finCompoundFactorFor,
+	)
+	m.Returns(members.CompoundFactorFor, "decimal")
+	m.PureFn(
+		members.DiscountFactorFor, 40,
+		"(decimal rate, fin.year_fraction f, int scale, string mode)",
+		finDiscountFactorFor,
+	)
+	m.Returns(members.DiscountFactorFor, "decimal")
+	m.PureFn(
+		members.AccrueSimple, 41,
+		"(decimal principal, decimal rate, fin.year_fraction f, int scale, string mode)",
+		finAccrueSimple,
+	)
+	m.Returns(members.AccrueSimple, "decimal")
 	m.PureFn(
 		members.AccrueCompound, 42,
-		"(principal, rate, f, per_year, scale, mode)",
+		"(decimal principal, decimal rate, fin.year_fraction f, int per_year, int scale, string mode)",
 		finAccrueCompound,
 	)
-	m.PureFn(members.DiscountPrice, 43, "(redemption, rate, f, scale, mode)", finDiscountPrice)
-	m.PureFn(members.DiscountRate, 44, "(price, redemption, f, scale, mode)", finDiscountRate)
-	m.PureFn(members.DiscountYield, 45, "(price, redemption, f, scale, mode)", finDiscountYield)
-	m.PureFn(members.Xnpv, 46, "(rate, flows, convention, scale, mode)", finXNPV)
+	m.Returns(members.AccrueCompound, "decimal")
+	m.PureFn(
+		members.DiscountPrice, 43,
+		"(decimal redemption, decimal rate, fin.year_fraction f, int scale, string mode)",
+		finDiscountPrice,
+	)
+	m.Returns(members.DiscountPrice, "decimal")
+	m.PureFn(
+		members.DiscountRate, 44,
+		"(decimal price, decimal redemption, fin.year_fraction f, int scale, string mode)",
+		finDiscountRate,
+	)
+	m.Returns(members.DiscountRate, "decimal")
+	m.PureFn(
+		members.DiscountYield, 45,
+		"(decimal price, decimal redemption, fin.year_fraction f, int scale, string mode)",
+		finDiscountYield,
+	)
+	m.Returns(members.DiscountYield, "decimal")
+	m.PureFn(
+		members.Xnpv, 46,
+		"(decimal rate, array flows, string convention, int scale, string mode)",
+		finXNPV,
+	)
+	m.Returns(members.Xnpv, "decimal")
 	m.PureFn(
 		members.Xirr, 47,
-		"(flows, convention, scale, mode) | (flows, convention, solver, scale, mode)",
+		"(array flows, string convention, int scale, string mode) | "+
+			"(array flows, string convention, record | dict solver, int scale, string mode)",
 		finXIRR,
 	)
-	m.PureFn(members.TieredRates, 48, "([table])", finTieredRates)
-	m.PureFn(members.TieredCharges, 49, "() | (text) | (bands, min, max)", finTieredCharges)
-	m.PureFn(members.DatedRates, 50, "([table])", finDatedRates)
-	m.PureFn(members.DatedCharges, 51, "([table])", finDatedCharges)
-	m.PureFn(members.IsTieredRates, 52, "(x)", finIsTieredRates)
-	m.PureFn(members.IsTieredCharges, 53, "(x)", finIsTieredCharges)
-	m.PureFn(members.IsDatedRates, 54, "(x)", finIsDatedRates)
-	m.PureFn(members.IsDatedCharges, 55, "(x)", finIsDatedCharges)
-	m.Fn(members.Root, 56, "(f, scale, mode) | (f, solver, scale, mode)", finRoot)
-	m.Fn(members.Brackets, 57, "(f[, solver])", finBrackets)
+	m.Returns(members.Xirr, "decimal")
+	m.PureFn(members.TieredRates, 48, "([string | array table])", finTieredRates)
+	m.Returns(members.TieredRates, "fin.tiered_rates")
+	m.PureFn(
+		members.TieredCharges, 49,
+		"() | (string text) | (array bands, decimal min, decimal max)",
+		finTieredCharges,
+	)
+	m.Returns(members.TieredCharges, "fin.tiered_charges")
+	m.PureFn(members.DatedRates, 50, "([string | array table])", finDatedRates)
+	m.Returns(members.DatedRates, "fin.dated_rates")
+	m.PureFn(members.DatedCharges, 51, "([string | array table])", finDatedCharges)
+	m.Returns(members.DatedCharges, "fin.dated_charges")
+	m.PureFn(members.IsTieredRates, 52, "(any x)", finIsTieredRates)
+	m.Returns(members.IsTieredRates, "bool")
+	m.PureFn(members.IsTieredCharges, 53, "(any x)", finIsTieredCharges)
+	m.Returns(members.IsTieredCharges, "bool")
+	m.PureFn(members.IsDatedRates, 54, "(any x)", finIsDatedRates)
+	m.Returns(members.IsDatedRates, "bool")
+	m.PureFn(members.IsDatedCharges, 55, "(any x)", finIsDatedCharges)
+	m.Returns(members.IsDatedCharges, "bool")
+	m.Fn(
+		members.Root, 56,
+		"(function f, int scale, string mode) | (function f, record | dict solver, int scale, string mode)",
+		finRoot,
+	)
+	m.Returns(members.Root, "decimal")
+	m.Fn(members.Brackets, 57, "(function f[, record | dict solver])", finBrackets)
+	m.Returns(members.Brackets, "bool")
 	moduleExtras(m)
 	if err := m.Register(); err != nil {
 		panic(err)

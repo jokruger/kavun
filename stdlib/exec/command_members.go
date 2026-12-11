@@ -16,7 +16,7 @@ import (
 
 // Report truthiness: a command is always truthy.
 //
-//kavun:member is_true pure () -> bool
+//kavun:member is_true pure func() bool
 func commandIsTrue(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (core.Value, error) {
 	t, err := core.ValueTypes[v.Type].IsTrue(v)
 	if err != nil {
@@ -27,35 +27,39 @@ func commandIsTrue(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (core.V
 
 // Render the command per the [format mini-language](kavun:doc/format_mini_language).
 //
-//kavun:member format pure ([spec]) -> string
+//kavun:member format pure func([string spec]) string
 func commandFormat(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	return core.FormatWithSpec(v, id, args)
 }
 
 // Answer the command itself.
 //
-//kavun:member copy pure () -> exec.command
+//kavun:member copy pure func() exec.command
 func commandCopy(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (core.Value, error) {
 	return v, nil
 }
 
 // Answer the command itself; see [`copy`](#copy).
 //
-//kavun:member freeze pure () -> exec.command
+//kavun:member freeze pure func() exec.command
 func commandFreeze(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (core.Value, error) {
 	return v, nil
 }
 
 // Answer a new one-element `array` holding the receiver.
 //
-// Total, so the default is never used.
+// Total, so the default — an `array`, or `undefined` — is never used.
 //
 // ```go
 // import("exec").exec("echo").array().len()   // => 1 — building a command runs nothing
 // ```
 //
-//kavun:member array pure ([default]) -> array
+//kavun:member array pure func([array ?default]) array ?value
 func commandArray(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+	args, derr := core.WithDefault(args, 0, core.ConvDefault(id.String(), "array"), nil)
+	if derr != nil {
+		return core.Undefined, derr
+	}
 	return core.ConvMember(id.String(), commandTypeName, args, true, core.NewArrayValue([]core.Value{v}, false))
 }
 
@@ -85,14 +89,14 @@ func commandError(id member.ID, err error) error {
 //
 // An abort of the run while it waits kills the child and ends the run; an abort before it starts runs nothing.
 //
-//kavun:member run impure () -> undefined
+//kavun:member run impure func() undefined
 func commandRun(vm core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	return commandDone(id, runCommand(vm, CommandOf(v)))
 }
 
 // Start the command without waiting for it.
 //
-//kavun:member start impure () -> undefined
+//kavun:member start impure func() undefined
 func commandStart(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	return commandDone(id, CommandOf(v).Start())
 }
@@ -101,7 +105,7 @@ func commandStart(_ core.VM, v core.Value, id member.ID, args []core.Value) (cor
 //
 // An abort of the run while it waits kills the child and ends the run.
 //
-//kavun:member wait impure () -> undefined
+//kavun:member wait impure func() undefined
 func commandWait(vm core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	c := CommandOf(v)
 	return commandDone(id, waitOrKill(vm, c.Process, c.Wait))
@@ -112,7 +116,7 @@ func commandWait(vm core.VM, v core.Value, id member.ID, args []core.Value) (cor
 // An abort of the run while it waits kills the child, stops reading its output (a grandchild still holding the pipe
 // is left running) and ends the run; an abort before it starts runs nothing.
 //
-//kavun:member output impure () -> bytes
+//kavun:member output impure func() bytes
 func commandOutput(vm core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	out, err := commandOutputOf(vm, CommandOf(v))
 	if err != nil {
@@ -126,7 +130,7 @@ func commandOutput(vm core.VM, v core.Value, id member.ID, args []core.Value) (c
 // An abort of the run while it waits kills the child, stops reading its output (a grandchild still holding the pipe
 // is left running) and ends the run; an abort before it starts runs nothing.
 //
-//kavun:member combined_output impure () -> bytes
+//kavun:member combined_output impure func() bytes
 func commandCombinedOutput(vm core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	out, err := commandCombinedOutputOf(vm, CommandOf(v))
 	if err != nil {
@@ -137,9 +141,9 @@ func commandCombinedOutput(vm core.VM, v core.Value, id member.ID, args []core.V
 
 // Set the program path; configure before running.
 //
-//kavun:member set_path impure (p) -> undefined
+//kavun:member set_path impure func(string p) undefined
 func commandSetPath(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
-	s, err := core.TextArg(commandContext(id), "first", args[0])
+	s, err := core.TextArg(commandContext(id), "p", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -149,9 +153,9 @@ func commandSetPath(_ core.VM, v core.Value, id member.ID, args []core.Value) (c
 
 // Set the working directory; configure before running.
 //
-//kavun:member set_dir impure (d) -> undefined
+//kavun:member set_dir impure func(string d) undefined
 func commandSetDir(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
-	s, err := core.TextArg(commandContext(id), "first", args[0])
+	s, err := core.TextArg(commandContext(id), "d", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -161,9 +165,9 @@ func commandSetDir(_ core.VM, v core.Value, id member.ID, args []core.Value) (co
 
 // Set the environment, an array of `"K=V"` strings; configure before running.
 //
-//kavun:member set_env impure (env) -> undefined
+//kavun:member set_env impure func(array env) undefined
 func commandSetEnv(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
-	env, err := StringsArg(commandContext(id), "first", args[0])
+	env, err := StringsArg(commandContext(id), "env", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -173,7 +177,7 @@ func commandSetEnv(_ core.VM, v core.Value, id member.ID, args []core.Value) (co
 
 // Answer the started command's [`exec.process`](kavun:type/exec.process); before `start()` it raises `invalid_value`.
 //
-//kavun:member process impure () -> exec.process
+//kavun:member process impure func() exec.process
 func commandProcess(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	p := CommandOf(v).Process
 	if p == nil {
@@ -182,17 +186,19 @@ func commandProcess(_ core.VM, v core.Value, id member.ID, args []core.Value) (c
 	return NewProcessValue(p), nil
 }
 
-// StringsArg reads an array of strings argument (a command's argv or environment).
+// StringsArg reads an array-of-text parameter pos (a command's argv or environment), declared `array`: an array whose
+// every element is text (core.TextArg; an element that is none raises invalid_value naming it, pos[i] —
+// core.PartError); any other type is refused.
 func StringsArg(name, pos string, a core.Value) ([]string, error) {
 	if a.Type != value.Array {
-		return nil, errs.NewInvalidArgumentTypeError(name, pos, "array(string)", a.TypeName())
+		return nil, core.ParamTypeError(name, pos, "array", a)
 	}
 	elems := (*core.Array)(a.Ptr).Elements
 	out := make([]string, 0, len(elems))
 	for i, e := range elems {
 		s, err := core.TextArg(name, fmt.Sprintf("%s[%d]", pos, i), e)
 		if err != nil {
-			return nil, err
+			return nil, core.PartError(err)
 		}
 		out = append(out, s)
 	}

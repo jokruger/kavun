@@ -20,71 +20,72 @@ A dated charge has no `apply` member (`dc.apply(…)` is `invalid_method`).
 
 ## Members
 
-- [`array([default]) -> array`](#array)
-- [`at(on[, fallback]) -> decimal`](#at)
-- [`bands() -> array`](#bands)
-- [`copy() -> fin.dated_charges`](#copy)
-- [`format([spec]) -> string`](#format)
-- [`freeze() -> fin.dated_charges`](#freeze)
-- [`is_true() -> bool`](#is_true)
-- [`runes([default]) -> runes`](#runes)
-- [`string([default]) -> string`](#string)
+- [`array([array ?default]) array ?value`](#array)
+- [`at(date on[, decimal fallback]) decimal`](#at)
+- [`bands() array`](#bands)
+- [`copy() fin.dated_charges`](#copy)
+- [`format([string spec]) string`](#format)
+- [`freeze() fin.dated_charges`](#freeze)
+- [`is_true() bool`](#is_true)
+- [`runes([runes ?default]) runes ?value`](#runes)
+- [`string([string ?default]) string ?value`](#string)
 
 <a id="array"></a>
-### `array([default]) -> array`
+### `array([array ?default]) array ?value`
 
 Answer a new one-element `array` holding the receiver.
 
-Total, so the default is never used.
+Total, so the default — an `array`, or `undefined` — is never used.
 
 ```go
 import("fin").dated_charges().array()   // => [fin.dated_charges("0001-01-01:0")]
 ```
 
 <a id="at"></a>
-### `at(on[, fallback]) -> decimal`
+### `at(date on[, decimal fallback]) decimal`
 
 Answer the amount in force on the date `on`; `fallback` answers **only** a date before the first band.
 
-A date before the first band is a miss: without the `fallback` it raises `not_found`. The fallback is a
-`decimal` amount, not a value of any type — the answer feeds decimal calculations, so another type would only fail
-later, away from where it was passed.
+A date before the first band is a miss: without the `fallback` it raises `not_found`. The fallback is an amount — a
+`decimal`, not a trailing default: `at` always answers an amount, which feeds decimal calculations, so neither
+`undefined` nor another type is one (each raises `invalid_argument_type`).
 
 ```go
 fin := import("fin")
 dc := fin.dated_charges("2026-01-01:25, 2026-07-01:30")
 dc.at(d"2025-12-31")                            // Error: not_found: (at) no band covers the argument
 dc.at(d"2025-12-31", 20)                        // => 20d — the fallback, before the first band only
+dc.at(d"2025-12-31", undefined)                 // Error: invalid_argument_type — the fallback is an amount
 dc.at(d"2026-08-01", 20)                        // => 30d
 ```
 
 <a id="bands"></a>
-### `bands() -> array`
+### `bands() array`
 
 Answer the bands as records in constructor shape, so the table rebuilds from them: `fin.dated_charges(t.bands()) == t`.
 
 <a id="copy"></a>
-### `copy() -> fin.dated_charges`
+### `copy() fin.dated_charges`
 
 Answer the table itself — it is immutable.
 
 <a id="format"></a>
-### `format([spec]) -> string`
+### `format([string spec]) string`
 
 Render the table per the [format mini-language](../../format_mini_language.md).
 
 <a id="freeze"></a>
-### `freeze() -> fin.dated_charges`
+### `freeze() fin.dated_charges`
 
 Answer the table itself; see [`copy`](#copy).
 
 <a id="is_true"></a>
-### `is_true() -> bool`
+### `is_true() bool`
 
 Report truthiness: the zero table is falsy.
 
 <a id="runes"></a>
-### `runes([default]) -> runes`
+### `runes([runes ?default]) runes ?value`
 
 Answer the text form as `runes`; see [`string`](#string).
 
@@ -93,6 +94,6 @@ import("fin").dated_charges().runes()   // => u"0001-01-01:0"
 ```
 
 <a id="string"></a>
-### `string([default]) -> string`
+### `string([string ?default]) string ?value`
 
 Answer the text form.

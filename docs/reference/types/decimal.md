@@ -349,6 +349,7 @@ the allocation refuses to do that silently.
 (1000.00d).allocate_equal_residual(7, 2, 7, "half_up") // Error: index_out_of_bounds: (allocate_equal_residual) 7 out of range [0, 6]
 (100d).allocate([1, -1], 2)                        // Error: invalid_value: (allocate) ratio at index 1 is negative
 (100d).allocate([0, 0], 2)                         // Error: invalid_value: (allocate) ratios must not all be zero
+(100d).allocate([1, 1.5], 2)                       // Error: invalid_value: (allocate) argument ratios[1] expects type decimal, got float
 (100d).allocate([], 2)                             // Error: invalid_value: (allocate) ratios must not be empty
 ```
 

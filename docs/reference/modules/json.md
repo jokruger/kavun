@@ -23,37 +23,40 @@ UTF-8 by definition; encode such text as `bytes`, which goes as base64).
 
 ## Functions
 
-- [`decode(data) -> value`](#decode)
-- [`encode(value) -> bytes`](#encode)
-- [`html_escape(data) -> bytes`](#html_escape)
-- [`indent(data, prefix, indent) -> bytes`](#indent)
+- [`decode(bytes data) any`](#decode)
+- [`encode(any value) bytes`](#encode)
+- [`html_escape(bytes data) bytes`](#html_escape)
+- [`indent(bytes data, string prefix, string indent) bytes`](#indent)
 
 <a id="decode"></a>
-### `decode(data) -> value`
+### `decode(bytes data) any`
 
 Decode JSON text (`bytes` or `string`) into a Kavun value.
 
-`data` is [bytes-compatible](../../stdlib.md#the-parameter-decides-the-role): `bytes`, a `string` or `runes`, or
-an array of octets (each an `int` in [0, 255], a `byte` or a `bool`; any other element raises).
+`data` is a [`bytes` parameter](../../stdlib.md#the-parameter-decides-the-role): `bytes`, or text — a `string`,
+`runes`, a `rune` or a `byte` — as the octets of its text. An array raises `invalid_argument_type`: `bytes(xs)`
+converts an array of octets.
 
 <a id="encode"></a>
-### `encode(value) -> bytes`
+### `encode(any value) bytes`
 
 Encode a Kavun value as JSON bytes.
 
 <a id="html_escape"></a>
-### `html_escape(data) -> bytes`
+### `html_escape(bytes data) bytes`
 
 Escape JSON text for safe embedding in HTML.
 
-`data` is [bytes-compatible](../../stdlib.md#the-parameter-decides-the-role): `bytes`, a `string` or `runes`, or
-an array of octets (each an `int` in [0, 255], a `byte` or a `bool`; any other element raises).
+`data` is a [`bytes` parameter](../../stdlib.md#the-parameter-decides-the-role): `bytes`, or text — a `string`,
+`runes`, a `rune` or a `byte` — as the octets of its text. An array raises `invalid_argument_type`: `bytes(xs)`
+converts an array of octets.
 
 <a id="indent"></a>
-### `indent(data, prefix, indent) -> bytes`
+### `indent(bytes data, string prefix, string indent) bytes`
 
 Pretty-format JSON text with a line `prefix` and an `indent` per level.
 
-`data` is [bytes-compatible](../../stdlib.md#the-parameter-decides-the-role): `bytes`, a `string` or `runes`, or
-an array of octets (each an `int` in [0, 255], a `byte` or a `bool`; any other element raises).
+`data` is a [`bytes` parameter](../../stdlib.md#the-parameter-decides-the-role): `bytes`, or text — a `string`,
+`runes`, a `rune` or a `byte` — as the octets of its text. An array raises `invalid_argument_type`: `bytes(xs)`
+converts an array of octets.
 `prefix` and `indent` are text.

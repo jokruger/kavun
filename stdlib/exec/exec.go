@@ -55,17 +55,17 @@ func moduleExtras(m *core.ModuleBuilder) {
 
 // Prepare a command; configure it, then run it once.
 //
-// `name` is a `string`.
+// `name` and every argument are `string`s.
 //
-//kavun:fn exec slot=0 impure (name, ...args) -> exec.command
+//kavun:fn exec slot=0 impure func(string name, string ...args) exec.command
 func execExec(vm core.VM, args []core.Value) (core.Value, error) {
-	name, err := core.TextArg("exec.exec", "first", args[0])
+	name, err := core.TextArg("exec.exec", "name", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
 	var execArgs []string
-	for idx, arg := range args[1:] {
-		execArg, err := core.TextArg("exec.exec", fmt.Sprintf("args[%d]", idx), arg)
+	for _, arg := range args[1:] {
+		execArg, err := core.TextArg("exec.exec", "args", arg)
 		if err != nil {
 			return core.Undefined, err
 		}
@@ -78,9 +78,9 @@ func execExec(vm core.VM, args []core.Value) (core.Value, error) {
 //
 // `file` is a `string`.
 //
-//kavun:fn exec_look_path slot=1 impure (file) -> string
+//kavun:fn exec_look_path slot=1 impure func(string file) string
 func execLookPath(vm core.VM, args []core.Value) (core.Value, error) {
-	s1, err := core.TextArg("exec.exec_look_path", "first", args[0])
+	s1, err := core.TextArg("exec.exec_look_path", "file", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -95,23 +95,23 @@ func execLookPath(vm core.VM, args []core.Value) (core.Value, error) {
 //
 // `name` is a `string`, `argv` is an array of strings, `dir` is a `string` and `env` is an array of strings.
 //
-//kavun:fn start_process slot=2 impure (name, argv, dir, env) -> exec.process
+//kavun:fn start_process slot=2 impure func(string name, array argv, string dir, array env) exec.process
 func execStartProcess(vm core.VM, args []core.Value) (core.Value, error) {
-	name, err := core.TextArg("exec.start_process", "first", args[0])
+	name, err := core.TextArg("exec.start_process", "name", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
-	argv, err := StringsArg("exec.start_process", "second", args[1])
-	if err != nil {
-		return core.Undefined, err
-	}
-
-	dir, err := core.TextArg("exec.start_process", "third", args[2])
+	argv, err := StringsArg("exec.start_process", "argv", args[1])
 	if err != nil {
 		return core.Undefined, err
 	}
 
-	env, err := StringsArg("exec.start_process", "fourth", args[3])
+	dir, err := core.TextArg("exec.start_process", "dir", args[2])
+	if err != nil {
+		return core.Undefined, err
+	}
+
+	env, err := StringsArg("exec.start_process", "env", args[3])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -128,9 +128,10 @@ func execStartProcess(vm core.VM, args []core.Value) (core.Value, error) {
 
 // Answer the running process with that pid.
 //
-// `pid` is an `int`; a `pid` outside `1 … 2147483647` raises `invalid_value`, with or without a default. A pid that names no
-// process raises `key_not_found` (`(exec.get_process) pid 12345 not found in the running processes`), unless a default is given — then the default
-// is answered as-is. On Unix a process that exists but belongs to another user is found; what it lets you do with
+// `pid` is an `int`; a `pid` outside `1 … 2147483647` raises `invalid_value`, with or without a default. A pid that
+// names no process raises `key_not_found` (`(exec.get_process) pid 12345 not found in the running processes`), unless
+// a default is given — then the default is answered: an `exec.process`, or `undefined` to tell "no such process"
+// (another type raises `invalid_argument_type`, found or not). On Unix a process that exists but belongs to another user is found; what it lets you do with
 // it (`signal`, `kill`) is the operating system's decision. On Windows finding a process opens it, so one you may not
 // open raises `io` even with a default; so does every call on a platform that cannot tell a running process from a
 // missing one (`js`, `wasip1`, `plan9`).
@@ -146,12 +147,13 @@ func execStartProcess(vm core.VM, args []core.Value) (core.Value, error) {
 // exec.get_process(0, undefined)         // Error: invalid_value
 // ```
 //
-//kavun:fn get_process slot=4 impure (pid[, default]) -> exec.process
+//kavun:fn get_process slot=4 impure func(int pid[, exec.process ?default]) exec.process ?process
 func execGetProcess(vm core.VM, args []core.Value) (core.Value, error) {
-	if len(args) > 2 {
-		return core.Undefined, core.ErrArgCount
-	}
-	i1, err := core.IntArg("exec.get_process", "first", args[0])
+	var i1 int64
+	args, err := core.WithDefault(args, 1, core.ConvDefault("exec.get_process", processTypeName), func() (err error) {
+		i1, err = core.IntArg("exec.get_process", "pid", args[0])
+		return err
+	})
 	if err != nil {
 		return core.Undefined, err
 	}

@@ -29,23 +29,23 @@ st.success                 // => true
 
 ## Members
 
-- [`array([default]) -> array`](#array)
-- [`copy() -> exec.process`](#copy)
-- [`format([spec]) -> string`](#format)
-- [`freeze() -> exec.process`](#freeze)
-- [`is_true() -> bool`](#is_true)
-- [`kill() -> undefined`](#kill)
-- [`pid() -> int`](#pid)
-- [`release() -> undefined`](#release)
-- [`signal(sig) -> undefined`](#signal)
-- [`wait() -> record`](#wait)
+- [`array([array ?default]) array ?value`](#array)
+- [`copy() exec.process`](#copy)
+- [`format([string spec]) string`](#format)
+- [`freeze() exec.process`](#freeze)
+- [`is_true() bool`](#is_true)
+- [`kill() undefined`](#kill)
+- [`pid() int`](#pid)
+- [`release() undefined`](#release)
+- [`signal(int sig) undefined`](#signal)
+- [`wait() record`](#wait)
 
 <a id="array"></a>
-### `array([default]) -> array`
+### `array([array ?default]) array ?value`
 
 Answer a new one-element `array` holding the receiver.
 
-Total, so the default is never used.
+Total, so the default — an `array`, or `undefined` — is never used.
 
 ```go
 c := import("exec").exec("echo")
@@ -55,47 +55,47 @@ c.wait()
 ```
 
 <a id="copy"></a>
-### `copy() -> exec.process`
+### `copy() exec.process`
 
 Answer the process itself.
 
 <a id="format"></a>
-### `format([spec]) -> string`
+### `format([string spec]) string`
 
 Render the process per the [format mini-language](../../format_mini_language.md).
 
 <a id="freeze"></a>
-### `freeze() -> exec.process`
+### `freeze() exec.process`
 
 Answer the process itself; see [`copy`](#copy).
 
 <a id="is_true"></a>
-### `is_true() -> bool`
+### `is_true() bool`
 
 Report truthiness: a process is always truthy.
 
 <a id="kill"></a>
-### `kill() -> undefined`
+### `kill() undefined`
 
 Kill the process.
 
 <a id="pid"></a>
-### `pid() -> int`
+### `pid() int`
 
 Answer the process id.
 
 <a id="release"></a>
-### `release() -> undefined`
+### `release() undefined`
 
 Release the resources held for the process.
 
 <a id="signal"></a>
-### `signal(sig) -> undefined`
+### `signal(int sig) undefined`
 
 Send the signal `sig` to the process.
 
 <a id="wait"></a>
-### `wait() -> record`
+### `wait() record`
 
 Block until the process ends and answer the frozen record `{pid, exited, success, status}`.
 

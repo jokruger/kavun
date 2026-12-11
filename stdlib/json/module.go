@@ -30,13 +30,14 @@ import (
 
 // Decode JSON text (`bytes` or `string`) into a Kavun value.
 //
-// `data` is [bytes-compatible](kavun:doc/stdlib#the-parameter-decides-the-role): `bytes`, a `string` or `runes`, or
-// an array of octets (each an `int` in [0, 255], a `byte` or a `bool`; any other element raises).
+// `data` is a [`bytes` parameter](kavun:doc/stdlib#the-parameter-decides-the-role): `bytes`, or text — a `string`,
+// `runes`, a `rune` or a `byte` — as the octets of its text. An array raises `invalid_argument_type`: `bytes(xs)`
+// converts an array of octets.
 //
-//kavun:fn decode slot=0 pure (data) -> value
+//kavun:fn decode slot=0 pure func(bytes data) any
 func jsonDecode(vm core.VM, args []core.Value) (core.Value, error) {
 
-	b, err := core.OctetsArg("json.decode", "first", args[0])
+	b, err := core.OctetsArg("json.decode", "data", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -56,7 +57,7 @@ func jsonDecode(vm core.VM, args []core.Value) (core.Value, error) {
 
 // Encode a Kavun value as JSON bytes.
 //
-//kavun:fn encode slot=1 pure (value) -> bytes
+//kavun:fn encode slot=1 pure func(any value) bytes
 func jsonEncode(vm core.VM, args []core.Value) (core.Value, error) {
 
 	b, err := Encode(args[0])
@@ -70,12 +71,18 @@ func jsonEncode(vm core.VM, args []core.Value) (core.Value, error) {
 
 // Pretty-format JSON text with a line `prefix` and an `indent` per level.
 //
-// `data` is [bytes-compatible](kavun:doc/stdlib#the-parameter-decides-the-role): `bytes`, a `string` or `runes`, or
-// an array of octets (each an `int` in [0, 255], a `byte` or a `bool`; any other element raises).
+// `data` is a [`bytes` parameter](kavun:doc/stdlib#the-parameter-decides-the-role): `bytes`, or text — a `string`,
+// `runes`, a `rune` or a `byte` — as the octets of its text. An array raises `invalid_argument_type`: `bytes(xs)`
+// converts an array of octets.
 // `prefix` and `indent` are text.
 //
-//kavun:fn indent slot=2 pure (data, prefix, indent) -> bytes
+//kavun:fn indent slot=2 pure func(bytes data, string prefix, string indent) bytes
 func jsonIndent(vm core.VM, args []core.Value) (core.Value, error) {
+
+	b, err := core.OctetsArg("json.indent", "data", args[0])
+	if err != nil {
+		return core.Undefined, err
+	}
 
 	// a number is no prefix or indent its text spells (indent 2 is two spaces, not "2"): no string(x) hint
 	prefix, err := core.TextArg("json.indent", "prefix", args[1])
@@ -86,11 +93,6 @@ func jsonIndent(vm core.VM, args []core.Value) (core.Value, error) {
 	indent, err := core.TextArg("json.indent", "indent", args[2])
 	if err != nil {
 		return core.Undefined, core.WithoutHint(err)
-	}
-
-	b, err := core.OctetsArg("json.indent", "first", args[0])
-	if err != nil {
-		return core.Undefined, err
 	}
 
 	var dst bytes.Buffer
@@ -104,13 +106,14 @@ func jsonIndent(vm core.VM, args []core.Value) (core.Value, error) {
 
 // Escape JSON text for safe embedding in HTML.
 //
-// `data` is [bytes-compatible](kavun:doc/stdlib#the-parameter-decides-the-role): `bytes`, a `string` or `runes`, or
-// an array of octets (each an `int` in [0, 255], a `byte` or a `bool`; any other element raises).
+// `data` is a [`bytes` parameter](kavun:doc/stdlib#the-parameter-decides-the-role): `bytes`, or text — a `string`,
+// `runes`, a `rune` or a `byte` — as the octets of its text. An array raises `invalid_argument_type`: `bytes(xs)`
+// converts an array of octets.
 //
-//kavun:fn html_escape slot=3 pure (data) -> bytes
+//kavun:fn html_escape slot=3 pure func(bytes data) bytes
 func jsonHTMLEscape(vm core.VM, args []core.Value) (core.Value, error) {
 
-	b, err := core.OctetsArg("json.html_escape", "first", args[0])
+	b, err := core.OctetsArg("json.html_escape", "data", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}

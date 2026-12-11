@@ -51,9 +51,9 @@ var BuiltinFunctionNames []string
 // nothing), `record`, which has no members (`array(r)`, `dict(r)`, `record(r)`, and the components forms
 // `time(r)` / `date(r)`), and an embedder's own type, whose hooks answer when it declares no member.
 // - **The explicit fallback is the member form's**: `x.T(default)` answers the default instead of raising on a
-// failed conversion. The fallback is the *opt-out*: on every builtin type the member declares it `[T ?default]` —
-// a `T` or `undefined`, an accepted type converted and another raising `invalid_argument_type` —; on the
-// module-owned types it is taken as given. A default of the conversion's own type is answered **as-is** —
+// failed conversion. The fallback is the *opt-out*: on every builtin and module-owned type the member declares it
+// `[T ?default]` — a `T` or `undefined`, an accepted type converted and another raising `invalid_argument_type`. A
+// default of the conversion's own type is answered **as-is** —
 // a container default is **not** copied, unlike a converted value: nothing was converted, so nothing was
 // built. `undefined.array(def)` answers `def` itself; `array(def)` answers a new array. The free form takes
 // no fallback — `int("bad", 0)` raises `wrong_num_arguments`.
@@ -716,9 +716,10 @@ func builtinRecover(vm core.VM, args []core.Value) (core.Value, error) {
 // range(0, 10)                                 // range(start, stop[, step]) — sugar: 0..10, 0..10:step
 // ```
 //
-// `start`, `stop` and `step`, and the fields of a components record, are int parameters: an `int`, a `byte` or a
-// `bool` (0 / 1); a `float`, a `decimal` and text raise whatever their value (`int(f)`, `int(s)` convert). The range
-// literal `a..b` reads its bounds the same way.
+// `start`, `stop` and `step` are int parameters: an `int`, a `byte` or a `bool` (0 / 1); a `float`, a `decimal` and
+// text raise whatever their value (`int(f)`, `int(s)` convert). The range literal `a..b` reads its bounds the same
+// way. The fields of a components record are read the same way, but the record is the conversion's input: a field
+// of another type raises `conversion`, naming it (`r.start`).
 //
 // ```go
 // range(byte(1), 3)            // => range(1, 3)
@@ -726,7 +727,7 @@ func builtinRecover(vm core.VM, args []core.Value) (core.Value, error) {
 // range(int("1"), 3)           // => range(1, 3)
 // range(1.0, 3)                // Error: invalid_argument_type
 // range("1", 3)                // Error: invalid_argument_type
-// range({start: 1.5, stop: 4}) // Error: invalid_argument_type
+// range({start: 1.5, stop: 4}) // Error: conversion: r.start is float, not an int
 // 0.."2"                       // Error: invalid_argument_type
 // ```
 //
@@ -752,7 +753,7 @@ func builtinRange(vm core.VM, args []core.Value) (core.Value, error) {
 		default:
 			return core.Undefined, errs.NewParameterTypeError("range", "x", "range | dict | record", core.DeclaredTypeName(args[0]))
 		}
-		return core.RangeFromComponents(m)
+		return core.RangeFromComponents(core.StaticTypeName(args[0].Type), m) // "dict" / "record"
 	case 2, 3:
 	default:
 		return core.Undefined, core.ErrArgCount
@@ -891,14 +892,15 @@ func builtinFormat(vm core.VM, args []core.Value) (core.Value, error) {
 			if err != nil {
 				return core.Undefined, err
 			}
-			// the spec is a text parameter (string, runes, bytes, rune or byte), as for the format member
-			ref := fmt.Sprintf("args element %q", seg.SpecRefName) // a spec ref is an element of args
+			// the spec is text (string, runes, bytes, rune or byte), as for the format member; it is a part of the
+			// accepted args, so another type is a value check (core.PartError, P-28): invalid_value naming the part
+			ref := "args." + seg.SpecRefName
 			if tmpl.Mode == fspec.TemplateModeIndexed {
-				ref = fmt.Sprintf("args element %d", seg.SpecRefIndex)
+				ref = fmt.Sprintf("args[%d]", seg.SpecRefIndex)
 			}
 			specStr, err := core.TextArg("format", ref, refVal)
 			if err != nil {
-				return core.Undefined, err
+				return core.Undefined, core.PartError(err)
 			}
 			parsed, ferr := fspec.Parse(specStr)
 			if ferr != nil {
@@ -1166,7 +1168,7 @@ func builtinTime(vm core.VM, args []core.Value) (core.Value, error) {
 	// a record's components rebuild the instant, as dict.time() does for a dict; unknown keys
 	// raise inside TimeFromComponents, so a typo never silently means year 1
 	if len(args) == 1 && args[0].Type == value.Record {
-		t, err := core.TimeFromComponents((*core.Record)(args[0].Ptr).Elements)
+		t, err := core.TimeFromComponents("record", (*core.Record)(args[0].Ptr).Elements)
 		if err != nil {
 			return core.Undefined, err
 		}
@@ -1202,7 +1204,7 @@ func builtinDate(vm core.VM, args []core.Value) (core.Value, error) {
 	}
 	// a record's components build the date, as dict.date() does for a dict
 	if len(args) == 1 && args[0].Type == value.Record {
-		d, err := core.DateFromComponents((*core.Record)(args[0].Ptr).Elements)
+		d, err := core.DateFromComponents("record", (*core.Record)(args[0].Ptr).Elements)
 		if err != nil {
 			return core.Undefined, err
 		}

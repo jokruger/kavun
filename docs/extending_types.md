@@ -581,7 +581,7 @@ write instead ([conventions.md § Writing hints](conventions.md#writing-hints); 
 ```go
 // meterReadingTimes answers x.reading_times(n): the meter's reading times n, for a positive n.
 func meterReadingTimes(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
-	n, err := core.IntArg(id.String(), "first", args[0])
+	n, err := core.IntArg(id.String(), "n", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}

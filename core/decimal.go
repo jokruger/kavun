@@ -378,6 +378,7 @@ func NewDecimalValue(d dec128.Dec128) Value {
 // (1000.00d).allocate_equal_residual(7, 2, 7, "half_up") // Error: index_out_of_bounds: (allocate_equal_residual) 7 out of range [0, 6]
 // (100d).allocate([1, -1], 2)                        // Error: invalid_value: (allocate) ratio at index 1 is negative
 // (100d).allocate([0, 0], 2)                         // Error: invalid_value: (allocate) ratios must not all be zero
+// (100d).allocate([1, 1.5], 2)                       // Error: invalid_value: (allocate) argument ratios[1] expects type decimal, got float
 // (100d).allocate([], 2)                             // Error: invalid_value: (allocate) ratios must not be empty
 // ```
 //
@@ -1007,22 +1008,16 @@ func decimalCountArg(name, pos string, a Value) (int64, error) {
 // is a measured cost ceiling — 40 years of daily rests fit, a century does not.
 const decimalMaxRootDegree = 16384
 
-// decimalScaleModeArgs reads the trailing (scale, mode) pair every *_round member ends with, starting at args[i].
+// decimalScaleModeArgs reads the trailing (n, mode) pair every *_round member ends with, starting at args[i]:
+// ScaleModeArgs under the members' name for the scale, `n`.
 //
 // PURE by contract.
 func decimalScaleModeArgs(name string, args []Value, i int) (uint8, dec128.RoundingMode, error) {
-	scale, err := decimalScaleArg(name, "n", args[i])
-	if err != nil {
-		return 0, 0, err
-	}
-	mode, err := decimalModeArg(name, "mode", args[i+1])
-	if err != nil {
-		return 0, 0, err
-	}
-	return scale, mode, nil
+	return ScaleModeArgs(name, "n", args, i)
 }
 
-// decimalRatiosArg reads allocate()'s ratios: a non-empty array of decimal or int, none negative and not all zero.
+// decimalRatiosArg reads allocate()'s ratios: a non-empty array of decimal or int, none negative and not all zero; a
+// ratio of another type raises invalid_value naming it, `ratios[1]` (PartError).
 // These are checked here, before dec128 is called, because its Allocate answers a bare `false` with no reason.
 //
 // PURE by contract.
@@ -1040,9 +1035,9 @@ func decimalRatiosArg(name string, a Value) ([]dec128.Dec128, error) {
 	ratios := make([]dec128.Dec128, len(elems))
 	allZero := true
 	for i, e := range elems {
-		r, err := DecimalArg(name, fmt.Sprintf("ratios element %d", i), e)
+		r, err := DecimalArg(name, fmt.Sprintf("ratios[%d]", i), e)
 		if err != nil {
-			return nil, err
+			return nil, PartError(err) // the array is accepted; a ratio of another type is a value check (P-28)
 		}
 		if r.IsNegative() {
 			return nil, errs.NewInvalidValueError(fmt.Sprintf("(%s) ratio at index %d is negative", name, i))
@@ -1120,9 +1115,20 @@ func decimalShares(name string, d dec128.Dec128, scale uint8, shares []dec128.De
 // messages. DecimalArg (arg_readers.go) reads a decimal parameter; ScaleModeArgs reads the trailing (scale, mode)
 // pair at args[i]; decimalResult turns a NaN result into its raise (division_by_zero or invalid_value).
 
+// ScaleModeArgs reads the trailing (scale, mode) pair at args[i]; scale is the declared name of the scale parameter
+// (a member's `n`, a fin function's `scale`), the mode is `mode`.
+//
 // PURE by contract.
-func ScaleModeArgs(name string, args []Value, i int) (uint8, dec128.RoundingMode, error) {
-	return decimalScaleModeArgs(name, args, i)
+func ScaleModeArgs(name, scale string, args []Value, i int) (uint8, dec128.RoundingMode, error) {
+	s, err := decimalScaleArg(name, scale, args[i])
+	if err != nil {
+		return 0, 0, err
+	}
+	mode, err := decimalModeArg(name, "mode", args[i+1])
+	if err != nil {
+		return 0, 0, err
+	}
+	return s, mode, nil
 }
 
 // PURE by contract.

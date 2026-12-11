@@ -87,13 +87,17 @@ still spelled with `start > stop`: `10..1:3` is `10, 7, 4`. See [language.md](..
 
 ### From a components record
 
-`range(rec)` rebuilds a range from a record with keys `start`, `stop`, and optionally `step`; an unknown key
-raises. `components()` is the reverse direction. A `dict` with the same keys is accepted too.
+`range(rec)` rebuilds a range from a record with keys `start`, `stop`, and optionally `step`, each an `int`.
+The record is the conversion's input: an unknown key, a missing `start` or `stop` and a part that is no int raise
+`conversion`, naming the part (`r.start`). `components()` is the reverse direction. A `dict` with the same keys is
+accepted too (its parts named `d["start"]`).
 
 ```go
 range({start: 1, stop: 10, step: 2})        // => range(1, 10, 2)
 range({start: 1, stop: 5})                  // => range(1, 5) — step defaults to 1
-range({start: 1, stop: 5, bogus: 1})        // Error: invalid_value: unknown component "bogus"
+range({start: 1, stop: 5, bogus: 1})        // Error: conversion: cannot convert record to range: unknown component "bogus"
+range({start: 1})                           // Error: conversion: component stop is required
+range({start: 1.0, stop: 5})                // Error: conversion: r.start is float, not an int
 
 r := range(1, 10, 2)
 format(r.components())                      // => "{\"start\": 1, \"step\": 2, \"stop\": 10}"

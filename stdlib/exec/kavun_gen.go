@@ -11,44 +11,58 @@ import (
 // commandMethods is the exec.command type's member table,
 // generated from the directives in command_members.go.
 var commandMethods = []core.Method{
-	members.IsTrue:         core.NewPureMethod("()", commandIsTrue),
-	members.Format:         core.NewPureMethod("([spec])", commandFormat),
-	members.Copy:           core.NewPureMethod("()", commandCopy),
-	members.Freeze:         core.NewPureMethod("()", commandFreeze),
-	members.Array:          core.NewPureMethod("([default])", commandArray),
-	members.SetEnv:         core.NewMethod("(env)", commandSetEnv),
-	members.Wait:           core.NewMethod("()", commandWait),
-	members.Run:            core.NewMethod("()", commandRun),
-	members.Start:          core.NewMethod("()", commandStart),
-	members.Output:         core.NewMethod("()", commandOutput),
-	members.CombinedOutput: core.NewMethod("()", commandCombinedOutput),
-	members.Process:        core.NewMethod("()", commandProcess),
-	members.SetDir:         core.NewMethod("(d)", commandSetDir),
-	members.SetPath:        core.NewMethod("(p)", commandSetPath),
+	members.IsTrue: core.NewPureMethod("()", commandIsTrue).WithResult("bool"),
+	members.Format: core.NewPureMethod("([string spec])", commandFormat).WithResult("string"),
+	members.Copy:   core.NewPureMethod("()", commandCopy).WithResult("exec.command"),
+	members.Freeze: core.NewPureMethod("()", commandFreeze).WithResult("exec.command"),
+	members.Array: core.NewPureMethod(
+		"([array ?default])",
+		commandArray,
+	).WithResult("array ?value"),
+	members.SetEnv:         core.NewMethod("(array env)", commandSetEnv).WithResult("undefined"),
+	members.Wait:           core.NewMethod("()", commandWait).WithResult("undefined"),
+	members.Run:            core.NewMethod("()", commandRun).WithResult("undefined"),
+	members.Start:          core.NewMethod("()", commandStart).WithResult("undefined"),
+	members.Output:         core.NewMethod("()", commandOutput).WithResult("bytes"),
+	members.CombinedOutput: core.NewMethod("()", commandCombinedOutput).WithResult("bytes"),
+	members.Process:        core.NewMethod("()", commandProcess).WithResult("exec.process"),
+	members.SetDir:         core.NewMethod("(string d)", commandSetDir).WithResult("undefined"),
+	members.SetPath:        core.NewMethod("(string p)", commandSetPath).WithResult("undefined"),
 }
 
 // processMethods is the exec.process type's member table,
 // generated from the directives in process_members.go.
 var processMethods = []core.Method{
-	members.IsTrue:  core.NewPureMethod("()", processIsTrue),
-	members.Format:  core.NewPureMethod("([spec])", processFormat),
-	members.Copy:    core.NewPureMethod("()", processCopy),
-	members.Freeze:  core.NewPureMethod("()", processFreeze),
-	members.PID:     core.NewMethod("()", processPid),
-	members.Array:   core.NewPureMethod("([default])", processArray),
-	members.Kill:    core.NewMethod("()", processKill),
-	members.Signal:  core.NewMethod("(sig)", processSignal),
-	members.Wait:    core.NewMethod("()", processWait),
-	members.Release: core.NewMethod("()", processRelease),
+	members.IsTrue: core.NewPureMethod("()", processIsTrue).WithResult("bool"),
+	members.Format: core.NewPureMethod("([string spec])", processFormat).WithResult("string"),
+	members.Copy:   core.NewPureMethod("()", processCopy).WithResult("exec.process"),
+	members.Freeze: core.NewPureMethod("()", processFreeze).WithResult("exec.process"),
+	members.PID:    core.NewMethod("()", processPid).WithResult("int"),
+	members.Array: core.NewPureMethod(
+		"([array ?default])",
+		processArray,
+	).WithResult("array ?value"),
+	members.Kill:    core.NewMethod("()", processKill).WithResult("undefined"),
+	members.Signal:  core.NewMethod("(int sig)", processSignal).WithResult("undefined"),
+	members.Wait:    core.NewMethod("()", processWait).WithResult("record"),
+	members.Release: core.NewMethod("()", processRelease).WithResult("undefined"),
 }
 
 // init registers the exec module declared by the //kavun:module and //kavun:fn directives.
 func init() {
 	m := core.NewModule(value.ModuleExec, "exec", false)
-	m.Fn(members.Exec, 0, "(name, ...args)", execExec)
-	m.Fn(members.ExecLookPath, 1, "(file)", execLookPath)
-	m.Fn(members.StartProcess, 2, "(name, argv, dir, env)", execStartProcess)
-	m.Fn(members.GetProcess, 4, "(pid[, default])", execGetProcess)
+	m.Fn(members.Exec, 0, "(string name, string ...args)", execExec)
+	m.Returns(members.Exec, "exec.command")
+	m.Fn(members.ExecLookPath, 1, "(string file)", execLookPath)
+	m.Returns(members.ExecLookPath, "string")
+	m.Fn(
+		members.StartProcess, 2,
+		"(string name, array argv, string dir, array env)",
+		execStartProcess,
+	)
+	m.Returns(members.StartProcess, "exec.process")
+	m.Fn(members.GetProcess, 4, "(int pid[, exec.process ?default])", execGetProcess)
+	m.Returns(members.GetProcess, "exec.process ?process")
 	moduleExtras(m)
 	if err := m.Register(); err != nil {
 		panic(err)

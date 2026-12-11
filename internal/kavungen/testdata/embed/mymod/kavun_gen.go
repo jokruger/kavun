@@ -17,6 +17,13 @@ func init() {
 	m.Returns(gadget.MemberGadget, "gadget")
 	m.PureFn(members.Abs, 2, "(gadget g)", modAbs)
 	m.Returns(members.Abs, "int")
+	m.PureFn(
+		members.Clamp, 3,
+		"(int value_to_hold, int lower_bound_inclusive) | "+
+			"(int value_to_hold, int lower_bound_inclusive, int upper_bound_inclusive)",
+		modClamp,
+	)
+	m.Returns(members.Clamp, "int")
 	m.Const(gadget.MemberLabel, constLabel)
 	if err := m.Register(); err != nil {
 		panic(err)

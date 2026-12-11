@@ -64,11 +64,16 @@ the refusal's hint names the one to write wherever following it keeps the value.
 | text match (`contains`, `count`, `index`, `replace`, `split`, the `trim` set, the pad fill, … on `string` and `runes`) | text (`string`, `runes`, `bytes`), `rune`, `byte` | `invalid_argument_type` for an `int` (not every int is a code point: `rune(n)`), `bool`, `float`, `decimal` and every other type |
 | a key (`contains`, `count`, `keep`, `remove`, … on a `dict`; the `remove` builtins on a `dict` or `record`) | text, `rune`, `byte` — as `d[k]` reads a key | `invalid_argument_type` (`invalid_index_type` for the builtins and for `get` / `pick`, which read as the index does) for a number or a `bool` (`string(k)`) and every other type |
 | text (a path, a name, a command argument, an environment entry, a pattern, encoded text: `fs`, `os`, `exec`, `path`, `re`, `hex` / `base64` decoding, `json.indent`'s prefix and indent) | text (`string`, `runes`, `bytes`), `rune`, `byte` | `invalid_argument_type` for a number or a `bool` (`string(x)`, except where a number's text is no reading of the argument: encoded text, an indent) and every other type |
-| octets (data: `hex` / `base64` encoding, `json.decode` / `indent` / `html_escape`, `fs.file`'s `write` and `read` buffer) | `bytes`, `string`, `runes` (the octets of the text), an `array` whose elements store as `bytes` elements do — an `int` in [0, 255], a `byte`, a `bool` (0 / 1) | `invalid_argument_type` for an array element that is text or any other type (the message names the element), a number, a `bool` and every other type; `invalid_value` for an `int` element out of range (`hex.encode([256])`) |
+| octets (data: `hex` / `base64` encoding, `json.decode` / `indent` / `html_escape`, `fs.file`'s `write`) | `bytes`, `string`, `runes` (the octets of the text), `rune`, `byte` | `invalid_argument_type` for an `array` (`bytes(xs)` converts an array of octets), a number, a `bool` and every other type |
 
-A refusal reads as a script function's typed parameter refuses: `(math.sin) argument first expects type float, got
-decimal` — the role's declared type (`int`, `float`, `decimal`, `date`, `time`, `string` for text, `bytes` for octets,
-`byte` for an octet element) and the argument's type as a declaration writes it (`got runes` for a frozen runes,
+An argument of the declared type whose parts are not what the parameter takes — an `array` or a record whose parts
+must be of declared types: `exec`'s argv and environment, `fin`'s cash flows, table bands and solver — raises
+`invalid_value` naming the part (`(exec.command.set_env) argument env[1] expects type string, got int`): the type is
+accepted, a part of it is a value check ([design_principles.md § P-28](design_principles.md#p-28-a-declaration-is-the-real-contract)).
+
+A refusal reads as a script function's typed parameter refuses: `(math.sin) argument x expects type float, got
+decimal` — the role's declared type (`int`, `float`, `decimal`, `date`, `time`, `string` for text, `bytes` for octets)
+and the argument's type as a declaration writes it (`got runes` for a frozen runes,
 `got function` for any function).
 
 A `bytes` receiver's match members and `in` take text or a symbol, as `string`'s and `runes`' do: an `int` and a

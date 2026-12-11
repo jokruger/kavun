@@ -193,13 +193,17 @@ func NewStaticIntRangeValue(o *IntRange) Value {
 //
 // ### From a components record
 //
-// `range(rec)` rebuilds a range from a record with keys `start`, `stop`, and optionally `step`; an unknown key
-// raises. `components()` is the reverse direction. A `dict` with the same keys is accepted too.
+// `range(rec)` rebuilds a range from a record with keys `start`, `stop`, and optionally `step`, each an `int`.
+// The record is the conversion's input: an unknown key, a missing `start` or `stop` and a part that is no int raise
+// `conversion`, naming the part (`r.start`). `components()` is the reverse direction. A `dict` with the same keys is
+// accepted too (its parts named `d["start"]`).
 //
 // ```go
 // range({start: 1, stop: 10, step: 2})        // => range(1, 10, 2)
 // range({start: 1, stop: 5})                  // => range(1, 5) — step defaults to 1
-// range({start: 1, stop: 5, bogus: 1})        // Error: invalid_value: unknown component "bogus"
+// range({start: 1, stop: 5, bogus: 1})        // Error: conversion: cannot convert record to range: unknown component "bogus"
+// range({start: 1})                           // Error: conversion: component stop is required
+// range({start: 1.0, stop: 5})                // Error: conversion: r.start is float, not an int
 //
 // r := range(1, 10, 2)
 // format(r.components())                      // => "{\"start\": 1, \"step\": 2, \"stop\": 10}"
@@ -873,15 +877,17 @@ func intRangeTypeIterator(v Value) (Value, error) {
 	return NewIntRangeIteratorValue(o.Start, o.Stop, o.Step), nil
 }
 
-// RangeFromComponents rebuilds a range from {start, stop[, step]}: start and stop are required, step defaults
-// to 1, an unknown key raises. The way back from r.components().
-func RangeFromComponents(m map[string]Value) (Value, error) {
+// RangeFromComponents rebuilds a range from {start, stop[, step]}, the map of a record or a dict (from, its type
+// name) converted to a range: start and stop are required, step defaults to 1. The way back from r.components().
+// The map is the conversion's input: an unknown key, a missing required one or a part that is no int raises
+// conversion (componentsError).
+func RangeFromComponents(from string, m map[string]Value) (Value, error) {
 	// sorted, so several unknown keys always name the same one (see TimeFromComponents)
 	for _, k := range slices.Sorted(maps.Keys(m)) {
 		switch k {
 		case "start", "stop", "step":
 		default:
-			return Undefined, errs.NewInvalidValueError(fmt.Sprintf("(range) unknown component %q", k))
+			return Undefined, componentsError(from, "range", fmt.Sprintf("unknown component %q", k))
 		}
 	}
 	get := func(key string) (int64, bool, error) {
@@ -889,7 +895,7 @@ func RangeFromComponents(m map[string]Value) (Value, error) {
 		if !ok {
 			return 0, false, nil
 		}
-		i, err := IntArg("range", key, v)
+		i, err := componentInt(from, "range", key, v)
 		if err != nil {
 			return 0, false, err
 		}
@@ -900,14 +906,14 @@ func RangeFromComponents(m map[string]Value) (Value, error) {
 		return Undefined, err
 	}
 	if !ok {
-		return Undefined, errs.NewInvalidValueError("(range) component start is required")
+		return Undefined, componentsError(from, "range", "component start is required")
 	}
 	stop, ok, err := get("stop")
 	if err != nil {
 		return Undefined, err
 	}
 	if !ok {
-		return Undefined, errs.NewInvalidValueError("(range) component stop is required")
+		return Undefined, componentsError(from, "range", "component stop is required")
 	}
 	step, ok, err := get("step")
 	if err != nil {

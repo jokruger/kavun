@@ -188,7 +188,7 @@ func init() {
 			memberScaled: core.NewPureMethod("(x)", func(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 				n, ok := args[0].AsInt()
 				if !ok {
-					return core.Undefined, errs.NewInvalidArgumentTypeError(id.String(), "first", "int", args[0].TypeName())
+					return core.Undefined, errs.NewInvalidArgumentTypeError(id.String(), "x", "int", args[0].TypeName())
 				}
 				return core.IntValue(int64(v.Data) * n), nil
 			}),
@@ -433,7 +433,7 @@ func init() {
 			}
 			s1, ok := args[0].AsString()
 			if !ok {
-				return core.Undefined, errs.NewInvalidArgumentTypeError("StringArray.Call", "first", "string(compatible)", args[0].TypeName())
+				return core.Undefined, errs.NewInvalidArgumentTypeError("StringArray.Call", "s", "string(compatible)", args[0].TypeName())
 			}
 			o := toStringArray(v)
 			for i, v := range o.Value {

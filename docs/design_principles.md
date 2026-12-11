@@ -21,9 +21,7 @@ in the receiver, in a table, or in a searched range given as an argument; a calc
 answer is `invalid_value`. A miss raises (`not_found`; a positional
 or key read `index_out_of_bounds` / `key_not_found`, a conversion `conversion`) unless the member form's trailing
 `[default]` is given, answered instead — a value of the answer's type or `undefined` (another type raises
-`invalid_argument_type`; P-29), except on the module-owned types and the builtin modules' functions, which answer any
-value as given; the free
-form takes no default. `undefined` answers only a `?` slot (P-3) and
+`invalid_argument_type`; P-29); the free form takes no default. `undefined` answers only a `?` slot (P-3) and
 the absent parts of a structured answer, which stay loud through P-21.
 
 **Check.** Can this call, on bad input, answer something a script could mistake for a result? Is the failure misuse
@@ -122,6 +120,12 @@ name is a second operation hiding behind it.
 [1, 2].index(2)      // 1
 "ab".index('b')      // 1
 ```
+
+**Exception.** `re.pattern`'s `split(string s, int count = -1)` and `replace(string s, string repl)` share their
+names with the text members (`"a,b".split(",")`, `"ab".replace("a", "c")`) but not their shape or meaning: a pattern
+is an operation, not a sequence — its members take the subject text as their argument and the pattern is the
+separator or the match, so the receiver's role and the first argument's are swapped. The names are the regular
+expression vocabulary of every language that has one; a reader holding a pattern knows it is not text.
 
 **Pinned by.** `TestMemberTemplateParity` (the same parameter names and accepted counts), `TestFreeConversionParity`;
 that the parameters mean the same and are typed alike, by review (P-28).
@@ -519,8 +523,8 @@ naming rule. Every miss raise carries a hint naming the default (or the test) to
 
 **Check.** Can the member miss? Then does its template end in `[default]`, with nothing else optional or variadic?
 
-**Why.** A default takes any value, so only the argument count could tell it from a second value to look for or an
-option: in `xs.index(a, b)`, `b` would be a second needle under one reading and a fallback under the other, and the
+**Why.** A default is a value of the answer's type (P-29) — often the same type as a second value to look for or an
+option would be — so only the argument count could tell them apart: in `xs.index(a, b)`, `b` would be a second needle under one reading and a fallback under the other, and the
 reader could not tell which.
 
 ```go
@@ -530,9 +534,9 @@ import("fin").root(x => x - 20, 10, "half_even") // raises not_found; hint: test
 "ab".index_if(c => c > 'x')                      // raises not_found; hint: pass a default: index_if(fn, default), …
 ```
 
-**Exception.** `fin.dated_rates` / `fin.dated_charges` `.at(on[, fallback])` take a decimal `fallback`, not an
-any-value `default`: the answer feeds decimal calculations, so another type would only fail later, away from where
-it was passed.
+**Exception.** `fin.dated_rates` / `fin.dated_charges` `.at(on[, fallback])` take a `decimal` `fallback`, not a
+`[decimal ?default]`: the fallback takes no `undefined`, because `at` always answers a rate (an amount), which feeds
+decimal calculations (P-29's bullet).
 
 **Pinned by.** `TestLocatorMissRaises`, `TestEmptySequenceAggregatesRaise`, `TestMemberTemplateParity`,
 `TestMistakeCorpus` (every miss hint), `TestSituationalHintAdvice` (each hint followed); the one-reading shape by
@@ -668,7 +672,10 @@ joined — is `string` on a string and `runes` on runes; a **stored element** is
 accepted, text refused even of length 1: `push` adds symbols, `concat` joins text — `splice`'s items, which may be
 either, are `string | rune`); **one symbol that is matched or used as a fill** (the `trim` set, the pad fill,
 `contains_only`'s arguments, `pick`'s default) is a one-symbol `string` / `runes`, another length `invalid_value`.
-`bytes` has the same three roles over octets: a piece is `bytes`, a stored element a `byte` (an `int` in 0–255 and a
+An array or a record whose parts must be of declared types (`exec`'s argv, `fin`'s cash flows, a
+solver record) is declared `array` / `record | dict`; a part of another type is a restriction within it, a value
+check: `invalid_value` naming the part (`argument cf[2] expects type decimal, got string`). `bytes` has the same
+three roles over octets: a piece is `bytes`, a stored element a `byte` (an `int` in 0–255 and a
 `bool` accepted, as a declared `byte` takes them; `splice`'s items `bytes | byte`), one octet matched or used as a
 fill a one-octet `bytes`. A symbol given to a piece is the run of its octets, so a set mixes symbols and pieces on
 every text type. A shared member's argument may differ by type where the type's specifics require it, with the
@@ -698,7 +705,8 @@ b"ab".push(99)             // b"abc" — a stored element is a byte: an int in 0
 "ab".push("c")             // raises invalid_argument_type — push adds symbols; concat joins text
 ```
 
-**Exception.** Each with its reason in `nativeProbeExceptions` (`kavun_test.go`), the table the native probes read:
+**Exception.** Each with its reason in the table of the test that would otherwise refuse it (`kavun_test.go`):
+`nativeProbeExceptions`, the table the native probes read, unless the bullet names another:
 
 - an array's value forms (`contains`, `count`, `keep`, `remove`, `separate`, `index`, the `trim` set, `replace`'s
   `old`, …) refuse a function although their element parameter is `any`: a function is a test, which the `_if` form
@@ -714,7 +722,13 @@ b"ab".push(99)             // b"abc" — a stored element is a byte: an int in 0
   order raises the operator's `invalid_binary_operator` — whether two values order depends on both, which no type
   says;
 - the free `copy` and `freeze` take `any` but refuse `undefined` (`invalid_argument_type`): absence has no identity
-  to copy or freeze.
+  to copy or freeze;
+- `re.pattern.split` and `re.pattern.replace` keep the text members' names with another shape — the subject text is
+  their argument (P-5's exception; in `TestMemberTemplateParity`'s exception table);
+- `fs.file.read(bytes buffer)` fills its buffer in place, so it takes a mutable `bytes` only: text, which a `bytes`
+  slot converts to a new value nobody would see, and an array, which `bytes(xs)` would convert to one, raise
+  `invalid_value`, a frozen `bytes` `not_mutable` (a world effect: listed in `probeWorldEffects`, the probes do not
+  call it).
 
 **Pinned by.** Review: the validator of a change to a declaration and a periodic cold read, with the brief of
 [conventions.md § Reviewing declarations against the principles](conventions.md#reviewing-declarations-against-the-principles).
@@ -730,8 +744,8 @@ type, or `undefined` to tell "not found": declared `[T ?default]`, the result `T
 its input (the free `T(x)` takes `any`). The body reads the default before the operation runs, after the
 parameters before it (in order, as a script function's are checked), through the declared type's reader, so another
 type raises `invalid_argument_type` naming `default` whether a miss happens or not, and an accepted type is
-answered converted. Declared so on every builtin type; the module-owned types and the builtin modules' functions
-(`os.get_env`) answer any default as given.
+answered converted. Declared so on every builtin type, every module-owned type and every builtin module's function
+(`os.get_env(key[, string ?default]) string ?value`).
 
 **Check.** Is the default of the type the member answers, or `undefined`? Would a caller be surprised to get it back
 in place of an answer?
@@ -755,7 +769,11 @@ call that passed it.
   `any`, a range's `int`, a string's or a runes' one symbol, a bytes' one octet, declared `[string default]` /
   `[runes default]` / `[bytes default]` without `?`: a text has no undefined symbol);
 - a range's, a string's, a runes' and a bytes' `get` — one key answers an element, a key list an array of them: the
-  default is the element's type either way (`int | array ?value`, `rune | array ?value`, `byte | array ?value`).
+  default is the element's type either way (`int | array ?value`, `rune | array ?value`, `byte | array ?value`);
+- `fin.dated_rates.at` / `fin.dated_charges.at(date on[, decimal fallback]) decimal` — the fallback is not a default
+  in this sense, as `index`'s is: it is a fallback rate (an amount), because `at` is always expected to answer one,
+  which feeds decimal calculations; so it is a `decimal` and takes no `undefined` (P-24's exception, the same
+  reason).
 
 **Pinned by.** Review (as P-28). That each body reads its default as declared: the native probes, which give every
 default every probe value; the conversions: `TestFreeConversionParity`; the misses: `TestLocatorMissRaises`,

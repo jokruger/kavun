@@ -642,7 +642,7 @@ bytes("banana").count_if(func(x) { return x != b'a' })   // => 3
 Cut into pieces of the given widths, then what remains: `k` widths answer `k + 1` `bytes`.
 
 Each width is a count of octets, an int; an array or a range argument is a list of widths and contributes its
-elements (a list inside a list raises `invalid_argument_type`). The pieces are taken in order, and the last one
+elements (a list inside a list raises `invalid_value`). The pieces are taken in order, and the last one
 holds what remains after the last width — possibly empty — so the result always has one piece more than there are
 widths and nothing is dropped; `b.cut()` answers `[b.slice()]`. A width of `0` is an empty piece, a width of `1` a
 one-octet `bytes`. A negative width raises `invalid_value`, and a width past what remains raises

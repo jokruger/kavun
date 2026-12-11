@@ -522,6 +522,21 @@ func explicitHint(conv string) func() string {
 	return func() string { return h }
 }
 
+// octetsArrayHint is the hint of a bytes parameter given the array xs (OctetsArg): the explicit conversion bytes(xs)
+// where every element is an octet the conversion takes (octetElement: an int in [0, 255], a byte, a bool), none
+// otherwise — following it would raise.
+//
+// PURE by contract.
+func octetsArrayHint(xs Value) func() string {
+	for _, e := range (*Array)(xs.Ptr).Elements {
+		if _, ok, err := octetElement("bytes", e); !ok || err != nil {
+			return nil
+		}
+	}
+	h := hint.Fit("convert explicitly: bytes(xs)")
+	return func() string { return h }
+}
+
 // intParamHint is the hint of an int parameter given a (IntArg): int(s) for text, int(f) for a float, int(n) for a
 // decimal — where a holds an int exactly (readsAsInt); none otherwise (a fractional number: truncate or round? the
 // closure cannot know; a type whose int conversion is no reading of the argument).

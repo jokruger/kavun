@@ -32,18 +32,18 @@ an `int` duration (about ±292 years) raises `invalid_value`; a wrong count, `wr
 
 ## Functions
 
-- [`now() -> time`](#now)
-- [`since(t) -> int`](#since)
-- [`sleep(d) -> undefined`](#sleep)
-- [`until(t) -> int`](#until)
+- [`now() time`](#now)
+- [`since(time t) int`](#since)
+- [`sleep(int d) undefined`](#sleep)
+- [`until(time t) int`](#until)
 
 <a id="now"></a>
-### `now() -> time`
+### `now() time`
 
 Answer the current instant, in UTC.
 
 <a id="since"></a>
-### `since(t) -> int`
+### `since(time t) int`
 
 Answer the duration from `t` to now, in nanoseconds; `t` is a `time` parameter (a `time` only: unix seconds, a `date` and time text are converted with `time(x)`).
 
@@ -60,7 +60,7 @@ clock.since(time(d"0001-01-01"))                // Error: invalid_value
 ```
 
 <a id="sleep"></a>
-### `sleep(d) -> undefined`
+### `sleep(int d) undefined`
 
 Wait `d` nanoseconds, an `int` duration (`clock.sleep(2.seconds())`); zero or a negative duration returns at once.
 
@@ -81,7 +81,7 @@ clock.sleep("0")                                // Error: invalid_argument_type
 ```
 
 <a id="until"></a>
-### `until(t) -> int`
+### `until(time t) int`
 
 Answer the duration from now to `t`, in nanoseconds; `t` is a `time` parameter (a `time` only: unix seconds, a `date` and time text are converted with `time(x)`).
 

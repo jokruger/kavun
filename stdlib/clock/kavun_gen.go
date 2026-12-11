@@ -12,9 +12,13 @@ import (
 func init() {
 	m := core.NewModule(value.ModuleClock, "clock", false)
 	m.Fn(members.Now, 0, "()", clockNow)
-	m.Fn(members.Since, 1, "(t)", clockSince)
-	m.Fn(members.Until, 2, "(t)", clockUntil)
-	m.Fn(members.Sleep, 3, "(d)", clockSleep)
+	m.Returns(members.Now, "time")
+	m.Fn(members.Since, 1, "(time t)", clockSince)
+	m.Returns(members.Since, "int")
+	m.Fn(members.Until, 2, "(time t)", clockUntil)
+	m.Returns(members.Until, "int")
+	m.Fn(members.Sleep, 3, "(int d)", clockSleep)
+	m.Returns(members.Sleep, "undefined")
 	if err := m.Register(); err != nil {
 		panic(err)
 	}

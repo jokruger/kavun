@@ -11,46 +11,64 @@ import (
 // fileMethods is the fs.file type's member table,
 // generated from the directives in file_members.go.
 var fileMethods = []core.Method{
-	members.IsTrue:       core.NewPureMethod("()", fileIsTrue),
-	members.Format:       core.NewPureMethod("([spec])", fileFormat),
-	members.Copy:         core.NewPureMethod("()", fileCopy),
-	members.Freeze:       core.NewPureMethod("()", fileFreeze),
-	members.Array:        core.NewPureMethod("([default])", fileArray),
-	members.Name:         core.NewMethod("()", fileName),
-	members.Read:         core.NewMethod("(buffer)", fileRead),
-	members.Chdir:        core.NewMethod("()", fileChdir),
-	members.Stat:         core.NewMethod("()", fileStat),
-	members.Chmod:        core.NewMethod("(mode)", fileChmod),
-	members.Chown:        core.NewMethod("(uid, gid)", fileChown),
-	members.Close:        core.NewMethod("()", fileClose),
-	members.Write:        core.NewMethod("(data)", fileWrite),
-	members.WriteString:  core.NewMethod("(s)", fileWriteString),
-	members.Sync:         core.NewMethod("()", fileSync),
-	members.Seek:         core.NewMethod("(offset, whence)", fileSeek),
-	members.ReadDirNames: core.NewMethod("(n)", fileReadDirNames),
+	members.IsTrue:       core.NewPureMethod("()", fileIsTrue).WithResult("bool"),
+	members.Format:       core.NewPureMethod("([string spec])", fileFormat).WithResult("string"),
+	members.Copy:         core.NewPureMethod("()", fileCopy).WithResult("fs.file"),
+	members.Freeze:       core.NewPureMethod("()", fileFreeze).WithResult("fs.file"),
+	members.Array:        core.NewPureMethod("([array ?default])", fileArray).WithResult("array ?value"),
+	members.Name:         core.NewMethod("()", fileName).WithResult("string"),
+	members.Read:         core.NewMethod("(bytes buffer)", fileRead).WithResult("int"),
+	members.Chdir:        core.NewMethod("()", fileChdir).WithResult("undefined"),
+	members.Stat:         core.NewMethod("()", fileStat).WithResult("record"),
+	members.Chmod:        core.NewMethod("(int mode)", fileChmod).WithResult("undefined"),
+	members.Chown:        core.NewMethod("(int uid, int gid)", fileChown).WithResult("undefined"),
+	members.Close:        core.NewMethod("()", fileClose).WithResult("undefined"),
+	members.Write:        core.NewMethod("(bytes data)", fileWrite).WithResult("int"),
+	members.WriteString:  core.NewMethod("(string s)", fileWriteString).WithResult("int"),
+	members.Sync:         core.NewMethod("()", fileSync).WithResult("undefined"),
+	members.Seek:         core.NewMethod("(int offset, int whence)", fileSeek).WithResult("int"),
+	members.ReadDirNames: core.NewMethod("(int n)", fileReadDirNames).WithResult("array"),
 }
 
 // init registers the fs module declared by the //kavun:module, //kavun:fn and //kavun:const directives.
 func init() {
 	m := core.NewModule(value.ModuleFs, "fs", false)
-	m.Fn(members.Open, 0, "(path)", fsOpen)
-	m.Fn(members.OpenFile, 1, "(path, flag, perm)", fsOpenFile)
-	m.Fn(members.Create, 2, "(path)", fsCreate)
-	m.Fn(members.ReadFile, 3, "(path)", fsReadFile)
-	m.Fn(members.Stat, 4, "(path)", fsStat)
-	m.Fn(members.Mkdir, 5, "(path, perm)", fsMkdir)
-	m.Fn(members.MkdirAll, 6, "(path, perm)", fsMkdirAll)
-	m.Fn(members.Remove, 7, "(path)", fsRemove)
-	m.Fn(members.RemoveAll, 8, "(path)", fsRemoveAll)
-	m.Fn(members.Rename, 9, "(old_path, new_path)", fsRename)
-	m.Fn(members.Truncate, 10, "(path, size)", fsTruncate)
-	m.Fn(members.Chmod, 11, "(path, mode)", fsChmod)
-	m.Fn(members.Chown, 12, "(path, uid, gid)", fsChown)
-	m.Fn(members.Lchown, 13, "(path, uid, gid)", fsLchown)
-	m.Fn(members.Link, 14, "(old_path, new_path)", fsLink)
-	m.Fn(members.Symlink, 15, "(old_path, new_path)", fsSymlink)
-	m.Fn(members.ReadLink, 16, "(path)", fsReadlink)
+	m.Fn(members.Open, 0, "(string path)", fsOpen)
+	m.Returns(members.Open, "fs.file")
+	m.Fn(members.OpenFile, 1, "(string path, int flag, int perm)", fsOpenFile)
+	m.Returns(members.OpenFile, "fs.file")
+	m.Fn(members.Create, 2, "(string path)", fsCreate)
+	m.Returns(members.Create, "fs.file")
+	m.Fn(members.ReadFile, 3, "(string path)", fsReadFile)
+	m.Returns(members.ReadFile, "bytes")
+	m.Fn(members.Stat, 4, "(string path)", fsStat)
+	m.Returns(members.Stat, "record")
+	m.Fn(members.Mkdir, 5, "(string path, int perm)", fsMkdir)
+	m.Returns(members.Mkdir, "undefined")
+	m.Fn(members.MkdirAll, 6, "(string path, int perm)", fsMkdirAll)
+	m.Returns(members.MkdirAll, "undefined")
+	m.Fn(members.Remove, 7, "(string path)", fsRemove)
+	m.Returns(members.Remove, "undefined")
+	m.Fn(members.RemoveAll, 8, "(string path)", fsRemoveAll)
+	m.Returns(members.RemoveAll, "undefined")
+	m.Fn(members.Rename, 9, "(string old_path, string new_path)", fsRename)
+	m.Returns(members.Rename, "undefined")
+	m.Fn(members.Truncate, 10, "(string path, int size)", fsTruncate)
+	m.Returns(members.Truncate, "undefined")
+	m.Fn(members.Chmod, 11, "(string path, int mode)", fsChmod)
+	m.Returns(members.Chmod, "undefined")
+	m.Fn(members.Chown, 12, "(string path, int uid, int gid)", fsChown)
+	m.Returns(members.Chown, "undefined")
+	m.Fn(members.Lchown, 13, "(string path, int uid, int gid)", fsLchown)
+	m.Returns(members.Lchown, "undefined")
+	m.Fn(members.Link, 14, "(string old_path, string new_path)", fsLink)
+	m.Returns(members.Link, "undefined")
+	m.Fn(members.Symlink, 15, "(string old_path, string new_path)", fsSymlink)
+	m.Returns(members.Symlink, "undefined")
+	m.Fn(members.ReadLink, 16, "(string path)", fsReadlink)
+	m.Returns(members.ReadLink, "string")
 	m.Fn(members.TempDir, 17, "()", fsTempDir)
+	m.Returns(members.TempDir, "string")
 	m.Const(members.ModeAppend, constModeAppend)
 	m.Const(members.ModeCharDevice, constModeCharDevice)
 	m.Const(members.ModeDevice, constModeDevice)

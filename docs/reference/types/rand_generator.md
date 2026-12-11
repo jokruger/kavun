@@ -47,31 +47,31 @@ no `string()`.
 
 ## Members
 
-- [`array([default]) -> array`](#array)
-- [`copy() -> rand.generator`](#copy)
-- [`draw_bytes(n) -> bytes`](#draw_bytes)
-- [`draw_exp() -> float`](#draw_exp)
-- [`draw_float() -> float` / `draw_float(hi) -> float` / `draw_float(lo, hi) -> float`](#draw_float)
-- [`draw_int() -> int` / `draw_int(hi) -> int` / `draw_int(lo, hi) -> int`](#draw_int)
-- [`draw_norm() -> float`](#draw_norm)
-- [`draw_perm(n) -> array`](#draw_perm)
-- [`format([spec]) -> string`](#format)
-- [`freeze() -> rand.generator`](#freeze)
-- [`is_true() -> bool`](#is_true)
+- [`array([array ?default]) array ?value`](#array)
+- [`copy() rand.generator`](#copy)
+- [`draw_bytes(int n) bytes`](#draw_bytes)
+- [`draw_exp() float`](#draw_exp)
+- [`draw_float() float` / `draw_float(float hi) float` / `draw_float(float lo, float hi) float`](#draw_float)
+- [`draw_int() int` / `draw_int(int hi) int` / `draw_int(int lo, int hi) int`](#draw_int)
+- [`draw_norm() float`](#draw_norm)
+- [`draw_perm(int n) array`](#draw_perm)
+- [`format([string spec]) string`](#format)
+- [`freeze() rand.generator`](#freeze)
+- [`is_true() bool`](#is_true)
 
 <a id="array"></a>
-### `array([default]) -> array`
+### `array([array ?default]) array ?value`
 
 Answer a new one-element `array` holding the receiver.
 
-Total, so the default is never used.
+Total, so the default — an `array`, or `undefined` — is never used.
 
 ```go
 import("rand").generator(1).array().len()   // => 1
 ```
 
 <a id="copy"></a>
-### `copy() -> rand.generator`
+### `copy() rand.generator`
 
 Answer an independent clone at the same state for a seeded generator; an entropy generator answers itself.
 
@@ -79,46 +79,46 @@ The seeded clone and the original then draw the same sequence, and generate the 
 identifiers: the module's ordering state is copied with the source.
 
 <a id="draw_bytes"></a>
-### `draw_bytes(n) -> bytes`
+### `draw_bytes(int n) bytes`
 
 Draw `n` random octets (`1 ≤ n ≤` the sequence ceiling).
 
 <a id="draw_exp"></a>
-### `draw_exp() -> float`
+### `draw_exp() float`
 
 Draw from the exponential distribution (rate 1).
 
 <a id="draw_float"></a>
-### `draw_float() -> float` / `draw_float(hi) -> float` / `draw_float(lo, hi) -> float`
+### `draw_float() float` / `draw_float(float hi) float` / `draw_float(float lo, float hi) float`
 
 Draw a float in [0, 1), [0, hi) or [lo, hi); bounds must be finite and non-empty.
 
 <a id="draw_int"></a>
-### `draw_int() -> int` / `draw_int(hi) -> int` / `draw_int(lo, hi) -> int`
+### `draw_int() int` / `draw_int(int hi) int` / `draw_int(int lo, int hi) int`
 
 Draw an int in [0, 2^63), [0, hi) or [lo, hi); an empty range raises `invalid_value`.
 
 <a id="draw_norm"></a>
-### `draw_norm() -> float`
+### `draw_norm() float`
 
 Draw from the standard normal distribution (mean 0, deviation 1).
 
 <a id="draw_perm"></a>
-### `draw_perm(n) -> array`
+### `draw_perm(int n) array`
 
 Draw a random permutation of `0…n-1`.
 
 <a id="format"></a>
-### `format([spec]) -> string`
+### `format([string spec]) string`
 
 Render the generator by its source: `<rand.generator:seeded>` or `<rand.generator:entropy>`.
 
 <a id="freeze"></a>
-### `freeze() -> rand.generator`
+### `freeze() rand.generator`
 
 Answer the generator itself.
 
 <a id="is_true"></a>
-### `is_true() -> bool`
+### `is_true() bool`
 
 Report truthiness: a generator is always truthy.

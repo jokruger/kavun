@@ -9,7 +9,6 @@ import (
 
 	"github.com/jokruger/kavun/core"
 	"github.com/jokruger/kavun/core/value"
-	"github.com/jokruger/kavun/errs"
 	"github.com/jokruger/kavun/fspec"
 )
 
@@ -51,7 +50,7 @@ func NewTieredChargesFrom(ctx string, args []core.Value) (core.Value, error) {
 // tieredChargesFrom is NewTieredChargesFrom's body, also the fin.tiered_charges table entry's: it refuses a count
 // with core.ErrArgCount, which only a dispatcher (or the exported wrapper) may translate.
 func tieredChargesFrom(ctx string, args []core.Value) (core.Value, error) {
-	if len(args) == 1 && (args[0].Type == value.String || args[0].Type == value.Runes) {
+	if len(args) == 1 && isTableText(args[0]) {
 		text, err := tableText(ctx, args[0])
 		if err != nil {
 			return core.Undefined, err
@@ -65,13 +64,13 @@ func tieredChargesFrom(ctx string, args []core.Value) (core.Value, error) {
 	switch len(args) {
 	case 1:
 		// the text reading: anything but text is the wrong type for it, never the wrong count
-		return core.Undefined, errs.NewInvalidArgumentTypeError(ctx, "first (text)", "string or runes", args[0].TypeName())
+		return core.Undefined, core.ParamTypeError(ctx, "text", "string", args[0])
 	case 3:
 	default:
 		return core.Undefined, core.ErrArgCount
 	}
 	var bands []fin128.ChargeBand
-	err := bandArray(ctx, args[0], func(at string, e core.Value) error {
+	err := bandArray(ctx, "bands", "array", args[0], func(at string, e core.Value) error {
 		m, err := recordFields(ctx, at, e, "from", "rate", "fixed")
 		if err != nil {
 			return err

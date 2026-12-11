@@ -30,30 +30,30 @@ f.close()
 
 ## Members
 
-- [`array([default]) -> array`](#array)
-- [`chdir() -> undefined`](#chdir)
-- [`chmod(mode) -> undefined`](#chmod)
-- [`chown(uid, gid) -> undefined`](#chown)
-- [`close() -> undefined`](#close)
-- [`copy() -> fs.file`](#copy)
-- [`format([spec]) -> string`](#format)
-- [`freeze() -> fs.file`](#freeze)
-- [`is_true() -> bool`](#is_true)
-- [`name() -> string`](#name)
-- [`read(buffer) -> int`](#read)
-- [`read_dir_names(n) -> [string]`](#read_dir_names)
-- [`seek(offset, whence) -> int`](#seek)
-- [`stat() -> record`](#stat)
-- [`sync() -> undefined`](#sync)
-- [`write(data) -> int`](#write)
-- [`write_string(s) -> int`](#write_string)
+- [`array([array ?default]) array ?value`](#array)
+- [`chdir() undefined`](#chdir)
+- [`chmod(int mode) undefined`](#chmod)
+- [`chown(int uid, int gid) undefined`](#chown)
+- [`close() undefined`](#close)
+- [`copy() fs.file`](#copy)
+- [`format([string spec]) string`](#format)
+- [`freeze() fs.file`](#freeze)
+- [`is_true() bool`](#is_true)
+- [`name() string`](#name)
+- [`read(bytes buffer) int`](#read)
+- [`read_dir_names(int n) array`](#read_dir_names)
+- [`seek(int offset, int whence) int`](#seek)
+- [`stat() record`](#stat)
+- [`sync() undefined`](#sync)
+- [`write(bytes data) int`](#write)
+- [`write_string(string s) int`](#write_string)
 
 <a id="array"></a>
-### `array([default]) -> array`
+### `array([array ?default]) array ?value`
 
 Answer a new one-element `array` holding the receiver.
 
-Total, so the default is never used.
+Total, so the default — an `array`, or `undefined` — is never used.
 
 ```go
 f := import("fs").create("array.txt")
@@ -62,84 +62,89 @@ f.close()
 ```
 
 <a id="chdir"></a>
-### `chdir() -> undefined`
+### `chdir() undefined`
 
 Make this directory the working directory.
 
 <a id="chmod"></a>
-### `chmod(mode) -> undefined`
+### `chmod(int mode) undefined`
 
 Set the file's permission bits.
 
 <a id="chown"></a>
-### `chown(uid, gid) -> undefined`
+### `chown(int uid, int gid) undefined`
 
 Set the file's owner and group.
 
 <a id="close"></a>
-### `close() -> undefined`
+### `close() undefined`
 
 Close the file.
 
 <a id="copy"></a>
-### `copy() -> fs.file`
+### `copy() fs.file`
 
 Answer the file itself.
 
 <a id="format"></a>
-### `format([spec]) -> string`
+### `format([string spec]) string`
 
 Render the file per the [format mini-language](../../format_mini_language.md).
 
 <a id="freeze"></a>
-### `freeze() -> fs.file`
+### `freeze() fs.file`
 
 Answer the file itself; see [`copy`](#copy).
 
 <a id="is_true"></a>
-### `is_true() -> bool`
+### `is_true() bool`
 
 Report truthiness: a file is always truthy.
 
 <a id="name"></a>
-### `name() -> string`
+### `name() string`
 
 Answer the path the file was opened with.
 
 <a id="read"></a>
-### `read(buffer) -> int`
+### `read(bytes buffer) int`
 
 Fill a `bytes` buffer from the file and answer the count read.
 
-<a id="read_dir_names"></a>
-### `read_dir_names(n) -> [string]`
+The buffer is filled in place, so it is a mutable `bytes`: text, which a `bytes` parameter takes as a new value of
+its octets, and an array, which `bytes(xs)` would convert to a new value, would be a copy nobody sees — each
+raises `invalid_value`; a frozen `bytes` raises `not_mutable`.
 
-Answer up to `n` entry names of a directory (`n <= 0`: all).
+<a id="read_dir_names"></a>
+### `read_dir_names(int n) array`
+
+Answer up to `n` entry names of a directory, an array of `string`s (`n <= 0`: all).
 
 <a id="seek"></a>
-### `seek(offset, whence) -> int`
+### `seek(int offset, int whence) int`
 
 Move to `offset` from `whence` (`fs.seek_set`, `fs.seek_cur` or `fs.seek_end`) and answer the new offset.
 
 <a id="stat"></a>
-### `stat() -> record`
+### `stat() record`
 
 Answer the frozen record `{name, mtime, size, mode, directory}`, as `fs.stat` does.
 
 <a id="sync"></a>
-### `sync() -> undefined`
+### `sync() undefined`
 
 Flush the file's writes to storage.
 
 <a id="write"></a>
-### `write(data) -> int`
+### `write(bytes data) int`
 
 Write `data` and answer the count written.
 
-`data` is [bytes-compatible](../../stdlib.md#the-parameter-decides-the-role): `bytes`, a `string` or `runes`, or
-an array of octets (each an `int` in [0, 255], a `byte` or a `bool`; any other element raises).
+`data` is a [`bytes` parameter](../../stdlib.md#the-parameter-decides-the-role): `bytes`, or text — a `string`,
+`runes`, a `rune` or a `byte` — as the octets of its text. An array raises `invalid_argument_type`: `bytes(xs)`
+converts an array of octets.
 
 <a id="write_string"></a>
-### `write_string(s) -> int`
+### `write_string(string s) int`
 
 Write the text `s` and answer the count written; see [`write`](#write).

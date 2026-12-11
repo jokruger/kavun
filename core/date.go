@@ -84,6 +84,8 @@ func DateOf(v Value) civil.Date {
 // date("2026-02-30")                  // Error: conversion: ...: day 30 out of range 1..28
 // date("2026-01-31T00:00:00Z")        // Error: conversion: ...: unexpected text (a date has no clock or zone) at offset 10
 // date({year: 2026, month: 2, day: 29})   // Error: invalid_value: (date) day 29 out of range 1..28
+// date({year: 2026, mon: 2})             // Error: conversion: cannot convert record to date: unknown component "mon"
+// date({year: 2026, month: "2"})          // Error: conversion: r.month is string, not an int — hint: int(s)
 // date(3652059)                       // Error: conversion: cannot convert int to date — one day past 9999-12-31
 // ```
 //
@@ -447,14 +449,16 @@ func textParseDateMember(name, from, text string, args []Value) (Value, error) {
 	return Undefined, errs.NewConversionError(from, name, err.Error())
 }
 
-// DateFromComponents rebuilds a date from {year, month, day}: every key optional (defaulting to date()'s part),
-// an unknown key raises, nothing normalizes. The way back from d.components().
-func DateFromComponents(m map[string]Value) (civil.Date, error) {
+// DateFromComponents rebuilds a date from {year, month, day}, the map of a record or a dict (from, its type name)
+// converted to a date: every key optional (defaulting to date()'s part), nothing normalizes. The way back from
+// d.components(). The map is the conversion's input: an unknown key or a part that is no int raises conversion
+// (componentsError).
+func DateFromComponents(from string, m map[string]Value) (civil.Date, error) {
 	for _, k := range slices.Sorted(maps.Keys(m)) {
 		switch k {
 		case "year", "month", "day":
 		default:
-			return civil.Date{}, errs.NewInvalidValueError(fmt.Sprintf("(date) unknown component %q", k))
+			return civil.Date{}, componentsError(from, "date", fmt.Sprintf("unknown component %q", k))
 		}
 	}
 	part := func(key string, dflt int64) (int, error) {
@@ -462,7 +466,7 @@ func DateFromComponents(m map[string]Value) (civil.Date, error) {
 		if !ok {
 			return int(dflt), nil
 		}
-		n, err := IntArg("date", key, v)
+		n, err := componentInt(from, "date", key, v)
 		if err != nil {
 			return 0, err
 		}

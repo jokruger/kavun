@@ -50,7 +50,7 @@ func mustDate(t *testing.T, y, m, d int) civil.Date {
 func checkArgCells[T any](t *testing.T, read func(name, pos string, a core.Value) (T, error), eq func(got T, want any) bool, cells []argCell) {
 	t.Helper()
 	for _, c := range cells {
-		got, err := read("f", "first", c.arg)
+		got, err := read("f", "x", c.arg)
 		if c.kind == argOK {
 			require.NoError(t, err, c.name)
 			require.True(t, eq(got, c.want), "%s: got %v, want %v", c.name, got, c.want)
@@ -74,7 +74,7 @@ func TestIntArg(t *testing.T) {
 		{"byte", core.ByteValue(200), int64(200), argOK, ""},
 		{"true", core.BoolValue(true), int64(1), argOK, ""},
 		{"false", core.BoolValue(false), int64(0), argOK, ""},
-		{"whole float", core.FloatValue(2.0), nil, argType, "(f) argument first expects type int, got float"},
+		{"whole float", core.FloatValue(2.0), nil, argType, "(f) argument x expects type int, got float"},
 		{"fractional float", core.FloatValue(2.5), nil, argType, "got float"},
 		{"NaN float", core.FloatValue(math.NaN()), nil, argType, "got float"},
 		{"whole decimal", decArg("3.00"), nil, argType, "expects type int, got decimal"},
@@ -102,12 +102,12 @@ func TestFloatArg(t *testing.T) {
 		{"int", core.IntValue(3), 3.0, argOK, ""},
 		{"int 2^53", core.IntValue(1 << 53), float64(1 << 53), argOK, ""},
 		{"int -2^53", core.IntValue(-(1 << 53)), -float64(1 << 53), argOK, ""},
-		{"int 2^53+1", core.IntValue(1<<53 + 1), nil, argValue, "(f) argument first is not exactly representable as a float, got 9007199254740993"},
+		{"int 2^53+1", core.IntValue(1<<53 + 1), nil, argValue, "(f) argument x is not exactly representable as a float, got 9007199254740993"},
 		{"int -2^53-1", core.IntValue(-(1 << 53) - 1), nil, argValue, "not exactly representable"},
 		{"byte", core.ByteValue(7), 7.0, argOK, ""},
 		{"true", core.BoolValue(true), 1.0, argOK, ""},
 		{"false", core.BoolValue(false), 0.0, argOK, ""},
-		{"float text", core.NewStringValue("1.5"), nil, argType, "(f) argument first expects type float, got string"},
+		{"float text", core.NewStringValue("1.5"), nil, argType, "(f) argument x expects type float, got string"},
 		{"float runes", core.NewRunesValue([]rune("0.25"), false), nil, argType, "got runes"},
 		{"decimal", decArg("1.5"), nil, argType, "expects type float, got decimal"},
 		{"bytes", core.NewBytesValue([]byte("1"), false), nil, argType, "got bytes"},
@@ -129,7 +129,7 @@ func TestDecimalArg(t *testing.T) {
 		{"byte", core.ByteValue(9), "9", argOK, ""},
 		{"true", core.BoolValue(true), "1", argOK, ""},
 		{"false", core.BoolValue(false), "0", argOK, ""},
-		{"decimal text", core.NewStringValue("5.250"), nil, argType, "(f) argument first expects type decimal, got string"},
+		{"decimal text", core.NewStringValue("5.250"), nil, argType, "(f) argument x expects type decimal, got string"},
 		{"decimal runes", core.NewRunesValue([]rune("12.5"), true), nil, argType, "got runes"},
 		{"float", core.FloatValue(0.1), nil, argType, "expects type decimal, got float"},
 		{"bytes", core.NewBytesValue([]byte("1"), false), nil, argType, "got bytes"},
@@ -144,10 +144,10 @@ func TestDateArg(t *testing.T) {
 	d := mustDate(t, 2026, 3, 1)
 	checkArgCells(t, core.DateArg, func(got civil.Date, want any) bool { return got == want.(civil.Date) }, []argCell{
 		{"date", core.DateValue(d), d, argOK, ""},
-		{"epoch days", core.IntValue(int64(d.Days())), nil, argType, "(f) argument first expects type date, got int"},
+		{"epoch days", core.IntValue(int64(d.Days())), nil, argType, "(f) argument x expects type date, got int"},
 		{"date text", core.NewStringValue("2026-03-01"), nil, argType, "expects type date, got string"},
 		{"date runes", core.NewRunesValue([]rune("2026-03-01"), false), nil, argType, "got runes"},
-		{"time", core.NewTimeValue(time.Unix(0, 0).UTC()), nil, argType, "(f) argument first expects type date, got time"},
+		{"time", core.NewTimeValue(time.Unix(0, 0).UTC()), nil, argType, "(f) argument x expects type date, got time"},
 		{"float", core.FloatValue(1.0), nil, argType, "got float"},
 		{"decimal", decArg("1"), nil, argType, "got decimal"},
 		{"byte", core.ByteValue(1), nil, argType, "got byte"},
@@ -159,10 +159,10 @@ func TestDateArg(t *testing.T) {
 
 // A time given to a date parameter is refused with the conversion to write as the hint; the message is the fact.
 func TestDateArgTimeHint(t *testing.T) {
-	_, err := core.DateArg("f", "first", core.NewTimeValue(time.Unix(0, 0).UTC()))
+	_, err := core.DateArg("f", "x", core.NewTimeValue(time.Unix(0, 0).UTC()))
 	e := errs.AsError(err)
 	require.True(t, e != nil && e.Hint != nil)
-	require.Equal(t, "(f) argument first expects type date, got time", e.Message)
+	require.Equal(t, "(f) argument x expects type date, got time", e.Message)
 	require.Equal(t, "convert a time with t.date() or t.date_in(zone)", e.Hint())
 }
 
@@ -171,7 +171,7 @@ func TestTimeArg(t *testing.T) {
 	at := time.Date(2026, 3, 1, 12, 30, 0, 0, time.UTC)
 	checkArgCells(t, core.TimeArg, func(got time.Time, want any) bool { return got.Equal(want.(time.Time)) }, []argCell{
 		{"time", core.NewTimeValue(at), at, argOK, ""},
-		{"unix seconds", core.IntValue(at.Unix()), nil, argType, "(f) argument first expects type time, got int"},
+		{"unix seconds", core.IntValue(at.Unix()), nil, argType, "(f) argument x expects type time, got int"},
 		{"float unix seconds", core.FloatValue(1.5), nil, argType, "got float"},
 		{"decimal unix seconds", decArg("1.000000001"), nil, argType, "got decimal"},
 		{"date", core.DateValue(mustDate(t, 2026, 3, 1)), nil, argType, "expects type time, got date"},
@@ -194,7 +194,7 @@ func TestTextArg(t *testing.T) {
 		{"bytes", core.NewBytesValue([]byte("ab"), false), "ab", argOK, ""},
 		{"rune", core.RuneValue('ñ'), "ñ", argOK, ""},
 		{"byte", core.ByteValue('a'), "a", argOK, ""},
-		{"int", core.IntValue(12), nil, argType, "(f) argument first expects type string, got int"},
+		{"int", core.IntValue(12), nil, argType, "(f) argument x expects type string, got int"},
 		{"float", core.FloatValue(1.5), nil, argType, "got float"},
 		{"decimal", decArg("1"), nil, argType, "got decimal"},
 		{"bool", core.BoolValue(true), nil, argType, "got bool"},
@@ -224,40 +224,40 @@ func TestParamRefusalHints(t *testing.T) {
 		arg  core.Value
 		hint string
 	}{
-		{"int ← int text", func(a core.Value) error { _, err := core.IntArg("f", "first", a); return err }, core.NewStringValue("3"), "convert explicitly: int(s)"},
-		{"int ← int runes", func(a core.Value) error { _, err := core.IntArg("f", "first", a); return err }, core.NewRunesValue([]rune("3"), false), "convert explicitly: int(s)"},
-		{"int ← whole float", func(a core.Value) error { _, err := core.IntArg("f", "first", a); return err }, core.FloatValue(2.0), "convert explicitly: int(f)"},
-		{"int ← whole decimal", func(a core.Value) error { _, err := core.IntArg("f", "first", a); return err }, decArg("3.00"), "convert explicitly: int(n)"},
-		{"int ← fractional float", func(a core.Value) error { _, err := core.IntArg("f", "first", a); return err }, core.FloatValue(2.5), ""},
-		{"int ← float past int", func(a core.Value) error { _, err := core.IntArg("f", "first", a); return err }, core.FloatValue(1e19), ""},
-		{"int ← float text", func(a core.Value) error { _, err := core.IntArg("f", "first", a); return err }, core.NewStringValue("3.0"), ""},
-		{"int ← rune", func(a core.Value) error { _, err := core.IntArg("f", "first", a); return err }, core.RuneValue('3'), ""},
-		{"float ← float text", func(a core.Value) error { _, err := core.FloatArg("f", "first", a); return err }, core.NewStringValue("1.5"), "convert explicitly: float(s)"},
-		{"float ← inf text", func(a core.Value) error { _, err := core.FloatArg("f", "first", a); return err }, core.NewStringValue("inf"), ""},
-		{"float ← bad text", func(a core.Value) error { _, err := core.FloatArg("f", "first", a); return err }, core.NewStringValue("x"), ""},
-		{"float ← decimal", func(a core.Value) error { _, err := core.FloatArg("f", "first", a); return err }, decArg("0.5"), ""},
-		{"float ← int past 2^53", func(a core.Value) error { _, err := core.FloatArg("f", "first", a); return err }, core.IntValue(1<<53 + 1), ""},
-		{"decimal ← decimal text", func(a core.Value) error { _, err := core.DecimalArg("f", "first", a); return err }, core.NewStringValue("0.005"), "convert explicitly: decimal(s)"},
-		{"decimal ← bad text", func(a core.Value) error { _, err := core.DecimalArg("f", "first", a); return err }, core.NewStringValue("1.2.3"), ""},
-		{"decimal ← float", func(a core.Value) error { _, err := core.DecimalArg("f", "first", a); return err }, core.FloatValue(0.5), ""},
-		{"date ← date text", func(a core.Value) error { _, err := core.DateArg("f", "first", a); return err }, core.NewStringValue("2026-03-01"), "convert explicitly: date(s)"},
-		{"date ← epoch days", func(a core.Value) error { _, err := core.DateArg("f", "first", a); return err }, core.IntValue(int64(d.Days())), "convert explicitly: date(n)"},
-		{"date ← epoch days out of range", func(a core.Value) error { _, err := core.DateArg("f", "first", a); return err }, core.IntValue(1 << 40), ""},
-		{"date ← non-canonical text", func(a core.Value) error { _, err := core.DateArg("f", "first", a); return err }, core.NewStringValue("2026-3-1"), ""},
-		{"date ← float", func(a core.Value) error { _, err := core.DateArg("f", "first", a); return err }, core.FloatValue(1.0), ""},
-		{"time ← unix seconds", func(a core.Value) error { _, err := core.TimeArg("f", "first", a); return err }, core.IntValue(1700000000), "convert explicitly: time(n)"},
-		{"time ← float unix seconds", func(a core.Value) error { _, err := core.TimeArg("f", "first", a); return err }, core.FloatValue(1.5), "convert explicitly: time(n)"},
-		{"time ← NaN", func(a core.Value) error { _, err := core.TimeArg("f", "first", a); return err }, core.FloatValue(math.NaN()), ""},
-		{"time ← date", func(a core.Value) error { _, err := core.TimeArg("f", "first", a); return err }, core.DateValue(d), "convert explicitly: time(d)"},
-		{"time ← time text", func(a core.Value) error { _, err := core.TimeArg("f", "first", a); return err }, core.NewStringValue("2026-03-01T12:30:00Z"), "convert explicitly: time(s)"},
-		{"time ← bad text", func(a core.Value) error { _, err := core.TimeArg("f", "first", a); return err }, core.NewStringValue("noon"), ""},
-		{"time ← byte", func(a core.Value) error { _, err := core.TimeArg("f", "first", a); return err }, core.ByteValue(1), ""},
-		{"text ← int", func(a core.Value) error { _, err := core.TextArg("f", "first", a); return err }, core.IntValue(12), "convert explicitly: string(x)"},
-		{"text ← float", func(a core.Value) error { _, err := core.TextArg("f", "first", a); return err }, core.FloatValue(1.5), "convert explicitly: string(x)"},
-		{"text ← decimal", func(a core.Value) error { _, err := core.TextArg("f", "first", a); return err }, decArg("1.5"), "convert explicitly: string(x)"},
-		{"text ← bool", func(a core.Value) error { _, err := core.TextArg("f", "first", a); return err }, core.BoolValue(false), "convert explicitly: string(x)"},
-		{"text ← date", func(a core.Value) error { _, err := core.TextArg("f", "first", a); return err }, core.DateValue(d), ""},
-		{"text ← array", func(a core.Value) error { _, err := core.TextArg("f", "first", a); return err }, core.NewArrayValue(nil, false), ""},
+		{"int ← int text", func(a core.Value) error { _, err := core.IntArg("f", "x", a); return err }, core.NewStringValue("3"), "convert explicitly: int(s)"},
+		{"int ← int runes", func(a core.Value) error { _, err := core.IntArg("f", "x", a); return err }, core.NewRunesValue([]rune("3"), false), "convert explicitly: int(s)"},
+		{"int ← whole float", func(a core.Value) error { _, err := core.IntArg("f", "x", a); return err }, core.FloatValue(2.0), "convert explicitly: int(f)"},
+		{"int ← whole decimal", func(a core.Value) error { _, err := core.IntArg("f", "x", a); return err }, decArg("3.00"), "convert explicitly: int(n)"},
+		{"int ← fractional float", func(a core.Value) error { _, err := core.IntArg("f", "x", a); return err }, core.FloatValue(2.5), ""},
+		{"int ← float past int", func(a core.Value) error { _, err := core.IntArg("f", "x", a); return err }, core.FloatValue(1e19), ""},
+		{"int ← float text", func(a core.Value) error { _, err := core.IntArg("f", "x", a); return err }, core.NewStringValue("3.0"), ""},
+		{"int ← rune", func(a core.Value) error { _, err := core.IntArg("f", "x", a); return err }, core.RuneValue('3'), ""},
+		{"float ← float text", func(a core.Value) error { _, err := core.FloatArg("f", "x", a); return err }, core.NewStringValue("1.5"), "convert explicitly: float(s)"},
+		{"float ← inf text", func(a core.Value) error { _, err := core.FloatArg("f", "x", a); return err }, core.NewStringValue("inf"), ""},
+		{"float ← bad text", func(a core.Value) error { _, err := core.FloatArg("f", "x", a); return err }, core.NewStringValue("x"), ""},
+		{"float ← decimal", func(a core.Value) error { _, err := core.FloatArg("f", "x", a); return err }, decArg("0.5"), ""},
+		{"float ← int past 2^53", func(a core.Value) error { _, err := core.FloatArg("f", "x", a); return err }, core.IntValue(1<<53 + 1), ""},
+		{"decimal ← decimal text", func(a core.Value) error { _, err := core.DecimalArg("f", "x", a); return err }, core.NewStringValue("0.005"), "convert explicitly: decimal(s)"},
+		{"decimal ← bad text", func(a core.Value) error { _, err := core.DecimalArg("f", "x", a); return err }, core.NewStringValue("1.2.3"), ""},
+		{"decimal ← float", func(a core.Value) error { _, err := core.DecimalArg("f", "x", a); return err }, core.FloatValue(0.5), ""},
+		{"date ← date text", func(a core.Value) error { _, err := core.DateArg("f", "x", a); return err }, core.NewStringValue("2026-03-01"), "convert explicitly: date(s)"},
+		{"date ← epoch days", func(a core.Value) error { _, err := core.DateArg("f", "x", a); return err }, core.IntValue(int64(d.Days())), "convert explicitly: date(n)"},
+		{"date ← epoch days out of range", func(a core.Value) error { _, err := core.DateArg("f", "x", a); return err }, core.IntValue(1 << 40), ""},
+		{"date ← non-canonical text", func(a core.Value) error { _, err := core.DateArg("f", "x", a); return err }, core.NewStringValue("2026-3-1"), ""},
+		{"date ← float", func(a core.Value) error { _, err := core.DateArg("f", "x", a); return err }, core.FloatValue(1.0), ""},
+		{"time ← unix seconds", func(a core.Value) error { _, err := core.TimeArg("f", "x", a); return err }, core.IntValue(1700000000), "convert explicitly: time(n)"},
+		{"time ← float unix seconds", func(a core.Value) error { _, err := core.TimeArg("f", "x", a); return err }, core.FloatValue(1.5), "convert explicitly: time(n)"},
+		{"time ← NaN", func(a core.Value) error { _, err := core.TimeArg("f", "x", a); return err }, core.FloatValue(math.NaN()), ""},
+		{"time ← date", func(a core.Value) error { _, err := core.TimeArg("f", "x", a); return err }, core.DateValue(d), "convert explicitly: time(d)"},
+		{"time ← time text", func(a core.Value) error { _, err := core.TimeArg("f", "x", a); return err }, core.NewStringValue("2026-03-01T12:30:00Z"), "convert explicitly: time(s)"},
+		{"time ← bad text", func(a core.Value) error { _, err := core.TimeArg("f", "x", a); return err }, core.NewStringValue("noon"), ""},
+		{"time ← byte", func(a core.Value) error { _, err := core.TimeArg("f", "x", a); return err }, core.ByteValue(1), ""},
+		{"text ← int", func(a core.Value) error { _, err := core.TextArg("f", "x", a); return err }, core.IntValue(12), "convert explicitly: string(x)"},
+		{"text ← float", func(a core.Value) error { _, err := core.TextArg("f", "x", a); return err }, core.FloatValue(1.5), "convert explicitly: string(x)"},
+		{"text ← decimal", func(a core.Value) error { _, err := core.TextArg("f", "x", a); return err }, decArg("1.5"), "convert explicitly: string(x)"},
+		{"text ← bool", func(a core.Value) error { _, err := core.TextArg("f", "x", a); return err }, core.BoolValue(false), "convert explicitly: string(x)"},
+		{"text ← date", func(a core.Value) error { _, err := core.TextArg("f", "x", a); return err }, core.DateValue(d), ""},
+		{"text ← array", func(a core.Value) error { _, err := core.TextArg("f", "x", a); return err }, core.NewArrayValue(nil, false), ""},
 	} {
 		err := c.read(c.arg)
 		require.Error(t, err, c.name)
@@ -273,47 +273,42 @@ func TestParamRefusalHints(t *testing.T) {
 func TestReaderStoreParity(t *testing.T) {
 	readers := map[string]func(a core.Value) (core.Value, error){
 		"int": func(a core.Value) (core.Value, error) {
-			n, err := core.IntArg("f", "first", a)
+			n, err := core.IntArg("f", "x", a)
 			return core.IntValue(n), err
 		},
 		"float": func(a core.Value) (core.Value, error) {
-			f, err := core.FloatArg("f", "first", a)
+			f, err := core.FloatArg("f", "x", a)
 			return core.FloatValue(f), err
 		},
 		"decimal": func(a core.Value) (core.Value, error) {
-			d, err := core.DecimalArg("f", "first", a)
+			d, err := core.DecimalArg("f", "x", a)
 			return core.NewDecimalValue(d), err
 		},
 		"date": func(a core.Value) (core.Value, error) {
-			d, err := core.DateArg("f", "first", a)
+			d, err := core.DateArg("f", "x", a)
 			return core.DateValue(d), err
 		},
 		"time": func(a core.Value) (core.Value, error) {
-			tm, err := core.TimeArg("f", "first", a)
+			tm, err := core.TimeArg("f", "x", a)
 			return core.NewTimeValue(tm), err
 		},
 		"string": func(a core.Value) (core.Value, error) {
-			s, err := core.TextArg("f", "first", a)
+			s, err := core.TextArg("f", "x", a)
 			return core.NewStringValue(s), err
 		},
 		"runes": func(a core.Value) (core.Value, error) {
-			s, err := core.TextArg("f", "first", a)
+			s, err := core.TextArg("f", "x", a)
 			return core.NewStringValue(s), err // the text read; Store's runes compared as text
 		},
 		"bytes": func(a core.Value) (core.Value, error) {
-			b, err := core.OctetsArg("f", "first", a)
+			b, err := core.OctetsArg("f", "x", a)
 			return core.NewBytesValue(b, false), err
 		},
 	}
 	// readerParityExceptions: declared type ← sample, where the reader accepts what § 2 refuses (or the reverse).
-	readerParityExceptions := map[string]string{
-		"bytes ← array":                  "OctetsArg reads an array of octets; the bytes row accepts no array",
-		"bytes ← byte":                   "OctetsArg refuses a byte; the bytes row accepts one",
-		"bytes ← byte 255":               "OctetsArg refuses a byte; the bytes row accepts one",
-		"bytes ← rune":                   "OctetsArg refuses a rune; the bytes row accepts one",
-		"bytes ← rune escape":            "OctetsArg refuses a rune; the bytes row accepts one",
-		"bytes ← host type with AsBytes": "OctetsArg reads a host type through its AsBytes hook; a host type is accepted only by its own name",
-	}
+	// None today: every reader agrees with the table — OctetsArg refuses a host type whatever its AsBytes hook answers
+	// (the "host type with AsBytes" sample), as a bytes slot does.
+	readerParityExceptions := map[string]string{}
 	require.NoError(t, core.SetValueType(232, "core_test.octets", core.ValueTypeDescr{
 		Name:    func(core.Value) string { return "core_test.octets" },
 		AsBytes: func(core.Value) ([]byte, bool) { return []byte("ab"), true },
@@ -329,7 +324,7 @@ func TestReaderStoreParity(t *testing.T) {
 		storeSample{"string", "string, frozen", frozenString("ab")},
 		storeSample{"core_test.octets", "host type with AsBytes", core.Value{Type: 232}},
 	)
-	at := core.StoreSite{Form: core.StoreArgument, Func: "f", Name: "first"}
+	at := core.StoreSite{Form: core.StoreArgument, Func: "f", Name: "x"}
 	var departures []string // every cell where the two disagree, reported together
 	seen := map[string]bool{}
 	for declared, read := range readers {

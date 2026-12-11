@@ -11,23 +11,33 @@ import (
 // generatorMethods is the rand.generator type's member table,
 // generated from the directives in generator_members.go.
 var generatorMethods = []core.Method{
-	members.IsTrue:    core.NewPureMethod("()", generatorIsTrue),
-	members.Format:    core.NewPureMethod("([spec])", generatorFormat),
-	members.Copy:      core.NewPureMethod("()", generatorCopy),
-	members.Freeze:    core.NewPureMethod("()", generatorFreeze),
-	members.Array:     core.NewPureMethod("([default])", generatorArray),
-	members.DrawInt:   core.NewMethod("() | (hi) | (lo, hi)", generatorDrawInt),
-	members.DrawFloat: core.NewMethod("() | (hi) | (lo, hi)", generatorDrawFloat),
-	members.DrawBytes: core.NewMethod("(n)", generatorDrawBytes),
-	members.DrawExp:   core.NewMethod("()", generatorDrawExp),
-	members.DrawNorm:  core.NewMethod("()", generatorDrawNorm),
-	members.DrawPerm:  core.NewMethod("(n)", generatorDrawPerm),
+	members.IsTrue: core.NewPureMethod("()", generatorIsTrue).WithResult("bool"),
+	members.Format: core.NewPureMethod("([string spec])", generatorFormat).WithResult("string"),
+	members.Copy:   core.NewPureMethod("()", generatorCopy).WithResult("rand.generator"),
+	members.Freeze: core.NewPureMethod("()", generatorFreeze).WithResult("rand.generator"),
+	members.Array: core.NewPureMethod(
+		"([array ?default])",
+		generatorArray,
+	).WithResult("array ?value"),
+	members.DrawInt: core.NewMethod(
+		"() | (int hi) | (int lo, int hi)",
+		generatorDrawInt,
+	).WithResult("int"),
+	members.DrawFloat: core.NewMethod(
+		"() | (float hi) | (float lo, float hi)",
+		generatorDrawFloat,
+	).WithResult("float"),
+	members.DrawBytes: core.NewMethod("(int n)", generatorDrawBytes).WithResult("bytes"),
+	members.DrawExp:   core.NewMethod("()", generatorDrawExp).WithResult("float"),
+	members.DrawNorm:  core.NewMethod("()", generatorDrawNorm).WithResult("float"),
+	members.DrawPerm:  core.NewMethod("(int n)", generatorDrawPerm).WithResult("array"),
 }
 
 // init registers the rand module declared by the //kavun:module and //kavun:fn directives.
 func init() {
 	m := core.NewModule(value.ModuleRand, "rand", true)
-	m.PureFn(members.Generator, 0, "(seed)", randGenerator)
+	m.PureFn(members.Generator, 0, "(int seed)", randGenerator)
+	m.Returns(members.Generator, "rand.generator")
 	moduleExtras(m)
 	if err := m.Register(); err != nil {
 		panic(err)

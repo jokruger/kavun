@@ -19,7 +19,7 @@ import (
 
 // Report truthiness: a generator is always truthy.
 //
-//kavun:member is_true pure () -> bool
+//kavun:member is_true pure func() bool
 func generatorIsTrue(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (core.Value, error) {
 	t, err := core.ValueTypes[v.Type].IsTrue(v)
 	if err != nil {
@@ -30,28 +30,32 @@ func generatorIsTrue(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (core
 
 // Render the generator by its source: `<rand.generator:seeded>` or `<rand.generator:entropy>`.
 //
-//kavun:member format pure ([spec]) -> string
+//kavun:member format pure func([string spec]) string
 func generatorFormat(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	return core.FormatWithSpec(v, id, args)
 }
 
 // Answer the generator itself.
 //
-//kavun:member freeze pure () -> rand.generator
+//kavun:member freeze pure func() rand.generator
 func generatorFreeze(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (core.Value, error) {
 	return v, nil
 }
 
 // Answer a new one-element `array` holding the receiver.
 //
-// Total, so the default is never used.
+// Total, so the default — an `array`, or `undefined` — is never used.
 //
 // ```go
 // import("rand").generator(1).array().len()   // => 1
 // ```
 //
-//kavun:member array pure ([default]) -> array
+//kavun:member array pure func([array ?default]) array ?value
 func generatorArray(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+	args, derr := core.WithDefault(args, 0, core.ConvDefault(id.String(), "array"), nil)
+	if derr != nil {
+		return core.Undefined, derr
+	}
 	return core.ConvMember(id.String(), generatorTypeName, args, true, core.NewArrayValue([]core.Value{v}, false))
 }
 
@@ -64,7 +68,7 @@ func generatorContext(id member.ID) string {
 // The seeded clone and the original then draw the same sequence, and generate the same [`uuid`](kavun:module/uuid)
 // identifiers: the module's ordering state is copied with the source.
 //
-//kavun:member copy pure () -> rand.generator
+//kavun:member copy pure func() rand.generator
 func generatorCopy(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	g := GeneratorOf(v)
 	if g.pcg == nil {
@@ -85,7 +89,7 @@ func intArg(id member.ID, pos string, a core.Value) (int64, error) {
 
 // Draw an int in [0, 2^63), [0, hi) or [lo, hi); an empty range raises `invalid_value`.
 //
-//kavun:member draw_int impure () | (hi) | (lo, hi) -> int
+//kavun:member draw_int impure func() | func(int hi) | func(int lo, int hi) int
 func generatorDrawInt(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	g := GeneratorOf(v)
 	switch len(args) {
@@ -95,9 +99,9 @@ func generatorDrawInt(_ core.VM, v core.Value, id member.ID, args []core.Value) 
 		lo, hi := int64(0), int64(0)
 		var err error
 		if len(args) == 1 {
-			hi, err = intArg(id, "first", args[0])
-		} else if lo, err = intArg(id, "first", args[0]); err == nil {
-			hi, err = intArg(id, "second", args[1])
+			hi, err = intArg(id, "hi", args[0])
+		} else if lo, err = intArg(id, "lo", args[0]); err == nil {
+			hi, err = intArg(id, "hi", args[1])
 		}
 		if err != nil {
 			return core.Undefined, err
@@ -125,7 +129,7 @@ func floatArg(id member.ID, pos string, a core.Value) (float64, error) {
 
 // Draw a float in [0, 1), [0, hi) or [lo, hi); bounds must be finite and non-empty.
 //
-//kavun:member draw_float impure () | (hi) | (lo, hi) -> float
+//kavun:member draw_float impure func() | func(float hi) | func(float lo, float hi) float
 func generatorDrawFloat(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	g := GeneratorOf(v)
 	lo, hi := 0.0, 1.0
@@ -133,10 +137,10 @@ func generatorDrawFloat(_ core.VM, v core.Value, id member.ID, args []core.Value
 	switch len(args) {
 	case 0:
 	case 1:
-		hi, err = floatArg(id, "first", args[0])
+		hi, err = floatArg(id, "hi", args[0])
 	case 2:
-		if lo, err = floatArg(id, "first", args[0]); err == nil {
-			hi, err = floatArg(id, "second", args[1])
+		if lo, err = floatArg(id, "lo", args[0]); err == nil {
+			hi, err = floatArg(id, "hi", args[1])
 		}
 	default:
 		return core.Undefined, core.ErrArgCount
@@ -152,9 +156,9 @@ func generatorDrawFloat(_ core.VM, v core.Value, id member.ID, args []core.Value
 
 // Draw `n` random octets (`1 ≤ n ≤` the sequence ceiling).
 //
-//kavun:member draw_bytes impure (n) -> bytes
+//kavun:member draw_bytes impure func(int n) bytes
 func generatorDrawBytes(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
-	n, err := intArg(id, "first", args[0])
+	n, err := intArg(id, "n", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -173,23 +177,23 @@ func generatorDrawBytes(_ core.VM, v core.Value, id member.ID, args []core.Value
 
 // Draw from the exponential distribution (rate 1).
 //
-//kavun:member draw_exp impure () -> float
+//kavun:member draw_exp impure func() float
 func generatorDrawExp(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	return core.FloatValue(GeneratorOf(v).expFloat64()), nil
 }
 
 // Draw from the standard normal distribution (mean 0, deviation 1).
 //
-//kavun:member draw_norm impure () -> float
+//kavun:member draw_norm impure func() float
 func generatorDrawNorm(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	return core.FloatValue(GeneratorOf(v).normFloat64()), nil
 }
 
 // Draw a random permutation of `0…n-1`.
 //
-//kavun:member draw_perm impure (n) -> array
+//kavun:member draw_perm impure func(int n) array
 func generatorDrawPerm(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
-	n, err := intArg(id, "first", args[0])
+	n, err := intArg(id, "n", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}

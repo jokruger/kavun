@@ -32,34 +32,34 @@ c.process().wait().success            // => false
 
 ## Members
 
-- [`array([default]) -> array`](#array)
-- [`combined_output() -> bytes`](#combined_output)
-- [`copy() -> exec.command`](#copy)
-- [`format([spec]) -> string`](#format)
-- [`freeze() -> exec.command`](#freeze)
-- [`is_true() -> bool`](#is_true)
-- [`output() -> bytes`](#output)
-- [`process() -> exec.process`](#process)
-- [`run() -> undefined`](#run)
-- [`set_dir(d) -> undefined`](#set_dir)
-- [`set_env(env) -> undefined`](#set_env)
-- [`set_path(p) -> undefined`](#set_path)
-- [`start() -> undefined`](#start)
-- [`wait() -> undefined`](#wait)
+- [`array([array ?default]) array ?value`](#array)
+- [`combined_output() bytes`](#combined_output)
+- [`copy() exec.command`](#copy)
+- [`format([string spec]) string`](#format)
+- [`freeze() exec.command`](#freeze)
+- [`is_true() bool`](#is_true)
+- [`output() bytes`](#output)
+- [`process() exec.process`](#process)
+- [`run() undefined`](#run)
+- [`set_dir(string d) undefined`](#set_dir)
+- [`set_env(array env) undefined`](#set_env)
+- [`set_path(string p) undefined`](#set_path)
+- [`start() undefined`](#start)
+- [`wait() undefined`](#wait)
 
 <a id="array"></a>
-### `array([default]) -> array`
+### `array([array ?default]) array ?value`
 
 Answer a new one-element `array` holding the receiver.
 
-Total, so the default is never used.
+Total, so the default — an `array`, or `undefined` — is never used.
 
 ```go
 import("exec").exec("echo").array().len()   // => 1 — building a command runs nothing
 ```
 
 <a id="combined_output"></a>
-### `combined_output() -> bytes`
+### `combined_output() bytes`
 
 Run the command and answer its stdout and stderr together, as `bytes`; see [`output`](#output).
 
@@ -67,27 +67,27 @@ An abort of the run while it waits kills the child, stops reading its output (a 
 is left running) and ends the run; an abort before it starts runs nothing.
 
 <a id="copy"></a>
-### `copy() -> exec.command`
+### `copy() exec.command`
 
 Answer the command itself.
 
 <a id="format"></a>
-### `format([spec]) -> string`
+### `format([string spec]) string`
 
 Render the command per the [format mini-language](../../format_mini_language.md).
 
 <a id="freeze"></a>
-### `freeze() -> exec.command`
+### `freeze() exec.command`
 
 Answer the command itself; see [`copy`](#copy).
 
 <a id="is_true"></a>
-### `is_true() -> bool`
+### `is_true() bool`
 
 Report truthiness: a command is always truthy.
 
 <a id="output"></a>
-### `output() -> bytes`
+### `output() bytes`
 
 Run the command and answer its stdout, as `bytes`.
 
@@ -95,39 +95,39 @@ An abort of the run while it waits kills the child, stops reading its output (a 
 is left running) and ends the run; an abort before it starts runs nothing.
 
 <a id="process"></a>
-### `process() -> exec.process`
+### `process() exec.process`
 
 Answer the started command's [`exec.process`](exec_process.md); before `start()` it raises `invalid_value`.
 
 <a id="run"></a>
-### `run() -> undefined`
+### `run() undefined`
 
 Run the command and wait for it; raises `io` if it cannot start or ends with a failure status.
 
 An abort of the run while it waits kills the child and ends the run; an abort before it starts runs nothing.
 
 <a id="set_dir"></a>
-### `set_dir(d) -> undefined`
+### `set_dir(string d) undefined`
 
 Set the working directory; configure before running.
 
 <a id="set_env"></a>
-### `set_env(env) -> undefined`
+### `set_env(array env) undefined`
 
 Set the environment, an array of `"K=V"` strings; configure before running.
 
 <a id="set_path"></a>
-### `set_path(p) -> undefined`
+### `set_path(string p) undefined`
 
 Set the program path; configure before running.
 
 <a id="start"></a>
-### `start() -> undefined`
+### `start() undefined`
 
 Start the command without waiting for it.
 
 <a id="wait"></a>
-### `wait() -> undefined`
+### `wait() undefined`
 
 Wait for a started command to end; see [`start`](#start).
 

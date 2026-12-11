@@ -1268,7 +1268,7 @@ func TestCut(t *testing.T) {
 	expectError(t, `"20261201".cut_exact(4, 2)`, nil, "invalid_value: (cut_exact) the widths cover 6 of 8 positions: 2 left over")
 	expectError(t, `"ab".cut_exact()`, nil, "invalid_value: (cut_exact) the widths cover 0 of 2 positions: 2 left over")
 	expectError(t, `[1].cut(-1)`, nil, "invalid_value: (cut) width -1 at position 0 is negative")
-	expectError(t, `[1].cut([0, [1]])`, nil, "invalid_argument_type: (cut) argument widths[0][1] expects type int, got array: a list of widths cannot hold a list")
+	expectError(t, `[1].cut([0, [1]])`, nil, "invalid_value: (cut) argument widths[0][1] expects type int, got array: a list of widths cannot hold a list")
 	expectErrorHint(t, `[1].cut(0, 1.5)`, nil, "invalid_argument_type: (cut) argument widths expects type int | array | range, got float", "")
 	expectError(t, `bytes("ab").cut("x")`, nil, "invalid_argument_type")
 	// a huge range of widths runs past the end long before anything proportional to it is read
@@ -2440,7 +2440,7 @@ func TestDecimal(t *testing.T) {
 	expectError(t, `out = (100d).allocate([1, -1], 2)`, nil, "(allocate) ratio at index 1 is negative")
 	expectError(t, `out = (100d).allocate([0, 0], 2)`, nil, "(allocate) ratios must not all be zero")
 	expectError(t, `out = (100d).allocate([], 2)`, nil, "(allocate) ratios must not be empty")
-	expectError(t, `out = (100d).allocate([1.5], 2)`, nil, "(allocate) argument ratios element 0 expects type decimal, got float")
+	expectError(t, `out = (100d).allocate([1.5], 2)`, nil, "invalid_value: (allocate) argument ratios[0] expects type decimal, got float")
 	expectError(t, `out = (100d).allocate(3, 2)`, nil, "argument ratios expects type array, got int")
 	expectError(t, `out = (100d).allocate_residual([1, 1], 2, 2, "up")`, nil, "(allocate_residual) 2 out of range [0, 1]")
 
@@ -4080,7 +4080,10 @@ func TestTime(t *testing.T) {
 		expectError(t, `time({zone: "Local"})`, nil, `"Local" is not a zone name`)
 		expectError(t, `time({zone: ""})`, nil, "a zone name is required")
 		expectError(t, `time({zone: "No/Where"})`, nil, "unknown time zone No/Where")
-		expectError(t, `time({zone: 3})`, nil, "invalid_argument_type")
+		expectError(t, `time({zone: 3})`, nil, "conversion: cannot convert record to time: r.zone is int, not text")
+		// zone is any text: runes, bytes, a one-symbol rune name
+		expectRun(t, `out = [time({year: 2026, zone: u"Europe/Kyiv"}).string(), time({year: 2026, zone: bytes("UTC")}).string(), dict({zone: u"UTC"}).time().string()]`,
+			nil, ARR{"2026-01-01T00:00:00+02:00", "2026-01-01T00:00:00Z", "1970-01-01T00:00:00Z"})
 		// in_zone: the same instant, viewed in a named zone
 		expectRun(t, `out = t"2026-08-29T12:00:00Z".in_zone("Asia/Tokyo").string()`, nil, "2026-08-29T21:00:00+09:00")
 		expectRun(t, `out = t"2026-08-29T12:00:00Z".in_zone("Asia/Tokyo") == t"2026-08-29T12:00:00Z"`, nil, true)
@@ -4141,7 +4144,7 @@ func TestDate(t *testing.T) {
 		}
 		expectError(t, `date("2026-02-30")`, nil, "day 30 out of range 1..28")
 		expectError(t, `date({year: 2026, month: 2, day: 29})`, nil, "(date) day 29 out of range 1..28")
-		expectError(t, `date({year: 2026, hour: 1})`, nil, `(date) unknown component "hour"`)
+		expectError(t, `date({year: 2026, hour: 1})`, nil, `conversion: cannot convert record to date: unknown component "hour"`)
 		expectError(t, `date(3652059)`, nil, "conversion: cannot convert int to date") // one past 9999-12-31
 		expectError(t, `date(1.5)`, nil, "conversion")
 		expectError(t, `date(undefined)`, nil, "value is missing")
@@ -4487,9 +4490,9 @@ func TestUUIDModule(t *testing.T) {
 		expectRun(t, pre+`out = v8(namespace_dns, u"caf\xe9") == v8(namespace_dns, "caf\xe9") && v8(namespace_dns, "caf\xe9") == v8(namespace_dns, b"caf\xe9")`, nil, true)
 		expectRun(t, pre+`out = [v8(namespace_dns, "a") != v8(namespace_dns, "b"), v8(namespace_dns, "a") != v8(import("uuid").namespace_url, "a"), v8(uuid(), "").version()]`, nil, ARR{true, true, 8})
 		expectRun(t, pre+bits+`out = bits(v8(namespace_dns, "x")).slice(0, 2)`, nil, ARR{8, 2})
-		expectError(t, pre+`v8("x", "y")`, nil, "invalid_argument_type: (uuid.v8) argument first expects type uuid, got string")
-		expectError(t, pre+`v8(namespace_dns, 1)`, nil, "invalid_argument_type: (uuid.v8) argument second expects type string, runes or bytes, got int")
-		expectError(t, pre+`v8(namespace_dns)`, nil, "wrong_num_arguments: (uuid.v8) expected (ns, name), got (uuid)")
+		expectError(t, pre+`v8("x", "y")`, nil, "invalid_argument_type: (uuid.v8) argument ns expects type uuid, got string")
+		expectError(t, pre+`v8(namespace_dns, 1)`, nil, "invalid_argument_type: (uuid.v8) argument name expects type string, got int")
+		expectError(t, pre+`v8(namespace_dns)`, nil, "wrong_num_arguments: (uuid.v8) expected (uuid ns, string name), got (uuid)")
 	})
 
 	t.Run("v4", func(t *testing.T) {
@@ -4499,8 +4502,8 @@ u := v4(g1); b := g2.draw_bytes(16)
 b[6] = byte((int(b[6]) & 0x0f) | 0x40); b[8] = byte((int(b[8]) & 0x3f) | 0x80)
 out = [u == uuid(b), u.version(), g1.draw_int() == g2.draw_int()]`, nil, ARR{true, 4, true})
 		expectRun(t, pre+bits+`g := rand.generator(1); out = [bits(v4(g)).slice(0, 2), v4(g) != v4(g)]`, nil, ARR{ARR{4, 2}, true})
-		expectError(t, pre+`v4(1)`, nil, "invalid_argument_type: (uuid.v4) argument first expects type rand.generator, got int")
-		expectError(t, pre+`v4()`, nil, "wrong_num_arguments: (uuid.v4) expected (g), got ()")
+		expectError(t, pre+`v4(1)`, nil, "invalid_argument_type: (uuid.v4) argument g expects type rand.generator, got int")
+		expectError(t, pre+`v4()`, nil, "wrong_num_arguments: (uuid.v4) expected (rand.generator g), got ()")
 	})
 
 	t.Run("seeded determinism", func(t *testing.T) {
@@ -4547,9 +4550,9 @@ out = v7(g1, t"2026-01-02T03:04:05Z").bytes().slice(8, 16) == b`, nil, true)
 out = [a.string().slice(0, 18), time(a) == x, b.string().slice(0, 18)]`, nil, ARR{"00000000-0000-7000", true, "00000000-0000-7001"})
 		expectError(t, pre+`v7(rand.generator(1), t"1969-12-31T23:59:59.999Z")`, nil, "invalid_value: (uuid.v7) time 1969-12-31T23:59:59.999Z is before 1970-01-01T00:00:00Z")
 		expectError(t, pre+`v7(rand.generator(1), time(300000000000))`, nil, "invalid_value: (uuid.v7) time 11476-08-15T05:20:00Z is past the 48-bit millisecond field")
-		expectError(t, pre+`v7(1, t"2026-01-02T03:04:05Z")`, nil, "invalid_argument_type: (uuid.v7) argument first expects type rand.generator, got int")
-		expectError(t, pre+`v7(rand.generator(1), "bad")`, nil, "invalid_argument_type: (uuid.v7) argument second expects type time")
-		expectError(t, pre+`v7(rand.generator(1))`, nil, "wrong_num_arguments: (uuid.v7) expected (g, t), got (rand.generator)")
+		expectError(t, pre+`v7(1, t"2026-01-02T03:04:05Z")`, nil, "invalid_argument_type: (uuid.v7) argument g expects type rand.generator, got int")
+		expectError(t, pre+`v7(rand.generator(1), "bad")`, nil, "invalid_argument_type: (uuid.v7) argument t expects type time")
+		expectError(t, pre+`v7(rand.generator(1))`, nil, "wrong_num_arguments: (uuid.v7) expected (rand.generator g, time t), got (rand.generator)")
 	})
 
 	t.Run("v1", func(t *testing.T) {
@@ -4585,8 +4588,8 @@ out = [a.string().slice(0, 18), time(a) == x, b.string().slice(0, 18), time(b) =
 			"invalid_value: (uuid.v1) time 5236-03-31T21:21:00.6846975Z leaves no later timestamp in the 60-bit field")
 		expectError(t, pre+`v1(rand.generator(1), time(103072857660) + 684697600)`, nil, "invalid_value: (uuid.v1) time 5236-03-31T21:21:00.6846976Z is past the 60-bit timestamp field")
 		expectError(t, pre+`v1(rand.generator(1), t"1582-10-14T23:59:59Z")`, nil, "invalid_value: (uuid.v1) time 1582-10-14T23:59:59Z is before 1582-10-15T00:00:00Z")
-		expectError(t, pre+`v1("g", t"2026-01-02T03:04:05Z")`, nil, "invalid_argument_type: (uuid.v1) argument first expects type rand.generator, got string")
-		expectError(t, pre+`v1(rand.generator(1), [])`, nil, "invalid_argument_type: (uuid.v1) argument second expects type time")
+		expectError(t, pre+`v1("g", t"2026-01-02T03:04:05Z")`, nil, "invalid_argument_type: (uuid.v1) argument g expects type rand.generator, got string")
+		expectError(t, pre+`v1(rand.generator(1), [])`, nil, "invalid_argument_type: (uuid.v1) argument t expects type time")
 	})
 
 	t.Run("v6", func(t *testing.T) {
@@ -4604,7 +4607,7 @@ out = [a != b, a.bytes().slice(0, 8) == b.bytes().slice(0, 8), a.bytes().slice(8
 		expectRun(t, pre+`x := t"2026-01-02T03:04:05.1234567Z"; out = time(v6(rand.generator(1), x)) == time(v1(rand.generator(1), x))`, nil, true)
 		expectError(t, pre+`v6(rand.generator(1), t"1582-10-14T23:59:59Z")`, nil, "invalid_value: (uuid.v6) time 1582-10-14T23:59:59Z is before 1582-10-15T00:00:00Z")
 		expectError(t, pre+`v6(rand.generator(1), time(110000000000))`, nil, "invalid_value: (uuid.v6) time 5455-10-06T03:33:20Z is past the 60-bit timestamp field")
-		expectError(t, pre+`v6(undefined, t"2026-01-02T03:04:05Z")`, nil, "invalid_argument_type: (uuid.v6) argument first expects type rand.generator, got undefined")
+		expectError(t, pre+`v6(undefined, t"2026-01-02T03:04:05Z")`, nil, "invalid_argument_type: (uuid.v6) argument g expects type rand.generator, got undefined")
 	})
 
 	t.Run("t is a time parameter", func(t *testing.T) {
@@ -4620,7 +4623,7 @@ for f in [v1, v6, v7] {
 }`, nil, ARR{ARR{true, true, true, true, true, true, false}, ARR{true, true, true, true, true, true, false}, ARR{true, true, true, true, true, true, false}})
 		for _, f := range []string{"v1", "v6", "v7"} {
 			for _, a := range []string{`true`, `b"2026-01-02T03:04:05Z"`, `1767323045`, `1767323045.5`, `d"2026-01-02"`, `"2026-01-02T03:04:05Z"`} {
-				expectError(t, pre+f+`(rand.generator(1), `+a+`)`, nil, "invalid_argument_type: (uuid."+f+") argument second expects type time")
+				expectError(t, pre+f+`(rand.generator(1), `+a+`)`, nil, "invalid_argument_type: (uuid."+f+") argument t expects type time")
 			}
 		}
 	})
@@ -4754,13 +4757,13 @@ func TestFin(t *testing.T) {
 		{`fin.payment(0.05d, 12, 1000, 0, "Arrears", 2, h)`, `unknown timing "Arrears"`},
 		{`fin.payment(0.05d, 12, 1000, 0, "arrears", 2, "bank")`, `unknown rounding mode "bank"`},
 		{`fin.payment(0.05d, 12, 1000, 0, "arrears", 20, h)`, "scale must be between 0 and 19"},
-		{`fin.payment(0.05d, 12, 1000, 0, "arrears")`, "wrong_num_arguments: (fin.payment) expected (rate, n, pv, fv, timing, scale, mode), got (decimal, int, int, int, string)"},
+		{`fin.payment(0.05d, 12, 1000, 0, "arrears")`, "wrong_num_arguments: (fin.payment) expected (decimal rate, int n, decimal pv, decimal fv, string timing, int scale, string mode), got (decimal, int, int, int, string)"},
 		{`fin.per_year("Monthly")`, `unknown frequency "Monthly"`},
 		{`fin.rate(60, -483.32d, 25000, 0, "arrears", {guess: 0.1d}, 10, h)`, `unknown solver key "guess"`},
 		{`fin.rate(60, -483.32d, 25000, 0, "arrears", {hi: -2}, 10, h)`, "solver hi must be greater than lo"},
 		{`fin.rate(60, -483.32d, 25000, 0, "arrears", {max_iter: 0}, 10, h)`, "solver max_iter must be positive"},
 		{`fin.rate(60, -483.32d, 25000, 0, "arrears", {lo: 0.0}, 10, h)`, "argument solver.lo expects type decimal, got float"},
-		{`fin.irr([-1000, 300], "x", 10, h)`, "argument solver expects type record or dict, got string"},
+		{`fin.irr([-1000, 300], "x", 10, h)`, "invalid_argument_type: (fin.irr) argument solver expects type record | dict, got string"},
 	} {
 		expectError(t, `fin := import("fin"); h := "half_even"; `+c.src, nil, c.want)
 	}
@@ -4848,11 +4851,11 @@ func TestParameterRoles(t *testing.T) {
 	// time: a time only — unix seconds, a date and time text are converted explicitly
 	expectRun(t, `c := import("clock"); out = [c.since(time(0)) > 0, c.since(time(d"2000-01-01")) > 0, c.since(time("2000-01-01T00:00:00Z")) > 0]`, nil, ARR{true, true, true})
 	for _, c := range []struct{ src, want, hint string }{
-		{`import("clock").since(0)`, "invalid_argument_type: (clock.since) argument first expects type time, got int", "convert explicitly: time(n)"},
-		{`import("clock").since(1.5)`, "(clock.since) argument first expects type time, got float", "convert explicitly: time(n)"},
-		{`import("clock").since(d"2000-01-01")`, "(clock.since) argument first expects type time, got date", "convert explicitly: time(d)"},
-		{`import("clock").since("2000-01-01T00:00:00Z")`, "(clock.since) argument first expects type time, got string", "convert explicitly: time(s)"},
-		{`import("clock").since("noon")`, "(clock.since) argument first expects type time, got string", ""},
+		{`import("clock").since(0)`, "invalid_argument_type: (clock.since) argument t expects type time, got int", "convert explicitly: time(n)"},
+		{`import("clock").since(1.5)`, "(clock.since) argument t expects type time, got float", "convert explicitly: time(n)"},
+		{`import("clock").since(d"2000-01-01")`, "(clock.since) argument t expects type time, got date", "convert explicitly: time(d)"},
+		{`import("clock").since("2000-01-01T00:00:00Z")`, "(clock.since) argument t expects type time, got string", "convert explicitly: time(s)"},
+		{`import("clock").since("noon")`, "(clock.since) argument t expects type time, got string", ""},
 	} {
 		expectErrorHint(t, c.src, nil, c.want, c.hint)
 	}
@@ -5061,19 +5064,29 @@ func TestParameterRoles(t *testing.T) {
 		expectRun(t, `out = d"2026-01-01".add_days(1) == d"2026-01-01" + 1`, nil, true)
 	})
 
-	// the int fields of a components map and the range builtin's arguments (the range literal included) are int
-	// parameters: int, byte, bool
+	// the range builtin's arguments (the range literal included) are int parameters: int, byte, bool; the int fields
+	// of a components map read the same types, but the map is the conversion's input, so a field of another type
+	// raises conversion naming the part (r.month, d["start"]) — with the hint where following it keeps the value
 	t.Run("components and range", func(t *testing.T) {
 		expectRun(t, `out = [time({year: 2026, month: byte(2)}).month(), time({year: 2026, month: true}).month(), date({year: 2026, month: 2, day: byte(3)}).day()]`, nil, ARR{2, 1, 3})
 		for _, c := range []struct{ src, want, hint string }{
-			{`time({year: 2026, month: 2.0})`, "invalid_argument_type: (time) argument month expects type int, got float", "convert explicitly: int(f)"},
-			{`time({year: "2026", month: 3})`, "invalid_argument_type: (time) argument year expects type int, got string", "convert explicitly: int(s)"},
-			{`time({year: 2026, month: 1.5})`, "invalid_argument_type: (time) argument month expects type int, got float", ""},
-			{`time({year: 2026, zone_offset: 3600.5})`, "invalid_argument_type: (time) argument zone_offset expects type int, got float", ""},
-			{`date({year: "2024", month: 1, day: 1})`, "invalid_argument_type: (date) argument year expects type int, got string", "convert explicitly: int(s)"},
-			{`date({year: 2026, day: 3d})`, "invalid_argument_type: (date) argument day expects type int, got decimal", "convert explicitly: int(n)"},
-			{`range({start: 1.0, stop: 4})`, "invalid_argument_type: (range) argument start expects type int, got float", "convert explicitly: int(f)"},
-			{`range({start: 1, stop: "4"})`, "invalid_argument_type: (range) argument stop expects type int, got string", "convert explicitly: int(s)"},
+			{`time({year: 2026, month: 2.0})`, "conversion: cannot convert record to time: r.month is float, not an int", "convert explicitly: int(f)"},
+			{`time({year: "2026", month: 3})`, "conversion: cannot convert record to time: r.year is string, not an int", "convert explicitly: int(s)"},
+			{`time({year: 2026, month: 1.5})`, "conversion: cannot convert record to time: r.month is float, not an int", ""},
+			{`time({year: 2026, zone_offset: 3600.5})`, "conversion: cannot convert record to time: r.zone_offset is float, not an int", ""},
+			{`time({year: 2026, zone: 2})`, "conversion: cannot convert record to time: r.zone is int, not text", ""},
+			{`time({yr: 2026})`, `conversion: cannot convert record to time: unknown component "yr"`, ""},
+			{`dict({year: 2026, month: 2.0}).time()`, `conversion: cannot convert dict to time: d["month"] is float, not an int`, "convert explicitly: int(f)"},
+			{`date({year: "2024", month: 1, day: 1})`, "conversion: cannot convert record to date: r.year is string, not an int", "convert explicitly: int(s)"},
+			{`date({year: 2026, day: 3d})`, "conversion: cannot convert record to date: r.day is decimal, not an int", "convert explicitly: int(n)"},
+			{`date({year: 2026, mon: 2})`, `conversion: cannot convert record to date: unknown component "mon"`, ""},
+			{`dict({year: 2026, mon: 2}).date()`, `conversion: cannot convert dict to date: unknown component "mon"`, "the member form takes a default: x.date(default)"},
+			{`range({start: 1.0, stop: 4})`, "conversion: cannot convert record to range: r.start is float, not an int", "convert explicitly: int(f)"},
+			{`range({start: 1, stop: "4"})`, "conversion: cannot convert record to range: r.stop is string, not an int", "convert explicitly: int(s)"},
+			{`range(dict({start: 1, stop: "4"}))`, `conversion: cannot convert dict to range: d["stop"] is string, not an int`, "convert explicitly: int(s)"},
+			{`range({start: 1, stop: 4, by: 1})`, `conversion: cannot convert record to range: unknown component "by"`, ""},
+			{`range({start: 1})`, "conversion: cannot convert record to range: component stop is required", ""},
+			{`dict({stop: 1}).range()`, "conversion: cannot convert dict to range: component start is required", ""},
 			{`range(0, "3")`, "invalid_argument_type: (range) argument stop expects type int, got string", "convert explicitly: int(s)"},
 			{`range(0, 3.0)`, "invalid_argument_type: (range) argument stop expects type int, got float", "convert explicitly: int(f)"},
 			{`range(1.5, 3)`, "invalid_argument_type: (range) argument start expects type int, got float", ""},
@@ -5194,7 +5207,7 @@ func TestFinDayCount(t *testing.T) {
 		fails(`fin.xnpv(0.09d, [], "ACT/365F", 2, h)`, "the cashflow stream is empty")
 		fails(`fin.xnpv(0.09d, [{date: d"2026-01-01"}], "ACT/365F", 2, h)`, "a cashflow needs both date and amount")
 		fails(`fin.xnpv(0.09d, [{date: d"2026-01-01", amount: 1, memo: "x"}], "ACT/365F", 2, h)`, `unknown key "memo"`)
-		failsHint(`fin.xnpv(0.09d, [{date: t"2026-01-01T00:00:00Z", amount: 1}], "ACT/365F", 2, h)`, "invalid_argument_type: (fin.xnpv) argument flows[0].date expects type date, got time", "convert a time with t.date() or t.date_in(zone)")
+		failsHint(`fin.xnpv(0.09d, [{date: t"2026-01-01T00:00:00Z", amount: 1}], "ACT/365F", 2, h)`, "invalid_value: (fin.xnpv) argument flows[0].date expects type date, got time", "convert a time with t.date() or t.date_in(zone)")
 		// a flow's date is a date parameter: a date only; flows read from text (JSON) convert the field first
 		run(cf+`out = fin.xnpv(0.09d, cf.map(func(c) { return {date: date(c.date.string()), amount: c.amount} }), "ACT/365F", 2, h).string()`, "1706.87")
 		run(cf+`out = fin.xnpv(0.09d, cf.map(func(c) { return {date: date(c.date.int()), amount: c.amount} }), "ACT/365F", 2, h).string()`, "1706.87")
@@ -5202,7 +5215,7 @@ func TestFinDayCount(t *testing.T) {
 		failsHint(cf+`fin.xnpv(0.09d, cf.map(func(c) { return {date: c.date.runes(), amount: c.amount} }), "ACT/365F", 2, h)`, "argument flows[0].date expects type date, got runes", "convert explicitly: date(s)")
 		failsHint(cf+`fin.xnpv(0.09d, cf.map(func(c) { return {date: c.date.int(), amount: c.amount} }), "ACT/365F", 2, h)`, "argument flows[0].date expects type date, got int", "convert explicitly: date(n)")
 		failsHint(`fin.xnpv(0.09d, [{date: "2026-02-30", amount: 1}], "ACT/365F", 2, h)`, "argument flows[0].date expects type date, got string", "")
-		failsHint(`fin.xnpv(0.09d, [{date: -1000000, amount: 1}], "ACT/365F", 2, h)`, "invalid_argument_type: (fin.xnpv) argument flows[0].date expects type date, got int", "")
+		failsHint(`fin.xnpv(0.09d, [{date: -1000000, amount: 1}], "ACT/365F", 2, h)`, "invalid_value: (fin.xnpv) argument flows[0].date expects type date, got int", "")
 		fails(`fin.xnpv(0.09d, [{date: b"2026-01-01", amount: 1}], "ACT/365F", 2, h)`, "argument flows[0].date expects type date, got bytes")
 		fails(`fin.xnpv(0.09d, [{date: d"2026-01-01", amount: 1.5}], "ACT/365F", 2, h)`, "argument flows[0].amount expects type decimal, got float")
 		fails(`fin.xirr([{date: d"2026-01-01", amount: -1}, {date: d"2027-01-01", amount: -1}], "ACT/365F", 10, h)`, "the bracket does not contain a root")
@@ -5245,8 +5258,8 @@ func TestFinTables(t *testing.T) {
 		run(`out = fin.tiered_charges([{from: 0, rate: 0.01d, fixed: 2}], 0, 0).bounds().max.string()`, "0") // 0 = no cap
 		fails(`tc.rate(1, "whole", 2, h)`, "invalid_method")                                                 // a fixed component is money, not a rate
 		fails(`tc.accrue(1, fin.year_fraction(1, 2), "whole", 2, h)`, "invalid_method")
-		fails(`fin.tiered_charges([{from: 0, rate: 1, fixed: 0}])`, "invalid_argument_type: (fin.tiered_charges) argument first (text) expects type string or runes, got array") // one argument is the text reading
-		fails(`fin.tiered_charges([{from: 0, rate: 1, fixed: 0}], 0)`, "wrong_num_arguments: (fin.tiered_charges) expected () | (text) | (bands, min, max), got (array, int)")
+		fails(`fin.tiered_charges([{from: 0, rate: 1, fixed: 0}])`, "invalid_argument_type: (fin.tiered_charges) argument text expects type string, got array") // one argument is the text reading
+		fails(`fin.tiered_charges([{from: 0, rate: 1, fixed: 0}], 0)`, "wrong_num_arguments: (fin.tiered_charges) expected () | (string text) | (array bands, decimal min, decimal max), got (array, int)")
 		fails(`fin.tiered_charges([{from: 0, rate: 1}], 0, 0)`, `missing key "fixed"`)
 	})
 
@@ -5273,20 +5286,20 @@ func TestFinTables(t *testing.T) {
 		// bands decoded from JSON carry their dates as text: convert the field in a pipeline, keeping the rest
 		run(`bands := import("json").decode("[{\"from\": \"2026-01-01\", \"rate\": \"0.04\"}, {\"from\": \"2026-07-01\", \"rate\": 0.02}]")
 out = fin.dated_rates(bands.map(b => b + {from: date(b.from), rate: decimal(b.rate)})) == dr`, true)
-		failsHint(`fin.dated_rates(import("json").decode("[{\"from\": \"2026-01-01\", \"rate\": 1}]"))`, "argument bands[0].from expects type date, got string", "convert explicitly: date(s)")
+		failsHint(`fin.dated_rates(import("json").decode("[{\"from\": \"2026-01-01\", \"rate\": 1}]"))`, "invalid_value: (fin.dated_rates) argument table[0].from expects type date, got string", "convert explicitly: date(s)")
 		failsHint(`dr.at("2026-08-01")`, "invalid_argument_type: (at) argument on expects type date, got string", "convert explicitly: date(s)")
 		failsHint(`dr.at(d"2026-08-01".int())`, "invalid_argument_type: (at) argument on expects type date, got int", "convert explicitly: date(n)")
 		failsHint(`dr.apply(1000, u"2026-02-01", 2, h)`, "invalid_argument_type: (apply) argument on expects type date, got runes", "convert explicitly: date(s)")
-		failsHint(`fin.dated_rates([{from: d"2026-01-01".int(), rate: 0.04d}])`, "argument bands[0].from expects type date, got int", "convert explicitly: date(n)")
+		failsHint(`fin.dated_rates([{from: d"2026-01-01".int(), rate: 0.04d}])`, "invalid_value: (fin.dated_rates) argument table[0].from expects type date, got int", "convert explicitly: date(n)")
 		failsHint(`dr.at("2026-08-32")`, "invalid_argument_type: (at) argument on expects type date, got string", "")
 		failsHint(`dr.at(3000000)`, "invalid_argument_type: (at) argument on expects type date, got int", "")
 		fails(`dr.at(b"2026-08-01")`, "invalid_argument_type: (at) argument on expects type date, got bytes")
-		failsHint(`fin.dated_rates([{from: t"2026-01-01T00:00:00Z", rate: 1}])`, "argument bands[0].from expects type date, got time", "convert a time with t.date() or t.date_in(zone)")
-		failsHint(`fin.dated_rates([{from: "2026", rate: 1}])`, "argument bands[0].from expects type date, got string", "")
+		failsHint(`fin.dated_rates([{from: t"2026-01-01T00:00:00Z", rate: 1}])`, "invalid_value: (fin.dated_rates) argument table[0].from expects type date, got time", "convert a time with t.date() or t.date_in(zone)")
+		failsHint(`fin.dated_rates([{from: "2026", rate: 1}])`, "invalid_value: (fin.dated_rates) argument table[0].from expects type date, got string", "")
 		failsHint(`dc.at(t"2025-06-01T00:00:00Z")`, "got time", "convert a time with t.date() or t.date_in(zone)")
 		run(`out = dc.at(date("2025-06-01")).string()`, "30.00")
 		failsHint(`dc.at("2025-06-01")`, "invalid_argument_type: (at) argument on expects type date, got string", "convert explicitly: date(s)")
-		failsHint(`fin.dated_charges([{from: "2024-01-01", amount: 25}])`, "argument bands[0].from expects type date, got string", "convert explicitly: date(s)")
+		failsHint(`fin.dated_charges([{from: "2024-01-01", amount: 25}])`, "invalid_value: (fin.dated_charges) argument table[0].from expects type date, got string", "convert explicitly: date(s)")
 	})
 
 	t.Run("dated_charges", func(t *testing.T) {
@@ -5321,7 +5334,7 @@ out = fin.dated_rates(bands.map(b => b + {from: date(b.from), rate: decimal(b.ra
 		fails(`fin.tiered_rates("0:0.01, x")`, "conversion: cannot convert string to fin.tiered_rates: malformed table text at byte 8")
 		fails(`fin.tiered_rates("0:0.01, 0:0.02")`, "entries must be in ascending order")
 		fails(`fin.tiered_charges("0:0.01; min=10, max=5")`, "the maximum must not be below the minimum")
-		fails(`fin.tiered_rates([{from: 0, rate: 0.5}])`, "argument bands[0].rate expects type decimal, got float")
+		fails(`fin.tiered_rates([{from: 0, rate: 0.5}])`, "invalid_value: (fin.tiered_rates) argument table[0].rate expects type decimal, got float")
 		fails(`fin.tiered_rates([{from: 0, rate: 1, x: 1}])`, `unknown key "x"`)
 		fails(`fin.tiered_rates(5)`, "invalid_argument_type")
 		// a table is a value, not a container
@@ -7857,8 +7870,8 @@ func TestBuiltinFunctionFormat(t *testing.T) {
 	// --- spec-by-reference runtime errors ---
 	expectError(t, `format("{x:{fmt}}", {x: 1})`, nil, `invalid_value: format: missing spec ref key "fmt"`)
 	expectError(t, `format("{0:{1}}", [1])`, nil, "index_out_of_bounds: (format spec ref) 1 out of range [0, 1]")
-	expectError(t, `format("{x:{fmt}}", {x: 1, fmt: 2})`, nil, "invalid_argument_type: (format) argument args element \"fmt\" expects type string, got int")
-	expectError(t, `format("{x:{fmt}}", {x: 1, fmt: true})`, nil, "invalid_argument_type: (format) argument args element \"fmt\" expects type string, got bool")
+	expectError(t, `format("{x:{fmt}}", {x: 1, fmt: 2})`, nil, "invalid_value: (format) argument args.fmt expects type string, got int")
+	expectError(t, `format("{x:{fmt}}", {x: 1, fmt: true})`, nil, "invalid_value: (format) argument args.fmt expects type string, got bool")
 	// a spec ref is a text parameter, as the format member's spec: a rune or a byte is its one-symbol text
 	expectRun(t, `out = format("{x:{fmt}}", {x: 255, fmt: 'x'})`, nil, "0xff")
 	expectRun(t, `out = format("{0:{1}}", [255, byte(120)])`, nil, "0xff")
@@ -13985,7 +13998,7 @@ out = try(func(){ return `+tc.src+` })
 func TestErrorKindSeverityAndCategory(t *testing.T) {
 	recoverable := []*errs.Error{
 		errs.NewDivisionByZeroError(),
-		errs.NewInvalidArgumentTypeError("f", "first", "int", "string"),
+		errs.NewInvalidArgumentTypeError("f", "x", "int", "string"),
 		errs.NewInvalidTypeError("n", "", "int", "string"),
 		errs.NewInvalidTypeError("f", "result", "int", "string"),
 		errs.NewIndexOutOfBoundsError("f", 5, 2),
@@ -19124,10 +19137,10 @@ func TestEveryBuiltinMemberNameIsAnswered(t *testing.T) {
 // module function — on the call path and on the function value alike.
 func TestArgCountErrorNames(t *testing.T) {
 	expectError(t, `"ab".upper(1)`, nil, "wrong_num_arguments: (upper) expected (), got (int)")
-	expectError(t, `import("re").pattern("a").find()`, nil, "wrong_num_arguments: (re.pattern.find) expected (s[, count]), got ()")
-	expectError(t, `import("rand").generator(1).draw_int(1, 2, 3)`, nil, "wrong_num_arguments: (rand.generator.draw_int) expected () | (hi) | (lo, hi), got (int, int, int)")
-	expectError(t, `import("math").cbrt()`, nil, "wrong_num_arguments: (math.cbrt) expected (x), got ()")
-	expectError(t, `f := import("math").cbrt; f(1, 2)`, nil, "wrong_num_arguments: (math.cbrt) expected (x), got (int, int)")
+	expectError(t, `import("re").pattern("a").find()`, nil, "wrong_num_arguments: (re.pattern.find) expected (string s, int count = 1), got ()")
+	expectError(t, `import("rand").generator(1).draw_int(1, 2, 3)`, nil, "wrong_num_arguments: (rand.generator.draw_int) expected () | (int hi) | (int lo, int hi), got (int, int, int)")
+	expectError(t, `import("math").cbrt()`, nil, "wrong_num_arguments: (math.cbrt) expected (float x), got ()")
+	expectError(t, `f := import("math").cbrt; f(1, 2)`, nil, "wrong_num_arguments: (math.cbrt) expected (float x), got (int, int)")
 	expectError(t, `f := "ab".upper; f(1)`, nil, "wrong_num_arguments: (upper) expected (), got (int)")
 }
 
@@ -19418,8 +19431,8 @@ func TestNumberTimeDateAndBuiltinContracts(t *testing.T) {
 		{`dict_view(1)`, "invalid_argument_type: (dict_view) argument x expects type dict | record, got int"},
 		{`copy(undefined)`, "invalid_argument_type: (copy) argument x expects a value, got undefined"},
 		{`freeze(undefined)`, "invalid_argument_type: (freeze) argument x expects a value, got undefined"},
-		{`format("{0:{1}}", [1, 2])`, "invalid_argument_type: (format) argument args element 1 expects type string, got int"},
-		{`(1d).allocate_residual([1, 2.5], 2, 0, "up")`, "invalid_argument_type: (allocate_residual) argument ratios element 1 expects type decimal, got float"},
+		{`format("{0:{1}}", [1, 2])`, "invalid_value: (format) argument args[1] expects type string, got int"},
+		{`(1d).allocate_residual([1, 2.5], 2, 0, "up")`, "invalid_value: (allocate_residual) argument ratios[1] expects type decimal, got float"},
 	} {
 		expectError(t, `out = `+c.src, nil, c.want)
 	}
@@ -20140,6 +20153,41 @@ var nativeProbeExceptions = func() map[string]nativeProbeException {
 	m["freeze"] = nativeProbeException{reason: absent, cells: probeCells(errs.KindInvalidArgumentType, []string{"x"}, "undefined")}
 	m["raise"] = nativeProbeException{reason: "every call raises: the error it was given (its kind the error's), so no call answers a value", skip: true}
 	m["date.months_since"] = nativeProbeException{reason: "the end-of-month rule is one of two words, which the search finds only after another native's refusal names them", args: map[int]string{2: `[date("2026-01-01"), "clamp"]`}}
+
+	// the builtin modules and their owned types
+	for _, n := range []string{"asin", "acos", "atanh"} {
+		m["math."+n] = nativeProbeException{reason: "the probe float 1.5 lies outside the function's domain (its result is no number)", args: map[int]string{1: `[0.5]`}}
+	}
+	for _, n := range []string{"draw_int", "draw_float", "draw_bytes", "draw_perm"} {
+		m["rand.generator."+n] = nativeProbeException{reason: "a draw advances the generator: every call draws from a fresh seeded generator at the same state, so the call given a converted value draws what the call given the value does", recv: `import("rand").generator(1)`}
+	}
+	e = m["rand.generator.draw_float"]
+	e.reason += "; the bounds must make a non-empty range, which the one probe float 1.5 twice does not"
+	e.args = map[int]string{2: `[0.5, 1.5]`}
+	m["rand.generator.draw_float"] = e
+	m["json.decode"] = nativeProbeException{reason: "the data must be JSON text, which no probe text is", args: map[int]string{1: `["[1]"]`}}
+	m["json.indent"] = nativeProbeException{reason: "the data must be JSON text, which no probe text is", args: map[int]string{3: `["[1]", "", "  "]`}}
+	m["exec.command.set_env"] = nativeProbeException{reason: "the environment is an array of text, which the probe array [1, 2] is not", args: map[int]string{1: `[["K=V"]]`}}
+	const (
+		finSolve  = "the numbers must admit the solved quantity (a rate, a period count), which the probe numbers do not; a solver record must hold known keys"
+		finFlows  = "the cash flows must be numbers, or {date, amount} records, that change sign, which no probe array is"
+		finTable  = "a table's text must be its grammar, which no probe text is"
+		finSolver = "a solver record of known keys (`{lo: 0, hi: 2}`), which no probe record is"
+		flows     = `[{date: d"2026-01-01", amount: -100}, {date: d"2027-01-01", amount: 110}]`
+	)
+	m["fin.periods"] = nativeProbeException{reason: finSolve, args: map[int]string{7: `[0.01d, -100, 1000, 0, "arrears", 2, "half_even"]`}}
+	m["fin.rate"] = nativeProbeException{reason: finSolve, args: map[int]string{7: `[12, -100, 1000, 0, "arrears", 4, "half_even"]`, 8: `[12, -100, 1000, 0, "arrears", {lo: 0, hi: 1}, 4, "half_even"]`}}
+	m["fin.irr"] = nativeProbeException{reason: finFlows, args: map[int]string{3: `[[-100, 60, 60], 4, "half_even"]`, 4: `[[-100, 60, 60], {lo: 0, hi: 1}, 4, "half_even"]`}}
+	m["fin.mirr"] = nativeProbeException{reason: finFlows, args: map[int]string{5: `[[-100, 60, 60], 0.1d, 0.1d, 4, "half_even"]`}}
+	m["fin.xnpv"] = nativeProbeException{reason: finFlows, args: map[int]string{5: `[0.1d, ` + flows + `, "ACT/365", 4, "half_even"]`}}
+	m["fin.xirr"] = nativeProbeException{reason: finFlows, args: map[int]string{4: `[` + flows + `, "ACT/365", 4, "half_even"]`, 5: `[` + flows + `, "ACT/365", {lo: 0, hi: 1}, 4, "half_even"]`}}
+	m["fin.tiered_rates"] = nativeProbeException{reason: finTable, args: map[int]string{1: `["0:0.005"]`}}
+	m["fin.dated_rates"] = nativeProbeException{reason: finTable, args: map[int]string{1: `["2026-01-01:0.04"]`}}
+	m["fin.dated_charges"] = nativeProbeException{reason: finTable, args: map[int]string{1: `["2024-01-01:25.00"]`}}
+	m["fin.tiered_charges"] = nativeProbeException{reason: finTable + "; the bands an array of {from, rate, fixed} records", args: map[int]string{1: `["0:0.01+2"]`, 3: `[[{from: 0, rate: 0.01d, fixed: 2}], 0, 0]`}}
+	m["fin.root"] = nativeProbeException{reason: finSolver, args: map[int]string{4: `[func(x) { return x - 1 }, {lo: 0, hi: 2}, 4, "half_even"]`}}
+	m["fin.brackets"] = nativeProbeException{reason: finSolver, args: map[int]string{2: `[func(x) { return x - 1 }, {lo: 0, hi: 2}]`}}
+	m["os.get_env"] = nativeProbeException{reason: "a variable the environment sets, which no probe text names", args: map[int]string{1: `["PATH"]`}}
 	return m
 }()
 
@@ -20297,7 +20345,7 @@ func probeNatives(t *testing.T) (natives []probeNative, values []core.Value, ski
 			machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
 			machine.AllowAllModules()
 			invoke = func(args []core.Value) (core.Value, error) {
-				r, err := recv.Copy(true)
+				r, err := probeEval(exc.recv, nil, nil) // evaluated per call: a fresh receiver (a generator's state, too)
 				require.NoError(t, err)
 				r.Immutable = false
 				return r.CallMember(machine, mid, name, args)
@@ -20557,22 +20605,39 @@ func (p *nativeProber) candidates(ts core.TypeSet) []core.Value {
 //
 //   - the rounding modes — core's table, read from the refusal of an unknown mode by core.ScaleModeArgs, which lists it;
 //   - the day-count conventions — fin128's daycount.Names(), the table fin.ConventionArg reads;
-//   - the other "one of" vocabularies (fin's timing, frequency and banding rule, the end-of-month rule, …) are written
-//     inline in their readers; they are harvested during the base search instead: a refusal worded
-//     `expected one of: a, b, c` (the one wording every such reader uses) adds its words (nativeProber.harvest);
+//   - the other "one of" vocabularies (fin's timing, frequency and banding rule, the end-of-month rule) are written
+//     inline in their readers; each is read here, before any native is probed, from the refusal of an unknown word by
+//     a call that reaches the reader (probeWordCalls), so the base search does not depend on the order the natives
+//     are probed in; a refusal worded `expected one of: a, b, c` (the one wording every such reader uses) met during
+//     the search still adds its words (nativeProber.harvest), for a reader not listed there;
 //   - layouts, texts and zone names are open grammars with no table: a date layout, a time layout, a date, a time and
 //     a number as text, and the zone "UTC", written here.
 func probeBaseVocabulary(t *testing.T) []core.Value {
-	_, _, err := core.ScaleModeArgs("probe", []core.Value{core.IntValue(0), core.NewStringValue("?")}, 0)
+	_, _, err := core.ScaleModeArgs("probe", "n", []core.Value{core.IntValue(0), core.NewStringValue("?")}, 0)
 	modes := probeOneOf(err)
 	require.True(t, len(modes) >= 7, "the rounding modes are not listed by an unknown mode's refusal: %v", err)
 	words := append(modes, daycount.Names()...)
+	for _, src := range probeWordCalls {
+		_, err := probeEval(src, nil, nil)
+		w := probeOneOf(err)
+		require.True(t, len(w) >= 2, "%s: no `one of` refusal: %v", src, err)
+		words = append(words, w...)
+	}
 	words = append(words, "%Y-%m-%d", "%Y-%m-%d %H:%M:%S", "2026-01-02", "2026-01-02T03:04:05Z", "1.5", "UTC")
 	out := make([]core.Value, len(words))
 	for i, w := range words {
 		out[i] = core.NewStringValue(w)
 	}
 	return out
+}
+
+// probeWordCalls are calls that reach a closed-vocabulary reader with an unknown word, so its refusal lists the
+// vocabulary (probeBaseVocabulary): fin's frequency, timing and banding rule, and the end-of-month rule.
+var probeWordCalls = []string{
+	`import("fin").per_year("?")`,
+	`import("fin").annuity_factor_fv(0.01d, 1, "?", 2, "half_even")`,
+	`import("fin").tiered_rates("0:0.01").charge(1, "?", 2, "half_even")`,
+	`d"2026-01-31".add_months(1, "?")`,
 }
 
 // probeOneOf answers the words of a refusal worded `… expected one of: a, b, c[ (note)]`, or nil.
@@ -21449,10 +21514,10 @@ find = import("re").pattern("a").find
 		loc      core.Loc
 	}{
 		{"builtin", vm.BuiltinFunctions["len"], "len", "(string | runes | bytes | array | dict | record | range | module x)", 1, false, core.Loc{}},
-		{"module function", c.MustGet("ilogb"), "math.ilogb", "(x)", 1, false, core.Loc{}},
+		{"module function", c.MustGet("ilogb"), "math.ilogb", "(float x)", 1, false, core.Loc{}},
 		{"builtin closure", closure, "host_fn", "(x[, y])", 1, true, core.Loc{}},
 		{"bound member", c.MustGet("pad"), "pad_start", "(int n, string fill = ' ')", 1, true, core.Loc{}},
-		{"module-owned type's bound member", c.MustGet("find"), "re.pattern.find", "(s[, count])", 1, true, core.Loc{}},
+		{"module-owned type's bound member", c.MustGet("find"), "re.pattern.find", "(string s, int count = 1)", 1, true, core.Loc{}},
 		{"script function", c.MustGet("plain"), "plain", "(_, b)", 2, false, core.Loc{File: "(main)", Line: 4, Column: 9}},
 		{"closure", c.MustGet("c1"), "", "(a, ...rest)", 1, true, core.Loc{File: "(main)", Line: 3, Column: 24}},
 		{"embedder callable", NewCounterValue(3), "", "", 0, false, core.Loc{}},
@@ -21472,6 +21537,10 @@ find = import("re").pattern("a").find
 			result = "string" // string's pad_start is declared by a function header
 		case "builtin":
 			result = "int" // so is len
+		case "module function":
+			result = "int" // math.ilogb, and every native of the builtin modules
+		case "module-owned type's bound member":
+			result = "array" // re.pattern.find
 		}
 		require.Equal(t, result, info.Result, k.what)
 	}
@@ -22357,7 +22426,7 @@ var situationalMistakes = []struct {
 	{"situational/int parameter, a whole decimal", `x := [1, 2, 3].slice(1d)`, errs.KindInvalidArgumentType, "convert explicitly: int(n)"},
 	{"situational/int parameter, a range bound", `x := range(0, "3")`, errs.KindInvalidArgumentType, "convert explicitly: int(s)"},
 	{"situational/int parameter, a range literal", `x := 0..3.0`, errs.KindInvalidArgumentType, "convert explicitly: int(f)"},
-	{"situational/int parameter, a components field", `x := date({year: "2024", month: 1, day: 1})`, errs.KindInvalidArgumentType, "convert explicitly: int(s)"},
+	{"situational/int part, a components field", `x := date({year: "2024", month: 1, day: 1})`, errs.KindConversion, "convert explicitly: int(s)"},
 	{"situational/int parameter, a fractional float has none", `x := "ab".repeat(1.5)`, errs.KindInvalidArgumentType, ""},
 	{"situational/int parameter, text that is no int has none", `x := "ab".repeat("2.0")`, errs.KindInvalidArgumentType, ""},
 	{"situational/int parameter, a bool runs", "x := \"ab\".repeat(true)\nrequire(x == \"ab\", x)", mistakeRuns, ""},
@@ -22369,7 +22438,7 @@ var situationalMistakes = []struct {
 	{"situational/decimal parameter, a float has none", `x := (1d).clamp(0, 0.5)`, errs.KindInvalidArgumentType, ""},
 	{"situational/date parameter, text", `x := d"2026-05-31".months_since("2026-01-31", "clamp")`, errs.KindInvalidArgumentType, "convert explicitly: date(s)"},
 	{"situational/date parameter, epoch days", `x := import("fin").days_between(20454, d"2026-03-01", "ACT/360")`, errs.KindInvalidArgumentType, "convert explicitly: date(n)"},
-	{"situational/date parameter, a band's from as text", `x := import("fin").dated_rates([{from: "2026-01-01", rate: 0.04d}])`, errs.KindInvalidArgumentType, "convert explicitly: date(s)"},
+	{"situational/date parameter, a band's from as text", `x := import("fin").dated_rates([{from: "2026-01-01", rate: 0.04d}])`, errs.KindInvalidValue, "convert explicitly: date(s)"},
 	{"situational/date parameter, text that is no date has none", `x := d"2026-05-31".months_since("2026-1-31", "clamp")`, errs.KindInvalidArgumentType, ""},
 	{"situational/time parameter, unix seconds", `x := import("clock").since(0)`, errs.KindInvalidArgumentType, "convert explicitly: time(n)"},
 	{"situational/time parameter, a date", `x := import("clock").until(d"2000-01-01")`, errs.KindInvalidArgumentType, "convert explicitly: time(d)"},

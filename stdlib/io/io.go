@@ -47,7 +47,7 @@ import (
 //
 // Text prints as its content, everything else as its render.
 //
-//kavun:fn print slot=0 impure (...values) -> undefined
+//kavun:fn print slot=0 impure func(any ...values) undefined
 func ioPrint(vm core.VM, args []core.Value) (core.Value, error) {
 	return modkit.Done("io.print", writeOut(vm, fmt.Sprintln(printArgs(args)...)))
 }
@@ -56,7 +56,7 @@ func ioPrint(vm core.VM, args []core.Value) (core.Value, error) {
 //
 // The building block for output assembled piece by piece.
 //
-//kavun:fn write slot=1 impure (...values) -> undefined
+//kavun:fn write slot=1 impure func(any ...values) undefined
 func ioWrite(vm core.VM, args []core.Value) (core.Value, error) {
 	return modkit.Done("io.write", writeOut(vm, fmt.Sprint(printArgs(args)...)))
 }
@@ -69,13 +69,15 @@ func writeOut(vm core.VM, s string) error {
 // Read one line of input without its terminator (`\n` or `\r\n`).
 //
 // A last line with no terminator is still a line. At end of input it raises `io` (`(io.read_line) end of input`),
-// unless a default is given — then the default is answered as-is. (`""` is a valid line, so end of input cannot answer
-// it.)
+// unless a default is given — then the default is answered: a `string` (text, a rune or a byte, as its text), or
+// `undefined` to tell end of input; another type raises `invalid_argument_type` before anything is read. (`""` is a
+// valid line, so end of input cannot answer it.)
 //
-//kavun:fn read_line slot=2 impure ([default]) -> string
+//kavun:fn read_line slot=2 impure func([string ?default]) string ?line
 func ioReadLine(vm core.VM, args []core.Value) (core.Value, error) {
-	if len(args) > 1 {
-		return core.Undefined, core.ErrArgCount
+	args, err := core.WithDefault(args, 0, core.ConvDefault("io.read_line", "string"), nil)
+	if err != nil {
+		return core.Undefined, err
 	}
 	line, err := stdinReader(vm).ReadString('\n')
 	if err != nil && !errors.Is(err, io.EOF) {
@@ -99,7 +101,7 @@ func ioReadLine(vm core.VM, args []core.Value) (core.Value, error) {
 // (and for `n == 0`), so a loop `for s := io.read(64); s != ""; s = io.read(64)` ends cleanly. A negative `n` raises
 // `invalid_value`; `n` bounds the read, it is not an allocation.
 //
-//kavun:fn read slot=3 impure ([n]) -> string
+//kavun:fn read slot=3 impure func([int n]) string
 func ioRead(vm core.VM, args []core.Value) (core.Value, error) {
 	br := stdinReader(vm)
 	switch len(args) {
@@ -110,7 +112,7 @@ func ioRead(vm core.VM, args []core.Value) (core.Value, error) {
 		}
 		return core.NewStringValue(string(b)), nil
 	case 1:
-		n, err := core.IntArg("io.read", "first", args[0])
+		n, err := core.IntArg("io.read", "n", args[0])
 		if err != nil {
 			return core.Undefined, err
 		}

@@ -25,144 +25,144 @@ An open file is an [`fs.file`](../types/fs_file.md): `name`, `read(buffer)`, `wr
 
 ## Functions
 
-- [`chmod(path, mode) -> undefined`](#chmod)
-- [`chown(path, uid, gid) -> undefined`](#chown)
-- [`create(path) -> fs.file`](#create)
-- [`lchown(path, uid, gid) -> undefined`](#lchown)
-- [`link(old_path, new_path) -> undefined`](#link)
-- [`mkdir(path, perm) -> undefined`](#mkdir)
-- [`mkdir_all(path, perm) -> undefined`](#mkdir_all)
-- [`open(path) -> fs.file`](#open)
-- [`open_file(path, flag, perm) -> fs.file`](#open_file)
-- [`read_file(path) -> bytes`](#read_file)
-- [`read_link(path) -> string`](#read_link)
-- [`remove(path) -> undefined`](#remove)
-- [`remove_all(path) -> undefined`](#remove_all)
-- [`rename(old_path, new_path) -> undefined`](#rename)
-- [`stat(path) -> record`](#stat)
-- [`symlink(old_path, new_path) -> undefined`](#symlink)
-- [`temp_dir() -> string`](#temp_dir)
-- [`truncate(path, size) -> undefined`](#truncate)
+- [`chmod(string path, int mode) undefined`](#chmod)
+- [`chown(string path, int uid, int gid) undefined`](#chown)
+- [`create(string path) fs.file`](#create)
+- [`lchown(string path, int uid, int gid) undefined`](#lchown)
+- [`link(string old_path, string new_path) undefined`](#link)
+- [`mkdir(string path, int perm) undefined`](#mkdir)
+- [`mkdir_all(string path, int perm) undefined`](#mkdir_all)
+- [`open(string path) fs.file`](#open)
+- [`open_file(string path, int flag, int perm) fs.file`](#open_file)
+- [`read_file(string path) bytes`](#read_file)
+- [`read_link(string path) string`](#read_link)
+- [`remove(string path) undefined`](#remove)
+- [`remove_all(string path) undefined`](#remove_all)
+- [`rename(string old_path, string new_path) undefined`](#rename)
+- [`stat(string path) record`](#stat)
+- [`symlink(string old_path, string new_path) undefined`](#symlink)
+- [`temp_dir() string`](#temp_dir)
+- [`truncate(string path, int size) undefined`](#truncate)
 
 <a id="chmod"></a>
-### `chmod(path, mode) -> undefined`
+### `chmod(string path, int mode) undefined`
 
 Set a file's permission bits.
 
 `path` is a `string` and `mode` is an `int`.
 
 <a id="chown"></a>
-### `chown(path, uid, gid) -> undefined`
+### `chown(string path, int uid, int gid) undefined`
 
 Set a file's owner and group; see [`chmod`](#chmod).
 
 `path` is a `string` and `uid` and `gid` are `int`s.
 
 <a id="create"></a>
-### `create(path) -> fs.file`
+### `create(string path) fs.file`
 
 Create (or truncate) a file.
 
 `path` is a `string`.
 
 <a id="lchown"></a>
-### `lchown(path, uid, gid) -> undefined`
+### `lchown(string path, int uid, int gid) undefined`
 
 Set a symbolic link's own owner and group; see [`chmod`](#chmod).
 
 `path` is a `string` and `uid` and `gid` are `int`s.
 
 <a id="link"></a>
-### `link(old_path, new_path) -> undefined`
+### `link(string old_path, string new_path) undefined`
 
 Create a hard link.
 
 `old_path` and `new_path` are `string`s.
 
 <a id="mkdir"></a>
-### `mkdir(path, perm) -> undefined`
+### `mkdir(string path, int perm) undefined`
 
 Create a directory.
 
 `path` is a `string` and `perm` is an `int`.
 
 <a id="mkdir_all"></a>
-### `mkdir_all(path, perm) -> undefined`
+### `mkdir_all(string path, int perm) undefined`
 
 Create a directory and every missing parent; see [`mkdir`](#mkdir).
 
 `path` is a `string` and `perm` is an `int`.
 
 <a id="open"></a>
-### `open(path) -> fs.file`
+### `open(string path) fs.file`
 
 Open a file for reading.
 
 `path` is a `string`.
 
 <a id="open_file"></a>
-### `open_file(path, flag, perm) -> fs.file`
+### `open_file(string path, int flag, int perm) fs.file`
 
 Open a file with flags and permission bits.
 
 `path` is a `string` and `flag` and `perm` are `int`s.
 
 <a id="read_file"></a>
-### `read_file(path) -> bytes`
+### `read_file(string path) bytes`
 
 Read a whole file.
 
 `path` is a `string`.
 
 <a id="read_link"></a>
-### `read_link(path) -> string`
+### `read_link(string path) string`
 
 Answer the target of a symbolic link; see [`link`](#link).
 
 `path` is a `string`.
 
 <a id="remove"></a>
-### `remove(path) -> undefined`
+### `remove(string path) undefined`
 
 Remove a file or an empty directory.
 
 `path` is a `string`.
 
 <a id="remove_all"></a>
-### `remove_all(path) -> undefined`
+### `remove_all(string path) undefined`
 
 Remove a file or a whole tree; see [`remove`](#remove).
 
 `path` is a `string`.
 
 <a id="rename"></a>
-### `rename(old_path, new_path) -> undefined`
+### `rename(string old_path, string new_path) undefined`
 
 Rename or move a file.
 
 `old_path` and `new_path` are `string`s.
 
 <a id="stat"></a>
-### `stat(path) -> record`
+### `stat(string path) record`
 
 Answer a frozen record `{name, mtime, size, mode, directory}` of facts about a file.
 
 `path` is a `string`.
 
 <a id="symlink"></a>
-### `symlink(old_path, new_path) -> undefined`
+### `symlink(string old_path, string new_path) undefined`
 
 Create a symbolic link; see [`link`](#link).
 
 `old_path` and `new_path` are `string`s.
 
 <a id="temp_dir"></a>
-### `temp_dir() -> string`
+### `temp_dir() string`
 
 Answer the system temporary directory.
 
 <a id="truncate"></a>
-### `truncate(path, size) -> undefined`
+### `truncate(string path, int size) undefined`
 
 Truncate a file to `size` bytes.
 

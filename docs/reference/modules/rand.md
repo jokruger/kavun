@@ -28,10 +28,10 @@ half-open, like `range(lo, hi)`.
 
 ## Functions
 
-- [`generator(seed) -> rand.generator`](#generator)
+- [`generator(int seed) rand.generator`](#generator)
 
 <a id="generator"></a>
-### `generator(seed) -> rand.generator`
+### `generator(int seed) rand.generator`
 
 Answer a generator seeded with `seed`.
 

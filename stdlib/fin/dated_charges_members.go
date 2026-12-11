@@ -16,7 +16,7 @@ import (
 
 // Report truthiness: the zero table is falsy.
 //
-//kavun:member is_true pure () -> bool
+//kavun:member is_true pure func() bool
 func datedChargesIsTrue(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (core.Value, error) {
 	t, err := core.ValueTypes[v.Type].IsTrue(v)
 	if err != nil {
@@ -27,41 +27,45 @@ func datedChargesIsTrue(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (c
 
 // Render the table per the [format mini-language](kavun:doc/format_mini_language).
 //
-//kavun:member format pure ([spec]) -> string
+//kavun:member format pure func([string spec]) string
 func datedChargesFormat(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	return core.FormatWithSpec(v, id, args)
 }
 
 // Answer the table itself — it is immutable.
 //
-//kavun:member copy pure () -> fin.dated_charges
+//kavun:member copy pure func() fin.dated_charges
 func datedChargesCopy(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (core.Value, error) {
 	return v, nil
 }
 
 // Answer the table itself; see [`copy`](#copy).
 //
-//kavun:member freeze pure () -> fin.dated_charges
+//kavun:member freeze pure func() fin.dated_charges
 func datedChargesFreeze(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (core.Value, error) {
 	return v, nil
 }
 
 // Answer a new one-element `array` holding the receiver.
 //
-// Total, so the default is never used.
+// Total, so the default — an `array`, or `undefined` — is never used.
 //
 // ```go
 // import("fin").dated_charges().array()   // => [fin.dated_charges("0001-01-01:0")]
 // ```
 //
-//kavun:member array pure ([default]) -> array
+//kavun:member array pure func([array ?default]) array ?value
 func datedChargesArray(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+	args, derr := core.WithDefault(args, 0, core.ConvDefault(id.String(), "array"), nil)
+	if derr != nil {
+		return core.Undefined, derr
+	}
 	return core.ConvMember(id.String(), datedChargesTypeName, args, true, core.NewArrayValue([]core.Value{v}, false))
 }
 
 // Answer the text form.
 //
-//kavun:member string pure ([default]) -> string
+//kavun:member string pure func([string ?default]) string ?value
 func datedChargesString(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	t := DatedChargesOf(v)
 	return tableString(v, t.String(), args)
@@ -73,7 +77,7 @@ func datedChargesString(_ core.VM, v core.Value, id member.ID, args []core.Value
 // import("fin").dated_charges().runes()   // => u"0001-01-01:0"
 // ```
 //
-//kavun:member runes pure ([default]) -> runes
+//kavun:member runes pure func([runes ?default]) runes ?value
 func datedChargesRunes(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	t := DatedChargesOf(v)
 	return tableRunes(v, t.String(), args)
@@ -82,7 +86,7 @@ func datedChargesRunes(_ core.VM, v core.Value, id member.ID, args []core.Value)
 // Answer the bands as records in constructor shape, so the table rebuilds from them: `fin.dated_charges(t.bands()) ==
 // t`.
 //
-//kavun:member bands pure () -> array
+//kavun:member bands pure func() array
 func datedChargesBands(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	t := DatedChargesOf(v)
 	bs := t.Bands()
@@ -95,19 +99,20 @@ func datedChargesBands(_ core.VM, v core.Value, id member.ID, args []core.Value)
 
 // Answer the amount in force on the date `on`; `fallback` answers **only** a date before the first band.
 //
-// A date before the first band is a miss: without the `fallback` it raises `not_found`. The fallback is a
-// `decimal` amount, not a value of any type — the answer feeds decimal calculations, so another type would only fail
-// later, away from where it was passed.
+// A date before the first band is a miss: without the `fallback` it raises `not_found`. The fallback is an amount — a
+// `decimal`, not a trailing default: `at` always answers an amount, which feeds decimal calculations, so neither
+// `undefined` nor another type is one (each raises `invalid_argument_type`).
 //
 // ```go
 // fin := import("fin")
 // dc := fin.dated_charges("2026-01-01:25, 2026-07-01:30")
 // dc.at(d"2025-12-31")                            // Error: not_found: (at) no band covers the argument
 // dc.at(d"2025-12-31", 20)                        // => 20d — the fallback, before the first band only
+// dc.at(d"2025-12-31", undefined)                 // Error: invalid_argument_type — the fallback is an amount
 // dc.at(d"2026-08-01", 20)                        // => 30d
 // ```
 //
-//kavun:member at pure (on[, fallback]) -> decimal
+//kavun:member at pure func(date on[, decimal fallback]) decimal
 func datedChargesAt(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	name := id.String()
 	t := DatedChargesOf(v)

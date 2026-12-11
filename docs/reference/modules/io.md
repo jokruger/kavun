@@ -32,20 +32,20 @@ Failures: `io` (an output or input stream the world refused, or end of input for
 
 ## Functions
 
-- [`print(...values) -> undefined`](#print)
-- [`read([n]) -> string`](#read)
-- [`read_line([default]) -> string`](#read_line)
-- [`write(...values) -> undefined`](#write)
+- [`print(any ...values) undefined`](#print)
+- [`read([int n]) string`](#read)
+- [`read_line([string ?default]) string ?line`](#read_line)
+- [`write(any ...values) undefined`](#write)
 
 <a id="print"></a>
-### `print(...values) -> undefined`
+### `print(any ...values) undefined`
 
 Print the values separated by spaces, then a newline.
 
 Text prints as its content, everything else as its render.
 
 <a id="read"></a>
-### `read([n]) -> string`
+### `read([int n]) string`
 
 Read the rest of the input, or with `n`, the next `n` symbols.
 
@@ -55,16 +55,17 @@ waiting for them unless the input ends first, so it answers fewer only at end of
 `invalid_value`; `n` bounds the read, it is not an allocation.
 
 <a id="read_line"></a>
-### `read_line([default]) -> string`
+### `read_line([string ?default]) string ?line`
 
 Read one line of input without its terminator (`\n` or `\r\n`).
 
 A last line with no terminator is still a line. At end of input it raises `io` (`(io.read_line) end of input`),
-unless a default is given — then the default is answered as-is. (`""` is a valid line, so end of input cannot answer
-it.)
+unless a default is given — then the default is answered: a `string` (text, a rune or a byte, as its text), or
+`undefined` to tell end of input; another type raises `invalid_argument_type` before anything is read. (`""` is a
+valid line, so end of input cannot answer it.)
 
 <a id="write"></a>
-### `write(...values) -> undefined`
+### `write(any ...values) undefined`
 
 Write the values concatenated — no separator, no newline.
 

@@ -125,6 +125,62 @@
           }
         },
         {
+          "name": "clamp",
+          "pure": true,
+          "signature": {
+            "template": "(int value_to_hold, int lower_bound_inclusive) | (int value_to_hold, int lower_bound_inclusive, int upper_bound_inclusive)",
+            "arity": 2,
+            "variadic": true,
+            "readings": [
+              {
+                "params": [
+                  {
+                    "name": "value_to_hold",
+                    "type": "int"
+                  },
+                  {
+                    "name": "lower_bound_inclusive",
+                    "type": "int"
+                  }
+                ]
+              },
+              {
+                "params": [
+                  {
+                    "name": "value_to_hold",
+                    "type": "int"
+                  },
+                  {
+                    "name": "lower_bound_inclusive",
+                    "type": "int"
+                  },
+                  {
+                    "name": "upper_bound_inclusive",
+                    "type": "int"
+                  }
+                ]
+              }
+            ]
+          },
+          "result": "int",
+          "results": [
+            {
+              "type": "int"
+            }
+          ],
+          "summary": "Answer `value_to_hold` held within [`lower_bound_inclusive`, `upper_bound_inclusive`]; without the upper bound, held at or above `lower_bound_inclusive`.",
+          "doc": [
+            {
+              "kind": "text",
+              "markdown": "Its two readings make a template too long for one generated line: kavun-gen writes it over several (the wrapped\nform this fixture pins)."
+            }
+          ],
+          "pos": {
+            "file": "mymod/mymod.go",
+            "line": 75
+          }
+        },
+        {
           "name": "double",
           "pure": true,
           "signature": {
@@ -208,12 +264,12 @@
             {
               "kind": "example",
               "code": "import(\"mymod\").label   // => \"embedded\"",
-              "line": 72
+              "line": 95
             }
           ],
           "pos": {
             "file": "mymod/mymod.go",
-            "line": 75
+            "line": 98
           }
         }
       ]

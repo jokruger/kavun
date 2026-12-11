@@ -4,7 +4,6 @@ import (
 	"github.com/jokruger/kavun/core"
 	"github.com/jokruger/kavun/core/member"
 	"github.com/jokruger/kavun/core/value"
-	"github.com/jokruger/kavun/errs"
 )
 
 // fin.tiered_rates's members: one function per member, each declared by the //kavun:member directive in its doc
@@ -14,7 +13,7 @@ import (
 
 // Report truthiness: the zero-rate table is falsy.
 //
-//kavun:member is_true pure () -> bool
+//kavun:member is_true pure func() bool
 func tieredRatesIsTrue(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (core.Value, error) {
 	t, err := core.ValueTypes[v.Type].IsTrue(v)
 	if err != nil {
@@ -25,41 +24,45 @@ func tieredRatesIsTrue(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (co
 
 // Render the table per the [format mini-language](kavun:doc/format_mini_language).
 //
-//kavun:member format pure ([spec]) -> string
+//kavun:member format pure func([string spec]) string
 func tieredRatesFormat(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	return core.FormatWithSpec(v, id, args)
 }
 
 // Answer the table itself — it is immutable.
 //
-//kavun:member copy pure () -> fin.tiered_rates
+//kavun:member copy pure func() fin.tiered_rates
 func tieredRatesCopy(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (core.Value, error) {
 	return v, nil
 }
 
 // Answer the table itself; see [`copy`](#copy).
 //
-//kavun:member freeze pure () -> fin.tiered_rates
+//kavun:member freeze pure func() fin.tiered_rates
 func tieredRatesFreeze(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (core.Value, error) {
 	return v, nil
 }
 
 // Answer a new one-element `array` holding the receiver.
 //
-// Total, so the default is never used.
+// Total, so the default — an `array`, or `undefined` — is never used.
 //
 // ```go
 // import("fin").tiered_rates().array()   // => [fin.tiered_rates("0:0")]
 // ```
 //
-//kavun:member array pure ([default]) -> array
+//kavun:member array pure func([array ?default]) array ?value
 func tieredRatesArray(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+	args, derr := core.WithDefault(args, 0, core.ConvDefault(id.String(), "array"), nil)
+	if derr != nil {
+		return core.Undefined, derr
+	}
 	return core.ConvMember(id.String(), tieredRatesTypeName, args, true, core.NewArrayValue([]core.Value{v}, false))
 }
 
 // Answer the text form.
 //
-//kavun:member string pure ([default]) -> string
+//kavun:member string pure func([string ?default]) string ?value
 func tieredRatesString(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	t := TieredRatesOf(v)
 	return tableString(v, t.String(), args)
@@ -71,7 +74,7 @@ func tieredRatesString(_ core.VM, v core.Value, id member.ID, args []core.Value)
 // import("fin").tiered_rates().runes()   // => u"0:0"
 // ```
 //
-//kavun:member runes pure ([default]) -> runes
+//kavun:member runes pure func([runes ?default]) runes ?value
 func tieredRatesRunes(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	t := TieredRatesOf(v)
 	return tableRunes(v, t.String(), args)
@@ -80,7 +83,7 @@ func tieredRatesRunes(_ core.VM, v core.Value, id member.ID, args []core.Value) 
 // Answer the bands as records in constructor shape, so the table rebuilds from them: `fin.tiered_rates(t.bands()) ==
 // t`.
 //
-//kavun:member bands pure () -> array
+//kavun:member bands pure func() array
 func tieredRatesBands(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	t := TieredRatesOf(v)
 	bs := t.Bands()
@@ -93,7 +96,7 @@ func tieredRatesBands(_ core.VM, v core.Value, id member.ID, args []core.Value) 
 
 // Answer the band `amount` falls in, as `{from, rate}`.
 //
-//kavun:member band pure (amount) -> record
+//kavun:member band pure func(decimal amount) record
 func tieredRatesBand(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	name := id.String()
 	t := TieredRatesOf(v)
@@ -118,7 +121,7 @@ func tieredRatesBand(_ core.VM, v core.Value, id member.ID, args []core.Value) (
 // tr.charge(15000, "marginal", 2, "half_even")    // => 113.00d — 5.00 + 63.00 + 45.00
 // ```
 //
-//kavun:member charge pure (amount, rule, scale, mode) -> decimal
+//kavun:member charge pure func(decimal amount, string rule, int scale, string mode) decimal
 func tieredRatesCharge(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	name := id.String()
 	t := TieredRatesOf(v)
@@ -132,7 +135,7 @@ func tieredRatesCharge(_ core.VM, v core.Value, id member.ID, args []core.Value)
 
 // Answer the applied rate (blended under `"marginal"`) — for statements, not postings.
 //
-//kavun:member rate pure (amount, rule, scale, mode) -> decimal
+//kavun:member rate pure func(decimal amount, string rule, int scale, string mode) decimal
 func tieredRatesRate(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	name := id.String()
 	t := TieredRatesOf(v)
@@ -146,7 +149,7 @@ func tieredRatesRate(_ core.VM, v core.Value, id member.ID, args []core.Value) (
 
 // Answer each band's slice of the charge, as `[{from, to, rate, fixed, amount}]`; see [`charge`](#charge).
 //
-//kavun:member charge_parts pure (amount, rule, scale, mode) -> array
+//kavun:member charge_parts pure func(decimal amount, string rule, int scale, string mode) array
 func tieredRatesChargeParts(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	name := id.String()
 	t := TieredRatesOf(v)
@@ -163,7 +166,7 @@ func tieredRatesChargeParts(_ core.VM, v core.Value, id member.ID, args []core.V
 
 // Answer the interest on `principal` over a year fraction `f`.
 //
-//kavun:member accrue pure (principal, f, rule, scale, mode) -> decimal
+//kavun:member accrue pure func(decimal principal, fin.year_fraction f, string rule, int scale, string mode) decimal
 func tieredRatesAccrue(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	name := id.String()
 	t := TieredRatesOf(v)
@@ -173,7 +176,7 @@ func tieredRatesAccrue(_ core.VM, v core.Value, id member.ID, args []core.Value)
 		return core.Undefined, err
 	}
 	if args[1].Type != value.FinYearFraction {
-		return core.Undefined, errs.NewInvalidArgumentTypeError(name, "f", "fin.year_fraction", args[1].TypeName())
+		return core.Undefined, core.ParamTypeError(name, "f", "fin.year_fraction", args[1])
 	}
 	rule, err := ruleArg(name, "rule", args[2])
 	if err != nil {

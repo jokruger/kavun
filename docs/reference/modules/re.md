@@ -22,23 +22,26 @@ re.pattern(",\\s*").split("a, b,c")  // => ["a", "b", "c"]
 
 The pattern's members (see [types/re_pattern.md](../types/re_pattern.md)):
 
-- `p.match(s) -> bool`: Whether the expression matches anywhere in `s`.
-- `p.find(s, count?) -> [match]`: The first match (or up to `count`; `-1` for all), each an array of frozen
-`{text, begin, end}` group records, group 0 first; `[]` when nothing matches.
-- `p.replace(s, repl) -> string`: Every match replaced; `$1` / `${name}` expand groups. A replacement that would
-grow past the sequence ceiling raises `invalid_value`.
-- `p.split(s, count?) -> [string]`: `s` cut at the matches.
-- `p.string() -> string`: The source text (the pattern IS text); `format(p)` renders `re.pattern("…")`.
+- [`match(string s) bool`](../types/re_pattern.md#match): whether the expression matches anywhere in `s`.
+- [`find(string s, int count = 1) array`](../types/re_pattern.md#find): the first match (or up to `count`; `-1` for
+all), an array of matches, each an array of frozen `{text, begin, end}` group records, group 0 first; `[]` when
+nothing matches.
+- [`replace(string s, string repl) string`](../types/re_pattern.md#replace): every match replaced; `$1` / `${name}`
+expand groups. A replacement that would grow past the sequence ceiling raises `invalid_value`.
+- [`split(string s, int count = -1) array`](../types/re_pattern.md#split): `s` cut at the matches, an array of
+`string`s.
+- [`string([string ?default]) string ?value`](../types/re_pattern.md#string): the source text (the pattern IS
+text); `format(p)` renders `re.pattern("…")`.
 
 **Failures.** An invalid expression raises kind `invalid_value` — a bad pattern is a bad argument:
 `(re.pattern) error parsing regexp: missing closing ): `(``.
 
 ## Functions
 
-- [`pattern(src) -> re.pattern`](#pattern)
+- [`pattern(string src) re.pattern`](#pattern)
 
 <a id="pattern"></a>
-### `pattern(src) -> re.pattern`
+### `pattern(string src) re.pattern`
 
 Compile the regular expression `src`; a malformed expression raises `invalid_value`.
 

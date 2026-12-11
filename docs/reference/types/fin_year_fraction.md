@@ -36,67 +36,67 @@ an array back, which `fin.year_fraction(v...)` rebuilds.
 
 ## Members
 
-- [`array([default]) -> array`](#array)
-- [`copy() -> fin.year_fraction`](#copy)
-- [`format([spec]) -> string`](#format)
-- [`freeze() -> fin.year_fraction`](#freeze)
-- [`is_negative() -> bool`](#is_negative)
-- [`is_positive() -> bool`](#is_positive)
-- [`is_true() -> bool`](#is_true)
-- [`is_zero() -> bool`](#is_zero)
-- [`round(n, mode) -> decimal`](#round)
-- [`runes([default]) -> runes`](#runes)
-- [`string([default]) -> string`](#string)
-- [`terms() -> array`](#terms)
+- [`array([array ?default]) array ?value`](#array)
+- [`copy() fin.year_fraction`](#copy)
+- [`format([string spec]) string`](#format)
+- [`freeze() fin.year_fraction`](#freeze)
+- [`is_negative() bool`](#is_negative)
+- [`is_positive() bool`](#is_positive)
+- [`is_true() bool`](#is_true)
+- [`is_zero() bool`](#is_zero)
+- [`round(int n, string mode) decimal`](#round)
+- [`runes([runes ?default]) runes ?value`](#runes)
+- [`string([string ?default]) string ?value`](#string)
+- [`terms() array`](#terms)
 
 <a id="array"></a>
-### `array([default]) -> array`
+### `array([array ?default]) array ?value`
 
 Answer a new one-element `array` holding the receiver.
 
-Total, so the default is never used.
+Total, so the default — an `array`, or `undefined` — is never used.
 
 ```go
 import("fin").year_fraction(1, 2).array()   // => [fin.year_fraction(1, 2)]
 ```
 
 <a id="copy"></a>
-### `copy() -> fin.year_fraction`
+### `copy() fin.year_fraction`
 
 Answer the year fraction itself — it is immutable.
 
 <a id="format"></a>
-### `format([spec]) -> string`
+### `format([string spec]) string`
 
 Render the year fraction per the [format mini-language](../../format_mini_language.md).
 
 <a id="freeze"></a>
-### `freeze() -> fin.year_fraction`
+### `freeze() fin.year_fraction`
 
 Answer the year fraction itself; see [`copy`](#copy).
 
 <a id="is_negative"></a>
-### `is_negative() -> bool`
+### `is_negative() bool`
 
 Report whether the fraction is negative — a period running backwards; see [`is_zero`](#is_zero).
 
 <a id="is_positive"></a>
-### `is_positive() -> bool`
+### `is_positive() bool`
 
 Report whether the fraction is positive; see [`is_zero`](#is_zero).
 
 <a id="is_true"></a>
-### `is_true() -> bool`
+### `is_true() bool`
 
 Report truthiness: `0/1` is falsy, every other fraction truthy.
 
 <a id="is_zero"></a>
-### `is_zero() -> bool`
+### `is_zero() bool`
 
 Report whether the fraction is zero.
 
 <a id="round"></a>
-### `round(n, mode) -> decimal`
+### `round(int n, string mode) decimal`
 
 Answer the decimal reading rounded to `n` fractional places — the only bridge to `decimal`.
 
@@ -104,7 +104,7 @@ Rounding is how a value leaves an exact type: the result is a `decimal`, since t
 value.
 
 <a id="runes"></a>
-### `runes([default]) -> runes`
+### `runes([runes ?default]) runes ?value`
 
 Answer the terms as `runes`; see [`string`](#string).
 
@@ -113,11 +113,11 @@ import("fin").year_fraction(1, 2).runes()   // => u"1/2"
 ```
 
 <a id="string"></a>
-### `string([default]) -> string`
+### `string([string ?default]) string ?value`
 
 Answer the terms as text: `"31/365"`, `"184/365+182/366"` — also what `f"{f}"` renders.
 
 <a id="terms"></a>
-### `terms() -> array`
+### `terms() array`
 
 Answer `[n1, d1]` or `[n1, d1, n2, d2]`; `fin.year_fraction(f.terms()...) == f` always holds.

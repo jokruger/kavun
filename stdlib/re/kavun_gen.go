@@ -11,23 +11,39 @@ import (
 // patternMethods is the re.pattern type's member table,
 // generated from the directives in pattern_members.go.
 var patternMethods = []core.Method{
-	members.IsTrue:  core.NewPureMethod("()", patternIsTrue),
-	members.String:  core.NewPureMethod("([default])", patternString),
-	members.Format:  core.NewPureMethod("([spec])", patternFormat),
-	members.Copy:    core.NewPureMethod("()", patternCopy),
-	members.Freeze:  core.NewPureMethod("()", patternFreeze),
-	members.Runes:   core.NewPureMethod("([default])", patternRunes),
-	members.Array:   core.NewPureMethod("([default])", patternArray),
-	members.Find:    core.NewPureMethod("(s[, count])", patternFind),
-	members.Replace: core.NewPureMethod("(s, repl)", patternReplace),
-	members.Split:   core.NewPureMethod("(s[, count])", patternSplit),
-	members.Match:   core.NewPureMethod("(s)", patternMatch),
+	members.IsTrue: core.NewPureMethod("()", patternIsTrue).WithResult("bool"),
+	members.String: core.NewPureMethod(
+		"([string ?default])",
+		patternString,
+	).WithResult("string ?value"),
+	members.Format: core.NewPureMethod("([string spec])", patternFormat).WithResult("string"),
+	members.Copy:   core.NewPureMethod("()", patternCopy).WithResult("re.pattern"),
+	members.Freeze: core.NewPureMethod("()", patternFreeze).WithResult("re.pattern"),
+	members.Runes: core.NewPureMethod(
+		"([runes ?default])",
+		patternRunes,
+	).WithResult("runes ?value"),
+	members.Array: core.NewPureMethod(
+		"([array ?default])",
+		patternArray,
+	).WithResult("array ?value"),
+	members.Find: core.NewPureMethod("(string s, int count = 1)", patternFind).WithResult("array"),
+	members.Replace: core.NewPureMethod(
+		"(string s, string repl)",
+		patternReplace,
+	).WithResult("string"),
+	members.Split: core.NewPureMethod(
+		"(string s, int count = -1)",
+		patternSplit,
+	).WithResult("array"),
+	members.Match: core.NewPureMethod("(string s)", patternMatch).WithResult("bool"),
 }
 
 // init registers the re module declared by the //kavun:module and //kavun:fn directives.
 func init() {
 	m := core.NewModule(value.ModuleRe, "re", true)
-	m.PureFn(members.Pattern, 0, "(src)", rePattern)
+	m.PureFn(members.Pattern, 0, "(string src)", rePattern)
+	m.Returns(members.Pattern, "re.pattern")
 	moduleExtras(m)
 	if err := m.Register(); err != nil {
 		panic(err)

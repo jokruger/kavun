@@ -11,10 +11,14 @@ import (
 // init registers the io module declared by the //kavun:module and //kavun:fn directives.
 func init() {
 	m := core.NewModule(value.ModuleIo, "io", false)
-	m.Fn(members.Print, 0, "(...values)", ioPrint)
-	m.Fn(members.Write, 1, "(...values)", ioWrite)
-	m.Fn(members.ReadLine, 2, "([default])", ioReadLine)
-	m.Fn(members.Read, 3, "([n])", ioRead)
+	m.Fn(members.Print, 0, "(any ...values)", ioPrint)
+	m.Returns(members.Print, "undefined")
+	m.Fn(members.Write, 1, "(any ...values)", ioWrite)
+	m.Returns(members.Write, "undefined")
+	m.Fn(members.ReadLine, 2, "([string ?default])", ioReadLine)
+	m.Returns(members.ReadLine, "string ?line")
+	m.Fn(members.Read, 3, "([int n])", ioRead)
+	m.Returns(members.Read, "string")
 	if err := m.Register(); err != nil {
 		panic(err)
 	}

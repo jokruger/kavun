@@ -63,45 +63,45 @@ math.inf(1).is_inf()  // => true
 
 ## Functions
 
-- [`acos(x) -> float`](#acos)
-- [`acosh(x) -> float`](#acosh)
-- [`asin(x) -> float`](#asin)
-- [`asinh(x) -> float`](#asinh)
-- [`atan(x) -> float`](#atan)
-- [`atan2(y, x) -> float`](#atan2)
-- [`atanh(x) -> float`](#atanh)
-- [`cbrt(x) -> float`](#cbrt)
-- [`cos(x) -> float`](#cos)
-- [`cosh(x) -> float`](#cosh)
-- [`dim(x, y) -> float`](#dim)
-- [`erf(x) -> float`](#erf)
-- [`erfc(x) -> float`](#erfc)
-- [`exp2(x) -> float`](#exp2)
-- [`expm1(x) -> float`](#expm1)
-- [`gamma(x) -> float`](#gamma)
-- [`hypot(p, q) -> float`](#hypot)
-- [`ilogb(x) -> int`](#ilogb)
-- [`inf(sign) -> float`](#inf)
-- [`j0(x) -> float`](#j0)
-- [`j1(x) -> float`](#j1)
-- [`jn(n, x) -> float`](#jn)
-- [`ldexp(frac, exp) -> float`](#ldexp)
-- [`log1p(x) -> float`](#log1p)
-- [`logb(x) -> float`](#logb)
-- [`nan() -> float`](#nan)
-- [`next_after(x, y) -> float`](#next_after)
-- [`pow10(n) -> float`](#pow10)
-- [`remainder(x, y) -> float`](#remainder)
-- [`sin(x) -> float`](#sin)
-- [`sinh(x) -> float`](#sinh)
-- [`tan(x) -> float`](#tan)
-- [`tanh(x) -> float`](#tanh)
-- [`y0(x) -> float`](#y0)
-- [`y1(x) -> float`](#y1)
-- [`yn(n, x) -> float`](#yn)
+- [`acos(float x) float`](#acos)
+- [`acosh(float x) float`](#acosh)
+- [`asin(float x) float`](#asin)
+- [`asinh(float x) float`](#asinh)
+- [`atan(float x) float`](#atan)
+- [`atan2(float y, float x) float`](#atan2)
+- [`atanh(float x) float`](#atanh)
+- [`cbrt(float x) float`](#cbrt)
+- [`cos(float x) float`](#cos)
+- [`cosh(float x) float`](#cosh)
+- [`dim(float x, float y) float`](#dim)
+- [`erf(float x) float`](#erf)
+- [`erfc(float x) float`](#erfc)
+- [`exp2(float x) float`](#exp2)
+- [`expm1(float x) float`](#expm1)
+- [`gamma(float x) float`](#gamma)
+- [`hypot(float p, float q) float`](#hypot)
+- [`ilogb(float x) int`](#ilogb)
+- [`inf(int sign) float`](#inf)
+- [`j0(float x) float`](#j0)
+- [`j1(float x) float`](#j1)
+- [`jn(int n, float x) float`](#jn)
+- [`ldexp(float frac, int exp) float`](#ldexp)
+- [`log1p(float x) float`](#log1p)
+- [`logb(float x) float`](#logb)
+- [`nan() float`](#nan)
+- [`next_after(float x, float y) float`](#next_after)
+- [`pow10(int n) float`](#pow10)
+- [`remainder(float x, float y) float`](#remainder)
+- [`sin(float x) float`](#sin)
+- [`sinh(float x) float`](#sinh)
+- [`tan(float x) float`](#tan)
+- [`tanh(float x) float`](#tanh)
+- [`y0(float x) float`](#y0)
+- [`y1(float x) float`](#y1)
+- [`yn(int n, float x) float`](#yn)
 
 <a id="acos"></a>
-### `acos(x) -> float`
+### `acos(float x) float`
 
 Answer the arc cosine of `x`.
 
@@ -114,119 +114,119 @@ math.acos(2.0)    // Error: invalid_value
 ```
 
 <a id="acosh"></a>
-### `acosh(x) -> float`
+### `acosh(float x) float`
 
 Answer the inverse hyperbolic cosine of `x`.
 
 `x` is a `float`.
 
 <a id="asin"></a>
-### `asin(x) -> float`
+### `asin(float x) float`
 
 Answer the arc sine of `x`.
 
 `x` is a `float`.
 
 <a id="asinh"></a>
-### `asinh(x) -> float`
+### `asinh(float x) float`
 
 Answer the inverse hyperbolic sine of `x`.
 
 `x` is a `float`.
 
 <a id="atan"></a>
-### `atan(x) -> float`
+### `atan(float x) float`
 
 Answer the arc tangent of `x`.
 
 `x` is a `float`.
 
 <a id="atan2"></a>
-### `atan2(y, x) -> float`
+### `atan2(float y, float x) float`
 
 Answer the arc tangent of `y/x`, with the quadrant from the signs of both.
 
 `y` and `x` are `float`s.
 
 <a id="atanh"></a>
-### `atanh(x) -> float`
+### `atanh(float x) float`
 
 Answer the inverse hyperbolic tangent of `x`.
 
 `x` is a `float`.
 
 <a id="cbrt"></a>
-### `cbrt(x) -> float`
+### `cbrt(float x) float`
 
 Answer the cube root of `x`.
 
 `x` is a `float`.
 
 <a id="cos"></a>
-### `cos(x) -> float`
+### `cos(float x) float`
 
 Answer the cosine of `x`.
 
 `x` is a `float`.
 
 <a id="cosh"></a>
-### `cosh(x) -> float`
+### `cosh(float x) float`
 
 Answer the hyperbolic cosine of `x`.
 
 `x` is a `float`.
 
 <a id="dim"></a>
-### `dim(x, y) -> float`
+### `dim(float x, float y) float`
 
 Answer the positive difference `max(x - y, 0)`.
 
 `x` and `y` are `float`s.
 
 <a id="erf"></a>
-### `erf(x) -> float`
+### `erf(float x) float`
 
 Answer the error function of `x`.
 
 `x` is a `float`.
 
 <a id="erfc"></a>
-### `erfc(x) -> float`
+### `erfc(float x) float`
 
 Answer the complementary error function of `x`.
 
 `x` is a `float`.
 
 <a id="exp2"></a>
-### `exp2(x) -> float`
+### `exp2(float x) float`
 
 Answer 2 to the power `x`.
 
 `x` is a `float`.
 
 <a id="expm1"></a>
-### `expm1(x) -> float`
+### `expm1(float x) float`
 
 Answer `e**x - 1`, precise for small `x`.
 
 `x` is a `float`.
 
 <a id="gamma"></a>
-### `gamma(x) -> float`
+### `gamma(float x) float`
 
 Answer the gamma function of `x`.
 
 `x` is a `float`.
 
 <a id="hypot"></a>
-### `hypot(p, q) -> float`
+### `hypot(float p, float q) float`
 
 Answer `sqrt(p*p + q*q)`.
 
 `p` and `q` are `float`s.
 
 <a id="ilogb"></a>
-### `ilogb(x) -> int`
+### `ilogb(float x) int`
 
 Answer the binary exponent of `x`, as an `int`.
 
@@ -239,7 +239,7 @@ math.ilogb(0.0)    // Error: invalid_value
 ```
 
 <a id="inf"></a>
-### `inf(sign) -> float`
+### `inf(int sign) float`
 
 Answer positive infinity for `sign >= 0`, negative infinity otherwise.
 
@@ -247,21 +247,21 @@ Answer positive infinity for `sign >= 0`, negative infinity otherwise.
 NaN/±Inf result check does not apply.
 
 <a id="j0"></a>
-### `j0(x) -> float`
+### `j0(float x) float`
 
 Answer the Bessel function J0 of `x`.
 
 `x` is a `float`.
 
 <a id="j1"></a>
-### `j1(x) -> float`
+### `j1(float x) float`
 
 Answer the Bessel function J1 of `x`.
 
 `x` is a `float`.
 
 <a id="jn"></a>
-### `jn(n, x) -> float`
+### `jn(int n, float x) float`
 
 Answer the Bessel function Jn of `x`.
 
@@ -274,28 +274,28 @@ math.jn(-(1 << 17), 1.0) // Error: invalid_value
 ```
 
 <a id="ldexp"></a>
-### `ldexp(frac, exp) -> float`
+### `ldexp(float frac, int exp) float`
 
 Answer `frac * 2**exp`.
 
 `frac` is a `float` and `exp` is an `int`.
 
 <a id="log1p"></a>
-### `log1p(x) -> float`
+### `log1p(float x) float`
 
 Answer `ln(1 + x)`, precise for small `x`.
 
 `x` is a `float`.
 
 <a id="logb"></a>
-### `logb(x) -> float`
+### `logb(float x) float`
 
 Answer the binary exponent of `x`, as a `float`.
 
 `x` is a `float`.
 
 <a id="nan"></a>
-### `nan() -> float`
+### `nan() float`
 
 Answer a NaN value.
 
@@ -303,70 +303,70 @@ It constructs the sentinel on purpose, like `float("nan")` — it is not a compu
 does not apply.
 
 <a id="next_after"></a>
-### `next_after(x, y) -> float`
+### `next_after(float x, float y) float`
 
 Answer the next representable float after `x` toward `y`.
 
 `x` and `y` are `float`s.
 
 <a id="pow10"></a>
-### `pow10(n) -> float`
+### `pow10(int n) float`
 
 Answer 10 to the power `n`.
 
 `n` is an `int`.
 
 <a id="remainder"></a>
-### `remainder(x, y) -> float`
+### `remainder(float x, float y) float`
 
 Answer the IEEE 754 remainder of `x / y`.
 
 `x` and `y` are `float`s.
 
 <a id="sin"></a>
-### `sin(x) -> float`
+### `sin(float x) float`
 
 Answer the sine of `x`.
 
 `x` is a `float`.
 
 <a id="sinh"></a>
-### `sinh(x) -> float`
+### `sinh(float x) float`
 
 Answer the hyperbolic sine of `x`.
 
 `x` is a `float`.
 
 <a id="tan"></a>
-### `tan(x) -> float`
+### `tan(float x) float`
 
 Answer the tangent of `x`.
 
 `x` is a `float`.
 
 <a id="tanh"></a>
-### `tanh(x) -> float`
+### `tanh(float x) float`
 
 Answer the hyperbolic tangent of `x`.
 
 `x` is a `float`.
 
 <a id="y0"></a>
-### `y0(x) -> float`
+### `y0(float x) float`
 
 Answer the Bessel function Y0 of `x`.
 
 `x` is a `float`.
 
 <a id="y1"></a>
-### `y1(x) -> float`
+### `y1(float x) float`
 
 Answer the Bessel function Y1 of `x`.
 
 `x` is a `float`.
 
 <a id="yn"></a>
-### `yn(n, x) -> float`
+### `yn(int n, float x) float`
 
 Answer the Bessel function Yn of `x`.
 

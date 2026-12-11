@@ -130,14 +130,19 @@ func NewTimeValue(t time.Time) Value {
 // ### Component records
 //
 // A `dict` or `record` converts through the **components** reading — the same shape `components()` answers.
-// Every key is optional and defaults to the zero value's part; an unknown key raises; nothing normalizes:
+// Every key is optional and defaults to the zero value's part; nothing normalizes. The record is the conversion's
+// input, so an unknown key and a part of the wrong type raise `conversion`, naming the part (`r.month`): every part
+// is an `int` (a `byte` or a `bool` taken as one), `zone` is text (a string, runes, bytes, a rune or a byte):
 //
 // ```go
 // time({year: 2026, month: 8, day: 29})                       // => time("2026-08-29T00:00:00Z")
 // time({year: 2026, month: 3, day: 29, hour: 15, zone: "Europe/Kyiv"})   // => time("2026-03-29T15:00:00+03:00")
 // time({year: 2026, hour: 1, zone_offset: 3600})              // => time("2026-01-01T01:00:00+01:00") — a fixed offset
 // time({})                                                    // => time("1970-01-01T00:00:00Z") — the zero time
-// time({yr: 2026})                                            // Error: invalid_value: (time) unknown component "yr"
+// time({yr: 2026})                                            // Error: conversion: cannot convert record to time: unknown component "yr"
+// time({year: 2026, month: 2.0})                              // Error: conversion: r.month is float, not an int — hint: int(f)
+// time({year: 2026, zone: u"Europe/Kyiv"})                    // => time("2026-01-01T00:00:00+02:00") — a runes zone
+// time({year: 2026, zone: 2})                                 // Error: conversion: r.zone is int, not text
 // time({year: 2026, month: 1, day: 32})                       // Error: invalid_value: (time) day 32 out of range 1..31
 // ```
 //
@@ -303,21 +308,23 @@ var TypeTime = ValueTypeDescr{
 	Methods: timeMethods,
 }
 
-// TimeFromComponents rebuilds an instant from its constitutive parts. Every key is optional and defaults to the
-// zero time's part (1970-01-01T00:00:00 UTC), so an empty map is the zero time; an UNKNOWN key raises, so a typo
-// is an error rather than a silent default. The way back from t.components().
+// TimeFromComponents rebuilds an instant from its constitutive parts, the map of a record or a dict (from, its type
+// name) converted to a time. Every key is optional and defaults to the zero time's part (1970-01-01T00:00:00 UTC),
+// so an empty map is the zero time; an UNKNOWN key raises, so a typo is an error rather than a silent default. The
+// way back from t.components(). The map is the conversion's input: an unknown key or a part of the wrong type raises
+// conversion (componentsError) — the parts are ints, `zone` text (a string, runes, bytes, a rune or a byte).
 //
 // `zone` names an IANA zone and makes the parts a wall clock in it; `zone_offset` alone is a fixed offset; with
 // both, the offset picks between the two instants of a daylight-saving overlap and must match the zone. The
 // wall clock goes through the checked builder: a part out of range, a clock a gap skips, or an overlap clock
 // with no offset raises — nothing normalizes.
-func TimeFromComponents(m map[string]Value) (time.Time, error) {
+func TimeFromComponents(from string, m map[string]Value) (time.Time, error) {
 	get := func(key string, dflt int64) (int64, error) {
 		v, ok := m[key]
 		if !ok {
 			return dflt, nil
 		}
-		return IntArg("time", key, v)
+		return componentInt(from, "time", key, v)
 	}
 	// sorted so that a components map with SEVERAL unknown keys always names the same one: the error text
 	// is part of the observable behaviour, and map order must not leak into it
@@ -325,7 +332,7 @@ func TimeFromComponents(m map[string]Value) (time.Time, error) {
 		switch k {
 		case "year", "month", "day", "hour", "minute", "second", "nanosecond", "zone", "zone_offset":
 		default:
-			return time.Time{}, errs.NewInvalidValueError(fmt.Sprintf("(time) unknown component %q", k))
+			return time.Time{}, componentsError(from, "time", fmt.Sprintf("unknown component %q", k))
 		}
 	}
 	var parts [7]int
@@ -356,10 +363,10 @@ func TimeFromComponents(m map[string]Value) (time.Time, error) {
 	}
 	loc := time.UTC
 	if zv, ok := m["zone"]; ok {
-		if zv.Type != value.String {
-			return time.Time{}, errs.NewInvalidArgumentTypeError("time", "zone", "string", zv.TypeName())
+		z, err := TextArg("time", "zone", zv)
+		if err != nil { // no hint: a number's text is no zone name
+			return time.Time{}, componentsError(from, "time", fmt.Sprintf("%s is %s, not text", componentPart(from, "zone"), DeclaredTypeName(zv)))
 		}
-		z, _ := zv.AsString()
 		l, err := LoadZone(z)
 		if err != nil {
 			return time.Time{}, zoneError("time", err)

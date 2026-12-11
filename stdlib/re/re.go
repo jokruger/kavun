@@ -28,13 +28,16 @@ import (
 //
 // The pattern's members (see [types/re_pattern.md](kavun:type/re.pattern)):
 //
-// - `p.match(s) -> bool`: Whether the expression matches anywhere in `s`.
-// - `p.find(s, count?) -> [match]`: The first match (or up to `count`; `-1` for all), each an array of frozen
-// `{text, begin, end}` group records, group 0 first; `[]` when nothing matches.
-// - `p.replace(s, repl) -> string`: Every match replaced; `$1` / `${name}` expand groups. A replacement that would
-// grow past the sequence ceiling raises `invalid_value`.
-// - `p.split(s, count?) -> [string]`: `s` cut at the matches.
-// - `p.string() -> string`: The source text (the pattern IS text); `format(p)` renders `re.pattern("…")`.
+// - [`match(string s) bool`](kavun:type/re.pattern/match): whether the expression matches anywhere in `s`.
+// - [`find(string s, int count = 1) array`](kavun:type/re.pattern/find): the first match (or up to `count`; `-1` for
+// all), an array of matches, each an array of frozen `{text, begin, end}` group records, group 0 first; `[]` when
+// nothing matches.
+// - [`replace(string s, string repl) string`](kavun:type/re.pattern/replace): every match replaced; `$1` / `${name}`
+// expand groups. A replacement that would grow past the sequence ceiling raises `invalid_value`.
+// - [`split(string s, int count = -1) array`](kavun:type/re.pattern/split): `s` cut at the matches, an array of
+// `string`s.
+// - [`string([string ?default]) string ?value`](kavun:type/re.pattern/string): the source text (the pattern IS
+// text); `format(p)` renders `re.pattern("…")`.
 //
 // **Failures.** An invalid expression raises kind `invalid_value` — a bad pattern is a bad argument:
 // `(re.pattern) error parsing regexp: missing closing ): `(``.
@@ -52,9 +55,9 @@ func moduleExtras(m *core.ModuleBuilder) {
 //
 // The expression is compiled where `re.pattern(…)` runs — hoist a pattern used in a loop.
 //
-//kavun:fn pattern slot=0 pure (src) -> re.pattern
+//kavun:fn pattern slot=0 pure func(string src) re.pattern
 func rePattern(_ core.VM, args []core.Value) (core.Value, error) {
-	src, err := core.TextArg("re.pattern", "first", args[0])
+	src, err := core.TextArg("re.pattern", "src", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}

@@ -67,11 +67,12 @@ func decimal(ctx string, d dec128.Dec128, err error) (core.Value, error) {
 
 // ConventionArg reads a day-count convention by name through daycount.ByName — the one fin enum that keeps
 // its market spellings and aliases ("ACT/365F", "30/360 US", ...), because products store those names verbatim.
+// The name is a text parameter (core.TextArg).
 func ConventionArg(ctx, pos string, v core.Value) (daycount.Convention, error) {
-	if v.Type != value.String {
-		return daycount.Convention{}, errs.NewInvalidArgumentTypeError(ctx, pos, "string", v.TypeName())
+	s, err := core.TextArg(ctx, pos, v)
+	if err != nil {
+		return daycount.Convention{}, err
 	}
-	s, _ := v.AsString()
 	c, ok := daycount.ByName(s)
 	if !ok {
 		return daycount.Convention{}, errs.NewInvalidValueError(fmt.Sprintf("(%s) unknown day-count convention %q, expected one of: %s (or a market alias)", ctx, s, strings.Join(daycount.Names(), ", ")))
@@ -79,13 +80,13 @@ func ConventionArg(ctx, pos string, v core.Value) (daycount.Convention, error) {
 	return c, nil
 }
 
-// ruleArg reads a banding rule: exactly "whole" (the band the amount lands in applies to all of it) or
-// "marginal" (each slice at its own band's rate).
+// ruleArg reads a banding rule, a text parameter (core.TextArg): exactly "whole" (the band the amount lands in
+// applies to all of it) or "marginal" (each slice at its own band's rate).
 func ruleArg(ctx, pos string, v core.Value) (fin128.Rule, error) {
-	if v.Type != value.String {
-		return 0, errs.NewInvalidArgumentTypeError(ctx, pos, "string", v.TypeName())
+	s, err := core.TextArg(ctx, pos, v)
+	if err != nil {
+		return 0, err
 	}
-	s, _ := v.AsString()
 	switch s {
 	case "whole":
 		return fin128.Whole, nil
@@ -97,14 +98,15 @@ func ruleArg(ctx, pos string, v core.Value) (fin128.Rule, error) {
 
 // roundingArgs reads the trailing (scale, mode) pair at args[i] — decimal's own parser and messages.
 func roundingArgs(ctx string, args []core.Value, i int) (fin128.Rounding, error) {
-	scale, mode, err := core.ScaleModeArgs(ctx, args, i)
+	scale, mode, err := core.ScaleModeArgs(ctx, "scale", args, i)
 	if err != nil {
 		return fin128.Rounding{}, err
 	}
 	return fin128.NewRounding(scale, mode), nil
 }
 
-// recordFields reads a band record (or dict) with EXACTLY the given keys: a missing or unknown key raises.
+// recordFields reads a band record (or dict) with EXACTLY the given keys: a missing or unknown key raises. Another
+// type is refused worded as a `record | dict` parameter's (an element of a table: bandArray makes it invalid_value).
 func recordFields(ctx, at string, v core.Value, keys ...string) (map[string]core.Value, error) {
 	var m map[string]core.Value
 	switch v.Type {
@@ -113,7 +115,7 @@ func recordFields(ctx, at string, v core.Value, keys ...string) (map[string]core
 	case value.Dict:
 		m = (*core.Dict)(v.Ptr).Elements
 	default:
-		return nil, errs.NewInvalidArgumentTypeError(ctx, at, "record or dict", v.TypeName())
+		return nil, core.ParamTypeError(ctx, at, "record | dict", v)
 	}
 	for _, k := range slices.Sorted(maps.Keys(m)) {
 		if !slices.Contains(keys, k) {
@@ -128,18 +130,29 @@ func recordFields(ctx, at string, v core.Value, keys ...string) (map[string]core
 	return m, nil
 }
 
-// bandArray reads a non-empty array argument of band records, calling read for each.
-func bandArray(ctx string, v core.Value, read func(at string, e core.Value) error) error {
+// bandArray reads the array parameter pos of band records (declared expected: `array`, or `string | array` where a
+// text form is the other reading), calling read for each, at pos[k]. The array is the declared type; what its
+// elements must be is a restriction within it, so an element's refusal raises invalid_value (core.PartError).
+func bandArray(ctx, pos, expected string, v core.Value, read func(at string, e core.Value) error) error {
 	if v.Type != value.Array {
-		return errs.NewInvalidArgumentTypeError(ctx, "bands", "string or array", v.TypeName())
+		return core.ParamTypeError(ctx, pos, expected, v)
 	}
 	elems := (*core.Array)(v.Ptr).Elements
 	for k, e := range elems {
-		if err := read(fmt.Sprintf("bands[%d]", k), e); err != nil {
-			return err
+		if err := read(fmt.Sprintf("%s[%d]", pos, k), e); err != nil {
+			return core.PartError(err)
 		}
 	}
 	return nil
+}
+
+// isTableText reports whether v is a table's text form: text, a rune or a byte (a `string` parameter's types).
+func isTableText(v core.Value) bool {
+	switch v.Type {
+	case value.String, value.Runes, value.Bytes, value.Rune, value.Byte:
+		return true
+	}
+	return false
 }
 
 // tableText reads a table's text form, refusing the empty (or blank) text: fin128 parses it to its zero value,
@@ -187,13 +200,23 @@ func tableFormat(v core.Value, typeName, text string, sp fspec.FormatSpec) (stri
 // array(), format([spec]) — are entries in each table's member table, each its own function: copy/freeze answer
 // the receiver, format calls core.FormatWithSpec, string and runes call tableString / tableRunes below.
 
-// tableString is string([default]): the table's canonical text, the form its constructor reads back.
+// tableString is string([string ?default]): the table's canonical text, the form its constructor reads back. Total:
+// the default is read (core.WithDefault) and never used.
 func tableString(v core.Value, text string, args []core.Value) (core.Value, error) {
+	args, err := core.WithDefault(args, 0, core.ConvDefault("string", "string"), nil)
+	if err != nil {
+		return core.Undefined, err
+	}
 	return core.ConvMember("string", v.TypeName(), args, true, core.NewStringValue(text))
 }
 
-// tableRunes is the tables' runes([default]): the text form as runes, total.
+// tableRunes is the tables' runes([runes ?default]): the text form as runes, total (the default is read and never
+// used).
 func tableRunes(v core.Value, s string, args []core.Value) (core.Value, error) {
+	args, err := core.WithDefault(args, 0, core.ConvDefault("runes", "runes"), nil)
+	if err != nil {
+		return core.Undefined, err
+	}
 	return core.ConvMember("runes", v.TypeName(), args, true, core.NewRunesValue(text.DecodeText(s), false))
 }
 

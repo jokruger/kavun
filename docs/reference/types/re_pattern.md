@@ -33,38 +33,38 @@ cannot be made to run away on hostile text.
 
 ## Members
 
-- [`array([default]) -> array`](#array)
-- [`copy() -> re.pattern`](#copy)
-- [`find(s[, count]) -> [match]`](#find)
-- [`format([spec]) -> string`](#format)
-- [`freeze() -> re.pattern`](#freeze)
-- [`is_true() -> bool`](#is_true)
-- [`match(s) -> bool`](#match)
-- [`replace(s, repl) -> string`](#replace)
-- [`runes([default]) -> runes`](#runes)
-- [`split(s[, count]) -> [string]`](#split)
-- [`string([default]) -> string`](#string)
+- [`array([array ?default]) array ?value`](#array)
+- [`copy() re.pattern`](#copy)
+- [`find(string s, int count = 1) array`](#find)
+- [`format([string spec]) string`](#format)
+- [`freeze() re.pattern`](#freeze)
+- [`is_true() bool`](#is_true)
+- [`match(string s) bool`](#match)
+- [`replace(string s, string repl) string`](#replace)
+- [`runes([runes ?default]) runes ?value`](#runes)
+- [`split(string s, int count = -1) array`](#split)
+- [`string([string ?default]) string ?value`](#string)
 
 <a id="array"></a>
-### `array([default]) -> array`
+### `array([array ?default]) array ?value`
 
 Answer a new one-element `array` holding the receiver.
 
-Total, so the default is never used.
+Total, so the default — an `array`, or `undefined` — is never used.
 
 ```go
 import("re").pattern("a").array()   // => [re.pattern("a")]
 ```
 
 <a id="copy"></a>
-### `copy() -> re.pattern`
+### `copy() re.pattern`
 
 Answer the pattern itself.
 
 <a id="find"></a>
-### `find(s[, count]) -> [match]`
+### `find(string s, int count = 1) array`
 
-Answer the first match, or up to `count` (`-1`: all); each match is an array of frozen `{text, begin, end}` group records, group 0 first; `[]` when nothing matches.
+Answer the first match, or up to `count` (`-1`: all), as an array of matches; each match is an array of frozen `{text, begin, end}` group records, group 0 first; `[]` when nothing matches.
 
 ```go
 p := import("re").pattern("([a-z]+)([0-9]+)")
@@ -74,34 +74,34 @@ p.find("!!")                 // => []
 ```
 
 <a id="format"></a>
-### `format([spec]) -> string`
+### `format([string spec]) string`
 
 Render the pattern per the [format mini-language](../../format_mini_language.md).
 
 <a id="freeze"></a>
-### `freeze() -> re.pattern`
+### `freeze() re.pattern`
 
 Answer the pattern itself; see [`copy`](#copy).
 
 <a id="is_true"></a>
-### `is_true() -> bool`
+### `is_true() bool`
 
 Report truthiness: a pattern is always truthy.
 
 <a id="match"></a>
-### `match(s) -> bool`
+### `match(string s) bool`
 
 Report whether the expression matches anywhere in `s`.
 
 <a id="replace"></a>
-### `replace(s, repl) -> string`
+### `replace(string s, string repl) string`
 
 Answer `s` with every match replaced; `$1`, `${name}` expand groups.
 
 A result past the sequence ceiling raises `invalid_value`.
 
 <a id="runes"></a>
-### `runes([default]) -> runes`
+### `runes([runes ?default]) runes ?value`
 
 Answer the source text as `runes`; see [`string`](#string).
 
@@ -110,9 +110,9 @@ import("re").pattern("a+").runes()   // => u"a+"
 ```
 
 <a id="split"></a>
-### `split(s[, count]) -> [string]`
+### `split(string s, int count = -1) array`
 
-Cut `s` at the matches (`count` limits the pieces; `-1` or absent: all).
+Cut `s` at the matches, an array of `string`s (`count` limits the pieces; `-1`, the default: all).
 
 ```go
 re := import("re")
@@ -120,6 +120,6 @@ re.pattern(",").split("a,b,c", 2)    // => ["a", "b,c"]
 ```
 
 <a id="string"></a>
-### `string([default]) -> string`
+### `string([string ?default]) string ?value`
 
 Answer the source text.

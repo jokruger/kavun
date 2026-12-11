@@ -39,14 +39,14 @@ timestamp field raises `invalid_value`.
 
 ## Functions
 
-- [`v1(g, t) -> uuid`](#v1)
-- [`v4(g) -> uuid`](#v4)
-- [`v6(g, t) -> uuid`](#v6)
-- [`v7(g, t) -> uuid`](#v7)
-- [`v8(ns, name) -> uuid`](#v8)
+- [`v1(rand.generator g, time t) uuid`](#v1)
+- [`v4(rand.generator g) uuid`](#v4)
+- [`v6(rand.generator g, time t) uuid`](#v6)
+- [`v7(rand.generator g, time t) uuid`](#v7)
+- [`v8(uuid ns, string name) uuid`](#v8)
 
 <a id="v1"></a>
-### `v1(g, t) -> uuid`
+### `v1(rand.generator g, time t) uuid`
 
 Answer a version 1 UUID: the Gregorian time of `t` in 100 ns intervals, a clock sequence and a node (RFC 9562 §5.1).
 
@@ -73,7 +73,7 @@ time(a)               // => time("2026-01-02T03:04:05Z")
 ```
 
 <a id="v4"></a>
-### `v4(g) -> uuid`
+### `v4(rand.generator g) uuid`
 
 Answer a version 4 UUID: 122 random bits (RFC 9562 §5.4).
 
@@ -93,7 +93,7 @@ u.version()           // => 4
 ```
 
 <a id="v6"></a>
-### `v6(g, t) -> uuid`
+### `v6(rand.generator g, time t) uuid`
 
 Answer a version 6 UUID: version 1's fields reordered so that the UUIDs sort by time (RFC 9562 §5.6).
 
@@ -117,7 +117,7 @@ time(a)               // => time("2026-01-02T03:04:05Z")
 ```
 
 <a id="v7"></a>
-### `v7(g, t) -> uuid`
+### `v7(rand.generator g, time t) uuid`
 
 Answer a version 7 UUID: the time `t` to the millisecond, then random bits (RFC 9562 §5.7).
 
@@ -148,14 +148,14 @@ v7(g, t"1969-12-31T23:59:59Z")   // Error: invalid_value
 ```
 
 <a id="v8"></a>
-### `v8(ns, name) -> uuid`
+### `v8(uuid ns, string name) uuid`
 
 Answer a version 8 name-based UUID over SHA-256 (RFC 9562 §5.8, Appendix B.2).
 
-`ns` is a `uuid` — a name space such as [`namespace_dns`](#namespace_dns) — and `name` a `string`, `runes` or
-`bytes`. The UUID is the first 16 octets of SHA-256(the 16 octets of `ns` ‖ the octets of `name`), with the version
-(`8`) and the variant (`10`) set over them. A `runes` name is hashed as its text's octets, so `"x"` and `u"x"` name
-the same UUID. Deterministic: the same `ns` and `name` answer the same UUID everywhere.
+`ns` is a `uuid` — a name space such as [`namespace_dns`](#namespace_dns) — and `name` a `string` (text, a rune or
+a byte, as its text). The UUID is the first 16 octets of SHA-256(the 16 octets of `ns` ‖ the octets of `name`),
+with the version (`8`) and the variant (`10`) set over them. A `runes` name is hashed as its text's octets, so
+`"x"` and `u"x"` name the same UUID. Deterministic: the same `ns` and `name` answer the same UUID everywhere.
 
 ```go
 v8, namespace_dns := import("uuid")

@@ -157,7 +157,7 @@ var clampSig = core.MustSignature("(x, lo, hi)") // parsed once; a malformed tem
 
 clamp := core.NewBuiltinClosureValue("clamp", clampSig, func(_ core.VM, args []core.Value) (core.Value, error) {
     var n [3]int64 // x, lo, hi: three arguments are guaranteed, their types are not
-    for i, pos := range []string{"first", "second", "third"} {
+    for i, pos := range []string{"x", "lo", "hi"} { // the parameters' names: a refusal names the parameter
         v, err := core.IntArg("clamp", pos, args[i]) // the int parameter reader: answers an error, never a silent zero
         if err != nil {
             return core.Undefined, err
@@ -168,11 +168,11 @@ clamp := core.NewBuiltinClosureValue("clamp", clampSig, func(_ core.VM, args []c
 })
 // clamp(1) in a script raises: wrong_num_arguments: (clamp) expected (x, lo, hi), got (int)
 // clamp(true, 0, 9) answers 1: a bool is the int 0 / 1
-// clamp(2.0, 0, 9) raises: invalid_argument_type: (clamp) argument first expects type int, got float
+// clamp(2.0, 0, 9) raises: invalid_argument_type: (clamp) argument x expects type int, got float
 ```
 
 `core.IntArg`, `core.FloatArg`, `core.DecimalArg`, `core.DateArg`, `core.TimeArg`, `core.TextArg` (text) and
-`core.OctetsArg` (data: bytes, text, an array of octets) read a parameter of that role
+`core.OctetsArg` (data: bytes or text) read a parameter of that role
 exactly as Kavun's own members and modules do — per type only: the role's own type and the types that widen into
 it without loss, never text or a value-dependent conversion (see [stdlib.md § The parameter decides the
 role](stdlib.md#the-parameter-decides-the-role)); a host function that uses them accepts and refuses what the
@@ -279,7 +279,7 @@ func init() {
     member.Define(memberLabel, "label")
     err := core.NewModule(myModule, "mymod", true). // true: pure — granted by default
         PureFn(memberDouble, 0, "(int n)", func(_ core.VM, args []core.Value) (core.Value, error) {
-            n, err := core.IntArg("mymod.double", "first", args[0]) // an int parameter, as Kavun's own read it
+            n, err := core.IntArg("mymod.double", "n", args[0]) // an int parameter, as Kavun's own read it
             if err != nil {
                 return core.Undefined, err
             }
