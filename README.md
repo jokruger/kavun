@@ -4,38 +4,52 @@
 
 ![Kavun Logo](kavun-small.png)
 
-Kavun (кавун, watermelon) is a lightweight, high-performance, embeddable scripting language for Go, built around
-expression-oriented programming and consistent language design principles. Its feature set, including f-strings,
-arrow-function lambdas, data-type member functions, and fluent chaining, enables transformation-heavy code to be written
-as clear expressions instead of loop-and-branch boilerplate. It runs on a bytecode VM implemented in Go, making
-embedding and sandboxing straightforward in Go services and tools.
+Kavun (кавун, watermelon) is a lightweight, fast, embeddable scripting language for Go, built for code that has to
+be right: business rules, financial calculations, game logic, and scripts written by AI agents. **Types are
+optional**: leave them out where simplicity matters, or declare them on variables, parameters and results where
+you want a contract. A declared contract is checked at compile time where possible and at run time otherwise.
+**Nothing fails silently**: every operation answers a valid value or raises a catchable error. There is no silent
+`undefined`, `NaN`, wrap-around or text-to-number guessing, and every error comes with a hint that says what to
+write instead. Scripts run on a deterministic bytecode VM written in pure Go. A module grant sandboxes them, so
+embedding Kavun in Go services and tools is straightforward.
 
 **Use cases:** business rules and decisioning, financial calculations, game logic, internal tooling, and sandboxed
 scripts and queries written by AI agents.
 
 ## Key Features
 
-- **Dynamically typed**, with implicit conversion only where nothing is lost (`1 + 1.5`, `true + 1`; text never
-  equals a number: `1 == "1"` is `false`) and a small, predictable truthiness table.
-- **Expression-oriented** — arrow lambdas (`x => x * 2`), fluent method chaining, `if`/`for` init statements
-  sharing scope with their block.
-- **Destructuring & parallel assignment** — `a, b = b, a`, `a, b, c := [1, 2, 3]`, `a, b := {a: 1, b: 2}`.
-- **Placeholder syntax (`_`)** — `add(1, _, 3)` is sugar for `x => add(1, x, 3)`; see the
-  [cheat sheet](docs/cheatsheet.md#placeholder-syntax-_).
-- **f-strings & runtime format templates** — `f"n={n:5d}"`, plus `format(template, args)` for the same
-  `{...}`/format-spec syntax at runtime.
-- **`decimal` as a first-class type** — exact arithmetic for money, not a float workaround.
-- **`date` and a strict `time`** — civil days (`d"2026-01-31"`) next to zone-aware instants; text is parsed by
-  one strict grammar or an explicit layout, never guessed.
-- **`fin` module** — loan payments, NPV/IRR, depreciation and rate conversion as exact decimals at a stated
-  rounding (backed by [fin128](https://github.com/jokruger/fin128)).
-- **`defer`/`recover`** — Go-style cleanup and error handling without Go panics on the hot path.
-- **Non-mutating by default** — collection methods return new values; `_in_place` and `freeze()` /
-  `freeze_shallow()` are the explicit opt-ins.
-- **Deterministic, single-threaded, sandboxable** — no goroutines/channels exposed to scripts, so embedding in
-  finance, decisioning, and game-logic hosts stays reproducible and auditable.
-- **AST-level optimizer** — purity-driven constant folding and dead-code elimination (see
-  [purity contract](docs/purity.md)).
+- **Optional types**: untyped `x := e` for quick scripts, typed `int x = e` and
+  `func(decimal total, int qty = 1) decimal { … }` where a contract matters. Every store into a typed slot, and every
+  argument and result, is checked: at compile time where the value is known (`int n = "5"` is a compile error),
+  at run time otherwise.
+- **One failure mode, with advice**: no silent zero, `undefined` or `NaN`, and overflow raises instead of
+  wrapping. Each error has a kind, a message, a trace, and a hint (`hint: convert explicitly: decimal(s)`). That
+  makes failures easy to fix for people and for AI agents alike.
+- **Strict reads, explicit absence**: a missing key, field or index raises. Mark the slot that may be absent with
+  `?` (`cfg[?"host"] ?? "localhost"`, `r.?a.?b`). Read several parts at once with `xs[0, 2]`, `r.(a, b)` and
+  `d@("a", "b")`.
+- **Exact numbers and dates**: `decimal` is a first-class type for money. `date` (civil days, `d"2026-01-31"`)
+  sits next to a strict, zone-aware `time`. The `fin` module covers loan payments, NPV/IRR, depreciation and rate
+  conversion as exact decimals at a stated rounding (backed by [fin128](https://github.com/jokruger/fin128)).
+- **Conversion decided per type**: implicit only where nothing is lost (`1 + 1.5`, `true + 1`). Text never
+  equals a number (`1 == "1"` is `false`), and a float is never an index.
+- **One reading per expression**: `if c then a else b` replaces the ternary, `??` gives a fallback for
+  `undefined`, and `&&` / `||` answer a bool. An ambiguous form such as `a < b < c` is a parse error whose hint
+  writes the explicit one.
+- **Functions**: arrow lambdas (`x => x * 2`), optional parameters (`?x`, `x = d`), several results
+  (`q, r := divmod(17, 5)`), placeholder partials (`add(1, _, 3)`), and `defer` / `recover` / `require` for
+  cleanup and input checks.
+- **Expressive collections**: fluent chaining with consistently named members (`keep_if`, `sort_by`,
+  `group_by`, `split_once`, …). Collections are non-mutating by default, and `_in_place` and `freeze()` are the
+  explicit opt-ins. Destructuring has exact counts and rest parts (`first, ...rest := xs`).
+- **Text done properly**: f-strings and runtime templates with one format-spec language (`f"n={n:5d}"`).
+  Conversions among `string`, `runes`, `bytes`, `rune` and `byte` are lossless, and there is a `uuid` type.
+- **Deterministic and sandboxed**: single-threaded with no goroutines exposed. Pure modules (`math`, `json`,
+  `re`, `fin`, …) are importable by default, while world modules (`os`, `fs`, `exec`, `io`, `clock`) need an
+  explicit grant from the host.
+- **Built to embed and extend**: a small Go API (`Script`, `Compiled`, `Eval`), host types and modules declared
+  with typed function headers, and a reference generated from the source. An AST optimizer does purity-driven
+  constant folding (see the [purity contract](docs/purity.md)).
 
 ## Quick Start
 
@@ -60,6 +74,33 @@ result := [1, 2, 3, 4, 5, 6]
   .reduce(0, (sum, x) => sum + x)
 
 io.print(f"sum of even squares: {result}")
+```
+
+Types are optional: declare them where a contract matters, and leave them out where they would only add noise.
+In `order.kvn`:
+
+```go
+io := import("io")
+
+// typed where a contract matters
+discount := func(decimal total, string tier = "basic") decimal {
+  rate := if tier == "gold" then 0.10d else 0.02d
+  return total * rate
+}
+
+// untyped where simplicity matters
+order := {total: 120.00d, tier: "gold"}
+coupon := order[?"coupon"] ?? "none"
+
+io.print(f"discount: {discount(order.total, order.tier)}, coupon: {coupon}")
+discount("120", "gold")
+```
+
+```text
+discount: 12.0000, coupon: none
+Runtime Error: invalid_argument_type: (discount) argument total expects type decimal, got string
+	hint: convert explicitly: decimal(s)
+	at order.kvn:14:9 in order
 ```
 
 When a script fails, the error line says what happened and a `hint:` line says what to write instead (`-no-hints`
