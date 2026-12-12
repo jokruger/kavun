@@ -7,7 +7,7 @@ one is never reused. Markers: **DECIDED** / **RULED** = a ruling already made (d
 *(agent)* = from the 2026-12-03 LLM / AI-agent author probes, *(derived)* = proposed while reorganising,
 not yet reviewed.
 
-Next free ID: **T202**
+Next free ID: **T203**
 
 ## 1. Diagnostics and hints
 
@@ -49,10 +49,6 @@ Places where a mistaken script silently lands in another valid reading instead o
   base.slice_view(0, 2).concat_in_place([9])` leaves `base` as `[1, 2, 9, 4]` (`push_in_place` the same):
   the view's growth overwrites the element after its window. Decide the contract (refuse growth on a view, detach,
   or document the write-through) and pin it.
-- **T167** · A callback that mutates the receiver during an `_in_place` twin — `ys := [3, 1, 2];
-  ys.sort_by_in_place(x => { ys.push_in_place(0); return x })` answers `[1, 2, 3, 0, 0, 0]`; other members
-  answer differently. Decide one rule (refuse, snapshot, or unspecified-but-safe) and pin it for every callback
-  member with a twin.
 - **T180** · A two-argument function as an element callback reads `(index, element)` silently — `xs.map(f)` with
   `f(a, b)` calls `f(index, element)`, so a function meant for two values gets the position as its first one and
   answers something plausible (JavaScript's `[3, 1].map(Math.min)` → `[NaN, NaN]` is the classic case). Decide
@@ -365,6 +361,19 @@ agent / query use case nor the engines named as alternatives there (Expr, CEL).
 ## 14. Performance
 
 Measure before starting any of these (profile evidence first).
+
+- **T202** · **HIGH PRIORITY** · Review and optimize the `_in_place` twins — a twin exists for performance only
+  (P-15), yet the callback twins allocate as much as their non-mutating versions (`keep_if_in_place` /
+  `remove_if_in_place` build a new slice and `Set` it; `sort_by_in_place` builds keys, an order and a gathered
+  copy, then copies back; `unique_by_in_place` / `dedup_by_in_place` run the pure member and `Set`). Measure every
+  twin against `x = x.m(…)` (allocations, time) on `array` / `bytes` / `runes` / `dict`; make each one cheaper
+  (compaction in place, an in-place permutation, …) or drop it. Within P-31's contract (a callback that changes the
+  receiver leaves it unspecified, unchecked), make what such a callback gets consistent across members wherever
+  that costs nothing; today four behaviours (writes kept, dropped, undone, or mixed in: `ys.sort_by_in_place(x =>
+  { ys.push_in_place(0); return x })` → `[1, 2, 3, 0, 0, 0]`, cleared elements reappear after `keep_if_in_place`).
+  The dict callback members (pure ones too: `keep_if`, `all`, …) snapshot the keys but read values live
+  (`dictFilteredIf` / `dictFirstIf` / `dictEveryIf`), so a key deleted mid-pass is visited as `undefined` and
+  lands in the result.
 
 ### Compiler and optimizer
 

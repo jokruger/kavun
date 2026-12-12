@@ -208,17 +208,17 @@
         },
         {
           "kind": "text",
-          "markdown": "\n## Destructuring\n\nAn array destructures by position: the target count is exact, `?name` is a soft position and `...name` binds the\nrest (see [language.md § Destructuring assignment](kavun:doc/language#destructuring-assignment)):\n"
+          "markdown": "\nA callback must not change the receiver of the member calling it — no element written, added, removed or\nreordered, by any path. One that does breaks the contract: the answer is unspecified, and after an `_in_place`\ntwin so is the receiver's state; nothing checks it. Side effects anywhere else are the callback's own business\n([P-31](kavun:doc/design_principles#p-31-a-callback-leaves-its-members-receiver-alone)).\n\n## Destructuring\n\nAn array destructures by position: the target count is exact, `?name` is a soft position and `...name` binds the\nrest (see [language.md § Destructuring assignment](kavun:doc/language#destructuring-assignment)):\n"
         },
         {
           "kind": "example",
           "code": "a, b := [1, 2]\na                               // => 1\nfirst, ?second := [1]\nsecond                          // => undefined\nhead, _, ...tail := [1, 2, 3, 4, 5]\nhead                            // => 1\ntail                            // => [3, 4, 5]\nv := [1, 2, 3]\nx, y := v                       // Error: unpack_count",
-          "line": 484
+          "line": 489
         }
       ],
       "pos": {
         "file": "core/array.go",
-        "line": 495
+        "line": 500
       },
       "members": [
         {
@@ -6286,17 +6286,17 @@
         },
         {
           "kind": "text",
-          "markdown": "\n## Destructuring\n\nBytes destructure by position: a plain target binds a `byte`, a rest target bytes (see [language.md §\nDestructuring assignment](kavun:doc/language#destructuring-assignment)). A fixed binary layout is cut into its\nfields first — [`cut`](kavun:type/bytes/cut) keeps the payload as the last piece:\n"
+          "markdown": "\nA callback must not change the receiver of the member calling it — no element written, added, removed or\nreordered, by any path. One that does breaks the contract: the answer is unspecified, and after an `_in_place`\ntwin so is the receiver's state; nothing checks it. Side effects anywhere else are the callback's own business\n([P-31](kavun:doc/design_principles#p-31-a-callback-leaves-its-members-receiver-alone)).\n\n## Destructuring\n\nBytes destructure by position: a plain target binds a `byte`, a rest target bytes (see [language.md §\nDestructuring assignment](kavun:doc/language#destructuring-assignment)). A fixed binary layout is cut into its\nfields first — [`cut`](kavun:type/bytes/cut) keeps the payload as the last piece:\n"
         },
         {
           "kind": "example",
           "code": "k, v, ...payload := b\"KV\\x02data\"\nk                               // => byte(75)\npayload                         // => bytes([2, 100, 97, 116, 97])\ndata := b\"KV\\x02data\"\nmagic, ver, body := data.cut(2, 1)\nmagic                           // => bytes([75, 86])\nver                             // => bytes([2])\nbody                            // => bytes([100, 97, 116, 97])",
-          "line": 382
+          "line": 387
         }
       ],
       "pos": {
         "file": "core/bytes.go",
-        "line": 392
+        "line": 397
       },
       "members": [
         {
@@ -14199,17 +14199,17 @@
         },
         {
           "kind": "text",
-          "markdown": "\n## Destructuring\n\nA dict destructures by name: each target reads the key named like it, as `d[\"name\"]` does, so a missing key\nraises; `?name` binds `undefined` instead, and `...name` binds a new dict without the named keys (see\n[language.md § Destructuring assignment](kavun:doc/language#destructuring-assignment)):\n"
+          "markdown": "\nA callback must not change the receiver of the member calling it — no element written, added, removed or\nreordered, by any path. One that does breaks the contract: the answer is unspecified, and after an `_in_place`\ntwin so is the receiver's state; nothing checks it. Side effects anywhere else are the callback's own business\n([P-31](kavun:doc/design_principles#p-31-a-callback-leaves-its-members-receiver-alone)).\n\n## Destructuring\n\nA dict destructures by name: each target reads the key named like it, as `d[\"name\"]` does, so a missing key\nraises; `?name` binds `undefined` instead, and `...name` binds a new dict without the named keys (see\n[language.md § Destructuring assignment](kavun:doc/language#destructuring-assignment)):\n"
         },
         {
           "kind": "example",
           "code": "d := dict({host: \"h\", port: 80, tls: true})\nhost, ?user, ...others := d\nuser                            // => undefined\nothers                          // => dict({\"port\": 80, \"tls\": true})\nhost, user := d                 // Error: key_not_found",
-          "line": 348
+          "line": 353
         }
       ],
       "pos": {
         "file": "core/dict.go",
-        "line": 355
+        "line": 360
       },
       "members": [
         {
@@ -27264,17 +27264,17 @@
         },
         {
           "kind": "text",
-          "markdown": "\n## Destructuring\n\nRunes destructure by position: a plain target binds a `rune`, a rest target runes (see [language.md § Destructuring assignment](kavun:doc/language#destructuring-assignment)):\n"
+          "markdown": "\nA callback must not change the receiver of the member calling it — no element written, added, removed or\nreordered, by any path. One that does breaks the contract: the answer is unspecified, and after an `_in_place`\ntwin so is the receiver's state; nothing checks it. Side effects anywhere else are the callback's own business\n([P-31](kavun:doc/design_principles#p-31-a-callback-leaves-its-members-receiver-alone)).\n\n## Destructuring\n\nRunes destructure by position: a plain target binds a `rune`, a rest target runes (see [language.md § Destructuring assignment](kavun:doc/language#destructuring-assignment)):\n"
         },
         {
           "kind": "example",
           "code": "a, ...rest := u\"abc\"\na                               // => 'a'\nrest                            // => u\"bc\"",
-          "line": 392
+          "line": 397
         }
       ],
       "pos": {
         "file": "core/runes.go",
-        "line": 397
+        "line": 402
       },
       "members": [
         {

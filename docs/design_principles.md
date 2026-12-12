@@ -338,10 +338,14 @@ raises `not_mutable` on a frozen receiver. A member that only makes a new header
 `_in_place`.
 
 **Check.** Does the member change the receiver's body? Then it is the `_in_place` twin of a pure member, never a plain
-name.
+name. Is the twin cheaper than `x = x.m(…)` — fewer allocations, less copying? If not, it has no reason to exist.
 
-**Why.** A caller trusts what a call does to a shared container by reading its name, and the optimizer folds every
-member it may treat as pure: an unsuffixed mutating member would be folded away.
+**Why.** The non-mutating member is the one to write: `xs = xs.sort()` is as short as `xs.sort_in_place()`, reads
+better, and cannot surprise an alias. A twin gives nothing `x = x.m(…)` cannot do — it exists for **performance**,
+working in the receiver's own storage instead of building a new value, so it is held to being cheaper, and the
+contracts that keep it cheap (P-31) are the price of choosing it. The suffix itself is required because a caller
+trusts what a call does to a shared container by reading its name, and the optimizer folds every member it may treat
+as pure: an unsuffixed mutating member would be folded away.
 
 ```go
 x := [2, 1]
@@ -851,3 +855,30 @@ int | undefined u = 1           // compile error; hint: write int ?u
 defaults, results, every call path), `TestOptionalParameters`, `TestSeveralResults`, `TestTypeSetStoreCells`,
 `TestTypeSetStoreSeveral`, `TestTypeSetStoreAbsence`, `TestTypeSetStoreMessages` (the one check), the native probes
 (P-28), `TestMistakeCorpus` (the declaration hints), `TestTypedBindings` (the host's bindings).
+
+## P-31 A callback leaves its member's receiver alone
+
+**Rule.** A function passed to a member — a test, a key, a comparator, a `map` or `reduce` function — must not change
+that member's receiver: no element written, added, removed or reordered, by any path (the receiver's own members, an
+index assignment, an alias, a view). A callback that does breaks the contract: the member's answer is unspecified,
+and after an `_in_place` twin so is the receiver's state. Nothing checks it. Changing anything else is the callback's
+own business — a counter, a log, a cache, another container, the *contents* of an element.
+
+**Check.** Does the new callback member state this contract on its type's page (the Callbacks section)? Does its body
+stay free of a check or a copy whose only purpose is to catch a violation?
+
+**Why.** A callback that changes the receiver it is handed is a mistake, never a technique, and catching it costs
+every correct call: the `_in_place` twins exist for performance (P-15), and an exact check needs a copy of the
+receiver or a counter bumped by every write in every script. The contract asks nothing a correct program needs —
+side effects elsewhere stay legitimate — and a receiver left in an unspecified state is the stated cost of breaking
+it.
+
+```go
+seen := []
+ys := [3, 1, 2]
+ys.sort_by(x => -x)                                        // [3, 2, 1] — the key reads, never writes ys
+ys.keep_if(x => { seen.push_in_place(x); return x > 1 })   // [3, 2] — a side effect elsewhere is fine
+ys.sort_by_in_place(x => { ys.push_in_place(0); return x }) // breaks the contract: ys is unspecified afterwards
+```
+
+**Pinned by.** Docs and review.

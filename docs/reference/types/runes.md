@@ -335,6 +335,11 @@ u"abc".index_if(func(c, ...rest) { return c == 'b' }) // => 1 — accepts one: t
 u"abcd".keep_if("bd".contains)                        // => u"bd"
 ```
 
+A callback must not change the receiver of the member calling it — no element written, added, removed or
+reordered, by any path. One that does breaks the contract: the answer is unspecified, and after an `_in_place`
+twin so is the receiver's state; nothing checks it. Side effects anywhere else are the callback's own business
+([P-31](../../design_principles.md#p-31-a-callback-leaves-its-members-receiver-alone)).
+
 ## Destructuring
 
 Runes destructure by position: a plain target binds a `rune`, a rest target runes (see [language.md § Destructuring assignment](../../language.md#destructuring-assignment)):

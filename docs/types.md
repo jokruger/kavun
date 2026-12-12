@@ -746,6 +746,12 @@ arguments. There is no adapter builtin:
 [5, 6].map((i, x) => x * 2)                  // [10, 12] — drop the index the form supplies
 ```
 
+**A callback leaves the member's receiver alone** ([P-31](design_principles.md#p-31-a-callback-leaves-its-members-receiver-alone)):
+it must not write, add, remove or reorder the receiver's elements, by any path. A callback that does breaks the
+contract — the member's answer is unspecified, and after an `_in_place` twin so is the receiver's state; nothing
+checks it. Side effects anywhere else (a counter, a log, another container, the contents of an element) are the
+callback's own business.
+
 `for_each(fn)` makes a **full pass**, ignores the callback's return value, and returns the receiver — a return
 value is never a control signal. Early exit belongs to `for`/`break` or to a search member (`index_if(fn)`,
 `first_if(fn)`, `any(fn)`, `all(fn)`, `take_while(fn)`):
@@ -764,9 +770,10 @@ splices sequence results and drops `undefined`. On `array`, a nested result simp
 ## Mutability
 
 Four types have mutable bodies — `array`, `bytes`, `runes`, `dict`; everything else is an immutable value.
-Every member is non-mutating by default; where mutation is observable and worthwhile the member has an
-`_in_place` twin that leaves the same content in the receiver as `y = x.m(...)` leaves in `y`, mutates the
-receiver, and returns it (so mutators chain). On a frozen receiver an `_in_place` member raises an error of
+Every member is non-mutating by default; where working in the receiver's own storage can be cheaper the member
+has an `_in_place` twin that leaves the same content in the receiver as `y = x.m(...)` leaves in `y`, mutates the
+receiver, and returns it (so mutators chain). The twin is a **performance** tool — it gives nothing
+`x = x.m(...)` cannot do, so the non-mutating member is the one to write by default. On a frozen receiver an `_in_place` member raises an error of
 kind `not_mutable`. `string` is the one sequence type with **no mutating member at all** — the single fact
 that decides between `string` and `runes`. Freezing is `freeze()` (deep) / `freeze_shallow()` (header-only);
 see [container_semantics.md](container_semantics.md) for copying, freezing, aliasing, and views.

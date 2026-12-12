@@ -282,6 +282,11 @@ d.keep_if(["b", "c"].contains)                        // => dict({"b": 2})
 d.reduce(0, func(acc, k, v) { return acc + v })       // => 3
 ```
 
+A callback must not change the receiver of the member calling it — no element written, added, removed or
+reordered, by any path. One that does breaks the contract: the answer is unspecified, and after an `_in_place`
+twin so is the receiver's state; nothing checks it. Side effects anywhere else are the callback's own business
+([P-31](../../design_principles.md#p-31-a-callback-leaves-its-members-receiver-alone)).
+
 ## Destructuring
 
 A dict destructures by name: each target reads the key named like it, as `d["name"]` does, so a missing key

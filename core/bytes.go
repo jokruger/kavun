@@ -372,6 +372,11 @@ func NewBytesValue(b []byte, immutable bool) Value {
 // bytes("abcd").keep_if("bd".contains)                         // => bytes([98, 100])
 // ```
 //
+// A callback must not change the receiver of the member calling it — no element written, added, removed or
+// reordered, by any path. One that does breaks the contract: the answer is unspecified, and after an `_in_place`
+// twin so is the receiver's state; nothing checks it. Side effects anywhere else are the callback's own business
+// ([P-31](kavun:doc/design_principles#p-31-a-callback-leaves-its-members-receiver-alone)).
+//
 // ## Destructuring
 //
 // Bytes destructure by position: a plain target binds a `byte`, a rest target bytes (see [language.md §

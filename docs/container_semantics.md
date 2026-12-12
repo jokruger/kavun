@@ -68,6 +68,12 @@ b                        // [1, 2, 3] — visible through every alias
 a.sort_in_place() == a   // true — the twin returns the receiver
 ```
 
+Write the non-mutating member: `a = a.sort()` does what `a.sort_in_place()` does, reads as well, and cannot
+surprise an alias. The twin exists for **performance** — it works in the receiver's own storage instead of building
+a new value — so reach for it where that cost matters. A function passed to a twin (a test, a key, a comparator)
+must not change the receiver; one that does leaves it in an unspecified state
+([P-31](design_principles.md#p-31-a-callback-leaves-its-members-receiver-alone)).
+
 `string` and `range` have no `_in_place` members at all — no mutable body.
 
 ## `copy()` — deep; `copy_shallow()` — top level only
