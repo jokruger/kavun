@@ -2107,11 +2107,9 @@ func arrayRemoveInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 	if (*Array)(v.Ptr).IsView {
 		return Undefined, notResizableError(name, v)
 	}
-	out, err := arrayFiltered(name, "remove_if_in_place", v, args, false)
-	if err != nil {
+	if err := arrayCompactFiltered(name, "remove_if_in_place", v, args, false); err != nil {
 		return Undefined, err
 	}
-	(*Array)(v.Ptr).Set(out)
 	return v, nil
 }
 
@@ -2126,11 +2124,9 @@ func arrayKeepInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if (*Array)(v.Ptr).IsView {
 		return Undefined, notResizableError(name, v)
 	}
-	out, err := arrayFiltered(name, "keep_if_in_place", v, args, true)
-	if err != nil {
+	if err := arrayCompactFiltered(name, "keep_if_in_place", v, args, true); err != nil {
 		return Undefined, err
 	}
-	(*Array)(v.Ptr).Set(out)
 	return v, nil
 }
 
@@ -2145,11 +2141,9 @@ func arrayRemoveIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, er
 	if (*Array)(v.Ptr).IsView {
 		return Undefined, notResizableError(name, v)
 	}
-	out, err := arrayFilteredIf(vm, name, v, args, false)
-	if err != nil {
+	if err := arrayCompactFilteredIf(vm, name, v, args, false); err != nil {
 		return Undefined, err
 	}
-	(*Array)(v.Ptr).Set(out)
 	return v, nil
 }
 
@@ -2164,11 +2158,9 @@ func arrayKeepIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, erro
 	if (*Array)(v.Ptr).IsView {
 		return Undefined, notResizableError(name, v)
 	}
-	out, err := arrayFilteredIf(vm, name, v, args, true)
-	if err != nil {
+	if err := arrayCompactFilteredIf(vm, name, v, args, true); err != nil {
 		return Undefined, err
 	}
-	(*Array)(v.Ptr).Set(out)
 	return v, nil
 }
 
@@ -2221,11 +2213,9 @@ func arrayUniqueByInPlace(vm VM, v Value, id member.ID, args []Value) (Value, er
 	if (*Array)(v.Ptr).IsView {
 		return Undefined, notResizableError(name, v)
 	}
-	out, err := arrayUniqueBy(vm, name, v, args)
-	if err != nil {
+	if err := arrayCompactUniqueBy(vm, name, v, args); err != nil {
 		return Undefined, err
 	}
-	(*Array)(v.Ptr).Set(out)
 	return v, nil
 }
 
@@ -2241,11 +2231,9 @@ func arrayDedupByInPlace(vm VM, v Value, id member.ID, args []Value) (Value, err
 	if (*Array)(v.Ptr).IsView {
 		return Undefined, notResizableError(name, v)
 	}
-	out, err := arrayDedupBy(vm, name, v, args)
-	if err != nil {
+	if err := arrayCompactDedupBy(vm, name, v, args); err != nil {
 		return Undefined, err
 	}
-	(*Array)(v.Ptr).Set(out)
 	return v, nil
 }
 
@@ -2273,12 +2261,9 @@ func arrayDedupInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) 
 	if (*Array)(v.Ptr).IsView {
 		return Undefined, notResizableError(name, v)
 	}
-	o := (*Array)(v.Ptr)
-	out, err := arrayDeduped(name, o.Elements)
-	if err != nil {
+	if err := arrayCompactDeduped(name, (*Array)(v.Ptr)); err != nil {
 		return Undefined, err
 	}
-	o.Set(out)
 	return v, nil
 }
 
@@ -2293,12 +2278,9 @@ func arrayUniqueInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 	if (*Array)(v.Ptr).IsView {
 		return Undefined, notResizableError(name, v)
 	}
-	o := (*Array)(v.Ptr)
-	out, err := arrayUniqueElements(name, o.Elements)
-	if err != nil {
+	if err := arrayCompactUnique(name, (*Array)(v.Ptr)); err != nil {
 		return Undefined, err
 	}
-	o.Set(out)
 	return v, nil
 }
 

@@ -1007,8 +1007,8 @@ func (m *runesMatch) matches(r rune) bool {
 	return slices.Contains(m.elems, r)
 }
 
-// runesKept answers the symbols keep(...) keeps: the matches, in order. Shared by keep and keep_in_place; name is
-// the member called and test its test form, for the errors.
+// runesKept answers the symbols keep(...) keeps: the matches, in order (keep_in_place compacts:
+// runesCompactMatches); name is the member called and test its test form, for the errors.
 func runesKept(name, test string, v Value, args []Value) ([]rune, error) {
 	m, err := runesReadMatchArgs(name, test, runesTypeName, args, false)
 	if err != nil {
@@ -1028,8 +1028,9 @@ func runesKept(name, test string, v Value, args []Value) ([]rune, error) {
 	return out, nil
 }
 
-// runesRemaining answers the symbols remove(...) leaves: everything but the matches, in order. Shared by remove and
-// remove_in_place; name is the member called and test its test form, for the errors.
+// runesRemaining answers the symbols remove(...) leaves: everything but the matches, in order
+// (remove_in_place compacts: runesCompactMatches); name is the member called and test its test form, for the
+// errors.
 func runesRemaining(name, test string, v Value, args []Value) ([]rune, error) {
 	m, err := runesReadMatchArgs(name, test, runesTypeName, args, false)
 	if err != nil {
@@ -1047,6 +1048,41 @@ func runesRemaining(name, test string, v Value, args []Value) ([]rune, error) {
 		}
 	}
 	return out, nil
+}
+
+// runesCompactMatches is the body of keep_in_place (kept true: the matches stay) and remove_in_place (kept false:
+// everything but the matches stays): runesKept's / runesRemaining's answer, compacted into the receiver's own
+// storage in the same pass: a write lands only where the pass has already read. A run that shares the receiver's
+// storage (the receiver itself, a view of it) is copied first, so that the writes cannot change what it matches.
+func runesCompactMatches(name, test string, v Value, args []Value, kept bool) error {
+	m, err := runesReadMatchArgs(name, test, runesTypeName, args, false)
+	if err != nil {
+		return err
+	}
+	o := (*Runes)(v.Ptr)
+	elems := o.Elements
+	for j, run := range m.runs {
+		if seq.Overlaps(run, elems) {
+			m.runs[j] = slices.Clone(run)
+		}
+	}
+	w := 0
+	for i := 0; i < len(elems); {
+		if k := seq.RunLengthAt(elems, i, m.runs); k > 0 {
+			if kept {
+				w += copy(elems[w:], elems[i:i+k])
+			}
+			i += k
+		} else {
+			if !kept {
+				elems[w] = elems[i]
+				w++
+			}
+			i++
+		}
+	}
+	o.Set(elems[:w])
+	return nil
 }
 
 // runesSplitByRuns answers separate's two piles over the symbols elems: the matches of the runs (keep's answer) and
@@ -1093,6 +1129,32 @@ func runesFilteredIf(vm VM, name string, elems []rune, args []Value, want bool) 
 		}
 	}
 	return out, nil
+}
+
+// runesCompactFilteredIf is the body of keep_if_in_place (want true) and remove_if_in_place (want false):
+// runesFilteredIf's answer, compacted into the receiver's own storage. The test runs on every element, in order,
+// before the first write, so a test that raises leaves the receiver untouched; the pass reads the elements
+// captured at entry (P-31: a test that changes the receiver leaves the result unspecified, never a panic).
+func runesCompactFilteredIf(vm VM, name string, v Value, args []Value, want bool) error {
+	cb, err := readElemCallback(vm, name, "pred", args)
+	if err != nil {
+		return err
+	}
+	o := (*Runes)(v.Ptr)
+	elems := o.Elements
+	var buf seq.BitsBuf
+	keep := seq.MakeBits(len(elems), &buf)
+	for i, r := range elems {
+		hit, err := cb.Test(i, RuneValue(r))
+		if err != nil {
+			return err
+		}
+		if hit == want {
+			keep.Set(i)
+		}
+	}
+	o.Set(elems[:seq.Compact(elems, keep)])
+	return nil
 }
 
 // runesSomeIf reports whether some symbol of elems passes the test: the body of any, contains_if and (negated)
@@ -1623,6 +1685,19 @@ func runesDeduped(elems []rune) []rune {
 	return out
 }
 
+// runesCompactDeduped is the body of dedup_in_place: runesDeduped's answer, compacted into elems, the receiver's
+// own storage; it answers the new length. The element last kept equals the original previous one.
+func runesCompactDeduped(elems []rune) int {
+	w := 0
+	for i, e := range elems {
+		if i == 0 || e != elems[w-1] {
+			elems[w] = e
+			w++
+		}
+	}
+	return w
+}
+
 // runesUniqueElements answers the elements without repeats, each kept at its first occurrence.
 func runesUniqueElements(elems []rune) []rune {
 	out := make([]rune, 0, len(elems))
@@ -1634,6 +1709,21 @@ func runesUniqueElements(elems []rune) []rune {
 		}
 	}
 	return out
+}
+
+// runesCompactUnique is the body of unique_in_place: runesUniqueElements' answer, compacted into elems, the
+// receiver's own storage; it answers the new length.
+func runesCompactUnique(elems []rune) int {
+	w := 0
+	seen := make(map[rune]struct{}, len(elems))
+	for _, e := range elems {
+		if _, ok := seen[e]; !ok {
+			seen[e] = struct{}{}
+			elems[w] = e
+			w++
+		}
+	}
+	return w
 }
 
 // runesTypeContains is the `in` operator: every accepted operand is text content encoded into the

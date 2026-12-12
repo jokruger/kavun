@@ -3,6 +3,7 @@ package seq
 import (
 	"fmt"
 	"slices"
+	"unsafe"
 
 	"github.com/jokruger/kavun/errs"
 )
@@ -295,4 +296,57 @@ func AllocLen(name string, n int64) (int, error) {
 			"(%s) result would be %d elements, past the %d limit", name, n, MaxSequenceLen))
 	}
 	return int(n), nil
+}
+
+// Bits is a set of positions 0 … n-1, one bit each: the verdicts a compaction twin (keep_in_place,
+// unique_by_in_place, …) records for every element BEFORE it writes, so that a raise anywhere in the decision
+// leaves the receiver untouched.
+type Bits []uint64
+
+// BitsBuf is the stack buffer a caller declares for MakeBits: room for 1024 positions without a heap allocation.
+type BitsBuf [16]uint64
+
+// MakeBits answers an empty set for n positions, held in buf when it has room (a caller's stack array) and
+// allocated otherwise.
+func MakeBits(n int, buf *BitsBuf) Bits {
+	w := (n + 63) >> 6
+	if w <= len(buf) {
+		b := buf[:w]
+		clear(b)
+		return b
+	}
+	return make(Bits, w)
+}
+
+// Set adds position i.
+func (b Bits) Set(i int) { b[i>>6] |= 1 << (uint(i) & 63) }
+
+// Has reports whether position i is in the set.
+func (b Bits) Has(i int) bool { return b[i>>6]&(1<<(uint(i)&63)) != 0 }
+
+// Overlaps reports whether a and b share storage: whether their backing arrays, up to their capacities, have an
+// element in common. A compaction that matches the receiver against an argument in the same pass checks it first
+// (a view of the receiver, or the receiver itself, as the argument).
+func Overlaps[T any](a, b []T) bool {
+	var z T
+	size := unsafe.Sizeof(z)
+	if cap(a) == 0 || cap(b) == 0 || size == 0 {
+		return false
+	}
+	a0 := uintptr(unsafe.Pointer(unsafe.SliceData(a)))
+	b0 := uintptr(unsafe.Pointer(unsafe.SliceData(b)))
+	return a0 < b0+uintptr(cap(b))*size && b0 < a0+uintptr(cap(a))*size
+}
+
+// Compact moves the elements whose position is in keep to the front of elems, in order, and answers their count:
+// the compaction step of an _in_place twin, after its decision. keep must have room for len(elems) positions.
+func Compact[T any](elems []T, keep Bits) int {
+	w := 0
+	for i := range elems {
+		if keep.Has(i) {
+			elems[w] = elems[i]
+			w++
+		}
+	}
+	return w
 }

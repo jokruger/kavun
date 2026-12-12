@@ -967,8 +967,8 @@ func (m *bytesMatch) matches(r byte) bool {
 	return slices.Contains(m.elems, r)
 }
 
-// bytesKept answers the octets keep(...) keeps: the matches, in order. Shared by keep and keep_in_place; name is
-// the member called and test its test form, for the errors.
+// bytesKept answers the octets keep(...) keeps: the matches, in order (keep_in_place compacts:
+// bytesCompactMatches); name is the member called and test its test form, for the errors.
 func bytesKept(name, test string, v Value, args []Value) ([]byte, error) {
 	m, err := bytesReadMatchArgs(name, test, args, false)
 	if err != nil {
@@ -988,8 +988,9 @@ func bytesKept(name, test string, v Value, args []Value) ([]byte, error) {
 	return out, nil
 }
 
-// bytesRemaining answers the octets remove(...) leaves: everything but the matches, in order. Shared by remove and
-// remove_in_place; name is the member called and test its test form, for the errors.
+// bytesRemaining answers the octets remove(...) leaves: everything but the matches, in order
+// (remove_in_place compacts: bytesCompactMatches); name is the member called and test its test form, for the
+// errors.
 func bytesRemaining(name, test string, v Value, args []Value) ([]byte, error) {
 	m, err := bytesReadMatchArgs(name, test, args, false)
 	if err != nil {
@@ -1007,6 +1008,41 @@ func bytesRemaining(name, test string, v Value, args []Value) ([]byte, error) {
 		}
 	}
 	return out, nil
+}
+
+// bytesCompactMatches is the body of keep_in_place (kept true: the matches stay) and remove_in_place (kept false:
+// everything but the matches stays): bytesKept's / bytesRemaining's answer, compacted into the receiver's own
+// storage in the same pass: a write lands only where the pass has already read. A run that shares the receiver's
+// storage (the receiver itself, a view of it) is copied first, so that the writes cannot change what it matches.
+func bytesCompactMatches(name, test string, v Value, args []Value, kept bool) error {
+	m, err := bytesReadMatchArgs(name, test, args, false)
+	if err != nil {
+		return err
+	}
+	o := (*Bytes)(v.Ptr)
+	elems := o.Elements
+	for j, run := range m.runs {
+		if seq.Overlaps(run, elems) {
+			m.runs[j] = slices.Clone(run)
+		}
+	}
+	w := 0
+	for i := 0; i < len(elems); {
+		if k := seq.RunLengthAt(elems, i, m.runs); k > 0 {
+			if kept {
+				w += copy(elems[w:], elems[i:i+k])
+			}
+			i += k
+		} else {
+			if !kept {
+				elems[w] = elems[i]
+				w++
+			}
+			i++
+		}
+	}
+	o.Set(elems[:w])
+	return nil
 }
 
 // bytesSeparated answers separate's two piles: the matches of the arguments (keep's answer) and everything else
@@ -1039,7 +1075,8 @@ func bytesSeparated(name string, v Value, args []Value) (Value, error) {
 // ---------------------------------------------------------------------------
 
 // bytesFilteredIf answers the octets whose test result is want, in order: keep_if's (want true) and remove_if's
-// (want false), shared with their _in_place twins; name is the member called, for the errors.
+// (want false) (their _in_place twins compact: bytesCompactFilteredIf); name is the member called, for the
+// errors.
 func bytesFilteredIf(vm VM, name string, v Value, args []Value, want bool) ([]byte, error) {
 	cb, err := readElemCallback(vm, name, "pred", args)
 	if err != nil {
@@ -1057,6 +1094,32 @@ func bytesFilteredIf(vm VM, name string, v Value, args []Value, want bool) ([]by
 		}
 	}
 	return out, nil
+}
+
+// bytesCompactFilteredIf is the body of keep_if_in_place (want true) and remove_if_in_place (want false):
+// bytesFilteredIf's answer, compacted into the receiver's own storage. The test runs on every element, in order,
+// before the first write, so a test that raises leaves the receiver untouched; the pass reads the elements
+// captured at entry (P-31: a test that changes the receiver leaves the result unspecified, never a panic).
+func bytesCompactFilteredIf(vm VM, name string, v Value, args []Value, want bool) error {
+	cb, err := readElemCallback(vm, name, "pred", args)
+	if err != nil {
+		return err
+	}
+	o := (*Bytes)(v.Ptr)
+	elems := o.Elements
+	var buf seq.BitsBuf
+	keep := seq.MakeBits(len(elems), &buf)
+	for i, r := range elems {
+		hit, err := cb.Test(i, ByteValue(r))
+		if err != nil {
+			return err
+		}
+		if hit == want {
+			keep.Set(i)
+		}
+	}
+	o.Set(elems[:seq.Compact(elems, keep)])
+	return nil
 }
 
 // bytesSomeIf reports whether some octet passes the test: the body of any, contains_if and (negated) none.
@@ -1686,6 +1749,19 @@ func bytesDeduped(elems []byte) []byte {
 	return out
 }
 
+// bytesCompactDeduped is the body of dedup_in_place: bytesDeduped's answer, compacted into elems, the receiver's
+// own storage; it answers the new length. The element last kept equals the original previous one.
+func bytesCompactDeduped(elems []byte) int {
+	w := 0
+	for i, e := range elems {
+		if i == 0 || e != elems[w-1] {
+			elems[w] = e
+			w++
+		}
+	}
+	return w
+}
+
 // bytesUniqueElements answers the elements without repeats, each kept at its first occurrence.
 func bytesUniqueElements(elems []byte) []byte {
 	out := make([]byte, 0, len(elems))
@@ -1697,6 +1773,21 @@ func bytesUniqueElements(elems []byte) []byte {
 		}
 	}
 	return out
+}
+
+// bytesCompactUnique is the body of unique_in_place: bytesUniqueElements' answer, compacted into elems, the
+// receiver's own storage; it answers the new length.
+func bytesCompactUnique(elems []byte) int {
+	w := 0
+	var seen [256]bool
+	for _, e := range elems {
+		if !seen[e] {
+			seen[e] = true
+			elems[w] = e
+			w++
+		}
+	}
+	return w
 }
 
 // bytesTypeContains is the `in` operator: contains narrowed to one operand — text or a symbol, as its OCTETS,

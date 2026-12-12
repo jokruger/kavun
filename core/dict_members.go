@@ -407,11 +407,9 @@ func dictKeepInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
 	}
-	out, err := dictFiltered(name, "keep_if_in_place", v, args, true)
-	if err != nil {
+	if err := dictFilterInPlace(name, "keep_if_in_place", v, args, true); err != nil {
 		return Undefined, err
 	}
-	dictRetain((*Dict)(v.Ptr), out)
 	return v, nil
 }
 
@@ -451,11 +449,9 @@ func dictRemoveInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) 
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
 	}
-	out, err := dictFiltered(name, "remove_if_in_place", v, args, false)
-	if err != nil {
+	if err := dictFilterInPlace(name, "remove_if_in_place", v, args, false); err != nil {
 		return Undefined, err
 	}
-	dictRetain((*Dict)(v.Ptr), out)
 	return v, nil
 }
 
@@ -482,11 +478,9 @@ func dictKeepIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
 	}
-	out, err := dictFilteredIf(vm, name, v, args, true)
-	if err != nil {
+	if err := dictFilterIfInPlace(vm, name, v, args, true); err != nil {
 		return Undefined, err
 	}
-	dictRetain((*Dict)(v.Ptr), out)
 	return v, nil
 }
 
@@ -517,11 +511,9 @@ func dictRemoveIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, err
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
 	}
-	out, err := dictFilteredIf(vm, name, v, args, false)
-	if err != nil {
+	if err := dictFilterIfInPlace(vm, name, v, args, false); err != nil {
 		return Undefined, err
 	}
-	dictRetain((*Dict)(v.Ptr), out)
 	return v, nil
 }
 

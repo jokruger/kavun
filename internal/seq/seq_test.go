@@ -1,6 +1,7 @@
 package seq
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -68,6 +69,61 @@ func TestArgName(t *testing.T) {
 	} {
 		if got := ArgName(c.i, c.names...); got != c.want {
 			t.Errorf("ArgName(%d, %v) = %q; want %q", c.i, c.names, got, c.want)
+		}
+	}
+}
+
+// TestBitsCompact pins the compaction step of the _in_place twins: the positions in the set move to the front in
+// order, on either side of the stack buffer's capacity.
+func TestBitsCompact(t *testing.T) {
+	for _, n := range []int{0, 1, 63, 64, 65, 1023, 1024, 1025, 3000} {
+		var buf BitsBuf
+		keep := MakeBits(n, &buf)
+		elems := make([]int, n)
+		want := []int{}
+		for i := range elems {
+			elems[i] = i
+			if i%3 != 1 {
+				keep.Set(i)
+				want = append(want, i)
+			}
+		}
+		for i := range elems {
+			if keep.Has(i) != (i%3 != 1) {
+				t.Fatalf("n=%d: Has(%d) = %v", n, i, keep.Has(i))
+			}
+		}
+		w := Compact(elems, keep)
+		if w != len(want) || !slices.Equal(elems[:w], want) {
+			t.Errorf("n=%d: Compact = %v; want %v", n, elems[:w], want)
+		}
+	}
+	// a reused buffer starts empty
+	var buf BitsBuf
+	MakeBits(64, &buf).Set(5)
+	if MakeBits(64, &buf).Has(5) {
+		t.Error("MakeBits: a reused buffer keeps an earlier bit")
+	}
+}
+
+// TestOverlaps pins the storage-sharing check of the compaction twins: views of one backing array overlap exactly
+// when their capacities reach each other; separate arrays and empty ones never do.
+func TestOverlaps(t *testing.T) {
+	a := make([]byte, 10)
+	for _, c := range []struct {
+		x, y []byte
+		want bool
+	}{
+		{a, a, true},
+		{a[2:4], a, true},
+		{a[2:4:4], a[4:], false},
+		{a[2:5:5], a[4:6], true},
+		{a[:0:0], a, false},
+		{a, make([]byte, 10), false},
+		{nil, a, false},
+	} {
+		if got := Overlaps(c.x, c.y); got != c.want || Overlaps(c.y, c.x) != c.want {
+			t.Errorf("Overlaps(%p/%d, %p/%d) = %v; want %v", c.x, cap(c.x), c.y, cap(c.y), got, c.want)
 		}
 	}
 }

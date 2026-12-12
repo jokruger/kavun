@@ -911,8 +911,8 @@ func arrayInSet(e Value, set []Value) bool {
 }
 
 // arrayFiltered answers the elements that are in the set (want true: keep's) or not (want false: remove's), in
-// order. Shared by keep, remove and their _in_place twins; name is the member called and test its test form, for
-// the errors.
+// order. Shared by keep and remove (their _in_place twins compact: arrayCompactFiltered); name is the member called
+// and test its test form, for the errors.
 func arrayFiltered(name, test string, v Value, args []Value, want bool) ([]Value, error) {
 	set, err := arrayReadElements(name, test, args, "x", "more")
 	if err != nil {
@@ -928,6 +928,35 @@ func arrayFiltered(name, test string, v Value, args []Value, want bool) ([]Value
 	return out, nil
 }
 
+// arrayCompactFiltered is the body of keep_in_place (want true) and remove_in_place (want false): arrayFiltered's
+// answer, compacted into the receiver's own storage. Every verdict is decided before the first write (an argument
+// may be the receiver itself, or hold it).
+func arrayCompactFiltered(name, test string, v Value, args []Value, want bool) error {
+	set, err := arrayReadElements(name, test, args, "x", "more")
+	if err != nil {
+		return err
+	}
+	o := (*Array)(v.Ptr)
+	elems := o.Elements
+	var buf seq.BitsBuf
+	keep := seq.MakeBits(len(elems), &buf)
+	for i, e := range elems {
+		if arrayInSet(e, set) == want {
+			keep.Set(i)
+		}
+	}
+	arrayTruncate(o, elems, seq.Compact(elems, keep))
+	return nil
+}
+
+// arrayTruncate installs the first n elements of elems — the receiver's storage as a compaction twin captured it
+// at entry, its kept elements moved to the front — as the receiver's body, and clears the vacated slots so that
+// the collector can free what they held.
+func arrayTruncate(o *Array, elems []Value, n int) {
+	clear(elems[n:])
+	o.Set(elems[:n])
+}
+
 // ---------------------------------------------------------------------------
 // The match members, test form: keep_if / remove_if (+ _in_place) / count_if / contains_if / contains_only_if /
 // index_if / index_last_if / first_if / last_if / separate_if / replace_if (+ _in_place) / trim_if, trim_start_if,
@@ -936,7 +965,8 @@ func arrayFiltered(name, test string, v Value, args []Value, want bool) ([]Value
 // ---------------------------------------------------------------------------
 
 // arrayFilteredIf answers the elements whose test result is want, in order: keep_if's (want true) and
-// remove_if's (want false), shared with their _in_place twins; name is the member called, for the errors.
+// remove_if's (want false) (their _in_place twins compact: arrayCompactFilteredIf); name is the member called, for
+// the errors.
 func arrayFilteredIf(vm VM, name string, v Value, args []Value, want bool) ([]Value, error) {
 	cb, err := readElemCallback(vm, name, "pred", args)
 	if err != nil {
@@ -954,6 +984,32 @@ func arrayFilteredIf(vm VM, name string, v Value, args []Value, want bool) ([]Va
 		}
 	}
 	return out, nil
+}
+
+// arrayCompactFilteredIf is the body of keep_if_in_place (want true) and remove_if_in_place (want false):
+// arrayFilteredIf's answer, compacted into the receiver's own storage. The test runs on every element, in order,
+// before the first write, so a test that raises leaves the receiver untouched; the pass reads the elements
+// captured at entry (P-31: a test that changes the receiver leaves the result unspecified, never a panic).
+func arrayCompactFilteredIf(vm VM, name string, v Value, args []Value, want bool) error {
+	cb, err := readElemCallback(vm, name, "pred", args)
+	if err != nil {
+		return err
+	}
+	o := (*Array)(v.Ptr)
+	elems := o.Elements
+	var buf seq.BitsBuf
+	keep := seq.MakeBits(len(elems), &buf)
+	for i, e := range elems {
+		hit, err := cb.Test(i, e)
+		if err != nil {
+			return err
+		}
+		if hit == want {
+			keep.Set(i)
+		}
+	}
+	arrayTruncate(o, elems, seq.Compact(elems, keep))
+	return nil
 }
 
 // arraySomeIf reports whether some element passes the test: the body of any, contains_if and (negated) none.
@@ -1410,6 +1466,47 @@ func arrayUniqueElements(name string, elems []Value) ([]Value, error) {
 	return out, nil
 }
 
+// arrayCompactDeduped is the body of dedup_in_place: arrayDeduped's answer, compacted into the receiver's own
+// storage — every element compared with the one last kept, as dedup compares it. A function element raises before
+// anything is written; no other step can raise, so the compaction runs in the same pass (an element holding the
+// receiver itself is compared against the receiver as compacted so far).
+func arrayCompactDeduped(name string, o *Array) error {
+	elems := o.Elements
+	if err := arrayNoFunctionElement(name, elems); err != nil {
+		return err
+	}
+	w := 0
+	for i, e := range elems {
+		if i > 0 && elems[w-1].Equal(e) {
+			continue
+		}
+		elems[w] = e
+		w++
+	}
+	arrayTruncate(o, elems, w)
+	return nil
+}
+
+// arrayCompactUnique is the body of unique_in_place: arrayUniqueElements' answer, compacted into the receiver's
+// own storage — the elements kept so far, at its front, are the ones seen. A function element raises before
+// anything is written; no other step can raise, so the compaction runs in the same pass (an element holding the
+// receiver itself is compared against the receiver as compacted so far).
+func arrayCompactUnique(name string, o *Array) error {
+	elems := o.Elements
+	if err := arrayNoFunctionElement(name, elems); err != nil {
+		return err
+	}
+	w := 0
+	for _, e := range elems {
+		if !arrayIsSeen(elems[:w], e) {
+			elems[w] = e
+			w++
+		}
+	}
+	arrayTruncate(o, elems, w)
+	return nil
+}
+
 // arrayIsSeen reports whether x equals one of seen (Value.Equal), for unique / unique_by.
 func arrayIsSeen(seen []Value, x Value) bool {
 	for _, u := range seen {
@@ -1716,8 +1813,9 @@ func arrayExtremeBy(vm VM, name string, v Value, args []Value, largest bool) (Va
 	return elems[best], nil
 }
 
-// arrayUniqueBy answers the elements of unique_by (+ _in_place): the first element for each distinct key, in
-// original order — keys compared as unique compares elements; a function key raises (arrayNoFunctionKey).
+// arrayUniqueBy answers the elements of unique_by (its twin compacts: arrayCompactUniqueBy): the first element for
+// each distinct key, in original order — keys compared as unique compares elements; a function key raises
+// (arrayNoFunctionKey).
 func arrayUniqueBy(vm VM, name string, v Value, args []Value) ([]Value, error) {
 	cb, err := readElemCallback(vm, name, "fn", args)
 	if err != nil {
@@ -1742,9 +1840,39 @@ func arrayUniqueBy(vm VM, name string, v Value, args []Value) ([]Value, error) {
 	return out, nil
 }
 
-// arrayDedupBy answers the elements of dedup_by (+ _in_place): one element, the first, for each run of neighbors
-// whose keys are equal — compared with the key of the element last kept, as dedup compares elements
-// (a function key raises: arrayNoFunctionKey).
+// arrayCompactUniqueBy is the body of unique_by_in_place: arrayUniqueBy's answer, compacted into the receiver's
+// own storage. Every key is computed, in order, before the first write, so a function that raises or answers a
+// function key leaves the receiver untouched; the pass reads the elements captured at entry (P-31).
+func arrayCompactUniqueBy(vm VM, name string, v Value, args []Value) error {
+	cb, err := readElemCallback(vm, name, "fn", args)
+	if err != nil {
+		return err
+	}
+	o := (*Array)(v.Ptr)
+	elems := o.Elements
+	var buf seq.BitsBuf
+	keep := seq.MakeBits(len(elems), &buf)
+	seen := make([]Value, 0, len(elems))
+	for i, e := range elems {
+		key, err := cb.Call(i, e)
+		if err != nil {
+			return err
+		}
+		if err := arrayNoFunctionKey(name, key); err != nil {
+			return err
+		}
+		if !arrayIsSeen(seen, key) {
+			seen = append(seen, key)
+			keep.Set(i)
+		}
+	}
+	arrayTruncate(o, elems, seq.Compact(elems, keep))
+	return nil
+}
+
+// arrayDedupBy answers the elements of dedup_by (its twin compacts: arrayCompactDedupBy): one element, the first,
+// for each run of neighbors whose keys are equal — compared with the key of the element last kept, as dedup
+// compares elements (a function key raises: arrayNoFunctionKey).
 func arrayDedupBy(vm VM, name string, v Value, args []Value) ([]Value, error) {
 	cb, err := readElemCallback(vm, name, "fn", args)
 	if err != nil {
@@ -1768,6 +1896,37 @@ func arrayDedupBy(vm VM, name string, v Value, args []Value) ([]Value, error) {
 		out = append(out, e)
 	}
 	return out, nil
+}
+
+// arrayCompactDedupBy is the body of dedup_by_in_place: arrayDedupBy's answer, compacted into the receiver's own
+// storage. Every key is computed, in order, before the first write, so a function that raises or answers a
+// function key leaves the receiver untouched; the pass reads the elements captured at entry (P-31).
+func arrayCompactDedupBy(vm VM, name string, v Value, args []Value) error {
+	cb, err := readElemCallback(vm, name, "fn", args)
+	if err != nil {
+		return err
+	}
+	o := (*Array)(v.Ptr)
+	elems := o.Elements
+	var buf seq.BitsBuf
+	keep := seq.MakeBits(len(elems), &buf)
+	var last Value
+	for i, e := range elems {
+		key, err := cb.Call(i, e)
+		if err != nil {
+			return err
+		}
+		if err := arrayNoFunctionKey(name, key); err != nil {
+			return err
+		}
+		if i > 0 && last.Equal(key) {
+			continue
+		}
+		last = key
+		keep.Set(i)
+	}
+	arrayTruncate(o, elems, seq.Compact(elems, keep))
+	return nil
 }
 
 // arrayGroupKey reads what the callback cb of group_by / count_by answered as a dict key exactly as dict(...) reads

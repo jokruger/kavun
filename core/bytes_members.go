@@ -550,11 +550,9 @@ func bytesKeepInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if (*Bytes)(v.Ptr).IsView {
 		return Undefined, notResizableError(name, v)
 	}
-	out, err := bytesKept(name, "keep_if_in_place", v, args)
-	if err != nil {
+	if err := bytesCompactMatches(name, "keep_if_in_place", v, args, true); err != nil {
 		return Undefined, err
 	}
-	(*Bytes)(v.Ptr).Set(out)
 	return v, nil
 }
 
@@ -590,11 +588,9 @@ func bytesRemoveInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 	if (*Bytes)(v.Ptr).IsView {
 		return Undefined, notResizableError(name, v)
 	}
-	out, err := bytesRemaining(name, "remove_if_in_place", v, args)
-	if err != nil {
+	if err := bytesCompactMatches(name, "remove_if_in_place", v, args, false); err != nil {
 		return Undefined, err
 	}
-	(*Bytes)(v.Ptr).Set(out)
 	return v, nil
 }
 
@@ -624,11 +620,9 @@ func bytesKeepIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, erro
 	if (*Bytes)(v.Ptr).IsView {
 		return Undefined, notResizableError(name, v)
 	}
-	out, err := bytesFilteredIf(vm, name, v, args, true)
-	if err != nil {
+	if err := bytesCompactFilteredIf(vm, name, v, args, true); err != nil {
 		return Undefined, err
 	}
-	(*Bytes)(v.Ptr).Set(out)
 	return v, nil
 }
 
@@ -662,11 +656,9 @@ func bytesRemoveIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, er
 	if (*Bytes)(v.Ptr).IsView {
 		return Undefined, notResizableError(name, v)
 	}
-	out, err := bytesFilteredIf(vm, name, v, args, false)
-	if err != nil {
+	if err := bytesCompactFilteredIf(vm, name, v, args, false); err != nil {
 		return Undefined, err
 	}
-	(*Bytes)(v.Ptr).Set(out)
 	return v, nil
 }
 
@@ -825,7 +817,7 @@ func bytesDedupInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) 
 		return Undefined, notResizableError(name, v)
 	}
 	o := (*Bytes)(v.Ptr)
-	o.Set(bytesDeduped(o.Elements))
+	o.Set(o.Elements[:bytesCompactDeduped(o.Elements)])
 	return v, nil
 }
 
@@ -852,7 +844,7 @@ func bytesUniqueInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 		return Undefined, notResizableError(name, v)
 	}
 	o := (*Bytes)(v.Ptr)
-	o.Set(bytesUniqueElements(o.Elements))
+	o.Set(o.Elements[:bytesCompactUnique(o.Elements)])
 	return v, nil
 }
 

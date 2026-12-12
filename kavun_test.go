@@ -7731,6 +7731,18 @@ require(k == "requirement", k)
 require(r == {a: 1, b: 2, c: 3} && d == dict({a: 1, b: 2, c: 3}), [r, d])
 out = true`, nil, true)
 	}
+	// a refused argument after a valid key leaves the dict and its view untouched
+	for _, m := range []string{"keep_in_place", "remove_in_place"} {
+		for _, bad := range []string{`5`, `k => true`} {
+			expectRun(t, `
+try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e.kind() } }(); f(); result = "NO RAISE" }
+d := dict({a: 1, b: 2, c: 3}); r := d.record_view()
+k := try(func(){ d.`+m+`("a", `+bad+`) })
+require(k == "invalid_argument_type", k)
+require(r == {a: 1, b: 2, c: 3} && d == dict({a: 1, b: 2, c: 3}), [r, d])
+out = true`, nil, true)
+		}
+	}
 }
 
 // TestMemberFunctionFreeze checks freeze()/freeze_shallow(): freeze() always detaches first (deep copy + deep
@@ -25109,4 +25121,96 @@ func TestHintUnknownModuleWithFileImport(t *testing.T) {
 	err = compile(`x := import("zzzzzz")`)
 	require.True(t, errors.As(err, &ce), "%v", err)
 	require.Equal(t, "", ce.Hint)
+}
+
+// TestCompactionTwins pins the compaction twins of array, bytes and runes (keep / remove / keep_if / remove_if /
+// unique / dedup, and array's unique_by / dedup_by, each + _in_place), which compact in the receiver's own storage:
+// the twin's result equals the pure member's (the callbacks called alike, in order and form), on an empty receiver,
+// all kept, all removed, a mix, one past the stack-held verdicts and an argument sharing the receiver's storage; an
+// alias of the receiver sees the result; a callback that raises midway, a function element or key, and a refused
+// argument leave the receiver untouched.
+func TestCompactionTwins(t *testing.T) {
+	type sample struct{ typ, x string }
+	samples := []sample{
+		{"array", `[]`}, {"array", `[1, 2, 3]`}, {"array", `[1, 2, 2, 3, 1, 3, 3, 4, 1]`},
+		{"array", `array(0..1500) + array(0..1500)`}, {"array", `[[1], [1], "a", 2, [1], "a"]`},
+		{"bytes", `bytes("")`}, {"bytes", `bytes("abc")`}, {"bytes", `bytes("aabbcabbca")`}, {"bytes", `bytes("abcab") * 700`},
+		{"runes", `runes("")`}, {"runes", `runes("abc")`}, {"runes", `runes("aabbcabbca")`}, {"runes", `runes("abcab") * 700`},
+	}
+	calls := map[string][]string{
+		"array": {`keep(1, 3)`, `remove(1, 3)`, `keep(9)`, `remove(9)`, `keep([1], "a")`, `remove(x)`, `keep(x)`,
+			`keep_if(e => { LOG.push_in_place(e); return e == 1 || e == 3 })`,
+			`remove_if((i, e) => { LOG.push_in_place([i, e]); return i % 3 == 1 })`,
+			`keep_if(e => { LOG.push_in_place(e); return true })`, `remove_if(e => { LOG.push_in_place(e); return true })`,
+			`unique()`, `dedup()`,
+			`unique_by(e => { LOG.push_in_place(e); return type_name(e) })`,
+			`dedup_by((i, e) => { LOG.push_in_place(i); return i / 2 })`,
+			`unique_by(e => { LOG.push_in_place(e); return e })`, `dedup_by(e => { LOG.push_in_place(e); return e })`},
+		"bytes": {`keep("ab")`, `remove("ab")`, `keep('c', "bb")`, `remove(b'a', "bc")`, `keep("z")`, `remove("z")`,
+			`keep(x)`, `remove(x)`, `remove(x.slice_view(0, 2))`, `keep(x.slice_view(1, 2))`,
+			`keep_if(e => { LOG.push_in_place(e); return e != b'b' })`,
+			`remove_if((i, e) => { LOG.push_in_place([i, e]); return i % 3 == 1 })`,
+			`keep_if(e => { LOG.push_in_place(e); return false })`, `unique()`, `dedup()`},
+	}
+	calls["runes"] = slices.Clone(calls["bytes"])
+	calls["runes"][10] = `keep_if(e => { LOG.push_in_place(e); return e != 'b' })`
+	for _, s := range samples {
+		for _, call := range calls[s.typ] {
+			m, rest, _ := strings.Cut(call, "(")
+			if strings.Contains(call, "slice_view") && strings.HasPrefix(s.x, s.typ+`("")`) {
+				continue // no view of two elements on an empty receiver
+			}
+			pure := strings.ReplaceAll(call, "LOG", "lp")
+			twin := m + "_in_place(" + strings.ReplaceAll(rest, "LOG", "lt")
+			expectRun(t, `lp := []; lt := []; x := `+s.x+`; b := x
+p := x.`+pure+`
+r := x.`+twin+`
+require(x == p && b == p && r == p, [x, p])
+require(lp == lt, [lp, lt])
+out = true`, nil, true)
+		}
+	}
+
+	// a refusal leaves the receiver (and an alias of it) untouched
+	const try = `try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e.kind() } }(); f(); result = "NO RAISE" }
+`
+	for _, c := range []struct{ x, call, kind string }{
+		{`[1, 2, 3, 1]`, `keep_if_in_place(e => { require(e != 3, e); return e == 1 })`, "requirement"},
+		{`[1, 2, 3, 1]`, `remove_if_in_place(e => { require(e != 3, e); return e == 1 })`, "requirement"},
+		{`[1, 2, 3, 1]`, `unique_by_in_place(e => { require(e != 3, e); return e })`, "requirement"},
+		{`[1, 2, 3, 1]`, `dedup_by_in_place(e => { require(e != 3, e); return e })`, "requirement"},
+		{`[1, 1, 3, 1]`, `unique_by_in_place(func(e) { if e == 3 { return len }; return e })`, "invalid_value"},
+		{`[1, 1, 3, 1]`, `dedup_by_in_place(func(e) { if e == 3 { return len }; return e })`, "invalid_value"},
+		{`[1, 1, len, 1]`, `unique_in_place()`, "invalid_value"},
+		{`[1, 1, len, 1]`, `dedup_in_place()`, "invalid_value"},
+		{`[1, 1, 3, 1]`, `keep_in_place(1, len)`, "invalid_argument_type"},
+		{`[1, 1, 3, 1]`, `remove_in_place(1, len)`, "invalid_argument_type"},
+		{`[1, 1, 3, 1]`, `keep_if_in_place(1)`, "invalid_argument_type"},
+		{`bytes("aaba")`, `keep_if_in_place(e => { require(e != b'b', e); return e == b'a' })`, "requirement"},
+		{`bytes("aaba")`, `remove_if_in_place(e => { require(e != b'b', e); return e == b'a' })`, "requirement"},
+		{`bytes("aaba")`, `keep_in_place("a", 300)`, "invalid_argument_type"},
+		{`bytes("aaba")`, `remove_in_place("a", len)`, "invalid_argument_type"},
+		{`runes("aaba")`, `keep_if_in_place(e => { require(e != 'b', e); return e == 'a' })`, "requirement"},
+		{`runes("aaba")`, `remove_if_in_place(e => { require(e != 'b', e); return e == 'a' })`, "requirement"},
+		{`runes("aaba")`, `keep_in_place("a", 5)`, "invalid_argument_type"},
+		{`runes("aaba")`, `remove_in_place("a", len)`, "invalid_argument_type"},
+	} {
+		expectRun(t, try+`x := `+c.x+`; b := x; c := copy(x)
+k := try(func(){ x.`+c.call+` })
+require(k == "`+c.kind+`", k)
+require(x == c && b == c, [x, c])
+out = true`, nil, true)
+	}
+
+	// P-31: a callback that changes the receiver leaves the result unspecified, never a Go panic
+	for _, x := range []string{`[1, 2, 3, 4]`, `bytes("abcd")`, `runes("abcd")`} {
+		for _, m := range []string{"keep_if_in_place", "remove_if_in_place", "unique_by_in_place", "dedup_by_in_place"} {
+			if m[0] != 'k' && m[0] != 'r' && x[0] != '[' {
+				continue
+			}
+			for _, change := range []string{`x.remove_in_place(e)`, `x.push_in_place(e, e, e, e, e)`, `x.keep_if_in_place(z => false)`} {
+				expectRun(t, `x := `+x+`; x.`+m+`(e => { `+change+`; return e }); out = true`, nil, true)
+			}
+		}
+	}
 }

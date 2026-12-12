@@ -183,6 +183,13 @@ returns an error for any other:
 
 Other integer and float widths (`int8`, `uint`, `float32`, …) and pointers are not accepted: convert them first.
 
+**Shared, not copied.** `[]byte`, `[]rune`, `[]core.Value` and `map[string]core.Value` are wrapped as they are: the
+script's value shares the host's storage, so an index or field write and every `_in_place` member write into it. A
+member that shortens the value (`remove_in_place`, `keep_if_in_place`, …) compacts it in that storage, so the host's
+slice keeps its old length and holds leftover elements past the script's new one (cleared to `undefined` in a
+`[]core.Value`). Pass a copy (`slices.Clone`, `maps.Clone`) to keep the host's data untouched; `[]string` and `[]any`
+are always copied.
+
 **Go functions.** A bare `core.NativeFunc` becomes a closure named `anonymous` that accepts any count (arity 0,
 variadic — it renders `<builtin-closure:anonymous/0+>`): its body checks what it receives. To give a Go function a
 name and a parameter list, build the closure yourself with a `core.Signature`; the call is then checked against it

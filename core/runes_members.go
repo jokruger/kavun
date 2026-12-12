@@ -672,11 +672,9 @@ func runesKeepInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if (*Runes)(v.Ptr).IsView {
 		return Undefined, notResizableError(name, v)
 	}
-	out, err := runesKept(name, "keep_if_in_place", v, args)
-	if err != nil {
+	if err := runesCompactMatches(name, "keep_if_in_place", v, args, true); err != nil {
 		return Undefined, err
 	}
-	(*Runes)(v.Ptr).Set(out)
 	return v, nil
 }
 
@@ -714,11 +712,9 @@ func runesRemoveInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 	if (*Runes)(v.Ptr).IsView {
 		return Undefined, notResizableError(name, v)
 	}
-	out, err := runesRemaining(name, "remove_if_in_place", v, args)
-	if err != nil {
+	if err := runesCompactMatches(name, "remove_if_in_place", v, args, false); err != nil {
 		return Undefined, err
 	}
-	(*Runes)(v.Ptr).Set(out)
 	return v, nil
 }
 
@@ -748,11 +744,9 @@ func runesKeepIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, erro
 	if (*Runes)(v.Ptr).IsView {
 		return Undefined, notResizableError(name, v)
 	}
-	out, err := runesFilteredIf(vm, name, (*Runes)(v.Ptr).Elements, args, true)
-	if err != nil {
+	if err := runesCompactFilteredIf(vm, name, v, args, true); err != nil {
 		return Undefined, err
 	}
-	(*Runes)(v.Ptr).Set(out)
 	return v, nil
 }
 
@@ -786,11 +780,9 @@ func runesRemoveIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, er
 	if (*Runes)(v.Ptr).IsView {
 		return Undefined, notResizableError(name, v)
 	}
-	out, err := runesFilteredIf(vm, name, (*Runes)(v.Ptr).Elements, args, false)
-	if err != nil {
+	if err := runesCompactFilteredIf(vm, name, v, args, false); err != nil {
 		return Undefined, err
 	}
-	(*Runes)(v.Ptr).Set(out)
 	return v, nil
 }
 
@@ -960,7 +952,7 @@ func runesDedupInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) 
 		return Undefined, notResizableError(name, v)
 	}
 	o := (*Runes)(v.Ptr)
-	o.Set(runesDeduped(o.Elements))
+	o.Set(o.Elements[:runesCompactDeduped(o.Elements)])
 	return v, nil
 }
 
@@ -987,7 +979,7 @@ func runesUniqueInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 		return Undefined, notResizableError(name, v)
 	}
 	o := (*Runes)(v.Ptr)
-	o.Set(runesUniqueElements(o.Elements))
+	o.Set(o.Elements[:runesCompactUnique(o.Elements)])
 	return v, nil
 }
 

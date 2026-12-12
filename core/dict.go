@@ -666,31 +666,42 @@ func dictFnValues(v Value) (Value, error) {
 // dictReadMatchArgs reads a value form's arguments as a set of keys; test names its test form, for the refusal of
 // a function.
 func dictReadMatchArgs(name, test string, args []Value) (map[string]struct{}, error) {
-	for i, a := range args {
-		if IsFunctionValue(a) {
-			return nil, functionAsValueError(name, seq.ArgName(i, "x", "more"), "string", test, a)
-		}
-	}
-	if err := refuseArrayArgs(name, "string", "d", args, "x", "more"); err != nil {
+	if err := dictCheckMatchArgs(name, test, args); err != nil {
 		return nil, err
 	}
 	keys := make(map[string]struct{}, len(args))
-	for i, a := range args {
-		if a.Type == value.Dict || a.Type == value.Record {
-			return nil, submapDeferred(name)
-		}
-		k, ok := keyText(a) // a key parameter converts per type only, as d[k] does
-		if !ok {
-			return nil, keyArgError(name, seq.ArgName(i, "x", "more"), a)
-		}
+	for _, a := range args {
+		k, _ := keyText(a)
 		keys[k] = struct{}{}
 	}
 	return keys, nil
 }
 
+// dictCheckMatchArgs refuses a value form's arguments that are no keys, in dictReadMatchArgs's order and words;
+// after it, keyText answers every argument.
+func dictCheckMatchArgs(name, test string, args []Value) error {
+	for i, a := range args {
+		if IsFunctionValue(a) {
+			return functionAsValueError(name, seq.ArgName(i, "x", "more"), "string", test, a)
+		}
+	}
+	if err := refuseArrayArgs(name, "string", "d", args, "x", "more"); err != nil {
+		return err
+	}
+	for i, a := range args {
+		if a.Type == value.Dict || a.Type == value.Record {
+			return submapDeferred(name)
+		}
+		if _, ok := keyText(a); !ok { // a key parameter converts per type only, as d[k] does
+			return keyArgError(name, seq.ArgName(i, "x", "more"), a)
+		}
+	}
+	return nil
+}
+
 // dictFiltered answers the entries whose key is in the set (want true: keep's) or not (want false: remove's).
-// Shared by keep, remove and their _in_place twins; name is the member called and test its test form, for the
-// errors.
+// Shared by keep and remove (their _in_place twins: dictFilterInPlace); name is the member called and test its
+// test form, for the errors.
 func dictFiltered(name, test string, v Value, args []Value, want bool) (map[string]Value, error) {
 	keys, err := dictReadMatchArgs(name, test, args)
 	if err != nil {
@@ -706,15 +717,32 @@ func dictFiltered(name, test string, v Value, args []Value, want bool) (map[stri
 	return out, nil
 }
 
-// dictRetain deletes from o's own map every key that out — a subset of it, every key decided — does not hold: how
-// keep_in_place, remove_in_place and their _if twins write their result. The map itself stays, so a record_view
-// sharing it sees the change; the decisions are all made before the first delete, so a refusal changes nothing.
-func dictRetain(o *Dict, out map[string]Value) {
+// dictFilterInPlace deletes from the receiver's own map the entries whose key is not in the set (keep true:
+// keep_in_place's) or is (keep false: remove_in_place's); name is the member called and test its test form, for
+// the errors. Every argument is read before the first delete, so a refusal changes nothing; the map itself stays,
+// so a record_view sharing it sees the change.
+func dictFilterInPlace(name, test string, v Value, args []Value, keep bool) error {
+	o := (*Dict)(v.Ptr)
+	if !keep { // no key set: every argument checked, then deleted straight
+		if err := dictCheckMatchArgs(name, test, args); err != nil {
+			return err
+		}
+		for _, a := range args {
+			k, _ := keyText(a)
+			delete(o.Elements, k)
+		}
+		return nil
+	}
+	keys, err := dictReadMatchArgs(name, test, args)
+	if err != nil {
+		return err
+	}
 	for k := range o.Elements {
-		if _, ok := out[k]; !ok {
+		if _, hit := keys[k]; !hit {
 			delete(o.Elements, k)
 		}
 	}
+	return nil
 }
 
 // ---------------------------------------------------------------------------
@@ -725,7 +753,7 @@ func dictRetain(o *Dict, out map[string]Value) {
 // ---------------------------------------------------------------------------
 
 // dictFilteredIf answers the entries whose test result is want: keep_if's (want true) and remove_if's (want
-// false), shared with their _in_place twins; name is the member called, for the errors.
+// false) (their _in_place twins: dictFilterIfInPlace); name is the member called, for the errors.
 func dictFilteredIf(vm VM, name string, v Value, args []Value, want bool) (map[string]Value, error) {
 	cb, err := readEntryCallback(vm, name, "pred", args)
 	if err != nil {
@@ -743,6 +771,34 @@ func dictFilteredIf(vm VM, name string, v Value, args []Value, want bool) (map[s
 		}
 	}
 	return out, nil
+}
+
+// dictFilterIfInPlace deletes from the receiver's own map the entries whose test result is not keep:
+// keep_if_in_place's (keep true) and remove_if_in_place's (keep false); name is the member called, for the errors.
+// The test runs over
+// every key in sorted order first and the deletes follow, so a raising test changes nothing; the map itself
+// stays, so a record_view sharing it sees the change.
+func dictFilterIfInPlace(vm VM, name string, v Value, args []Value, keep bool) error {
+	cb, err := readEntryCallback(vm, name, "pred", args)
+	if err != nil {
+		return err
+	}
+	o := (*Dict)(v.Ptr)
+	keys := o.sortedKeys()
+	dropped := keys[:0] // the keys to delete, written over the ones already tested
+	for _, k := range keys {
+		hit, err := cb.TestEntry(NewStringValue(k), o.Elements[k])
+		if err != nil {
+			return err
+		}
+		if hit != keep {
+			dropped = append(dropped, k)
+		}
+	}
+	for _, k := range dropped {
+		delete(o.Elements, k)
+	}
+	return nil
 }
 
 // dictFirstIf answers the first key, in sorted order, whose entry passes the test (found false when none does):
