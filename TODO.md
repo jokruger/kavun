@@ -45,10 +45,6 @@ Places where a mistaken script silently lands in another valid reading instead o
   bytes), range and dict twins, and what each would answer there.
 - **T014** · Survey of the commonly cited problems of Python, JS, Lua, … — make sure Kavun does not have each,
   or has a stated design for it.
-- **T166** · An in-place add through a view writes into the source — `base := [1, 2, 3, 4];
-  base.slice_view(0, 2).concat_in_place([9])` leaves `base` as `[1, 2, 9, 4]` (`push_in_place` the same):
-  the view's growth overwrites the element after its window. Decide the contract (refuse growth on a view, detach,
-  or document the write-through) and pin it.
 - **T180** · A two-argument function as an element callback reads `(index, element)` silently — `xs.map(f)` with
   `f(a, b)` calls `f(index, element)`, so a function meant for two values gets the position as its first one and
   answers something plausible (JavaScript's `[3, 1].map(Math.min)` → `[NaN, NaN]` is the classic case). Decide
@@ -373,7 +369,10 @@ Measure before starting any of these (profile evidence first).
   { ys.push_in_place(0); return x })` → `[1, 2, 3, 0, 0, 0]`, cleared elements reappear after `keep_if_in_place`).
   The dict callback members (pure ones too: `keep_if`, `all`, …) snapshot the keys but read values live
   (`dictFilteredIf` / `dictFirstIf` / `dictEveryIf`), so a key deleted mid-pass is visited as `undefined` and
-  lands in the result.
+  lands in the result. Known extra costs from T166's fixes: the dict filter twins (`dictRetain`) build the filtered
+  map and then delete from the shared one (a key list would do); array `replace_in_place` / `replace_if_in_place`
+  build `out` and copy it in (writing the matches directly would not allocate). Views are fixed windows (P-32): a
+  rewrite of a length-keeping twin must keep writing through a view, never install a new slice.
 
 ### Compiler and optimizer
 

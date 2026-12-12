@@ -411,6 +411,27 @@ b                            // => [1, 2, 3] — no reassignment needed
 [1].freeze().concat_in_place([2])   // Error: not_mutable: (concat_in_place) type immutable-array is immutable
 ```
 
+A view ([`slice_view`](#slice_view), a [`chunk_view`](#chunk_view) chunk) is a window of fixed position and length
+onto its source. A twin that **can** change the length raises kind `not_resizable` on a view — decided by member,
+even when this call would keep the length (`pad_end_in_place(0)`); a frozen view raises `not_mutable` first. The
+twins that keep the length — `sort_in_place`, `rsort_in_place`, `sort_by_in_place`, `rsort_by_in_place`,
+`sort_with_in_place`, `reverse_in_place`, `shuffle_in_place`, `replace_in_place`, `replace_if_in_place` — write
+through the view into its source. `array(v)` materializes a view, and the copy takes every twin:
+
+```go
+a := [3, 1, 2, 0]
+v := a.slice_view(0, 3)
+v.sort_in_place()
+a                            // => [1, 2, 3, 0] — through the view
+v.push_in_place(4)           // Error: not_resizable: (push_in_place) a view has a fixed length
+v.pad_end_in_place(0)        // Error: not_resizable — by member, whatever this call would do
+w := array(v)
+w.push_in_place(4)           // => [1, 2, 3, 4] — a new array; a keeps its length
+```
+
+While its views are in use the source keeps its length too: that is a documented contract, not checked — after
+a length change of the source its views are unspecified. See [container semantics](../../container_semantics.md#views).
+
 ## Callbacks
 
 A member that takes a function — the test forms of the match members (`keep_if`, `any`, …), the key functions of
@@ -662,6 +683,17 @@ a                              // => [9, 2, 3, 4]
 ### `chunk_view(int n) array`
 
 Split into arrays of up to `n` elements sharing the receiver's storage, each marked as a view; see [`chunk`](#chunk).
+
+Each chunk is a window of fixed position and length, as a [`slice_view`](#slice_view) is: a write that keeps the
+length goes through it, a twin that can change the length raises `not_resizable`.
+
+```go
+a := [4, 3, 2, 1]
+cs := a.chunk_view(2)
+cs[1].sort_in_place()
+a                          // => [4, 3, 1, 2]
+cs[0].remove_in_place(4)   // Error: not_resizable: (remove_in_place) a view has a fixed length
+```
 
 <a id="concat"></a>
 ### `concat(array ...xs) array`
@@ -1679,12 +1711,21 @@ The sharing twin of [`slice`](#slice).
 
 The free `is_view(x)` reports it; see [container semantics](../../container_semantics.md) before using views.
 
+A view is a window of fixed position and length: a write that keeps the length goes through it (an element
+assignment, `sort_in_place`, `reverse_in_place`, …), and a twin that can change the length raises `not_resizable`
+([in-place twins](#in-place-twins)). While the view is in use the source keeps its length — a documented,
+unchecked contract: after a length change of the source the view is unspecified. `array(v)` materializes it.
+
 ```go
 a := [1, 2, 3, 4]
 b := a.slice_view(1, 3)
 b[0] = 99
 a              // => [1, 99, 3, 4]
 is_view(b)     // => true
+b.reverse_in_place()
+a              // => [1, 3, 99, 4] — the length kept: through the view
+b.push_in_place(5)   // Error: not_resizable: (push_in_place) a view has a fixed length
+array(b).push_in_place(5)   // => [3, 99, 5] — a new array
 ```
 
 <a id="sort"></a>

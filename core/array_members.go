@@ -1596,12 +1596,21 @@ func arraySlice(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 //
 // The free `is_view(x)` reports it; see [container semantics](kavun:doc/container_semantics) before using views.
 //
+// A view is a window of fixed position and length: a write that keeps the length goes through it (an element
+// assignment, `sort_in_place`, `reverse_in_place`, …), and a twin that can change the length raises `not_resizable`
+// ([in-place twins](#in-place-twins)). While the view is in use the source keeps its length — a documented,
+// unchecked contract: after a length change of the source the view is unspecified. `array(v)` materializes it.
+//
 // ```go
 // a := [1, 2, 3, 4]
 // b := a.slice_view(1, 3)
 // b[0] = 99
 // a              // => [1, 99, 3, 4]
 // is_view(b)     // => true
+// b.reverse_in_place()
+// a              // => [1, 3, 99, 4] — the length kept: through the view
+// b.push_in_place(5)   // Error: not_resizable: (push_in_place) a view has a fixed length
+// array(b).push_in_place(5)   // => [3, 99, 5] — a new array
 // ```
 //
 //kavun:member slice_view pure func(int ?start, int ?end) array
@@ -1716,6 +1725,17 @@ func arrayChunk(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 }
 
 // Split into arrays of up to `n` elements sharing the receiver's storage, each marked as a view; see [`chunk`](#chunk).
+//
+// Each chunk is a window of fixed position and length, as a [`slice_view`](#slice_view) is: a write that keeps the
+// length goes through it, a twin that can change the length raises `not_resizable`.
+//
+// ```go
+// a := [4, 3, 2, 1]
+// cs := a.chunk_view(2)
+// cs[1].sort_in_place()
+// a                          // => [4, 3, 1, 2]
+// cs[0].remove_in_place(4)   // Error: not_resizable: (remove_in_place) a view has a fixed length
+// ```
 //
 //kavun:member chunk_view pure func(int n) array
 func arrayChunkView(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
@@ -1989,6 +2009,9 @@ func arrayConcatFirstInPlace(_ VM, v Value, id member.ID, args []Value) (Value, 
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
 	}
+	if (*Array)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
+	}
 	items, err := arrayConcatItems(name, "push_first", args)
 	if err != nil {
 		return Undefined, err
@@ -2006,6 +2029,9 @@ func arrayPushInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 		return Undefined, notMutableError("push_in_place", v)
 	}
 	o := (*Array)(v.Ptr)
+	if o.IsView {
+		return Undefined, notResizableError("push_in_place", v)
+	}
 	o.Set(append(o.Elements, args...))
 	return v, nil
 }
@@ -2018,6 +2044,9 @@ func arrayPushFirstInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, err
 		return Undefined, notMutableError("push_first_in_place", v)
 	}
 	o := (*Array)(v.Ptr)
+	if o.IsView {
+		return Undefined, notResizableError("push_first_in_place", v)
+	}
 	o.Set(slices.Insert(o.Elements, 0, args...))
 	return v, nil
 }
@@ -2029,6 +2058,9 @@ func arrayInsertInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 	const name = "insert_in_place"
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
+	}
+	if (*Array)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
 	}
 	o := (*Array)(v.Ptr)
 	at, err := readEditPos(name, args, len(o.Elements))
@@ -2046,6 +2078,9 @@ func arraySpliceInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 	const name = "splice_in_place"
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
+	}
+	if (*Array)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
 	}
 	o := (*Array)(v.Ptr)
 	start, end, err := readSpliceRange(name, args, len(o.Elements))
@@ -2069,6 +2104,9 @@ func arrayRemoveInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
 	}
+	if (*Array)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
+	}
 	out, err := arrayFiltered(name, "remove_if_in_place", v, args, false)
 	if err != nil {
 		return Undefined, err
@@ -2084,6 +2122,9 @@ func arrayKeepInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "keep_in_place"
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
+	}
+	if (*Array)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
 	}
 	out, err := arrayFiltered(name, "keep_if_in_place", v, args, true)
 	if err != nil {
@@ -2101,6 +2142,9 @@ func arrayRemoveIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, er
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
 	}
+	if (*Array)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
+	}
 	out, err := arrayFilteredIf(vm, name, v, args, false)
 	if err != nil {
 		return Undefined, err
@@ -2116,6 +2160,9 @@ func arrayKeepIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, erro
 	name := id.String()
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
+	}
+	if (*Array)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
 	}
 	out, err := arrayFilteredIf(vm, name, v, args, true)
 	if err != nil {
@@ -2171,6 +2218,9 @@ func arrayUniqueByInPlace(vm VM, v Value, id member.ID, args []Value) (Value, er
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
 	}
+	if (*Array)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
+	}
 	out, err := arrayUniqueBy(vm, name, v, args)
 	if err != nil {
 		return Undefined, err
@@ -2187,6 +2237,9 @@ func arrayDedupByInPlace(vm VM, v Value, id member.ID, args []Value) (Value, err
 	name := id.String()
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
+	}
+	if (*Array)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
 	}
 	out, err := arrayDedupBy(vm, name, v, args)
 	if err != nil {
@@ -2217,6 +2270,9 @@ func arrayDedupInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) 
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
 	}
+	if (*Array)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
+	}
 	o := (*Array)(v.Ptr)
 	out, err := arrayDeduped(name, o.Elements)
 	if err != nil {
@@ -2233,6 +2289,9 @@ func arrayUniqueInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 	const name = "unique_in_place"
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
+	}
+	if (*Array)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
 	}
 	o := (*Array)(v.Ptr)
 	out, err := arrayUniqueElements(name, o.Elements)
@@ -2251,6 +2310,9 @@ func arrayTrimInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
 	}
+	if (*Array)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
+	}
 	out, err := arrayTrimmed(name, "trim_if_in_place", v, args, true, true)
 	if err != nil {
 		return Undefined, err
@@ -2267,6 +2329,9 @@ func arrayTrimStartInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, err
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
 	}
+	if (*Array)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
+	}
 	out, err := arrayTrimmed(name, "trim_start_if_in_place", v, args, true, false)
 	if err != nil {
 		return Undefined, err
@@ -2282,6 +2347,9 @@ func arrayTrimEndInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error
 	const name = "trim_end_in_place"
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
+	}
+	if (*Array)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
 	}
 	out, err := arrayTrimmed(name, "trim_end_if_in_place", v, args, false, true)
 	if err != nil {
@@ -2308,6 +2376,9 @@ func arrayTrimIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, erro
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
 	}
+	if (*Array)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
+	}
 	elems, lo, hi, err := arrayPassingEnds(vm, name, v, args, true, true)
 	if err != nil {
 		return Undefined, err
@@ -2323,6 +2394,9 @@ func arrayTrimStartIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value,
 	name := id.String()
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
+	}
+	if (*Array)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
 	}
 	elems, lo, _, err := arrayPassingEnds(vm, name, v, args, true, false)
 	if err != nil {
@@ -2340,6 +2414,9 @@ func arrayTrimEndIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, e
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
 	}
+	if (*Array)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
+	}
 	elems, _, hi, err := arrayPassingEnds(vm, name, v, args, false, true)
 	if err != nil {
 		return Undefined, err
@@ -2356,6 +2433,9 @@ func arrayRemovePrefixInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, 
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
 	}
+	if (*Array)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
+	}
 	out, err := arrayWithoutAnchored(name, v, args, false)
 	if err != nil {
 		return Undefined, err
@@ -2371,6 +2451,9 @@ func arrayRemoveSuffixInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, 
 	const name = "remove_suffix_in_place"
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
+	}
+	if (*Array)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
 	}
 	out, err := arrayWithoutAnchored(name, v, args, true)
 	if err != nil {
@@ -2392,7 +2475,7 @@ func arrayReplaceInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error
 	if err != nil {
 		return Undefined, err
 	}
-	(*Array)(v.Ptr).Set(out)
+	copy((*Array)(v.Ptr).Elements, out) // element for element, into the receiver's own storage: a view writes through
 	return v, nil
 }
 
@@ -2408,7 +2491,7 @@ func arrayReplaceIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, e
 	if err != nil {
 		return Undefined, err
 	}
-	(*Array)(v.Ptr).Set(out)
+	copy((*Array)(v.Ptr).Elements, out) // element for element, into the receiver's own storage: a view writes through
 	return v, nil
 }
 
@@ -2419,6 +2502,9 @@ func arrayPadStartInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, erro
 	const name = "pad_start_in_place"
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
+	}
+	if (*Array)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
 	}
 	out, err := arrayPadded(name, v, args, true)
 	if err != nil {
@@ -2435,6 +2521,9 @@ func arrayPadEndInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 	const name = "pad_end_in_place"
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
+	}
+	if (*Array)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
 	}
 	out, err := arrayPadded(name, v, args, false)
 	if err != nil {

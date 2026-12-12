@@ -706,6 +706,17 @@ func dictFiltered(name, test string, v Value, args []Value, want bool) (map[stri
 	return out, nil
 }
 
+// dictRetain deletes from o's own map every key that out — a subset of it, every key decided — does not hold: how
+// keep_in_place, remove_in_place and their _if twins write their result. The map itself stays, so a record_view
+// sharing it sees the change; the decisions are all made before the first delete, so a refusal changes nothing.
+func dictRetain(o *Dict, out map[string]Value) {
+	for k := range o.Elements {
+		if _, ok := out[k]; !ok {
+			delete(o.Elements, k)
+		}
+	}
+}
+
 // ---------------------------------------------------------------------------
 // The match members, test form: keep_if / remove_if (+ _in_place) / count_if / contains_if / contains_only_if /
 // index_if, and the quantifiers any / all / none. The one argument is a test, f/1(key) or f/2(key, value)

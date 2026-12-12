@@ -236,6 +236,7 @@ func NewRuntimeErrorValue(kind string, category errs.Category, fatal bool, messa
 // | `invalid_unpack_type` | destructuring a value that cannot be unpacked, or with a target form it cannot answer | `a, b := 5`; `pi, ...r := m` on a module `m` |
 // | `unpack_count` | destructuring by position a value with more or fewer positions than the targets take | `a, b := [1, 2, 3]` |
 // | `not_mutable` | any mutating member on a frozen receiver | `freeze([1, 2]).push_in_place(3)` |
+// | `not_resizable` | an `_in_place` member that can change the length, on a view (`slice_view`, a `chunk_view` chunk) | `[1, 2].slice_view(0, 1).push_in_place(3)` |
 // | `not_assignable` | an assignment statement into a frozen container | `a := freeze([1, 2]); a[0] = 9` |
 // | `not_accessible` / `not_appendable` / `not_deletable` / `not_iterable` / `not_sliceable` | an operation the type does not support | `range(1, 10)[1:3]` |
 // | `invalid_method` | calling a member the type does not have | `(5).len()` |
@@ -272,8 +273,13 @@ func NewRuntimeErrorValue(kind string, category errs.Category, fatal bool, messa
 // | `host` | a host setup mistake: `SetValueType` on a builtin slot, an unregistered module ID |
 //
 // `not_mutable` is uniform: **every** mutating member on an immutable receiver raises it, whatever the verb —
-// and before it looks at its arguments, so `[1].freeze().sort_in_place(1)` raises `not_mutable`, not
-// `wrong_num_arguments`.
+// and before it reads the types and values of its arguments, so `[1].freeze().insert_in_place("a", 2)` raises
+// `not_mutable`, not `invalid_argument_type`. The argument count is checked first, by the dispatcher:
+// `[1].freeze().sort_in_place(1)` raises `wrong_num_arguments`.
+// `not_resizable` is decided by member too: a view's position and length are fixed, so every twin that **can**
+// change its receiver's length raises it on a view, even when this call would not (`pad_end_in_place(0)`), after
+// `not_mutable` and before the argument types and values are read (the count is checked first); the length-keeping
+// twins (`sort_in_place`, `reverse_in_place`, …) write through the view into its source.
 // `not_assignable` is the assignment statement's own kind.
 //
 // ## Telling apart the kinds of wrong

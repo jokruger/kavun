@@ -179,6 +179,49 @@ cv[0][0] = 11
 src                      // [11, 99, 55, 4]
 ```
 
+A view is a **performance tool**: it reads and writes a part of the source without copying it. The price is a
+window of **fixed position and length** onto the source's storage, with one checked limitation and one documented
+contract ([P-32](design_principles.md#p-32-a-view-is-a-fixed-window-onto-its-source)):
+
+- **The view keeps its length — checked.** Every write that keeps the length goes through the view into the
+  source: an element assignment, and the `_in_place` twins that keep the length (`sort_in_place`,
+  `rsort_in_place`, `reverse_in_place`; on `array` also `sort_by_in_place`, `rsort_by_in_place`,
+  `sort_with_in_place`, `shuffle_in_place`, `replace_in_place`, `replace_if_in_place`). A twin that **can** change
+  the length raises kind `not_resizable` on a view — decided by member, even when this call would not change it
+  (`v.pad_end_in_place(0)`, `v.remove_in_place(x)` with no `x` in `v`). On `bytes` / `runes`, `replace_in_place`
+  and `replace_if_in_place` refuse too: a text replacement can change the length. A refused call changes nothing.
+- **The source keeps its length while its views are in use — documented, not checked.** After a length change
+  of the source (its own `push_in_place`, `remove_in_place`, …) its views are unspecified: they may still show
+  part of it or not. Nothing detects it; keeping the source's length is the caller's side of the bargain.
+
+To change a view's length, **materialize** it first: the constructor `array(v)` (`bytes(v)`, `runes(v)`), `v.slice()`
+or `v.copy()` answers a new, independent value that takes every twin and leaves the source alone:
+
+```go
+src := [3, 1, 2, 0]
+v := src.slice_view(0, 3)
+v.sort_in_place()        // [1, 2, 3]
+src                      // [1, 2, 3, 0] — through the view
+v.push_in_place(4)       // raises not_resizable — hint: copy it first: x = array(x)
+v.pad_end_in_place(0)    // raises not_resizable — by member, whatever this call would do
+v = array(v)             // a new array, not a view
+v.push_in_place(4)       // [1, 2, 3, 4]
+src                      // [1, 2, 3, 0] — the source keeps its length
+```
+
+The `dict` ↔ `record` views (`record_view`, `dict_view`) share the **map**, and a map has no position or length
+to fix: every change through either side — an assignment, `remove_in_place`, `keep_in_place`, `keep_if_in_place`,
+`remove_if_in_place`, `merge_in_place` — is seen through the other, both ways:
+
+```go
+d := dict({a: 1, b: 2, c: 3})
+r := d.record_view()
+d.remove_in_place("a")
+r                        // {"b": 2, "c": 3}
+r.z = 9
+d                        // dict({"b": 2, "c": 3, "z": 9})
+```
+
 Plain `slice`/`chunk` copy — mutating their result never touches the source, and so do the parts a destructuring
 binds: a rest target (`head, ...tail := src`) answers a new, mutable value as `src[i:]` does, and a
 rest by name (`a, ...others := d`) a new `dict` or `record` without the named keys — top level only, the elements
@@ -259,6 +302,10 @@ is_immutable(w)          // true — w refuses your writes
 src2[1] = 77
 w                        // [77, 3] — the source's write is still visible through it
 ```
+
+A frozen view refuses every twin with `not_mutable`, the length-changing ones included: the frozen check comes
+before the view check, so `freeze([1, 2, 3]).slice_view(0, 2).push_in_place(4)` raises `not_mutable`, and its hint
+(`x.copy()`) answers a mutable, independent value that takes every twin.
 
 **`freeze()` is the form with no such hole**: it is deep and it *detaches*, so the result shares nothing and
 nothing can reach it. Reach for `freeze()`, not `freeze_shallow()`, whenever the body might be shared:

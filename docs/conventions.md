@@ -679,8 +679,14 @@ contract as its pure sibling, mutates the receiver's shared body (visible throug
 reassignment), and **returns the receiver**, so twins correspond: `y = x.m(args)` and `x.m_in_place(args)`
 leave the same content in `x`. On a frozen receiver every mutating member raises the one error kind
 `not_mutable` — `(member) type immutable-array is immutable` — so a script catches "I mutated a frozen value"
-with a single kind test. The mutability check comes **first**, before anything about the arguments: a frozen
-receiver raises `not_mutable` however the member was called. Every error a twin raises names the twin itself
+with a single kind test. The mutability check comes **first** in the body, before the types and values of the
+arguments are read: a frozen receiver raises `not_mutable` whatever arguments it was given, once the dispatcher has
+accepted their count (a wrong count raises `wrong_num_arguments` before the body runs). Next comes the view check,
+also before the arguments are read: a twin that can change
+its receiver's length raises `not_resizable` on a view (`slice_view`, a `chunk_view` chunk) — decided by member,
+never by what the call would do; a twin that keeps the length writes into the existing storage (`copy` into the
+elements, never a new slice installed), so it goes through a view into its source. A new twin is classified in
+`TestViewFixedWindow` (design_principles P-32). Every error a twin raises names the twin itself
 (`sort_in_place`, never `sort`), with the same argument wording as its sibling.
 
 A twin exists only where three conditions hold: the receiver has a mutable heap body (not `string`, immutable

@@ -669,6 +669,9 @@ func runesKeepInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
 	}
+	if (*Runes)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
+	}
 	out, err := runesKept(name, "keep_if_in_place", v, args)
 	if err != nil {
 		return Undefined, err
@@ -708,6 +711,9 @@ func runesRemoveInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
 	}
+	if (*Runes)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
+	}
 	out, err := runesRemaining(name, "remove_if_in_place", v, args)
 	if err != nil {
 		return Undefined, err
@@ -738,6 +744,9 @@ func runesKeepIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, erro
 	name := id.String()
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
+	}
+	if (*Runes)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
 	}
 	out, err := runesFilteredIf(vm, name, (*Runes)(v.Ptr).Elements, args, true)
 	if err != nil {
@@ -773,6 +782,9 @@ func runesRemoveIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, er
 	name := id.String()
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
+	}
+	if (*Runes)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
 	}
 	out, err := runesFilteredIf(vm, name, (*Runes)(v.Ptr).Elements, args, false)
 	if err != nil {
@@ -944,6 +956,9 @@ func runesDedupInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) 
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
 	}
+	if (*Runes)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
+	}
 	o := (*Runes)(v.Ptr)
 	o.Set(runesDeduped(o.Elements))
 	return v, nil
@@ -967,6 +982,9 @@ func runesUniqueInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 	const name = "unique_in_place"
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
+	}
+	if (*Runes)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
 	}
 	o := (*Runes)(v.Ptr)
 	o.Set(runesUniqueElements(o.Elements))
@@ -1176,6 +1194,16 @@ func runesChunk(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 
 // Split into `runes` of up to `n` symbols sharing the receiver's storage, each marked as a view; see [`chunk`](#chunk).
 //
+// Each chunk is a window of fixed position and length, as a [`slice_view`](#slice_view) is
+// ([in-place twins](#in-place-twins)).
+//
+// ```go
+// r := runes("dcba")
+// r.chunk_view(2)[1].sort_in_place()      // => u"ab"
+// r                                       // => u"dcab"
+// r.chunk_view(2)[0].push_in_place('e')   // Error: not_resizable
+// ```
+//
 //kavun:member chunk_view pure func(int n) array
 func runesChunkView(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	size, err := readChunkSize("chunk_view", args)
@@ -1200,10 +1228,15 @@ func runesChunkView(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 //
 // The sharing twin of [`slice`](#slice): a write through the view is visible in the original.
 //
+// A view is a window of fixed position and length: a twin that can change the length raises `not_resizable`
+// ([in-place twins](#in-place-twins)), and while the view is in use the source keeps its length (a documented,
+// unchecked contract). `runes(v)` materializes it.
+//
 // ```go
 // sv := u"abcdef".copy()
 // v := sv.slice_view(1, 3)        // shares storage
 // v[0] = 'X'                      // sv is now u"aXcdef"
+// v.push_in_place('g')            // Error: not_resizable: (push_in_place) a view has a fixed length
 // ```
 //
 //kavun:member slice_view pure func(int ?start, int ?end) runes
@@ -1271,6 +1304,9 @@ func runesConcatFirstInPlace(_ VM, v Value, id member.ID, args []Value) (Value, 
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
 	}
+	if (*Runes)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
+	}
 	items, err := runesConcatItems(name, "push_first", args)
 	if err != nil {
 		return Undefined, err
@@ -1312,14 +1348,17 @@ func runesPush(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 //kavun:member push_in_place impure func(rune ...items) runes
 func runesPushInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "push_in_place"
-	items, err := runeItems(name, args, "")
-	if err != nil {
-		return Undefined, err
-	}
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
 	}
 	o := (*Runes)(v.Ptr)
+	if o.IsView {
+		return Undefined, notResizableError(name, v)
+	}
+	items, err := runeItems(name, args, "")
+	if err != nil {
+		return Undefined, err
+	}
 	o.Set(append(o.Elements, items...))
 	return v, nil
 }
@@ -1344,14 +1383,17 @@ func runesPushFirst(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 //kavun:member push_first_in_place impure func(rune ...items) runes
 func runesPushFirstInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "push_first_in_place"
-	items, err := runeItems(name, args, "")
-	if err != nil {
-		return Undefined, err
-	}
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
 	}
 	o := (*Runes)(v.Ptr)
+	if o.IsView {
+		return Undefined, notResizableError(name, v)
+	}
+	items, err := runeItems(name, args, "")
+	if err != nil {
+		return Undefined, err
+	}
 	o.Set(slices.Insert(o.Elements, 0, items...))
 	return v, nil
 }
@@ -1389,6 +1431,9 @@ func runesInsertInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 	const name = "insert_in_place"
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
+	}
+	if (*Runes)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
 	}
 	o := (*Runes)(v.Ptr)
 	at, err := readEditPos(name, args, len(o.Elements))
@@ -1446,6 +1491,9 @@ func runesSpliceInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 	const name = "splice_in_place"
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
+	}
+	if (*Runes)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
 	}
 	o := (*Runes)(v.Ptr)
 	start, end, err := readSpliceRange(name, args, len(o.Elements))
@@ -1882,6 +1930,9 @@ func runesTrimInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
 	}
+	if (*Runes)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
+	}
 	out, err := runesTrimmed(name, "trim_if_in_place", v, args, true, true)
 	if err != nil {
 		return Undefined, err
@@ -1909,6 +1960,9 @@ func runesTrimStartInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, err
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
 	}
+	if (*Runes)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
+	}
 	out, err := runesTrimmed(name, "trim_start_if_in_place", v, args, true, false)
 	if err != nil {
 		return Undefined, err
@@ -1935,6 +1989,9 @@ func runesTrimEndInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error
 	const name = "trim_end_in_place"
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
+	}
+	if (*Runes)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
 	}
 	out, err := runesTrimmed(name, "trim_end_if_in_place", v, args, false, true)
 	if err != nil {
@@ -1978,6 +2035,9 @@ func runesTrimIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, erro
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
 	}
+	if (*Runes)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
+	}
 	elems := (*Runes)(v.Ptr).Elements
 	lo, hi, err := runesPassingEnds(vm, name, elems, args, true, true)
 	if err != nil {
@@ -2009,6 +2069,9 @@ func runesTrimStartIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value,
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
 	}
+	if (*Runes)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
+	}
 	elems := (*Runes)(v.Ptr).Elements
 	lo, _, err := runesPassingEnds(vm, name, elems, args, true, false)
 	if err != nil {
@@ -2037,6 +2100,9 @@ func runesTrimEndIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, e
 	name := id.String()
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
+	}
+	if (*Runes)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
 	}
 	elems := (*Runes)(v.Ptr).Elements
 	_, hi, err := runesPassingEnds(vm, name, elems, args, false, true)
@@ -2142,6 +2208,9 @@ func runesRemovePrefixInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, 
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
 	}
+	if (*Runes)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
+	}
 	out, err := runesWithoutAnchored(name, v, args, false)
 	if err != nil {
 		return Undefined, err
@@ -2170,6 +2239,9 @@ func runesRemoveSuffixInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, 
 	const name = "remove_suffix_in_place"
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
+	}
+	if (*Runes)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
 	}
 	out, err := runesWithoutAnchored(name, v, args, true)
 	if err != nil {
@@ -2207,6 +2279,9 @@ func runesReplaceInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
 	}
+	if (*Runes)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
+	}
 	out, err := runesReplaced(name, "replace_if_in_place", v, args)
 	if err != nil {
 		return Undefined, err
@@ -2242,6 +2317,9 @@ func runesReplaceIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, e
 	name := id.String()
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
+	}
+	if (*Runes)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
 	}
 	out, err := runesReplacedIf(vm, name, v, args)
 	if err != nil {
@@ -2282,6 +2360,9 @@ func runesPadStartInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, erro
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
 	}
+	if (*Runes)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
+	}
 	out, err := runesPadded(name, v, args, true)
 	if err != nil {
 		return Undefined, err
@@ -2308,6 +2389,9 @@ func runesPadEndInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 	const name = "pad_end_in_place"
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
+	}
+	if (*Runes)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
 	}
 	out, err := runesPadded(name, v, args, false)
 	if err != nil {

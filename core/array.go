@@ -450,6 +450,27 @@ func NewArrayValue(arr []Value, immutable bool) Value {
 // [1].freeze().concat_in_place([2])   // Error: not_mutable: (concat_in_place) type immutable-array is immutable
 // ```
 //
+// A view ([`slice_view`](#slice_view), a [`chunk_view`](#chunk_view) chunk) is a window of fixed position and length
+// onto its source. A twin that **can** change the length raises kind `not_resizable` on a view — decided by member,
+// even when this call would keep the length (`pad_end_in_place(0)`); a frozen view raises `not_mutable` first. The
+// twins that keep the length — `sort_in_place`, `rsort_in_place`, `sort_by_in_place`, `rsort_by_in_place`,
+// `sort_with_in_place`, `reverse_in_place`, `shuffle_in_place`, `replace_in_place`, `replace_if_in_place` — write
+// through the view into its source. `array(v)` materializes a view, and the copy takes every twin:
+//
+// ```go
+// a := [3, 1, 2, 0]
+// v := a.slice_view(0, 3)
+// v.sort_in_place()
+// a                            // => [1, 2, 3, 0] — through the view
+// v.push_in_place(4)           // Error: not_resizable: (push_in_place) a view has a fixed length
+// v.pad_end_in_place(0)        // Error: not_resizable — by member, whatever this call would do
+// w := array(v)
+// w.push_in_place(4)           // => [1, 2, 3, 4] — a new array; a keeps its length
+// ```
+//
+// While its views are in use the source keeps its length too: that is a documented contract, not checked — after
+// a length change of the source its views are unspecified. See [container semantics](kavun:doc/container_semantics#views).
+//
 // ## Callbacks
 //
 // A member that takes a function — the test forms of the match members (`keep_if`, `any`, …), the key functions of
@@ -1442,7 +1463,8 @@ func arrayTypeAppend(v Value, args []Value, mutate bool) (Value, error) {
 
 // mutate=true: IMPURE, mutates the receiver's own backing struct in place via Set (concat_in_place()) — reuses
 // spare capacity or reallocates exactly like Go's append, visible to every other live alias into this body.
-// Rejects an immutable receiver before reading the arguments. Not folded by the optimizer. mutate=false: PURE,
+// Rejects an immutable receiver (not_mutable), then a view (not_resizable — a view's length is fixed, so its
+// storage is never grown into the source's next elements nor detached), before reading the arguments. Not folded by the optimizer. mutate=false: PURE,
 // returns a fresh, independent array with the items joined (concat()) — never touches the receiver's backing
 // storage, works regardless of the receiver's mutability. Both accept zero arguments as a legal no-op. name is
 // the member called, push the element verb a refusal names. See docs/purity.md.
@@ -1450,6 +1472,9 @@ func arrayTypeConcat(v Value, name, push string, args []Value, mutate bool) (Val
 	o := (*Array)(v.Ptr)
 	if mutate && v.Immutable {
 		return Undefined, notMutableError(name, v)
+	}
+	if mutate && o.IsView {
+		return Undefined, notResizableError(name, v)
 	}
 	items, err := arrayConcatItems(name, push, args)
 	if err != nil {

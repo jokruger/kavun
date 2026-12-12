@@ -774,7 +774,9 @@ Every member is non-mutating by default; where working in the receiver's own sto
 has an `_in_place` twin that leaves the same content in the receiver as `y = x.m(...)` leaves in `y`, mutates the
 receiver, and returns it (so mutators chain). The twin is a **performance** tool — it gives nothing
 `x = x.m(...)` cannot do, so the non-mutating member is the one to write by default. On a frozen receiver an `_in_place` member raises an error of
-kind `not_mutable`. `string` is the one sequence type with **no mutating member at all** — the single fact
+kind `not_mutable`; on a view (`slice_view`, a `chunk_view` chunk), whose position and length are fixed, a twin
+that can change the length raises `not_resizable` (decided by member; the length-keeping twins write through the
+view). `string` is the one sequence type with **no mutating member at all** — the single fact
 that decides between `string` and `runes`. Freezing is `freeze()` (deep) / `freeze_shallow()` (header-only);
 see [container_semantics.md](container_semantics.md) for copying, freezing, aliasing, and views.
 

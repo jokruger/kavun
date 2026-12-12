@@ -2165,6 +2165,10 @@ frame is shown, at the call that entered the next one — a deferred call's at i
 - `invalid_selector` - a name the value does not answer (`[1].zz`, `math.zz`)
 - `not_sliceable` - a slice of a value that has no positions, or a zero step
 - `not_assignable: type T does not support assignment via indexing or field access`
+- `not_mutable: (push_in_place) type immutable-array is immutable` - any `_in_place` member on a frozen receiver
+  (or a `b"…"` / `u"…"` literal); `x.copy()` answers a mutable copy
+- `not_resizable: (push_in_place) a view has a fixed length` - an `_in_place` member that can change the length,
+  on a view (`slice_view`, a `chunk_view` chunk); `array(v)` / `bytes(v)` / `runes(v)` materializes it
 
 ### Hints
 

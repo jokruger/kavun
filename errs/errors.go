@@ -33,6 +33,7 @@ const (
 	KindNotDeletable          = "not_deletable"
 	KindNotSliceable          = "not_sliceable"
 	KindNotMutable            = "not_mutable"
+	KindNotResizable          = "not_resizable"
 	KindInvalidIndexType      = "invalid_index_type"
 	KindInvalidSelector       = "invalid_selector"
 	KindInvalidUnaryOperator  = "invalid_unary_operator"
@@ -461,6 +462,18 @@ func NewNotMutableError(member, valType string) *Error {
 		Kind:        KindNotMutable,
 		Recoverable: true,
 		Message:     fmt.Sprintf("(%s) type %s is immutable", member, valType),
+	}
+}
+
+// NewNotResizableError is THE refusal when a member that can change its receiver's length meets a view
+// (slice_view, a chunk_view chunk): a view is a window with a fixed position and length onto its source's
+// storage. Decided by member, not by what the call would do — the twin refuses even when this call would keep the
+// length. A frozen view raises not_mutable first.
+func NewNotResizableError(member string) *Error {
+	return &Error{
+		Kind:        KindNotResizable,
+		Recoverable: true,
+		Message:     fmt.Sprintf("(%s) a view has a fixed length", member),
 	}
 }
 

@@ -882,3 +882,40 @@ ys.sort_by_in_place(x => { ys.push_in_place(0); return x }) // breaks the contra
 ```
 
 **Pinned by.** Docs and review.
+
+## P-32 A view is a fixed window onto its source
+
+**Rule.** A view (`slice_view`, each chunk of `chunk_view`) shares its source's storage and has a fixed position and
+length. A write that keeps the length goes through it into the source — an element assignment, and every `_in_place`
+twin that keeps the length (`sort_in_place`, `reverse_in_place`, …). A twin that **can** change its receiver's length
+raises `not_resizable` on a view, always — decided by member, not by what the call would do — after the frozen check
+(`not_mutable` first) and before the types and values of its arguments are read (the dispatcher checks the
+argument count before either). The source keeps its length while its views are in use: a
+documented contract, not checked — after a length change of the source its views are unspecified. A view is
+materialized with its type's constructor `T(v)` (or `v.slice()`, `v.copy()`). The `dict` ↔ `record` views
+(`record_view`, `dict_view`) share the map, which has no position or length to fix: every change is seen both ways.
+
+**Check.** Does a new `_in_place` twin on `array`, `bytes` or `runes` refuse a view when it can change the length,
+and write into the existing storage (never install a new slice) when it cannot? Is it classified in the walk test?
+Does a new dict twin change the map itself rather than install a new one?
+
+**Why.** A view is a performance tool, as a twin is (P-15, P-31): it reads and writes part of a sequence without a
+copy. A view that grew would overwrite its source's next element (they share one backing array) or silently detach
+from it — both answer something plausible and wrong. Refusing by member keeps the answer independent of the data: a
+script that works on one input does not raise on the next. Checking the source's side would need every write to
+every sequence to ask whether views of it exist, a cost every correct program pays; so it is the one documented
+contract, and the materializing constructor is the way out of both.
+
+```go
+src := [3, 1, 2, 0]
+v := src.slice_view(0, 3)
+v.sort_in_place()       // [1, 2, 3] — src is [1, 2, 3, 0]
+v.push_in_place(4)      // raises not_resizable
+v.pad_end_in_place(0)   // raises not_resizable — by member, whatever this call would do
+array(v).push_in_place(4) // [1, 2, 3, 4] — a new array; src keeps its length
+freeze(src).slice_view(0, 3).push_in_place(4) // raises not_mutable
+```
+
+**Pinned by.** `TestViewFixedWindow` (every twin of `array`, `bytes`, `runes` classified from the runtime tables, on a
+`slice_view` and a `chunk_view` chunk), `TestDictRecordViewsStayAttached`, the `not_resizable` rows of
+`TestMistakeCorpus` / `TestSituationalHintAdvice`; the source's side by docs and review.

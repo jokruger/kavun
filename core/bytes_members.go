@@ -547,6 +547,9 @@ func bytesKeepInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
 	}
+	if (*Bytes)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
+	}
 	out, err := bytesKept(name, "keep_if_in_place", v, args)
 	if err != nil {
 		return Undefined, err
@@ -584,6 +587,9 @@ func bytesRemoveInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
 	}
+	if (*Bytes)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
+	}
 	out, err := bytesRemaining(name, "remove_if_in_place", v, args)
 	if err != nil {
 		return Undefined, err
@@ -614,6 +620,9 @@ func bytesKeepIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, erro
 	name := id.String()
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
+	}
+	if (*Bytes)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
 	}
 	out, err := bytesFilteredIf(vm, name, v, args, true)
 	if err != nil {
@@ -649,6 +658,9 @@ func bytesRemoveIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, er
 	name := id.String()
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
+	}
+	if (*Bytes)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
 	}
 	out, err := bytesFilteredIf(vm, name, v, args, false)
 	if err != nil {
@@ -809,6 +821,9 @@ func bytesDedupInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) 
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
 	}
+	if (*Bytes)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
+	}
 	o := (*Bytes)(v.Ptr)
 	o.Set(bytesDeduped(o.Elements))
 	return v, nil
@@ -832,6 +847,9 @@ func bytesUniqueInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 	const name = "unique_in_place"
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
+	}
+	if (*Bytes)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
 	}
 	o := (*Bytes)(v.Ptr)
 	o.Set(bytesUniqueElements(o.Elements))
@@ -1044,6 +1062,16 @@ func bytesChunk(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 
 // Split into `bytes` of up to `n` octets sharing the receiver's storage, each marked as a view; see [`chunk`](#chunk).
 //
+// Each chunk is a window of fixed position and length, as a [`slice_view`](#slice_view) is
+// ([in-place twins](#in-place-twins)).
+//
+// ```go
+// b := bytes("dcba")
+// b.chunk_view(2)[1].sort_in_place()      // => bytes([97, 98])
+// b                                       // => bytes([100, 99, 97, 98])
+// b.chunk_view(2)[0].push_in_place(b'e')  // Error: not_resizable
+// ```
+//
 //kavun:member chunk_view pure func(int n) array
 func bytesChunkView(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	size, err := readChunkSize("chunk_view", args)
@@ -1068,10 +1096,15 @@ func bytesChunkView(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 //
 // The sharing twin of [`slice`](#slice).
 //
+// A view is a window of fixed position and length: a twin that can change the length raises `not_resizable`
+// ([in-place twins](#in-place-twins)), and while the view is in use the source keeps its length (a documented,
+// unchecked contract). `bytes(v)` materializes it.
+//
 // ```go
 // sv := bytes("abcdef")
 // v := sv.slice_view(1, 3)        // shares storage
 // v[0] = b'X'                     // sv is now bytes([97, 88, 99, 100, 101, 102])
+// v.push_in_place(b'g')           // Error: not_resizable: (push_in_place) a view has a fixed length
 // ```
 //
 //kavun:member slice_view pure func(int ?start, int ?end) bytes
@@ -1140,6 +1173,9 @@ func bytesConcatFirstInPlace(_ VM, v Value, id member.ID, args []Value) (Value, 
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
 	}
+	if (*Bytes)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
+	}
 	items, err := bytesConcatItems(name, "push_first", args)
 	if err != nil {
 		return Undefined, err
@@ -1184,14 +1220,17 @@ func bytesPush(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 //kavun:member push_in_place impure func(byte ...items) bytes
 func bytesPushInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "push_in_place"
-	items, err := byteItems(name, args, "")
-	if err != nil {
-		return Undefined, err
-	}
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
 	}
 	o := (*Bytes)(v.Ptr)
+	if o.IsView {
+		return Undefined, notResizableError(name, v)
+	}
+	items, err := byteItems(name, args, "")
+	if err != nil {
+		return Undefined, err
+	}
 	o.Set(append(o.Elements, items...))
 	return v, nil
 }
@@ -1216,14 +1255,17 @@ func bytesPushFirst(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 //kavun:member push_first_in_place impure func(byte ...items) bytes
 func bytesPushFirstInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "push_first_in_place"
-	items, err := byteItems(name, args, "")
-	if err != nil {
-		return Undefined, err
-	}
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
 	}
 	o := (*Bytes)(v.Ptr)
+	if o.IsView {
+		return Undefined, notResizableError(name, v)
+	}
+	items, err := byteItems(name, args, "")
+	if err != nil {
+		return Undefined, err
+	}
 	o.Set(slices.Insert(o.Elements, 0, items...))
 	return v, nil
 }
@@ -1261,6 +1303,9 @@ func bytesInsertInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 	const name = "insert_in_place"
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
+	}
+	if (*Bytes)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
 	}
 	o := (*Bytes)(v.Ptr)
 	at, err := readEditPos(name, args, len(o.Elements))
@@ -1316,6 +1361,9 @@ func bytesSpliceInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 	const name = "splice_in_place"
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
+	}
+	if (*Bytes)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
 	}
 	o := (*Bytes)(v.Ptr)
 	start, end, err := readSpliceRange(name, args, len(o.Elements))
@@ -1660,6 +1708,9 @@ func bytesTrimInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
 	}
+	if (*Bytes)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
+	}
 	out, err := bytesTrimmed(name, "trim_if_in_place", v, args, true, true)
 	if err != nil {
 		return Undefined, err
@@ -1687,6 +1738,9 @@ func bytesTrimStartInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, err
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
 	}
+	if (*Bytes)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
+	}
 	out, err := bytesTrimmed(name, "trim_start_if_in_place", v, args, true, false)
 	if err != nil {
 		return Undefined, err
@@ -1713,6 +1767,9 @@ func bytesTrimEndInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error
 	const name = "trim_end_in_place"
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
+	}
+	if (*Bytes)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
 	}
 	out, err := bytesTrimmed(name, "trim_end_if_in_place", v, args, false, true)
 	if err != nil {
@@ -1755,6 +1812,9 @@ func bytesTrimIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, erro
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
 	}
+	if (*Bytes)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
+	}
 	elems, lo, hi, err := bytesPassingEnds(vm, name, v, args, true, true)
 	if err != nil {
 		return Undefined, err
@@ -1784,6 +1844,9 @@ func bytesTrimStartIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value,
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
 	}
+	if (*Bytes)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
+	}
 	elems, lo, _, err := bytesPassingEnds(vm, name, v, args, true, false)
 	if err != nil {
 		return Undefined, err
@@ -1810,6 +1873,9 @@ func bytesTrimEndIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, e
 	name := id.String()
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
+	}
+	if (*Bytes)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
 	}
 	elems, _, hi, err := bytesPassingEnds(vm, name, v, args, false, true)
 	if err != nil {
@@ -1908,6 +1974,9 @@ func bytesRemovePrefixInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, 
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
 	}
+	if (*Bytes)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
+	}
 	out, err := bytesWithoutAnchored(name, v, args, false)
 	if err != nil {
 		return Undefined, err
@@ -1936,6 +2005,9 @@ func bytesRemoveSuffixInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, 
 	const name = "remove_suffix_in_place"
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
+	}
+	if (*Bytes)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
 	}
 	out, err := bytesWithoutAnchored(name, v, args, true)
 	if err != nil {
@@ -1972,6 +2044,9 @@ func bytesReplaceInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
 	}
+	if (*Bytes)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
+	}
 	out, err := bytesReplaced(name, "replace_if_in_place", v, args)
 	if err != nil {
 		return Undefined, err
@@ -2007,6 +2082,9 @@ func bytesReplaceIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, e
 	name := id.String()
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
+	}
+	if (*Bytes)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
 	}
 	out, err := bytesReplacedIf(vm, name, v, args)
 	if err != nil {
@@ -2049,6 +2127,9 @@ func bytesPadStartInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, erro
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
 	}
+	if (*Bytes)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
+	}
 	out, err := bytesPadded(name, v, args, true)
 	if err != nil {
 		return Undefined, err
@@ -2075,6 +2156,9 @@ func bytesPadEndInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 	const name = "pad_end_in_place"
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
+	}
+	if (*Bytes)(v.Ptr).IsView {
+		return Undefined, notResizableError(name, v)
 	}
 	out, err := bytesPadded(name, v, args, false)
 	if err != nil {

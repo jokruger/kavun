@@ -1121,6 +1121,26 @@ func notMutableError(name string, v Value) error {
 	return e
 }
 
+// notResizableError is the not_resizable refusal of the member name — one that can change its receiver's length —
+// on a view v (slice_view, a chunk_view chunk), whose position and length are fixed, with the hint of the
+// constructor of v's type, which materializes it: x = array(x), x = bytes(x), x = runes(x).
+func notResizableError(name string, v Value) error {
+	e := errs.NewNotResizableError(name)
+	var ctor string
+	switch v.Type {
+	case value.Array:
+		ctor = "array"
+	case value.Bytes:
+		ctor = "bytes"
+	case value.Runes:
+		ctor = "runes"
+	}
+	if ctor != "" {
+		e.Hint = func() string { return hint.Fit("copy it first: x = " + ctor + "(x)") }
+	}
+	return e
+}
+
 // endDefaultError is the refusal of a function given as the trailing default of first, last, min, max, sum or avg
 // (name) on type t: a function is never their default — it raises at the argument, whatever the receiver holds.
 // The hint names the function form where one runs, for an element function (one that accepts one argument, read

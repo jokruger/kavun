@@ -487,6 +487,7 @@ Common runtime error kinds (from `e.kind()` / error messages, full list in [lang
 | `not_found` | a selection with no answer: `[].first()`, `[1].index(5)`, `first_if` nothing passes — pass the default |
 | `not_sliceable` | a slice of a value without positions, or a zero step |
 | `not_assignable` | type doesn't support assignment via indexing/field access |
+| `not_resizable` | a twin that can change the length, on a view: `xs.slice_view(0, 2).push_in_place(9)` — materialize: `array(v)` |
 | `requirement` | a `require(cond, payload)` whose condition was falsy |
 | `division_by_zero` | `/` or `%` with a zero divisor |
 
@@ -615,6 +616,8 @@ a.trim(); a.trim(undefined, 0)   // the default set is undefined alone (0 is dat
 a.trim_if(fn); a.trim_start_if(fn); a.trim_end(0)   // test forms; trim_start / trim_end for one end
 a.has_prefix([3, 1]); a.remove_prefix([3, 1]); a.pad_end(5)   // prefix/suffix take ARRAYS: a.has_prefix(3) raises
 a.slice(1, 3)               // strict, as a[1:3]; a.slice_view(1, 3)/a.chunk_view(2) share storage (is_view(x) tells)
+// a view is a fixed window: a twin that can change its length raises not_resizable (sort_in_place etc. write
+//   through); materialize with array(v); the source keeps its length while its views are in use (unchecked)
 a.cut(1, 1)                 // [[3], [1], [2]] -- k widths, k+1 pieces (what remains last); a width past the end raises
 a.cut_exact(2, 1)           // [[3, 1], [2]] -- exactly k pieces; raises unless the widths cover a (string/bytes/runes too)
 a.copy_shallow(); a.freeze(); a.freeze_shallow()

@@ -309,6 +309,25 @@ fz.push_in_place('x')           // Error: not_mutable: (push_in_place) type immu
 fz.concat("d")                  // => u"abcd" — the copying form works on a frozen receiver
 ```
 
+A view ([`slice_view`](#slice_view), a [`chunk_view`](#chunk_view) chunk) is a window of fixed position and length
+onto its source. A twin that **can** change the length raises kind `not_resizable` on a view — decided by member,
+even when this call would keep the length; a text replacement can, so `replace_in_place` and
+`replace_if_in_place` raise too. A frozen view raises `not_mutable` first. `sort_in_place`, `rsort_in_place` and
+`reverse_in_place` keep the length and write through the view into its source; `runes(v)` materializes a view:
+
+```go
+s := runes("dcba")
+v := s.slice_view(0, 3)
+v.sort_in_place()
+s                               // => u"bcda" — through the view
+v.push_in_place('e')            // Error: not_resizable: (push_in_place) a view has a fixed length
+v.replace_in_place("b", "x")    // Error: not_resizable — by member, whatever this call would do
+runes(v).push_in_place('e')     // => u"bcde" — a new runes
+```
+
+While its views are in use the source keeps its length: a documented contract, not checked — after a length
+change of the source its views are unspecified.
+
 The unsuffixed name is always the safe, copying form. `slice` has no twin (`slice_view` already names the
 saving); `repeat` has none (its result is n × the receiver, not the receiver reused); `map`, the `split` family,
 `separate`, `take_while` / `drop_while` and `chunk` have none (their result is not the receiver's own single value —
@@ -569,6 +588,16 @@ u"abcde".chunk(2)               // => [u"ab", u"cd", u"e"]
 ### `chunk_view(int n) array`
 
 Split into `runes` of up to `n` symbols sharing the receiver's storage, each marked as a view; see [`chunk`](#chunk).
+
+Each chunk is a window of fixed position and length, as a [`slice_view`](#slice_view) is
+([in-place twins](#in-place-twins)).
+
+```go
+r := runes("dcba")
+r.chunk_view(2)[1].sort_in_place()      // => u"ab"
+r                                       // => u"dcab"
+r.chunk_view(2)[0].push_in_place('e')   // Error: not_resizable
+```
 
 <a id="concat"></a>
 ### `concat(runes ...xs) runes`
@@ -1425,10 +1454,15 @@ Answer the elements from `start` to `end` as a view sharing the receiver's stora
 
 The sharing twin of [`slice`](#slice): a write through the view is visible in the original.
 
+A view is a window of fixed position and length: a twin that can change the length raises `not_resizable`
+([in-place twins](#in-place-twins)), and while the view is in use the source keeps its length (a documented,
+unchecked contract). `runes(v)` materializes it.
+
 ```go
 sv := u"abcdef".copy()
 v := sv.slice_view(1, 3)        // shares storage
 v[0] = 'X'                      // sv is now u"aXcdef"
+v.push_in_place('g')            // Error: not_resizable: (push_in_place) a view has a fixed length
 ```
 
 <a id="snake_case"></a>

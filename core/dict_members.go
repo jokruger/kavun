@@ -411,7 +411,7 @@ func dictKeepInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if err != nil {
 		return Undefined, err
 	}
-	(*Dict)(v.Ptr).Set(out)
+	dictRetain((*Dict)(v.Ptr), out)
 	return v, nil
 }
 
@@ -455,7 +455,7 @@ func dictRemoveInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) 
 	if err != nil {
 		return Undefined, err
 	}
-	(*Dict)(v.Ptr).Set(out)
+	dictRetain((*Dict)(v.Ptr), out)
 	return v, nil
 }
 
@@ -486,7 +486,7 @@ func dictKeepIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error
 	if err != nil {
 		return Undefined, err
 	}
-	(*Dict)(v.Ptr).Set(out)
+	dictRetain((*Dict)(v.Ptr), out)
 	return v, nil
 }
 
@@ -521,7 +521,7 @@ func dictRemoveIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, err
 	if err != nil {
 		return Undefined, err
 	}
-	(*Dict)(v.Ptr).Set(out)
+	dictRetain((*Dict)(v.Ptr), out)
 	return v, nil
 }
 

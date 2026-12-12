@@ -358,6 +358,25 @@ func NewRunesValue(r []rune, immutable bool) Value {
 // fz.concat("d")                  // => u"abcd" — the copying form works on a frozen receiver
 // ```
 //
+// A view ([`slice_view`](#slice_view), a [`chunk_view`](#chunk_view) chunk) is a window of fixed position and length
+// onto its source. A twin that **can** change the length raises kind `not_resizable` on a view — decided by member,
+// even when this call would keep the length; a text replacement can, so `replace_in_place` and
+// `replace_if_in_place` raise too. A frozen view raises `not_mutable` first. `sort_in_place`, `rsort_in_place` and
+// `reverse_in_place` keep the length and write through the view into its source; `runes(v)` materializes a view:
+//
+// ```go
+// s := runes("dcba")
+// v := s.slice_view(0, 3)
+// v.sort_in_place()
+// s                               // => u"bcda" — through the view
+// v.push_in_place('e')            // Error: not_resizable: (push_in_place) a view has a fixed length
+// v.replace_in_place("b", "x")    // Error: not_resizable — by member, whatever this call would do
+// runes(v).push_in_place('e')     // => u"bcde" — a new runes
+// ```
+//
+// While its views are in use the source keeps its length: a documented contract, not checked — after a length
+// change of the source its views are unspecified.
+//
 // The unsuffixed name is always the safe, copying form. `slice` has no twin (`slice_view` already names the
 // saving); `repeat` has none (its result is n × the receiver, not the receiver reused); `map`, the `split` family,
 // `separate`, `take_while` / `drop_while` and `chunk` have none (their result is not the receiver's own single value —
@@ -553,7 +572,8 @@ func runesTypeAppend(v Value, args []Value, mutate bool) (Value, error) {
 
 // mutate=true: IMPURE, mutates the receiver's own backing struct in place via Set (concat_in_place()) — reuses
 // spare capacity or reallocates exactly like Go's append, visible to every other live alias into this body.
-// Rejects an immutable receiver before reading the arguments. Not folded by the optimizer. mutate=false: PURE,
+// Rejects an immutable receiver (not_mutable), then a view (not_resizable — a view's length is fixed, so its
+// storage is never grown into the source's next elements nor detached), before reading the arguments. Not folded by the optimizer. mutate=false: PURE,
 // returns a fresh, independent runes value with the items joined (concat()) — never touches the receiver's
 // backing storage, works regardless of the receiver's mutability. Both accept zero arguments as a legal no-op.
 // name is the member called. See docs/purity.md.
@@ -561,6 +581,9 @@ func runesTypeConcat(v Value, name string, args []Value, mutate bool) (Value, er
 	o := (*Runes)(v.Ptr)
 	if mutate && v.Immutable {
 		return Undefined, notMutableError(name, v)
+	}
+	if mutate && o.IsView {
+		return Undefined, notResizableError(name, v)
 	}
 	items, err := runesConcatItems(name, "push", args)
 	if err != nil {

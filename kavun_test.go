@@ -7493,6 +7493,246 @@ s[1] = 77
 out = [is_view(f), is_immutable(f), f]`, nil, ARR{false, true, ARR{2, 3}})
 }
 
+// TestViewFixedWindow pins that a sequence view (slice_view, a chunk_view chunk) is a window of fixed position and
+// length (docs/design_principles.md P-32): every _in_place twin of array, bytes and runes is classified, by MEMBER,
+// as one that can change the receiver's length (it raises not_resizable on a view, always — even when this call
+// would keep the length — and leaves the source and the view unchanged) or one that keeps it (it writes through the
+// view into the source's window). The walk reads the twins from the runtime tables, so a new twin fails here until
+// it is classified. A frozen view raises not_mutable first; the hint (`x = T(x)`) is followed and works.
+func TestViewFixedWindow(t *testing.T) {
+	type twin struct {
+		args   string // valid arguments, checked by the same call on a copy
+		resize bool   // can change the receiver's length: refused on a view
+	}
+	types := []struct {
+		name, ctor string
+		src        string // the source; slice_view(1, 4) and chunk_view(2)[1] are the views
+		ptr        core.Value
+		twins      map[string]twin
+	}{
+		{"array", "array", `[5, 2, 9, 3, 1]`, core.NewArrayValue(nil, false), map[string]twin{
+			"concat_first_in_place":  {`[9]`, true},
+			"concat_in_place":        {`[9]`, true},
+			"dedup_by_in_place":      {`e => e`, true},
+			"dedup_in_place":         {``, true},
+			"insert_in_place":        {`0, 7`, true},
+			"keep_if_in_place":       {`e => true`, true},
+			"keep_in_place":          {`2, 9, 3`, true},
+			"pad_end_in_place":       {`1`, true}, // a width at or below the length would keep it: refused all the same
+			"pad_start_in_place":     {`5, 0`, true},
+			"push_first_in_place":    {`7`, true},
+			"push_in_place":          {`7`, true},
+			"remove_if_in_place":     {`e => false`, true},
+			"remove_in_place":        {`7`, true},
+			"remove_prefix_in_place": {`[7]`, true},
+			"remove_suffix_in_place": {`[7]`, true},
+			"splice_in_place":        {`0, 0`, true},
+			"trim_end_if_in_place":   {`e => false`, true},
+			"trim_end_in_place":      {`7`, true},
+			"trim_if_in_place":       {`e => false`, true},
+			"trim_in_place":          {`7`, true},
+			"trim_start_if_in_place": {`e => false`, true},
+			"trim_start_in_place":    {`7`, true},
+			"unique_by_in_place":     {`e => e`, true},
+			"unique_in_place":        {``, true},
+			"replace_if_in_place":    {`e => e == 9 || e == 3, 8`, false},
+			"replace_in_place":       {`9, 8`, false},
+			"reverse_in_place":       {``, false},
+			"rsort_by_in_place":      {`e => e`, false},
+			"rsort_in_place":         {``, false},
+			"shuffle_in_place":       {`import("rand").generator(1)`, false},
+			"sort_by_in_place":       {`e => -e`, false},
+			"sort_in_place":          {``, false},
+			"sort_with_in_place":     {`(a, b) => a > b`, false},
+		}},
+		{"bytes", "bytes", `bytes("ebica")`, core.NewBytesValue(nil, false), map[string]twin{
+			"concat_first_in_place":  {`"z"`, true},
+			"concat_in_place":        {`"z"`, true},
+			"dedup_in_place":         {``, true},
+			"insert_in_place":        {`0, b'z'`, true},
+			"keep_if_in_place":       {`e => true`, true},
+			"keep_in_place":          {`b'i'`, true},
+			"pad_end_in_place":       {`1`, true},
+			"pad_start_in_place":     {`5`, true},
+			"push_first_in_place":    {`b'z'`, true},
+			"push_in_place":          {`b'z'`, true},
+			"remove_if_in_place":     {`e => false`, true},
+			"remove_in_place":        {`b'z'`, true},
+			"remove_prefix_in_place": {`"z"`, true},
+			"remove_suffix_in_place": {`"z"`, true},
+			"replace_if_in_place":    {`e => e == b'i', "z"`, true}, // text replacement may change the length
+			"replace_in_place":       {`"i", "z"`, true},
+			"splice_in_place":        {`0, 0`, true},
+			"trim_end_if_in_place":   {`e => false`, true},
+			"trim_end_in_place":      {`b'z'`, true},
+			"trim_if_in_place":       {`e => false`, true},
+			"trim_in_place":          {`b'z'`, true},
+			"trim_start_if_in_place": {`e => false`, true},
+			"trim_start_in_place":    {`b'z'`, true},
+			"unique_in_place":        {``, true},
+			"reverse_in_place":       {``, false},
+			"rsort_in_place":         {``, false},
+			"sort_in_place":          {``, false},
+		}},
+		{"runes", "runes", `runes("ebica")`, core.NewRunesValue(nil, false), map[string]twin{
+			"concat_first_in_place":  {`"z"`, true},
+			"concat_in_place":        {`"z"`, true},
+			"dedup_in_place":         {``, true},
+			"insert_in_place":        {`0, 'z'`, true},
+			"keep_if_in_place":       {`e => true`, true},
+			"keep_in_place":          {`'i'`, true},
+			"pad_end_in_place":       {`1`, true},
+			"pad_start_in_place":     {`5`, true},
+			"push_first_in_place":    {`'z'`, true},
+			"push_in_place":          {`'z'`, true},
+			"remove_if_in_place":     {`e => false`, true},
+			"remove_in_place":        {`'z'`, true},
+			"remove_prefix_in_place": {`"z"`, true},
+			"remove_suffix_in_place": {`"z"`, true},
+			"replace_if_in_place":    {`e => e == 'i', "z"`, true},
+			"replace_in_place":       {`"i", "z"`, true},
+			"splice_in_place":        {`0, 0`, true},
+			"trim_end_if_in_place":   {`e => false`, true},
+			"trim_end_in_place":      {`'z'`, true},
+			"trim_if_in_place":       {`e => false`, true},
+			"trim_in_place":          {`'z'`, true},
+			"trim_start_if_in_place": {`e => false`, true},
+			"trim_start_in_place":    {`'z'`, true},
+			"unique_in_place":        {``, true},
+			"reverse_in_place":       {``, false},
+			"rsort_in_place":         {``, false},
+			"sort_in_place":          {``, false},
+		}},
+	}
+	const try = "try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e.kind() } }(); f(); result = \"NO RAISE\" }\n"
+	for _, tc := range types {
+		// the walk: every _in_place entry of the type's table is classified, and every classified name exists
+		seen := map[string]bool{}
+		for id, m := range core.ValueTypes[tc.ptr.Type].Methods {
+			name := member.ID(id).String()
+			if m.Fn == nil || !strings.HasSuffix(name, "_in_place") {
+				continue
+			}
+			seen[name] = true
+			if _, ok := tc.twins[name]; !ok {
+				t.Errorf("%s.%s: an _in_place twin not classified for views (refused: can change the length; or kept)", tc.name, name)
+			}
+		}
+		for name := range tc.twins {
+			if !seen[name] {
+				t.Errorf("%s.%s: classified, but the type has no such twin", tc.name, name)
+			}
+		}
+
+		for name, tw := range tc.twins {
+			call := "." + name + "(" + tw.args + ")"
+			for _, view := range []string{`src.slice_view(1, 4)`, `src.chunk_view(2)[1]`} {
+				t.Run(tc.name+"/"+name+"/"+view, func(t *testing.T) {
+					head := try + "src := " + tc.src + "\nv := " + view + "\nbefore := copy(src)\nvb := copy(v)\n"
+					if tw.resize {
+						// refused, by member: nothing changes, neither the source nor the view
+						expectRun(t, head+`
+k := try(func(){ v`+call+` })
+require(k == "not_resizable", k)
+require(src == before && v == vb && is_view(v), [src, v])
+out = true`, nil, true)
+						// the hint is followed: the constructor materializes, the call works, the source stays
+						expectRun(t, head+`
+v = `+tc.ctor+`(v)
+v`+call+`
+require(src == before && !is_view(v), [src, v])
+out = true`, nil, true)
+						// a frozen view raises not_mutable first: freeze_shallow on an array view, a view of a frozen
+						// source on bytes / runes (freeze_shallow takes containers only)
+						frozen := "freeze_shallow(v)"
+						if tc.name != "array" {
+							frozen = strings.Replace(view, "src.", "freeze(src).", 1)
+						}
+						expectRun(t, head+`
+f := `+frozen+`
+require(is_view(f) && is_immutable(f), f)
+k := try(func(){ f`+call+` })
+require(k == "not_mutable", k)
+require(src == before, src)
+out = true`, nil, true)
+						return
+					}
+					// kept: the twin writes through the view into the source's window, as the twin on a copy does
+					lo, changes := "1", "src != before"
+					if view != `src.slice_view(1, 4)` {
+						lo, changes = "2", "true" // the chunk [9, 3] may already be in the twin's order
+					}
+					if name == "shuffle_in_place" {
+						changes = "true"
+					}
+					expectRun(t, head+`
+want := before[:`+lo+`] + `+tc.ctor+`(v)`+call+` + before[`+lo+` + v.len():]
+v`+call+`
+require(src == want && is_view(v), [src, want])
+require(`+changes+`, src)
+out = true`, nil, true)
+				})
+			}
+		}
+	}
+	expectError(t, `[1, 2].slice_view(0, 1).push_in_place(3)`, nil, "not_resizable: (push_in_place) a view has a fixed length")
+	expectError(t, `bytes("ab").chunk_view(1)[0].concat_in_place("c")`, nil, "not_resizable: (concat_in_place) a view has a fixed length")
+	expectError(t, `runes("ab").slice_view(0, 2).replace_in_place("a", "bb")`, nil, "not_resizable: (replace_in_place) a view has a fixed length")
+	// the frozen check and the view check both come before the arguments are read
+	expectError(t, `[1, 2].slice_view(0, 1).insert_in_place("x", 3)`, nil, "not_resizable")
+	expectError(t, `bytes("ab").slice_view(0, 1).push_in_place([1])`, nil, "not_resizable")
+	expectError(t, `freeze(runes("ab")).slice_view(0, 1).push_in_place([1])`, nil, "not_mutable")
+	// a length-keeping twin on a frozen view raises not_mutable too: the view check never lets a frozen window write
+	for _, m := range []string{"sort_in_place", "rsort_in_place", "reverse_in_place"} {
+		expectError(t, `freeze_shallow([3, 1, 2].slice_view(0, 2)).`+m+`()`, nil, "not_mutable: ("+m+") type immutable-array is immutable")
+		expectError(t, `freeze_shallow([3, 1, 2].chunk_view(2)[0]).`+m+`()`, nil, "not_mutable: ("+m+")")
+		expectError(t, `freeze(bytes("cab")).slice_view(0, 2).`+m+`()`, nil, "not_mutable: ("+m+") type immutable-bytes is immutable")
+		expectError(t, `freeze(bytes("cab")).chunk_view(2)[0].`+m+`()`, nil, "not_mutable: ("+m+")")
+		expectError(t, `freeze(runes("cab")).slice_view(0, 2).`+m+`()`, nil, "not_mutable: ("+m+") type immutable-runes is immutable")
+		expectError(t, `freeze(runes("cab")).chunk_view(2)[0].`+m+`()`, nil, "not_mutable: ("+m+")")
+	}
+	expectError(t, `freeze_shallow([3, 1, 2].slice_view(0, 2)).sort_by_in_place(e => e)`, nil, "not_mutable: (sort_by_in_place)")
+	expectError(t, `freeze_shallow([3, 1, 2].slice_view(0, 2)).replace_in_place(3, 9)`, nil, "not_mutable: (replace_in_place)")
+	expectRun(t, `s := [3, 1, 2]; v := s.slice_view(0, 2); f := freeze_shallow(v)
+try := func(fn) any result { defer func(){ e := recover(); if e != undefined { result = e.kind() } }(); fn(); result = "NO RAISE" }
+out = [try(func(){ f.sort_in_place() }), s]`, nil, ARR{"not_mutable", ARR{3, 1, 2}})
+}
+
+// TestDictRecordViewsStayAttached pins that record_view (dict → record) and dict_view (record → dict) share the map
+// both ways through every in-place change of the dict: the dict's _in_place twins change the map itself (never
+// install a new one), and a refused call — a test that raises — changes nothing.
+func TestDictRecordViewsStayAttached(t *testing.T) {
+	for _, c := range []struct{ call, want string }{
+		{`d.keep_in_place("a", "c")`, `{a: 1, c: 3}`},
+		{`d.remove_in_place("a")`, `{b: 2, c: 3}`},
+		{`d.keep_if_in_place((k, x) => x > 1)`, `{b: 2, c: 3}`},
+		{`d.remove_if_in_place((k, x) => x > 1)`, `{a: 1}`},
+		{`d.merge_in_place(dict({z: 9}))`, `{a: 1, b: 2, c: 3, z: 9}`},
+		{`remove_in_place(d, "b")`, `{a: 1, c: 3}`},
+	} {
+		// a dict and its record_view
+		expectRun(t, `d := dict({a: 1, b: 2, c: 3}); r := d.record_view(); `+c.call+`
+require(r == `+c.want+` && dict(r) == d && is_view(r), [r, d])
+r.n = 5
+require(d["n"] == 5, d)
+out = true`, nil, true)
+		// a record and its dict_view: the view's twins reach the record
+		expectRun(t, `r := {a: 1, b: 2, c: 3}; d := dict_view(r); `+c.call+`
+require(r == `+c.want+` && is_view(d), [r, d])
+out = true`, nil, true)
+	}
+	// a test that raises leaves the dict and its view untouched
+	for _, m := range []string{"keep_if_in_place", "remove_if_in_place"} {
+		expectRun(t, `
+try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e.kind() } }(); f(); result = "NO RAISE" }
+d := dict({a: 1, b: 2, c: 3}); r := d.record_view()
+k := try(func(){ d.`+m+`((k, x) => { require(k != "c", k); return x > 1 }) })
+require(k == "requirement", k)
+require(r == {a: 1, b: 2, c: 3} && d == dict({a: 1, b: 2, c: 3}), [r, d])
+out = true`, nil, true)
+	}
+}
+
 // TestMemberFunctionFreeze checks freeze()/freeze_shallow(): freeze() always detaches first (deep copy + deep
 // immutable-marking of the fresh, not-yet-observable clone) so it never affects the source or any existing alias
 // into it; freeze_shallow() skips the detach (Value.ToImmutable()) and so does NOT protect the frozen
@@ -14134,6 +14374,7 @@ func TestErrorKindSeverityAndCategory(t *testing.T) {
 		errs.NewNotIterableError("int"),
 		errs.NewNotAppendableError("int"),
 		errs.NewNotMutableError("f", "array"),
+		errs.NewNotResizableError("f"),
 		errs.NewNotDeletableError("int"),
 		errs.NewNotSliceableError("int"),
 		errs.NewSliceStepZeroError(),
@@ -14173,6 +14414,8 @@ func TestErrorKindSeverityAndCategory(t *testing.T) {
 	require.Equal(t, errs.CategoryRequirement.String(), errs.NewRequirementError("d").Category.String())
 	require.Equal(t, errs.CategoryRuntime.String(), errs.NewDivisionByZeroError().Category.String())
 	require.Equal(t, errs.CategoryRuntime.String(), errs.NewNotFoundError("index", "d").Category.String())
+	require.Equal(t, errs.NewNotMutableError("f", "array").Category.String(), errs.NewNotResizableError("f").Category.String())
+	require.Equal(t, "not_resizable: (f) a view has a fixed length", errs.NewNotResizableError("f").Error())
 	require.Equal(t, errs.NewInvalidArgumentTypeError("f", "x", "int", "string").Category.String(), errs.NewInvalidTypeError("n", "", "int", "string").Category.String())
 	require.Equal(t, "invalid_type: (n) expects type int, got string", errs.NewInvalidTypeError("n", "", "int", "string").Error())
 	require.Equal(t, "invalid_type: (f) result expects type int, got string", errs.NewInvalidTypeError("f", "result", "int", "string").Error())
@@ -22845,6 +23088,12 @@ var situationalMistakes = []struct {
 	{"situational/bytes literal mutated", `x := b"ab".sort_in_place()`, errs.KindNotMutable, "copy it first: x.copy()"},
 	{"situational/frozen array mutated", "a := [1].freeze()\na.push_in_place(2)", errs.KindNotMutable, "copy it first: x.copy()"},
 	{"situational/frozen view mutated", "a := [1, 2].slice_view(0, 1).freeze()\na.push_in_place(2)", errs.KindNotMutable, "copy it first: x.copy()"},
+	// a view's length changed: materialize it with its type's constructor
+	{"situational/array view grown", "a := [1, 2, 3].slice_view(0, 2)\na.push_in_place(4)", errs.KindNotResizable, "copy it first: x = array(x)"},
+	{"situational/array chunk shrunk", "a := [1, 2, 3].chunk_view(2)[0]\na.remove_in_place(1)", errs.KindNotResizable, "copy it first: x = array(x)"},
+	{"situational/bytes view grown", "b := bytes(\"abc\").slice_view(0, 2)\nb.concat_in_place(\"d\")", errs.KindNotResizable, "copy it first: x = bytes(x)"},
+	{"situational/runes view replaced", "r := runes(\"abc\").chunk_view(2)[1]\nr.replace_in_place(\"c\", \"cc\")", errs.KindNotResizable, "copy it first: x = runes(x)"},
+	{"situational/frozen view grown", "a := freeze([1, 2, 3]).slice_view(0, 2)\na.push_in_place(4)", errs.KindNotMutable, "copy it first: x.copy()"},
 	{"situational/frozen dict mutated", "d := dict({a: 1}).freeze()\nd.remove_in_place(\"a\")", errs.KindNotMutable, "copy it first: x.copy()"},
 	{"situational/frozen record mutated", "r := freeze({a: 1})\nremove_in_place(r, \"a\")", errs.KindNotMutable, "copy it first: copy(x)"},
 	{"situational/a string has no in-place member", `x := "ab".push_in_place('c')`, errs.KindInvalidMethod, ""},
@@ -24281,6 +24530,16 @@ func TestSituationalHintAdvice(t *testing.T) {
 			`a := [1].freeze(); y := a.copy(); y.push_in_place(2)`,
 			`a := [1, 2].slice_view(0, 1).freeze(); y := a.copy(); y.push_in_place(2)`,
 			`d := dict({a: 1}).freeze(); y := d.copy(); y.remove_in_place("a")`,
+		},
+		"copy it first: x = array(x)": {
+			`s := [1, 2, 3]; a := s.slice_view(0, 2); a = array(a); a.push_in_place(4); require(a == [1, 2, 4] && s == [1, 2, 3], [a, s])`,
+			`s := [1, 2, 3]; a := s.chunk_view(2)[0]; a = array(a); a.remove_in_place(1); require(a == [2] && s == [1, 2, 3], [a, s])`,
+		},
+		"copy it first: x = bytes(x)": {
+			`s := bytes("abc"); b := s.slice_view(0, 2); b = bytes(b); b.concat_in_place("d"); require(b == bytes("abd") && s == bytes("abc"), [b, s])`,
+		},
+		"copy it first: x = runes(x)": {
+			`s := runes("abc"); r := s.chunk_view(2)[1]; r = runes(r); r.replace_in_place("c", "cc"); require(r == runes("cc") && s == runes("abc"), [r, s])`,
 		},
 		"copy it first: copy(x)":                {`r := freeze({a: 1}); y := copy(r); remove_in_place(y, "a")`},
 		"pass a default: first(default)":        {`x := [].first(0)`},

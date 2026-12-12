@@ -285,6 +285,25 @@ fz.push_in_place(b'x')          // Error: not_mutable: (push_in_place) type immu
 fz.concat(b'd')                 // => bytes([97, 98, 99, 100]) — the copying form works on a frozen receiver
 ```
 
+A view ([`slice_view`](#slice_view), a [`chunk_view`](#chunk_view) chunk) is a window of fixed position and length
+onto its source. A twin that **can** change the length raises kind `not_resizable` on a view — decided by member,
+even when this call would keep the length; a text replacement can, so `replace_in_place` and
+`replace_if_in_place` raise too. A frozen view raises `not_mutable` first. `sort_in_place`, `rsort_in_place` and
+`reverse_in_place` keep the length and write through the view into its source; `bytes(v)` materializes a view:
+
+```go
+s := bytes("dcba")
+v := s.slice_view(0, 3)
+v.sort_in_place()
+s                               // => bytes([98, 99, 100, 97]) — through the view
+v.push_in_place(b'e')           // Error: not_resizable: (push_in_place) a view has a fixed length
+v.replace_in_place("b", "x")    // Error: not_resizable — by member, whatever this call would do
+bytes(v).push_in_place(b'e')    // => bytes([98, 99, 100, 101]) — a new bytes
+```
+
+While its views are in use the source keeps its length: a documented contract, not checked — after a length
+change of the source its views are unspecified.
+
 The unsuffixed name is always the safe, copying form. `slice` has no twin (`slice_view` names the saving);
 `repeat` has none (its result is n × the receiver); `map`, the `split` family, `separate`, `take_while` /
 `drop_while` and `chunk` have none (in place, `drop_while` is `trim_start_if_in_place`).
@@ -523,6 +542,16 @@ bytes("abcde").chunk(2)         // => [bytes([97, 98]), bytes([99, 100]), bytes(
 ### `chunk_view(int n) array`
 
 Split into `bytes` of up to `n` octets sharing the receiver's storage, each marked as a view; see [`chunk`](#chunk).
+
+Each chunk is a window of fixed position and length, as a [`slice_view`](#slice_view) is
+([in-place twins](#in-place-twins)).
+
+```go
+b := bytes("dcba")
+b.chunk_view(2)[1].sort_in_place()      // => bytes([97, 98])
+b                                       // => bytes([100, 99, 97, 98])
+b.chunk_view(2)[0].push_in_place(b'e')  // Error: not_resizable
+```
 
 <a id="concat"></a>
 ### `concat(bytes ...xs) bytes`
@@ -1310,10 +1339,15 @@ Answer the elements from `start` to `end` as a view sharing the receiver's stora
 
 The sharing twin of [`slice`](#slice).
 
+A view is a window of fixed position and length: a twin that can change the length raises `not_resizable`
+([in-place twins](#in-place-twins)), and while the view is in use the source keeps its length (a documented,
+unchecked contract). `bytes(v)` materializes it.
+
 ```go
 sv := bytes("abcdef")
 v := sv.slice_view(1, 3)        // shares storage
 v[0] = b'X'                     // sv is now bytes([97, 88, 99, 100, 101, 102])
+v.push_in_place(b'g')           // Error: not_resizable: (push_in_place) a view has a fixed length
 ```
 
 <a id="sort"></a>
