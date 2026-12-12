@@ -2091,8 +2091,7 @@ func arraySpliceInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 	if len(args) > 2 {
 		items = args[2:]
 	}
-	// a fresh tail: items is the caller's argument slice, never appended to
-	o.Set(append(o.Elements[:start], slices.Concat(items, o.Elements[end:])...))
+	arraySpliceInto(o, start, end, items) // items is the caller's argument slice, only read
 	return v, nil
 }
 
@@ -2295,11 +2294,11 @@ func arrayTrimInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if (*Array)(v.Ptr).IsView {
 		return Undefined, notResizableError(name, v)
 	}
-	out, err := arrayTrimmed(name, "trim_if_in_place", v, args, true, true)
+	elems, lo, hi, err := arrayTrimSpan(name, "trim_if_in_place", v, args, true, true)
 	if err != nil {
 		return Undefined, err
 	}
-	(*Array)(v.Ptr).Set(out)
+	arrayKeepSpan((*Array)(v.Ptr), elems, lo, hi)
 	return v, nil
 }
 
@@ -2314,11 +2313,11 @@ func arrayTrimStartInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, err
 	if (*Array)(v.Ptr).IsView {
 		return Undefined, notResizableError(name, v)
 	}
-	out, err := arrayTrimmed(name, "trim_start_if_in_place", v, args, true, false)
+	elems, lo, hi, err := arrayTrimSpan(name, "trim_start_if_in_place", v, args, true, false)
 	if err != nil {
 		return Undefined, err
 	}
-	(*Array)(v.Ptr).Set(out)
+	arrayKeepSpan((*Array)(v.Ptr), elems, lo, hi)
 	return v, nil
 }
 
@@ -2333,11 +2332,11 @@ func arrayTrimEndInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error
 	if (*Array)(v.Ptr).IsView {
 		return Undefined, notResizableError(name, v)
 	}
-	out, err := arrayTrimmed(name, "trim_end_if_in_place", v, args, false, true)
+	elems, lo, hi, err := arrayTrimSpan(name, "trim_end_if_in_place", v, args, false, true)
 	if err != nil {
 		return Undefined, err
 	}
-	(*Array)(v.Ptr).Set(out)
+	arrayKeepSpan((*Array)(v.Ptr), elems, lo, hi)
 	return v, nil
 }
 
@@ -2365,7 +2364,7 @@ func arrayTrimIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, erro
 	if err != nil {
 		return Undefined, err
 	}
-	(*Array)(v.Ptr).Set(slices.Clone(elems[lo:hi]))
+	arrayKeepSpan((*Array)(v.Ptr), elems, lo, hi)
 	return v, nil
 }
 
@@ -2380,11 +2379,11 @@ func arrayTrimStartIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value,
 	if (*Array)(v.Ptr).IsView {
 		return Undefined, notResizableError(name, v)
 	}
-	elems, lo, _, err := arrayPassingEnds(vm, name, v, args, true, false)
+	elems, lo, hi, err := arrayPassingEnds(vm, name, v, args, true, false)
 	if err != nil {
 		return Undefined, err
 	}
-	(*Array)(v.Ptr).Set(slices.Clone(elems[lo:]))
+	arrayKeepSpan((*Array)(v.Ptr), elems, lo, hi)
 	return v, nil
 }
 
@@ -2399,11 +2398,11 @@ func arrayTrimEndIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, e
 	if (*Array)(v.Ptr).IsView {
 		return Undefined, notResizableError(name, v)
 	}
-	elems, _, hi, err := arrayPassingEnds(vm, name, v, args, false, true)
+	elems, lo, hi, err := arrayPassingEnds(vm, name, v, args, false, true)
 	if err != nil {
 		return Undefined, err
 	}
-	(*Array)(v.Ptr).Set(slices.Clone(elems[:hi]))
+	arrayKeepSpan((*Array)(v.Ptr), elems, lo, hi)
 	return v, nil
 }
 
@@ -2418,11 +2417,13 @@ func arrayRemovePrefixInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, 
 	if (*Array)(v.Ptr).IsView {
 		return Undefined, notResizableError(name, v)
 	}
-	out, err := arrayWithoutAnchored(name, v, args, false)
+	best, err := arrayAnchoredRun(name, v, args, false)
 	if err != nil {
 		return Undefined, err
 	}
-	(*Array)(v.Ptr).Set(out)
+	if o := (*Array)(v.Ptr); best > 0 {
+		arrayKeepSpan(o, o.Elements, best, len(o.Elements))
+	}
 	return v, nil
 }
 
@@ -2437,11 +2438,13 @@ func arrayRemoveSuffixInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, 
 	if (*Array)(v.Ptr).IsView {
 		return Undefined, notResizableError(name, v)
 	}
-	out, err := arrayWithoutAnchored(name, v, args, true)
+	best, err := arrayAnchoredRun(name, v, args, true)
 	if err != nil {
 		return Undefined, err
 	}
-	(*Array)(v.Ptr).Set(out)
+	if o := (*Array)(v.Ptr); best > 0 {
+		arrayKeepSpan(o, o.Elements, 0, len(o.Elements)-best)
+	}
 	return v, nil
 }
 
@@ -2453,11 +2456,9 @@ func arrayReplaceInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
 	}
-	out, err := arrayReplaced(name, "replace_if_in_place", v, args)
-	if err != nil {
+	if err := arrayWriteReplaced(name, "replace_if_in_place", v, args); err != nil {
 		return Undefined, err
 	}
-	copy((*Array)(v.Ptr).Elements, out) // element for element, into the receiver's own storage: a view writes through
 	return v, nil
 }
 
@@ -2469,11 +2470,9 @@ func arrayReplaceIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, e
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
 	}
-	out, err := arrayReplacedIf(vm, name, v, args)
-	if err != nil {
+	if err := arrayWriteReplacedIf(vm, name, v, args); err != nil {
 		return Undefined, err
 	}
-	copy((*Array)(v.Ptr).Elements, out) // element for element, into the receiver's own storage: a view writes through
 	return v, nil
 }
 

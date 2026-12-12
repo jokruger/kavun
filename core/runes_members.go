@@ -1497,11 +1497,17 @@ func runesSpliceInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 		if err = textItems(name, runesTypeName, args[2:]); err != nil {
 			return Undefined, err
 		}
-		if items, err = runesAddItems(name, args[2:]); err != nil {
+		if len(args) == 3 {
+			// one item: its own encoding, no joined copy (runesSpliceInto copies it when it shares the receiver's storage)
+			items, _, err = runesEncodeMatchArg(name, args[2])
+		} else {
+			items, err = runesAddItems(name, args[2:])
+		}
+		if err != nil {
 			return Undefined, err
 		}
 	}
-	o.Set(append(o.Elements[:start], append(items, o.Elements[end:]...)...))
+	runesSpliceInto(o, start, end, items)
 	return v, nil
 }
 
@@ -1925,11 +1931,11 @@ func runesTrimInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if (*Runes)(v.Ptr).IsView {
 		return Undefined, notResizableError(name, v)
 	}
-	out, err := runesTrimmed(name, "trim_if_in_place", v, args, true, true)
+	elems, lo, hi, err := runesTrimSpan(name, "trim_if_in_place", v, args, true, true)
 	if err != nil {
 		return Undefined, err
 	}
-	(*Runes)(v.Ptr).Set(out)
+	runesKeepSpan((*Runes)(v.Ptr), elems, lo, hi)
 	return v, nil
 }
 
@@ -1955,11 +1961,11 @@ func runesTrimStartInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, err
 	if (*Runes)(v.Ptr).IsView {
 		return Undefined, notResizableError(name, v)
 	}
-	out, err := runesTrimmed(name, "trim_start_if_in_place", v, args, true, false)
+	elems, lo, hi, err := runesTrimSpan(name, "trim_start_if_in_place", v, args, true, false)
 	if err != nil {
 		return Undefined, err
 	}
-	(*Runes)(v.Ptr).Set(out)
+	runesKeepSpan((*Runes)(v.Ptr), elems, lo, hi)
 	return v, nil
 }
 
@@ -1985,11 +1991,11 @@ func runesTrimEndInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error
 	if (*Runes)(v.Ptr).IsView {
 		return Undefined, notResizableError(name, v)
 	}
-	out, err := runesTrimmed(name, "trim_end_if_in_place", v, args, false, true)
+	elems, lo, hi, err := runesTrimSpan(name, "trim_end_if_in_place", v, args, false, true)
 	if err != nil {
 		return Undefined, err
 	}
-	(*Runes)(v.Ptr).Set(out)
+	runesKeepSpan((*Runes)(v.Ptr), elems, lo, hi)
 	return v, nil
 }
 
@@ -2035,7 +2041,7 @@ func runesTrimIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, erro
 	if err != nil {
 		return Undefined, err
 	}
-	(*Runes)(v.Ptr).Set(slices.Clone(elems[lo:hi]))
+	runesKeepSpan((*Runes)(v.Ptr), elems, lo, hi)
 	return v, nil
 }
 
@@ -2065,11 +2071,11 @@ func runesTrimStartIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value,
 		return Undefined, notResizableError(name, v)
 	}
 	elems := (*Runes)(v.Ptr).Elements
-	lo, _, err := runesPassingEnds(vm, name, elems, args, true, false)
+	lo, hi, err := runesPassingEnds(vm, name, elems, args, true, false)
 	if err != nil {
 		return Undefined, err
 	}
-	(*Runes)(v.Ptr).Set(slices.Clone(elems[lo:]))
+	runesKeepSpan((*Runes)(v.Ptr), elems, lo, hi)
 	return v, nil
 }
 
@@ -2097,11 +2103,11 @@ func runesTrimEndIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, e
 		return Undefined, notResizableError(name, v)
 	}
 	elems := (*Runes)(v.Ptr).Elements
-	_, hi, err := runesPassingEnds(vm, name, elems, args, false, true)
+	lo, hi, err := runesPassingEnds(vm, name, elems, args, false, true)
 	if err != nil {
 		return Undefined, err
 	}
-	(*Runes)(v.Ptr).Set(slices.Clone(elems[:hi]))
+	runesKeepSpan((*Runes)(v.Ptr), elems, lo, hi)
 	return v, nil
 }
 
@@ -2203,11 +2209,13 @@ func runesRemovePrefixInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, 
 	if (*Runes)(v.Ptr).IsView {
 		return Undefined, notResizableError(name, v)
 	}
-	out, err := runesWithoutAnchored(name, v, args, false)
+	best, err := runesAnchoredRun(name, v, args, false)
 	if err != nil {
 		return Undefined, err
 	}
-	(*Runes)(v.Ptr).Set(out)
+	if o := (*Runes)(v.Ptr); best > 0 {
+		runesKeepSpan(o, o.Elements, best, len(o.Elements))
+	}
 	return v, nil
 }
 
@@ -2235,11 +2243,13 @@ func runesRemoveSuffixInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, 
 	if (*Runes)(v.Ptr).IsView {
 		return Undefined, notResizableError(name, v)
 	}
-	out, err := runesWithoutAnchored(name, v, args, true)
+	best, err := runesAnchoredRun(name, v, args, true)
 	if err != nil {
 		return Undefined, err
 	}
-	(*Runes)(v.Ptr).Set(out)
+	if o := (*Runes)(v.Ptr); best > 0 {
+		runesKeepSpan(o, o.Elements, 0, len(o.Elements)-best)
+	}
 	return v, nil
 }
 

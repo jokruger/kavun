@@ -949,6 +949,33 @@ func arrayCompactFiltered(name, test string, v Value, args []Value, want bool) e
 	return nil
 }
 
+// arraySpliceInto is the write of splice_in_place, once every argument is read: elems[start:end] replaced by items
+// in the receiver's own storage when the result fits its capacity — the tail moved (copy is overlap-safe), the
+// items copied in, the slots a shrink vacates cleared — and otherwise in one new backing array grown as append
+// grows it. When the result fits, items that share the receiver's storage are copied first, so that moving the
+// tail cannot change them; a new backing array leaves the old one intact, so the items need no copy there.
+func arraySpliceInto(o *Array, start, end int, items []Value) {
+	elems := o.Elements
+	n := len(elems) - (end - start) + len(items)
+	if n > cap(elems) {
+		out := slices.Grow(elems[:start], n-start)[:n]
+		copy(out[start:], items)
+		copy(out[start+len(items):], elems[end:])
+		o.Set(out)
+		return
+	}
+	if seq.Overlaps(items, elems) { // the in-place moves below would overwrite items read from the receiver
+		items = slices.Clone(items)
+	}
+	out := elems[:n]
+	copy(out[start+len(items):], elems[end:])
+	copy(out[start:], items)
+	if n < len(elems) {
+		clear(elems[n:])
+	}
+	o.Set(out)
+}
+
 // arrayTruncate installs the first n elements of elems — the receiver's storage as a compaction twin captured it
 // at entry, its kept elements moved to the front — as the receiver's body, and clears the vacated slots so that
 // the collector can free what they held.
@@ -1177,7 +1204,8 @@ func arraySeparatedIf(vm VM, name string, v Value, args []Value) (Value, error) 
 }
 
 // arrayReplacedIf answers the receiver with every element that passes the test (args[0]) replaced by new
-// (args[1]), one element whatever its type; the body of replace_if and replace_if_in_place.
+// (args[1]), one element whatever its type; the body of replace_if (its twin writes in place:
+// arrayWriteReplacedIf).
 func arrayReplacedIf(vm VM, name string, v Value, args []Value) ([]Value, error) {
 	cb, err := readElemCallback(vm, name, "pred", args)
 	if err != nil {
@@ -1198,6 +1226,36 @@ func arrayReplacedIf(vm VM, name string, v Value, args []Value) ([]Value, error)
 		}
 	}
 	return out, nil
+}
+
+// arrayWriteReplacedIf is the body of replace_if_in_place: arrayReplacedIf's answer, written element for element
+// into the receiver's own storage — a view writes through into its source. The test runs on every element, in
+// order, before the first write, so a test that raises leaves the receiver untouched; the pass reads the elements
+// captured at entry (P-31).
+func arrayWriteReplacedIf(vm VM, name string, v Value, args []Value) error {
+	cb, err := readElemCallback(vm, name, "pred", args)
+	if err != nil {
+		return err
+	}
+	repl := args[1]
+	elems := (*Array)(v.Ptr).Elements
+	var buf seq.BitsBuf
+	hits := seq.MakeBits(len(elems), &buf)
+	for i, e := range elems {
+		hit, err := cb.Test(i, e)
+		if err != nil {
+			return err
+		}
+		if hit {
+			hits.Set(i)
+		}
+	}
+	for i := range elems {
+		if hits.Has(i) {
+			elems[i] = repl
+		}
+	}
+	return nil
 }
 
 // ---------------------------------------------------------------------------
@@ -1283,11 +1341,22 @@ func arrayEqualRun(a, b []Value) bool {
 }
 
 // arrayTrimmed answers the receiver without its leading (start) and/or trailing (end) elements that belong to the
-// set. The name is the member called and test its test form, for the errors: a function is never an element of the
-// set, it raises naming the test form.
+// set (arrayTrimSpan), in a new slice.
 func arrayTrimmed(name, test string, v Value, args []Value, start, end bool) ([]Value, error) {
-	if _, err := arrayReadElements(name, test, args, "set"); err != nil {
+	elems, lo, hi, err := arrayTrimSpan(name, test, v, args, start, end)
+	if err != nil {
 		return nil, err
+	}
+	return slices.Clone(elems[lo:hi]), nil
+}
+
+// arrayTrimSpan answers the receiver's elements and the bounds [lo, hi) of what remains without the leading (start)
+// and/or trailing (end) elements that belong to the set: trim's (+ _start, _end) decision, shared by the pure form
+// and the _in_place twin (arrayKeepSpan). The name is the member called and test its test form, for the errors: a
+// function is never an element of the set, it raises naming the test form.
+func arrayTrimSpan(name, test string, v Value, args []Value, start, end bool) ([]Value, int, int, error) {
+	if _, err := arrayReadElements(name, test, args, "set"); err != nil {
+		return nil, 0, 0, err
 	}
 	inSet := func(e Value) bool {
 		if len(args) == 0 {
@@ -1307,7 +1376,17 @@ func arrayTrimmed(name, test string, v Value, args []Value, start, end bool) ([]
 			hi--
 		}
 	}
-	return slices.Clone(elems[lo:hi]), nil
+	return elems, lo, hi, nil
+}
+
+// arrayKeepSpan installs the span elems[lo:hi] — of the receiver's storage as a twin captured it at entry — as the
+// receiver's body, in the same storage: moved down to the front when lo > 0, the vacated tail cleared
+// (arrayTruncate). The cut of trim, trim_if, remove_prefix and remove_suffix (+ _start, _end) in place.
+func arrayKeepSpan(o *Array, elems []Value, lo, hi int) {
+	if lo > 0 {
+		copy(elems, elems[lo:hi])
+	}
+	arrayTruncate(o, elems, hi-lo)
 }
 
 // arrayAnchoredRun answers the length of the longest run of the argument set found at the start (or, with suffix,
@@ -1355,7 +1434,8 @@ func arrayWithoutAnchored(name string, v Value, args []Value, suffix bool) ([]Va
 
 // arrayReplaced answers the receiver with every element equal to old (args[0]) replaced by new (args[1]); both are
 // one element whatever their type. old is a value to match, so a function raises, naming the test form test; new
-// may be any value, a function included. The name is the member called, for the errors.
+// may be any value, a function included. The name is the member called, for the errors. Its twin writes in place:
+// arrayWriteReplaced.
 func arrayReplaced(name, test string, v Value, args []Value) ([]Value, error) {
 	old, repl := args[0], args[1]
 	if IsFunctionValue(old) {
@@ -1371,6 +1451,27 @@ func arrayReplaced(name, test string, v Value, args []Value) ([]Value, error) {
 		}
 	}
 	return out, nil
+}
+
+// arrayWriteReplaced is the body of replace_in_place: arrayReplaced's answer, written at each match directly into
+// the receiver's own storage — a view writes through into its source. Only old can raise, and it is checked first;
+// an old that shares the receiver's storage (the receiver itself, a view of it) is copied first, so that the writes
+// cannot change what it matches.
+func arrayWriteReplaced(name, test string, v Value, args []Value) error {
+	old, repl := args[0], args[1]
+	if IsFunctionValue(old) {
+		return functionAsValueError(name, "old", matchValueKind, test, old)
+	}
+	elems := (*Array)(v.Ptr).Elements
+	if old.Type == value.Array && seq.Overlaps((*Array)(old.Ptr).Elements, elems) {
+		old = NewArrayValue(slices.Clone((*Array)(old.Ptr).Elements), old.Immutable)
+	}
+	for i, e := range elems {
+		if e.Equal(old) {
+			elems[i] = repl
+		}
+	}
+	return nil
 }
 
 // arrayPadded answers the receiver filled at the front (start) or the end up to n elements; a width at or below
@@ -1625,19 +1726,15 @@ func valueBefore(a, b Value) (bool, error) {
 	return less.IsTrue()
 }
 
-// arrayStableSorted answers elems in a new slice, sorted stably by <, ascending or — desc — descending (equal
-// elements keep their order either way). elems is not touched.
-func arrayStableSorted(elems []Value, desc bool) ([]Value, error) {
-	order, err := seq.StableOrder(len(elems), func(a, b int) (bool, error) {
+// arrayStableOrder answers the order of elems sorted stably by <, ascending or — desc — descending (equal elements
+// keep their order either way): the positions of elems, as seq.StableOrder answers them. elems is not touched.
+func arrayStableOrder(elems []Value, desc bool) ([]int, error) {
+	return seq.StableOrder(len(elems), func(a, b int) (bool, error) {
 		if desc {
 			return valueBefore(elems[b], elems[a])
 		}
 		return valueBefore(elems[a], elems[b])
 	})
-	if err != nil {
-		return nil, err
-	}
-	return arrayGathered(elems, order), nil
 }
 
 // arrayGathered answers the elements at the positions order, in that order, in a new slice.
@@ -1649,29 +1746,31 @@ func arrayGathered(elems []Value, order []int) []Value {
 	return out
 }
 
-// arraySortedTo answers a sort's result: a new array (mutate false), or — mutate true — the receiver itself with the
-// sorted elements copied into its own backing storage, visible to every alias sharing it. Only a finished result
-// reaches here, so an _in_place twin that raised has left the receiver untouched.
-func arraySortedTo(v Value, sorted []Value, mutate bool) Value {
+// arraySortedTo answers a sort's result from elems — the receiver's elements as the sort captured them at entry —
+// and the finished order: a new array (mutate false), or — mutate true — the receiver itself with elems permuted in
+// their own storage (seq.Permute), visible to every alias sharing it, a view writing through into its source. Only
+// a finished order reaches here, so an _in_place twin that raised has left the receiver untouched.
+func arraySortedTo(v Value, elems []Value, order []int, mutate bool) Value {
 	if !mutate {
-		return NewArrayValue(sorted, false)
+		return NewArrayValue(arrayGathered(elems, order), false)
 	}
-	copy((*Array)(v.Ptr).Elements, sorted)
+	seq.Permute(elems, order)
 	return v
 }
 
 // arrayFnSort is the body of sort, rsort and their _in_place twins (desc: descending). mutate=false: PURE, a fresh,
-// independently-owned sorted array, source untouched. mutate=true: rejects an immutable receiver, then writes the
-// sorted elements back into the receiver's own storage once the sort succeeded.
+// independently-owned sorted array, source untouched. mutate=true: rejects an immutable receiver, then permutes the
+// receiver's elements in their own storage once the order is known (arraySortedTo).
 func arrayFnSort(name string, v Value, mutate, desc bool) (Value, error) {
 	if mutate && v.Immutable {
 		return Undefined, notMutableError(name, v)
 	}
-	sorted, err := arrayStableSorted((*Array)(v.Ptr).Elements, desc)
+	elems := (*Array)(v.Ptr).Elements
+	order, err := arrayStableOrder(elems, desc)
 	if err != nil {
 		return Undefined, err
 	}
-	return arraySortedTo(v, sorted, mutate), nil
+	return arraySortedTo(v, elems, order, mutate), nil
 }
 
 // arrayKeys computes the keys of a function form: for each element in order, each callback in order — n × k calls,
@@ -1731,7 +1830,7 @@ func arraySortedBy(vm VM, name string, v Value, args []Value, mutate, desc bool)
 	if err != nil {
 		return Undefined, err
 	}
-	return arraySortedTo(v, arrayGathered(elems, order), mutate), nil
+	return arraySortedTo(v, elems, order, mutate), nil
 }
 
 // arraySortedWith is the body of sort_with and sort_with_in_place: the elements ordered by the comparator before
@@ -1766,7 +1865,7 @@ func arraySortedWith(vm VM, name string, v Value, args []Value, mutate bool) (Va
 	if err != nil {
 		return Undefined, err
 	}
-	return arraySortedTo(v, arrayGathered(elems, order), mutate), nil
+	return arraySortedTo(v, elems, order, mutate), nil
 }
 
 // arrayExtremeBy is the body of min_by (largest false) and max_by: the ELEMENT whose key is smallest (by <) or largest

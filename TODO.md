@@ -369,10 +369,17 @@ Measure before starting any of these (profile evidence first).
   { ys.push_in_place(0); return x })` → `[1, 2, 3, 0, 0, 0]`, cleared elements reappear after `keep_if_in_place`).
   The dict callback members (pure ones too: `keep_if`, `all`, …) snapshot the keys but read values live
   (`dictFilteredIf` / `dictFirstIf` / `dictEveryIf`), so a key deleted mid-pass is visited as `undefined` and
-  lands in the result. Known extra costs from T166's fixes: the dict filter twins (`dictRetain`) build the filtered
-  map and then delete from the shared one (a key list would do); array `replace_in_place` / `replace_if_in_place`
-  build `out` and copy it in (writing the matches directly would not allocate). Views are fixed windows (P-32): a
-  rewrite of a length-keeping twin must keep writing through a view, never install a new slice.
+  lands in the result. Views are fixed windows (P-32): a rewrite of a length-keeping twin must keep writing
+  through a view, never install a new slice. **Status** (benchmark: `benchmarks/twins_benchmark_test.go`, ruled
+  2026-12-12): growth twins (`push`, `push_first`, `concat`, `concat_first`, `insert`, `pad_*`) stay as they are —
+  slower on a one-off call (Go's growth factor), 5–80× faster in a build-up, which is their purpose; done: (a)
+  dict filter twins, (b) the compaction twins, (c) the trims and `remove_prefix` / `remove_suffix`, (d) the array
+  sort family as an in-place permutation and `replace(_if)` writing matches directly, (e) `splice` without a
+  temporary tail. Still open: the dict callback members' live value read above (a key deleted mid-pass visited as
+  `undefined`); the consistency goal above; side costs both forms pay — bytes / runes `push_in_place` converts its
+  argument with one allocation per call, `shuffle` allocates an argument slice per generator draw, the sort
+  family's `seq.StableOrder` allocates two n-int buffers, bytes / runes `splice` encodes each item into its own
+  slice.
 
 ### Compiler and optimizer
 

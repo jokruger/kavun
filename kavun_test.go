@@ -25214,3 +25214,167 @@ out = true`, nil, true)
 		}
 	}
 }
+
+// TestSpanSortSpliceTwins pins the twins that write in the receiver's own storage without deciding per element
+// (T202 c–e): the trims and remove_prefix / remove_suffix cut a span (moved down, the vacated tail cleared), the
+// array sort family permutes in place and replace / replace_if write their matches directly, splice moves the tail
+// within the capacity. Each equals its pure form, an alias sees the result, a refusal leaves the receiver untouched,
+// a length-keeping twin writes through a view into its source, and a callback that changes the receiver (P-31)
+// never reaches a Go panic.
+func TestSpanSortSpliceTwins(t *testing.T) {
+	type sample struct{ typ, x string }
+	grown := func(typ, a, b string) string { // spare capacity: built by push_in_place
+		return `func() { a := ` + typ + `; for i := 0; i < 11; i++ { a.push_in_place(if i % 3 == 0 then ` + a + ` else ` + b + `) }; return a }()`
+	}
+	samples := []sample{
+		{"array", `[]`}, {"array", `[1]`}, {"array", `[1, 2, 3]`}, {"array", `[1, 1, 2, 3, 1, 3, 2, 1, 1]`},
+		{"array", `[undefined, 1, undefined, 2, undefined]`}, {"array", `array(0..1500) + array(1500..0) + [1, 1]`},
+		{"array", `[[2], 1, "a", [1], 1, "a"]`}, {"array", grown("[]", "1", "2")},
+		{"bytes", `bytes("")`}, {"bytes", `bytes("a")`}, {"bytes", `bytes(" aab ca\x00")`}, {"bytes", `bytes("aabca")`},
+		{"bytes", `bytes("ab") + bytes("cab") * 700 + bytes("a")`}, {"bytes", grown(`bytes("")`, "b'a'", "b'c'")},
+		{"runes", `runes("")`}, {"runes", `runes("a")`}, {"runes", `runes(" aab ca\x00")`}, {"runes", `runes("aabca")`},
+		{"runes", `runes("ab") + runes("cab") * 700 + runes("a")`}, {"runes", grown(`runes("")`, "'a'", "'c'")},
+	}
+	calls := map[string][]string{
+		"array": {`trim()`, `trim(1)`, `trim(1, undefined)`, `trim_start(1)`, `trim_end(1)`, `trim(9)`, `trim(x...)`,
+			`trim_if(e => { LOG.push_in_place(e); return e == 1 || e == undefined })`,
+			`trim_start_if((i, e) => { LOG.push_in_place(i); return i < 2 })`,
+			`trim_end_if(e => { LOG.push_in_place(e); return true })`,
+			`remove_prefix([1])`, `remove_prefix([1], [1, 1], [1, 1, 2])`, `remove_suffix([1, 1], [9])`, `remove_prefix([])`,
+			`remove_prefix(x)`, `remove_suffix(x)`,
+			`sort()`, `rsort()`, `sort_by(e => { LOG.push_in_place(e); return type_name(e) })`,
+			`rsort_by(e => { LOG.push_in_place(e); return type_name(e) })`,
+			`sort_by(e => type_name(e), (i, e) => { LOG.push_in_place(i); return i % 3 })`,
+			`sort_with((a, b) => { LOG.push_in_place([a, b]); return type_name(a) < type_name(b) })`,
+			`replace(1, 7)`, `replace(9, 7)`, `replace(1, [1])`, `replace(x, 7)`, `replace([1], 7)`,
+			`replace_if((i, e) => { LOG.push_in_place(i); return i % 2 == 0 }, 7)`,
+			`replace_if(e => { LOG.push_in_place(e); return true }, undefined)`,
+			`splice()`, `splice(0)`, `splice(x.len() / 2)`, `splice(0, 1)`, `splice(x.len() / 2, 2, 7, 8, 9)`,
+			`splice(x.len() / 2, 9, 7)`, `splice(0, 0, x...)`, `splice(x.len(), 0, x...)`, `splice(x.len() / 3, 1, 7, 7)`,
+			`splice(-x.len(), x.len())`, `splice(x.len(), 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12)`},
+		"bytes": {`trim()`, `trim("a")`, `trim(b'a', " ")`, `trim_start("a")`, `trim_end("a")`, `trim("z")`, `trim(x)`,
+			`trim_if(e => { LOG.push_in_place(e); return e == b'a' })`,
+			`trim_start_if((i, e) => { LOG.push_in_place(i); return i < 2 })`,
+			`trim_end_if(e => { LOG.push_in_place(e); return true })`,
+			`remove_prefix("a")`, `remove_prefix("a", "aa", "aab")`, `remove_suffix("ca", "z")`, `remove_prefix("")`,
+			`remove_prefix(x)`, `remove_suffix(x)`, `remove_prefix(x.slice_view(0, 1))`,
+			`splice()`, `splice(0)`, `splice(x.len() / 2)`, `splice(0, 1)`, `splice(x.len() / 2, 2, "xy", b'z', 'é')`,
+			`splice(x.len() / 2, 9, "q")`, `splice(0, 0, x)`, `splice(x.len(), 0, x)`, `splice(x.len() / 3, 1, x, x)`,
+			`splice(0, 1, x.slice_view(0, 1))`, `splice(1, 0, x.slice_view(x.len() - 2, x.len()))`,
+			`splice(0, 2, x.slice_view(x.len() / 2, x.len()))`, `splice(-x.len(), x.len())`,
+			`splice(x.len(), 0, "abcdefghijklmnopq")`},
+	}
+	calls["runes"] = slices.Clone(calls["bytes"])
+	calls["runes"][7] = `trim_if(e => { LOG.push_in_place(e); return e == 'a' })`
+	for _, s := range samples {
+		for _, call := range calls[s.typ] {
+			if strings.Contains(call, "slice_view") && (strings.HasPrefix(s.x, s.typ+`("")`) || strings.HasPrefix(s.x, s.typ+`("a")`)) {
+				continue // no view of two elements on a shorter receiver
+			}
+			m, rest, _ := strings.Cut(call, "(")
+			pure := strings.ReplaceAll(call, "LOG", "lp")
+			twin := m + "_in_place(" + strings.ReplaceAll(rest, "LOG", "lt")
+			// where the pure form raises (sort on mixed types, …), the twin raises the same kind, untouched
+			expectRun(t, `attempt := func(f) any result { defer func(){ e := recover(); if e != undefined { result = ["raised", e.kind()] } }(); result = ["ok", f()] }
+lp := []; lt := []; x := `+s.x+`; b := x; c := copy(x)
+p := attempt(func(){ return x.`+pure+` })
+r := attempt(func(){ return x.`+twin+` })
+require(p[0] == r[0] && lp == lt, [p, r, lp, lt])
+if p[0] == "ok" {
+	require(x == p[1] && b == p[1] && r[1] == p[1], [x, p])
+} else {
+	require(p[1] == r[1] && x == c && b == c, [p, r, x])
+}
+out = true`, nil, true)
+		}
+	}
+
+	// a refusal leaves the receiver (and an alias of it) untouched
+	const try = `try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e.kind() } }(); f(); result = "NO RAISE" }
+`
+	for _, c := range []struct{ x, call, kind string }{
+		{`[1, 2, 3, 1]`, `trim_in_place(1, len)`, "invalid_argument_type"},
+		{`[1, 2, 3, 1]`, `trim_if_in_place(e => { require(e != 3, e); return e == 1 })`, "requirement"},
+		{`[1, 2, 3, 1]`, `trim_start_if_in_place(e => { require(e != 2, e); return e == 1 })`, "requirement"},
+		{`[1, 2, 3, 1]`, `trim_end_if_in_place(e => { require(e != 3, e); return e == 1 })`, "requirement"},
+		{`[1, 2, 3, 1]`, `remove_prefix_in_place(1)`, "invalid_argument_type"},
+		{`[1, 2, 3, 1]`, `remove_suffix_in_place([1], len)`, "invalid_argument_type"},
+		{`[1, "a", 2]`, `sort_in_place()`, "invalid_binary_operator"},
+		{`[1, len, 2]`, `rsort_in_place()`, "invalid_binary_operator"},
+		{`[1, 2, 3, 1]`, `sort_by_in_place(e => { require(e != 3, e); return e })`, "requirement"},
+		{`[1, 2, 3, 1]`, `sort_by_in_place(e => if e == 3 then "a" else e)`, "invalid_binary_operator"},
+		{`[1, 2, 3, 2]`, `rsort_by_in_place(e => e % 2, e => if e == 3 then "a" else e)`, "invalid_binary_operator"},
+		{`[1, 2, 3, 1]`, `sort_by_in_place(1)`, "invalid_argument_type"},
+		{`[1, 2, 3, 1]`, `sort_with_in_place((a, b) => 1)`, "invalid_argument_type"},
+		{`[1, 2, 3, 1]`, `sort_with_in_place((a, b) => { require(a != 3 && b != 3, a); return a < b })`, "requirement"},
+		{`[1, 2, 3, 1]`, `replace_in_place(len, 0)`, "invalid_argument_type"},
+		{`[1, 2, 3, 1]`, `replace_if_in_place(e => { require(e != 3, e); return e == 1 }, 0)`, "requirement"},
+		{`[1, 2, 3, 1]`, `splice_in_place(9, 1)`, "index_out_of_bounds"},
+		{`[1, 2, 3, 1]`, `splice_in_place(0, -1, 5)`, "invalid_value"},
+		{`[1, 2, 3, 1]`, `splice_in_place("a", 1)`, "invalid_argument_type"},
+		{`bytes("aaba")`, `trim_in_place(300)`, "invalid_argument_type"},
+		{`bytes("aaba")`, `trim_in_place("a", len)`, "invalid_argument_type"},
+		{`bytes("aaba")`, `trim_if_in_place(e => { require(e != b'b', e); return e == b'a' })`, "requirement"},
+		{`bytes("aaba")`, `remove_prefix_in_place(len)`, "invalid_argument_type"},
+		{`bytes("aaba")`, `splice_in_place(0, 0, 300)`, "invalid_value"},
+		{`bytes("aaba")`, `splice_in_place(0, 1, "a", [1])`, "invalid_argument_type"},
+		{`bytes("aaba")`, `splice_in_place(9, 0)`, "index_out_of_bounds"},
+		{`runes("aaba")`, `trim_in_place(5)`, "invalid_argument_type"},
+		{`runes("aaba")`, `trim_if_in_place(e => { require(e != 'b', e); return e == 'a' })`, "requirement"},
+		{`runes("aaba")`, `remove_suffix_in_place(len)`, "invalid_argument_type"},
+		{`runes("aaba")`, `splice_in_place(0, 0, -1)`, "invalid_value"},
+		{`runes("aaba")`, `splice_in_place(0, 1, "a", len)`, "invalid_argument_type"},
+	} {
+		expectRun(t, try+`x := `+c.x+`; b := x; c := copy(x)
+k := try(func(){ x.`+c.call+` })
+require(k == "`+c.kind+`", k)
+require(x == c && b == c, [x, c])
+out = true`, nil, true)
+	}
+
+	// a length-keeping twin writes through a view into its source; a length-changing one refuses the view
+	for _, c := range []struct{ call, want string }{
+		{`sort_in_place()`, `[5, 1, 2, 3, 4, 0]`},
+		{`rsort_in_place()`, `[5, 4, 3, 2, 1, 0]`},
+		{`sort_by_in_place(e => -e)`, `[5, 4, 3, 2, 1, 0]`},
+		{`rsort_by_in_place(e => -e)`, `[5, 1, 2, 3, 4, 0]`},
+		{`sort_with((a, b) => a < b)`, `[5, 4, 3, 2, 1, 0]`}, // the pure form leaves the source alone
+		{`sort_with_in_place((a, b) => a < b)`, `[5, 1, 2, 3, 4, 0]`},
+		{`replace_in_place(3, 9)`, `[5, 4, 9, 2, 1, 0]`},
+		{`replace_if_in_place(e => e % 2 == 0, 9)`, `[5, 9, 3, 9, 1, 0]`},
+	} {
+		expectRun(t, `src := [5, 4, 3, 2, 1, 0]; w := src.slice_view(1, 5); w.`+c.call+`
+require(src == `+c.want+`, src)
+out = true`, nil, true)
+	}
+	for _, x := range []string{`[1, 2, 1]`, `bytes("aba")`, `runes("aba")`} {
+		for _, call := range []string{`trim_in_place(1)`, `trim_if_in_place(e => true)`, `remove_prefix_in_place(x)`,
+			`splice_in_place(0, 1)`, `splice_in_place(0, 0, x)`} {
+			if x[0] != '[' {
+				call = strings.ReplaceAll(call, "trim_in_place(1)", `trim_in_place("a")`)
+			}
+			expectRun(t, try+`x := `+x+`; c := copy(x); w := x.slice_view(0, 2)
+k := try(func(){ w.`+call+` })
+require(k == "not_resizable", k)
+require(x == c, x)
+out = true`, nil, true)
+		}
+	}
+
+	// P-31: a callback that changes the receiver leaves the result unspecified, never a Go panic
+	for _, x := range []string{`[1, 2, 3, 4]`, `bytes("abcd")`, `runes("abcd")`} {
+		calls := []string{"trim_if_in_place(e => { CHANGE; return true })",
+			"trim_start_if_in_place(e => { CHANGE; return true })", "trim_end_if_in_place(e => { CHANGE; return true })"}
+		if x[0] == '[' {
+			calls = append(calls, "sort_by_in_place(e => { CHANGE; return e })", "rsort_by_in_place(e => { CHANGE; return e })",
+				"sort_with_in_place((a, b) => { e := a; CHANGE; return a < b })",
+				"replace_if_in_place(e => { CHANGE; return e % 2 == 0 }, 0)")
+		}
+		for _, call := range calls {
+			for _, change := range []string{`x.remove_in_place(e)`, `x.push_in_place(e, e, e, e, e)`, `x.keep_if_in_place(z => false)`} {
+				// a raise is a result too (a removed element reads as undefined): only a fatal stop or a panic fails
+				expectRun(t, try+`x := `+x+`; try(func(){ x.`+strings.ReplaceAll(call, "CHANGE", change)+` }); out = true`, nil, true)
+			}
+		}
+	}
+}

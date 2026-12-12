@@ -350,3 +350,27 @@ func Compact[T any](elems []T, keep Bits) int {
 	}
 	return w
 }
+
+// Permute rearranges elems in place so that position k holds the element that was at order[k]: a gather (out[k] =
+// elems[order[k]]) without the new slice — the write step of a sort's _in_place twin, after StableOrder decided.
+// order must be a permutation of 0 … len(elems)-1; it is consumed (each entry is marked done by complementing it).
+// Every cycle of the permutation is followed once, one element held aside per cycle.
+func Permute[T any](elems []T, order []int) {
+	for k := range order {
+		if order[k] < 0 {
+			continue
+		}
+		held := elems[k]
+		j := k
+		for {
+			next := order[j]
+			order[j] = ^next
+			if next == k {
+				elems[j] = held
+				break
+			}
+			elems[j] = elems[next]
+			j = next
+		}
+	}
+}

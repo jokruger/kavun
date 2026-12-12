@@ -127,3 +127,34 @@ func TestOverlaps(t *testing.T) {
 		}
 	}
 }
+
+// TestPermute pins the in-place gather of the sort twins against the gather it replaces, on identity, reversed,
+// rotated and scattered orders, including fixed points among longer cycles.
+func TestPermute(t *testing.T) {
+	for _, n := range []int{0, 1, 2, 3, 7, 64, 1025} {
+		orders := map[string][]int{"identity": {}, "reversed": {}, "rotated": {}, "scattered": {}}
+		for i := range n {
+			orders["identity"] = append(orders["identity"], i)
+			orders["reversed"] = append(orders["reversed"], n-1-i)
+			orders["rotated"] = append(orders["rotated"], (i+1)%n)
+			orders["scattered"] = append(orders["scattered"], (i*7+3)%n)
+		}
+		if n%7 == 0 {
+			delete(orders, "scattered") // (i*7+3) % n is no permutation then
+		}
+		for kind, order := range orders {
+			elems := make([]string, n)
+			for i := range elems {
+				elems[i] = strings.Repeat("x", i)
+			}
+			want := make([]string, n)
+			for k, i := range order {
+				want[k] = elems[i]
+			}
+			Permute(elems, slices.Clone(order))
+			if !slices.Equal(elems, want) {
+				t.Errorf("n=%d %s: Permute = %v; want %v", n, kind, elems, want)
+			}
+		}
+	}
+}

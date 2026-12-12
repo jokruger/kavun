@@ -1428,11 +1428,23 @@ func bytesOctetSet(name, test string, args []Value) ([]byte, error) {
 }
 
 // bytesTrimmed answers the receiver without its leading (start) and/or trailing (end) octets that belong to the
-// set. The name is the member called and test its test form, for the errors (bytesOctetSet).
+// set (bytesTrimSpan), in a new slice.
 func bytesTrimmed(name, test string, v Value, args []Value, start, end bool) ([]byte, error) {
-	set, err := bytesOctetSet(name, test, args)
+	elems, lo, hi, err := bytesTrimSpan(name, test, v, args, start, end)
 	if err != nil {
 		return nil, err
+	}
+	return slices.Clone(elems[lo:hi]), nil
+}
+
+// bytesTrimSpan answers the receiver's elements and the bounds [lo, hi) of what remains without the leading (start)
+// and/or trailing (end) octets that belong to the set: trim's (+ _start, _end) decision, shared by the pure form
+// and the _in_place twin (bytesKeepSpan). The name is the member called and test its test form, for the errors
+// (bytesOctetSet).
+func bytesTrimSpan(name, test string, v Value, args []Value, start, end bool) ([]byte, int, int, error) {
+	set, err := bytesOctetSet(name, test, args)
+	if err != nil {
+		return nil, 0, 0, err
 	}
 	inSet := func(e byte) bool {
 		if len(args) == 0 {
@@ -1452,7 +1464,41 @@ func bytesTrimmed(name, test string, v Value, args []Value, start, end bool) ([]
 			hi--
 		}
 	}
-	return slices.Clone(elems[lo:hi]), nil
+	return elems, lo, hi, nil
+}
+
+// bytesSpliceInto is the write of splice_in_place, once every argument is read: elems[start:end] replaced by items
+// in the receiver's own storage when the result fits its capacity — the tail moved (copy is overlap-safe), the
+// items copied in — and otherwise in one new backing array grown as append grows it. When the result fits, items
+// that share the receiver's storage (a bytes argument that is the receiver or a view of it) are copied first, so
+// that moving the tail cannot change them; a new backing array leaves the old one intact.
+func bytesSpliceInto(o *Bytes, start, end int, items []byte) {
+	elems := o.Elements
+	n := len(elems) - (end - start) + len(items)
+	if n > cap(elems) {
+		out := slices.Grow(elems[:start], n-start)[:n]
+		copy(out[start:], items)
+		copy(out[start+len(items):], elems[end:])
+		o.Set(out)
+		return
+	}
+	if seq.Overlaps(items, elems) { // the in-place moves below would overwrite items read from the receiver
+		items = slices.Clone(items)
+	}
+	out := elems[:n]
+	copy(out[start+len(items):], elems[end:])
+	copy(out[start:], items)
+	o.Set(out)
+}
+
+// bytesKeepSpan installs the span elems[lo:hi] — of the receiver's storage as a twin captured it at entry — as the
+// receiver's body, in the same storage: moved down to the front when lo > 0. The cut of trim, trim_if,
+// remove_prefix and remove_suffix (+ _start, _end) in place.
+func bytesKeepSpan(o *Bytes, elems []byte, lo, hi int) {
+	if lo > 0 {
+		copy(elems, elems[lo:hi])
+	}
+	o.Set(elems[:hi-lo])
 }
 
 // bytesAnchoredRun answers the length of the longest run of the argument set found at the start (or, with suffix,
