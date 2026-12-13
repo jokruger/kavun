@@ -354,7 +354,9 @@ pass the twin exists to avoid — so only the call is guaranteed: a bad call, th
 script that recovers from a raise mid-pass rebuilds the value or uses the non-mutating member, which keeps the
 receiver as it was. The suffix itself is required because a caller
 trusts what a call does to a shared container by reading its name, and the optimizer folds every member it may treat
-as pure: an unsuffixed mutating member would be folded away.
+as pure: an unsuffixed mutating member would be folded away. The twin is spelled as a name, not a call syntax, because
+twins are a selected set with their own contracts (P-31, P-32): a modifier applicable to every member would promise a
+twin that does not exist.
 
 ```go
 x := [2, 1]

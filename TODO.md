@@ -227,9 +227,6 @@ The claim is made (`docs/cheatsheet.md`) and a probe held; missing are the scope
 - **T074** · Generators / `yield` — sugar over the iterator protocol; no new impurity category.
 - **T075** · Enums — builtin and script-defined; constructors from string and from identifier (compiler level);
   rounding strategies etc. become enums.
-- **T162** · A syntax for in-place calls — in place of the `_in_place` suffix (precedent, not verified here: Ruby / Julia
-  `xs.sort!`), which would halve the member tables and keep the twin rule in one place. An idea, not designed:
-  the syntax, how it reads after `_if` / `_by`, and the optimizer's purity derivation from the name.
 - **T185** · `byte * byte`, `byte / byte`, `byte % byte` raise — though a byte with a byte is modular for `+`,
   `-`, the bitwise operators and the shifts, and `byte * int` answers an int. Decide: modular `* / %` (P-20), or
   keep refusing and state why on the byte page.
@@ -301,9 +298,6 @@ The claim is made (`docs/cheatsheet.md`) and a probe held; missing are the scope
   flag an `_in_place` call on a parameter that may have been converted.
 - **T201** · NOTE, not a task: a union may repeat a type — `int | int x` is accepted everywhere (counted once, at
   its first place). Harmless today; refuse it, or let a type alias (T188) expand into a list that repeats.
-- **T091** · Compiler-enforced `_in_place` contract — a script function may mutate an argument's shared body
-  only if its own name ends in `_in_place`. Needs sound alias tracing (interprocedural, callbacks unprovable
-  by default); a host-configurable compile check defaulting to on, unprovable = compile error.
 
 ## 11. Standard library
 
