@@ -79,7 +79,8 @@ const (
 	FString     = 144 // f"..."
 	DateString  = 145 // d"..."
 	UUIDString  = 146 // uuid"..."
-	// 147..152 are reserved for future literal types
+	RegexString = 147 // re"..."
+	// 148..152 are reserved for future literal types
 	// 153: Literals block end
 
 	// 154: Keywords block start

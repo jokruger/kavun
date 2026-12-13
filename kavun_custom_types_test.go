@@ -1217,7 +1217,7 @@ func TestModuleOwnedTypeNames(t *testing.T) {
 	for name, id := range map[string]uint8{
 		"fin.year_fraction": value.FinYearFraction, "fin.tiered_rates": value.FinTieredRates,
 		"fin.tiered_charges": value.FinTieredCharges, "fin.dated_rates": value.FinDatedRates,
-		"fin.dated_charges": value.FinDatedCharges, "fs.file": value.FsFile, "re.pattern": value.RePattern,
+		"fin.dated_charges": value.FinDatedCharges, "fs.file": value.FsFile,
 		"exec.command": value.ExecCommand, "exec.process": value.ExecProcess, "rand.generator": value.RandGenerator,
 	} {
 		ids, ok := core.LookupTypeName(name)

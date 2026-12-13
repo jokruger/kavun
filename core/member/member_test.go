@@ -69,7 +69,7 @@ func TestBuiltinBinding(t *testing.T) {
 		name string
 	}{
 		{members.IsTrue, "is_true"}, {members.Len, "len"}, {members.Repeat, "repeat"}, {members.PID, "pid"},
-		{members.Pattern, "pattern"}, {members.IsNaN, "is_nan"}, {members.Max, "max"}, {members.String, "string"},
+		{members.Escape, "escape"}, {members.IsNaN, "is_nan"}, {members.Max, "max"}, {members.String, "string"},
 		{members.HTMLEscape, "html_escape"}, {members.Seconds, "seconds"},
 	}
 	for _, c := range cases {

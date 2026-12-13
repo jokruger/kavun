@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -117,6 +118,17 @@ func (c *Compiler) compileExpression(node ast.Expression, name string) (err erro
 	case *scalar.UUID:
 		i := c.addStaticUUID(node.Value)
 		_, err = c.emit(node, NewLoadStaticUUID(i))
+		if err != nil {
+			return err
+		}
+
+	case *scalar.Regex:
+		i, rerr := c.addStaticRegex(node.Pattern, node.Compiled)
+		if rerr != nil {
+			// the parser compiled the pattern already; a node built otherwise is refused here
+			return c.errorf(node, "illegal regex literal: %s", rerr.Error())
+		}
+		_, err = c.emit(node, NewLoadStaticRegex(i))
 		if err != nil {
 			return err
 		}
@@ -3355,6 +3367,17 @@ func (c *Compiler) addStaticUUID(v uuid.UUID) int {
 		c.printTrace(fmt.Sprintf("CONST %04d uuid(%q)", n, v.String()))
 	}
 	return n
+}
+
+func (c *Compiler) addStaticRegex(src string, compiled *regexp.Regexp) (int, error) {
+	if c.parent != nil {
+		return c.parent.addStaticRegex(src, compiled)
+	}
+	n, err := c.sb.AddRegex(src, compiled)
+	if err == nil && c.trace != nil {
+		c.printTrace(fmt.Sprintf("CONST %04d re%q", n, src))
+	}
+	return n, err
 }
 
 func (c *Compiler) addStaticRange(v core.IntRange) int {

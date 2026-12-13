@@ -41,14 +41,15 @@ const (
 	ParseTime = 119
 	ParseDate = 120
 	Uuid      = 121
-	// 122…144 reserved
+	Regex     = 122
+	// 123…144 reserved
 
 	// collections — size, search, callbacks (array, bytes, runes, string, range, dict)
-	Len            = 145
-	IsEmpty        = 146
-	Contains       = 147
-	Index          = 148
-	Find           = 149
+	Len      = 145
+	IsEmpty  = 146
+	Contains = 147
+	Index    = 148
+	// Find = 149 — retired
 	Count          = 150
 	All            = 151
 	Any            = 152
@@ -365,9 +366,11 @@ const (
 	HTMLEscape = 602
 	// 603…608 reserved
 
-	// module re
-	Pattern = 609
-	// 610…616 reserved
+	// module regex
+	// Pattern = 609 — retired
+	Escape = 610
+	Number = 611
+	// 612…616 reserved
 
 	// module base64
 	URLEncode    = 617
@@ -614,7 +617,7 @@ const (
 	ModePerm          = 934
 	// 935…944 reserved
 
-	// module-owned types — re.pattern, fs.file, exec.command, exec.process
+	// module-owned types and regex — regex, fs.file, exec.command, exec.process
 	Match          = 945
 	Close          = 946
 	Write          = 947
@@ -633,7 +636,12 @@ const (
 	Process        = 960
 	SetDir         = 961
 	SetPath        = 962
-	// 963…976 reserved
+	HasMatch       = 963
+	IsFullMatch    = 964
+	MatchFirst     = 965
+	MatchFull      = 966
+	MatchAll       = 967
+	// 968…976 reserved
 
 	// uuid
 	Version       = 977

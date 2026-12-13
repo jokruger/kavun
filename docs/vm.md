@@ -33,7 +33,7 @@ Each bytecode instruction has fixed size: 8 bytes total.
 - Maximum length of a count-driven sequence allocation is `4294967296` elements. It bounds the
   allocation a *count* asks for — `repeat(n)`, its `*` operator form, and `pad_start(n)` / `pad_end(n)`
   on `array`, `string`, `runes` and `bytes`, materializing a `range`'s elements (`array()`, `join()`,
-  `for_each`, … — see the range page), `rand.generator`'s `draw_bytes(n)` / `draw_perm(n)` and a `re.pattern`'s
+  `for_each`, … — see the range page), `rand.generator`'s `draw_bytes(n)` / `draw_perm(n)` and a `regex`'s
   replacement expansion, the keys of a key list whose lists hold them (`a[?0..n]`), the keys and values of a
   multi-write (`a[0..n] = v`, checked only once `v` holds as many positions) — and a count past it raises a
   catchable `invalid_value` rather than panicking the host. It is not a limit on a sequence's length: a
@@ -242,7 +242,7 @@ little-endian:
   meaning (an operand layout, a moved or reused id or slot, a new field of `Bytecode`/`core.CompiledFunction` — its
   `core.FunctionProto` and `core.FuncInfo` included — or a change to an existing field of any of them or of
   `core.Static`, the envelope or gob format). A behaviour fix bumps nothing.
-  This engine's core version is 8.0.
+  This engine's core version is 9.0.
 - **host version** — `core.SetHostVersion`, the embedder's, by the same two rules for its own types, modules and
   grant policy. `0.0` means unset, which is legal only while no embedder type or module is registered.
 
@@ -354,6 +354,12 @@ int q, int r = v:       <v> UNPACK(2) CHECK_TYPE(0, q) CHECK_TYPE(1, r) STORE_GL
 folded — once each, whatever spelling the source used. `LoadStaticUUID` pushes an immutable value pointing at the
 entry itself, allocating nothing; `Times` and `LoadStaticTime` work the same way for `t"…"`.
 
+`Regexes` holds one compiled pattern (`*core.Regex`) per distinct regex source — a `re"…"` literal, or a `regex(…)`
+the optimizer folded — keyed on the source as written. `LoadStaticRegex` pushes an immutable value pointing at the
+entry itself, so every evaluation of one literal answers the same shared value, allocating nothing. The bytecode
+carries each entry as its source; decoding compiles it again, and a source that does not compile is a decode error
+(`vm.ErrNotBytecode`).
+
 `CompiledFunctions` holds one entry per function literal (and per imported source module's body): a
 `core.CompiledFunction` whose `*core.FunctionProto` carries everything static — with a nil `Free`:
 
@@ -383,7 +389,7 @@ records type ids (in the static pool's primitives) and builtin-function slots, s
 | --- | --- |
 | 0–15 | data-only primitives: `undefined` 0 (must be zero), `bool`, `byte`, `rune`, `int`, `float`, `date`; the rest reserved. Contiguous from 0: only these go into the static pool as primitives |
 | 16–31 | internal values and callables: value pointer, builtin function, builtin closure, compiled function, bound member, format spec |
-| 32–47 | heap scalars: `string`, `decimal`, `time`, `error`, `uuid` |
+| 32–47 | heap scalars: `string`, `decimal`, `time`, `error`, `uuid`, `regex` |
 | 48–79 | containers: `array`, `dict`, `record`, `range`, `bytes`, `runes`; the rest reserved for planned containers and vectors |
 | 80–111 | iterators, each at its container's id + 32 |
 | 112–143 | builtin module types |
@@ -391,6 +397,6 @@ records type ids (in the static pool's primitives) and builtin-function slots, s
 | 192–255 | embedder types (`kavun.UserDefinedType` is 192) |
 
 The language owns ids 0–191, embedders 192–255. Ids 112–191 are frozen: allocated alphabetically on first use,
-then append-only, never renumbered. A builtin module's id is its type id (`ImportBuiltinModule`'s `Op3`); its
-functions live in `core.BuiltinFunctions` at slot *type id* × `core.ModuleSlotSize` (128) + their index, and the
-global builtins use slot base 0.
+then append-only, never renumbered; a retired id stays allocated and is never reused (today 124 and 152). A
+builtin module's id is its type id (`ImportBuiltinModule`'s `Op3`); its functions live in `core.BuiltinFunctions`
+at slot *type id* × `core.ModuleSlotSize` (128) + their index, and the global builtins use slot base 0.

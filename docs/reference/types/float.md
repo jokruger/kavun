@@ -232,12 +232,22 @@ result past int's range raise.
 
 ## Parsing text into float
 
+Text is data, read by the grammar [`decimal(s)`](decimal.md) reads: an optional sign, digits with an
+optional fraction (`1`, `1.5`, `.5`, `1.`), an optional exponent in either case (`1e3`, `2.5E-3`); plus `inf` /
+`infinity` / `nan` in any case, the infinities with an optional sign. Literal syntax is not read: no underscores,
+no hex floats, no `f` suffix, no surrounding space.
+
 ```go
 float("1.5")           // => 1.5
+float(".5")            // => 0.5
+float("-1.5E3")        // => -1500.0
 float("inf")           // => +Inf — a parse is not arithmetic; the value is legal
 float("nan")           // => NaN
 float("abc")           // Error: conversion: cannot convert string to float
 float("1e309")         // Error: conversion: cannot convert string to float — not representable
+float("1_000")         // Error: conversion: cannot convert string to float — underscores are literal syntax
+float("0x1p-2")        // Error: conversion: cannot convert string to float — so are hex floats
+"1_000".float(0.0)     // => 0.0
 "abc".float(0.0)       // => 0.0 — the member's default rescues bad data
 undefined.float(1.0)   // => 1.0 — the maybe-missing form
 float(3)               // => 3.0

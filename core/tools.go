@@ -1453,7 +1453,7 @@ func CallMemberByLookup(vm VM, v Value, name string, args []Value) (Value, error
 		return d.Methods[id].Call(vm, v, id, args)
 	}
 	err := errs.NewInvalidMethodError(name, v.TypeName())
-	err.Hint = unknownMemberHint(v.Type, rowTypeName(v), name)
+	err.Hint = memberMissHint(v, name)
 	return Undefined, err
 }
 
@@ -1576,7 +1576,7 @@ func MissError(v Value, k Value, selector bool) error {
 			return e
 		}
 		e := errs.NewInvalidSelectorError(v.TypeName(), k.String())
-		e.Hint = unknownMemberHint(v.Type, rowTypeName(v), name)
+		e.Hint = memberMissHint(v, name)
 		return e
 	}
 	if v.IsPositional() {

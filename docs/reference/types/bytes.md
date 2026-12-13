@@ -433,6 +433,7 @@ body                            // => bytes([100, 97, 116, 97])
 - [`push_first_in_place(byte ...items) bytes`](#push_first_in_place)
 - [`push_in_place(byte ...items) bytes`](#push_in_place)
 - [`reduce(any init, function fn) any`](#reduce)
+- [`regex([regex ?default]) regex ?value`](#regex)
 - [`remove(bytes x, bytes ...more) bytes`](#remove)
 - [`remove_if(function pred) bytes`](#remove_if)
 - [`remove_if_in_place(function pred) bytes`](#remove_if_in_place)
@@ -1142,6 +1143,17 @@ The callback gets `(acc, element)`, or `(acc, index, element)` when it does not 
 
 ```go
 bytes("abc").reduce(0, func(acc, x) { return acc + x.int() })           // => 294 — the checksum spelling
+```
+
+<a id="regex"></a>
+### `regex([regex ?default]) regex ?value`
+
+Compile the octets, read as text, as a [`regex`](regex.md), as `regex(b)` does; a pattern that does not compile — one that is not valid UTF-8 included — raises `conversion` unless a default is given.
+
+```go
+bytes("[0-9]+").regex()      // => regex("[0-9]+")
+b"a\xffb".regex()            // Error: conversion
+b"(".regex(undefined)        // => undefined
 ```
 
 <a id="remove"></a>

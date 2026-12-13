@@ -58,7 +58,7 @@ int n = 10        // typed: n only ever holds an int — every store is checked
 int t = true      // 1: a bool widens to an int (the variable holds the converted value)
 int | string id = 7
 float | int r = 3 // 3: a listed type is kept as is; else the first listed type that accepts it converts
-re.pattern ?p     // a module-owned type by its full name; a host type by the name the host registered
+rand.generator ?g // a module-owned type by its full name; a host type by the name the host registered
 int ?m            // '?': may have no value (undefined); `int k` alone is a compile error
 // int | undefined u, any | int a, number x: compile errors -- '?' goes on the name, any takes no other type,
 // there are no family names. Widening (types.md, the one table for operators, parameters and declarations):
@@ -124,6 +124,7 @@ Builtins (`len`, `int`, `range`, ...) behave like pre-seeded globals — shadow 
 | `time`    | `t"2024-01-01"`         | value        | instant in time                    |
 | `date`    | `d"2024-01-01"`         | value        | civil day, no clock or zone        |
 | `uuid`    | `uuid"f81d4fae-7dec-11d0-a765-00a0c91e6bf6"` | value | RFC 9562 identifier, 16 octets |
+| `regex`   | `re"[0-9]+"`            | value        | compiled RE2 pattern; raw literal  |
 | `array`   | `[1, 2, 3]`             | reference    | heterogeneous, ordered             |
 | `record`  | `{a: 1, b: 2}`          | reference    | dot + index access, fields only    |
 | `dict`    | `dict({a: 1})`          | reference    | index access only (`.` = methods)  |
@@ -148,7 +149,7 @@ freeze_shallow(x) // x's header marked immutable (array/dict/record); shares the
 
 ```go
 // falsy: undefined, false, 0, 0.0, decimal(0), "", [], {}, dict(), range(), time() (the unix epoch), date() (1970-01-01),
-//        uuid() (the Nil uuid)
+//        uuid() (the Nil uuid), regex() (the empty pattern)
 // every error value is TRUTHY; asking NaN for its truth RAISES (an error state has no truth value)
 // a function has no truth value either: if f, !f, if f then a else b RAISE -- presence is f != undefined
 // two spellings: x.is_true() member, is_true(x) free
@@ -511,12 +512,12 @@ m := import("math_utils")
 m.square(4)   // 16
 ```
 
-Builtin modules: `io`, `math`, `os`, `fs`, `exec`, `path`, `re`, `clock`, `json`, `base64`, `hex`, `rand`, `fin`, `uuid`.
+Builtin modules: `io`, `math`, `os`, `fs`, `exec`, `path`, `regex`, `clock`, `json`, `base64`, `hex`, `rand`, `fin`, `uuid`.
 
 ```go
 io := import("io");       io.print("sum:", 20 + 22); io.write("no newline"); line := io.read_line("")
 math := import("math");   math.hypot(3, 4)  // sqrt, pow, ln, round(n, mode) are float members: 144.0.sqrt()
-re := import("re");       re.pattern("[0-9]+").match("abc123")
+re := import("regex");    regex(f"^{re.escape(s)}$"); re.date.match_all(text)  // bound as re: regex(s) stays the conversion
 json := import("json");   json.encode({a: 1})
 clock := import("clock"); clock.now()  // durations are int members: 30.seconds(), d.in_hours(), "1h".nanoseconds()
 rand := import("rand");   g := rand.generator(1); g.draw_int(1, 7); [1, 2, 3].shuffle(g)  // os.rand_generator(): entropy
@@ -684,8 +685,8 @@ shared immutable value (`type_name(b"ab")` is `"immutable-bytes"`); `[...]` and 
 they are **built at run time** — a fresh, mutable body per evaluation. `bytes`/`runes` are mutable *types*:
 only their literal form is constant.
 
-`bool`, `byte`, `rune`, `int`, `float`, `decimal`, `time`, `date`, `uuid`, `string`, `runes`, `bytes`, `array`, `dict` are all
-callable as top-level conversion functions: `T(x)` calls `x.T([default])`, so the two spellings agree wherever that
+`bool`, `byte`, `rune`, `int`, `float`, `decimal`, `time`, `date`, `uuid`, `regex`, `string`, `runes`, `bytes`,
+`array`, `dict` are all callable as top-level conversion functions: `T(x)` calls `x.T([default])`, so the two spellings agree wherever that
 member exists (a type without it raises; `record` has no members and converts through the free forms only); see
 [the builtins](reference/builtins.md) for the full 0-arg/1-arg/count rules and per-type outliers.
 
@@ -751,6 +752,28 @@ v7, v8, namespace_dns := import("uuid")
 v7(import("rand").generator(1), t"2026-01-02T03:04:05Z")   // seeded: reproducible, so predictable
 v8(namespace_dns, "www.example.com")              // uuid("5c146b14-3c52-8afd-938a-375d0df1fbf6") -- name-based, SHA-256
 import("os").uuid_v7()                            // carries its creation time: use uuid_v4() where that is sensitive
+```
+
+A `regex` is a compiled RE2 pattern (linear-time matching; no backreferences, no lookaround; flags inline, `(?i)`).
+It equals another regex with the same source. Results follow the subject: pieces in its text type (string / runes /
+bytes), positions in its own indices (symbols, runes, octets). Matching decodes UTF-8 on every subject; `\w \d \s \b`
+are ASCII, `\pL` and `(?i)` are Unicode.
+
+```go
+p := re"([a-z]+)([0-9]+)"                         // literal: raw, compiled by the compiler; a bad pattern is a parse error
+q := regex(prefix + "[0-9]+")                     // built at run time: a bad pattern raises conversion; "(".regex(undefined)
+p.has_match("ab12")  p.is_full_match("ab12")      // true true
+m := p.match_first("-- ab12")                     // {text, begin, end, groups, names}, frozen; a miss raises not_found
+m.begin  m.groups[1].text                         // 3 "ab" -- groups[0] is the whole match; named groups in m.names
+p.match_first("--", undefined)                    // undefined -- the default; match_full(s[, default]): the whole text
+p.match_all("ab12 cd34").map(m => m.text)         // ["ab12", "cd34"] -- [] when none; match_all(s, count)
+p.replace("ab12 cd34", "$2$1")                    // "12ab 34cd" -- $1, ${name}; replace(u"…", …) answers runes
+re",\s*".split("a, b,c")                          // ["a", "b", "c"] -- split(s, count); re"say \"hi\"": \" stays in
+re"b".match_first("éb").begin                     // 1 -- a symbol index; on bytes("éb") it is 2, an octet offset
+re := import("regex")                             // the helpers, bound as re: re"…" is unaffected (as regex it would shadow regex(s))
+re.escape("v1.2+")                                // "v1\\.2\\+" -- regex(f"^{re.escape(s)}$") matches exactly s
+re.int  re.number  re.date  re.time  re.uuid      // patterns of the text int(s), float(s)/decimal(s), date(s), … read
+re.date.match_all("2026-01-31, 2026-02-28").len() // 2 -- unanchored, no \b; is_full_match(s) asks for the whole text
 ```
 
 ## Decimal money math

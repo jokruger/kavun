@@ -50,7 +50,7 @@ const (
 	Time       = uint8(34)
 	Error      = uint8(35)
 	UUID       = uint8(36)
-	Reserved37 = uint8(37)
+	Regex      = uint8(37)
 	Reserved38 = uint8(38)
 	Reserved39 = uint8(39)
 	Reserved40 = uint8(40)
@@ -143,9 +143,9 @@ const (
 	ModuleOs     = uint8(121)
 	ModulePath   = uint8(122)
 	ModuleRand   = uint8(123)
-	ModuleRe     = uint8(124)
+	Reserved124  = uint8(124) // retired: re (replaced by the regex module and the builtin type regex)
 	ModuleUuid   = uint8(125)
-	Reserved126  = uint8(126)
+	ModuleRegex  = uint8(126)
 	Reserved127  = uint8(127)
 	Reserved128  = uint8(128)
 	Reserved129  = uint8(129)
@@ -174,7 +174,7 @@ const (
 	FinDatedCharges      = uint8(149) // fin.dated_charges
 	FsFile               = uint8(150) // fs.file
 	RandGenerator        = uint8(151) // rand.generator
-	RePattern            = uint8(152) // re.pattern
+	Reserved152          = uint8(152) // retired: re.pattern (replaced by the builtin type regex)
 	ExecCommand          = uint8(153) // exec.command
 	Reserved154          = uint8(154)
 	Reserved155          = uint8(155)

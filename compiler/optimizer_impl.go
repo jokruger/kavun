@@ -423,6 +423,12 @@ func safeValueToLiteral(v core.Value, pos core.Pos) (ast.Expression, bool) {
 		u := core.UUIDOf(v)
 		return &scalar.UUID{Value: u, ValuePos: pos, Literal: strconv.Quote(u.String())}, true
 
+	case value.Regex:
+		// a regex is immutable: the folded value becomes the literal of its source (re"…" with the source as is;
+		// the Literal is only its display)
+		src := core.RegexOf(v).String()
+		return &scalar.Regex{Pattern: src, Compiled: core.RegexOf(v), ValuePos: pos, Literal: `"` + src + `"`}, true
+
 	case value.IntRange:
 		if r, ok := v.AsIntRange(); ok {
 			return &scalar.Range{Start: r.Start, Stop: r.Stop, Step: r.Step, ValuePos: pos}, true

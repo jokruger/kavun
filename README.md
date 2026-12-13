@@ -43,9 +43,10 @@ scripts and queries written by AI agents.
   `group_by`, `split_once`, …). Collections are non-mutating by default, and `_in_place` and `freeze()` are the
   explicit opt-ins. Destructuring has exact counts and rest parts (`first, ...rest := xs`).
 - **Text done properly**: f-strings and runtime templates with one format-spec language (`f"n={n:5d}"`).
-  Conversions among `string`, `runes`, `bytes`, `rune` and `byte` are lossless, and there is a `uuid` type.
+  Conversions among `string`, `runes`, `bytes`, `rune` and `byte` are lossless; `uuid` and `regex` (RE2,
+  `re"[0-9]+"`) are builtin types.
 - **Deterministic and sandboxed**: single-threaded with no goroutines exposed. Pure modules (`math`, `json`,
-  `re`, `fin`, …) are importable by default, while world modules (`os`, `fs`, `exec`, `io`, `clock`) need an
+  `regex`, `fin`, …) are importable by default, while world modules (`os`, `fs`, `exec`, `io`, `clock`) need an
   explicit grant from the host.
 - **Built to embed and extend**: a small Go API (`Script`, `Compiled`, `Eval`), host types and modules declared
   with typed function headers, and a reference generated from the source. An AST optimizer does purity-driven

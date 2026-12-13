@@ -471,6 +471,17 @@ func equalStatic(t *testing.T, expected, actual core.Static) {
 		}
 	}
 
+	if len(s.Regexes) != len(other.Regexes) {
+		t.Logf("Regexes length mismatch: exp=%d, act=%d", len(s.Regexes), len(other.Regexes))
+		t.Fail()
+	}
+	for i := range min(len(s.Regexes), len(other.Regexes)) {
+		if s.Regexes[i].Source() != other.Regexes[i].Source() {
+			t.Logf("Regex mismatch at index %d: exp=%q, act=%q", i, s.Regexes[i].Source(), other.Regexes[i].Source())
+			t.Fail()
+		}
+	}
+
 	if len(s.CompiledFunctions) != len(other.CompiledFunctions) {
 		t.Logf("CompiledFunctions length mismatch: exp=%d, act=%d", len(s.CompiledFunctions), len(other.CompiledFunctions))
 		t.Fail()

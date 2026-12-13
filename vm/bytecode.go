@@ -35,7 +35,7 @@ const MaxTagLen = 1024
 // them or of core.Static (a new core.Static field is a new static pool kind: minor), the gob or envelope format. A
 // behavior fix bumps nothing.
 const (
-	coreVersionMajor = 8
+	coreVersionMajor = 9
 	coreVersionMinor = 0
 )
 
@@ -324,6 +324,10 @@ func (b *Bytecode) FormatStatics() (output []string, err error) {
 
 	for i, v := range b.Static.UUIDs {
 		output = append(output, fmt.Sprintf("[% 3d] %s (uuid)", i, v.String()))
+	}
+
+	for i, v := range b.Static.Regexes {
+		output = append(output, fmt.Sprintf("[% 3d] %s (regex)", i, strconv.Quote(v.Source())))
 	}
 
 	for i, v := range b.Static.TypeChecks {

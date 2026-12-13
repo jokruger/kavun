@@ -440,13 +440,13 @@ func TestTypeIDLayout(t *testing.T) {
 	for _, id := range []uint8{
 		value.ModuleBase64, value.ModuleClock, value.ModuleExec, value.ModuleFin, value.ModuleFs, value.ModuleHex,
 		value.ModuleIo, value.ModuleJson, value.ModuleMath, value.ModuleOs, value.ModulePath, value.ModuleRand,
-		value.ModuleRe, value.ModuleUuid,
+		value.ModuleUuid, value.ModuleRegex,
 	} {
 		require.True(t, id >= 112 && id <= 143, "module type %d", id)
 	}
 	for _, id := range []uint8{
 		value.ExecProcess, value.FinYearFraction, value.FinTieredRates, value.FinTieredCharges, value.FinDatedRates,
-		value.FinDatedCharges, value.FsFile, value.RandGenerator, value.RePattern, value.ExecCommand,
+		value.FinDatedCharges, value.FsFile, value.RandGenerator, value.ExecCommand,
 	} {
 		require.True(t, id >= 144 && id <= 191, "module-owned type %d", id)
 	}

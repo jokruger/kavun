@@ -448,6 +448,7 @@ rest                            // => u"bc"
 - [`push_first_in_place(rune ...items) runes`](#push_first_in_place)
 - [`push_in_place(rune ...items) runes`](#push_in_place)
 - [`reduce(any init, function fn) any`](#reduce)
+- [`regex([regex ?default]) regex ?value`](#regex)
 - [`remove(runes x, runes ...more) runes`](#remove)
 - [`remove_if(function pred) runes`](#remove_if)
 - [`remove_if_in_place(function pred) runes`](#remove_if_in_place)
@@ -836,8 +837,12 @@ u"a-b".flat_map(func(r) { return if r == '-' then undefined else r })  // => u"a
 
 Parse the text as a `float`; bad text raises unless a default is given.
 
+The text is read by [float's text grammar](float.md#parsing-text-into-float) — decimal's, plus `inf` /
+`nan`: no underscores, no hex floats.
+
 ```go
 u"1.5".float()          // => 1.5
+u"1_000".float(0.0)     // => 0.0
 ```
 
 <a id="for_each"></a>
@@ -1244,6 +1249,16 @@ element)` when it does not accept two arguments ([callbacks](#callbacks)).
 ```go
 u"abc".reduce(0, func(acc, r) { return acc + r.int() })  // => 294
 u"ab".reduce(u"".copy(), func(acc, r) { return acc.concat(r, r) })  // => u"aabb"
+```
+
+<a id="regex"></a>
+### `regex([regex ?default]) regex ?value`
+
+Compile the text as a [`regex`](regex.md), as `regex(text)` does; a pattern that does not compile raises `conversion` unless a default is given.
+
+```go
+u"[0-9]+".regex()            // => regex("[0-9]+")
+u"(".regex(undefined)        // => undefined
 ```
 
 <a id="remove"></a>

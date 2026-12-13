@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -497,6 +498,28 @@ func TestObject_Value(t *testing.T) {
 	require.Equal(t, true, uv.Equal(v))
 	gu[0] = 0 // the value holds its own copy
 	require.Equal(t, true, uv.Equal(v))
+
+	// regex: a heap scalar over a compiled *regexp.Regexp; the binary form is the source, compiled again on decode
+	v = core.RegexValue(regexp.MustCompile(`(?P<y>[0-9]{4})-é+`))
+	require.True(t, v.Type == value.Regex)
+	require.True(t, v.Immutable)
+	require.False(t, v.IsPrimitive())
+	bs, err = v.EncodeBinary()
+	require.NoError(t, err)
+	require.Equal(t, `(?P<y>[0-9]{4})-é+`, string(bs[2:]))
+	err = x.DecodeBinary(bs)
+	require.NoError(t, err)
+	require.True(t, x.Type == value.Regex)
+	require.Equal(t, true, v.Equal(x))
+	require.Equal(t, `(?P<y>[0-9]{4})-é+`, core.RegexOf(x).String())
+	require.Error(t, x.DecodeBinary(append(append([]byte{}, bs[:2]...), "(a"...))) // a source that does not compile
+	bs, err = core.EmptyRegexValue().EncodeBinary()
+	require.NoError(t, err)
+	require.NoError(t, x.DecodeBinary(bs))
+	require.Equal(t, true, x.Equal(core.EmptyRegexValue()))
+	js, err = v.EncodeJSON()
+	require.NoError(t, err)
+	require.Equal(t, `"(?P<y>[0-9]{4})-é+"`, string(js))
 
 	// fin.year_fraction: 4 × int32, and decoding re-checks the invariant
 	v = fin.NewYearFractionValue(daycount.Fraction{N1: 184, D1: 365, N2: 182, D2: 366})

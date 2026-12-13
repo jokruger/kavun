@@ -195,7 +195,7 @@ func (b *ModuleBuilder) Const(id member.ID, val Value) *ModuleBuilder {
 	return b
 }
 
-// Type declares a type the module owns (fs.file, re.pattern, …), registered together with the module: a builtin
+// Type declares a type the module owns (fs.file, rand.generator, …), registered together with the module: a builtin
 // module's in 144–191, an embedder module's in the embedder range. This is the only way a module-owned type enters
 // the type table. name is its static name, its full name: the module's name, ".", then the type's own
 // (`fin.year_fraction`); Register refuses one without that prefix, and — as SetValueType does — one that is not

@@ -3,6 +3,8 @@ package parser
 import (
 	"fmt"
 	"io"
+	"regexp"
+	"regexp/syntax"
 	"sort"
 	"strconv"
 	"strings"
@@ -919,11 +921,17 @@ func (p *Parser) parseOperand() ast.Expression {
 		return p.parseIdent()
 
 	case tokens.Int:
-		v, err := strconv.ParseInt(p.tokenLit, 0, 64)
-		if err == strconv.ErrRange {
-			p.error(p.pos, "number out of range")
-		} else if err != nil {
-			p.error(p.pos, "invalid integer")
+		var v int64
+		if h, bad := leadingZeroInt(p.tokenLit); bad {
+			p.errorHint(p.pos, "leading zero in a decimal integer literal", h)
+		} else {
+			var err error
+			v, err = strconv.ParseInt(p.tokenLit, 0, 64)
+			if err == strconv.ErrRange {
+				p.error(p.pos, "number out of range")
+			} else if err != nil {
+				p.error(p.pos, "invalid integer")
+			}
 		}
 		x := &scalar.Int{
 			Value:    v,
@@ -1009,6 +1017,9 @@ func (p *Parser) parseOperand() ast.Expression {
 
 	case tokens.UUIDString:
 		return p.parseUUIDLit()
+
+	case tokens.RegexString:
+		return p.parseRegexLit()
 
 	case tokens.RawString:
 		// Strip surrounding quotes and only unescape \"
@@ -1245,6 +1256,40 @@ func (p *Parser) parseUUIDLit() ast.Expression {
 	return &expression.Invalid{From: at, To: p.pos}
 }
 
+// parseRegexLit reads re"…": the raw text between the quotes is the pattern, compiled here as regex(s) compiles it
+// (RE2, Perl flags) so that a pattern that does not compile is an error at the literal, the same at every
+// optimization level. The node keeps the source and its compiled form; the compiler builds the value from them.
+func (p *Parser) parseRegexLit() ast.Expression {
+	src := p.tokenLit
+	if len(src) >= 2 && src[0] == '"' && src[len(src)-1] == '"' {
+		pattern := src[1 : len(src)-1]
+		compiled, err := regexp.Compile(pattern)
+		if err == nil {
+			x := &scalar.Regex{
+				Pattern:  pattern,
+				Compiled: compiled,
+				ValuePos: p.pos,
+				Literal:  src,
+			}
+			p.next()
+			return x
+		}
+		at := p.pos
+		msg := err.Error()
+		if serr, ok := err.(*syntax.Error); ok {
+			msg = serr.Code.String() + ": `" + serr.Expr + "`"
+		}
+		p.error(at, "illegal regex literal: "+msg)
+		p.next()
+		return &expression.Invalid{From: at, To: p.pos}
+	}
+
+	// not terminated: the scanner has reported it
+	at := p.pos
+	p.next()
+	return &expression.Invalid{From: at, To: p.pos}
+}
+
 func (p *Parser) parseFuncLit() ast.Expression {
 	if p.trace {
 		defer untracep(tracep(p, "expression.Function"))
@@ -1432,8 +1477,8 @@ func (p *Parser) parseStmtBody() (stmt ast.Statement) {
 	case // simple statements
 		tokens.Func, tokens.Ident, tokens.Int,
 		tokens.Float, tokens.Decimal, tokens.Char, tokens.ByteChar, tokens.String, tokens.RunesString, tokens.BytesString,
-		tokens.TimeString, tokens.DateString, tokens.UUIDString, tokens.RawString, tokens.FString, tokens.True, tokens.False,
-		tokens.Undefined, tokens.Import, tokens.LParen, tokens.LBrace,
+		tokens.TimeString, tokens.DateString, tokens.UUIDString, tokens.RegexString, tokens.RawString, tokens.FString,
+		tokens.True, tokens.False, tokens.Undefined, tokens.Import, tokens.LParen, tokens.LBrace,
 		tokens.LBrack, tokens.Add, tokens.Sub, tokens.Mul, tokens.And, tokens.Xor,
 		tokens.Not, tokens.Question, tokens.Ellipsis: // '?' and '...' start a destructuring target
 		s := p.parseSimpleStmt(false)
@@ -2081,6 +2126,35 @@ func (p *Parser) funcFormHint(terms []span, head func(term func(int) string) str
 		}
 		return "write " + head(term) + " " + text
 	})
+}
+
+// leadingZeroInt reports whether lit, an integer literal, is a decimal integer of two or more digits starting with
+// 0 (`010`, `00`, `0_9`): refused, since C and Go read `010` as octal and Kavun spells octal `0o10` only. The hint
+// writes the octal and decimal spellings of the digits, each only where it compiles (octal digits, in range): `0o10`
+// / `10` for `010`, `9` for `09`, `0` for `00`.
+func leadingZeroInt(lit string) (string, bool) {
+	if len(lit) < 2 || lit[0] != '0' || strings.ContainsRune("xXoObB", rune(lit[1])) {
+		return "", false
+	}
+	digits := strings.ReplaceAll(lit, "_", "")
+	if len(digits) < 2 {
+		return "", false
+	}
+	n := strings.TrimLeft(digits, "0")
+	if n == "" {
+		return "write 0", true
+	}
+	_, decErr := strconv.ParseUint(n, 10, 63)
+	_, octErr := strconv.ParseUint(n, 8, 63)
+	switch {
+	case decErr == nil && octErr == nil:
+		return hint.Fit("write 0o" + n + " for octal, or " + n), true
+	case decErr == nil:
+		return hint.Fit("write " + n), true
+	case octErr == nil:
+		return hint.Fit("write 0o" + n + " for octal"), true
+	}
+	return "", true
 }
 
 // errorLater reports a parse error whose hint is known only once more of the source is parsed (a body after the

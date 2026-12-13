@@ -219,6 +219,7 @@ func init() {
 		54: core.NewBuiltinFunction("is_date", "(any x)", builtinIsDate, true).WithResult("bool"),
 		55: core.NewBuiltinFunction("uuid", "([any x])", builtinUUID, true).WithResult("uuid"),
 		56: core.NewBuiltinFunction("is_uuid", "(any x)", builtinIsUUID, true).WithResult("bool"),
+		57: core.NewBuiltinFunction("regex", "([any x])", builtinRegex, true).WithResult("regex"),
 	}
 
 	for i, fn := range fns {

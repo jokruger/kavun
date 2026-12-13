@@ -693,16 +693,15 @@ func stringTypeAsInt(v Value) (int64, bool) {
 // PURE by contract
 func stringTypeAsFloat(v Value) (float64, bool) {
 	o := (*string)(v.Ptr)
-	f, err := strconv.ParseFloat(*o, 64)
-	if err == nil {
-		return f, true
-	}
-	return 0, false
+	return conv.ParseFloat(*o)
 }
 
 // PURE by contract
 func stringTypeAsDecimal(v Value) (dec128.Dec128, bool) {
 	o := (*string)(v.Ptr)
+	if *o == "" { // dec128 reads the empty text as zero; empty text is no number
+		return dec128.Dec128{}, false
+	}
 	d := dec128.FromString(*o)
 	return d, !d.IsNaN()
 }

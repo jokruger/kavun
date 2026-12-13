@@ -40,7 +40,8 @@ func HintTargetOn(t uint8) func(target string) bool {
 
 // HintTarget reports whether target, written in one of hint.Row's four forms, exists in the runtime registries:
 // "builtin:name" a free builtin function, "module.name" a module's export, "type.name" a member of the builtin type
-// named type, and a plain name whatever onReceiver answers (nil: a plain name never exists — no receiver).
+// named type (an owner that names both a module and a type, as regex does, resolves to either), and a plain name
+// whatever onReceiver answers (nil: a plain name never exists — no receiver).
 func HintTarget(target string, onReceiver func(name string) bool) bool {
 	if name, ok := strings.CutPrefix(target, hint.BuiltinTarget); ok {
 		return IsBuiltinFunction(name)
@@ -49,10 +50,10 @@ func HintTarget(target string, onReceiver func(name string) bool) bool {
 	if !qualified {
 		return onReceiver != nil && onReceiver(target)
 	}
-	if def, ok := LookupModule(owner); ok {
-		return slices.Contains(def.ExportNames(), name)
+	if def, ok := LookupModule(owner); ok && slices.Contains(def.ExportNames(), name) {
+		return true
 	}
-	if t, ok := builtinTypeByName(owner); ok {
+	if t, ok := builtinTypeByName(owner); ok { // a name both a module and a type (regex, uuid) resolves to either
 		return hasMemberOrProperty(t, name)
 	}
 	return false
@@ -115,6 +116,73 @@ func unknownMemberHint(t uint8, typeName, name string) func() string {
 		return hint.Members.Unknown(typeName, name, "", MemberNames(t), HintTargetOn(t))
 	}
 }
+
+// memberMissHint is the hint of a member or a property v does not answer: unknownMemberHint, except on the builtin
+// conversion regex, where a name of the regex module or another language's constructor gets regexBuiltinHint. The
+// raise site captures copies only (the type, the slot, the names); every lookup runs in the closure.
+func memberMissHint(v Value, name string) func() string {
+	unknown := unknownMemberHint(v.Type, rowTypeName(v), name)
+	if v.Type != value.BuiltinFunction {
+		return unknown
+	}
+	slot := v.Data
+	return func() string {
+		if f := builtinFunctionAt(slot); f != nil && f.Module == "" && f.Name == "regex" {
+			if h, ok := regexBuiltinHint(name); ok {
+				return h
+			}
+		}
+		if unknown == nil {
+			return ""
+		}
+		return unknown()
+	}
+}
+
+// regexBuiltinHint is the hint of a name read on the builtin conversion regex — a script where regex is the
+// conversion, not the module: the module's names (regex.escape(s), regex.int) are reached by importing it under
+// another name, a constructor (regex.compile(s)) is the literal or the member form, another language's one-shot
+// call (regex.match(p, s)) is the pattern's member, and another language's escape (regex.quote(s)) is the module's
+// escape. ok is false for any other name, so the miss keeps the function rows of table A.
+func regexBuiltinHint(name string) (string, bool) {
+	switch name {
+	case "compile", "pattern", "new":
+		return rowHint(hint.Names.Row(regexCompileRow)), true
+	case "match", "search", "test", "fullmatch", "findall", "sub", "split":
+		return rowHint(hint.Names.Row(regexCallRow)), true
+	case "quote", "quote_meta":
+		name = "escape"
+	}
+	def, ok := LookupModule("regex")
+	if !ok || def.roster.Type != value.Record {
+		return "", false
+	}
+	export, ok := (*Record)(def.roster.Ptr).Elements[name]
+	if !ok {
+		return "", false
+	}
+	use := "re." + name
+	if export.IsCallable() {
+		use += "(s)"
+	}
+	return hint.Fit(`import the module: re := import("regex"), then ` + use), true
+}
+
+// rowHint answers a row's advice, "" when the row is missing.
+func rowHint(r *hint.Row) string {
+	if r == nil {
+		return ""
+	}
+	return r.Hint
+}
+
+// regexCompileRow is the row of table B whose advice a constructor written on the builtin regex gets: the advice
+// names the literal and the member form, which no binding of the name regex affects.
+const regexCompileRow = "B11"
+
+// regexCallRow is the row of table B whose advice another language's one-shot call written on the builtin regex gets
+// (regex.match(p, s)): the pattern's members, reached from the literal whatever the name regex holds.
+const regexCallRow = "B11a"
 
 // moduleMemberHint is the hint of a name module t (named moduleName) does not export — the module's rows of table
 // B, the spelling fix (qualified by the module), did-you-mean over its exports, a row through one swapped pair.

@@ -123,7 +123,7 @@ func (s *Scanner) Scan() (tok token.Token, literal string, at pos.Pos) {
 			literal = s.scanRune(escapeStrict)
 			break
 		}
-		if s.ch == '"' && (literal == "u" || literal == "b" || literal == "t" || literal == "d" || literal == "r" || literal == "f" || literal == "uuid") {
+		if s.ch == '"' && (literal == "u" || literal == "b" || literal == "t" || literal == "d" || literal == "r" || literal == "f" || literal == "uuid" || literal == "re") {
 			s.next() // consume '"'
 			insertSemi = true
 			switch literal {
@@ -145,6 +145,9 @@ func (s *Scanner) Scan() (tok token.Token, literal string, at pos.Pos) {
 			case "r":
 				tok = tokens.RawString
 				literal = s.scanRawDoubleQuoteString()
+			case "re":
+				tok = tokens.RegexString
+				literal = s.scanRegexString()
 			case "f":
 				tok = tokens.FString
 				literal = s.scanFString()
@@ -768,21 +771,38 @@ func (s *Scanner) scanRawString() string {
 	return string(lit)
 }
 
+// scanRawDoubleQuoteString reads the body of r"…" after its opening quote: raw, on one line, answered with its
+// quotes. A backslash pairs only with a quote right after it, so `\"` does not end the literal.
 func (s *Scanner) scanRawDoubleQuoteString() string {
+	return s.scanRawLine("raw string literal not terminated", func(next rune) bool { return next == '"' })
+}
+
+// scanRegexString reads the body of re"…" after its opening quote, raw and on one line, and answers it with its
+// quotes. A backslash and the character after it are read as a pair, so `\"` does not end the literal and `\\` is
+// one escaped backslash (`re"a\\"` ends after it); nothing is unescaped — the pattern reaches RE2 as written, where
+// `\"` matches `"`.
+func (s *Scanner) scanRegexString() string {
+	return s.scanRawLine("regex literal not terminated", func(next rune) bool { return next != '\n' && next >= 0 })
+}
+
+// scanRawLine reads a raw one-line literal after its opening quote, up to the closing quote, and answers it with its
+// quotes. pairs says whether a backslash takes the character after it (passed as next) along, so that character —
+// a quote included — never ends the literal. A newline or the end of input first is reported as notTerminated.
+func (s *Scanner) scanRawLine(notTerminated string, pairs func(next rune) bool) string {
 	offs := s.offset - 1 // '"' opening already consumed
 
 	for {
 		ch := s.ch
 		if ch == '\n' || ch < 0 {
-			s.error(offs, "raw string literal not terminated")
+			s.error(offs, notTerminated)
 			break
 		}
 		s.next()
 		if ch == '"' {
 			break
 		}
-		if ch == '\\' && s.ch == '"' {
-			s.next() // consume escaped quote, keep scanning
+		if ch == '\\' && pairs(s.ch) {
+			s.next() // the paired character
 		}
 	}
 	return string(s.src[offs:s.offset])

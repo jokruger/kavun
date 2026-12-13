@@ -73,7 +73,7 @@ func boundMemberTypeArity(v Value) int {
 }
 
 // boundMemberTypeFuncInfo answers the descriptor of the bound entry: its Sig, its result declaration (Method.Result),
-// and the name its count errors report (Method.countName: "pad_start" for a core type's member, "re.pattern.find"
+// and the name its count errors report (Method.countName: "pad_start" for a core type's member, "fs.file.seek"
 // for a module-owned type's). A name-path member (no table entry) answers its bare name and the zero pair, as its
 // Arity and IsVariadic do.
 func boundMemberTypeFuncInfo(v Value) (FuncInfo, bool) {

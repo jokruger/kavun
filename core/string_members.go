@@ -175,8 +175,14 @@ func stringBool(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Parse the text as a `float`; bad text raises unless a default is given.
 //
+// The text is read by [float's text grammar](kavun:type/float#parsing-text-into-float) — decimal's, plus `inf` /
+// `nan`: no underscores, no hex floats.
+//
 // ```go
 // "1.5".float()        // => 1.5
+// "1e3".float()        // => 1000.0
+// "1_000".float()      // Error: conversion: cannot convert string to float
+// "1_000".float(0.0)   // => 0.0
 // ```
 //
 //kavun:member float pure func([float ?default]) float ?value
@@ -274,6 +280,24 @@ func stringUUID(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 		return Undefined, derr
 	}
 	return textUUIDMember(id.String(), stringTypeName, *(*string)(v.Ptr), args)
+}
+
+// Compile the text as a [`regex`](kavun:type/regex), as `regex(text)` does; a pattern that does not compile raises
+// `conversion` unless a default is given.
+//
+// ```go
+// "[0-9]+".regex()             // => regex("[0-9]+")
+// "(".regex()                  // Error: conversion
+// "(".regex(regex())           // => regex("") — the default
+// ```
+//
+//kavun:member regex pure func([regex ?default]) regex ?value
+func stringRegex(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "regex"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
+	return textRegexMember(id.String(), stringTypeName, *(*string)(v.Ptr), args)
 }
 
 // Parse the text as a `time` under a [layout](kavun:type/time#text-layouts); text the layout does not read raises unless a

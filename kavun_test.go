@@ -4478,6 +4478,467 @@ func TestUUID(t *testing.T) {
 	})
 }
 
+// TestRegex pins the regex type: construction, equality and truthiness, the members and their results.
+func TestRegex(t *testing.T) {
+	t.Run("construction", func(t *testing.T) {
+		expectRun(t, `out = type_name(regex())`, nil, "regex")
+		expectRun(t, `out = [regex().string(), regex("a+").string(), string(regex("[0-9]"))]`, nil, ARR{"", "a+", "[0-9]"})
+		// text of every kind compiles; a rune and a byte reach the conversion through their own types: none
+		expectRun(t, `out = [regex(u"a+") == regex("a+"), regex(bytes("a+")) == regex("a+"), "a+".regex() == regex("a+"),
+			u"a+".regex() == regex("a+"), bytes("a+").regex() == regex("a+")]`, nil, ARR{true, true, true, true, true})
+		// a regex converts to itself
+		expectRun(t, `p := regex("a"); out = [regex(p) == p, p.regex() == p, p.regex(undefined) == p]`, nil, ARR{true, true, true})
+		// a bad pattern raises conversion, with the compiler's reason; the member form's default answers instead
+		expectError(t, `regex("(")`, nil, "conversion: cannot convert string to regex: error parsing regexp: missing closing ): `(`")
+		expectError(t, `regex(u"[a")`, nil, "conversion: cannot convert runes to regex: error parsing regexp")
+		expectError(t, `regex(b"a\xffb")`, nil, "conversion: cannot convert bytes to regex: error parsing regexp: invalid UTF-8")
+		expectError(t, `regex("a\xffb")`, nil, "conversion: cannot convert string to regex: error parsing regexp: invalid UTF-8")
+		expectError(t, `regex("(a)\\1")`, nil, "conversion: cannot convert string to regex: error parsing regexp: invalid escape sequence") // RE2: no backreferences
+		expectError(t, `"(".regex()`, nil, "conversion: cannot convert string to regex")
+		expectError(t, `bytes("(").regex()`, nil, "conversion: cannot convert bytes to regex")
+		expectRun(t, `out = ["(".regex(undefined), u"(".regex(undefined), bytes("(").regex(undefined)]`, nil, ARR{core.Undefined, core.Undefined, core.Undefined})
+		expectRun(t, `out = "(".regex(regex("x")) == regex("x")`, nil, true)
+		expectError(t, `"(".regex("x")`, nil, "invalid_argument_type: (regex) argument default expects type regex, got string")
+		expectError(t, `regex("a", undefined)`, nil, "wrong_num_arguments: (regex) expected ([any x]), got (string, undefined)")
+		expectError(t, `"a".regex(regex(), 1)`, nil, "wrong_num_arguments: (regex) expected ([regex ?default]), got (regex, int)")
+		for _, src := range []string{`1`, `1.5`, `true`, `1d`, `d"2026-01-31"`, `time()`, `[1]`, `{}`, `byte(97)`, `'a'`, `error("x")`, `uuid()`} {
+			expectError(t, `regex(`+src+`)`, nil, "conversion")
+		}
+		expectError(t, `regex(undefined)`, nil, "conversion: cannot convert undefined to regex: value is missing")
+		expectRun(t, `out = undefined.regex(regex("a")) == regex("a")`, nil, true)
+		// a typed declaration
+		expectRun(t, `regex p = regex("a+"); out = p.has_match("caa")`, nil, true)
+		expectRun(t, `regex ?p; p ?= regex("b"); out = string(p)`, nil, "b")
+		expectError(t, `regex p = regex("a"); s := "a+"; p = s`, nil, "invalid_type: (p) expects type regex, got string")
+		expectError(t, `f := func(regex p) { return p }; f("a")`, nil, "invalid_argument_type: (f) argument p expects type regex, got string")
+	})
+
+	t.Run("equality, truthiness, render", func(t *testing.T) {
+		expectRun(t, `out = [regex("a+") == regex("a+"), regex("a+") != regex("a+"), regex("a+") == regex("a{1,}"),
+			regex("a+") == "a+", "a+" == regex("a+"), regex() == regex(""), regex("a") == undefined]`, nil,
+			ARR{true, false, false, false, false, true, false})
+		expectRun(t, `out = [!regex(), !regex("a"), regex().is_true(), regex("a").is_true(), if regex("a") then 1 else 2, if regex() then 1 else 2]`, nil,
+			ARR{true, false, false, true, 1, 2})
+		expectRun(t, `out = format([regex("a\"b"), regex()])`, nil, `[regex("a\"b"), regex("")]`)
+		expectRun(t, `p := regex("[0-9]+"); out = [format(p), f"{p}", f"<{p:>8}>", f"{p:v}", p.format("T"), p.format()]`, nil,
+			ARR{"[0-9]+", "[0-9]+", "<  [0-9]+>", `regex("[0-9]+")`, "regex", "[0-9]+"})
+		expectError(t, `regex("a").format("x")`, nil, "unsupported_format_spec")
+		expectError(t, `regex("a").format(".2")`, nil, "unsupported_format_spec")
+		expectRun(t, `p := regex("a"); out = [p.copy() == p, p.freeze() == p, p.array().len(), type_name(p.array()[0]), p.runes()]`, nil,
+			ARR{true, true, 1, "regex", []rune("a")})
+		expectRun(t, `out = import("json").encode(regex("a\\d+")).string()`, nil, `"a\\d+"`)
+		expectRun(t, `out = import("json").decode(import("json").encode(regex("[a-z]+"))).regex() == regex("[a-z]+")`, nil, true)
+		// every operator but == / != raises
+		for _, src := range []string{`regex("a") + regex("b")`, `regex("a") < regex("b")`, `regex("a") + "b"`, `"a" + regex("b")`,
+			`regex("a") * 2`, `"a" in regex("a")`, `regex("a") & regex("a")`} {
+			expectError(t, src, nil, "invalid_binary_operator")
+		}
+		expectError(t, `-regex("a")`, nil, "invalid_unary_operator")
+		expectRun(t, `out = regex("a") in [regex("b"), regex("a")]`, nil, true)
+	})
+
+	t.Run("has_match and is_full_match", func(t *testing.T) {
+		expectRun(t, `p := regex("[0-9]+"); out = [p.has_match("a1"), p.has_match("ab"), p.has_match(u"a1"), p.has_match(bytes("a1")),
+			p.has_match('7'), p.has_match(byte(55)), regex("").has_match("")]`, nil, ARR{true, false, true, true, true, true, true})
+		expectRun(t, `p := regex("[0-9]+"); out = [p.is_full_match("12"), p.is_full_match("12a"), p.is_full_match(u"12"), p.is_full_match(bytes("12")),
+			regex("a|ab").is_full_match("ab"), regex("(?i)abc").is_full_match("ABC"), regex("").is_full_match(""), regex("").is_full_match("a")]`, nil,
+			ARR{true, false, true, true, true, true, true, false})
+		for _, m := range []string{"has_match", "is_full_match"} {
+			expectError(t, `regex("a").`+m+`(1)`, nil, "invalid_argument_type: ("+m+") argument s expects type string | runes | bytes, got int")
+			expectError(t, `regex("a").`+m+`([1])`, nil, "invalid_argument_type: ("+m+") argument s expects type string | runes | bytes, got array")
+			expectError(t, `regex("a").`+m+`()`, nil, "wrong_num_arguments: ("+m+") expected (string | runes | bytes s), got ()")
+			expectError(t, `regex("a").`+m+`("a", "b")`, nil, "wrong_num_arguments")
+		}
+	})
+
+	t.Run("match_first and match_full", func(t *testing.T) {
+		expectRun(t, `m := regex("([a-z]+)([0-9]+)").match_first("-- ab12 cd34")
+			out = [type_name(m), m.text, m.begin, m.end, m.groups.len(), m.groups[1].text, m.groups[2].begin, format(m.names)]`, nil,
+			ARR{"immutable-record", "ab12", 3, 7, 3, "ab", 5, "{}"})
+		expectRun(t, `out = format(regex("b").match_first("abc"))`, nil,
+			`{"begin": 1, "end": 2, "groups": [{"begin": 1, "end": 2, "text": "b"}], "names": {}, "text": "b"}`)
+		// named groups; a group that took no part is undefined, in groups and in names
+		expectRun(t, `m := regex("(?P<y>[0-9]{4})-(?<m>[0-9]{2})(?P<x>x)?").match_first("on 2026-12 at")
+			out = [m.names.y.text, m.names.m.begin, m.groups[3], m.names.x, m.groups.len()]`, nil, ARR{"2026", 8, core.Undefined, core.Undefined, 4})
+		// the match value is frozen
+		expectError(t, `m := regex("a").match_first("a"); m.text = "b"`, nil, "not_assignable")
+		expectError(t, `m := regex("a").match_first("a"); m.groups[0].text = "b"`, nil, "not_assignable")
+		expectError(t, `m := regex("a").match_first("a"); m.groups[0] = 1`, nil, "not_assignable")
+		expectRun(t, `out = type_name(regex("a").match_first("a").groups)`, nil, "immutable-array")
+		// a miss raises not_found; the default answers instead
+		expectError(t, `regex("[0-9]").match_first("abc")`, nil, "not_found: (match_first) no match")
+		expectError(t, `regex("[0-9]").match_full("1a")`, nil, "not_found: (match_full) no match")
+		expectRun(t, `out = [regex("[0-9]").match_first("abc", undefined), regex("[0-9]").match_full("1a", undefined), regex("x").match_first("abc", {text: "-"}).text]`, nil,
+			ARR{core.Undefined, core.Undefined, "-"})
+		expectError(t, `regex("x").match_first("abc", "-")`, nil, "invalid_argument_type: (match_first) argument default expects type record, got string")
+		expectError(t, `regex("x").match_first(1, {})`, nil, "invalid_argument_type: (match_first) argument s expects type string | runes | bytes, got int")
+		expectError(t, `regex("x").match_first()`, nil, "wrong_num_arguments: (match_first) expected (string | runes | bytes s[, record ?default]), got ()")
+		expectError(t, `regex("x").match_first("a", undefined, 1)`, nil, "wrong_num_arguments")
+		// match_full is the whole text, an alternation tried in full
+		expectRun(t, `m := regex("a|ab").match_full("ab"); out = [m.text, m.begin, m.end]`, nil, ARR{"ab", 0, 2})
+		expectRun(t, `out = regex("a|ab").match_first("ab").text`, nil, "a")
+		expectRun(t, `m := regex("(?P<y>[0-9]{4})-(?P<m>[0-9]{2})").match_full("2026-12"); out = [m.names.y.text, m.names.m.text]`, nil, ARR{"2026", "12"})
+		// the anchored form is built from the parsed pattern: \Q without \E quotes to the end
+		expectRun(t, `p := regex("\\Qa.b"); out = [p.is_full_match("a.b"), p.is_full_match("xa.b"), p.is_full_match("axb"), p.match_full("a.b").text,
+			p.match_full("xa.b", undefined), regex("(?i)é|éb").match_full("ÉB").text]`, nil, ARR{true, false, false, "a.b", core.Undefined, "ÉB"})
+	})
+
+	t.Run("match_all", func(t *testing.T) {
+		expectRun(t, `p := regex("[0-9]+"); out = [p.match_all("a1b22c333").map(m => m.text), p.match_all("a1b22c333", 2).len(),
+			p.match_all("a1b22", 0), p.match_all("abc"), p.match_all("a1b22", -5).len(), p.match_all("a1", 1 << 40).len()]`, nil,
+			ARR{ARR{"1", "22", "333"}, 2, ARR{}, ARR{}, 2, 1})
+		expectRun(t, `out = regex("").match_all("ab").map(m => m.begin)`, nil, ARR{0, 1, 2})
+		expectError(t, `regex("a").match_all("a", 1.5)`, nil, "invalid_argument_type: (match_all) argument count expects type int, got float")
+		expectError(t, `regex("a").match_all("a", 1, 2)`, nil, "wrong_num_arguments")
+	})
+
+	t.Run("results follow the subject", func(t *testing.T) {
+		// string: symbol indices — a non-ASCII symbol and an undecodable octet are one symbol each
+		expectRun(t, `m := regex("b").match_first("éb"); out = [m.begin, m.end, "éb"[m.begin]]`, nil, ARR{1, 2, 'b'})
+		expectRun(t, `out = regex("b").match_all("a\xffé\xed\xa0\x80b").map(m => m.begin)`, nil, ARR{6})
+		expectRun(t, `s := "a\xffé\xed\xa0\x80b"; out = [s.len(), regex(".").match_all(s).len(), regex(".").match_all(s).map(m => m.end).last()]`, nil, ARR{7, 7, 7})
+		expectRun(t, `m := regex("(é+)(x)").match_first("aééx"); out = [m.groups[1].begin, m.groups[1].end, m.groups[2].begin, m.end]`, nil, ARR{1, 3, 3, 4})
+		// runes: rune indices, pieces as runes
+		expectRun(t, `m := regex("(b)").match_first(u"éb"); out = [m.begin, m.end, type_name(m.text), m.text, type_name(m.groups[1].text)]`, nil,
+			ARR{1, 2, "runes", []rune("b"), "runes"})
+		expectRun(t, `out = regex(".").match_all(u"a\udcffé").map(m => [m.begin, m.end])`, nil, ARR{ARR{0, 1}, ARR{1, 2}, ARR{2, 3}})
+		// bytes: octet offsets, pieces as bytes
+		expectRun(t, `m := regex("b").match_first(bytes("éb")); out = [m.begin, m.end, type_name(m.text), m.text.string()]`, nil, ARR{2, 3, "bytes", "b"})
+		// a rune or a byte reads as a string
+		expectRun(t, `out = [type_name(regex(".").match_first('é').text), type_name(regex(".").match_first(byte(97)).text)]`, nil, ARR{"string", "string"})
+		// replace and split answer the subject's type
+		expectRun(t, `p := regex("b+"); out = [p.replace("abba", "_"), p.replace(u"abba", "_"), p.replace(bytes("abba"), "_").string(),
+			type_name(p.replace(u"abba", "_")), type_name(p.replace(bytes("abba"), "_")), p.replace('b', "_")]`, nil,
+			ARR{"a_a", []rune("a_a"), "a_a", "runes", "bytes", "_"})
+		expectRun(t, `p := regex(","); out = [p.split(u"a,b").map(x => type_name(x)), p.split(bytes("a,b")).map(x => type_name(x)), p.split(u"é,b")]`, nil,
+			ARR{ARR{"runes", "runes"}, ARR{"bytes", "bytes"}, ARR{[]rune("é"), []rune("b")}})
+		// a runes subject is matched as the text its runes spell: escape runes that spell é together are one unit
+		expectRun(t, `r := runes(bytes([0xc3])) + runes(bytes([0xa9])); out = [r.len(), regex("é").has_match(r), regex(".").match_all(r).map(m => [m.begin, m.end])]`, nil,
+			ARR{2, true, ARR{ARR{0, 2}}})
+		// the runes between matches are kept as they are: an octet escape stays one rune
+		expectRun(t, `out = regex("b").replace(u"\udcffbé", "x") == u"\udcffxé"`, nil, true)
+	})
+
+	t.Run("unicode", func(t *testing.T) {
+		expectRun(t, `out = [regex("(?i)É").has_match("café"), regex("\\w+").match_first("aé1").text, regex("\\pL+").match_first("aé1").text,
+			regex("a.b").has_match("a\xffb"), regex("a[^x]b").has_match("a\xffb"), regex("\\xff").has_match("\xff"), regex("\\xff").has_match("ÿ"),
+			regex("\\x{FFFD}").has_match("\xff"), regex("\\x{FFFD}").has_match("\uFFFD"), regex(".").has_match(bytes("\xff"))]`, nil,
+			ARR{true, "a", "aé", true, true, false, true, true, true, true})
+	})
+
+	t.Run("replace", func(t *testing.T) {
+		expectRun(t, `out = [regex("([a-z]+)([0-9]+)").replace("ab12 cd34", "$2$1"), regex("(?P<d>[0-9])").replace("a1b2", "<${d}>"),
+			regex("x").replace("abc", "_"), regex("b").replace("abc", "$$"), regex("(b)").replace("abc", "${1}x"), regex("b").replace("abc", u"é")]`, nil,
+			ARR{"12ab 34cd", "a<1>b<2>", "abc", "a$c", "abxc", "aéc"})
+		expectError(t, `regex("a").replace("a", 1)`, nil, "invalid_argument_type: (replace) argument repl expects type string, got int")
+		expectError(t, `regex("a").replace(1, "a")`, nil, "invalid_argument_type: (replace) argument s expects type string | runes | bytes, got int")
+		expectError(t, `regex("a").replace("a")`, nil, "wrong_num_arguments")
+		// an expansion past the sequence ceiling raises before allocating
+		expectError(t, `regex("").replace("a" * 1000, "$0" * 10000000)`, nil, "invalid_value: (replace) expansion would exceed the replacement size limit")
+		// the ceiling is a declared, argument-driven limit: recoverable
+		expectRun(t, `try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }
+			e := try(() => regex("a").replace("a" * 200000, "$0" * 40000)); out = [is_error(e), e.kind()]`, nil, ARR{true, "invalid_value"})
+		// a rune or a byte as repl reads as its text
+		expectRun(t, `out = [regex("x").replace(u"axa", 'y'), re"x".replace("axa", byte(98))]`, nil, ARR{[]rune("aya"), "aba"})
+	})
+
+	t.Run("split", func(t *testing.T) {
+		expectRun(t, `out = [regex(",\\s*").split("a, b,c"), regex(",").split("a,b,c", 2), regex(",").split("abc"), regex(",").split("a,b", 0),
+			regex(",").split(""), regex("").split("ab"), regex(",").split(",a,"), regex("").split(""), regex("x*").split(""), regex("").split(u"")]`, nil,
+			ARR{ARR{"a", "b", "c"}, ARR{"a", "b,c"}, ARR{"abc"}, ARR{}, ARR{""}, ARR{"a", "b"}, ARR{"", "a", ""}, ARR{""}, ARR{""}, ARR{[]rune{}}})
+		expectError(t, `regex(",").split("a", "1")`, nil, "invalid_argument_type: (split) argument count expects type int, got string")
+		expectError(t, `regex(",").split()`, nil, "wrong_num_arguments")
+	})
+}
+
+// TestRegexAgainstGo holds the regex members to Go's regexp on ASCII text, where a symbol is an octet: has_match is
+// MatchString, match_all's groups are FindAllStringSubmatchIndex (a group that took no part undefined), replace is
+// ReplaceAllString, split is Split.
+func TestRegexAgainstGo(t *testing.T) {
+	spans := func(p, s string, n int) ARR {
+		out := ARR{}
+		for _, m := range regexp.MustCompile(p).FindAllStringSubmatchIndex(s, n) {
+			groups := ARR{}
+			for i := 0; i < len(m); i += 2 {
+				if m[i] < 0 {
+					groups = append(groups, core.Undefined)
+				} else {
+					groups = append(groups, ARR{m[i], m[i+1]})
+				}
+			}
+			out = append(out, groups)
+		}
+		return out
+	}
+	const groups = `.map(m => m.groups.map(g => (if g == undefined then undefined else [g.begin, g.end])))`
+	for _, d := range []struct{ p, s string }{
+		{"abc", ""}, {"abc", "abc"}, {"a", "abc"}, {"b", "abc"}, {"^a", "abc"}, {"^b", "abc"},
+		{"([a-zA-Z])|([0-9])", "a"}, {"([a-zA-Z])|([0-9])", "5"}, {"([a-zA-Z])|([0-9])", ""}, {"([a-zA-Z])|([0-9])", "!"},
+		{"(?:([a-zA-Z])|([0-9]))+", "a5b"}, {"(foo)|(bar)|(baz)", "foo"}, {"((cat)|(dog))((run)|(walk))", "catrun"},
+		{"a(b)", ""}, {"a(b)", "ab"}, {"a(bc)d", "abcdefgabcd"}, {"(a)b(c)d", "abcdefgabcd"},
+	} {
+		expectRun(t, fmt.Sprintf(`out = regex(%q).has_match(%q)`, d.p, d.s), nil, regexp.MustCompile(d.p).MatchString(d.s))
+		for _, n := range []int{-1, 0, 1} {
+			expectRun(t, fmt.Sprintf(`out = regex(%q).match_all(%q, %d)`, d.p, d.s, n)+groups, nil, spans(d.p, d.s, n))
+		}
+	}
+	for _, d := range []struct{ p, s, repl string }{
+		{"a", "", "b"}, {"a", "a", "b"}, {"a", "acac", "b"}, {"b", "acac", "x"}, {"a", "acac", "123"}, {"ac", "acac", "99"},
+		{"ac$", "acac", "foo"}, {"a(b)", "ababab", "$1"}, {"a(b)(c)", "abcabcabc", "$2$1"}, {"(a(b)c)", "abcabcabc", "$1$2"},
+		{"(a(b)c)", "abc\nabc\nabc", "$1$2"}, {"1", "123456789012", "x"}, {"12", "123456789012", "x"},
+		{"1(2)", "123456789012", "x$1"}, {"(1)(2)", "123456789012", "$2$1"},
+	} {
+		expectRun(t, fmt.Sprintf(`out = regex(%q).replace(%q, %q)`, d.p, d.s, d.repl), nil, regexp.MustCompile(d.p).ReplaceAllString(d.s, d.repl))
+	}
+	for _, d := range []struct {
+		p, s string
+		n    int
+	}{
+		{"a", "", -1}, {"a", "abcabc", -1}, {"ab", "abcabc", -1}, {"^a", "abcabc", -1}, {"a", "abcabc", 0}, {"a", "abcabc", 1},
+		{"a", "abcabc", 2}, {"a", "abcabc", 3}, {"b", "abcabc", 1}, {"b", "abcabc", 2}, {"b", "abcabc", 3},
+	} {
+		want := ARR{}
+		for _, piece := range regexp.MustCompile(d.p).Split(d.s, d.n) {
+			want = append(want, piece)
+		}
+		expectRun(t, fmt.Sprintf(`out = regex(%q).split(%q, %d)`, d.p, d.s, d.n), nil, want)
+	}
+	// non-ASCII groups: the expanded text is Go's (positions differ by design: symbols, not octets)
+	for _, d := range []struct{ p, s, repl string }{
+		{"(일(2)삼)", "일2삼12삼일23", "$1$2"}, {"((일)(2)3)", "일23\n일이3\n일23", "$1$2$3"},
+	} {
+		expectRun(t, fmt.Sprintf(`out = regex(%q).replace(%q, %q)`, d.p, d.s, d.repl), nil, regexp.MustCompile(d.p).ReplaceAllString(d.s, d.repl))
+		expectRun(t, fmt.Sprintf(`out = re"%s".replace(%q, %q)`, d.p, d.s, d.repl), nil, regexp.MustCompile(d.p).ReplaceAllString(d.s, d.repl))
+	}
+}
+
+// TestRegexLiteral pins re"…": a regex compiled by the compiler — raw (nothing unescaped, a backslash pairs with the
+// next character), one shared static value per literal, equal to regex(s) of its source; a pattern that does not
+// compile is a parse error at the literal, at every optimization level, while regex(s) of the same text raises
+// conversion at run time. The prefix is lexed only when the quote follows directly, so a variable re coexists.
+func TestRegexLiteral(t *testing.T) {
+	o3 := Opts().Optimize(compiler.O3())
+	for _, opts := range []*testOpts{nil, o3} {
+		expectRun(t, `out = type_name(re"[0-9]+")`, opts, "regex")
+		expectRun(t, `out = [re"[0-9]+" == regex("[0-9]+"), re"a" != re"b", string(re"a+"), re"x+".match_first("axxb").text]`, opts, ARR{true, true, "a+", "xx"})
+		expectRun(t, `out = [is_immutable(re"a"), re"".is_true(), re"a".is_true(), re"" == regex()]`, opts, ARR{true, false, true, true})
+		expectRun(t, `r := re"a+"; out = [f"{r}", f"{[r]}"]`, opts, ARR{"a+", `[regex("a+")]`})
+		// raw: \" keeps the literal open and reaches RE2 as \" (matches "); \\ is one escaped backslash
+		expectRun(t, `out = [string(re"say \"hi\""), re"say \"hi\"".has_match(`+"`say \"hi\"`"+`), string(re"a\\"), re"a\\".is_full_match(`+"`a\\`"+`)]`, opts,
+			ARR{`say \"hi\"`, true, `a\\`, true})
+		expectRun(t, `out = [re"\d+".match_first("ab12").text, re"\pL+".match_first("12éa").text, re"\x41".has_match("A")]`, opts, ARR{"12", "éa", true})
+		// flags only inline
+		expectRun(t, `out = [re"(?i)abc".has_match("xABC"), re"abc".has_match("ABC"), re"(?i)É".has_match("é")]`, opts, ARR{true, false, true})
+		// a declared slot of type regex takes the literal
+		expectRun(t, `regex p = re"a+"; out = p.has_match("caab")`, opts, true)
+		// a variable re, the module bound as re, and the literal in one script
+		expectRun(t, `re := 5; out = [re, re"a".has_match("a")]`, opts, ARR{5, true})
+		expectRun(t, `re := import("regex"); x := "1+1"; out = [re.escape(x), re"[0-9]".match_all(x).len(), regex("^" + re.escape(x) + "$").has_match(x), re.int.match_first("a-12").text]`, opts,
+			ARR{`1\+1`, 2, true, "-12"})
+		expectRun(t, `f := func(re) { return re"a+".replace(re, "_") }; out = f("caab")`, opts, "c_b")
+		// a constant in a loop and in a function called repeatedly: every evaluation answers the same value
+		expectRun(t, `a := []; for i := 0; i < 3; i++ { a.push_in_place(re"a+") }; out = a[0] == a[2]`, opts, true)
+		// regex(constant) answers the same as the literal, folded or not; a bad pattern still raises at run time
+		expectRun(t, `a := []; for i := 0; i < 3; i++ { a.push_in_place(regex("a+").has_match("baa")) }; out = a`, opts, ARR{true, true, true})
+		expectError(t, `x := regex("(")`, opts, "conversion: cannot convert string to regex")
+		expectError(t, `for i := 0; i < 2; i++ { x := regex("a**") }`, opts, "conversion: cannot convert string to regex")
+	}
+	// a bare re is still the name
+	expectError(t, `out = re`, nil, "unresolved reference 're'")
+
+	// a bad pattern is a parse error at the literal, RE2's reason, at every level; an unterminated one at its quote
+	for _, tc := range []struct{ src, msg string }{
+		{"x := 1\ny := re\"(a\"", "Parse Error: illegal regex literal: missing closing ): `(a`\n\tat (main):2:6"},
+		{"x := 1\ny := re\"a**\"", "Parse Error: illegal regex literal: invalid nested repetition operator: `**`\n\tat (main):2:6"},
+		{"x := 1\ny := re\"[z-a]\"", "Parse Error: illegal regex literal: invalid character class range: `z-a`\n\tat (main):2:6"},
+		{"x := 1\nf := func() { if false { return re\"\\q\" } }", "Parse Error: illegal regex literal: invalid escape sequence: `\\q`\n\tat (main):2:33"},
+		{"x := re\"abc\ny := 1", "Parse Error: regex literal not terminated\n\tat (main):1:8"},
+	} {
+		for _, oc := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O1(), compiler.O2(), compiler.O3()} {
+			s := kavun.NewScript([]byte(tc.src))
+			s.SetOptimizationConfig(oc)
+			_, err := s.Compile()
+			require.Error(t, err, tc.src)
+			require.True(t, strings.Contains(err.Error(), tc.msg), "%q: %s", tc.src, err.Error())
+		}
+	}
+
+	// one literal is one static value: every call of the function answers the same pointer
+	t.Run("shared", func(t *testing.T) {
+		for _, oc := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O3()} {
+			s := kavun.NewScript([]byte(`f := func() { return re"a+" }; out = [f(), f(), re"a+", regex("a+")]`), "out")
+			s.SetOptimizationConfig(oc)
+			c, err := s.Compile()
+			require.NoError(t, err)
+			require.NoError(t, c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+			xs, ok := c.MustGet("out").AsArray()
+			require.True(t, ok)
+			require.True(t, xs[0].Ptr == xs[1].Ptr, "two loads of one literal")
+			require.True(t, xs[0].Ptr == xs[2].Ptr, "equal sources share one pool entry")
+			require.True(t, xs[0].Equal(xs[3]))
+		}
+	})
+
+	// a compiled script carries its regex constants as their sources: decoding compiles them again, and a source
+	// that does not compile is a decode error
+	t.Run("bytecode round trip", func(t *testing.T) {
+		c, err := kavun.NewScript([]byte(`out = [re"Q[0-9]+Q".match_first("aQ12Qb").text, string(re"Q[0-9]+Q"), re"(?i)x" == regex("(?i)x")]`), "out").Compile()
+		require.NoError(t, err)
+		var buf bytes.Buffer
+		require.NoError(t, c.Encode(&buf, nil))
+		encoded := slices.Clone(buf.Bytes())
+		d, err := kavun.DecodeCompiled(&buf, nil)
+		require.NoError(t, err)
+		require.NoError(t, d.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+		require.Equal(t, `["Q12Q", "Q[0-9]+Q", true]`, d.MustGet("out").String())
+
+		require.Equal(t, 2, bytes.Count(encoded, []byte("Q[0-9]+Q"))) // the pool entry, and the source file's text
+		broken := bytes.Replace(encoded, []byte("Q[0-9]+Q"), []byte("Q[0-9+Q("), -1)
+		_, err = kavun.DecodeCompiled(bytes.NewReader(broken), nil)
+		require.Error(t, err)
+		require.True(t, errors.Is(err, vm.ErrNotBytecode), "%v", err)
+		require.True(t, strings.Contains(err.Error(), "regex: error parsing regexp"), "%v", err)
+	})
+}
+
+// TestRegexModule pins the regex module: pure, escape, and its constants — each pinned both ways against the
+// conversion it describes: every text of a corpus the conversion reads full-matches the constant, every text it
+// refuses does not, except the texts refused only for range or calendar (listed), which match.
+func TestRegexModule(t *testing.T) {
+	t.Run("module", func(t *testing.T) {
+		expectRun(t, `out = type_name(import("regex"))`, nil, "module")
+		require.True(t, slices.Contains(core.PureModuleNames(), "regex"))
+		c, err := kavun.NewScript([]byte(`re := import("regex"); out = re.int.has_match("a1")`), "out").Compile() // no grant
+		require.NoError(t, err)
+		require.NoError(t, c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+		v, err := c.Get("out")
+		require.NoError(t, err)
+		require.Equal(t, true, v.Interface())
+		expectRun(t, `int, number, date, time, uuid := import("regex"); out = [int, number, date, time, uuid].map(p => type_name(p))`, nil,
+			ARR{"regex", "regex", "regex", "regex", "regex"})
+		expectRun(t, `re := import("regex"); out = string(re.int)`, nil, `[+-]?[0-9]+`)
+		// bound as regex, the name is the module: the conversion is shadowed, the member form is not
+		expectError(t, `regex := import("regex"); p := regex("a")`, nil, "not_callable")
+		expectRun(t, `regex := import("regex"); out = "a+".regex().has_match(regex.escape("a+"))`, nil, true)
+	})
+
+	t.Run("escape", func(t *testing.T) {
+		expectRun(t, `re := import("regex"); out = [re.escape("v1.2+"), re.escape(`+"`"+`\.+*?()|[]{}^$`+"`"+`), re.escape("abc"), re.escape(""), re.escape("é")]`, nil,
+			ARR{`v1\.2\+`, `\\\.\+\*\?\(\)\|\[\]\{\}\^\$`, "abc", "", "é"})
+		expectRun(t, `re := import("regex"); v := "v1.2+"; out = [regex(f"^{re.escape(v)}$").is_full_match("v1.2+"), regex(f"^{re.escape(v)}$").is_full_match("v1x22"),
+			regex(f"^{v}$").is_full_match("v1x22")]`, nil, ARR{true, false, true})
+		// every text, escaped, matches exactly itself
+		expectRun(t, `re := import("regex"); out = ["a.b", "(x)", "[a-z]", "a\\b", "$1", "{2}", "^$", "a|b", "é+"].all(s => regex(re.escape(s)).match_full(s).text == s)`, nil, true)
+		expectRun(t, `re := import("regex"); out = [re.escape(u"a.b"), re.escape(bytes("a.b")), re.escape('.'), re.escape(byte(46))]`, nil, ARR{`a\.b`, `a\.b`, `\.`, `\.`})
+		expectError(t, `re := import("regex"); re.escape(1)`, nil, "invalid_argument_type: (regex.escape) argument s expects type string, got int")
+		expectError(t, `re := import("regex"); re.escape()`, nil, "wrong_num_arguments: (regex.escape) expected (string s), got ()")
+	})
+
+	t.Run("search", func(t *testing.T) {
+		expectRun(t, `re := import("regex"); s := "paid 12.50 EUR on 2026-01-31, ref 6ba7b810-9dad-11d1-80b4-00c04fd430c8, qty -3"
+			out = [re.number.match_all("w 1.25 h -3 d 2e3, .5").map(m => m.text), re.date.match_all(s).map(m => m.text), re.int.match_first(s).text,
+				re.uuid.match_first(s).begin, re.time.match_first(s).text, re.number.match_all(s).len()]`, nil,
+			ARR{ARR{"1.25", "-3", "2e3", ".5"}, ARR{"2026-01-31"}, "12", 34, "2026-01-31", 17})
+		// no \b: a constant finds its text inside a longer word (anchor or delimit it in a larger pattern to avoid that)
+		expectRun(t, `re := import("regex"); out = [re.int.match_first("abc123def").text, re.date.match_first("x12026-01-311").text,
+			regex(f"\\b(?:{re.int})\\b").match_all("abc123 45").map(m => m.text)]`, nil, ARR{"123", "2026-01-31", ARR{"45"}})
+		// a constant is a building block: anchored and grouped in a larger pattern
+		expectRun(t, `re := import("regex"); m := regex(f"^(?P<n>{re.number}) (?P<cur>[A-Z]{{3}})$").match_full("12.50 EUR")
+			out = [decimal(m.names.n.text), m.names.cur.text]`, nil, ARR{dec128.FromString("12.50"), "EUR"})
+	})
+
+	type corpus struct {
+		convs                    []string // the conversions the constant describes: a text is read when all read it
+		accept, refuse, outRange []string // outRange: refused for range or calendar only — matches the constant
+	}
+	hex := "6ba7b810-9dad-11d1-80b4-00c04fd430c8"
+	corpora := map[string]corpus{
+		"int": {[]string{"int"},
+			[]string{"0", "7", "+7", "-7", "01", "-0", "007", "123456789", "9223372036854775807", "-9223372036854775808"},
+			[]string{"", "+", "-", "1.5", "1e3", "1_000", "0x1f", "0o7", " 1", "1 ", "++1", "1-", "a1", "1a", "−1", "١", "1,000"},
+			[]string{"9223372036854775808", "-9223372036854775809", "99999999999999999999"}},
+		"number": {[]string{"float", "decimal"},
+			[]string{"1", "+1", "-1", "1.5", ".5", "1.", "1e3", "1E3", "1e+3", "1.5e-3", "01", "-0", "-.5", "+.5e2", "5.e3", "0.0",
+				"1E-0", "007.250", "123456789012345678901234567890"},
+			[]string{"", ".", "+", "-", "e3", "1e", "1e+", ".e3", "1.5.5", "1_000", "0x1p-2", "0x10", "inf", "-inf", "+Inf", "nan",
+				"NaN", "Infinity", " 1", "1 ", "1,5", "--1", "1e3.5", "١", "1d", "1f"},
+			[]string{"1e999", "-1e999", "1e400", "1e-999", "0.0000000000000000000000000000001"}},
+		"date": {[]string{"date"},
+			[]string{"2026-01-31", "0001-01-01", "9999-12-31", "2024-02-29"},
+			[]string{"", "2026-1-31", "26-01-31", "2026/01/31", "2026-01-31T00:00", "2026-01-31 ", " 2026-01-31", "+2026-01-31",
+				"20260131", "2026-01-3a", "2026-01-31Z", "12026-01-31"},
+			[]string{"2026-02-30", "2026-13-01", "2026-00-10", "2025-02-29", "0000-01-01"}},
+		"time": {[]string{"time"},
+			[]string{"2026-01-31", "2026-01-31T12:30", "2026-01-31 12:30", "2026-01-31T12:30:05", "2026-01-31T12:30:05.5",
+				"2026-01-31T12:30:05.123456789", "2026-01-31T12:30Z", "2026-01-31T12:30:05+02:00", "2026-01-31T12:30:05-0530",
+				"2026-01-31Z", "2026-01-31+01:00", "2026-01-31 12:30:05.5-05:30", "2026-01-31T00:00:00.000000000Z"},
+			[]string{"", "2026-01-31T12", "2026-01-31T12:3", "2026-01-31T12:30:5", "2026-01-31T12:30:05.",
+				"2026-01-31T12:30:05.1234567890", "2026-01-31t12:30", "2026-01-31T12:30z", "2026-01-31T12:30+2",
+				"2026-01-31T12:30+02:0", "2026-01-31T12:30.5", "2026-01-31T12:30:05Z ", "2026-01-31  12:30",
+				"2026-01-31T12:30:05+02:00:00", "2026-01-31TZ", "2026-01-31T", "2026-01-31T12:30 Z", "2026-1-31T12:30"},
+			[]string{"2026-01-31T24:00", "2026-01-31T12:60", "2026-01-31T12:30:60", "2026-01-31T12:30+24:00",
+				"2026-01-31T12:30+02:60", "2026-02-30T00:00", "0000-01-01T00:00", "9999-12-31T23:00-02:00",
+				"0001-01-01T00:30+01:00"}},
+		"uuid": {[]string{"uuid"},
+			[]string{hex, strings.ToUpper(hex), "6BA7b810-9dad-11D1-80b4-00c04fd430c8", "{" + hex + "}", "urn:uuid:" + hex,
+				"urn:uuid:" + strings.ToUpper(hex), strings.ReplaceAll(hex, "-", ""), strings.ToUpper(strings.ReplaceAll(hex, "-", "")),
+				"00000000-0000-0000-0000-000000000000"},
+			[]string{"", strings.ReplaceAll(hex, "-", "")[:31], strings.ReplaceAll(hex, "-", "") + "0", "6ba7b810-9dad-11d1-80b4-00c04fd430cg",
+				"{" + hex, hex + "}", "(" + hex + ")", "URN:UUID:" + hex, "urn:uuid:{" + hex + "}", "{" + strings.ReplaceAll(hex, "-", "") + "}",
+				"urn:uuid:" + strings.ReplaceAll(hex, "-", ""), "6ba7b8109-dad-11d1-80b4-00c04fd430c8", " " + hex, hex + " ",
+				"6ba7b810-9dad-11d1-80b4-00c04fd430c", "6ba7b810_9dad_11d1_80b4_00c04fd430c8"},
+			nil},
+	}
+	for name, c := range corpora {
+		t.Run(name, func(t *testing.T) {
+			texts := slices.Concat(c.accept, c.refuse, c.outRange)
+			reads := make([]string, len(c.convs))
+			for i, conv := range c.convs {
+				reads[i] = "ok(() => " + conv + "(s))"
+			}
+			src := `re := import("regex")
+ok := func(f) any r { defer func() { if recover() != undefined { r = false } }(); f(); r = true }
+out = texts.map(s => [` + strings.Join(reads, ", ") + `, re.` + name + `.is_full_match(s)])`
+			elems := make([]core.Value, len(texts))
+			for i, s := range texts {
+				elems[i] = core.NewStringValue(s)
+			}
+			script := kavun.NewScript([]byte(src), "out", "texts")
+			compiled, err := script.Compile()
+			require.NoError(t, err)
+			require.NoError(t, compiled.Set("texts", core.NewArrayValue(elems, false)))
+			require.NoError(t, compiled.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+			out, err := compiled.Get("out")
+			require.NoError(t, err)
+			rows, _ := out.AsArray()
+			for i, s := range texts {
+				row, _ := rows[i].AsArray()
+				read := true
+				for _, r := range row[:len(row)-1] {
+					read = read && r.Type == value.Bool && r.Data == 1
+				}
+				matched := row[len(row)-1].Data == 1
+				switch {
+				case i < len(c.accept):
+					require.True(t, read, "%s: %q is not read by %v", name, s, c.convs)
+					require.True(t, matched, "%s: %q is read by %v and does not match", name, s, c.convs)
+				case i < len(c.accept)+len(c.refuse):
+					require.False(t, read, "%s: %q is read by %v", name, s, c.convs)
+					require.False(t, matched, "%s: %q is refused by %v and matches", name, s, c.convs)
+				default:
+					require.False(t, read, "%s: %q (out of range) is read by %v", name, s, c.convs)
+					require.True(t, matched, "%s: %q (out of range) does not match", name, s, c.convs)
+				}
+				if name == "number" && i < len(c.accept)+len(c.refuse) {
+					// float and decimal read one grammar: they agree on every text but the float words
+					words := strings.Contains(strings.ToLower(s), "inf") || strings.Contains(strings.ToLower(s), "nan")
+					require.True(t, words || row[0].Data == row[1].Data, "number: float and decimal disagree on %q", s)
+				}
+			}
+		})
+	}
+}
+
 // TestUUIDModule pins the uuid module: the RFC 9562 layouts of v1/v4/v6/v7/v8, the per-generator ordering state, and
 // that every random part comes from the generator argument (so a seed reproduces the sequence).
 func TestUUIDModule(t *testing.T) {
@@ -7984,6 +8445,29 @@ func TestBuiltinFunctionFloat(t *testing.T) {
 	expectError(t, `out = undefined.float("-52.2")`, nil, "invalid_argument_type: (float) argument default expects type float, got string") // the default is a float, or undefined
 	expectRun(t, `out = undefined.float(2)`, nil, 2.0)                                                                                      // an accepted type, converted
 	expectRun(t, `out = undefined.float(undefined)`, nil, core.Undefined)
+
+	// text reads decimal's grammar: sign, digits, an optional fraction, an optional exponent in either case — the
+	// same spellings decimal(s) reads — plus inf / infinity / nan in any case (the infinities signed)
+	for _, c := range []struct {
+		text string
+		want float64
+	}{
+		{"1", 1}, {"+1", 1}, {"-1", -1}, {"1.5", 1.5}, {".5", 0.5}, {"1.", 1}, {"1e3", 1000}, {"1E3", 1000},
+		{"1e+3", 1000}, {"1.5e-3", 0.0015}, {"01", 1}, {"-0", 0},
+	} {
+		expectRun(t, `out = [float("`+c.text+`"), "`+c.text+`".float(), runes("`+c.text+`").float(), decimal("`+c.text+`").float()]`,
+			nil, ARR{c.want, c.want, c.want, c.want})
+	}
+	expectRun(t, `out = format([float("inf"), float("+inf"), float("-Inf"), float("INFINITY"), float("-infinity"), float("nan"), float("NaN"), u"Inf".float()])`,
+		nil, "[+Inf, +Inf, -Inf, +Inf, -Inf, NaN, NaN, +Inf]")
+	// no underscores, no hex floats, no signed nan, no space, no literal suffix: text is data, not a literal
+	for _, text := range []string{"1_000", "0x1p-2", "0X1P-2", "0x10", "+nan", "-nan", "1e", ".", "e3", "1e3.5", " 1", "1 ", "", "1.5f", "1d", "1e309"} {
+		expectError(t, `out = float("`+text+`")`, nil, "conversion: cannot convert string to float")
+		expectError(t, `out = runes("`+text+`").float()`, nil, "conversion: cannot convert runes to float")
+		expectRun(t, `out = "`+text+`".float(0.0)`, nil, 0.0)
+	}
+	expectError(t, `out = decimal("1_000")`, nil, "conversion")
+	expectError(t, `out = decimal("0x1p-2")`, nil, "conversion")
 }
 
 func TestBuiltinFunctionRune(t *testing.T) {
@@ -14353,6 +14837,10 @@ func TestDecimalNaNRaises(t *testing.T) {
 		{`decimal("99999999999999999999999999999999999999") * 100d`, "invalid_value"},
 		{`(1e39).decimal()`, "conversion"},
 		{`decimal("abc")`, "conversion"},
+		{`decimal("")`, "conversion"}, // empty text is no number (decimal's parser alone reads it as zero)
+		{`decimal(u"")`, "conversion"},
+		{`"".decimal()`, "conversion"},
+		{`u"".decimal()`, "conversion"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.src, func(t *testing.T) {
@@ -14362,6 +14850,9 @@ out = try(func(){ return `+tc.src+` })
 `, Opts().Skip2ndPass(), tc.kind)
 		})
 	}
+
+	// the member form's default answers empty text, as it answers any text that is no number
+	expectRun(t, `out = ["".decimal(5d), u"".decimal(5d), "".decimal(undefined)]`, nil, ARR{dec128.FromInt64(5), dec128.FromInt64(5), core.Undefined})
 
 	// Nothing a script can hold is NaN, so is_nan() is constantly false for a produced decimal.
 	expectRun(t, `out = [(1d).is_nan(), (0d).is_nan(), (1d/3d).is_nan()]`, nil, ARR{false, false, false})
@@ -18917,9 +19408,9 @@ func TestModuleOwnedTypesRegistered(t *testing.T) {
 // A module-owned type answers the free builtins through its own hooks, as an embedder type does
 // (core.IsExtensionType): string(x) is its AsString, so the free form and the member agree.
 func TestModuleOwnedTypesAnswerFreeBuiltins(t *testing.T) {
-	expectRun(t, `p := import("re").pattern("a+"); y := import("fin").year_fraction(31, 365)
-out = [string(p) == p.string(), string(y) == y.string(), string(y)]`, nil, ARR{true, true, "31/365"})
-	expectError(t, `out = int(import("re").pattern("a"))`, nil, "conversion: cannot convert re.pattern to int")
+	expectRun(t, `y := import("fin").year_fraction(31, 365)
+out = [string(y) == y.string(), string(y)]`, nil, ARR{true, "31/365"})
+	expectError(t, `out = int(import("fin").year_fraction(31, 365))`, nil, "conversion: cannot convert fin.year_fraction to int")
 }
 
 // Values carried by type id or builtin slot survive an encode/decode round trip: a builtin module,
@@ -19519,7 +20010,7 @@ func TestEveryBuiltinMemberNameIsAnswered(t *testing.T) {
 // module function — on the call path and on the function value alike.
 func TestArgCountErrorNames(t *testing.T) {
 	expectError(t, `"ab".upper(1)`, nil, "wrong_num_arguments: (upper) expected (), got (int)")
-	expectError(t, `import("re").pattern("a").find()`, nil, "wrong_num_arguments: (re.pattern.find) expected (string s, int count = 1), got ()")
+	expectError(t, `import("fin").year_fraction(1, 2).round()`, nil, "wrong_num_arguments: (fin.year_fraction.round) expected (int n, string mode), got ()")
 	expectError(t, `import("rand").generator(1).draw_int(1, 2, 3)`, nil, "wrong_num_arguments: (rand.generator.draw_int) expected () | (int hi) | (int lo, int hi), got (int, int, int)")
 	expectError(t, `import("math").cbrt()`, nil, "wrong_num_arguments: (math.cbrt) expected (float x), got ()")
 	expectError(t, `f := import("math").cbrt; f(1, 2)`, nil, "wrong_num_arguments: (math.cbrt) expected (float x), got (int, int)")
@@ -19616,8 +20107,8 @@ func TestMemberTemplateParity(t *testing.T) {
 		types  []uint8
 		reason string
 	}{
-		"split":   {[]uint8{value.RePattern}, operation},
-		"replace": {[]uint8{value.RePattern}, operation},
+		"split":   {[]uint8{value.Regex}, operation},
+		"replace": {[]uint8{value.Regex}, operation},
 	}
 
 	// templates[name][type] = the template that type declares for name
@@ -19819,7 +20310,7 @@ func TestNumberTimeDateAndBuiltinContracts(t *testing.T) {
 		{`raise("x", "yes")`, "invalid_argument_type: (raise) argument fatal expects type bool, got string"},
 		{`len(import("fin").year_fraction(1, 2))`, "invalid_argument_type: (len) argument x expects type string | runes | bytes | array | dict | record | range | module, got fin.year_fraction"},
 		{`copy_shallow(import("fin").year_fraction(1, 2))`, "invalid_argument_type: (copy_shallow) argument x expects type array | dict | record, got fin.year_fraction"},
-		{`freeze_shallow(import("re").pattern("a"))`, "invalid_argument_type: (freeze_shallow) argument x expects type array | dict | record, got re.pattern"},
+		{`freeze_shallow(import("rand").generator(1))`, "invalid_argument_type: (freeze_shallow) argument x expects type array | dict | record, got rand.generator"},
 		{`min(import("fin").year_fraction(1, 2))`, "invalid_argument_type: (min) argument xs expects type string | runes | bytes | array | range, got fin.year_fraction"},
 		{`remove([1], 0)`, "invalid_argument_type: (remove) argument obj expects type dict | record, got array"},
 		{`remove({a: 1}, 1)`, "invalid_argument_type: (remove) argument key expects type string, got int"},
@@ -19857,12 +20348,12 @@ out = [undefined, true, false, byte(0), b'A', b'\xff', '\x00', '8', 'є', '\udce
 	float("nan"), float("inf"), 0d, 1.5d, t"2024-01-02T03:04:05Z", time(), d"2024-01-02", date(), error(1), error("x"),
 	"", "12", "abc", "true", "1.5", "2024-01-02", "2024-01-02T03:04:05Z", u"", u"12", u"2024-01-02",
 	"f81d4fae-7dec-11d0-a765-00a0c91e6bf6", u"{F81D4FAE-7DEC-11D0-A765-00A0C91E6BF6}", uuid(), uuid("c232ab00-9414-11ec-b3c8-9f6bdeced846"),
-	uuid("919108f7-52d1-4320-9bac-f847db4148a8"), b"0123456789abcdef",
+	uuid("919108f7-52d1-4320-9bac-f847db4148a8"), b"0123456789abcdef", regex(), regex("a+"), "(", u"[a-z]", bytes("("),
 	bytes(), bytes("ab"), b"\xff", [], [1, 2], [["a", 1]], [b'A'], freeze([1, [2]]), dict(), dict({a: 1}),
 	dict({year: 2024, month: 1, day: 2}), {}, {a: 1}, {year: 2024, month: 1, day: 2}, range(0, 3), range(0, 0),
 	range(0, 300), len, func(x) { return x }, "a".upper,
 	fin.year_fraction(1, 2), fin.tiered_rates(), fin.tiered_charges(), fin.dated_rates(), fin.dated_charges(),
-	import("re").pattern("a"), rand.generator(1)]
+	rand.generator(1)]
 `
 	c, err := kavun.NewScript([]byte(src), "out").Compile()
 	require.NoError(t, err)
@@ -19895,7 +20386,7 @@ out = [undefined, true, false, byte(0), b'A', b'\xff', '\x00', '8', 'є', '\udce
 	exceptCells := map[cell]string{}
 
 	conversions := []string{"bool", "int", "float", "decimal", "byte", "rune", "string", "runes", "bytes", "array",
-		"dict", "record", "time", "date", "uuid"}
+		"dict", "record", "time", "date", "uuid", "regex"}
 	free := map[string]*core.BuiltinFunction{}
 	for _, f := range core.BuiltinFunctions {
 		if f != nil && f.Module == "" && slices.Contains(conversions, f.Name) {
@@ -19993,7 +20484,7 @@ func TestFreeConversionFollowsMember(t *testing.T) {
 	expectRun(t, `out = func(){}.array().len()`, nil, int64(1))
 	expectRun(t, `out = "a".upper.array().len()`, nil, int64(1))
 	expectRun(t, `out = import("math").array().len()`, nil, int64(1))
-	expectRun(t, `out = import("re").pattern("a").array().len()`, nil, int64(1))
+	expectRun(t, `out = import("rand").generator(1).array().len()`, nil, int64(1))
 	expectRun(t, `a := 5.array(); a.push_in_place(6); out = a`, nil, ARR{int64(5), int64(6)}) // a new, mutable array
 	expectError(t, `5.array(1, 2)`, nil, "wrong_num_arguments")
 	expectError(t, `undefined.array()`, nil, "conversion")
@@ -20016,9 +20507,9 @@ func TestFreeConversionFollowsMember(t *testing.T) {
 	expectError(t, `import("rand").generator(1).bytes(4)`, nil, "invalid_method")
 
 	// a module-owned type converts like a builtin one: through its members, never its hooks
-	expectRun(t, `out = runes(import("re").pattern("a+"))`, nil, []rune("a+"))
+	expectRun(t, `out = runes(import("fin").year_fraction(1, 2))`, nil, []rune("1/2"))
 	expectRun(t, `out = import("fin").year_fraction(1, 2).runes()`, nil, []rune("1/2"))
-	expectError(t, `int(import("re").pattern("a"))`, nil, "cannot convert re.pattern to int: no conversion exists")
+	expectError(t, `int(import("fin").year_fraction(1, 2))`, nil, "cannot convert fin.year_fraction to int: no conversion exists")
 
 	// record reaches the conversions through the free forms only
 	expectRun(t, `out = array({a: 1})`, nil, ARR{ARR{"a", int64(1)}})
@@ -20076,16 +20567,16 @@ func walkCallablesAndValues(t *testing.T) ([]callableEntry, []core.Value) {
 fin := import("fin")
 out = [undefined, true, byte(1), 'a', 1, 1.5, decimal("1.5"), time("2026-01-02T03:04:05Z"), d"2026-01-02", error("x"),
 	"ab", runes("ab"), bytes("ab"), [1, 2], range(0, 3), dict({a: 1}), uuid("c232ab00-9414-11ec-b3c8-9f6bdeced846"),
-	fin.year_fraction(31, 365), fin.tiered_rates("0:0.005, 1000:0.007"),
+	regex("(a)(?P<n>b)?"), fin.year_fraction(31, 365), fin.tiered_rates("0:0.005, 1000:0.007"),
 	fin.tiered_charges([{from: 0, rate: 0.01d, fixed: 2}], 0, 0), fin.dated_rates("2026-01-01:0.04, 2026-07-01:0.02"),
 	fin.dated_charges("2024-01-01:25.00, 2025-01-01:30.00"), len, func(x) { return x }, "a".upper,
-	import("re").pattern("a"), import("rand").generator(1)]
+	import("rand").generator(1)]
 probe = [1.5, decimal("1.5"), time("2026-01-02T03:04:05Z"), d"2026-01-02", error("x"), "ab", "", "é", runes("ab"),
 	bytes("ab"), [1, 2], range(0, 3), dict({a: 1}), {a: 1}, uuid("c232ab00-9414-11ec-b3c8-9f6bdeced846"),
-	fin.year_fraction(31, 365), fin.tiered_rates("0:0.005, 1000:0.007"),
+	regex("a"), fin.year_fraction(31, 365), fin.tiered_rates("0:0.005, 1000:0.007"),
 	fin.tiered_charges([{from: 0, rate: 0.01d, fixed: 2}], 0, 0), fin.dated_rates("2026-01-01:0.04, 2026-07-01:0.02"),
 	fin.dated_charges("2024-01-01:25.00, 2025-01-01:30.00"), func(x) { return x }, func(x) { return true },
-	func(a, b) { return true }, len, "a".upper, import("re").pattern("a"), import("rand").generator(1), import("math")]
+	func(a, b) { return true }, len, "a".upper, import("rand").generator(1), import("math")]
 `
 	c, err := kavun.NewScript([]byte(src), "out", "probe").Compile()
 	require.NoError(t, err)
@@ -21908,8 +22399,8 @@ c1 = mk(1)
 c2 = mk(2)
 ilogb = math.ilogb
 pad = "x".pad_start
-find = import("re").pattern("a").find
-`), "plain", "c1", "c2", "ilogb", "pad", "find")
+draw = import("rand").generator(1).draw_int
+`), "plain", "c1", "c2", "ilogb", "pad", "draw")
 	c, err := s.Compile()
 	require.NoError(t, err)
 	require.NoError(t, c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
@@ -21930,7 +22421,7 @@ find = import("re").pattern("a").find
 		{"module function", c.MustGet("ilogb"), "math.ilogb", "(float x)", 1, false, core.Loc{}},
 		{"builtin closure", closure, "host_fn", "(x[, y])", 1, true, core.Loc{}},
 		{"bound member", c.MustGet("pad"), "pad_start", "(int n, string fill = ' ')", 1, true, core.Loc{}},
-		{"module-owned type's bound member", c.MustGet("find"), "re.pattern.find", "(string s, int count = 1)", 1, true, core.Loc{}},
+		{"module-owned type's bound member", c.MustGet("draw"), "rand.generator.draw_int", "() | (int hi) | (int lo, int hi)", 0, true, core.Loc{}},
 		{"script function", c.MustGet("plain"), "plain", "(_, b)", 2, false, core.Loc{File: "(main)", Line: 4, Column: 9}},
 		{"closure", c.MustGet("c1"), "", "(a, ...rest)", 1, true, core.Loc{File: "(main)", Line: 3, Column: 24}},
 		{"embedder callable", NewCounterValue(3), "", "", 0, false, core.Loc{}},
@@ -21953,7 +22444,7 @@ find = import("re").pattern("a").find
 		case "module function":
 			result = "int" // math.ilogb, and every native of the builtin modules
 		case "module-owned type's bound member":
-			result = "array" // re.pattern.find
+			result = "int" // rand.generator.draw_int
 		}
 		require.Equal(t, result, info.Result, k.what)
 	}
@@ -22030,7 +22521,7 @@ func TestMistakeCorpus(t *testing.T) {
 		{"member/dict", `x := dict({a: 1}).kyes()`, errs.KindInvalidMethod, "did you mean keys?"},
 		{"member/int", `x := (5).asb()`, errs.KindInvalidMethod, "did you mean abs?"},
 		{"member/float", `x := (1.5).roudn()`, errs.KindInvalidMethod, "did you mean round?"},
-		{"member/module-owned type", `x := import("re").pattern("a").fidn("x")`, errs.KindInvalidMethod, "did you mean find?"},
+		{"member/module-owned type", `x := import("rand").generator(1).draw_itn()`, errs.KindInvalidMethod, "did you mean draw_int?"},
 		{"member/in a function", "f := func(s) { return s.uper() }\nx := f(\"a\")", errs.KindInvalidMethod, "did you mean upper?"},
 		{"member/far off", `x := "abc".zzzzzz()`, errs.KindInvalidMethod, ""},
 		// "lenght" is 3 edits from len (6 letters → at most 1): the row of length answers it
@@ -22272,6 +22763,17 @@ func TestMistakeCorpus(t *testing.T) {
 		{`tableA/A51/int/round`, `x := (5).round(0, "half_up")`, errs.KindInvalidMethod, `an int is already whole: no rounding is needed`},
 		{`tableA/A50/error/message`, `x := error("e").message()`, errs.KindInvalidMethod, `use string() (the kind is kind())`},
 		{`tableA/A50/error/text`, `x := error("e").text()`, errs.KindInvalidMethod, `use string() (the kind is kind())`},
+		{`tableA/A52/regex/match`, `x := regex("a").match("ba")`, errs.KindInvalidMethod, `use has_match (a bool) or match_first (the match)`},
+		{`tableA/A53/regex/test`, `x := regex("a").test("ba")`, errs.KindInvalidMethod, `use has_match`},
+		{`tableA/A53/regex/search property`, `x := regex("a").search`, errs.KindInvalidSelector, `use has_match`},
+		{`tableA/A54/regex/find`, `x := regex("a").find("ba")`, errs.KindInvalidMethod, `use match_first (the first match) or match_all (every match)`},
+		{`tableA/A55/regex/fullmatch`, `x := regex("a").fullmatch("a")`, errs.KindInvalidMethod, `use is_full_match (a bool) or match_full (the match)`},
+		{`tableA/A56/regex/findall`, `x := regex("a").findall("aa")`, errs.KindInvalidMethod, `use match_all`},
+		{`tableA/A56/regex/scan`, `x := regex("a").scan("aa")`, errs.KindInvalidMethod, `use match_all`},
+		{`tableA/A57/regex/sub`, `x := regex("a").sub("x", "aa")`, errs.KindInvalidMethod, `use replace (it replaces every match)`},
+		{`tableA/A58/string/match`, `x := "ab1".match("[0-9]")`, errs.KindInvalidMethod, `use the pattern: re"…".match_first(s)`},
+		{`tableA/A58/runes/matches`, `x := u"ab1".matches("[0-9]")`, errs.KindInvalidMethod, `use the pattern: re"…".match_first(s)`},
+		{`tableA/A58/bytes/search`, `x := b"ab1".search("[0-9]")`, errs.KindInvalidMethod, `use the pattern: re"…".match_first(s)`},
 		// table B — module members and identifiers
 		{`tableB/B1/println`, "m := import(\"io\")\nx := m.println", errs.KindInvalidSelector, `use io.print`},
 		{`tableB/B1/echo`, "m := import(\"io\")\nx := m.echo()", errs.KindInvalidMethod, `use io.print`},
@@ -22297,8 +22799,15 @@ func TestMistakeCorpus(t *testing.T) {
 		{`tableB/B9/env`, "m := import(\"os\")\nx := m.env()", errs.KindInvalidMethod, `use os.get_env`},
 		{`tableB/B10/time`, "m := import(\"clock\")\nx := m.time", errs.KindInvalidSelector, `use clock.now()`},
 		{`tableB/B10/timestamp`, "m := import(\"clock\")\nx := m.timestamp()", errs.KindInvalidMethod, `use clock.now()`},
-		{`tableB/B11/match`, "m := import(\"re\")\nx := m.match", errs.KindInvalidSelector, `use re.pattern(p), then its members`},
-		{`tableB/B11/test`, "m := import(\"re\")\nx := m.test()", errs.KindInvalidMethod, `use re.pattern(p), then its members`},
+		{`tableB/B11/compile`, "re := import(\"regex\")\nx := re.compile(\"a+\")", errs.KindInvalidMethod, `use re"…" for a constant pattern, s.regex() for one built from text`},
+		{`tableB/B11/pattern`, "regex := import(\"regex\")\nx := regex.pattern", errs.KindInvalidSelector, `use re"…" for a constant pattern, s.regex() for one built from text`},
+		{`tableB/B11a/match`, "re := import(\"regex\")\nx := re.match(\"a\", \"ba\")", errs.KindInvalidMethod, `call the pattern's member: re"…".has_match(s), .match_first(s), …`},
+		{`tableB/B11a/findall`, "re := import(\"regex\")\nx := re.findall", errs.KindInvalidSelector, `call the pattern's member: re"…".has_match(s), .match_first(s), …`},
+		{`tableB/B11a/sub`, "re := import(\"regex\")\nx := re.sub(\"a\", \"b\", \"aa\")", errs.KindInvalidMethod, `call the pattern's member: re"…".has_match(s), .match_first(s), …`},
+		{`tableB/B11a/search bound as regex`, "regex := import(\"regex\")\nx := regex.search(\"a\", \"ba\")", errs.KindInvalidMethod, `call the pattern's member: re"…".has_match(s), .match_first(s), …`},
+		{`tableB/B11b/quote_meta`, "re := import(\"regex\")\nx := re.quote_meta(\"a.b\")", errs.KindInvalidMethod, `use the regex module's escape(s)`},
+		{`tableB/B11b/quote`, "re := import(\"regex\")\nx := re.quote", errs.KindInvalidSelector, `use the regex module's escape(s)`},
+		{`tableB/B11b/quote bound as regex`, "regex := import(\"regex\")\nx := regex.quote(\"a.b\")", errs.KindInvalidMethod, `use the regex module's escape(s)`},
 		{`tableB/B12/nil`, `x := nil`, mistakeCompile, `use undefined`},
 		{`tableB/B12/NULL`, `NULL(1)`, mistakeCompile, `use undefined`},
 		{`tableB/B13/True`, `x := True`, mistakeCompile, `use true / false`},
@@ -22331,11 +22840,15 @@ func TestMistakeCorpus(t *testing.T) {
 		{`tableB/B27/is_a`, `is_a(1)`, mistakeCompile, `use is_int(x), is_string(x), … or type_name(x)`},
 		{`tableB/B28/try`, `x := try`, mistakeCompile, `a failure raises: handle it with defer and recover()`},
 		{`tableB/B28/catch`, `catch(1)`, mistakeCompile, `a failure raises: handle it with defer and recover()`},
+		{`tableB/B34/RegExp`, `x := RegExp("a+")`, mistakeCompile, `use re"…" for a constant, s.regex() for text`},
+		{`tableB/B34/Regex`, `x := Regex`, mistakeCompile, `use re"…" for a constant, s.regex() for text`},
+		{`tableB/B34/Pattern`, `x := Pattern("a+")`, mistakeCompile, `use re"…" for a constant, s.regex() for text`},
 		{`tableB/B29/fmt`, "fmt := import(\"fmt\")\nfmt.println(1)", mistakeCompile, `use import("io"): println is io.print, sprintf an f-string`},
 		{`tableB/B29/fmt, a swap`, `x := import("mft")`, mistakeCompile, `use import("io"): println is io.print, sprintf an f-string`},
 		{`tableB/B30/times`, `x := import("times")`, mistakeCompile, `use import("clock")`},
-		{`tableB/B31/regexp`, `x := import("regexp")`, mistakeCompile, `use import("re")`},
-		{`tableB/B32/text`, `x := import("text")`, mistakeCompile, `use the string members (s.split, s.replace, …), and import("re") for patterns`},
+		{`tableB/B31/regexp`, `x := import("regexp")`, mistakeCompile, `use import("regex")`},
+		{`tableB/B31a/re`, `re := import("re")`, mistakeCompile, `use import("regex"); patterns are re"…" or s.regex()`},
+		{`tableB/B32/text`, `x := import("text")`, mistakeCompile, `use the string members (s.split, s.replace, …), and re"…" or s.regex() for patterns`},
 		{`tableB/B33/enum`, `x := import("enum")`, mistakeCompile, `use the array and dict members (xs.map, xs.keep_if, …)`},
 		// table C — a word from another language at a parse error
 		{`tableC/C1/1`, "x := 0\nwhile x < 3 { x++ }", mistakeParse, `write for cond { … } (for { … } loops forever)`},
@@ -22439,7 +22952,7 @@ func TestMistakeCorpus(t *testing.T) {
 		{"dym/module, a swap", `x := import("jsno")`, mistakeCompile, "did you mean json?"},
 		{"dym/module, a short name with a missing letter", `x := import("jsn")`, mistakeCompile, "did you mean json?"},
 		{"dym/module, far off", `x := import("zzzzzz")`, mistakeCompile, ""},
-		{"dym/module-owned type, no rows", `x := import("re").pattern("a").filter()`, errs.KindInvalidMethod, ""},
+		{"dym/module-owned type, no rows", `x := import("rand").generator(1).filter()`, errs.KindInvalidMethod, ""},
 
 		// no own name is close: a row's written name ONE swapped adjacent pair away, and no other edit
 		{"near row/lenght", `x := "abc".lenght()`, errs.KindInvalidMethod, "use len()"},
@@ -22982,12 +23495,12 @@ var situationalMistakes = []struct {
 	{"situational/bytes + decimal", `x := bytes("n=") + 1.5d`, errs.KindInvalidBinaryOperator, "convert explicitly: string(x)"},
 	{"situational/bytes + bool", `x := bytes("n=") + true`, errs.KindInvalidBinaryOperator, "convert explicitly: string(x)"},
 	// a module's text parameter (TextArg) is text, a rune or a byte; a number or a bool is converted explicitly
-	{"situational/text parameter, an int", `re := import("re"); x := re.pattern("[0-9]+").find(123)`, errs.KindInvalidArgumentType, "convert explicitly: string(x)"},
-	{"situational/text parameter, a pattern int", `re := import("re"); x := re.pattern(12)`, errs.KindInvalidArgumentType, "convert explicitly: string(x)"},
-	{"situational/text parameter, a decimal", `re := import("re"); x := re.pattern("e").replace(1.5d, "f")`, errs.KindInvalidArgumentType, "convert explicitly: string(x)"},
+	{"situational/text parameter, an int", `re := import("regex"); x := re.escape(123)`, errs.KindInvalidArgumentType, "convert explicitly: string(x)"},
+	{"situational/text parameter, a subject int", `x := regex("[0-9]+").match_all(123)`, errs.KindInvalidArgumentType, "convert explicitly: string(x)"},
+	{"situational/text parameter, a decimal", `x := regex("e").replace(1.5d, "f")`, errs.KindInvalidArgumentType, "convert explicitly: string(x)"},
 	{"situational/text parameter, encoded text has none", `h := import("hex"); x := h.decode(12)`, errs.KindInvalidArgumentType, ""},
 	{"situational/text parameter, an indent has none", `j := import("json"); x := j.indent(b"[1]", "", 2)`, errs.KindInvalidArgumentType, ""},
-	{"situational/text parameter, a date has none", `re := import("re"); x := re.pattern(d"2026-01-01")`, errs.KindInvalidArgumentType, ""},
+	{"situational/text parameter, a date has none", `re := import("regex"); x := re.escape(d"2026-01-01")`, errs.KindInvalidArgumentType, ""},
 	{"situational/int + string", `x := 5 + "1"`, errs.KindInvalidBinaryOperator, "convert one side: int(s) for a number, string(x) for text"},
 	{"situational/float + runes", `x := 1.5 + u"1"`, errs.KindInvalidBinaryOperator, "convert one side: float(s) for a number, string(x) for text"},
 	{"situational/decimal + string", `x := 1.5d + "1"`, errs.KindInvalidBinaryOperator, "convert one side: decimal(s) for a number, string(x) for text"},
@@ -23010,6 +23523,22 @@ var situationalMistakes = []struct {
 	{"situational/conversion date", `x := "x".date()`, errs.KindConversion, "the member form takes a default: x.date(default)"},
 	{"situational/conversion time", `x := time("x")`, errs.KindConversion, "the member form takes a default: x.time(default)"},
 	{"situational/conversion uuid", `x := "x".uuid()`, errs.KindConversion, "the member form takes a default: x.uuid(default)"},
+	// the builtin conversion regex, where a script wrote the regex module's names on it: scoped to that builtin
+	{"situational/builtin regex, escape", `x := regex.escape("a.b")`, errs.KindInvalidMethod, `import the module: re := import("regex"), then re.escape(s)`},
+	{"situational/builtin regex, a constant", `x := regex.int`, errs.KindInvalidSelector, `import the module: re := import("regex"), then re.int`},
+	{"situational/builtin regex, compile", `x := regex.compile("a+")`, errs.KindInvalidMethod, `use re"…" for a constant pattern, s.regex() for one built from text`},
+	{"situational/builtin regex, another name", `x := regex.foo`, errs.KindInvalidSelector, ""},
+	{"situational/builtin regex only", `x := len.escape("a")`, errs.KindInvalidMethod, ""},
+	{"situational/builtin regex, a one-shot match", `x := regex.match("a+", "baa")`, errs.KindInvalidMethod, `call the pattern's member: re"…".has_match(s), .match_first(s), …`},
+	{"situational/builtin regex, a one-shot sub", `x := regex.sub("a", "b", "aa")`, errs.KindInvalidMethod, `call the pattern's member: re"…".has_match(s), .match_first(s), …`},
+	{"situational/builtin regex, a one-shot split", `x := regex.split(",", "a,b")`, errs.KindInvalidMethod, `call the pattern's member: re"…".has_match(s), .match_first(s), …`},
+	{"situational/builtin regex, findall as a selector", `x := regex.findall`, errs.KindInvalidSelector, `call the pattern's member: re"…".has_match(s), .match_first(s), …`},
+	{"situational/builtin regex, quote", `x := regex.quote("a.b")`, errs.KindInvalidMethod, `import the module: re := import("regex"), then re.escape(s)`},
+	{"situational/builtin regex, quote_meta", `x := regex.quote_meta("a.b")`, errs.KindInvalidMethod, `import the module: re := import("regex"), then re.escape(s)`},
+	{"situational/a script function named regex", `regex := func(x) { return x }; regex.escape("a")`, errs.KindInvalidMethod, ""},
+	{"situational/a script function named regex, compile", `regex := func(x) { return x }; regex.compile("a")`, errs.KindInvalidMethod, ""},
+	{"situational/an int named regex", `regex := 5; regex.escape("a")`, errs.KindInvalidMethod, ""},
+	{"situational/an int named regex, match", `regex := 5; x := regex.match("a")`, errs.KindInvalidMethod, ""},
 	{"situational/conversion byte of an int", `x := (-1).byte()`, errs.KindConversion, "the member form takes a default: x.byte(default)"},
 	{"situational/conversion int of a float", `x := int(1e300)`, errs.KindConversion, "the member form takes a default: x.int(0)"},
 	{"situational/conversion of undefined, free", `x := int(undefined)`, errs.KindConversion, "the member form takes a default: x.int(0)"},
@@ -23112,6 +23641,8 @@ var situationalMistakes = []struct {
 
 	// an empty receiver, or no passing element: the trailing default
 	{"situational/first of empty", `x := [].first()`, errs.KindNotFound, "pass a default: first(default)"},
+	{"situational/match_first, no match", `x := regex("[0-9]").match_first("abc")`, errs.KindNotFound, "pass a default: p.match_first(s, undefined)"},
+	{"situational/match_full, no match", `x := regex("[0-9]").match_full("1a")`, errs.KindNotFound, "pass a default: p.match_full(s, undefined)"},
 	{"situational/last of empty string", `x := "".last()`, errs.KindNotFound, "pass a default: last(default)"},
 	{"situational/max of empty runes", `x := runes("").max()`, errs.KindNotFound, "pass a default: max(default)"},
 	{"situational/min of empty bytes", `x := bytes("").min()`, errs.KindNotFound, "pass a default: min(default)"},
@@ -23405,6 +23936,20 @@ var situationalMistakes = []struct {
 	{"declare/an empty body with a typed result", "f := func(a) int { }", mistakeCompile, ""},
 	{"declare/a value returned with no return value declared", "f := func(a) undefined { return a }", mistakeCompile, ""},
 	{"declare/followed: a typed function", "f := func(int a, int b = 1) int { return a + b }\nrequire(f(true) == 2, f)", mistakeRuns, ""},
+	// a decimal integer literal of two or more digits starting with 0 is refused (no legacy octal): the hint writes
+	// the octal and the decimal spelling of the digits, each only where it compiles
+	{"literal/leading zero, octal digits", `x := 010`, mistakeParse, "write 0o10 for octal, or 10"},
+	{"literal/leading zeros, octal digits", `x := 0010`, mistakeParse, "write 0o10 for octal, or 10"},
+	{"literal/leading zero with underscores", `x := 0_10`, mistakeParse, "write 0o10 for octal, or 10"},
+	{"literal/leading zero, not octal digits", `x := 09`, mistakeParse, "write 9"},
+	{"literal/leading zero, an 8", `x := 018`, mistakeParse, "write 18"},
+	{"literal/zeros", `x := 00`, mistakeParse, "write 0"},
+	{"literal/leading zero, octal only in range", `x := 0777777777777777777777`, mistakeParse, "write 0o777777777777777777777 for octal"},
+	{"literal/leading zero, neither in range", `x := 099999999999999999999`, mistakeParse, ""},
+	{"literal/leading zero in an f-string", `x := f"{010}"`, mistakeParse, "write 0o10 for octal, or 10"},
+	{"literal/leading zero before a member", `x := 010.format()`, mistakeParse, "write 0o10 for octal, or 10"},
+	{"literal/zero, prefixes, float and decimal literals", "x := [0, 0o10, 0x10, 0b10, 01.5, 01e3, 0.5, 010f, 010d]\nrequire(x == [0, 8, 16, 2, 1.5, 1000.0, 0.5, 10.0, 10d], x)", mistakeRuns, ""},
+	{"literal/text is data", `x := [int("010"), float("010"), decimal("010")]` + "\nrequire(x == [10, 10.0, 10d], x)", mistakeRuns, ""},
 }
 
 // Every spelling a chain, '!', '??' or range hint writes compiles (P-27, D-37): a generated set of expressions — 2
@@ -23972,10 +24517,10 @@ func TestHintAdvice(t *testing.T) {
 		"array": `[3, 1, 2]`, "string": `"cab"`, "runes": `runes("cab")`, "bytes": `bytes("cab")`, "range": `range(0, 5)`,
 		"dict": `dict({a: 1, b: 2})`, "int": `(5)`, "float": `(1.5)`, "decimal": `(1.5d)`, "bool": `true`,
 		"rune": `'a'`, "byte": `byte(1)`, "date": `d"2026-01-01"`, "time": `t"2026-01-01T00:00:00Z"`,
-		"error": `error("e")`, "uuid": `uuid"6ba7b810-9dad-11d1-80b4-00c04fd430c8"`,
+		"error": `error("e")`, "uuid": `uuid"6ba7b810-9dad-11d1-80b4-00c04fd430c8"`, "regex": `regex("a")`,
 		"fin.dated_charges": `import("fin").dated_charges()`, "fin.dated_rates": `import("fin").dated_rates()`,
 		"fin.tiered_charges": `import("fin").tiered_charges()`, "fin.tiered_rates": `import("fin").tiered_rates()`,
-		"fin.year_fraction": `import("fin").year_fraction()`, "re.pattern": `import("re").pattern("a")`,
+		"fin.year_fraction": `import("fin").year_fraction()`,
 	}
 	// an immutable value of each type that has one (a literal or a frozen value): the rows match on its type, so
 	// the advice is followed on it too
@@ -24050,6 +24595,13 @@ func TestHintAdvice(t *testing.T) {
 		"A49":        `y := [$x.round_floor(0), $x.round_ceiling(0), $x.round_down(0)]`,
 		"A50":        `y := [$x.string(), $x.kind()]`,
 		"A51":        `y := $x + 1`, // no rounding: the int is used as it is
+		"A52":        `y := [$x.has_match("ba"), $x.match_first("ba")]`,
+		"A53":        `y := $x.has_match("ba")`,
+		"A54":        `y := [$x.match_first("ba"), $x.match_all("baa")]`,
+		"A55":        `y := [$x.is_full_match("a"), $x.match_full("a")]`,
+		"A56":        `y := $x.match_all("baa")`,
+		"A57":        `y := $x.replace("baa", "x")`,
+		"A58":        `re := import("regex"); y := re"a".match_first($x); regex := import("regex"); z := re"a".match_first($x)`,
 		"B1":         `io := import("io"); io.print("")`,
 		"B1a":        `io := import("io"); x := 1; io.print(f"{x}")`,
 		"B2":         `io := import("io"); x := io.read_line`, // reading stdin is not run here
@@ -24065,7 +24617,9 @@ func TestHintAdvice(t *testing.T) {
 		"B7":         `x := [min(1, 2), max(1, 2)]`,
 		"B9":         `os := import("os"); x := os.get_env("KAVUN_HINT_ADVICE_UNSET", "")`,
 		"B10":        `clock := import("clock"); x := clock.now()`,
-		"B11":        `re := import("re"); x := re.pattern("a").find("ba")`,
+		"B11":        "re := import(\"regex\")\nx := [re\"a+\", \"a+\".regex()]\nregex := import(\"regex\")\ny := [re\"a+\", \"a+\".regex()]",
+		"B11a":       `re := import("regex"); x := [re"a".has_match("ba"), re"a".match_first("ba")]; regex := import("regex"); y := [re"a".has_match("ba"), re"a".match_first("ba")]`,
+		"B11b":       `re := import("regex"); x := re.escape("a.b"); regex := import("regex"); y := regex.escape("a.b")`,
 		"B12":        `x := undefined`,
 		"B13":        `x := [true, false]`,
 		"B14":        `io := import("io"); io.print("")`,
@@ -24086,8 +24640,10 @@ func TestHintAdvice(t *testing.T) {
 		"B28":        "defer func() { recover() }()\nraise(\"x\")",
 		"B29":        `io := import("io"); x := 1; io.print(f"{x}")`,
 		"B30":        `clock := import("clock"); x := clock.now()`,
-		"B31":        `re := import("re"); x := re.pattern("a").find("ba")`,
-		"B32":        `re := import("re"); x := ["a,b".split(","), "ab".replace("a", "c"), re.pattern("a").find("ba")]`,
+		"B31":        `re := import("regex"); x := re.escape("a.b")`,
+		"B31a":       `re := import("regex"); x := [re.escape("a.b"), re"a".match_first("ba"), "a".regex().match_first("ba")]`,
+		"B32":        `x := ["a,b".split(","), "ab".replace("a", "c"), re"a".match_first("ba"), "a".regex().match_first("ba")]`,
+		"B34":        `x := [re"a+", "a+".regex()]`,
 		"B33":        `xs := [1, 2]; x := [xs.map(e => e), xs.keep_if(e => e > 1), dict({a: 1}).keep_if((k, v) => v > 0)]`,
 		"submap":     `sub := (d, m) => dict(m).all((k, v) => k in d && d[k] == v); x := sub({a: 1}, dict({a: 1}))`,
 	}
@@ -24481,9 +25037,9 @@ func TestSituationalHintAdvice(t *testing.T) {
 			`x := [bytes("n=") + string(1.5), bytes("n=") + string(1.5d), bytes("n=") + string(true)]`,
 			`x := [string(1.5) + bytes("1"), string(1.5d) + bytes("1"), string(true) + bytes("1")]`,
 			`x := [string(true) + "a", string(true) + u"1"]`,
-			`re := import("re"); x := re.pattern("[0-9]+").find(string(123)); require(x.len() == 1, x)`,
-			`re := import("re"); x := re.pattern(string(12)).match("x12"); require(x, x)`,
-			`re := import("re"); x := re.pattern("5").replace(string(1.5d), "x"); require(x == "1.x", x)`,
+			`re := import("regex"); x := re.escape(string(123)); require(x == "123", x)`,
+			`x := regex("[0-9]+").match_all(string(123)); require(x.len() == 1, x)`,
+			`x := regex("5").replace(string(1.5d), "x"); require(x == "1.x", x)`,
 		},
 		"to add one octet, use push(x)":                {`x := bytes("ab").push(99)`, `b := bytes("ab"); b = b.push(99)`},
 		"to add one octet in front, use push_first(x)": {`x := bytes("1").push_first(5)`},
@@ -24509,6 +25065,21 @@ func TestSituationalHintAdvice(t *testing.T) {
 		"a function goes to index_if":                                   {`x := [1].index_if(x => x > 0, 1)`},
 		"a function goes to sort_by_in_place":                           {`a := [3, 1]; a.sort_by_in_place(x => -x)`},
 		"a function goes to rsort_by_in_place":                          {`a := [3, 1]; a.rsort_by_in_place(x => -x)`},
+		`import the module: re := import("regex"), then re.escape(s)`: {
+			`re := import("regex"); x := re.escape("a.b"); require(x == "a\\.b" && regex(x).has_match("a.b"), x)`,
+		},
+		`import the module: re := import("regex"), then re.int`: {
+			`re := import("regex"); x := re.int.match_first("a12").text; require(x == "12", x)`,
+		},
+		`call the pattern's member: re"…".has_match(s), .match_first(s), …`: {
+			`x := [re"a+".has_match("baa"), re"a+".match_first("baa").text]; require(x == [true, "aa"], x)`,
+			`x := [re"a".replace("aa", "b"), re",".split("a,b"), re"a".match_all("aa").len()]; require(x == ["bb", ["a", "b"], 2], x)`,
+			`regex := import("regex"); x := re"a+".has_match("baa"); require(x, x)`,
+		},
+		`use re"…" for a constant pattern, s.regex() for one built from text`: {
+			`x := [re"a+".has_match("baa"), "a+".regex().has_match("baa")]; require(x == [true, true], x)`,
+			`re := import("regex"); x := [re"a+", "a+".regex()]; require(x[0] == x[1], x)`,
+		},
 		"a comparator goes to sort_with, as (a, b) => a < b": {
 			`x := [3, 1, 2].sort_with((a, b) => a < b); require(x == [1, 2, 3], x)`,
 			`x := [3, 1, 2].freeze().sort_with((a, b) => a < b); require(x == [1, 2, 3], x)`,
@@ -24553,6 +25124,9 @@ func TestSituationalHintAdvice(t *testing.T) {
 		"copy it first: x = runes(x)": {
 			`s := runes("abc"); r := s.chunk_view(2)[1]; r = runes(r); r.replace_in_place("c", "cc"); require(r == runes("cc") && s == runes("abc"), [r, s])`,
 		},
+		"pass a default: p.match_first(s, undefined)": {`x := regex("[0-9]").match_first("abc", undefined); require(x == undefined, x)`},
+		"pass a default: p.match_full(s, undefined)":  {`x := regex("[0-9]").match_full("1a", undefined); require(x == undefined, x)`},
+
 		"copy it first: copy(x)":                {`r := freeze({a: 1}); y := copy(r); remove_in_place(y, "a")`},
 		"pass a default: first(default)":        {`x := [].first(0)`},
 		"pass a default: last(default)":         {`x := "".last('z')`},
@@ -24788,6 +25362,11 @@ func TestSituationalHintAdvice(t *testing.T) {
 		"set r on every path, or give it a value: int r = …": {
 			"f := func(a) int r { if a { r = 1 } else { r = 0 } }\nrequire(f(false) == 0, f)", "f := func(a) int r = 0 { if a { r = 1 } }\nrequire(f(false) == 0, f)",
 		},
+		"write 0o10 for octal, or 10": {"x := 0o10; y := 10\nrequire(x == 8 && y == 10, x)", `x := f"{0o10}{10}"` + "\nrequire(x == \"810\", x)"},
+		"write 9":                     {"x := 9\nrequire(x == 9, x)"},
+		"write 18":                    {"x := 18\nrequire(x == 18, x)"},
+		"write 0":                     {"x := 0\nrequire(x == 0, x)"},
+		"write 0o777777777777777777777 for octal": {"x := 0o777777777777777777777\nrequire(x > 0, x)"},
 		"return a value on every path, or give the result a value: int r = …": {
 			"f := func(a) int { if a { return 1 }; return 0 }\nrequire(f(false) == 0, f)", "f := func(a) int r = 0 { if a { return 1 } }\nrequire(f(false) == 0, f)",
 		},

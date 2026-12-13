@@ -114,4 +114,5 @@ var opInfo = [...]OpDescr{
 	opcodes.LoadStaticCompiledFunction: {"LOAD_STATIC_COMPILED_FUNCTION", OpFallThrough},
 	opcodes.LoadStaticPrimitive:        {"LOAD_STATIC_PRIMITIVE", OpFallThrough},
 	opcodes.LoadStaticUUID:             {"LOAD_STATIC_UUID", OpFallThrough},
+	opcodes.LoadStaticRegex:            {"LOAD_STATIC_REGEX", OpFallThrough},
 }

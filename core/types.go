@@ -82,6 +82,7 @@ type Static struct {
 	Unpacks           [][]UnpackTarget // one target list per destructuring assignment (the Unpack instruction's Op3), or the names of a name form x.(a, ?b) (AccessPropertyN's Op3)
 	Ranges            []IntRange
 	UUIDs             []uuid.UUID
+	Regexes           []*Regex    // one compiled pattern per distinct re"…" source (the LoadStaticRegex instruction's Op3); gob carries the source, decoding compiles it
 	TypeChecks        []TypeCheck // one store check per typed variable and site (the CheckType instruction's Op3)
 }
 
@@ -283,7 +284,7 @@ func methodResult(m *Method, v Value, id member.ID, args []Value, res Value, err
 }
 
 // countName answers the name the entry's count errors report: the module-qualified name of a module function
-// ("math.abs"), "<type>.<member>" for a member of a module-owned type ("re.pattern.find" — its type name carries
+// ("math.abs"), "<type>.<member>" for a member of a module-owned type ("fs.file.seek" — its type name carries
 // the module prefix), and the bare member name for a core type's member ("join").
 func (m *Method) countName(v Value, id member.ID) string {
 	if m.name != "" {

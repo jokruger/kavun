@@ -492,6 +492,13 @@ func equalExpr(t *testing.T, expected, actual ast.Expression) {
 		require.True(t, expected.Value == actual.(*scalar.UUID).Value)
 		require.Equal(t, int(expected.ValuePos), int(actual.(*scalar.UUID).ValuePos))
 		require.Equal(t, expected.Literal, actual.(*scalar.UUID).Literal)
+	case *scalar.Regex:
+		require.Equal(t, expected.Pattern, actual.(*scalar.Regex).Pattern)
+		require.Equal(t, int(expected.ValuePos), int(actual.(*scalar.Regex).ValuePos))
+		require.Equal(t, expected.Literal, actual.(*scalar.Regex).Literal)
+		// the parser keeps the pattern it compiled, so the compiler never compiles the literal again
+		compiled := actual.(*scalar.Regex).Compiled
+		require.True(t, compiled != nil && compiled.String() == expected.Pattern, "compiled form kept")
 	case *scalar.Date:
 		require.Equal(t, expected.Value.String(), actual.(*scalar.Date).Value.String())
 		require.Equal(t, int(expected.ValuePos), int(actual.(*scalar.Date).ValuePos))
@@ -730,6 +737,13 @@ func TestScanner_Scan(t *testing.T) {
 		{tokens.TimeString, `t"2024-01-01T00:00:00Z"`},
 		{tokens.DateString, `d"2024-01-01"`},
 		{tokens.UUIDString, `uuid"f81d4fae-7dec-11d0-a765-00a0c91e6bf6"`},
+		{tokens.RegexString, `re"[0-9]+"`},
+		{tokens.RegexString, `re"say \"hi\""`},
+		{tokens.RegexString, `re"a\\"`},
+		{tokens.RegexString, `re"\d\pL\x41"`},
+		{tokens.RawString, `r"\d+\w"`},
+		{tokens.RawString, `r"say \"hi\""`},
+		{tokens.RawString, `r"a\\b"`},
 		{tokens.String, "`" + `foo
 	                        bar` +
 			"`",
@@ -846,6 +860,8 @@ func TestScanner_Scan(t *testing.T) {
 			expectedLiteral = tc.literal[1:]
 		case tokens.UUIDString:
 			expectedLiteral = tc.literal[len("uuid"):]
+		case tokens.RegexString:
+			expectedLiteral = tc.literal[len("re"):]
 		case tokens.Semicolon:
 			expectedLiteral = ";"
 		default:
@@ -994,6 +1010,49 @@ func TestParseUUIDLiteral(t *testing.T) {
 	expectParse(t, `uuid`, func(p pfn) []ast.Statement {
 		return stmts(exprStmt(ident("uuid", p(1, 1))))
 	})
+}
+
+// re"…" is raw: nothing is unescaped, a backslash pairs with the next character (so `\"` keeps the literal open
+// and `\\` is one escaped backslash), and the pattern must compile — RE2's reason is the error, at the literal.
+func TestParseRegexLiteral(t *testing.T) {
+	for _, tc := range []struct{ src, pattern string }{
+		{`re"[0-9]+"`, `[0-9]+`},
+		{`re""`, ``},
+		{`re"(?i)abc"`, `(?i)abc`},
+		{`re"say \"hi\""`, `say \"hi\"`},
+		{`re"a\\"`, `a\\`},
+		{`re"\d+\.\pL"`, `\d+\.\pL`},
+		{`re"일(2)삼"`, `일(2)삼`},
+	} {
+		expectParse(t, tc.src, func(p pfn) []ast.Statement {
+			return stmts(exprStmt(&scalar.Regex{Pattern: tc.pattern, ValuePos: p(1, 1), Literal: tc.src[len("re"):]}))
+		})
+	}
+	// the prefix needs the quote right after it: otherwise re is a name
+	expectParse(t, `re`, func(p pfn) []ast.Statement {
+		return stmts(exprStmt(ident("re", p(1, 1))))
+	})
+	expectParseString(t, `re := 1; x := re + re"a"`, `re := 1; x := (re + re"a")`)
+
+	for _, tc := range []struct{ src, msg string }{
+		{`re"("`, "Parse Error: illegal regex literal: missing closing ): `(`\n\tat test:1:1"},
+		{`x := re"a**"`, "Parse Error: illegal regex literal: invalid nested repetition operator: `**`\n\tat test:1:6"},
+		{`re"\q"`, "Parse Error: illegal regex literal: invalid escape sequence: `\\q`"},
+		{`re"a`, "Parse Error: regex literal not terminated\n\tat test:1:3"},
+		{"re\"a\nb\"", "Parse Error: regex literal not terminated"},
+		{`re"a\"`, "Parse Error: regex literal not terminated"},
+		{"re\"a\\", "Parse Error: regex literal not terminated"},
+		// r"…" pairs a backslash only with a quote: `\\"` is a backslash, then an escaped quote — it cannot end in one
+		{`r"a`, "Parse Error: raw string literal not terminated\n\tat test:1:2"},
+		{`r"a\"`, "Parse Error: raw string literal not terminated"},
+		{`r"a\\"`, "Parse Error: raw string literal not terminated"},
+		{"r\"a\nb\"", "Parse Error: raw string literal not terminated"},
+	} {
+		testFile := ast.NewFileSet().AddFile("test", -1, len(tc.src))
+		_, err := parser.NewParser(testFile, []byte(tc.src), nil).ParseFile()
+		require.Error(t, err, tc.src)
+		require.True(t, strings.Contains(err.Error(), tc.msg), "%s: %s", tc.src, err.Error())
+	}
 }
 
 func TestParserErrorList(t *testing.T) {
@@ -3556,7 +3615,6 @@ func TestParseInt(t *testing.T) {
 		"0x123456789ABCDEF0",
 
 		// Alternative base prefixes
-		"010",
 		"0B10",
 		"0O10",
 		"0X10",
@@ -3567,6 +3625,14 @@ func TestParseInt(t *testing.T) {
 		"0o8",
 		"1a",
 		"0xg",
+
+		// A decimal integer of two or more digits starting with 0 is refused (no legacy octal); 0 stays
+		"0",
+		"010",
+		"00",
+		"09",
+		"0_7",
+		"0010",
 
 		// Range errors
 		"9223372036854775807",
@@ -3592,7 +3658,9 @@ func TestParseInt(t *testing.T) {
 	for _, num := range testCases {
 		t.Run(num, func(t *testing.T) {
 			expected, err := strconv.ParseInt(num, 0, 64)
-			if err == nil {
+			leadingZero := len(num) > 1 && num[0] == '0' && !strings.ContainsRune("xXoObB", rune(num[1])) &&
+				len(strings.ReplaceAll(num, "_", "")) > 1
+			if err == nil && !leadingZero {
 				expectParse(t, num, func(p pfn) []ast.Statement {
 					return stmts(exprStmt(intLit(expected, p(1, 1))))
 				})

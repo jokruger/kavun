@@ -14,6 +14,7 @@ package kavun_test
 
 import (
 	"errors"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -917,6 +918,71 @@ func TestMatrix_UUID(t *testing.T) {
 	t.Run("x in uuid -> vm error", func(t *testing.T) {
 		_, err := lo.Contains(core.IntValue(1))
 		require.Error(t, err)
+	})
+}
+
+// ## Domain-specific — regex
+//
+// A pattern: == compares the sources (false against any non-regex, its own source string included), truthiness is
+// derived (regex(), the empty pattern, is the one falsy value), and every other operator raises — a pattern has no
+// order, no arithmetic and no elements.
+func TestMatrix_Regex(t *testing.T) {
+	re := func(s string) core.Value { return core.RegexValue(regexp.MustCompile(s)) }
+	a, b := re("a+"), re("b")
+	src := core.NewStringValue("a+")
+
+	t.Run("== / != compare the sources", func(t *testing.T) {
+		require.True(t, a.Equal(re("a+")))
+		require.False(t, a.Equal(re("a{1,}"))) // the same language, another source
+		require.False(t, a.Equal(b))
+		for _, op := range []token.Token{tokens.Equal, tokens.NotEqual} { // the operator's equality; != negates it
+			got, err := core.EqualOperator(a, re("a+"), op)
+			require.NoError(t, err)
+			require.True(t, got)
+			got, err = core.EqualOperator(a, b, op)
+			require.NoError(t, err)
+			require.False(t, got)
+		}
+		for _, other := range append(matrixOperands(), src, core.NewRunesValue([]rune("a+"), false),
+			core.NewBytesValue([]byte("a+"), false), core.Undefined) {
+			if core.IsFunctionValue(other) {
+				continue // a function as an operand of == raises: TestMatrix_FunctionEquality
+			}
+			require.False(t, a.Equal(other), other.TypeName())
+			require.False(t, other.Equal(a), other.TypeName())
+		}
+	})
+	t.Run("truthiness: only regex() is falsy", func(t *testing.T) {
+		for v, want := range map[string]bool{"": false, "a": true, "^": true} {
+			got, err := re(v).IsTrue()
+			require.NoError(t, err)
+			require.Equal(t, want, got, v)
+		}
+		require.Equal(t, true, core.EmptyRegexValue().Equal(re("")))
+	})
+
+	// the cells that must raise
+	for _, op := range []token.Token{tokens.Add, tokens.Sub, tokens.Mul, tokens.Quo, tokens.Rem, tokens.And, tokens.Or,
+		tokens.Xor, tokens.Shl, tokens.Shr, tokens.AndNot, tokens.Less, tokens.Greater, tokens.LessEq, tokens.GreaterEq} {
+		matrixErr(t, "regex "+op.String()+" regex -> vm error", a, op, b)
+		for _, o := range matrixOperands() {
+			matrixBothErr(t, "regex", a, op, o.TypeName(), o)
+		}
+		matrixBothErr(t, "regex", a, op, "string (its source)", src)
+		matrixUndefinedErr(t, a, op, core.Undefined)
+		matrixUndefinedErr(t, core.Undefined, op, a)
+	}
+	matrixUnaryErr(t, "-regex -> vm error", tokens.Sub, a)
+	matrixUnaryErr(t, "+regex -> vm error", tokens.Add, a)
+	matrixUnaryErr(t, "^regex -> vm error", tokens.Xor, a)
+	t.Run("x in regex -> vm error", func(t *testing.T) {
+		_, err := a.Contains(core.NewStringValue("a"))
+		require.Equal(t, errs.KindInvalidBinaryOperator, kindOfErr(err))
+	})
+	t.Run("regex in array -> the array's in", func(t *testing.T) {
+		found, err := core.NewArrayValue([]core.Value{b, re("a+")}, false).Contains(a)
+		require.NoError(t, err)
+		require.True(t, found)
 	})
 }
 

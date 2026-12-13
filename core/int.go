@@ -59,6 +59,9 @@ func IntValue(i int64) Value {
 // big := 1_000_000  // underscores group digits in any base
 // ```
 //
+// A decimal integer of two or more digits cannot start with `0` (`010`, `00` are parse errors; `0` is valid): octal
+// is written `0o10` only. Float and decimal literals are always decimal, so `01.5` and `010d` read as written.
+//
 // A literal with a decimal point, an exponent, or an `f` suffix is a [`float`](kavun:type/float); a `d` suffix makes a
 // [`decimal`](kavun:type/decimal). A `.` followed by a letter is NOT a decimal point but a member call on the int —
 // `30.seconds()`, `7.string()` need no parentheses (so `1.e5` is not a float: write `1e5` or `1.0e5`).

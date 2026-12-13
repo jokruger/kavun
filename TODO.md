@@ -7,7 +7,7 @@ one is never reused. Markers: **DECIDED** / **RULED** = a ruling already made (d
 *(agent)* = from the 2026-12-03 LLM / AI-agent author probes, *(derived)* = proposed while reorganising,
 not yet reviewed.
 
-Next free ID: **T203**
+Next free ID: **T206**
 
 ## 1. Diagnostics and hints
 
@@ -138,7 +138,7 @@ docs must stay honest about this until it exists.
   point, what a native allocates outside it needs its own charge.
 - **T035** · Step budget (fuel) — a deterministic work counter. **RULED**: charged at the EXISTING poll points
   (loop back-edges, script calls, callback elements), not per instruction, plus a per-element charge inside
-  natives whose work grows with input (`sort`, `repeat`, `json.decode`, `re`).
+  natives whose work grows with input (`sort`, `repeat`, `json.decode`, the `regex` members).
 - **T036** · Budget exhaustion is FATAL, with its own kind — **RULED**: like `stack_overflow`, no `recover()`
   sees it; adds a kind to the fatal set.
 - **T037** · One `Limits` struct — frames, stack, steps, memory, sequence length, result size in one documented
@@ -187,6 +187,9 @@ The claim is made (`docs/cheatsheet.md`) and a probe held; missing are the scope
 - **T053** · `bytes.hex()` / `bytes.base64()` members.
 - **T054** · Arbitrary-radix integer formatting (base 32 / 36) — a format-spec tail or an `int` member, not a
   module function.
+- **T203** · Reading integer text in another base — an explicit reader on the text types (`s.parse_int(base)`-style,
+  as `parse_time(layout)` reads a layout); `int(s)` stays strict decimal (no `0x` / `0o` / `0b`, no underscores),
+  since a conversion reads data, never literal syntax. Pairs with T054's formatting side.
 - **T055** · Numeric members, the remaining half — `int.pow()` / `int.sqrt()` (float and decimal have them), a
   completeness review across `int` / `float` / `decimal`, and the `math` module's positive shape.
 - **T056** · `time` / `date` predicates — `is_weekend()`, `is_weekday()`, `is_holiday(calendar)`.
@@ -230,6 +233,10 @@ The claim is made (`docs/cheatsheet.md`) and a probe held; missing are the scope
 - **T185** · `byte * byte`, `byte / byte`, `byte % byte` raise — though a byte with a byte is modular for `+`,
   `-`, the bitwise operators and the shifts, and `byte * int` answers an int. Decide: modular `* / %` (P-20), or
   keep refusing and state why on the byte page.
+- **T205** · A raw string `r"…"` cannot end in a backslash — `r"a\\"` is unterminated: a backslash before a quote
+  makes it an escaped quote (read as `"`) even after another backslash. `re"…"` pairs a backslash with the next
+  character (`\\` is one pair, so `re"a\\"` ends). Decide whether `r"…"` adopts that rule — breaking for text such
+  as `r"a\\"b"`, which today reads as `a\"b`.
 
 ## 9. Types
 
@@ -246,8 +253,6 @@ The claim is made (`docs/cheatsheet.md`) and a probe held; missing are the scope
   **DECIDED**, not to reopen: a range as an operand of array's `+` / `-` is ONE element; materialising is
   spelled `.array()`; the range itself has no add operator.
 - **T082** · `big_int`, `big_float`, `big_rational`.
-- **T083** · Builtin `regex` type replacing `re.pattern` — a literal form and a static-pool slot, so a literal
-  pattern compiles once per program load (today `re.pattern("…")` cannot fold and is hoisted by hand).
 - **T084** · Table / dataframe type — columnar, basic joins including as-of ("match trade to most recent
   quote"); storage model, join semantics, interaction with `record` / `dict` to design.
 - **T085** · Grapheme clusters — `len()` / indexing are code-point based; UAX #29 segmentation as a member
@@ -302,8 +307,13 @@ The claim is made (`docs/cheatsheet.md`) and a probe held; missing are the scope
 ## 11. Standard library
 
 - **T092** · New pure modules — `csv` (Go `encoding/csv`), `url` (parse, escape, query; likely a `url.url`
-  type), `hash` (sha256 / sha512 / hmac / crc32 over `bytes`; never MD5 / SHA-1; review the algorithm list
-  before shipping). Module-map rules apply.
+  type; escaping and unescaping in two styles as two names, each with its inverse — a path / whole-URL style and a
+  component / query style, as Python's `quote` vs `quote_plus` and JS's `encodeURI` vs `encodeURIComponent`),
+  `hash` (sha256 / sha512 / hmac / crc32 over `bytes`; never MD5 / SHA-1; review the algorithm list before
+  shipping). Module-map rules apply.
+- **T204** · HTML escaping — an escape / unescape pair for text in HTML belongs in a module, if it is ever needed.
+  Before that, rename `json.html_escape`: it makes JSON safe inside an HTML `<script>`, it does not HTML-escape
+  text, and the name says the latter (e.g. `json.escape_for_html`).
 - **T093** · `http` / `log` — world-access and host-shaped, so more likely host-registered than builtin; defer
   until an embedder asks.
 - **T094** · Cron support — expressions, next event.

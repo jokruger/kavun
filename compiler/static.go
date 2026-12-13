@@ -3,6 +3,7 @@ package compiler
 import (
 	"encoding/binary"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -26,6 +27,7 @@ type StaticBuilder struct {
 	unpacks           map[string]int
 	ranges            map[core.IntRange]int
 	uuids             map[uuid.UUID]int
+	regexes           map[string]int
 	typeChecks        map[string]int
 }
 
@@ -42,6 +44,7 @@ func NewStaticBuilder() *StaticBuilder {
 		Unpacks:           make([][]core.UnpackTarget, 0),
 		Ranges:            make([]core.IntRange, 0),
 		UUIDs:             make([]uuid.UUID, 0),
+		Regexes:           make([]*core.Regex, 0),
 	}
 
 	return &StaticBuilder{
@@ -57,6 +60,7 @@ func NewStaticBuilder() *StaticBuilder {
 		unpacks:           make(map[string]int),
 		ranges:            make(map[core.IntRange]int),
 		uuids:             make(map[uuid.UUID]int),
+		regexes:           make(map[string]int),
 		typeChecks:        make(map[string]int),
 	}
 }
@@ -74,6 +78,7 @@ func (b *StaticBuilder) Build() core.Static {
 		Unpacks:           slices.Clip(b.static.Unpacks),
 		Ranges:            slices.Clip(b.static.Ranges),
 		UUIDs:             slices.Clip(b.static.UUIDs),
+		Regexes:           slices.Clip(b.static.Regexes),
 		TypeChecks:        slices.Clip(b.static.TypeChecks),
 	}
 	s.BuildStringLens()
@@ -211,6 +216,27 @@ func (b *StaticBuilder) AddUUID(v uuid.UUID) int {
 	b.uuids[v] = i
 	b.static.UUIDs = append(b.static.UUIDs, v)
 	return i
+}
+
+// AddRegex adds a regex constant, keyed on its source: equal sources share one entry. compiled is src as the parser
+// compiled it, reused; nil compiles src here. A source that does not compile is refused.
+func (b *StaticBuilder) AddRegex(src string, compiled *regexp.Regexp) (int, error) {
+	if i, ok := b.regexes[src]; ok {
+		return i, nil
+	}
+	var r *core.Regex
+	if compiled != nil {
+		r = core.StaticRegexOf(compiled)
+	} else {
+		var err error
+		if r, err = core.NewStaticRegex(src); err != nil {
+			return 0, err
+		}
+	}
+	i := len(b.static.Regexes)
+	b.regexes[src] = i
+	b.static.Regexes = append(b.static.Regexes, r)
+	return i, nil
 }
 
 // AddTypeCheck adds the store check of a typed variable; equal checks share one entry.

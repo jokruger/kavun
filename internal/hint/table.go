@@ -318,6 +318,13 @@ var (
 		{ID: "A49", Where: []string{"float", "decimal"}, Written: []string{"floor", "ceil", "trunc"}, Targets: []string{"round_floor", "round_ceiling", "round_down"}, Hint: "use round_floor(0) / round_ceiling(0) / round_down(0)"},
 		{ID: "A50", Where: []string{"error"}, Written: []string{"message", "msg", "text"}, Targets: []string{"string", "kind"}, Hint: "use string() (the kind is kind())"},
 		{ID: "A51", Where: []string{"int"}, Written: []string{"floor", "ceil", "trunc", "round"}, Hint: "an int is already whole: no rounding is needed"},
+		{ID: "A52", Where: []string{"regex"}, Written: []string{"match"}, Targets: []string{"has_match", "match_first"}, Hint: "use has_match (a bool) or match_first (the match)"},
+		{ID: "A53", Where: []string{"regex"}, Written: []string{"test", "search"}, Targets: []string{"has_match"}, Hint: "use has_match"},
+		{ID: "A54", Where: []string{"regex"}, Written: []string{"find"}, Targets: []string{"match_first", "match_all"}, Hint: "use match_first (the first match) or match_all (every match)"},
+		{ID: "A55", Where: []string{"regex"}, Written: []string{"fullmatch"}, Targets: []string{"is_full_match", "match_full"}, Hint: "use is_full_match (a bool) or match_full (the match)"},
+		{ID: "A56", Where: []string{"regex"}, Written: []string{"findall", "scan"}, Targets: []string{"match_all"}, Hint: "use match_all"},
+		{ID: "A57", Where: []string{"regex"}, Written: []string{"sub"}, Targets: []string{"replace"}, Hint: "use replace (it replaces every match)"},
+		{ID: "A58", Where: textTypes, Written: []string{"match", "matches", "search"}, Targets: []string{"regex.match_first"}, Hint: `use the pattern: re"…".match_first(s)`},
 	}
 
 	Names = Table{
@@ -336,7 +343,9 @@ var (
 		{ID: "B7", Where: []string{"math"}, Written: []string{"min", "max"}, Targets: []string{BuiltinTarget + "min", BuiltinTarget + "max"}, Hint: "use the builtins min(a, b) / max(a, b)"},
 		{ID: "B9", Where: []string{"os"}, Written: []string{"getenv", "env"}, Targets: []string{"os.get_env"}, Hint: "use os.get_env"},
 		{ID: "B10", Where: []string{"clock"}, Written: []string{"time", "timestamp"}, Targets: []string{"clock.now"}, Hint: "use clock.now()"},
-		{ID: "B11", Where: []string{"re"}, Written: []string{"match", "compile", "search", "test"}, Targets: []string{"re.pattern"}, Hint: "use re.pattern(p), then its members"},
+		{ID: "B11", Where: []string{"regex"}, Written: []string{"compile", "pattern", "new"}, Targets: []string{"string.regex"}, Hint: `use re"…" for a constant pattern, s.regex() for one built from text`},
+		{ID: "B11a", Where: []string{"regex"}, Written: []string{"match", "search", "test", "fullmatch", "findall", "sub", "split"}, Targets: []string{"regex.has_match", "regex.match_first"}, Hint: `call the pattern's member: re"…".has_match(s), .match_first(s), …`},
+		{ID: "B11b", Where: []string{"regex"}, Written: []string{"quote", "quote_meta"}, Targets: []string{"regex.escape"}, Hint: "use the regex module's escape(s)"},
 		{ID: "B12", Where: []string{Identifier}, Written: []string{"nil", "null", "None", "NULL"}, Hint: "use undefined"},
 		{ID: "B13", Where: []string{Identifier}, Written: []string{"True", "False", "TRUE", "FALSE"}, Hint: "use true / false"},
 		{ID: "B14", Where: []string{Identifier}, Written: []string{"println", "print", "puts", "echo", "console"}, Targets: []string{"io.print"}, Hint: `import("io") and use io.print`},
@@ -357,9 +366,11 @@ var (
 		{ID: "B28", Where: []string{Identifier}, Written: []string{"try", "catch"}, Targets: []string{BuiltinTarget + "recover"}, Hint: "a failure raises: handle it with defer and recover()"},
 		{ID: "B29", Where: []string{Import}, Written: []string{"fmt"}, Targets: []string{"io.print"}, Hint: `use import("io"): println is io.print, sprintf an f-string`},
 		{ID: "B30", Where: []string{Import}, Written: []string{"times"}, Targets: []string{"clock.now"}, Hint: `use import("clock")`},
-		{ID: "B31", Where: []string{Import}, Written: []string{"regexp"}, Targets: []string{"re.pattern"}, Hint: `use import("re")`},
-		{ID: "B32", Where: []string{Import}, Written: []string{"text"}, Targets: []string{"string.split", "string.replace", "re.pattern"}, Hint: `use the string members (s.split, s.replace, …), and import("re") for patterns`},
+		{ID: "B31", Where: []string{Import}, Written: []string{"regexp"}, Targets: []string{"regex.escape"}, Hint: `use import("regex")`},
+		{ID: "B31a", Where: []string{Import}, Written: []string{"re"}, Targets: []string{"regex.escape", "string.regex"}, Hint: `use import("regex"); patterns are re"…" or s.regex()`},
+		{ID: "B32", Where: []string{Import}, Written: []string{"text"}, Targets: []string{"string.split", "string.replace", "string.regex"}, Hint: `use the string members (s.split, s.replace, …), and re"…" or s.regex() for patterns`},
 		{ID: "B33", Where: []string{Import}, Written: []string{"enum"}, Targets: []string{"array.map", "array.keep_if", "dict.keep_if"}, Hint: "use the array and dict members (xs.map, xs.keep_if, …)"},
+		{ID: "B34", Where: []string{Identifier}, Written: []string{"RegExp", "Regex", "Pattern"}, Targets: []string{"string.regex"}, Hint: `use re"…" for a constant, s.regex() for text`},
 	}
 
 	Words = Table{

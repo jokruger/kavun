@@ -61,6 +61,8 @@ func static(vs ...any) core.Static {
 			static.Times = append(static.Times, v)
 		case uuid.UUID:
 			static.UUIDs = append(static.UUIDs, v)
+		case *core.Regex:
+			static.Regexes = append(static.Regexes, v)
 		case core.FormatSpec:
 			static.FormatSpecs = append(static.FormatSpecs, v)
 		case core.CompiledFunction:
@@ -264,6 +266,17 @@ func equalStatic(t *testing.T, expected, actual core.Static) bool {
 		return false
 	}
 
+	if len(s.Regexes) != len(other.Regexes) {
+		t.Logf("Regexes length mismatch: exp=%d, act=%d", len(s.Regexes), len(other.Regexes))
+		return false
+	}
+	for i := range s.Regexes {
+		if s.Regexes[i].Source() != other.Regexes[i].Source() {
+			t.Logf("Regex mismatch at index %d: exp=%q, act=%q", i, s.Regexes[i].Source(), other.Regexes[i].Source())
+			return false
+		}
+	}
+
 	if len(s.FormatSpecs) != len(other.FormatSpecs) {
 		t.Logf("FormatSpecs length mismatch: exp=%d, act=%d", len(s.FormatSpecs), len(other.FormatSpecs))
 		return false
@@ -408,6 +421,33 @@ func TestCompiler_CompileUUIDLiteral(t *testing.T) {
 	)
 
 	expectCompileError(t, `uuid"f81d4fae-7dec-11d0-a765-00a0c91e6bf"`, "illegal uuid literal")
+}
+
+// Equal regex sources share one pool entry, compiled once; the source is kept as written (raw: `\"` stays).
+func TestCompiler_CompileRegexLiteral(t *testing.T) {
+	mustRegex := func(src string) *core.Regex {
+		r, err := core.NewStaticRegex(src)
+		require.NoError(t, err)
+		return r
+	}
+	expectCompile(t, `re"a+"; re"[0-9]\"x"; re"a+"`,
+		bytecode(
+			bc.Instructions{
+				compiler.NewLoadStaticRegex(0),
+				compiler.NewPop(),
+				compiler.NewLoadStaticRegex(1),
+				compiler.NewPop(),
+				compiler.NewLoadStaticRegex(0),
+				compiler.NewPop(),
+				compiler.NewSuspend(),
+			},
+			static(mustRegex("a+"), mustRegex(`[0-9]\"x`)),
+		),
+	)
+
+	expectCompileError(t, `re"(a"`, "Parse Error: illegal regex literal: missing closing ): `(a`")
+	expectCompileError(t, `re"a**"`, "Parse Error: illegal regex literal: invalid nested repetition operator: `**`")
+	expectCompileError(t, `re"abc`, "Parse Error: regex literal not terminated")
 }
 
 // A uuid folded by the optimizer lands in the uuid pool, as the literal does.

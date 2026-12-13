@@ -119,6 +119,13 @@ func undefinedUUID(_ VM, _ Value, id member.ID, args []Value) (Value, error) {
 
 // Answer the default — `undefined` has nothing to convert, so without one it raises; see [`int`](#int).
 //
+//kavun:member regex pure func([regex ?default]) regex ?value
+func undefinedRegex(_ VM, _ Value, id member.ID, args []Value) (Value, error) {
+	return undefinedConvert(id.String(), args)
+}
+
+// Answer the default — `undefined` has nothing to convert, so without one it raises; see [`int`](#int).
+//
 //kavun:member string pure func([string ?default]) string ?value
 func undefinedString(_ VM, _ Value, id member.ID, args []Value) (Value, error) {
 	return undefinedConvert(id.String(), args)

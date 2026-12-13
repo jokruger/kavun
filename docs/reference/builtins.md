@@ -175,6 +175,7 @@ runtime type — no coercion, and no "is-a" relationship between related types (
 - [`record([any x]) record`](#record)
 - [`record_view([dict | record x]) record`](#record_view)
 - [`recover() any`](#recover)
+- [`regex([any x]) regex`](#regex)
 - [`remove(dict | record obj, string key) dict | record`](#remove)
 - [`remove_in_place(dict | record obj, string key) dict | record`](#remove_in_place)
 - [`require(any cond, any payload) undefined`](#require)
@@ -628,6 +629,23 @@ recover()                                    // inside a deferred function, retu
 ```
 
 It must be called directly inside the deferred function — any indirection answers `undefined`.
+
+<a id="regex"></a>
+### `regex([any x]) regex`
+
+Convert `x` to a [`regex`](types/regex.md); with no argument, the empty pattern.
+
+Text (`string`, `runes`, `bytes`) is compiled as RE2 syntax; a pattern that does not compile raises `conversion`.
+A `regex` answers itself. Anything else raises. It is for a pattern built at run time: a constant pattern is the
+literal `re"…"`, which the compiler compiles.
+
+```go
+regex("[0-9]+")          // => regex("[0-9]+")
+regex("[0-9]+") == re"[0-9]+"   // => true
+regex()                  // => regex("")
+regex("(")               // Error: conversion
+regex(1)                 // Error: conversion
+```
 
 <a id="remove"></a>
 ### `remove(dict | record obj, string key) dict | record`

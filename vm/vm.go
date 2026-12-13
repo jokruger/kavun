@@ -1944,6 +1944,10 @@ func (v *VM) run() {
 			v.stack[v.sp] = core.NewStaticUUIDValue(&v.static.UUIDs[v.curInsts[v.ip].Op3])
 			v.sp++
 
+		case opcodes.LoadStaticRegex:
+			v.stack[v.sp] = core.NewStaticRegexValue(v.static.Regexes[v.curInsts[v.ip].Op3])
+			v.sp++
+
 		case opcodes.CheckResult:
 			if err := v.checkResult(v.curInsts[v.ip]); err != nil {
 				v.err = err

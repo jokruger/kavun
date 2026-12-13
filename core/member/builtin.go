@@ -29,11 +29,11 @@ var builtinNames = [...]string{
 	members.ParseTime:                "parse_time",
 	members.ParseDate:                "parse_date",
 	members.Uuid:                     "uuid",
+	members.Regex:                    "regex",
 	members.Len:                      "len",
 	members.IsEmpty:                  "is_empty",
 	members.Contains:                 "contains",
 	members.Index:                    "index",
-	members.Find:                     "find",
 	members.Count:                    "count",
 	members.All:                      "all",
 	members.Any:                      "any",
@@ -293,7 +293,8 @@ var builtinNames = [...]string{
 	members.Decode:                   "decode",
 	members.Print:                    "print",
 	members.ReadLine:                 "read_line",
-	members.Pattern:                  "pattern",
+	members.Escape:                   "escape",
+	members.Number:                   "number",
 	members.Indent:                   "indent",
 	members.HTMLEscape:               "html_escape",
 	members.URLEncode:                "url_encode",
@@ -528,6 +529,11 @@ var builtinNames = [...]string{
 	members.Process:                  "process",
 	members.SetDir:                   "set_dir",
 	members.SetPath:                  "set_path",
+	members.HasMatch:                 "has_match",
+	members.IsFullMatch:              "is_full_match",
+	members.MatchFirst:               "match_first",
+	members.MatchFull:                "match_full",
+	members.MatchAll:                 "match_all",
 	members.Version:                  "version",
 	members.V1:                       "v1",
 	members.V4:                       "v4",
@@ -551,7 +557,7 @@ func IsConversion(id ID) bool {
 	switch id {
 	case members.Array, members.Bool, members.Byte, members.Bytes, members.Date, members.Decimal, members.Dict,
 		members.Float, members.Int, members.Record, members.Rune, members.Runes, members.String, members.Time,
-		members.Uuid:
+		members.Uuid, members.Regex:
 		return true
 	}
 	return false

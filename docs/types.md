@@ -21,6 +21,7 @@ carry the full contracts; [reference/function_matrix.md](reference/function_matr
 | [time](reference/types/time.md) | one instant, nanosecond precision, zone-aware |
 | [date](reference/types/date.md) | one civil calendar day, `0001-01-01`…`9999-12-31`; no clock, no zone |
 | [uuid](reference/types/uuid.md) | a 128-bit identifier (RFC 9562): 16 octets, one canonical rendering, ordered by its octets |
+| [regex](reference/types/regex.md) | a compiled regular expression (RE2: linear time), written `re"…"`; equal by its source; results follow the subject's text type |
 | [error](reference/types/error.md) | a wrapped payload plus classification (`kind`, and the category predicates `is_runtime`/`is_user`/`is_requirement`); always truthy |
 | [string](reference/types/string.md) | immutable Unicode text in compact UTF-8; element = the symbol (rune) |
 | [runes](reference/types/runes.md) | mutable Unicode text as a materialized symbol array; element = the rune |
@@ -32,7 +33,6 @@ carry the full contracts; [reference/function_matrix.md](reference/function_matr
 | [function](reference/types/function.md) | callables — script functions, builtins, host closures, bound members; `type_name()` answers `"function"` for all four |
 | [module](reference/types/module.md) | a builtin module as `import` answers it: read-only members, dot access only |
 | [fs.file](reference/types/fs_file.md), [exec.command](reference/types/exec_command.md), [exec.process](reference/types/exec_process.md) | handles on the world owned by the `fs` and `exec` modules: identity equality, every member impure |
-| [re.pattern](reference/types/re_pattern.md) | a compiled regular expression owned by the `re` module: immutable, pure members, equal by source |
 | [rand.generator](reference/types/rand_generator.md) | a random source owned by the `rand` module: seeded (reproducible) or entropy; draws are its own state |
 | [fin.year_fraction](reference/types/fin_year_fraction.md) | a length of time in years as an exact ratio, owned by the `fin` module: what a day-count convention counts |
 | [fin.tiered_rates](reference/types/fin_tiered_rates.md), [fin.tiered_charges](reference/types/fin_tiered_charges.md) | amount-banded rate and fee tables owned by the `fin` module: immutable, validated, built from text or band records |
@@ -44,13 +44,13 @@ Every type belongs to exactly one family; the family decides which member blocks
 
 ### Scalars
 
-`bool`, `int`, `float`, `decimal`, `byte`, `rune`, `time`, `date`, `uuid`, `error`, `undefined` — values with no elements: no
-`len()`, no iteration, no indexing (an index or a field of `undefined` is a missing part and raises, as on any
+`bool`, `int`, `float`, `decimal`, `byte`, `rune`, `time`, `date`, `uuid`, `regex`, `error`, `undefined` — values
+with no elements: no `len()`, no iteration, no indexing (an index or a field of `undefined` is a missing part and raises, as on any
 value, and so does a strict slice of it; a soft read or a soft slice bound answers `undefined` — see its page). Their surface is conversions plus domain members (numeric predicates and
 `abs`/`sign` on `int`/`float`/`decimal`; on `decimal` also the money surface — `round(n, mode)` with a
 string rounding mode, the `*_round(…, scale, mode)` arithmetic, and `allocate`/`allocate_equal` shares that sum
-exactly; calendar accessors on `time`; `version` on `uuid`; `kind`/`value`/`is_runtime`/`is_user`/`is_requirement`
-on `error`). `byte` and `rune` are *ordinal* — comparable and orderable, with arithmetic of their own (a byte with a byte wraps
+exactly; calendar accessors on `time`; `version` on `uuid`; the matching members on `regex`;
+`kind`/`value`/`is_runtime`/`is_user`/`is_requirement` on `error`). `byte` and `rune` are *ordinal* — comparable and orderable, with arithmetic of their own (a byte with a byte wraps
 mod 256 under `+` / `-` and widens next to any other number; a rune moves by an int offset) — and they are the
 two scalars with text content: they promote into `bytes`/`runes` and carry `.string()`/`.runes()` as content
 conversions (`byte(65).string()` is `"A"`, not `"65"`; the render `byte(65).format()` is `"65"`).
@@ -549,7 +549,8 @@ error("boom").int(0)  // raises — ...but never a program error, default or not
 ```
 
 `T()` with no argument is the zero value: `int()` is `0`, `range()` the empty range, `time()` the zero
-instant (the unix epoch, `1970-01-01T00:00:00Z`), `uuid()` the Nil uuid (all zero octets). **A conversion to your own type still constructs**, in either spelling: `array`, `dict`, `record`,
+instant (the unix epoch, `1970-01-01T00:00:00Z`), `uuid()` the Nil uuid (all zero octets), `regex()` the empty
+pattern. **A conversion to your own type still constructs**, in either spelling: `array`, `dict`, `record`,
 `bytes` and `runes` answer a new, independent, **mutable** value — a shallow copy, exactly `x.copy_shallow()`
 — so neither `array(a)` nor `a.array()` ever writes through to `a`, and `bytes(b"ab")` turns a constant
 literal into a writable buffer. Elements are the values handed in (a frozen element stays frozen); `x.copy()`
@@ -795,6 +796,7 @@ spelled `is_true` in member and free form (the free `bool(x)` is the *conversion
 | `time()` (the zero instant: the unix epoch, in any zone) | `false` |
 | `date()` (`1970-01-01`) | `false` |
 | `uuid()` (the Nil uuid, `00000000-0000-0000-0000-000000000000`) | `false` |
+| `regex()` (the empty pattern) | `false` |
 | `false`, `undefined` | `false` |
 | every `error` — payload truthy or not | `true` (an error without a payload is not an error) |
 | `float("nan")` | **raises** — NaN is neither true nor false in a boolean context |

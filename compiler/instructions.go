@@ -414,6 +414,10 @@ func NewLoadStaticUUID(i int) bc.Instruction {
 	return bc.Instruction{Op: opcodes.LoadStaticUUID, Op3: uint32(i)}
 }
 
+func NewLoadStaticRegex(i int) bc.Instruction {
+	return bc.Instruction{Op: opcodes.LoadStaticRegex, Op3: uint32(i)}
+}
+
 // NewUnpack destructures the value on top of the stack into numNamed parts, by the target list at static Unpacks
 // index targetsIndex.
 func NewUnpack(numNamed int, targetsIndex int) bc.Instruction {

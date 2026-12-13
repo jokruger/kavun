@@ -935,16 +935,15 @@ func runesTypeAsInt(v Value) (int64, bool) {
 // PURE by contract
 func runesTypeAsFloat(v Value) (float64, bool) {
 	o := (*Runes)(v.Ptr)
-	f, err := strconv.ParseFloat(text.EncodeText(o.Elements), 64)
-	if err == nil {
-		return f, true
-	}
-	return 0, false
+	return conv.ParseFloat(text.EncodeText(o.Elements))
 }
 
 // PURE by contract
 func runesTypeAsDecimal(v Value) (dec128.Dec128, bool) {
 	o := (*Runes)(v.Ptr)
+	if len(o.Elements) == 0 { // dec128 reads the empty text as zero; empty text is no number
+		return dec128.Dec128{}, false
+	}
 	d := dec128.FromString(text.EncodeText(o.Elements))
 	return d, !d.IsNaN()
 }

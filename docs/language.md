@@ -23,6 +23,7 @@ Scalar types:
 - [`time`](reference/types/time.md)
 - [`date`](reference/types/date.md)
 - [`uuid`](reference/types/uuid.md)
+- [`regex`](reference/types/regex.md)
 - [`error`](reference/types/error.md)
 
 Container types:
@@ -56,6 +57,7 @@ ds := d"2024-01-01"  // date, d"YYYY-MM-DD" syntax — a civil day, no clock or 
 id := uuid"f81d4fae-7dec-11d0-a765-00a0c91e6bf6"  // uuid, uuid"..." syntax — the text uuid(s) reads (docs/reference/types/uuid.md); a bad literal is a compile error
 r := `raw string`    // raw string, backtick-quoted
 raw_re := r"\d+\w*"  // raw string (no escape processing), r"..." syntax
+rx := re"[0-9]+"     // regex, re"..." syntax — raw, compiled by the compiler (docs/reference/types/regex.md); a bad pattern is a parse error
 fs := f"x={i:5d}"    // f-string (interpolated), f"..." syntax
 b := true
 u := undefined
@@ -69,6 +71,16 @@ rune `'…'` or runes `u"…"` literal. A string `"…"` holds octets, so it wri
 one text (`u"\xc3\xa9"` is the one symbol `é`, `u"\xff"` is the escape U+DCFF), and a `\udcNN` escape is inserted
 between the runs as that rune (`u"\udcc3\udca9"` is two escapes). Raw strings (`r"…"`, backticks) process no
 escapes.
+
+A regex literal `re"…"` is raw too, and on one line: the text between the quotes is the pattern as RE2 reads it
+(`re"\d+"`). A backslash pairs with the character after it, so `\"` does not end the literal — RE2 reads it as
+`"` — and `\\` is one escaped backslash; nothing is unescaped. Flags are written inline (`re"(?i)abc"`). The
+compiler compiles the pattern, so a pattern that does not compile is a parse error at the literal, with RE2's
+reason, at every optimization level. A pattern built at run time is `regex(text)`, and text from data enters it
+through the `regex` module's `escape`.
+
+The prefixes `u`, `b`, `t`, `d`, `r`, `f`, `uuid` and `re` make a literal only when the quote follows directly: a
+variable of the same name is unaffected (`re := import("regex")` and `re"[0-9]+"` live side by side).
 
 See [F-Strings](f_strings.md) and [Format Mini-Language](format_mini_language.md) for the full f-string syntax
 (expression interpolation, format specs, escape rules, semantics, and differences from Python's f-strings).
@@ -93,6 +105,7 @@ Truthiness:
 | the zero time          | no — `time()`, the unix epoch                      |
 | the zero date          | no — `date()`, `1970-01-01`                        |
 | the Nil uuid           | no — `uuid()`, all zero octets                     |
+| the empty pattern      | no — `regex()`                                     |
 | any `error` value      | **yes** — an error without a payload is still an error |
 | everything else        | yes                                                |
 
@@ -159,7 +172,8 @@ f != undefined            // true
 
 `uuid` takes no part in the cross-type equality: a uuid equals only a uuid, so `uuid"f81d4fae-7dec-11d0-a765-00a0c91e6bf6" ==
 "f81d4fae-7dec-11d0-a765-00a0c91e6bf6"` is `false` (compare `u.string()`, or parse the text), and it orders only
-against another uuid.
+against another uuid. `regex` is the same: a regex equals only a regex with the same source, so `regex("a+") == "a+"`
+is `false` (compare `string(p)`).
 
 Ordering (`< > <= >=`) crosses the same numeric boundaries — `bool`/`byte`/`rune`/`int`/`decimal`/`float`
 all order against each other — but stops there: it doesn't cross into text the way equality does
@@ -211,6 +225,9 @@ Rules:
 - The `f` suffix forces a base-10 number to be parsed as `float`.
 - The `d` suffix forces a base-10 number to be parsed as `decimal`.
 - Prefix forms like `0b`, `0o`, and `0x` are integer literals.
+- A decimal integer of two or more digits cannot start with `0`: `010` and `00` are parse errors (the hint writes
+  `0o10` for octal, or `10`), `0` is valid. Octal is written with `0o` only. Float and decimal literals are always
+  decimal, so `01.5`, `01e3` and `010d` read as written.
 - In hexadecimal literals such as `0x1f`, the `f` is a hex digit, not a float suffix.
 - Suffix parsing applies only to base-10 numbers.
 
@@ -237,7 +254,7 @@ can be written into.
 
 | literal | kind | value you get |
 | --- | --- | --- |
-| `1`, `1.5`, `b'A'`, `'x'`, `"text"`, `u"text"`, `b"text"`, `t"…"`, `d"…"`, `uuid"…"` | **constant** | shared, **immutable** |
+| `1`, `1.5`, `b'A'`, `'x'`, `"text"`, `u"text"`, `b"text"`, `t"…"`, `d"…"`, `uuid"…"`, `re"…"` | **constant** | shared, **immutable** |
 | `[1, 2]`, `{a: 1}` | **constructed** | fresh, **mutable** |
 
 **A constant literal is fixed at compile time.** Its content is written out in full in the source, so the
@@ -390,8 +407,8 @@ there are no element types, no shapes, no function signatures. An array is decla
 
 | name | what it is |
 | --- | --- |
-| `bool int float decimal byte rune string runes bytes array dict record range date time uuid error function module` | the builtin types, spelled as `type_name` answers them |
-| `fs.file`, `re.pattern`, `fin.year_fraction`, … | a type a builtin module owns, by its full name — whether or not the script imports the module, and whatever name it imports it under |
+| `bool int float decimal byte rune string runes bytes array dict record range date time uuid regex error function module` | the builtin types, spelled as `type_name` answers them |
+| `fs.file`, `rand.generator`, `fin.year_fraction`, … | a type a builtin module owns, by its full name — whether or not the script imports the module, and whatever name it imports it under |
 | a host type's name | a type the embedding host registered, under its one name ([extending_types.md](extending_types.md)) |
 | `any` | no contract: any value, `undefined` included; nothing is converted. It takes no other type (`any \| int` is a compile error) |
 | `undefined` | only as a function's whole result declaration: it returns no value ([§ Results](#results)). Never listed with other types, never the type of a variable or a parameter |

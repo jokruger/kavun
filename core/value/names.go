@@ -17,6 +17,7 @@ const (
 	DateName      = "date"
 	TimeName      = "time"
 	UUIDName      = "uuid"
+	RegexName     = "regex"
 	StringName    = "string"
 	RunesName     = "runes"
 	BytesName     = "bytes"
@@ -49,6 +50,7 @@ var builtinTypeNames = map[string][]uint8{
 	DateName:      {Date},
 	TimeName:      {Time},
 	UUIDName:      {UUID},
+	RegexName:     {Regex},
 	ErrorName:     {Error},
 	FunctionName:  {CompiledFunction, BuiltinFunction, BuiltinClosure, BoundMember},
 	ModuleName:    nil,

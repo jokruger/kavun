@@ -572,12 +572,13 @@ func TestBytecodeVersions(t *testing.T) {
 	require.Equal(t, fmt.Sprintf("incompatible bytecode: core version %d.0 (this engine: %s); recompile from source", core0.Major+1, core0), err.Error())
 	err = decodeBytecode(withVersions(core.Version{Major: core0.Major, Minor: core0.Minor + 1}, core.Version{}), nil)
 	require.True(t, errors.Is(err, vm.ErrIncompatible), "%v", err)
-	// a file of an earlier major — 7.x, before the binding-check field, 6.x, before the parameter-check field, 5.x,
-	// whose compiled function names one result by its slot, and 4.x, before the optional-parameter field — is refused
-	for _, old := range []core.Version{{Major: 7}, {Major: 6, Minor: 1}, {Major: 6}, {Major: 5}, {Major: 4, Minor: 5}, {Major: 4}} {
+	// a file of an earlier major — 8.x, before the regex type and static kind, 7.x, before the binding-check field,
+	// 6.x, before the parameter-check field, 5.x, whose compiled function names one result by its slot, and 4.x,
+	// before the optional-parameter field — is refused
+	for _, old := range []core.Version{{Major: 8}, {Major: 7}, {Major: 6, Minor: 1}, {Major: 6}, {Major: 5}, {Major: 4, Minor: 5}, {Major: 4}} {
 		err = decodeBytecode(withVersions(old, core.Version{}), nil)
 		require.True(t, errors.Is(err, vm.ErrIncompatible), "%v", err)
-		require.Equal(t, "incompatible bytecode: core version "+old.String()+" (this engine: 8.0); recompile from source", err.Error())
+		require.Equal(t, "incompatible bytecode: core version "+old.String()+" (this engine: 9.0); recompile from source", err.Error())
 	}
 	// Inspect reports what Decode refuses
 	info, err := vm.Inspect(bytes.NewReader(withVersions(core.Version{Major: core0.Major + 1}, core.Version{Major: 5, Minor: 1})), nil)
@@ -778,6 +779,29 @@ func TestBytecodeConstFormatSpec(t *testing.T) {
 			mk("0,d"),
 		},
 	}))
+}
+
+// A regex static entry travels as its source and is compiled again on decode; a source that no longer compiles is
+// refused as not bytecode.
+func TestBytecodeConstRegex(t *testing.T) {
+	mk := func(src string) *core.Regex {
+		r, err := core.NewStaticRegex(src)
+		require.NoError(t, err)
+		return r
+	}
+	b := bytecode(concatInsts(), core.Static{Regexes: []*core.Regex{mk(""), mk("a+"), mk(`(?i)x(?P<y>\d+)`), mk(`say \"hi\"`)}})
+	testBytecodeSerialization(t, b)
+
+	var buf bytes.Buffer
+	require.NoError(t, bytecode(concatInsts(), core.Static{Regexes: []*core.Regex{mk("(zz)")}}).Encode(&buf, nil))
+	data := buf.Bytes()
+	i := bytes.Index(data, []byte("(zz)"))
+	require.True(t, i >= 0 && bytes.Count(data, []byte("(zz)")) == 1, "source not found once in the stream")
+	tampered := slices.Clone(data)
+	tampered[i+3] = '(' // "(zz(": does not compile
+	err := decodeBytecode(tampered, nil)
+	require.True(t, errors.Is(err, vm.ErrNotBytecode), "%v", err)
+	require.True(t, strings.Contains(err.Error(), "regex:"), "%v", err)
 }
 
 func runVM(t *testing.T, instructions bc.Instructions, st core.Static) []core.Value {

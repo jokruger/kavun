@@ -16,6 +16,6 @@ import (
 	_ "github.com/jokruger/kavun/stdlib/os"
 	_ "github.com/jokruger/kavun/stdlib/path"
 	_ "github.com/jokruger/kavun/stdlib/rand"
-	_ "github.com/jokruger/kavun/stdlib/re"
+	_ "github.com/jokruger/kavun/stdlib/regex"
 	_ "github.com/jokruger/kavun/stdlib/uuid"
 )

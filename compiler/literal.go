@@ -35,6 +35,15 @@ func literalValue(e ast.Expression) (core.Value, bool) {
 		return core.NewTimeValue(n.Value), true
 	case *scalar.UUID:
 		return core.UUIDValue(n.Value), true
+	case *scalar.Regex:
+		if n.Compiled != nil {
+			return core.RegexValue(n.Compiled), true // compiled by the parser: shared, never compiled again
+		}
+		r, err := core.NewStaticRegex(n.Pattern)
+		if err != nil {
+			return core.Undefined, false
+		}
+		return core.NewStaticRegexValue(r), true
 	case *scalar.Range:
 		return core.NewIntRangeValue(n.Start, n.Stop, n.Step), true
 	case *scalar.String:

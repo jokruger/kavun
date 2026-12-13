@@ -445,6 +445,7 @@ y, m, d := "20261201".cut_exact(4, 2, 2)
 - [`push(rune ...items) string`](#push)
 - [`push_first(rune ...items) string`](#push_first)
 - [`reduce(any init, function fn) any`](#reduce)
+- [`regex([regex ?default]) regex ?value`](#regex)
 - [`remove(string x, string ...more) string`](#remove)
 - [`remove_if(function pred) string`](#remove_if)
 - [`remove_prefix(string x, string ...more) string`](#remove_prefix)
@@ -803,8 +804,14 @@ The callback gets the element, or `(index, element)` when it does not accept one
 
 Parse the text as a `float`; bad text raises unless a default is given.
 
+The text is read by [float's text grammar](float.md#parsing-text-into-float) — decimal's, plus `inf` /
+`nan`: no underscores, no hex floats.
+
 ```go
 "1.5".float()        // => 1.5
+"1e3".float()        // => 1000.0
+"1_000".float()      // Error: conversion: cannot convert string to float
+"1_000".float(0.0)   // => 0.0
 ```
 
 <a id="for_each"></a>
@@ -1195,6 +1202,17 @@ The callback gets `(acc, element)`, or `(acc, index, element)` when it does not 
 
 ```go
 "abc".reduce(0, func(acc, c) { return acc + c.int() })   // => 294
+```
+
+<a id="regex"></a>
+### `regex([regex ?default]) regex ?value`
+
+Compile the text as a [`regex`](regex.md), as `regex(text)` does; a pattern that does not compile raises `conversion` unless a default is given.
+
+```go
+"[0-9]+".regex()             // => regex("[0-9]+")
+"(".regex()                  // Error: conversion
+"(".regex(regex())           // => regex("") — the default
 ```
 
 <a id="remove"></a>

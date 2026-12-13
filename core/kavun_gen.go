@@ -289,6 +289,7 @@ var bytesMethods = []Method{
 	members.Array:    NewPureMethod("([array ?default])", bytesArray).WithResult("array ?value"),
 	members.Bytes:    NewPureMethod("([bytes ?default])", bytesBytes).WithResult("bytes ?value"),
 	members.Uuid:     NewPureMethod("([uuid ?default])", bytesUUID).WithResult("uuid ?value"),
+	members.Regex:    NewPureMethod("([regex ?default])", bytesRegex).WithResult("regex ?value"),
 	members.Len:      NewPureMethod("()", bytesLen).WithResult("int"),
 	members.IsEmpty:  NewPureMethod("()", bytesIsEmpty).WithResult("bool"),
 	members.Contains: NewPureMethod("(bytes x, bytes ...more)", bytesContains).WithResult("bool"),
@@ -944,6 +945,44 @@ var intRangeMethods = []Method{
 	members.Components: NewPureMethod("()", intRangeComponents).WithResult("record"),
 }
 
+// regexMethods is the regex type's member table,
+// generated from the directives in regex_members.go.
+var regexMethods = []Method{
+	members.IsTrue: NewPureMethod("()", regexIsTrue).WithResult("bool"),
+	members.String: NewPureMethod("([string ?default])", regexString).WithResult("string ?value"),
+	members.Format: NewPureMethod("([string spec])", regexFormat).WithResult("string"),
+	members.Copy:   NewPureMethod("()", regexCopy).WithResult("regex"),
+	members.Freeze: NewPureMethod("()", regexFreeze).WithResult("regex"),
+	members.Runes:  NewPureMethod("([runes ?default])", regexRunes).WithResult("runes ?value"),
+	members.Array:  NewPureMethod("([array ?default])", regexArray).WithResult("array ?value"),
+	members.Regex:  NewPureMethod("([regex ?default])", regexRegex).WithResult("regex ?value"),
+	members.Replace: NewPureMethod(
+		"(string | runes | bytes s, string repl)",
+		regexReplaceMember,
+	).WithResult("string | runes | bytes"),
+	members.Split: NewPureMethod(
+		"(string | runes | bytes s, int count = -1)",
+		regexSplit,
+	).WithResult("array"),
+	members.HasMatch: NewPureMethod("(string | runes | bytes s)", regexHasMatch).WithResult("bool"),
+	members.IsFullMatch: NewPureMethod(
+		"(string | runes | bytes s)",
+		regexIsFullMatch,
+	).WithResult("bool"),
+	members.MatchFirst: NewPureMethod(
+		"(string | runes | bytes s[, record ?default])",
+		regexMatchFirst,
+	).WithResult("record ?match"),
+	members.MatchFull: NewPureMethod(
+		"(string | runes | bytes s[, record ?default])",
+		regexMatchFull,
+	).WithResult("record ?match"),
+	members.MatchAll: NewPureMethod(
+		"(string | runes | bytes s, int count = -1)",
+		regexMatchAll,
+	).WithResult("array"),
+}
+
 // runeMethods is the rune type's member table,
 // generated from the directives in rune_members.go.
 var runeMethods = []Method{
@@ -992,6 +1031,7 @@ var runesMethods = []Method{
 		runesParseDate,
 	).WithResult("date ?value"),
 	members.Uuid:     NewPureMethod("([uuid ?default])", runesUUID).WithResult("uuid ?value"),
+	members.Regex:    NewPureMethod("([regex ?default])", runesRegex).WithResult("regex ?value"),
 	members.Len:      NewPureMethod("()", runesLen).WithResult("int"),
 	members.IsEmpty:  NewPureMethod("()", runesIsEmpty).WithResult("bool"),
 	members.Contains: NewPureMethod("(runes x, runes ...more)", runesContains).WithResult("bool"),
@@ -1228,6 +1268,7 @@ var stringMethods = []Method{
 		stringParseDate,
 	).WithResult("date ?value"),
 	members.Uuid:    NewPureMethod("([uuid ?default])", stringUUID).WithResult("uuid ?value"),
+	members.Regex:   NewPureMethod("([regex ?default])", stringRegex).WithResult("regex ?value"),
 	members.Len:     NewPureMethod("()", stringLen).WithResult("int"),
 	members.IsEmpty: NewPureMethod("()", stringIsEmpty).WithResult("bool"),
 	members.Contains: NewPureMethod(
@@ -1455,7 +1496,8 @@ var undefinedMethods = []Method{
 		"([record ?default])",
 		undefinedRecord,
 	).WithResult("record ?value"),
-	members.Uuid: NewPureMethod("([uuid ?default])", undefinedUUID).WithResult("uuid ?value"),
+	members.Uuid:  NewPureMethod("([uuid ?default])", undefinedUUID).WithResult("uuid ?value"),
+	members.Regex: NewPureMethod("([regex ?default])", undefinedRegex).WithResult("regex ?value"),
 }
 
 // uuidMethods is the uuid type's member table,

@@ -128,6 +128,24 @@ func bytesUUID(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return Undefined, errs.NewConversionError(bytesTypeName, id.String(), fmt.Sprintf("expected 16 octets, got %d", len(b)))
 }
 
+// Compile the octets, read as text, as a [`regex`](kavun:type/regex), as `regex(b)` does; a pattern that does not
+// compile — one that is not valid UTF-8 included — raises `conversion` unless a default is given.
+//
+// ```go
+// bytes("[0-9]+").regex()      // => regex("[0-9]+")
+// b"a\xffb".regex()            // Error: conversion
+// b"(".regex(undefined)        // => undefined
+// ```
+//
+//kavun:member regex pure func([regex ?default]) regex ?value
+func bytesRegex(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	args, derr := withDefault(args, 0, convDefault(id.String(), "regex"), nil)
+	if derr != nil {
+		return Undefined, derr
+	}
+	return textRegexMember(id.String(), bytesTypeName, string((*Bytes)(v.Ptr).Elements), args)
+}
+
 // Answer the octets as an array of `byte` elements, without decoding.
 //
 // `.array()` materialises the octets as `byte` elements — no decoding.

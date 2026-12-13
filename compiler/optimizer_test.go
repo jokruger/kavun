@@ -1540,6 +1540,51 @@ func TestOptimizer_NamedZoneTimeNeverBecomesAConstant(t *testing.T) {
 	}
 }
 
+// A regex is immutable, so regex(…) with a constant pattern folds into the literal of its source: one static pool
+// entry, loaded by LoadStaticRegex, however often the loop runs it. A pattern that does not compile is not folded:
+// the conversion stays and raises at run time (conversion), never a compile error — only re"…" is checked at
+// compile time.
+func TestOptimizer_RegexFolding(t *testing.T) {
+	only := func() *compiler.OptimizationConfig {
+		oc := compiler.O0()
+		oc.MaxPasses = 3
+		oc.FoldConstantSubexpressions = true
+		return oc
+	}
+	runOptCases(t, []optCase{
+		{name: "regex(constant) folds into the literal", src: `out = regex("a+")`, wantAST: `out = re"a+"`,
+			wantChanged: []string{"foldConstantSubexpressions"}, oc: only},
+		{name: "a member of a folded regex folds too", src: `out = regex("a+").has_match("baa")`, wantAST: `out = true`,
+			wantChanged: []string{"foldConstantSubexpressions"}, oc: only},
+		{name: "a bad pattern is not folded", src: `out = regex("(")`, wantAST: `out = regex("(")`,
+			wantUnchanged: []string{"foldConstantSubexpressions"}, oc: only},
+	})
+
+	src := `xs := []; for i := 0; i < 3; i++ { xs.push_in_place(regex("a+")) }; out = xs`
+	fileSet := ast.NewFileSet()
+	srcFile := fileSet.AddFile("regex-fold", -1, len(src))
+	symTable := compiler.NewSymbolTable()
+	for idx, name := range vm.BuiltinFunctionNames {
+		symTable.DefineBuiltin(idx, name)
+	}
+	symTable.Define("out")
+	c := compiler.NewCompiler(compiler.O3(), nil, srcFile, symTable, nil, nil, nil)
+	require.NoError(t, c.Compile(srcFile, []byte(src), nil), "compile")
+	b := c.Bytecode()
+	require.Equal(t, 1, len(b.Static.Regexes))
+	require.Equal(t, "a+", b.Static.Regexes[0].Source())
+
+	src = `out = regex("(")`
+	srcFile = fileSet.AddFile("regex-bad", -1, len(src))
+	c = compiler.NewCompiler(compiler.O3(), nil, srcFile, symTable, nil, nil, nil)
+	require.NoError(t, c.Compile(srcFile, []byte(src), nil), "a bad pattern given to the conversion compiles")
+	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine.Reset(c.Bytecode(), make([]core.Value, vm.GlobalsSize))
+	err := machine.Run()
+	require.Error(t, err)
+	require.True(t, strings.Contains(err.Error(), "conversion"), "%s", err.Error())
+}
+
 // ---------------------------------------------------------------------------
 // Ensure O0 disables everything
 // ---------------------------------------------------------------------------

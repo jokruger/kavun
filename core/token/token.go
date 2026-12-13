@@ -95,6 +95,7 @@ var spellings = [...]string{
 	tokens.FString:     "FSTRING",
 	tokens.DateString:  "DATESTRING",
 	tokens.UUIDString:  "UUIDSTRING",
+	tokens.RegexString: "REGEXSTRING",
 	literalEnd:         "",
 
 	keywordBeg:       "",

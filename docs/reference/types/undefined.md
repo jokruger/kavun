@@ -190,6 +190,7 @@ There is no free spelling of the rescue — constructors take one value, so `int
 - [`int([int ?default]) int ?value`](#int)
 - [`is_true() bool`](#is_true)
 - [`record([record ?default]) record ?value`](#record)
+- [`regex([regex ?default]) regex ?value`](#regex)
 - [`rune([rune ?default]) rune ?value`](#rune)
 - [`runes([runes ?default]) runes ?value`](#runes)
 - [`string([string ?default]) string ?value`](#string)
@@ -280,6 +281,11 @@ undefined.is_true()   // => false
 
 <a id="record"></a>
 ### `record([record ?default]) record ?value`
+
+Answer the default — `undefined` has nothing to convert, so without one it raises; see [`int`](#int).
+
+<a id="regex"></a>
+### `regex([regex ?default]) regex ?value`
 
 Answer the default — `undefined` has nothing to convert, so without one it raises; see [`int`](#int).
 

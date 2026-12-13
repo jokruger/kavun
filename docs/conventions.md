@@ -775,17 +775,17 @@ way a `b"..."` bytes literal is immune to reassigning `byte` — see
 ### Modules and module-owned types
 
 - **A builtin module** has a short, well-known, one-word lowercase name that is never a builtin identifier
-  (`io`, `fs`, `re`, `clock`), and is either *pure* (only computes; importable by default) or *world access*
+  (`io`, `fs`, `regex`, `clock`), and is either *pure* (only computes; importable by default) or *world access*
   (needs a grant) — never both: a module is the grant unit, so world access splits into its own module (`os`,
   `fs`, `exec`). No function exists both as a module function and as a type member (`x.sqrt()`, not
   `math.sqrt(x)`), and no module is named after a type's plural.
 - **A module-owned type** (one that exists only for one module) is named `<module>.<constructor>` in Kavun —
-  `re.pattern`, `fs.file`, `exec.command`, `exec.process`, `rand.generator`, `fin.year_fraction` — and is built only
-  by that module's constructor. On the Go side it lives in its module's package (`stdlib/re/pattern.go`),
-  registered by the module (`core.ModuleBuilder.Type`); its Go identifiers drop the prefix the package already
-  gives (`re.TypePattern`), while its type id keeps it (`value.RePattern`).
+  `fs.file`, `exec.command`, `exec.process`, `rand.generator`, `fin.year_fraction` — and is built only by that
+  module's constructor. On the Go side it lives in its module's package (`stdlib/fs/file.go`), registered by the
+  module (`core.ModuleBuilder.Type`); its Go identifiers drop the prefix the package already gives
+  (`fs.TypeFile`), while its type id keeps it (`value.FsFile`).
 - **A handle on the world** (`fs.file`, `exec.*`) is equal by identity, has no `string()`, renders as
-  `<type:detail>`, and every member is impure; **a value with text content** (`re.pattern`) has `string()` and
+  `<type:detail>`, and every member is impure; **a value with text content** (`fin.year_fraction`) has `string()` and
   renders as the expression that builds it.
 
 ### One Name, One Template
@@ -812,7 +812,7 @@ range — and the trailing `default`, of the result's type: `first([any default]
   `_in` takes a zone (`date_in`, `time_in`), `_equal` is `allocate`'s equal-ratio variant (`allocate_equal(k, n)`),
   `_residual` hands the rounding leftover to one share. A unit is part of the name (`int.time_ms()`), never an
   argument that would break the conversion template.
-- **A type whose value is an operation takes the subject as its argument.** `re.pattern` is a compiled
+- **A type whose value is an operation takes the subject as its argument.** `regex` is a compiled
   operation, not a sequence: its `split(s[, count])` and `replace(s, repl)` read the subject `s`, not the
   receiver. Both entries share one reason in the exception table.
 - **Leaving an exact type is rounding**, spelled `round(n, mode)`: `decimal`, `float` and `fin.year_fraction`

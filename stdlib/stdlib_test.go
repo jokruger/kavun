@@ -6,7 +6,6 @@ import (
 	"io"
 	"math"
 	"os"
-	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -61,7 +60,7 @@ func (c callres) call(funcName string, args ...any) callres {
 
 	if o, ok := c.o.(core.Value); ok {
 		if id := member.Lookup(funcName); id != member.Unknown && core.HasMember(o.Type, funcName) {
-			res, err := o.CallMember(v, id, funcName, oargs) // a typed value's member (re.pattern, …)
+			res, err := o.CallMember(v, id, funcName, oargs) // a typed value's member (rand.generator, …)
 			return callres{t: c.t, o: res, e: err}
 		}
 		if core.ModuleByType(o.Type) != nil {
@@ -262,8 +261,8 @@ func TestModuleTextParameters(t *testing.T) {
 	expect(t, `b := import("base64"); out = [b.decode(bytes("aGk=")), b.raw_decode(u"aGk"), b.url_decode("aGk="), b.raw_url_decode(b"aGk")]`,
 		[]any{[]byte("hi"), []byte("hi"), []byte("hi"), []byte("hi")})
 	expect(t, `j := import("json"); out = j.indent(b"[1]", u"", ' ')`, []byte("[\n 1\n]"))
-	expect(t, `r := import("re"); out = [r.pattern(u"[0-9]+").match('7'), r.pattern(b"b").match(byte(98)), r.pattern("x").replace(u"axa", 'y')]`,
-		[]any{true, true, "aya"})
+	expect(t, `r := import("regex"); out = [r.escape(u"a.b"), r.escape(b"a+"), r.escape('.'), r.escape(byte(43))]`,
+		[]any{`a\.b`, `a\+`, `\.`, `\+`})
 	expect(t, `exec := import("exec"); out = exec.exec(u"echo", 'a', byte(98), b"c").output()`, []byte("a b c\n"))
 	expect(t, `os := import("os"); os.set_env(u"KAVUN_TEXT_ARG_TEST", 'x'); out = os.get_env(b"KAVUN_TEXT_ARG_TEST"); os.unset_env("KAVUN_TEXT_ARG_TEST")`, "x")
 	expect(t, `p := import("path"); out = [p.base(u"/x/y.txt"), p.ext(b"a.kvn"), p.join(u"a", 'b', byte(99)), p.match(u"*.kvn", b"m.kvn"), p.is_abs('x')]`,
@@ -281,9 +280,8 @@ func TestModuleTextParameters(t *testing.T) {
 		{"base64.raw_url_decode bool", `b := import("base64"); b.raw_url_decode(false)`, "(base64.raw_url_decode) argument s expects type string", ""},
 		{"json.indent prefix", `j := import("json"); j.indent(b"[1]", 7, "")`, "(json.indent) argument prefix expects type string", ""},
 		{"json.indent indent", `j := import("json"); j.indent(b"[1]", "", 0)`, "(json.indent) argument indent expects type string", ""},
-		{"re.pattern int", `r := import("re"); r.pattern(12)`, "(re.pattern) argument src expects type string", "convert explicitly: string(x)"},
-		{"re.pattern date", `r := import("re"); r.pattern(d"2026-01-01")`, "(re.pattern) argument src expects type string", ""},
-		{"re.pattern.find int", `r := import("re"); r.pattern("1").find(123)`, "(re.pattern.find) argument s expects type string", "convert explicitly: string(x)"},
+		{"regex.escape int", `r := import("regex"); r.escape(12)`, "(regex.escape) argument s expects type string", "convert explicitly: string(x)"},
+		{"regex.escape date", `r := import("regex"); r.escape(d"2026-01-01")`, "(regex.escape) argument s expects type string", ""},
 		{"exec.exec name", `e := import("exec"); e.exec(1)`, "(exec.exec) argument name expects type string", "convert explicitly: string(x)"},
 		{"exec.exec arg", `e := import("exec"); e.exec("echo", "a", 2)`, "(exec.exec) argument args expects type string", "convert explicitly: string(x)"},
 		{"exec.exec_look_path", `e := import("exec"); e.exec_look_path(true)`, "(exec.exec_look_path) argument file expects type string", "convert explicitly: string(x)"},
@@ -399,7 +397,6 @@ func TestModuleFailuresRaise(t *testing.T) {
 		{"os.chdir", `os := import("os"); os.chdir("/nonexistent/definitely/not/here")`, "io", "(os.chdir)"},
 		{"base64.decode", `b := import("base64"); b.decode("!!!!")`, "conversion", "(base64.decode)"},
 		{"hex.decode", `h := import("hex"); h.decode("zz")`, "conversion", "(hex.decode)"},
-		{"re.pattern", `r := import("re"); r.pattern("(")`, "invalid_value", "(re.pattern)"},
 		{"fin.payment", `f := import("fin"); f.payment(0.05d, 0, 1000, 0, "arrears", 2, "half_even")`, "invalid_value", "(fin.payment)"},
 		{"fin.irr", `f := import("fin"); f.irr([-100, -50], 10, "half_even")`, "not_found", "(fin.irr)"},
 		{"fin.per_year", `f := import("fin"); f.per_year("fortnightly")`, "invalid_value", "(fin.per_year)"},
@@ -447,24 +444,6 @@ func TestJSONFailuresRaise(t *testing.T) {
 			require.Equal(t, tc.msg, re.Message)
 		})
 	}
-}
-
-// The regexp expansion ceiling is a function of the script's own arguments, so it is recoverable like every
-// other declared limit — it used to be a fatal resource_limit, which no recover() could catch.
-func TestRegexpExpansionLimitIsRecoverable(t *testing.T) {
-	machine := newGrantedVM()
-	// 200k matches x a 40k-reference template: far past the 4294967296-element ceiling, and cheap to reject.
-	src := `r := import("re"); r.pattern("a").replace("a".repeat(200000), "$0".repeat(40000))`
-	c, err := compileGranted(src)
-	require.NoError(t, err)
-	err = c.Run(machine)
-	require.Error(t, err)
-
-	var re *kavun.RuntimeError
-	require.True(t, errors.As(err, &re), "got %T: %v", err, err)
-	require.Equal(t, "invalid_value", re.Kind)
-	require.False(t, re.Fatal)
-	require.True(t, strings.Contains(re.Message, "(re.pattern.replace)"), "got %q", re.Message)
 }
 
 // A statement-like module function answers undefined on success — "no result", not a `true` to branch on.
@@ -680,221 +659,6 @@ func TestOSEnv(t *testing.T) {
 	}
 }
 
-func TestRegexpREAlternation(t *testing.T) {
-	module(t, "re").call("pattern", "([a-zA-Z])|([0-9])").call("find", "a").expect(ARR{
-		ARR{
-			IMAP{"text": "a", "begin": 0, "end": 1},
-			IMAP{"text": "a", "begin": 0, "end": 1},
-		},
-	}, "alternation with letter")
-
-	module(t, "re").call("pattern", "([a-zA-Z])|([0-9])").call("find", "5").expect(ARR{
-		ARR{
-			IMAP{"text": "5", "begin": 0, "end": 1},
-			IMAP{"text": "5", "begin": 0, "end": 1},
-		},
-	}, "alternation with number")
-
-	module(t, "re").call("pattern", "([a-zA-Z])|([0-9])").call("find", "").expect(ARR{}, "empty input")
-
-	module(t, "re").call("pattern", "([a-zA-Z])|([0-9])").call("find", "!").expect(ARR{}, "non-matching input")
-
-	module(t, "re").call("pattern", "(?:([a-zA-Z])|([0-9]))+").call("find", "a5b").expect(ARR{
-		ARR{
-			IMAP{"text": "a5b", "begin": 0, "end": 3},
-			IMAP{"text": "b", "begin": 2, "end": 3},
-			IMAP{"text": "5", "begin": 1, "end": 2},
-		},
-	}, "multiple alternations")
-
-	module(t, "re").call("pattern", "(foo)|(bar)|(baz)").call("find", "foo").expect(ARR{
-		ARR{
-			IMAP{"text": "foo", "begin": 0, "end": 3},
-			IMAP{"text": "foo", "begin": 0, "end": 3},
-		},
-	}, "multiple groups with non-matches")
-
-	module(t, "re").call("pattern", "((cat)|(dog))((run)|(walk))").call("find", "catrun").expect(ARR{
-		ARR{
-			IMAP{"text": "catrun", "begin": 0, "end": 6},
-			IMAP{"text": "cat", "begin": 0, "end": 3},
-			IMAP{"text": "cat", "begin": 0, "end": 3},
-			IMAP{"text": "run", "begin": 3, "end": 6},
-			IMAP{"text": "run", "begin": 3, "end": 6},
-		},
-	}, "nested groups with alternation")
-}
-
-func TestRegexpRE(t *testing.T) {
-	// pattern(p).match(text)
-	for _, d := range []struct {
-		pattern string
-		text    string
-	}{
-		{"abc", ""},
-		{"abc", "abc"},
-		{"a", "abc"},
-		{"b", "abc"},
-		{"^a", "abc"},
-		{"^b", "abc"},
-	} {
-		expected := regexp.MustCompile(d.pattern).MatchString(d.text)
-		module(t, "re").call("pattern", d.pattern).call("match", d.text).expect(expected, "pattern: %q, src: %q", d.pattern, d.text)
-	}
-
-	// pattern(p).find(text)
-	for _, d := range []struct {
-		pattern  string
-		text     string
-		expected any
-	}{
-		{"a(b)", "", ARR{}},
-		{"a(b)", "ab", ARR{
-			ARR{
-				IMAP{"text": "ab", "begin": 0, "end": 2},
-				IMAP{"text": "b", "begin": 1, "end": 2},
-			},
-		}},
-		{"a(bc)d", "abcdefgabcd", ARR{
-			ARR{
-				IMAP{"text": "abcd", "begin": 0, "end": 4},
-				IMAP{"text": "bc", "begin": 1, "end": 3},
-			},
-		}},
-		{"(a)b(c)d", "abcdefgabcd", ARR{
-			ARR{
-				IMAP{"text": "abcd", "begin": 0, "end": 4},
-				IMAP{"text": "a", "begin": 0, "end": 1},
-				IMAP{"text": "c", "begin": 2, "end": 3},
-			},
-		}},
-	} {
-		module(t, "re").call("pattern", d.pattern).call("find", d.text).expect(d.expected, "pattern: %q, text: %q", d.pattern, d.text)
-	}
-
-	// pattern(p).find(text, count)
-	for _, d := range []struct {
-		pattern  string
-		text     string
-		count    int
-		expected any
-	}{
-		{"a(b)", "", -1, ARR{}},
-		{"a(b)", "ab", -1, ARR{
-			ARR{
-				IMAP{"text": "ab", "begin": 0, "end": 2},
-				IMAP{"text": "b", "begin": 1, "end": 2},
-			},
-		}},
-		{"a(bc)d", "abcdefgabcd", -1, ARR{
-			ARR{
-				IMAP{"text": "abcd", "begin": 0, "end": 4},
-				IMAP{"text": "bc", "begin": 1, "end": 3},
-			},
-			ARR{
-				IMAP{"text": "abcd", "begin": 7, "end": 11},
-				IMAP{"text": "bc", "begin": 8, "end": 10},
-			},
-		}},
-		{"(a)b(c)d", "abcdefgabcd", -1, ARR{
-			ARR{
-				IMAP{"text": "abcd", "begin": 0, "end": 4},
-				IMAP{"text": "a", "begin": 0, "end": 1},
-				IMAP{"text": "c", "begin": 2, "end": 3},
-			},
-			ARR{
-				IMAP{"text": "abcd", "begin": 7, "end": 11},
-				IMAP{"text": "a", "begin": 7, "end": 8},
-				IMAP{"text": "c", "begin": 9, "end": 10},
-			},
-		}},
-		{"(a)b(c)d", "abcdefgabcd", 0, ARR{}},
-		{"(a)b(c)d", "abcdefgabcd", 1, ARR{
-			ARR{
-				IMAP{"text": "abcd", "begin": 0, "end": 4},
-				IMAP{"text": "a", "begin": 0, "end": 1},
-				IMAP{"text": "c", "begin": 2, "end": 3},
-			},
-		}},
-	} {
-		module(t, "re").call("pattern", d.pattern).call("find", d.text, d.count).expect(d.expected, "pattern: %q, text: %q", d.pattern, d.text)
-	}
-
-	// pattern(p).replace(text, repl)
-	for _, d := range []struct {
-		pattern string
-		text    string
-		repl    string
-	}{
-		{"a", "", "b"},
-		{"a", "a", "b"},
-		{"a", "acac", "b"},
-		{"b", "acac", "x"},
-		{"a", "acac", "123"},
-		{"ac", "acac", "99"},
-		{"ac$", "acac", "foo"},
-		{"a(b)", "ababab", "$1"},
-		{"a(b)(c)", "abcabcabc", "$2$1"},
-		{"(a(b)c)", "abcabcabc", "$1$2"},
-		{"(일(2)삼)", "일2삼12삼일23", "$1$2"},
-		{"((일)(2)3)", "일23\n일이3\n일23", "$1$2$3"},
-		{"(a(b)c)", "abc\nabc\nabc", "$1$2"},
-	} {
-		expected := regexp.MustCompile(d.pattern).
-			ReplaceAllString(d.text, d.repl)
-		module(t, "re").call("pattern", d.pattern).call("replace", d.text, d.repl).expect(expected, "pattern: %q, text: %q, repl: %q", d.pattern, d.text, d.repl)
-	}
-
-	// pattern(p).split(text)
-	for _, d := range []struct {
-		pattern string
-		text    string
-	}{
-		{"a", ""},
-		{"a", "abcabc"},
-		{"ab", "abcabc"},
-		{"^a", "abcabc"},
-	} {
-		var expected []any
-		for _, ex := range regexp.MustCompile(d.pattern).Split(d.text, -1) {
-			expected = append(expected, ex)
-		}
-		module(t, "re").call("pattern", d.pattern).call("split", d.text).expect(expected, "pattern: %q, text: %q", d.pattern, d.text)
-	}
-
-	// pattern(p).split(text, count)
-	for _, d := range []struct {
-		pattern string
-		text    string
-		count   int
-	}{
-		{"a", "", -1},
-		{"a", "abcabc", -1},
-		{"ab", "abcabc", -1},
-		{"^a", "abcabc", -1},
-		{"a", "abcabc", 0},
-		{"a", "abcabc", 1},
-		{"a", "abcabc", 2},
-		{"a", "abcabc", 3},
-		{"b", "abcabc", 1},
-		{"b", "abcabc", 2},
-		{"b", "abcabc", 3},
-	} {
-		var expected []any
-		for _, ex := range regexp.MustCompile(d.pattern).Split(d.text, d.count) {
-			expected = append(expected, ex)
-		}
-		module(t, "re").call("pattern", d.pattern).call("split", d.text, d.count).expect(expected, "pattern: %q, text: %q", d.pattern, d.text)
-	}
-}
-
-func TestRegexpReplace(t *testing.T) {
-	module(t, "re").call("pattern", "1").call("replace", "123456789012", "x").expect("x234567890x2")
-	module(t, "re").call("pattern", "12").call("replace", "123456789012", "x").expect("x34567890x")
-	module(t, "re").call("pattern", "1(2)").call("replace", "123456789012", "x$1").expect("x234567890x2")
-	module(t, "re").call("pattern", "(1)(2)").call("replace", "123456789012", "$2$1").expect("213456789021")
-}
-
 func TestClock(t *testing.T) {
 	module(t, "clock").call("sleep", 1).expect(core.Undefined)
 
@@ -967,7 +731,7 @@ func requireRaise(t *testing.T, src, kind, msg string) {
 }
 
 // TestRetiredModuleFunctions pins the module-surface deletions: the text module is gone entirely —
-// its five regex functions live on in the regexp module and everything string-shaped became member
+// its five regex functions live on as the regex type's members and everything string-shaped became member
 // functions — times (now clock) keeps only what has no member or operator spelling, and min/max selection is
 // the free variadic builtins' and the members' job. A module is a type, so reading a retired name
 // raises invalid_selector naming the module and the member.
@@ -994,8 +758,6 @@ func TestRetiredModuleFunctions(t *testing.T) {
 			"lookup_env"},
 		// find_process became get_process: it checks that the process exists
 		"exec": {"find_process"},
-		// regexp became re: one constructor, the rest are re.pattern members
-		"re": {"re_match", "re_find", "re_replace", "re_split", "re_compile", "compile"},
 		// rand is a pure constructor: draws are a generator's members, entropy is os.rand_generator()
 		"rand": {"int", "float", "int_n", "exp_float", "norm_float", "perm", "seed", "read", "rand"},
 		"math": {"min", "max", "abs", "is_nan", "is_inf", "signbit", "sqrt", "pow", "exp", "log", "log2", "log10",
@@ -1369,32 +1131,6 @@ func TestExecGetProcess(t *testing.T) {
 		_, err = run(src)
 		requireKind(err, "wrong_num_arguments")
 	}
-}
-
-// re.pattern is the compiled expression: its own type name, a render that rebuilds it, string() as its source,
-// equality by source, frozen match records, and [] (never undefined) when nothing matches. re is pure.
-func TestRePattern(t *testing.T) {
-	run := func(src string) (core.Value, error) {
-		c, err := kavun.NewScript([]byte(src), "out").Compile() // no grant: re is pure
-		require.NoError(t, err)
-		if err := c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)); err != nil {
-			return core.Undefined, err
-		}
-		return c.Get("out")
-	}
-	v, err := run(`re := import("re"); p := re.pattern("[0-9]+")
-out = [type_name(p), format(p), f"{p}", string(p), p.string(), p == re.pattern("[0-9]+"), p == re.pattern("[0-9]"), p.find("abc"), is_true(p)]`)
-	require.NoError(t, err)
-	require.Equal(t, `["re.pattern", "re.pattern(\"[0-9]+\")", "re.pattern(\"[0-9]+\")", "[0-9]+", "[0-9]+", true, false, [], true]`, v.String())
-
-	_, err = run(`g := import("re").pattern("a").find("a")[0][0]; g.text = "b"`)
-	require.Error(t, err) // a match record is a frozen fact
-	_, err = run(`import("re").pattern("a").match(dict())`)
-	require.Error(t, err)
-	require.True(t, strings.Contains(err.Error(), "invalid_argument_type: (re.pattern.match) argument s"), err.Error())
-	_, err = run(`import("re").pattern("a").find("a", 1, 2)`)
-	require.Error(t, err)
-	require.True(t, strings.Contains(err.Error(), "wrong_num_arguments"), err.Error())
 }
 
 // rand.generator: a seeded sequence is pinned (it depends only on PCG-DXSM, a specified algorithm, and Kavun's own

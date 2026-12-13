@@ -125,8 +125,8 @@ name is a second operation hiding behind it.
 "ab".index('b')      // 1
 ```
 
-**Exception.** `re.pattern`'s `split(string s, int count = -1)` and `replace(string s, string repl)` share their
-names with the text members (`"a,b".split(",")`, `"ab".replace("a", "c")`) but not their shape or meaning: a pattern
+**Exception.** `regex`'s `split(string | runes | bytes s, int count = -1)` and
+`replace(string | runes | bytes s, string repl)` share their names with the text members (`"a,b".split(",")`, `"ab".replace("a", "c")`) but not their shape or meaning: a pattern
 is an operation, not a sequence — its members take the subject text as their argument and the pattern is the
 separator or the match, so the receiver's role and the first argument's are swapped. The names are the regular
 expression vocabulary of every language that has one; a reader holding a pattern knows it is not text.
@@ -766,7 +766,7 @@ b"ab".push(99)             // b"abc" — a stored element is a byte: an int in 0
   says;
 - the free `copy` and `freeze` take `any` but refuse `undefined` (`invalid_argument_type`): absence has no identity
   to copy or freeze;
-- `re.pattern.split` and `re.pattern.replace` keep the text members' names with another shape — the subject text is
+- `regex.split` and `regex.replace` keep the text members' names with another shape — the subject text is
   their argument (P-5's exception; in `TestMemberTemplateParity`'s exception table);
 - `fs.file.read(bytes buffer)` fills its buffer in place, so it takes a mutable `bytes` only: text, which a `bytes`
   slot converts to a new value nobody would see, and an array, which `bytes(xs)` would convert to one, raise

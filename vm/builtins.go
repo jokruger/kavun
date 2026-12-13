@@ -1243,6 +1243,28 @@ func builtinUUID(vm core.VM, args []core.Value) (core.Value, error) {
 	})
 }
 
+// Convert `x` to a [`regex`](kavun:type/regex); with no argument, the empty pattern.
+//
+// Text (`string`, `runes`, `bytes`) is compiled as RE2 syntax; a pattern that does not compile raises `conversion`.
+// A `regex` answers itself. Anything else raises. It is for a pattern built at run time: a constant pattern is the
+// literal `re"…"`, which the compiler compiles.
+//
+// ```go
+// regex("[0-9]+")          // => regex("[0-9]+")
+// regex("[0-9]+") == re"[0-9]+"   // => true
+// regex()                  // => regex("")
+// regex("(")               // Error: conversion
+// regex(1)                 // Error: conversion
+// ```
+//
+//kavun:builtin regex slot=57 pure func([any x]) regex
+func builtinRegex(vm core.VM, args []core.Value) (core.Value, error) {
+	// no host-type fallback: no As* hook reads a regex, so a type without the member has no conversion
+	return convertBuiltin(vm, members.Regex, args, core.EmptyRegexValue(), nil, func(core.Value) (core.Value, bool) {
+		return core.Undefined, false
+	})
+}
+
 // checkTextLayoutReading bounds the `func([any x]) | func(string text, string layout)` headers of time and date:
 // three or more arguments are refused by count; two are the layout reading (textLayoutArgs).
 func checkTextLayoutReading(name string, args []core.Value) error {
