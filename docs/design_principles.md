@@ -335,15 +335,24 @@ every occurrence, set difference?) is worse than the member that states it.
 **Rule.** Every member leaves its receiver unchanged and answers a new value. A mutating twin is named with
 `_in_place`, mutates the receiver's body through its pointer (visible through every alias), returns the receiver, and
 raises `not_mutable` on a frozen receiver. A member that only makes a new header (freezing, a view) is not
-`_in_place`.
+`_in_place`. A twin checks its call — the receiver's mutability, its view, every argument — before the first write,
+so a refused call changes nothing; a raise from inside the pass (a callback, key or comparator that raises or answers
+what it may not, elements that cannot be compared) leaves the receiver in an unspecified state. The non-mutating
+member is all-or-nothing, and so is every mutation the language spells as syntax (an assignment, a multi-write, a
+destructuring).
 
 **Check.** Does the member change the receiver's body? Then it is the `_in_place` twin of a pure member, never a plain
-name. Is the twin cheaper than `x = x.m(…)` — fewer allocations, less copying? If not, it has no reason to exist.
+name. Is the twin cheaper than `x = x.m(…)` — fewer allocations, less copying? If not, it has no reason to exist. Does
+it read and check every argument before its first write?
 
 **Why.** The non-mutating member is the one to write: `xs = xs.sort()` is as short as `xs.sort_in_place()`, reads
 better, and cannot surprise an alias. A twin gives nothing `x = x.m(…)` cannot do — it exists for **performance**,
 working in the receiver's own storage instead of building a new value, so it is held to being cheaper, and the
-contracts that keep it cheap (P-31) are the price of choosing it. The suffix itself is required because a caller
+contracts that keep it cheap (P-31, P-32) are the price of choosing it. Being all-or-nothing through a pass that
+calls back into the script would need the whole decision held aside before the first write — a buffer or a second
+pass the twin exists to avoid — so only the call is guaranteed: a bad call, the common mistake, stays harmless, and a
+script that recovers from a raise mid-pass rebuilds the value or uses the non-mutating member, which keeps the
+receiver as it was. The suffix itself is required because a caller
 trusts what a call does to a shared container by reading its name, and the optimizer folds every member it may treat
 as pure: an unsuffixed mutating member would be folded away.
 
@@ -862,7 +871,11 @@ defaults, results, every call path), `TestOptionalParameters`, `TestSeveralResul
 that member's receiver: no element written, added, removed or reordered, by any path (the receiver's own members, an
 index assignment, an alias, a view). A callback that does breaks the contract: the member's answer is unspecified,
 and after an `_in_place` twin so is the receiver's state. Nothing checks it. Changing anything else is the callback's
-own business — a counter, a log, a cache, another container, the *contents* of an element.
+own business — a counter, a log, a cache, another container, the *contents* of an element. The same holds for a `for`
+loop and the container it iterates: a body that changes its LENGTH (adds or removes elements or keys, by any path)
+gets unspecified elements for the rest of the loop; a write that keeps the length is seen as it is when the loop
+reaches it. To change the length, iterate a copy (`for x in array(xs)`, `for k, v in dict(d)`) or apply the changes
+after the loop.
 
 **Check.** Does the new callback member state this contract on its type's page (the Callbacks section)? Does its body
 stay free of a check or a copy whose only purpose is to catch a violation?
@@ -879,6 +892,9 @@ ys := [3, 1, 2]
 ys.sort_by(x => -x)                                        // [3, 2, 1] — the key reads, never writes ys
 ys.keep_if(x => { seen.push_in_place(x); return x > 1 })   // [3, 2] — a side effect elsewhere is fine
 ys.sort_by_in_place(x => { ys.push_in_place(0); return x }) // breaks the contract: ys is unspecified afterwards
+zs := [3, 1, 2]
+for i, x in zs { zs[i] = x * 10 }                          // zs is [30, 10, 20] — writes keep the length
+for x in array(zs) { if x > 15 { zs.remove_in_place(x) } } // zs is [10] — the loop walks a copy
 ```
 
 **Pinned by.** Docs and review.

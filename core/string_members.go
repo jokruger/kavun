@@ -756,7 +756,8 @@ func stringConcatFirst(_ VM, v Value, id member.ID, args []Value) (Value, error)
 //
 //kavun:member push pure func(rune ...items) string
 func stringPush(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	items, err := runeItems("push", args, "")
+	var buf [8]rune // the items of a call with a few arguments, read without an allocation
+	items, err := runeItems(buf[:0], "push", args, "")
 	if err != nil {
 		return Undefined, err
 	}
@@ -767,7 +768,8 @@ func stringPush(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 //
 //kavun:member push_first pure func(rune ...items) string
 func stringPushFirst(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	items, err := runeItems("push_first", args, "")
+	var buf [8]rune // the items of a call with a few arguments, read without an allocation
+	items, err := runeItems(buf[:0], "push_first", args, "")
 	if err != nil {
 		return Undefined, err
 	}
@@ -1330,7 +1332,8 @@ func stringInsert(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if err != nil {
 		return Undefined, err
 	}
-	items, err := runeItems(name, args[1:], "(i, xs...)")
+	var buf [8]rune // the items of a call with a few arguments, read without an allocation
+	items, err := runeItems(buf[:0], name, args[1:], "(i, xs...)")
 	if err != nil {
 		return Undefined, err
 	}

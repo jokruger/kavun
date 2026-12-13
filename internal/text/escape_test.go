@@ -58,3 +58,20 @@ func TestTextFirstLastAgreeWithDecodeText(t *testing.T) {
 	require.Equal(t, rune(0), r)
 	require.Equal(t, 0, w)
 }
+
+// The append forms answer what their plain forms answer, after what dst already holds, and leave that untouched.
+func TestAppendFormsAgree(t *testing.T) {
+	samples := []string{"", "a", "héllo", "�", "a\xffb", "😀", "\xed\xa0\x80", "\xf0\x9f\x98", "abc\xc3"}
+	for _, s := range samples {
+		rs := text.DecodeText(s)
+		got := text.AppendDecodedText([]rune{'x', 'y'}, s)
+		require.True(t, slices.Equal(got, append([]rune{'x', 'y'}, rs...)), "AppendDecodedText %q: %U", s, got)
+		b := text.AppendEncodedOctets([]byte("xy"), rs)
+		require.True(t, string(b) == "xy"+s, "AppendEncodedOctets %q: %q", s, b)
+		require.True(t, string(text.EncodeOctets(rs)) == s, "EncodeOctets %q", s)
+		for _, r := range rs {
+			require.True(t, string(text.AppendRuneText([]byte("x"), r)) == "x"+text.EncodeRuneText(r), "AppendRuneText %U", r)
+		}
+	}
+	require.True(t, text.DecodeText("") != nil, "DecodeText answers an empty, non-nil slice")
+}

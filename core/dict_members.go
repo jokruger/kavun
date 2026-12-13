@@ -377,7 +377,11 @@ func dictCountIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*Dict)(v.Ptr)
 	n := int64(0)
 	for _, k := range o.sortedKeys() {
-		hit, err := cb.TestEntry(NewStringValue(k), o.Elements[k])
+		e, ok := o.Elements[k]
+		if !ok { // deleted by an earlier test (P-31)
+			continue
+		}
+		hit, err := cb.TestEntry(NewStringValue(k), e)
 		if err != nil {
 			return Undefined, err
 		}
@@ -585,7 +589,11 @@ func dictMap(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	}
 	mapped := make(map[string]Value, len(o.Elements))
 	for _, k := range o.sortedKeys() {
-		res, err := cb.CallEntry(NewStringValue(k), o.Elements[k])
+		e, ok := o.Elements[k]
+		if !ok { // deleted by an earlier call (P-31)
+			continue
+		}
+		res, err := cb.CallEntry(NewStringValue(k), e)
 		if err != nil {
 			return Undefined, err
 		}
@@ -612,7 +620,11 @@ func dictReduce(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 		return Undefined, err
 	}
 	for _, k := range o.sortedKeys() {
-		acc, err = cb.CallEntry(acc, NewStringValue(k), o.Elements[k])
+		e, ok := o.Elements[k]
+		if !ok { // deleted by an earlier call (P-31)
+			continue
+		}
+		acc, err = cb.CallEntry(acc, NewStringValue(k), e)
 		if err != nil {
 			return Undefined, err
 		}
@@ -744,7 +756,11 @@ func dictForEach(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 
 	o := (*Dict)(v.Ptr)
 	for _, k := range o.sortedKeys() {
-		if _, err := cb.CallEntry(NewStringValue(k), o.Elements[k]); err != nil {
+		e, ok := o.Elements[k]
+		if !ok { // deleted by an earlier call (P-31)
+			continue
+		}
+		if _, err := cb.CallEntry(NewStringValue(k), e); err != nil {
 			return Undefined, err
 		}
 	}

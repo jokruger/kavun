@@ -2177,31 +2177,28 @@ func arrayRsortInPlace(_ VM, v Value, id member.ID, args []Value) (Value, error)
 	return arrayFnSort(id.String(), v, true, true)
 }
 
-// In-place twin of `sort_by`; all-or-nothing: a function that raises, or results that cannot be compared, leave
-// the receiver untouched.
+// In-place twin of `sort_by`.
 //
 //kavun:member sort_by_in_place impure func(function fn, function ...more) array
 func arraySortByInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	return arraySortedBy(vm, id.String(), v, args, true, false)
 }
 
-// In-place twin of `rsort_by`; all-or-nothing, as [`sort_by_in_place`](#sort_by_in_place).
+// In-place twin of `rsort_by`.
 //
 //kavun:member rsort_by_in_place impure func(function fn, function ...more) array
 func arrayRsortByInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	return arraySortedBy(vm, id.String(), v, args, true, true)
 }
 
-// In-place twin of `sort_with`; all-or-nothing: a comparator that raises or answers a non-bool leaves the receiver
-// untouched.
+// In-place twin of `sort_with`.
 //
 //kavun:member sort_with_in_place impure func(function before) array
 func arraySortWithInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	return arraySortedWith(vm, id.String(), v, args, true)
 }
 
-// In-place twin of `unique_by`; all-or-nothing: a function that raises, or a key that is a function, leaves the
-// receiver untouched.
+// In-place twin of `unique_by`.
 //
 //kavun:member unique_by_in_place impure func(function fn) array
 func arrayUniqueByInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
@@ -2218,8 +2215,7 @@ func arrayUniqueByInPlace(vm VM, v Value, id member.ID, args []Value) (Value, er
 	return v, nil
 }
 
-// In-place twin of `dedup_by`; all-or-nothing: a function that raises, or a key that is a function, leaves the
-// receiver untouched.
+// In-place twin of `dedup_by`.
 //
 //kavun:member dedup_by_in_place impure func(function fn) array
 func arrayDedupByInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
@@ -2341,8 +2337,6 @@ func arrayTrimEndInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error
 }
 
 // In-place twin of `trim_if`.
-//
-// The receiver changes only once every test has answered: a test that raises leaves it untouched.
 //
 // ```go
 // a := [0, 1, 0]
@@ -2530,13 +2524,16 @@ func arrayShuffleInPlace(vm VM, v Value, id member.ID, args []Value) (Value, err
 
 // shuffleWith permutes elems in place with the generator g: Fisher–Yates over its draws, g.draw_int(i + 1). The
 // generator is required — a member cannot read the world on its own — and it is reached through its own draw_int
-// member, so core never names the rand module.
+// member, so core never names the rand module. One argument slot serves every draw: draw_int neither retains nor
+// changes its arguments.
 func shuffleWith(vm VM, id member.ID, g Value, elems []Value) error {
 	if g.Type != value.RandGenerator {
 		return paramTypeError(id.String(), "g", "rand.generator", g)
 	}
+	arg := make([]Value, 1)
 	for i := len(elems) - 1; i > 0; i-- {
-		r, err := g.CallMember(vm, members.DrawInt, "draw_int", []Value{IntValue(int64(i + 1))})
+		arg[0] = IntValue(int64(i + 1))
+		r, err := g.CallMember(vm, members.DrawInt, "draw_int", arg)
 		if err != nil {
 			return err
 		}

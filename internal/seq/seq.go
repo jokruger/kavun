@@ -231,16 +231,16 @@ func RepeatTotal(name string, n, elems int) (int, error) {
 // A bottom-up merge sort: O(n log n) calls of before, each made once per merge step, so an inconsistent before
 // (one that is not a strict weak order) still terminates — the order is then unspecified, never a panic or a
 // loop. The first error before answers stops the sort and is answered as-is. n is the length of a sequence that
-// already exists, so the two position buffers need no ceiling check.
+// already exists, so the two position buffers — the halves of one allocation — need no ceiling check.
 func StableOrder(n int, before func(a, b int) (bool, error)) ([]int, error) {
-	idx := make([]int, n)
+	if n < 2 {
+		return make([]int, n), nil // the order of zero or one position: [] or [0]
+	}
+	buf := make([]int, 2*n)
+	idx, tmp := buf[:n:n], buf[n:]
 	for i := range idx {
 		idx[i] = i
 	}
-	if n < 2 {
-		return idx, nil
-	}
-	tmp := make([]int, n)
 	for width := 1; width < n; width *= 2 {
 		for lo := 0; lo < n; lo += 2 * width {
 			mid, hi := min(lo+width, n), min(lo+2*width, n)

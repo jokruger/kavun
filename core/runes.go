@@ -406,7 +406,10 @@ func NewRunesValue(r []rune, immutable bool) Value {
 // A callback must not change the receiver of the member calling it — no element written, added, removed or
 // reordered, by any path. One that does breaks the contract: the answer is unspecified, and after an `_in_place`
 // twin so is the receiver's state; nothing checks it. Side effects anywhere else are the callback's own business
-// ([P-31](kavun:doc/design_principles#p-31-a-callback-leaves-its-members-receiver-alone)).
+// ([P-31](kavun:doc/design_principles#p-31-a-callback-leaves-its-members-receiver-alone)). An `_in_place` twin
+// checks its call before its first write, so a refused call changes nothing; a raise from inside the pass (a
+// callback, key or comparator that raises, elements that cannot be compared) leaves the receiver in an unspecified
+// state ([P-15](kavun:doc/design_principles#p-15-non-mutating-by-default-_in_place-mutates-the-body)).
 //
 // ## Destructuring
 //
@@ -472,17 +475,6 @@ var TypeRunes = ValueTypeDescr{
 // text-match parameter reads through runesMatchArg, which refuses an int.
 func runesEncodeMatchArg(name string, a Value) ([]rune, bool, error) {
 	switch a.Type {
-	case value.Rune:
-		return []rune{rune(a.Data)}, true, nil
-	case value.Byte:
-		// TOTAL: an octet of text — its symbol in ASCII, its escape above, as bytes([b]) decodes
-		return []rune{text.OctetRune(byte(a.Data))}, true, nil
-	case value.Int:
-		r, ok := a.AsRune()
-		if !ok {
-			return nil, false, text.ErrIntNotSymbol(name, int64(a.Data))
-		}
-		return []rune{r}, true, nil
 	case value.String, value.Runes:
 		rs, _ := a.AsRunes()
 		return rs, false, nil
@@ -490,7 +482,36 @@ func runesEncodeMatchArg(name string, a Value) ([]rune, bool, error) {
 		// TOTAL: an undecodable octet decodes to its escape rather than raising
 		return text.DecodeOctets((*Bytes)(a.Ptr).Elements), false, nil
 	}
-	return nil, false, text.ErrNotTextContent(name, a.TypeName())
+	enc, err := runesAppendMatchArg(nil, name, a)
+	return enc, err == nil, err
+}
+
+// runesAppendMatchArg is runesEncodeMatchArg's reading appending the symbols to dst, a run copied: the add side's
+// items joined into one buffer (runesAddItems), and the element class of runesEncodeMatchArg itself.
+//
+// PURE by contract.
+func runesAppendMatchArg(dst []rune, name string, a Value) ([]rune, error) {
+	switch a.Type {
+	case value.Rune:
+		return append(dst, rune(a.Data)), nil
+	case value.Byte:
+		// TOTAL: an octet of text — its symbol in ASCII, its escape above, as bytes([b]) decodes
+		return append(dst, text.OctetRune(byte(a.Data))), nil
+	case value.Int:
+		r, ok := a.AsRune()
+		if !ok {
+			return nil, text.ErrIntNotSymbol(name, int64(a.Data))
+		}
+		return append(dst, r), nil
+	case value.String:
+		return text.AppendDecodedText(dst, *(*string)(a.Ptr)), nil
+	case value.Runes:
+		return append(dst, (*Runes)(a.Ptr).Elements...), nil
+	case value.Bytes:
+		// TOTAL: an undecodable octet decodes to its escape rather than raising
+		return text.AppendDecodedText(dst, string((*Bytes)(a.Ptr).Elements)), nil
+	}
+	return nil, text.ErrNotTextContent(name, a.TypeName())
 }
 
 // runesMatchArg is runesEncodeMatchArg for a text-match parameter of a text receiver (contains, count, index,
@@ -1703,21 +1724,41 @@ func runesConcatItems(name, push string, args []Value) ([]rune, error) {
 	if err := textConcatParams(name, runesTypeName, push, args); err != nil {
 		return nil, err
 	}
-	return runesAddItems(name, args)
+	return runesAddItems(nil, name, args)
 }
 
 // runesAddItems reads text content in argument order (concat's operands once checked, splice's inserts): a run
 // joins its symbols, a symbol — a rune, a byte, an int code point — is one.
-func runesAddItems(name string, args []Value) ([]rune, error) {
-	items := make([]rune, 0, len(args))
+// The symbols are appended to dst (the caller's buffer: the result itself, a twin's stack array, or nil for a fresh
+// slice), grown once for them up front (runesItemsLen).
+func runesAddItems(dst []rune, name string, args []Value) ([]rune, error) {
+	dst = slices.Grow(dst, runesItemsLen(args))
 	for _, a := range args {
-		enc, _, err := runesEncodeMatchArg(name, a)
-		if err != nil {
+		var err error
+		if dst, err = runesAppendMatchArg(dst, name, a); err != nil {
 			return nil, err
 		}
-		items = append(items, enc...)
 	}
-	return items, nil
+	return dst, nil
+}
+
+// runesItemsLen answers the room runesAddItems's symbols of args take, read without decoding them: exact for
+// symbols and runes runs, a text run's octet count otherwise (never fewer than its symbols).
+func runesItemsLen(args []Value) int {
+	n := 0
+	for _, a := range args {
+		switch a.Type {
+		case value.Runes:
+			n += len((*Runes)(a.Ptr).Elements)
+		case value.String:
+			n += len(*(*string)(a.Ptr))
+		case value.Bytes:
+			n += len((*Bytes)(a.Ptr).Elements)
+		default:
+			n++
+		}
+	}
+	return n
 }
 
 // runesDeduped answers the elements with each run of equal neighbors collapsed to one.

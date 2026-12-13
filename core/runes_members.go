@@ -1324,14 +1324,13 @@ func runesConcatFirstInPlace(_ VM, v Value, id member.ID, args []Value) (Value, 
 //
 //kavun:member push pure func(rune ...items) runes
 func runesPush(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	items, err := runeItems("push", args, "")
+	elems := (*Runes)(v.Ptr).Elements
+	out := make([]rune, 0, len(elems)+len(args))
+	out = append(out, elems...)
+	out, err := runeItems(out, "push", args, "")
 	if err != nil {
 		return Undefined, err
 	}
-	elems := (*Runes)(v.Ptr).Elements
-	out := make([]rune, 0, len(elems)+len(items))
-	out = append(out, elems...)
-	out = append(out, items...)
 	return NewRunesValue(out, false), nil
 }
 
@@ -1347,7 +1346,8 @@ func runesPushInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if o.IsView {
 		return Undefined, notResizableError(name, v)
 	}
-	items, err := runeItems(name, args, "")
+	var buf [8]rune // the items of a call with a few arguments, read without an allocation
+	items, err := runeItems(buf[:0], name, args, "")
 	if err != nil {
 		return Undefined, err
 	}
@@ -1359,13 +1359,11 @@ func runesPushInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 //
 //kavun:member push_first pure func(rune ...items) runes
 func runesPushFirst(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	items, err := runeItems("push_first", args, "")
+	elems := (*Runes)(v.Ptr).Elements
+	out, err := runeItems(make([]rune, 0, len(args)+len(elems)), "push_first", args, "")
 	if err != nil {
 		return Undefined, err
 	}
-	elems := (*Runes)(v.Ptr).Elements
-	out := make([]rune, 0, len(items)+len(elems))
-	out = append(out, items...)
 	out = append(out, elems...)
 	return NewRunesValue(out, false), nil
 }
@@ -1382,7 +1380,8 @@ func runesPushFirstInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, err
 	if o.IsView {
 		return Undefined, notResizableError(name, v)
 	}
-	items, err := runeItems(name, args, "")
+	var buf [8]rune // the items of a call with a few arguments, read without an allocation
+	items, err := runeItems(buf[:0], name, args, "")
 	if err != nil {
 		return Undefined, err
 	}
@@ -1408,11 +1407,13 @@ func runesInsert(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if err != nil {
 		return Undefined, err
 	}
-	items, err := runeItems(name, args[1:], "(i, xs...)")
+	out := make([]rune, 0, len(elems)+len(args)-1)
+	out = append(out, elems[:at]...)
+	out, err = runeItems(out, name, args[1:], "(i, xs...)")
 	if err != nil {
 		return Undefined, err
 	}
-	out := slices.Insert(slices.Clone(elems), at, items...)
+	out = append(out, elems[at:]...)
 	return NewRunesValue(out, false), nil
 }
 
@@ -1432,7 +1433,8 @@ func runesInsertInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 	if err != nil {
 		return Undefined, err
 	}
-	items, err := runeItems(name, args[1:], "(i, xs...)")
+	var buf [8]rune // the items of a call with a few arguments, read without an allocation
+	items, err := runeItems(buf[:0], name, args[1:], "(i, xs...)")
 	if err != nil {
 		return Undefined, err
 	}
@@ -1460,18 +1462,18 @@ func runesSplice(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if err != nil {
 		return Undefined, err
 	}
-	var items []rune
+	var items []Value
 	if len(args) > 2 {
 		if err = textItems("splice", runesTypeName, args[2:]); err != nil {
 			return Undefined, err
 		}
-		if items, err = runesAddItems("splice", args[2:]); err != nil {
-			return Undefined, err
-		}
+		items = args[2:]
 	}
-	out := make([]rune, 0, start+len(items)+len(elems)-end)
+	out := make([]rune, 0, start+runesItemsLen(items)+len(elems)-end)
 	out = append(out, elems[:start]...)
-	out = append(out, items...)
+	if out, err = runesAddItems(out, "splice", items); err != nil { // the items encoded into the result directly
+		return Undefined, err
+	}
 	out = append(out, elems[end:]...)
 	return NewRunesValue(out, false), nil
 }
@@ -1497,14 +1499,15 @@ func runesSpliceInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 		if err = textItems(name, runesTypeName, args[2:]); err != nil {
 			return Undefined, err
 		}
-		if len(args) == 3 {
-			// one item: its own encoding, no joined copy (runesSpliceInto copies it when it shares the receiver's storage)
-			items, _, err = runesEncodeMatchArg(name, args[2])
+		if len(args) == 3 && args[2].Type == value.Runes {
+			// one run of the receiver's type: its own storage, no copy (runesSpliceInto copies it when it shares the
+			// receiver's)
+			items = (*Runes)(args[2].Ptr).Elements
 		} else {
-			items, err = runesAddItems(name, args[2:])
-		}
-		if err != nil {
-			return Undefined, err
+			var buf [8]rune // a few items, encoded without an allocation
+			if items, err = runesAddItems(buf[:0], name, args[2:]); err != nil {
+				return Undefined, err
+			}
 		}
 	}
 	runesSpliceInto(o, start, end, items)
@@ -2024,8 +2027,6 @@ func runesTrimIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 }
 
 // In-place twin of `trim_if`.
-//
-// The receiver changes only once every test has answered: a test that raises leaves it untouched.
 //
 //kavun:member trim_if_in_place impure func(function pred) runes
 func runesTrimIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {

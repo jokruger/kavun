@@ -1196,14 +1196,13 @@ func bytesConcatFirstInPlace(_ VM, v Value, id member.ID, args []Value) (Value, 
 //
 //kavun:member push pure func(byte ...items) bytes
 func bytesPush(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	items, err := byteItems("push", args, "")
+	elems := (*Bytes)(v.Ptr).Elements
+	out := make([]byte, 0, len(elems)+len(args))
+	out = append(out, elems...)
+	out, err := byteItems(out, "push", args, "")
 	if err != nil {
 		return Undefined, err
 	}
-	elems := (*Bytes)(v.Ptr).Elements
-	out := make([]byte, 0, len(elems)+len(items))
-	out = append(out, elems...)
-	out = append(out, items...)
 	return NewBytesValue(out, false), nil
 }
 
@@ -1219,7 +1218,8 @@ func bytesPushInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if o.IsView {
 		return Undefined, notResizableError(name, v)
 	}
-	items, err := byteItems(name, args, "")
+	var buf [8]byte // the items of a call with a few arguments, read without an allocation
+	items, err := byteItems(buf[:0], name, args, "")
 	if err != nil {
 		return Undefined, err
 	}
@@ -1231,13 +1231,11 @@ func bytesPushInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 //
 //kavun:member push_first pure func(byte ...items) bytes
 func bytesPushFirst(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	items, err := byteItems("push_first", args, "")
+	elems := (*Bytes)(v.Ptr).Elements
+	out, err := byteItems(make([]byte, 0, len(args)+len(elems)), "push_first", args, "")
 	if err != nil {
 		return Undefined, err
 	}
-	elems := (*Bytes)(v.Ptr).Elements
-	out := make([]byte, 0, len(items)+len(elems))
-	out = append(out, items...)
 	out = append(out, elems...)
 	return NewBytesValue(out, false), nil
 }
@@ -1254,7 +1252,8 @@ func bytesPushFirstInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, err
 	if o.IsView {
 		return Undefined, notResizableError(name, v)
 	}
-	items, err := byteItems(name, args, "")
+	var buf [8]byte // the items of a call with a few arguments, read without an allocation
+	items, err := byteItems(buf[:0], name, args, "")
 	if err != nil {
 		return Undefined, err
 	}
@@ -1280,11 +1279,13 @@ func bytesInsert(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if err != nil {
 		return Undefined, err
 	}
-	items, err := byteItems(name, args[1:], "(i, xs...)")
+	out := make([]byte, 0, len(elems)+len(args)-1)
+	out = append(out, elems[:at]...)
+	out, err = byteItems(out, name, args[1:], "(i, xs...)")
 	if err != nil {
 		return Undefined, err
 	}
-	out := slices.Insert(slices.Clone(elems), at, items...)
+	out = append(out, elems[at:]...)
 	return NewBytesValue(out, false), nil
 }
 
@@ -1304,7 +1305,8 @@ func bytesInsertInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 	if err != nil {
 		return Undefined, err
 	}
-	items, err := byteItems(name, args[1:], "(i, xs...)")
+	var buf [8]byte // the items of a call with a few arguments, read without an allocation
+	items, err := byteItems(buf[:0], name, args[1:], "(i, xs...)")
 	if err != nil {
 		return Undefined, err
 	}
@@ -1330,18 +1332,18 @@ func bytesSplice(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if err != nil {
 		return Undefined, err
 	}
-	var items []byte
+	var items []Value
 	if len(args) > 2 {
 		if err = bytesItems("splice", args[2:]); err != nil {
 			return Undefined, err
 		}
-		if items, err = bytesAddItems("splice", args[2:]); err != nil {
-			return Undefined, err
-		}
+		items = args[2:]
 	}
-	out := make([]byte, 0, start+len(items)+len(elems)-end)
+	out := make([]byte, 0, start+bytesItemsLen(items)+len(elems)-end)
 	out = append(out, elems[:start]...)
-	out = append(out, items...)
+	if out, err = bytesAddItems(out, "splice", items); err != nil { // the items encoded into the result directly
+		return Undefined, err
+	}
 	out = append(out, elems[end:]...)
 	return NewBytesValue(out, false), nil
 }
@@ -1367,14 +1369,15 @@ func bytesSpliceInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 		if err = bytesItems(name, args[2:]); err != nil {
 			return Undefined, err
 		}
-		if len(args) == 3 {
-			// one item: its own encoding, no joined copy (bytesSpliceInto copies it when it shares the receiver's storage)
-			items, _, err = bytesEncodeMatchArg(name, args[2])
+		if len(args) == 3 && args[2].Type == value.Bytes {
+			// one run of the receiver's type: its own storage, no copy (bytesSpliceInto copies it when it shares the
+			// receiver's)
+			items = (*Bytes)(args[2].Ptr).Elements
 		} else {
-			items, err = bytesAddItems(name, args[2:])
-		}
-		if err != nil {
-			return Undefined, err
+			var buf [16]byte // a few items, encoded without an allocation
+			if items, err = bytesAddItems(buf[:0], name, args[2:]); err != nil {
+				return Undefined, err
+			}
 		}
 	}
 	bytesSpliceInto(o, start, end, items)
@@ -1801,8 +1804,6 @@ func bytesTrimIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 }
 
 // In-place twin of `trim_if`.
-//
-// The receiver changes only once every test has answered: a test that raises leaves it untouched.
 //
 //kavun:member trim_if_in_place impure func(function pred) bytes
 func bytesTrimIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {

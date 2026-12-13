@@ -217,17 +217,17 @@
         },
         {
           "kind": "text",
-          "markdown": "\nA callback must not change the receiver of the member calling it — no element written, added, removed or\nreordered, by any path. One that does breaks the contract: the answer is unspecified, and after an `_in_place`\ntwin so is the receiver's state; nothing checks it. Side effects anywhere else are the callback's own business\n([P-31](kavun:doc/design_principles#p-31-a-callback-leaves-its-members-receiver-alone)).\n\n## Destructuring\n\nAn array destructures by position: the target count is exact, `?name` is a soft position and `...name` binds the\nrest (see [language.md § Destructuring assignment](kavun:doc/language#destructuring-assignment)):\n"
+          "markdown": "\nA callback must not change the receiver of the member calling it — no element written, added, removed or\nreordered, by any path. One that does breaks the contract: the answer is unspecified, and after an `_in_place`\ntwin so is the receiver's state; nothing checks it. Side effects anywhere else are the callback's own business\n([P-31](kavun:doc/design_principles#p-31-a-callback-leaves-its-members-receiver-alone)). An `_in_place` twin\nchecks its call before its first write, so a refused call changes nothing; a raise from inside the pass (a\ncallback, key or comparator that raises, elements that cannot be compared) leaves the receiver in an unspecified\nstate ([P-15](kavun:doc/design_principles#p-15-non-mutating-by-default-_in_place-mutates-the-body)).\n\n## Destructuring\n\nAn array destructures by position: the target count is exact, `?name` is a soft position and `...name` binds the\nrest (see [language.md § Destructuring assignment](kavun:doc/language#destructuring-assignment)):\n"
         },
         {
           "kind": "example",
           "code": "a, b := [1, 2]\na                               // => 1\nfirst, ?second := [1]\nsecond                          // => undefined\nhead, _, ...tail := [1, 2, 3, 4, 5]\nhead                            // => 1\ntail                            // => [3, 4, 5]\nv := [1, 2, 3]\nx, y := v                       // Error: unpack_count",
-          "line": 510
+          "line": 513
         }
       ],
       "pos": {
         "file": "core/array.go",
-        "line": 521
+        "line": 524
       },
       "members": [
         {
@@ -1141,11 +1141,11 @@
               "type": "array"
             }
           ],
-          "summary": "In-place twin of `dedup_by`; all-or-nothing: a function that raises, or a key that is a function, leaves the receiver untouched.",
+          "summary": "In-place twin of `dedup_by`.",
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2224
+            "line": 2220
           }
         },
         {
@@ -1171,7 +1171,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2254
+            "line": 2250
           }
         },
         {
@@ -1585,12 +1585,12 @@
             {
               "kind": "example",
               "code": "a := [10, 20, 30]\na.get(1)               // => 20\na.get(-1)              // => 30\na.get(9, 0)            // => 0\na.get([0, 9], 0)       // => [10, 0]\na.get(0..2)            // => [10, 20]\na.get(9)               // Error: index_out_of_bounds\na.get(\"x\", 0)          // Error: invalid_index_type — a key of the wrong type is no miss",
-              "line": 2557
+              "line": 2554
             }
           ],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2567
+            "line": 2564
           }
         },
         {
@@ -2614,7 +2614,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2500
+            "line": 2494
           }
         },
         {
@@ -2698,7 +2698,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2481
+            "line": 2475
           }
         },
         {
@@ -2739,12 +2739,12 @@
             {
               "kind": "example",
               "code": "a := [10, 20, 30]\na.pick([2, 0, 0])      // => [30, 10, 10]\na.pick(1)              // => [20]\na.pick(0..2)           // => [10, 20]\na.pick([0, 9], 0)      // => [10, 0]\na@(0, ?9)              // => [10] — the syntax form drops a soft miss\na.pick([0, 9])         // Error: index_out_of_bounds",
-              "line": 2581
+              "line": 2578
             }
           ],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2590
+            "line": 2587
           }
         },
         {
@@ -3170,7 +3170,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2411
+            "line": 2405
           }
         },
         {
@@ -3236,7 +3236,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2432
+            "line": 2426
           }
         },
         {
@@ -3402,7 +3402,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2467
+            "line": 2461
           }
         },
         {
@@ -3437,7 +3437,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2453
+            "line": 2447
           }
         },
         {
@@ -3489,7 +3489,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2241
+            "line": 2237
           }
         },
         {
@@ -3597,11 +3597,11 @@
               "type": "array"
             }
           ],
-          "summary": "In-place twin of `rsort_by`; all-or-nothing, as [`sort_by_in_place`](kavun:type/array/sort_by_in_place).",
+          "summary": "In-place twin of `rsort_by`.",
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2190
+            "line": 2189
           }
         },
         {
@@ -3828,7 +3828,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2519
+            "line": 2513
           }
         },
         {
@@ -4034,11 +4034,11 @@
               "type": "array"
             }
           ],
-          "summary": "In-place twin of `sort_by`; all-or-nothing: a function that raises, or results that cannot be compared, leave the receiver untouched.",
+          "summary": "In-place twin of `sort_by`.",
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2183
+            "line": 2182
           }
         },
         {
@@ -4132,11 +4132,11 @@
               "type": "array"
             }
           ],
-          "summary": "In-place twin of `sort_with`; all-or-nothing: a comparator that raises or answers a non-bool leaves the receiver untouched.",
+          "summary": "In-place twin of `sort_with`.",
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2198
+            "line": 2196
           }
         },
         {
@@ -4496,7 +4496,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2392
+            "line": 2386
           }
         },
         {
@@ -4524,7 +4524,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2326
+            "line": 2322
           }
         },
         {
@@ -4595,18 +4595,14 @@
           "summary": "In-place twin of `trim_if`.",
           "doc": [
             {
-              "kind": "text",
-              "markdown": "The receiver changes only once every test has answered: a test that raises leaves it untouched.\n"
-            },
-            {
               "kind": "example",
               "code": "a := [0, 1, 0]\nb := a\na.trim_if_in_place(func(x) { return x == 0 })   // => [1]\nb                                               // => [1] — the shared body",
-              "line": 2348
+              "line": 2342
             }
           ],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2354
+            "line": 2348
           }
         },
         {
@@ -4634,7 +4630,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2288
+            "line": 2284
           }
         },
         {
@@ -4729,7 +4725,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2373
+            "line": 2367
           }
         },
         {
@@ -4757,7 +4753,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2307
+            "line": 2303
           }
         },
         {
@@ -4861,11 +4857,11 @@
               "type": "array"
             }
           ],
-          "summary": "In-place twin of `unique_by`; all-or-nothing: a function that raises, or a key that is a function, leaves the receiver untouched.",
+          "summary": "In-place twin of `unique_by`.",
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2206
+            "line": 2203
           }
         },
         {
@@ -4891,7 +4887,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2271
+            "line": 2267
           }
         }
       ]
@@ -6314,17 +6310,17 @@
         },
         {
           "kind": "text",
-          "markdown": "\nA callback must not change the receiver of the member calling it — no element written, added, removed or\nreordered, by any path. One that does breaks the contract: the answer is unspecified, and after an `_in_place`\ntwin so is the receiver's state; nothing checks it. Side effects anywhere else are the callback's own business\n([P-31](kavun:doc/design_principles#p-31-a-callback-leaves-its-members-receiver-alone)).\n\n## Destructuring\n\nBytes destructure by position: a plain target binds a `byte`, a rest target bytes (see [language.md §\nDestructuring assignment](kavun:doc/language#destructuring-assignment)). A fixed binary layout is cut into its\nfields first — [`cut`](kavun:type/bytes/cut) keeps the payload as the last piece:\n"
+          "markdown": "\nA callback must not change the receiver of the member calling it — no element written, added, removed or\nreordered, by any path. One that does breaks the contract: the answer is unspecified, and after an `_in_place`\ntwin so is the receiver's state; nothing checks it. Side effects anywhere else are the callback's own business\n([P-31](kavun:doc/design_principles#p-31-a-callback-leaves-its-members-receiver-alone)). An `_in_place` twin\nchecks its call before its first write, so a refused call changes nothing; a raise from inside the pass (a\ncallback, key or comparator that raises, elements that cannot be compared) leaves the receiver in an unspecified\nstate ([P-15](kavun:doc/design_principles#p-15-non-mutating-by-default-_in_place-mutates-the-body)).\n\n## Destructuring\n\nBytes destructure by position: a plain target binds a `byte`, a rest target bytes (see [language.md §\nDestructuring assignment](kavun:doc/language#destructuring-assignment)). A fixed binary layout is cut into its\nfields first — [`cut`](kavun:type/bytes/cut) keeps the payload as the last piece:\n"
         },
         {
           "kind": "example",
           "code": "k, v, ...payload := b\"KV\\x02data\"\nk                               // => byte(75)\npayload                         // => bytes([2, 100, 97, 116, 97])\ndata := b\"KV\\x02data\"\nmagic, ver, body := data.cut(2, 1)\nmagic                           // => bytes([75, 86])\nver                             // => bytes([2])\nbody                            // => bytes([100, 97, 116, 97])",
-          "line": 406
+          "line": 409
         }
       ],
       "pos": {
         "file": "core/bytes.go",
-        "line": 416
+        "line": 419
       },
       "members": [
         {
@@ -7129,7 +7125,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 1908
+            "line": 1909
           }
         },
         {
@@ -7259,12 +7255,12 @@
             {
               "kind": "example",
               "code": "bytes(\"ab\").flat_map(func(x) { return if x == b'a' then \"aa\" else undefined })   // => bytes([97, 97])",
-              "line": 1436
+              "line": 1439
             }
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 1439
+            "line": 1442
           }
         },
         {
@@ -7413,12 +7409,12 @@
             {
               "kind": "example",
               "code": "b := bytes(\"abc\")\nb.get(1)               // => byte(98)\nb.get(9, b'?')         // => byte(63)\nb.get([0, 9], 0)       // => [byte(97), byte(0)]\nb.get(9, \"?\")          // Error: invalid_argument_type — the default is a byte\nb.get(9)               // Error: index_out_of_bounds",
-              "line": 2182
+              "line": 2183
             }
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 2190
+            "line": 2191
           }
         },
         {
@@ -7456,12 +7452,12 @@
             {
               "kind": "example",
               "code": "bytes(\"foobar\").has_prefix(\"foo\")           // => true\nbytes(\"foobar\").has_prefix(b'f')            // => true\nbytes(\"foobar\").has_suffix(\"foo\", \"bar\")    // => true — set",
-              "line": 1922
+              "line": 1923
             }
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 1927
+            "line": 1928
           }
         },
         {
@@ -7494,7 +7490,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 1939
+            "line": 1940
           }
         },
         {
@@ -7708,12 +7704,12 @@
             {
               "kind": "example",
               "code": "bytes(\"ad\").insert(1, b'b', b'c')   // => bytes([97, 98, 99, 100])\nbytes(\"ab\").insert(3, b'x')         // Error: index_out_of_bounds: (insert) 3 out of range [0, 2]",
-              "line": 1271
+              "line": 1270
             }
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 1275
+            "line": 1274
           }
         },
         {
@@ -7746,7 +7742,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 1293
+            "line": 1294
           }
         },
         {
@@ -8151,12 +8147,12 @@
             {
               "kind": "example",
               "code": "bytes([1, 2, 3]).map(func(x) { return x.int() * 2 })    // => bytes([2, 4, 6])\nbytes([200, 100]).map(func(x) { return x.int() * 2 })   // Error: invalid_value: (map) byte value out of range [0, 255]: 400\nbytes(\"ab\").map(func(x) { return 'é' })                 // Error: invalid_value — 2 octets do not fit one element\nbytes(\"ab\").map(func(x) { return \"xy\" })                // Error: invalid_value — map is 1:1; hint: to concatenate the sequences, use flat_map",
-              "line": 1393
+              "line": 1396
             }
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 1399
+            "line": 1402
           }
         },
         {
@@ -8314,7 +8310,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 2145
+            "line": 2146
           }
         },
         {
@@ -8351,7 +8347,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 2156
+            "line": 2157
           }
         },
         {
@@ -8393,12 +8389,12 @@
             {
               "kind": "example",
               "code": "bytes(\"42\").pad_start(4, b'0')      // => bytes([48, 48, 52, 50])\nbytes(\"42\").pad_start(4, \"0\")       // => bytes([48, 48, 52, 50]) — text of one octet\nbytes(\"é\").pad_end(4, b'.')         // => bytes([195, 169, 46, 46]) — é already counts as 2\nbytes(\"x\").pad_start(3, 'é')        // Error: invalid_value — the fill does not fit a single element\nbytes(\"x\").pad_start(3, \"ab\")       // Error: invalid_value — fill is one octet\nbytes(\"x\").pad_start(3, 48)         // Error: invalid_argument_type — an int is no text: byte(n)",
-              "line": 2107
+              "line": 2108
             }
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 2115
+            "line": 2116
           }
         },
         {
@@ -8435,7 +8431,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 2126
+            "line": 2127
           }
         },
         {
@@ -8476,12 +8472,12 @@
             {
               "kind": "example",
               "code": "b := bytes(\"abc\")\nb.pick([2, 0])         // => bytes([99, 97])\nb.pick(1)              // => bytes([98])\nb.pick([0, 9], b'\\x00')  // => bytes([97, 0])\nb@(0, ?9)              // => bytes([97]) — the syntax form drops a soft miss\nb.pick([0, 9])         // Error: index_out_of_bounds\nb.pick([0, 9], 'z')    // => bytes([97, 122])\nb.pick([0, 9], \"z\")    // => bytes([97, 122])\nb.pick([0, 9], 0)      // Error: invalid_argument_type\nb.pick([0, 9], 'é')    // Error: invalid_value",
-              "line": 2205
+              "line": 2206
             }
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 2217
+            "line": 2218
           }
         },
         {
@@ -8575,7 +8571,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 1247
+            "line": 1245
           }
         },
         {
@@ -8603,7 +8599,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 1212
+            "line": 1211
           }
         },
         {
@@ -8643,12 +8639,12 @@
             {
               "kind": "example",
               "code": "bytes(\"abc\").reduce(0, func(acc, x) { return acc + x.int() })           // => 294 — the checksum spelling",
-              "line": 1472
+              "line": 1475
             }
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 1475
+            "line": 1478
           }
         },
         {
@@ -8834,12 +8830,12 @@
             {
               "kind": "example",
               "code": "bytes(\"foobar\").remove_prefix(\"foo\")        // => bytes([98, 97, 114])",
-              "line": 1954
+              "line": 1955
             }
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 1957
+            "line": 1958
           }
         },
         {
@@ -8872,7 +8868,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 1969
+            "line": 1970
           }
         },
         {
@@ -8905,7 +8901,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 1991
+            "line": 1992
           }
         },
         {
@@ -8938,7 +8934,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 2003
+            "line": 2004
           }
         },
         {
@@ -8974,12 +8970,12 @@
             {
               "kind": "example",
               "code": "bytes(\"ab\").repeat(2)           // => bytes([97, 98, 97, 98])\nbytes(\"ab\").repeat(1.5)         // Error: invalid_argument_type — never silent truncation",
-              "line": 1496
+              "line": 1499
             }
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 1500
+            "line": 1503
           }
         },
         {
@@ -9019,12 +9015,12 @@
             {
               "kind": "example",
               "code": "bytes(\"a-b-c\").replace(b'-', \" / \")     // => bytes([97, 32, 47, 32, 98, 32, 47, 32, 99])\nbytes(\"\").replace(func(b) { return true }, b'+')   // Error: invalid_argument_type — the test form is replace_if",
-              "line": 2028
+              "line": 2029
             }
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 2032
+            "line": 2033
           }
         },
         {
@@ -9064,12 +9060,12 @@
             {
               "kind": "example",
               "code": "bytes(\"a1b2\").replace_if(func(b) { return b >= b'0' && b <= b'9' }, b'#')   // => bytes([97, 35, 98, 35])\nbytes(\"ab\").replace_if(func(i, b) { return i == 0 }, \"xy\")                 // => bytes([120, 121, 98])\nbytes(\"ab\").replace_if(func(b) { return true }, [b'x'])                    // Error: invalid_argument_type — pass one value",
-              "line": 2066
+              "line": 2067
             }
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 2071
+            "line": 2072
           }
         },
         {
@@ -9104,7 +9100,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 2082
+            "line": 2083
           }
         },
         {
@@ -9139,7 +9135,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 2043
+            "line": 2044
           }
         },
         {
@@ -9600,12 +9596,12 @@
             {
               "kind": "example",
               "code": "bytes(\"abcd\").splice(1, 2, \"XY\")    // => bytes([97, 88, 89, 100])\nbytes(\"ab\").splice(3, 0)        // Error: index_out_of_bounds: (splice, start index) 3 out of range [0, 2]",
-              "line": 1322
+              "line": 1324
             }
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 1326
+            "line": 1328
           }
         },
         {
@@ -9652,7 +9648,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 1351
+            "line": 1353
           }
         },
         {
@@ -9685,12 +9681,12 @@
             {
               "kind": "example",
               "code": "bytes(\"a,,b\").split(b',')           // => [bytes([97]), bytes([]), bytes([98])] — empties kept\nbytes(\"a::b\").split(\"::\")           // => [bytes([97]), bytes([98])]\nbytes(\"a,b;c\").split(b',', b';')    // => [bytes([97]), bytes([98]), bytes([99])]\nbytes(\"a,b;c\").split(b',', \"::\")    // => [bytes([97]), bytes([98, 59, 99])] — an octet and a run in one set\nbytes(\"ab\").split(\"\")               // => [bytes([97, 98])] — an empty run matches nothing\nbytes(\"a1b\").split(func(b) { return b == b'1' })   // Error: invalid_argument_type — the test form is split_if",
-              "line": 1531
+              "line": 1534
             }
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 1539
+            "line": 1542
           }
         },
         {
@@ -9726,12 +9722,12 @@
             {
               "kind": "example",
               "code": "bytes(\"a1b2c\").split_if(func(b) { return b >= b'0' && b <= b'9' })   // => [bytes([97]), bytes([98]), bytes([99])]\nbytes(\"1a\").split_if(func(b) { return b == b'1' })                  // => [bytes([]), bytes([97])]",
-              "line": 1589
+              "line": 1592
             }
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 1593
+            "line": 1596
           }
         },
         {
@@ -9758,12 +9754,12 @@
             {
               "kind": "example",
               "code": "bytes(\"a\\nb\\r\\nc\").split_lines()    // => [bytes([97]), bytes([98]), bytes([99])]",
-              "line": 1601
+              "line": 1604
             }
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 1604
+            "line": 1607
           }
         },
         {
@@ -9812,12 +9808,12 @@
             {
               "kind": "example",
               "code": "bytes(\"k=v=w\").split_once(\"=\")       // => [bytes([107]), bytes([61]), bytes([118, 61, 119])]\nbytes(\"k=\").split_once(b'=')         // => [bytes([107]), bytes([61]), bytes([])]\nbytes(\"kv\").split_once(\"=\")          // => [bytes([107, 118]), undefined, undefined] — a miss\nbytes(\"kv\").split_once()             // Error: wrong_num_arguments",
-              "line": 1627
+              "line": 1630
             }
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 1633
+            "line": 1636
           }
         },
         {
@@ -9864,12 +9860,12 @@
             {
               "kind": "example",
               "code": "bytes(\"ab1c\").split_once_if(func(b) { return b >= b'0' && b <= b'9' })   // => [bytes([97, 98]), bytes([49]), bytes([99])]\nbytes(\"ab\").split_once_if(func(b) { return b >= b'0' && b <= b'9' })     // => [bytes([97, 98]), undefined, undefined]",
-              "line": 1655
+              "line": 1658
             }
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 1659
+            "line": 1662
           }
         },
         {
@@ -9950,12 +9946,12 @@
             {
               "kind": "example",
               "code": "bytes(\"12ab\").take_while(func(b) { return b >= b'0' && b <= b'9' })   // => bytes([49, 50])\nbytes(\"12ab\").drop_while(func(b) { return b >= b'0' && b <= b'9' })   // => bytes([97, 98])",
-              "line": 1892
+              "line": 1893
             }
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 1896
+            "line": 1897
           }
         },
         {
@@ -9988,12 +9984,12 @@
             {
               "kind": "example",
               "code": "bytes(\"xxhixx\").trim(b'x')          // => bytes([104, 105])\nbytes(\"xyhixy\").trim(\"x\", 'y')      // => bytes([104, 105])\nbytes(\"xyhi\").trim(\"xy\")            // Error: invalid_value — hint: one argument is one octet: write the octet as b'x'\nbytes(\"\").trim(func(b) { return true })   // Error: invalid_argument_type — the test form is trim_if",
-              "line": 1686
+              "line": 1689
             }
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 1692
+            "line": 1695
           }
         },
         {
@@ -10021,7 +10017,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 1752
+            "line": 1755
           }
         },
         {
@@ -10052,7 +10048,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 1858
+            "line": 1859
           }
         },
         {
@@ -10083,7 +10079,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 1869
+            "line": 1870
           }
         },
         {
@@ -10111,7 +10107,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 1763
+            "line": 1766
           }
         },
         {
@@ -10147,12 +10143,12 @@
             {
               "kind": "example",
               "code": "bytes(\"12ab3\").trim_if(func(b) { return b >= b'0' && b <= b'9' })        // => bytes([97, 98])\nbytes(\"12ab3\").trim_start_if(func(b) { return b >= b'0' && b <= b'9' })  // => bytes([97, 98, 51])\nbytes(\"12ab3\").trim_end_if(func(b) { return b >= b'0' && b <= b'9' })    // => bytes([49, 50, 97, 98])\nbytes(\"abcd\").trim_if(func(i, b) { return i == 0 || i == 3 })            // => bytes([98, 99])\nbytes(\"ab\").trim_if(b'a')                                                // Error: invalid_argument_type — a test is a function",
-              "line": 1787
+              "line": 1790
             }
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 1794
+            "line": 1797
           }
         },
         {
@@ -10180,15 +10176,10 @@
             }
           ],
           "summary": "In-place twin of `trim_if`.",
-          "doc": [
-            {
-              "kind": "text",
-              "markdown": "The receiver changes only once every test has answered: a test that raises leaves it untouched."
-            }
-          ],
+          "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 1807
+            "line": 1808
           }
         },
         {
@@ -10216,7 +10207,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 1703
+            "line": 1706
           }
         },
         {
@@ -10244,7 +10235,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 1722
+            "line": 1725
           }
         },
         {
@@ -10280,7 +10271,7 @@
           ],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 1828
+            "line": 1829
           }
         },
         {
@@ -10311,7 +10302,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 1839
+            "line": 1840
           }
         },
         {
@@ -10339,7 +10330,7 @@
           "doc": [],
           "pos": {
             "file": "core/bytes_members.go",
-            "line": 1733
+            "line": 1736
           }
         },
         {
@@ -14237,17 +14228,17 @@
         },
         {
           "kind": "text",
-          "markdown": "\nA callback must not change the receiver of the member calling it — no element written, added, removed or\nreordered, by any path. One that does breaks the contract: the answer is unspecified, and after an `_in_place`\ntwin so is the receiver's state; nothing checks it. Side effects anywhere else are the callback's own business\n([P-31](kavun:doc/design_principles#p-31-a-callback-leaves-its-members-receiver-alone)).\n\n## Destructuring\n\nA dict destructures by name: each target reads the key named like it, as `d[\"name\"]` does, so a missing key\nraises; `?name` binds `undefined` instead, and `...name` binds a new dict without the named keys (see\n[language.md § Destructuring assignment](kavun:doc/language#destructuring-assignment)):\n"
+          "markdown": "\nA callback must not change the receiver of the member calling it — no element written, added, removed or\nreordered, by any path. One that does breaks the contract: the answer is unspecified, and after an `_in_place`\ntwin so is the receiver's state; nothing checks it. Side effects anywhere else are the callback's own business\n([P-31](kavun:doc/design_principles#p-31-a-callback-leaves-its-members-receiver-alone)). An `_in_place` twin\nchecks its call before its first write, so a refused call changes nothing; a raise from inside the pass (a\ncallback, key or comparator that raises, elements that cannot be compared) leaves the receiver in an unspecified\nstate ([P-15](kavun:doc/design_principles#p-15-non-mutating-by-default-_in_place-mutates-the-body)).\n\n## Destructuring\n\nA dict destructures by name: each target reads the key named like it, as `d[\"name\"]` does, so a missing key\nraises; `?name` binds `undefined` instead, and `...name` binds a new dict without the named keys (see\n[language.md § Destructuring assignment](kavun:doc/language#destructuring-assignment)):\n"
         },
         {
           "kind": "example",
           "code": "d := dict({host: \"h\", port: 80, tls: true})\nhost, ?user, ...others := d\nuser                            // => undefined\nothers                          // => dict({\"port\": 80, \"tls\": true})\nhost, user := d                 // Error: key_not_found",
-          "line": 353
+          "line": 356
         }
       ],
       "pos": {
         "file": "core/dict.go",
-        "line": 360
+        "line": 363
       },
       "members": [
         {
@@ -14278,7 +14269,7 @@
           "doc": [],
           "pos": {
             "file": "core/dict_members.go",
-            "line": 545
+            "line": 549
           }
         },
         {
@@ -14314,12 +14305,12 @@
             {
               "kind": "example",
               "code": "d := dict({a: 1, b: 2})\nd.any(func(k) { return k == \"a\" })           // => true\nd.all(func(k, v) { return v > 0 })           // => true\nd.none(func(k, v) { return v > 5 })          // => true\nd.any(\"a\")                                   // Error: invalid_argument_type — the value form is contains",
-              "line": 527
+              "line": 531
             }
           ],
           "pos": {
             "file": "core/dict_members.go",
-            "line": 534
+            "line": 538
           }
         },
         {
@@ -14788,12 +14779,12 @@
             {
               "kind": "example",
               "code": "d := dict({a: 1})\nd.for_each(func(k, v) {})         // visits every entry, keys ascending; answers d itself\n\no := []\ndict({zebra: 1, apple: 2}).for_each(func(k) { o.push_in_place(k) })\no                                  // => [\"apple\", \"zebra\"]",
-              "line": 730
+              "line": 742
             }
           ],
           "pos": {
             "file": "core/dict_members.go",
-            "line": 738
+            "line": 750
           }
         },
         {
@@ -14936,12 +14927,12 @@
             {
               "kind": "example",
               "code": "d := dict({host: \"x\", port: 80})\nd.get(\"port\")                 // => 80\nd.get(\"tls\", false)           // => false\nd.get([\"host\", \"tls\"], false) // => [\"x\", false]\nd.get(\"tls\")                  // Error: key_not_found\nd.get(80)                     // Error: invalid_index_type — a key of the wrong type is no miss",
-              "line": 801
+              "line": 817
             }
           ],
           "pos": {
             "file": "core/dict_members.go",
-            "line": 809
+            "line": 825
           }
         },
         {
@@ -14985,12 +14976,12 @@
             {
               "kind": "example",
               "code": "dict({apple: 1, pear: 2}).index_if(func(k, v) { return v == 2 })   // => \"pear\"\ndict({z: 1, b: 1, a: 1}).index_if(func(k, v) { return v == 1 })    // => \"a\" — sorted visit\ndict({a: 1}).index_if(func(k) { return k == \"z\" })                 // Error: not_found\ndict({a: 1}).index_if(func(k) { return k == \"z\" }, \"fallback\")     // => \"fallback\"\ndict({a: 1}).index(\"a\")                                            // Error: invalid_method — no value form on a dict",
-              "line": 764
+              "line": 780
             }
           ],
           "pos": {
             "file": "core/dict_members.go",
-            "line": 771
+            "line": 787
           }
         },
         {
@@ -15017,12 +15008,12 @@
             {
               "kind": "example",
               "code": "d := dict({b: 2, a: 1, c: 3})\nd.is_empty()     // => false",
-              "line": 664
+              "line": 676
             }
           ],
           "pos": {
             "file": "core/dict_members.go",
-            "line": 668
+            "line": 680
           }
         },
         {
@@ -15087,7 +15078,7 @@
           "doc": [],
           "pos": {
             "file": "core/dict_members.go",
-            "line": 393
+            "line": 397
           }
         },
         {
@@ -15119,12 +15110,12 @@
             {
               "kind": "example",
               "code": "dict({a: 1, b: 2}).keep_if(func(k, v) { return v > 1 })         // => dict({\"b\": 2})",
-              "line": 461
+              "line": 465
             }
           ],
           "pos": {
             "file": "core/dict_members.go",
-            "line": 464
+            "line": 468
           }
         },
         {
@@ -15155,7 +15146,7 @@
           "doc": [],
           "pos": {
             "file": "core/dict_members.go",
-            "line": 475
+            "line": 479
           }
         },
         {
@@ -15188,7 +15179,7 @@
           "doc": [],
           "pos": {
             "file": "core/dict_members.go",
-            "line": 404
+            "line": 408
           }
         },
         {
@@ -15215,7 +15206,7 @@
             {
               "kind": "example",
               "code": "d := dict({b: 2, a: 1, c: 3})\nd.keys()         // => [\"a\", \"b\", \"c\"] — a fresh array, sorted",
-              "line": 690
+              "line": 702
             },
             {
               "kind": "text",
@@ -15224,12 +15215,12 @@
             {
               "kind": "example",
               "code": "dict({a: 1, b: 2}).values().sum()        // => 3\ndict({z: 1, a: 2}).keys().min()          // => \"a\"\ndict({a: 1}).values().contains(1)        // => true — \"does any entry hold this value?\"",
-              "line": 698
+              "line": 710
             }
           ],
           "pos": {
             "file": "core/dict_members.go",
-            "line": 703
+            "line": 715
           }
         },
         {
@@ -15256,12 +15247,12 @@
             {
               "kind": "example",
               "code": "d := dict({b: 2, a: 1, c: 3})\nd.len()          // => 3",
-              "line": 677
+              "line": 689
             }
           ],
           "pos": {
             "file": "core/dict_members.go",
-            "line": 681
+            "line": 693
           }
         },
         {
@@ -15297,7 +15288,7 @@
             {
               "kind": "example",
               "code": "dict({a: 1, b: 2}).map(func(k, v) { return v * 10 })   // => dict({\"a\": 10, \"b\": 20})\ndict({a: 1, b: 2}).map(func(k) { return k + \"!\" })     // => dict({\"a\": \"a!\", \"b\": \"b!\"})",
-              "line": 573
+              "line": 577
             },
             {
               "kind": "text",
@@ -15306,7 +15297,7 @@
           ],
           "pos": {
             "file": "core/dict_members.go",
-            "line": 579
+            "line": 583
           }
         },
         {
@@ -15339,7 +15330,7 @@
             {
               "kind": "example",
               "code": "dict({a: 1}).merge(dict({b: 2}), {a: 9})       // => dict({\"a\": 9, \"b\": 2})\ndict({a: 1}).merge(dict({a: 2}), dict({a: 3})) // => dict({\"a\": 3}) — argument order, last wins\ndict({a: 1}).merge()                           // => dict({\"a\": 1})\ndict({a: 1}).merge([1, 2])                     // Error: invalid_argument_type — dict or record only\n\nm := dict({a: 1})\nm.merge_in_place(dict({b: 2}))     // returns m itself; m is now dict({\"a\": 1, \"b\": 2})\ndict({a: 1}).freeze().merge_in_place(dict({b: 2}))   // Error: not_mutable",
-              "line": 629
+              "line": 641
             },
             {
               "kind": "text",
@@ -15348,12 +15339,12 @@
             {
               "kind": "example",
               "code": "d := dict()\nk := \"a\"\nv := 1\nd[k] = v                     // the mutating statement\nd.merge(dict([[k, v]]))      // non-mutating, via the entries constructor",
-              "line": 642
+              "line": 654
             }
           ],
           "pos": {
             "file": "core/dict_members.go",
-            "line": 649
+            "line": 661
           }
         },
         {
@@ -15381,7 +15372,7 @@
           "doc": [],
           "pos": {
             "file": "core/dict_members.go",
-            "line": 656
+            "line": 668
           }
         },
         {
@@ -15412,7 +15403,7 @@
           "doc": [],
           "pos": {
             "file": "core/dict_members.go",
-            "line": 556
+            "line": 560
           }
         },
         {
@@ -15453,12 +15444,12 @@
             {
               "kind": "example",
               "code": "d := dict({host: \"x\", port: 80, tls: true})\nd.pick([\"host\", \"port\"])          // => dict({\"host\": \"x\", \"port\": 80})\nd.pick(\"tls\")                     // => dict({\"tls\": true})\nd.pick([\"host\", \"user\"], \"root\")  // => dict({\"host\": \"x\", \"user\": \"root\"})\nd@(\"host\", ?\"user\")               // => dict({\"host\": \"x\"}) — the syntax form drops a soft miss\nd.pick([\"host\", \"user\"])          // Error: key_not_found",
-              "line": 824
+              "line": 840
             }
           ],
           "pos": {
             "file": "core/dict_members.go",
-            "line": 832
+            "line": 848
           }
         },
         {
@@ -15608,12 +15599,12 @@
             {
               "kind": "example",
               "code": "dict({b: 1, a: 1}).reduce(\"\", func(acc, k) { return acc + k })              // => \"ab\"\ndict({b: 2, a: 1, c: 3}).reduce(0, func(acc, k, v) { return acc*10 + v })   // => 123",
-              "line": 603
+              "line": 611
             }
           ],
           "pos": {
             "file": "core/dict_members.go",
-            "line": 607
+            "line": 615
           }
         },
         {
@@ -15651,7 +15642,7 @@
             {
               "kind": "example",
               "code": "dict({a: 1, b: 2}).remove(\"a\")                   // => dict({\"b\": 2})\ndict({a: 1, b: 2, c: 3}).remove(\"a\", \"c\")        // => dict({\"b\": 2})\ndict({a: 1}).remove(\"zz\")                        // => dict({\"a\": 1}) — absent, no-op\ndict({a: 1, b: 2, c: 3}).keep(\"a\", \"c\")        // => dict({\"a\": 1, \"c\": 3})\n\ndict({a: 1}).keep()      // Error: wrong_num_arguments\ndict({a: 1}).remove()      // Error: wrong_num_arguments",
-              "line": 424
+              "line": 428
             },
             {
               "kind": "text",
@@ -15660,7 +15651,7 @@
           ],
           "pos": {
             "file": "core/dict_members.go",
-            "line": 435
+            "line": 439
           }
         },
         {
@@ -15696,12 +15687,12 @@
             {
               "kind": "example",
               "code": "dict({aa: 1, b: 2}).remove_if(func(k) { return k.len() > 1 })     // => dict({\"b\": 2})\ndict({a: 1, b: 2}).remove_if(func(k, v) { return v > 1 })         // => dict({\"a\": 1})\ndict({a: 1}).remove_if(\"a\")                                       // Error: invalid_argument_type — a test is a function",
-              "line": 492
+              "line": 496
             }
           ],
           "pos": {
             "file": "core/dict_members.go",
-            "line": 497
+            "line": 501
           }
         },
         {
@@ -15732,7 +15723,7 @@
           "doc": [],
           "pos": {
             "file": "core/dict_members.go",
-            "line": 508
+            "line": 512
           }
         },
         {
@@ -15765,7 +15756,7 @@
           "doc": [],
           "pos": {
             "file": "core/dict_members.go",
-            "line": 446
+            "line": 450
           }
         },
         {
@@ -15837,12 +15828,12 @@
             {
               "kind": "example",
               "code": "d := dict({b: 2, a: 1, c: 3})\nd.values()       // => [1, 2, 3] — a fresh array, in keys() order",
-              "line": 711
+              "line": 723
             }
           ],
           "pos": {
             "file": "core/dict_members.go",
-            "line": 715
+            "line": 727
           }
         }
       ]
@@ -27311,17 +27302,17 @@
         },
         {
           "kind": "text",
-          "markdown": "\nA callback must not change the receiver of the member calling it — no element written, added, removed or\nreordered, by any path. One that does breaks the contract: the answer is unspecified, and after an `_in_place`\ntwin so is the receiver's state; nothing checks it. Side effects anywhere else are the callback's own business\n([P-31](kavun:doc/design_principles#p-31-a-callback-leaves-its-members-receiver-alone)).\n\n## Destructuring\n\nRunes destructure by position: a plain target binds a `rune`, a rest target runes (see [language.md § Destructuring assignment](kavun:doc/language#destructuring-assignment)):\n"
+          "markdown": "\nA callback must not change the receiver of the member calling it — no element written, added, removed or\nreordered, by any path. One that does breaks the contract: the answer is unspecified, and after an `_in_place`\ntwin so is the receiver's state; nothing checks it. Side effects anywhere else are the callback's own business\n([P-31](kavun:doc/design_principles#p-31-a-callback-leaves-its-members-receiver-alone)). An `_in_place` twin\nchecks its call before its first write, so a refused call changes nothing; a raise from inside the pass (a\ncallback, key or comparator that raises, elements that cannot be compared) leaves the receiver in an unspecified\nstate ([P-15](kavun:doc/design_principles#p-15-non-mutating-by-default-_in_place-mutates-the-body)).\n\n## Destructuring\n\nRunes destructure by position: a plain target binds a `rune`, a rest target runes (see [language.md § Destructuring assignment](kavun:doc/language#destructuring-assignment)):\n"
         },
         {
           "kind": "example",
           "code": "a, ...rest := u\"abc\"\na                               // => 'a'\nrest                            // => u\"bc\"",
-          "line": 416
+          "line": 419
         }
       ],
       "pos": {
         "file": "core/runes.go",
-        "line": 421
+        "line": 424
       },
       "members": [
         {
@@ -27550,7 +27541,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1673
+            "line": 1676
           }
         },
         {
@@ -27581,12 +27572,12 @@
             {
               "kind": "example",
               "code": "u\"Hello\".case_fold()            // => u\"hello\"\nu\"ſtraße\".case_fold()           // => u\"straße\" — long s folds to s\nu\"ſtraße\".case_fold() == u\"Straße\".case_fold()    // => true\nu\"ΣΊΣΥΦΟΣ\".case_fold()          // => u\"ςίςυφος\" — ς is the orbit's smallest lowercase member",
-              "line": 1604
+              "line": 1607
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1610
+            "line": 1613
           }
         },
         {
@@ -28306,7 +28297,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 2137
+            "line": 2138
           }
         },
         {
@@ -28436,12 +28427,12 @@
             {
               "kind": "example",
               "code": "u\"ab\".flat_map(func(r) { return u\"\" + r + r })           // => u\"aabb\"\nu\"a-b\".flat_map(func(r) { return if r == '-' then undefined else r })  // => u\"ab\"",
-              "line": 1566
+              "line": 1569
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1570
+            "line": 1573
           }
         },
         {
@@ -28631,12 +28622,12 @@
             {
               "kind": "example",
               "code": "r := u\"hello\"\nr.get(1)               // => 'e'\nr.get(9, '?')          // => '?'\nr.get([0, 9], '?')     // => ['h', '?']\nr.get(9)               // Error: index_out_of_bounds",
-              "line": 2414
+              "line": 2415
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 2421
+            "line": 2422
           }
         },
         {
@@ -28674,12 +28665,12 @@
             {
               "kind": "example",
               "code": "u\"foobar\".has_prefix(\"foo\")             // => true\nu\"foobar\".has_prefix('f')               // => true\nu\"foobar\".has_prefix(\"bar\", \"foo\")      // => true — set",
-              "line": 2153
+              "line": 2154
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 2158
+            "line": 2159
           }
         },
         {
@@ -28712,7 +28703,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 2170
+            "line": 2171
           }
         },
         {
@@ -28926,12 +28917,12 @@
             {
               "kind": "example",
               "code": "u\"ab\".insert(1, 'x')                    // => u\"axb\"\nu\"ab\".insert(3, 'x')                    // Error: index_out_of_bounds: (insert) 3 out of range [0, 2]",
-              "line": 1399
+              "line": 1398
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1403
+            "line": 1402
           }
         },
         {
@@ -28964,7 +28955,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1421
+            "line": 1422
           }
         },
         {
@@ -29147,7 +29138,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1665
+            "line": 1668
           }
         },
         {
@@ -29470,12 +29461,12 @@
             {
               "kind": "example",
               "code": "u\"abc\".map(func(r) { return r + 1 })                     // => u\"bcd\"\nu\"abc\".map(func(i, r) { return if i == 0 then r else r + 1 })     // => u\"acd\"\nu\"abc\".map(func(r) { return \"xy\" })                      // Error: invalid_value (map is 1:1) — hint: to concatenate the sequences, use flat_map\nu\"abc\".map(func(r) { return undefined })                 // Error: invalid_value (map is 1:1) — hint: to drop an element, use flat_map",
-              "line": 1523
+              "line": 1526
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1529
+            "line": 1532
           }
         },
         {
@@ -29633,7 +29624,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 2378
+            "line": 2379
           }
         },
         {
@@ -29670,7 +29661,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 2389
+            "line": 2390
           }
         },
         {
@@ -29712,12 +29703,12 @@
             {
               "kind": "example",
               "code": "u\"42\".pad_start(5)              // => u\"   42\"\nu\"42\".pad_start(5, '0')         // => u\"00042\"\nu\"ab\".pad_end(4, '.')           // => u\"ab..\"\nu\"abcdef\".pad_start(3)          // => u\"abcdef\" — no-op\nu\"ab\".pad_start(5, \"ab\")        // Error: invalid_value — fill is one element",
-              "line": 2341
+              "line": 2342
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 2348
+            "line": 2349
           }
         },
         {
@@ -29754,7 +29745,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 2359
+            "line": 2360
           }
         },
         {
@@ -29873,7 +29864,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1681
+            "line": 1684
           }
         },
         {
@@ -29914,12 +29905,12 @@
             {
               "kind": "example",
               "code": "r := u\"hello\"\nr.pick([4, 0])         // => u\"oh\"\nr.pick(1)              // => u\"e\"\nr.pick([0, 9], '?')    // => u\"h?\"\nr@(0, ?9)              // => u\"h\" — the syntax form drops a soft miss\nr.pick([0, 9])         // Error: index_out_of_bounds\nr.pick([0, 9], \"?\")    // => u\"h?\"\nr.pick([0, 9], 1)      // Error: invalid_argument_type\nr.pick([0, 9], \"ab\")   // Error: invalid_value",
-              "line": 2436
+              "line": 2437
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 2447
+            "line": 2448
           }
         },
         {
@@ -30013,7 +30004,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1375
+            "line": 1373
           }
         },
         {
@@ -30041,7 +30032,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1340
+            "line": 1339
           }
         },
         {
@@ -30081,12 +30072,12 @@
             {
               "kind": "example",
               "code": "u\"abc\".reduce(0, func(acc, r) { return acc + r.int() })  // => 294\nu\"ab\".reduce(u\"\".copy(), func(acc, r) { return acc.concat(r, r) })  // => u\"aabb\"",
-              "line": 1693
+              "line": 1696
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1697
+            "line": 1700
           }
         },
         {
@@ -30272,12 +30263,12 @@
             {
               "kind": "example",
               "code": "u\"foobar\".remove_prefix(\"foo\")          // => u\"bar\"\nu\"foobar\".remove_prefix(\"bar\")          // => u\"foobar\" — miss → unchanged\nu\"foobar\".remove_suffix(\"bar\")          // => u\"foo\"\nu\"abcd\".remove_prefix(\"ab\", \"abc\")      // => u\"d\" — longest run wins the tie",
-              "line": 2185
+              "line": 2186
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 2191
+            "line": 2192
           }
         },
         {
@@ -30310,7 +30301,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 2203
+            "line": 2204
           }
         },
         {
@@ -30343,7 +30334,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 2225
+            "line": 2226
           }
         },
         {
@@ -30376,7 +30367,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 2237
+            "line": 2238
           }
         },
         {
@@ -30412,12 +30403,12 @@
             {
               "kind": "example",
               "code": "u\"ab\".repeat(2)                 // => u\"abab\"\nu\"ab\".repeat(1.5)               // Error: invalid_argument_type — never silent truncation",
-              "line": 1718
+              "line": 1721
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1722
+            "line": 1725
           }
         },
         {
@@ -30457,12 +30448,12 @@
             {
               "kind": "example",
               "code": "u\"a-b-c\".replace(\"-\", \" / \")    // => u\"a / b / c\"\nu\"a-b-c\".replace('-', '+')      // => u\"a+b+c\"\nu\"\".replace(func(r) { return true }, '+')   // Error: invalid_argument_type — the test form is replace_if",
-              "line": 2262
+              "line": 2263
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 2267
+            "line": 2268
           }
         },
         {
@@ -30502,12 +30493,12 @@
             {
               "kind": "example",
               "code": "u\"a1b22\".replace_if(func(r) { return r >= '0' && r <= '9' }, '#')   // => u\"a#b##\"\nu\"ab\".replace_if(func(r) { return r == 'a' }, \"xy\")                // => u\"xyb\" — a piece of text\nu\"ab\".replace_if(func(r) { return true }, [\"x\"])                   // Error: invalid_argument_type — pass one value",
-              "line": 2301
+              "line": 2302
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 2306
+            "line": 2307
           }
         },
         {
@@ -30542,7 +30533,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 2317
+            "line": 2318
           }
         },
         {
@@ -30577,7 +30568,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 2278
+            "line": 2279
           }
         },
         {
@@ -30961,12 +30952,12 @@
             {
               "kind": "example",
               "code": "u\"parseXMLFile\".snake_case()        // => u\"parse_xml_file\"\nu\"parseXMLFile\".kebab_case()        // => u\"parse-xml-file\"\nu\"parse XML file\".camel_case()      // => u\"parseXmlFile\"\nu\"parse XML file\".pascal_case()     // => u\"ParseXmlFile\"\nu\"Hello  World-Wide\".snake_case()   // => u\"hello_world_wide\"\nu\"utf8 codec v2\".snake_case()       // => u\"utf8_codec_v2\" — digits stay inside",
-              "line": 1649
+              "line": 1652
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1657
+            "line": 1660
           }
         },
         {
@@ -31080,12 +31071,12 @@
             {
               "kind": "example",
               "code": "u\"abcd\".splice(1, 2, \"XY\")      // => u\"aXYd\"\nu\"ad\".splice(1, 0, \"bc\", 'x')   // => u\"abcxd\" — runs spread, elements insert\nu\"ab\".splice(3, 0)              // Error: index_out_of_bounds: (splice, start index) 3 out of range [0, 2]\nu\"abcd\".splice(1)               // => u\"a\" — no count: delete to the end",
-              "line": 1450
+              "line": 1452
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1456
+            "line": 1458
           }
         },
         {
@@ -31132,7 +31123,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1481
+            "line": 1483
           }
         },
         {
@@ -31165,12 +31156,12 @@
             {
               "kind": "example",
               "code": "u\"a,,b\".split(',')              // => [u\"a\", u\"\", u\"b\"] — empties kept\nu\"a::b::c\".split(\"::\")          // => [u\"a\", u\"b\", u\"c\"]\nu\"a,b;c\".split(',', ';')        // => [u\"a\", u\"b\", u\"c\"] — element set\nu\"a,b;c\".split(',', \"::\")       // => [u\"a\", u\"b;c\"] — a symbol and a run in one set\nu\"  a b \\t c \".split()          // => [u\"a\", u\"b\", u\"c\"] — whitespace separators, empties dropped\nu\"ab\".split(\"\")                 // => [u\"ab\"] — an empty run matches nothing\nu\"a1b\".split(func(r) { return r == '1' })   // Error: invalid_argument_type — the test form is split_if",
-              "line": 1754
+              "line": 1757
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1763
+            "line": 1766
           }
         },
         {
@@ -31206,12 +31197,12 @@
             {
               "kind": "example",
               "code": "u\"a1b2c\".split_if(func(r) { return r >= '0' && r <= '9' })   // => [u\"a\", u\"b\", u\"c\"]\nu\"1a22\".split_if(func(r) { return r == '2' || r == '1' })     // => [u\"\", u\"a\", u\"\", u\"\"]\nu\"\".split_if(func(r) { return true })                        // => [u\"\"]",
-              "line": 1813
+              "line": 1816
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1818
+            "line": 1821
           }
         },
         {
@@ -31238,12 +31229,12 @@
             {
               "kind": "example",
               "code": "u\"a\\nb\\r\\nc\".split_lines()      // => [u\"a\", u\"b\", u\"c\"]\nu\"a\\n\\nb\".split_lines()         // => [u\"a\", u\"\", u\"b\"] — interior empty lines kept",
-              "line": 1830
+              "line": 1833
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1834
+            "line": 1837
           }
         },
         {
@@ -31292,12 +31283,12 @@
             {
               "kind": "example",
               "code": "u\"k=v=w\".split_once(\"=\")        // => [u\"k\", u\"=\", u\"v=w\"]\nu\"k=\".split_once(\"=\")           // => [u\"k\", u\"=\", u\"\"]\nu\"kv\".split_once(\"=\")           // => [u\"kv\", undefined, undefined] — a miss\nu\"a::b\".split_once(\":\", \"::\")   // => [u\"a\", u\"::\", u\"b\"] — the longest separator at the cut\nu\"kv\".split_once()              // Error: wrong_num_arguments",
-              "line": 1855
+              "line": 1858
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1862
+            "line": 1865
           }
         },
         {
@@ -31344,12 +31335,12 @@
             {
               "kind": "example",
               "code": "u\"ab1cd\".split_once_if(func(r) { return r >= '0' && r <= '9' })   // => [u\"ab\", u\"1\", u\"cd\"]\nu\"abcd\".split_once_if(func(r) { return r >= '0' && r <= '9' })    // => [u\"abcd\", undefined, undefined]",
-              "line": 1880
+              "line": 1883
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1884
+            "line": 1887
           }
         },
         {
@@ -31430,12 +31421,12 @@
             {
               "kind": "example",
               "code": "u\"123ab\".take_while(func(r) { return r >= '0' && r <= '9' })   // => u\"123\"\nu\"123ab\".drop_while(func(r) { return r >= '0' && r <= '9' })   // => u\"ab\"",
-              "line": 2120
+              "line": 2121
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 2124
+            "line": 2125
           }
         },
         {
@@ -31511,12 +31502,12 @@
             {
               "kind": "example",
               "code": "u\"ATM fee\".title_case()         // => u\"ATM Fee\"\nu\"iPhone\".title_case()          // => u\"IPhone\"\nu\"hELLO world\".title_case()     // => u\"HELLO World\"\nu\"per_diem rate\".title_case()   // => u\"Per Diem Rate\"",
-              "line": 1627
+              "line": 1630
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1633
+            "line": 1636
           }
         },
         {
@@ -31549,12 +31540,12 @@
             {
               "kind": "example",
               "code": "u\"xxhixx\".trim('x')             // => u\"hi\"\nu\"xyhixy\".trim('x', 'y')        // => u\"hi\"\nu\"xyhixy\".trim(\"xy\")            // Error: invalid_value — hint: one argument is one symbol: write the symbol as 'x'\nu\"\".trim(func(r) { return true })   // Error: invalid_argument_type — the test form is trim_if\nu\"  hi  \".trim_start()          // => u\"hi  \"\nu\"  hi  \".trim_end()            // => u\"  hi\"",
-              "line": 1906
+              "line": 1909
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1914
+            "line": 1917
           }
         },
         {
@@ -31582,7 +31573,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1974
+            "line": 1977
           }
         },
         {
@@ -31613,7 +31604,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 2084
+            "line": 2085
           }
         },
         {
@@ -31644,7 +31635,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 2096
+            "line": 2097
           }
         },
         {
@@ -31672,7 +31663,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1985
+            "line": 1988
           }
         },
         {
@@ -31708,12 +31699,12 @@
             {
               "kind": "example",
               "code": "u\"12ab3\".trim_if(func(r) { return r >= '0' && r <= '9' })        // => u\"ab\"\nu\"12ab3\".trim_start_if(func(r) { return r >= '0' && r <= '9' })  // => u\"ab3\"\nu\"12ab3\".trim_end_if(func(r) { return r >= '0' && r <= '9' })    // => u\"12ab\"\nu\"abcd\".trim_if(func(i, r) { return i == 0 || i == 3 })          // => u\"bc\"\nu\"ab\".trim_if('a')                                               // Error: invalid_argument_type — a test is a function",
-              "line": 2009
+              "line": 2012
             }
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 2016
+            "line": 2019
           }
         },
         {
@@ -31741,15 +31732,10 @@
             }
           ],
           "summary": "In-place twin of `trim_if`.",
-          "doc": [
-            {
-              "kind": "text",
-              "markdown": "The receiver changes only once every test has answered: a test that raises leaves it untouched."
-            }
-          ],
+          "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 2030
+            "line": 2031
           }
         },
         {
@@ -31777,7 +31763,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1925
+            "line": 1928
           }
         },
         {
@@ -31805,7 +31791,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1944
+            "line": 1947
           }
         },
         {
@@ -31841,7 +31827,7 @@
           ],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 2052
+            "line": 2053
           }
         },
         {
@@ -31872,7 +31858,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 2064
+            "line": 2065
           }
         },
         {
@@ -31900,7 +31886,7 @@
           "doc": [],
           "pos": {
             "file": "core/runes_members.go",
-            "line": 1955
+            "line": 1958
           }
         },
         {
@@ -32446,7 +32432,7 @@
           "doc": [],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1553
+            "line": 1556
           }
         },
         {
@@ -32477,12 +32463,12 @@
             {
               "kind": "example",
               "code": "\"Hello\".case_fold()                                   // => \"hello\"\n\"ſtraße\".case_fold() == \"Straße\".case_fold()          // => true — long s ſ and S both fold to s\n\"İstanbul\".case_fold() == \"istanbul\".case_fold()      // => false — İ keeps its own identity, distinct from i",
-              "line": 1487
+              "line": 1490
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1492
+            "line": 1495
           }
         },
         {
@@ -32514,12 +32500,12 @@
             {
               "kind": "example",
               "code": "\"abcde\".chunk(2)             // => [\"ab\", \"cd\", \"e\"]",
-              "line": 1293
+              "line": 1295
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1296
+            "line": 1298
           }
         },
         {
@@ -32893,12 +32879,12 @@
             {
               "kind": "example",
               "code": "\"20261201\".cut(4, 2)             // => [\"2026\", \"12\", \"01\"]\ny, m, d := \"20261201\".cut(4, 2)\nm                                // => \"12\"\nlayout := [4, 2]\n\"20261201T10\".cut(layout...)     // => [\"2026\", \"12\", \"01T10\"]\n\"20261201T10\".cut(layout)        // Error: invalid_argument_type — hint: spread it: x.cut(xs...)\n\"2026\".cut(4)                    // => [\"2026\", \"\"]\n\"héllo\".cut(2)                   // => [\"hé\", \"llo\"]\n\"abc\".cut(2, 2)                  // Error: index_out_of_bounds\n\"abc\".cut(-1)                    // Error: invalid_value",
-              "line": 1243
+              "line": 1245
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1255
+            "line": 1257
           }
         },
         {
@@ -32931,12 +32917,12 @@
             {
               "kind": "example",
               "code": "\"20261201\".cut_exact(4, 2, 2)    // => [\"2026\", \"12\", \"01\"]\nrest := [2, 2]\ny, m, d := \"20261201\".cut_exact(4, rest...)\nd                                // => \"01\"\n\"\".cut_exact()                   // => []\n\"20261201\".cut_exact(4, 2)       // Error: invalid_value\n\"2026120\".cut_exact(4, 2, 2)     // Error: index_out_of_bounds",
-              "line": 1272
+              "line": 1274
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1281
+            "line": 1283
           }
         },
         {
@@ -33043,12 +33029,12 @@
             {
               "kind": "example",
               "code": "\"aabbaa\".dedup()             // => \"aba\"",
-              "line": 1190
+              "line": 1192
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1193
+            "line": 1195
           }
         },
         {
@@ -33079,7 +33065,7 @@
           "doc": [],
           "pos": {
             "file": "core/string_members.go",
-            "line": 881
+            "line": 883
           }
         },
         {
@@ -33119,12 +33105,12 @@
             {
               "kind": "example",
               "code": "\"ab\".first(c => c > 'a')     // Error: invalid_argument_type\n\"ab\".first_if(c => c > 'a')  // => 'b'",
-              "line": 1024
+              "line": 1026
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1028
+            "line": 1030
           }
         },
         {
@@ -33168,12 +33154,12 @@
             {
               "kind": "example",
               "code": "\"ab1c2\".first_if(func(c) { return c >= '0' && c <= '9' })   // => '1'\n\"ab1c2\".last_if(func(c) { return c >= '0' && c <= '9' })    // => '2'\n\"héllo\".first_if(func(c) { return !c.is_ascii() })          // => 'é'\n\"abc\".first_if(func(c) { return c == 'z' }, '?')            // => '?'\n\"abc\".first_if(func(c) { return c == 'z' })                 // Error: not_found\n\"\".last_if(func(c) { return true })                         // Error: not_found",
-              "line": 1077
+              "line": 1079
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1085
+            "line": 1087
           }
         },
         {
@@ -33209,12 +33195,12 @@
             {
               "kind": "example",
               "code": "\"a-b\".flat_map(func(c) { return if c == '-' then \" / \" else c })  // => \"a / b\"\n\"a-b\".flat_map(func(c) { return if c == '-' then undefined else c })  // => \"ab\" — undefined dropped",
-              "line": 1424
+              "line": 1427
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1428
+            "line": 1431
           }
         },
         {
@@ -33291,12 +33277,12 @@
             {
               "kind": "example",
               "code": "io := import(\"io\")\n\"abc\".for_each(func(c) { io.print(c) })               // prints each symbol, returns \"abc\"",
-              "line": 1574
+              "line": 1577
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1578
+            "line": 1581
           }
         },
         {
@@ -33410,12 +33396,12 @@
             {
               "kind": "example",
               "code": "s := \"hello\"\ns.get(1)               // => 'e'\ns.get(9, '?')          // => '?'\ns.get([0, 9], '?')     // => ['h', '?']\ns.get(0..2)            // => ['h', 'e']\ns.get(9)               // Error: index_out_of_bounds",
-              "line": 1880
+              "line": 1883
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1888
+            "line": 1891
           }
         },
         {
@@ -33453,12 +33439,12 @@
             {
               "kind": "example",
               "code": "\"foobar\".has_prefix('f')            // => true\n\"foobar\".has_prefix(\"x\", \"fo\")      // => true — run set",
-              "line": 895
+              "line": 897
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 899
+            "line": 901
           }
         },
         {
@@ -33491,7 +33477,7 @@
           "doc": [],
           "pos": {
             "file": "core/string_members.go",
-            "line": 911
+            "line": 913
           }
         },
         {
@@ -33535,12 +33521,12 @@
             {
               "kind": "example",
               "code": "\"banana\".index(\"na\")         // => 2\n\"banana\".index_last(\"na\")    // => 4\n\"banana\".index(\"xy\")         // Error: not_found — a miss raises, never -1\n\"banana\".index(\"xy\", -1)     // => -1 — explicit default\n\"xy\" in \"banana\"             // => false — the membership test\n\"héllo\".index('l')           // => 2 — symbol offset, usable with s[i]\n\"  ab\".index_if(func(c) { return !c.is_space() })   // => 2 — the test form\n\"ab\".index()                 // Error: wrong_num_arguments\n\"\".index(func(c) { return c == 'b' })   // Error: invalid_argument_type — the test form is index_if",
-              "line": 1603
+              "line": 1606
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1614
+            "line": 1617
           }
         },
         {
@@ -33584,12 +33570,12 @@
             {
               "kind": "example",
               "code": "\"héllo\".index_if(func(c) { return c == 'l' })        // => 2\n\"héllo\".index_last_if(func(c) { return c == 'l' })   // => 3\n\"abc\".index_if(func(c) { return c == 'z' })          // Error: not_found\n\"abc\".index_if(func(c) { return c == 'z' }, -1)      // => -1",
-              "line": 1630
+              "line": 1633
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1636
+            "line": 1639
           }
         },
         {
@@ -33628,7 +33614,7 @@
           "doc": [],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1660
+            "line": 1663
           }
         },
         {
@@ -33667,7 +33653,7 @@
           "doc": [],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1648
+            "line": 1651
           }
         },
         {
@@ -33705,12 +33691,12 @@
             {
               "kind": "example",
               "code": "\"ad\".insert(1, 'b', 'c')     // => \"abcd\"\n\"ab\".insert(2, 'c')          // => \"abc\" — position len is valid\n\"ab\".insert(3, 'c')          // Error: index_out_of_bounds: 3 out of range [0, 2]",
-              "line": 1320
+              "line": 1322
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1325
+            "line": 1327
           }
         },
         {
@@ -33897,7 +33883,7 @@
           "doc": [],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1545
+            "line": 1548
           }
         },
         {
@@ -34012,12 +33998,12 @@
             {
               "kind": "example",
               "code": "\"ab\".last(c => c < 'b')     // Error: invalid_argument_type\n\"ab\".last_if(c => c < 'b')  // => 'a'",
-              "line": 1049
+              "line": 1051
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1053
+            "line": 1055
           }
         },
         {
@@ -34056,7 +34042,7 @@
           "doc": [],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1097
+            "line": 1099
           }
         },
         {
@@ -34150,12 +34136,12 @@
             {
               "kind": "example",
               "code": "\"abc\".map(func(c) { return (c.int() + 1).rune() })       // => \"bcd\"\n\"abc\".map(func(c) { return \"xx\" })   // Error: invalid_value: (map) the callback answered a sequence (map is 1:1) — hint: to concatenate the sequences, use flat_map",
-              "line": 1382
+              "line": 1385
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1386
+            "line": 1389
           }
         },
         {
@@ -34195,12 +34181,12 @@
             {
               "kind": "example",
               "code": "\"ab\".max(c => -c.int())             // Error: invalid_argument_type\n\"ab\".array().max_by(c => -c.int())  // => 'a'",
-              "line": 1137
+              "line": 1139
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1141
+            "line": 1143
           }
         },
         {
@@ -34240,12 +34226,12 @@
             {
               "kind": "example",
               "code": "\"ab\".min(c => -c.int())             // Error: invalid_argument_type\n\"ab\".array().min_by(c => -c.int())  // => 'b'",
-              "line": 1112
+              "line": 1114
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1116
+            "line": 1118
           }
         },
         {
@@ -34281,12 +34267,12 @@
             {
               "kind": "example",
               "code": "\"1h30m\".nanoseconds()    // => 5400000000000 — a duration, in Go's duration grammar (\"300ms\", \"-1.5h\")\n\"later\".nanoseconds(0)   // => 0",
-              "line": 1858
+              "line": 1861
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1862
+            "line": 1865
           }
         },
         {
@@ -34354,7 +34340,7 @@
           "doc": [],
           "pos": {
             "file": "core/string_members.go",
-            "line": 999
+            "line": 1001
           }
         },
         {
@@ -34396,12 +34382,12 @@
             {
               "kind": "example",
               "code": "\"7\".pad_start(3)                    // => \"  7\"\n\"7\".pad_start(3, '0')               // => \"007\"\n\"7\".pad_start(3, \"0\")               // => \"007\" — a text of one symbol\n\"7\".pad_start(3, \"ab\")              // Error: invalid_value: one fill symbol, not a run",
-              "line": 986
+              "line": 988
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 992
+            "line": 994
           }
         },
         {
@@ -34525,7 +34511,7 @@
           "doc": [],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1561
+            "line": 1564
           }
         },
         {
@@ -34566,12 +34552,12 @@
             {
               "kind": "example",
               "code": "s := \"hello\"\ns.pick([4, 0, 0])      // => \"ohh\"\ns.pick(1)              // => \"e\"\ns.pick(0..2)           // => \"he\"\ns.pick([0, 9], '?')    // => \"h?\"\ns.pick([0, 9], \".\")    // => \"h.\"\ns@(0, ?9)              // => \"h\" — the syntax form drops a soft miss\ns.pick([0, 9])         // Error: index_out_of_bounds\ns.pick([0, 9], 1.5)    // Error: invalid_argument_type\ns.pick([0, 9], \"..\")   // Error: invalid_value\ns.pick([0, 9], \"\")     // Error: invalid_value",
-              "line": 1903
+              "line": 1906
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1916
+            "line": 1919
           }
         },
         {
@@ -34637,7 +34623,7 @@
           "doc": [],
           "pos": {
             "file": "core/string_members.go",
-            "line": 768
+            "line": 769
           }
         },
         {
@@ -34677,12 +34663,12 @@
             {
               "kind": "example",
               "code": "\"abc\".reduce(0, func(acc, c) { return acc + c.int() })   // => 294",
-              "line": 1461
+              "line": 1464
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1464
+            "line": 1467
           }
         },
         {
@@ -34804,12 +34790,12 @@
             {
               "kind": "example",
               "code": "\"foobar\".remove_prefix(\"foo\")       // => \"bar\"\n\"foobar\".remove_prefix(\"bar\")       // => \"foobar\" — miss: unchanged\n\"file.txt\".remove_suffix(\".txt\", \".md\")  // => \"file\"",
-              "line": 925
+              "line": 927
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 930
+            "line": 932
           }
         },
         {
@@ -34842,7 +34828,7 @@
           "doc": [],
           "pos": {
             "file": "core/string_members.go",
-            "line": 939
+            "line": 941
           }
         },
         {
@@ -34878,12 +34864,12 @@
             {
               "kind": "example",
               "code": "\"ab\".repeat(3)               // => \"ababab\"\n\"ab\" * 3                     // => \"ababab\" — the operator form\n\"-\" * 40                     // => \"----------------------------------------\"\n3 * \"ab\"                     // Error: invalid_binary_operator: int * string — no reflected direction\n\"ab\".repeat(1.5)             // Error: invalid_argument_type — never silent truncation\n\"ab\".repeat(\"2\")             // Error: invalid_argument_type — text is no count\n\"ab\".repeat(int(\"2\"))        // => \"abab\"\n\"ab\" * \"2\"                   // Error: invalid_binary_operator\n\"ab\" * true                  // => \"ab\" — a bool is the count 0 / 1\n\"ab\".repeat(true)            // => \"ab\"",
-              "line": 1677
+              "line": 1680
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1689
+            "line": 1692
           }
         },
         {
@@ -34923,12 +34909,12 @@
             {
               "kind": "example",
               "code": "\"banana\".replace(\"na\", \"NO\")        // => \"baNONO\"\n\"banana\".replace('a', \"oo\")         // => \"boonoonoo\" — element out, run in\n\"\".replace(func(c) { return true }, \"x\")   // Error: invalid_argument_type — the test form is replace_if",
-              "line": 951
+              "line": 953
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 956
+            "line": 958
           }
         },
         {
@@ -34968,12 +34954,12 @@
             {
               "kind": "example",
               "code": "\"a1b22\".replace_if(func(c) { return c >= '0' && c <= '9' }, '#')   // => \"a#b##\"\n\"héllo\".replace_if(func(c) { return !c.is_ascii() }, \"e\")         // => \"hello\"\n\"ab\".replace_if(func(i, c) { return i == 1 }, \"xy\")               // => \"axy\"\n\"ab\".replace_if(func(c) { return true }, [\"x\"])                   // Error: invalid_argument_type — pass one value",
-              "line": 968
+              "line": 970
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 974
+            "line": 976
           }
         },
         {
@@ -35000,12 +34986,12 @@
             {
               "kind": "example",
               "code": "\"abc\".reverse()              // => \"cba\"",
-              "line": 1007
+              "line": 1009
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1010
+            "line": 1012
           }
         },
         {
@@ -35032,12 +35018,12 @@
             {
               "kind": "example",
               "code": "\"banana\".rsort()             // => \"nnbaaa\"",
-              "line": 1176
+              "line": 1178
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1179
+            "line": 1181
           }
         },
         {
@@ -35256,12 +35242,12 @@
             {
               "kind": "example",
               "code": "\"parseXMLFile\".snake_case()      // => \"parse_xml_file\"\n\"Parse XML file\".kebab_case()    // => \"parse-xml-file\"\n\"parse_xml_file\".camel_case()    // => \"parseXmlFile\" — interior normalised\n\"parse xml file\".pascal_case()   // => \"ParseXmlFile\"\n\"don't stop\".snake_case()        // => \"don't_stop\" — the apostrophe is not a boundary",
-              "line": 1530
+              "line": 1533
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1537
+            "line": 1540
           }
         },
         {
@@ -35292,12 +35278,12 @@
             {
               "kind": "example",
               "code": "\"banana\".sort()              // => \"aaabnn\"",
-              "line": 1162
+              "line": 1164
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1165
+            "line": 1167
           }
         },
         {
@@ -35349,12 +35335,12 @@
             {
               "kind": "example",
               "code": "\"abcd\".splice(1, 2, \"XY\", 'z')  // => \"aXYzd\"\n\"ad\".splice(1, 0, 'b')       // => \"abd\"\n\"ab\".splice(5, 1)            // Error: index_out_of_bounds: 5 out of range [0, 2]",
-              "line": 1346
+              "line": 1349
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1351
+            "line": 1354
           }
         },
         {
@@ -35387,12 +35373,12 @@
             {
               "kind": "example",
               "code": "\"a,b,,c\".split(',')          // => [\"a\", \"b\", \"\", \"c\"] — empties kept\n\"a::b::c\".split(\"::\")        // => [\"a\", \"b\", \"c\"]\n\"a,b;c\".split(',', ';')      // => [\"a\", \"b\", \"c\"] — separator set\n\"  a  b\\tc \".split()         // => [\"a\", \"b\", \"c\"] — whitespace ∪ NUL, maximal runs\n\"   \".split()                // => []\n\"\".split(\",\")                // => [\"\"]\n\"a1b\".split(func(c) { return c == '1' })   // Error: invalid_argument_type — the test form is split_if",
-              "line": 1717
+              "line": 1720
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1726
+            "line": 1729
           }
         },
         {
@@ -35428,12 +35414,12 @@
             {
               "kind": "example",
               "code": "\"a1b2c\".split_if(func(c) { return c >= '0' && c <= '9' })   // => [\"a\", \"b\", \"c\"]\n\"1a22\".split_if(func(c) { return c == '1' || c == '2' })    // => [\"\", \"a\", \"\", \"\"]\n\"xaxb\".split_if(func(i, c) { return i % 2 == 0 })           // => [\"\", \"a\", \"b\"]\n\"\".split_if(func(c) { return true })                        // => [\"\"]",
-              "line": 1776
+              "line": 1779
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1782
+            "line": 1785
           }
         },
         {
@@ -35460,12 +35446,12 @@
             {
               "kind": "example",
               "code": "\"a\\nb\\r\\nc\\n\".split_lines()  // => [\"a\", \"b\", \"c\"]",
-              "line": 1840
+              "line": 1843
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1843
+            "line": 1846
           }
         },
         {
@@ -35514,12 +35500,12 @@
             {
               "kind": "example",
               "code": "\"k=v=w\".split_once(\"=\")        // => [\"k\", \"=\", \"v=w\"]\n\"k=\".split_once(\"=\")           // => [\"k\", \"=\", \"\"]\n\"=v\".split_once(\"=\")           // => [\"\", \"=\", \"v\"]\n\"kv\".split_once(\"=\")           // => [\"kv\", undefined, undefined] — a miss\n\"a::b\".split_once(\":\", \"::\")   // => [\"a\", \"::\", \"b\"] — the longest separator at the cut\nk, _, v := \"port\".split_once(\"=\")\nv ?= \"80\"\n[k, v]                         // => [\"port\", \"80\"]\n\"kv\".split_once()              // Error: wrong_num_arguments",
-              "line": 1796
+              "line": 1799
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1807
+            "line": 1810
           }
         },
         {
@@ -35566,12 +35552,12 @@
             {
               "kind": "example",
               "code": "\"ab1cd\".split_once_if(func(c) { return c >= '0' && c <= '9' })   // => [\"ab\", \"1\", \"cd\"]\n\"abcd\".split_once_if(func(c) { return c >= '0' && c <= '9' })    // => [\"abcd\", undefined, undefined]",
-              "line": 1828
+              "line": 1831
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1832
+            "line": 1835
           }
         },
         {
@@ -35647,12 +35633,12 @@
             {
               "kind": "example",
               "code": "\"123ab\".take_while(func(c) { return c >= '0' && c <= '9' })   // => \"123\"\n\"123ab\".drop_while(func(c) { return c >= '0' && c <= '9' })   // => \"ab\"\n\"ab\".take_while(func(c) { return c == 'x' })                  // => \"\"",
-              "line": 864
+              "line": 866
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 869
+            "line": 871
           }
         },
         {
@@ -35728,12 +35714,12 @@
             {
               "kind": "example",
               "code": "\"ATM fee\".title_case()           // => \"ATM Fee\"\n\"iPhone\".title_case()            // => \"IPhone\"\n\"hELLO world\".title_case()       // => \"HELLO World\"\n\"atm_fee-total\".title_case()     // => \"Atm Fee Total\"",
-              "line": 1508
+              "line": 1511
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1514
+            "line": 1517
           }
         },
         {
@@ -35766,12 +35752,12 @@
             {
               "kind": "example",
               "code": "\"  hi  \".trim()                     // => \"hi\"\n\"xxhixy\".trim('x', 'y')             // => \"hi\"\n\"abhiab\".trim(\"ab\")                 // Error: invalid_value — hint: one argument is one symbol: write the symbol as 'x'\n\"\".trim(func(c) { return true })    // Error: invalid_argument_type — the test form is trim_if",
-              "line": 785
+              "line": 787
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 791
+            "line": 793
           }
         },
         {
@@ -35799,7 +35785,7 @@
           "doc": [],
           "pos": {
             "file": "core/string_members.go",
-            "line": 805
+            "line": 807
           }
         },
         {
@@ -35830,7 +35816,7 @@
           "doc": [],
           "pos": {
             "file": "core/string_members.go",
-            "line": 849
+            "line": 851
           }
         },
         {
@@ -35866,12 +35852,12 @@
             {
               "kind": "example",
               "code": "\"12ab3\".trim_if(func(c) { return c >= '0' && c <= '9' })        // => \"ab\"\n\"12ab3\".trim_start_if(func(c) { return c >= '0' && c <= '9' })  // => \"ab3\"\n\"12ab3\".trim_end_if(func(c) { return c >= '0' && c <= '9' })    // => \"12ab\"\n\"éabé\".trim_if(func(i, c) { return i == 0 || i == 3 })          // => \"ab\"\n\" a \".trim_if(func(c) { return c.is_space() })                  // => \"a\"\n\"ab\".trim_if('a')                                               // Error: invalid_argument_type — a test is a function",
-              "line": 817
+              "line": 819
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 825
+            "line": 827
           }
         },
         {
@@ -35899,7 +35885,7 @@
           "doc": [],
           "pos": {
             "file": "core/string_members.go",
-            "line": 798
+            "line": 800
           }
         },
         {
@@ -35935,7 +35921,7 @@
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 838
+            "line": 840
           }
         },
         {
@@ -35962,12 +35948,12 @@
             {
               "kind": "example",
               "code": "\"aabbaa\".unique()            // => \"ab\"",
-              "line": 1209
+              "line": 1211
             }
           ],
           "pos": {
             "file": "core/string_members.go",
-            "line": 1212
+            "line": 1214
           }
         },
         {

@@ -341,7 +341,10 @@ func NewDictValue(m map[string]Value, immutable bool) Value {
 // A callback must not change the receiver of the member calling it — no element written, added, removed or
 // reordered, by any path. One that does breaks the contract: the answer is unspecified, and after an `_in_place`
 // twin so is the receiver's state; nothing checks it. Side effects anywhere else are the callback's own business
-// ([P-31](kavun:doc/design_principles#p-31-a-callback-leaves-its-members-receiver-alone)).
+// ([P-31](kavun:doc/design_principles#p-31-a-callback-leaves-its-members-receiver-alone)). An `_in_place` twin
+// checks its call before its first write, so a refused call changes nothing; a raise from inside the pass (a
+// callback, key or comparator that raises, elements that cannot be compared) leaves the receiver in an unspecified
+// state ([P-15](kavun:doc/design_principles#p-15-non-mutating-by-default-_in_place-mutates-the-body)).
 //
 // ## Destructuring
 //
@@ -762,12 +765,16 @@ func dictFilteredIf(vm VM, name string, v Value, args []Value, want bool) (map[s
 	o := (*Dict)(v.Ptr)
 	out := make(map[string]Value, len(o.Elements))
 	for _, k := range o.sortedKeys() {
-		hit, err := cb.TestEntry(NewStringValue(k), o.Elements[k])
+		e, ok := o.Elements[k]
+		if !ok { // deleted by an earlier test (P-31): no longer an entry
+			continue
+		}
+		hit, err := cb.TestEntry(NewStringValue(k), e)
 		if err != nil {
 			return nil, err
 		}
 		if hit == want {
-			out[k] = o.Elements[k]
+			out[k] = e
 		}
 	}
 	return out, nil
@@ -787,7 +794,11 @@ func dictFilterIfInPlace(vm VM, name string, v Value, args []Value, keep bool) e
 	keys := o.sortedKeys()
 	dropped := keys[:0] // the keys to delete, written over the ones already tested
 	for _, k := range keys {
-		hit, err := cb.TestEntry(NewStringValue(k), o.Elements[k])
+		e, ok := o.Elements[k]
+		if !ok { // deleted by an earlier test (P-31): nothing to keep or delete
+			continue
+		}
+		hit, err := cb.TestEntry(NewStringValue(k), e)
 		if err != nil {
 			return err
 		}
@@ -810,7 +821,11 @@ func dictFirstIf(vm VM, name string, v Value, args []Value) (string, bool, error
 	}
 	o := (*Dict)(v.Ptr)
 	for _, k := range o.sortedKeys() {
-		hit, err := cb.TestEntry(NewStringValue(k), o.Elements[k])
+		e, ok := o.Elements[k]
+		if !ok { // deleted by an earlier test (P-31)
+			continue
+		}
+		hit, err := cb.TestEntry(NewStringValue(k), e)
 		if err != nil || hit {
 			return k, hit, err
 		}
@@ -827,7 +842,11 @@ func dictEveryIf(vm VM, name string, v Value, args []Value) (bool, error) {
 	}
 	o := (*Dict)(v.Ptr)
 	for _, k := range o.sortedKeys() {
-		hit, err := cb.TestEntry(NewStringValue(k), o.Elements[k])
+		e, ok := o.Elements[k]
+		if !ok { // deleted by an earlier test (P-31)
+			continue
+		}
+		hit, err := cb.TestEntry(NewStringValue(k), e)
 		if err != nil || !hit {
 			return false, err
 		}

@@ -358,29 +358,6 @@ agent / query use case nor the engines named as alternatives there (Expr, CEL).
 
 Measure before starting any of these (profile evidence first).
 
-- **T202** · **HIGH PRIORITY** · Review and optimize the `_in_place` twins — a twin exists for performance only
-  (P-15), yet the callback twins allocate as much as their non-mutating versions (`keep_if_in_place` /
-  `remove_if_in_place` build a new slice and `Set` it; `sort_by_in_place` builds keys, an order and a gathered
-  copy, then copies back; `unique_by_in_place` / `dedup_by_in_place` run the pure member and `Set`). Measure every
-  twin against `x = x.m(…)` (allocations, time) on `array` / `bytes` / `runes` / `dict`; make each one cheaper
-  (compaction in place, an in-place permutation, …) or drop it. Within P-31's contract (a callback that changes the
-  receiver leaves it unspecified, unchecked), make what such a callback gets consistent across members wherever
-  that costs nothing; today four behaviours (writes kept, dropped, undone, or mixed in: `ys.sort_by_in_place(x =>
-  { ys.push_in_place(0); return x })` → `[1, 2, 3, 0, 0, 0]`, cleared elements reappear after `keep_if_in_place`).
-  The dict callback members (pure ones too: `keep_if`, `all`, …) snapshot the keys but read values live
-  (`dictFilteredIf` / `dictFirstIf` / `dictEveryIf`), so a key deleted mid-pass is visited as `undefined` and
-  lands in the result. Views are fixed windows (P-32): a rewrite of a length-keeping twin must keep writing
-  through a view, never install a new slice. **Status** (benchmark: `benchmarks/twins_benchmark_test.go`, ruled
-  2026-12-12): growth twins (`push`, `push_first`, `concat`, `concat_first`, `insert`, `pad_*`) stay as they are —
-  slower on a one-off call (Go's growth factor), 5–80× faster in a build-up, which is their purpose; done: (a)
-  dict filter twins, (b) the compaction twins, (c) the trims and `remove_prefix` / `remove_suffix`, (d) the array
-  sort family as an in-place permutation and `replace(_if)` writing matches directly, (e) `splice` without a
-  temporary tail. Still open: the dict callback members' live value read above (a key deleted mid-pass visited as
-  `undefined`); the consistency goal above; side costs both forms pay — bytes / runes `push_in_place` converts its
-  argument with one allocation per call, `shuffle` allocates an argument slice per generator draw, the sort
-  family's `seq.StableOrder` allocates two n-int buffers, bytes / runes `splice` encodes each item into its own
-  slice.
-
 ### Compiler and optimizer
 
 - **T107** · `x = x.method(...)` → `_in_place` / `_view` rewrite — the build-up loop `x = x.push(item)` is

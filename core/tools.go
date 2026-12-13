@@ -827,23 +827,23 @@ func codePointRangeError(name, param string, n Value) error {
 // code point (else invalid_value); a byte as text (its octet's symbol). Any other type is refused, worded as the
 // slot's: a piece of text with the hint naming the member that adds text (pushTextHint), an array with the call that
 // spreads it — s.name(xs...), or with call (`(i, xs...)`, insert's) the whole parameter list. A bool is no symbol: a
-// rune slot takes none.
-func runeItems(name string, args []Value, call string) ([]rune, error) {
-	items := make([]rune, len(args))
+// rune slot takes none. The symbols are appended to dst (the caller's buffer: the result itself, or a twin's stack
+// array; nil for a fresh slice), so reading them allocates nothing of its own.
+func runeItems(dst []rune, name string, args []Value, call string) ([]rune, error) {
 	for i, a := range args {
 		switch a.Type {
 		case value.Rune:
-			items[i] = rune(a.Data)
+			dst = append(dst, rune(a.Data))
 			continue
 		case value.Byte:
-			items[i] = text.OctetRune(byte(a.Data))
+			dst = append(dst, text.OctetRune(byte(a.Data)))
 			continue
 		case value.Int:
 			r, ok := a.AsRune()
 			if !ok {
 				return nil, codePointRangeError(name, seq.ArgName(i, "items"), a)
 			}
-			items[i] = r
+			dst = append(dst, r)
 			continue
 		}
 		e := paramTypeError(name, seq.ArgName(i, "items"), "rune", a)
@@ -861,7 +861,7 @@ func runeItems(name string, args []Value, call string) ([]rune, error) {
 		}
 		return nil, e
 	}
-	return items, nil
+	return dst, nil
 }
 
 // textItems is the parameter check of splice's (+ _in_place) items on a text receiver, declared

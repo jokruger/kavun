@@ -1,6 +1,7 @@
 package text
 
 import (
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -74,25 +75,32 @@ func IntInRuneDomain(i int64) bool {
 // DecodeText is `[]rune(s)` with the escape: it never substitutes U+FFFD and never loses an octet.
 // PURE by contract.
 func DecodeText(s string) []rune {
+	return AppendDecodedText(make([]rune, 0, len(s)), s)
+}
+
+// AppendDecodedText is DecodeText appending the symbols of s to dst.
+// PURE by contract.
+func AppendDecodedText(dst []rune, s string) []rune {
 	if IsASCIIText(s) { // the common case: one octet per symbol, no decode needed
-		out := make([]rune, len(s))
-		for i := 0; i < len(s); i++ {
+		n := len(dst)
+		dst = slices.Grow(dst, len(s))[:n+len(s)]
+		out := dst[n:]
+		for i := range out {
 			out[i] = rune(s[i])
 		}
-		return out
+		return dst
 	}
-	out := make([]rune, 0, len(s))
 	for i := 0; i < len(s); {
 		r, w := utf8.DecodeRuneInString(s[i:])
 		if r == utf8.RuneError && w <= 1 {
-			out = append(out, OctetEscapeRune(s[i]))
+			dst = append(dst, OctetEscapeRune(s[i]))
 			i++
 			continue
 		}
-		out = append(out, r)
+		dst = append(dst, r)
 		i += w
 	}
-	return out
+	return dst
 }
 
 // DecodeOctets is DecodeText over a byte slice.
@@ -119,16 +127,16 @@ func EncodeText(rs []rune) string {
 // EncodeOctets is EncodeText answering the octets directly.
 // PURE by contract.
 func EncodeOctets(rs []rune) []byte {
-	out := make([]byte, 0, len(rs))
-	var buf [utf8.UTFMax]byte
+	return AppendEncodedOctets(make([]byte, 0, len(rs)), rs)
+}
+
+// AppendEncodedOctets is EncodeOctets appending the octets of rs to dst.
+// PURE by contract.
+func AppendEncodedOctets(dst []byte, rs []rune) []byte {
 	for _, r := range rs {
-		if IsEscapeRune(r) {
-			out = append(out, EscapeRuneOctet(r))
-			continue
-		}
-		out = append(out, buf[:utf8.EncodeRune(buf[:], r)]...)
+		dst = AppendRuneText(dst, r)
 	}
-	return out
+	return dst
 }
 
 // EncodeRuneText is `string(r)` with the escape — one symbol, or the one octet an escape stands for.
@@ -138,6 +146,15 @@ func EncodeRuneText(r rune) string {
 		return string([]byte{EscapeRuneOctet(r)})
 	}
 	return string(r)
+}
+
+// AppendRuneText is EncodeRuneText appending the octets of r to dst.
+// PURE by contract.
+func AppendRuneText(dst []byte, r rune) []byte {
+	if IsEscapeRune(r) {
+		return append(dst, EscapeRuneOctet(r))
+	}
+	return utf8.AppendRune(dst, r)
 }
 
 // TextFirst decodes the first symbol of s and its width in octets, reading exactly as DecodeText does: an

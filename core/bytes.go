@@ -394,7 +394,10 @@ func NewBytesValue(b []byte, immutable bool) Value {
 // A callback must not change the receiver of the member calling it — no element written, added, removed or
 // reordered, by any path. One that does breaks the contract: the answer is unspecified, and after an `_in_place`
 // twin so is the receiver's state; nothing checks it. Side effects anywhere else are the callback's own business
-// ([P-31](kavun:doc/design_principles#p-31-a-callback-leaves-its-members-receiver-alone)).
+// ([P-31](kavun:doc/design_principles#p-31-a-callback-leaves-its-members-receiver-alone)). An `_in_place` twin
+// checks its call before its first write, so a refused call changes nothing; a raise from inside the pass (a
+// callback, key or comparator that raises, elements that cannot be compared) leaves the receiver in an unspecified
+// state ([P-15](kavun:doc/design_principles#p-15-non-mutating-by-default-_in_place-mutates-the-body)).
 //
 // ## Destructuring
 //
@@ -898,27 +901,44 @@ func bytesTypeAsArray(v Value) ([]Value, bool) {
 // PURE by contract.
 func bytesEncodeMatchArg(name string, a Value) ([]byte, bool, error) {
 	switch a.Type {
-	case value.Byte:
-		return []byte{byte(a.Data)}, true, nil
-	case value.Bool:
-		i, _ := boolTypeAsInt(a)
-		return []byte{byte(i)}, true, nil
-	case value.Int:
-		i := int64(a.Data)
-		if i < 0 || i > 255 {
-			return nil, false, byteRangeError(name, i)
-		}
-		return []byte{byte(i)}, true, nil
-	case value.Rune:
-		// a rune contributes its encoding; an escape's encoding is its octet
-		return []byte(text.EncodeRuneText(rune(a.Data))), true, nil
 	case value.String, value.Runes:
 		b, _ := a.AsBytes()
 		return b, false, nil
 	case value.Bytes:
 		return (*Bytes)(a.Ptr).Elements, false, nil
 	}
-	return nil, false, errs.NewInvalidArgumentTypeError(name, "argument", "text content (octets, symbols, or text)", a.TypeName())
+	enc, err := bytesAppendMatchArg(nil, name, a)
+	return enc, err == nil, err
+}
+
+// bytesAppendMatchArg is bytesEncodeMatchArg's reading appending the octets to dst, a run copied: the add side's
+// items joined into one buffer (bytesAddItems), and the element class of bytesEncodeMatchArg itself.
+//
+// PURE by contract.
+func bytesAppendMatchArg(dst []byte, name string, a Value) ([]byte, error) {
+	switch a.Type {
+	case value.Byte:
+		return append(dst, byte(a.Data)), nil
+	case value.Bool:
+		i, _ := boolTypeAsInt(a)
+		return append(dst, byte(i)), nil
+	case value.Int:
+		i := int64(a.Data)
+		if i < 0 || i > 255 {
+			return nil, byteRangeError(name, i)
+		}
+		return append(dst, byte(i)), nil
+	case value.Rune:
+		// a rune contributes its encoding; an escape's encoding is its octet
+		return text.AppendRuneText(dst, rune(a.Data)), nil
+	case value.String:
+		return append(dst, *(*string)(a.Ptr)...), nil
+	case value.Runes:
+		return text.AppendEncodedOctets(dst, (*Runes)(a.Ptr).Elements), nil
+	case value.Bytes:
+		return append(dst, (*Bytes)(a.Ptr).Elements...), nil
+	}
+	return nil, errs.NewInvalidArgumentTypeError(name, "argument", "text content (octets, symbols, or text)", a.TypeName())
 }
 
 // ---------------------------------------------------------------------------
@@ -1677,22 +1697,41 @@ func bytesConcatItems(name, push string, args []Value) ([]byte, error) {
 	if err := textConcatParams(name, bytesTypeName, push, args); err != nil {
 		return nil, err
 	}
-	return bytesAddItems(name, args)
+	return bytesAddItems(nil, name, args)
 }
 
 // bytesAddItems reads text content in argument order (concat's operands once checked, splice's inserts once
 // checked by bytesItems): a run joins its octets, an element — a byte, a rune (its UTF-8 octets), an int octet, a
-// bool's 0 / 1 — is its octets.
-func bytesAddItems(name string, args []Value) ([]byte, error) {
-	items := make([]byte, 0, len(args))
+// bool's 0 / 1 — is its octets. They are appended to dst (the caller's buffer: the result itself, a twin's stack
+// array, or nil for a fresh slice), grown once for them up front (bytesItemsLen).
+func bytesAddItems(dst []byte, name string, args []Value) ([]byte, error) {
+	dst = slices.Grow(dst, bytesItemsLen(args))
 	for _, a := range args {
-		enc, _, err := bytesEncodeMatchArg(name, a)
-		if err != nil {
+		var err error
+		if dst, err = bytesAppendMatchArg(dst, name, a); err != nil {
 			return nil, err
 		}
-		items = append(items, enc...)
 	}
-	return items, nil
+	return dst, nil
+}
+
+// bytesItemsLen answers the room bytesAddItems's octets of args take, read without encoding them: exact for octets,
+// bytes and string runs, one octet per symbol of a rune or a runes run (a wider symbol grows the buffer).
+func bytesItemsLen(args []Value) int {
+	n := 0
+	for _, a := range args {
+		switch a.Type {
+		case value.Bytes:
+			n += len((*Bytes)(a.Ptr).Elements)
+		case value.String:
+			n += len(*(*string)(a.Ptr))
+		case value.Runes:
+			n += len((*Runes)(a.Ptr).Elements)
+		default:
+			n++
+		}
+	}
+	return n
 }
 
 // octetRangeError is the refusal of an int given to the parameter param of name that stores it as one octet (a
@@ -1707,28 +1746,28 @@ func octetRangeError(name, param string, n int64) error {
 // int outside it raises invalid_value); a rune that is ASCII or an octet escape (another rune raises invalid_value:
 // its octets are several). Any other type is refused, worded as the slot's: a piece of text with the hint naming
 // the member that adds text (pushTextHint), an array with the call that spreads it — s.name(xs...), or with call
-// (`(i, xs...)`, insert's) the whole parameter list.
-func byteItems(name string, args []Value, call string) ([]byte, error) {
-	items := make([]byte, len(args))
+// (`(i, xs...)`, insert's) the whole parameter list. The octets are appended to dst (the caller's buffer: the
+// result itself, or a twin's stack array), so reading them allocates nothing of its own.
+func byteItems(dst []byte, name string, args []Value, call string) ([]byte, error) {
 	for i, a := range args {
 		param := seq.ArgName(i, "items")
 		switch a.Type {
 		case value.Byte:
-			items[i] = byte(a.Data)
+			dst = append(dst, byte(a.Data))
 			continue
 		case value.Int, value.Bool:
 			n := int64(a.Data)
 			if n < 0 || n > 255 {
 				return nil, octetRangeError(name, param, n)
 			}
-			items[i] = byte(n)
+			dst = append(dst, byte(n))
 			continue
 		case value.Rune:
 			b, ok := a.AsByte()
 			if !ok {
 				return nil, errs.NewInvalidValueError(fmt.Sprintf("(%s) argument %s %s", name, param, runeOctetDetail(a)))
 			}
-			items[i] = b
+			dst = append(dst, b)
 			continue
 		}
 		e := paramTypeError(name, param, byteTypeName, a)
@@ -1746,7 +1785,7 @@ func byteItems(name string, args []Value, call string) ([]byte, error) {
 		}
 		return nil, e
 	}
-	return items, nil
+	return dst, nil
 }
 
 // bytesItems is the parameter check of splice's (+ _in_place) items on bytes, declared `bytes | byte ...items`: text

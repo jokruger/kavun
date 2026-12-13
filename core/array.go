@@ -499,7 +499,10 @@ func NewArrayValue(arr []Value, immutable bool) Value {
 // A callback must not change the receiver of the member calling it — no element written, added, removed or
 // reordered, by any path. One that does breaks the contract: the answer is unspecified, and after an `_in_place`
 // twin so is the receiver's state; nothing checks it. Side effects anywhere else are the callback's own business
-// ([P-31](kavun:doc/design_principles#p-31-a-callback-leaves-its-members-receiver-alone)).
+// ([P-31](kavun:doc/design_principles#p-31-a-callback-leaves-its-members-receiver-alone)). An `_in_place` twin
+// checks its call before its first write, so a refused call changes nothing; a raise from inside the pass (a
+// callback, key or comparator that raises, elements that cannot be compared) leaves the receiver in an unspecified
+// state ([P-15](kavun:doc/design_principles#p-15-non-mutating-by-default-_in_place-mutates-the-body)).
 //
 // ## Destructuring
 //

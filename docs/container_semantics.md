@@ -72,7 +72,11 @@ Write the non-mutating member: `a = a.sort()` does what `a.sort_in_place()` does
 surprise an alias. The twin exists for **performance** — it works in the receiver's own storage instead of building
 a new value — so reach for it where that cost matters. A function passed to a twin (a test, a key, a comparator)
 must not change the receiver; one that does leaves it in an unspecified state
-([P-31](design_principles.md#p-31-a-callback-leaves-its-members-receiver-alone)).
+([P-31](design_principles.md#p-31-a-callback-leaves-its-members-receiver-alone)). A twin checks its call before its
+first write, so a refused call (a frozen receiver, a view, a wrong argument) changes nothing; a raise from inside the
+pass (a callback, key or comparator that raises, elements that cannot be compared) leaves the receiver in an
+unspecified state ([P-15](design_principles.md#p-15-non-mutating-by-default-_in_place-mutates-the-body)) — the
+non-mutating member keeps it as it was.
 
 `string` and `range` have no `_in_place` members at all — no mutable body.
 

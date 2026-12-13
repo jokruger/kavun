@@ -773,7 +773,10 @@ Four types have mutable bodies — `array`, `bytes`, `runes`, `dict`; everything
 Every member is non-mutating by default; where working in the receiver's own storage can be cheaper the member
 has an `_in_place` twin that leaves the same content in the receiver as `y = x.m(...)` leaves in `y`, mutates the
 receiver, and returns it (so mutators chain). The twin is a **performance** tool — it gives nothing
-`x = x.m(...)` cannot do, so the non-mutating member is the one to write by default. On a frozen receiver an `_in_place` member raises an error of
+`x = x.m(...)` cannot do, so the non-mutating member is the one to write by default. A twin checks its call before
+it writes (a refused call changes nothing), but a raise from inside the pass — a callback, key or comparator —
+leaves the receiver in an unspecified state; the non-mutating member, and every mutation spelled as syntax
+(assignment, multi-write, destructuring), is all-or-nothing. On a frozen receiver an `_in_place` member raises an error of
 kind `not_mutable`; on a view (`slice_view`, a `chunk_view` chunk), whose position and length are fixed, a twin
 that can change the length raises `not_resizable` (decided by member; the length-keeping twins write through the
 view). `string` is the one sequence type with **no mutating member at all** — the single fact

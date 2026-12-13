@@ -460,7 +460,10 @@ choose the form, reorder, fix or drop arguments:
 A callback must not change the receiver of the member calling it — no element written, added, removed or
 reordered, by any path. One that does breaks the contract: the answer is unspecified, and after an `_in_place`
 twin so is the receiver's state; nothing checks it. Side effects anywhere else are the callback's own business
-([P-31](../../design_principles.md#p-31-a-callback-leaves-its-members-receiver-alone)).
+([P-31](../../design_principles.md#p-31-a-callback-leaves-its-members-receiver-alone)). An `_in_place` twin
+checks its call before its first write, so a refused call changes nothing; a raise from inside the pass (a
+callback, key or comparator that raises, elements that cannot be compared) leaves the receiver in an unspecified
+state ([P-15](../../design_principles.md#p-15-non-mutating-by-default-_in_place-mutates-the-body)).
 
 ## Destructuring
 
@@ -929,7 +932,7 @@ raises `invalid_value`.
 <a id="dedup_by_in_place"></a>
 ### `dedup_by_in_place(function fn) array`
 
-In-place twin of `dedup_by`; all-or-nothing: a function that raises, or a key that is a function, leaves the receiver untouched.
+In-place twin of `dedup_by`.
 
 <a id="dedup_in_place"></a>
 ### `dedup_in_place() array`
@@ -1617,7 +1620,7 @@ scores.rsort_by(s => s.pts).map(s => s.name)                // => ["Bob", "Ann",
 <a id="rsort_by_in_place"></a>
 ### `rsort_by_in_place(function fn, function ...more) array`
 
-In-place twin of `rsort_by`; all-or-nothing, as [`sort_by_in_place`](#sort_by_in_place).
+In-place twin of `rsort_by`.
 
 <a id="rsort_in_place"></a>
 ### `rsort_in_place() array`
@@ -1775,7 +1778,7 @@ people.sort_by(p => -p.age, p => p.name).map(p => p.name)   // => ["Ann", "Cy", 
 <a id="sort_by_in_place"></a>
 ### `sort_by_in_place(function fn, function ...more) array`
 
-In-place twin of `sort_by`; all-or-nothing: a function that raises, or results that cannot be compared, leave the receiver untouched.
+In-place twin of `sort_by`.
 
 <a id="sort_in_place"></a>
 ### `sort_in_place() array`
@@ -1803,7 +1806,7 @@ rows.sort_with((x, y) => x[0] < y[0] || (x[0] == y[0] && x[1] > y[1]))   // => [
 <a id="sort_with_in_place"></a>
 ### `sort_with_in_place(function before) array`
 
-In-place twin of `sort_with`; all-or-nothing: a comparator that raises or answers a non-bool leaves the receiver untouched.
+In-place twin of `sort_with`.
 
 <a id="splice"></a>
 ### `splice(int start = 0) array` / `splice(int start, int delete_count, any ...items) array`
@@ -1940,8 +1943,6 @@ a set of elements, is [`trim`](#trim).
 
 In-place twin of `trim_if`.
 
-The receiver changes only once every test has answered: a test that raises leaves it untouched.
-
 ```go
 a := [0, 1, 0]
 b := a
@@ -2011,7 +2012,7 @@ raises `invalid_value`.
 <a id="unique_by_in_place"></a>
 ### `unique_by_in_place(function fn) array`
 
-In-place twin of `unique_by`; all-or-nothing: a function that raises, or a key that is a function, leaves the receiver untouched.
+In-place twin of `unique_by`.
 
 <a id="unique_in_place"></a>
 ### `unique_in_place() array`

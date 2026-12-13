@@ -1510,6 +1510,20 @@ for c in "hello" { }           // c = rune (a symbol, not a byte)
 The two names are distinct unless both are `_`: `for k, k in m { }` is a compile error
 (`'k' used more than once in for-in`), `for _, _ in m { }` just counts.
 
+**A loop leaves the length of what it iterates alone.** A body that adds or removes elements or keys of the
+container being iterated — by any path: its members, an alias, a view — gets unspecified elements for the rest of the
+loop; nothing checks it ([P-31](design_principles.md#p-31-a-callback-leaves-its-members-receiver-alone)). A write
+that keeps the length (`xs[i] = …`, `d[k] = …` on a present key, `sort_in_place`) is fine, and the loop sees each
+element as it is when it reaches it. To change the length, iterate a copy or apply the changes after the loop:
+
+```go
+xs := [3, 1, 2]
+for i, x in xs { xs[i] = x * 10 }                           // xs is [30, 10, 20]
+for x in array(xs) { if x > 15 { xs.remove_in_place(x) } }  // xs is [10] — the loop walks a copy
+d := dict({a: 1, b: 2})
+for k in dict(d) { if d[k] > 1 { d.remove_in_place(k) } }   // d is dict({"a": 1})
+```
+
 `break` and `continue` work at the innermost loop. `return` exits the current function.
 
 ## Functions and lambdas

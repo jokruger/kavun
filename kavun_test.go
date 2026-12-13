@@ -25378,3 +25378,87 @@ out = true`, nil, true)
 		}
 	}
 }
+
+// TestDictCallbackSkipsDeletedKeys pins that a dict callback member visits only the keys still present when it
+// reaches them: a key an earlier call deleted (P-31) is neither visited nor in the result.
+func TestDictCallbackSkipsDeletedKeys(t *testing.T) {
+	const cb = `func(k, v) { require(v != undefined, k); lg.push_in_place(k); d.remove_in_place("c"); return R }`
+	for _, c := range []struct{ call, want string }{
+		{`d.keep_if(CB(true))`, `dict({a: 1, b: 2, d: 4})`},
+		{`d.remove_if(CB(false))`, `dict({a: 1, b: 2, d: 4})`},
+		{`d.keep_if_in_place(CB(true))`, `dict({a: 1, b: 2, d: 4})`},
+		{`d.remove_if_in_place(CB(false))`, `dict({a: 1, b: 2, d: 4})`},
+		{`d.count_if(CB(true))`, `3`},
+		{`d.any(CB(false))`, `false`},
+		{`d.contains_if(CB(false))`, `false`},
+		{`d.none(CB(false))`, `true`},
+		{`d.index_if(CB(false), "z")`, `"z"`},
+		{`d.all(CB(true))`, `true`},
+		{`d.contains_only_if(CB(true))`, `true`},
+		{`d.map(CB(v))`, `dict({a: 1, b: 2, d: 4})`},
+		{`d.for_each(CB(0)).len()`, `3`},
+		{`d.reduce("", func(acc, k, v) { require(v != undefined, k); lg.push_in_place(k); d.remove_in_place("c"); return acc + k })`, `"abd"`},
+	} {
+		call := c.call
+		if i := strings.Index(call, "CB("); i >= 0 {
+			j := strings.Index(call[i:], ")") + i
+			call = call[:i] + strings.ReplaceAll(cb, "R", call[i+3:j]) + call[j+1:]
+		}
+		expectRun(t, `lg := []; d := dict({a: 1, b: 2, c: 3, d: 4})
+r := `+call+`
+require(r == `+c.want+`, r)
+require(lg == ["a", "b", "d"], lg)
+out = true`, nil, true)
+	}
+}
+
+// TestAddItemBuffers pins the add members that read their items into a caller's buffer (a twin's stack array, or the
+// pure form's result directly): past the buffer's size, with mixed item kinds, and all-or-nothing on a refusal.
+func TestAddItemBuffers(t *testing.T) {
+	const try = `try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e.kind() } }(); f(); result = "NO RAISE" }
+`
+	for _, c := range []struct{ x, call, want string }{
+		{`bytes("ab")`, `push(b'c')`, `bytes("abc")`},
+		{`bytes("ab")`, `push(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, true, 'z', b'y')`, `bytes("ab") + bytes([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 1, 122, 121])`},
+		{`bytes("ab")`, `push_first(1, 2, 3, 4, 5, 6, 7, 8, 9)`, `bytes([1, 2, 3, 4, 5, 6, 7, 8, 9]) + bytes("ab")`},
+		{`bytes("ab")`, `insert(1, 1, 2, 3, 4, 5, 6, 7, 8, 9)`, `bytes("a") + bytes([1, 2, 3, 4, 5, 6, 7, 8, 9]) + bytes("b")`},
+		{`bytes("abcd")`, `splice(1, 2, 'é', "xyz", u"ü€", bytes("q"), 7, true, b'\xff', "0123456789abcdef")`,
+			`bytes("a") + bytes("éxyzü€q") + bytes([7, 1, 255]) + bytes("0123456789abcdefd")`},
+		{`bytes("abcd")`, `splice(1, 1, 'é')`, `bytes("aécd")`},
+		{`bytes("abcd")`, `splice(1, 1, "xy")`, `bytes("axycd")`},
+		{`runes("ab")`, `push('c')`, `runes("abc")`},
+		{`runes("ab")`, `push(49, 50, 51, 52, 53, 54, 55, 56, 57, 'é', b'\xff')`, `runes("ab123456789é") + runes(bytes([255]))`},
+		{`runes("ab")`, `push_first('1', '2', '3', '4', '5', '6', '7', '8', '9')`, `runes("123456789ab")`},
+		{`runes("ab")`, `insert(1, '1', '2', '3', '4', '5', '6', '7', '8', '9')`, `runes("a123456789b")`},
+		{`runes("abcd")`, `splice(1, 2, 'é', "xyz", u"ü€", bytes("q\xff"), 55, b'z', "0123456789")`,
+			`runes("aéxyzü€q") + runes(bytes([255])) + runes("7z0123456789d")`},
+		{`runes("abcd")`, `splice(1, 1, "é")`, `runes("aécd")`},
+		{`runes("abcd")`, `splice(1, 1, u"xy")`, `runes("axycd")`},
+	} {
+		m, rest, _ := strings.Cut(c.call, "(")
+		expectRun(t, `x := `+c.x+`; b := x
+p := x.`+c.call+`
+require(p == `+c.want+`, p)
+r := x.`+m+`_in_place(`+rest+`
+require(x == p && b == p && r == p, [x, p])
+out = true`, nil, true)
+	}
+	for _, c := range []struct{ x, call, kind string }{
+		{`bytes("ab")`, `push_in_place(1, 2, 3, 4, 5, 6, 7, 8, 9, 300)`, "invalid_value"},
+		{`bytes("ab")`, `push_first_in_place(1, 2, 3, 4, 5, 6, 7, 8, 9, "x")`, "invalid_argument_type"},
+		{`bytes("ab")`, `insert_in_place(1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 'é')`, "invalid_value"},
+		{`bytes("ab")`, `splice_in_place(0, 1, "0123456789abcdef", 1, 256)`, "invalid_value"},
+		{`runes("ab")`, `push_in_place('1', '2', '3', '4', '5', '6', '7', '8', '9', 55296)`, "invalid_value"},
+		{`runes("ab")`, `push_first_in_place('1', '2', '3', '4', '5', '6', '7', '8', '9', true)`, "invalid_argument_type"},
+		{`runes("ab")`, `splice_in_place(0, 1, "0123456789", 55296)`, "invalid_value"},
+		{`"ab"`, `push('1', '2', '3', '4', '5', '6', '7', '8', '9', 55296)`, "invalid_value"},
+	} {
+		expectRun(t, try+`x := `+c.x+`; b := x; c := copy(x)
+k := try(func(){ x.`+c.call+` })
+require(k == "`+c.kind+`", k)
+require(x == c && b == c, [x, c])
+out = true`, nil, true)
+	}
+	expectRun(t, `out = "ab".push('1', '2', '3', '4', '5', '6', '7', '8', '9', 'é') + "|" + "ab".push_first('é', 'x') + "|" + "ab".insert(1, '1', '2', '3', '4', '5', '6', '7', '8', '9')`,
+		nil, "ab123456789é|éxab|a123456789b")
+}
