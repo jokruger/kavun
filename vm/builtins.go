@@ -327,7 +327,7 @@ func builtinLen(vm core.VM, args []core.Value) (core.Value, error) {
 		s, _ := x.AsString()
 		return core.IntValue(core.NewStringValue(s).Len()), nil
 	}
-	if core.ModuleByType(x.Type) != nil || x.IsUserDefined() { // a module: its member count; a host type: its Len hook
+	if core.IsModule(x.Type) || x.IsUserDefined() { // a module: its member count; a host type: its Len hook
 		return core.IntValue(x.Len()), nil
 	}
 	return core.Undefined, errs.NewParameterTypeError("len", "x", lenTypes, core.DeclaredTypeName(x))

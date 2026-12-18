@@ -2,7 +2,8 @@ package compiler
 
 import (
 	"fmt"
-	"strings"
+	"math"
+	"strconv"
 
 	"github.com/jokruger/kavun/ast"
 	"github.com/jokruger/kavun/ast/expression"
@@ -70,7 +71,11 @@ func (c *Compiler) checkEnum(sc *aliasScope, i int) error {
 		seen[n.Name] = true
 		names[j] = n.Name
 	}
-	c.sb.DeclareEnum(s.TypePos, s.Name, c.loc(s.NamePos), names)
+	name := s.Name
+	if sc.exported[s.Name] && sc.decls[i].scopeEnd == core.Pos(math.MaxInt) {
+		name = c.moduleName + "." + s.Name // a source module's exported enum is named by its module, as calendar.month
+	}
+	c.sb.DeclareEnum(s.TypePos, name, c.loc(s.NamePos), names)
 	return nil
 }
 
@@ -85,16 +90,38 @@ func (c *Compiler) enumNamed(e ast.Expression) *Symbol {
 		if e.Soft {
 			return nil
 		}
-		if en := c.moduleEnum(e, e.Expr, e.Sel.(*scalar.String).Value); en != nil {
-			return moduleEnumSymbol(en)
+		own := e.Sel.(*scalar.String).Value
+		if en := c.moduleEnum(e, e.Expr, own); en != nil {
+			return moduleEnumSymbol(en, c.moduleEnumName(c.staticModule(e, e.Expr), own))
 		}
 	}
 	return nil
 }
 
-// moduleEnumSymbol is the symbol of no scope's that stands for a module's enum named through its module.
-func moduleEnumSymbol(en *core.Enum) *Symbol {
-	return &Symbol{Name: en.Name(), Scope: ScopeAlias, Index: -1, Alias: []string{en.Name()}, Enum: en}
+// moduleEnumSymbol is the symbol of no scope's that stands for a module's enum named through its module; name is
+// how a message names it (moduleEnumName).
+func moduleEnumSymbol(en *core.Enum, name string) *Symbol {
+	return &Symbol{Name: name, Scope: ScopeAlias, Index: -1, Alias: []string{name}, Enum: en}
+}
+
+// moduleEnumName answers how a message names the enum own of the module of key: the module's name and its own
+// (`calendar.month`, `geometry.status`).
+func (c *Compiler) moduleEnumName(key, own string) string {
+	return c.moduleDisplay(key) + "." + own
+}
+
+// lookupModuleEnum answers the enum own of the module of key: a builtin module's registered one, or one a source
+// module exports.
+func (c *Compiler) lookupModuleEnum(key, own string) (*core.Enum, bool) {
+	if _, src := sourcePath(key); src {
+		if m := c.moduleByKey(key); m != nil {
+			if e := m.export(own); e != nil && e.enum != nil {
+				return e.enum, true
+			}
+		}
+		return nil, false
+	}
+	return core.LookupEnum(key + "." + own)
 }
 
 // Module enums. A builtin module's enum (calendar.month, registered by core) or an embedder module's is named by the
@@ -119,10 +146,12 @@ func moduleEnumSymbol(en *core.Enum) *Symbol {
 // import("calendar")`): shared by the variable's symbol and every closure's free copy of it, so a write anywhere is
 // seen by every read.
 type moduleVar struct {
-	module  string     // the module's name
+	module  string     // the module's key: a builtin module's name, a source module's sourceKey
 	read    *core.Enum // the first enum read through the variable; nil before
+	readOwn string     // that enum's own name (`month`)
 	rest    string     // what followed that read: its element (`.may`), its conversion (`(s)`), or nothing
 	written bool       // the variable was stored into after its declaration
+	refusal error      // the first refusal of a read of a source module's exports through it, held (moduleRefusal)
 }
 
 // The refusals of a module's enum read through a module variable assigned again.
@@ -130,6 +159,7 @@ const (
 	moduleEnumReassignedMsg = "'%s' is assigned again: the enum %s is reached only through a module variable never assigned after its import"
 	moduleEnumWrittenMsg    = "'%s' is assigned again, but the enum %s is read through it: an enum is reached only through a module variable never assigned after its import"
 	moduleEnumTargetMsg     = "'%s' is an enum of module '%s': an enum is no value, and destructuring takes values"
+	moduleAliasTargetMsg    = "'%s' is a type alias of module '%s': an alias is no value, and destructuring takes values"
 	enumElementWriteMsg     = "cannot assign to %s: an element of enum '%s' is a constant"
 )
 
@@ -141,12 +171,12 @@ func (c *Compiler) moduleEnum(key ast.Node, recv ast.Expression, name string) *c
 	if module == "" {
 		return nil
 	}
-	en, ok := core.LookupEnum(module + "." + name)
+	en, ok := c.lookupModuleEnum(module, name)
 	if !ok {
 		return nil
 	}
 	if mv := c.moduleVarOf(recv); mv != nil && mv.read == nil && c.checksLiterals() {
-		mv.read = en
+		mv.read, mv.readOwn = en, name
 	}
 	return en
 }
@@ -156,13 +186,15 @@ func (c *Compiler) moduleEnum(key ast.Node, recv ast.Expression, name string) *c
 // compile of the AST as written recorded for key (moduleForms): what a rewrite made of recv does not count.
 func (c *Compiler) staticModule(key ast.Node, recv ast.Expression) string {
 	if c.moduleForms != nil && !c.recordNames {
-		return c.moduleForms[key]
+		m := c.moduleForms[key]
+		if imp, ok := unparen(recv).(*expression.Import); ok && m != "" {
+			c.importKey(imp) // a source module this compile has not compiled yet: compiled now, its exports known
+		}
+		return m
 	}
 	m := ""
 	if imp, ok := unparen(recv).(*expression.Import); ok {
-		if def, ok := core.LookupModule(imp.ModuleName); ok {
-			m = def.Name
-		}
+		m = c.importKey(imp)
 	} else if mv := c.moduleVarOf(recv); mv != nil && !mv.written {
 		m = mv.module
 	}
@@ -199,10 +231,7 @@ func unparen(e ast.Expression) ast.Expression {
 // or not it is assigned again — what a refusal of an enum read through it names. "" for anything else.
 func (c *Compiler) importedModule(e ast.Expression) string {
 	if imp, ok := unparen(e).(*expression.Import); ok {
-		if def, ok := core.LookupModule(imp.ModuleName); ok {
-			return def.Name
-		}
-		return ""
+		return c.importKey(imp)
 	}
 	if mv := c.moduleVarOf(e); mv != nil {
 		return mv.module
@@ -223,7 +252,8 @@ func (c *Compiler) enumMethodCall(node *expression.MethodCall) (*expression.Call
 		return nil, nil
 	}
 	sel := enumMethodSelector(node)
-	return &expression.Call{Func: sel, LParen: node.LParen, Args: node.Args, Ellipsis: node.Ellipsis, RParen: node.RParen}, moduleEnumSymbol(en)
+	name := c.moduleEnumName(c.staticModule(node, node.Object), node.MethodName)
+	return &expression.Call{Func: sel, LParen: node.LParen, Args: node.Args, Ellipsis: node.Ellipsis, RParen: node.RParen}, moduleEnumSymbol(en, name)
 }
 
 // enumMethodSelector answers the selector a member call names, `m.month` of `m.month(s)`.
@@ -241,9 +271,25 @@ func (c *Compiler) markModuleVariable(sym *Symbol, e ast.Expression) {
 	if !ok {
 		return
 	}
-	if def, ok := core.LookupModule(imp.ModuleName); ok {
-		sym.ModVar = &moduleVar{module: def.Name}
+	if key := c.importKey(imp); key != "" {
+		sym.ModVar = &moduleVar{module: key}
 	}
+}
+
+// importKey answers the key of the module imp imports: a builtin module's name, or the sourceKey of a source module
+// this compile has compiled (or compiles now); "" for none.
+func (c *Compiler) importKey(imp *expression.Import) string {
+	if def, ok := core.LookupModule(imp.ModuleName); ok {
+		return def.Name
+	}
+	if imp.ModuleName == "" {
+		return ""
+	}
+	m, err := c.loadSourceModule(imp)
+	if err != nil {
+		return "" // the compile of the import reports it
+	}
+	return sourceKey(m.path)
 }
 
 // moduleVarStored notes a store into sym after its declaration (assignment, compound assignment, ?=, a destructuring
@@ -258,7 +304,7 @@ func (c *Compiler) moduleVarStored(node ast.Node, sym *Symbol) error {
 	if mv.read == nil {
 		return nil
 	}
-	return c.errorHint(node, c.moduleEnumHint(mv.read, mv.rest), moduleEnumWrittenMsg, sym.Name, mv.read.Name())
+	return c.errorHint(node, c.moduleEnumHint(mv.module, mv.readOwn, mv.rest), moduleEnumWrittenMsg, sym.Name, c.moduleEnumName(mv.module, mv.readOwn))
 }
 
 // noteModuleRead records what followed the first enum read through the module variable recv (`.may`, `(s)`), for
@@ -280,11 +326,11 @@ func (c *Compiler) moduleEnumThroughValue(node *expression.Selector, rest string
 	if mv == nil || !mv.written {
 		return nil
 	}
-	en, ok := core.LookupEnum(mv.module + "." + node.Sel.(*scalar.String).Value)
-	if !ok {
+	own := node.Sel.(*scalar.String).Value
+	if _, ok := c.lookupModuleEnum(mv.module, own); !ok {
 		return nil
 	}
-	return c.errorHint(node, c.moduleEnumHint(en, rest), moduleEnumReassignedMsg, unparen(node.Expr).String(), en.Name())
+	return c.errorHint(node, c.moduleEnumHint(mv.module, own, rest), moduleEnumReassignedMsg, unparen(node.Expr).String(), c.moduleEnumName(mv.module, own))
 }
 
 // softModuleEnum refuses `m.?month` where m is a module the compiler sees and month one of its enums: a soft read
@@ -293,8 +339,9 @@ func (c *Compiler) softModuleEnum(node *expression.Selector) error {
 	if !node.Soft {
 		return nil
 	}
-	if en := c.moduleEnum(node, node.Expr, node.Sel.(*scalar.String).Value); en != nil {
-		return c.enumValueError(node, moduleEnumSymbol(en))
+	own := node.Sel.(*scalar.String).Value
+	if en := c.moduleEnum(node, node.Expr, own); en != nil {
+		return c.enumValueError(node, moduleEnumSymbol(en, c.moduleEnumName(c.staticModule(node, node.Expr), own)))
 	}
 	return nil
 }
@@ -319,10 +366,11 @@ func (c *Compiler) enumElementWrite(target ast.Expression) error {
 	}
 }
 
-// moduleEnumRef answers how a hint written here spells module m so that following it compiles: the name of a module
-// variable of m visible here and assigned nowhere in the file (`cal`); else m's own name with a binding to add when
-// that name is free in the whole file (`calendar`, with the binding `calendar := import("calendar")` to add); else
-// the import in place (`import("calendar")`), which needs no name.
+// moduleEnumRef answers how a hint written here spells the module of key m so that following it compiles: the name of
+// a module variable of m visible here and assigned nowhere in the file (`cal`); else, for a builtin module, its own
+// name with a binding to add when that name is free in the whole file (`calendar`, with the binding `calendar :=
+// import("calendar")` to add), else the import in place (`import("calendar")`), which needs no name; "" for a source
+// module no visible variable holds.
 func (c *Compiler) moduleEnumRef(m string) (ref, binding string) {
 	for _, name := range c.symbolTable.VisibleNames() {
 		sym, _, ok := c.symbolTable.Lookup(name)
@@ -333,17 +381,40 @@ func (c *Compiler) moduleEnumRef(m string) (ref, binding string) {
 			return name, ""
 		}
 	}
-	if _, _, visible := c.symbolTable.Lookup(m); !visible && c.usage[m] == nil {
-		return m, ", with " + m + " := import(\"" + m + "\")"
+	if _, src := sourcePath(m); src {
+		return "", "" // a source module is named through a module variable of it only: its import is its importer's
 	}
-	return "import(\"" + m + "\")", ""
+	name, spec := m, m
+	if _, _, visible := c.symbolTable.Lookup(name); isPlainName(name) && !visible && c.usage[name] == nil {
+		return name, ", with " + name + " := import(" + strconv.Quote(spec) + ")"
+	}
+	return "import(" + strconv.Quote(spec) + ")", ""
 }
 
-// moduleEnumHint is the hint that writes the module enum en (followed by rest: an element `.may`, a conversion `(s)`,
-// or nothing) in a form that compiles here (moduleEnumRef).
-func (c *Compiler) moduleEnumHint(en *core.Enum, rest string) string {
-	module, own, _ := strings.Cut(en.Name(), ".")
-	ref, binding := c.moduleEnumRef(module)
+// sourceEnumKey answers the key of the source module that exports en, compiled already, and the name it exports it
+// under; "" for an enum no compiled source module exports.
+func (c *Compiler) sourceEnumKey(en *core.Enum) (key, own string) {
+	root := c
+	for root.parent != nil {
+		root = root.parent
+	}
+	for path, m := range root.compiledModules {
+		for _, e := range m.exports {
+			if e.enum == en {
+				return sourceKey(path), e.name
+			}
+		}
+	}
+	return "", ""
+}
+
+// moduleEnumHint is the hint that writes the enum own of the module of key (followed by rest: an element `.may`, a
+// conversion `(s)`, or nothing) in a form that compiles here (moduleEnumRef).
+func (c *Compiler) moduleEnumHint(key, own, rest string) string {
+	ref, binding := c.moduleEnumRef(key)
+	if ref == "" {
+		return ""
+	}
 	return hint.Fit("write " + ref + "." + own + rest + binding)
 }
 
@@ -365,7 +436,11 @@ func (c *Compiler) enumSymbol(name string) *Symbol {
 
 // enumValueError is the compile error of an enum's name used as a value at node: read, passed, assigned, indexed.
 func (c *Compiler) enumValueError(node ast.Node, sym *Symbol) error {
-	return c.errorf(node, enumValueMsg, sym.Name, sym.Name, sym.Enum.Names()[0])
+	spelled := sym.Name // a module's enum is written through the module as the source reads it: `g.status.pending`
+	if sel, ok := node.(*expression.Selector); ok && c.importedModule(sel.Expr) != "" {
+		spelled = unparen(sel.Expr).String() + "." + sel.Sel.(*scalar.String).Value
+	}
+	return c.errorf(node, enumValueMsg, sym.Name, spelled, sym.Enum.Names()[0])
 }
 
 // compileEnumElement compiles status.name: the element, a constant; a name the enum does not declare is refused,

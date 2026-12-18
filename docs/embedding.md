@@ -502,7 +502,7 @@ script.DisableFileImport()
 
 // In-memory source module
 script.AddCustomModule("helpers", []byte(`
-export {add: func(a, b) { return a + b }}
+export add := func(a, b) { return a + b }
 `))
 ```
 

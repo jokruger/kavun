@@ -428,6 +428,13 @@ func NewLoadStaticEnumType(i int) bc.Instruction {
 	return bc.Instruction{Op: opcodes.LoadStaticEnum, Op1: bc.EnumType, Op3: uint32(i)}
 }
 
+// NewMakeModule replaces the record of a source module's exports on top of the stack with the module value; name is
+// the static string index of the module's name, back the distance from the start of the module value's code (the
+// first export's load) to this instruction: where a recovered exit of the module body resumes.
+func NewMakeModule(name, back int) bc.Instruction {
+	return bc.Instruction{Op: opcodes.MakeModule, Op2: uint16(back), Op3: uint32(name)}
+}
+
 // NewTypeTest replaces the top with whether it is of a type of the static TypeChecks entry index: the type test
 // `x is T`.
 func NewTypeTest(index int) bc.Instruction {

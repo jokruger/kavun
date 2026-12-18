@@ -1,7 +1,5 @@
-export {
-    fn: func(a, b) {
-        tres := import("../tres")
+export fn := func(a, b) {
+    tres := import("../tres")
 
-        return tres.fn(a, b, "dos")
-    }
+    return tres.fn(a, b, "dos")
 }

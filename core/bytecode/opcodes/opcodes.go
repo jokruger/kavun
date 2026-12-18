@@ -85,5 +85,6 @@ const (
 	LoadStaticEnum             = 76 // Push an element of a static enum; Op3 = static Enums index, Op2 = the element's position; Op1 = bytecode.EnumType: the enum's namespace value instead (the iterable of for-in, the right operand of in)
 	EnumConvert                = 77 // Convert the top to an element of a static enum, status(x), in place, raising conversion; Op3 = static Enums index
 	TypeTest                   = 78 // Replace the top with whether its value is of a type of static TypeChecks Op3, exactly (x is T): no conversion, never raising
-	// 79...255 are reserved for future use; adding one bumps the core bytecode version (minor), renumbering it (major)
+	MakeModule                 = 79 // Replace the record of a source module's exports on top with the module value; Op3 = static string index of the module's name
+	// 80...255 are reserved for future use; adding one bumps the core bytecode version (minor), renumbering it (major)
 )

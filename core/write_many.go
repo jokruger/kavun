@@ -157,7 +157,7 @@ func (d *ValueTypeDescr) TakesSelectorWrite() bool {
 // multiWriteLen answers the count of positions of a multi-write's value, raising for a value with none.
 func multiWriteLen(v Value) (int64, error) {
 	if !v.IsPositional() {
-		keyed := v.Type == value.Dict || v.Type == value.Record || moduleDefs[v.Type] != nil
+		keyed := v.Type == value.Dict || v.Type == value.Record || isModuleType(v.Type)
 		return 0, errs.NewMultiWriteValueError(v.TypeName(), keyed)
 	}
 	return v.Len(), nil

@@ -1412,7 +1412,11 @@ func (p *Parser) parseStmtList() (list []ast.Statement) {
 	}
 
 	for p.token != tokens.RBrace && p.token != tokens.EOF {
-		list = append(list, p.parseStmt())
+		s := p.parseStmt()
+		if e, ok := s.(*statement.Export); ok && e.Decl != nil {
+			list = append(list, e.Decl) // `export x := 1`: the declaration, then the export of what it declares
+		}
+		list = append(list, s)
 	}
 	return
 }
@@ -1808,6 +1812,12 @@ func (p *Parser) parseDeferStmt() ast.Statement {
 	return &statement.Invalid{From: at, To: p.safePos(x.End())}
 }
 
+// parseExportStmt parses an export statement: `export a, b` (declared names), or `export` before a declaration —
+// `export x := 1`, `export int n = 3`, `export a, b := f()`, `export type t = …` — which it answers with the
+// declaration in Decl, for parseStmtList to place before it, and the names it declares. Any other form (`export {a:
+// 1}`, `export func(x) { … }`, `export a + b`) keeps its expression in Value for the compiler, which refuses it
+// with a hint written from the module; an assignment that declares nothing (`export x = 1`, `export x++`) is
+// refused here.
 func (p *Parser) parseExportStmt() ast.Statement {
 	if p.trace {
 		defer untracep(tracep(p, "ExportStmt"))
@@ -1816,22 +1826,81 @@ func (p *Parser) parseExportStmt() ast.Statement {
 	at := p.pos
 	p.expect(tokens.Export)
 	if p.isTypeAliasHead() {
-		// `export type t = …`: a type alias is not exported, nor an enum
-		alias := p.pos
-		msg := exportAliasMsg
-		if p.isEnumDeclHead() {
-			msg = exportEnumMsg
+		decl := p.parseTypeAliasStmt()
+		a, ok := decl.(*statement.TypeAlias)
+		if !ok {
+			return decl // refused: the statement says why
 		}
-		p.error(alias, msg)
-		p.advance(stmtStart)
-		return &statement.Invalid{From: at, To: p.pos}
+		name := &expression.Identifier{Name: a.Name, NamePos: a.NamePos}
+		return &statement.Export{ExportPos: at, Names: []ast.Identifier{name}, Decl: decl}
 	}
-	x := p.parseExpr()
+	if p.isExportNameList() {
+		var names []ast.Identifier
+		names = append(names, p.parseIdent())
+		for p.token == tokens.Comma {
+			p.next()
+			names = append(names, p.parseIdent())
+		}
+		p.expectSemi()
+		return &statement.Export{ExportPos: at, Names: names}
+	}
+	start := p.pos
+	s := p.parseSimpleStmt(false)
 	p.expectSemi()
-	return &statement.Export{
-		ExportPos: at,
-		Result:    x,
+	switch s := s.(type) {
+	case *statement.Assign:
+		if s.Token != tokens.Define && !s.IsDeclaration() {
+			break
+		}
+		var names []ast.Identifier
+		for _, x := range s.LHS {
+			var id *expression.Identifier
+			switch t := x.(type) {
+			case *expression.Identifier:
+				id = t
+			case *expression.UnpackTarget:
+				id = t.Name
+			default:
+				return s // `export a.b := 1`: no declaration; the compiler refuses it as it refuses `a.b := 1`
+			}
+			if id.Name != "_" {
+				names = append(names, id)
+			}
+		}
+		if len(names) == 0 {
+			p.error(start, exportNoNameMsg)
+			return &statement.Invalid{From: at, To: p.pos}
+		}
+		return &statement.Export{ExportPos: at, Names: names, Decl: s}
+	case *statement.Expression:
+		return &statement.Export{ExportPos: at, Value: s.Expr}
+	case *statement.Invalid:
+		return s
 	}
+	p.error(start, exportFormMsg)
+	return &statement.Invalid{From: at, To: p.pos}
+}
+
+// isExportNameList reports whether the names form of an export starts at the current token: names separated by
+// commas, then the end of the statement (`export a, b`).
+func (p *Parser) isExportNameList() bool {
+	if p.token != tokens.Ident {
+		return false
+	}
+	return p.scanAhead(func(next func() token.Token) bool {
+		for {
+			switch next() {
+			case tokens.Semicolon, tokens.EOF, tokens.RBrace:
+				return true
+			case tokens.Comma:
+				if next() != tokens.Ident {
+					return false
+				}
+			default:
+				return false
+			}
+		}
+	})
 }
 
 func (p *Parser) parseSimpleStmt(forIn bool) ast.Statement {

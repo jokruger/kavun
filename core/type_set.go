@@ -52,7 +52,7 @@ func (m TypeMember) Enum() *Enum {
 // Has reports whether a value of type t can be of the member's type: for an enum member, whether t is the kind of
 // every enum (which elements of it are, holds answers).
 func (m TypeMember) Has(t uint8) bool {
-	return m.IDs.Has(t) || m.Module && moduleDefs[t] != nil
+	return m.IDs.Has(t) || m.Module && isModuleType(t)
 }
 
 // holds reports whether v is of the member's type: its type is listed, and an enum member's value is an element

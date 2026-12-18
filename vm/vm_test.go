@@ -604,7 +604,7 @@ func TestBytecodeVersions(t *testing.T) {
 	for _, old := range []core.Version{{Major: 14}, {Major: 13}, {Major: 12}, {Major: 11}, {Major: 10}, {Major: 9}, {Major: 8}, {Major: 7}, {Major: 6, Minor: 1}, {Major: 6}, {Major: 5}, {Major: 4, Minor: 5}, {Major: 4}} {
 		err = decodeBytecode(withVersions(old, core.Version{}), nil)
 		require.True(t, errors.Is(err, vm.ErrIncompatible), "%v", err)
-		require.Equal(t, "incompatible bytecode: core version "+old.String()+" (this engine: 15.0); recompile from source", err.Error())
+		require.Equal(t, "incompatible bytecode: core version "+old.String()+" (this engine: 15.1); recompile from source", err.Error())
 	}
 	// Inspect reports what Decode refuses
 	info, err := vm.Inspect(bytes.NewReader(withVersions(core.Version{Major: core0.Major + 1}, core.Version{Major: 5, Minor: 1})), nil)

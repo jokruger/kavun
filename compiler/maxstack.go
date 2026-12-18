@@ -185,6 +185,10 @@ func analyzeOp(ci bc.Instruction) stackEffect {
 	case opcodes.TypeTest:
 		e.net = 0
 
+	// Replaces the exports' record on top with the module value
+	case opcodes.MakeModule:
+		e.net = 0
+
 	// Return, no or 1 output depending on 8-bit operand
 	case opcodes.Return:
 		if ci.Op1 != 0 {

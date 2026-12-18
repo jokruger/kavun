@@ -532,12 +532,21 @@ Runtime Error: invalid_method: type string has no method uper
 
 ```go
 // math_utils.kvn
-export { square: func(x) { return x * x } }
+export square := func(x) { return x * x }
+export type size = int | float
+cube := x => x * x * x
+export cube                         // a name declared above
 
 // main.kvn
 m := import("math_utils")
-m.square(4)   // 16
+m.square(4)                         // 16
+m.size s = 2.5                      // an exported type, through the module variable
+square, cube := import("math_utils")
+c := import("math_utils").cube
 ```
+
+A module is no function (`import("m")(x)` is a compile error); `export` is written at the top level, and has no
+effect in the main script, so a module file also runs on its own.
 
 Builtin modules: `io`, `math`, `os`, `fs`, `exec`, `path`, `regex`, `clock`, `json`, `base64`, `hex`, `rand`, `fin`, `uuid`,
 `calendar`.

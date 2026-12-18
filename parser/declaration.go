@@ -53,10 +53,10 @@ const (
 	aliasDottedMsg = "a type alias is named by one plain name: a dotted name is a type a module owns"
 	// aliasListMsg refuses several names in one alias statement (`type n, m = int`)
 	aliasListMsg = "a type alias statement names one alias: write a statement for each"
-	// exportAliasMsg refuses `export type t = …`
-	exportAliasMsg = "a type alias is not exported: it names types in its own source only"
-	// exportEnumMsg refuses `export type t = enum { … }`
-	exportEnumMsg = "an enum is not exported: its type and its elements belong to its own source"
+	// exportFormMsg refuses an export of an assignment that declares nothing (`export x = 1`, `export x++`)
+	exportFormMsg = "export takes a declaration (export x := …) or the names a module declares (export x, y)"
+	// exportNoNameMsg refuses an exported declaration that declares no name (`export _ := f()`)
+	exportNoNameMsg = "the declaration exports no name: '_' declares nothing"
 	// enumPlaceMsg refuses `enum { … }` anywhere but as the whole right side of a type statement
 	enumPlaceMsg = "an enum is declared by a type statement of its own: type name = enum { … }"
 )

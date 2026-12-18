@@ -50,7 +50,8 @@ type Compiler struct {
 	allowedModules  set.Set[string] // nil: only pure builtin modules (core.ModuleDef.Pure)
 	allowAll        bool            // AllowAllModules: every builtin module, the allowedModules set ignored
 	customModules   map[string][]byte
-	compiledModules map[string]core.CompiledFunction
+	compiledModules map[string]*sourceModule   // the source modules this compile compiled, by path; kept by the root compiler
+	moduleFiles     map[string]*ast.SourceFile // the source file of each module, by path: shared by every compile of the program (moduleFile)
 	allowFileImport bool
 	loops           []*loop
 	loopIndex       int
@@ -68,8 +69,13 @@ type Compiler struct {
 	trace           io.Writer
 	indent          int
 	imports         [256]bool             // the builtin modules (type ids) the unit imports; kept by the root compiler only
+	moduleRefusals  []*moduleVar          // the module variables a refusal is held for (moduleRefusal)
 	usage           map[string]*nameUsage // how each name of the file being compiled is used (collectNameUsage): which names a hint may bind
 	moduleForms     map[ast.Node]string   // the module each module-enum form of the AST as written reads through (staticModule); nil: decide here
+	fileTable       *SymbolTable          // the symbol table of the file's top level (an export is written there)
+	fileNode        *ast.File             // the file being compiled
+	exportNames     map[string]bool       // the names the file's export statements export (exportRoot)
+	exports         []*moduleExport       // what a source module's export statements export, in order
 }
 
 // NewCompiler creates a Compiler. allowedModules is the builtin modules an import may name; nil allows only the
@@ -128,7 +134,8 @@ func NewCompiler(
 		trace:           trace,
 		allowedModules:  ms,
 		customModules:   customModules,
-		compiledModules: make(map[string]core.CompiledFunction),
+		compiledModules: make(map[string]*sourceModule),
+		moduleFiles:     make(map[string]*ast.SourceFile),
 		importFileExt:   []string{DefaultSourceFileExt},
 	}
 }
@@ -184,10 +191,15 @@ func (c *Compiler) CompileNode(node ast.Node) (err error) {
 			return err
 		}
 		c.usage = collectNameUsage(node)
+		c.fileTable, c.fileNode = c.symbolTable, node
+		c.collectExportNames(node)
 		for _, stmt := range node.Stmts {
 			if err = c.CompileNode(stmt); err != nil {
 				return err
 			}
+		}
+		if err = c.flushModuleRefusals(); err != nil {
+			return err
 		}
 
 	case ast.Expression:

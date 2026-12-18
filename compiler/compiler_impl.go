@@ -28,7 +28,6 @@ import (
 	"github.com/jokruger/kavun/errs"
 	"github.com/jokruger/kavun/internal/hint"
 	"github.com/jokruger/kavun/internal/text"
-	"github.com/jokruger/kavun/parser"
 	"github.com/jokruger/kavun/vm"
 )
 
@@ -229,6 +228,9 @@ func (c *Compiler) compileExpression(node ast.Expression, name string) (err erro
 		if err := c.moduleEnumThroughValue(node, ""); err != nil {
 			return err
 		}
+		if err := c.checkModuleRead(node.Sel, node.Expr, node.Sel.(*scalar.String).Value, node.Soft); err != nil {
+			return err // m.fooo: a name the source module does not export
+		}
 		if err = c.CompileNode(node.Expr); err != nil {
 			return err
 		}
@@ -283,6 +285,9 @@ func (c *Compiler) compileExpression(node ast.Expression, name string) (err erro
 		if id, sym := c.aliasCallee(node.Func); sym != nil {
 			return c.aliasValueError(id, sym, true) // `money(x)`: an alias converts nothing
 		}
+		if err := c.checkModuleCall(node.Func); err != nil {
+			return err // m(2): a module is no function
+		}
 		if id, ok := node.Func.(*expression.Identifier); ok {
 			if _, _, found := c.symbolTable.Lookup(id.Name); !found {
 				var arg ast.Expression
@@ -325,6 +330,9 @@ func (c *Compiler) compileExpression(node ast.Expression, name string) (err erro
 		}
 		if err := c.moduleEnumThroughValue(enumMethodSelector(node), "(s)"); err != nil {
 			return err
+		}
+		if err := c.checkModuleRead(&expression.Identifier{Name: node.MethodName, NamePos: node.MethodPos}, node.Object, node.MethodName, node.Soft); err != nil {
+			return err // m.fooo(…): a name the source module does not export
 		}
 		if node.Soft {
 			return c.compileSoftMethodCall(node)
@@ -1396,46 +1404,18 @@ func (c *Compiler) compileImportExpr(node *expression.Import) (err error) {
 			return err
 		}
 		c.addImport(def.Type)
-	} else if src, ok := c.customModules[node.ModuleName]; ok { // user module from custom source
-		compiled, err := c.compileModule(node, node.ModuleName, node.ModuleName, src, true) // named by the embedder's key
-		if err != nil {
-			return err
-		}
-		i := c.addStaticCompiledFunction(compiled)
-		_, err = c.emit(node, NewLoadStaticCompiledFunction(i))
-		if err != nil {
-			return err
-		}
-		_, err = c.emit(node, NewCallFunction(0, false))
-		if err != nil {
-			return err
-		}
-	} else if c.allowFileImport { // user module from local file
-		moduleName := node.ModuleName
-		modulePath, moduleSrc, err := c.readModuleFile(moduleName)
-		switch {
-		case errors.Is(err, errOutsideImportDir):
-			return c.errorf(node, "module '%s' is outside the import directory", moduleName)
-		case errors.Is(err, errModuleFileRead):
-			return c.errorf(node, "%s", err.Error()) // "module file read error: …"
-		case err != nil:
-			return c.moduleNotFoundError(node, moduleName, "module file path error: "+err.Error())
-		}
-		compiled, err := c.compileModule(node, modulePath, fileStem(modulePath), moduleSrc, true)
-		if err != nil {
-			return err
-		}
-		i := c.addStaticCompiledFunction(compiled)
-		_, err = c.emit(node, NewLoadStaticCompiledFunction(i))
-		if err != nil {
-			return err
-		}
-		_, err = c.emit(node, NewCallFunction(0, false))
-		if err != nil {
-			return err
-		}
 	} else {
-		return c.moduleNotFoundError(node, node.ModuleName, fmt.Sprintf("module '%s' not found", node.ModuleName))
+		m, err := c.loadSourceModule(node)
+		if err != nil {
+			return err
+		}
+		i := c.addStaticCompiledFunction(m.body)
+		if _, err = c.emit(node, NewLoadStaticCompiledFunction(i)); err != nil {
+			return err
+		}
+		if _, err = c.emit(node, NewCallFunction(0, false)); err != nil {
+			return err
+		}
 	}
 
 	return nil
@@ -1848,8 +1828,10 @@ func (c *Compiler) compileBlockStmt(node *statement.Block) (err error) {
 // check runs before the first is stored. A bare return of one typed unnamed result answers undefined, which it
 // refuses: a compile error. A named result's own stores are checked, so answering it needs no check.
 func (c *Compiler) compileReturnStmt(node *statement.Return) (err error) {
+	if c.moduleName != "" && c.scopeIndex == 0 {
+		return c.errorf(node, "%s", moduleReturnMsg) // a module's body answers its exports
+	}
 	if c.symbolTable.Parent(true) == nil {
-		// outside the function
 		return c.errorf(node, "return not allowed outside function")
 	}
 
@@ -2139,7 +2121,7 @@ func (c *Compiler) compileAssignStmt(node ast.Node, opPos core.Pos, lhs, rhs []a
 			break
 		}
 		if op == tokens.Assign || op == tokens.Define {
-			c.pendingName = targetNamePath(lhs[0])
+			c.pendingName = c.exportRoot(targetNamePath(lhs[0]), op)
 		}
 		if err := c.CompileNode(expr); err != nil {
 			return err
@@ -2309,6 +2291,11 @@ func (c *Compiler) compileNameList(node *expression.NameList) error {
 	}
 	if err := c.checkModuleKeys(node.Expr, keys, spelled, soft); err != nil {
 		return err
+	}
+	for i, n := range node.Names {
+		if err := c.checkModuleRead(keys[i], node.Expr, n.Name, n.Soft); err != nil {
+			return err // import("mod").(foo, bar): a name the source module does not export
+		}
 	}
 	if err := c.CompileNode(node.Expr); err != nil {
 		return err
@@ -2869,8 +2856,43 @@ func (c *Compiler) compileUnpackStmt(node ast.Node, lhs, rhs []ast.Expression, o
 			if t.Name == "" || t.Kind == core.UnpackRest {
 				continue
 			}
-			if en, ok := core.LookupEnum(module + "." + t.Name); ok { // `month, weekday := import("calendar")`: an enum is no value
-				return c.errorHint(lhs[i], c.moduleEnumHint(en, ""), moduleEnumTargetMsg, t.Name, module)
+			if _, ok := c.lookupModuleEnum(module, t.Name); ok { // `month, weekday := import("calendar")`: an enum is no value
+				return c.errorHint(lhs[i], c.moduleEnumHint(module, t.Name, ""), moduleEnumTargetMsg, t.Name, c.moduleDisplay(module))
+			}
+			if m := c.moduleByKey(module); m != nil {
+				if e := m.export(t.Name); e != nil && e.isType { // `shape := import("geometry")`: an alias is no value
+					// a source module's type is written through a module variable of it only; dropping the target
+					// keeps a destructuring only when two values remain (one target binds the whole module)
+					values := 0
+					for _, o := range targets {
+						if o.Name != "" && o.Kind != core.UnpackRest && (m.export(o.Name) == nil || !m.export(o.Name).isType) {
+							values++
+						}
+					}
+					h := ""
+					if ref, _ := c.moduleEnumRef(module); ref != "" && values >= 2 {
+						h = hint.Fit("drop " + t.Name + " and write the type through the module: " + ref + "." + t.Name + " x = …")
+					}
+					return c.errorHint(lhs[i], h, moduleAliasTargetMsg, t.Name, m.name)
+				}
+			}
+		}
+	}
+	if m := c.seenSourceModule(rhs[0]); m != nil {
+		for i, t := range targets {
+			switch {
+			case t.Kind == core.UnpackRest && t.Name != "":
+				if err := c.moduleRefusal(rhs[0], c.errorf(lhs[i], moduleRestMsg, m.name)); err != nil {
+					return err
+				}
+			case t.Kind == core.UnpackOne && t.Name != "" && !t.Soft && m.export(t.Name) == nil:
+				h := ""
+				if hint.Quotable(t.Name) {
+					h = hint.DidYouMean(t.Name, m.names(false))
+				}
+				if err := c.moduleRefusal(rhs[0], c.errorHint(lhs[i], h, moduleNoMemberMsg, m.name, t.Name)); err != nil {
+					return err
+				}
 			}
 		}
 	}
@@ -3013,7 +3035,7 @@ func (c *Compiler) compileParallelAssignStmt(node ast.Node, lhs, rhs []ast.Expre
 				continue
 			}
 		}
-		c.pendingName = names[i] // positional: each value is bound to its own name ("" for '_')
+		c.pendingName = c.exportRoot(names[i], op) // positional: each value is bound to its own name ("" for '_')
 		if err := c.CompileNode(expr); err != nil {
 			return err
 		}
@@ -3081,33 +3103,6 @@ func (c *Compiler) compileParallelAssignStmt(node ast.Node, lhs, rhs []ast.Expre
 	return nil
 }
 
-func (c *Compiler) compileExportStmt(node *statement.Export) (err error) {
-	// export statement must be in top-level scope
-	if c.scopeIndex != 0 {
-		return c.errorf(node, "export not allowed inside function")
-	}
-
-	// export statement is simply ignore when compiling non-module code (a module's compiler has a parent, or — the
-	// pre-optimization compile of a module — the module's name)
-	if c.parent == nil && c.moduleName == "" {
-		return nil
-	}
-	c.pendingName = c.moduleName // export is a root: the module's name heads the path of what it exports
-	if err = c.CompileNode(node.Result); err != nil {
-		return err
-	}
-	_, err = c.emit(node, NewImmutable(true))
-	if err != nil {
-		return err
-	}
-	_, err = c.emit(node, NewReturn(true))
-	if err != nil {
-		return err
-	}
-
-	return nil
-}
-
 func (c *Compiler) checkCyclicImports(node ast.Node, modulePath string) error {
 	if c.modulePath == modulePath {
 		return c.errorf(node, "cyclic module import: %s", modulePath)
@@ -3115,76 +3110,6 @@ func (c *Compiler) checkCyclicImports(node ast.Node, modulePath string) error {
 		return c.parent.checkCyclicImports(node, modulePath)
 	}
 	return nil
-}
-
-// compileModule compiles a module from source code and returns the compiled function of the module.
-// moduleName is the module's name: the root of its exports' names and its body's name (see moduleFileName).
-func (c *Compiler) compileModule(node ast.Node, modulePath, moduleName string, src []byte, isFile bool) (core.CompiledFunction, error) {
-	var cf core.CompiledFunction
-
-	if err := c.checkCyclicImports(node, modulePath); err != nil {
-		return cf, err
-	}
-
-	var exists bool
-	cf, exists = c.loadCompiledModule(modulePath)
-	if exists {
-		return cf, nil
-	}
-
-	modFile := c.file.Set().AddFile(modulePath, -1, len(src))
-	p := parser.NewParser(modFile, src, nil)
-	f, err := p.ParseFile()
-	if err != nil {
-		return cf, err
-	}
-	f, _ = desugarPlaceholders(f).(*ast.File)
-	if err := c.lowerDeclarations(f); err != nil {
-		return cf, err
-	}
-
-	if err := c.validatePreOptimization(modFile, modulePath, moduleName, f, c.moduleSymbolTable(), isFile); err != nil {
-		return cf, err
-	}
-
-	file, err := c.Optimize(f)
-	if err != nil {
-		return cf, err
-	}
-
-	// compile module
-	symbolTable := c.moduleSymbolTable()
-	moduleCompiler := c.fork(modFile, modulePath, symbolTable, isFile)
-	moduleCompiler.moduleName = moduleName
-	if err := moduleCompiler.CompileNode(file); err != nil {
-		return cf, err
-	}
-
-	// code optimization
-	if err := moduleCompiler.optimizeFunc(node); err != nil {
-		return cf, err
-	}
-
-	t := moduleCompiler.Bytecode().MainFunction // a fresh proto, owned here: its Info is the module body's
-	t.NumLocals = symbolTable.MaxSymbols()
-	cf = *t
-	c.storeCompiledModule(modulePath, cf)
-	return cf, nil
-}
-
-func (c *Compiler) loadCompiledModule(modulePath string) (cf core.CompiledFunction, ok bool) {
-	if c.parent != nil {
-		return c.parent.loadCompiledModule(modulePath)
-	}
-	cf, ok = c.compiledModules[modulePath]
-	return
-}
-
-func (c *Compiler) storeCompiledModule(modulePath string, cf core.CompiledFunction) {
-	if c.parent != nil {
-		c.parent.storeCompiledModule(modulePath, cf)
-	}
-	c.compiledModules[modulePath] = cf
 }
 
 func (c *Compiler) enterLoop() *loop {
@@ -3253,6 +3178,7 @@ func (c *Compiler) fork(file *ast.SourceFile, modulePath string, symbolTable *Sy
 	child.funcNames = c.funcNames
 	child.recordNames = c.recordNames
 	child.moduleForms = c.moduleForms
+	child.moduleFiles = c.moduleFiles
 	child.usage = c.usage
 	child.allowAll = c.allowAll
 	child.allowFileImport = c.allowFileImport
@@ -3309,6 +3235,7 @@ func (c *Compiler) validatePreOptimization(file *ast.SourceFile, modulePath, mod
 	shadow.moduleName = moduleName
 	shadow.funcNames = c.funcNames
 	shadow.moduleForms = c.moduleForms
+	shadow.moduleFiles = c.moduleFiles
 	shadow.recordNames = true
 	return shadow.CompileNode(node)
 }

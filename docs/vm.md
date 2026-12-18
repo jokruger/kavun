@@ -245,7 +245,7 @@ little-endian:
   as it did —, a new field of `Bytecode`/`core.CompiledFunction` — its
   `core.FunctionProto` and `core.FuncInfo` included — or a change to an existing field of any of them or of
   `core.Static`, the envelope or gob format). A behaviour fix bumps nothing.
-  This engine's core version is 15.0.
+  This engine's core version is 15.1.
 - **host version** — `core.SetHostVersion`, the embedder's, by the same two rules for its own types, modules and
   grant policy. `0.0` means unset, which is legal only while no embedder type, module or enum is registered.
 
@@ -391,6 +391,19 @@ error (`vm.ErrNotBytecode`). Two opcodes read the pool:
 | `LoadStaticEnum` (76) | `bytecode.EnumType` (bit 0) | the element's position | the `Enums` index | pushes the element; with `EnumType`, the enum's namespace value instead — the operand `for … in status`, `x in status`, `len(status)`, `keys(status)` and `values(status)` take, which no other form produces |
 | `EnumConvert` (77) | — | — | the `Enums` index | replaces the top of the stack with the element its text names (`status(x)`), or raises `conversion` |
 
+A source module's exported enum is one declaration, so one entry, however often the module is imported: every
+importer's element points at it.
+
+A source module's body is a compiled function (below) that the import calls; it ends by building the module value
+from the names it exports, each frozen, and returning it:
+
+| opcode | `Op1` | `Op2` | `Op3` | does |
+| --- | --- | --- | --- | --- |
+| `MakeModule` (79) | — | the distance back to the first instruction of the module value's code (the first export's load, or `MakeRecord`) | the `Strings` index of the module's name | replaces the record on top of the stack (export name → value, built by `MakeRecord`) with a source-module value of type id 39 (`module`) answering those names as its members |
+
+A raise that a top-level `defer` of the module recovers resumes the body at the start of that code (`Op2` back from
+`MakeModule`), with an empty operand stack: the import answers the module, its exports as they stand.
+
 `CompiledFunctions` holds one entry per function literal (and per imported source module's body): a
 `core.CompiledFunction` whose `*core.FunctionProto` carries everything static — with a nil `Free`:
 
@@ -428,7 +441,7 @@ replaced); the module functions removed before it (from `math`, `rand`,
 | --- | --- |
 | 0–15 | data-only primitives: `undefined` 0 (must be zero), `bool`, `byte`, `rune`, `int`, `float`, `date`; the rest reserved. Contiguous from 0: only these go into the static pool as primitives |
 | 16–31 | internal values and callables: value pointer, builtin function, builtin closure, compiled function, bound member, format spec |
-| 32–47 | heap scalars: `string`, `decimal`, `time`, `error`, `uuid`, `regex`, `enum` (38) |
+| 32–47 | heap scalars: `string`, `decimal`, `time`, `error`, `uuid`, `regex`, `enum` (38), source module (39, Kavun type `module`) |
 | 48–79 | containers: `array`, `dict`, `record`, `range`, `bytes`, `runes`; the rest reserved for planned containers and vectors |
 | 80–111 | iterators, each at its container's id + 32 |
 | 112–143 | builtin module types |

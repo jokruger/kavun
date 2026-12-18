@@ -1577,8 +1577,8 @@ func MissError(v Value, k Value, selector bool) error {
 			e := errs.NewKeyNotFoundError("field access", k.String(), v.TypeName())
 			e.Hint = recordFieldHint(name)
 			return e
-		case moduleDefs[v.Type] != nil:
-			return newModuleNoMemberError(errs.KindInvalidSelector, v.Type, moduleName(v), name, false)
+		case isModuleType(v.Type):
+			return newModuleNoMemberErrorOf(errs.KindInvalidSelector, v, name, false)
 		case v.Type == value.Dict:
 			e := errs.NewInvalidSelectorError(v.TypeName(), name) // a dict's selector reads members, never keys
 			e.Hint = dictSelectorHint(name)
@@ -1606,9 +1606,9 @@ func MissError(v Value, k Value, selector bool) error {
 		e := errs.NewKeyNotFoundError("key access", k.String(), v.TypeName())
 		e.Hint = keyMissHint(v.Type, text, ok && written)
 		return e
-	case moduleDefs[v.Type] != nil:
+	case isModuleType(v.Type):
 		name, _ := k.AsString()
-		return newModuleNoMemberError(errs.KindInvalidSelector, v.Type, moduleName(v), name, true) // m["name"] misses as m.name
+		return newModuleNoMemberErrorOf(errs.KindInvalidSelector, v, name, true) // m["name"] misses as m.name
 	}
 	return errs.NewKeyNotFoundError("index access", k.String(), v.TypeName())
 }

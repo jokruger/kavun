@@ -1980,6 +1980,9 @@ func (v *VM) run() {
 		case opcodes.TypeTest:
 			v.stack[v.sp-1] = core.BoolValue(v.static.TypeChecks[v.curInsts[v.ip].Op3].Set.Holds(v.stack[v.sp-1]))
 
+		case opcodes.MakeModule:
+			v.stack[v.sp-1] = core.NewSourceModuleValue(v.static.Strings[v.curInsts[v.ip].Op3], v.stack[v.sp-1])
+
 		default:
 			v.err = errs.NewInternalError(fmt.Sprintf("unknown opcode: %d", v.curInsts[v.ip]))
 			return

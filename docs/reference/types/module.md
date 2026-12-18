@@ -18,8 +18,8 @@ math.pi                // => 3.141592653589793 — a constant member
 format(math)           // `import("math")` — it renders as the expression that answers it
 ```
 
-A source module (`import("./helpers")`, or one added with `Script.AddCustomModule`) is not a `module` value: it
-answers whatever it `export`s, frozen — a record keeps record rules. See
+A source module (`import("./helpers")`, or one added with `Script.AddCustomModule`) is a `module` value too: its
+members are the names it `export`s, each frozen, beside the members every module answers. See
 [language.md § Modules](../../language.md#modules).
 
 Which builtin modules a script may import is the host's decision. By default only the **pure** ones (they only

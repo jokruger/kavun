@@ -32,7 +32,7 @@ const (
 )
 
 // builtinTypeNames maps each builtin type name to its ids: one id for most, the four callable kinds for `function`,
-// none for `module` (a module type joins it as it registers).
+// the source modules' kind for `module` (a builtin module type joins it as it registers).
 var builtinTypeNames = map[string][]uint8{
 	UndefinedName: {Undefined},
 	BoolName:      {Bool},
@@ -54,7 +54,7 @@ var builtinTypeNames = map[string][]uint8{
 	RegexName:     {Regex},
 	ErrorName:     {Error},
 	FunctionName:  {CompiledFunction, BuiltinFunction, BuiltinClosure, BoundMember},
-	ModuleName:    nil,
+	ModuleName:    {SourceModule},
 	EnumName:      {Enum},
 }
 

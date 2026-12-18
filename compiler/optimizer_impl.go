@@ -296,8 +296,9 @@ func walkStmt(s ast.Statement, stmtFn stmtRewriteFn, exprFn exprRewriteFn) (ast.
 		}
 
 	case *statement.Export:
-		if exprFn != nil || stmtFn != nil {
-			n.Result, c = walkExprWithStmt(n.Result, stmtFn, exprFn)
+		// the names are never rewritten: an export reads the variable itself, whatever a pass knows of its value
+		if n.Value != nil && (exprFn != nil || stmtFn != nil) {
+			n.Value, c = walkExprWithStmt(n.Value, stmtFn, exprFn)
 			changed = changed || c
 		}
 
@@ -1059,7 +1060,16 @@ func collectNameUsage(root ast.Node) map[string]*nameUsage {
 			}
 
 		case *statement.Export:
-			walkE(n.Result, true)
+			// an exported name is read when the module answers its exports, at the end of its body: a read no
+			// propagation may replace, which keeps the declaration
+			for _, id := range n.Names {
+				u := get(id.String())
+				u.reads++
+				u.addressed = true
+			}
+			if n.Value != nil {
+				walkE(n.Value, true)
+			}
 
 		case *statement.Defer:
 			inDefer++

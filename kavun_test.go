@@ -456,9 +456,9 @@ func expectRun(t *testing.T, input string, opts *testOpts, expected any) {
 		require.Equal(t, e, a, "\n"+strings.Join(trace, "\n"))
 	}
 
-	// second pass: run the code as import module
+	// second pass: run the code as an imported module, which exports out
 	if !opts.skip2ndPass {
-		file := parse(t, `out = import("__code__")`)
+		file := parse(t, `out = import("__code__").out`)
 		if file == nil {
 			return
 		}
@@ -1502,7 +1502,7 @@ func TestLiteralChecks(t *testing.T) {
 		s := kavun.NewScript([]byte(src))
 		s.SetOptimizationConfig(oc)
 		s.SetBindings("out")
-		s.AddCustomModule("script_mod", []byte(`export {a: 1}`)) // a module that is not builtin
+		s.AddCustomModule("script_mod", []byte(`export a := 1`)) // a module that is not builtin
 		c, err := s.Compile()
 		if err != nil {
 			return "", err
@@ -1581,8 +1581,8 @@ func TestLiteralChecks(t *testing.T) {
 			`n := "zz"; out = import("math")[n]`:                             "!invalid_selector",
 			`m := import("math"); out = m["zz"]`:                             "!invalid_selector",
 			`out = import("math").zz`:                                        "!invalid_selector",
-			`out = import("script_mod")["zz"]`:                               "!key_not_found",
-			`out = import("script_mod")["a", "zz"]`:                          "!key_not_found",
+			`out = import("script_mod")["zz"]`:                               "!invalid_selector",
+			`out = import("script_mod")["a", "zz"]`:                          "!invalid_selector",
 			`out = format(import("math")["pi"] > 3)`:                         "true",
 		} {
 			full := "try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = \"!\" + e.kind() } }(); result = f() }\n" +
@@ -7409,12 +7409,13 @@ func TestUnpack(t *testing.T) {
 	expectError(t, `m := import("math"); pi, ...r := m`, nil, "invalid_unpack_type: cannot destructure module 'math' with a rest target: a module cannot be narrowed")
 	expectRun(t, `m := import("math"); out = func() any r { defer func() { r = recover().kind() }(); a, nope := m }()`, nil, "invalid_selector")
 	expectRun(t, `m := import("math"); out = func() any r { defer func() { r = recover().kind() }(); r = m.nope }()`, nil, "invalid_selector")
-	// a script module answers what it exports - a record unpacks as a record (a missing key raises)
-	expectRun(t, `a, b := import("mod"); out = [a, b]`, Opts().Module("mod", `export {a: 1, b: 2}`), ARR{1, 2})
-	expectError(t, `a, b := import("mod")`, Opts().Module("mod", `export {a: 1}`), `key_not_found: (key access) "b" not found in immutable-record`)
-	expectRun(t, `a, ...r := import("mod"); out = [a, format(r)]`, Opts().Module("mod", `export {a: 1, b: 2}`), ARR{1, `{"b": 2}`})
-	expectRun(t, `a, ...r := import("mod"); out = r`, Opts().Module("mod", `export [1, 2]`), ARR{2})
-	expectError(t, `a, b := import("mod")`, Opts().Module("mod", `export 5`), "cannot destructure value of type int")
+	// a source module destructures by name as a builtin one does (the compile errors on import("<source module>")
+	// are TestModules'); a module value the compiler cannot follow raises
+	srcMod := Opts().Module("mod", `export a := 1; export b := 2`)
+	expectRun(t, `a, b := import("mod"); out = [a, b]`, srcMod, ARR{1, 2})
+	expectRun(t, `a, ?c := import("mod"); out = [a, c]`, srcMod, ARR{1, core.Undefined})
+	expectError(t, `f := func(m) { a, c := m }; f(import("mod"))`, srcMod, "invalid_selector: module 'mod' has no member 'c'")
+	expectError(t, `f := func(m) { a, ...r := m }; f(import("mod"))`, srcMod, "invalid_unpack_type: cannot destructure module 'mod' with a rest target: a module cannot be narrowed")
 
 	// a value with neither positions nor names raises
 	expectError(t, `a, b := 5`, nil, "invalid_unpack_type: cannot destructure value of type int, expected a value with positions (array, string, bytes, runes, range) or names (dict, record, module)")
@@ -13765,10 +13766,11 @@ func TestTypeAliases(t *testing.T) {
 		expectRun(t, `type format = string; format s = "a"; out = s + string(1)`, nil, "a1")
 	})
 
-	t.Run("not_exported", func(t *testing.T) {
-		refused(t, `export type t = int`, "a type alias is not exported: it names types in its own source only", "", "1:8")
-		// a module's own alias works inside the module
-		opts := Opts().Module("geo", `type coord = int | float; mk := func(coord x, coord y) { return [x, y] }; export {mk: mk}`)
+	t.Run("exported", func(t *testing.T) {
+		// export in the main script has no effect; a module's own alias works inside the module, and an exported one
+		// is written through the module variable (TestModules)
+		expectRun(t, `export type t = int; t x = 1; out = x`, nil, 1)
+		opts := Opts().Module("geo", `type coord = int | float; export mk := func(coord x, coord y) { return [x, y] }`)
 		for _, o := range []*testOpts{opts, opts.Optimize(compiler.O3())} {
 			expectRun(t, `out = import("geo").mk(1, 2.5)`, o, ARR{1, 2.5})
 		}
@@ -13837,7 +13839,7 @@ func TestEnums(t *testing.T) {
 		refused(t, `f := func(enun s) {}`, "unknown type 'enun'", "", "")
 		_, err := kavun.NewScript([]byte(`out = 1`), "enum limit").Compile()
 		require.True(t, err != nil && strings.Contains(err.Error(), kind), "%v", err)
-		refused(t, `export type t = enum { a }`, "an enum is not exported: its type and its elements belong to its own source", "", "1:8")
+		expectRun(t, `export type t = enum { a }; out = string(t.a)`, nil, "a")
 	})
 
 	t.Run("scope", func(t *testing.T) {
@@ -14455,7 +14457,7 @@ out = [string(cal.month.may), f(), g(2), h(), string(calendar.weekday.monday)]`,
 		}
 		// an enum is no value: alone, through any module form
 		refused(t, cal+`x := calendar.month`, "'calendar.month' is an enum type: it names a type and its elements (calendar.month.january) and is no value", "", "")
-		refused(t, `x := [import("calendar").weekday]`, "'calendar.weekday' is an enum type: it names a type and its elements (calendar.weekday.monday) and is no value", "", "")
+		refused(t, `x := [import("calendar").weekday]`, `'calendar.weekday' is an enum type: it names a type and its elements (import("calendar").weekday.monday) and is no value`, "", "")
 		refused(t, cal+`f := func(x) { return x }; f(calendar.frequency)`, "'calendar.frequency' is an enum type: it names a type and its elements (calendar.frequency.annual) and is no value", "", "")
 		refused(t, cal+`x := calendar.month.mayy`, "enum 'calendar.month' has no element 'mayy'", "did you mean may?", "")
 		refused(t, cal+`x := calendar.month.may in calendar.month`, "'in' tests a name against enum 'calendar.month': an element is no name", "test its name: string(calendar.month.may) in calendar.month", "")
@@ -15526,27 +15528,27 @@ a()`,
 		nil, "Runtime Error: invalid_binary_operator: int + string\n\tat test:4:4 in a\n\tat test:6:2 in test")
 
 	expectError(t, `a := 5
-a + import("mod1")`, Opts().Module(
-		"mod1", `export "foo"`,
+a + import("mod1").s`, Opts().Module(
+		"mod1", `export s := "foo"`,
 	), ": invalid_binary_operator: int + string\n\tat test:2:3 in test")
 
-	expectError(t, `a := import("mod1")()`,
+	expectError(t, `a := import("mod1").f()`,
 		Opts().Module(
 			"mod1", `
-export func() {
+export f := func() {
 	b := 5
 	return b + "foo"
-}`), "Runtime Error: invalid_binary_operator: int + string\n\tat mod1:4:11 in mod1\n\tat test:1:20 in test")
+}`), "Runtime Error: invalid_binary_operator: int + string\n\tat mod1:4:11 in mod1.f\n\tat test:1:21 in test")
 
-	expectError(t, `a := import("mod1")()`,
+	expectError(t, `a := import("mod1").r`,
 		Opts().Module(
-			"mod1", `export import("mod2")()`).
+			"mod1", `export r := import("mod2").f()`).
 			Module(
 				"mod2", `
-export func() {
+export f := func() {
 	b := 5
 	return b + "foo"
-}`), "Runtime Error: invalid_binary_operator: int + string\n\tat mod2:4:11 in mod2\n\tat mod1:1:22 in mod1\n\tat test:1:6 in test")
+}`), "Runtime Error: invalid_binary_operator: int + string\n\tat mod2:4:11 in mod2.f\n\tat mod1:1:28 in mod1\n\tat test:1:6 in test")
 
 	expectError(t, `a := [1, 2, 3]; b := a[:"invalid"];`, nil, "Runtime Error: invalid_index_type: (slice) expected int, got string")
 
@@ -15608,7 +15610,7 @@ func TestVMErrorUnwrap(t *testing.T) {
 
 func TestO3_ModuleExportBindingsAreNotEliminated(t *testing.T) {
 	expectRun(t,
-		`out = import("iface_mod")`,
+		`out = import("iface_mod").res`,
 		Opts().Module("iface_mod", `
 res := 6 * 7
 export res
@@ -15639,58 +15641,48 @@ func TestCustomBuiltin(t *testing.T) {
 }
 
 func TestUserModules(t *testing.T) {
-	// export none
-	expectRun(t, `out = import("mod1")`,
-		Opts().Module("mod1", `fn := func() { return 5.0 }; a := 2`),
-		core.Undefined)
+	// a module exporting nothing is a module with no members
+	expectRun(t, `out = len(import("mod1"))`,
+		Opts().Module("mod1", `fn := func() { return 5.0 }; a := 2`), 0)
+	expectRun(t, `out = type_name(import("mod0"))`, Opts().Module("mod0", ``), "module")
 
-	// export values
-	expectRun(t, `out = import("mod1")`,
-		Opts().Module("mod1", `export 5`), 5)
-	expectRun(t, `out = import("mod1")`,
-		Opts().Module("mod1", `export "foo"`), "foo")
+	// exported values
+	expectRun(t, `out = import("mod1").a`, Opts().Module("mod1", `export a := 5`), 5)
+	expectRun(t, `out = import("mod1").s`, Opts().Module("mod1", `export s := "foo"`), "foo")
+	expectRun(t, `out = import("mod1").xs`, Opts().Module("mod1", `export xs := [1, 2, 3]`), ARR{1, 2, 3})
+	expectRun(t, `out = import("mod1").r`, Opts().Module("mod1", `export r := {a: 1, b: 2}`), MAP{"a": 1, "b": 2})
 
-	// export compound types
-	expectRun(t, `out = import("mod1")`, Opts().Module("mod1", `export [1, 2, 3]`), ARR{1, 2, 3})
-	expectRun(t, `out = import("mod1")`, Opts().Module("mod1", `export {a: 1, b: 2}`), MAP{"a": 1, "b": 2})
+	// a module is read-only, and what it exports is frozen
+	expectError(t, `m1 := import("mod1"); m1.r = 5`, Opts().Module("mod1", `export r := {a: 1, b: 2}`), "not_assignable: module 'mod1' is read-only: cannot assign member 'r'")
+	expectError(t, `m1 := import("mod1"); m1.r.a = 5`, Opts().Module("mod1", `export r := {a: 1, b: 2}`), "not_assignable: type immutable-record does not support assignment via indexing or field access")
+	expectError(t, `m1 := import("mod1"); m1.xs[1] = 5`, Opts().Module("mod1", `export xs := [1, 2, 3]`), "not_assignable: type immutable-array does not support assignment via indexing or field access")
 
-	// export value is immutable
-	expectError(t, `m1 := import("mod1"); m1.a = 5`, Opts().Module("mod1", `export {a: 1, b: 2}`), "not_assignable: type immutable-record does not support assignment via indexing or field access")
-	expectError(t, `m1 := import("mod1"); m1[1] = 5`, Opts().Module("mod1", `export [1, 2, 3]`), "not_assignable: type immutable-array does not support assignment via indexing or field access")
+	// the module value is built at the end of its body: an exported variable answers its last value
+	expectRun(t, `out = import("mod1").a`, Opts().Module("mod1", `a := 10; export a; a = 20`), 20)
 
-	// code after export statement will not be executed
-	expectRun(t, `out = import("mod1")`,
-		Opts().Module("mod1", `a := 10; export a; a = 20`), 10)
-	expectRun(t, `out = import("mod1")`,
-		Opts().Module("mod1", `a := 10; export a; a = 20; export a`), 10)
-
-	// export function
-	expectRun(t, `out = import("mod1")()`,
-		Opts().Module("mod1", `export func() { return 5.0 }`), 5.0)
-	// export function that reads module-global variable
-	expectRun(t, `out = import("mod1")()`,
-		Opts().Module("mod1", `a := 1.5; export func() { return a + 5.0 }`), 6.5)
-	// export function that read local variable
-	expectRun(t, `out = import("mod1")()`,
-		Opts().Module("mod1", `export func() { a := 1.5; return a + 5.0 }`), 6.5)
-	// export function that read free variables
-	expectRun(t, `out = import("mod1")()`,
-		Opts().Module("mod1", `export func() { a := 1.5; return func() { return a + 5.0 }() }`), 6.5)
+	// exported functions are called through the module
+	expectRun(t, `out = import("mod1").f()`, Opts().Module("mod1", `export f := func() { return 5.0 }`), 5.0)
+	// ... reading a module-level variable
+	expectRun(t, `out = import("mod1").f()`, Opts().Module("mod1", `a := 1.5; export f := func() { return a + 5.0 }`), 6.5)
+	// ... a local variable
+	expectRun(t, `out = import("mod1").f()`, Opts().Module("mod1", `export f := func() { a := 1.5; return a + 5.0 }`), 6.5)
+	// ... a free variable
+	expectRun(t, `out = import("mod1").f()`, Opts().Module("mod1", `export f := func() { a := 1.5; return func() { return a + 5.0 }() }`), 6.5)
 
 	// recursive function in module
-	expectRun(t, `out = import("mod1")`,
+	expectRun(t, `out = import("mod1").r`,
 		Opts().Module(
 			"mod1", `
 a := func(x) {
 	return if x == 0 then 0 else x + a(x-1)
 }
 
-export a(5)
+export r := a(5)
 `), 15)
-	expectRun(t, `out = import("mod1")`,
+	expectRun(t, `out = import("mod1").r`,
 		Opts().Module(
 			"mod1", `
-export func() {
+export r := func() {
 	a := func(x) {
 		return if x == 0 then 0 else x + a(x-1)
 	}
@@ -15699,23 +15691,23 @@ export func() {
 }()
 `), 15)
 
-	// (main) -> mod1 -> mod2
-	expectRun(t, `out = import("mod1")()`,
-		Opts().Module("mod1", `export import("mod2")`).
-			Module("mod2", `export func() { return 5.0 }`),
+	// (main) -> mod1 -> mod2: a module bound to a name is exported like any value
+	expectRun(t, `out = import("mod1").m2.f()`,
+		Opts().Module("mod1", `m2 := import("mod2"); export m2`).
+			Module("mod2", `export f := func() { return 5.0 }`),
 		5.0)
 	// (main) -> mod1 -> mod2
 	//        -> mod2
-	expectRun(t, `import("mod1"); out = import("mod2")()`,
-		Opts().Module("mod1", `export import("mod2")`).
-			Module("mod2", `export func() { return 5.0 }`),
+	expectRun(t, `import("mod1"); out = import("mod2").f()`,
+		Opts().Module("mod1", `export m2 := import("mod2")`).
+			Module("mod2", `export f := func() { return 5.0 }`),
 		5.0)
 	// (main) -> mod1 -> mod2 -> mod3
 	//        -> mod2 -> mod3
-	expectRun(t, `import("mod1"); out = import("mod2")()`,
-		Opts().Module("mod1", `export import("mod2")`).
-			Module("mod2", `export import("mod3")`).
-			Module("mod3", `export func() { return 5.0 }`),
+	expectRun(t, `import("mod1"); out = import("mod2").m3.f()`,
+		Opts().Module("mod1", `export m2 := import("mod2")`).
+			Module("mod2", `export m3 := import("mod3")`).
+			Module("mod3", `export f := func() { return 5.0 }`),
 		5.0)
 
 	// cyclic imports
@@ -15743,34 +15735,38 @@ export func() {
 	expectError(t, `import("mod1")`,
 		Opts().Module("mod1", `import("mod2")`), "module 'mod2' not found")
 
-	// module export is deeply immutable: a nested container reachable through it is protected too, not just
-	// the top-level exported value.
-	expectError(t, `m1 := import("mod1"); m1.a.b = 5`,
-		Opts().Module("mod1", `export {a: {b: 3}}`),
+	// what a module exports is deeply frozen: a nested container reachable through it is protected too
+	expectError(t, `m1 := import("mod1"); m1.r.a.b = 5`,
+		Opts().Module("mod1", `export r := {a: {b: 3}}`),
 		"not_assignable: type immutable-record does not support assignment via indexing or field access")
-	// protection reaches arbitrarily deep (array nested two levels down inside a record), not just one level.
-	expectError(t, `m1 := import("mod1"); m1.a.b[0] = 99`,
-		Opts().Module("mod1", `export {a: {b: [1, 2, 3]}}`),
+	expectError(t, `m1 := import("mod1"); m1.r.a.b[0] = 99`,
+		Opts().Module("mod1", `export r := {a: {b: [1, 2, 3]}}`),
 		"not_assignable: type immutable-array does not support assignment via indexing or field access")
-	expectRun(t, `m1 := import("mod1"); out = is_immutable(m1.a.b)`,
-		Opts().Module("mod1", `export {a: {b: [1, 2, 3]}}`), true)
+	expectRun(t, `m1 := import("mod1"); out = is_immutable(m1.r.a.b)`,
+		Opts().Module("mod1", `export r := {a: {b: [1, 2, 3]}}`), true)
 
 	// make sure module has same builtin functions
-	expectRun(t, `out = import("mod1")`,
-		Opts().Module("mod1", `export func() { return type_name(0) }()`),
+	expectRun(t, `out = import("mod1").t`,
+		Opts().Module("mod1", `export t := func() { return type_name(0) }()`),
 		"int")
 
-	// 'export' statement is ignored outside module
-	expectRun(t, `a := 5; export func() { a = 10 }(); out = a`,
-		Opts().Skip2ndPass(), 5)
+	// 'export' in the main script has no effect: no import reads it
+	expectRun(t, `a := 5; export a; export b := a + 1; out = b`, nil, 6)
 
-	// 'export' must be in the top-level
+	// 'export' is written at the module's top level
 	expectError(t, `import("mod1")`,
-		Opts().Module("mod1", `func() { export 5 }()`),
+		Opts().Module("mod1", `func() { export a := 5 }()`),
 		"Compile Error: export not allowed inside function\n\tat mod1:1:10")
 	expectError(t, `import("mod1")`,
-		Opts().Module("mod1", `func() { func() { export 5 }() }()`),
-		"Compile Error: export not allowed inside function\n\tat mod1:1:19")
+		Opts().Module("mod1", `func() { func() { a := 5; export a }() }()`),
+		"Compile Error: export not allowed inside function\n\tat mod1:1:27")
+	expectError(t, `import("mod1")`,
+		Opts().Module("mod1", `if true { export a := 1 }`),
+		"Compile Error: export is written at a module's top level, not inside a block\n\tat mod1:1:11")
+	// a module's body answers its exports: a top-level return is refused, as in the main script
+	expectError(t, `import("mod1")`,
+		Opts().Module("mod1", `a := 1; return a`),
+		"Compile Error: a module's top level has no return: the import answers the module, with the names it exports\n\tat mod1:1:9")
 
 	// module cannot access outer scope
 	expectError(t, `a := 5; import("mod1")`,
@@ -15781,30 +15777,12 @@ export func() {
 	expectError(t, `
 a := 1;
 b := import("mod1");
-b(a)`,
+b.f(a)`,
 		Opts().Module("mod1", `
-export func(a) {
+export f := func(a) {
    a()
 }
-`), "Runtime Error: not_callable: type int is not callable\n\tat mod1:3:5 in mod1\n\tat test:4:2 in test")
-
-	// module skipping export
-	expectRun(t, `out = import("mod0")`,
-		Opts().Module("mod0", ``), core.Undefined)
-	expectRun(t, `out = import("mod0")`,
-		Opts().Module("mod0", `if 1 { export true }`), true)
-	expectRun(t, `out = import("mod0")`,
-		Opts().Module("mod0", `if 0 { export true }`),
-		core.Undefined)
-	expectRun(t, `out = import("mod0")`,
-		Opts().Module("mod0", `if 1 { } else { export true }`),
-		core.Undefined)
-	expectRun(t, `out = import("mod0")`,
-		Opts().Module("mod0", `for v:=0;;v++ { if v == 3 { export true } }`),
-		true)
-	expectRun(t, `out = import("mod0")`,
-		Opts().Module("mod0", `for v:=0;;v++ { if v == 3 { break } }`),
-		core.Undefined)
+`), "Runtime Error: not_callable: type int is not callable\n\tat mod1:3:5 in mod1.f\n\tat test:4:3 in test")
 
 	// duplicate compiled functions
 	// NOTE: module "mod" has a function with some local variable, and it's
@@ -15821,9 +15799,265 @@ f1 := func(a, b) {
 	c := a + b + 1
 	return a + b + 1
 }
-export { x: 1 }
+export x := 1
 `),
 		1)
+}
+
+// TestModules pins source modules (docs/language.md § Modules): import answers a module, export marks names at a
+// module's top level — by its declaration or by name, values, functions, type aliases and enums — and the import
+// forms read them; a misspelt name on import("<source module>") or a module variable of one is a compile error;
+// exported types are written through the module variable; an exported enum is one type however often its module is
+// imported, also in bytecode read back. Every refusal with a hint is followed by the corrected script.
+func TestModules(t *testing.T) {
+	// compile compiles src with the modules at every level and answers the error (nil = compiled and ran)
+	compile := func(src string, mods map[string]string, oc *compiler.OptimizationConfig) (*kavun.Compiled, error) {
+		s := kavun.NewScript([]byte(src), "out")
+		s.SetOptimizationConfig(oc)
+		for name, m := range mods {
+			s.AddCustomModule(name, []byte(m))
+		}
+		c, err := s.Compile()
+		if err != nil {
+			return nil, err
+		}
+		return c, c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize))
+	}
+	levels := []*compiler.OptimizationConfig{compiler.O0(), compiler.O1(), compiler.O3()}
+	// works runs src and requires out to be want, rendered with format
+	works := func(t *testing.T, src string, mods map[string]string, want string) {
+		t.Helper()
+		for _, oc := range levels {
+			c, err := compile(src, mods, oc)
+			require.NoError(t, err, src)
+			require.Equal(t, want, c.MustGet("out").String(), src)
+		}
+	}
+	// refused requires the compile error msg with the hint (exact) at every level
+	refused := func(t *testing.T, src string, mods map[string]string, msg, wantHint string) {
+		t.Helper()
+		for _, oc := range levels {
+			_, err := compile(src, mods, oc)
+			var ce *compiler.CompilerError
+			var pe *parser.Error
+			switch {
+			case errors.As(err, &ce):
+				require.Equal(t, msg, ce.Err.Error(), src)
+			case errors.As(err, &pe):
+				require.Equal(t, msg, pe.Msg, src)
+			default:
+				require.Fail(t, "no compile error", "%s: %v", src, err)
+			}
+			require.Equal(t, wantHint, testErrorHint(err), src)
+			if wantHint != "" {
+				require.NoError(t, hint.CheckStyle(wantHint))
+			}
+		}
+	}
+	geometry := `
+pi := 3.14159265358979d
+export area := r => pi * r * r
+export circ := r => 2 * pi * r
+export pi
+export type shape = int | float
+export type status = enum { pending, done }
+`
+	geo := map[string]string{"geometry": geometry}
+
+	t.Run("export_forms", func(t *testing.T) {
+		mods := map[string]string{"m": `
+export limit := 10
+export int n = 3
+export a, _, b := [1, 2, 3]
+export f := func(x) { return x + limit }
+g := x => x * 2
+h := "h"
+export g, h
+export type num = int | float
+export type color = enum { red, green }
+`}
+		works(t, `m := import("m"); out = [m.limit, m.n, m.a, m.b, m.f(1), m.g(2), m.h]`, mods, `[10, 3, 1, 3, 11, 4, "h"]`)
+		works(t, `m := import("m"); out = []; for k, _ in m { out = out.push(k) }`, mods, `["a", "b", "f", "g", "h", "limit", "n"]`)
+		works(t, `m := import("m"); m.num x = 1.5; out = [x, m.color.green, type_name(m)]`, mods, `[1.5, m.color.green, "module"]`)
+		// a module answers its exports frozen, as the body leaves them
+		works(t, `out = import("m").a`, map[string]string{"m": `export a := [1]; a.push_in_place(2)`}, `[1, 2]`)
+		works(t, `out = is_immutable(import("m").a)`, map[string]string{"m": `export a := [1]`}, `true`)
+		// a module exporting nothing has no members
+		works(t, `out = len(import("m"))`, map[string]string{"m": `a := 1`}, `0`)
+	})
+
+	t.Run("import_forms", func(t *testing.T) {
+		works(t, `g := import("geometry"); out = g.circ(1)`, geo, `6.28318530717958d`)
+		works(t, `area := import("geometry").area; out = area(1)`, geo, `3.14159265358979d`)
+		works(t, `area, circ := import("geometry"); out = [area(1), circ(1)]`, geo, `[3.14159265358979d, 6.28318530717958d]`)
+		works(t, `a1, c1 := import("geometry").(area, circ); out = [a1(1), c1(1)]`, geo, `[3.14159265358979d, 6.28318530717958d]`)
+		works(t, `g := import("geometry"); pi, ?zz := g; out = [pi, zz]`, geo, `[3.14159265358979d, undefined]`)
+		works(t, `g := import("geometry"); out = [format(g), format(g.area)]`, geo, `["import(\"geometry\")", "<compiled-function:geometry.area/1>"]`)
+		// a module imports others; each module's body runs once per import site
+		works(t, `out = import("b").v`, map[string]string{"a": `export v := 1`, "b": `a := import("a"); export v := a.v + 1`}, `2`)
+	})
+
+	t.Run("misspelt_name", func(t *testing.T) {
+		refused(t, `x := import("geometry").aera`, geo, "module 'geometry' has no member 'aera'", "did you mean area?")
+		works(t, `out = import("geometry").area(1)`, geo, `3.14159265358979d`)
+		refused(t, `g := import("geometry"); x := g.cric(1)`, geo, "module 'geometry' has no member 'cric'", "did you mean circ?")
+		works(t, `g := import("geometry"); out = g.circ(1)`, geo, `6.28318530717958d`)
+		refused(t, `are, circ := import("geometry")`, geo, "module 'geometry' has no member 'are'", "did you mean area?")
+		refused(t, `g := import("geometry"); area, cicr := g`, geo, "module 'geometry' has no member 'cicr'", "did you mean circ?")
+		refused(t, `x, y := import("geometry").(area, cir)`, geo, "module 'geometry' has no member 'cir'", "did you mean circ?")
+		// a module variable stored into anywhere is not followed: a closure or a later loop pass may read the value
+		// stored, so the read is decided at run time
+		works(t, `m := import("geometry"); f := func() { return m.zzz }; m = {zzz: 9}; out = f()`, geo, `9`)
+		works(t, `m := import("geometry"); out = 0; for i := 0; i < 2; i++ { if i > 0 { out = m.zzz }; m = {zzz: 9} }`, geo, `9`)
+		works(t, `m := import("geometry"); f := func() { return m(2) }; m = x => x + 1; out = f()`, geo, `3`)
+		works(t, `m := import("geometry"); f := func() { zzz, area := m; return zzz }; m = {zzz: 9, area: 1}; out = f()`, geo, `9`)
+		for _, oc := range levels {
+			_, err := compile(`m := import("geometry"); f := func() { return m.zzz }; out = f(); m = {zzz: 9}`, geo, oc)
+			require.True(t, err != nil && strings.Contains(err.Error(), "invalid_selector: module 'geometry' has no member 'zzz'"), "%v", err)
+		}
+		// a module value the compiler cannot follow raises at run time
+		for _, oc := range levels {
+			_, err := compile(`f := func(m) { return m.zz }; f(import("geometry"))`, geo, oc)
+			require.True(t, err != nil && strings.Contains(err.Error(), "invalid_selector: module 'geometry' has no member 'zz'"), "%v", err)
+		}
+	})
+
+	t.Run("refusals", func(t *testing.T) {
+		m := func(src string) map[string]string { return map[string]string{"m": src} }
+		refused(t, `import("m")`, m(`a := 1; export a; export a`), "'a' is already exported", "")
+		refused(t, `import("m")`, m(`export a := 1; export a`), "'a' is already exported", "")
+		refused(t, `import("m")`, m(`export a`), "unresolved reference 'a'", "")
+		refused(t, `import("m")`, m(`export len`), "'len' is a builtin function: export names what this module declares", "")
+		refused(t, `import("m")`, m(`export format := 1`), "'format' is a member of every module: an exported name takes a name of its own", "")
+		refused(t, `import("m")`, m(`f := func() { export a := 1 }`), "export not allowed inside function", "")
+		refused(t, `import("m")`, m(`if true { export a := 1 }`), "export is written at a module's top level, not inside a block", "")
+		refused(t, `import("m")`, m(`a := 1; return a`), "a module's top level has no return: the import answers the module, with the names it exports", "")
+		// in the main script export has no effect, and its rules are a module's
+		works(t, `export x := 1; y := 2; export y; out = x + y`, nil, `3`)
+		refused(t, `x := 1; export x; export x`, nil, "'x' is already exported", "")
+		refused(t, `export zz`, nil, "unresolved reference 'zz'", "")
+		refused(t, `if true { export a := 1 }`, nil, "export is written at a module's top level, not inside a block", "")
+		refused(t, `f := func() { export a := 1 }`, nil, "export not allowed inside function", "")
+		refused(t, `export len`, nil, "'len' is a builtin function: export names what this module declares", "")
+		refused(t, `export format := 1`, nil, "'format' is a member of every module: an exported name takes a name of its own", "")
+		refused(t, `export {a: 1}`, nil, "export takes a name: a module answers the names it exports, never a value", "export each field as a name: export a := 1")
+		refused(t, `x := 1; export (x)`, nil, "export takes a name: a module answers the names it exports, never a value", "export it by name: export x")
+		// a module file runs on its own: its exports have no effect there
+		for _, src := range []string{geometry, `export double := func(x) { return x * 2 }`} {
+			works(t, src+"\nout = 0", nil, `0`)
+		}
+		refused(t, `import("m")`, m(`export x = 1`), "export takes a declaration (export x := …) or the names a module declares (export x, y)", "")
+		refused(t, `import("m")`, m(`export _ := 1`), "the declaration exports no name: '_' declares nothing", "")
+		// the value forms, with the hint followed
+		refused(t, `import("m")`, m(`export {a: 1, b: 2}`), "export takes a name: a module answers the names it exports, never a value",
+			"export each field as a name: export a := 1; export b := 2")
+		works(t, `m := import("m"); out = [m.a, m.b]`, m(`export a := 1; export b := 2`), `[1, 2]`)
+		refused(t, `import("m")`, m(`export func(x) { return x * 2 }`), "export takes a name: a module answers the names it exports, never a value",
+			"export it under a name: export m := func(x) {return (x * 2)}")
+		works(t, `out = import("m").m(2)`, m(`export m := func(x) {return (x * 2)}`), `4`)
+		// a field holding the top-level name it is keyed by is exported by name; any other field is declared under its
+		// key when that name is free in the module; a name in parentheses is the names form
+		refused(t, `import("m")`, m(`sq := x => x * x; cube := x => x * x * x; export {sq: sq, cube: cube}`), "export takes a name: a module answers the names it exports, never a value",
+			"export the names it declares: export sq, cube")
+		works(t, `m := import("m"); out = [m.sq(2), m.cube(2)]`, m(`sq := x => x * x; cube := x => x * x * x; export sq, cube`), `[4, 8]`)
+		refused(t, `import("m")`, m(`sq := x => x * x; export {sq: sq, two: 2}`), "export takes a name: a module answers the names it exports, never a value",
+			"export each field as a name: export sq; export two := 2")
+		works(t, `m := import("m"); out = [m.sq(3), m.two]`, m(`sq := x => x * x; export sq; export two := 2`), `[9, 2]`)
+		refused(t, `import("m")`, m(`sq := 1; export {sq: x => x * x}`), "export takes a name: a module answers the names it exports, never a value", "")
+		refused(t, `import("m")`, m(`sq := 1; area := 2; export {sq: sq, area: sq}`), "export takes a name: a module answers the names it exports, never a value", "")
+		refused(t, `import("m")`, m(`m := 1; export func(x) { return x * 2 }`), "export takes a name: a module answers the names it exports, never a value", "")
+		refused(t, `import("m")`, m(`a := 1; export (a)`), "export takes a name: a module answers the names it exports, never a value", "export it by name: export a")
+		works(t, `out = import("m").a`, m(`a := 1; export a`), `1`)
+		refused(t, `import("m")`, m(`export (a)`), "export takes a name: a module answers the names it exports, never a value", "")
+		// a declaration that declares no name is the declaration's refusal
+		refused(t, `import("m")`, m(`a := {}; export a.b := 1`), "operator ':=' not allowed with selector", "")
+		refused(t, `import("m")`, m(`a := [1]; export a[0] := 1`), "operator ':=' not allowed with selector", "")
+		// the callable import, with the hint followed
+		one := m(`export double := func(x) { return x * 2 }`)
+		refused(t, `d := import("m"); x := d(2)`, one, "module 'm' is not callable: a module answers the names it exports", "call the function it exports: d.double(…)")
+		works(t, `d := import("m"); out = d.double(2)`, one, `4`)
+		refused(t, `x := import("m")(2)`, one, "module 'm' is not callable: a module answers the names it exports", `call the function it exports: import("m").double(…)`)
+		works(t, `out = import("m").double(2)`, one, `4`)
+		refused(t, `x := import("geometry")(2)`, geo, "module 'geometry' is not callable: a module answers the names it exports", "")
+		// a destructuring rest cannot narrow a module
+		refused(t, `area, ...r := import("geometry")`, geo, "cannot destructure module 'geometry' with a rest target: a module cannot be narrowed", "")
+	})
+
+	t.Run("exported_types", func(t *testing.T) {
+		works(t, `g := import("geometry"); g.shape x = 3; out = [x, x is g.shape]`, geo, `[3, true]`)
+		works(t, `g := import("geometry"); f := func(g.shape a) g.status { return if a > 1 then g.status.done else g.status.pending }; out = [f(1), f(2)]`, geo, `[geometry.status.pending, geometry.status.done]`)
+		works(t, `g := import("geometry"); s := g.status("done"); out = [s, s is g.status, s == g.status.done, len(g.status)]`, geo, `[geometry.status.done, true, true, 2]`)
+		works(t, `g := import("geometry"); out = []; for name, e in g.status { out = out.push(name) }`, geo, `["pending", "done"]`)
+		// the module's own code uses its names plainly
+		works(t, `out = import("m").mk(1)`, map[string]string{"m": `export type st = enum { a, b }; export mk := func(int n) st { return if n > 0 then st.b else st.a }`}, `m.st.b`)
+		// an alias is a type, never a value; a misspelt type; the module variable must not be assigned
+		refused(t, `g := import("geometry"); x := g.shape`, geo, "'shape' is a type alias of module 'geometry': it names a type where a declaration writes one (g.shape x = …) and is no value", "")
+		refused(t, `x := import("geometry").shape`, geo, `'shape' is a type alias of module 'geometry': it names a type where a declaration writes one (through a module variable: m := import("geometry"); m.shape x = …) and is no value`, "")
+		works(t, `m := import("geometry"); m.shape x = 1; out = x`, geo, `1`)
+		refused(t, `g := import("geometry"); x := g.status`, geo, "'geometry.status' is an enum type: it names a type and its elements (g.status.pending) and is no value", "")
+		refused(t, `x := import("geometry").status`, geo, `'geometry.status' is an enum type: it names a type and its elements (import("geometry").status.pending) and is no value`, "")
+		works(t, `out = import("geometry").status.pending`, geo, `geometry.status.pending`)
+		refused(t, `g := import("geometry"); g.shap x = 1`, geo, "module 'geometry' exports no type 'shap'", "did you mean shape?")
+		works(t, `g := import("geometry"); g.shape x = 1; out = x`, geo, `1`)
+		refused(t, `g := import("geometry"); x := g.status.pendng`, geo, "enum 'geometry.status' has no element 'pendng'", "did you mean pending?")
+		refused(t, `g := import("geometry"); g = 1; g.shape x = 1`, geo, "'g' is assigned again: a module's type is written only through a module variable declared once and never assigned", "")
+		// a typed slot names the element through the module variable
+		refused(t, `g := import("geometry"); g.status s = "pending"`, geo, "(s) expects type geometry.status, got string", "write the element g.status.pending")
+		works(t, `g := import("geometry"); g.status s = g.status.pending; out = s`, geo, `geometry.status.pending`)
+		// a destructuring target cannot name a type
+		refused(t, `shape, area := import("geometry")`, geo, "'shape' is a type alias of module 'geometry': an alias is no value, and destructuring takes values", "")
+		refused(t, `g := import("geometry"); shape, area, circ := g`, geo, "'shape' is a type alias of module 'geometry': an alias is no value, and destructuring takes values",
+			"drop shape and write the type through the module: g.shape x = …")
+		works(t, `g := import("geometry"); area, circ := g; g.shape x = 1; out = [x, area(1)]`, geo, `[1, 3.14159265358979d]`)
+		refused(t, `g := import("geometry"); shape, area := g`, geo, "'shape' is a type alias of module 'geometry': an alias is no value, and destructuring takes values", "")
+		refused(t, `status, area := import("geometry")`, geo, "'status' is an enum of module 'geometry': an enum is no value, and destructuring takes values", "")
+		refused(t, `g := import("geometry"); status, area := g`, geo, "'status' is an enum of module 'geometry': an enum is no value, and destructuring takes values", "write g.status")
+	})
+
+	t.Run("recovered_body", func(t *testing.T) {
+		// a raise a top-level defer of the module recovers ends the body: the import answers the module, with its
+		// exports as they stand
+		mods := map[string]string{"m": `
+defer func() { recover() }()
+export a := 1
+export b := 2
+x := 1 / (a - 1)
+b = 3
+`}
+		works(t, `m := import("m"); out = [type_name(m), m.a, m.b]`, mods, `["module", 1, 2]`)
+		works(t, `out = type_name(import("m"))`, map[string]string{"m": `defer func() { recover() }(); x := 1 / 0`}, `"module"`)
+		works(t, `out = import("m").r`, map[string]string{"m": `export r := []; defer func() { recover() }(); r.push_in_place(1); raise("x")`}, `[1]`)
+	})
+
+	t.Run("enum_identity", func(t *testing.T) {
+		mods := map[string]string{
+			"geometry": geometry,
+			"a":        `g := import("geometry"); export v := g.status.done`,
+			"b":        `g := import("geometry"); export v := g.status.done`,
+		}
+		// one type across importers and imports: ==, is, and a dict key agree
+		src := `g1 := import("geometry"); g2 := import("geometry")
+d := dict({})
+d[import("a").v] = 1
+out = [import("a").v == import("b").v, import("a").v is g2.status, g1.status.done == g2.status.done, d[g1.status.done]]`
+		works(t, src, mods, `[true, true, true, 1]`)
+		// and in bytecode read back: the descriptor travels once and keeps its identity
+		for _, oc := range levels {
+			s := kavun.NewScript([]byte(src), "out")
+			s.SetOptimizationConfig(oc)
+			for name, m := range mods {
+				s.AddCustomModule(name, []byte(m))
+			}
+			c, err := s.Compile()
+			require.NoError(t, err)
+			var buf bytes.Buffer
+			require.NoError(t, c.Encode(&buf, nil))
+			d, err := kavun.DecodeCompiled(&buf, nil)
+			require.NoError(t, err)
+			require.NoError(t, d.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+			require.Equal(t, `[true, true, true, 1]`, d.MustGet("out").String())
+		}
+	})
 }
 
 func TestCustomModuleBlockScopes(t *testing.T) {
@@ -15841,31 +16075,31 @@ func TestCustomModuleBlockScopes(t *testing.T) {
 		})
 
 	// block scopes in module
-	expectRun(t, `out = import("mod1")()`, m.Module(
+	expectRun(t, `out = import("mod1").f()`, m.Module(
 		"mod1", `
 	rand := import("rand1")
 	foo := func() { return 1 }
-	export func() {
+	export f := func() {
 		rand.intn(3)
 		return foo()
 	}`), 1)
 
-	expectRun(t, `out = import("mod1")()`, m.Module(
+	expectRun(t, `out = import("mod1").f()`, m.Module(
 		"mod1", `
 rand := import("rand1")
 foo := func() { return 1 }
-export func() {
+export f := func() {
 	rand.intn(3)
 	if foo() {}
 	return 10
 }
 `), 10)
 
-	expectRun(t, `out = import("mod1")()`, m.Module(
+	expectRun(t, `out = import("mod1").f()`, m.Module(
 		"mod1", `
 	rand := import("rand1")
 	foo := func() { return 1 }
-	export func() {
+	export f := func() {
 		rand.intn(3)
 		if true { foo() }
 		return 10
@@ -22088,6 +22322,7 @@ out = [status.pending, undefined, true, false, byte(0), b'A', b'\xff', '\x00', '
 	require.NoError(t, proc.Release())
 	samples = append(samples, fs.NewFileValue(file), exec.NewCommandValue(osexec.Command("kavun-no-such-program")),
 		exec.NewProcessValue(proc))
+	samples = append(samples, core.NewSourceModuleValue("src", core.NewRecordValue(map[string]core.Value{"x": core.IntValue(1)}, true))) // a source module
 	for _, name := range core.ModuleNames() {
 		def, _ := core.LookupModule(name)
 		samples = append(samples, def.New())
@@ -22316,6 +22551,7 @@ probe = [status.shipped, 1.5, decimal("1.5"), time("2026-01-02T03:04:05Z"), d"20
 	require.NoError(t, proc.Release())
 	samples = append(samples, fs.NewFileValue(file), exec.NewCommandValue(osexec.Command("kavun-no-such-program")),
 		exec.NewProcessValue(proc))
+	samples = append(samples, core.NewSourceModuleValue("src", core.NewRecordValue(map[string]core.Value{"x": core.IntValue(1)}, true))) // a source module
 	worldModules := map[string]bool{"fs": true, "exec": true, "os": true, "io": true, "clock": true}
 
 	var entries []callableEntry
@@ -24214,12 +24450,14 @@ func TestFunctionDisplayName(t *testing.T) {
 	expectError(t, `out = [1].map(func(a, b, c) {})`, nil, "invalid_value: (map) argument fn expects type f/1 or f/2, got <compiled-function:anonymous@test:1:15/3>")
 
 	mods := Opts().
-		Module("mu", `helper := func(x) { return x }; export {square: func(x) { return helper(x) * x }}`).
-		Module("double", `export func(x) { return x * 2 }`)
+		Module("mu", `helper := func(x) { return x }; export square := func(x) { return helper(x) * x }`).
+		Module("double", `double := func(x) { return x * 2 }; half := x => x / 2; export double, half`)
 	expectRun(t, `out = format(import("mu").square)`, mods, "<compiled-function:mu.square/1>")
-	expectRun(t, `out = format(import("double"))`, mods, "<compiled-function:double/1>")
+	expectRun(t, `out = format(import("mu").square)`, mods.Optimize(compiler.O3()), "<compiled-function:mu.square/1>")
+	expectRun(t, `out = format(import("double").double)`, mods, "<compiled-function:double.double/1>")
+	expectRun(t, `out = format(import("double").half)`, mods, "<compiled-function:double.half/1>")
 	expectError(t, `import("mu").square()`, mods, "wrong_num_arguments: (mu.square) expected (x), got ()")
-	expectError(t, `import("double")(1, 2)`, mods, "wrong_num_arguments: (double) expected (x), got (int, int)")
+	expectError(t, `import("double").double(1, 2)`, mods, "wrong_num_arguments: (double.double) expected (x), got (int, int)")
 }
 
 // The outcomes a TestMistakeCorpus row can want besides a runtime error kind.
@@ -24965,6 +25203,19 @@ func TestMistakeCorpus(t *testing.T) {
 		{"compile/soft rest", `a, ...?r := [1, 2]`, mistakeCompile, "drop the '?': write ...r"},
 		{"compile/define a key list", `x := [1]; x[0, 0] := [1, 2]`, mistakeCompile, "write '=' instead of ':='"},
 		{"compile/placeholder in a range", `a := [1]; b := a[_..3]`, mistakeCompile, "write a lambda, or a slice x[lo:hi] with the placeholder as its bound"},
+		// a module exports names (the modules are mistakeModules)
+		{"module/export a record", `g := import("old_record")`, mistakeCompile, "export each field as a name: export area := …"},
+		{"module/export a function value", `d := import("old_func")`, mistakeCompile, "export it under a name: export old_func := func(x) {return (x * 2)}"},
+		{"module/export a value", `d := import("old_value")`, mistakeCompile, "export it under a name: export old_value := 42"},
+		{"module/export a record of its names", `d := import("old_names")`, mistakeCompile, "export the names it declares: export sq, cube"},
+		{"module/export a mixed record", `d := import("old_mixed")`, mistakeCompile, "export each field as a name: export sq; export two := 2"},
+		{"module/export a record under a taken name", `d := import("old_taken")`, mistakeCompile, ""},
+		{"module/export a function under a taken name", `d := import("old_taken_func")`, mistakeCompile, ""},
+		{"module/export a name in parentheses", `d := import("old_paren")`, mistakeCompile, "export it by name: export a"},
+		{"module/call the module", `d := import("one_func"); x := d(2)`, mistakeCompile, "call the function it exports: d.double(…)"},
+		{"module/call the import", `x := import("one_func")(2)`, mistakeCompile, `call the function it exports: import("one_func").double(…)`},
+		{"module/misspelt name", `x := import("one_func").doubel(2)`, mistakeCompile, "did you mean double?"},
+		{"module/export in the main script has no effect", `x := 1; export x`, mistakeRuns, ""},
 
 		// errors with no hint yet
 		{"runtime/division", "z := 0\nx := 1 / z", errs.KindDivisionByZero, ""},
@@ -25825,11 +26076,28 @@ func TestChainHintsCompile(t *testing.T) {
 // mistakeOutcome runs src through the public embedding API at oc and answers what happened — mistakeRuns, a
 // runtime error's kind, mistakeParse or mistakeCompile — and the hint the host reads for it. Every module is
 // granted (the corpus is about mistakes, not grants).
+// mistakeModules are the source modules a TestMistakeCorpus row may import: the value forms of export a module no
+// longer takes, and a module exporting one function.
+var mistakeModules = map[string]string{
+	"old_record":     `export {area: func(r) { return r * r }, circ: func(r) { return 2 * r }}`,
+	"old_func":       `export func(x) { return x * 2 }`,
+	"old_value":      `export 42`,
+	"one_func":       `export double := func(x) { return x * 2 }`,
+	"old_names":      `sq := x => x * x; cube := x => x * x * x; export {sq: sq, cube: cube}`,
+	"old_mixed":      `sq := x => x * x; export {sq: sq, two: 2}`,
+	"old_taken":      `sq := 1; export {sq: x => x * x}`,
+	"old_taken_func": `old_taken_func := 1; export func(x) { return x }`,
+	"old_paren":      `a := 1; export (a)`,
+}
+
 func mistakeOutcome(t *testing.T, src string, oc *compiler.OptimizationConfig) (string, string) {
 	t.Helper()
 	s := kavun.NewScript([]byte(src))
 	s.SetOptimizationConfig(oc)
 	s.AllowAllModules()
+	for name, src := range mistakeModules {
+		s.AddCustomModule(name, []byte(src))
+	}
 	c, err := s.Compile()
 	if err != nil {
 		var pe *parser.Error
@@ -27519,7 +27787,7 @@ func TestHintModuleGrant(t *testing.T) {
 // hint names the builtin modules close to the name — and a file that exists is imported, never hinted at.
 func TestHintUnknownModuleWithFileImport(t *testing.T) {
 	dir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "maths.kvn"), []byte(`export 1`), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "maths.kvn"), []byte(`export one := 1`), 0o600))
 	compile := func(src string) error {
 		s := kavun.NewScript([]byte(src))
 		require.NoError(t, s.EnableFileImport(dir))

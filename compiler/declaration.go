@@ -561,10 +561,11 @@ func (c *Compiler) staticStore(ts core.TypeSet, site core.StoreSite, e ast.Expre
 		if serr != nil {
 			if c.checksLiterals() {
 				if e, isErr := serr.(*errs.Error); isErr && e.Hint == nil {
-					if el := enumElementNamed(ts, v); el != "" {
-						text, binding := c.enumElementSpelling(el)
-						h := hint.Fit("write the element " + text + binding)
-						e.Hint = func() string { return h }
+					if en, el := enumElementNamed(ts, v); en != nil {
+						if text, binding, ok := c.enumElementSpelling(en, el); ok {
+							h := hint.Fit("write the element " + text + binding)
+							e.Hint = func() string { return h }
+						}
 					}
 				}
 				return false, c.storeError(node, serr)
@@ -614,23 +615,23 @@ func (c *Compiler) staticStore(ts core.TypeSet, site core.StoreSite, e ast.Expre
 
 // enumElementNamed answers the element `e.name` of the one enum the slot declared ts lists when the text constant v
 // names one of its elements, "" otherwise: the spelling a refused text store means.
-func enumElementNamed(ts core.TypeSet, v core.Value) string {
+func enumElementNamed(ts core.TypeSet, v core.Value) (*core.Enum, string) {
 	if v.Type != value.String {
-		return ""
+		return nil, ""
 	}
 	text, _ := v.AsString()
-	found := ""
+	var found *core.Enum
 	for _, m := range ts.Members {
 		if en := m.Enum(); en != nil {
 			if _, ok := en.Lookup(text); ok {
-				if found != "" {
-					return "" // two enums name it: no one spelling
+				if found != nil {
+					return nil, "" // two enums name it: no one spelling
 				}
-				found = en.Name() + "." + text
+				found = en
 			}
 		}
 	}
-	return found
+	return found, text
 }
 
 // staticRestStore is what the compiler knows of storing the value of e into the typed rest variable sym (its
@@ -764,12 +765,14 @@ func (c *Compiler) checkEqualTypes(node *expression.Binary) error {
 	}
 	ln, rn := core.EqualTypeNames(l, r)
 	h := ""
-	if el := c.enumElementFor(node.RHS, l); el != "" {
-		text, binding := c.enumElementSpelling(el)
-		h = hint.Fit(fmt.Sprintf("compare with the element: %s %s %s", operandText(node.LHS), node.Token.String(), text) + binding)
-	} else if el := c.enumElementFor(node.LHS, r); el != "" {
-		text, binding := c.enumElementSpelling(el)
-		h = hint.Fit(fmt.Sprintf("compare with the element: %s %s %s", text, node.Token.String(), operandText(node.RHS)) + binding)
+	if en, el := c.enumElementFor(node.RHS, l); en != nil {
+		if text, binding, ok := c.enumElementSpelling(en, el); ok {
+			h = hint.Fit(fmt.Sprintf("compare with the element: %s %s %s", operandText(node.LHS), node.Token.String(), text) + binding)
+		}
+	} else if en, el := c.enumElementFor(node.LHS, r); en != nil {
+		if text, binding, ok := c.enumElementSpelling(en, el); ok {
+			h = hint.Fit(fmt.Sprintf("compare with the element: %s %s %s", text, node.Token.String(), operandText(node.RHS)) + binding)
+		}
 	} else if h == "" {
 		h = c.calendarNumberHint(node, l, r)
 	}
@@ -797,7 +800,7 @@ func operandText(e ast.Expression) string {
 
 // enumElementFor answers the element `status.pending` that the string literal e names in the one enum ts lists
 // with an element of that name, when the enum's name resolves to that enum here; "" otherwise.
-func (c *Compiler) enumElementFor(e ast.Expression, ts core.TypeSet) string {
+func (c *Compiler) enumElementFor(e ast.Expression, ts core.TypeSet) (*core.Enum, string) {
 	for {
 		p, ok := e.(*expression.Parenthesis)
 		if !ok {
@@ -807,41 +810,53 @@ func (c *Compiler) enumElementFor(e ast.Expression, ts core.TypeSet) string {
 	}
 	lit, ok := e.(*scalar.String)
 	if !ok {
-		return ""
+		return nil, ""
 	}
 	var found *core.Enum
 	for _, m := range ts.Members {
 		if en := m.Enum(); en != nil {
 			if _, ok := en.Lookup(lit.Value); ok {
 				if found != nil {
-					return "" // two enums name it: no one reading
+					return nil, "" // two enums name it: no one reading
 				}
 				found = en
 			}
 		}
 	}
 	if found == nil {
-		return ""
+		return nil, ""
 	}
 	if _, _, dotted := strings.Cut(found.Name(), "."); !dotted { // a module's enum is spelled through its module (enumBinding)
 		if sym := c.enumSymbol(found.Name()); sym == nil || sym.Enum != found {
-			return ""
+			return nil, ""
 		}
 	}
-	return found.Name() + "." + lit.Value
+	return found, lit.Value
 }
 
-// enumElementSpelling answers how a hint writes the element el (`calendar.month.may`) so that following it compiles
-// here: a module's enum's element through the module as moduleEnumRef spells it (`cal.month.may`;
-// `calendar.month.may` with the binding `, with calendar := import("calendar")` to add; `import("calendar").month.may`),
-// any other enum's element as it is.
-func (c *Compiler) enumElementSpelling(el string) (text, binding string) {
-	module, rest, dotted := strings.Cut(el, ".")
-	if !dotted || !strings.Contains(rest, ".") {
-		return el, ""
+// enumElementSpelling answers how a hint writes the element el of en so that following it compiles here: a module's
+// enum's element through the module as moduleEnumRef spells it (`cal.month.may`; `calendar.month.may` with the
+// binding `, with calendar := import("calendar")` to add; `import("calendar").month.may`) — a source module's
+// through a module variable of it visible here only, and by its own name inside the module that declares it; any
+// other enum's element as it is. ok is false when no spelling compiles here.
+func (c *Compiler) enumElementSpelling(en *core.Enum, el string) (text, binding string, ok bool) {
+	name := en.Name()
+	if key, own := c.sourceEnumKey(en); key != "" {
+		ref, binding := c.moduleEnumRef(key)
+		if ref == "" {
+			return "", "", false
+		}
+		return ref + "." + own + "." + el, binding, true
+	}
+	if !en.IsRegistered() && c.moduleName != "" && strings.HasPrefix(name, c.moduleName+".") {
+		return strings.TrimPrefix(name, c.moduleName+".") + "." + el, "", true // its own module's enum
+	}
+	module, rest, dotted := strings.Cut(name, ".")
+	if !dotted || !en.IsRegistered() {
+		return name + "." + el, "", true
 	}
 	ref, binding := c.moduleEnumRef(module)
-	return ref + "." + rest, binding
+	return ref + "." + rest + "." + el, binding, true
 }
 
 // calendarNumberHint is the hint of `==` / `!=` between a calendar.month or calendar.weekday and an int, which can

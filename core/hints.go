@@ -350,13 +350,13 @@ func softSubsetHint() string  { return "mark the list soft: x@(?ks)" }
 // read).
 func NameListMissError(recv Value, name string) error {
 	var err error = MissError(recv, NewStringValue(name), true)
-	if moduleDefs[recv.Type] != nil { // read as a key: a module's enum gets no advice, it is no part to read
-		err = newModuleNoMemberError(errs.KindInvalidSelector, recv.Type, moduleName(recv), name, true)
+	if isModuleType(recv.Type) { // read as a key: a module's enum gets no advice, it is no part to read
+		err = newModuleNoMemberErrorOf(errs.KindInvalidSelector, recv, name, true)
 	}
 	switch {
 	case recv.Type == value.Record:
 		err = replaceHint(err, nameListMissHint)
-	case moduleDefs[recv.Type] != nil:
+	case isModuleType(recv.Type):
 		err = moduleMissHint(err, nameListMissHint)
 	}
 	return err

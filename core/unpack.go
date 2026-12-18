@@ -46,7 +46,7 @@ func Unpack(vm VM, v Value, targets []UnpackTarget, dst []Value) error {
 	switch {
 	case v.IsPositional():
 		return unpackPositions(v, targets, dst)
-	case v.Type == value.Dict || v.Type == value.Record || moduleDefs[v.Type] != nil:
+	case v.Type == value.Dict || v.Type == value.Record || isModuleType(v.Type):
 		return unpackNames(vm, v, targets, dst)
 	}
 	return errs.NewInvalidUnpackTypeError(v.TypeName())
@@ -162,7 +162,7 @@ func unpackPart(v Value, lo, hi int64) (Value, error) {
 
 // unpackNames is Unpack by name.
 func unpackNames(vm VM, v Value, targets []UnpackTarget, dst []Value) error {
-	module := moduleDefs[v.Type] != nil
+	module := isModuleType(v.Type)
 	for _, t := range targets {
 		if t.Kind == UnpackRest && t.Name != "" && module {
 			return errs.NewInvalidUnpackTargetError(fmt.Sprintf("cannot destructure module '%s' with a rest target: a module cannot be narrowed", moduleName(v)))

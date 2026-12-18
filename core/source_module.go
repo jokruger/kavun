@@ -1,0 +1,102 @@
+package core
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+	"unsafe"
+
+	"github.com/jokruger/kavun/core/member"
+	"github.com/jokruger/kavun/core/value"
+	"github.com/jokruger/kavun/errs"
+	"github.com/jokruger/kavun/internal/hint"
+)
+
+// SourceModule is the value `import` answers for a module written in Kavun — a file, or a source the embedder adds
+// (Script.AddCustomModule): the names the module exports (`export limit := 10`, `export f, g`), each read as a member,
+// the way a builtin module's functions and constants are. Its Kavun type is `module`, the builtin modules' one; its
+// own type id, value.SourceModule, is the kind every source module shares, as value.Enum is every enum's. The
+// module's types (an exported alias or enum) are no members: the compiler resolves them, and they reach no value.
+type SourceModule struct {
+	name   string // the module's name: the import's, or the file's stem
+	roster Value  // a frozen record: export name -> value
+}
+
+// NewSourceModuleValue answers the module value of the source module name exporting exports (a record, frozen in
+// place: the module is read-only).
+func NewSourceModuleValue(name string, exports Value) Value {
+	exports.Immutable = true
+	m := &SourceModule{name: name, roster: exports}
+	return Value{Type: value.SourceModule, Immutable: true, Ptr: unsafe.Pointer(m)}
+}
+
+// ExportNames answers the names a source module value exports, sorted.
+func (m *SourceModule) ExportNames() []string {
+	return slices.Sorted(maps.Keys((*Record)(m.roster.Ptr).Elements))
+}
+
+// TypeSourceModule is the descriptor of every source module value: a module's (moduleDescr), whose members are the
+// module's exports — read from its roster — beside the universal members every module answers.
+var TypeSourceModule = func() ValueTypeDescr {
+	d := moduleDescr()
+	d.AccessNamedProperty = sourceModuleAccessNamedProperty // PURE by contract
+	d.CallNamedMethod = sourceModuleCallNamedMethod         // CALLABLE-DEPENDENT by contract (calls the export)
+	return d
+}()
+
+// IsModule reports whether t is a module type — a builtin or an embedder's module, or the source modules' kind: a
+// value of it is of the Kavun type `module`.
+func IsModule(t uint8) bool {
+	return moduleDefs[t] != nil || t == value.SourceModule
+}
+
+// isModuleType is IsModule.
+func isModuleType(t uint8) bool { return IsModule(t) }
+
+// sourceModuleOf answers the source module v holds.
+func sourceModuleOf(v Value) *SourceModule {
+	return (*SourceModule)(v.Ptr)
+}
+
+// m.name: the export named name; false is the miss.
+func sourceModuleAccessNamedProperty(_ VM, v Value, name string) (Value, bool, error) {
+	e, ok := recordField(sourceModuleOf(v).roster, name)
+	return e, ok, nil
+}
+
+// m.name(args): the export named name, called.
+func sourceModuleCallNamedMethod(vm VM, v Value, name string, args []Value) (Value, error) {
+	e, ok := recordField(sourceModuleOf(v).roster, name)
+	if !ok {
+		return Undefined, newModuleNoMemberErrorOf(errs.KindInvalidMethod, v, name, false)
+	}
+	if !e.IsCallable() {
+		return Undefined, errs.NewRecoverableError(errs.KindNotCallable, fmt.Sprintf("module '%s': %s is not callable, got %s", sourceModuleOf(v).name, name, e.TypeName()))
+	}
+	return e.Call(vm, args)
+}
+
+// newModuleNoMemberErrorOf is newModuleNoMemberError for the module value v: a source module's miss is hinted with
+// did-you-mean over its exports only — its name is its author's, never a builtin module's.
+func newModuleNoMemberErrorOf(kind string, v Value, name string, index bool) *errs.Error {
+	if v.Type != value.SourceModule {
+		return newModuleNoMemberError(kind, v.Type, moduleName(v), name, index)
+	}
+	m := sourceModuleOf(v)
+	e := errs.NewRecoverableError(kind, fmt.Sprintf("module '%s' has no member '%s'", m.name, name))
+	exports := m.ExportNames()
+	e.Hint = func() string {
+		if !hint.Quotable(name) {
+			return ""
+		}
+		return hint.DidYouMean(name, exports)
+	}
+	return e
+}
+
+// IsModuleUniversalMember reports whether name is a member every module answers itself (moduleTypeMethods: format,
+// copy, …): no module declares a function, and no source module exports a name, of it — the member would hide it.
+func IsModuleUniversalMember(name string) bool {
+	id := member.Lookup(name)
+	return id != member.Unknown && int(id) < len(moduleTypeMethods) && moduleTypeMethods[id].Fn != nil
+}

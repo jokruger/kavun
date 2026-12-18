@@ -505,7 +505,7 @@ func TestCompilerImports(t *testing.T) {
 	fileSet := ast.NewFileSet()
 	file := fileSet.AddFile("test", -1, len(src))
 	c := compiler.NewCompiler(compiler.O0(), nil, file, nil, nil, map[string][]byte{
-		"helpers": []byte(`j := import("json"); export {j: j}`),
+		"helpers": []byte(`export j := import("json")`),
 	}, nil)
 	c.AllowAllModules()
 	require.NoError(t, c.Compile(file, []byte(src), nil))
@@ -1792,7 +1792,7 @@ func TestCompilerErrorReport(t *testing.T) {
 	expectCompileError(t, `return 5`, "Compile Error: return not allowed outside function\n\tat test:1:1")
 	expectCompileError(t, `func() { break }`, "Compile Error: break not allowed outside loop\n\tat test:1:10")
 	expectCompileError(t, `func() { continue }`, "Compile Error: continue not allowed outside loop\n\tat test:1:10")
-	expectCompileError(t, `func() { export 5 }`, "Compile Error: export not allowed inside function\n\tat test:1:10")
+	expectCompileError(t, `func() { export x := 5 }`, "Compile Error: export not allowed inside function\n\tat test:1:10")
 }
 
 // A slice's soft bounds are two bits in Op1 of Slice / SliceStep; a strict slice carries none.
@@ -2772,22 +2772,23 @@ func TestFunctionNames(t *testing.T) {
 	}
 }
 
-// TestModuleFunctionNames pins the module root of the static path: `export` roots the path at the module's name —
-// the embedder's key of a custom source module, the file stem of a file import — and the module body is named by
-// it; a module's other bindings are named as anywhere else. Same at every optimization level.
+// TestModuleFunctionNames pins the module root of the static path: an exported top-level name is rooted at the
+// module's name — the embedder's key of a custom source module, the file stem of a file import — whether exported by
+// its declaration or by name, and the module body is named by it; a module's other bindings are named as anywhere
+// else. Same at every optimization level.
 func TestModuleFunctionNames(t *testing.T) {
 	dir := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(dir, "lib"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "lib", "math_utils.kvn"),
-		[]byte(`helper := func(x) { return x }; export {square: func(x) { return helper(x) * x }, cube: x => x * x * x}`), 0o644))
+		[]byte(`helper := func(x) { return x }; export square := func(x) { return helper(x) * x }; cube := x => x * x * x; export cube`), 0o644))
 
 	for _, level := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O1(), compiler.O2(), compiler.O3()} {
 		src := `a := import("double"); b := import("./lib/math_utils"); c := import("rules.v2")`
 		fileSet := ast.NewFileSet()
 		srcFile := fileSet.AddFile("q.kvn", -1, len(src))
 		modules := map[string][]byte{
-			"double":   []byte(`export func(x) { return x * 2 }`),
-			"rules.v2": []byte(`export {check: {amount: func(a) { return a > 0 }}}`),
+			"double":   []byte(`export double := func(x) { return x * 2 }`),
+			"rules.v2": []byte(`export check := {amount: func(a) { return a > 0 }}`),
 		}
 		comp := compiler.NewCompiler(level, nil, srcFile, nil, nil, modules, nil)
 		comp.EnableFileImport(true)
@@ -2799,7 +2800,7 @@ func TestModuleFunctionNames(t *testing.T) {
 			names = append(names, fn.Info.Name)
 		}
 		slices.Sort(names)
-		want := []string{"double", "double", "helper", "math_utils", "math_utils.cube", "math_utils.square", "rules.v2", "rules.v2.check.amount"}
+		want := []string{"double", "double.double", "helper", "math_utils", "math_utils.cube", "math_utils.square", "rules.v2", "rules.v2.check.amount"}
 		require.True(t, slices.Equal(want, names), "passes %d: %q", level.MaxPasses, names)
 		require.Equal(t, "q", b.MainFunction.Info.Name)
 	}

@@ -43,6 +43,7 @@ func init() {
 	setValueType(value.UUID, TypeUUID)
 	setValueType(value.Regex, TypeRegex)
 	setValueType(value.Enum, TypeEnum)
+	setValueType(value.SourceModule, TypeSourceModule)
 	setValueType(value.String, TypeString)
 	setValueType(value.Runes, TypeRunes)
 	setValueType(value.Bytes, TypeBytes)

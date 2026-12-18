@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/jokruger/kavun/ast"
 	"github.com/jokruger/kavun/core"
 	"github.com/jokruger/kavun/errs"
 	"github.com/jokruger/kavun/internal/hint"
@@ -48,6 +49,11 @@ type Symbol struct {
 	Unset bool
 	// Alias is the type names a type alias stands for, expanded (ScopeAlias only).
 	Alias []string
+	// AliasTypes is the same as the alias statement resolved them (an enum's by its declaration's position): what
+	// a source module exporting the alias hands its importers.
+	AliasTypes []ast.TypeName
+	// EnumPos is an enum declaration's identity, the position of its `type` word (ast.TypeName.Enum).
+	EnumPos core.Pos
 
 	// Enum is the enum type an enum declaration defines (ScopeAlias, `type status = enum { … }`): the symbol's name is
 	// the enum's namespace — status.pending, status(x), for-in, x in status, len / keys / values — and no value.

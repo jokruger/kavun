@@ -6,6 +6,7 @@ import (
 	"io"
 	"math/rand"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -2157,8 +2158,6 @@ func TestParseTypeAlias(t *testing.T) {
 	for _, tc := range []struct{ src, msg, hint string }{
 		{`type opt = ?`, "'?' marks a declared name that may have no value: it is no part of a type", ""},
 		{`type opt = int | ?`, "'?' marks a declared name that may have no value: it is no part of a type", ""},
-		{`export type t = int`, "a type alias is not exported: it names types in its own source only", ""},
-		{`export type t int`, "a type alias is not exported: it names types in its own source only", ""},
 		{`type t = 5`, "expected type name", ""},
 		{`type t = int x`, "expected ';'", ""},
 		{`type n, m = int`, "a type alias statement names one alias: write a statement for each", ""},
@@ -2210,6 +2209,61 @@ func TestParseTypeAlias(t *testing.T) {
 
 // TestParseEnum pins the enum declaration, `type name = enum { a, b, … }` — elements comma separated, line breaks
 // and a trailing comma allowed — and `enum` as an ordinary identifier everywhere else.
+// TestParseExport pins the export statement's forms: `export a, b` names declared names; `export` before a
+// declaration is the declaration, placed in the statement list before an export of the names it declares; any other
+// expression is kept as a value form, for the compiler to refuse; an assignment that declares nothing is refused.
+func TestParseExport(t *testing.T) {
+	for src, want := range map[string][]string{
+		`export a`:                      {"export a"},
+		`export a, b`:                   {"export a, b"},
+		`export x := 1`:                 {"x := 1", "export x"},
+		`export int n = 3`:              {"int n = 3", "export n"},
+		`export a, _, b := f()`:         {"a, _, b := f()", "export a, b"},
+		`export f := func(x) { x }`:     {"f := func(x) {x}", "export f"},
+		`export type t = int | float`:   {"type t = int | float", "export t"},
+		`export type s = enum { a, b }`: {"type s = enum { a, b }", "export s"},
+		`export {a: 1}`:                 {"export {a: 1}"},
+		`export func(x) { x }`:          {"export func(x) {x}"},
+		`export a + b`:                  {"export (a + b)"},
+	} {
+		f, err := parseSource("test", []byte(src), nil)
+		require.NoError(t, err, src)
+		var got []string
+		for _, s := range f.Stmts {
+			got = append(got, s.String())
+		}
+		require.True(t, slices.Equal(want, got), "%s: %q", src, got)
+		e, ok := f.Stmts[len(f.Stmts)-1].(*statement.Export)
+		require.True(t, ok, src)
+		require.Equal(t, len(want) == 2, e.Decl != nil, src)
+		if len(want) == 2 {
+			require.True(t, e.Decl == f.Stmts[0], src)
+		}
+	}
+	// a ':=' whose target is no name declares nothing: kept as the assignment, which the compiler refuses as it
+	// refuses `a.b := 1` ("operator ':=' not allowed with selector")
+	for _, src := range []string{`export a.b := 1`, `export a[0] := 1`, `export a, b.c := 1, 2`} {
+		f, err := parseSource("test", []byte(src), nil)
+		require.NoError(t, err, src)
+		require.Equal(t, 1, len(f.Stmts), src)
+		_, ok := f.Stmts[0].(*statement.Assign)
+		require.True(t, ok, "%s: %T", src, f.Stmts[0])
+	}
+	for src, msg := range map[string]string{
+		`export x = 1`:        "export takes a declaration (export x := …) or the names a module declares (export x, y)",
+		`export x += 1`:       "export takes a declaration (export x := …) or the names a module declares (export x, y)",
+		`export x++`:          "export takes a declaration (export x := …) or the names a module declares (export x, y)",
+		`export _ := 1`:       "the declaration exports no name: '_' declares nothing",
+		`export _, _ := 1, 2`: "the declaration exports no name: '_' declares nothing",
+		`export a, 1`:         "",
+	} {
+		_, err := parseSource("test", []byte(src), nil)
+		var pe *parser.Error
+		require.True(t, errors.As(err, &pe), "%s: %v", src, err)
+		require.True(t, strings.Contains(pe.Msg, msg), "%s: %s", src, pe.Msg)
+	}
+}
+
 func TestParseEnum(t *testing.T) {
 	for src, want := range map[string]string{
 		`type status = enum { pending, shipped }`:         `type status = enum { pending, shipped }`,
@@ -2252,7 +2306,6 @@ func TestParseEnum(t *testing.T) {
 		{`type t = enum { a } | int`, place},
 		{`f := func(enum { a } x) {}`, place},
 		{`f := func(x) enum { a } { return x }`, place},
-		{`export type t = enum { a }`, "an enum is not exported: its type and its elements belong to its own source"},
 		{`type t = enum { 1 }`, "expected"},
 		{`type t = enum { a b }`, "expected"},
 		{`type t = enum { a, b`, "expected"},

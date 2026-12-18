@@ -552,9 +552,9 @@ An alias is no new type. A store through it is the store into its types ([§ Typ
   `type opt = int` and declare `opt ?x`. `undefined` is never in an alias; `any` may be aliased alone.
 - **The word `type`.** `type` is a keyword only in this statement, `type name = …`; everywhere else it is an
   ordinary identifier (`type := "a"`, `r.type`, `type_name(x)`).
-- **Compile time only.** Nothing of an alias reaches the bytecode. An alias belongs to the source it is written in:
-  `export type t = …` is a parse error, and a host binding's declaration (`kavun.NewScript(src, "int limit")`)
-  names types only — never a script's alias.
+- **Compile time only.** Nothing of an alias reaches the bytecode. A module may export one (`export type t = …`,
+  written through the module variable by its importers, [Modules](#modules)); a host binding's declaration
+  (`kavun.NewScript(src, "int limit")`) names types only — never a script's alias.
 
 ```go
 type number = int | float | decimal
@@ -610,8 +610,8 @@ error with a did-you-mean hint; `status()` is a compile error too — an enum ha
 - **Scope** is an alias's ([§ Type aliases](#type-aliases)): declared before use, block scoped, a same-block clash
   with a variable or another type statement is a compile error, an inner block may shadow it, a type name is never
   an enum's name. An alias of an enum (`type st = status`) names the type in type positions only: `st.pending`,
-  `st("x")` and `keys(st)` are compile errors. An enum belongs to its source: `export type t = enum { … }` is a
-  parse error (a module may still answer its elements).
+  `st("x")` and `keys(st)` are compile errors. A source module may export an enum (`export type t = enum { … }`),
+  which its importers reach through the module variable as a builtin module's ([Modules](#modules)).
 - **The word `enum`** is a keyword only right after `type name =`; everywhere else it is an identifier.
   `enum { … }` anywhere else — in a type expression beside other types, a parameter's or a result's type — is a
   parse error: an enum is declared by a type statement of its own. `type t = enum` without braces is a compile
@@ -849,10 +849,10 @@ cbrt, nope := m                   // runtime error: invalid_selector - module 'm
 cbrt := import("math").cbrt       // one name: a plain selector
 ```
 
-When the right-hand side is written `import("<name>")` of a builtin module, the names are known when the script is
+When the right-hand side is written `import("<name>")`, the names are known when the script is
 compiled, so a missing strict name or a named rest is a compile error; for any other module value
 (one held in a variable, say) it is the runtime raise. The module grant is unchanged — the `import` is what is
-granted. A source module's import answers whatever it exports, so a module exporting a record unpacks as a record.
+granted. A source module destructures the same way, by the names it exports ([Modules](#modules)).
 
 **Evaluation order, all or nothing.** The right-hand side is evaluated first; then the count (by position) or the
 target forms (by name) are checked, then the parts are read, and only when every part has been read are the
@@ -1997,7 +1997,7 @@ obj.h = func() {}                  // obj.h
 xs := [{h: func() {}}]             // h — the array element ends the walk
 k(func(a) { return a })            // anonymous@q.kvn:5:3
 g := f                             // still f
-export {square: x => x * x}        // math_utils.square, in math_utils.kvn
+export square := x => x * x       // math_utils.square, in math_utils.kvn
 ```
 
 To spread an array into a call, use `...` after the last argument:
@@ -2243,7 +2243,7 @@ defer func() {
 ```
 
 Note that a module's body is a function body: a `defer` in a module runs when the module finishes, before the
-importing script sees its exported value.
+importing script sees the module.
 
 ## Errors and recovery
 
@@ -2421,50 +2421,84 @@ is recoverable by construction.
 
 ## Modules
 
-`import("name")` is an expression that loads a module and returns its exported value. Module source can be a builtin
-module or a Kavun source file.
+`import("name")` is an expression that loads a module and answers it: a value of type
+[`module`](reference/types/module.md), whether the module is builtin or a Kavun source file. A module is
+read-only; a name it does not have raises (`math.pii` → `module 'math' has no member 'pii'`). `len`, `in` and
+`for k, v in m` see its members, sorted by name.
 
-A **builtin module** answers a value of type [`module`](reference/types/module.md) whose functions and constants
-are its members (`math.hypot(3, 4)`, `math.pi`, `arr.map(math.cbrt)`), each listed on the module's page under
-[reference/modules/](reference/modules.md); it is read-only, and a name it does not have raises
-(`math.pii` → `module 'math' has no member 'pii'`). Its members can be unpacked by name, `hypot, pi :=
-import("math")`, or taken one at a time, `hypot := import("math").hypot` (see
-[Destructuring assignment](#destructuring-assignment)). `len`, `in` and `for k, v in m` see its members, sorted by
-name. Which builtin modules a script may import is the host's decision: by default only the pure ones (no world
-access); `clock`, `exec`, `fs`, `io` and `os` need a grant (`docs/embedding.md` § The module grant). The `kavun` CLI
-grants everything.
+A **builtin module**'s functions and constants are its members (`math.hypot(3, 4)`, `math.pi`,
+`arr.map(math.cbrt)`), each listed on the module's page under [reference/modules/](reference/modules.md). Which
+builtin modules a script may import is the host's decision: by default only the pure ones (no world access);
+`clock`, `exec`, `fs`, `io` and `os` need a grant (`docs/embedding.md` § The module grant). The `kavun` CLI grants
+everything.
 
-A Kavun module uses `export` to publish its result. The exported value is automatically made immutable. `export` inside
-a function body is a compile error.
+A **source module** is a Kavun file (or a source the embedder adds, `Script.AddCustomModule`). Its body runs at the
+import, and its members are the names it marks with `export`, as they stand when the body ends — also when a
+top-level `defer` recovers a raise, which ends the body there; each exported value is frozen. A module's top level
+has no `return`.
 
-```go
-// math_utils.kvn
-export {
-    square: func(x) { return x * x },
-    cube:   func(x) { return x * x * x },
-}
-```
+| Export form | Exports |
+|---|---|
+| `export limit := 10` | a declaration: the names it declares |
+| `export int n = 3` | a typed declaration |
+| `export a, b := f()` | each name the declaration declares (`_` none) |
+| `export area := r => pi * r * r` | a function, named `module.area` |
+| `export type shape = int \| float` | a type alias |
+| `export type status = enum { pending, done }` | an enum |
+| `export pi, area` | names the module declares above, at its top level |
 
-```go
-// main.kvn
-m := import("math_utils")
-m.square(4)   // 16
-```
-
-A module can also export a single function directly, making the import callable:
-
-```go
-// double.kvn
-export func(x) { return x * 2 }
-```
+`export` is written at the top level: inside a function or a block it is a compile error. In the main script it
+follows the same rules and has no effect (no import reads it), so a module file can also be run on its own. A name is exported once (`'x' is already exported`); a name the module does not
+declare is an unresolved reference; a builtin function's name and the names every module answers (`format`,
+`copy`, `freeze`, `array`, `is_true`) are refused. A module exports names, never a value: `export {a: 1}` and
+`export func(x) { … }` are compile errors whose hint, where following it compiles, writes the names form
+(`export square, cube`) or the declaration (`export a := …`). There is no renaming: declare the name the module
+answers.
 
 ```go
-double := import("double")
-double(21)   // 42
+// geometry.kvn
+pi := 3.14159265358979d
+export area := r => pi * r * r
+export circ := r => 2 * pi * r
+export pi
+export type shape = int | float
+export type status = enum { pending, done }
 ```
 
-A source module's export is whatever it exports — a record keeps record rules (a missing field raises),
-a function is callable — and it is frozen.
+| Import form | Binds |
+|---|---|
+| `geo := import("geometry")` | the module; `geo.area(2)` |
+| `area := import("geometry").area` | one export |
+| `area, circ := import("geometry")` | exports by name (two or more targets; `?name` soft) |
+| `a1, c1 := import("geometry").(area, circ)` | exports, bound under other names |
+
+A module is no function: `import("double")(21)` is a compile error whose hint, when the module exports one
+function, writes the call through it (`import("double").double(…)`). When the module is written as
+`import("<name>")`, or read through a variable declared by `x := import("<name>")` and never assigned — before the
+read or after it, since a closure or a loop may read the value stored —, the compiler knows its exports: a misspelt
+name is a compile error with a did-you-mean (`geo.aera` →
+`module 'geometry' has no member 'aera'`), and so is a destructuring rest (`area, ...r := import("geometry")`: a
+module cannot be narrowed). A module value the compiler cannot follow (a parameter, a copy) raises at run time
+instead.
+
+**Exported types** are written through such a module variable, in every type position, and its enums the way a
+builtin module's are ([Enums](#enums)):
+
+```go
+geo := import("geometry")
+geo.shape x = 3                       // the alias: int | float
+s := geo.status("done")               // text -> element; its text is `done`
+s is geo.status                       // true
+s == geo.status.done                  // true
+len(geo.status)                       // 2
+f := func(geo.shape r) geo.status { return if r > 1 then geo.status.done else geo.status.pending }
+```
+
+An alias is compile time only: `x := geo.shape` is a compile error, and so is a destructuring target naming an
+exported type (`shape, area := import("geometry")`). An exported enum is one type however often its module is
+imported, by one importer or by several, so `==`, `is` and a dict key agree across them; an element's text is its
+name, and a container's render names the enum with its module (`[geometry.status.done]`). Inside the module, its
+own types are written by their plain names.
 
 ## Built-in functions
 

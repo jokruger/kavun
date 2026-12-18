@@ -60,7 +60,7 @@ func (sc *ReadScratch) missError(recv, key Value, list bool) error {
 	}
 	switch {
 	case h == nil || recv.Type == value.Undefined:
-	case moduleDefs[recv.Type] != nil:
+	case isModuleType(recv.Type):
 		err = moduleMissHint(err, h)
 	default:
 		err = replaceHint(err, h)

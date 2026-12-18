@@ -14,6 +14,6 @@ for row in table {
   io.print(f"r={row.r:>3d}  area={row.area:>10.3f}  circ={row.circ:>10.3f}")
 }
 
-// A module can also export a single callable directly.
-double := import("double")
+// A name can be read straight from the import.
+double := import("double").double
 io.print(double(21))   // 42

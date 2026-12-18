@@ -207,18 +207,14 @@ io.print(apply(x => x * x, [1, 2, 3, 4]))   // [1, 4, 9, 16]
 
 ## Modules with explicit exports
 
-A `.kvn` file becomes a module by calling `export` exactly once. The exported value is automatically made immutable, so
-importers cannot mutate shared state by accident.
+A `.kvn` file becomes a module by marking names with `export`. Each exported value is frozen, so importers cannot
+mutate shared state by accident.
 
 ```go
 // geometry.kvn
-pi := 3.14159265358979d
-
-export {
-  pi:   pi,
-  area: r => pi * r * r,
-  circ: r => 2 * pi * r,
-}
+export pi := 3.14159265358979d
+export area := r => pi * r * r
+export circ := r => 2 * pi * r
 ```
 
 ```go
@@ -234,15 +230,15 @@ for row in table {
 }
 ```
 
-A module can also export a single function directly, making the import callable:
+A name can be read straight from the import:
 
 ```go
 // double.kvn
-export func(x) { return x * 2 }
+export double := func(x) { return x * 2 }
 ```
 
 ```go
-double := import("double")
+double := import("double").double
 double(21)   // 42
 ```
 

@@ -85,7 +85,7 @@ Places where a mistaken script silently lands in another valid reading instead o
   assigned": the typo classes explicit declaration does not catch (`=` on an undeclared name is already a compile
   error).
 - **T019** · Compile-time member checks A: binding provenance — a symbol bound by `:= import("io")` and never
-  reassigned has a known export set (user modules too when `export` is a literal `{...}`); catches `io.printf`,
+  reassigned has a known export set (source modules too: their exports are known at compile time); catches `io.printf`,
   `math.pii`. Rule for all tiers: diagnose only when CERTAIN, never a false positive.
 - **T020** · Compile-time member checks B: flow-insensitive local inference — a local is "known type T" iff
   every assignment is a literal or constructor; catches `a := [1,2,3]; a.lenght()`. Build A+B once inside
@@ -136,7 +136,9 @@ Places where a mistaken script silently lands in another valid reading instead o
   representation, probably a new value type. Open: how a script declares what it expects (an interface it compiles
   against, e.g. a typed host binding) and when that is checked (bind / `Run`); the code unit and its static pool
   (T208's units); linking; an interface fingerprint; enum identity across units; the grant (the plugin's imports
-  against the host's); trust per unit (`vm.Signer`); host version; the instance (T030).
+  against the host's); trust per unit (`vm.Signer`); host version; the instance (T030). Also open: metadata — a
+  keyword or other mechanism that tells a module, a plugin and a main script apart and configures them (today a
+  file is a module only by being imported; `export` in a main script has no effect).
 - **T032** · Time zone source for embedders — `Script.SetTimeZoneSource(func(name) (*time.Location, error))` or
   zoneinfo bytes, to pin tzdata per script / run; today `ZONEINFO` pins it process-wide.
 

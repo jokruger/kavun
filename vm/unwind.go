@@ -80,6 +80,13 @@ func (v *VM) tryRecover(stopAt int) bool {
 				v.resumeAtEnd(idx, at)
 				return true
 			}
+			// A source module's body: resume at the code that builds the module value, so the import answers the
+			// module with its exports as they stand.
+			if at := moduleValueAt(f.fn); at >= 0 {
+				v.resumeAtEnd(idx, at)
+				v.recoveredEnd = false
+				return true
+			}
 			// Otherwise simulate normal return from f, popping all frames between f and the (now-current) top.
 			res := core.Undefined
 			if f.fn.HasNamedResult() {
@@ -116,6 +123,18 @@ func noResultsAt(fn *core.CompiledFunction) int {
 	for i := len(fn.Instructions) - 1; i >= 0 && i >= len(fn.Instructions)-2; i-- {
 		if fn.Instructions[i].Op == opcodes.NoResults {
 			return i
+		}
+	}
+	return -1
+}
+
+// moduleValueAt answers the position of the code that builds a source module's value — the module body ends with it:
+// MakeModule (its Op2 back from it to that code's start), then the returns — or -1 when fn is no module body.
+func moduleValueAt(fn *core.CompiledFunction) int {
+	ins := fn.Instructions
+	for i := len(ins) - 1; i >= 0 && i >= len(ins)-4; i-- {
+		if ins[i].Op == opcodes.MakeModule {
+			return i - int(ins[i].Op2)
 		}
 	}
 	return -1

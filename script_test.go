@@ -1244,11 +1244,11 @@ func Test_IsDefined(t *testing.T) {
 func TestScript_ImportError(t *testing.T) {
 	m := `
 	exp := import("expression")
-	r = exp(ctx)
+	r = exp.check(ctx)
 `
 
 	src := `
-export func(ctx) {
+export check := func(ctx) {
 	closure := func() {
 		if ctx.actiontimes < 0 {
 			return true
@@ -1294,14 +1294,14 @@ func TestFileImportContainment(t *testing.T) {
 		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
 		require.NoError(t, os.WriteFile(path, []byte(src), 0o600))
 	}
-	write("secret.kvn", `export 99`)
-	write("root/c.kvn", `export 2`)
-	write("root/lib/a.kvn", `b := import("sub/b"); c := import("../c"); export b + c`)
-	write("root/lib/sub/b.kvn", `export 1`)
-	write("root/lib/up.kvn", `export import("../../secret")`)
-	write("root/lib/abs.kvn", `export import("`+filepath.Join(base, "secret")+`")`)
-	write("root/lib/sub/deep.kvn", `export import("../../c")`) // root/c: inside
-	write("root/lib/via_link.kvn", `export import("../link_out")`)
+	write("secret.kvn", `export v := 99`)
+	write("root/c.kvn", `export v := 2`)
+	write("root/lib/a.kvn", `b := import("sub/b").v; c := import("../c").v; export v := b + c`)
+	write("root/lib/sub/b.kvn", `export v := 1`)
+	write("root/lib/up.kvn", `export v := import("../../secret").v`)
+	write("root/lib/abs.kvn", `export v := import("`+filepath.Join(base, "secret")+`").v`)
+	write("root/lib/sub/deep.kvn", `export v := import("../../c").v`) // root/c: inside
+	write("root/lib/via_link.kvn", `export v := import("../link_out").v`)
 	symlinks := true
 	for _, l := range [][2]string{
 		{"../secret.kvn", "root/link_out.kvn"},
@@ -1318,12 +1318,12 @@ func TestFileImportContainment(t *testing.T) {
 	}
 
 	custom := map[string]string{ // a custom module has no location: its file imports are read relative to the root
-		"helpers":     `export import("c")`,
-		"sub/helpers": `export import("c")`,
-		"escape":      `export import("../secret")`,
+		"helpers":     `export v := import("c").v`,
+		"sub/helpers": `export v := import("c").v`,
+		"escape":      `export v := import("../secret").v`,
 	}
 	run := func(src string) (int64, error) {
-		s := kavun.NewScript([]byte(`r = `+src), "r")
+		s := kavun.NewScript([]byte(`r = `+src+`.v`), "r")
 		require.NoError(t, s.EnableFileImport(root))
 		for name, src := range custom {
 			s.AddCustomModule(name, []byte(src))
@@ -1466,9 +1466,9 @@ func TestScript_BuiltinReassign_ModuleIsolation(t *testing.T) {
 	scr := kavun.NewScript([]byte(`
 len := 999
 fn := import("mod")
-out = fn("abcd")
+out = fn.size("abcd")
 `), "out")
-	scr.AddCustomModule("mod", []byte(`export func(s) { return len(s) }`))
+	scr.AddCustomModule("mod", []byte(`export size := func(s) { return len(s) }`))
 
 	c, err := scr.Compile()
 	require.NoError(t, err)
@@ -1648,8 +1648,8 @@ func TestScriptCustomModule(t *testing.T) {
 	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
 
 	// script1 imports "mod1"
-	scr := kavun.NewScript([]byte(`out = import("mod1")`), "out")
-	scr.AddCustomModule("mod1", []byte(`export 5`))
+	scr := kavun.NewScript([]byte(`out = import("mod1").five`), "out")
+	scr.AddCustomModule("mod1", []byte(`export five := 5`))
 	c, err := scr.Compile()
 	require.NoError(t, err)
 	err = c.Run(machine)
@@ -1659,8 +1659,8 @@ func TestScriptCustomModule(t *testing.T) {
 	require.Equal(t, int64(5), v.Interface())
 
 	// executing module function
-	scr = kavun.NewScript([]byte(`fn := import("mod1"); out = fn()`), "out")
-	scr.AddCustomModule("mod1", []byte(`a := 3; export func() { return a + 5 }`))
+	scr = kavun.NewScript([]byte(`m := import("mod1"); out = m.fn()`), "out")
+	scr.AddCustomModule("mod1", []byte(`a := 3; export fn := func() { return a + 5 }`))
 	c, err = scr.Compile()
 	require.NoError(t, err)
 	err = c.Run(machine)
@@ -1677,8 +1677,8 @@ func TestScriptCustomModule(t *testing.T) {
 		Register())
 	defer func() { require.NoError(t, core.UnregisterModule(kavun.UserDefinedType)) }()
 
-	scr = kavun.NewScript([]byte(`out = import("mod1")`), "out")
-	scr.AddCustomModule("mod1", []byte(`text := import("text1"); export text.title("foo")`))
+	scr = kavun.NewScript([]byte(`out = import("mod1").title`), "out")
+	scr.AddCustomModule("mod1", []byte(`text := import("text1"); export title := text.title("foo")`))
 	c, err = scr.Compile()
 	require.NoError(t, err)
 	err = c.Run(machine)

@@ -45,22 +45,22 @@ const (
 	Reserved31       = uint8(31)
 
 	// 32–47: heap scalars
-	String     = uint8(32)
-	Decimal    = uint8(33)
-	Time       = uint8(34)
-	Error      = uint8(35)
-	UUID       = uint8(36)
-	Regex      = uint8(37)
-	Enum       = uint8(38) // every script enum (type name = enum { … }): the kind; each enum is its own type by identity
-	Reserved39 = uint8(39)
-	Reserved40 = uint8(40)
-	Reserved41 = uint8(41)
-	Reserved42 = uint8(42)
-	Reserved43 = uint8(43)
-	Reserved44 = uint8(44)
-	Reserved45 = uint8(45)
-	Reserved46 = uint8(46)
-	Reserved47 = uint8(47)
+	String       = uint8(32)
+	Decimal      = uint8(33)
+	Time         = uint8(34)
+	Error        = uint8(35)
+	UUID         = uint8(36)
+	Regex        = uint8(37)
+	Enum         = uint8(38) // every script enum (type name = enum { … }): the kind; each enum is its own type by identity
+	SourceModule = uint8(39) // every source module (a Kavun module: a file, Script.AddCustomModule): kind `module`
+	Reserved40   = uint8(40)
+	Reserved41   = uint8(41)
+	Reserved42   = uint8(42)
+	Reserved43   = uint8(43)
+	Reserved44   = uint8(44)
+	Reserved45   = uint8(45)
+	Reserved46   = uint8(46)
+	Reserved47   = uint8(47)
 
 	// 48–79: containers and vectors
 	Array      = uint8(48)

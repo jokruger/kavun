@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 
 	"github.com/jokruger/kavun/ast"
 	"github.com/jokruger/kavun/ast/expression"
@@ -56,6 +57,17 @@ type aliasScope struct {
 	decls []aliasDecl
 	fset  *ast.SourceFileSet
 	lift  map[int]core.Pos
+
+	// the module variables a dotted type name may be written through (`geo.shape`, module.go): their declarations,
+	// the tree's name usage (computed when one is used), the tree, the resolver and its first refusal
+	mods       []moduleTypeDecl
+	usage      map[string]*nameUsage
+	root       ast.Node
+	moduleType func(sc *aliasScope, n ast.TypeName) ([]ast.TypeName, bool, error)
+	err        error
+
+	// the names a source module's top level exports: an exported enum is named by the module (`geometry.status`)
+	exported map[string]bool
 }
 
 // fileBase answers the base of the source file holding p, -1 when the file set holds none.
@@ -117,15 +129,27 @@ func (sc *aliasScope) names(at core.Pos) []string {
 
 // expand replaces each name of te that is an alias visible where it is written (among the first limit decls) by
 // the alias's types, each at the position of the alias's name, and keeps the names as written
-// (ast.TypeExpr.Written). A type expression expanded before is left alone: so is a dotted name, which is never an
-// alias.
+// (ast.TypeExpr.Written). A type expression expanded before is left alone. A dotted name is never an alias: written
+// through a module variable (`geo.shape`), it stands for the type the source module exports (moduleType); a
+// refusal of one is kept in sc.err.
 func (sc *aliasScope) expand(te *ast.TypeExpr, limit int) {
-	if te == nil || te.Written != nil || limit == 0 {
+	if te == nil || te.Written != nil {
 		return
 	}
 	var out []ast.TypeName
 	expanded := false
 	for _, n := range te.Names {
+		if sc.moduleType != nil && strings.Contains(n.Name, ".") {
+			names, handled, err := sc.moduleType(sc, n)
+			if err != nil && sc.err == nil {
+				sc.err = err
+			}
+			if handled && err == nil {
+				out = append(out, names...)
+				expanded = true
+				continue
+			}
+		}
 		d := sc.alias(n.Name, n.NamePos, limit)
 		if d == nil {
 			out = append(out, n)
@@ -151,7 +175,7 @@ func (sc *aliasScope) expand(te *ast.TypeExpr, limit int) {
 // lowerDeclarations; a second run finds every expression expanded already. It answers the first refusal of an alias,
 // in source order (checkAlias).
 func (c *Compiler) resolveAliases(node ast.Node) error {
-	sc := &aliasScope{fset: c.file.Set(), lift: make(map[int]core.Pos)}
+	sc := &aliasScope{fset: c.file.Set(), lift: make(map[int]core.Pos), root: node, moduleType: c.moduleType}
 	c.aliases = nil
 	collect := func(stmts []ast.Statement, end core.Pos) {
 		for _, s := range stmts {
@@ -159,9 +183,22 @@ func (c *Compiler) resolveAliases(node ast.Node) error {
 				sc.decls = append(sc.decls, aliasDecl{a, end, sc.fileBase(a.TypePos)})
 			}
 		}
+		collectModuleDecls(sc, stmts, end)
 	}
 	if f, ok := node.(*ast.File); ok {
 		collect(f.Stmts, core.Pos(math.MaxInt))
+		if c.moduleName != "" {
+			for _, s := range f.Stmts {
+				if e, ok := s.(*statement.Export); ok {
+					for _, id := range e.Names {
+						if sc.exported == nil {
+							sc.exported = make(map[string]bool)
+						}
+						sc.exported[id.String()] = true
+					}
+				}
+			}
+		}
 	}
 	walkFile(node, func(s ast.Statement) (ast.Statement, bool) {
 		if b, ok := s.(*statement.Block); ok {
@@ -183,7 +220,7 @@ func (c *Compiler) resolveAliases(node ast.Node) error {
 		}
 		return e, false
 	})
-	if len(sc.decls) == 0 {
+	if len(sc.decls) == 0 && len(sc.mods) == 0 {
 		return nil
 	}
 	slices.SortFunc(sc.decls, func(a, b aliasDecl) int { return int(a.s.TypePos - b.s.TypePos) })
@@ -197,6 +234,9 @@ func (c *Compiler) resolveAliases(node ast.Node) error {
 		}
 		if err := check(sc, i); err != nil {
 			return err
+		}
+		if sc.err != nil {
+			return sc.err
 		}
 	}
 
@@ -230,7 +270,7 @@ func (c *Compiler) resolveAliases(node ast.Node) error {
 		}
 		return e, false
 	})
-	return nil
+	return sc.err
 }
 
 // checkAlias checks the alias statement decls[i] and expands the aliases before it in its expression. It refuses a
@@ -324,14 +364,15 @@ func (c *Compiler) compileTypeAlias(node *statement.TypeAlias) error {
 		if e == nil {
 			return c.errorf(node, "internal error: enum '%s' was not declared", node.Name)
 		}
-		c.symbolTable.DefineAlias(node.Name, []string{node.Name}).Enum = e
+		sym := c.symbolTable.DefineAlias(node.Name, []string{node.Name})
+		sym.Enum, sym.EnumPos = e, node.TypePos
 		return nil
 	}
 	names := make([]string, len(node.Type.Names))
 	for i, n := range node.Type.Names {
 		names[i] = n.Name
 	}
-	c.symbolTable.DefineAlias(node.Name, names)
+	c.symbolTable.DefineAlias(node.Name, names).AliasTypes = slices.Clone(node.Type.Names)
 	return nil
 }
 

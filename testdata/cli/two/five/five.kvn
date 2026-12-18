@@ -1,6 +1,4 @@
-export {
-    fn: func(...args) {
-        args = args.push("five")
-        return args.join(" ")
-    }
+export fn := func(...args) {
+    args = args.push("five")
+    return args.join(" ")
 }
