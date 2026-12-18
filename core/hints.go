@@ -730,13 +730,16 @@ func timeParamHint(a Value) func() string {
 }
 
 // textParamHint is the hint of a text parameter given a value of type t (TextArg): string(x) for a number or a
-// bool, whose canonical text the conversion writes; none for any other type.
+// bool, whose canonical text the conversion writes, string(…) for an enum element, whose name it writes; none for
+// any other type.
 //
 // PURE by contract.
 func textParamHint(t uint8) func() string {
 	switch t {
 	case value.Int, value.Float, value.Decimal, value.Bool:
 		return explicitHint("string(x)")
+	case value.Enum:
+		return explicitHint("string(…)")
 	}
 	return nil
 }
@@ -754,13 +757,18 @@ func codePointArgError(name string, n Value) error {
 	return e
 }
 
+// keyParamType is the declared type of a key parameter of a dict or a record (contains, remove, get, the remove
+// builtins, …): text — a rune or a byte is its one-symbol text, as a `string` slot takes them — or an enum element,
+// which is a key by its name (keyText).
+const keyParamType = "string | enum"
+
 // keyArgError is the refusal of a key parameter param of a dict member (contains, remove, …) given k, worded as a
-// typed parameter declared `string` refuses it: the keys are text — a rune or a byte is its one-symbol text —, so a
-// number or a bool converts by string(k) — the hint names it; none for any other type.
+// typed parameter declared keyParamType refuses it: the keys are names, so a number or a bool converts by
+// string(k) — the hint names it; none for any other type.
 //
 // PURE by contract.
 func keyArgError(name, param string, k Value) error {
-	e := paramTypeError(name, param, "string", k)
+	e := paramTypeError(name, param, keyParamType, k)
 	e.Hint = keyParamHint(k.Type)
 	return e
 }

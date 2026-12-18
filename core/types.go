@@ -84,6 +84,28 @@ type Static struct {
 	UUIDs             []uuid.UUID
 	Regexes           []*Regex    // one compiled pattern per distinct re"…" source (the LoadStaticRegex instruction's Op3); gob carries the source, decoding compiles it
 	TypeChecks        []TypeCheck // one store check per typed variable and site (the CheckType instruction's Op3)
+	Enums             []*Enum     // one type per enum declaration (the LoadStaticEnum / EnumConvert instructions' Op3, a TypeChecks member's EnumIndex); decoded once per decode, so a program's elements keep their identity
+}
+
+// LinkEnums points every enum member of the TypeChecks at its Static.Enums entry (TypeMember.EnumIndex): gob carries
+// a member's enum as that index, and a decoded program's checks must hold the very types its elements are of. It
+// must run at every point a Static is decoded; idempotent. A member naming no entry is an error: the bytecode is
+// not this engine's output.
+func (s *Static) LinkEnums() error {
+	for i := range s.TypeChecks {
+		ms := s.TypeChecks[i].Set.Members
+		for j := range ms {
+			if !ms[j].IDs.Has(value.Enum) {
+				continue
+			}
+			k := ms[j].EnumIndex
+			if k < 0 || int(k) >= len(s.Enums) {
+				return fmt.Errorf("type check %d: enum %d of %d", i, k, len(s.Enums))
+			}
+			ms[j].enum = s.Enums[k]
+		}
+	}
+	return nil
 }
 
 // BuildStringLens populates StringLens with the rune count of each static string. It must run at every point a

@@ -1948,6 +1948,23 @@ func (v *VM) run() {
 			v.stack[v.sp] = core.NewStaticRegexValue(v.static.Regexes[v.curInsts[v.ip].Op3])
 			v.sp++
 
+		case opcodes.LoadStaticEnum:
+			e := v.static.Enums[v.curInsts[v.ip].Op3]
+			if v.curInsts[v.ip].Op1&bc.EnumType != 0 {
+				v.stack[v.sp] = e.TypeValue()
+			} else {
+				v.stack[v.sp] = e.Element(int(v.curInsts[v.ip].Op2))
+			}
+			v.sp++
+
+		case opcodes.EnumConvert:
+			res, err := v.static.Enums[v.curInsts[v.ip].Op3].Convert(v.stack[v.sp-1])
+			if err != nil {
+				v.err = err
+				return
+			}
+			v.stack[v.sp-1] = res
+
 		case opcodes.CheckResult:
 			if err := v.checkResult(v.curInsts[v.ip]); err != nil {
 				v.err = err

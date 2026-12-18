@@ -55,7 +55,15 @@ const (
 	aliasListMsg = "a type alias statement names one alias: write a statement for each"
 	// exportAliasMsg refuses `export type t = …`
 	exportAliasMsg = "a type alias is not exported: it names types in its own source only"
+	// exportEnumMsg refuses `export type t = enum { … }`
+	exportEnumMsg = "an enum is not exported: its type and its elements belong to its own source"
+	// enumPlaceMsg refuses `enum { … }` anywhere but as the whole right side of a type statement
+	enumPlaceMsg = "an enum is declared by a type statement of its own: type name = enum { … }"
 )
+
+// enumWord begins the right side of an enum declaration, `type status = enum { pending, shipped }`; anywhere else it
+// is an ordinary identifier.
+const enumWord = "enum"
 
 // typeWord begins a type alias statement, `type number = int | float`; anywhere else it is an ordinary identifier.
 const typeWord = "type"
@@ -165,6 +173,12 @@ func (p *Parser) parseTypeName() ast.TypeName {
 	if p.token != tokens.Ident {
 		p.errorExpected(start, "type name")
 		return ast.TypeName{Name: "_", NamePos: start, NameEnd: start}
+	}
+	if p.atEnumSpec() {
+		// `int | enum { a }`, `func(enum { a } x)`: an enum is declared by a type statement of its own
+		p.error(start, enumPlaceMsg)
+		p.skipEnumSpec()
+		return ast.TypeName{Name: "_", NamePos: start, NameEnd: p.pos}
 	}
 	var sb strings.Builder
 	sb.WriteString(p.tokenLit)
@@ -405,6 +419,17 @@ func (p *Parser) parseTypeAliasStmt() ast.Statement {
 	if p.token == tokens.Assign {
 		s.Assign = p.pos
 		p.next()
+		if p.atEnumSpec() {
+			s.Enum = p.parseEnumSpec()
+			s.Type = &ast.TypeExpr{Names: []ast.TypeName{{Name: s.Name, NamePos: s.NamePos, NameEnd: s.NamePos + pos.Pos(len(s.Name))}}}
+			if p.token == tokens.Or {
+				p.error(p.pos, enumPlaceMsg) // `type t = enum { a } | int`
+				p.advance(stmtStart)
+				return &statement.Invalid{From: at, To: p.pos}
+			}
+			p.expectSemi()
+			return s
+		}
 	}
 	s.Type = &ast.TypeExpr{}
 	for {
@@ -424,6 +449,79 @@ func (p *Parser) parseTypeAliasStmt() ast.Statement {
 	}
 	p.expectSemi()
 	return s
+}
+
+// atEnumSpec reports whether an enum's right side, `enum {`, starts at the current token.
+func (p *Parser) atEnumSpec() bool {
+	return p.token == tokens.Ident && p.tokenLit == enumWord && p.peekToken() == tokens.LBrace
+}
+
+// parseEnumSpec parses the right side of an enum declaration (atEnumSpec): `enum {` the element names, separated by
+// commas — a trailing comma and line breaks allowed — `}`. The compiler checks the names (checkEnum).
+func (p *Parser) parseEnumSpec() *statement.EnumSpec {
+	if p.trace {
+		defer untracep(tracep(p, "EnumSpec"))
+	}
+	spec := &statement.EnumSpec{EnumPos: p.pos}
+	p.next() // enum
+	spec.LBrace = p.expect(tokens.LBrace)
+	p.exprLevel++
+	for p.token != tokens.RBrace && p.token != tokens.EOF {
+		if p.token != tokens.Ident {
+			p.errorExpected(p.pos, "an element name")
+			break
+		}
+		spec.Elements = append(spec.Elements, ast.TypeName{Name: p.tokenLit, NamePos: p.pos, NameEnd: p.pos + pos.Pos(len(p.tokenLit))})
+		p.next()
+		if p.token == tokens.Comma {
+			p.next()
+			continue
+		}
+		if p.token == tokens.Semicolon && p.tokenLit == "\n" {
+			p.next()
+		}
+		break
+	}
+	p.exprLevel--
+	spec.RBrace = p.expect(tokens.RBrace)
+	return spec
+}
+
+// skipEnumSpec skips an enum's right side written where it is refused (atEnumSpec): `enum`, then the braces and
+// what they hold.
+func (p *Parser) skipEnumSpec() {
+	p.next() // enum
+	depth := 0
+	for p.token != tokens.EOF {
+		switch p.token {
+		case tokens.LBrace:
+			depth++
+		case tokens.RBrace:
+			depth--
+		}
+		p.next()
+		if depth == 0 {
+			return
+		}
+	}
+}
+
+// isEnumDeclHead reports whether the type statement starting at the current token (isTypeAliasHead) declares an
+// enum: `type name = enum {`.
+func (p *Parser) isEnumDeclHead() bool {
+	restore := p.lookahead()
+	defer restore()
+	if t, _, _ := p.scanner.Scan(); t != tokens.Ident {
+		return false
+	}
+	if t, _, _ := p.scanner.Scan(); t != tokens.Assign {
+		return false
+	}
+	if t, lit, _ := p.scanner.Scan(); t != tokens.Ident || lit != enumWord {
+		return false
+	}
+	t, _, _ := p.scanner.Scan()
+	return t == tokens.LBrace
 }
 
 // parseDeclTarget parses a declared target of a target list (isDeclHead): `T name`, `T ?name`, `T ...name`.
@@ -712,7 +810,7 @@ func (p *Parser) isParamTypeStart() bool {
 	case tokens.Ident, tokens.Question, tokens.Ellipsis, tokens.Period, tokens.Or:
 		return true
 	}
-	return false
+	return p.atEnumSpec() // `func(enum { a } x)`: parseTypeName refuses it
 }
 
 // parseParam parses one parameter of a parameter list — `[T] [...][?]name [= default]` — answering its name, its

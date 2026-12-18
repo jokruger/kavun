@@ -497,10 +497,10 @@ func (c *ElemCallback) TestEntry(k Value, val Value) (bool, error) {
 // What one argument of a match member is on a receiver that is not an array — the expected type of
 // refuseArrayArgs's refusal.
 const (
-	textArgKind  = "text content (symbols, octets, or text)" // string, runes: the in operator
-	octetArgKind = "text content (octets, symbols, or text)" // bytes: the in operator
-	rangeArgKind = "int (the element type)"                  // range
-	keyArgKind   = "a key (text, rune or byte)"              // dict
+	textArgKind  = "text content (symbols, octets, or text)"  // string, runes: the in operator
+	octetArgKind = "text content (octets, symbols, or text)"  // bytes: the in operator
+	rangeArgKind = "int (the element type)"                   // range
+	keyArgKind   = "a key (text, rune, byte or enum element)" // dict
 )
 
 // refuseArrayArgs is the refusal of an array argument on a receiver whose argument is one thing an array is not
@@ -1393,8 +1393,9 @@ func joinElementsToRunes(elems []Value, sep []rune) ([]rune, error) {
 	return out, nil
 }
 
-// joinElementParts reads every element of a join as its text (AsString); a nested collection and a value with no
-// text form raise. It answers the parts and their total octet length.
+// joinElementParts reads every element of a join as its text (AsString), an enum element as its name (as f-strings,
+// format and io.print render it); a nested collection and a value with no text form raise. It answers the parts and
+// their total octet length.
 func joinElementParts(elems []Value) ([]string, int, error) {
 	parts := make([]string, len(elems))
 	total := 0
@@ -1404,6 +1405,9 @@ func joinElementParts(elems []Value) ([]string, int, error) {
 			return nil, 0, errs.NewConversionError(e.TypeName(), "string", "a nested collection is not renderable in join")
 		}
 		s, ok := e.AsString()
+		if !ok {
+			s, ok = EnumElementName(e)
+		}
 		if !ok {
 			return nil, 0, errs.NewConversionError(e.TypeName(), "string", "")
 		}
@@ -1703,7 +1707,7 @@ func mapContainsKey(t uint8, m map[string]Value, e Value, tests bool) (bool, err
 	}
 	s, ok := keyText(e)
 	if !ok {
-		err := errs.NewInvalidArgumentTypeError("in", "operand", "a key (text, rune or byte)", e.TypeName())
+		err := errs.NewInvalidArgumentTypeError("in", "operand", keyArgKind, e.TypeName())
 		err.Hint = keyHint(t, e.Type, true)
 		return false, err
 	}
@@ -1711,10 +1715,12 @@ func mapContainsKey(t uint8, m map[string]Value, e Value, tests bool) (bool, err
 	return hit, nil
 }
 
-// keyText reads a key of a keyed value (dict, record) written in syntax — d[k], d[k] = x, k in d, a key list, a
-// subset access: text (string, runes, bytes) as its text, a rune or a byte as its one-symbol text. A number, a
-// bool and every other type are no key (false): the keys are text, and a number's text depends on its format, so a
-// key converts only per type.
+// keyText reads a key of a keyed value (dict, record) — the one reader of every key, written in syntax (d[k],
+// d[k] = x, k in d, a key list, a subset access), passed to a key parameter (`string | enum`: contains, remove,
+// get, …) or answered for one (a group_by / count_by key, a dict(pairs) entry's): text (string, runes, bytes) as
+// its text, a rune or a byte as its one-symbol text, an enum element as its name — a key is a name, and an element
+// is one. A number, a bool and every other type are no key (false): the keys are text, and a number's text depends
+// on its format, so a key converts only per type.
 //
 // PURE by contract.
 func keyText(k Value) (string, bool) {
@@ -1723,6 +1729,8 @@ func keyText(k Value) (string, bool) {
 		return *(*string)(k.Ptr), true
 	case value.Runes, value.Bytes, value.Rune, value.Byte:
 		return k.AsString()
+	case value.Enum:
+		return EnumElementName(k)
 	}
 	return "", false
 }

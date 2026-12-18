@@ -986,6 +986,89 @@ func TestMatrix_Regex(t *testing.T) {
 	})
 }
 
+// ## Enum
+//
+// An element equals only itself — never its name, never an element of another enum, even one spelled alike — and
+// orders by declaration against an element of its own enum. Every other cell raises: no arithmetic, no bitwise, no
+// concatenation, no order across enums or against any other type, no unary operator; truthiness raises too.
+func TestMatrix_Enum(t *testing.T) {
+	status := core.NewEnum("status", []string{"pending", "shipped"})
+	color := core.NewEnum("color", []string{"red", "pending"})
+	p, s := status.Element(0), status.Element(1)
+	cp := color.Element(1)
+	name := core.NewStringValue("pending")
+
+	t.Run("== / != compare identity", func(t *testing.T) {
+		require.True(t, p.Equal(status.Element(0)))
+		require.False(t, p.Equal(s))
+		require.False(t, p.Equal(cp))                                     // the same name, another enum
+		for _, op := range []token.Token{tokens.Equal, tokens.NotEqual} { // the operator's equality; != negates it
+			got, err := core.EqualOperator(p, p, op)
+			require.NoError(t, err)
+			require.True(t, got)
+			got, err = core.EqualOperator(p, cp, op)
+			require.NoError(t, err)
+			require.False(t, got)
+		}
+		for _, other := range append(matrixOperands(), name, core.NewRunesValue([]rune("pending"), false),
+			core.NewBytesValue([]byte("pending"), false), core.IntValue(0), core.Undefined) {
+			if core.IsFunctionValue(other) {
+				continue // a function as an operand of == raises: TestMatrix_FunctionEquality
+			}
+			require.False(t, p.Equal(other), other.TypeName())
+			require.False(t, other.Equal(p), other.TypeName())
+		}
+	})
+	t.Run("truthiness raises", func(t *testing.T) {
+		_, err := p.IsTrue()
+		require.Equal(t, errs.KindInvalidValue, kindOfErr(err))
+		require.Equal(t, "compare it with an element, == status.pending, or test presence with != undefined", hintOfErr(err))
+	})
+
+	matrixOrder(t, "status.pending", p, "status.shipped", s)
+	for _, op := range []token.Token{tokens.Less, tokens.Greater, tokens.LessEq, tokens.GreaterEq} {
+		matrixBothErr(t, "status", p, op, "color", cp)
+	}
+	// the cells that must raise
+	for _, op := range []token.Token{tokens.Add, tokens.Sub, tokens.Mul, tokens.Quo, tokens.Rem, tokens.And, tokens.Or,
+		tokens.Xor, tokens.Shl, tokens.Shr, tokens.AndNot, tokens.Less, tokens.Greater, tokens.LessEq, tokens.GreaterEq} {
+		if op != tokens.Less && op != tokens.Greater && op != tokens.LessEq && op != tokens.GreaterEq {
+			matrixErr(t, "status "+op.String()+" status -> vm error", p, op, s)
+		}
+		for _, o := range matrixOperands() {
+			matrixBothErr(t, "status", p, op, o.TypeName(), o)
+		}
+		matrixBothErr(t, "status", p, op, "string (its name)", name)
+		matrixUndefinedErr(t, p, op, core.Undefined)
+		matrixUndefinedErr(t, core.Undefined, op, p)
+	}
+	matrixUnaryErr(t, "-status -> vm error", tokens.Sub, p)
+	matrixUnaryErr(t, "+status -> vm error", tokens.Add, p)
+	matrixUnaryErr(t, "^status -> vm error", tokens.Xor, p)
+	t.Run("name in status (the namespace) -> its names", func(t *testing.T) {
+		found, err := status.TypeValue().Contains(name)
+		require.NoError(t, err)
+		require.True(t, found)
+		found, err = status.TypeValue().Contains(core.NewStringValue("red"))
+		require.NoError(t, err)
+		require.False(t, found)
+		_, err = status.TypeValue().Contains(p)
+		require.Equal(t, errs.KindInvalidArgumentType, kindOfErr(err))
+	})
+	t.Run("x in status (an element) -> vm error", func(t *testing.T) {
+		_, err := p.Contains(name)
+		require.Error(t, err)
+	})
+	t.Run("status in array -> the array's in", func(t *testing.T) {
+		found, err := core.NewArrayValue([]core.Value{cp, s, p}, false).Contains(p)
+		require.NoError(t, err)
+		require.True(t, found)
+		found, err = core.NewArrayValue([]core.Value{cp, name}, false).Contains(p)
+		require.NoError(t, err)
+		require.False(t, found)
+	})
+}
+
 // ## Domain-specific — fin.year_fraction
 //
 // An exact year fraction adds to a fraction and scales by an int (both sides); ordering is exact against another
@@ -1312,7 +1395,7 @@ func TestMatrix_MemberOperatorParity(t *testing.T) {
 			require.Error(t, memberErr)
 			// the refusal names the parameter and its declared type (any on an array: a value to match)
 			want := map[uint8]string{value.Array: "(contains) argument x expects a value to match, got function",
-				value.IntRange: "(contains) argument x expects type int, got function", value.Dict: "(contains) argument x expects type string, got function",
+				value.IntRange: "(contains) argument x expects type int, got function", value.Dict: "(contains) argument x expects type string | enum, got function",
 				value.String: "(contains) argument x expects type string, got function", value.Runes: "(contains) argument x expects type runes, got function",
 				value.Bytes: "(contains) argument x expects type bytes, got function"}[recv.Type]
 			require.True(t, strings.Contains(memberErr.Error(), want), memberErr.Error())

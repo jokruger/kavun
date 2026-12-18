@@ -97,16 +97,16 @@ func Test_builtinRemove(t *testing.T) {
 			wantedErr: "invalid_argument_type: (remove) argument obj expects type dict | record, got string"},
 
 		{name: "no-args",
-			wantedErr: "wrong_num_arguments: (remove) expected (dict | record obj, string key), got ()"},
+			wantedErr: "wrong_num_arguments: (remove) expected (dict | record obj, string | enum key), got ()"},
 
 		{name: "empty-args", args: args{[]core.Value{}},
-			wantedErr: "wrong_num_arguments: (remove) expected (dict | record obj, string key), got ()"},
+			wantedErr: "wrong_num_arguments: (remove) expected (dict | record obj, string | enum key), got ()"},
 
 		{name: "3-args", args: args{[]core.Value{core.NewRecordValue(nil, false), core.NewStringValue(""), core.NewStringValue("")}},
-			wantedErr: "wrong_num_arguments: (remove) expected (dict | record obj, string key), got (record, string, string)"},
+			wantedErr: "wrong_num_arguments: (remove) expected (dict | record obj, string | enum key), got (record, string, string)"},
 
 		{name: "nil-record-no-key", args: args{[]core.Value{core.NewRecordValue(nil, false)}},
-			wantedErr: "wrong_num_arguments: (remove) expected (dict | record obj, string key), got (record)"},
+			wantedErr: "wrong_num_arguments: (remove) expected (dict | record obj, string | enum key), got (record)"},
 
 		{name: "record-missing-key",
 			args: args{
@@ -201,7 +201,7 @@ func Test_builtinRemoveInPlace(t *testing.T) {
 			wantedErr: "invalid_argument_type: (remove_in_place) argument obj expects type dict | record, got string"},
 
 		{name: "no-args",
-			wantedErr: "wrong_num_arguments: (remove_in_place) expected (dict | record obj, string key), got ()"},
+			wantedErr: "wrong_num_arguments: (remove_in_place) expected (dict | record obj, string | enum key), got ()"},
 
 		{name: "record-emptied",
 			args: args{
@@ -575,10 +575,10 @@ func TestBytecodeVersions(t *testing.T) {
 	// a file of an earlier major — 8.x, before the regex type and static kind, 7.x, before the binding-check field,
 	// 6.x, before the parameter-check field, 5.x, whose compiled function names one result by its slot, and 4.x,
 	// before the optional-parameter field — is refused
-	for _, old := range []core.Version{{Major: 8}, {Major: 7}, {Major: 6, Minor: 1}, {Major: 6}, {Major: 5}, {Major: 4, Minor: 5}, {Major: 4}} {
+	for _, old := range []core.Version{{Major: 9}, {Major: 8}, {Major: 7}, {Major: 6, Minor: 1}, {Major: 6}, {Major: 5}, {Major: 4, Minor: 5}, {Major: 4}} {
 		err = decodeBytecode(withVersions(old, core.Version{}), nil)
 		require.True(t, errors.Is(err, vm.ErrIncompatible), "%v", err)
-		require.Equal(t, "incompatible bytecode: core version "+old.String()+" (this engine: 9.0); recompile from source", err.Error())
+		require.Equal(t, "incompatible bytecode: core version "+old.String()+" (this engine: 10.0); recompile from source", err.Error())
 	}
 	// Inspect reports what Decode refuses
 	info, err := vm.Inspect(bytes.NewReader(withVersions(core.Version{Major: core0.Major + 1}, core.Version{Major: 5, Minor: 1})), nil)

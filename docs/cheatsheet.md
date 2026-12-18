@@ -70,6 +70,11 @@ for i, string name in names { }  // a for-in name takes a type too; int q, int r
 type number = int | float | decimal   // a type alias: names a type expression, compile time only, never a value
 number amt = 2.5                      // ... in any type position: func(number v) number { … }, number ?x,
                                       //     for number v in xs
+type status = enum { pending, shipped, delivered }   // an enum: a type of its own, its elements named
+status st = status.pending            // a typed slot holds this enum's elements only (no string, no other enum)
+st = status("shipped")                // text -> element by exact name; anything else raises conversion
+// status names a type and its elements, never a value: x := status, f(status) are compile errors;
+// for name, e in status { }, len(status), "pending" in status, keys(status), values(status) are its forms
 
 z = 2             // assigns the declared z
 w = 1             // compile error: 'w' is not declared (hint: declare it: w := …)
@@ -133,6 +138,7 @@ Builtins (`len`, `int`, `range`, ...) behave like pre-seeded globals — shadow 
 | `dict`    | `dict({a: 1})`          | reference    | index access only (`.` = methods)  |
 | `range`   | `1..5`                  | lazy         | see below                          |
 | `error`   | `error("msg")`          | value        | payload can be any value           |
+| enum      | `type s = enum { a, b }` then `s.a` | value | `type_name` is the enum's name; == identity, order by declaration |
 | `undefined` | `undefined`           | value        | absence of a value                 |
 
 Reference types (`array`, `runes`, `bytes`, `record`, `dict`, frozen containers) alias on assignment — use `copy()` for an
@@ -155,6 +161,7 @@ freeze_shallow(x) // x's header marked immutable (array/dict/record); shares the
 //        uuid() (the Nil uuid), regex() (the empty pattern)
 // every error value is TRUTHY; asking NaN for its truth RAISES (an error state has no truth value)
 // a function has no truth value either: if f, !f, if f then a else b RAISE -- presence is f != undefined
+// nor has an enum element: if status.pending RAISES -- compare it: e == status.pending
 // two spellings: x.is_true() member, is_true(x) free
 // && and || read truthiness and answer a bool, short-circuiting: 1 && "a" is true, true && 0 || 2 is true;
 // the fallback for an absent value is ??, not ||: x ?? "default"
@@ -165,6 +172,8 @@ true == 1     // true
 [1] == ["1"]  // false -- and so is everything built on ==: "1" in [1], [1, "1"].unique() is [1, "1"]
 'a' == "a"    // true  -- a rune / byte equals its text and its number ('a' == 97); not transitive
 uuid"f81d4fae-7dec-11d0-a765-00a0c91e6bf6" == "f81d4fae-7dec-11d0-a765-00a0c91e6bf6"   // false -- a uuid equals only a uuid
+status.pending == "pending"   // false -- an enum element equals only itself; string(e) is its name
+// as a dict/record key an element is its name everywhere: d[e] is d["pending"], e in d, d.contains(e), d.remove(e)
 
 // bool/byte/rune/int/decimal/float all order against each other (true < 2, byte(1) < 2.5, etc.)
 // -- exact, via math/big.Rat where needed, never a lossy float64 round-trip:
@@ -645,6 +654,7 @@ rs.min_by(r => r.v); rs.max_by(r => r.v)   // the element ({n: "a", …}; the fi
 r := {a: 1, b: 2}           // record: dot access, fields only, NO member functions (free builtins serve it)
 d := dict({a: 1, b: 2})     // dict: index access d["a"]; a dict is a set of KEYS with attached values
 d.keys(); d.values()        // key order on a map is LEXICAL everywhere -- iteration, members, render, encode
+keys(r); values(r)          // the free forms: a record's keys / values (sorted); keys(d) is d.keys()
 d.keep_if((k, v) => v > 1)  // a test gets the KEY, or (key, value) when it does not accept one argument
 d.remove("a", "b")          // value forms take KEYS (a set); d.remove_in_place(...) mutates
 d.index_if((k, v) => v > 1) // "b" -- a dict's locator is the test form only
@@ -839,6 +849,7 @@ x := 0; x ?= 5                  // x stays 0 -- ?= tests for undefined, not fals
 | Declare a variable         | `x := 1` / `any x = 1` (`x = 1` assigns a declared `x`) |
 | Declare a typed variable   | `int x = 1` / `int ?x` (may be `undefined`) / `int \| string id = v` |
 | Name a type expression     | `type number = int \| float` then `number x = 1` |
+| Declare an enum            | `type status = enum { pending, shipped }` then `status s = status.pending` |
 | Force a new local (shadow) | `if x := ...; ... { }` |
 | Swap two variables         | `a, b = b, a` |
 | Unpack an array            | `a, b := [1, 2]` / `a, ...rest := xs` / `a, ?b := xs` |

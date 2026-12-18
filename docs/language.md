@@ -25,6 +25,7 @@ Scalar types:
 - [`uuid`](reference/types/uuid.md)
 - [`regex`](reference/types/regex.md)
 - [`error`](reference/types/error.md)
+- [`enum`](reference/types/enum.md) — the elements of a script's own enum types ([§ Enums](#enums))
 
 Container types:
 
@@ -410,6 +411,7 @@ there are no element types, no shapes, no function signatures. An array is decla
 | `bool int float decimal byte rune string runes bytes array dict record range date time uuid regex error function module` | the builtin types, spelled as `type_name` answers them |
 | `fs.file`, `rand.generator`, `fin.year_fraction`, … | a type a builtin module owns, by its full name — whether or not the script imports the module, and whatever name it imports it under |
 | a host type's name | a type the embedding host registered, under its one name ([extending_types.md](extending_types.md)) |
+| an enum's name | an enum the script declared, `type status = enum { … }` ([§ Enums](#enums)): its elements only |
 | `any` | no contract: any value, `undefined` included; nothing is converted. It takes no other type (`any \| int` is a compile error) |
 | `undefined` | only as a function's whole result declaration: it returns no value ([§ Results](#results)). Never listed with other types, never the type of a variable or a parameter |
 
@@ -515,6 +517,70 @@ type number = int | float | decimal
 y := number(2)            // Compile Error: 'number' is a type alias: … and is no value
 type int = float          // Compile Error: 'int' is a type name: a type alias takes a name of its own
 type opt = ?int           // Compile Error (hint: write type opt = int and declare opt ?x)
+```
+
+### Enums
+
+`type name = enum { a, b, … }` declares an **enum**: a new type whose values are the named elements, in declaration
+order. The elements are identifiers, separated by commas; a trailing comma and line breaks are allowed.
+
+```go
+type status = enum {
+    pending,
+    shipped,
+    delivered,
+}
+
+status s = status.pending            // the name is a type: a typed slot holds its elements only
+s = status("shipped")                // text → element, by exact name; anything else raises conversion
+for name, e in status { }            // names and elements in declaration order
+len(status)                          // 3
+"pending" in status                  // true
+keys(status)                         // ["pending", "shipped", "delivered"]
+string(s)                            // "shipped"
+s < status.delivered                 // true: declaration order
+```
+
+The enum's name works where a type name does, and is the namespace of its elements. It is never a value: the forms
+above — `status.x`, `status(x)`, `for … in status`, `len(status)`, `x in status`, `keys(status)`,
+`values(status)` — are compiled from the declaration, and anything else written with the name (`x := status`,
+`f(status)`, `status[0]`, `status = …`, `status.format()`) is a compile error. A misspelt element is a compile
+error with a did-you-mean hint; `status()` is a compile error too — an enum has no zero value.
+
+- **An element** is immutable, equal only to itself (never to its name, never to an element of another enum, also
+  one spelled alike), ordered by declaration within its enum, and neither true nor false: a boolean context raises,
+  as for a function — compare it, or test presence with `e != undefined`. No arithmetic, bitwise or concatenation
+  operator takes one. Its text is its name, and only when asked: `string(e)`, f-strings, `format`, `json.encode`,
+  `io.print`, `join`; it is a dict or record key wherever a key is read (`d[e]`, `d[e] = x`, `e in d`,
+  `d.contains(e)`, `d.remove(e)`, a `group_by` key), and the key it is is its name. `type_name(e)` is the enum's
+  name. The members are the universal ones only — `string`, `format`, `array`, `copy`, `freeze`, `is_true` (the full contract:
+  [reference/types/enum.md](reference/types/enum.md)).
+- **One declaration, one type.** Each `type … = enum` statement is its own type, also in a function body however
+  often it runs, and also when another enum has the same name and elements. A typed slot checks the enum itself:
+  `color.red` and the string `"pending"` are refused by `status s`, and where two enums of one name meet, the
+  refusal says where each is declared (`expects type status (declared at q.kvn:1:6), got status (declared at
+  q.kvn:4:10)`).
+- **Scope** is an alias's ([§ Type aliases](#type-aliases)): declared before use, block scoped, a same-block clash
+  with a variable or another type statement is a compile error, an inner block may shadow it, a type name is never
+  an enum's name. An alias of an enum (`type st = status`) names the type in type positions only: `st.pending`,
+  `st("x")` and `keys(st)` are compile errors. An enum belongs to its source: `export type t = enum { … }` is a
+  parse error (a module may still answer its elements).
+- **The word `enum`** is a keyword only right after `type name =`; everywhere else it is an identifier.
+  `enum { … }` anywhere else — in a type expression beside other types, a parameter's or a result's type — is a
+  parse error: an enum is declared by a type statement of its own. `type t = enum` without braces is a compile
+  error (an enum lists its elements), and so is `enum` as a type (`enum x`, `func(enum e)`): the builtins'
+  declarations write it for every enum's elements (a dict key is `string | enum`), a script names its own enum.
+- **Encoding.** The binary value codec refuses an element (encode
+  `string(e)`, read it back with `status(name)`); the bytecode carries every enum the program declares.
+
+```go
+type status = enum { pending, shipped }
+type color = enum { red, pending }
+x := status                          // Compile Error: 'status' is an enum type: … and is no value
+y := status.pendng                   // Compile Error: enum 'status' has no element 'pendng' (hint: did you mean pending?)
+status.pending == color.pending      // false
+status.pending < color.red           // Error: invalid_binary_operator
+if status.pending { }                // Error: invalid_value
 ```
 
 ### Conditional assignment (`?=`)

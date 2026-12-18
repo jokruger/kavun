@@ -1798,9 +1798,13 @@ func (p *Parser) parseExportStmt() ast.Statement {
 	at := p.pos
 	p.expect(tokens.Export)
 	if p.isTypeAliasHead() {
-		// `export type t = …`: a type alias is not exported
+		// `export type t = …`: a type alias is not exported, nor an enum
 		alias := p.pos
-		p.error(alias, exportAliasMsg)
+		msg := exportAliasMsg
+		if p.isEnumDeclHead() {
+			msg = exportEnumMsg
+		}
+		p.error(alias, msg)
 		p.advance(stmtStart)
 		return &statement.Invalid{From: at, To: p.pos}
 	}

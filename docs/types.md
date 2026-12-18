@@ -22,6 +22,7 @@ carry the full contracts; [reference/function_matrix.md](reference/function_matr
 | [date](reference/types/date.md) | one civil calendar day, `0001-01-01`…`9999-12-31`; no clock, no zone |
 | [uuid](reference/types/uuid.md) | a 128-bit identifier (RFC 9562): 16 octets, one canonical rendering, ordered by its octets |
 | [regex](reference/types/regex.md) | a compiled regular expression (RE2: linear time), written `re"…"`; equal by its source; results follow the subject's text type |
+| [enum](reference/types/enum.md) | the elements of a script's own enum types (`type status = enum { … }`): named, immutable, equal only to themselves, ordered by declaration; `type_name` is the enum's name |
 | [error](reference/types/error.md) | a wrapped payload plus classification (`kind`, and the category predicates `is_runtime`/`is_user`/`is_requirement`); always truthy |
 | [string](reference/types/string.md) | immutable Unicode text in compact UTF-8; element = the symbol (rune) |
 | [runes](reference/types/runes.md) | mutable Unicode text as a materialized symbol array; element = the rune |
@@ -44,13 +45,14 @@ Every type belongs to exactly one family; the family decides which member blocks
 
 ### Scalars
 
-`bool`, `int`, `float`, `decimal`, `byte`, `rune`, `time`, `date`, `uuid`, `regex`, `error`, `undefined` — values
+`bool`, `int`, `float`, `decimal`, `byte`, `rune`, `time`, `date`, `uuid`, `regex`, `enum`, `error`, `undefined` — values
 with no elements: no `len()`, no iteration, no indexing (an index or a field of `undefined` is a missing part and raises, as on any
 value, and so does a strict slice of it; a soft read or a soft slice bound answers `undefined` — see its page). Their surface is conversions plus domain members (numeric predicates and
 `abs`/`sign` on `int`/`float`/`decimal`; on `decimal` also the money surface — `round(n, mode)` with a
 string rounding mode, the `*_round(…, scale, mode)` arithmetic, and `allocate`/`allocate_equal` shares that sum
 exactly; calendar accessors on `time`; `version` on `uuid`; the matching members on `regex`;
-`kind`/`value`/`is_runtime`/`is_user`/`is_requirement` on `error`). `byte` and `rune` are *ordinal* — comparable and orderable, with arithmetic of their own (a byte with a byte wraps
+`kind`/`value`/`is_runtime`/`is_user`/`is_requirement` on `error`; nothing but the universal set on an `enum`
+element, [§ Enums](#enums)). `byte` and `rune` are *ordinal* — comparable and orderable, with arithmetic of their own (a byte with a byte wraps
 mod 256 under `+` / `-` and widens next to any other number; a rune moves by an int offset) — and they are the
 two scalars with text content: they promote into `bytes`/`runes` and carry `.string()`/`.runes()` as content
 conversions (`byte(65).string()` is `"A"`, not `"65"`; the render `byte(65).format()` is `"65"`).
@@ -102,7 +104,7 @@ positional members (see the `dict` page's Exclusions).
 
 `record` belongs here semantically but has **no member surface at all** — that is deliberate. Everything a
 record needs is a free builtin with universal domain: `len(r)`, `copy(r)`/`freeze(r)` (and the `_shallow`
-pair), `format(r)`, `is_true(r)`, `remove(r, key)`, and the free conversions `array(r)`, `dict(r)`, `record(r)`,
+pair), `format(r)`, `is_true(r)`, `remove(r, key)`, `keys(r)`/`values(r)` (sorted, as `d.keys()`/`d.values()`), and the free conversions `array(r)`, `dict(r)`, `record(r)`,
 `time(r)`/`date(r)` (components). Field access and assignment (`r.name`, `r.name = v`) are
 the operator surface.
 
@@ -674,6 +676,22 @@ whatever it is ([P-25](design_principles.md#p-25-a-member-raises-from-the-calls-
 (which divides) raise. The ways out are a test (`x != undefined && x < 3`) or a default (`(x ?? 0) + 1`,
 `d.get("k", 0) + 1`, `x ?= 0`, `x.int(0)`, `xs.remove(undefined).sum()`).
 
+## Enums
+
+`type status = enum { pending, shipped }` declares a type of its own whose values are its elements
+([language.md § Enums](language.md#enums), [reference/types/enum.md](reference/types/enum.md)). All enums are one
+builtin kind, `enum`, but every declaration is its own type: `type_name(status.pending)` is `"status"`, and a slot
+declared `status` holds that enum's elements only — the check is the enum itself, not its name. An element converts
+nowhere and nothing converts into one implicitly: enums are in no row of the
+[widening table](#implicit-conversion-the-widening-table). The explicit conversions are `string(e)` (its name) and
+`status(text)` (the element of that exact name). `==` is identity (never equal to its name or another enum's
+element), order is declaration order within one enum, every other operator raises. An element is a dict or record
+key wherever a key is read — `d[e]`, `d[e] = x`, `e in d`, every key parameter (`contains`, `remove`, `get`, …,
+declared `string | enum`), a `group_by` / `count_by` key, `dict(pairs)` — and the key it is is its name. Its text
+is its name only when asked: `string(e)`, f-strings, `format`, `join`, `json.encode`, `io.print`. The members are
+the universal ones only — `string`, `format`, `array`, `copy`, `freeze`, `is_true`. The type name `enum` (every
+enum's elements) appears only in the builtin declarations; a script names the enum it declares.
+
 ## Equality across types
 
 `==` / `!=` compare exact values. Across the numbers — `bool` (as 0 / 1), `byte`, `int`, `float`, `decimal` — the
@@ -804,6 +822,7 @@ spelled `is_true` in member and free form (the free `bool(x)` is the *conversion
 | every `error` — payload truthy or not | `true` (an error without a payload is not an error) |
 | `float("nan")` | **raises** — NaN is neither true nor false in a boolean context |
 | a function (all four kinds) | **raises** — a function has no truth value; presence is `f != undefined` |
+| an `enum` element | **raises** — an enum has no zero value; compare it (`e == status.pending`), or test presence with `e != undefined` |
 
 ```go
 error("").is_true()      // true — the single stated base case

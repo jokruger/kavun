@@ -892,6 +892,58 @@ func TestCompiledEncodeUUID(t *testing.T) {
 	}
 }
 
+// Enums survive an Encode/DecodeCompiled round trip: the descriptors travel in the static pool, one per declaration,
+// restored once per decode, so the decoded copy's elements are equal among themselves, convert from text, iterate,
+// and are refused by typed slots of another enum as the original's are.
+func TestCompiledEncodeEnums(t *testing.T) {
+	src := `
+type status = enum { pending, shipped, delivered }
+type color = enum { red, pending }
+f := func(status s) status { return s }
+g := func() { type local = enum { a, b }; return local.b }
+names := []
+for n, e in status { names.push_in_place([n, string(e)]) }
+out = [status("shipped") == status.shipped, f(status.delivered) == status.delivered, status.pending < status.shipped,
+	status.pending == color.pending, g() == g(), type_name(g()), names, keys(status), len(status), "red" in color, format(values(color))]
+el = status.shipped
+if mode == 1 { f(color.red) }
+if mode == 2 { status("Shipped") }
+`
+	for _, level := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O3()} {
+		s := kavun.NewScript([]byte(src), "out", "mode", "el")
+		s.SetOptimizationConfig(level)
+		c, err := s.Compile()
+		require.NoError(t, err)
+		var buf bytes.Buffer
+		require.NoError(t, c.Encode(&buf, nil))
+		data := buf.Bytes()
+
+		for mode, want := range []string{
+			"",
+			"invalid_argument_type: (f) argument s expects type status, got color",
+			`conversion: cannot convert string to status: no element named "Shipped"`,
+		} {
+			d, err := kavun.DecodeCompiled(bytes.NewReader(data), nil)
+			require.NoError(t, err)
+			require.NoError(t, d.Set("mode", core.IntValue(int64(mode))))
+			err = d.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize))
+			if want != "" {
+				require.True(t, err != nil && strings.Contains(err.Error(), want), "%v", err)
+				continue
+			}
+			require.NoError(t, err)
+			require.Equal(t, `[true, true, true, false, true, "local", [["pending", "pending"], ["shipped", "shipped"], ["delivered", "delivered"]], `+
+				`["pending", "shipped", "delivered"], 3, true, "[color.red, color.pending]"]`, d.MustGet("out").String())
+			name, ok := core.EnumElementName(d.MustGet("el"))
+			require.True(t, ok)
+			require.Equal(t, "shipped", name)
+			e, ok := core.EnumOf(d.MustGet("el"))
+			require.True(t, ok)
+			require.Equal(t, "status", e.Name())
+		}
+	}
+}
+
 // The bytecode carries each function's descriptor: after an Encode/DecodeCompiled round trip, the script and
 // closure values the decoded copy builds answer the FuncInfo the original's did — template, location, name, result.
 func TestCompiledEncodeFuncInfo(t *testing.T) {

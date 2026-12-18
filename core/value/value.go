@@ -51,7 +51,7 @@ const (
 	Error      = uint8(35)
 	UUID       = uint8(36)
 	Regex      = uint8(37)
-	Reserved38 = uint8(38)
+	Enum       = uint8(38) // every script enum (type name = enum { … }): the kind; each enum is its own type by identity
 	Reserved39 = uint8(39)
 	Reserved40 = uint8(40)
 	Reserved41 = uint8(41)

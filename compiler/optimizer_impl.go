@@ -474,6 +474,8 @@ func isBuiltinPureName(name string) bool {
 // shadowedBuiltinsIn returns the set of builtin names that are assigned anywhere within root. Any call to such a name
 // at runtime may resolve to a user value and must NOT be constant-folded. The caller adds the names that do not
 // resolve to the builtin in the compiler's symbol table (an embedder binding never appears in the AST).
+//
+// A type statement of a builtin's name shadows it too (`type len = enum { a }`: len("a") is the enum's conversion).
 func shadowedBuiltinsIn(root ast.Node) map[string]bool {
 	out := make(map[string]bool)
 	usage := collectNameUsage(root)
@@ -482,6 +484,12 @@ func shadowedBuiltinsIn(root ast.Node) map[string]bool {
 			out[name] = true
 		}
 	}
+	walkFile(root, func(s ast.Statement) (ast.Statement, bool) {
+		if a, ok := s.(*statement.TypeAlias); ok && isBuiltinPureName(a.Name) {
+			out[a.Name] = true
+		}
+		return s, false
+	}, func(e ast.Expression) (ast.Expression, bool) { return e, false })
 	return out
 }
 
@@ -1047,6 +1055,14 @@ func collectNameUsage(root ast.Node) map[string]*nameUsage {
 			} else {
 				walkE(n.Expr, true)
 			}
+
+		case *statement.TypeAlias:
+			// a type statement declares its name (an enum's forms read it: a.x, a(s), len(a)): an extra write, so
+			// a variable of that name is never propagated into its scope, nor taken as a source
+			u := get(n.Name)
+			u.writes++
+			u.takenAsAssignTarget = true
+			u.addressed = true
 		}
 	}
 

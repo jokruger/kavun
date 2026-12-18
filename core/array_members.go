@@ -1761,13 +1761,16 @@ func arrayChunkView(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 //
 // The collection is the receiver, the separator the optional argument.
 //
-// Elements are rendered; the result type follows the separator: `string` with no argument or a `string` separator,
-// `bytes` with a `bytes` or `byte` separator, `runes` with a `runes` or `rune` separator. A container element raises —
-// a nested collection is not renderable — and so do `undefined` and callables.
+// Elements are rendered — an [enum](kavun:type/enum) element as its name; the result type follows the separator:
+// `string` with no argument or a `string` separator, `bytes` with a `bytes` or `byte` separator, `runes` with a
+// `runes` or `rune` separator. A container element raises — a nested collection is not renderable — and so do
+// `undefined` and callables.
 //
 // ```go
 // [1, 2, 3].join(", ")       // => "1, 2, 3"
 // [1, 2, 3].join()           // => "123"
+// type status = enum { pending, shipped }
+// [status.pending, status.shipped].join(", ")   // => "pending, shipped"
 // [1, 2].join(bytes("-"))    // => bytes([49, 45, 50]) — "1-2" as bytes
 // [1, 2].join(u"-")          // => u"1-2"
 // [1, [2, 3]].join(",")      // Error: conversion: ... a nested collection is not renderable in join

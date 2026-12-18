@@ -29,6 +29,8 @@ type StaticBuilder struct {
 	uuids             map[uuid.UUID]int
 	regexes           map[string]int
 	typeChecks        map[string]int
+	enums             map[*core.Enum]int      // the pool index of each enum added
+	enumDecls         map[core.Pos]*core.Enum // the enum of each declaration, by the position of its `type` word
 }
 
 func NewStaticBuilder() *StaticBuilder {
@@ -62,6 +64,8 @@ func NewStaticBuilder() *StaticBuilder {
 		uuids:             make(map[uuid.UUID]int),
 		regexes:           make(map[string]int),
 		typeChecks:        make(map[string]int),
+		enums:             make(map[*core.Enum]int),
+		enumDecls:         make(map[core.Pos]*core.Enum),
 	}
 }
 
@@ -80,6 +84,7 @@ func (b *StaticBuilder) Build() core.Static {
 		UUIDs:             slices.Clip(b.static.UUIDs),
 		Regexes:           slices.Clip(b.static.Regexes),
 		TypeChecks:        slices.Clip(b.static.TypeChecks),
+		Enums:             slices.Clip(b.static.Enums),
 	}
 	s.BuildStringLens()
 	return s
@@ -239,8 +244,38 @@ func (b *StaticBuilder) AddRegex(src string, compiled *regexp.Regexp) (int, erro
 	return i, nil
 }
 
-// AddTypeCheck adds the store check of a typed variable; equal checks share one entry.
+// DeclareEnum answers the enum type of the declaration whose `type` word is at pos, making it the first time: one
+// type per declaration, whichever compile of the program (a function's body, every lowering of the tree) asks. at
+// is where its name is written (a refusal naming two enums of one name says where each is declared).
+func (b *StaticBuilder) DeclareEnum(pos core.Pos, name string, at core.Loc, names []string) *core.Enum {
+	if e, ok := b.enumDecls[pos]; ok {
+		return e
+	}
+	e := core.NewEnumAt(name, at, names)
+	b.enumDecls[pos] = e
+	return e
+}
+
+// EnumAt answers the enum type of the declaration whose `type` word is at pos (DeclareEnum), nil when none was made.
+func (b *StaticBuilder) EnumAt(pos core.Pos) *core.Enum {
+	return b.enumDecls[pos]
+}
+
+// AddEnum adds an enum type to the pool, once.
+func (b *StaticBuilder) AddEnum(e *core.Enum) int {
+	if i, ok := b.enums[e]; ok {
+		return i
+	}
+	i := len(b.static.Enums)
+	b.enums[e] = i
+	b.static.Enums = append(b.static.Enums, e)
+	return i
+}
+
+// AddTypeCheck adds the store check of a typed variable; equal checks share one entry. An enum member's type is added
+// to the pool, and the check holds its index (core.TypeSet.WithEnumIndexes).
 func (b *StaticBuilder) AddTypeCheck(v core.TypeCheck) int {
+	v.Set = v.Set.WithEnumIndexes(b.AddEnum)
 	s := fmt.Sprintf("%v %t %t %d %q %q", v.Set.Members, v.Set.Soft, v.Set.Any, v.Site.Form, v.Site.Func, v.Site.Name)
 	if i, ok := b.typeChecks[s]; ok {
 		return i

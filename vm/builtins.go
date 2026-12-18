@@ -451,12 +451,15 @@ func builtinIsTrue(vm core.VM, args []core.Value) (core.Value, error) {
 // ```
 //
 // `len(x)` raises on a type with no length — it never answers a made-up number. A rune and a byte are one-symbol
-// text, as a `string` parameter takes them: their length is 1.
+// text, as a `string` parameter takes them: their length is 1. The name of an [enum](kavun:type/enum) is no value,
+// but `len(status)` is written with it: the count of its elements.
 //
 // ```go
 // len("héllo")       // => 5
 // len(5)             // Error: invalid_argument_type
 // len('a')           // => 1
+// type status = enum { pending, shipped }
+// len(status)        // => 2
 // ```
 //
 //kavun:builtin len slot=0 pure func(string | runes | bytes | array | dict | record | range | module x) int
@@ -465,6 +468,9 @@ func builtinLen(vm core.VM, args []core.Value) (core.Value, error) {
 	// that have a length. len(5) answering 1 was total and nonsensical — record
 	// is why the free form exists at all (it can never have members)
 	x := args[0]
+	if n, ok := core.EnumTypeLen(x); ok { // len(status): the compiler passes the enum's namespace
+		return core.IntValue(int64(n)), nil
+	}
 	switch x.Type {
 	case value.String, value.Runes, value.Bytes, value.Array, value.Dict, value.Record, value.IntRange:
 		return core.IntValue(x.Len()), nil
@@ -1516,13 +1522,55 @@ func builtinRecordView(vm core.VM, args []core.Value) (core.Value, error) {
 	}
 }
 
+// Answer the keys of a `dict` or a `record` as a new array, sorted — or the element names of an enum.
+//
+// For a dict it is [`d.keys()`](kavun:type/dict/keys); a record, which has no members, has its keys here. The name of
+// an [enum](kavun:type/enum) is no value, but `keys(status)` is written with it: the names of its elements, in
+// declaration order. Any other value raises.
+//
+// ```go
+// keys({b: 2, a: 1})                // => ["a", "b"]
+// keys(dict({z: 1, y: 2}))          // => ["y", "z"]
+// type status = enum { pending, shipped }
+// keys(status)                      // => ["pending", "shipped"]
+// keys([1, 2])                      // Error: invalid_argument_type
+// ```
+//
+//kavun:builtin keys slot=58 pure func(dict | record x) array
+func builtinKeys(vm core.VM, args []core.Value) (core.Value, error) {
+	if ks, ok := core.KeysOf(args[0]); ok {
+		return ks, nil
+	}
+	return core.Undefined, errs.NewParameterTypeError("keys", "x", "dict | record", core.DeclaredTypeName(args[0]))
+}
+
+// Answer the values of a `dict` or a `record` as a new array, in `keys(x)` order — or the elements of an enum.
+//
+// For a dict it is [`d.values()`](kavun:type/dict/values). The name of an [enum](kavun:type/enum) is no value, but
+// `values(status)` is written with it: its elements, in declaration order. Any other value raises.
+//
+// ```go
+// values({b: 2, a: 1})              // => [1, 2]
+// type status = enum { pending, shipped }
+// values(status)                    // => [status.pending, status.shipped]
+// values("ab")                      // Error: invalid_argument_type
+// ```
+//
+//kavun:builtin values slot=59 pure func(dict | record x) array
+func builtinValues(vm core.VM, args []core.Value) (core.Value, error) {
+	if vs, ok := core.ValuesOf(args[0]); ok {
+		return vs, nil
+	}
+	return core.Undefined, errs.NewParameterTypeError("values", "x", "dict | record", core.DeclaredTypeName(args[0]))
+}
+
 // Answer a `dict` or `record` without `key`, leaving `obj` untouched.
 //
 // ```go norun — a signature summary
 // remove(obj, "key")                           // returns obj without "key"; does not mutate obj
 // ```
 //
-//kavun:builtin remove slot=3 pure func(dict | record obj, string key) dict | record
+//kavun:builtin remove slot=3 pure func(dict | record obj, string | enum key) dict | record
 func builtinRemove(vm core.VM, args []core.Value) (core.Value, error) {
 	return removeKey("remove", args, false)
 }
@@ -1533,7 +1581,7 @@ func builtinRemove(vm core.VM, args []core.Value) (core.Value, error) {
 // remove_in_place(obj, "key")                  // mutates a record/dict in place
 // ```
 //
-//kavun:builtin remove_in_place slot=4 impure func(dict | record obj, string key) dict | record
+//kavun:builtin remove_in_place slot=4 impure func(dict | record obj, string | enum key) dict | record
 func builtinRemoveInPlace(vm core.VM, args []core.Value) (core.Value, error) {
 	return removeKey("remove_in_place", args, true)
 }

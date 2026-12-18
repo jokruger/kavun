@@ -2208,6 +2208,71 @@ func TestParseTypeAlias(t *testing.T) {
 	}
 }
 
+// TestParseEnum pins the enum declaration, `type name = enum { a, b, … }` — elements comma separated, line breaks
+// and a trailing comma allowed — and `enum` as an ordinary identifier everywhere else.
+func TestParseEnum(t *testing.T) {
+	for src, want := range map[string]string{
+		`type status = enum { pending, shipped }`:         `type status = enum { pending, shipped }`,
+		"type status = enum {\n\tpending,\n\tshipped,\n}": `type status = enum { pending, shipped }`,
+		"type status = enum {\n\tpending, shipped\n}":     `type status = enum { pending, shipped }`,
+		`type one = enum { a }; one x = one.a`:            `type one = enum { a }; one x = one.a`,
+		`f := func() { type e = enum { a, b } }`:          `f := func() {type e = enum { a, b }}`,
+		`type t = enum {}`:                                `type t = enum {}`, // the compiler refuses it
+		`type t = enum { a, a }`:                          `type t = enum { a, a }`,
+	} {
+		expectParseString(t, src, want)
+	}
+	f, err := parseSource("test", []byte(`type status = enum { pending, shipped }`), nil)
+	require.NoError(t, err)
+	a, ok := f.Stmts[0].(*statement.TypeAlias)
+	require.True(t, ok, "%T", f.Stmts[0])
+	require.Equal(t, "status", a.Name)
+	require.True(t, a.Enum != nil)
+	require.Equal(t, 2, len(a.Enum.Elements))
+	require.Equal(t, "shipped", a.Enum.Elements[1].Name)
+	require.Equal(t, pos.Pos(f.InputFile.Base+14), a.Enum.EnumPos)
+
+	// `enum` is a word only after `type name =`: an identifier everywhere else
+	for src, want := range map[string]string{
+		`enum := 1`:          `enum := 1`,
+		`x := enum`:          `x := enum`,
+		`enum(x)`:            `enum(x)`,
+		`x := r.enum`:        `x := r.enum`,
+		`x := {enum: 1}`:     `x := {enum: 1}`,
+		`f := func(enum) {}`: `f := func(enum) {}`,
+		`type t = enum`:      `type t = enum`, // the compiler refuses it: an enum lists its elements in braces
+	} {
+		expectParseString(t, src, want)
+	}
+
+	// refused: an enum declared anywhere but its own type statement, an element that is no name
+	const place = "an enum is declared by a type statement of its own: type name = enum { … }"
+	for _, tc := range []struct{ src, msg string }{
+		{`type t = int | enum { a }`, place},
+		{`type t = enum { a } | int`, place},
+		{`f := func(enum { a } x) {}`, place},
+		{`f := func(x) enum { a } { return x }`, place},
+		{`export type t = enum { a }`, "an enum is not exported: its type and its elements belong to its own source"},
+		{`type t = enum { 1 }`, "expected"},
+		{`type t = enum { a b }`, "expected"},
+		{`type t = enum { a, b`, "expected"},
+		{`type t = enum { a.b }`, "expected"},
+	} {
+		_, err := parseSource("test", []byte(tc.src), nil)
+		var pe *parser.Error
+		require.True(t, errors.As(err, &pe), "%s: %v", tc.src, err)
+		require.True(t, strings.Contains(pe.Msg, tc.msg), "%s: %s", tc.src, pe.Msg)
+	}
+
+	// every prefix is a parse error or a statement, never a panic
+	for _, src := range []string{"type status = enum {\n\tpending,\n\tshipped,\n}", `export type t = enum { a }`,
+		`type t = int | enum { a, b } | float`, `f := func(enum { a } x) enum { b } {}`} {
+		for i := 0; i <= len(src); i++ {
+			_, _ = parseSource("test", []byte(src[:i]), nil)
+		}
+	}
+}
+
 // TestParseDeclarationPrefixes parses every prefix of declaration sources: an incomplete declaration is a parse
 // error, never a panic.
 func TestParseDeclarationPrefixes(t *testing.T) {

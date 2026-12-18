@@ -130,8 +130,13 @@ func (sc *aliasScope) expand(te *ast.TypeExpr, limit int) {
 			out = append(out, n)
 			continue
 		}
-		for _, m := range d.s.Type.Names {
-			out = append(out, ast.TypeName{Name: m.Name, NamePos: n.NamePos, NameEnd: n.NameEnd})
+		if d.s.Enum != nil {
+			// an enum's name is its type: the declaration's position is its identity
+			out = append(out, ast.TypeName{Name: d.s.Name, NamePos: n.NamePos, NameEnd: n.NameEnd, Enum: d.s.TypePos})
+		} else {
+			for _, m := range d.s.Type.Names {
+				out = append(out, ast.TypeName{Name: m.Name, NamePos: n.NamePos, NameEnd: n.NameEnd, Enum: m.Enum})
+			}
 		}
 		expanded = true
 	}
@@ -185,7 +190,11 @@ func (c *Compiler) resolveAliases(node ast.Node) error {
 
 	// each alias in source order, against the ones before it: an alias's types are expanded before any later use
 	for i := range sc.decls {
-		if err := c.checkAlias(sc, i); err != nil {
+		check := c.checkAlias
+		if sc.decls[i].s.Enum != nil {
+			check = c.checkEnum
+		}
+		if err := check(sc, i); err != nil {
 			return err
 		}
 	}
@@ -230,15 +239,9 @@ func (c *Compiler) resolveAliases(node ast.Node) error {
 // on a declared name.
 func (c *Compiler) checkAlias(sc *aliasScope, i int) error {
 	s := sc.decls[i].s
-	name := typeNameNode{ast.TypeName{Name: s.Name, NamePos: s.NamePos, NameEnd: s.NamePos + core.Pos(len(s.Name))}}
 	refusal := func(te *ast.TypeExpr) error {
-		switch _, isType := core.LookupTypeName(s.Name); {
-		case isType || s.Name == "any":
-			return c.errorf(name, aliasTypeNameMsg, s.Name)
-		case s.Name == "var":
-			return c.errorf(name, "%s", aliasVarMsg) // the word the parser refuses where a type is written
-		case s.Name == "_":
-			return c.errorf(name, "%s", aliasBlankMsg)
+		if err := c.typeNameTaken(s); err != nil {
+			return err
 		}
 		for _, n := range te.WrittenNames() {
 			if n.Name == s.Name {
@@ -275,6 +278,25 @@ func (c *Compiler) checkAlias(sc *aliasScope, i int) error {
 	return err
 }
 
+// typeNameTaken refuses the name of a type statement s — an alias or an enum — that a type, a reserved word or `_`
+// holds: `type int = float`, `type any = enum { a }`, `type _ = int`.
+func (c *Compiler) typeNameTaken(s *statement.TypeAlias) error {
+	name := typeNameNode{ast.TypeName{Name: s.Name, NamePos: s.NamePos, NameEnd: s.NamePos + core.Pos(len(s.Name))}}
+	msgs := [...]string{aliasTypeNameMsg, aliasVarMsg, aliasBlankMsg}
+	if s.Enum != nil {
+		msgs = [...]string{enumTypeNameMsg, enumVarMsg, enumBlankMsg}
+	}
+	switch _, isType := core.LookupTypeName(s.Name); {
+	case isType || s.Name == "any":
+		return c.errorf(name, msgs[0], s.Name)
+	case s.Name == "var":
+		return c.errorf(name, "%s", msgs[1]) // the word the parser refuses where a type is written
+	case s.Name == "_":
+		return c.errorf(name, "%s", msgs[2])
+	}
+	return nil
+}
+
 // compileTypeAlias defines the alias of a type alias statement in the current scope (its types were expanded by
 // resolveAliases): a symbol of no slot, so it compiles to nothing. A name a variable or another alias holds in the
 // same block — or in the header the block belongs to, as for ':=' (resolveAssignSymbol) — is a redeclaration; one of
@@ -283,6 +305,14 @@ func (c *Compiler) compileTypeAlias(node *statement.TypeAlias) error {
 	if sym, depth, ok := c.symbolTable.Lookup(node.Name); ok && sym.Scope != ScopeBuiltin && depth <= 1 {
 		name := typeNameNode{ast.TypeName{Name: node.Name, NamePos: node.NamePos, NameEnd: node.NamePos + core.Pos(len(node.Name))}}
 		return c.errorf(name, "'%s' redeclared in this block", node.Name)
+	}
+	if node.Enum != nil {
+		e := c.sb.EnumAt(node.TypePos)
+		if e == nil {
+			return c.errorf(node, "internal error: enum '%s' was not declared", node.Name)
+		}
+		c.symbolTable.DefineAlias(node.Name, []string{node.Name}).Enum = e
+		return nil
 	}
 	names := make([]string, len(node.Type.Names))
 	for i, n := range node.Type.Names {
@@ -296,6 +326,9 @@ func (c *Compiler) compileTypeAlias(node *statement.TypeAlias) error {
 // alias of one type that has a conversion — the builtin function of its name, not shadowed here — is hinted with
 // that conversion (`money(x)` for `type money = decimal`: write decimal(…)); any other use gets no hint.
 func (c *Compiler) aliasValueError(node ast.Node, sym *Symbol, call bool) error {
+	if sym.Enum != nil {
+		return c.enumValueError(node, sym)
+	}
 	h := ""
 	if call && len(sym.Alias) == 1 {
 		target := sym.Alias[0]

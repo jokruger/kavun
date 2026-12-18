@@ -1,7 +1,7 @@
 {
   "schema": 2,
   "origin": "github.com/jokruger/kavun",
-  "core_version": "9.0",
+  "core_version": "10.0",
   "docs": "https://github.com/jokruger/kavun/blob/main/docs",
   "types": [
     {
@@ -339,7 +339,7 @@
           ],
           "pos": {
             "file": "core/array_members.go",
-            "line": 1936
+            "line": 1939
           }
         },
         {
@@ -416,7 +416,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 1873
+            "line": 1876
           }
         },
         {
@@ -596,7 +596,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2006
+            "line": 2009
           }
         },
         {
@@ -624,7 +624,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 1999
+            "line": 2002
           }
         },
         {
@@ -810,7 +810,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 1953
+            "line": 1956
           }
         },
         {
@@ -836,7 +836,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 1960
+            "line": 1963
           }
         },
         {
@@ -1145,7 +1145,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2220
+            "line": 2223
           }
         },
         {
@@ -1171,7 +1171,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2250
+            "line": 2253
           }
         },
         {
@@ -1211,12 +1211,12 @@
             {
               "kind": "example",
               "code": "[[\"usd\", 100], [\"eur\", 90]].dict()   // => dict({\"eur\": 90, \"usd\": 100})\n[['a', \"x\"], [b\"b\", \"y\"]].dict()     // => dict({\"a\": \"x\", \"b\": \"y\"})\n[[1, \"x\"], [true, \"y\"]].dict()       // Error: conversion\n[[string(1), \"x\"]].dict()            // => dict({\"1\": \"x\"})\n[[1, \"x\"]].dict(dict())              // => dict({}) — the default\n[[\"a\", 1], [\"a\", 2]].dict()          // => dict({\"a\": 2}) — last wins\n[[\"a\", 1]].record()                  // => {\"a\": 1}",
-              "line": 1892
+              "line": 1895
             }
           ],
           "pos": {
             "file": "core/array_members.go",
-            "line": 1901
+            "line": 1904
           }
         },
         {
@@ -1492,7 +1492,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 1981
+            "line": 1984
           }
         },
         {
@@ -1518,7 +1518,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 1967
+            "line": 1970
           }
         },
         {
@@ -1544,7 +1544,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 1974
+            "line": 1977
           }
         },
         {
@@ -1585,12 +1585,12 @@
             {
               "kind": "example",
               "code": "a := [10, 20, 30]\na.get(1)               // => 20\na.get(-1)              // => 30\na.get(9, 0)            // => 0\na.get([0, 9], 0)       // => [10, 0]\na.get(0..2)            // => [10, 20]\na.get(9)               // Error: index_out_of_bounds\na.get(\"x\", 0)          // Error: invalid_index_type — a key of the wrong type is no miss",
-              "line": 2554
+              "line": 2557
             }
           ],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2564
+            "line": 2567
           }
         },
         {
@@ -1959,7 +1959,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2056
+            "line": 2059
           }
         },
         {
@@ -2011,7 +2011,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 1988
+            "line": 1991
           }
         },
         {
@@ -2044,17 +2044,17 @@
           "doc": [
             {
               "kind": "text",
-              "markdown": "The collection is the receiver, the separator the optional argument.\n\nElements are rendered; the result type follows the separator: `string` with no argument or a `string` separator,\n`bytes` with a `bytes` or `byte` separator, `runes` with a `runes` or `rune` separator. A container element raises —\na nested collection is not renderable — and so do `undefined` and callables.\n"
+              "markdown": "The collection is the receiver, the separator the optional argument.\n\nElements are rendered — an [enum](kavun:type/enum) element as its name; the result type follows the separator:\n`string` with no argument or a `string` separator, `bytes` with a `bytes` or `byte` separator, `runes` with a\n`runes` or `rune` separator. A container element raises — a nested collection is not renderable — and so do\n`undefined` and callables.\n"
             },
             {
               "kind": "example",
-              "code": "[1, 2, 3].join(\", \")       // => \"1, 2, 3\"\n[1, 2, 3].join()           // => \"123\"\n[1, 2].join(bytes(\"-\"))    // => bytes([49, 45, 50]) — \"1-2\" as bytes\n[1, 2].join(u\"-\")          // => u\"1-2\"\n[1, [2, 3]].join(\",\")      // Error: conversion: ... a nested collection is not renderable in join",
-              "line": 1769
+              "code": "[1, 2, 3].join(\", \")       // => \"1, 2, 3\"\n[1, 2, 3].join()           // => \"123\"\ntype status = enum { pending, shipped }\n[status.pending, status.shipped].join(\", \")   // => \"pending, shipped\"\n[1, 2].join(bytes(\"-\"))    // => bytes([49, 45, 50]) — \"1-2\" as bytes\n[1, 2].join(u\"-\")          // => u\"1-2\"\n[1, [2, 3]].join(\",\")      // Error: conversion: ... a nested collection is not renderable in join",
+              "line": 1770
             }
           ],
           "pos": {
             "file": "core/array_members.go",
-            "line": 1776
+            "line": 1779
           }
         },
         {
@@ -2165,7 +2165,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2151
+            "line": 2154
           }
         },
         {
@@ -2198,7 +2198,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2117
+            "line": 2120
           }
         },
         {
@@ -2614,7 +2614,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2494
+            "line": 2497
           }
         },
         {
@@ -2698,7 +2698,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2475
+            "line": 2478
           }
         },
         {
@@ -2739,12 +2739,12 @@
             {
               "kind": "example",
               "code": "a := [10, 20, 30]\na.pick([2, 0, 0])      // => [30, 10, 10]\na.pick(1)              // => [20]\na.pick(0..2)           // => [10, 20]\na.pick([0, 9], 0)      // => [10, 0]\na@(0, ?9)              // => [10] — the syntax form drops a soft miss\na.pick([0, 9])         // Error: index_out_of_bounds",
-              "line": 2578
+              "line": 2581
             }
           ],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2587
+            "line": 2590
           }
         },
         {
@@ -2838,7 +2838,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2041
+            "line": 2044
           }
         },
         {
@@ -2866,7 +2866,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2026
+            "line": 2029
           }
         },
         {
@@ -2901,7 +2901,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 1914
+            "line": 1917
           }
         },
         {
@@ -3061,7 +3061,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2134
+            "line": 2137
           }
         },
         {
@@ -3094,7 +3094,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2100
+            "line": 2103
           }
         },
         {
@@ -3170,7 +3170,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2405
+            "line": 2408
           }
         },
         {
@@ -3236,7 +3236,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2426
+            "line": 2429
           }
         },
         {
@@ -3272,12 +3272,12 @@
             {
               "kind": "example",
               "code": "[1, 2].repeat(3)       // => [1, 2, 1, 2, 1, 2]\n[1, 2] * 3             // => [1, 2, 1, 2, 1, 2] — the operator form\n[1, 2].repeat(int(2.0))  // => [1, 2, 1, 2]\n[1, 2].repeat(2.0)     // Error: invalid_argument_type: (repeat) argument n expects type int, got float",
-              "line": 1799
+              "line": 1802
             }
           ],
           "pos": {
             "file": "core/array_members.go",
-            "line": 1805
+            "line": 1808
           }
         },
         {
@@ -3402,7 +3402,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2461
+            "line": 2464
           }
         },
         {
@@ -3437,7 +3437,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2447
+            "line": 2450
           }
         },
         {
@@ -3489,7 +3489,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2237
+            "line": 2240
           }
         },
         {
@@ -3601,7 +3601,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2189
+            "line": 2192
           }
         },
         {
@@ -3627,7 +3627,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2175
+            "line": 2178
           }
         },
         {
@@ -3662,7 +3662,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 1860
+            "line": 1863
           }
         },
         {
@@ -3828,7 +3828,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2513
+            "line": 2516
           }
         },
         {
@@ -4038,7 +4038,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2182
+            "line": 2185
           }
         },
         {
@@ -4064,7 +4064,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2168
+            "line": 2171
           }
         },
         {
@@ -4136,7 +4136,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2196
+            "line": 2199
           }
         },
         {
@@ -4240,7 +4240,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2076
+            "line": 2079
           }
         },
         {
@@ -4280,12 +4280,12 @@
             {
               "kind": "example",
               "code": "[72, 105].string()       // => \"Hi\"\n[72, 105].runes()        // => u\"Hi\"\n[72, 105].bytes()        // => bytes([72, 105])\n[72, true].bytes()       // => bytes([72, 1])\n[72, 300].bytes()        // Error: conversion: cannot convert array to bytes: element 1: byte value out of range [0, 255]: 300\n[72, 300].bytes(b\"\")     // => bytes([])\n[1, \"a\"].string()        // Error: conversion: cannot convert array to string",
-              "line": 1836
+              "line": 1839
             }
           ],
           "pos": {
             "file": "core/array_members.go",
-            "line": 1845
+            "line": 1848
           }
         },
         {
@@ -4496,7 +4496,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2386
+            "line": 2389
           }
         },
         {
@@ -4524,7 +4524,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2322
+            "line": 2325
           }
         },
         {
@@ -4597,12 +4597,12 @@
             {
               "kind": "example",
               "code": "a := [0, 1, 0]\nb := a\na.trim_if_in_place(func(x) { return x == 0 })   // => [1]\nb                                               // => [1] — the shared body",
-              "line": 2342
+              "line": 2345
             }
           ],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2348
+            "line": 2351
           }
         },
         {
@@ -4630,7 +4630,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2284
+            "line": 2287
           }
         },
         {
@@ -4725,7 +4725,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2367
+            "line": 2370
           }
         },
         {
@@ -4753,7 +4753,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2303
+            "line": 2306
           }
         },
         {
@@ -4861,7 +4861,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2203
+            "line": 2206
           }
         },
         {
@@ -4887,7 +4887,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2267
+            "line": 2270
           }
         }
       ]
@@ -14139,7 +14139,7 @@
         {
           "kind": "example",
           "code": "d := dict({a: 1, b: 2})      // from a record literal: dict({\"a\": 1, \"b\": 2})\nq := dict({\"x y\": 1})        // string key form for keys that aren't identifiers\ne := dict()                  // empty dict — a real, writable map:\ne[\"x\"] = 1\ne                            // => dict({\"x\": 1})\n\n// a dict argument is copied, never aliased — a constructor constructs\nc := dict(d)                 // a new, independent dict (shallow: values are shared)\nc[\"a\"] = 9                   // d[\"a\"] is still 1\ndict(freeze(d))              // mutable again",
-          "line": 93
+          "line": 94
         },
         {
           "kind": "text",
@@ -14148,7 +14148,7 @@
         {
           "kind": "example",
           "code": "dict([[\"a\", 1], [\"b\", 2]])       // => dict({\"a\": 1, \"b\": 2})\n[[\"a\", 1], [\"b\", 2]].dict()      // same\ndict([[1, \"x\"], [2.5, \"y\"]])     // Error: conversion — a number is no key\ndict([[string(1), \"x\"], [string(2.5), \"y\"]])   // => dict({\"1\": \"x\", \"2.5\": \"y\"})\ndict([[1, 2, 3]])                // Error: conversion — an entry is exactly [key, value]",
-          "line": 113
+          "line": 114
         },
         {
           "kind": "text",
@@ -14157,7 +14157,7 @@
         {
           "kind": "example",
           "code": "dict({a: 1})          // independent dict with the record's entries\ndict_view({a: 1})     // a dict sharing the record's map — see record: views",
-          "line": 126
+          "line": 127
         },
         {
           "kind": "text",
@@ -14166,7 +14166,7 @@
         {
           "kind": "example",
           "code": "d := dict({a: 1})\nd[\"1\"] = \"x\"          // stored under \"1\"\nd['b'] = \"y\"          // stored under \"b\" — a rune widens to its text\nd[b'A'] = \"w\"         // stored under \"A\" — a byte's text is its ASCII symbol\nd[b'\\xFF'] = \"v\"      // stored under \"\\xff\" — a high octet's text is its escape\nd[1] = \"z\"            // Error: invalid_index_type — a number is no key\nd[string(1)]          // => \"x\" — the conversion, written\nd[true]               // Error: invalid_index_type\n\nd[{k: 1}]             // Error: invalid_index_type — a record is no key\nd[dict()]             // Error: invalid_index_type\nd[func() { return 1 }]  // Error: invalid_index_type\nd[undefined]          // Error: invalid_index_type\nd[b'\\xFF']            // => \"v\" — the same entry d[b'\\xFF'] wrote, under \"\\xff\"\nd[[\"1\", \"b\"]]         // => [\"x\", \"y\"] — a list of keys\nd[[\"1\", \"b\"]] = [0, 0]  // a list of keys: the multi-write of both\nd[[\"1\", \"b\"]] = 0     // Error: invalid_unpack_type — the value is unpacked, one per key",
-          "line": 146
+          "line": 147
         },
         {
           "kind": "text",
@@ -14175,7 +14175,7 @@
         {
           "kind": "example",
           "code": "d := dict({a: 1, u: undefined})\nd[\"nope\"]             // Error: key_not_found\n\"nope\" in d           // => false\nd.contains(\"nope\")    // => false\nd[\"u\"]                // => undefined — the key is there\n\"u\" in d              // => true",
-          "line": 169
+          "line": 170
         },
         {
           "kind": "text",
@@ -14184,7 +14184,7 @@
         {
           "kind": "example",
           "code": "d := dict({a: 1})\nd[?\"nope\"]            // => undefined\nd[?\"a\"]               // => 1\nd[?{k: 1}]            // Error: invalid_index_type — a key of the wrong type is no miss\nd[\"n\"] ?= 0           // creates \"n\"\nd[\"a\"] ?= 0           // \"a\" is there: untouched\nd                     // => dict({\"a\": 1, \"n\": 0})",
-          "line": 182
+          "line": 183
         },
         {
           "kind": "text",
@@ -14193,7 +14193,7 @@
         {
           "kind": "example",
           "code": "d := dict({a: 1, b: 2})\nd[\"b\", \"a\"]           // => [2, 1]\nd[\"a\", ?\"zz\"]         // => [1, undefined]\nd[[\"a\", \"b\"]]         // => [1, 2]\nd[?[\"zz\", \"b\"]]       // => [undefined, 2]\nd[\"a\", \"zz\"]          // Error: key_not_found\nx, ?y := d[\"a\", ?\"zz\"]\ny                     // => undefined",
-          "line": 200
+          "line": 201
         },
         {
           "kind": "text",
@@ -14202,7 +14202,7 @@
         {
           "kind": "example",
           "code": "d := dict({a: 1})\nd[\"a\", \"b\"] = [5, 6]\nd                     // => dict({\"a\": 5, \"b\": 6})\nd[[\"c\"]] = \"z\"\nd[\"c\"]                // => 'z'\nd[\"x\", {}] = [1, 2]   // Error: invalid_index_type\nd[\"x\", \"y\"] = dict({x: 1, y: 2})  // Error: invalid_unpack_type",
-          "line": 216
+          "line": 217
         },
         {
           "kind": "text",
@@ -14211,7 +14211,7 @@
         {
           "kind": "example",
           "code": "f := dict({a: 1}).freeze()\nf[\"b\"] = 2            // Error: not_assignable",
-          "line": 228
+          "line": 229
         },
         {
           "kind": "text",
@@ -14220,7 +14220,7 @@
         {
           "kind": "example",
           "code": "dict({a: 1, b: 2}) + dict({b: 9, c: 3})   // => dict({\"a\": 1, \"b\": 9, \"c\": 3})\ndict({a: 1}) + {b: 2}                     // => dict({\"a\": 1, \"b\": 2})\n{a: 1} + dict({b: 2})                     // => dict({\"a\": 1, \"b\": 2})\n\n\ndict({a: 1, b: 2}) - \"a\"                  // Error: invalid_binary_operator: dict - string — hint: - is not defined on a collection: use remove\ndict({a: 1, b: 2}).remove(\"a\")            // => dict({\"b\": 2}) — the receiver is untouched",
-          "line": 256
+          "line": 257
         },
         {
           "kind": "text",
@@ -14229,7 +14229,7 @@
         {
           "kind": "example",
           "code": "\"a\" in dict({a: 1})               // => true\n\"z\" in dict({a: 1})               // => false\n'a' in dict({a: 1})               // => true — a rune widens to its text\n1 in dict([[\"1\", 5]])             // Error: invalid_argument_type — a number is no key: string(1) in d\n\ndict({a: 1}) in dict({a: 1, b: 2})     // Error: not_implemented — the submap reading is reserved\n(func() { return 1 }) in dict({a: 1})  // Error: invalid_value — an operator operand is always a value;\n                                       // hint: to test the elements, use contains_if(f) or any(f)\nundefined in dict({a: 1})              // Error: invalid_argument_type — not convertible to a key",
-          "line": 270
+          "line": 271
         },
         {
           "kind": "text",
@@ -14238,7 +14238,7 @@
         {
           "kind": "example",
           "code": "dict({a: [1, 2]}) == dict({a: [1, 2]})   // => true\ndict({a: [1, 2]}) == dict({a: [1, 3]})   // => false\ndict({a: 1}) == {a: 1}                   // => true — dict/record cross freely",
-          "line": 286
+          "line": 287
         },
         {
           "kind": "text",
@@ -14247,7 +14247,7 @@
         {
           "kind": "example",
           "code": "d := dict({b: 2, a: 1})\nfor k in d {}             // k: \"a\", \"b\" — the keys\nfor k, v in d {}          // (\"a\", 1), (\"b\", 2)\nfor _, v in d {}          // 1, 2 — the values spelling",
-          "line": 297
+          "line": 298
         },
         {
           "kind": "text",
@@ -14256,7 +14256,7 @@
         {
           "kind": "example",
           "code": "d := dict({zebra: 1, apple: 2, mango: 3})\nd.keys()                       // => [\"apple\", \"mango\", \"zebra\"]\nfor k in d {}                 // \"apple\", \"mango\", \"zebra\" — the same order\narray(d)                       // => [[\"apple\", 2], [\"mango\", 3], [\"zebra\", 1]]",
-          "line": 310
+          "line": 311
         },
         {
           "kind": "text",
@@ -14265,7 +14265,7 @@
         {
           "kind": "example",
           "code": "d := dict({a: 1, b: 2})\nd.keep_if(func(k, v) { return v > 1 })                // => dict({\"b\": 2}) — accepts two, not one\nd.count_if(func(k, ...rest) { return k == \"a\" })      // => 1 — accepts one: the key\nd.keep_if([\"b\", \"c\"].contains)                        // => dict({\"b\": 2})\nd.reduce(0, func(acc, k, v) { return acc + v })       // => 3",
-          "line": 334
+          "line": 335
         },
         {
           "kind": "text",
@@ -14274,12 +14274,12 @@
         {
           "kind": "example",
           "code": "d := dict({host: \"h\", port: 80, tls: true})\nhost, ?user, ...others := d\nuser                            // => undefined\nothers                          // => dict({\"port\": 80, \"tls\": true})\nhost, user := d                 // Error: key_not_found",
-          "line": 356
+          "line": 357
         }
       ],
       "pos": {
         "file": "core/dict.go",
-        "line": 363
+        "line": 364
       },
       "members": [
         {
@@ -14403,7 +14403,7 @@
           "name": "contains",
           "pure": true,
           "signature": {
-            "template": "(string x, string ...more)",
+            "template": "(string | enum x, string | enum ...more)",
             "arity": 1,
             "variadic": true,
             "readings": [
@@ -14411,11 +14411,11 @@
                 "params": [
                   {
                     "name": "x",
-                    "type": "string"
+                    "type": "string | enum"
                   }
                 ],
                 "rest": "more",
-                "rest_type": "string"
+                "rest_type": "string | enum"
               }
             ]
           },
@@ -14483,7 +14483,7 @@
           "name": "contains_only",
           "pure": true,
           "signature": {
-            "template": "(string x, string ...more)",
+            "template": "(string | enum x, string | enum ...more)",
             "arity": 1,
             "variadic": true,
             "readings": [
@@ -14491,11 +14491,11 @@
                 "params": [
                   {
                     "name": "x",
-                    "type": "string"
+                    "type": "string | enum"
                   }
                 ],
                 "rest": "more",
-                "rest_type": "string"
+                "rest_type": "string | enum"
               }
             ]
           },
@@ -14627,7 +14627,7 @@
           "name": "count",
           "pure": true,
           "signature": {
-            "template": "(string x, string ...more)",
+            "template": "(string | enum x, string | enum ...more)",
             "arity": 1,
             "variadic": true,
             "readings": [
@@ -14635,11 +14635,11 @@
                 "params": [
                   {
                     "name": "x",
-                    "type": "string"
+                    "type": "string | enum"
                   }
                 ],
                 "rest": "more",
-                "rest_type": "string"
+                "rest_type": "string | enum"
               }
             ]
           },
@@ -14934,7 +14934,7 @@
           "name": "get",
           "pure": true,
           "signature": {
-            "template": "(string | array key[, any default])",
+            "template": "(string | enum | array key[, any default])",
             "arity": 1,
             "variadic": true,
             "readings": [
@@ -14942,7 +14942,7 @@
                 "params": [
                   {
                     "name": "key",
-                    "type": "string | array"
+                    "type": "string | enum | array"
                   },
                   {
                     "name": "default",
@@ -15093,7 +15093,7 @@
           "name": "keep",
           "pure": true,
           "signature": {
-            "template": "(string x, string ...more)",
+            "template": "(string | enum x, string | enum ...more)",
             "arity": 1,
             "variadic": true,
             "readings": [
@@ -15101,11 +15101,11 @@
                 "params": [
                   {
                     "name": "x",
-                    "type": "string"
+                    "type": "string | enum"
                   }
                 ],
                 "rest": "more",
-                "rest_type": "string"
+                "rest_type": "string | enum"
               }
             ]
           },
@@ -15194,7 +15194,7 @@
           "name": "keep_in_place",
           "pure": false,
           "signature": {
-            "template": "(string x, string ...more)",
+            "template": "(string | enum x, string | enum ...more)",
             "arity": 1,
             "variadic": true,
             "readings": [
@@ -15202,11 +15202,11 @@
                 "params": [
                   {
                     "name": "x",
-                    "type": "string"
+                    "type": "string | enum"
                   }
                 ],
                 "rest": "more",
-                "rest_type": "string"
+                "rest_type": "string | enum"
               }
             ]
           },
@@ -15451,7 +15451,7 @@
           "name": "pick",
           "pure": true,
           "signature": {
-            "template": "(string | array keys[, any default])",
+            "template": "(string | enum | array keys[, any default])",
             "arity": 1,
             "variadic": true,
             "readings": [
@@ -15459,7 +15459,7 @@
                 "params": [
                   {
                     "name": "keys",
-                    "type": "string | array"
+                    "type": "string | enum | array"
                   },
                   {
                     "name": "default",
@@ -15652,7 +15652,7 @@
           "name": "remove",
           "pure": true,
           "signature": {
-            "template": "(string x, string ...more)",
+            "template": "(string | enum x, string | enum ...more)",
             "arity": 1,
             "variadic": true,
             "readings": [
@@ -15660,11 +15660,11 @@
                 "params": [
                   {
                     "name": "x",
-                    "type": "string"
+                    "type": "string | enum"
                   }
                 ],
                 "rest": "more",
-                "rest_type": "string"
+                "rest_type": "string | enum"
               }
             ]
           },
@@ -15771,7 +15771,7 @@
           "name": "remove_in_place",
           "pure": false,
           "signature": {
-            "template": "(string x, string ...more)",
+            "template": "(string | enum x, string | enum ...more)",
             "arity": 1,
             "variadic": true,
             "readings": [
@@ -15779,11 +15779,11 @@
                 "params": [
                   {
                     "name": "x",
-                    "type": "string"
+                    "type": "string | enum"
                   }
                 ],
                 "rest": "more",
-                "rest_type": "string"
+                "rest_type": "string | enum"
               }
             ]
           },
@@ -15875,6 +15875,298 @@
           "pos": {
             "file": "core/dict_members.go",
             "line": 727
+          }
+        }
+      ]
+    },
+    {
+      "name": "enum",
+      "summary": "A script's own closed set of named values, declared by a type statement.",
+      "doc": [
+        {
+          "kind": "example",
+          "code": "type status = enum { pending, shipped, delivered, canceled }",
+          "line": 200
+        },
+        {
+          "kind": "text",
+          "markdown": "\n## Overview\n\nAn enum declaration makes a new type and its elements. The type's name stands in every type position (a typed\nvariable, parameter, result, for-in name), as a type alias does, and is the namespace of its elements: an\nelement is written `status.pending`. Each declaration is its own type — two enums never share elements, also\nwhen their names and elements agree — and every element is a value of that type: `type_name(status.pending)` is\n`\"status\"`. This page is about all of them. The name `enum` stands for every enum's elements in the declarations\nof the builtin functions and members (a dict key is `string | enum`); a script never writes it — it names the\nenum it declares.\n\nThe elements are identifiers, separated by commas; a trailing comma and line breaks are allowed. An enum has at\nleast one element and at most 65536, each named once, `_` never. An element is immutable and has no zero value:\na variable that may have no element is declared `status ?s`.\n"
+        },
+        {
+          "kind": "example",
+          "code": "type status = enum {\npending,\nshipped,\ndelivered,\ncanceled,\n}\ns := status.shipped\ntype_name(s)                   // => \"status\"\ns == status.shipped            // => true\nstring(s)                      // => \"shipped\"",
+          "line": 218
+        },
+        {
+          "kind": "text",
+          "markdown": "\n## The enum's name\n\nThe enum's name is no value: it is written only in these forms, each compiled from the declaration.\n\n| form | result |\n| --- | --- |\n| `status.pending` | the element; a name the enum does not declare is a compile error |\n| `status(x)` | the element whose name is exactly the text `x` (`x` an element of `status`: itself); anything else raises `conversion` |\n| `for name, e in status { … }`, `for name in status { … }` | the names and elements in declaration order |\n| `len(status)` | the count of elements |\n| `x in status` | whether the text `x` names an element |\n| `keys(status)`, `values(status)` | the names, the elements, in declaration order |\n"
+        },
+        {
+          "kind": "example",
+          "code": "type status = enum { pending, shipped, delivered }\nstatus(\"shipped\")              // => status.shipped\nstatus(u\"pending\")             // => status.pending\nstatus(\"Shipped\")              // Error: conversion\nstatus(1)                      // Error: conversion\nlen(status)                    // => 3\n\"pending\" in status            // => true\n\"lost\" in status               // => false\nkeys(status)                   // => [\"pending\", \"shipped\", \"delivered\"]\nvalues(status)                 // => [status.pending, status.shipped, status.delivered]",
+          "line": 244
+        },
+        {
+          "kind": "text",
+          "markdown": "\nAnywhere else — `x := status`, `f(status)`, `status[0]`, `status = …` — the name is a compile error.\n\n## Operators\n\n| expression | result | meaning |\n| --- | --- | --- |\n| `e1 == e2` / `e1 != e2` | `bool` | the same element of the same enum |\n| `e == x` / `e != x` | `bool` | `false` / `true` against any other value: another enum's element, the element's name, a number |\n| `e1 < e2` (`<=` `>` `>=`) | `bool` | declaration order, within one enum |\n| `e < x`, `x < e` (`x` not of `e`'s enum) | raises | no common order |\n| `e + x`, `x + e`, `e - x`, `e * x`, … | raises | an element is no number and no text (`string(e)` is its name) |\n| `-e`, `+e`, `^e` | raises | |\n| `!e`, `if e`, `e && x`, `e \\|\\| x` | raises | an element is neither true nor false: compare it, or test presence with `e != undefined` |\n| `x in e` | raises | an element is no container |\n| `e in d` (`d` a dict or a record) | `bool` | whether `d` has the key named by the element: `d.contains(e)` |\n"
+        },
+        {
+          "kind": "example",
+          "code": "type status = enum { pending, shipped, delivered }\ntype color = enum { pending, red }\nstatus.pending < status.delivered     // => true\nstatus.pending == color.pending       // => false\nstatus.pending == \"pending\"           // => false\nstatus.pending < color.red            // Error: invalid_binary_operator\nstatus.pending + 1                    // Error: invalid_binary_operator\n\"x\" + status.pending                  // Error: invalid_binary_operator\n!status.pending                       // Error: invalid_value\n[status.delivered, status.pending].sort()   // => [status.pending, status.delivered]",
+          "line": 273
+        },
+        {
+          "kind": "text",
+          "markdown": "\n## Text and keys\n\nAn element's text is its name — `string(e)`, an f-string `{e}`, `format(e)`, `e.format(spec)` (the string\nspecs, `T` the enum's name), `join`, `json.encode` and `io.print` — and never anything implicit: no operator, no\ndeclared `string` slot converts it.\n\nAn element is a key of a dict or a record wherever a key is read, and the key it is is its name: `d[e]`,\n`d[e] = x`, `e in d`, a key list, a subset access, every key parameter of a member or a builtin (`contains`,\n`count`, `keep`, `remove`, `get`, `pick`, `remove(d, k)`, …, declared `string | enum`), the keys a `group_by` /\n`count_by` function answers and `dict(pairs)`. The map holds the name, so its keys come back as strings.\n"
+        },
+        {
+          "kind": "example",
+          "code": "type status = enum { pending, shipped }\nf\"{status.shipped}\"            // => \"shipped\"\nf\"{status.shipped:>9}\"         // => \"  shipped\"\nf\"{status.shipped:T}\"          // => \"status\"\nd := dict()\nd[status.pending] = 1\nd[\"pending\"]                   // => 1\nkeys(d)                        // => [\"pending\"]\nstatus.pending in d            // => true\nd.contains(status.shipped)     // => false\n[status.pending, status.shipped].join(\"/\")   // => \"pending/shipped\"",
+          "line": 297
+        },
+        {
+          "kind": "text",
+          "markdown": "\nThe binary value codec refuses an element, as it refuses a function: an element means something only inside the\nprogram that declares its enum. Encode its name, `string(e)`, and convert it back with `status(name)`.\n\nThe members are the universal ones only: `string`, `format`, `array`, `copy`, `freeze` and `is_true`.\n\n## Typed slots\n\nA slot declared with an enum's name holds that enum's elements only: another enum's element, a string or any\nother value is refused (`invalid_type`, or `invalid_argument_type` for an argument), and nothing converts into it.\nWhere two enums of one name meet — a declaration in an inner block or a function — the refusal says where each is\ndeclared: `expects type status (declared at q.kvn:1:6), got status (declared at q.kvn:4:10)`.\n"
+        },
+        {
+          "kind": "example",
+          "code": "type status = enum { pending, shipped }\ntype color = enum { red }\nstatus s = status.pending\nnext := func(status s) status { return if s == status.pending then status.shipped else s }\nnext(status.pending)           // => status.shipped\nnext(color.red)                // Error: invalid_argument_type\nnext(\"pending\")                // Error: invalid_argument_type",
+          "line": 323
+        },
+        {
+          "kind": "text",
+          "markdown": "\n## For hosts\n\nA host reads an element's name with `core.EnumElementName(v)`, or `v.Interface()`, which answers the same name\nas a Go string; `core.EnumOf(v)` answers the enum type (its name, its elements)."
+        }
+      ],
+      "pos": {
+        "file": "core/enum.go",
+        "line": 337
+      },
+      "members": [
+        {
+          "name": "array",
+          "pure": true,
+          "signature": {
+            "template": "([array ?default])",
+            "arity": 0,
+            "variadic": true,
+            "readings": [
+              {
+                "params": [
+                  {
+                    "name": "default",
+                    "type": "array",
+                    "optional": 1,
+                    "soft": true
+                  }
+                ]
+              }
+            ]
+          },
+          "result": "array ?value",
+          "results": [
+            {
+              "name": "value",
+              "type": "array",
+              "soft": true
+            }
+          ],
+          "summary": "Answer a new one-element `array` holding the receiver.",
+          "doc": [
+            {
+              "kind": "text",
+              "markdown": "Total, so the default — an `array`, or `undefined` — is never used.\n"
+            },
+            {
+              "kind": "example",
+              "code": "type status = enum { pending, shipped }\nstatus.pending.array()         // => [status.pending]",
+              "line": 94
+            }
+          ],
+          "pos": {
+            "file": "core/enum_members.go",
+            "line": 98
+          }
+        },
+        {
+          "name": "copy",
+          "pure": true,
+          "signature": {
+            "template": "()",
+            "arity": 0,
+            "variadic": false,
+            "readings": [
+              {
+                "params": []
+              }
+            ]
+          },
+          "result": "enum",
+          "results": [
+            {
+              "type": "enum"
+            }
+          ],
+          "summary": "Answer the receiver — an element is immutable.",
+          "doc": [
+            {
+              "kind": "example",
+              "code": "type status = enum { pending, shipped }\nstatus.shipped.copy() == status.shipped   // => true",
+              "line": 54
+            }
+          ],
+          "pos": {
+            "file": "core/enum_members.go",
+            "line": 58
+          }
+        },
+        {
+          "name": "format",
+          "pure": true,
+          "signature": {
+            "template": "([string spec])",
+            "arity": 0,
+            "variadic": true,
+            "readings": [
+              {
+                "params": [
+                  {
+                    "name": "spec",
+                    "type": "string",
+                    "optional": 1
+                  }
+                ]
+              }
+            ]
+          },
+          "result": "string",
+          "results": [
+            {
+              "type": "string"
+            }
+          ],
+          "summary": "Render the element's name per the [format mini-language](kavun:doc/format_mini_language).",
+          "doc": [
+            {
+              "kind": "text",
+              "markdown": "The string specs apply to the name — width, fill, alignment, precision, the case and encoding verbs; `v` renders\nthe element as the source writes it, `T` the enum's name.\n"
+            },
+            {
+              "kind": "example",
+              "code": "type status = enum { pending, shipped }\nstatus.shipped.format()        // => \"shipped\"\nstatus.shipped.format(\">9\")    // => \"  shipped\"\nstatus.shipped.format(\"v\")     // => \"status.shipped\"\nstatus.shipped.format(\"T\")     // => \"status\"\nstatus.shipped.format(\"+\")     // Error: unsupported_format_spec",
+              "line": 19
+            }
+          ],
+          "pos": {
+            "file": "core/enum_members.go",
+            "line": 27
+          }
+        },
+        {
+          "name": "freeze",
+          "pure": true,
+          "signature": {
+            "template": "()",
+            "arity": 0,
+            "variadic": false,
+            "readings": [
+              {
+                "params": []
+              }
+            ]
+          },
+          "result": "enum",
+          "results": [
+            {
+              "type": "enum"
+            }
+          ],
+          "summary": "Answer the receiver — an element is immutable; see [`copy`](kavun:type/enum/copy).",
+          "doc": [],
+          "pos": {
+            "file": "core/enum_members.go",
+            "line": 65
+          }
+        },
+        {
+          "name": "is_true",
+          "pure": true,
+          "signature": {
+            "template": "()",
+            "arity": 0,
+            "variadic": false,
+            "readings": [
+              {
+                "params": []
+              }
+            ]
+          },
+          "result": "bool",
+          "results": [
+            {
+              "type": "bool"
+            }
+          ],
+          "summary": "Raise: an element is neither true nor false.",
+          "doc": [
+            {
+              "kind": "text",
+              "markdown": "No element is the enum's zero; compare it, or test presence with `e != undefined`.\n"
+            },
+            {
+              "kind": "example",
+              "code": "type status = enum { pending, shipped }\nstatus.pending.is_true()       // Error: invalid_value\nstatus.pending != undefined    // => true",
+              "line": 37
+            }
+          ],
+          "pos": {
+            "file": "core/enum_members.go",
+            "line": 42
+          }
+        },
+        {
+          "name": "string",
+          "pure": true,
+          "signature": {
+            "template": "([string ?default])",
+            "arity": 0,
+            "variadic": true,
+            "readings": [
+              {
+                "params": [
+                  {
+                    "name": "default",
+                    "type": "string",
+                    "optional": 1,
+                    "soft": true
+                  }
+                ]
+              }
+            ]
+          },
+          "result": "string ?value",
+          "results": [
+            {
+              "name": "value",
+              "type": "string",
+              "soft": true
+            }
+          ],
+          "summary": "Answer the element's name, as declared.",
+          "doc": [
+            {
+              "kind": "text",
+              "markdown": "Total, so the default — a `string`, or `undefined` — is never used.\n"
+            },
+            {
+              "kind": "example",
+              "code": "type status = enum { pending, shipped }\nstatus.shipped.string()        // => \"shipped\"\nstring(status.pending)         // => \"pending\"",
+              "line": 75
+            }
+          ],
+          "pos": {
+            "file": "core/enum_members.go",
+            "line": 80
           }
         }
       ]
@@ -39251,12 +39543,12 @@
           {
             "kind": "example",
             "code": "array([1, 2])         // => [1, 2] — a NEW array: writing into it never touches the argument",
-            "line": 1089
+            "line": 1095
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1092
+          "line": 1098
         }
       },
       {
@@ -39289,12 +39581,12 @@
           {
             "kind": "example",
             "code": "bool(0.0)             // => false — bool(x) is a numeric zero test / text parse\nbool(\"false\")         // => false — parses; distinct from is_true(\"false\"), which is true (non-empty)",
-            "line": 1421
+            "line": 1427
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1425
+          "line": 1431
         }
       },
       {
@@ -39327,12 +39619,12 @@
           {
             "kind": "example",
             "code": "byte(999)             // Error: conversion — out of the octet range",
-            "line": 1438
+            "line": 1444
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1441
+          "line": 1447
         }
       },
       {
@@ -39370,12 +39662,12 @@
           {
             "kind": "example",
             "code": "bytes(b\"ab\")          // => bytes([97, 98]) — mutable; the literal itself stays an immutable constant",
-            "line": 1063
+            "line": 1069
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1066
+          "line": 1072
         }
       },
       {
@@ -39407,7 +39699,7 @@
           {
             "kind": "example",
             "code": "copy(x)                                      // deep mutable copy",
-            "line": 930,
+            "line": 936,
             "norun": true,
             "reason": "a signature summary"
           },
@@ -39418,7 +39710,7 @@
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 935
+          "line": 941
         }
       },
       {
@@ -39450,14 +39742,14 @@
           {
             "kind": "example",
             "code": "copy_shallow(x)                              // shallow mutable copy (array/dict/record only — elsewhere unobservable)",
-            "line": 955,
+            "line": 961,
             "norun": true,
             "reason": "a signature summary"
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 958
+          "line": 964
         }
       },
       {
@@ -39501,7 +39793,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1192
+          "line": 1198
         }
       },
       {
@@ -39534,12 +39826,12 @@
           {
             "kind": "example",
             "code": "decimal(\"bad\")        // Error: conversion — parse always raises on invalid input",
-            "line": 1403
+            "line": 1409
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1406
+          "line": 1412
         }
       },
       {
@@ -39571,7 +39863,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1126
+          "line": 1132
         }
       },
       {
@@ -39603,7 +39895,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1473
+          "line": 1479
         }
       },
       {
@@ -39640,7 +39932,7 @@
           {
             "kind": "example",
             "code": "error(\"msg\")                                 // error value with a string payload\nerror({code: 42})                            // error value with a structured payload",
-            "line": 607
+            "line": 613
           },
           {
             "kind": "text",
@@ -39649,7 +39941,7 @@
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 614
+          "line": 620
         }
       },
       {
@@ -39682,12 +39974,12 @@
           {
             "kind": "example",
             "code": "float(\"3.14\")         // => 3.14",
-            "line": 1389
+            "line": 1395
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1392
+          "line": 1398
         }
       },
       {
@@ -39731,7 +40023,7 @@
           {
             "kind": "example",
             "code": "format(x); format(template, args)            // render one value / runtime template formatting (see below)",
-            "line": 793,
+            "line": 799,
             "norun": true,
             "reason": "a signature summary"
           },
@@ -39742,7 +40034,7 @@
           {
             "kind": "example",
             "code": "format(\"hello {x} from {y}!\", {x: \"Kavun\", y: \"Kherson\"})  // => \"hello Kavun from Kherson!\"\nformat(\"hello {0} from {1}!\", [\"Kavun\", \"Kherson\"])        // => \"hello Kavun from Kherson!\"\nformat(\"pi = {x:.3f}\", {x: 3.14159})                       // => \"pi = 3.142\"\nformat(\"n = {x:{fmt}}\", {x: 42, fmt: \"05d\"})               // => \"n = 00042\"",
-            "line": 797
+            "line": 803
           },
           {
             "kind": "text",
@@ -39751,7 +40043,7 @@
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 809
+          "line": 815
         }
       },
       {
@@ -39783,7 +40075,7 @@
           {
             "kind": "example",
             "code": "freeze(x)                                    // deep copy, then deep-immutable; source untouched",
-            "line": 975,
+            "line": 981,
             "norun": true,
             "reason": "a signature summary"
           },
@@ -39794,7 +40086,7 @@
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 983
+          "line": 989
         }
       },
       {
@@ -39826,14 +40118,14 @@
           {
             "kind": "example",
             "code": "freeze_shallow(x)                            // x, header marked immutable; needs `x = freeze_shallow(x)` to stick",
-            "line": 995,
+            "line": 1001,
             "norun": true,
             "reason": "a signature summary"
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 998
+          "line": 1004
         }
       },
       {
@@ -39866,12 +40158,12 @@
           {
             "kind": "example",
             "code": "int(\"42\")             // => 42\nint(\"bad\")            // Error: conversion: cannot convert string to int\n\"bad\".int(0)          // => 0 — explicit fallback: the member form's trailing default",
-            "line": 1373
+            "line": 1379
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1378
+          "line": 1384
         }
       },
       {
@@ -40665,6 +40957,47 @@
         }
       },
       {
+        "name": "keys",
+        "pure": true,
+        "signature": {
+          "template": "(dict | record x)",
+          "arity": 1,
+          "variadic": false,
+          "readings": [
+            {
+              "params": [
+                {
+                  "name": "x",
+                  "type": "dict | record"
+                }
+              ]
+            }
+          ]
+        },
+        "result": "array",
+        "results": [
+          {
+            "type": "array"
+          }
+        ],
+        "summary": "Answer the keys of a `dict` or a `record` as a new array, sorted — or the element names of an enum.",
+        "doc": [
+          {
+            "kind": "text",
+            "markdown": "For a dict it is [`d.keys()`](kavun:type/dict/keys); a record, which has no members, has its keys here. The name of\nan [enum](kavun:type/enum) is no value, but `keys(status)` is written with it: the names of its elements, in\ndeclaration order. Any other value raises.\n"
+          },
+          {
+            "kind": "example",
+            "code": "keys({b: 2, a: 1})                // => [\"a\", \"b\"]\nkeys(dict({z: 1, y: 2}))          // => [\"y\", \"z\"]\ntype status = enum { pending, shipped }\nkeys(status)                      // => [\"pending\", \"shipped\"]\nkeys([1, 2])                      // Error: invalid_argument_type",
+            "line": 1532
+          }
+        ],
+        "pos": {
+          "file": "vm/builtins.go",
+          "line": 1539
+        }
+      },
+      {
         "name": "len",
         "pure": true,
         "signature": {
@@ -40699,17 +41032,17 @@
           },
           {
             "kind": "text",
-            "markdown": "\n`len(x)` raises on a type with no length — it never answers a made-up number. A rune and a byte are one-symbol\ntext, as a `string` parameter takes them: their length is 1.\n"
+            "markdown": "\n`len(x)` raises on a type with no length — it never answers a made-up number. A rune and a byte are one-symbol\ntext, as a `string` parameter takes them: their length is 1. The name of an [enum](kavun:type/enum) is no value,\nbut `len(status)` is written with it: the count of its elements.\n"
           },
           {
             "kind": "example",
-            "code": "len(\"héllo\")       // => 5\nlen(5)             // Error: invalid_argument_type\nlen('a')           // => 1",
-            "line": 457
+            "code": "len(\"héllo\")       // => 5\nlen(5)             // Error: invalid_argument_type\nlen('a')           // => 1\ntype status = enum { pending, shipped }\nlen(status)        // => 2",
+            "line": 458
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 462
+          "line": 465
         }
       },
       {
@@ -40755,12 +41088,12 @@
           {
             "kind": "example",
             "code": "max(3, 1, 2)             // => 3\nmax([3, 1, 2])           // => 3\n[[3, 1], [2]].map(max)   // => [3, 2]\nmax([])                  // Error: not_found",
-            "line": 526
+            "line": 532
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 532
+          "line": 538
         }
       },
       {
@@ -40806,7 +41139,7 @@
           {
             "kind": "example",
             "code": "min(xs); max(xs)                 // the smallest/largest ELEMENT: xs.min(), xs.max()\nmin(a, b, ...); max(a, b, ...)   // the smallest/largest ARGUMENT",
-            "line": 487,
+            "line": 493,
             "norun": true,
             "reason": "a signature summary"
           },
@@ -40817,12 +41150,12 @@
           {
             "kind": "example",
             "code": "min(3, 1, 2)             // => 1\nmin(\"banana\", \"apple\")   // => \"apple\"\nmin([3, 1, 2])           // => 1 — one sequence: its smallest element\nmin(\"cab\")               // => 'a'\n[[3, 1], [2]].map(min)   // => [1, 2]\n[4, 2, 5].reduce(9, min) // => 2\nmin([])                  // Error: not_found\nmin(5)                   // Error: invalid_argument_type\nmin([[3, 1]]...)         // => [3, 1] — a spread: one value, compared with nothing\nmin()                    // Error: wrong_num_arguments",
-            "line": 503
+            "line": 509
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 515
+          "line": 521
         }
       },
       {
@@ -40859,14 +41192,14 @@
           {
             "kind": "example",
             "code": "raise(err)                                   // raise an error so a deferred recover() can catch it",
-            "line": 643,
+            "line": 649,
             "norun": true,
             "reason": "a signature summary"
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 646
+          "line": 652
         }
       },
       {
@@ -40919,7 +41252,7 @@
           {
             "kind": "example",
             "code": "range({start: 1, stop: 4})  // => range(1, 4) — rebuilds from a components record\nrange(1..4)                 // => range(1, 4) — a range answers itself: it is immutable, so it is its own copy",
-            "line": 711
+            "line": 717
           },
           {
             "kind": "text",
@@ -40928,7 +41261,7 @@
           {
             "kind": "example",
             "code": "range(0, 10)                                 // range(start, stop[, step]) — sugar: 0..10, 0..10:step",
-            "line": 716
+            "line": 722
           },
           {
             "kind": "text",
@@ -40937,12 +41270,12 @@
           {
             "kind": "example",
             "code": "range(byte(1), 3)            // => range(1, 3)\nrange(0, true)               // => range(0, 1)\nrange(int(\"1\"), 3)           // => range(1, 3)\nrange(5)                     // Error: conversion: cannot convert int to range — one int is no count: range(0, 5)\nrange(1.0, 3)                // Error: invalid_argument_type\nrange(\"1\", 3)                // Error: invalid_argument_type\nrange({start: 1.5, stop: 4}) // Error: conversion: r.start is float, not an int\nrange({start: 0, stop: 4, step: 0}) // Error: conversion: r.step must be greater than 0, got 0\n0..\"2\"                       // Error: invalid_argument_type",
-            "line": 726
+            "line": 732
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 737
+          "line": 743
         }
       },
       {
@@ -40974,7 +41307,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1138
+          "line": 1144
         }
       },
       {
@@ -41006,7 +41339,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1497
+          "line": 1503
         }
       },
       {
@@ -41033,7 +41366,7 @@
           {
             "kind": "example",
             "code": "recover()                                    // inside a deferred function, return & clear the in-flight error",
-            "line": 697
+            "line": 703
           },
           {
             "kind": "text",
@@ -41042,7 +41375,7 @@
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 702
+          "line": 708
         }
       },
       {
@@ -41079,19 +41412,19 @@
           {
             "kind": "example",
             "code": "regex(\"[0-9]+\")          // => regex(\"[0-9]+\")\nregex(\"[0-9]+\") == re\"[0-9]+\"   // => true\nregex()                  // => regex(\"\")\nregex(\"(\")               // Error: conversion\nregex(1)                 // Error: conversion",
-            "line": 1253
+            "line": 1259
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1260
+          "line": 1266
         }
       },
       {
         "name": "remove",
         "pure": true,
         "signature": {
-          "template": "(dict | record obj, string key)",
+          "template": "(dict | record obj, string | enum key)",
           "arity": 2,
           "variadic": false,
           "readings": [
@@ -41103,7 +41436,7 @@
                 },
                 {
                   "name": "key",
-                  "type": "string"
+                  "type": "string | enum"
                 }
               ]
             }
@@ -41120,21 +41453,21 @@
           {
             "kind": "example",
             "code": "remove(obj, \"key\")                           // returns obj without \"key\"; does not mutate obj",
-            "line": 1522,
+            "line": 1570,
             "norun": true,
             "reason": "a signature summary"
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1525
+          "line": 1573
         }
       },
       {
         "name": "remove_in_place",
         "pure": false,
         "signature": {
-          "template": "(dict | record obj, string key)",
+          "template": "(dict | record obj, string | enum key)",
           "arity": 2,
           "variadic": false,
           "readings": [
@@ -41146,7 +41479,7 @@
                 },
                 {
                   "name": "key",
-                  "type": "string"
+                  "type": "string | enum"
                 }
               ]
             }
@@ -41163,14 +41496,14 @@
           {
             "kind": "example",
             "code": "remove_in_place(obj, \"key\")                  // mutates a record/dict in place",
-            "line": 1533,
+            "line": 1581,
             "norun": true,
             "reason": "a signature summary"
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1536
+          "line": 1584
         }
       },
       {
@@ -41206,14 +41539,14 @@
           {
             "kind": "example",
             "code": "require(cond, payload)                       // input check: undefined if cond is true, else raise kind \"requirement\"",
-            "line": 677,
+            "line": 683,
             "norun": true,
             "reason": "a signature summary"
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 680
+          "line": 686
         }
       },
       {
@@ -41250,12 +41583,12 @@
           {
             "kind": "example",
             "code": "rune(65)             // => 'A'\nrune(b'A')           // => 'A'\nrune(b'\\xe9')        // => '\\udce9' — the octet's escape, never U+00E9\nrune(b'\\xe9').byte() // => byte(233)\nrune(55296)          // Error: conversion",
-            "line": 1456
+            "line": 1462
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1463
+          "line": 1469
         }
       },
       {
@@ -41293,12 +41626,12 @@
           {
             "kind": "example",
             "code": "runes(\"abc\")          // => u\"abc\"",
-            "line": 1039
+            "line": 1045
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1042
+          "line": 1048
         }
       },
       {
@@ -41336,12 +41669,12 @@
           {
             "kind": "example",
             "code": "string(99)            // => \"99\"\nstring(bytes([0x61, 0x80])) // => \"a\\x80\" — total: the octets as they are, exactly .string()\nstring(undefined)     // Error: conversion — absence has no textual form",
-            "line": 1013
+            "line": 1019
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1018
+          "line": 1024
         }
       },
       {
@@ -41386,12 +41719,12 @@
           {
             "kind": "example",
             "code": "time(\"2024-01-01\")    // time value (the canonical grammar; anything else names its layout)\ntime(\"01/02/2024\", \"%d/%m/%Y\")  // time value -- the second argument is the layout",
-            "line": 1151
+            "line": 1157
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1155
+          "line": 1161
         }
       },
       {
@@ -41465,12 +41798,53 @@
           {
             "kind": "example",
             "code": "uuid(\"F81D4FAE-7DEC-11D0-A765-00A0C91E6BF6\")   // => uuid(\"f81d4fae-7dec-11d0-a765-00a0c91e6bf6\")\nuuid()                                         // => uuid(\"00000000-0000-0000-0000-000000000000\")\nuuid(\"bad\")                                    // Error: conversion\nuuid(1)                                        // Error: conversion",
-            "line": 1232
+            "line": 1238
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1238
+          "line": 1244
+        }
+      },
+      {
+        "name": "values",
+        "pure": true,
+        "signature": {
+          "template": "(dict | record x)",
+          "arity": 1,
+          "variadic": false,
+          "readings": [
+            {
+              "params": [
+                {
+                  "name": "x",
+                  "type": "dict | record"
+                }
+              ]
+            }
+          ]
+        },
+        "result": "array",
+        "results": [
+          {
+            "type": "array"
+          }
+        ],
+        "summary": "Answer the values of a `dict` or a `record` as a new array, in `keys(x)` order — or the elements of an enum.",
+        "doc": [
+          {
+            "kind": "text",
+            "markdown": "For a dict it is [`d.values()`](kavun:type/dict/values). The name of an [enum](kavun:type/enum) is no value, but\n`values(status)` is written with it: its elements, in declaration order. Any other value raises.\n"
+          },
+          {
+            "kind": "example",
+            "code": "values({b: 2, a: 1})              // => [1, 2]\ntype status = enum { pending, shipped }\nvalues(status)                    // => [status.pending, status.shipped]\nvalues(\"ab\")                      // Error: invalid_argument_type",
+            "line": 1553
+          }
+        ],
+        "pos": {
+          "file": "vm/builtins.go",
+          "line": 1559
         }
       }
     ]

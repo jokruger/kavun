@@ -12,6 +12,11 @@ type TypeName struct {
 	Name    string
 	NamePos pos.Pos
 	NameEnd pos.Pos // the position right after the name's last character
+
+	// Enum is the position of the `type` word of the enum declaration the name stands for (`type status = enum { … }`),
+	// set by the compiler where it resolves the name — written there, or through a type alias of it; NoPos for every
+	// other name. Two declarations are two types, also of one name: the position is the type's identity.
+	Enum pos.Pos
 }
 
 // TypeExpr is a type expression: one type name, or several joined by '|' (`int | string`). It is no value: the

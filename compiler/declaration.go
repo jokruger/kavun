@@ -54,6 +54,8 @@ const (
 		"func(a) undefined { … }"
 	undefinedResultMsg = "'undefined' is a whole result declaration, func(a) undefined { … }: no name, no other result"
 	anyValueMsg        = "'any' is a type name: it declares a slot (any x = …) and converts nothing"
+	enumBareMsg        = "an enum lists its elements in braces: type %s = enum { … }"
+	enumKindMsg        = "'enum' is no type a script writes: an enum is declared type name = enum { … }, and its name is the type"
 )
 
 // typeSlot is where a type expression is written.
@@ -172,7 +174,17 @@ func typeExprRefusal(te *ast.TypeExpr, s typeSlot, name string) (node ast.Node, 
 			default:
 				return te, anyHint(name), fmt.Sprintf(undefinedSlotMsg, s)
 			}
+		case value.EnumName:
+			// the kind of every enum, which a native's declaration writes (a dict key is `string | enum`); a
+			// script names an enum it declares
+			if s == slotAlias && len(te.Names) == 1 {
+				return typeNameNode{n}, "", fmt.Sprintf(enumBareMsg, name)
+			}
+			return typeNameNode{n}, "", enumKindMsg
 		default:
+			if n.Enum.IsValid() {
+				continue // a script enum, resolved by the alias expansion
+			}
 			if _, ok := core.LookupTypeName(n.Name); !ok {
 				return typeNameNode{n}, unknownTypeHint(n.Name), fmt.Sprintf(unknownTypeMsg, n.Name)
 			}
@@ -233,7 +245,8 @@ func unknownTypeHint(name string, aliases ...string) string {
 	if pos, h := hint.Word(name); pos == hint.WordAtStatement || pos == hint.WordAtFunction {
 		return h
 	}
-	return hint.DidYouMean(name, append(append(core.TypeNames(), "any"), aliases...))
+	names := slices.DeleteFunc(core.TypeNames(), func(n string) bool { return n == value.EnumName }) // no script writes it
+	return hint.DidYouMean(name, append(append(names, "any"), aliases...))
 }
 
 // lowerDeclStmt checks a declaring statement (`any x = e`, `int q, any r = v`, `any ?x`) and rewrites it as the
@@ -306,24 +319,61 @@ func bareTypedHint(list []ast.Expression, t *expression.UnpackTarget) string {
 
 // declType answers the type set a lowered declaration target declares — a typed expression.UnpackTarget — and nil
 // for any other target: a name, `_`, an `any` one (lowered to its untyped form).
-func declType(e ast.Expression) (*core.TypeSet, error) {
+func (c *Compiler) declType(e ast.Expression) (*core.TypeSet, error) {
 	t, ok := e.(*expression.UnpackTarget)
 	if !ok || t.Type == nil || t.Type.IsAny() {
 		return nil, nil
 	}
-	return typeSetOf(t.Type, t.Soft)
+	return c.typeSetOf(t.Type, t.Soft)
 }
 
-// typeSetOf answers the type set of a checked type expression (checkTypeExpr), soft for a '?' name.
+// typeSetOf answers the type set of a checked type expression (checkTypeExpr), soft for a '?' name: a name the
+// alias expansion resolved to a script enum (ast.TypeName.Enum) stands for that enum's type, by identity.
+func (c *Compiler) typeSetOf(te *ast.TypeExpr, soft bool) (*core.TypeSet, error) {
+	return typeSetOfEnums(te, soft, c.sb.EnumAt)
+}
+
+// typeSetOf answers the type set of a checked type expression naming no script enum (a host binding's).
 func typeSetOf(te *ast.TypeExpr, soft bool) (*core.TypeSet, error) {
+	return typeSetOfEnums(te, soft, nil)
+}
+
+// typeSetOfEnums is typeSetOf with the enum types of the program: enumAt answers the enum of the declaration at a
+// position (nil: none is known, an internal error).
+func typeSetOfEnums(te *ast.TypeExpr, soft bool, enumAt func(core.Pos) *core.Enum) (*core.TypeSet, error) {
 	names := make([]string, len(te.Names))
+	enums := false
 	for i, n := range te.Names {
 		names[i] = n.Name
+		enums = enums || n.Enum.IsValid()
 	}
-	ts, err := core.NewTypeSet(soft, names...)
-	if err != nil {
-		return nil, err
+	if !enums {
+		ts, err := core.NewTypeSet(soft, names...)
+		if err != nil {
+			return nil, err
+		}
+		return &ts, nil
 	}
+	members := make([]core.TypeMember, len(te.Names))
+	for i, n := range te.Names {
+		if n.Enum.IsValid() {
+			var e *core.Enum
+			if enumAt != nil {
+				e = enumAt(n.Enum)
+			}
+			if e == nil {
+				return nil, fmt.Errorf("enum type %q is not declared", n.Name)
+			}
+			members[i] = core.EnumTypeMember(e)
+			continue
+		}
+		one, err := core.NewTypeSet(false, n.Name)
+		if err != nil {
+			return nil, err
+		}
+		members[i] = one.Members[0]
+	}
+	ts := core.NewTypeSetOf(soft, members...)
 	return &ts, nil
 }
 
@@ -375,7 +425,7 @@ func (c *Compiler) lowerFunctionType(ft *expression.FunctionType) error {
 		}
 		if whole && len(r.Type.Names) == 1 {
 			// `func(a) r { }`: an identifier after ')' is a type; a named result is written `any r`
-			if n := r.Type.Names[0].Name; n != "any" && n != "undefined" && !strings.Contains(n, ".") {
+			if n := r.Type.Names[0].Name; n != "any" && n != "undefined" && !strings.Contains(n, ".") && !r.Type.Names[0].Enum.IsValid() {
 				if _, ok := core.LookupTypeName(n); !ok {
 					h := namedResultHint(ft, n, c.aliases.names(r.Type.Names[0].NamePos))
 					return c.errorHint(typeNameNode{r.Type.Names[0]}, h, unknownTypeMsg, n)
@@ -438,11 +488,11 @@ func declaredListType(lhs []ast.Expression) string {
 }
 
 // forInType answers the type set a for-in name declares (`for i, string s in xs`), nil for an untyped name.
-func forInType(d *statement.ForInDecl) (*core.TypeSet, error) {
+func (c *Compiler) forInType(d *statement.ForInDecl) (*core.TypeSet, error) {
 	if d == nil || d.Type == nil || d.Type.IsAny() {
 		return nil, nil
 	}
-	return typeSetOf(d.Type, d.Soft)
+	return c.typeSetOf(d.Type, d.Soft)
 }
 
 // targetName answers the name node of a destructuring target, for its store's position.
@@ -623,8 +673,8 @@ func (c *Compiler) staticTypes(e ast.Expression) (ids core.TypeIDSet, soft bool,
 			return ids, false, "", false
 		}
 		for _, m := range sym.Type.Members {
-			if m.Module {
-				return ids, false, "", false
+			if m.Module || m.Enum() != nil {
+				return ids, false, "", false // every module; one enum's elements, not every element of the kind
 			}
 			for _, t := range m.IDs.IDs() {
 				ids.Add(t)
@@ -684,7 +734,7 @@ func (c *Compiler) checkEmptyBody(f *expression.Function) error {
 	if results[0].Type.IsAny() || (len(results[0].Type.Names) == 1 && results[0].Type.Names[0].Name == "undefined") {
 		return nil
 	}
-	ts, err := typeSetOf(results[0].Type, false)
+	ts, err := c.typeSetOf(results[0].Type, false)
 	if err != nil {
 		return nil // an unknown type: checkTypeExpr reports it
 	}

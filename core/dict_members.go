@@ -266,7 +266,7 @@ func dictRange(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // dict().contains(func(k) { return true })     // Error: invalid_argument_type — the test form is contains_if
 // ```
 //
-//kavun:member contains pure func(string x, string ...more) bool
+//kavun:member contains pure func(string | enum x, string | enum ...more) bool
 func dictContains(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	keys, err := dictReadMatchArgs("contains", "contains_if or any", args)
 	if err != nil {
@@ -306,7 +306,7 @@ func dictContainsIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 // dict().contains_only("a")                         // => true
 // ```
 //
-//kavun:member contains_only pure func(string x, string ...more) bool
+//kavun:member contains_only pure func(string | enum x, string | enum ...more) bool
 func dictContainsOnly(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	keys, err := dictReadMatchArgs("contains_only", "contains_only_if or all", args)
 	if err != nil {
@@ -344,7 +344,7 @@ func dictContainsOnlyIf(vm VM, v Value, id member.ID, args []Value) (Value, erro
 // d.count("a", "b", "z")                       // => 2
 // ```
 //
-//kavun:member count pure func(string x, string ...more) int
+//kavun:member count pure func(string | enum x, string | enum ...more) int
 func dictCount(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	keys, err := dictReadMatchArgs("count", "count_if", args)
 	if err != nil {
@@ -394,7 +394,7 @@ func dictCountIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Keep only the entries whose key is in the key set; see [`remove`](#remove).
 //
-//kavun:member keep pure func(string x, string ...more) dict
+//kavun:member keep pure func(string | enum x, string | enum ...more) dict
 func dictKeep(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	out, err := dictFiltered("keep", "keep_if", v, args, true)
 	if err != nil {
@@ -405,7 +405,7 @@ func dictKeep(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 
 // In-place twin of `keep`.
 //
-//kavun:member keep_in_place impure func(string x, string ...more) dict
+//kavun:member keep_in_place impure func(string | enum x, string | enum ...more) dict
 func dictKeepInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "keep_in_place"
 	if v.Immutable {
@@ -436,7 +436,7 @@ func dictKeepInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 //
 // The `_in_place` twins mutate the receiver and return it; on a frozen dict they raise `not_mutable`.
 //
-//kavun:member remove pure func(string x, string ...more) dict
+//kavun:member remove pure func(string | enum x, string | enum ...more) dict
 func dictRemove(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	out, err := dictFiltered("remove", "remove_if", v, args, false)
 	if err != nil {
@@ -447,7 +447,7 @@ func dictRemove(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 
 // In-place twin of `remove`.
 //
-//kavun:member remove_in_place impure func(string x, string ...more) dict
+//kavun:member remove_in_place impure func(string | enum x, string | enum ...more) dict
 func dictRemoveInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "remove_in_place"
 	if v.Immutable {
@@ -822,7 +822,7 @@ func dictIndexIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 // d.get(80)                     // Error: invalid_index_type — a key of the wrong type is no miss
 // ```
 //
-//kavun:member get pure func(string | array key[, any default]) any
+//kavun:member get pure func(string | enum | array key[, any default]) any
 func dictGet(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	return memberGet(v, args, nil)
 }
@@ -845,7 +845,7 @@ func dictGet(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // d.pick(["host", "user"])          // Error: key_not_found
 // ```
 //
-//kavun:member pick pure func(string | array keys[, any default]) dict
+//kavun:member pick pure func(string | enum | array keys[, any default]) dict
 func dictPick(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	return memberPick("pick", v, args, pickValueFill)
 }

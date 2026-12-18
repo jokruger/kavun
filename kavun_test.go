@@ -642,8 +642,8 @@ func TestUndefinedOperand(t *testing.T) {
 		expectRun(t, `out = dict({a: 1}).get("k", 0) + 1`, opts, 1)
 		// a range is a list of int keys, which a dict never holds: get / pick declare string | array and refuse a
 		// range as a type, with the index's kind and no advice
-		expectErrorHint(t, `dict({a: 1}).get(0..2)`, opts, "invalid_index_type: (get) argument key expects type string | array, got range", "")
-		expectErrorHint(t, `dict({a: 1}).pick(0..2, 0)`, opts, "invalid_index_type: (pick) argument keys expects type string | array, got range", "")
+		expectErrorHint(t, `dict({a: 1}).get(0..2)`, opts, "invalid_index_type: (get) argument key expects type string | enum | array, got range", "")
+		expectErrorHint(t, `dict({a: 1}).pick(0..2, 0)`, opts, "invalid_index_type: (pick) argument keys expects type string | enum | array, got range", "")
 		expectRun(t, `out = {a: 1}.?k.int(0) + 1`, opts, 1)
 		expectRun(t, `x := undefined; x ?= 0; x += 1; out = x`, opts, 1)
 		expectRun(t, `xs := [3, undefined, 4]; out = xs.remove(undefined).sum()`, opts, 7)
@@ -3777,7 +3777,7 @@ func TestDict(t *testing.T) {
 	expectError(t, `d := dict({"1": 1}); out = d[1]`, nil, "invalid_index_type: (key access) expected string, got int")
 	expectError(t, `d := dict({"1": 1}); out = d[1.0]`, nil, "invalid_index_type: (key access) expected string, got float")
 	expectError(t, `d := dict({"1": 1}); out = d[1d]`, nil, "invalid_index_type: (key access) expected string, got decimal")
-	expectError(t, `d := dict({"1": 1}); out = 1 in d`, nil, "invalid_argument_type: (in) argument operand expects type a key (text, rune or byte), got int")
+	expectError(t, `d := dict({"1": 1}); out = 1 in d`, nil, "invalid_argument_type: (in) argument operand expects type a key (text, rune, byte or enum element), got int")
 	expectRun(t, `d := dict({"1": 1}); out = [d[string(1)], string(1) in d, 'x' in d, b"1" in d]`, nil, ARR{1, true, false, true})
 	// a high octet keys under the one-octet text that holds it — the key round-trips to the byte
 	expectRun(t, `d := dict(); d[b'\xFF'] = 1; out = d.keys()[0].bytes()`, nil, []byte{0xFF})
@@ -5417,21 +5417,21 @@ func TestParameterRoles(t *testing.T) {
 			ARR{true, true, true, 1, MAP{"1": 2}, MAP{"1": 2}})
 		for _, f := range []string{`contains(1)`, `contains_only(1)`, `count(1)`, `keep(1)`, `remove(1)`} {
 			name := f[:strings.Index(f, "(")]
-			expectErrorHint(t, `d := dict({"1": 2}); d.`+f, nil, "invalid_argument_type: ("+name+") argument x expects type string, got int", "convert the key: string(k)")
+			expectErrorHint(t, `d := dict({"1": 2}); d.`+f, nil, "invalid_argument_type: ("+name+") argument x expects type string | enum, got int", "convert the key: string(k)")
 		}
 		expectErrorHint(t, `d := dict({"1": 2}); d.contains(1.5)`, nil, "got float", "convert the key: string(k)")
 		expectErrorHint(t, `d := dict({"true": 2}); d.contains(true)`, nil, "got bool", "convert the key: string(k)")
 		expectErrorHint(t, `d := dict({"1": 2}); d.contains(d"2026-01-01")`, nil, "got date", "")
 		// get / pick read their keys as the index does — the index's kind, the message naming the member's parameter
 		// for one key — and advise in their own form, the default kept
-		expectErrorHint(t, `d := dict({"1": 2}); d.get(1)`, nil, "invalid_index_type: (get) argument key expects type string | array, got int", "convert the key: d.get(string(k))")
-		expectErrorHint(t, `d := dict({"1": 2}); d.get(1, 0)`, nil, "invalid_index_type: (get) argument key expects type string | array, got int", "convert the key: d.get(string(k), default)")
+		expectErrorHint(t, `d := dict({"1": 2}); d.get(1)`, nil, "invalid_index_type: (get) argument key expects type string | enum | array, got int", "convert the key: d.get(string(k))")
+		expectErrorHint(t, `d := dict({"1": 2}); d.get(1, 0)`, nil, "invalid_index_type: (get) argument key expects type string | enum | array, got int", "convert the key: d.get(string(k), default)")
 		expectErrorHint(t, `d := dict({"1": 2}); d.get(true, 0)`, nil, "got bool", "convert the key: d.get(string(k), default)")
-		expectErrorHint(t, `d := dict({"1": 2}); d.pick(1)`, nil, "invalid_index_type: (pick) argument keys expects type string | array, got int", "convert the key: d.pick(string(k))")
+		expectErrorHint(t, `d := dict({"1": 2}); d.pick(1)`, nil, "invalid_index_type: (pick) argument keys expects type string | enum | array, got int", "convert the key: d.pick(string(k))")
 		expectErrorHint(t, `d := dict({"1": 2}); d.pick(1.5, 0)`, nil, "got float", "convert the key: d.pick(string(k), default)")
 		expectErrorHint(t, `d := dict({"1": 2}); d.pick([1])`, nil, "invalid_index_type: (key access) expected string, got int", "convert the key: string(k)")
 		expectErrorHint(t, `d := dict({"1": 2}); d.pick(["1", 2], 0)`, nil, "got int", "convert the key: string(k)")
-		expectErrorHint(t, `d := dict({"1": 2}); d.pick(0..2)`, nil, "invalid_index_type: (pick) argument keys expects type string | array, got range", "")
+		expectErrorHint(t, `d := dict({"1": 2}); d.pick(0..2)`, nil, "invalid_index_type: (pick) argument keys expects type string | enum | array, got range", "")
 		expectErrorHint(t, `d := dict({"1": 2}); d.get(["a", 1], 0)`, nil, "got int", "convert the key: string(k)")
 		expectErrorHint(t, `d := dict({"1": 2}); d.get(d"2026-01-01")`, nil, "got date", "")
 		expectErrorHint(t, `x := [1, 2].get("1")`, nil, "invalid_index_type: (get) argument key expects type int | array | range, got string", "convert the position: x.get(int(s))")
@@ -5439,8 +5439,8 @@ func TestParameterRoles(t *testing.T) {
 		expectErrorHint(t, `x := "ab".pick(1d)`, nil, "got decimal", "convert the position: x.pick(int(n))")
 		expectErrorHint(t, `x := [1, 2].pick(["0", "1"])`, nil, "got string", "convert the position: int(s)")
 		expectErrorHint(t, `x := [1, 2].get("a")`, nil, "got string", "")
-		expectErrorHint(t, `d := dict({"1": 2}); remove(d, 1)`, nil, "invalid_argument_type: (remove) argument key expects type string, got int", "convert the key: string(k)")
-		expectErrorHint(t, `r := {"1": 2}; remove(r, 1)`, nil, "invalid_argument_type: (remove) argument key expects type string, got int", "convert the key: string(k)")
+		expectErrorHint(t, `d := dict({"1": 2}); remove(d, 1)`, nil, "invalid_argument_type: (remove) argument key expects type string | enum, got int", "convert the key: string(k)")
+		expectErrorHint(t, `r := {"1": 2}; remove(r, 1)`, nil, "invalid_argument_type: (remove) argument key expects type string | enum, got int", "convert the key: string(k)")
 		expectRun(t, `d := dict({"1": 2, a: 3}); r := {"1": 2}; out = [remove(d, string(1)), remove(d, 'a'), remove(r, string(1))]`, nil,
 			ARR{MAP{"a": 3}, MAP{"1": 2}, MAP{}})
 	})
@@ -8746,10 +8746,10 @@ func TestBuiltinFunctionFormat(t *testing.T) {
 // effect on the caller's own variable, same as every other member/builtin in this language. See
 // TestBuiltinFunctionDeleteInPlace for the mutating twin.
 func TestBuiltinFunctionDelete(t *testing.T) {
-	expectError(t, `remove()`, nil, "wrong_num_arguments: (remove) expected (dict | record obj, string key), got ()")
-	expectError(t, `remove(1)`, nil, "wrong_num_arguments: (remove) expected (dict | record obj, string key), got (int)")
-	expectError(t, `remove(1, 2, 3)`, nil, "wrong_num_arguments: (remove) expected (dict | record obj, string key), got (int, int, int)")
-	expectError(t, `remove({}, "", 3)`, nil, "wrong_num_arguments: (remove) expected (dict | record obj, string key), got (record, string, int)")
+	expectError(t, `remove()`, nil, "wrong_num_arguments: (remove) expected (dict | record obj, string | enum key), got ()")
+	expectError(t, `remove(1)`, nil, "wrong_num_arguments: (remove) expected (dict | record obj, string | enum key), got (int)")
+	expectError(t, `remove(1, 2, 3)`, nil, "wrong_num_arguments: (remove) expected (dict | record obj, string | enum key), got (int, int, int)")
+	expectError(t, `remove({}, "", 3)`, nil, "wrong_num_arguments: (remove) expected (dict | record obj, string | enum key), got (record, string, int)")
 	expectError(t, `remove(1, 1)`, nil, `invalid_argument_type: (remove) argument obj expects type dict | record, got int`)
 	expectError(t, `remove(1.0, 1)`, nil, `invalid_argument_type: (remove) argument obj expects type dict | record, got float`)
 	expectError(t, `remove("str", 1)`, nil, `invalid_argument_type: (remove) argument obj expects type dict | record, got string`)
@@ -8761,7 +8761,7 @@ func TestBuiltinFunctionDelete(t *testing.T) {
 	expectError(t, `remove(time(1257894000), 1)`, nil, `invalid_argument_type: (remove) argument obj expects type dict | record, got time`)
 	expectError(t, `remove(freeze_shallow([]), "")`, nil, `invalid_argument_type: (remove) argument obj expects type dict | record, got array`)
 	expectError(t, `remove([], "")`, nil, `invalid_argument_type: (remove) argument obj expects type dict | record, got array`)
-	expectError(t, `remove({}, undefined)`, nil, `invalid_argument_type: (remove) argument key expects type string, got undefined`)
+	expectError(t, `remove({}, undefined)`, nil, `invalid_argument_type: (remove) argument key expects type string | enum, got undefined`)
 
 	// pure: works on an immutable record/dict too, since nothing is mutated
 	expectRun(t, `out = remove(freeze_shallow({a: 1}), "a")`, nil, MAP{})
@@ -8782,10 +8782,10 @@ func TestBuiltinFunctionDelete(t *testing.T) {
 // remove(). Same arity/type-error surface as remove(), but mutates the
 // receiver directly and rejects an immutable receiver (unlike the pure form).
 func TestBuiltinFunctionDeleteInPlace(t *testing.T) {
-	expectError(t, `remove_in_place()`, nil, "wrong_num_arguments: (remove_in_place) expected (dict | record obj, string key), got ()")
+	expectError(t, `remove_in_place()`, nil, "wrong_num_arguments: (remove_in_place) expected (dict | record obj, string | enum key), got ()")
 	expectError(t, `remove_in_place(1, 1)`, nil, `invalid_argument_type: (remove_in_place) argument obj expects type dict | record, got int`)
 	expectError(t, `remove_in_place([], "")`, nil, `invalid_argument_type: (remove_in_place) argument obj expects type dict | record, got array`)
-	expectError(t, `remove_in_place({}, undefined)`, nil, `invalid_argument_type: (remove_in_place) argument key expects type string, got undefined`)
+	expectError(t, `remove_in_place({}, undefined)`, nil, `invalid_argument_type: (remove_in_place) argument key expects type string | enum, got undefined`)
 	expectError(t, `remove_in_place(freeze_shallow({}), "key")`, nil, `not_mutable: (remove_in_place) type immutable-record is immutable`)
 	expectError(t, `remove_in_place(freeze_shallow(dict({})), "key")`, nil, `not_mutable: (remove_in_place) type immutable-dict is immutable`)
 
@@ -13160,6 +13160,343 @@ func TestTypeAliases(t *testing.T) {
 	})
 }
 
+// TestEnums pins script enums: `type name = enum { … }` declares a type whose values are its named elements. The
+// name is a namespace, never a value — status.x, status(text), for-in, len / keys / values and `in` are written
+// with it, everything else is a compile error — and each element is a value of the builtin kind enum, its
+// type_name the enum's name, equal only to itself, ordered by declaration within its enum, text only when asked.
+func TestEnums(t *testing.T) {
+	const try = "try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }\n"
+	const st = "type status = enum { pending, shipped, delivered }\n"
+	const two = st + "type color = enum { red, pending }\n"
+
+	// refused compiles src through kavun.Script at O0 to O3 and requires the compile or parse error msg, exactly, its
+	// hint, exactly ("" = none), and — pos not "" — its position ("line:col")
+	refused := func(t *testing.T, src, msg, wantHint, pos string) {
+		t.Helper()
+		for _, oc := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O1(), compiler.O2(), compiler.O3()} {
+			s := kavun.NewScript([]byte(src))
+			s.SetOptimizationConfig(oc)
+			_, err := s.Compile()
+			var ce *compiler.CompilerError
+			var pe *parser.Error
+			switch {
+			case errors.As(err, &ce):
+				require.Equal(t, msg, ce.Err.Error(), src)
+			case errors.As(err, &pe):
+				require.Equal(t, msg, pe.Msg, src)
+			default:
+				require.Fail(t, "no compile error", "%s: %v", src, err)
+			}
+			require.Equal(t, wantHint, testErrorHint(err), src)
+			if wantHint != "" {
+				require.NoError(t, hint.CheckStyle(wantHint))
+			}
+			if pos != "" {
+				require.True(t, strings.Contains(err.Error(), ":"+pos), "%s: %s", src, err.Error())
+			}
+		}
+	}
+	levels := []*testOpts{Opts(), Opts().Optimize(compiler.O3())}
+	const noValue = "'status' is an enum type: it names a type and its elements (status.pending) and is no value"
+
+	t.Run("declaration", func(t *testing.T) {
+		for _, opts := range levels {
+			expectRun(t, st+`out = format([status.shipped])`, opts, "[status.shipped]")
+			// line breaks and a trailing comma
+			expectRun(t, "type status = enum {\n\tpending,\n\tshipped,\n}\nout = keys(status)", opts, ARR{"pending", "shipped"})
+			expectRun(t, "type status = enum {\n\tpending, shipped\n}\nout = len(status)", opts, 2)
+			expectRun(t, "type one = enum { only }\nout = string(one.only)", opts, "only")
+			// `enum` is a word only after `type name =`: a name elsewhere, an element name too
+			expectRun(t, `enum := 1; enum += 1; type e = enum { enum }; out = [enum, string(e.enum)]`, opts, ARR{2, "enum"})
+		}
+		refused(t, `type t = enum {}`, "enum 't' declares no element: an enum has at least one", "", "1:1")
+		refused(t, `type t = enum { a, b, a }`, "element 'a' is declared twice in enum 't'", "", "1:23")
+		refused(t, `type t = enum { a, _ }`, "'_' names nothing: an enum element takes a name of its own", "", "1:20")
+		refused(t, `type int = enum { a }`, "'int' is a type name: an enum takes a name of its own", "", "1:6")
+		var b strings.Builder
+		b.WriteString("type big = enum { ")
+		for i := range core.MaxEnumElements + 1 {
+			fmt.Fprintf(&b, "e%d, ", i)
+		}
+		b.WriteString("}")
+		s := kavun.NewScript([]byte(b.String()))
+		_, err := s.Compile()
+		require.True(t, err != nil && strings.Contains(err.Error(), "65537 elements"), "%v", err)
+		expectRun(t, strings.Replace(b.String(), "e65536, ", "", 1)+"\nout = len(big)", nil, core.MaxEnumElements)
+	})
+
+	t.Run("only_in_a_type_statement", func(t *testing.T) {
+		const place = "an enum is declared by a type statement of its own: type name = enum { … }"
+		refused(t, `type t = int | enum { a }`, place, "", "1:16")
+		refused(t, `f := func(enum { a } x) {}`, place, "", "1:11")
+		refused(t, `f := func(x) enum { a } { return x }`, place, "", "1:14")
+		refused(t, `type t = enum { a } | int`, place, "", "")
+		const kind = "'enum' is no type a script writes: an enum is declared type name = enum { … }, and its name is the type"
+		refused(t, `enum x = 1`, kind, "", "1:1")
+		refused(t, `f := func(enum e) { return e }`, kind, "", "")
+		refused(t, `f := func(x) enum r { r = x }`, kind, "", "")
+		refused(t, `type k = string | enum`, kind, "", "")
+		refused(t, `type t = enum`, "an enum lists its elements in braces: type t = enum { … }", "", "1:10")
+		refused(t, `type enum = enum { a }`, "'enum' is a type name: an enum takes a name of its own", "", "")
+		refused(t, `x := 1; f := func(strng s) {}`, "unknown type 'strng'", "did you mean string?", "") // never `enum`
+		refused(t, `f := func(enun s) {}`, "unknown type 'enun'", "", "")
+		_, err := kavun.NewScript([]byte(`out = 1`), "enum limit").Compile()
+		require.True(t, err != nil && strings.Contains(err.Error(), kind), "%v", err)
+		refused(t, `export type t = enum { a }`, "an enum is not exported: its type and its elements belong to its own source", "", "1:8")
+	})
+
+	t.Run("scope", func(t *testing.T) {
+		for _, opts := range levels {
+			// block scoped: an inner declaration shadows, the outer one is back after the block
+			expectRun(t, st+"out = []\nif true {\n\ttype status = enum { a }\n\tout.push_in_place(string(status.a))\n}\nout.push_in_place(string(status.pending))", opts, ARR{"a", "pending"})
+			expectRun(t, st+"if true { status := 1; out = status }", opts, 1)
+			// a declaration in a function body is one type, however often the function runs
+			expectRun(t, "f := func() {\n\ttype s = enum { p, q }\n\treturn s.q\n}\nout = [f() == f(), type_name(f())]", opts, ARR{true, "s"})
+			// a builtin's name is the enum in its scope
+			expectRun(t, `type len = enum { a, b }; out = string(len("b"))`, opts, "b")
+		}
+		// an inner enum shadows an outer variable of its name: the optimizer propagates neither into the other's scope
+		for _, opts := range []*testOpts{nil, Opts().Optimize(compiler.O1()), Opts().Optimize(compiler.O2()), Opts().Optimize(compiler.O3())} {
+			expectRun(t, `a := 1; if true { type a = enum { x }; out = string(a.x) }`, opts, "x")
+			expectRun(t, `a := "x"; if true { type a = enum { x }; out = [string(a("x")), len(a)] }; out.push_in_place(a)`, opts, ARR{"x", 1, "x"})
+			expectRun(t, `a := 2; if true { type a = int; a v = 3; out = v }; out += a`, opts, 5)
+		}
+		refused(t, `x := status.pending; type status = enum { pending }`, "unresolved reference 'status'", "", "")
+		refused(t, st+`status := 1`, "'status' redeclared in this block", "", "")
+		refused(t, st+`type status = int`, "'status' redeclared in this block", "", "")
+		refused(t, `x := 1; type x = enum { a }`, "'x' redeclared in this block", "", "")
+	})
+
+	t.Run("namespace_is_no_value", func(t *testing.T) {
+		for _, src := range []string{`x := status`, `f := func(a) {}; f(status)`, `f := func() { return status }`,
+			`r := {k: status}`, `status = 1`, `a := status[0]`, `b := status.format()`, `xs := [status]`} {
+			refused(t, st+src, noValue, "", "")
+		}
+		refused(t, st+`b := status.pendng`, "enum 'status' has no element 'pendng'", "did you mean pending?", "2:13")
+		refused(t, st+`b := status.Pending`, "enum 'status' has no element 'Pending'", "did you mean pending?", "")
+		expectRun(t, st+`out = string(status.pending)`, nil, "pending") // the hint, followed
+		const conv = "status(x) takes one argument, the name of an element: an enum has no zero value"
+		refused(t, st+`b := status()`, conv, "", "")
+		refused(t, st+`b := status("a", "b")`, conv, "", "")
+		// an alias of an enum names the type, never its namespace
+		const alias = "'st' is a type alias: it names a type where a declaration writes one (st x = …) and is no value"
+		refused(t, st+`type st = status; a := st.pending`, alias, "", "")
+		refused(t, st+`type st = status; a := st("pending")`, alias, "", "")
+		refused(t, st+`type st = status; a := keys(st)`, alias, "", "")
+		refused(t, st+`type st = status; for n in st {}`, alias, "", "")
+		for _, opts := range levels {
+			expectRun(t, st+`type st = status; st x = status.shipped; f := func(st ?y) { return y }; out = [string(x), f()]`, opts, ARR{"shipped", core.Undefined})
+		}
+	})
+
+	t.Run("namespace_forms", func(t *testing.T) {
+		for _, opts := range levels {
+			expectRun(t, st+`out = []; for name, e in status { out.push_in_place([name, string(e), type_name(e)]) }`, opts,
+				ARR{ARR{"pending", "pending", "status"}, ARR{"shipped", "shipped", "status"}, ARR{"delivered", "delivered", "status"}})
+			expectRun(t, st+`out = []; for name in status { out.push_in_place(name) }`, opts, ARR{"pending", "shipped", "delivered"})
+			expectRun(t, st+`out = [len(status), keys(status), format(values(status))]`, opts,
+				ARR{3, ARR{"pending", "shipped", "delivered"}, "[status.pending, status.shipped, status.delivered]"})
+			expectRun(t, st+`out = ["pending" in status, "Pending" in status, u"shipped" in status, b"delivered" in status]`, opts, ARR{true, false, true, true})
+			expectRun(t, st+`out = values(status)[1] == status.shipped`, opts, true)
+		}
+		expectErrorHint(t, st+`x := 1; out = x in status`, nil, "invalid_argument_type: (in) argument operand expects type text (an element name), got int", "")
+		refused(t, st+`b := status.pending in status`, "'in' tests a name against enum 'status': an element is no name", "test its name: string(status.pending) in status", "")
+		refused(t, st+`status s = status.pending; b := s in status`, "'in' tests a name against enum 'status': an element is no name", "test its name: string(s) in status", "")
+		expectErrorHint(t, st+`xs := [status.pending]; out = xs[0] in status`, nil, "invalid_argument_type", "test its name: string(e) in status")
+		expectRun(t, st+`status s = status.pending; out = string(s) in status`, nil, true) // the hint, followed
+	})
+
+	t.Run("conversion", func(t *testing.T) {
+		for _, opts := range levels {
+			expectRun(t, st+`out = [status("shipped"), status(u"shipped"), status(b"shipped"), status(status.pending)].map(string)`, opts,
+				ARR{"shipped", "shipped", "shipped", "pending"})
+			expectRun(t, `type letter = enum { a, b }; out = [letter('a'), letter(b'b')].map(string)`, opts, ARR{"a", "b"})
+			expectRun(t, st+`out = status("shipped") == status.shipped`, opts, true)
+		}
+		expectErrorHint(t, st+`status("Shipped")`, nil, `conversion: cannot convert string to status: no element named "Shipped"`, "did you mean shipped?")
+		expectError(t, st+`status("canceled")`, nil, `conversion: cannot convert string to status: no element named "canceled"`)
+		expectError(t, two+`status(color.red)`, nil, "conversion: cannot convert color to status")
+		expectError(t, st+`status(1)`, nil, "conversion: cannot convert int to status")
+		expectError(t, st+`status(undefined)`, nil, "conversion: cannot convert undefined to status")
+		expectRun(t, st+`out = string(status("shipped"))`, nil, "shipped") // the hint, followed
+	})
+
+	t.Run("equality_and_order", func(t *testing.T) {
+		for _, opts := range levels {
+			expectRun(t, two+`out = [status.pending == status.pending, status.pending == status.shipped, status.pending == color.pending,
+				status.pending == "pending", status.pending != "pending", status.pending == undefined]`, opts, ARR{true, false, false, false, true, false})
+			expectRun(t, two+`out = [[status.pending] == [status.pending], {a: status.pending} == {a: color.pending}]`, opts, ARR{true, false})
+			expectRun(t, st+`out = [status.pending < status.shipped, status.delivered >= status.shipped, status.pending > status.delivered]`, opts, ARR{true, true, false})
+			expectRun(t, st+`xs := [status.delivered, status.pending, status.shipped]; out = format([xs.sort(), xs.rsort(), xs.min(), xs.max(), xs.sort_by(e => e)])`, opts,
+				"[[status.pending, status.shipped, status.delivered], [status.delivered, status.shipped, status.pending], status.pending, status.delivered, [status.pending, status.shipped, status.delivered]]")
+			expectRun(t, st+`xs := [status.shipped, status.shipped, status.pending, status.shipped]; out = format([xs.unique(), xs.dedup(), xs.index(status.pending), status.pending in xs])`, opts,
+				"[[status.shipped, status.pending], [status.shipped, status.pending, status.shipped], 2, true]")
+		}
+		expectError(t, two+`out = status.pending < color.red`, nil, "invalid_binary_operator: status < color")
+		expectError(t, st+`out = status.pending < 1`, nil, "invalid_binary_operator: status < int")
+		expectError(t, st+`out = 1 < status.pending`, nil, "invalid_binary_operator")
+		expectError(t, st+`out = "a" < status.pending`, nil, "invalid_binary_operator")
+		expectError(t, two+`out = [status.pending, color.red].sort()`, nil, "invalid_binary_operator")
+	})
+
+	t.Run("no_arithmetic_no_truth", func(t *testing.T) {
+		for _, src := range []string{`status.pending + 1`, `"x" + status.pending`, `status.pending + "x"`, `status.pending * 2`,
+			`status.pending & status.pending`, `status.pending - status.pending`} {
+			expectError(t, st+`out = `+src, nil, "invalid_binary_operator")
+		}
+		expectError(t, st+`out = -status.pending`, nil, "invalid_unary_operator")
+		expectError(t, st+`out = +status.pending`, nil, "invalid_unary_operator")
+		const truth = "an enum element is neither true nor false in a boolean context"
+		const truthHint = "compare it with an element, == status.pending, or test presence with != undefined"
+		expectErrorHint(t, st+`out = !status.pending`, nil, truth, truthHint)
+		expectErrorHint(t, st+`if status.pending { out = 1 }`, nil, truth, truthHint)
+		expectErrorHint(t, st+`out = status.pending && true`, nil, truth, truthHint)
+		expectErrorHint(t, st+`out = status.pending.is_true()`, nil, truth, truthHint)
+		expectErrorHint(t, st+`out = if status.pending then 1 else 2`, nil, truth, truthHint)
+		expectRun(t, st+`e := status.pending; out = [e == status.pending, e != undefined]`, nil, ARR{true, true}) // the hint, followed
+		// no implicit text: the explicit conversion is the hint, and following it joins
+		const conv = "convert explicitly: string(…)"
+		expectErrorHint(t, st+`string s = [status.pending][0]`, nil, "invalid_type: (s) expects type string, got status", conv)
+		expectErrorHint(t, st+`f := func(string s) { return s }; f(status.pending)`, nil, "invalid_argument_type: (f) argument s expects type string, got status", conv)
+		expectErrorHint(t, st+`out = "a" + status.pending`, nil, "invalid_binary_operator: string + status", conv)
+		expectErrorHint(t, st+`out = status.pending + "a"`, nil, "invalid_binary_operator: status + string", conv)
+		expectErrorHint(t, st+`out = bytes("a") + status.pending`, nil, "invalid_binary_operator: bytes + status", conv)
+		expectErrorHint(t, st+`out = status.pending + 1`, nil, "invalid_binary_operator: status + int", "")
+		for _, opts := range levels { // the hints, followed
+			expectRun(t, st+`string s = string([status.pending][0]); f := func(string s) { return s }; out = [s, f(string(status.pending))]`, opts, ARR{"pending", "pending"})
+			expectRun(t, st+`out = ["a" + string(status.pending), string(status.pending) + "a", string(bytes("a") + string(status.pending))]`, opts,
+				ARR{"apending", "pendinga", "apending"})
+		}
+		// join renders an element as its name, as f-strings, format and io.print do
+		for _, opts := range levels {
+			expectRun(t, st+`out = [[status.pending, status.shipped].join(", "), [1, status.shipped].join(), string([status.pending].join(b"-"))]`, opts,
+				ARR{"pending, shipped", "1shipped", "pending"})
+		}
+	})
+
+	t.Run("text", func(t *testing.T) {
+		for _, opts := range levels {
+			expectRun(t, st+`e := status.shipped; out = [string(e), e.string(), f"{e}", f"[{e:>9}]", e.format(), e.format("<9") + "|", format(e), f"{e:T}", e.format("v")]`, opts,
+				ARR{"shipped", "shipped", "shipped", "[  shipped]", "shipped", "shipped  |", "shipped", "status", "status.shipped"})
+			expectRun(t, st+`out = [type_name(status.pending), is_immutable(status.pending), status.pending.copy() == status.pending, status.pending.freeze() == status.pending]`, opts,
+				ARR{"status", true, true, true})
+			expectRun(t, st+`out = format(status.pending.array())`, opts, "[status.pending]")
+			expectRun(t, st+`json := import("json"); out = string(json.encode({s: status.pending, xs: [status.shipped]}))`, opts, `{"s":"pending","xs":["shipped"]}`)
+		}
+		expectError(t, st+`out = status.pending.format(1)`, nil, "invalid_argument_type")
+		expectError(t, st+`out = status.pending.upper()`, nil, "invalid_method")
+	})
+
+	t.Run("typed_slots", func(t *testing.T) {
+		for _, opts := range levels {
+			expectRun(t, st+`status s = status.pending; s = status.delivered; out = string(s)`, opts, "delivered")
+			expectRun(t, st+`f := func(status s) status { return s }; out = string(f(status.shipped))`, opts, "shipped")
+			expectRun(t, st+`status | string v = "x"; v = status.pending; out = string(v)`, opts, "pending")
+			expectRun(t, st+`out = []; for status e in values(status) { out.push_in_place(string(e)) }`, opts, ARR{"pending", "shipped", "delivered"})
+			expectRun(t, st+`f := func(status ...xs) { return len(xs) }; out = f(status.pending, status.shipped)`, opts, 2)
+		}
+		expectError(t, two+`f := func(status s) { return s }; f(color.pending)`, nil, "invalid_argument_type: (f) argument s expects type status, got color")
+		expectError(t, st+`f := func(status s) { return s }; f("pending")`, nil, "invalid_argument_type: (f) argument s expects type status, got string")
+		expectError(t, st+`f := func(a) status { return a }; f(1)`, nil, "invalid_type: (f) result expects type status, got int")
+		expectError(t, two+`status s = status.pending; xs := [color.red]; s = xs[0]`, nil, "invalid_type: (s) expects type status, got color")
+		// a same-named enum of another scope is another type
+		// a same-named enum of another scope is another type: both sides say where they are declared
+		expectError(t, st+"g := func() { type status = enum { pending }; return status.pending }\nstatus s = g()", nil,
+			"invalid_type: (s) expects type status (declared at test:1:6), got status (declared at test:2:20)")
+		expectError(t, st+"g := func() { type status = enum { pending }; return status.pending }\nf := func(int | status s) {}; f(g())", nil,
+			"invalid_argument_type: (f) argument s expects type int | status (declared at test:1:6), got status (declared at test:2:20)")
+		expectError(t, st+"g := func() { type status = enum { pending }; return status.pending }\nout = g() < status.pending", nil,
+			"invalid_binary_operator: status (declared at test:2:20) < status (declared at test:1:6)")
+		expectError(t, two+`f := func(status s) {}; f(color.red)`, nil, "(f) argument s expects type status, got color") // names differ: unqualified
+		refused(t, st+`status s = "pending"`, "(s) expects type status, got string", "", "")
+	})
+
+	t.Run("dict_keys", func(t *testing.T) {
+		for _, opts := range levels {
+			expectRun(t, st+`d := dict(); d[status.pending] = 1; out = [d, d[status.pending], d["pending"], d[?status.shipped], string(status.pending) in d]`, opts,
+				ARR{MAP{"pending": 1}, 1, 1, core.Undefined, true})
+			expectRun(t, st+`d := dict({pending: 1}); out = [d.get(status.pending), d.get(status.shipped, 0)]`, opts, ARR{1, 0})
+			expectRun(t, st+`r := {pending: 2}; out = r[status.pending]`, opts, 2)
+			expectRun(t, st+`xs := [status.pending, status.shipped, status.pending]; out = [xs.count_by(e => e), dict([[status.shipped, 1]])]`, opts,
+				ARR{MAP{"pending": 2, "shipped": 1}, MAP{"shipped": 1}})
+			expectRun(t, st+`out = format([status.pending].group_by(e => e))`, opts, `dict({"pending": [status.pending]})`)
+		}
+		// one rule: an element is a key wherever a key is read — its name — in syntax and in every key parameter
+		// (declared `string | enum`)
+		for _, opts := range levels {
+			expectRun(t, st+`d := dict({pending: 1}); r := {pending: 1}; out = [status.pending in d, status.shipped in d, status.pending in r,
+				d.contains(status.pending), d.contains(status.shipped, "pending"), d.contains_only(status.pending), d.count(status.pending, status.shipped)]`, opts,
+				ARR{true, false, true, true, true, true, 1})
+			expectRun(t, st+`d := dict({pending: 1, shipped: 2}); out = [d.keep(status.pending), d.remove(status.pending), remove(d, status.shipped), remove({pending: 1}, status.pending)]`, opts,
+				ARR{MAP{"pending": 1}, MAP{"shipped": 2}, MAP{"pending": 1}, MAP{}})
+			expectRun(t, st+`d := dict({pending: 1, shipped: 2}); d.remove_in_place(status.pending); e := dict({pending: 1, shipped: 2}); e.keep_in_place(status.pending); out = [d, e]`, opts,
+				ARR{MAP{"shipped": 2}, MAP{"pending": 1}})
+			expectRun(t, st+`d := dict({pending: 1, shipped: 2}); out = [d.pick([status.pending]), d.pick([status.delivered], 0), d[status.pending, status.shipped], d@(status.shipped)]`, opts,
+				ARR{MAP{"pending": 1}, MAP{"delivered": 0}, ARR{1, 2}, MAP{"shipped": 2}})
+			expectRun(t, st+`r := {pending: 1}; remove_in_place(r, status.pending); d := dict(); d[status.pending, status.shipped] = [1, 2]; out = [r, d]`, opts,
+				ARR{MAP{}, MAP{"pending": 1, "shipped": 2}})
+		}
+		expectError(t, st+`d := dict({pending: 1}); out = d.contains(1)`, nil, "invalid_argument_type: (contains) argument x expects type string | enum, got int")
+	})
+
+	t.Run("keys_and_values", func(t *testing.T) {
+		for _, opts := range levels {
+			expectRun(t, `out = [keys({b: 1, a: 2}), values({b: 1, a: 2}), keys(dict({z: 1, y: 2})), values(dict({z: 1, y: 2})), keys({})]`, opts,
+				ARR{ARR{"a", "b"}, ARR{2, 1}, ARR{"y", "z"}, ARR{2, 1}, ARR{}})
+		}
+		expectError(t, `keys([1, 2])`, nil, "invalid_argument_type: (keys) argument x expects type dict | record, got array")
+		expectError(t, `values("ab")`, nil, "invalid_argument_type: (values) argument x expects type dict | record, got string")
+		expectError(t, `keys()`, nil, "wrong_num_arguments")
+		expectError(t, `keys({}, {})`, nil, "wrong_num_arguments")
+		expectRun(t, `d := dict({a: 1}); ks := keys(d); ks.push_in_place("x"); out = keys(d)`, nil, ARR{"a"})
+	})
+
+	t.Run("print", func(t *testing.T) {
+		var out bytes.Buffer
+		s := kavun.NewScript([]byte(st + `io := import("io"); io.print(status.shipped, [status.pending])`))
+		s.AllowAllModules()
+		c, err := s.Compile()
+		require.NoError(t, err)
+		machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+		machine.SetStdout(&out)
+		machine.AllowAllModules()
+		require.NoError(t, c.Run(machine))
+		require.Equal(t, "shipped [status.pending]\n", out.String())
+	})
+
+	t.Run("value_codec", func(t *testing.T) {
+		c, err := kavun.NewScript([]byte(st+`out = status.shipped`), "out").Compile()
+		require.NoError(t, err)
+		require.NoError(t, c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+		e := c.MustGet("out")
+		name, ok := core.EnumElementName(e)
+		require.True(t, ok)
+		require.Equal(t, "shipped", name)
+		require.Equal(t, "shipped", e.Interface())
+		const reason = "binary_encoding: value type status does not support binary encoding"
+		const advice = "encode its name, string(…), and convert it back with status(name)"
+		_, err = e.EncodeBinary()
+		require.Equal(t, reason, err.Error())
+		require.Equal(t, advice, testErrorHint(err))
+		require.NoError(t, hint.CheckStyle(advice))
+		_, err = core.NewArrayValue([]core.Value{e}, false).EncodeBinary()
+		require.True(t, err != nil && strings.Contains(err.Error(), "does not support binary encoding"), "%v", err)
+		decoded := core.IntValue(7)
+		require.Error(t, decoded.DecodeBinary([]byte{value.Enum, 0}))
+		require.Equal(t, core.IntValue(7), decoded)
+		// the advice, followed: the name travels, the enum's conversion reads it back
+		data, err := core.NewStringValue(name).EncodeBinary()
+		require.NoError(t, err)
+		var back core.Value
+		require.NoError(t, back.DecodeBinary(data))
+		c2, err := kavun.NewScript([]byte(st+`out = status(name) == status.shipped`), "out", "name").Compile()
+		require.NoError(t, err)
+		require.NoError(t, c2.Set("name", back))
+		require.NoError(t, c2.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+		require.Equal(t, core.True, c2.MustGet("out"))
+	})
+}
+
 // expectStoreRefused compiles src through kavun.Script — the pipeline a host runs, which reports what the source as
 // written proves at every level — at O0 to O3, and requires the compile error msg, exactly, at pos ("line:col"; ""
 // not checked).
@@ -17453,10 +17790,10 @@ func TestDictKeyRule(t *testing.T) {
 		expectErrorHint(t, `d := dict(); d[`+k.src+`] = "x"`, nil, "invalid_index_type: (key assign) expected string, got "+k.got, "convert the key: d[string(k)]")
 		expectErrorHint(t, `d := dict({"1": 1}); out = d[`+k.src+`]`, nil, "invalid_index_type: (key access) expected string, got "+k.got, "convert the key: d[string(k)]")
 		expectErrorHint(t, `d := dict({"1": 1}); out = d[?`+k.src+`]`, nil, "invalid_index_type: (key access) expected string, got "+k.got, "convert the key: d[string(k)]")
-		expectErrorHint(t, `d := dict({"1": 1}); out = `+k.src+` in d`, nil, "invalid_argument_type: (in) argument operand expects type a key (text, rune or byte), got "+k.got, "convert the key: string(k) in d")
+		expectErrorHint(t, `d := dict({"1": 1}); out = `+k.src+` in d`, nil, "invalid_argument_type: (in) argument operand expects type a key (text, rune, byte or enum element), got "+k.got, "convert the key: string(k) in d")
 		expectErrorHint(t, `r := {a: 1}; out = r[`+k.src+`]`, nil, "invalid_index_type: (key access) expected string, got "+k.got, "convert the key: r[string(k)]")
 		expectErrorHint(t, `r := {a: 1}; r[`+k.src+`] = 2`, nil, "invalid_index_type: (key assign) expected string, got "+k.got, "convert the key: r[string(k)]")
-		expectErrorHint(t, `r := {a: 1}; out = `+k.src+` in r`, nil, "invalid_argument_type: (in) argument operand expects type a key (text, rune or byte), got "+k.got, "convert the key: string(k) in r")
+		expectErrorHint(t, `r := {a: 1}; out = `+k.src+` in r`, nil, "invalid_argument_type: (in) argument operand expects type a key (text, rune, byte or enum element), got "+k.got, "convert the key: string(k) in r")
 		expectErrorHint(t, `d := dict({"1": 1}); out = d@(`+k.src+`)`, nil, "invalid_index_type: (key access) expected string, got "+k.got, "convert the key: d[string(k)]")
 		expectErrorHint(t, `d := dict(); d["a", `+k.src+`] = [1, 2]`, nil, "invalid_index_type: (key assign) expected string, got "+k.got, "convert the key: d[string(k)]")
 	}
@@ -17570,7 +17907,7 @@ func TestMatchTestForms(t *testing.T) {
 	expectRun(t, `out = dict({a: 1, b: 2}).contains_only("a")`, nil, false)
 	expectRun(t, `out = dict().contains_only("a")`, nil, true)
 	for x, tpl := range map[string]string{`[1]`: "(any x, any ...more)", `"a"`: "(string x, string ...more)", `u"a"`: "(runes x, runes ...more)",
-		`bytes("a")`: "(bytes x, bytes ...more)", `range(1, 2)`: "(int x, int ...more)", `dict({a: 1})`: "(string x, string ...more)"} {
+		`bytes("a")`: "(bytes x, bytes ...more)", `range(1, 2)`: "(int x, int ...more)", `dict({a: 1})`: "(string | enum x, string | enum ...more)"} {
 		expectError(t, `out = `+x+`.contains_only()`, nil, "wrong_num_arguments: (contains_only) expected "+tpl+", got ()")
 	}
 
@@ -17612,7 +17949,9 @@ func TestMatchTestForms(t *testing.T) {
 					return "invalid_argument_type: (" + m + ") argument " + param + " expects a value to match, got function"
 				case strings.HasPrefix(x, "range("):
 					return "invalid_argument_type: (" + m + ") argument " + param + " expects type int, got function"
-				case strings.HasPrefix(x, "dict("), strings.HasPrefix(x, `"`):
+				case strings.HasPrefix(x, "dict("):
+					return "invalid_argument_type: (" + m + ") argument " + param + " expects type string | enum, got function"
+				case strings.HasPrefix(x, `"`):
 					return "invalid_argument_type: (" + m + ") argument " + param + " expects type string, got function"
 				case strings.HasPrefix(x, `u"`):
 					return "invalid_argument_type: (" + m + ") argument " + param + " expects type runes, got function"
@@ -18493,7 +18832,7 @@ func TestContextualDefaults(t *testing.T) {
 	for x, ms := range required {
 		for _, m := range ms {
 			// the count error quotes the header: the element type, any on an array
-			elem := map[byte]string{'[': "any", 'r': "int", 'd': "string", '"': "string"}[x[0]]
+			elem := map[byte]string{'[': "any", 'r': "int", 'd': "string | enum", '"': "string"}[x[0]]
 			if typ := textRecvType(x); typ != "" {
 				elem = typ
 			}
@@ -18628,7 +18967,7 @@ func TestInOperatorReadings(t *testing.T) {
 	expectErrorHint(t, `["a"] in "abc"`, nil, "invalid_argument_type: (in) argument expects type text content (symbols, octets, or text), got array", "to pass several, spread it: s.contains(xs...)")
 	expectErrorHint(t, `["a"] in u"abc"`, nil, "invalid_argument_type: (in) argument expects type text content (symbols, octets, or text), got array", "to pass several, spread it: s.contains(xs...)")
 	expectErrorHint(t, `[97] in bytes("abc")`, nil, "invalid_argument_type: (in) argument expects type text content (octets, symbols, or text), got array", "to pass several, spread it: s.contains(xs...)")
-	expectErrorHint(t, `["a"] in dict({a: 1})`, nil, "invalid_argument_type: (in) argument expects type a key (text, rune or byte), got array", "to pass several, spread it: d.contains(xs...)")
+	expectErrorHint(t, `["a"] in dict({a: 1})`, nil, "invalid_argument_type: (in) argument expects type a key (text, rune, byte or enum element), got array", "to pass several, spread it: d.contains(xs...)")
 	expectError(t, `dict({}) in dict({a: 1})`, nil, "not_implemented")                      // the submap reading is deferred
 	expectError(t, `d := dict({"1.5": "x"}); out = 1.5 in d`, nil, "invalid_argument_type") // a key is text, never a number
 	expectError(t, `1 in 5`, nil, "invalid_binary_operator")                                // no membership on a scalar
@@ -18776,7 +19115,7 @@ func TestArgumentRoles(t *testing.T) {
 	kinds := map[string]refusal{
 		`"abc"`: text, `runes("abc")`: text, `bytes("abc")`: octets,
 		`range(0, 3)`:  {"int", "r"},
-		`dict({a: 1})`: {"string", "d"},
+		`dict({a: 1})`: {"string | enum", "d"},
 	}
 	for recv, ms := range variadic {
 		k := kinds[recv]
@@ -20637,7 +20976,7 @@ func TestNumberTimeDateAndBuiltinContracts(t *testing.T) {
 		{`freeze_shallow(import("rand").generator(1))`, "invalid_argument_type: (freeze_shallow) argument x expects type array | dict | record, got rand.generator"},
 		{`min(import("fin").year_fraction(1, 2))`, "invalid_argument_type: (min) argument xs expects type string | runes | bytes | array | range, got fin.year_fraction"},
 		{`remove([1], 0)`, "invalid_argument_type: (remove) argument obj expects type dict | record, got array"},
-		{`remove({a: 1}, 1)`, "invalid_argument_type: (remove) argument key expects type string, got int"},
+		{`remove({a: 1}, 1)`, "invalid_argument_type: (remove) argument key expects type string | enum, got int"},
 		{`string(1, 1.0)`, "invalid_argument_type: (string) argument count expects type int, got float"},
 		{`array(1, "2")`, "invalid_argument_type: (array) argument count expects type int, got string"},
 		{`string(1, -1)`, "invalid_value"},
@@ -20668,7 +21007,8 @@ func TestFreeConversionParity(t *testing.T) {
 	src := `
 fin := import("fin")
 rand := import("rand")
-out = [undefined, true, false, byte(0), b'A', b'\xff', '\x00', '8', 'є', '\udce9', 0, 5, -1, 300, 1.5, 0.0,
+type status = enum { pending, shipped }
+out = [status.pending, undefined, true, false, byte(0), b'A', b'\xff', '\x00', '8', 'є', '\udce9', 0, 5, -1, 300, 1.5, 0.0,
 	float("nan"), float("inf"), 0d, 1.5d, t"2024-01-02T03:04:05Z", time(), d"2024-01-02", date(), error(1), error("x"),
 	"", "12", "abc", "true", "1.5", "2024-01-02", "2024-01-02T03:04:05Z", u"", u"12", u"2024-01-02",
 	"f81d4fae-7dec-11d0-a765-00a0c91e6bf6", u"{F81D4FAE-7DEC-11D0-A765-00A0C91E6BF6}", uuid(), uuid("c232ab00-9414-11ec-b3c8-9f6bdeced846"),
@@ -20889,13 +21229,14 @@ func walkCallables(t *testing.T) []callableEntry {
 func walkCallablesAndValues(t *testing.T) ([]callableEntry, []core.Value) {
 	src := `
 fin := import("fin")
-out = [undefined, true, byte(1), 'a', 1, 1.5, decimal("1.5"), time("2026-01-02T03:04:05Z"), d"2026-01-02", error("x"),
+type status = enum { pending, shipped }
+out = [status.pending, undefined, true, byte(1), 'a', 1, 1.5, decimal("1.5"), time("2026-01-02T03:04:05Z"), d"2026-01-02", error("x"),
 	"ab", runes("ab"), bytes("ab"), [1, 2], range(0, 3), dict({a: 1}), uuid("c232ab00-9414-11ec-b3c8-9f6bdeced846"),
 	regex("(a)(?P<n>b)?"), fin.year_fraction(31, 365), fin.tiered_rates("0:0.005, 1000:0.007"),
 	fin.tiered_charges([{from: 0, rate: 0.01d, fixed: 2}], 0, 0), fin.dated_rates("2026-01-01:0.04, 2026-07-01:0.02"),
 	fin.dated_charges("2024-01-01:25.00, 2025-01-01:30.00"), len, func(x) { return x }, "a".upper,
 	import("rand").generator(1)]
-probe = [1.5, decimal("1.5"), time("2026-01-02T03:04:05Z"), d"2026-01-02", error("x"), "ab", "", "é", runes("ab"),
+probe = [status.shipped, 1.5, decimal("1.5"), time("2026-01-02T03:04:05Z"), d"2026-01-02", error("x"), "ab", "", "é", runes("ab"),
 	bytes("ab"), [1, 2], range(0, 3), dict({a: 1}), {a: 1}, uuid("c232ab00-9414-11ec-b3c8-9f6bdeced846"),
 	regex("a"), fin.year_fraction(31, 365), fin.tiered_rates("0:0.005, 1000:0.007"),
 	fin.tiered_charges([{from: 0, rate: 0.01d, fixed: 2}], 0, 0), fin.dated_rates("2026-01-01:0.04, 2026-07-01:0.02"),
@@ -20934,8 +21275,12 @@ probe = [1.5, decimal("1.5"), time("2026-01-02T03:04:05Z"), d"2026-01-02", error
 				continue
 			}
 			mid := member.ID(id)
-			label := recv.TypeName() + "." + mid.String()
-			entries = append(entries, callableEntry{label: label, name: mid.String(), key: label, owner: recv.TypeName(), kind: reference.OwnerType, typ: recv.Type, sig: e.Sig, pure: e.Pure,
+			owner := recv.TypeName()
+			if recv.Type == value.Enum {
+				owner = refMatchEnumType // every enum's members are the kind's, on its one page
+			}
+			label := owner + "." + mid.String()
+			entries = append(entries, callableEntry{label: label, name: mid.String(), key: label, owner: owner, kind: reference.OwnerType, typ: recv.Type, sig: e.Sig, pure: e.Pure,
 				info: func() core.FuncInfo {
 					fi, _ := core.NewBoundMemberValue(recv, mid, mid.String()).FuncInfo()
 					return fi
@@ -21538,6 +21883,8 @@ func probeNatives(t *testing.T) (natives []probeNative, values []core.Value, ski
 		}
 		var decl *reference.Callable
 		switch {
+		case c.kind == reference.OwnerType && c.typ == value.Enum:
+			decl = decls["type:"+refMatchEnumType+"."+c.name] // no static name: each enum names its own type
 		case c.kind == reference.OwnerType:
 			decl = decls["type:"+core.StaticTypeName(c.typ)+"."+c.name]
 		case c.kind == reference.OwnerBuiltins:
@@ -22064,7 +22411,7 @@ func (p *nativeProber) typeProbe(n probeNative) (failures []string, usedCells ma
 				if serr != nil {
 					want = errs.AsError(serr).Kind
 				}
-				typeName := core.StaticTypeName(v.Type)
+				typeName := core.DeclaredTypeName(v) // an enum element: its enum's name, `status`
 				cell, excepted := n.exc.cells[name+":"+typeName]
 				if excepted {
 					want = cell
@@ -22665,6 +23012,9 @@ const refMatchModuleType = "module"
 
 // refMatchFunctionType is the reference type of every callable kind (refMatchFunctionKinds).
 const refMatchFunctionType = "function"
+
+// refMatchEnumType is the reference type of every script enum: one kind, one page, each enum's type_name its own.
+const refMatchEnumType = "enum"
 
 // TestDocExamples runs every example block of kavun_reference.json — the fenced ```go examples of the //kavun: doc
 // blocks, read through package reference — with package reference/examples: each block is a standalone script,
@@ -23309,7 +23659,7 @@ func TestMistakeCorpus(t *testing.T) {
 		{"narrow/inject on dict", `x := dict({a: 1}).inject()`, errs.KindInvalidMethod, ""},
 		{"narrow/upcase on dict", `x := dict({a: 1}).upcase()`, errs.KindInvalidMethod, ""},
 		{"narrow/Count on int", `x := (5).Count()`, errs.KindInvalidMethod, ""},
-		{"narrow/identifier value", `x := value`, mistakeCompile, ""},
+		{"narrow/identifier value", `x := value`, mistakeCompile, "did you mean values?"},
 		{"narrow/identifier quiet", `x := quiet`, mistakeCompile, ""},
 		{"narrow/identifier sleepy", `x := sleepy`, mistakeCompile, ""},
 		{"narrow/identifier failed", `x := failed`, mistakeCompile, ""},
@@ -24842,6 +25192,7 @@ func TestHintAdvice(t *testing.T) {
 		"dict": `dict({a: 1, b: 2})`, "int": `(5)`, "float": `(1.5)`, "decimal": `(1.5d)`, "bool": `true`,
 		"rune": `'a'`, "byte": `byte(1)`, "date": `d"2026-01-01"`, "time": `t"2026-01-01T00:00:00Z"`,
 		"error": `error("e")`, "uuid": `uuid"6ba7b810-9dad-11d1-80b4-00c04fd430c8"`, "regex": `regex("a")`,
+		"enum":              `(func() { type e = enum { a }; return e.a })()`,
 		"fin.dated_charges": `import("fin").dated_charges()`, "fin.dated_rates": `import("fin").dated_rates()`,
 		"fin.tiered_charges": `import("fin").tiered_charges()`, "fin.tiered_rates": `import("fin").tiered_rates()`,
 		"fin.year_fraction": `import("fin").year_fraction()`,

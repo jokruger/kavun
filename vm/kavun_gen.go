@@ -22,13 +22,13 @@ func init() {
 		).WithResult("array | dict | record"),
 		3: core.NewBuiltinFunction(
 			"remove",
-			"(dict | record obj, string key)",
+			"(dict | record obj, string | enum key)",
 			builtinRemove,
 			true,
 		).WithResult("dict | record"),
 		4: core.NewBuiltinFunction(
 			"remove_in_place",
-			"(dict | record obj, string key)",
+			"(dict | record obj, string | enum key)",
 			builtinRemoveInPlace,
 			false,
 		).WithResult("dict | record"),
@@ -220,6 +220,18 @@ func init() {
 		55: core.NewBuiltinFunction("uuid", "([any x])", builtinUUID, true).WithResult("uuid"),
 		56: core.NewBuiltinFunction("is_uuid", "(any x)", builtinIsUUID, true).WithResult("bool"),
 		57: core.NewBuiltinFunction("regex", "([any x])", builtinRegex, true).WithResult("regex"),
+		58: core.NewBuiltinFunction(
+			"keys",
+			"(dict | record x)",
+			builtinKeys,
+			true,
+		).WithResult("array"),
+		59: core.NewBuiltinFunction(
+			"values",
+			"(dict | record x)",
+			builtinValues,
+			true,
+		).WithResult("array"),
 	}
 
 	for i, fn := range fns {

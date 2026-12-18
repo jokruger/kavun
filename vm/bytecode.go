@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"strconv"
+	"strings"
 
 	"github.com/jokruger/kavun/ast"
 	"github.com/jokruger/kavun/core"
@@ -35,7 +36,7 @@ const MaxTagLen = 1024
 // them or of core.Static (a new core.Static field is a new static pool kind: minor), the gob or envelope format. A
 // behavior fix bumps nothing.
 const (
-	coreVersionMajor = 9
+	coreVersionMajor = 10
 	coreVersionMinor = 0
 )
 
@@ -157,6 +158,10 @@ func (b *Bytecode) Decode(r io.Reader, signer Signer) error {
 	}
 	// derived data the hot loop relies on (the cached string rune counts); idempotent
 	b.Static.BuildStringLens()
+	// the type checks' enums are the pool's own, so elements and checks agree on identity
+	if err := b.Static.LinkEnums(); err != nil {
+		return fmt.Errorf("%w: %w", ErrNotBytecode, err)
+	}
 	return nil
 }
 
@@ -328,6 +333,10 @@ func (b *Bytecode) FormatStatics() (output []string, err error) {
 
 	for i, v := range b.Static.Regexes {
 		output = append(output, fmt.Sprintf("[% 3d] %s (regex)", i, strconv.Quote(v.Source())))
+	}
+
+	for i, e := range b.Static.Enums {
+		output = append(output, fmt.Sprintf("[% 3d] %s = enum { %s } (enum)", i, e.Name(), strings.Join(e.Names(), ", ")))
 	}
 
 	for i, v := range b.Static.TypeChecks {

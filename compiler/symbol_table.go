@@ -48,6 +48,10 @@ type Symbol struct {
 	Unset bool
 	// Alias is the type names a type alias stands for, expanded (ScopeAlias only).
 	Alias []string
+
+	// Enum is the enum type an enum declaration defines (ScopeAlias, `type status = enum { … }`): the symbol's name is
+	// the enum's namespace — status.pending, status(x), for-in, x in status, len / keys / values — and no value.
+	Enum *core.Enum
 }
 
 // SymbolTable represents a symbol table.

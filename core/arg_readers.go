@@ -251,8 +251,8 @@ func OctetsArg(name, pos string, a Value) ([]byte, error) {
 	return nil, paramTypeError(name, pos, "bytes", a)
 }
 
-// KeyArg reads a key parameter of a dict or a record (the remove builtins), declared `string`: text, a rune or a
-// byte as its text (keyText, as d[k] reads a key). Every other type is refused worded as the typed parameter's, a
+// KeyArg reads a key parameter of a dict or a record (the remove builtins), declared `string | enum`: text, a rune
+// or a byte as its text, an enum element as its name (keyText, as d[k] reads a key). Every other type is refused worded as the typed parameter's, a
 // number or a bool with the hint string(k) (keyArgError).
 //
 // PURE by contract.

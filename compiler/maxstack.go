@@ -110,7 +110,7 @@ func analyzeOp(ci bc.Instruction) stackEffect {
 		e.net = 1
 
 	// 0 input, 1 output
-	case opcodes.LoadStaticDecimal, opcodes.LoadStaticString, opcodes.LoadStaticRunes, opcodes.LoadStaticBytes, opcodes.LoadStaticTime, opcodes.LoadStaticFormatSpec, opcodes.LoadStaticCompiledFunction, opcodes.LoadStaticPrimitive, opcodes.LoadStaticRange, opcodes.LoadStaticUUID, opcodes.LoadStaticRegex:
+	case opcodes.LoadStaticDecimal, opcodes.LoadStaticString, opcodes.LoadStaticRunes, opcodes.LoadStaticBytes, opcodes.LoadStaticTime, opcodes.LoadStaticFormatSpec, opcodes.LoadStaticCompiledFunction, opcodes.LoadStaticPrimitive, opcodes.LoadStaticRange, opcodes.LoadStaticUUID, opcodes.LoadStaticRegex, opcodes.LoadStaticEnum:
 		e.net = 1
 
 	// 0 input, 1 output
@@ -178,7 +178,7 @@ func analyzeOp(ci bc.Instruction) stackEffect {
 		e.net = 0
 
 	// Checks (and converts) a value in place, or a named result's slot: no stack effect
-	case opcodes.CheckType, opcodes.CheckResult:
+	case opcodes.CheckType, opcodes.CheckResult, opcodes.EnumConvert:
 		e.net = 0
 
 	// Return, no or 1 output depending on 8-bit operand

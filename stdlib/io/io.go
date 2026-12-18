@@ -166,7 +166,8 @@ func stdinReader(vm core.VM) *bufio.Reader {
 	return bufio.NewReader(r)
 }
 
-// printArgs renders each argument the way print shows it: text as its content, everything else as its render.
+// printArgs renders each argument the way print shows it: text as its content, an enum element as its name,
+// everything else as its render.
 func printArgs(args []core.Value) []any {
 	out := make([]any, 0, len(args))
 	for _, arg := range args {
@@ -176,6 +177,9 @@ func printArgs(args []core.Value) []any {
 
 		default:
 			s, ok := arg.AsString()
+			if !ok {
+				s, ok = core.EnumElementName(arg) // an enum element prints its name
+			}
 			if !ok {
 				s = arg.String()
 			}

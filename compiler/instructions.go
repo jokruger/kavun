@@ -418,6 +418,21 @@ func NewLoadStaticRegex(i int) bc.Instruction {
 	return bc.Instruction{Op: opcodes.LoadStaticRegex, Op3: uint32(i)}
 }
 
+// NewLoadStaticEnum pushes element pos of the static enum i.
+func NewLoadStaticEnum(i int, pos int) bc.Instruction {
+	return bc.Instruction{Op: opcodes.LoadStaticEnum, Op2: uint16(pos), Op3: uint32(i)}
+}
+
+// NewLoadStaticEnumType pushes the namespace value of the static enum i (bytecode.EnumType).
+func NewLoadStaticEnumType(i int) bc.Instruction {
+	return bc.Instruction{Op: opcodes.LoadStaticEnum, Op1: bc.EnumType, Op3: uint32(i)}
+}
+
+// NewEnumConvert converts the top to an element of the static enum i, status(x).
+func NewEnumConvert(i int) bc.Instruction {
+	return bc.Instruction{Op: opcodes.EnumConvert, Op3: uint32(i)}
+}
+
 // NewUnpack destructures the value on top of the stack into numNamed parts, by the target list at static Unpacks
 // index targetsIndex.
 func NewUnpack(numNamed int, targetsIndex int) bc.Instruction {

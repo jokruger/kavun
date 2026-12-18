@@ -42,6 +42,7 @@ func init() {
 	setValueType(value.Date, TypeDate)
 	setValueType(value.UUID, TypeUUID)
 	setValueType(value.Regex, TypeRegex)
+	setValueType(value.Enum, TypeEnum)
 	setValueType(value.String, TypeString)
 	setValueType(value.Runes, TypeRunes)
 	setValueType(value.Bytes, TypeBytes)

@@ -2,6 +2,7 @@ package core
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"unsafe"
@@ -656,6 +657,61 @@ func dictFnValues(v Value) (Value, error) {
 	return NewArrayValue(values, false), nil
 }
 
+// KeysOf answers the keys of a keyed value as a new array — a dict's or a record's, sorted (the order every map
+// member and for-in walks), an enum namespace's (Enum.TypeValue) element names in declaration order — and false for
+// any other value: the builtin keys(x).
+//
+// PURE by contract.
+func KeysOf(v Value) (Value, bool) {
+	switch {
+	case v.Type == value.Dict || v.Type == value.Record:
+		m, _ := v.AsDict()
+		keys := slices.Sorted(maps.Keys(m))
+		out := make([]Value, len(keys))
+		for i, k := range keys {
+			out[i] = NewStringValue(k)
+		}
+		return NewArrayValue(out, false), true
+	case IsEnumTypeValue(v):
+		e := (*Enum)(v.Ptr)
+		out := make([]Value, len(e.names))
+		for i, n := range e.names {
+			out[i] = NewStringValue(n)
+		}
+		return NewArrayValue(out, false), true
+	}
+	return Undefined, false
+}
+
+// ValuesOf answers the values of a keyed value as a new array, in KeysOf's order — an enum namespace's elements —
+// and false for any other value: the builtin values(x).
+//
+// PURE by contract.
+func ValuesOf(v Value) (Value, bool) {
+	switch {
+	case v.Type == value.Dict || v.Type == value.Record:
+		m, _ := v.AsDict()
+		keys := slices.Sorted(maps.Keys(m))
+		out := make([]Value, len(keys))
+		for i, k := range keys {
+			out[i] = m[k]
+		}
+		return NewArrayValue(out, false), true
+	case IsEnumTypeValue(v):
+		return NewArrayValue((*Enum)(v.Ptr).Elements(), false), true
+	}
+	return Undefined, false
+}
+
+// EnumTypeLen answers the count of elements of an enum namespace value (Enum.TypeValue), false for any other value:
+// len(status).
+func EnumTypeLen(v Value) (int, bool) {
+	if !IsEnumTypeValue(v) {
+		return 0, false
+	}
+	return len((*Enum)(v.Ptr).names), true
+}
+
 // ---------------------------------------------------------------------------
 // The match members, value form: contains / contains_only / count / keep / remove (+ _in_place), all reading the
 // KEY axis (a dict is a set of keys, each with an attached value):
@@ -685,10 +741,10 @@ func dictReadMatchArgs(name, test string, args []Value) (map[string]struct{}, er
 func dictCheckMatchArgs(name, test string, args []Value) error {
 	for i, a := range args {
 		if IsFunctionValue(a) {
-			return functionAsValueError(name, seq.ArgName(i, "x", "more"), "string", test, a)
+			return functionAsValueError(name, seq.ArgName(i, "x", "more"), keyParamType, test, a)
 		}
 	}
-	if err := refuseArrayArgs(name, "string", "d", args, "x", "more"); err != nil {
+	if err := refuseArrayArgs(name, keyParamType, "d", args, "x", "more"); err != nil {
 		return err
 	}
 	for i, a := range args {

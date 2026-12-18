@@ -622,7 +622,7 @@ func memberKeyHint(name string, v Value, args []Value, err error) error {
 }
 
 // keyedRangeRefusal answers get's / pick's (name) refusal of a range k given a keyed receiver v (a dict): a range is
-// a list of int keys, which a key text never is, so the declared keys are `string | array` and a range is refused
+// a list of int keys, which a key text never is, so the declared keys are `string | enum | array` and a range is refused
 // as a type, with the index's kind (invalid_index_type) and the parameter's message; nil otherwise.
 //
 // PURE by contract.
@@ -637,11 +637,11 @@ func keyedRangeRefusal(name string, v Value, k Value) error {
 
 // memberKeyRefusal is the message of get's / pick's (name) refusal of the one key k of v: `(get) argument key expects
 // type int | array | range, got string` — the declared type a positional receiver's key (`int | array | range`) or a
-// keyed receiver's (`string | array`), and k's static type name.
+// keyed receiver's (`string | enum | array`), and k's static type name.
 //
 // PURE by contract.
 func memberKeyRefusal(name string, v Value, k Value) string {
-	param, declared := "keys", "string | array"
+	param, declared := "keys", keyParamType+" | array"
 	if name == "get" {
 		param = "key"
 	}

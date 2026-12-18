@@ -167,6 +167,7 @@ runtime type — no coercion, and no "is-a" relationship between related types (
 - [`is_undefined(any x) bool`](#is_undefined)
 - [`is_uuid(any x) bool`](#is_uuid)
 - [`is_view(any x) bool`](#is_view)
+- [`keys(dict | record x) array`](#keys)
 - [`len(string | runes | bytes | array | dict | record | range | module x) int`](#len)
 - [`max(string | runes | bytes | array | range xs) any` / `max(any a, any b, any ...rest) any`](#max)
 - [`min(string | runes | bytes | array | range xs) any` / `min(any a, any b, any ...rest) any`](#min)
@@ -176,8 +177,8 @@ runtime type — no coercion, and no "is-a" relationship between related types (
 - [`record_view([dict | record x]) record`](#record_view)
 - [`recover() any`](#recover)
 - [`regex([any x]) regex`](#regex)
-- [`remove(dict | record obj, string key) dict | record`](#remove)
-- [`remove_in_place(dict | record obj, string key) dict | record`](#remove_in_place)
+- [`remove(dict | record obj, string | enum key) dict | record`](#remove)
+- [`remove_in_place(dict | record obj, string | enum key) dict | record`](#remove_in_place)
 - [`require(any cond, any payload) undefined`](#require)
 - [`rune([any x]) rune`](#rune)
 - [`runes([any x[, int count]]) runes`](#runes)
@@ -185,6 +186,7 @@ runtime type — no coercion, and no "is-a" relationship between related types (
 - [`time([any x]) time` / `time(string text, string layout) time`](#time)
 - [`type_name(any x) string`](#type_name)
 - [`uuid([any x]) uuid`](#uuid)
+- [`values(dict | record x) array`](#values)
 
 <a id="array"></a>
 ### `array([any x[, int count]]) array`
@@ -504,6 +506,23 @@ owning one. It is a property of `x` alone: it does not say whether anything is v
 body shared" test — plain assignment (`e := d`) and `freeze_shallow` also share a body without producing a
 view.
 
+<a id="keys"></a>
+### `keys(dict | record x) array`
+
+Answer the keys of a `dict` or a `record` as a new array, sorted — or the element names of an enum.
+
+For a dict it is [`d.keys()`](types/dict.md#keys); a record, which has no members, has its keys here. The name of
+an [enum](types/enum.md) is no value, but `keys(status)` is written with it: the names of its elements, in
+declaration order. Any other value raises.
+
+```go
+keys({b: 2, a: 1})                // => ["a", "b"]
+keys(dict({z: 1, y: 2}))          // => ["y", "z"]
+type status = enum { pending, shipped }
+keys(status)                      // => ["pending", "shipped"]
+keys([1, 2])                      // Error: invalid_argument_type
+```
+
 <a id="len"></a>
 ### `len(string | runes | bytes | array | dict | record | range | module x) int`
 
@@ -514,12 +533,15 @@ len(x)                                       // length of a collection/text/rang
 ```
 
 `len(x)` raises on a type with no length — it never answers a made-up number. A rune and a byte are one-symbol
-text, as a `string` parameter takes them: their length is 1.
+text, as a `string` parameter takes them: their length is 1. The name of an [enum](types/enum.md) is no value,
+but `len(status)` is written with it: the count of its elements.
 
 ```go
 len("héllo")       // => 5
 len(5)             // Error: invalid_argument_type
 len('a')           // => 1
+type status = enum { pending, shipped }
+len(status)        // => 2
 ```
 
 <a id="max"></a>
@@ -648,7 +670,7 @@ regex(1)                 // Error: conversion
 ```
 
 <a id="remove"></a>
-### `remove(dict | record obj, string key) dict | record`
+### `remove(dict | record obj, string | enum key) dict | record`
 
 Answer a `dict` or `record` without `key`, leaving `obj` untouched.
 
@@ -657,7 +679,7 @@ remove(obj, "key")                           // returns obj without "key"; does 
 ```
 
 <a id="remove_in_place"></a>
-### `remove_in_place(dict | record obj, string key) dict | record`
+### `remove_in_place(dict | record obj, string | enum key) dict | record`
 
 Remove `key` from a `dict` or `record` in place; see [`remove`](#remove).
 
@@ -742,4 +764,19 @@ uuid("F81D4FAE-7DEC-11D0-A765-00A0C91E6BF6")   // => uuid("f81d4fae-7dec-11d0-a7
 uuid()                                         // => uuid("00000000-0000-0000-0000-000000000000")
 uuid("bad")                                    // Error: conversion
 uuid(1)                                        // Error: conversion
+```
+
+<a id="values"></a>
+### `values(dict | record x) array`
+
+Answer the values of a `dict` or a `record` as a new array, in `keys(x)` order — or the elements of an enum.
+
+For a dict it is [`d.values()`](types/dict.md#values). The name of an [enum](types/enum.md) is no value, but
+`values(status)` is written with it: its elements, in declaration order. Any other value raises.
+
+```go
+values({b: 2, a: 1})              // => [1, 2]
+type status = enum { pending, shipped }
+values(status)                    // => [status.pending, status.shipped]
+values("ab")                      // Error: invalid_argument_type
 ```

@@ -28,6 +28,7 @@ const (
 	ErrorName     = "error"
 	FunctionName  = "function" // the four callable kinds
 	ModuleName    = "module"   // every module type
+	EnumName      = "enum"     // every script enum's elements: a native's declaration writes it, a script never does
 )
 
 // builtinTypeNames maps each builtin type name to its ids: one id for most, the four callable kinds for `function`,
@@ -54,6 +55,7 @@ var builtinTypeNames = map[string][]uint8{
 	ErrorName:     {Error},
 	FunctionName:  {CompiledFunction, BuiltinFunction, BuiltinClosure, BoundMember},
 	ModuleName:    nil,
+	EnumName:      {Enum},
 }
 
 // IsBuiltinTypeName reports whether name is a builtin type's name (`module` included).

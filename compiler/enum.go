@@ -1,0 +1,176 @@
+package compiler
+
+import (
+	"fmt"
+
+	"github.com/jokruger/kavun/ast"
+	"github.com/jokruger/kavun/ast/expression"
+	"github.com/jokruger/kavun/ast/expression/scalar"
+	"github.com/jokruger/kavun/core"
+	"github.com/jokruger/kavun/internal/hint"
+)
+
+// Enums. `type status = enum { pending, shipped }` is a type statement whose right side declares a new type: the
+// alias machinery (type_alias.go) scopes it — block scoped, visible from the end of its statement, a redeclaration in
+// its block refused, shadowed by an inner one — and resolves its name in type position to the enum's identity
+// (ast.TypeName.Enum, the position of its `type` word), which typeSetOf turns into the enum's type member. The
+// enum's runtime type, a *core.Enum, is made once per declaration (StaticBuilder.DeclareEnum) when resolveAliases
+// checks the statement (checkEnum).
+//
+// The enum's name is no value (enumValueError). The compiler resolves the forms that use it:
+//
+//	status.pending              LOAD_STATIC_ENUM (the element; an unknown name is a compile error)
+//	status(x)                   x, ENUM_CONVERT
+//	for name, e in status       LOAD_STATIC_ENUM type, then the for-in over the namespace value
+//	x in status                 x, LOAD_STATIC_ENUM type, CONTAINS
+//	len / keys / values(status) the builtin over the namespace value
+//
+// An alias of an enum (`type st = status`) is an alias: its name stands in type position only.
+
+// The refusals of an enum declaration and of its name used as a value.
+const (
+	enumTypeNameMsg  = "'%s' is a type name: an enum takes a name of its own"
+	enumVarMsg       = "'var' is reserved: an enum takes a name of its own"
+	enumBlankMsg     = "'_' names nothing: an enum takes a name of its own"
+	enumEmptyMsg     = "enum '%s' declares no element: an enum has at least one"
+	enumElemBlankMsg = "'_' names nothing: an enum element takes a name of its own"
+	enumElemTwiceMsg = "element '%s' is declared twice in enum '%s'"
+	enumTooManyMsg   = "enum '%s' declares %d elements: an enum has at most %d"
+	enumValueMsg     = "'%s' is an enum type: it names a type and its elements (%s.%s) and is no value"
+	enumNoElemMsg    = "enum '%s' has no element '%s'"
+	enumConvArgsMsg  = "%s(x) takes one argument, the name of an element: an enum has no zero value"
+	enumConvSpread   = "%s(x) takes one argument, the name of an element, not a spread"
+	enumInElemMsg    = "'in' tests a name against enum '%s': an element is no name"
+)
+
+// checkEnum checks the enum statement decls[i] and makes its type: a name a type or a reserved word holds, no
+// element, `_` as an element, an element written twice and more than core.MaxEnumElements elements are refused.
+func (c *Compiler) checkEnum(sc *aliasScope, i int) error {
+	s := sc.decls[i].s
+	if err := c.typeNameTaken(s); err != nil {
+		return err
+	}
+	elems := s.Enum.Elements
+	if len(elems) == 0 {
+		return c.errorf(s, enumEmptyMsg, s.Name)
+	}
+	if len(elems) > core.MaxEnumElements {
+		return c.errorf(s, enumTooManyMsg, s.Name, len(elems), core.MaxEnumElements)
+	}
+	names := make([]string, len(elems))
+	seen := make(map[string]bool, len(elems))
+	for j, n := range elems {
+		switch {
+		case n.Name == "_":
+			return c.errorf(typeNameNode{n}, "%s", enumElemBlankMsg)
+		case seen[n.Name]:
+			return c.errorf(typeNameNode{n}, enumElemTwiceMsg, n.Name, s.Name)
+		}
+		seen[n.Name] = true
+		names[j] = n.Name
+	}
+	c.sb.DeclareEnum(s.TypePos, s.Name, c.loc(s.NamePos), names)
+	return nil
+}
+
+// enumNamed answers the enum symbol e names — an identifier resolving to an enum declaration — and nil for any
+// other expression.
+func (c *Compiler) enumNamed(e ast.Expression) *Symbol {
+	id, ok := e.(*expression.Identifier)
+	if !ok {
+		return nil
+	}
+	if sym, _, ok := c.symbolTable.Lookup(id.Name); ok && sym.Scope == ScopeAlias && sym.Enum != nil {
+		return sym
+	}
+	return nil
+}
+
+// enumValueError is the compile error of an enum's name used as a value at node: read, passed, assigned, indexed.
+func (c *Compiler) enumValueError(node ast.Node, sym *Symbol) error {
+	return c.errorf(node, enumValueMsg, sym.Name, sym.Name, sym.Enum.Names()[0])
+}
+
+// compileEnumElement compiles status.name: the element, a constant; a name the enum does not declare is refused,
+// hinted with the declared names close to it.
+func (c *Compiler) compileEnumElement(node *expression.Selector, sym *Symbol) error {
+	sel := node.Sel.(*scalar.String)
+	e := sym.Enum
+	v, ok := e.Lookup(sel.Value)
+	if !ok {
+		h := ""
+		if hint.Quotable(sel.Value) {
+			h = hint.DidYouMean(sel.Value, e.Names()) // the names are declared, never data
+		}
+		return c.errorHint(sel, h, enumNoElemMsg, sym.Name, sel.Value)
+	}
+	_, err := c.emitAt(node, sel.Pos(), NewLoadStaticEnum(c.sb.AddEnum(e), int(v.Data))) // Data: its position
+	return err
+}
+
+// compileEnumConvert compiles status(x): x, then the conversion. It takes exactly one argument, no spread.
+func (c *Compiler) compileEnumConvert(node *expression.Call, sym *Symbol) error {
+	if node.Ellipsis.IsValid() {
+		return c.errorf(node, enumConvSpread, sym.Name)
+	}
+	if len(node.Args) != 1 {
+		return c.errorf(node, enumConvArgsMsg, sym.Name)
+	}
+	if err := c.CompileNode(node.Args[0]); err != nil {
+		return err
+	}
+	_, err := c.emitAt(node, node.LParen, NewEnumConvert(c.sb.AddEnum(sym.Enum)))
+	return err
+}
+
+// compileEnumOperand compiles e as an enum's namespace value when e names an enum — the iterable of a for-in, the
+// right operand of `in`, the argument of len / keys / values — and answers false (compiling nothing) otherwise.
+func (c *Compiler) compileEnumOperand(e ast.Expression) (bool, error) {
+	sym := c.enumNamed(e)
+	if sym == nil {
+		return false, nil
+	}
+	_, err := c.emit(e, NewLoadStaticEnumType(c.sb.AddEnum(sym.Enum)))
+	return true, err
+}
+
+// enumBuiltinCall reports whether node is a call of the builtin len, keys or values — the name not shadowed — with
+// one argument naming an enum: the argument compiles as the enum's namespace value, which those builtins read.
+func (c *Compiler) enumBuiltinCall(node *expression.Call) bool {
+	id, ok := node.Func.(*expression.Identifier)
+	if !ok || len(node.Args) != 1 || node.Ellipsis.IsValid() {
+		return false
+	}
+	switch id.Name {
+	case "len", "keys", "values":
+	default:
+		return false
+	}
+	if sym, _, ok := c.symbolTable.Lookup(id.Name); !ok || sym.Scope != ScopeBuiltin {
+		return false
+	}
+	return c.enumNamed(node.Args[0]) != nil
+}
+
+// enumInElement refuses `e in status` where e is certainly an element: an enum's element written as such
+// (`status.pending in status`), or a variable declared with enum types only. Membership of a value is a type test,
+// not a name test; the hint tests the element's name.
+func (c *Compiler) enumInElement(node *expression.Binary, sym *Symbol) error {
+	element := false
+	switch l := node.LHS.(type) {
+	case *expression.Selector:
+		element = c.enumNamed(l.Expr) != nil
+	case *expression.Identifier:
+		if s, _, ok := c.symbolTable.Lookup(l.Name); ok && s.Type != nil && !s.Type.Any && len(s.Type.Members) > 0 {
+			element = true
+			for _, m := range s.Type.Members {
+				element = element && m.Enum() != nil
+			}
+		}
+	}
+	if !element {
+		return nil
+	}
+	h := hint.Fit(fmt.Sprintf("test its name: string(%s) in %s", node.LHS.String(), sym.Name))
+	return c.errorHint(node.LHS, h, enumInElemMsg, sym.Name)
+}

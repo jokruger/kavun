@@ -309,13 +309,13 @@ host, user := d                 // Error: key_not_found
 - [`all(function pred) bool`](#all)
 - [`any(function pred) bool`](#any)
 - [`array([array ?default]) array ?value`](#array)
-- [`contains(string x, string ...more) bool`](#contains)
+- [`contains(string | enum x, string | enum ...more) bool`](#contains)
 - [`contains_if(function pred) bool`](#contains_if)
-- [`contains_only(string x, string ...more) bool`](#contains_only)
+- [`contains_only(string | enum x, string | enum ...more) bool`](#contains_only)
 - [`contains_only_if(function pred) bool`](#contains_only_if)
 - [`copy() dict`](#copy)
 - [`copy_shallow() dict`](#copy_shallow)
-- [`count(string x, string ...more) int`](#count)
+- [`count(string | enum x, string | enum ...more) int`](#count)
 - [`count_if(function pred) int`](#count_if)
 - [`date([date ?default]) date ?value`](#date)
 - [`dict([dict ?default]) dict ?value`](#dict)
@@ -323,29 +323,29 @@ host, user := d                 // Error: key_not_found
 - [`format([string spec]) string`](#format)
 - [`freeze() dict`](#freeze)
 - [`freeze_shallow() dict`](#freeze_shallow)
-- [`get(string | array key[, any default]) any`](#get)
+- [`get(string | enum | array key[, any default]) any`](#get)
 - [`index_if(function pred[, string ?default]) string ?key`](#index_if)
 - [`is_empty() bool`](#is_empty)
 - [`is_true() bool`](#is_true)
-- [`keep(string x, string ...more) dict`](#keep)
+- [`keep(string | enum x, string | enum ...more) dict`](#keep)
 - [`keep_if(function pred) dict`](#keep_if)
 - [`keep_if_in_place(function pred) dict`](#keep_if_in_place)
-- [`keep_in_place(string x, string ...more) dict`](#keep_in_place)
+- [`keep_in_place(string | enum x, string | enum ...more) dict`](#keep_in_place)
 - [`keys() array`](#keys)
 - [`len() int`](#len)
 - [`map(function fn) dict`](#map)
 - [`merge(dict | record ...maps) dict`](#merge)
 - [`merge_in_place(dict | record ...maps) dict`](#merge_in_place)
 - [`none(function pred) bool`](#none)
-- [`pick(string | array keys[, any default]) dict`](#pick)
+- [`pick(string | enum | array keys[, any default]) dict`](#pick)
 - [`range([range ?default]) range ?value`](#range)
 - [`record([record ?default]) record ?value`](#record)
 - [`record_view() record`](#record_view)
 - [`reduce(any init, function fn) any`](#reduce)
-- [`remove(string x, string ...more) dict`](#remove)
+- [`remove(string | enum x, string | enum ...more) dict`](#remove)
 - [`remove_if(function pred) dict`](#remove_if)
 - [`remove_if_in_place(function pred) dict`](#remove_if_in_place)
-- [`remove_in_place(string x, string ...more) dict`](#remove_in_place)
+- [`remove_in_place(string | enum x, string | enum ...more) dict`](#remove_in_place)
 - [`time([time ?default]) time ?value`](#time)
 - [`values() array`](#values)
 
@@ -386,7 +386,7 @@ d.array().dict() == d                  // => true
 ```
 
 <a id="contains"></a>
-### `contains(string x, string ...more) bool`
+### `contains(string | enum x, string | enum ...more) bool`
 
 Report whether some key matches a key or a member of a set of keys.
 
@@ -420,7 +420,7 @@ dict({a: 1, bb: 2}).contains_if(func(k) { return k.len() > 1 })   // => true
 ```
 
 <a id="contains_only"></a>
-### `contains_only(string x, string ...more) bool`
+### `contains_only(string | enum x, string | enum ...more) bool`
 
 Report whether every key is one of the arguments; `true` on an empty dict.
 
@@ -462,7 +462,7 @@ s := d.copy_shallow()          // one level: s is a new map, s["a"] is d's array
 ```
 
 <a id="count"></a>
-### `count(string x, string ...more) int`
+### `count(string | enum x, string | enum ...more) int`
 
 Count the keys that match a key or a set of keys.
 
@@ -558,7 +558,7 @@ g["a"].push_in_place(2)        // fine — one level only, the inner array staye
 ```
 
 <a id="get"></a>
-### `get(string | array key[, any default]) any`
+### `get(string | enum | array key[, any default]) any`
 
 Read one value, or several, as the index reads them — with a default at a miss instead of raising.
 
@@ -617,7 +617,7 @@ dict().is_true()               // => false
 ```
 
 <a id="keep"></a>
-### `keep(string x, string ...more) dict`
+### `keep(string | enum x, string | enum ...more) dict`
 
 Keep only the entries whose key is in the key set; see [`remove`](#remove).
 
@@ -636,7 +636,7 @@ dict({a: 1, b: 2}).keep_if(func(k, v) { return v > 1 })         // => dict({"b":
 In-place twin of `keep_if`.
 
 <a id="keep_in_place"></a>
-### `keep_in_place(string x, string ...more) dict`
+### `keep_in_place(string | enum x, string | enum ...more) dict`
 
 In-place twin of `keep`.
 
@@ -726,7 +726,7 @@ In-place twin of `merge`.
 Report whether no entry passes the test; `true` on an empty dict; see [`any`](#any).
 
 <a id="pick"></a>
-### `pick(string | array keys[, any default]) dict`
+### `pick(string | enum | array keys[, any default]) dict`
 
 Narrow the dict to the values at the keys — a new dict (a repeated key is held once) — with a default filling each miss instead of raising.
 
@@ -787,7 +787,7 @@ dict({b: 2, a: 1, c: 3}).reduce(0, func(acc, k, v) { return acc*10 + v })   // =
 ```
 
 <a id="remove"></a>
-### `remove(string x, string ...more) dict`
+### `remove(string | enum x, string | enum ...more) dict`
 
 Remove the entries whose key is in the key set.
 
@@ -827,7 +827,7 @@ dict({a: 1}).remove_if("a")                                       // Error: inva
 In-place twin of `remove_if`.
 
 <a id="remove_in_place"></a>
-### `remove_in_place(string x, string ...more) dict`
+### `remove_in_place(string | enum x, string | enum ...more) dict`
 
 In-place twin of `remove`.
 

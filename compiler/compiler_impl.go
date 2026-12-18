@@ -208,6 +208,9 @@ func (c *Compiler) compileExpression(node ast.Expression, name string) (err erro
 		}
 
 	case *expression.Selector: // selector on RHS side
+		if sym := c.enumNamed(node.Expr); sym != nil {
+			return c.compileEnumElement(node, sym) // status.pending
+		}
 		if err = c.CompileNode(node.Expr); err != nil {
 			return err
 		}
@@ -253,13 +256,23 @@ func (c *Compiler) compileExpression(node ast.Expression, name string) (err erro
 		return c.compileImportExpr(node)
 
 	case *expression.Call:
+		if sym := c.enumNamed(node.Func); sym != nil {
+			return c.compileEnumConvert(node, sym) // status(x)
+		}
 		if id, sym := c.aliasCallee(node.Func); sym != nil {
 			return c.aliasValueError(id, sym, true) // `money(x)`: an alias converts nothing
 		}
 		if err = c.CompileNode(node.Func); err != nil {
 			return err
 		}
+		enumArg := c.enumBuiltinCall(node) // len(status), keys(status), values(status)
 		for _, arg := range node.Args {
+			if enumArg {
+				if _, err = c.compileEnumOperand(arg); err != nil {
+					return err
+				}
+				continue
+			}
 			if err = c.CompileNode(arg); err != nil {
 				return err
 			}
@@ -415,10 +428,26 @@ func (c *Compiler) compileBinaryExpr(node *expression.Binary) (err error) {
 		}
 	}
 
+	if node.Token == tokens.In {
+		if sym := c.enumNamed(node.RHS); sym != nil {
+			if err := c.enumInElement(node, sym); err != nil {
+				return err
+			}
+		}
+	}
+
 	if err = c.CompileNode(node.LHS); err != nil {
 		return err
 	}
-	if err = c.CompileNode(node.RHS); err != nil {
+	if node.Token != tokens.In {
+		err = c.CompileNode(node.RHS)
+	} else if ok, eerr := c.compileEnumOperand(node.RHS); !ok || eerr != nil { // x in status
+		err = eerr
+		if !ok {
+			err = c.CompileNode(node.RHS)
+		}
+	}
+	if err != nil {
 		return err
 	}
 
@@ -750,7 +779,7 @@ func (c *Compiler) compileFunctionExpr(node *expression.Function, name string) (
 		if d.Type == nil || d.Type.IsAny() {
 			continue
 		}
-		ts, err := typeSetOf(d.Type, d.Soft)
+		ts, err := c.typeSetOf(d.Type, d.Soft)
 		if err != nil {
 			return c.errorf(d.Type, "%s", err.Error())
 		}
@@ -800,7 +829,7 @@ func (c *Compiler) compileFunctionExpr(node *expression.Function, name string) (
 		s.LocalAssigned = true
 		if !r.Type.IsAny() {
 			// a typed named result: every store into it is checked, as a result's ("(f) result r expects …")
-			ts, err := typeSetOf(r.Type, r.Soft)
+			ts, err := c.typeSetOf(r.Type, r.Soft)
 			if err != nil {
 				return c.errorf(r.Type, "%s", err.Error())
 			}
@@ -1096,7 +1125,7 @@ func (c *Compiler) resultChecks(ft *expression.FunctionType) error {
 			c.results.noValue = true
 			continue
 		}
-		ts, err := typeSetOf(r.Type, false)
+		ts, err := c.typeSetOf(r.Type, false)
 		if err != nil {
 			return c.errorf(r.Type, "%s", err.Error())
 		}
@@ -1468,8 +1497,12 @@ func (c *Compiler) compileForInStmt(stmt *statement.ForIn) error {
 	// init
 	//   :it = iterator(iterable)
 	itSymbol := c.symbolTable.Define(":it")
-	if err := c.CompileNode(stmt.Iterable); err != nil {
+	if ok, err := c.compileEnumOperand(stmt.Iterable); err != nil { // for name, e in status
 		return err
+	} else if !ok {
+		if err := c.CompileNode(stmt.Iterable); err != nil {
+			return err
+		}
 	}
 	if _, err := c.emit(stmt, NewIterInit()); err != nil {
 		return err
@@ -1512,11 +1545,11 @@ func (c *Compiler) compileForInStmt(stmt *statement.ForIn) error {
 	loop := c.enterLoop()
 
 	// the declared types of the names (`for i, string s in xs`): each step's store is checked
-	keyType, err := forInType(stmt.KeyDecl)
+	keyType, err := c.forInType(stmt.KeyDecl)
 	if err != nil {
 		return c.errorf(stmt.Key, "internal error: %v", err)
 	}
-	valueType, err := forInType(stmt.ValueDecl)
+	valueType, err := c.forInType(stmt.ValueDecl)
 	if err != nil {
 		return c.errorf(stmt.Value, "internal error: %v", err)
 	}
@@ -1948,7 +1981,7 @@ func (c *Compiler) compileAssignStmt(node ast.Node, opPos core.Pos, lhs, rhs []a
 		return c.errorf(node, "assignment mismatch: %d name(s) on the left, %d value(s) on the right", numLHS, numRHS)
 	}
 	if t, ok := lhs[0].(*expression.UnpackTarget); ok && numLHS == 1 && numRHS == 1 && t.Type != nil && !t.IsRest() {
-		ts, err := declType(t)
+		ts, err := c.declType(t)
 		if err != nil {
 			return c.errorf(t, "internal error: type %s: %v", t.Type.String(), err)
 		}
@@ -2681,7 +2714,7 @@ func (c *Compiler) compileUnpackStmt(node ast.Node, lhs, rhs []ast.Expression, o
 		case *expression.UnpackTarget:
 			name = t.Name.Name
 			targets[i].Soft = t.Soft
-			ts, err := declType(t)
+			ts, err := c.declType(t)
 			if err != nil {
 				return c.errorf(t, "internal error: type %s: %v", t.Type.String(), err)
 			}
@@ -2824,7 +2857,7 @@ func (c *Compiler) compileParallelAssignStmt(node ast.Node, lhs, rhs []ast.Expre
 	seen := make(map[string]bool, len(lhs))
 	for i, l := range lhs {
 		if t, ok := l.(*expression.UnpackTarget); ok && t.Type != nil && !t.IsRest() {
-			ts, err := declType(t)
+			ts, err := c.declType(t)
 			if err != nil {
 				return c.errorf(t, "internal error: type %s: %v", t.Type.String(), err)
 			}

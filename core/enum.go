@@ -1,0 +1,534 @@
+package core
+
+import (
+	"bytes"
+	"encoding/gob"
+	"fmt"
+	"math"
+	"slices"
+	"strconv"
+	"unsafe"
+
+	"github.com/jokruger/kavun/core/token"
+	"github.com/jokruger/kavun/core/token/tokens"
+	"github.com/jokruger/kavun/core/value"
+	"github.com/jokruger/kavun/errs"
+	"github.com/jokruger/kavun/fspec"
+	"github.com/jokruger/kavun/internal/format"
+	"github.com/jokruger/kavun/internal/hint"
+	"github.com/jokruger/kavun/internal/text"
+)
+
+// enumKindName is the name of the kind every script enum is a type of: its reference page, and what a value of the
+// kind with no enum behind it (a decode target) is called. No declaration writes it: an enum's elements are of the
+// enum's own type, named by its declaration.
+const enumKindName = "enum"
+
+// MaxEnumElements is the most elements one enum declares: an element's position travels in the 16-bit operand of the
+// instruction that loads it.
+const MaxEnumElements = 1 << 16
+
+// enumTypeOrdinal is the Data of an enum's namespace value (Enum.TypeValue): no element's position.
+const enumTypeOrdinal = math.MaxUint64
+
+// Enum is a script enum type, `type status = enum { pending, shipped }`: its name and its elements' names in
+// declaration order. An enum is its own type by identity — this descriptor: two declarations make two types, also
+// with the same name and elements, and an element is `Value{Type: value.Enum, Data: its position, Ptr: the
+// descriptor}`. The compiler makes one per declaration (a declaration in a function body too: one type per
+// program, not per call); bytecode carries it in its static pool (Static.Enums), decoded once per decode, so the
+// identity holds within one decoded program.
+type Enum struct {
+	name   string
+	at     Loc // where the enum is declared (its name): what tells two enums of one name apart in a refusal
+	names  []string
+	index  map[string]int
+	elems  []Value
+	byName map[string]Value // the elements by name, for the namespace's iterator
+}
+
+// NewEnum answers a new enum type named name with the elements names, in declaration order, declared nowhere in
+// particular (a host's or a test's enum); NewEnumAt is the compiler's.
+func NewEnum(name string, names []string) *Enum {
+	return NewEnumAt(name, Loc{}, names)
+}
+
+// NewEnumAt answers a new enum type named name, declared at at, with the elements names, in declaration order. The
+// compiler has checked the declaration: names are distinct identifiers, at least one and at most MaxEnumElements.
+func NewEnumAt(name string, at Loc, names []string) *Enum {
+	e := &Enum{name: name, at: at, names: slices.Clone(names), index: make(map[string]int, len(names))}
+	e.elems = make([]Value, len(names))
+	e.byName = make(map[string]Value, len(names))
+	for i, n := range e.names {
+		e.index[n] = i
+		e.elems[i] = Value{Type: value.Enum, Immutable: true, Data: uint64(i), Ptr: unsafe.Pointer(e)}
+		e.byName[n] = e.elems[i]
+	}
+	return e
+}
+
+// Name answers the enum's name, as its declaration writes it: what type_name answers for its elements.
+func (e *Enum) Name() string { return e.name }
+
+// Declared answers where the enum is declared, the zero Loc when nowhere in particular (NewEnum).
+func (e *Enum) Declared() Loc { return e.at }
+
+// qualifiedName is the enum's name with where it is declared, `status (declared at q.kvn:2:6)`: a refusal names
+// both sides so when an element of another enum of the same name is refused.
+func (e *Enum) qualifiedName() string {
+	if !e.at.IsValid() {
+		return e.name
+	}
+	return e.name + " (declared at " + e.at.String() + ")"
+}
+
+// Len answers the count of the enum's elements.
+func (e *Enum) Len() int { return len(e.names) }
+
+// Names answers the elements' names in declaration order (a copy).
+func (e *Enum) Names() []string { return slices.Clone(e.names) }
+
+// Element answers the element at position i (0 ≤ i < Len()).
+func (e *Enum) Element(i int) Value { return e.elems[i] }
+
+// Elements answers the elements in declaration order (a copy).
+func (e *Enum) Elements() []Value { return slices.Clone(e.elems) }
+
+// Lookup answers the element named name, false when the enum has none of that name (the name exactly: case counts).
+func (e *Enum) Lookup(name string) (Value, bool) {
+	i, ok := e.index[name]
+	if !ok {
+		return Undefined, false
+	}
+	return e.elems[i], true
+}
+
+// TypeValue answers the enum's namespace value: what the compiled forms of the enum's name read at run time —
+// `x in status` (Contains) and `for name, e in status` (Iterator). It is no value of the language: the compiler
+// refuses the enum's name anywhere else, so a script never holds it.
+func (e *Enum) TypeValue() Value {
+	return Value{Type: value.Enum, Immutable: true, Data: enumTypeOrdinal, Ptr: unsafe.Pointer(e)}
+}
+
+// Convert is `status(x)`: the element whose name is exactly the text x (a string, runes, bytes, a rune or a byte),
+// x itself when it is an element of this enum. Any other value — an unknown name, another enum's element, a value
+// that is no text — raises conversion.
+//
+// PURE by contract.
+func (e *Enum) Convert(x Value) (Value, error) {
+	if x.Type == value.Enum && x.Ptr == unsafe.Pointer(e) && x.Data != enumTypeOrdinal {
+		return x, nil
+	}
+	var s string
+	switch x.Type {
+	case value.String:
+		s = *(*string)(x.Ptr)
+	case value.Runes, value.Bytes, value.Rune, value.Byte:
+		s, _ = x.AsString()
+	default:
+		return Undefined, errs.NewConversionError(DeclaredTypeName(x), e.name, "")
+	}
+	if v, ok := e.Lookup(s); ok {
+		return v, nil
+	}
+	err := errs.NewConversionError(DeclaredTypeName(x), e.name, "no element named "+strconv.Quote(s))
+	if near := hint.DidYouMean(s, e.names); near != "" && hint.Quotable(s) {
+		err.Hint = func() string { return near } // the element names are declared, never data
+	}
+	return Undefined, err
+}
+
+// enumGob is an enum as the static pool carries it.
+type enumGob struct {
+	Name  string
+	At    Loc
+	Names []string
+}
+
+// GobEncode writes a static pool entry as its name, its declaration's location and its element names.
+func (e *Enum) GobEncode() ([]byte, error) {
+	var buf bytes.Buffer
+	if err := gob.NewEncoder(&buf).Encode(enumGob{Name: e.name, At: e.at, Names: e.names}); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+// GobDecode builds the enum GobEncode wrote: one new type per pool entry, so a decoded program's enums are its own.
+func (e *Enum) GobDecode(data []byte) error {
+	var g enumGob
+	if err := gob.NewDecoder(bytes.NewReader(data)).Decode(&g); err != nil {
+		return err
+	}
+	if g.Name == "" || len(g.Names) < 1 || len(g.Names) > MaxEnumElements {
+		return fmt.Errorf("enum %q: %d elements", g.Name, len(g.Names))
+	}
+	*e = *NewEnumAt(g.Name, g.At, g.Names)
+	// the elements point at the descriptor NewEnum built: point them at e, the pool's own
+	for i := range e.elems {
+		e.elems[i].Ptr = unsafe.Pointer(e)
+		e.byName[e.names[i]] = e.elems[i]
+	}
+	return nil
+}
+
+// EnumOf answers the enum type of an enum element, false for any other value.
+func EnumOf(v Value) (*Enum, bool) {
+	if v.Type != value.Enum || v.Ptr == nil || v.Data == enumTypeOrdinal {
+		return nil, false
+	}
+	return (*Enum)(v.Ptr), true
+}
+
+// EnumElementName answers the name of an enum element — what string(e) answers — false for any other value. A
+// host reads an enum value it receives through it (or through Value.Interface, which answers the same name).
+func EnumElementName(v Value) (string, bool) {
+	e, ok := EnumOf(v)
+	if !ok {
+		return "", false
+	}
+	return e.names[v.Data], true
+}
+
+// IsEnumTypeValue reports whether v is an enum's namespace value (Enum.TypeValue).
+func IsEnumTypeValue(v Value) bool {
+	return v.Type == value.Enum && v.Ptr != nil && v.Data == enumTypeOrdinal
+}
+
+// A script's own closed set of named values, declared by a type statement.
+//
+// ```go
+// type status = enum { pending, shipped, delivered, canceled }
+// ```
+//
+// ## Overview
+//
+// An enum declaration makes a new type and its elements. The type's name stands in every type position (a typed
+// variable, parameter, result, for-in name), as a type alias does, and is the namespace of its elements: an
+// element is written `status.pending`. Each declaration is its own type — two enums never share elements, also
+// when their names and elements agree — and every element is a value of that type: `type_name(status.pending)` is
+// `"status"`. This page is about all of them. The name `enum` stands for every enum's elements in the declarations
+// of the builtin functions and members (a dict key is `string | enum`); a script never writes it — it names the
+// enum it declares.
+//
+// The elements are identifiers, separated by commas; a trailing comma and line breaks are allowed. An enum has at
+// least one element and at most 65536, each named once, `_` never. An element is immutable and has no zero value:
+// a variable that may have no element is declared `status ?s`.
+//
+// ```go
+// type status = enum {
+// pending,
+// shipped,
+// delivered,
+// canceled,
+// }
+// s := status.shipped
+// type_name(s)                   // => "status"
+// s == status.shipped            // => true
+// string(s)                      // => "shipped"
+// ```
+//
+// ## The enum's name
+//
+// The enum's name is no value: it is written only in these forms, each compiled from the declaration.
+//
+// | form | result |
+// | --- | --- |
+// | `status.pending` | the element; a name the enum does not declare is a compile error |
+// | `status(x)` | the element whose name is exactly the text `x` (`x` an element of `status`: itself); anything else raises `conversion` |
+// | `for name, e in status { … }`, `for name in status { … }` | the names and elements in declaration order |
+// | `len(status)` | the count of elements |
+// | `x in status` | whether the text `x` names an element |
+// | `keys(status)`, `values(status)` | the names, the elements, in declaration order |
+//
+// ```go
+// type status = enum { pending, shipped, delivered }
+// status("shipped")              // => status.shipped
+// status(u"pending")             // => status.pending
+// status("Shipped")              // Error: conversion
+// status(1)                      // Error: conversion
+// len(status)                    // => 3
+// "pending" in status            // => true
+// "lost" in status               // => false
+// keys(status)                   // => ["pending", "shipped", "delivered"]
+// values(status)                 // => [status.pending, status.shipped, status.delivered]
+// ```
+//
+// Anywhere else — `x := status`, `f(status)`, `status[0]`, `status = …` — the name is a compile error.
+//
+// ## Operators
+//
+// | expression | result | meaning |
+// | --- | --- | --- |
+// | `e1 == e2` / `e1 != e2` | `bool` | the same element of the same enum |
+// | `e == x` / `e != x` | `bool` | `false` / `true` against any other value: another enum's element, the element's name, a number |
+// | `e1 < e2` (`<=` `>` `>=`) | `bool` | declaration order, within one enum |
+// | `e < x`, `x < e` (`x` not of `e`'s enum) | raises | no common order |
+// | `e + x`, `x + e`, `e - x`, `e * x`, … | raises | an element is no number and no text (`string(e)` is its name) |
+// | `-e`, `+e`, `^e` | raises | |
+// | `!e`, `if e`, `e && x`, `e \|\| x` | raises | an element is neither true nor false: compare it, or test presence with `e != undefined` |
+// | `x in e` | raises | an element is no container |
+// | `e in d` (`d` a dict or a record) | `bool` | whether `d` has the key named by the element: `d.contains(e)` |
+//
+// ```go
+// type status = enum { pending, shipped, delivered }
+// type color = enum { pending, red }
+// status.pending < status.delivered     // => true
+// status.pending == color.pending       // => false
+// status.pending == "pending"           // => false
+// status.pending < color.red            // Error: invalid_binary_operator
+// status.pending + 1                    // Error: invalid_binary_operator
+// "x" + status.pending                  // Error: invalid_binary_operator
+// !status.pending                       // Error: invalid_value
+// [status.delivered, status.pending].sort()   // => [status.pending, status.delivered]
+// ```
+//
+// ## Text and keys
+//
+// An element's text is its name — `string(e)`, an f-string `{e}`, `format(e)`, `e.format(spec)` (the string
+// specs, `T` the enum's name), `join`, `json.encode` and `io.print` — and never anything implicit: no operator, no
+// declared `string` slot converts it.
+//
+// An element is a key of a dict or a record wherever a key is read, and the key it is is its name: `d[e]`,
+// `d[e] = x`, `e in d`, a key list, a subset access, every key parameter of a member or a builtin (`contains`,
+// `count`, `keep`, `remove`, `get`, `pick`, `remove(d, k)`, …, declared `string | enum`), the keys a `group_by` /
+// `count_by` function answers and `dict(pairs)`. The map holds the name, so its keys come back as strings.
+//
+// ```go
+// type status = enum { pending, shipped }
+// f"{status.shipped}"            // => "shipped"
+// f"{status.shipped:>9}"         // => "  shipped"
+// f"{status.shipped:T}"          // => "status"
+// d := dict()
+// d[status.pending] = 1
+// d["pending"]                   // => 1
+// keys(d)                        // => ["pending"]
+// status.pending in d            // => true
+// d.contains(status.shipped)     // => false
+// [status.pending, status.shipped].join("/")   // => "pending/shipped"
+// ```
+//
+// The binary value codec refuses an element, as it refuses a function: an element means something only inside the
+// program that declares its enum. Encode its name, `string(e)`, and convert it back with `status(name)`.
+//
+// The members are the universal ones only: `string`, `format`, `array`, `copy`, `freeze` and `is_true`.
+//
+// ## Typed slots
+//
+// A slot declared with an enum's name holds that enum's elements only: another enum's element, a string or any
+// other value is refused (`invalid_type`, or `invalid_argument_type` for an argument), and nothing converts into it.
+// Where two enums of one name meet — a declaration in an inner block or a function — the refusal says where each is
+// declared: `expects type status (declared at q.kvn:1:6), got status (declared at q.kvn:4:10)`.
+//
+// ```go
+// type status = enum { pending, shipped }
+// type color = enum { red }
+// status s = status.pending
+// next := func(status s) status { return if s == status.pending then status.shipped else s }
+// next(status.pending)           // => status.shipped
+// next(color.red)                // Error: invalid_argument_type
+// next("pending")                // Error: invalid_argument_type
+// ```
+//
+// ## For hosts
+//
+// A host reads an element's name with `core.EnumElementName(v)`, or `v.Interface()`, which answers the same name
+// as a Go string; `core.EnumOf(v)` answers the enum type (its name, its elements).
+//
+//kavun:type enum
+
+// TypeEnum is the descriptor of every script enum's elements (and of the namespace value, Enum.TypeValue).
+var TypeEnum = ValueTypeDescr{
+	Name:         enumTypeName,         // PURE by contract
+	String:       enumTypeString,       // PURE by contract
+	Format:       enumTypeFormat,       // PURE by contract
+	Interface:    enumTypeInterface,    // PURE by contract
+	EncodeJSON:   enumTypeEncodeJSON,   // PURE by contract
+	EncodeBinary: enumTypeEncodeBinary, // PURE by contract: refuses
+	DecodeBinary: enumTypeDecodeBinary, // IMPURE by contract (mutates target): refuses, writing nothing
+	IsTrue:       enumTypeIsTrue,       // PURE by contract: raises
+	Equal:        enumTypeEqual,        // PURE by contract
+	BinaryOp:     enumTypeBinaryOp,     // PURE by contract
+	IsIterable:   IsEnumTypeValue,      // PURE by contract: the namespace only
+	Iterator:     enumTypeIterator,     // PURE by contract (constructs fresh iterator)
+	Contains:     enumTypeContains,     // PURE by contract
+
+	Methods: enumMethods,
+}
+
+// enumName answers the name a value of the kind reports: its enum's, `enum` for one with no enum behind it.
+func enumName(v Value) string {
+	if v.Ptr == nil {
+		return enumKindName
+	}
+	return (*Enum)(v.Ptr).name
+}
+
+// PURE by contract
+func enumTypeName(v Value) string {
+	return enumName(v)
+}
+
+// enumTypeString renders an element as the source writes it, `status.pending`; the namespace as its name.
+// PURE by contract
+func enumTypeString(v Value) string {
+	if v.Ptr == nil || v.Data == enumTypeOrdinal {
+		return enumName(v)
+	}
+	e := (*Enum)(v.Ptr)
+	return e.name + "." + e.names[v.Data]
+}
+
+// elementName answers the name of element v (not the namespace).
+func elementName(v Value) string {
+	return (*Enum)(v.Ptr).names[v.Data]
+}
+
+// PURE by contract
+func enumTypeFormat(v Value, sp fspec.FormatSpec) (string, error) {
+	if v.Ptr == nil || v.Data == enumTypeOrdinal {
+		return "", errs.NewNoFormattingError(enumName(v))
+	}
+	if sp.Verb == 'v' {
+		return fspec.ApplyGenerics(enumTypeString(v), sp, fspec.AlignLeft), nil
+	}
+	if sp.Verb == 'T' {
+		return fspec.ApplyGenerics(enumName(v), sp, fspec.AlignLeft), nil
+	}
+	return format.FormatStringLike(enumName(v), sp, elementName(v), false)
+}
+
+// PURE by contract
+func enumTypeInterface(v Value) any {
+	if s, ok := EnumElementName(v); ok {
+		return s
+	}
+	return nil
+}
+
+// PURE by contract
+func enumTypeEncodeJSON(v Value) ([]byte, error) {
+	if _, ok := EnumOf(v); !ok {
+		return nil, errs.NewNoJSONEncodingError(enumName(v))
+	}
+	return text.AppendJSONString(nil, elementName(v)), nil
+}
+
+// enumCodecError is the binary codec's refusal of an element: data only, and an element means something only in
+// the program that declares its enum. The hint encodes its name, which converts back with the enum's conversion.
+func enumCodecError(v Value) error {
+	e := errs.NewNoBinaryEncodingError(enumName(v))
+	h := hint.Fit("encode its name, string(…), and convert it back with " + enumName(v) + "(name)")
+	e.Hint = func() string { return h }
+	return e
+}
+
+// PURE by contract
+func enumTypeEncodeBinary(v Value) ([]byte, error) {
+	return nil, enumCodecError(v)
+}
+
+// IMPURE by contract (mutates target): refuses before writing
+func enumTypeDecodeBinary(v *Value, _ []byte) error {
+	return enumCodecError(*v)
+}
+
+// enumTypeIsTrue: an element is neither true nor false — no element is the enum's zero.
+// PURE by contract
+func enumTypeIsTrue(v Value) (bool, error) {
+	e := errs.NewInvalidValueError("an enum element is neither true nor false in a boolean context")
+	if v.Ptr != nil && v.Data != enumTypeOrdinal {
+		h := hint.Fit("compare it with an element, == " + enumTypeString(v) + ", or test presence with != undefined")
+		e.Hint = func() string { return h }
+	}
+	return false, e
+}
+
+// enumOperandError is the refusal of `left op right`, one side an element and the other side other: an element is no
+// text, so `+` with text (string, runes, bytes) is hinted with the element's name, which joins.
+func enumOperandError(op token.Token, left, right, other Value) error {
+	e := errs.NewInvalidBinaryOperatorError(op.String(), left.TypeName(), right.TypeName())
+	if op == tokens.Add && (other.Type == value.String || other.Type == value.Runes || other.Type == value.Bytes) {
+		e.Hint = func() string { return "convert explicitly: string(…)" }
+	}
+	return e
+}
+
+// enumTypeEqual: the same element of the same enum; never any other value.
+// PURE by contract
+func enumTypeEqual(v Value, other Value, final bool) bool {
+	if other.Type == value.Enum {
+		return v.Ptr == other.Ptr && v.Data == other.Data
+	}
+	if final {
+		return false
+	}
+	return ValueTypes[other.Type].Equal(other, v, true)
+}
+
+// enumTypeBinaryOp orders two elements of one enum by declaration; every other operator, and an order against
+// anything else, raises.
+// PURE by contract
+func enumTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Value, error) {
+	if reflected {
+		return Undefined, enumOperandError(op, other, v, other)
+	}
+	if other.Type == value.Enum {
+		if other.Ptr == v.Ptr && v.Data != enumTypeOrdinal && other.Data != enumTypeOrdinal {
+			switch op {
+			case tokens.Less:
+				return BoolValue(v.Data < other.Data), nil
+			case tokens.LessEq:
+				return BoolValue(v.Data <= other.Data), nil
+			case tokens.Greater:
+				return BoolValue(v.Data > other.Data), nil
+			case tokens.GreaterEq:
+				return BoolValue(v.Data >= other.Data), nil
+			}
+		}
+		if o, ok := EnumOf(other); ok && o != (*Enum)(v.Ptr) && o.name == enumName(v) { // two enums of one name
+			return Undefined, errs.NewInvalidBinaryOperatorError(op.String(), (*Enum)(v.Ptr).qualifiedName(), o.qualifiedName())
+		}
+		return Undefined, errs.NewInvalidBinaryOperatorError(op.String(), v.TypeName(), other.TypeName())
+	}
+	if other.Type == value.String || other.Type == value.Runes || other.Type == value.Bytes {
+		return Undefined, enumOperandError(op, v, other, other) // joined with text: the text decides, not the element
+	}
+	return ValueTypes[other.Type].BinaryOp(other, v, op, true)
+}
+
+// enumTypeIterator is the namespace's for-in: the names and elements in declaration order (a map iterator: the
+// one-variable form binds the name).
+// PURE by contract (constructs fresh iterator)
+func enumTypeIterator(v Value) (Value, error) {
+	if !IsEnumTypeValue(v) {
+		return Undefined, errs.NewNotIterableError(v.TypeName())
+	}
+	e := (*Enum)(v.Ptr)
+	return Value{Type: value.DictIterator, Ptr: unsafe.Pointer(&DictIterator{Elements: e.byName, Keys: e.names, i: -1})}, nil
+}
+
+// enumTypeContains is `x in status` on the namespace: whether the text x names an element. An element is refused —
+// whether a value is of the enum is a type test, not a name test — and so is any value that is no text. An element
+// is no container: `x in e` raises.
+// PURE by contract
+func enumTypeContains(v Value, x Value) (bool, error) {
+	if !IsEnumTypeValue(v) {
+		return false, errs.NewInvalidBinaryOperatorError("in", x.TypeName(), v.TypeName())
+	}
+	e := (*Enum)(v.Ptr)
+	switch x.Type {
+	case value.String:
+		_, ok := e.index[*(*string)(x.Ptr)]
+		return ok, nil
+	case value.Runes, value.Bytes, value.Rune, value.Byte:
+		s, _ := x.AsString()
+		_, ok := e.index[s]
+		return ok, nil
+	}
+	err := errs.NewInvalidArgumentTypeError("in", "operand", "text (an element name)", x.TypeName())
+	if x.Type == value.Enum && x.Ptr != nil && x.Data != enumTypeOrdinal {
+		h := hint.Fit("test its name: string(e) in " + e.name)
+		err.Hint = func() string { return h }
+	}
+	return false, err
+}

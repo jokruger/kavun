@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unsafe"
 
 	"github.com/jokruger/dec128"
 	"github.com/jokruger/kavun/core/value"
@@ -25,21 +26,51 @@ type TypeSet struct {
 
 // TypeMember is one type a TypeSet lists: the ids its name stands for (`function` is four), or — for `module` —
 // every module type, read from the module registry when a value is stored, so a module registered after the set
-// was built is a member too.
+// was built is a member too, or — for a script enum — the enum by identity: its ids are the kind's, {value.Enum},
+// and a value is of the member's type when it is an element of that very enum (EnumTypeMember). The name `enum`
+// itself (a native's declaration: a dict key is `string | enum`) is the member of the kind: every enum's elements.
 type TypeMember struct {
 	IDs    TypeIDSet
 	Module bool
+
+	// EnumIndex is the enum member's type as bytecode carries it: its Static.Enums index, set when the check is added
+	// to the static pool (TypeSet.WithEnumIndexes); Static.LinkEnums points enum at that entry after a decode.
+	EnumIndex int32
+	enum      *Enum // the enum member's type; nil for every other member (gob never carries it)
 }
 
-// Has reports whether a value of type t is of the member's type.
+// EnumTypeMember answers the type member of the script enum e: its elements, and nothing else.
+func EnumTypeMember(e *Enum) TypeMember {
+	return TypeMember{IDs: TypeIDsOf(value.Enum), enum: e}
+}
+
+// Enum answers the member's script enum, nil when the member is no enum.
+func (m TypeMember) Enum() *Enum {
+	return m.enum
+}
+
+// Has reports whether a value of type t can be of the member's type: for an enum member, whether t is the kind of
+// every enum (which elements of it are, holds answers).
 func (m TypeMember) Has(t uint8) bool {
 	return m.IDs.Has(t) || m.Module && moduleDefs[t] != nil
+}
+
+// holds reports whether v is of the member's type: its type is listed, and an enum member's value is an element
+// of that enum.
+func (m TypeMember) holds(v Value) bool {
+	if m.enum != nil {
+		return v.Type == value.Enum && v.Ptr == unsafe.Pointer(m.enum) && v.Data != enumTypeOrdinal
+	}
+	return m.Has(v.Type)
 }
 
 // String answers the member's type name.
 func (m TypeMember) String() string {
 	if m.Module {
 		return moduleTypeName
+	}
+	if m.enum != nil {
+		return m.enum.name
 	}
 	if t, ok := m.IDs.first(); ok && StaticTypeName(t) != "" {
 		return StaticTypeName(t)
@@ -82,6 +113,34 @@ func NewTypeSet(soft bool, names ...string) (TypeSet, error) {
 		}
 	}
 	return s, nil
+}
+
+// NewTypeSetOf answers the type set of members already resolved — the compiler's, where a name stands for a script
+// enum (EnumTypeMember) — in their order, soft for a `?` name; a member listed again is dropped, as NewTypeSet drops a
+// name listed again. No member is refused, and there is no `any` among them: that is NewTypeSet's.
+func NewTypeSetOf(soft bool, members ...TypeMember) TypeSet {
+	s := TypeSet{Soft: soft}
+	for _, m := range members {
+		if !slices.ContainsFunc(s.Members, func(o TypeMember) bool { return o.IDs == m.IDs && o.Module == m.Module && o.enum == m.enum }) {
+			s.Members = append(s.Members, m)
+		}
+	}
+	return s
+}
+
+// WithEnumIndexes answers the set with each enum member's EnumIndex set to index(its enum) — the static pool's
+// index of the enum, for the bytecode — on a copy of the members; the set itself is not changed.
+func (s TypeSet) WithEnumIndexes(index func(*Enum) int) TypeSet {
+	if !slices.ContainsFunc(s.Members, func(m TypeMember) bool { return m.enum != nil }) {
+		return s
+	}
+	s.Members = slices.Clone(s.Members)
+	for i := range s.Members {
+		if s.Members[i].enum != nil {
+			s.Members[i].EnumIndex = int32(index(s.Members[i].enum))
+		}
+	}
+	return s
 }
 
 // String renders the declared type as a message names it: its members' registered names joined by " | " in
@@ -154,7 +213,7 @@ func (s TypeSet) Store(v Value, at StoreSite) (Value, error) {
 		return v, nil
 	}
 	for _, m := range s.Members {
-		if m.Has(v.Type) {
+		if m.holds(v) {
 			return v, nil
 		}
 	}
@@ -188,17 +247,42 @@ func (s TypeSet) Store(v Value, at StoreSite) (Value, error) {
 //
 // The hint is the explicit conversion into a declared type, as the parameter readers advise it (storeHint): given
 // only where the converted value stores.
+//
+// An element of an enum that has the name of an enum the set lists is another type all the same: both sides then
+// name where their enum is declared, `expects type status (declared at q.kvn:2:6), got status (declared at
+// q.kvn:5:7)`.
 func NewStoreError(at StoreSite, s TypeSet, v Value) *errs.Error {
-	e := StoreTypeError(at, s, DeclaredTypeName(v))
+	var e *errs.Error
+	if ev, ok := EnumOf(v); ok && s.listsEnumNamed(ev.name) {
+		names := make([]string, len(s.Members))
+		for i, m := range s.Members {
+			names[i] = m.String()
+			if m.enum != nil && m.enum.name == ev.name {
+				names[i] = m.enum.qualifiedName()
+			}
+		}
+		e = storeTypeError(at, strings.Join(names, " | "), ev.qualifiedName())
+	} else {
+		e = StoreTypeError(at, s, DeclaredTypeName(v))
+	}
 	e.Hint = storeHint(s, v)
 	return e
+}
+
+// listsEnumNamed reports whether the set lists a script enum named name.
+func (s TypeSet) listsEnumNamed(name string) bool {
+	return slices.ContainsFunc(s.Members, func(m TypeMember) bool { return m.enum != nil && m.enum.name == name })
 }
 
 // StoreTypeError is the refusal, with no hint, of a value whose type is spelled got (as a declaration writes it —
 // `int | undefined` for a source that may have no value) by the slot declared s at the store at: NewStoreError's
 // message forms, for the compiler, which refuses a store by the types it knows without the value.
 func StoreTypeError(at StoreSite, s TypeSet, got string) *errs.Error {
-	expected := s.String()
+	return storeTypeError(at, s.String(), got)
+}
+
+// storeTypeError is StoreTypeError with the declared type spelled expected.
+func storeTypeError(at StoreSite, expected, got string) *errs.Error {
 	switch at.Form {
 	case StoreArgument:
 		return errs.NewParameterTypeError(at.Func, at.Name, expected, got)
@@ -416,8 +500,12 @@ func restPartError(at StoreSite, v Value) *errs.Error {
 
 // DeclaredTypeName is v's type as a declaration writes it — the "got" side of every refusal of a declared slot and
 // of a parameter reader: the static name (`bytes` for a frozen bytes, `function` for every kind of function), or,
-// for a type with none, the name its value reports.
+// for a type with none, the name its value reports. An enum element's type is its enum's name (`status`), as its
+// declaration writes it.
 func DeclaredTypeName(v Value) string {
+	if e, ok := EnumOf(v); ok {
+		return e.name
+	}
 	if got := StaticTypeName(v.Type); got != "" {
 		return got
 	}

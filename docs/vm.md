@@ -23,6 +23,8 @@ Each bytecode instruction has fixed size: 8 bytes total.
   variadic array, so a spread behaves the same at every call depth. A spread the callee does not accept raises
   the callee's recoverable `wrong_num_arguments`. `defer` with a spread argument is a compile error.
 - Maximum number of variables one closure captures is 65535 (`Op2` of `MakeClosure`). More is a compile error.
+- Maximum number of elements of one enum is 65536 (`core.MaxEnumElements`: an element's position is the `Op2` of
+  `LoadStaticEnum`). More is a compile error.
 - The operand stack holds `vm.DefaultStackSize` (2048) values unless the host passes another size to `vm.NewVM`.
   Each function's maximum stack depth is computed at compile time and checked before the function runs — on
   entry for a call, before the first instruction for the main function — so a body that needs more (a literal
@@ -242,7 +244,7 @@ little-endian:
   meaning (an operand layout, a moved or reused id or slot, a new field of `Bytecode`/`core.CompiledFunction` — its
   `core.FunctionProto` and `core.FuncInfo` included — or a change to an existing field of any of them or of
   `core.Static`, the envelope or gob format). A behaviour fix bumps nothing.
-  This engine's core version is 9.0.
+  This engine's core version is 10.0.
 - **host version** — `core.SetHostVersion`, the embedder's, by the same two rules for its own types, modules and
   grant policy. `0.0` means unset, which is legal only while no embedder type or module is registered.
 
@@ -360,6 +362,21 @@ entry itself, so every evaluation of one literal answers the same shared value, 
 carries each entry as its source; decoding compiles it again, and a source that does not compile is a decode error
 (`vm.ErrNotBytecode`).
 
+`Enums` holds one descriptor (`*core.Enum`: its name, where it is declared, and its element names in declaration
+order) per enum
+declaration of the program — a declaration in a function body included, however often the function runs — so an
+element's identity is its entry. An element is a value of the one type id `enum` (38) whose `Data` is its position
+and whose pointer is the entry. The bytecode carries each entry as its name, its location and its element names; decoding builds it once, and every
+value the decoded program makes points at that one entry, so its elements compare equal among themselves (and never
+with another decode's). A `TypeChecks` member naming an enum records its `Enums` index (`core.TypeMember.EnumIndex`);
+decoding points it at the entry again, and an index outside the pool is a decode error (`vm.ErrNotBytecode`). Two
+opcodes read the pool:
+
+| opcode | `Op1` | `Op2` | `Op3` | does |
+| --- | --- | --- | --- | --- |
+| `LoadStaticEnum` (76) | `bytecode.EnumType` (bit 0) | the element's position | the `Enums` index | pushes the element; with `EnumType`, the enum's namespace value instead — the operand `for … in status`, `x in status`, `len(status)`, `keys(status)` and `values(status)` take, which no other form produces |
+| `EnumConvert` (77) | — | — | the `Enums` index | replaces the top of the stack with the element its text names (`status(x)`), or raises `conversion` |
+
 `CompiledFunctions` holds one entry per function literal (and per imported source module's body): a
 `core.CompiledFunction` whose `*core.FunctionProto` carries everything static — with a nil `Free`:
 
@@ -389,7 +406,7 @@ records type ids (in the static pool's primitives) and builtin-function slots, s
 | --- | --- |
 | 0–15 | data-only primitives: `undefined` 0 (must be zero), `bool`, `byte`, `rune`, `int`, `float`, `date`; the rest reserved. Contiguous from 0: only these go into the static pool as primitives |
 | 16–31 | internal values and callables: value pointer, builtin function, builtin closure, compiled function, bound member, format spec |
-| 32–47 | heap scalars: `string`, `decimal`, `time`, `error`, `uuid`, `regex` |
+| 32–47 | heap scalars: `string`, `decimal`, `time`, `error`, `uuid`, `regex`, `enum` (38) |
 | 48–79 | containers: `array`, `dict`, `record`, `range`, `bytes`, `runes`; the rest reserved for planned containers and vectors |
 | 80–111 | iterators, each at its container's id + 32 |
 | 112–143 | builtin module types |
