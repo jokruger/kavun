@@ -623,3 +623,56 @@ func (s TypeSet) equalName(o TypeSet) string {
 	}
 	return name
 }
+
+// Holds reports whether v is of a type the set lists, exactly — the type test `x is T`: no conversion, no widening
+// (`true is int`, `1 is float`, `byte(1) is int` are false), an enum member by identity, `function` its four kinds,
+// `module` every module, a host type by its id. undefined is held by a set listing `undefined` (a test writes it as a
+// type: `x is int | undefined`) or by a soft set; Any holds every value. PURE by contract.
+func (s TypeSet) Holds(v Value) bool {
+	if s.Any {
+		return true
+	}
+	for _, m := range s.Members {
+		if m.holds(v) {
+			return true
+		}
+	}
+	return v.Type == value.Undefined && s.Soft
+}
+
+// CanHold reports whether a value o holds — the set being what the compiler knows of a type test's operand (a soft
+// set may also hold undefined) — can be of a type s lists (Holds): false only when no member of o is a type s lists —
+// an enum member by identity, beside the kind `enum` of every enum's elements. Any, a set with no member and a module
+// on either side answer true: nothing is proved.
+func (s TypeSet) CanHold(o TypeSet) bool {
+	if s.Any || o.Any || len(s.Members) == 0 || len(o.Members) == 0 {
+		return true
+	}
+	for _, a := range o.equalMembers() {
+		if a.IDs == TypeIDsOf(value.Undefined) && s.Soft {
+			return true
+		}
+		for _, b := range s.Members {
+			if membersOverlap(a, b) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// membersOverlap reports whether a value of member a can be of member b's type (CanHold).
+func membersOverlap(a, b TypeMember) bool {
+	if a.Module || b.Module {
+		return true
+	}
+	if a.enum != nil && b.enum != nil {
+		return a.enum == b.enum
+	}
+	for i := range a.IDs {
+		if a.IDs[i]&b.IDs[i] != 0 {
+			return true
+		}
+	}
+	return false
+}

@@ -208,6 +208,7 @@ func (c *Compiler) compileExpression(node ast.Expression, name string) (err erro
 		}
 
 	case *expression.Selector: // selector on RHS side
+		c.markOperandCalls(node.Expr)
 		if sym := c.enumNamed(node.Expr); sym != nil {
 			return c.compileEnumElement(node, sym) // status.pending
 		}
@@ -221,6 +222,7 @@ func (c *Compiler) compileExpression(node ast.Expression, name string) (err erro
 		}
 
 	case *expression.Index:
+		c.markOperandCalls(node.Expr)
 		if s, ok := node.Index.(*scalar.String); ok {
 			if err = c.checkModuleKeys(node.Expr, []ast.Node{node.Index}, []string{s.Value}, []bool{node.Soft}); err != nil {
 				return err
@@ -244,9 +246,11 @@ func (c *Compiler) compileExpression(node ast.Expression, name string) (err erro
 		return c.compileNameList(node)
 
 	case *expression.Slice:
+		c.markOperandCalls(node.Expr)
 		return c.compileSliceExpr(node)
 
 	case *expression.Range:
+		c.markOperandCalls(node.Low, node.High, node.Step)
 		return c.compileRangeExpr(node)
 
 	case *expression.Function:
@@ -261,6 +265,17 @@ func (c *Compiler) compileExpression(node ast.Expression, name string) (err erro
 		}
 		if id, sym := c.aliasCallee(node.Func); sym != nil {
 			return c.aliasValueError(id, sym, true) // `money(x)`: an alias converts nothing
+		}
+		if id, ok := node.Func.(*expression.Identifier); ok {
+			if _, _, found := c.symbolTable.Lookup(id.Name); !found {
+				var arg ast.Expression
+				if len(node.Args) == 1 && !node.Ellipsis.IsValid() {
+					arg = node.Args[0]
+				}
+				if err := c.removedTypeTestError(id, id.Name, true, arg, c.operandCalls[node]); err != nil {
+					return err // is_int(x): the type test x is int replaced it
+				}
+			}
 		}
 		if err = c.CompileNode(node.Func); err != nil {
 			return err
@@ -286,6 +301,7 @@ func (c *Compiler) compileExpression(node ast.Expression, name string) (err erro
 		}
 
 	case *expression.MethodCall:
+		c.markOperandCalls(node.Object)
 		if node.Soft {
 			return c.compileSoftMethodCall(node)
 		}
@@ -307,9 +323,13 @@ func (c *Compiler) compileExpression(node ast.Expression, name string) (err erro
 		}
 
 	case *expression.Unary:
+		c.markOperandCalls(node.Expr)
 		return c.compileUnaryExpr(node)
 
 	case *expression.Binary:
+		if node.Token != tokens.LAnd && node.Token != tokens.LOr { // `a && is_int(x)` reads as `a && x is int`
+			c.markOperandCalls(node.LHS, node.RHS)
+		}
 		return c.compileBinaryExpr(node)
 
 	case *expression.Conditional:
@@ -421,6 +441,9 @@ func (c *Compiler) compileBinaryExpr(node *expression.Binary) (err error) {
 	}
 	if node.Token == tokens.Fallback {
 		return c.compileFallback(node)
+	}
+	if node.Token == tokens.Is {
+		return c.compileTypeTest(node)
 	}
 	if node.Token == tokens.Equal || node.Token == tokens.NotEqual {
 		if err := c.functionLiteralOperand(node); err != nil {
@@ -3233,6 +3256,9 @@ func (c *Compiler) errorf(node ast.Node, format string, args ...any) error {
 func (c *Compiler) unresolvedError(node ast.Node, name string) error {
 	if name == "any" {
 		return c.errorf(node, "%s", anyValueMsg) // any(x): `any` exists in type position only
+	}
+	if err := c.removedTypeTestError(node, name, false, nil, false); err != nil {
+		return err // xs.keep_if(is_int): the type test x is int replaced it
 	}
 	h := ""
 	if name != "_" {

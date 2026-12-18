@@ -68,6 +68,7 @@ const (
 	slotResult      // a result of a result declaration
 	slotWholeResult // the one unnamed result of a function: `undefined` may stand there alone
 	slotAlias       // what a type alias stands for (`type number = int | float`)
+	slotTest        // the type of a type test (`x is int | undefined`): `undefined` is a type there
 )
 
 func (s typeSlot) String() string {
@@ -76,6 +77,8 @@ func (s typeSlot) String() string {
 		return "parameter"
 	case slotAlias:
 		return "type alias"
+	case slotTest:
+		return "type test"
 	}
 	return "variable"
 }
@@ -152,12 +155,15 @@ func typeExprRefusal(te *ast.TypeExpr, s typeSlot, name string) (node ast.Node, 
 		switch n.Name {
 		case "any":
 			if len(te.Names) > 1 {
-				if s == slotAlias {
+				if s == slotAlias || s == slotTest {
 					return te, "", anyMixMsg
 				}
 				return te, anyHint(name), anyMixMsg
 			}
 		case "undefined":
+			if s == slotTest {
+				break // a test has no slot to mark: `undefined` is the type of the value undefined
+			}
 			if s == slotAlias {
 				// an alias is no result declaration, and '?' belongs to a declared name
 				if len(te.Names) > 1 {
@@ -839,7 +845,7 @@ func (c *Compiler) staticType(e ast.Expression) (core.TypeSet, bool) {
 	case *expression.Binary:
 		switch n.Token {
 		case tokens.Equal, tokens.NotEqual, tokens.Less, tokens.LessEq, tokens.Greater, tokens.GreaterEq, tokens.In,
-			tokens.LAnd, tokens.LOr:
+			tokens.LAnd, tokens.LOr, tokens.Is:
 			return of(value.Bool)
 		}
 	case *expression.Conditional:

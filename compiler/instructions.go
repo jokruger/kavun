@@ -428,6 +428,12 @@ func NewLoadStaticEnumType(i int) bc.Instruction {
 	return bc.Instruction{Op: opcodes.LoadStaticEnum, Op1: bc.EnumType, Op3: uint32(i)}
 }
 
+// NewTypeTest replaces the top with whether it is of a type of the static TypeChecks entry index: the type test
+// `x is T`.
+func NewTypeTest(index int) bc.Instruction {
+	return bc.Instruction{Op: opcodes.TypeTest, Op3: uint32(index)}
+}
+
 // NewEnumConvert converts the top to an element of the static enum i, status(x).
 func NewEnumConvert(i int) bc.Instruction {
 	return bc.Instruction{Op: opcodes.EnumConvert, Op3: uint32(i)}

@@ -222,6 +222,8 @@ func (c *Compiler) resolveAliases(node ast.Node) error {
 		switch n := e.(type) {
 		case *expression.UnpackTarget:
 			sc.expand(n.Type, len(sc.decls))
+		case *expression.TypeOperand:
+			sc.expand(n.Type, len(sc.decls)) // x is number
 		case *expression.Function:
 			expandFunc(n.Type)
 		}

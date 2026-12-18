@@ -72,7 +72,7 @@ import (
 // function element against a value; `unique` and `dedup` raise on any function element.
 // - In a boolean context (`if f`, `if f then a else b`, `!f`, an operand of `&&` / `||` that is read, `is_true(f)`, a
 // test callback answering a function) a function raises `invalid_value`. Presence is `cb != undefined` or
-// `is_function(cb)`; a default is `cb ?= default_fn`.
+// `cb is function`; a default is `cb ?= default_fn`.
 //
 // ```go
 // f := func(x) { return x }
@@ -108,8 +108,9 @@ import (
 //kavun:type function
 
 // functionTypes marks the type ids of the four kinds of the Kavun type `function` — the one list that type_name
-// ("function"), is_function and the rules below read. A host-defined callable type is not one: it keeps its own type
-// name, its own Equal and IsTrue hooks, and is_callable is its unifier.
+// ("function") and the rules below read; the type name `function` (core/value/names.go), which the type test
+// `x is function` reads, lists the same four. A host-defined callable type is not one: it keeps its own type name, its
+// own Equal and IsTrue hooks, and is_callable is its unifier.
 var functionTypes = [256]bool{
 	value.CompiledFunction: true,
 	value.BuiltinFunction:  true,

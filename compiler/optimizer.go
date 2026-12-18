@@ -331,6 +331,8 @@ func (c *Compiler) foldWithEligibility(node ast.Node, eligible func(ast.Expressi
 		switch e.(type) {
 		case *composite.Array, *composite.Record:
 			return e, false
+		case *expression.TypeOperand:
+			return e, false // a type is no value: its test folds
 		}
 
 		v, ok := evalConstantExpr(e, fset)
@@ -428,7 +430,7 @@ func answersBool(e ast.Expression) bool {
 		return n.Token == tokens.Not
 	case *expression.Binary:
 		switch n.Token {
-		case tokens.Equal, tokens.NotEqual, tokens.Less, tokens.LessEq, tokens.Greater, tokens.GreaterEq, tokens.In:
+		case tokens.Equal, tokens.NotEqual, tokens.Less, tokens.LessEq, tokens.Greater, tokens.GreaterEq, tokens.In, tokens.Is:
 			return true
 		}
 	}

@@ -35,6 +35,7 @@ func (e *CompilerError) Error() string {
 
 // Compiler compiles the AST into a bytecode.
 type Compiler struct {
+	operandCalls    map[*expression.Call]bool // calls that are an operator's operand (markOperandCalls)
 	oc              *OptimizationConfig
 	sb              *StaticBuilder
 	file            *ast.SourceFile

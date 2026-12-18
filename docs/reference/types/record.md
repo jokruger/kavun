@@ -138,7 +138,7 @@ these also works on every other type that has the corresponding member:
 | `remove(r, k)` / `remove_in_place(r, k)` | field removal — non-mutating / mutating |
 | `is_view(r)` | whether `r` is borrowing another value's map (a `_view` result) |
 | `array(r)` | the entries, key-sorted: `[[k, v], ...]` |
-| `is_record(r)` / `is_immutable(r)` | type / storage predicates |
+| `r is record` / `is_immutable(r)` | the type test / the storage predicate |
 
 ```go
 r := {name: "Alice", age: 30}

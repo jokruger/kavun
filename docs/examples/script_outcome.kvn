@@ -39,12 +39,12 @@ defer func() {
 // ---------------------------------------------------------------------------
 // 1. Check the inputs. `require` raises kind "requirement" with the payload untouched.
 // ---------------------------------------------------------------------------
-require(is_record(input), {field: "input", reason: "not a record"})
-require(is_string(input.currency), {field: "currency", reason: "missing"})
+require(input is record, {field: "input", reason: "not a record"})
+require(input.currency is string, {field: "currency", reason: "missing"})
 require(input.currency == "EUR", {field: "currency", reason: "unsupported", got: input.currency})
 
 amount := input.amount.decimal(undefined)
-require(!is_undefined(amount), {field: "amount", reason: "not a number", got: input.amount})
+require(amount != undefined, {field: "amount", reason: "not a number", got: input.amount})
 require(amount > 0d, {field: "amount", reason: "must be positive", got: amount})
 require(input.customer.age >= 18, {field: "customer.age", reason: "under 18"})
 

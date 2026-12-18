@@ -1,6 +1,10 @@
 package parser
 
 import (
+	"fmt"
+	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/jokruger/kavun/ast"
@@ -8,6 +12,7 @@ import (
 	"github.com/jokruger/kavun/ast/statement"
 	"github.com/jokruger/kavun/core/token"
 	"github.com/jokruger/kavun/core/token/tokens"
+	"github.com/jokruger/kavun/core/value"
 	"github.com/jokruger/kavun/internal/ast/pos"
 	"github.com/jokruger/kavun/internal/hint"
 )
@@ -19,6 +24,12 @@ import (
 // reading, so `(a < b) == c` and `(!x) > 0` parse. The absence fallback `??` next to `&&`, `||`, a comparison or
 // `..` takes parentheses too: `a ?? b || c` reads `(a ?? b) || c` or `a ?? (b || c)`; and so does an arithmetic or
 // bitwise operation as a range bound: `1..n+1` reads `1..(n+1)` or `(1..n)+1` (checkMixes).
+//
+// The type test `x is T` is a comparison here: it does not chain (`x is int is bool`, `x is int == true`), takes no
+// unparenthesized '!' operand (`!x is int`) and no unparenthesized '??' (`a ?? b is int`). Its right operand is a type
+// expression, which ends at its last name, so an operator after it would take the whole test as its operand —
+// `x is int & y > 0` reads `(x is int) & (y > 0)` to one reader and something else to the next: an operator after a
+// type test takes parentheses (checkAfterTypeTest).
 
 const (
 	// notInOp stands for `not in` in a comparisonChain: the parser desugars it to !(a in b), so the chain records
@@ -34,13 +45,21 @@ const (
 
 	// fallbackAssignMsg refuses `x ??= v`: the conditional assignment is `x ?= v` (x = x ?? v)
 	fallbackAssignMsg = "there is no '??=' operator"
+
+	// typeTestOperandMsg refuses an operator right after a type test (`x is int + 1`, `x is int & y`): the test's type
+	// ends at its last name, so the operator would take the whole test as its operand
+	typeTestOperandMsg = "a type test is an operand of '%s' only in parentheses"
+	// isNotMsg refuses `x is not T`: a type test is negated with '!', `!(x is T)`
+	isNotMsg = "there is no 'is not': a type test is negated with '!'"
+	// isValueHint is the hint of a value written as the type of a test (`x is 1`)
+	isValueHint = "'is' tests a type (x is int): compare a value with =="
 )
 
 // isComparison reports whether op is a comparison operator: the precedence-3 set `==` `!=` `<` `<=` `>` `>=` `in`
-// (`not in` is parsed apart, see continueBinaryExpr).
+// and the type test `is` (`not in` is parsed apart, see continueBinaryExpr).
 func isComparison(op token.Token) bool {
 	switch op {
-	case tokens.Equal, tokens.NotEqual, tokens.Less, tokens.LessEq, tokens.Greater, tokens.GreaterEq, tokens.In:
+	case tokens.Equal, tokens.NotEqual, tokens.Less, tokens.LessEq, tokens.Greater, tokens.GreaterEq, tokens.In, tokens.Is:
 		return true
 	}
 	return false
@@ -275,7 +294,7 @@ func (p *Parser) chainHint(c *comparisonChain) string {
 			eq++
 		case tokens.NotEqual:
 			ne++
-		case tokens.In, notInOp:
+		case tokens.In, notInOp, tokens.Is:
 			in++
 		default:
 			order++
@@ -307,12 +326,21 @@ func (p *Parser) chainHint(c *comparisonChain) string {
 // and compared with `==` / `!=` — `a in xs == true` → `(a in xs) == true`, `true == a in xs` → `true == (a in xs)`,
 // `a in xs == b in ys` → `(a in xs) == (b in ys)` (D-36's three-operator shape, `in` counted as a comparison). No
 // hint where that is not one reading: two `in` comparisons sharing an operand (`a in b in c`), an `in` next to an
-// order comparison (`a in xs < b`), or any other mix.
+// order comparison (`a in xs < b`), or any other mix. A type test `x is T` counts as an `in`, and two comparisons
+// starting with one have one reading, since a type is no operand: `x is int is bool` → `(x is int) is bool`,
+// `x is int < 1` → `(x is int) < 1`.
 func (p *Parser) inChainHint(c *comparisonChain, terms []span) string {
-	isIn := func(op token.Token) bool { return op == tokens.In || op == notInOp }
+	isIn := func(op token.Token) bool { return op == tokens.In || op == notInOp || op == tokens.Is }
 	isEq := func(op token.Token) bool { return op == tokens.Equal || op == tokens.NotEqual }
 	ops := c.ops
 	switch {
+	case len(ops) == 2 && ops[0] == tokens.Is:
+		if op, ok := c.operands[1].(*expression.TypeOperand); ok && len(op.Type.Names) > 1 {
+			return "" // `x is int | y > 0`: the '|' may have meant the bitwise or — `(x is int) | (y > 0)`
+		}
+		return p.renderHint(terms, func(t func(int) string) string {
+			return "parenthesize: (" + t(0) + " is " + t(1) + ") " + opText(ops[1]) + " " + t(2)
+		})
 	case len(ops) == 2 && isIn(ops[0]) && isEq(ops[1]):
 		return p.renderHint(terms, func(t func(int) string) string {
 			return "parenthesize: (" + t(0) + " " + opText(ops[0]) + " " + t(1) + ") " + opText(ops[1]) + " " + t(2)
@@ -390,10 +418,19 @@ func bitwiseOps(e ast.Expression, out *[]*expression.Binary) {
 }
 
 // notLeftHint is the hint of `!x op y` (D-28): both readings, `!(x op y)` and `(!x) op y`. A '!' on the right too is
-// written in parentheses; a '!' whose own operand is a '!' gets no hint (`!!x > 0` has three readings).
+// written in parentheses; a '!' whose own operand is a '!' gets no hint (`!!x > 0` has three readings). A type test
+// `!x is T` has one reading worth writing, `!(x is T)`: `(!x) is T` tests a bool, which is known.
 func (p *Parser) notLeftHint(n *expression.Unary, op token.Token, rhs ast.Expression) string {
 	if _, ok := bareNot(n.Expr); ok {
 		return ""
+	}
+	if op == tokens.Is {
+		if t, ok := rhs.(*expression.TypeOperand); ok && t.SoftPos.IsValid() {
+			return "" // `!(x is ?int)` is refused again: the '?' is the compiler's to hint
+		}
+		return p.renderHint([]span{exprSpan(n.Expr), exprSpan(rhs)}, func(t func(int) string) string {
+			return "write !(" + t(0) + " is " + t(1) + ")"
+		})
 	}
 	y := exprSpan(rhs)
 	rn, rhsNot := bareNot(rhs)
@@ -633,4 +670,126 @@ func (p *Parser) fallbackHint(m fallbackMixNode) string {
 		}
 		return "parenthesize: " + l + " " + opText(m.op) + " " + r
 	})
+}
+
+// parseTypeOperand parses the right operand of the type test `lhs is T`, after `is`: a type expression, names joined
+// by '|'. A '?' before a name is kept for the compiler, which refuses it with its hint (`x is ?int` → `x is int |
+// undefined`). `lhs is not T` is refused here: a type test is negated with '!', and the hint writes `!(lhs is T)`
+// where lhs needs no parentheses of its own inside it.
+func (p *Parser) parseTypeOperand(lhs ast.Expression) *expression.TypeOperand {
+	notAt := pos.NoPos
+	if p.token == tokens.NotKw {
+		notAt = p.pos
+		p.next()
+	}
+	op := &expression.TypeOperand{Type: &ast.TypeExpr{}}
+	if !p.isTypeStart() && p.token != tokens.Question {
+		// `x is 1`, `x is "a"`: a value where the type is written
+		p.errorHint(p.pos, p.expectedMsg(p.pos, "type name"), p.typeOperandHint(lhs))
+	}
+	for {
+		if p.token == tokens.Question {
+			if !op.SoftPos.IsValid() {
+				op.SoftPos = p.pos
+			}
+			p.next()
+		}
+		op.Type.Names = append(op.Type.Names, p.parseTypeName())
+		if p.token != tokens.Or {
+			break
+		}
+		p.next()
+	}
+	if notAt.IsValid() {
+		h := ""
+		if !op.SoftPos.IsValid() && !needsParens(lhs) {
+			h = p.renderHint([]span{exprSpan(lhs), exprSpan(op)}, func(t func(int) string) string {
+				return "write !(" + t(0) + " is " + t(1) + ")"
+			})
+		}
+		p.errorHint(notAt, isNotMsg, h)
+	}
+	return op
+}
+
+// needsParens reports whether e, written as the left operand of a type test inside `!( … )`, would be read another
+// way: a comparison, '&&', '||', '??', a '!' operand or a conditional value.
+func needsParens(e ast.Expression) bool {
+	switch x := e.(type) {
+	case *expression.Binary:
+		return x.Token.Precedence() <= 4
+	case *expression.Unary:
+		return x.Token == tokens.Not
+	case *expression.Conditional:
+		return true
+	}
+	return false
+}
+
+// checkAfterTypeTest refuses an operator right after the type test t (`x is int + 1`, `x is int & y > 0`, `x is int
+// ?? false`): the test's type ends at its last name, so the operator would take the whole test as its left operand,
+// which a reader of `x is int & y > 0` does not expect. Parenthesized, the test is one operand: `(x is int) & (y >
+// 0)`. A comparison after it is a chain (checkComparisons), `&&` / `||` join tests as they join comparisons. The hint
+// parenthesizes the test, except before `&` `|` `^`: what follows is not parsed yet, and `(x is int) & y > 0` would
+// be the one comparison `((x is int) & y) > 0` — the writer's `(y > 0)` cannot be seen from here.
+func (p *Parser) checkAfterTypeTest(t *expression.Binary) {
+	op := p.token
+	if op.Precedence() <= 3 && op != tokens.DotDot {
+		return
+	}
+	h := ""
+	bitwise := op == tokens.And || op == tokens.Or || op == tokens.Xor
+	if !bitwise && !needsParens(t.LHS) && len(p.mixes(t)) == 0 { // `a == x is int + 1`, `a ?? b..c is int + 1`: fix that first
+		h = p.renderHint([]span{exprSpan(t)}, func(t func(int) string) string {
+			return "parenthesize the type test: (" + t(0) + ")"
+		})
+	}
+	p.errorHint(p.pos, fmt.Sprintf(typeTestOperandMsg, op.String()), h)
+}
+
+// typeNamesText matches the text of type names joined by '|' (`int | float`, `fs.file`).
+var typeNamesText = regexp.MustCompile(`^\s*[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?(\s*\|\s*[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?)*\s*$`)
+
+// typeOperandHint is the hint of a type test whose type operand does not start with a type name (the current token):
+// `x is (int | float)` → the names without the parentheses; `x is "int"` naming a builtin type → the name; a value
+// (`x is 1`, `x is "a"`, `x is true`) → compare it with `==`; anything else (`x is func`, `x is []`) none. The test is
+// written from the source, and only when its left operand stands as it is (needsParens).
+func (p *Parser) typeOperandHint(lhs ast.Expression) string {
+	write := func(types string) string {
+		if needsParens(lhs) {
+			return ""
+		}
+		return p.renderHint([]span{exprSpan(lhs)}, func(t func(int) string) string { return "write " + t(0) + " is " + types })
+	}
+	switch p.token {
+	case tokens.LParen:
+		src := p.scanner.src
+		from := p.file.Offset(p.pos) + 1
+		if from > len(src) {
+			return ""
+		}
+		end := strings.IndexByte(string(src[from:]), ')')
+		if end < 0 || !typeNamesText.Match(src[from:from+end]) {
+			return ""
+		}
+		names := strings.Split(string(src[from:from+end]), "|")
+		for i, n := range names {
+			names[i] = strings.TrimSpace(n)
+			if names[i] == "enum" || names[i] == "any" && len(names) > 1 || slices.Contains(names[:i], names[i]) {
+				return "" // the names written would be refused as a type
+			}
+		}
+		if h := write(strings.Join(names, " | ")); h != "" {
+			return hint.Fit(h + ": a type expression takes no parentheses")
+		}
+		return ""
+	case tokens.String:
+		if name, err := strconv.Unquote(p.tokenLit); err == nil && name != "enum" && value.IsBuiltinTypeName(name) {
+			return write(name)
+		}
+		return isValueHint
+	case tokens.Int, tokens.Float, tokens.Char, tokens.True, tokens.False:
+		return isValueHint
+	}
+	return ""
 }

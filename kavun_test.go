@@ -1683,7 +1683,7 @@ func TestFallback(t *testing.T) {
 		expectRun(t, `out = [false ?? 1, "" ?? 1, [] ?? 1, 0.0 ?? 1]`, opts(), ARR{false, "", ARR{}, 0.0})
 		expectRun(t, `out = undefined ?? undefined`, opts(), core.Undefined)
 		// an error VALUE on the left is not undefined: it is the result
-		expectRun(t, `out = is_error(error("e") ?? 1)`, opts(), true)
+		expectRun(t, `out = (error("e") ?? 1) is error`, opts(), true)
 		expectRun(t, `e := error("e"); out = (e ?? 1) == e`, opts(), true)
 		// a part that may be missing: the soft read answers undefined; a strict read still raises on a miss
 		expectRun(t, `d := {a: 1}; out = [d.?k ?? 1, d.?a ?? 2, d[?"k"] ?? 3, d[?"a"] ?? 4]`, opts(), ARR{1, 1, 3, 1})
@@ -4142,7 +4142,7 @@ func TestDate(t *testing.T) {
 	t.Run("literal and construction", func(t *testing.T) {
 		expectRun(t, `out = d"2026-01-31".string()`, nil, "2026-01-31")
 		expectRun(t, `out = type_name(d"2026-01-31")`, nil, "date")
-		expectRun(t, `out = [is_date(d"2026-01-31"), is_date(t"2026-01-31T00:00:00Z"), is_date("2026-01-31")]`, nil, ARR{true, false, false})
+		expectRun(t, `xs := [d"2026-01-31", t"2026-01-31T00:00:00Z", "2026-01-31"]; out = [xs[0] is date, xs[1] is date, xs[2] is date]`, nil, ARR{true, false, false})
 		expectRun(t, `out = date("2026-01-31") == d"2026-01-31"`, nil, true)
 		expectRun(t, `out = date("31/01/2026", "%d/%m/%Y") == d"2026-01-31"`, nil, true)
 		expectRun(t, `out = "31/01/2026".parse_date("%d/%m/%Y") == d"2026-01-31"`, nil, true)
@@ -4257,7 +4257,7 @@ func TestUUID(t *testing.T) {
 	const canon = "f81d4fae-7dec-11d0-a765-00a0c91e6bf6"
 	t.Run("construction and text", func(t *testing.T) {
 		expectRun(t, `out = type_name(uuid())`, nil, "uuid")
-		expectRun(t, `out = [is_uuid(uuid()), is_uuid("`+canon+`"), is_uuid(b"\x00" * 16)]`, nil, ARR{true, false, false})
+		expectRun(t, `xs := [uuid(), "`+canon+`", b"\x00" * 16]; out = [xs[0] is uuid, xs[1] is uuid, xs[2] is uuid]`, nil, ARR{true, false, false})
 		expectRun(t, `out = uuid().string()`, nil, "00000000-0000-0000-0000-000000000000")
 		// the four spellings, in any case, read the same value; rendering is always canonical lowercase
 		for _, s := range []string{canon, "F81D4FAE-7DEC-11D0-A765-00A0C91E6BF6", "{f81d4fae-7dec-11d0-a765-00a0c91e6bf6}",
@@ -4637,7 +4637,7 @@ func TestRegex(t *testing.T) {
 		expectError(t, `regex("").replace("a" * 1000, "$0" * 10000000)`, nil, "invalid_value: (replace) expansion would exceed the replacement size limit")
 		// the ceiling is a declared, argument-driven limit: recoverable
 		expectRun(t, `try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }
-			e := try(() => regex("a").replace("a" * 200000, "$0" * 40000)); out = [is_error(e), e.kind()]`, nil, ARR{true, "invalid_value"})
+			e := try(() => regex("a").replace("a" * 200000, "$0" * 40000)); out = [e is error, e.kind()]`, nil, ARR{true, "invalid_value"})
 		// a rune or a byte as repl reads as its text
 		expectRun(t, `out = [regex("x").replace(u"axa", 'y'), re"x".replace("axa", byte(98))]`, nil, ARR{[]rune("aya"), "aba"})
 	})
@@ -8532,27 +8532,21 @@ func TestBuiltinFunctionBytes(t *testing.T) {
 }
 
 func TestBuiltinFunctionIs(t *testing.T) {
-	expectRun(t, `out = is_error(error(1))`, nil, true)
-	expectRun(t, `out = is_error(1)`, nil, false)
-
-	expectRun(t, `out = is_undefined(undefined)`, nil, true)
-	expectRun(t, `out = is_undefined(error(1))`, nil, false)
-
-	// is_function
-	expectRun(t, `out = is_function(1)`, nil, false)
-	expectRun(t, `out = is_function(func() {})`, nil, true)
-	expectRun(t, `out = is_function(func(x) { return x })`, nil, true)
-	expectRun(t, `out = is_function(len)`, nil, true)                                               // builtin function
-	expectRun(t, `a := func(x) { return func() { return x } }; out = is_function(a)`, nil, true)    // function
-	expectRun(t, `a := func(x) { return func() { return x } }; out = is_function(a(5))`, nil, true) // closure
-	expectRun(t, `out = is_function("ab".upper)`, nil, true)                                        // bound member
-	expectRun(t, `out = is_function(import("math").cbrt)`, nil, true)                               // module function
-	expectRun(t, `out = is_function(f)`,
+	// the type test x is function: every kind of function (TestTypeTest covers the other types)
+	expectRun(t, `x := 1; out = x is function`, nil, false)
+	expectRun(t, `out = func() {} is function`, nil, true)
+	expectRun(t, `out = func(x) { return x } is function`, nil, true)
+	expectRun(t, `out = len is function`, nil, true)                                               // builtin function
+	expectRun(t, `a := func(x) { return func() { return x } }; out = a is function`, nil, true)    // function
+	expectRun(t, `a := func(x) { return func() { return x } }; out = a(5) is function`, nil, true) // closure
+	expectRun(t, `out = "ab".upper is function`, nil, true)                                        // bound member
+	expectRun(t, `out = import("math").cbrt is function`, nil, true)                               // module function
+	expectRun(t, `out = f is function`,
 		Opts().Symbol("f", core.NewBuiltinClosureValue("f", core.SignatureOf(0, false),
 			func(core.VM, []core.Value) (core.Value, error) { return core.Undefined, nil })).Skip2ndPass(),
 		true) // builtin closure
 
-	expectRun(t, `out = is_function(x)`,
+	expectRun(t, `out = x is function`,
 		Opts().Symbol("x", kavun.MustValueOf([]string{"foo", "bar"})).Skip2ndPass(),
 		false) // user object
 
@@ -10235,6 +10229,239 @@ func TestEqualityDeclaredTypes(t *testing.T) {
 	})
 }
 
+// TestTypeTest pins the type test `x is T` (docs/language.md § The type test): exact — no widening, an enum by
+// identity, `function` its four kinds, a host or module-owned type by its id, `undefined` a type —, a comparison in
+// precedence (P-27), a compile error when it can never be true of the operand's declared type (P-33), and the removed
+// is_T builtins refused with a hint that writes the test. Every run is at O0 and O3; every refusal at O0 to O3.
+func TestTypeTest(t *testing.T) {
+	const st = "type status = enum { pending, shipped }\n"
+	// both runs src at O0 and at O3
+	both := func(t *testing.T, src string, opts *testOpts, want any) {
+		t.Helper()
+		if opts == nil {
+			opts = Opts()
+		}
+		expectRun(t, src, opts, want)
+		expectRun(t, src, opts.Optimize(compiler.O3()), want)
+	}
+	never := func(l, r string) string {
+		return "'is' tests " + l + " for " + r + ": a value of " + l + " is never a value of " + r
+	}
+
+	t.Run("exact", func(t *testing.T) {
+		// literals of the type: always true, allowed
+		both(t, `out = [1 is int, 1.5 is float, 1d is decimal, "a" is string, u"a" is runes, b"a" is bytes, 'a' is rune, true is bool]`,
+			nil, ARR{true, true, true, true, true, true, true, true})
+		both(t, `out = [byte(1) is byte, [] is array, {} is record, dict() is dict, 0..2 is range, error(1) is error, re"a" is regex]`,
+			nil, ARR{true, true, true, true, true, true, true})
+		both(t, `out = [d"2024-01-02" is date, t"2024-01-02T00:00:00Z" is time, uuid("00000000-0000-0000-0000-000000000000") is uuid]`,
+			nil, ARR{true, true, true})
+		// no widening: a value a slot would take converted is not of the slot's type
+		both(t, `xs := [true, byte(1), 1, 'a', 1]; out = [xs[0] is int, xs[1] is int, xs[2] is float, xs[3] is string, xs[4] is decimal]`,
+			nil, ARR{false, false, false, false, false})
+		both(t, `x := "a"; out = [x is string, x is runes, x is bytes, x is rune]`, nil, ARR{true, false, false, false})
+		// a view is of its type
+		both(t, `xs := [1, 2, 3]; out = xs.slice_view(0, 1) is array`, nil, true)
+	})
+
+	t.Run("type expressions", func(t *testing.T) {
+		both(t, `xs := [1, 1.5, "a", undefined]; out = xs.map(v => v is int | float)`, nil, ARR{true, true, false, false})
+		both(t, "type numeric = int | float | decimal\nxs := [1, 1.5, 1d, \"1\"]; out = xs.map(v => v is numeric)", nil, ARR{true, true, true, false})
+		both(t, `xs := [undefined, 0, false]; out = xs.map(v => v is undefined)`, nil, ARR{true, false, false})
+		both(t, `xs := [1, undefined]; out = xs.map(v => v is int | undefined)`, nil, ARR{true, true})
+		both(t, `x := 1; out = x is any`, nil, true)
+		both(t, `xs := [1, "a"]; out = xs.keep_if(_ is string)`, nil, ARR{"a"})
+	})
+
+	t.Run("enums", func(t *testing.T) {
+		both(t, st+`xs := [status.pending, "pending", 0]; out = xs.map(v => v is status)`, nil, ARR{true, false, false})
+		// identity: an enum of the same name declared elsewhere is another type
+		both(t, st+"x := status.pending\nf := func(v) { type status = enum { pending }; return [v is status, status.pending is status] }\nout = f(x)",
+			nil, ARR{false, true})
+		both(t, st+"type color = enum { pending }\nxs := [color.pending]; out = [xs[0] is status, xs[0] is color, xs[0] is status | color]",
+			nil, ARR{false, true, true})
+	})
+
+	t.Run("same-named enums", func(t *testing.T) {
+		// each declaration is its own type, also in the static pool's checks (shared only by identity): run at O0
+		// and O3, and again after an Encode / DecodeCompiled round trip
+		run := func(t *testing.T, src, want string) {
+			t.Helper()
+			for _, oc := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O3()} {
+				s := kavun.NewScript([]byte(src), "out")
+				s.SetOptimizationConfig(oc)
+				c, err := s.Compile()
+				require.NoError(t, err, src)
+				require.NoError(t, c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)), src)
+				require.Equal(t, want, c.MustGet("out").String(), src)
+				var buf bytes.Buffer
+				require.NoError(t, c.Encode(&buf, nil))
+				d, err := kavun.DecodeCompiled(&buf, nil)
+				require.NoError(t, err)
+				require.NoError(t, d.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)), src)
+				require.Equal(t, want, d.MustGet("out").String(), src)
+			}
+		}
+		// an outer test, then an inner enum of the same name tested in a function
+		run(t, "type status = enum { a, b }\nx := [status.a][0] is status\n"+
+			"g := func() { type status = enum { a }; return [status.a][0] is status }\nout = [x, g()]", "[true, true]")
+		// two functions, each testing its own enum
+		run(t, "f := func() { type status = enum { a, b }; return [status.a][0] is status }\n"+
+			"g := func() { type status = enum { c }; return [status.c][0] is status }\nout = [f(), g()]", "[true, true]")
+		// typed variables and parameters
+		run(t, "f := func() { type status = enum { a, b }; status v = [status.a][0]; return v }\n"+
+			"g := func() { type status = enum { c }; status v = [status.c][0]; return v }\nout = [f(), g()]", "[status.a, status.c]")
+		run(t, "f := func() { type status = enum { a, b }; h := func(status v) { return v }; return h(status.b) }\n"+
+			"g := func() { type status = enum { c }; h := func(status v) { return v }; return h(status.c) }\nout = [f(), g()]", "[status.b, status.c]")
+		// and the other enum's element is refused, by identity
+		run(t, "type status = enum { a }\nx := status.a\n"+
+			"g := func(v) { type status = enum { a }; return v is status }\nout = [g(x), x is status]", "[false, true]")
+	})
+
+	t.Run("functions, modules, host types", func(t *testing.T) {
+		both(t, `f := func(x) { return func() { return x } }; out = [f is function, f(1) is function, len is function, "a".upper is function]`,
+			nil, ARR{true, true, true, true})
+		both(t, `m := import("math"); out = [m is module, m.cbrt is function, m is record]`, nil, ARR{true, true, false})
+		both(t, `out = [x is box, x is int, x is int | box]`, Opts().Symbol("x", NewBoxValue(core.IntValue(1))).Skip2ndPass(),
+			ARR{true, false, true})
+		both(t, `out = [x is function, x is array]`, Opts().Symbol("x", kavun.MustValueOf([]string{"a"})).Skip2ndPass(),
+			ARR{false, true})
+		both(t, `fin := import("fin"); xs := [fin.year_fraction(), 1d]; out = [xs[0] is fin.year_fraction, xs[1] is fin.year_fraction]`,
+			nil, ARR{true, false})
+	})
+
+	t.Run("precedence", func(t *testing.T) {
+		both(t, `x := 1; y := "a"; out = x is int && y is string`, nil, true)
+		both(t, `x := 1; out = !(x is string) || false`, nil, true)
+		both(t, `x := 1; out = (x is int) == true`, nil, true)
+		both(t, `x := 1; out = x + 1 is int`, nil, true)
+		both(t, `x := 1; out = if x is int then "int" else "other"`, nil, "int")
+		both(t, `d := {}; out = (d.?n ?? 0) is int`, nil, true)
+	})
+
+	t.Run("typed operands", func(t *testing.T) {
+		// always true is allowed; a union narrows by the test; undeclared operands answer at run time
+		both(t, `int x = 1; out = x is int`, nil, true)
+		both(t, `int | string id = "a"; out = if id is int then id + 1 else id + "!"`, nil, "a!")
+		both(t, `int ?x; out = [x is int, x is undefined, x is int | undefined]`, nil, ARR{false, true, true})
+		both(t, `f := func(int | float v) { return v is float }; out = [f(1), f(1.5)]`, nil, ARR{false, true})
+		both(t, `any v = 1; out = v is string`, nil, false)
+		both(t, `x := 1; out = x is string`, nil, false)
+		both(t, `xs := [1]; out = xs[0] is string`, nil, false)
+	})
+
+	t.Run("refused: never true", func(t *testing.T) {
+		expectCompileRefused(t, `int x = 1; out := x is string`, never("int", "string"), "", "1:21")
+		expectCompileRefused(t, `out := 1 is float`, never("int", "float"), "", "")
+		expectCompileRefused(t, `out := true is int`, never("bool", "int"), "", "")
+		expectCompileRefused(t, `out := "a" is runes`, never("string", "runes"), "", "")
+		expectCompileRefused(t, `int x = 1; out := x is undefined`, never("int", "undefined"), "", "")
+		expectCompileRefused(t, `int ?x; out := x is string`, never("int (may be undefined)", "string"), "", "")
+		expectCompileRefused(t, `int | float x = 1; out := x is string | bool`, never("int | float", "string | bool"), "", "")
+		expectCompileRefused(t, `f := func(int x) { return x is string }`, never("int", "string"), "", "")
+		expectCompileRefused(t, st+`out := status.pending is int`, never("status", "int"), "", "")
+		expectCompileRefused(t, st+"type color = enum { pending }\nstatus s = status.pending; out := s is color", never("status", "color"), "", "")
+		expectCompileRefused(t, st+"status x = status.pending\nf := func() {\n\ttype status = enum { pending }\n\treturn x is status\n}",
+			never("status (declared at (main):1:6)", "status (declared at (main):4:7)"), "", "5:11")
+		// wherever it is written: in dead code too
+		expectCompileRefused(t, "int x = 1\nif false { out := x is string }", never("int", "string"), "", "2:21")
+	})
+
+	t.Run("refused: the type operand", func(t *testing.T) {
+		// '?' is a declaration's mark: the hint writes undefined as a type, and following it compiles
+		expectCompileRefused(t, `x := 1; out := x is ?int`,
+			"'?' marks a declared name that may have no value: a type test lists 'undefined' as a type", "write x is int | undefined", "")
+		both(t, `x := 1; out = x is int | undefined`, nil, true)
+		expectCompileRefused(t, `x := 1; out := x is ?int | string`,
+			"'?' marks a declared name that may have no value: a type test lists 'undefined' as a type", "write x is int | string | undefined", "")
+		both(t, `x := 1; out = x is int | string | undefined`, nil, true)
+		// no hint where the written form would be refused as never true
+		expectCompileRefused(t, `int n = 1; out := n is ?string`,
+			"'?' marks a declared name that may have no value: a type test lists 'undefined' as a type", "", "")
+		expectCompileRefused(t, `x := 1; out := x is enum`,
+			"'enum' is no type a script writes: an enum is declared type name = enum { … }, and its name is the type", "", "")
+		expectCompileRefused(t, `x := 1; out := x is itn`, "unknown type 'itn'", "did you mean int?", "")
+		expectCompileRefused(t, `x := 1; out := x is int | int`, "type 'int' is written twice: a type expression lists each type once", "write int", "")
+		both(t, `x := 1; out = x is int`, nil, true)
+		expectCompileRefused(t, `x := 1; out := x is any | int`, "'any' takes no other type: it accepts every value", "", "")
+		// the parse errors (TestParseComparisonChain has the full set)
+		expectCompileRefused(t, `x := 1; out := x is int is bool`, "comparisons do not chain", "parenthesize: (x is int) is bool", "")
+		expectCompileRefused(t, `x := 1; out := x is int == true`, "comparisons do not chain", "parenthesize: (x is int) == true", "")
+		expectCompileRefused(t, `x := 1; out := !x is int`, "a '!' operand of a comparison takes parentheses", "write !(x is int)", "")
+		expectCompileRefused(t, `x := 1; out := x is not int`, "there is no 'is not': a type test is negated with '!'", "write !(x is int)", "")
+		expectCompileRefused(t, `x := 1; y := true; out := x is int & y`, "a type test is an operand of '&' only in parentheses", "", "")
+		expectCompileRefused(t, `x := 1; out := x is int ?? false`, "a type test is an operand of '??' only in parentheses", "parenthesize the type test: (x is int)", "")
+		both(t, `x := 1; y := true; out = [(x is int) is bool, (x is int) == true, !(x is int), (x is int) & y, (x is int) ?? false]`, nil, ARR{true, true, false, true, true})
+		expectCompileRefused(t, `x := 1; out := x is 1`, "expected type name, found 1", "'is' tests a type (x is int): compare a value with ==", "")
+		// a type written as a value or in parentheses: the hint writes the test
+		expectCompileRefused(t, `x := 1; out := x is "int"`, `expected type name, found "int"`, "write x is int", "")
+		expectCompileRefused(t, `x := 1; out := x is (int | float)`, "expected type name, found '('",
+			"write x is int | float: a type expression takes no parentheses", "")
+		both(t, `x := 1; out = [x is int, x is int | float]`, nil, ARR{true, true})
+		expectCompileRefused(t, `x := 1; out := x is func`, "expected type name, found 'func'", "", "")
+		// a '|' meant as the operator: the hint writes the test parenthesized where y may be a bool
+		expectCompileRefused(t, `x := 1; y := true; out := x is int | y`, "unknown type 'y'", "'|' in a type test joins types: (x is int) | y", "")
+		both(t, `x := 1; y := true; out = (x is int) | y`, nil, true)
+		expectCompileRefused(t, `x := 1; int y = 2; out := x is int | y`, "unknown type 'y'", "", "")
+		expectCompileRefused(t, `x := 1; y := 2; out := x is int | y > 0`, "comparisons do not chain", "", "")
+		expectCompileRefused(t, `x := 1; out := !x is ?int`, "a '!' operand of a comparison takes parentheses", "", "")
+	})
+
+	t.Run("is is a keyword", func(t *testing.T) {
+		expectCompileRefused(t, `is := 1`, "expected statement, found 'is'", "", "")
+		expectCompileRefused(t, `r := {is: 1}`, "expected record key, found 'is'", "", "")
+		expectCompileRefused(t, `r := {"is": 1}; out := r.is`, "expected selector, found 'is'", `a keyword is no selector: write r["is"]`, "")
+		expectCompileRefused(t, `r := {"is": 1}; out := r.?in`, "expected selector, found 'in'", `a keyword is no selector: write r[?"in"]`, "")
+		both(t, `r := {"is": 1}; out = [r["is"], r[?"in"]]`, nil, ARR{1, nil})
+	})
+
+	t.Run("removed builtins", func(t *testing.T) {
+		names := hint.RemovedTypeTests()
+		require.Equal(t, 19, len(names))
+		for _, name := range names {
+			typ, ok := hint.RemovedTypeTest(name)
+			require.True(t, ok, name)
+			// a call of one argument: the hint writes the test from it, and following it runs
+			src := `xs := [1]; out := ` + name + `(xs[0])`
+			expectCompileRefused(t, src, "unresolved reference '"+name+"'", "use the type test: xs[0] is "+typ, "")
+			both(t, `xs := [1]; out = xs[0] is `+typ, nil, typ == "int")
+			// a reference: a function of the test
+			expectCompileRefused(t, `out := [1].keep_if(`+name+`)`, "unresolved reference '"+name+"'", "use the type test: x => x is "+typ, "")
+			both(t, `out = [1].keep_if(x => x is `+typ+`)`, nil, map[bool]ARR{true: {1}, false: {}}[typ == "int"])
+		}
+		// the operand written as it is, parenthesized where the test needs it
+		expectCompileRefused(t, `x := 1; out := is_int(x + 1)`, "unresolved reference 'is_int'", "use the type test: (x + 1) is int", "")
+		both(t, `x := 1; out = (x + 1) is int`, nil, true)
+		// a call that is an operator's operand: the test in parentheses, so it reads in place as the call did
+		for _, tc := range []struct {
+			src, followed string
+			want          any
+		}{
+			{`out := !is_int(x)`, `out = !(x is int)`, false},
+			{`out := is_int(x) == true`, `out = (x is int) == true`, true},
+			{`out := 1 == is_int(x)`, `out = 1 == (x is int)`, true},
+			{`out := is_int(x).string()`, `out = (x is int).string()`, "true"},
+			{`out := is_int(x) ?? false`, `out = (x is int) ?? false`, true},
+		} {
+			expectCompileRefused(t, "xs := [1]; x := xs[0]; "+tc.src, "unresolved reference 'is_int'", "use the type test: (x is int)", "")
+			both(t, "xs := [1]; x := xs[0]; "+tc.followed, nil, tc.want)
+		}
+		// a whole argument, condition or && / || operand stays bare
+		expectCompileRefused(t, `xs := [1]; x := xs[0]; out := true && is_int(x)`, "unresolved reference 'is_int'", "use the type test: x is int", "")
+		both(t, `xs := [1]; x := xs[0]; out = true && x is int`, nil, true)
+		expectCompileRefused(t, `xs := [1]; x := xs[0]; out := [!(is_int(x))]`, "unresolved reference 'is_int'", "use the type test: x is int", "")
+		both(t, `xs := [1]; x := xs[0]; out = [!(x is int)]`, nil, ARR{false})
+		// a member of that name: the type test, the receiver written x
+		expectErrorHint(t, `y := 1.5; out = y.is_int()`, nil, "type float has no method is_int", "use the type test on the value x: x is int")
+		both(t, `y := 1.5; out = y is int`, nil, false)
+		// no hint: the test written would be refused as never true, or the call has another argument count
+		expectCompileRefused(t, `out := is_string(5)`, "unresolved reference 'is_string'", "", "")
+		expectCompileRefused(t, `x := 1; out := is_int(x, 2)`, "unresolved reference 'is_int'", "", "")
+		// a script's own definition of the name is its own
+		both(t, `is_int := func(v) { return "mine" }; out = is_int(1)`, nil, "mine")
+	})
+}
+
 func TestForIn(t *testing.T) {
 	// array
 	expectRun(t, `out = 0; for x in [1, 2, 3] { out += x }`, nil, 6)                     // value
@@ -10969,9 +11196,9 @@ out = func() {
 		b := func() {
 			return if is_callable(a) then a(8) else a
 		}()
-		if is_error(b) {
+		if b is error {
 			return b
-		} else if !is_undefined(b) {
+		} else if b != undefined {
 			return b
 		}
 	}
@@ -10981,9 +11208,9 @@ out = func() {
 		b := func() {
 			return if is_callable(a) then a(9) else a
 		}()
-		if is_error(b) {
+		if b is error {
 			return b
-		} else if !is_undefined(b) {
+		} else if b != undefined {
 			return b
 		}
 	}
@@ -14923,7 +15150,7 @@ func TestNamedReturn_DefaultUndefined(t *testing.T) {
 			// no assignment to res — bare return yields undefined
 			return
 		}
-		out = is_undefined(f())
+		out = f() is undefined
 	`, nil, true)
 }
 
@@ -14985,7 +15212,7 @@ func TestNamedReturn_SlotResetBetweenCalls(t *testing.T) {
 			r = "set"
 		}
 		_ = sign(0)         // leaves 0 in the slot region
-		out = is_undefined(maybe(true))
+		out = maybe(true) is undefined
 	`, nil, true)
 }
 
@@ -14996,7 +15223,7 @@ func TestNamedReturn_ReadBeforeAssignIsUndefined(t *testing.T) {
 			r = 5
 			return before
 		}
-		out = is_undefined(f())
+		out = f() is undefined
 	`, nil, true)
 }
 
@@ -15271,7 +15498,7 @@ func TestDefer_NonCall_Errors(t *testing.T) {
 
 func TestRecover_OutsideDeferred_ReturnsUndefined(t *testing.T) {
 	expectRun(t, `
-		f := func() { return is_undefined(recover()) }
+		f := func() { return recover() is undefined }
 		out = f()
 	`, nil, true)
 }
@@ -15285,7 +15512,7 @@ func TestRecover_NoErrorInDeferred_ReturnsUndefined(t *testing.T) {
 			}()
 		}
 		f()
-		out = is_undefined(got)
+		out = got is undefined
 	`, nil, true)
 }
 
@@ -15681,7 +15908,7 @@ out = try(func(){ return `+tc.src+` })
 
 	// Nothing a script can hold is NaN, so is_nan() is constantly false for a produced decimal.
 	expectRun(t, `out = [(1d).is_nan(), (0d).is_nan(), (1d/3d).is_nan()]`, nil, ARR{false, false, false})
-	expectRun(t, `out = is_undefined((1d).error_details())`, nil, true)
+	expectRun(t, `out = ((1d).error_details()) is undefined`, nil, true)
 }
 
 func TestErrorKindSeverityAndCategory(t *testing.T) {
@@ -16495,87 +16722,19 @@ func TestRecover_NestedHelper_ReturnsUndefined(t *testing.T) {
 	`, nil, "nested_helper_cannot_recover")
 }
 
+// TestBuiltinIsPredicates pins the property predicates — the questions about a value that are no type (a type is
+// the type test, TestTypeTest).
 func TestBuiltinIsPredicates(t *testing.T) {
 	cases := []struct {
 		name string
 		expr string
 		want bool
 	}{
-		// is_string
-		{"is_string/string", `is_string("a")`, true},
-		{"is_string/runes", `is_string(runes("a"))`, false},
-		{"is_string/int", `is_string(1)`, false},
-
-		// is_runes
-		{"is_runes/runes", `is_runes(runes("a"))`, true},
-		{"is_runes/string", `is_runes("a")`, false},
-
-		// is_int
-		{"is_int/int", `is_int(1)`, true},
-		{"is_int/float", `is_int(1.0)`, false},
-
-		// is_float
-		{"is_float/float", `is_float(1.0)`, true},
-		{"is_float/int", `is_float(1)`, false},
-
-		// is_decimal
-		{"is_decimal/decimal", `is_decimal(decimal("1.5"))`, true},
-		{"is_decimal/float", `is_decimal(1.5)`, false},
-
-		// is_bool
-		{"is_bool/true", `is_bool(true)`, true},
-		{"is_bool/int", `is_bool(0)`, false},
-
-		// is_byte
-		{"is_byte/byte", `is_byte(byte(0))`, true},
-		{"is_byte/int", `is_byte(0)`, false},
-
-		// is_rune
-		{"is_rune/rune", `is_rune('a')`, true},
-		{"is_rune/int", `is_rune(97)`, false},
-
-		// is_bytes
-		{"is_bytes/bytes", `is_bytes(bytes("a"))`, true},
-		{"is_bytes/string", `is_bytes("a")`, false},
-
-		// is_array
-		{"is_array/array", `is_array([])`, true},
-		{"is_array/dict", `is_array({})`, false},
-
-		// is_record
-		{"is_record/record", `is_record({})`, true},
-		{"is_record/dict", `is_record(dict({}))`, false},
-
-		// is_dict
-		{"is_dict/dict", `is_dict(dict({}))`, true},
-		{"is_dict/record", `is_dict({})`, false},
-
-		// is_range
-		{"is_range/range", `is_range(range(0, 5, 1))`, true},
-		{"is_range/array", `is_range([])`, false},
-
 		// is_immutable
 		{"is_immutable/immutable", `is_immutable(freeze_shallow([1, 2]))`, true},
 		{"is_immutable/mutable", `is_immutable([1, 2])`, false},
 		{"is_immutable/string", `is_immutable("x")`, true},
 		{"is_immutable/int", `is_immutable(1)`, true},
-
-		// is_time
-		{"is_time/time", `is_time(time())`, true},
-		{"is_time/int", `is_time(1)`, false},
-
-		// is_error
-		{"is_error/error", `is_error(error("oops"))`, true},
-		{"is_error/string", `is_error("x")`, false},
-
-		// is_undefined
-		{"is_undefined/undef", `is_undefined(undefined)`, true},
-		{"is_undefined/zero", `is_undefined(0)`, false},
-
-		// is_function
-		{"is_function/lambda", `is_function(func(){})`, true},
-		{"is_function/builtin", `is_function(len)`, true},
-		{"is_function/int", `is_function(1)`, false},
 
 		// is_callable
 		{"is_callable/lambda", `is_callable(func(){})`, true},
@@ -16587,6 +16746,11 @@ func TestBuiltinIsPredicates(t *testing.T) {
 		{"is_iterable/string", `is_iterable("a")`, true},
 		{"is_iterable/range", `is_iterable(range(0, 1, 1))`, true},
 		{"is_iterable/int", `is_iterable(1)`, false},
+
+		// is_view
+		{"is_view/view", `is_view([1, 2].slice_view(0, 1))`, true},
+		{"is_view/array", `is_view([1, 2])`, false},
+		{"is_view/int", `is_view(1)`, false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -16596,12 +16760,7 @@ func TestBuiltinIsPredicates(t *testing.T) {
 }
 
 func TestBuiltinIsPredicates_WrongArity(t *testing.T) {
-	for _, name := range []string{
-		"is_string", "is_runes", "is_int", "is_float", "is_decimal",
-		"is_bool", "is_byte", "is_rune", "is_bytes", "is_array",
-		"is_record", "is_dict", "is_range", "is_immutable", "is_time",
-		"is_error", "is_undefined", "is_function", "is_callable", "is_iterable",
-	} {
+	for _, name := range []string{"is_immutable", "is_callable", "is_iterable", "is_view", "is_true"} {
 		t.Run(name, func(t *testing.T) {
 			expectError(t, name+"()", nil, fmt.Sprintf("wrong_num_arguments: (%s) expected (any x), got ()", name))
 		})
@@ -17002,7 +17161,7 @@ func TestRaise_PayloadGetsWrapped(t *testing.T) {
 		f := func() any r {
 			defer func() {
 				e := recover()
-				if is_error(e) { r = "wrapped" }
+				if e is error { r = "wrapped" }
 			}()
 			raise("plain")
 		}
@@ -17287,7 +17446,7 @@ func TestCallbackMember_Boundaries(t *testing.T) {
 	})
 
 	t.Run("unrecovered raise leaves the member", func(t *testing.T) {
-		expectRun(t, try+`r := try(func() { return [1].map(func(e) { raise("boom") }) }); out = [is_error(r), r.value()]`,
+		expectRun(t, try+`r := try(func() { return [1].map(func(e) { raise("boom") }) }); out = [r is error, r.value()]`,
 			nil, core.NewArrayValue([]core.Value{core.True, core.NewStringValue("boom")}, false))
 	})
 
@@ -17319,7 +17478,7 @@ func TestCallbackMember_Boundaries(t *testing.T) {
 	t.Run("recover() in a callback run by a defer sees nothing", func(t *testing.T) {
 		expectRun(t, try+`seen := 0
 r := try(func() any result { defer func(){ [1].for_each(func(e){ seen = recover() }) }(); raise("z") })
-out = [seen, is_error(r), r.value()]`,
+out = [seen, r is error, r.value()]`,
 			nil, core.NewArrayValue([]core.Value{core.Undefined, core.True, core.NewStringValue("z")}, false))
 	})
 
@@ -17340,7 +17499,7 @@ out = [seen, is_error(r), r.value()]`,
 	})
 
 	t.Run("raise from a callback in a defer", func(t *testing.T) {
-		expectRun(t, try+`r := try(func() { defer func(){ [1].for_each(func(e){ raise("from-defer-cb") }) }(); return 1 }); out = [is_error(r), r.value()]`,
+		expectRun(t, try+`r := try(func() { defer func(){ [1].for_each(func(e){ raise("from-defer-cb") }) }(); return 1 }); out = [r is error, r.value()]`,
 			nil, core.NewArrayValue([]core.Value{core.True, core.NewStringValue("from-defer-cb")}, false))
 	})
 
@@ -18775,7 +18934,7 @@ func TestTrimIfFamily(t *testing.T) {
 		{`bytes("aab")`, `c => c == b'a' || 1 / 0`, []byte("aab")},
 	} {
 		for _, m := range []string{"trim_if_in_place", "trim_start_if_in_place", "trim_end_if_in_place", "keep_if_in_place"} {
-			expectRun(t, try+`x := `+c.x+`; e := try(func() { return x.`+m+`(`+c.f+`) }); out = [is_error(e), x]`, nil, ARR{true, c.want})
+			expectRun(t, try+`x := `+c.x+`; e := try(func() { return x.`+m+`(`+c.f+`) }); out = [e is error, x]`, nil, ARR{true, c.want})
 		}
 	}
 
@@ -18862,9 +19021,9 @@ func TestReplaceIf(t *testing.T) {
 	// a test that raises midway leaves the receiver untouched
 	const try = `try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }
 `
-	expectRun(t, try+`x := [1, 0]; e := try(func() { return x.replace_if_in_place(v => 1 / v > 0, 9) }); out = [is_error(e), x]`, nil, ARR{true, ARR{1, 0}})
-	expectRun(t, try+`x := runes("ab"); e := try(func() { return x.replace_if_in_place(c => c == 'a' || 1 / 0, 'z') }); out = [is_error(e), x]`, nil, ARR{true, []rune("ab")})
-	expectRun(t, try+`x := bytes("ab"); e := try(func() { return x.replace_if_in_place(c => c == b'a' || 1 / 0, 'z') }); out = [is_error(e), x]`, nil, ARR{true, []byte("ab")})
+	expectRun(t, try+`x := [1, 0]; e := try(func() { return x.replace_if_in_place(v => 1 / v > 0, 9) }); out = [e is error, x]`, nil, ARR{true, ARR{1, 0}})
+	expectRun(t, try+`x := runes("ab"); e := try(func() { return x.replace_if_in_place(c => c == 'a' || 1 / 0, 'z') }); out = [e is error, x]`, nil, ARR{true, []rune("ab")})
+	expectRun(t, try+`x := bytes("ab"); e := try(func() { return x.replace_if_in_place(c => c == b'a' || 1 / 0, 'z') }); out = [e is error, x]`, nil, ARR{true, []byte("ab")})
 
 	// the raising cells — on an empty receiver too
 	for _, x := range []string{`[1]`, `[]`, `"a"`, `""`, `runes("a")`, `runes("")`, `bytes("a")`, `bytes("")`} {
@@ -19636,7 +19795,7 @@ func TestConcatAllOrNothing(t *testing.T) {
 		{`bytes("a")`, `"b"`, `{}`, []byte("a")},
 	} {
 		for _, m := range []string{"concat_in_place", "concat_first_in_place"} {
-			src := try + `x := ` + c.recv + `; e := try(func() { return x.` + m + `(` + c.good + `, ` + c.bad + `) }); out = [is_error(e), x]`
+			src := try + `x := ` + c.recv + `; e := try(func() { return x.` + m + `(` + c.good + `, ` + c.bad + `) }); out = [e is error, x]`
 			expectRun(t, src, nil, ARR{true, c.want})
 			// a frozen receiver with a bad argument: not_mutable, the receiver checked first
 			expectError(t, `x := `+c.recv+`.freeze(); x.`+m+`(`+c.bad+`)`, nil, "not_mutable: ("+m+")")
@@ -19859,7 +20018,7 @@ func TestSequenceMemberParity(t *testing.T) {
 try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }
 norm := undefined
 norm = func(v) {
-	if is_error(v) { return "error:" + v.kind() }
+	if v is error { return "error:" + v.kind() }
 	t := type_name(v)
 	if t == "rune" || t == "byte" { return v.int() }
 	if t == "string" || t == "runes" || t == "immutable-runes" || t == "bytes" || t == "immutable-bytes" { return "text:" + v.string() }
@@ -20352,7 +20511,7 @@ func TestFunctionEquality(t *testing.T) {
 			// the presence test answers, on either side
 			expectRun(t, pre+"out = [f == undefined, f != undefined, undefined == f, undefined != f]", opts, ARR{false, true, false, true})
 			// nothing else changes: x ?= y, is_function, is_callable, type_name
-			expectRun(t, pre+"h := undefined; h ?= f; out = [is_function(f), is_callable(f), type_name(f), h != undefined]", opts, ARR{true, true, "function", true})
+			expectRun(t, pre+"h := undefined; h ?= f; out = [f is function, is_callable(f), type_name(f), h != undefined]", opts, ARR{true, true, "function", true})
 			// the slot rule: a container compares its data; a function slot matches any function slot, uncompared
 			expectRun(t, pre+"out = [[1, f] == [1, g], [f] == [1], [f] == [undefined], [[f]] == [[g]], [f] != [g], [f] != [1]]", opts, ARR{true, false, false, true, false, true})
 			expectRun(t, pre+"out = [{x: 1, area: f} == {x: 1, area: g}, {x: 1, area: f} == {x: 1, area: 3}, {x: 1, area: f} == {x: 1}, {x: 1} == {x: 1, area: f}]", opts, ARR{true, false, false, false})
@@ -20462,9 +20621,9 @@ func TestFunctionElementSearches(t *testing.T) {
 			expectError(t, pre+src, opts, "invalid_value: ("+name+") a function key cannot be compared: a function has no equality")
 		}
 		// all-or-nothing: an _in_place that raises leaves the receiver untouched
-		expectRun(t, pre+"a := [1, 1, f, 1]; e := func() any r { defer func() { r = recover() }(); a.unique_in_place() }(); out = [a.len(), is_error(e)]", opts, ARR{4, true})
-		expectRun(t, pre+"a := [1, 1, 2, f]; e := func() any r { defer func() { r = recover() }(); a.dedup_in_place() }(); out = [a.len(), is_error(e)]", opts, ARR{4, true})
-		expectRun(t, pre+"a := [1, 1, 2]; e := func() any r { defer func() { r = recover() }(); a.dedup_by_in_place(x => if x == 2 then f else x) }(); out = [a.len(), is_error(e)]", opts, ARR{3, true})
+		expectRun(t, pre+"a := [1, 1, f, 1]; e := func() any r { defer func() { r = recover() }(); a.unique_in_place() }(); out = [a.len(), e is error]", opts, ARR{4, true})
+		expectRun(t, pre+"a := [1, 1, 2, f]; e := func() any r { defer func() { r = recover() }(); a.dedup_in_place() }(); out = [a.len(), e is error]", opts, ARR{4, true})
+		expectRun(t, pre+"a := [1, 1, 2]; e := func() any r { defer func() { r = recover() }(); a.dedup_by_in_place(x => if x == 2 then f else x) }(); out = [a.len(), e is error]", opts, ARR{3, true})
 		// group_by / count_by: a function key has no text — raises as before (conversion); sort / min / max order with <
 		expectError(t, pre+"out = [1].group_by(x => f)", opts, "conversion")
 		expectError(t, pre+"out = [1].count_by(x => f)", opts, "conversion")
@@ -20503,7 +20662,7 @@ func TestFunctionTruth(t *testing.T) {
 			// an operand the short circuit skips is never read: x && f is false when x is falsy, x || f true when x is truthy
 			expectRun(t, k.decl+"; out = [0 && f, 1 || f]", opts, ARR{false, true})
 			// unaffected: presence, the default, the type tests
-			expectRun(t, k.decl+"; cb := undefined; cb ?= f; out = [f != undefined, is_function(f), is_callable(f), type_name(f), cb != undefined]", opts, ARR{true, true, true, "function", true})
+			expectRun(t, k.decl+"; cb := undefined; cb ?= f; out = [f != undefined, f is function, is_callable(f), type_name(f), cb != undefined]", opts, ARR{true, true, true, "function", true})
 		}
 		// bool(f) is a conversion, not truthiness: no conversion exists
 		expectError(t, "out = bool(len)", opts, "conversion: cannot convert <builtin-function:len/1> to bool: no conversion exists")
@@ -21130,7 +21289,7 @@ func TestNumberTimeDateAndBuiltinContracts(t *testing.T) {
 	expectError(t, `out = time(1, "unix")`, nil, "invalid_argument_type: (time) argument text expects type string, got int")
 	expectError(t, `out = date("2026-01-02", 1)`, nil, "invalid_argument_type: (date) argument layout expects type string, got int")
 	// the builtins
-	expectRun(t, `out = format([is_error(error("x", true)), len(import("math")) > 0, range(1, 4, true), string('a', byte(2)), array(1, true)])`,
+	expectRun(t, `out = format([error("x", true) is error, len(import("math")) > 0, range(1, 4, true), string('a', byte(2)), array(1, true)])`,
 		nil, `[true, true, range(1, 4), "aa", [1]]`)
 	for _, c := range []struct{ src, want string }{
 		{`error("x", 1)`, "invalid_argument_type: (error) argument fatal expects type bool, got int"},
@@ -23654,8 +23813,8 @@ func TestMistakeCorpus(t *testing.T) {
 		{`tableB/B14/console`, `console(1)`, mistakeCompile, `import("io") and use io.print`},
 		{`tableB/B15/str`, `x := str`, mistakeCompile, `use string(x)`},
 		{`tableB/B15/toString`, `toString(1)`, mistakeCompile, `use string(x)`},
-		{`tableB/B16/typeof`, `x := typeof`, mistakeCompile, `use type_name(x)`},
-		{`tableB/B16/type`, `type(1)`, mistakeCompile, `use type_name(x)`},
+		{`tableB/B16/typeof`, `x := typeof`, mistakeCompile, `use type_name(x), or the type test x is int`},
+		{`tableB/B16/type`, `type(1)`, mistakeCompile, `use type_name(x), or the type test x is int`},
 		{`tableB/B17/parseInt`, `x := parseInt`, mistakeCompile, `use int(x)`},
 		{`tableB/B17/Number`, `Number(1)`, mistakeCompile, `use int(x)`},
 		{`tableB/B18/parseFloat`, `x := parseFloat`, mistakeCompile, `use float(x)`},
@@ -23674,8 +23833,8 @@ func TestMistakeCorpus(t *testing.T) {
 		{`tableB/B25/Array`, `Array(1)`, mistakeCompile, `use array(x) or a literal [ … ]`},
 		{`tableB/B26/map`, `x := map`, mistakeCompile, `use dict(x), or a record literal { … }`},
 		{`tableB/B26/object`, `object(1)`, mistakeCompile, `use dict(x), or a record literal { … }`},
-		{`tableB/B27/isinstance`, `x := isinstance`, mistakeCompile, `use is_int(x), is_string(x), … or type_name(x)`},
-		{`tableB/B27/is_a`, `is_a(1)`, mistakeCompile, `use is_int(x), is_string(x), … or type_name(x)`},
+		{`tableB/B27/isinstance`, `x := isinstance`, mistakeCompile, `use the type test x is int (x is int | float, …) or type_name(x)`},
+		{`tableB/B27/is_a`, `is_a(1)`, mistakeCompile, `use the type test x is int (x is int | float, …) or type_name(x)`},
 		{`tableB/B28/try`, `x := try`, mistakeCompile, `a failure raises: handle it with defer and recover()`},
 		{`tableB/B28/catch`, `catch(1)`, mistakeCompile, `a failure raises: handle it with defer and recover()`},
 		{`tableB/B34/RegExp`, `x := RegExp("a+")`, mistakeCompile, `use re"…" for a constant, s.regex() for text`},
@@ -23730,8 +23889,8 @@ func TestMistakeCorpus(t *testing.T) {
 		{`tableC/C14/1`, `nil x`, mistakeCompile, `use undefined`},
 		{`tableC/C14/2`, "x := 1\nNone x", mistakeCompile, `use undefined`},
 		{`tableC/C14/not on the word`, `x := [1, 2 nil]`, mistakeParse, ""}, // a statement word: only where a statement begins
-		{`tableC/C15/1`, "x := 1\nif x is 1 { }", mistakeParse, `write == / !=`},
-		{`tableC/C15/2`, "x := 1\nif x isnt 1 { }", mistakeParse, `write == / !=`},
+		{`tableC/C15/1`, "x := 1\nif x is 1 { }", mistakeParse, `'is' tests a type (x is int): compare a value with ==`},
+		{`tableC/C15/2`, "x := 1\nif x isnt 1 { }", mistakeParse, `write != for a value, !(x is T) for a type`},
 
 		// A49 on decimal: the same members, the same signature
 		{"tableA/A49/decimal/floor", `x := (1.5d).floor()`, errs.KindInvalidMethod, "use round_floor(0) / round_ceiling(0) / round_down(0)"},
@@ -23746,9 +23905,27 @@ func TestMistakeCorpus(t *testing.T) {
 		{"spelling/HasPrefix", `x := "ab".HasPrefix("a")`, errs.KindInvalidMethod, "use has_prefix"},
 		{"spelling/property", `x := runes("ab").splitLines`, errs.KindInvalidSelector, "use split_lines"},
 		{"spelling/module", "m := import(\"os\")\nx := m.getEnv(\"A\")", errs.KindInvalidMethod, "use os.get_env"},
-		{"spelling/identifier", `x := isInt(1)`, mistakeCompile, "use is_int"},
+		{"spelling/identifier, a type test", `x := isInt(1)`, mistakeCompile, "use the type test: 1 is int"},
 		{"spelling/no such member", `x := [1].fooBar()`, errs.KindInvalidMethod, ""},
-		{"spelling/followed", `x := [[1].is_empty(), dict({a: 1}).is_empty(), [1].flat_map(v => [v]), "ab".pad_start(4), "ab".has_prefix("a"), runes("ab").split_lines(), is_int(1)]`, mistakeRuns, ""},
+
+		// the type test: the removed is_T builtins, '?' in the type, 'is not', a chain, a '!' operand
+		{"typetest/removed call", `n := [1][0]; x := is_int(n)`, mistakeCompile, "use the type test: n is int"},
+		{"typetest/removed reference", `x := [1, "a"].keep_if(is_string)`, mistakeCompile, "use the type test: x => x is string"},
+		{"typetest/soft", `n := [1][0]; x := n is ?int`, mistakeCompile, "write n is int | undefined"},
+		{"typetest/is not", `n := 1; x := n is not int`, mistakeParse, "write !(n is int)"},
+		{"typetest/chain", `n := 1; x := n is int == true`, mistakeParse, "parenthesize: (n is int) == true"},
+		{"typetest/not operand", `n := 1; x := !n is int`, mistakeParse, "write !(n is int)"},
+		{"typetest/operator after", `n := 1; x := n is int ?? false`, mistakeParse, "parenthesize the type test: (n is int)"},
+		{"typetest/bitwise after", `n := 1; x := n is int & n > 0`, mistakeParse, ""}, // the rest is not read yet
+		{"typetest/removed operand", `n := [1][0]; x := !is_int(n)`, mistakeCompile, "use the type test: (n is int)"},
+		{"typetest/removed member", `n := 1.5; x := n.is_int()`, errs.KindInvalidMethod, "use the type test on the value x: x is int"},
+		{"typetest/parenthesized type", `n := 1; x := n is (int | float)`, mistakeParse, "write n is int | float: a type expression takes no parentheses"},
+		{"typetest/quoted type", `n := 1; x := n is "int"`, mistakeParse, "write n is int"},
+		{"typetest/or meant", `n := 1; b := true; x := n is int | b`, mistakeCompile, "'|' in a type test joins types: (n is int) | b"},
+		{"typetest/keyword selector", `r := {"is": 1}; x := r.is`, mistakeParse, `a keyword is no selector: write r["is"]`},
+		{"typetest/followed", `n := [1][0]; x := [n is int, [1, "a"].keep_if(x => x is string), n is int | undefined, !(n is int), (n is int) == true, (n is int) ?? false, (n is int) & (n > 0)]`, mistakeRuns, ""},
+		{"typetest/followed 2", `n := [1][0]; b := true; r := {"is": 1}; x := [n is int | float, (n is int) | b, r["is"], [1.5][0] is int]`, mistakeRuns, ""},
+		{"spelling/followed", `x := [[1].is_empty(), dict({a: 1}).is_empty(), [1].flat_map(v => [v]), "ab".pad_start(4), "ab".has_prefix("a"), runes("ab").split_lines(), 1 is int]`, mistakeRuns, ""},
 
 		// did-you-mean: one, two and three candidates, nearest first; a far-off name has none
 		{"dym/member, one", `x := [1].sort_byx()`, errs.KindInvalidMethod, "did you mean sort_by?"}, // rsort_by: another first letter
@@ -24800,14 +24977,15 @@ var situationalMistakes = []struct {
 func TestChainHintsCompile(t *testing.T) {
 	const prelude = "x := 1; y := 2; xs := [1]; ys := [2]; f := func(v) { return v }\nz := "
 	operands := []string{"x", "y", "0", "1", "!y", "xs", "ys", "-x", "f(x)", "x + 1", "(x > 0)", "true", "!f(y)"}
-	ops := []string{"<", "<=", ">", ">=", "==", "!=", "in", "not in", "&", "|", "^", "+", "&&", "??", ".."}
+	ops := []string{"<", "<=", ">", ">=", "==", "!=", "in", "not in", "&", "|", "^", "+", "&&", "??", "..", "is"}
+	types := []string{"int", "bool", "int | bool", "array"} // the right operand of `is` is a type
 	compile := func(src string) error {
 		s := kavun.NewScript([]byte(src))
 		_, err := s.Compile()
 		return err
 	}
 	spellings := func(h string) []string {
-		for _, prefix := range []string{"compare each pair: ", "parenthesize each comparison: ", "parenthesize: ", "write "} {
+		for _, prefix := range []string{"compare each pair: ", "parenthesize each comparison: ", "parenthesize: ", "parenthesize the type test: ", "write "} {
 			if rest, ok := strings.CutPrefix(h, prefix); ok {
 				rest = strings.TrimSuffix(strings.TrimSuffix(rest, " to compare the results"), " to compare the negation")
 				return strings.Split(rest, ", or ")
@@ -24819,13 +24997,23 @@ func TestChainHintsCompile(t *testing.T) {
 
 	rng := rand.New(rand.NewSource(37))
 	seen := map[string]bool{}
-	refused, hints, fallbackHints, rangeHints := 0, 0, 0, 0
-	for len(seen) < 20000 {
+	refused, hints, fallbackHints, rangeHints, typeTestHints := 0, 0, 0, 0, 0
+	for len(seen) < 24000 {
 		n := 2 + rng.Intn(3)
 		var sb strings.Builder
 		sb.WriteString(operands[rng.Intn(len(operands))])
+		typed := false // the last operand is a type: a '|' after it continues the type, so none follows
 		for range n {
-			sb.WriteString(" " + ops[rng.Intn(len(ops))] + " " + operands[rng.Intn(len(operands))])
+			op := ops[rng.Intn(len(ops))]
+			for typed && op == "|" {
+				op = ops[rng.Intn(len(ops))]
+			}
+			typed = op == "is"
+			if typed {
+				sb.WriteString(" is " + types[rng.Intn(len(types))])
+				continue
+			}
+			sb.WriteString(" " + op + " " + operands[rng.Intn(len(operands))])
 		}
 		expr := sb.String()
 		if seen[expr] {
@@ -24839,12 +25027,16 @@ func TestChainHintsCompile(t *testing.T) {
 		}
 		require.True(t, pe.Msg == "comparisons do not chain" || pe.Msg == "a '!' operand of a comparison takes parentheses" ||
 			pe.Msg == "'??' next to '&&', '||', a comparison or '..' takes parentheses" ||
-			pe.Msg == "an operation as a range bound takes parentheses", "%s: %s", expr, pe.Msg)
+			pe.Msg == "an operation as a range bound takes parentheses" ||
+			strings.HasPrefix(pe.Msg, "a type test is an operand of '"), "%s: %s", expr, pe.Msg)
 		refused++
 		if pe.Hint == "" {
 			continue
 		}
 		hints++
+		if strings.Contains(expr, " is ") {
+			typeTestHints++
+		}
 		if strings.Contains(pe.Msg, "??") {
 			fallbackHints++
 		}
@@ -24857,17 +25049,19 @@ func TestChainHintsCompile(t *testing.T) {
 			// xs)`) is then refused by its own error (P-33) — another mistake the expression makes, not the hint's
 			err := compile(prelude + sp)
 			var ce *compiler.CompilerError
-			if errors.As(err, &ce) && strings.HasSuffix(ce.Err.Error(), "a value of one is never equal to a value of the other") {
-				continue
+			if errors.As(err, &ce) && (strings.HasSuffix(ce.Err.Error(), "a value of one is never equal to a value of the other") ||
+				strings.HasPrefix(ce.Err.Error(), "'is' tests ")) {
+				continue // the test of a known type that is never true: refused by its own error (P-33), as `==`
 			}
 			require.NoError(t, err, fmt.Sprintf("%s → hint %q: spelling %s", expr, pe.Hint, sp))
 		}
 	}
-	t.Logf("%d expressions, %d refused for a chain, a '!', a '??' operand or a range bound, %d hints given (%d for '??', %d for '..'), all compile",
-		len(seen), refused, hints, fallbackHints, rangeHints)
+	t.Logf("%d expressions, %d refused for a chain, a '!', a '??' operand, a range bound or an operator after a type test, %d hints given (%d for '??', %d for '..', %d with a type test), all compile",
+		len(seen), refused, hints, fallbackHints, rangeHints, typeTestHints)
 	require.True(t, hints > 1000, hints)                // the generator reaches the hint forms
 	require.True(t, fallbackHints > 100, fallbackHints) // … the '??' ones included
-	require.True(t, rangeHints > 100, rangeHints)       // … and the range ones
+	require.True(t, rangeHints > 100, rangeHints)       // … the range ones
+	require.True(t, typeTestHints > 100, typeTestHints) // … and the type test's
 }
 
 // mistakeOutcome runs src through the public embedding API at oc and answers what happened — mistakeRuns, a
@@ -25472,7 +25666,7 @@ func TestHintAdvice(t *testing.T) {
 		"B14":        `io := import("io"); io.print("")`,
 		"B14a":       `io := import("io"); x := 1; io.print(f"{x}")`,
 		"B15":        `x := string(1)`,
-		"B16":        `x := type_name(1)`,
+		"B16":        `x := [type_name(1), [1][0] is int]`,
 		"B17":        `x := int("1")`,
 		"B18":        `x := float("1.5")`,
 		"B19":        `xs := [1]; x := [xs.push(2), xs.concat([3])]`,
@@ -25483,7 +25677,7 @@ func TestHintAdvice(t *testing.T) {
 		"B24":        `r := {n: 1, get: func(self) { return self.n }}; x := r.get(r)`,
 		"B25":        `x := [array(range(0, 2)), [1]]`,
 		"B26":        `x := [dict({a: 1}), {a: 1}]`,
-		"B27":        `x := [is_int(1), is_string("a"), type_name(1)]`,
+		"B27":        `x := 1; y := [x is int, x is int | float, type_name(x)]`,
 		"B28":        "defer func() { recover() }()\nraise(\"x\")",
 		"B29":        `io := import("io"); x := 1; io.print(f"{x}")`,
 		"B30":        `clock := import("clock"); x := clock.now()`,
@@ -25587,7 +25781,7 @@ func TestEndDefaultIsNeverAFunction(t *testing.T) {
 		{"f := func(x) { return x }\n", "f", "<compiled-function:f/1>", true},
 		{"", "len", "<builtin-function:len/1>", true},
 		{"s := \"ab\"\n", "s.len", "<bound-member:string.len/0>", false},
-		{"", "is_int", "<builtin-function:is_int/1>", true},
+		{"", "is_callable", "<builtin-function:is_callable/1>", true},
 		{"g := func(...a) { return 1 }\n", "g", "<compiled-function:g/0+>", true},
 		{"p := func(a, b) { return a }\n", "p", "<compiled-function:p/2>", false},
 	}
@@ -25843,7 +26037,7 @@ func TestSituationalHintAdvice(t *testing.T) {
 		},
 		"call it, test presence with cb != undefined, or write cb ?? fallback for a fallback": {
 			`run := func(callback) { if callback != undefined { return callback() } }; x := run(func() { return 1 })`,
-			`apply := func(x, cb) { cb ?= v => v; return cb(x) }; x := apply(1, v => v + 1)`, `x := !is_function(len)`,
+			`apply := func(x, cb) { cb ?= v => v; return cb(x) }; x := apply(1, v => v + 1)`, `x := !(len is function)`,
 			"cb := len\nif cb != undefined || false { x := 1 }", "cb := len\nx := cb != undefined && cb(\"ab\") > 1\nrequire(x, x)",
 			"n := 0\nx := n > 0 || len != undefined\nrequire(x, x)",
 			// each spelling it names, followed where it fires — call it

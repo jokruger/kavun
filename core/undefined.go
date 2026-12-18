@@ -28,7 +28,7 @@ const undefinedTypeName = value.UndefinedName
 // undefined.is_true()       // => false
 // !!undefined               // => false
 // type_name(undefined)      // => "undefined"
-// is_undefined(undefined)   // => true
+// undefined is undefined    // => true
 // ```
 //
 // ## Where it appears

@@ -146,7 +146,8 @@ independent copy. Value types (everything else) copy by value.
 
 ```go
 type_name(x)     // runtime type name, e.g. "int", "array"
-is_int(x); is_array(x); is_callable(x); is_iterable(x); is_immutable(x)   // ... is_T for every builtin type
+x is int; x is int | float; x is status   // the type test: exact type, any type expression (x is int | undefined)
+is_callable(x); is_iterable(x); is_immutable(x); is_view(x)   // properties that are no type
 s.is_utf8(); s.is_ascii()   // string/runes/rune/bytes: well-formed UTF-8 (no octet escapes)? / all below 0x80?
 
 freeze(x)         // deep copy, then deep-immutable -- the source is untouched
@@ -201,12 +202,13 @@ xs.keep_if(_.a == 1)    // compile error -- '_' binds to _.a, the lambda would b
 + - * / % & | ^ << >> &^        // arithmetic & bitwise
 == != < <= > >= && || !          // comparison & logical: && || ! answer a bool (short-circuit)
 in / not in                      // membership: substring / element / key -- y in x is x.contains(y)
+x is T                           // type test: exact type, T any type expression -- x is int | undefined, x is status
 ??                               // absence fallback: a ?? b is a unless it is undefined, then b (evaluated only then)
 if c then a else b               // conditional value: a when c is true, else b (only the chosen one evaluated)
 .. / ..:                         // range literal, see below
 ```
 
-Precedence (low -> high): `||`  →  `&&`  →  `== != < <= > >= in not in`  →  `??`  →  `..` (range)
+Precedence (low -> high): `||`  →  `&&`  →  `== != < <= > >= in not in is`  →  `??`  →  `..` (range)
 →  `+ - | ^`  →  `* / % << >> & &^`.
 `..` binds tighter than `??`, the comparisons, `in`, `&&` and `||`: `3 in 0..5` is `3 in (0..5)`. A bound or step that
 is an operation takes parentheses: `1..n+1` → `1..(n+1)`, `1 + 1..4` → `(1 + 1)..4`; `..` does not chain.
@@ -214,6 +216,9 @@ is an operation takes parentheses: `1..n+1` → `1..(n+1)`, `1 + 1..4` → `(1 +
 Comparisons do not chain, and `!` does not bind into one — each has two readings, so both are parse errors whose
 hint writes the forms: `a < b < c` → `a < b && b < c`; `x > 0 & y > 0` (parses `x > (0 & y) > 0`)
 → `(x > 0) & (y > 0)`; `!x > 0` → `!(x > 0)` or `(!x) > 0`. `flags & 4 == 0` is one comparison: `(flags & 4) == 0`.
+`is` is a comparison: `x is int == true` → `(x is int) == true`, `!x is int` → `!(x is int)` (no `is not`); an
+operator right after a test takes parentheses (`(x is int) & y`); `int n; n is string` (always false) is a compile
+error.
 `??` next to `&&`, `||`, a comparison or `..` takes parentheses: `a ?? b || c` → `(a ?? b) || c`,
 `0..d.?n ?? 10` → `0..(d.?n ?? 10)`; `??=` is refused →
 `x ?= v`. A conditional value extends as far as it can, so as an operand, as a condition, or directly in a `then`
@@ -466,7 +471,7 @@ safe_div := func(a, b) any result {
 }
 
 r := safe_div(10, 0)
-if is_error(r) { io.print("failed:", r.value()) }
+if r is error { io.print("failed:", r.value()) }
 
 // e.kind()            -- "division_by_zero", ... / "user" for raise / "requirement" for require
 // e.is_runtime()      -- category: raised by a builtin, member or module
@@ -874,4 +879,4 @@ x := 0; x ?= 5                  // x stays 0 -- ?= tests for undefined, not fals
 | Import a module              | `m := import("name")` |
 | Copy a reference type        | `copy(x)` |
 | Lock a container immutable   | `freeze(x)` (deep) / `freeze_shallow(x)` (header only) |
-| Check a value's type         | `type_name(x)` / `is_int(x)` |
+| Check a value's type         | `type_name(x)` / `x is int` |

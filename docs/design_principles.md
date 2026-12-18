@@ -665,7 +665,8 @@ slots: `TestTypeSetStoreCells`, `TestTypeSetStoreRanges`.
 
 **Rule.** Syntax a reader could take two ways is refused, not resolved by a rule in the documentation.
 `a < b < c` reads as `a < b && b < c` in mathematics and as `(a < b) < c` by evaluation order; a chained comparison
-is a compile error whose hint writes the intended form. An unparenthesized `!` operand of a comparison is refused
+is a compile error whose hint writes the intended form — the type test `x is T` is a comparison here (`x is int ==
+true`), and an operator right after it takes parentheses (`x is int & y > 0`: its type ends at its last name). An unparenthesized `!` operand of a comparison is refused
 the same way: `!x > 0` reads `!(x > 0)` in Python and R, `(!x) > 0` in C and JavaScript; so is `??` next to `&&`,
 `||`, a comparison or `..` (`a ?? b || c`: `(a ?? b) || c` or `a ?? (b || c)`), an arithmetic or bitwise operation as
 a range bound or step (`1 + 1..4`: `(1 + 1)..4` or `1 + (1..4)`; `1..n+1`: `1..(n+1)` or `(1..n)+1`), and a
@@ -687,6 +688,8 @@ the hint writes them.
 a < b < c          // parse error; hint: compare each pair: a < b && b < c
 x > 0 & y > 0      // parse error (x > (0 & y) > 0); hint: parenthesize each comparison: (x > 0) & (y > 0)
 !x > 0             // parse error; hint: write !(x > 0), or (!x) > 0 to compare the negation
+!x is int          // parse error; hint: write !(x is int)
+x is int == true   // parse error; hint: parenthesize: (x is int) == true
 a ?? b || c        // parse error; hint: parenthesize: (a ?? b) || c
 1..n+1             // parse error; hint: parenthesize: 1..(n+1)
 0..d.?n ?? 10      // parse error; hint: parenthesize: 0..(d.?n ?? 10)
@@ -953,8 +956,15 @@ itself only, an enum's element with the same enum's (identity, not name). A slot
 own rule (P-23), and a module and a host type are not checked. The check reads the source as written: the same at
 every optimization level, wherever the comparison is written.
 
-**Check.** Can the compiler prove, from the declarations alone, that this comparison answers one constant? Does the
-static relation still agree with what every `Equal` hook answers, for a new type or a changed hook?
+The type test `x is T` reads the same knowledge. It asks for the value's exact type, so it is always false when no
+type the operand's declaration lists is a type `T` lists — an enum by identity, a `?` declaration also listing
+`undefined` — and such a test is a compile error too. A test that is always true is allowed: it is redundant, never
+wrong. A test of a union asks which of its types the value has at run time (`int | string id; if id is int { … }`);
+the compiler narrows nothing by it. An undeclared operand is tested at run time.
+
+**Check.** Can the compiler prove, from the declarations alone, that this comparison answers one constant — or this
+type test always `false`? Does the static relation still agree with what every `Equal` hook answers, for a new type
+or a changed hook?
 
 **Why.** A comparison that can never be true is a mistake the declarations already show: `s == "pending"` on an
 enum (the element is `status.pending`), an `int` id compared with its text, a presence test on a slot that always
@@ -972,8 +982,11 @@ status s = status.pending
 s == "pending"                      // compile error; hint: compare with the element: s == status.pending
 y := 10
 y == "hello"                        // false — y is untyped: run time decides
+x is string                         // compile error: 'is' tests int for string: a value of int is never a value of string
+x is int                            // true — always, and allowed
+y is string                         // false — y is untyped: run time decides
 ```
 
 **Pinned by.** `TestEqualityDeclaredTypes` (the refusals, the hint followed, what stays a run-time answer, every
 level), `TestEqualTypesMatchesRuntime` (the relation against the `Equal` hooks over samples of every builtin type
-pair, enums by identity).
+pair, enums by identity), `TestTypeTest` (the type test's refusals and what stays a run-time answer, every level).

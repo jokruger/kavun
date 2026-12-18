@@ -337,3 +337,46 @@ func CheckStyle(hint string) error {
 	}
 	return nil
 }
+
+// removedTypeTests maps each type-test builtin the type test `x is T` replaced to its T. A script naming one where no
+// scope defines it gets the test written as its hint (`is_int(n)` → `use the type test: n is int`).
+var removedTypeTests = map[string]string{
+	"is_string":    "string",
+	"is_runes":     "runes",
+	"is_int":       "int",
+	"is_float":     "float",
+	"is_decimal":   "decimal",
+	"is_bool":      "bool",
+	"is_byte":      "byte",
+	"is_rune":      "rune",
+	"is_bytes":     "bytes",
+	"is_array":     "array",
+	"is_record":    "record",
+	"is_dict":      "dict",
+	"is_range":     "range",
+	"is_date":      "date",
+	"is_uuid":      "uuid",
+	"is_time":      "time",
+	"is_error":     "error",
+	"is_undefined": "undefined",
+	"is_function":  "function",
+}
+
+// RemovedTypeTest answers the type T of name when name is a type-test builtin the type test `x is T` replaced
+// (`is_int` → `int`), also spelled in camelCase (`isInt`); false for any other name.
+func RemovedTypeTest(name string) (string, bool) {
+	t, ok := removedTypeTests[name]
+	if !ok {
+		t, ok = removedTypeTests[SnakeCase(name)]
+	}
+	return t, ok
+}
+
+// RemovedTypeTests answers the names of the removed type-test builtins, in no particular order.
+func RemovedTypeTests() []string {
+	names := make([]string, 0, len(removedTypeTests))
+	for name := range removedTypeTests {
+		names = append(names, name)
+	}
+	return names
+}

@@ -399,6 +399,31 @@ func TestOptimizer_FoldConstantArithmetic(t *testing.T) {
 			wantUnchanged: []string{"foldConstantArithmetic"},
 			oc:            only,
 		},
+		{
+			name:        "type test on a constant",
+			src:         `out = (1 + 1) is int | float`,
+			wantAST:     `out = true`,
+			wantChanged: []string{"foldConstantArithmetic"},
+			wantOut:     true,
+			oc:          only,
+		},
+		{
+			// an always-false test of a literal is refused in the source as written (P-33); after a propagation it
+			// is not folded — the folding sandbox compiles what it folds as written — and answers at run time
+			name:        "type test on a constant: exact; an always-false one answers at run time",
+			src:         `out = [true is int, 'a' is string, 1 is float, undefined is undefined]`,
+			wantAST:     `out = [(true is int), ('a' is string), (1 is float), true]`,
+			wantChanged: []string{"foldConstantArithmetic"},
+			oc:          only,
+		},
+		{
+			name:          "type test of an enum not folded — the enum is the program's",
+			src:           "type st = enum { a }\nout = 1 is st",
+			wantAST:       "type st = enum { a }; out = (1 is st)",
+			wantUnchanged: []string{"foldConstantArithmetic"},
+			wantOut:       false,
+			oc:            only,
+		},
 	}
 	runOptCases(t, cases)
 }

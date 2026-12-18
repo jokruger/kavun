@@ -52,7 +52,7 @@ io.print("defer order:", trace)   // ["3", "2", "1"]
 
 io.print("safe_div(10, 2) =", safe_div(10, 2))
 r := safe_div(10, 0)
-if is_error(r) {
+if r is error {
     io.print("safe_div(10, 0) failed:", r.value())
 }
 
@@ -60,6 +60,6 @@ ok := guarded(func() { return must_positive(7) })
 io.print("guarded ok:", ok)
 
 bad := guarded(func() { return must_positive(-3) })
-if is_error(bad) {
+if bad is error {
     io.print("guarded bad:", bad.is_runtime(), bad.value())
 }

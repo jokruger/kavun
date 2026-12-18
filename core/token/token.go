@@ -115,6 +115,7 @@ var spellings = [...]string{
 	tokens.Undefined: "undefined",
 	tokens.Import:    "import",
 	tokens.Defer:     "defer",
+	tokens.Is:        "is",
 	keywordEnd:       "",
 }
 
@@ -136,7 +137,7 @@ func (tok Token) Precedence() int {
 		return 1
 	case tokens.LAnd:
 		return 2
-	case tokens.Equal, tokens.NotEqual, tokens.Less, tokens.LessEq, tokens.Greater, tokens.GreaterEq, tokens.In:
+	case tokens.Equal, tokens.NotEqual, tokens.Less, tokens.LessEq, tokens.Greater, tokens.GreaterEq, tokens.In, tokens.Is:
 		return 3
 	case tokens.Fallback:
 		return 4

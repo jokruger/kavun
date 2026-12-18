@@ -120,10 +120,11 @@ which calls it — one meaning, two delivery mechanisms), or a receiver that can
 why `len`, the copy/freeze family, `remove`/`remove_in_place`, `format`, `is_true` and `is_view` all keep free
 spellings. A free form that would merely duplicate a member does not exist (there is no free `push`).
 
-## Type predicates
+## Predicates
 
-Each `is_T` predicate (except `is_callable`/`is_iterable`/`is_immutable`) checks the value's *exact*
-runtime type — no coercion, and no "is-a" relationship between related types (e.g. `is_int(byte(1))` is `false`).
+Whether a value is of a type is the type test, which is syntax: `x is int`, `x is int | float`, `x is status`
+([language.md § The type test](../language.md#the-type-test-x-is-t)). The `is_` builtins answer the questions
+about a value that are no type: `is_callable`, `is_iterable`, `is_immutable`, `is_view` and `is_true`.
 
 ## Functions
 
@@ -143,29 +144,10 @@ runtime type — no coercion, and no "is-a" relationship between related types (
 - [`freeze(any x) any`](#freeze)
 - [`freeze_shallow(array | dict | record x) array | dict | record`](#freeze_shallow)
 - [`int([any x]) int`](#int)
-- [`is_array(any x) bool`](#is_array)
-- [`is_bool(any x) bool`](#is_bool)
-- [`is_byte(any x) bool`](#is_byte)
-- [`is_bytes(any x) bool`](#is_bytes)
 - [`is_callable(any x) bool`](#is_callable)
-- [`is_date(any x) bool`](#is_date)
-- [`is_decimal(any x) bool`](#is_decimal)
-- [`is_dict(any x) bool`](#is_dict)
-- [`is_error(any x) bool`](#is_error)
-- [`is_float(any x) bool`](#is_float)
-- [`is_function(any x) bool`](#is_function)
 - [`is_immutable(any x) bool`](#is_immutable)
-- [`is_int(any x) bool`](#is_int)
 - [`is_iterable(any x) bool`](#is_iterable)
-- [`is_range(any x) bool`](#is_range)
-- [`is_record(any x) bool`](#is_record)
-- [`is_rune(any x) bool`](#is_rune)
-- [`is_runes(any x) bool`](#is_runes)
-- [`is_string(any x) bool`](#is_string)
-- [`is_time(any x) bool`](#is_time)
 - [`is_true(any x) bool`](#is_true)
-- [`is_undefined(any x) bool`](#is_undefined)
-- [`is_uuid(any x) bool`](#is_uuid)
 - [`is_view(any x) bool`](#is_view)
 - [`keys(dict | record x) array`](#keys)
 - [`len(string | runes | bytes | array | dict | record | range | module x) int`](#len)
@@ -347,76 +329,19 @@ int("bad")            // Error: conversion: cannot convert string to int
 "bad".int(0)          // => 0 — explicit fallback: the member form's trailing default
 ```
 
-<a id="is_array"></a>
-### `is_array(any x) bool`
-
-Report whether `x` is exactly an `array`, with no coercion.
-
-```go
-is_array([1, 2])   // => true
-```
-
-<a id="is_bool"></a>
-### `is_bool(any x) bool`
-
-Report whether `x` is exactly a `bool`, with no coercion.
-
-<a id="is_byte"></a>
-### `is_byte(any x) bool`
-
-Report whether `x` is exactly a `byte`, with no coercion.
-
-<a id="is_bytes"></a>
-### `is_bytes(any x) bool`
-
-Report whether `x` is exactly a `bytes`, with no coercion.
-
 <a id="is_callable"></a>
 ### `is_callable(any x) bool`
 
-Report whether `x` can be called, host-defined callable types included; see [`is_function`](#is_function).
+Report whether `x` can be called, host-defined callable types included.
+
+`x is function` is the type test (true for functions, closures, builtin functions and bound members alike);
+`is_callable(x)` is the capability predicate — it also covers a host-defined callable type, which keeps its own
+`type_name` — see [types.md § Member functions are values](../types.md#member-functions-are-values).
 
 ```go
 is_callable(len)   // => true
+is_callable(1)     // => false
 ```
-
-<a id="is_date"></a>
-### `is_date(any x) bool`
-
-Report whether `x` is exactly a `date`, with no coercion.
-
-<a id="is_decimal"></a>
-### `is_decimal(any x) bool`
-
-Report whether `x` is exactly a `decimal`, with no coercion.
-
-<a id="is_dict"></a>
-### `is_dict(any x) bool`
-
-Report whether `x` is exactly a `dict`, with no coercion.
-
-<a id="is_error"></a>
-### `is_error(any x) bool`
-
-Report whether `x` is exactly an `error`, with no coercion.
-
-<a id="is_float"></a>
-### `is_float(any x) bool`
-
-Report whether `x` is exactly a `float`, with no coercion.
-
-<a id="is_function"></a>
-### `is_function(any x) bool`
-
-Report whether `x` is a function: `type_name(x) == "function"`.
-
-`is_function(x)` is the type predicate (`type_name(x) == "function"`, true for functions, closures and builtin
-functions alike); `is_callable(x)` is the capability predicate — it additionally covers host-defined callable
-types, which keep their own `type_name`.
-
-The equivalence holds for Kavun's own types; a host-defined type is never a function, whatever name it registers,
-so one that names itself `"function"` breaks it — see [types.md § Member functions are
-values](../types.md#member-functions-are-values).
 
 <a id="is_immutable"></a>
 ### `is_immutable(any x) bool`
@@ -429,45 +354,10 @@ cannot change: a frozen header over a body something else still owns (a frozen v
 `freeze_shallow`ed sibling) refuses *your* writes while the other holder's writes remain visible through it —
 see [container semantics: views](../container_semantics.md#views).
 
-<a id="is_int"></a>
-### `is_int(any x) bool`
-
-Report whether `x` is exactly an `int`, with no coercion.
-
 <a id="is_iterable"></a>
 ### `is_iterable(any x) bool`
 
 Report whether `x` can be iterated with `for … in`.
-
-<a id="is_range"></a>
-### `is_range(any x) bool`
-
-Report whether `x` is exactly a `range`, with no coercion.
-
-<a id="is_record"></a>
-### `is_record(any x) bool`
-
-Report whether `x` is exactly a `record`, with no coercion.
-
-<a id="is_rune"></a>
-### `is_rune(any x) bool`
-
-Report whether `x` is exactly a `rune`, with no coercion.
-
-<a id="is_runes"></a>
-### `is_runes(any x) bool`
-
-Report whether `x` is exactly a `runes`, with no coercion.
-
-<a id="is_string"></a>
-### `is_string(any x) bool`
-
-Report whether `x` is exactly a `string`, with no coercion.
-
-<a id="is_time"></a>
-### `is_time(any x) bool`
-
-Report whether `x` is exactly a `time`, with no coercion.
 
 <a id="is_true"></a>
 ### `is_true(any x) bool`
@@ -479,16 +369,6 @@ A function has no truth value: `is_true(f)` raises `invalid_value`, as float NaN
 ```go
 is_true(x)                                   // truthiness (the free spelling of x.is_true())
 ```
-
-<a id="is_undefined"></a>
-### `is_undefined(any x) bool`
-
-Report whether `x` is `undefined`.
-
-<a id="is_uuid"></a>
-### `is_uuid(any x) bool`
-
-Report whether `x` is exactly a `uuid`, with no coercion.
 
 <a id="is_view"></a>
 ### `is_view(any x) bool`

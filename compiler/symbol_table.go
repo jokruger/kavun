@@ -201,8 +201,12 @@ func (t *SymbolTable) Bindings() []*Symbol {
 // DefineBuiltin adds a symbol for builtin function. A builtin never displaces a name already defined in the root
 // scope: a global of an earlier compilation on the same table keeps its definition, as a script definition shadows
 // a builtin. (An embedder binding never takes a builtin's name: DefineBinding refuses it.) Defining the same builtin
-// again answers the symbol already defined.
+// again answers the symbol already defined. An empty name is a slot no builtin holds (vm.BuiltinFunctionNames): nothing
+// is defined, and the answer is nil.
 func (t *SymbolTable) DefineBuiltin(index int, name string) *Symbol {
+	if name == "" {
+		return nil
+	}
 	if t.parent != nil {
 		return t.parent.DefineBuiltin(index, name)
 	}

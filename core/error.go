@@ -164,7 +164,7 @@ func NewRuntimeErrorValue(kind string, category errs.Category, fatal bool, messa
 //
 // ```go
 // input := {amount: 5d}                 // the host's binding
-// require(is_decimal(input.amount), {field: "amount", reason: "not a number"})
+// require(input.amount is decimal, {field: "amount", reason: "not a number"})
 // require(input.amount > 0d,        {field: "amount", reason: "must be positive"})
 // // the happy path follows
 // ```

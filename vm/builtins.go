@@ -3,6 +3,7 @@ package vm
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"uuid"
 
@@ -20,7 +21,42 @@ import (
 )
 
 var BuiltinFunctions = make(map[string]core.Value)
+
+// BuiltinFunctionNames holds the free builtins' names by slot (index i is slot core.GlobalSlotBase+i), "" for a slot
+// no builtin holds — a retired one (retiredBuiltinSlots). A compiler's symbol table defines each named one at its slot
+// (compiler.SymbolTable.DefineBuiltin skips "").
 var BuiltinFunctionNames []string
+
+// retiredBuiltinSlots are the builtin-function slots of removed builtins, by slot. The slot table is frozen
+// (docs/vm.md § Bytecode format): a removed builtin leaves its slot empty for good — a new builtin takes a new slot,
+// never one of these (TestRetiredBuiltinSlots). The type tests `is_int(x)` … were replaced by the syntax `x is int`.
+var retiredBuiltinSlots = map[uint64]string{
+	12: "is_int",
+	13: "is_float",
+	14: "is_string",
+	15: "is_bool",
+	16: "is_rune",
+	17: "is_bytes",
+	18: "is_array",
+	20: "is_record",
+	23: "is_time",
+	24: "is_error",
+	25: "is_undefined",
+	26: "is_function",
+	31: "is_dict",
+	32: "is_range",
+	35: "is_decimal",
+	37: "is_runes",
+	39: "is_byte",
+	54: "is_date",
+	56: "is_uuid",
+}
+
+// RetiredBuiltinSlots answers the builtin-function slots of removed builtins, each with the name it held: slots no
+// builtin may take again (a copy; the slot table is frozen).
+func RetiredBuiltinSlots() map[uint64]string {
+	return maps.Clone(retiredBuiltinSlots)
+}
 
 // This page is the complete, authoritative list of global built-in functions (everything callable without an
 // `import(...)`).
@@ -141,10 +177,11 @@ var BuiltinFunctionNames []string
 // why `len`, the copy/freeze family, `remove`/`remove_in_place`, `format`, `is_true` and `is_view` all keep free
 // spellings. A free form that would merely duplicate a member does not exist (there is no free `push`).
 //
-// ## Type predicates
+// ## Predicates
 //
-// Each `is_T` predicate (except `is_callable`/`is_iterable`/`is_immutable`) checks the value's *exact*
-// runtime type — no coercion, and no "is-a" relationship between related types (e.g. `is_int(byte(1))` is `false`).
+// Whether a value is of a type is the type test, which is syntax: `x is int`, `x is int | float`, `x is status`
+// ([language.md § The type test](kavun:doc/language#the-type-test-x-is-t)). The `is_` builtins answer the questions
+// about a value that are no type: `is_callable`, `is_iterable`, `is_immutable`, `is_view` and `is_true`.
 //
 //kavun:builtins
 
@@ -166,140 +203,6 @@ func builtinTypeName(vm core.VM, args []core.Value) (core.Value, error) {
 	return core.NewStringValue(args[0].TypeName()), nil
 }
 
-// Report whether `x` is exactly a `string`, with no coercion.
-//
-//kavun:builtin is_string slot=14 pure func(any x) bool
-func builtinIsString(vm core.VM, args []core.Value) (core.Value, error) {
-	if args[0].Type == value.String {
-		return core.True, nil
-	}
-	return core.False, nil
-}
-
-// Report whether `x` is exactly a `runes`, with no coercion.
-//
-//kavun:builtin is_runes slot=37 pure func(any x) bool
-func builtinIsRunes(vm core.VM, args []core.Value) (core.Value, error) {
-	if args[0].Type == value.Runes {
-		return core.True, nil
-	}
-	return core.False, nil
-}
-
-// Report whether `x` is exactly an `int`, with no coercion.
-//
-//kavun:builtin is_int slot=12 pure func(any x) bool
-func builtinIsInt(vm core.VM, args []core.Value) (core.Value, error) {
-	if args[0].Type == value.Int {
-		return core.True, nil
-	}
-	return core.False, nil
-}
-
-// Report whether `x` is exactly a `float`, with no coercion.
-//
-//kavun:builtin is_float slot=13 pure func(any x) bool
-func builtinIsFloat(vm core.VM, args []core.Value) (core.Value, error) {
-	if args[0].Type == value.Float {
-		return core.True, nil
-	}
-	return core.False, nil
-}
-
-// Report whether `x` is exactly a `decimal`, with no coercion.
-//
-//kavun:builtin is_decimal slot=35 pure func(any x) bool
-func builtinIsDecimal(vm core.VM, args []core.Value) (core.Value, error) {
-	if args[0].Type == value.Decimal {
-		return core.True, nil
-	}
-	return core.False, nil
-}
-
-// Report whether `x` is exactly a `bool`, with no coercion.
-//
-//kavun:builtin is_bool slot=15 pure func(any x) bool
-func builtinIsBool(vm core.VM, args []core.Value) (core.Value, error) {
-	if args[0].Type == value.Bool {
-		return core.True, nil
-	}
-	return core.False, nil
-}
-
-// Report whether `x` is exactly a `byte`, with no coercion.
-//
-//kavun:builtin is_byte slot=39 pure func(any x) bool
-func builtinIsByte(vm core.VM, args []core.Value) (core.Value, error) {
-	if args[0].Type == value.Byte {
-		return core.True, nil
-	}
-	return core.False, nil
-}
-
-// Report whether `x` is exactly a `rune`, with no coercion.
-//
-//kavun:builtin is_rune slot=16 pure func(any x) bool
-func builtinIsRune(vm core.VM, args []core.Value) (core.Value, error) {
-	if args[0].Type == value.Rune {
-		return core.True, nil
-	}
-	return core.False, nil
-}
-
-// Report whether `x` is exactly a `bytes`, with no coercion.
-//
-//kavun:builtin is_bytes slot=17 pure func(any x) bool
-func builtinIsBytes(vm core.VM, args []core.Value) (core.Value, error) {
-	if args[0].Type == value.Bytes {
-		return core.True, nil
-	}
-	return core.False, nil
-}
-
-// Report whether `x` is exactly an `array`, with no coercion.
-//
-// ```go
-// is_array([1, 2])   // => true
-// ```
-//
-//kavun:builtin is_array slot=18 pure func(any x) bool
-func builtinIsArray(vm core.VM, args []core.Value) (core.Value, error) {
-	if args[0].Type == value.Array {
-		return core.True, nil
-	}
-	return core.False, nil
-}
-
-// Report whether `x` is exactly a `record`, with no coercion.
-//
-//kavun:builtin is_record slot=20 pure func(any x) bool
-func builtinIsRecord(vm core.VM, args []core.Value) (core.Value, error) {
-	if args[0].Type == value.Record {
-		return core.True, nil
-	}
-	return core.False, nil
-}
-
-// Report whether `x` is exactly a `dict`, with no coercion.
-//
-//kavun:builtin is_dict slot=31 pure func(any x) bool
-func builtinIsDict(vm core.VM, args []core.Value) (core.Value, error) {
-	if args[0].Type == value.Dict {
-		return core.True, nil
-	}
-	return core.False, nil
-}
-
-// Report whether `x` is exactly a `range`, with no coercion.
-//
-//kavun:builtin is_range slot=32 pure func(any x) bool
-func builtinIsRange(vm core.VM, args []core.Value) (core.Value, error) {
-	if args[0].Type == value.IntRange {
-		return core.True, nil
-	}
-	return core.False, nil
-}
-
 // Report whether `x` cannot be mutated through this reference.
 //
 // `is_immutable(x)` answers true unless the value can be mutated **through that reference** — it reads
@@ -315,69 +218,15 @@ func builtinIsImmutable(vm core.VM, args []core.Value) (core.Value, error) {
 	return core.BoolValue(args[0].Immutable || args[0].Type == value.Undefined), nil
 }
 
-// Report whether `x` is exactly a `date`, with no coercion.
+// Report whether `x` can be called, host-defined callable types included.
 //
-//kavun:builtin is_date slot=54 pure func(any x) bool
-func builtinIsDate(vm core.VM, args []core.Value) (core.Value, error) {
-	return core.BoolValue(args[0].Type == value.Date), nil
-}
-
-// Report whether `x` is exactly a `uuid`, with no coercion.
-//
-//kavun:builtin is_uuid slot=56 pure func(any x) bool
-func builtinIsUUID(vm core.VM, args []core.Value) (core.Value, error) {
-	return core.BoolValue(args[0].Type == value.UUID), nil
-}
-
-// Report whether `x` is exactly a `time`, with no coercion.
-//
-//kavun:builtin is_time slot=23 pure func(any x) bool
-func builtinIsTime(vm core.VM, args []core.Value) (core.Value, error) {
-	if args[0].Type == value.Time {
-		return core.True, nil
-	}
-	return core.False, nil
-}
-
-// Report whether `x` is exactly an `error`, with no coercion.
-//
-//kavun:builtin is_error slot=24 pure func(any x) bool
-func builtinIsError(vm core.VM, args []core.Value) (core.Value, error) {
-	if args[0].Type == value.Error {
-		return core.True, nil
-	}
-	return core.False, nil
-}
-
-// Report whether `x` is `undefined`.
-//
-//kavun:builtin is_undefined slot=25 pure func(any x) bool
-func builtinIsUndefined(vm core.VM, args []core.Value) (core.Value, error) {
-	if args[0].Type == value.Undefined {
-		return core.True, nil
-	}
-	return core.False, nil
-}
-
-// Report whether `x` is a function: `type_name(x) == "function"`.
-//
-// `is_function(x)` is the type predicate (`type_name(x) == "function"`, true for functions, closures and builtin
-// functions alike); `is_callable(x)` is the capability predicate — it additionally covers host-defined callable
-// types, which keep their own `type_name`.
-//
-// The equivalence holds for Kavun's own types; a host-defined type is never a function, whatever name it registers,
-// so one that names itself `"function"` breaks it — see [types.md § Member functions are
-// values](kavun:doc/types#member-functions-are-values).
-//
-//kavun:builtin is_function slot=26 pure func(any x) bool
-func builtinIsFunction(vm core.VM, args []core.Value) (core.Value, error) {
-	return core.BoolValue(core.IsFunctionKind(args[0].Type)), nil
-}
-
-// Report whether `x` can be called, host-defined callable types included; see [`is_function`](#is_function).
+// `x is function` is the type test (true for functions, closures, builtin functions and bound members alike);
+// `is_callable(x)` is the capability predicate — it also covers a host-defined callable type, which keeps its own
+// `type_name` — see [types.md § Member functions are values](kavun:doc/types#member-functions-are-values).
 //
 // ```go
 // is_callable(len)   // => true
+// is_callable(1)     // => false
 // ```
 //
 //kavun:builtin is_callable slot=27 pure func(any x) bool
@@ -940,7 +789,7 @@ func builtinFormat(vm core.VM, args []core.Value) (core.Value, error) {
 //
 //kavun:builtin copy slot=1 pure func(any x) any
 func builtinCopy(vm core.VM, args []core.Value) (core.Value, error) {
-	// absence has no identity to copy; handle missing data explicitly (is_undefined)
+	// absence has no identity to copy; handle missing data explicitly (x is undefined)
 	if args[0].Type == value.Undefined {
 		return core.Undefined, absentArgError("copy")
 	}

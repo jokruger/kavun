@@ -3294,6 +3294,21 @@ func TestParsePrecedence(t *testing.T) {
 	expectParseString(t, `[a < b, c < d]`, `[(a < b), (c < d)]`)
 	expectParseString(t, `f(a < b) < c`, `(f((a < b)) < c)`)
 	expectParseString(t, `1..5 == r`, `(1..5 == r)`)
+
+	// the type test is a comparison: tighter than && / ||, looser than arithmetic and `??` on its left; its right
+	// operand is a type expression
+	expectParseString(t, `x is int`, `(x is int)`)
+	expectParseString(t, `x is int | float | undefined`, `(x is int | float | undefined)`)
+	expectParseString(t, `x is fin.year_fraction`, `(x is fin.year_fraction)`)
+	expectParseString(t, `x + 1 is int`, `((x + 1) is int)`)
+	expectParseString(t, `(a ?? b) is int`, `(((a ?? b)) is int)`)
+	expectParseString(t, `x.a[0] is string`, `(x.a[0] is string)`)
+	expectParseString(t, `x is int && y is string || z is bool`, `(((x is int) && (y is string)) || (z is bool))`)
+	expectParseString(t, `!(x is int)`, `(!((x is int)))`)
+	expectParseString(t, `(x is int) == true`, `(((x is int)) == true)`)
+	expectParseString(t, `(x is int) & y`, `(((x is int)) & y)`)
+	expectParseString(t, `if x is int then 1 else 2`, `(if (x is int) then 1 else 2)`)
+	expectParseString(t, `[x is int, f(y is bool)]`, `[(x is int), f((y is bool))]`)
 }
 
 // A comparison whose operand is an unparenthesized comparison (a chain), or an unparenthesized '!', is a parse
@@ -3382,6 +3397,44 @@ func TestParseComparisonChain(t *testing.T) {
 		{`!!x > 0`, "a '!' operand of a comparison takes parentheses", 1, ""}, // three readings
 		{`!aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa > bbbbbbbbbbbbbbbbbbbbbbbbbbb`,
 			"a '!' operand of a comparison takes parentheses", 1, ""},
+
+		// the type test is a comparison: it chains with none, and a '!' operand takes parentheses
+		{`x is int is bool`, "comparisons do not chain", 10, "parenthesize: (x is int) is bool"},
+		{`x is int == true`, "comparisons do not chain", 10, "parenthesize: (x is int) == true"},
+		{`true == x is int`, "comparisons do not chain", 11, "parenthesize: true == (x is int)"},
+		{`x is int != y in xs`, "comparisons do not chain", 10, "parenthesize: (x is int) != (y in xs)"},
+		{`x < y is bool`, "comparisons do not chain", 7, ""}, // neither reading is a question worth asking
+		{`!x is int`, "a '!' operand of a comparison takes parentheses", 1, "write !(x is int)"},
+		// the right operand is a type, ended by its last name: an operator after it takes parentheses
+		{`x is int & y`, "a type test is an operand of '&' only in parentheses", 10, ""}, // `(x is int) & y > 0` is no fix
+		{`x is int ^ y > 0`, "a type test is an operand of '^' only in parentheses", 10, ""},
+		{`x is int + 1`, "a type test is an operand of '+' only in parentheses", 10, "parenthesize the type test: (x is int)"},
+		{`x is int ?? false`, "a type test is an operand of '??' only in parentheses", 10, "parenthesize the type test: (x is int)"},
+		{`x is int..y`, "a type test is an operand of '..' only in parentheses", 9, "parenthesize the type test: (x is int)"},
+		{`a == x is int + 1`, "a type test is an operand of '+' only in parentheses", 15, ""}, // the chain is to fix first
+		{`a ?? b is int`, "'??' next to '&&', '||', a comparison or '..' takes parentheses", 3, "parenthesize: (a ?? b) is int"},
+		// no 'is not'; a value is no type
+		{`x is not int`, "there is no 'is not': a type test is negated with '!'", 6, "write !(x is int)"},
+		{`a + 1 is not int`, "there is no 'is not': a type test is negated with '!'", 10, "write !(a + 1 is int)"},
+		{`a && b is not int`, "there is no 'is not': a type test is negated with '!'", 11, "write !(b is int)"},
+		{`!a is not int`, "there is no 'is not': a type test is negated with '!'", 7, ""}, // `!(!a is int)` is the '!' error
+		{`x is 1`, "expected type name, found 1", 6, "'is' tests a type (x is int): compare a value with =="},
+		{`x is "a"`, `expected type name, found "a"`, 6, "'is' tests a type (x is int): compare a value with =="},
+		{`x is true`, `expected type name, found 'true'`, 6, "'is' tests a type (x is int): compare a value with =="},
+		{`x is "int"`, `expected type name, found "int"`, 6, "write x is int"},
+		{`x is (int | float)`, `expected type name, found '('`, 6, "write x is int | float: a type expression takes no parentheses"},
+		{`a.b + 1 is (fs.file)`, `expected type name, found '('`, 12, "write a.b + 1 is fs.file: a type expression takes no parentheses"},
+		{`x is (int | int)`, `expected type name, found '('`, 6, ""}, // the names would be refused as a type
+		{`a < x is (int)`, `expected type name, found '('`, 10, ""},  // the test would be a chain
+		{`x is func`, `expected type name, found 'func'`, 6, ""},
+		{`x is []`, `expected type name, found '['`, 6, ""},
+		// a '|' in the type may have meant the operator: no chain hint that keeps it in the type
+		{`x is int | y > 0`, "comparisons do not chain", 14, ""},
+		// a '?' in a '!' operand's type: `!(x is ?int)` is refused again
+		{`!x is ?int`, "a '!' operand of a comparison takes parentheses", 1, ""},
+		// a keyword after '.' is read as a key
+		{`r.is`, "expected selector, found 'is'", 3, `a keyword is no selector: write r["is"]`},
+		{`f(a).b.?in`, "expected selector, found 'in'", 9, `a keyword is no selector: write f(a).b[?"in"]`},
 	} {
 		_, err := parseSource("test", []byte(tc.src), nil)
 		require.Error(t, err, tc.src)
@@ -3402,6 +3455,9 @@ func TestParseComparisonChain(t *testing.T) {
 		`(x > 0) ^ (y > 0) & (z < 1)`, `(1 not in [2]) == true`, `true == (a in xs)`, `a == (b in xs)`,
 		`(a in xs) != (b not in ys)`, `(x > 0) == (a in xs)`, `(x > 0) & (!y + 1 > 0)`, `b < c && c < d`,
 		`!(x not in xs)`, `(!x) not in xs`, `!(x == (!y))`, `(!x) == (!y)`, `y not in (!x)`, `!(f(x) <= n + 1)`,
+		`(x is int) is bool`, `(x is int) == true`, `true == (x is int)`, `(x is int) != (y in xs)`, `(a ?? b) is int`,
+		`!(x is int)`, `(x is int) & y`, `(x is int) + 1`, `(x is int) ?? false`, `(x is int)..y`, `a == (x is int)`,
+		`!(a + 1 is int)`, `x is int`, `x is int | float`, `a.b + 1 is fs.file`, `r["is"]`, `f(a).b[?"in"]`,
 	} {
 		_, err := parseSource("test", []byte(src), nil)
 		require.NoError(t, err, src)

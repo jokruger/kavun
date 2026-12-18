@@ -981,7 +981,7 @@ From lowest to highest:
 | ----- | ----------------------------------------- |
 | 1     | `\|\|`                                    |
 | 2     | `&&`                                      |
-| 3     | `==` `!=` `<` `<=` `>` `>=` `in` `not in` |
+| 3     | `==` `!=` `<` `<=` `>` `>=` `in` `not in` `is` |
 | 4     | `??` (absence fallback, see below)        |
 | 4.5   | `..` (range literal, see below)           |
 | 5     | `+` `-` `\|` `^`                          |
@@ -1094,6 +1094,75 @@ if if a then b else c { }         // Parse Error: a conditional value as a condi
 x := c ? 1 : 2                    // Parse Error: there is no '? :' operator
 ```
 
+### The type test (`x is T`)
+
+`x is T` answers whether the value of `x` is of a type `T` lists — a `bool`, never an error. `T` is a type
+expression as a declaration writes it ([§ Type expressions](#type-expressions)): a builtin type, a type a module
+owns (`fs.file`), a host type, several joined by `|`, a [type alias](#type-aliases), an [enum](#enums) — and
+`undefined`, which is a type in a test:
+
+```go
+x := 1
+x is int                  // true
+x is int | float          // true
+x is float                // false -- the value's own type: nothing is converted
+b := true
+b is int                  // false -- a bool is 0 / 1 where a number is expected, but its type is bool
+c := 'a'
+c is string               // false
+f := len
+f is function             // true -- every kind of function
+u := undefined
+u is undefined            // true
+u is int | undefined      // true
+type number = int | float | decimal
+x is number               // true
+type status = enum { pending, shipped }
+type color = enum { red }
+s := status.pending
+s is status               // true
+s is color                // false
+```
+
+- **Exact.** The test asks for the value's own type — the one `type_name(x)` names, `function` for every kind of
+  function, `module` for every module — and never converts: a `bool` is never an `int`, an `int` never a `float`, a
+  `rune` never a `string` and a `byte` never an `int`, although a slot of those types takes such a value converted
+  ([§ Type expressions](#type-expressions)); with a literal operand such a test is a compile error (below). An enum's element is of its own enum only, by identity: two enum declarations
+  are two types, also when their names are the same. A value of a host type is of the type its host registered.
+- **`undefined` is a type here.** A test has no slot for `?` to mark, so `undefined` is written as a type:
+  `x is undefined`, `x is int | undefined`. `x is ?int` is a compile error whose hint writes `x is int |
+  undefined`. `x is undefined` answers what `x == undefined` answers. `any` alone answers `true`; `enum` is no type
+  a script writes, here as in every type position.
+- **A comparison.** `is` binds as the comparisons do (level 3 of [Operator precedence](#operator-precedence)):
+  `n + 1 is int` tests the sum, `x is int && x > 0` joins two tests. It has one reading, so the forms with two
+  are parse errors whose hints write the parentheses: a chain (`x is int is bool`, `x is int == true` → `(x is
+  int) == true`), an unparenthesized `!` operand (`!x is int` → `!(x is int)`) and `??` (`d.?n ?? 0 is int` →
+  `(d.?n ?? 0) is int`). The type ends at its last name, so an operator after the test takes parentheses too:
+  `x is int & y > 0` is a parse error; written `(x is int) & (y > 0)` it joins two `bool`s. There is no `is not`: the test is negated with `!`,
+  `!(x is int)`.
+- **Decided by the declarations.** Where the compiler knows the operand's type — the operands [equality between
+  declared types](#equality-between-declared-types) knows: a literal, a typed variable, parameter or result, an
+  enum element, a builtin's declared result, a `bool` expression — and no value of that type is of `T`, the test
+  is a compile error. A test that is always true is allowed. An operand whose type it does not know (an untyped or
+  `any` variable, an element, a call of a script function or a member) is tested at run time. The check reads the
+  source as written: the same at every optimization level.
+
+```go
+int n = 1
+n is int                  // true -- always, and allowed
+n is string               // Compile Error: 'is' tests int for string: a value of int is never a value of string
+n is undefined            // Compile Error: … -- an int slot always holds a value
+int ?m
+m is undefined            // true
+1 is float                // Compile Error -- the literal's type is known
+x is ?int                 // Compile Error (hint: write x is int | undefined)
+!x is int                 // Parse Error: a '!' operand of a comparison takes parentheses (hint: write !(x is int))
+```
+
+The questions about a value that are no type — can it be called, iterated, changed through this reference, is it a
+view, is it true — are the builtins `is_callable`, `is_iterable`, `is_immutable`, `is_view` and `is_true`
+([builtins](reference/builtins.md)).
+
 ### Complete operator list
 
 | Category                   | Operators                                                  |
@@ -1101,6 +1170,7 @@ x := c ? 1 : 2                    // Parse Error: there is no '? :' operator
 | Arithmetic and bitwise     | `+` `-` `*` `/` `%` `&` `\|` `^` `<<` `>>` `&^`            |
 | Comparison and logical     | `==` `!=` `<` `<=` `>` `>=` `&&` `\|\|` `!`                |
 | Membership                 | `in` `not in`                                              |
+| Type test                  | `is`                                                       |
 | Conditional value          | `if` … `then` … `else` …                                   |
 | Absence fallback           | `??`                                                       |
 | Range literal               | `..` `..:`                                                 |
@@ -2107,7 +2177,7 @@ importing script sees its exported value.
 A Kavun script is normally two parts and nothing else: **check the inputs, then run the happy path.**
 
 ```go
-require(is_decimal(input.amount), {field: "amount", reason: "not a number"})
+require(input.amount is decimal, {field: "amount", reason: "not a number"})
 require(input.amount > 0d,        {field: "amount", reason: "must be positive"})
 
 score := base_rate + input.amount * factor
@@ -2137,7 +2207,7 @@ without reading messages.
 
 Kavun has a built-in `error` value type (see [reference/types/error.md](reference/types/error.md)). Two ways an error can flow:
 
-1. **As a value** — built with `error(payload)` and passed around explicitly. `is_error(v)` checks for one.
+1. **As a value** — built with `error(payload)` and passed around explicitly. `v is error` checks for one.
 2. **As a raised error** — the runtime aborts the current execution and unwinds frames until a `recover()` catches it.
 
 Errors are split into two **severities**:
@@ -2183,7 +2253,7 @@ safe_div := func(a, b) any result {
 }
 
 r := safe_div(10, 0)
-if is_error(r) { io.print("failed:", r.value()) }
+if r is error { io.print("failed:", r.value()) }
 ```
 
 What the function answers after a recovered raise is what reaching the end of its body answers (§ Several results):
@@ -2251,7 +2321,7 @@ defer func() {
     }
 }()
 
-require(is_decimal(input.amount), "amount is not a number")
+require(input.amount is decimal, "amount is not a number")
 
 stage = "scoring"
 decision = {ok: input.amount > limit}
@@ -2324,8 +2394,9 @@ a function is callable — and it is frozen.
 ## Built-in functions
 
 A built-in function is callable everywhere without an `import(...)`: the value constructors / conversions named after
-the types (`int(x)`, `array(x, n)`, `range(a, b)`, …), the type predicates (`is_int(x)`, …), and the helpers a member
-cannot provide (`len`, `copy`, `freeze`, `remove`, `format`, `min`/`max`, `error`/`raise`/`recover`/`require`, …).
+the types (`int(x)`, `array(x, n)`, `range(a, b)`, …), the property predicates (`is_callable(x)`, …), and the helpers
+a member cannot provide (`len`, `copy`, `freeze`, `remove`, `format`, `min`/`max`, `error`/`raise`/`recover`/`require`,
+…). Whether a value is of a type is no function: it is the [type test](#the-type-test-x-is-t), `x is int`.
 Conversion is construction: the free form `T(x)` and the member form `x.T()` are one operation with one failure
 contract. The complete list, with each function's signature, contract and examples, is
 [reference/builtins.md](reference/builtins.md), generated from the source.
@@ -2402,7 +2473,7 @@ can be any value — typically a string message, or a structured dict/record for
 ```go
 e1 := error("something went wrong")
 e1.value()    // "something went wrong"
-is_error(e1)  // true
+e1 is error   // true
 
 e2 := error({code: 42, message: "boom"})
 e2.value().code    // 42

@@ -102,6 +102,7 @@ const (
 	Import    = 170
 	// 171 reserved
 	Defer = 172
-	// 173..254 are reserved for future keywords
+	Is    = 173 // the type test, x is T
+	// 174..254 are reserved for future keywords
 	// 255: Keywords block end
 )

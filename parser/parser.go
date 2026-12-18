@@ -391,7 +391,12 @@ func (p *Parser) climbBinaryExpr(x ast.Expression, prec1 int) ast.Expression {
 
 		at := p.expect(op)
 
-		y := p.parseBinaryExpr(prec + 1)
+		var y ast.Expression
+		if op == tokens.Is {
+			y = p.parseTypeOperand(x) // x is T: T is a type expression, never a value
+		} else {
+			y = p.parseBinaryExpr(prec + 1)
+		}
 
 		lhs := x
 		x = &expression.Binary{
@@ -404,6 +409,9 @@ func (p *Parser) climbBinaryExpr(x ast.Expression, prec1 int) ast.Expression {
 			chain.join(lhs, y, op, at, x)
 		}
 		joined = prec
+		if op == tokens.Is {
+			p.checkAfterTypeTest(x.(*expression.Binary))
+		}
 	}
 }
 
@@ -465,7 +473,17 @@ L:
 				return &expression.Invalid{From: at, To: p.pos}
 			default:
 				at := p.pos
-				p.errorExpected(at, "selector")
+				h := ""
+				if p.token.IsKeyword() { // r.is, r.in: a keyword is read as a key
+					key := strconv.Quote(p.token.String())
+					if soft {
+						key = "?" + key
+					}
+					h = p.renderHint([]span{exprSpan(x)}, func(t func(int) string) string {
+						return "a keyword is no selector: write " + t(0) + "[" + key + "]"
+					})
+				}
+				p.errorHint(at, p.expectedMsg(at, "selector"), h)
 				p.advance(stmtStart)
 				return &expression.Invalid{From: at, To: p.pos}
 			}

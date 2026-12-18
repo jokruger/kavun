@@ -106,13 +106,16 @@ func rowTypeName(v Value) string {
 
 // unknownMemberHint is the hint of a member or a property type t (named typeName, the name the rows are written
 // with: rowTypeName) does not answer — table A, the spelling fix, did-you-mean over t's members and properties, a
-// row through one swapped pair. None on undefined: its only members are conversions, which raise on it, so no name
-// is advice there.
+// row through one swapped pair. A removed type-test builtin's name (`y.is_int()`) gets the type test, the receiver
+// written x. None on undefined: its only members are conversions, which raise on it, so no name is advice there.
 func unknownMemberHint(t uint8, typeName, name string) func() string {
 	if t == value.Undefined {
 		return nil
 	}
 	return func() string {
+		if tt, ok := hint.RemovedTypeTest(name); ok {
+			return hint.Fit("use the type test on the value x: x is " + tt)
+		}
 		return hint.Members.Unknown(typeName, name, "", MemberNames(t), HintTargetOn(t))
 	}
 }

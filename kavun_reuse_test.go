@@ -78,7 +78,7 @@ func TestVMReuse_NamedResult_DefaultUndefinedAcrossRuns(t *testing.T) {
 		probe := func() any r {
 			// no assignment to r
 		}
-		out = is_undefined(probe())
+		out = probe() is undefined
 	`
 
 	results := runReuse(t, src, 5)
@@ -98,7 +98,7 @@ func TestVMReuse_NamedResult_NoCrossScriptLeak(t *testing.T) {
 		g := func() any r {
 			before := r       // read named result before any assignment
 			r = "from_B"
-			out = is_undefined(before)
+			out = before is undefined
 		}
 		g()
 	`
@@ -118,7 +118,7 @@ func TestVMReuse_NamedResult_ConditionalAcrossRuns(t *testing.T) {
 			if yes { r = "set" }
 		}
 		_ = maybe(true)
-		out = is_undefined(maybe(false))
+		out = maybe(false) is undefined
 	`
 
 	results := runReuse(t, src, 5)
@@ -284,7 +284,7 @@ func TestVMReuse_Mixed_NamedDeferRecoverInterleaved(t *testing.T) {
     `
 	scriptNamedOnly := `
         g := func() any r { /* never assigns r */ }
-        out = is_undefined(g())
+        out = g() is undefined
     `
 	scriptPlain := `
         out = 1 + 2 + 3

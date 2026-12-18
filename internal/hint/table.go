@@ -351,7 +351,7 @@ var (
 		{ID: "B14", Where: []string{Identifier}, Written: []string{"println", "print", "puts", "echo", "console"}, Targets: []string{"io.print"}, Hint: `import("io") and use io.print`},
 		{ID: "B14a", Where: []string{Identifier}, Written: []string{"printf"}, Targets: []string{"io.print"}, Hint: `import("io") and use io.print with an f-string`},
 		{ID: "B15", Where: []string{Identifier}, Written: []string{"str", "String", "toString"}, Targets: []string{BuiltinTarget + "string"}, Hint: "use string(x)"},
-		{ID: "B16", Where: []string{Identifier}, Written: []string{"typeof", "type"}, Targets: []string{BuiltinTarget + "type_name"}, Hint: "use type_name(x)"},
+		{ID: "B16", Where: []string{Identifier}, Written: []string{"typeof", "type"}, Targets: []string{BuiltinTarget + "type_name"}, Hint: "use type_name(x), or the type test x is int"},
 		{ID: "B17", Where: []string{Identifier}, Written: []string{"parseInt", "atoi", "Number"}, Targets: []string{BuiltinTarget + "int"}, Hint: "use int(x)"},
 		{ID: "B18", Where: []string{Identifier}, Written: []string{"parseFloat", "atof"}, Targets: []string{BuiltinTarget + "float"}, Hint: "use float(x)"},
 		{ID: "B19", Where: []string{Identifier}, Written: []string{"append"}, Targets: []string{"array.push", "array.concat"}, Hint: "use the member: xs.push(x) or xs.concat(ys)"},
@@ -362,7 +362,7 @@ var (
 		{ID: "B24", Where: []string{Identifier}, Written: []string{"self", "this"}, Hint: "a record's functions take the record explicitly: there is no self"},
 		{ID: "B25", Where: []string{Identifier}, Written: []string{"list", "List", "Array"}, Targets: []string{BuiltinTarget + "array"}, Hint: "use array(x) or a literal [ … ]"},
 		{ID: "B26", Where: []string{Identifier}, Written: []string{"map", "Map", "hash", "HashMap", "object"}, Targets: []string{BuiltinTarget + "dict"}, Hint: "use dict(x), or a record literal { … }"},
-		{ID: "B27", Where: []string{Identifier}, Written: []string{"isinstance", "is_a"}, Targets: []string{BuiltinTarget + "is_int", BuiltinTarget + "is_string", BuiltinTarget + "type_name"}, Hint: "use is_int(x), is_string(x), … or type_name(x)"},
+		{ID: "B27", Where: []string{Identifier}, Written: []string{"isinstance", "is_a"}, Targets: []string{BuiltinTarget + "type_name"}, Hint: "use the type test x is int (x is int | float, …) or type_name(x)"},
 		{ID: "B28", Where: []string{Identifier}, Written: []string{"try", "catch"}, Targets: []string{BuiltinTarget + "recover"}, Hint: "a failure raises: handle it with defer and recover()"},
 		{ID: "B29", Where: []string{Import}, Written: []string{"fmt"}, Targets: []string{"io.print"}, Hint: `use import("io"): println is io.print, sprintf an f-string`},
 		{ID: "B30", Where: []string{Import}, Written: []string{"times"}, Targets: []string{"clock.now"}, Hint: `use import("clock")`},
@@ -390,7 +390,7 @@ var (
 		{ID: "C12", Where: []string{Anywhere}, Written: []string{"yield", "await", "async"}, Hint: "not in the language: a function answers one value", Position: WordAtStatement},
 		{ID: "C13", Where: []string{Anywhere}, Written: []string{"from", "using", "include"}, Hint: `write m := import("name")`, Position: WordAtStatement},
 		{ID: "C14", Where: []string{Anywhere}, Written: []string{"null", "nil", "None"}, Hint: "use undefined", Position: WordAtStatement},
-		{ID: "C15", Where: []string{Anywhere}, Written: []string{"is", "isnt"}, Hint: "write == / !=", Position: WordAtError},
+		{ID: "C15", Where: []string{Anywhere}, Written: []string{"isnt"}, Hint: "write != for a value, !(x is T) for a type", Position: WordAtError},
 	}
 )
 

@@ -525,6 +525,27 @@ func Test_builtinFormat(t *testing.T) {
 
 // The envelope: "KVN", a length-prefixed tag, four versions, the gob stream. Decode refuses a foreign or truncated
 // stream (ErrNotBytecode) and the pre-envelope format (ErrIncompatible, "recompile").
+// TestRetiredBuiltinSlots pins the frozen builtin slot table: a retired slot stays empty (no builtin takes it again,
+// none answers its old name), so bytecode of an earlier major can never call another function through it.
+func TestRetiredBuiltinSlots(t *testing.T) {
+	retired := vm.RetiredBuiltinSlots()
+	require.True(t, len(retired) == 19, "the type-test builtins: %d", len(retired))
+	for slot, name := range retired {
+		require.True(t, core.BuiltinFunctions[core.GlobalSlotBase+slot] == nil, "slot %d (%s) is taken again", slot, name)
+		_, ok := vm.BuiltinFunctions[name]
+		require.False(t, ok, "%s is a builtin again", name)
+		if int(slot) < len(vm.BuiltinFunctionNames) {
+			require.Equal(t, "", vm.BuiltinFunctionNames[slot])
+		}
+	}
+	// the names list is by slot: every builtin's name sits at its own slot
+	for i, name := range vm.BuiltinFunctionNames {
+		if name != "" {
+			require.Equal(t, core.BuiltinFunctionValue(uint64(core.GlobalSlotBase+i)), vm.BuiltinFunctions[name])
+		}
+	}
+}
+
 func TestBytecodeEnvelope(t *testing.T) {
 	encoded := encodeBytecode(t, nil)
 	require.Equal(t, "KVN", string(encoded[:3]))
@@ -572,13 +593,14 @@ func TestBytecodeVersions(t *testing.T) {
 	require.Equal(t, fmt.Sprintf("incompatible bytecode: core version %d.0 (this engine: %s); recompile from source", core0.Major+1, core0), err.Error())
 	err = decodeBytecode(withVersions(core.Version{Major: core0.Major, Minor: core0.Minor + 1}, core.Version{}), nil)
 	require.True(t, errors.Is(err, vm.ErrIncompatible), "%v", err)
-	// a file of an earlier major — 8.x, before the regex type and static kind, 7.x, before the binding-check field,
-	// 6.x, before the parameter-check field, 5.x, whose compiled function names one result by its slot, and 4.x,
-	// before the optional-parameter field — is refused
-	for _, old := range []core.Version{{Major: 9}, {Major: 8}, {Major: 7}, {Major: 6, Minor: 1}, {Major: 6}, {Major: 5}, {Major: 4, Minor: 5}, {Major: 4}} {
+	// a file of an earlier major — 10.x, whose builtin slots still held the type-test builtins (is_int, …), 8.x,
+	// before the regex type and static kind, 7.x, before the binding-check field, 6.x, before the parameter-check
+	// field, 5.x, whose compiled function names one result by its slot, and 4.x, before the optional-parameter field
+	// — is refused
+	for _, old := range []core.Version{{Major: 10}, {Major: 9}, {Major: 8}, {Major: 7}, {Major: 6, Minor: 1}, {Major: 6}, {Major: 5}, {Major: 4, Minor: 5}, {Major: 4}} {
 		err = decodeBytecode(withVersions(old, core.Version{}), nil)
 		require.True(t, errors.Is(err, vm.ErrIncompatible), "%v", err)
-		require.Equal(t, "incompatible bytecode: core version "+old.String()+" (this engine: 10.0); recompile from source", err.Error())
+		require.Equal(t, "incompatible bytecode: core version "+old.String()+" (this engine: 11.0); recompile from source", err.Error())
 	}
 	// Inspect reports what Decode refuses
 	info, err := vm.Inspect(bytes.NewReader(withVersions(core.Version{Major: core0.Major + 1}, core.Version{Major: 5, Minor: 1})), nil)

@@ -519,6 +519,9 @@ func isFoldableExpr(e ast.Expression, shadowed map[string]bool) bool {
 	case *expression.Binary:
 		return isFoldableExpr(n.LHS, shadowed) && isFoldableExpr(n.RHS, shadowed)
 
+	case *expression.TypeOperand:
+		return isFoldableTypeOperand(n)
+
 	case *expression.Conditional:
 		return isFoldableExpr(n.Cond, shadowed) && isFoldableExpr(n.Then, shadowed) && isFoldableExpr(n.Else, shadowed)
 
@@ -668,8 +671,25 @@ func isFoldableArithmeticExpr(e ast.Expression) bool {
 		return isFoldableArithmeticExpr(n.Expr)
 	case *expression.Binary:
 		return isFoldableArithmeticExpr(n.LHS) && isFoldableArithmeticExpr(n.RHS)
+	case *expression.TypeOperand:
+		return isFoldableTypeOperand(n)
 	}
 	return false
+}
+
+// isFoldableTypeOperand reports whether the type of a type test (`1 is int`) may be compiled in the folding sandbox
+// (evalConstantExpr): its names are types the sandbox knows — a script enum is the program's, not the sandbox's — and
+// it has no '?' (refused, never folded).
+func isFoldableTypeOperand(n *expression.TypeOperand) bool {
+	if n.SoftPos.IsValid() {
+		return false
+	}
+	for _, name := range n.Type.Names {
+		if name.Enum.IsValid() {
+			return false
+		}
+	}
+	return true
 }
 
 // evalConstantExpr speculatively compiles and runs expr in an isolated compiler + VM sandbox. Returns the runtime value

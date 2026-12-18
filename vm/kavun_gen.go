@@ -54,28 +54,10 @@ func init() {
 			builtinTime,
 			true,
 		).WithResult("time"),
-		12: core.NewBuiltinFunction("is_int", "(any x)", builtinIsInt, true).WithResult("bool"),
-		13: core.NewBuiltinFunction("is_float", "(any x)", builtinIsFloat, true).WithResult("bool"),
-		14: core.NewBuiltinFunction(
-			"is_string",
-			"(any x)",
-			builtinIsString,
-			true,
-		).WithResult("bool"),
-		15: core.NewBuiltinFunction("is_bool", "(any x)", builtinIsBool, true).WithResult("bool"),
-		16: core.NewBuiltinFunction("is_rune", "(any x)", builtinIsRune, true).WithResult("bool"),
-		17: core.NewBuiltinFunction("is_bytes", "(any x)", builtinIsBytes, true).WithResult("bool"),
-		18: core.NewBuiltinFunction("is_array", "(any x)", builtinIsArray, true).WithResult("bool"),
 		19: core.NewBuiltinFunction(
 			"is_immutable",
 			"(any x)",
 			builtinIsImmutable,
-			true,
-		).WithResult("bool"),
-		20: core.NewBuiltinFunction(
-			"is_record",
-			"(any x)",
-			builtinIsRecord,
 			true,
 		).WithResult("bool"),
 		21: core.NewBuiltinFunction("dict", "([any x])", builtinDict, true).WithResult("dict"),
@@ -83,20 +65,6 @@ func init() {
 			"is_iterable",
 			"(any x)",
 			builtinIsIterable,
-			true,
-		).WithResult("bool"),
-		23: core.NewBuiltinFunction("is_time", "(any x)", builtinIsTime, true).WithResult("bool"),
-		24: core.NewBuiltinFunction("is_error", "(any x)", builtinIsError, true).WithResult("bool"),
-		25: core.NewBuiltinFunction(
-			"is_undefined",
-			"(any x)",
-			builtinIsUndefined,
-			true,
-		).WithResult("bool"),
-		26: core.NewBuiltinFunction(
-			"is_function",
-			"(any x)",
-			builtinIsFunction,
 			true,
 		).WithResult("bool"),
 		27: core.NewBuiltinFunction(
@@ -123,8 +91,6 @@ func init() {
 			builtinRange,
 			true,
 		).WithResult("range"),
-		31: core.NewBuiltinFunction("is_dict", "(any x)", builtinIsDict, true).WithResult("bool"),
-		32: core.NewBuiltinFunction("is_range", "(any x)", builtinIsRange, true).WithResult("bool"),
 		33: core.NewBuiltinFunction(
 			"error",
 			"(any payload[, bool fatal])",
@@ -137,21 +103,13 @@ func init() {
 			builtinDecimal,
 			true,
 		).WithResult("decimal"),
-		35: core.NewBuiltinFunction(
-			"is_decimal",
-			"(any x)",
-			builtinIsDecimal,
-			true,
-		).WithResult("bool"),
 		36: core.NewBuiltinFunction(
 			"runes",
 			"([any x[, int count]])",
 			builtinRunes,
 			true,
 		).WithResult("runes"),
-		37: core.NewBuiltinFunction("is_runes", "(any x)", builtinIsRunes, true).WithResult("bool"),
 		38: core.NewBuiltinFunction("byte", "([any x])", builtinByte, true).WithResult("byte"),
-		39: core.NewBuiltinFunction("is_byte", "(any x)", builtinIsByte, true).WithResult("bool"),
 		40: core.NewBuiltinFunction(
 			"raise",
 			"(any err[, bool fatal])",
@@ -216,9 +174,7 @@ func init() {
 			builtinDate,
 			true,
 		).WithResult("date"),
-		54: core.NewBuiltinFunction("is_date", "(any x)", builtinIsDate, true).WithResult("bool"),
 		55: core.NewBuiltinFunction("uuid", "([any x])", builtinUUID, true).WithResult("uuid"),
-		56: core.NewBuiltinFunction("is_uuid", "(any x)", builtinIsUUID, true).WithResult("bool"),
 		57: core.NewBuiltinFunction("regex", "([any x])", builtinRegex, true).WithResult("regex"),
 		58: core.NewBuiltinFunction(
 			"keys",
@@ -243,6 +199,9 @@ func init() {
 	BuiltinFunctionNames = make([]string, 0, len(fns))
 	for id := core.GlobalSlotBase; id < core.GlobalSlotBase+core.ModuleSlotSize; id++ {
 		if fn := core.BuiltinFunctions[id]; fn != nil {
+			for len(BuiltinFunctionNames) < int(id-core.GlobalSlotBase) {
+				BuiltinFunctionNames = append(BuiltinFunctionNames, "") // an empty or retired slot
+			}
 			BuiltinFunctionNames = append(BuiltinFunctionNames, fn.Name)
 		}
 	}

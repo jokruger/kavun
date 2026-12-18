@@ -453,9 +453,9 @@ fs := import("fs")
 d := fs.temp_dir() + "/kavun_stdlib_test_dir"
 fs.remove_all(d)
 out = [
-	is_undefined(fs.mkdir(d, 0o755)),
-	is_undefined(fs.chmod(d, 0o700)),
-	is_undefined(fs.remove_all(d)),
+	fs.mkdir(d, 0o755) is undefined,
+	fs.chmod(d, 0o700) is undefined,
+	fs.remove_all(d) is undefined,
 ]
 `, []any{true, true, true})
 }
@@ -857,7 +857,7 @@ func TestMathResultCheck(t *testing.T) {
 	expect(t, `m := import("math")
 try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }
 e := try(func() { return m.acos(2.0) })
-out = [is_error(e), e.kind()]`, ARR{true, "invalid_value"})
+out = [e is error, e.kind()]`, ARR{true, "invalid_value"})
 
 	// normal results, an underflow to zero, the explicit sentinel constructors
 	expect(t, `m := import("math"); out = [m.acos(1.0), m.hypot(3, 4), m.cbrt(27), m.gamma(5.0), m.ilogb(8.0), m.ilogb(0.5), m.logb(8.0)]`,
@@ -1149,8 +1149,8 @@ out = [type_name(e), format(e), x >= 1 && x < 7, e.copy() == e, [1, 2, 3].shuffl
 		[]any{"rand.generator", "<rand.generator:entropy>", true, true, []any{1, 2, 3}, true})
 	expect(t, `r := import("rand"); a := [1, 2, 3, 4, 5]; b := a.shuffle(r.generator(7)); a.shuffle_in_place(r.generator(7))
 out = [b, a == b, a.sort() == [1, 2, 3, 4, 5]]`, []any{[]any{3, 5, 4, 1, 2}, true, true})
-	expect(t, `g := import("rand").generator(5); m := import("math"); out = is_int(g.draw_int(m.min_int, m.max_int))`, true)
-	expect(t, `g := import("rand").generator(5); out = [is_float(g.draw_norm()), g.draw_exp() >= 0]`, []any{true, true})
+	expect(t, `g := import("rand").generator(5); m := import("math"); out = g.draw_int(m.min_int, m.max_int) is int`, true)
+	expect(t, `g := import("rand").generator(5); out = [g.draw_norm() is float, g.draw_exp() >= 0]`, []any{true, true})
 
 	for _, c := range []struct{ src, msg string }{
 		{`import("rand").generator()`, "wrong_num_arguments"},

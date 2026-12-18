@@ -1,7 +1,7 @@
 {
   "schema": 2,
   "origin": "github.com/jokruger/kavun",
-  "core_version": "10.0",
+  "core_version": "11.0",
   "docs": "https://github.com/jokruger/kavun/blob/main/docs",
   "types": [
     {
@@ -16217,7 +16217,7 @@
         },
         {
           "kind": "example",
-          "code": "input := {amount: 5d}                 // the host's binding\nrequire(is_decimal(input.amount), {field: \"amount\", reason: \"not a number\"})\nrequire(input.amount > 0d,        {field: \"amount\", reason: \"must be positive\"})\n// the happy path follows",
+          "code": "input := {amount: 5d}                 // the host's binding\nrequire(input.amount is decimal, {field: \"amount\", reason: \"not a number\"})\nrequire(input.amount > 0d,        {field: \"amount\", reason: \"must be positive\"})\n// the happy path follows",
           "line": 166
         },
         {
@@ -22076,7 +22076,7 @@
         },
         {
           "kind": "text",
-          "markdown": "\nA function is immutable and has no content: it is not indexable, not sliceable, not iterable and has no\nlength, and there is no conversion to text (`string(f)` raises `conversion`; `format(f)` renders). A member\nread as a value is described in [types.md § Member functions are\nvalues](kavun:doc/types#member-functions-are-values); how a member calls a callback, in [types.md § Lambda\ncallbacks](kavun:doc/types#lambda-callbacks).\n\n## Equality and truth\n\nA function is not data: `==` asks whether two values hold the same data, so a function has no equality and no\ntruth value. A misspelled or unfinished call (`s.is_empty == true`, `if s.is_empty then 1 else 2`) would otherwise\ncompare or test silently; instead it raises, and the hint names the call.\n\n- As an operand of `==` / `!=` a function raises `invalid_binary_operator`, whatever the other side — except\n`undefined`: `f == undefined` is `false` and `f != undefined` is `true`, the presence test. A function literal\nwritten as an operand of `==` / `!=` is a compile error. Identity is [`is_same`](kavun:type/function/is_same).\n- Inside a container's equality (array, record, dict, and an error's payload) a function is a slot: a function\nmatches any function, uncompared, and no other value — two records with the same data fields and function fields\nare equal, and so are `error(f)` and `error(g)`. A search (`contains`, `in`, `index`, `count`, …) never matches a\nfunction element against a value; `unique` and `dedup` raise on any function element.\n- In a boolean context (`if f`, `if f then a else b`, `!f`, an operand of `&&` / `||` that is read, `is_true(f)`, a\ntest callback answering a function) a function raises `invalid_value`. Presence is `cb != undefined` or\n`is_function(cb)`; a default is `cb ?= default_fn`.\n"
+          "markdown": "\nA function is immutable and has no content: it is not indexable, not sliceable, not iterable and has no\nlength, and there is no conversion to text (`string(f)` raises `conversion`; `format(f)` renders). A member\nread as a value is described in [types.md § Member functions are\nvalues](kavun:doc/types#member-functions-are-values); how a member calls a callback, in [types.md § Lambda\ncallbacks](kavun:doc/types#lambda-callbacks).\n\n## Equality and truth\n\nA function is not data: `==` asks whether two values hold the same data, so a function has no equality and no\ntruth value. A misspelled or unfinished call (`s.is_empty == true`, `if s.is_empty then 1 else 2`) would otherwise\ncompare or test silently; instead it raises, and the hint names the call.\n\n- As an operand of `==` / `!=` a function raises `invalid_binary_operator`, whatever the other side — except\n`undefined`: `f == undefined` is `false` and `f != undefined` is `true`, the presence test. A function literal\nwritten as an operand of `==` / `!=` is a compile error. Identity is [`is_same`](kavun:type/function/is_same).\n- Inside a container's equality (array, record, dict, and an error's payload) a function is a slot: a function\nmatches any function, uncompared, and no other value — two records with the same data fields and function fields\nare equal, and so are `error(f)` and `error(g)`. A search (`contains`, `in`, `index`, `count`, …) never matches a\nfunction element against a value; `unique` and `dedup` raise on any function element.\n- In a boolean context (`if f`, `if f then a else b`, `!f`, an operand of `&&` / `||` that is read, `is_true(f)`, a\ntest callback answering a function) a function raises `invalid_value`. Presence is `cb != undefined` or\n`cb is function`; a default is `cb ?= default_fn`.\n"
         },
         {
           "kind": "example",
@@ -22311,7 +22311,7 @@
           "doc": [
             {
               "kind": "text",
-              "markdown": "A function is neither true nor false, so every boolean context refuses it — `if f`, `if f then a else b`, `!f`, an\noperand of `&&` / `||` that is read, `is_true(f)`, a test callback that answers a function — with `invalid_value`,\nas float NaN is refused. Most often the function is a member not called (`s.is_empty` for `s.is_empty()`);\npresence is tested with `cb != undefined` or `is_function(cb)`, and a default is supplied with `cb ?= default_fn`.\n"
+              "markdown": "A function is neither true nor false, so every boolean context refuses it — `if f`, `if f then a else b`, `!f`, an\noperand of `&&` / `||` that is read, `is_true(f)`, a test callback that answers a function — with `invalid_value`,\nas float NaN is refused. Most often the function is a member not called (`s.is_empty` for `s.is_empty()`);\npresence is tested with `cb != undefined` or `cb is function`, and a default is supplied with `cb ?= default_fn`.\n"
             },
             {
               "kind": "example",
@@ -26396,7 +26396,7 @@
         },
         {
           "kind": "text",
-          "markdown": "\n## The free-builtin surface\n\nEverything a member would do elsewhere is a free builtin here. Free and member forms share one domain — each of\nthese also works on every other type that has the corresponding member:\n\n| free builtin | answer |\n| --- | --- |\n| `len(r)` | number of fields |\n| `copy(r)` / `copy_shallow(r)` | independent deep copy / new map sharing the field values |\n| `freeze(r)` / `freeze_shallow(r)` | deep-frozen / map-only-frozen record |\n| `format(r[, spec])` | the render (records have no `.string()` — `string(r)` raises) |\n| `is_true(r)` | truthiness: non-empty |\n| `remove(r, k)` / `remove_in_place(r, k)` | field removal — non-mutating / mutating |\n| `is_view(r)` | whether `r` is borrowing another value's map (a `_view` result) |\n| `array(r)` | the entries, key-sorted: `[[k, v], ...]` |\n| `is_record(r)` / `is_immutable(r)` | type / storage predicates |\n"
+          "markdown": "\n## The free-builtin surface\n\nEverything a member would do elsewhere is a free builtin here. Free and member forms share one domain — each of\nthese also works on every other type that has the corresponding member:\n\n| free builtin | answer |\n| --- | --- |\n| `len(r)` | number of fields |\n| `copy(r)` / `copy_shallow(r)` | independent deep copy / new map sharing the field values |\n| `freeze(r)` / `freeze_shallow(r)` | deep-frozen / map-only-frozen record |\n| `format(r[, spec])` | the render (records have no `.string()` — `string(r)` raises) |\n| `is_true(r)` | truthiness: non-empty |\n| `remove(r, k)` / `remove_in_place(r, k)` | field removal — non-mutating / mutating |\n| `is_view(r)` | whether `r` is borrowing another value's map (a `_view` result) |\n| `array(r)` | the entries, key-sorted: `[[k, v], ...]` |\n| `r is record` / `is_immutable(r)` | the type test / the storage predicate |\n"
         },
         {
           "kind": "example",
@@ -38253,7 +38253,7 @@
         },
         {
           "kind": "example",
-          "code": "undefined.format()        // => \"undefined\"\nundefined.is_true()       // => false\n!!undefined               // => false\ntype_name(undefined)      // => \"undefined\"\nis_undefined(undefined)   // => true",
+          "code": "undefined.format()        // => \"undefined\"\nundefined.is_true()       // => false\n!!undefined               // => false\ntype_name(undefined)      // => \"undefined\"\nundefined is undefined    // => true",
           "line": 27
         },
         {
@@ -39487,7 +39487,7 @@
       {
         "kind": "example",
         "code": "array(undefined, 3)    // => [undefined, undefined, undefined] — preallocation, fill explicit\narray(0, 3)            // => [0, 0, 0]\narray([1, 2], 2)       // => [[1, 2], [1, 2]] — x stays whole, never spreads\nbytes(b'A', 3)         // => bytes([65, 65, 65])\nstring(\"ab\", 2)        // => \"abab\"\nrunes(\"ab\", 2)         // => u\"abab\"\narray(3)               // => [3] — arity 1 is the conversion, never a size\nrunes(10)              // => u\"10\"\narray([1, 2])          // => [1, 2] — passthrough\narray(range(1, 4))     // => [1, 2, 3] — conversion",
-        "line": 80
+        "line": 116
       },
       {
         "kind": "text",
@@ -39496,16 +39496,16 @@
       {
         "kind": "example",
         "code": "dict()                 // => dict({})\ndict({a: 1})            // => dict({\"a\": 1}) — from record, independent shallow copy\nrecord(dict({a: 1}))    // => {\"a\": 1} — from dict, independent shallow copy\ndict_view({a: 1})       // => dict({\"a\": 1}) — shares storage with the record literal\ndict(42)                // Error: conversion: cannot convert int to dict",
-        "line": 129
+        "line": 165
       },
       {
         "kind": "text",
-        "markdown": "\n## Collections and helpers\n\nA free function exists exactly where a member cannot do the job: nullary construction (`int()`), a multi-input\nsubject (`min(a, b, c)` selects among its ARGUMENTS; `arr.min()` aggregates over elements, and so does `min(arr)`,\nwhich calls it — one meaning, two delivery mechanisms), or a receiver that cannot have members — `record` has no member surface at all, which is\nwhy `len`, the copy/freeze family, `remove`/`remove_in_place`, `format`, `is_true` and `is_view` all keep free\nspellings. A free form that would merely duplicate a member does not exist (there is no free `push`).\n\n## Type predicates\n\nEach `is_T` predicate (except `is_callable`/`is_iterable`/`is_immutable`) checks the value's *exact*\nruntime type — no coercion, and no \"is-a\" relationship between related types (e.g. `is_int(byte(1))` is `false`)."
+        "markdown": "\n## Collections and helpers\n\nA free function exists exactly where a member cannot do the job: nullary construction (`int()`), a multi-input\nsubject (`min(a, b, c)` selects among its ARGUMENTS; `arr.min()` aggregates over elements, and so does `min(arr)`,\nwhich calls it — one meaning, two delivery mechanisms), or a receiver that cannot have members — `record` has no member surface at all, which is\nwhy `len`, the copy/freeze family, `remove`/`remove_in_place`, `format`, `is_true` and `is_view` all keep free\nspellings. A free form that would merely duplicate a member does not exist (there is no free `push`).\n\n## Predicates\n\nWhether a value is of a type is the type test, which is syntax: `x is int`, `x is int | float`, `x is status`\n([language.md § The type test](kavun:doc/language#the-type-test-x-is-t)). The `is_` builtins answer the questions\nabout a value that are no type: `is_callable`, `is_iterable`, `is_immutable`, `is_view` and `is_true`."
       }
     ],
     "pos": {
       "file": "vm/builtins.go",
-      "line": 149
+      "line": 186
     },
     "functions": [
       {
@@ -39543,12 +39543,12 @@
           {
             "kind": "example",
             "code": "array([1, 2])         // => [1, 2] — a NEW array: writing into it never touches the argument",
-            "line": 1095
+            "line": 944
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1098
+          "line": 947
         }
       },
       {
@@ -39581,12 +39581,12 @@
           {
             "kind": "example",
             "code": "bool(0.0)             // => false — bool(x) is a numeric zero test / text parse\nbool(\"false\")         // => false — parses; distinct from is_true(\"false\"), which is true (non-empty)",
-            "line": 1427
+            "line": 1276
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1431
+          "line": 1280
         }
       },
       {
@@ -39619,12 +39619,12 @@
           {
             "kind": "example",
             "code": "byte(999)             // Error: conversion — out of the octet range",
-            "line": 1444
+            "line": 1293
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1447
+          "line": 1296
         }
       },
       {
@@ -39662,12 +39662,12 @@
           {
             "kind": "example",
             "code": "bytes(b\"ab\")          // => bytes([97, 98]) — mutable; the literal itself stays an immutable constant",
-            "line": 1069
+            "line": 918
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1072
+          "line": 921
         }
       },
       {
@@ -39699,7 +39699,7 @@
           {
             "kind": "example",
             "code": "copy(x)                                      // deep mutable copy",
-            "line": 936,
+            "line": 785,
             "norun": true,
             "reason": "a signature summary"
           },
@@ -39710,7 +39710,7 @@
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 941
+          "line": 790
         }
       },
       {
@@ -39742,14 +39742,14 @@
           {
             "kind": "example",
             "code": "copy_shallow(x)                              // shallow mutable copy (array/dict/record only — elsewhere unobservable)",
-            "line": 961,
+            "line": 810,
             "norun": true,
             "reason": "a signature summary"
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 964
+          "line": 813
         }
       },
       {
@@ -39793,7 +39793,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1198
+          "line": 1047
         }
       },
       {
@@ -39826,12 +39826,12 @@
           {
             "kind": "example",
             "code": "decimal(\"bad\")        // Error: conversion — parse always raises on invalid input",
-            "line": 1409
+            "line": 1258
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1412
+          "line": 1261
         }
       },
       {
@@ -39863,7 +39863,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1132
+          "line": 981
         }
       },
       {
@@ -39895,7 +39895,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1479
+          "line": 1328
         }
       },
       {
@@ -39932,7 +39932,7 @@
           {
             "kind": "example",
             "code": "error(\"msg\")                                 // error value with a string payload\nerror({code: 42})                            // error value with a structured payload",
-            "line": 613
+            "line": 462
           },
           {
             "kind": "text",
@@ -39941,7 +39941,7 @@
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 620
+          "line": 469
         }
       },
       {
@@ -39974,12 +39974,12 @@
           {
             "kind": "example",
             "code": "float(\"3.14\")         // => 3.14",
-            "line": 1395
+            "line": 1244
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1398
+          "line": 1247
         }
       },
       {
@@ -40023,7 +40023,7 @@
           {
             "kind": "example",
             "code": "format(x); format(template, args)            // render one value / runtime template formatting (see below)",
-            "line": 799,
+            "line": 648,
             "norun": true,
             "reason": "a signature summary"
           },
@@ -40034,7 +40034,7 @@
           {
             "kind": "example",
             "code": "format(\"hello {x} from {y}!\", {x: \"Kavun\", y: \"Kherson\"})  // => \"hello Kavun from Kherson!\"\nformat(\"hello {0} from {1}!\", [\"Kavun\", \"Kherson\"])        // => \"hello Kavun from Kherson!\"\nformat(\"pi = {x:.3f}\", {x: 3.14159})                       // => \"pi = 3.142\"\nformat(\"n = {x:{fmt}}\", {x: 42, fmt: \"05d\"})               // => \"n = 00042\"",
-            "line": 803
+            "line": 652
           },
           {
             "kind": "text",
@@ -40043,7 +40043,7 @@
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 815
+          "line": 664
         }
       },
       {
@@ -40075,7 +40075,7 @@
           {
             "kind": "example",
             "code": "freeze(x)                                    // deep copy, then deep-immutable; source untouched",
-            "line": 981,
+            "line": 830,
             "norun": true,
             "reason": "a signature summary"
           },
@@ -40086,7 +40086,7 @@
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 989
+          "line": 838
         }
       },
       {
@@ -40118,14 +40118,14 @@
           {
             "kind": "example",
             "code": "freeze_shallow(x)                            // x, header marked immutable; needs `x = freeze_shallow(x)` to stick",
-            "line": 1001,
+            "line": 850,
             "norun": true,
             "reason": "a signature summary"
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1004
+          "line": 853
         }
       },
       {
@@ -40158,142 +40158,12 @@
           {
             "kind": "example",
             "code": "int(\"42\")             // => 42\nint(\"bad\")            // Error: conversion: cannot convert string to int\n\"bad\".int(0)          // => 0 — explicit fallback: the member form's trailing default",
-            "line": 1379
+            "line": 1228
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1384
-        }
-      },
-      {
-        "name": "is_array",
-        "pure": true,
-        "signature": {
-          "template": "(any x)",
-          "arity": 1,
-          "variadic": false,
-          "readings": [
-            {
-              "params": [
-                {
-                  "name": "x",
-                  "type": "any"
-                }
-              ]
-            }
-          ]
-        },
-        "result": "bool",
-        "results": [
-          {
-            "type": "bool"
-          }
-        ],
-        "summary": "Report whether `x` is exactly an `array`, with no coercion.",
-        "doc": [
-          {
-            "kind": "example",
-            "code": "is_array([1, 2])   // => true",
-            "line": 262
-          }
-        ],
-        "pos": {
-          "file": "vm/builtins.go",
-          "line": 265
-        }
-      },
-      {
-        "name": "is_bool",
-        "pure": true,
-        "signature": {
-          "template": "(any x)",
-          "arity": 1,
-          "variadic": false,
-          "readings": [
-            {
-              "params": [
-                {
-                  "name": "x",
-                  "type": "any"
-                }
-              ]
-            }
-          ]
-        },
-        "result": "bool",
-        "results": [
-          {
-            "type": "bool"
-          }
-        ],
-        "summary": "Report whether `x` is exactly a `bool`, with no coercion.",
-        "doc": [],
-        "pos": {
-          "file": "vm/builtins.go",
-          "line": 221
-        }
-      },
-      {
-        "name": "is_byte",
-        "pure": true,
-        "signature": {
-          "template": "(any x)",
-          "arity": 1,
-          "variadic": false,
-          "readings": [
-            {
-              "params": [
-                {
-                  "name": "x",
-                  "type": "any"
-                }
-              ]
-            }
-          ]
-        },
-        "result": "bool",
-        "results": [
-          {
-            "type": "bool"
-          }
-        ],
-        "summary": "Report whether `x` is exactly a `byte`, with no coercion.",
-        "doc": [],
-        "pos": {
-          "file": "vm/builtins.go",
-          "line": 231
-        }
-      },
-      {
-        "name": "is_bytes",
-        "pure": true,
-        "signature": {
-          "template": "(any x)",
-          "arity": 1,
-          "variadic": false,
-          "readings": [
-            {
-              "params": [
-                {
-                  "name": "x",
-                  "type": "any"
-                }
-              ]
-            }
-          ]
-        },
-        "result": "bool",
-        "results": [
-          {
-            "type": "bool"
-          }
-        ],
-        "summary": "Report whether `x` is exactly a `bytes`, with no coercion.",
-        "doc": [],
-        "pos": {
-          "file": "vm/builtins.go",
-          "line": 251
+          "line": 1233
         }
       },
       {
@@ -40320,208 +40190,21 @@
             "type": "bool"
           }
         ],
-        "summary": "Report whether `x` can be called, host-defined callable types included; see [`is_function`](kavun:builtin/is_function).",
-        "doc": [
-          {
-            "kind": "example",
-            "code": "is_callable(len)   // => true",
-            "line": 380
-          }
-        ],
-        "pos": {
-          "file": "vm/builtins.go",
-          "line": 383
-        }
-      },
-      {
-        "name": "is_date",
-        "pure": true,
-        "signature": {
-          "template": "(any x)",
-          "arity": 1,
-          "variadic": false,
-          "readings": [
-            {
-              "params": [
-                {
-                  "name": "x",
-                  "type": "any"
-                }
-              ]
-            }
-          ]
-        },
-        "result": "bool",
-        "results": [
-          {
-            "type": "bool"
-          }
-        ],
-        "summary": "Report whether `x` is exactly a `date`, with no coercion.",
-        "doc": [],
-        "pos": {
-          "file": "vm/builtins.go",
-          "line": 320
-        }
-      },
-      {
-        "name": "is_decimal",
-        "pure": true,
-        "signature": {
-          "template": "(any x)",
-          "arity": 1,
-          "variadic": false,
-          "readings": [
-            {
-              "params": [
-                {
-                  "name": "x",
-                  "type": "any"
-                }
-              ]
-            }
-          ]
-        },
-        "result": "bool",
-        "results": [
-          {
-            "type": "bool"
-          }
-        ],
-        "summary": "Report whether `x` is exactly a `decimal`, with no coercion.",
-        "doc": [],
-        "pos": {
-          "file": "vm/builtins.go",
-          "line": 211
-        }
-      },
-      {
-        "name": "is_dict",
-        "pure": true,
-        "signature": {
-          "template": "(any x)",
-          "arity": 1,
-          "variadic": false,
-          "readings": [
-            {
-              "params": [
-                {
-                  "name": "x",
-                  "type": "any"
-                }
-              ]
-            }
-          ]
-        },
-        "result": "bool",
-        "results": [
-          {
-            "type": "bool"
-          }
-        ],
-        "summary": "Report whether `x` is exactly a `dict`, with no coercion.",
-        "doc": [],
-        "pos": {
-          "file": "vm/builtins.go",
-          "line": 285
-        }
-      },
-      {
-        "name": "is_error",
-        "pure": true,
-        "signature": {
-          "template": "(any x)",
-          "arity": 1,
-          "variadic": false,
-          "readings": [
-            {
-              "params": [
-                {
-                  "name": "x",
-                  "type": "any"
-                }
-              ]
-            }
-          ]
-        },
-        "result": "bool",
-        "results": [
-          {
-            "type": "bool"
-          }
-        ],
-        "summary": "Report whether `x` is exactly an `error`, with no coercion.",
-        "doc": [],
-        "pos": {
-          "file": "vm/builtins.go",
-          "line": 344
-        }
-      },
-      {
-        "name": "is_float",
-        "pure": true,
-        "signature": {
-          "template": "(any x)",
-          "arity": 1,
-          "variadic": false,
-          "readings": [
-            {
-              "params": [
-                {
-                  "name": "x",
-                  "type": "any"
-                }
-              ]
-            }
-          ]
-        },
-        "result": "bool",
-        "results": [
-          {
-            "type": "bool"
-          }
-        ],
-        "summary": "Report whether `x` is exactly a `float`, with no coercion.",
-        "doc": [],
-        "pos": {
-          "file": "vm/builtins.go",
-          "line": 201
-        }
-      },
-      {
-        "name": "is_function",
-        "pure": true,
-        "signature": {
-          "template": "(any x)",
-          "arity": 1,
-          "variadic": false,
-          "readings": [
-            {
-              "params": [
-                {
-                  "name": "x",
-                  "type": "any"
-                }
-              ]
-            }
-          ]
-        },
-        "result": "bool",
-        "results": [
-          {
-            "type": "bool"
-          }
-        ],
-        "summary": "Report whether `x` is a function: `type_name(x) == \"function\"`.",
+        "summary": "Report whether `x` can be called, host-defined callable types included.",
         "doc": [
           {
             "kind": "text",
-            "markdown": "`is_function(x)` is the type predicate (`type_name(x) == \"function\"`, true for functions, closures and builtin\nfunctions alike); `is_callable(x)` is the capability predicate — it additionally covers host-defined callable\ntypes, which keep their own `type_name`.\n\nThe equivalence holds for Kavun's own types; a host-defined type is never a function, whatever name it registers,\nso one that names itself `\"function\"` breaks it — see [types.md § Member functions are\nvalues](kavun:doc/types#member-functions-are-values)."
+            "markdown": "`x is function` is the type test (true for functions, closures, builtin functions and bound members alike);\n`is_callable(x)` is the capability predicate — it also covers a host-defined callable type, which keeps its own\n`type_name` — see [types.md § Member functions are values](kavun:doc/types#member-functions-are-values).\n"
+          },
+          {
+            "kind": "example",
+            "code": "is_callable(len)   // => true\nis_callable(1)     // => false",
+            "line": 228
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 372
+          "line": 232
         }
       },
       {
@@ -40557,38 +40240,7 @@
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 311
-        }
-      },
-      {
-        "name": "is_int",
-        "pure": true,
-        "signature": {
-          "template": "(any x)",
-          "arity": 1,
-          "variadic": false,
-          "readings": [
-            {
-              "params": [
-                {
-                  "name": "x",
-                  "type": "any"
-                }
-              ]
-            }
-          ]
-        },
-        "result": "bool",
-        "results": [
-          {
-            "type": "bool"
-          }
-        ],
-        "summary": "Report whether `x` is exactly an `int`, with no coercion.",
-        "doc": [],
-        "pos": {
-          "file": "vm/builtins.go",
-          "line": 191
+          "line": 214
         }
       },
       {
@@ -40619,193 +40271,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 390
-        }
-      },
-      {
-        "name": "is_range",
-        "pure": true,
-        "signature": {
-          "template": "(any x)",
-          "arity": 1,
-          "variadic": false,
-          "readings": [
-            {
-              "params": [
-                {
-                  "name": "x",
-                  "type": "any"
-                }
-              ]
-            }
-          ]
-        },
-        "result": "bool",
-        "results": [
-          {
-            "type": "bool"
-          }
-        ],
-        "summary": "Report whether `x` is exactly a `range`, with no coercion.",
-        "doc": [],
-        "pos": {
-          "file": "vm/builtins.go",
-          "line": 295
-        }
-      },
-      {
-        "name": "is_record",
-        "pure": true,
-        "signature": {
-          "template": "(any x)",
-          "arity": 1,
-          "variadic": false,
-          "readings": [
-            {
-              "params": [
-                {
-                  "name": "x",
-                  "type": "any"
-                }
-              ]
-            }
-          ]
-        },
-        "result": "bool",
-        "results": [
-          {
-            "type": "bool"
-          }
-        ],
-        "summary": "Report whether `x` is exactly a `record`, with no coercion.",
-        "doc": [],
-        "pos": {
-          "file": "vm/builtins.go",
-          "line": 275
-        }
-      },
-      {
-        "name": "is_rune",
-        "pure": true,
-        "signature": {
-          "template": "(any x)",
-          "arity": 1,
-          "variadic": false,
-          "readings": [
-            {
-              "params": [
-                {
-                  "name": "x",
-                  "type": "any"
-                }
-              ]
-            }
-          ]
-        },
-        "result": "bool",
-        "results": [
-          {
-            "type": "bool"
-          }
-        ],
-        "summary": "Report whether `x` is exactly a `rune`, with no coercion.",
-        "doc": [],
-        "pos": {
-          "file": "vm/builtins.go",
-          "line": 241
-        }
-      },
-      {
-        "name": "is_runes",
-        "pure": true,
-        "signature": {
-          "template": "(any x)",
-          "arity": 1,
-          "variadic": false,
-          "readings": [
-            {
-              "params": [
-                {
-                  "name": "x",
-                  "type": "any"
-                }
-              ]
-            }
-          ]
-        },
-        "result": "bool",
-        "results": [
-          {
-            "type": "bool"
-          }
-        ],
-        "summary": "Report whether `x` is exactly a `runes`, with no coercion.",
-        "doc": [],
-        "pos": {
-          "file": "vm/builtins.go",
-          "line": 181
-        }
-      },
-      {
-        "name": "is_string",
-        "pure": true,
-        "signature": {
-          "template": "(any x)",
-          "arity": 1,
-          "variadic": false,
-          "readings": [
-            {
-              "params": [
-                {
-                  "name": "x",
-                  "type": "any"
-                }
-              ]
-            }
-          ]
-        },
-        "result": "bool",
-        "results": [
-          {
-            "type": "bool"
-          }
-        ],
-        "summary": "Report whether `x` is exactly a `string`, with no coercion.",
-        "doc": [],
-        "pos": {
-          "file": "vm/builtins.go",
-          "line": 171
-        }
-      },
-      {
-        "name": "is_time",
-        "pure": true,
-        "signature": {
-          "template": "(any x)",
-          "arity": 1,
-          "variadic": false,
-          "readings": [
-            {
-              "params": [
-                {
-                  "name": "x",
-                  "type": "any"
-                }
-              ]
-            }
-          ]
-        },
-        "result": "bool",
-        "results": [
-          {
-            "type": "bool"
-          }
-        ],
-        "summary": "Report whether `x` is exactly a `time`, with no coercion.",
-        "doc": [],
-        "pos": {
-          "file": "vm/builtins.go",
-          "line": 334
+          "line": 239
         }
       },
       {
@@ -40841,76 +40307,14 @@
           {
             "kind": "example",
             "code": "is_true(x)                                   // truthiness (the free spelling of x.is_true())",
-            "line": 433,
+            "line": 282,
             "norun": true,
             "reason": "a signature summary"
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 436
-        }
-      },
-      {
-        "name": "is_undefined",
-        "pure": true,
-        "signature": {
-          "template": "(any x)",
-          "arity": 1,
-          "variadic": false,
-          "readings": [
-            {
-              "params": [
-                {
-                  "name": "x",
-                  "type": "any"
-                }
-              ]
-            }
-          ]
-        },
-        "result": "bool",
-        "results": [
-          {
-            "type": "bool"
-          }
-        ],
-        "summary": "Report whether `x` is `undefined`.",
-        "doc": [],
-        "pos": {
-          "file": "vm/builtins.go",
-          "line": 354
-        }
-      },
-      {
-        "name": "is_uuid",
-        "pure": true,
-        "signature": {
-          "template": "(any x)",
-          "arity": 1,
-          "variadic": false,
-          "readings": [
-            {
-              "params": [
-                {
-                  "name": "x",
-                  "type": "any"
-                }
-              ]
-            }
-          ]
-        },
-        "result": "bool",
-        "results": [
-          {
-            "type": "bool"
-          }
-        ],
-        "summary": "Report whether `x` is exactly a `uuid`, with no coercion.",
-        "doc": [],
-        "pos": {
-          "file": "vm/builtins.go",
-          "line": 327
+          "line": 285
         }
       },
       {
@@ -40942,7 +40346,7 @@
           {
             "kind": "example",
             "code": "is_view(x)                                   // is x a borrowing header — a `_view` result?",
-            "line": 398,
+            "line": 247,
             "norun": true,
             "reason": "a signature summary"
           },
@@ -40953,7 +40357,7 @@
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 408
+          "line": 257
         }
       },
       {
@@ -40989,12 +40393,12 @@
           {
             "kind": "example",
             "code": "keys({b: 2, a: 1})                // => [\"a\", \"b\"]\nkeys(dict({z: 1, y: 2}))          // => [\"y\", \"z\"]\ntype status = enum { pending, shipped }\nkeys(status)                      // => [\"pending\", \"shipped\"]\nkeys([1, 2])                      // Error: invalid_argument_type",
-            "line": 1532
+            "line": 1381
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1539
+          "line": 1388
         }
       },
       {
@@ -41026,7 +40430,7 @@
           {
             "kind": "example",
             "code": "len(x)                                       // length of a collection/text/range; raises on types with no length",
-            "line": 450,
+            "line": 299,
             "norun": true,
             "reason": "a signature summary"
           },
@@ -41037,12 +40441,12 @@
           {
             "kind": "example",
             "code": "len(\"héllo\")       // => 5\nlen(5)             // Error: invalid_argument_type\nlen('a')           // => 1\ntype status = enum { pending, shipped }\nlen(status)        // => 2",
-            "line": 458
+            "line": 307
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 465
+          "line": 314
         }
       },
       {
@@ -41088,12 +40492,12 @@
           {
             "kind": "example",
             "code": "max(3, 1, 2)             // => 3\nmax([3, 1, 2])           // => 3\n[[3, 1], [2]].map(max)   // => [3, 2]\nmax([])                  // Error: not_found",
-            "line": 532
+            "line": 381
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 538
+          "line": 387
         }
       },
       {
@@ -41139,7 +40543,7 @@
           {
             "kind": "example",
             "code": "min(xs); max(xs)                 // the smallest/largest ELEMENT: xs.min(), xs.max()\nmin(a, b, ...); max(a, b, ...)   // the smallest/largest ARGUMENT",
-            "line": 493,
+            "line": 342,
             "norun": true,
             "reason": "a signature summary"
           },
@@ -41150,12 +40554,12 @@
           {
             "kind": "example",
             "code": "min(3, 1, 2)             // => 1\nmin(\"banana\", \"apple\")   // => \"apple\"\nmin([3, 1, 2])           // => 1 — one sequence: its smallest element\nmin(\"cab\")               // => 'a'\n[[3, 1], [2]].map(min)   // => [1, 2]\n[4, 2, 5].reduce(9, min) // => 2\nmin([])                  // Error: not_found\nmin(5)                   // Error: invalid_argument_type\nmin([[3, 1]]...)         // => [3, 1] — a spread: one value, compared with nothing\nmin()                    // Error: wrong_num_arguments",
-            "line": 509
+            "line": 358
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 521
+          "line": 370
         }
       },
       {
@@ -41192,14 +40596,14 @@
           {
             "kind": "example",
             "code": "raise(err)                                   // raise an error so a deferred recover() can catch it",
-            "line": 649,
+            "line": 498,
             "norun": true,
             "reason": "a signature summary"
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 652
+          "line": 501
         }
       },
       {
@@ -41252,7 +40656,7 @@
           {
             "kind": "example",
             "code": "range({start: 1, stop: 4})  // => range(1, 4) — rebuilds from a components record\nrange(1..4)                 // => range(1, 4) — a range answers itself: it is immutable, so it is its own copy",
-            "line": 717
+            "line": 566
           },
           {
             "kind": "text",
@@ -41261,7 +40665,7 @@
           {
             "kind": "example",
             "code": "range(0, 10)                                 // range(start, stop[, step]) — sugar: 0..10, 0..10:step",
-            "line": 722
+            "line": 571
           },
           {
             "kind": "text",
@@ -41270,12 +40674,12 @@
           {
             "kind": "example",
             "code": "range(byte(1), 3)            // => range(1, 3)\nrange(0, true)               // => range(0, 1)\nrange(int(\"1\"), 3)           // => range(1, 3)\nrange(5)                     // Error: conversion: cannot convert int to range — one int is no count: range(0, 5)\nrange(1.0, 3)                // Error: invalid_argument_type\nrange(\"1\", 3)                // Error: invalid_argument_type\nrange({start: 1.5, stop: 4}) // Error: conversion: r.start is float, not an int\nrange({start: 0, stop: 4, step: 0}) // Error: conversion: r.step must be greater than 0, got 0\n0..\"2\"                       // Error: invalid_argument_type",
-            "line": 732
+            "line": 581
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 743
+          "line": 592
         }
       },
       {
@@ -41307,7 +40711,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1144
+          "line": 993
         }
       },
       {
@@ -41339,7 +40743,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1503
+          "line": 1352
         }
       },
       {
@@ -41366,7 +40770,7 @@
           {
             "kind": "example",
             "code": "recover()                                    // inside a deferred function, return & clear the in-flight error",
-            "line": 703
+            "line": 552
           },
           {
             "kind": "text",
@@ -41375,7 +40779,7 @@
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 708
+          "line": 557
         }
       },
       {
@@ -41412,12 +40816,12 @@
           {
             "kind": "example",
             "code": "regex(\"[0-9]+\")          // => regex(\"[0-9]+\")\nregex(\"[0-9]+\") == re\"[0-9]+\"   // => true\nregex()                  // => regex(\"\")\nregex(\"(\")               // Error: conversion\nregex(1)                 // Error: conversion",
-            "line": 1259
+            "line": 1108
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1266
+          "line": 1115
         }
       },
       {
@@ -41453,14 +40857,14 @@
           {
             "kind": "example",
             "code": "remove(obj, \"key\")                           // returns obj without \"key\"; does not mutate obj",
-            "line": 1570,
+            "line": 1419,
             "norun": true,
             "reason": "a signature summary"
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1573
+          "line": 1422
         }
       },
       {
@@ -41496,14 +40900,14 @@
           {
             "kind": "example",
             "code": "remove_in_place(obj, \"key\")                  // mutates a record/dict in place",
-            "line": 1581,
+            "line": 1430,
             "norun": true,
             "reason": "a signature summary"
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1584
+          "line": 1433
         }
       },
       {
@@ -41539,14 +40943,14 @@
           {
             "kind": "example",
             "code": "require(cond, payload)                       // input check: undefined if cond is true, else raise kind \"requirement\"",
-            "line": 683,
+            "line": 532,
             "norun": true,
             "reason": "a signature summary"
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 686
+          "line": 535
         }
       },
       {
@@ -41583,12 +40987,12 @@
           {
             "kind": "example",
             "code": "rune(65)             // => 'A'\nrune(b'A')           // => 'A'\nrune(b'\\xe9')        // => '\\udce9' — the octet's escape, never U+00E9\nrune(b'\\xe9').byte() // => byte(233)\nrune(55296)          // Error: conversion",
-            "line": 1462
+            "line": 1311
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1469
+          "line": 1318
         }
       },
       {
@@ -41626,12 +41030,12 @@
           {
             "kind": "example",
             "code": "runes(\"abc\")          // => u\"abc\"",
-            "line": 1045
+            "line": 894
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1048
+          "line": 897
         }
       },
       {
@@ -41669,12 +41073,12 @@
           {
             "kind": "example",
             "code": "string(99)            // => \"99\"\nstring(bytes([0x61, 0x80])) // => \"a\\x80\" — total: the octets as they are, exactly .string()\nstring(undefined)     // Error: conversion — absence has no textual form",
-            "line": 1019
+            "line": 868
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1024
+          "line": 873
         }
       },
       {
@@ -41719,12 +41123,12 @@
           {
             "kind": "example",
             "code": "time(\"2024-01-01\")    // time value (the canonical grammar; anything else names its layout)\ntime(\"01/02/2024\", \"%d/%m/%Y\")  // time value -- the second argument is the layout",
-            "line": 1157
+            "line": 1006
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1161
+          "line": 1010
         }
       },
       {
@@ -41756,12 +41160,12 @@
           {
             "kind": "example",
             "code": "type_name({})      // => \"record\"",
-            "line": 154
+            "line": 191
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 157
+          "line": 194
         }
       },
       {
@@ -41798,12 +41202,12 @@
           {
             "kind": "example",
             "code": "uuid(\"F81D4FAE-7DEC-11D0-A765-00A0C91E6BF6\")   // => uuid(\"f81d4fae-7dec-11d0-a765-00a0c91e6bf6\")\nuuid()                                         // => uuid(\"00000000-0000-0000-0000-000000000000\")\nuuid(\"bad\")                                    // Error: conversion\nuuid(1)                                        // Error: conversion",
-            "line": 1238
+            "line": 1087
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1244
+          "line": 1093
         }
       },
       {
@@ -41839,12 +41243,12 @@
           {
             "kind": "example",
             "code": "values({b: 2, a: 1})              // => [1, 2]\ntype status = enum { pending, shipped }\nvalues(status)                    // => [status.pending, status.shipped]\nvalues(\"ab\")                      // Error: invalid_argument_type",
-            "line": 1553
+            "line": 1402
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1559
+          "line": 1408
         }
       }
     ]

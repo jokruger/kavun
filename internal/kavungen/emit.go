@@ -127,6 +127,9 @@ func emitGo(ctx *Context, m *packageModel, importPaths map[string]string) ([]byt
 	BuiltinFunctionNames = make([]string, 0, len(fns))
 	for id := %[1]sGlobalSlotBase; id < %[1]sGlobalSlotBase+%[1]sModuleSlotSize; id++ {
 		if fn := %[1]sBuiltinFunctions[id]; fn != nil {
+			for len(BuiltinFunctionNames) < int(id-%[1]sGlobalSlotBase) {
+				BuiltinFunctionNames = append(BuiltinFunctionNames, "") // an empty or retired slot
+			}
 			BuiltinFunctionNames = append(BuiltinFunctionNames, fn.Name)
 		}
 	}

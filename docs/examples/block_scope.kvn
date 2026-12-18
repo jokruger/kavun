@@ -8,7 +8,7 @@ io := import("io")
 classify := func(s) {
   // `n` is local to this if/else chain.
   // s.int() raises on a bad parse; the explicit `undefined` default makes it a probe.
-  if n := s.int(undefined); is_undefined(n) {
+  if n := s.int(undefined); n is undefined {
     return f"{s}: not a number"
   } else if n == 0 {
     return f"{s}: zero"
@@ -24,4 +24,4 @@ for s in ["7", "12", "0", "abc", "-3"] {
 }
 
 // `n` is not visible here — it lived only inside the if/else.
-io.print(is_undefined(type_name))   // false; outer scope intact
+io.print(type_name is undefined)   // false; outer scope intact

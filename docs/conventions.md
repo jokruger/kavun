@@ -663,9 +663,11 @@ Boolean-returning members must use explicit predicate prefixes.
 
 Do not expose bare adjectives/nouns for booleans (`empty()`, `sorted()`, `zero()`).
 
-Two predicates may coexist when they answer two different questions: `is_function(x)` is the *type* predicate
-(`type_name(x) == "function"`), `is_callable(x)` the *capability* predicate — a host-defined callable type
-satisfies the second without being the first. The one-case divergence is deliberate and documented.
+A type is never a predicate: whether a value is of a type is the type test, `x is int` (syntax). The `is_`
+builtins answer questions about a value that are no type, and two may sit next to a type test when they answer
+different questions: `x is function` is the *type* test, `is_callable(x)` the *capability* predicate — a
+host-defined callable type satisfies the second without being the first. The one-case divergence is deliberate and
+documented.
 
 ### Mutating vs Non-mutating Methods
 

@@ -227,13 +227,14 @@ format("ab".split)                    // "<bound-member:string.split/0+>" — re
   `a.len.is_same(a.len)` is `true` (`a.len == a.len` raises, as for every function). `string(f)` raises like every
   callable; `format(f)` renders.
 
-Two predicates, two questions: `is_function(x)` is the **type** predicate (`"function"` is a type name, and
-every type name has its `is_T`); `is_callable(x)` is the **capability** predicate — the unifier that also
-answers `true` for host-defined callable types that keep their own type name.
+Two tests, two questions: `x is function` is the **type** test (`function` is a type name, and the type test
+takes every type name — [language.md § The type test](language.md#the-type-test-x-is-t)); `is_callable(x)` is the
+**capability** predicate — the unifier that also answers `true` for host-defined callable types that keep their own
+type name.
 
 These equivalences, like every contract in this document, are stated for Kavun's own types. A host-defined type
-holds them only as far as its implementation does — one whose registered name is `"function"` answers that from
-`type_name` while `is_function` stays `false` — and Kavun does not restrict what an embedder registers.
+holds them only as far as its implementation does — and a host type can never register the name `function`, so
+`x is function` stays `false` for its values while `is_callable(x)` answers its capability.
 
 ## string, runes, bytes — the text role model
 
@@ -470,6 +471,10 @@ float is rounded there (`0.5 + 9007199254740993` is `9007199254740992.0`: `int` 
 conversion), where a declared `float` slot refuses it; text operators keep the
 receiver's type (§ [string, runes, bytes](#string-runes-bytes--the-text-role-model)).
 
+**The type test reads no row of it.** `x is T` asks for the value's own type, exactly: `true is int`, `byte(1) is
+int`, `1 is float` and `'a' is string` are false, although a slot of those types takes such a value converted
+([language.md § The type test](language.md#the-type-test-x-is-t)).
+
 **Widening and conversion agree.** Where a type widens to `T`, the explicit conversion `T(x)` / `x.T()` accepts it
 too and answers the value the `T` slot stores; where it does not, nothing converts implicitly. An explicit conversion
 without a widening exists only where its context gives it a meaning — parsing text (`"12".int()`), a rune's code point
@@ -692,7 +697,8 @@ key wherever a key is read — `d[e]`, `d[e] = x`, `e in d`, every key parameter
 declared `string | enum`), a `group_by` / `count_by` key, `dict(pairs)` — and the key it is is its name. Its text
 is its name only when asked: `string(e)`, f-strings, `format`, `join`, `json.encode`, `io.print`. The members are
 the universal ones only — `string`, `format`, `array`, `copy`, `freeze`, `is_true`. The type name `enum` (every
-enum's elements) appears only in the builtin declarations; a script names the enum it declares.
+enum's elements) appears only in the builtin declarations; a script names the enum it declares. Whether a value is
+an element of an enum is the type test, by identity: `x is status`.
 
 ## Equality across types
 

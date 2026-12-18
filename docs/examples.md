@@ -248,7 +248,8 @@ double(21)   // 42
 ## Errors as values
 
 `error(payload)` returns a first-class error value. A function may return either a normal result or an error, and the
-caller branches with `is_error`. The payload can be any value — including a record with structured details.
+caller branches with the type test `r is error`. The payload can be any value — including a record with structured
+details.
 
 ```go
 io := import("io")
@@ -256,7 +257,7 @@ io := import("io")
 parse_port := func(s) {
   // s.int() raises on a bad parse; the explicit member default is the maybe-missing spelling
   n := s.int(undefined)
-  if is_undefined(n)         { return error({code: "bad_format",   input: s}) }
+  if n is undefined          { return error({code: "bad_format",   input: s}) }
   if n < 1 || n > 65535      { return error({code: "out_of_range", value: n}) }
   return n
 }
@@ -265,7 +266,7 @@ inputs := ["8080", "70000", "abc", "443"]
 
 for raw in inputs {
   r := parse_port(raw)
-  if is_error(r) {
+  if r is error {
     info := r.value()
     io.print(f"reject {raw}: {info.code}")
   } else {
@@ -313,7 +314,7 @@ defer func() {
     }
 }()
 
-require(is_record(input), {field: "input", reason: "not a record"})
+require(input is record, {field: "input", reason: "not a record"})
 require(input.currency == "EUR", {field: "currency", reason: "unsupported", got: input.currency})
 
 stage = "scoring"
@@ -369,7 +370,7 @@ io := import("io")
 classify := func(s) {
   // `n` is local to this if/else chain.
   // s.int() raises on a bad parse; the explicit `undefined` default makes it a probe.
-  if n := s.int(undefined); is_undefined(n) {
+  if n := s.int(undefined); n is undefined {
     return f"{s}: not a number"
   } else if n == 0 {
     return f"{s}: zero"
@@ -385,7 +386,7 @@ for s in ["7", "12", "0", "abc", "-3"] {
 }
 
 // `n` is not visible here — it lived only inside the if/else.
-io.print(is_undefined(type_name))   // false; outer scope intact
+io.print(type_name is undefined)   // false; outer scope intact
 ```
 
 ## Typed declarations

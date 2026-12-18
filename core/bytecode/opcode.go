@@ -117,4 +117,5 @@ var opInfo = [...]OpDescr{
 	opcodes.LoadStaticRegex:            {"LOAD_STATIC_REGEX", OpFallThrough},
 	opcodes.LoadStaticEnum:             {"LOAD_STATIC_ENUM", OpFallThrough},
 	opcodes.EnumConvert:                {"ENUM_CONVERT", OpFallThrough},
+	opcodes.TypeTest:                   {"TYPE_TEST", OpFallThrough},
 }

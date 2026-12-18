@@ -244,7 +244,7 @@ little-endian:
   meaning (an operand layout, a moved or reused id or slot, a new field of `Bytecode`/`core.CompiledFunction` — its
   `core.FunctionProto` and `core.FuncInfo` included — or a change to an existing field of any of them or of
   `core.Static`, the envelope or gob format). A behaviour fix bumps nothing.
-  This engine's core version is 10.0.
+  This engine's core version is 11.0.
 - **host version** — `core.SetHostVersion`, the embedder's, by the same two rules for its own types, modules and
   grant policy. `0.0` means unset, which is legal only while no embedder type or module is registered.
 
@@ -341,6 +341,13 @@ and pushes the converted constant (`float f = 3` loads `3.0`), unless the result
 | `Op2` | `CheckElements` (bit 0) for a typed rest (`int ...tail = xs`): the value is an array, each element checked |
 | `Op3` | the `TypeChecks` index |
 
+The type test `x is T` reads the same pool: the compiler adds `T`'s type set as an entry (no site) and emits
+`TypeTest` after the operand.
+
+| opcode | `Op1` | `Op2` | `Op3` | does |
+| --- | --- | --- | --- | --- |
+| `TypeTest` (78) | — | — | the `TypeChecks` index | replaces the top of the stack with whether its value is of a type the entry lists, exactly (`core.TypeSet.Holds`: no conversion, an enum by identity, `undefined` when listed); never raises |
+
 `CheckType` replaces the value in place with what the variable holds — the value itself, or its conversion
 (`core.TypeSet.Store`) — or raises (`invalid_type`, `invalid_value` for a value out of range); it pushes and pops
 nothing. A destructuring or a parallel assignment checks every typed target's value, each at its depth, before the
@@ -401,6 +408,8 @@ refuses the decode (`vm.ErrNotBytecode`).
 
 Every value carries a one-byte type id (`core/value`); `core.ValueTypes[256]` holds one descriptor per id. Bytecode
 records type ids (in the static pool's primitives) and builtin-function slots, so moving either is a bytecode break.
+A removed builtin retires its slot for good (`vm.RetiredBuiltinSlots`: the slots of the type tests `is_int` … that
+the syntax `x is T` replaced); a new builtin takes a new slot.
 
 | ids | group |
 | --- | --- |

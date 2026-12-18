@@ -276,7 +276,12 @@ func (b *StaticBuilder) AddEnum(e *core.Enum) int {
 // to the pool, and the check holds its index (core.TypeSet.WithEnumIndexes).
 func (b *StaticBuilder) AddTypeCheck(v core.TypeCheck) int {
 	v.Set = v.Set.WithEnumIndexes(b.AddEnum)
-	s := fmt.Sprintf("%v %t %t %d %q %q", v.Set.Members, v.Set.Soft, v.Set.Any, v.Site.Form, v.Site.Func, v.Site.Name)
+	// the key names each member by identity, never by its name: two enums of one name are two types
+	var sb strings.Builder
+	for _, m := range v.Set.Members {
+		fmt.Fprintf(&sb, "%v/%t/%t/%d ", m.IDs, m.Module, m.Enum() != nil, m.EnumIndex)
+	}
+	s := fmt.Sprintf("%s %t %t %d %q %q", sb.String(), v.Set.Soft, v.Set.Any, v.Site.Form, v.Site.Func, v.Site.Name)
 	if i, ok := b.typeChecks[s]; ok {
 		return i
 	}
