@@ -219,7 +219,9 @@ The claim is made (`docs/cheatsheet.md`) and a probe held; missing are the scope
 - **T062** · `type_name()` as a member on every type (the builtin `type_name(x)` exists).
 - **T063** · Builtin memoization for pure functions — only safe for a function the optimizer knows is pure.
 - **T064** · `fin` day-count conventions outside the named set — `ACTFixed(n)`, a host-layered name table, a
-  script-defined convention (needs the callback purity contract). Non-breaking additions.
+  script-defined convention (needs the callback purity contract). Day-count parameters take the enum
+  `fin.day_count` only, so a convention outside it means widening those parameters (e.g. `fin.day_count |
+  fin.convention`), not just adding names.
 - **T065** · Record call vs selector dispatch consistency — `r.foo` and `r.foo(...)` resolve `foo` through two
   mechanisms; check they agree in every case (missing key, non-callable value, error wording).
 

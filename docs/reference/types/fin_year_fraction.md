@@ -12,9 +12,9 @@ constructor (`type_name(f)` is `"fin.year_fraction"`) because it exists only for
 
 ```go
 fin := import("fin")
-f := fin.year_fraction_between(d"2026-01-01", d"2026-02-01", "ACT/365F")   // => fin.year_fraction(31, 365)
-fin.year_fraction_between(d"2026-02-01", d"2026-03-01", "30E/360")        // => fin.year_fraction(30, 360) — every month is 30 days
-fin.year_fraction_between(d"2027-07-01", d"2028-07-01", "ACT/ACT")        // => fin.year_fraction(184, 365, 182, 366) — split at the year end
+f := fin.year_fraction_between(d"2026-01-01", d"2026-02-01", fin.day_count.act_365)   // => fin.year_fraction(31, 365)
+fin.year_fraction_between(d"2026-02-01", d"2026-03-01", fin.day_count.thirty_360_eurobond)        // => fin.year_fraction(30, 360) — every month is 30 days
+fin.year_fraction_between(d"2027-07-01", d"2028-07-01", fin.day_count.act_act)        // => fin.year_fraction(184, 365, 182, 366) — split at the year end
 fin.year_fraction(31, 365)                 // stated directly: 31 counted days over a 365-day year
 fin.year_fraction()                        // => fin.year_fraction(0, 1) — the default; falsy
 fin.accrue_simple(10000, 0.05d, f, 2, rounding.half_even)   // => 42.47d — interest for January

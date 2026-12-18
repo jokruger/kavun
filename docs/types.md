@@ -704,10 +704,11 @@ A **builtin enum** — Kavun's [`rounding`](reference/types/rounding.md), one a 
 declared once per process and named globally ([language.md § Builtin enums](language.md#builtin-enums)). A native
 parameter declared with it takes its elements only: `x.round(2, rounding.half_even)`; the name as a string is
 refused (`invalid_argument_type`), `rounding(s)` converts text read at run time. A **module enum** —
-`calendar.month`, `calendar.weekday`, `calendar.frequency`, `calendar.month_step`, or a host module's — is a builtin
-enum named by its module: the name is written as it is in a type position, and its elements are read through the
-module ([language.md § Module enums](language.md#module-enums)). A date's or time's `month()` and `weekday()` answer
-one, and the end-of-month rule of `add_months` / `add_years` / `months_since` is one.
+`calendar.month`, `calendar.weekday`, `calendar.frequency`, `calendar.month_step`, `fin.timing`, `fin.banding`,
+`fin.day_count`, or a host module's — is a builtin enum named by its module: the name is written as it is in a type
+position, and its elements are read through the module ([language.md § Module enums](language.md#module-enums)). A
+date's or time's `month()` and `weekday()` answer one, the end-of-month rule of `add_months` / `add_years` /
+`months_since` is one, and so are `fin`'s annuity timing, tiered banding rule and day-count convention.
 
 ## Equality across types
 

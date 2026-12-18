@@ -46,6 +46,7 @@ import (
 	"github.com/jokruger/kavun/reference/examples"
 	"github.com/jokruger/kavun/signature"
 	"github.com/jokruger/kavun/stdlib/exec"
+	stdfin "github.com/jokruger/kavun/stdlib/fin"
 	"github.com/jokruger/kavun/stdlib/fs"
 	"github.com/jokruger/kavun/vm"
 )
@@ -5178,25 +5179,25 @@ func TestFin(t *testing.T) {
 	}
 	for _, c := range []struct{ expr, want string }{
 		// annuity / TVM: a payment is negative when pv is positive (money leaves to repay it)
-		{`fin.payment(0.0041666666666667d, 300, 200000, 0, "arrears", 2, h)`, "-1169.18"},
-		{`fin.payment(0.005d, 60, 25000, 0, "arrears", 2, h)`, "-483.32"},
-		{`fin.payment(decimal("0.005"), int("60"), decimal("25000"), 0, "arrears", 2, h)`, "-483.32"},  // text converted explicitly
-		{`fin.payment(decimal(u"0.005"), int(60.0), 25000d, false, "arrears", byte(2), h)`, "-483.32"}, // a bool, a byte widen
-		{`fin.payment(0.005d, 12, 1000, 0, "arrears", 2, h)`, "-86.07"},
-		{`fin.payment(0.004d, 36, 18000, 0, "advance", 2, h)`, "-535.72"},
-		{`fin.payment(0.006d, 60, 30000, -10000, "arrears", 2, h)`, "-457.91"},
-		{`fin.payment(0, 24, 12000, 0, "arrears", 2, h)`, "-500.00"},
-		{`fin.present_value(0.005d, 60, -483.32d, 0, "arrears", 2, h)`, "25000.00"},
-		{`fin.future_value(0.005d, 60, -500, 25000, "arrears", 6, h)`, "1163.761441"},
-		{`fin.periods(0.005d, -500, 25000, 0, "arrears", 6, h)`, "[57, 0.679593d]"},
-		{`fin.rate(60, -483.32d, 25000, 0, "arrears", 10, h)`, "0.0049999973"},
-		{`fin.rate(60, -483.32d, 25000, 0, "arrears", {hi: 1}, 10, h)`, "0.0049999973"}, // a partial solver spec
-		{`fin.annuity_factor_pv(0.05d, 10, "arrears", 10, h)`, "7.7217349292"},
-		{`fin.annuity_factor_fv(0.05d, 10, "advance", 10, h)`, "13.2067871623"},
+		{`fin.payment(0.0041666666666667d, 300, 200000, 0, fin.timing.arrears, 2, h)`, "-1169.18"},
+		{`fin.payment(0.005d, 60, 25000, 0, fin.timing.arrears, 2, h)`, "-483.32"},
+		{`fin.payment(decimal("0.005"), int("60"), decimal("25000"), 0, fin.timing.arrears, 2, h)`, "-483.32"},  // text converted explicitly
+		{`fin.payment(decimal(u"0.005"), int(60.0), 25000d, false, fin.timing.arrears, byte(2), h)`, "-483.32"}, // a bool, a byte widen
+		{`fin.payment(0.005d, 12, 1000, 0, fin.timing.arrears, 2, h)`, "-86.07"},
+		{`fin.payment(0.004d, 36, 18000, 0, fin.timing.advance, 2, h)`, "-535.72"},
+		{`fin.payment(0.006d, 60, 30000, -10000, fin.timing.arrears, 2, h)`, "-457.91"},
+		{`fin.payment(0, 24, 12000, 0, fin.timing.arrears, 2, h)`, "-500.00"},
+		{`fin.present_value(0.005d, 60, -483.32d, 0, fin.timing.arrears, 2, h)`, "25000.00"},
+		{`fin.future_value(0.005d, 60, -500, 25000, fin.timing.arrears, 6, h)`, "1163.761441"},
+		{`fin.periods(0.005d, -500, 25000, 0, fin.timing.arrears, 6, h)`, "[57, 0.679593d]"},
+		{`fin.rate(60, -483.32d, 25000, 0, fin.timing.arrears, 10, h)`, "0.0049999973"},
+		{`fin.rate(60, -483.32d, 25000, 0, fin.timing.arrears, {hi: 1}, 10, h)`, "0.0049999973"}, // a partial solver spec
+		{`fin.annuity_factor_pv(0.05d, 10, fin.timing.arrears, 10, h)`, "7.7217349292"},
+		{`fin.annuity_factor_fv(0.05d, 10, fin.timing.advance, 10, h)`, "13.2067871623"},
 		// schedule
-		{`fin.balance(0.005d, 12, 60, 25000, 0, "arrears", 2, h)`, "20579.92"},
-		{`fin.charge_part(0.005d, 1, 60, 25000, 0, "arrears", 2, h)`, "-125.00"},
-		{`fin.principal_part(0.005d, 1, 60, 25000, 0, "arrears", 2, h)`, "-358.32"},
+		{`fin.balance(0.005d, 12, 60, 25000, 0, fin.timing.arrears, 2, h)`, "20579.92"},
+		{`fin.charge_part(0.005d, 1, 60, 25000, 0, fin.timing.arrears, 2, h)`, "-125.00"},
+		{`fin.principal_part(0.005d, 1, 60, 25000, 0, fin.timing.arrears, 2, h)`, "-358.32"},
 		// cashflows: npv's first flow is at t = 0 and is not discounted
 		{`fin.npv(0.1d, [-1000, 300, 400, 500], 8, h)`, "-21.03681443"},
 		{`fin.irr([-1000, 300, 400, 500], 10, h)`, "0.0889633947"},
@@ -5224,37 +5225,199 @@ func TestFin(t *testing.T) {
 		expectRun(t, fin(c.expr), nil, c.want)
 	}
 	expectRun(t, `fin := import("fin"); s := fin.default_solver(); out = [s.lo.string(), s.hi.string(), s.tolerance, s.max_iter]`, nil, ARR{"-0.9999", "9", 1, 100})
-	expectRun(t, `fin := import("fin"); n, rest := fin.periods(0.005d, -500, 25000, 0, "arrears", 6, rounding.half_even); out = n`, nil, 57)
+	expectRun(t, `fin := import("fin"); n, rest := fin.periods(0.005d, -500, 25000, 0, fin.timing.arrears, 6, rounding.half_even); out = n`, nil, 57)
 
 	// the data is wrong: invalid_value, naming the function
 	for _, c := range []struct{ src, want string }{
-		{`fin.payment(0.05d, 0, 1000, 0, "arrears", 2, h)`, "invalid_value: (fin.payment) the number of periods must be positive"},
-		{`fin.payment(-1, 12, 1000, 0, "arrears", 2, h)`, "invalid_value: (fin.payment) the rate is outside the domain of the formula"},
+		{`fin.payment(0.05d, 0, 1000, 0, fin.timing.arrears, 2, h)`, "invalid_value: (fin.payment) the number of periods must be positive"},
+		{`fin.payment(-1, 12, 1000, 0, fin.timing.arrears, 2, h)`, "invalid_value: (fin.payment) the rate is outside the domain of the formula"},
 		{`fin.straight_line(1000, 2000, 5, 2, h)`, "invalid_value: (fin.straight_line) the salvage value is above the cost"},
 		{`fin.npv(0.1d, [], 2, h)`, "invalid_value: (fin.npv) the cashflow stream is empty"},
 		{`fin.irr([-100, -50, -25], 10, h)`, "not_found: (fin.irr) the bracket does not contain a root"},
 		// the module's argument contract
-		{`fin.payment(0.05, 12, 1000, 0, "arrears", 2, h)`, "invalid_argument_type: (fin.payment) argument rate expects type decimal, got float"},
-		{`fin.payment(0.05d, 12.0, 1000, 0, "arrears", 2, h)`, "invalid_argument_type: (fin.payment) argument n expects type int, got float"},
-		{`fin.payment("0.05", 12, 1000, 0, "arrears", 2, h)`, "invalid_argument_type: (fin.payment) argument rate expects type decimal, got string"},
-		{`fin.payment(0.05d, "12", 1000, 0, "arrears", 2, h)`, "invalid_argument_type: (fin.payment) argument n expects type int, got string"},
-		{`fin.rate(60, -483.32d, 25000, 0, "arrears", {max_iter: 10.0}, 10, h)`, "argument solver.max_iter expects type int, got float"},
-		{`fin.payment(0.05d, 'x', 1000, 0, "arrears", 2, h)`, "argument n expects type int, got rune"},
+		{`fin.payment(0.05, 12, 1000, 0, fin.timing.arrears, 2, h)`, "invalid_argument_type: (fin.payment) argument rate expects type decimal, got float"},
+		{`fin.payment(0.05d, 12.0, 1000, 0, fin.timing.arrears, 2, h)`, "invalid_argument_type: (fin.payment) argument n expects type int, got float"},
+		{`fin.payment("0.05", 12, 1000, 0, fin.timing.arrears, 2, h)`, "invalid_argument_type: (fin.payment) argument rate expects type decimal, got string"},
+		{`fin.payment(0.05d, "12", 1000, 0, fin.timing.arrears, 2, h)`, "invalid_argument_type: (fin.payment) argument n expects type int, got string"},
+		{`fin.rate(60, -483.32d, 25000, 0, fin.timing.arrears, {max_iter: 10.0}, 10, h)`, "argument solver.max_iter expects type int, got float"},
+		{`fin.payment(0.05d, 'x', 1000, 0, fin.timing.arrears, 2, h)`, "argument n expects type int, got rune"},
 		{`fin.npv(0.1d, [1, 2.5], 2, h)`, "argument cf[1] expects type decimal, got float"},
-		{`fin.payment(0.05d, 12, 1000, 0, "end", 2, h)`, `unknown timing "end", expected one of: arrears, advance`},
-		{`fin.payment(0.05d, 12, 1000, 0, "Arrears", 2, h)`, `unknown timing "Arrears"`},
-		{`fin.payment(0.05d, 12, 1000, 0, "arrears", 2, "half_even")`, "invalid_argument_type: (fin.payment) argument mode expects type rounding, got string"},
-		{`fin.payment(0.05d, 12, 1000, 0, "arrears", 20, h)`, "scale must be between 0 and 19"},
-		{`fin.payment(0.05d, 12, 1000, 0, "arrears")`, "wrong_num_arguments: (fin.payment) expected (decimal rate, int n, decimal pv, decimal fv, string timing, int scale, rounding mode), got (decimal, int, int, int, string)"},
+		{`fin.payment(0.05d, 12, 1000, 0, "end", 2, h)`, `invalid_argument_type: (fin.payment) argument timing expects type fin.timing, got string`},
+		{`fin.payment(0.05d, 12, 1000, 0, "arrears", 2, h)`, `invalid_argument_type: (fin.payment) argument timing expects type fin.timing, got string`},
+		{`fin.payment(0.05d, 12, 1000, 0, fin.timing("Arrears"), 2, h)`, `conversion: cannot convert string to fin.timing: no element named "Arrears"`},
+		{`fin.payment(0.05d, 12, 1000, 0, fin.timing.arrears, 2, "half_even")`, "invalid_argument_type: (fin.payment) argument mode expects type rounding, got string"},
+		{`fin.payment(0.05d, 12, 1000, 0, fin.timing.arrears, 20, h)`, "scale must be between 0 and 19"},
+		{`fin.payment(0.05d, 12, 1000, 0, fin.timing.arrears)`, "wrong_num_arguments: (fin.payment) expected (decimal rate, int n, decimal pv, decimal fv, fin.timing timing, int scale, rounding mode), got (decimal, int, int, int, fin.timing)"},
 		{`fin.per_year(import("calendar").frequency.monthly)`, "invalid_method: module 'fin' has no member 'per_year'"},
-		{`fin.rate(60, -483.32d, 25000, 0, "arrears", {guess: 0.1d}, 10, h)`, `unknown solver key "guess"`},
-		{`fin.rate(60, -483.32d, 25000, 0, "arrears", {hi: -2}, 10, h)`, "solver hi must be greater than lo"},
-		{`fin.rate(60, -483.32d, 25000, 0, "arrears", {max_iter: 0}, 10, h)`, "solver max_iter must be positive"},
-		{`fin.rate(60, -483.32d, 25000, 0, "arrears", {lo: 0.0}, 10, h)`, "argument solver.lo expects type decimal, got float"},
+		{`fin.rate(60, -483.32d, 25000, 0, fin.timing.arrears, {guess: 0.1d}, 10, h)`, `unknown solver key "guess"`},
+		{`fin.rate(60, -483.32d, 25000, 0, fin.timing.arrears, {hi: -2}, 10, h)`, "solver hi must be greater than lo"},
+		{`fin.rate(60, -483.32d, 25000, 0, fin.timing.arrears, {max_iter: 0}, 10, h)`, "solver max_iter must be positive"},
+		{`fin.rate(60, -483.32d, 25000, 0, fin.timing.arrears, {lo: 0.0}, 10, h)`, "argument solver.lo expects type decimal, got float"},
 		{`fin.irr([-1000, 300], "x", 10, h)`, "invalid_argument_type: (fin.irr) argument solver expects type record | dict, got string"},
 	} {
 		expectError(t, `fin := import("fin"); h := rounding.half_even;`+c.src, nil, c.want)
 	}
+
+	// the fin enums: fin.timing, fin.banding and fin.day_count, declared by the module's package and registered as
+	// Kavun's own (internal/builtinenum), read through the module; every parameter that took one of their names as
+	// text takes the element only
+	t.Run("enums", func(t *testing.T) {
+		const pre = `fin := import("fin"); h := rounding.half_even; `
+		levels := []*testOpts{Opts(), Opts().Optimize(compiler.O3())}
+		for _, opts := range levels {
+			expectRun(t, pre+`out = [keys(fin.timing), keys(fin.banding), keys(fin.day_count)]`, opts, ARR{
+				ARR{"arrears", "advance"},
+				ARR{"whole", "marginal"},
+				ARR{"act_360", "act_365", "act_366", "act_act", "nl_365", "thirty_360_us", "thirty_360_bond", "thirty_360_eurobond", "thirty_360_german", "thirty_360_isda"}})
+			expectRun(t, pre+`out = format([fin.timing.advance, fin.banding.whole, fin.day_count.act_act])`, opts, "[fin.timing.advance, fin.banding.whole, fin.day_count.act_act]")
+			expectRun(t, pre+`out = [type_name(fin.timing.arrears), string(fin.banding.marginal), f"{fin.day_count.nl_365:v}", len(fin.day_count), "act_365" in fin.day_count, "ACT/365" in fin.day_count]`, opts,
+				ARR{"fin.timing", "marginal", "fin.day_count.nl_365", 10, true, false})
+			// order is declaration order; a dict key is the element's name; equal only to itself
+			expectRun(t, pre+`out = [fin.timing.arrears < fin.timing.advance, fin.day_count.act_360 < fin.day_count.thirty_360_isda]`, opts, ARR{true, true})
+			expectRun(t, pre+`d := dict(); d[fin.day_count.act_360] = 1; c := fin.day_count.act_360; out = [d["act_360"], fin.day_count.act_360 in d, c == "act_360", c == "ACT/360", c == fin.day_count("act_360")]`, opts, ARR{1, true, false, false, true})
+			// the namespace forms through a module variable of any name, and through the import in place
+			expectRun(t, `f := import("fin"); out = [string(f.timing("advance")), len(f.banding), values(f.day_count)[1] == f.day_count.act_365, string(import("fin").banding.whole)]`, opts, ARR{"advance", 2, true, "whole"})
+			expectRun(t, pre+`out = []; for name, c in fin.day_count { out.push_in_place(fin.day_count_name(c)) }`, opts,
+				ARR{"ACT/360", "ACT/365", "ACT/366", "ACT/ACT", "NL/365", "30U/360", "30B/360", "30E/360", "30E3/360", "30E-ISDA/360"})
+			// type positions need no import
+			expectRun(t, `fin.timing ?t; fin.banding ?b; out = [t == undefined, b == undefined, 1 is fin.day_count | int]`, opts, ARR{true, true, true})
+			expectRun(t, pre+`f := func(fin.day_count c) string { return fin.day_count_name(c) }; out = f(fin.day_count.thirty_360_german)`, opts, "30E3/360")
+			expectRun(t, pre+`fin.day_count c = fin.parse_day_count("30/360 US"); out = [c is fin.day_count, string(c)]`, opts, ARR{true, "thirty_360_us"})
+		}
+		for name, want := range map[string]*core.Enum{"fin.timing": stdfin.Timing, "fin.banding": stdfin.Banding, "fin.day_count": stdfin.DayCount} {
+			e, ok := core.LookupEnum(name)
+			require.True(t, ok && e == want && e.IsRegistered(), name)
+		}
+		require.Equal(t, 3, len(core.ModuleEnums("fin")))
+		// text is the one boundary form: JSON writes the name, the binary value codec refuses an element
+		expectRun(t, pre+`out = import("json").encode([fin.timing.advance, fin.day_count.act_360]).string()`, nil, `["advance","act_360"]`)
+		for _, e := range []*core.Enum{stdfin.Timing, stdfin.Banding, stdfin.DayCount} {
+			_, err := e.Element(0).EncodeBinary()
+			require.True(t, err != nil && strings.Contains(err.Error(), "value type "+e.Name()+" does not support binary encoding"), "%v", err)
+		}
+		expectStoreRefused(t, `fin.timing t = rounding.up`, "(t) expects type fin.timing, got rounding", "")
+		expectStoreRefused(t, `fin.banding b = import("fin").timing.arrears`, "(b) expects type fin.banding, got fin.timing", "")
+		expectCompileRefused(t, `fin.timing t = import("fin").timing.arrears; x := t == "arrears"`, "'==' compares fin.timing with string: a value of one is never equal to a value of the other", `compare with the element: t == fin.timing.arrears, with fin := import("fin")`, "")
+		expectCompileRefused(t, `fin.day_count c = import("fin").day_count.act_360; x := c is fin.timing`, "'is' tests fin.day_count for fin.timing: a value of fin.day_count is never a value of fin.timing", "", "")
+		expectCompileRefused(t, `x := 1 is fin.banding`, "'is' tests int for fin.banding: a value of int is never a value of fin.banding", "", "")
+
+		// day_count_name: the market name of every element, and parse_day_count reads it back
+		for elem, name := range map[string]string{"act_360": "ACT/360", "act_365": "ACT/365", "act_366": "ACT/366", "act_act": "ACT/ACT",
+			"nl_365": "NL/365", "thirty_360_us": "30U/360", "thirty_360_bond": "30B/360", "thirty_360_eurobond": "30E/360",
+			"thirty_360_german": "30E3/360", "thirty_360_isda": "30E-ISDA/360"} {
+			expectRun(t, pre+`out = fin.day_count_name(fin.day_count.`+elem+`)`, nil, name)
+			expectRun(t, pre+`out = fin.parse_day_count("`+name+`") == fin.day_count.`+elem, nil, true)
+			expectRun(t, pre+`out = fin.day_count("`+elem+`") == fin.day_count.`+elem, nil, true)
+		}
+		// parse_day_count: every alias fin128's frozen table resolves today, case, spaces, hyphens and underscores
+		// ignored; runes and bytes are text too
+		for alias, elem := range map[string]string{
+			"A/360": "act_360", "ACTUAL/360": "act_360", "a360": "act_360",
+			"ACT/365F": "act_365", "ACT365F": "act_365", "ACTUAL/365F": "act_365", "ACTUAL/365 FIXED": "act_365", "a365": "act_365",
+			"A/366": "act_366", "ACTUAL/366": "act_366",
+			"ACT/ACT ISDA": "act_act", "ACTUAL/ACTUAL ISDA": "act_act", "aa": "act_act",
+			"NL365":     "nl_365",
+			"30/360 US": "thirty_360_us", "30US/360": "thirty_360_us", "nasd": "thirty_360_us",
+			"BOND BASIS": "thirty_360_bond", "30/360 BOND BASIS": "thirty_360_bond",
+			"EUROBOND": "thirty_360_eurobond", "EUROBOND BASIS": "thirty_360_eurobond", "european": "thirty_360_eurobond",
+			"30G/360":      "thirty_360_german",
+			"30E/360 ISDA": "thirty_360_isda",
+			"act/360":      "act_360", " ACT / 365 F ": "act_365", "actual/365 fixed": "act_365", "30e_isda/360": "thirty_360_isda",
+			"30E-ISDA/360": "thirty_360_isda", "Eurobond Basis": "thirty_360_eurobond", "Nasd": "thirty_360_us", "\tA_3-6-0": "act_360",
+		} {
+			expectRun(t, pre+`out = string(fin.parse_day_count(`+strconv.Quote(alias)+`))`, nil, elem)
+		}
+		expectRun(t, pre+`out = [string(fin.parse_day_count(u"ACT/360")), string(fin.parse_day_count(b"nasd"))]`, nil, ARR{"act_360", "thirty_360_us"})
+		for _, bad := range []string{`"ACT/364"`, `"30/360"`, `""`, `"act-360"`} { // an element's name has a hint (below)
+			expectErrorHint(t, pre+`x := fin.parse_day_count(`+bad+`)`, nil, "conversion: cannot convert string to fin.day_count: (fin.parse_day_count) no day-count convention named", "")
+		}
+		expectError(t, pre+`fin.parse_day_count(360)`, nil, "invalid_argument_type: (fin.parse_day_count) argument s expects type string, got int")
+		expectError(t, pre+`fin.parse_day_count(fin.day_count.act_360)`, nil, "invalid_argument_type: (fin.parse_day_count) argument s expects type string, got fin.day_count")
+		// a wrong count lists an element's type by its enum's name, as every other refusal names it
+		expectError(t, pre+`fin.day_count_name(fin.day_count.act_360, rounding.up)`, nil, "wrong_num_arguments: (fin.day_count_name) expected (fin.day_count c), got (fin.day_count, rounding)")
+		expectError(t, `type st = enum { a }; x := "ab".repeat(st.a, 1)`, nil, "wrong_num_arguments: (repeat) expected (int n), got (st, int)")
+		expectError(t, pre+`fin.day_count_name("ACT/360")`, nil, "invalid_argument_type: (fin.day_count_name) argument c expects type fin.day_count, got string")
+		// the conversion is exact: a market name raises, and the hint reads it with parse_day_count — which works
+		expectErrorHint(t, pre+`x := fin.day_count("ACT/365F")`, nil, `conversion: cannot convert string to fin.day_count: no element named "ACT/365F"`,
+			`read the market name: import("fin").parse_day_count("ACT/365F")`)
+		expectRun(t, pre+`out = string(import("fin").parse_day_count("ACT/365F"))`, nil, "act_365")
+		expectErrorHint(t, pre+`x := fin.timing("arrear")`, nil, `conversion: cannot convert string to fin.timing: no element named "arrear"`, "did you mean arrears?")
+		expectErrorHint(t, pre+`x := fin.day_count("ACT/999")`, nil, `conversion: cannot convert string to fin.day_count: no element named "ACT/999"`, "")
+
+		// every parameter that takes one: the element answers; its name as text (or a day count's market name) is
+		// refused with a hint writing the element through the import in place, and following it answers the same;
+		// another enum's element is refused with no hint
+		const tables = `tr := fin.tiered_rates("0:0.005, 1000:0.007, 10000:0.009"); tc := fin.tiered_charges("0:0.015+2.00, 1000:0.01; min=25, max=500"); ` +
+			`dr := fin.dated_rates("2026-01-01:0.04, 2026-07-01:0.02"); cf := [{date: d"2026-01-01", amount: -10000}, {date: d"2026-06-30", amount: 2750}, ` +
+			`{date: d"2027-01-01", amount: 4250}, {date: d"2027-06-30", amount: 3250}, {date: d"2028-01-01", amount: 2750}]; `
+		for _, c := range []struct {
+			call, name, enum, elem, text, other, want string
+		}{
+			{`fin.annuity_factor_fv(0.05d, 10, %s, 10, h)`, "fin.annuity_factor_fv", "timing", "advance", `"advance"`, "fin.banding.whole", "13.2067871623"},
+			{`fin.annuity_factor_pv(0.05d, 10, %s, 10, h)`, "fin.annuity_factor_pv", "timing", "arrears", `"arrears"`, "fin.banding.whole", "7.7217349292"},
+			{`fin.payment(0.005d, 60, 25000, 0, %s, 2, h)`, "fin.payment", "timing", "arrears", `"arrears"`, "rounding.up", "-483.32"},
+			{`fin.present_value(0.005d, 60, -483.32d, 0, %s, 2, h)`, "fin.present_value", "timing", "arrears", `"arrears"`, "fin.banding.whole", "25000.00"},
+			{`fin.future_value(0.005d, 60, -500, 25000, %s, 6, h)`, "fin.future_value", "timing", "arrears", `"arrears"`, "fin.banding.whole", "1163.761441"},
+			{`fin.periods(0.005d, -500, 25000, 0, %s, 6, h)`, "fin.periods", "timing", "arrears", `"arrears"`, "fin.banding.whole", "[57, 0.679593d]"},
+			{`fin.rate(60, -483.32d, 25000, 0, %s, 10, h)`, "fin.rate", "timing", "arrears", `"arrears"`, "fin.banding.whole", "0.0049999973"},
+			{`fin.rate(60, -483.32d, 25000, 0, %s, {hi: 1}, 10, h)`, "fin.rate", "timing", "arrears", `"arrears"`, "fin.banding.whole", "0.0049999973"},
+			{`fin.balance(0.005d, 12, 60, 25000, 0, %s, 2, h)`, "fin.balance", "timing", "arrears", `"arrears"`, "fin.banding.whole", "20579.92"},
+			{`fin.charge_part(0.005d, 1, 60, 25000, 0, %s, 2, h)`, "fin.charge_part", "timing", "arrears", `"arrears"`, "fin.banding.whole", "-125.00"},
+			{`fin.principal_part(0.005d, 1, 60, 25000, 0, %s, 2, h)`, "fin.principal_part", "timing", "arrears", `"arrears"`, "fin.banding.whole", "-358.32"},
+			{`tr.charge(15000, %s, 2, h)`, "charge", "banding", "whole", `"whole"`, "fin.timing.arrears", "135.00"},
+			{`tr.rate(15000, %s, 6, h)`, "rate", "banding", "marginal", `"marginal"`, "fin.timing.arrears", "0.007533"},
+			{`tr.charge_parts(15000, %s, 2, h).len()`, "charge_parts", "banding", "marginal", `"marginal"`, "fin.timing.arrears", "3"},
+			{`tr.accrue(15000, fin.year_fraction(31, 365), %s, 2, h)`, "accrue", "banding", "marginal", `"marginal"`, "fin.timing.arrears", "9.60"},
+			{`tc.charge(3000, %s, 2, h)`, "charge", "banding", "marginal", `"marginal"`, "fin.timing.arrears", "37.00"},
+			{`tc.charge_parts(3000, %s, 2, h).len()`, "charge_parts", "banding", "marginal", `"marginal"`, "fin.timing.arrears", "2"},
+			{`fin.year_fraction_between(d"2026-02-01", d"2026-03-01", %s)`, "fin.year_fraction_between", "day_count", "thirty_360_eurobond", `"30E/360"`, "rounding.up", "30/360"},
+			{`fin.year_fraction_between_final(d"2026-01-31", d"2026-02-28", %s)`, "fin.year_fraction_between_final", "day_count", "thirty_360_isda", `"30E-ISDA/360"`, "rounding.up", "28/360"},
+			{`fin.days_between(d"2026-02-01", d"2026-03-01", %s)`, "fin.days_between", "day_count", "thirty_360_eurobond", `"Eurobond"`, "rounding.up", "30"},
+			{`fin.days_between_final(d"2026-01-31", d"2026-02-28", %s)`, "fin.days_between_final", "day_count", "thirty_360_isda", `"30E/360 ISDA"`, "fin.timing.arrears", "28"},
+			{`fin.days_in_year(d"2028-03-01", %s)`, "fin.days_in_year", "day_count", "act_360", `"ACT/360"`, "fin.banding.whole", "360"},
+			{`fin.xnpv(0.09d, cf, %s, 2, h)`, "fin.xnpv", "day_count", "act_365", `"ACT/365F"`, "rounding.up", "1706.87"},
+			{`fin.xirr(cf, %s, 10, h)`, "fin.xirr", "day_count", "act_365", `"act_365"`, "rounding.up", "0.2449124168"},
+			{`fin.xirr(cf, %s, {hi: 1}, 10, h)`, "fin.xirr", "day_count", "act_365", `"ACT/365"`, "rounding.up", "0.2449124168"},
+			{`dr.accrue_between(10000, d"2026-01-01", d"2027-01-01", %s, 2, h)`, "accrue_between", "day_count", "act_365", `"ACT/365F"`, "rounding.up", "299.18"},
+			{`dr.accrue_parts_between(10000, d"2026-01-01", d"2027-01-01", %s, 2, h).len()`, "accrue_parts_between", "day_count", "act_365", `"a365"`, "rounding.up", "2"},
+			{`fin.day_count_name(%s)`, "fin.day_count_name", "day_count", "act_act", `"act_act"`, "fin.timing.arrears", "ACT/ACT"},
+		} {
+			pos := map[string]string{"timing": "timing", "banding": "rule", "day_count": "convention"}[c.enum]
+			if c.name == "fin.day_count_name" {
+				pos = "c"
+			}
+			expectRun(t, pre+tables+`out = (`+fmt.Sprintf(c.call, "fin."+c.enum+"."+c.elem)+`).format()`, nil, c.want)
+			element := `import("fin").` + c.enum + "." + c.elem
+			expectErrorHint(t, pre+tables+`x := `+fmt.Sprintf(c.call, c.text), nil,
+				"invalid_argument_type: ("+c.name+") argument "+pos+" expects type fin."+c.enum+", got string", "pass the element "+element)
+			expectRun(t, pre+tables+`out = (`+fmt.Sprintf(c.call, element)+`).format()`, nil, c.want)
+			other := c.other[:strings.LastIndexByte(c.other, '.')]
+			expectErrorHint(t, pre+tables+`x := `+fmt.Sprintf(c.call, c.other), nil,
+				"invalid_argument_type: ("+c.name+") argument "+pos+" expects type fin."+c.enum+", got "+other, "")
+			expectErrorHint(t, pre+tables+`x := `+fmt.Sprintf(c.call, `u"`+c.elem+`"`), nil, "expects type fin."+c.enum+", got runes", "")
+		}
+
+		// fin.conventions is retired: the hint writes its answer from the enum — which works, answering what
+		// conventions() did (fin128's canonical names, sorted)
+		expectErrorHint(t, pre+`x := fin.conventions()`, nil, "invalid_method: module 'fin' has no member 'conventions'",
+			`use values(import("fin").day_count).map(import("fin").day_count_name).sort()`)
+		want := ARR{}
+		for _, n := range daycount.Names() {
+			want = append(want, n)
+		}
+		expectRun(t, `out = values(import("fin").day_count).map(import("fin").day_count_name).sort()`, nil, want)
+
+		// parse_day_count given an element's name: the hint converts it exactly — which works
+		expectErrorHint(t, pre+`x := fin.parse_day_count("act_360")`, nil,
+			`conversion: cannot convert string to fin.day_count: (fin.parse_day_count) no day-count convention named "act_360"`,
+			`convert the element name: import("fin").day_count("act_360")`)
+		expectRun(t, `out = import("fin").day_count("act_360") == import("fin").day_count.act_360`, nil, true)
+		// day_count_name given a market name as text: the element it reads as — which works; runes text stays hintless
+		expectErrorHint(t, pre+`x := fin.day_count_name("ACT/360")`, nil, "invalid_argument_type:",
+			`pass the element import("fin").day_count.act_360`)
+		expectRun(t, `out = import("fin").day_count_name(import("fin").day_count.act_360)`, nil, "ACT/360")
+		expectErrorHint(t, pre+`x := fin.day_count_name(runes("ACT/360"))`, nil, "invalid_argument_type:", "")
+	})
 }
 
 // TestParameterRoles pins docs/stdlib.md § The parameter decides the role: a native parameter's type is declared,
@@ -5660,7 +5823,7 @@ func TestParameterRoles(t *testing.T) {
 // TestFinDayCount pins fin.year_fraction (the exact day-count ratio), the conventions, the functions that take a
 // fraction, and xnpv/xirr. Expected values are fin128's own outputs for the same calls.
 func TestFinDayCount(t *testing.T) {
-	pre := `fin := import("fin"); h := rounding.half_even;aa := fin.year_fraction_between(d"2027-07-01", d"2028-07-01", "ACT/ACT"); `
+	pre := `fin := import("fin"); h := rounding.half_even;aa := fin.year_fraction_between(d"2027-07-01", d"2028-07-01", fin.day_count.act_act); `
 	run := func(src string, want any) { t.Helper(); expectRun(t, pre+src, nil, want) }
 	fails := func(src, want string) { t.Helper(); expectError(t, pre+src, nil, want) }
 	failsHint := func(src, want, hint string) { t.Helper(); expectErrorHint(t, pre+src, nil, want, hint) }
@@ -5710,67 +5873,67 @@ func TestFinDayCount(t *testing.T) {
 	})
 
 	t.Run("conventions", func(t *testing.T) {
-		run(`out = fin.year_fraction_between(d"2026-02-01", d"2026-03-01", "30E/360").string()`, "30/360")
-		run(`out = fin.year_fraction_between(d"2026-01-01", d"2026-02-01", "ACT/365F").string()`, "31/365") // a market alias
-		run(`out = fin.year_fraction_between(d"2026-01-31", d"2026-02-28", "30E-ISDA/360").string()`, "30/360")
-		run(`out = fin.year_fraction_between_final(d"2026-01-31", d"2026-02-28", "30E-ISDA/360").string()`, "28/360")
-		run(`out = fin.days_between(d"2026-02-01", d"2026-03-01", "30E/360")`, 30) // the calendar says 28
-		run(`out = [fin.days_in_year(d"2028-03-01", "ACT/360"), fin.days_in_year(d"2028-03-01", "ACT/ACT")]`, ARR{360, 366})
-		run(`out = fin.conventions()`, ARR{"30B/360", "30E-ISDA/360", "30E/360", "30E3/360", "30U/360", "ACT/360", "ACT/365", "ACT/366", "ACT/ACT", "NL/365"})
-		fails(`fin.year_fraction_between(d"2026-01-01", d"2026-02-01", "ACT/999")`, `unknown day-count convention "ACT/999"`)
-		failsHint(`fin.year_fraction_between(t"2026-01-01T00:00:00Z", d"2026-02-01", "ACT/360")`, "invalid_argument_type: (fin.year_fraction_between) argument start expects type date, got time", "convert a time with t.date() or t.date_in(zone)")
+		run(`out = fin.year_fraction_between(d"2026-02-01", d"2026-03-01", fin.day_count.thirty_360_eurobond).string()`, "30/360")
+		run(`out = fin.year_fraction_between(d"2026-01-01", d"2026-02-01", fin.day_count.act_365).string()`, "31/365")
+		run(`out = fin.year_fraction_between(d"2026-01-31", d"2026-02-28", fin.day_count.thirty_360_isda).string()`, "30/360")
+		run(`out = fin.year_fraction_between_final(d"2026-01-31", d"2026-02-28", fin.day_count.thirty_360_isda).string()`, "28/360")
+		run(`out = fin.days_between(d"2026-02-01", d"2026-03-01", fin.day_count.thirty_360_eurobond)`, 30) // the calendar says 28
+		run(`out = [fin.days_in_year(d"2028-03-01", fin.day_count.act_360), fin.days_in_year(d"2028-03-01", fin.day_count.act_act)]`, ARR{360, 366})
+		run(`out = values(fin.day_count).map(fin.day_count_name)`, ARR{"ACT/360", "ACT/365", "ACT/366", "ACT/ACT", "NL/365", "30U/360", "30B/360", "30E/360", "30E3/360", "30E-ISDA/360"})
+		fails(`fin.year_fraction_between(d"2026-01-01", d"2026-02-01", fin.parse_day_count("ACT/999"))`, `conversion: cannot convert string to fin.day_count: (fin.parse_day_count) no day-count convention named "ACT/999"`)
+		failsHint(`fin.year_fraction_between(t"2026-01-01T00:00:00Z", d"2026-02-01", fin.day_count.act_360)`, "invalid_argument_type: (fin.year_fraction_between) argument start expects type date, got time", "convert a time with t.date() or t.date_in(zone)")
 		// a date parameter reads its argument through the lossless date conversion: date text (string or runes) and
 		// a date parameter takes a date only: text and epoch days are converted explicitly (date(s), date(n)); a time
 		// is lossy (time of day, zone), so the caller converts it too
-		run(`out = [fin.days_between(d"2026-01-01", d"2026-03-01", "ACT/360"), fin.days_between(date("2026-01-01"), d"2026-03-01", "ACT/360"), fin.days_between(date(u"2026-01-01"), d"2026-03-01", "ACT/360"), fin.days_between(date(20454), d"2026-03-01", "ACT/360")]`, ARR{59, 59, 59, 59})
-		run(`out = fin.days_in_year(date("2028-03-01"), "ACT/ACT")`, 366)
-		run(`out = fin.days_between(t"2026-01-01T23:00:00Z".date(), d"2026-03-01", "ACT/360")`, 59)
-		failsHint(`fin.days_between(t"2026-01-01T00:00:00Z", d"2026-03-01", "ACT/360")`, "got time", "convert a time with t.date() or t.date_in(zone)")
-		failsHint(`fin.days_between("2026-01-01", d"2026-03-01", "ACT/360")`, "invalid_argument_type: (fin.days_between) argument start expects type date, got string", "convert explicitly: date(s)")
-		failsHint(`fin.days_between(d"2026-01-01", u"2026-03-01", "ACT/360")`, "invalid_argument_type: (fin.days_between) argument end expects type date, got runes", "convert explicitly: date(s)")
-		failsHint(`fin.days_between(20454, d"2026-03-01", "ACT/360")`, "invalid_argument_type: (fin.days_between) argument start expects type date, got int", "convert explicitly: date(n)")
-		failsHint(`fin.days_in_year("2028-03-01", "ACT/ACT")`, "invalid_argument_type: (fin.days_in_year) argument on expects type date, got string", "convert explicitly: date(s)")
-		failsHint(`fin.days_between("2026-13-01", d"2026-03-01", "ACT/360")`, "invalid_argument_type: (fin.days_between) argument start expects type date, got string", "")
-		failsHint(`fin.days_between("2026-1-1", d"2026-03-01", "ACT/360")`, "got string", "")
-		failsHint(`fin.days_between(u"Jan 1", d"2026-03-01", "ACT/360")`, "got runes", "")
-		failsHint(`fin.days_between(3000000, d"2026-03-01", "ACT/360")`, "invalid_argument_type: (fin.days_between) argument start expects type date, got int", "")
-		fails(`fin.days_between(b"2026-01-01", d"2026-03-01", "ACT/360")`, "invalid_argument_type: (fin.days_between) argument start expects type date, got bytes")
-		fails(`fin.days_between(20454.0, d"2026-03-01", "ACT/360")`, "got float")
-		fails(`fin.days_between(20454d, d"2026-03-01", "ACT/360")`, "got decimal")
+		run(`out = [fin.days_between(d"2026-01-01", d"2026-03-01", fin.day_count.act_360), fin.days_between(date("2026-01-01"), d"2026-03-01", fin.day_count.act_360), fin.days_between(date(u"2026-01-01"), d"2026-03-01", fin.day_count.act_360), fin.days_between(date(20454), d"2026-03-01", fin.day_count.act_360)]`, ARR{59, 59, 59, 59})
+		run(`out = fin.days_in_year(date("2028-03-01"), fin.day_count.act_act)`, 366)
+		run(`out = fin.days_between(t"2026-01-01T23:00:00Z".date(), d"2026-03-01", fin.day_count.act_360)`, 59)
+		failsHint(`fin.days_between(t"2026-01-01T00:00:00Z", d"2026-03-01", fin.day_count.act_360)`, "got time", "convert a time with t.date() or t.date_in(zone)")
+		failsHint(`fin.days_between("2026-01-01", d"2026-03-01", fin.day_count.act_360)`, "invalid_argument_type: (fin.days_between) argument start expects type date, got string", "convert explicitly: date(s)")
+		failsHint(`fin.days_between(d"2026-01-01", u"2026-03-01", fin.day_count.act_360)`, "invalid_argument_type: (fin.days_between) argument end expects type date, got runes", "convert explicitly: date(s)")
+		failsHint(`fin.days_between(20454, d"2026-03-01", fin.day_count.act_360)`, "invalid_argument_type: (fin.days_between) argument start expects type date, got int", "convert explicitly: date(n)")
+		failsHint(`fin.days_in_year("2028-03-01", fin.day_count.act_act)`, "invalid_argument_type: (fin.days_in_year) argument on expects type date, got string", "convert explicitly: date(s)")
+		failsHint(`fin.days_between("2026-13-01", d"2026-03-01", fin.day_count.act_360)`, "invalid_argument_type: (fin.days_between) argument start expects type date, got string", "")
+		failsHint(`fin.days_between("2026-1-1", d"2026-03-01", fin.day_count.act_360)`, "got string", "")
+		failsHint(`fin.days_between(u"Jan 1", d"2026-03-01", fin.day_count.act_360)`, "got runes", "")
+		failsHint(`fin.days_between(3000000, d"2026-03-01", fin.day_count.act_360)`, "invalid_argument_type: (fin.days_between) argument start expects type date, got int", "")
+		fails(`fin.days_between(b"2026-01-01", d"2026-03-01", fin.day_count.act_360)`, "invalid_argument_type: (fin.days_between) argument start expects type date, got bytes")
+		fails(`fin.days_between(20454.0, d"2026-03-01", fin.day_count.act_360)`, "got float")
+		fails(`fin.days_between(20454d, d"2026-03-01", fin.day_count.act_360)`, "got decimal")
 	})
 
 	t.Run("functions of a fraction", func(t *testing.T) {
-		run(`out = fin.accrue_simple(10000, 0.05d, fin.year_fraction_between(d"2026-01-01", d"2026-04-01", "ACT/365F"), 2, h).string()`, "123.29")
+		run(`out = fin.accrue_simple(10000, 0.05d, fin.year_fraction_between(d"2026-01-01", d"2026-04-01", fin.day_count.act_365), 2, h).string()`, "123.29")
 		run(`out = fin.accrue_simple(1000000, 0.05d, aa, 2, h).string()`, "50068.87")
 		run(`out = fin.accrue_compound(10000, 0.06d, fin.year_fraction(1, 2), 12, 2, h).string()`, "303.78")
 		run(`out = fin.compound_factor_for(0.05d, fin.year_fraction(1, 2), 10, h).string()`, "1.0246950766")
 		run(`out = fin.discount_factor_for(0.05d, aa, 10, h).string()`, "0.9523169535")
-		run(`tb := fin.year_fraction_between(d"2026-01-01", d"2026-04-01", "ACT/360"); out = [fin.discount_price(100, 0.04d, tb, 6, h).string(), fin.discount_rate(99, 100, tb, 6, h).string(), fin.discount_yield(99, 100, tb, 6, h).string()]`, ARR{"99.000000", "0.040000", "0.040404"})
+		run(`tb := fin.year_fraction_between(d"2026-01-01", d"2026-04-01", fin.day_count.act_360); out = [fin.discount_price(100, 0.04d, tb, 6, h).string(), fin.discount_rate(99, 100, tb, 6, h).string(), fin.discount_yield(99, 100, tb, 6, h).string()]`, ARR{"99.000000", "0.040000", "0.040404"})
 		fails(`fin.accrue_simple(1, 0.05d, 0.5d, 2, h)`, "argument f expects type fin.year_fraction, got decimal")
 	})
 
 	t.Run("dated cashflows", func(t *testing.T) {
 		cf := `cf := [{date: d"2026-01-01", amount: -10000}, {date: d"2026-06-30", amount: 2750}, {date: d"2027-01-01", amount: 4250}, {date: d"2027-06-30", amount: 3250}, {date: d"2028-01-01", amount: 2750}]; `
-		run(cf+`out = fin.xnpv(0.09d, cf, "ACT/365F", 2, h).string()`, "1706.87")
-		run(cf+`out = fin.xirr(cf, "ACT/365F", 10, h).string()`, "0.2449124168")
-		run(cf+`out = fin.xirr(cf, "ACT/365F", {hi: 1}, 10, h).string()`, "0.2449124168")
-		run(cf+`out = fin.xnpv(0.09d, cf.map(c => dict(c)), "ACT/365F", 2, h).string()`, "1706.87") // dicts read alike
-		fails(cf+`fin.xnpv(0.09d, [cf[1], cf[0]], "ACT/365F", 2, h)`, "invalid_value: (fin.xnpv) entries must be in ascending order")
-		fails(`fin.xnpv(0.09d, [], "ACT/365F", 2, h)`, "the cashflow stream is empty")
-		fails(`fin.xnpv(0.09d, [{date: d"2026-01-01"}], "ACT/365F", 2, h)`, "a cashflow needs both date and amount")
-		fails(`fin.xnpv(0.09d, [{date: d"2026-01-01", amount: 1, memo: "x"}], "ACT/365F", 2, h)`, `unknown key "memo"`)
-		failsHint(`fin.xnpv(0.09d, [{date: t"2026-01-01T00:00:00Z", amount: 1}], "ACT/365F", 2, h)`, "invalid_value: (fin.xnpv) argument flows[0].date expects type date, got time", "convert a time with t.date() or t.date_in(zone)")
+		run(cf+`out = fin.xnpv(0.09d, cf, fin.day_count.act_365, 2, h).string()`, "1706.87")
+		run(cf+`out = fin.xirr(cf, fin.day_count.act_365, 10, h).string()`, "0.2449124168")
+		run(cf+`out = fin.xirr(cf, fin.day_count.act_365, {hi: 1}, 10, h).string()`, "0.2449124168")
+		run(cf+`out = fin.xnpv(0.09d, cf.map(c => dict(c)), fin.day_count.act_365, 2, h).string()`, "1706.87") // dicts read alike
+		fails(cf+`fin.xnpv(0.09d, [cf[1], cf[0]], fin.day_count.act_365, 2, h)`, "invalid_value: (fin.xnpv) entries must be in ascending order")
+		fails(`fin.xnpv(0.09d, [], fin.day_count.act_365, 2, h)`, "the cashflow stream is empty")
+		fails(`fin.xnpv(0.09d, [{date: d"2026-01-01"}], fin.day_count.act_365, 2, h)`, "a cashflow needs both date and amount")
+		fails(`fin.xnpv(0.09d, [{date: d"2026-01-01", amount: 1, memo: "x"}], fin.day_count.act_365, 2, h)`, `unknown key "memo"`)
+		failsHint(`fin.xnpv(0.09d, [{date: t"2026-01-01T00:00:00Z", amount: 1}], fin.day_count.act_365, 2, h)`, "invalid_value: (fin.xnpv) argument flows[0].date expects type date, got time", "convert a time with t.date() or t.date_in(zone)")
 		// a flow's date is a date parameter: a date only; flows read from text (JSON) convert the field first
-		run(cf+`out = fin.xnpv(0.09d, cf.map(func(c) { return {date: date(c.date.string()), amount: c.amount} }), "ACT/365F", 2, h).string()`, "1706.87")
-		run(cf+`out = fin.xnpv(0.09d, cf.map(func(c) { return {date: date(c.date.int()), amount: c.amount} }), "ACT/365F", 2, h).string()`, "1706.87")
-		failsHint(cf+`fin.xnpv(0.09d, cf.map(func(c) { return {date: c.date.string(), amount: c.amount} }), "ACT/365F", 2, h)`, "argument flows[0].date expects type date, got string", "convert explicitly: date(s)")
-		failsHint(cf+`fin.xnpv(0.09d, cf.map(func(c) { return {date: c.date.runes(), amount: c.amount} }), "ACT/365F", 2, h)`, "argument flows[0].date expects type date, got runes", "convert explicitly: date(s)")
-		failsHint(cf+`fin.xnpv(0.09d, cf.map(func(c) { return {date: c.date.int(), amount: c.amount} }), "ACT/365F", 2, h)`, "argument flows[0].date expects type date, got int", "convert explicitly: date(n)")
-		failsHint(`fin.xnpv(0.09d, [{date: "2026-02-30", amount: 1}], "ACT/365F", 2, h)`, "argument flows[0].date expects type date, got string", "")
-		failsHint(`fin.xnpv(0.09d, [{date: -1000000, amount: 1}], "ACT/365F", 2, h)`, "invalid_value: (fin.xnpv) argument flows[0].date expects type date, got int", "")
-		fails(`fin.xnpv(0.09d, [{date: b"2026-01-01", amount: 1}], "ACT/365F", 2, h)`, "argument flows[0].date expects type date, got bytes")
-		fails(`fin.xnpv(0.09d, [{date: d"2026-01-01", amount: 1.5}], "ACT/365F", 2, h)`, "argument flows[0].amount expects type decimal, got float")
-		fails(`fin.xirr([{date: d"2026-01-01", amount: -1}, {date: d"2027-01-01", amount: -1}], "ACT/365F", 10, h)`, "the bracket does not contain a root")
+		run(cf+`out = fin.xnpv(0.09d, cf.map(func(c) { return {date: date(c.date.string()), amount: c.amount} }), fin.day_count.act_365, 2, h).string()`, "1706.87")
+		run(cf+`out = fin.xnpv(0.09d, cf.map(func(c) { return {date: date(c.date.int()), amount: c.amount} }), fin.day_count.act_365, 2, h).string()`, "1706.87")
+		failsHint(cf+`fin.xnpv(0.09d, cf.map(func(c) { return {date: c.date.string(), amount: c.amount} }), fin.day_count.act_365, 2, h)`, "argument flows[0].date expects type date, got string", "convert explicitly: date(s)")
+		failsHint(cf+`fin.xnpv(0.09d, cf.map(func(c) { return {date: c.date.runes(), amount: c.amount} }), fin.day_count.act_365, 2, h)`, "argument flows[0].date expects type date, got runes", "convert explicitly: date(s)")
+		failsHint(cf+`fin.xnpv(0.09d, cf.map(func(c) { return {date: c.date.int(), amount: c.amount} }), fin.day_count.act_365, 2, h)`, "argument flows[0].date expects type date, got int", "convert explicitly: date(n)")
+		failsHint(`fin.xnpv(0.09d, [{date: "2026-02-30", amount: 1}], fin.day_count.act_365, 2, h)`, "argument flows[0].date expects type date, got string", "")
+		failsHint(`fin.xnpv(0.09d, [{date: -1000000, amount: 1}], fin.day_count.act_365, 2, h)`, "invalid_value: (fin.xnpv) argument flows[0].date expects type date, got int", "")
+		fails(`fin.xnpv(0.09d, [{date: b"2026-01-01", amount: 1}], fin.day_count.act_365, 2, h)`, "argument flows[0].date expects type date, got bytes")
+		fails(`fin.xnpv(0.09d, [{date: d"2026-01-01", amount: 1.5}], fin.day_count.act_365, 2, h)`, "argument flows[0].amount expects type decimal, got float")
+		fails(`fin.xirr([{date: d"2026-01-01", amount: -1}, {date: d"2027-01-01", amount: -1}], fin.day_count.act_365, 10, h)`, "the bracket does not contain a root")
 	})
 }
 
@@ -5796,20 +5959,21 @@ func TestFinTables(t *testing.T) {
 		fails(`tr.band(-1, 0)`, "invalid_argument_type: (band) argument default expects type record, got int")
 		fails(`tr.band(5000, 0)`, "invalid_argument_type: (band) argument default expects type record, got int")
 		fails(`tr.at(5000)`, "invalid_method") // a tiered table is keyed by an amount: band(amount)
-		run(`out = [tr.charge(15000, "whole", 2, h).string(), tr.charge(15000, "marginal", 2, h).string(), tr.rate(15000, "marginal", 6, h).string()]`, ARR{"135.00", "113.00", "0.007533"})
-		run(`out = tr.charge_parts(15000, "marginal", 2, h).map(p => p.amount.string())`, ARR{"5.00", "63.00", "45.00"})
-		run(`out = format(tr.charge_parts(15000, "marginal", 2, h)[1])`, `{"amount": 63.00d, "fixed": 0d, "from": 1000d, "rate": 0.007d, "to": 10000d}`)
-		run(`out = tr.accrue(15000, fin.year_fraction(31, 365), "marginal", 2, h).string()`, "9.60")
+		run(`out = [tr.charge(15000, fin.banding.whole, 2, h).string(), tr.charge(15000, fin.banding.marginal, 2, h).string(), tr.rate(15000, fin.banding.marginal, 6, h).string()]`, ARR{"135.00", "113.00", "0.007533"})
+		run(`out = tr.charge_parts(15000, fin.banding.marginal, 2, h).map(p => p.amount.string())`, ARR{"5.00", "63.00", "45.00"})
+		run(`out = format(tr.charge_parts(15000, fin.banding.marginal, 2, h)[1])`, `{"amount": 63.00d, "fixed": 0d, "from": 1000d, "rate": 0.007d, "to": 10000d}`)
+		run(`out = tr.accrue(15000, fin.year_fraction(31, 365), fin.banding.marginal, 2, h).string()`, "9.60")
 		run(`out = fin.tiered_rates(tr.bands()) == tr`, true)
 		run(`out = fin.tiered_rates([{from: 0, rate: 0.005d}, {from: 1000, rate: 0.007d}]).string()`, "0:0.005, 1000:0.007")
-		fails(`tr.charge(1, "Whole", 2, h)`, `unknown rule "Whole", expected one of: whole, marginal`)
-		fails(`tr.charge(1.5, "whole", 2, h)`, "argument amount expects type decimal, got float")
-		fails(`tr.accrue(1, 0.5d, "whole", 2, h)`, "argument f expects type fin.year_fraction")
-		fails(`tr.charge(1, "whole")`, "wrong_num_arguments")
+		fails(`tr.charge(1, "whole", 2, h)`, "invalid_argument_type: (charge) argument rule expects type fin.banding, got string")
+		fails(`tr.charge(1, fin.banding("Whole"), 2, h)`, `conversion: cannot convert string to fin.banding: no element named "Whole"`)
+		fails(`tr.charge(1.5, fin.banding.whole, 2, h)`, "argument amount expects type decimal, got float")
+		fails(`tr.accrue(1, 0.5d, fin.banding.whole, 2, h)`, "argument f expects type fin.year_fraction")
+		fails(`tr.charge(1, fin.banding.whole)`, "wrong_num_arguments")
 	})
 
 	t.Run("tiered_charges", func(t *testing.T) {
-		run(`out = [tc.charge(500, "whole", 2, h).string(), tc.charge(100000, "whole", 2, h).string(), tc.charge(3000, "marginal", 2, h).string()]`, ARR{"25.00", "500.00", "37.00"}) // min and max clamp
+		run(`out = [tc.charge(500, fin.banding.whole, 2, h).string(), tc.charge(100000, fin.banding.whole, 2, h).string(), tc.charge(3000, fin.banding.marginal, 2, h).string()]`, ARR{"25.00", "500.00", "37.00"}) // min and max clamp
 		run(`out = format(tc.bounds())`, `{"max": 500d, "min": 25d}`)
 		run(`out = format(tc.band(2000))`, `{"fixed": 0d, "from": 1000d, "rate": 0.01d}`)
 		failsHint(`tc.band(-1)`, "not_found: (band) no band covers the argument", "pass a default: t.band(amount, undefined)")
@@ -5818,8 +5982,8 @@ func TestFinTables(t *testing.T) {
 		fails(`tc.at(2000)`, "invalid_method")
 		run(`out = fin.tiered_charges(tc.bands(), 25, 500) == tc`, true)
 		run(`out = fin.tiered_charges([{from: 0, rate: 0.01d, fixed: 2}], 0, 0).bounds().max.string()`, "0") // 0 = no cap
-		fails(`tc.rate(1, "whole", 2, h)`, "invalid_method")                                                 // a fixed component is money, not a rate
-		fails(`tc.accrue(1, fin.year_fraction(1, 2), "whole", 2, h)`, "invalid_method")
+		fails(`tc.rate(1, fin.banding.whole, 2, h)`, "invalid_method")                                       // a fixed component is money, not a rate
+		fails(`tc.accrue(1, fin.year_fraction(1, 2), fin.banding.whole, 2, h)`, "invalid_method")
 		fails(`fin.tiered_charges([{from: 0, rate: 1, fixed: 0}])`, "invalid_argument_type: (fin.tiered_charges) argument table expects type string, got array") // one argument is the text reading
 		fails(`fin.tiered_charges([{from: 0, rate: 1, fixed: 0}], 0)`, "wrong_num_arguments: (fin.tiered_charges) expected () | (string table) | (array bands, decimal min, decimal max), got (array, int)")
 		fails(`fin.tiered_charges([{from: 0, rate: 1}], 0, 0)`, `missing key "fixed"`)
@@ -5830,20 +5994,20 @@ func TestFinTables(t *testing.T) {
 		run(`out = dr.at(d"2025-12-31", 0.05d).string()`, "0.05") // the fallback answers only a date before the first band
 		run(`out = dr.at(d"2026-08-01", 0.05d).string()`, "0.02")
 		run(`out = [dr.apply(1000, d"2026-02-01", 2, h).string(), dr.apply(1000, d"2025-02-01", 0.05d, 2, h).string()]`, ARR{"40.00", "50.00"})
-		run(`out = dr.accrue_between(10000, d"2026-01-01", d"2027-01-01", "ACT/365F", 2, h).string()`, "299.18")
-		run(`out = dr.accrue_parts_between(10000, d"2026-01-01", d"2027-01-01", "ACT/365F", 2, h).map(p => [p.start.string(), p.end.string(), p.amount.string()])`, ARR{ARR{"2026-01-01", "2026-07-01", "198.36"}, ARR{"2026-07-01", "2027-01-01", "100.82"}})
+		run(`out = dr.accrue_between(10000, d"2026-01-01", d"2027-01-01", fin.day_count.act_365, 2, h).string()`, "299.18")
+		run(`out = dr.accrue_parts_between(10000, d"2026-01-01", d"2027-01-01", fin.day_count.act_365, 2, h).map(p => [p.start.string(), p.end.string(), p.amount.string()])`, ARR{ARR{"2026-01-01", "2026-07-01", "198.36"}, ARR{"2026-07-01", "2027-01-01", "100.82"}})
 		run(`out = fin.dated_rates(dr.bands()) == dr`, true)
 		fails(`dr.at(d"2025-12-31")`, "not_found: (at) no band covers the argument")
-		fails(`dr.accrue_between(10000, d"2025-01-01", d"2027-01-01", "ACT/365F", 2, h)`, "table does not cover the whole period")
-		fails(`dr.accrue_between(10000, d"2026-01-01", d"2027-01-01", "ACT/999", 2, h)`, "unknown day-count convention")
+		fails(`dr.accrue_between(10000, d"2025-01-01", d"2027-01-01", fin.day_count.act_365, 2, h)`, "table does not cover the whole period")
+		fails(`dr.accrue_between(10000, d"2026-01-01", d"2027-01-01", "ACT/365F", 2, h)`, "invalid_argument_type: (accrue_between) argument convention expects type fin.day_count, got string")
 		fails(`dr.at(d"2025-12-31", "x")`, "invalid_argument_type: (at) argument fallback expects type decimal, got string")
-		fails(`dr.accrue(10000, d"2026-01-01", d"2027-01-01", "ACT/365F", 2, h)`, "invalid_method") // the period as dates: accrue_between
-		fails(`dr.accrue_parts(10000, d"2026-01-01", d"2027-01-01", "ACT/365F", 2, h)`, "invalid_method")
+		fails(`dr.accrue(10000, d"2026-01-01", d"2027-01-01", fin.day_count.act_365, 2, h)`, "invalid_method") // the period as dates: accrue_between
+		fails(`dr.accrue_parts(10000, d"2026-01-01", d"2027-01-01", fin.day_count.act_365, 2, h)`, "invalid_method")
 		failsHint(`dr.at(t"2026-08-01T00:00:00Z")`, "invalid_argument_type: (at) argument on expects type date, got time", "convert a time with t.date() or t.date_in(zone)")
 		// on and a band's from are date parameters: a date only — text and epoch days are converted explicitly
 		run(`out = [dr.at(d"2026-08-01"), dr.at(date("2026-08-01")), dr.at(date(u"2026-08-01")), dr.at(date(d"2026-08-01".int()))].map(x => x.string())`, ARR{"0.02", "0.02", "0.02", "0.02"})
 		run(`out = dr.apply(1000, date("2026-02-01"), 2, h).string()`, "40.00")
-		run(`out = dr.accrue_between(10000, date("2026-01-01"), date(d"2027-01-01".int()), "ACT/365F", 2, h).string()`, "299.18")
+		run(`out = dr.accrue_between(10000, date("2026-01-01"), date(d"2027-01-01".int()), fin.day_count.act_365, 2, h).string()`, "299.18")
 		run(`out = fin.dated_rates([{from: date("2026-01-01"), rate: 0.04d}, {from: date(u"2026-07-01"), rate: 0.02d}]) == dr`, true)
 		// bands decoded from JSON carry their dates as text: convert the field in a pipeline, keeping the rest
 		run(`bands := import("json").decode("[{\"from\": \"2026-01-01\", \"rate\": \"0.04\"}, {\"from\": \"2026-07-01\", \"rate\": 0.02}]")
@@ -14091,9 +14255,9 @@ out = [x is rounding, y is rounding, z is rounding, x is rounding | string, y is
 			{`2.345.round(2, %s).format("v")`, "2.35"},
 			{`(10d).div_round(3, 2, %s).format("v")`, "3.33d"},
 			{`(10.00d).allocate_equal_residual(3, 2, -1, %s).format()`, "[3.33d, 3.33d, 3.34d]"},
-			{fin + `fin.payment(0.005d, 60, 25000, 0, "arrears", 2, %s).format("v")`, "-483.32d"},
+			{fin + `fin.payment(0.005d, 60, 25000, 0, fin.timing.arrears, 2, %s).format("v")`, "-483.32d"},
 			{fin + `fin.year_fraction(31, 365).round(4, %s).format("v")`, "0.0849d"},
-			{fin + `fin.tiered_rates("0:0.01").charge(1000, "whole", 2, %s).format("v")`, "10.00d"},
+			{fin + `fin.tiered_rates("0:0.01").charge(1000, fin.banding.whole, 2, %s).format("v")`, "10.00d"},
 			{fin + `fin.dated_rates("2026-01-01:0.04").apply(100, d"2026-02-01", 2, %s).format("v")`, "4.00d"},
 		} {
 			call, head := strings.TrimPrefix(c.call, fin), ""
@@ -22350,13 +22514,13 @@ var multiFormRows = []struct{ key, src, want string }{
 	{"bytes.splice_in_place/4", `a := bytes("abcd"); a.splice_in_place(1, 2, bytes("X"), bytes("Y")); out = a`, `bytes([97, 88, 89, 100])`},
 
 	// fin: the solver forms take a bracket past the default hi (9), which the plain form cannot reach
-	{"fin.rate/7", `out = fin.rate(60, -483.32d, 25000, 0, "arrears", 10, rounding.half_even)`, `0.0049999973d`},
-	{"fin.rate/8", `out = fin.rate(1, 0, 1, -20, "arrears", {hi: 50}, 10, rounding.half_even)`, `19.0000000000d`},
+	{"fin.rate/7", `out = fin.rate(60, -483.32d, 25000, 0, fin.timing.arrears, 10, rounding.half_even)`, `0.0049999973d`},
+	{"fin.rate/8", `out = fin.rate(1, 0, 1, -20, fin.timing.arrears, {hi: 50}, 10, rounding.half_even)`, `19.0000000000d`},
 	{"fin.irr/3", `out = fin.irr([-1000, 300, 400, 500], 10, rounding.half_even)`, `0.0889633947d`},
 	{"fin.irr/4", `out = fin.irr([-1, 20], {hi: 50}, 10, rounding.half_even)`, `19.0000000000d`},
 	{"fin.xirr/4", `out = fin.xirr([{date: d"2026-01-01", amount: -1000}, {date: d"2026-07-01", amount: 300},
-		{date: d"2027-01-01", amount: 800}], "ACT/365", 10, rounding.half_even)`, `0.1172437628d`},
-	{"fin.xirr/5", `out = fin.xirr([{date: d"2026-01-01", amount: -1}, {date: d"2027-01-01", amount: 20}], "ACT/365",
+		{date: d"2027-01-01", amount: 800}], fin.day_count.act_365, 10, rounding.half_even)`, `0.1172437628d`},
+	{"fin.xirr/5", `out = fin.xirr([{date: d"2026-01-01", amount: -1}, {date: d"2027-01-01", amount: 20}], fin.day_count.act_365,
 		{hi: 50}, 10, rounding.half_even)`, `19.0000000000d`},
 	{"fin.root/3", `out = fin.root(x => x * x - 2, 10, rounding.half_even)`, `1.4142135624d`},
 	{"fin.root/4", `out = fin.root(x => x - 20, {hi: 50}, 10, rounding.half_even)`, `20.0000000000d`},
@@ -22620,12 +22784,12 @@ var nativeProbeExceptions = func() map[string]nativeProbeException {
 		finSolver = "a solver record of known keys (`{lo: 0, hi: 2}`), which no probe record is"
 		flows     = `[{date: d"2026-01-01", amount: -100}, {date: d"2027-01-01", amount: 110}]`
 	)
-	m["fin.periods"] = nativeProbeException{reason: finSolve, args: map[int]string{7: `[0.01d, -100, 1000, 0, "arrears", 2, rounding.half_even]`}}
-	m["fin.rate"] = nativeProbeException{reason: finSolve, args: map[int]string{7: `[12, -100, 1000, 0, "arrears", 4, rounding.half_even]`, 8: `[12, -100, 1000, 0, "arrears", {lo: 0, hi: 1}, 4, rounding.half_even]`}}
+	m["fin.periods"] = nativeProbeException{reason: finSolve, args: map[int]string{7: `[0.01d, -100, 1000, 0, import("fin").timing.arrears, 2, rounding.half_even]`}}
+	m["fin.rate"] = nativeProbeException{reason: finSolve, args: map[int]string{7: `[12, -100, 1000, 0, import("fin").timing.arrears, 4, rounding.half_even]`, 8: `[12, -100, 1000, 0, import("fin").timing.arrears, {lo: 0, hi: 1}, 4, rounding.half_even]`}}
 	m["fin.irr"] = nativeProbeException{reason: finFlows, args: map[int]string{3: `[[-100, 60, 60], 4, rounding.half_even]`, 4: `[[-100, 60, 60], {lo: 0, hi: 1}, 4, rounding.half_even]`}}
 	m["fin.mirr"] = nativeProbeException{reason: finFlows, args: map[int]string{5: `[[-100, 60, 60], 0.1d, 0.1d, 4, rounding.half_even]`}}
-	m["fin.xnpv"] = nativeProbeException{reason: finFlows, args: map[int]string{5: `[0.1d, ` + flows + `, "ACT/365", 4, rounding.half_even]`}}
-	m["fin.xirr"] = nativeProbeException{reason: finFlows, args: map[int]string{4: `[` + flows + `, "ACT/365", 4, rounding.half_even]`, 5: `[` + flows + `, "ACT/365", {lo: 0, hi: 1}, 4, rounding.half_even]`}}
+	m["fin.xnpv"] = nativeProbeException{reason: finFlows, args: map[int]string{5: `[0.1d, ` + flows + `, import("fin").day_count.act_365, 4, rounding.half_even]`}}
+	m["fin.xirr"] = nativeProbeException{reason: finFlows, args: map[int]string{4: `[` + flows + `, import("fin").day_count.act_365, 4, rounding.half_even]`, 5: `[` + flows + `, import("fin").day_count.act_365, {lo: 0, hi: 1}, 4, rounding.half_even]`}}
 	m["fin.tiered_rates"] = nativeProbeException{reason: finTable, args: map[int]string{1: `["0:0.005"]`}}
 	m["fin.dated_rates"] = nativeProbeException{reason: finTable, args: map[int]string{1: `["2026-01-01:0.04"]`}}
 	m["fin.dated_charges"] = nativeProbeException{reason: finTable, args: map[int]string{1: `["2024-01-01:25.00"]`}}
@@ -23053,36 +23217,20 @@ func (p *nativeProber) candidates(ts core.TypeSet) []core.Value {
 // exception), never as type-probe cells: a cell asks about a type, and these are all strings. Each list comes from
 // the code's own table where one exists, so it cannot drift:
 //
-//   - the day-count conventions — fin128's daycount.Names(), the table fin.ConventionArg reads;
-//   - the other "one of" vocabularies (fin's timing, frequency and banding rule, the end-of-month rule) are written
-//     inline in their readers; each is read here, before any native is probed, from the refusal of an unknown word by
-//     a call that reaches the reader (probeWordCalls), so the base search does not depend on the order the natives
-//     are probed in; a refusal worded `expected one of: a, b, c` (the one wording every such reader uses) met during
-//     the search still adds its words (nativeProber.harvest), for a reader not listed there;
+//   - the day-count market names — fin128's daycount.Names(), the table fin.parse_day_count reads;
+//   - a closed set of options is an enum parameter (rounding, calendar.month_step, fin.timing, …), probed with its
+//     elements, never text; a reader that still takes a word from a fixed set and refuses an unknown one worded
+//     `expected one of: a, b, c` adds its words when the search meets the refusal (nativeProber.harvest);
 //   - layouts, texts and zone names are open grammars with no table: a date layout, a time layout, a date, a time and
 //     a number as text, and the zone "UTC", written here.
 func probeBaseVocabulary(t *testing.T) []core.Value {
 	words := daycount.Names()
-	for _, src := range probeWordCalls {
-		_, err := probeEval(src, nil, nil)
-		w := probeOneOf(err)
-		require.True(t, len(w) >= 2, "%s: no `one of` refusal: %v", src, err)
-		words = append(words, w...)
-	}
 	words = append(words, "%Y-%m-%d", "%Y-%m-%d %H:%M:%S", "2026-01-02", "2026-01-02T03:04:05Z", "1.5", "UTC")
 	out := make([]core.Value, len(words))
 	for i, w := range words {
 		out[i] = core.NewStringValue(w)
 	}
 	return out
-}
-
-// probeWordCalls are calls that reach a closed-vocabulary reader with an unknown word, so its refusal lists the
-// vocabulary (probeBaseVocabulary): fin's timing and banding rule. (A closed set an enum declares — rounding, the
-// calendar enums — takes its elements only: the probe gives each enum parameter every element.)
-var probeWordCalls = []string{
-	`import("fin").annuity_factor_fv(0.01d, 1, "?", 2, rounding.half_even)`,
-	`import("fin").tiered_rates("0:0.01").charge(1, "?", 2, rounding.half_even)`,
 }
 
 // probeOneOf answers the words of a refusal worded `… expected one of: a, b, c[ (note)]`, or nil.
@@ -24970,10 +25118,20 @@ var situationalMistakes = []struct {
 	{"situational/float parameter, inf text has none", `x := (2.0).pow("inf")`, errs.KindInvalidArgumentType, ""},
 	{"situational/float parameter, a decimal has none", `x := (2.0).pow(1d)`, errs.KindInvalidArgumentType, ""},
 	{"situational/decimal parameter, text", `x := (1d).clamp(0, "0.5")`, errs.KindInvalidArgumentType, "convert explicitly: decimal(s)"},
-	{"situational/decimal parameter, fin money as text", `x := import("fin").payment("0.005", 60, 25000, 0, "arrears", 2, rounding.half_even)`, errs.KindInvalidArgumentType, "convert explicitly: decimal(s)"},
+	{"situational/decimal parameter, fin money as text", `x := import("fin").payment("0.005", 60, 25000, 0, import("fin").timing.arrears, 2, rounding.half_even)`, errs.KindInvalidArgumentType, "convert explicitly: decimal(s)"},
 	{"situational/decimal parameter, a float has none", `x := (1d).clamp(0, 0.5)`, errs.KindInvalidArgumentType, ""},
+	// a fin option is an enum element: its name, or a day count's market name, as text is refused, the hint writing the
+	// element through the import in place; text naming none has no hint
+	{"situational/enum parameter, fin timing as text", `x := import("fin").payment(0.005d, 60, 25000, 0, "arrears", 2, rounding.half_even)`, errs.KindInvalidArgumentType, `pass the element import("fin").timing.arrears`},
+	{"situational/enum parameter, fin banding as text", `x := import("fin").tiered_rates("0:0.01").charge(1, "marginal", 2, rounding.half_even)`, errs.KindInvalidArgumentType, `pass the element import("fin").banding.marginal`},
+	{"situational/enum parameter, a day count's market name", `x := import("fin").days_between(d"2026-01-01", d"2026-03-01", "Actual/360")`, errs.KindInvalidArgumentType, `pass the element import("fin").day_count.act_360`},
+	{"situational/enum parameter, text naming no day count has none", `x := import("fin").days_between(d"2026-01-01", d"2026-03-01", "ACT/999")`, errs.KindInvalidArgumentType, ""},
+	{"situational/enum conversion, a day count's market name", `x := import("fin").day_count("30/360 US")`, errs.KindConversion, `read the market name: import("fin").parse_day_count("30/360 US")`},
+	{"situational/retired fin.conventions", `x := import("fin").conventions()`, errs.KindInvalidMethod, `use values(import("fin").day_count).map(import("fin").day_count_name).sort()`},
+	{"situational/fin.parse_day_count, an element's name", `x := import("fin").parse_day_count("act_365")`, errs.KindConversion, `convert the element name: import("fin").day_count("act_365")`},
+	{"situational/fin.day_count_name, a market name as text", `x := import("fin").day_count_name("30/360 US")`, errs.KindInvalidArgumentType, `pass the element import("fin").day_count.thirty_360_us`},
 	{"situational/date parameter, text", `x := d"2026-05-31".months_since("2026-01-31", import("calendar").month_step.clamp)`, errs.KindInvalidArgumentType, "convert explicitly: date(s)"},
-	{"situational/date parameter, epoch days", `x := import("fin").days_between(20454, d"2026-03-01", "ACT/360")`, errs.KindInvalidArgumentType, "convert explicitly: date(n)"},
+	{"situational/date parameter, epoch days", `x := import("fin").days_between(20454, d"2026-03-01", import("fin").day_count.act_360)`, errs.KindInvalidArgumentType, "convert explicitly: date(n)"},
 	{"situational/date parameter, a band's from as text", `x := import("fin").dated_rates([{from: "2026-01-01", rate: 0.04d}])`, errs.KindInvalidValue, "convert explicitly: date(s)"},
 	{"situational/date parameter, text that is no date has none", `x := d"2026-05-31".months_since("2026-1-31", import("calendar").month_step.clamp)`, errs.KindInvalidArgumentType, ""},
 	{"situational/time parameter, unix seconds", `x := import("clock").since(0)`, errs.KindInvalidArgumentType, "convert explicitly: time(n)"},
@@ -26261,35 +26419,37 @@ func TestHintAdvice(t *testing.T) {
 		"B9":         `os := import("os"); x := os.get_env("KAVUN_HINT_ADVICE_UNSET", "")`,
 		"B10":        `clock := import("clock"); x := clock.now()`,
 		"B10a":       `name := "monthly"; x := import("calendar").per_year(import("calendar").frequency(name))`,
-		"B11":        "re := import(\"regex\")\nx := [re\"a+\", \"a+\".regex()]\nregex := import(\"regex\")\ny := [re\"a+\", \"a+\".regex()]",
-		"B11a":       `re := import("regex"); x := [re"a".has_match("ba"), re"a".match_first("ba")]; regex := import("regex"); y := [re"a".has_match("ba"), re"a".match_first("ba")]`,
-		"B11b":       `re := import("regex"); x := re.escape("a.b"); regex := import("regex"); y := regex.escape("a.b")`,
-		"B12":        `x := undefined`,
-		"B13":        `x := [true, false]`,
-		"B14":        `io := import("io"); io.print("")`,
-		"B14a":       `io := import("io"); x := 1; io.print(f"{x}")`,
-		"B15":        `x := string(1)`,
-		"B16":        `x := [type_name(1), [1][0] is int]`,
-		"B17":        `x := int("1")`,
-		"B18":        `x := float("1.5")`,
-		"B19":        `xs := [1]; x := [xs.push(2), xs.concat([3])]`,
-		"B20":        "defer func() { recover() }()\nraise(\"x\")",
-		"B21":        `require(true, "p")`,
-		"B22":        `clock := import("clock"); clock.sleep(0)`,
-		"B23":        `os := import("os"); x := os.exit`, // exiting is not run here
-		"B24":        `r := {n: 1, get: func(self) { return self.n }}; x := r.get(r)`,
-		"B25":        `x := [array(range(0, 2)), [1]]`,
-		"B26":        `x := [dict({a: 1}), {a: 1}]`,
-		"B27":        `x := 1; y := [x is int, x is int | float, type_name(x)]`,
-		"B28":        "defer func() { recover() }()\nraise(\"x\")",
-		"B29":        `io := import("io"); x := 1; io.print(f"{x}")`,
-		"B30":        `clock := import("clock"); x := clock.now()`,
-		"B31":        `re := import("regex"); x := re.escape("a.b")`,
-		"B31a":       `re := import("regex"); x := [re.escape("a.b"), re"a".match_first("ba"), "a".regex().match_first("ba")]`,
-		"B32":        `x := ["a,b".split(","), "ab".replace("a", "c"), re"a".match_first("ba"), "a".regex().match_first("ba")]`,
-		"B34":        `x := [re"a+", "a+".regex()]`,
-		"B33":        `xs := [1, 2]; x := [xs.map(e => e), xs.keep_if(e => e > 1), dict({a: 1}).keep_if((k, v) => v > 0)]`,
-		"submap":     `sub := (d, m) => dict(m).all((k, v) => k in d && d[k] == v); x := sub({a: 1}, dict({a: 1}))`,
+		// the answer of the retired fin.conventions(): fin128's canonical names, sorted
+		"B10b":   `x := values(import("fin").day_count).map(import("fin").day_count_name).sort(); require(x == ["` + strings.Join(daycount.Names(), `", "`) + `"], x)`,
+		"B11":    "re := import(\"regex\")\nx := [re\"a+\", \"a+\".regex()]\nregex := import(\"regex\")\ny := [re\"a+\", \"a+\".regex()]",
+		"B11a":   `re := import("regex"); x := [re"a".has_match("ba"), re"a".match_first("ba")]; regex := import("regex"); y := [re"a".has_match("ba"), re"a".match_first("ba")]`,
+		"B11b":   `re := import("regex"); x := re.escape("a.b"); regex := import("regex"); y := regex.escape("a.b")`,
+		"B12":    `x := undefined`,
+		"B13":    `x := [true, false]`,
+		"B14":    `io := import("io"); io.print("")`,
+		"B14a":   `io := import("io"); x := 1; io.print(f"{x}")`,
+		"B15":    `x := string(1)`,
+		"B16":    `x := [type_name(1), [1][0] is int]`,
+		"B17":    `x := int("1")`,
+		"B18":    `x := float("1.5")`,
+		"B19":    `xs := [1]; x := [xs.push(2), xs.concat([3])]`,
+		"B20":    "defer func() { recover() }()\nraise(\"x\")",
+		"B21":    `require(true, "p")`,
+		"B22":    `clock := import("clock"); clock.sleep(0)`,
+		"B23":    `os := import("os"); x := os.exit`, // exiting is not run here
+		"B24":    `r := {n: 1, get: func(self) { return self.n }}; x := r.get(r)`,
+		"B25":    `x := [array(range(0, 2)), [1]]`,
+		"B26":    `x := [dict({a: 1}), {a: 1}]`,
+		"B27":    `x := 1; y := [x is int, x is int | float, type_name(x)]`,
+		"B28":    "defer func() { recover() }()\nraise(\"x\")",
+		"B29":    `io := import("io"); x := 1; io.print(f"{x}")`,
+		"B30":    `clock := import("clock"); x := clock.now()`,
+		"B31":    `re := import("regex"); x := re.escape("a.b")`,
+		"B31a":   `re := import("regex"); x := [re.escape("a.b"), re"a".match_first("ba"), "a".regex().match_first("ba")]`,
+		"B32":    `x := ["a,b".split(","), "ab".replace("a", "c"), re"a".match_first("ba"), "a".regex().match_first("ba")]`,
+		"B34":    `x := [re"a+", "a+".regex()]`,
+		"B33":    `xs := [1, 2]; x := [xs.map(e => e), xs.keep_if(e => e > 1), dict({a: 1}).keep_if((k, v) => v > 0)]`,
+		"submap": `sub := (d, m) => dict(m).all((k, v) => k in d && d[k] == v); x := sub({a: 1}, dict({a: 1}))`,
 	}
 	used := map[string]bool{"submap": true}
 	run := func(key, src string) {
@@ -26474,6 +26634,27 @@ func TestSituationalHintAdvice(t *testing.T) {
 			`d := dict({a: 1}); x := d[?["a", "k"]]`, `x := [1, 2][?0..5]`, `a := [1, 2]; ks := [0, 5]; x := a[?ks]`,
 			`a := [1, 2]; ks := [0, 5]; x := a[1, ?ks]`, `m := import("math"); ks := ["pi", "zz"]; x := m[?ks]`,
 		},
+		`pass the element import("fin").timing.arrears`: {
+			`x := import("fin").payment(0.005d, 60, 25000, 0, import("fin").timing.arrears, 2, rounding.half_even); require(x == -483.32d, x)`,
+		},
+		`pass the element import("fin").banding.marginal`: {
+			`x := import("fin").tiered_rates("0:0.01").charge(1, import("fin").banding.marginal, 2, rounding.half_even); require(x == 0.01d, x)`,
+		},
+		`pass the element import("fin").day_count.act_360`: {
+			`x := import("fin").days_between(d"2026-01-01", d"2026-03-01", import("fin").day_count.act_360); require(x == 59, x)`,
+		},
+		`read the market name: import("fin").parse_day_count("30/360 US")`: {
+			`x := import("fin").parse_day_count("30/360 US"); require(x == import("fin").day_count.thirty_360_us, x)`,
+		},
+		`use values(import("fin").day_count).map(import("fin").day_count_name).sort()`: {
+			`x := values(import("fin").day_count).map(import("fin").day_count_name).sort(); require(x == ["` + strings.Join(daycount.Names(), `", "`) + `"], x)`,
+		},
+		`convert the element name: import("fin").day_count("act_365")`: {
+			`x := import("fin").day_count("act_365"); require(x == import("fin").day_count.act_365, x)`,
+		},
+		`pass the element import("fin").day_count.thirty_360_us`: {
+			`x := import("fin").day_count_name(import("fin").day_count.thirty_360_us); require(x == "30U/360", x)`,
+		},
 		"pass an element of the enum rounding: rounding.half_even, or convert text: rounding(s)": {
 			"x := (1d).round(2, rounding.half_even)", "s := \"half_even\"\nx := (1d).round(2, rounding(s))",
 		},
@@ -26545,13 +26726,13 @@ func TestSituationalHintAdvice(t *testing.T) {
 		"convert explicitly: float(s)": {`x := import("math").cbrt(float("27")); require(x == 3.0, x)`},
 		"convert explicitly: decimal(s)": {
 			`x := (1d).clamp(0, decimal("0.5")); require(x == 0.5d, x)`,
-			`x := import("fin").payment(decimal("0.005"), 60, 25000, 0, "arrears", 2, rounding.half_even); require(x == -483.32d, x)`,
+			`x := import("fin").payment(decimal("0.005"), 60, 25000, 0, import("fin").timing.arrears, 2, rounding.half_even); require(x == -483.32d, x)`,
 		},
 		"convert explicitly: date(s)": {
 			`x := d"2026-05-31".months_since(date("2026-01-31"), import("calendar").month_step.clamp); require(x == [4, 0], x)`,
 			`x := import("fin").dated_rates([{from: date("2026-01-01"), rate: 0.04d}]).at(d"2026-02-01"); require(x == 0.04d, x)`,
 		},
-		"convert explicitly: date(n)": {`x := import("fin").days_between(date(20454), d"2026-03-01", "ACT/360"); require(x == 59, x)`},
+		"convert explicitly: date(n)": {`x := import("fin").days_between(date(20454), d"2026-03-01", import("fin").day_count.act_360); require(x == 59, x)`},
 		"convert explicitly: time(n)": {`x := import("clock").since(time(0)); require(x > 0, x)`},
 		"convert explicitly: time(d)": {`x := import("clock").until(time(d"2000-01-01")); require(x < 0, x)`},
 		"convert explicitly: time(s)": {`x := import("clock").since(time("2000-01-01T00:00:00Z")); require(x > 0, x)`},

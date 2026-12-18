@@ -979,6 +979,37 @@ func TestEnumNameFree(t *testing.T) {
 	}
 }
 
+// TestBuiltinModuleEnum: a builtin module's package (path here) registers its own dotted enum through the internal
+// path embedders cannot import (internal/builtinenum), an embedder module's package through core.MustRegisterEnum,
+// and a builtin module's package declares no undotted enum.
+func TestBuiltinModuleEnum(t *testing.T) {
+	ctx := loadContext(t)
+	enumDecl := func(name string) string {
+		return "// E.\n//\n//kavun:enum " + name + " a b\nvar E *core.Enum\n"
+	}
+	out, _, errs := generateSources(ctx, "fx", fixture("p.go", moduleHead+joinFn+"\n"+enumDecl("path.level")))
+	if len(errs) > 0 {
+		t.Fatal(errs.err())
+	}
+	for _, want := range []string{`"github.com/jokruger/kavun/internal/builtinenum"`, `E = builtinenum.Register("path.level", "a", "b").(*core.Enum)`} {
+		if !strings.Contains(string(out), want) {
+			t.Errorf("builtin module's enum: no %s in\n%s", want, out)
+		}
+	}
+	const embedHead = "package mymod\n\n// Mine.\n//\n//kavun:module mymod id=ModuleID pure\n\nconst ModuleID = 200\n\n"
+	out, _, errs = generateSources(ctx, "fx", fixture("m.go", embedHead+enumDecl("mymod.level")))
+	if len(errs) > 0 {
+		t.Fatal(errs.err())
+	}
+	if s := string(out); !strings.Contains(s, `E = core.MustRegisterEnum("mymod.level", "a", "b")`) || strings.Contains(s, "builtinenum") {
+		t.Errorf("embedder module's enum:\n%s", s)
+	}
+	_, _, errs = generateSources(ctx, "fx", fixture("p.go", moduleHead+joinFn+"\n"+enumDecl("level")))
+	if err := errs.err(); err == nil || !strings.Contains(err.Error(), `enum "level": a builtin module's enum is named by its module, path.level`) {
+		t.Errorf("undotted enum in a builtin module's package: %v", err)
+	}
+}
+
 // TestPartialRunTargets: a run over part of the module (no reference written) still resolves the targets whose
 // owner it declares — a missing member or heading of its own type is refused at its line, a summary's second line
 // included — and lets pass a target whose owner another package may declare; the whole-module run refuses that one.

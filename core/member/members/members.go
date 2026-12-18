@@ -481,7 +481,7 @@ const (
 	YearFractionBetweenFinal = 779
 	DaysBetween              = 780
 	DaysBetweenFinal         = 781
-	Conventions              = 782
+	// Conventions = 782 — retired
 	ToPercent                = 783
 	FromPercent              = 784
 	ToBasisPoints            = 785
@@ -530,7 +530,9 @@ const (
 	// IsTieredCharges = 828 — retired
 	// IsDatedRates = 829 — retired
 	// IsDatedCharges = 830 — retired
-	// 831…848 reserved
+	DayCountName  = 831
+	ParseDayCount = 832
+	// 833…848 reserved
 
 	// module os — functions
 	Args     = 849

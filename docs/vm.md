@@ -245,7 +245,7 @@ little-endian:
   as it did —, a new field of `Bytecode`/`core.CompiledFunction` — its
   `core.FunctionProto` and `core.FuncInfo` included — or a change to an existing field of any of them or of
   `core.Static`, the envelope or gob format). A behaviour fix bumps nothing.
-  This engine's core version is 14.0.
+  This engine's core version is 15.0.
 - **host version** — `core.SetHostVersion`, the embedder's, by the same two rules for its own types, modules and
   grant policy. `0.0` means unset, which is legal only while no embedder type, module or enum is registered.
 
@@ -420,7 +420,8 @@ the syntax `x is T` replaced); a new builtin takes a new slot. A module function
 name, never by its slot, yet a removed one retires both the same way: its id stays commented out in
 `core/member/members` (unless another owner answers the name: `per_year`, which moved from `fin` to `calendar`),
 its slot stays empty. The slot record starts with `fin` (`fin.RetiredSlots`: `fin.is_year_fraction` … that
-`x is fin.T` replaced, and `fin.per_year`); the module functions removed before it (from `math`, `rand`,
+`x is fin.T` replaced, `fin.per_year`, and `fin.conventions`, which the enum `fin.day_count`'s namespace forms
+replaced); the module functions removed before it (from `math`, `rand`,
 `os`, `exec`) left their slots empty without a record and are pinned by name (`TestRetiredModuleFunctions`).
 
 | ids | group |

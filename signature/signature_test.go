@@ -359,9 +359,9 @@ var multiForm = map[string][]signature.Reading{
 		rd(typed("amount", "decimal"), typed("on", "date"), typed("scale", "int"), typed("mode", "rounding")),
 		rd(typed("amount", "decimal"), typed("on", "date"), typed("fallback", "decimal"), typed("scale", "int"), typed("mode", "rounding")),
 	},
-	"(int n, decimal pmt, decimal pv, decimal fv, string timing, int scale, rounding mode) | (int n, decimal pmt, decimal pv, decimal fv, string timing, record | dict solver, int scale, rounding mode)": {
-		rd(typed("n", "int"), typed("pmt", "decimal"), typed("pv", "decimal"), typed("fv", "decimal"), typed("timing", "string"), typed("scale", "int"), typed("mode", "rounding")),
-		rd(typed("n", "int"), typed("pmt", "decimal"), typed("pv", "decimal"), typed("fv", "decimal"), typed("timing", "string"), typed("solver", "record | dict"), typed("scale", "int"), typed("mode", "rounding")),
+	"(int n, decimal pmt, decimal pv, decimal fv, fin.timing timing, int scale, rounding mode) | (int n, decimal pmt, decimal pv, decimal fv, fin.timing timing, record | dict solver, int scale, rounding mode)": {
+		rd(typed("n", "int"), typed("pmt", "decimal"), typed("pv", "decimal"), typed("fv", "decimal"), typed("timing", "fin.timing"), typed("scale", "int"), typed("mode", "rounding")),
+		rd(typed("n", "int"), typed("pmt", "decimal"), typed("pv", "decimal"), typed("fv", "decimal"), typed("timing", "fin.timing"), typed("solver", "record | dict"), typed("scale", "int"), typed("mode", "rounding")),
 	},
 	"(array cf, int scale, rounding mode) | (array cf, record | dict solver, int scale, rounding mode)": {
 		rd(typed("cf", "array"), typed("scale", "int"), typed("mode", "rounding")),
@@ -370,9 +370,9 @@ var multiForm = map[string][]signature.Reading{
 	"() | (int n1, int d1[, int n2, int d2])": {
 		rd(), rd(typed("n1", "int"), typed("d1", "int"), signature.Param{Name: "n2", Type: "int", Optional: 1}, signature.Param{Name: "d2", Type: "int", Optional: 1}),
 	},
-	"(array flows, string convention, int scale, rounding mode) | (array flows, string convention, record | dict solver, int scale, rounding mode)": {
-		rd(typed("flows", "array"), typed("convention", "string"), typed("scale", "int"), typed("mode", "rounding")),
-		rd(typed("flows", "array"), typed("convention", "string"), typed("solver", "record | dict"), typed("scale", "int"), typed("mode", "rounding")),
+	"(array flows, fin.day_count convention, int scale, rounding mode) | (array flows, fin.day_count convention, record | dict solver, int scale, rounding mode)": {
+		rd(typed("flows", "array"), typed("convention", "fin.day_count"), typed("scale", "int"), typed("mode", "rounding")),
+		rd(typed("flows", "array"), typed("convention", "fin.day_count"), typed("solver", "record | dict"), typed("scale", "int"), typed("mode", "rounding")),
 	},
 	"() | (string table) | (array bands, decimal min, decimal max)": {
 		rd(), rd(typed("table", "string")), rd(typed("bands", "array"), typed("min", "decimal"), typed("max", "decimal")),

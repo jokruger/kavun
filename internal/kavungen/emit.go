@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/jokruger/kavun/core/member"
+	"github.com/jokruger/kavun/core/value"
 )
 
 // GeneratedFile is the name of the one generated Go file per package.
@@ -23,6 +24,8 @@ const (
 	importMember  = "github.com/jokruger/kavun/core/member"
 	importMembers = "github.com/jokruger/kavun/core/member/members"
 	importValue   = "github.com/jokruger/kavun/core/value"
+	// importBuiltinEnum is the registration path of a builtin module's enums, internal to Kavun's module
+	importBuiltinEnum = "github.com/jokruger/kavun/internal/builtinenum"
 )
 
 // emitGo renders a package's kavun_gen.go: the binding of its //kavun:names, the type tables, the builtins' init and
@@ -79,9 +82,15 @@ func emitGo(ctx *Context, m *packageModel, importPaths map[string]string) ([]byt
 		if q != "" {
 			imports[importCore] = true
 		}
-		register := q + "MustRegisterEnum" // an embedder's enum: an extension (core.HasExtensions)
-		if q == "" {
-			register = "mustRegisterBuiltinEnum" // Kavun's own
+		register, assert := q+"MustRegisterEnum", "" // an embedder's enum: an extension (core.HasExtensions)
+		switch {
+		case q == "":
+			register = "mustRegisterBuiltinEnum" // Kavun's own, declared by core (calendar's: core's members answer them)
+		case m.module != nil && value.IsBuiltinModuleName(m.module.Name):
+			// Kavun's own, declared by its builtin module's package: the internal registration path embedders cannot
+			// import (internal/builtinenum), which answers the descriptor as an any
+			imports[importBuiltinEnum] = true
+			register, assert = "builtinenum.Register", ".(*core.Enum)"
 		}
 		body.WriteString("\n// init registers the enums declared by the //kavun:enum directives.\n")
 		body.WriteString("func init() {\n")
@@ -90,9 +99,9 @@ func emitGo(ctx *Context, m *packageModel, importPaths map[string]string) ([]byt
 			for _, e := range t.decl.Elements {
 				args = append(args, strconv.Quote(e))
 			}
-			line := fmt.Sprintf("\t%s = %s(%s)\n", t.decl.GoVar, register, strings.Join(args, ", "))
+			line := fmt.Sprintf("\t%s = %s(%s)%s\n", t.decl.GoVar, register, strings.Join(args, ", "), assert)
 			if tooLong(line) {
-				line = fmt.Sprintf("\t%s = %s(\n\t\t%s,\n\t)\n", t.decl.GoVar, register, strings.Join(args, ",\n\t\t"))
+				line = fmt.Sprintf("\t%s = %s(\n\t\t%s,\n\t)%s\n", t.decl.GoVar, register, strings.Join(args, ",\n\t\t"), assert)
 			}
 			body.WriteString(line)
 		}
@@ -246,7 +255,7 @@ func compareMembers(a, b string) int {
 // checkQualifiers refuses a package whose tables would name two packages by one qualifier: two packages of the run
 // with the same name, or one named like an import of the generated file or the package itself.
 func checkQualifiers(m *packageModel) error {
-	taken := map[string]string{"core": importCore, "member": importMember, "members": importMembers, "value": importValue, m.pkgName: m.dir}
+	taken := map[string]string{"core": importCore, "member": importMember, "members": importMembers, "value": importValue, "builtinenum": importBuiltinEnum, m.pkgName: m.dir}
 	for _, dir := range slices.Sorted(maps.Keys(m.foreign)) {
 		var pkgName string
 		for _, def := range m.run {

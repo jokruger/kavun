@@ -139,11 +139,11 @@ func tieredRatesBand(_ core.VM, v core.Value, id member.ID, args []core.Value) (
 // ```go
 // fin := import("fin")
 // tr := fin.tiered_rates("0:0.005, 1000:0.007, 10000:0.009")
-// tr.charge(15000, "whole", 2, rounding.half_even)       // => 135.00d — all of it at the 10000 band's rate
-// tr.charge(15000, "marginal", 2, rounding.half_even)    // => 113.00d — 5.00 + 63.00 + 45.00
+// tr.charge(15000, fin.banding.whole, 2, rounding.half_even)       // => 135.00d — all of it at the 10000 band's rate
+// tr.charge(15000, fin.banding.marginal, 2, rounding.half_even)    // => 113.00d — 5.00 + 63.00 + 45.00
 // ```
 //
-//kavun:member charge pure func(decimal amount, string rule, int scale, rounding mode) decimal
+//kavun:member charge pure func(decimal amount, fin.banding rule, int scale, rounding mode) decimal
 func tieredRatesCharge(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	name := id.String()
 	t := TieredRatesOf(v)
@@ -155,9 +155,9 @@ func tieredRatesCharge(_ core.VM, v core.Value, id member.ID, args []core.Value)
 	return decimal(name, d, err)
 }
 
-// Answer the applied rate (blended under `"marginal"`) — for statements, not postings.
+// Answer the applied rate (blended under `fin.banding.marginal`) — for statements, not postings.
 //
-//kavun:member rate pure func(decimal amount, string rule, int scale, rounding mode) decimal
+//kavun:member rate pure func(decimal amount, fin.banding rule, int scale, rounding mode) decimal
 func tieredRatesRate(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	name := id.String()
 	t := TieredRatesOf(v)
@@ -171,7 +171,7 @@ func tieredRatesRate(_ core.VM, v core.Value, id member.ID, args []core.Value) (
 
 // Answer each band's slice of the charge, as `[{from, to, rate, fixed, amount}]`; see [`charge`](#charge).
 //
-//kavun:member charge_parts pure func(decimal amount, string rule, int scale, rounding mode) array
+//kavun:member charge_parts pure func(decimal amount, fin.banding rule, int scale, rounding mode) array
 func tieredRatesChargeParts(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	name := id.String()
 	t := TieredRatesOf(v)
@@ -188,7 +188,7 @@ func tieredRatesChargeParts(_ core.VM, v core.Value, id member.ID, args []core.V
 
 // Answer the interest on `principal` over a year fraction `f`.
 //
-//kavun:member accrue pure func(decimal principal, fin.year_fraction f, string rule, int scale, rounding mode) decimal
+//kavun:member accrue pure func(decimal principal, fin.year_fraction f, fin.banding rule, int scale, rounding mode) decimal
 func tieredRatesAccrue(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	name := id.String()
 	t := TieredRatesOf(v)
@@ -200,7 +200,7 @@ func tieredRatesAccrue(_ core.VM, v core.Value, id member.ID, args []core.Value)
 	if args[1].Type != value.FinYearFraction {
 		return core.Undefined, core.ParamTypeError(name, "f", "fin.year_fraction", args[1])
 	}
-	rule, err := ruleArg(name, "rule", args[2])
+	rule, err := bandingArg(name, "rule", args[2])
 	if err != nil {
 		return core.Undefined, err
 	}

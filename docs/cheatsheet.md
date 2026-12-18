@@ -552,16 +552,17 @@ rand := import("rand");   g := rand.generator(1); g.draw_int(1, 7); [1, 2, 3].sh
 fs := import("fs");       fs.read_file("./data.txt")  // fs.open/create answer an fs.file
 exec := import("exec");   exec.exec("echo", "hi").output()
 path := import("path");   path.join("a", "b.txt")
-fin := import("fin");     fin.payment(0.005d, 60, 25000, 0, "arrears", 2, rounding.half_even)  // -483.32
+fin := import("fin");     fin.payment(0.005d, 60, 25000, 0, fin.timing.arrears, 2, rounding.half_even)  // -483.32
 calendar := import("calendar"); calendar.per_year(calendar.frequency.monthly)   // 12; month, weekday, frequency, month_step
 v7, v8 := import("uuid"); v7(rand.generator(1), clock.now())   // v1/v4/v6/v7 take a generator; os.uuid_v4()/os.uuid_v7(): CSPRNG
 ```
 
 `fin` money/rates are `decimal|int` (a float or text raises: `decimal(s)`), counts an `int`, dates a `date` (`date(s)` for text), every rounding is the trailing `(scale, mode)` with `mode` a
-`rounding` element, option names are exact (`"arrears"`/`"advance"`), and `npv`'s first flow is at t = 0 (undiscounted, unlike a spreadsheet).
-Interest over a period takes an exact year fraction: `fin.accrue_simple(p, rate,
-fin.year_fraction_between(start, end, "ACT/365F"), 2, rounding.half_even)`. Product tables are built once from their text form:
-`fin.tiered_rates("0:0.005, 1000:0.007").charge(15000, "marginal", 2, rounding.half_even)`.
+`rounding` element, options are fin's enums — `fin.timing.arrears`/`advance`, `fin.banding.whole`/`marginal`, `fin.day_count.act_365`, … (an element only, never its name as
+text) — and `npv`'s first flow is at t = 0 (undiscounted, unlike a spreadsheet). Interest over a period takes an exact year fraction: `fin.accrue_simple(p, rate,
+fin.year_fraction_between(start, end, fin.day_count.act_365), 2, rounding.half_even)`; a stored market name is read with `fin.parse_day_count("ACT/365F")`
+and written with `fin.day_count_name(c)`. Product tables are built once from their text form:
+`fin.tiered_rates("0:0.005, 1000:0.007").charge(15000, fin.banding.marginal, 2, rounding.half_even)`.
 
 ## Strings, f-strings & format
 

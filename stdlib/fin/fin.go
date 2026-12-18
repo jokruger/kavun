@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/jokruger/dec128"
@@ -25,7 +26,8 @@ import (
 //     text raise (determinism is the product);
 //   - counts (n, period, life, m) are int parameters (core.IntArg: an int, a byte, a bool);
 //   - dates are date parameters (core.DateArg: a date only);
-//   - enum arguments are exact canonical names: timing "arrears" | "advance";
+//   - a closed set of options is an enum parameter (core.EnumArg: an element only, never its name as text):
+//     fin.timing, fin.banding, fin.day_count (enums.go);
 //   - every quantizing function ENDS with (scale, mode), read by decimal's own parser;
 //   - an optional solver spec — a record/dict over {lo, hi, tolerance, max_iter}, laid over the frozen
 //     fin128.DefaultSolver — sits just before (scale, mode) and is detected by argument count.
@@ -40,7 +42,7 @@ import (
 //
 // ```go
 // fin := import("fin")
-// fin.payment(0.005d, 60, 25000, 0, "arrears", 2, rounding.half_even)   // => -483.32d — a 60-month loan at 0.5% a month
+// fin.payment(0.005d, 60, 25000, 0, fin.timing.arrears, 2, rounding.half_even)   // => -483.32d — a 60-month loan at 0.5% a month
 // ```
 //
 // **The argument contract**, shared by every function:
@@ -57,14 +59,14 @@ import (
 //
 // ```go
 // fin := import("fin")
-// fin.days_between(date("2026-01-01"), d"2026-03-01", "ACT/360")   // => 59
-// fin.days_between(date(20454), d"2026-03-01", "ACT/360")          // => 59 — epoch days, converted
-// fin.days_between("2026-01-01", d"2026-03-01", "ACT/360")         // Error: invalid_argument_type
-// fin.days_between(time("2026-01-01T00:00:00Z"), d"2026-03-01", "ACT/360")  // Error: invalid_argument_type
-// fin.payment(decimal("0.005"), int("60"), decimal("25000"), 0, "arrears", 2, rounding.half_even) // => -483.32d
-// fin.payment("0.005", 60, 25000, 0, "arrears", 2, rounding.half_even)     // Error: invalid_argument_type
-// fin.payment(0.005d, 60.0, 25000, 0, "arrears", 2, rounding.half_even)    // Error: invalid_argument_type
-// fin.payment(0.005, 60, 25000, 0, "arrears", 2, rounding.half_even)       // Error: invalid_argument_type
+// fin.days_between(date("2026-01-01"), d"2026-03-01", fin.day_count.act_360)   // => 59
+// fin.days_between(date(20454), d"2026-03-01", fin.day_count.act_360)          // => 59 — epoch days, converted
+// fin.days_between("2026-01-01", d"2026-03-01", fin.day_count.act_360)         // Error: invalid_argument_type
+// fin.days_between(time("2026-01-01T00:00:00Z"), d"2026-03-01", fin.day_count.act_360)  // Error: invalid_argument_type
+// fin.payment(decimal("0.005"), int("60"), decimal("25000"), 0, fin.timing.arrears, 2, rounding.half_even) // => -483.32d
+// fin.payment("0.005", 60, 25000, 0, fin.timing.arrears, 2, rounding.half_even)     // Error: invalid_argument_type
+// fin.payment(0.005d, 60.0, 25000, 0, fin.timing.arrears, 2, rounding.half_even)    // Error: invalid_argument_type
+// fin.payment(0.005, 60, 25000, 0, fin.timing.arrears, 2, rounding.half_even)       // Error: invalid_argument_type
 // ```
 //
 // Data read from text — a JSON document, a CSV row — carries its dates and amounts as text: convert each field once,
@@ -80,8 +82,12 @@ import (
 // - Every quantizing function **ends with `(scale, mode)`**, read exactly as `decimal`'s `*_round` members read
 // them: scale 0…19, mode an element of [`rounding`](kavun:type/rounding) (`rounding.half_even`, …; its name as
 // a string is refused, and `rounding(s)` converts text read at run time). There is no default scale or mode.
-// - Enum arguments are **exact canonical names** (case-sensitive): `timing` is `"arrears"` (payments at period end)
-// or `"advance"` (at period start). An unknown name raises and lists the accepted ones.
+// - A closed set of options is an **enum**: `timing` is a [`fin.timing`](kavun:type/fin.timing) (`arrears`, payments
+// at period end, or `advance`, at period start), a tiered table's `rule` a [`fin.banding`](kavun:type/fin.banding)
+// (`whole` or `marginal`), a day-count `convention` a [`fin.day_count`](kavun:type/fin.day_count). The parameter
+// takes an element only, reached through the module (`fin.timing.arrears`): its name as a string raises
+// `invalid_argument_type`, with a hint writing the element, and text read at run time converts where it enters —
+// `fin.timing(s)` for an element's name, [`fin.parse_day_count(s)`](#parse_day_count) for a day-count market name.
 // - A count of periods a year (`m`, `per_year`) is an int; the count of a frequency is
 // [`calendar.per_year(f)`](kavun:module/calendar/per_year), `f` a [`calendar.frequency`](kavun:type/calendar.frequency).
 // - Sign convention: money flowing **in** is positive, **out** negative — a positive `pv` (the amount borrowed)
@@ -111,7 +117,7 @@ import (
 // | cashflows | [`npv`](#npv), [`irr`](#irr), [`mirr`](#mirr) — `cf` is an array of `decimal\|int`, one per period |
 // | depreciation | [`straight_line`](#straight_line), [`sum_of_digits`](#sum_of_digits), [`declining_balance`](#declining_balance), [`declining_rate_from_factor`](#declining_rate_from_factor), [`declining_rate_from_salvage`](#declining_rate_from_salvage) |
 // | rates and factors | [`nominal_to_effective`](#nominal_to_effective), [`effective_to_nominal`](#effective_to_nominal) (`m` compounding periods a year), [`compound_factor`](#compound_factor), [`discount_factor`](#discount_factor) |
-// | day count | [`year_fraction`](#year_fraction) (the constructor), [`year_fraction_between`](#year_fraction_between), [`year_fraction_between_final`](#year_fraction_between_final), [`days_between`](#days_between), [`days_between_final`](#days_between_final), [`days_in_year`](#days_in_year), [`conventions`](#conventions) — see [fin.year_fraction](kavun:type/fin.year_fraction) |
+// | day count | [`year_fraction`](#year_fraction) (the constructor), [`year_fraction_between`](#year_fraction_between), [`year_fraction_between_final`](#year_fraction_between_final), [`days_between`](#days_between), [`days_between_final`](#days_between_final), [`days_in_year`](#days_in_year), [`day_count_name`](#day_count_name), [`parse_day_count`](#parse_day_count) — see [fin.year_fraction](kavun:type/fin.year_fraction) |
 // | interest over a fraction | [`accrue_simple`](#accrue_simple), [`accrue_compound`](#accrue_compound), [`compound_factor_for`](#compound_factor_for), [`discount_factor_for`](#discount_factor_for) |
 // | discount instruments | [`discount_price`](#discount_price), [`discount_rate`](#discount_rate), [`discount_yield`](#discount_yield) |
 // | dated cashflows | [`xnpv`](#xnpv), [`xirr`](#xirr) — `flows` is an array of `{date, amount}`, ascending by date |
@@ -133,15 +139,24 @@ import (
 //
 // ## Day count
 //
-// **Conventions** are named by their market spelling and read through fin128's alias table, so `"ACT/365F"`,
-// `"30/360 US"` or `"Actual/360"` work as products store them; `fin.conventions()` lists the canonical names
-// (`30B/360`, `30E-ISDA/360`, `30E/360`, `30E3/360`, `30U/360`, `ACT/360`, `ACT/365`, `ACT/366`, `ACT/ACT`,
-// `NL/365`). An unknown name raises and lists them. The `_final` variants take `end` as the contract's termination
-// date — only `30E-ISDA/360` distinguishes it, when the termination falls at the end of February.
+// **Conventions** are the elements of the enum [`fin.day_count`](kavun:type/fin.day_count) — `act_360`, `act_365`,
+// `act_366`, `act_act`, `nl_365`, `thirty_360_us`, `thirty_360_bond`, `thirty_360_eurobond`, `thirty_360_german`,
+// `thirty_360_isda`; `values(fin.day_count)` lists them. A product stores a convention by its market name:
+// [`fin.parse_day_count(s)`](#parse_day_count) reads it, aliases included (`"ACT/365F"`, `"30/360 US"`,
+// `"Actual/360"`), and [`fin.day_count_name(c)`](#day_count_name) writes it (`"ACT/365"`). The `_final` variants
+// take `end` as the contract's termination date — only `thirty_360_isda` (`30E-ISDA/360`) distinguishes it, when the
+// termination falls at the end of February.
+//
+// ```go
+// fin := import("fin")
+// fin.days_between(d"2026-01-01", d"2026-03-01", fin.parse_day_count("Actual/360"))   // => 59
+// fin.day_count_name(fin.parse_day_count("ACT/365F"))                                  // => "ACT/365"
+// ```
 //
 // `days_between` and `days_in_year` answer the **convention's** count, not the calendar's:
-// `fin.days_between(d"2026-02-01", d"2026-03-01", "30E/360")` is `30` (the calendar's `d2 - d1` is `28`), and
-// `fin.days_in_year(d"2028-03-01", "ACT/360")` is `360` (the calendar's `d"2028-03-01".days_in_year()` is `366`).
+// `fin.days_between(d"2026-02-01", d"2026-03-01", fin.day_count.thirty_360_eurobond)` is `30` (the calendar's
+// `d2 - d1` is `28`), and `fin.days_in_year(d"2028-03-01", fin.day_count.act_360)` is `360` (the calendar's
+// `d"2028-03-01".days_in_year()` is `366`).
 //
 // **Dated cashflows** discount each flow by the year fraction from the **first** flow's date, so the flows must be in
 // ascending date order — an unsorted array raises rather than being sorted for you:
@@ -152,8 +167,8 @@ import (
 //	flows := [{date: d"2026-01-01", amount: -10000}, {date: d"2026-06-30", amount: 2750},
 //	          {date: d"2027-01-01", amount: 4250}, {date: d"2027-06-30", amount: 3250},
 //	          {date: d"2028-01-01", amount: 2750}]
-//	fin.xnpv(0.09d, flows, "ACT/365F", 2, rounding.half_even)   // => 1706.87d
-//	fin.xirr(flows, "ACT/365F", 10, rounding.half_even)         // => 0.2449124168d
+//	fin.xnpv(0.09d, flows, fin.day_count.act_365, 2, rounding.half_even)   // => 1706.87d
+//	fin.xirr(flows, fin.day_count.act_365, 10, rounding.half_even)         // => 0.2449124168d
 //
 // ```
 //
@@ -178,7 +193,7 @@ import (
 //	          {date: d"2027-01-01", amount: 4250}, {date: d"2027-06-30", amount: 3250},
 //	          {date: d"2028-01-01", amount: 2750}]
 //	fin.root(x => x * x - 2, 10, rounding.half_even)                     // => 1.4142135624d
-//	fin.root(r => fin.xnpv(r, flows, "ACT/365F", 12, rounding.half_even), 10, rounding.half_even)   // xirr, spelled out
+//	fin.root(r => fin.xnpv(r, flows, fin.day_count.act_365, 12, rounding.half_even), 10, rounding.half_even)   // xirr, spelled out
 //	fin.brackets(x => x - 20)                                     // => false — the default bracket stops at 9
 //	fin.root(x => x - 20, 10, rounding.half_even)                        // Error: not_found
 //	fin.root(x => x - 20, {hi: 50}, 10, rounding.half_even)              // => 20.0000000000d
@@ -217,14 +232,14 @@ import (
 // bands, the first tiered band at 0, `max` not below `min`) is fin128's, and raises the same way from text or
 // records. The empty text raises: a table always has a band.
 //
-// `rule` is `"whole"` (the band the amount lands in applies to all of it) or `"marginal"` (each slice at its own
-// band's rate). A member a table does not have does not exist: `tc.rate(…)` is `invalid_method` (a fixed charge is
-// money, not a rate), as is `dc.apply(…)`.
+// `rule` is a [`fin.banding`](kavun:type/fin.banding): `fin.banding.whole` (the band the amount lands in applies to
+// all of it) or `fin.banding.marginal` (each slice at its own band's rate). A member a table does not have does not
+// exist: `tc.rate(…)` is `invalid_method` (a fixed charge is money, not a rate), as is `dc.apply(…)`.
 //
 // **Values, not containers.** A table has no `len()`, iteration, indexing or `in`; `for b in t.bands()` reads it.
 // `bands()` answers the records in constructor shape, so `fin.tiered_rates(t.bands()) == t`. Two tables are equal
 // when they have the same bands, compared numerically (`"0:0.50"` equals `"0:0.5"`; for `tiered_charges` the bounds
-// too) — but `"0:0, 1000:0"` is **not** `"0:0"`: under `"marginal"` an extra band changes the parts. There is no
+// too) — but `"0:0, 1000:0"` is **not** `"0:0"`: under `fin.banding.marginal` an extra band changes the parts. There is no
 // ordering. Each type's default (`fin.tiered_rates()` …) is the zero-rate table (`"0:0"`, or `"0001-01-01:0"` for the
 // dated ones), the one falsy table.
 //
@@ -247,10 +262,12 @@ func moduleExtras(m *core.ModuleBuilder) {
 // builtin does (vm.RetiredBuiltinSlots); its member id is retired in core/member/members unless another owner
 // answers the name. The type tests `fin.is_year_fraction(x)` … were replaced by the syntax `x is fin.year_fraction`;
 // `fin.per_year(name)` moved to the module calendar, `calendar.per_year(f)` over a calendar.frequency (the id of
-// per_year stays: calendar answers it).
+// per_year stays: calendar answers it); `fin.conventions()` became the namespace forms of the enum fin.day_count,
+// `values(fin.day_count)` and `keys(fin.day_count)`.
 var retiredSlots = map[uint64]string{
 	9:  "per_year",
 	32: "is_year_fraction",
+	38: "conventions",
 	52: "is_tiered_rates",
 	53: "is_tiered_charges",
 	54: "is_dated_rates",
@@ -322,27 +339,14 @@ func (a *finArgs) int32(i int, pos string) int32 {
 	return int32(n)
 }
 
-// enum reads an exact enum name, a text parameter (core.TextArg), listing the accepted ones on a miss.
-func (a *finArgs) enum(i int, pos string, names []string) int {
+// timing reads a timing argument (timingArg: an element of fin.timing).
+func (a *finArgs) timing(i int) fin128.Timing {
 	if a.err != nil {
 		return 0
 	}
-	s, err := core.TextArg("fin."+a.name, pos, a.args[i])
-	if err != nil {
-		a.err = err
-		return 0
-	}
-	for k, n := range names {
-		if s == n {
-			return k
-		}
-	}
-	a.err = errs.NewInvalidValueError(fmt.Sprintf("(fin.%s) unknown %s %q, expected one of: %s", a.name, pos, s, strings.Join(names, ", ")))
-	return 0
-}
-
-func (a *finArgs) timing(i int) fin128.Timing {
-	return []fin128.Timing{fin128.Arrears, fin128.Advance}[a.enum(i, "timing", []string{"arrears", "advance"})]
+	t, err := timingArg("fin."+a.name, "timing", a.args[i])
+	a.err = err
+	return t
 }
 
 // fraction reads a fin.year_fraction argument.
@@ -368,12 +372,12 @@ func (a *finArgs) date(i int, pos string) civil.Date {
 	return d
 }
 
-// convention reads a day-count convention by name (ConventionArg: market spellings and aliases).
+// convention reads a day-count convention argument (dayCountArg: an element of fin.day_count).
 func (a *finArgs) convention(i int) daycount.Convention {
 	if a.err != nil {
 		return daycount.Convention{}
 	}
-	c, err := ConventionArg("fin."+a.name, "convention", a.args[i])
+	c, err := dayCountArg("fin."+a.name, "convention", a.args[i])
 	a.err = err
 	return c
 }
@@ -627,7 +631,7 @@ func finDiscountFactor(_ core.VM, args []core.Value) (core.Value, error) {
 
 // Answer the future-value annuity factor.
 //
-//kavun:fn annuity_factor_fv slot=12 pure func(decimal rate, int n, string timing, int scale, rounding mode) decimal
+//kavun:fn annuity_factor_fv slot=12 pure func(decimal rate, int n, fin.timing timing, int scale, rounding mode) decimal
 func finAnnuityFactorFV(_ core.VM, args []core.Value) (core.Value, error) {
 	a := newFinArgs("annuity_factor_fv", args)
 	rate, n, t, out := a.dec(0, "rate"), a.int(1, "n"), a.timing(2), a.rounding(3)
@@ -640,7 +644,7 @@ func finAnnuityFactorFV(_ core.VM, args []core.Value) (core.Value, error) {
 
 // Answer the present-value annuity factor.
 //
-//kavun:fn annuity_factor_pv slot=13 pure func(decimal rate, int n, string timing, int scale, rounding mode) decimal
+//kavun:fn annuity_factor_pv slot=13 pure func(decimal rate, int n, fin.timing timing, int scale, rounding mode) decimal
 func finAnnuityFactorPV(_ core.VM, args []core.Value) (core.Value, error) {
 	a := newFinArgs("annuity_factor_pv", args)
 	rate, n, t, out := a.dec(0, "rate"), a.int(1, "n"), a.timing(2), a.rounding(3)
@@ -653,7 +657,7 @@ func finAnnuityFactorPV(_ core.VM, args []core.Value) (core.Value, error) {
 
 // Answer the periodic payment that takes `pv` to `fv` over `n` periods (`PMT`).
 //
-//kavun:fn payment slot=14 pure func(decimal rate, int n, decimal pv, decimal fv, string timing, int scale, rounding mode) decimal
+//kavun:fn payment slot=14 pure func(decimal rate, int n, decimal pv, decimal fv, fin.timing timing, int scale, rounding mode) decimal
 func finPayment(_ core.VM, args []core.Value) (core.Value, error) {
 	a := newFinArgs("payment", args)
 	rate, n, pv, fv, t, out := a.dec(0, "rate"), a.int(1, "n"), a.dec(2, "pv"), a.dec(3, "fv"), a.timing(4), a.rounding(5)
@@ -668,10 +672,10 @@ func finPayment(_ core.VM, args []core.Value) (core.Value, error) {
 //
 // ```go
 // fin := import("fin")
-// fin.present_value(0.005d, 60, -483.32d, 0, "arrears", 2, rounding.half_even)   // => 25000.00d
+// fin.present_value(0.005d, 60, -483.32d, 0, fin.timing.arrears, 2, rounding.half_even)   // => 25000.00d
 // ```
 //
-//kavun:fn present_value slot=15 pure func(decimal rate, int n, decimal pmt, decimal fv, string timing, int scale, rounding mode) decimal
+//kavun:fn present_value slot=15 pure func(decimal rate, int n, decimal pmt, decimal fv, fin.timing timing, int scale, rounding mode) decimal
 func finPresentValue(_ core.VM, args []core.Value) (core.Value, error) {
 	a := newFinArgs("present_value", args)
 	rate, n, pmt, fv, t, out := a.dec(0, "rate"), a.int(1, "n"), a.dec(2, "pmt"), a.dec(3, "fv"), a.timing(4), a.rounding(5)
@@ -684,7 +688,7 @@ func finPresentValue(_ core.VM, args []core.Value) (core.Value, error) {
 
 // Answer the future value of a payment stream (`FV`).
 //
-//kavun:fn future_value slot=16 pure func(decimal rate, int n, decimal pmt, decimal pv, string timing, int scale, rounding mode) decimal
+//kavun:fn future_value slot=16 pure func(decimal rate, int n, decimal pmt, decimal pv, fin.timing timing, int scale, rounding mode) decimal
 func finFutureValue(_ core.VM, args []core.Value) (core.Value, error) {
 	a := newFinArgs("future_value", args)
 	rate, n, pmt, pv, t, out := a.dec(0, "rate"), a.int(1, "n"), a.dec(2, "pmt"), a.dec(3, "pv"), a.timing(4), a.rounding(5)
@@ -699,10 +703,10 @@ func finFutureValue(_ core.VM, args []core.Value) (core.Value, error) {
 //
 // ```go
 // fin := import("fin")
-// n, rest := fin.periods(0.005d, -500, 25000, 0, "arrears", 6, rounding.half_even)   // => [57, 0.679593d]
+// n, rest := fin.periods(0.005d, -500, 25000, 0, fin.timing.arrears, 6, rounding.half_even)   // => [57, 0.679593d]
 // ```
 //
-//kavun:fn periods slot=17 pure func(decimal rate, decimal pmt, decimal pv, decimal fv, string timing, int scale, rounding mode) int whole, decimal remainder
+//kavun:fn periods slot=17 pure func(decimal rate, decimal pmt, decimal pv, decimal fv, fin.timing timing, int scale, rounding mode) int whole, decimal remainder
 func finPeriods(_ core.VM, args []core.Value) (core.Value, error) {
 	a := newFinArgs("periods", args)
 	rate, pmt, pv, fv, t, out := a.dec(0, "rate"), a.dec(1, "pmt"), a.dec(2, "pv"), a.dec(3, "fv"), a.timing(4), a.rounding(5)
@@ -724,11 +728,11 @@ func finPeriods(_ core.VM, args []core.Value) (core.Value, error) {
 //
 // ```go
 // fin := import("fin")
-// fin.rate(60, -483.32d, 25000, 0, "arrears", 10, rounding.half_even)             // => 0.0049999973d
-// fin.rate(60, -483.32d, 25000, 0, "arrears", {hi: 1}, 10, rounding.half_even)    // a narrower bracket, same answer
+// fin.rate(60, -483.32d, 25000, 0, fin.timing.arrears, 10, rounding.half_even)             // => 0.0049999973d
+// fin.rate(60, -483.32d, 25000, 0, fin.timing.arrears, {hi: 1}, 10, rounding.half_even)    // a narrower bracket, same answer
 // ```
 //
-//kavun:fn rate slot=18 pure func(int n, decimal pmt, decimal pv, decimal fv, string timing, int scale, rounding mode) | func(int n, decimal pmt, decimal pv, decimal fv, string timing, record | dict solver, int scale, rounding mode) decimal
+//kavun:fn rate slot=18 pure func(int n, decimal pmt, decimal pv, decimal fv, fin.timing timing, int scale, rounding mode) | func(int n, decimal pmt, decimal pv, decimal fv, fin.timing timing, record | dict solver, int scale, rounding mode) decimal
 func finRate(_ core.VM, args []core.Value) (core.Value, error) {
 	a := newFinArgs("rate", args, 7, 8)
 	spec := len(args) == 8
@@ -759,24 +763,24 @@ func finSchedule(name string, args []core.Value, f func(rate dec128.Dec128, peri
 //
 // ```go
 // fin := import("fin")
-// fin.balance(0.005d, 12, 60, 25000, 0, "arrears", 2, rounding.half_even)         // => 20579.92d — owed after a year
+// fin.balance(0.005d, 12, 60, 25000, 0, fin.timing.arrears, 2, rounding.half_even)         // => 20579.92d — owed after a year
 // ```
 //
-//kavun:fn balance slot=19 pure func(decimal rate, int period, int n, decimal pv, decimal fv, string timing, int scale, rounding mode) decimal
+//kavun:fn balance slot=19 pure func(decimal rate, int period, int n, decimal pv, decimal fv, fin.timing timing, int scale, rounding mode) decimal
 func finBalance(_ core.VM, args []core.Value) (core.Value, error) {
 	return finSchedule("balance", args, fin128.Balance)
 }
 
 // Answer the interest part of the payment of `period` (`IPMT`); see [`balance`](#balance).
 //
-//kavun:fn charge_part slot=20 pure func(decimal rate, int period, int n, decimal pv, decimal fv, string timing, int scale, rounding mode) decimal
+//kavun:fn charge_part slot=20 pure func(decimal rate, int period, int n, decimal pv, decimal fv, fin.timing timing, int scale, rounding mode) decimal
 func finChargePart(_ core.VM, args []core.Value) (core.Value, error) {
 	return finSchedule("charge_part", args, fin128.ChargePart)
 }
 
 // Answer the principal part of the payment of `period` (`PPMT`); see [`balance`](#balance).
 //
-//kavun:fn principal_part slot=21 pure func(decimal rate, int period, int n, decimal pv, decimal fv, string timing, int scale, rounding mode) decimal
+//kavun:fn principal_part slot=21 pure func(decimal rate, int period, int n, decimal pv, decimal fv, fin.timing timing, int scale, rounding mode) decimal
 func finPrincipalPart(_ core.VM, args []core.Value) (core.Value, error) {
 	return finSchedule("principal_part", args, fin128.PrincipalPart)
 }
@@ -973,7 +977,7 @@ func finBetween(name string, args []core.Value, f func(c daycount.Convention, st
 
 // Answer the year fraction from `start` to `end` under a day-count `convention`.
 //
-//kavun:fn year_fraction_between slot=33 pure func(date start, date end, string convention) fin.year_fraction
+//kavun:fn year_fraction_between slot=33 pure func(date start, date end, fin.day_count convention) fin.year_fraction
 func finYearFractionBetween(_ core.VM, args []core.Value) (core.Value, error) {
 	return finBetween("year_fraction_between", args, daycount.Convention.YearFraction)
 }
@@ -981,7 +985,7 @@ func finYearFractionBetween(_ core.VM, args []core.Value) (core.Value, error) {
 // Answer the year fraction to `end` as the contract's termination date; see
 // [`year_fraction_between`](#year_fraction_between).
 //
-//kavun:fn year_fraction_between_final slot=34 pure func(date start, date end, string convention) fin.year_fraction
+//kavun:fn year_fraction_between_final slot=34 pure func(date start, date end, fin.day_count convention) fin.year_fraction
 func finYearFractionBetweenFinal(_ core.VM, args []core.Value) (core.Value, error) {
 	return finBetween("year_fraction_between_final", args, daycount.Convention.YearFractionFinal)
 }
@@ -997,21 +1001,21 @@ func finDays(name string, args []core.Value, f func(c daycount.Convention, start
 
 // Answer the days from `start` to `end` as the `convention` counts them.
 //
-//kavun:fn days_between slot=35 pure func(date start, date end, string convention) int
+//kavun:fn days_between slot=35 pure func(date start, date end, fin.day_count convention) int
 func finDaysBetween(_ core.VM, args []core.Value) (core.Value, error) {
 	return finDays("days_between", args, daycount.Convention.Days)
 }
 
 // Answer the convention's day count to `end` as the contract's termination date; see [`days_between`](#days_between).
 //
-//kavun:fn days_between_final slot=36 pure func(date start, date end, string convention) int
+//kavun:fn days_between_final slot=36 pure func(date start, date end, fin.day_count convention) int
 func finDaysBetweenFinal(_ core.VM, args []core.Value) (core.Value, error) {
 	return finDays("days_between_final", args, daycount.Convention.DaysFinal)
 }
 
 // Answer the year length the `convention` uses on the date `on`.
 //
-//kavun:fn days_in_year slot=37 pure func(date on, string convention) int
+//kavun:fn days_in_year slot=37 pure func(date on, fin.day_count convention) int
 func finDaysInYear(_ core.VM, args []core.Value) (core.Value, error) {
 	a := newFinArgs("days_in_year", args)
 	on, c := a.date(0, "on"), a.convention(1)
@@ -1021,16 +1025,73 @@ func finDaysInYear(_ core.VM, args []core.Value) (core.Value, error) {
 	return core.IntValue(int64(c.DaysInYear(on))), nil
 }
 
-// Answer the canonical day-count convention names.
+// Answer the market name of the day-count convention `c`: its canonical spelling in fin128's name table, what
+// products store.
 //
-//kavun:fn conventions slot=38 pure func() array
-func finConventions(_ core.VM, args []core.Value) (core.Value, error) {
-	names := daycount.Names()
-	out := make([]core.Value, len(names))
-	for i, n := range names {
-		out[i] = core.NewStringValue(n)
+// ```go
+// fin := import("fin")
+// fin.day_count_name(fin.day_count.thirty_360_isda)   // => "30E-ISDA/360"
+// fin.day_count_name(fin.day_count.act_365)           // => "ACT/365"
+// fin.day_count_name("act_365")                       // Error: invalid_argument_type
+// ```
+//
+//kavun:fn day_count_name slot=58 pure func(fin.day_count c) string
+func finDayCountName(_ core.VM, args []core.Value) (core.Value, error) {
+	i, err := dayCountIndex("fin.day_count_name", "c", args[0])
+	if err != nil {
+		return core.Undefined, err
 	}
-	return core.NewArrayValue(out, false), nil
+	return core.NewStringValue(dayCountNames[i]), nil
+}
+
+// Answer the day-count convention a market name names: the reader of a convention stored as text.
+//
+// The text is read through fin128's frozen name table, ignoring case, spaces, hyphens and underscores. It accepts
+// the market names [`day_count_name`](#day_count_name) answers and these aliases:
+//
+// | element | market name | aliases |
+// | --- | --- | --- |
+// | `act_360` | `ACT/360` | `A/360`, `ACTUAL/360`, `a360` |
+// | `act_365` | `ACT/365` | `ACT/365F`, `ACT365F`, `ACTUAL/365F`, `ACTUAL/365 FIXED`, `a365` |
+// | `act_366` | `ACT/366` | `A/366`, `ACTUAL/366` |
+// | `act_act` | `ACT/ACT` | `ACT/ACT ISDA`, `ACTUAL/ACTUAL ISDA`, `aa` |
+// | `nl_365` | `NL/365` | `NL365` |
+// | `thirty_360_us` | `30U/360` | `30/360 US`, `30US/360`, `nasd` |
+// | `thirty_360_bond` | `30B/360` | `BOND BASIS`, `30/360 BOND BASIS` |
+// | `thirty_360_eurobond` | `30E/360` | `EUROBOND`, `EUROBOND BASIS`, `european` |
+// | `thirty_360_german` | `30E3/360` | `30G/360` |
+// | `thirty_360_isda` | `30E-ISDA/360` | `30E/360 ISDA` |
+//
+// So `"actual/365 fixed"`, `"30e_isda/360"` and `"Eurobond Basis"` are read too. The element names themselves
+// (`"act_360"`) are not: `fin.day_count(s)` converts those. Any other text raises `conversion`.
+//
+// ```go
+// fin := import("fin")
+// fin.parse_day_count("ACT/365F")                 // => fin.day_count.act_365
+// fin.parse_day_count("actual/360")               // => fin.day_count.act_360
+// fin.parse_day_count("30/360 US")                // => fin.day_count.thirty_360_us
+// fin.parse_day_count("act_360")                  // Error: conversion
+// fin.parse_day_count("ACT/364")                  // Error: conversion
+// ```
+//
+//kavun:fn parse_day_count slot=59 pure func(string s) fin.day_count
+func finParseDayCount(_ core.VM, args []core.Value) (core.Value, error) {
+	s, err := core.TextArg("fin.parse_day_count", "s", args[0])
+	if err != nil {
+		return core.Undefined, err
+	}
+	i, ok := parseDayCount(s)
+	if !ok {
+		e := errs.NewConversionError(core.DeclaredTypeName(args[0]), "fin.day_count",
+			fmt.Sprintf("(fin.parse_day_count) no day-count convention named %q, expected a market name (%s) or an alias",
+				s, strings.Join(dayCountNames[:], ", ")))
+		if slices.Contains(DayCount.Names(), s) { // an element's name: the exact conversion reads it
+			h := hint.Fit(`convert the element name: import("fin").day_count(` + strconv.Quote(s) + ")")
+			e.Hint = func() string { return h }
+		}
+		return core.Undefined, e
+	}
+	return DayCount.Element(i), nil
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1176,7 +1237,7 @@ func (a *finArgs) cashflows(i int, pos string) []fin128.Cashflow {
 
 // Answer the net present value of dated cashflows.
 //
-//kavun:fn xnpv slot=46 pure func(decimal rate, array flows, string convention, int scale, rounding mode) decimal
+//kavun:fn xnpv slot=46 pure func(decimal rate, array flows, fin.day_count convention, int scale, rounding mode) decimal
 func finXNPV(_ core.VM, args []core.Value) (core.Value, error) {
 	a := newFinArgs("xnpv", args)
 	rate, cf, c, out := a.dec(0, "rate"), a.cashflows(1, "flows"), a.convention(2), a.rounding(3)
@@ -1189,7 +1250,7 @@ func finXNPV(_ core.VM, args []core.Value) (core.Value, error) {
 
 // Solve for the internal rate of return of dated cashflows.
 //
-//kavun:fn xirr slot=47 pure func(array flows, string convention, int scale, rounding mode) | func(array flows, string convention, record | dict solver, int scale, rounding mode) decimal
+//kavun:fn xirr slot=47 pure func(array flows, fin.day_count convention, int scale, rounding mode) | func(array flows, fin.day_count convention, record | dict solver, int scale, rounding mode) decimal
 func finXIRR(_ core.VM, args []core.Value) (core.Value, error) {
 	a := newFinArgs("xirr", args, 4, 5)
 	cf, c := a.cashflows(0, "flows"), a.convention(1)

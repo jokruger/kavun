@@ -39,7 +39,7 @@ func ArgCountError(sig Signature, name string, args []Value) error {
 const argCountTypes = 8
 
 // argTypes spells the types of args as a count error lists them: "(string, int)", "()", and past argCountTypes
-// types "(int, …, N more)".
+// types "(int, …, N more)"; an enum's element is of its enum, "(fin.timing)".
 func argTypes(args []Value) string {
 	var b strings.Builder
 	b.WriteByte('(')
@@ -52,6 +52,10 @@ func argTypes(args []Value) string {
 		}
 		if i > 0 {
 			b.WriteString(", ")
+		}
+		if e, ok := EnumOf(a); ok { // an element by its enum's name, as every other refusal names it
+			b.WriteString(e.name)
+			continue
 		}
 		b.WriteString(StaticTypeName(a.Type))
 	}

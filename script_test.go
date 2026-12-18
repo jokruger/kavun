@@ -23,6 +23,7 @@ import (
 	"github.com/jokruger/kavun/core/value"
 	"github.com/jokruger/kavun/errs"
 	"github.com/jokruger/kavun/internal/require"
+	stdfin "github.com/jokruger/kavun/stdlib/fin"
 	"github.com/jokruger/kavun/vm"
 )
 
@@ -1007,6 +1008,34 @@ out = [f(cal.month.december), cal.month("may"), import("calendar").frequency.mon
 		require.True(t, xs[1].Equal(core.MonthValue(5)))
 	}
 
+	// fin's enums alike: an element is core's after a decode, a typed parameter's check holds, and a parameter that
+	// takes one answers as before the encode
+	finSrc := `
+f := import("fin")
+g := func(fin.day_count c) string { return f.day_count_name(c) }
+out = [f.timing("advance"), f.parse_day_count("ACT/365F"), g(f.day_count.thirty_360_isda), import("fin").banding.marginal,
+	f.payment(0.005d, 60, 25000, 0, f.timing.arrears, 2, rounding.half_even), f.days_between(d"2026-02-01", d"2026-03-01", f.day_count.thirty_360_eurobond)]
+`
+	for _, level := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O3()} {
+		s := kavun.NewScript([]byte(finSrc), "out")
+		s.SetOptimizationConfig(level)
+		c, err := s.Compile()
+		require.NoError(t, err)
+		var buf bytes.Buffer
+		require.NoError(t, c.Encode(&buf, nil))
+		d, err := kavun.DecodeCompiled(bytes.NewReader(buf.Bytes()), nil)
+		require.NoError(t, err)
+		require.NoError(t, d.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+		out := d.MustGet("out")
+		require.Equal(t, `[fin.timing.advance, fin.day_count.act_365, "30E-ISDA/360", fin.banding.marginal, -483.32d, 30]`, out.String())
+		xs, _ := out.AsArray()
+		for i, want := range map[int]*core.Enum{0: stdfin.Timing, 1: stdfin.DayCount, 3: stdfin.Banding} {
+			e, ok := core.EnumOf(xs[i])
+			require.True(t, ok && e == want, "%d: %v", i, e)
+		}
+		require.True(t, xs[1].Equal(stdfin.DayCount.Element(1)))
+	}
+
 	// an enum registered only while the script is compiled: its bytecode is refused once it is gone, and when a
 	// later registration of the name declares other elements
 	_, err := core.RegisterEnum("encode_probe", "a", "b")
@@ -1061,7 +1090,7 @@ out = [f(cal.month.december), cal.month("may"), import("calendar").frequency.mon
 		{"len", []string{"a"}, "the name is a builtin function's"},
 		{"keys", []string{"a"}, "the name is a builtin function's"},
 		{"recover", []string{"a"}, "the name is a builtin function's"},
-		{"fin", []string{"a"}, "the name is a module's"},
+		{"fin", []string{"a"}, "enum \"fin\": the name is a module's"}, // the module first, before its enums
 		{"json", []string{"a"}, "the name is a module's"},
 		{"type", []string{"a"}, "enum \"type\""},
 		{"any", []string{"a"}, "reserved"},
@@ -1071,6 +1100,10 @@ out = [f(cal.month.december), cal.month("may"), import("calendar").frequency.mon
 		_, ok := core.LookupEnum("level_probe")
 		require.True(t, !ok)
 	}
+
+	// a builtin module's name names the module, whatever enums it has: the whole message
+	_, err = core.RegisterEnum("fin", "a")
+	require.True(t, err != nil && err.Error() == `enum "fin": the name is a module's`, "%v", err)
 
 	// a module part and an undotted name exclude each other, whichever registers first
 	_, err = core.RegisterEnum("probe_mod.level", "a")

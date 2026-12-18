@@ -148,10 +148,10 @@ func tieredChargesBand(_ core.VM, v core.Value, id member.ID, args []core.Value)
 // ```go
 // fin := import("fin")
 // tc := fin.tiered_charges("0:0.015+2.00, 1000:0.01; min=25, max=500")
-// tc.charge(500, "whole", 2, rounding.half_even)         // => 25.00d — the minimum
+// tc.charge(500, fin.banding.whole, 2, rounding.half_even)         // => 25.00d — the minimum
 // ```
 //
-//kavun:member charge pure func(decimal amount, string rule, int scale, rounding mode) decimal
+//kavun:member charge pure func(decimal amount, fin.banding rule, int scale, rounding mode) decimal
 func tieredChargesCharge(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	name := id.String()
 	t := TieredChargesOf(v)
@@ -165,7 +165,7 @@ func tieredChargesCharge(_ core.VM, v core.Value, id member.ID, args []core.Valu
 
 // Answer each band's slice of the charge; see [`charge`](#charge).
 //
-//kavun:member charge_parts pure func(decimal amount, string rule, int scale, rounding mode) array
+//kavun:member charge_parts pure func(decimal amount, fin.banding rule, int scale, rounding mode) array
 func tieredChargesChargeParts(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	name := id.String()
 	t := TieredChargesOf(v)

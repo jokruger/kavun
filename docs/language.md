@@ -672,6 +672,9 @@ An enum may belong to a builtin module, and then its name is the module's name, 
 | [`calendar.weekday`](reference/types/calendar_weekday.md) | `monday` … `sunday` (ISO order) | answered by `d.weekday()` / `t.weekday()`; `calendar.weekday_number(w)`, `calendar.weekday_of(n)` |
 | [`calendar.frequency`](reference/types/calendar_frequency.md) | `annual` `semiannual` `quarterly` `monthly` `weekly` `daily` | `calendar.per_year(f)` |
 | [`calendar.month_step`](reference/types/calendar_month_step.md) | `clamp` `keep_month_end` | the end-of-month rule of `add_months`, `add_years`, `months_since` |
+| [`fin.timing`](reference/types/fin_timing.md) | `arrears` `advance` | the `timing` of `fin.payment`, `present_value`, `future_value`, `periods`, `rate`, `balance`, … |
+| [`fin.banding`](reference/types/fin_banding.md) | `whole` `marginal` | the `rule` of a tiered table's `charge`, `rate`, `charge_parts`, `accrue` |
+| [`fin.day_count`](reference/types/fin_day_count.md) | `act_360` `act_365` `act_366` `act_act` `nl_365` `thirty_360_us` `thirty_360_bond` `thirty_360_eurobond` `thirty_360_german` `thirty_360_isda` | every day-count `convention`: `fin.year_fraction_between`, `days_between`, `xnpv`, `xirr`, … ; `fin.parse_day_count(s)` reads a market name, `fin.day_count_name(c)` writes it |
 
 In a type position the name is written as it is, with no import (`calendar.month m`, `func(calendar.weekday w)`,
 `x is calendar.month`). Its elements and the other forms above are reached through the module, which the compiler

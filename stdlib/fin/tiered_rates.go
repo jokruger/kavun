@@ -98,8 +98,8 @@ func rateBandValue(b fin128.RateBand) core.Value {
 // | --- | --- |
 // | `"0:0.005, 1000:0.007, 10000:0.009"` — from 0, open at the top | `{from, rate}` |
 //
-// `rule` is `"whole"` (the band the amount lands in applies to all of it) or `"marginal"` (each slice at its own band's
-// rate).
+// `rule` is a [`fin.banding`](kavun:type/fin.banding): `fin.banding.whole` (the band the amount lands in applies to
+// all of it) or `fin.banding.marginal` (each slice at its own band's rate).
 //
 //kavun:type fin.tiered_rates
 

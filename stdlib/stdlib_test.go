@@ -398,7 +398,7 @@ func TestModuleFailuresRaise(t *testing.T) {
 		{"os.chdir", `os := import("os"); os.chdir("/nonexistent/definitely/not/here")`, "io", "(os.chdir)"},
 		{"base64.decode", `b := import("base64"); b.decode("!!!!")`, "conversion", "(base64.decode)"},
 		{"hex.decode", `h := import("hex"); h.decode("zz")`, "conversion", "(hex.decode)"},
-		{"fin.payment", `f := import("fin"); f.payment(0.05d, 0, 1000, 0, "arrears", 2, rounding.half_even)`, "invalid_value", "(fin.payment)"},
+		{"fin.payment", `f := import("fin"); f.payment(0.05d, 0, 1000, 0, f.timing.arrears, 2, rounding.half_even)`, "invalid_value", "(fin.payment)"},
 		{"fin.irr", `f := import("fin"); f.irr([-100, -50], 10, rounding.half_even)`, "not_found", "(fin.irr)"},
 		{"calendar.per_year", `c := import("calendar"); c.per_year("monthly")`, "invalid_argument_type", "(calendar.per_year)"},
 		{"calendar.month_of", `c := import("calendar"); c.month_of(0)`, "invalid_value", "(calendar.month_of)"},
@@ -768,7 +768,9 @@ func TestRetiredModuleFunctions(t *testing.T) {
 		// the type tests became the syntax x is fin.year_fraction, …
 		"fin": {"is_year_fraction", "is_tiered_rates", "is_tiered_charges", "is_dated_rates", "is_dated_charges",
 			// moved to the module calendar: calendar.per_year(calendar.frequency.monthly)
-			"per_year"},
+			"per_year",
+			// the enum fin.day_count's namespace forms list the conventions: values(fin.day_count)
+			"conventions"},
 	}
 	for module, names := range retired {
 		for _, name := range names {
@@ -805,7 +807,7 @@ func TestBuiltinModuleNames(t *testing.T) {
 
 func TestRetiredFinSlots(t *testing.T) {
 	retired := fin.RetiredSlots()
-	require.True(t, len(retired) == 6, "the type tests and per_year: %d", len(retired))
+	require.True(t, len(retired) == 7, "the type tests, per_year and conventions: %d", len(retired))
 	for slot, name := range retired {
 		require.True(t, core.BuiltinFunctions[uint64(value.ModuleFin)*core.ModuleSlotSize+slot] == nil, "slot %d (%s) is taken again", slot, name)
 		if name == "per_year" { // moved: calendar answers the name, so its id stays bound

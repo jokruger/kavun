@@ -140,8 +140,8 @@ func chargeBandValue(b fin128.ChargeBand) core.Value {
 // | --- | --- |
 // | `"0:0.015+2.00, 1000:0.01; min=25, max=500"` — a rate plus a fixed amount per band, the charge clamped | `{from, rate, fixed}`, with `(bands, min, max)`; `max` 0 = no cap |
 //
-// `rule` is `"whole"` (the band the amount lands in applies to all of it) or `"marginal"` (each slice at its own band's
-// rate). A tiered charge has no `rate` member: a fixed charge is money, not a rate (`tc.rate(…)` is `invalid_method`).
+// `rule` is a [`fin.banding`](kavun:type/fin.banding): `fin.banding.whole` (the band the amount lands in applies to
+// all of it) or `fin.banding.marginal` (each slice at its own band's rate). A tiered charge has no `rate` member: a fixed charge is money, not a rate (`tc.rate(…)` is `invalid_method`).
 //
 //kavun:type fin.tiered_charges
 

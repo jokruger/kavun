@@ -13,8 +13,8 @@ form or from band records:
 | --- | --- |
 | `"0:0.015+2.00, 1000:0.01; min=25, max=500"` — a rate plus a fixed amount per band, the charge clamped | `{from, rate, fixed}`, with `(bands, min, max)`; `max` 0 = no cap |
 
-`rule` is `"whole"` (the band the amount lands in applies to all of it) or `"marginal"` (each slice at its own band's
-rate). A tiered charge has no `rate` member: a fixed charge is money, not a rate (`tc.rate(…)` is `invalid_method`).
+`rule` is a [`fin.banding`](fin_banding.md): `fin.banding.whole` (the band the amount lands in applies to
+all of it) or `fin.banding.marginal` (each slice at its own band's rate). A tiered charge has no `rate` member: a fixed charge is money, not a rate (`tc.rate(…)` is `invalid_method`).
 
 ## Members
 
@@ -22,8 +22,8 @@ rate). A tiered charge has no `rate` member: a fixed charge is money, not a rate
 - [`band(decimal amount[, record ?default]) record ?band`](#band)
 - [`bands() array`](#bands)
 - [`bounds() record`](#bounds)
-- [`charge(decimal amount, string rule, int scale, rounding mode) decimal`](#charge)
-- [`charge_parts(decimal amount, string rule, int scale, rounding mode) array`](#charge_parts)
+- [`charge(decimal amount, fin.banding rule, int scale, rounding mode) decimal`](#charge)
+- [`charge_parts(decimal amount, fin.banding rule, int scale, rounding mode) array`](#charge_parts)
 - [`copy() fin.tiered_charges`](#copy)
 - [`format([string spec]) string`](#format)
 - [`freeze() fin.tiered_charges`](#freeze)
@@ -71,18 +71,18 @@ Answer the bands as records in constructor shape, so the table rebuilds from the
 Answer the clamp, `{min, max}`.
 
 <a id="charge"></a>
-### `charge(decimal amount, string rule, int scale, rounding mode) decimal`
+### `charge(decimal amount, fin.banding rule, int scale, rounding mode) decimal`
 
 Answer the charge on `amount` under `rule`, clamped to the bounds and rounded once.
 
 ```go
 fin := import("fin")
 tc := fin.tiered_charges("0:0.015+2.00, 1000:0.01; min=25, max=500")
-tc.charge(500, "whole", 2, rounding.half_even)         // => 25.00d — the minimum
+tc.charge(500, fin.banding.whole, 2, rounding.half_even)         // => 25.00d — the minimum
 ```
 
 <a id="charge_parts"></a>
-### `charge_parts(decimal amount, string rule, int scale, rounding mode) array`
+### `charge_parts(decimal amount, fin.banding rule, int scale, rounding mode) array`
 
 Answer each band's slice of the charge; see [`charge`](#charge).
 

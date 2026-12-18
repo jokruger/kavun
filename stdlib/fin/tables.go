@@ -82,35 +82,91 @@ func decimal(ctx string, d dec128.Dec128, err error) (core.Value, error) {
 	return core.DecimalResult(ctx, d)
 }
 
-// ConventionArg reads a day-count convention by name through daycount.ByName — the one fin enum that keeps
-// its market spellings and aliases ("ACT/365F", "30/360 US", ...), because products store those names verbatim.
-// The name is a text parameter (core.TextArg).
-func ConventionArg(ctx, pos string, v core.Value) (daycount.Convention, error) {
-	s, err := core.TextArg(ctx, pos, v)
+// dayCountNames are the market names of fin.day_count's elements, in the enum's order (DayCount): what
+// fin.day_count_name answers, each the canonical name of fin128's frozen table (daycount.Names) for the element's
+// convention (dayCounts).
+var dayCountNames = [...]string{
+	"ACT/360", "ACT/365", "ACT/366", "ACT/ACT", "NL/365", "30U/360", "30B/360", "30E/360", "30E3/360", "30E-ISDA/360",
+}
+
+// dayCounts are fin.day_count's conventions, in the enum's order: each element's market name read by fin128's frozen
+// table, so the binding names no convention of its own.
+var dayCounts = func() (out [len(dayCountNames)]daycount.Convention) {
+	for i, name := range dayCountNames {
+		c, ok := daycount.ByName(name)
+		if n, named := c.Name(); !ok || !named || n != name {
+			panic("fin: " + name + " is no canonical day-count name of fin128")
+		}
+		out[i] = c
+	}
+	return out
+}()
+
+// dayCountArg reads a day-count convention parameter: an element of fin.day_count, nothing else (core.EnumArg). Text
+// that fin.parse_day_count reads — a market name, `"ACT/365F"` — is hinted to the element it names.
+//
+// PURE by contract.
+func dayCountArg(ctx, pos string, v core.Value) (daycount.Convention, error) {
+	i, err := dayCountIndex(ctx, pos, v)
 	if err != nil {
 		return daycount.Convention{}, err
 	}
-	c, ok := daycount.ByName(s)
-	if !ok {
-		return daycount.Convention{}, errs.NewInvalidValueError(fmt.Sprintf("(%s) unknown day-count convention %q, expected one of: %s (or a market alias)", ctx, s, strings.Join(daycount.Names(), ", ")))
-	}
-	return c, nil
+	return dayCounts[i], nil
 }
 
-// ruleArg reads a banding rule, a text parameter (core.TextArg): exactly "whole" (the band the amount lands in
-// applies to all of it) or "marginal" (each slice at its own band's rate).
-func ruleArg(ctx, pos string, v core.Value) (fin128.Rule, error) {
-	s, err := core.TextArg(ctx, pos, v)
+// dayCountIndex reads a fin.day_count parameter as the element's position: core.EnumArg, whose refusal of a string
+// that is a market name or an alias parseDayCount reads gets the hint naming the element it reads as.
+func dayCountIndex(ctx, pos string, v core.Value) (int, error) {
+	i, err := core.EnumArg(ctx, pos, DayCount, v)
+	if err != nil {
+		if e := errs.AsError(err); e != nil && e.Hint == nil && v.Type == value.String {
+			if j, ok := parseDayCount(*(*string)(v.Ptr)); ok {
+				h := core.EnumElementHint(DayCount, DayCount.Names()[j])
+				e.Hint = func() string { return h }
+			}
+		}
+		return 0, err
+	}
+	return i, nil
+}
+
+// parseDayCount answers the position in fin.day_count of the convention the text s names through fin128's frozen
+// name table (daycount.ByName: a canonical name or an alias, ignoring case, spaces, hyphens and underscores), false
+// for any other text.
+func parseDayCount(s string) (int, bool) {
+	c, ok := daycount.ByName(s)
+	if !ok {
+		return 0, false
+	}
+	for i, d := range dayCounts {
+		if d == c {
+			return i, true
+		}
+	}
+	return 0, false
+}
+
+// timingArg reads an annuity's timing parameter: an element of fin.timing, nothing else (core.EnumArg).
+//
+// PURE by contract.
+func timingArg(ctx, pos string, v core.Value) (fin128.Timing, error) {
+	i, err := core.EnumArg(ctx, pos, Timing, v)
 	if err != nil {
 		return 0, err
 	}
-	switch s {
-	case "whole":
-		return fin128.Whole, nil
-	case "marginal":
-		return fin128.Marginal, nil
+	return [...]fin128.Timing{fin128.Arrears, fin128.Advance}[i], nil
+}
+
+// bandingArg reads a tiered table's banding rule: an element of fin.banding, nothing else (core.EnumArg) — whole
+// (the band the amount lands in applies to all of it) or marginal (each slice at its own band's rate).
+//
+// PURE by contract.
+func bandingArg(ctx, pos string, v core.Value) (fin128.Rule, error) {
+	i, err := core.EnumArg(ctx, pos, Banding, v)
+	if err != nil {
+		return 0, err
 	}
-	return 0, errs.NewInvalidValueError(fmt.Sprintf("(%s) unknown rule %q, expected one of: whole, marginal", ctx, s))
+	return [...]fin128.Rule{fin128.Whole, fin128.Marginal}[i], nil
 }
 
 // roundingArgs reads the trailing (scale, mode) pair at args[i] — decimal's own parser and messages.
@@ -243,7 +299,7 @@ func chargeArgs(name string, args []core.Value) (dec128.Dec128, fin128.Rule, fin
 	if err != nil {
 		return dec128.Dec128{}, 0, fin128.Rounding{}, err
 	}
-	rule, err := ruleArg(name, "rule", args[1])
+	rule, err := bandingArg(name, "rule", args[1])
 	if err != nil {
 		return dec128.Dec128{}, 0, fin128.Rounding{}, err
 	}
@@ -277,7 +333,7 @@ func accrualArgs(name string, args []core.Value) (accrual, error) {
 	if a.end, err = core.DateArg(name, "end", args[2]); err != nil {
 		return a, err
 	}
-	if a.conv, err = ConventionArg(name, "convention", args[3]); err != nil {
+	if a.conv, err = dayCountArg(name, "convention", args[3]); err != nil {
 		return a, err
 	}
 	if a.out, err = roundingArgs(name, args, 4); err != nil {

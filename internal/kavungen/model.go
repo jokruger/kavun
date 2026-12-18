@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/jokruger/kavun/core/member"
+	"github.com/jokruger/kavun/core/value"
 	"github.com/jokruger/kavun/internal/kavundocs"
 )
 
@@ -165,11 +166,14 @@ func buildModel(ctx *Context, p *scannedPackage, names runNames) (*packageModel,
 	}
 
 	// a dotted name is a module-owned type's, so it lives in a module's package — or a module's enum's, which lives
-	// there too, except a builtin module's enum core's members answer: core declares it (core imports no module)
+	// there too (a builtin module's registered through internal/builtinenum), except a builtin module's enum core's
+	// members answer: core declares it (core imports no module); a builtin module's package declares no undotted enum
 	for _, t := range m.types {
 		prefix, _, dotted := strings.Cut(t.decl.Name, ".")
 		switch {
 		case dotted && t.isEnum() && m.module == nil && m.pkgName == "core":
+		case !dotted && t.isEnum() && m.module != nil && value.IsBuiltinModuleName(m.module.Name):
+			errs.add(t.decl.Pos, "enum %q: a builtin module's enum is named by its module, %s.%s", t.decl.Name, m.module.Name, t.decl.Name)
 		case dotted && m.module == nil && !p.refusedModule:
 			errs.add(t.decl.Pos, "type %q: a dotted name belongs to a module-owned type, declared in its module's package (one with a //kavun:module)", t.decl.Name)
 		case dotted && m.module != nil && prefix != m.module.Name:

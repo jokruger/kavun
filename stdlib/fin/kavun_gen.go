@@ -6,7 +6,27 @@ import (
 	"github.com/jokruger/kavun/core"
 	"github.com/jokruger/kavun/core/member/members"
 	"github.com/jokruger/kavun/core/value"
+	"github.com/jokruger/kavun/internal/builtinenum"
 )
+
+// init registers the enums declared by the //kavun:enum directives.
+func init() {
+	Banding = builtinenum.Register("fin.banding", "whole", "marginal").(*core.Enum)
+	DayCount = builtinenum.Register(
+		"fin.day_count",
+		"act_360",
+		"act_365",
+		"act_366",
+		"act_act",
+		"nl_365",
+		"thirty_360_us",
+		"thirty_360_bond",
+		"thirty_360_eurobond",
+		"thirty_360_german",
+		"thirty_360_isda",
+	).(*core.Enum)
+	Timing = builtinenum.Register("fin.timing", "arrears", "advance").(*core.Enum)
+}
 
 // datedChargesMethods is the fin.dated_charges type's member table,
 // generated from the directives in dated_charges_members.go.
@@ -64,11 +84,11 @@ var datedRatesMethods = []core.Method{
 		datedRatesApply,
 	).WithResult("decimal"),
 	members.AccrueBetween: core.NewPureMethod(
-		"(decimal principal, date start, date end, string convention, int scale, rounding mode)",
+		"(decimal principal, date start, date end, fin.day_count convention, int scale, rounding mode)",
 		datedRatesAccrueBetween,
 	).WithResult("decimal"),
 	members.AccruePartsBetween: core.NewPureMethod(
-		"(decimal principal, date start, date end, string convention, int scale, rounding mode)",
+		"(decimal principal, date start, date end, fin.day_count convention, int scale, rounding mode)",
 		datedRatesAccruePartsBetween,
 	).WithResult("array"),
 }
@@ -94,11 +114,11 @@ var tieredChargesMethods = []core.Method{
 	).WithResult("array ?value"),
 	members.Bands: core.NewPureMethod("()", tieredChargesBands).WithResult("array"),
 	members.Charge: core.NewPureMethod(
-		"(decimal amount, string rule, int scale, rounding mode)",
+		"(decimal amount, fin.banding rule, int scale, rounding mode)",
 		tieredChargesCharge,
 	).WithResult("decimal"),
 	members.ChargeParts: core.NewPureMethod(
-		"(decimal amount, string rule, int scale, rounding mode)",
+		"(decimal amount, fin.banding rule, int scale, rounding mode)",
 		tieredChargesChargeParts,
 	).WithResult("array"),
 	members.Bounds: core.NewPureMethod("()", tieredChargesBounds).WithResult("record"),
@@ -129,19 +149,19 @@ var tieredRatesMethods = []core.Method{
 	).WithResult("array ?value"),
 	members.Bands: core.NewPureMethod("()", tieredRatesBands).WithResult("array"),
 	members.Rate: core.NewPureMethod(
-		"(decimal amount, string rule, int scale, rounding mode)",
+		"(decimal amount, fin.banding rule, int scale, rounding mode)",
 		tieredRatesRate,
 	).WithResult("decimal"),
 	members.Charge: core.NewPureMethod(
-		"(decimal amount, string rule, int scale, rounding mode)",
+		"(decimal amount, fin.banding rule, int scale, rounding mode)",
 		tieredRatesCharge,
 	).WithResult("decimal"),
 	members.ChargeParts: core.NewPureMethod(
-		"(decimal amount, string rule, int scale, rounding mode)",
+		"(decimal amount, fin.banding rule, int scale, rounding mode)",
 		tieredRatesChargeParts,
 	).WithResult("array"),
 	members.Accrue: core.NewPureMethod(
-		"(decimal principal, fin.year_fraction f, string rule, int scale, rounding mode)",
+		"(decimal principal, fin.year_fraction f, fin.banding rule, int scale, rounding mode)",
 		tieredRatesAccrue,
 	).WithResult("decimal"),
 	members.Band: core.NewPureMethod(
@@ -230,63 +250,63 @@ func init() {
 	m.Returns(members.DiscountFactor, "decimal")
 	m.PureFn(
 		members.AnnuityFactorFv, 12,
-		"(decimal rate, int n, string timing, int scale, rounding mode)",
+		"(decimal rate, int n, fin.timing timing, int scale, rounding mode)",
 		finAnnuityFactorFV,
 	)
 	m.Returns(members.AnnuityFactorFv, "decimal")
 	m.PureFn(
 		members.AnnuityFactorPv, 13,
-		"(decimal rate, int n, string timing, int scale, rounding mode)",
+		"(decimal rate, int n, fin.timing timing, int scale, rounding mode)",
 		finAnnuityFactorPV,
 	)
 	m.Returns(members.AnnuityFactorPv, "decimal")
 	m.PureFn(
 		members.Payment, 14,
-		"(decimal rate, int n, decimal pv, decimal fv, string timing, int scale, rounding mode)",
+		"(decimal rate, int n, decimal pv, decimal fv, fin.timing timing, int scale, rounding mode)",
 		finPayment,
 	)
 	m.Returns(members.Payment, "decimal")
 	m.PureFn(
 		members.PresentValue, 15,
-		"(decimal rate, int n, decimal pmt, decimal fv, string timing, int scale, rounding mode)",
+		"(decimal rate, int n, decimal pmt, decimal fv, fin.timing timing, int scale, rounding mode)",
 		finPresentValue,
 	)
 	m.Returns(members.PresentValue, "decimal")
 	m.PureFn(
 		members.FutureValue, 16,
-		"(decimal rate, int n, decimal pmt, decimal pv, string timing, int scale, rounding mode)",
+		"(decimal rate, int n, decimal pmt, decimal pv, fin.timing timing, int scale, rounding mode)",
 		finFutureValue,
 	)
 	m.Returns(members.FutureValue, "decimal")
 	m.PureFn(
 		members.Periods, 17,
-		"(decimal rate, decimal pmt, decimal pv, decimal fv, string timing, int scale, rounding mode)",
+		"(decimal rate, decimal pmt, decimal pv, decimal fv, fin.timing timing, int scale, rounding mode)",
 		finPeriods,
 	)
 	m.Returns(members.Periods, "int whole, decimal remainder")
 	m.PureFn(
 		members.Rate, 18,
-		"(int n, decimal pmt, decimal pv, decimal fv, string timing, int scale, rounding mode) | "+
-			"(int n, decimal pmt, decimal pv, decimal fv, string timing, record | dict solver, int scale, "+
+		"(int n, decimal pmt, decimal pv, decimal fv, fin.timing timing, int scale, rounding mode) | "+
+			"(int n, decimal pmt, decimal pv, decimal fv, fin.timing timing, record | dict solver, int scale, "+
 			"rounding mode)",
 		finRate,
 	)
 	m.Returns(members.Rate, "decimal")
 	m.PureFn(
 		members.Balance, 19,
-		"(decimal rate, int period, int n, decimal pv, decimal fv, string timing, int scale, rounding mode)",
+		"(decimal rate, int period, int n, decimal pv, decimal fv, fin.timing timing, int scale, rounding mode)",
 		finBalance,
 	)
 	m.Returns(members.Balance, "decimal")
 	m.PureFn(
 		members.ChargePart, 20,
-		"(decimal rate, int period, int n, decimal pv, decimal fv, string timing, int scale, rounding mode)",
+		"(decimal rate, int period, int n, decimal pv, decimal fv, fin.timing timing, int scale, rounding mode)",
 		finChargePart,
 	)
 	m.Returns(members.ChargePart, "decimal")
 	m.PureFn(
 		members.PrincipalPart, 21,
-		"(decimal rate, int period, int n, decimal pv, decimal fv, string timing, int scale, rounding mode)",
+		"(decimal rate, int period, int n, decimal pv, decimal fv, fin.timing timing, int scale, rounding mode)",
 		finPrincipalPart,
 	)
 	m.Returns(members.PrincipalPart, "decimal")
@@ -340,28 +360,30 @@ func init() {
 	m.Returns(members.YearFraction, "fin.year_fraction")
 	m.PureFn(
 		members.YearFractionBetween, 33,
-		"(date start, date end, string convention)",
+		"(date start, date end, fin.day_count convention)",
 		finYearFractionBetween,
 	)
 	m.Returns(members.YearFractionBetween, "fin.year_fraction")
 	m.PureFn(
 		members.YearFractionBetweenFinal, 34,
-		"(date start, date end, string convention)",
+		"(date start, date end, fin.day_count convention)",
 		finYearFractionBetweenFinal,
 	)
 	m.Returns(members.YearFractionBetweenFinal, "fin.year_fraction")
-	m.PureFn(members.DaysBetween, 35, "(date start, date end, string convention)", finDaysBetween)
+	m.PureFn(
+		members.DaysBetween, 35,
+		"(date start, date end, fin.day_count convention)",
+		finDaysBetween,
+	)
 	m.Returns(members.DaysBetween, "int")
 	m.PureFn(
 		members.DaysBetweenFinal, 36,
-		"(date start, date end, string convention)",
+		"(date start, date end, fin.day_count convention)",
 		finDaysBetweenFinal,
 	)
 	m.Returns(members.DaysBetweenFinal, "int")
-	m.PureFn(members.DaysInYear, 37, "(date on, string convention)", finDaysInYear)
+	m.PureFn(members.DaysInYear, 37, "(date on, fin.day_count convention)", finDaysInYear)
 	m.Returns(members.DaysInYear, "int")
-	m.PureFn(members.Conventions, 38, "()", finConventions)
-	m.Returns(members.Conventions, "array")
 	m.PureFn(
 		members.CompoundFactorFor, 39,
 		"(decimal rate, fin.year_fraction f, int scale, rounding mode)",
@@ -406,14 +428,14 @@ func init() {
 	m.Returns(members.DiscountYield, "decimal")
 	m.PureFn(
 		members.Xnpv, 46,
-		"(decimal rate, array flows, string convention, int scale, rounding mode)",
+		"(decimal rate, array flows, fin.day_count convention, int scale, rounding mode)",
 		finXNPV,
 	)
 	m.Returns(members.Xnpv, "decimal")
 	m.PureFn(
 		members.Xirr, 47,
-		"(array flows, string convention, int scale, rounding mode) | "+
-			"(array flows, string convention, record | dict solver, int scale, rounding mode)",
+		"(array flows, fin.day_count convention, int scale, rounding mode) | "+
+			"(array flows, fin.day_count convention, record | dict solver, int scale, rounding mode)",
 		finXIRR,
 	)
 	m.Returns(members.Xirr, "decimal")
@@ -437,6 +459,10 @@ func init() {
 	m.Returns(members.Root, "decimal")
 	m.PureFn(members.Brackets, 57, "(function f[, record | dict solver])", finBrackets)
 	m.Returns(members.Brackets, "bool")
+	m.PureFn(members.DayCountName, 58, "(fin.day_count c)", finDayCountName)
+	m.Returns(members.DayCountName, "string")
+	m.PureFn(members.ParseDayCount, 59, "(string s)", finParseDayCount)
+	m.Returns(members.ParseDayCount, "fin.day_count")
 	moduleExtras(m)
 	if err := m.Register(); err != nil {
 		panic(err)

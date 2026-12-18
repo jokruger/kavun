@@ -17,6 +17,7 @@ import (
 	"github.com/jokruger/kavun/core/value"
 	"github.com/jokruger/kavun/errs"
 	"github.com/jokruger/kavun/fspec"
+	"github.com/jokruger/kavun/internal/builtinenum"
 	"github.com/jokruger/kavun/internal/format"
 	"github.com/jokruger/kavun/internal/hint"
 	"github.com/jokruger/kavun/internal/text"
@@ -147,6 +148,14 @@ func (e *Enum) Convert(x Value) (Value, error) {
 		return v, nil
 	}
 	err := errs.NewConversionError(DeclaredTypeName(x), e.name, "no element named "+strconv.Quote(s))
+	if e.registered && !e.embedder {
+		if conv := builtinConvertHints[e.name]; conv != nil {
+			if h := conv(s); h != "" {
+				err.Hint = func() string { return h }
+				return Undefined, err
+			}
+		}
+	}
 	if near := hint.DidYouMean(s, e.names); near != "" && hint.Quotable(s) {
 		err.Hint = func() string { return near } // the element names are declared, never data
 	}
@@ -630,7 +639,8 @@ var ErrUnknownEnum = errors.New("unknown registered enum")
 // not synchronized, as the type registry is not: it must not run while any script compiles, decodes or runs.
 func RegisterEnum(name string, names ...string) (*Enum, error) {
 	if module, _, dotted := strings.Cut(name, "."); dotted && value.IsBuiltinModuleName(module) {
-		// a builtin module's enums are Kavun's (core declares them, the module's page lists them): an embedder's enum
+		// a builtin module's enums are Kavun's (core or the module's package declares them, the module's page lists
+		// them, internal/builtinenum registers a module's own): an embedder's enum
 		// under it would read as the module's own, and whether it is depends on no registration order
 		return nil, fmt.Errorf("enum %q: %q is a builtin module: an embedder's enum is named under its own module", name, module)
 	}
@@ -687,20 +697,35 @@ func mustRegisterBuiltinEnum(name string, names ...string) *Enum {
 	return e
 }
 
+// The registration path of a builtin module's enums (internal/builtinenum, which embedders cannot import): a module's
+// package declares them (`fin.timing` in stdlib/fin) and its generated init registers them as Kavun's own.
+func init() {
+	builtinenum.Register = func(name string, names ...string) any {
+		module, _, dotted := strings.Cut(name, ".")
+		if !dotted || !value.IsBuiltinModuleName(module) {
+			panic(fmt.Sprintf("enum %q: a builtin module's enum is named after its builtin module", name))
+		}
+		return mustRegisterBuiltinEnum(name, names...)
+	}
+	builtinenum.SetConvertHint = func(name string, hint func(s string) string) {
+		builtinConvertHints[name] = hint
+	}
+}
+
+// builtinConvertHints are the conversion hints builtin modules set for their enums (builtinenum.SetConvertHint), by
+// the enum's name: the advice of text that names no element when the module has a reader of its own for such text
+// (`fin.day_count("ACT/360")` → `fin.parse_day_count`).
+var builtinConvertHints = map[string]func(s string) string{}
+
 // registerEnum checks and registers an enum declared in Go.
 func registerEnum(name string, names []string) (*Enum, error) {
 	if err := checkTypeName(value.Enum, name); err != nil {
 		return nil, fmt.Errorf("enum %q: %w", name, err)
 	}
-	if module, own, dotted := strings.Cut(name, "."); dotted {
+	module, own, dotted := strings.Cut(name, ".")
+	if dotted {
 		if err := checkModuleEnumName(name, module, own); err != nil {
 			return nil, err
-		}
-	} else {
-		for other := range registeredEnums {
-			if m, _, ok := strings.Cut(other, "."); ok && m == name {
-				return nil, fmt.Errorf("enum %q: the name is the module part of enum %s, which would hide it", name, other)
-			}
 		}
 	}
 	// a builtin function's or a module's name hides the enum in every script (a builtin is a global symbol, a module
@@ -713,6 +738,13 @@ func registerEnum(name string, names []string) (*Enum, error) {
 	}
 	if _, ok := moduleByName[name]; ok {
 		return nil, fmt.Errorf("enum %q: the name is a module's", name)
+	}
+	if !dotted { // after the module check, which names the cause first; in name order, so the message is one
+		for _, other := range slices.Sorted(maps.Keys(registeredEnums)) {
+			if m, _, ok := strings.Cut(other, "."); ok && m == name {
+				return nil, fmt.Errorf("enum %q: the name is the module part of enum %s, which would hide it", name, other)
+			}
+		}
 	}
 	if _, ok := typeNames[name]; ok {
 		return nil, fmt.Errorf("enum %q: the name is a type's already", name)
