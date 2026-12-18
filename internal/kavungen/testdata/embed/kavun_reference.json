@@ -1,7 +1,7 @@
 {
   "schema": 2,
   "origin": "example.com/kavunembed",
-  "core_version": "13.0",
+  "core_version": "14.0",
   "types": [
     {
       "name": "gadget",
@@ -103,6 +103,27 @@
       "elements": [
         "low",
         "high"
+      ]
+    },
+    {
+      "name": "mymod.shade",
+      "module": "mymod",
+      "summary": "A shade a gadget is drawn in: the embedder module's own enum, named by its module.",
+      "doc": [
+        {
+          "kind": "example",
+          "code": "m := import(\"mymod\")\nm.shade.dark > m.shade.light     // => true\nm.shade(\"dark\")                  // => mymod.shade.dark\nmymod.shade s = m.shade.light\ntype_name(s)                     // => \"mymod.shade\"",
+          "line": 114
+        }
+      ],
+      "pos": {
+        "file": "mymod/mymod.go",
+        "line": 121
+      },
+      "members": [],
+      "elements": [
+        "light",
+        "dark"
       ]
     }
   ],
@@ -320,6 +341,43 @@
             "file": "mymod/mymod.go",
             "line": 101
           }
+        },
+        {
+          "name": "reverse",
+          "pure": true,
+          "signature": {
+            "template": "(mymod.shade s)",
+            "arity": 1,
+            "variadic": false,
+            "readings": [
+              {
+                "params": [
+                  {
+                    "name": "s",
+                    "type": "mymod.shade"
+                  }
+                ]
+              }
+            ]
+          },
+          "result": "mymod.shade",
+          "results": [
+            {
+              "type": "mymod.shade"
+            }
+          ],
+          "summary": "Answer the other [shade](kavun:type/mymod.shade).",
+          "doc": [
+            {
+              "kind": "example",
+              "code": "m := import(\"mymod\")\nm.reverse(m.shade.light)   // => mymod.shade.dark\nm.reverse(\"light\")         // Error: invalid_argument_type",
+              "line": 127
+            }
+          ],
+          "pos": {
+            "file": "mymod/mymod.go",
+            "line": 132
+          }
         }
       ],
       "constants": [
@@ -331,12 +389,12 @@
             {
               "kind": "example",
               "code": "import(\"mymod\").label   // => \"embedded\"",
-              "line": 114
+              "line": 144
             }
           ],
           "pos": {
             "file": "mymod/mymod.go",
-            "line": 117
+            "line": 147
           }
         }
       ]

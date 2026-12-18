@@ -1509,7 +1509,7 @@ func TestOptimizer_MethodCallPurityGate(t *testing.T) {
 		{
 			// a date is a primitive with a literal form: arithmetic on literals folds back to a d"…" constant
 			name:        "date arithmetic folds to a date literal",
-			src:         `out = d"2026-01-31".add_months(1, "clamp") + 1`,
+			src:         `out = d"2026-01-31".add_days(28) + 1`,
 			wantAST:     `out = d"2026-03-01"`,
 			wantChanged: []string{"foldConstantSubexpressions"},
 			oc:          only,

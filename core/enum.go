@@ -473,7 +473,11 @@ func enumTypeDecodeBinary(v *Value, _ []byte) error {
 func enumTypeIsTrue(v Value) (bool, error) {
 	e := errs.NewInvalidValueError("an enum element is neither true nor false in a boolean context")
 	if v.Ptr != nil && v.Data != enumTypeOrdinal {
-		h := hint.Fit("compare it with an element: == " + enumTypeString(v))
+		el := enumTypeString(v)
+		if module, rest, dotted := strings.Cut(el, "."); dotted && strings.Contains(rest, ".") {
+			el = "import(\"" + module + "\")." + rest // a module's enum: through the import, which compiles anywhere
+		}
+		h := hint.Fit("compare it with an element: == " + el)
 		e.Hint = func() string { return h }
 	}
 	return false, e
@@ -569,6 +573,40 @@ func enumTypeContains(v Value, x Value) (bool, error) {
 	return false, err
 }
 
+// EnumArg reads a parameter declared the enum e (a registered one: rounding, calendar.month, an embedder's) and
+// answers the element's position: an element of e, nothing else — no text converts into an enum slot (P-26). Any
+// other value is refused as a wrong type is (invalid_argument_type, the enum's name the declared type); a string
+// whose text names an element gets a hint writing that element (EnumElementHint).
+//
+// PURE by contract.
+func EnumArg(name, pos string, e *Enum, a Value) (int, error) {
+	if x, ok := EnumOf(a); ok && x == e && a.Data != enumTypeOrdinal {
+		return int(a.Data), nil
+	}
+	err := paramTypeError(name, pos, e.name, a)
+	if a.Type == value.String {
+		if s := *(*string)(a.Ptr); hint.Quotable(s) {
+			if _, ok := e.Lookup(s); ok {
+				h := EnumElementHint(e, s)
+				err.Hint = func() string { return h }
+			}
+		}
+	}
+	return 0, err
+}
+
+// EnumElementHint is the hint that writes the element elem of the registered enum e where text was given: the
+// element, or the conversion of text read at run time (`pass an element of the enum rounding: rounding.half_even,
+// or convert text: rounding(s)`); a module's enum (`calendar.month`) is reached through its module, so the hint
+// writes the import in place, which compiles wherever it is written (`pass the element
+// import("calendar").month.may`).
+func EnumElementHint(e *Enum, elem string) string {
+	if module, own, dotted := strings.Cut(e.name, "."); dotted {
+		return hint.Fit("pass the element import(\"" + module + "\")." + own + "." + elem)
+	}
+	return hint.Fit("pass an element of the enum " + e.name + ": " + e.name + "." + elem + ", or convert text: " + e.name + "(s)")
+}
+
 // The registered enums: enums declared in Go — by Kavun itself (rounding) or by an embedder (RegisterEnum) — each
 // named globally, as a builtin type is: its name stands in every type position (rounding r), it is the namespace of
 // its elements in every script (rounding.half_even, rounding(s), for-in, len / keys / values), a script variable of
@@ -582,13 +620,20 @@ var ErrUnknownEnum = errors.New("unknown registered enum")
 
 // RegisterEnum registers an embedder's enum named name with the elements names, in declaration order, and answers
 // its descriptor: the one type its elements are of, in every script and every decoded bytecode of this process. It
-// refuses a name that is no writable type name (lowercase snake_case, no dot, no keyword), a name a type, another
+// refuses a name that is no writable type name (lowercase snake_case identifiers, no keyword), a name a type, another
 // enum, a builtin function or a module holds (a module or builtin registered later refuses the enum's name in
-// turn), no element, more than MaxEnumElements, an element that is no identifier, `_` or one named twice. An
+// turn), no element, more than MaxEnumElements, an element that is no identifier, `_` or one named twice. A dotted
+// name, `module.x`, is the enum of the embedder's module `module` (checkModuleEnumName): it stands in type position as
+// written, and a script reaches its elements through the module (`m := import("module"); m.x.element`). An
 // embedder's enum is an extension (HasExtensions): encoding and decoding bytecode then needs a host version. Call it
 // at init, before any script compiles; a kavun_gen.go generated from a //kavun:enum directive does. The registry is
 // not synchronized, as the type registry is not: it must not run while any script compiles, decodes or runs.
 func RegisterEnum(name string, names ...string) (*Enum, error) {
+	if module, _, dotted := strings.Cut(name, "."); dotted && value.IsBuiltinModuleName(module) {
+		// a builtin module's enums are Kavun's (core declares them, the module's page lists them): an embedder's enum
+		// under it would read as the module's own, and whether it is depends on no registration order
+		return nil, fmt.Errorf("enum %q: %q is a builtin module: an embedder's enum is named under its own module", name, module)
+	}
 	e, err := registerEnum(name, names)
 	if err != nil {
 		return nil, err
@@ -644,11 +689,19 @@ func mustRegisterBuiltinEnum(name string, names ...string) *Enum {
 
 // registerEnum checks and registers an enum declared in Go.
 func registerEnum(name string, names []string) (*Enum, error) {
-	if strings.Contains(name, ".") {
-		return nil, fmt.Errorf("enum %q: a dotted name is a module's, which no module declares yet: name it without a dot", name)
-	}
 	if err := checkTypeName(value.Enum, name); err != nil {
 		return nil, fmt.Errorf("enum %q: %w", name, err)
+	}
+	if module, own, dotted := strings.Cut(name, "."); dotted {
+		if err := checkModuleEnumName(name, module, own); err != nil {
+			return nil, err
+		}
+	} else {
+		for other := range registeredEnums {
+			if m, _, ok := strings.Cut(other, "."); ok && m == name {
+				return nil, fmt.Errorf("enum %q: the name is the module part of enum %s, which would hide it", name, other)
+			}
+		}
 	}
 	// a builtin function's or a module's name hides the enum in every script (a builtin is a global symbol, a module
 	// is named so by import): refused, as a module or builtin registered after the enum refuses its name
@@ -684,6 +737,45 @@ func registerEnum(name string, names []string) (*Enum, error) {
 	registeredEnums[name] = e
 	typeNames[name] = TypeIDsOf(value.Enum)
 	return e, nil
+}
+
+// checkModuleEnumName reports why the dotted enum name, `module.own`, cannot be registered: a module's enum is
+// named by its module's name and its own, one dot, and is reached in a script through the module (`m.own.x`), so
+// module must be able to name a module — no builtin type, function or other enum holds it —, neither part is a
+// builtin type's name or reserved, and a module of that name that is registered already must not export own (a function or constant of the name would hide the enum;
+// ModuleBuilder.Register refuses the export in turn, whichever registers first).
+func checkModuleEnumName(name, module, own string) error {
+	switch {
+	case strings.Contains(own, "."):
+		return fmt.Errorf("enum %q: a module's enum is named module.name, one dot", name)
+	case value.IsBuiltinTypeName(module) || registeredEnums[module] != nil:
+		return fmt.Errorf("enum %q: %q is a type's name, not a module's", name, module)
+	case IsBuiltinFunction(module):
+		return fmt.Errorf("enum %q: %q is a builtin function's name, not a module's", name, module)
+	}
+	// the parts are held to what kavun-gen holds a //kavun:enum to: no builtin type's name, nothing reserved (the
+	// keywords are refused by the name's pattern)
+	for _, part := range []string{module, own} {
+		if value.IsBuiltinTypeName(part) || reservedTypeNames[part] || part == "type" {
+			return fmt.Errorf("enum %q: %q is a builtin type's name or reserved: an enum takes a name of its own", name, part)
+		}
+	}
+	if def, ok := moduleByName[module]; ok && def.HasMember(own) {
+		return fmt.Errorf("enum %q: module %s exports %q already", name, module, own)
+	}
+	return nil
+}
+
+// ModuleEnums answers the registered enums of the module named module — those named `module.x` — sorted by name:
+// the enums a script reaches through the module (`m.x.element`).
+func ModuleEnums(module string) []*Enum {
+	var out []*Enum
+	for _, name := range slices.Sorted(maps.Keys(registeredEnums)) {
+		if m, _, ok := strings.Cut(name, "."); ok && m == module {
+			out = append(out, registeredEnums[name])
+		}
+	}
+	return out
 }
 
 // enumRegistrations counts the enums registered in this process (Enum.serial).

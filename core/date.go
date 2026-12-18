@@ -54,7 +54,10 @@ func DateOf(v Value) civil.Date {
 // count since `1970-01-01` (epoch days). Operator = days, conversion = epoch days.
 // - One strict text form, `YYYY-MM-DD`, for `d"…"`, `date(s)`, `.string()`, f-strings and JSON. Any other text
 // shape names its layout: `date(s, layout)`, `s.parse_date(layout[, default])`.
-// - Month and year arithmetic states its end-of-month rule — `"clamp"` or `"last_day"` — with no default.
+// - Month and year arithmetic states its end-of-month rule, a [`calendar.month_step`](kavun:type/calendar.month_step)
+// (`clamp` or `keep_month_end`), with no default.
+// - The calendar parts that are names are enums of the module calendar: `month()` answers a `calendar.month`,
+// `weekday()` a `calendar.weekday` (Monday first); their numbers are `calendar.month_number` / `weekday_number`.
 // - `date` and `time` / `int` deliberately do **not** order against each other; `==` across them is `false` at run
 // time, and a compile error where both types are known.
 //
@@ -71,6 +74,7 @@ func DateOf(v Value) civil.Date {
 // "31/01/2026".parse_date("%d/%m/%Y") // member form under a layout: the layout is required
 // "bad".parse_date("date", undefined) // => undefined — the default comes after the layout
 // date({year: 2026, month: 1, day: 31})   // components (every key optional, defaulting to date()'s part)
+// date({year: 2027, month: d"2026-05-01".month()})   // => date("2027-05-01") — the month may be a calendar.month
 // (20484).date()                      // epoch days: d"2026-01-31"
 // date(t"2026-03-31T23:30:00Z")       // a time's civil day, in the time's own zone
 // date()                              // => date("1970-01-01") — the zero value
@@ -453,7 +457,8 @@ func textParseDateMember(name, from, text string, args []Value) (Value, error) {
 
 // DateFromComponents rebuilds a date from {year, month, day}, the map of a record or a dict (from, its type name)
 // converted to a date: every key optional (defaulting to date()'s part), nothing normalizes. The way back from
-// d.components(). The map is the conversion's input: an unknown key, a part that is no int or a year outside
+// d.components(). The month may also be a calendar.month (componentInt). The map is the conversion's input: an
+// unknown key, a part that is no int or a year outside
 // 1…9999 (no date has it) raises conversion (componentsError); a month or day the calendar refuses raises
 // invalid_value.
 func DateFromComponents(from string, m map[string]Value) (civil.Date, error) {

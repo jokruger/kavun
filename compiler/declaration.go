@@ -12,6 +12,7 @@ import (
 	"github.com/jokruger/kavun/ast/expression/scalar"
 	"github.com/jokruger/kavun/ast/statement"
 	"github.com/jokruger/kavun/core"
+	"github.com/jokruger/kavun/core/member"
 	"github.com/jokruger/kavun/core/token/tokens"
 	"github.com/jokruger/kavun/core/value"
 	"github.com/jokruger/kavun/errs"
@@ -251,6 +252,18 @@ func undefinedListHint(te *ast.TypeExpr, name string) string {
 func unknownTypeHint(name string, aliases ...string) string {
 	if pos, h := hint.Word(name); pos == hint.WordAtStatement || pos == hint.WordAtFunction {
 		return h
+	}
+	if _, own, dotted := strings.Cut(name, "."); dotted {
+		// `cal.month`: a module's enum is named by its module in type position, whatever variable holds the module
+		var found []string
+		for _, e := range core.RegisteredEnums() {
+			if m, o, ok := strings.Cut(e.Name(), "."); ok && o == own && m+"."+o != name {
+				found = append(found, e.Name())
+			}
+		}
+		if len(found) == 1 {
+			return hint.Fit("write the enum's own name: " + found[0])
+		}
 	}
 	names := slices.DeleteFunc(core.TypeNames(), func(n string) bool { return n == value.EnumName }) // no script writes it
 	return hint.DidYouMean(name, append(append(names, "any"), aliases...))
@@ -549,7 +562,9 @@ func (c *Compiler) staticStore(ts core.TypeSet, site core.StoreSite, e ast.Expre
 			if c.checksLiterals() {
 				if e, isErr := serr.(*errs.Error); isErr && e.Hint == nil {
 					if el := enumElementNamed(ts, v); el != "" {
-						e.Hint = func() string { return hint.Fit("write the element " + el) }
+						text, binding := c.enumElementSpelling(el)
+						h := hint.Fit("write the element " + text + binding)
+						e.Hint = func() string { return h }
 					}
 				}
 				return false, c.storeError(node, serr)
@@ -750,9 +765,13 @@ func (c *Compiler) checkEqualTypes(node *expression.Binary) error {
 	ln, rn := core.EqualTypeNames(l, r)
 	h := ""
 	if el := c.enumElementFor(node.RHS, l); el != "" {
-		h = hint.Fit(fmt.Sprintf("compare with the element: %s %s %s", operandText(node.LHS), node.Token.String(), el))
+		text, binding := c.enumElementSpelling(el)
+		h = hint.Fit(fmt.Sprintf("compare with the element: %s %s %s", operandText(node.LHS), node.Token.String(), text) + binding)
 	} else if el := c.enumElementFor(node.LHS, r); el != "" {
-		h = hint.Fit(fmt.Sprintf("compare with the element: %s %s %s", el, node.Token.String(), operandText(node.RHS)))
+		text, binding := c.enumElementSpelling(el)
+		h = hint.Fit(fmt.Sprintf("compare with the element: %s %s %s", text, node.Token.String(), operandText(node.RHS)) + binding)
+	} else if h == "" {
+		h = c.calendarNumberHint(node, l, r)
 	}
 	return c.errorHint(operatorNode{node}, h, equalTypesMsg, node.Token.String(), ln, rn)
 }
@@ -804,10 +823,62 @@ func (c *Compiler) enumElementFor(e ast.Expression, ts core.TypeSet) string {
 	if found == nil {
 		return ""
 	}
-	if sym := c.enumSymbol(found.Name()); sym == nil || sym.Enum != found {
-		return ""
+	if _, _, dotted := strings.Cut(found.Name(), "."); !dotted { // a module's enum is spelled through its module (enumBinding)
+		if sym := c.enumSymbol(found.Name()); sym == nil || sym.Enum != found {
+			return ""
+		}
 	}
 	return found.Name() + "." + lit.Value
+}
+
+// enumElementSpelling answers how a hint writes the element el (`calendar.month.may`) so that following it compiles
+// here: a module's enum's element through the module as moduleEnumRef spells it (`cal.month.may`;
+// `calendar.month.may` with the binding `, with calendar := import("calendar")` to add; `import("calendar").month.may`),
+// any other enum's element as it is.
+func (c *Compiler) enumElementSpelling(el string) (text, binding string) {
+	module, rest, dotted := strings.Cut(el, ".")
+	if !dotted || !strings.Contains(rest, ".") {
+		return el, ""
+	}
+	ref, binding := c.moduleEnumRef(module)
+	return ref + "." + rest, binding
+}
+
+// calendarNumberHint is the hint of `==` / `!=` between a calendar.month or calendar.weekday and an int, which can
+// never be equal (`d.month() == 12`): the element's number compared with the int, through the module as
+// moduleEnumRef spells it (`calendar.month_number(d.month()) == 12`); "" for any other pair.
+func (c *Compiler) calendarNumberHint(node *expression.Binary, l, r core.TypeSet) string {
+	number := func(ts core.TypeSet) string {
+		if len(ts.Members) != 1 {
+			return ""
+		}
+		switch ts.Members[0].Enum() {
+		case core.CalendarMonth:
+			return "month_number"
+		case core.CalendarWeekday:
+			return "weekday_number"
+		}
+		return ""
+	}
+	isInt := func(ts core.TypeSet) bool {
+		for _, m := range ts.Members {
+			if m.Enum() == nil && m.IDs.Has(value.Int) {
+				return true
+			}
+		}
+		return false
+	}
+	lhs, rhs := operandText(node.LHS), operandText(node.RHS)
+	lfn, rfn := number(l), number(r)
+	switch {
+	case lfn != "" && isInt(r):
+		ref, binding := c.moduleEnumRef("calendar")
+		return hint.Fit("compare the number: " + ref + "." + lfn + "(" + lhs + ") " + node.Token.String() + " " + rhs + binding)
+	case rfn != "" && isInt(l):
+		ref, binding := c.moduleEnumRef("calendar")
+		return hint.Fit("compare the number: " + lhs + " " + node.Token.String() + " " + ref + "." + rfn + "(" + rhs + ")" + binding)
+	}
+	return ""
 }
 
 // staticType answers the type the value of e certainly has when the compiler knows it without its value — what
@@ -871,6 +942,11 @@ func (c *Compiler) staticType(e ast.Expression) (core.TypeSet, bool) {
 			return core.NewTypeSetOf(false, core.EnumTypeMember(sym.Enum)), true
 		}
 		return c.builtinResultType(n)
+	case *expression.MethodCall:
+		if _, sym := c.enumMethodCall(n); sym != nil { // cal.month(s)
+			return core.NewTypeSetOf(false, core.EnumTypeMember(sym.Enum)), true
+		}
+		return c.memberResultType(n)
 	case *expression.Unary:
 		if n.Token == tokens.Not {
 			return of(value.Bool)
@@ -914,7 +990,36 @@ func (c *Compiler) builtinResultType(n *expression.Call) (core.TypeSet, bool) {
 	if !ok {
 		return core.TypeSet{}, false
 	}
-	result := info.Result
+	return resultTypeSet(info.Result)
+}
+
+// memberResultType answers the declared result of a native member called on a receiver of one known builtin type
+// (`d"2026-12-19".month()`, `date d; d.month()`): the type its directive declares (resultTypeSet). A soft call, a
+// receiver whose type is unknown, `any` or several types, a type with no table entry of the name, are unknown — so an
+// untyped receiver stays a run-time question (P-33).
+func (c *Compiler) memberResultType(n *expression.MethodCall) (core.TypeSet, bool) {
+	if n.Soft {
+		return core.TypeSet{}, false
+	}
+	rt, ok := c.staticType(n.Object)
+	if !ok || rt.Any || len(rt.Members) != 1 || rt.Members[0].Module || rt.Members[0].Enum() != nil {
+		return core.TypeSet{}, false
+	}
+	ids := rt.Members[0].IDs.IDs()
+	if len(ids) != 1 {
+		return core.TypeSet{}, false
+	}
+	d := &core.ValueTypes[ids[0]]
+	id := member.Lookup(n.MethodName)
+	if id == member.Unknown || int(id) >= len(d.Methods) || d.Methods[id].Fn == nil {
+		return core.TypeSet{}, false
+	}
+	return resultTypeSet(d.Methods[id].Result())
+}
+
+// resultTypeSet reads a native's result declaration as a type: one list of type names (`int`, `calendar.month`,
+// `array | dict | record`); none, `any`, a `?` result and named results are unknown.
+func resultTypeSet(result string) (core.TypeSet, bool) {
 	if result == "" || strings.ContainsAny(result, "?,") {
 		return core.TypeSet{}, false
 	}

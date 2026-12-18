@@ -164,13 +164,15 @@ func buildModel(ctx *Context, p *scannedPackage, names runNames) (*packageModel,
 		}
 	}
 
-	// a dotted name is a module-owned type's, so it lives in a module's package
+	// a dotted name is a module-owned type's, so it lives in a module's package — or a module's enum's, which lives
+	// there too, except a builtin module's enum core's members answer: core declares it (core imports no module)
 	for _, t := range m.types {
 		prefix, _, dotted := strings.Cut(t.decl.Name, ".")
 		switch {
+		case dotted && t.isEnum() && m.module == nil && m.pkgName == "core":
 		case dotted && m.module == nil && !p.refusedModule:
 			errs.add(t.decl.Pos, "type %q: a dotted name belongs to a module-owned type, declared in its module's package (one with a //kavun:module)", t.decl.Name)
-		case dotted && prefix != m.module.Name:
+		case dotted && m.module != nil && prefix != m.module.Name:
 			errs.add(t.decl.Pos, "type %q: a module-owned type's prefix is its module's name, %q here", t.decl.Name, m.module.Name)
 		}
 	}

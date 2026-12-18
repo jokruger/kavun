@@ -3917,7 +3917,8 @@ func TestTime(t *testing.T) {
 
 	expectRun(t, fmt.Sprintf(`out = time("2020-06-20 01:02:03.000000004Z") == %s`, o.String()), nil, true)
 	expectRun(t, `out = time("2020-06-20 01:02:03.000000004Z").year()`, nil, 2020)
-	expectRun(t, `out = time("2020-06-20 01:02:03.000000004Z").month()`, nil, 6)
+	expectRun(t, `out = string(time("2020-06-20 01:02:03.000000004Z").month())`, nil, "june")
+	expectRun(t, `out = time("2020-06-20 01:02:03.000000004Z").month() == import("calendar").month.june`, nil, true)
 	expectRun(t, `out = time("2020-06-20 01:02:03.000000004Z").day()`, nil, 20)
 	expectRun(t, `out = time("2020-06-20 01:02:03.000000004Z").hour()`, nil, 1)
 	expectRun(t, `out = time("2020-06-20 01:02:03.000000004Z").minute()`, nil, 2)
@@ -3927,8 +3928,8 @@ func TestTime(t *testing.T) {
 	expectRun(t, `out = time("2020-06-20 01:02:03.000000004Z").unix_ms()`, nil, 1592614923000)
 	expectRun(t, `out = time("2020-06-20 01:02:03.000000004Z").unix_micro()`, nil, 1592614923000000)
 	expectRun(t, `out = time("2020-06-20 01:02:03.000000004Z").unix_nano()`, nil, 1592614923000000004)
-	expectRun(t, `out = time("2020-06-20 01:02:03.000000004Z").week_day()`, nil, 6)
-	expectRun(t, `out = time("2020-06-20 01:02:03.000000004Z").week_day_name()`, nil, "Saturday")
+	expectRun(t, `out = string(time("2020-06-20 01:02:03.000000004Z").weekday())`, nil, "saturday")
+	expectRun(t, `out = time("2020-06-20 01:02:03.000000004Z").weekday_name()`, nil, "Saturday")
 	expectRun(t, `out = time("2020-06-20 01:02:03.000000004Z").month_name()`, nil, "June")
 	expectRun(t, `out = time("2020-06-20 01:02:03.000000004Z").year_day()`, nil, 172) // June 20 is the 172nd day of the year (173rd in leap years)
 	// one type, one render surface: the format_* trio is gone; the specs name the layouts
@@ -4120,16 +4121,16 @@ func TestTime(t *testing.T) {
 
 	t.Run("calendar arithmetic", func(t *testing.T) {
 		// the end-of-month rule is required and only matters when the start is a month end
-		expectRun(t, `out = t"2026-01-31T10:00:00Z".add_months(1, "clamp").string()`, nil, "2026-02-28T10:00:00Z")
-		expectRun(t, `out = t"2026-04-30T10:00:00Z".add_months(1, "clamp").string()`, nil, "2026-05-30T10:00:00Z")
-		expectRun(t, `out = t"2026-04-30T10:00:00Z".add_months(1, "last_day").string()`, nil, "2026-05-31T10:00:00Z")
-		expectRun(t, `out = t"2024-02-29T00:00:00Z".add_years(1, "clamp").string()`, nil, "2025-02-28T00:00:00Z")
-		expectRun(t, `out = t"2023-02-28T00:00:00Z".add_years(1, "last_day").string()`, nil, "2024-02-29T00:00:00Z")
-		expectRun(t, `out = t"2026-03-15T10:00:00Z".add_months(-14, "clamp").string()`, nil, "2025-01-15T10:00:00Z")
+		expectRun(t, `out = t"2026-01-31T10:00:00Z".add_months(1, import("calendar").month_step.clamp).string()`, nil, "2026-02-28T10:00:00Z")
+		expectRun(t, `out = t"2026-04-30T10:00:00Z".add_months(1, import("calendar").month_step.clamp).string()`, nil, "2026-05-30T10:00:00Z")
+		expectRun(t, `out = t"2026-04-30T10:00:00Z".add_months(1, import("calendar").month_step.keep_month_end).string()`, nil, "2026-05-31T10:00:00Z")
+		expectRun(t, `out = t"2024-02-29T00:00:00Z".add_years(1, import("calendar").month_step.clamp).string()`, nil, "2025-02-28T00:00:00Z")
+		expectRun(t, `out = t"2023-02-28T00:00:00Z".add_years(1, import("calendar").month_step.keep_month_end).string()`, nil, "2024-02-29T00:00:00Z")
+		expectRun(t, `out = t"2026-03-15T10:00:00Z".add_months(-14, import("calendar").month_step.clamp).string()`, nil, "2025-01-15T10:00:00Z")
 		expectRun(t, `out = t"2026-12-31T23:59:59Z".add_days(1).string()`, nil, "2027-01-01T23:59:59Z")
 		expectError(t, `t"2026-01-31T10:00:00Z".add_months(1)`, nil, "wrong_num_arguments")
-		expectError(t, `t"2026-01-31T10:00:00Z".add_months(1, "lastday")`, nil, "unknown end-of-month rule \"lastday\", expected one of: clamp, last_day")
-		expectError(t, `t"2026-01-31T10:00:00Z".add_months(1, "Clamp")`, nil, "unknown end-of-month rule")
+		expectError(t, `t"2026-01-31T10:00:00Z".add_months(1, "lastday")`, nil, "invalid_argument_type: (add_months) argument step expects type calendar.month_step, got string")
+		expectError(t, `t"2026-01-31T10:00:00Z".add_months(1, "Clamp")`, nil, "invalid_argument_type: (add_months) argument step expects type calendar.month_step, got string")
 		expectError(t, `t"9999-12-31T00:00:00Z".add_days(1)`, nil, "out of range")
 		expectError(t, `t"2026-01-31T10:00:00Z".add_days(1.5)`, nil, "add_days")
 		// the wall clock is kept in the time's own zone, under the same one-instant rule as construction
@@ -4208,22 +4209,22 @@ func TestDate(t *testing.T) {
 	})
 
 	t.Run("members", func(t *testing.T) {
-		expectRun(t, `d := d"2026-01-31"; out = [d.year(), d.month(), d.day(), d.week_day(), d.week_day_name(), d.month_name(), d.year_day()]`, nil, ARR{2026, 1, 31, 6, "Saturday", "January", 31})
+		expectRun(t, `d := d"2026-01-31"; out = [d.year(), string(d.month()), d.day(), string(d.weekday()), d.weekday_name(), d.month_name(), d.year_day()]`, nil, ARR{2026, "january", 31, "saturday", "Saturday", "January", 31})
 		expectRun(t, `d := d"2028-02-10"; out = [d.start_of_month().string(), d.end_of_month().string(), d.is_end_of_month(), d.is_leap_year(), d.days_in_year(), d.days_in_month()]`, nil, ARR{"2028-02-01", "2028-02-29", false, true, 366, 29})
 		expectRun(t, `out = d"2026-01-31".add_days(30).string()`, nil, "2026-03-02")
-		expectRun(t, `out = d"2026-01-31".add_months(1, "clamp").string()`, nil, "2026-02-28")
-		expectRun(t, `out = d"2026-04-30".add_months(1, "clamp").string()`, nil, "2026-05-30")
-		expectRun(t, `out = d"2026-04-30".add_months(1, "last_day").string()`, nil, "2026-05-31")
-		expectRun(t, `out = d"2024-02-29".add_years(1, "clamp").string()`, nil, "2025-02-28")
-		expectRun(t, `out = d"2023-02-28".add_years(1, "last_day").string()`, nil, "2024-02-29")
-		expectRun(t, `out = d"2026-05-31".months_since(d"2026-01-31", "clamp")`, nil, ARR{4, 0})
-		expectRun(t, `out = d"2026-05-30".months_since(d"2026-04-30", "last_day")`, nil, ARR{0, 30})
-		expectRun(t, `out = d"2026-01-01".months_since(d"2026-03-15", "clamp")`, nil, ARR{-2, -14})
-		expectRun(t, `m, days := d"2026-07-20".months_since(d"2026-01-31", "clamp"); out = d"2026-01-31".add_months(m, "clamp") + days == d"2026-07-20"`, nil, true)
+		expectRun(t, `out = d"2026-01-31".add_months(1, import("calendar").month_step.clamp).string()`, nil, "2026-02-28")
+		expectRun(t, `out = d"2026-04-30".add_months(1, import("calendar").month_step.clamp).string()`, nil, "2026-05-30")
+		expectRun(t, `out = d"2026-04-30".add_months(1, import("calendar").month_step.keep_month_end).string()`, nil, "2026-05-31")
+		expectRun(t, `out = d"2024-02-29".add_years(1, import("calendar").month_step.clamp).string()`, nil, "2025-02-28")
+		expectRun(t, `out = d"2023-02-28".add_years(1, import("calendar").month_step.keep_month_end).string()`, nil, "2024-02-29")
+		expectRun(t, `out = d"2026-05-31".months_since(d"2026-01-31", import("calendar").month_step.clamp)`, nil, ARR{4, 0})
+		expectRun(t, `out = d"2026-05-30".months_since(d"2026-04-30", import("calendar").month_step.keep_month_end)`, nil, ARR{0, 30})
+		expectRun(t, `out = d"2026-01-01".months_since(d"2026-03-15", import("calendar").month_step.clamp)`, nil, ARR{-2, -14})
+		expectRun(t, `m, days := d"2026-07-20".months_since(d"2026-01-31", import("calendar").month_step.clamp); out = d"2026-01-31".add_months(m, import("calendar").month_step.clamp) + days == d"2026-07-20"`, nil, true)
 		expectError(t, `d"2026-01-31".add_months(1)`, nil, "wrong_num_arguments")
-		expectError(t, `d"2026-01-31".add_months(1, "Clamp")`, nil, "unknown end-of-month rule")
-		expectError(t, `d"2026-01-31".months_since(t"2026-01-01T00:00:00Z", "clamp")`, nil, "invalid_argument_type")
-		expectError(t, `d"9999-12-31".add_months(1, "clamp")`, nil, "out of range")
+		expectError(t, `d"2026-01-31".add_months(1, "Clamp")`, nil, "invalid_argument_type: (add_months) argument step expects type calendar.month_step, got string")
+		expectError(t, `d"2026-01-31".months_since(t"2026-01-01T00:00:00Z", import("calendar").month_step.clamp)`, nil, "invalid_argument_type")
+		expectError(t, `d"9999-12-31".add_months(1, import("calendar").month_step.clamp)`, nil, "out of range")
 		expectError(t, `d"2026-01-31".min(d"2026-02-01")`, nil, "invalid_method") // the global min() is the spelling
 		expectError(t, `d"2026-01-31".hour()`, nil, "invalid_method")
 	})
@@ -5211,7 +5212,6 @@ func TestFin(t *testing.T) {
 		{`fin.effective_to_nominal(0.12682503d, 12, 10, h)`, "0.1199999999"},
 		{`fin.compound_factor(0.05d, 10, 10, h)`, "1.6288946268"},
 		{`fin.discount_factor(0.05d, 10, 10, h)`, "0.6139132535"},
-		{`fin.per_year("monthly")`, "12"},
 		// rounding / exact / units
 		{`fin.apply_rate(1234.56d, 0.0425d, 2, h)`, "52.47"},
 		{`fin.exact_product(1.25d, 0.375d)`, "0.46875"},
@@ -5246,7 +5246,7 @@ func TestFin(t *testing.T) {
 		{`fin.payment(0.05d, 12, 1000, 0, "arrears", 2, "half_even")`, "invalid_argument_type: (fin.payment) argument mode expects type rounding, got string"},
 		{`fin.payment(0.05d, 12, 1000, 0, "arrears", 20, h)`, "scale must be between 0 and 19"},
 		{`fin.payment(0.05d, 12, 1000, 0, "arrears")`, "wrong_num_arguments: (fin.payment) expected (decimal rate, int n, decimal pv, decimal fv, string timing, int scale, rounding mode), got (decimal, int, int, int, string)"},
-		{`fin.per_year("Monthly")`, `unknown frequency "Monthly"`},
+		{`fin.per_year(import("calendar").frequency.monthly)`, "invalid_method: module 'fin' has no member 'per_year'"},
 		{`fin.rate(60, -483.32d, 25000, 0, "arrears", {guess: 0.1d}, 10, h)`, `unknown solver key "guess"`},
 		{`fin.rate(60, -483.32d, 25000, 0, "arrears", {hi: -2}, 10, h)`, "solver hi must be greater than lo"},
 		{`fin.rate(60, -483.32d, 25000, 0, "arrears", {max_iter: 0}, 10, h)`, "solver max_iter must be positive"},
@@ -5322,16 +5322,16 @@ func TestParameterRoles(t *testing.T) {
 	}
 
 	// date: months_since reads its other date as a date parameter — a date only
-	expectRun(t, `out = [d"2026-05-31".months_since(d"2026-01-31", "clamp"), d"2026-05-31".months_since(date("2026-01-31"), "clamp"), d"2026-05-31".months_since(date(d"2026-01-31".int()), "clamp")]`, nil,
+	expectRun(t, `out = [d"2026-05-31".months_since(d"2026-01-31", import("calendar").month_step.clamp), d"2026-05-31".months_since(date("2026-01-31"), import("calendar").month_step.clamp), d"2026-05-31".months_since(date(d"2026-01-31".int()), import("calendar").month_step.clamp)]`, nil,
 		ARR{ARR{4, 0}, ARR{4, 0}, ARR{4, 0}})
 	for _, c := range []struct{ src, want, hint string }{
-		{`d"2026-05-31".months_since("2026-01-31", "clamp")`, "invalid_argument_type: (months_since) argument other expects type date, got string", "convert explicitly: date(s)"},
-		{`d"2026-05-31".months_since(u"2026-01-31", "clamp")`, "(months_since) argument other expects type date, got runes", "convert explicitly: date(s)"},
-		{`d"2026-05-31".months_since(d"2026-01-31".int(), "clamp")`, "(months_since) argument other expects type date, got int", "convert explicitly: date(n)"},
-		{`d"2026-05-31".months_since(time("2026-01-31T00:00:00Z"), "clamp")`, "invalid_argument_type: (months_since) argument other expects type date, got time", "convert a time with t.date() or t.date_in(zone)"},
-		{`d"2026-05-31".months_since("2026-1-31", "clamp")`, "(months_since) argument other expects type date, got string", ""},
-		{`d"2026-05-31".months_since(1e9.int() * 1000, "clamp")`, "(months_since) argument other expects type date, got int", ""},
-		{`d"2026-05-31".months_since(1.0, "clamp")`, "(months_since) argument other expects type date, got float", ""},
+		{`d"2026-05-31".months_since("2026-01-31", import("calendar").month_step.clamp)`, "invalid_argument_type: (months_since) argument other expects type date, got string", "convert explicitly: date(s)"},
+		{`d"2026-05-31".months_since(u"2026-01-31", import("calendar").month_step.clamp)`, "(months_since) argument other expects type date, got runes", "convert explicitly: date(s)"},
+		{`d"2026-05-31".months_since(d"2026-01-31".int(), import("calendar").month_step.clamp)`, "(months_since) argument other expects type date, got int", "convert explicitly: date(n)"},
+		{`d"2026-05-31".months_since(time("2026-01-31T00:00:00Z"), import("calendar").month_step.clamp)`, "invalid_argument_type: (months_since) argument other expects type date, got time", "convert a time with t.date() or t.date_in(zone)"},
+		{`d"2026-05-31".months_since("2026-1-31", import("calendar").month_step.clamp)`, "(months_since) argument other expects type date, got string", ""},
+		{`d"2026-05-31".months_since(1e9.int() * 1000, import("calendar").month_step.clamp)`, "(months_since) argument other expects type date, got int", ""},
+		{`d"2026-05-31".months_since(1.0, import("calendar").month_step.clamp)`, "(months_since) argument other expects type date, got float", ""},
 	} {
 		expectErrorHint(t, c.src, nil, c.want, c.hint)
 	}
@@ -5556,7 +5556,7 @@ func TestParameterRoles(t *testing.T) {
 	// of a components map read the same types, but the map is the conversion's input, so a field of another type
 	// raises conversion naming the part (r.month, d["start"]) — with the hint where following it keeps the value
 	t.Run("components and range", func(t *testing.T) {
-		expectRun(t, `out = [time({year: 2026, month: byte(2)}).month(), time({year: 2026, month: true}).month(), date({year: 2026, month: 2, day: byte(3)}).day()]`, nil, ARR{2, 1, 3})
+		expectRun(t, `c := import("calendar"); out = [c.month_number(time({year: 2026, month: byte(2)}).month()), c.month_number(time({year: 2026, month: true}).month()), date({year: 2026, month: 2, day: byte(3)}).day()]`, nil, ARR{2, 1, 3})
 		for _, c := range []struct{ src, want, hint string }{
 			{`time({year: 2026, month: 2.0})`, "conversion: cannot convert record to time: r.month is float, not an int", "convert explicitly: int(f)"},
 			{`time({year: "2026", month: 3})`, "conversion: cannot convert record to time: r.year is string, not an int", "convert explicitly: int(s)"},
@@ -14120,6 +14120,310 @@ out = [x is rounding, y is rounding, z is rounding, x is rounding | string, y is
 	})
 }
 
+// TestCalendar: the module calendar and its four enums, declared by core (the date and time members answer and take
+// them) and named by the module: the type name as written in every type position, no import; the elements and the
+// other namespace forms through a module the compiler sees (a variable `x := import("calendar")` never assigned again,
+// or the import in place); every other way of reaching an enum through a module value refused with a hint that works.
+func TestCalendar(t *testing.T) {
+	refused := expectCompileRefused
+	levels := []*testOpts{Opts(), Opts().Optimize(compiler.O3())}
+	const cal = `calendar := import("calendar"); `
+
+	t.Run("enums", func(t *testing.T) {
+		for _, opts := range levels {
+			expectRun(t, cal+`out = [keys(calendar.month), keys(calendar.weekday), keys(calendar.frequency), keys(calendar.month_step)]`, opts, ARR{
+				ARR{"january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"},
+				ARR{"monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"},
+				ARR{"annual", "semiannual", "quarterly", "monthly", "weekly", "daily"},
+				ARR{"clamp", "keep_month_end"}})
+			expectRun(t, cal+`out = format([calendar.month.may, calendar.weekday.sunday, calendar.frequency.daily, calendar.month_step.clamp])`, opts,
+				"[calendar.month.may, calendar.weekday.sunday, calendar.frequency.daily, calendar.month_step.clamp]")
+			expectRun(t, cal+`out = [type_name(calendar.month.may), string(calendar.weekday.sunday), f"{calendar.frequency.daily:v}", len(calendar.month_step)]`, opts,
+				ARR{"calendar.month", "sunday", "calendar.frequency.daily", 2})
+			// order is declaration order: calendar order, ISO weekdays (the weekend last)
+			expectRun(t, cal+`out = [calendar.month.january < calendar.month.december, calendar.weekday.saturday > calendar.weekday.friday, calendar.weekday.sunday > calendar.weekday.saturday]`, opts, ARR{true, true, true})
+			// a dict key is the element's name; join renders the names
+			expectRun(t, cal+`d := dict(); d[calendar.month.may] = 5; out = [d["may"], calendar.month.may in d, [calendar.weekday.monday, calendar.weekday.friday].join("-")]`, opts, ARR{5, true, "monday-friday"})
+			// untyped: equal only to itself, never to its name or its number
+			expectRun(t, cal+`m := calendar.month.may; out = [m == "may", m == 5, m == calendar.month.may, m == calendar.month_of(5)]`, opts, ARR{false, false, true, true})
+		}
+		// the enums are registered by core, one descriptor per process, Kavun's own
+		for name, want := range map[string]*core.Enum{"calendar.month": core.CalendarMonth, "calendar.weekday": core.CalendarWeekday,
+			"calendar.frequency": core.CalendarFrequency, "calendar.month_step": core.CalendarMonthStep} {
+			e, ok := core.LookupEnum(name)
+			require.True(t, ok && e == want && e.IsRegistered(), name)
+		}
+		require.Equal(t, 4, len(core.ModuleEnums("calendar")))
+	})
+
+	t.Run("helpers", func(t *testing.T) {
+		for _, opts := range levels {
+			expectRun(t, cal+`out = []; for name, m in calendar.month { out.push_in_place(calendar.month_number(m)) }`, opts, ARR{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12})
+			expectRun(t, cal+`out = []; for n in 1..13 { out.push_in_place(string(calendar.month_of(n))) }; out = [out[0], out[11], len(out)]`, opts, ARR{"january", "december", 12})
+			expectRun(t, cal+`out = true; for name, m in calendar.month { out = out && calendar.month_of(calendar.month_number(m)) == m }`, opts, true)
+			expectRun(t, cal+`out = []; for name, w in calendar.weekday { out.push_in_place(calendar.weekday_number(w)) }`, opts, ARR{1, 2, 3, 4, 5, 6, 7})
+			expectRun(t, cal+`out = true; for n in 1..8 { out = out && calendar.weekday_number(calendar.weekday_of(n)) == n }`, opts, true)
+			expectRun(t, cal+`out = []; for name, f in calendar.frequency { out.push_in_place(calendar.per_year(f)) }`, opts, ARR{1, 2, 4, 12, 52, 365})
+			expectRun(t, cal+`out = [calendar.per_year(calendar.frequency("quarterly")), calendar.month_of(byte(2)) == calendar.month.february, calendar.weekday_of(true) == calendar.weekday.monday]`, opts, ARR{4, true, true})
+		}
+		for _, c := range []struct{ src, want string }{
+			{`calendar.month_of(0)`, "invalid_value: (calendar.month_of) n 0 out of range 1 … 12"},
+			{`calendar.month_of(13)`, "invalid_value: (calendar.month_of) n 13 out of range 1 … 12"},
+			{`calendar.weekday_of(0)`, "invalid_value: (calendar.weekday_of) n 0 out of range 1 … 7"},
+			{`calendar.weekday_of(8)`, "invalid_value: (calendar.weekday_of) n 8 out of range 1 … 7"},
+			{`calendar.month_of("1")`, "invalid_argument_type: (calendar.month_of) argument n expects type int, got string"},
+			{`calendar.month_of(1.0)`, "invalid_argument_type: (calendar.month_of) argument n expects type int, got float"},
+			{`calendar.month_number(3)`, "invalid_argument_type: (calendar.month_number) argument m expects type calendar.month, got int"},
+			{`calendar.month_number(calendar.weekday.monday)`, "invalid_argument_type: (calendar.month_number) argument m expects type calendar.month, got calendar.weekday"},
+			{`calendar.weekday_number(rounding.up)`, "invalid_argument_type: (calendar.weekday_number) argument w expects type calendar.weekday, got rounding"},
+			{`calendar.per_year(12)`, "invalid_argument_type: (calendar.per_year) argument f expects type calendar.frequency, got int"},
+			{`calendar.frequency("fortnightly")`, `conversion: cannot convert string to calendar.frequency: no element named "fortnightly"`},
+		} {
+			expectError(t, cal+c.src, nil, c.want)
+		}
+		// the element's name as text: refused at run time, the hint writes the element through the import in place —
+		// which compiles wherever it is written — and following it works
+		expectErrorHint(t, `calendar := import("calendar"); x := calendar.per_year("monthly")`, nil, "invalid_argument_type",
+			`pass the element import("calendar").frequency.monthly`)
+		expectRun(t, `calendar := import("calendar"); out = calendar.per_year(import("calendar").frequency.monthly)`, nil, 12)
+		expectErrorHint(t, `c := import("calendar"); calendar := 5; x := c.month_number("may")`, nil, "invalid_argument_type",
+			`pass the element import("calendar").month.may`)
+		expectRun(t, `c := import("calendar"); calendar := 5; out = c.month_number(import("calendar").month.may)`, nil, 5)
+		expectErrorHint(t, cal+`x := calendar.month("Mayy")`, nil, "conversion", "did you mean may?")
+	})
+
+	t.Run("type_positions", func(t *testing.T) {
+		for _, opts := range levels {
+			// written as it is, with no import — the namespace forms are what need the module
+			expectRun(t, `calendar.month ?m; out = m == undefined`, opts, true)
+			expectRun(t, `out = [d"2026-12-19".weekday() is calendar.weekday, 1 is int | calendar.month]`, opts, ARR{true, true})
+			expectRun(t, `f := func(calendar.month m) int { return import("calendar").month_number(m) }; out = f(d"2026-08-01".month())`, opts, 8)
+			expectRun(t, `f := func(d) calendar.weekday { return d.weekday() }; out = string(f(d"2026-12-20"))`, opts, "sunday")
+			expectRun(t, `type period = calendar.month | calendar.weekday; period p = d"2026-12-20".weekday(); p = d"2026-12-20".month(); out = string(p)`, opts, "december")
+			expectRun(t, `calendar.month ...ms = [d"2026-01-01".month(), d"2026-02-01".month()]; out = len(ms)`, opts, 2)
+			// and under another name of the module
+			expectRun(t, `cal := import("calendar"); calendar.month_step s = cal.month_step.keep_month_end; out = d"2026-02-28".add_months(1, s).string()`, opts, "2026-03-31")
+		}
+		expectStoreRefused(t, `calendar.month m = rounding.up`, "(m) expects type calendar.month, got rounding", "")
+		expectStoreRefused(t, `calendar.weekday w = import("calendar").month.may`, "(w) expects type calendar.weekday, got calendar.month", "")
+		expectStoreRefused(t, `int n = import("calendar").month.may`, "(n) expects type int, got calendar.month", "")
+		refused(t, `x := 1 is calendar.month`, "'is' tests int for calendar.month: a value of int is never a value of calendar.month", "", "")
+		// a native member's declared result is the static type of its call on a receiver of a known type
+		refused(t, `x := d"2026-12-19".month() is calendar.weekday`, "'is' tests calendar.month for calendar.weekday: a value of calendar.month is never a value of calendar.weekday", "", "")
+		expectStoreRefused(t, `int n = d"2026-12-19".month()`, "(n) expects type int, got calendar.month", "")
+		// text is no element: the hint writes it, binding the module where no variable of its name holds it
+		refused(t, `calendar.month m = "may"`, "(m) expects type calendar.month, got string", `write the element calendar.month.may, with calendar := import("calendar")`, "")
+		expectRun(t, `calendar := import("calendar"); calendar.month m = calendar.month.may; out = string(m)`, nil, "may")
+		refused(t, cal+`calendar.month m = "may"`, "(m) expects type calendar.month, got string", "write the element calendar.month.may", "")
+		refused(t, `calendar.month m = d"2026-05-01".month(); x := m == "may"`, "'==' compares calendar.month with string: a value of one is never equal to a value of the other",
+			`compare with the element: m == calendar.month.may, with calendar := import("calendar")`, "")
+		expectRun(t, `calendar.month m = d"2026-05-01".month(); calendar := import("calendar"); out = m == calendar.month.may`, nil, true)
+		// a month or a weekday is never an int (P-33): with both types known the comparison is a compile error, and the
+		// hint compares the number, through the module as it can be written here — every hint followed
+		never := func(op, a string) string {
+			return "'" + op + "' compares " + a + " with int: a value of one is never equal to a value of the other"
+		}
+		for _, c := range []struct{ src, op, typ, hint, follow string }{
+			{`date d = d"2026-12-19"; x := d.month() == 12`, "==", "calendar.month",
+				`compare the number: calendar.month_number(d.month()) == 12, with calendar := import("calendar")`,
+				`date d = d"2026-12-19"; calendar := import("calendar"); out = calendar.month_number(d.month()) == 12`},
+			{`x := d"2026-12-19".month() != 12`, "!=", "calendar.month",
+				"", // the advice is past a hint's length: none rather than a shortened one
+				`calendar := import("calendar"); out = !(calendar.month_number(d"2026-12-19".month()) != 12)`},
+			{`calendar.month m = d"2026-05-01".month(); x := 5 == m`, "==", "int",
+				`compare the number: 5 == calendar.month_number(m), with calendar := import("calendar")`,
+				`calendar.month m = d"2026-05-01".month(); calendar := import("calendar"); out = 5 == calendar.month_number(m)`},
+			{`cal := import("calendar"); x := t"2026-12-19T10:00:00Z".weekday() == 6`, "==", "calendar.weekday",
+				`compare the number: cal.weekday_number(t"2026-12-19T10:00:00Z".weekday()) == 6`,
+				`cal := import("calendar"); out = cal.weekday_number(t"2026-12-19T10:00:00Z".weekday()) == 6`},
+			{`calendar := 1; x := d"2026-12-19".month() == 12`, "==", "calendar.month",
+				`compare the number: import("calendar").month_number(d"2026-12-19".month()) == 12`,
+				`calendar := 1; out = import("calendar").month_number(d"2026-12-19".month()) == 12`},
+		} {
+			msg := never(c.op, c.typ)
+			if c.typ == "int" {
+				msg = "'" + c.op + "' compares int with calendar.month: a value of one is never equal to a value of the other"
+			}
+			refused(t, c.src, msg, c.hint, "")
+			expectRun(t, c.follow, nil, true)
+		}
+		// an untyped receiver or variable stays a run-time question (P-33): never equal
+		expectRun(t, `x := d"2026-12-19"; m := x.month(); out = [m == 12, m != 12]`, nil, ARR{false, true})
+		// a module variable's name is no type name: the hint writes the enum's own
+		refused(t, `cal := import("calendar"); x := 1 is cal.month`, "unknown type 'cal.month'", "write the enum's own name: calendar.month", "")
+		expectRun(t, `cal := import("calendar"); x := 1; out = x is calendar.month`, nil, false)
+	})
+
+	t.Run("namespace_through_the_module", func(t *testing.T) {
+		for _, opts := range levels {
+			for _, head := range []string{`calendar := import("calendar"); c := calendar; `, `cal := import("calendar"); c := cal; `} {
+				name := "calendar"
+				if strings.HasPrefix(head, "cal :=") {
+					name = "cal"
+				}
+				src := strings.ReplaceAll(`out = [string(N.month.may), string(N.month("june")), len(N.weekday), "x" in N.month_step, "clamp" in N.month_step, values(N.month_step)[1] == N.month_step.keep_month_end]`, "N", name)
+				expectRun(t, head+src, opts, ARR{"may", "june", 7, false, true, true})
+			}
+			expectRun(t, `out = [string(import("calendar").weekday.friday), string(import("calendar").month("may")), len(import("calendar").frequency)]`, opts, ARR{"friday", "may", 6})
+			expectRun(t, `cal := import("calendar"); out = []; for name, w in cal.weekday { if w >= cal.weekday.saturday { out.push_in_place(name) } }`, opts, ARR{"saturday", "sunday"})
+			// a closure sees the module variable it captures
+			expectRun(t, `cal := import("calendar"); f := func() { return cal.month.may }; g := func() { return func() { return cal.month("june") } }; out = [string(f()), string(g()())]`, opts, ARR{"may", "june"})
+			// a module variable of a function body
+			expectRun(t, `f := func(d) { c := import("calendar"); return d.weekday() == c.weekday.saturday }; out = f(d"2026-12-19")`, opts, true)
+			// parenthesized, typed: a module variable too
+			expectRun(t, `cal := (import("calendar")); module m = import("calendar"); out = [string(cal.month.may), string(m.weekday("friday"))]`, opts, ARR{"may", "friday"})
+			// a declaration of the name elsewhere is another variable: only a store into this one counts
+			expectRun(t, `cal := import("calendar")
+f := func() { cal := 3; return cal }
+g := func(cal) { return cal }
+for cal in [1] { }
+for i, int cal in [1] { }
+h := func() { calendar := 3; return calendar }
+calendar := import("calendar")
+out = [string(cal.month.may), f(), g(2), h(), string(calendar.weekday.monday)]`, opts, ARR{"may", 3, 2, 3, "monday"})
+			// the decision is the AST's as written, so a rewrite does not change it: a copy of the module, or a module
+			// chosen by a conditional, is a module value the compiler does not see — the read raises at every level
+			expectError(t, `cal := import("calendar"); m := cal; x := m.month.may`, opts, "invalid_selector: module 'calendar' has no member 'month'")
+			expectError(t, `cal := import("calendar"); m := cal; x := m.month`, opts, "invalid_selector: module 'calendar' has no member 'month'")
+			expectError(t, `cal := import("calendar"); m := cal; x := m.month("may")`, opts, "invalid_method: module 'calendar' has no member 'month'")
+			expectError(t, `x := 1; cal := if x > 0 then import("calendar") else import("calendar"); y := cal.month.may`, opts, "invalid_selector: module 'calendar' has no member 'month'")
+			expectError(t, `cal := if true then import("calendar") else import("calendar"); y := cal.weekday.monday`, opts, "invalid_selector: module 'calendar' has no member 'weekday'")
+		}
+		// an enum is no value: alone, through any module form
+		refused(t, cal+`x := calendar.month`, "'calendar.month' is an enum type: it names a type and its elements (calendar.month.january) and is no value", "", "")
+		refused(t, `x := [import("calendar").weekday]`, "'calendar.weekday' is an enum type: it names a type and its elements (calendar.weekday.monday) and is no value", "", "")
+		refused(t, cal+`f := func(x) { return x }; f(calendar.frequency)`, "'calendar.frequency' is an enum type: it names a type and its elements (calendar.frequency.annual) and is no value", "", "")
+		refused(t, cal+`x := calendar.month.mayy`, "enum 'calendar.month' has no element 'mayy'", "did you mean may?", "")
+		refused(t, cal+`x := calendar.month.may in calendar.month`, "'in' tests a name against enum 'calendar.month': an element is no name", "test its name: string(calendar.month.may) in calendar.month", "")
+		expectRun(t, cal+`out = string(calendar.month.may) in calendar.month`, nil, true)
+		// a soft read of an enum is a read of a value: refused as the plain one
+		refused(t, cal+`x := calendar.?month`, "'calendar.month' is an enum type: it names a type and its elements (calendar.month.january) and is no value", "", "")
+		refused(t, cal+`x := calendar.?month.?may`, "'calendar.month' is an enum type: it names a type and its elements (calendar.month.january) and is no value", "", "")
+		// an element is a constant: no write into it
+		refused(t, cal+`calendar.month.may = 1`, "cannot assign to calendar.month.may: an element of enum 'calendar.month' is a constant", "", "")
+		refused(t, `type st = enum { a }; st.a = 1`, "cannot assign to st.a: an element of enum 'st' is a constant", "", "")
+		refused(t, `rounding.up += 1`, "cannot assign to rounding.up: an element of enum 'rounding' is a constant", "", "")
+		// a module variable stored into is not seen: the read before the store, or the store after the read, is refused
+		// at compile time; the hint writes the form that works here, and following it compiles
+		const again = "'cal' is assigned again: the enum calendar.month is reached only through a module variable never assigned after its import"
+		const againRead = "'cal' is assigned again, but the enum calendar.month is read through it: an enum is reached only through a module variable never assigned after its import"
+		for _, c := range []struct{ src, msg, hint, follow string }{
+			{`cal := import("calendar"); cal = import("calendar"); x := cal.month.may`, again,
+				`write calendar.month.may, with calendar := import("calendar")`,
+				`cal := import("calendar"); cal = import("calendar"); calendar := import("calendar"); x := calendar.month.may`},
+			{`cal := import("calendar"); x := cal.month.may; cal = 1`, againRead,
+				`write calendar.month.may, with calendar := import("calendar")`,
+				`cal := import("calendar"); calendar := import("calendar"); x := calendar.month.may; cal = 1`},
+			{`cal := import("calendar"); x := cal.month("may"); f := func() { cal ?= 1 }`, againRead,
+				`write calendar.month(s), with calendar := import("calendar")`,
+				`cal := import("calendar"); calendar := import("calendar"); x := calendar.month("may"); f := func() { cal ?= 1 }`},
+			{`calendar := 2; cal := import("calendar"); cal += 1; x := cal.month.may`, again,
+				`write import("calendar").month.may`,
+				`calendar := 2; cal := import("calendar"); x := import("calendar").month.may`},
+			{`calendar := import("calendar"); cal := import("calendar"); x := cal.month.may; y := 0; cal, y = 1, 2`, againRead,
+				`write calendar.month.may`,
+				`calendar := import("calendar"); cal := import("calendar"); x := calendar.month.may; y := 0; cal, y = 1, 2`},
+		} {
+			refused(t, c.src, c.msg, c.hint, "")
+			expectRun(t, c.follow+"; out = true", nil, true)
+		}
+		// a module value the compiler cannot see (a parameter): the module has no member of the name, and the hint —
+		// the import in place — works
+		const viaImport = `read it through the import: import("calendar").month`
+		expectErrorHint(t, `f := func(m) { return m.month.may }; x := f(import("calendar"))`, nil, "invalid_selector: module 'calendar' has no member 'month'", viaImport)
+		expectRun(t, `f := func(m) { return import("calendar").month.may }; out = string(f(import("calendar")))`, nil, "may")
+		expectErrorHint(t, `f := func(m) { return m.month("may") }; x := f(import("calendar"))`, nil, "invalid_method: module 'calendar' has no member 'month'", viaImport)
+		expectRun(t, `f := func(m) { return import("calendar").month("may") }; out = string(f(import("calendar")))`, nil, "may")
+		// read by key or in a name list, an enum is no part: no advice to write it
+		expectErrorHint(t, cal+`x := calendar["month"]`, nil, "invalid_selector: module 'calendar' has no member 'month'", "")
+		expectErrorHint(t, cal+`x := calendar.(month_of, month)`, nil, "invalid_selector: module 'calendar' has no member 'month'", "mark the part that may be absent with ?: x.(a, ?b)")
+		// a destructuring target naming an enum: refused, an enum is no value; the hint names the enum through the module
+		refused(t, `month, weekday := import("calendar")`, "'month' is an enum of module 'calendar': an enum is no value, and destructuring takes values",
+			`write calendar.month, with calendar := import("calendar")`, "")
+		refused(t, `cal := import("calendar"); month_of, ?weekday := cal`, "'weekday' is an enum of module 'calendar': an enum is no value, and destructuring takes values",
+			`write cal.weekday`, "")
+		expectRun(t, `month_of, per_year := import("calendar"); out = [string(month_of(2)), per_year(import("calendar").frequency.weekly)]`, nil, ARR{"february", 52})
+		// a type statement takes no module's name: calendar.month would read two ways
+		refused(t, `type calendar = enum { month }`, "'calendar' is a module's name: an enum takes a name of its own", "", "1:6")
+		refused(t, `type fin = int`, "'fin' is a module's name: a type alias takes a name of its own", "", "1:6")
+	})
+
+	t.Run("date_and_time_members", func(t *testing.T) {
+		for _, opts := range levels {
+			// every month, on a date and on a time
+			expectRun(t, cal+`out = true; for n in 1..13 { d := date({year: 2026, month: n, day: 15}); out = out && d.month() == calendar.month_of(n) && d.time_in("UTC").month() == calendar.month_of(n) }`, opts, true)
+			// every weekday: the week of 2026-12-14 runs Monday to Sunday; 2026-12-19 is a Saturday
+			expectRun(t, cal+`out = []; for i in 0..7 { d := d"2026-12-14" + i; out.push_in_place(calendar.weekday_number(d.weekday())) }`, opts, ARR{1, 2, 3, 4, 5, 6, 7})
+			expectRun(t, cal+`out = true; for i in 0..7 { d := d"2026-12-14" + i; out = out && d.weekday() == calendar.weekday_of(i + 1) && d.time_in("UTC").weekday() == d.weekday() }`, opts, true)
+			expectRun(t, cal+`d := d"2026-12-19"; out = [d.weekday() == calendar.weekday.saturday, d.weekday_name(), d.month_name(), string(d.month())]`, opts, ARR{true, "Saturday", "December", "december"})
+			// a time answers in its own zone
+			expectRun(t, cal+`t := t"2026-12-31T23:30:00-05:00"; out = [string(t.weekday()), string(t.month()), string(t.utc().weekday()), string(t.utc().month())]`, opts, ARR{"thursday", "december", "friday", "january"})
+		}
+		// the end-of-month rule is an element of calendar.month_step: clamp keeps the day, clamped; keep_month_end keeps
+		// a month end
+		for _, c := range []struct{ src, want string }{
+			{`d"2026-01-31".add_months(1, S.clamp)`, "2026-02-28"},
+			{`d"2026-01-31".add_months(1, S.keep_month_end)`, "2026-02-28"},
+			{`d"2026-02-28".add_months(1, S.clamp)`, "2026-03-28"},
+			{`d"2026-02-28".add_months(1, S.keep_month_end)`, "2026-03-31"},
+			{`d"2026-04-30".add_months(-2, S.keep_month_end)`, "2026-02-28"},
+			{`d"2024-02-29".add_years(1, S.clamp)`, "2025-02-28"},
+			{`d"2023-02-28".add_years(1, S.keep_month_end)`, "2024-02-29"},
+			{`d"2023-02-28".add_years(1, S.clamp)`, "2024-02-28"},
+			{`t"2026-04-30T10:00:00Z".add_months(1, S.keep_month_end)`, "2026-05-31T10:00:00Z"},
+			{`t"2026-04-30T10:00:00Z".add_years(2, S.clamp)`, "2028-04-30T10:00:00Z"},
+			{`format(d"2026-05-30".months_since(d"2026-04-30", S.keep_month_end))`, "[0, 30]"},
+			{`format(d"2026-05-31".months_since(d"2026-04-30", S.keep_month_end))`, "[1, 0]"},
+			{`format(d"2026-05-30".months_since(d"2026-04-30", S.clamp))`, "[1, 0]"},
+		} {
+			expectRun(t, `S := import("calendar"); out = string(`+strings.ReplaceAll(c.src, "S.", "S.month_step.")+`)`, nil, c.want)
+		}
+		// text is no rule: the hint writes the element (last_day is keep_month_end) through the import in place, and
+		// following it works
+		for _, c := range []struct{ arg, elem string }{{`"clamp"`, "clamp"}, {`"keep_month_end"`, "keep_month_end"}, {`"last_day"`, "keep_month_end"}, {`u"clamp"`, ""}, {`"Clamp"`, ""}, {`1`, ""}} {
+			h := ""
+			if c.elem != "" {
+				h = `pass the element import("calendar").month_step.` + c.elem
+			}
+			for _, call := range []string{`d"2026-01-31".add_months(1, %s)`, `t"2026-01-31T00:00:00Z".add_years(1, %s)`, `d"2026-01-31".months_since(d"2025-01-31", %s)`} {
+				expectErrorHint(t, `x := `+fmt.Sprintf(call, c.arg), nil, "argument step expects type calendar.month_step, got ", h)
+				if c.elem != "" {
+					expectRun(t, `calendar := 1; x := `+fmt.Sprintf(call, `import("calendar").month_step.`+c.elem)+`; out = true`, nil, true)
+				}
+			}
+		}
+		// an element in a boolean context: the hint compares it with an element, through the import in place
+		expectErrorHint(t, `if d"2026-12-19".month() { }`, nil, "invalid_value", `compare it with an element: == import("calendar").month.december`)
+		expectRun(t, `out = if d"2026-12-19".month() == import("calendar").month.december then 1 else 2`, nil, 1)
+		// a components record takes the month as a calendar.month too — its one counterpart (P-26); components()
+		// answers the int
+		for _, opts := range levels {
+			expectRun(t, `m := d"2026-12-19".month(); out = [string(date({year: 2027, month: m, day: 1})), string(time({year: 2027, month: m, day: 2}))]`, opts,
+				ARR{"2027-12-01", "2027-12-02T00:00:00Z"})
+			expectRun(t, `out = d"2026-12-19".components().month`, opts, 12)
+		}
+		expectError(t, `x := date({year: 2027, month: d"2026-12-19".weekday()})`, nil, "r.month is calendar.weekday, not an int")
+		expectError(t, `x := date({year: 2027, day: d"2026-12-19".month()})`, nil, "r.day is calendar.month, not an int")
+		// the renamed members: the old names raise, the hint names the new member, and following it works
+		for _, recv := range []string{`d"2026-12-19"`, `t"2026-12-19T10:00:00Z"`} {
+			expectErrorHint(t, `x := `+recv+`.week_day()`, nil, "has no method week_day", "use weekday(), a calendar.weekday")
+			expectErrorHint(t, `x := `+recv+`.week_day_name()`, nil, "has no method week_day_name", "use weekday_name()")
+			expectRun(t, `calendar := import("calendar"); x := `+recv+`; out = [calendar.weekday_number(x.weekday()), x.weekday_name()]`, nil, ARR{6, "Saturday"})
+		}
+		require.True(t, member.Lookup("week_day") == member.Unknown && member.Lookup("week_day_name") == member.Unknown)
+	})
+
+	t.Run("fin_frequency", func(t *testing.T) {
+		// the count of a frequency moved to calendar: fin's per_year is gone, its hint writes the move, which works
+		expectErrorHint(t, `x := import("fin").per_year("quarterly")`, nil, "invalid_method: module 'fin' has no member 'per_year'",
+			`use import("calendar").per_year(import("calendar").frequency(name))`)
+		expectRun(t, `out = import("calendar").per_year(import("calendar").frequency("quarterly"))`, nil, 4)
+		// a frequency read from configuration feeds fin's int count
+		expectRun(t, `fin := import("fin"); calendar := import("calendar"); m := calendar.per_year(calendar.frequency("monthly"))
+out = fin.nominal_to_effective(0.12d, m, 10, rounding.half_even).format("v")`, nil, "0.1268250301d")
+	})
+}
+
 // expectCompileRefused compiles src through kavun.Script — the pipeline a host runs, which reports what the source
 // as written proves at every level — at O0 to O3 and requires the compile or parse error msg, exactly, its hint,
 // exactly ("" = none), and — pos not "" — its position ("line:col").
@@ -21537,9 +21841,9 @@ func TestNumberTimeDateAndBuiltinContracts(t *testing.T) {
 	} {
 		expectError(t, `out = `+c.src, nil, c.want)
 	}
-	// text parameters: an end-of-month rule, a zone, a layout, a template; a rounding mode is an enum element, and no
-	// text converts into it
-	expectRun(t, `out = format([1.25.round(1, rounding.half_up), (1.25d).round(1, rounding.half_up), d"2026-01-31".add_months(1, u"clamp"),
+	// text parameters: a zone, a layout, a template; a rounding mode and an end-of-month rule are enum elements, and
+	// no text converts into them
+	expectRun(t, `out = format([1.25.round(1, rounding.half_up), (1.25d).round(1, rounding.half_up), d"2026-01-31".add_months(1, import("calendar").month_step.clamp),
 		t"2026-01-01T00:00:00Z".in_zone(u"UTC").zone_name(), d"2026-01-01".time_in(b"UTC"), time(b"2026-01-02", u"date"),
 		date(u"02/01/2026", "%d/%m/%Y"), format(u"{0}", [1])])`, nil,
 		`[1.3, 1.3d, date("2026-02-28"), "UTC", time("2026-01-01T00:00:00Z"), time("2026-01-02T00:00:00Z"), date("2026-01-02"), "1"]`)
@@ -21547,7 +21851,7 @@ func TestNumberTimeDateAndBuiltinContracts(t *testing.T) {
 	expectError(t, `out = (1.25d).round(1, 'x')`, nil, "invalid_argument_type: (round) argument mode expects type rounding, got rune")
 	expectError(t, `out = 1.25.round(1, u"half_up")`, nil, "invalid_argument_type: (round) argument mode expects type rounding, got runes")
 	expectError(t, `out = (1.25d).round(1, b"half_up")`, nil, "invalid_argument_type: (round) argument mode expects type rounding, got bytes")
-	expectError(t, `out = d"2026-01-31".add_years(1, 0)`, nil, "invalid_argument_type: (add_years) argument rule expects type string, got int")
+	expectError(t, `out = d"2026-01-31".add_years(1, 0)`, nil, "invalid_argument_type: (add_years) argument step expects type calendar.month_step, got int")
 	expectError(t, `out = t"2026-01-01T00:00:00Z".date_in(0)`, nil, "invalid_argument_type: (date_in) argument zone expects type string, got int")
 	expectError(t, `out = time(1, "unix")`, nil, "invalid_argument_type: (time) argument text expects type string, got int")
 	expectError(t, `out = date("2026-01-02", 1)`, nil, "invalid_argument_type: (date) argument layout expects type string, got int")
@@ -22284,9 +22588,6 @@ var nativeProbeExceptions = func() map[string]nativeProbeException {
 
 	// int, float, decimal, time and date
 	m["decimal.allocate_equal_residual"] = nativeProbeException{reason: "the index must be a share of the k shares and the mode a rounding mode, which the search does not combine", args: map[int]string{4: `[2, 2, 0, rounding.half_up]`}}
-	for _, l := range []string{"time.add_months", "time.add_years", "date.add_months", "date.add_years"} {
-		m[l] = nativeProbeException{reason: "the search can keep a count past the calendar's range before it finds the end-of-month rule", args: map[int]string{2: `[1, "clamp"]`}}
-	}
 	// the builtins
 	const (
 		absent   = "absence has no identity to copy or freeze: copy(undefined) and freeze(undefined) raise invalid_argument_type although x is any value (builtins.md § copy, § freeze)"
@@ -22297,7 +22598,6 @@ var nativeProbeExceptions = func() map[string]nativeProbeException {
 	m["copy"] = nativeProbeException{reason: absent, cells: probeCells(errs.KindInvalidArgumentType, []string{"x"}, "undefined")}
 	m["freeze"] = nativeProbeException{reason: absent, cells: probeCells(errs.KindInvalidArgumentType, []string{"x"}, "undefined")}
 	m["raise"] = nativeProbeException{reason: "every call raises: the error it was given (its kind the error's), so no call answers a value", skip: true}
-	m["date.months_since"] = nativeProbeException{reason: "the end-of-month rule is one of two words, which the search finds only after another native's refusal names them", args: map[int]string{2: `[date("2026-01-01"), "clamp"]`}}
 
 	// the builtin modules and their owned types
 	for _, n := range []string{"asin", "acos", "atanh"} {
@@ -22778,12 +23078,11 @@ func probeBaseVocabulary(t *testing.T) []core.Value {
 }
 
 // probeWordCalls are calls that reach a closed-vocabulary reader with an unknown word, so its refusal lists the
-// vocabulary (probeBaseVocabulary): fin's frequency, timing and banding rule, and the end-of-month rule.
+// vocabulary (probeBaseVocabulary): fin's timing and banding rule. (A closed set an enum declares — rounding, the
+// calendar enums — takes its elements only: the probe gives each enum parameter every element.)
 var probeWordCalls = []string{
-	`import("fin").per_year("?")`,
 	`import("fin").annuity_factor_fv(0.01d, 1, "?", 2, rounding.half_even)`,
 	`import("fin").tiered_rates("0:0.01").charge(1, "?", 2, rounding.half_even)`,
-	`d"2026-01-31".add_months(1, "?")`,
 }
 
 // probeOneOf answers the words of a refusal worded `… expected one of: a, b, c[ (note)]`, or nil.
@@ -24495,12 +24794,12 @@ func TestMistakeCorpus(t *testing.T) {
 		{"advice/Local zone, member", `x := t"2026-01-01T00:00:00Z".in_zone("Local")`, errs.KindInvalidValue, `name the zone explicitly: "UTC", or an IANA name such as "Europe/Kyiv"`},
 		{"advice/followed: zone", `x := [time({year: 2026, month: 1, day: 1, zone: "UTC"}), t"2026-01-01T00:00:00Z".in_zone("Europe/Kyiv")]`, mistakeRuns, ""},
 		{"advice/rescale past the digits", `x := (1.55d).rescale(1)`, errs.KindInvalidValue, "to round it, use round(n, mode)"},
-		{"advice/time for a date", `x := d"2026-01-01".months_since(t"2026-01-01T00:00:00Z", "clamp")`, errs.KindInvalidArgumentType, "convert a time with t.date() or t.date_in(zone)"},
+		{"advice/time for a date", `x := d"2026-01-01".months_since(t"2026-01-01T00:00:00Z", import("calendar").month_step.clamp)`, errs.KindInvalidArgumentType, "convert a time with t.date() or t.date_in(zone)"},
 		{"advice/daylight-saving overlap", `x := time({year: 2026, month: 10, day: 25, hour: 3, minute: 30, zone: "Europe/Kyiv"})`, errs.KindInvalidValue, "give zone_offset to pick one of the two instants"},
 		// calendar arithmetic has no zone_offset to give: an overlap there has no hint
 		{"advice/overlap by add_days", `x := time({year: 2026, month: 10, day: 24, hour: 3, minute: 30, zone: "Europe/Kyiv"}).add_days(1)`, errs.KindInvalidValue, ""},
-		{"advice/overlap by add_months", `x := time({year: 2026, month: 9, day: 25, hour: 3, minute: 30, zone: "Europe/Kyiv"}).add_months(1, "clamp")`, errs.KindInvalidValue, ""},
-		{"advice/overlap by add_years", `x := time({year: 2025, month: 10, day: 25, hour: 3, minute: 30, zone: "Europe/Kyiv"}).add_years(1, "last_day")`, errs.KindInvalidValue, ""},
+		{"advice/overlap by add_months", `x := time({year: 2026, month: 9, day: 25, hour: 3, minute: 30, zone: "Europe/Kyiv"}).add_months(1, import("calendar").month_step.clamp)`, errs.KindInvalidValue, ""},
+		{"advice/overlap by add_years", `x := time({year: 2025, month: 10, day: 25, hour: 3, minute: 30, zone: "Europe/Kyiv"}).add_years(1, import("calendar").month_step.keep_month_end)`, errs.KindInvalidValue, ""},
 		{"advice/grouping in hex", `x := (255).format(",x")`, errs.KindUnsupportedFormatSpec, "use '_' grouping for base-2/8/16"},
 		{"advice/format template brace", `x := format("a }", [])`, errs.KindUnsupportedFormatSpec, "write '}}' for a literal '}'"},
 		{"advice/carried by recover", recoverAndRaise + `x := [1] + 2`, errs.KindInvalidBinaryOperator, "+ joins two arrays; to add one element, use push"},
@@ -24673,10 +24972,10 @@ var situationalMistakes = []struct {
 	{"situational/decimal parameter, text", `x := (1d).clamp(0, "0.5")`, errs.KindInvalidArgumentType, "convert explicitly: decimal(s)"},
 	{"situational/decimal parameter, fin money as text", `x := import("fin").payment("0.005", 60, 25000, 0, "arrears", 2, rounding.half_even)`, errs.KindInvalidArgumentType, "convert explicitly: decimal(s)"},
 	{"situational/decimal parameter, a float has none", `x := (1d).clamp(0, 0.5)`, errs.KindInvalidArgumentType, ""},
-	{"situational/date parameter, text", `x := d"2026-05-31".months_since("2026-01-31", "clamp")`, errs.KindInvalidArgumentType, "convert explicitly: date(s)"},
+	{"situational/date parameter, text", `x := d"2026-05-31".months_since("2026-01-31", import("calendar").month_step.clamp)`, errs.KindInvalidArgumentType, "convert explicitly: date(s)"},
 	{"situational/date parameter, epoch days", `x := import("fin").days_between(20454, d"2026-03-01", "ACT/360")`, errs.KindInvalidArgumentType, "convert explicitly: date(n)"},
 	{"situational/date parameter, a band's from as text", `x := import("fin").dated_rates([{from: "2026-01-01", rate: 0.04d}])`, errs.KindInvalidValue, "convert explicitly: date(s)"},
-	{"situational/date parameter, text that is no date has none", `x := d"2026-05-31".months_since("2026-1-31", "clamp")`, errs.KindInvalidArgumentType, ""},
+	{"situational/date parameter, text that is no date has none", `x := d"2026-05-31".months_since("2026-1-31", import("calendar").month_step.clamp)`, errs.KindInvalidArgumentType, ""},
 	{"situational/time parameter, unix seconds", `x := import("clock").since(0)`, errs.KindInvalidArgumentType, "convert explicitly: time(n)"},
 	{"situational/time parameter, a date", `x := import("clock").until(d"2000-01-01")`, errs.KindInvalidArgumentType, "convert explicitly: time(d)"},
 	{"situational/time parameter, text", `x := import("clock").since("2000-01-01T00:00:00Z")`, errs.KindInvalidArgumentType, "convert explicitly: time(s)"},
@@ -25943,6 +26242,8 @@ func TestHintAdvice(t *testing.T) {
 		"A55":        `y := [$x.is_full_match("a"), $x.match_full("a")]`,
 		"A56":        `y := $x.match_all("baa")`,
 		"A57":        `y := $x.replace("baa", "x")`,
+		"A59":        `y := $x.weekday()`,
+		"A59a":       `y := $x.weekday_name()`,
 		"A58":        `re := import("regex"); y := re"a".match_first($x); regex := import("regex"); z := re"a".match_first($x)`,
 		"B1":         `io := import("io"); io.print("")`,
 		"B1a":        `io := import("io"); x := 1; io.print(f"{x}")`,
@@ -25959,6 +26260,7 @@ func TestHintAdvice(t *testing.T) {
 		"B7":         `x := [min(1, 2), max(1, 2)]`,
 		"B9":         `os := import("os"); x := os.get_env("KAVUN_HINT_ADVICE_UNSET", "")`,
 		"B10":        `clock := import("clock"); x := clock.now()`,
+		"B10a":       `name := "monthly"; x := import("calendar").per_year(import("calendar").frequency(name))`,
 		"B11":        "re := import(\"regex\")\nx := [re\"a+\", \"a+\".regex()]\nregex := import(\"regex\")\ny := [re\"a+\", \"a+\".regex()]",
 		"B11a":       `re := import("regex"); x := [re"a".has_match("ba"), re"a".match_first("ba")]; regex := import("regex"); y := [re"a".has_match("ba"), re"a".match_first("ba")]`,
 		"B11b":       `re := import("regex"); x := re.escape("a.b"); regex := import("regex"); y := regex.escape("a.b")`,
@@ -26246,7 +26548,7 @@ func TestSituationalHintAdvice(t *testing.T) {
 			`x := import("fin").payment(decimal("0.005"), 60, 25000, 0, "arrears", 2, rounding.half_even); require(x == -483.32d, x)`,
 		},
 		"convert explicitly: date(s)": {
-			`x := d"2026-05-31".months_since(date("2026-01-31"), "clamp"); require(x == [4, 0], x)`,
+			`x := d"2026-05-31".months_since(date("2026-01-31"), import("calendar").month_step.clamp); require(x == [4, 0], x)`,
 			`x := import("fin").dated_rates([{from: date("2026-01-01"), rate: 0.04d}]).at(d"2026-02-01"); require(x == 0.04d, x)`,
 		},
 		"convert explicitly: date(n)": {`x := import("fin").days_between(date(20454), d"2026-03-01", "ACT/360"); require(x == 59, x)`},

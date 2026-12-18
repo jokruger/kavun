@@ -216,8 +216,6 @@ func init() {
 		finEffectiveToNominal,
 	)
 	m.Returns(members.EffectiveToNominal, "decimal")
-	m.PureFn(members.PerYear, 9, "(string frequency)", finPerYear)
-	m.Returns(members.PerYear, "int")
 	m.PureFn(
 		members.CompoundFactor, 10,
 		"(decimal rate, int n, int scale, rounding mode)",

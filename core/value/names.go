@@ -74,3 +74,25 @@ func BuiltinTypeNames() iter.Seq2[string, []uint8] {
 		}
 	}
 }
+
+// builtinModuleNames are the builtin modules' names by module id — the frozen pairs of the module namespace (112–143),
+// beside the ids so that a check that must not wait for a module's registration (an embedder's enum named under a
+// builtin module, refused whatever registers first) reads them. Pinned against the registered modules by core's
+// tests.
+var builtinModuleNames = map[string]uint8{
+	"base64": ModuleBase64, "clock": ModuleClock, "exec": ModuleExec, "fin": ModuleFin, "fs": ModuleFs,
+	"hex": ModuleHex, "io": ModuleIo, "json": ModuleJson, "math": ModuleMath, "os": ModuleOs, "path": ModulePath,
+	"rand": ModuleRand, "uuid": ModuleUuid, "regex": ModuleRegex, "calendar": ModuleCalendar,
+}
+
+// IsBuiltinModuleName reports whether name is a builtin module's name.
+func IsBuiltinModuleName(name string) bool {
+	_, ok := builtinModuleNames[name]
+	return ok
+}
+
+// BuiltinModuleID answers the module id of the builtin module named name.
+func BuiltinModuleID(name string) (uint8, bool) {
+	id, ok := builtinModuleNames[name]
+	return id, ok
+}

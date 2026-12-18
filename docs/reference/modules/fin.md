@@ -51,8 +51,9 @@ dr.at(d"2026-08-01")                                             // => 0.02d
 them: scale 0…19, mode an element of [`rounding`](../types/rounding.md) (`rounding.half_even`, …; its name as
 a string is refused, and `rounding(s)` converts text read at run time). There is no default scale or mode.
 - Enum arguments are **exact canonical names** (case-sensitive): `timing` is `"arrears"` (payments at period end)
-or `"advance"` (at period start); `frequency` is `"annual"`, `"semiannual"`, `"quarterly"`, `"monthly"`,
-`"weekly"` or `"daily"`. An unknown name raises and lists the accepted ones.
+or `"advance"` (at period start). An unknown name raises and lists the accepted ones.
+- A count of periods a year (`m`, `per_year`) is an int; the count of a frequency is
+[`calendar.per_year(f)`](calendar.md#per_year), `f` a [`calendar.frequency`](../types/calendar_frequency.md).
 - Sign convention: money flowing **in** is positive, **out** negative — a positive `pv` (the amount borrowed)
 gives a negative `payment` (the amount paid back).
 - The solver-driven functions (`rate`, `irr`) take an optional **solver spec** just before `(scale, mode)`: a
@@ -79,7 +80,7 @@ Each group's functions, linked to their entries:
 | schedule (period `1…n`) | [`balance`](#balance) — the balance after the period; [`charge_part`](#charge_part) / [`principal_part`](#principal_part) — the period payment's interest and principal parts |
 | cashflows | [`npv`](#npv), [`irr`](#irr), [`mirr`](#mirr) — `cf` is an array of `decimal\|int`, one per period |
 | depreciation | [`straight_line`](#straight_line), [`sum_of_digits`](#sum_of_digits), [`declining_balance`](#declining_balance), [`declining_rate_from_factor`](#declining_rate_from_factor), [`declining_rate_from_salvage`](#declining_rate_from_salvage) |
-| rates and factors | [`nominal_to_effective`](#nominal_to_effective), [`effective_to_nominal`](#effective_to_nominal) (`m` compounding periods a year), [`compound_factor`](#compound_factor), [`discount_factor`](#discount_factor), [`per_year`](#per_year) → `int` |
+| rates and factors | [`nominal_to_effective`](#nominal_to_effective), [`effective_to_nominal`](#effective_to_nominal) (`m` compounding periods a year), [`compound_factor`](#compound_factor), [`discount_factor`](#discount_factor) |
 | day count | [`year_fraction`](#year_fraction) (the constructor), [`year_fraction_between`](#year_fraction_between), [`year_fraction_between_final`](#year_fraction_between_final), [`days_between`](#days_between), [`days_between_final`](#days_between_final), [`days_in_year`](#days_in_year), [`conventions`](#conventions) — see [fin.year_fraction](../types/fin_year_fraction.md) |
 | interest over a fraction | [`accrue_simple`](#accrue_simple), [`accrue_compound`](#accrue_compound), [`compound_factor_for`](#compound_factor_for), [`discount_factor_for`](#discount_factor_for) |
 | discount instruments | [`discount_price`](#discount_price), [`discount_rate`](#discount_rate), [`discount_yield`](#discount_yield) |
@@ -236,7 +237,6 @@ string back for `fin.tiered_rates(cfg.rates)`. (JSON numbers decode as `float`, 
 - [`nominal_to_effective(decimal nominal, int m, int scale, rounding mode) decimal`](#nominal_to_effective)
 - [`npv(decimal rate, array cf, int scale, rounding mode) decimal`](#npv)
 - [`payment(decimal rate, int n, decimal pv, decimal fv, string timing, int scale, rounding mode) decimal`](#payment)
-- [`per_year(string frequency) int`](#per_year)
 - [`periods(decimal rate, decimal pmt, decimal pv, decimal fv, string timing, int scale, rounding mode) int whole, decimal remainder`](#periods)
 - [`present_value(decimal rate, int n, decimal pmt, decimal fv, string timing, int scale, rounding mode) decimal`](#present_value)
 - [`principal_part(decimal rate, int period, int n, decimal pv, decimal fv, string timing, int scale, rounding mode) decimal`](#principal_part)
@@ -458,11 +458,6 @@ fin.npv(0.1d, [-1000, 300, 400, 500], 8, rounding.half_even)                    
 ### `payment(decimal rate, int n, decimal pv, decimal fv, string timing, int scale, rounding mode) decimal`
 
 Answer the periodic payment that takes `pv` to `fv` over `n` periods (`PMT`).
-
-<a id="per_year"></a>
-### `per_year(string frequency) int`
-
-Answer how many periods a year a `frequency` name has.
 
 <a id="periods"></a>
 ### `periods(decimal rate, decimal pmt, decimal pv, decimal fv, string timing, int scale, rounding mode) int whole, decimal remainder`

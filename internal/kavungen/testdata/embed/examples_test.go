@@ -13,8 +13,8 @@ import (
 // TestDocExamples runs the examples of the fixture's own kavun_reference.json, as an embedder checks its doc
 // examples: its types and modules registered by the blank imports above, every example that is not norun run with
 // the default Runner, every problem and failing check reported — the result-type checks of its members and module
-// functions (gadget.double, mymod.double, gadget, abs, index) included, which resolve the embedder's own type gadget,
-// and the examples of its enum level. The counts are pinned, so an example that stops being read is noticed.
+// functions (gadget.double, mymod.double, gadget, abs, index, reverse) included, which resolve the embedder's own type
+// gadget, and the examples of its enums level and mymod.shade (the module's own, reached through the module). The counts are pinned, so an example that stops being read is noticed.
 func TestDocExamples(t *testing.T) {
 	ref, err := reference.ReadFile(reference.FileName)
 	if err != nil {
@@ -43,7 +43,7 @@ func TestDocExamples(t *testing.T) {
 			}
 		}
 	}
-	if blocks != 7 || checks != 16 || resultTypes != 5 || skipped != 1 {
-		t.Errorf("doc examples: %d blocks run, %d checks (%d result types), %d norun; want 7, 16 (5), 1", blocks, checks, resultTypes, skipped)
+	if blocks != 9 || checks != 22 || resultTypes != 6 || skipped != 1 {
+		t.Errorf("doc examples: %d blocks run, %d checks (%d result types), %d norun; want 9, 22 (6), 1", blocks, checks, resultTypes, skipped)
 	}
 }

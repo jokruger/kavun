@@ -1,10 +1,5 @@
 package core
 
-import (
-	"github.com/jokruger/kavun/core/value"
-	"github.com/jokruger/kavun/internal/hint"
-)
-
 // The rule that brings a number to fewer digits: the mode every rounding member, and every function of a builtin
 // module that rounds, takes.
 //
@@ -62,23 +57,13 @@ import (
 //kavun:enum rounding ceiling floor down up half_down half_up half_even
 var Rounding *Enum
 
-// roundingModeArg reads a rounding-mode parameter: an element of rounding, nothing else (P-26: no text converts
-// into an enum slot). A string is refused as any wrong type is; when its text names an element, the hint writes
-// that element, or the explicit conversion for text read at run time.
+// roundingModeArg reads a rounding-mode parameter: an element of rounding, nothing else (EnumArg).
 //
 // PURE by contract.
 func roundingModeArg(name, pos string, a Value) (roundingMode, error) {
-	if e, ok := EnumOf(a); ok && e == Rounding {
-		return roundingModes[e.names[a.Data]], nil
+	i, err := EnumArg(name, pos, Rounding, a)
+	if err != nil {
+		return 0, err
 	}
-	err := paramTypeError(name, pos, Rounding.name, a)
-	if a.Type == value.String {
-		if s := *(*string)(a.Ptr); hint.Quotable(s) {
-			if _, ok := Rounding.Lookup(s); ok {
-				h := hint.Fit("pass an element of the enum " + Rounding.name + ": " + Rounding.name + "." + s + ", or convert text: " + Rounding.name + "(s)")
-				err.Hint = func() string { return h }
-			}
-		}
-	}
-	return 0, err
+	return roundingModes[Rounding.names[i]], nil
 }

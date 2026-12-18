@@ -16,7 +16,10 @@ Key rules, each expanded below:
 count since `1970-01-01` (epoch days). Operator = days, conversion = epoch days.
 - One strict text form, `YYYY-MM-DD`, for `d"…"`, `date(s)`, `.string()`, f-strings and JSON. Any other text
 shape names its layout: `date(s, layout)`, `s.parse_date(layout[, default])`.
-- Month and year arithmetic states its end-of-month rule — `"clamp"` or `"last_day"` — with no default.
+- Month and year arithmetic states its end-of-month rule, a [`calendar.month_step`](calendar_month_step.md)
+(`clamp` or `keep_month_end`), with no default.
+- The calendar parts that are names are enums of the module calendar: `month()` answers a `calendar.month`,
+`weekday()` a `calendar.weekday` (Monday first); their numbers are `calendar.month_number` / `weekday_number`.
 - `date` and `time` / `int` deliberately do **not** order against each other; `==` across them is `false` at run
 time, and a compile error where both types are known.
 
@@ -33,6 +36,7 @@ date("31/01/2026", "%d/%m/%Y")      // a layout — the free form's second argum
 "31/01/2026".parse_date("%d/%m/%Y") // member form under a layout: the layout is required
 "bad".parse_date("date", undefined) // => undefined — the default comes after the layout
 date({year: 2026, month: 1, day: 31})   // components (every key optional, defaulting to date()'s part)
+date({year: 2027, month: d"2026-05-01".month()})   // => date("2027-05-01") — the month may be a calendar.month
 (20484).date()                      // epoch days: d"2026-01-31"
 date(t"2026-03-31T23:30:00Z")       // a time's civil day, in the time's own zone
 date()                              // => date("1970-01-01") — the zero value
@@ -135,8 +139,8 @@ reads it back with `date(cfg.due)`. The binary codec is 4 bytes and re-validates
 ## Members
 
 - [`add_days(int n) date`](#add_days)
-- [`add_months(int n, string rule) date`](#add_months)
-- [`add_years(int n, string rule) date`](#add_years)
+- [`add_months(int n, calendar.month_step step) date`](#add_months)
+- [`add_years(int n, calendar.month_step step) date`](#add_years)
 - [`array([array ?default]) array ?value`](#array)
 - [`components() record`](#components)
 - [`copy() date`](#copy)
@@ -151,16 +155,16 @@ reads it back with `date(cfg.due)`. The binary codec is 4 bytes and re-validates
 - [`is_end_of_month() bool`](#is_end_of_month)
 - [`is_leap_year() bool`](#is_leap_year)
 - [`is_true() bool`](#is_true)
-- [`month() int`](#month)
+- [`month() calendar.month`](#month)
 - [`month_name() string`](#month_name)
-- [`months_since(date other, string rule) int months, int days`](#months_since)
+- [`months_since(date other, calendar.month_step step) int months, int days`](#months_since)
 - [`runes([runes ?default]) runes ?value`](#runes)
 - [`start_of_month() date`](#start_of_month)
 - [`string([string ?default]) string ?value`](#string)
 - [`time([time ?default]) time ?value`](#time)
 - [`time_in(string zone) time`](#time_in)
-- [`week_day() int`](#week_day)
-- [`week_day_name() string`](#week_day_name)
+- [`weekday() calendar.weekday`](#weekday)
+- [`weekday_name() string`](#weekday_name)
 - [`year() int`](#year)
 - [`year_day() int`](#year_day)
 
@@ -181,31 +185,34 @@ d"2026-01-30" + "3"          // Error: invalid_binary_operator
 ```
 
 <a id="add_months"></a>
-### `add_months(int n, string rule) date`
+### `add_months(int n, calendar.month_step step) date`
 
-Move by `n` calendar months with the end-of-month `rule`.
+Move by `n` calendar months with the end-of-month rule `step`.
 
-`add_days(n)` gives the result of `d + n`. Month and year steps take a **required** end-of-month rule, which
-only matters when the start is a month end:
+`add_days(n)` gives the result of `d + n`. Month and year steps take a **required** end-of-month rule, a
+[`calendar.month_step`](calendar_month_step.md), which only matters when the start is a month end:
 
-| rule | meaning |
+| step | meaning |
 | --- | --- |
-| `"clamp"` | keep the day of the month, clamped to the target month's length |
-| `"last_day"` | a month-end start stays a month end |
+| `calendar.month_step.clamp` | keep the day of the month, clamped to the target month's length |
+| `calendar.month_step.keep_month_end` | as `clamp`, and a month-end start stays a month end |
 
 ```go
-d"2026-01-31".add_months(1, "clamp")      // => date("2026-02-28")
-d"2026-04-30".add_months(1, "clamp")      // => date("2026-05-30")
-d"2026-04-30".add_months(1, "last_day")   // => date("2026-05-31")
-d"2024-02-29".add_years(1, "clamp")       // => date("2025-02-28")
-d"2023-02-28".add_years(1, "last_day")    // => date("2024-02-29")
-d"2026-01-31".add_months(1)               // Error: wrong_num_arguments — state the rule
+calendar := import("calendar")
+clamp, keep := calendar.month_step.clamp, calendar.month_step.keep_month_end
+d"2026-01-31".add_months(1, clamp)    // => date("2026-02-28")
+d"2026-04-30".add_months(1, clamp)    // => date("2026-05-30")
+d"2026-04-30".add_months(1, keep)     // => date("2026-05-31")
+d"2024-02-29".add_years(1, clamp)     // => date("2025-02-28")
+d"2023-02-28".add_years(1, keep)      // => date("2024-02-29")
+d"2026-01-31".add_months(1)           // Error: wrong_num_arguments — state the rule
+d"2026-01-31".add_months(1, "clamp")  // Error: invalid_argument_type — an element, not its name
 ```
 
 <a id="add_years"></a>
-### `add_years(int n, string rule) date`
+### `add_years(int n, calendar.month_step step) date`
 
-Move by `n` calendar years with the end-of-month `rule`; see [`add_months`](#add_months).
+Move by `n` calendar years with the end-of-month rule `step`; see [`add_months`](#add_months).
 
 <a id="array"></a>
 ### `array([array ?default]) array ?value`
@@ -346,13 +353,16 @@ and `9999-12-31`, the sentinels other systems use for "unset" and "no end". A ho
 should map it to `undefined`.
 
 <a id="month"></a>
-### `month() int`
+### `month() calendar.month`
 
-Answer the month, 1–12 (January is 1).
+Answer the month, a [`calendar.month`](calendar_month.md).
 
 ```go
 d := d"2026-01-31"
-d.month()            // => 1 — January is 1
+d.month()            // => calendar.month.january
+calendar := import("calendar")
+d.month() == calendar.month.january   // => true
+calendar.month_number(d.month())      // => 1 — its number, January is 1
 ```
 
 <a id="month_name"></a>
@@ -366,30 +376,33 @@ d.month_name()       // => "January"
 ```
 
 <a id="months_since"></a>
-### `months_since(date other, string rule) int months, int days`
+### `months_since(date other, calendar.month_step step) int months, int days`
 
 Answer the whole months and the leftover days from `other` to the receiver, the inverse of `add_months`.
 
-`months_since(other, rule)` is their inverse: `[months, days]` — the whole months from `other` to the receiver
-and the days left over, so that `other.add_months(months, rule) + days` is the receiver. Both are negative when
+`months_since(other, step)` is their inverse: `[months, days]` — the whole months from `other` to the receiver
+and the days left over, so that `other.add_months(months, step) + days` is the receiver. Both are negative when
 the receiver is earlier:
 
 ```go
-d"2026-05-31".months_since(d"2026-01-31", "clamp")     // => [4, 0]
-d"2026-05-30".months_since(d"2026-04-30", "last_day")  // => [0, 30] — the month step would land on 31 May
-d"2026-01-01".months_since(d"2026-03-15", "clamp")     // => [-2, -14]
-m, days := d"2026-07-20".months_since(d"2026-01-31", "clamp")   // destructures positionally
+calendar := import("calendar")
+clamp, keep := calendar.month_step.clamp, calendar.month_step.keep_month_end
+d"2026-05-31".months_since(d"2026-01-31", clamp)   // => [4, 0]
+d"2026-05-30".months_since(d"2026-04-30", keep)    // => [0, 30] — the month step would land on 31 May
+d"2026-01-01".months_since(d"2026-03-15", clamp)   // => [-2, -14]
+m, days := d"2026-07-20".months_since(d"2026-01-31", clamp)   // destructures positionally
 ```
 
 `other` is a date parameter: a `date` only. Date text and epoch days raise — write `date(s)` or `date(n)` — and so
 does a `time`, whose date depends on the zone — write `t.date()` or `t.date_in(zone)`:
 
 ```go
-d"2026-05-31".months_since(date("2026-01-31"), "clamp")            // => [4, 0]
-d"2026-05-31".months_since(date(20484), "clamp")                   // => [4, 0] — epoch days, converted
-d"2026-05-31".months_since("2026-01-31", "clamp")                  // Error: invalid_argument_type
-d"2026-05-31".months_since(20484, "clamp")                         // Error: invalid_argument_type
-d"2026-05-31".months_since(time("2026-01-31T00:00:00Z"), "clamp")  // Error: invalid_argument_type
+clamp := import("calendar").month_step.clamp
+d"2026-05-31".months_since(date("2026-01-31"), clamp)            // => [4, 0]
+d"2026-05-31".months_since(date(20484), clamp)                   // => [4, 0] — epoch days, converted
+d"2026-05-31".months_since("2026-01-31", clamp)                  // Error: invalid_argument_type
+d"2026-05-31".months_since(20484, clamp)                         // Error: invalid_argument_type
+d"2026-05-31".months_since(time("2026-01-31T00:00:00Z"), clamp)  // Error: invalid_argument_type
 ```
 
 <a id="runes"></a>
@@ -439,24 +452,27 @@ The conversion is total, so the `default` is never used.
 
 Answer the first instant of the day in the named zone; see [the time bridge](#the-time-bridge).
 
-<a id="week_day"></a>
-### `week_day() int`
+<a id="weekday"></a>
+### `weekday() calendar.weekday`
 
-Answer the day of the week, 0 (Sunday) … 6 (Saturday).
+Answer the day of the week, a [`calendar.weekday`](calendar_weekday.md).
 
 ```go
-d := d"2026-01-31"
-d.week_day()         // => 6 — Sunday is 0 … Saturday is 6 (as time)
+d := d"2026-12-19"
+d.weekday()          // => calendar.weekday.saturday
+calendar := import("calendar")
+d.weekday() >= calendar.weekday.saturday   // => true — the weekend
+calendar.weekday_number(d.weekday())       // => 6 — its ISO number, Monday is 1 … Sunday is 7
 ```
 
-<a id="week_day_name"></a>
-### `week_day_name() string`
+<a id="weekday_name"></a>
+### `weekday_name() string`
 
 Answer the English name of the day of the week.
 
 ```go
 d := d"2026-01-31"
-d.week_day_name()    // => "Saturday"
+d.weekday_name()     // => "Saturday"
 ```
 
 <a id="year"></a>

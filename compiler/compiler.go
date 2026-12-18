@@ -67,7 +67,9 @@ type Compiler struct {
 	recordNames     bool                            // this compiler is that compile: it records into funcNames
 	trace           io.Writer
 	indent          int
-	imports         [256]bool // the builtin modules (type ids) the unit imports; kept by the root compiler only
+	imports         [256]bool             // the builtin modules (type ids) the unit imports; kept by the root compiler only
+	usage           map[string]*nameUsage // how each name of the file being compiled is used (collectNameUsage): which names a hint may bind
+	moduleForms     map[ast.Node]string   // the module each module-enum form of the AST as written reads through (staticModule); nil: decide here
 }
 
 // NewCompiler creates a Compiler. allowedModules is the builtin modules an import may name; nil allows only the
@@ -181,6 +183,7 @@ func (c *Compiler) CompileNode(node ast.Node) (err error) {
 		if err = c.lowerDeclarations(node); err != nil {
 			return err
 		}
+		c.usage = collectNameUsage(node)
 		for _, stmt := range node.Stmts {
 			if err = c.CompileNode(stmt); err != nil {
 				return err

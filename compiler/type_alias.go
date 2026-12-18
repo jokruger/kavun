@@ -29,14 +29,15 @@ import (
 
 // The refusals of a type alias.
 const (
-	aliasTypeNameMsg = "'%s' is a type name: a type alias takes a name of its own"
-	aliasVarMsg      = "'var' is reserved: a type alias takes a name of its own"
-	aliasBlankMsg    = "'_' names nothing: a type alias takes a name of its own"
-	aliasSelfMsg     = "type alias '%s' names itself: an alias stands for types declared before it"
-	aliasValueMsg    = "'%s' is a type alias: it names a type where a declaration writes one (%s x = …) and is no value"
-	aliasAssignMsg   = "a type alias is written type name = types: the '=' is missing"
-	aliasSoftMsg     = "'?' marks a declared name that may have no value: it is no part of a type" // the parser's too
-	repeatedTypeMsg  = "type '%s' is written twice: a type expression lists each type once"
+	aliasTypeNameMsg  = "'%s' is a type name: a type alias takes a name of its own"
+	aliasVarMsg       = "'var' is reserved: a type alias takes a name of its own"
+	aliasBlankMsg     = "'_' names nothing: a type alias takes a name of its own"
+	typeModuleNameMsg = "'%s' is a module's name: %s takes a name of its own"
+	aliasSelfMsg      = "type alias '%s' names itself: an alias stands for types declared before it"
+	aliasValueMsg     = "'%s' is a type alias: it names a type where a declaration writes one (%s x = …) and is no value"
+	aliasAssignMsg    = "a type alias is written type name = types: the '=' is missing"
+	aliasSoftMsg      = "'?' marks a declared name that may have no value: it is no part of a type" // the parser's too
+	repeatedTypeMsg   = "type '%s' is written twice: a type expression lists each type once"
 )
 
 // aliasDecl is a type alias statement, the end of the block holding it — the alias is visible from the end of the
@@ -280,8 +281,9 @@ func (c *Compiler) checkAlias(sc *aliasScope, i int) error {
 	return err
 }
 
-// typeNameTaken refuses the name of a type statement s — an alias or an enum — that a type, a reserved word or `_`
-// holds: `type int = float`, `type any = enum { a }`, `type _ = int`.
+// typeNameTaken refuses the name of a type statement s — an alias or an enum — that a type, a reserved word, `_` or
+// a module (builtin or an embedder's) holds: `type int = float`, `type any = enum { a }`, `type _ = int`,
+// `type calendar = enum { month }`.
 func (c *Compiler) typeNameTaken(s *statement.TypeAlias) error {
 	name := typeNameNode{ast.TypeName{Name: s.Name, NamePos: s.NamePos, NameEnd: s.NamePos + core.Pos(len(s.Name))}}
 	msgs := [...]string{aliasTypeNameMsg, aliasVarMsg, aliasBlankMsg}
@@ -295,6 +297,15 @@ func (c *Compiler) typeNameTaken(s *statement.TypeAlias) error {
 		return c.errorf(name, "%s", msgs[1]) // the word the parser refuses where a type is written
 	case s.Name == "_":
 		return c.errorf(name, "%s", msgs[2])
+	}
+	if _, ok := core.LookupModule(s.Name); ok {
+		// a module's name: `type calendar = …` would make calendar.month read as the statement's in one position and
+		// as the module's enum in another — the name is refused, as a registered enum refuses a module's name
+		kind := "a type alias"
+		if s.Enum != nil {
+			kind = "an enum"
+		}
+		return c.errorf(name, typeModuleNameMsg, s.Name, kind)
 	}
 	return nil
 }

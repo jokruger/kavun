@@ -187,12 +187,26 @@ const regexCompileRow = "B11"
 // (regex.match(p, s)): the pattern's members, reached from the literal whatever the name regex holds.
 const regexCallRow = "B11a"
 
+// ModuleEnumHint is the run-time hint of a module's enum e (`calendar.month`) read or called through a module VALUE
+// the compiler cannot see (a parameter, a copy): the compiler reaches an enum only through a module it sees, and the
+// import written in place is one wherever it is written (`import("calendar").month`).
+func ModuleEnumHint(e *Enum) string {
+	module, own, _ := strings.Cut(e.name, ".")
+	return hint.Fit("read it through the import: import(\"" + module + "\")." + own)
+}
+
 // moduleMemberHint is the hint of a name module t (named moduleName) does not export, called (call: m.name(…)) or
 // read (m.name) — the module's rows of table B, the spelling fix (qualified by the module), did-you-mean over its
 // exports, a row through one swapped pair. A removed type-test function's name (`fin.is_dated_rates`) gets the type
 // test: of the argument, written x, for a call; as a function for a read.
-func moduleMemberHint(t uint8, moduleName, name string, call bool) func() string {
+func moduleMemberHint(t uint8, moduleName, name string, call, index bool) func() string {
 	return func() string {
+		if e, ok := registeredEnums[moduleName+"."+name]; ok {
+			if index {
+				return "" // m["month"], m.(month): a read of values, and an enum is none
+			}
+			return ModuleEnumHint(e)
+		}
 		if tt, ok := hint.RemovedModuleTypeTest(moduleName, name); ok {
 			if call {
 				return hint.Fit("use the type test on the argument x: x is " + tt)
@@ -335,7 +349,10 @@ func softSubsetHint() string  { return "mark the list soft: x@(?ks)" }
 // (moduleMissHint) — any other receiver keeps the selector's own hint (a member name of its type, a dict's key
 // read).
 func NameListMissError(recv Value, name string) error {
-	err := MissError(recv, NewStringValue(name), true)
+	var err error = MissError(recv, NewStringValue(name), true)
+	if moduleDefs[recv.Type] != nil { // read as a key: a module's enum gets no advice, it is no part to read
+		err = newModuleNoMemberError(errs.KindInvalidSelector, recv.Type, moduleName(recv), name, true)
+	}
 	switch {
 	case recv.Type == value.Record:
 		err = replaceHint(err, nameListMissHint)

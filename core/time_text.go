@@ -135,21 +135,6 @@ func timeShiftMonths(t time.Time, n int64, rule civil.EOMRule) (time.Time, error
 	return rebuildWallClock(t, ry, int(rm), rd)
 }
 
-// EOMRuleArg reads an end-of-month rule argument: exactly "clamp" or "last_day". There is no default.
-func EOMRuleArg(name, pos string, a Value) (civil.EOMRule, error) {
-	s, err := TextArg(name, pos, a)
-	if err != nil {
-		return 0, withoutHint(err) // a number's text is no rule
-	}
-	switch s {
-	case "clamp":
-		return civil.EOMClamp, nil
-	case "last_day":
-		return civil.EOMLastDay, nil
-	}
-	return 0, errs.NewInvalidValueError(fmt.Sprintf("(%s) unknown end-of-month rule %q, expected one of: clamp, last_day", name, s))
-}
-
 // ParseTimeLayout reads s under a layout: a format alias, or a %-template (anything containing '%').
 //
 //	iso, isonano, date, datetime        the canonical grammar (ParseTimeText)

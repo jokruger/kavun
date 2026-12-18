@@ -22,7 +22,7 @@ carry the full contracts; [reference/function_matrix.md](reference/function_matr
 | [date](reference/types/date.md) | one civil calendar day, `0001-01-01`…`9999-12-31`; no clock, no zone |
 | [uuid](reference/types/uuid.md) | a 128-bit identifier (RFC 9562): 16 octets, one canonical rendering, ordered by its octets |
 | [regex](reference/types/regex.md) | a compiled regular expression (RE2: linear time), written `re"…"`; equal by its source; results follow the subject's text type |
-| [enum](reference/types/enum.md) | the elements of the enum types — a script's own (`type status = enum { … }`) and the builtin ones (`rounding`): named, immutable, equal only to themselves, ordered by declaration; `type_name` is the enum's name |
+| [enum](reference/types/enum.md) | the elements of the enum types — a script's own (`type status = enum { … }`) and the builtin ones (`rounding`, `calendar.month`, …): named, immutable, equal only to themselves, ordered by declaration; `type_name` is the enum's name |
 | [error](reference/types/error.md) | a wrapped payload plus classification (`kind`, and the category predicates `is_runtime`/`is_user`/`is_requirement`); always truthy |
 | [string](reference/types/string.md) | immutable Unicode text in compact UTF-8; element = the symbol (rune) |
 | [runes](reference/types/runes.md) | mutable Unicode text as a materialized symbol array; element = the rune |
@@ -703,7 +703,11 @@ an element of an enum is the type test, by identity: `x is status`.
 A **builtin enum** — Kavun's [`rounding`](reference/types/rounding.md), one a host registers — is the same kind,
 declared once per process and named globally ([language.md § Builtin enums](language.md#builtin-enums)). A native
 parameter declared with it takes its elements only: `x.round(2, rounding.half_even)`; the name as a string is
-refused (`invalid_argument_type`), `rounding(s)` converts text read at run time.
+refused (`invalid_argument_type`), `rounding(s)` converts text read at run time. A **module enum** —
+`calendar.month`, `calendar.weekday`, `calendar.frequency`, `calendar.month_step`, or a host module's — is a builtin
+enum named by its module: the name is written as it is in a type position, and its elements are read through the
+module ([language.md § Module enums](language.md#module-enums)). A date's or time's `month()` and `weekday()` answer
+one, and the end-of-month rule of `add_months` / `add_years` / `months_since` is one.
 
 ## Equality across types
 
@@ -732,7 +736,7 @@ n == "1"                    // false
 
 The relation by type — which types have values that can be equal — is the compiler's too: `==` / `!=` between two
 operands whose types it knows (a literal, a typed variable, parameter or result, an enum element, a builtin
-conversion's result, …) and that can never be equal is a **compile error**, not a constant `false`
+conversion's result, a native member's declared result on an operand of known type, …) and that can never be equal is a **compile error**, not a constant `false`
 ([P-33](design_principles.md#p-33-equality-between-declared-types-that-can-never-be-equal-is-a-compile-error),
 [language.md § Equality between declared types](language.md#equality-between-declared-types)). An operand of
 unknown or `any` type is compared at run time.

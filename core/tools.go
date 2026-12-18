@@ -954,6 +954,11 @@ func componentPart(from, key string) string {
 // parameter reads them (IntArg); another type raises conversion, with IntArg's hint where following it keeps the
 // value (int(f) of a whole float, int(s) of int text).
 func componentInt(from, to, key string, v Value) (int64, error) {
+	if key == "month" {
+		if e, ok := EnumOf(v); ok && e == CalendarMonth && v.Data != enumTypeOrdinal {
+			return int64(v.Data) + 1, nil // the month itself: its one counterpart (P-26), d.month() as answered
+		}
+	}
 	n, err := IntArg(to, key, v)
 	if err != nil {
 		e := componentsError(from, to, fmt.Sprintf("%s is %s, not an int", componentPart(from, key), DeclaredTypeName(v)))
@@ -1573,7 +1578,7 @@ func MissError(v Value, k Value, selector bool) error {
 			e.Hint = recordFieldHint(name)
 			return e
 		case moduleDefs[v.Type] != nil:
-			return newModuleNoMemberError(errs.KindInvalidSelector, v.Type, moduleName(v), name)
+			return newModuleNoMemberError(errs.KindInvalidSelector, v.Type, moduleName(v), name, false)
 		case v.Type == value.Dict:
 			e := errs.NewInvalidSelectorError(v.TypeName(), name) // a dict's selector reads members, never keys
 			e.Hint = dictSelectorHint(name)
@@ -1603,7 +1608,7 @@ func MissError(v Value, k Value, selector bool) error {
 		return e
 	case moduleDefs[v.Type] != nil:
 		name, _ := k.AsString()
-		return newModuleNoMemberError(errs.KindInvalidSelector, v.Type, moduleName(v), name) // m["name"] misses as m.name
+		return newModuleNoMemberError(errs.KindInvalidSelector, v.Type, moduleName(v), name, true) // m["name"] misses as m.name
 	}
 	return errs.NewKeyNotFoundError("index access", k.String(), v.TypeName())
 }

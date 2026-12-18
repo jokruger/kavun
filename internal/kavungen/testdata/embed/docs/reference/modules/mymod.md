@@ -12,6 +12,7 @@ The embedder's own module, beside Kavun's: a [gadget](../types/gadget.md)'s comp
 - [`double(int n) int`](#double)
 - [`gadget(int n) gadget`](#gadget)
 - [`index(level l) int`](#index)
+- [`reverse(mymod.shade s) mymod.shade`](#reverse)
 
 <a id="abs"></a>
 ### `abs(gadget g) int`
@@ -61,6 +62,17 @@ import("mymod").index(level.high)   // => 1
 import("mymod").index("high")       // Error: invalid_argument_type
 ```
 
+<a id="reverse"></a>
+### `reverse(mymod.shade s) mymod.shade`
+
+Answer the other [shade](../types/mymod_shade.md).
+
+```go
+m := import("mymod")
+m.reverse(m.shade.light)   // => mymod.shade.dark
+m.reverse("light")         // Error: invalid_argument_type
+```
+
 ## Constants
 
 - [`string label`](#label)
@@ -73,3 +85,7 @@ The module's label, a [`string`](https://github.com/jokruger/kavun/blob/main/doc
 ```go
 import("mymod").label   // => "embedded"
 ```
+
+## Enums
+
+- [`mymod.shade`](../types/mymod_shade.md) — `light`, `dark`: A shade a gadget is drawn in: the embedder module's own enum, named by its module.

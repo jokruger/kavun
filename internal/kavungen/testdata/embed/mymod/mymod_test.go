@@ -1,16 +1,18 @@
 package mymod_test
 
 import (
+	"bytes"
 	"errors"
 	"testing"
 
 	"github.com/jokruger/kavun"
+	"github.com/jokruger/kavun/core"
 	"github.com/jokruger/kavun/core/member"
 	"github.com/jokruger/kavun/errs"
 	"github.com/jokruger/kavun/vm"
 
 	"example.com/kavunembed/gadget"
-	_ "example.com/kavunembed/mymod"
+	"example.com/kavunembed/mymod"
 )
 
 // TestEmbedded runs a script over the generated code: the names bound, the type's table and the module registered.
@@ -72,5 +74,36 @@ func TestDeclaredResults(t *testing.T) {
 		if !ok || fi.Result != want || fi.Sig.Template() == "" {
 			t.Errorf("function %d: FuncInfo %+v, want the result %q", i, fi, want)
 		}
+	}
+}
+
+// TestModuleEnum: the module's own enum is named by its module — in type position as written, its elements through
+// the module — and travels in bytecode by reference: a decoded script's element is the registered one.
+func TestModuleEnum(t *testing.T) {
+	src := `m := import("mymod")
+mymod.shade s = m.reverse(m.shade.light)
+out = [s, s is mymod.shade, string(s), len(m.shade), m.shade("light")]`
+	c, err := kavun.NewScript([]byte(src), "out").Compile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	if err := c.Encode(&buf, nil); err != nil {
+		t.Fatal(err)
+	}
+	d, err := kavun.DecodeCompiled(&buf, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)); err != nil {
+		t.Fatal(err)
+	}
+	out, _ := d.Get("out")
+	if got, want := out.String(), `[mymod.shade.dark, true, "dark", 2, mymod.shade.light]`; got != want {
+		t.Fatalf("got %s, want %s", got, want)
+	}
+	xs, _ := out.AsArray()
+	if e, ok := core.EnumOf(xs[0]); !ok || e != mymod.Shade {
+		t.Fatalf("the decoded element is not of the registered enum: %v", xs[0])
 	}
 }

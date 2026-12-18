@@ -188,8 +188,9 @@ Where the compiler knows the types of both operands of `==` / `!=` and no value 
 the other, the comparison is a compile error, not a constant `false`. It knows the type of a literal (an f-string
 is a `string`, `a..b` a `range`), a typed variable, parameter, named result or rest (an `array`), an enum element (`status.pending`,
 `status(x)`), the result of a builtin function called by its name when one type list declares it (`int(x)`,
-`string(x)`, `len(xs)`), `!x`, a comparison, `in`, `&&` / `||` (a `bool`), and a conditional value whose branches it
-knows (either type).
+`string(x)`, `len(xs)`), the result of a native member called on an operand whose one type it knows, when one type
+list declares it (`d.month()` on a `date d` or a date literal is a `calendar.month`), `!x`, a comparison, `in`,
+`&&` / `||` (a `bool`), and a conditional value whose branches it knows (either type).
 
 ```go
 int n = 10
@@ -197,6 +198,7 @@ string s = "10"
 n == s             // Compile Error: '==' compares int with string: a value of one is never equal to a value of the other
 n == int(s)        // true -- the conversion is written
 n == undefined     // Compile Error: '==' compares int with undefined: … -- a typed variable without '?' holds a value
+d"2026-12-19".month() == 12   // Compile Error: '==' compares calendar.month with int: … (hint: compare the number: …)
 int ?m
 m == undefined     // true -- '?' may hold no value
 x := 10
@@ -453,7 +455,7 @@ there are no element types, no shapes, no function signatures. An array is decla
 | `bool int float decimal byte rune string runes bytes array dict record range date time uuid regex error function module` | the builtin types, spelled as `type_name` answers them |
 | `fs.file`, `rand.generator`, `fin.year_fraction`, … | a type a builtin module owns, by its full name — whether or not the script imports the module, and whatever name it imports it under |
 | a host type's name | a type the embedding host registered, under its one name ([extending_types.md](extending_types.md)) |
-| an enum's name | an enum the script declared, `type status = enum { … }`, or a builtin one (`rounding`, a host's) ([§ Enums](#enums)): its elements only |
+| an enum's name | an enum the script declared, `type status = enum { … }`, or a builtin one (`rounding`, a module's `calendar.month`, a host's) ([§ Enums](#enums)): its elements only |
 | `any` | no contract: any value, `undefined` included; nothing is converted. It takes no other type (`any \| int` is a compile error) |
 | `undefined` | only as a function's whole result declaration: it returns no value ([§ Results](#results)). Never listed with other types, never the type of a variable or a parameter |
 
@@ -658,6 +660,46 @@ rounding r = rounding.floor                  // a typed slot, as for a script's 
 The name is a type's, so no type statement takes it (`type rounding = …` is a compile error). A variable, a
 parameter or a host binding of the name hides the enum's forms in its scope — `rounding := 5` makes `rounding.up` a
 read of the variable — while the name in a type position (`rounding r`, `func(rounding m)`) is always the enum.
+
+#### Module enums
+
+An enum may belong to a builtin module, and then its name is the module's name, a dot and its own:
+`calendar.month`. A host's module may declare its own the same way ([embedding.md](embedding.md#enums)). Kavun's:
+
+| enum | elements | what takes it |
+| --- | --- | --- |
+| [`calendar.month`](reference/types/calendar_month.md) | `january` … `december` | answered by `d.month()` / `t.month()`; `calendar.month_number(m)`, `calendar.month_of(n)` |
+| [`calendar.weekday`](reference/types/calendar_weekday.md) | `monday` … `sunday` (ISO order) | answered by `d.weekday()` / `t.weekday()`; `calendar.weekday_number(w)`, `calendar.weekday_of(n)` |
+| [`calendar.frequency`](reference/types/calendar_frequency.md) | `annual` `semiannual` `quarterly` `monthly` `weekly` `daily` | `calendar.per_year(f)` |
+| [`calendar.month_step`](reference/types/calendar_month_step.md) | `clamp` `keep_month_end` | the end-of-month rule of `add_months`, `add_years`, `months_since` |
+
+In a type position the name is written as it is, with no import (`calendar.month m`, `func(calendar.weekday w)`,
+`x is calendar.month`). Its elements and the other forms above are reached through the module, which the compiler
+has to see: a variable declared `x := import("calendar")` (or `module x = import("calendar")`) — under any name —
+and never stored into after its declaration, or the import written in place. A declaration of the same name
+elsewhere (a parameter, a loop variable, an inner `x := 3`) is another variable and changes nothing. Which forms
+the compiler sees is decided on the source as written, so it is the same at every optimization level: a copy
+`m := cal` is a module value it does not see, even where an optimization would replace `m` by `cal`.
+
+```go
+cal := import("calendar")
+cal.month.may                                // its text is `may`; a container's render names the enum: calendar.month.may
+cal.month("may")                             // text -> element, as rounding(s)
+len(cal.weekday)                             // 7
+for name, f in cal.frequency { }             // every form of an enum
+import("calendar").month_step.clamp          // the import in place
+calendar.month m = d"2026-05-01".month()     // a type position: no import needed
+calendar.weekday_number(d"2026-12-19".weekday())   // 6, with calendar := import("calendar")
+```
+
+The enum as a value is a compile error (`x := cal.month`, `cal.?month`, as `x := rounding`), and so is an
+assignment into an element (`cal.month.may = 1`). A module variable an enum is read through and that is also stored
+into (before the read or after it) is a compile error, and so is a destructuring target naming an enum (`month,
+weekday := import("calendar")`); their hint writes the enum through a module variable visible there, or binds
+the module under its own name when that name is free in the file, or else writes the import in place. A module value
+the compiler cannot see — a parameter, a copy — has no member of the enum's name: reading one raises, with the hint
+to read it through the import in place. A module exports no function named like one of its enums, and no type
+statement takes a module's name (`type calendar = …` is a compile error).
 
 ### Conditional assignment (`?=`)
 

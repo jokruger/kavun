@@ -210,7 +210,24 @@ func (c *Compiler) compileExpression(node ast.Expression, name string) (err erro
 	case *expression.Selector: // selector on RHS side
 		c.markOperandCalls(node.Expr)
 		if sym := c.enumNamed(node.Expr); sym != nil {
+			if inner, ok := node.Expr.(*expression.Selector); ok {
+				c.noteModuleRead(inner.Expr, "."+node.Sel.(*scalar.String).Value)
+			}
 			return c.compileEnumElement(node, sym) // status.pending
+		}
+		if sym := c.enumNamed(node); sym != nil {
+			return c.enumValueError(node, sym) // `x := calendar.month`: a module's enum is no value either
+		}
+		if err := c.softModuleEnum(node); err != nil {
+			return err // `cal.?month`: no value either
+		}
+		if inner, ok := node.Expr.(*expression.Selector); ok && !node.Soft {
+			if err := c.moduleEnumThroughValue(inner, "."+node.Sel.(*scalar.String).Value); err != nil {
+				return err // cal.month.may, cal assigned again: the hint writes the element
+			}
+		}
+		if err := c.moduleEnumThroughValue(node, ""); err != nil {
+			return err
 		}
 		if err = c.CompileNode(node.Expr); err != nil {
 			return err
@@ -302,6 +319,13 @@ func (c *Compiler) compileExpression(node ast.Expression, name string) (err erro
 
 	case *expression.MethodCall:
 		c.markOperandCalls(node.Object)
+		if call, sym := c.enumMethodCall(node); sym != nil {
+			c.noteModuleRead(node.Object, "(s)")
+			return c.compileEnumConvert(call, sym) // cal.month(s): a module's enum's conversion
+		}
+		if err := c.moduleEnumThroughValue(enumMethodSelector(node), "(s)"); err != nil {
+			return err
+		}
 		if node.Soft {
 			return c.compileSoftMethodCall(node)
 		}
@@ -2002,6 +2026,9 @@ func (c *Compiler) compileAssignStmt(node ast.Node, opPos core.Pos, lhs, rhs []a
 		if slot := softTarget(l); slot != nil {
 			return c.errorf(slot, "cannot assign to the soft slot %s: '?' marks a read only", l.String())
 		}
+		if err := c.enumElementWrite(l); err != nil {
+			return err // status.a = 1, cal.month.may = 1
+		}
 	}
 	numLHS, numRHS := len(lhs), len(rhs)
 	// a typed declaration of one name (`int x = e`, `int ?x`): the name, declared with its type
@@ -2137,6 +2164,9 @@ func (c *Compiler) compileAssignStmt(node ast.Node, opPos core.Pos, lhs, rhs []a
 	symbol = c.defineAssignSymbolIfNeeded(ident, op, isFunc, symbol)
 	if declTS != nil {
 		symbol.Type = declTS
+	}
+	if op == tokens.Define {
+		c.markModuleVariable(symbol, rhs[0]) // `cal := import("calendar")`, `module cal = import("calendar")`
 	}
 
 	switch op {
@@ -2709,6 +2739,11 @@ func (c *Compiler) defineAssignSymbolIfNeeded(ident string, op token.Token, isFu
 // emitStoreForSymbol emits the store/define instruction for symbol, matching its scope (global/local/free) and,
 // for locals, whether this is the local's first definition or a later assignment.
 func (c *Compiler) emitStoreForSymbol(node ast.Node, symbol *Symbol, op token.Token) error {
+	if op != tokens.Define {
+		if err := c.moduleVarStored(node, symbol); err != nil {
+			return err // a module variable an enum was read through: stored into after the read
+		}
+	}
 	var err error
 	switch symbol.Scope {
 	case ScopeGlobal:
@@ -2829,6 +2864,16 @@ func (c *Compiler) compileUnpackStmt(node ast.Node, lhs, rhs []ast.Expression, o
 	// import("<builtin module>") on the right (compiling it checked the grant): its names are known now, so a miss
 	// of a strict name or a named rest is a compile error; the VM keeps the same checks, as raises, for every other
 	// module value
+	if module := c.importedModule(rhs[0]); module != "" && c.checksLiterals() {
+		for i, t := range targets {
+			if t.Name == "" || t.Kind == core.UnpackRest {
+				continue
+			}
+			if en, ok := core.LookupEnum(module + "." + t.Name); ok { // `month, weekday := import("calendar")`: an enum is no value
+				return c.errorHint(lhs[i], c.moduleEnumHint(en, ""), moduleEnumTargetMsg, t.Name, module)
+			}
+		}
+	}
 	if imp, ok := rhs[0].(*expression.Import); ok {
 		if def, ok := core.LookupModule(imp.ModuleName); ok {
 			for i, t := range targets {
@@ -3207,6 +3252,8 @@ func (c *Compiler) fork(file *ast.SourceFile, modulePath string, symbolTable *Sy
 	child.parent = c                        // parent to set to current compiler
 	child.funcNames = c.funcNames
 	child.recordNames = c.recordNames
+	child.moduleForms = c.moduleForms
+	child.usage = c.usage
 	child.allowAll = c.allowAll
 	child.allowFileImport = c.allowFileImport
 	child.importRoot = c.importRootDir()
@@ -3255,9 +3302,13 @@ func (c *Compiler) validatePreOptimization(file *ast.SourceFile, modulePath, mod
 	if c.funcNames == nil {
 		c.funcNames = make(map[*expression.Function]string)
 	}
+	if c.moduleForms == nil {
+		c.moduleForms = make(map[ast.Node]string)
+	}
 	shadow := c.newShadowCompiler(file, modulePath, symbolTable, isFile)
 	shadow.moduleName = moduleName
 	shadow.funcNames = c.funcNames
+	shadow.moduleForms = c.moduleForms
 	shadow.recordNames = true
 	return shadow.CompileNode(node)
 }

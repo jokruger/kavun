@@ -170,6 +170,21 @@ func (c *Compiler) Optimize(node ast.Node) (ast.Node, error) {
 	if c.oc == nil || c.oc.MaxPasses <= 0 {
 		return node, nil
 	}
+	if c.moduleForms == nil {
+		// no pre-optimization compile recorded the module-enum forms of the AST as written (a caller that optimizes
+		// and compiles by itself): record them now, so the compile of the optimized AST decides them as written too.
+		// Its compile errors are the caller's to see, from the compile it runs.
+		c.moduleForms = make(map[ast.Node]string)
+		if c.funcNames == nil {
+			c.funcNames = make(map[*expression.Function]string)
+		}
+		shadow := c.newShadowCompiler(c.file, c.modulePath, snapshotGlobals(c.symbolTable), false)
+		shadow.moduleName = c.moduleName
+		shadow.moduleForms = c.moduleForms
+		shadow.funcNames = c.funcNames
+		shadow.recordNames = true
+		_ = shadow.CompileNode(node)
+	}
 
 	var err error
 	var changed bool

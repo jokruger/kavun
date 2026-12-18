@@ -211,7 +211,7 @@ func moduleTypeCallNamedMethod(vm VM, v Value, name string, args []Value) (Value
 	if id := member.Lookup(name); id != member.Unknown && int(id) < len(d.Methods) && d.Methods[id].Fn != nil {
 		return d.Methods[id].Call(vm, v, id, args)
 	}
-	return Undefined, newModuleNoMemberError(errs.KindInvalidMethod, v.Type, moduleName(v), name)
+	return Undefined, newModuleNoMemberError(errs.KindInvalidMethod, v.Type, moduleName(v), name, false)
 }
 
 // m["name"] reads the member name, as m.name does; a name the module does not have is the miss. Only a string is
@@ -250,10 +250,11 @@ func moduleTypeAssignIndexMany(v Value, keys []Value, vals []Value) error {
 }
 
 // newModuleNoMemberError is a module's miss, as a selector (kind invalid_selector) or a call (invalid_method), of
-// module t named module; its hint is moduleMemberHint's.
-func newModuleNoMemberError(kind string, t uint8, module string, name string) *errs.Error {
+// module t named module — read by name (m.name, m.name(…)) or by key (index: m["name"], m.(a, b)); its hint is
+// moduleMemberHint's.
+func newModuleNoMemberError(kind string, t uint8, module string, name string, index bool) *errs.Error {
 	e := errs.NewRecoverableError(kind, fmt.Sprintf("module '%s' has no member '%s'", module, name))
-	e.Hint = moduleMemberHint(t, module, name, kind == errs.KindInvalidMethod)
+	e.Hint = moduleMemberHint(t, module, name, kind == errs.KindInvalidMethod, index)
 	return e
 }
 

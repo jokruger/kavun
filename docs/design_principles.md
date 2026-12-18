@@ -946,13 +946,14 @@ freeze(src).slice_view(0, 3).push_in_place(4) // raises not_mutable
 **Rule.** At run time `==` between values of types that are never equal answers `false` (`!=` `true`) — a value
 is simply not equal to an unrelated one. At compile time, `==` / `!=` between two operands whose types the compiler
 knows — a literal or a range `a..b`, a typed variable, parameter, named result or rest, an enum element or conversion, the declared
-result of a builtin called by its name, `!x` / a comparison / `&&` / `||` (a `bool`), a conditional value whose
-branches it knows — and which can never hold equal values is a compile error. "Can never be equal" is the run-time
+result of a builtin called by its name or of a native member called on an operand of one known type (`d.month()` on
+a `date d`), `!x` / a comparison / `&&` / `||` (a `bool`), a conditional value whose branches it knows — and which
+can never hold equal values is a compile error. "Can never be equal" is the run-time
 relation read by type, nothing invented: the numbers (`bool`, `byte`, `rune`, `int`, `float`, `decimal`) together,
 the text (`string`, `runes`, `bytes`) together and with `rune` / `byte`, `dict` with `record`, every other type with
 itself only, an enum's element with the same enum's (identity, not name). A slot declared without `?` never holds
 `undefined`, so comparing it with `undefined` is refused too. Where either type is unknown or `any` — an untyped
-`x := …`, an element, a call of a script function or a member — run time decides, as before; a function keeps its
+`x := …`, an element, a call of a script function, a member called on an operand of unknown type — run time decides, as before; a function keeps its
 own rule (P-23), and a module and a host type are not checked. The check reads the source as written: the same at
 every optimization level, wherever the comparison is written.
 

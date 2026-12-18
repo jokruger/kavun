@@ -400,7 +400,9 @@ func TestModuleFailuresRaise(t *testing.T) {
 		{"hex.decode", `h := import("hex"); h.decode("zz")`, "conversion", "(hex.decode)"},
 		{"fin.payment", `f := import("fin"); f.payment(0.05d, 0, 1000, 0, "arrears", 2, rounding.half_even)`, "invalid_value", "(fin.payment)"},
 		{"fin.irr", `f := import("fin"); f.irr([-100, -50], 10, rounding.half_even)`, "not_found", "(fin.irr)"},
-		{"fin.per_year", `f := import("fin"); f.per_year("fortnightly")`, "invalid_value", "(fin.per_year)"},
+		{"calendar.per_year", `c := import("calendar"); c.per_year("monthly")`, "invalid_argument_type", "(calendar.per_year)"},
+		{"calendar.month_of", `c := import("calendar"); c.month_of(0)`, "invalid_value", "(calendar.month_of)"},
+		{"calendar.weekday_of", `c := import("calendar"); c.weekday_of(8)`, "invalid_value", "(calendar.weekday_of)"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -764,7 +766,9 @@ func TestRetiredModuleFunctions(t *testing.T) {
 		"math": {"min", "max", "abs", "is_nan", "is_inf", "signbit", "sqrt", "pow", "exp", "log", "log2", "log10",
 			"floor", "ceil", "trunc", "copy_sign", "mod"},
 		// the type tests became the syntax x is fin.year_fraction, …
-		"fin": {"is_year_fraction", "is_tiered_rates", "is_tiered_charges", "is_dated_rates", "is_dated_charges"},
+		"fin": {"is_year_fraction", "is_tiered_rates", "is_tiered_charges", "is_dated_rates", "is_dated_charges",
+			// moved to the module calendar: calendar.per_year(calendar.frequency.monthly)
+			"per_year"},
 	}
 	for module, names := range retired {
 		for _, name := range names {
@@ -780,11 +784,35 @@ func TestRetiredModuleFunctions(t *testing.T) {
 
 // A removed fin function leaves its slot empty for good and its member id retired: no fin function takes either
 // again (fin.RetiredSlots; the slots are frozen as the builtins' are).
+// TestBuiltinModuleNames pins core/value's table of the builtin modules' names (what refuses an embedder's enum named
+// under a builtin module whatever registers first) against the modules registered: both ways, with their ids.
+func TestBuiltinModuleNames(t *testing.T) {
+	n := 0
+	for _, name := range core.ModuleNames() {
+		def, _ := core.LookupModule(name)
+		if def.Type >= value.FirstUserDefinedType {
+			continue
+		}
+		n++
+		id, ok := value.BuiltinModuleID(name)
+		require.True(t, ok && id == def.Type, "%s: %d %v", name, id, ok)
+	}
+	for _, name := range []string{"base64", "clock", "exec", "fin", "fs", "hex", "io", "json", "math", "os", "path", "rand", "uuid", "regex", "calendar"} {
+		require.True(t, value.IsBuiltinModuleName(name), name)
+	}
+	require.Equal(t, 15, n)
+}
+
 func TestRetiredFinSlots(t *testing.T) {
 	retired := fin.RetiredSlots()
-	require.True(t, len(retired) == 5, "the type tests: %d", len(retired))
+	require.True(t, len(retired) == 6, "the type tests and per_year: %d", len(retired))
 	for slot, name := range retired {
 		require.True(t, core.BuiltinFunctions[uint64(value.ModuleFin)*core.ModuleSlotSize+slot] == nil, "slot %d (%s) is taken again", slot, name)
+		if name == "per_year" { // moved: calendar answers the name, so its id stays bound
+			def, _ := core.LookupModule("calendar")
+			require.True(t, def.HasMember(name) && member.Lookup(name) != member.Unknown, name)
+			continue
+		}
 		require.True(t, member.Lookup(name) == member.Unknown, name)
 	}
 }

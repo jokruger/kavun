@@ -160,7 +160,7 @@ func timeFloat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // Answer a record of the parts the instant can be rebuilt from.
 //
 // Answers a record of exactly the parts the instant can be rebuilt from; the computed accessors
-// (`week_day`, `month_name`, `zone_name`) stay their own members. A value viewed in a named zone also carries
+// (`weekday`, `month_name`, `zone_name`) stay their own members. A value viewed in a named zone also carries
 // `zone`; UTC and fixed offsets are fully described by `zone_offset`:
 //
 // ```go
@@ -179,7 +179,7 @@ func timeFloat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 func timeComponents(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*time.Time)(v.Ptr)
 	// the constitutive parts only — the minimal set the instant can be rebuilt
-	// from; computed accessors (week_day, month_name, zone_name) stay their own
+	// from; computed accessors (weekday, month_name, zone_name) stay their own
 	_, off := o.Zone()
 	parts := map[string]Value{
 		"year":        IntValue(int64(o.Year())),
@@ -266,17 +266,18 @@ func timeYear(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return IntValue(int64(o.Year())), nil
 }
 
-// Answer the month, 1–12 (January is 1).
+// Answer the month in the value's own zone, a [`calendar.month`](kavun:type/calendar.month).
 //
 // ```go
 // t := t"2026-08-29T15:04:05.123456789Z"
-// t.month()            // => 8 — January is 1
+// t.month()            // => calendar.month.august
+// import("calendar").month_number(t.month())   // => 8 — its number, January is 1
 // ```
 //
-//kavun:member month pure func() int
+//kavun:member month pure func() calendar.month
 func timeMonth(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*time.Time)(v.Ptr)
-	return IntValue(int64(o.Month())), nil
+	return MonthValue(int(o.Month())), nil
 }
 
 // Answer the day of the month.
@@ -404,17 +405,18 @@ func timeUnixNano(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return IntValue(o.UnixNano()), nil
 }
 
-// Answer the day of the week, 0 (Sunday) … 6 (Saturday).
+// Answer the day of the week in the value's own zone, a [`calendar.weekday`](kavun:type/calendar.weekday).
 //
 // ```go
 // t := t"2026-08-29T15:04:05.123456789Z"
-// t.week_day()         // => 6 — Sunday is 0 … Saturday is 6
+// t.weekday()          // => calendar.weekday.saturday
+// import("calendar").weekday_number(t.weekday())   // => 6 — its ISO number, Monday is 1 … Sunday is 7
 // ```
 //
-//kavun:member week_day pure func() int
-func timeWeekDay(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+//kavun:member weekday pure func() calendar.weekday
+func timeWeekday(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*time.Time)(v.Ptr)
-	return IntValue(int64(o.Weekday())), nil
+	return WeekdayValue(o.Weekday()), nil
 }
 
 // Answer the 1-based day of the year.
@@ -447,11 +449,11 @@ func timeMonthName(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 //
 // ```go
 // t := t"2026-08-29T15:04:05.123456789Z"
-// t.week_day_name()    // => "Saturday"
+// t.weekday_name()     // => "Saturday"
 // ```
 //
-//kavun:member week_day_name pure func() string
-func timeWeekDayName(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+//kavun:member weekday_name pure func() string
+func timeWeekdayName(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*time.Time)(v.Ptr)
 	return NewStringValue(o.Weekday().String()), nil
 }
@@ -558,19 +560,21 @@ func timeAddDays(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return NewTimeValue(t), nil
 }
 
-// Move by `n` calendar months in the value's own zone, keeping the wall clock, with the end-of-month `rule`.
+// Move by `n` calendar months in the value's own zone, keeping the wall clock, with the end-of-month rule `step`.
 //
 // `add_days`, `add_months` and `add_years` move the **calendar** day in the value's own zone and keep the wall
-// clock. The end-of-month rule is required — `"clamp"` or `"last_day"`, with no default — and only matters when
-// the start is a month end:
+// clock. The end-of-month rule is required — a [`calendar.month_step`](kavun:type/calendar.month_step), `clamp` or
+// `keep_month_end`, with no default — and only matters when the start is a month end:
 //
 // ```go
-// t"2026-01-31T10:00:00Z".add_months(1, "clamp")      // => time("2026-02-28T10:00:00Z")
-// t"2026-04-30T10:00:00Z".add_months(1, "clamp")      // => time("2026-05-30T10:00:00Z")
-// t"2026-04-30T10:00:00Z".add_months(1, "last_day")   // => time("2026-05-31T10:00:00Z") — month end stays month end
-// t"2023-02-28T00:00:00Z".add_years(1, "last_day")    // => time("2024-02-29T00:00:00Z")
-// t"2026-12-31T23:59:59Z".add_days(1)                 // => time("2027-01-01T23:59:59Z")
-// t"2026-01-31T10:00:00Z".add_months(1)               // Error: wrong_num_arguments — state the rule
+// calendar := import("calendar")
+// clamp, keep := calendar.month_step.clamp, calendar.month_step.keep_month_end
+// t"2026-01-31T10:00:00Z".add_months(1, clamp)   // => time("2026-02-28T10:00:00Z")
+// t"2026-04-30T10:00:00Z".add_months(1, clamp)   // => time("2026-05-30T10:00:00Z")
+// t"2026-04-30T10:00:00Z".add_months(1, keep)    // => time("2026-05-31T10:00:00Z") — month end stays month end
+// t"2023-02-28T00:00:00Z".add_years(1, keep)     // => time("2024-02-29T00:00:00Z")
+// t"2026-12-31T23:59:59Z".add_days(1)            // => time("2027-01-01T23:59:59Z")
+// t"2026-01-31T10:00:00Z".add_months(1)          // Error: wrong_num_arguments — state the rule
 // ```
 //
 // The kept wall clock follows the one-instant rule: landing in a daylight-saving gap or overlap **raises**.
@@ -583,7 +587,7 @@ func timeAddDays(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // a.utc().add_days(1)    // => time("2026-03-29T01:30:00Z") — exactly 24h later, in UTC
 // ```
 //
-//kavun:member add_months pure func(int n, string rule) time
+//kavun:member add_months pure func(int n, calendar.month_step step) time
 func timeAddMonths(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*time.Time)(v.Ptr)
@@ -591,7 +595,7 @@ func timeAddMonths(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	if err != nil {
 		return Undefined, err
 	}
-	rule, err := EOMRuleArg(name, "rule", args[1])
+	rule, err := monthStepArg(name, "step", args[1])
 	if err != nil {
 		return Undefined, err
 	}
@@ -602,10 +606,10 @@ func timeAddMonths(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return NewTimeValue(t), nil
 }
 
-// Move by `n` calendar years in the value's own zone, keeping the wall clock, with the end-of-month `rule`; see
+// Move by `n` calendar years in the value's own zone, keeping the wall clock, with the end-of-month rule `step`; see
 // [`add_months`](#add_months).
 //
-//kavun:member add_years pure func(int n, string rule) time
+//kavun:member add_years pure func(int n, calendar.month_step step) time
 func timeAddYears(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*time.Time)(v.Ptr)
@@ -614,7 +618,7 @@ func timeAddYears(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	if err != nil {
 		return Undefined, err
 	}
-	rule, err := EOMRuleArg(name, "rule", args[1])
+	rule, err := monthStepArg(name, "step", args[1])
 	if err != nil {
 		return Undefined, err
 	}

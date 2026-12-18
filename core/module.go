@@ -238,6 +238,11 @@ func (b *ModuleBuilder) Register() error {
 	if _, ok := registeredEnums[name]; ok {
 		return errs.NewHostError(fmt.Sprintf("(module %s) the name is a registered enum's", name))
 	}
+	for _, e := range ModuleEnums(name) { // the module's enums (name.x): an export of the name x would hide one
+		if _, own, _ := strings.Cut(e.name, "."); b.has(own) {
+			return errs.NewHostError(fmt.Sprintf("(module %s) %q is the name of its enum %s", name, own, e.name))
+		}
+	}
 	if t >= value.FirstUserDefinedType && (typeOwners[t] != nil || embedderTypes[t]) {
 		return errs.NewHostError(fmt.Sprintf("(module %s) type id %d is already a registered type", name, t))
 	}

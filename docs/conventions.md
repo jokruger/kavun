@@ -255,7 +255,7 @@ The directive kinds:
 | `//kavun:fn <name> slot=<n> pure\|impure func(<params>) <result>` | on the module function body | one module function |
 | `//kavun:const <type> <name>` | on the package-level `var` holding the value, in the module package | one module constant |
 | `//kavun:names` | on a package-level `var` holding a `map[member.ID]string{Key: "name", …}` literal | an embedder's member names |
-| `//kavun:enum <name> <element> …` | on a package-level `var X *core.Enum` with no value | a builtin enum (`rounding`, an embedder's): the generated `init()` registers it into `X`; its doc block is the type's page, the elements listed under `## Elements` |
+| `//kavun:enum <name> <element> …` | on a package-level `var X *core.Enum` with no value | a builtin enum (`rounding`, a module's `calendar.month`, an embedder's): the generated `init()` registers it into `X`; its doc block is the type's page, the elements listed under `## Elements` |
 
 **A native function is declared with the header a script function has**, parsed by the compiler's parser
 (`parser.ParseFuncHeader`): `func`, the parameter list with each parameter's type, and the result declaration after
@@ -399,8 +399,9 @@ an indented line outside a fenced block, a `~~~` fence, a `go` fence with anythi
 that is not `pure` `func([T ?default]) T ?value`, `T` its own name; a declaration that is no function header, and in
 a header everything listed above it; and on links (below): a relative link, a `kavun:` link that names
 nothing the run declares, and a root-block heading whose anchor is an entry's name on the same page. A
-`//kavun:enum` stops it too when its name is malformed, dotted (a module's enum, which no module declares yet), a
-keyword or another type's of the run, when it lists no element, an element twice, `_`, a keyword or a name that is
+`//kavun:enum` stops it too when its name is malformed, dotted outside its module's package (a module's enum,
+`calendar.month`, is declared beside the module — core's own excepted — and needs that module declared, not exporting
+a function of the enum's own name), a part of it a keyword, or another type's of the run, when it lists no element, an element twice, `_`, a keyword or a name that is
 not lowercase snake_case, and when it is not on a package-level `var` of one name with no value.
 
 Lists are single-level, and a list must be followed by a blank line: an unindented line right after a list item

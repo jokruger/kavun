@@ -1127,7 +1127,7 @@ Parse the text as a `date` under a layout; text the layout does not read raises 
 [date](date.md)); the default — a `date`, or `undefined` — comes after the layout.
 
 ```go
-"29/08/2026".parse_date("%d/%m/%Y").month()   // => 8
+"29/08/2026".parse_date("%d/%m/%Y").month()   // => calendar.month.august
 ```
 
 <a id="parse_time"></a>

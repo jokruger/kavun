@@ -2,6 +2,7 @@ package compiler
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/jokruger/kavun/ast"
 	"github.com/jokruger/kavun/ast/expression"
@@ -74,13 +75,276 @@ func (c *Compiler) checkEnum(sc *aliasScope, i int) error {
 }
 
 // enumNamed answers the enum symbol e names — an identifier resolving to an enum declaration, or to a registered
-// enum (rounding) no scope hides — and nil for any other expression.
+// enum (rounding) no scope hides; or a module's enum named through a module the compiler can see (`m.month`, m a
+// module variable: staticModule) — and nil for any other expression.
 func (c *Compiler) enumNamed(e ast.Expression) *Symbol {
-	id, ok := e.(*expression.Identifier)
+	switch e := e.(type) {
+	case *expression.Identifier:
+		return c.enumSymbol(e.Name)
+	case *expression.Selector:
+		if e.Soft {
+			return nil
+		}
+		if en := c.moduleEnum(e, e.Expr, e.Sel.(*scalar.String).Value); en != nil {
+			return moduleEnumSymbol(en)
+		}
+	}
+	return nil
+}
+
+// moduleEnumSymbol is the symbol of no scope's that stands for a module's enum named through its module.
+func moduleEnumSymbol(en *core.Enum) *Symbol {
+	return &Symbol{Name: en.Name(), Scope: ScopeAlias, Index: -1, Alias: []string{en.Name()}, Enum: en}
+}
+
+// Module enums. A builtin module's enum (calendar.month, registered by core) or an embedder module's is named by the
+// module and its own name. In type position the name is written as it is (`calendar.month m`: no import). Its
+// elements and namespace forms are reached through the module, which the compiler must see — until a module name is
+// a namespace of its own, it sees two forms (staticModule):
+//
+//	import("calendar").month.january     the import written in place
+//	cal.month.january                    cal declared `cal := import("calendar")` (any name, typed or not) and that
+//	                                     variable never assigned again — a shadowing declaration is another variable
+//
+// The decision is made on the AST as written — by the O0 compile, or by the pre-optimization compile of an optimizing
+// one, which records it per node (moduleForms) for the compile of the optimized AST to read — so a rewrite (a copy
+// propagated, a conditional folded into an import) never changes it: every level answers the same.
+//
+// Read through a module variable assigned again, an enum is refused at compile time (the read, or the write after
+// it); read through any other module value — a parameter, a copy — the module has no member of the name, and the read
+// raises. A destructuring target naming an enum (`month, weekday := import("calendar")`) is refused: an enum is no
+// value. Every compile-time hint writes the form that works here (moduleEnumRef).
+
+// moduleVar is what the compiler knows of a variable declared from an import of a builtin module (`cal :=
+// import("calendar")`): shared by the variable's symbol and every closure's free copy of it, so a write anywhere is
+// seen by every read.
+type moduleVar struct {
+	module  string     // the module's name
+	read    *core.Enum // the first enum read through the variable; nil before
+	rest    string     // what followed that read: its element (`.may`), its conversion (`(s)`), or nothing
+	written bool       // the variable was stored into after its declaration
+}
+
+// The refusals of a module's enum read through a module variable assigned again.
+const (
+	moduleEnumReassignedMsg = "'%s' is assigned again: the enum %s is reached only through a module variable never assigned after its import"
+	moduleEnumWrittenMsg    = "'%s' is assigned again, but the enum %s is read through it: an enum is reached only through a module variable never assigned after its import"
+	moduleEnumTargetMsg     = "'%s' is an enum of module '%s': an enum is no value, and destructuring takes values"
+	enumElementWriteMsg     = "cannot assign to %s: an element of enum '%s' is a constant"
+)
+
+// moduleEnum answers the enum `recv.name` names when recv is a module the compiler sees (staticModule, the decision
+// recorded for key) and name one of its enums; nil otherwise. A read through a module variable is noted on it, so a
+// later store into the variable is refused (moduleVarStored).
+func (c *Compiler) moduleEnum(key ast.Node, recv ast.Expression, name string) *core.Enum {
+	module := c.staticModule(key, recv)
+	if module == "" {
+		return nil
+	}
+	en, ok := core.LookupEnum(module + "." + name)
 	if !ok {
 		return nil
 	}
-	return c.enumSymbol(id.Name)
+	if mv := c.moduleVarOf(recv); mv != nil && mv.read == nil && c.checksLiterals() {
+		mv.read = en
+	}
+	return en
+}
+
+// staticModule answers the builtin module recv is at compile time — `import("m")` written in place, or a module
+// variable never assigned again — for the form at key. The compile of the optimized AST reads the decision the
+// compile of the AST as written recorded for key (moduleForms): what a rewrite made of recv does not count.
+func (c *Compiler) staticModule(key ast.Node, recv ast.Expression) string {
+	if c.moduleForms != nil && !c.recordNames {
+		return c.moduleForms[key]
+	}
+	m := ""
+	if imp, ok := unparen(recv).(*expression.Import); ok {
+		if def, ok := core.LookupModule(imp.ModuleName); ok {
+			m = def.Name
+		}
+	} else if mv := c.moduleVarOf(recv); mv != nil && !mv.written {
+		m = mv.module
+	}
+	if m != "" && c.moduleForms != nil {
+		c.moduleForms[key] = m
+	}
+	return m
+}
+
+// moduleVarOf answers the module variable e names (an identifier, parenthesized or not), nil for anything else.
+func (c *Compiler) moduleVarOf(e ast.Expression) *moduleVar {
+	id, ok := unparen(e).(*expression.Identifier)
+	if !ok {
+		return nil
+	}
+	if sym, _, ok := c.symbolTable.Lookup(id.Name); ok {
+		return sym.ModVar
+	}
+	return nil
+}
+
+// unparen answers e without the parentheses written around it.
+func unparen(e ast.Expression) ast.Expression {
+	for {
+		p, ok := e.(*expression.Parenthesis)
+		if !ok {
+			return e
+		}
+		e = p.Expr
+	}
+}
+
+// importedModule answers the builtin module e holds as written: the import in place, or a module variable whether
+// or not it is assigned again — what a refusal of an enum read through it names. "" for anything else.
+func (c *Compiler) importedModule(e ast.Expression) string {
+	if imp, ok := unparen(e).(*expression.Import); ok {
+		if def, ok := core.LookupModule(imp.ModuleName); ok {
+			return def.Name
+		}
+		return ""
+	}
+	if mv := c.moduleVarOf(e); mv != nil {
+		return mv.module
+	}
+	return ""
+}
+
+// enumMethodCall answers `m.month(s)` — parsed as a member call of m — as the call of the enum it names, when m is a
+// module the compiler sees (staticModule, decided for the member call) and month one of its enums: the conversion,
+// compiled as `status(s)` is. nil for any other member call, and for a soft one (`m.?month(s)`: a soft read is no
+// enum's).
+func (c *Compiler) enumMethodCall(node *expression.MethodCall) (*expression.Call, *Symbol) {
+	if node.Soft {
+		return nil, nil
+	}
+	en := c.moduleEnum(node, node.Object, node.MethodName)
+	if en == nil {
+		return nil, nil
+	}
+	sel := enumMethodSelector(node)
+	return &expression.Call{Func: sel, LParen: node.LParen, Args: node.Args, Ellipsis: node.Ellipsis, RParen: node.RParen}, moduleEnumSymbol(en)
+}
+
+// enumMethodSelector answers the selector a member call names, `m.month` of `m.month(s)`.
+func enumMethodSelector(node *expression.MethodCall) *expression.Selector {
+	return &expression.Selector{Expr: node.Object, Sel: &scalar.String{Value: node.MethodName, ValuePos: node.MethodPos, Literal: node.MethodName}}
+}
+
+// markModuleVariable records on sym, just declared `name := e` or `T name = e`, the builtin module e imports when e
+// is `import("m")` (parenthesized or not): the variable is a module variable until a store into it.
+func (c *Compiler) markModuleVariable(sym *Symbol, e ast.Expression) {
+	if sym == nil {
+		return
+	}
+	imp, ok := unparen(e).(*expression.Import)
+	if !ok {
+		return
+	}
+	if def, ok := core.LookupModule(imp.ModuleName); ok {
+		sym.ModVar = &moduleVar{module: def.Name}
+	}
+}
+
+// moduleVarStored notes a store into sym after its declaration (assignment, compound assignment, ?=, a destructuring
+// target): a module variable is one no more. When an enum was read through it already, the store is refused — every
+// read sees the same module, before and after. Decided by a compile of the AST as written only (checksLiterals).
+func (c *Compiler) moduleVarStored(node ast.Node, sym *Symbol) error {
+	mv := sym.ModVar
+	if mv == nil || !c.checksLiterals() {
+		return nil
+	}
+	mv.written = true
+	if mv.read == nil {
+		return nil
+	}
+	return c.errorHint(node, c.moduleEnumHint(mv.read, mv.rest), moduleEnumWrittenMsg, sym.Name, mv.read.Name())
+}
+
+// noteModuleRead records what followed the first enum read through the module variable recv (`.may`, `(s)`), for
+// the hint of a later store into it.
+func (c *Compiler) noteModuleRead(recv ast.Expression, rest string) {
+	if mv := c.moduleVarOf(recv); mv != nil && mv.read != nil && mv.rest == "" {
+		mv.rest = rest
+	}
+}
+
+// moduleEnumThroughValue refuses `x.name` (rest: what follows it, `.may` or `(s)`) where x is a module variable
+// stored into after its import and `m.name` is an enum: the compiler cannot see the module there. Decided by a
+// compile of the AST as written only (checksLiterals): the compile of the optimized AST never refuses anew.
+func (c *Compiler) moduleEnumThroughValue(node *expression.Selector, rest string) error {
+	if !c.checksLiterals() {
+		return nil
+	}
+	mv := c.moduleVarOf(node.Expr)
+	if mv == nil || !mv.written {
+		return nil
+	}
+	en, ok := core.LookupEnum(mv.module + "." + node.Sel.(*scalar.String).Value)
+	if !ok {
+		return nil
+	}
+	return c.errorHint(node, c.moduleEnumHint(en, rest), moduleEnumReassignedMsg, unparen(node.Expr).String(), en.Name())
+}
+
+// softModuleEnum refuses `m.?month` where m is a module the compiler sees and month one of its enums: a soft read
+// is a read of a value, and an enum is no value — as `m.month` alone is refused.
+func (c *Compiler) softModuleEnum(node *expression.Selector) error {
+	if !node.Soft {
+		return nil
+	}
+	if en := c.moduleEnum(node, node.Expr, node.Sel.(*scalar.String).Value); en != nil {
+		return c.enumValueError(node, moduleEnumSymbol(en))
+	}
+	return nil
+}
+
+// enumElementWrite refuses an assignment into an enum's element, `status.a = 1`, `cal.month.may = 1`: an element is a
+// constant. Any part of the target chain may be the element (`status.a.b = 1` writes into it too).
+func (c *Compiler) enumElementWrite(target ast.Expression) error {
+	for e := target; ; {
+		switch n := e.(type) {
+		case *expression.Selector:
+			if sym := c.enumNamed(n.Expr); sym != nil {
+				return c.errorf(n, enumElementWriteMsg, sym.Name+"."+n.Sel.(*scalar.String).Value, sym.Name)
+			}
+			e = n.Expr
+		case *expression.Index:
+			e = n.Expr
+		case *expression.Parenthesis:
+			e = n.Expr
+		default:
+			return nil
+		}
+	}
+}
+
+// moduleEnumRef answers how a hint written here spells module m so that following it compiles: the name of a module
+// variable of m visible here and assigned nowhere in the file (`cal`); else m's own name with a binding to add when
+// that name is free in the whole file (`calendar`, with the binding `calendar := import("calendar")` to add); else
+// the import in place (`import("calendar")`), which needs no name.
+func (c *Compiler) moduleEnumRef(m string) (ref, binding string) {
+	for _, name := range c.symbolTable.VisibleNames() {
+		sym, _, ok := c.symbolTable.Lookup(name)
+		if !ok || sym.ModVar == nil || sym.ModVar.module != m || sym.ModVar.written {
+			continue
+		}
+		if u := c.usage[name]; u != nil && u.writes == 1 {
+			return name, ""
+		}
+	}
+	if _, _, visible := c.symbolTable.Lookup(m); !visible && c.usage[m] == nil {
+		return m, ", with " + m + " := import(\"" + m + "\")"
+	}
+	return "import(\"" + m + "\")", ""
+}
+
+// moduleEnumHint is the hint that writes the module enum en (followed by rest: an element `.may`, a conversion `(s)`,
+// or nothing) in a form that compiles here (moduleEnumRef).
+func (c *Compiler) moduleEnumHint(en *core.Enum, rest string) string {
+	module, own, _ := strings.Cut(en.Name(), ".")
+	ref, binding := c.moduleEnumRef(module)
+	return hint.Fit("write " + ref + "." + own + rest + binding)
 }
 
 // enumSymbol answers the enum symbol name resolves to in value position: an enum declaration's, or — where no scope

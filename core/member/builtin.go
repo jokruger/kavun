@@ -208,8 +208,6 @@ var builtinNames = [...]string{
 	members.Minute:                   "minute",
 	members.Second:                   "second",
 	members.Nanosecond:               "nanosecond",
-	members.WeekDay:                  "week_day",
-	members.WeekDayName:              "week_day_name",
 	members.MonthName:                "month_name",
 	members.YearDay:                  "year_day",
 	members.DaysInMonth:              "days_in_month",
@@ -250,6 +248,8 @@ var builtinNames = [...]string{
 	members.InDays:                   "in_days",
 	members.InWeeks:                  "in_weeks",
 	members.TimeNano:                 "time_nano",
+	members.Weekday:                  "weekday",
+	members.WeekdayName:              "weekday_name",
 	members.RoundHalfEven:            "round_half_even",
 	members.RoundHalfUp:              "round_half_up",
 	members.RoundHalfDown:            "round_half_down",
@@ -542,6 +542,10 @@ var builtinNames = [...]string{
 	members.MaxUuid:                  "max_uuid",
 	members.UuidV4:                   "uuid_v4",
 	members.UuidV7:                   "uuid_v7",
+	members.MonthNumber:              "month_number",
+	members.MonthOf:                  "month_of",
+	members.WeekdayNumber:            "weekday_number",
+	members.WeekdayOf:                "weekday_of",
 }
 
 // IsConversion reports whether id names a conversion: a member the free conversion `T(x)` of the same name calls

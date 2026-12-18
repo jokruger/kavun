@@ -140,6 +140,22 @@ func (p *page) elements(name string, elems []string) {
 const enumElementsNote = "An element answers what every enum's element answers — its name as its text, declaration order, the\n" +
 	"universal members, its name as a dict key: see [Enums](kavun:doc/language#enums)."
 
+// enums adds a module's enums under EnumsHeading: one line each, in name order, linking to the enum's page, with
+// its elements and summary. An enum may be declared outside the module's package (core declares calendar's), so its
+// source file is recorded as the page's.
+func (p *page) enums(ts []*reference.Type) {
+	ts = slices.Clone(ts)
+	slices.SortFunc(ts, func(a, b *reference.Type) int { return strings.Compare(a.Name, b.Name) })
+	p.block("## " + EnumsHeading)
+	var lines []string
+	for _, t := range ts {
+		p.from(t.Pos)
+		lines = append(lines, fmt.Sprintf("- [`%s`](%s) — `%s`: %s", t.Name, relPath(p.path, TypePage(t.Name)),
+			strings.Join(t.Elements, "`, `"), p.text(t.Summary, t.Pos)))
+	}
+	p.block(strings.Join(lines, "\n"))
+}
+
 // constants adds a module's constants under ConstantsHeading, in the form of entries: an index linking to each, then
 // one `###` entry each, alphabetical, anchored by name, headed by its declaration (`float pi`).
 func (p *page) constants(cs []reference.Constant) {
@@ -191,6 +207,7 @@ const (
 	FunctionsHeading = "Functions"
 	ConstantsHeading = "Constants"
 	ElementsHeading  = "Elements"
+	EnumsHeading     = "Enums"
 )
 
 // The paths of the pages that are not a type's or a module's, below the output root.
@@ -233,6 +250,14 @@ func (s *Site) Pages(outRoot string) (map[string][]byte, error) {
 	}
 
 	var modules []*reference.Module
+	enums := map[string][]*reference.Type{} // a module's enums (calendar.month …), by module, wherever declared
+	for _, ref := range set.References() {
+		for i := range ref.Types {
+			if t := &ref.Types[i]; t.Module != "" && len(t.Elements) > 0 {
+				enums[t.Module] = append(enums[t.Module], t)
+			}
+		}
+	}
 	for _, ref := range set.References() {
 		for i := range ref.Types {
 			t := &ref.Types[i]
@@ -267,6 +292,9 @@ func (s *Site) Pages(outRoot string) (map[string][]byte, error) {
 			p.entries(FunctionsHeading, m.Functions)
 			if len(m.Constants) > 0 {
 				p.constants(m.Constants)
+			}
+			if len(enums[m.Name]) > 0 {
+				p.enums(enums[m.Name])
 			}
 			out[rel] = p.bytes()
 			modules = append(modules, m)

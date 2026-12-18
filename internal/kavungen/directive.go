@@ -261,25 +261,28 @@ func (d *Directive) setConst(decl string) error {
 }
 
 // setEnum fills and checks an enum's name and elements from decl, `<name> <element> <element> …`: a name and
-// element names ([a-z_][a-z0-9_]*, no keyword, `_` never), at least one element, each once. A dotted name — a
-// module's enum — is refused: no module declares one yet.
+// element names ([a-z_][a-z0-9_]*, no keyword, `_` never), at least one element, each once. A dotted name,
+// `module.name`, is a module's enum: each part is such a name, and the module must be one the run or a loaded
+// reference declares (checkEnumNames).
 func (d *Directive) setEnum(decl string) error {
 	const want = "want `//kavun:enum <name> <element> <element> …` (the element names in declaration order)"
 	fields := strings.Fields(decl)
 	if len(fields) == 0 {
 		return fmt.Errorf("malformed directive: %s", want)
 	}
-	switch name := fields[0]; {
-	case strings.Contains(name, ".") && typeNamePattern.MatchString(name):
-		return fmt.Errorf("malformed directive: //kavun:enum %s: a dotted name is a module's enum, which no module declares yet", name)
-	case !namePattern.MatchString(name):
+	name := fields[0]
+	if !typeNamePattern.MatchString(name) {
 		return fmt.Errorf("malformed directive: %s", want)
-	case isKeyword(name):
-		return fmt.Errorf("malformed directive: //kavun:enum %s: %q is a keyword: an enum takes a name of its own", name, name)
-	case value.IsBuiltinTypeName(name):
-		return fmt.Errorf("malformed directive: //kavun:enum %s: %q is a builtin type's name: an enum takes a name of its own", name, name)
-	case reservedEnumNames[name]:
-		return fmt.Errorf("malformed directive: //kavun:enum %s: %q is reserved: an enum takes a name of its own", name, name)
+	}
+	for _, part := range strings.Split(name, ".") {
+		switch {
+		case isKeyword(part):
+			return fmt.Errorf("malformed directive: //kavun:enum %s: %q is a keyword: an enum takes a name of its own", name, part)
+		case value.IsBuiltinTypeName(part):
+			return fmt.Errorf("malformed directive: //kavun:enum %s: %q is a builtin type's name: an enum takes a name of its own", name, part)
+		case reservedEnumNames[part]:
+			return fmt.Errorf("malformed directive: //kavun:enum %s: %q is reserved: an enum takes a name of its own", name, part)
+		}
 	}
 	d.Name = fields[0]
 	if len(fields) == 1 {

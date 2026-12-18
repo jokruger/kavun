@@ -76,6 +76,10 @@ st = status("shipped")                // text -> element by exact name; anything
 // status names a type and its elements, never a value: x := status, f(status) are compile errors;
 // for name, e in status { }, len(status), "pending" in status, keys(status), values(status) are its forms
 rounding r = rounding.half_even       // a builtin enum: named globally, every form above; rounding modes take it only
+calendar.month m = d.month()          // a module's enum: the type name as written, no import needed in a type position
+cal := import("calendar")             // its elements and forms go through the module: cal.month.may, cal.month("may"),
+                                      // len(cal.weekday) -- that variable is never assigned again; x := cal.month
+                                      // is a compile error; d.month() == 12 too: calendar.month_number(m) == 12
 
 z = 2             // assigns the declared z
 w = 1             // compile error: 'w' is not declared (hint: declare it: w := …)
@@ -535,7 +539,8 @@ m := import("math_utils")
 m.square(4)   // 16
 ```
 
-Builtin modules: `io`, `math`, `os`, `fs`, `exec`, `path`, `regex`, `clock`, `json`, `base64`, `hex`, `rand`, `fin`, `uuid`.
+Builtin modules: `io`, `math`, `os`, `fs`, `exec`, `path`, `regex`, `clock`, `json`, `base64`, `hex`, `rand`, `fin`, `uuid`,
+`calendar`.
 
 ```go
 io := import("io");       io.print("sum:", 20 + 22); io.write("no newline"); line := io.read_line("")
@@ -548,6 +553,7 @@ fs := import("fs");       fs.read_file("./data.txt")  // fs.open/create answer a
 exec := import("exec");   exec.exec("echo", "hi").output()
 path := import("path");   path.join("a", "b.txt")
 fin := import("fin");     fin.payment(0.005d, 60, 25000, 0, "arrears", 2, rounding.half_even)  // -483.32
+calendar := import("calendar"); calendar.per_year(calendar.frequency.monthly)   // 12; month, weekday, frequency, month_step
 v7, v8 := import("uuid"); v7(rand.generator(1), clock.now())   // v1/v4/v6/v7 take a generator; os.uuid_v4()/os.uuid_v7(): CSPRNG
 ```
 
@@ -743,7 +749,7 @@ time("29/08/2026", "%d/%m/%Y")               // free form: 2nd argument is the l
 time("1700000000", "unix")                   // a digit string names its unit
 time({year: 2026, month: 3, day: 29, hour: 15, zone: "Europe/Kyiv"})   // wall clock in a zone; day: 32 raises
 t.in_zone("Asia/Tokyo")                      // same instant, other view ("Local" is not a zone)
-t.add_days(1)  t.add_months(1, "clamp")  t.add_years(1, "last_day")   // eom rule required
+t.add_days(1)  t.add_months(1, cal.month_step.clamp)  t.add_years(1, cal.month_step.keep_month_end)   // eom rule required
 t.is_leap_year()  t.days_in_month()  d"2027-02-01".days_in_month()   // facts: members
 time()                                       // 1970-01-01T00:00:00Z -- the zero value, falsy
 ```
@@ -754,8 +760,9 @@ A `date` is a civil day: an int OPERAND is days, an int in CONVERSION is epoch d
 ```go
 d"2026-01-31" + 1                            // d"2026-02-01" -- days
 d"2026-03-01" - d"2026-02-01"                // 28
-d"2026-01-31".add_months(1, "clamp")         // d"2026-02-28" -- eom rule required ("clamp" | "last_day")
-d"2026-05-31".months_since(d"2026-01-31", "clamp")   // [4, 0]
+d"2026-01-31".add_months(1, cal.month_step.clamp)   // d"2026-02-28" -- eom rule required (cal := import("calendar"))
+d"2026-05-31".months_since(d"2026-01-31", cal.month_step.clamp)   // [4, 0]
+d"2026-12-19".weekday()  d.month()  d.weekday_name()   // calendar.weekday.saturday, calendar.month.december, "Saturday"
 date("31/01/2026", "%d/%m/%Y")               // layouts as for time, date directives only
 t"2026-03-31T23:30:00Z".date_in("Europe/Kyiv")   // d"2026-04-01" -- which day depends on the zone
 d"2026-01-31".time()  d"2026-01-31".time_in("Europe/Kyiv")   // midnight UTC / start of day in a zone
@@ -862,6 +869,7 @@ x := 0; x ?= 5                  // x stays 0 -- ?= tests for undefined, not fals
 | Declare a typed variable   | `int x = 1` / `int ?x` (may be `undefined`) / `int \| string id = v` |
 | Name a type expression     | `type number = int \| float` then `number x = 1` |
 | Declare an enum            | `type status = enum { pending, shipped }` then `status s = status.pending` |
+| Use a module's enum        | `cal := import("calendar")` then `calendar.month m = cal.month.may` |
 | Force a new local (shadow) | `if x := ...; ... { }` |
 | Swap two variables         | `a, b = b, a` |
 | Unpack an array            | `a, b := [1, 2]` / `a, ...rest := xs` / `a, ?b := xs` |

@@ -324,6 +324,8 @@ var (
 		{ID: "A55", Where: []string{"regex"}, Written: []string{"fullmatch"}, Targets: []string{"is_full_match", "match_full"}, Hint: "use is_full_match (a bool) or match_full (the match)"},
 		{ID: "A56", Where: []string{"regex"}, Written: []string{"findall", "scan"}, Targets: []string{"match_all"}, Hint: "use match_all"},
 		{ID: "A57", Where: []string{"regex"}, Written: []string{"sub"}, Targets: []string{"replace"}, Hint: "use replace (it replaces every match)"},
+		{ID: "A59", Where: []string{"date", "time"}, Written: []string{"week_day", "day_of_week", "dayofweek", "isoweekday"}, Targets: []string{"weekday"}, Hint: "use weekday(), a calendar.weekday"},
+		{ID: "A59a", Where: []string{"date", "time"}, Written: []string{"week_day_name", "day_name"}, Targets: []string{"weekday_name"}, Hint: "use weekday_name()"},
 		{ID: "A58", Where: textTypes, Written: []string{"match", "matches", "search"}, Targets: []string{"regex.match_first"}, Hint: `use the pattern: re"…".match_first(s)`},
 	}
 
@@ -343,6 +345,7 @@ var (
 		{ID: "B7", Where: []string{"math"}, Written: []string{"min", "max"}, Targets: []string{BuiltinTarget + "min", BuiltinTarget + "max"}, Hint: "use the builtins min(a, b) / max(a, b)"},
 		{ID: "B9", Where: []string{"os"}, Written: []string{"getenv", "env"}, Targets: []string{"os.get_env"}, Hint: "use os.get_env"},
 		{ID: "B10", Where: []string{"clock"}, Written: []string{"time", "timestamp"}, Targets: []string{"clock.now"}, Hint: "use clock.now()"},
+		{ID: "B10a", Where: []string{"fin"}, Written: []string{"per_year"}, Targets: []string{"calendar.per_year"}, Hint: `use import("calendar").per_year(import("calendar").frequency(name))`},
 		{ID: "B11", Where: []string{"regex"}, Written: []string{"compile", "pattern", "new"}, Targets: []string{"string.regex"}, Hint: `use re"…" for a constant pattern, s.regex() for one built from text`},
 		{ID: "B11a", Where: []string{"regex"}, Written: []string{"match", "search", "test", "fullmatch", "findall", "sub", "split"}, Targets: []string{"regex.has_match", "regex.match_first"}, Hint: `call the pattern's member: re"…".has_match(s), .match_first(s), …`},
 		{ID: "B11b", Where: []string{"regex"}, Written: []string{"quote", "quote_meta"}, Targets: []string{"regex.escape"}, Hint: "use the regex module's escape(s)"},

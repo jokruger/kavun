@@ -2,6 +2,7 @@ package core
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/jokruger/fin128/civil"
 	"github.com/jokruger/kavun/core/member"
@@ -195,17 +196,20 @@ func dateYear(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return IntValue(int64(d.Year())), nil
 }
 
-// Answer the month, 1–12 (January is 1).
+// Answer the month, a [`calendar.month`](kavun:type/calendar.month).
 //
 // ```go
 // d := d"2026-01-31"
-// d.month()            // => 1 — January is 1
+// d.month()            // => calendar.month.january
+// calendar := import("calendar")
+// d.month() == calendar.month.january   // => true
+// calendar.month_number(d.month())      // => 1 — its number, January is 1
 // ```
 //
-//kavun:member month pure func() int
+//kavun:member month pure func() calendar.month
 func dateMonth(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	d := DateOf(v)
-	return IntValue(int64(d.Month())), nil
+	return MonthValue(int(d.Month())), nil
 }
 
 // Answer the day of the month.
@@ -221,17 +225,20 @@ func dateDay(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return IntValue(int64(d.Day())), nil
 }
 
-// Answer the day of the week, 0 (Sunday) … 6 (Saturday).
+// Answer the day of the week, a [`calendar.weekday`](kavun:type/calendar.weekday).
 //
 // ```go
-// d := d"2026-01-31"
-// d.week_day()         // => 6 — Sunday is 0 … Saturday is 6 (as time)
+// d := d"2026-12-19"
+// d.weekday()          // => calendar.weekday.saturday
+// calendar := import("calendar")
+// d.weekday() >= calendar.weekday.saturday   // => true — the weekend
+// calendar.weekday_number(d.weekday())       // => 6 — its ISO number, Monday is 1 … Sunday is 7
 // ```
 //
-//kavun:member week_day pure func() int
-func dateWeekDay(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+//kavun:member weekday pure func() calendar.weekday
+func dateWeekday(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	d := DateOf(v)
-	return IntValue(int64(d.Weekday())), nil
+	return WeekdayValue(time.Weekday(d.Weekday())), nil
 }
 
 // Answer the 1-based day of the year.
@@ -264,11 +271,11 @@ func dateMonthName(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 //
 // ```go
 // d := d"2026-01-31"
-// d.week_day_name()    // => "Saturday"
+// d.weekday_name()     // => "Saturday"
 // ```
 //
-//kavun:member week_day_name pure func() string
-func dateWeekDayName(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+//kavun:member weekday_name pure func() string
+func dateWeekdayName(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	d := DateOf(v)
 	return NewStringValue(weekdayNames[d.Weekday()]), nil
 
@@ -381,26 +388,29 @@ func dateAddDays(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return dateShiftDays(d, n)
 }
 
-// Move by `n` calendar months with the end-of-month `rule`.
+// Move by `n` calendar months with the end-of-month rule `step`.
 //
-// `add_days(n)` gives the result of `d + n`. Month and year steps take a **required** end-of-month rule, which
-// only matters when the start is a month end:
+// `add_days(n)` gives the result of `d + n`. Month and year steps take a **required** end-of-month rule, a
+// [`calendar.month_step`](kavun:type/calendar.month_step), which only matters when the start is a month end:
 //
-// | rule | meaning |
+// | step | meaning |
 // | --- | --- |
-// | `"clamp"` | keep the day of the month, clamped to the target month's length |
-// | `"last_day"` | a month-end start stays a month end |
+// | `calendar.month_step.clamp` | keep the day of the month, clamped to the target month's length |
+// | `calendar.month_step.keep_month_end` | as `clamp`, and a month-end start stays a month end |
 //
 // ```go
-// d"2026-01-31".add_months(1, "clamp")      // => date("2026-02-28")
-// d"2026-04-30".add_months(1, "clamp")      // => date("2026-05-30")
-// d"2026-04-30".add_months(1, "last_day")   // => date("2026-05-31")
-// d"2024-02-29".add_years(1, "clamp")       // => date("2025-02-28")
-// d"2023-02-28".add_years(1, "last_day")    // => date("2024-02-29")
-// d"2026-01-31".add_months(1)               // Error: wrong_num_arguments — state the rule
+// calendar := import("calendar")
+// clamp, keep := calendar.month_step.clamp, calendar.month_step.keep_month_end
+// d"2026-01-31".add_months(1, clamp)    // => date("2026-02-28")
+// d"2026-04-30".add_months(1, clamp)    // => date("2026-05-30")
+// d"2026-04-30".add_months(1, keep)     // => date("2026-05-31")
+// d"2024-02-29".add_years(1, clamp)     // => date("2025-02-28")
+// d"2023-02-28".add_years(1, keep)      // => date("2024-02-29")
+// d"2026-01-31".add_months(1)           // Error: wrong_num_arguments — state the rule
+// d"2026-01-31".add_months(1, "clamp")  // Error: invalid_argument_type — an element, not its name
 // ```
 //
-//kavun:member add_months pure func(int n, string rule) date
+//kavun:member add_months pure func(int n, calendar.month_step step) date
 func dateAddMonths(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	d := DateOf(v)
@@ -408,7 +418,7 @@ func dateAddMonths(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	if err != nil {
 		return Undefined, err
 	}
-	rule, err := EOMRuleArg(name, "rule", args[1])
+	rule, err := monthStepArg(name, "step", args[1])
 	if err != nil {
 		return Undefined, err
 	}
@@ -422,9 +432,9 @@ func dateAddMonths(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return DateValue(r), nil
 }
 
-// Move by `n` calendar years with the end-of-month `rule`; see [`add_months`](#add_months).
+// Move by `n` calendar years with the end-of-month rule `step`; see [`add_months`](#add_months).
 //
-//kavun:member add_years pure func(int n, string rule) date
+//kavun:member add_years pure func(int n, calendar.month_step step) date
 func dateAddYears(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	d := DateOf(v)
@@ -432,7 +442,7 @@ func dateAddYears(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	if err != nil {
 		return Undefined, err
 	}
-	rule, err := EOMRuleArg(name, "rule", args[1])
+	rule, err := monthStepArg(name, "step", args[1])
 	if err != nil {
 		return Undefined, err
 	}
@@ -448,39 +458,42 @@ func dateAddYears(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Answer the whole months and the leftover days from `other` to the receiver, the inverse of `add_months`.
 //
-// `months_since(other, rule)` is their inverse: `[months, days]` — the whole months from `other` to the receiver
-// and the days left over, so that `other.add_months(months, rule) + days` is the receiver. Both are negative when
+// `months_since(other, step)` is their inverse: `[months, days]` — the whole months from `other` to the receiver
+// and the days left over, so that `other.add_months(months, step) + days` is the receiver. Both are negative when
 // the receiver is earlier:
 //
 // ```go
-// d"2026-05-31".months_since(d"2026-01-31", "clamp")     // => [4, 0]
-// d"2026-05-30".months_since(d"2026-04-30", "last_day")  // => [0, 30] — the month step would land on 31 May
-// d"2026-01-01".months_since(d"2026-03-15", "clamp")     // => [-2, -14]
-// m, days := d"2026-07-20".months_since(d"2026-01-31", "clamp")   // destructures positionally
+// calendar := import("calendar")
+// clamp, keep := calendar.month_step.clamp, calendar.month_step.keep_month_end
+// d"2026-05-31".months_since(d"2026-01-31", clamp)   // => [4, 0]
+// d"2026-05-30".months_since(d"2026-04-30", keep)    // => [0, 30] — the month step would land on 31 May
+// d"2026-01-01".months_since(d"2026-03-15", clamp)   // => [-2, -14]
+// m, days := d"2026-07-20".months_since(d"2026-01-31", clamp)   // destructures positionally
 // ```
 //
 // `other` is a date parameter: a `date` only. Date text and epoch days raise — write `date(s)` or `date(n)` — and so
 // does a `time`, whose date depends on the zone — write `t.date()` or `t.date_in(zone)`:
 //
 // ```go
-// d"2026-05-31".months_since(date("2026-01-31"), "clamp")            // => [4, 0]
-// d"2026-05-31".months_since(date(20484), "clamp")                   // => [4, 0] — epoch days, converted
-// d"2026-05-31".months_since("2026-01-31", "clamp")                  // Error: invalid_argument_type
-// d"2026-05-31".months_since(20484, "clamp")                         // Error: invalid_argument_type
-// d"2026-05-31".months_since(time("2026-01-31T00:00:00Z"), "clamp")  // Error: invalid_argument_type
+// clamp := import("calendar").month_step.clamp
+// d"2026-05-31".months_since(date("2026-01-31"), clamp)            // => [4, 0]
+// d"2026-05-31".months_since(date(20484), clamp)                   // => [4, 0] — epoch days, converted
+// d"2026-05-31".months_since("2026-01-31", clamp)                  // Error: invalid_argument_type
+// d"2026-05-31".months_since(20484, clamp)                         // Error: invalid_argument_type
+// d"2026-05-31".months_since(time("2026-01-31T00:00:00Z"), clamp)  // Error: invalid_argument_type
 // ```
 //
-//kavun:member months_since pure func(date other, string rule) int months, int days
+//kavun:member months_since pure func(date other, calendar.month_step step) int months, int days
 func dateMonthsSince(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	d := DateOf(v)
 	// [months, days]: whole months from other to d, and the days left over, so that
-	// other.add_months(months, rule) + days == d
+	// other.add_months(months, step) + days == d
 	other, err := DateArg(name, "other", args[0])
 	if err != nil {
 		return Undefined, err
 	}
-	rule, err := EOMRuleArg(name, "rule", args[1])
+	rule, err := monthStepArg(name, "step", args[1])
 	if err != nil {
 		return Undefined, err
 	}

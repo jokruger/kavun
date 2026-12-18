@@ -327,7 +327,7 @@ func stringParseTime(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // [date](kavun:type/date)); the default — a `date`, or `undefined` — comes after the layout.
 //
 // ```go
-// "29/08/2026".parse_date("%d/%m/%Y").month()   // => 8
+// "29/08/2026".parse_date("%d/%m/%Y").month()   // => calendar.month.august
 // ```
 //
 //kavun:member parse_date pure func(string layout[, date ?default]) date ?value

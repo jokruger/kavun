@@ -108,6 +108,36 @@ func modIndex(_ core.VM, args []core.Value) (core.Value, error) {
 	return core.IntValue(int64(slices.Index(e.Names(), name))), nil
 }
 
+// A shade a gadget is drawn in: the embedder module's own enum, named by its module.
+//
+// ```go
+// m := import("mymod")
+// m.shade.dark > m.shade.light     // => true
+// m.shade("dark")                  // => mymod.shade.dark
+// mymod.shade s = m.shade.light
+// type_name(s)                     // => "mymod.shade"
+// ```
+//
+//kavun:enum mymod.shade light dark
+var Shade *core.Enum
+
+// Answer the other [shade](kavun:type/mymod.shade).
+//
+// ```go
+// m := import("mymod")
+// m.reverse(m.shade.light)   // => mymod.shade.dark
+// m.reverse("light")         // Error: invalid_argument_type
+// ```
+//
+//kavun:fn reverse slot=5 pure func(mymod.shade s) mymod.shade
+func modReverse(_ core.VM, args []core.Value) (core.Value, error) {
+	i, err := core.EnumArg("mymod.reverse", "s", Shade, args[0])
+	if err != nil {
+		return core.Undefined, err
+	}
+	return Shade.Element(1 - i), nil
+}
+
 // The module's label, a [`string`](kavun:type/string).
 //
 // ```go

@@ -117,7 +117,7 @@ func buildReference(models []*packageModel, origin, coreVersion, docsURL string,
 	}
 	checkLoaded(origin, types, modules, builtinFuncs, loaded, &errs)
 	checkTypeNames(models, types, loaded, partial, &errs)
-	checkEnumNames(types, modules, builtinFuncs, loaded, &errs)
+	checkEnumNames(types, modules, builtinFuncs, loaded, ref, partial, &errs)
 	if len(errs) == 0 {
 		checkTargets(ref, loaded, links, partial, &errs)
 	}
@@ -167,10 +167,34 @@ func checkTypeNames(models []*packageModel, types map[string]Directive, loaded [
 }
 
 // checkEnumNames refuses an enum (//kavun:enum) named like a builtin function or a module the run or a loaded
-// reference declares: a script's builtin or module name hides it, so the registration refuses it at init.
-func checkEnumNames(types, modules, builtins map[string]Directive, loaded []*reference.Reference, errs *errorList) {
+// reference declares: a script's builtin or module name hides it, so the registration refuses it at init. A module's
+// enum (`calendar.month`) names a module the run or a loaded reference declares — a script reaches its elements
+// through it — that exports no function or constant of the enum's own name, which would hide it. A partial run does
+// not see every module, so there a module it does not see is not checked, as a link whose target it may not see.
+func checkEnumNames(types, modules, builtins map[string]Directive, loaded []*reference.Reference, ref *reference.Reference, partial bool, errs *errorList) {
+	findModule := func(name string) *reference.Module {
+		for _, r := range append([]*reference.Reference{ref}, loaded...) {
+			for i := range r.Modules {
+				if r.Modules[i].Name == name {
+					return &r.Modules[i]
+				}
+			}
+		}
+		return nil
+	}
 	for name, d := range types {
 		if d.Kind != KindEnum {
+			continue
+		}
+		if module, own, dotted := strings.Cut(name, "."); dotted {
+			m := findModule(module)
+			switch {
+			case m == nil && !partial:
+				errs.add(d.Pos, "//kavun:enum %s: no module %q is declared (//kavun:module): a module's enum is named by its module", name, module)
+			case m != nil && (slices.ContainsFunc(m.Functions, func(f reference.Callable) bool { return f.Name == own }) ||
+				slices.ContainsFunc(m.Constants, func(c reference.Constant) bool { return c.Name == own })):
+				errs.add(d.Pos, "//kavun:enum %s: module %s exports %q, which would hide the enum: an enum takes a name of its own", name, module, own)
+			}
 			continue
 		}
 		_, isModule := modules[name]

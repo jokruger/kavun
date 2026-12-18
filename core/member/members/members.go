@@ -253,16 +253,16 @@ const (
 	// 446…448 reserved
 
 	// time and date (time, date)
-	Components   = 449
-	Year         = 450
-	Month        = 451
-	Day          = 452
-	Hour         = 453
-	Minute       = 454
-	Second       = 455
-	Nanosecond   = 456
-	WeekDay      = 457
-	WeekDayName  = 458
+	Components = 449
+	Year       = 450
+	Month      = 451
+	Day        = 452
+	Hour       = 453
+	Minute     = 454
+	Second     = 455
+	Nanosecond = 456
+	// WeekDay = 457 — retired
+	// WeekDayName = 458 — retired
 	MonthName    = 459
 	YearDay      = 460
 	DaysInMonth  = 461
@@ -288,7 +288,9 @@ const (
 	TimeMs       = 481
 	TimeMicro    = 482
 	TimeNano     = 483
-	// 484…505 reserved
+	Weekday      = 484
+	WeekdayName  = 485
+	// 486…505 reserved
 
 	// durations: an int counts nanoseconds when its member says so (int, float build; int reads; string parses)
 	Nanoseconds    = 506
@@ -486,7 +488,7 @@ const (
 	FromBasisPoints          = 786
 	ApplyRate                = 787
 	ExactProduct             = 788
-	PerYear                  = 789
+	PerYear                  = 789 // calendar (the fin function moved there; fin slot 9 retired)
 	NominalToEffective       = 790
 	EffectiveToNominal       = 791
 	CompoundFactor           = 792
@@ -658,4 +660,11 @@ const (
 	UuidV4        = 988
 	UuidV7        = 989
 	// 990…1000 reserved
+
+	// module calendar (per_year: the fin block's)
+	MonthNumber   = 1001
+	MonthOf       = 1002
+	WeekdayNumber = 1003
+	WeekdayOf     = 1004
+	// 1005…1016 reserved
 )

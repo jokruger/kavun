@@ -136,8 +136,9 @@ func NewTimeValue(t time.Time) Value {
 // A `dict` or `record` converts through the **components** reading — the same shape `components()` answers.
 // Every key is optional and defaults to the zero value's part; nothing normalizes. The record is the conversion's
 // input, so an unknown key, a part of the wrong type, a year outside 1…9999 and a zone that does not exist raise
-// `conversion`, naming the part (`r.month`): every part is an `int` (a `byte` or a `bool` taken as one), `zone` is
-// text (a string, runes, bytes, a rune or a byte). A month, a day or a clock part the calendar refuses, a clock a
+// `conversion`, naming the part (`r.month`): every part is an `int` (a `byte` or a `bool` taken as one), `month` may
+// also be the month itself, a [calendar.month](kavun:type/calendar.month) (what `month()` answers; `components()`
+// answers the int), `zone` is text (a string, runes, bytes, a rune or a byte). A month, a day or a clock part the calendar refuses, a clock a
 // daylight-saving gap skips and a `zone_offset` out of range are the calendar's own checks, `invalid_value`:
 //
 // ```go
@@ -147,6 +148,7 @@ func NewTimeValue(t time.Time) Value {
 // time({})                                                    // => time("1970-01-01T00:00:00Z") — the zero time
 // time({yr: 2026})                                            // Error: conversion: cannot convert record to time: unknown component "yr"
 // time({year: 2026, month: 2.0})                              // Error: conversion: r.month is float, not an int — hint: int(f)
+// time({year: 2026, month: t"2026-05-01T00:00:00Z".month()})  // => time("2026-05-01T00:00:00Z") — the month itself
 // time({year: 2026, zone: u"Europe/Kyiv"})                    // => time("2026-01-01T00:00:00+02:00") — a runes zone
 // time({year: 2026, zone: 2})                                 // Error: conversion: r.zone is int, not text
 // time({year: 2026, month: 1, day: 32})                       // Error: invalid_value: (time) day 32 out of range 1..31

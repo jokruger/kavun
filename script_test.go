@@ -19,6 +19,7 @@ import (
 	"github.com/jokruger/kavun/core"
 	bc "github.com/jokruger/kavun/core/bytecode"
 	"github.com/jokruger/kavun/core/bytecode/opcodes"
+	"github.com/jokruger/kavun/core/member"
 	"github.com/jokruger/kavun/core/value"
 	"github.com/jokruger/kavun/errs"
 	"github.com/jokruger/kavun/internal/require"
@@ -979,6 +980,33 @@ out = [f(rounding.half_even), host_level.mid, rounding("up"), (2.345d).round(2, 
 		require.True(t, firsts[0].Equal(firsts[1]))
 	}
 
+	// a module's enums (dotted names) travel by reference the same way: the decoded script's elements are core's,
+	// a typed slot's check holds, and a compile-time conversion and namespace read keep their identity
+	calSrc := `
+cal := import("calendar")
+f := func(calendar.month m) calendar.weekday { return d"2026-12-01".add_months(cal.month_number(m) - 12, cal.month_step.clamp).weekday() }
+out = [f(cal.month.december), cal.month("may"), import("calendar").frequency.monthly, cal.month_step.keep_month_end, len(cal.weekday)]
+`
+	for _, level := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O3()} {
+		s := kavun.NewScript([]byte(calSrc), "out")
+		s.SetOptimizationConfig(level)
+		c, err := s.Compile()
+		require.NoError(t, err)
+		var buf bytes.Buffer
+		require.NoError(t, c.Encode(&buf, nil))
+		d, err := kavun.DecodeCompiled(bytes.NewReader(buf.Bytes()), nil)
+		require.NoError(t, err)
+		require.NoError(t, d.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+		out := d.MustGet("out")
+		require.Equal(t, `[calendar.weekday.tuesday, calendar.month.may, calendar.frequency.monthly, calendar.month_step.keep_month_end, 7]`, out.String())
+		xs, _ := out.AsArray()
+		for i, want := range []*core.Enum{core.CalendarWeekday, core.CalendarMonth, core.CalendarFrequency, core.CalendarMonthStep} {
+			e, ok := core.EnumOf(xs[i])
+			require.True(t, ok && e == want, "%d: %v", i, e)
+		}
+		require.True(t, xs[1].Equal(core.MonthValue(5)))
+	}
+
 	// an enum registered only while the script is compiled: its bytecode is refused once it is gone, and when a
 	// later registration of the name declares other elements
 	_, err := core.RegisterEnum("encode_probe", "a", "b")
@@ -1014,7 +1042,16 @@ out = [f(rounding.half_even), host_level.mid, rounding("up"), (2.345d).round(2, 
 	}{
 		{"rounding", []string{"a"}, "the name is a type's already"},
 		{"int", []string{"a"}, "enum \"int\""},
-		{"fin.level", []string{"a"}, "a dotted name is a module's"},
+		{"int.level", []string{"a"}, "\"int\" is a type's name, not a module's"},
+		{"len.level", []string{"a"}, "\"len\" is a builtin function's name, not a module's"},
+		{"fin.npv", []string{"a"}, "\"fin\" is a builtin module: an embedder's enum is named under its own module"},
+		{"calendar.level", []string{"a"}, "\"calendar\" is a builtin module"},
+		{"mymodx.int", []string{"a"}, "\"int\" is a builtin type's name or reserved"},
+		{"mymodx.any", []string{"a"}, "\"any\" is a builtin type's name or reserved"},
+		{"mymodx.type", []string{"a"}, "enum \"mymodx.type\""},
+		{"mymodx.string", []string{"a"}, "\"string\" is a builtin type's name or reserved"},
+		{"mymodx.a.b", []string{"a"}, "one dot"},
+		{"calendar.month", []string{"a"}, "\"calendar\" is a builtin module"},
 		{"Level", []string{"a"}, "enum \"Level\""},
 		{"level_probe", nil, "0 elements"},
 		{"level_probe", []string{"a", "a"}, "element \"a\" is declared twice"},
@@ -1034,6 +1071,36 @@ out = [f(rounding.half_even), host_level.mid, rounding("up"), (2.345d).round(2, 
 		_, ok := core.LookupEnum("level_probe")
 		require.True(t, !ok)
 	}
+
+	// a module part and an undotted name exclude each other, whichever registers first
+	_, err = core.RegisterEnum("probe_mod.level", "a")
+	require.NoError(t, err)
+	_, err = core.RegisterEnum("probe_mod", "a")
+	require.True(t, err != nil && strings.Contains(err.Error(), "the name is the module part of enum probe_mod.level"), "%v", err)
+	require.NoError(t, core.UnregisterEnum("probe_mod.level"))
+	_, err = core.RegisterEnum("probe_mod", "a")
+	require.NoError(t, err)
+	_, err = core.RegisterEnum("probe_mod.level", "a")
+	require.True(t, err != nil && strings.Contains(err.Error(), "\"probe_mod\" is a type's name, not a module's"), "%v", err)
+	require.NoError(t, core.UnregisterEnum("probe_mod"))
+
+	// an embedder module and its enum: the module exports no function of the enum's name, whichever registers first
+	_, err = core.RegisterEnum("probe_mod.level", "a")
+	require.NoError(t, err)
+	b := core.NewModule(250, "probe_mod", true)
+	b.PureFn(member.Lookup("len"), 0, "()", func(core.VM, []core.Value) (core.Value, error) { return core.Undefined, nil })
+	require.NoError(t, b.Register())
+	_, err = core.RegisterEnum("probe_mod.len", "a")
+	require.True(t, err != nil && strings.Contains(err.Error(), "module probe_mod exports \"len\" already"), "%v", err)
+	require.NoError(t, core.UnregisterModule(250))
+	require.NoError(t, core.UnregisterEnum("probe_mod.level"))
+	_, err = core.RegisterEnum("probe_mod.len", "a")
+	require.NoError(t, err)
+	b = core.NewModule(250, "probe_mod", true)
+	b.PureFn(member.Lookup("len"), 0, "()", func(core.VM, []core.Value) (core.Value, error) { return core.Undefined, nil })
+	err = b.Register()
+	require.True(t, err != nil && strings.Contains(err.Error(), "is the name of its enum probe_mod.len"), "%v", err)
+	require.NoError(t, core.UnregisterEnum("probe_mod.len"))
 
 	// two registrations of one name are two types: a refusal names each by its registration
 	_, err = core.RegisterEnum("serial_probe", "a")

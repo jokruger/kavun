@@ -391,8 +391,8 @@ func init() {
 ```
 
 The name must be free — no type, module-owned type, other enum, builtin function (`len`, `keys`, …) or module (`fin`,
-`json`, an embedder's) has it, and it is not `type` — and undotted (a module or builtin registered after the enum
-refuses its name in turn); the elements are distinct
+`json`, an embedder's) has it, and it is not `type` (a module or builtin registered after the enum refuses its name
+in turn); the elements are distinct
 lowercase snake_case names, not `_`. A native reads a parameter of the enum with `core.EnumOf(v)` (the enum, by
 identity: `e == Level`) and `core.EnumElementName(v)`, refusing anything else with
 `errs.NewParameterTypeError(fn, param, "level", core.DeclaredTypeName(v))`, and declares the parameter `level` in its `//kavun:fn` /
@@ -404,6 +404,19 @@ The same registration can be generated: `//kavun:enum level low high`, ending th
 `var Level *core.Enum` with no value, makes `kavun-gen` write the `MustRegisterEnum` call into the package's
 `kavun_gen.go` and a reference page for the type, its elements listed
 ([conventions.md § Declaring native functions](conventions.md#declaring-native-functions-directives-and-kavun-gen)).
+
+An enum that belongs to a module is named by it: `mymod.shade`, one dot, the part before it a module's name (no
+type's or builtin function's), neither part a builtin type's name or reserved, the part after it no function the
+module exports — `Register` refuses a module exporting a function of its enum's name. The module is the embedder's
+own: an enum under a builtin module (`calendar.x`, `fin.x`) is refused whatever registers first, since it would read
+as the module's own. An undotted enum and another enum's module part exclude each other the same way (`mymod`
+beside `mymod.shade`). Scripts write the name as it is in a type position and reach the elements
+through the module (`m := import("mymod"); m.shade.dark`, [language.md § Module enums](language.md#module-enums)); a
+module enum is registered before its module, so `//kavun:enum mymod.shade light dark` goes in the module's package,
+where `kavun-gen` checks that the module is declared, and the module's reference page lists it under `## Enums`.
+A native reads a parameter of the enum with `core.EnumArg(fn, param, Shade, v)`, which answers the element's index
+and refuses anything else with the typed-parameter error, its hint writing the element when the value is the
+element's name as text.
 
 Bytecode names a registered enum and its elements instead of carrying it: decoding resolves the name to this
 process's descriptor, and a blob naming an enum the process does not register, or registers with other elements,

@@ -105,8 +105,9 @@ default is given:
 A `dict` or `record` converts through the **components** reading — the same shape `components()` answers.
 Every key is optional and defaults to the zero value's part; nothing normalizes. The record is the conversion's
 input, so an unknown key, a part of the wrong type, a year outside 1…9999 and a zone that does not exist raise
-`conversion`, naming the part (`r.month`): every part is an `int` (a `byte` or a `bool` taken as one), `zone` is
-text (a string, runes, bytes, a rune or a byte). A month, a day or a clock part the calendar refuses, a clock a
+`conversion`, naming the part (`r.month`): every part is an `int` (a `byte` or a `bool` taken as one), `month` may
+also be the month itself, a [calendar.month](calendar_month.md) (what `month()` answers; `components()`
+answers the int), `zone` is text (a string, runes, bytes, a rune or a byte). A month, a day or a clock part the calendar refuses, a clock a
 daylight-saving gap skips and a `zone_offset` out of range are the calendar's own checks, `invalid_value`:
 
 ```go
@@ -116,6 +117,7 @@ time({year: 2026, hour: 1, zone_offset: 3600})              // => time("2026-01-
 time({})                                                    // => time("1970-01-01T00:00:00Z") — the zero time
 time({yr: 2026})                                            // Error: conversion: cannot convert record to time: unknown component "yr"
 time({year: 2026, month: 2.0})                              // Error: conversion: r.month is float, not an int — hint: int(f)
+time({year: 2026, month: t"2026-05-01T00:00:00Z".month()})  // => time("2026-05-01T00:00:00Z") — the month itself
 time({year: 2026, zone: u"Europe/Kyiv"})                    // => time("2026-01-01T00:00:00+02:00") — a runes zone
 time({year: 2026, zone: 2})                                 // Error: conversion: r.zone is int, not text
 time({year: 2026, month: 1, day: 32})                       // Error: invalid_value: (time) day 32 out of range 1..31
@@ -269,8 +271,8 @@ See [embedding](../../embedding.md#time-zone-data) for pinning tzdata and replay
 ## Members
 
 - [`add_days(int n) time`](#add_days)
-- [`add_months(int n, string rule) time`](#add_months)
-- [`add_years(int n, string rule) time`](#add_years)
+- [`add_months(int n, calendar.month_step step) time`](#add_months)
+- [`add_years(int n, calendar.month_step step) time`](#add_years)
 - [`array([array ?default]) array ?value`](#array)
 - [`components() record`](#components)
 - [`copy() time`](#copy)
@@ -289,7 +291,7 @@ See [embedding](../../embedding.md#time-zone-data) for pinning tzdata and replay
 - [`is_leap_year() bool`](#is_leap_year)
 - [`is_true() bool`](#is_true)
 - [`minute() int`](#minute)
-- [`month() int`](#month)
+- [`month() calendar.month`](#month)
 - [`month_name() string`](#month_name)
 - [`nanosecond() int`](#nanosecond)
 - [`runes([runes ?default]) runes ?value`](#runes)
@@ -301,8 +303,8 @@ See [embedding](../../embedding.md#time-zone-data) for pinning tzdata and replay
 - [`unix_ms() int`](#unix_ms)
 - [`unix_nano() int`](#unix_nano)
 - [`utc() time`](#utc)
-- [`week_day() int`](#week_day)
-- [`week_day_name() string`](#week_day_name)
+- [`weekday() calendar.weekday`](#weekday)
+- [`weekday_name() string`](#weekday_name)
 - [`year() int`](#year)
 - [`year_day() int`](#year_day)
 - [`zone_name() string`](#zone_name)
@@ -314,21 +316,23 @@ See [embedding](../../embedding.md#time-zone-data) for pinning tzdata and replay
 Move by `n` calendar days in the value's own zone, keeping the wall clock; see [`add_months`](#add_months).
 
 <a id="add_months"></a>
-### `add_months(int n, string rule) time`
+### `add_months(int n, calendar.month_step step) time`
 
-Move by `n` calendar months in the value's own zone, keeping the wall clock, with the end-of-month `rule`.
+Move by `n` calendar months in the value's own zone, keeping the wall clock, with the end-of-month rule `step`.
 
 `add_days`, `add_months` and `add_years` move the **calendar** day in the value's own zone and keep the wall
-clock. The end-of-month rule is required — `"clamp"` or `"last_day"`, with no default — and only matters when
-the start is a month end:
+clock. The end-of-month rule is required — a [`calendar.month_step`](calendar_month_step.md), `clamp` or
+`keep_month_end`, with no default — and only matters when the start is a month end:
 
 ```go
-t"2026-01-31T10:00:00Z".add_months(1, "clamp")      // => time("2026-02-28T10:00:00Z")
-t"2026-04-30T10:00:00Z".add_months(1, "clamp")      // => time("2026-05-30T10:00:00Z")
-t"2026-04-30T10:00:00Z".add_months(1, "last_day")   // => time("2026-05-31T10:00:00Z") — month end stays month end
-t"2023-02-28T00:00:00Z".add_years(1, "last_day")    // => time("2024-02-29T00:00:00Z")
-t"2026-12-31T23:59:59Z".add_days(1)                 // => time("2027-01-01T23:59:59Z")
-t"2026-01-31T10:00:00Z".add_months(1)               // Error: wrong_num_arguments — state the rule
+calendar := import("calendar")
+clamp, keep := calendar.month_step.clamp, calendar.month_step.keep_month_end
+t"2026-01-31T10:00:00Z".add_months(1, clamp)   // => time("2026-02-28T10:00:00Z")
+t"2026-04-30T10:00:00Z".add_months(1, clamp)   // => time("2026-05-30T10:00:00Z")
+t"2026-04-30T10:00:00Z".add_months(1, keep)    // => time("2026-05-31T10:00:00Z") — month end stays month end
+t"2023-02-28T00:00:00Z".add_years(1, keep)     // => time("2024-02-29T00:00:00Z")
+t"2026-12-31T23:59:59Z".add_days(1)            // => time("2027-01-01T23:59:59Z")
+t"2026-01-31T10:00:00Z".add_months(1)          // Error: wrong_num_arguments — state the rule
 ```
 
 The kept wall clock follows the one-instant rule: landing in a daylight-saving gap or overlap **raises**.
@@ -342,9 +346,9 @@ a.utc().add_days(1)    // => time("2026-03-29T01:30:00Z") — exactly 24h later,
 ```
 
 <a id="add_years"></a>
-### `add_years(int n, string rule) time`
+### `add_years(int n, calendar.month_step step) time`
 
-Move by `n` calendar years in the value's own zone, keeping the wall clock, with the end-of-month `rule`; see [`add_months`](#add_months).
+Move by `n` calendar years in the value's own zone, keeping the wall clock, with the end-of-month rule `step`; see [`add_months`](#add_months).
 
 <a id="array"></a>
 ### `array([array ?default]) array ?value`
@@ -363,7 +367,7 @@ t"2024-01-02T03:04:05Z".array()   // => [time("2024-01-02T03:04:05Z")]
 Answer a record of the parts the instant can be rebuilt from.
 
 Answers a record of exactly the parts the instant can be rebuilt from; the computed accessors
-(`week_day`, `month_name`, `zone_name`) stay their own members. A value viewed in a named zone also carries
+(`weekday`, `month_name`, `zone_name`) stay their own members. A value viewed in a named zone also carries
 `zone`; UTC and fixed offsets are fully described by `zone_offset`:
 
 ```go
@@ -579,13 +583,14 @@ t.minute()           // => 4
 ```
 
 <a id="month"></a>
-### `month() int`
+### `month() calendar.month`
 
-Answer the month, 1–12 (January is 1).
+Answer the month in the value's own zone, a [`calendar.month`](calendar_month.md).
 
 ```go
 t := t"2026-08-29T15:04:05.123456789Z"
-t.month()            // => 8 — January is 1
+t.month()            // => calendar.month.august
+import("calendar").month_number(t.month())   // => 8 — its number, January is 1
 ```
 
 <a id="month_name"></a>
@@ -700,24 +705,25 @@ t"9999-12-31T00:00:00Z".unix_nano()   // Error: invalid_value
 
 Answer the same instant viewed in UTC; see [`in_zone`](#in_zone).
 
-<a id="week_day"></a>
-### `week_day() int`
+<a id="weekday"></a>
+### `weekday() calendar.weekday`
 
-Answer the day of the week, 0 (Sunday) … 6 (Saturday).
+Answer the day of the week in the value's own zone, a [`calendar.weekday`](calendar_weekday.md).
 
 ```go
 t := t"2026-08-29T15:04:05.123456789Z"
-t.week_day()         // => 6 — Sunday is 0 … Saturday is 6
+t.weekday()          // => calendar.weekday.saturday
+import("calendar").weekday_number(t.weekday())   // => 6 — its ISO number, Monday is 1 … Sunday is 7
 ```
 
-<a id="week_day_name"></a>
-### `week_day_name() string`
+<a id="weekday_name"></a>
+### `weekday_name() string`
 
 Answer the English name of the day of the week.
 
 ```go
 t := t"2026-08-29T15:04:05.123456789Z"
-t.week_day_name()    // => "Saturday"
+t.weekday_name()     // => "Saturday"
 ```
 
 <a id="year"></a>

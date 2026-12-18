@@ -504,8 +504,12 @@ func TestStrictness(t *testing.T) {
 			"fx/e.go:5: malformed directive: //kavun:enum type: \"type\" is"},
 		{"enum named like a builtin type", fixture("e.go", "package x\n\n// E.\n//\n//kavun:enum int a\nvar Level *core.Enum\n"),
 			"fx/e.go:5: malformed directive: //kavun:enum int: \"int\" is a builtin type's name: an enum takes a name of its own"},
-		{"enum dotted name", fixture("e.go", "package x\n\n// E.\n//\n//kavun:enum fin.level low\nvar Level *core.Enum\n"),
-			"fx/e.go:5: malformed directive: //kavun:enum fin.level: a dotted name is a module's enum"},
+		{"enum dotted name outside its module", fixture("e.go", "package x\n\n// E.\n//\n//kavun:enum fin.level low\nvar Level *core.Enum\n"),
+			"fx/e.go:5: type \"fin.level\": a dotted name belongs to a module-owned type, declared in its module's package"},
+		{"enum dotted name of another module", fixture("p.go", moduleHead+"// L.\n//\n//kavun:enum fin.level low\nvar Level *core.Enum\n"),
+			"fx/p.go:9: type \"fin.level\": a module-owned type's prefix is its module's name, \"path\" here"},
+		{"enum dotted name, keyword part", fixture("e.go", "package core\n\n// E.\n//\n//kavun:enum calendar.for low\nvar Level *Enum\n"),
+			"//kavun:enum calendar.for: \"for\" is a keyword"},
 		{"enum not on a var", fixture("e.go", "package x\n\n// E.\n//\n//kavun:enum level low\n"),
 			"fx/e.go:5: //kavun:enum level must be in the doc comment of the package-level var"},
 		{"enum var with a value", fixture("e.go", "package x\n\n// E.\n//\n//kavun:enum level low\nvar Level = mk()\n"),
@@ -935,7 +939,8 @@ func TestLinkTargets(t *testing.T) {
 }
 
 // TestEnumNameFree: the reference refuses an enum named like a builtin function or a module of the run, at the
-// enum's directive — a script's builtin or module name would hide it, and the registration refuses it at init.
+// enum's directive — a script's builtin or module name would hide it, and the registration refuses it at init — and a
+// module's enum (`m.x`) whose module the run does not declare, or whose module exports x.
 func TestEnumNameFree(t *testing.T) {
 	ctx := loadContext(t)
 	enum := func(name string) []sourceFile {
@@ -945,12 +950,21 @@ func TestEnumNameFree(t *testing.T) {
 		"len":  "fx/e.go:5: //kavun:enum len: the name is a builtin function's, which would hide the enum: an enum takes a name of its own",
 		"path": "fx/e.go:5: //kavun:enum path: the name is a module's: an enum takes a name of its own",
 		"lvl":  "",
+		// a module's enum, declared by core (whose members answer it): its module is the run's, and exports no name
+		// of the enum's own
+		"path.lvl":    "",
+		"path.join":   "fx/e.go:5: //kavun:enum path.join: module path exports \"join\", which would hide the enum: an enum takes a name of its own",
+		"nomod.level": "fx/e.go:5: //kavun:enum nomod.level: no module \"nomod\" is declared (//kavun:module): a module's enum is named by its module",
 	} {
+		decl := enum(name)
+		if strings.Contains(name, ".") {
+			decl = fixture("e.go", "package core\n\n// E.\n//\n//kavun:enum "+name+" a\nvar E *Enum\n")
+		}
 		var models []*packageModel
 		for _, pkg := range [][]sourceFile{
 			fixture("b.go", builtinsHead+"// S.\n//\n//kavun:builtin len slot=0 pure func(any x) int\nfunc bLen"+nativeFunc),
 			fixture("p.go", moduleHead+joinFn),
-			enum(name),
+			decl,
 		} {
 			_, m, errs := generateSources(ctx, "fx", pkg)
 			if len(errs) > 0 {
@@ -1824,11 +1838,15 @@ func TestEmbedder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ref.Origin != "example.com/kavunembed" || len(ref.Types) != 2 || len(ref.Modules) != 1 || len(ref.Modules[0].Constants) != 1 {
+	if ref.Origin != "example.com/kavunembed" || len(ref.Types) != 3 || len(ref.Modules) != 1 || len(ref.Modules[0].Constants) != 1 {
 		t.Fatalf("unexpected reference: %+v", ref)
 	}
 	if lv := ref.Types[1]; lv.Name != "level" || !slices.Equal(lv.Elements, []string{"low", "high"}) || len(lv.Members) != 0 {
 		t.Fatalf("the embedder's enum: %+v", lv)
+	}
+	// the embedder module's own enum: named by its module, owned by it, declared in its package
+	if sh := ref.Types[2]; sh.Name != "mymod.shade" || sh.Module != "mymod" || !slices.Equal(sh.Elements, []string{"light", "dark"}) {
+		t.Fatalf("the embedder module's enum: %+v", sh)
 	}
 
 	kavunRef := filepath.Join(repoRoot(t), reference.FileName)
@@ -1843,10 +1861,11 @@ func TestEmbedder(t *testing.T) {
 		t.Fatal(err)
 	}
 	for page, want := range map[string]string{
-		"types/gadget.md":    "[`string`](" + kavun.Docs + "/reference/types/string.md)",
-		"types/level.md":     "- <a id=\"high\"></a>`level.high`",
-		"modules/mymod.md":   "[gadget](../types/gadget.md)",
-		"function_matrix.md": "(" + kavun.Docs + "/types.md#member-functions-are-values)",
+		"types/gadget.md":      "[`string`](" + kavun.Docs + "/reference/types/string.md)",
+		"types/level.md":       "- <a id=\"high\"></a>`level.high`",
+		"modules/mymod.md":     "[gadget](../types/gadget.md)",
+		"types/mymod_shade.md": "- <a id=\"dark\"></a>`mymod.shade.dark`",
+		"function_matrix.md":   "(" + kavun.Docs + "/types.md#member-functions-are-values)",
 	} {
 		got, err := os.ReadFile(filepath.Join(embedDir, "docs", "reference", filepath.FromSlash(page)))
 		if err != nil || !strings.Contains(string(got), want) {

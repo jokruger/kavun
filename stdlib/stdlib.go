@@ -5,6 +5,7 @@ package stdlib
 
 import (
 	_ "github.com/jokruger/kavun/stdlib/base64"
+	_ "github.com/jokruger/kavun/stdlib/calendar"
 	_ "github.com/jokruger/kavun/stdlib/clock"
 	_ "github.com/jokruger/kavun/stdlib/exec"
 	_ "github.com/jokruger/kavun/stdlib/fin"

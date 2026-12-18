@@ -25,7 +25,7 @@ import (
 //     text raise (determinism is the product);
 //   - counts (n, period, life, m) are int parameters (core.IntArg: an int, a byte, a bool);
 //   - dates are date parameters (core.DateArg: a date only);
-//   - enum arguments are exact canonical names: timing "arrears" | "advance", frequency "annual" … "daily";
+//   - enum arguments are exact canonical names: timing "arrears" | "advance";
 //   - every quantizing function ENDS with (scale, mode), read by decimal's own parser;
 //   - an optional solver spec — a record/dict over {lo, hi, tolerance, max_iter}, laid over the frozen
 //     fin128.DefaultSolver — sits just before (scale, mode) and is detected by argument count.
@@ -81,8 +81,9 @@ import (
 // them: scale 0…19, mode an element of [`rounding`](kavun:type/rounding) (`rounding.half_even`, …; its name as
 // a string is refused, and `rounding(s)` converts text read at run time). There is no default scale or mode.
 // - Enum arguments are **exact canonical names** (case-sensitive): `timing` is `"arrears"` (payments at period end)
-// or `"advance"` (at period start); `frequency` is `"annual"`, `"semiannual"`, `"quarterly"`, `"monthly"`,
-// `"weekly"` or `"daily"`. An unknown name raises and lists the accepted ones.
+// or `"advance"` (at period start). An unknown name raises and lists the accepted ones.
+// - A count of periods a year (`m`, `per_year`) is an int; the count of a frequency is
+// [`calendar.per_year(f)`](kavun:module/calendar/per_year), `f` a [`calendar.frequency`](kavun:type/calendar.frequency).
 // - Sign convention: money flowing **in** is positive, **out** negative — a positive `pv` (the amount borrowed)
 // gives a negative `payment` (the amount paid back).
 // - The solver-driven functions (`rate`, `irr`) take an optional **solver spec** just before `(scale, mode)`: a
@@ -109,7 +110,7 @@ import (
 // | schedule (period `1…n`) | [`balance`](#balance) — the balance after the period; [`charge_part`](#charge_part) / [`principal_part`](#principal_part) — the period payment's interest and principal parts |
 // | cashflows | [`npv`](#npv), [`irr`](#irr), [`mirr`](#mirr) — `cf` is an array of `decimal\|int`, one per period |
 // | depreciation | [`straight_line`](#straight_line), [`sum_of_digits`](#sum_of_digits), [`declining_balance`](#declining_balance), [`declining_rate_from_factor`](#declining_rate_from_factor), [`declining_rate_from_salvage`](#declining_rate_from_salvage) |
-// | rates and factors | [`nominal_to_effective`](#nominal_to_effective), [`effective_to_nominal`](#effective_to_nominal) (`m` compounding periods a year), [`compound_factor`](#compound_factor), [`discount_factor`](#discount_factor), [`per_year`](#per_year) → `int` |
+// | rates and factors | [`nominal_to_effective`](#nominal_to_effective), [`effective_to_nominal`](#effective_to_nominal) (`m` compounding periods a year), [`compound_factor`](#compound_factor), [`discount_factor`](#discount_factor) |
 // | day count | [`year_fraction`](#year_fraction) (the constructor), [`year_fraction_between`](#year_fraction_between), [`year_fraction_between_final`](#year_fraction_between_final), [`days_between`](#days_between), [`days_between_final`](#days_between_final), [`days_in_year`](#days_in_year), [`conventions`](#conventions) — see [fin.year_fraction](kavun:type/fin.year_fraction) |
 // | interest over a fraction | [`accrue_simple`](#accrue_simple), [`accrue_compound`](#accrue_compound), [`compound_factor_for`](#compound_factor_for), [`discount_factor_for`](#discount_factor_for) |
 // | discount instruments | [`discount_price`](#discount_price), [`discount_rate`](#discount_rate), [`discount_yield`](#discount_yield) |
@@ -243,9 +244,12 @@ func moduleExtras(m *core.ModuleBuilder) {
 
 // retiredSlots are the function slots of removed fin functions, by slot, each with the name it held. A removed
 // function leaves its slot empty for good — a new function takes a new slot, never one of these — as a removed
-// builtin does (vm.RetiredBuiltinSlots); its member id is retired in core/member/members. The type tests
-// `fin.is_year_fraction(x)` … were replaced by the syntax `x is fin.year_fraction`.
+// builtin does (vm.RetiredBuiltinSlots); its member id is retired in core/member/members unless another owner
+// answers the name. The type tests `fin.is_year_fraction(x)` … were replaced by the syntax `x is fin.year_fraction`;
+// `fin.per_year(name)` moved to the module calendar, `calendar.per_year(f)` over a calendar.frequency (the id of
+// per_year stays: calendar answers it).
 var retiredSlots = map[uint64]string{
+	9:  "per_year",
 	32: "is_year_fraction",
 	52: "is_tiered_rates",
 	53: "is_tiered_charges",
@@ -339,16 +343,6 @@ func (a *finArgs) enum(i int, pos string, names []string) int {
 
 func (a *finArgs) timing(i int) fin128.Timing {
 	return []fin128.Timing{fin128.Arrears, fin128.Advance}[a.enum(i, "timing", []string{"arrears", "advance"})]
-}
-
-var finFrequencies = []civil.Frequency{civil.Annual, civil.Semiannual, civil.Quarterly, civil.Monthly, civil.Weekly, civil.Daily}
-
-func (a *finArgs) frequency(i int) civil.Frequency {
-	names := make([]string, len(finFrequencies))
-	for k, f := range finFrequencies {
-		names[k] = f.String()
-	}
-	return finFrequencies[a.enum(i, "frequency", names)]
 }
 
 // fraction reads a fin.year_fraction argument.
@@ -597,18 +591,6 @@ func finEffectiveToNominal(_ core.VM, args []core.Value) (core.Value, error) {
 	}
 	d, err := fin128.EffectiveToNominal(r, m, out)
 	return finResult(a.name, d, err)
-}
-
-// Answer how many periods a year a `frequency` name has.
-//
-//kavun:fn per_year slot=9 pure func(string frequency) int
-func finPerYear(_ core.VM, args []core.Value) (core.Value, error) {
-	a := newFinArgs("per_year", args)
-	f := a.frequency(0)
-	if a.err != nil {
-		return core.Undefined, a.err
-	}
-	return core.IntValue(int64(f.PerYear())), nil
 }
 
 // ---------------------------------------------------------------------------------------------------------------

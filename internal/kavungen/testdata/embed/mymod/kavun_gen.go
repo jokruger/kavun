@@ -8,6 +8,11 @@ import (
 	"github.com/jokruger/kavun/core/member/members"
 )
 
+// init registers the enums declared by the //kavun:enum directives.
+func init() {
+	Shade = core.MustRegisterEnum("mymod.shade", "light", "dark")
+}
+
 // init registers the mymod module declared by the //kavun:module, //kavun:fn and //kavun:const directives.
 func init() {
 	m := core.NewModule(ModuleID, "mymod", true)
@@ -26,6 +31,8 @@ func init() {
 	m.Returns(members.Clamp, "int")
 	m.PureFn(members.Index, 4, "(level l)", modIndex)
 	m.Returns(members.Index, "int")
+	m.PureFn(members.Reverse, 5, "(mymod.shade s)", modReverse)
+	m.Returns(members.Reverse, "mymod.shade")
 	m.Const(gadget.MemberLabel, constLabel)
 	if err := m.Register(); err != nil {
 		panic(err)

@@ -21,9 +21,12 @@ Notes:
   root, tau := import("math")["cbrt", "pi"]
   root, tau = import("math").(cbrt, pi)
   ```
-- **Grant.** `base64`, `fin`, `hex`, `json`, `math`, `path`, `rand`, `regex` and `uuid` are *pure* (they only
+- **Grant.** `base64`, `calendar`, `fin`, `hex`, `json`, `math`, `path`, `rand`, `regex` and `uuid` are *pure* (they only
   compute) and importable by default. `clock`, `exec`, `fs`, `io` and `os` touch the world and must be granted by the
   host (`docs/embedding.md` § The module grant); the `kavun` CLI grants every module.
+- A module may own enums, named by it (`calendar.month`): the type name is written as it is, and the elements are
+  read through the module (`cal := import("calendar"); cal.month.may`) — see
+  [language.md § Module enums](language.md#module-enums).
 - Signatures on the module pages use Kavun-facing names and argument order.
 - A module function either answers the documented value or **raises** — nothing answers an error value, and
   nothing answers a `true` that means "it worked". A function whose success has no result answers `undefined`.
@@ -66,7 +69,7 @@ for operators, parameters and declarations; the table below adds the refusals an
 | text match (`contains`, `count`, `index`, `replace`, `split`, the `trim` set, the pad fill, … on `string` and `runes`) | text (`string`, `runes`, `bytes`), `rune`, `byte` | `invalid_argument_type` for an `int` (not every int is a code point: `rune(n)`), `bool`, `float`, `decimal` and every other type |
 | a key (`contains`, `count`, `keep`, `remove`, … on a `dict`; the `remove` builtins on a `dict` or `record`) | text, `rune`, `byte` — as `d[k]` reads a key | `invalid_argument_type` (`invalid_index_type` for the builtins and for `get` / `pick`, which read as the index does) for a number or a `bool` (`string(k)`) and every other type |
 | text (a path, a name, a command argument, an environment entry, a pattern, encoded text: `fs`, `os`, `exec`, `path`, `regex.escape`, `hex` / `base64` decoding, `json.indent`'s prefix and indent) | text (`string`, `runes`, `bytes`), `rune`, `byte` | `invalid_argument_type` for a number or a `bool` (`string(x)`, except where a number's text is no reading of the argument: encoded text, an indent) and every other type |
-| an enum (`rounding` — every rounding mode: the `round` / `_round` members, `fin`'s `(scale, mode)`) | that enum's elements (`rounding.half_even`) | `invalid_argument_type` for the element's name as text (`rounding(s)` converts it; the hint writes the element when the text names one), another enum's element and every other type |
+| an enum (`rounding` — every rounding mode: the `round` / `_round` members, `fin`'s `(scale, mode)`; `calendar.month_step` — the end-of-month rule of `add_months` / `add_years` / `months_since`; `calendar.month`, `calendar.weekday`, `calendar.frequency` — the `calendar` functions) | that enum's elements (`rounding.half_even`, `cal.month_step.clamp`) | `invalid_argument_type` for the element's name as text (`rounding(s)` / `cal.month_step(s)` converts it; the hint writes the element when the text names one), another enum's element and every other type |
 | octets (data: `hex` / `base64` encoding, `json.decode` / `indent` / `html_escape`, `fs.file`'s `write`) | `bytes`, `string`, `runes` (the octets of the text), `rune`, `byte` | `invalid_argument_type` for an `array` (`bytes(xs)` converts an array of octets), a number, a `bool` and every other type |
 
 An argument of the declared type whose parts are not what the parameter takes — an `array` or a record whose parts
