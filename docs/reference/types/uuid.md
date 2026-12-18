@@ -15,7 +15,8 @@ Key rules, each expanded below:
 are [render specs](#format).
 - Text and octets are different conversions: `uuid(text)` parses, `uuid(bytes)` takes exactly 16 raw octets, so
 `u.bytes() != u.string().bytes()`.
-- A uuid equals only a uuid: `==` against its own string is `false`.
+- A uuid equals only a uuid: `==` against its own string is `false` at run time, and a compile error where both
+types are known.
 - `uuid()` is the Nil uuid (all zero octets), the type's zero value and its only falsy value.
 
 `uuid` values are immutable.
@@ -76,7 +77,7 @@ creation time is sensitive, use v4.
 | expression | result | meaning |
 | --- | --- | --- |
 | `u1 == u2` / `u1 != u2` | `bool` | the same 16 octets |
-| `u == x` / `u != x` | `bool` | `false`/`true` against any non-uuid, its own string included |
+| `u == x` / `u != x` | `bool` | `false`/`true` against any non-uuid, its own string included; a compile error where both types are known |
 | `u1 < u2` (`<=` `>` `>=`) | `bool` | octet order (RFC 9562 §6.11): for versions 6 and 7, creation order |
 | `u < x`, `x < u` (`x` not a uuid) | raises | no common order |
 | `u + x`, `u - x`, `u * x`, `u / x`, `u % x` (and the reverse) | raises | no meaning for an identifier |

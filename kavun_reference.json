@@ -4907,12 +4907,12 @@
         },
         {
           "kind": "text",
-          "markdown": "\n## Operators\n\n| operator | with `bool` | with `int` / `float` / `decimal` | with `byte` | with `rune` | with `time` / `date` |\n| --- | --- | --- | --- | --- | --- |\n| `+` `-` `*` `/` `%` `<<` `>>` | `int` — both read as 0 / 1 | that number — the bool reads as 0 / 1 of it | `int` — both read as ints | an offset: `rune ± bool` is a `rune`, as `rune ± int` | an offset of 1 ns / 1 day, as an `int` |\n| `<` `<=` `>` `>=` | `false < true` | by value | by value | by code point | raises |\n| `==` `!=` | by value | by value (`true == 1`, `true == 1.0d`) | by value | by code point (`'a' == true` is `false`) | `false` |\n| `&` `\\|` `^` | `bool` — AND / OR / XOR, both sides evaluated | raises | raises | raises | raises |\n| `&^` | raises | raises | raises | raises | raises |\n\nText is never equal to a `bool` (or a number): `true == \"true\"` and `true == \"1\"` are `false`.\n\n| unary | result |\n| --- | --- |\n| `-x` | `int`: `-1` / `0` |\n| `+x` | `int`: `1` / `0` |\n| `^x` | `bool`: the complement |\n| `!x` | `bool`: the truthiness negated |\n\n### Arithmetic — a bool is 0 / 1\n\nWherever a number is expected a `bool` reads as `1` or `0` of the number it meets, losing nothing; between two\nbools the arithmetic is on ints. A shift, `/` and `%` follow the other side's rules (`1 / false` divides by zero):\n"
+          "markdown": "\n## Operators\n\n| operator | with `bool` | with `int` / `float` / `decimal` | with `byte` | with `rune` | with `time` / `date` |\n| --- | --- | --- | --- | --- | --- |\n| `+` `-` `*` `/` `%` `<<` `>>` | `int` — both read as 0 / 1 | that number — the bool reads as 0 / 1 of it | `int` — both read as ints | an offset: `rune ± bool` is a `rune`, as `rune ± int` | an offset of 1 ns / 1 day, as an `int` |\n| `<` `<=` `>` `>=` | `false < true` | by value | by value | by code point | raises |\n| `==` `!=` | by value | by value (`true == 1`, `true == 1.0d`) | by value | by code point (`'a' == true` is `false`) | `false` at run time; a compile error where both types are known |\n| `&` `\\|` `^` | `bool` — AND / OR / XOR, both sides evaluated | raises | raises | raises | raises |\n| `&^` | raises | raises | raises | raises | raises |\n\nText is never equal to a `bool` (or a number): for an untyped `b` holding `true`, `b == \"true\"` and `b == \"1\"` are\n`false`; `true == \"true\"`, with both types known, is a compile error.\n\n| unary | result |\n| --- | --- |\n| `-x` | `int`: `-1` / `0` |\n| `+x` | `int`: `1` / `0` |\n| `^x` | `bool`: the complement |\n| `!x` | `bool`: the truthiness negated |\n\n### Arithmetic — a bool is 0 / 1\n\nWherever a number is expected a `bool` reads as `1` or `0` of the number it meets, losing nothing; between two\nbools the arithmetic is on ints. A shift, `/` and `%` follow the other side's rules (`1 / false` divides by zero):\n"
         },
         {
           "kind": "example",
           "code": "true + 1               // => 2\n1.5 * true             // => 1.5\n(3 > 0) * 10.25d       // => 10.25d\ntrue + true            // => 2\ntrue / false           // Error: division_by_zero\n-true                  // => -1\n+true                  // => 1\ntrue + byte(255)       // => 256 — a byte and a bool meet as ints\n'a' + true             // => 'b' — an offset, as 'a' + 1\nd\"2026-01-01\" + true   // => date(\"2026-01-02\") — one day\n[true, true, false].sum()   // => 2\n[true].sum()                // => true — one element, no operator runs",
-          "line": 74
+          "line": 75
         },
         {
           "kind": "text",
@@ -4921,7 +4921,7 @@
         {
           "kind": "example",
           "code": "[true, false, true].avg()              // => 0\n[true, false, true].map(float).avg()   // => 0.6666666666666666",
-          "line": 92
+          "line": 93
         },
         {
           "kind": "text",
@@ -4930,7 +4930,7 @@
         {
           "kind": "example",
           "code": "true & false    // => false\ntrue | false    // => true\ntrue ^ true     // => false\ntrue & 1        // Error: invalid_binary_operator: bool & int\n3 | true        // Error: invalid_binary_operator: int | bool",
-          "line": 103
+          "line": 104
         },
         {
           "kind": "text",
@@ -4939,7 +4939,7 @@
         {
           "kind": "example",
           "code": "^true           // => false\n!true           // => false",
-          "line": 113
+          "line": 114
         },
         {
           "kind": "text",
@@ -4947,8 +4947,8 @@
         },
         {
           "kind": "example",
-          "code": "false < true    // => true\ntrue <= true    // => true\ntrue == 1       // => true\nfalse == 0      // => true\ntrue < 2        // => true\ntrue < 1.5      // => true\ntrue == 1.0d    // => true\ntrue == b'\\x01' // => true\ntrue == 2       // => false — equality is by value, not truthiness\ntrue == \"true\"  // => false — text is never equal to a bool or a number\n[1, true, 0].sort()   // => [0, 1, true] — stable: true ties with 1",
-          "line": 122
+          "code": "false < true    // => true\ntrue <= true    // => true\ntrue == 1       // => true\nfalse == 0      // => true\ntrue < 2        // => true\ntrue < 1.5      // => true\ntrue == 1.0d    // => true\ntrue == b'\\x01' // => true\ntrue == 2       // => false — equality is by value, not truthiness\nb := true\nb == \"true\"     // => false — text is never equal to a bool or a number (`true == \"true\"` does not compile)\n[1, true, 0].sort()   // => [0, 1, true] — stable: true ties with 1",
+          "line": 123
         },
         {
           "kind": "text",
@@ -4957,7 +4957,7 @@
         {
           "kind": "example",
           "code": "1 && \"a\"         // => true — left is truthy, right decides\n0 && \"a\"         // => false — left decides, right never evaluated\n\"\" || \"x\"        // => true\n\"y\" || \"x\"       // => true\ntrue && 0 || 2   // => true\nundefined ?? \"x\" // => \"x\"\n!5               // => false\n!\"\"              // => true\n!!\"x\"            // => true — the idiomatic \"as bool\" spelling",
-          "line": 141
+          "line": 143
         },
         {
           "kind": "text",
@@ -4966,7 +4966,7 @@
         {
           "kind": "example",
           "code": "float(\"nan\") && true   // Error: invalid_value: float NaN is neither true nor false in a boolean context",
-          "line": 155
+          "line": 157
         },
         {
           "kind": "text",
@@ -4975,7 +4975,7 @@
         {
           "kind": "example",
           "code": "\"\".is_empty && true     // Error: invalid_value: a function is neither true nor false in a boolean context",
-          "line": 161
+          "line": 163
         },
         {
           "kind": "text",
@@ -4984,7 +4984,7 @@
         {
           "kind": "example",
           "code": "bool(0)               // => false\nbool(2)               // => true\nbool(-1)              // => true\nbool(0.0)             // => false\nbool(0.5)             // => true\nbool(decimal(\"0\"))    // => false",
-          "line": 181
+          "line": 183
         },
         {
           "kind": "text",
@@ -4993,7 +4993,7 @@
         {
           "kind": "example",
           "code": "bool(\"false\")         // => false\nbool(\"FALSE\")         // => false\nbool(\"Yes\")           // => true\nbool(\"t\")             // => true\nbool(\"0\")             // => false\nbool(\"abc\")           // Error: conversion: cannot convert string to bool\nbool(\"\")              // Error: conversion — empty is not a boolean word\n\"abc\".bool(false)     // => false — the member's default rescues bad data\n\"false\".bool()        // => false — same operation, member spelling",
-          "line": 193
+          "line": 195
         },
         {
           "kind": "text",
@@ -5002,7 +5002,7 @@
       ],
       "pos": {
         "file": "core/bool.go",
-        "line": 207
+        "line": 209
       },
       "members": [
         {
@@ -6256,7 +6256,7 @@
         },
         {
           "kind": "text",
-          "markdown": "\n## Operators\n\n| operator | meaning |\n| --- | --- |\n| `+` | exactly `concat(x)`: concatenation; the **receiver** (left operand) decides the result type |\n| `-` | **not defined** — raises `invalid_binary_operator` whatever the operand (an `undefined` operand raises with its own guidance); removal is [`remove`](kavun:type/bytes/remove) |\n| `*` | `repeat(n)`: the right operand is a **count**, not content — an `int`, a `byte`, or a `bool` (0 / 1); a negative count raises `invalid_value`; text, a `float`, a `decimal` (whatever their value) and any other type raise `invalid_binary_operator`. No reflected direction — `n * b` raises |\n| `==` `!=` | content-based, octet by octet — equal across `string`/`runes`/`bytes` by text content, and to a `rune` or a `byte` by its one-symbol text; never equal to a number or a `bool` (`bytes(\"5\") == 5` is `false`) |\n| `<` `<=` `>` `>=` | content-based, octet by octet, across `string`/`runes`/`bytes` |\n| `in` | membership: `x in b` is `contains(x)` narrowed to one operand — text or a symbol, matched as the run of its octets (a `rune` its UTF-8 octets); an `int` and a `bool` are no text and raise (`byte(n) in b` tests the octet n), as any other unacceptable operand does — never a silent `false` |\n| `b[i]` | the octet at position `i`, as a `byte` (an `int`, a `byte` or a `bool`, negative counting from the end; text, a `float` or a `decimal` raises `invalid_index_type`); a position outside raises `index_out_of_bounds`; [`get`](kavun:type/bytes/get) is its member twin |\n| `b[?i]` | the soft read: a position outside answers `undefined`. See [language § Soft reads](kavun:doc/language#soft-reads-xk-and-xname) |\n| `b[i, j, …]`, `b[i,]` | the key list (one key and a comma: a key list of one): an **array** of the octets, each read as `b[i]`; an `array` or a `range` key is a list of positions; `b.get([i, j])` is its member twin. See [language § Key lists](kavun:doc/language#key-lists-xk1-k2) |\n| `b@(i, j, …)` | the subset access: new **bytes** of the octets at the keys, in key order — the key list of `b[…]`, a soft miss left out; [`pick`](kavun:type/bytes/pick) is its member twin. See [language § Subset access](kavun:doc/language#subset-access-xk1-k2) |\n| `b[i:j]` | new **bytes** from `i` up to `j`, as [`slice`](kavun:type/bytes/slice) reads them; a bound outside `-len … len` raises `index_out_of_bounds`. See [language § Slices](kavun:doc/language#slices) |\n| `b[?i:?j]` | the slice with soft bounds: a `?` bound out of range is clamped, and reversed bounds answer an empty value |\n| `b[i] = x` | replaces the octet at `i`, a position that must exist (`index_out_of_bounds`); `x` is stored as into a declared `byte`: a `byte`, an `int` or a `bool` (0 / 1) by value — out of `[0, 255]` raises `invalid_value`, never wraps — or an ASCII rune or an octet escape (another rune raises `invalid_value`); any other type raises `invalid_type`; a frozen value raises `not_assignable` |\n| `b[i, j, …] = x` | the multi-write: `x` must have positions, one per key, each written as `b[i] = x` writes it, all or nothing. See [language § Multi-write](kavun:doc/language#multi-write-xk1-k2--v) |\n\nOperand acceptance — every accepted operand is text content, encoded into octets. Encoding is total, so\n`bytes` accepts every text-ish operand unconditionally:\n\n| right operand | reading |\n| --- | --- |\n| `bytes` | its octets, verbatim |\n| `string` / `runes` | its UTF-8 octets |\n| `rune` | its 1–4 UTF-8 octets |\n| `byte` | that octet |\n| `int` | **raises** — arithmetic keeps the numeric reading of `+`, and `concat` refuses it too; the element member `push` takes an in-range int |\n| `bool` / `float` / `decimal` | raises — ambiguous as text |\n| `int` / `byte` / `bool` (`*` only) | a repeat **count**, as `b.repeat(n)` counts, a negative count raising `invalid_value`; text, a `float` or a `decimal` raises `invalid_binary_operator`; there is no reflected `n * b` |\n| `array` / `range` / `dict` / callables | raises — the text types accept only text content |\n"
+          "markdown": "\n## Operators\n\n| operator | meaning |\n| --- | --- |\n| `+` | exactly `concat(x)`: concatenation; the **receiver** (left operand) decides the result type |\n| `-` | **not defined** — raises `invalid_binary_operator` whatever the operand (an `undefined` operand raises with its own guidance); removal is [`remove`](kavun:type/bytes/remove) |\n| `*` | `repeat(n)`: the right operand is a **count**, not content — an `int`, a `byte`, or a `bool` (0 / 1); a negative count raises `invalid_value`; text, a `float`, a `decimal` (whatever their value) and any other type raise `invalid_binary_operator`. No reflected direction — `n * b` raises |\n| `==` `!=` | content-based, octet by octet — equal across `string`/`runes`/`bytes` by text content, and to a `rune` or a `byte` by its one-symbol text; never equal to a number or a `bool` (`b == 5` is `false` for an untyped `b` holding `bytes(\"5\")`; `bytes(\"5\") == 5` is a compile error where both types are known) |\n| `<` `<=` `>` `>=` | content-based, octet by octet, across `string`/`runes`/`bytes` |\n| `in` | membership: `x in b` is `contains(x)` narrowed to one operand — text or a symbol, matched as the run of its octets (a `rune` its UTF-8 octets); an `int` and a `bool` are no text and raise (`byte(n) in b` tests the octet n), as any other unacceptable operand does — never a silent `false` |\n| `b[i]` | the octet at position `i`, as a `byte` (an `int`, a `byte` or a `bool`, negative counting from the end; text, a `float` or a `decimal` raises `invalid_index_type`); a position outside raises `index_out_of_bounds`; [`get`](kavun:type/bytes/get) is its member twin |\n| `b[?i]` | the soft read: a position outside answers `undefined`. See [language § Soft reads](kavun:doc/language#soft-reads-xk-and-xname) |\n| `b[i, j, …]`, `b[i,]` | the key list (one key and a comma: a key list of one): an **array** of the octets, each read as `b[i]`; an `array` or a `range` key is a list of positions; `b.get([i, j])` is its member twin. See [language § Key lists](kavun:doc/language#key-lists-xk1-k2) |\n| `b@(i, j, …)` | the subset access: new **bytes** of the octets at the keys, in key order — the key list of `b[…]`, a soft miss left out; [`pick`](kavun:type/bytes/pick) is its member twin. See [language § Subset access](kavun:doc/language#subset-access-xk1-k2) |\n| `b[i:j]` | new **bytes** from `i` up to `j`, as [`slice`](kavun:type/bytes/slice) reads them; a bound outside `-len … len` raises `index_out_of_bounds`. See [language § Slices](kavun:doc/language#slices) |\n| `b[?i:?j]` | the slice with soft bounds: a `?` bound out of range is clamped, and reversed bounds answer an empty value |\n| `b[i] = x` | replaces the octet at `i`, a position that must exist (`index_out_of_bounds`); `x` is stored as into a declared `byte`: a `byte`, an `int` or a `bool` (0 / 1) by value — out of `[0, 255]` raises `invalid_value`, never wraps — or an ASCII rune or an octet escape (another rune raises `invalid_value`); any other type raises `invalid_type`; a frozen value raises `not_assignable` |\n| `b[i, j, …] = x` | the multi-write: `x` must have positions, one per key, each written as `b[i] = x` writes it, all or nothing. See [language § Multi-write](kavun:doc/language#multi-write-xk1-k2--v) |\n\nOperand acceptance — every accepted operand is text content, encoded into octets. Encoding is total, so\n`bytes` accepts every text-ish operand unconditionally:\n\n| right operand | reading |\n| --- | --- |\n| `bytes` | its octets, verbatim |\n| `string` / `runes` | its UTF-8 octets |\n| `rune` | its 1–4 UTF-8 octets |\n| `byte` | that octet |\n| `int` | **raises** — arithmetic keeps the numeric reading of `+`, and `concat` refuses it too; the element member `push` takes an in-range int |\n| `bool` / `float` / `decimal` | raises — ambiguous as text |\n| `int` / `byte` / `bool` (`*` only) | a repeat **count**, as `b.repeat(n)` counts, a negative count raising `invalid_value`; text, a `float` or a `decimal` raises `invalid_binary_operator`; there is no reflected `n * b` |\n| `array` / `range` / `dict` / callables | raises — the text types accept only text content |\n"
         },
         {
           "kind": "example",
@@ -10485,12 +10485,12 @@
       "doc": [
         {
           "kind": "text",
-          "markdown": "## Overview\n\n`date` is a domain scalar for the questions that are about *days*, not instants: a due date, a value date, a\nbirthday, the day a posting is booked. It has no time of day and no zone, so two dates compare and subtract\nexactly, and nothing about them depends on where the script runs. When a day has to meet the clock, the\nconversion names the zone (see [the time bridge](kavun:type/date#the-time-bridge)).\n\nKey rules, each expanded below:\n\n- Next to a `date`, a bare `int` **operand** is a number of **days**; a bare `int` in a **conversion** is a day\ncount since `1970-01-01` (epoch days). Operator = days, conversion = epoch days.\n- One strict text form, `YYYY-MM-DD`, for `d\"…\"`, `date(s)`, `.string()`, f-strings and JSON. Any other text\nshape names its layout: `date(s, layout)`, `s.parse_date(layout[, default])`.\n- Month and year arithmetic states its end-of-month rule — `\"clamp\"` or `\"last_day\"` — with no default.\n- `date` and `time` / `int` deliberately do **not** order against each other; `==` across them is `false`.\n\n`date` values are immutable. A date is a primitive: it never allocates, and a `d\"…\"` literal is a compile-time\nconstant.\n\n## Construction\n"
+          "markdown": "## Overview\n\n`date` is a domain scalar for the questions that are about *days*, not instants: a due date, a value date, a\nbirthday, the day a posting is booked. It has no time of day and no zone, so two dates compare and subtract\nexactly, and nothing about them depends on where the script runs. When a day has to meet the clock, the\nconversion names the zone (see [the time bridge](kavun:type/date#the-time-bridge)).\n\nKey rules, each expanded below:\n\n- Next to a `date`, a bare `int` **operand** is a number of **days**; a bare `int` in a **conversion** is a day\ncount since `1970-01-01` (epoch days). Operator = days, conversion = epoch days.\n- One strict text form, `YYYY-MM-DD`, for `d\"…\"`, `date(s)`, `.string()`, f-strings and JSON. Any other text\nshape names its layout: `date(s, layout)`, `s.parse_date(layout[, default])`.\n- Month and year arithmetic states its end-of-month rule — `\"clamp\"` or `\"last_day\"` — with no default.\n- `date` and `time` / `int` deliberately do **not** order against each other; `==` across them is `false` at run\ntime, and a compile error where both types are known.\n\n`date` values are immutable. A date is a primitive: it never allocates, and a `d\"…\"` literal is a compile-time\nconstant.\n\n## Construction\n"
         },
         {
           "kind": "example",
           "code": "d\"2026-01-31\"                       // literal: a compile-time constant; a bad literal is a compile error\ndate(\"2026-01-31\")                  // the canonical text\ndate(\"31/01/2026\", \"%d/%m/%Y\")      // a layout — the free form's second argument\n\"2026-01-31\".date()                 // member form on text: the canonical text, as date(s) reads it\n\"31/01/2026\".parse_date(\"%d/%m/%Y\") // member form under a layout: the layout is required\n\"bad\".parse_date(\"date\", undefined) // => undefined — the default comes after the layout\ndate({year: 2026, month: 1, day: 31})   // components (every key optional, defaulting to date()'s part)\n(20484).date()                      // epoch days: d\"2026-01-31\"\ndate(t\"2026-03-31T23:30:00Z\")       // a time's civil day, in the time's own zone\ndate()                              // => date(\"1970-01-01\") — the zero value\nundefined.date(d\"2026-01-01\")       // => date(\"2026-01-01\") — the maybe-missing form",
-          "line": 66
+          "line": 67
         },
         {
           "kind": "text",
@@ -10499,7 +10499,7 @@
         {
           "kind": "example",
           "code": "date(\"2026-1-31\")                   // Error: conversion: cannot convert string to date: expected a 2-digit month at offset 5\ndate(\"2026-02-30\")                  // Error: conversion: ...: day 30 out of range 1..28\ndate(\"2026-01-31T00:00:00Z\")        // Error: conversion: ...: unexpected text (a date has no clock or zone) at offset 10\ndate({year: 2026, month: 2, day: 29})   // Error: invalid_value: (date) day 29 out of range 1..28\ndate({year: 10000})                     // Error: conversion: r.year 10000 out of range 1..9999 — no date has it\ndate({year: 2026, mon: 2})             // Error: conversion: cannot convert record to date: unknown component \"mon\"\ndate({year: 2026, month: \"2\"})          // Error: conversion: r.month is string, not an int — hint: int(s)\ndate(3652059)                       // Error: conversion: cannot convert int to date — one day past 9999-12-31",
-          "line": 83
+          "line": 84
         },
         {
           "kind": "text",
@@ -10508,16 +10508,16 @@
         {
           "kind": "example",
           "code": "date(\"Saturday 31 January 2026\", \"%A %d %B %Y\")   // => date(\"2026-01-31\")\ndate(\"2026-031\", \"%Y-%j\")                         // => date(\"2026-01-31\") — day of year\n\"x\".parse_date(\"%H\", undefined)                   // Error: invalid_value: directive %H is not available on a date\n\"x\".parse_date(\"%d/%m/%Y\", undefined)             // => undefined — the data missed, the layout is fine",
-          "line": 100
+          "line": 101
         },
         {
           "kind": "text",
-          "markdown": "\n## Operators\n\n| expression | result | meaning |\n| --- | --- | --- |\n| `d + n` / `n + d` | `date` | `n` days later; a `bool` is 0 / 1 days |\n| `d - n` | `date` | `n` days earlier |\n| `d2 - d1` | `int` | the days between (negative when `d2` is earlier) |\n| `d1 < d2` (`<=` `>` `>=`) | `bool` | calendar order |\n| `d == x` / `d != x` | `bool` | the same day; `false`/`true` against any non-date |\n| a result outside `0001-01-01` … `9999-12-31` | raises | `invalid_value` |\n| `n - d`, `d + d`, `d * n`, `d / n`, `d ± float` | raises | no meaning for a day |\n| `d < n`, `d < t` (and the reverse) | raises | a day has no common order with a number or an instant |\n| `d + t` | raises | a day is not a duration |\n"
+          "markdown": "\n## Operators\n\n| expression | result | meaning |\n| --- | --- | --- |\n| `d + n` / `n + d` | `date` | `n` days later; a `bool` is 0 / 1 days |\n| `d - n` | `date` | `n` days earlier |\n| `d2 - d1` | `int` | the days between (negative when `d2` is earlier) |\n| `d1 < d2` (`<=` `>` `>=`) | `bool` | calendar order |\n| `d == x` / `d != x` | `bool` | the same day; `false`/`true` against any non-date; a compile error where both types are known |\n| a result outside `0001-01-01` … `9999-12-31` | raises | `invalid_value` |\n| `n - d`, `d + d`, `d * n`, `d / n`, `d ± float` | raises | no meaning for a day |\n| `d < n`, `d < t` (and the reverse) | raises | a day has no common order with a number or an instant |\n| `d + t` | raises | a day is not a duration |\n"
         },
         {
           "kind": "example",
           "code": "d := d\"2026-01-31\"\nd + 1                       // => date(\"2026-02-01\")\nd - 31                      // => date(\"2025-12-31\")\nd + true                    // => date(\"2026-02-01\") — a bool is 0 / 1 days\nd\"2026-03-01\" - d\"2026-02-01\"   // => 28\nd < d\"2026-02-01\"           // => true\nd == 20484                  // => false — use d.int() == 20484\nd < 5                       // Error: invalid_binary_operator: date < int\nmin(d, d\"2026-02-01\")       // => date(\"2026-01-31\") — the global min/max work, the type has no min member",
-          "line": 121
+          "line": 122
         },
         {
           "kind": "text",
@@ -10526,7 +10526,7 @@
         {
           "kind": "example",
           "code": "t := t\"2026-03-31T23:30:00Z\"\nt.date()                       // => date(\"2026-03-31\") — the civil day in the time's own zone\nt.date_in(\"Europe/Kyiv\")       // => date(\"2026-04-01\") — the same instant is already April 1st in Kyiv\nt.in_zone(\"Europe/Kyiv\").date()  // => date(\"2026-04-01\") — the same thing\n\nd := d\"2026-01-31\"\nd.time()                       // => time(\"2026-01-31T00:00:00Z\") — midnight UTC; ≡ time(d)\nd.time_in(\"Europe/Kyiv\")       // => time(\"2026-01-31T00:00:00+02:00\") — the start of the day in Kyiv",
-          "line": 137
+          "line": 138
         },
         {
           "kind": "text",
@@ -10535,7 +10535,7 @@
         {
           "kind": "example",
           "code": "d\"2026-09-06\".time_in(\"America/Santiago\")   // => time(\"2026-09-06T01:00:00-03:00\") — Chile skips 00:00–01:00",
-          "line": 155
+          "line": 156
         },
         {
           "kind": "text",
@@ -10544,7 +10544,7 @@
       ],
       "pos": {
         "file": "core/date.go",
-        "line": 172
+        "line": 173
       },
       "members": [
         {
@@ -11686,12 +11686,12 @@
         },
         {
           "kind": "text",
-          "markdown": "\nComparisons across the pair are allowed (and exact) — see below.\n\n| operator | with `decimal` | with `int` / `bool` / `byte` | with `float` | with `rune` |\n| --- | --- | --- | --- | --- |\n| `+` `-` `*` `/` `%` | `decimal` | `decimal`, exact | raises | raises |\n| `<` `<=` `>` `>=` `==` `!=` | by value | exact | exact | exact, by code point |\n\nText is never equal to a decimal (`1.5d == \"1.5\"` is `false`), and ordering against text raises.\n\n## NaN as an error state\n\ndec128 signals every failure the same way — it answers NaN — and Kavun treats that as an **error state, not a\nvalue**. Unlike an IEEE NaN it even compares equal to itself, so it behaves as an ordinary number everywhere\ndownstream and a wrong answer would propagate silently through a whole script.\n\nSo **no operation in the language produces one**. Every path that would raises instead:\n"
+          "markdown": "\nComparisons across the pair are allowed (and exact) — see below.\n\n| operator | with `decimal` | with `int` / `bool` / `byte` | with `float` | with `rune` |\n| --- | --- | --- | --- | --- |\n| `+` `-` `*` `/` `%` | `decimal` | `decimal`, exact | raises | raises |\n| `<` `<=` `>` `>=` `==` `!=` | by value | exact | exact | exact, by code point |\n\nText is never equal to a decimal (`x == \"1.5\"` is `false` for an untyped `x` holding `1.5d`; `1.5d == \"1.5\"` is a\ncompile error, both types being known), and ordering against text raises.\n\n## NaN as an error state\n\ndec128 signals every failure the same way — it answers NaN — and Kavun treats that as an **error state, not a\nvalue**. Unlike an IEEE NaN it even compares equal to itself, so it behaves as an ordinary number everywhere\ndownstream and a wrong answer would propagate silently through a whole script.\n\nSo **no operation in the language produces one**. Every path that would raises instead:\n"
         },
         {
           "kind": "example",
           "code": "x := 99999999999999999999d   // 20 significant digits\ndecimal(\"abc\")       // Error: conversion — the parse\n1d / 0d              // Error: division_by_zero\n0d % 0d              // Error: division_by_zero\n(-1d).sqrt()         // Error: invalid_value: (sqrt) square root of negative number\nx * x                // Error: invalid_value: (*) overflow  — past the 128-bit coefficient\n(1e39).decimal()     // Error: conversion — the float is finite but too large for dec128",
-          "line": 206
+          "line": 207
         },
         {
           "kind": "text",
@@ -11700,7 +11700,7 @@
         {
           "kind": "example",
           "code": "n.is_nan()           // => true\nn.error_details()    // => error(\"...\") — why this NaN exists\nn.is_true()          // Error: invalid_value: decimal NaN is neither true nor false in a boolean context\nn.int()              // Error: conversion: cannot convert decimal to int\nn.sign()             // => 0",
-          "line": 222,
+          "line": 223,
           "norun": true,
           "reason": "needs a NaN decimal, which only a host can bind"
         },
@@ -11711,7 +11711,7 @@
         {
           "kind": "example",
           "code": "2.50d == 2.5d      // => true — scale is representation, not identity\n1d == 1            // => true\n1d < 1.5           // => true — float comparison is allowed (only arithmetic is refused)\n0.1d == 0.1        // => false — float 0.1 is really 0.1000000000000000055511…\n0.1d < 0.1         // => true — exactly below the float's true value\n(0.1).decimal() == 0.1d    // => true — the float's shortest decimal reading is 0.1",
-          "line": 238
+          "line": 239
         },
         {
           "kind": "text",
@@ -11719,8 +11719,8 @@
         },
         {
           "kind": "example",
-          "code": "decimal(\"1.50\") == \"1.50\"            // => false — text is never equal to a number\ndecimal(\"1.50\") == 1.5d              // => true — numeric equality is scale-blind\ndecimal(\"1.50\").string() == \"1.50\"   // => true — the text, compared as text: the scale is part of it",
-          "line": 251
+          "code": "x := decimal(\"1.50\")\nx == \"1.50\"                          // => false — text is never equal to a number\ndecimal(\"1.50\") == 1.5d              // => true — numeric equality is scale-blind\ndecimal(\"1.50\").string() == \"1.50\"   // => true — the text, compared as text: the scale is part of it",
+          "line": 252
         },
         {
           "kind": "text",
@@ -11729,7 +11729,7 @@
         {
           "kind": "example",
           "code": "(1d).round(2, \"bank\")               // Error: invalid_value: (round) unknown rounding mode \"bank\", expected one of: ceiling, floor, down, up, half_down, half_up, half_even\n(1d).round(2, \"ROUND_HALF_EVEN\")    // Error: invalid_value: (round) unknown rounding mode \"ROUND_HALF_EVEN\", …\n(1d).round(2, 3)                    // Error: invalid_argument_type: (round) argument mode expects type string, got int",
-          "line": 277
+          "line": 279
         },
         {
           "kind": "text",
@@ -11738,7 +11738,7 @@
         {
           "kind": "example",
           "code": "(10d).div_round(4d, 2, \"half_even\")                 // => 2.50d — a money result carrying its cents\n10d / 4d                                            // => 2.5d — the operator keeps the natural scale\n(7d).div_round(3, 2, \"up\")                          // => 2.34d\n(100.00d).mul_percent_round(7.5d, 2, \"half_even\")   // => 7.50d\n(250000.00d).mul_add_round(0.0425d, 12.345d, 2, \"half_even\")   // => 10637.34d — 10637.345 is an exact tie\n(1000d).mul_div_round(31, 365, 2, \"half_up\")        // => 84.93d — one rounding on the exact numerator\n(2d).sqrt_round(4, \"half_even\")                     // => 1.4142d\n(1.000164383561643836d).pow_round(3650, 19, \"half_up\")   // => 1.8220289545384488980d — ten years of daily rests\n(1.126825d).nth_root_round(12, 10, \"half_up\")       // => 1.0099999977d\n(1.06d).pow_rational_round(5, 12, 19, \"half_up\")    // => 1.0245758393924285985d\n(-8d).pow_rational_round(2, 6, 0, \"half_up\")        // => -2d — 2/6 is reduced to 1/3 first\n(1d).exp_round(10, \"half_even\")                     // => 2.7182818285d\n(1000d).log10_round(4, \"half_even\")                 // => 3.0000d — an exact power of the base is exact",
-          "line": 305
+          "line": 307
         },
         {
           "kind": "text",
@@ -11747,7 +11747,7 @@
         {
           "kind": "example",
           "code": "(1d).div_round(0d, 2, \"up\")                  // Error: division_by_zero\n(1d).mul_div_round(1, 0, 2, \"up\")            // Error: division_by_zero\n(0d).pow_round(-1, 4, \"half_up\")             // Error: division_by_zero\n(-2d).sqrt_round(2, \"half_even\")             // Error: invalid_value: (sqrt_round) square root of negative number\n(0d).ln_round(4, \"half_even\")                // Error: invalid_value: (ln_round) argument outside the domain of the function\n(-4d).nth_root_round(2, 2, \"half_up\")        // Error: invalid_value: (nth_root_round) argument outside the domain of the function\n(4d).nth_root_round(16385, 2, \"half_up\")     // Error: invalid_value: (nth_root_round) degree must be at most 16384, got 16385\n(1d).div_round(3.0, 2, \"up\")                 // Error: invalid_argument_type: (div_round) argument y expects type decimal, got float\n(1d).div_round(3d, 20, \"up\")                 // Error: invalid_value: (div_round) scale must be between 0 and 19",
-          "line": 330
+          "line": 332
         },
         {
           "kind": "text",
@@ -11756,7 +11756,7 @@
         {
           "kind": "example",
           "code": "(1000.00d).allocate_equal(7, 2)\n// [142.86d, 142.86d, 142.86d, 142.86d, 142.86d, 142.85d, 142.85d]\n(1000.00d).allocate_equal_residual(7, 2, -1, \"half_up\")\n// [142.86d, 142.86d, 142.86d, 142.86d, 142.86d, 142.86d, 142.84d]\n(100.00d).allocate([1, 1, 1], 2)                  // => [33.34d, 33.33d, 33.33d]\n(100.00d).allocate_residual([1, 1, 1], 2, -1, \"half_up\")   // => [33.33d, 33.33d, 33.34d]\n(0.05d).allocate_equal(3, 2)                      // => [0.02d, 0.02d, 0.01d]\n(1000.00d).allocate_equal(7, 2).sum() == 1000.00d // => true",
-          "line": 361
+          "line": 363
         },
         {
           "kind": "text",
@@ -11765,7 +11765,7 @@
         {
           "kind": "example",
           "code": "(1.005d).allocate_equal(3, 2)                      // Error: invalid_value: (allocate_equal) scale 2 is below the amount's own scale 3\n(1.005d).round(2, \"half_even\").allocate_equal(3, 2) // => [0.34d, 0.33d, 0.33d]\n(1d).allocate_equal(0, 2)                          // Error: invalid_value: (allocate_equal) argument k must be positive, got 0\n(1000.00d).allocate_equal_residual(7, 2, 7, \"half_up\") // Error: index_out_of_bounds: (allocate_equal_residual) 7 out of range [0, 6]\n(100d).allocate([1, -1], 2)                        // Error: invalid_value: (allocate) ratio at index 1 is negative\n(100d).allocate([0, 0], 2)                         // Error: invalid_value: (allocate) ratios must not all be zero\n(100d).allocate([1, 1.5], 2)                       // Error: invalid_value: (allocate) argument ratios[1] expects type decimal, got float\n(100d).allocate([], 2)                             // Error: invalid_value: (allocate) ratios must not be empty",
-          "line": 375
+          "line": 377
         },
         {
           "kind": "text",
@@ -11774,7 +11774,7 @@
         {
           "kind": "example",
           "code": "(1.5d).repeat(2)    // Error: invalid_method: type decimal has no method repeat",
-          "line": 390
+          "line": 392
         },
         {
           "kind": "text",
@@ -11783,7 +11783,7 @@
       ],
       "pos": {
         "file": "core/decimal.go",
-        "line": 411
+        "line": 413
       },
       "members": [
         {
@@ -15908,21 +15908,21 @@
         },
         {
           "kind": "text",
-          "markdown": "\nAnywhere else — `x := status`, `f(status)`, `status[0]`, `status = …` — the name is a compile error.\n\n## Operators\n\n| expression | result | meaning |\n| --- | --- | --- |\n| `e1 == e2` / `e1 != e2` | `bool` | the same element of the same enum |\n| `e == x` / `e != x` | `bool` | `false` / `true` against any other value: another enum's element, the element's name, a number |\n| `e1 < e2` (`<=` `>` `>=`) | `bool` | declaration order, within one enum |\n| `e < x`, `x < e` (`x` not of `e`'s enum) | raises | no common order |\n| `e + x`, `x + e`, `e - x`, `e * x`, … | raises | an element is no number and no text (`string(e)` is its name) |\n| `-e`, `+e`, `^e` | raises | |\n| `!e`, `if e`, `e && x`, `e \\|\\| x` | raises | an element is neither true nor false: compare it, or test presence with `e != undefined` |\n| `x in e` | raises | an element is no container |\n| `e in d` (`d` a dict or a record) | `bool` | whether `d` has the key named by the element: `d.contains(e)` |\n"
+          "markdown": "\nAnywhere else — `x := status`, `f(status)`, `status[0]`, `status = …` — the name is a compile error.\n\n## Operators\n\n| expression | result | meaning |\n| --- | --- | --- |\n| `e1 == e2` / `e1 != e2` | `bool` | the same element of the same enum |\n| `e == x` / `e != x` | `bool` | `false` / `true` against any other value: another enum's element, the element's name, a number; a compile error where the declared types prove it |\n| `e1 < e2` (`<=` `>` `>=`) | `bool` | declaration order, within one enum |\n| `e < x`, `x < e` (`x` not of `e`'s enum) | raises | no common order |\n| `e + x`, `x + e`, `e - x`, `e * x`, … | raises | an element is no number and no text (`string(e)` is its name) |\n| `-e`, `+e`, `^e` | raises | |\n| `!e`, `if e`, `e && x`, `e \\|\\| x` | raises | an element is neither true nor false: compare it (`e == status.pending`), or, for an untyped or `?` slot, test presence with `e != undefined` |\n| `x in e` | raises | an element is no container |\n| `e in d` (`d` a dict or a record) | `bool` | whether `d` has the key named by the element: `d.contains(e)` |\n"
         },
         {
           "kind": "example",
-          "code": "type status = enum { pending, shipped, delivered }\ntype color = enum { pending, red }\nstatus.pending < status.delivered     // => true\nstatus.pending == color.pending       // => false\nstatus.pending == \"pending\"           // => false\nstatus.pending < color.red            // Error: invalid_binary_operator\nstatus.pending + 1                    // Error: invalid_binary_operator\n\"x\" + status.pending                  // Error: invalid_binary_operator\n!status.pending                       // Error: invalid_value\n[status.delivered, status.pending].sort()   // => [status.pending, status.delivered]",
+          "code": "type status = enum { pending, shipped, delivered }\ntype color = enum { pending, red }\nstatus.pending < status.delivered     // => true\ne := status.pending\ne == color.pending                    // => false\ne == \"pending\"                        // => false\nstatus.pending < color.red            // Error: invalid_binary_operator\nstatus.pending + 1                    // Error: invalid_binary_operator\n\"x\" + status.pending                  // Error: invalid_binary_operator\n!status.pending                       // Error: invalid_value\n[status.delivered, status.pending].sort()   // => [status.pending, status.delivered]",
           "line": 273
         },
         {
           "kind": "text",
-          "markdown": "\n## Text and keys\n\nAn element's text is its name — `string(e)`, an f-string `{e}`, `format(e)`, `e.format(spec)` (the string\nspecs, `T` the enum's name), `join`, `json.encode` and `io.print` — and never anything implicit: no operator, no\ndeclared `string` slot converts it.\n\nAn element is a key of a dict or a record wherever a key is read, and the key it is is its name: `d[e]`,\n`d[e] = x`, `e in d`, a key list, a subset access, every key parameter of a member or a builtin (`contains`,\n`count`, `keep`, `remove`, `get`, `pick`, `remove(d, k)`, …, declared `string | enum`), the keys a `group_by` /\n`count_by` function answers and `dict(pairs)`. The map holds the name, so its keys come back as strings.\n"
+          "markdown": "\nWhere the compiler knows both sides' types and they can never be equal, `==` and `!=` are a compile error rather\nthan a constant answer: an element written `status.pending` or held by a variable declared `status s`, beside\nanother enum's element (`status.pending == color.pending`), a string (`s == \"pending\"`, hinted `s == status.pending`\nwhen the text names an element) or `undefined` (`s == undefined`: a `status s` always holds an element; a\n`status ?s` may hold none). An untyped value (`e := status.pending`) is compared at run time, as above.\n\n## Text and keys\n\nAn element's text is its name — `string(e)`, an f-string `{e}`, `format(e)`, `e.format(spec)` (the string\nspecs, `T` the enum's name), `join`, `json.encode` and `io.print` — and never anything implicit: no operator, no\ndeclared `string` slot converts it.\n\nAn element is a key of a dict or a record wherever a key is read, and the key it is is its name: `d[e]`,\n`d[e] = x`, `e in d`, a key list, a subset access, every key parameter of a member or a builtin (`contains`,\n`count`, `keep`, `remove`, `get`, `pick`, `remove(d, k)`, …, declared `string | enum`), the keys a `group_by` /\n`count_by` function answers and `dict(pairs)`. The map holds the name, so its keys come back as strings.\n"
         },
         {
           "kind": "example",
           "code": "type status = enum { pending, shipped }\nf\"{status.shipped}\"            // => \"shipped\"\nf\"{status.shipped:>9}\"         // => \"  shipped\"\nf\"{status.shipped:T}\"          // => \"status\"\nd := dict()\nd[status.pending] = 1\nd[\"pending\"]                   // => 1\nkeys(d)                        // => [\"pending\"]\nstatus.pending in d            // => true\nd.contains(status.shipped)     // => false\n[status.pending, status.shipped].join(\"/\")   // => \"pending/shipped\"",
-          "line": 297
+          "line": 304
         },
         {
           "kind": "text",
@@ -15931,7 +15931,7 @@
         {
           "kind": "example",
           "code": "type status = enum { pending, shipped }\ntype color = enum { red }\nstatus s = status.pending\nnext := func(status s) status { return if s == status.pending then status.shipped else s }\nnext(status.pending)           // => status.shipped\nnext(color.red)                // Error: invalid_argument_type\nnext(\"pending\")                // Error: invalid_argument_type",
-          "line": 323
+          "line": 330
         },
         {
           "kind": "text",
@@ -15940,7 +15940,7 @@
       ],
       "pos": {
         "file": "core/enum.go",
-        "line": 337
+        "line": 344
       },
       "members": [
         {
@@ -15980,12 +15980,12 @@
             {
               "kind": "example",
               "code": "type status = enum { pending, shipped }\nstatus.pending.array()         // => [status.pending]",
-              "line": 94
+              "line": 96
             }
           ],
           "pos": {
             "file": "core/enum_members.go",
-            "line": 98
+            "line": 100
           }
         },
         {
@@ -16012,12 +16012,12 @@
             {
               "kind": "example",
               "code": "type status = enum { pending, shipped }\nstatus.shipped.copy() == status.shipped   // => true",
-              "line": 54
+              "line": 56
             }
           ],
           "pos": {
             "file": "core/enum_members.go",
-            "line": 58
+            "line": 60
           }
         },
         {
@@ -16085,7 +16085,7 @@
           "doc": [],
           "pos": {
             "file": "core/enum_members.go",
-            "line": 65
+            "line": 67
           }
         },
         {
@@ -16111,17 +16111,17 @@
           "doc": [
             {
               "kind": "text",
-              "markdown": "No element is the enum's zero; compare it, or test presence with `e != undefined`.\n"
+              "markdown": "No element is the enum's zero; compare it (`e == status.pending`), or — for an untyped value or a `?` slot, which\nmay hold none — test presence with `e != undefined`.\n"
             },
             {
               "kind": "example",
-              "code": "type status = enum { pending, shipped }\nstatus.pending.is_true()       // Error: invalid_value\nstatus.pending != undefined    // => true",
-              "line": 37
+              "code": "type status = enum { pending, shipped }\ne := status.pending\ne.is_true()                    // Error: invalid_value\ne != undefined                 // => true",
+              "line": 38
             }
           ],
           "pos": {
             "file": "core/enum_members.go",
-            "line": 42
+            "line": 44
           }
         },
         {
@@ -16161,12 +16161,12 @@
             {
               "kind": "example",
               "code": "type status = enum { pending, shipped }\nstatus.shipped.string()        // => \"shipped\"\nstring(status.pending)         // => \"pending\"",
-              "line": 75
+              "line": 77
             }
           ],
           "pos": {
             "file": "core/enum_members.go",
-            "line": 80
+            "line": 82
           }
         }
       ]
@@ -16235,7 +16235,7 @@
         },
         {
           "kind": "example",
-          "code": "error(\"boom\") == error(\"boom\")   // => true — equal payloads\nerror(\"boom\") == error(\"bam\")    // => false\nerror(1) == error(1)             // => true\nerror(1) == 1                    // => false — an error never equals a non-error\nerror(\"a\") != error(\"b\")         // => true\n\nerror(\"x\") + 1                   // Error: invalid_binary_operator: error + int\n1 + error(\"x\")                   // Error: invalid_binary_operator: int + error\nerror(\"x\") + error(\"y\")          // Error: invalid_binary_operator: error + error\nerror(1) < error(2)              // Error: invalid_binary_operator — no ordering\n!error(\"x\")                      // => false — every error is truthy",
+          "code": "error(\"boom\") == error(\"boom\")   // => true — equal payloads\nerror(\"boom\") == error(\"bam\")    // => false\nerror(1) == error(1)             // => true\ne := error(1)\ne == 1                           // => false — an error never equals a non-error\nerror(\"a\") != error(\"b\")         // => true\n\nerror(\"x\") + 1                   // Error: invalid_binary_operator: error + int\n1 + error(\"x\")                   // Error: invalid_binary_operator: int + error\nerror(\"x\") + error(\"y\")          // Error: invalid_binary_operator: error + error\nerror(1) < error(2)              // Error: invalid_binary_operator — no ordering\n!error(\"x\")                      // => false — every error is truthy",
           "line": 205
         },
         {
@@ -16245,7 +16245,7 @@
       ],
       "pos": {
         "file": "core/error.go",
-        "line": 299
+        "line": 300
       },
       "members": [
         {
@@ -19707,7 +19707,7 @@
         },
         {
           "kind": "text",
-          "markdown": "\nThe **conversion** stays bare on purpose: `3 == 3.0` is `true`, so the two must produce the same text (a key\nwritten `d[string(x)]`) and the same `join` output. `(3.0).string()` is `\"3\"`, `f\"{3.0}\"` is `\"3\"`, and `json.encode` is unchanged.\n\n## Operators\n\n| operator | meaning | notes |\n| --- | --- | --- |\n| `+` `-` `*` `/` | IEEE arithmetic | result checked by the quarantine |\n| `%` | floating-point remainder | `5.5 % 2` → `1.5`; checked too |\n| `+x` | identity | answers `x` |\n| `-x` | negation | arithmetic — checked (see below) |\n| `==` `!=` | exact value | against `bool` / `byte` / `rune` / `int` / `decimal` by exact value; never equal to text (`1.5 == \"1.5\"` is `false`) |\n\n### The quarantine: NaN/Inf results raise\n\nEvery arithmetic result is checked; a would-be NaN or ±Inf raises a catchable error of kind `invalid_value`:\n"
+          "markdown": "\nThe **conversion** stays bare on purpose: `3 == 3.0` is `true`, so the two must produce the same text (a key\nwritten `d[string(x)]`) and the same `join` output. `(3.0).string()` is `\"3\"`, `f\"{3.0}\"` is `\"3\"`, and `json.encode` is unchanged.\n\n## Operators\n\n| operator | meaning | notes |\n| --- | --- | --- |\n| `+` `-` `*` `/` | IEEE arithmetic | result checked by the quarantine |\n| `%` | floating-point remainder | `5.5 % 2` → `1.5`; checked too |\n| `+x` | identity | answers `x` |\n| `-x` | negation | arithmetic — checked (see below) |\n| `==` `!=` | exact value | against `bool` / `byte` / `rune` / `int` / `decimal` by exact value; never equal to text (`x == \"1.5\"` is `false` for an untyped `x` holding `1.5`; `1.5 == \"1.5\"` is a compile error where both types are known) |\n\n### The quarantine: NaN/Inf results raise\n\nEvery arithmetic result is checked; a would-be NaN or ±Inf raises a catchable error of kind `invalid_value`:\n"
         },
         {
           "kind": "example",
@@ -22341,7 +22341,7 @@
         },
         {
           "kind": "text",
-          "markdown": "\nA decimal integer of two or more digits cannot start with `0` (`010`, `00` are parse errors; `0` is valid): octal\nis written `0o10` only. Float and decimal literals are always decimal, so `01.5` and `010d` read as written.\n\nA literal with a decimal point, an exponent, or an `f` suffix is a [`float`](kavun:type/float); a `d` suffix makes a\n[`decimal`](kavun:type/decimal). A `.` followed by a letter is NOT a decimal point but a member call on the int —\n`30.seconds()`, `7.string()` need no parentheses (so `1.e5` is not a float: write `1e5` or `1.0e5`).\n\n## Operators\n\n| operator | meaning | notes |\n| --- | --- | --- |\n| `+` `-` `*` | add, subtract, multiply | raise on overflow; a `bool` (0 / 1) or a `byte` on either side widens to `int` |\n| `/` | division, truncated toward zero | `7 / 2` → `3`, `-7 / 2` → `-3`; raises on `/ 0` |\n| `%` | remainder (sign follows the dividend) | `-7 % 2` → `-1`; raises on `% 0` |\n| `&` `\\|` `^` `&^` | bitwise and, or, xor, and-not | never overflow; with an `int` or a `byte` (which widens) — a `bool` raises |\n| `<<` `>>` | shift left / right | see the shift rules below; a `bool` count is 0 / 1, a `byte` count widens; the result is an `int` |\n| `==` `!=` | exact value | against `bool` / `byte` / `rune` / `float` / `decimal` by value; never equal to text (`5 == \"5\"` is `false`) |\n| `+x` | identity | answers `x` |\n| `-x` | negation | raises on `-math.min_int` |\n| `^x` | bitwise complement | `^5` → `-6` |\n\n### Overflow raises, always\n\nEvery arithmetic overflow raises a catchable error of kind `invalid_value` with the message `int overflow`:\n"
+          "markdown": "\nA decimal integer of two or more digits cannot start with `0` (`010`, `00` are parse errors; `0` is valid): octal\nis written `0o10` only. Float and decimal literals are always decimal, so `01.5` and `010d` read as written.\n\nA literal with a decimal point, an exponent, or an `f` suffix is a [`float`](kavun:type/float); a `d` suffix makes a\n[`decimal`](kavun:type/decimal). A `.` followed by a letter is NOT a decimal point but a member call on the int —\n`30.seconds()`, `7.string()` need no parentheses (so `1.e5` is not a float: write `1e5` or `1.0e5`).\n\n## Operators\n\n| operator | meaning | notes |\n| --- | --- | --- |\n| `+` `-` `*` | add, subtract, multiply | raise on overflow; a `bool` (0 / 1) or a `byte` on either side widens to `int` |\n| `/` | division, truncated toward zero | `7 / 2` → `3`, `-7 / 2` → `-3`; raises on `/ 0` |\n| `%` | remainder (sign follows the dividend) | `-7 % 2` → `-1`; raises on `% 0` |\n| `&` `\\|` `^` `&^` | bitwise and, or, xor, and-not | never overflow; with an `int` or a `byte` (which widens) — a `bool` raises |\n| `<<` `>>` | shift left / right | see the shift rules below; a `bool` count is 0 / 1, a `byte` count widens; the result is an `int` |\n| `==` `!=` | exact value | against `bool` / `byte` / `rune` / `float` / `decimal` by value; never equal to text (`n == \"5\"` is `false` for an untyped `n` holding `5`; `5 == \"5\"` is a compile error where both types are known) |\n| `+x` | identity | answers `x` |\n| `-x` | negation | raises on `-math.min_int` |\n| `^x` | bitwise complement | `^5` → `-6` |\n\n### Overflow raises, always\n\nEvery arithmetic overflow raises a catchable error of kind `invalid_value` with the message `int overflow`:\n"
         },
         {
           "kind": "example",
@@ -22408,7 +22408,7 @@
         },
         {
           "kind": "example",
-          "code": "5 == \"5\"             // => false — text is never equal to a number\nstring(5) == \"5\"     // => true — compare as text\n5 == int(\"05\")       // => true — or as numbers\n5 < \"6\"              // Error: invalid_binary_operator: int < string — numeric-vs-text ordering is undefined",
+          "code": "n := 5\nn == \"5\"             // => false — text is never equal to a number (`5 == \"5\"` does not compile)\nstring(5) == \"5\"     // => true — compare as text\n5 == int(\"05\")       // => true — or as numbers\n5 < \"6\"              // Error: invalid_binary_operator: int < string — numeric-vs-text ordering is undefined",
           "line": 189
         },
         {
@@ -22418,7 +22418,7 @@
         {
           "kind": "example",
           "code": "(5).repeat(2)     // Error: invalid_method: type int has no method repeat\narray(5, 3)       // => [5, 5, 5] — the promotion spelling: three copies of 5\nbytes(b'a', 3)    // => bytes([97, 97, 97])",
-          "line": 202
+          "line": 203
         },
         {
           "kind": "text",
@@ -22427,7 +22427,7 @@
         {
           "kind": "example",
           "code": "t := t\"2026-08-29T15:04:05.123456789Z\"\n30.seconds()                  // => 30000000000\n2.weeks() == 14.days()        // => true\nt + 90.minutes()              // an instant 90 minutes after t\nd := 90.minutes()\nd.in_hours()                  // => 1.5 — a float\nd.in_seconds()                // => 5400.0\nd.duration_string()           // => \"1h30m0s\"\n9223372037.seconds()          // Error: invalid_value: (seconds) the duration overflows int — int is checked",
-          "line": 232
+          "line": 233
         },
         {
           "kind": "text",
@@ -22436,7 +22436,7 @@
         {
           "kind": "example",
           "code": "int(\"123\")            // => 123\nint(\"12.5\")           // Error: conversion: cannot convert string to int — parse, not truncate\nint(\"0x2a\")           // Error: conversion: cannot convert string to int\n\"abc\".int(0)          // => 0 — the member's default rescues bad data\nundefined.int(5)      // => 5 — the maybe-missing form\nint(undefined)        // Error: conversion: cannot convert undefined to int: value is missing",
-          "line": 258
+          "line": 259
         },
         {
           "kind": "text",
@@ -22445,7 +22445,7 @@
       ],
       "pos": {
         "file": "core/int.go",
-        "line": 268
+        "line": 269
       },
       "members": [
         {
@@ -24429,7 +24429,7 @@
         },
         {
           "kind": "example",
-          "code": "range(1, 4) == range(1, 4)          // => true\nrange(1, 4) == range(1, 4, 1)       // => true — step 1 is the default, same definition\nrange(1, 4) != range(1, 5)          // => true\nrange(1, 11, 3) == range(1, 12, 3)  // => false — both generate 1, 4, 7, 10, but the definitions differ\nrange(1, 4) == [1, 2, 3]            // => false — never equal to another type",
+          "code": "range(1, 4) == range(1, 4)          // => true\nrange(1, 4) == range(1, 4, 1)       // => true — step 1 is the default, same definition\nrange(1, 4) != range(1, 5)          // => true\nrange(1, 11, 3) == range(1, 12, 3)  // => false — both generate 1, 4, 7, 10, but the definitions differ\nr := range(1, 4)\nr == [1, 2, 3]                      // => false — never equal to another type",
           "line": 294
         },
         {
@@ -24439,7 +24439,7 @@
         {
           "kind": "example",
           "code": "3 in range(1, 10, 2)     // => true\n4 in range(1, 10, 2)     // => false\n3 in 0..5                // => true\nbyte(3) in 0..5          // => true\ntrue in 0..5             // => true\n\"3\" in 0..5              // Error: invalid_argument_type",
-          "line": 320
+          "line": 321
         },
         {
           "kind": "text",
@@ -24448,7 +24448,7 @@
         {
           "kind": "example",
           "code": "[2, 3] in range(1, 10)                    // Error: invalid_argument_type — hint: to pass several, spread it: r.contains(xs...)\n(2..4) in range(1, 10)                    // Error: not_implemented — deferred\nfunc(x) { return x > 2 } in range(1, 10)  // Error: invalid_value — write r.any(fn)",
-          "line": 334
+          "line": 335
         },
         {
           "kind": "text",
@@ -24457,7 +24457,7 @@
         {
           "kind": "example",
           "code": "[9].push(range(1, 4))              // => [9, range(1, 4)] — one element\n[9] + range(1, 4)                  // Error: invalid_binary_operator: array + range — not an array\n[9] + range(1, 4).array()          // => [9, 1, 2, 3] — spelled\n[1, 2, 3].remove(range(2, 4))      // => [1, 2, 3] — no element equals the range\n[1, 2, 3].remove(range(2, 4).array()...)   // => [1] — spread: each int is one argument",
-          "line": 346
+          "line": 347
         },
         {
           "kind": "text",
@@ -24466,7 +24466,7 @@
         {
           "kind": "example",
           "code": "range(1, 4) + 5             // Error: invalid_binary_operator: range + int\nrange(1, 4) + range(4, 7)   // Error: invalid_binary_operator: range + range",
-          "line": 360
+          "line": 361
         },
         {
           "kind": "text",
@@ -24475,7 +24475,7 @@
         {
           "kind": "example",
           "code": "range(1, 4) + [1]           // Error: invalid_binary_operator: range + array\n[1].push_first(range(1, 4)) // => [range(1, 4), 1]",
-          "line": 368
+          "line": 369
         },
         {
           "kind": "text",
@@ -24484,7 +24484,7 @@
         {
           "kind": "example",
           "code": "range(0, 6).count_if(func(i, x) { return i % 2 == 0 })     // => 3 — accepts two, not one\nrange(0, 10).index_if(func(x, ...rest) { return x > 6 })   // => 7 — accepts one: the element\nrange(1, 5).reduce(0, max)                              // => 4",
-          "line": 401
+          "line": 402
         },
         {
           "kind": "text",
@@ -24493,12 +24493,12 @@
         {
           "kind": "example",
           "code": "lo, hi := 0..2\nhi                              // => 1\nfirst, ...rest := 0..4\nrest                            // => [1, 2, 3]",
-          "line": 412
+          "line": 413
         }
       ],
       "pos": {
         "file": "core/int_range.go",
-        "line": 418
+        "line": 419
       },
       "members": [
         {
@@ -26488,11 +26488,11 @@
         },
         {
           "kind": "text",
-          "markdown": "\n`regex(…)` compiles where it runs: build a pattern used in a loop once, before the loop (or write it as a literal).\n\n## Operators\n\n| expression | result | meaning |\n| --- | --- | --- |\n| `p1 == p2` / `p1 != p2` | `bool` | the same source text |\n| `p == x` / `p != x` | `bool` | `false` / `true` against any non-regex, its own source string included |\n| `!p` | `bool` | truthiness — `true` only for `regex()`, the empty pattern |\n| `p < q`, `p + x`, `x in p`, `-p`, every other operator | raises | a pattern has no order, arithmetic or elements |\n"
+          "markdown": "\n`regex(…)` compiles where it runs: build a pattern used in a loop once, before the loop (or write it as a literal).\n\n## Operators\n\n| expression | result | meaning |\n| --- | --- | --- |\n| `p1 == p2` / `p1 != p2` | `bool` | the same source text |\n| `p == x` / `p != x` | `bool` | `false` / `true` against any non-regex, its own source string included; a compile error where both types are known |\n| `!p` | `bool` | truthiness — `true` only for `regex()`, the empty pattern |\n| `p < q`, `p + x`, `x in p`, `-p`, every other operator | raises | a pattern has no order, arithmetic or elements |\n"
         },
         {
           "kind": "example",
-          "code": "re\"a+\" == regex(\"a+\")            // => true\nre\"a+\" == re\"a{1,}\"              // => false — the sources differ\nre\"a+\" == \"a+\"                   // => false — compare string(p)\n!regex()                         // => true\nre\"a\" + re\"b\"                    // Error: invalid_binary_operator\nre\"a\" < re\"b\"                    // Error: invalid_binary_operator\n\"a\" in re\"a\"                     // Error: invalid_binary_operator",
+          "code": "re\"a+\" == regex(\"a+\")            // => true\nre\"a+\" == re\"a{1,}\"              // => false — the sources differ\np := re\"a+\"\np == \"a+\"                        // => false — compare string(p)\n!regex()                         // => true\nre\"a\" + re\"b\"                    // Error: invalid_binary_operator\nre\"a\" < re\"b\"                    // Error: invalid_binary_operator\n\"a\" in re\"a\"                     // Error: invalid_binary_operator",
           "line": 194
         },
         {
@@ -26502,7 +26502,7 @@
         {
           "kind": "example",
           "code": "m := re\"(?P<y>[0-9]{4})-(?P<m>[0-9]{2})(x)?\".match_first(\"on 2026-12 at\")\nm.text                   // => \"2026-12\"\n[m.begin, m.end]         // => [3, 10]\nm.groups.len()           // => 4\nm.groups[1].text         // => \"2026\"\nm.groups[3]              // => undefined — (x)? took no part\nm.names.m.text           // => \"12\"",
-          "line": 215
+          "line": 216
         },
         {
           "kind": "text",
@@ -26511,7 +26511,7 @@
         {
           "kind": "example",
           "code": "p := re\"b\"\np.match_first(\"éb\").begin        // => 1 — \"éb\"[1] is 'b'\np.match_first(u\"éb\").begin       // => 1\np.match_first(bytes(\"éb\")).begin // => 2 — é is two octets\np.match_first(bytes(\"éb\")).text  // => bytes([98])\np.replace(u\"abc\", \"_\")           // => u\"a_c\"",
-          "line": 232
+          "line": 233
         },
         {
           "kind": "text",
@@ -26520,7 +26520,7 @@
         {
           "kind": "example",
           "code": "re\"(?i)É\".has_match(\"café\")      // => true\nre\"\\w+\".match_first(\"aé1\").text    // => \"a\"\nre\"\\pL+\".match_first(\"aé1\").text   // => \"aé\"\nre\"a.b\".has_match(\"a\\xffb\")      // => true — the octet is one unit\nre\"\\xff\".has_match(\"\\xff\")       // => false — \\xff is U+00FF\nre\"\\xff\".has_match(\"ÿ\")          // => true",
-          "line": 254
+          "line": 255
         },
         {
           "kind": "text",
@@ -26529,7 +26529,7 @@
       ],
       "pos": {
         "file": "core/regex.go",
-        "line": 268
+        "line": 269
       },
       "members": [
         {
@@ -27214,7 +27214,7 @@
         },
         {
           "kind": "example",
-          "code": "'a' == \"a\"           // => true\n\"a\" == 97            // => false — text is never equal to a number\n'a' in \"abc\"         // => true\n97 in \"abc\"          // Error: invalid_argument_type — an int is no text: write rune(97) in \"abc\"",
+          "code": "'a' == \"a\"           // => true\ns := \"a\"\ns == 97              // => false — text is never equal to a number\n'a' in \"abc\"         // => true\n97 in \"abc\"          // Error: invalid_argument_type — an int is no text: write rune(97) in \"abc\"",
           "line": 145
         },
         {
@@ -27224,7 +27224,7 @@
         {
           "kind": "example",
           "code": "\"ab\" + 'c'             // => \"abc\"\n'a' + \"bc\"             // => \"abc\" — scalar on the left, result is still a string\nu\"ab\" + 'є'            // => u\"abє\"\nbytes(\"ab\") + 'є'      // => bytes([97, 98, 209, 148]) — the 2-octet UTF-8 encoding\n\"абв\".contains('б')    // => true — same acceptance as the operators",
-          "line": 157
+          "line": 158
         },
         {
           "kind": "text",
@@ -27233,7 +27233,7 @@
       ],
       "pos": {
         "file": "core/rune.go",
-        "line": 188
+        "line": 189
       },
       "members": [
         {
@@ -27844,7 +27844,7 @@
         },
         {
           "kind": "text",
-          "markdown": "\n## Operators\n\n| operator | meaning |\n| --- | --- |\n| `+` | exactly `concat(x)`: concatenation; the **receiver** (left operand) decides the result type; the operand's symbols stay apart from the receiver's, escapes included |\n| `-` | **not defined** — raises `invalid_binary_operator` whatever the operand (an `undefined` operand raises with its own guidance); removal is [`remove`](kavun:type/runes/remove) |\n| `*` | `repeat(n)`: the right operand is a **count**, not content — an `int`, a `byte`, or a `bool` (0 / 1); a negative count raises `invalid_value`; text, a `float`, a `decimal` (whatever their value) and any other type raise `invalid_binary_operator`. No reflected direction — `n * u` raises |\n| `==` `!=` | content-based, symbol by symbol — equal across `string`/`runes`/`bytes` by text content, and to a `rune` or a `byte` by its one-symbol text; never equal to a number or a `bool` (`u\"5\" == 5` is `false`) |\n| `<` `<=` `>` `>=` | content-based, symbol by symbol, across `string`/`runes`/`bytes` |\n| `in` | membership: `x in r` uses `contains`' value readings (element or run) — text, a `rune`, a `byte`; an `int` raises (not every int is a code point: `rune(n) in r`), and so does any other unacceptable operand — never a silent `false` |\n| `r[i]` | the symbol at position `i`, as a `rune` (an `int`, a `byte` or a `bool`, negative counting from the end; text, a `float` or a `decimal` raises `invalid_index_type`); a position outside raises `index_out_of_bounds`; [`get`](kavun:type/runes/get) is its member twin |\n| `r[?i]` | the soft read: a position outside answers `undefined`. See [language § Soft reads](kavun:doc/language#soft-reads-xk-and-xname) |\n| `r[i, j, …]`, `r[i,]` | the key list (one key and a comma: a key list of one): an **array** of the symbols, each read as `r[i]`; an `array` or a `range` key is a list of positions; `r.get([i, j])` is its member twin. See [language § Key lists](kavun:doc/language#key-lists-xk1-k2) |\n| `r@(i, j, …)` | the subset access: new **runes** of the symbols at the keys, in key order — the key list of `r[…]`, a soft miss left out; [`pick`](kavun:type/runes/pick) is its member twin. See [language § Subset access](kavun:doc/language#subset-access-xk1-k2) |\n| `r[i:j]` | new **runes** from `i` up to `j`, as [`slice`](kavun:type/runes/slice) reads them; a bound outside `-len … len` raises `index_out_of_bounds`. See [language § Slices](kavun:doc/language#slices) |\n| `r[?i:?j]` | the slice with soft bounds: a `?` bound out of range is clamped, and reversed bounds answer an empty value |\n| `r[i] = x` | replaces the symbol at `i`, a position that must exist (`index_out_of_bounds`); `x` is stored as into a declared `rune`: a `rune`, or an `int` by value — a value that is no code point raises `invalid_value`, never wraps — or a byte's symbol; any other type, a `bool` included, raises `invalid_type`; a frozen value raises `not_assignable` |\n| `r[i, j, …] = x` | the multi-write: `x` must have positions, one per key, each written as `r[i] = x` writes it, all or nothing. See [language § Multi-write](kavun:doc/language#multi-write-xk1-k2--v) |\n\nOperand acceptance — every accepted operand is text content, decoded into symbols:\n\n| right operand | reading |\n| --- | --- |\n| `runes` / `string` | its text, verbatim |\n| `bytes` | UTF-8 decode; **total** — an octet that is not a symbol becomes its [escape](kavun:type/string#undecodable-octets) |\n| `rune` | one symbol |\n| `byte` | one symbol: ASCII as itself, a higher octet as its [escape](kavun:type/string#undecodable-octets) — as `bytes([b])` decodes |\n| `int` | **raises** — arithmetic keeps the numeric reading of `+`, `in` refuses it (not every int is a code point), and `concat` refuses it too; the element member `push` takes an int code point |\n| `bool` / `float` / `decimal` | raises — ambiguous as text |\n| `int` / `byte` / `bool` (`*` only) | a repeat **count**, as `u.repeat(n)` counts, a negative count raising `invalid_value`; text, a `float` or a `decimal` raises `invalid_binary_operator`; there is no reflected `n * u` |\n| `array` / `range` / `dict` / callables | raises — the text types accept only text content |\n"
+          "markdown": "\n## Operators\n\n| operator | meaning |\n| --- | --- |\n| `+` | exactly `concat(x)`: concatenation; the **receiver** (left operand) decides the result type; the operand's symbols stay apart from the receiver's, escapes included |\n| `-` | **not defined** — raises `invalid_binary_operator` whatever the operand (an `undefined` operand raises with its own guidance); removal is [`remove`](kavun:type/runes/remove) |\n| `*` | `repeat(n)`: the right operand is a **count**, not content — an `int`, a `byte`, or a `bool` (0 / 1); a negative count raises `invalid_value`; text, a `float`, a `decimal` (whatever their value) and any other type raise `invalid_binary_operator`. No reflected direction — `n * u` raises |\n| `==` `!=` | content-based, symbol by symbol — equal across `string`/`runes`/`bytes` by text content, and to a `rune` or a `byte` by its one-symbol text; never equal to a number or a `bool` (`r == 5` is `false` for an untyped `r` holding `u\"5\"`; `u\"5\" == 5` is a compile error where both types are known) |\n| `<` `<=` `>` `>=` | content-based, symbol by symbol, across `string`/`runes`/`bytes` |\n| `in` | membership: `x in r` uses `contains`' value readings (element or run) — text, a `rune`, a `byte`; an `int` raises (not every int is a code point: `rune(n) in r`), and so does any other unacceptable operand — never a silent `false` |\n| `r[i]` | the symbol at position `i`, as a `rune` (an `int`, a `byte` or a `bool`, negative counting from the end; text, a `float` or a `decimal` raises `invalid_index_type`); a position outside raises `index_out_of_bounds`; [`get`](kavun:type/runes/get) is its member twin |\n| `r[?i]` | the soft read: a position outside answers `undefined`. See [language § Soft reads](kavun:doc/language#soft-reads-xk-and-xname) |\n| `r[i, j, …]`, `r[i,]` | the key list (one key and a comma: a key list of one): an **array** of the symbols, each read as `r[i]`; an `array` or a `range` key is a list of positions; `r.get([i, j])` is its member twin. See [language § Key lists](kavun:doc/language#key-lists-xk1-k2) |\n| `r@(i, j, …)` | the subset access: new **runes** of the symbols at the keys, in key order — the key list of `r[…]`, a soft miss left out; [`pick`](kavun:type/runes/pick) is its member twin. See [language § Subset access](kavun:doc/language#subset-access-xk1-k2) |\n| `r[i:j]` | new **runes** from `i` up to `j`, as [`slice`](kavun:type/runes/slice) reads them; a bound outside `-len … len` raises `index_out_of_bounds`. See [language § Slices](kavun:doc/language#slices) |\n| `r[?i:?j]` | the slice with soft bounds: a `?` bound out of range is clamped, and reversed bounds answer an empty value |\n| `r[i] = x` | replaces the symbol at `i`, a position that must exist (`index_out_of_bounds`); `x` is stored as into a declared `rune`: a `rune`, or an `int` by value — a value that is no code point raises `invalid_value`, never wraps — or a byte's symbol; any other type, a `bool` included, raises `invalid_type`; a frozen value raises `not_assignable` |\n| `r[i, j, …] = x` | the multi-write: `x` must have positions, one per key, each written as `r[i] = x` writes it, all or nothing. See [language § Multi-write](kavun:doc/language#multi-write-xk1-k2--v) |\n\nOperand acceptance — every accepted operand is text content, decoded into symbols:\n\n| right operand | reading |\n| --- | --- |\n| `runes` / `string` | its text, verbatim |\n| `bytes` | UTF-8 decode; **total** — an octet that is not a symbol becomes its [escape](kavun:type/string#undecodable-octets) |\n| `rune` | one symbol |\n| `byte` | one symbol: ASCII as itself, a higher octet as its [escape](kavun:type/string#undecodable-octets) — as `bytes([b])` decodes |\n| `int` | **raises** — arithmetic keeps the numeric reading of `+`, `in` refuses it (not every int is a code point), and `concat` refuses it too; the element member `push` takes an int code point |\n| `bool` / `float` / `decimal` | raises — ambiguous as text |\n| `int` / `byte` / `bool` (`*` only) | a repeat **count**, as `u.repeat(n)` counts, a negative count raising `invalid_value`; text, a `float` or a `decimal` raises `invalid_binary_operator`; there is no reflected `n * u` |\n| `array` / `range` / `dict` / callables | raises — the text types accept only text content |\n"
         },
         {
           "kind": "example",
@@ -32726,7 +32726,7 @@
         },
         {
           "kind": "text",
-          "markdown": "\nF-strings interpolate expressions and format specs into a `string`: `f\"n={n:5d}\"`. See\n[f-strings](kavun:doc/f_strings) and the [format mini-language](kavun:doc/format_mini_language).\n\n## Operators\n\n| operator | meaning |\n| --- | --- |\n| `+` | exactly `concat(x)`: concatenation of text content |\n| `-` | **not defined** — raises `invalid_binary_operator` whatever the operand (an `undefined` operand raises with its own guidance); removal is [`remove`](kavun:type/string/remove) |\n| `*` | `repeat(n)`: the right operand is a **count**, not text — an `int`, a `byte`, or a `bool` (0 / 1); a negative count raises `invalid_value`; text, a `float`, a `decimal` (whatever their value) and any other type raise `invalid_binary_operator`. No reflected direction — `n * s` raises |\n| `==` `!=` | content equality: `string`, `runes` and `bytes` with the same text are equal, and so is a `rune` or a `byte` to its one-symbol text; text is never equal to a number or a `bool` (`\"1\" == 1` is `false`) |\n| `<` `<=` `>` `>=` | lexicographic by symbol |\n| `x in s` | membership — runs `contains`' value readings: text, a `rune`, a `byte`; an `int` raises (not every int is a code point: `rune(n) in s`) |\n| `s[i]` | the symbol at `i`, as a `rune`; `i` is an int position, converted per type only (an `int`, a `byte`, a `bool` as 0 / 1); text, a `float`, a `decimal` and any other type raise `invalid_index_type`; [`get`](kavun:type/string/get) is its member twin |\n| `s[?i]` | the soft read: a position outside the string answers `undefined`. See [language § Soft reads](kavun:doc/language#soft-reads-xk-and-xname) |\n| `s[i:j]` | symbol-boundary slice, a `string`; each bound (and a step) is an int position like `i`, so `s[i:j]` reads them as `s.slice(i, j)` does. Strict: a bound outside `-len … len`, or bounds against the step's direction, raise `index_out_of_bounds` |\n| `s[?i:?j]` | the slice with soft bounds: a `?` bound out of range is clamped, and reversed bounds answer `\"\"` |\n| `s@(i, j, …)` | the subset access: a new **string** of the symbols at the keys, in key order (`\"hello\"@(4, 0)` is `\"oh\"`, `s@(0..2)` is `s[0:2]`) — the key list of `s[…]`, a soft miss left out, the symbols joined as octets as `+` joins them; [`pick`](kavun:type/string/pick) is its member twin. See [language § Subset access](kavun:doc/language#subset-access-xk1-k2) |\n| `s[i, j, …]`, `s[i,]` | an **array** of the runes at the keys (one key and a comma: an array of one), each read as `s[i]`; an `array` or a `range` key is a list of positions (`s[0..2]` is `s[0, 1]`); `?` marks a key soft, or every key of a list; `s.get([i, j])` is its member twin. See [language § Key lists](kavun:doc/language#key-lists-xk1-k2) |\n| `s[i] = v`, `s[i, j, …] = v` | **not defined** — a string has no assignable parts: both raise `not_assignable` (the multi-write with an empty key list too); build a new string instead |\n\nBoth operands must carry **text content**. The **receiver (left operand) decides the result type**; a scalar\non the left takes the sequence's type:\n"
+          "markdown": "\nF-strings interpolate expressions and format specs into a `string`: `f\"n={n:5d}\"`. See\n[f-strings](kavun:doc/f_strings) and the [format mini-language](kavun:doc/format_mini_language).\n\n## Operators\n\n| operator | meaning |\n| --- | --- |\n| `+` | exactly `concat(x)`: concatenation of text content |\n| `-` | **not defined** — raises `invalid_binary_operator` whatever the operand (an `undefined` operand raises with its own guidance); removal is [`remove`](kavun:type/string/remove) |\n| `*` | `repeat(n)`: the right operand is a **count**, not text — an `int`, a `byte`, or a `bool` (0 / 1); a negative count raises `invalid_value`; text, a `float`, a `decimal` (whatever their value) and any other type raise `invalid_binary_operator`. No reflected direction — `n * s` raises |\n| `==` `!=` | content equality: `string`, `runes` and `bytes` with the same text are equal, and so is a `rune` or a `byte` to its one-symbol text; text is never equal to a number or a `bool` (`s == 1` is `false` for an untyped `s` holding `\"1\"`; `\"1\" == 1` is a compile error where both types are known) |\n| `<` `<=` `>` `>=` | lexicographic by symbol |\n| `x in s` | membership — runs `contains`' value readings: text, a `rune`, a `byte`; an `int` raises (not every int is a code point: `rune(n) in s`) |\n| `s[i]` | the symbol at `i`, as a `rune`; `i` is an int position, converted per type only (an `int`, a `byte`, a `bool` as 0 / 1); text, a `float`, a `decimal` and any other type raise `invalid_index_type`; [`get`](kavun:type/string/get) is its member twin |\n| `s[?i]` | the soft read: a position outside the string answers `undefined`. See [language § Soft reads](kavun:doc/language#soft-reads-xk-and-xname) |\n| `s[i:j]` | symbol-boundary slice, a `string`; each bound (and a step) is an int position like `i`, so `s[i:j]` reads them as `s.slice(i, j)` does. Strict: a bound outside `-len … len`, or bounds against the step's direction, raise `index_out_of_bounds` |\n| `s[?i:?j]` | the slice with soft bounds: a `?` bound out of range is clamped, and reversed bounds answer `\"\"` |\n| `s@(i, j, …)` | the subset access: a new **string** of the symbols at the keys, in key order (`\"hello\"@(4, 0)` is `\"oh\"`, `s@(0..2)` is `s[0:2]`) — the key list of `s[…]`, a soft miss left out, the symbols joined as octets as `+` joins them; [`pick`](kavun:type/string/pick) is its member twin. See [language § Subset access](kavun:doc/language#subset-access-xk1-k2) |\n| `s[i, j, …]`, `s[i,]` | an **array** of the runes at the keys (one key and a comma: an array of one), each read as `s[i]`; an `array` or a `range` key is a list of positions (`s[0..2]` is `s[0, 1]`); `?` marks a key soft, or every key of a list; `s.get([i, j])` is its member twin. See [language § Key lists](kavun:doc/language#key-lists-xk1-k2) |\n| `s[i] = v`, `s[i, j, …] = v` | **not defined** — a string has no assignable parts: both raise `not_assignable` (the multi-write with an empty key list too); build a new string instead |\n\nBoth operands must carry **text content**. The **receiver (left operand) decides the result type**; a scalar\non the left takes the sequence's type:\n"
         },
         {
           "kind": "example",
@@ -36820,7 +36820,7 @@
         },
         {
           "kind": "text",
-          "markdown": "\nOn bad input every constructor **raises** a catchable error — none answers an `error` value. The current instant\nis the only world read: it comes from the [`clock`](kavun:module/clock) module (`now`, `since`, `until`,\n`sleep`). Calendar facts are members (`t.is_leap_year()`, `t.days_in_month()`).\n\n## Operators\n\n| expression | result | meaning |\n| --- | --- | --- |\n| `t + n` / `n + t` | `time` | `n` is a duration in **nanoseconds**; a `bool` is 0 / 1 of them; a result outside years 1…9999 raises `invalid_value` |\n| `t - n` | `time` | back by `n` nanoseconds; a result outside the range raises `invalid_value` |\n| `t2 - t1` | `int` | the elapsed nanoseconds; a distance past an `int` (about ±292 years) raises `invalid_value` |\n| `t1 < t2` (`<=` `>` `>=`) | `bool` | ordering of instants |\n| `t == x` / `t != x` | `bool` | instant equality; `false`/`true` against any non-time |\n| `n - t` | raises | an int minus an instant has no meaning |\n| `t < n` / `n < t` | raises | deliberate — see below |\n| `t + t2`, `t * n`, … | raises | no instant+instant, no scaling |\n"
+          "markdown": "\nOn bad input every constructor **raises** a catchable error — none answers an `error` value. The current instant\nis the only world read: it comes from the [`clock`](kavun:module/clock) module (`now`, `since`, `until`,\n`sleep`). Calendar facts are members (`t.is_leap_year()`, `t.days_in_month()`).\n\n## Operators\n\n| expression | result | meaning |\n| --- | --- | --- |\n| `t + n` / `n + t` | `time` | `n` is a duration in **nanoseconds**; a `bool` is 0 / 1 of them; a result outside years 1…9999 raises `invalid_value` |\n| `t - n` | `time` | back by `n` nanoseconds; a result outside the range raises `invalid_value` |\n| `t2 - t1` | `int` | the elapsed nanoseconds; a distance past an `int` (about ±292 years) raises `invalid_value` |\n| `t1 < t2` (`<=` `>` `>=`) | `bool` | ordering of instants |\n| `t == x` / `t != x` | `bool` | instant equality; `false`/`true` against any non-time; a compile error where both types are known |\n| `n - t` | raises | an int minus an instant has no meaning |\n| `t < n` / `n < t` | raises | deliberate — see below |\n| `t + t2`, `t * n`, … | raises | no instant+instant, no scaling |\n"
         },
         {
           "kind": "example",
@@ -38271,7 +38271,7 @@
         },
         {
           "kind": "example",
-          "code": "undefined == undefined     // => true\nundefined != undefined     // => false\nundefined == 0             // => false — absence equals nothing but itself\nundefined in [1, undefined] // => true — undefined is the element looked for\nundefined in \"abc\"         // Error: invalid_argument_type\nundefined in dict({a: 1})  // Error: invalid_argument_type\nundefined in (1..3)        // Error: invalid_argument_type\nundefined && true          // => false — && and || read undefined as falsy\nundefined || 5             // => true\nundefined ?? 5             // => 5\nundefined + 1              // Error: invalid_binary_operator: undefined + int — hint: undefined has no value: test for it with == / !=, or supply a fallback with ??\n\"a\" + undefined            // Error: invalid_binary_operator: string + undefined\nundefined < 1              // Error: invalid_binary_operator: undefined < int\n-undefined                 // Error: invalid_unary_operator: - undefined\n+undefined                 // Error: invalid_unary_operator: + undefined",
+          "code": "undefined == undefined     // => true\nundefined != undefined     // => false\nu := undefined\nu == 0                     // => false — absence equals nothing but itself\nundefined in [1, undefined] // => true — undefined is the element looked for\nundefined in \"abc\"         // Error: invalid_argument_type\nundefined in dict({a: 1})  // Error: invalid_argument_type\nundefined in (1..3)        // Error: invalid_argument_type\nundefined && true          // => false — && and || read undefined as falsy\nundefined || 5             // => true\nundefined ?? 5             // => 5\nundefined + 1              // Error: invalid_binary_operator: undefined + int — hint: undefined has no value: test for it with == / !=, or supply a fallback with ??\n\"a\" + undefined            // Error: invalid_binary_operator: string + undefined\nundefined < 1              // Error: invalid_binary_operator: undefined < int\n-undefined                 // Error: invalid_unary_operator: - undefined\n+undefined                 // Error: invalid_unary_operator: + undefined",
           "line": 71
         },
         {
@@ -38281,7 +38281,7 @@
         {
           "kind": "example",
           "code": "[undefined].sum()          // => undefined\n[undefined].min()          // => undefined\n[undefined, 1].min()       // Error: invalid_binary_operator\n[undefined].avg()          // Error: invalid_binary_operator",
-          "line": 95
+          "line": 96
         },
         {
           "kind": "text",
@@ -38290,7 +38290,7 @@
         {
           "kind": "example",
           "code": "r := {name: \"Ann\"}\nr.?age != undefined && r.?age >= 18   // => false — && stops before the comparison\ndict({name: \"Ann\"}).get(\"age\", 0) + 1   // => 1 — the member's trailing default\nage := r.?age\nage ?= 0\nage + 1                               // => 1\nr.?age ?? 0                           // => 0 — the absence fallback\nr.?age.int(0) + 1                     // => 1 — the conversion member's default\n[3, undefined, 4].remove(undefined).sum()   // => 7",
-          "line": 104
+          "line": 105
         },
         {
           "kind": "text",
@@ -38299,7 +38299,7 @@
         {
           "kind": "example",
           "code": "1 in undefined          // Error: invalid_binary_operator — membership in an\n                        // absent container is a program error, not an absent answer\nu := undefined\nu()                     // Error: not_callable\nfor x in undefined { }  // Error: not_iterable — absence has no elements,\n                        // not zero of them; is_iterable(undefined) is false",
-          "line": 119
+          "line": 120
         },
         {
           "kind": "text",
@@ -38308,7 +38308,7 @@
         {
           "kind": "example",
           "code": "undefined[0]               // Error: key_not_found\nundefined[\"a\"]             // Error: key_not_found\nundefined.a                // Error: invalid_selector\nundefined[?0]              // => undefined — a soft read answers the miss\nundefined.?a               // => undefined\nundefined[0:1]             // Error: key_not_found\nundefined[0:?1]            // => undefined\nundefined@(0)              // Error: key_not_found — the subset access reads its keys the same way\nundefined@(?0, ?1)         // => undefined — every key soft: nothing to narrow",
-          "line": 133
+          "line": 134
         },
         {
           "kind": "text",
@@ -38317,7 +38317,7 @@
         {
           "kind": "example",
           "code": "{a: 1}.?b.int(-1)           // => -1 — instead of: x := {a: 1}.?b; if x == undefined { ... }\n{a: 1}.?b.string(\"-\")       // => \"-\"\n{a: 1}.?a.int(-1)           // => 1 — on a present value the member is the ordinary conversion",
-          "line": 155
+          "line": 156
         },
         {
           "kind": "text",
@@ -38326,7 +38326,7 @@
         {
           "kind": "example",
           "code": "def := [1, 2]\ngot := undefined.array(def)     // got IS def — the rescue answers your value\ngot[0] = 9                      // def is [9, 2]\narray(def)                      // ... whereas the CONVERSION always builds a new array\nundefined.array(def.copy())     // say so explicitly when the default must be private\nundefined.float(1)              // => 1.0 — an accepted type, converted\nundefined.int(\"n/a\")            // Error: invalid_argument_type — the default is an int, or undefined\nundefined.int(undefined)        // => undefined",
-          "line": 169
+          "line": 170
         },
         {
           "kind": "text",
@@ -38335,7 +38335,7 @@
         {
           "kind": "example",
           "code": "undefined.int()             // Error: conversion: cannot convert undefined to int: value is missing",
-          "line": 183
+          "line": 184
         },
         {
           "kind": "text",
@@ -38344,7 +38344,7 @@
       ],
       "pos": {
         "file": "core/undefined.go",
-        "line": 189
+        "line": 190
       },
       "members": [
         {
@@ -39003,12 +39003,12 @@
       "doc": [
         {
           "kind": "text",
-          "markdown": "## Overview\n\n`uuid` is a domain scalar for identifiers: a record key, a correlation id, a reference another system issued.\nIt is 16 octets and nothing else — it reads text in the spellings identifiers arrive in, always renders one\ncanonical spelling, compares by its octets and orders by them.\n\nKey rules, each expanded below:\n\n- One rendering, canonical lowercase `8-4-4-4-12` hex, for `.string()`, f-strings and JSON; the other spellings\nare [render specs](kavun:type/uuid/format).\n- Text and octets are different conversions: `uuid(text)` parses, `uuid(bytes)` takes exactly 16 raw octets, so\n`u.bytes() != u.string().bytes()`.\n- A uuid equals only a uuid: `==` against its own string is `false`.\n- `uuid()` is the Nil uuid (all zero octets), the type's zero value and its only falsy value.\n\n`uuid` values are immutable.\n\n## Construction\n\nA uuid written in the source is a literal, `uuid\"…\"`: its text is read at compile time in the spellings\n`uuid(text)` reads (below), so bad text is a compile error, and the value is a constant. The `uuid` prefix is part\nof the literal, not a call: it works where the name `uuid` is bound to something else.\n"
+          "markdown": "## Overview\n\n`uuid` is a domain scalar for identifiers: a record key, a correlation id, a reference another system issued.\nIt is 16 octets and nothing else — it reads text in the spellings identifiers arrive in, always renders one\ncanonical spelling, compares by its octets and orders by them.\n\nKey rules, each expanded below:\n\n- One rendering, canonical lowercase `8-4-4-4-12` hex, for `.string()`, f-strings and JSON; the other spellings\nare [render specs](kavun:type/uuid/format).\n- Text and octets are different conversions: `uuid(text)` parses, `uuid(bytes)` takes exactly 16 raw octets, so\n`u.bytes() != u.string().bytes()`.\n- A uuid equals only a uuid: `==` against its own string is `false` at run time, and a compile error where both\ntypes are known.\n- `uuid()` is the Nil uuid (all zero octets), the type's zero value and its only falsy value.\n\n`uuid` values are immutable.\n\n## Construction\n\nA uuid written in the source is a literal, `uuid\"…\"`: its text is read at compile time in the spellings\n`uuid(text)` reads (below), so bad text is a compile error, and the value is a constant. The `uuid` prefix is part\nof the literal, not a call: it works where the name `uuid` is bound to something else.\n"
         },
         {
           "kind": "example",
           "code": "uuid\"f81d4fae-7dec-11d0-a765-00a0c91e6bf6\"              // a literal\nuuid\"{F81D4FAE-7DEC-11D0-A765-00A0C91E6BF6}\"            // => uuid(\"f81d4fae-7dec-11d0-a765-00a0c91e6bf6\")\nuuid\"urn:uuid:f81d4fae-7dec-11d0-a765-00a0c91e6bf6\" == uuid\"f81d4fae7dec11d0a76500a0c91e6bf6\"   // => true",
-          "line": 66
+          "line": 67
         },
         {
           "kind": "text",
@@ -39017,7 +39017,7 @@
         {
           "kind": "example",
           "code": "uuid(\"f81d4fae-7dec-11d0-a765-00a0c91e6bf6\")            // the canonical text\nuuid(\"{F81D4FAE-7DEC-11D0-A765-00A0C91E6BF6}\")          // => uuid(\"f81d4fae-7dec-11d0-a765-00a0c91e6bf6\")\nuuid(\"urn:uuid:f81d4fae-7dec-11d0-a765-00a0c91e6bf6\")   // => uuid(\"f81d4fae-7dec-11d0-a765-00a0c91e6bf6\")\nuuid(\"f81d4fae7dec11d0a76500a0c91e6bf6\")                // => uuid(\"f81d4fae-7dec-11d0-a765-00a0c91e6bf6\")\n\"f81d4fae-7dec-11d0-a765-00a0c91e6bf6\".uuid()           // member form on text\n\"not a uuid\".uuid(undefined)                            // => undefined — the default\nuuid()                                                  // => uuid(\"00000000-0000-0000-0000-000000000000\") — Nil\nundefined.uuid(uuid())                                  // => uuid(\"00000000-0000-0000-0000-000000000000\") — the maybe-missing form",
-          "line": 74
+          "line": 75
         },
         {
           "kind": "text",
@@ -39026,7 +39026,7 @@
         {
           "kind": "example",
           "code": "uuid(\" f81d4fae-7dec-11d0-a765-00a0c91e6bf6\")    // Error: conversion\nuuid(\"f81d4fae7-dec-11d0-a765-00a0c91e6bf6\")     // Error: conversion\nuuid(\"f81d4fae7dec11d0a76500a0c91e6bf\")          // Error: conversion — 31 hex digits",
-          "line": 89
+          "line": 90
         },
         {
           "kind": "text",
@@ -39035,16 +39035,16 @@
         {
           "kind": "example",
           "code": "u := uuid\"f81d4fae-7dec-11d0-a765-00a0c91e6bf6\"\nuuid(u.bytes()) == u            // => true\nuuid(bytes(\"f81d4fae7dec11d0a76500a0c91e6bf6\"))   // Error: conversion — 32 octets, not 16\nuuid(string(bytes(\"f81d4fae7dec11d0a76500a0c91e6bf6\"))) == u   // => true",
-          "line": 98
+          "line": 99
         },
         {
           "kind": "text",
-          "markdown": "\nNew identifiers come from the [`uuid`](kavun:module/uuid) module (versions 1, 4, 6, 7 and 8, over a\n[`rand.generator`](kavun:type/rand.generator) and a time the script passes) or from the defaults\n[`os.uuid_v4()`](kavun:module/os/uuid_v4) and [`os.uuid_v7()`](kavun:module/os/uuid_v7). A v7 UUID carries its\ncreation time to the millisecond, readable by anyone with `time(u)`. Where an identifier leaves the system and its\ncreation time is sensitive, use v4.\n\n## Operators\n\n| expression | result | meaning |\n| --- | --- | --- |\n| `u1 == u2` / `u1 != u2` | `bool` | the same 16 octets |\n| `u == x` / `u != x` | `bool` | `false`/`true` against any non-uuid, its own string included |\n| `u1 < u2` (`<=` `>` `>=`) | `bool` | octet order (RFC 9562 §6.11): for versions 6 and 7, creation order |\n| `u < x`, `x < u` (`x` not a uuid) | raises | no common order |\n| `u + x`, `u - x`, `u * x`, `u / x`, `u % x` (and the reverse) | raises | no meaning for an identifier |\n| `x in u` | raises | a uuid is no container (`u in a` is the array's `in`) |\n| `-u`, `^u` | raises | no meaning for an identifier |\n| `!u` | `bool` | truthiness — `true` only for `uuid()`, the Nil uuid |\n"
+          "markdown": "\nNew identifiers come from the [`uuid`](kavun:module/uuid) module (versions 1, 4, 6, 7 and 8, over a\n[`rand.generator`](kavun:type/rand.generator) and a time the script passes) or from the defaults\n[`os.uuid_v4()`](kavun:module/os/uuid_v4) and [`os.uuid_v7()`](kavun:module/os/uuid_v7). A v7 UUID carries its\ncreation time to the millisecond, readable by anyone with `time(u)`. Where an identifier leaves the system and its\ncreation time is sensitive, use v4.\n\n## Operators\n\n| expression | result | meaning |\n| --- | --- | --- |\n| `u1 == u2` / `u1 != u2` | `bool` | the same 16 octets |\n| `u == x` / `u != x` | `bool` | `false`/`true` against any non-uuid, its own string included; a compile error where both types are known |\n| `u1 < u2` (`<=` `>` `>=`) | `bool` | octet order (RFC 9562 §6.11): for versions 6 and 7, creation order |\n| `u < x`, `x < u` (`x` not a uuid) | raises | no common order |\n| `u + x`, `u - x`, `u * x`, `u / x`, `u % x` (and the reverse) | raises | no meaning for an identifier |\n| `x in u` | raises | a uuid is no container (`u in a` is the array's `in`) |\n| `-u`, `^u` | raises | no meaning for an identifier |\n| `!u` | `bool` | truthiness — `true` only for `uuid()`, the Nil uuid |\n"
         },
         {
           "kind": "example",
           "code": "a := uuid\"017f22e2-79b0-7cc3-98c4-dc0c0c07398f\"\nb := uuid\"017f22e2-79b1-7cc3-98c4-dc0c0c07398f\"\na < b                                           // => true\na == \"017f22e2-79b0-7cc3-98c4-dc0c0c07398f\"     // => false — compare a.string(), or parse the text\n[b, a].sort() == [a, b]                         // => true\na < 1                                           // Error: invalid_binary_operator\na + 1                                           // Error: invalid_binary_operator\n1 in a                                          // Error: invalid_binary_operator\na in [b, a]                                     // => true\n-a                                              // Error: invalid_unary_operator\n!a                                              // => false\n!uuid()                                         // => true",
-          "line": 124
+          "line": 125
         },
         {
           "kind": "text",
@@ -39053,7 +39053,7 @@
       ],
       "pos": {
         "file": "core/uuid.go",
-        "line": 151
+        "line": 152
       },
       "members": [
         {

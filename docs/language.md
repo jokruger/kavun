@@ -128,8 +128,10 @@ true && 0 || 2      // true
 undefined ?? "x"    // "x"
 ```
 
-Equality compares exact values, commutatively — never approximately, and never with an error for unrelated types
-(the one operand it refuses is a function, below). Across the numbers — `bool` (as 0 / 1), `byte`, `int`, `float`,
+Equality compares exact values, commutatively — never approximately. At run time two values of unrelated types are
+simply not equal (the one operand `==` refuses is a function, below); where the compiler knows both operands' types
+and they can never be equal, the comparison is a compile error instead (below, [equality between declared
+types](#equality-between-declared-types)). Across the numbers — `bool` (as 0 / 1), `byte`, `int`, `float`,
 `decimal` — it compares the values themselves, with no conversion. Text (`string`, `runes`, `bytes`) equals text by
 content, and a `rune` or a `byte` equals both its number and its one-symbol text; text is **never** equal to a
 number or a `bool` — not every text reads as a number, and a number's text depends on its format — so the
@@ -142,15 +144,18 @@ true == 1          // true
 true == 2          // false (a bool is 0 / 1)
 1.5 == 1.5d        // true -- exact values
 0.1 == 0.1d        // false -- float 0.1 is not exactly a tenth
-1 == "1"           // false -- text is never equal to a number
-true == "true"     // false
+n := 1
+n == "1"           // false -- text is never equal to a number (1 == "1" is a compile error)
+b := true
+b == "true"        // false
 [1] == ["1"]       // false -- element by element, the same rule
 "1" in [1]         // false
 [1, "1"].unique()  // [1, "1"]
 "ab" == u"ab"      // true -- text equals text across the family
 'a' == "a"         // true -- a rune equals its text ...
-'a' == 97          // true -- ... and its code point (so "a" == 'a' == 97, yet "a" != 97)
-array() == 5       // false, not an error -- unrelated types simply aren't equal
+'a' == 97          // true -- ... and its code point (so "a" == 'a' == 97, yet text never equals a number)
+xs := array()
+xs == 5            // false, not an error -- unrelated types simply aren't equal
 ```
 
 The one operand `==` refuses is a function: equality asks whether two values hold the same data, and a function is
@@ -171,10 +176,44 @@ f != undefined            // true
 {a: 1, h: f} == {a: 1, h: 0}     // false
 ```
 
-`uuid` takes no part in the cross-type equality: a uuid equals only a uuid, so `uuid"f81d4fae-7dec-11d0-a765-00a0c91e6bf6" ==
-"f81d4fae-7dec-11d0-a765-00a0c91e6bf6"` is `false` (compare `u.string()`, or parse the text), and it orders only
-against another uuid. `regex` is the same: a regex equals only a regex with the same source, so `regex("a+") == "a+"`
-is `false` (compare `string(p)`).
+`uuid` takes no part in the cross-type equality: a uuid equals only a uuid, so `u == "f81d4fae-7dec-11d0-a765-00a0c91e6bf6"`
+is `false` for an untyped `u` holding that uuid (compare `u.string()`, or parse the text), and it orders only
+against another uuid. `regex` is the same: a regex equals only a regex with the same source, so `p == "a+"` is
+`false` for an untyped `p` holding `regex("a+")` (compare `string(p)`).
+
+#### Equality between declared types
+
+Where the compiler knows the types of both operands of `==` / `!=` and no value of one can ever equal a value of
+the other, the comparison is a compile error, not a constant `false`. It knows the type of a literal (an f-string
+is a `string`, `a..b` a `range`), a typed variable, parameter, named result or rest (an `array`), an enum element (`status.pending`,
+`status(x)`), the result of a builtin function called by its name when one type list declares it (`int(x)`,
+`string(x)`, `len(xs)`), `!x`, a comparison, `in`, `&&` / `||` (a `bool`), and a conditional value whose branches it
+knows (either type).
+
+```go
+int n = 10
+string s = "10"
+n == s             // Compile Error: '==' compares int with string: a value of one is never equal to a value of the other
+n == int(s)        // true -- the conversion is written
+n == undefined     // Compile Error: '==' compares int with undefined: … -- a typed variable without '?' holds a value
+int ?m
+m == undefined     // true -- '?' may hold no value
+x := 10
+x == "hello"       // false -- x is untyped: decided at run time
+```
+
+"Never equal" is the run-time relation above, read by type: the numbers (`bool`, `byte`, `rune`, `int`, `float`,
+`decimal`) with each other, the text (`string`, `runes`, `bytes`) with each other and with `rune` and `byte`, `dict`
+with `record`, and every other type only with itself — an enum's element only with an element of the same enum
+(each declaration is its own type, also when two have the same name: the message then says where each is
+declared). An operand declared with `?` (and a bare typed named result) may also be `undefined`. A string literal
+beside an enum element whose name it is gets a hint: `s == "pending"` → `s == status.pending`.
+
+An operand whose type the compiler does not know — an untyped (`x := …`) or `any` variable, an element or a part
+read from a container, the result of a script function or of a member — is compared at run time, as is a function
+(its own rule, above), a module and a value of a host type. The check reads the source as written, so the answer is
+the same at every optimization level, and a comparison is refused wherever it is written — in a branch or a
+function that never runs too.
 
 Ordering (`< > <= >=`) crosses the same numeric boundaries — `bool`/`byte`/`rune`/`int`/`decimal`/`float`
 all order against each other — but stops there: it doesn't cross into text the way equality does
@@ -362,7 +401,9 @@ string s = "a"; int m = s      // Compile Error: (m) expects type int, got strin
 `int x = d.?k ?? 0`). A variable that may have no value is marked `?` on its name: `int ?x` accepts `undefined` too,
 may be declared bare, and may be given `undefined` again at any time. A bare declaration makes the variable
 `undefined` each time it runs (in a loop, on every pass). `x ?= e` assigns a typed variable only when it is marked
-`?`; on one without `?` it is a compile error — it always holds a value.
+`?`; on one without `?` it is a compile error — it always holds a value. For the same reason `x == undefined` on it
+is a compile error, and so is `==` / `!=` with a value of a type it can never equal (`int n = 1; n == "1"`,
+[§ Equality between declared types](#equality-between-declared-types)).
 
 A `for` header reads the same: `for i = 0; …` uses an existing variable, `for i := 0; …` and `for any i = 0; …` a
 new untyped one, `for int i = 0; …` a new typed one. `for … in` always creates its names, so a type is optional per
@@ -548,8 +589,11 @@ above — `status.x`, `status(x)`, `for … in status`, `len(status)`, `x in sta
 error with a did-you-mean hint; `status()` is a compile error too — an enum has no zero value.
 
 - **An element** is immutable, equal only to itself (never to its name, never to an element of another enum, also
-  one spelled alike), ordered by declaration within its enum, and neither true nor false: a boolean context raises,
-  as for a function — compare it, or test presence with `e != undefined`. No arithmetic, bitwise or concatenation
+  one spelled alike — where the types are known, a compile error: `status.pending == color.pending`,
+  `s == "pending"` for a `status s`, hinted `s == status.pending`), ordered by declaration within its enum, and
+  neither true nor false: a boolean context raises, as for a function — compare it (`e == status.pending`), or, for
+  an untyped `e` or a `status ?e`, test presence with `e != undefined` (a `status e` always holds an element, and
+  the test is a compile error). No arithmetic, bitwise or concatenation
   operator takes one. Its text is its name, and only when asked: `string(e)`, f-strings, `format`, `json.encode`,
   `io.print`, `join`; it is a dict or record key wherever a key is read (`d[e]`, `d[e] = x`, `e in d`,
   `d.contains(e)`, `d.remove(e)`, a `group_by` key), and the key it is is its name. `type_name(e)` is the enum's
@@ -578,7 +622,9 @@ type status = enum { pending, shipped }
 type color = enum { red, pending }
 x := status                          // Compile Error: 'status' is an enum type: … and is no value
 y := status.pendng                   // Compile Error: enum 'status' has no element 'pendng' (hint: did you mean pending?)
-status.pending == color.pending      // false
+status.pending == color.pending      // Compile Error: '==' compares status with color: …
+e := status.pending
+e == color.pending                   // false -- e is untyped: decided at run time
 status.pending < color.red           // Error: invalid_binary_operator
 if status.pending { }                // Error: invalid_value
 ```

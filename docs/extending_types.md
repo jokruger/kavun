@@ -987,7 +987,12 @@ own declarations; an embedder decides its own), and `SetValueType` refuses the t
 conversions are pure builtins and call that entry ([purity.md](purity.md#method-purity)), so a different operation
 cannot sit under a conversion's name; give it another name. The free spelling `int(x)` calls the entry when `x`'s type
 has it in its `Methods` table (a member answered only through the named `CallNamedMethod` hook is not seen), so the two
-answer the same. An embedder type (type id 192 and up) without the entry reaches the free form through
+answer the same. Whatever the template, the entry — and an `As*` hook the free form falls back to — must answer a
+`T`: the untyped `([default])` frees the declaration, never the result. The compiler takes `int(x)` to be an `int`
+when it checks `==` between known types
+([language.md § Equality between declared types](language.md#equality-between-declared-types)), and nothing checks
+the answer at run time; a conversion that answers another type can make that check refuse a comparison that would
+have answered `true`. An embedder type (type id 192 and up) without the entry reaches the free form through
 its hooks instead (`AsInt`, `AsString`, `AsBytes`, `AsArray`, `AsTime`, … — `array(x)`
 wraps the value when `AsArray` declines); `dict(x)` and `record(x)` have no hook fallback. A module-owned type has
 no hook fallback either: like a builtin type it converts through its members only, so it declares each conversion

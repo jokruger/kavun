@@ -163,7 +163,8 @@ Comparisons across the pair are allowed (and exact) — see below.
 | `+` `-` `*` `/` `%` | `decimal` | `decimal`, exact | raises | raises |
 | `<` `<=` `>` `>=` `==` `!=` | by value | exact | exact | exact, by code point |
 
-Text is never equal to a decimal (`1.5d == "1.5"` is `false`), and ordering against text raises.
+Text is never equal to a decimal (`x == "1.5"` is `false` for an untyped `x` holding `1.5d`; `1.5d == "1.5"` is a
+compile error, both types being known), and ordering against text raises.
 
 ## NaN as an error state
 
@@ -219,7 +220,8 @@ number's text depends on its format (`1.50` and `1.5` are one number, two texts)
 raises; compare the text explicitly:
 
 ```go
-decimal("1.50") == "1.50"            // => false — text is never equal to a number
+x := decimal("1.50")
+x == "1.50"                          // => false — text is never equal to a number
 decimal("1.50") == 1.5d              // => true — numeric equality is scale-blind
 decimal("1.50").string() == "1.50"   // => true — the text, compared as text: the scale is part of it
 ```

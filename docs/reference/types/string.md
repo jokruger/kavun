@@ -121,7 +121,7 @@ F-strings interpolate expressions and format specs into a `string`: `f"n={n:5d}"
 | `+` | exactly `concat(x)`: concatenation of text content |
 | `-` | **not defined** — raises `invalid_binary_operator` whatever the operand (an `undefined` operand raises with its own guidance); removal is [`remove`](#remove) |
 | `*` | `repeat(n)`: the right operand is a **count**, not text — an `int`, a `byte`, or a `bool` (0 / 1); a negative count raises `invalid_value`; text, a `float`, a `decimal` (whatever their value) and any other type raise `invalid_binary_operator`. No reflected direction — `n * s` raises |
-| `==` `!=` | content equality: `string`, `runes` and `bytes` with the same text are equal, and so is a `rune` or a `byte` to its one-symbol text; text is never equal to a number or a `bool` (`"1" == 1` is `false`) |
+| `==` `!=` | content equality: `string`, `runes` and `bytes` with the same text are equal, and so is a `rune` or a `byte` to its one-symbol text; text is never equal to a number or a `bool` (`s == 1` is `false` for an untyped `s` holding `"1"`; `"1" == 1` is a compile error where both types are known) |
 | `<` `<=` `>` `>=` | lexicographic by symbol |
 | `x in s` | membership — runs `contains`' value readings: text, a `rune`, a `byte`; an `int` raises (not every int is a code point: `rune(n) in s`) |
 | `s[i]` | the symbol at `i`, as a `rune`; `i` is an int position, converted per type only (an `int`, a `byte`, a `bool` as 0 / 1); text, a `float`, a `decimal` and any other type raise `invalid_index_type`; [`get`](#get) is its member twin |

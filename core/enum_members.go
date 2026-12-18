@@ -31,12 +31,14 @@ func enumFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 
 // Raise: an element is neither true nor false.
 //
-// No element is the enum's zero; compare it, or test presence with `e != undefined`.
+// No element is the enum's zero; compare it (`e == status.pending`), or — for an untyped value or a `?` slot, which
+// may hold none — test presence with `e != undefined`.
 //
 // ```go
 // type status = enum { pending, shipped }
-// status.pending.is_true()       // Error: invalid_value
-// status.pending != undefined    // => true
+// e := status.pending
+// e.is_true()                    // Error: invalid_value
+// e != undefined                 // => true
 // ```
 //
 //kavun:member is_true pure func() bool

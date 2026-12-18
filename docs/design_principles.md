@@ -652,7 +652,7 @@ true + true                       // 2
 1.5 == 1.5d                       // true — comparison compares exact values
 0.1 == 0.1d                       // false
 bs := bytes([255]); bs[0] += 1    // raises — the element store checks the range; bs[0] += byte(1) wraps
-1 == "1"                          // false — text never equals a number; "1" in [1] is false
+n := 1; n == "1"                  // false — text never equals a number; "1" in [1] is false (1 == "1": P-33)
 xs["1"]; "ab" * 2.0; d[1]         // raise — no text or float position or count, no number key
 ```
 
@@ -937,3 +937,43 @@ freeze(src).slice_view(0, 3).push_in_place(4) // raises not_mutable
 **Pinned by.** `TestViewFixedWindow` (every twin of `array`, `bytes`, `runes` classified from the runtime tables, on a
 `slice_view` and a `chunk_view` chunk), `TestDictRecordViewsStayAttached`, the `not_resizable` rows of
 `TestMistakeCorpus` / `TestSituationalHintAdvice`; the source's side by docs and review.
+
+## P-33 Equality between declared types that can never be equal is a compile error
+
+**Rule.** At run time `==` between values of types that are never equal answers `false` (`!=` `true`) — a value
+is simply not equal to an unrelated one. At compile time, `==` / `!=` between two operands whose types the compiler
+knows — a literal or a range `a..b`, a typed variable, parameter, named result or rest, an enum element or conversion, the declared
+result of a builtin called by its name, `!x` / a comparison / `&&` / `||` (a `bool`), a conditional value whose
+branches it knows — and which can never hold equal values is a compile error. "Can never be equal" is the run-time
+relation read by type, nothing invented: the numbers (`bool`, `byte`, `rune`, `int`, `float`, `decimal`) together,
+the text (`string`, `runes`, `bytes`) together and with `rune` / `byte`, `dict` with `record`, every other type with
+itself only, an enum's element with the same enum's (identity, not name). A slot declared without `?` never holds
+`undefined`, so comparing it with `undefined` is refused too. Where either type is unknown or `any` — an untyped
+`x := …`, an element, a call of a script function or a member — run time decides, as before; a function keeps its
+own rule (P-23), and a module and a host type are not checked. The check reads the source as written: the same at
+every optimization level, wherever the comparison is written.
+
+**Check.** Can the compiler prove, from the declarations alone, that this comparison answers one constant? Does the
+static relation still agree with what every `Equal` hook answers, for a new type or a changed hook?
+
+**Why.** A comparison that can never be true is a mistake the declarations already show: `s == "pending"` on an
+enum (the element is `status.pending`), an `int` id compared with its text, a presence test on a slot that always
+holds a value. Answering `false` hides it until the branch that never runs is missed; refusing it is free where the
+types are declared, and costs nothing where they are not — an undeclared value keeps run-time equality, which never
+raises for unrelated types. The relation is the run-time one, so a script that compiles answers what it always did.
+
+```go
+int x = 10
+x == "hello"                        // compile error: '==' compares int with string: a value of one is never equal to a value of the other
+x == 10.0                           // true — int and float can be equal
+x == undefined                      // compile error: an int slot always holds a value; int ?y; y == undefined is true
+type status = enum { pending, shipped }
+status s = status.pending
+s == "pending"                      // compile error; hint: compare with the element: s == status.pending
+y := 10
+y == "hello"                        // false — y is untyped: run time decides
+```
+
+**Pinned by.** `TestEqualityDeclaredTypes` (the refusals, the hint followed, what stays a run-time answer, every
+level), `TestEqualTypesMatchesRuntime` (the relation against the `Equal` hooks over samples of every builtin type
+pair, enums by identity).

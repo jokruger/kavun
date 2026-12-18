@@ -150,7 +150,8 @@ raises `invalid_binary_operator` — whichever side it stands on. Only equality 
 error("boom") == error("boom")   // => true — equal payloads
 error("boom") == error("bam")    // => false
 error(1) == error(1)             // => true
-error(1) == 1                    // => false — an error never equals a non-error
+e := error(1)
+e == 1                           // => false — an error never equals a non-error
 error("a") != error("b")         // => true
 
 error("x") + 1                   // Error: invalid_binary_operator: error + int

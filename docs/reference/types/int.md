@@ -47,7 +47,7 @@ A literal with a decimal point, an exponent, or an `f` suffix is a [`float`](flo
 | `%` | remainder (sign follows the dividend) | `-7 % 2` → `-1`; raises on `% 0` |
 | `&` `\|` `^` `&^` | bitwise and, or, xor, and-not | never overflow; with an `int` or a `byte` (which widens) — a `bool` raises |
 | `<<` `>>` | shift left / right | see the shift rules below; a `bool` count is 0 / 1, a `byte` count widens; the result is an `int` |
-| `==` `!=` | exact value | against `bool` / `byte` / `rune` / `float` / `decimal` by value; never equal to text (`5 == "5"` is `false`) |
+| `==` `!=` | exact value | against `bool` / `byte` / `rune` / `float` / `decimal` by value; never equal to text (`n == "5"` is `false` for an untyped `n` holding `5`; `5 == "5"` is a compile error where both types are known) |
 | `+x` | identity | answers `x` |
 | `-x` | negation | raises on `-math.min_int` |
 | `^x` | bitwise complement | `^5` → `-6` |
@@ -156,7 +156,8 @@ all `true`). Text is never equal to an int — not every text reads as a number,
 format — and ordering against text does not exist; the conversion is written:
 
 ```go
-5 == "5"             // => false — text is never equal to a number
+n := 5
+n == "5"             // => false — text is never equal to a number (`5 == "5"` does not compile)
 string(5) == "5"     // => true — compare as text
 5 == int("05")       // => true — or as numbers
 5 < "6"              // Error: invalid_binary_operator: int < string — numeric-vs-text ordering is undefined

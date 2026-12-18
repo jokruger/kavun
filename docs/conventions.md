@@ -821,7 +821,8 @@ range — and the trailing `default`, of the result's type: `first([any default]
 The free conversion builtins (`vm/builtins.go`) do not implement the conversions a second time: `T(x)` calls
 `x`'s `T` entry through the dispatcher whenever the type has one, so the two spellings cannot drift. **The name is
 the contract**: a member named after a conversion (`member.IsConversion`) is that conversion, so it is `pure`
-`func([T ?default]) T ?value` — it answers exactly a `T`, and its default is a `T` or `undefined` — `kavun-gen`
+`func([T ?default]) T ?value` — it answers exactly a `T` (an embedder's untyped `([default])` entry too: the
+compiler reads `T(x)` as a `T`, unchecked), and its default is a `T` or `undefined` — `kavun-gen`
 refuses any other declaration of it with file:line, and type registration (`SetValueType`, a builtin or
 module-owned type's descriptor) refuses such a `Methods` entry unless it is pure with the template `([T ?default])`
 or, in a table built by hand, the untyped `([default])` — the embedder decides: the design rules shape Kavun's own

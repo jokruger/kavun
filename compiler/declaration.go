@@ -16,6 +16,7 @@ import (
 	"github.com/jokruger/kavun/core/value"
 	"github.com/jokruger/kavun/errs"
 	"github.com/jokruger/kavun/internal/hint"
+	"github.com/jokruger/kavun/vm"
 )
 
 // Declarations by type. The parser accepts every declaration form; the compiler checks the type expressions
@@ -683,6 +684,212 @@ func (c *Compiler) staticTypes(e ast.Expression) (ids core.TypeIDSet, soft bool,
 		return ids, sym.Type.Soft || sym.Unset, sym.Type.String(), true
 	}
 	return ids, false, "", false
+}
+
+// equalTypesMsg is the compile error of `==` / `!=` between operands whose declared types are never equal.
+const equalTypesMsg = "'%s' compares %s with %s: a value of one is never equal to a value of the other"
+
+// checkEqualTypes refuses `==` / `!=` between two operands whose static types (staticType) can never hold equal
+// values (core.TypeSet.CanEqual, the run-time equality's relation): `int x = 1; x == "a"`, an element of one enum
+// beside another enum's, a typed slot that cannot be undefined beside `undefined`. An operand whose type is unknown
+// or `any` is decided at run time, as every comparison was. Reported only by a compile of the AST as written
+// (checksLiterals), so the answer is the same at every optimization level; the error is at the operator. The hint
+// replaces a string literal naming an element of the enum on the other side by the element (`s == status.pending`),
+// when that enum's name reaches it here.
+func (c *Compiler) checkEqualTypes(node *expression.Binary) error {
+	if !c.checksLiterals() {
+		return nil
+	}
+	l, ok := c.staticType(node.LHS)
+	if !ok {
+		return nil
+	}
+	r, ok := c.staticType(node.RHS)
+	if !ok || l.CanEqual(r) {
+		return nil
+	}
+	ln, rn := core.EqualTypeNames(l, r)
+	h := ""
+	if el := c.enumElementFor(node.RHS, l); el != "" {
+		h = hint.Fit(fmt.Sprintf("compare with the element: %s %s %s", operandText(node.LHS), node.Token.String(), el))
+	} else if el := c.enumElementFor(node.LHS, r); el != "" {
+		h = hint.Fit(fmt.Sprintf("compare with the element: %s %s %s", el, node.Token.String(), operandText(node.RHS)))
+	}
+	return c.errorHint(operatorNode{node}, h, equalTypesMsg, node.Token.String(), ln, rn)
+}
+
+// operatorNode positions an error at a binary expression's operator.
+type operatorNode struct{ b *expression.Binary }
+
+func (o operatorNode) Pos() core.Pos  { return o.b.TokenPos }
+func (o operatorNode) End() core.Pos  { return o.b.TokenPos + core.Pos(len(o.b.Token.String())) }
+func (o operatorNode) String() string { return o.b.Token.String() }
+
+// operandText is an operand of a comparison as a hint writes it: its text without the parentheses written around it
+// — an operand that needs them (a conditional value, an operation) renders its own.
+func operandText(e ast.Expression) string {
+	for {
+		p, ok := e.(*expression.Parenthesis)
+		if !ok {
+			return e.String()
+		}
+		e = p.Expr
+	}
+}
+
+// enumElementFor answers the element `status.pending` that the string literal e names in the one enum ts lists
+// with an element of that name, when the enum's name resolves to that enum here; "" otherwise.
+func (c *Compiler) enumElementFor(e ast.Expression, ts core.TypeSet) string {
+	for {
+		p, ok := e.(*expression.Parenthesis)
+		if !ok {
+			break
+		}
+		e = p.Expr
+	}
+	lit, ok := e.(*scalar.String)
+	if !ok {
+		return ""
+	}
+	var found *core.Enum
+	for _, m := range ts.Members {
+		if en := m.Enum(); en != nil {
+			if _, ok := en.Lookup(lit.Value); ok {
+				if found != nil {
+					return "" // two enums name it: no one reading
+				}
+				found = en
+			}
+		}
+	}
+	if found == nil {
+		return ""
+	}
+	if sym, _, ok := c.symbolTable.Lookup(found.Name()); !ok || sym.Scope != ScopeAlias || sym.Enum != found {
+		return ""
+	}
+	return found.Name() + "." + lit.Value
+}
+
+// staticType answers the type the value of e certainly has when the compiler knows it without its value — what
+// checkEqualTypes compares: a literal's (a constant expression's, an f-string's, `undefined`'s), an array or record
+// literal's, a range expression's (`a..b`), a typed variable's, parameter's or named result's declared type (soft
+// when it may be undefined: a `?` name, a bare typed named result), a typed rest's `array`, an enum element `status.pending` or conversion
+// `status(x)`, the declared result of a builtin function called by its name (`int(x)`, `len(xs)`) when it is one
+// list of types, `bool` for `!x`, a comparison, `in`, `&&` and `||`, and a conditional value whose branches are both
+// known (their union). Any other expression — a call of a script function, a member call, an index, an untyped or
+// `any` variable — is unknown (false).
+func (c *Compiler) staticType(e ast.Expression) (core.TypeSet, bool) {
+	for {
+		p, ok := e.(*expression.Parenthesis)
+		if !ok {
+			break
+		}
+		e = p.Expr
+	}
+	of := func(t uint8) (core.TypeSet, bool) {
+		return core.NewTypeSetOf(false, core.TypeMember{IDs: core.TypeIDsOf(t)}), true
+	}
+	if v, ok := c.constantValue(e); ok {
+		if v.Type == value.Enum || core.IsFunctionKind(v.Type) {
+			return core.TypeSet{}, false
+		}
+		return of(v.Type)
+	}
+	switch n := e.(type) {
+	case *expression.FString:
+		return of(value.String)
+	case *composite.Array:
+		return of(value.Array)
+	case *composite.Record:
+		return of(value.Record)
+	case *expression.Range:
+		return of(value.IntRange) // a..b is range(a, b): a range, or it raises
+	case *expression.Identifier:
+		sym, _, found := c.symbolTable.Resolve(n.Name, false)
+		if !found || sym.Scope == ScopeAlias {
+			return core.TypeSet{}, false
+		}
+		if sym.Rest {
+			return of(value.Array) // a typed rest holds an array
+		}
+		if sym.Type == nil || sym.Type.Any {
+			return core.TypeSet{}, false
+		}
+		ts := *sym.Type
+		ts.Soft = ts.Soft || sym.Unset
+		return ts, true
+	case *expression.Selector:
+		if sym := c.enumNamed(n.Expr); sym != nil {
+			if sel, ok := n.Sel.(*scalar.String); ok && !n.Soft {
+				if _, ok := sym.Enum.Lookup(sel.Value); ok {
+					return core.NewTypeSetOf(false, core.EnumTypeMember(sym.Enum)), true
+				}
+			}
+		}
+	case *expression.Call:
+		if sym := c.enumNamed(n.Func); sym != nil {
+			return core.NewTypeSetOf(false, core.EnumTypeMember(sym.Enum)), true
+		}
+		return c.builtinResultType(n)
+	case *expression.Unary:
+		if n.Token == tokens.Not {
+			return of(value.Bool)
+		}
+	case *expression.Binary:
+		switch n.Token {
+		case tokens.Equal, tokens.NotEqual, tokens.Less, tokens.LessEq, tokens.Greater, tokens.GreaterEq, tokens.In,
+			tokens.LAnd, tokens.LOr:
+			return of(value.Bool)
+		}
+	case *expression.Conditional:
+		a, ok := c.staticType(n.Then)
+		if !ok {
+			return a, false
+		}
+		b, ok := c.staticType(n.Else)
+		if !ok {
+			return b, false
+		}
+		return core.NewTypeSetOf(a.Soft || b.Soft, append(slices.Clip(a.Members), b.Members...)...), true
+	}
+	return core.TypeSet{}, false
+}
+
+// builtinResultType answers the declared result of a call of a builtin function by its name (not shadowed): the
+// type its directive declares, when that is one list of type names (`int`, `array | dict | record`); `any` and a
+// named result are unknown.
+func (c *Compiler) builtinResultType(n *expression.Call) (core.TypeSet, bool) {
+	id, ok := n.Func.(*expression.Identifier)
+	if !ok {
+		return core.TypeSet{}, false
+	}
+	if sym, _, ok := c.symbolTable.Lookup(id.Name); !ok || sym.Scope != ScopeBuiltin {
+		return core.TypeSet{}, false
+	}
+	fn, ok := vm.BuiltinFunctions[id.Name]
+	if !ok {
+		return core.TypeSet{}, false
+	}
+	info, ok := fn.FuncInfo()
+	if !ok {
+		return core.TypeSet{}, false
+	}
+	result := info.Result
+	if result == "" || strings.ContainsAny(result, "?,") {
+		return core.TypeSet{}, false
+	}
+	names := strings.Split(result, " | ")
+	for _, name := range names {
+		if strings.Contains(name, " ") {
+			return core.TypeSet{}, false
+		}
+	}
+	ts, err := core.NewTypeSet(false, names...)
+	if err != nil || ts.Any {
+		return core.TypeSet{}, false
+	}
+	return ts, true
 }
 
 // compileConvertedConstant compiles e — the value of a store into a variable declared ts — as the constant the

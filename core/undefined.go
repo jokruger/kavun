@@ -70,7 +70,8 @@ const undefinedTypeName = value.UndefinedName
 // ```go
 // undefined == undefined     // => true
 // undefined != undefined     // => false
-// undefined == 0             // => false — absence equals nothing but itself
+// u := undefined
+// u == 0                     // => false — absence equals nothing but itself
 // undefined in [1, undefined] // => true — undefined is the element looked for
 // undefined in "abc"         // Error: invalid_argument_type
 // undefined in dict({a: 1})  // Error: invalid_argument_type

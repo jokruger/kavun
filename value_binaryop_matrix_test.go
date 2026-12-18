@@ -1022,7 +1022,7 @@ func TestMatrix_Enum(t *testing.T) {
 	t.Run("truthiness raises", func(t *testing.T) {
 		_, err := p.IsTrue()
 		require.Equal(t, errs.KindInvalidValue, kindOfErr(err))
-		require.Equal(t, "compare it with an element, == status.pending, or test presence with != undefined", hintOfErr(err))
+		require.Equal(t, "compare it with an element: == status.pending", hintOfErr(err))
 	})
 
 	matrixOrder(t, "status.pending", p, "status.shipped", s)

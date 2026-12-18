@@ -486,9 +486,9 @@ func TestUndefined(t *testing.T) {
 	expectRun(t, `out = format(undefined.int)`, nil, "<bound-member:undefined.int/0+>") // its members still answer
 	expectRun(t, `out = if undefined then 1 else 2`, nil, 2)
 	expectRun(t, `out = undefined == undefined`, nil, true)
-	expectRun(t, `out = undefined == 1`, nil, false)
-	expectRun(t, `out = 1 == undefined`, nil, false)
-	expectError(t, `out = undefined == float([])`, nil, "conversion: cannot convert array to float") // no edge — raises even inside ==
+	expectRun(t, `u := undefined; out = u == 1`, nil, false) // an untyped operand: decided at run time
+	expectRun(t, `n := 1; out = n == undefined`, nil, false)
+	expectError(t, `u := undefined; out = u == float([])`, nil, "conversion: cannot convert array to float") // no edge — raises even inside ==
 	expectRun(t, `out = undefined.format("v")`, nil, "undefined")
 
 	// undefined answers questions about itself (==, !=, truthiness); an operator that needs its value raises,
@@ -596,7 +596,7 @@ func TestUndefinedOperand(t *testing.T) {
 			src  string
 			want any
 		}{
-			{`undefined == undefined`, true}, {`undefined != undefined`, false}, {`undefined == 0`, false}, {`0 != undefined`, true},
+			{`undefined == undefined`, true}, {`undefined != undefined`, false}, {`[undefined][0] == 0`, false}, {`[0][0] != undefined`, true},
 			{`undefined in [1, undefined]`, true}, {`undefined in [1, 2]`, false}, {`undefined in dict({a: undefined}).values()`, true},
 			{`!undefined`, true}, {`!!undefined`, false}, {`if undefined then 1 else 2`, 2}, {`undefined && 1`, false},
 			{`1 && undefined`, false}, {`undefined || 5`, true}, {`0 || undefined`, false}, {`is_true(undefined)`, false},
@@ -3962,7 +3962,7 @@ func TestTime(t *testing.T) {
 	// to pick one of them, so it stays an error. Convert explicitly instead.
 	expectError(t, `t"2020-06-20T01:02:03Z" < 1592614923`, nil, "invalid_binary_operator")
 	expectError(t, `1592614923 < t"2020-06-20T01:02:03Z"`, nil, "invalid_binary_operator")
-	expectRun(t, `out = t"2020-06-20T01:02:03Z" == 1592614923`, nil, false)
+	expectRun(t, `x := t"2020-06-20T01:02:03Z"; out = x == 1592614923`, nil, false)
 	expectRun(t, `out = t"2020-06-20T01:02:03Z" < (1592614924).time()`, nil, true)
 	expectRun(t, `out = t"2020-06-20T01:02:03Z".unix() < 1592614924`, nil, true)
 
@@ -4189,7 +4189,7 @@ func TestDate(t *testing.T) {
 		expectRun(t, `out = d"2026-01-31" - 31 == d"2025-12-31"`, nil, true)
 		expectRun(t, `out = d"2026-03-01" - d"2026-02-01"`, nil, 28)
 		expectRun(t, `out = [d"2026-01-31" < d"2026-02-01", d"2026-01-31" >= d"2026-02-01"]`, nil, ARR{true, false})
-		expectRun(t, `out = [d"2026-01-31" == d"2026-01-31", d"2026-01-31" == 20484, d"2026-01-31" == t"2026-01-31T00:00:00Z"]`, nil, ARR{true, false, false})
+		expectRun(t, `x := d"2026-01-31"; out = [x == d"2026-01-31", x == 20484, x == t"2026-01-31T00:00:00Z"]`, nil, ARR{true, false, false})
 		expectRun(t, `out = [d"2026-03-01", d"2026-01-01", d"2026-02-01"].sort()[0] == d"2026-01-01"`, nil, true)
 		expectRun(t, `out = min(d"2026-02-01", d"2026-01-31") == d"2026-01-31"`, nil, true)
 		expectError(t, `d"2026-01-31" + d"2026-01-31"`, nil, "invalid_binary_operator")
@@ -4403,7 +4403,7 @@ func TestUUID(t *testing.T) {
 
 	t.Run("operators", func(t *testing.T) {
 		a, b := `uuid("017f22e2-79b0-7cc3-98c4-dc0c0c07398f")`, `uuid("017f22e2-79b1-7cc3-98c4-dc0c0c07398f")`
-		expectRun(t, `out = [`+a+` == `+a+`, `+a+` != `+b+`, `+a+` == "017f22e2-79b0-7cc3-98c4-dc0c0c07398f", "017f22e2-79b0-7cc3-98c4-dc0c0c07398f" == `+a+`, uuid() == 0, uuid() == undefined]`,
+		expectRun(t, `x := `+a+`; z := uuid(); out = [x == `+a+`, x != `+b+`, x == "017f22e2-79b0-7cc3-98c4-dc0c0c07398f", "017f22e2-79b0-7cc3-98c4-dc0c0c07398f" == x, z == 0, z == undefined]`,
 			nil, ARR{true, true, false, false, false, false})
 		expectRun(t, `out = [`+a+` < `+b+`, `+a+` <= `+b+`, `+a+` > `+b+`, `+a+` >= `+b+`, `+a+` >= `+a+`]`, nil, ARR{true, true, false, false, true})
 		expectRun(t, `out = [uuid() < uuid("ffffffff-ffff-ffff-ffff-ffffffffffff")]`, nil, ARR{true})
@@ -4514,8 +4514,8 @@ func TestRegex(t *testing.T) {
 	})
 
 	t.Run("equality, truthiness, render", func(t *testing.T) {
-		expectRun(t, `out = [regex("a+") == regex("a+"), regex("a+") != regex("a+"), regex("a+") == regex("a{1,}"),
-			regex("a+") == "a+", "a+" == regex("a+"), regex() == regex(""), regex("a") == undefined]`, nil,
+		expectRun(t, `x := regex("a+"); out = [regex("a+") == regex("a+"), regex("a+") != regex("a+"), regex("a+") == regex("a{1,}"),
+			x == "a+", "a+" == x, regex() == regex(""), x == undefined]`, nil,
 			ARR{true, false, false, false, false, true, false})
 		expectRun(t, `out = [!regex(), !regex("a"), regex().is_true(), regex("a").is_true(), if regex("a") then 1 else 2, if regex() then 1 else 2]`, nil,
 			ARR{true, false, false, true, 1, 2})
@@ -5983,7 +5983,7 @@ func TestDictRecord(t *testing.T) {
 	expectRun(t, `out = len({a: 1, b: 2})`, nil, 2)
 	expectRun(t, `out = len(dict({a: 1, b: 2}))`, nil, 2)
 
-	expectRun(t, `out = dict() == ""`, nil, false)
+	expectRun(t, `x := dict(); out = x == ""`, nil, false)
 	expectRun(t, `out = dict() == {}`, nil, true)
 	expectRun(t, `out = dict({a: 1}) == {a: 1}`, nil, true)
 	expectRun(t, `out = dict({a: 1}) == {a: 1, b: 1}`, nil, false)
@@ -6546,7 +6546,7 @@ func TestIsTrue(t *testing.T) {
 	expectRun(t, `out = is_true("x")`, nil, true)
 	expectRun(t, `out = is_true([])`, nil, false)
 	expectRun(t, `out = is_true([1])`, nil, true)
-	expectRun(t, `out = is_true([1]) != ([1] == true)`, nil, true)
+	expectRun(t, `xs := [1]; out = is_true(xs) != (xs == true)`, nil, true)
 	expectRun(t, `out = is_true(dict({}))`, nil, false)
 	expectRun(t, `out = is_true(undefined)`, nil, false)
 	expectRun(t, `out = is_true(error("boom"))`, nil, true)                                               // every error is truthy
@@ -6814,14 +6814,14 @@ for x in 1..5:2 { out += x }
 	expectRun(t, `b := false; out = (!b..3).array()`, nil, ARR{1, 2})
 
 	// precedence: '..' binds tighter than the comparisons, `in` / `not in`, '??', '&&' and '||', so the range is the
-	// operand: `3 in 0..5` is `3 in (0..5)`, `2 == 0..5` compares with the range
+	// operand: `3 in 0..5` is `3 in (0..5)`, `n == 0..5` compares with the range
 	expectRun(t, `out = 3 in 0..5`, nil, true)
 	expectRun(t, `out = 6 in 0..5`, nil, false)
 	expectRun(t, `out = 3 not in 0..5`, nil, false)
-	expectRun(t, `out = 2 == 0..5`, nil, false)
+	expectRun(t, `n := 2; out = n == 0..5`, nil, false) // n untyped: 2 == 0..5, an int with a range, does not compile
 	expectRun(t, `out = 0..5 == range(0, 5)`, nil, true)
 	expectRun(t, `x := 3; out = x > 0 && x in 0..5`, nil, true)
-	expectRun(t, `out = [1, 2, 3][1 == 0..2]`, nil, 1) // inside brackets too: 1 == (0..2) is false, the key 0
+	expectRun(t, `n := 1; out = [1, 2, 3][n == 0..2]`, nil, 1) // inside brackets too: n == (0..2) is false, the key 0
 	// '<' isn't defined for a range value: "n < 1..5" compares with the range and raises
 	expectError(t, `n := 10; out = n < 1..5`, nil, "invalid_binary_operator: int < range")
 	// an operation as a bound or step, and '??' next to '..', take parentheses (P-27); TestParseRange holds the hints
@@ -10042,10 +10042,197 @@ func TestEquality(t *testing.T) {
 func testEquality(t *testing.T, lhs, rhs string, expected bool) {
 	// 1. equality is commutative
 	// 2. equality and inequality must be always opposite
-	expectRun(t, fmt.Sprintf("out = %s == %s", lhs, rhs), nil, expected)
-	expectRun(t, fmt.Sprintf("out = %s == %s", rhs, lhs), nil, expected)
-	expectRun(t, fmt.Sprintf("out = %s != %s", lhs, rhs), nil, !expected)
-	expectRun(t, fmt.Sprintf("out = %s != %s", rhs, lhs), nil, !expected)
+	// 3. as written, unless the compiler knows both types and refuses the pair (P-33) — then only the run-time answer,
+	//    through untyped variables, is pinned; a refused pair is never equal
+	_, err := kavun.NewScript([]byte(fmt.Sprintf("out := %s == %s", lhs, rhs))).Compile()
+	var ce *compiler.CompilerError
+	if !errors.As(err, &ce) || !strings.Contains(ce.Err.Error(), "a value of one is never equal to a value of the other") {
+		expectRun(t, fmt.Sprintf("out = %s == %s", lhs, rhs), nil, expected)
+		expectRun(t, fmt.Sprintf("out = %s == %s", rhs, lhs), nil, expected)
+		expectRun(t, fmt.Sprintf("out = %s != %s", lhs, rhs), nil, !expected)
+		expectRun(t, fmt.Sprintf("out = %s != %s", rhs, lhs), nil, !expected)
+	} else {
+		require.False(t, expected, "%s == %s is refused at compile time, yet expected equal", lhs, rhs)
+	}
+	expectRun(t, fmt.Sprintf("a := %s; b := %s; out = a == b", lhs, rhs), nil, expected)
+	expectRun(t, fmt.Sprintf("a := %s; b := %s; out = b == a", lhs, rhs), nil, expected)
+	expectRun(t, fmt.Sprintf("a := %s; b := %s; out = a != b", lhs, rhs), nil, !expected)
+	expectRun(t, fmt.Sprintf("a := %s; b := %s; out = b != a", lhs, rhs), nil, !expected)
+}
+
+// TestEqualTypesMatchesRuntime pins core.EqualTypes and core.TypeSet.CanEqual — the relation the compile-time check of
+// `==` between declared types reads (P-33) — against what `==` answers at run time: for every pair of builtin data
+// types, some sample of one equals some sample of the other exactly when the relation links the types; two enums'
+// elements, by identity. Every builtin type name but `function` (P-23 keeps its own rule) and `module` has samples,
+// so a new type, or a change to an Equal hook or to the relation, fails here.
+func TestEqualTypesMatchesRuntime(t *testing.T) {
+	src := `type status = enum { a, b }
+type color = enum { a }
+out = [undefined, true, false, byte(0), byte(1), byte(97), byte(200), rune(0), rune(1), 'a', 0, 1, 97, 0.0, 1.0, 97.0,
+	float("nan"), decimal(0), decimal(1), decimal(97), "", "a", "\x01", u"", u"a", b"", b"a", bytes([200]), [], [1],
+	[undefined], dict(), dict({a: 1}), {}, {a: 1}, 0..3, 0..0, date("2024-01-02"), time("2024-01-02T00:00:00Z"),
+	uuid("123e4567-e89b-12d3-a456-426614174000"), re"a", error(1), error("a"), status.a, status.b, color.a]`
+	c, err := kavun.NewScript([]byte(src), "out").Compile()
+	require.NoError(t, err)
+	require.NoError(t, c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+	samples := (*core.Array)(c.MustGet("out").Ptr).Elements
+
+	sampled := map[uint8]bool{}
+	for _, v := range samples {
+		sampled[v.Type] = true
+	}
+	for name, ids := range value.BuiltinTypeNames() {
+		if name == value.FunctionName || name == value.ModuleName {
+			continue
+		}
+		for _, id := range ids {
+			require.True(t, sampled[id], "no sample of %s", name)
+		}
+	}
+
+	type pair struct{ a, b uint8 }
+	equal := map[pair]bool{}
+	for _, a := range samples {
+		for _, b := range samples {
+			eq, err := core.EqualOperator(a, b, token.Token(tokens.Equal))
+			require.NoError(t, err)
+			if eq {
+				equal[pair{a.Type, b.Type}] = true
+			}
+			ea, aok := core.EnumOf(a)
+			eb, bok := core.EnumOf(b)
+			if aok && bok {
+				sa, sb := core.NewTypeSetOf(false, core.EnumTypeMember(ea)), core.NewTypeSetOf(false, core.EnumTypeMember(eb))
+				require.Equal(t, ea == eb, sa.CanEqual(sb), "%s, %s", a.TypeName(), b.TypeName())
+				require.True(t, !eq || ea == eb, "%s == %s", a.TypeName(), b.TypeName())
+			}
+		}
+	}
+	for ta := range sampled {
+		for tb := range sampled {
+			can, known := core.EqualTypes(ta, tb)
+			require.True(t, known, "%s, %s", core.StaticTypeName(ta), core.StaticTypeName(tb))
+			require.Equal(t, equal[pair{ta, tb}], can, "%s == %s", core.StaticTypeName(ta), core.StaticTypeName(tb))
+			sa, sb := core.NewTypeSetOf(false, core.TypeMember{IDs: core.TypeIDsOf(ta)}), core.NewTypeSetOf(false, core.TypeMember{IDs: core.TypeIDsOf(tb)})
+			require.Equal(t, can, sa.CanEqual(sb), "%s, %s", core.StaticTypeName(ta), core.StaticTypeName(tb))
+			// a set that may be undefined (`?`) can equal undefined, and another that may be
+			sa.Soft = true
+			require.Equal(t, can || tb == value.Undefined, sa.CanEqual(sb), "%s?, %s", core.StaticTypeName(ta), core.StaticTypeName(tb))
+			sb.Soft = true
+			require.True(t, sa.CanEqual(sb), "%s?, %s?", core.StaticTypeName(ta), core.StaticTypeName(tb))
+		}
+	}
+	// a function, a module and a type the relation does not list are unknown to it: never refused
+	for _, ta := range []uint8{value.CompiledFunction, value.BuiltinFunction, value.FormatSpec, 200} {
+		can, known := core.EqualTypes(ta, value.Int)
+		require.True(t, can && !known, "%d", ta)
+	}
+}
+
+// TestEqualityDeclaredTypes pins the compile-time check of `==` / `!=` (P-33): two operands whose declared types can
+// never hold equal values are a compile error at every optimization level — typed variables, parameters, results and
+// rests, literals, enum elements and conversions, builtin results, `!` and comparisons, conditional values; an
+// operand of unknown or `any` type is decided at run time, where `==` between other types answers false.
+func TestEqualityDeclaredTypes(t *testing.T) {
+	const st = "type status = enum { pending, shipped }\n"
+	const two = st + "type color = enum { red, pending }\n"
+	never := func(op, a, b string) string {
+		return "'" + op + "' compares " + a + " with " + b + ": a value of one is never equal to a value of the other"
+	}
+	// accepted compiles src at O0 to O3 and runs it at O0
+	accepted := func(t *testing.T, src string, want any) {
+		t.Helper()
+		for _, oc := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O1(), compiler.O2(), compiler.O3()} {
+			s := kavun.NewScript([]byte(src), "out")
+			s.SetOptimizationConfig(oc)
+			_, err := s.Compile()
+			require.NoError(t, err, src)
+		}
+		expectRun(t, src, nil, want)
+	}
+
+	t.Run("refused", func(t *testing.T) {
+		expectCompileRefused(t, `int x = 10; out := x == "hello"`, never("==", "int", "string"), "", "1:22")
+		expectCompileRefused(t, `string s = "a"; int n = 1; out := s != n`, never("!=", "string", "int"), "", "1:37")
+		expectCompileRefused(t, `int x = 1; out := x == undefined`, never("==", "int", "undefined"), "", "")
+		expectCompileRefused(t, `int x = 1; out := undefined != x`, never("!=", "undefined", "int"), "", "")
+		expectCompileRefused(t, `f := func(int x) { return x == undefined }`, never("==", "int", "undefined"), "", "")
+		expectCompileRefused(t, `f := func() int r = 0 { return r == "0" }`, never("==", "int", "string"), "", "")
+		expectCompileRefused(t, `int ...r = [1]; out := r == 1`, never("==", "array", "int"), "", "")
+		expectCompileRefused(t, `int ?x; out := x == "a"`, never("==", "int (may be undefined)", "string"), "", "")
+		expectCompileRefused(t, `int | float x = 1; out := x == "a"`, never("==", "int | float", "string"), "", "")
+		expectCompileRefused(t, `date d = date("2024-01-02"); time u = time("2024-01-02T00:00:00Z"); out := d == u`, never("==", "date", "time"), "", "")
+		expectCompileRefused(t, `array a = []; dict d = dict(); out := a == d`, never("==", "array", "dict"), "", "")
+		expectCompileRefused(t, `bool b = true; out := b == "true"`, never("==", "bool", "string"), "", "")
+		expectCompileRefused(t, `error e = error(1); out := e == undefined`, never("==", "error", "undefined"), "", "")
+		// literals, builtin results, `!` and comparisons, conditional values
+		expectCompileRefused(t, `out := 1 == "1"`, never("==", "int", "string"), "", "")
+		expectCompileRefused(t, `out := [1] != {a: 1}`, never("!=", "array", "record"), "", "")
+		expectCompileRefused(t, `out := f"{1}" == 1`, never("==", "string", "int"), "", "")
+		expectCompileRefused(t, `out := len([1]) == "1"`, never("==", "int", "string"), "", "")
+		expectCompileRefused(t, `out := string(3) == 3`, never("==", "string", "int"), "", "")
+		expectCompileRefused(t, `x := 1; out := (x > 0) == "true"`, never("==", "bool", "string"), "", "")
+		expectCompileRefused(t, `x := 1; out := (if x > 0 then 1 else 2.0) == "1"`, never("==", "int | float", "string"), "", "")
+		// a range, written with literals or not, is a range
+		expectCompileRefused(t, `out := 1..3 == [1, 2]`, never("==", "range", "array"), "", "")
+		expectCompileRefused(t, `n := 3; out := 0..n == [0, 1, 2]`, never("==", "range", "array"), "", "")
+		expectCompileRefused(t, `array xs = []; out := xs != 0..0`, never("!=", "array", "range"), "", "")
+		expectCompileRefused(t, `range r = 0..2; out := r == [0, 1]`, never("==", "range", "array"), "", "")
+		// wherever it is written: in a function never called too
+		expectCompileRefused(t, "int x = 1\nf := func() { if false { return x == \"1\" } }", never("==", "int", "string"), "", "2:35")
+	})
+
+	t.Run("enums", func(t *testing.T) {
+		expectCompileRefused(t, two+`out := status.pending == color.pending`, never("==", "status", "color"), "", "")
+		expectCompileRefused(t, two+`color c = color.red; out := status(c.string()) != c`, never("!=", "status", "color"), "", "")
+		expectCompileRefused(t, st+`out := status.pending == undefined`, never("==", "status", "undefined"), "", "")
+		expectCompileRefused(t, st+`out := status.pending == 0`, never("==", "status", "int"), "", "")
+		// two enums of one name: each named with where it is declared
+		expectCompileRefused(t, st+"status x = status.pending\nf := func() {\n\ttype status = enum { pending }\n\treturn x == status.pending\n}",
+			never("==", "status (declared at (main):1:6)", "status (declared at (main):4:7)"), "", "5:11")
+		// a string literal naming an element: the hint writes the element, and following it compiles
+		expectCompileRefused(t, st+`status s = status.pending; out := s == "pending"`, never("==", "status", "string"), "compare with the element: s == status.pending", "")
+		accepted(t, st+`status s = status.pending; out = s == status.pending`, true)
+		expectCompileRefused(t, st+`status s = status.pending; out := "shipped" != s`, never("!=", "string", "status"), "compare with the element: status.shipped != s", "")
+		accepted(t, st+`status s = status.pending; out = status.shipped != s`, true)
+		expectCompileRefused(t, st+`status ?s; out := s == "pending"`, never("==", "status (may be undefined)", "string"), "compare with the element: s == status.pending", "")
+		accepted(t, st+`status ?s; out = s == status.pending`, false)
+		expectCompileRefused(t, st+`f := func(status s) { return (s) == ("shipped") }`, never("==", "status", "string"), "compare with the element: s == status.shipped", "")
+		accepted(t, st+`f := func(status s) { return s == status.shipped }; out = f(status.shipped)`, true)
+		// the operand's own text, without the parentheses written around it: a conditional value renders its own
+		expectCompileRefused(t, st+`status s = status.pending; c := true; out := (if c then s else status.shipped) == "pending"`, never("==", "status", "string"),
+			"compare with the element: (if c then s else status.shipped) == status.pending", "")
+		accepted(t, st+`status s = status.pending; c := true; out = (if c then s else status.shipped) == status.pending`, true)
+		// no hint: the text names no element, or the enum's name is not that enum here
+		expectCompileRefused(t, st+`status s = status.pending; out := s == "lost"`, never("==", "status", "string"), "", "")
+		expectCompileRefused(t, st+"status s = status.pending\nf := func() { type status = enum { pending }; return s == \"pending\" }",
+			never("==", "status", "string"), "", "")
+	})
+
+	t.Run("accepted", func(t *testing.T) {
+		accepted(t, `int x = 1; float f = 1.0; out = x == f`, true)
+		accepted(t, `int x = 1; decimal d = 1d; out = x != d`, false)
+		accepted(t, `bool b = true; int n = 1; out = b == n`, true)
+		accepted(t, `byte b = 97; out = [b == "a", b == 'a', b == 97]`, ARR{true, true, true})
+		accepted(t, `rune c = 'a'; string s = "a"; out = c == s`, true)
+		accepted(t, `string s = "a"; runes r = u"a"; bytes b = b"a"; out = [s == r, r == b, b == s]`, ARR{true, true, true})
+		accepted(t, `dict d = dict(); record r = {}; out = d == r`, true)
+		accepted(t, `int | string v = "a"; out = v == "a"`, true)
+		accepted(t, `int ?x; out = [x == undefined, x != undefined]`, ARR{true, false})
+		accepted(t, `f := func(int ?x) { return x == undefined }; out = f()`, true)
+		accepted(t, `f := func() int r { if r == undefined { r = 1 }; return }; out = f()`, 1)
+		accepted(t, `int x = 1; out = x == (if x > 0 then undefined else 1)`, false)
+		accepted(t, `n := 3; range r = 0..3; out = [0..n == r, 0..n != 0..2]`, ARR{true, true})
+		// unknown or `any`: decided at run time
+		accepted(t, `x := 10; out = x == "hello"`, false)
+		accepted(t, `int x = 1; any y = "a"; out = x == y`, false)
+		accepted(t, `array xs = [1]; out = xs[0] == "a"`, false)
+		accepted(t, `f := func() int { return 1 }; out = f() == "1"`, false)
+		accepted(t, st+`x := status.pending; out = [x == "pending", x != undefined]`, ARR{false, true})
+		accepted(t, `out = [1, 2] == [1, "hello"]`, false)
+		// a function keeps its own rule (P-23): presence is a test, any other operand raises at run time
+		accepted(t, `function f = func() {}; out = f != undefined`, true)
+	})
 }
 
 func TestForIn(t *testing.T) {
@@ -12842,33 +13029,7 @@ func TestTypeAliases(t *testing.T) {
 	const try = "try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }\n"
 	const numeric = "type numeric = int | float | decimal\n"
 
-	// refused compiles src through kavun.Script at O0 to O3 and requires the compile or parse error msg, exactly, its
-	// hint, exactly ("" = none), and — pos not "" — its position ("line:col")
-	refused := func(t *testing.T, src, msg, wantHint, pos string) {
-		t.Helper()
-		for _, oc := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O1(), compiler.O2(), compiler.O3()} {
-			s := kavun.NewScript([]byte(src))
-			s.SetOptimizationConfig(oc)
-			_, err := s.Compile()
-			var ce *compiler.CompilerError
-			var pe *parser.Error
-			switch {
-			case errors.As(err, &ce):
-				require.Equal(t, msg, ce.Err.Error(), src)
-			case errors.As(err, &pe):
-				require.Equal(t, msg, pe.Msg, src)
-			default:
-				require.Fail(t, "no compile error", "%s: %v", src, err)
-			}
-			require.Equal(t, wantHint, testErrorHint(err), src)
-			if wantHint != "" {
-				require.NoError(t, hint.CheckStyle(wantHint))
-			}
-			if pos != "" {
-				require.True(t, strings.Contains(err.Error(), ":"+pos), "%s: %s", src, err.Error())
-			}
-		}
-	}
+	refused := expectCompileRefused
 	levels := []*testOpts{Opts(), Opts().Optimize(compiler.O3())}
 
 	t.Run("every_type_position", func(t *testing.T) {
@@ -13169,33 +13330,7 @@ func TestEnums(t *testing.T) {
 	const st = "type status = enum { pending, shipped, delivered }\n"
 	const two = st + "type color = enum { red, pending }\n"
 
-	// refused compiles src through kavun.Script at O0 to O3 and requires the compile or parse error msg, exactly, its
-	// hint, exactly ("" = none), and — pos not "" — its position ("line:col")
-	refused := func(t *testing.T, src, msg, wantHint, pos string) {
-		t.Helper()
-		for _, oc := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O1(), compiler.O2(), compiler.O3()} {
-			s := kavun.NewScript([]byte(src))
-			s.SetOptimizationConfig(oc)
-			_, err := s.Compile()
-			var ce *compiler.CompilerError
-			var pe *parser.Error
-			switch {
-			case errors.As(err, &ce):
-				require.Equal(t, msg, ce.Err.Error(), src)
-			case errors.As(err, &pe):
-				require.Equal(t, msg, pe.Msg, src)
-			default:
-				require.Fail(t, "no compile error", "%s: %v", src, err)
-			}
-			require.Equal(t, wantHint, testErrorHint(err), src)
-			if wantHint != "" {
-				require.NoError(t, hint.CheckStyle(wantHint))
-			}
-			if pos != "" {
-				require.True(t, strings.Contains(err.Error(), ":"+pos), "%s: %s", src, err.Error())
-			}
-		}
-	}
+	refused := expectCompileRefused
 	levels := []*testOpts{Opts(), Opts().Optimize(compiler.O3())}
 	const noValue = "'status' is an enum type: it names a type and its elements (status.pending) and is no value"
 
@@ -13323,8 +13458,8 @@ func TestEnums(t *testing.T) {
 
 	t.Run("equality_and_order", func(t *testing.T) {
 		for _, opts := range levels {
-			expectRun(t, two+`out = [status.pending == status.pending, status.pending == status.shipped, status.pending == color.pending,
-				status.pending == "pending", status.pending != "pending", status.pending == undefined]`, opts, ARR{true, false, false, false, true, false})
+			expectRun(t, two+`e := status.pending; out = [e == status.pending, e == status.shipped, e == color.pending,
+				e == "pending", e != "pending", e == undefined]`, opts, ARR{true, false, false, false, true, false}) // e untyped: decided at run time
 			expectRun(t, two+`out = [[status.pending] == [status.pending], {a: status.pending} == {a: color.pending}]`, opts, ARR{true, false})
 			expectRun(t, st+`out = [status.pending < status.shipped, status.delivered >= status.shipped, status.pending > status.delivered]`, opts, ARR{true, true, false})
 			expectRun(t, st+`xs := [status.delivered, status.pending, status.shipped]; out = format([xs.sort(), xs.rsort(), xs.min(), xs.max(), xs.sort_by(e => e)])`, opts,
@@ -13347,7 +13482,7 @@ func TestEnums(t *testing.T) {
 		expectError(t, st+`out = -status.pending`, nil, "invalid_unary_operator")
 		expectError(t, st+`out = +status.pending`, nil, "invalid_unary_operator")
 		const truth = "an enum element is neither true nor false in a boolean context"
-		const truthHint = "compare it with an element, == status.pending, or test presence with != undefined"
+		const truthHint = "compare it with an element: == status.pending"
 		expectErrorHint(t, st+`out = !status.pending`, nil, truth, truthHint)
 		expectErrorHint(t, st+`if status.pending { out = 1 }`, nil, truth, truthHint)
 		expectErrorHint(t, st+`out = status.pending && true`, nil, truth, truthHint)
@@ -13495,6 +13630,35 @@ func TestEnums(t *testing.T) {
 		require.NoError(t, c2.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
 		require.Equal(t, core.True, c2.MustGet("out"))
 	})
+}
+
+// expectCompileRefused compiles src through kavun.Script — the pipeline a host runs, which reports what the source
+// as written proves at every level — at O0 to O3 and requires the compile or parse error msg, exactly, its hint,
+// exactly ("" = none), and — pos not "" — its position ("line:col").
+func expectCompileRefused(t *testing.T, src, msg, wantHint, pos string) {
+	t.Helper()
+	for _, oc := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O1(), compiler.O2(), compiler.O3()} {
+		s := kavun.NewScript([]byte(src))
+		s.SetOptimizationConfig(oc)
+		_, err := s.Compile()
+		var ce *compiler.CompilerError
+		var pe *parser.Error
+		switch {
+		case errors.As(err, &ce):
+			require.Equal(t, msg, ce.Err.Error(), src)
+		case errors.As(err, &pe):
+			require.Equal(t, msg, pe.Msg, src)
+		default:
+			require.Fail(t, "no compile error", "%s: %v", src, err)
+		}
+		require.Equal(t, wantHint, testErrorHint(err), src)
+		if wantHint != "" {
+			require.NoError(t, hint.CheckStyle(wantHint))
+		}
+		if pos != "" {
+			require.True(t, strings.Contains(err.Error(), ":"+pos), "%s: %s", src, err.Error())
+		}
+	}
 }
 
 // expectStoreRefused compiles src through kavun.Script — the pipeline a host runs, which reports what the source as
@@ -24466,7 +24630,8 @@ var situationalMistakes = []struct {
 	// (TestSituationalHintAdvice runs each spelling)
 	{"range/in a range", "x := 3 in 0..5\nrequire(x, x)", mistakeRuns, ""},
 	{"range/not in a range", "x := 7 not in 0..5\nrequire(x, x)", mistakeRuns, ""},
-	{"range/equal to a range", "x := 2 == 0..5\nrequire(!x, x)", mistakeRuns, ""},
+	{"range/equal to a range", "n := 2\nx := n == 0..5\nrequire(!x, x)", mistakeRuns, ""},
+	{"range/an int literal equal to a range", "x := 2 == 0..5", mistakeCompile, ""}, // P-33: an int is never a range
 	{"range/near miss, unary bounds", "n := 2; b := false\nx := [-n..n, !b..3]\nrequire(x == [range(-2, 2), range(1, 3)], x)", mistakeRuns, ""},
 	{"range/an operation as the high bound", "n := 3\nx := 1..n+1", mistakeParse, "parenthesize: 1..(n+1)"},
 	{"range/an operation as the low bound", "x := 1 + 1..4", mistakeParse, "parenthesize: (1 + 1)..4"},
@@ -24688,7 +24853,14 @@ func TestChainHintsCompile(t *testing.T) {
 		}
 		require.NoError(t, hint.CheckStyle(pe.Hint), expr)
 		for _, sp := range spellings(pe.Hint) {
-			require.NoError(t, compile(prelude+sp), fmt.Sprintf("%s → hint %q: spelling %s", expr, pe.Hint, sp))
+			// the spelling's reading compiles; a comparison of two types that can never be equal (`xs..y == (x in
+			// xs)`) is then refused by its own error (P-33) — another mistake the expression makes, not the hint's
+			err := compile(prelude + sp)
+			var ce *compiler.CompilerError
+			if errors.As(err, &ce) && strings.HasSuffix(ce.Err.Error(), "a value of one is never equal to a value of the other") {
+				continue
+			}
+			require.NoError(t, err, fmt.Sprintf("%s → hint %q: spelling %s", expr, pe.Hint, sp))
 		}
 	}
 	t.Logf("%d expressions, %d refused for a chain, a '!', a '??' operand or a range bound, %d hints given (%d for '??', %d for '..'), all compile",

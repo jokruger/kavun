@@ -168,11 +168,16 @@ freeze_shallow(x) // x's header marked immutable (array/dict/record); shares the
 
 1 == 1.0      // true  -- numbers compare exact values: bool (0/1), byte, int, float, decimal
 true == 1     // true
-1 == "1"      // false -- text is never equal to a number or a bool: string(n) == s, n == int(s)
+n == "1"      // false (n := 1) -- text is never equal to a number or a bool: string(n) == s, n == int(s)
+int k = 1; k == "1"   // compile error -- types that can never be equal, both known (literal, typed name, builtin result)
+int k = 1; k == undefined   // compile error -- a typed slot without ? always holds a value; int ?k may be undefined
+// known types are checked by the run-time relation: numbers together, text (+ rune, byte) together, dict ~ record,
+// every other type itself; an untyped (x := …) or any value, an element, a script call: decided at run time
 [1] == ["1"]  // false -- and so is everything built on ==: "1" in [1], [1, "1"].unique() is [1, "1"]
 'a' == "a"    // true  -- a rune / byte equals its text and its number ('a' == 97); not transitive
-uuid"f81d4fae-7dec-11d0-a765-00a0c91e6bf6" == "f81d4fae-7dec-11d0-a765-00a0c91e6bf6"   // false -- a uuid equals only a uuid
-status.pending == "pending"   // false -- an enum element equals only itself; string(e) is its name
+u == "f81d4fae-7dec-11d0-a765-00a0c91e6bf6"   // false (u := uuid"f81d4fae-7dec-11d0-a765-00a0c91e6bf6") -- a uuid equals only a uuid
+e == "pending"                // false (e := status.pending) -- an enum element equals only itself; string(e) is its name
+status st = status.pending; st == "pending"   // compile error; hint: compare with the element: st == status.pending
 // as a dict/record key an element is its name everywhere: d[e] is d["pending"], e in d, d.contains(e), d.remove(e)
 
 // bool/byte/rune/int/decimal/float all order against each other (true < 2, byte(1) < 2.5, etc.)
@@ -241,7 +246,7 @@ true + 1; (x > 0) * 10.25d // 2; 10.25d or 0.00d -- a bool is 0 / 1 next to a nu
 bs[i] += 1              // raises at 255 -- an int stored into bytes is range-checked; bs[i] += byte(1) wraps
 true & false; (x > 0) | ok // bool AND / OR (both sides evaluated); true & 1 raises -- & | ^ are bool-with-bool
 undefined + 1; u < 18   // Runtime Error -- an operator that needs the value raises, either side (-u, x += 1 on undefined too)
-undefined == 0          // false          -- undefined answers questions about itself: == != , truthiness, `undefined in` an array
+u == 0                  // false (u := undefined) -- undefined answers questions about itself: == != , truthiness, `undefined in` an array
 x != undefined && x < 3 // the ways out: test first, or a default --
                         //   (x ?? 0) + 1, d.get("k", 0) + 1, x ?= 0, x.int(0)
 0 ?? 10; undefined ?? 10 // 0; 10 -- ?? tests undefined only; a ?? b ?? c is the first that is not undefined

@@ -426,6 +426,9 @@ func (c *Compiler) compileBinaryExpr(node *expression.Binary) (err error) {
 		if err := c.functionLiteralOperand(node); err != nil {
 			return err
 		}
+		if err := c.checkEqualTypes(node); err != nil {
+			return err
+		}
 	}
 
 	if node.Token == tokens.In {

@@ -52,11 +52,12 @@ func BoolValue(b bool) Value {
 // | --- | --- | --- | --- | --- | --- |
 // | `+` `-` `*` `/` `%` `<<` `>>` | `int` — both read as 0 / 1 | that number — the bool reads as 0 / 1 of it | `int` — both read as ints | an offset: `rune ± bool` is a `rune`, as `rune ± int` | an offset of 1 ns / 1 day, as an `int` |
 // | `<` `<=` `>` `>=` | `false < true` | by value | by value | by code point | raises |
-// | `==` `!=` | by value | by value (`true == 1`, `true == 1.0d`) | by value | by code point (`'a' == true` is `false`) | `false` |
+// | `==` `!=` | by value | by value (`true == 1`, `true == 1.0d`) | by value | by code point (`'a' == true` is `false`) | `false` at run time; a compile error where both types are known |
 // | `&` `\|` `^` | `bool` — AND / OR / XOR, both sides evaluated | raises | raises | raises | raises |
 // | `&^` | raises | raises | raises | raises | raises |
 //
-// Text is never equal to a `bool` (or a number): `true == "true"` and `true == "1"` are `false`.
+// Text is never equal to a `bool` (or a number): for an untyped `b` holding `true`, `b == "true"` and `b == "1"` are
+// `false`; `true == "true"`, with both types known, is a compile error.
 //
 // | unary | result |
 // | --- | --- |
@@ -128,7 +129,8 @@ func BoolValue(b bool) Value {
 // true == 1.0d    // => true
 // true == b'\x01' // => true
 // true == 2       // => false — equality is by value, not truthiness
-// true == "true"  // => false — text is never equal to a bool or a number
+// b := true
+// b == "true"     // => false — text is never equal to a bool or a number (`true == "true"` does not compile)
 // [1, true, 0].sort()   // => [0, 1, true] — stable: true ties with 1
 // ```
 //

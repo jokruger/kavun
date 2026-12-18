@@ -187,7 +187,8 @@ range(1, 4) == range(1, 4)          // => true
 range(1, 4) == range(1, 4, 1)       // => true — step 1 is the default, same definition
 range(1, 4) != range(1, 5)          // => true
 range(1, 11, 3) == range(1, 12, 3)  // => false — both generate 1, 4, 7, 10, but the definitions differ
-range(1, 4) == [1, 2, 3]            // => false — never equal to another type
+r := range(1, 4)
+r == [1, 2, 3]                      // => false — never equal to another type
 ```
 
 Ordering (`<`, `<=`, …) is not defined between ranges and raises.

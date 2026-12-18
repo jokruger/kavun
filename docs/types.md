@@ -660,7 +660,8 @@ xs` answers on an array, where `undefined` is an element like any other; text, a
 argument of the wrong type. Unary `+` is the numeric identity, so it raises on `undefined` as unary `-` does:
 
 ```go
-undefined == 1           // false
+u := undefined
+u == 1                   // false (undefined == 1, both known, is a compile error)
 undefined in [1, undefined]   // true
 undefined in "abc"       // raises invalid_argument_type
 +undefined               // raises: + undefined
@@ -685,7 +686,8 @@ declared `status` holds that enum's elements only — the check is the enum itse
 nowhere and nothing converts into one implicitly: enums are in no row of the
 [widening table](#implicit-conversion-the-widening-table). The explicit conversions are `string(e)` (its name) and
 `status(text)` (the element of that exact name). `==` is identity (never equal to its name or another enum's
-element), order is declaration order within one enum, every other operator raises. An element is a dict or record
+element), order is declaration order within one enum, every other operator raises (`status.pending == color.pending` and
+`s == "pending"` for a `status s` are compile errors: the types can never be equal). An element is a dict or record
 key wherever a key is read — `d[e]`, `d[e] = x`, `e in d`, every key parameter (`contains`, `remove`, `get`, …,
 declared `string | enum`), a `group_by` / `count_by` key, `dict(pairs)` — and the key it is is its name. Its text
 is its name only when asked: `string(e)`, f-strings, `format`, `join`, `json.encode`, `io.print`. The members are
@@ -698,15 +700,16 @@ enum's elements) appears only in the builtin declarations; a script names the en
 values themselves are compared, with no conversion (`1 == 1.0`, `true == 1`, `1.5 == 1.5d` are `true`;
 `0.1 == 0.1d` is `false`). Text equals text across `string` / `runes` / `bytes` by content. Text is **never** equal
 to a number or a `bool`: not every text reads as a number, and a number's text depends on its format, so neither
-side converts (`1 == "1"`, `true == "true"`, `bytes("5") == 5` are `false`); the comparison is written
+side converts (`1 == "1"`, `true == "true"`, `bytes("5") == 5` are `false` at run time); the comparison is written
 (`string(n) == s`, `n == int(s)`). A `rune` and a `byte` each have one conversion to a number and one to text, so
 they equal both (`'a' == 97`, `'a' == "a"`, `byte(97) == "a"`) — equality through them is not transitive
-(`"a" != 97`), and `unique` over such a mix depends on order. Everything built on equality follows the same rule:
+(a string holding `"a"` never equals `97`), and `unique` over such a mix depends on order. Everything built on equality follows the same rule:
 `in` / `contains` / `index` / `count` / `remove` on an array, `unique`, `dedup`, and the equality of arrays,
 dicts and records, element by element:
 
 ```go
-1 == "1"                    // false
+n := 1
+n == "1"                    // false
 [1] == ["1"]                // false
 {a: 1} == {a: "1"}          // false
 {a: 1} == {a: true}         // true — a bool equals its number
@@ -714,6 +717,32 @@ dicts and records, element by element:
 [1, "1"].unique()           // [1, "1"]
 ["a", 'a', 97].unique()     // ["a", 97]
 [97, 'a', "a"].unique()     // [97, "a"] — order-dependent: the rune equals both
+```
+
+The relation by type — which types have values that can be equal — is the compiler's too: `==` / `!=` between two
+operands whose types it knows (a literal, a typed variable, parameter or result, an enum element, a builtin
+conversion's result, …) and that can never be equal is a **compile error**, not a constant `false`
+([P-33](design_principles.md#p-33-equality-between-declared-types-that-can-never-be-equal-is-a-compile-error),
+[language.md § Equality between declared types](language.md#equality-between-declared-types)). An operand of
+unknown or `any` type is compared at run time.
+
+| type | can equal a value of |
+| --- | --- |
+| `bool`, `int`, `float`, `decimal` | `bool`, `byte`, `rune`, `int`, `float`, `decimal` |
+| `byte`, `rune` | the numbers above, and `string`, `runes`, `bytes` |
+| `string`, `runes`, `bytes` | `string`, `runes`, `bytes`, `byte`, `rune` |
+| `dict`, `record` | `dict`, `record` |
+| an enum | the same enum (each declaration its own type) |
+| `undefined`, `array`, `range`, `date`, `time`, `uuid`, `regex`, `error` | its own type only |
+| `function`, `module`, a module-owned or host type | not checked: decided at run time |
+
+A typed slot without `?` never holds `undefined`, so `int n = 1; n == undefined` is a compile error; `int ?n` may
+hold it.
+
+```go
+int n = 1
+n == "1"                    // Compile Error: '==' compares int with string: a value of one is never equal to a value of the other
+n == 1.0                    // true
 ```
 
 ## Lambda callbacks

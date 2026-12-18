@@ -17,7 +17,8 @@ count since `1970-01-01` (epoch days). Operator = days, conversion = epoch days.
 - One strict text form, `YYYY-MM-DD`, for `d"…"`, `date(s)`, `.string()`, f-strings and JSON. Any other text
 shape names its layout: `date(s, layout)`, `s.parse_date(layout[, default])`.
 - Month and year arithmetic states its end-of-month rule — `"clamp"` or `"last_day"` — with no default.
-- `date` and `time` / `int` deliberately do **not** order against each other; `==` across them is `false`.
+- `date` and `time` / `int` deliberately do **not** order against each other; `==` across them is `false` at run
+time, and a compile error where both types are known.
 
 `date` values are immutable. A date is a primitive: it never allocates, and a `d"…"` literal is a compile-time
 constant.
@@ -73,7 +74,7 @@ date("2026-031", "%Y-%j")                         // => date("2026-01-31") — d
 | `d - n` | `date` | `n` days earlier |
 | `d2 - d1` | `int` | the days between (negative when `d2` is earlier) |
 | `d1 < d2` (`<=` `>` `>=`) | `bool` | calendar order |
-| `d == x` / `d != x` | `bool` | the same day; `false`/`true` against any non-date |
+| `d == x` / `d != x` | `bool` | the same day; `false`/`true` against any non-date; a compile error where both types are known |
 | a result outside `0001-01-01` … `9999-12-31` | raises | `invalid_value` |
 | `n - d`, `d + d`, `d * n`, `d / n`, `d ± float` | raises | no meaning for a day |
 | `d < n`, `d < t` (and the reverse) | raises | a day has no common order with a number or an instant |

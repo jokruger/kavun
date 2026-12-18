@@ -143,7 +143,8 @@ func RuneValue(c rune) Value {
 //
 // ```go
 // 'a' == "a"           // => true
-// "a" == 97            // => false — text is never equal to a number
+// s := "a"
+// s == 97              // => false — text is never equal to a number
 // 'a' in "abc"         // => true
 // 97 in "abc"          // Error: invalid_argument_type — an int is no text: write rune(97) in "abc"
 // ```

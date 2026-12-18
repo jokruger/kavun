@@ -186,14 +186,15 @@ func EmptyRegexValue() Value {
 // | expression | result | meaning |
 // | --- | --- | --- |
 // | `p1 == p2` / `p1 != p2` | `bool` | the same source text |
-// | `p == x` / `p != x` | `bool` | `false` / `true` against any non-regex, its own source string included |
+// | `p == x` / `p != x` | `bool` | `false` / `true` against any non-regex, its own source string included; a compile error where both types are known |
 // | `!p` | `bool` | truthiness — `true` only for `regex()`, the empty pattern |
 // | `p < q`, `p + x`, `x in p`, `-p`, every other operator | raises | a pattern has no order, arithmetic or elements |
 //
 // ```go
 // re"a+" == regex("a+")            // => true
 // re"a+" == re"a{1,}"              // => false — the sources differ
-// re"a+" == "a+"                   // => false — compare string(p)
+// p := re"a+"
+// p == "a+"                        // => false — compare string(p)
 // !regex()                         // => true
 // re"a" + re"b"                    // Error: invalid_binary_operator
 // re"a" < re"b"                    // Error: invalid_binary_operator

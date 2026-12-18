@@ -903,8 +903,9 @@ f := func(status s) status { return s }
 g := func() { type local = enum { a, b }; return local.b }
 names := []
 for n, e in status { names.push_in_place([n, string(e)]) }
+p := status.pending // untyped: the comparison with another enum's element is decided at run time
 out = [status("shipped") == status.shipped, f(status.delivered) == status.delivered, status.pending < status.shipped,
-	status.pending == color.pending, g() == g(), type_name(g()), names, keys(status), len(status), "red" in color, format(values(color))]
+	p == color.pending, g() == g(), type_name(g()), names, keys(status), len(status), "red" in color, format(values(color))]
 el = status.shipped
 if mode == 1 { f(color.red) }
 if mode == 2 { status("Shipped") }

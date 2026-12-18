@@ -67,12 +67,12 @@ Anywhere else — `x := status`, `f(status)`, `status[0]`, `status = …` — th
 | expression | result | meaning |
 | --- | --- | --- |
 | `e1 == e2` / `e1 != e2` | `bool` | the same element of the same enum |
-| `e == x` / `e != x` | `bool` | `false` / `true` against any other value: another enum's element, the element's name, a number |
+| `e == x` / `e != x` | `bool` | `false` / `true` against any other value: another enum's element, the element's name, a number; a compile error where the declared types prove it |
 | `e1 < e2` (`<=` `>` `>=`) | `bool` | declaration order, within one enum |
 | `e < x`, `x < e` (`x` not of `e`'s enum) | raises | no common order |
 | `e + x`, `x + e`, `e - x`, `e * x`, … | raises | an element is no number and no text (`string(e)` is its name) |
 | `-e`, `+e`, `^e` | raises | |
-| `!e`, `if e`, `e && x`, `e \|\| x` | raises | an element is neither true nor false: compare it, or test presence with `e != undefined` |
+| `!e`, `if e`, `e && x`, `e \|\| x` | raises | an element is neither true nor false: compare it (`e == status.pending`), or, for an untyped or `?` slot, test presence with `e != undefined` |
 | `x in e` | raises | an element is no container |
 | `e in d` (`d` a dict or a record) | `bool` | whether `d` has the key named by the element: `d.contains(e)` |
 
@@ -80,14 +80,21 @@ Anywhere else — `x := status`, `f(status)`, `status[0]`, `status = …` — th
 type status = enum { pending, shipped, delivered }
 type color = enum { pending, red }
 status.pending < status.delivered     // => true
-status.pending == color.pending       // => false
-status.pending == "pending"           // => false
+e := status.pending
+e == color.pending                    // => false
+e == "pending"                        // => false
 status.pending < color.red            // Error: invalid_binary_operator
 status.pending + 1                    // Error: invalid_binary_operator
 "x" + status.pending                  // Error: invalid_binary_operator
 !status.pending                       // Error: invalid_value
 [status.delivered, status.pending].sort()   // => [status.pending, status.delivered]
 ```
+
+Where the compiler knows both sides' types and they can never be equal, `==` and `!=` are a compile error rather
+than a constant answer: an element written `status.pending` or held by a variable declared `status s`, beside
+another enum's element (`status.pending == color.pending`), a string (`s == "pending"`, hinted `s == status.pending`
+when the text names an element) or `undefined` (`s == undefined`: a `status s` always holds an element; a
+`status ?s` may hold none). An untyped value (`e := status.pending`) is compared at run time, as above.
 
 ## Text and keys
 
@@ -199,12 +206,14 @@ Answer the receiver — an element is immutable; see [`copy`](#copy).
 
 Raise: an element is neither true nor false.
 
-No element is the enum's zero; compare it, or test presence with `e != undefined`.
+No element is the enum's zero; compare it (`e == status.pending`), or — for an untyped value or a `?` slot, which
+may hold none — test presence with `e != undefined`.
 
 ```go
 type status = enum { pending, shipped }
-status.pending.is_true()       // Error: invalid_value
-status.pending != undefined    // => true
+e := status.pending
+e.is_true()                    // Error: invalid_value
+e != undefined                 // => true
 ```
 
 <a id="string"></a>

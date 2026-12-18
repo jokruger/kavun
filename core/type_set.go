@@ -511,3 +511,115 @@ func DeclaredTypeName(v Value) string {
 	}
 	return v.TypeName()
 }
+
+// The equality relation between the builtin types, as their Equal hooks answer `==`: a value of type a can be equal
+// to a value of type b when the two share a class — the numbers (bool, byte, rune, int, float, decimal: a bool is 0
+// or 1, a byte and a rune their code), the text (string, runes, bytes, and a rune or a byte as its one-symbol text),
+// the maps (dict and record, by their entries) — or are the same type. Every other pair never is: text is never
+// equal to a number or a bool, an array only to an array, a date only to a date, an element of an enum only to an
+// element of the same enum. A type the relation does not list (a function, a module, an iterator, a module-owned or
+// a host type) is unknown to it. TestEqualTypesMatchesRuntime pins the relation against the hooks, pair by pair.
+const (
+	eqSelf   uint8 = 1 << iota // equal to its own type only
+	eqNumber                   // the numbers
+	eqText                     // the text
+	eqMap                      // dict and record
+)
+
+// equalClasses is each listed type's classes (0: not listed).
+var equalClasses = func() (c [256]uint8) {
+	for _, t := range []uint8{value.Undefined, value.Array, value.IntRange, value.Date, value.Time, value.UUID, value.Regex, value.Error, value.Enum} {
+		c[t] = eqSelf
+	}
+	for _, t := range []uint8{value.Bool, value.Int, value.Float, value.Decimal} {
+		c[t] = eqNumber
+	}
+	for _, t := range []uint8{value.String, value.Runes, value.Bytes} {
+		c[t] = eqText
+	}
+	c[value.Byte], c[value.Rune] = eqNumber|eqText, eqNumber|eqText
+	c[value.Dict], c[value.Record] = eqMap, eqMap
+	return c
+}()
+
+// EqualTypes reports whether a value of type a can be equal to a value of type b under `==` (can), and whether the
+// relation knows the pair (known): both types are listed. An unknown pair answers can — nothing is proved.
+func EqualTypes(a, b uint8) (can, known bool) {
+	ca, cb := equalClasses[a], equalClasses[b]
+	if ca == 0 || cb == 0 {
+		return true, false
+	}
+	return a == b || ca&cb&^eqSelf != 0, true
+}
+
+// CanEqual reports whether a value s holds can be equal to a value o holds under `==`, the sets being what the
+// compiler knows of two operands (a soft set may also hold undefined): false only when EqualTypes proves no member
+// of one ever equal to a member of the other — two enum members by identity, `enum` (every enum's elements) beside
+// any enum. Any, a set with no member, a module and every type the relation does not list answer true.
+func (s TypeSet) CanEqual(o TypeSet) bool {
+	if s.Any || o.Any || len(s.Members) == 0 || len(o.Members) == 0 || s.Soft && o.Soft {
+		return true
+	}
+	for _, a := range s.equalMembers() {
+		for _, b := range o.equalMembers() {
+			if membersCanEqual(a, b) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// equalMembers is the set's members, with undefined for a soft set.
+func (s TypeSet) equalMembers() []TypeMember {
+	if !s.Soft {
+		return s.Members
+	}
+	return append(slices.Clip(s.Members), TypeMember{IDs: TypeIDsOf(value.Undefined)})
+}
+
+// membersCanEqual reports whether a value of member a can be equal to a value of member b (CanEqual).
+func membersCanEqual(a, b TypeMember) bool {
+	if a.Module || b.Module {
+		return true
+	}
+	if a.enum != nil && b.enum != nil {
+		return a.enum == b.enum
+	}
+	for _, ta := range a.IDs.IDs() {
+		for _, tb := range b.IDs.IDs() {
+			if can, _ := EqualTypes(ta, tb); can {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// EqualTypeNames answers the two sets as a refusal of `==` between them names them: TypeSet.String, with
+// ` (may be undefined)` for a soft set that does not list undefined (`int | undefined` is no type a script writes),
+// and an enum that has the name of a different enum on the other side named with where it is declared
+// (`status (declared at q.kvn:2:6)`).
+func EqualTypeNames(s, o TypeSet) (string, string) {
+	return s.equalName(o), o.equalName(s)
+}
+
+// equalName is s named beside o (EqualTypeNames).
+func (s TypeSet) equalName(o TypeSet) string {
+	if s.Any {
+		return "any"
+	}
+	names := make([]string, 0, len(s.Members)+1)
+	for _, m := range s.Members {
+		name := m.String()
+		if m.enum != nil && slices.ContainsFunc(o.Members, func(x TypeMember) bool { return x.enum != nil && x.enum != m.enum && x.enum.name == m.enum.name }) {
+			name = m.enum.qualifiedName()
+		}
+		names = append(names, name)
+	}
+	name := strings.Join(names, " | ")
+	if s.Soft && !slices.ContainsFunc(s.Members, func(m TypeMember) bool { return m.IDs == TypeIDsOf(value.Undefined) }) {
+		name += " (may be undefined)"
+	}
+	return name
+}

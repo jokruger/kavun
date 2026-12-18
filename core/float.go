@@ -94,7 +94,7 @@ func FloatValue(f float64) Value {
 // | `%` | floating-point remainder | `5.5 % 2` → `1.5`; checked too |
 // | `+x` | identity | answers `x` |
 // | `-x` | negation | arithmetic — checked (see below) |
-// | `==` `!=` | exact value | against `bool` / `byte` / `rune` / `int` / `decimal` by exact value; never equal to text (`1.5 == "1.5"` is `false`) |
+// | `==` `!=` | exact value | against `bool` / `byte` / `rune` / `int` / `decimal` by exact value; never equal to text (`x == "1.5"` is `false` for an untyped `x` holding `1.5`; `1.5 == "1.5"` is a compile error where both types are known) |
 //
 // ### The quarantine: NaN/Inf results raise
 //
