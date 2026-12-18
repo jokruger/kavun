@@ -41,6 +41,7 @@ type Compiler struct {
 	parent          *Compiler
 	modulePath      string
 	importDir       string
+	importRoot      string // the absolute directory no file import may leave; "" = importDir itself (the top compiler)
 	importFileExt   []string
 	symbolTable     *SymbolTable
 	scopes          []compilationScope
@@ -256,7 +257,8 @@ func (c *Compiler) EnableFileImport(enable bool) {
 	c.allowFileImport = enable
 }
 
-// SetImportDir sets the initial import directory path for file imports.
+// SetImportDir sets the initial import directory path for file imports ("" = the process's working directory). It
+// is also the boundary: no file import, nested ones included, reaches a file outside it.
 func (c *Compiler) SetImportDir(dir string) {
 	c.importDir = dir
 }

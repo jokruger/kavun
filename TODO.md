@@ -7,7 +7,7 @@ one is never reused. Markers: **DECIDED** / **RULED** = a ruling already made (d
 *(agent)* = from the 2026-12-03 LLM / AI-agent author probes, *(derived)* = proposed while reorganising,
 not yet reviewed.
 
-Next free ID: **T206**
+Next free ID: **T208**
 
 ## 1. Diagnostics and hints
 
@@ -247,6 +247,9 @@ The claim is made (`docs/cheatsheet.md`) and a probe held; missing are the scope
   scalar broadcast vs pairwise, length mismatch, mixed types, precedence, whether `dict` joins. Same design:
   the reductions `/+ /- /*` (J-style).
 - **T079** · `Set` type — union / intersect / diff / membership.
+- **T206** · A key-only record literal `{a, b, c}` (keys, no values) as a set shortcut — free syntax today (a
+  parse error). Other languages read it two ways (JavaScript `{a: a, b: b}`, Python a set of VALUES `a`, `b`):
+  decide with T079, against the naming test. Not the enum syntax (T075 uses `enum { … }`).
 - **T080** · Generic and typed ranges — a range over any ordered value (`rune`, `decimal`, `time`, `float`;
   `Value` start / stop / step); `range_T` as the lazy twin of the typed vector (T077).
 - **T081** · `range` element-wise shift (`range(1, 4) + 5` as a closed form) — undecided; decide with T078.
@@ -259,6 +262,10 @@ The claim is made (`docs/cheatsheet.md`) and a probe held; missing are the scope
   family (`graphemes()`, `grapheme_len()`) or a view type; mind the table size.
 - **T086** · Type as data + extension methods — `array.foo` (static call), `array.myfoo = f` (extend a type),
   `array.sum = f` (override, globally).
+- **T207** · Classes / objects — user-defined types with state and behaviour (fields, constructors, members),
+  a mechanism of their own: a module is not a class (no module exporting a constructor function to stand in for
+  one). Builds on the `type name = …` declaration and the kind / identity split of enums (T075); room for
+  `type money = new decimal` (T188 note) and record shapes.
 - **T087** · Type families as declared descriptor contracts — "is this value text / numeric / ordinal /
   temporal / sequence / map / callable" is a hand-written type switch in 13+ places and an embedder type can
   never join. A family declared on `ValueTypeDescr` must be a CONTRACT (the hooks it guarantees), not only

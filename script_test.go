@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"errors"
 	"math/rand"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -1000,6 +1002,102 @@ export func(ctx) {
 	r, err := c.Get("r")
 	require.NoError(t, err)
 	require.Equal(t, false, r.Interface())
+}
+
+// TestFileImportContainment pins that a file import stays inside the import directory given to EnableFileImport:
+// `..` above it, an absolute name and a symbolic link leading out of it are compile errors at the import, nested
+// imports included (a file module's imports are read relative to its own directory, a custom module's relative to
+// the root, bounded by the same root); `..` that
+// stays inside the root and a relative symbolic link that stays inside it work; an absolute symbolic link is refused
+// wherever it points (os.Root's rule).
+func TestFileImportContainment(t *testing.T) {
+	base := t.TempDir()
+	root := filepath.Join(base, "root")
+	write := func(name, src string) {
+		path := filepath.Join(base, name)
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+		require.NoError(t, os.WriteFile(path, []byte(src), 0o600))
+	}
+	write("secret.kvn", `export 99`)
+	write("root/c.kvn", `export 2`)
+	write("root/lib/a.kvn", `b := import("sub/b"); c := import("../c"); export b + c`)
+	write("root/lib/sub/b.kvn", `export 1`)
+	write("root/lib/up.kvn", `export import("../../secret")`)
+	write("root/lib/abs.kvn", `export import("`+filepath.Join(base, "secret")+`")`)
+	write("root/lib/sub/deep.kvn", `export import("../../c")`) // root/c: inside
+	write("root/lib/via_link.kvn", `export import("../link_out")`)
+	symlinks := true
+	for _, l := range [][2]string{
+		{"../secret.kvn", "root/link_out.kvn"},
+		{filepath.Join(base, "secret.kvn"), "root/link_abs_out.kvn"},
+		{"c.kvn", "root/link_in.kvn"},
+		{filepath.Join(root, "c.kvn"), "root/link_abs_in.kvn"}, // absolute: os.Root refuses it, inside or not
+		{"..", "root/outdir"},
+		{"lib", "root/libdir"},
+	} {
+		if err := os.Symlink(l[0], filepath.Join(base, l[1])); err != nil {
+			symlinks = false // a platform without symbolic links: the link cases are skipped
+			break
+		}
+	}
+
+	custom := map[string]string{ // a custom module has no location: its file imports are read relative to the root
+		"helpers":     `export import("c")`,
+		"sub/helpers": `export import("c")`,
+		"escape":      `export import("../secret")`,
+	}
+	run := func(src string) (int64, error) {
+		s := kavun.NewScript([]byte(`r = `+src), "r")
+		require.NoError(t, s.EnableFileImport(root))
+		for name, src := range custom {
+			s.AddCustomModule(name, []byte(src))
+		}
+		c, err := s.Compile()
+		if err != nil {
+			return 0, err
+		}
+		require.NoError(t, c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+		r, err := c.Get("r")
+		require.NoError(t, err)
+		return r.Interface().(int64), nil
+	}
+	works := func(src string, want int64) {
+		t.Helper()
+		got, err := run(src)
+		require.NoError(t, err, src)
+		require.Equal(t, want, got, src)
+	}
+	refused := func(src, name string) {
+		t.Helper()
+		_, err := run(src)
+		var ce *compiler.CompilerError
+		require.True(t, errors.As(err, &ce), "%s: %v", src, err)
+		require.True(t, strings.Contains(ce.Error(), "module '"+name+"' is outside the import directory"), ce.Error())
+		require.Equal(t, "", ce.Hint, src)
+	}
+
+	works(`import("c")`, 2)
+	works(`import("lib/a")`, 3)        // nested: sub/b relative to lib/, ../c back to the root
+	works(`import("lib/sub/deep")`, 2) // ../../c from lib/sub stays inside
+	works(`import("lib/../c")`, 2)
+	works(`import("helpers")`, 2)     // <root>/c, though the working directory is outside the root
+	works(`import("sub/helpers")`, 2) // <root>/c too, not <root>/sub/c
+	refused(`import("escape")`, "../secret")
+	refused(`import("../secret")`, "../secret")
+	refused(`import("lib/../../secret")`, "lib/../../secret")
+	refused(`import("`+filepath.Join(base, "secret")+`")`, filepath.Join(base, "secret"))
+	refused(`import("lib/up")`, "../../secret") // a nested module climbing above the root
+	refused(`import("lib/abs")`, filepath.Join(base, "secret"))
+	if !symlinks {
+		return
+	}
+	works(`import("link_in")`, 2)
+	works(`import("libdir/a")`, 3)
+	refused(`import("link_out")`, "link_out")
+	refused(`import("link_abs_out")`, "link_abs_out")
+	refused(`import("link_abs_in")`, "link_abs_in")
+	refused(`import("outdir/secret")`, "outdir/secret")
+	refused(`import("lib/via_link")`, "../link_out")
 }
 
 // Verifies that reassigning a builtin in a script does not leak across independently compiled scripts that share the

@@ -1321,13 +1321,14 @@ func (c *Compiler) compileImportExpr(node *expression.Import) (err error) {
 		}
 	} else if c.allowFileImport { // user module from local file
 		moduleName := node.ModuleName
-		modulePath, err := c.getPathModule(moduleName)
-		if err != nil {
+		modulePath, moduleSrc, err := c.readModuleFile(moduleName)
+		switch {
+		case errors.Is(err, errOutsideImportDir):
+			return c.errorf(node, "module '%s' is outside the import directory", moduleName)
+		case errors.Is(err, errModuleFileRead):
+			return c.errorf(node, "%s", err.Error()) // "module file read error: …"
+		case err != nil:
 			return c.moduleNotFoundError(node, moduleName, "module file path error: "+err.Error())
-		}
-		moduleSrc, err := os.ReadFile(modulePath)
-		if err != nil {
-			return c.errorf(node, "module file read error: %s", err.Error())
 		}
 		compiled, err := c.compileModule(node, modulePath, fileStem(modulePath), moduleSrc, true)
 		if err != nil {
@@ -3114,11 +3115,9 @@ func (c *Compiler) fork(file *ast.SourceFile, modulePath string, symbolTable *Sy
 	child.recordNames = c.recordNames
 	child.allowAll = c.allowAll
 	child.allowFileImport = c.allowFileImport
-	child.importDir = c.importDir
+	child.importRoot = c.importRootDir()
 	child.importFileExt = c.importFileExt
-	if isFile && c.importDir != "" {
-		child.importDir = filepath.Dir(modulePath)
-	}
+	child.importDir = c.moduleImportDir(modulePath, isFile)
 	return child
 }
 
@@ -3140,11 +3139,9 @@ func (c *Compiler) newShadowCompiler(file *ast.SourceFile, modulePath string, sy
 	shadow.modulePath = modulePath
 	shadow.allowAll = c.allowAll
 	shadow.allowFileImport = c.allowFileImport
-	shadow.importDir = c.importDir
+	shadow.importRoot = c.importRootDir()
 	shadow.importFileExt = c.importFileExt
-	if isFile && c.importDir != "" {
-		shadow.importDir = filepath.Dir(modulePath)
-	}
+	shadow.importDir = c.moduleImportDir(modulePath, isFile)
 	return shadow
 }
 
@@ -3465,26 +3462,119 @@ func (c *Compiler) printTrace(a ...any) {
 	_, _ = fmt.Fprintln(c.trace, a...)
 }
 
-func (c *Compiler) getPathModule(moduleName string) (pathFile string, err error) {
+// errOutsideImportDir and errModuleFileRead classify readModuleFile's refusals: a name that leaves the import root,
+// and a file found but not read.
+var (
+	errOutsideImportDir = errors.New("outside the import directory")
+	errModuleFileRead   = errors.New("module file read error")
+)
+
+// importRootDir answers the absolute import root: the directory no file import may leave — the top compiler's
+// import directory (the working directory when none was set), inherited by every module compiler.
+func (c *Compiler) importRootDir() string {
+	if c.importRoot != "" {
+		return c.importRoot
+	}
+	root, err := filepath.Abs(c.importDir)
+	if err != nil {
+		return c.importDir // only when the working directory cannot be read; readModuleFile then refuses every import
+	}
+	return root
+}
+
+// moduleImportDir answers the import directory of the compiler of a module at modulePath: a file module's imports
+// are read relative to its own directory (relative to the working directory when the import directory is unset,
+// as the top compiler's); a custom module (AddCustomModule) has no location, so its file imports are read relative
+// to the import root. A compiler that compiles no module keeps c's.
+func (c *Compiler) moduleImportDir(modulePath string, isFile bool) string {
+	switch {
+	case !isFile:
+		return c.importDir
+	case !filepath.IsAbs(modulePath): // a custom module, named by the embedder's key
+		return c.importRootDir()
+	case c.importDir == "":
+		return ""
+	default:
+		return filepath.Dir(modulePath)
+	}
+}
+
+// readModuleFile finds and reads the file module moduleName: <importDir>/<moduleName>[ext] for each import extension
+// in order, the first that exists. The file is resolved and read through an os.Root opened on the import root, so
+// neither `..` above the root, an absolute name nor a symbolic link leading out of it reaches a file
+// (errOutsideImportDir); os.Root refuses an absolute symbolic link wherever it points. pathFile, the module's
+// identity (cycle check, module cache, positions), is the absolute path <root>/<name> as written, symbolic links
+// not resolved. A file that exists but cannot be read is errModuleFileRead; a missing one (or a missing import
+// directory) answers "not found".
+func (c *Compiler) readModuleFile(moduleName string) (pathFile string, src []byte, err error) {
+	if filepath.IsAbs(moduleName) || filepath.VolumeName(moduleName) != "" {
+		return "", nil, errOutsideImportDir
+	}
+	rootDir := c.importRootDir()
+	dir, err := filepath.Abs(c.importDir)
+	if err != nil {
+		return "", nil, err
+	}
+	relDir, err := filepath.Rel(rootDir, dir)
+	if err != nil {
+		return "", nil, err
+	}
+	names := make([]string, 0, len(c.importFileExt))
 	for _, ext := range c.importFileExt {
 		nameFile := moduleName
-
 		if !strings.HasSuffix(nameFile, ext) {
 			nameFile += ext
 		}
-
-		pathFile, err = filepath.Abs(filepath.Join(c.importDir, nameFile))
-		if err != nil {
-			continue
+		name := filepath.Join(relDir, nameFile)
+		if !filepath.IsLocal(name) {
+			return "", nil, errOutsideImportDir
 		}
-
-		// Check if file exists
-		if _, err := os.Stat(pathFile); !errors.Is(err, os.ErrNotExist) {
-			return pathFile, nil
+		names = append(names, name)
+	}
+	notFound := func() error {
+		last := ""
+		if len(names) > 0 {
+			last = filepath.Join(rootDir, names[len(names)-1])
 		}
+		return fmt.Errorf("module '%s' not found at: %s", moduleName, last)
 	}
 
-	return "", fmt.Errorf("module '%s' not found at: %s", moduleName, pathFile)
+	root, err := os.OpenRoot(rootDir)
+	if err != nil {
+		return "", nil, notFound()
+	}
+	defer root.Close()
+	// os.Root's refusal of a path leaving the root (a symbolic link leading out of it) is not exported by the os
+	// package: take it by identity from the root itself, by asking it for its parent.
+	var escape error = errOutsideImportDir // never matched if the root answers ".." otherwise
+	var pe *os.PathError
+	if _, e := root.Stat(".."); errors.As(e, &pe) {
+		escape = pe.Err
+	}
+
+	for _, name := range names {
+		pathFile = filepath.Join(rootDir, name)
+		if _, err := root.Stat(name); err != nil {
+			switch {
+			case errors.Is(err, os.ErrNotExist):
+				continue
+			case errors.Is(err, escape):
+				return "", nil, errOutsideImportDir
+			default:
+				return "", nil, fmt.Errorf("%w: %w", errModuleFileRead, err)
+			}
+		}
+		src, err := root.ReadFile(name)
+		if err != nil {
+			if errors.Is(err, escape) {
+				return "", nil, errOutsideImportDir
+			}
+			return "", nil, fmt.Errorf("%w: %w", errModuleFileRead, err)
+		}
+		return pathFile, src, nil
+	}
+
+	return "", nil, notFound()
 }
 
 // joinNamePath extends the static name path prefix by segment: "x" and "a" make "x.a"; an empty prefix (no path

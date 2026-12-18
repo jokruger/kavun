@@ -425,11 +425,16 @@ func TestDocExamples(t *testing.T) {
 
 ### Imports from source
 
-```go
+`EnableFileImport(dir)` lets `import("name")` compile the file `<dir>/name.kvn`; an import inside such a module is
+read relative to that module's own directory (inside a custom module, relative to `dir`). Every file import stays
+inside `dir`: a name that climbs above it (`../x`), an absolute name and a symbolic link leading out of it are
+compile errors (`module '…' is outside the import directory`). A relative symbolic link that stays inside `dir` is
+followed; an absolute one is refused wherever it points.
 
+```go
 // Enable/disable file imports
+script.EnableFileImport("scripts/lib") // returns an error only if the directory cannot be made absolute
 script.DisableFileImport()
-script.EnableFileImport()
 
 // In-memory source module
 script.AddCustomModule("helpers", []byte(`
