@@ -60,13 +60,16 @@ int | string id = 7
 float | int r = 3 // 3: a listed type is kept as is; else the first listed type that accepts it converts
 rand.generator ?g // a module-owned type by its full name; a host type by the name the host registered
 int ?m            // '?': may have no value (undefined); `int k` alone is a compile error
-// int | undefined u, any | int a, number x: compile errors -- '?' goes on the name, any takes no other type,
-// there are no family names. Widening (types.md, the one table for operators, parameters and declarations):
+// int | undefined u, any | int a, int | int i: compile errors -- '?' goes on the name, any takes no other type,
+// a type expression lists each type once; there are no family names: name one with a type alias. Widening (types.md, the one table for operators, parameters and declarations):
 // int <- byte, bool; float <- int, byte, bool; decimal <- int, byte, bool; string/runes/bytes <- each other,
 // rune, byte; byte <- int 0..255, bool, an ASCII rune; rune <- int (a code point), byte. Nothing else converts.
 n += 1.5          // runtime error: invalid_type: (n) expects type int, got float
 string s = "a"; int k = s   // compile error: (k) expects type int, got string
 for i, string name in names { }  // a for-in name takes a type too; int q, int r = [1, 2] destructures typed
+type number = int | float | decimal   // a type alias: names a type expression, compile time only, never a value
+number amt = 2.5                      // ... in any type position: func(number v) number { … }, number ?x,
+                                      //     for number v in xs
 
 z = 2             // assigns the declared z
 w = 1             // compile error: 'w' is not declared (hint: declare it: w := …)
@@ -835,6 +838,7 @@ x := 0; x ?= 5                  // x stays 0 -- ?= tests for undefined, not fals
 | -------------------------- | ------ |
 | Declare a variable         | `x := 1` / `any x = 1` (`x = 1` assigns a declared `x`) |
 | Declare a typed variable   | `int x = 1` / `int ?x` (may be `undefined`) / `int \| string id = v` |
+| Name a type expression     | `type number = int \| float` then `number x = 1` |
 | Force a new local (shadow) | `if x := ...; ... { }` |
 | Swap two variables         | `a, b = b, a` |
 | Unpack an array            | `a, b := [1, 2]` / `a, ...rest := xs` / `a, ?b := xs` |

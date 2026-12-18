@@ -413,10 +413,16 @@ there are no element types, no shapes, no function signatures. An array is decla
 | `any` | no contract: any value, `undefined` included; nothing is converted. It takes no other type (`any \| int` is a compile error) |
 | `undefined` | only as a function's whole result declaration: it returns no value ([§ Results](#results)). Never listed with other types, never the type of a variable or a parameter |
 
-There are no family names (`number`, `text`): several types are written out. A name that is no type is a compile
-error (`unknown type 'strng'`, hint `did you mean string?`). Type position has its own lookup — the registered
-type names and `any` — so a variable never shadows a type, and `any` is a type name only (`any(x)` is a compile
-error).
+There are no family names (`number`, `text`): several types are written out, or named once by a
+[type alias](#type-aliases). A name that is no type is a compile error (`unknown type 'strng'`, hint
+`did you mean string?`). Type position has its own lookup — the registered type names, `any` and the type aliases in
+scope — so a variable never shadows a type, and `any` is a type name only (`any(x)` is a compile error).
+
+**Each type once.** A type expression lists each type once: a name written twice in one type expression is a compile
+error (`int | int x`, `func(int | float | int x)`, `type n = int | int`), whose hint writes the expression with each
+name once (`write int | float`). The repeat is of the names as the source writes them in that one expression: an
+alias counts as its own name, so `n | n x` is a repeat, while a type an alias stands for that is also written beside
+it counts once (with `type n = int | float`, `n | int x` declares `int | float`).
 
 **Several types.** A store into a slot listing several types picks the type in two steps: a value whose type is
 listed is stored as is; otherwise the first listed type that accepts the value's type takes it, converted. The type
@@ -445,13 +451,71 @@ int | string id = 7             // 7
 float | int ratio = 3           // 3, an int: int is listed
 int ?limit = d.?limit           // undefined when d has no limit
 int limit2 = d.?limit ?? 100    // a typed variable takes a fallback for a part that may be missing
-number n = 1                    // Compile Error: unknown type 'number'
+number n = 1                    // Compile Error: unknown type 'number' (no alias of that name declared)
 any | int a = 1                 // Compile Error: 'any' takes no other type
 int | undefined u = 1           // Compile Error: hint: write int ?u
 ```
 
 A refused store names the value's type as a declaration writes it (`got bytes` for a frozen bytes too), and a
 source declared with `?` names both what it may hold (`got int | undefined`).
+
+### Type aliases
+
+`type name = <type expression>` names a type expression. After the statement the alias stands for its types in every
+type position — a variable, a parameter, a result, a for-in name, a typed rest, a destructuring target, another
+alias:
+
+```go
+type number = int | float | decimal
+type key = number | string           // an alias in another alias
+
+number x = 1
+scale := func(number v, number ?k) number { return v * (k ?? 2) }
+total := func(number ...xs) number r { r = xs.sum(); return }
+scale(x)                              // 2
+scale(1.25)                           // 2.5
+total(1, 2.5)                         // 3.5
+for number v in [1, 2.5] { }
+key k = "a"
+```
+
+An alias is no new type. A store through it is the store into its types ([§ Type expressions](#type-expressions)):
+`number x = true` holds `1`, `type_name(x)` answers the value's own type, and a refusal names the types —
+`(x) expects type int | float | decimal, got string`. A function's template quotes its parameter list as written:
+`scale()` raises `(scale) expected (number v, number ?k), got ()`.
+
+- **Declared before use.** An alias is visible from the end of its statement to the end of the block holding it,
+  in the functions written there too. There is no hoisting: a use before the statement, in an earlier function or
+  in its own expression is no use of it — `type a = b; type b = int` is `unknown type 'b'`, and an alias naming
+  itself (`type t = array | t`) is a compile error.
+- **Scope.** An alias shares the scope rules of a variable: an alias and a variable, or two aliases, of one name in
+  one block — or in the header the block belongs to, as with `:=` — are a compile error (`'n' redeclared in this
+  block`); an inner block may shadow either, and the inner alias ends with its block. A variable never hides an
+  alias from type position, as a variable named `int` leaves `int x` alone. An alias may take a builtin function's
+  name, as a variable may: in its scope the name is then the alias (`type format = string` makes `format(1)` a
+  compile error).
+- **A name of its own.** A type's name — `int`, `any`, a module-owned or host type — is never an alias's
+  (`type int = float` is a compile error), nor are `_` and `var`. One statement names one alias, by a plain name:
+  `type n, m = int` and `type fs.file = int` are parse errors, and `type n int` is a compile error whose hint
+  writes the `=`.
+- **Never a value.** An alias exists in type position only: `number(x)`, `f(number)`, `number.x`, `x := number` and
+  `number = 1` are compile errors (`'number' is a type alias: it names a type where a declaration writes one (number
+  x = …) and is no value`). A call of an alias of one type that has a conversion is hinted with it
+  (`type money = decimal`, then `money(x)`: hint `write decimal(…)`).
+- **`?` belongs to the name.** An alias names types only: `type opt = ?int` is a compile error — write
+  `type opt = int` and declare `opt ?x`. `undefined` is never in an alias; `any` may be aliased alone.
+- **The word `type`.** `type` is a keyword only in this statement, `type name = …`; everywhere else it is an
+  ordinary identifier (`type := "a"`, `r.type`, `type_name(x)`).
+- **Compile time only.** Nothing of an alias reaches the bytecode. An alias belongs to the source it is written in:
+  `export type t = …` is a parse error, and a host binding's declaration (`kavun.NewScript(src, "int limit")`)
+  names types only — never a script's alias.
+
+```go
+type number = int | float | decimal
+y := number(2)            // Compile Error: 'number' is a type alias: … and is no value
+type int = float          // Compile Error: 'int' is a type name: a type alias takes a name of its own
+type opt = ?int           // Compile Error (hint: write type opt = int and declare opt ?x)
+```
 
 ### Conditional assignment (`?=`)
 

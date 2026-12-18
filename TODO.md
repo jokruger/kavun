@@ -7,7 +7,7 @@ one is never reused. Markers: **DECIDED** / **RULED** = a ruling already made (d
 *(agent)* = from the 2026-12-03 LLM / AI-agent author probes, *(derived)* = proposed while reorganising,
 not yet reviewed.
 
-Next free ID: **T208**
+Next free ID: **T210**
 
 ## 1. Diagnostics and hints
 
@@ -123,6 +123,20 @@ Places where a mistaken script silently lands in another valid reading instead o
   tenant / application). Significant redesign: every `ValueTypes[v.Type]` lookup becomes instance-relative.
 - **T031** · User-module import-result caching — every `import("mod")` call site re-executes the module's init
   and gets an independent value; share one result per module (safe: `export` already deep-freezes).
+- **T208** · Precompiled modules — a module the host supplies already compiled, with no source, bundled into a
+  script's bytecode at compile time; to the script it is a module like any other (a namespace, resolved at compile
+  time). Needs a MODULE UNIT format: code, its own static pool, its INTERFACE (exports with kind, type, signature,
+  enum elements, purity: what the compiler checks importers against without the source), its imports. Fact:
+  instructions address the static pool by index and the VM holds one pool (`v.static`, set at `Reset`); source
+  modules today compile into the importer's pool. Options: relocate into the importer's pool at compile time (rewrite
+  every pool index, merge file sets; no VM change) vs units (each function knows its unit's pool, switched on a
+  cross-unit call and return; measure the switch first). Run-time supply is not part of this: T209.
+- **T209** · Run-time plugins — code supplied at RUN time by the host (an instance), swappable without recompiling
+  the scripts that use it. Not a module: a module is a compile-time namespace, so a plugin needs its own
+  representation, probably a new value type. Open: how a script declares what it expects (an interface it compiles
+  against, e.g. a typed host binding) and when that is checked (bind / `Run`); the code unit and its static pool
+  (T208's units); linking; an interface fingerprint; enum identity across units; the grant (the plugin's imports
+  against the host's); trust per unit (`vm.Signer`); host version; the instance (T030).
 - **T032** · Time zone source for embedders — `Script.SetTimeZoneSource(func(name) (*time.Location, error))` or
   zoneinfo bytes, to pin tzdata per script / run; today `ZONEINFO` pins it process-wide.
 

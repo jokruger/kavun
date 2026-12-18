@@ -442,7 +442,10 @@ One table says which values a type accepts besides its own, converted. It govern
 known: the operands of every operator and syntax form (an index, a count, an offset — the type deduced), every
 native parameter (declared in its header), and every typed variable, parameter and result of a script
 ([language.md § Typed variables](language.md#typed-variables)). A slot with no declared type accepts any value and
-converts nothing.
+converts nothing. A declared type is a type expression — type names joined by `|` — and a type alias
+(`type number = int | float | decimal`) is a name for one, no type of its own: a slot declared `number` accepts, and
+converts, exactly what `int | float | decimal` does, and `type_name` answers the value's own type
+([language.md § Type aliases](language.md#type-aliases)).
 
 | declared | also accepts (converted) |
 | --- | --- |

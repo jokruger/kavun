@@ -12166,7 +12166,7 @@ func TestTypedVariables(t *testing.T) {
 		{"rune", "97", 'a'}, {"rune", "byte(98)", 'b'},
 		{"bool", "true", true}, {"any", `"s"`, "s"},
 		{"int | string", "true", 1}, {"float | int", "3", 3}, {"float | int", "3.0", 3.0},
-		{"float | decimal", "3", 3.0}, {"int | int", "2", 2},
+		{"float | decimal", "3", 3.0},
 	} {
 		// from a literal (checked at compile time) and from an untyped variable (checked at run time)
 		expectRun(t, c.decl+" x = "+c.value+"; out = x", nil, c.want)
@@ -12834,6 +12834,330 @@ sum = func(int ...xs) int total = 0 { for x in xs { total += x } }
 			require.Equal(t, want, c.MustGet("out").Interface(), src)
 		}
 	}
+}
+
+// TestTypeAliases pins the type alias statement, `type name = <type expression>`: the alias stands for its types in
+// every type position after it, to the end of its block; it is compile-time only and never a value.
+func TestTypeAliases(t *testing.T) {
+	const try = "try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }\n"
+	const numeric = "type numeric = int | float | decimal\n"
+
+	// refused compiles src through kavun.Script at O0 to O3 and requires the compile or parse error msg, exactly, its
+	// hint, exactly ("" = none), and — pos not "" — its position ("line:col")
+	refused := func(t *testing.T, src, msg, wantHint, pos string) {
+		t.Helper()
+		for _, oc := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O1(), compiler.O2(), compiler.O3()} {
+			s := kavun.NewScript([]byte(src))
+			s.SetOptimizationConfig(oc)
+			_, err := s.Compile()
+			var ce *compiler.CompilerError
+			var pe *parser.Error
+			switch {
+			case errors.As(err, &ce):
+				require.Equal(t, msg, ce.Err.Error(), src)
+			case errors.As(err, &pe):
+				require.Equal(t, msg, pe.Msg, src)
+			default:
+				require.Fail(t, "no compile error", "%s: %v", src, err)
+			}
+			require.Equal(t, wantHint, testErrorHint(err), src)
+			if wantHint != "" {
+				require.NoError(t, hint.CheckStyle(wantHint))
+			}
+			if pos != "" {
+				require.True(t, strings.Contains(err.Error(), ":"+pos), "%s: %s", src, err.Error())
+			}
+		}
+	}
+	levels := []*testOpts{Opts(), Opts().Optimize(compiler.O3())}
+
+	t.Run("every_type_position", func(t *testing.T) {
+		for _, opts := range levels {
+			expectRun(t, numeric+`numeric x = 1; out = x`, opts, 1)
+			expectRun(t, numeric+`numeric ?x; out = x`, opts, core.Undefined)
+			expectRun(t, numeric+`numeric ?x = 2.5; x = undefined; out = x`, opts, core.Undefined)
+			expectRun(t, numeric+`scale := func(numeric v, numeric ?k) numeric { return v * (k ?? 2) }; out = [scale(1), scale(1.5, 2)]`, opts, ARR{2, 3.0})
+			expectRun(t, numeric+`f := func(numeric a = 1.5) { return a }; out = f()`, opts, 1.5)
+			expectRun(t, numeric+`f := func() numeric r { r = 2; return }; out = f()`, opts, 2)
+			expectRun(t, numeric+`f := func(a) numeric q = a, numeric r = 0 { r = q * 2; return }; q, r := f(3); out = [q, r]`, opts, ARR{3, 6})
+			expectRun(t, numeric+`out = 0; for numeric v in [1, 2.5] { out += v }`, opts, 3.5)
+			expectRun(t, numeric+`out = 0; for i, numeric v in [1, 2] { out += i + v }`, opts, 4)
+			expectRun(t, numeric+`out = 0; for numeric i = 0; i < 3; i++ { out += i }`, opts, 3)
+			expectRun(t, numeric+`f := func(numeric ...xs) { return xs.sum() }; out = f(1, 2, 3)`, opts, 6)
+			expectRun(t, numeric+`numeric a, numeric ...rest = [1, 2, 3.5]; out = [a, rest]`, opts, ARR{1, ARR{2, 3.5}})
+			expectRun(t, numeric+`numeric q, string s = [2, "x"]; out = [q, s]`, opts, ARR{2, "x"})
+			expectRun(t, numeric+`g := numeric v => v * 2; out = g(4)`, opts, 8)
+			expectRun(t, numeric+`g := (numeric v, numeric w) => v + w; out = g(1, 2)`, opts, 3)
+			expectRun(t, numeric+`if numeric n = 4; n > 3 { out = n }`, opts, 4)
+			// an alias in another alias; a module-owned type and `function` by their names; `any` alone
+			expectRun(t, numeric+`type key = numeric | string; key k = "a"; key j = 1; out = [k, j]`, opts, ARR{"a", 1})
+			expectRun(t, `type yf = fin.year_fraction | string; yf y = "a"; out = y`, opts, "a")
+			expectRun(t, `type callback = function; callback f = x => x + 1; out = f(1)`, opts, 2)
+			expectRun(t, `type anything = any; anything a = "s"; a = 1; anything ?b; out = [a, b]`, opts, ARR{1, core.Undefined})
+			// several statements and lines, in a block and in a function body
+			expectRun(t, "if true {\n\ttype n = int\n\tn x = 2\n\tout = x\n}", opts, 2)
+			expectRun(t, "f := func() {\n\ttype n = string\n\tn s = \"a\"\n\treturn s\n}\nout = f()", opts, "a")
+		}
+	})
+
+	t.Run("no_new_type", func(t *testing.T) {
+		for _, opts := range levels {
+			// type_name answers the value's own type; a value is stored as its types store it (the first that widens)
+			expectRun(t, numeric+`numeric x = 2d; out = type_name(x)`, opts, "decimal")
+			expectRun(t, numeric+`numeric x = true; out = [x, type_name(x)]`, opts, ARR{1, "int"})
+			expectRun(t, numeric+`out = type_name(1.5)`, opts, "float")
+			// a refusal names the types; a template quotes the parameter list as written
+			expectError(t, numeric+`s := "a"; numeric x = s`, opts, "invalid_type: (x) expects type int | float | decimal, got string")
+			expectError(t, numeric+`f := func(numeric v) { return v }; f("a")`, opts, "invalid_argument_type: (f) argument v expects type int | float | decimal, got string")
+			expectError(t, numeric+`f := func(a) numeric { return a }; f("a")`, opts, "invalid_type: (f) result expects type int | float | decimal, got string")
+			expectError(t, numeric+`f := func(numeric v, numeric ?k) { return v }; f()`, opts, "wrong_num_arguments: (f) expected (numeric v, numeric ?k), got ()")
+			expectRun(t, numeric+`f := func(numeric v) { return v }; out = format(f)`, opts, "<compiled-function:f/1>")
+			expectRun(t, try+numeric+`numeric x = 1; s := "a"; e := try(func() { x = s }); out = [x, e.kind()]`, opts, ARR{1, "invalid_type"})
+		}
+		// what the source proves is refused when the script compiles, as for the types written out
+		expectStoreRefused(t, numeric+`numeric x = "a"`, "(x) expects type int | float | decimal, got string", "2:9")
+		expectStoreRefused(t, `type b = byte; b x = 300`, "(x) byte value out of range [0, 255]: 300", "")
+		refused(t, numeric+`numeric x`, "'numeric x' declares no value: a typed variable always holds a value of its type",
+			"give it a value, numeric x = …, or write numeric ?x if it may have none", "2:1")
+		expectRun(t, numeric+`numeric ?x; out = x`, nil, core.Undefined) // the hint, followed
+	})
+
+	t.Run("never_a_value", func(t *testing.T) {
+		msg := func(name string) string {
+			return "'" + name + "' is a type alias: it names a type where a declaration writes one (" + name + " x = …) and is no value"
+		}
+		for _, src := range []string{
+			numeric + `x := numeric(1)`, numeric + `f := func(a) {}; f(numeric)`, numeric + `x := numeric.int`,
+			numeric + `x := numeric`, numeric + `numeric = 1`, numeric + `numeric += 1`, numeric + `numeric++`, numeric + `numeric ?= 1`,
+			numeric + `numeric.x = 1`, numeric + `f := func() { return numeric }`, numeric + `x := [numeric]`,
+			numeric + `x := {a: numeric}`, numeric + `defer numeric(1)`, numeric + `x := numeric == 1`,
+		} {
+			refused(t, src, msg("numeric"), "", "")
+		}
+		// an alias of one type is no value either; a call of it is hinted with that type's conversion
+		refused(t, `type money = decimal; x := money(1)`, msg("money"), "write decimal(…)", "1:28")
+		expectRun(t, `type money = decimal; out = decimal(1) == 1d`, nil, true) // the hint, followed
+		refused(t, `type money = decimal; type cash = money; x := cash("2.5")`, msg("cash"), "write decimal(…)", "")
+		expectRun(t, `type money = decimal; type cash = money; out = decimal("2.5") == 2.5d`, nil, true)
+		refused(t, `type label = string; f := func() { return label(1) }`, msg("label"), "write string(…)", "")
+		expectRun(t, `type label = string; f := func() { return string(1) }; out = f()`, nil, "1")
+		// no hint: an alias of several types, of a type with no conversion, of `any`, a conversion shadowed here, a use
+		// that is no call
+		refused(t, numeric+`x := numeric(1)`, msg("numeric"), "", "")
+		refused(t, `type f = function; x := f(1)`, msg("f"), "", "")
+		refused(t, `type a = any; x := a(1)`, msg("a"), "", "")
+		refused(t, `type money = decimal; decimal := 1; x := money(1)`, msg("money"), "", "")
+		refused(t, `type money = decimal; x := money`, msg("money"), "", "")
+		// the member form is a member, not the alias
+		expectRun(t, `type int2 = int; out = "12".int()`, nil, 12)
+	})
+
+	t.Run("declared_before_use", func(t *testing.T) {
+		refused(t, `type a = b; type b = int`, "unknown type 'b'", "", "1:10")
+		refused(t, `n x = 1; type n = int`, "unknown type 'n'", "", "1:1")
+		refused(t, `f := func(n v) { return v }; type n = int`, "unknown type 'n'", "", "1:11")
+		refused(t, `if true { type n = int }; n x = 1`, "unknown type 'n'", "", "1:27")
+		refused(t, `f := func() { type n = int }; n x = 1`, "unknown type 'n'", "", "1:31")
+		refused(t, `if true { type n = int } else { n x = 1 }`, "unknown type 'n'", "", "1:33")
+		refused(t, `type t = array | t`, "type alias 't' names itself: an alias stands for types declared before it", "", "1:18")
+		refused(t, `type t = t`, "type alias 't' names itself: an alias stands for types declared before it", "", "1:10")
+		refused(t, `type t = int; if true { type t = array | t }`, "type alias 't' names itself: an alias stands for types declared before it", "", "")
+		refused(t, `type n = intt`, "unknown type 'intt'", "did you mean int?", "1:10")
+		for _, opts := range levels {
+			// a function written after the alias uses it, closures and nested functions included
+			expectRun(t, numeric+`f := func() { g := func(numeric v) numeric { return v * 2 }; return g(2) }; out = f()`, opts, 4)
+			expectRun(t, numeric+`mk := func(k) { return func(numeric v) { return v * k } }; out = mk(3)(2)`, opts, 6)
+		}
+	})
+
+	t.Run("repeats", func(t *testing.T) {
+		for _, opts := range levels {
+			// a type an alias stands for, written beside it, counts once
+			expectRun(t, `type n = int | float; n | int x = 1; out = [x, type_name(x)]`, opts, ARR{1, "int"})
+			expectRun(t, `type n = int | float; type m = float | decimal; n | m x = 1d; out = type_name(x)`, opts, "decimal")
+			expectRun(t, `type n = int | float; f := func(int | n v) { return v }; out = f(1.5)`, opts, 1.5)
+		}
+		// a type written twice in one type expression is refused, wherever it is written
+		for _, c := range []struct{ src, name, hint, pos string }{
+			{`int | int x = 1`, "int", "write int", "1:7"},
+			{`f := func(int | float | int x) {}`, "int", "write int | float", "1:25"},
+			{`f := func(a) string | string { return a }`, "string", "write string", ""},
+			{`f := func(a) int | int r { return }`, "int", "write int", ""},
+			{`for int | int v in [1] {}`, "int", "write int", ""},
+			{`int | int a, int b = [1, 2]`, "int", "write int", ""},
+			{`type n = int | float; n | n x = 1`, "n", "write n", "1:27"},
+			{`type n = int | int`, "int", "write int", "1:16"},
+			{`fs.file | fs.file ?f`, "fs.file", "write fs.file", ""},
+		} {
+			refused(t, c.src, "type '"+c.name+"' is written twice: a type expression lists each type once", c.hint, c.pos)
+		}
+		// the hints, followed
+		expectRun(t, `int x = 1; out = x`, nil, 1)
+		expectRun(t, `f := func(int | float x) { return x }; out = f(1)`, nil, 1)
+		expectRun(t, `type n = int | float; n x = 1; out = x`, nil, 1)
+		// a host binding's declaration too
+		_, err := kavun.NewScript([]byte(`limit = 1`), "int | int limit").Compile()
+		require.True(t, err != nil && err.Error() == `host: binding "int | int limit": type 'int' is written twice: a type expression lists each type once`, "%v", err)
+		require.Equal(t, "write int", testErrorHint(err))
+	})
+
+	t.Run("names_and_scope", func(t *testing.T) {
+		// a type's name is never an alias's
+		for _, name := range []string{"int", "string", "function", "module", "any", "record", "regex", "number"} { // number: a host type of this suite
+			refused(t, `type `+name+` = float`, "'"+name+"' is a type name: a type alias takes a name of its own", "", "1:6")
+		}
+		refused(t, `type var = int`, "'var' is reserved: a type alias takes a name of its own", "", "1:6")
+		// an alias and a variable, or two aliases, in one block — or in the header the block belongs to
+		for _, src := range []string{
+			`type n = int; n := 2`, `n := 2; type n = int`, `type n = int; type n = float`, `type n = int; int n = 1`,
+			`type n = int; n, m := 1, 2`, `f := func(n) { type n = int }`, `if n := 1; true { type n = int }`,
+			`for n in [1] { type n = int }`, `for n := 0; n < 1; n++ { type n = int }`, `f := func() int n { type n = int }`,
+			`if true { type n = int; n := 1 }`,
+		} {
+			refused(t, src, "'n' redeclared in this block", "", "")
+		}
+		// a host binding is a variable of the script's top level
+		s := kavun.NewScript([]byte(`type limit = int`), "limit")
+		_, err := s.Compile()
+		var ce *compiler.CompilerError
+		require.True(t, errors.As(err, &ce) && ce.Err.Error() == "'limit' redeclared in this block", "%v", err)
+		for _, opts := range levels {
+			// an inner block shadows an alias or a variable; the inner alias ends with its block
+			expectRun(t, `type n = int; if true { type n = string; n s = "a"; out = s }; n x = 1; out = [out, x]`, opts, ARR{"a", 1})
+			expectRun(t, `n := 5; if true { type n = int; n x = 1; out = x }; out = [out, n]`, opts, ARR{1, 5})
+			expectRun(t, `type n = int; f := func() { n := "v"; return n }; out = f()`, opts, "v")
+			expectRun(t, `type n = int; f := func(n) { return n }; out = f(3)`, opts, 3)
+			expectRun(t, `type n = int; out = []; for n in [1, 2] { out.push_in_place(n) }`, opts, ARR{1, 2})
+			// a variable never hides an alias from type position, as a variable named `int` leaves `int x` alone
+			expectRun(t, `type n = int; if true { n := "v"; n x = 1; out = [n, x] }`, opts, ARR{"v", 1})
+			expectRun(t, `int := 5; int x = 1; out = [int, x]`, opts, ARR{5, 1})
+			// a builtin function's name is shadowed, as by a variable
+			expectRun(t, `type min = int; min a = 1; out = a`, opts, 1)
+		}
+		refused(t, `type min = int; x := min(1, 2)`, "'min' is a type alias: it names a type where a declaration writes one (min x = …) and is no value", "write int(…)", "")
+		// a default reading a later parameter named like an outer alias: the alias is no value to read instead
+		refused(t, `type n = int; f := func(a = n, ?n) {}`,
+			"a default may read only the parameters before it: 'n' here is the parameter n, declared after this default", "", "")
+		refused(t, `n := 5; if true { type n = int; y := n }`, "'n' is a type alias: it names a type where a declaration writes one (n x = …) and is no value", "", "1:38")
+	})
+
+	t.Run("type_is_an_identifier_elsewhere", func(t *testing.T) {
+		for _, opts := range levels {
+			expectRun(t, `type := "a"; out = type`, opts, "a")
+			expectRun(t, `type := 1; type = 2; type += 1; out = type`, opts, 3)
+			expectRun(t, `r := {type: "x"}; out = r.type`, opts, "x")
+			expectRun(t, `f := func(type) { return type * 2 }; out = f(2)`, opts, 4)
+			expectRun(t, `out = type_name(1)`, opts, "int")
+			expectRun(t, `out = 0; for type in [1, 2] { out += type }`, opts, 3)
+			expectRun(t, `type := func(x) { return x }; out = type(5)`, opts, 5)
+			expectRun(t, `type t = int; type := 4; t x = type; out = x`, opts, 4)
+		}
+		refused(t, `type x = 1`, "expected type name, found 1", "", "1:10")
+	})
+
+	t.Run("absence_and_any", func(t *testing.T) {
+		// '?' belongs to a declared name, never to a type
+		refused(t, `type opt = ?int`, "'?' marks a declared name that may have no value: it is no part of a type",
+			"write type opt = int and declare opt ?x", "1:12")
+		expectRun(t, `type opt = int; opt ?x; out = x`, nil, core.Undefined) // the hint, followed
+		refused(t, `type n = undefined`, "'undefined' is no type of a type alias: it declares a function that returns no value, func(a) undefined { … }", "", "1:10")
+		refused(t, `type n = int | undefined`, "'undefined' is never listed among types: '?' on the name lets the slot have no value", "", "1:10")
+		refused(t, `type n = any | int`, "'any' takes no other type: it accepts every value", "", "1:10")
+		refused(t, `type a = any; a | int x = 1`, "'any' takes no other type: it accepts every value", "write any x", "")
+	})
+
+	t.Run("f_strings", func(t *testing.T) {
+		// an f-string's `{…}` sees the aliases visible where the f-string is written
+		for _, opts := range levels {
+			expectRun(t, `type t = string; s := "a"; out = f"{(func(t x) t { return x })(s)}"`, opts, "a")
+			expectRun(t, `s := "a"; if true { type t = string; out = f"{(func(t x) t { return x })(s)}" }`, opts, "a")
+			expectRun(t, `type t = int; if true { type t = string; out = f"{(func(t x) { return type_name(x) })('a')}" }`, opts, "string")
+			expectRun(t, `type t = int; if true { type t = string }; out = f"{(func(t x) { return type_name(x) })(true)}"`, opts, "int")
+			expectRun(t, `type t = int; out = f"{(func(t x) { return x })(5):>3}"`, opts, "  5")
+			// an alias written inside the `{…}`, in a function there
+			expectRun(t, `out = f"{(func() { type u = string; u v = 'b'; return v })()}"`, opts, "b")
+		}
+		refused(t, `out := f"{(func(t x) t { return x })(1)}"`+"\ntype t = string", "unknown type 't'", "", "")
+		refused(t, `if true { type t = int }; out := f"{(func(t x) { return x })(1)}"`, "unknown type 't'", "", "")
+	})
+
+	t.Run("near_misses", func(t *testing.T) {
+		// Go's `type n int`: the '=' is missing; the hint writes it where the statement written with it compiles
+		const noAssign = "a type alias is written type name = types: the '=' is missing"
+		refused(t, `type n int`, noAssign, "write type n = int", "1:8")
+		refused(t, "type n int | float\nn x = 1", noAssign, "write type n = int | float", "1:8")
+		refused(t, `type m = decimal; type n m`, noAssign, "write type n = m", "")
+		refused(t, `type n nosuch`, noAssign, "", "")
+		refused(t, `type n int | int`, noAssign, "", "")
+		refused(t, `type int float`, noAssign, "", "")
+		refused(t, `type n n`, noAssign, "", "")
+		for _, opts := range levels { // the hints, followed
+			expectRun(t, `type n = int; n x = 1; out = x`, opts, 1)
+			expectRun(t, "type n = int | float\nn x = 1.5; out = x", opts, 1.5)
+			expectRun(t, `type m = decimal; type n = m; n x = 1; out = type_name(x)`, opts, "decimal")
+		}
+		// one alias per statement, by a plain name: refused when parsed, no hint
+		refused(t, `type n, m = int`, "a type alias statement names one alias: write a statement for each", "", "1:6")
+		refused(t, `type fs.file = int`, "a type alias is named by one plain name: a dotted name is a type a module owns", "", "1:6")
+		// another language's class is no alias statement
+		refused(t, `type Foo { }`, "expected ';', found Foo", "there are no classes: use a record { … } with function fields", "")
+		// '?' anywhere before a name: one message; the hint only where the alias it writes — each type once — is accepted
+		const soft = "'?' marks a declared name that may have no value: it is no part of a type"
+		refused(t, `type opt = ?int | int`, soft, "write type opt = int and declare opt ?x", "1:12")
+		refused(t, `type opt = int | ?string`, soft, "write type opt = int | string and declare opt ?x", "1:18")
+		refused(t, `type opt = ?int | ?string`, soft, "write type opt = int | string and declare opt ?x", "1:12")
+		refused(t, `type opt = ?nosuch`, soft, "", "")
+		refused(t, `type opt = ?any | int`, soft, "", "")
+		refused(t, `type opt = ?opt`, soft, "", "")
+		refused(t, `type int = ?float`, soft, "", "")
+		for _, opts := range levels { // the hints, followed
+			expectRun(t, `type opt = int | string; opt ?x; out = x`, opts, core.Undefined)
+			expectRun(t, `type opt = int; opt ?x = 2; out = x`, opts, 2)
+		}
+		refused(t, `type _ = int`, "'_' names nothing: a type alias takes a name of its own", "", "1:6")
+	})
+
+	t.Run("hints_name_the_alias", func(t *testing.T) {
+		// '?' instead of `| undefined`: the hint writes the alias as written
+		const undef = "'undefined' is never listed among types: '?' on the name lets the slot have no value"
+		const amount = "type amount = int | float\n"
+		refused(t, amount+`amount | undefined u = 1`, undef, "write amount ?u", "")
+		refused(t, amount+`f := func(amount | undefined v) {}`, undef, "write amount ?v", "")
+		refused(t, amount+`f := func() amount | undefined r {}`, undef, "write amount ?r", "")
+		refused(t, amount+`f := func() amount | undefined {}`, undef, "a result that may have no value is named: amount ?r", "")
+		// did you mean: the aliases visible where the name is written are candidates
+		refused(t, amount+`amout x = 1`, "unknown type 'amout'", "did you mean amount?", "2:1")
+		refused(t, amount+`f := func() amout { return 1 }`, "unknown type 'amout'", "did you mean amount?", "")
+		refused(t, amount+`type total = amout | decimal`, "unknown type 'amout'", "did you mean amount?", "")
+		refused(t, `amout x = 1`+"\n"+amount, "unknown type 'amout'", "", "")
+		refused(t, `if true { type amount = int }; amout x = 1`, "unknown type 'amout'", "", "")
+		for _, opts := range levels { // the hints, followed
+			expectRun(t, amount+`amount ?u = 1; out = u`, opts, 1)
+			expectRun(t, amount+`f := func(amount ?v) { return v }; out = f()`, opts, core.Undefined)
+			expectRun(t, amount+`f := func() amount ?r {}; out = f()`, opts, core.Undefined)
+			expectRun(t, amount+`amount x = 1; f := func() amount { return 2 }; out = [x, f()]`, opts, ARR{1, 2})
+			expectRun(t, amount+`type total = amount | decimal; total t = 1d; out = type_name(t)`, opts, "decimal")
+		}
+		// an alias taking a builtin function's name is the alias in its scope
+		refused(t, `type format = string; x := format(1)`,
+			"'format' is a type alias: it names a type where a declaration writes one (format x = …) and is no value", "write string(…)", "")
+		expectRun(t, `type format = string; format s = "a"; out = s + string(1)`, nil, "a1")
+	})
+
+	t.Run("not_exported", func(t *testing.T) {
+		refused(t, `export type t = int`, "a type alias is not exported: it names types in its own source only", "", "1:8")
+		// a module's own alias works inside the module
+		opts := Opts().Module("geo", `type coord = int | float; mk := func(coord x, coord y) { return [x, y] }; export {mk: mk}`)
+		for _, o := range []*testOpts{opts, opts.Optimize(compiler.O3())} {
+			expectRun(t, `out = import("geo").mk(1, 2.5)`, o, ARR{1, 2.5})
+		}
+	})
+
+	t.Run("host_bindings", func(t *testing.T) {
+		// a binding's type is declared by the host, before the script: a script's alias is not visible there
+		_, err := kavun.NewScript([]byte(numeric+`limit = 1`), "numeric limit").Compile()
+		require.True(t, err != nil && err.Error() == `host: binding "numeric limit": unknown type 'numeric'`, "%v", err)
+	})
 }
 
 // expectStoreRefused compiles src through kavun.Script — the pipeline a host runs, which reports what the source as

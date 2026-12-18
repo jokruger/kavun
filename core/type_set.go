@@ -49,9 +49,10 @@ func (m TypeMember) String() string {
 
 // NewTypeSet answers the type set of the type names written (`int`, `string`, `fin.year_fraction`, …), in their
 // order, soft for a `?` name. A name listed again is dropped — the list keeps each type's first place (`b | a | b`
-// is `b | a`), which stores exactly as the longer list would, since a later duplicate is never chosen; an alias,
-// when aliases exist, expands into the list before the duplicates are dropped. `any` alone is the set with no
-// contract. The refusals — no name, an unknown name, `any` with another name — are plain Go errors for the caller
+// is `b | a`), which stores exactly as the longer list would, since a later duplicate is never chosen: a type alias's
+// types are expanded into the list before the duplicates are dropped (`n | int` with `type n = int | float`), while
+// the compiler refuses a name written twice in one type expression before it gets here. `any` alone is the set with
+// no contract. The refusals — no name, an unknown name, `any` with another name — are plain Go errors for the caller
 // (the compiler) to report in its own terms; no script ever sees one.
 func NewTypeSet(soft bool, names ...string) (TypeSet, error) {
 	if len(names) == 0 {

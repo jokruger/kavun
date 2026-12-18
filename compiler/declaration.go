@@ -64,11 +64,15 @@ const (
 	slotParameter
 	slotResult      // a result of a result declaration
 	slotWholeResult // the one unnamed result of a function: `undefined` may stand there alone
+	slotAlias       // what a type alias stands for (`type number = int | float`)
 )
 
 func (s typeSlot) String() string {
-	if s == slotParameter {
+	switch s {
+	case slotParameter:
 		return "parameter"
+	case slotAlias:
+		return "type alias"
 	}
 	return "variable"
 }
@@ -113,30 +117,51 @@ func (c *Compiler) lowerDeclarations(node ast.Node) error {
 		}
 		return e, false
 	}
+	report(c.resolveAliases(node))
 	walkFile(node, stmtFn, exprFn)
 	return first
 }
 
-// checkTypeExpr refuses for good what a type expression may never say in slot s: an unknown name, `any` with
-// another type, `undefined` listed with others or written where it is no whole result declaration. name is the
-// declared name, "" for an unnamed result.
+// checkTypeExpr refuses for good what a type expression may never say in slot s: a type written twice, an unknown
+// name, `any` with another type, `undefined` listed with others or written where it is no whole result declaration.
+// name is the declared name (the alias's in slotAlias), "" for an unnamed result.
 func (c *Compiler) checkTypeExpr(te *ast.TypeExpr, s typeSlot, name string) error {
 	if node, h, msg := typeExprRefusal(te, s, name); msg != "" {
+		if n, ok := node.(typeNameNode); ok && msg == fmt.Sprintf(unknownTypeMsg, n.n.Name) {
+			h = unknownTypeHint(n.n.Name, c.aliases.names(n.n.NamePos)...) // the aliases visible there are candidates too
+		}
 		return c.errorHint(node, h, "%s", msg)
 	}
 	return nil
 }
 
 // typeExprRefusal answers checkTypeExpr's refusal of te in slot s — the node it is about, its hint and its message
-// — or an empty message for none.
+// — or an empty message for none. A type written twice is a repeat of a name as written in te (`int | int`, `n | n`);
+// an alias's types repeating a type written beside it count once (`n | int` with `type n = int | float`).
 func typeExprRefusal(te *ast.TypeExpr, s typeSlot, name string) (node ast.Node, h, msg string) {
+	written := te.WrittenNames()
+	for i, n := range written {
+		if slices.ContainsFunc(written[:i], func(m ast.TypeName) bool { return m.Name == n.Name }) {
+			return typeNameNode{n}, repeatedTypeHint(written), fmt.Sprintf(repeatedTypeMsg, n.Name)
+		}
+	}
 	for _, n := range te.Names {
 		switch n.Name {
 		case "any":
 			if len(te.Names) > 1 {
+				if s == slotAlias {
+					return te, "", anyMixMsg
+				}
 				return te, anyHint(name), anyMixMsg
 			}
 		case "undefined":
+			if s == slotAlias {
+				// an alias is no result declaration, and '?' belongs to a declared name
+				if len(te.Names) > 1 {
+					return te, "", undefinedListMsg
+				}
+				return te, "", fmt.Sprintf(undefinedSlotMsg, s)
+			}
 			if len(te.Names) > 1 {
 				return te, undefinedListHint(te, name), undefinedListMsg
 			}
@@ -156,6 +181,18 @@ func typeExprRefusal(te *ast.TypeExpr, s typeSlot, name string) (node ast.Node, 
 	return nil, "", ""
 }
 
+// repeatedTypeHint writes the type expression of the names written with each name once: `int | float | int` → `write
+// int | float`.
+func repeatedTypeHint(written []ast.TypeName) string {
+	var names []string
+	for _, n := range written {
+		if !slices.Contains(names, n.Name) {
+			names = append(names, n.Name)
+		}
+	}
+	return hint.Fit("write " + strings.Join(names, " | "))
+}
+
 // typeNameNode is one name of a type expression as an error's node.
 type typeNameNode struct{ n ast.TypeName }
 
@@ -171,10 +208,11 @@ func anyHint(name string) string {
 	return hint.Fit("write any " + name)
 }
 
-// undefinedListHint writes the other types of te with '?' on the name: `int | undefined x` → `write int ?x`.
+// undefinedListHint writes the other types of te, as written, with '?' on the name: `int | undefined x` → `write
+// int ?x`, `number | undefined x` → `write number ?x`.
 func undefinedListHint(te *ast.TypeExpr, name string) string {
 	var others []string
-	for _, n := range te.Names {
+	for _, n := range te.WrittenNames() {
 		if n.Name != "undefined" && n.Name != "any" {
 			others = append(others, n.Name)
 		}
@@ -189,12 +227,13 @@ func undefinedListHint(te *ast.TypeExpr, name string) string {
 }
 
 // unknownTypeHint is the hint of an unknown type name: a word of another language's statement (`let x = 1`,
-// `throw x`) gets its row of table C; otherwise did-you-mean over the registered type names and `any`.
-func unknownTypeHint(name string) string {
+// `throw x`) gets its row of table C; otherwise did-you-mean over the registered type names, `any` and aliases, the
+// type aliases visible where the name is written.
+func unknownTypeHint(name string, aliases ...string) string {
 	if pos, h := hint.Word(name); pos == hint.WordAtStatement || pos == hint.WordAtFunction {
 		return h
 	}
-	return hint.DidYouMean(name, append(core.TypeNames(), "any"))
+	return hint.DidYouMean(name, append(append(core.TypeNames(), "any"), aliases...))
 }
 
 // lowerDeclStmt checks a declaring statement (`any x = e`, `int q, any r = v`, `any ?x`) and rewrites it as the
@@ -338,7 +377,8 @@ func (c *Compiler) lowerFunctionType(ft *expression.FunctionType) error {
 			// `func(a) r { }`: an identifier after ')' is a type; a named result is written `any r`
 			if n := r.Type.Names[0].Name; n != "any" && n != "undefined" && !strings.Contains(n, ".") {
 				if _, ok := core.LookupTypeName(n); !ok {
-					return c.errorHint(typeNameNode{r.Type.Names[0]}, namedResultHint(ft, n), unknownTypeMsg, n)
+					h := namedResultHint(ft, n, c.aliases.names(r.Type.Names[0].NamePos))
+					return c.errorHint(typeNameNode{r.Type.Names[0]}, h, unknownTypeMsg, n)
 				}
 			}
 		}
@@ -351,12 +391,12 @@ func (c *Compiler) lowerFunctionType(ft *expression.FunctionType) error {
 
 // namedResultHint is the hint of an unknown type written as a function's one unnamed result (`func(a) r { }`): a
 // close type name when there is one (`func(a) Int { }`: did you mean int?), else the named result declared with a
-// type, `func(a) any r { … }`; none for `_`, which names no result.
-func namedResultHint(ft *expression.FunctionType, name string) string {
+// type, `func(a) any r { … }`; none for `_`, which names no result. aliases are the type aliases visible there.
+func namedResultHint(ft *expression.FunctionType, name string, aliases []string) string {
 	if name == "_" {
 		return ""
 	}
-	if h := unknownTypeHint(name); h != "" {
+	if h := unknownTypeHint(name, aliases...); h != "" {
 		return h
 	}
 	if h := hint.Fit(fmt.Sprintf("write func%s any %s { … }", ft.Params.String(), name)); h != "" {

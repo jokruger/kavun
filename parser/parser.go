@@ -1473,6 +1473,10 @@ func (p *Parser) parseStmtBody() (stmt ast.Statement) {
 		defer untracep(tracep(p, "Statement"))
 	}
 
+	if p.isTypeAliasHead() {
+		return p.parseTypeAliasStmt()
+	}
+
 	switch p.token {
 	case // simple statements
 		tokens.Func, tokens.Ident, tokens.Int,
@@ -1793,6 +1797,13 @@ func (p *Parser) parseExportStmt() ast.Statement {
 
 	at := p.pos
 	p.expect(tokens.Export)
+	if p.isTypeAliasHead() {
+		// `export type t = …`: a type alias is not exported
+		alias := p.pos
+		p.error(alias, exportAliasMsg)
+		p.advance(stmtStart)
+		return &statement.Invalid{From: at, To: p.pos}
+	}
 	x := p.parseExpr()
 	p.expectSemi()
 	return &statement.Export{

@@ -59,6 +59,7 @@ type Compiler struct {
 	resultValue     bool                            // laterParams is a named result's value's, not a default's
 	results         *funcResults                    // the result declaration of the function being compiled; nil: none (or the main function)
 	lowered         map[*expression.Function]bool   // the literals lowerDeclarations has seen: their bodies as written were checked (checkEmptyBody)
+	aliases         *aliasScope                     // the type aliases of the tree being lowered (resolveAliases), for the hints of its checks; nil: none
 	pendingName     string                          // the static name path the next compiled node is bound to (see CompileNode); "" = none
 	moduleName      string                          // the name a source module's compiler roots its export at and names its body by
 	funcNames       map[*expression.Function]string // the names the pre-optimization compile gave the literals (see compileFunctionExpr)

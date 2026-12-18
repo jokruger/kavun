@@ -253,6 +253,9 @@ func (c *Compiler) compileExpression(node ast.Expression, name string) (err erro
 		return c.compileImportExpr(node)
 
 	case *expression.Call:
+		if id, sym := c.aliasCallee(node.Func); sym != nil {
+			return c.aliasValueError(id, sym, true) // `money(x)`: an alias converts nothing
+		}
 		if err = c.CompileNode(node.Func); err != nil {
 			return err
 		}
@@ -359,6 +362,9 @@ func (c *Compiler) compileStatement(node ast.Statement) (err error) {
 
 	case *statement.Export:
 		return c.compileExportStmt(node)
+
+	case *statement.TypeAlias:
+		return c.compileTypeAlias(node)
 
 	case *statement.Empty:
 		// do nothing
@@ -578,6 +584,9 @@ func (c *Compiler) compileIdentifier(node *expression.Identifier) (err error) {
 	symbol, _, ok := c.symbolTable.Resolve(node.Name, false)
 	if !ok {
 		return c.unresolvedError(node, node.Name)
+	}
+	if symbol.Scope == ScopeAlias {
+		return c.aliasValueError(node, symbol, false)
 	}
 	if c.laterParams != nil && slices.Contains(c.laterParams, symbol) {
 		return c.laterParamError(node, symbol)
@@ -1021,7 +1030,7 @@ func (c *Compiler) laterParamError(node ast.Node, sym *Symbol) error {
 		what = "named result " + name + ", set only when the body runs"
 	}
 	outer := c.symbolTable.DefinedOutside(name)
-	if outer == nil {
+	if outer == nil || outer.Scope == ScopeAlias { // an outer type alias is no value to read
 		return c.errorf(node, "%s: '%s' here is the %s", rule, name, what)
 	}
 	other := "outer " + name
@@ -2577,6 +2586,9 @@ func (c *Compiler) resolveAssignSymbol(node ast.Node, ident string, op token.Tok
 		symbol = nil
 		exists = false
 		depth = 0
+	}
+	if exists && symbol.Scope == ScopeAlias && op != tokens.Define {
+		return nil, c.aliasValueError(node, symbol, false) // `number = 1`, `number.x = 1`: an alias holds no value
 	}
 	if op == tokens.Define {
 		// A name declared by a header (function/lambda parameters and named result; if-init; for-init;

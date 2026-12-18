@@ -16,9 +16,22 @@ type TypeName struct {
 
 // TypeExpr is a type expression: one type name, or several joined by '|' (`int | string`). It is no value: the
 // parser builds it only where a declaration writes a type — before a declared variable, parameter or for-in name,
-// and as a function's result declaration.
+// as a function's result declaration, and as what a type alias stands for (`type number = int | float`).
 type TypeExpr struct {
 	Names []TypeName
+
+	// Written is the expression as written when the compiler has expanded a type alias in it: Names then holds the
+	// alias's types in its place (each at the position of the alias's name), Written the names the source wrote.
+	// nil when no alias was expanded: Names is as written.
+	Written []TypeName
+}
+
+// WrittenNames answers the names as the source wrote them: Written when an alias was expanded, else Names.
+func (e *TypeExpr) WrittenNames() []TypeName {
+	if e.Written != nil {
+		return e.Written
+	}
+	return e.Names
 }
 
 func (e *TypeExpr) Pos() pos.Pos {
@@ -35,12 +48,14 @@ func (e *TypeExpr) End() pos.Pos {
 	return e.Names[len(e.Names)-1].NameEnd
 }
 
+// String renders the expression as written: an expanded alias by its name.
 func (e *TypeExpr) String() string {
 	if e == nil {
 		return ""
 	}
-	names := make([]string, len(e.Names))
-	for i, n := range e.Names {
+	written := e.WrittenNames()
+	names := make([]string, len(written))
+	for i, n := range written {
 		names[i] = n.Name
 	}
 	return strings.Join(names, " | ")

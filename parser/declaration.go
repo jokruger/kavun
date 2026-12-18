@@ -46,7 +46,19 @@ const (
 	varMsg = "there is no 'var': ':=' or a type name declares a variable ('any' for any value)"
 	// spreadReturnMsg refuses a spread return of several expressions (`return a, xs...`)
 	spreadReturnMsg = "a spread return takes one expression: return xs..."
+	// aliasSoftMsg refuses '?' with no type after it in a type alias (`type opt = ?`); before a type name
+	// (`type opt = ?int`) the compiler refuses it with the same message
+	aliasSoftMsg = "'?' marks a declared name that may have no value: it is no part of a type"
+	// aliasDottedMsg refuses a dotted alias name (`type fs.file = int`)
+	aliasDottedMsg = "a type alias is named by one plain name: a dotted name is a type a module owns"
+	// aliasListMsg refuses several names in one alias statement (`type n, m = int`)
+	aliasListMsg = "a type alias statement names one alias: write a statement for each"
+	// exportAliasMsg refuses `export type t = …`
+	exportAliasMsg = "a type alias is not exported: it names types in its own source only"
 )
+
+// typeWord begins a type alias statement, `type number = int | float`; anywhere else it is an ordinary identifier.
+const typeWord = "type"
 
 // varWord is the declarer of other languages, refused where a type is written.
 const varWord = "var"
@@ -310,6 +322,108 @@ func parseWhole(src string, parse func(p *Parser) bool) (err error) {
 // isVarType reports whether te is the word `var`, written where a type goes.
 func isVarType(te *ast.TypeExpr) bool {
 	return te != nil && len(te.Names) == 1 && te.Names[0].Name == varWord
+}
+
+// aliasHead is the shape of a statement starting with the word `type` followed by a name (typeAliasHead).
+type aliasHead int
+
+const (
+	noAlias       aliasHead = iota // no alias statement: `type` is an identifier
+	aliasStmt                      // type n = …
+	aliasNoAssign                  // type n int — the '=' missing, the statement ending after the type expression
+	aliasDotted                    // type a.b = …
+	aliasList                      // type a, b = …
+)
+
+// typeAliasHead answers the shape of the type alias statement starting at the current token: the word `type`, a
+// name and '=' (aliasStmt), or a near miss of it, which no other statement is (`type n int`, `type fs.file = int`,
+// `type n, m = int`). Only those shapes make `type` a keyword: `type := 1`, `type(x)`, `x.type`, `type, t := 1, 2`
+// keep it an identifier, and `type Foo { }` / `type Person struct { … }` stay what they are.
+func (p *Parser) typeAliasHead() aliasHead {
+	if p.token != tokens.Ident || p.tokenLit != typeWord || p.peekToken() != tokens.Ident {
+		return noAlias
+	}
+	kind := noAlias
+	p.scanAhead(func(next func() token.Token) bool {
+		next() // the name
+		switch t := next(); t {
+		case tokens.Assign:
+			kind = aliasStmt
+		case tokens.Ident, tokens.Undefined:
+			switch skipTypeExpr(next) {
+			case tokens.Semicolon, tokens.EOF, tokens.RBrace:
+				kind = aliasNoAssign
+			}
+		case tokens.Period, tokens.Comma:
+			sep := t
+			for ; t == sep; t = next() {
+				if next() != tokens.Ident {
+					return false
+				}
+			}
+			if t == tokens.Assign && sep == tokens.Period {
+				kind = aliasDotted
+			} else if t == tokens.Assign {
+				kind = aliasList
+			}
+		}
+		return false
+	})
+	return kind
+}
+
+// isTypeAliasHead reports whether a type alias statement, or a near miss of one, starts at the current token
+// (typeAliasHead).
+func (p *Parser) isTypeAliasHead() bool {
+	return p.typeAliasHead() != noAlias
+}
+
+// parseTypeAliasStmt parses a type alias statement (isTypeAliasHead): `type name = <type expression>`. A '?' before
+// a name of the expression and a missing '=' (`type n int`) are kept for the compiler, which refuses them with a
+// hint only where the statement written right compiles; a dotted name and several names are refused here.
+func (p *Parser) parseTypeAliasStmt() ast.Statement {
+	if p.trace {
+		defer untracep(tracep(p, "TypeAliasStmt"))
+	}
+
+	kind := p.typeAliasHead()
+	p.leadHint = "" // `type` leads a statement of this language here: no other language's word hint (parseStmt restores it)
+	at := p.pos
+	p.next() // type
+	switch kind {
+	case aliasDotted, aliasList:
+		msg := aliasDottedMsg
+		if kind == aliasList {
+			msg = aliasListMsg
+		}
+		p.error(p.pos, msg)
+		p.advance(stmtStart)
+		return &statement.Invalid{From: at, To: p.pos}
+	}
+	name := p.parseIdent()
+	s := &statement.TypeAlias{TypePos: at, Name: name.Name, NamePos: name.NamePos}
+	if p.token == tokens.Assign {
+		s.Assign = p.pos
+		p.next()
+	}
+	s.Type = &ast.TypeExpr{}
+	for {
+		if p.token == tokens.Question {
+			if !s.SoftPos.IsValid() {
+				s.SoftPos = p.pos
+			}
+			if p.next(); !p.isTypeStart() {
+				p.error(s.SoftPos, aliasSoftMsg)
+			}
+		}
+		s.Type.Names = append(s.Type.Names, p.parseTypeName())
+		if p.token != tokens.Or {
+			break
+		}
+		p.next()
+	}
+	p.expectSemi()
+	return s
 }
 
 // parseDeclTarget parses a declared target of a target list (isDeclHead): `T name`, `T ?name`, `T ...name`.

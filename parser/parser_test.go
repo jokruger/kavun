@@ -2103,6 +2103,111 @@ func TestParseDeclarations(t *testing.T) {
 	}
 }
 
+// TestParseTypeAlias pins the type alias statement, `type name = <type expression>`, and `type` as an ordinary
+// identifier everywhere else.
+func TestParseTypeAlias(t *testing.T) {
+	// the statement: a name and a type expression, wherever a statement stands
+	for src, want := range map[string]string{
+		`type number = int | float | decimal`:        `type number = int | float | decimal`,
+		`type f = fs.file`:                           `type f = fs.file`,
+		`type n = int; n x = 1`:                      `type n = int; n x = 1`,
+		`f := func() { type n = string; n s = "a" }`: `f := func() {type n = string; n s = "a"}`,
+		`if c { type n = int }`:                      `if c {type n = int}`,
+		"type n =\n\tint |\n\tfloat":                 `type n = int | float`,
+		`type a = number | string`:                   `type a = number | string`,
+		`type u = undefined`:                         `type u = undefined`, // the compiler refuses it
+		`type t = t`:                                 `type t = t`,         // the compiler refuses it
+	} {
+		expectParseString(t, src, want)
+	}
+	f, err := parseSource("test", []byte(`type number = int | float`), nil)
+	require.NoError(t, err)
+	a, ok := f.Stmts[0].(*statement.TypeAlias)
+	require.True(t, ok, "%T", f.Stmts[0])
+	require.Equal(t, "number", a.Name)
+	require.Equal(t, pos.Pos(f.InputFile.Base+5), a.NamePos)
+	require.Equal(t, "int | float", a.Type.String())
+	require.Equal(t, 2, len(a.Type.Names))
+
+	// `type` is a keyword only in that shape: an identifier everywhere else
+	for src, want := range map[string]string{
+		`type := 1`:          `type := 1`,
+		`type = 2`:           `type = 2`,
+		`x := type`:          `x := type`,
+		`type(x)`:            `type(x)`,
+		`x := r.type`:        `x := r.type`,
+		`x := {type: 1}`:     `x := {type: 1}`,
+		`f := func(type) {}`: `f := func(type) {}`,
+		`type, t := 1, 2`:    `type, t := 1, 2`,
+		`x := type_name(y)`:  `x := type_name(y)`,
+		`for type in xs {}`:  `for type in xs {}`,
+		`type += 1`:          `type += 1`,
+		"type\nt = int":      `type; t = int`, // a line break ends the statement after `type`
+	} {
+		expectParseString(t, src, want)
+		f, err := parseSource("test", []byte(src), nil)
+		require.NoError(t, err)
+		for _, st := range f.Stmts {
+			_, isAlias := st.(*statement.TypeAlias)
+			require.False(t, isAlias, src)
+		}
+	}
+
+	// refused: the message, and the hint
+	for _, tc := range []struct{ src, msg, hint string }{
+		{`type opt = ?`, "'?' marks a declared name that may have no value: it is no part of a type", ""},
+		{`type opt = int | ?`, "'?' marks a declared name that may have no value: it is no part of a type", ""},
+		{`export type t = int`, "a type alias is not exported: it names types in its own source only", ""},
+		{`export type t int`, "a type alias is not exported: it names types in its own source only", ""},
+		{`type t = 5`, "expected type name", ""},
+		{`type t = int x`, "expected ';'", ""},
+		{`type n, m = int`, "a type alias statement names one alias: write a statement for each", ""},
+		{`type a, b, c = int | float`, "a type alias statement names one alias: write a statement for each", ""},
+		{`type fs.file = int`, "a type alias is named by one plain name: a dotted name is a type a module owns", ""},
+		// no alias statement: another language's class keeps its hint
+		{`type Foo { }`, "expected ';'", "there are no classes: use a record { … } with function fields"},
+		{`type Person struct { a: 1 }`, "expected ';'", "there are no classes: use a record { … } with function fields"},
+	} {
+		_, err := parseSource("test", []byte(tc.src), nil)
+		var pe *parser.Error
+		require.True(t, errors.As(err, &pe), "%s: %v", tc.src, err)
+		require.True(t, strings.Contains(pe.Msg, tc.msg), "%s: %s", tc.src, pe.Msg)
+		require.Equal(t, tc.hint, pe.Hint, tc.src)
+	}
+
+	// kept for the compiler, which refuses them with a hint where the statement written right compiles: a '?'
+	// before a name of the expression, and a missing '=' (Go's `type n int`)
+	for src, want := range map[string][2]string{
+		`type opt = ?int`:           {"type opt = int", "1:12"},
+		`type opt = int | ?string`:  {"type opt = int | string", "1:18"},
+		`type opt = ?int | ?string`: {"type opt = int | string", "1:12"},
+		`type n int`:                {"type n = int", ""},
+		`type n int | fs.file`:      {"type n = int | fs.file", ""},
+		"type n int\nn x = 1":       {"type n = int", ""},
+	} {
+		f, err := parseSource("test", []byte(src), nil)
+		require.NoError(t, err, src)
+		a, ok := f.Stmts[0].(*statement.TypeAlias)
+		require.True(t, ok, "%s: %T", src, f.Stmts[0])
+		require.Equal(t, want[0], a.String(), src)
+		if want[1] != "" {
+			require.Equal(t, want[1], fmt.Sprintf("%d:%d", f.InputFile.Position(a.SoftPos).Line, f.InputFile.Position(a.SoftPos).Column), src)
+			require.True(t, a.Assign.IsValid(), src)
+		} else {
+			require.False(t, a.SoftPos.IsValid(), src)
+			require.False(t, a.Assign.IsValid(), src)
+		}
+	}
+
+	// every prefix is a parse error or a statement, never a panic
+	for _, src := range []string{`type n = int | fs.file | float`, `export type t = int`, `type opt = ?int`,
+		`type n, m = int`, `type fs.file = int`, `type opt = int | ?string`, `type n int | float`} {
+		for i := 0; i <= len(src); i++ {
+			_, _ = parseSource("test", []byte(src[:i]), nil)
+		}
+	}
+}
+
 // TestParseDeclarationPrefixes parses every prefix of declaration sources: an incomplete declaration is a parse
 // error, never a panic.
 func TestParseDeclarationPrefixes(t *testing.T) {

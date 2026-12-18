@@ -21,6 +21,10 @@ const (
 	ScopeLocal   SymbolScope = "LOCAL"
 	ScopeBuiltin SymbolScope = "BUILTIN"
 	ScopeFree    SymbolScope = "FREE"
+	// ScopeAlias is a type alias (`type number = int | float`): a name of type position, no value and no slot. It
+	// is in the table only so that it shares the scope rules of variables — a variable or another alias of its name
+	// in the same block is a redeclaration — and so that a use of it as a value is refused.
+	ScopeAlias SymbolScope = "ALIAS"
 )
 
 // Symbol represents a symbol in the symbol table.
@@ -42,6 +46,8 @@ type Symbol struct {
 	// Unset marks a bare typed named result (`func(a) int r { }`): it starts undefined, so the compiler reads it as
 	// possibly undefined (as a '?' name) though its stores refuse undefined, and `r ?= v` may assign it.
 	Unset bool
+	// Alias is the type names a type alias stands for, expanded (ScopeAlias only).
+	Alias []string
 }
 
 // SymbolTable represents a symbol table.
@@ -87,6 +93,28 @@ func (t *SymbolTable) Define(name string) *Symbol {
 	t.store[name] = symbol
 	t.updateMaxDefs(symbol.Index + 1)
 	return symbol
+}
+
+// DefineAlias defines name in the current scope as a type alias standing for the type names given (expanded): a
+// symbol of no slot, never captured by a closure.
+func (t *SymbolTable) DefineAlias(name string, names []string) *Symbol {
+	symbol := &Symbol{Name: name, Scope: ScopeAlias, Index: -1, Alias: names}
+	t.store[name] = symbol
+	return symbol
+}
+
+// Lookup answers the symbol name resolves to from this scope, as Resolve answers it — and its depth, the count of
+// scopes between this one and the one defining it — but defines nothing: it never records a free variable.
+func (t *SymbolTable) Lookup(name string) (*Symbol, int, bool) {
+	depth := 0
+	for s := t; s != nil; s, depth = s.parent, depth+1 {
+		sym, ok := s.store[name]
+		if !ok || s == t && sym.Scope == ScopeLocal && !sym.LocalAssigned {
+			continue
+		}
+		return sym, depth, true
+	}
+	return nil, 0, false
 }
 
 // DefineBinding defines name as an embedder's binding: a global the host sets and reads (kavun.Script's bindings),
@@ -227,7 +255,8 @@ func (t *SymbolTable) Resolve(
 	// then it's free variable.
 	if !t.block && depth > 0 &&
 		symbol.Scope != ScopeGlobal &&
-		symbol.Scope != ScopeBuiltin {
+		symbol.Scope != ScopeBuiltin &&
+		symbol.Scope != ScopeAlias { // an alias has no value to capture
 		return t.defineFree(symbol), depth, true
 	}
 	return symbol, depth, true
@@ -338,6 +367,9 @@ func (t *SymbolTable) VisibleNames() []string {
 		for name, sym := range s.store {
 			if inner && sym.Scope == ScopeLocal && !sym.LocalAssigned {
 				continue // not yet assigned in its own scope: Resolve does not answer it
+			}
+			if sym.Scope == ScopeAlias {
+				continue // a type alias is no value
 			}
 			if name != "_" {
 				names = append(names, name)
